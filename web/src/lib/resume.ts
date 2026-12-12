@@ -1,0 +1,752 @@
+// What the base resume and every tailored resume share: the rules the model writes by, the JSON shape, the check
+// that blocks invented content (PRD "不编造"), and the resume the local demo builds without a model.
+// No imports but types, so a plain Node test can load it (scripts/resume.test.mjs).
+import type { Bullet, Fact, Issue, Profile, Resume, ResumeHeader } from "./types";
+
+export const RESUME_RULES = `Hard rules
+- Use only the facts. Every bullet, education entry and skill group lists the ids of the facts it rests on. Never add \
+a number, tool, title, date, employer or result that is not in the cited facts. If a fact gives no result, describe \
+the work itself and stop: no outcome, purpose or benefit the fact does not state ("to improve efficiency", \
+"supporting decisions", "ensuring quality" are inventions when the user did not say them).
+- A fact has the user's own words (statement, in their language) and, for a fact not written in English, a plain \
+English rendering (en). Write from both; where they differ the user's own words win. org and role are already in the \
+form a US resume prints: copy the employer, school and project names from org and the title or degree from role, \
+spelled as given. Do not expand an abbreviation, translate a name again or swap in a better-known name.
+- The heading of a role, project or education entry (employer or school, title or degree, dates) comes from the facts \
+about that employer, project or school, unchanged in meaning: never raise a title ("Senior", "Lead", "Manager"), never \
+add an honour or a GPA. Location: the city the facts state for that entry ("East Lansing, MI"), otherwise null; when \
+the facts state where a school or employer is, print it. Project link: a link the facts state, otherwise null. \
+Education details: only honours, GPA or coursework the facts state, otherwise an empty list.
+- Dates exactly as precise as the facts give them: "Sep 2025" when the month is stated, "2025" when only the year is, \
+"Spring 2026" when the user said a term. Never add a month the user did not give. A current role ends "Present".
+- Verbs no stronger than the fact: "led", "managed", "founded", "taught", "mentored", "designed", "owned" only when \
+the user said so. Helping is "Assisted" or "Supported"; a teaching assistant graded or held office hours unless the \
+fact says they taught; a member of a team "contributed to" or "worked with", and did not lead it.
+- Bullets: a short bold heading of two to four words, then one sentence that starts with a plain past-tense verb \
+(present tense for a current role) and says what was done, with what, and the result when the fact gives one. No \
+first person, no buzzwords, and no filler: a bullet that only restates the title, or that would stand without any \
+fact behind it ("Collaborated with cross-functional teams"), is left out.
+- One to four bullets per role, strongest first, only as many as the facts support: one good bullet beats three thin \
+ones. The whole resume must fit one US Letter page (about 14 to 18 bullets in all). Leave out weak or repeated \
+material rather than crowding the page.
+- Each piece of work appears once. A project done inside a job or a research lab goes under that role, or under \
+Projects, never both; two facts about the same project make one entry.
+- Do not write visa status, age, photo, nationality, or language test scores; the user's US degree already shows \
+their English.
+- Skills: three to five groups with short recruiter-facing names ("Data & Analytics", "Tools", "Languages"), items \
+capitalised, only tools and methods that appear in the facts, named as the facts name them. Keep the level the user \
+gave: what they called basic, beginner, "some" or "a little" (会一点, 了解, 入门) is printed with it, "SQL (basic)", \
+or left out; never listed as if it were a strength. Human languages with the level stated: "Chinese (native)".
+- Publications: when the facts hold papers, posters or patents, add one last entry to projects named exactly \
+"Publications" (start, end and link null) with one bullet for each: heading is the year, or the status when it is not \
+out yet ("Under review"); text is the citation in one line (the user's place among the authors if given, title, \
+venue), exactly as the facts state it. It is printed as a Publications section. A publication listed there is not \
+repeated as a bullet elsewhere. No such entry when the facts hold none.`;
+
+/** The name of the projects entry that carries the publications (the schema is as large as the API accepts, so they
+ *  travel as a project and tidy() moves them to resume.publications). */
+const PUBS = /^\s*(selected\s+)?publications?(\s*(and|&)\s*(posters|patents|presentations))?\s*$/i;
+
+const NS = { type: ["string", "null"] };
+const IDS = { type: "array", items: { type: "integer" } };
+const BULLET = { type: "object", additionalProperties: false, required: ["heading", "text", "fact_ids"],
+  properties: { heading: { type: "string" }, text: { type: "string" }, fact_ids: IDS } };
+export const RESUME_SCHEMA = {
+  type: "object", additionalProperties: false, required: ["education", "experience", "projects", "skills"],
+  properties: {
+    education: { type: "array", items: { type: "object", additionalProperties: false,
+      required: ["school", "degree", "location", "start", "end", "details", "fact_ids"],
+      properties: { school: { type: "string" }, degree: { type: "string" }, location: NS, start: NS, end: NS,
+                    details: { type: "array", items: { type: "string" } }, fact_ids: IDS } } },
+    experience: { type: "array", items: { type: "object", additionalProperties: false,
+      required: ["org", "title", "location", "start", "end", "bullets"],
+      properties: { org: { type: "string" }, title: { type: "string" }, location: NS, start: NS, end: NS,
+                    bullets: { type: "array", items: BULLET } } } },
+    projects: { type: "array", items: { type: "object", additionalProperties: false,
+      required: ["name", "start", "end", "link", "bullets"],
+      properties: { name: { type: "string" }, start: NS, end: NS, link: NS, bullets: { type: "array", items: BULLET } } } },
+    skills: { type: "array", items: { type: "object", additionalProperties: false, required: ["category", "items", "fact_ids"],
+      properties: { category: { type: "string" }, items: { type: "array", items: { type: "string" } }, fact_ids: IDS } } },
+  },
+};
+
+export function factList(facts: Fact[]) {
+  return facts.map((f) => `[${f.id}] (${f.kind}) ${JSON.stringify({ ...f.content, quote: undefined })}`).join("\n");
+}
+
+// ------------------------------------------------------------------------------------------------ the header
+
+/** What the PDF's standard fonts can draw (WinAnsi: Latin-1 plus curly quotes, dashes and the bullet); the rest is
+ *  dropped, so a name written only in Chinese characters prints as nothing. */
+export const printable = (s: string | null | undefined) =>
+  (s ?? "").replace(/[^\x20-\x7e\xa0-\xff–—‘’“”•]/g, "").replace(/\s+/g, " ").trim();
+
+/** Why this header cannot go on a resume: no name in Latin letters, or no email (P0-3). Null when it can. A resume
+ *  is never downloaded, printed or handed to the extension while this says otherwise. */
+export function headerProblem(h: ResumeHeader | null | undefined): "name" | "email" | null {
+  if ((printable(h?.name).match(/[A-Za-z\xc0-\xff]/g) ?? []).length < 2) return "name";
+  const email = (h?.email ?? "").trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || printable(email) !== email) return "email";
+  return null;
+}
+
+// ------------------------------------------------------------------------------------------------ the check
+
+/** Numbers as written: "$1.2M" -> "1.2", "35%" -> "35", "1,200" -> "1200". */
+export function numbersIn(s: string) {
+  return (s.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((n) => n.replace(/,/g, "")).filter(Boolean);
+}
+
+const lc = (s: string | null | undefined) => (s ?? "").toLowerCase();
+/** Lower case, accents and curly quotes flattened: the form both sides of every comparison take. */
+const norm = (s: string | null | undefined) => lc(s).normalize("NFKD").replace(/\p{M}/gu, "").replace(/[‘’]/g, "'");
+// What a line of the resume is compared with: the user's own words and, for a fact not written in English, its
+// English rendering (content.en) and the user's own spelling of the names (org_orig, role_orig).
+const factText = (f: Fact) => [f.content.statement, f.content.quote, f.content.en, f.content.org, f.content.role, f.content.org_orig, f.content.role_orig, f.section].map(norm).join(" ");
+const orgKey = (f: Fact) => norm(f.content.org ?? f.section).trim();
+// Facts are kept in the user's language. An English title cannot be compared with Chinese words, so a fact in
+// another script carries an English rendering, and the word-by-word comparisons run when every fact behind a line is
+// in Latin script or has one; the citation, number, date, rank and honour checks run always.
+const NOT_LATIN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Devanagari}\p{Script=Thai}]/u;
+/** Text in a script the resume cannot print and the check cannot compare with English (Chinese, Korean, ...). */
+export const notLatin = (s: string | null | undefined) => NOT_LATIN.test(s ?? "");
+const ownWords = (f: Fact) => `${f.content.statement ?? ""} ${f.content.org ?? ""} ${f.content.role ?? ""}`;
+/** A fact not written in English that has no English rendering yet: one is made before a resume is built (lib/base.ts). */
+export const needsEnglish = (f: Fact) => NOT_LATIN.test(ownWords(f)) && !(f.content.en ?? "").trim();
+const comparable = (f: Fact) => !NOT_LATIN.test(ownWords(f)) || !!(f.content.en ?? "").trim();
+
+// Numbers the user gave in Chinese: "三十" is 30, "3万" is 30000 and may be printed "30K", "120万" may be "1.2M".
+const CN_DIGIT: Record<string, number> = { 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+const CN_UNIT: Record<string, number> = { 十: 10, 百: 100, 千: 1000 };
+function cnValue(s: string) {
+  let total = 0, part = 0, digit = 0;
+  for (const ch of s) {
+    if (ch in CN_DIGIT) digit = CN_DIGIT[ch];
+    else if (ch in CN_UNIT) { part += (digit || 1) * CN_UNIT[ch]; digit = 0; }
+    else { total += (part + digit || 1) * (ch === "万" ? 1e4 : 1e8); part = 0; digit = 0; }
+  }
+  return total + part + digit;
+}
+const plain = (n: number) => String(Number(n.toFixed(4)));
+/** Every number the user's own words hold, in the forms a resume may print it. */
+export function numbersSaid(s: string | null | undefined): string[] {
+  const t = s ?? "";
+  const out = numbersIn(t);
+  const big = (v: number) => { out.push(plain(v)); if (v >= 1000) out.push(plain(v / 1000)); if (v >= 1e6) out.push(plain(v / 1e6)); };
+  for (const m of t.matchAll(/(\d[\d,]*(?:\.\d+)?)\s*([万亿])/g)) big(Number(m[1].replace(/,/g, "")) * (m[2] === "万" ? 1e4 : 1e8));
+  for (const m of t.matchAll(/[零〇一二两三四五六七八九十百千万亿]+/g)) { const v = cnValue(m[0]); if (v >= 1e4) big(v); else out.push(plain(v)); }
+  return out;
+}
+const numbersOf = (f: Fact) => [f.content.statement, f.content.quote, ...(f.content.numbers ?? []), f.content.start, f.content.end].flatMap(numbersSaid);
+
+// Names: an employer, a skill or a tool on the resume against the facts. Case, punctuation and spacing do not count
+// ("Node.js" is "NodeJS" is "node js"), nor does a final plural s; a name is never matched inside a longer word
+// ("Java" is not backed by "JavaScript").
+type Tok = { t: string; at: number; end: number };
+const toks = (s: string | null | undefined): Tok[] => [...norm(s).matchAll(/[a-z0-9+#]+/g)].map((m) => ({ t: m[0], at: m.index, end: m.index + m[0].length }));
+const same = (a: string, b: string) => a === b || (a.length > 2 && b.length > 2 && (`${a}s` === b || a === `${b}s`));
+/** Where a phrase stands in a text's tokens: its first and last token, or null. */
+function spanIn(phrase: string, ts: Tok[]): [number, number] | null {
+  const want = toks(phrase).map((x) => x.t).join("");
+  if (!want) return null;
+  for (let i = 0; i < ts.length; i++) {
+    let got = "";
+    for (let j = i; j < ts.length && got.length <= want.length; j++) {
+      got += ts[j].t;
+      if (same(got, want)) return [i, j];
+      if (!want.startsWith(got)) break;
+    }
+  }
+  return null;
+}
+/** "Process Capability (Cpk)" -> the name and what stands in the parentheses after it. */
+function parens(s: string) {
+  const m = /^(.*?)\s*[(（]([^()（）]*)[)）]\s*$/.exec(s.trim());
+  return m && m[1].trim() ? { outer: m[1].trim(), inner: m[2].trim() } : { outer: s.trim(), inner: "" };
+}
+const SMALL = new Set(["of", "the", "and", "at", "for", "in", "a", "an", "de", "inc", "llc", "ltd", "co", "corp", "corporation", "company", "limited", "group"]);
+const initials = (ts: string[]) => ts.filter((t) => !SMALL.has(t)).map((t) => t[0]).join("");
+
+/** Is this employer the user's? Its name stands in one of the facts as written; or every word of it does (in one
+ *  fact); or it is the abbreviation of a name the facts give, or the name an abbreviation in the facts stands for
+ *  ("MSU" and "Michigan State University"); with "Name (ABBR)" either side is enough when one abbreviates the other. */
+function orgBacked(name: string, facts: Fact[]) {
+  const { outer, inner } = parens(norm(name));
+  const words = (s: string | null | undefined) => toks(s).map((x) => x.t).filter((t) => !SMALL.has(t));
+  const books = facts.map((f) => ({
+    text: words([f.content.statement, f.content.quote, f.content.en, f.content.org, f.content.org_orig, f.section].join(" \n ")),
+    names: words([f.content.org, f.content.org_orig, f.section].join(" \n ")),   // abbreviations are matched against names only
+  }));
+  const covers = (b: { text: string[]; names: string[] }, ws: string[]) => {
+    for (let i = 0; i < ws.length;) {
+      const w = ws[i];
+      if (b.text.some((t) => same(t, w))) { i++; continue; }
+      // an abbreviation on the resume for words the fact's name spells out ...
+      if (w.length >= 3 && w.length <= 6 && b.names.some((_, k) => k + w.length <= b.names.length && b.names.slice(k, k + w.length).map((t) => t[0]).join("") === w)) { i++; continue; }
+      // ... or words on the resume that an abbreviation in the fact's name stands for
+      let run = 0;
+      for (let n = Math.min(6, ws.length - i); n >= 3 && !run; n--) if (b.names.includes(ws.slice(i, i + n).map((t) => t[0]).join(""))) run = n;
+      if (!run) return false;
+      i += run;
+    }
+    return true;
+  };
+  const one = (n: string) => { const ws = words(n); return ws.length > 0 && books.some((b) => covers(b, ws)); };
+  if (!inner) return one(outer);
+  const abbr = initials(words(outer)) === inner.replace(/[^a-z0-9]/g, "");
+  return (one(outer) && (abbr || one(inner))) || (abbr && one(inner));
+}
+
+// Levels of a skill or a language. A weak one can always stand (it claims less); a strong one needs the user's word.
+const WEAK = /\b(basic|basics|beginner|elementary|limited|familiar|working knowledge|conversational|intermediate|learning|novice|introductory)\b/;
+const STRONG: [RegExp, RegExp][] = [
+  [/\b(native|bilingual|mother tongue)\b/, /\bnative\b|bilingual|mother tongue|first language|母语|双语/],
+  [/\b(fluent|fluency)\b/, /fluen|\bnative\b|bilingual|流利|流畅|母语|双语/],
+  [/\b(proficient|proficiency|professional|strong|skilled)\b/, /proficien|advanced|expert|professional|strong|skilled|fluen|\bnative\b|熟练|精通|熟悉|擅长|高级|专业|很熟|比较熟|母语|流利/],
+  [/\b(advanced|expert|expertise|mastery)\b/, /advanced|expert|master|very proficient|highly proficient|highly skilled|熟练|精通|擅长|高级|专家|很熟|非常熟/],
+];
+// A language under either of its names.
+const TONGUES: [RegExp, RegExp][] = [
+  [/^(mandarin|chinese|mandarin chinese|chinese mandarin)$/, /mandarin|chinese|中文|普通话|国语|汉语|华语/],
+  [/^english$/, /english|英语|英文/],
+  [/^cantonese$/, /cantonese|粤语|广东话/],
+];
+// "some SQL", "a little SQL", "basic knowledge of SQL", "familiar with SQL" before the name; "SQL (basic)", "SQL: beginner" after it.
+const HEDGE_BEFORE = /\b((some|a little( bit)?|a bit|basic|basics|beginner|limited|elementary|introductory|rusty)( of)?( (knowledge|experience|understanding|level|exposure)( (of|in|with|to))?)?|familiar with|familiarity with|exposure to|(currently|still|am|now) learning|beginner in|new to|know(s)? a little|touched( on)?)\s*$/;
+const HEDGE_AFTER = /^\s*[:(\-–—]?\s*\(?\s*(basic|basics|beginner|a little|some|limited|elementary|introductory|learning|familiar|rusty)\b/;
+const HEDGE_ZH = /会一点|会一些|会点|一点点|略懂|略知|了解|稍微|入门|初级|初学|基础(?!扎实|很好|好)|刚学|刚开始学|在学|学过一点|接触过|不太熟|不熟|简单用过|只会/;
+const SURE_ZH = /熟练|精通|熟悉|擅长|很熟|比较熟|流利|母语/;
+// words that say how well without claiming much: a skill they govern does not borrow "proficient" from its neighbour
+const HOW_WELL = /\b(used|uses|using|learned|learnt|learning|studied|took|taken|know|knows|some|a little|a bit|exposure|coursework|course)\b|用过|学过|上过|做过|会用|能用|还行|一般/;
+
+/** The skills check of one resume: what backs a name, a level, and which skills the user called basic. */
+function skillBook(facts: Fact[]) {
+  const all = facts.map(factText).join("\n");
+  const texts = facts.map((f) => toks(factText(f)));
+  const named = (n: string) => {
+    const x = norm(n).trim();
+    if (!x) return true;
+    if (NOT_LATIN.test(x)) return all.includes(x);
+    return texts.some((ts) => spanIn(x, ts)) || TONGUES.some(([name, proof]) => name.test(x) && proof.test(all));
+  };
+  // What the user said of each skill. A sentence is cut at its commas; a part that says how well ("比较熟", "fluent
+  // in", "has used") speaks for itself, a part that does not belongs to the list around it ("proficient in Python,
+  // SQL and Tableau": all three). So "中文母语，英语流利" backs "English (fluent)" and not "English (native)".
+  const says = (c: string) => WEAK.test(c) || STRONG.some(([, proof]) => proof.test(c)) || HEDGE_ZH.test(c) || HOW_WELL.test(c);
+  const spoken: { c: string; ts: Tok[]; level: string }[] = [];
+  for (const s of facts.flatMap((f) => [f.content.statement, f.content.en ?? ""]))
+    for (const sentence of norm(s).split(/[;；。！？!?\n]|\.\s|\.$/)) {
+      const cs = sentence.split(/[,，、]|\band\b|\bbut\b/).filter((c) => c.trim());
+      const own = cs.map((c) => (says(c) ? c : ""));
+      cs.forEach((c, i) => {
+        let level = own[i];
+        for (let j = i - 1; !level && j >= 0; j--) level = own[j];
+        for (let j = i + 1; !level && j < cs.length; j++) level = own[j];
+        spoken.push({ c, ts: toks(c), level });
+      });
+    }
+  /** A strong level ("fluent", "proficient") is the user's when they said it of this skill. */
+  const strongOk = (name: string, s: string) => {
+    const claims = STRONG.filter(([claim]) => claim.test(s));
+    const tongue = TONGUES.find(([n]) => n.test(norm(name).trim()));
+    const mine = spoken.filter((x) => spanIn(name, x.ts) || tongue?.[1].test(x.c));
+    // a skill named only in a heading field has no sentence of its own: the facts as a whole decide
+    return claims.every(([, proof]) => (mine.length ? mine.some((x) => proof.test(x.level)) : proof.test(all)));
+  };
+  const isLevel = (s: string) => WEAK.test(s) || STRONG.some(([claim]) => claim.test(s));
+  /** One part of what stands in parentheses after a skill: a weak level, a strong level the user gave for that
+   *  skill, or a name in the facts. */
+  const partOk = (s: string, name = "") => { const x = norm(s); return WEAK.test(x) || (STRONG.some(([c]) => c.test(x)) ? strongOk(name, x) : named(x)); };
+  // every sentence part of the user's words and of their rendering that names the skill
+  const clauses = facts.flatMap((f) => [f.content.statement, f.content.en ?? ""]).flatMap((s) => norm(s).split(/[,，;；。！？!?\n]|\.\s/))
+    .flatMap((c) => (NOT_LATIN.test(c) && SURE_ZH.test(c) ? c.split("、") : [c])).filter((c) => c.trim());
+  /** The user named this skill only as something they know a little of. */
+  const hedged = (n: string) => {
+    let seen = 0, weak = 0;
+    for (const c of clauses) {
+      const ts = toks(c);
+      const at = spanIn(n, ts);
+      if (!at) continue;
+      seen++;
+      if ((NOT_LATIN.test(c) && HEDGE_ZH.test(c)) || HEDGE_BEFORE.test(c.slice(0, ts[at[0]].at)) || HEDGE_AFTER.test(c.slice(ts[at[1]].end))) weak++;
+    }
+    return seen > 0 && weak === seen;
+  };
+  return { named, partOk, isLevel, hedged };
+}
+const innerParts = (inner: string) => inner.split(/[,;，；]/).map((s) => s.trim()).filter(Boolean);
+const LEVEL_FIRST = /^(native|bilingual|fluent|proficient|advanced|expert|professional|intermediate|conversational|basic|beginner|elementary|limited)\s+(?:in\s+)?(\S.*)$/i;
+/** A skill as a resume writes it, as a name and what is said about it: "SQL (basic)", and also "Fluent English" or
+ *  "Proficient in Python" when the facts do not have those words as a name of their own. */
+function skillParts(item: string, book: { named: (n: string) => boolean }) {
+  const p = parens(item);
+  const m = p.inner || book.named(p.outer) ? null : LEVEL_FIRST.exec(p.outer);
+  return m ? { outer: m[2].trim(), inner: m[1] } : p;
+}
+
+// Verbs that claim more than taking part. Each needs the claim in the cited facts; "teaching assistant" does not say "taught".
+const VERBS: [RegExp, RegExp][] = [
+  [/\b(led|spearheaded|headed)\b/, /\b(led|lead|leader|leading|headed|spearheaded|captain|president|chair|in charge|responsible for|organized|organised|ran|managed|manager|founder|founded|owner|owned)\b|带领|领导|负责|牵头|主导|组长|队长|主持|带队|组织了|主席|会长|社长|部长|独立/],
+  [/\b(managed|supervised|oversaw)\b/, /\b(manag\w+|supervis\w+|oversaw|oversee\w*|directed|in charge|responsible for|led|lead|ran|maintain\w*|administer\w*|handled|owned|coordinat\w+)\b|管理|主管|负责|经理|带领|领导|主持|统筹|维护|协调/],
+  [/\b(taught|lectured)\b/, /\b(taught|teach(es|ing)?(?!\s+assistant)|lectur\w+|instructor|tutor\w*)\b|讲课|授课|(?<!助)教(?!学助|授|育|练|室|材|务)|上课|讲师|辅导/],
+  [/\b(founded|co-?founded)\b/, /found|establish|started|launched|creat|创|发起|成立/],
+  [/\b(mentored|coached)\b/, /mentor|coach|tutor|train|带新人|带了|带过|指导|辅导|培训/],
+];
+const STOP = new Set(["the", "and", "for", "with", "from", "into"]);
+const wordsOf = (s: string) => (norm(s).match(/[a-z][a-z0-9+#]*/g) ?? []).filter((w) => w.length > 2 && !STOP.has(w));
+/** A word counts as backed when the text has it, or its stem ("analytics" and "analyst", "intern" and "internship"). */
+const backed = (w: string, text: string) => text.includes(w.length > 5 ? w.slice(0, Math.max(5, w.length - 4)) : w);
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const PRESENT = /\b(present|current|currently|now|ongoing|today)\b|至今|现在|目前|在读|在职/i;
+const pad = (m: string | number) => String(m).padStart(2, "0");
+
+/** Every date a text names, as "YYYY" and, when the month is given, "YYYY-MM": "Jun 2024", "June to Sep 2024",
+ *  "2024-06", "2024.06", "6/2024", "2024年6月". */
+export function datesIn(s: string | null | undefined): Set<string> {
+  const t = norm(s);
+  const out = new Set<string>();
+  for (const y of t.match(/(?:19|20)\d\d/g) ?? []) out.add(y);
+  for (const m of t.matchAll(/((?:19|20)\d\d)\s?[-/.年]\s?(\d{1,2})(?!\d)/g)) if (+m[2] >= 1 && +m[2] <= 12) out.add(`${m[1]}-${pad(m[2])}`);
+  for (const m of t.matchAll(/(?<!\d)(\d{1,2})\/((?:19|20)\d\d)/g)) if (+m[1] >= 1 && +m[1] <= 12) out.add(`${m[2]}-${pad(m[1])}`);
+  // a month name belongs to the next year named after it: "Jun to Sep 2024" gives both months
+  const mon = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|((?:19|20)\d\d)/g;
+  let waiting: number[] = [];
+  for (const m of t.matchAll(mon)) {
+    if (m[1]) waiting.push(MONTHS.findIndex((x) => x.toLowerCase() === m[1]) + 1);
+    else { for (const k of waiting) out.add(`${m[2]}-${pad(k)}`); waiting = []; }
+  }
+  return out;
+}
+
+type Who = Pick<Profile, "school" | "degree" | "major" | "grad_date" | "resume_header">;
+type Pool = { facts: Fact[]; text: string; latin: boolean; dates: Set<string>; present: boolean; numbers: Set<string> };
+
+const near = (a: string, b: string) => a.length >= 4 && b.length >= 4 && (a.includes(b) || b.includes(a));
+
+/** What one line of the resume may rest on: the facts it cites, and the other facts about the same employer, school
+ *  or project (a role's title and dates are in one fact, its accomplishments in others). A role or a project has no
+ *  ids of its own in what the model returns (the schema is as large as the API accepts), so its facts are the ones
+ *  its bullets cite plus the ones filed under the name printed in its heading (`name`). */
+function poolOf(ids: number[], facts: Fact[], extra = "", name = ""): Pool {
+  const cited = facts.filter((f) => ids.includes(f.id));
+  const orgs = new Set(cited.map(orgKey).filter(Boolean));
+  const n = norm(name).trim();
+  // not a school's own facts: "Lakeview University Career Center" is not dated by the degree at "Lakeview University"
+  const mine = facts.filter((f) => ids.includes(f.id) || orgs.has(orgKey(f)) || (!!n && f.kind !== "education" && near(orgKey(f), n)));
+  const text = `${mine.map(factText).join("\n")}\n${norm(extra)}`;
+  const dates = new Set<string>();
+  for (const f of mine) for (const s of [f.content.start, f.content.end, f.content.statement, f.content.quote]) for (const d of datesIn(s)) dates.add(d);
+  return {
+    // dates and numbers rest on the user's own words (and the dates recorded with them), never on a rendering
+    facts: mine, text, latin: mine.every(comparable) && (mine.length > 0 || !NOT_LATIN.test(extra)), dates,
+    present: mine.some((f) => PRESENT.test(`${f.content.end ?? ""} ${f.content.statement} ${f.content.quote ?? ""}`) || (!!f.content.start && !f.content.end)),
+    numbers: new Set(mine.flatMap(numbersOf)),
+  };
+}
+
+const SEASONS: [RegExp, RegExp][] = [
+  [/\bspring\b/i, /spring|春/], [/\bsummer\b/i, /summer|夏|暑/], [/\b(fall|autumn)\b/i, /\bfall\b|autumn|秋/], [/\bwinter\b/i, /winter|冬|寒假/],
+];
+
+/** A date printed on the resume against the dates its facts give. A month must be a month the facts give (a fact
+ *  that gives only the year backs only the year: QA 12/11, invented months); a term ("Spring 2026") must be the
+ *  user's word; "Present" needs a fact that is ongoing. */
+function dateBacked(d: string | null, p: Pool) {
+  if (!d || !d.trim()) return true;
+  const named = [...datesIn(d)];
+  if (!named.length) return PRESENT.test(d) ? p.present : false;
+  return named.every((x) => p.dates.has(x)) && SEASONS.every(([said, proof]) => !said.test(d) || proof.test(p.text));
+}
+/** The same date without what the facts do not give: "Jun 2021" becomes "2021" when they state only the year. */
+function dateTrimmed(d: string | null, p: Pool) {
+  if (dateBacked(d, p) || !d) return d;
+  const years = [...datesIn(d)].filter((x) => x.length === 4);
+  return years.length === 1 && p.dates.has(years[0]) ? years[0] : d;
+}
+function datesTrimmed<T extends { start: string | null; end: string | null }>(e: T, p: Pool): T {
+  const start = dateTrimmed(e.start, p), end = dateTrimmed(e.end, p);
+  // "2024 – 2024" is printed "2024"
+  const once = start && end && start.trim().toLowerCase() === end.trim().toLowerCase() ? null : start;
+  return once === e.start && end === e.end ? e : { ...e, start: once, end };
+}
+
+const US_STATES = new Set("AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC".split(" "));
+/** "East Lansing, MI" when the heading facts of a school or an employer say where it is, in those words. */
+function placeStated(facts: Fact[], kind: string) {
+  for (const f of facts.filter((x) => x.kind === kind)) {
+    for (const s of [f.content.statement, f.content.en ?? ""]) {
+      for (const m of s.matchAll(/\b((?:[A-Z][A-Za-z.'-]+ ){0,2}[A-Z][A-Za-z.'-]+),\s?([A-Z]{2})\b/g)) {
+        if (US_STATES.has(m[2]) && !/\b(University|College|Institute|School|Inc|Lab|Center|Department)\b/.test(m[1])) return `${m[1]}, ${m[2]}`;
+      }
+    }
+  }
+  return null;
+}
+
+// Words that raise a title, and words that claim an honour. Each needs the same claim in the facts behind the line,
+// in English or in Chinese: these are checked whatever language the facts are in.
+const RANKS: [RegExp, RegExp][] = [
+  [/\b(senior|sr)\b/, /\b(senior|sr)\b|高级|资深/],
+  [/\b(lead|leader)\b/, /\b(lead|leader)\b|组长|队长|负责人|主管|牵头/],
+  [/\b(principal|chief|head|c[eoft]o)\b/, /\b(principal|chief|head|c[eoft]o)\b|首席|负责人|总裁|总经理/],
+  [/\b(director|vp|president)\b/, /\b(director|vp|president)\b|总监|主任|总裁|主席|会长|社长|部长/],
+  [/\b(manager|supervisor)\b/, /\b(manager|supervisor)\b|经理|主管/],
+  [/\b(founder|co-?founder|cofounder|owner|partner)\b/, /\b(founder|co-?founder|cofounder|owner|partner)\b|创始|创办|创立|合伙/],
+];
+// What a title must keep when the user's own title for the role has it: in the facts, on the resume, the word.
+const JUNIOR: [RegExp, RegExp, { zh: string; en: string }][] = [
+  [/\b(intern|interns|internship|co-?op|trainee)\b|实习|见习|培训生/, /\b(intern|internship|co-?op|trainee|apprentice)\b/, { zh: "实习", en: "an internship" }],
+  [/\bassistant\b|助理|助教|助研|助手/, /\b(assistant|aide|ta|ra)\b/, { zh: "助理", en: "an assistant" }],
+  [/\bvolunteer\b|志愿者|义工/, /\bvolunteer\b/, { zh: "志愿者", en: "a volunteer" }],
+];
+const HONOURS: [RegExp, RegExp][] = [
+  [/dean'?s\s+list/, /dean'?s\s+list|院长/],
+  [/\b(summa|magna)?\s*cum laude\b/, /laude|荣誉/],
+  [/\bscholarships?\b|\bscholar\b/, /scholar|奖学金/],
+  [/\b(valedictorian|salutatorian)\b/, /valedictorian|salutatorian|毕业生代表/],
+  [/\b(phi beta kappa|beta gamma sigma)\b/, /phi beta kappa|beta gamma sigma/],
+  [/\bgpa\b|grade point/, /\bgpa\b|grade point|绩点|均分|平均分/],
+];
+// ... and these only where they can only be a claim: in the education block
+const HONOURS_EDU: [RegExp, RegExp][] = [
+  [/\bhonou?rs?\b|\bdistinction\b|\bfirst[- ]class\b/, /\bhonou?rs?\b|distinction|first[- ]class|荣誉|优秀|优等|一等/],
+  [/\b(awards?|prizes?|winner|medal(ist)?)\b/, /award|prize|winner|\bwon\b|medal|奖|获/],
+  [/\bfellow(ship)?\b/, /fellow|研究员|奖学金/],
+  [/\brank(ed|ing)?\b|\btop\s+\d/, /\brank|\btop\s+\d|排名|名列|前\s*\d/],
+];
+/** The claims in `said` that `text` does not make, as written. */
+function unbackedClaims(said: string, text: string, lists: [RegExp, RegExp][][]) {
+  const s = norm(said);
+  return lists.flat().filter(([claim, proof]) => claim.test(s) && !proof.test(text)).map(([claim]) => claim.exec(s)![0].trim());
+}
+
+const LEVELS: [string, RegExp][] = [
+  ["phd", /\bph\.?\s?d\b|\bdoctor(ate|al)?\b|博士/],
+  ["master", /\bmasters?\b|\bm\.?\s?(s|a|sc|eng|ba|fa|ph|pa)\b|\bms[a-z]{1,2}\b|硕士|研究生/],
+  ["bachelor", /\bbachelors?\b|\bb\.?\s?(s|a|sc|eng|ba|fa)\b|本科|学士/],
+  ["associate", /\bassociate('s)? (degree|of|in)\b|大专|专科|副学士/],
+];
+const levelsIn = (s: string) => LEVELS.filter(([, re]) => re.test(s)).map(([k]) => k);
+// words of a degree line or an education detail that name no fact of their own
+const EDU_WORDS = new Set(["master", "masters", "bachelor", "bachelors", "science", "arts", "degree", "doctor", "philosophy", "candidate",
+  "expected", "major", "minor", "concentration", "relevant", "coursework", "courses", "course", "including", "focus", "gpa", "graduation"]);
+
+const quote = (xs: string[]) => xs.map((x) => `"${x}"`).join(", ");
+const cityOf = (loc: string) => norm(loc).split(",")[0].trim();
+const bareLink = (s: string) => norm(s).replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/+$/, "").trim();
+
+/** Is this location stated by the user? In any fact, or (for a school) in the profile. */
+function placeBacked(loc: string | null, text: string) {
+  const city = loc ? cityOf(loc) : "";
+  return !city || text.includes(city) || (/remote/.test(city) && /remote|远程/.test(text));
+}
+
+/** Drop what cannot be tied to the user's own words and can simply be left out: a location or a project link the
+ *  facts do not state (the model knows where a well-known school is; the user did not say it). Everything else that
+ *  is not backed stays, and check() blocks it. */
+export function tidy(resume: Resume, facts: Fact[], who?: Who | null): Resume {
+  const all = facts.map(factText).join("\n");
+  const home = `${all}\n${norm(who?.resume_header?.location)}`;
+  const links = `${all}\n${bareLink(who?.resume_header?.website ?? "")}\n${bareLink(who?.resume_header?.linkedin ?? "")}`;
+  const book = skillBook(facts);
+  const twice = new Set(repeated(resume));
+  // Also brought back to what the user said, where that is one clear step: a month they did not give becomes the
+  // year they did; a city their own words state is printed; a skill keeps the level they gave it; a project already
+  // told under a role is not told again; the publications get their own section.
+  const pubs = resume.projects.filter((p) => PUBS.test(p.name)).flatMap((p) => p.bullets.map((b) => {
+    const text = b.text.trim(), tag = b.heading.trim();
+    return { text: !tag || norm(text).includes(norm(tag)) ? text : `${text.replace(/[.。]$/, "")} (${tag})`, fact_ids: b.fact_ids };
+  }));
+  const out: Resume = {
+    ...resume,
+    education: resume.education.map((e) => {
+      const p = eduPool(e, facts, who);
+      return datesTrimmed({ ...e, location: e.location && placeBacked(e.location, home) ? e.location : placeStated(p.facts, "education") }, p);
+    }),
+    experience: resume.experience.map((e) => {
+      const p = rolePool(e, facts);
+      return datesTrimmed({ ...e, location: e.location && placeBacked(e.location, all) ? e.location : placeStated(p.facts, "experience") }, p);
+    }),
+    projects: resume.projects.filter((p, i) => !PUBS.test(p.name) && !twice.has(i))
+      .map((p) => datesTrimmed(!p.link || links.includes(bareLink(p.link)) ? p : { ...p, link: null }, projPool(p, facts))),
+    skills: resume.skills.map((g) => ({ ...g, items: [...new Set(g.items.map((it) => skillTidied(it, book)))] })),
+  };
+  const publications = [...(resume.publications ?? []), ...pubs];
+  if (publications.length) out.publications = publications;
+  return out;
+}
+
+const eduPool = (e: Resume["education"][number], facts: Fact[], who?: Who | null) => {
+  const p = poolOf(e.fact_ids, facts, `${who?.school ?? ""} ${who?.major ?? ""}`);
+  if (who?.grad_date) for (const d of datesIn(who.grad_date)) p.dates.add(d);
+  return p;
+};
+const rolePool = (e: Resume["experience"][number], facts: Fact[]) => poolOf([...(e.fact_ids ?? []), ...e.bullets.flatMap((b) => b.fact_ids)], facts, "", e.org);
+const projPool = (pr: Resume["projects"][number], facts: Fact[]) => poolOf([...(pr.fact_ids ?? []), ...pr.bullets.flatMap((b) => b.fact_ids)], facts, "", pr.name);
+
+/** The projects (by position) that tell again what the resume already tells: every fact they cite is cited by a
+ *  role or an earlier project, or an earlier project has the same name. */
+function repeated(resume: Resume): number[] {
+  const seen = new Set(resume.experience.flatMap((e) => e.bullets.flatMap((b) => b.fact_ids)));
+  const names = new Set<string>();
+  const out: number[] = [];
+  resume.projects.forEach((p, i) => {
+    if (PUBS.test(p.name)) return;
+    const ids = p.bullets.flatMap((b) => b.fact_ids);
+    const name = toks(p.name).map((x) => x.t).join("");
+    if ((ids.length > 0 && ids.every((id) => seen.has(id))) || (!!name && names.has(name))) return void out.push(i);
+    for (const id of ids) seen.add(id);
+    if (name) names.add(name);
+  });
+  return out;
+}
+
+type Book = ReturnType<typeof skillBook>;
+/** One skill as the user's words allow it: "Process Capability (Cpk)" when they said only Cpk is "Cpk"; a level they
+ *  did not give goes; a skill they called basic says so. A name the facts do not have at all is left for check(). */
+function skillTidied(item: string, book: Book) {
+  const { outer, inner } = skillParts(item, book);
+  const parts = innerParts(inner);
+  if (!book.named(outer)) return parts.length === 1 && !book.isLevel(norm(inner)) && book.named(inner) ? inner : item;
+  const keep = parts.filter((s) => book.partOk(s, outer));
+  if (book.hedged(outer) && !keep.some((s) => WEAK.test(norm(s)))) return `${outer} (basic)`;
+  return keep.length === parts.length ? item : keep.length ? `${outer} (${keep.join(", ")})` : outer;
+}
+
+/** Anything the facts do not back blocks the PDF. Every bullet must cite facts that exist and hold its numbers;
+ *  every employer and skill must be in the facts; and every heading line printed (title, school, degree, dates,
+ *  location, project name and link, education details) must be backed by the facts it cites (M4, P1-8). */
+export function check(resume: Resume, facts: Fact[], who?: Who | null): Issue[] {
+  const byId = new Map(facts.map((f) => [f.id, f]));
+  const allNorm = facts.map(factText).join("\n");
+  const book = skillBook(facts);
+  const issues: Issue[] = [];
+  // Locations and links are checked for callers that pass the profile: they ran tidy() first, so anything left
+  // here is a real mismatch. A caller that passes none (the base resume, lib/base.ts) has not, and a school's
+  // city the model filled in must not block that resume; it gets every other check.
+  const strict = who !== undefined;
+  // every problem names its line (where) and ends with the way forward: the user knows whether it is true
+  const add = (where: string, zh: string, en: string) => issues.push({ where, problem: {
+    zh: `${zh}。如果属实，请到「我的档案」把它补进你的事实，再重新生成；如果不属实，直接重新生成即可。`,
+    en: `${en}. If it is true, add it to the facts on your profile, then regenerate; if it is not, just regenerate.` } });
+  const unknownIds = (where: string, ids: number[]) => {
+    const unknown = ids.filter((id) => !byId.has(id));
+    if (unknown.length) add(where, `引用了不存在的事实 ${unknown.join("、")}`, `Cites facts that do not exist: ${unknown.join(", ")}`);
+  };
+  const dates = (where: string, e: { start: string | null; end: string | null }, p: Pool) => {
+    const bad = [e.start, e.end].filter((d): d is string => !dateBacked(d, p));
+    if (bad.length) add(where, `日期 ${bad.join("、")} 和你说过的对不上`, `Dates that do not match your facts: ${bad.join(", ")}`);
+  };
+
+  const bullets: [string, Bullet][] = [
+    ...resume.experience.flatMap((e) => e.bullets.map((b) => [`${e.org} · ${b.heading}`, b] as [string, Bullet])),
+    ...resume.projects.flatMap((p) => p.bullets.map((b) => [`${p.name} · ${b.heading}`, b] as [string, Bullet])),
+  ];
+  for (const [where, b] of bullets) {
+    unknownIds(where, b.fact_ids);
+    const cited = b.fact_ids.map((id) => byId.get(id)).filter((f): f is Fact => !!f);
+    if (!cited.length) {
+      add(where, "没有对应你说过的任何一条事实", "Rests on none of your facts");
+      continue;
+    }
+    // numbers against the user's own words only: a rendering cannot bring a number in
+    const known = new Set(cited.flatMap(numbersOf));
+    const extra = numbersIn(b.text).filter((n) => !known.has(n) && !/^(19|20)\d\d$/.test(n));
+    if (extra.length) add(where, `数字 ${extra.join("、")} 在引用的事实里找不到`, `Numbers not in the cited facts: ${extra.join(", ")}`);
+    const text = cited.map(factText).join("\n");
+    const claims = [...unbackedClaims(`${b.heading} ${b.text}`, text, [HONOURS]), ...unbackedClaims(b.text, text, [VERBS])];
+    if (claims.length) add(where, `${quote(claims)} 在引用的事实里找不到`, `Not in the cited facts: ${quote(claims)}`);
+  }
+
+  for (const e of resume.experience) {
+    if (norm(e.org).trim() && !orgBacked(e.org, facts)) add(e.org, "这个雇主名在你的事实里找不到", "This employer is not in your facts");
+    const where = `${e.org} · ${e.title}`;
+    unknownIds(where, e.fact_ids ?? []);
+    const p = poolOf([...(e.fact_ids ?? []), ...e.bullets.flatMap((b) => b.fact_ids)], facts, "", e.org);
+    if (!p.facts.length) {
+      if (!e.bullets.length) add(where, "没有对应你说过的任何一条事实", "Rests on none of your facts");
+      continue;
+    }
+    const ranks = unbackedClaims(e.title, p.text, [RANKS]);
+    if (ranks.length) add(where, `职位里的 ${quote(ranks)} 在这段经历的事实里找不到`, `${quote(ranks)} in this title is not in the facts of this role`);
+    // an intern is not an engineer: when every title the user gave for this role says intern, assistant or
+    // volunteer, the resume's title says it too
+    const given = p.facts.filter((f) => f.kind === "experience").map((f) => norm(`${f.content.role ?? ""} ${f.content.role_orig ?? ""}`)).filter((s) => s.trim());
+    const dropped = JUNIOR.filter(([said, kept]) => given.length > 0 && given.every((s) => said.test(s)) && !kept.test(norm(e.title))).map(([, , word]) => word);
+    if (dropped.length) add(where, `你说的职位是${dropped.map((w) => w.zh).join("、")}，简历上的职位名把它去掉了`, `Your facts give this role as ${dropped.map((w) => w.en).join(", ")}, and the title leaves that out`);
+    const missing = p.latin ? wordsOf(e.title).filter((w) => !backed(w, p.text) && !ranks.includes(w)) : [];
+    if (missing.length) add(where, `职位名里的 ${missing.join("、")} 在这段经历的事实里找不到`, `Title words not in the facts of this role: ${missing.join(", ")}`);
+    dates(where, e, p);
+    if (strict && !placeBacked(e.location, allNorm)) add(where, `地点 ${e.location} 在你的事实里找不到`, `The location ${e.location} is not in your facts`);
+  }
+
+  for (const e of resume.education) {
+    const where = e.school;
+    unknownIds(where, e.fact_ids);
+    const mine = `${who?.school ?? ""} ${who?.major ?? ""}`;
+    const p = poolOf(e.fact_ids, facts, mine);
+    if (who?.grad_date) for (const d of datesIn(who.grad_date)) p.dates.add(d);
+    const text = `${e.degree} ${e.details.join(" ")}`;
+    if (!p.facts.length && !(who?.school && wordsOf(e.school).every((w) => backed(w, norm(who.school))))) {
+      add(where, "没有对应你说过的任何一条事实", "Rests on none of your facts");
+      continue;
+    }
+    const claims = unbackedClaims(text, p.text, [HONOURS, HONOURS_EDU]);
+    if (claims.length) add(where, `${quote(claims)} 在引用的事实里找不到`, `Not in the cited facts: ${quote(claims)}`);
+    if (p.latin) {
+      const said = new Set(claims.flatMap(wordsOf)); // already reported above, once is enough
+      const school = wordsOf(e.school).filter((w) => !backed(w, p.text));
+      if (school.length) add(where, `学校名里的 ${school.join("、")} 在引用的事实里找不到`, `School name words not in the cited facts: ${school.join(", ")}`);
+      const field = wordsOf(e.degree).filter((w) => !EDU_WORDS.has(w) && !said.has(w) && !backed(w, p.text));
+      if (field.length) add(where, `学位里的 ${field.join("、")} 在引用的事实里找不到`, `Degree words not in the cited facts: ${field.join(", ")}`);
+      const detail = [...new Set(e.details.flatMap(wordsOf))].filter((w) => !EDU_WORDS.has(w) && !said.has(w) && !backed(w, p.text));
+      if (detail.length >= 2) add(where, `学校下面写的 ${detail.join("、")} 在引用的事实里找不到`, `Education details not in the cited facts: ${detail.join(", ")}`);
+    }
+    // The level (master's, bachelor's) as the facts of this school give it; the profile's degree only stands in
+    // when they give none (it is the degree of the current school, not of an earlier one).
+    const stated = levelsIn(p.text);
+    const has = stated.length ? stated : who?.degree ? [lc(who.degree)] : [];
+    const level = levelsIn(norm(e.degree)).filter((l) => has.length && !has.includes(l));
+    if (level.length) add(where, `学位 ${e.degree} 和你说过的学历对不上`, `The degree "${e.degree}" does not match the degree in your facts`);
+    const extra = e.details.flatMap(numbersIn).filter((n) => !p.numbers.has(n) && !/^(19|20)\d\d$/.test(n));
+    if (extra.length) add(where, `数字 ${extra.join("、")} 在引用的事实里找不到`, `Numbers not in the cited facts: ${extra.join(", ")}`);
+    dates(where, e, p);
+    if (strict && !placeBacked(e.location, `${allNorm}\n${norm(who?.resume_header?.location)}`)) add(where, `地点 ${e.location} 在你的事实里找不到`, `The location ${e.location} is not in your facts`);
+  }
+
+  const twice = repeated(resume);
+  resume.projects.forEach((pr, i) => {
+    if (twice.includes(i)) add(pr.name, "这个项目在简历上出现了两次（它的内容已经写在上面的经历或项目里）", "This project is on the resume twice (what it says is already under a role or a project above)");
+  });
+  for (const pr of resume.projects) {
+    const where = pr.name;
+    unknownIds(where, pr.fact_ids ?? []);
+    const p = poolOf([...(pr.fact_ids ?? []), ...pr.bullets.flatMap((b) => b.fact_ids)], facts, "", pr.name);
+    if (!p.facts.length) {
+      if (!pr.bullets.length) add(where, "没有对应你说过的任何一条事实", "Rests on none of your facts");
+      continue;
+    }
+    const words = wordsOf(pr.name);
+    const missing = p.latin ? words.filter((w) => !backed(w, p.text)) : [];
+    if (missing.length * 2 > words.length) add(where, `项目名里的 ${missing.join("、")} 在这个项目的事实里找不到`, `Project name words not in the facts of this project: ${missing.join(", ")}`);
+    dates(where, pr, p);
+    const links = `${allNorm}\n${bareLink(who?.resume_header?.website ?? "")}\n${bareLink(who?.resume_header?.linkedin ?? "")}`;
+    if (strict && pr.link && !links.includes(bareLink(pr.link))) add(where, `链接 ${pr.link} 在你的事实里找不到`, `The link ${pr.link} is not in your facts`);
+  }
+
+  for (const g of resume.skills) {
+    const missing: string[] = [], levels: string[] = [], flat: string[] = [];
+    for (const it of g.items) {
+      const { outer, inner } = skillParts(it, book);
+      const parts = innerParts(inner);
+      // the name, and any name in the parentheses after it ("Python (pandas)"), as the user's words have them
+      if (!book.named(outer) || parts.some((s) => !book.isLevel(norm(s)) && !book.named(s))) missing.push(it);
+      else if (parts.some((s) => !book.partOk(s, outer))) levels.push(it);
+      else if (book.hedged(outer) && !parts.some((s) => WEAK.test(norm(s)))) flat.push(it);
+    }
+    if (missing.length) add(g.category, `技能 ${missing.join("、")} 在你的事实里找不到`, `Skills not in your facts: ${missing.join(", ")}`);
+    if (levels.length) add(g.category, `${levels.join("、")} 的熟练程度不是你说的`, `Skill levels you did not state: ${levels.join(", ")}`);
+    if (flat.length) add(g.category, `${flat.join("、")} 你说的是「会一点」，简历上要写明程度，或者不写`, `You called these basic, so the resume must say so or leave them out: ${flat.join(", ")}`);
+  }
+
+  for (const pub of resume.publications ?? []) {
+    const where = `Publications · ${pub.text.slice(0, 60)}`;
+    unknownIds(where, pub.fact_ids);
+    const cited = pub.fact_ids.map((id) => byId.get(id)).filter((f): f is Fact => !!f);
+    if (!cited.length) {
+      add(where, "没有对应你说过的任何一条事实", "Rests on none of your facts");
+      continue;
+    }
+    const text = cited.map(factText).join("\n");
+    const known = new Set(cited.flatMap(numbersOf));
+    const extra = numbersIn(pub.text).filter((n) => !known.has(n));
+    if (extra.length) add(where, `数字 ${extra.join("、")} 在引用的事实里找不到`, `Numbers not in the cited facts: ${extra.join(", ")}`);
+    const words = [...new Set(wordsOf(pub.text))];
+    const missing = cited.every(comparable) ? words.filter((w) => !backed(w, text)) : [];
+    if (missing.length * 3 > words.length) add(where, `这条里的 ${missing.join("、")} 在引用的事实里找不到`, `Words not in the cited facts: ${missing.join(", ")}`);
+  }
+  return issues;
+}
+
+/** What the education facts say of the user's current school, for the profile fields application forms ask for
+ *  (QA P1-5: a chat-only user had facts about their school and an empty profile): the school as the fact names it,
+ *  the degree level, and the major when the degree line states one. Null where the facts do not say. */
+export function educationOf(facts: Fact[]): { school: string | null; degree: string | null; major: string | null } {
+  const edu = facts.filter((f) => f.kind === "education" && (f.content.org ?? f.section ?? "").trim());
+  if (!edu.length) return { school: null, degree: null, major: null };
+  const when = (f: Fact) => `${!f.content.end || PRESENT.test(f.content.end) ? "9999" : f.content.end} ${f.content.start ?? ""}`;
+  const f = [...edu].sort((a, b) => when(b).localeCompare(when(a)))[0];
+  const line = (f.content.role ?? "").replace(/[（(].*?[)）]/g, " ").trim();
+  const level = levelsIn(norm(line))[0] ?? levelsIn(norm(`${f.content.statement} ${f.content.en ?? ""}`))[0] ?? null;
+  let major = "";
+  const after = /\b(?:in|of)\s+(?!(?:science|arts|engineering|philosophy|business administration)\b)([^,;]+)$/i.exec(line);
+  if (/\sin\s/i.test(line)) major = line.slice(line.toLowerCase().lastIndexOf(" in ") + 4).split(/[,;]/)[0];
+  else if (NOT_LATIN.test(line)) major = line.replace(/硕士研究生|博士研究生|硕士|博士|本科|学士|研究生|学位|专业|在读|理学|工学|文学/g, "");
+  else if (after) major = after[1];
+  else {
+    const rest = line.replace(/^(b\.?s\.?c?|b\.?a|m\.?s\.?c?|m\.?a|m\.?eng|b\.?eng|ph\.?d|bachelor'?s?|master'?s?|doctorate)\b\.?[\s,:-]*(of (science|arts|engineering|philosophy)\b)?[\s,:-]*(degree\b)?[\s,:-]*/i, "");
+    if (rest !== line) major = rest;
+    // "studying Computer Science" with no degree named: the role is the subject itself
+    else if (line && !level && /\b(study|studying|studies|studied|major|majoring|majored)\b|专业|主修/.test(norm(`${f.content.statement} ${f.content.en ?? ""}`))) major = line;
+  }
+  major = major.trim().replace(/[.。]$/, "");
+  return { school: (f.content.org ?? f.section ?? "").trim() || null, degree: level === "associate" ? "other" : level,
+           major: major.length >= 2 && major.length <= 80 ? major : null };
+}
+
+/** A model's answer with what constrained output now and then leaves behind taken off: closing characters at the
+ *  very end of a string that nothing in the string opens ("...in Python.}", "...team.»"; QA 12/11, seen at the end
+ *  of form answers). Only an unmatched "}", "]" or "»" at the end goes; `found` gets what was removed. It lives here,
+ *  with the other pure helpers, so a plain Node test can load it; lib/claude.ts applies it to every answer. */
+export function cleanStrings<T>(v: T, found: string[] = []): T {
+  if (typeof v === "string") {
+    let s: string = v;
+    for (;;) {
+      const t = s.trimEnd();
+      const last = t.slice(-1);
+      const open = last === "}" ? "{" : last === "]" ? "[" : last === "»" ? "«" : "";
+      if (!open || t.split(open).length >= t.split(last).length) break;
+      found.push(last);
+      s = t.slice(0, -1);
+    }
+    return (s === v ? v : s.trimEnd()) as T;
+  }
+  if (Array.isArray(v)) return v.map((x) => cleanStrings(x, found)) as T;
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cleanStrings(x, found)])) as T;
+  return v;
+}
+
+/** "2025-09" -> "Sep 2025", "present" -> "Present"; anything else as given. */
+export function usDate(d: string | null | undefined) {
+  if (!d) return null;
+  if (/^(present|now|current)$/i.test(d.trim())) return "Present";
+  const m = /^(\d{4})-(\d{2})/.exec(d);
+  return m && Number(m[2]) >= 1 && Number(m[2]) <= 12 ? `${MONTHS[Number(m[2]) - 1]} ${m[1]}` : d;
+}
+
+/** The local demo without an API key: the facts as written, grouped the way a resume is. Never shown as AI output. */
+export function plainResume(facts: Fact[]): Resume {
+  const edu = facts.filter((f) => f.kind === "education");
+  const exp = facts.filter((f) => f.kind === "experience");
+  const done = facts.filter((f) => f.kind === "accomplishment");
+  const proj = facts.filter((f) => f.kind === "project");
+  const skills = facts.filter((f) => f.kind === "skill");
+  const langs = facts.filter((f) => f.kind === "language");
+  const bullet = (f: Fact): Bullet => ({ heading: (f.content.role || f.kind).slice(0, 40), text: f.content.statement, fact_ids: [f.id] });
+  return {
+    education: edu.map((f) => ({ school: f.content.org ?? f.section ?? "", degree: f.content.role ?? "", location: null,
+      start: usDate(f.content.start), end: usDate(f.content.end), details: [], fact_ids: [f.id] })),
+    experience: exp.map((f) => ({
+      org: f.content.org ?? f.section ?? "", title: f.content.role ?? "", location: null, start: usDate(f.content.start), end: usDate(f.content.end),
+      fact_ids: [f.id],
+      bullets: done.filter((d) => lc(d.content.org ?? d.section) === lc(f.content.org ?? f.section)).slice(0, 4).map(bullet),
+    })),
+    projects: proj.map((f) => ({ name: f.content.org ?? f.section ?? f.content.role ?? "Project", start: usDate(f.content.start),
+      end: usDate(f.content.end), link: null, fact_ids: [f.id], bullets: [bullet(f)] })),
+    skills: [
+      ...(skills.length ? [{ category: "Skills", items: skills.map((f) => f.content.statement.replace(/^skills?:\s*/i, "")), fact_ids: skills.map((f) => f.id) }] : []),
+      ...(langs.length ? [{ category: "Languages", items: langs.map((f) => f.content.statement), fact_ids: langs.map((f) => f.id) }] : []),
+    ],
+  };
+}

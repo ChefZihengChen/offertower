@@ -1,0 +1,1077 @@
+{
+ "skills": [
+  {
+   "name": "Python",
+   "aliases": [
+    "python"
+   ]
+  },
+  {
+   "name": "SQL",
+   "aliases": [
+    "mysql",
+    "pl/sql",
+    "postgres",
+    "postgresql",
+    "sql",
+    "t-sql"
+   ]
+  },
+  {
+   "name": "R",
+   "aliases": [
+    "r",
+    "r programming",
+    "rstudio"
+   ]
+  },
+  {
+   "name": "Java",
+   "aliases": [
+    "java"
+   ]
+  },
+  {
+   "name": "JavaScript",
+   "aliases": [
+    "javascript",
+    "js",
+    "node.js",
+    "nodejs"
+   ]
+  },
+  {
+   "name": "TypeScript",
+   "aliases": [
+    "typescript"
+   ]
+  },
+  {
+   "name": "C++",
+   "aliases": [
+    "c++",
+    "cpp"
+   ]
+  },
+  {
+   "name": "C#",
+   "aliases": [
+    ".net",
+    "c#"
+   ]
+  },
+  {
+   "name": "Go",
+   "aliases": [
+    "go",
+    "golang"
+   ]
+  },
+  {
+   "name": "Rust",
+   "aliases": [
+    "rust"
+   ]
+  },
+  {
+   "name": "Swift",
+   "aliases": [
+    "swift"
+   ]
+  },
+  {
+   "name": "Kotlin",
+   "aliases": [
+    "kotlin"
+   ]
+  },
+  {
+   "name": "Scala",
+   "aliases": [
+    "scala"
+   ]
+  },
+  {
+   "name": "MATLAB",
+   "aliases": [
+    "matlab"
+   ]
+  },
+  {
+   "name": "SAS",
+   "aliases": [
+    "sas"
+   ]
+  },
+  {
+   "name": "Stata",
+   "aliases": [
+    "stata"
+   ]
+  },
+  {
+   "name": "SPSS",
+   "aliases": [
+    "spss"
+   ]
+  },
+  {
+   "name": "HTML/CSS",
+   "aliases": [
+    "css",
+    "html",
+    "html/css"
+   ]
+  },
+  {
+   "name": "React",
+   "aliases": [
+    "react",
+    "react.js",
+    "reactjs"
+   ]
+  },
+  {
+   "name": "Next.js",
+   "aliases": [
+    "next.js"
+   ]
+  },
+  {
+   "name": "Vue",
+   "aliases": [
+    "vue",
+    "vue.js"
+   ]
+  },
+  {
+   "name": "Angular",
+   "aliases": [
+    "angular"
+   ]
+  },
+  {
+   "name": "Django",
+   "aliases": [
+    "django"
+   ]
+  },
+  {
+   "name": "Flask",
+   "aliases": [
+    "flask"
+   ]
+  },
+  {
+   "name": "FastAPI",
+   "aliases": [
+    "fastapi"
+   ]
+  },
+  {
+   "name": "Spring",
+   "aliases": [
+    "spring",
+    "spring boot"
+   ]
+  },
+  {
+   "name": "GraphQL",
+   "aliases": [
+    "graphql"
+   ]
+  },
+  {
+   "name": "REST APIs",
+   "aliases": [
+    "rest api",
+    "rest apis",
+    "restful"
+   ]
+  },
+  {
+   "name": "Git",
+   "aliases": [
+    "git",
+    "github",
+    "gitlab"
+   ]
+  },
+  {
+   "name": "Linux",
+   "aliases": [
+    "linux",
+    "unix"
+   ]
+  },
+  {
+   "name": "Docker",
+   "aliases": [
+    "docker"
+   ]
+  },
+  {
+   "name": "Kubernetes",
+   "aliases": [
+    "k8s",
+    "kubernetes"
+   ]
+  },
+  {
+   "name": "AWS",
+   "aliases": [
+    "amazon web services",
+    "aws"
+   ]
+  },
+  {
+   "name": "GCP",
+   "aliases": [
+    "gcp",
+    "google cloud"
+   ]
+  },
+  {
+   "name": "Azure",
+   "aliases": [
+    "azure"
+   ]
+  },
+  {
+   "name": "Terraform",
+   "aliases": [
+    "terraform"
+   ]
+  },
+  {
+   "name": "CI/CD",
+   "aliases": [
+    "ci/cd"
+   ]
+  },
+  {
+   "name": "Microservices",
+   "aliases": [
+    "microservices"
+   ]
+  },
+  {
+   "name": "Pandas",
+   "aliases": [
+    "pandas"
+   ]
+  },
+  {
+   "name": "NumPy",
+   "aliases": [
+    "numpy"
+   ]
+  },
+  {
+   "name": "scikit-learn",
+   "aliases": [
+    "scikit-learn",
+    "sklearn"
+   ]
+  },
+  {
+   "name": "PyTorch",
+   "aliases": [
+    "pytorch"
+   ]
+  },
+  {
+   "name": "TensorFlow",
+   "aliases": [
+    "tensorflow"
+   ]
+  },
+  {
+   "name": "Spark",
+   "aliases": [
+    "apache spark",
+    "pyspark",
+    "spark"
+   ]
+  },
+  {
+   "name": "Hadoop",
+   "aliases": [
+    "hadoop"
+   ]
+  },
+  {
+   "name": "Airflow",
+   "aliases": [
+    "airflow"
+   ]
+  },
+  {
+   "name": "dbt",
+   "aliases": [
+    "dbt"
+   ]
+  },
+  {
+   "name": "Snowflake",
+   "aliases": [
+    "snowflake"
+   ]
+  },
+  {
+   "name": "BigQuery",
+   "aliases": [
+    "bigquery"
+   ]
+  },
+  {
+   "name": "Redshift",
+   "aliases": [
+    "redshift"
+   ]
+  },
+  {
+   "name": "Databricks",
+   "aliases": [
+    "databricks"
+   ]
+  },
+  {
+   "name": "Kafka",
+   "aliases": [
+    "kafka"
+   ]
+  },
+  {
+   "name": "ETL",
+   "aliases": [
+    "data pipelines",
+    "etl"
+   ]
+  },
+  {
+   "name": "Machine Learning",
+   "aliases": [
+    "machine learning",
+    "ml"
+   ]
+  },
+  {
+   "name": "Deep Learning",
+   "aliases": [
+    "deep learning"
+   ]
+  },
+  {
+   "name": "NLP",
+   "aliases": [
+    "natural language processing",
+    "nlp"
+   ]
+  },
+  {
+   "name": "Computer Vision",
+   "aliases": [
+    "computer vision"
+   ]
+  },
+  {
+   "name": "LLMs",
+   "aliases": [
+    "genai",
+    "generative ai",
+    "large language models",
+    "llm",
+    "llms"
+   ]
+  },
+  {
+   "name": "Statistics",
+   "aliases": [
+    "statistical analysis",
+    "statistics"
+   ]
+  },
+  {
+   "name": "A/B Testing",
+   "aliases": [
+    "a/b test",
+    "a/b testing",
+    "ab testing",
+    "experimentation"
+   ]
+  },
+  {
+   "name": "Regression",
+   "aliases": [
+    "regression",
+    "regression analysis"
+   ]
+  },
+  {
+   "name": "Time Series",
+   "aliases": [
+    "time series"
+   ]
+  },
+  {
+   "name": "Data Visualization",
+   "aliases": [
+    "data visualization"
+   ]
+  },
+  {
+   "name": "Tableau",
+   "aliases": [
+    "tableau"
+   ]
+  },
+  {
+   "name": "Power BI",
+   "aliases": [
+    "power bi",
+    "powerbi"
+   ]
+  },
+  {
+   "name": "Looker",
+   "aliases": [
+    "looker"
+   ]
+  },
+  {
+   "name": "Excel",
+   "aliases": [
+    "excel",
+    "microsoft excel",
+    "spreadsheets"
+   ]
+  },
+  {
+   "name": "Google Sheets",
+   "aliases": [
+    "google sheets"
+   ]
+  },
+  {
+   "name": "VBA",
+   "aliases": [
+    "vba"
+   ]
+  },
+  {
+   "name": "Data Analysis",
+   "aliases": [
+    "data analysis",
+    "data analytics"
+   ]
+  },
+  {
+   "name": "Data Modeling",
+   "aliases": [
+    "data modeling"
+   ]
+  },
+  {
+   "name": "Product Management",
+   "aliases": [
+    "product management"
+   ]
+  },
+  {
+   "name": "Product Strategy",
+   "aliases": [
+    "product strategy"
+   ]
+  },
+  {
+   "name": "Roadmapping",
+   "aliases": [
+    "product roadmap",
+    "roadmapping",
+    "roadmaps"
+   ]
+  },
+  {
+   "name": "Agile",
+   "aliases": [
+    "agile",
+    "scrum"
+   ]
+  },
+  {
+   "name": "Jira",
+   "aliases": [
+    "jira"
+   ]
+  },
+  {
+   "name": "Confluence",
+   "aliases": [
+    "confluence"
+   ]
+  },
+  {
+   "name": "PRDs",
+   "aliases": [
+    "prd",
+    "prds",
+    "product requirements"
+   ]
+  },
+  {
+   "name": "User Research",
+   "aliases": [
+    "user research",
+    "ux research"
+   ]
+  },
+  {
+   "name": "Usability Testing",
+   "aliases": [
+    "usability testing"
+   ]
+  },
+  {
+   "name": "Surveys",
+   "aliases": [
+    "survey design",
+    "surveys"
+   ]
+  },
+  {
+   "name": "Interviews",
+   "aliases": [
+    "interviews",
+    "user interviews"
+   ]
+  },
+  {
+   "name": "Figma",
+   "aliases": [
+    "figma"
+   ]
+  },
+  {
+   "name": "Sketch",
+   "aliases": [
+    "sketch"
+   ]
+  },
+  {
+   "name": "Adobe Creative Suite",
+   "aliases": [
+    "adobe creative suite",
+    "adobe xd",
+    "illustrator",
+    "indesign",
+    "photoshop"
+   ]
+  },
+  {
+   "name": "Prototyping",
+   "aliases": [
+    "prototyping"
+   ]
+  },
+  {
+   "name": "Wireframing",
+   "aliases": [
+    "wireframes",
+    "wireframing"
+   ]
+  },
+  {
+   "name": "UX Design",
+   "aliases": [
+    "user experience",
+    "ux design"
+   ]
+  },
+  {
+   "name": "UI Design",
+   "aliases": [
+    "ui design",
+    "user interface design"
+   ]
+  },
+  {
+   "name": "Design Systems",
+   "aliases": [
+    "design systems"
+   ]
+  },
+  {
+   "name": "Amplitude",
+   "aliases": [
+    "amplitude"
+   ]
+  },
+  {
+   "name": "Mixpanel",
+   "aliases": [
+    "mixpanel"
+   ]
+  },
+  {
+   "name": "Google Analytics",
+   "aliases": [
+    "ga4",
+    "google analytics"
+   ]
+  },
+  {
+   "name": "Financial Modeling",
+   "aliases": [
+    "financial modeling"
+   ]
+  },
+  {
+   "name": "Valuation",
+   "aliases": [
+    "dcf",
+    "valuation"
+   ]
+  },
+  {
+   "name": "Accounting",
+   "aliases": [
+    "accounting",
+    "gaap"
+   ]
+  },
+  {
+   "name": "Budgeting",
+   "aliases": [
+    "budgeting"
+   ]
+  },
+  {
+   "name": "Bloomberg",
+   "aliases": [
+    "bloomberg"
+   ]
+  },
+  {
+   "name": "Market Research",
+   "aliases": [
+    "market research"
+   ]
+  },
+  {
+   "name": "Competitive Analysis",
+   "aliases": [
+    "competitive analysis"
+   ]
+  },
+  {
+   "name": "SEO",
+   "aliases": [
+    "seo"
+   ]
+  },
+  {
+   "name": "SEM",
+   "aliases": [
+    "google ads",
+    "paid search",
+    "sem"
+   ]
+  },
+  {
+   "name": "Content Marketing",
+   "aliases": [
+    "content marketing"
+   ]
+  },
+  {
+   "name": "Social Media",
+   "aliases": [
+    "social media",
+    "social media marketing"
+   ]
+  },
+  {
+   "name": "Email Marketing",
+   "aliases": [
+    "email marketing"
+   ]
+  },
+  {
+   "name": "HubSpot",
+   "aliases": [
+    "hubspot"
+   ]
+  },
+  {
+   "name": "Salesforce",
+   "aliases": [
+    "salesforce"
+   ]
+  },
+  {
+   "name": "CRM",
+   "aliases": [
+    "crm"
+   ]
+  },
+  {
+   "name": "Marketing Analytics",
+   "aliases": [
+    "marketing analytics"
+   ]
+  },
+  {
+   "name": "Copywriting",
+   "aliases": [
+    "copywriting"
+   ]
+  },
+  {
+   "name": "Public Relations",
+   "aliases": [
+    "public relations"
+   ]
+  },
+  {
+   "name": "Brand Management",
+   "aliases": [
+    "brand management"
+   ]
+  },
+  {
+   "name": "Lead Generation",
+   "aliases": [
+    "lead generation",
+    "prospecting"
+   ]
+  },
+  {
+   "name": "Account Management",
+   "aliases": [
+    "account management"
+   ]
+  },
+  {
+   "name": "Negotiation",
+   "aliases": [
+    "negotiation"
+   ]
+  },
+  {
+   "name": "Project Management",
+   "aliases": [
+    "pmp",
+    "project management"
+   ]
+  },
+  {
+   "name": "Operations",
+   "aliases": [
+    "operations"
+   ]
+  },
+  {
+   "name": "Supply Chain",
+   "aliases": [
+    "supply chain"
+   ]
+  },
+  {
+   "name": "Six Sigma",
+   "aliases": [
+    "six sigma"
+   ]
+  },
+  {
+   "name": "Process Improvement",
+   "aliases": [
+    "process improvement"
+   ]
+  },
+  {
+   "name": "Business Analysis",
+   "aliases": [
+    "business analysis"
+   ]
+  },
+  {
+   "name": "Stakeholder Management",
+   "aliases": [
+    "stakeholder management"
+   ]
+  },
+  {
+   "name": "Customer Success",
+   "aliases": [
+    "customer success"
+   ]
+  },
+  {
+   "name": "Zendesk",
+   "aliases": [
+    "zendesk"
+   ]
+  },
+  {
+   "name": "Notion",
+   "aliases": [
+    "notion"
+   ]
+  },
+  {
+   "name": "Asana",
+   "aliases": [
+    "asana"
+   ]
+  },
+  {
+   "name": "PowerPoint",
+   "aliases": [
+    "microsoft powerpoint",
+    "powerpoint"
+   ]
+  },
+  {
+   "name": "CAD",
+   "aliases": [
+    "autocad",
+    "cad",
+    "catia",
+    "creo",
+    "solidworks"
+   ]
+  },
+  {
+   "name": "FEA",
+   "aliases": [
+    "ansys",
+    "fea",
+    "finite element"
+   ]
+  },
+  {
+   "name": "PLC",
+   "aliases": [
+    "plc"
+   ]
+  },
+  {
+   "name": "Embedded Systems",
+   "aliases": [
+    "embedded systems"
+   ]
+  },
+  {
+   "name": "Verilog",
+   "aliases": [
+    "verilog",
+    "vhdl"
+   ]
+  },
+  {
+   "name": "Circuit Design",
+   "aliases": [
+    "circuit design",
+    "pcb"
+   ]
+  },
+  {
+   "name": "LabVIEW",
+   "aliases": [
+    "labview"
+   ]
+  },
+  {
+   "name": "Simulink",
+   "aliases": [
+    "simulink"
+   ]
+  },
+  {
+   "name": "Robotics",
+   "aliases": [
+    "robotics",
+    "ros"
+   ]
+  },
+  {
+   "name": "GIS",
+   "aliases": [
+    "arcgis",
+    "gis"
+   ]
+  },
+  {
+   "name": "Lab Techniques",
+   "aliases": [
+    "lab techniques",
+    "pcr",
+    "western blot"
+   ]
+  },
+  {
+   "name": "Clinical Research",
+   "aliases": [
+    "clinical research"
+   ]
+  },
+  {
+   "name": "Bioinformatics",
+   "aliases": [
+    "bioinformatics"
+   ]
+  },
+  {
+   "name": "Chemistry",
+   "aliases": [
+    "chemistry"
+   ]
+  },
+  {
+   "name": "Cybersecurity",
+   "aliases": [
+    "cybersecurity",
+    "information security",
+    "infosec"
+   ]
+  },
+  {
+   "name": "Networking",
+   "aliases": [
+    "networking",
+    "tcp/ip"
+   ]
+  },
+  {
+   "name": "QA Testing",
+   "aliases": [
+    "qa",
+    "qa testing",
+    "selenium",
+    "test automation"
+   ]
+  }
+ ],
+ "majors": [
+  "Computer Science",
+  "Computer Engineering",
+  "Software Engineering",
+  "Data Science",
+  "Statistics",
+  "Mathematics",
+  "Applied Mathematics",
+  "Economics",
+  "Finance",
+  "Accounting",
+  "Business Administration",
+  "Business Analytics",
+  "Marketing",
+  "Information Systems",
+  "Information Science",
+  "Operations Research",
+  "Industrial Engineering",
+  "Electrical Engineering",
+  "Mechanical Engineering",
+  "Chemical Engineering",
+  "Civil Engineering",
+  "Biomedical Engineering",
+  "Aerospace Engineering",
+  "Materials Science",
+  "Physics",
+  "Chemistry",
+  "Biology",
+  "Biochemistry",
+  "Neuroscience",
+  "Psychology",
+  "Cognitive Science",
+  "Human-Computer Interaction",
+  "Design",
+  "Graphic Design",
+  "Industrial Design",
+  "Communications",
+  "Journalism",
+  "Public Health",
+  "Public Policy",
+  "Political Science",
+  "Sociology",
+  "Supply Chain Management",
+  "Architecture",
+  "Urban Planning",
+  "Education",
+  "Law"
+ ],
+ "search_zh": [
+  {"zh": ["实习生", "实习"], "en": ["intern", "internship", "co-op"], "level": "internship"},
+  {"zh": ["应届生", "应届", "校招", "毕业生", "入门"], "en": ["new grad", "graduate", "university", "entry level", "early career", "campus"], "level": "entry"},
+  {"zh": ["全职"], "en": ["full-time", "full time"], "level": "full_time"},
+  {"zh": ["远程"], "en": ["remote"]},
+  {"zh": ["金融", "财务", "财经"], "en": ["finance", "financial"], "function": "finance_accounting"},
+  {"zh": ["会计"], "en": ["accounting", "accountant"], "function": "finance_accounting"},
+  {"zh": ["审计"], "en": ["audit", "auditor"]},
+  {"zh": ["税务"], "en": ["tax"]},
+  {"zh": ["投资银行", "投行"], "en": ["investment banking", "investment bank"]},
+  {"zh": ["投资"], "en": ["investment", "investing"]},
+  {"zh": ["量化"], "en": ["quant", "quantitative"]},
+  {"zh": ["交易员", "交易"], "en": ["trading", "trader"]},
+  {"zh": ["风险", "风控"], "en": ["risk"]},
+  {"zh": ["精算"], "en": ["actuarial", "actuary"]},
+  {"zh": ["数据分析师", "数据分析"], "en": ["data analyst", "data analytics", "analytics"], "function": "data_analytics"},
+  {"zh": ["商业分析", "商务分析"], "en": ["business analyst", "business analytics", "business intelligence"], "function": "data_analytics"},
+  {"zh": ["数据科学家", "数据科学"], "en": ["data scientist", "data science"], "function": "data_science_ml"},
+  {"zh": ["机器学习"], "en": ["machine learning", "ml"], "function": "data_science_ml"},
+  {"zh": ["人工智能"], "en": ["ai", "artificial intelligence"]},
+  {"zh": ["算法"], "en": ["algorithm", "algorithms"]},
+  {"zh": ["数据工程"], "en": ["data engineer", "data engineering"]},
+  {"zh": ["数据"], "en": ["data"]},
+  {"zh": ["软件工程师", "软件工程", "软件开发", "软件", "程序员", "码农"], "en": ["software engineer", "software developer", "software"], "function": "software_engineering"},
+  {"zh": ["前端"], "en": ["frontend", "front end", "front-end"]},
+  {"zh": ["后端"], "en": ["backend", "back end", "back-end"]},
+  {"zh": ["全栈"], "en": ["full stack", "full-stack", "fullstack"]},
+  {"zh": ["移动端", "安卓", "苹果"], "en": ["mobile", "android", "ios"]},
+  {"zh": ["测试"], "en": ["qa", "test", "quality assurance"]},
+  {"zh": ["嵌入式"], "en": ["embedded", "firmware"]},
+  {"zh": ["开发"], "en": ["developer", "engineer"]},
+  {"zh": ["产品经理", "产品"], "en": ["product manager", "product management", "product"], "function": "product_management"},
+  {"zh": ["项目管理", "项目经理"], "en": ["project manager", "program manager", "project management"], "function": "program_project_management"},
+  {"zh": ["用户研究"], "en": ["user research", "ux research"], "function": "user_research"},
+  {"zh": ["设计师", "设计"], "en": ["design", "designer"], "function": "design"},
+  {"zh": ["市场营销", "营销", "市场"], "en": ["marketing"], "function": "marketing"},
+  {"zh": ["销售"], "en": ["sales", "account executive", "business development"], "function": "sales"},
+  {"zh": ["客户成功", "客服", "客户"], "en": ["customer success", "customer support", "account manager"], "function": "customer_success"},
+  {"zh": ["运营"], "en": ["operations"], "function": "operations"},
+  {"zh": ["战略"], "en": ["strategy", "strategic"]},
+  {"zh": ["咨询", "顾问"], "en": ["consulting", "consultant"], "function": "consulting"},
+  {"zh": ["人力资源", "人力", "招聘"], "en": ["human resources", "recruiter", "recruiting", "talent", "people"], "function": "people_hr"},
+  {"zh": ["法务", "法律", "律师"], "en": ["legal", "counsel", "paralegal"], "function": "legal_compliance"},
+  {"zh": ["合规"], "en": ["compliance"], "function": "legal_compliance"},
+  {"zh": ["硬件"], "en": ["hardware"], "function": "hardware_engineering"},
+  {"zh": ["机械"], "en": ["mechanical"], "function": "hardware_engineering"},
+  {"zh": ["电气", "电子"], "en": ["electrical", "electronics"], "function": "hardware_engineering"},
+  {"zh": ["芯片", "半导体"], "en": ["semiconductor", "chip", "asic", "vlsi"]},
+  {"zh": ["土木", "结构工程"], "en": ["civil", "structural"], "function": "civil_engineering"},
+  {"zh": ["供应链"], "en": ["supply chain"], "function": "supply_chain_logistics"},
+  {"zh": ["物流"], "en": ["logistics"], "function": "supply_chain_logistics"},
+  {"zh": ["采购"], "en": ["procurement", "sourcing", "buyer"]},
+  {"zh": ["医疗", "临床"], "en": ["healthcare", "clinical"], "function": "healthcare_clinical"},
+  {"zh": ["生物", "生命科学", "制药", "药物"], "en": ["biology", "biotech", "life sciences", "pharma"], "function": "life_sciences"},
+  {"zh": ["化学", "化工"], "en": ["chemistry", "chemical"]},
+  {"zh": ["网络安全", "信息安全", "安全"], "en": ["security", "cybersecurity"], "function": "it_security"},
+  {"zh": ["传播", "公关", "内容", "编辑", "新媒体"], "en": ["communications", "public relations", "content", "editor", "social media"], "function": "communications_content"},
+  {"zh": ["教育", "培训", "教师", "老师"], "en": ["education", "training", "teacher", "instructor"], "function": "education_training"},
+  {"zh": ["研究员", "科研", "研究"], "en": ["research", "researcher"]},
+  {"zh": ["经济"], "en": ["economics", "economist"]},
+  {"zh": ["分析师", "分析"], "en": ["analyst", "analysis"]},
+  {"zh": ["工程师", "工程"], "en": ["engineer", "engineering"]},
+  {"zh": ["科学家"], "en": ["scientist"]},
+  {"zh": ["经理"], "en": ["manager"]},
+  {"zh": ["助理"], "en": ["assistant", "associate"]},
+  {"zh": ["专员"], "en": ["specialist", "coordinator"]},
+  {"zh": ["银行"], "en": ["bank", "banking"]},
+  {"zh": ["保险"], "en": ["insurance"]},
+  {"zh": ["游戏"], "en": ["game", "gaming", "games"]},
+  {"zh": ["暑期", "暑假", "夏季"], "en": ["summer"]},
+  {"zh": ["秋季"], "en": ["fall"]},
+  {"zh": ["春季"], "en": ["spring"]}
+ ]
+}

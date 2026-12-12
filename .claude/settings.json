@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(node oj.mjs *)",
+      "Bash(node oj.mjs)"
+    ],
+    "deny": [
+      "Edit(web/**)",
+      "Edit(db/**)",
+      "Edit(shared/**)",
+      "Edit(oj.mjs)",
+      "Read(web/.devdata/**)",
+      "Edit(web/.devdata/**)"
+    ]
+  }
+}

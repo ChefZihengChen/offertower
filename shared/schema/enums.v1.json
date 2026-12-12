@@ -1,0 +1,14 @@
+{
+  "$comment": "Allowed values of the job data format v1. The web app's labels (web/src/lib/labels.ts) must cover exactly these keys; a test checks it.",
+  "version": 1,
+  "sponsor_status": ["jd_yes", "history_strong", "history_some", "history_old", "possible_match", "no_record", "jd_no", "citizens_only"],
+  "function": ["software_engineering", "data_analytics", "data_science_ml", "research_science", "product_management", "design", "user_research", "marketing", "sales", "customer_success", "solutions_engineering", "operations", "program_project_management", "finance_accounting", "consulting", "people_hr", "legal_compliance", "hardware_engineering", "civil_engineering", "supply_chain_logistics", "healthcare_clinical", "life_sciences", "it_security", "communications_content", "education_training", "other"],
+  "seniority": ["internship", "entry", "junior", "mid", "senior", "unclear"],
+  "employment_type": ["full_time", "part_time", "contract", "internship", "temporary", "unclear"],
+  "workplace": ["onsite", "hybrid", "remote", "unclear"],
+  "degree_min": ["none", "high_school", "associate", "bachelor", "master", "phd", "unclear", "other"],
+  "status": ["open", "closed"],
+  "salary_period": ["year", "hour", "month", "week", "unclear"],
+  "sponsor_jd": ["sponsors", "will_not_sponsor", "not_mentioned"],
+  "clearance": ["none", "required", "ability_to_obtain"]
+}

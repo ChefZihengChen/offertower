@@ -1,0 +1,17 @@
+{
+  "name": "open-jobhunt",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A local-first job search assistant for international students in the US.",
+  "license": "MIT",
+  "scripts": {
+    "postinstall": "npm install --prefix web --no-audit --no-fund",
+    "dev": "npm --prefix web run dev --",
+    "build": "npm --prefix web run build",
+    "start": "npm --prefix web run start --",
+    "test": "npm --prefix web test"
+  },
+  "engines": {
+    "node": ">=20.9"
+  }
+}

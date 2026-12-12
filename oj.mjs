@@ -1,0 +1,108 @@
+#!/usr/bin/env node
+// oj: how your own AI (Claude Code, Codex, Antigravity) talks to the Open JobHunt web app running on this computer.
+// Node's own modules only; nothing to install. It never opens the database: everything goes through the running app,
+// which checks what is handed in (web/src/lib/agent.ts).
+//
+//   node oj.mjs doctor                    is the app running, what is missing, what to do next
+//   node oj.mjs profile get | set <file>  read / change the profile (JSON object of fields)
+//   node oj.mjs facts get | add <file>    read the facts (each has an id) / add facts ({ source, facts })
+//   node oj.mjs interview next            what the profile still needs, experience by experience
+//   node oj.mjs tasks                     the tasks the user handed you on the web page
+//   node oj.mjs task get <id>             everything one task needs
+//   node oj.mjs task submit <id> <file>   hand in a result; the app checks it and refuses what the facts do not back
+//
+// Add --json for the raw answer. Exit codes: 0 done, 2 needs you or the user (the reasons are printed), 1 error.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const DEV = process.env.OJ_DATA_DIR ? path.resolve(process.env.OJ_DATA_DIR) : path.join(HERE, "web", ".devdata");
+const args = process.argv.slice(2);
+const asJson = args.includes("--json");
+const pos = args.filter((a) => a !== "--json");
+
+const HELP = `usage: node oj.mjs <command>
+  doctor
+  profile get | profile set <file>
+  facts get | facts add <file>
+  interview next
+  tasks
+  task get <id> | task submit <id> <file>
+add --json for the raw answer`;
+
+const NOT_RUNNING = {
+  ok: false, code: "web_not_running",
+  message: "The Open JobHunt web app is not running. In a terminal, in this folder, run: npm run dev  (then try again).",
+  zh: "网页还没开。请在这个文件夹的终端里运行 npm run dev，再试一次。",
+};
+
+function out(body, code) {
+  if (asJson) process.stdout.write(JSON.stringify(body, null, 2) + "\n");
+  else {
+    const { ok, ...rest } = body;
+    if (ok === false) process.stdout.write(`NOT DONE (${rest.code ?? "error"})\n`);
+    process.stdout.write(JSON.stringify(rest, null, 2) + "\n");
+  }
+  process.exit(code);
+}
+
+function readJson(file) {
+  if (!file) out({ ok: false, code: "no_file", message: "Give the path of a JSON file." }, 2);
+  try {
+    return JSON.parse(fs.readFileSync(path.resolve(file), "utf8"));
+  } catch (e) {
+    out({ ok: false, code: "bad_file", message: `Cannot read ${file} as JSON: ${e.message}` }, 2);
+  }
+}
+
+function where() {
+  // the token goes only to this computer
+  if (process.env.OJ_URL) {
+    const u = process.env.OJ_URL.replace(/\/+$/, "");
+    if (!/^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d+$/.test(u)) out({ ok: false, code: "bad_url", message: "OJ_URL must be http://127.0.0.1:<port>." }, 1);
+    return u;
+  }
+  try {
+    const u = fs.readFileSync(path.join(DEV, "agent-url"), "utf8").trim();
+    if (/^http:\/\/127\.0\.0\.1:\d+$/.test(u)) return u;
+  } catch { /* the app has never started */ }
+  return "http://127.0.0.1:3000";
+}
+
+async function call(method, route, body) {
+  let token = "";
+  try { token = fs.readFileSync(path.join(DEV, "agent-token"), "utf8").trim(); } catch { out(NOT_RUNNING, 1); }
+  let res;
+  try {
+    res = await fetch(`${where()}/api/agent/${route}`, {
+      method, headers: { "x-oj-token": token, ...(body ? { "content-type": "application/json" } : {}) },
+      body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(150_000),
+    });
+  } catch {
+    out(NOT_RUNNING, 1);
+  }
+  const data = await res.json().catch(() => ({ ok: false, code: "bad_answer", message: `HTTP ${res.status}` }));
+  // the address the user opens: the app may run on another port than 3000
+  if (res.ok && route === "doctor") data.url = where();
+  if (res.ok && typeof data.see === "string" && data.see.startsWith("/")) data.open = where() + data.see;
+  if (res.status === 403 && data.code === "no_token")
+    out({ ok: false, code: "no_token", message: "The app refused the token. Restart it (npm run dev) and try again." }, 1);
+  out(data, res.ok ? 0 : res.status === 422 || res.status === 404 ? 2 : 1);
+}
+
+const [cmd, sub, a, b] = pos;
+const id = (v) => (/^\d+$/.test(v ?? "") ? v : out({ ok: false, code: "no_id", message: "Give the task id, a number." }, 2));
+switch (`${cmd ?? ""} ${sub ?? ""}`.trim()) {
+  case "doctor": await call("GET", "doctor"); break;
+  case "profile get": await call("GET", "profile"); break;
+  case "profile set": await call("POST", "profile", readJson(a)); break;
+  case "facts get": await call("GET", "facts"); break;
+  case "facts add": await call("POST", "facts", readJson(a)); break;
+  case "interview next": await call("GET", "interview"); break;
+  case "tasks": await call("GET", "tasks"); break;
+  default:
+    if (cmd === "task" && sub === "get") await call("GET", `task/${id(a)}`);
+    else if (cmd === "task" && sub === "submit") await call("POST", `task/${id(a)}`, readJson(b));
+    else { process.stdout.write(HELP + "\n"); process.exit(cmd ? 1 : 0); }
+}

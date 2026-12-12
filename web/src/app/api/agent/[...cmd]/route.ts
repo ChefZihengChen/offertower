@@ -1,0 +1,47 @@
+import { NextResponse } from "next/server";
+import { agentToken, doctor, factsAdd, factsGet, interviewNext, profileGet, refused, taskGet, tasksList, taskSubmit, type Out } from "@/lib/agent";
+import { getUser } from "@/lib/auth";
+import { saveProfile } from "@/lib/profile-save";
+
+// The commands of `node oj.mjs` (lib/agent.ts says who may call and how results are checked).
+//   GET  doctor | profile | facts | interview | tasks | task/<id>
+//   POST profile | facts | task/<id>
+export const maxDuration = 120;
+
+async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post: boolean): Promise<Response> {
+  agentToken();
+  const why = refused(req);
+  if (why) return NextResponse.json({ ok: false, code: why }, { status: 403 });
+  const { cmd } = await ctx.params;
+  const u = await getUser();
+  const body = post ? ((await req.json().catch(() => null)) as Record<string, unknown> | null) : null;
+  if (post && (!body || typeof body !== "object" || Array.isArray(body))) return NextResponse.json({ ok: false, code: "bad_json", message: "The file must hold one JSON object." }, { status: 422 });
+  const id = cmd[0] === "task" && /^\d{1,12}$/.test(cmd[1] ?? "") ? Number(cmd[1]) : null;
+  let out: Out | null = null;
+  try {
+    const key = `${post ? "POST" : "GET"} ${cmd[0]}${cmd.length > (id ? 2 : 1) ? " +" : ""}`;
+    switch (key) {
+      case "GET doctor": out = await doctor(u.id); break;
+      case "GET profile": out = await profileGet(u.id); break;
+      case "GET facts": out = await factsGet(u.id); break;
+      case "GET interview": out = await interviewNext(u.id); break;
+      case "GET tasks": out = await tasksList(u.id); break;
+      case "GET task": if (id) out = await taskGet(u.id, id); break;
+      case "POST facts": out = await factsAdd(u.id, body!); break;
+      case "POST task": if (id) out = await taskSubmit(u.id, id, body!); break;
+      case "POST profile": {
+        const r = await saveProfile(u.id, body!);
+        const b = (await r.json()) as Record<string, unknown>;
+        return NextResponse.json(r.ok ? { ...b, ok: true } : { ok: false, code: b.error, message: "Nothing was saved." }, { status: r.ok ? 200 : 422 });
+      }
+    }
+  } catch (e) {
+    console.error("agent command failed", cmd.join("/"), e);
+    return NextResponse.json({ ok: false, code: "failed" }, { status: 500 });
+  }
+  if (!out) return NextResponse.json({ ok: false, code: "unknown_command" }, { status: 404 });
+  return NextResponse.json(out.body, { status: out.status });
+}
+
+export const GET = (req: Request, ctx: RouteContext<"/api/agent/[...cmd]">) => run(req, ctx, false);
+export const POST = (req: Request, ctx: RouteContext<"/api/agent/[...cmd]">) => run(req, ctx, true);

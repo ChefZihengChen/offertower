@@ -1,0 +1,43 @@
+import path from "node:path";
+import { loadEnvConfig } from "@next/env";
+import type { NextConfig } from "next";
+
+// .env.local lives in the project root (one folder up), next to .env.local.example, so a new user edits one file in
+// the folder they cloned. Values already set (by the shell, or by web/.env.local) win.
+loadEnvConfig(path.resolve(process.cwd(), ".."));
+
+// Every page is per user and dynamic (it reads the session), so Cache Components is off: pages render per request.
+// The embedded local database (PGlite) loads from node_modules at run time, not bundled.
+// The bundler root is the project root so the app can import shared/vocab.json, which the pipeline also reads.
+
+// Sent with every response. No script-src policy: Next's inline scripts would need a nonce on every request. The
+// browser extension talks to the page through window messages and to /api/ext with fetch, so none of these touch it.
+const securityHeaders = [
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  // nobody may show this site inside a frame (clickjacking); X-Frame-Options says the same to old browsers
+  { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+  { key: "X-Frame-Options", value: "DENY" },
+  // the site uses none of these browser features
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()" },
+];
+
+const nextConfig: NextConfig = {
+  // the tests (scripts/agent.test.mjs) run their own server next to the user's, so they build into a folder of their own
+  distDir: process.env.OJ_NEXT_DIST || ".next",
+  async headers() {
+    return [{ source: "/:path*", headers: securityHeaders }];
+  },
+  serverExternalPackages: ["@electric-sql/pglite"],
+  turbopack: {
+    root: path.resolve(process.cwd(), ".."),
+    rules: {
+      "*.css": {
+        loaders: ["@tailwindcss/turbopack"],
+        as: "*.css",
+      },
+    },
+  },
+};
+
+export default nextConfig;

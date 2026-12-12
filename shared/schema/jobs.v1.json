@@ -1,0 +1,400 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "open-jobhunt/jobs.v1.json",
+  "title": "Job, format v1",
+  "description": "One line of jobs.v1.jsonl.gz: one job (one group of identical postings). Gzipped JSON Lines; the file name carries the version. Enum values are in enums.v1.json. Fields not listed may be added in later versions; readers ignore what they do not know.",
+  "type": "object",
+  "required": [
+    "job_key",
+    "group_key",
+    "company",
+    "title",
+    "url",
+    "ats",
+    "status",
+    "first_seen",
+    "jd_text"
+  ],
+  "properties": {
+    "job_key": {
+      "type": "string",
+      "description": "ats:company:id of the first posting of the group"
+    },
+    "group_key": {
+      "type": "string",
+      "description": "company + normalized title; the same job posted in many places is one row"
+    },
+    "job_keys": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "company": {
+      "type": "string"
+    },
+    "employer_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "employers.v1 employer_id, null when unknown"
+    },
+    "title": {
+      "type": "string"
+    },
+    "url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "ats": {
+      "type": "string",
+      "description": "greenhouse | lever | ashby | ... ; sample for the shipped examples"
+    },
+    "board_location": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "open",
+        "closed"
+      ]
+    },
+    "first_seen": {
+      "type": "string",
+      "format": "date"
+    },
+    "closed_on": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date"
+    },
+    "posted": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date"
+    },
+    "jd_text": {
+      "type": "string",
+      "description": "the posting as plain text, at most 16,000 characters"
+    },
+    "parse_source": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "claude | rules"
+    },
+    "parse_version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "summary": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "function": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "software_engineering",
+        "data_analytics",
+        "data_science_ml",
+        "research_science",
+        "product_management",
+        "design",
+        "user_research",
+        "marketing",
+        "sales",
+        "customer_success",
+        "solutions_engineering",
+        "operations",
+        "program_project_management",
+        "finance_accounting",
+        "consulting",
+        "people_hr",
+        "legal_compliance",
+        "hardware_engineering",
+        "civil_engineering",
+        "supply_chain_logistics",
+        "healthcare_clinical",
+        "life_sciences",
+        "it_security",
+        "communications_content",
+        "education_training",
+        "other",
+        null
+      ]
+    },
+    "function_also": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "software_engineering",
+          "data_analytics",
+          "data_science_ml",
+          "research_science",
+          "product_management",
+          "design",
+          "user_research",
+          "marketing",
+          "sales",
+          "customer_success",
+          "solutions_engineering",
+          "operations",
+          "program_project_management",
+          "finance_accounting",
+          "consulting",
+          "people_hr",
+          "legal_compliance",
+          "hardware_engineering",
+          "civil_engineering",
+          "supply_chain_logistics",
+          "healthcare_clinical",
+          "life_sciences",
+          "it_security",
+          "communications_content",
+          "education_training",
+          "other"
+        ]
+      },
+      "description": "other functions the job also fits"
+    },
+    "seniority": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "internship",
+        "entry",
+        "junior",
+        "mid",
+        "senior",
+        "unclear",
+        null
+      ]
+    },
+    "employment_type": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "full_time",
+        "part_time",
+        "contract",
+        "internship",
+        "temporary",
+        "unclear",
+        null
+      ]
+    },
+    "workplace": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "onsite",
+        "hybrid",
+        "remote",
+        "unclear",
+        null
+      ]
+    },
+    "locations": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "states": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Z]{2}$"
+      }
+    },
+    "exp_min": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "exp_max": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "degree_min": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "none",
+        "high_school",
+        "associate",
+        "bachelor",
+        "master",
+        "phd",
+        "unclear",
+        "other",
+        null
+      ]
+    },
+    "majors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "skills": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "skills_preferred": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "competencies": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "languages": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "salary_min": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "salary_max": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "salary_period": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "year",
+        "hour",
+        "month",
+        "week",
+        "unclear",
+        null
+      ]
+    },
+    "salary_currency": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "start_date": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "grad_window": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "deadline": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "clearance": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "none",
+        "required",
+        "ability_to_obtain",
+        null
+      ]
+    },
+    "citizenship_only": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "sponsor_jd": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "sponsors",
+        "will_not_sponsor",
+        "not_mentioned",
+        null
+      ]
+    },
+    "sponsor_quote": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "sponsor_status": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "jd_yes",
+        "history_strong",
+        "history_some",
+        "history_old",
+        "possible_match",
+        "no_record",
+        "jd_no",
+        "citizens_only",
+        null
+      ]
+    },
+    "sponsor_detail": {
+      "type": [
+        "object",
+        "null"
+      ]
+    }
+  }
+}

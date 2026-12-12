@@ -1,0 +1,140 @@
+// Row shapes the app reads. Numeric columns arrive as strings from Postgres; use Number() where it matters.
+import type { InterviewState } from "./interview";
+
+export type Profile = {
+  user_id: string;
+  display_name: string | null;
+  needs_sponsor: boolean | null;
+  visa_status: string | null;
+  school: string | null;
+  degree: string | null;
+  major: string | null;
+  grad_date: string | null;
+  target_roles: string[];
+  target_places: string[];
+  locale: "zh" | "en";
+  timezone: string;
+  pref_view: "list" | "swipe" | null;
+  resume_header: ResumeHeader;
+  // interview: where the onboarding interview is (lib/interview.ts); base_refresh: when the base resume was last rewritten for it
+  onboarding: { path?: "resume" | "chat"; stage?: string; done?: boolean; base_auto?: boolean; lang?: "zh" | "en"; interview?: InterviewState; base_refresh?: string };
+  onboarded_at: string | null;
+};
+
+export type ResumeHeader = { name?: string; email?: string; phone?: string; linkedin?: string; location?: string; website?: string };
+
+export type Job = {
+  job_key: string;
+  company: string;
+  title: string;
+  url: string;
+  ats: string;
+  board_location: string;
+  status: string;
+  first_seen: string;
+  posted: string | null;
+  parse_source: string | null;
+  summary: string | null;
+  function: string | null;
+  seniority: string | null;
+  employment_type: string | null;
+  workplace: string | null;
+  states: string[];
+  exp_min: string | null;
+  exp_max: string | null;
+  degree_min: string | null;
+  majors: string[];
+  skills: string[];
+  skills_preferred: string[];
+  languages: string[];
+  salary_min: string | null;
+  salary_max: string | null;
+  salary_period: string | null;
+  start_date: string | null;
+  grad_window: string | null;
+  deadline: string | null;
+  sponsor_status: string | null;
+  sponsor_quote: string | null;
+  sponsor_detail: SponsorDetail | null;
+  employer_id: string | null;
+};
+
+export type SponsorDetail = {
+  jd_quote?: string | null;
+  export_license?: boolean;           // some nationalities may need an export license (EAR); a caution, not a filter
+  export_quote?: string | null;
+  jd_read_by?: "claude" | "rules";
+  match?: string;
+  employer?: string;
+  approvals_by_year?: Record<string, { initial_approval?: number; continuing_approval?: number; initial_denial?: number; continuing_denial?: number }>;
+  lca_by_year?: Record<string, { certified?: number }>;
+  last_year?: number | null;
+  sources?: { source: string; years: string }[];
+  recent_approvals?: number;
+  recent_lca?: number;
+  recent_years?: { uscis_years?: string[]; uscis_recent?: string[]; lca_years?: string[]; lca_recent?: string[] };
+};
+
+export type Card = {
+  id: number;
+  job_key: string | null;
+  custom: CustomJob | null;
+  source: "feed" | "search" | "paste";
+  score: number | null;
+  score_parts: Record<string, unknown> | null;
+  reason: { zh: string; en: string } | null;
+  decision: "pending" | "want" | "skip";
+  skip_reasons: string[];
+  prep: "none" | "running" | "ready" | "failed";
+  prep_error: string | null;
+  apply_clicked: string | null;
+  applied_at: string | null;
+  created_at: string;
+  rank: number | null;
+  feed_id: number | null;
+};
+
+export type CustomJob = {
+  company: string;
+  title: string;
+  url: string | null;
+  jd_text: string;
+  location?: string | null;
+  sponsor_status?: string | null;
+  sponsor_detail?: SponsorDetail | null;
+};
+
+/** A card joined with its job (or its pasted job), as the pages show it. */
+export type CardView = Card & { job: Job | null };
+
+export type Fact = {
+  id: number;
+  kind: string;
+  section: string | null;
+  // statement and quote: the user's own words, in the user's language (what /profile shows). en: the same statement
+  // in plain English, written by the model that extracted the fact or, for older facts, just before a resume is
+  // built; cleared when the user edits the fact. org and role: the form a US resume prints; org_orig and role_orig:
+  // the user's own spelling when it differs (a Chinese name, an abbreviation).
+  content: { statement: string; org?: string | null; role?: string | null; start?: string | null; end?: string | null; numbers?: string[]; quote?: string | null;
+             en?: string | null; org_orig?: string | null; role_orig?: string | null };
+  source_turn: number | null;
+  confirmed: boolean;
+};
+
+export type Bullet = { heading: string; text: string; fact_ids: number[] };
+// fact_ids on a role or a project: the facts its heading line (employer, title, dates, name) rests on. Optional
+// because resumes saved before 12/11 do not have it.
+export type Resume = {
+  education: { school: string; degree: string; location: string | null; start: string | null; end: string | null; details: string[]; fact_ids: number[] }[];
+  experience: { org: string; title: string; location: string | null; start: string | null; end: string | null; bullets: Bullet[]; fact_ids?: number[] }[];
+  projects: { name: string; start: string | null; end: string | null; link: string | null; bullets: Bullet[]; fact_ids?: number[] }[];
+  skills: { category: string; items: string[]; fact_ids: number[] }[];
+  // papers, posters and patents, one citation a line; only when the facts have any (resumes before 12/11 have none)
+  publications?: { text: string; fact_ids: number[] }[];
+};
+export type Issue = { where: string; problem: { zh: string; en: string } };
+export type Answer = { key: string; label: { zh: string; en: string }; value: string; note?: { zh: string; en: string } };
+
+/** Today's application quota. limit: places a day; used: how many are taken; left: what the user can still want now
+ *  (so "left > 0" means a want will go through). */
+export type Quota = { limit: number; used: number; left: number };

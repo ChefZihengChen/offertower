@@ -1,0 +1,34 @@
+.devdata/
+# ^ first line on purpose: the local database, session secret and anything personal live there. Never commit it.
+
+# Secrets & local env (NEVER commit)
+.env
+.env.*
+.env*.local
+!.env.local.example
+
+# Personal data & local DB
+*.sqlite
+*.db
+data/personal/
+
+# Dependencies & build outputs
+node_modules/
+.next/
+dist/
+build/
+*.tsbuildinfo
+next-env.d.ts
+__pycache__/
+*.pyc
+.venv/
+
+# OS & editor junk
+.DS_Store
+*.log
+.next*/
+CLAUDE.local.md
+.claude/settings.local.json
+
+# scratch files your AI writes before handing them to the app
+.oj/

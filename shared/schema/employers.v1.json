@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "open-jobhunt/employers.v1.json",
+  "title": "Employer, format v1",
+  "description": "One line of employers.v1.jsonl.gz: an employer's public H-1B record (USCIS approvals, DOL LCA filings) by fiscal year.",
+  "type": "object",
+  "required": [
+    "employer_id",
+    "display_name"
+  ],
+  "properties": {
+    "employer_id": {
+      "type": "string",
+      "description": "normalized name"
+    },
+    "display_name": {
+      "type": "string"
+    },
+    "aliases": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "normalized names job boards use for this employer"
+    },
+    "lca_by_year": {
+      "type": "object",
+      "description": "{\"2025\": {\"certified\": 0, \"denied\": 0, \"withdrawn\": 0}}"
+    },
+    "lca_recent": {
+      "type": "integer"
+    },
+    "last_lca_year": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "approvals_by_year": {
+      "type": "object"
+    },
+    "top_titles": {
+      "type": "array"
+    },
+    "top_soc": {
+      "type": "array"
+    },
+    "top_states": {
+      "type": "array"
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "source"
+        ]
+      }
+    }
+  }
+}

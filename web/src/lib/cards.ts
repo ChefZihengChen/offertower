@@ -1,0 +1,84 @@
+import "server-only";
+import { cleanCompany } from "@/app/add/posting";
+import { one, q } from "./db";
+import { JOB_COLS } from "./match";
+import type { CardView, Job } from "./types";
+
+// Cards: one user and one job, from the feed, a search or a pasted link (PRD "对象：推荐卡片").
+// Three separate state columns: decision (the user), prep (the system), apply_clicked / applied_at.
+
+// A pack is made inside one request that the host stops after 5 minutes (maxDuration on the routes), and nothing
+// then records the failure. So a card "running" for more than 10 minutes is not running: everywhere a status is
+// read it is reported as failed with the error "timeout", and a retry may claim it (claimPrep).
+const STALE = "c.prep = 'running' and (c.prep_started is null or c.prep_started < now() - interval '10 minutes')";
+/** The prep columns as every reader must see them; for queries on "cards c". */
+export const PREP_COLS = `case when ${STALE} then 'failed' else c.prep end as prep,
+  case when ${STALE} then 'timeout' else c.prep_error end as prep_error`;
+
+// A pack is stale when what it was made from (the facts, the resume header, the profile fields the form answers use)
+// changed after its run began: db/parts/60_forms.sql stamps profiles.pack_inputs_at on every such change
+// (QA P1-7). The run's start is what counts, so a fact edited while a pack is being written still marks it.
+export const STALE_PACK = `exists (select 1 from packs pk join profiles pr on pr.user_id = c.user_id
+   where pk.card_id = c.id and pr.pack_inputs_at is not null and least(pk.updated_at, coalesce(c.prep_started, pk.updated_at)) < pr.pack_inputs_at)`;
+/** A card as the apply pages read it: stale says its pack was prepared before the profile last changed. */
+export type CardRow = CardView & { stale: boolean };
+
+const CARD_COLS = `c.id::int, c.job_key, c.custom, c.source, c.score, c.score_parts, c.reason, c.decision, c.skip_reasons,
+  ${PREP_COLS}, c.apply_clicked::text, c.applied_at::text, c.created_at::text, c.rank, c.feed_id::int, (${STALE_PACK}) as stale`;
+
+/** Claim a card's pack for a new run, in one statement: only a card this user wants, and never while a run that may
+ *  still be alive is in progress. True when the caller got it and must now run makePack. */
+export async function claimPrep(userId: string, cardId: number) {
+  return !!(await one(
+    `update cards c set prep = 'running', prep_error = null, prep_started = now()
+      where c.id = $1 and c.user_id = $2 and c.decision = 'want' and (c.prep <> 'running' or ${STALE})
+      returning c.id`, [cardId, userId]));
+}
+
+const jobSelect = JOB_COLS.split(",").map((c) => {
+  const col = c.trim().split("::")[0];
+  return `'${col}', j.${col}`;
+}).join(", ");
+
+async function views(where: string, params: unknown[], order: string): Promise<CardRow[]> {
+  const rows = await q<CardRow & { j: Job | null }>(
+    `select ${CARD_COLS}, case when j.job_key is null then null else json_build_object(${jobSelect}) end as j
+       from cards c left join jobs j on j.job_key = c.job_key
+      where ${where} order by ${order}`, params);
+  return rows.map(({ j, ...c }) => ({ ...c, job: j }));
+}
+
+/** Undecided feed cards that have not expired, newest feed first; plus how many of today's are decided. */
+export async function todayCards(userId: string, day: string) {
+  const pending = await views(
+    "c.user_id = $1 and c.source = 'feed' and c.decision = 'pending' and (c.expires_on is null or c.expires_on >= $2::date)",
+    [userId, day], "c.feed_id desc, c.rank asc");
+  const today = await one<{ id: number; n: number; decided: number; wanted: number }>(
+    `select f.id::int, f.n, (select count(*)::int from cards c where c.feed_id = f.id and c.decision <> 'pending') as decided,
+            (select count(*)::int from cards c where c.feed_id = f.id and c.decision = 'want') as wanted
+       from feeds f where f.user_id = $1 and f.day = $2`, [userId, day]);
+  return { pending, today };
+}
+
+export async function decidedToday(userId: string, feedId: number) {
+  return views("c.user_id = $1 and c.feed_id = $2 and c.decision <> 'pending'", [userId, feedId], "c.decided_at desc");
+}
+
+export async function toApply(userId: string) {
+  return views("c.user_id = $1 and c.decision = 'want' and c.applied_at is null", [userId], "c.decided_at desc nulls last, c.id desc");
+}
+
+export async function applied(userId: string) {
+  return views("c.user_id = $1 and c.decision = 'want' and c.applied_at is not null", [userId], "c.applied_at desc");
+}
+
+export async function cardView(userId: string, id: number) {
+  return (await views("c.user_id = $1 and c.id = $2", [userId, id], "c.id"))[0] ?? null;
+}
+
+/** The job a card is about, whether it is in the job table or pasted. */
+export function jobOf(c: CardView) {
+  // the name without the posting channel some boards carry in it ("CTC Lateral - Website & LinkedIn", QA P2)
+  if (c.job) return { company: cleanCompany(c.job.company), title: c.job.title, url: c.job.url, closed: c.job.status !== "open" };
+  return { company: cleanCompany(c.custom?.company), title: c.custom?.title ?? "", url: c.custom?.url ?? null, closed: false };
+}

@@ -1,0 +1,369 @@
+// What each application form question gets (src/lib/form.ts), without the network: node --test scripts/
+import assert from "node:assert/strict";
+import test from "node:test";
+const F = await import("../src/lib/form.ts");
+
+const known = F.knownOf({ resume_header: { name: "Lin Zhou", email: "lin@example.edu", phone: "555-0100", linkedin: "linkedin.com/in/x", location: "Chicago, IL" },
+  school: "Lakeview University", major: "Business Analytics" }, { degree: "Master's", grad: "May 2027", authorized: "Yes", sponsor: "Yes", salary: "85000" });
+const row = (label, o = {}) => ({ label, type: "text", required: true, options: [], section: "", description: "", id: o.id ?? label, ...o });
+const kindOf = (r) => F.classify([r], known)[0];
+
+test("profile answers by fixed rules", () => {
+  assert.equal(kindOf(row("First Name", { id: "first_name" })).value, "Lin");
+  assert.equal(kindOf(row("Last Name", { id: "last_name" })).value, "Zhou");
+  assert.equal(kindOf(row("Email", { id: "email" })).value, "lin@example.edu");
+  assert.equal(kindOf(row("Are you legally authorized to work in the United States?", { type: "select", options: ["Yes", "No"] })).value, "Yes");
+  assert.equal(kindOf(row("Will you now or in the future require visa sponsorship?", { type: "select", options: ["Yes", "No"] })).value, "Yes");
+  // the question asked the other way round
+  assert.equal(kindOf(row("Are you able to work in the US without requiring sponsorship?", { type: "select", options: ["Yes", "No"] })).value, "No");
+  assert.equal(kindOf(row("Do you require sponsorship?", { type: "select", options: ["Yes, I will require sponsorship", "No, I will not"] })).value, "Yes, I will require sponsorship");
+});
+
+test("what goes to the model, to the user, or nowhere", () => {
+  assert.equal(kindOf(row("Why do you want to join us?", { type: "textarea" })).kind, "ai");
+  // an answer the options do not contain is the model's to map: a school onto the form's list of schools
+  assert.equal(kindOf(row("School", { id: "school", type: "select", options: ["Lake View Univ.", "Other"] })).kind, "ai");
+  assert.equal(kindOf(row("Gender", { type: "select", section: "EEO", required: false })).kind, "user");
+  assert.equal(kindOf(row("What gender do you identify as?", { type: "select" })).section, "EEO");
+  assert.equal(kindOf(row("I consent to receive text messages", { type: "checkbox" })).kind, "consent");
+  assert.equal(kindOf(row("We record interviews with an AI note-taking tool. Do you agree?", { type: "select", options: ["Yes", "No"] })).kind, "consent");
+  assert.equal(kindOf(row("Resume/CV", { id: "resume", type: "file" })).kind, "resume");
+  assert.equal(kindOf(row("Cover Letter", { id: "cover_letter", type: "file", required: false })).kind, "skip");
+  assert.equal(kindOf(row("Longitude", { id: "longitude" })).kind, "skip");
+  assert.equal(kindOf(row("Website", { required: false })).kind, "skip");   // nothing in the profile, optional
+  assert.equal(kindOf(row("Github Profile")).kind, "user");                  // nothing in the profile, required
+});
+
+// M3: work authorization and sponsorship are answered by the fixed rules from the profile, or by the user. Never by the model.
+test("sponsorship and work authorization never go to the model", () => {
+  const legal = [
+    // no rule knows the wording, or no option says the same as the profile's answer
+    row("Work Status", { type: "select", options: ["I am authorized to work in the US", "I am not"] }),
+    row("Will you now or in the future require visa sponsorship?", { type: "select", options: ["I will need an H-1B", "I hold a green card", "Other"] }),
+    row("Are you legally authorized to work in the United States?", { type: "select", options: ["Citizen", "Permanent resident", "Visa holder"] }),
+    row("Are you able to work in the US without requiring sponsorship?", { type: "select", options: ["I can", "I cannot"] }),
+    row("What is your current visa status?", { type: "text" }),
+    row("Are you a U.S. citizen or permanent resident?", { type: "select", options: ["Yes", "No"] }),
+    row("Are you on OPT or CPT?", { type: "select", options: ["OPT", "CPT", "Neither"] }),
+    row("Please describe your immigration status", { type: "textarea" }),
+    row("Question 7", { id: "work_authorization_details", type: "textarea" }),
+    row("Do you need an employment visa?", { type: "select", options: ["Yes", "No"], required: false }),
+  ];
+  for (const r of legal) {
+    const got = kindOf(r);
+    assert.notEqual(got.kind, "ai", r.label);
+    assert.ok(got.kind === "user" || got.kind === "profile", `${r.label}: ${got.kind}`);
+  }
+  assert.equal(F.forModel(F.classify(legal, known)).length, 0);
+  // and an answer the model volunteers for one of them is not taken
+  const out = F.applyModel(F.classify(legal, known), legal.map((r) => ({ id: r.id, answer: "Yes" })));
+  assert.ok(out.every((x) => x.source !== "ai"));
+  // with nothing in the profile the question is the user's, even when optional questions are otherwise skipped
+  const blank = F.classify([row("Will you require sponsorship?", { type: "select", options: ["Yes", "No"] })], { ...known, sponsor: "" })[0];
+  assert.equal(blank.kind, "user");
+  // ordinary questions that only sound similar still go to the model
+  assert.equal(kindOf(row("Would you like to opt in to our talent newsletter?", { type: "select", options: ["Yes", "No"] })).kind, "ai");
+});
+
+test("the model's answers: options must match, empty goes to the user", () => {
+  const qs = F.classify([row("Are you over 18?", { id: "a", type: "select", options: ["Yes", "No"] }), row("Favourite tool?", { id: "b" }),
+    row("Languages", { id: "c", type: "multi", options: ["English", "Mandarin", "Spanish"] }), row("Pick one", { id: "d", type: "select", options: ["Red", "Blue"] })], known);
+  const out = F.applyModel(qs, [{ id: "a", answer: "yes" }, { id: "b", answer: "" }, { id: "c", answer: "Mandarin; English; Klingon" }, { id: "d", answer: "Green" }]);
+  assert.deepEqual(out.map((x) => [x.kind, x.value]), [["ai", "Yes"], ["user", ""], ["ai", "Mandarin; English"], ["user", ""]]);
+});
+
+// ------------------------------------------------------------------------------------------------------------------
+// QA 2026-12-11, P0-4: every case below was answered wrongly on a real form. Each must come out right, or be the
+// user's (kind "user" / "consent", shown in red or as an agreement), never a guess.
+const yn = { type: "select", options: ["Yes", "No"] };
+const profile = (visa, needs) => ({ resume_header: { name: "Lin Zhou", email: "lin@example.edu", website: "minjipark.design" }, visa_status: visa, needs_sponsor: needs });
+const as = (visa, needs = true) => F.knownOf(profile(visa, needs),
+  { degree: "", grad: "", authorized: visa === "other" || !visa ? "" : "Yes", sponsor: needs === true ? "Yes" : needs === false ? "No" : "", salary: "400" });
+const got = (r, k, ctx) => F.classify([r], k, ctx)[0];
+const mine = (x) => x.kind === "user" && x.value === "";
+
+test("P0-4 sponsorship options that name visas or countries are chosen by rule, or left to the user", () => {
+  const gitlab = row("Will you now or in the future require sponsorship?", { type: "select",
+    options: ["Yes, Netherlands Highly Skilled Migrant Visa", "Yes, F-1 Visa OPT (USA)", "Yes, H-1B (USA)", "No"] });
+  for (const v of ["f1_student", "f1_opt", "f1_stem_opt"]) assert.equal(got(gitlab, as(v), { country: "US" }).value, "Yes, F-1 Visa OPT (USA)", v);
+  assert.equal(got(gitlab, as("h1b"), { country: "US" }).value, "Yes, H-1B (USA)");
+  assert.equal(got(gitlab, as("f1_opt", false), { country: "US" }).value, "No");
+  // the option itself says USA, so it is right even when the job's country is not known
+  assert.equal(got(gitlab, as("f1_opt")).value, "Yes, F-1 Visa OPT (USA)");
+  // no option is this user's own: theirs to answer, never the first "Yes, ..."
+  assert.ok(mine(got(gitlab, as("h4_ead"), { country: "US" })));
+  assert.ok(mine(got(gitlab, as("other"), { country: "US" })));
+  assert.ok(mine(got(gitlab, as(null), { country: "US" })));
+  const two = row("Do you need sponsorship?", { type: "select", options: ["Yes, for an H-1B transfer", "Yes, I will need a new visa", "No"] });
+  assert.ok(mine(got(two, as("f1_opt"), { country: "US" })));
+  // a job in another country: the profile speaks about the United States only
+  assert.ok(mine(got(gitlab, as("f1_opt"), { country: "Netherlands" })));
+  assert.ok(mine(got(row("Will you require sponsorship to work in Canada?", yn), as("f1_opt"), { country: "US" })));
+  assert.ok(mine(got(row("Are you authorized to work in the country where this role is based?", yn), as("citizen"))));
+  assert.equal(got(row("Are you authorized to work in the country where this role is based?", yn), as("citizen", false), { country: "US" }).value, "Yes");
+  // pickOption itself never takes the first of several
+  assert.equal(F.pickOption(["Yes, A", "Yes, B", "No"], "Yes"), "");
+  assert.equal(F.pickOption(["Yes, A", "No"], "Yes"), "Yes, A");
+});
+
+// The phrasings of "authorized" that ask for more than permission to work today (listed in the round's report).
+const NO_LIMITS = [
+  "Are you authorized to work in the United States without restrictions or time limitations?",
+  "Are you legally authorized to work in the U.S. without any restriction?",
+  "Are you authorized to work in the United States on a permanent basis?",
+  "Are you permanently authorized to work in the United States?",
+  "Are you authorized to work in the US indefinitely?",
+  "Do you have unrestricted authorization to work in the United States?",
+  "Do you have the right to work in the US with no time limit?",
+];
+test("P0-4 'authorized without restrictions' is not Yes on F-1, OPT, CPT, H-1B or H-4", () => {
+  for (const label of NO_LIMITS) {
+    for (const v of ["f1_student", "f1_opt", "f1_stem_opt", "h1b", "h4_ead"]) assert.equal(got(row(label, yn), as(v)).value, "No", `${v}: ${label}`);
+    for (const v of ["citizen", "green_card"]) assert.equal(got(row(label, yn), as(v, false)).value, "Yes", `${v}: ${label}`);
+    for (const v of ["other", null]) assert.ok(mine(got(row(label, yn), as(v))), `${v}: ${label}`);
+    assert.notEqual(got(row(label, yn), known).kind, "ai");
+  }
+  // "for any employer": certain for a citizen, a green card, an H-1B (tied to one employer) and a student before OPT
+  const any = row("Are you authorized to work for any employer in the United States?", yn);
+  assert.equal(got(any, as("citizen", false)).value, "Yes");
+  assert.equal(got(any, as("h1b")).value, "No");
+  assert.equal(got(any, as("f1_student")).value, "No");
+  assert.ok(mine(got(any, as("f1_opt"))));
+  assert.ok(mine(got(any, as("h4_ead"))));
+  // the plain question keeps its answer
+  assert.equal(got(row("Are you legally authorized to work in the United States?", yn), as("f1_opt")).value, "Yes");
+});
+
+test("P0-4 the other authorization questions: sponsorship now or later, citizen or resident, clearance, export control", () => {
+  const later = [
+    "Are you authorized to work in the United States without sponsorship now or in the future?",
+    "Can you work in the US without current or future sponsorship?",
+    "Are you eligible to work in the U.S. without the need for employer sponsorship?",
+  ];
+  for (const label of later) {
+    assert.equal(got(row(label, yn), as("f1_opt", true)).value, "No", label);
+    assert.equal(got(row(label, yn), as("citizen", false)).value, "Yes", label);
+    assert.equal(got(row(label, yn), as("green_card", null)).value, "Yes", label);
+    assert.ok(mine(got(row(label, yn), as("f1_opt", null))), label);
+  }
+  const resident = row("Are you a U.S. citizen or permanent resident?", yn);
+  assert.equal(got(resident, as("f1_opt")).value, "No");
+  assert.equal(got(resident, as("h1b")).value, "No");
+  assert.equal(got(resident, as("green_card", false)).value, "Yes");
+  assert.equal(got(resident, as("citizen", false)).value, "Yes");
+  assert.ok(mine(got(resident, as("other"))));
+  const citizen = row("Are you a United States citizen?", yn);
+  assert.equal(got(citizen, as("green_card", false)).value, "No");
+  assert.equal(got(citizen, as("citizen", false)).value, "Yes");
+  // asked the other way round, or with a status the profile does not hold: the user's
+  assert.ok(mine(got(row("Are you a non-citizen who will need a visa?", yn), as("citizen", false))));
+  assert.ok(mine(got(row("Are you a U.S. citizen, permanent resident, refugee or asylee?", yn), as("f1_opt"))));
+  // security clearance, export control, "U.S. person": never answered, whatever the status
+  const never = ["Do you hold an active security clearance?", "Are you able to obtain a U.S. government security clearance?",
+    "Are you a U.S. person as defined by export control regulations (ITAR/EAR)?", "This role is subject to export control laws. Are you a U.S. Person?",
+    "Will you require an export license to access controlled technology?"];
+  for (const label of never) for (const v of ["citizen", "green_card", "f1_opt", null]) assert.ok(mine(got(row(label, yn), as(v, false))), `${v}: ${label}`);
+});
+
+test("P0-4 passwords and logins are never answered from the profile", () => {
+  const k = as("f1_opt");
+  for (const label of ["Please share your portfolio password", "Portfolio passcode (if any)", "Website login", "Password for your work samples"]) {
+    const x = got(row(label), k);
+    assert.ok(mine(x), label);
+    assert.equal(x.hint.code, "secret");
+    assert.equal(got(row(label, { required: false }), k).kind, "skip", label);
+  }
+  assert.equal(got(row("Portfolio"), k).value, "minjipark.design");
+});
+
+test("P0-4 salary: only from a posted range with its period and currency, in the question's own unit", () => {
+  const ask = row("What are your salary expectations?");
+  const yearly = { min: 80000, max: 100000, period: "year", currency: "USD" };
+  // "400" with no unit (BillionToOne): the profile's old answer is not used, and nothing is typed
+  assert.ok(mine(got(ask, as("f1_opt"))));
+  assert.ok(mine(got(ask, as("f1_opt"), { pay: { min: 400, max: 400, period: null, currency: "USD" } })));
+  assert.ok(mine(got(ask, as("f1_opt"), { pay: { min: 400, max: 400, period: "unclear", currency: "USD" } })));
+  assert.ok(mine(got(ask, as("f1_opt"), { pay: { min: 400, max: 400, period: "year", currency: "USD" } })));   // a yearly 400 was read wrong
+  assert.ok(mine(got(ask, as("f1_opt"), { pay: { ...yearly, currency: null } })));
+  assert.equal(got(ask, as("f1_opt"), { pay: yearly }).value, "85000");
+  assert.equal(got(ask, as("f1_opt"), { pay: yearly }).hint.data, "$80,000–$100,000 per year");
+  // hourly and yearly are never mixed
+  const hourly = { min: 40, max: 48, period: "hour", currency: "USD" };
+  assert.equal(got(ask, as("f1_opt"), { pay: hourly }).value, "$42 per hour");
+  assert.ok(mine(got(row("Desired annual salary"), as("f1_opt"), { pay: hourly })));
+  assert.ok(mine(got(row("Expected hourly rate (salary)"), as("f1_opt"), { pay: yearly })));
+  assert.ok(mine(got(row("Desired salary", { type: "number" }), as("f1_opt"), { pay: hourly })));
+  assert.equal(got(row("Desired salary", { type: "number" }), as("f1_opt"), { pay: yearly }).value, "85000");
+  assert.equal(got(ask, as("f1_opt"), { pay: { ...yearly, currency: "EUR" } }).value, "EUR 85000");
+  // task 7: the posting asks for more years of work than the facts show: the user's, with the range in the note
+  const senior = got(ask, as("f1_opt"), { pay: yearly, expMin: 2, years: 0.3 });
+  assert.ok(mine(senior));
+  assert.deepEqual(senior.hint, { code: "salary_fit", data: "$80,000–$100,000 per year|2|0.3" });
+  assert.equal(got(ask, as("f1_opt"), { pay: yearly, expMin: 2, years: 2.5 }).value, "85000");
+});
+
+test("P0-4 statements the applicant signs are agreements, whatever the field", () => {
+  const says = ["I hereby authorize Saviynt to investigate my references, work record and education",
+    "I certify that the information in this application is true and complete", "I agree to the terms above",
+    "I acknowledge that I have read the candidate privacy notice", "By submitting this application I confirm the above",
+    "I understand that false statements may lead to dismissal", "Electronic signature: type your full name"];
+  for (const label of says)
+    for (const o of [yn, { type: "text" }, { type: "textarea" }, { type: "checkbox" }, { type: "select", options: ["Yes", "No", "N/A"] }, { type: "multi", options: ["I agree"] }])
+      assert.equal(got(row(label, o), as("f1_opt")).kind, "consent", `${label} [${o.type}]`);
+  // and none of them reaches the model
+  assert.equal(F.askList(F.classify(says.map((l) => row(l, yn)), as("f1_opt"))).length, 0);
+});
+
+test("P0-4 history the profile cannot know is the user's; 'how did you hear' takes only a neutral option", () => {
+  const k = as("f1_opt");
+  const hear = (options) => got(row("How did you hear about this job?", { type: "select", options }), k);
+  assert.equal(hear(["LinkedIn", "Job Board", "Company careers page", "Other"]).value, "Job Board");
+  assert.equal(hear(["LinkedIn", "Company Website", "Recruiter", "Other (please specify)"]).value, "Other (please specify)");
+  assert.equal(hear(["LinkedIn", "Indeed", "Online job board (Indeed, Glassdoor)", "Referral"]).value, "Online job board (Indeed, Glassdoor)");
+  assert.ok(mine(hear(["LinkedIn", "Company Website", "Saviynt Career Site", "Palantir Website"])));
+  assert.ok(mine(got(row("How did you hear about us?"), k)));          // free text: no source is typed for the user
+  assert.equal(got(row("How did you hear about us?", { required: false }), k).kind, "skip");
+  const history = ["Prior US Government employment?", "Have you worked here before?", "Have you previously been employed by Saviynt or its affiliates?",
+    "Have you ever applied to Saviynt?", "Do you have any relatives currently working at the company?", "Are you subject to a non-compete agreement?",
+    "Are you bound by any restrictive covenant with a current or former employer?",
+    // GitLab's own wording, from the real run of this round
+    "Are you subject to any employment agreements and/or post-employment restrictions with your current employer or a past employer?",
+    "Have you previously worked at or consulted for Saviynt?", "Have you ever been convicted of a felony?",
+    "Were you referred by a current employee?", "What is your date of birth?", "Are you related to anyone on our board?",
+    "Have you ever been terminated or asked to resign?", "Are you a current or former government official?"];
+  for (const label of history) {
+    const x = got(row(label, yn), k, { company: "Saviynt" });
+    assert.ok(mine(x), label);
+    assert.equal(F.askList([x]).length, 0, label);
+  }
+  // questions about experience that only sound similar still go to the model, to be answered from the facts
+  for (const label of ["Have you worked with SQL before?", "Have you ever used Tableau in a previous internship?", "Describe a project you are proud of"])
+    assert.equal(got(row(label, { type: "textarea" }), k, { company: "Saviynt" }).kind, "ai", label);
+});
+
+// From the real run of this round (GitLab, Greenhouse): the options as the live form has them, and its two questions
+// about where the applicant is.
+test("real form: GitLab's sponsorship options and country questions", () => {
+  const options = ["No", "Yes, Netherlands Highly Skilled Migrant Visa", "Yes, Ireland Highly Skilled Worker Visa", "Yes, EU Blue Card",
+    "Yes, USMCA Professional (TN) Visa (USA)", "Yes, F-1 Visa OPT (USA)", "Yes, but not one of the visas listed here"];
+  const ask = row("Will you now or in the future require sponsorship for a visa to remain in your current location?", { type: "select", options });
+  const x = got(ask, as("f1_student"), { country: "US" });
+  assert.deepEqual([x.kind, x.value, x.hint?.code], ["profile", "Yes, F-1 Visa OPT (USA)", "visa_pick"]);
+  assert.equal(got(ask, as("f1_opt", false), { country: "US" }).value, "No");
+  assert.ok(mine(got(ask, as("h1b"), { country: "US" })), "no H-1B option: the user chooses");
+  assert.ok(mine(got(ask, as("f1_opt"), { country: "Canada" })));
+  // the country the user lives in: only from a resume header whose city is in a US state
+  const countries = ["Canada", "United Kingdom", "United States", "United States Minor Outlying Islands"];
+  const home = (location) => ({ ...as("f1_opt"), location });
+  for (const label of ["What is your current country of residence?", "Please choose the country in which you are located.", "Country"]) {
+    const y = got(row(label, { type: "select", options: countries }), home("Boston, MA"));
+    assert.deepEqual([y.kind, y.value, y.source], ["profile", "United States", "country"], label);
+    assert.notEqual(got(row(label, { type: "select", options: countries }), home("Toronto")).kind, "profile", label);
+    assert.notEqual(got(row(label, { type: "select", options: countries }), home("")).kind, "profile", label);
+  }
+  assert.equal(got(row("Country of residence"), home("Seattle, WA 98101")).value, "United States");
+  // not a question about where the user lives
+  for (const label of ["Country of citizenship", "Which country issued your passport?", "Are you located in a country where we have an entity?"])
+    assert.notEqual(got(row(label, { type: "select", options: ["Yes", "No", ...countries] }), home("Boston, MA")).value, "United States", label);
+});
+
+// ------------------------------------------------------------------------------------------------------------------
+const R = await import("../src/lib/resume.ts");
+const FACTS = [
+  { id: 1, kind: "education", content: { statement: "M.S. in Business Analytics at Lakeview University, Sep 2025 to May 2027. GPA 3.82/4.0.", org: "Lakeview University", role: "M.S. in Business Analytics", start: "2025-09", end: "2027-05" } },
+  { id: 2, kind: "education", content: { statement: "B.A. in Economics at Eastbridge University.", org: "Eastbridge University", role: "B.A. in Economics", start: "2021-09", end: "2025-06" } },
+  { id: 3, kind: "experience", content: { statement: "Data Analyst Intern at Brightline Retail in Shanghai, Jun to Sep 2024.", org: "Brightline Retail", role: "Data Analyst Intern", start: "2024-06", end: "2024-09" } },
+  { id: 4, kind: "accomplishment", content: { statement: "Built a weekly sales dashboard in Tableau and SQL that 6 regional managers used to review store performance.", org: "Brightline Retail", numbers: ["6"] } },
+  { id: 5, kind: "skill", content: { statement: "Python, SQL, Tableau, Excel, scikit-learn" } },
+];
+
+test("P1-5 school, degree, major, GPA and graduation come from the education facts when the profile is empty", () => {
+  const edu = F.eduOf(FACTS);
+  assert.deepEqual(edu, { school: "Lakeview University", degree: "Master's", major: "Business Analytics", grad: "May 2027", gpa: "3.82/4.0" });
+  const k = as("f1_opt");                                             // no school, degree, major or graduation in the profile
+  const v = (label, o) => got(row(label, o), k, { edu }).value;
+  assert.equal(v("School", { id: "school--0", type: "education" }), "Lakeview University");
+  assert.equal(v("Degree", { id: "degree--0", type: "education" }), "Master's");
+  assert.equal(v("Discipline", { id: "discipline--0", type: "education" }), "Business Analytics");
+  assert.equal(v("GPA"), "3.82/4.0");
+  assert.equal(v("Expected graduation date"), "May 2027");
+  assert.equal(v("Highest level of education", { type: "select", options: ["Bachelor's Degree", "Master's Degree", "Doctorate"] }), "Master's Degree");
+  // the profile's own fields win; and with neither, the question is the user's, never the model's
+  assert.equal(got(row("School"), { ...k, school: "Profile U" }, { edu }).value, "Profile U");
+  assert.ok(mine(got(row("GPA"), k, { edu: F.eduOf(FACTS.slice(1)) })));
+  assert.ok(mine(got(row("School"), k)));
+  assert.equal(F.yearsOf(FACTS, new Date("2026-12-11")), 0.3);
+  assert.equal(F.yearsOf([...FACTS, { kind: "experience", content: { start: "2024-08", end: "present" } }], new Date("2026-12-11")), 2.6);
+});
+
+test("QA section 3: a written answer may only say what the facts it cites say", () => {
+  const tools = { numbersIn: R.numbersIn, skillsIn: (s) => ["Seurat", "Scanpy", "scikit-learn", "Tableau", "SQL", "Adobe Illustrator"].filter((x) => s.toLowerCase().includes(x.toLowerCase())) };
+  const bad = (answer, ids = [4]) => F.answerProblem(answer, ids, FACTS, tools, "Why are you a fit for the Data Analyst role at Saviynt?");
+  assert.equal(bad("At Brightline Retail I built a weekly sales dashboard in Tableau and SQL that 6 regional managers used."), null);
+  assert.match(bad("I built dashboards.", []).en, /none of your facts/);
+  assert.match(bad("I built dashboards.", [99]).en, /do not exist: 99/);
+  assert.match(bad("I built a dashboard that 40 managers used.").en, /Numbers not in the cited facts: 40/);
+  assert.match(bad("I analysed single-cell data using Seurat, Scanpy and scikit-learn.").en, /Seurat, Scanpy/);
+  assert.match(bad("I work daily in Adobe Illustrator.").en, /Adobe Illustrator/);
+  assert.match(bad("I work daily in Tableau and SQL.").en, /do not say: daily/);
+  assert.match(bad("I have 3 years of experience with Tableau.").en, /3/);
+  assert.equal(bad("I want to bring my Tableau work to Saviynt as a Data Analyst."), null);   // names from the question are not claims
+
+  const qs = F.classify([row("Why us?", { id: "w", type: "textarea" }), row("Pick one", { id: "p", type: "select", options: ["Red", "Blue"] }),
+    row("Tools you use", { id: "t" }), row("Anything else?", { id: "e", required: false })], known);
+  const drafts = F.checkDrafts(qs, [{ id: "w", answer: "I built a weekly sales dashboard in Tableau and SQL.}", fact_ids: [4] },
+    { id: "p", answer: "Blue", fact_ids: [] }, { id: "t", answer: "I work daily in Adobe Illustrator.", fact_ids: [4] }], FACTS, tools);
+  assert.equal(drafts[0].answer, "I built a weekly sales dashboard in Tableau and SQL.");      // the stray brace is gone (QA P2)
+  const out = F.applyDrafts(qs, drafts, "done");
+  assert.deepEqual(out.map((x) => [x.kind, x.value]), [["ai", "I built a weekly sales dashboard in Tableau and SQL."], ["ai", "Blue"], ["user", ""], ["skip", ""]]);
+  assert.equal(out[2].draft, "I work daily in Adobe Illustrator.");    // kept for the user to correct, never filled in
+  assert.equal(out[2].hint.code, "unbacked");
+  // while the answers are being written nothing is decided; when the call failed, the open questions are the user's
+  assert.equal(F.applyDrafts(qs, [], "running")[0].kind, "ai");
+  assert.deepEqual(F.applyDrafts(qs, [], "failed").map((x) => x.kind), ["user", "user", "user", "skip"]);
+  assert.equal(F.tidyAnswer("Thanks (see {this})."), "Thanks (see {this}).");
+  // lib/tailor.ts's own form call gets no questions any more
+  assert.equal(F.forModel(qs).length, 0);
+});
+
+const P = await import("../src/app/add/posting.ts");
+test("P1-9 the pay range of a pasted posting: range, period and currency", () => {
+  const pay = (s) => P.payIn(s);
+  assert.deepEqual(pay("The base salary range for this role is $130,000 - $155,000."), { min: 130000, max: 155000, period: "year", currency: "USD" });
+  assert.deepEqual(pay("Compensation: $108,000–$126,000 plus equity"), { min: 108000, max: 126000, period: "year", currency: "USD" });
+  assert.deepEqual(pay("Pay: $58,000–$72,000 annually"), { min: 58000, max: 72000, period: "year", currency: "USD" });
+  assert.deepEqual(pay("Salary $120k-$150k"), { min: 120000, max: 150000, period: "year", currency: "USD" });
+  assert.deepEqual(pay("Salary: $120-150k per year"), { min: 120000, max: 150000, period: "year", currency: "USD" });
+  assert.deepEqual(pay("Hourly rate: $45.00 - $55.00 per hour"), { min: 45, max: 55, period: "hour", currency: "USD" });
+  assert.deepEqual(pay("This internship pays $40/hr."), { min: 40, max: 40, period: "hour", currency: "USD" });
+  assert.deepEqual(pay("Salary range: CAD $90,000 to $110,000"), { min: 90000, max: 110000, period: "year", currency: "CAD" });
+  assert.deepEqual(pay("€60,000 – €70,000 per year"), { min: 60000, max: 70000, period: "year", currency: "EUR" });
+  assert.deepEqual(pay("Salary: $90,000 - $110,000 CAD"), { min: 90000, max: 110000, period: "year", currency: "CAD" });
+  // a number whose unit nobody stated is not a salary we can type (QA: "400")
+  assert.equal(pay("Compensation: $400"), null);
+  assert.equal(pay("Pay range $400 - $500").period, "unclear");
+  // money that is not pay, and numbers that are not money
+  assert.equal(pay("We raised $50 million from investors and serve 2 - 3 million users. 401k match."), null);
+  assert.equal(pay("A $5,000 sign-on bonus and 3-5 years of experience required."), null);
+  assert.equal(pay(""), null);
+  // the range wins over other money in the text
+  assert.deepEqual(pay("We raised $120 million. The salary range is $95,000 to $115,000 per year, plus a $2,000 stipend."), { min: 95000, max: 115000, period: "year", currency: "USD" });
+});
+
+test("P2 company names lose the posting channel the board was named for", () => {
+  assert.equal(P.cleanCompany("CTC Lateral - Website & LinkedIn"), "CTC Lateral");
+  assert.equal(P.cleanCompany("Acme (External)"), "Acme");
+  assert.equal(P.cleanCompany("Acme - Careers Page"), "Acme");
+  assert.equal(P.cleanCompany("Procter & Gamble"), "Procter & Gamble");
+  assert.equal(P.cleanCompany("Coca-Cola"), "Coca-Cola");
+  assert.equal(P.cleanCompany("Indeed"), "Indeed");
+  assert.equal(P.cleanCompany("Lakeview University - Campus"), "Lakeview University");
+});
+
+test("job keys and form links", () => {
+  assert.deepEqual(F.parseJobKey("ashby:flosports:18bad3c7"), { ats: "ashby", board: "flosports", id: "18bad3c7" });
+  assert.equal(F.parseJobKey("workday:x:1"), null);
+  assert.equal(F.applyUrl("greenhouse", "ixl", "88"), "https://job-boards.greenhouse.io/embed/job_app?for=ixl&token=88");
+  assert.equal(F.applyUrl("lever", "a", "b"), "https://jobs.lever.co/a/b/apply");
+  assert.equal(F.stripHtml("<p>One &amp; two</p><p>three</p>"), "One & two\nthree");
+});

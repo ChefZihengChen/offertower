@@ -1,0 +1,214 @@
+// The door for the user's own AI (src/lib/agent.ts, api/agent, oj.mjs at the top of the repository), end to end: a
+// server of its own on a free port, with its own data folder and build folder, so the user's data and running app
+// are never touched. What it shows:
+//   - with the app not running, every oj command says "run npm run dev" and exits 1, and opens no database file
+//   - no token, a wrong token, or a request from a web page (Origin / Sec-Fetch-Site) is refused
+//   - a resume with an invented number, a fact id that does not exist, or a changed date is refused (exit 2), and
+//     nothing of it is kept; an honest one is kept
+//   - facts whose quote is not in the user's own text are not saved
+// Run with `npm test` (it starts `next dev`, so the first run takes a while).
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import * as R from "../src/lib/resume.ts";
+
+const WEB = path.join(import.meta.dirname, "..");
+const OJ = path.join(WEB, "..", "oj.mjs");
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), "oj-test-"));
+process.on("exit", () => fs.rmSync(DATA, { recursive: true, force: true }));
+
+const freePort = () => new Promise((ok) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); });
+
+/** Run oj.mjs; returns { code, out (parsed JSON or null), text }. */
+function oj(args, env = {}) {
+  const r = spawnSync(process.execPath, [OJ, ...args, "--json"], { env: { ...process.env, OJ_DATA_DIR: DATA, ...env }, encoding: "utf8", timeout: 160_000 });
+  let out = null;
+  try { out = JSON.parse(r.stdout); } catch { /* not JSON */ }
+  return { code: r.status, out, text: r.stdout + r.stderr };
+}
+/** A fetch that tries again when the dev server drops the connection while it compiles a page for the first time. */
+async function get(url, init = {}) {
+  for (let i = 0; ; i++) {
+    try { return await fetch(url, init); } catch (e) { if (i >= 4) throw e; await new Promise((ok) => setTimeout(ok, 1500)); }
+  }
+}
+const write = (name, v) => { const f = path.join(DATA, name); fs.writeFileSync(f, JSON.stringify(v)); return f; };
+
+test("with the app not running, oj says to start it, exits 1, and opens no database", () => {
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "oj-none-"));
+  process.on("exit", () => fs.rmSync(empty, { recursive: true, force: true }));
+  for (const args of [["doctor"], ["tasks"], ["facts", "get"], ["task", "get", "1"]]) {
+    const r = oj(args, { OJ_DATA_DIR: empty, OJ_URL: "http://127.0.0.1:9" });
+    assert.equal(r.code, 1, args.join(" "));
+    assert.equal(r.out?.code, "web_not_running");
+    assert.match(r.out.message, /npm run dev/);
+  }
+  // a token left from an earlier run, the app stopped: the same answer
+  fs.writeFileSync(path.join(empty, "agent-token"), "a".repeat(64));
+  const r = oj(["doctor"], { OJ_DATA_DIR: empty, OJ_URL: "http://127.0.0.1:9" });
+  assert.equal(r.out?.code, "web_not_running");
+  assert.deepEqual(fs.readdirSync(empty), ["agent-token"], "no database made");
+});
+
+test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
+  const port = await freePort();
+  const base = `http://127.0.0.1:${port}`;
+  const server = spawn(process.execPath, [path.join(WEB, "node_modules", "next", "dist", "bin", "next"), "dev", "-H", "127.0.0.1", "--port", String(port)], {
+    cwd: WEB, env: { ...process.env, OJ_DATA_DIR: DATA, OJ_NEXT_DIST: ".next-test", ANTHROPIC_API_KEY: "", PORT: String(port) },
+    // OJ_TEST_LOG=<file>: the test server's output, to debug a failure
+    stdio: process.env.OJ_TEST_LOG ? ["ignore", fs.openSync(process.env.OJ_TEST_LOG, "w"), fs.openSync(process.env.OJ_TEST_LOG, "a")] : "ignore",
+  });
+  t.after(() => server.kill("SIGTERM"));
+  // wait for the server, then for the first page (which opens the database and imports the samples)
+  for (let i = 0; i < 120; i++) {
+    const ok = await fetch(`${base}/privacy`).then((r) => r.ok, () => false);
+    if (ok) break;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  const page = (p, init = {}) => get(`${base}${p}`, { ...init, headers: { origin: base, "content-type": "application/json", ...(init.headers ?? {}) } });
+  const env = { OJ_URL: base };
+  const token = fs.readFileSync(path.join(DATA, "agent-token"), "utf8").trim();
+  assert.match(token, /^[0-9a-f]{64}$/);
+
+  // refused: no token, a wrong one, a web page (even with the right token)
+  assert.equal((await fetch(`${base}/api/agent/doctor`)).status, 403);
+  assert.equal((await fetch(`${base}/api/agent/doctor`, { headers: { "x-oj-token": "b".repeat(64) } })).status, 403);
+  assert.equal((await fetch(`${base}/api/agent/doctor`, { headers: { "x-oj-token": token, origin: base } })).status, 403);
+  assert.equal((await fetch(`${base}/api/agent/doctor`, { headers: { "x-oj-token": token, "sec-fetch-site": "same-origin" } })).status, 403);
+  // and a host name that is not this computer's (DNS rebinding) never reaches it
+  const rebound = await new Promise((ok, no) => http.get({ host: "127.0.0.1", port, path: "/api/agent/doctor",
+    headers: { "x-oj-token": token, host: "evil.example.com" } }, (res) => { res.resume(); ok(res.statusCode); }).on("error", no));
+  assert.equal(rebound, 403);
+
+  let r = oj(["doctor"], env);
+  assert.equal(r.code, 0, r.text);
+  assert.equal(r.out.facts, 0);
+  assert.match(r.out.next.command, /facts add/);
+
+  // facts: only what the user's own text says
+  const source = "I was a Data Analyst Intern at Brightline Retail in Shanghai, Jun to Sep 2024. I built a weekly sales dashboard in Tableau that 6 regional managers used.";
+  r = oj(["facts", "add", write("facts-bad.json", { source, facts: [
+    { kind: "accomplishment", org: "Brightline Retail", statement: "Led a team of 12 analysts.", quote: "Led a team of 12 analysts" }] })], env);
+  assert.equal(r.code, 2, r.text);
+  assert.equal(r.out.code, "nothing_saved");
+  r = oj(["facts", "get"], env);
+  assert.equal(r.out.count, 0, "an unsourced fact is not saved");
+
+  // the sample profile (facts and required answers) through the app's own test tool, as a page would
+  assert.equal((await page("/api/dev/tools", { method: "POST", body: JSON.stringify({ action: "sample_profile" }) })).status, 200);
+  r = oj(["facts", "get"], env);
+  const facts = r.out.facts.map(({ id, kind, confirmed, ...content }) => ({ id, kind, section: content.org ?? null, source_turn: null, confirmed, content }));
+  assert.ok(facts.length >= 8);
+
+  // the base resume task
+  r = oj(["tasks"], env);
+  const baseTask = r.out.tasks.find((x) => x.kind === "base");
+  assert.ok(baseTask, r.text);
+  r = oj(["task", "get", String(baseTask.id)], env);
+  assert.equal(r.code, 0, r.text);
+  assert.ok(r.out.rules.length > 200 && r.out.resume_schema);
+
+  const honest = R.plainResume(facts);
+  const firstBullet = (res) => res.experience.find((g) => g.bullets.length).bullets[0];
+  const fakes = {
+    "an invented number": (res) => { firstBullet(res).text += " Saved $2.4M a year."; },
+    "a fact that does not exist": (res) => { firstBullet(res).fact_ids = [999999]; },
+    "a changed date": (res) => { res.experience[0].start = "Jan 2019"; },
+    "an invented employer": (res) => { res.experience.push({ org: "Globex Corporation", title: "Senior Analyst", location: null, start: "Jan 2023", end: "Dec 2023",
+      bullets: [{ heading: "", text: "Owned the pricing model.", fact_ids: [facts[0].id] }] }); },
+  };
+  for (const [what, spoil] of Object.entries(fakes)) {
+    const res = structuredClone(honest);
+    spoil(res);
+    r = oj(["task", "submit", String(baseTask.id), write("fake.json", { resume: res, gaps: [] })], env);
+    assert.equal(r.code, 2, `${what}: ${r.text}`);
+    assert.equal(r.out.code, "check_failed", what);
+    assert.ok(r.out.issues.length > 0, what);
+  }
+  r = oj(["task", "submit", String(baseTask.id), write("bad-shape.json", { resume: { experience: "x" } })], env);
+  assert.equal(r.code, 2);
+  // nothing of those was kept, and the task is still open with its last refusal
+  r = oj(["doctor"], env);
+  assert.equal(r.out.base_resume, null);
+  r = oj(["task", "get", String(baseTask.id)], env);
+  assert.ok(r.out.task.tries >= 4 && r.out.task.last_error);
+
+  r = oj(["task", "submit", String(baseTask.id), write("honest.json", { resume: honest, gaps: ["Add a result to your research role."] })], env);
+  assert.equal(r.code, 0, r.text);
+  r = oj(["doctor"], env);
+  assert.equal(r.out.base_resume?.mode, "agent");
+  r = oj(["task", "submit", String(baseTask.id), write("again.json", { resume: honest })], env);
+  assert.equal(r.code, 2, "a finished task takes nothing more");
+
+  // a tailored resume: the user wants a job and hands it to their AI on the page
+  const job = (await (await get(`${base}/search?q=analyst`)).text()).match(/\/jobs\/(sample%3A[^"?&]+)"/);
+  assert.ok(job, "a sample job to want");
+  const want = await page("/api/cards", { method: "POST", body: JSON.stringify({ job_key: decodeURIComponent(job[1]) }) });
+  assert.equal(want.status, 200);
+  const { cardId } = await want.json();
+  const made = await page("/api/tasks", { method: "POST", body: JSON.stringify({ kind: "tailor", card_id: cardId }) });
+  assert.equal(made.status, 200);
+  const { id: tailorId } = await made.json();
+  r = oj(["task", "get", String(tailorId)], env);
+  assert.equal(r.code, 0, r.text);
+  assert.ok(r.out.posting.length > 50 && r.out.job.company);
+  const dash = facts.find((f) => f.content.numbers?.includes("6")).id;
+  const answer = { resume: honest, why_company: { answer: "I want to keep building reporting that people use, like the weekly sales dashboard I built in Tableau and SQL.", fact_ids: [dash] },
+    why_role: { answer: "I built a weekly sales dashboard in Tableau and SQL that 6 regional managers used.", fact_ids: [dash] } };
+  const spoilt = { ...answer, why_role: { answer: "I managed a $3M budget as a team lead.", fact_ids: [] } };
+  // the page prepares the job in the background; wait until it has
+  for (let i = 0; i < 60; i++) {
+    r = oj(["task", "submit", String(tailorId), write("tailor-bad.json", spoilt)], env);
+    if (r.out?.code !== "no_pack") break;
+    await new Promise((ok) => setTimeout(ok, 1000));
+  }
+  assert.equal(r.code, 2, r.text);
+  assert.ok(r.out.issues.some((i) => i.where === "why_role"), r.text);
+  r = oj(["task", "submit", String(tailorId), write("tailor.json", answer)], env);
+  assert.equal(r.code, 0, r.text);
+  assert.equal(r.out.see, `/apply/${cardId}`);
+  const apply = await (await get(`${base}/apply/${cardId}`)).text();
+  assert.match(apply, /6 regional managers/);
+  assert.doesNotMatch(apply, /\$3M budget/);
+
+  // the user changes the wording by hand: the same check runs, and an unbacked claim blocks the PDF until it goes
+  const g = honest.experience.findIndex((x) => x.bullets.length);
+  const edit = (text) => page(`/api/cards/${cardId}/resume`, { method: "POST", body: JSON.stringify({ edits: [{ group: "experience", g, b: 0, heading: "Dashboard", text }] }) });
+  let e = await (await edit("Built a weekly sales dashboard that saved $3M a year.")).json();
+  assert.ok(e.issues.length > 0, "a hand edit with an invented number is flagged");
+  assert.notEqual((await get(`${base}/api/cards/${cardId}/pdf`)).status, 200, "and the PDF waits");
+  e = await (await edit(honest.experience[g].bullets[0].text)).json();
+  assert.deepEqual(e.issues, []);
+  assert.equal((await get(`${base}/api/cards/${cardId}/pdf`)).status, 200);
+
+  // a fact in Chinese: the English rendering the AI writes may not say more than the user did, and a refused one is
+  // never stored (QA step 5)
+  const zh = "我会一点 Python。";
+  r = oj(["facts", "add", write("zh-bad.json", { source: zh, facts: [{ kind: "skill", statement: "会一点 Python", quote: "会一点 Python", en: "Proficient in Python and Kubernetes" }] })], env);
+  assert.equal(r.code, 2, r.text);
+  assert.equal(r.out.code, "bad_facts");
+  r = oj(["facts", "add", write("zh.json", { source: zh, facts: [{ kind: "skill", statement: "会一点 Python", quote: "会一点 Python" }] })], env);
+  assert.equal(r.code, 0, r.text);
+  r = oj(["tasks"], env);
+  const again = r.out.tasks.find((x) => x.kind === "base");
+  assert.ok(again, "new facts make a new base task");
+  r = oj(["task", "get", String(again.id)], env);
+  const zhId = r.out.needs_english[0];
+  assert.ok(zhId);
+  for (const en of ["Proficient in Python", "Knows a little Python and Kubernetes", "Knows a little Python, used at Google"]) {
+    r = oj(["task", "submit", String(again.id), write("en-bad.json", { resume: honest, english: [{ id: zhId, en }] })], env);
+    assert.equal(r.code, 2, `${en}: ${r.text}`);
+    assert.ok(r.out.issues.some((i) => i.where === `english.${zhId}`), en);
+  }
+  r = oj(["facts", "get"], env);
+  assert.equal(r.out.facts.find((f) => f.id === zhId).en ?? null, null, "a refused rendering is not stored");
+  r = oj(["task", "submit", String(again.id), write("en-ok.json", { resume: honest, english: [{ id: zhId, en: "Knows a little Python." }] })], env);
+  assert.equal(r.code, 0, r.text);
+  r = oj(["facts", "get"], env);
+  assert.equal(r.out.facts.find((f) => f.id === zhId).en, "Knows a little Python.");
+});
