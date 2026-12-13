@@ -31,6 +31,9 @@ in `web/.devdata/`; delete that folder (with the app stopped) to start fresh.
 
 ## Where things are
 
+[docs/architecture.md](docs/architecture.md) explains how the pieces talk to each other, where data is kept and
+where the check against the user's facts runs. In short:
+
 | Path | What it is |
 | --- | --- |
 | `web/` | The Next.js app. `web/src/lib/agent.ts` is the interface the user's AI talks to. |

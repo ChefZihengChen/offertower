@@ -13,6 +13,16 @@
 - 每一行都按你的事实检查：编出来的数字、公司、职位、日期、技能会被拒收。
 - 按你要不要担保、身份、方向和地点给岗位排序，并显示雇主过去的 H-1B 担保记录（样例里的记录是编的）。
 
+### 截图
+
+下面的人和岗位都是虚构的（样例数据）。
+
+| 今天的岗位 | 岗位详情和担保记录 |
+| --- | --- |
+| ![按档案排好的今天的岗位](docs/images/today.zh.png) | ![带 H-1B 申报记录的岗位详情](docs/images/job.zh.png) |
+| **底稿简历，已按事实检查** | **交给你的 AI** |
+| ![标着已按事实检查通过的底稿简历](docs/images/resume.zh.png) | ![交给 AI 去定制时要说的那句话](docs/images/hand-to-ai.zh.png) |
+
 ---
 
 ## 第一部分：跑起网页（约 5 分钟，不需要任何 Key）
@@ -98,6 +108,7 @@ AI 只通过仓库根目录的一个小命令 `node oj.mjs` 跟网页说话。�
 - 代码：`web/`（Next.js 网页，`web/src/lib/agent.ts` 是给 AI 的接口）、`db/`（SQL）、`shared/`（数据格式和样例）、`oj.mjs`（AI 用的命令）。
 - 测试：`npm test`（包括一个端到端测试，会在别的端口另起一个网页，用临时数据文件夹，不碰你的资料）。
 - skill 只在 `.agents/skills/` 里改，改完运行 `node tools/sync-skills.mjs` 同步到 `.claude/skills/`。
+- 各部分怎么拼起来：[docs/architecture.zh-CN.md](docs/architecture.zh-CN.md)。
 - 想参与开发：先读 [CONTRIBUTING.md](CONTRIBUTING.md)。发现隐私或安全问题请按 [SECURITY.md](SECURITY.md) 私下报告，不要开公开 issue。
 
 ## 常见问题

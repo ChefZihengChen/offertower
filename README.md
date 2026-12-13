@@ -22,6 +22,16 @@ account and no server: your data stays on your computer.
   employer's past H-1B filing record (the records in the sample data are made up).
 - The interface is in Chinese and English: use the language switch on the page.
 
+### Screenshots
+
+The person and the jobs below are fictional (sample data).
+
+| Today's jobs | A job, with its sponsorship record |
+| --- | --- |
+| ![Today's jobs, ranked against the profile](docs/images/today.en.png) | ![Job details with the H-1B filing record](docs/images/job.en.png) |
+| **Base resume, checked against your facts** | **Hand a job to your AI** |
+| ![Base resume marked as checked against the facts](docs/images/resume.en.png) | ![The phrase to give your AI for tailoring](docs/images/hand-to-ai.en.png) |
+
 ---
 
 ## Part 1: run the web app (about 5 minutes, no key needed)
@@ -168,6 +178,7 @@ These are planned or in progress and are **not** in this version yet:
   `.claude/skills/`.
 - Before a pull request, also run `npm run typecheck`, `npm run lint` and `npm run privacy`; CI runs them too, and
   [docs/privacy-checks.md](docs/privacy-checks.md) explains them.
+- How the pieces fit together: [docs/architecture.md](docs/architecture.md).
 - To contribute, start with [CONTRIBUTING.md](CONTRIBUTING.md). Everyone taking part follows the
   [Code of Conduct](CODE_OF_CONDUCT.md).
 

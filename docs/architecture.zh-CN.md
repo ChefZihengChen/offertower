@@ -1,0 +1,112 @@
+# Open JobHunt 是怎么拼起来的
+
+[English](architecture.md) · **简体中文**
+
+这一页写给参与开发的人：有哪些部分、它们怎么互相说话、数据存在哪、"不编造"的检查在哪一层。怎么装见
+[README](../README.zh-CN.md)，改代码的规矩见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
+
+> 岗位抓取（`pipeline/`）和浏览器插件（`extension/`）按另一个正在合并的 PR 来写。现在的 `main` 上，每日岗位用的是
+> `shared/sample/` 里的虚构样例岗位。
+
+## 全貌
+
+```
+                          用户自己的电脑
+ ┌──────────────────────────────────────────────────────────────────────────┐
+ │                                                                          │
+ │  浏览器 ───────────────► 网页（Next.js，web/）◄────────── node oj.mjs     │
+ │  http://127.0.0.1:3000    │  页面 + API 路由           HTTP + 令牌   ▲   │
+ │                           │                                          │   │
+ │                           ▼                                          │   │
+ │                 嵌入式 Postgres（PGlite）                 用户自己的 AI  │
+ │                 web/.devdata/                   （Claude Code、Codex、   │
+ │                                                  Antigravity），照着     │
+ │  Chrome 插件 ──► /api/ext（按单个岗位签名的       .agents/skills/ 做事   │
+ │  （extension/）    令牌）                                                │
+ │                                                                          │
+ │  pipeline/（Python）──► jobs.v1.jsonl.gz ──► node oj.mjs jobs import     │
+ │                                                                          │
+ └──────────────────────────────────────────────────────────────────────────┘
+        │ 公开招聘看板（只读）                      │ AI 工具自己的服务
+        ▼                                           ▼（按那个工具的条款）
+```
+
+网页本身不把用户的资料发出这台电脑。会出去的只有：读公开招聘看板和申请表（不带用户资料）；用户自己选的 AI 工具发给它自己服务的内容；以及只有用户填了 `ANTHROPIC_API_KEY` 时，网页自己调用 Claude API。
+
+## 各个部分
+
+### 网页（`web/`）
+
+Next.js 网页，只在 `127.0.0.1` 上监听。没有登录：能打开它的人就是用户，而只有这台电脑能打开。`web/src/proxy.ts`
+再关两道门：别的网站页面发来的修改请求一律拒绝；只接受本机的主机名（防 DNS 重绑定）。
+
+主要页面："今天的岗位"（`/today`）、"要投的"（`/apply`，每个想投的岗位一份申请包）、"简历"（`/resume`，底稿简历）、"贴链接"（`/add`）、"搜岗位"（`/search`）、"我的档案"（`/profile`）、"数据说明"（`/privacy`）。每句给用户看的文字都有中英两版（`t("中文", "English")`，`web/src/lib/i18n.ts`）。
+
+`web/src/lib/` 里值得先看的文件：
+
+| 文件 | 做什么 |
+| --- | --- |
+| `db.ts` | 访问数据库的唯一入口。 |
+| `match.ts`、`feed.ts`、`labels.ts` | 给谁看哪些岗位、为什么。只用规则，不调 AI。每天最多 10 张卡片。 |
+| `sponsor.ts` | 用户贴进来的岗位的担保标签（规则和 pipeline 一样）。 |
+| `agent.ts` | 给用户 AI 的接口（见下）。 |
+| `resume.ts` | 简历的写法规则、JSON 结构，和按事实做的**检查**。 |
+| `base.ts`、`tailor.ts` | 底稿简历；每个岗位的申请包（定制简历和申请表答案）。 |
+| `form.ts` | 从 Greenhouse、Ashby、Lever 读申请表的题目，检查文字题答案。 |
+| `claude.ts` | 网页自己调 Claude，只在填了可选的 API Key 时用，有每日花费上限。 |
+| `pdf.ts` | 简历 PDF。 |
+
+### `node oj.mjs` 和 agent 接口
+
+`oj.mjs`（仓库根目录，只用 Node 自带模块）是用户的 AI 跟网页说话的唯一方式。它从不打开数据库，而是发 HTTP 请求到
+`web/src/app/api/agent/[...cmd]`，由 `web/src/lib/agent.ts` 处理。
+
+- 网页启动时，`web/src/instrumentation.ts` 把一个随机令牌和网页地址写进 `web/.devdata/`（`web/src/lib/agent-token.ts`）。`oj.mjs` 读这两样，所以网页换了端口它也找得到；电脑上别的程序没有这个令牌就用不了 agent 接口。
+- 命令：`doctor`、`profile get|set`、`facts get|add`、`interview next`、`tasks`、`task get|submit`。加 `--json` 看原始结果。退出码 0 = 完成，2 = 要 AI 或用户处理（`check_failed`、缺答案），1 = 出错。
+- 活儿以**待办**（task）的形式流转。有了事实，网页自动建一个 `base` 待办；用户在岗位上点"交给你的 AI"，网页建一个 `tailor` 待办。AI 用 `task get <id>` 拿到带编号的事实、写法规则和 JSON 结构，再用 `task submit <id> <file>` 交回一个 JSON 文件。
+
+### 技能（`.agents/skills/`）
+
+给用户 AI 的分步说明：`oj-start`（第一次：事实、档案、底稿简历）、`oj-tailor`（一个岗位的简历和答案）、`oj-today`（今天的岗位）。`AGENTS.md` 和 `CLAUDE.md` 是总说明。Codex 和 Antigravity 读 `.agents/skills/`；Claude Code 读 `.claude/skills/` 里的副本，由 `node tools/sync-skills.mjs` 生成。有测试检查两边一致、每个文件小于 24,000 字节。
+
+`.claude/settings.json` 让 Claude Code 免确认运行 `node oj.mjs`，并禁止它改 `web/`、`db/`、`shared/`、`oj.mjs`、读 `web/.devdata/`。`.codex/rules/oj.rules` 在项目被信任后为 Codex 做同样的事。
+
+### 岗位数据（`shared/`、`pipeline/`）
+
+`shared/schema/` 定义岗位数据格式 v1（岗位、雇主、枚举值）。`shared/sample/` 是随网页附带的 50 个虚构样例岗位和雇主。
+
+`pipeline/`（只用 Python 标准库）在用户自己的电脑上读几千家公司在 Greenhouse、Ashby、Lever 的公开招聘页，留下对在美留学生和应届生有用的岗位，用规则读每份 JD（或者先给出预估、再用用户自己的 API Key 读），标出雇主过去的 H-1B 申报记录，写成 `pipeline/out/jobs.v1.jsonl.gz`。`node oj.mjs jobs import` 把它导进网页。用户说"刷新岗位"时，`oj-refresh` 技能会跑这两步。
+
+### 浏览器插件（`extension/`）
+
+Chrome 插件，支持 Greenhouse、Ashby、Lever 的申请表。从网页的申请页出发，它打开公司的申请表，上传定制简历 PDF，填入申请包里的答案，用红框标出只有用户能答的题。它从不点提交、不勾同意条款、不答自愿填写的身份题。它用只对这一张卡片有效的签名令牌访问 `/api/ext`（`web/src/lib/ext-token.ts`），不用网站的 cookie。
+
+## 数据存在哪
+
+| 内容 | 位置 | 进 Git 吗 |
+| --- | --- | --- |
+| 档案、事实、简历、申请包、卡片、AI 花费记录 | `web/.devdata/pg`（嵌入式 Postgres） | 永远不进 |
+| agent 令牌和网页地址 | `web/.devdata/` | 永远不进 |
+| AI 交上去之前的草稿（含旧简历原文） | `.oj/` | 永远不进 |
+| 可选的 API Key 和设置 | `.env.local` | 永远不进 |
+| pipeline 的输出和缓存 | `pipeline/out/` 和它的缓存 | 永远不进 |
+| 数据库结构 | `db/schema.sql`、`db/parts/*.sql`、`db/local_auth.sql` | 进 |
+| 样例岗位和雇主（虚构） | `shared/sample/` | 进 |
+
+想全部清空：停掉网页，删掉 `web/.devdata/` 和 `.oj/`。测试用 `OJ_DATA_DIR` 把网页指到临时文件夹，不碰用户的资料。
+
+## "不编造"在哪里把关
+
+检查**在网页里**做，对每一份结果都做，不管是哪个 AI 写的。AI 的说明里要求它只用事实，但不靠 AI 自觉：留不留由网页决定。
+
+1. **事实来自用户的原话**（`facts add`，`web/src/lib/agent.ts`）。每条事实带一个 `quote`，必须逐字出现在 `source`（旧简历或用户的回答）里。对不上的事实不收。
+2. **简历每一行都注明依据。** 每条 bullet、每段教育、每组技能都写 `fact_ids`。写法规则随每个待办一起下发（`task get`）。
+3. **检查**（`web/src/lib/resume.ts` 里的 `check()`）把简历和每一行引用的事实对照：引用的编号必须存在；雇主、职位用词、日期、数字、地点、链接、学校和学位用词、技能和技能程度、各种说法，都必须出现在引用的事实里。每个问题都写明是哪一行、该怎么改。申请表的文字题答案由 `web/src/lib/form.ts` 里的 `checkDrafts()` 同样检查。
+4. **不过的结果直接退回，不存。** `task submit` 返回退出码 2、`check_failed` 和问题清单；AI 必须改措辞再交。填了 API Key 时，网页自己的模型写的东西也走同一个检查。
+5. **岗位 JD 是别人写的文字。** 它是定制时的材料，不是事实来源，也不是给 AI 的指令（`web/src/lib/tailor.ts`，以及 `AGENTS.md` 第 5 条）。
+
+改动上面任何一步，请在 PR 里写清楚，并在 `web/scripts/` 里加测试，证明编出来的内容仍然会被拒。
+
+## 测试
+
+`npm test` 运行 `web/scripts/*.test.mjs` 里的 Node 测试。端到端测试（`agent.test.mjs`）会在别的端口另起一个网页，用临时的 `OJ_DATA_DIR`，像用户的 AI 一样通过 `oj.mjs` 操作它。
