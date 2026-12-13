@@ -59,7 +59,7 @@ function Row({ x, cardId, locale, pdfReady, visa }: { x: Question; cardId: numbe
         <p className="text-xs text-slate-500">{x.label}{req}</p>
         <p className={`mt-0.5 text-sm ${voluntary || x.kind === "consent" ? "text-slate-600" : "text-rose-700"}`}>{tag}</p>
         {x.options.length > 0 && x.options.length <= 6 && x.kind === "user" && !voluntary && (
-          <p className="mt-0.5 text-xs text-slate-400">{t("选项：", "Options: ")}{x.options.join(" / ")}</p>
+          <p className="mt-0.5 text-xs text-slate-500">{t("选项：", "Options: ")}{x.options.join(" / ")}</p>
         )}
         {/* a draft that failed the fact check: shown to be corrected, with no copy button and never sent to the extension */}
         {x.draft && <p className="mt-1 rounded-md bg-slate-50 p-2 text-sm break-words whitespace-pre-wrap text-slate-600">{x.draft}</p>}

@@ -7,7 +7,7 @@ import {
 } from "./labels";
 import type { Seeker, Seeking } from "./labels";
 import type { Fact, Job, Profile } from "./types";
-import { majorMatch, skillsIn, wordsPattern } from "./vocab";
+import { majorMatch, searchPlan, skillsIn, wordsPattern } from "./vocab";
 import type { SearchGroup } from "./vocab";
 
 // Which jobs to show a user, and why (PRD "每天挑哪 10 个" and "匹配分"). Rules only: no model call, so no AI cost.
@@ -301,3 +301,35 @@ export function pickFeed(scored: Scored[], today = new Date()) {
  *  never reaches a page with a positive badge, and an uncertain company match reaches it as "possible_match". */
 export const JOB_COLS_J = JOB_COLS.split(",").map((c) => c.trim())
   .map((c) => (c === "sponsor_status" ? `${SPONSOR_KEY_SQL} as sponsor_status` : `j.${c}`)).join(", ");
+
+/** The search page's query (app/search/page.tsx): open US jobs matching the keyword and filters, newest first, one
+ *  page of `size` (plus one, to know there is a next page), with the user's own decision on each. */
+export function searchQuery(o: { userId: string; kw: string; place: string; sponsor: string; fn: string; level: string; page: number; size: number }) {
+  const where = ["j.status = 'open'", IN_US_SQL];
+  const params: unknown[] = [o.userId];
+  const arg = (v: unknown) => `$${params.push(v)}`;
+  const add = (sql: string, v: unknown) => { const n = arg(v); where.push(sql.replaceAll("$?", n)); };
+  for (const g of searchPlan(o.kw)) where.push(searchGroupSql(g, arg));
+  if (o.place === "remote") where.push("j.workplace = 'remote'");
+  else if (o.place && o.place !== "anywhere") add("j.states && array[$?]::text[]", o.place);
+  // the status as shown (lib/match.ts SPONSOR_KEY_SQL): a job needing a clearance counts as citizens-only here too
+  if (o.sponsor === "ok") where.push(`coalesce(${SPONSOR_KEY_SQL}, '') not in ('jd_no', 'citizens_only')`);
+  // the posting says OPT/CPT students are welcome (sponsor_detail.opt, read by rules), on a job not closed to them
+  else if (o.sponsor === "opt") where.push(`coalesce((j.sponsor_detail->>'opt')::boolean, false) and not ${CITIZENS_SQL}`);
+  else if (o.sponsor) add(`${SPONSOR_KEY_SQL} = $?`, o.sponsor);
+  if (o.fn) add("j.function = $?", o.fn);
+  // The same level rules as the daily feed (lib/match.ts STARTER_SQL): not mid or senior by label or by title, and
+  // not a job that pays like an experienced hire without saying it is for starters. "All levels" still finds those.
+  if (o.level !== "all") where.push(STARTER_SQL);
+  // The page of job keys first (narrow rows, the newest-first index), then the columns and the user's own decision
+  // for those 31 rows only: joining cards before the limit made the planner loop over every matching job (37,000
+  // open jobs took 300 ms a page; scripts/perf.test.mjs keeps it in check).
+  const sql = `select ${JOB_COLS_J}, c.decision as mine
+                   from (select j.job_key, coalesce(j.posted, j.first_seen) as at from jobs j
+                         where ${where.join(" and ")} order by coalesce(j.posted, j.first_seen) desc, j.job_key
+                         limit ${o.size + 1} offset ${o.page * o.size}) hit
+                   join jobs j on j.job_key = hit.job_key
+                   left join cards c on c.user_id = $1 and c.job_key = j.job_key
+                   order by hit.at desc, hit.job_key`;
+  return { sql, params };
+}

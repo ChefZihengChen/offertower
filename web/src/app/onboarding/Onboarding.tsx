@@ -58,7 +58,7 @@ export function Onboarding({ locale, profile, email, turns: turns0, factCount: c
                 <button type="button" disabled={!open(i + 1)} onClick={() => setStep((i + 1) as Step)} aria-current={step === i + 1 ? "step" : undefined}
                   className="block w-full text-left disabled:cursor-not-allowed">
                   <span className={`block h-1.5 rounded-full ${i + 1 <= step ? "bg-blue-700" : "bg-slate-200"}`} />
-                  <span className={`mt-1 hidden text-xs sm:block ${step === i + 1 ? "font-semibold text-slate-900" : open(i + 1) ? "text-slate-600 underline" : "text-slate-400"}`}>{i + 1} {s}</span>
+                  <span className={`mt-1 hidden text-xs sm:block ${step === i + 1 ? "font-semibold text-slate-900" : open(i + 1) ? "text-slate-600 underline" : "text-slate-500"}`}>{i + 1} {s}</span>
                 </button>
               </li>
             ))}
@@ -141,7 +141,7 @@ export function Onboarding({ locale, profile, email, turns: turns0, factCount: c
           <p className="font-medium">{t("开始推送前要填的", "Needed before the feed starts")}</p>
           <ul className="mt-2 space-y-1">
             {REQUIRED.map((r) => (
-              <li key={r.key} className={missing.some((m) => m.key === r.key) ? "text-slate-400" : "text-emerald-700"}>
+              <li key={r.key} className={missing.some((m) => m.key === r.key) ? "text-slate-500" : "text-emerald-700"}>
                 {missing.some((m) => m.key === r.key) ? "○" : "✓"} {r[locale]}
               </li>
             ))}
@@ -402,7 +402,7 @@ function ResumeUpload({ locale, onDone }: { locale: Locale; onDone: (n: number) 
       <p className="mt-1 text-sm text-slate-600">{t("你上传或粘贴的简历会原样交给 AI 读取，包括上面的姓名和联系方式。不想让 AI 看到的内容，请先删掉再上传。", "The resume you upload or paste is read by the AI as it is, including the name and contact details on it. Remove anything you do not want the AI to see before you upload.")}</p>
       <input type="file" accept="application/pdf" disabled={busy} onChange={(e) => { setFile(e.target.files?.[0] ?? null); setErr(""); }} className="mt-3 block w-full text-sm" />
       <p className="mt-1 text-xs text-slate-500">{t("PDF，最大 5 MB。", "PDF, at most 5 MB.")}</p>
-      <p className="my-2 text-center text-xs text-slate-400">{t("或者粘贴文字", "or paste the text")}</p>
+      <p className="my-2 text-center text-xs text-slate-500">{t("或者粘贴文字", "or paste the text")}</p>
       <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} disabled={!!file || busy}
         className="w-full rounded-md border border-slate-300 p-2 text-sm" placeholder={t("把简历全文粘贴到这里（至少 80 个字符）", "Paste the whole resume here (at least 80 characters)")} />
       <div className="mt-2 space-y-2">
