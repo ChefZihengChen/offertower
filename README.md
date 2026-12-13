@@ -43,6 +43,7 @@ npm run dev
 
 - "今天的岗位"里先看到的是 **50 个虚构的样例岗位**（公司都是编的，链接都指向 `example.com`），让你先熟悉怎么用。
 - 网页只在本机地址 127.0.0.1 上打开，别的电脑访问不到。
+- 界面有中文和英文，默认跟随浏览器的语言，右上角的 `EN` / `中文` 可以切换。The interface is in English and Chinese: it follows your browser, and the `EN` / `中文` button at the top right switches it.
 - 停掉网页：在终端按 `Ctrl+C`。想清空全部资料：停掉网页后删掉 `web/.devdata/` 文件夹。
 - 端口被占用时：`npm run dev -- --port 3100`，然后打开 <http://127.0.0.1:3100>。
 
