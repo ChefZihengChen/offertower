@@ -1,0 +1,56 @@
+name: Bug report / 报告问题
+description: Something does not work as the README says. / 有地方和 README 说的不一样。
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or Chinese are both fine. 中文或英文都可以。
+
+        **Do not paste real personal data** (your resume, facts, visa details, contact information). Use the sample jobs and a made-up profile.
+        **请不要贴真实的个人资料**（简历、事实、签证情况、联系方式）。请用样例岗位和编的档案复现。
+
+        Security or privacy problem? Do not file it here: see SECURITY.md. 安全或隐私问题请按 SECURITY.md 私下报告。
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened / 发生了什么
+      description: What you did, what you expected, and what happened instead. / 你做了什么，期望什么，实际怎样。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      placeholder: |
+        1. npm run dev
+        2. Open http://127.0.0.1:3000/today
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: ai
+    attributes:
+      label: AI path / 用的哪种 AI
+      options:
+        - Not related to AI / 和 AI 无关
+        - Claude Code
+        - Codex
+        - Antigravity
+        - Optional API key in .env.local / 在 .env.local 填了 API Key
+        - Other / 其他
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output / 输出
+      description: Terminal output, `node oj.mjs doctor --json`, or the error on the page. Remove anything personal first. / 终端输出、`node oj.mjs doctor --json` 或页面上的错误。先删掉个人信息。
+      render: text
+  - type: input
+    id: env
+    attributes:
+      label: Environment / 环境
+      placeholder: macOS 15, Node 22.12, commit abc1234
+    validations:
+      required: true

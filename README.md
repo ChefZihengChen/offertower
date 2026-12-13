@@ -1,30 +1,36 @@
 # Open JobHunt
 
-在自己电脑上跑的北美求职助手：每天按你的档案挑岗位，用你自己已有的 AI（Claude Code、Codex 或 Antigravity）把旧简历整理成事实库，写出**不编造**的定制简历和申请表答案。没有账号，没有服务器，资料只在你这台电脑上。
+**English** · [简体中文](README.zh-CN.md)
 
-A local-first job search helper for North America. Your own AI tool (Claude Code, Codex or Antigravity, on the plan
-you already have) turns your old resume into facts and writes tailored resumes; the app checks every line against
-your facts before it keeps anything. No account, no server: your data stays on your computer.
+A job search helper for international students and new grads looking for work in the US, which runs on your own
+computer. It ranks jobs against your profile, and your own AI coding tool (Claude Code, Codex or Antigravity, on the
+plan you already have) turns your old resume into a set of facts and writes tailored resumes and application answers
+from them. The app checks every line against your facts before it keeps anything, so nothing is made up. There is no
+account and no server: your data stays on your computer.
 
-> **现在的状态（早期版本）**：每日岗位列表里还只有虚构的样例岗位；真实岗位请用"添加岗位"贴链接或 JD 全文。每天自动抓取真实岗位和浏览器插件还在做。它不会替你提交申请：简历和答案准备好后，由你自己到公司网站提交。
->
-> **Status (early version)**: the daily list holds fictional sample jobs for now; add real jobs by pasting a link or the posting. Daily scraping of real jobs and a browser extension are in progress. It never submits applications for you.
+> **Status: early version.** The daily job list holds **fictional sample jobs** for now. To work on a real job, paste
+> its link or the full posting under **Add a job**. Open JobHunt never submits an application for you: when the resume
+> and answers are ready, you submit them yourself on the company's site. See [Roadmap](#roadmap) for what is coming.
 
-### 它做什么 / What it does
+### What it does
 
-- 把你的旧简历和口述经历整理成一条条**事实**，每条都能追溯到你的原话。
-- 写一页的底稿简历，再按每个岗位的 JD 定制；申请表上的文字题也一起准备。
-- 每一行都按你的事实检查：编出来的数字、公司、职位、日期、技能会被拒收。
-- 按你要不要担保、身份、方向和地点给岗位排序，并显示雇主过去的 H-1B 担保记录（样例里的记录是编的）。
+- Turns your old resume and what you tell it into individual **facts**, each one traced back to your own words.
+- Writes a one-page base resume, then tailors it to each job posting, along with the written questions on the
+  application form.
+- Checks every line against your facts: a number, employer, title, date or skill you never stated is rejected.
+- Ranks jobs by whether you need sponsorship, your status, your target roles and your locations, and shows each
+  employer's past H-1B filing record (the records in the sample data are made up).
+- The interface is in Chinese and English: use the language switch on the page.
 
 ---
 
-## 第一部分：跑起网页（约 5 分钟，不需要任何 Key）
+## Part 1: run the web app (about 5 minutes, no key needed)
 
-需要：[Node.js](https://nodejs.org/) 20.9 或更新版本，和 Git。macOS、Linux、Windows 都可以。仓库地址在 GitHub 页面绿色的 **Code** 按钮里复制。
+You need [Node.js](https://nodejs.org/) 20.9 or newer, and Git. macOS, Linux and Windows all work. Copy the repository
+address from the green **Code** button on the GitHub page.
 
 ```bash
-git clone <仓库地址> open-jobhunt
+git clone <repository address> open-jobhunt
 ```
 
 ```bash
@@ -39,77 +45,122 @@ npm install
 npm run dev
 ```
 
-终端里出现 `Local: http://127.0.0.1:3000` 后，用浏览器打开 <http://127.0.0.1:3000>。直接进网页，没有登录页。
+When the terminal shows `Local: http://127.0.0.1:3000`, open <http://127.0.0.1:3000> in your browser. It opens
+straight into the app; there is no sign-in page.
 
-- "今天的岗位"里先看到的是 **50 个虚构的样例岗位**（公司都是编的，链接都指向 `example.com`），让你先熟悉怎么用。
-- 网页只在本机地址 127.0.0.1 上打开，别的电脑访问不到。
-- 停掉网页：在终端按 `Ctrl+C`。想清空全部资料：停掉网页后删掉 `web/.devdata/` 文件夹。
-- 端口被占用时：`npm run dev -- --port 3100`，然后打开 <http://127.0.0.1:3100>。
+- **Today** first shows **50 fictional sample jobs** (the companies are made up and every link points to
+  `example.com`), so you can learn how it works.
+- The app only listens on 127.0.0.1, this computer's own address. No other computer can reach it.
+- To stop it, press `Ctrl+C` in the terminal. To erase all your data, stop it and delete the `web/.devdata/` folder.
+- If the port is taken: `npm run dev -- --port 3100`, then open <http://127.0.0.1:3100>.
 
-## 第二部分：接上你自己的 AI
+## Part 2: connect your own AI
 
-读旧简历、整理经历、写简历这些需要 AI 的事，交给你电脑上已经在用的 AI 编程工具。它用你已有的订阅，网页不需要 API Key。**网页要一直开着**（第一部分的 `npm run dev`）。
+Reading your old resume, recording your experience and writing resumes need AI. That work goes to the AI coding tool
+you already use on this computer, on your existing subscription, so the app needs no API key. **Keep the web app
+running** (`npm run dev` from Part 1) the whole time.
 
-AI 只通过仓库根目录的一个小命令 `node oj.mjs` 跟网页说话。它交回来的每份简历、每段答案，网页都会按你的事实再检查一遍：多了你没说过的数字、公司、职位、日期、工具，就退回去让它改，网页上不会出现。
+The AI talks to the app only through one small command in the repository root, `node oj.mjs`. The app checks every
+resume and answer it hands back against your facts: anything with a number, employer, title, date or tool you never
+stated is sent back for a rewrite and never shows up on the page.
+
+You can talk to your AI in English or Chinese.
 
 ### Claude Code
 
-1. 在**这个项目文件夹**里打开 Claude Code（终端里 `cd open-jobhunt` 后运行 `claude`，或在桌面版里打开这个文件夹）。
-2. 第一次打开时会问是否信任这个文件夹，选信任。之后仓库自带的 `.claude/settings.json` 会让 `node oj.mjs` 免确认运行，并且不让 AI 改网页的代码和数据库文件。
-3. 说：**开始**。把旧简历发给它（贴文字或给文件路径），回答几道只有你知道的题（要不要担保、身份、想找的方向和地点、毕业时间）。
-4. 几分钟后，在网页的"简历"页能看到检查通过的底稿简历。
+1. Open Claude Code **in this project folder** (`cd open-jobhunt`, then run `claude` in the terminal, or open the
+   folder in the desktop app).
+2. The first time, it asks whether you trust the folder: choose to trust it. The repository's `.claude/settings.json`
+   then lets `node oj.mjs` run without asking each time, and stops the AI from changing the app's code and database
+   files.
+3. Say **start**. Give it your old resume (paste the text or give the file path), and answer the few questions only
+   you can answer: whether you need sponsorship, your status, the roles and places you are looking for, and your
+   graduation date.
+4. A few minutes later, the base resume that passed the check is on the **Resume** page.
 
 ### Codex
 
-1. 在这个项目文件夹里打开 Codex（ChatGPT 桌面版里的 Codex，或终端里 `cd open-jobhunt` 后运行 `codex`）。它会读仓库根目录的 `AGENTS.md` 和 `.agents/skills/` 里的步骤。
-2. 说：**开始**，后面同上。
-3. 第一次运行 `node oj.mjs ...` 时 Codex 可能问你是否允许，选允许。想免确认：信任这个项目（仓库里的 `.codex/rules/oj.rules` 只有信任后才生效，它让 `node oj.mjs` 免确认）。
-4. 如果它说连不上网页（`web_not_running`），而 `npm run dev` 明明开着，是 Codex 的沙箱没放行网络：允许这条命令在沙箱外运行，或在 Codex 设置里给工作区打开网络访问。
+1. Open Codex in this project folder (Codex in the ChatGPT desktop app, or `cd open-jobhunt` then `codex` in the
+   terminal). It reads `AGENTS.md` in the repository root and the steps in `.agents/skills/`.
+2. Say **start**, then as above.
+3. The first time it runs `node oj.mjs ...`, Codex may ask for permission: allow it. To stop the prompts, trust this
+   project (the repository's `.codex/rules/oj.rules` only takes effect once the project is trusted, and lets
+   `node oj.mjs` run without asking).
+4. If it says it cannot reach the app (`web_not_running`) while `npm run dev` is clearly running, Codex's sandbox is
+   blocking the network: let that command run outside the sandbox, or turn on network access for the workspace in
+   Codex's settings.
 
 ### Antigravity
 
-1. 在 Antigravity 里新建对话，项目选 **New Project → Add Folder**，选这个项目文件夹。
-2. 说：**开始**，后面同上。Antigravity 读 `.agents/skills/` 里的步骤。
-3. 默认的 Auto 模式下，`node oj.mjs` 这类命令会直接运行；如果它停下来问你是否允许，选允许。
+1. Start a new conversation in Antigravity and choose **New Project → Add Folder**, then pick this project folder.
+2. Say **start**, then as above. Antigravity reads the steps in `.agents/skills/`.
+3. In the default Auto mode, commands like `node oj.mjs` run directly. If it stops to ask for permission, allow it.
 
-### 每天怎么用
+### Day to day
 
-1. 打开网页的"今天的岗位"，滑一遍或看列表，点"想投"。
-2. 在要投的岗位页上点 **"交给你的 AI"**，页面会给你一句话，例如 `改简历 #12`，复制给你的 AI。
-3. AI 做完后刷新页面：定制好的简历（可下载 PDF）和申请表答案都在那里。你检查一遍，自己去公司网站提交。
-4. 在别处看到的岗位，用"添加岗位"贴链接或 JD 全文。
+1. Open **Today** in the app, swipe through or scan the list, and mark the jobs you **Want**.
+2. On a job you are applying to, press **Hand it to your AI**. The page gives you a short phrase such as `tailor #12`:
+   copy it to your AI.
+3. When the AI is done, refresh the page: the tailored resume (downloadable as a PDF) and the application answers are
+   there. Read them over, then submit them yourself on the company's site.
+4. For a job you found elsewhere, use **Add a job** to paste its link or the full posting.
 
-## 花费
+## Cost
 
-- 网页本身免费，不调用任何收费服务。
-- AI 的部分用你已有的 Claude（Claude Code）或 ChatGPT（Codex）订阅，或 Antigravity 的额度；按那个工具自己的规则计。
-- **可选**：不想用 AI 工具、想让网页自己调 AI，可以把 `.env.local.example` 复制成 `.env.local`，填上你自己的 `ANTHROPIC_API_KEY`。费用由你的 Key 付，`AI_DAILY_BUDGET_USD` 是每天的花费上限（默认 3 美元）。两条路交出的结果走同一个检查。
+- The app itself is free and calls no paid service.
+- The AI work uses the Claude (Claude Code) or ChatGPT (Codex) plan you already have, or your Antigravity quota, under
+  that tool's own rules.
+- **Optional**: if you would rather have the app call AI itself, copy `.env.local.example` to `.env.local` and fill in
+  your own `ANTHROPIC_API_KEY`. Your key pays, and `AI_DAILY_BUDGET_USD` caps the spend per day (default: 3 US
+  dollars). Results from either path go through the same check.
 
-## 数据和隐私
+## Data and privacy
 
-- 你的档案、事实、简历都存在 `web/.devdata/`（本机的嵌入式数据库），这个文件夹永远不会进 Git。
-- 交给你的 AI 时，它会读你的档案和岗位原文，这些内容按那个 AI 工具自己的条款处理。
-- 网页里的"数据说明"页（`/privacy`）写了完整的说明。
+- Your profile, facts and resumes are kept in `web/.devdata/` (an embedded database on this computer). That folder is
+  never committed to Git.
+- When you hand work to your AI, it reads your profile and the job posting, and that content is handled under that AI
+  tool's own terms.
+- The app's **Your data** page (`/privacy`) has the full explanation.
+- Found a privacy or security problem? Please report it privately, as described in [SECURITY.md](SECURITY.md).
 
-## 数据来源
+## Data sources
 
-- 样例岗位和样例雇主都是**虚构**的，放在 `shared/sample/`，格式见 `shared/schema/`（岗位数据格式 v1）。
-- 担保记录的结构照美国公开数据来设计：USCIS 的 H-1B Employer Data Hub 和劳工部（DOL）的 LCA 披露数据。样例里的数字是编的，只用来演示。
-- 自己添加的岗位：Greenhouse、Lever、Ashby 上公开的岗位链接网页会直接去读；其他网站请贴 JD 全文。
+- The sample jobs and sample employers are **fictional**. They live in `shared/sample/`, in the format described in
+  `shared/schema/` (job data format v1).
+- The sponsorship records follow the structure of public US data: the USCIS H-1B Employer Data Hub and the Department
+  of Labor's LCA disclosure data. The numbers in the sample data are made up, for demonstration only.
+- Jobs you add yourself: the app reads public job links on Greenhouse, Lever and Ashby directly. For other sites,
+  paste the full posting.
+- Sponsorship records show past filings only. They do not promise that a job sponsors, and this project does not give
+  immigration or legal advice. For questions about your status, ask your school's international student office.
 
-## 给开发者
+## Roadmap
 
-- 代码：`web/`（Next.js 网页，`web/src/lib/agent.ts` 是给 AI 的接口）、`db/`（SQL）、`shared/`（数据格式和样例）、`oj.mjs`（AI 用的命令）。
-- 测试：`npm test`（包括一个端到端测试，会在别的端口另起一个网页，用临时数据文件夹，不碰你的资料）。
-- skill 只在 `.agents/skills/` 里改，改完运行 `node tools/sync-skills.mjs` 同步到 `.claude/skills/`。
+These are planned or in progress and are **not** in this version yet:
 
-## 常见问题
+- Real job postings collected every day, on your own computer, to replace the sample list.
+- A browser extension that works with the app while you browse job sites.
 
-- **AI 说 `web_not_running`**：网页没开，或者开在别的端口。先在项目文件夹里运行 `npm run dev`，保持开着。
-- **AI 交的简历一直被退回**：看它收到的错误，通常是写了你的事实里没有的东西。在网页的"我的档案"里补上真实的经历，再让它重做。
-- **想重新开始**：停掉网页，删掉 `web/.devdata/`，再 `npm run dev`。
+## For developers
 
-## 许可 / License
+- Code: `web/` (the Next.js app; `web/src/lib/agent.ts` is the interface for the AI), `db/` (SQL), `shared/` (data
+  format and samples), `oj.mjs` (the command the AI uses).
+- Tests: `npm test` (includes an end-to-end test that starts a second copy of the app on another port with a temporary
+  data folder, so it never touches your data).
+- Skills are edited in `.agents/skills/` only. Then run `node tools/sync-skills.mjs` to copy them to
+  `.claude/skills/`.
+- To contribute, start with [CONTRIBUTING.md](CONTRIBUTING.md). Everyone taking part follows the
+  [Code of Conduct](CODE_OF_CONDUCT.md).
 
-[MIT](LICENSE)。按原样提供，不保证求职结果；简历内容和是否提交由你自己负责。
-Provided as is, under the MIT License; you are responsible for what you submit.
+## FAQ
+
+- **The AI says `web_not_running`**: the app is not running, or it is on another port. Run `npm run dev` in the
+  project folder and keep it running.
+- **The AI's resume keeps being sent back**: read the error it got. Usually it wrote something that is not in your
+  facts. Add the real experience on the **Profile** page, then ask it to try again.
+- **Start over**: stop the app, delete `web/.devdata/`, then `npm run dev` again.
+
+## License
+
+[MIT](LICENSE). Provided as is, with no promise about job search results; you are responsible for what your resume
+says and what you submit.
