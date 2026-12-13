@@ -1,0 +1,70 @@
+# Checks every push to main and every pull request:
+#   test     - install, unit tests (web + tools), type check, lint
+#   privacy  - gitleaks (secrets in all history) + tools/privacy-scan.mjs (personal data, local files)
+# Optional repository secret OJ_PRIVACY_PATTERNS: your own names/places, one regex per line.
+# It is never printed; a hit only shows file and line.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install
+        # the root postinstall runs `npm install` in web/, which may rewrite the lockfile; use `npm ci` instead
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --prefix web --no-audit --no-fund
+      - name: Unit tests
+        run: npm test
+      - name: Type check
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+
+  privacy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          # On a pull request, scan the branch itself, not GitHub's temporary merge commit
+          # (that commit is never published, and its author line is whoever opened the PR).
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Privacy scan (personal data, local files)
+        env:
+          OJ_PRIVACY_PATTERNS: ${{ secrets.OJ_PRIVACY_PATTERNS }}
+        run: node tools/privacy-scan.mjs
+      - name: Install gitleaks
+        run: |
+          curl -sSfL -o /tmp/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  /tmp/gitleaks.tgz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+      - name: Secret scan (all history)
+        run: /tmp/gitleaks git --redact --no-banner --verbose .
