@@ -9,6 +9,8 @@
       "Edit(db/**)",
       "Edit(shared/**)",
       "Edit(oj.mjs)",
+      "Edit(extension/**)",
+      "Edit(pipeline/**)",
       "Read(web/.devdata/**)",
       "Edit(web/.devdata/**)"
     ]

@@ -22,7 +22,7 @@ export default async function ApplyList() {
       <p className="mt-1 text-sm text-slate-600">{t("每个岗位都有定制简历和申请表答案。去招聘网站投完后，勾「我已申请」。", "Each job has a tailored resume and form answers. After you apply on the job site, tick \"Applied\".")}</p>
       {/* how many more can be prepared today (QA P2: this page had no such line; search and /add do) */}
       <p className="mt-1"><QuotaLine locale={locale} quota={quota} className="text-sm" /></p>
-      {list.length > 0 && <ExtensionNote url={process.env.NEXT_PUBLIC_EXTENSION_URL} locale={locale} className="mt-3" />}
+      {list.length > 0 && <ExtensionNote locale={locale} className="mt-3" />}
       {list.length === 0 ? (
         <div className="mt-6 rounded-lg border border-dashed border-slate-300 p-8 text-center text-slate-600">
           <p>{t("还没有想投的岗位。", "Nothing here yet.")}</p>

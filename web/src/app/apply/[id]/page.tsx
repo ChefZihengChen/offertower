@@ -67,7 +67,7 @@ export default async function ApplyDetail({ params }: PageProps<"/apply/[id]">) 
           hasForm={!!form && c.prep === "ready" && !noHeader && draft?.state !== "running"} canRetry={c.prep !== "running" && !gone} />
       </div>
       {stale && <StaleNote id={id} locale={locale} />}
-      {c.prep === "ready" && form && !j.closed && <ExtensionNote url={process.env.NEXT_PUBLIC_EXTENSION_URL} locale={locale} className="mt-3" />}
+      {c.prep === "ready" && form && !j.closed && <ExtensionNote locale={locale} className="mt-3" />}
 
       {c.prep !== "ready" || !pack ? (
         <div className="mt-6 rounded-lg border border-slate-200 p-6 text-center">
