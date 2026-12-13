@@ -163,6 +163,12 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   }
   r = oj(["task", "submit", String(baseTask.id), write("bad-shape.json", { resume: { experience: "x" } })], env);
   assert.equal(r.code, 2);
+  // a field under the wrong name would print as an empty label: refused, and the reply names the field
+  const misnamed = structuredClone(honest);
+  misnamed.skills = misnamed.skills.map(({ category, ...g }) => ({ name: category, ...g }));
+  r = oj(["task", "submit", String(baseTask.id), write("misnamed.json", { resume: misnamed })], env);
+  assert.equal(r.code, 2, r.text);
+  assert.match(r.text, /category/);
   // nothing of those was kept, and the task is still open with its last refusal
   r = oj(["doctor"], env);
   assert.equal(r.out.base_resume, null);

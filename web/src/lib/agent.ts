@@ -185,12 +185,17 @@ function shapeProblem(r: unknown): string | null {
   const o = r as Record<string, unknown>;
   for (const k of ["education", "experience", "projects", "skills"]) if (!Array.isArray(o[k])) return `resume.${k} must be a list`;
   const ids = (v: unknown) => Array.isArray(v) && v.every((n) => Number.isInteger(n));
-  for (const e of o.education as Record<string, unknown>[]) if (typeof e?.school !== "string" || !ids(e.fact_ids)) return "each education entry needs school and fact_ids";
+  // A field under the wrong name (skills "name" for "category") would print as an empty label, so the names the page
+  // prints are required too.
+  const text = (v: unknown) => typeof v === "string" && v.trim() !== "";
+  for (const e of o.education as Record<string, unknown>[]) if (!text(e?.school) || typeof e?.degree !== "string" || !ids(e.fact_ids)) return "each education entry needs school, degree and fact_ids";
+  for (const e of o.experience as Record<string, unknown>[]) if (!text(e?.org) || !text(e?.title)) return "each experience entry needs org and title";
+  for (const p of o.projects as Record<string, unknown>[]) if (!text(p?.name)) return "each project needs a name";
   for (const g of [...(o.experience as Record<string, unknown>[]), ...(o.projects as Record<string, unknown>[])]) {
     if (!Array.isArray(g?.bullets)) return "each experience and project needs bullets";
     for (const b of g.bullets as Record<string, unknown>[]) if (typeof b?.text !== "string" || !ids(b.fact_ids)) return "each bullet needs text and fact_ids";
   }
-  for (const s of o.skills as Record<string, unknown>[]) if (!Array.isArray(s?.items) || !ids(s.fact_ids)) return "each skills line needs items and fact_ids";
+  for (const s of o.skills as Record<string, unknown>[]) if (!text(s?.category) || !Array.isArray(s?.items) || !ids(s.fact_ids)) return "each skills line needs category, items and fact_ids";
   return null;
 }
 

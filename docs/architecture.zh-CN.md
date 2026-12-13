@@ -5,9 +5,6 @@
 这一页写给参与开发的人：有哪些部分、它们怎么互相说话、数据存在哪、"不编造"的检查在哪一层。怎么装见
 [README](../README.zh-CN.md)，改代码的规矩见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
 
-> 岗位抓取（`pipeline/`）和浏览器插件（`extension/`）按另一个正在合并的 PR 来写。现在的 `main` 上，每日岗位用的是
-> `shared/sample/` 里的虚构样例岗位。
-
 ## 全貌
 
 ```
