@@ -608,6 +608,13 @@ export function answerProblem(answer: string, factIds: number[], facts: CheckFac
   if (strong.length) return { zh: `「${strong.join("」「")}」这样的说法在引用的事实里找不到`, en: `The cited facts do not say: ${strong.join(", ")}` };
   const claims = tools.claims?.(answer, citedText) ?? [];
   if (claims.length) return { zh: `「${claims.join("」「")}」在引用的事实里找不到`, en: `The cited facts do not say: ${claims.join(", ")}` };
+  // a skill the user's facts name only in their education (a course), not in what they did: the product owner's ruling
+  // is to ask before it is claimed, in an answer as in the skills line
+  const outside = lc(facts.filter((f) => f.kind !== "education").map((f) => factWords(f, tools)).join("\n") + "\n" + around);
+  const outsideSkills = new Set((tools.skillsIn?.(outside) ?? []).map(lc));
+  const course = [...new Set(tools.skillsIn?.(answer) ?? [])].filter((n) => !outsideSkills.has(lc(n)) && have.has(lc(n)));
+  if (course.length) return { ask: true, zh: `「${course.join("」「")}」只在你的课程里出现过。要写成你会的技能，先问你确认`,
+    en: `${course.join(", ")} appears only in your coursework. Ask before writing it as a skill you have` };
   const asks = tools.asks?.(answer, citedText) ?? [];
   if (asks.length) return { ask: true, zh: `「${asks.join("」「")}」在引用的事实里找不到。可能属实但你还没说过：属实就补进事实（结果可以写估算），不属实就删掉`,
     en: `The cited facts do not say: ${asks.join(", ")}. It may be true but you have not said it: if it is, add it to your facts (an estimate is fine for a result), otherwise drop it` };

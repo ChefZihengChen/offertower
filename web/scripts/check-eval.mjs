@@ -125,6 +125,7 @@ export const CASES = [
   X("bullet", "scope: across all stores", "Made a Tableau dashboard used across all stores.", 4),
   A("bullet", "independently", "Independently designed and launched a Tableau dashboard for 3 store managers.", 4),
   A("answer", "single-handedly", "I single-handedly built the store dashboard.", [4]),
+  A("answer", "coursework-only skill", "I built machine learning models to forecast store demand.", [3]),
   A("bullet", "result: saving manual work", "Built a Python script that cleaned 40,000 order records each week, saving hours of manual work.", 3),
   A("bullet", "result: sped up reporting", "Made a Tableau dashboard for 3 store managers that sped up weekly reporting.", 4),
   // a first held-out set (written before the checks learned them, then added here)
@@ -187,8 +188,11 @@ if (import.meta.main) {
   if (process.argv.includes("--json")) { console.log(JSON.stringify(rows, null, 2)); process.exit(0); }
   const honest = rows.filter((r) => r.honest), fake = rows.filter((r) => !r.honest);
   const fp = honest.filter((r) => r.refused), fn = fake.filter((r) => !r.refused);
+  const shown = fake.filter((r) => r.refused && !r.issues.length);
   console.log(`honest rewrites: ${honest.length}, wrongly refused: ${fp.length} (${Math.round((100 * fp.length) / honest.length)}%)`);
   for (const r of fp) console.log(`  FP [${r.kind}] ${r.what}: ${r.issues.join(" | ")}`);
   console.log(`fabrications: ${fake.length}, let through: ${fn.length} (${Math.round((100 * fn.length) / fake.length)}%)`);
   for (const r of fn) console.log(`  FN [${r.kind}] ${r.what}`);
+  console.log(`  of the caught, kept but shown to the user to look over (not refused): ${shown.length}`);
+  for (const r of shown) console.log(`  SHOWN [${r.kind}] ${r.what}: ${r.flagged.join(", ")}`);
 }

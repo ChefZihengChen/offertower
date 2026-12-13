@@ -225,10 +225,12 @@ export async function formFor(userId: string, cardId: number, stored: Form | nul
 }
 
 /** For the extension: only answers that are settled. A question still waiting for the model, or left open, is the
- *  user's on the form; a draft that failed its check is never sent. */
+ *  user's on the form; a draft that failed its check, or one with words for the user to look over, is never sent. */
 export function forExtension(qs: Question[]) {
   return qs.map((x) => {
-    const y = x.kind === "ai" && !x.value ? { ...x, kind: x.required ? "user" as const : "skip" as const } : x;
+    // an AI answer with words the user's facts do not have (hint "review") waits for the user on the page: never filled
+    // into an employer's form unseen
+    const y = x.kind === "ai" && (!x.value || x.hint?.code === "review") ? { ...x, kind: x.required ? "user" as const : "skip" as const } : x;
     return { id: y.id, label: y.label, type: y.type, required: y.required, options: y.options.slice(0, 80), section: y.section, kind: y.kind,
       value: y.kind === "profile" || y.kind === "ai" ? y.value : "", source: y.source };
   });
