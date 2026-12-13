@@ -4,13 +4,13 @@ import { agentDrafts, openQuestions } from "@/app/apply/form-pack";
 import { cardView, jobOf } from "./cards";
 import { json, one, q } from "./db";
 import { getFacts, getProfile } from "./feed";
-import { answerProblem, type Form } from "./form";
+import { answerFlagsOf, answerProblem, type Form } from "./form";
 import { planView, plan, stateText } from "./interview";
 import { FUNCTION, PLACES, SEEKING, VISA } from "./labels";
 import { saveSourcedFacts, type NewFact } from "./onboard";
 import { fitOnePage, fitsOnePage } from "./pdf";
 import { MAX_FACTS, missingRequired } from "./required";
-import { answerClaims, check, needsEnglish, numbersClaimed, numbersIn, numbersSaid, RESUME_RULES, RESUME_SCHEMA, tidy } from "./resume";
+import { answerAsks, answerClaims, answerFlags, check, needsEnglish, numbersClaimed, numbersIn, numbersSaid, RESUME_RULES, RESUME_SCHEMA, tidy } from "./resume";
 import type { Answer, Fact, Issue, Resume } from "./types";
 import { skillsIn } from "./vocab";
 
@@ -139,12 +139,38 @@ const factView = (f: Fact) => ({ id: f.id, kind: f.kind, ...f.content });
 const RESULT_BASE = `Hand back one JSON file: { "resume": <the resume, shaped as resume_schema>, "gaps": [up to five short notes to \
 the user on what would make the resume stronger, in the user's interface language] }. Every bullet, education entry and \
 skill line lists the ids of the facts it rests on (fact_ids). Facts with needs_english: write their English in \
-"english": [{ "id", "en" }] in the same file; say exactly what the fact says.`;
+"english": [{ "id", "en" }] in the same file; say exactly what the fact says. "review": the line-by-line review (review_rules), every line "ok".`;
 
 const RESULT_TAILOR = `Hand back one JSON file: { "resume": <shaped as resume_schema>, "keywords": [{ "jd", "resume" }] (posting \
 terms mapped to the user's own words), "gaps": [...], "why_company": { "answer", "fact_ids" }, "why_role": { "answer", \
-"fact_ids" }, "answers": [{ "id", "answer", "fact_ids" }] (one per question in questions; "" when the facts do not settle \
-it), "english": [{ "id", "en" }] (only for facts with needs_english) }. Every claim rests on the facts it names.`;
+"fact_ids" }, "answers": [{ "id", "answer", "fact_ids" }] (one per question in questions, answered from the closest facts; "" only \
+when it asks what only the user knows and the profile does not say, such as a salary or a start date), "english": [{ "id", "en" }] (only for facts with needs_english), "review": the line-by-line review (review_rules), every line \
+"ok" }. Every claim rests on the facts it names.`;
+
+// The second layer of the "no fabrication" rule (docs: the product owner's rulings of 2026-12-13). The app's own check
+// is wording rules, kept for what can only be an invention; whether a sentence adds something is judged by the user's
+// AI, line by line, before it submits. The submit refuses a result without this review, or with a line still marked.
+const REVIEW_RULES = `Before you submit, hand the draft to a separate reviewer agent (a subagent, or a new session if your tool has \
+none) that gets only these rules, the cited facts and the draft, never your reasoning. It reviews every resume bullet and \
+every written answer on its own, against only the facts that line cites, and asks one question: does it say anything the cited facts do not? It does when it: names a tool, library or \
+technical method the facts do not (pandas, ETL, cloud, framework, model, unit tests); raises the audience, scope or \
+seniority (executives, senior leadership, company-wide, all stores, other teams it served); states a result, impact or \
+benefit the facts do not (saved time, better decisions, adopted as the standard, an award); says it was done \
+independently or alone; says the user led, trained, mentored or onboarded people; changes a title, employer, date, degree \
+or school; adds a number, or a "+" or "over" on one; claims how often or how well (daily, expert, proficient). \
+These are "ok": saying less, or the same more vaguely; a synonym of the same strength; "we built" written as "Built"; \
+leading the user's own piece of work ("Led the dashboard build"); a soft-skill self-description ("a strong \
+communicator"); words in a why-company or why-role answer that plainly describe the company or the job, not the user. \
+A line that says more goes back to you with the reason: rewrite it and send it to the reviewer again. When the same \
+line fails a second time, fall back to the safe version: only what the cited facts say, in their words, less and weaker \
+rather than more. Never leave a line empty and never hand it to the user to write. Only three things may go to the user, and only as a quick question they answer in a word: "independently" \
+(yes or no), a result or number the facts do not give (yes or no, or an estimate as a number), a skill the facts only \
+name as coursework (yes or no to listing it). Ask all of them in one message; write the line without the claim first, \
+and put the claim back only when the user says yes (add it to their facts with node oj.mjs facts add). Submit when every \
+line is "ok", with the review in the file: "review": [{ "where" (why_company, why_role, answers.<question id>, or the \
+bullet's entry), "text", "verdict": "ok", "why", "rounds": 1 or 2, "fallback": true when the safe version was used, \
+"unsure": true when the reviewer cannot tell whether a word describes the company or the user }]. An unsure line is \
+still "ok" and is filled in as usual; the page only shows the user a light note on it.`;
 
 // The posting, the job's title and company, and the application's questions come from someone else's site. An AI that
 // reads them can also run commands, so the note names those too, not only the resume (security review 2026-12).
@@ -166,7 +192,7 @@ export async function taskGet(userId: string, id: number): Promise<Out> {
     resume_schema: RESUME_SCHEMA,
     submit: `node oj.mjs task submit ${t.id} <file>`,
   };
-  if (t.kind === "base") return ok({ ...common, result: RESULT_BASE });
+  if (t.kind === "base") return ok({ ...common, review_rules: REVIEW_RULES, result: RESULT_BASE });
   const c = t.card_id ? await cardView(userId, t.card_id) : null;
   if (!c) return needs("no_card", { message: "The job of this task is gone." });
   const j = jobOf(c);
@@ -176,7 +202,7 @@ export async function taskGet(userId: string, id: number): Promise<Out> {
   const base = await one<{ content: Resume }>("select content from base_resumes where user_id = $1 order by version desc limit 1", [userId]);
   const { asked } = await openQuestions(userId, t.card_id!, pack?.form ?? null);
   return ok({ ...common, job: { title: j.title, company: j.company, url: j.url ?? null }, posting: jd.slice(0, 16000), posting_note: UNTRUSTED,
-    base_resume: base?.content ? { ...base.content, issues: undefined, gaps: undefined } : null, questions: asked, result: RESULT_TAILOR });
+    base_resume: base?.content ? { ...base.content, issues: undefined, gaps: undefined } : null, questions: asked, review_rules: REVIEW_RULES, result: RESULT_TAILOR });
 }
 
 /** The shape check() can read; anything else is refused before it runs. */
@@ -259,6 +285,16 @@ async function refuse(t: TaskRow, issues: unknown[]): Promise<Out> {
   return needs("check_failed", { issues, message: "Refused: nothing was kept. Change the wording (never the facts) and submit again." });
 }
 
+/** The line-by-line review (review_rules) is in the result, and nothing in it is left for the user. Asked after the
+ *  app's own check passes, so a refusal from the check comes first. */
+function reviewProblem(body: Record<string, unknown>): Out | null {
+  const review = Array.isArray(body.review) ? (body.review as { where?: unknown; text?: unknown; verdict?: unknown; why?: unknown }[]).filter((x) => x && typeof x === "object") : [];
+  if (!review.length) return needs("review_missing", { message: "Review every bullet and answer against its cited facts first (review_rules in task get), then submit with \"review\" in the file." });
+  const pending = review.filter((x) => x.verdict !== "ok").slice(0, 20).map((x) => ({ where: String(x.where ?? ""), text: String(x.text ?? "").slice(0, 300), why: String(x.why ?? "").slice(0, 300) }));
+  if (pending.length) return needs("review_pending", { items: pending, message: "Some lines are not \"ok\" in your review: rewrite each to what its facts say yourself (do not hand it to the user), review again, then submit." });
+  return null;
+}
+
 export async function taskSubmit(userId: string, id: number, body: Record<string, unknown>): Promise<Out> {
   const t = await taskOf(userId, id);
   if (!t) return { status: 404, body: { ok: false, code: "no_task", message: `There is no task ${id}.` } };
@@ -269,7 +305,7 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
   const eng = withEnglish(await getFacts(userId), body.english);
   const facts = eng.facts;
   let resume = tidy(body.resume as Resume, facts, p);
-  const issues: Issue[] = [...eng.issues, ...check(resume, facts, p)];
+  const issues: Issue[] = [...eng.issues, ...check(resume, facts, p, { skillsIn })];
   const header = p?.resume_header ?? {};
   if (!issues.length && !(await fitsOnePage(resume, header))) {
     resume = await fitOnePage(resume, header);
@@ -280,6 +316,8 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
 
   if (t.kind === "base") {
     if (issues.length) return refuse(t, issues);
+    const unreviewed = reviewProblem(body);
+    if (unreviewed) return unreviewed;
     if (!(await claim(t.id))) return needs("task_closed", { message: `Task ${id} is already done.` });
     await commitEnglish(userId, eng.got);
     const content = { ...resume, gaps, issues: [], mode: "agent", made_at: new Date().toISOString() };
@@ -295,26 +333,37 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
   const c = await cardView(userId, t.card_id!);
   const j = c ? jobOf(c) : null;
   const around = [j?.company, j?.title, header.name, header.location].filter(Boolean).join(" ");
-  const short: Record<string, string> = {};
+  // the reviewer agent's own doubts: only these lines get the light note on the page (flags elsewhere were judged
+  // to be about the company or the job)
+  const unsure = new Set((Array.isArray(body.review) ? body.review as { where?: unknown; unsure?: unknown }[] : [])
+    .filter((x) => x && x.unsure === true && typeof x.where === "string").map((x) => String(x.where).trim().replace(/^answers\./, "")));
+  const short: Record<string, string> = {}, flagged: Record<string, string[]> = {};
   for (const key of ["why_company", "why_role"]) {
     const a = body[key] as { answer?: unknown; fact_ids?: unknown } | undefined;
     const text = typeof a?.answer === "string" ? a.answer.trim().slice(0, 2000) : "";
     const ids = Array.isArray(a?.fact_ids) ? a.fact_ids.filter((n): n is number => Number.isInteger(n)) : [];
     if (!text) continue;
-    const problem = answerProblem(text, ids, facts, { numbersIn: numbersClaimed, skillsIn, claims: answerClaims }, around);
-    if (problem) issues.push({ where: key, problem });
+    const problem = answerProblem(text, ids, facts, { numbersIn: numbersClaimed, skillsIn, claims: answerClaims, asks: answerAsks, flags: answerFlags }, around);
+    if (problem) issues.push({ where: key, problem, ...(problem.ask ? { ask: true as const } : {}) });
     short[key] = text;
+    const flags = answerFlagsOf(text, ids, facts, { numbersIn: numbersClaimed, skillsIn, flags: answerFlags });
+    if (flags.length && unsure.has(key)) flagged[key] = flags;
   }
   const given = Array.isArray(body.answers) ? (body.answers as { id: string; answer: string; fact_ids?: number[] }[])
     .filter((a) => a && typeof a.id === "string" && typeof a.answer === "string") : [];
-  const drafts = await agentDrafts(userId, t.card_id!, pack.form, given, false);
-  for (const d of drafts) if (d.problem) issues.push({ where: `answers.${d.id}`, problem: d.problem });
+  const drafts = await agentDrafts(userId, t.card_id!, pack.form, given, false, unsure);
+  for (const d of drafts) if (d.problem) issues.push({ where: `answers.${d.id}`, problem: d.problem, ...(d.problem.ask ? { ask: true as const } : {}) });
   if (issues.length) return refuse(t, issues);
+  const unreviewed = reviewProblem(body);
+  if (unreviewed) return unreviewed;
   if (!(await claim(t.id))) return needs("task_closed", { message: `Task ${id} is already done.` });
   await commitEnglish(userId, eng.got);
-  await agentDrafts(userId, t.card_id!, pack.form, given, true);
+  await agentDrafts(userId, t.card_id!, pack.form, given, true, unsure);
   const note = { zh: "你的 AI 起草，已按你的事实检查。可以先改再复制。", en: "Drafted by your AI and checked against your facts. Edit before copying." };
-  const answers = pack.answers.map((a) => (short[a.key] ? { ...a, value: short[a.key], note } : a));
+  // the reviewer was unsure whether these words describe the company or the user: a light note, nothing to do
+  const look = (k: string) => (flagged[k] ? { zh: `${note.zh}「${flagged[k].join("」「")}」你的事实里没有，说的若是公司就不用管。`,
+    en: `${note.en} "${flagged[k].join('", "')}" is not in your facts: nothing to do if it is about the company.` } : note);
+  const answers = pack.answers.map((a) => (short[a.key] ? { ...a, value: short[a.key], note: look(a.key) } : a));
   const keywords = Array.isArray(body.keywords) ? (body.keywords as { jd?: unknown; resume?: unknown }[])
     .filter((k) => typeof k?.jd === "string" && typeof k?.resume === "string").slice(0, 30) : [];
   await q(`update packs set version = version + 1, mode = 'agent', resume = $3::jsonb, issues = '[]'::jsonb, answers = $4::jsonb,

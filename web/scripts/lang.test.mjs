@@ -145,7 +145,9 @@ test("section 3: a teaching assistant did not teach, a member did not lead", () 
   const ta = (text) => edit((r) => { r.experience.push({ org: "Great Lakes State University", title: "Teaching Assistant", location: null, start: null, end: "Fall 2024", bullets: [{ heading: "ACC 101", text, fact_ids: [10] }] }); });
   assert.deepEqual(problems(ta("Graded homework for 60 students in ACC 101.")), []);
   assert.match(problems(ta("Taught ACC 101 to 60 students and graded their homework.")).join("\n"), /Not in the cited facts: "taught"/i);
-  assert.match(problems(ta("Led a team grading homework for 60 students.")).join("\n"), /Not in the cited facts: "led"/i);
+  assert.match(problems(ta("Led a team grading homework for 60 students.")).join("\n"), /Not in the cited facts: "led a team/i);
+  // leading one's own work may be said in a stronger verb (rulings of 2026-12-13)
+  assert.deepEqual(problems(ta("Led the grading of homework for 60 students.")), []);
   // "managed" is the user's own word for the budget (管理): it stays
   assert.deepEqual(problems(resume()).filter((x) => /managed/i.test(x)), []);
 });

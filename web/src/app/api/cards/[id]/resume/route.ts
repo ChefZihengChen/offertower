@@ -4,6 +4,7 @@ import { json, one, q } from "@/lib/db";
 import { getFacts, getProfile } from "@/lib/feed";
 import { fitOnePage, fitsOnePage } from "@/lib/pdf";
 import { check, tidy } from "@/lib/resume";
+import { skillsIn } from "@/lib/vocab";
 import type { Issue, Resume } from "@/lib/types";
 
 // The user's own changes to the wording of a tailored resume (the bullets' headings and sentences). Saved, then put
@@ -28,7 +29,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]/resu
   for (const g of [...resume.experience, ...resume.projects]) g.bullets = g.bullets.filter((x) => x.text);
   const [p, facts] = await Promise.all([getProfile(u.id), getFacts(u.id)]);
   let out = tidy(resume, facts, p);
-  const issues: Issue[] = check(out, facts, p);
+  const issues: Issue[] = check(out, facts, p, { skillsIn });
   const header = p?.resume_header ?? {};
   if (!(await fitsOnePage(out, header))) {
     out = await fitOnePage(out, header);

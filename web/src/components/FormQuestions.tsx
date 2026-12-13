@@ -74,7 +74,7 @@ function Row({ x, cardId, locale, pdfReady, visa }: { x: Question; cardId: numbe
         <p className="mt-0.5 animate-pulse text-sm text-slate-500">{t("AI 正在按你的事实写这一题…", "The AI is writing this one from your facts…")}</p>
       </div>
     );
-  const note = x.source === "ai" ? t("AI 按你的事实答的，提交前看一眼", "Answered by AI from your facts: check before you submit") : hintNote(t, x.hint, visa);
+  const note = x.source === "ai" && x.hint?.code !== "review" ? t("AI 按你的事实答的，提交前看一眼", "Answered by AI from your facts: check before you submit") : hintNote(t, x.hint, visa);
   return <CopyField label={x.label + (x.required ? " *" : "")} value={x.value} note={note} locale={locale} cardId={cardId} field={x.source || x.id}
     multiline={x.type === "textarea" || x.value.length > 120} />;
 }

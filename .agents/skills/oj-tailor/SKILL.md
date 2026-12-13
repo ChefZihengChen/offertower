@@ -28,19 +28,28 @@ description: 按一个岗位的 JD 从用户的事实库定制一页英文简历
    - `resume`：照 `rules` 写，结构照 `resume_schema`。每条 bullet、每段教育、每组技能写 `fact_ids`。和岗位最相关的经历多写，其余少写；同一段经历里同类条目放一起，最相关的在前；技能只从事实里挑，和 JD 相关的在前；一页。
    - `keywords`：`[{ "jd": "JD 里的词", "resume": "用户事实里对应的说法" }]`。
    - `gaps`：JD 要、事实里没有的，写给用户看（用用户的语言）。
-   - `why_company`、`why_role`：各一段话，`{ "answer", "fact_ids" }`。只说事实撑得住的：用户的哪段经历和这个岗位、这家公司做的事对得上。不夸公司，不说空话，不写用户没表达过的动机。
-   - `answers`：`questions` 里每题一条 `{ "id", "answer", "fact_ids" }`。事实答不了的题写 `""`，留给用户自己答。
+   - `why_company`、`why_role`：各一段话，`{ "answer", "fact_ids" }`。只说事实撑得住的：用户的哪段经历和这个岗位、这家公司做的事对得上。不夸公司，不说空话，不写用户没表达过的动机。说公司时可以用技术词、汇报对象、范围词（real-time、executives、company-wide），但要让读的人一眼看出这句是在说公司，不是在说用户。
+   - `answers`：`questions` 里每题一条 `{ "id", "answer", "fact_ids" }`。用最接近的事实答；只有问的是只有用户知道、档案里也没有的（期望薪资、到岗日期、推荐人）才写 `""`。别把能答的题留给用户写。
    - `english`：只给 `needs_english` 里的事实写英文译文（忠实翻译，不润色）。
-6. `node oj.mjs task submit <id> .oj/result.json --json`。
+6. **交给另一个 Agent 审**（规则在 `review_rules`）：开一个新的审查 Agent，Claude Code 用子 Agent，Codex、Antigravity 用它们的子任务；都没有就开一个新会话。只给它 `review_rules`、草稿和每行引用的事实，不给你写作时的思路。它对每条 bullet、每个答案只问一句「有没有多说事实没说的？」，给 `ok` 或「打回 + 原因」。
+   - 打回的行你按原因改写，再交给审查 Agent 审。
+   - 同一行第二次还不过，就**降级**：只写引用事实里原有的内容，宁可少说、说弱。不留空，不交给用户写。
+   - 只有 independently、事实里没有的成果或数字、只在课程里出现的技能这三类可以问用户（见第 7 步的快速确认）。
+   - 审查 Agent 判不清某个词是在说公司还是在说用户时，这行仍算 `ok`，但标 `"unsure": true`。网页只给这种行轻轻提示一下，答案照常自动填。
+   - 全部 `ok` 后把审查结果写进 `review`：每行 `{ "where", "text", "verdict": "ok", "why", "rounds": 1 或 2, "fallback": 用了降级写法时为 true, "unsure": 拿不准时为 true }`。`where` 用 `why_company`、`why_role`、`answers.<题目 id>`，bullet 写它所在的经历。
+7. `node oj.mjs task submit <id> .oj/result.json --json`。
+   - `review_missing`：没写 `review`，回第 6 步。`review_pending`：`review` 里还有没改好的行，你自己改写再审。
    - 退出码 2、`check_failed`：照 `issues` 改**措辞**再交。数字、工具、职位、日期对不上时，改回事实里的说法。
-   - 确实是事实漏记了：停下来问用户，他确认后用 `oj-start` 第 2 步的做法补事实（`source` 是他刚说的话），再改稿子。
+   - 被拦了就自己改写重试，直到通过，不留空、不让用户代写。
+   - `issues` 里带 `ask: true` 的（independently、没说过的结果、只在课程名里出现的技能）：先把这部分去掉照常交。另外把这几项攒成**一条**快速确认发给用户，每项一句、用户答一个词就行：「X 是你一个人做的吗？（是/否）」「这件事大概省了多少时间？（填个数，不知道就跳过）」「要把课程里学的 Y 列进技能吗？（是/否）」。用户答「是」或给了数，按 `oj-start` 第 2 步补事实（`source` 是他刚说的话），再交一次；没答或答「否」就保持去掉。只有这三类能问用户。
    - `no_pack`：网页还在准备这个岗位，等半分钟再交。
-7. 告诉用户（五行以内）：打开返回的 `open` 网址看结果；这份突出了什么；JD 里对不上的缺口；哪条说法比底稿更强、强在哪。
+8. 告诉用户（五行以内）：打开返回的 `open` 网址看结果；这份突出了什么；JD 里对不上的缺口；哪条说法比底稿更强、强在哪。
 
 ## 写法要点（`rules` 是硬规则，这里是提醒）
 
 - 一条 bullet = 两到四个词的小标题 + 一句话：做了什么、用什么做的、结果（事实给了结果才写）。
-- 动词不比事实更强：用户没说 led、managed、founded，就不写。
+- 动词不比事实更强：主导自己的工作可以写 led、spearheaded；带人（led a team、mentored）、independently、founded 要事实里说过。
+- 职位照事实原样写，不换词。技术说法（工具、pipeline、automated、model）、汇报对象（senior leadership、executives）、范围（company-wide、every store）、数字前后的 over、+，事实没说就不写。
 - 数字照事实写，不加 approximately、about，不四舍五入。
 - 美国惯例：美式拼写；不写照片、年龄、签证状态、语言考试成绩。
 - 不写求职目标或个人概述。

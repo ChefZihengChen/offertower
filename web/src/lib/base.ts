@@ -5,6 +5,7 @@ import { getFacts, getProfile } from "./feed";
 import type { Locale } from "./i18n";
 import { EN_RULES } from "./onboard";
 import { check, factList, needsEnglish, notLatin, plainResume, RESUME_RULES, RESUME_SCHEMA, tidy } from "./resume";
+import { skillsIn } from "./vocab";
 import type { Fact, Issue, Resume } from "./types";
 
 // The base resume (PRD F21): the general one-page resume from all the user's facts, checked like every tailored one.
@@ -176,7 +177,7 @@ export async function makeBase(userId: string, locale?: Locale): Promise<Base> {
   // the same clean-up and checks as a tailored resume (lib/resume.ts): a location or link the facts and header do not
   // hold is taken out, and whatever is still unbacked is listed
   resume = tidy(resume, facts, p);
-  const content = { ...resume, gaps, issues: check(resume, facts, p), mode, made_at: new Date().toISOString() } as Base["content"];
+  const content = { ...resume, gaps, issues: check(resume, facts, p, { skillsIn }), mode, made_at: new Date().toISOString() } as Base["content"];
   // the next version number is taken in the insert itself, so two builds at once cannot ask for the same one
   const row = await one<{ version: number }>(
     `insert into base_resumes (user_id, version, content)

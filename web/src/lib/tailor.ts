@@ -11,6 +11,7 @@ import { DEGREE, VISA } from "./labels";
 import { getLocale } from "./locale";
 import { fitOnePage, fitsOnePage } from "./pdf";
 import { check, factList, RESUME_RULES, RESUME_SCHEMA, startingResume, tidy } from "./resume";
+import { skillsIn } from "./vocab";
 import type { Answer, Issue, Profile, Resume } from "./types";
 
 // The application pack for one card (PRD F12-F14): a one-page resume tailored to the job, and the answers to the
@@ -230,7 +231,7 @@ export async function makePack(userId: string, cardId: number, locale?: Locale) 
     }
     // what cannot be tied to the user's words and can simply go (a location, a link) goes; the rest is checked
     resume = tidy(resume, facts, p);
-    const issues: Issue[] = check(resume, facts, p);
+    const issues: Issue[] = check(resume, facts, p, { skillsIn });
     // one page: cut the weakest bullets when it runs over; a resume that still does not fit is not downloaded
     const header = p.resume_header ?? {};
     if (!(await fitsOnePage(resume, header))) {
