@@ -62,3 +62,14 @@ test("a changed or emptied value is still reported as not filled", async () => {
   assert.equal(J.sameValue(new HTMLInputElement({ type: "tel" }), "(555) 123-4567", "+1 555 123 4567"), true);
   assert.equal(J.sameValue(new HTMLInputElement({ type: "tel" }), "(555) 123-4567", "+44 20 5551 2345"), false);
 });
+
+test("an answer that starts more than one option picks none", () => {
+  const J = load();
+  const pick = (opts, want) => J.best(opts, want, (x) => x);
+  assert.equal(pick(["Yes", "No"], "Yes"), "Yes");
+  assert.equal(pick(["Yes, I am authorized", "No"], "Yes"), "Yes, I am authorized");
+  assert.equal(pick(["Yes, I will require sponsorship", "Yes, I am authorized to work", "No"], "Yes"), null);
+  // an exact option still wins over others that start the same way
+  assert.equal(pick(["Yes", "Yes, later"], "Yes"), "Yes");
+  assert.equal(pick(["New York, NY", "New York Mills, MN"], "New York"), null);
+});
