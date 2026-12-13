@@ -72,7 +72,9 @@ test("extra patterns: from file and env, hits never echo the text", () => {
 
 test("scanRepo: tracked files, gz contents and commit authors", () => {
   const dir = mkdtempSync(join(tmpdir(), "ps-repo-"));
-  const git = (...a) => execFileSync("git", a, { cwd: dir, stdio: "pipe" });
+  // ignore any GIT_AUTHOR_* / GIT_COMMITTER_* in the caller's environment (tools/merge-prs.sh sets them)
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_(AUTHOR|COMMITTER)_/.test(k)));
+  const git = (...a) => execFileSync("git", a, { cwd: dir, stdio: "pipe", env });
   git("init", "-q");
   git("config", "user.name", "Zorblax Q");
   git("config", "user.email", `zq${at}corp.io`);
