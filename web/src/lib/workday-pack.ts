@@ -9,6 +9,9 @@ export const MAY_WORK = ["f1_student", "f1_opt", "f1_stem_opt", "h1b", "h4_ead",
 /** A job_key the pipeline wrote for a Workday posting: workday:<tenant>/<wdN>/<site>:<posting>. */
 export const isWorkdayKey = (key: string | null | undefined) => /^workday:[a-z0-9-]+\/wd\d+\/[^:/]+:[^:/]+$/i.test(key ?? "");
 
+/** A Workday job page address, as the pipeline stores it: only such an address is handed to the extension. */
+export const workdayUrl = (url: string | null | undefined) => (/^https:\/\/[a-z0-9-]+\.wd\d+\.myworkdayjobs\.com\//i.test(url ?? "") ? url! : null);
+
 /** The words Workday's degree lists use. */
 const DEGREE_WD: Record<string, string> = { bachelor: "Bachelor's Degree", master: "Master's Degree", phd: "Doctorate" };
 

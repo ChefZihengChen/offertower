@@ -2,7 +2,7 @@
 // data; the two work-authorization answers only from what the profile says; the key the extension will look for.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isWorkdayKey, MAY_WORK, workdayProfile } from "../src/lib/workday-pack.ts";
+import { isWorkdayKey, MAY_WORK, workdayProfile, workdayUrl } from "../src/lib/workday-pack.ts";
 
 const P = { display_name: null, school: "Lakeview University", degree: "master", visa_status: "f1_student", needs_sponsor: true };
 const H = { name: "Alex Q Sample", email: "alex@example.com", phone: "555-123-4567", location: "Seattle, WA" };
@@ -29,4 +29,11 @@ test("Workday job keys: the pipeline's form, and the key the extension reads fro
   // extension/workday.js keyOf on .../QuillhavenCareers/job/US-WA-Seattle/Data-Analyst_R1001/apply (extension-workday.test.mjs)
   assert.equal(key.toLowerCase(), "workday:quillhaven/wd5/quillhavencareers:data-analyst_r1001");
   for (const k of ["greenhouse:acme:1", "workday:acme:1", "workday:acme/wd5:1", null, ""]) assert.equal(isWorkdayKey(k), false, String(k));
+});
+
+test("only a Workday address is handed over as the place to apply", () => {
+  const ok = "https://quillhaven.wd5.myworkdayjobs.com/QuillhavenCareers/job/US-WA-Seattle/Data-Analyst_R1001";
+  assert.equal(workdayUrl(ok), ok);
+  for (const u of ["http://quillhaven.wd5.myworkdayjobs.com/x", "https://evil.example/https://a.wd5.myworkdayjobs.com/", "https://a.wd5.myworkdayjobs.com.evil.example/",
+    "javascript:alert(1)", null, ""]) assert.equal(workdayUrl(u), null, String(u));
 });

@@ -118,3 +118,60 @@ test("only a jobs file inside the project can be named", () => {
   fs.rmSync(root, { recursive: true, force: true });
   fs.rmSync(outside, { recursive: true, force: true });
 });
+
+test("damaged input: bad lines, a line too long, NUL characters, a byte order mark, bad UTF-8 are survived and counted", async () => {
+  const { pg, db } = await freshDb();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "oj-import-bad-"));
+  const file = path.join(dir, "jobs.v1.jsonl.gz");
+  const huge = JSON.stringify(job(50, { jd_text: "x".repeat(2_100_000) }));
+  const lines = [
+    "﻿" + JSON.stringify(job(1)),                                         // a byte order mark before the first line
+    "{not json",                                                               // a broken line
+    JSON.stringify(job(2, { jd_text: "before\u0000after", title: "Ana\u0000lyst 2", function_also: ["software_\u0000engineering"] })),
+    huge,                                                                      // far longer than any job
+    "42", "null", '"a string"',                                                // JSON, but not a job
+    JSON.stringify({ ...job(3), title: 7 }),                                   // a field of the wrong type
+    "",
+    JSON.stringify(job(4)),
+  ];
+  // bytes that are not UTF-8 inside a job's text
+  const body = Buffer.concat([Buffer.from(lines.join("\n") + "\n"), Buffer.from(JSON.stringify(job(5, { jd_text: "caf" })).replace('caf"', 'caf\xff"'), "latin1"), Buffer.from("\n")]);
+  fs.writeFileSync(file, zlib.gzipSync(body));
+  const r = await importJobs(db, { jobs: file, employers: null });
+  assert.equal(r.imported, 4, "jobs 1, 2, 4 and 5");
+  assert.equal(r.bad_lines, 2, "the broken line and the long one");
+  assert.deepEqual(r.bad_examples, [{ line: 2, reason: "not_json" }, { line: 4, reason: "too_large" }]);
+  assert.ok(r.skipped >= 4, "42, null, a string and the wrong type");
+  const [two] = await db.query("select title, jd_text, function_also from jobs where job_key = 'greenhouse:northwind:2'");
+  assert.deepEqual([two.title, two.jd_text, two.function_also], ["Analyst 2", "beforeafter", ["software_engineering"]]);
+  const [five] = await db.query("select jd_text from jobs where job_key = 'greenhouse:northwind:5'");
+  assert.equal(five.jd_text, "caf�");
+  assert.equal((await db.query("select count(*)::int as n from jobs where job_key = 'greenhouse:northwind:50'"))[0].n, 0);
+  await pg.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("a long line with no end, a file cut short, a file that is not gzip: said plainly", async () => {
+  const { pg, db } = await freshDb();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "oj-import-cut-"));
+  // a last line that never ends and is too long: skipped, the jobs before it are in
+  const endless = path.join(dir, "jobs.v1.jsonl.gz");
+  fs.writeFileSync(endless, zlib.gzipSync(JSON.stringify(job(1)) + "\n" + "y".repeat(2_500_000)));
+  const r = await importJobs(db, { jobs: endless, employers: null });
+  assert.equal(r.imported, 1);
+  assert.deepEqual(r.bad_examples, [{ line: 2, reason: "too_large" }]);
+  // the same file cut in the middle (a copy that stopped): an error that says so
+  const whole = zlib.gzipSync(Array.from({ length: 300 }, (_, i) => JSON.stringify(job(i + 1))).join("\n") + "\n");
+  const cut = path.join(dir, "jobs-cut.v1.jsonl.gz");
+  fs.writeFileSync(cut, whole.subarray(0, Math.floor(whole.length / 2)));
+  await assert.rejects(importJobs(db, { jobs: cut, employers: null }), /ends half way/);
+  // not gzip at all
+  const plain = path.join(dir, "jobs-plain.v1.jsonl.gz");
+  fs.writeFileSync(plain, JSON.stringify(job(1)) + "\n");
+  await assert.rejects(importJobs(db, { jobs: plain, employers: null }), /not a gzip file/);
+  // the table holds only whole jobs
+  const rows = await db.query("select job_key, title from jobs where ats <> 'sample'");
+  assert.ok(rows.every((x) => /^Analyst \d+$/.test(x.title)));
+  await pg.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
