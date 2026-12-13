@@ -28,7 +28,7 @@ description: 按一个岗位的 JD 从用户的事实库定制一页英文简历
    - `resume`：照 `rules` 写，结构照 `resume_schema`。每条 bullet、每段教育、每组技能写 `fact_ids`。和岗位最相关的经历多写，其余少写；同一段经历里同类条目放一起，最相关的在前；技能只从事实里挑，和 JD 相关的在前；一页。
    - `keywords`：`[{ "jd": "JD 里的词", "resume": "用户事实里对应的说法" }]`。
    - `gaps`：JD 要、事实里没有的，写给用户看（用用户的语言）。
-   - `why_company`、`why_role`：各一段话，`{ "answer", "fact_ids" }`。只说事实撑得住的：用户的哪段经历和这个岗位、这家公司做的事对得上。不夸公司，不说空话，不写用户没表达过的动机。
+   - `why_company`、`why_role`：各一段话，`{ "answer", "fact_ids" }`。只说事实撑得住的：用户的哪段经历和这个岗位、这家公司做的事对得上。不夸公司，不说空话，不写用户没表达过的动机。说公司时也别用技术词、汇报对象和范围词（real-time、automation、executives、company-wide），检查分不清是在说公司还是说用户，会被拒。
    - `answers`：`questions` 里每题一条 `{ "id", "answer", "fact_ids" }`。事实答不了的题写 `""`，留给用户自己答。
    - `english`：只给 `needs_english` 里的事实写英文译文（忠实翻译，不润色）。
 6. `node oj.mjs task submit <id> .oj/result.json --json`。

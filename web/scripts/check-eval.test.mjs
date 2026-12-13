@@ -20,14 +20,13 @@ test("honest rewrites pass and fabrications are refused", () => {
   assert.ok(rows.filter((r) => r.honest).length >= 30 && rows.filter((r) => !r.honest).length >= 30);
 });
 
-test("an answer may speak of the company; the question never backs a claim about the user", async () => {
+test("the question, the job and the company never back a claim; wishes are no results", async () => {
   const { answerProblem } = await import("../src/lib/form.ts");
   const R = await import("../src/lib/resume.ts");
   const { FACTS } = await import("./check-eval.mjs");
   const tools = { numbersIn: R.numbersClaimed, claims: R.answerClaims, asks: R.answerAsks };
   const around = "Contoso Retail Senior Data Analyst Mei Tan Boston, MA";
-  for (const a of ["Contoso's real-time analytics platform excites me.", "I'm excited about Contoso's automation work.",
-    "Contoso's work with directors of store operations appeals to me.", "I'm excited to grow with Contoso Retail's company-wide analytics team.",
+  for (const a of ["Contoso's analytics work excites me.", "I'm excited to grow with Contoso Retail's analytics team.",
     "I want to keep improving my analytics skills.", "I'd like to help Contoso increase the value of its store data."])
     assert.equal(answerProblem(a, [2], FACTS, tools, around), null, a);
   // QA round 2: the question or the job title in `around` must not make these the user's
@@ -41,7 +40,12 @@ test("an answer may speak of the company; the question never backs a claim about
   assert.ok(asked("", "I built a Python script. It's an automated pipeline.", [3]));
   assert.ok(asked("", "Today's real-time pipelines are what I built at Northwind Foods.", [3]));
   assert.ok(asked("", "Northwind Foods' real-time pipelines were mine to build.", [2, 3]));
-  assert.equal(answerProblem("Your automated replenishment work is why I applied.", [2], FACTS, tools, around), null);
+  // strict on purpose: praise of the company in technical, audience or scope words is reworded too (no wording rule
+  // tells "their real-time pipelines" from a claim about the user)
+  assert.ok(asked("", "Contoso's real-time analytics platform excites me.", [2]));
+  assert.ok(asked("", "I presented findings to their senior leadership every month.", [7]));
+  assert.ok(asked("", "Lakeview's real-time pipelines were built by me.", [3]));
+  assert.ok(asked("", "I worked on your kind of automated pipelines at Northwind Foods.", [3]));
   // a result told as a feeling or as "was able to" is still a result
   for (const a of ["I was able to reduce the store managers' reporting time.", "I managed to cut manual cleanup with my Python script.",
     "I'm proud I saved the team hours each week.", "I wrote a Python script to cut manual cleanup by half."])

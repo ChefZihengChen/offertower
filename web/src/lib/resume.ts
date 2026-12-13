@@ -542,31 +542,21 @@ function unbackedClaims(said: string, text: string, lists: [RegExp, RegExp][][])
 
 /** Leadership verbs and honours a written answer claims that the cited facts do not make (the same lists a resume
  *  line is checked with). */
-export function answerClaims(answer: string, citedText: string, around = ""): string[] {
-  // everything rests on the user's own facts, never on the question or the job title (a question that asks about
-  // "real-time pipelines" does not make them the user's); only what the answer says of another company is let be
-  // ("Contoso's real-time analytics platform excites me")
-  return [...unbackedClaims(answer, norm(citedText), [VERBS, PEOPLE, QUALIFIED, HONOURS, HONOURS_EDU.slice(0, 2), PROMOTED]),
-    ...claimsAt(answer, citedText, [AUDIENCE, TECH, SCOPE], (before) => ofAnother(before, citedText, around))];
+export function answerClaims(answer: string, citedText: string): string[] {
+  // everything rests on the user's own facts, never on the question, the job title or the company: an answer that
+  // praises "Contoso's real-time platform" is reworded too, since no wording rule can tell it from a claim about the
+  // user (QA rounds 2 to 4)
+  return unbackedClaims(answer, norm(citedText), [VERBS, PEOPLE, QUALIFIED, HONOURS, HONOURS_EDU.slice(0, 2), PROMOTED, AUDIENCE, TECH, SCOPE]);
 }
 /** What a written answer claims that the user may be able to say but has not: "independently", a result. A wish
  *  ("I want to keep improving") or a self-description ("I'm an efficient worker") is no result. The user is asked
  *  before it stays. */
-export function answerAsks(answer: string, citedText: string, around = ""): string[] {
-  return claimsAt(answer, citedText, [INDEPENDENT, RESULTS], (before, said) => WISH.test(before) || (SELF.test(before) && /^(efficien|faster|quicker)/i.test(said)) || ofAnother(before, citedText, around));
+export function answerAsks(answer: string, citedText: string): string[] {
+  return claimsAt(answer, citedText, [INDEPENDENT, RESULTS], (before, said) => WISH.test(before) || (SELF.test(before) && /^(efficien|faster|quicker)/i.test(said)));
 }
 const WISH = /\b(want|wants|hope|hoping|keep|keeps|like|love|eager|aim|aiming|plan|planning|forward|excited)\s+(to\s+)?(help\s+([\w-]+\s+){0,2})?$/i;
 // "I'm an efficient, organized worker": a self-description, for the adjectives only
 const SELF = /\b(i'm|i’m|i am)\s+(an?\s+)?$/i;
-/** A claim right after another company's name in the possessive: a name the question, the posting or the job names
- *  (around) and the user's facts do not ("Contoso's ... platform"), or "your ... team". */
-function ofAnother(before: string, citedText: string, around: string) {
-  const m = /(?:\b([A-Z][\w&.-]*)['’]s?|\b(your|their))\s+(?:[\w-]+\s+){0,3}$/i.exec(before);
-  if (!m) return false;
-  if (m[2]) return true;
-  const name = norm(m[1]), words = (t: string) => new Set(norm(t).match(/[a-z0-9&.-]+/g) ?? []);
-  return /^[A-Z]/.test(m[1]) && words(around).has(name) && !words(citedText).has(name);
-}
 /** unbackedClaims, every place a claim stands, with a way to let one be by what comes before it. */
 function claimsAt(said: string, citedText: string, lists: [RegExp, RegExp][][], skip: (before: string, claim: string) => boolean) {
   const text = norm(citedText), out: string[] = [];
