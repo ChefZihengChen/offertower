@@ -175,3 +175,30 @@ test("a long line with no end, a file cut short, a file that is not gzip: said p
   await pg.close();
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("a job reposted under a new key, while the app still has its old row, is updated, not skipped", async () => {
+  // The pipeline drops a closed job from its file after 14 days; the app keeps the row while a card points at it.
+  // When the company posts the same title again, the pipeline gives the group a new job_key. The import must not
+  // leave the old, closed row standing and skip the open posting forever.
+  const { pg, db } = await freshDb();
+  const [{ id: uid }] = await db.query("insert into auth.users (email) values ('me@demo.local') returning id");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "oj-repost-"));
+  const files = { jobs: path.join(dir, "jobs.v1.jsonl.gz"), employers: null };
+  gz(files.jobs, [job(1)]);
+  await importJobs(db, files);
+  await db.query("insert into cards (user_id, job_key, source, decision) values ($1, 'greenhouse:northwind:1', 'feed', 'want')", [uid]);
+  gz(files.jobs, [job(1, { status: "closed", closed_on: "2026-12-01" })]);
+  await importJobs(db, files);
+  // weeks later: the old posting is gone from the file, the same title is posted again under a new id
+  gz(files.jobs, [job(2, { group_key: "northwind|role 1", url: "https://boards.example.com/northwind/2", jd_text: "Reposted." })]);
+  const r = await importJobs(db, files);
+  assert.equal(r.skipped, 0, "the reposted job is not skipped");
+  const rows = await db.query("select job_key, status, url, job_keys from jobs where group_key = 'northwind|role 1'");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].status, "open", "the job shows open again");
+  assert.equal(rows[0].url, "https://boards.example.com/northwind/2", "with the new posting's link");
+  assert.equal(rows[0].job_key, "greenhouse:northwind:1", "under the key the card points at");
+  assert.ok(rows[0].job_keys.includes("greenhouse:northwind:2"), "the new posting's key is listed");
+  await pg.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
