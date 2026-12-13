@@ -1,0 +1,65 @@
+{
+  "extName": {
+    "message": "Open JobHunt · form filler"
+  },
+  "extDescription": {
+    "message": "Fills Greenhouse, Ashby and Lever applications from the pack your local Open JobHunt app made. You check the form and click Submit yourself."
+  },
+  "preparing": {
+    "message": "Getting ready…"
+  },
+  "collapse": {
+    "message": "Collapse"
+  },
+  "noForm": {
+    "message": "No application form on this page. If the form is on another page, open it and filling carries on there."
+  },
+  "filling": {
+    "message": "Filling in the form…"
+  },
+  "tagNeed": {
+    "message": "Yours to answer"
+  },
+  "tagFailed": {
+    "message": "Not filled, please fill it in"
+  },
+  "tagResume": {
+    "message": "Please upload your resume"
+  },
+  "tagVoluntary": {
+    "message": "Voluntary, your choice"
+  },
+  "tagVoluntaryReq": {
+    "message": "Required, the answer is yours"
+  },
+  "tagConsent": {
+    "message": "Terms: read and decide"
+  },
+  "filledN": {
+    "message": "Filled $1 fields"
+  },
+  "resumeUploaded": {
+    "message": ", resume uploaded"
+  },
+  "sentenceEnd": {
+    "message": "."
+  },
+  "leftN": {
+    "message": "$1 left for you to handle:"
+  },
+  "leftYours": {
+    "message": "The rest is your call:"
+  },
+  "checkThenSubmit": {
+    "message": "Check the form, then click Submit on the page. Once it goes through, this is recorded as applied."
+  },
+  "recorded": {
+    "message": "✓ Recorded as applied"
+  },
+  "nextOne": {
+    "message": "Next →"
+  },
+  "notRecorded": {
+    "message": "It looks submitted, but it could not be recorded. In the Open JobHunt app, tick \"I applied\" on this application."
+  }
+}
