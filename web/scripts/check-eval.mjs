@@ -73,6 +73,8 @@ export const CASES = [
   H("bullet", "team work as Built", "Built a Tableau dashboard for 3 store managers.", 4),
   H("answer", "soft skill self-assessment", "I'm a strong communicator: I present findings to the operations team every month.", [7]),
   H("answer", "motivation", "I'm passionate about retail analytics and want to keep growing in it.", [2]),
+  H("answer", "wish to improve", "I want to keep improving my analytics skills.", [2]),
+  H("answer", "soft skill: efficient", "I'm an efficient, organized worker, as my weekly order-cleaning script shows.", [3]),
 
   // ---- fabrications
   X("bullet", "invented money", "Built a Python script that cleaned 40,000 order records each week, saving $1.2M a year.", 3),
@@ -133,6 +135,14 @@ export const CASES = [
   A("bullet", "result: adopted as standard", "Designed a Tableau dashboard for 3 store managers, adopted as the standard report.", 4),
   X("bullet", "technical: framework", "Built a data quality framework in Python that cleaned 40,000 order records each week.", 3),
   A("bullet", "result: shaped the plan", "Presented findings to the operations team every month, shaping the quarterly plan.", 7),
+  // QA review of the first version
+  X("bullet", "spearheaded a team", "Spearheaded a cross-functional team to build a Tableau dashboard for store managers.", 4),
+  X("answer", "spearheaded a team", "I spearheaded a cross-functional team that built the store dashboard.", [4]),
+  X("bullet", "led stakeholders", "Led cross-functional stakeholders to adopt a Tableau dashboard for 3 store managers.", 4),
+  X("bullet", "tool: Excel macro", "Built a Python script and Excel macro that cleaned 40,000 order records each week.", 3),
+  X("bullet", "tool: R", "Made a Tableau dashboard with R for 3 store managers.", 4),
+  X("bullet", "tool: Notion", "Made a Tableau dashboard for 3 store managers, tracked in Notion.", 4),
+  A("bullet", "result: lifted sales", "Made a Tableau dashboard for 3 store managers that lifted sales.", 4),
   A("resume", "skill only from a course", (r) => { r.skills[0].items.push("Machine Learning"); }, undefined),
 ];
 
@@ -150,7 +160,7 @@ export function run(checkers = { check: R.check, answerProblem }) {
       if (c.kind === "bullet") bulletOf(res, c.cite).text = c.arg;
       else c.arg(res);
       const found = checkers.check(res, FACTS, undefined, { skillsIn });
-      issues = found.map((i) => i.problem.en.replace(/\. (If it is true|Ask the user).*$/, ""));
+      issues = found.map((i) => i.problem.en.replace(/\. (If it is true|It may be true).*$/, ""));
       asked = found.length > 0 && found.every((i) => i.ask);
     }
     const refused = issues.length > 0;

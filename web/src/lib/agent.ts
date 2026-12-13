@@ -302,7 +302,7 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
     const ids = Array.isArray(a?.fact_ids) ? a.fact_ids.filter((n): n is number => Number.isInteger(n)) : [];
     if (!text) continue;
     const problem = answerProblem(text, ids, facts, { numbersIn: numbersClaimed, skillsIn, claims: answerClaims, asks: answerAsks }, around);
-    if (problem) issues.push({ where: key, problem });
+    if (problem) issues.push({ where: key, problem, ...(problem.ask ? { ask: true as const } : {}) });
     short[key] = text;
   }
   const given = Array.isArray(body.answers) ? (body.answers as { id: string; answer: string; fact_ids?: number[] }[])

@@ -533,7 +533,7 @@ export type Draft = { id: string; answer: string; fact_ids: number[]; problem?: 
  *  nothing. english: the English rendering of a fact written in Chinese, when lib/resume.ts offers one. */
 export type CheckTools = { numbersIn: (s: string) => string[]; skillsIn?: (s: string) => string[]; english?: (f: CheckFact) => string;
   /** leadership verbs and honours the answer claims that the cited text does not (lib/resume.ts answerClaims) */
-  claims?: (answer: string, citedText: string) => string[];
+  claims?: (answer: string, citedText: string, around?: string) => string[];
   /** what the user may be able to say but has not, "independently" or a result (lib/resume.ts answerAsks): asked */
   asks?: (answer: string, citedText: string) => string[] };
 type CheckFact = FactLike & { id: number };
@@ -598,11 +598,11 @@ export function answerProblem(answer: string, factIds: number[], facts: CheckFac
   if (missing.length) return { zh: `「${missing.join("」「")}」在你的事实里找不到`, en: `Not in your facts: ${missing.join(", ")}` };
   const strong = [...new Set((answer.match(DEGREE_WORDS) ?? []).map(lc))].filter((w) => !degreeSaid(w, lc(citedText)));
   if (strong.length) return { zh: `「${strong.join("」「")}」这样的说法在引用的事实里找不到`, en: `The cited facts do not say: ${strong.join(", ")}` };
-  const claims = tools.claims?.(answer, citedText) ?? [];
+  const claims = tools.claims?.(answer, citedText, around) ?? [];
   if (claims.length) return { zh: `「${claims.join("」「")}」在引用的事实里找不到`, en: `The cited facts do not say: ${claims.join(", ")}` };
   const asks = tools.asks?.(answer, citedText) ?? [];
-  if (asks.length) return { ask: true, zh: `「${asks.join("」「")}」在引用的事实里找不到。请先问用户这是不是真的（结果可以给个估算），确认后补进事实`,
-    en: `The cited facts do not say: ${asks.join(", ")}. Ask the user whether it is true (an estimate is fine for a result) and add it to their facts once they confirm` };
+  if (asks.length) return { ask: true, zh: `「${asks.join("」「")}」在引用的事实里找不到。可能属实但你还没说过：属实就补进事实（结果可以写估算），不属实就删掉`,
+    en: `The cited facts do not say: ${asks.join(", ")}. It may be true but you have not said it: if it is, add it to your facts (an estimate is fine for a result), otherwise drop it` };
   return null;
 }
 

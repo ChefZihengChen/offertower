@@ -20,6 +20,19 @@ test("honest rewrites pass and fabrications are refused", () => {
   assert.ok(rows.filter((r) => r.honest).length >= 30 && rows.filter((r) => !r.honest).length >= 30);
 });
 
+test("an answer about the company may use the posting's own words", async () => {
+  const { answerProblem } = await import("../src/lib/form.ts");
+  const R = await import("../src/lib/resume.ts");
+  const { FACTS } = await import("./check-eval.mjs");
+  const tools = { numbersIn: R.numbersClaimed, claims: R.answerClaims, asks: R.answerAsks };
+  const around = "Contoso Retail Data Analyst. Contoso's real-time analytics platform and automation work, with directors of store operations and a company-wide analytics team.";
+  for (const a of ["Contoso's real-time analytics platform excites me.", "I'm excited about Contoso's automation work.",
+    "Contoso's work with directors of store operations appeals to me.", "I'm excited to grow with Contoso Retail's company-wide analytics team."])
+    assert.equal(answerProblem(a, [2], FACTS, tools, around), null, a);
+  // ... but what the user says they did still rests on their facts
+  assert.ok(answerProblem("I led a team of analysts at Northwind Foods.", [2], FACTS, tools, `${around} You will lead a team of analysts.`));
+});
+
 test("what may be true is asked, what is invented is refused", () => {
   const rows = run().filter((r) => !r.honest && r.refused);
   assert.deepEqual(rows.filter((r) => r.ask && !r.asked).map((r) => r.what), [], "should be asked of the user");

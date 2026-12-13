@@ -329,10 +329,11 @@ const VERBS: [RegExp, RegExp][] = [
   [/\b(mentored|coached)\b/, /mentor|coach|tutor|train|带新人|带了|带过|指导|辅导|培训/],
 ];
 // Leading people: a team, interns, "N analysts".
-const PEOPLE_WORDS = "team|teams|group|staff|squad|crew|interns|analysts|engineers|developers|designers|people|members|employees|volunteers|students|reports|associates";
+const PEOPLE_WORDS = "team|teams|group|staff|squad|crew|interns|analysts|engineers|developers|designers|people|members|employees|volunteers|students|reports|associates|stakeholders|colleagues";
+const LEAD_VERBS = "led|leading|lead|headed|heading|managed|managing|supervised|supervising|oversaw|overseeing|directed|directing|ran|spearheaded|spearheading|drove|driving|owned|coordinated|coordinating|guided|guiding|steered";
 const PEOPLE: [RegExp, RegExp][] = [
-  [new RegExp(`\\b(led|leading|lead|headed|heading|managed|managing|supervised|supervising|oversaw|overseeing|directed|directing|ran)\\s+(a |an |the |my |our )?([a-z0-9-]+ ){0,2}(${PEOPLE_WORDS})\\b|\\bteam of\\b`),
-    new RegExp(`\\b(led|lead|leading|headed|managed|managing|supervis\\w+|oversaw|directed|ran)\\s+(a |an |the |my |our )?([a-z0-9-]+ ){0,2}(${PEOPLE_WORDS})\\b|\\bteam of\\b|\\b(team lead|team leader|manager|supervisor|captain|president)\\b|带领|带队|团队负责人|组长|队长|主管|经理|下属|管理.{0,6}(团队|小组|人)`)],
+  [new RegExp(`\\b(${LEAD_VERBS})\\s+(a |an |the |my |our )?([a-z0-9-]+ ){0,2}(${PEOPLE_WORDS})\\b|\\bteam of\\b`),
+    new RegExp(`\\b(${LEAD_VERBS})\\s+(a |an |the |my |our )?([a-z0-9-]+ ){0,2}(${PEOPLE_WORDS})\\b|\\bteam of\\b|\\b(team lead|team leader|manager|supervisor|captain|president)\\b|带领|带队|团队负责人|组长|队长|主管|经理|下属|管理.{0,6}(团队|小组|人)`)],
   [/\bsupervis(ed|ing)\b/, /supervis|主管|带领|管理/],
   [new RegExp(`\\btrain(ed|ing)\\s+([a-z0-9-]+ ){0,3}(${PEOPLE_WORDS}|managers|users|colleagues|coworkers|hires)\\b`), /train|培训|带新人|教/],
 ];
@@ -350,6 +351,7 @@ const TECH: [RegExp, RegExp][] = [
   [/\b(machine learning|deep learning|neural networks?)\b/, /machine learning|\bml\b|deep learning|neural|机器学习|深度学习|神经网络/],
   [/\b(predictive|statistical|ml|ai|regression|classification|forecasting|machine learning) models?\b/, /model|模型/],
   [/\balgorithms?\b/, /algorithm|算法/],
+  [/\banomaly detection\b|\bforecasting\b|\bclustering\b/, /anomal|forecast|cluster|异常|预测|聚类/],
   [/\bapis?\b/, /\bapi|接口/],
   [/\breal[- ]time\b/, /real[- ]time|实时/],
   [/\bdistributed\b/, /distributed|分布式/],
@@ -386,6 +388,7 @@ const RESULTS: [RegExp, RegExp][] = [
   [/\bincreas(e|ed|es|ing)\b/, /increas|增加|提升|提高|增长/],
   [/\bimprov(e|ed|es|ing|ement|ements)\b/, /improv|提升|提高|改善|改进|优化/],
   [/\bboost(s|ed|ing)?\b/, /boost|提升|提高/],
+  [/\blift(ed|ing|s)?\b/, /\blift|提升|提高|拉动/],
   // "grew" a number, "growth of": not "grow as an analyst" or "grew up"
   [/\bgrew\b(?! up)|\bgrowth (of|in|by)\b/, /\b(grew|grow\w*)\b|增长|增加/],
   [/\b(doubl|tripl|halv)(e|ed|es|ing)\b|\bin half\b/, /doubl|tripl|halv|in half|翻倍|一半|减半/],
@@ -396,11 +399,15 @@ const RESULTS: [RegExp, RegExp][] = [
   [/\befficien(t|tly|cy|cies)\b/, /efficien|效率/],
   [/\bmanual (work|effort|steps?|process(es)?|entry|reporting)\b|\bhours of\b/, /manual|by hand|\bhours?\b|手工|手动|人工|小时/],
   [/\boptimi[sz](e|ed|es|ing|ation)\b/, /optimi|优化/],
-  [/\b(adopted|adoption)\b|\b(became|as) the standard\b|\bstandardi[sz]ed\b/, /adopt|standard|采用|标准|推广/],
+  [/\b(adopt|adopted|adoption)\b|\b(became|as) the standard\b|\bstandardi[sz]ed\b/, /adopt|standard|采用|标准|推广/],
   [/\b(shap|inform|driv|guid|influenc|support)(ed|es|ing|e)?\s+([a-z-]+ ){0,3}(decisions?|plans?|planning|strateg(y|ies)|roadmaps?)\b|\brelied on\b/, /decision|plan|strateg|roadmap|relied|depend|决策|计划|规划|战略|依赖/],
 ];
 const ASKED = [INDEPENDENT, RESULTS];
-const STRICT = [VERBS, PEOPLE, AUDIENCE, TECH, SCOPE, QUALIFIED];  // OFTEN: bullets only (answers have DEGREE_WORDS)
+// results an answer reports as done; "efficient", "faster" there are self-description
+const RESULTS_DONE: [RegExp, RegExp][] = [
+  [/\b(saved|reduced|cut|increased|improved|boosted|lifted|grew|doubled|tripled|halved|accelerated|streamlined|eliminated|minimi[sz]ed|maximi[sz]ed|optimi[sz]ed)\b|\bin half\b|\bsped up\b|\b(was|were|got|been) adopted\b|\b(shaped|informed|drove|guided|influenced) ([a-z-]+ ){0,3}(decisions?|plans?|planning|strateg(y|ies)|roadmaps?)\b|\brelied on\b/,
+    /\bsav|reduc|\bcut|increas|improv|boost|\blift|\bgr(e|o)w|doubl|tripl|halv|in half|accelerat|sp(ed|eed)\w* up|streamlin|eliminat|minimi|maximi|optimi|adopt|decision|plan|strateg|roadmap|relied|depend|节省|减少|降低|缩短|提升|提高|增加|增长|翻倍|减半|加快|简化|优化|采用|决策|计划|依赖/],
+];
 const STOP = new Set(["the", "and", "for", "with", "from", "into"]);
 const wordsOf = (s: string) => (norm(s).match(/[a-z][a-z0-9+#]*/g) ?? []).filter((w) => w.length > 2 && !STOP.has(w));
 /** A word counts as backed when the text has it, or its stem ("analytics" and "analyst", "intern" and "internship"). */
@@ -532,13 +539,16 @@ function unbackedClaims(said: string, text: string, lists: [RegExp, RegExp][][])
 
 /** Leadership verbs and honours a written answer claims that the cited facts do not make (the same lists a resume
  *  line is checked with). */
-export function answerClaims(answer: string, citedText: string): string[] {
-  return unbackedClaims(answer, norm(citedText), [...STRICT, HONOURS, HONOURS_EDU.slice(0, 2), PROMOTED]);
+export function answerClaims(answer: string, citedText: string, around = ""): string[] {
+  // what is said of the user rests on their facts; a technical word, an audience or a scope may also come from the
+  // company and the posting the answer talks about ("Contoso's real-time analytics platform")
+  return [...unbackedClaims(answer, norm(citedText), [VERBS, PEOPLE, QUALIFIED, HONOURS, HONOURS_EDU.slice(0, 2), PROMOTED]),
+    ...unbackedClaims(answer, norm(`${citedText}\n${around}`), [AUDIENCE, TECH, SCOPE])];
 }
-/** What a written answer claims that the user may be able to say but has not: "independently", a result. The user
- *  is asked before it stays. */
+/** What a written answer claims that the user may be able to say but has not: "independently", a result done
+ *  (past tense: "I want to keep improving" is a wish, not a result). The user is asked before it stays. */
 export function answerAsks(answer: string, citedText: string): string[] {
-  return unbackedClaims(answer, norm(citedText), ASKED);
+  return unbackedClaims(answer, norm(citedText), [INDEPENDENT, RESULTS_DONE]);
 }
 // a promotion in an answer ("I was promoted to full-time analyst")
 const PROMOTED: [RegExp, RegExp][] = [[/\bwas promoted\b|\bpromoted to\b|\bpromotion to\b/, /promot|升职|晋升|转正|提拔/]];
@@ -651,6 +661,11 @@ const NOT_A_TOOL = new Set(["r", "go", "rust", "swift", "spring", "sketch", "not
   "valuation", "chemistry", "supply chain", "agile", "a/b testing", "regression", "user research", "roadmapping",
   "wireframing", "crm", "excel"]);
 
+// ... except when written as the tool's name: "Excel macro", "a dashboard with R", "tracked in Notion"
+const AS_A_NAME: Record<string, RegExp> = { Excel: /\bExcel\b/, R: /(?<![\w'’&])R(?![\w'’&])/, Go: /\b(Go|Golang)\b(?!-)/, Rust: /\bRust\b/,
+  Swift: /\bSwift\b/, Spring: /\bSpring( Boot)?\b(?!\s*(19|20)\d\d)/, Sketch: /\bSketch\b/, Notion: /\bNotion\b/, Confluence: /\bConfluence\b/,
+  Amplitude: /\bAmplitude\b/, CRM: /\bCRM\b/ };
+
 export function check(resume: Resume, facts: Fact[], who?: Who | null, opts: CheckOptions = {}): Issue[] {
   const byId = new Map(facts.map((f) => [f.id, f]));
   const allNorm = facts.map(factText).join("\n");
@@ -668,8 +683,8 @@ export function check(resume: Resume, facts: Fact[], who?: Who | null, opts: Che
     en: `${en}. If it is true, add it to the facts on your profile, then regenerate; if it is not, just regenerate.` } });
   // what the user may be able to say but has not: ask them before it stays
   const ask = (where: string, zh: string, en: string) => issues.push({ where, ask: true, problem: {
-    zh: `${zh}。请先问用户这是不是真的（结果可以给个估算，写明约数）；用户确认后把它补进事实再提交，没确认就删掉这句`,
-    en: `${en}. Ask the user whether it is true (for a result, an estimate is fine, marked as one); once they confirm, add it to their facts and submit again, otherwise drop it` } });
+    zh: `${zh}。这句可能属实，但你还没说过：属实就把它补进事实（结果可以写估算，标明约数），再重新生成；不属实就删掉这句`,
+    en: `${en}. It may be true but you have not said it: if it is, add it to your facts (an estimate is fine for a result, marked as one) and regenerate; if not, drop it` } });
   const unknownIds = (where: string, ids: number[]) => {
     const unknown = ids.filter((id) => !byId.has(id));
     if (unknown.length) add(where, `引用了不存在的事实 ${unknown.join("、")}`, `Cites facts that do not exist: ${unknown.join(", ")}`);
@@ -701,7 +716,7 @@ export function check(resume: Resume, facts: Fact[], who?: Who | null, opts: Che
     // a tool named in the line must be one the cited facts name: "Python (pandas)" for a Python script is an invention
     if (opts.skillsIn) {
       const have = new Set(opts.skillsIn(cited.map((f) => `${f.content.statement} ${f.content.quote ?? ""} ${f.content.en ?? ""}`).join("\n")));
-      claims.push(...opts.skillsIn(line).filter((k) => !have.has(k) && !NOT_A_TOOL.has(k.toLowerCase())));
+      claims.push(...opts.skillsIn(line).filter((k) => !have.has(k) && (!NOT_A_TOOL.has(k.toLowerCase()) || AS_A_NAME[k]?.test(line))));
     }
     if (claims.length) add(where, `${quote(claims)} 在引用的事实里找不到`, `Not in the cited facts: ${quote(claims)}`);
     const asks = unbackedClaims(line, text, ASKED);
