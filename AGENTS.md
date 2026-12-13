@@ -12,7 +12,9 @@ app stores everything, picks jobs, prints the PDF, and checks every result you h
   the JSON), 1 = error.
 - Start every session with `node oj.mjs doctor --json` and follow its `next`.
 - If it says `web_not_running`, ask the user to run `npm run dev` in this folder (or run it yourself in the
-  background if your tool can; it keeps running).
+  background if your tool can; it keeps running). If the user says it is already running, your tool's sandbox is
+  blocking the connection to 127.0.0.1 (Codex does this by default): ask the user to let `node oj.mjs` run outside
+  the sandbox, or to turn on network access for this workspace, then run doctor again.
 - Skills (step-by-step): `.agents/skills/oj-start` (first use: facts, profile, base resume), `.agents/skills/oj-tailor`
   (a resume and answers for one job), `.agents/skills/oj-today` (today's jobs). When the user says "开始" / "start",
   follow oj-start. When they say "改简历 #12" or similar, follow oj-tailor with task 12.

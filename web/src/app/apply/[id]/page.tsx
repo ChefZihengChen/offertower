@@ -13,7 +13,7 @@ import { getFacts, getProfile } from "@/lib/feed";
 import { applyUrl, type Form } from "@/lib/form";
 import { pick } from "@/lib/i18n";
 import { getT } from "@/lib/locale";
-import { headerProblem } from "@/lib/resume";
+import { baseProblems, headerProblem } from "@/lib/resume";
 import type { Answer, Issue, Resume } from "@/lib/types";
 import { ExtensionNote } from "../ExtensionNote";
 import { formFor } from "../form-pack";
@@ -32,12 +32,16 @@ export default async function ApplyDetail({ params }: PageProps<"/apply/[id]">) 
   const id = Number((await params).id);
   const c = await cardView(user.id, id);
   if (!c) notFound();
-  const [pack, p, facts, openTask] = await Promise.all([
+  const [pack, p, facts, openTask, base] = await Promise.all([
     one<Pack>("select mode, resume, issues, answers, keywords, gaps, version, updated_at::text, form from packs where card_id = $1 and user_id = $2", [id, user.id]),
     getProfile(user.id), getFacts(user.id),
     // a task already handed to the user's own AI for this job (lib/agent.ts): the page shows its sentence again
     one<{ id: number }>("select id::int from tasks where user_id = $1 and card_id = $2 and kind = 'tailor' and status = 'open'", [user.id, id]),
+    one<{ content: Resume & { mode?: string } }>("select content from base_resumes where user_id = $1 order by version desc limit 1", [user.id]),
   ]);
+  // not tailored yet and the base resume no longer fits the facts (a fact changed or went since it was written): the
+  // job started from the facts as written instead (lib/resume.ts startingResume), and the page says why
+  const staleBase = pack?.mode === "no_ai" ? baseProblems(base?.content, facts, p) ?? [] : [];
   // The form as the page shows it: the stored questions under today's rules and profile, with the checked answers
   // of the AI put in (app/apply/form-pack.ts). The name, email, phone and links are read now, not when the pack was made.
   const shown = pack ? await formFor(user.id, id, pack.form, pack.answers) : null;
@@ -96,10 +100,20 @@ export default async function ApplyDetail({ params }: PageProps<"/apply/[id]">) 
                 <Link href="/profile#header" className="mt-2 inline-block rounded-md bg-amber-800 px-3 py-1.5 text-white hover:bg-amber-900">{t("去填简历抬头", "Fill in the resume header")}</Link>
               </div>
             )}
+            {staleBase.length > 0 && (
+              <div className="mb-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" data-testid="stale-base">
+                <p className="font-medium">{t("这份没有用你的底稿简历：底稿写好之后，你的事实有改动，底稿里有几处对不上了。",
+                  "This resume does not start from your base resume: your facts changed after the base was written, and some of its lines no longer match.")}</p>
+                <ul className="mt-1 list-disc pl-5">{staleBase.slice(0, 5).map((x, i) => <li key={i} className="break-words">{x.where && <><b>{x.where}</b>{t("：", ": ")}</>}{pick(locale, x.problem)}</li>)}</ul>
+                <p className="mt-2">{t("在 Claude Code、Codex 或 Antigravity 里打开这个项目文件夹，说「开始」，你的 AI 会按现在的事实重写底稿；之后新加的岗位就从新底稿开始。这一份可以直接点下面的「交给你的 AI」按岗位改写。",
+                  "Open this project folder in Claude Code, Codex or Antigravity and say \"start\": your AI writes the base again from your facts as they are now, and jobs you add later start from it. For this job, use \"Hand it to your AI\" below.")}</p>
+                <Link href="/resume" className="mt-2 inline-block text-amber-900 underline">{t("看底稿简历", "See the base resume")}</Link>
+              </div>
+            )}
             {pack.mode === "no_ai" && (
               <HandToAi locale={locale} cardId={id} taskId={openTask?.id ?? null}
-                why={t("这份简历还没有按岗位改写，只是把你的事实原句排进了版式。让你自己的 AI 按这个岗位的 JD 改写，并写好申请表上的文字题。",
-                       "This resume is your facts as written, laid out, not tailored to the posting yet. Let your own AI tailor it to this job and write the form's written answers.")} />
+                why={t("这份简历还没有按岗位改写：有底稿简历时用的是底稿，还没有底稿时只是把你的事实原句排进了版式。让你自己的 AI 按这个岗位的 JD 改写，并写好申请表上的文字题。",
+                       "This resume is not tailored to the posting yet: it is your base resume, or your facts as written when there is no base resume. Let your own AI tailor it to this job and write the form's written answers.")} />
             )}
             {pack.mode === "agent" && (
               <p className="mb-3 rounded-md bg-emerald-50 p-3 text-sm text-emerald-900">{t("这份由你的 AI 按岗位定制，已按你的事实检查通过。", "Tailored to this job by your AI, and checked against your facts.")}</p>

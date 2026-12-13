@@ -6,7 +6,7 @@ A local-first job search helper for North America. Your own AI tool (Claude Code
 you already have) turns your old resume into facts and writes tailored resumes; the app checks every line against
 your facts before it keeps anything. No account, no server: your data stays on your computer.
 
-> **现在的状态（早期版本）**：每日岗位列表里还只有虚构的样例岗位；真实岗位请用"添加岗位"贴链接或 JD 全文。每天自动抓取真实岗位和浏览器插件还在做。它不会替你提交申请：简历和答案准备好后，由你自己到公司网站提交。
+> **现在的状态（早期版本）**：每日岗位列表里还只有虚构的样例岗位；真实岗位请用网页顶上的"贴链接"贴链接或 JD 全文。每天自动抓取真实岗位和浏览器插件还在做。它不会替你提交申请：简历和答案准备好后，由你自己到公司网站提交。
 >
 > **Status (early version)**: the daily list holds fictional sample jobs for now; add real jobs by pasting a link or the posting. Daily scraping of real jobs and a browser extension are in progress. It never submits applications for you.
 
@@ -35,22 +35,32 @@ cd open-jobhunt
 npm install
 ```
 
+安装时终端里可能出现几行黄色的 `npm warn`（例如 `ERESOLVE overriding peer dependency`），不用管；只有出现 `npm error` 才是没装好。
+
 ```bash
 npm run dev
 ```
 
-终端里出现 `Local: http://127.0.0.1:3000` 后，用浏览器打开 <http://127.0.0.1:3000>。直接进网页，没有登录页。
+终端里出现 `Local: http://127.0.0.1:3000` 后，用浏览器打开这个地址。直接进网页，没有登录页。这个终端窗口要一直开着，关掉它网页就停了；后面的步骤另开一个终端。
 
 - "今天的岗位"里先看到的是 **50 个虚构的样例岗位**（公司都是编的，链接都指向 `example.com`），让你先熟悉怎么用。
 - 网页只在本机地址 127.0.0.1 上打开，别的电脑访问不到。
-- 停掉网页：在终端按 `Ctrl+C`。想清空全部资料：停掉网页后删掉 `web/.devdata/` 文件夹。
-- 端口被占用时：`npm run dev -- --port 3100`，然后打开 <http://127.0.0.1:3100>。
+- 停掉网页：在终端按 `Ctrl+C`。想清空全部资料：停掉网页后删掉 `web/.devdata/` 和 `.oj/` 两个文件夹。
+- 3000 端口被别的程序占着时，网页会自动换到 3001 等端口，终端里会写 `Port 3000 is in use ... using available port 3001`：打开 `Local:` 后面写的那个地址就行，你的 AI 也会自己找到它。想固定端口：`npm run dev -- --port 3100`。
 
 ## 第二部分：接上你自己的 AI
 
 读旧简历、整理经历、写简历这些需要 AI 的事，交给你电脑上已经在用的 AI 编程工具。它用你已有的订阅，网页不需要 API Key。**网页要一直开着**（第一部分的 `npm run dev`）。
 
 AI 只通过仓库根目录的一个小命令 `node oj.mjs` 跟网页说话。它交回来的每份简历、每段答案，网页都会按你的事实再检查一遍：多了你没说过的数字、公司、职位、日期、工具，就退回去让它改，网页上不会出现。
+
+想先自己确认能接上：网页开着的时候，另开一个终端，在项目文件夹里运行
+
+```bash
+node oj.mjs doctor
+```
+
+看到 `"web": "running"` 就是通了；看到 `NOT DONE (web_not_running)` 就是网页没开。
 
 ### Claude Code
 
@@ -75,9 +85,9 @@ AI 只通过仓库根目录的一个小命令 `node oj.mjs` 跟网页说话。�
 ### 每天怎么用
 
 1. 打开网页的"今天的岗位"，滑一遍或看列表，点"想投"。
-2. 在要投的岗位页上点 **"交给你的 AI"**，页面会给你一句话，例如 `改简历 #12`，复制给你的 AI。
+2. 到顶上的"要投的"，点开这个岗位，点 **"交给你的 AI"**。页面会给你一句话，例如 `改简历 #12`，复制给你的 AI。
 3. AI 做完后刷新页面：定制好的简历（可下载 PDF）和申请表答案都在那里。你检查一遍，自己去公司网站提交。
-4. 在别处看到的岗位，用"添加岗位"贴链接或 JD 全文。
+4. 在别处看到的岗位，用顶上的"贴链接"贴链接或 JD 全文。
 
 ## 花费
 
@@ -88,6 +98,8 @@ AI 只通过仓库根目录的一个小命令 `node oj.mjs` 跟网页说话。�
 ## 数据和隐私
 
 - 你的档案、事实、简历都存在 `web/.devdata/`（本机的嵌入式数据库），这个文件夹永远不会进 Git。
+- 你的 AI 交给网页之前，会把草稿（里面有你旧简历的原文）写在项目里的 `.oj/` 文件夹，它也不进 Git。
+- 网页用的 Next.js 框架默认会发匿名使用统计，本项目已经把它关掉（`web/next.config.ts`）。
 - 交给你的 AI 时，它会读你的档案和岗位原文，这些内容按那个 AI 工具自己的条款处理。
 - 网页里的"数据说明"页（`/privacy`）写了完整的说明。
 
@@ -107,7 +119,9 @@ AI 只通过仓库根目录的一个小命令 `node oj.mjs` 跟网页说话。�
 
 - **AI 说 `web_not_running`**：网页没开，或者开在别的端口。先在项目文件夹里运行 `npm run dev`，保持开着。
 - **AI 交的简历一直被退回**：看它收到的错误，通常是写了你的事实里没有的东西。在网页的"我的档案"里补上真实的经历，再让它重做。
-- **想重新开始**：停掉网页，删掉 `web/.devdata/`，再 `npm run dev`。
+- **想重新开始**：停掉网页，删掉 `web/.devdata/` 和 `.oj/`，再 `npm run dev`。
+- **导航栏里的"测试"是什么**：给开发者用的测试工具页，可以不用管。
+- **`npm install` 之后 `git status` 显示 `package-lock.json` 有改动**：不同版本的 npm 写锁文件的格式略有不同，不影响使用。
 
 ## 许可 / License
 

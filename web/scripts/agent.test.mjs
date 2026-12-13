@@ -169,6 +169,8 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   r = oj(["task", "get", String(baseTask.id)], env);
   assert.ok(r.out.task.tries >= 4 && r.out.task.last_error);
 
+  // the user's AI words the base its own way; a job's resume starts from it (below)
+  firstBullet(honest).heading = "Weekly Reporting";
   r = oj(["task", "submit", String(baseTask.id), write("honest.json", { resume: honest, gaps: ["Add a result to your research role."] })], env);
   assert.equal(r.code, 0, r.text);
   r = oj(["doctor"], env);
@@ -203,6 +205,8 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   }
   assert.equal(r.code, 2, r.text);
   assert.ok(r.out.issues.some((i) => i.where === "why_role"), r.text);
+  // before the AI tailors it, the job's resume is the base resume, not the facts as written
+  assert.match(await (await get(`${base}/apply/${cardId}`)).text(), /Weekly Reporting/);
   r = oj(["task", "submit", String(tailorId), write("tailor.json", answer)], env);
   assert.equal(r.code, 0, r.text);
   assert.equal(r.out.see, `/apply/${cardId}`);
@@ -245,4 +249,31 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   assert.equal(r.code, 0, r.text);
   r = oj(["facts", "get"], env);
   assert.equal(r.out.facts.find((f) => f.id === zhId).en, "Knows a little Python.");
+
+  // the base fits the facts: a new job starts from it and the page has nothing to explain
+  const jobs = [...(await (await get(`${base}/search?q=analyst&level=all`)).text()).matchAll(/\/jobs\/(sample%3A[^"?&]+)"/g)].map((m) => decodeURIComponent(m[1]));
+  const wantJob = async (key) => {
+    const res = await page("/api/cards", { method: "POST", body: JSON.stringify({ job_key: key }) });
+    assert.equal(res.status, 200, await res.clone().text());
+    const { cardId: cid } = await res.json();
+    for (let i = 0; i < 60; i++) {           // the pack is made in the background
+      const html = await (await get(`${base}/apply/${cid}`, { headers: { cookie: "lang=en" } })).text();
+      if (/Hand it to your AI/.test(html)) return html;
+      await new Promise((ok) => setTimeout(ok, 1000));
+    }
+    throw new Error("no pack");
+  };
+  const [k2, k3] = [...new Set(jobs)].filter((k) => k !== decodeURIComponent(job[1]));
+  assert.ok(k2 && k3, "two more sample jobs");
+  assert.doesNotMatch(await wantJob(k2), /data-testid="stale-base"/);
+  // a fact the base cites goes: the next job starts from the facts as written, and its page says why and what to do
+  assert.equal((await page("/api/facts", { method: "POST", body: JSON.stringify({ id: dash, delete: true }) })).status, 200);
+  const stale = await wantJob(k3);
+  assert.match(stale, /data-testid="stale-base"/);
+  assert.match(stale, /your facts changed after the base was written/);
+  assert.match(stale, /say &quot;start&quot;|say "start"/);
+  // the base's wording is named in the note (where it no longer fits), not used in the resume below it
+  const shown = stale.replace(/<script[\s\S]*?<\/script>/g, "");
+  const afterNote = shown.slice(shown.indexOf("See the base resume"));
+  assert.doesNotMatch(afterNote, /Weekly Reporting/, "the stale base is not used");
 });
