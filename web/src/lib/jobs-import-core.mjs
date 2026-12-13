@@ -173,5 +173,8 @@ export async function importJobs(db, { jobs: jobsFile, employers: employersFile 
         and not exists (select 1 from public.jobs j where j.employer_id = e.employer_id)`, [ids]);
     }
   }
+  // fresh statistics after a bulk load: without them the planner guesses a few hundred rows for tens of thousands and
+  // picks nested loops that make search pages take seconds
+  await db.exec("analyze public.jobs; analyze public.employers");
   return out;
 }

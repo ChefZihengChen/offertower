@@ -26,7 +26,7 @@ function Items({ locale, plan }: { locale: Locale; plan: PlanView }) {
               <span aria-hidden className={i.status === "current" ? "text-blue-700" : ""}>{mark[i.status]}</span>
               <span className={`min-w-0 flex-1 break-words ${i.status === "current" ? "font-medium" : ""}`}>
                 {orgOf(locale, i)}{roleOf(locale, i) ? ` · ${roleOf(locale, i)}` : ""}
-                {i.kind !== "experience" && <span className="text-slate-400">（{KIND_LABEL[i.kind][locale]}）</span>}
+                {i.kind !== "experience" && <span className="text-slate-500">（{KIND_LABEL[i.kind][locale]}）</span>}
               </span>
               <span className="shrink-0 text-xs text-slate-500">
                 {i.status === "done" ? t("已问完", "Done") : i.status === "current" ? t(`已问 ${i.asked} 个问题`, `${i.asked} asked`) : t("待聊", "To come")}

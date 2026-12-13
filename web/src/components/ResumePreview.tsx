@@ -4,7 +4,7 @@ import { headerProblem } from "@/lib/resume";
 import type { Fact, Resume, ResumeHeader } from "@/lib/types";
 
 const Ids = ({ ids }: { ids: number[] }) =>
-  ids.length ? <sup className="ml-0.5 select-none text-[10px] text-slate-400 print:hidden">{ids.map((i) => `#${i}`).join(" ")}</sup> : null;
+  ids.length ? <sup className="ml-0.5 select-none text-[10px] text-slate-500 print:hidden">{ids.map((i) => `#${i}`).join(" ")}</sup> : null;
 
 const dates = (a: string | null, b: string | null) => [a, b].filter(Boolean).join(" – ");
 
@@ -74,7 +74,7 @@ export function ResumePreview({ resume, header, facts }: { resume: Resume; heade
         <details className="mx-auto mt-3 max-w-[8.5in] text-sm print:hidden">
           <summary className="cursor-pointer text-slate-600">依据 / Sources ({cited.size})</summary>
           <ul className="mt-2 space-y-1 text-slate-700">
-            {facts.filter((f) => cited.has(f.id)).map((f) => <li key={f.id}><span className="text-slate-400">#{f.id}</span> {f.content.statement}</li>)}
+            {facts.filter((f) => cited.has(f.id)).map((f) => <li key={f.id}><span className="text-slate-500">#{f.id}</span> {f.content.statement}</li>)}
           </ul>
         </details>
       )}

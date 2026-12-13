@@ -180,7 +180,7 @@ export function TodayView({ locale, initial, decided: decided0, initialView, loc
                   {c.decision === "want" ? t("想投", "Want") : t("不合适", "Pass")}
                 </span>
                 <span className="min-w-0 flex-1 truncate">{c.job?.company ?? c.custom?.company} · {c.job?.title ?? c.custom?.title}</span>
-                {c.skip_reasons?.length > 0 && <span className="hidden text-xs text-slate-400 sm:inline">{c.skip_reasons.map((r) => SKIP_REASONS[r]?.[locale]).join("、")}</span>}
+                {c.skip_reasons?.length > 0 && <span className="hidden text-xs text-slate-500 sm:inline">{c.skip_reasons.map((r) => SKIP_REASONS[r]?.[locale]).join("、")}</span>}
                 <button onClick={() => undo(c)} className="text-xs text-slate-500 underline">{t("撤销", "Undo")}</button>
               </li>
             ))}
@@ -206,7 +206,7 @@ function Done({ locale, wanted, local, onRefresh }: { locale: Locale; wanted: nu
         <Link href="/apply" className="rounded-md bg-blue-700 px-4 py-2 text-white">{t("去要投的清单", "Go to the to-apply list")}</Link>
         <Link href="/search" className="rounded-md border border-slate-300 px-4 py-2">{t("再搜搜别的", "Search for more")}</Link>
       </div>
-      {local && <button onClick={onRefresh} className="mt-4 text-xs text-slate-400 underline">{t("刷新", "Refresh")}</button>}
+      {local && <button onClick={onRefresh} className="mt-4 text-xs text-slate-500 underline">{t("刷新", "Refresh")}</button>}
     </div>
   );
 }
@@ -348,7 +348,7 @@ function SwipeDeck({ locale, cards, onDecide, onUndo, canUndo, canWant, onBlocke
           {t("想投", "Want")}
         </button>
       </div>
-      <p className="mt-2 hidden text-center text-xs text-slate-400 md:block">{t("也可以左右拖动卡片。键盘：← 不合适，→ 想投，Z 撤销", "You can also drag the card left or right. Keys: ← not a fit, → want, Z undo")}</p>
+      <p className="mt-2 hidden text-center text-xs text-slate-500 md:block">{t("也可以左右拖动卡片。键盘：← 不合适，→ 想投，Z 撤销", "You can also drag the card left or right. Keys: ← not a fit, → want, Z undo")}</p>
     </div>
   );
 }
@@ -444,7 +444,7 @@ function ListView({ locale, cards, onDecide, canWant, sheet, sheetAt }: {
                   <SponsorTag job={(j as ShownJob | null) ?? c.custom} locale={locale} />
                 </div>
                 {c.reason && <p className="mt-1.5 text-sm text-blue-900">{pick(locale, c.reason)}</p>}
-                <span className="mt-1 inline-block text-xs text-slate-400">{isOpen ? t("收起", "Less") : t("展开全部信息", "Show everything")}</span>
+                <span className="mt-1 inline-block text-xs text-slate-500">{isOpen ? t("收起", "Less") : t("展开全部信息", "Show everything")}</span>
               </button>
               <div className="flex shrink-0 gap-2">
                 <button onClick={() => onDecide(c, "skip")} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50">{t("不合适", "Pass")}</button>

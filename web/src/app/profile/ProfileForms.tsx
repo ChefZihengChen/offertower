@@ -84,7 +84,7 @@ export function Facts({ locale, facts }: { locale: Locale; facts: Fact[] }) {
             ) : (
               <li key={f.id} className="group px-3 py-2 text-sm">
                 <div className="flex flex-wrap gap-x-3 gap-y-1 sm:flex-nowrap">
-                  <span className="w-8 shrink-0 text-xs text-slate-400">#{f.id}</span>
+                  <span className="w-8 shrink-0 text-xs text-slate-500">#{f.id}</span>
                   <div className="min-w-0 flex-1">
                     <p>{f.content.statement}</p>
                     {(f.content.org || f.content.start) && <p className="text-xs text-slate-500">{[f.content.org, f.content.role, [f.content.start, f.content.end].filter(Boolean).join(" – ")].filter(Boolean).join(" · ")}</p>}

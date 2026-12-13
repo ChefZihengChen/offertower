@@ -62,7 +62,7 @@ export default async function ApplyList() {
           <summary className="cursor-pointer px-4 py-2 text-sm text-slate-600">{t(`已申请 ${done.length} 个`, `${done.length} applied`)}</summary>
           <ul className="divide-y divide-slate-100">
             {done.map((c) => (
-              <li key={c.id}><Link href={`/apply/${c.id}`} className="block px-4 py-2 text-sm break-words hover:bg-slate-50">{jobOf(c).company} · {jobOf(c).title} <span className="text-xs text-slate-400">{c.applied_at?.slice(0, 10)}</span></Link></li>
+              <li key={c.id}><Link href={`/apply/${c.id}`} className="block px-4 py-2 text-sm break-words hover:bg-slate-50">{jobOf(c).company} · {jobOf(c).title} <span className="text-xs text-slate-500">{c.applied_at?.slice(0, 10)}</span></Link></li>
             ))}
           </ul>
         </details>

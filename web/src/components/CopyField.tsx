@@ -32,7 +32,7 @@ export function CopyField({ label, value: v0, note, locale, cardId, field, multi
           {multiline ? (
             <textarea value={value} onChange={(e) => setValue(e.target.value)} rows={5} className="mt-1 w-full rounded-md border border-slate-200 p-2 text-sm" />
           ) : (
-            <p className={`mt-0.5 break-words text-sm ${value ? "text-slate-900" : "text-slate-400"}`}>{value || t("（空，请自己填）", "(empty: fill in yourself)")}</p>
+            <p className={`mt-0.5 break-words text-sm ${value ? "text-slate-900" : "text-slate-500"}`}>{value || t("（空，请自己填）", "(empty: fill in yourself)")}</p>
           )}
         </div>
         <button onClick={copy} disabled={!value}
