@@ -169,6 +169,8 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   r = oj(["task", "get", String(baseTask.id)], env);
   assert.ok(r.out.task.tries >= 4 && r.out.task.last_error);
 
+  // the user's AI words the base its own way; a job's resume starts from it (below)
+  firstBullet(honest).heading = "Weekly Reporting";
   r = oj(["task", "submit", String(baseTask.id), write("honest.json", { resume: honest, gaps: ["Add a result to your research role."] })], env);
   assert.equal(r.code, 0, r.text);
   r = oj(["doctor"], env);
@@ -203,6 +205,8 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   }
   assert.equal(r.code, 2, r.text);
   assert.ok(r.out.issues.some((i) => i.where === "why_role"), r.text);
+  // before the AI tailors it, the job's resume is the base resume, not the facts as written
+  assert.match(await (await get(`${base}/apply/${cardId}`)).text(), /Weekly Reporting/);
   r = oj(["task", "submit", String(tailorId), write("tailor.json", answer)], env);
   assert.equal(r.code, 0, r.text);
   assert.equal(r.out.see, `/apply/${cardId}`);

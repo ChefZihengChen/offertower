@@ -10,7 +10,7 @@ import type { Locale } from "./i18n";
 import { DEGREE, VISA } from "./labels";
 import { getLocale } from "./locale";
 import { fitOnePage, fitsOnePage } from "./pdf";
-import { check, factList, plainResume, RESUME_RULES, RESUME_SCHEMA, tidy } from "./resume";
+import { check, factList, RESUME_RULES, RESUME_SCHEMA, startingResume, tidy } from "./resume";
 import type { Answer, Issue, Profile, Resume } from "./types";
 
 // The application pack for one card (PRD F12-F14): a one-page resume tailored to the job, and the answers to the
@@ -183,7 +183,7 @@ export async function makePack(userId: string, cardId: number, locale?: Locale) 
     if (!facts.length) throw new Error("no_facts");
     // facts written in Chinese get their English rendering first (lib/base.ts): the writer and the check both need it
     facts = await englishFacts(userId, facts);
-    const base = await one<{ content: Resume }>("select content from base_resumes where user_id = $1 order by version desc limit 1", [userId]);
+    const base = await one<{ content: Resume & { mode?: string } }>("select content from base_resumes where user_id = $1 order by version desc limit 1", [userId]);
     const fixed = fixedAnswers(p, c.job ?? {});
     const val = (k: string) => fixed.find((a) => a.key === k)?.value ?? "";
     // the form itself, question by question; a form that cannot be read leaves the general answers only
@@ -224,7 +224,8 @@ export async function makePack(userId: string, cardId: number, locale?: Locale) 
       whyRole = r.data.why_role;
       cost += r.cost;
     } else {
-      resume = plainResume(facts);
+      // not tailored yet: start from the base resume the user already has, so the user hands their AI a good draft
+      resume = startingResume(base?.content, facts, p);
       if (form) form = { ...form, questions: applyModel(form.questions, []) };
     }
     // what cannot be tied to the user's words and can simply go (a location, a link) goes; the rest is checked
