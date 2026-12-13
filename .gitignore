@@ -28,6 +28,8 @@ __pycache__/
 *.log
 .next*/
 CLAUDE.local.md
+# your own names and places for tools/privacy-scan.mjs (never commit)
+.privacy-patterns.local
 .claude/settings.local.json
 
 # scratch files your AI writes before handing them to the app
