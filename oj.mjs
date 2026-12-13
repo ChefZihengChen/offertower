@@ -10,6 +10,7 @@
 //   node oj.mjs tasks                     the tasks the user handed you on the web page
 //   node oj.mjs task get <id>             everything one task needs
 //   node oj.mjs task submit <id> <file>   hand in a result; the app checks it and refuses what the facts do not back
+//   node oj.mjs jobs import [file]        load the jobs pipeline/run.py found (default pipeline/out/jobs.v1.jsonl.gz)
 //
 // Add --json for the raw answer. Exit codes: 0 done, 2 needs you or the user (the reasons are printed), 1 error.
 import fs from "node:fs";
@@ -29,6 +30,7 @@ const HELP = `usage: node oj.mjs <command>
   interview next
   tasks
   task get <id> | task submit <id> <file>
+  jobs import [file]
 add --json for the raw answer`;
 
 const NOT_RUNNING = {
@@ -47,12 +49,25 @@ function out(body, code) {
   process.exit(code);
 }
 
+// The AI may run `node oj.mjs` without asking the user (.claude/settings.json, .codex/rules), so this command must not
+// become a way to read other files on this computer: only a .json file of at most 2 MB is read, and when it does not
+// hold JSON the answer never quotes what is in it (JSON.parse's own message does).
+const MAX_FILE = 2 * 1024 * 1024;
 function readJson(file) {
   if (!file) out({ ok: false, code: "no_file", message: "Give the path of a JSON file." }, 2);
+  if (!/\.json$/i.test(file)) out({ ok: false, code: "bad_file", message: "Give the path of a .json file (for example .oj/result.json)." }, 2);
+  let text;
   try {
-    return JSON.parse(fs.readFileSync(path.resolve(file), "utf8"));
-  } catch (e) {
-    out({ ok: false, code: "bad_file", message: `Cannot read ${file} as JSON: ${e.message}` }, 2);
+    const st = fs.statSync(path.resolve(file));
+    if (!st.isFile() || st.size > MAX_FILE) out({ ok: false, code: "bad_file", message: `${file} is not a file of at most 2 MB.` }, 2);
+    text = fs.readFileSync(path.resolve(file), "utf8");
+  } catch {
+    out({ ok: false, code: "bad_file", message: `Cannot read ${file}.` }, 2);
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    out({ ok: false, code: "bad_file", message: `${file} does not hold valid JSON. Write it again as one JSON object.` }, 2);
   }
 }
 
@@ -70,14 +85,14 @@ function where() {
   return "http://127.0.0.1:3000";
 }
 
-async function call(method, route, body) {
+async function call(method, route, body, timeout = 150_000) {
   let token = "";
   try { token = fs.readFileSync(path.join(DEV, "agent-token"), "utf8").trim(); } catch { out(NOT_RUNNING, 1); }
   let res;
   try {
     res = await fetch(`${where()}/api/agent/${route}`, {
       method, headers: { "x-oj-token": token, ...(body ? { "content-type": "application/json" } : {}) },
-      body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(150_000),
+      body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeout),
     });
   } catch {
     out(NOT_RUNNING, 1);
@@ -88,6 +103,12 @@ async function call(method, route, body) {
   if (res.ok && typeof data.see === "string" && data.see.startsWith("/")) data.open = where() + data.see;
   if (res.status === 403 && data.code === "no_token")
     out({ ok: false, code: "no_token", message: "The app refused the token. Restart it (npm run dev) and try again." }, 1);
+  if (res.ok && route === "jobs/import" && !asJson) {
+    const n = (k) => Number(data[k] ?? 0).toLocaleString("en-US");
+    process.stdout.write(`导入完成：新增 ${n("imported")} 个岗位，更新 ${n("updated")} 个（其中已关闭 ${n("closed")} 个），清掉样例 ${n("samples_removed")} 个。打开 ${data.open ?? "/today"} 看。\n`);
+    process.stdout.write(`Imported: ${n("imported")} new jobs, ${n("updated")} updated (${n("closed")} closed), ${n("samples_removed")} sample jobs removed. Open ${data.open ?? "/today"}.\n`);
+    process.exit(0);
+  }
   out(data, res.ok ? 0 : res.status === 422 || res.status === 404 ? 2 : 1);
 }
 
@@ -104,5 +125,12 @@ switch (`${cmd ?? ""} ${sub ?? ""}`.trim()) {
   default:
     if (cmd === "task" && sub === "get") await call("GET", `task/${id(a)}`);
     else if (cmd === "task" && sub === "submit") await call("POST", `task/${id(a)}`, readJson(b));
+    else if (cmd === "jobs" && sub === "import") {
+      // only a path relative to this folder goes to the app; the app reads the file itself
+      const file = path.relative(HERE, path.resolve(a ?? path.join(HERE, "pipeline", "out", "jobs.v1.jsonl.gz")));
+      if (!a && !fs.existsSync(path.join(HERE, file)))
+        out({ ok: false, code: "no_file", message: "No jobs file yet. Run python3 pipeline/run.py first (try --limit 300 the first time).", zh: "还没有岗位文件。先运行 python3 pipeline/run.py（第一次可以加 --limit 300）。" }, 2);
+      await call("POST", "jobs/import", { file }, 900_000);
+    }
     else { process.stdout.write(HELP + "\n"); process.exit(cmd ? 1 : 0); }
 }

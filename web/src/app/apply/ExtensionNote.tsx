@@ -2,9 +2,9 @@
 import { useSyncExternalStore } from "react";
 import { tFor, type Locale } from "@/lib/i18n";
 
-// Where to get the browser extension. Shown only when the address is configured (NEXT_PUBLIC_EXTENSION_URL), only
-// on desktop widths (the extension is for desktop Chrome) and only while the extension is not on this page: it
-// marks the page with data-jh-ext (extension/src/site.js), possibly a moment after the page has loaded.
+// How to add the browser extension (it is the extension/ folder of this project, loaded unpacked; extension/README.md).
+// Shown only on desktop widths (the extension is for desktop Chrome) and only while the extension is not on this page: it
+// marks the page with data-jh-ext (extension/site.js), possibly a moment after the page has loaded.
 
 /** Is the extension on this page? Follows the mark when it arrives late. False while rendering on the server. */
 export function useExtensionPresent() {
@@ -17,17 +17,24 @@ function watch(changed: () => void) {
 }
 const noop = () => () => {};
 
-export function ExtensionNote({ url, locale, className = "" }: { url: string | undefined; locale: Locale; className?: string }) {
+export function ExtensionNote({ locale, className = "" }: { locale: Locale; className?: string }) {
   const t = tFor(locale);
   const present = useExtensionPresent();
   // nothing on the server and on the first client render: the note must not flash for someone who has the extension
   const mounted = useSyncExternalStore(noop, () => true, () => false);
-  if (!url || !/^https:\/\//.test(url) || present || !mounted) return null;
+  if (present || !mounted) return null;
   return (
-    <p className={`hidden rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700 lg:block ${className}`}>
-      {t("用电脑上的 Chrome 投递更快：", "Faster on desktop Chrome: ")}
-      <a href={url} target="_blank" rel="noreferrer" className="text-blue-700 underline">{t("安装浏览器插件", "install the browser extension")}</a>
-      {t("。它替你把申请表填好，最后的「提交」由你自己点。", ". It fills the form for you; you click Submit.")}
-    </p>
+    <details className={`hidden rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700 lg:block ${className}`}>
+      <summary className="cursor-pointer">
+        {t("用电脑上的 Chrome 投递更快：按 extension/README.md 装浏览器插件（1 分钟）。它替你把申请表填好，最后的「提交」由你自己点。",
+           "Faster on desktop Chrome: add the browser extension as extension/README.md says (1 minute). It fills the form for you; you click Submit.")}
+      </summary>
+      <ol className="mt-2 list-decimal space-y-0.5 pl-5">
+        <li>{t("Chrome 地址栏打开 chrome://extensions", "In Chrome, open chrome://extensions")}</li>
+        <li>{t("打开右上角的「开发者模式」", "Turn on Developer mode (top right)")}</li>
+        <li>{t("点「加载已解压的扩展程序」，选这个项目里的 extension 文件夹", "Click Load unpacked and pick the extension folder of this project")}</li>
+        <li>{t("回到这一页刷新", "Come back and refresh this page")}</li>
+      </ol>
+    </details>
   );
 }

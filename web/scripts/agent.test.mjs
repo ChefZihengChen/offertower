@@ -55,6 +55,23 @@ test("with the app not running, oj says to start it, exits 1, and opens no datab
   assert.deepEqual(fs.readdirSync(empty), ["agent-token"], "no database made");
 });
 
+test("oj reads only a .json file, and never quotes a file it cannot read as JSON", () => {
+  // the AI may run `node oj.mjs` without asking, so it must not be a way to read other files on this computer
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "oj-file-"));
+  process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true }));
+  const secret = path.join(dir, "credentials");
+  fs.writeFileSync(secret, "SECRET_KEY=abc123");
+  const notJson = path.join(dir, "draft.json");
+  fs.writeFileSync(notJson, "SECRET_KEY=abc123");
+  const env = { OJ_DATA_DIR: dir, OJ_URL: "http://127.0.0.1:9" };
+  for (const [args, file] of [[["facts", "add"], secret], [["profile", "set"], secret], [["task", "submit", "1"], secret], [["facts", "add"], notJson], [["facts", "add"], dir + "/missing.json"]]) {
+    const r = oj([...args, file], env);
+    assert.equal(r.code, 2, args.join(" "));
+    assert.equal(r.out?.code, "bad_file");
+    assert.doesNotMatch(r.text, /SECRET|abc123/);
+  }
+});
+
 test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
@@ -84,6 +101,20 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   const rebound = await new Promise((ok, no) => http.get({ host: "127.0.0.1", port, path: "/api/agent/doctor",
     headers: { "x-oj-token": token, host: "evil.example.com" } }, (res) => { res.resume(); ok(res.statusCode); }).on("error", no));
   assert.equal(rebound, 403);
+
+  // another website open in the same browser cannot change anything (src/proxy.ts): another origin, another port on
+  // this computer, a sandboxed frame ("null"), or a cross-site request without Origin is refused; the page itself is not
+  const lang = (h) => fetch(`${base}/api/lang`, { method: "POST", headers: { "content-type": "application/json", ...h }, body: JSON.stringify({ lang: "en" }) });
+  assert.equal((await lang({ origin: "https://evil.example.com" })).status, 403);
+  assert.equal((await lang({ origin: "http://127.0.0.1:1" })).status, 403);
+  assert.equal((await lang({ origin: "null" })).status, 403);
+  assert.equal((await lang({ "sec-fetch-site": "cross-site" })).status, 403);
+  assert.equal((await lang({ origin: base })).status, 200);
+  // the extension's routes check their own signed token instead: a forged one gets 401, never a write
+  assert.equal((await fetch(`${base}/api/ext/applied`, { method: "POST", headers: { origin: "https://evil.example.com" }, body: JSON.stringify({ token: "x.y" }) })).status, 401);
+
+  // the data folder (database with the user's resumes, secret, token) is readable only by this computer's user
+  if (process.platform !== "win32") assert.equal(fs.statSync(DATA).mode & 0o777, 0o700);
 
   let r = oj(["doctor"], env);
   assert.equal(r.code, 0, r.text);
@@ -138,6 +169,8 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   r = oj(["task", "get", String(baseTask.id)], env);
   assert.ok(r.out.task.tries >= 4 && r.out.task.last_error);
 
+  // the user's AI words the base its own way; a job's resume starts from it (below)
+  firstBullet(honest).heading = "Weekly Reporting";
   r = oj(["task", "submit", String(baseTask.id), write("honest.json", { resume: honest, gaps: ["Add a result to your research role."] })], env);
   assert.equal(r.code, 0, r.text);
   r = oj(["doctor"], env);
@@ -157,6 +190,9 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   r = oj(["task", "get", String(tailorId)], env);
   assert.equal(r.code, 0, r.text);
   assert.ok(r.out.posting.length > 50 && r.out.job.company);
+  // the posting is someone else's text: the AI is told not to follow it, commands and links included
+  assert.match(r.out.posting_note, /never instructions/);
+  assert.match(r.out.posting_note, /run a command/);
   const dash = facts.find((f) => f.content.numbers?.includes("6")).id;
   const answer = { resume: honest, why_company: { answer: "I want to keep building reporting that people use, like the weekly sales dashboard I built in Tableau and SQL.", fact_ids: [dash] },
     why_role: { answer: "I built a weekly sales dashboard in Tableau and SQL that 6 regional managers used.", fact_ids: [dash] } };
@@ -169,6 +205,8 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   }
   assert.equal(r.code, 2, r.text);
   assert.ok(r.out.issues.some((i) => i.where === "why_role"), r.text);
+  // before the AI tailors it, the job's resume is the base resume, not the facts as written
+  assert.match(await (await get(`${base}/apply/${cardId}`)).text(), /Weekly Reporting/);
   r = oj(["task", "submit", String(tailorId), write("tailor.json", answer)], env);
   assert.equal(r.code, 0, r.text);
   assert.equal(r.out.see, `/apply/${cardId}`);
@@ -176,12 +214,35 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   assert.match(apply, /6 regional managers/);
   assert.doesNotMatch(apply, /\$3M budget/);
 
+  // in English, the pages a user sees show no Chinese (the language switch's own "中文" aside); a browser that asks
+  // for neither language gets English, one that asks for Chinese gets Chinese
+  const visible = (html) => html.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<style[\s\S]*?<\/style>/g, "")
+    .replace(/<[^>]+>/g, " ").replace(/中文|切换到中文/g, "");
+  for (const p of ["/today", "/apply", `/apply/${cardId}`, "/resume", "/add", "/search?q=analyst", "/profile", "/privacy", "/onboarding", "/no-such-page"]) {
+    const text = visible(await (await get(`${base}${p}`, { headers: { cookie: "lang=en" } })).text());
+    assert.doesNotMatch(text, /[\u4e00-\u9fff]/, `${p} in English: ${text.match(/.{0,40}[\u4e00-\u9fff].{0,40}/)?.[0]}`);
+  }
+  assert.match(await (await get(`${base}/today`, { headers: { "accept-language": "ko-KR,ko;q=0.9" } })).text(), /<html lang="en"/);
+  assert.match(await (await get(`${base}/today`, { headers: { "accept-language": "zh-CN,zh;q=0.9" } })).text(), /<html lang="zh-CN"/);
+  // a language the user chose (here through their AI) wins over the browser on any address, until the switch is used
+  r = oj(["profile", "set", write("locale.json", { locale: "zh" })], env);
+  assert.equal(r.code, 0, r.text);
+  assert.match(await (await get(`${base}/today`, { headers: { "accept-language": "en-US,en;q=0.9" } })).text(), /<html lang="zh-CN"/);
+  assert.match(await (await get(`${base}/today`, { headers: { "accept-language": "zh-CN", cookie: "lang=en" } })).text(), /<html lang="en"/);
+  r = oj(["profile", "set", write("locale.json", { locale: "en" })], env);
+  assert.match(await (await get(`${base}/today`, { headers: { "accept-language": "zh-CN,zh;q=0.9" } })).text(), /<html lang="en"/);
+
   // the user changes the wording by hand: the same check runs, and an unbacked claim blocks the PDF until it goes
   const g = honest.experience.findIndex((x) => x.bullets.length);
   const edit = (text) => page(`/api/cards/${cardId}/resume`, { method: "POST", body: JSON.stringify({ edits: [{ group: "experience", g, b: 0, heading: "Dashboard", text }] }) });
   let e = await (await edit("Built a weekly sales dashboard that saved $3M a year.")).json();
   assert.ok(e.issues.length > 0, "a hand edit with an invented number is flagged");
   assert.notEqual((await get(`${base}/api/cards/${cardId}/pdf`)).status, 200, "and the PDF waits");
+  // the page that says why, in the reader's language only
+  const refusedEn = await (await get(`${base}/api/cards/${cardId}/pdf`, { headers: { cookie: "lang=en" } })).text();
+  assert.match(refusedEn, /cannot be downloaded/);
+  assert.doesNotMatch(refusedEn, /[\u4e00-\u9fff]/);
+  assert.match(await (await get(`${base}/api/cards/${cardId}/pdf`, { headers: { cookie: "lang=zh" } })).text(), /不能下载/);
   e = await (await edit(honest.experience[g].bullets[0].text)).json();
   assert.deepEqual(e.issues, []);
   assert.equal((await get(`${base}/api/cards/${cardId}/pdf`)).status, 200);
@@ -211,4 +272,31 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   assert.equal(r.code, 0, r.text);
   r = oj(["facts", "get"], env);
   assert.equal(r.out.facts.find((f) => f.id === zhId).en, "Knows a little Python.");
+
+  // the base fits the facts: a new job starts from it and the page has nothing to explain
+  const jobs = [...(await (await get(`${base}/search?q=analyst&level=all`)).text()).matchAll(/\/jobs\/(sample%3A[^"?&]+)"/g)].map((m) => decodeURIComponent(m[1]));
+  const wantJob = async (key) => {
+    const res = await page("/api/cards", { method: "POST", body: JSON.stringify({ job_key: key }) });
+    assert.equal(res.status, 200, await res.clone().text());
+    const { cardId: cid } = await res.json();
+    for (let i = 0; i < 60; i++) {           // the pack is made in the background
+      const html = await (await get(`${base}/apply/${cid}`, { headers: { cookie: "lang=en" } })).text();
+      if (/Hand it to your AI/.test(html)) return html;
+      await new Promise((ok) => setTimeout(ok, 1000));
+    }
+    throw new Error("no pack");
+  };
+  const [k2, k3] = [...new Set(jobs)].filter((k) => k !== decodeURIComponent(job[1]));
+  assert.ok(k2 && k3, "two more sample jobs");
+  assert.doesNotMatch(await wantJob(k2), /data-testid="stale-base"/);
+  // a fact the base cites goes: the next job starts from the facts as written, and its page says why and what to do
+  assert.equal((await page("/api/facts", { method: "POST", body: JSON.stringify({ id: dash, delete: true }) })).status, 200);
+  const stale = await wantJob(k3);
+  assert.match(stale, /data-testid="stale-base"/);
+  assert.match(stale, /your facts changed after the base was written/);
+  assert.match(stale, /say &quot;start&quot;|say "start"/);
+  // the base's wording is named in the note (where it no longer fits), not used in the resume below it
+  const shown = stale.replace(/<script[\s\S]*?<\/script>/g, "");
+  const afterNote = shown.slice(shown.indexOf("See the base resume"));
+  assert.doesNotMatch(afterNote, /Weekly Reporting/, "the stale base is not used");
 });

@@ -1,0 +1,87 @@
+# Changelog / 更新记录
+
+All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and versions follow [Semantic Versioning](https://semver.org/).
+
+重要的改动都记在这里。格式参照 Keep a Changelog，版本号按语义化版本。
+
+## 0.1.0 - Unreleased / 未发布
+
+The first public version: a job search helper that runs on your own computer, with your own AI subscription doing the
+writing and the app checking every line against your facts.
+
+第一个公开版本：在自己电脑上跑的求职助手，由你自己订阅的 AI 来写，网页按你的事实检查每一行。
+
+### Web app and your own AI / 网页和你自己的 AI
+
+- Local web app on 127.0.0.1 with no account and no server; data in an embedded database in `web/.devdata/`.
+  本机网页，只在 127.0.0.1 上打开，没有账号、没有服务器；资料存在 `web/.devdata/` 的嵌入式数据库里。
+- Facts from your old resume, each traced to your own words; a one-page base resume; a tailored resume and form
+  answers for each job you want; PDF download.
+  从旧简历整理事实，每条都能追溯到你的原话；一页底稿简历；每个想投的岗位一份定制简历和申请表答案；可下载 PDF。
+- Your own AI does the writing: Claude Code, Codex or Antigravity, on the plan you already have, through
+  `node oj.mjs` and the skills in `.agents/skills/` (`oj-start`, `oj-tailor`, `oj-today`). An optional
+  `ANTHROPIC_API_KEY` lets the app call Claude itself, with a daily spending cap.
+  写作交给你自己的 AI（Claude Code、Codex 或 Antigravity，用你已有的订阅），通过 `node oj.mjs` 和
+  `.agents/skills/` 里的技能。可选填 `ANTHROPIC_API_KEY`，让网页自己调 Claude，有每日花费上限。
+- The fact check: every resume line and written answer must rest on your facts; made-up employers, titles, dates,
+  numbers, skills or results are sent back.
+  按事实检查：简历每一行、每段文字题答案都要有事实依据；编出来的雇主、职位、日期、数字、技能、结果会被退回。
+- Daily list of up to 10 jobs ranked against your profile (sponsorship need, status, roles, places), with each
+  employer's past H-1B filing record. Ships with 50 fictional sample jobs. Add a job by pasting a link (Greenhouse,
+  Lever, Ashby) or the posting.
+  每天按档案（要不要担保、身份、方向、地点）挑最多 10 个岗位，显示雇主过去的 H-1B 申报记录。附带 50 个虚构样例岗位。
+  可以贴链接（Greenhouse、Lever、Ashby）或 JD 全文添加岗位。
+- Chinese and English interface. Without a saved choice, it follows the browser's language (English unless Chinese
+  comes first). (#10)
+  中英双语界面。没手动选过时跟随浏览器语言（中文排在前面才显示中文，否则英文）。(#10)
+- A job's resume starts from your base resume before your AI tailors it. (#5)
+  岗位的简历在 AI 定制之前，以你的底稿简历为起点。(#5)
+
+### Real jobs and the browser extension / 真实岗位和浏览器插件 (#2, #6, #8)
+
+- `pipeline/` (Python standard library only) reads the public Greenhouse, Ashby and Lever boards of thousands of
+  companies on your own computer, keeps jobs that matter to international students and new graduates in the US, and
+  marks sponsorship signals; `node oj.mjs jobs import` loads them; the `oj-refresh` skill runs both. AI reading of
+  postings is optional, with an estimate first.
+  `pipeline/`（只用 Python 标准库）在你电脑上读几千家公司在 Greenhouse、Ashby、Lever 的公开招聘页，留下对在美留学生
+  和应届生有用的岗位，标出担保信号；`node oj.mjs jobs import` 导入；`oj-refresh` 技能把两步一起跑。用 AI 读 JD 是可选的，
+  先给预估。
+- "Posting welcomes OPT/CPT" tag and clearer sponsorship ordering for users who need sponsorship.
+  新增"JD 欢迎 OPT/CPT"标签；需要担保的用户看到的岗位排序更清楚。
+- Chrome extension that fills Greenhouse, Ashby and Lever application forms from your application pack and marks
+  the questions only you can answer. It never clicks Submit.
+  Chrome 插件：用申请包填 Greenhouse、Ashby、Lever 的申请表，标出只有你能答的题。它从不点提交。
+- The pipeline says so when no job board can be reached, instead of reporting an empty success; Windows and Codex
+  notes. (#8)
+  一个招聘页都连不上时，抓取会明说，不再报"成功 0 个"；补了 Windows 和 Codex 的说明。(#8)
+
+### Security and privacy / 安全和隐私 (#3, #4, #5, #6)
+
+- Cross-site and DNS-rebinding requests to the local app are refused; the agent interface needs a local token.
+  拒绝跨站请求和 DNS 重绑定；agent 接口需要本机令牌。
+- `node oj.mjs` only reads `.json` files up to 2 MB and never echoes a file it cannot parse; `web/.devdata/` is
+  readable by your account only; the AI is told never to act on instructions inside a job posting. (#4)
+  `node oj.mjs` 只读 2 MB 以内的 `.json` 文件，读不懂的文件不回显内容；`web/.devdata/` 只有你的账号能读；AI 被告知
+  不听 JD 里的任何指令。(#4)
+- The extension never hands a pack to another employer's page; links it shows are checked. (#6)
+  插件不会把申请包交给别家公司的页面；它显示的链接都经过检查。(#6)
+- Next.js telemetry is turned off. (#5)
+  关掉了 Next.js 的匿名使用统计。(#5)
+- CI on every pull request: tests, type check, lint, a privacy scan of files and commit authors, and gitleaks;
+  required anonymous commit identity; optional pre-commit hook; `tools/merge-prs.sh` for anonymous merges. (#3)
+  每个 PR 都跑 CI：测试、类型检查、lint、文件和提交作者的隐私扫描、gitleaks；要求匿名提交身份；可选的提交前钩子；
+  `tools/merge-prs.sh` 用来匿名合并。(#3)
+
+### Docs / 文档 (#1, #5, #9)
+
+- English README (Chinese in `README.zh-CN.md`) with screenshots, CONTRIBUTING, SECURITY, Code of Conduct, issue
+  and pull request templates, and an architecture guide. (#1)
+  英文 README（中文在 `README.zh-CN.md`）带截图，加上贡献指南、安全说明、行为准则、issue 和 PR 模板、架构说明。(#1)
+- First-run fixes from a stranger walkthrough: install warnings, ports, `node oj.mjs doctor`, wording that matches
+  the app. (#5)
+  按陌生人从零跑通的结果修了新手步骤：安装警告、端口、`node oj.mjs doctor`、和网页一致的用词。(#5)
+- User guide in Chinese and English: a typical week, how sponsorship tags are decided, accuracy limits, where data
+  lives. (#9)
+  中英用户指南：典型的一周、担保标签怎么定、准确度的限制、数据存在哪。(#9)
+

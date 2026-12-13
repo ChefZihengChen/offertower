@@ -270,3 +270,35 @@ test("one page: a resume that runs over is trimmed bullet by bullet, or reported
   const huge = edit((r) => { r.experience[0].bullets = Array.from({ length: 60 }, (_, i) => line(i)); });
   assert.equal(await P.fitsOnePage(await P.fitOnePage(huge, header), header), false);
 });
+
+test("a job's resume starts from the base resume, while the base still passes the check", () => {
+  const plain = R.plainResume(facts);
+  // the base the user's AI wrote: a job starts from it
+  assert.deepEqual(R.startingResume({ ...tailored(), mode: "agent" }, facts, who).experience[0].bullets[0].heading, "Sales Reporting");
+  assert.deepEqual(R.startingResume({ ...tailored(), mode: "ai" }, facts, who).skills, tailored().skills);
+  assert.deepEqual(problems(R.startingResume({ ...tailored(), mode: "agent" }, facts, who)), []);
+  // no base, or the plain one made without AI: the facts as written
+  assert.deepEqual(R.startingResume(null, facts, who), plain);
+  assert.deepEqual(R.startingResume({ ...plain, mode: "no_ai" }, facts, who), plain);
+  // a base that no longer fits the facts (a fact was changed or removed since) is not carried into a job
+  const stale = { ...tailored(), mode: "agent" };
+  stale.experience[0].bullets[0].text += " Saved $2.4M a year.";
+  assert.deepEqual(R.startingResume(stale, facts, who), plain);
+  assert.deepEqual(R.startingResume({ ...tailored(), mode: "agent" }, facts.filter((f) => f.id !== 4), who), R.plainResume(facts.filter((f) => f.id !== 4)));
+  // the base's own fields (gaps, issues, mode, made_at) do not travel into the job's resume
+  const r = R.startingResume({ ...tailored(), mode: "agent", gaps: ["x"], issues: [], made_at: "2026-12-12" }, facts, who);
+  assert.deepEqual(Object.keys(r).sort(), ["education", "experience", "projects", "skills"]);
+});
+
+test("why a job did not start from the base: the lines that no longer fit, or nothing to say", () => {
+  assert.equal(R.baseProblems(null, facts, who), null);
+  assert.equal(R.baseProblems({ ...R.plainResume(facts), mode: "no_ai" }, facts, who), null);
+  assert.deepEqual(R.baseProblems({ ...tailored(), mode: "agent" }, facts, who), []);
+  // fact 4 (the sales dashboard) went after the base was written: its bullet is named, in both languages
+  const left = facts.filter((f) => f.id !== 4);
+  const why = R.baseProblems({ ...tailored(), mode: "agent" }, left, who);
+  assert.ok(why.length > 0);
+  assert.ok(why.every((i) => i.problem.zh && i.problem.en));
+  assert.ok(why.some((i) => /Brightline Retail/.test(i.where)), JSON.stringify(why));
+  assert.deepEqual(R.startingResume({ ...tailored(), mode: "agent" }, left, who), R.plainResume(left));
+});

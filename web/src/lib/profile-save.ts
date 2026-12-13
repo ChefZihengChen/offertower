@@ -19,6 +19,7 @@ export async function saveProfile(userId: string, b: Record<string, unknown>) {
   const str = (v: unknown, n = 120) => (typeof v === "string" ? v.trim().slice(0, n) || null : null);
 
   if ("needs_sponsor" in b) put("needs_sponsor", typeof b.needs_sponsor === "boolean" ? b.needs_sponsor : null);
+  if ("show_no_sponsor" in b) put("show_no_sponsor", b.show_no_sponsor === true);
   if ("visa_status" in b) put("visa_status", typeof b.visa_status === "string" && b.visa_status in VISA ? b.visa_status : null);
   if ("grad_date" in b) put("grad_date", typeof b.grad_date === "string" && /^\d{4}-\d{2}$/.test(b.grad_date) ? `${b.grad_date}-01` : null, "::date");
   if ("target_roles" in b) put("target_roles", (Array.isArray(b.target_roles) ? b.target_roles : []).filter((r) => typeof r === "string" && r in FUNCTION), "::text[]");
@@ -35,6 +36,8 @@ export async function saveProfile(userId: string, b: Record<string, unknown>) {
     // the language the user is reading the product in: emails and AI text follow it
     if (b.locale !== "zh" && b.locale !== "en") return bad("bad_request");
     put("locale", b.locale);
+    // a language someone chose (the switch, the profile, the user's AI) wins over the browser's from now on
+    set.push(`onboarding = onboarding || '{"locale_chosen": true}'::jsonb`);
   }
   if ("timezone" in b) {
     // The user's day (the daily limit, "today") is computed from this, by Intl in the app and by

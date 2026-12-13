@@ -2,16 +2,18 @@ import { getUser } from "@/lib/auth";
 import { one } from "@/lib/db";
 import { logEvent } from "@/lib/events";
 import { getProfile } from "@/lib/feed";
+import { getT } from "@/lib/locale";
 import { resumeDoc } from "@/lib/pdf";
 import { headerProblem } from "@/lib/resume";
 import type { Issue, Resume } from "@/lib/types";
 
 // The apply page does not offer the download in any of these states; this is what a direct request gets. The body
-// is for a person who typed the address: both languages, what happened, where to go. The code is for programs.
-function refuse(id: number, error: string, zh: string, en: string, href: string) {
-  const page = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Resume</title>
+// is for a person who typed the address, in their interface language: what happened, where to go. The code is for programs.
+async function refuse(id: number, error: string, zh: string, en: string, href: string) {
+  const { locale, t } = await getT();
+  const page = `<!doctype html><html lang="${locale === "en" ? "en" : "zh-CN"}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${t("简历", "Resume")}</title>
 <body style="font-family: system-ui, sans-serif; max-width: 32rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.6">
-<p>${zh}</p><p>${en}</p><p><a href="${href}">返回 / Go back</a></p></body>`;
+<p>${t(zh, en)}</p><p><a href="${href}">${t("返回", "Go back")}</a></p></body></html>`;
   return new Response(page, { status: 409, headers: { "Content-Type": "text/html; charset=utf-8", "X-Error": error, "Cache-Control": "no-store" } });
 }
 

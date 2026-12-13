@@ -33,7 +33,7 @@ export function localDay(timezone: string | null | undefined, now = new Date()) 
 
 export async function getProfile(userId: string) {
   // seeking: what the user is looking for (db/parts/70_match.sql); null until they answer
-  return one<MatchProfile>(`select user_id::text, display_name, needs_sponsor, visa_status, school, degree, major, grad_date::text,
+  return one<MatchProfile>(`select user_id::text, display_name, needs_sponsor, show_no_sponsor, visa_status, school, degree, major, grad_date::text,
     target_roles, target_places, seeking, locale, timezone, pref_view, resume_header, onboarding, onboarded_at::text
     from profiles where user_id = $1`, [userId]);
 }

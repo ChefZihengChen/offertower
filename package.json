@@ -9,7 +9,11 @@
     "dev": "npm --prefix web run dev --",
     "build": "npm --prefix web run build",
     "start": "npm --prefix web run start --",
-    "test": "npm --prefix web test"
+    "test": "npm --prefix web test && node --test tools/*.test.mjs",
+    "lint": "npm --prefix web run lint",
+    "typecheck": "cd web && npx next typegen && npx tsc --noEmit",
+    "privacy": "node tools/privacy-scan.mjs",
+    "hooks": "git config core.hooksPath tools/git-hooks"
   },
   "engines": {
     "node": ">=20.9"

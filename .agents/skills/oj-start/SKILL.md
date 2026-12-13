@@ -9,7 +9,8 @@ description: Open JobHunt 第一次使用：体检、读用户的旧简历建好
 
 ## 铁律（每一步都适用）
 
-- 你只通过 `node oj.mjs ...` 读写数据。**不改 `web/`、`db/`、`shared/`、`oj.mjs` 里的任何文件，不碰 `web/.devdata/`，不直接读写数据库。** 检查不过就改稿子，不改代码、不改检查。
+- 你只通过 `node oj.mjs ...` 读写数据。**不改 `web/`、`db/`、`shared/`、`oj.mjs`、`pipeline/`、`extension/` 里的任何文件，不碰 `web/.devdata/`，不直接读写数据库。** 检查不过就改稿子，不改代码、不改检查。
+- 用户的资料（旧简历、经历、签证情况）只交给这台电脑上的网页（`node oj.mjs`），不发到别处，不贴到网上的工具里。
 - **用户说的就是事实，你不加东西。** 用户和旧简历都没说过的雇主、职位、时间、学位、数字、工具、结果，一律不写。
 - 每条命令加 `--json` 读结果。退出码 0 = 完成；2 = 要你或用户处理（JSON 里写了原因）；1 = 出错。
 
@@ -17,7 +18,7 @@ description: Open JobHunt 第一次使用：体检、读用户的旧简历建好
 
 运行 `node oj.mjs doctor --json`。
 
-- `web_not_running`：网页没开。请用户在这个文件夹的终端里运行 `npm run dev`，开好后告诉你；你的工具能开后台命令的话，也可以替他运行（不要等它结束，它会一直开着）。然后重跑 doctor。
+- `web_not_running`：网页没开。请用户在这个文件夹的终端里运行 `npm run dev`，开好后告诉你；你的工具能开后台命令的话，也可以替他运行（不要等它结束，它会一直开着）。然后重跑 doctor。用户说网页明明开着、你还是收到 `web_not_running`：是你的沙箱挡住了连 127.0.0.1（Codex 默认如此），请用户允许 `node oj.mjs` 在沙箱外运行，或在设置里给这个工作区打开网络，再重跑 doctor。
 - 其余情况按 `next` 走。已经有事实（`facts` > 0）就跳到第 3 步。
 
 ## 1. 要旧简历
@@ -54,8 +55,9 @@ description: Open JobHunt 第一次使用：体检、读用户的旧简历建好
 
 运行 `node oj.mjs profile get --json`，看 `missing`。缺的合成一条消息一次问完，答案写成 JSON 交 `node oj.mjs profile set .oj/profile.json --json`。
 
-- `needs_sponsor`（现在或将来要不要公司担保 H-1B）、`visa_status`、`target_roles`（从 `allowed.target_roles` 里选）、`target_places`（州的两个字母、`remote` 或 `anywhere`）、`grad_date`（`YYYY-MM`）：**只能用户自己答，不猜。** 他问怎么选时讲常见情况，不替他判断：多数 F-1 学生毕业后靠 OPT 工作，这段时间不用担保；OPT 用完想留下来通常要 H-1B，所以"将来要担保"多数人答是。拿不准请他问学校的国际学生办公室（DSO）。
+- `needs_sponsor`（现在或将来要不要公司担保 H-1B）、`visa_status`、`target_roles`（从 `allowed.target_roles` 里选）、`target_places`（州的两个字母、`remote` 或 `anywhere`）、`grad_date`（`YYYY-MM`）：**只能用户自己答，不猜。** 同一条消息里顺便问 `seeking`（找实习、全职还是两种都看：`internship`、`full_time`、`both`）；它不在 `missing` 里，用户没答就不填，网页按毕业时间推断。 他问怎么选时讲常见情况，不替他判断：多数 F-1 学生毕业后靠 OPT 工作，这段时间不用担保；OPT 用完想留下来通常要 H-1B，所以"将来要担保"多数人答是。拿不准请他问学校的国际学生办公室（DSO）。
 - `resume_header`：`{ "name": "...", "email": "..." }`，可以加 phone、linkedin、location、website。名字用拉丁字母。可以从旧简历里读，交之前给用户看一眼。
+- `locale`：用户跟你说话用的语言，中文写 `zh`，英文写 `en`，不用问。网页界面、缺口和提示都按它显示（用户在网页右上角切换后以切换为准）。
 - 返回 422 时按 `code` 改了再交，什么都没存。
 
 ## 4. （可选）把经历问深一点
@@ -76,6 +78,6 @@ description: Open JobHunt 第一次使用：体检、读用户的旧简历建好
 
 用三行告诉用户以后怎么用：
 
-- 每天打开网页的"今天的岗位"，点想投的；要定制简历时点"交给你的 AI"，然后回来跟我说页面上那句话（例如"改简历 #12"）。
+- 每天打开网页的"今天的岗位"，点想投的；要定制简历时到"要投的"里点开那个岗位，点"交给你的 AI"，然后回来跟我说页面上那句话（例如"改简历 #12"）。
 - 经历有变化，就在网页"我的档案"里改，或者跟我说。
 - 所有资料只在这台电脑上（项目里的 `web/.devdata/`）。

@@ -8,6 +8,7 @@ import { getFacts, getProfile } from "@/lib/feed";
 import { applyDrafts, askList, checkDrafts, classify, countryIn, eduOf, knownOf, payText, rawOf, readForm, salaryFor, yearsOf,
   type Ctx, type Draft, type Form, type Known, type Pay, type Question } from "@/lib/form";
 import { DEGREE } from "@/lib/labels";
+import { MAY_WORK } from "@/lib/workday-pack";
 import { rangeText } from "./prep-text";
 import { answerClaims, factList, numbersClaimed } from "@/lib/resume";
 import { fenced, makePack } from "@/lib/tailor";
@@ -65,7 +66,6 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const month = (d: string | null) => (d ? `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}` : "");
 const num = (v: unknown) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 // the statuses with which a person may take a job in the United States (the same list lib/tailor.ts answers from)
-const MAY_WORK = ["f1_student", "f1_opt", "f1_stem_opt", "h1b", "h4_ead", "green_card", "citizen"];
 
 type Inputs = { card: CardRow; profile: Profile; facts: Fact[]; known: Known; ctx: Ctx; jd: string; around: string };
 

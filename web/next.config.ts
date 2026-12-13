@@ -5,6 +5,9 @@ import type { NextConfig } from "next";
 // .env.local lives in the project root (one folder up), next to .env.local.example, so a new user edits one file in
 // the folder they cloned. Values already set (by the shell, or by web/.env.local) win.
 loadEnvConfig(path.resolve(process.cwd(), ".."));
+// Next.js sends anonymous usage data by default; this app keeps everything on the computer, so it is off unless the
+// user sets NEXT_TELEMETRY_DISABLED themselves. Set here so `npm run dev`, build and start all see it.
+process.env.NEXT_TELEMETRY_DISABLED ??= "1";
 
 // Every page is per user and dynamic (it reads the session), so Cache Components is off: pages render per request.
 // The embedded local database (PGlite) loads from node_modules at run time, not bundled.

@@ -1,0 +1,33 @@
+name: Feature request / 功能建议
+description: Suggest an idea or a bigger change. / 提一个想法或较大的改动。
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or Chinese are both fine. 中文或英文都可以。
+        Ideas that send user data off the computer, or that loosen the check against the user's facts, will not be accepted (see CONTRIBUTING.md).
+        会把用户资料发到电脑外面、或放松"按事实检查"的想法不会被接受（见 CONTRIBUTING.md）。
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem / 要解决什么问题
+      description: Who runs into it, and when? / 谁、在什么时候会遇到？
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea / 你的想法
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Other ways you considered / 考虑过的其他做法
+  - type: checkboxes
+    id: willing
+    attributes:
+      label: Contributing / 参与
+      options:
+        - label: I would like to work on this myself. / 我愿意自己来做。

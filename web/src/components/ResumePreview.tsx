@@ -1,14 +1,16 @@
 // The resume as it will print, with the fact ids each line rests on as small grey numbers (PRD F13: every line shows
 // what it rests on). The PDF route draws the same content without the numbers.
+import { tFor, type Locale } from "@/lib/i18n";
 import { headerProblem } from "@/lib/resume";
 import type { Fact, Resume, ResumeHeader } from "@/lib/types";
 
 const Ids = ({ ids }: { ids: number[] }) =>
-  ids.length ? <sup className="ml-0.5 select-none text-[10px] text-slate-400 print:hidden">{ids.map((i) => `#${i}`).join(" ")}</sup> : null;
+  ids.length ? <sup className="ml-0.5 select-none text-[10px] text-slate-500 print:hidden">{ids.map((i) => `#${i}`).join(" ")}</sup> : null;
 
 const dates = (a: string | null, b: string | null) => [a, b].filter(Boolean).join(" – ");
 
-export function ResumePreview({ resume, header, facts }: { resume: Resume; header: ResumeHeader; facts?: Fact[] }) {
+export function ResumePreview({ resume, header, facts, locale = "zh" }: { resume: Resume; header: ResumeHeader; facts?: Fact[]; locale?: Locale }) {
+  const t = tFor(locale);
   const contact = [header.email, header.phone, header.linkedin, header.website, header.location].filter(Boolean).join("  |  ");
   const cited = new Set<number>();
   resume.education.forEach((e) => e.fact_ids.forEach((i) => cited.add(i)));
@@ -24,15 +26,15 @@ export function ResumePreview({ resume, header, facts }: { resume: Resume; heade
     <div>
       {missing && (
         <p className="hidden print:block">
-          简历抬头还缺英文姓名或邮箱，所以不能打印。请先在「我的档案」里填好。 / The resume header has no name in English letters or no email yet, so the resume cannot be printed. Fill it in on your profile first.
+          {t("简历抬头还缺英文姓名或邮箱，所以不能打印。请先在「我的档案」里填好。", "The resume header has no name in English letters or no email yet, so the resume cannot be printed. Fill it in on your profile first.")}
         </p>
       )}
       <div className={`mx-auto max-w-[8.5in] bg-white p-8 font-serif text-[13px] leading-snug text-black shadow-sm ring-1 ring-slate-200 print:p-0 print:shadow-none print:ring-0 ${missing ? "print:hidden" : ""}`}>
         <h2 className="text-center text-xl font-bold">
-          {missing === "name" ? <span className={gap}>这里是你的英文姓名（还没填） / Your name goes here (not filled in yet)</span> : header.name}
+          {missing === "name" ? <span className={gap}>{t("这里是你的英文姓名（还没填）", "Your name goes here (not filled in yet)")}</span> : header.name}
         </h2>
         {contact && <p className="mt-0.5 text-center text-xs">{contact}</p>}
-        {missing === "email" && <p className="mt-1 text-center"><span className={gap}>这里是你的邮箱（还没填） / Your email goes here (not filled in yet)</span></p>}
+        {missing === "email" && <p className="mt-1 text-center"><span className={gap}>{t("这里是你的邮箱（还没填）", "Your email goes here (not filled in yet)")}</span></p>}
         {resume.education.length > 0 && <Section title="Education">
           {resume.education.map((e, i) => (
             <div key={i} className="mb-1">
@@ -72,9 +74,9 @@ export function ResumePreview({ resume, header, facts }: { resume: Resume; heade
       </div>
       {facts && cited.size > 0 && (
         <details className="mx-auto mt-3 max-w-[8.5in] text-sm print:hidden">
-          <summary className="cursor-pointer text-slate-600">依据 / Sources ({cited.size})</summary>
+          <summary className="cursor-pointer text-slate-600">{t("依据", "Sources")} ({cited.size})</summary>
           <ul className="mt-2 space-y-1 text-slate-700">
-            {facts.filter((f) => cited.has(f.id)).map((f) => <li key={f.id}><span className="text-slate-400">#{f.id}</span> {f.content.statement}</li>)}
+            {facts.filter((f) => cited.has(f.id)).map((f) => <li key={f.id}><span className="text-slate-500">#{f.id}</span> {f.content.statement}</li>)}
           </ul>
         </details>
       )}

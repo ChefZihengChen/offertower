@@ -760,6 +760,28 @@ export function usDate(d: string | null | undefined) {
 }
 
 /** The local demo without an API key: the facts as written, grouped the way a resume is. Never shown as AI output. */
+/** Where a job's resume starts before anyone tailors it to the posting: the base resume the user's AI (or the app's
+ *  model) wrote, when it still passes the fact check against today's facts; otherwise the facts as written. A base
+ *  that a later fact change made wrong is never carried into a job: the plain resume is used instead. */
+export function startingResume(base: (Resume & { mode?: string }) | null | undefined, facts: Fact[], who?: Who | null): Resume {
+  const b = writtenBase(base, facts, who);
+  return b && !b.problems.length ? b.resume : plainResume(facts);
+}
+
+/** Why a job did not start from the base resume: null when there is no base written by the user's AI or the app's
+ *  model (nothing to explain), [] when the base still fits the facts, else the lines that no longer do. The job page
+ *  shows them, so the user knows which fact changed and that their AI should write the base again. */
+export function baseProblems(base: (Resume & { mode?: string }) | null | undefined, facts: Fact[], who?: Who | null): Issue[] | null {
+  return writtenBase(base, facts, who)?.problems ?? null;
+}
+
+function writtenBase(base: (Resume & { mode?: string }) | null | undefined, facts: Fact[], who?: Who | null) {
+  if (!base || (base.mode !== "agent" && base.mode !== "ai")) return null;
+  const { education, experience, projects, skills, publications } = structuredClone(base);
+  const resume = tidy({ education, experience, projects, skills, ...(publications ? { publications } : {}) }, facts, who);
+  return { resume, problems: check(resume, facts, who) };
+}
+
 export function plainResume(facts: Fact[]): Resume {
   const edu = facts.filter((f) => f.kind === "education");
   const exp = facts.filter((f) => f.kind === "experience");

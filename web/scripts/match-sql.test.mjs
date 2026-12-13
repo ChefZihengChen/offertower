@@ -44,6 +44,7 @@ test("every SQL file applies, and applies again; profiles.seeking takes the thre
   }
   for (const v of ["internship", "full_time", "both", null]) await rows("update profiles set seeking = $2 where user_id = $1", [A.profile.user_id, v]);
   await assert.rejects(rows("update profiles set seeking = 'anything' where user_id = $1", [A.profile.user_id]));
+  assert.equal((await rows("select show_no_sponsor from profiles where user_id = $1", [A.profile.user_id]))[0].show_no_sponsor, false);
   assert.equal((await rows("select count(*)::int as n from jobs"))[0].n, JOBS.length);
 });
 
@@ -101,6 +102,13 @@ test("candidates: what a user who needs sponsorship and wants full-time work is 
     assert.ok(j.states.length || j.workplace === "remote", j.title);
     assert.ok(!/India|Kingdom|Canada|Singapore|Ireland/.test(byKey.get(j.job_key).board_location) || j.states.length, `${j.title} ${j.board_location}`);
   }
+  // asked to see "JD says no" jobs too: they come back, last; citizens-only and clearance jobs stay out
+  const shown = await feedOf(A, { ...A.profile, show_no_sponsor: true });
+  assert.ok(shown.keys.has(k("jd-no")) && !shown.keys.has(k("citizens-strong")) && !shown.keys.has(k("clearance")));
+  assert.equal(scoredOf(shown, "jd-no").tier, 3);
+  assert.equal(shown.cands.length, f.cands.length + shown.cands.filter((j) => j.sponsor_status === "jd_no").length);
+  const shownTiers = shown.picks.filter((s) => !s.stale).map((s) => s.tier);
+  assert.deepEqual(shownTiers, [...shownTiers].sort((x, y) => x - y));
   // the same user without a need for sponsorship sees the citizens-only job; with "anywhere" still nothing abroad
   const free = await feedOf(A, { ...A.profile, needs_sponsor: false, target_places: ["anywhere"] });
   assert.ok(free.keys.has(k("citizens-strong")) && free.keys.has(k("jd-no")) && free.keys.has(k("no-place")));

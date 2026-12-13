@@ -3,7 +3,7 @@
 import { cleanCompany, payFields, payIn, payLine, type CustomPay } from "@/app/add/posting";
 import type { Locale } from "@/lib/i18n";
 import { pick, tFor } from "@/lib/i18n";
-import { daysAgo, DEGREE, EMPLOYMENT, FUNCTION, lab, pay, PLACES, SENIORITY, SPONSOR, TONE_CLASS, WORKPLACE } from "@/lib/labels";
+import { daysAgo, DEGREE, EMPLOYMENT, FUNCTION, lab, OPT_TAG, optWelcome, pay, PLACES, SENIORITY, SPONSOR, TONE_CLASS, WORKPLACE } from "@/lib/labels";
 import type { CustomJob, Job, SponsorDetail } from "@/lib/types";
 
 export function SponsorBadge({ status, locale }: { status: string | null | undefined; locale: Locale }) {
@@ -22,7 +22,7 @@ export function SponsorEvidence({ status, detail, quote, locale }: { status: str
   return (
     <div className="space-y-1.5 text-sm">
       {s && <p className="text-slate-600">{s.hint[locale]}</p>}
-      {q && <blockquote className="border-l-2 border-slate-300 pl-2 text-slate-700">“{q}”{detail?.jd_read_by === "rules" && <span className="ml-1 text-xs text-slate-400">{t("（规则读的，可能有误）", "(read by rules, may be wrong)")}</span>}</blockquote>}
+      {q && <blockquote className="border-l-2 border-slate-300 pl-2 text-slate-700">“{q}”{detail?.jd_read_by === "rules" && <span className="ml-1 text-xs text-slate-500">{t("（规则读的，可能有误）", "(read by rules, may be wrong)")}</span>}</blockquote>}
       {detail?.export_license && (
         <p className="rounded bg-amber-50 px-2 py-1 text-amber-900">
           {t("出口管制：原帖说部分国籍的申请人可能需要美国政府的出口许可（中国等国家常在其中），录用可能取决于许可能否批下来。投之前留意。",
@@ -40,10 +40,10 @@ export function SponsorEvidence({ status, detail, quote, locale }: { status: str
               ))}
             </ul>
           )}
-          {src && <p className="mt-0.5 text-xs text-slate-400">{t("来源：", "Source: ")}{src}</p>}
+          {src && <p className="mt-0.5 text-xs text-slate-500">{t("来源：", "Source: ")}{src}</p>}
         </div>
       )}
-      <p className="text-xs text-slate-400">{t("去年担保过不等于今年会担保；这是公开数据，不是法律意见。", "Past filings do not promise sponsorship this year. Public data, not legal advice.")}</p>
+      <p className="text-xs text-slate-500">{t("去年担保过不等于今年会担保；这是公开数据，不是法律意见。", "Past filings do not promise sponsorship this year. Public data, not legal advice.")}</p>
     </div>
   );
 }
@@ -82,7 +82,7 @@ export function JobDetail({ job, custom, score, reason, matched, locale, compact
     const posted = payLine(locale, custom.salary_min != null || custom.salary_max != null ? custom : payFields(payIn(custom.jd_text)));
     return (
       <div className="space-y-3">
-        <p className="text-base font-medium break-words text-slate-800">{posted || <span className="text-sm font-normal text-slate-400">{t("未写薪资", "Pay not stated")}</span>}</p>
+        <p className="text-base font-medium break-words text-slate-800">{posted || <span className="text-sm font-normal text-slate-500">{t("未写薪资", "Pay not stated")}</span>}</p>
         <div>
           <p className="text-sm text-slate-500">{cleanCompany(custom.company)}</p>
           <h3 className="text-lg font-semibold leading-snug">{custom.title}</h3>
@@ -109,7 +109,7 @@ export function JobDetail({ job, custom, score, reason, matched, locale, compact
             <span className="ml-1 text-xs font-normal text-slate-500">{t("匹配分 · 估算", "match · estimate")}</span>
           </span>
         )}
-        <span className="text-base font-medium text-slate-800">{salary || <span className="text-sm font-normal text-slate-400">{t("未写薪资", "Pay not stated")}</span>}</span>
+        <span className="text-base font-medium text-slate-800">{salary || <span className="text-sm font-normal text-slate-500">{t("未写薪资", "Pay not stated")}</span>}</span>
         <span className="text-xs text-slate-500">{daysAgo(locale, job.posted || job.first_seen)}</span>
       </div>
       {reason && <p className="rounded-md bg-blue-50 px-3 py-2 text-sm text-blue-900">{pick(locale, reason)}</p>}
@@ -121,18 +121,22 @@ export function JobDetail({ job, custom, score, reason, matched, locale, compact
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <SponsorBadge status={job.sponsor_status} locale={locale} />
+        {optWelcome(job) && (
+          <span title={`${OPT_TAG.hint[locale]}${job.sponsor_detail?.opt_quote ? ` "${job.sponsor_detail.opt_quote}"` : ""}`}
+            className={`rounded px-1.5 py-0.5 text-xs ring-1 ring-inset ${TONE_CLASS.ok}`}>{OPT_TAG[locale]}</span>
+        )}
         {job.status !== "open" && <span className="rounded bg-slate-200 px-1.5 py-0.5 text-xs text-slate-600">{t("已下架", "Closed")}</span>}
       </div>
       {!compact && (
         <>
           <section>
-            <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">{t("担保", "Sponsorship")}</h4>
+            <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{t("担保", "Sponsorship")}</h4>
             <SponsorEvidence status={job.sponsor_status} detail={job.sponsor_detail} quote={job.sponsor_quote} locale={locale} />
           </section>
           <section>
-            <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">
+            <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
               {t("JD 拆解", "From the posting")}
-              {job.parse_source === "rules" && <span className="ml-2 font-normal normal-case text-slate-400">{t("规则粗读，Claude 还没读过，可能有误", "read by rules, not yet by Claude; may be off")}</span>}
+              {job.parse_source === "rules" && <span className="ml-2 font-normal normal-case text-slate-500">{t("规则粗读，Claude 还没读过，可能有误", "read by rules, not yet by Claude; may be off")}</span>}
             </h4>
             {job.summary && <p className="mb-1 text-sm text-slate-700">{job.summary}</p>}
             <dl>
@@ -150,7 +154,8 @@ export function JobDetail({ job, custom, score, reason, matched, locale, compact
               <Row label={t("截止日期", "Deadline")}>{job.deadline}</Row>
             </dl>
           </section>
-          <a href={job.url} target="_blank" rel="noreferrer" className="inline-block text-sm text-blue-700 underline">{t("看原帖", "View the posting")}</a>
+          {/* the link comes from the hiring system or the pipeline's file: only a web address is shown */}
+          {/^https?:\/\//i.test(job.url ?? "") && <a href={job.url} target="_blank" rel="noreferrer" className="inline-block text-sm text-blue-700 underline">{t("看原帖", "View the posting")}</a>}
         </>
       )}
     </div>

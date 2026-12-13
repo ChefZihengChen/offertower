@@ -4,9 +4,8 @@ import { requireUser } from "@/lib/auth";
 import { q } from "@/lib/db";
 import { getT } from "@/lib/locale";
 import { daysAgo, EMPLOYMENT, FUNCTION, lab, pay, PLACES, SENIORITY, SPONSOR, SPONSOR_ORDER } from "@/lib/labels";
-import { IN_US_SQL, JOB_COLS_J, searchGroupSql, SPONSOR_KEY_SQL, STARTER_SQL, type MatchJob } from "@/lib/match";
+import { searchQuery, type MatchJob } from "@/lib/match";
 import { quotaOf } from "@/lib/quota";
-import { searchPlan } from "@/lib/vocab";
 import { SponsorTag } from "./SponsorTag";
 import { WantButton } from "./WantButton";
 
@@ -27,23 +26,8 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
 
   let rows: (MatchJob & { mine: string | null })[] = [];
   if (searched) {
-    const where = ["j.status = 'open'", IN_US_SQL];
-    const params: unknown[] = [user.id];
-    const arg = (v: unknown) => `$${params.push(v)}`;
-    const add = (sql: string, v: unknown) => { const n = arg(v); where.push(sql.replaceAll("$?", n)); };
-    for (const g of searchPlan(kw)) where.push(searchGroupSql(g, arg));
-    if (place === "remote") where.push("j.workplace = 'remote'");
-    else if (place && place !== "anywhere") add("j.states && array[$?]::text[]", place);
-    // the status as shown (lib/match.ts SPONSOR_KEY_SQL): a job needing a clearance counts as citizens-only here too
-    if (sponsor === "ok") where.push(`coalesce(${SPONSOR_KEY_SQL}, '') not in ('jd_no', 'citizens_only')`);
-    else if (sponsor) add(`${SPONSOR_KEY_SQL} = $?`, sponsor);
-    if (fn) add("j.function = $?", fn);
-    // The same level rules as the daily feed (lib/match.ts STARTER_SQL): not mid or senior by label or by title, and
-    // not a job that pays like an experienced hire without saying it is for starters. "All levels" still finds those.
-    if (level !== "all") where.push(STARTER_SQL);
-    rows = await q(`select ${JOB_COLS_J}, c.decision as mine from jobs j left join cards c on c.user_id = $1 and c.job_key = j.job_key
-                     where ${where.join(" and ")} order by coalesce(j.posted, j.first_seen) desc, j.job_key
-                     limit ${PAGE + 1} offset ${page * PAGE}`, params);
+    const { sql, params } = searchQuery({ userId: user.id, kw, place, sponsor, fn, level, page, size: PAGE });
+    rows = await q(sql, params);
   }
   const more = rows.length > PAGE;
   const qs = (p: number) => new URLSearchParams({ q: kw, place, sponsor, fn, level, p: String(p) }).toString();
@@ -56,20 +40,21 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
       </div>
       <form className="mt-3 flex flex-wrap gap-2">
         <input name="q" defaultValue={kw} placeholder={t("职位或公司关键词", "Title or company")} className="min-w-48 flex-1 rounded-md border border-slate-300 px-3 py-2" />
-        <select name="place" defaultValue={place} className={sel}>
+        <select name="place" aria-label={t("地点", "Place")} defaultValue={place} className={sel}>
           <option value="">{t("地点不限", "Any place")}</option>
           {Object.entries(PLACES).filter(([k]) => k !== "anywhere").map(([k, v]) => <option key={k} value={k}>{v[locale]}</option>)}
         </select>
-        <select name="sponsor" defaultValue={sponsor} className={sel}>
+        <select name="sponsor" aria-label={t("担保", "Sponsorship")} defaultValue={sponsor} className={sel}>
           <option value="">{t("担保不限", "Any sponsorship")}</option>
           <option value="ok">{t("排除不担保和限公民", "Exclude no-sponsor and citizens-only")}</option>
+          <option value="opt">{t("JD 写明欢迎 OPT/CPT", "Posting welcomes OPT/CPT")}</option>
           {SPONSOR_ORDER.map((k) => <option key={k} value={k}>{SPONSOR[k][locale]}</option>)}
         </select>
-        <select name="fn" defaultValue={fn} className={sel}>
+        <select name="fn" aria-label={t("方向", "Direction")} defaultValue={fn} className={sel}>
           <option value="">{t("方向不限", "Any direction")}</option>
           {Object.entries(FUNCTION).filter(([k]) => k !== "other").map(([k, v]) => <option key={k} value={k}>{v[locale]}</option>)}
         </select>
-        <select name="level" defaultValue={level} className={sel}>
+        <select name="level" aria-label={t("级别", "Level")} defaultValue={level} className={sel}>
           <option value="">{t("实习和新人岗", "Intern and entry level")}</option>
           <option value="all">{t("所有级别", "All levels")}</option>
         </select>
