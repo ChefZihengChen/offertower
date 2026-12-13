@@ -120,7 +120,7 @@ SmartRecruiters (from `https://jobs.smartrecruiters.com/<id>`). Try one with `--
 - 没有"没变"的快速回答，所以每天都会把列表重读一遍（只读列表，不重读 JD）。
 - Lists carry no JD text, so texts are read one by one, only for postings that may matter, once (cached), at most
   400 new ones per board per run, with at least 0.5 s between requests to the same system.
-- 浏览器插件**不支持** Workday 和 SmartRecruiters 的申请表：这两家的岗位在网页上照样能看、能定制简历，但申请表要你自己填。The extension does not fill their forms.
+- 浏览器插件不填 SmartRecruiters 的申请表；Workday 有一个默认关闭的实验功能（见 `extension/README.md`）。这两家的岗位在网页上照样能看、能定制简历。The extension does not fill SmartRecruiters forms; Workday filling is experimental and off by default.
 
 ## 担保记录从哪来 / Where the sponsorship records come from
 

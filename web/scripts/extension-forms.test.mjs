@@ -19,23 +19,27 @@ if (chromium) { try { browser = await chromium.launch(); } catch { browser = nul
 const skip = browser ? false : "Playwright with Chromium is not installed";
 test.after(() => browser?.close());
 
+const LOCALES = Object.fromEntries(["en", "zh_CN"].map((l) =>
+  [l, JSON.parse(fs.readFileSync(path.join(ROOT, "extension", "_locales", l, "messages.json"), "utf8"))]));
 const PDF = Buffer.from("%PDF-1.4\n%made-up\n").toString("base64");
 
 /** Open the fixture at url, hand the extension pack, run its scripts, wait for its "filled" report. */
-async function run(url, fixture, pack) {
+async function run(url, fixture, pack, locale = "zh_CN") {
   const page = await browser.newPage();
   await page.route("**/*", (r) => (r.request().url() === url
     ? r.fulfill({ contentType: "text/html", body: fs.readFileSync(path.join(FIX, fixture), "utf8") })
     : r.abort()));
-  await page.addInitScript((p) => {
+  await page.addInitScript(([p, messages]) => {
     window.__sent = [];
+    // chrome.i18n as Chrome gives it to a content script: the browser language's messages.json, $1.. filled in
+    const i18n = { getMessage: (k, subs = []) => (messages[k] ? messages[k].message.replace(/\$(\d)/g, (_, i) => subs[i - 1] ?? "") : "") };
     const runtime = {
       lastError: null,
       getManifest: () => ({ version: "test" }),
       sendMessage(m, cb) { window.__sent.push(m); cb(m.type === "get" ? p : m.type === "last" ? null : { ok: true }); },
     };
-    Object.defineProperty(window, "chrome", { value: { runtime }, configurable: true });
-  }, pack);
+    Object.defineProperty(window, "chrome", { value: { runtime, i18n }, configurable: true });
+  }, [pack, LOCALES[locale]]);
   await page.goto(url);
   for (const s of SCRIPTS) await page.addScriptTag({ content: s });
   await page.waitForFunction(() => window.__sent.some((m) => m.type === "filled"), null, { timeout: 20000 });
@@ -43,6 +47,8 @@ async function run(url, fixture, pack) {
   return { page, report };
 }
 
+/** The text of the extension's own panel (in a shadow root on the page). */
+const panel = (page) => page.evaluate(() => [...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? "");
 const val = (page, sel) => page.$eval(sel, (e) => e.value);
 const mark = (page, sel) => page.$eval(sel, (e) => e.closest("[data-jh]")?.getAttribute("data-jh") ?? null);
 
@@ -74,6 +80,11 @@ test("Greenhouse: fills text, phone, dropdowns and the resume; leaves sponsorshi
   assert.equal(await mark(page, "#gender"), "voluntary");
   assert.equal(await val(page, "#question_3"), "", "a question only the user can answer stays empty");
   assert.equal(await page.evaluate(() => !!window.__submitted), false);
+  const text = await panel(page);
+  assert.match(text, /已填好 6 项，简历已上传。/);
+  assert.match(text, /还有 1 项要你处理：/);
+  assert.match(text, /需要你自己答/);
+  assert.doesNotMatch(text, /\b(?:filledN|tagNeed)\b/, "no message key shows instead of its text");
   await page.close();
 });
 
@@ -99,7 +110,7 @@ test("Ashby: fills system fields, a yes/no button and a long answer; leaves the 
   await page.close();
 });
 
-test("Lever: fills inputs by name and a radio question; reports a missing resume and the user's question", { skip }, async () => {
+test("Lever: fills inputs by name and a radio question; reports a missing resume and the user's question (in English)", { skip }, async () => {
   const { page, report } = await run("https://jobs.lever.co/acme/1a2b3c4d", "lever.html", {
     key: "lever:acme:1a2b3c4d",
     questions: [
@@ -111,7 +122,7 @@ test("Lever: fills inputs by name and a radio question; reports a missing resume
       { id: "cards[abc][field1]", label: "What is your visa status?", kind: "user" },
       { id: "nowhere", label: "A question this page does not have", kind: "auto", value: "x" },
     ],
-  });
+  }, "en");
   assert.equal(await val(page, '[name="name"]'), "Alex Sample");
   assert.equal(await val(page, '[name="urls[LinkedIn]"]'), "https://www.linkedin.com/in/example");
   assert.equal(await page.$eval('[name="cards[abc][field0]"][value="Yes"]', (e) => e.checked), true);
@@ -120,5 +131,10 @@ test("Lever: fills inputs by name and a radio question; reports a missing resume
   assert.equal(report.filled, 5);
   assert.equal(report.resume, false);
   assert.equal(await page.evaluate(() => !!window.__submitted), false);
+  const text = await panel(page);
+  assert.match(text, /Filled 5 fields\./);
+  assert.match(text, /2 left for you to handle:/);
+  assert.match(text, /Yours to answer/);
+  assert.doesNotMatch(text, /[\u4e00-\u9fff]/, "nothing in Chinese for an English browser");
   await page.close();
 });

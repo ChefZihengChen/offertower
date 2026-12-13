@@ -1,9 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "Open JobHunt · form filler",
+  "name": "__MSG_extName__",
+  "default_locale": "en",
   "short_name": "Open JobHunt",
-  "version": "0.2.0",
-  "description": "Fills Greenhouse, Ashby and Lever applications from the pack your local Open JobHunt app made. You check the form and click Submit yourself.",
+  "version": "0.3.0",
+  "description": "__MSG_extDescription__",
   "permissions": [
     "storage"
   ],
@@ -38,6 +39,16 @@
       ],
       "run_at": "document_idle",
       "all_frames": true
+    },
+    {
+      "matches": [
+        "https://*.myworkdayjobs.com/*"
+      ],
+      "js": [
+        "fill.js",
+        "workday.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "icons": {
@@ -51,5 +62,9 @@
       "16": "icons/16.png",
       "48": "icons/48.png"
     }
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": false
   }
 }

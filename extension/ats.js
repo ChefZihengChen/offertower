@@ -9,6 +9,9 @@
   const SUCCESS = /successfully submitted|application (?:has been |was )?(?:received|submitted)|thanks? (?:you )?for (?:applying|your application)|we(?:'ve| have) received your application|application submitted/i;
   // the "next one" link goes back to the Open JobHunt app on this computer, never anywhere else (nor javascript:)
   const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost):\d{2,5}\//;
+  // Words shown to the user: extension/_locales/<language>/messages.json, in the browser's own language (English when
+  // it is neither English nor Chinese). T("filledN", 3) -> "Filled 3 fields" / "已填好 3 项".
+  const T = (k, ...subs) => { try { return chrome.i18n.getMessage(k, subs.map(String)) || k; } catch (e) { return k; } };
   const send = (m) => new Promise((res) => { try { chrome.runtime.sendMessage(m, (r) => res(chrome.runtime.lastError ? null : r)); } catch (e) { res(null); } });
 
   const BOX = ".ashby-application-form-field-entry, [class*='fieldEntry'], .application-question, .field-wrapper, fieldset, li";
@@ -102,9 +105,9 @@
   if (pack.applied) { ui.done(true, pack.next_url); return; }
   if (urlSays() && SUCCESS.test(document.body.innerText)) { await succeeded("page"); return; }
 
-  if (!(await J.waitFor(A.ready, 12000, 250))) { ui.say("没在这一页找到申请表。如果表在另一页，打开后这里会接着填。"); return; }
+  if (!(await J.waitFor(A.ready, 12000, 250))) { ui.say(T("noForm")); return; }
   const t0 = Date.now();
-  ui.say("正在帮你填表…");
+  ui.say(T("filling"));
   await J.sleep(600);
 
   const qs = pack.questions || [];
@@ -231,6 +234,7 @@
     const hostEl = document.createElement("div");
     hostEl.style.cssText = "all:initial;position:fixed;top:16px;right:16px;z-index:2147483647;";
     const root = hostEl.attachShadow({ mode: "open" });
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
     root.innerHTML = `<style>
       .c{font:14px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI",sans-serif;color:#0f172a;background:#fff;width:320px;
          border:1px solid #cbd5e1;border-radius:12px;box-shadow:0 8px 30px rgba(15,23,42,.18);overflow:hidden}
@@ -243,14 +247,13 @@
       .t{font-size:12px;color:#64748b;flex:none} .f{font-size:12px;color:#475569;margin-top:6px}
       .ok{color:#047857;font-weight:600} a.n{display:inline-block;margin-top:8px;background:#1d4ed8;color:#fff;text-decoration:none;padding:7px 14px;border-radius:8px}
       .min .b{display:none}
-    </style><div class="c"><div class="h"><span>Open JobHunt</span><button title="收起">–</button></div><div class="b"><p class="m">正在准备…</p></div></div>`;
+    </style><div class="c"><div class="h"><span>Open JobHunt</span><button title="${esc(T("collapse"))}">–</button></div><div class="b"><p class="m">${esc(T("preparing"))}</p></div></div>`;
     document.documentElement.appendChild(hostEl);
     // pages that render the whole document (Greenhouse) can drop nodes they did not make: put it back
     setInterval(() => { if (!hostEl.isConnected) (document.body || document.documentElement).appendChild(hostEl); }, 800);
     const card = root.querySelector(".c"), body = root.querySelector(".b");
     root.querySelector(".h button").onclick = () => card.classList.toggle("min");
-    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-    const TAG = { need: ["r", "需要你自己答"], failed: ["r", "没填上，请手动填"], resume: ["r", "请手动上传简历"], voluntary: ["g", "自愿填写，由你决定"], voluntaryReq: ["g", "必填，怎么答由你决定"], consent: ["g", "条款，读后自己决定"] };
+    const TAG = { need: ["r", T("tagNeed")], failed: ["r", T("tagFailed")], resume: ["r", T("tagResume")], voluntary: ["g", T("tagVoluntary")], voluntaryReq: ["g", T("tagVoluntaryReq")], consent: ["g", T("tagConsent")] };
     return {
       say(t) { body.innerHTML = `<p class="m">${esc(t)}</p>`; },
       result(n, resume, items) {
@@ -258,10 +261,10 @@
         const order = ["resume", "need", "failed", "voluntaryReq", "consent", "voluntary"];
         items.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
         const red = items.filter((x) => TAG[x.kind][0] === "r").length;
-        body.innerHTML = `<p class="m"><b>已填好 ${n} 项</b>${resume ? "，简历已上传" : ""}。</p>`
-          + (items.length ? `<p class="m">${red ? `还有 <b>${red}</b> 项要你处理` : "剩下的由你决定"}：</p><ul>${items.map((x, i) =>
-            `<li data-i="${i}"><span class="d ${TAG[x.kind][0]}"></span><span class="l">${esc(x.q.label)}</span><span class="t">${TAG[x.kind][1]}</span></li>`).join("")}</ul>` : "")
-          + `<p class="f">检查一遍，然后点页面上的 Submit 提交。提交成功后，这里会自动记为「已申请」。</p>`;
+        body.innerHTML = `<p class="m"><b>${esc(T("filledN", n))}</b>${resume ? esc(T("resumeUploaded")) : ""}${esc(T("sentenceEnd"))}</p>`
+          + (items.length ? `<p class="m">${red ? esc(T("leftN", red)) : esc(T("leftYours"))}</p><ul>${items.map((x, i) =>
+            `<li data-i="${i}"><span class="d ${TAG[x.kind][0]}"></span><span class="l">${esc(x.q.label)}</span><span class="t">${esc(TAG[x.kind][1])}</span></li>`).join("")}</ul>` : "")
+          + `<p class="f">${esc(T("checkThenSubmit"))}</p>`;
         body.querySelectorAll("li").forEach((li) => li.onclick = () => {
           const x = items[Number(li.dataset.i)];
           if (x.box) { x.box.scrollIntoView({ behavior: "smooth", block: "center" }); const f = x.box.querySelector("input, textarea, select, button"); if (f) setTimeout(() => f.focus({ preventScroll: true }), 400); }
@@ -270,8 +273,8 @@
       done(ok, next) {
         card.classList.remove("min");
         body.innerHTML = ok
-          ? `<p class="m ok">✓ 已记为「已申请」</p>${LOCAL.test(String(next || "")) ? `<a class="n" href="${esc(next)}" target="${window.top === window ? "_self" : "_blank"}">下一份 →</a>` : ""}`
-          : `<p class="m">看起来已经提交了，但没能自动记录。回到 Open JobHunt 网页，在这份申请上勾「我已申请」。</p>`;
+          ? `<p class="m ok">${esc(T("recorded"))}</p>${LOCAL.test(String(next || "")) ? `<a class="n" href="${esc(next)}" target="${window.top === window ? "_self" : "_blank"}">${esc(T("nextOne"))}</a>` : ""}`
+          : `<p class="m">${esc(T("notRecorded"))}</p>`;
       },
     };
   }

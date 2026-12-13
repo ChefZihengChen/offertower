@@ -2,7 +2,7 @@
 // asks for it, and sends the result back to that app with the pack's token. Packs live in session storage: gone when
 // the browser closes. The app runs on this computer only, on any port: http://127.0.0.1:<port> or http://localhost:<port>.
 const TTL = 6 * 3600 * 1000;
-const ATS = /^https:\/\/(job-boards\.greenhouse\.io|boards\.greenhouse\.io|jobs\.ashbyhq\.com|jobs\.lever\.co)\//;
+const ATS = /^https:\/\/(job-boards\.greenhouse\.io|boards\.greenhouse\.io|jobs\.ashbyhq\.com|jobs\.lever\.co|[a-z0-9-]+\.wd\d+\.myworkdayjobs\.com)\//;
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost"]);
 const fromSite = (s) => {
   if (!s.url) return false;
