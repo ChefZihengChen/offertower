@@ -166,6 +166,8 @@ These are planned or in progress and are **not** in this version yet:
   data folder, so it never touches your data).
 - Skills are edited in `.agents/skills/` only. Then run `node tools/sync-skills.mjs` to copy them to
   `.claude/skills/`.
+- Before a pull request, also run `npm run typecheck`, `npm run lint` and `npm run privacy`; CI runs them too, and
+  [docs/privacy-checks.md](docs/privacy-checks.md) explains them.
 - To contribute, start with [CONTRIBUTING.md](CONTRIBUTING.md). Everyone taking part follows the
   [Code of Conduct](CODE_OF_CONDUCT.md).
 

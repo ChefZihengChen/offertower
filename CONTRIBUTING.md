@@ -68,10 +68,18 @@ expect those rules to apply, and keep them as they are in your pull request.
 ## Before you open a pull request
 
 ```bash
-npm test                    # unit tests and an end-to-end test (uses its own port and a temporary data folder)
-(cd web && npx eslint src)  # ESLint on the app source
+npm test            # unit tests and an end-to-end test (uses its own port and a temporary data folder)
+npm run typecheck   # TypeScript
+npm run lint        # ESLint
+npm run privacy     # scans for personal data, local paths and secrets
 ```
 
+CI runs the same checks on every pull request. [docs/privacy-checks.md](docs/privacy-checks.md) explains them, the
+private patterns file you can keep for your own details, and the optional pre-commit hook (`npm run hooks`).
+
+- Commit as `open-jobhunt <open-jobhunt@users.noreply.github.com>` (author and committer). The project publishes
+  no personal names or emails, and CI fails any commit with another identity; see
+  [docs/privacy-checks.md](docs/privacy-checks.md).
 - Keep a pull request to one change, and say how you checked it.
 - If you changed what the user sees, include a screenshot made with sample data only.
 - If you changed `oj.mjs`, the skills or the AI interface, say which AI tools (Claude Code, Codex, Antigravity) you
