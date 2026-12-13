@@ -13,6 +13,7 @@ import concurrent.futures as cf
 import gzip
 import json
 import os
+import re
 import time
 import urllib.error
 
@@ -49,9 +50,15 @@ def write_cache(b, entry):
     os.replace(tmp, f)
 
 
+SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+
+
 def fetch(ats, slug, etag=None):
     """-> (jobs or None when unchanged (304), etag). jobs: {id: {text, title, location, url, meta}}, every posting.
     A board that no longer exists (404) is an empty board."""
+    # a board name is one path segment of the hiring system's own API: nothing that could change the address
+    if not SLUG.fullmatch(str(slug)):
+        raise ValueError(f"bad board name {slug!r}")
     try:
         if ats == "greenhouse":
             data, etag = common.get_json(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true", 120, etag)

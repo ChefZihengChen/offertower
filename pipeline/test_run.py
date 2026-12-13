@@ -139,6 +139,15 @@ def test_board_entries_cache_only_what_matters():
     assert not boards.worth_keeping({"location": "Seattle, WA", "title": "Data Analyst", "text": "short"})
 
 
+def test_a_board_name_cannot_change_the_address():
+    # boards.json is data: a name with a slash, a query or another host is refused before anything is requested
+    for bad in ["../v1/x", "acme?x=1", "acme/jobs", "@evil.example.com", "", "a b", "#x"]:
+        try:
+            boards.fetch("greenhouse", bad)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted {bad!r}")
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
