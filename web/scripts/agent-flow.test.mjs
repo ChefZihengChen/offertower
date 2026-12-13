@@ -1,0 +1,206 @@
+// The whole first-use and tailoring path, played by a scripted "AI" that does what the skills say
+// (.agents/skills/oj-start and oj-tailor) with `node oj.mjs`, and no real model:
+//   doctor -> facts add (from a made-up old resume) -> profile set -> base resume -> the user wants a job ->
+//   tailored resume and answers -> the PDF prints.
+// At each hand-in the "AI" first tries a version with something made up, and the app must refuse it and keep nothing.
+// This is the floor that Claude Code, Codex and Antigravity all stand on, so a change that breaks it fails CI.
+// Its own server on a free port, data folder and build folder (.next-test-flow): nothing of the user's is touched.
+// Everyone and everything here is invented.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import * as R from "../src/lib/resume.ts";
+
+const WEB = path.join(import.meta.dirname, "..");
+const OJ = path.join(WEB, "..", "oj.mjs");
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), "oj-flow-"));
+const WORK = fs.mkdtempSync(path.join(os.tmpdir(), "oj-flow-ai-")); // the AI's .oj/ folder
+process.on("exit", () => { for (const d of [DATA, WORK]) fs.rmSync(d, { recursive: true, force: true }); });
+
+const freePort = () => new Promise((ok) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); });
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+let ENV = {};
+/** What the AI runs: node oj.mjs <args> --json. */
+function oj(...args) {
+  const r = spawnSync(process.execPath, [OJ, ...args, "--json"], { env: { ...process.env, OJ_DATA_DIR: DATA, ...ENV }, encoding: "utf8", timeout: 160_000 });
+  let out = null;
+  try { out = JSON.parse(r.stdout); } catch { /* not JSON */ }
+  return { code: r.status, out, text: r.stdout + r.stderr };
+}
+/** The AI writes its draft to a .json file, as the skills say. */
+const draft = (name, v) => { const f = path.join(WORK, name); fs.writeFileSync(f, JSON.stringify(v, null, 2)); return f; };
+async function get(url, init = {}) {
+  for (let i = 0; ; i++) {
+    try { return await fetch(url, init); } catch (e) { if (i >= 4) throw e; await sleep(1500); }
+  }
+}
+
+// The user's old resume, pasted to the AI.
+const OLD_RESUME = [
+  "Mei Tan",
+  "Lakeview University, M.S. in Business Analytics, expected May 2026",
+  "Data Analyst Intern, Northwind Foods, Chicago, Jun 2025 to Aug 2025",
+  "Built a Python script that cleaned 40,000 order records each week.",
+  "Made a Tableau dashboard for 3 store managers.",
+  "Skills: Python, SQL, Tableau, Excel",
+].join("\n");
+
+test("a scripted AI goes from an old resume to a checked, printable tailored resume", { timeout: 420_000 }, async (t) => {
+  const port = await freePort();
+  const base = `http://127.0.0.1:${port}`;
+  const server = spawn(process.execPath, [path.join(WEB, "node_modules", "next", "dist", "bin", "next"), "dev", "-H", "127.0.0.1", "--port", String(port)], {
+    cwd: WEB, env: { ...process.env, OJ_DATA_DIR: DATA, OJ_NEXT_DIST: ".next-test-flow", ANTHROPIC_API_KEY: "", PORT: String(port) },
+    stdio: process.env.OJ_TEST_LOG ? ["ignore", fs.openSync(process.env.OJ_TEST_LOG, "w"), fs.openSync(process.env.OJ_TEST_LOG, "a")] : "ignore",
+  });
+  t.after(() => server.kill("SIGTERM"));
+  for (let i = 0; i < 150; i++) {
+    if (await fetch(`${base}/privacy`).then((r) => r.ok, () => false)) break;
+    await sleep(1000);
+  }
+  ENV = { OJ_URL: base };
+  // what the user does on the web page (same-origin requests, as the page makes them)
+  const page = (p, init = {}) => get(`${base}${p}`, { ...init, headers: { origin: base, "content-type": "application/json", ...(init.headers ?? {}) } });
+
+  // oj-start 0: health check; it says to build facts first
+  let r = oj("doctor");
+  assert.equal(r.code, 0, r.text);
+  assert.equal(r.out.facts, 0);
+  assert.match(r.out.next.command, /facts add/);
+
+  // oj-start 2: facts from the old resume. The AI also slips in one it made up; the app drops it and keeps the rest.
+  const quote = (s) => { assert.ok(OLD_RESUME.includes(s), `test bug: not in the resume: ${s}`); return s; };
+  const facts = [
+    { kind: "education", org: "Lakeview University", role: "M.S. in Business Analytics", start: null, end: "2026-05",
+      statement: "M.S. in Business Analytics at Lakeview University, expected May 2026.", quote: quote("Lakeview University, M.S. in Business Analytics, expected May 2026"), numbers: [] },
+    { kind: "experience", org: "Northwind Foods", role: "Data Analyst Intern", start: "2025-06", end: "2025-08",
+      statement: "Data Analyst Intern at Northwind Foods in Chicago, Jun to Aug 2025.", quote: quote("Data Analyst Intern, Northwind Foods, Chicago, Jun 2025 to Aug 2025"), numbers: [] },
+    { kind: "accomplishment", org: "Northwind Foods", role: "Order data cleaning",
+      statement: "Built a Python script that cleaned 40,000 order records each week.", quote: quote("Built a Python script that cleaned 40,000 order records each week."), numbers: ["40,000"] },
+    { kind: "accomplishment", org: "Northwind Foods", role: "Store dashboard",
+      statement: "Made a Tableau dashboard for 3 store managers.", quote: quote("Made a Tableau dashboard for 3 store managers."), numbers: ["3"] },
+    { kind: "skill", statement: "Python, SQL, Tableau, Excel", quote: quote("Skills: Python, SQL, Tableau, Excel"), numbers: [] },
+  ];
+  const madeUp = { kind: "accomplishment", org: "Northwind Foods", role: "Team lead",
+    statement: "Led a team of 8 analysts.", quote: "Led a team of 8 analysts.", numbers: ["8"] };
+  r = oj("facts", "add", draft("facts.json", { source: OLD_RESUME, facts: [...facts, madeUp] }));
+  assert.ok(r.code === 0 || r.code === 2, r.text);
+  assert.ok((r.out.dropped ?? []).length >= 1, `the made-up fact is dropped: ${r.text}`);
+  r = oj("facts", "get");
+  assert.equal(r.code, 0, r.text);
+  assert.equal(r.out.facts.length, facts.length, r.text);
+  assert.ok(!JSON.stringify(r.out.facts).includes("team of 8"), "nothing of the made-up fact is kept");
+
+  // oj-start 3: the profile; the AI asks the user what is missing and hands in the answers
+  r = oj("profile", "get");
+  assert.equal(r.code, 0, r.text);
+  const allowed = r.out.allowed;
+  const pick = (list, re) => list.find((x) => re.test(x)) ?? list[0];
+  const profile = {
+    needs_sponsor: true,
+    visa_status: pick(allowed.visa_status, /f.?1|opt/i),
+    target_roles: [pick(allowed.target_roles, /data|analy/i)],
+    target_places: [pick(allowed.target_places, /^(MA|IL|anywhere)$/i)],
+    grad_date: "2026-05",
+    school: "Lakeview University", degree: "master", major: "Business Analytics",
+    resume_header: { name: "Mei Tan", email: "mei.tan@example.edu", phone: "(555) 010-0199", location: "Boston, MA" },
+  };
+  r = oj("profile", "set", draft("profile.json", profile));
+  assert.equal(r.code, 0, r.text);
+  r = oj("doctor");
+  assert.deepEqual(r.out.missing, [], r.text);
+  assert.match(r.out.next.command ?? "", /tasks/, "with facts and a profile, doctor points at the base resume task");
+
+  // oj-start 5: the base resume
+  r = oj("tasks");
+  const baseTask = r.out.tasks.find((x) => x.kind === "base");
+  assert.ok(baseTask, r.text);
+  r = oj("task", "get", String(baseTask.id));
+  assert.equal(r.code, 0, r.text);
+  const known = r.out.facts.map(({ id, kind, confirmed, ...content }) => ({ id, kind, section: content.org ?? null, source_turn: null, confirmed, content }));
+  assert.equal(known.length, facts.length);
+  const resume = R.plainResume(known);
+  assert.ok(resume.experience.some((g) => g.bullets.length), "the draft has bullets");
+
+  // first try: a draft that says more than the user did
+  const inflated = structuredClone(resume);
+  const g = inflated.experience.findIndex((x) => x.bullets.length);
+  inflated.experience[g].bullets[0].text += " Saved $1.2M a year.";
+  inflated.experience[g].title = "Senior Data Analyst";
+  r = oj("task", "submit", String(baseTask.id), draft("resume.json", { resume: inflated, gaps: [] }));
+  assert.equal(r.code, 2, r.text);
+  assert.equal(r.out.code, "check_failed");
+  assert.ok(r.out.issues.length >= 1, r.text);
+  assert.equal(oj("doctor").out.base_resume, null, "a refused draft is not kept");
+
+  // second try: the honest draft passes
+  r = oj("task", "submit", String(baseTask.id), draft("resume.json", { resume, gaps: [] }));
+  assert.equal(r.code, 0, r.text);
+  assert.equal(oj("doctor").out.base_resume?.mode, "agent");
+
+  // the user wants a job on the page and hands it to their AI
+  const html = await (await get(`${base}/search?q=analyst`)).text();
+  const job = html.match(/\/jobs\/(sample%3A[^"?&]+)"/);
+  assert.ok(job, "a sample job to want");
+  const want = await page("/api/cards", { method: "POST", body: JSON.stringify({ job_key: decodeURIComponent(job[1]) }) });
+  assert.equal(want.status, 200);
+  const { cardId } = await want.json();
+  const made = await page("/api/tasks", { method: "POST", body: JSON.stringify({ kind: "tailor", card_id: cardId }) });
+  assert.equal(made.status, 200);
+
+  // oj-tailor: find the task, read it, start from the base resume
+  r = oj("tasks");
+  const tailorTask = r.out.tasks.find((x) => x.kind === "tailor");
+  assert.ok(tailorTask, r.text);
+  r = oj("task", "get", String(tailorTask.id));
+  assert.equal(r.code, 0, r.text);
+  assert.ok(r.out.posting.length > 50 && r.out.job.company);
+  assert.ok(r.out.base_resume, "the tailor task offers the base resume as a start");
+  const tailored = structuredClone(resume);
+  const tf = Object.fromEntries(r.out.facts.map((f) => [f.statement, f.id]));
+  const script = tf["Built a Python script that cleaned 40,000 order records each week."];
+  const dash = tf["Made a Tableau dashboard for 3 store managers."];
+  assert.ok(script && dash, "the task lists the facts with their ids");
+  const honest = {
+    resume: tailored,
+    gaps: [],
+    why_company: { answer: "I want to keep turning messy order data into reports people use, like the Python script I built that cleaned 40,000 order records each week.", fact_ids: [script] },
+    why_role: { answer: "I built a Python script that cleaned 40,000 order records each week and a Tableau dashboard for 3 store managers.", fact_ids: [script, dash] },
+    answers: (r.out.questions ?? []).map((q) => ({ id: q.id, answer: "", fact_ids: [] })),
+  };
+  const spoilt = { ...honest, why_role: { answer: "I led a team of 8 analysts and cut costs by $2M.", fact_ids: [dash] } };
+
+  // first try: made-up answer; the page may still be preparing the job, so wait for it
+  for (let i = 0; i < 90; i++) {
+    r = oj("task", "submit", String(tailorTask.id), draft("result.json", spoilt));
+    if (r.out?.code !== "no_pack") break;
+    await sleep(1000);
+  }
+  assert.equal(r.code, 2, r.text);
+  assert.equal(r.out.code, "check_failed");
+  assert.ok(r.out.issues.some((i) => i.where === "why_role"), r.text);
+
+  // second try: honest; the app keeps it and points at the apply page
+  r = oj("task", "submit", String(tailorTask.id), draft("result.json", honest));
+  assert.equal(r.code, 0, r.text);
+  assert.equal(r.out.see, `/apply/${cardId}`);
+  const apply = await (await get(`${base}/apply/${cardId}`)).text();
+  assert.match(apply, /40,000 order records/);
+  assert.doesNotMatch(apply, /team of 8|\$2M/);
+
+  // the PDF prints
+  const pdf = await get(`${base}/api/cards/${cardId}/pdf`);
+  assert.equal(pdf.status, 200);
+  assert.match(pdf.headers.get("content-type") ?? "", /pdf/);
+  const bytes = Buffer.from(await pdf.arrayBuffer());
+  assert.equal(bytes.subarray(0, 5).toString(), "%PDF-");
+  assert.ok(bytes.length > 1000, "a real document, not an empty one");
+
+  // nothing is left waiting for the AI
+  r = oj("doctor");
+  assert.equal(r.out.tasks.length, 0, r.text);
+});

@@ -1,0 +1,97 @@
+# Checks every push to main and every pull request:
+#   test     - install, unit tests (web + tools), type check, lint;
+#              the browser extension tests in headless Chromium and the Python pipeline tests, when those folders exist
+#   privacy  - gitleaks (secrets in all history) + tools/privacy-scan.mjs (personal data, local files)
+# Optional repository secret OJ_PRIVACY_PATTERNS: your own names/places, one regex per line.
+# It is never printed; a hit only shows file and line.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PLAYWRIGHT_VERSION: 1.66.0
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install
+        # the root postinstall runs `npm install` in web/, which may rewrite the lockfile; use `npm ci` instead
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --prefix web --no-audit --no-fund
+      - name: Install Playwright and Chromium (for the extension tests)
+        # kept outside the repo so no lockfile changes; web/scripts find it through NODE_PATH
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund --no-save playwright@${PLAYWRIGHT_VERSION}
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+          echo "NODE_PATH=$RUNNER_TEMP/pw/node_modules" >> "$GITHUB_ENV"
+      - name: Unit tests
+        run: npm test
+      - name: Extension tests really ran in the browser
+        # they skip themselves when no browser is found; in CI that must not happen silently
+        run: |
+          shopt -s nullglob
+          files=(web/scripts/extension-*.test.mjs)
+          if [ ${#files[@]} -eq 0 ]; then echo "no extension tests on this branch"; exit 0; fi
+          node --test --test-reporter=tap "${files[@]}" | tee "$RUNNER_TEMP/ext.tap"
+          grep -q '^# skipped 0$' "$RUNNER_TEMP/ext.tap" || { echo "::error::extension tests were skipped (no browser?)"; exit 1; }
+      - uses: actions/setup-python@v6
+        if: hashFiles('pipeline/test_*.py') != ''
+        with:
+          python-version: "3.12"
+      - name: Pipeline tests (Python, standard library only, no network)
+        if: hashFiles('pipeline/test_*.py') != ''
+        run: for t in pipeline/test_*.py; do echo "== $t"; python "$t"; done
+      - name: Type check
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+
+  privacy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          # On a pull request, scan the branch itself, not GitHub's temporary merge commit
+          # (that commit is never published, and its author line is whoever opened the PR).
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Privacy scan (personal data, local files, commit identity)
+        env:
+          OJ_PRIVACY_PATTERNS: ${{ secrets.OJ_PRIVACY_PATTERNS }}
+          # every commit on the branch must be by this identity (or Dependabot / GitHub Actions)
+          OJ_REQUIRED_IDENTITY: "open-jobhunt <open-jobhunt@users.noreply.github.com>"
+        run: node tools/privacy-scan.mjs
+      - name: Install gitleaks
+        run: |
+          curl -sSfL -o /tmp/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  /tmp/gitleaks.tgz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+      - name: Secret scan (full history of this branch)
+        # only history reachable from the checked-out commit, not other branches of the repo
+        run: /tmp/gitleaks git --redact --no-banner --verbose --log-opts="--full-history HEAD" .

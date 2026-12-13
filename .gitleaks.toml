@@ -1,0 +1,9 @@
+# gitleaks settings: the default rules, plus fake values that tests use on purpose.
+# Keep each entry to one exact fake value; never allow a whole file or folder.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "fake secret written by web/scripts/agent.test.mjs to check that oj refuses to read it"
+regexTarget = "line"
+regexes = ['''"SECRET_KEY=abc123"''']

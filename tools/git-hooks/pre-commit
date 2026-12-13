@@ -1,0 +1,28 @@
+#!/bin/sh
+# Optional pre-commit hook: runs the privacy scan before every commit.
+# Install once per clone:   npm run hooks      (= git config core.hooksPath tools/git-hooks)
+# Remove:                   git config --unset core.hooksPath
+# Skip once (not advised):  git commit --no-verify
+#
+# If `git config oj.requiredIdentity "Name <email>"` is set in this clone, the hook also refuses to commit
+# under any other name/email, so a misconfigured identity never reaches a commit.
+root="$(git rev-parse --show-toplevel)" || exit 1
+cd "$root" || exit 1
+
+want="$(git config --get oj.requiredIdentity || true)"
+if [ -n "$want" ]; then
+  for kind in AUTHOR COMMITTER; do
+    who="$(git var GIT_${kind}_IDENT | sed 's/ [0-9]* [-+][0-9]*$//')"
+    if [ "$who" != "$want" ]; then
+      echo "pre-commit: the commit $kind would be \"$who\", not \"$want\"." >&2
+      echo "  set it with: git config user.name ... && git config user.email ..." >&2
+      exit 1
+    fi
+  done
+fi
+
+# the scan reads git's index, so files you just `git add`ed are included
+if ! node tools/privacy-scan.mjs; then
+  echo "pre-commit: privacy scan failed, commit stopped. Fix the lines above (or unstage the file)." >&2
+  exit 1
+fi
