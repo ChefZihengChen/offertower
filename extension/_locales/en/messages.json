@@ -61,5 +61,20 @@
   },
   "notRecorded": {
     "message": "It looks submitted, but it could not be recorded. In the Open JobHunt app, tick \"I applied\" on this application."
+  },
+  "wdBeta": {
+    "message": "Workday (experimental)"
+  },
+  "wdSteps": {
+    "message": "Sign in and choose Apply Manually yourself. Each step is filled when it opens; you click Next and Submit."
+  },
+  "optTitle": {
+    "message": "Open JobHunt settings"
+  },
+  "optWorkday": {
+    "message": "Experimental: fill the basic fields of Workday applications (name, email, phone, address, resume, school, degree, and the work authorization and sponsorship questions when your profile answers them)."
+  },
+  "optSaved": {
+    "message": "Saved."
   }
 }

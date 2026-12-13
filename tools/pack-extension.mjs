@@ -70,7 +70,7 @@ export function check(dir) {
   for (const [, key] of JSON.stringify(manifest).matchAll(/__MSG_(\w+)__/g)) if (!msgs[def]?.[key]) problems.push(`manifest uses ${key}, missing in ${def}`);
   const keys = Object.keys(msgs[def] ?? {}).sort().join(",");
   for (const l of langs) if (Object.keys(msgs[l]).sort().join(",") !== keys) problems.push(`_locales/${l} does not have the same messages as ${def}`);
-  for (const f of ["ats.js", "fill.js", "background.js", "site.js"]) {
+  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith(".js"))) {
     const src = fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), "utf8") : "";
     for (const [, key] of src.matchAll(/\bT\("(\w+)"/g)) if (!msgs[def]?.[key]) problems.push(`${f} uses ${key}, missing in ${def}`);
   }

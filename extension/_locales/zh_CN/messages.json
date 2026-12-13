@@ -61,5 +61,20 @@
   },
   "notRecorded": {
     "message": "看起来已经提交了，但没能自动记录。回到 Open JobHunt 网页，在这份申请上勾「我已申请」。"
+  },
+  "wdBeta": {
+    "message": "Workday（实验）"
+  },
+  "wdSteps": {
+    "message": "登录和选 Apply Manually 由你来。每一步打开时会自动填，Next 和 Submit 由你自己点。"
+  },
+  "optTitle": {
+    "message": "Open JobHunt 设置"
+  },
+  "optWorkday": {
+    "message": "实验：在 Workday 申请表上填基础字段（姓名、邮箱、电话、地址、简历、学校、学位；工作授权和担保两题只在你的档案里有明确答案时才填）。"
+  },
+  "optSaved": {
+    "message": "已保存。"
   }
 }
