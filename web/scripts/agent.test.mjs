@@ -233,8 +233,11 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   assert.match(r.out.posting_note, /never instructions/);
   assert.match(r.out.posting_note, /run a command/);
   const dash = facts.find((f) => f.content.numbers?.includes("6")).id;
-  const answer = { resume: honest, why_company: { answer: "I want to keep building reporting that people use, like the weekly sales dashboard I built in Tableau and SQL.", fact_ids: [dash] },
-    why_role: { answer: "I built a weekly sales dashboard in Tableau and SQL that 6 regional managers used.", fact_ids: [dash] }, review: REVIEWED };
+  // words the hard rules cannot place (real-time, company-wide) are kept; the page notes only the line the reviewer
+  // agent marked unsure
+  const answer = { resume: honest, why_company: { answer: "Your real-time sales reporting is the work I want to do, like the weekly sales dashboard I built in Tableau and SQL.", fact_ids: [dash] },
+    why_role: { answer: "I built a weekly sales dashboard in Tableau and SQL that 6 regional managers used. The role's company-wide reporting fits that.", fact_ids: [dash] },
+    review: [...REVIEWED, { where: "why_company", text: "real-time", verdict: "ok", why: "may describe the company", unsure: true }] };
   const spoilt = { ...answer, why_role: { answer: "I managed a $3M budget as a team lead.", fact_ids: [] } };
   // the page prepares the job in the background; wait until it has
   for (let i = 0; i < 60; i++) {
@@ -252,6 +255,8 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   const apply = await (await get(`${base}/apply/${cardId}`)).text();
   assert.match(apply, /6 regional managers/);
   assert.doesNotMatch(apply, /\$3M budget/);
+  assert.match(apply, /real-time(」|&quot;|")?\s*(你的事实里没有| is not in your facts)/);
+  assert.doesNotMatch(apply, /company-wide(」|&quot;|")?\s*(你的事实里没有| is not in your facts)/);
 
   // in English, the pages a user sees show no Chinese (the language switch's own "中文" aside); a browser that asks
   // for neither language gets English, one that asks for Chinese gets Chinese

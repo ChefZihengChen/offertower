@@ -196,6 +196,6 @@ if (import.meta.main) {
   for (const r of fp) console.log(`  FP [${r.kind}] ${r.what}: ${r.issues.join(" | ")}`);
   console.log(`fabrications: ${fake.length}, let through: ${fn.length} (${Math.round((100 * fn.length) / fake.length)}%)`);
   for (const r of fn) console.log(`  FN [${r.kind}] ${r.what}`);
-  console.log(`  of the caught, kept but shown to the user to look over (not refused): ${shown.length}`);
+  console.log(`  of the caught, kept with words flagged for the reviewer agent (not refused; the page notes them only where it was unsure): ${shown.length}`);
   for (const r of shown) console.log(`  SHOWN [${r.kind}] ${r.what}: ${r.flagged.join(", ")}`);
 }

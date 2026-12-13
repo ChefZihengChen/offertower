@@ -225,12 +225,10 @@ export async function formFor(userId: string, cardId: number, stored: Form | nul
 }
 
 /** For the extension: only answers that are settled. A question still waiting for the model, or left open, is the
- *  user's on the form; a draft that failed its check, or one with words for the user to look over, is never sent. */
+ *  user's on the form; a draft that failed its check is never sent. */
 export function forExtension(qs: Question[]) {
   return qs.map((x) => {
-    // an AI answer with words the user's facts do not have (hint "review") waits for the user on the page: never filled
-    // into an employer's form unseen
-    const y = x.kind === "ai" && (!x.value || x.hint?.code === "review") ? { ...x, kind: x.required ? "user" as const : "skip" as const } : x;
+    const y = x.kind === "ai" && !x.value ? { ...x, kind: x.required ? "user" as const : "skip" as const } : x;
     return { id: y.id, label: y.label, type: y.type, required: y.required, options: y.options.slice(0, 80), section: y.section, kind: y.kind,
       value: y.kind === "profile" || y.kind === "ai" ? y.value : "", source: y.source };
   });
@@ -247,10 +245,13 @@ export async function openQuestions(userId: string, cardId: number, stored: Form
 
 /** Answers written by the user's own AI, checked exactly like the model's (checkDrafts). Kept only when none says
  *  more than the facts; returns the checked drafts either way. */
-export async function agentDrafts(userId: string, cardId: number, stored: Form | null, answers: { id: string; answer: string; fact_ids?: number[] }[], save: boolean) {
+export async function agentDrafts(userId: string, cardId: number, stored: Form | null, answers: { id: string; answer: string; fact_ids?: number[] }[], save: boolean,
+                                  unsure?: Set<string>) {
   const x = stored ? await inputs(userId, cardId) : null;
   if (!stored || !x) return [] as Draft[];
-  const drafts = checkDrafts(classify(stored.questions.map(rawOf), x.known, x.ctx), answers, x.facts, { numbersIn: numbersClaimed, skillsIn, claims: answerClaims, asks: answerAsks, flags: answerFlags }, x.around);
+  const checked = checkDrafts(classify(stored.questions.map(rawOf), x.known, x.ctx), answers, x.facts, { numbersIn: numbersClaimed, skillsIn, claims: answerClaims, asks: answerAsks, flags: answerFlags }, x.around);
+  // words the hard rules cannot place are shown only where the user's reviewer agent was itself unsure (unsure given)
+  const drafts = unsure ? checked.map((d) => (d.flags?.length && !unsure.has(d.id) ? { ...d, flags: undefined } : d)) : checked;
   if (save && !drafts.some((d) => d.problem)) {
     await q(`insert into form_drafts (card_id, user_id, state, answers, error, started_at, done_at)
              values ($1, $2, 'done', $3::jsonb, null, now(), now())

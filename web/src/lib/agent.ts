@@ -167,8 +167,10 @@ rather than more. Never leave a line empty and never hand it to the user to writ
 (yes or no), a result or number the facts do not give (yes or no, or an estimate as a number), a skill the facts only \
 name as coursework (yes or no to listing it). Ask all of them in one message; write the line without the claim first, \
 and put the claim back only when the user says yes (add it to their facts with node oj.mjs facts add). Submit when every \
-line is "ok", with the review in the file: "review": [{ "where", "text", "verdict": "ok", "why", "rounds": 1 or 2, \
-"fallback": true when the safe version was used }].`;
+line is "ok", with the review in the file: "review": [{ "where" (why_company, why_role, answers.<question id>, or the \
+bullet's entry), "text", "verdict": "ok", "why", "rounds": 1 or 2, "fallback": true when the safe version was used, \
+"unsure": true when the reviewer cannot tell whether a word describes the company or the user }]. An unsure line is \
+still "ok" and is filled in as usual; the page only shows the user a light note on it.`;
 
 // The posting, the job's title and company, and the application's questions come from someone else's site. An AI that
 // reads them can also run commands, so the note names those too, not only the resume (security review 2026-12).
@@ -331,6 +333,10 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
   const c = await cardView(userId, t.card_id!);
   const j = c ? jobOf(c) : null;
   const around = [j?.company, j?.title, header.name, header.location].filter(Boolean).join(" ");
+  // the reviewer agent's own doubts: only these lines get the light note on the page (flags elsewhere were judged
+  // to be about the company or the job)
+  const unsure = new Set((Array.isArray(body.review) ? body.review as { where?: unknown; unsure?: unknown }[] : [])
+    .filter((x) => x && x.unsure === true && typeof x.where === "string").map((x) => String(x.where).replace(/^answers\./, "")));
   const short: Record<string, string> = {}, flagged: Record<string, string[]> = {};
   for (const key of ["why_company", "why_role"]) {
     const a = body[key] as { answer?: unknown; fact_ids?: unknown } | undefined;
@@ -341,22 +347,22 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
     if (problem) issues.push({ where: key, problem, ...(problem.ask ? { ask: true as const } : {}) });
     short[key] = text;
     const flags = answerFlagsOf(text, ids, facts, { numbersIn: numbersClaimed, skillsIn, flags: answerFlags });
-    if (flags.length) flagged[key] = flags;
+    if (flags.length && unsure.has(key)) flagged[key] = flags;
   }
   const given = Array.isArray(body.answers) ? (body.answers as { id: string; answer: string; fact_ids?: number[] }[])
     .filter((a) => a && typeof a.id === "string" && typeof a.answer === "string") : [];
-  const drafts = await agentDrafts(userId, t.card_id!, pack.form, given, false);
+  const drafts = await agentDrafts(userId, t.card_id!, pack.form, given, false, unsure);
   for (const d of drafts) if (d.problem) issues.push({ where: `answers.${d.id}`, problem: d.problem, ...(d.problem.ask ? { ask: true as const } : {}) });
   if (issues.length) return refuse(t, issues);
   const unreviewed = reviewProblem(body);
   if (unreviewed) return unreviewed;
   if (!(await claim(t.id))) return needs("task_closed", { message: `Task ${id} is already done.` });
   await commitEnglish(userId, eng.got);
-  await agentDrafts(userId, t.card_id!, pack.form, given, true);
+  await agentDrafts(userId, t.card_id!, pack.form, given, true, unsure);
   const note = { zh: "你的 AI 起草，已按你的事实检查。可以先改再复制。", en: "Drafted by your AI and checked against your facts. Edit before copying." };
-  // words the user looks over: in an answer they may describe the company, or wrongly the user
-  const look = (k: string) => (flagged[k] ? { zh: `${note.zh}其中「${flagged[k].join("」「")}」你的事实里没有：说的是公司就没问题，说的是你自己请改掉。`,
-    en: `${note.en} Your facts do not have "${flagged[k].join('", "')}": fine if it is about the company; if it is about you, change it.` } : note);
+  // the reviewer was unsure whether these words describe the company or the user: a light note, nothing to do
+  const look = (k: string) => (flagged[k] ? { zh: `${note.zh}「${flagged[k].join("」「")}」你的事实里没有，说的若是公司就不用管。`,
+    en: `${note.en} "${flagged[k].join('", "')}" is not in your facts: nothing to do if it is about the company.` } : note);
   const answers = pack.answers.map((a) => (short[a.key] ? { ...a, value: short[a.key], note: look(a.key) } : a));
   const keywords = Array.isArray(body.keywords) ? (body.keywords as { jd?: unknown; resume?: unknown }[])
     .filter((k) => typeof k?.jd === "string" && typeof k?.resume === "string").slice(0, 30) : [];
