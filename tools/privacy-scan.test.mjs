@@ -20,6 +20,11 @@ test("emails: real ones flagged, example/test/noreply ones allowed", () => {
   }
 });
 
+test("Dependabot's sign-off address is GitHub's own, not a person's", () => {
+  assert.deepEqual(rules(`Signed-off-by: dependabot[bot] <support${at}github.com>`), []);
+  assert.deepEqual(rules(`jane${at}github.com`), ["email"]);
+});
+
 test("phones: real flagged, 555 allowed, other numbers ignored", () => {
   assert.deepEqual(rules("call (617) 253-" + "1000"), ["phone"]);
   assert.deepEqual(rules("+1 617 253 " + "1000"), ["phone"]);

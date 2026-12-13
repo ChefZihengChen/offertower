@@ -18,7 +18,9 @@ import * as R from "../src/lib/resume.ts";
 const WEB = path.join(import.meta.dirname, "..");
 const OJ = path.join(WEB, "..", "oj.mjs");
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), "oj-flow-"));
-const WORK = fs.mkdtempSync(path.join(os.tmpdir(), "oj-flow-ai-")); // the AI's .oj/ folder
+// the AI's drafts go where the skills put them: in the project's .oj/ folder (oj.mjs reads nothing outside the project)
+fs.mkdirSync(path.join(WEB, "..", ".oj"), { recursive: true });
+const WORK = fs.mkdtempSync(path.join(WEB, "..", ".oj", "test-flow-"));
 process.on("exit", () => { for (const d of [DATA, WORK]) fs.rmSync(d, { recursive: true, force: true }); });
 
 const freePort = () => new Promise((ok) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); });

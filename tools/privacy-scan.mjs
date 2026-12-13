@@ -28,6 +28,8 @@ import { gunzipSync } from "node:zlib";
 // Fake values that are fine to publish.
 const SAFE_EMAIL_DOMAIN = /(^|\.)(example\.(com|org|net|edu)|local|test|invalid|localhost|users\.noreply\.github\.com)$/i;
 const SAFE_EMAIL_LOCAL = /^(noreply|no-reply)$/i;
+// GitHub's own address in the "Signed-off-by: dependabot[bot] <support@github.com>" line of every Dependabot commit
+const SAFE_EMAILS = new Set(["support@github.com"]);
 const SAFE_LINKEDIN = /^(example|sample|x|your-name|yourname|username|me)$/i;
 const SAFE_HOME = /^(user|username|you|yourname|your-name|name|me|runner|node|example|\$USER|<[^>]+>)$/i;
 
@@ -51,7 +53,7 @@ export const RULES = [
     re: /[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,}/g,
     check: (m) => {
       const [local, domain] = m[0].split("@");
-      return !SAFE_EMAIL_DOMAIN.test(domain) && !SAFE_EMAIL_LOCAL.test(local);
+      return !SAFE_EMAIL_DOMAIN.test(domain) && !SAFE_EMAIL_LOCAL.test(local) && !SAFE_EMAILS.has(m[0].toLowerCase());
     },
     why: "email address that is not an example/test/noreply one",
   },

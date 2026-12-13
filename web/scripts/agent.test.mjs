@@ -72,6 +72,31 @@ test("oj reads only a .json file, and never quotes a file it cannot read as JSON
   }
 });
 
+test("oj reads a .json file only from inside the project, and not through a link that leads out", () => {
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "oj-outside-"));
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), "oj-data-"));
+  const scratch = path.join(WEB, "..", ".oj");
+  fs.mkdirSync(scratch, { recursive: true });
+  const link = path.join(scratch, `link-${process.pid}.json`);
+  process.on("exit", () => { for (const d of [outside, data]) fs.rmSync(d, { recursive: true, force: true }); fs.rmSync(link, { force: true }); });
+  const cloud = path.join(outside, "credentials.json");   // like a cloud tool's credentials file: valid JSON
+  fs.writeFileSync(cloud, JSON.stringify({ private_note: "do not show" }));
+  fs.symlinkSync(cloud, link);
+  const env = { OJ_DATA_DIR: data, OJ_URL: "http://127.0.0.1:9" };
+  for (const file of [cloud, link]) {
+    const r = oj(["profile", "set", file], env);
+    assert.equal(r.code, 2, file);
+    assert.equal(r.out?.code, "bad_file");
+    assert.match(r.out.message, /outside this project/);
+    assert.doesNotMatch(r.text, /do not show/);
+  }
+  // a file inside the project is read (then the app, not running here, is the next thing missing)
+  const ok = path.join(scratch, `ok-${process.pid}.json`);
+  fs.writeFileSync(ok, "{}");
+  process.on("exit", () => fs.rmSync(ok, { force: true }));
+  assert.equal(oj(["profile", "set", ok], env).out?.code, "web_not_running");
+});
+
 test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
