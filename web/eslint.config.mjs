@@ -13,7 +13,7 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     // Build output of the tests (npm test writes it).
-    ".next-test/**",
+    ".next-test*/**",
   ]),
 ]);
 
