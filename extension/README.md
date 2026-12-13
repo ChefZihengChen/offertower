@@ -8,10 +8,11 @@ the pack's answers typed in, and the questions only you can answer marked in red
 支持 Greenhouse、Ashby、Lever 三家招聘系统，只支持电脑上的 Chrome（Edge 等同内核浏览器大概率也行，没测过）。SmartRecruiters 的申请表不支持。
 Greenhouse, Ashby and Lever; desktop Chrome. SmartRecruiters forms are not filled.
 
-**Workday（实验，默认关）**：在 `chrome://extensions` → Open JobHunt → 详细信息 → 扩展程序选项里打开。打开后，在 Workday 申请表上，每一步出现时自动填基础字段：My Information（姓名、邮箱、电话、地址第一行、城市、邮编），My Experience（简历文件、学校、学位），Application Questions 里的"是否有工作授权""是否需要担保"两题只在你档案里有明确的"是/否"时才填，否则标红留给你。登录、选 Apply Manually、点 Next 和 Submit 都由你自己来；已经有内容的格子不覆盖。**还差一步**：网页目前还不会把 Workday 岗位的申请包（`profile` 那一块）交给插件，所以真实使用要等网页这边接上。
+**Workday（实验，默认关）**：在 `chrome://extensions` → Open JobHunt → 详细信息 → 扩展程序选项里打开。打开后，在 Workday 申请表上，每一步出现时自动填基础字段：My Information（姓名、邮箱、电话、地址第一行、城市、邮编），My Experience（简历文件、学校、学位），Application Questions 里的"是否有工作授权""是否需要担保"两题只在你档案里有明确的"是/否"时才填，否则标红留给你。登录、选 Apply Manually、点 Next 和 Submit 都由你自己来；已经有内容的格子不覆盖。申请包由网页的申请页交过来：Workday 岗位的包里没有题目，只有你的基础资料（`web/src/lib/workday-pack.ts`），街道地址和邮编网页里没存，所以不填。
 Workday (experimental, off by default; turn it on in the extension's options): fills the basic fields of each step
 as it opens, and the two work-authorization questions only with the profile's own Yes or No. You sign in and click
-Next and Submit. Not yet end to end: the app does not hand over a pack for Workday jobs yet.
+Next and Submit. The apply page hands over a pack with no questions, only the basic data
+(`web/src/lib/workday-pack.ts`); street address and postal code are not kept by the app, so they stay empty.
 
 ## 安装（约 1 分钟）/ Install
 

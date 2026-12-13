@@ -15,34 +15,69 @@ import zlib from "node:zlib";
 
 export const BATCH = 500;
 
+/** A line longer than this is not a job (the pipeline caps a posting at 16,000 characters): it is skipped. */
+export const MAX_LINE = 2_000_000;
+
 /**
  * Each JSON object of a gzipped JSON Lines file, read as a stream. Lines end at "\n" only: node:readline would also
  * break at U+2028 / U+2029, which JSON writers leave unescaped inside strings (job postings have them).
+ * A line that is not JSON, or longer than MAX_LINE, goes to onBad({ line, reason }) and reading goes on; without
+ * onBad it stops the read. A byte order mark at the start is ignored; bytes that are not UTF-8 become U+FFFD. A file
+ * that is not gzip, or that ends half way (a copy cut short), stops the read with a sentence that says so.
  */
-export async function* streamJsonl(file) {
+export async function* streamJsonl(file, { onBad = null } = {}) {
   const input = fs.createReadStream(file).pipe(zlib.createGunzip());
   input.setEncoding("utf8");
-  let rest = "", n = 0;
+  let rest = "", n = 0, dropping = false;
+  const bad = (reason) => {
+    if (!onBad) throw new Error(`line ${n} of ${path.basename(file)} ${reason === "too_large" ? "is too long to be a job" : "is not JSON"}`);
+    onBad({ line: n, reason });
+  };
   const parse = (line) => {
     n++;
+    if (n === 1 && line.charCodeAt(0) === 0xfeff) line = line.slice(1);
     if (!line.trim()) return undefined;
+    if (line.length > MAX_LINE) return void bad("too_large");
     try {
       return JSON.parse(line);
     } catch {
-      throw new Error(`line ${n} of ${path.basename(file)} is not JSON`);
+      return void bad("not_json");
     }
   };
-  for await (const chunk of input) {
-    rest += chunk;
-    let i;
-    while ((i = rest.indexOf("\n")) >= 0) {
-      const v = parse(rest.slice(0, i));
-      rest = rest.slice(i + 1);
-      if (v !== undefined) yield v;
+  try {
+    for await (const chunk of input) {
+      rest += chunk;
+      let i;
+      while ((i = rest.indexOf("\n")) >= 0) {
+        if (dropping) { dropping = false; rest = rest.slice(i + 1); continue; }   // the end of a line already skipped
+        const v = parse(rest.slice(0, i));
+        rest = rest.slice(i + 1);
+        if (v !== undefined) yield v;
+      }
+      // a line with no end in sight is not kept in memory: it is skipped, up to its end
+      if (!dropping && rest.length > MAX_LINE) { n++; bad("too_large"); dropping = true; rest = ""; }
+      else if (dropping) rest = "";
     }
+  } catch (e) {
+    const code = e && e.code;
+    if (code === "Z_DATA_ERROR") throw new Error(`${path.basename(file)} is not a gzip file (or is damaged)`);
+    if (code === "Z_BUF_ERROR" || /unexpected end of file/i.test(String(e && e.message))) {
+      throw new Error(`${path.basename(file)} ends half way (the file was cut short): run python3 pipeline/run.py again`);
+    }
+    throw e;
   }
-  const v = parse(rest);
-  if (v !== undefined) yield v;
+  if (!dropping) {
+    const v = parse(rest);
+    if (v !== undefined) yield v;
+  }
+}
+
+/** Postgres text cannot hold U+0000: it is taken out of every string, wherever it sits in the row. */
+export function noNul(v) {
+  if (typeof v === "string") return v.includes("\u0000") ? v.replaceAll("\u0000", "") : v;
+  if (Array.isArray(v)) return v.map(noNul);
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, noNul(x)]));
+  return v;
 }
 
 /**
@@ -103,7 +138,9 @@ const lastByKey = (rows, key) => [...new Map(rows.map((r) => [r[key], r])).value
  * Returns { imported, updated, closed, skipped, employers, samples_removed }.
  */
 export async function importJobs(db, { jobs: jobsFile, employers: employersFile }, { sampleDir = null } = {}) {
-  const out = { imported: 0, updated: 0, closed: 0, skipped: 0, employers: 0, samples_removed: 0 };
+  const out = { imported: 0, updated: 0, closed: 0, skipped: 0, employers: 0, samples_removed: 0, bad_lines: 0, bad_examples: [] };
+  // a damaged line is skipped and counted; the first few are named so the user can look
+  const onBad = ({ line, reason }) => { out.bad_lines++; if (out.bad_examples.length < 5) out.bad_examples.push({ line, reason }); };
   // employers first: jobs point at them
   if (employersFile) {
     const have = await columns(db, "employers");
@@ -118,9 +155,9 @@ export async function importJobs(db, { jobs: jobsFile, employers: employersFile 
       await upsert(db, "employer_aliases", "alias", aliases, aliasCols);
       batch = [];
     };
-    for await (const e of streamJsonl(employersFile)) {
+    for await (const e of streamJsonl(employersFile, { onBad })) {
       if (typeof e?.employer_id !== "string" || !e.employer_id || typeof e.display_name !== "string") continue;
-      batch.push(e);
+      batch.push(noNul(e));
       if (batch.length >= BATCH) await flush();
     }
     if (batch.length) await flush();
@@ -142,7 +179,8 @@ export async function importJobs(db, { jobs: jobsFile, employers: employersFile 
     out.closed += keep.filter((j) => j.status === "closed").length;
     batch = [];
   };
-  for await (const j of streamJsonl(jobsFile)) {
+  for await (const raw of streamJsonl(jobsFile, { onBad })) {
+    const j = noNul(raw);
     const ok = typeof j?.job_key === "string" && j.job_key && typeof j.group_key === "string" && j.group_key
       && typeof j.company === "string" && typeof j.title === "string" && typeof j.url === "string" && typeof j.ats === "string"
       && typeof j.first_seen === "string";
