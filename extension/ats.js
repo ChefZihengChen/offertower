@@ -179,7 +179,11 @@
     if (!c || !phone || !phone.value || (phone.value.trim().startsWith("+") && !phone.value.trim().startsWith("+1"))) return;
     const ctl = c.closest("[class*='control']");
     if (ctl && ctl.querySelector("[class*='single-value']")) return;
+    const box = document.getElementById("phone");
+    const before = box ? box.value : "";
     await J.pickCombo(c, "United States");
+    // picking the country can clear the number in the phone box: put it back
+    if (box && before && !box.value) await J.setText(box, phone.value);
   }
 
   // agreements the form's questions did not list (Ashby's text-message consent): the user's to decide

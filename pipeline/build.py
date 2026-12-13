@@ -3,7 +3,8 @@
 One row per distinct job (group): the board fields, the JD text (tailoring reads it), the parsed fields and the
 sponsorship status. The parsed fields come from an AI parse when there is one (parse_source "claude", run.py --ai);
 otherwise from the rules in rough.py (parse_source "rules"), and the sponsorship stance is read from the JD by rules.
-keep() leaves out talent pools, gigs and jobs placed only outside the US, once an AI parse has said so.
+keep() leaves out talent pools, gigs and jobs placed only outside the US, once an AI parse has said so; a job read
+only by the rules is judged on its title and board location (rules_keep).
 """
 import datetime
 import re
@@ -200,8 +201,9 @@ def names_us(board, abroad=frozenset()):
 
 def keep(r):
     """Does this job belong in the product? Talent pools, general applications and gigs stay out, and so does a job
-    whose every location is outside the US. A job not parsed yet stays in, and so does one with a US place, a
-    remote job that names no country, and a job whose place is unknown.
+    whose every location is outside the US. A job not parsed by AI is judged by rules_keep on its title and board
+    location; a parsed one with a US place stays in, and so does a remote job that names no country, and a job
+    whose place is unknown.
 
     The places are the ones the parse read from the posting (parsed.locations, each with a country; "unclear" names
     nothing). Until 12/11 the rule was "is_us_job false, unless the board gives a state or the pay is in dollars",
@@ -213,7 +215,7 @@ def keep(r):
         parse answered is_us_job true, though the only place named is abroad."""
     p = r.get("parsed")
     if not p:
-        return True
+        return rules_keep(r.get("title"), r.get("board_location"))
     # a talent pool is dropped only when its title says so too: a real job read as a pool must not disappear
     if p.get("posting_type") == "gig" or (p.get("posting_type") == "talent_pool" and POOL_TITLE.search(r["title"] or "")):
         return False
@@ -234,3 +236,62 @@ def keep(r):
         return only_us or (usd and not common.ELSEWHERE.search(scope) and not REGION.search(scope))
     return True
 
+
+
+# ---------------------------------------------------------------- jobs read only by the rules
+
+# Countries and regions outside the US, as words. common.ELSEWHERE has the ones that decide what is cached; these add
+# the ones seen in jobs that got through it (Central and South America, Eastern Europe, Africa, Asian cities).
+ABROAD_PLACES = re.compile(
+    r"\b(?:" + common.ELSEWHERE.pattern[len(r"\b(?:"):-len(r")\b")] + r"|guatemala|el salvador|honduras|nicaragua|panama|"
+    r"dominican republic|ecuador|peru|bolivia|paraguay|uruguay|venezuela|bogota|bogotá|medellin|medellín|"
+    r"sao paulo|são paulo|buenos aires|santiago|lima|montevideo|cdmx|mexico city|guadalajara|monterrey|"
+    r"czech|czechia|prague|hungary|budapest|bucharest|bulgaria|sofia|croatia|lithuania|vilnius|latvia|riga|estonia|"
+    r"tallinn|belgium|brussels|luxembourg|scotland|edinburgh|wales|cork|belfast|munich|hamburg|frankfurt|madrid|"
+    r"barcelona|lisbon|milan|rome|zurich|geneva|stockholm|copenhagen|oslo|helsinki|vienna|warsaw|krakow|kraków|"
+    r"wroclaw|wrocław|katowice|kyiv|kiev|lviv|belgrade|athens|istanbul|tel aviv|tbilisi|armenia|yerevan|"
+    r"egypt|cairo|nigeria|lagos|kenya|nairobi|south africa|cape town|johannesburg|ghana|morocco|saudi|riyadh|"
+    r"qatar|doha|abu dhabi|bahrain|manila|cebu|jakarta|kuala lumpur|bangkok|ho chi minh|hanoi|shanghai|beijing|"
+    r"shenzhen|taipei|osaka|melbourne|brisbane|perth|auckland|gurgaon|gurugram|noida|calgary|edmonton|ottawa|"
+    r"winnipeg|waterloo|mississauga|halifax|alberta|nova scotia|manitoba|saskatchewan|apac|asia|africa|"
+    r"latin america|central america|south america|caribbean|middle east|nordics|dach|benelux)\b")
+# Places abroad that are also US towns with jobs in them: abroad only when no US state code comes with them
+# ("Dublin, CA" and "Vancouver, WA" are in the US, "Dublin" and "Vancouver, BC" are not).
+TWIN_TOWNS = {"vancouver", "london", "dublin", "athens", "waterloo", "cambridge", "manchester", "birmingham", "lima"}
+# Places in the US whose names hold a place abroad.
+US_NAMES = re.compile(r"\bnew mexico\b|\bnew london\b|\bnew england\b|\bpuerto rico\b")
+STRONG_US = re.compile(r"(?<![a-z])(?:united states|usa|u\.s\.a?\.?|us)(?![a-z])")
+PART_SPLIT = re.compile(r"\s*(?:;|\||/|\bor\b|\band\b|&|\u2022|\n)\s*", re.I)
+
+
+def place_of(part):
+    """One place from a board location or a title -> 'us_strong' (a state code, United States, USA, US), 'us' (a US
+    city or region name), 'abroad' (a country, region or city elsewhere) or '' (remote, hybrid, nothing)."""
+    low = (part or "").lower()
+    if STRONG_US.search(low):
+        return "us_strong"
+    abroad = {m.group(0) for m in ABROAD_PLACES.finditer(US_NAMES.sub(" ", low))}
+    has_state = bool(common.states_in(part or "")) or bool(US_NAMES.search(low))
+    if abroad and not (has_state and abroad <= TWIN_TOWNS):
+        return "abroad"
+    if has_state:
+        return "us_strong"
+    if US_WORD.search(" " + low + " "):
+        return "us"
+    return ""
+
+
+def rules_keep(title, board):
+    """Does a job no AI has read belong in the product? Decided on the title and the board location only:
+      - a title naming a place abroad ("Software Engineer - Costa Rica", "Account Executive, LATAM") is out, unless
+        the title names the US too, or the board names a US state or the United States;
+      - a board location naming only places abroad ("San José, Costa Rica", "Remote - Canada", "Barcelona; Remote")
+        is out: each part is judged alone, so "San Jose" next to "Costa Rica" is not California;
+      - everything else stays (a US place, or only "Remote" / nothing)."""
+    parts = [place_of(x) for x in PART_SPLIT.split(board or "") if x.strip()]
+    title_place = place_of(title)
+    if title_place == "abroad" and "us_strong" not in parts:
+        return False
+    if any(x in ("us", "us_strong") for x in parts) or title_place in ("us", "us_strong"):
+        return True
+    return "abroad" not in parts

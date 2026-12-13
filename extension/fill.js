@@ -33,13 +33,25 @@
   const press = (el) => ["pointerdown", "mousedown", "pointerup", "mouseup", "click"].forEach((t) =>
     el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })));
 
+  // A phone field often rewrites what it is given: Greenhouse's phone box turns "555-123-4567" into "(555) 123-4567",
+  // and drops or adds the "+1" its country dropdown already says. Phone numbers are compared by their digits, the
+  // country code 1 aside, so a number the page only reformatted is not reported as "not filled".
+  const isPhone = (el) => !!el && (el.type === "tel" || /phone|mobile/i.test(`${el.id || ""} ${el.name || ""} ${el.getAttribute ? el.getAttribute("autocomplete") || "" : ""}`));
+  const phoneDigits = (s) => { const d = String(s == null ? "" : s).replace(/\D/g, ""); return d.length === 11 && d[0] === "1" ? d.slice(1) : d; };
+  function sameValue(el, got, want) {
+    if (norm(got) === norm(want)) return true;
+    if (!isPhone(el)) return false;
+    const a = phoneDigits(got), b = phoneDigits(want);
+    return a.length >= 7 && (a === b || (b.length > a.length && b.endsWith(a) && a.length >= 10) || (a.length > b.length && a.endsWith(b) && b.length >= 10));
+  }
+
   async function setText(el, v) {
     el.focus();
     setNative(el, v);
     fire(el, "input", "change");
     el.blur();
-    await sleep(30);
-    return norm(el.value) === norm(v);
+    // the phone box formats on the next tick or two: wait for it to settle before reading the value back
+    return !!(await waitFor(() => sameValue(el, el.value, v), isPhone(el) ? 800 : 30, 40));
   }
 
   function setSelect(sel, want) {
@@ -143,5 +155,5 @@
     return false;
   }
 
-  Object.assign(J, { norm, sleep, waitFor, visible, best, setNative, setText, setSelect, choose, chooseMany, pickCombo, pickLocation, attachFile, fillBox, press });
+  Object.assign(J, { norm, sameValue, phoneDigits, isPhone, sleep, waitFor, visible, best, setNative, setText, setSelect, choose, chooseMany, pickCombo, pickLocation, attachFile, fillBox, press });
 })();

@@ -101,6 +101,26 @@ def test_product_titles():
     assert build.POOL_TITLE.search("Research, General Agents") is None
 
 
+def test_rules_keep_leaves_out_jobs_abroad():
+    """A job read only by the rules (no --ai) is judged on its title and board location."""
+    out = [("Software Engineer - Costa Rica", "Remote"), ("Software Engineer", "San José, Costa Rica"),
+           ("Engineer", "Heredia, Costa Rica / Remote"), ("Data Analyst", "Dublin, Ireland"), ("Analyst", "Toronto, CA"),
+           ("Data Analyst", "Vancouver, BC"), ("Analyst", "Barcelona; Remote"), ("Engineer", "Guatemala City"),
+           ("Engineer", "Manila, Philippines; Remote"), ("Engineer", "Tel Aviv - IL"), ("Engineer", "Berlin, DE"),
+           ("Analyst", "Tbilisi, Georgia"), ("Spanish Bilingual Rep - Mexico", "Remote"),
+           ("Account Executive, LATAM", "Remote"), ("Engineer", "Lausanne, Switzerland")]
+    keep = [("Software Engineer", "San Jose, CA"), ("Data Analyst", "Dublin, CA"), ("Data Analyst", "Vancouver, WA"),
+            ("Analyst", "Remote - US or Canada"), ("Analyst", "Remote"), ("Analyst", ""), ("Analyst", "Albuquerque, New Mexico"),
+            ("Engineer", "San Juan, Puerto Rico"), ("Analyst (US)", "Remote"), ("Campus Recruiter", "Remote"),
+            ("Analyst", "New York City; London"), ("Analyst", "Atlanta, Georgia"), ("Analyst", "Indianapolis, Indiana"),
+            ("Bilingual Spanish Support", "Austin, TX"), ("Product Manager, India Growth", "San Francisco, CA"),
+            ("Engineer", "Remote, United States"), ("Analyst", "Lima, OH")]
+    for title, loc in out:
+        assert not build.keep({"parsed": None, "title": title, "board_location": loc}), (title, loc)
+    for title, loc in keep:
+        assert build.keep({"parsed": None, "title": title, "board_location": loc}), (title, loc)
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
