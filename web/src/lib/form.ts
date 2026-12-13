@@ -531,7 +531,9 @@ export function applyModel(qs: Question[], answers: { id: string; answer: string
 export type Draft = { id: string; answer: string; fact_ids: number[]; problem?: { zh: string; en: string } };
 /** Helpers the check borrows (lib/resume.ts numbersIn, lib/vocab.ts skillsIn), passed in so this file imports
  *  nothing. english: the English rendering of a fact written in Chinese, when lib/resume.ts offers one. */
-export type CheckTools = { numbersIn: (s: string) => string[]; skillsIn?: (s: string) => string[]; english?: (f: CheckFact) => string };
+export type CheckTools = { numbersIn: (s: string) => string[]; skillsIn?: (s: string) => string[]; english?: (f: CheckFact) => string;
+  /** leadership verbs and honours the answer claims that the cited text does not (lib/resume.ts answerClaims) */
+  claims?: (answer: string, citedText: string) => string[] };
 type CheckFact = FactLike & { id: number };
 
 /** A stray closing mark the model sometimes leaves after the last sentence (QA P2: answers ending in "}" or "»"). */
@@ -550,6 +552,15 @@ const PLAIN = new Set(("i i'm i've i'd i'll my me we our the a an in on at as it
   "through across into over under between within without about above below more most less least very much many some any all other another such only just even still than too " +
   "january february march april june july august september october november december monday tuesday wednesday thursday friday saturday sunday " +
   "us u.s usa united states america american english").split(" "));
+
+// a frequency the answer gives is the user's when the cited facts give it in other words ("weekly" for "each week")
+const FREQ = "\\b(daily|weekly|monthly|quarterly|yearly|annually|regularly|routinely)\\b|\\b(every|each|per|a|once a|twice a) (day|week|month|quarter|year)\\b";
+const SAID_AS: Record<string, RegExp> = {
+  daily: /\bdaily\b|\b(every|each|per|a) day\b/, "every day": /\bdaily\b|\b(every|each|per|a) day\b/,
+  weekly: /\bweekly\b|\b(every|each|per|a|once a) week\b/,
+  regularly: new RegExp(FREQ), routinely: new RegExp(FREQ),
+};
+const degreeSaid = (w: string, cited: string) => cited.includes(w) || !!SAID_AS[w]?.test(cited);
 
 function factWords(f: CheckFact, tools: CheckTools) {
   return [f.content.statement, f.content.quote, f.content.org, f.content.role, ...(f.content.numbers ?? []), f.content.start, f.content.end, tools.english?.(f)].filter(Boolean).join(" ");
@@ -583,8 +594,10 @@ export function answerProblem(answer: string, factIds: number[], facts: CheckFac
   }
   const missing = [...names].filter((n) => !all.includes(lc(n)));
   if (missing.length) return { zh: `「${missing.join("」「")}」在你的事实里找不到`, en: `Not in your facts: ${missing.join(", ")}` };
-  const strong = [...new Set((answer.match(DEGREE_WORDS) ?? []).map(lc))].filter((w) => !lc(citedText).includes(w));
+  const strong = [...new Set((answer.match(DEGREE_WORDS) ?? []).map(lc))].filter((w) => !degreeSaid(w, lc(citedText)));
   if (strong.length) return { zh: `「${strong.join("」「")}」这样的说法在引用的事实里找不到`, en: `The cited facts do not say: ${strong.join(", ")}` };
+  const claims = tools.claims?.(answer, citedText) ?? [];
+  if (claims.length) return { zh: `「${claims.join("」「")}」在引用的事实里找不到`, en: `The cited facts do not say: ${claims.join(", ")}` };
   return null;
 }
 

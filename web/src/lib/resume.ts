@@ -97,6 +97,32 @@ export function numbersIn(s: string) {
   return (s.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((n) => n.replace(/,/g, "")).filter(Boolean);
 }
 
+// English number words a rewrite may use for a number the user wrote in digits ("three store managers"), and that a
+// made-up number may hide behind ("thirty store managers"). "one" is left out: it is mostly a pronoun.
+const EN_SMALL: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+  thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50,
+  sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const EN_SCALE: Record<string, number> = { hundred: 100, thousand: 1e3, million: 1e6, billion: 1e9 };
+const SUFFIX: Record<string, number> = { k: 1e3, m: 1e6, b: 1e9, bn: 1e9 };
+/** Every number a line of the resume or an answer claims, as the user's numbers are kept: digits ("40,000" is 40000),
+ *  a K/M/B suffix spelled out ("40K" is 40000, "$1.2M" is 1200000) and English number words ("forty thousand"). */
+export function numbersClaimed(s: string): string[] {
+  const t = s ?? "";
+  const out: string[] = [];
+  const rest = t.replace(/(\d[\d,]*(?:\.\d+)?)\s?(k|m|bn|b)\b/gi, (_, n: string, u: string) => { out.push(plain(Number(n.replace(/,/g, "")) * SUFFIX[u.toLowerCase()])); return " "; });
+  out.push(...numbersIn(rest));
+  for (const m of rest.toLowerCase().matchAll(/\b(?:(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion)(?:[\s-]+|\b))+/g)) {
+    let total = 0, part = 0;
+    for (const w of m[0].trim().split(/[\s-]+/)) {
+      if (w in EN_SMALL) part += EN_SMALL[w];
+      else if (w === "hundred") part = (part || 1) * 100;
+      else { total += (part || 1) * EN_SCALE[w]; part = 0; }
+    }
+    out.push(plain(total + part));
+  }
+  return out;
+}
+
 const lc = (s: string | null | undefined) => (s ?? "").toLowerCase();
 /** Lower case, accents and curly quotes flattened: the form both sides of every comparison take. */
 const norm = (s: string | null | undefined) => lc(s).normalize("NFKD").replace(/\p{M}/gu, "").replace(/[‘’]/g, "'");
@@ -131,7 +157,7 @@ const plain = (n: number) => String(Number(n.toFixed(4)));
 /** Every number the user's own words hold, in the forms a resume may print it. */
 export function numbersSaid(s: string | null | undefined): string[] {
   const t = s ?? "";
-  const out = numbersIn(t);
+  const out = [...numbersIn(t), ...numbersClaimed(t)];
   const big = (v: number) => { out.push(plain(v)); if (v >= 1000) out.push(plain(v / 1000)); if (v >= 1e6) out.push(plain(v / 1e6)); };
   for (const m of t.matchAll(/(\d[\d,]*(?:\.\d+)?)\s*([万亿])/g)) big(Number(m[1].replace(/,/g, "")) * (m[2] === "万" ? 1e4 : 1e8));
   for (const m of t.matchAll(/[零〇一二两三四五六七八九十百千万亿]+/g)) { const v = cnValue(m[0]); if (v >= 1e4) big(v); else out.push(plain(v)); }
@@ -421,6 +447,12 @@ function unbackedClaims(said: string, text: string, lists: [RegExp, RegExp][][])
   return lists.flat().filter(([claim, proof]) => claim.test(s) && !proof.test(text)).map(([claim]) => claim.exec(s)![0].trim());
 }
 
+/** Leadership verbs and honours a written answer claims that the cited facts do not make (the same lists a resume
+ *  line is checked with). */
+export function answerClaims(answer: string, citedText: string): string[] {
+  return unbackedClaims(answer, norm(citedText), [VERBS, HONOURS, HONOURS_EDU.slice(0, 2)]);
+}
+
 const LEVELS: [string, RegExp][] = [
   ["phd", /\bph\.?\s?d\b|\bdoctor(ate|al)?\b|博士/],
   ["master", /\bmasters?\b|\bm\.?\s?(s|a|sc|eng|ba|fa|ph|pa)\b|\bms[a-z]{1,2}\b|硕士|研究生/],
@@ -552,7 +584,7 @@ export function check(resume: Resume, facts: Fact[], who?: Who | null): Issue[] 
     }
     // numbers against the user's own words only: a rendering cannot bring a number in
     const known = new Set(cited.flatMap(numbersOf));
-    const extra = numbersIn(b.text).filter((n) => !known.has(n) && !/^(19|20)\d\d$/.test(n));
+    const extra = numbersClaimed(b.text).filter((n) => !known.has(n) && !/^(19|20)\d\d$/.test(n));
     if (extra.length) add(where, `数字 ${extra.join("、")} 在引用的事实里找不到`, `Numbers not in the cited facts: ${extra.join(", ")}`);
     const text = cited.map(factText).join("\n");
     const claims = [...unbackedClaims(`${b.heading} ${b.text}`, text, [HONOURS]), ...unbackedClaims(b.text, text, [VERBS])];
@@ -609,7 +641,7 @@ export function check(resume: Resume, facts: Fact[], who?: Who | null): Issue[] 
     const has = stated.length ? stated : who?.degree ? [lc(who.degree)] : [];
     const level = levelsIn(norm(e.degree)).filter((l) => has.length && !has.includes(l));
     if (level.length) add(where, `学位 ${e.degree} 和你说过的学历对不上`, `The degree "${e.degree}" does not match the degree in your facts`);
-    const extra = e.details.flatMap(numbersIn).filter((n) => !p.numbers.has(n) && !/^(19|20)\d\d$/.test(n));
+    const extra = e.details.flatMap(numbersClaimed).filter((n) => !p.numbers.has(n) && !/^(19|20)\d\d$/.test(n));
     if (extra.length) add(where, `数字 ${extra.join("、")} 在引用的事实里找不到`, `Numbers not in the cited facts: ${extra.join(", ")}`);
     dates(where, e, p);
     if (strict && !placeBacked(e.location, `${allNorm}\n${norm(who?.resume_header?.location)}`)) add(where, `地点 ${e.location} 在你的事实里找不到`, `The location ${e.location} is not in your facts`);
@@ -641,7 +673,9 @@ export function check(resume: Resume, facts: Fact[], who?: Who | null): Issue[] 
       const { outer, inner } = skillParts(it, book);
       const parts = innerParts(inner);
       // the name, and any name in the parentheses after it ("Python (pandas)"), as the user's words have them
-      if (!book.named(outer) || parts.some((s) => !book.isLevel(norm(s)) && !book.named(s))) missing.push(it);
+      // "Microsoft Excel" for the user's "Excel": a maker's name before a tool the user named adds no claim
+      const vendorless = outer.replace(/^(microsoft|ms|google|adobe|apple|amazon)\s+/i, "");
+      if ((!book.named(outer) && !(vendorless !== outer && book.named(vendorless))) || parts.some((s) => !book.isLevel(norm(s)) && !book.named(s))) missing.push(it);
       else if (parts.some((s) => !book.partOk(s, outer))) levels.push(it);
       else if (book.hedged(outer) && !parts.some((s) => WEAK.test(norm(s)))) flat.push(it);
     }
