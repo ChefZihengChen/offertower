@@ -56,8 +56,9 @@ SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 def fetch(ats, slug, etag=None):
     """-> (jobs or None when unchanged (304), etag). jobs: {id: {text, title, location, url, meta}}, every posting.
     A board that no longer exists (404) is an empty board."""
-    # a board name is one path segment of the hiring system's own API: nothing that could change the address
-    if not SLUG.fullmatch(str(slug)):
+    # a board name is one path segment of the hiring system's own API: nothing that could change the address.
+    # Workday names are tenant/wdN/site and are checked by their own pattern where they are read.
+    if ats != "workday" and not SLUG.fullmatch(str(slug)):
         raise ValueError(f"bad board name {slug!r}")
     try:
         if ats == "greenhouse":
