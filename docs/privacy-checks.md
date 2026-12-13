@@ -13,6 +13,8 @@ On every pull request and every push to `main` (`.github/workflows/ci.yml`):
   - `node tools/privacy-scan.mjs` looks at every tracked file and every commit for real emails, phone numbers,
     home folder paths (`/Users/<name>`), LinkedIn profiles, this repository's own URL, API keys, private keys, and
     files that must never be committed (`.devdata/`, `.env`, `*.db`, resumes as PDF/Word, `CLAUDE.local.md`).
+  - Commit messages (a `Co-authored-by:` trailer shows up as a co-author on GitHub) and every line any commit
+    ever added, including lines a later commit removed, get the same rules.
   - Every commit's author and committer must be `open-jobhunt <open-jobhunt@users.noreply.github.com>` (or
     Dependabot / GitHub Actions). A merge made with GitHub's merge button carries the merger's own account and
     fails this check, so merge with `tools/merge-prs.sh` instead.
@@ -49,10 +51,11 @@ Every `git commit` then runs the privacy scan first and stops if it finds someth
 ```sh
 tools/merge-prs.sh 3 2 5            # merge in this order in a temp folder, run every check, push nothing
 tools/merge-prs.sh --push 3 2 5     # the same, then push main
+tools/merge-prs.sh --push 3@5261f98 2@ab12cd3   # only if each PR is still at the commit you reviewed
 ```
 
 The script merges as `open-jobhunt`, runs install, tests, type check, lint, pipeline tests, the privacy scan (with
-your `.privacy-patterns.local`) and gitleaks if installed, and pushes only with `--push`, never with force.
+your `.privacy-patterns.local` and the open-jobhunt identity check) and gitleaks if installed, and pushes only with `--push`, never with force.
 
 ## Fake values in tests / 测试里的假数据
 
