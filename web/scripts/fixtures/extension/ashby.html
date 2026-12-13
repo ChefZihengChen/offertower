@@ -1,0 +1,16 @@
+<!doctype html>
+<!-- A made-up Ashby application form: system fields by id, a yes/no question drawn as two buttons, a long answer, and a
+     consent checkbox the questions did not list (the user's to decide). -->
+<html><body>
+<form class="ashby-application-form" onsubmit="window.__submitted = true; return false">
+  <div class="ashby-application-form-field-entry"><label for="_systemfield_name">Name</label><input id="_systemfield_name" type="text"></div>
+  <div class="ashby-application-form-field-entry"><label for="_systemfield_email">Email</label><input id="_systemfield_email" type="email"></div>
+  <div class="ashby-application-form-field-entry"><label for="_systemfield_resume">Resume</label><input id="_systemfield_resume" type="file"></div>
+  <div class="ashby-application-form-field-entry"><label>Are you currently located in the United States?</label>
+    <div><button type="button" onclick="this.setAttribute('aria-pressed','true'); window.__yes = this.innerText">Yes</button>
+         <button type="button" onclick="this.setAttribute('aria-pressed','true'); window.__yes = this.innerText">No</button></div></div>
+  <div class="ashby-application-form-field-entry"><label for="q_why">Why do you want to work here?</label><textarea id="q_why"></textarea></div>
+  <div class="ashby-application-form-field-entry"><label><input type="checkbox" name="sms"> I consent to receive text messages about my application</label></div>
+  <button type="submit">Submit Application</button>
+</form>
+</body></html>
