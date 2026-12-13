@@ -1,6 +1,10 @@
 """Read the company job boards: the public read APIs of Greenhouse, Ashby and Lever (the same lists a company's own
 careers page shows). One request per board; the job texts come in the same answer.
 
+Workday and SmartRecruiters boards are read through the same public JSON their careers pages use, but their lists
+carry no job text: the list is read page by page, and a job's text is read only for a posting that can matter (a
+title that is not senior, a place that may be in the US), only once (it is kept in the cache), and slowly (THROTTLE).
+
 Each board's result is kept in pipeline/.work/boards/<ats>_<slug>.json.gz with the time it was read and the board's
 ETag. That cache does three things:
   - a run that was stopped carries on where it stopped: boards read in the last `fresh_hours` are not read again;
@@ -14,8 +18,11 @@ import gzip
 import json
 import os
 import time
+import re
+import threading
 import urllib.error
 
+import build
 import common
 
 CACHE = common.WORK / "boards"
@@ -49,9 +56,30 @@ def write_cache(b, entry):
     os.replace(tmp, f)
 
 
-def fetch(ats, slug, etag=None):
+# Requests to one system are spaced at least this many seconds apart, whatever the number of workers: Workday and
+# SmartRecruiters are read one job at a time, so a run must not hammer them.
+THROTTLE = {"workday": 0.5, "smartrecruiters": 0.5}
+MAX_PAGES = {"workday": 100, "smartrecruiters": 50}       # 2,000 and 5,000 postings: enough for one company
+MAX_DETAILS = 400                                          # job texts read per board per run; the rest on the next run
+_last, _lock = {}, threading.Lock()
+
+
+def _wait(ats):
+    gap = THROTTLE.get(ats)
+    if not gap:
+        return
+    with _lock:
+        now = time.monotonic()
+        at = max(now, _last.get(ats, 0) + gap)
+        _last[ats] = at
+    if at > now:
+        time.sleep(at - now)
+
+
+def fetch(ats, slug, etag=None, known=None):
     """-> (jobs or None when unchanged (304), etag). jobs: {id: {text, title, location, url, meta}}, every posting.
-    A board that no longer exists (404) is an empty board."""
+    A board that no longer exists (404) is an empty board. known: the board's cached jobs, whose texts Workday and
+    SmartRecruiters boards do not read again."""
     try:
         if ats == "greenhouse":
             data, etag = common.get_json(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true", 120, etag)
@@ -64,6 +92,10 @@ def fetch(ats, slug, etag=None):
                 if e.code != 404:
                     raise
                 data, etag = common.get_json(f"https://api.eu.lever.co/v0/postings/{slug}?mode=json", 120, etag)
+        elif ats == "workday":
+            return fetch_workday(slug, known or {}), None
+        elif ats == "smartrecruiters":
+            return fetch_smartrecruiters(slug, known or {}), None
         else:
             raise ValueError(f"unknown job board system {ats}")
     except urllib.error.HTTPError as e:
@@ -73,6 +105,139 @@ def fetch(ats, slug, etag=None):
     if data is None:
         return None, etag
     return parse_board(ats, data), etag
+
+
+def may_matter(title, location):
+    """Before a job's text is read: a title worth reading and a place that may be in the US. An unknown place
+    ("3 Locations", nothing) may be."""
+    if common.title_ok(title or ""):
+        return False
+    loc = (location or "").strip()
+    if not loc or re.fullmatch(r"\d+ locations?", loc, re.I):
+        return True
+    return bool(common.us_place(loc)) and build.rules_keep(title, loc)
+
+
+# ---------------------------------------------------------------- Workday
+
+WORKDAY_SLUG = re.compile(r"^([a-z0-9-]+)/(wd\d+)/([A-Za-z0-9_-]+)$", re.I)
+
+
+def workday_parts(slug):
+    """'nvidia/wd5/NVIDIAExternalCareerSite' -> (host, tenant, site): the careers page is
+    https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite."""
+    m = WORKDAY_SLUG.match(slug or "")
+    if not m:
+        raise ValueError(f"a Workday board is tenant/wdN/site, not {slug!r}")
+    tenant, wd, site = m.groups()
+    return f"https://{tenant}.{wd}.myworkdayjobs.com", tenant, site
+
+
+def fetch_workday(slug, known):
+    host, tenant, site = workday_parts(slug)
+    api = f"{host}/wday/cxs/{tenant}/{site}"
+    out, total, details = {}, None, 0
+    for page in range(MAX_PAGES["workday"]):
+        _wait("workday")
+        data = common.post_json(f"{api}/jobs", {"appliedFacets": {}, "limit": 20, "offset": page * 20, "searchText": ""}, {}, 60)
+        if total is None:
+            total = data.get("total") or 0    # Workday gives the total on the first page only
+        posts = data.get("jobPostings") or []
+        for j in posts:
+            path = j.get("externalPath") or ""
+            pid = path.rstrip("/").rsplit("/", 1)[-1]
+            if not pid:
+                continue
+            if pid in known:
+                out[pid] = known[pid]
+                continue
+            if not may_matter(j.get("title"), j.get("locationsText")) or details >= MAX_DETAILS:
+                continue
+            _wait("workday")
+            details += 1
+            info = (common.get_json(f"{api}{path}", 60)[0] or {}).get("jobPostingInfo") or {}
+            out[pid] = parse_workday_job(info, j, f"{host}/{site}{path}")
+        if not posts or (page + 1) * 20 >= total:
+            break
+    return out
+
+
+def parse_workday_job(info, listed, url):
+    locs = [info.get("location") or listed.get("locationsText") or ""] + list(info.get("additionalLocations") or [])
+    country = (info.get("country") or {}).get("descriptor")
+    loc = "; ".join(l for l in locs if l)
+    if country and country not in loc and not info.get("additionalLocations") and not re.fullmatch(r"\d+ locations?", loc, re.I):
+        loc = f"{loc}, {country}" if loc else country
+    meta = {k: v for k, v in {"employment": info.get("timeType"), "req_id": info.get("jobReqId")}.items() if v}
+    return {"text": common.html_to_text(info.get("jobDescription") or ""), "title": info.get("title") or listed.get("title") or "",
+            "location": loc, "url": info.get("externalUrl") or url, "posted": (info.get("startDate") or "")[:10] or None, "meta": meta}
+
+
+# ---------------------------------------------------------------- SmartRecruiters
+
+# SmartRecruiters gives a country as a two-letter code: written out, so "Berlin, BE, DE" is not read as Delaware
+COUNTRIES = {"us": "United States", "ca": "Canada", "gb": "United Kingdom", "uk": "United Kingdom", "de": "Germany",
+             "fr": "France", "in": "India", "ie": "Ireland", "nl": "Netherlands", "es": "Spain", "pl": "Poland",
+             "mx": "Mexico", "br": "Brazil", "au": "Australia", "sg": "Singapore", "jp": "Japan", "cn": "China",
+             "il": "Israel", "pt": "Portugal", "it": "Italy", "ch": "Switzerland", "se": "Sweden", "cr": "Costa Rica",
+             "ph": "Philippines", "ro": "Romania", "ua": "Ukraine", "ar": "Argentina", "co": "Colombia", "be": "Belgium",
+             "at": "Austria", "dk": "Denmark", "no": "Norway", "fi": "Finland", "cz": "Czechia", "hu": "Hungary",
+             "gr": "Greece", "tr": "Turkey", "ae": "United Arab Emirates", "za": "South Africa", "kr": "Korea",
+             "tw": "Taiwan", "hk": "Hong Kong", "my": "Malaysia", "nz": "New Zealand", "cl": "Chile", "pe": "Peru"}
+
+
+def sr_place(loc):
+    """SmartRecruiters' location object -> "City, Region, Country" (and "Remote"). A region is kept only in the US."""
+    loc = loc or {}
+    code = (loc.get("country") or "").lower()
+    country = COUNTRIES.get(code, f"({code.upper()})" if code else "")
+    region = loc.get("region") if code == "us" else None
+    place = ", ".join(x for x in (loc.get("city"), region, country) if x)
+    return f"{place}; Remote" if loc.get("remote") else place
+
+
+def fetch_smartrecruiters(slug, known):
+    api = f"https://api.smartrecruiters.com/v1/companies/{slug}/postings"
+    out, details = {}, 0
+    for page in range(MAX_PAGES["smartrecruiters"]):
+        _wait("smartrecruiters")
+        data, _ = common.get_json(f"{api}?limit=100&offset={page * 100}", 60)
+        posts = (data or {}).get("content") or []
+        for j in posts:
+            pid = str(j.get("id") or "")
+            if not pid:
+                continue
+            if pid in known:
+                out[pid] = known[pid]
+                continue
+            place = sr_place(j.get("location"))
+            if not may_matter(j.get("name"), place) or details >= MAX_DETAILS:
+                continue
+            _wait("smartrecruiters")
+            details += 1
+            full, _ = common.get_json(f"{api}/{pid}", 60)
+            out[pid] = parse_smartrecruiters_job(full or {}, j, slug)
+        if not posts or (page + 1) * 100 >= ((data or {}).get("totalFound") or 0):
+            break
+    return out
+
+
+def parse_smartrecruiters_job(full, listed, slug):
+    sections = ((full.get("jobAd") or {}).get("sections") or {})
+    parts = []
+    for k in ("jobDescription", "qualifications", "additionalInformation", "companyDescription"):
+        sec = sections.get(k) or {}
+        body = common.html_to_text(sec.get("text") or "")
+        if body:
+            parts.append(((sec.get("title") or "") + "\n" + body).strip())
+    meta = {k: v for k, v in {"employment": (full.get("typeOfEmployment") or listed.get("typeOfEmployment") or {}).get("label"),
+                               "level": (full.get("experienceLevel") or listed.get("experienceLevel") or {}).get("label"),
+                               "remote": (full.get("location") or listed.get("location") or {}).get("remote")}.items() if v not in (None, "")}
+    pid = str(listed.get("id") or full.get("id") or "")
+    return {"text": "\n\n".join(parts), "title": full.get("name") or listed.get("name") or "",
+            "location": sr_place(full.get("location") or listed.get("location")),
+            "url": full.get("postingUrl") or f"https://jobs.smartrecruiters.com/{slug}/{pid}",
+            "posted": (full.get("releasedDate") or listed.get("releasedDate") or "")[:10] or None, "meta": meta}
 
 
 def parse_board(ats, data):
@@ -128,7 +293,7 @@ def read_one(b, fresh_hours=20, now=None):
     last = None
     for attempt in range(2):
         try:
-            jobs, etag = fetch(b["ats"], b["slug"], (cached or {}).get("etag"))
+            jobs, etag = fetch(b["ats"], b["slug"], (cached or {}).get("etag"), (cached or {}).get("jobs"))
             if jobs is None and cached:
                 cached["read_at"] = now
                 write_cache(b, cached)

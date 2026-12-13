@@ -72,11 +72,45 @@ that moved to another system); the next run tries them again.
 | `ai_parse.py` | 可选：用 Claude 读 JD（`--ai`）。Optional AI parse. |
 | `sponsor.py` | H-1B 担保记录：公司名对到申报主体，判断状态。Sponsorship records and status. |
 | `build.py` | 拼成 `shared/schema/jobs.v1.json` 格式的行。Rows in the v1 format. |
-| `boards.json` | 招聘页名单（公司名、系统、地址代号）。想加公司就往里加一行。The board list; add a line to add a company. |
+| `boards.json` | 招聘页名单（公司名、系统、地址代号）。想加公司就往里加一行（Workday、SmartRecruiters 的写法见上）。The board list; add a line to add a company. |
 | `ref/employers.json.gz` | 美国移民局（USCIS）H-1B Employer Data Hub 的公开数据，FY2021–FY2023。Public USCIS data. |
 | `ref/employer_matches.json`、`employer_aliases.json` | 招聘页上的公司名对应哪个申报主体。Which filer a board name is. |
+| `test_fixtures/` | 测试用的虚构 Workday、SmartRecruiters 接口回答。Made-up API answers for the tests. |
 | `out/` | 输出，网页导入它。不进 git。The output; not in git. |
 | `.work/` | 缓存和中间文件。删掉就从头读。不进 git。Cache; delete it to start over. |
+
+## Workday 和 SmartRecruiters / Workday and SmartRecruiters boards
+
+很多大公司用 Workday 或 SmartRecruiters 发岗位。pipeline 也能读这两家的公开接口（就是公司招聘页自己用的那份 JSON），但 `boards.json` 里**默认一家都没放**：这两家的地址每家公司不一样，要你自己从公司招聘页的网址里抄出来，加进 `boards.json`。
+
+Many large companies post on Workday or SmartRecruiters. The pipeline reads their public JSON (what the careers page
+itself loads), but `boards.json` ships with none: each company's address differs, so you add the ones you want.
+
+**Workday**：打开公司的招聘页，网址长这样 `https://acme.wd5.myworkdayjobs.com/AcmeCareers`（有时中间多一段 `/en-US`，不用管）。把 `acme`、`wd5`、`AcmeCareers` 三段用 `/` 连起来，就是这家的代号：
+
+```json
+{"name": "Acme", "ats": "workday", "slug": "acme/wd5/AcmeCareers"}
+```
+
+**SmartRecruiters**：招聘页网址是 `https://jobs.smartrecruiters.com/AcmeInc`（或 `careers.smartrecruiters.com/AcmeInc`），最后那段就是代号，大小写照抄：
+
+```json
+{"name": "Acme", "ats": "smartrecruiters", "slug": "AcmeInc"}
+```
+
+`name` 写你想在网页上看到的公司名（担保记录也按它去对）。加完可以只读这一家试试：`python3 pipeline/run.py --boards workday:acme/wd5/AcmeCareers`。
+
+The slug is `tenant/wdN/site` for Workday (from `https://tenant.wdN.myworkdayjobs.com/site`) and the company id for
+SmartRecruiters (from `https://jobs.smartrecruiters.com/<id>`). Try one with `--boards`.
+
+跟另外三家不一样的地方 / How they differ from the other three:
+
+- 这两家的岗位列表里没有 JD 全文，要一个岗位一个岗位地读。所以只读可能有用的岗位（不是资深岗、地点可能在美国），读过的存进缓存，第二天不再读；每家每次最多读 400 个新岗位，剩下的下次接着读。
+- 每家系统的请求之间至少隔 0.5 秒（`boards.py` 里的 `THROTTLE`），一家大公司第一次可能要几分钟。
+- 没有"没变"的快速回答，所以每天都会把列表重读一遍（只读列表，不重读 JD）。
+- Lists carry no JD text, so texts are read one by one, only for postings that may matter, once (cached), at most
+  400 new ones per board per run, with at least 0.5 s between requests to the same system.
+- 浏览器插件**不支持** Workday 和 SmartRecruiters 的申请表：这两家的岗位在网页上照样能看、能定制简历，但申请表要你自己填。The extension does not fill their forms.
 
 ## 担保记录从哪来 / Where the sponsorship records come from
 
@@ -98,6 +132,6 @@ python3 pipeline/test_run.py && python3 pipeline/test_build.py
 
 ## 规矩 / Ground rules
 
-- 只读公开的招聘接口，同时最多 12 个请求；不登录、不提交任何东西。Public read APIs only, at most 12 at a time.
+- 只读公开的招聘接口，同时最多 12 个请求；Workday、SmartRecruiters 每家系统的请求至少隔 0.5 秒；不登录、不提交任何东西。Public read APIs only, at most 12 at a time; Workday and SmartRecruiters requests spaced 0.5 s apart.
 - 不碰网页的数据库：只写文件，由网页导入。It never opens the app's database: it writes files the app imports.
 - 一个岗位从文件里消失，不会被删：标成"已关闭"，保留 14 天，你已经在准备的申请不会断。A job that left is marked closed and kept 14 days.

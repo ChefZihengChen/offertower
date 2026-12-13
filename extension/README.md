@@ -5,8 +5,8 @@
 Click Apply on an Open JobHunt apply page and the company's form opens filled in: your tailored resume PDF uploaded,
 the pack's answers typed in, and the questions only you can answer marked in red. **You click Submit yourself.**
 
-只支持 Greenhouse、Ashby、Lever 三家招聘系统，只支持电脑上的 Chrome（Edge 等同内核浏览器大概率也行，没测过）。
-Greenhouse, Ashby and Lever only; desktop Chrome.
+只支持 Greenhouse、Ashby、Lever 三家招聘系统，只支持电脑上的 Chrome（Edge 等同内核浏览器大概率也行，没测过）。**Workday 和 SmartRecruiters 的申请表不支持**：这两家的岗位能抓、能在网页上看和定制简历，但表要你自己填（Workday 要先注册账号，表分好几页）。
+Greenhouse, Ashby and Lever only; desktop Chrome. Workday and SmartRecruiters forms are not filled.
 
 ## 安装（约 1 分钟）/ Install
 
