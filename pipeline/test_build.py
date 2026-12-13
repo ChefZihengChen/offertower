@@ -135,6 +135,34 @@ def test_jd_sponsorship_sentences():
     assert detail.get("opt") and detail.get("opt_quote") == "OPT candidates welcome."
 
 
+def test_ai_and_rules_agree_or_the_stricter_wins():
+    def parse(stance="not_mentioned", citizenship="none_stated", opt=True):
+        return {"sponsorship": {"stance": stance, "quote": "AI quote" if stance != "not_mentioned" else None},
+                "work_authorization": {"citizenship": citizenship, "clearance": "none", "export_control": False,
+                                       "export_license_by_nationality": False, "quote": None},
+                "opt_cpt_mentioned": opt}
+
+    def status(p, text):
+        return sponsor.status_for(p, sponsor.jd_signals(text), None, "none", {}, text)
+    # the AI and the rules agree
+    assert status(parse("sponsors"), "We will sponsor H-1B visas.")[0] == "jd_yes"
+    assert status(parse("will_not_sponsor"), "We are unable to sponsor visas.")[0] == "jd_no"
+    # the rules found a "no" the AI missed: "no" stands, with the rules' sentence
+    st, d = status(parse("sponsors"), "We do not sponsor at this time.")
+    assert st == "jd_no" and d["jd_quote"] == "We do not sponsor at this time." and d["rules_stricter"] == ["will_not_sponsor"]
+    # the rules found a citizens-only sentence the AI missed
+    st, d = status(parse(), "This position is open to U.S. citizens and permanent residents only.")
+    assert st == "citizens_only" and d["rules_stricter"] == ["citizens_only"]
+    # "sponsors" from the rules alone does not stand against an AI that read nothing of the kind
+    assert status(parse(), "We will sponsor H-1B visas.")[0] == "no_record"
+    # the AI's own stricter reading is kept
+    assert status(parse(citizenship="us_citizen"), "We will sponsor H-1B visas.")[0] == "citizens_only"
+    # the OPT/CPT tag: rules find it welcome, the AI saw OPT or CPT mentioned
+    assert status(parse(opt=True), "OPT candidates are welcome.")[1].get("opt") is True
+    assert "opt" not in status(parse(opt=False), "OPT candidates are welcome.")[1]
+    assert "rules_stricter" not in status(parse("sponsors"), "We will sponsor H-1B visas.")[1]
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

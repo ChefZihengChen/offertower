@@ -30,6 +30,7 @@ import argparse
 import collections
 import datetime
 import json
+import re
 import sys
 import time
 
@@ -119,7 +120,57 @@ def group(postings, prev):
         old = (prev.get(g["group_key"]) or {}).get("job_key")
         if old:
             g["job_keys"] = [old] + [k for k in g["job_keys"] if k != old]
-    return list(groups.values())
+    return merge_duplicates(list(groups.values()), prev)
+
+
+LEGAL = re.compile(r"\b(?:inc|incorporated|llc|l l c|ltd|limited|corp|corporation|co|company|plc|gmbh|lp|llp|holdings|the)\b")
+
+
+def same_company(name):
+    """"Acme, Inc.", "ACME Inc" and "Acme" are one company: lower case, no punctuation, no legal suffix."""
+    n = re.sub(r"[^a-z0-9 ]+", " ", (name or "").lower().replace("&", " and "))
+    return re.sub(r"\s+", " ", LEGAL.sub(" ", n)).strip()
+
+
+def place_sig(loc):
+    """What two board locations are compared by: the US states they name, else "remote", else the text itself."""
+    states = set(common.states_in(loc))
+    if states:
+        return states
+    low = re.sub(r"[^a-z0-9]+", " ", (loc or "").lower()).strip()
+    return {"remote"} if re.search(r"\bremote\b", low) else ({low} if low else set())
+
+
+def merge_duplicates(groups, prev):
+    """The same job posted on two systems, or by two boards of one company whose names differ only in form ("Acme"
+    on Greenhouse, "Acme, Inc." on Workday): same company, same title and a place in common is one job. The group
+    the last output already had is kept (its job_key is what cards point at), else the first; the other's postings
+    join it. Groups with the same group_key are already one (group())."""
+    keep, by = [], {}
+    for g in groups:
+        k = (same_company(g["company"]), common.norm_title(g["title"]))
+        sig = place_sig(g["location"])
+        twin = next((h for h in by.get(k, []) if (h["_sig"] & sig) or (not h["_sig"] and not sig)), None)
+        if not twin:
+            g["_sig"] = sig
+            by.setdefault(k, []).append(g)
+            keep.append(g)
+            continue
+        first, second = (g, twin) if g["group_key"] in prev and twin["group_key"] not in prev else (twin, g)
+        if first is g:     # the newcomer is the one the last output had: it takes the other's place
+            keep[keep.index(twin)] = g
+            by[k][by[k].index(twin)] = g
+            g["_sig"] = twin["_sig"] | sig
+        else:
+            twin["_sig"] |= sig
+        first["job_keys"] += [j for j in second["job_keys"] if j not in first["job_keys"]]
+        places = [x for x in (first["location"].split("; ") + second["location"].split("; ")) if x]
+        first["location"] = "; ".join(dict.fromkeys(places))
+        if second.get("posted") and (not first.get("posted") or second["posted"] < first["posted"]):
+            first["posted"] = second["posted"]
+    for g in keep:
+        g.pop("_sig", None)
+    return keep
 
 
 def ask(question):

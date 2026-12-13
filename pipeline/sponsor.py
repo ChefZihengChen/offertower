@@ -433,11 +433,24 @@ def status_for(parsed, signals, employer, method, meta, text=None):
         if citizens:
             quote = wa.get("quote") or quote
         read_by = "claude"
+        # The rules read the same posting. Where the two disagree, the answer that promises less to a student wins:
+        # a "no" or a citizens-only sentence either one found stands, and "sponsors" stands only when the AI read it.
+        stricter = []
+        if signals and signals["citizens_only"] and not citizens:
+            citizens, quote = True, signals["quote"]
+            stricter.append("citizens_only")
+        if signals and signals["stance"] == "will_not_sponsor" and stance != "will_not_sponsor":
+            stance, quote = "will_not_sponsor", (quote if citizens else None) or signals["quote"]
+            stricter.append("will_not_sponsor")
     else:
         citizens, stance, quote, read_by = signals["citizens_only"], signals["stance"], signals["quote"], "rules"
+        stricter = []
     detail = {"jd_quote": quote, "jd_read_by": read_by, "match": method}
-    if signals and signals.get("opt"):
-        # the posting says students on OPT or CPT are welcome: a tag of its own, read by rules whoever read the rest
+    if stricter:
+        detail["rules_stricter"] = stricter     # the AI's reading was overruled by a stricter sentence the rules found
+    # the posting says students on OPT or CPT are welcome: read by rules (which ask for "welcome", "eligible" and the
+    # like, and no refusal); an AI parse that says the posting never mentions OPT or CPT takes the tag away
+    if signals and signals.get("opt") and not (parsed and parsed.get("opt_cpt_mentioned") is False):
         detail["opt"], detail["opt_quote"] = True, signals.get("opt_quote")
     if parsed and not citizens and ((parsed.get("work_authorization") or {}).get("export_license_by_nationality")
                                     or (parsed.get("work_authorization") or {}).get("export_control")):

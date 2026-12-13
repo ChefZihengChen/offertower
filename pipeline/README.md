@@ -50,6 +50,16 @@ python3 pipeline/run.py --ai
 先打印预估，等你输入 `y` 才开始。每次最多读 1,000 个（`--ai-max` 改），读过的岗位不会再付第二次钱。价格是写代码时的标价，可能变。
 Asks before spending; at most 1,000 jobs a run; a job is paid for once. Prices may have changed.
 
+AI 读过的岗位，签证相关的标签（写明不担保、限公民或安全许可、欢迎 OPT/CPT）还会跟规则读的结果对一遍：两边不一致时取更保守的那个，比如规则看到 "we do not sponsor" 而 AI 漏了，就算"不担保"。
+For jobs the AI read, the sponsorship tags are checked against the rules: where they disagree, the one that promises
+less wins (a "no" or citizens-only sentence either found stands; "sponsors" only when the AI read it).
+
+## 重复的岗位 / Duplicate jobs
+
+同一家公司、同一个职位名，算一个岗位。公司名只差写法（"Acme" 和 "Acme, Inc."，比如一个在 Greenhouse、一个在 Workday），而且地点有重合的，也合成一条。
+Same company and title is one job; company names that differ only in form ("Acme", "Acme, Inc.") with a place in
+common are merged too.
+
 ## 第一次要多久 / How long the first run takes
 
 全部招聘页一共 6,752 个。2026-12 在一台家用网络的 Mac 上实测：
