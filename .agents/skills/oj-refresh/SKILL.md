@@ -9,16 +9,17 @@ description: 刷新 Open JobHunt 的岗位库：在这台电脑上从公开招�
 
 ## 铁律
 
-- 只运行下面这两条命令；不改 `web/`、`db/`、`shared/`、`oj.mjs`、`pipeline/`、`extension/`，不碰 `web/.devdata/`。
+- 只运行下面步骤里的命令；不改 `web/`、`db/`、`shared/`、`oj.mjs`、`pipeline/`、`extension/`，不碰 `web/.devdata/`。
 - **不加 `--ai`**，除非用户自己说要用 AI 拆解岗位；那时先跑 `python3 pipeline/run.py --ai --estimate`，把条数和预估美元告诉用户，他同意了才去掉 `--estimate` 再跑。费用由他自己的 `ANTHROPIC_API_KEY` 付。不加 `--yes`。
 
 ## 步骤
 
 1. `node oj.mjs doctor --json`。`web_not_running` 时请用户先运行 `npm run dev`，并保持开着。
 2. 抓岗位：`python3 pipeline/run.py`。
-   - 第一次全量要十几分钟到半小时，先告诉用户；想先试试就用 `python3 pipeline/run.py --limit 300`（只读前 300 个看板，几分钟）。
+   - 第一次全量大约十分钟（看网速），先告诉用户；想先试试就用 `python3 pipeline/run.py --limit 300`（只读前 300 个看板，几分钟）。
    - 中途停了可以直接再跑一遍：20 小时内读过的看板会跳过。
    - 没有 `python3`：请用户装 Python 3（python.org），不要换别的方法抓。
+   - 第一次运行时你的工具可能问用户是否允许这条命令（它要上网读招聘页），请用户选允许。
 3. 导入：`node oj.mjs jobs import`。它会打印新增和更新了多少个岗位；第一次导入真实岗位时，虚构的样例岗位会被清掉（用户已经点过"想投"的样例留着）。
    - 退出码 2、`no_file`：第 2 步没跑完，先跑完再导。
 4. 告诉用户：新增了多少个岗位，打开返回的网址（`doctor` 的 `url` 加 `/today`）看今天的推荐；以后想更新就说"刷新岗位"，一天一次就够。

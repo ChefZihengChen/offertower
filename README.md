@@ -85,8 +85,8 @@ python3 pipeline/run.py --limit 300
 node oj.mjs jobs import
 ```
 
-- 需要 Python 3.9 或更新版本（macOS 自带；没有的话去 [python.org](https://www.python.org/) 装）。
-- `--limit 300` 先读 300 个招聘页，几分钟。去掉它读全部，第一次要十几分钟到半小时；中途停了再跑会接着读，之后每天再跑快很多。
+- 需要 Python 3.9 或更新版本：终端里运行 `python3 --version` 看看；没有的话去 [python.org](https://www.python.org/) 装（macOS 也可能弹窗让你装命令行工具，点安装即可）。
+- `--limit 300` 先读 300 个招聘页，几分钟。去掉它读全部，第一次大约十分钟（看网速）；中途停了再跑会接着读，之后每天再跑快很多。
 - 第一次导入真实岗位后，虚构的样例岗位会自动清掉（你已经点过"想投"的留着）。
 - 默认不花钱。`--ai` 会用你自己的 Key 让 AI 读 JD，先用 `--ai --estimate` 看要花多少。详见 `pipeline/README.md`。
 

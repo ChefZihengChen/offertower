@@ -109,6 +109,12 @@ test("only a jobs file inside the project can be named", () => {
   assert.equal(resolveImport(root, path.join(root, "pipeline/out/jobs.v1.jsonl.gz")).error, "bad_path", "absolute paths are refused");
   assert.equal(resolveImport(root, "pipeline/out/none.v1.jsonl.gz").error, "no_file");
   assert.equal(resolveImport(root, 42).error, "bad_path");
+  // an employers file that is a link out of the project is not read
+  fs.writeFileSync(path.join(outside, "employers.v1.jsonl.gz"), "");
+  fs.mkdirSync(path.join(root, "p2"));
+  fs.writeFileSync(path.join(root, "p2", "jobs.v1.jsonl.gz"), "");
+  fs.symlinkSync(path.join(outside, "employers.v1.jsonl.gz"), path.join(root, "p2", "employers.v1.jsonl.gz"));
+  assert.equal(resolveImport(root, "p2/jobs.v1.jsonl.gz").employers, null);
   fs.rmSync(root, { recursive: true, force: true });
   fs.rmSync(outside, { recursive: true, force: true });
 });

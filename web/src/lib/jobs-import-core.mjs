@@ -63,8 +63,13 @@ export function resolveImport(root, rel) {
   if (!file.startsWith(realRoot + path.sep)) return { error: "outside_repo" };
   if (!/^jobs[\w.-]*\.v1\.jsonl\.gz$/.test(path.basename(file))) return { error: "bad_name" };
   if (!fs.statSync(file).isFile()) return { error: "no_file" };
-  const emp = path.join(path.dirname(file), "employers.v1.jsonl.gz");
-  return { jobs: file, employers: fs.existsSync(emp) ? emp : null };
+  // the employers file next to it, under the same rule (a link out of the project is not followed)
+  let emp = null;
+  try {
+    const e = fs.realpathSync(path.join(path.dirname(file), "employers.v1.jsonl.gz"));
+    if (e.startsWith(realRoot + path.sep) && fs.statSync(e).isFile()) emp = e;
+  } catch { /* none */ }
+  return { jobs: file, employers: emp };
 }
 
 const columns = async (db, table) => new Set((await db.query(
