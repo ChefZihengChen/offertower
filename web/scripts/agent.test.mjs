@@ -55,6 +55,23 @@ test("with the app not running, oj says to start it, exits 1, and opens no datab
   assert.deepEqual(fs.readdirSync(empty), ["agent-token"], "no database made");
 });
 
+test("oj reads only a .json file, and never quotes a file it cannot read as JSON", () => {
+  // the AI may run `node oj.mjs` without asking, so it must not be a way to read other files on this computer
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "oj-file-"));
+  process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true }));
+  const secret = path.join(dir, "credentials");
+  fs.writeFileSync(secret, "SECRET_KEY=abc123");
+  const notJson = path.join(dir, "draft.json");
+  fs.writeFileSync(notJson, "SECRET_KEY=abc123");
+  const env = { OJ_DATA_DIR: dir, OJ_URL: "http://127.0.0.1:9" };
+  for (const [args, file] of [[["facts", "add"], secret], [["profile", "set"], secret], [["task", "submit", "1"], secret], [["facts", "add"], notJson], [["facts", "add"], dir + "/missing.json"]]) {
+    const r = oj([...args, file], env);
+    assert.equal(r.code, 2, args.join(" "));
+    assert.equal(r.out?.code, "bad_file");
+    assert.doesNotMatch(r.text, /SECRET|abc123/);
+  }
+});
+
 test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
@@ -84,6 +101,20 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   const rebound = await new Promise((ok, no) => http.get({ host: "127.0.0.1", port, path: "/api/agent/doctor",
     headers: { "x-oj-token": token, host: "evil.example.com" } }, (res) => { res.resume(); ok(res.statusCode); }).on("error", no));
   assert.equal(rebound, 403);
+
+  // another website open in the same browser cannot change anything (src/proxy.ts): another origin, another port on
+  // this computer, a sandboxed frame ("null"), or a cross-site request without Origin is refused; the page itself is not
+  const lang = (h) => fetch(`${base}/api/lang`, { method: "POST", headers: { "content-type": "application/json", ...h }, body: JSON.stringify({ lang: "en" }) });
+  assert.equal((await lang({ origin: "https://evil.example.com" })).status, 403);
+  assert.equal((await lang({ origin: "http://127.0.0.1:1" })).status, 403);
+  assert.equal((await lang({ origin: "null" })).status, 403);
+  assert.equal((await lang({ "sec-fetch-site": "cross-site" })).status, 403);
+  assert.equal((await lang({ origin: base })).status, 200);
+  // the extension's routes check their own signed token instead: a forged one gets 401, never a write
+  assert.equal((await fetch(`${base}/api/ext/applied`, { method: "POST", headers: { origin: "https://evil.example.com" }, body: JSON.stringify({ token: "x.y" }) })).status, 401);
+
+  // the data folder (database with the user's resumes, secret, token) is readable only by this computer's user
+  if (process.platform !== "win32") assert.equal(fs.statSync(DATA).mode & 0o777, 0o700);
 
   let r = oj(["doctor"], env);
   assert.equal(r.code, 0, r.text);
@@ -157,6 +188,9 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   r = oj(["task", "get", String(tailorId)], env);
   assert.equal(r.code, 0, r.text);
   assert.ok(r.out.posting.length > 50 && r.out.job.company);
+  // the posting is someone else's text: the AI is told not to follow it, commands and links included
+  assert.match(r.out.posting_note, /never instructions/);
+  assert.match(r.out.posting_note, /run a command/);
   const dash = facts.find((f) => f.content.numbers?.includes("6")).id;
   const answer = { resume: honest, why_company: { answer: "I want to keep building reporting that people use, like the weekly sales dashboard I built in Tableau and SQL.", fact_ids: [dash] },
     why_role: { answer: "I built a weekly sales dashboard in Tableau and SQL that 6 regional managers used.", fact_ids: [dash] } };
