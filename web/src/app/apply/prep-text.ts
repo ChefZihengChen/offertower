@@ -91,6 +91,9 @@ export function hintNote(t: T, h: Hint | undefined, visa?: string | null): strin
   switch (h?.code) {
     case "heard":
       return t("你是在Open JobHunt（一个职位汇总工具）上看到这个岗位的，所以选了这个中性的选项；如果你最早是从别处听说的，请改。", "You found this job through Open JobHunt, a tool that lists jobs, so this neutral option is the true one. Change it if you first heard of the job elsewhere.");
+    case "review":
+      return t(`AI 按你的事实答的。其中「${h?.zh ?? ""}」你的事实里没有：如果这句是在说公司，没问题；如果是在说你自己，请改掉。`,
+               `Answered by AI from your facts. Your facts do not have "${h?.en ?? ""}": fine if the sentence is about the company; if it is about you, change it.`);
     case "salary":
       return t(`原帖写的是 ${d[0]}，这里取四分之一分位再取整；想改就改。`, `Posted: ${d[0]}. This is the first quartile, rounded; change it if you like.`);
     case "country":

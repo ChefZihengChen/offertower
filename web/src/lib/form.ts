@@ -528,14 +528,22 @@ export function applyModel(qs: Question[], answers: { id: string; answer: string
 // in Adobe Illustrator", "using Seurat, Scanpy and scikit-learn", numbers no fact holds). One that fails is not
 // offered as an answer: the question goes to the user, with the draft shown for them to correct.
 
-export type Draft = { id: string; answer: string; fact_ids: number[]; problem?: { zh: string; en: string; ask?: true } };
+export type Draft = { id: string; answer: string; fact_ids: number[]; problem?: { zh: string; en: string; ask?: true }; flags?: string[] };
+/** The words of a kept answer the user should look over (technical, audience, scope words their facts do not have). */
+export function answerFlagsOf(answer: string, factIds: number[], facts: CheckFact[], tools: CheckTools): string[] {
+  const byId = new Map(facts.map((f) => [f.id, f]));
+  const citedText = factIds.map((id) => byId.get(id)).filter((f): f is CheckFact => !!f).map((f) => factWords(f, tools)).join("\n");
+  return tools.flags?.(answer, citedText) ?? [];
+}
 /** Helpers the check borrows (lib/resume.ts numbersIn, lib/vocab.ts skillsIn), passed in so this file imports
  *  nothing. english: the English rendering of a fact written in Chinese, when lib/resume.ts offers one. */
 export type CheckTools = { numbersIn: (s: string) => string[]; skillsIn?: (s: string) => string[]; english?: (f: CheckFact) => string;
   /** leadership verbs and honours the answer claims that the cited text does not (lib/resume.ts answerClaims) */
   claims?: (answer: string, citedText: string) => string[];
   /** what the user may be able to say but has not, "independently" or a result (lib/resume.ts answerAsks): asked */
-  asks?: (answer: string, citedText: string) => string[] };
+  asks?: (answer: string, citedText: string) => string[];
+  /** words the user looks over, not refused (lib/resume.ts answerFlags) */
+  flags?: (answer: string, citedText: string) => string[] };
 type CheckFact = FactLike & { id: number };
 
 /** A stray closing mark the model sometimes leaves after the last sentence (QA P2: answers ending in "}" or "»"). */
@@ -615,7 +623,9 @@ export function checkDrafts(qs: Question[], answers: { id: string; answer: strin
     const d: Draft = { id: a.id, answer: tidyAnswer(a.answer), fact_ids: (a.fact_ids ?? []).filter((n) => Number.isInteger(n)) };
     if (!d.answer || x.options.length) return d;
     const problem = answerProblem(d.answer, d.fact_ids, facts, tools, `${x.label} ${x.description} ${around}`);
-    return problem ? { ...d, problem } : d;
+    if (problem) return { ...d, problem };
+    const flags = answerFlagsOf(d.answer, d.fact_ids, facts, tools);
+    return flags.length ? { ...d, flags } : d;
   });
 }
 
@@ -628,7 +638,7 @@ export function applyDrafts(qs: Question[], drafts: Draft[], state: "running" | 
     const d = byId.get(x.id);
     if (d?.answer && d.problem) return { ...x, kind: "user" as const, value: "", draft: d.answer, hint: { code: "unbacked", ...d.problem } };
     const filled = d?.answer ? applyModel([x], [{ id: x.id, answer: d.answer }])[0] : null;
-    if (filled?.kind === "ai") return { ...filled, fact_ids: d!.fact_ids };
+    if (filled?.kind === "ai") return { ...filled, fact_ids: d!.fact_ids, ...(d!.flags?.length ? { hint: { code: "review", zh: d!.flags.join("、"), en: d!.flags.join(", ") } } : {}) };
     if (state === "running") return x;
     const hint = state === "failed" ? { code: "ai_failed" } : state === "none" ? { code: "ai_none" } : undefined;
     return { ...x, kind: x.required ? "user" as const : "skip" as const, value: "", ...(hint ? { hint } : {}) };

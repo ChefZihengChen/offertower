@@ -140,7 +140,7 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   assert.equal(oj("doctor").out.base_resume, null, "a refused draft is not kept");
 
   // second try: the honest draft passes
-  r = oj("task", "submit", String(baseTask.id), draft("resume.json", { resume, gaps: [] }));
+  r = oj("task", "submit", String(baseTask.id), draft("resume.json", { resume, gaps: [], review: [{ where: "all", text: "every bullet", verdict: "ok", why: "each says only its facts" }] }));
   assert.equal(r.code, 0, r.text);
   assert.equal(oj("doctor").out.base_resume?.mode, "agent");
 
@@ -173,6 +173,7 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
     why_company: { answer: "I want to keep turning messy order data into reports people use, like the Python script I built that cleaned 40,000 order records each week.", fact_ids: [script] },
     why_role: { answer: "I built a Python script that cleaned 40,000 order records each week and a Tableau dashboard for 3 store managers.", fact_ids: [script, dash] },
     answers: (r.out.questions ?? []).map((q) => ({ id: q.id, answer: "", fact_ids: [] })),
+    review: [{ where: "all", text: "every line", verdict: "ok", why: "each says only its facts" }],
   };
   const spoilt = { ...honest, why_role: { answer: "I led a team of 8 analysts and cut costs by $2M.", fact_ids: [dash] } };
 

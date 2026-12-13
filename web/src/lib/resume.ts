@@ -543,10 +543,15 @@ function unbackedClaims(said: string, text: string, lists: [RegExp, RegExp][][])
 /** Leadership verbs and honours a written answer claims that the cited facts do not make (the same lists a resume
  *  line is checked with). */
 export function answerClaims(answer: string, citedText: string): string[] {
-  // everything rests on the user's own facts, never on the question, the job title or the company: an answer that
-  // praises "Contoso's real-time platform" is reworded too, since no wording rule can tell it from a claim about the
-  // user (QA rounds 2 to 4)
-  return unbackedClaims(answer, norm(citedText), [VERBS, PEOPLE, QUALIFIED, HONOURS, HONOURS_EDU.slice(0, 2), PROMOTED, AUDIENCE, TECH, SCOPE]);
+  // the hard rules: what can only be a claim about the user, whatever the sentence is about
+  return unbackedClaims(answer, norm(citedText), [VERBS, PEOPLE, QUALIFIED, HONOURS, HONOURS_EDU.slice(0, 2), PROMOTED]);
+}
+/** Technical, audience and scope words a written answer uses that the cited facts do not. In an answer they may be
+ *  about the company ("Contoso's real-time platform excites me") or about the user, which no wording rule can tell
+ *  apart: they are not refused here. The user's AI reviews each sentence before it submits (oj-tailor), and the page
+ *  shows these words to the user to look over. In a resume line, which is always about the user, they are refused. */
+export function answerFlags(answer: string, citedText: string): string[] {
+  return unbackedClaims(answer, norm(citedText), [AUDIENCE, TECH, SCOPE]);
 }
 /** What a written answer claims that the user may be able to say but has not: "independently", a result. A wish
  *  ("I want to keep improving") or a self-description ("I'm an efficient worker") is no result. The user is asked

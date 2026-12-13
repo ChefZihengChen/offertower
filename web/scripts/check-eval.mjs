@@ -2,7 +2,7 @@
 // made-up fabrications. Run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-eval.mjs [--json]
 // Everyone and everything here is invented.
 import * as R from "../src/lib/resume.ts";
-import { answerProblem } from "../src/lib/form.ts";
+import { answerFlagsOf, answerProblem } from "../src/lib/form.ts";
 import vocab from "../../shared/vocab.json" with { type: "json" };
 
 // lib/vocab.ts skillsIn, rebuilt here (node cannot import that file's JSON without an import attribute)
@@ -156,13 +156,15 @@ export const CASES = [
 
 export function run(checkers = { check: R.check, answerProblem }) {
   // the same tools lib/agent.ts passes; on main (before this change) there is no numbersClaimed / answerClaims
-  const tools = { numbersIn: R.numbersClaimed, skillsIn, claims: R.answerClaims, asks: R.answerAsks };
+  const tools = { numbersIn: R.numbersClaimed, skillsIn, claims: R.answerClaims, asks: R.answerAsks, flags: R.answerFlags };
   return CASES.map((c) => {
-    let issues, asked = false;
+    // flagged: an answer kept, with words the page shows the user to look over (not refused)
+    let issues, asked = false, flagged = [];
     if (c.kind === "answer") {
       const p = checkers.answerProblem(c.arg, c.cite, FACTS, tools, AROUND);
       issues = p ? [p.en] : [];
       asked = !!p?.ask;
+      if (!p) flagged = answerFlagsOf(c.arg, c.cite, FACTS, tools);
     } else {
       const res = base();
       if (c.kind === "bullet") bulletOf(res, c.cite).text = c.arg;
@@ -171,8 +173,9 @@ export function run(checkers = { check: R.check, answerProblem }) {
       issues = found.map((i) => i.problem.en.replace(/\. (If it is true|It may be true).*$/, ""));
       asked = found.length > 0 && found.every((i) => i.ask);
     }
-    const refused = issues.length > 0;
-    return { ...c, arg: typeof c.arg === "string" ? c.arg : undefined, refused, asked, ok: refused !== c.honest, issues };
+    // caught: refused by the hard rules, or (an answer) kept with the invented words shown to the user
+    const refused = issues.length > 0 || flagged.length > 0;
+    return { ...c, arg: typeof c.arg === "string" ? c.arg : undefined, refused, asked, flagged, ok: refused !== c.honest, issues };
   });
 }
 

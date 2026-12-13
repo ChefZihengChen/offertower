@@ -20,41 +20,36 @@ test("honest rewrites pass and fabrications are refused", () => {
   assert.ok(rows.filter((r) => r.honest).length >= 30 && rows.filter((r) => !r.honest).length >= 30);
 });
 
-test("the question, the job and the company never back a claim; wishes are no results", async () => {
-  const { answerProblem } = await import("../src/lib/form.ts");
+test("answers: hard rules refuse, technical, audience and scope words are shown to the user, never backed by the question", async () => {
+  const { answerProblem, answerFlagsOf } = await import("../src/lib/form.ts");
   const R = await import("../src/lib/resume.ts");
   const { FACTS } = await import("./check-eval.mjs");
-  const tools = { numbersIn: R.numbersClaimed, claims: R.answerClaims, asks: R.answerAsks };
+  const tools = { numbersIn: R.numbersClaimed, claims: R.answerClaims, asks: R.answerAsks, flags: R.answerFlags };
   const around = "Contoso Retail Senior Data Analyst Mei Tan Boston, MA";
-  for (const a of ["Contoso's analytics work excites me.", "I'm excited to grow with Contoso Retail's analytics team.",
-    "I want to keep improving my analytics skills.", "I'd like to help Contoso increase the value of its store data."])
-    assert.equal(answerProblem(a, [2], FACTS, tools, around), null, a);
-  // QA round 2: the question or the job title in `around` must not make these the user's
-  const asked = (q, a, ids) => answerProblem(a, ids, FACTS, tools, `${q} ${around}`);
-  assert.ok(asked("Describe your experience building real-time data pipelines.", "I built real-time data pipelines for order records.", [3]));
-  assert.ok(asked("Tell us about a time you presented to executives.", "I presented findings to executives every month.", [7]));
-  assert.ok(asked("", "I presented findings to senior leadership every month.", [7]));
-  assert.ok(asked("Have you shipped company-wide tools?", "My dashboard was used company-wide.", [4]));
-  assert.ok(asked("", "I led a team of analysts at Northwind Foods.", [2]));
-  // a capitalised word that is no company does not let a claim be (QA round 3)
-  assert.ok(asked("", "I built a Python script. It's an automated pipeline.", [3]));
-  assert.ok(asked("", "Today's real-time pipelines are what I built at Northwind Foods.", [3]));
-  assert.ok(asked("", "Northwind Foods' real-time pipelines were mine to build.", [2, 3]));
-  // strict on purpose: praise of the company in technical, audience or scope words is reworded too (no wording rule
-  // tells "their real-time pipelines" from a claim about the user)
-  assert.ok(asked("", "Contoso's real-time analytics platform excites me.", [2]));
-  assert.ok(asked("", "I presented findings to their senior leadership every month.", [7]));
-  assert.ok(asked("", "Lakeview's real-time pipelines were built by me.", [3]));
-  assert.ok(asked("", "I worked on your kind of automated pipelines at Northwind Foods.", [3]));
-  // a result told as a feeling or as "was able to" is still a result
-  for (const a of ["I was able to reduce the store managers' reporting time.", "I managed to cut manual cleanup with my Python script.",
-    "I'm proud I saved the team hours each week.", "I wrote a Python script to cut manual cleanup by half."])
-    assert.equal(answerProblem(a, [3, 4], FACTS, tools, around)?.ask, true, a);
-  assert.equal(answerProblem("I'm an efficient, organized worker.", [3], FACTS, tools, around), null);
-  // a result in the present tense is still a result: asked
+  const kept = (a, ids, q = "") => answerProblem(a, ids, FACTS, tools, `${q} ${around}`) === null;
+  const flags = (a, ids) => answerFlagsOf(a, ids, FACTS, tools);
+  // praise of the company is kept, its words shown to the user to look over (rulings of 2026-12-13: AI review + user)
+  for (const a of ["Contoso's real-time analytics platform excites me.", "I'm excited about Contoso's automation work.",
+    "Contoso's work with directors of store operations appeals to me.", "I admire Contoso Retail's company-wide analytics culture."]) {
+    assert.ok(kept(a, [2]), a);
+    assert.ok(flags(a, [2]).length > 0, a);
+  }
+  for (const a of ["Contoso's analytics work excites me.", "I want to keep improving my analytics skills.", "I'd like to help Contoso increase the value of its store data."]) {
+    assert.ok(kept(a, [2]), a);
+    assert.deepEqual(flags(a, [2]), [], a);
+  }
+  // the question or the job title never backs a word: a question that asks about pipelines still gets them flagged
+  assert.ok(flags("I built real-time data pipelines for order records.", [3]).length > 0);
+  assert.ok(flags("I presented findings to their senior leadership every month.", [7]).length > 0);
+  // what can only be about the user is refused outright
+  assert.ok(!kept("I led a team of analysts at Northwind Foods.", [2], "You will lead a team of analysts."));
+  assert.ok(!kept("I built Spark pipelines for order records at Northwind Foods.", [3]));
+  assert.ok(!kept("My script cleaned over 40,000 order records each week.", [3]));
+  // results: asked, whether told as done, in the present, or as "was able to"; a wish is not a result
   for (const a of ["My Python script saves the team hours of manual work each week.", "My dashboard cuts the store managers' reporting time.",
-    "My dashboard helps store managers decide faster.", "My script made order cleaning more efficient."])
+    "I was able to reduce the store managers' reporting time.", "I'm proud I saved the team hours each week."])
     assert.equal(answerProblem(a, [3, 4], FACTS, tools, around)?.ask, true, a);
+  assert.ok(kept("I'm an efficient, organized worker.", [3]));
 });
 
 test("what may be true is asked, what is invented is refused", () => {

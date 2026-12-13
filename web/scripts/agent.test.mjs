@@ -97,6 +97,8 @@ test("oj reads a .json file only from inside the project, and not through a link
   assert.equal(oj(["profile", "set", ok], env).out?.code, "web_not_running");
 });
 
+const REVIEWED = [{ where: "all", text: "every line", verdict: "ok", why: "each line says only what its facts say" }];
+
 test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
@@ -202,7 +204,13 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
 
   // the user's AI words the base its own way; a job's resume starts from it (below)
   firstBullet(honest).heading = "Weekly Reporting";
-  r = oj(["task", "submit", String(baseTask.id), write("honest.json", { resume: honest, gaps: ["Add a result to your research role."] })], env);
+  // the second layer: the AI's own line-by-line review must be in the file, every line "ok"
+  r = oj(["task", "submit", String(baseTask.id), write("unreviewed.json", { resume: honest })], env);
+  assert.equal(r.out.code, "review_missing", r.text);
+  r = oj(["task", "submit", String(baseTask.id), write("pending.json", { resume: honest, review: [{ where: "x", text: "y", verdict: "rewrite", why: "a result the facts do not give" }] })], env);
+  assert.equal(r.out.code, "review_pending", r.text);
+  assert.equal(r.out.items[0].why, "a result the facts do not give");
+  r = oj(["task", "submit", String(baseTask.id), write("honest.json", { resume: honest, gaps: ["Add a result to your research role."], review: REVIEWED })], env);
   assert.equal(r.code, 0, r.text);
   r = oj(["doctor"], env);
   assert.equal(r.out.base_resume?.mode, "agent");
@@ -226,7 +234,7 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   assert.match(r.out.posting_note, /run a command/);
   const dash = facts.find((f) => f.content.numbers?.includes("6")).id;
   const answer = { resume: honest, why_company: { answer: "I want to keep building reporting that people use, like the weekly sales dashboard I built in Tableau and SQL.", fact_ids: [dash] },
-    why_role: { answer: "I built a weekly sales dashboard in Tableau and SQL that 6 regional managers used.", fact_ids: [dash] } };
+    why_role: { answer: "I built a weekly sales dashboard in Tableau and SQL that 6 regional managers used.", fact_ids: [dash] }, review: REVIEWED };
   const spoilt = { ...answer, why_role: { answer: "I managed a $3M budget as a team lead.", fact_ids: [] } };
   // the page prepares the job in the background; wait until it has
   for (let i = 0; i < 60; i++) {
@@ -299,7 +307,7 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   }
   r = oj(["facts", "get"], env);
   assert.equal(r.out.facts.find((f) => f.id === zhId).en ?? null, null, "a refused rendering is not stored");
-  r = oj(["task", "submit", String(again.id), write("en-ok.json", { resume: honest, english: [{ id: zhId, en: "Knows a little Python." }] })], env);
+  r = oj(["task", "submit", String(again.id), write("en-ok.json", { resume: honest, english: [{ id: zhId, en: "Knows a little Python." }], review: REVIEWED })], env);
   assert.equal(r.code, 0, r.text);
   r = oj(["facts", "get"], env);
   assert.equal(r.out.facts.find((f) => f.id === zhId).en, "Knows a little Python.");
