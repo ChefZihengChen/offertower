@@ -336,7 +336,7 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
   // the reviewer agent's own doubts: only these lines get the light note on the page (flags elsewhere were judged
   // to be about the company or the job)
   const unsure = new Set((Array.isArray(body.review) ? body.review as { where?: unknown; unsure?: unknown }[] : [])
-    .filter((x) => x && x.unsure === true && typeof x.where === "string").map((x) => String(x.where).replace(/^answers\./, "")));
+    .filter((x) => x && x.unsure === true && typeof x.where === "string").map((x) => String(x.where).trim().replace(/^answers\./, "")));
   const short: Record<string, string> = {}, flagged: Record<string, string[]> = {};
   for (const key of ["why_company", "why_role"]) {
     const a = body[key] as { answer?: unknown; fact_ids?: unknown } | undefined;
