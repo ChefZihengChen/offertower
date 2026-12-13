@@ -15,7 +15,7 @@ export function localeFromAcceptLanguage(header: string | null | undefined): Loc
     const [tag, ...params] = part.trim().split(";");
     const q = params.map((x) => x.trim()).find((x) => x.startsWith("q="));
     const weight = q ? Number(q.slice(2)) : 1;
-    return { tag: tag.trim().toLowerCase(), weight: Number.isFinite(weight) ? weight : 0, i };
+    return { tag: tag.trim().toLowerCase().replaceAll("_", "-"), weight: Number.isFinite(weight) ? weight : 0, i };
   }).filter((x) => x.tag && x.weight > 0).sort((a, b) => b.weight - a.weight || a.i - b.i);
   for (const { tag } of wanted) {
     if (tag === "zh" || tag.startsWith("zh-")) return "zh";
