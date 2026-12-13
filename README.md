@@ -9,7 +9,7 @@ from them. The app checks every line against your facts before it keeps anything
 account and no server: your data stays on your computer.
 
 > **Status: early version.** The daily job list holds **fictional sample jobs** for now. To work on a real job, paste
-> its link or the full posting under **Add a job**. Open JobHunt never submits an application for you: when the resume
+> its link or the full posting under **Add a job** at the top of the page. Open JobHunt never submits an application for you: when the resume
 > and answers are ready, you submit them yourself on the company's site. See [Roadmap](#roadmap) for what is coming.
 
 ### What it does
@@ -41,18 +41,25 @@ cd open-jobhunt
 npm install
 ```
 
+A few yellow `npm warn` lines may show up during the install (for example `ERESOLVE overriding peer dependency`).
+They are fine; only `npm error` means the install failed.
+
 ```bash
 npm run dev
 ```
 
-When the terminal shows `Local: http://127.0.0.1:3000`, open <http://127.0.0.1:3000> in your browser. It opens
-straight into the app; there is no sign-in page.
+When the terminal shows `Local: http://127.0.0.1:3000`, open that address in your browser. It opens straight into
+the app; there is no sign-in page. Keep this terminal window open: closing it stops the app. Use a second terminal for
+the next steps.
 
 - **Today** first shows **50 fictional sample jobs** (the companies are made up and every link points to
   `example.com`), so you can learn how it works.
 - The app only listens on 127.0.0.1, this computer's own address. No other computer can reach it.
-- To stop it, press `Ctrl+C` in the terminal. To erase all your data, stop it and delete the `web/.devdata/` folder.
-- If the port is taken: `npm run dev -- --port 3100`, then open <http://127.0.0.1:3100>.
+- To stop it, press `Ctrl+C` in the terminal. To erase all your data, stop it and delete both the `web/.devdata/` and
+  `.oj/` folders.
+- If another program is using port 3000, the app moves to 3001 or the next free port by itself, and the terminal says
+  `Port 3000 is in use ... using available port 3001`. Open the address shown after `Local:`; your AI finds it on its
+  own too. To pick a fixed port: `npm run dev -- --port 3100`.
 
 ## Part 2: connect your own AI
 
@@ -63,6 +70,14 @@ running** (`npm run dev` from Part 1) the whole time.
 The AI talks to the app only through one small command in the repository root, `node oj.mjs`. The app checks every
 resume and answer it hands back against your facts: anything with a number, employer, title, date or tool you never
 stated is sent back for a rewrite and never shows up on the page.
+
+To check the connection yourself first: with the app running, open a second terminal in the project folder and run
+
+```bash
+node oj.mjs doctor
+```
+
+`"web": "running"` means it is connected; `NOT DONE (web_not_running)` means the app is not running.
 
 You can talk to your AI in English or Chinese.
 
@@ -99,11 +114,11 @@ You can talk to your AI in English or Chinese.
 ### Day to day
 
 1. Open **Today** in the app, swipe through or scan the list, and mark the jobs you **Want**.
-2. On a job you are applying to, press **Hand it to your AI**. The page gives you a short phrase such as `tailor #12`:
-   copy it to your AI.
+2. Go to **To apply** at the top, open the job, and press **Hand it to your AI**. The page gives you a short phrase
+   such as `tailor #12`: copy it to your AI.
 3. When the AI is done, refresh the page: the tailored resume (downloadable as a PDF) and the application answers are
    there. Read them over, then submit them yourself on the company's site.
-4. For a job you found elsewhere, use **Add a job** to paste its link or the full posting.
+4. For a job you found elsewhere, use **Add a job** at the top to paste its link or the full posting.
 
 ## Cost
 
@@ -118,6 +133,8 @@ You can talk to your AI in English or Chinese.
 
 - Your profile, facts and resumes are kept in `web/.devdata/` (an embedded database on this computer). That folder is
   never committed to Git.
+- Before your AI hands work to the app, it writes its drafts (which contain your old resume's text) to the `.oj/`
+  folder in the project. That folder is never committed to Git either.
 - When you hand work to your AI, it reads your profile and the job posting, and that content is handled under that AI
   tool's own terms.
 - The app's **Your data** page (`/privacy`) has the full explanation.
@@ -158,7 +175,10 @@ These are planned or in progress and are **not** in this version yet:
   project folder and keep it running.
 - **The AI's resume keeps being sent back**: read the error it got. Usually it wrote something that is not in your
   facts. Add the real experience on the **Profile** page, then ask it to try again.
-- **Start over**: stop the app, delete `web/.devdata/`, then `npm run dev` again.
+- **Start over**: stop the app, delete `web/.devdata/` and `.oj/`, then `npm run dev` again.
+- **What is "Test" in the navigation bar?** A tools page for developers. You can ignore it.
+- **`git status` shows changes to `package-lock.json` after `npm install`**: different npm versions write the lock
+  file slightly differently. It does not affect anything.
 
 ## License
 
