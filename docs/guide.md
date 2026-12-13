@@ -24,7 +24,7 @@ describes what the code does today.
 2. Open "Today": at most 10 jobs a day, at most 2 from one company. Each says why it was picked for you (role, place,
    skills, sponsorship record and so on). Swipe the cards or use the list. A job you have not decided on stays 7 days.
 3. Press "Want" or "Pass". You can want at most 10 jobs a day; the count starts again the next day.
-4. Go to "To apply", open a job, press "Hand it to your AI". The page gives you a line such as `改简历 #12`; send it
+4. Go to "To apply", open a job, press "Hand it to your AI". The page gives you a line such as `tailor #12`; send it
    to your AI. It tailors the resume to the posting, writes the written answers of the form, and hands them to the app,
    which checks them. Refresh the page when it is done.
 5. Check the resume and answers, and download the PDF. With the extension, press "Apply" and the company's form opens
@@ -72,7 +72,8 @@ clearance only", and puts jobs with no record after the others.
 - **Company names often do not match.** Companies often file under another legal name, so "no record" does not mean
   "does not sponsor".
 - **Three job systems only.** Only the public boards of 6,700+ companies on Greenhouse, Lever and Ashby are read.
-  Companies on Workday and other systems are not in the list; add their jobs with "Add a job".
+  Companies on Workday and other systems are not in the list; add their jobs with "Add a job", or add a company's
+  Workday or SmartRecruiters board to `pipeline/boards.json` yourself (`pipeline/README.md` says how).
 - **Filters can be wrong.** Senior roles are judged by the title, degree and years by the posting's text: a job that
   fits you can be left out, and one that does not can stay.
 - **Resumes use only your facts.** The app refuses numbers, employers, titles, dates and tools that are not in your
@@ -142,4 +143,4 @@ To start over instead, do steps 1 and 2, then run `npm run dev` again.
 | The AI's resume keeps being refused (`check_failed`) | It wrote something your facts do not say. If it is true, add the fact in your profile and let it try again; if not, it must change the wording. |
 | "Want" is greyed out: "Today's limit is used up" | At most 10 wants a day; the count starts again tomorrow. |
 | "Download PDF" does not work | The resume header has no name or email, or the resume runs over one page. Follow the note on the page. |
-| The extension does nothing | Check it is on in `chrome://extensions` and reload the application page. It works in desktop Chrome on Greenhouse, Ashby and Lever forms only. |
+| The extension does nothing | Check it is on in `chrome://extensions` and reload the application page. It works in desktop Chrome on Greenhouse, Ashby and Lever forms (Workday only when its experimental option is on, see `extension/README.md`). |

@@ -6,9 +6,6 @@ This page is for contributors. It explains the pieces, how they talk to each oth
 "nothing made up" check runs. For setup, see the [README](../README.md); for the rules on changes, see
 [CONTRIBUTING.md](../CONTRIBUTING.md).
 
-> The job pipeline (`pipeline/`) and the browser extension (`extension/`) are described here as they are being added
-> in a separate pull request. On `main` today, the daily list uses the fictional sample jobs in `shared/sample/`.
-
 ## The picture
 
 ```
