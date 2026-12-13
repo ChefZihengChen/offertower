@@ -13,6 +13,9 @@ account and no server: your data stays on your computer.
 > first fetch. A browser extension (`extension/`) fills the application forms on those three systems. Open JobHunt
 > never submits an application for you: you press Submit yourself.
 
+**User guide**: [English](docs/guide.md) · [中文](docs/guide.zh-CN.md) (a typical week, how the tags are decided,
+limits, your data, deleting it, troubleshooting)
+
 ### What it does
 
 - Turns your old resume and what you tell it into individual **facts**, each one traced back to your own words.
@@ -204,6 +207,8 @@ yourself.
   [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## FAQ
+
+More in the [user guide's troubleshooting](docs/guide.md#troubleshooting).
 
 - **The AI says `web_not_running`**: the app is not running, or it is on another port. Run `npm run dev` in the
   project folder and keep it running.
