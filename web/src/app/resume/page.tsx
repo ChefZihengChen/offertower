@@ -41,7 +41,7 @@ export default async function BaseResume() {
               <ul className="mt-1 list-disc pl-5">{base.content.issues.map((x, i) => <li key={i}><b>{x.where}</b>：{pick(locale, x.problem)}</li>)}</ul>
             </div>
           )}
-          <ResumePreview resume={base.content} header={p?.resume_header ?? {}} facts={facts} />
+          <ResumePreview resume={base.content} header={p?.resume_header ?? {}} facts={facts} locale={locale} />
           {base.content.gaps.length > 0 && (
             <div className="mx-auto mt-4 max-w-[8.5in] text-sm print:hidden">
               <p className="font-medium">{t("还可以补强的地方", "What would make it stronger")}</p>

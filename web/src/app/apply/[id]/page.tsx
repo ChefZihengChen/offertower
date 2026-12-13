@@ -125,7 +125,7 @@ export default async function ApplyDetail({ params }: PageProps<"/apply/[id]">) 
                 <p className="mt-2">{t("如果是真的但档案里没写，到「我的档案」里补上这条事实；然后点上面的「重新生成」。", "If a line is true but missing from your profile, add that fact there; then press Regenerate above.")}</p>
               </div>
             )}
-            <ResumePreview resume={pack.resume} header={header} facts={facts} />
+            <ResumePreview resume={pack.resume} header={header} facts={facts} locale={locale} />
             <ResumeEditor locale={locale} cardId={id} resume={pack.resume} />
             {(pack.keywords.length > 0 || pack.gaps.length > 0) && (
               <div className="mt-4 grid gap-4 text-sm sm:grid-cols-2">

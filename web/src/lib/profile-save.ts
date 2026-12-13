@@ -35,6 +35,8 @@ export async function saveProfile(userId: string, b: Record<string, unknown>) {
     // the language the user is reading the product in: emails and AI text follow it
     if (b.locale !== "zh" && b.locale !== "en") return bad("bad_request");
     put("locale", b.locale);
+    // a language someone chose (the switch, the profile, the user's AI) wins over the browser's from now on
+    set.push(`onboarding = onboarding || '{"locale_chosen": true}'::jsonb`);
   }
   if ("timezone" in b) {
     // The user's day (the daily limit, "today") is computed from this, by Intl in the app and by

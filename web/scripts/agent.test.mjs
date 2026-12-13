@@ -214,12 +214,35 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   assert.match(apply, /6 regional managers/);
   assert.doesNotMatch(apply, /\$3M budget/);
 
+  // in English, the pages a user sees show no Chinese (the language switch's own "中文" aside); a browser that asks
+  // for neither language gets English, one that asks for Chinese gets Chinese
+  const visible = (html) => html.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<style[\s\S]*?<\/style>/g, "")
+    .replace(/<[^>]+>/g, " ").replace(/中文|切换到中文/g, "");
+  for (const p of ["/today", "/apply", `/apply/${cardId}`, "/resume", "/add", "/search?q=analyst", "/profile", "/privacy", "/onboarding", "/no-such-page"]) {
+    const text = visible(await (await get(`${base}${p}`, { headers: { cookie: "lang=en" } })).text());
+    assert.doesNotMatch(text, /[\u4e00-\u9fff]/, `${p} in English: ${text.match(/.{0,40}[\u4e00-\u9fff].{0,40}/)?.[0]}`);
+  }
+  assert.match(await (await get(`${base}/today`, { headers: { "accept-language": "ko-KR,ko;q=0.9" } })).text(), /<html lang="en"/);
+  assert.match(await (await get(`${base}/today`, { headers: { "accept-language": "zh-CN,zh;q=0.9" } })).text(), /<html lang="zh-CN"/);
+  // a language the user chose (here through their AI) wins over the browser on any address, until the switch is used
+  r = oj(["profile", "set", write("locale.json", { locale: "zh" })], env);
+  assert.equal(r.code, 0, r.text);
+  assert.match(await (await get(`${base}/today`, { headers: { "accept-language": "en-US,en;q=0.9" } })).text(), /<html lang="zh-CN"/);
+  assert.match(await (await get(`${base}/today`, { headers: { "accept-language": "zh-CN", cookie: "lang=en" } })).text(), /<html lang="en"/);
+  r = oj(["profile", "set", write("locale.json", { locale: "en" })], env);
+  assert.match(await (await get(`${base}/today`, { headers: { "accept-language": "zh-CN,zh;q=0.9" } })).text(), /<html lang="en"/);
+
   // the user changes the wording by hand: the same check runs, and an unbacked claim blocks the PDF until it goes
   const g = honest.experience.findIndex((x) => x.bullets.length);
   const edit = (text) => page(`/api/cards/${cardId}/resume`, { method: "POST", body: JSON.stringify({ edits: [{ group: "experience", g, b: 0, heading: "Dashboard", text }] }) });
   let e = await (await edit("Built a weekly sales dashboard that saved $3M a year.")).json();
   assert.ok(e.issues.length > 0, "a hand edit with an invented number is flagged");
   assert.notEqual((await get(`${base}/api/cards/${cardId}/pdf`)).status, 200, "and the PDF waits");
+  // the page that says why, in the reader's language only
+  const refusedEn = await (await get(`${base}/api/cards/${cardId}/pdf`, { headers: { cookie: "lang=en" } })).text();
+  assert.match(refusedEn, /cannot be downloaded/);
+  assert.doesNotMatch(refusedEn, /[\u4e00-\u9fff]/);
+  assert.match(await (await get(`${base}/api/cards/${cardId}/pdf`, { headers: { cookie: "lang=zh" } })).text(), /不能下载/);
   e = await (await edit(honest.experience[g].bullets[0].text)).json();
   assert.deepEqual(e.issues, []);
   assert.equal((await get(`${base}/api/cards/${cardId}/pdf`)).status, 200);
