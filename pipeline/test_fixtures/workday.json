@@ -1,0 +1,200 @@
+{
+ "list": [
+  {
+   "total": 23,
+   "jobPostings": [
+    {
+     "title": "Data Analyst",
+     "externalPath": "/job/US-WA-Seattle/Data-Analyst_R1001",
+     "locationsText": "Seattle, WA",
+     "postedOn": "Posted Today",
+     "bulletFields": [
+      "R1001"
+     ]
+    },
+    {
+     "title": "Staff Software Engineer",
+     "externalPath": "/job/US-WA-Seattle/Staff-Software-Engineer_R1002",
+     "locationsText": "Seattle, WA",
+     "postedOn": "Posted Today",
+     "bulletFields": [
+      "R1002"
+     ]
+    },
+    {
+     "title": "Business Analyst",
+     "externalPath": "/job/Germany-Munich/Business-Analyst_R1003",
+     "locationsText": "Munich, Germany",
+     "postedOn": "Posted 2 Days Ago",
+     "bulletFields": [
+      "R1003"
+     ]
+    },
+    {
+     "title": "Software Engineer, New Grad",
+     "externalPath": "/job/Multiple/Software-Engineer--New-Grad_R1004",
+     "locationsText": "3 Locations",
+     "postedOn": "Posted 3 Days Ago",
+     "bulletFields": [
+      "R1004"
+     ]
+    },
+    {
+     "title": "Store Cashier 0",
+     "externalPath": "/job/US-TX-Austin/Cashier_R2000",
+     "locationsText": "Austin, TX"
+    },
+    {
+     "title": "Store Cashier 1",
+     "externalPath": "/job/US-TX-Austin/Cashier_R2001",
+     "locationsText": "Austin, TX"
+    },
+    {
+     "title": "Store Cashier 2",
+     "externalPath": "/job/US-TX-Austin/Cashier_R2002",
+     "locationsText": "Austin, TX"
+    },
+    {
+     "title": "Store Cashier 3",
+     "externalPath": "/job/US-TX-Austin/Cashier_R2003",
+     "locationsText": "Austin, TX"
+    },
+    {
+     "title": "Store Cashier 4",
+     "externalPath": "/job/US-TX-Austin/Cashier_R2004",
+     "locationsText": "Austin, TX"
+    },
+    {
+     "title": "Store Cashier 5",
+     "externalPath": "/job/US-TX-Austin/Cashier_R2005",
+     "locationsText": "Austin, TX"
+    },
+    {
+     "title": "Store Cashier 6",
+     "externalPath": "/job/US-TX-Austin/Cashier_R2006",
+     "locationsText": "Austin, TX"
+    },
+    {
+     "title": "Store Cashier 7",
+     "externalPath": "/job/US-TX-Austin/Cashier_R2007",
+     "locationsText": "Austin, TX"
+    },
+    {
+     "title": "Store Cashier 8",
+     "externalPath": "/job/US-TX-Austin/Cashier_R2008",
+     "locationsText": "Austin, TX"
+    },
+    {
+     "title": "Store Cashier 9",
+     "externalPath": "/job/US-TX-Austin/Cashier_R2009",
+     "locationsText": "Austin, TX"
+    },
+    {
+     "title": "Store Cashier 10",
+     "externalPath": "/job/US-TX-Austin/Cashier_R2010",
+     "locationsText": "Austin, TX"
+    },
+    {
+     "title": "Store Cashier 11",
+     "externalPath": "/job/US-TX-Austin/Cashier_R2011",
+     "locationsText": "Austin, TX"
+    },
+    {
+     "title": "Store Cashier 12",
+     "externalPath": "/job/US-TX-Austin/Cashier_R2012",
+     "locationsText": "Austin, TX"
+    },
+    {
+     "title": "Store Cashier 13",
+     "externalPath": "/job/US-TX-Austin/Cashier_R2013",
+     "locationsText": "Austin, TX"
+    },
+    {
+     "title": "Store Cashier 14",
+     "externalPath": "/job/US-TX-Austin/Cashier_R2014",
+     "locationsText": "Austin, TX"
+    },
+    {
+     "title": "Store Cashier 15",
+     "externalPath": "/job/US-TX-Austin/Cashier_R2015",
+     "locationsText": "Austin, TX"
+    }
+   ]
+  },
+  {
+   "total": 0,
+   "jobPostings": [
+    {
+     "title": "Data Engineer",
+     "externalPath": "/job/US-NY-New-York/Data-Engineer_R1005",
+     "locationsText": "New York, NY",
+     "postedOn": "Posted 5 Days Ago",
+     "bulletFields": [
+      "R1005"
+     ]
+    },
+    {
+     "title": "Marketing Analyst",
+     "externalPath": "/job/Costa-Rica-San-Jose/Marketing-Analyst_R1006",
+     "locationsText": "San Jos\u00e9, Costa Rica"
+    },
+    {
+     "title": "Quality Analyst",
+     "externalPath": "/job/US-OR-Portland/Quality-Analyst_R1007",
+     "locationsText": "Portland, OR"
+    }
+   ]
+  }
+ ],
+ "details": {
+  "Data-Analyst_R1001": {
+   "jobPostingInfo": {
+    "title": "Data Analyst",
+    "jobDescription": "<p>You will analyze product data and build dashboards. Requirements: a bachelor's degree in Statistics, Computer Science or a related field; experience with SQL and Python.</p><p>You will analyze product data and build dashboards. Requirements: a bachelor's degree in Statistics, Computer Science or a related field; experience with SQL and Python.</p><p>You will analyze product data and build dashboards. Requirements: a bachelor's degree in Statistics, Computer Science or a related field; experience with SQL and Python.</p>",
+    "location": "Seattle, WA",
+    "startDate": "2026-12-10",
+    "timeType": "Full time",
+    "jobReqId": "R1001",
+    "externalUrl": "https://quillhaven.wd5.myworkdayjobs.com/QuillhavenCareers/job/US-WA-Seattle/Data-Analyst_R1001",
+    "country": {
+     "descriptor": "United States of America"
+    }
+   }
+  },
+  "Software-Engineer--New-Grad_R1004": {
+   "jobPostingInfo": {
+    "title": "Software Engineer, New Grad",
+    "jobDescription": "<p>You will analyze product data and build dashboards. Requirements: a bachelor's degree in Statistics, Computer Science or a related field; experience with SQL and Python.</p><p>You will analyze product data and build dashboards. Requirements: a bachelor's degree in Statistics, Computer Science or a related field; experience with SQL and Python.</p><p>You will analyze product data and build dashboards. Requirements: a bachelor's degree in Statistics, Computer Science or a related field; experience with SQL and Python.</p>",
+    "location": "Austin, TX",
+    "additionalLocations": [
+     "Seattle, WA",
+     "Toronto, ON"
+    ],
+    "startDate": "2026-12-09",
+    "timeType": "Full time",
+    "jobReqId": "R1004",
+    "country": {
+     "descriptor": "United States of America"
+    }
+   }
+  },
+  "Data-Engineer_R1005": {
+   "jobPostingInfo": {
+    "title": "Data Engineer",
+    "jobDescription": "<p>You will analyze product data and build dashboards. Requirements: a bachelor's degree in Statistics, Computer Science or a related field; experience with SQL and Python.</p><p>You will analyze product data and build dashboards. Requirements: a bachelor's degree in Statistics, Computer Science or a related field; experience with SQL and Python.</p><p>You will analyze product data and build dashboards. Requirements: a bachelor's degree in Statistics, Computer Science or a related field; experience with SQL and Python.</p>",
+    "location": "New York, NY",
+    "startDate": "2026-12-07",
+    "jobReqId": "R1005"
+   }
+  },
+  "Quality-Analyst_R1007": {
+   "jobPostingInfo": {
+    "title": "Quality Analyst",
+    "jobDescription": "<p>Short.</p>",
+    "location": "Portland, OR",
+    "startDate": "2026-12-06",
+    "jobReqId": "R1007"
+   }
+  }
+ }
+}

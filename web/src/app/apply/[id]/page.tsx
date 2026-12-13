@@ -20,6 +20,7 @@ import { formFor } from "../form-pack";
 import { AnswersNote, StaleNote } from "../PackNotes";
 import { PrepStatus } from "../PrepStatus";
 import { isClosed, prepErrorText } from "../prep-text";
+import { isWorkdayKey } from "@/lib/workday-pack";
 import { ApplyActions } from "./ApplyActions";
 
 type Pack = { mode: string; resume: Resume; issues: Issue[]; answers: Answer[]; keywords: { jd: string; resume: string }[]; gaps: string[]; version: number; updated_at: string; form: Form | null };
@@ -68,10 +69,10 @@ export default async function ApplyDetail({ params }: PageProps<"/apply/[id]">) 
           <h1 className="text-xl font-semibold break-words">{j.title}</h1>
         </div>
         <ApplyActions id={id} url={applyHref} closed={j.closed || gone} gone={gone} applied={!!c.applied_at} locale={locale}
-          hasForm={!!form && c.prep === "ready" && !noHeader && draft?.state !== "running"} canRetry={c.prep !== "running" && !gone} />
+          hasForm={(!!form || isWorkdayKey(c.job?.job_key)) && c.prep === "ready" && !noHeader && draft?.state !== "running"} canRetry={c.prep !== "running" && !gone} />
       </div>
       {stale && <StaleNote id={id} locale={locale} />}
-      {c.prep === "ready" && form && !j.closed && <ExtensionNote url={process.env.NEXT_PUBLIC_EXTENSION_URL} locale={locale} className="mt-3" />}
+      {c.prep === "ready" && form && !j.closed && <ExtensionNote locale={locale} className="mt-3" />}
 
       {c.prep !== "ready" || !pack ? (
         <div className="mt-6 rounded-lg border border-slate-200 p-6 text-center">

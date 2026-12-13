@@ -36,7 +36,7 @@ export const SPONSOR: Record<string, L & { tone: "good" | "ok" | "plain" | "bad"
 export type SponsorJob = {
   sponsor_status?: string | null; clearance?: string | null; citizenship_only?: boolean | null;
   sponsor_detail?: {
-    match?: string; employer?: string; export_license?: boolean; last_year?: number | string | null;
+    match?: string; employer?: string; export_license?: boolean; opt?: boolean; opt_quote?: string | null; last_year?: number | string | null;
     approvals_by_year?: Record<string, { initial_approval?: number; continuing_approval?: number }>;
     recent_years?: { uscis_years?: string[]; uscis_recent?: string[]; lca_years?: string[]; lca_recent?: string[] };
   } | null;
@@ -62,11 +62,15 @@ export function sponsorKey(j: SponsorJob): string | null {
 }
 
 /** Order for a user who needs sponsorship: 0 = the posting says yes or the record is certain and in the latest years
- *  on file, 1 = older record, or a yes with an export-control caution, 2 = unknown (no record, possible match). */
+ *  on file, 1 = older record, a yes with an export-control caution, or no record but the posting welcomes OPT/CPT,
+ *  2 = unknown (no record, possible match), 3 = the posting says no, or citizens only (shown only when the user asked
+ *  to see them: profiles.show_no_sponsor). */
 export function sponsorTier(j: SponsorJob) {
   const k = sponsorKey(j);
+  if (k === "jd_no" || k === "citizens_only") return 3;
   if (k === "jd_yes" || k === "history_strong" || k === "history_some") return j.sponsor_detail?.export_license ? 1 : 0;
-  return k === "history_old" ? 1 : 2;
+  if (k === "history_old") return 1;
+  return optWelcome(j) ? 1 : 2;
 }
 
 const yearsOf = (xs: unknown): number[] =>
@@ -134,6 +138,11 @@ export function sponsorView(j: SponsorJob): SponsorView | null {
     : { zh: `这家公司最近一次有 ${what.zh}记录是在 ${zhY}，之后的公开数据里没有。`, en: `The last ${what.en} on record are from ${enY}; the public record shows none after that.` };
   return { ...base, label, hint, positive };
 }
+/** A second tag next to the sponsorship badge: the posting says students on OPT or CPT are welcome. Not shown on a job
+ *  limited to citizens or needing a clearance. It says nothing about an H-1B later. */
+export const OPT_TAG = { zh: "JD 写明欢迎 OPT/CPT", en: "Posting welcomes OPT/CPT",
+  hint: { zh: "岗位描述里写了欢迎持 OPT 或 CPT 的学生申请。这只说明可以用 OPT/CPT 入职，不代表之后会担保 H-1B。", en: "The posting says students on OPT or CPT are welcome. It does not mean the company will sponsor an H-1B later." } };
+export const optWelcome = (j: SponsorJob) => !!j.sponsor_detail?.opt && !citizensOnly(j);
 export const SPONSOR_ORDER = ["jd_yes", "history_strong", "history_some", "history_old", "possible_match", "no_record", "jd_no", "citizens_only"];
 
 export const TONE_CLASS = {

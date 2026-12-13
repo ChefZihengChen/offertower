@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { agentToken, doctor, factsAdd, factsGet, interviewNext, profileGet, refused, taskGet, tasksList, taskSubmit, type Out } from "@/lib/agent";
 import { getUser } from "@/lib/auth";
+import { jobsImport } from "@/lib/jobs-import";
 import { saveProfile } from "@/lib/profile-save";
 
 // The commands of `node oj.mjs` (lib/agent.ts says who may call and how results are checked).
 //   GET  doctor | profile | facts | interview | tasks | task/<id>
-//   POST profile | facts | task/<id>
-export const maxDuration = 120;
+//   POST profile | facts | task/<id> | jobs/import
+export const maxDuration = 600;
 
 async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post: boolean): Promise<Response> {
   agentToken();
@@ -29,6 +30,11 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
       case "GET task": if (id) out = await taskGet(u.id, id); break;
       case "POST facts": out = await factsAdd(u.id, body!); break;
       case "POST task": if (id) out = await taskSubmit(u.id, id, body!); break;
+      case "POST jobs +": {
+        if (cmd.length !== 2 || cmd[1] !== "import") break;
+        const r = await jobsImport(body!);
+        return NextResponse.json(r.body, { status: r.status });
+      }
       case "POST profile": {
         const r = await saveProfile(u.id, body!);
         const b = (await r.json()) as Record<string, unknown>;

@@ -1,0 +1,53 @@
+<!doctype html>
+<!-- A made-up Workday application, cut down to the markup the extension reads (data-automation-id), in three steps the
+     test moves through with the page's own Next button, as a user would: My Information, My Experience (a file input,
+     school, a Workday button dropdown for the degree), Application Questions (authorization as a dropdown, sponsorship
+     as radios, one other question, one voluntary question). -->
+<html><body>
+<div id="app"></div>
+<button data-automation-id="bottom-navigation-next-button" onclick="window.__step++; render()">Save and Continue</button>
+<script>
+  window.__step = 0;
+  const field = (label, inner) => `<div data-automation-id="formField"><label>${label}</label>${inner}</div>`;
+  const dropdown = (id, label, options) => field(label,
+    `<button type="button" aria-haspopup="listbox" data-automation-id="${id}" data-options="${options.join("|")}">Select One</button>`);
+  const STEPS = [
+    `<h2 data-automation-id="pageHeader">My Information</h2>
+     ${field("First Name*", '<input data-automation-id="legalNameSection_firstName" type="text">')}
+     ${field("Last Name*", '<input data-automation-id="legalNameSection_lastName" type="text">')}
+     ${field("Email*", '<input data-automation-id="email" type="text">')}
+     ${field("Address Line 1", '<input data-automation-id="addressSection_addressLine1" type="text">')}
+     ${field("City", '<input data-automation-id="addressSection_city" type="text" value="Prefilled City">')}
+     ${field("Postal Code", '<input data-automation-id="addressSection_postalCode" type="text">')}
+     ${field("Phone Number*", '<input data-automation-id="phone-number" type="tel">')}`,
+    `<h2 data-automation-id="pageHeader">My Experience</h2>
+     ${field("Resume/CV", '<input data-automation-id="file-upload-input-ref" type="file">')}
+     ${field("School or University", '<input data-automation-id="school" type="text">')}
+     ${dropdown("degree", "Degree", ["Associate's Degree", "Bachelor's Degree", "Master's Degree"])}`,
+    `<h2 data-automation-id="pageHeader">Application Questions</h2>
+     ${dropdown("q-auth", "Are you legally authorized to work in the United States?*", ["Yes", "No"])}
+     <fieldset><legend>Will you now or in the future require sponsorship for employment visa status (e.g. H-1B)?*</legend>
+       <label><input type="radio" name="q-sp" value="Yes"> Yes</label><label><input type="radio" name="q-sp" value="No"> No</label></fieldset>
+     ${dropdown("q-age", "Are you at least 18 years of age?*", ["Yes", "No"])}
+     ${dropdown("q-gender", "Gender", ["Female", "Male", "I do not wish to answer"])}`,
+  ];
+  function render() { document.getElementById("app").innerHTML = STEPS[window.__step] || "<p>Review</p>"; }
+  // Workday's dropdown: a click opens a list of options; a click on one sets the button's text
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest('button[aria-haspopup="listbox"]');
+    if (b) {
+      document.querySelectorAll('[role="listbox"]').forEach((l) => l.remove());
+      const list = document.createElement("div");
+      list.setAttribute("role", "listbox");
+      for (const o of b.dataset.options.split("|")) {
+        const d = document.createElement("div");
+        d.setAttribute("role", "option"); d.textContent = o;
+        d.addEventListener("click", () => { b.textContent = o; list.remove(); });
+        list.appendChild(d);
+      }
+      document.body.appendChild(list);
+    }
+  });
+  render();
+</script>
+</body></html>

@@ -9,7 +9,7 @@ import path from "node:path";
 
 const ROOT = path.join(import.meta.dirname, "..", "..");
 const LIMIT = 24000;
-const SKILLS = ["oj-start", "oj-tailor", "oj-today"];
+const SKILLS = ["oj-start", "oj-tailor", "oj-today", "oj-refresh"];
 
 test(".claude/skills is the same as .agents/skills", () => {
   const r = spawnSync(process.execPath, [path.join(ROOT, "tools", "sync-skills.mjs"), "--check"], { encoding: "utf8" });
