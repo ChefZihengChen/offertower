@@ -161,7 +161,7 @@ test("a job limited to citizens, to US persons or needing a clearance never carr
       const v = L.sponsorView(j);
       assert.equal(v.tone, "bad");
       assert.equal(v.positive, false);
-      assert.equal(L.sponsorTier(j), 2);
+      assert.equal(L.sponsorTier(j), 3, "ordered after every job that may sponsor");
     }
   }
   assert.equal(L.sponsorKey(sj({ clearance: "none", citizenship_only: null })), "history_strong");
@@ -196,6 +196,16 @@ test("the badge names the fiscal years the record covers and never says recent",
     assert.match(v.label.en, /FY20\d\d/);
     assert.match(v.label.zh, /财年/);
   }
+});
+
+test("order for a user who needs sponsorship: OPT/CPT welcome comes before unknown, a posting that says no comes last", () => {
+  const none = sj({ sponsor_status: "no_record", sponsor_detail: { match: "none" } });
+  const opt = sj({ sponsor_status: "no_record", sponsor_detail: { match: "none", opt: true } });
+  assert.equal(L.sponsorTier(none), 2);
+  assert.equal(L.sponsorTier(opt), 1);
+  assert.equal(L.sponsorTier(sj({ sponsor_status: "jd_yes", sponsor_detail: { opt: true } })), 0, "a yes stays first");
+  assert.equal(L.sponsorTier(sj({ sponsor_status: "jd_no", sponsor_detail: { opt: true } })), 3, "a no stays last, OPT or not");
+  assert.equal(L.sponsorTier(sj({ sponsor_status: "no_record", citizenship_only: true, sponsor_detail: { opt: true } })), 3);
 });
 
 test("only a certain company match shows a history badge; stripped and prefix are a neutral possible match, ordered as unknown", () => {

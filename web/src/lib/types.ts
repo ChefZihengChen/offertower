@@ -5,6 +5,7 @@ export type Profile = {
   user_id: string;
   display_name: string | null;
   needs_sponsor: boolean | null;
+  show_no_sponsor?: boolean;        // needs sponsorship, and wants "JD says no" jobs shown last instead of hidden
   visa_status: string | null;
   school: string | null;
   degree: string | null;

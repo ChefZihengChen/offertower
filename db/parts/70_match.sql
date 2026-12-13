@@ -5,6 +5,10 @@
 -- (web/src/lib/labels.ts defaultSeeking), so accounts made before this column keep getting a feed.
 alter table public.profiles add column if not exists seeking text;
 
+-- For a user who needs sponsorship, jobs whose posting says it will not sponsor are left out of the daily feed. With
+-- this on they come back, ordered after every other job (still useful on OPT). Citizens-only and clearance jobs stay out.
+alter table public.profiles add column if not exists show_no_sponsor boolean not null default false;
+
 do $$
 begin
   if not exists (select 1 from pg_constraint where conname = 'profiles_seeking_check') then

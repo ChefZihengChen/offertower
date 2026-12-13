@@ -62,11 +62,15 @@ export function sponsorKey(j: SponsorJob): string | null {
 }
 
 /** Order for a user who needs sponsorship: 0 = the posting says yes or the record is certain and in the latest years
- *  on file, 1 = older record, or a yes with an export-control caution, 2 = unknown (no record, possible match). */
+ *  on file, 1 = older record, a yes with an export-control caution, or no record but the posting welcomes OPT/CPT,
+ *  2 = unknown (no record, possible match), 3 = the posting says no, or citizens only (shown only when the user asked
+ *  to see them: profiles.show_no_sponsor). */
 export function sponsorTier(j: SponsorJob) {
   const k = sponsorKey(j);
+  if (k === "jd_no" || k === "citizens_only") return 3;
   if (k === "jd_yes" || k === "history_strong" || k === "history_some") return j.sponsor_detail?.export_license ? 1 : 0;
-  return k === "history_old" ? 1 : 2;
+  if (k === "history_old") return 1;
+  return optWelcome(j) ? 1 : 2;
 }
 
 const yearsOf = (xs: unknown): number[] =>
