@@ -54,7 +54,7 @@ description: Open JobHunt 第一次使用：体检、读用户的旧简历建好
 
 运行 `node oj.mjs profile get --json`，看 `missing`。缺的合成一条消息一次问完，答案写成 JSON 交 `node oj.mjs profile set .oj/profile.json --json`。
 
-- `needs_sponsor`（现在或将来要不要公司担保 H-1B）、`visa_status`、`target_roles`（从 `allowed.target_roles` 里选）、`target_places`（州的两个字母、`remote` 或 `anywhere`）、`grad_date`（`YYYY-MM`）：**只能用户自己答，不猜。** 他问怎么选时讲常见情况，不替他判断：多数 F-1 学生毕业后靠 OPT 工作，这段时间不用担保；OPT 用完想留下来通常要 H-1B，所以"将来要担保"多数人答是。拿不准请他问学校的国际学生办公室（DSO）。
+- `needs_sponsor`（现在或将来要不要公司担保 H-1B）、`visa_status`、`target_roles`（从 `allowed.target_roles` 里选）、`target_places`（州的两个字母、`remote` 或 `anywhere`）、`grad_date`（`YYYY-MM`）：**只能用户自己答，不猜。** 同一条消息里顺便问 `seeking`（找实习、全职还是两种都看：`internship`、`full_time`、`both`）；它不在 `missing` 里，用户没答就不填，网页按毕业时间推断。 他问怎么选时讲常见情况，不替他判断：多数 F-1 学生毕业后靠 OPT 工作，这段时间不用担保；OPT 用完想留下来通常要 H-1B，所以"将来要担保"多数人答是。拿不准请他问学校的国际学生办公室（DSO）。
 - `resume_header`：`{ "name": "...", "email": "..." }`，可以加 phone、linkedin、location、website。名字用拉丁字母。可以从旧简历里读，交之前给用户看一眼。
 - 返回 422 时按 `code` 改了再交，什么都没存。
 
