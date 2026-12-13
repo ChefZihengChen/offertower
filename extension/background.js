@@ -45,14 +45,18 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       if (!p || typeof p.key !== "string" || typeof p.token !== "string") return reply({ ok: false });
       await prune();
       const site = new URL(sender.url).origin; // results go back only to the local app that handed the pack over
-      await chrome.storage.session.set({ ["job:" + p.key]: { ...p, site, at: Date.now(), applied: false } });
+      // the "next one" link must lead back to that same app (it is shown on the hiring system's page)
+      const next_url = typeof p.next_url === "string" && p.next_url.startsWith(site + "/") ? p.next_url : null;
+      await chrome.storage.session.set({ ["job:" + p.key]: { ...p, next_url, site, at: Date.now(), applied: false } });
       return reply({ ok: true, key: p.key });
     }
     if (!fromAts(sender)) return reply(null);
     if (m.type === "get") return reply(await getPack(m.key));
     if (m.type === "last") {
       const { last } = await chrome.storage.session.get("last");
-      return reply(last && Date.now() - last.at < 15 * 60 * 1000 ? await getPack(last.key) : null);
+      // only what recording the application needs: never the answers, the resume or the token (see ats.js)
+      const pack = last && Date.now() - last.at < 15 * 60 * 1000 ? await getPack(last.key) : null;
+      return reply(pack ? { key: pack.key, applied: pack.applied, next_url: pack.next_url } : null);
     }
     const pack = await getPack(m.key);
     if (!pack) return reply({ ok: false });

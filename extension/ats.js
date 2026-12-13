@@ -7,6 +7,8 @@
   const J = globalThis.__jh;
   const VERSION = chrome.runtime.getManifest().version;
   const SUCCESS = /successfully submitted|application (?:has been |was )?(?:received|submitted)|thanks? (?:you )?for (?:applying|your application)|we(?:'ve| have) received your application|application submitted/i;
+  // the "next one" link goes back to the Open JobHunt app on this computer, never anywhere else (nor javascript:)
+  const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost):\d{2,5}\//;
   const send = (m) => new Promise((res) => { try { chrome.runtime.sendMessage(m, (r) => res(chrome.runtime.lastError ? null : r)); } catch (e) { res(null); } });
 
   const BOX = ".ashby-application-form-field-entry, [class*='fieldEntry'], .application-question, .field-wrapper, fieldset, li";
@@ -76,9 +78,20 @@
   if (key) for (let i = 0; i < 10 && !pack; i++) { pack = await send({ type: "get", key }); if (!pack) await J.sleep(600); }
   const urlSays = () => /\/(confirmation|thanks)(\/|$)/.test(location.pathname);
   if (!pack) {
-    if (!(urlSays() || SUCCESS.test(document.body ? document.body.innerText : ""))) return;
-    pack = await send({ type: "last" });       // a confirmation page that dropped the job from its address
-    if (!pack) return;
+    // a confirmation page that dropped the job from its address: the job last filled may be recorded as applied, and
+    // nothing more. Any page of these systems can show "thank you for applying" (another employer's posting can), so
+    // the background gives back only the key and the next link, never the answers or the resume, only for the same
+    // board, and this page is never filled with it (security review: a pack must not reach another employer's form).
+    if (!(urlSays() && SUCCESS.test(document.body ? document.body.innerText : ""))) return;
+    const last = await send({ type: "last" });
+    const u = new URL(location.href), p0 = u.pathname.split("/").filter(Boolean)[0] || "";
+    const board = (ats === "greenhouse" && p0 === "embed" ? u.searchParams.get("for") || "" : p0).toLowerCase();
+    if (!last || typeof last.key !== "string" || last.key.split(":")[1] !== board) return;
+    const ui = banner(last);
+    if (last.applied) { ui.done(true, last.next_url); return; }
+    const r = await send({ type: "applied", key: last.key, how: "confirmation" });
+    ui.done(!!(r && r.ok), (r && r.next) || last.next_url);
+    return;
   }
 
   const ui = banner(pack);
@@ -253,7 +266,7 @@
       done(ok, next) {
         card.classList.remove("min");
         body.innerHTML = ok
-          ? `<p class="m ok">✓ 已记为「已申请」</p><a class="n" href="${esc(next)}" target="${window.top === window ? "_self" : "_blank"}">下一份 →</a>`
+          ? `<p class="m ok">✓ 已记为「已申请」</p>${LOCAL.test(String(next || "")) ? `<a class="n" href="${esc(next)}" target="${window.top === window ? "_self" : "_blank"}">下一份 →</a>` : ""}`
           : `<p class="m">看起来已经提交了，但没能自动记录。回到 Open JobHunt 网页，在这份申请上勾「我已申请」。</p>`;
       },
     };
