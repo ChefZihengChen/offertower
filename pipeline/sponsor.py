@@ -366,6 +366,10 @@ OPT_WORD = re.compile(r"\b(?:STEM[- ])?OPT\b(?![- ]?(?:in|out)\b)|\bCPT\b|\bF-?1
 OPT_YES = re.compile(r"welcome|encourage|eligible|accept|consider|open to|can apply|may apply|support|sponsor", re.I)
 
 
+OR_AUTHORIZED = re.compile(r"\bor\b[^.]{0,80}?(?:authori[sz]ed to work|eligible to work|work authori[sz]ation|employment authori[sz]ation|right to work|work permit)", re.I)
+VISA_WORD = re.compile(r"visa|h-?1b|immigra|green card|work authori[sz]ation|employment authori[sz]ation|sponsorship", re.I)
+
+
 def jd_signals(text):
     """Regex reading of the JD, used until (and as a check on) the Claude parse.
     -> {citizens_only, stance (will_not_sponsor | sponsors | not_mentioned), quote, opt, opt_quote}"""
@@ -378,7 +382,8 @@ def jd_signals(text):
         b = min(ends) if ends else m.end() + 120
         return text[a:b + 1].strip(" -•()\n")[:300]
     out = {"citizens_only": False, "stance": "not_mentioned", "quote": None, "opt": False, "opt_quote": None}
-    m = CITIZEN.search(text)
+    # "must be a U.S. citizen, permanent resident, or otherwise authorized to work" is open to visa holders too
+    m = next((x for x in CITIZEN.finditer(text) if not OR_AUTHORIZED.search(sentence(x))), None)
     if m:
         out["citizens_only"], out["quote"] = True, sentence(m)
     m = NO_SPONSOR.search(text) or next((x for x in NEEDS_SPONSOR.finditer(text) if REFUSAL.search(sentence(x))), None)
@@ -386,7 +391,8 @@ def jd_signals(text):
         out["stance"], out["quote"] = "will_not_sponsor", out["quote"] or sentence(m)
     else:
         m = YES_SPONSOR.search(text)
-        if m and not re.search(r"\bnot\b|n't|unable|\bno\b|\bnor\b", sentence(m), re.I):
+        # "You will sponsor cross-team initiatives" is not about visas: the sentence must say what is sponsored
+        if m and VISA_WORD.search(sentence(m)) and not re.search(r"\bnot\b|n't|unable|\bno\b|\bnor\b", sentence(m), re.I):
             out["stance"], out["quote"] = "sponsors", out["quote"] or sentence(m)
     for m in OPT_WORD.finditer(text):
         s = sentence(m)

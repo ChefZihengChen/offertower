@@ -19,6 +19,9 @@ const REFUSAL = /\bnot\b|n't|\bunable\b|\bineligible\b|\bcannot\b|\bno\b/i;
 const OPT_WORD = /\b(?:STEM[- ])?OPT\b(?![- ]?(?:in|out)\b)|\bCPT\b|\bF-?1\b(?= (?:visa|student|status|holder))/g;
 const OPT_YES = /welcome|encourage|eligible|accept|consider|open to|can apply|may apply|support|sponsor/i;
 
+const OR_AUTHORIZED = /\bor\b[^.]{0,80}?(?:authori[sz]ed to work|eligible to work|work authori[sz]ation|employment authori[sz]ation|right to work|work permit)/i;
+const VISA_WORD = /visa|h-?1b|immigra|green card|work authori[sz]ation|employment authori[sz]ation|sponsorship/i;
+
 export function normName(name: string) {
   let n = (name || "").toLowerCase().replace(/&/g, " and ");
   n = n.replace(/\bd\/?b\/?a\b.*$/, "").replace(/[^a-z0-9 ]+/g, " ").replace(SUFFIX, " ");
@@ -36,7 +39,8 @@ export function jdSignals(text: string) {
   text = text || "";
   const out = { citizens_only: false, stance: "not_mentioned", quote: null as string | null, opt: false, opt_quote: null as string | null };
   const at = (m: RegExpExecArray) => sentence(text, m.index, m.index + m[0].length);
-  let m = CITIZEN.exec(text);
+  // "must be a U.S. citizen, permanent resident, or otherwise authorized to work" is open to visa holders too
+  let m: RegExpExecArray | null = ([...text.matchAll(new RegExp(CITIZEN.source, "gi"))] as RegExpExecArray[]).find((x) => !OR_AUTHORIZED.test(at(x))) ?? null;
   if (m) { out.citizens_only = true; out.quote = at(m); }
   const refused = [...text.matchAll(NEEDS_SPONSOR)].find((x) => REFUSAL.test(at(x as RegExpExecArray))) as RegExpExecArray | undefined;
   m = NO_SPONSOR.exec(text) ?? refused ?? null;
@@ -45,7 +49,8 @@ export function jdSignals(text: string) {
     m = YES_SPONSOR.exec(text);
     if (m) {
       const s = at(m);
-      if (!/\bnot\b|n't|unable|\bno\b|\bnor\b/i.test(s)) { out.stance = "sponsors"; out.quote ??= s; }
+      // "You will sponsor cross-team initiatives" is not about visas: the sentence must say what is sponsored
+      if (VISA_WORD.test(s) && !/\bnot\b|n't|unable|\bno\b|\bnor\b/i.test(s)) { out.stance = "sponsors"; out.quote ??= s; }
     }
   }
   for (const x of text.matchAll(OPT_WORD)) {

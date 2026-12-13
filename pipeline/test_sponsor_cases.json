@@ -20,5 +20,8 @@
   {"text": "OPT and CPT candidates are not eligible for this role.", "opt": false},
   {"text": "Experience with CPT and ICD-10 coding required.", "opt": false},
   {"text": "Users can opt in to email updates; we accept returns.", "opt": false},
+  {"text": "Applicants must be U.S. citizens, permanent residents, or otherwise authorized to work in the United States.", "citizens": false},
+  {"text": "Must be a U.S. citizen or have valid work authorization.", "citizens": false},
+  {"text": "You will sponsor cross-team initiatives and mentor junior analysts.", "stance": "not_mentioned"},
   {"text": "We build tools for engineers. Competitive pay and benefits.", "stance": "not_mentioned"}
 ]

@@ -20,9 +20,16 @@
     const w = norm(want);
     if (!w) return null;
     const t = items.map((x) => [x, norm(text(x))]);
-    const hit = t.find(([, s]) => s === w) || t.find(([, s]) => s.startsWith(w + ",") || s.startsWith(w + " ") || s.startsWith(w + "."))
-      || (w.length > 3 && t.find(([, s]) => s.includes(w))) || t.find(([, s]) => s.length > 1 && (w.startsWith(s + ",") || w.startsWith(s + " ")));
-    return hit ? hit[0] : null;
+    // each looser test counts only when it points at one option: "Yes" with "Yes, I will need sponsorship" and
+    // "Yes, I am authorized" both offered is the user's to answer, not the first one's
+    const one = (f) => { const all = t.filter(f); return all.length === 1 ? all[0] : all.length ? false : null; };
+    for (const f of [([, s]) => s === w, ([, s]) => s.startsWith(w + ",") || s.startsWith(w + " ") || s.startsWith(w + "."),
+      ([, s]) => w.length > 3 && s.includes(w), ([, s]) => s.length > 1 && (w.startsWith(s + ",") || w.startsWith(s + " "))]) {
+      const hit = one(f);
+      if (hit === false) return null;
+      if (hit) return hit[0];
+    }
+    return null;
   }
 
   function setNative(el, value) {

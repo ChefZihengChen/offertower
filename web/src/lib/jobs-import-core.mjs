@@ -167,11 +167,23 @@ export async function importJobs(db, { jobs: jobsFile, employers: employersFile 
   const known = new Set((await db.query("select employer_id from public.employers")).map((r) => r.employer_id));
   // a row whose group is already held by another job_key would break the unique group_key: it is skipped and counted
   const sameGroupOtherKey = "where not exists (select 1 from public.jobs j where j.group_key = r.group_key and j.job_key <> r.job_key)";
+  // A group the table already held before this import, under another key: the pipeline gave the job a new key (it
+  // was reposted after its old posting left the file, or the pipeline's last output was deleted). The row keeps the
+  // key cards point at and takes the new data, with the new key added to job_keys. Within one file, the first key
+  // a group is written under wins, as before.
+  const heldBefore = new Map((await db.query("select group_key, job_key from public.jobs where ats <> 'sample'"))
+    .map((r) => [r.group_key, r.job_key]));
+  const writtenNow = new Map();
   let batch = [];
   const flush = async () => {
-    const rows = lastByKey(batch, "job_key");
+    const rows = lastByKey(batch.map((j) => {
+      const old = heldBefore.get(j.group_key);
+      if (!old || old === j.job_key || writtenNow.has(j.group_key)) return j;
+      return { ...j, job_key: old, job_keys: [old, ...j.job_keys.filter((k) => k !== old)] };
+    }), "job_key");
     const groups = new Set();
     const keep = rows.filter((j) => (groups.has(j.group_key) ? false : (groups.add(j.group_key), true)));
+    for (const j of keep) if (!writtenNow.has(j.group_key)) writtenNow.set(j.group_key, j.job_key);
     const r = await upsert(db, "jobs", "job_key", keep, have, sameGroupOtherKey);
     out.imported += r.inserted;
     out.updated += r.updated;
