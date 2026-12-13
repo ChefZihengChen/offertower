@@ -108,9 +108,9 @@ export function loadExtraPatterns({ root = process.cwd(), env = process.env } = 
   return out;
 }
 
+// Logs can be read by others: show just enough to find the spot, not the value.
 function redact(s) {
-  if (s.length <= 6) return s[0] + "***";
-  return s.slice(0, 3) + "***" + s.slice(-2);
+  return s[0] + "***" + ` (${s.length} chars)`;
 }
 
 // Scan one text. Returns findings without file names.
