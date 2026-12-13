@@ -37,6 +37,16 @@ test("an answer may speak of the company; the question never backs a claim about
   assert.ok(asked("", "I presented findings to senior leadership every month.", [7]));
   assert.ok(asked("Have you shipped company-wide tools?", "My dashboard was used company-wide.", [4]));
   assert.ok(asked("", "I led a team of analysts at Northwind Foods.", [2]));
+  // a capitalised word that is no company does not let a claim be (QA round 3)
+  assert.ok(asked("", "I built a Python script. It's an automated pipeline.", [3]));
+  assert.ok(asked("", "Today's real-time pipelines are what I built at Northwind Foods.", [3]));
+  assert.ok(asked("", "Northwind Foods' real-time pipelines were mine to build.", [2, 3]));
+  assert.equal(answerProblem("Your automated replenishment work is why I applied.", [2], FACTS, tools, around), null);
+  // a result told as a feeling or as "was able to" is still a result
+  for (const a of ["I was able to reduce the store managers' reporting time.", "I managed to cut manual cleanup with my Python script.",
+    "I'm proud I saved the team hours each week.", "I wrote a Python script to cut manual cleanup by half."])
+    assert.equal(answerProblem(a, [3, 4], FACTS, tools, around)?.ask, true, a);
+  assert.equal(answerProblem("I'm an efficient, organized worker.", [3], FACTS, tools, around), null);
   // a result in the present tense is still a result: asked
   for (const a of ["My Python script saves the team hours of manual work each week.", "My dashboard cuts the store managers' reporting time.",
     "My dashboard helps store managers decide faster.", "My script made order cleaning more efficient."])

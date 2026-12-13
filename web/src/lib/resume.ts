@@ -334,10 +334,14 @@ const JUNIORS = "interns|new hires|junior [a-z]+|trainees|volunteers|students|di
 const LEAD_VERBS = "led|leading|lead|headed|heading|managed|managing|supervised|supervising|oversaw|overseeing|directed|directing|ran|spearheaded|spearheading|drove|driving|owned";
 // "coordinated with store staff" works beside people; "coordinated interns" or "onboarded new hires" leads them
 const SOFT_LEAD = "coordinated|coordinating|guided|guiding|steered|onboarded|onboarding";
-const BESIDE = "(?!(with|among|across|alongside|for|to|through|on|in|between|by|from)\\b)";
+// "on-site staff" is not "on staff": a hyphen does not end the word here
+const BESIDE = "(?!(with|among|across|alongside|for|to|through|on|in|between|by|from)\\b(?!-))";
 const PEOPLE: [RegExp, RegExp][] = [
-  [new RegExp(`\\b(${LEAD_VERBS})\\s+(a |an |the |my |our )?(${BESIDE}[a-z0-9-]+ ){0,2}(${PEOPLE_WORDS})\\b|\\b(${SOFT_LEAD})\\s+(a |an |the |my |our |\\d+ |two |three |four |five )?(${BESIDE}[a-z0-9-]+ ){0,1}(${JUNIORS})\\b|\\bteam of\\b`),
-    new RegExp(`\\b(${LEAD_VERBS}|${SOFT_LEAD})\\s+(a |an |the |my |our )?([a-z0-9-]+ ){0,2}(${PEOPLE_WORDS}|${JUNIORS})\\b|\\bteam of\\b|\\b(team lead|team leader|manager|supervisor|captain|president)\\b|带领|带队|团队负责人|组长|队长|主管|经理|下属|管理.{0,6}(团队|小组|人)`)],
+  // a fact that the user worked beside people ("coordinated with volunteers") backs neither
+  [new RegExp(`\\b(${LEAD_VERBS})\\s+(a |an |the |my |our )?(${BESIDE}[a-z0-9-]+ ){0,2}(${PEOPLE_WORDS})\\b|\\bteam of\\b`),
+    new RegExp(`\\b(${LEAD_VERBS})\\s+(a |an |the |my |our )?(${BESIDE}[a-z0-9-]+ ){0,2}(${PEOPLE_WORDS}|${JUNIORS})\\b|\\bteam of\\b|\\b(team lead|team leader|manager|supervisor|captain|president)\\b|带领|带队|团队负责人|组长|队长|主管|经理|下属|管理.{0,6}(团队|小组|人)`)],
+  [new RegExp(`\\b(${SOFT_LEAD})\\s+(a |an |the |my |our |\\d+ |two |three |four |five )?(${BESIDE}[a-z0-9-]+ ){0,1}(${JUNIORS})\\b`),
+    new RegExp(`\\b(${LEAD_VERBS}|${SOFT_LEAD})\\s+(a |an |the |my |our |\\d+ )?(${BESIDE}[a-z0-9-]+ ){0,2}(${PEOPLE_WORDS}|${JUNIORS})\\b|带领|带队|带新人|带了|带过|培训|指导`)],
   [/\bsupervis(ed|ing)\b/, /supervis|主管|带领|管理/],
   [new RegExp(`\\btrain(ed|ing)\\s+([a-z0-9-]+ ){0,3}(${PEOPLE_WORDS}|managers|users|colleagues|coworkers|hires)\\b`), /train|培训|带新人|教/],
 ];
@@ -538,31 +542,37 @@ function unbackedClaims(said: string, text: string, lists: [RegExp, RegExp][][])
 
 /** Leadership verbs and honours a written answer claims that the cited facts do not make (the same lists a resume
  *  line is checked with). */
-export function answerClaims(answer: string, citedText: string): string[] {
+export function answerClaims(answer: string, citedText: string, around = ""): string[] {
   // everything rests on the user's own facts, never on the question or the job title (a question that asks about
   // "real-time pipelines" does not make them the user's); only what the answer says of another company is let be
   // ("Contoso's real-time analytics platform excites me")
   return [...unbackedClaims(answer, norm(citedText), [VERBS, PEOPLE, QUALIFIED, HONOURS, HONOURS_EDU.slice(0, 2), PROMOTED]),
-    ...claimsAt(answer, citedText, [AUDIENCE, TECH, SCOPE], (before) => ofAnother(before, citedText))];
+    ...claimsAt(answer, citedText, [AUDIENCE, TECH, SCOPE], (before) => ofAnother(before, citedText, around))];
 }
 /** What a written answer claims that the user may be able to say but has not: "independently", a result. A wish
  *  ("I want to keep improving") or a self-description ("I'm an efficient worker") is no result. The user is asked
  *  before it stays. */
-export function answerAsks(answer: string, citedText: string): string[] {
-  return claimsAt(answer, citedText, [INDEPENDENT, RESULTS], (before) => WISH.test(before) || ofAnother(before, citedText));
+export function answerAsks(answer: string, citedText: string, around = ""): string[] {
+  return claimsAt(answer, citedText, [INDEPENDENT, RESULTS], (before, said) => WISH.test(before) || (SELF.test(before) && /^(efficien|faster|quicker)/i.test(said)) || ofAnother(before, citedText, around));
 }
-const WISH = /\b(want|wants|hope|hoping|keep|keeps|like|love|eager|aim|aiming|plan|planning|forward|excited)\s+(to\s+)?([\w-]+\s+){0,1}$|\bto\s+(help\s+([\w-]+\s+){0,2})?$|\b(i'm|i’m|i am)\s+(an?\s+)?([\w,-]+\s+){0,2}$/i;
-/** A claim right after another company's name in the possessive ("Contoso's ... platform", "your ... team"). */
-function ofAnother(before: string, citedText: string) {
-  const m = /(?:\b([A-Z][\w&.-]*)['’]s?|\b(your|their))\s+(?:[\w-]+\s+){0,3}$/.exec(before);
-  return !!m && (!!m[2] || !norm(citedText).includes(norm(m[1])));
+const WISH = /\b(want|wants|hope|hoping|keep|keeps|like|love|eager|aim|aiming|plan|planning|forward|excited)\s+(to\s+)?(help\s+([\w-]+\s+){0,2})?$/i;
+// "I'm an efficient, organized worker": a self-description, for the adjectives only
+const SELF = /\b(i'm|i’m|i am)\s+(an?\s+)?$/i;
+/** A claim right after another company's name in the possessive: a name the question, the posting or the job names
+ *  (around) and the user's facts do not ("Contoso's ... platform"), or "your ... team". */
+function ofAnother(before: string, citedText: string, around: string) {
+  const m = /(?:\b([A-Z][\w&.-]*)['’]s?|\b(your|their))\s+(?:[\w-]+\s+){0,3}$/i.exec(before);
+  if (!m) return false;
+  if (m[2]) return true;
+  const name = norm(m[1]), words = (t: string) => new Set(norm(t).match(/[a-z0-9&.-]+/g) ?? []);
+  return /^[A-Z]/.test(m[1]) && words(around).has(name) && !words(citedText).has(name);
 }
 /** unbackedClaims, every place a claim stands, with a way to let one be by what comes before it. */
-function claimsAt(said: string, citedText: string, lists: [RegExp, RegExp][][], skip: (before: string) => boolean) {
+function claimsAt(said: string, citedText: string, lists: [RegExp, RegExp][][], skip: (before: string, claim: string) => boolean) {
   const text = norm(citedText), out: string[] = [];
   for (const [claim, proof] of lists.flat()) {
     if (proof.test(text)) continue;
-    for (const m of said.matchAll(new RegExp(claim.source, "gi"))) if (!skip(said.slice(Math.max(0, m.index - 80), m.index))) { out.push(m[0].trim().toLowerCase()); break; }
+    for (const m of said.matchAll(new RegExp(claim.source, "gi"))) if (!skip(said.slice(Math.max(0, m.index - 80), m.index), m[0])) { out.push(m[0].trim().toLowerCase()); break; }
   }
   return out;
 }

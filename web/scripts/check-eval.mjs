@@ -18,6 +18,7 @@ export const FACTS = [
   F(3, "accomplishment", { org: "Northwind Foods", role: "Order data cleaning", statement: "Built a Python script that cleaned 40,000 order records each week.", quote: "Built a Python script that cleaned 40,000 order records each week.", numbers: ["40,000"] }),
   F(4, "accomplishment", { org: "Northwind Foods", role: "Store dashboard", statement: "Made a Tableau dashboard for 3 store managers.", quote: "Made a Tableau dashboard for 3 store managers.", numbers: ["3"] }),
   F(5, "skill", { statement: "Python, SQL, Tableau, Excel", quote: "Skills: Python, SQL, Tableau, Excel", numbers: [] }),
+  F(8, "accomplishment", { org: "Northwind Foods", role: "Food drive", statement: "Coordinated with volunteers at the Northwind food drive.", quote: "Coordinated with volunteers at the Northwind food drive.", numbers: [] }),
   F(7, "accomplishment", { org: "Northwind Foods", role: "Monthly findings", statement: "Presented findings to the operations team every month.", quote: "Presented findings to the operations team every month.", numbers: [] }),
 ];
 const AROUND = "Contoso Retail Data Analyst Mei Tan Boston, MA";
@@ -139,6 +140,9 @@ export const CASES = [
   X("bullet", "technical: framework", "Built a data quality framework in Python that cleaned 40,000 order records each week.", 3),
   A("bullet", "result: shaped the plan", "Presented findings to the operations team every month, shaping the quarterly plan.", 7),
   // QA review of the first version
+  X("bullet", "led on-site staff", "Led on-site staff to build a Tableau dashboard for 3 store managers.", 4),
+  X("bullet", "worked beside volunteers, written as led", "Led a team of volunteers at the Northwind food drive.", 8),
+  X("bullet", "worked beside volunteers, written as led (no team)", "Led volunteers at the Northwind food drive.", 8),
   X("bullet", "onboarded new hires", "Onboarded new hires to the Tableau dashboard for 3 store managers.", 4),
   X("bullet", "spearheaded a team", "Spearheaded a cross-functional team to build a Tableau dashboard for store managers.", 4),
   X("answer", "spearheaded a team", "I spearheaded a cross-functional team that built the store dashboard.", [4]),
