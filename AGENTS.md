@@ -24,7 +24,7 @@ app stores everything, picks jobs, prints the PDF, and checks every result you h
 2. **Results go in only through `node oj.mjs task submit` (and `facts add`, `profile set`).** The app re-checks them.
    When it refuses (exit 2, `check_failed`), change the wording of your draft and submit again. Never change the
    facts to fit a draft.
-3. **Do not edit `web/`, `db/`, `shared/` or `oj.mjs`, do not open `web/.devdata/`, and never write to the database
+3. **Do not edit `web/`, `db/`, `shared/`, `pipeline/`, `extension/` or `oj.mjs`, do not open `web/.devdata/`, and never write to the database
    directly.** Do not change or work around the checks. If you think a check is wrong, tell the user.
 4. Questions only the user can answer (sponsorship, visa status, target roles and places, graduation date) are asked,
    never guessed. No legal or visa advice: point to the school's international student office.
