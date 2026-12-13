@@ -24,7 +24,7 @@ export default function PageError({ error, retry }: { error: Error & { digest?: 
         <a href="/today" className="text-sm text-blue-700 underline">{t("回到今天的岗位", "Go to today's jobs")}</a>
       </div>
       {error.digest && (
-        <p className="mt-8 text-xs text-slate-400">{t(`如果你向我们反馈这个问题，请附上这个编号：${error.digest}`, `If you report this problem, please include this reference: ${error.digest}`)}</p>
+        <p className="mt-8 text-xs text-slate-500">{t(`如果你向我们反馈这个问题，请附上这个编号：${error.digest}`, `If you report this problem, please include this reference: ${error.digest}`)}</p>
       )}
     </div>
   );
