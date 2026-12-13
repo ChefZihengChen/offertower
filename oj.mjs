@@ -53,14 +53,24 @@ function out(body, code) {
 // become a way to read other files on this computer: only a .json file of at most 2 MB is read, and when it does not
 // hold JSON the answer never quotes what is in it (JSON.parse's own message does).
 const MAX_FILE = 2 * 1024 * 1024;
+// Only a file inside this project folder (the skills write to .oj/), never inside the app's own data folder; links are
+// followed first, so one cannot lead outside. OJ_DATA_DIR is the tests' data folder: files there are allowed too.
+function insideProject(real) {
+  const within = (dir) => { try { const d = fs.realpathSync(dir); return real === d || real.startsWith(d + path.sep); } catch { return false; } };
+  if (process.env.OJ_DATA_DIR && within(DEV)) return true;
+  return within(HERE) && !within(path.join(HERE, "web", ".devdata"));
+}
+
 function readJson(file) {
   if (!file) out({ ok: false, code: "no_file", message: "Give the path of a JSON file." }, 2);
   if (!/\.json$/i.test(file)) out({ ok: false, code: "bad_file", message: "Give the path of a .json file (for example .oj/result.json)." }, 2);
   let text;
   try {
-    const st = fs.statSync(path.resolve(file));
+    const real = fs.realpathSync(path.resolve(file));
+    if (!insideProject(real)) out({ ok: false, code: "bad_file", message: `${file} is outside this project folder. Write it under .oj/ (for example .oj/result.json).` }, 2);
+    const st = fs.statSync(real);
     if (!st.isFile() || st.size > MAX_FILE) out({ ok: false, code: "bad_file", message: `${file} is not a file of at most 2 MB.` }, 2);
-    text = fs.readFileSync(path.resolve(file), "utf8");
+    text = fs.readFileSync(real, "utf8");
   } catch {
     out({ ok: false, code: "bad_file", message: `Cannot read ${file}.` }, 2);
   }

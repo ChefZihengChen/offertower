@@ -5,6 +5,11 @@ import type { NextConfig } from "next";
 // .env.local lives in the project root (one folder up), next to .env.local.example, so a new user edits one file in
 // the folder they cloned. Values already set (by the shell, or by web/.env.local) win.
 loadEnvConfig(path.resolve(process.cwd(), ".."));
+
+// In `npm run dev`, Next answers /__nextjs_launch-editor (open a file in your code editor) before src/proxy.ts runs, so
+// a web page that reaches 127.0.0.1 through its own host name (DNS rebinding) could make your editor open files. The
+// app's users do not need that button: it is off unless you set REACT_EDITOR yourself (for example REACT_EDITOR=code).
+process.env.REACT_EDITOR ||= "none";
 // Next.js sends anonymous usage data by default; this app keeps everything on the computer, so it is off unless the
 // user sets NEXT_TELEMETRY_DISABLED themselves. Set here so `npm run dev`, build and start all see it.
 process.env.NEXT_TELEMETRY_DISABLED ??= "1";
