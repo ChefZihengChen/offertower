@@ -114,7 +114,7 @@ def test_a_board_not_read_or_down_keeps_its_jobs():
 def test_estimate_sends_and_writes_nothing():
     before = (TMP / "out" / "jobs.v1.jsonl.gz").read_bytes()
     code, out = runit("--ai", "--estimate")
-    assert code == 2 and "nothing sent" in out
+    assert code == 2 and "nothing sent to the AI" in out
     assert (TMP / "out" / "jobs.v1.jsonl.gz").read_bytes() == before
 
 

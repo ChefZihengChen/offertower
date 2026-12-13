@@ -235,7 +235,7 @@ def estimate(jobs):
     cached = (inp * pin + sys_tok * len(jobs) * pin * 0.1 + out * pout) / 1e6
     uncached = (inp * pin + sys_tok * len(jobs) * pin + out * pout) / 1e6
     return {"jobs": len(jobs), "model": MODEL, "priced": MODEL in PRICE, "input_tokens": int(inp), "output_tokens": out,
-            "dollars": round(cached, 2), "dollars_at_most": round(uncached, 2)}
+            "dollars": round(cached, 4), "dollars_at_most": round(uncached, 4)}
 
 
 API = "https://api.anthropic.com/v1/messages"

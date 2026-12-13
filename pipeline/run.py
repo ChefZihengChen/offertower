@@ -189,12 +189,13 @@ def main(argv=None):
         left = sorted((j for j in jobs if j["group_key"] not in parsed), key=lambda j: (first_seen[j["group_key"]], j["group_key"]), reverse=True)
         pick, later = left[:a.ai_max], len(left) - min(len(left), a.ai_max)
         est = ai_parse.estimate(pick)
-        price = f"about ${est['dollars']} (at most ${est['dollars_at_most']})" if est["priced"] else "unknown (no price for this model)"
+        usd = lambda x: "under $0.01" if x < 0.01 else f"${x:.2f}"
+        price = f"about {usd(est['dollars'])} (at most {usd(est['dollars_at_most'])})" if est["priced"] else "unknown (no price for this model)"
         print(f"AI parse: {len(pick)} jobs not parsed yet with {est['model']}" + (f" ({later} more wait for the next run, --ai-max)" if later else "")
               + f"; cost {price}. Prices are list prices and may have changed.")
-        print(f"AI 拆解：{len(pick)} 个岗位，预估约 {est['dollars']} 美元（最多 {est['dollars_at_most']} 美元），用你自己的 Key 付费。")
+        print(f"AI 拆解：{len(pick)} 个岗位，预估约 {usd(est['dollars'])}（最多 {usd(est['dollars_at_most'])}），用你自己的 Key 付费。")
         if a.estimate:
-            print("estimate only: nothing sent, nothing written. 只做了预估，没有调用 AI，也没有写文件。")
+            print("estimate only: nothing sent to the AI, the job list was not written. 只做了预估，没有调用 AI，岗位文件没有改。")
             return 2
         key = common.env_value("ANTHROPIC_API_KEY")
         if pick and not key:
