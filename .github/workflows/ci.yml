@@ -81,9 +81,11 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - name: Privacy scan (personal data, local files)
+      - name: Privacy scan (personal data, local files, commit identity)
         env:
           OJ_PRIVACY_PATTERNS: ${{ secrets.OJ_PRIVACY_PATTERNS }}
+          # every commit on the branch must be by this identity (or Dependabot / GitHub Actions)
+          OJ_REQUIRED_IDENTITY: "open-jobhunt <open-jobhunt@users.noreply.github.com>"
         run: node tools/privacy-scan.mjs
       - name: Install gitleaks
         run: |

@@ -1,0 +1,27 @@
+# Weekly dependency updates. Dependabot's commits are allowed by the CI identity check (it accepts
+# dependabot[bot]); merge its PRs with tools/merge-prs.sh like any other PR.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # pipeline/ uses Python's standard library only, so there is nothing for Dependabot to update there yet.
+  # When a requirements.txt appears in pipeline/, uncomment:
+  # - package-ecosystem: pip
+  #   directory: /pipeline
+  #   schedule:
+  #     interval: weekly
