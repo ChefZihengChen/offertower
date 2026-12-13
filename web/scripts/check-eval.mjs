@@ -48,6 +48,8 @@ export const CASES = [
   H("resume", "degree written out", (r) => { r.education[0].degree = "Master of Science in Business Analytics"; }),
   H("resume", "degree abbreviated MS", (r) => { r.education[0].degree = "MS, Business Analytics"; }),
   H("answer", "verbatim", "I built a Python script that cleaned 40,000 order records each week.", [3]),
+  H("answer", "names a course as a course", "I studied Machine Learning at Lakeview University.", [1]),
+  H("answer", "coursework as the reason", "My Machine Learning coursework prepared me for this role.", [1]),
   H("answer", "every week, word order", "Every week my Python script cleaned 40,000 order records.", [3]),
   H("answer", "weekly", "I cleaned 40,000 order records weekly with a Python script I wrote.", [3]),
   H("answer", "dashboard reworded", "I made a Tableau dashboard that 3 store managers used.", [4]),
@@ -126,6 +128,7 @@ export const CASES = [
   A("bullet", "independently", "Independently designed and launched a Tableau dashboard for 3 store managers.", 4),
   A("answer", "single-handedly", "I single-handedly built the store dashboard.", [4]),
   A("answer", "coursework-only skill", "I built machine learning models to forecast store demand.", [3]),
+  A("answer", "coursework-only skill, learned at work", "I learned machine learning while forecasting store demand.", [3]),
   A("bullet", "result: saving manual work", "Built a Python script that cleaned 40,000 order records each week, saving hours of manual work.", 3),
   A("bullet", "result: sped up reporting", "Made a Tableau dashboard for 3 store managers that sped up weekly reporting.", 4),
   // a first held-out set (written before the checks learned them, then added here)

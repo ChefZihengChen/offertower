@@ -612,7 +612,10 @@ export function answerProblem(answer: string, factIds: number[], facts: CheckFac
   // is to ask before it is claimed, in an answer as in the skills line
   const outside = lc(facts.filter((f) => f.kind !== "education").map((f) => factWords(f, tools)).join("\n") + "\n" + around);
   const outsideSkills = new Set((tools.skillsIn?.(outside) ?? []).map(lc));
-  const course = [...new Set(tools.skillsIn?.(answer) ?? [])].filter((n) => !outsideSkills.has(lc(n)) && have.has(lc(n)));
+  // a sentence that says it was a course ("I studied Machine Learning", "my Statistics coursework") claims no more
+  const COURSE = /\b(course|courses|coursework|class|classes|studied|studying|major|minor|degree|curriculum)\b/i;
+  const course = [...new Set(sentences.filter((x) => !COURSE.test(x)).flatMap((x) => tools.skillsIn?.(x) ?? []))]
+    .filter((n) => !outsideSkills.has(lc(n)) && have.has(lc(n)));
   if (course.length) return { ask: true, zh: `「${course.join("」「")}」只在你的课程里出现过。要写成你会的技能，先问你确认`,
     en: `${course.join(", ")} appears only in your coursework. Ask before writing it as a skill you have` };
   const asks = tools.asks?.(answer, citedText) ?? [];
