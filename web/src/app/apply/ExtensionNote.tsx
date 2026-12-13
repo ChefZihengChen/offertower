@@ -4,7 +4,7 @@ import { tFor, type Locale } from "@/lib/i18n";
 
 // How to add the browser extension (it is the extension/ folder of this project, loaded unpacked; extension/README.md).
 // Shown only on desktop widths (the extension is for desktop Chrome) and only while the extension is not on this page: it
-// marks the page with data-jh-ext (extension/src/site.js), possibly a moment after the page has loaded.
+// marks the page with data-jh-ext (extension/site.js), possibly a moment after the page has loaded.
 
 /** Is the extension on this page? Follows the mark when it arrives late. False while rendering on the server. */
 export function useExtensionPresent() {

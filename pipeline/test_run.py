@@ -111,6 +111,19 @@ def test_a_board_not_read_or_down_keeps_its_jobs():
     BOARDS["quillstone"] = [gh_job(10, "Software Engineer, New Grad", "Austin, TX")]
 
 
+def test_no_board_answering_says_so_and_writes_nothing():
+    before = (TMP / "out" / "jobs.v1.jsonl.gz").read_bytes()
+    saved = dict(BOARDS)
+    BOARDS.clear()                                              # no internet: every board fails
+    try:
+        code, out = runit()
+    finally:
+        BOARDS.update(saved)
+    assert code == 1 and "boards read 0/2" in out and "could not reach the job boards" in out
+    assert "jobs import" not in out                             # no "next: import" for a run that read nothing
+    assert (TMP / "out" / "jobs.v1.jsonl.gz").read_bytes() == before
+
+
 def test_estimate_sends_and_writes_nothing():
     before = (TMP / "out" / "jobs.v1.jsonl.gz").read_bytes()
     code, out = runit("--ai", "--estimate")
