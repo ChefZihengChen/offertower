@@ -308,7 +308,7 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
   const given = Array.isArray(body.answers) ? (body.answers as { id: string; answer: string; fact_ids?: number[] }[])
     .filter((a) => a && typeof a.id === "string" && typeof a.answer === "string") : [];
   const drafts = await agentDrafts(userId, t.card_id!, pack.form, given, false);
-  for (const d of drafts) if (d.problem) issues.push({ where: `answers.${d.id}`, problem: d.problem });
+  for (const d of drafts) if (d.problem) issues.push({ where: `answers.${d.id}`, problem: d.problem, ...(d.problem.ask ? { ask: true as const } : {}) });
   if (issues.length) return refuse(t, issues);
   if (!(await claim(t.id))) return needs("task_closed", { message: `Task ${id} is already done.` });
   await commitEnglish(userId, eng.got);

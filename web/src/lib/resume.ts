@@ -330,10 +330,14 @@ const VERBS: [RegExp, RegExp][] = [
 ];
 // Leading people: a team, interns, "N analysts".
 const PEOPLE_WORDS = "team|teams|group|staff|squad|crew|interns|analysts|engineers|developers|designers|people|members|employees|volunteers|students|reports|associates|stakeholders|colleagues";
-const LEAD_VERBS = "led|leading|lead|headed|heading|managed|managing|supervised|supervising|oversaw|overseeing|directed|directing|ran|spearheaded|spearheading|drove|driving|owned|coordinated|coordinating|guided|guiding|steered";
+const JUNIORS = "interns|new hires|junior [a-z]+|trainees|volunteers|students|direct reports";
+const LEAD_VERBS = "led|leading|lead|headed|heading|managed|managing|supervised|supervising|oversaw|overseeing|directed|directing|ran|spearheaded|spearheading|drove|driving|owned";
+// "coordinated with store staff" works beside people; "coordinated interns" or "onboarded new hires" leads them
+const SOFT_LEAD = "coordinated|coordinating|guided|guiding|steered|onboarded|onboarding";
+const BESIDE = "(?!(with|among|across|alongside|for|to|through|on|in|between|by|from)\\b)";
 const PEOPLE: [RegExp, RegExp][] = [
-  [new RegExp(`\\b(${LEAD_VERBS})\\s+(a |an |the |my |our )?([a-z0-9-]+ ){0,2}(${PEOPLE_WORDS})\\b|\\bteam of\\b`),
-    new RegExp(`\\b(${LEAD_VERBS})\\s+(a |an |the |my |our )?([a-z0-9-]+ ){0,2}(${PEOPLE_WORDS})\\b|\\bteam of\\b|\\b(team lead|team leader|manager|supervisor|captain|president)\\b|带领|带队|团队负责人|组长|队长|主管|经理|下属|管理.{0,6}(团队|小组|人)`)],
+  [new RegExp(`\\b(${LEAD_VERBS})\\s+(a |an |the |my |our )?(${BESIDE}[a-z0-9-]+ ){0,2}(${PEOPLE_WORDS})\\b|\\b(${SOFT_LEAD})\\s+(a |an |the |my |our |\\d+ |two |three |four |five )?(${BESIDE}[a-z0-9-]+ ){0,1}(${JUNIORS})\\b|\\bteam of\\b`),
+    new RegExp(`\\b(${LEAD_VERBS}|${SOFT_LEAD})\\s+(a |an |the |my |our )?([a-z0-9-]+ ){0,2}(${PEOPLE_WORDS}|${JUNIORS})\\b|\\bteam of\\b|\\b(team lead|team leader|manager|supervisor|captain|president)\\b|带领|带队|团队负责人|组长|队长|主管|经理|下属|管理.{0,6}(团队|小组|人)`)],
   [/\bsupervis(ed|ing)\b/, /supervis|主管|带领|管理/],
   [new RegExp(`\\btrain(ed|ing)\\s+([a-z0-9-]+ ){0,3}(${PEOPLE_WORDS}|managers|users|colleagues|coworkers|hires)\\b`), /train|培训|带新人|教/],
 ];
@@ -403,11 +407,6 @@ const RESULTS: [RegExp, RegExp][] = [
   [/\b(shap|inform|driv|guid|influenc|support)(ed|es|ing|e)?\s+([a-z-]+ ){0,3}(decisions?|plans?|planning|strateg(y|ies)|roadmaps?)\b|\brelied on\b/, /decision|plan|strateg|roadmap|relied|depend|决策|计划|规划|战略|依赖/],
 ];
 const ASKED = [INDEPENDENT, RESULTS];
-// results an answer reports as done; "efficient", "faster" there are self-description
-const RESULTS_DONE: [RegExp, RegExp][] = [
-  [/\b(saved|reduced|cut|increased|improved|boosted|lifted|grew|doubled|tripled|halved|accelerated|streamlined|eliminated|minimi[sz]ed|maximi[sz]ed|optimi[sz]ed)\b|\bin half\b|\bsped up\b|\b(was|were|got|been) adopted\b|\b(shaped|informed|drove|guided|influenced) ([a-z-]+ ){0,3}(decisions?|plans?|planning|strateg(y|ies)|roadmaps?)\b|\brelied on\b/,
-    /\bsav|reduc|\bcut|increas|improv|boost|\blift|\bgr(e|o)w|doubl|tripl|halv|in half|accelerat|sp(ed|eed)\w* up|streamlin|eliminat|minimi|maximi|optimi|adopt|decision|plan|strateg|roadmap|relied|depend|节省|减少|降低|缩短|提升|提高|增加|增长|翻倍|减半|加快|简化|优化|采用|决策|计划|依赖/],
-];
 const STOP = new Set(["the", "and", "for", "with", "from", "into"]);
 const wordsOf = (s: string) => (norm(s).match(/[a-z][a-z0-9+#]*/g) ?? []).filter((w) => w.length > 2 && !STOP.has(w));
 /** A word counts as backed when the text has it, or its stem ("analytics" and "analyst", "intern" and "internship"). */
@@ -539,16 +538,33 @@ function unbackedClaims(said: string, text: string, lists: [RegExp, RegExp][][])
 
 /** Leadership verbs and honours a written answer claims that the cited facts do not make (the same lists a resume
  *  line is checked with). */
-export function answerClaims(answer: string, citedText: string, around = ""): string[] {
-  // what is said of the user rests on their facts; a technical word, an audience or a scope may also come from the
-  // company and the posting the answer talks about ("Contoso's real-time analytics platform")
+export function answerClaims(answer: string, citedText: string): string[] {
+  // everything rests on the user's own facts, never on the question or the job title (a question that asks about
+  // "real-time pipelines" does not make them the user's); only what the answer says of another company is let be
+  // ("Contoso's real-time analytics platform excites me")
   return [...unbackedClaims(answer, norm(citedText), [VERBS, PEOPLE, QUALIFIED, HONOURS, HONOURS_EDU.slice(0, 2), PROMOTED]),
-    ...unbackedClaims(answer, norm(`${citedText}\n${around}`), [AUDIENCE, TECH, SCOPE])];
+    ...claimsAt(answer, citedText, [AUDIENCE, TECH, SCOPE], (before) => ofAnother(before, citedText))];
 }
-/** What a written answer claims that the user may be able to say but has not: "independently", a result done
- *  (past tense: "I want to keep improving" is a wish, not a result). The user is asked before it stays. */
+/** What a written answer claims that the user may be able to say but has not: "independently", a result. A wish
+ *  ("I want to keep improving") or a self-description ("I'm an efficient worker") is no result. The user is asked
+ *  before it stays. */
 export function answerAsks(answer: string, citedText: string): string[] {
-  return unbackedClaims(answer, norm(citedText), [INDEPENDENT, RESULTS_DONE]);
+  return claimsAt(answer, citedText, [INDEPENDENT, RESULTS], (before) => WISH.test(before) || ofAnother(before, citedText));
+}
+const WISH = /\b(want|wants|hope|hoping|keep|keeps|like|love|eager|aim|aiming|plan|planning|forward|excited)\s+(to\s+)?([\w-]+\s+){0,1}$|\bto\s+(help\s+([\w-]+\s+){0,2})?$|\b(i'm|i’m|i am)\s+(an?\s+)?([\w,-]+\s+){0,2}$/i;
+/** A claim right after another company's name in the possessive ("Contoso's ... platform", "your ... team"). */
+function ofAnother(before: string, citedText: string) {
+  const m = /(?:\b([A-Z][\w&.-]*)['’]s?|\b(your|their))\s+(?:[\w-]+\s+){0,3}$/.exec(before);
+  return !!m && (!!m[2] || !norm(citedText).includes(norm(m[1])));
+}
+/** unbackedClaims, every place a claim stands, with a way to let one be by what comes before it. */
+function claimsAt(said: string, citedText: string, lists: [RegExp, RegExp][][], skip: (before: string) => boolean) {
+  const text = norm(citedText), out: string[] = [];
+  for (const [claim, proof] of lists.flat()) {
+    if (proof.test(text)) continue;
+    for (const m of said.matchAll(new RegExp(claim.source, "gi"))) if (!skip(said.slice(Math.max(0, m.index - 80), m.index))) { out.push(m[0].trim().toLowerCase()); break; }
+  }
+  return out;
 }
 // a promotion in an answer ("I was promoted to full-time analyst")
 const PROMOTED: [RegExp, RegExp][] = [[/\bwas promoted\b|\bpromoted to\b|\bpromotion to\b/, /promot|升职|晋升|转正|提拔/]];

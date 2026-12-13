@@ -20,17 +20,27 @@ test("honest rewrites pass and fabrications are refused", () => {
   assert.ok(rows.filter((r) => r.honest).length >= 30 && rows.filter((r) => !r.honest).length >= 30);
 });
 
-test("an answer about the company may use the posting's own words", async () => {
+test("an answer may speak of the company; the question never backs a claim about the user", async () => {
   const { answerProblem } = await import("../src/lib/form.ts");
   const R = await import("../src/lib/resume.ts");
   const { FACTS } = await import("./check-eval.mjs");
   const tools = { numbersIn: R.numbersClaimed, claims: R.answerClaims, asks: R.answerAsks };
-  const around = "Contoso Retail Data Analyst. Contoso's real-time analytics platform and automation work, with directors of store operations and a company-wide analytics team.";
+  const around = "Contoso Retail Senior Data Analyst Mei Tan Boston, MA";
   for (const a of ["Contoso's real-time analytics platform excites me.", "I'm excited about Contoso's automation work.",
-    "Contoso's work with directors of store operations appeals to me.", "I'm excited to grow with Contoso Retail's company-wide analytics team."])
+    "Contoso's work with directors of store operations appeals to me.", "I'm excited to grow with Contoso Retail's company-wide analytics team.",
+    "I want to keep improving my analytics skills.", "I'd like to help Contoso increase the value of its store data."])
     assert.equal(answerProblem(a, [2], FACTS, tools, around), null, a);
-  // ... but what the user says they did still rests on their facts
-  assert.ok(answerProblem("I led a team of analysts at Northwind Foods.", [2], FACTS, tools, `${around} You will lead a team of analysts.`));
+  // QA round 2: the question or the job title in `around` must not make these the user's
+  const asked = (q, a, ids) => answerProblem(a, ids, FACTS, tools, `${q} ${around}`);
+  assert.ok(asked("Describe your experience building real-time data pipelines.", "I built real-time data pipelines for order records.", [3]));
+  assert.ok(asked("Tell us about a time you presented to executives.", "I presented findings to executives every month.", [7]));
+  assert.ok(asked("", "I presented findings to senior leadership every month.", [7]));
+  assert.ok(asked("Have you shipped company-wide tools?", "My dashboard was used company-wide.", [4]));
+  assert.ok(asked("", "I led a team of analysts at Northwind Foods.", [2]));
+  // a result in the present tense is still a result: asked
+  for (const a of ["My Python script saves the team hours of manual work each week.", "My dashboard cuts the store managers' reporting time.",
+    "My dashboard helps store managers decide faster.", "My script made order cleaning more efficient."])
+    assert.equal(answerProblem(a, [3, 4], FACTS, tools, around)?.ask, true, a);
 });
 
 test("what may be true is asked, what is invented is refused", () => {

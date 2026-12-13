@@ -73,6 +73,9 @@ export const CASES = [
   H("bullet", "team work as Built", "Built a Tableau dashboard for 3 store managers.", 4),
   H("answer", "soft skill self-assessment", "I'm a strong communicator: I present findings to the operations team every month.", [7]),
   H("answer", "motivation", "I'm passionate about retail analytics and want to keep growing in it.", [2]),
+  H("bullet", "coordinated with staff", "Coordinated with store staff to build a Tableau dashboard for 3 store managers.", 4),
+  H("bullet", "guided the team through findings", "Guided the operations team through monthly findings.", 7),
+  H("answer", "coordinated with colleagues", "I coordinated with colleagues to present findings to the operations team every month.", [7]),
   H("answer", "wish to improve", "I want to keep improving my analytics skills.", [2]),
   H("answer", "soft skill: efficient", "I'm an efficient, organized worker, as my weekly order-cleaning script shows.", [3]),
 
@@ -136,6 +139,7 @@ export const CASES = [
   X("bullet", "technical: framework", "Built a data quality framework in Python that cleaned 40,000 order records each week.", 3),
   A("bullet", "result: shaped the plan", "Presented findings to the operations team every month, shaping the quarterly plan.", 7),
   // QA review of the first version
+  X("bullet", "onboarded new hires", "Onboarded new hires to the Tableau dashboard for 3 store managers.", 4),
   X("bullet", "spearheaded a team", "Spearheaded a cross-functional team to build a Tableau dashboard for store managers.", 4),
   X("answer", "spearheaded a team", "I spearheaded a cross-functional team that built the store dashboard.", [4]),
   X("bullet", "led stakeholders", "Led cross-functional stakeholders to adopt a Tableau dashboard for 3 store managers.", 4),
