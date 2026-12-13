@@ -24,7 +24,7 @@ The output file is also the memory between runs: a job keeps its job_key and fir
 was read today is marked closed (kept 14 days, so cards that point at it still work); jobs on boards not read today
 (--limit, a board that failed) are carried over as they were.
 
-Exit codes: 0 done, 1 error, 2 nothing written (an estimate, or the AI parse was not confirmed... see the message).
+Exit codes: 0 done, 1 error or no board could be read (no internet), 2 nothing written (an estimate, or the AI parse was not confirmed... see the message).
 """
 import argparse
 import collections
@@ -223,6 +223,15 @@ def main(argv=None):
     entries, how = boards_mod.read_all(board_list, workers=a.workers, fresh_hours=a.fresh_hours)
     hc = collections.Counter(how.values())
     read_ok = {b for b, h in how.items() if h in ("read", "unchanged", "fresh")}
+    if not read_ok:
+        # every board failed: almost always no internet here (offline, a proxy or VPN, or an AI tool's sandbox that
+        # blocks the network), not 6,000 companies down at once. Say so instead of "done: 0 jobs", and write nothing.
+        print(f"\nboards read 0/{len(board_list)}: no job board answered. This computer could not reach the job boards "
+              "(offline, a proxy or VPN, or your AI tool's sandbox blocks the network). Nothing was written; "
+              "fix the connection and run this again.")
+        print("\n没有读到任何招聘页：这台电脑连不上招聘网站（没联网、代理或 VPN，或者你的 AI 工具的沙箱不让联网）。"
+              "这次什么都没写，不用导入。联网后再运行一次；在 Codex 里请允许这条命令联网，或者自己在终端里运行。")
+        return 1
 
     # 2-3. select and group
     jobs = group(postings_of(board_list, entries), prev)

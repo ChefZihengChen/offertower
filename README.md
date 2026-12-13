@@ -108,6 +108,9 @@ You can talk to your AI in English or Chinese.
 4. If it says it cannot reach the app (`web_not_running`) while `npm run dev` is clearly running, Codex's sandbox is
    blocking the network: let that command run outside the sandbox, or turn on network access for the workspace in
    Codex's settings.
+5. **Refresh jobs** needs the internet to read the job boards, and Codex's default sandbox has none: when it asks
+   whether to allow `python3 pipeline/run.py`, allow it (outside the sandbox), or run that command yourself in a
+   terminal and then ask it to import.
 
 ### Antigravity
 
@@ -128,7 +131,11 @@ node oj.mjs jobs import
 ```
 
 - You need Python 3.9 or newer: run `python3 --version` in a terminal to check. If you have none, install it from
-  [python.org](https://www.python.org/) (macOS may also offer to install its command line tools: accept).
+  [python.org](https://www.python.org/) (macOS may also offer to install its command line tools: accept). On Windows
+  the command is `py`, not `python3`: `py pipeline/run.py --limit 300`.
+- Fetching jobs needs the internet. If the run ends with `boards read 0/...` (not one job board answered), this
+  computer (or the AI tool's sandbox) cannot reach the internet: check the network, proxy or VPN and run it again.
+  There is nothing to import from that run.
 - `--limit 300` reads 300 job boards first, which takes a few minutes. Without it, it reads all of them: about ten
   minutes the first time, depending on your connection. If it stops half way, run it again and it carries on; later
   runs are much faster.

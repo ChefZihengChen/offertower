@@ -73,6 +73,7 @@ node oj.mjs doctor
 2. 说：**开始**，后面同上。
 3. 第一次运行 `node oj.mjs ...` 时 Codex 可能问你是否允许，选允许。想免确认：信任这个项目（仓库里的 `.codex/rules/oj.rules` 只有信任后才生效，它让 `node oj.mjs` 免确认）。
 4. 如果它说连不上网页（`web_not_running`），而 `npm run dev` 明明开着，是 Codex 的沙箱没放行网络：允许这条命令在沙箱外运行，或在 Codex 设置里给工作区打开网络访问。
+5. "刷新岗位"要上网读招聘页，Codex 默认的沙箱不让联网：它问是否允许 `python3 pipeline/run.py` 时选允许（在沙箱外运行）；或者你自己在终端里运行这一条，再让它导入。
 
 ### Antigravity
 
@@ -92,7 +93,8 @@ python3 pipeline/run.py --limit 300
 node oj.mjs jobs import
 ```
 
-- 需要 Python 3.9 或更新版本：终端里运行 `python3 --version` 看看；没有的话去 [python.org](https://www.python.org/) 装（macOS 也可能弹窗让你装命令行工具，点安装即可）。
+- 需要 Python 3.9 或更新版本：终端里运行 `python3 --version` 看看；没有的话去 [python.org](https://www.python.org/) 装（macOS 也可能弹窗让你装命令行工具，点安装即可）。Windows 上命令是 `py` 而不是 `python3`：`py pipeline/run.py --limit 300`。
+- 抓岗位要联网。结尾写 `boards read 0/...`、一个招聘页都没读到时，是这台电脑（或 AI 工具的沙箱）连不上外网：检查网络、代理或 VPN 后再跑，这次不用导入。
 - `--limit 300` 先读 300 个招聘页，几分钟。去掉它读全部，第一次大约十分钟（看网速）；中途停了再跑会接着读，之后每天再跑快很多。
 - 第一次导入真实岗位后，虚构的样例岗位会自动清掉（你已经点过"想投"的留着）。
 - 默认不花钱。`--ai` 会用你自己的 Key 让 AI 读 JD，先用 `--ai --estimate` 看要花多少。详见 `pipeline/README.md`。
