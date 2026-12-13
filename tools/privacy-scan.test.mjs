@@ -119,3 +119,20 @@ test("scanRepo with OJ_REQUIRED_IDENTITY flags a commit by someone else", () => 
   git("commit", "-qam", "web merge");
   assert.deepEqual(scanRepo(dir, required).findings.map((f) => f.rule), ["identity", "identity"]);
 });
+
+test("scanRepo: commit messages and lines only the history still holds", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ps-hist-"));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_(AUTHOR|COMMITTER)_/.test(k)));
+  const git = (...a) => execFileSync("git", a, { cwd: dir, stdio: "pipe", env });
+  git("init", "-q");
+  git("config", "user.name", "open-jobhunt");
+  git("config", "user.email", `open-jobhunt${at}users.noreply.github.com`);
+  writeFileSync(join(dir, "a.txt"), "made by Zorblax\n");
+  git("add", "-A");
+  git("commit", "-qm", "first");
+  writeFileSync(join(dir, "a.txt"), "clean\n");
+  git("commit", "-qam", `second\n\nCo-authored-by: Jane <jane${at}realco.com>`);
+  const res = scanRepo(dir, { OJ_PRIVACY_PATTERNS: "zorblax" });
+  const got = res.findings.map((f) => `${f.file.split(" ")[2]}:${f.rule}`).sort();
+  assert.deepEqual(got, ["(history):extra#1", "(message):email"]);
+});

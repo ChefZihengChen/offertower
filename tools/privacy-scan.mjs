@@ -182,6 +182,27 @@ export function scanRepo(root = process.cwd(), env = process.env) {
     if (text == null) continue;
     for (const f of scanText(text, extra)) findings.push({ file, ...f });
   }
+  // Commit messages are published too (GitHub shows a "Co-authored-by: Name <email>" trailer as a co-author), and so
+  // is every line a commit ever added, even one a later commit removed: both get the same rules.
+  const msgs = execFileSync("git", ["log", "--format=%x1e%H%x1f%B"], { cwd: root, maxBuffer: 1 << 28 }).toString("utf8");
+  for (const rec of msgs.split("\x1e").filter(Boolean)) {
+    const [sha, body = ""] = rec.split("\x1f");
+    for (const f of scanText(body, extra)) findings.push({ file: `commit ${sha.slice(0, 7)} (message)`, ...f });
+  }
+  const hist = execFileSync("git", ["log", "-p", "--no-color", "--no-ext-diff", "--unified=0", "--format=%x1e%H"], { cwd: root, maxBuffer: 1 << 30 }).toString("utf8");
+  const seen = new Set(findings.filter((f) => f.rule !== "path").map((f) => `${f.rule}|${f.sample}`));
+  for (const rec of hist.split("\x1e").filter(Boolean)) {
+    const nl = rec.indexOf("\n");
+    const sha = rec.slice(0, nl);
+    const added = rec.slice(nl + 1).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")).map((l) => l.slice(1)).join("\n");
+    for (const f of scanText(added, extra)) {
+      // a value still in the files is already reported there; report what only the history holds, once
+      const k = `${f.rule}|${f.sample}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      findings.push({ file: `commit ${sha.slice(0, 7)} (history)`, ...f, line: 0 });
+    }
+  }
   // Who wrote the commits: an author name or email is published with the code.
   const log = execFileSync("git", ["log", "--format=%H%x09%an <%ae>%x09%cn <%ce>"], { cwd: root }).toString("utf8");
   for (const row of log.split("\n").filter(Boolean)) {

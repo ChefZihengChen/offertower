@@ -98,7 +98,8 @@ fi
 say "privacy scan"
 # your own .privacy-patterns.local (not in git) is used too
 [ -f "$ROOT/.privacy-patterns.local" ] && cp "$ROOT/.privacy-patterns.local" "$WORK/.privacy-patterns.local"
-node tools/privacy-scan.mjs
+# every commit about to reach main must carry the anonymous identity, as CI checks after the push
+OJ_REQUIRED_IDENTITY="$NAME <$EMAIL>" node tools/privacy-scan.mjs
 rm -f "$WORK/.privacy-patterns.local"
 if command -v gitleaks >/dev/null 2>&1; then
   say "gitleaks"
