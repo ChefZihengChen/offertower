@@ -1,6 +1,7 @@
 import "server-only";
 import fs from "node:fs";
 import path from "node:path";
+import { privateDir } from "./agent-token";
 
 // One SQL door for the whole app: an embedded Postgres (PGlite) kept in web/.devdata/pg, set up from db/local_auth.sql,
 // db/schema.sql and db/parts/*.sql on first use (all safe to run again, so every start picks up new columns). Nothing
@@ -18,7 +19,7 @@ const g = globalThis as unknown as { __db?: Promise<Backend> };
 async function open(): Promise<Backend> {
   const { PGlite } = await import("@electric-sql/pglite");
   const { pg_trgm } = await import("@electric-sql/pglite/contrib/pg_trgm");
-  fs.mkdirSync(DEV_DIR, { recursive: true });
+  privateDir(DEV_DIR);
   const pg = await PGlite.create(path.join(DEV_DIR, "pg"), { extensions: { pg_trgm } });
   // "today" in SQL (current_date, timestamptz::date) means today on this computer
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";

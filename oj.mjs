@@ -47,12 +47,25 @@ function out(body, code) {
   process.exit(code);
 }
 
+// The AI may run `node oj.mjs` without asking the user (.claude/settings.json, .codex/rules), so this command must not
+// become a way to read other files on this computer: only a .json file of at most 2 MB is read, and when it does not
+// hold JSON the answer never quotes what is in it (JSON.parse's own message does).
+const MAX_FILE = 2 * 1024 * 1024;
 function readJson(file) {
   if (!file) out({ ok: false, code: "no_file", message: "Give the path of a JSON file." }, 2);
+  if (!/\.json$/i.test(file)) out({ ok: false, code: "bad_file", message: "Give the path of a .json file (for example .oj/result.json)." }, 2);
+  let text;
   try {
-    return JSON.parse(fs.readFileSync(path.resolve(file), "utf8"));
-  } catch (e) {
-    out({ ok: false, code: "bad_file", message: `Cannot read ${file} as JSON: ${e.message}` }, 2);
+    const st = fs.statSync(path.resolve(file));
+    if (!st.isFile() || st.size > MAX_FILE) out({ ok: false, code: "bad_file", message: `${file} is not a file of at most 2 MB.` }, 2);
+    text = fs.readFileSync(path.resolve(file), "utf8");
+  } catch {
+    out({ ok: false, code: "bad_file", message: `Cannot read ${file}.` }, 2);
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    out({ ok: false, code: "bad_file", message: `${file} does not hold valid JSON. Write it again as one JSON object.` }, 2);
   }
 }
 
