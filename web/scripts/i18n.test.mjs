@@ -10,6 +10,7 @@ test("the browser's first choice between Chinese and English decides", () => {
   assert.equal(pick("zh-TW"), "zh");
   assert.equal(pick("ZH-hk,en;q=0.5"), "zh");
   assert.equal(pick("fr-FR,zh;q=0.9,en;q=0.8"), "zh");       // French first, then Chinese before English
+  assert.equal(pick("zh_CN,en;q=0.5"), "zh");                 // the underscore spelling some clients send
 });
 
 test("preference weights win over the order they are written in", () => {
