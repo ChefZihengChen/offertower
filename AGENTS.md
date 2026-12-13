@@ -14,8 +14,8 @@ app stores everything, picks jobs, prints the PDF, and checks every result you h
 - If it says `web_not_running`, ask the user to run `npm run dev` in this folder (or run it yourself in the
   background if your tool can; it keeps running).
 - Skills (step-by-step): `.agents/skills/oj-start` (first use: facts, profile, base resume), `.agents/skills/oj-tailor`
-  (a resume and answers for one job), `.agents/skills/oj-today` (today's jobs). When the user says "开始" / "start",
-  follow oj-start. When they say "改简历 #12" or similar, follow oj-tailor with task 12.
+  (a resume and answers for one job), `.agents/skills/oj-today` (today's jobs), `.agents/skills/oj-refresh` (fetch new jobs on this computer and load them). When the user says "开始" / "start",
+  follow oj-start. When they say "改简历 #12" or similar, follow oj-tailor with task 12. When they say "刷新岗位" / "refresh jobs", follow oj-refresh.
 
 ## Rules that are never relaxed
 

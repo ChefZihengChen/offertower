@@ -8,9 +8,10 @@ plan you already have) turns your old resume into a set of facts and writes tail
 from them. The app checks every line against your facts before it keeps anything, so nothing is made up. There is no
 account and no server: your data stays on your computer.
 
-> **Status: early version.** The daily job list holds **fictional sample jobs** for now. To work on a real job, paste
-> its link or the full posting under **Add a job** at the top of the page. Open JobHunt never submits an application for you: when the resume
-> and answers are ready, you submit them yourself on the company's site. See [Roadmap](#roadmap) for what is coming.
+> **Status: early version.** Real jobs come from the public boards of 6,700+ companies on Greenhouse, Lever and Ashby,
+> fetched by your own computer (`pipeline/`, no account or key). A new install shows **fictional sample jobs** until the
+> first fetch. A browser extension (`extension/`) fills the application forms on those three systems. Open JobHunt
+> never submits an application for you: you press Submit yourself.
 
 ### What it does
 
@@ -18,8 +19,10 @@ account and no server: your data stays on your computer.
 - Writes a one-page base resume, then tailors it to each job posting, along with the written questions on the
   application form.
 - Checks every line against your facts: a number, employer, title, date or skill you never stated is rejected.
-- Ranks jobs by whether you need sponsorship, your status, your target roles and your locations, and shows each
-  employer's past H-1B filing record (the records in the sample data are made up).
+- Ranks jobs by whether you need sponsorship, your status, your target roles and your locations, and marks each
+  employer's past H-1B filing record and what the posting says about sponsorship.
+- A browser extension fills the tailored resume and answers into the company's application form, and marks in red
+  the questions you must answer yourself.
 - The interface is in Chinese and English: use the language switch on the page.
 
 ---
@@ -111,13 +114,40 @@ You can talk to your AI in English or Chinese.
 2. Say **start**, then as above. Antigravity reads the steps in `.agents/skills/`.
 3. In the default Auto mode, commands like `node oj.mjs` run directly. If it stops to ask for permission, allow it.
 
+### Get real jobs
+
+Tell your AI: **refresh jobs**. It runs these two steps (you can also run them yourself in the project folder):
+
+```bash
+python3 pipeline/run.py --limit 300
+```
+
+```bash
+node oj.mjs jobs import
+```
+
+- You need Python 3.9 or newer: run `python3 --version` in a terminal to check. If you have none, install it from
+  [python.org](https://www.python.org/) (macOS may also offer to install its command line tools: accept).
+- `--limit 300` reads 300 job boards first, which takes a few minutes. Without it, it reads all of them: about ten
+  minutes the first time, depending on your connection. If it stops half way, run it again and it carries on; later
+  runs are much faster.
+- After the first import of real jobs, the fictional sample jobs are removed (the ones you already marked **Want** stay).
+- It costs nothing by default. `--ai` lets AI read the postings with your own key; run `--ai --estimate` first to see
+  the cost. See `pipeline/README.md`.
+
+### Add the browser extension (optional, 1 minute)
+
+Load the `extension` folder in desktop Chrome as [`extension/README.md`](extension/README.md) describes. Then press
+**Apply** on an application page: the company's form opens already filled in, you check it, and you press Submit
+yourself.
+
 ### Day to day
 
-1. Open **Today** in the app, swipe through or scan the list, and mark the jobs you **Want**.
+1. When you want new jobs, say **refresh jobs** (once a day is enough). Open **Today** in the app, swipe through or scan the list, and mark the jobs you **Want**.
 2. Go to **To apply** at the top, open the job, and press **Hand it to your AI**. The page gives you a short phrase
    such as `tailor #12`: copy it to your AI.
 3. When the AI is done, refresh the page: the tailored resume (downloadable as a PDF) and the application answers are
-   there. Read them over, then submit them yourself on the company's site.
+   there. Read them over. With the extension, press **Apply** to have it fill the form, then press Submit yourself.
 4. For a job you found elsewhere, use **Add a job** at the top to paste its link or the full posting.
 
 ## Cost
@@ -142,26 +172,22 @@ You can talk to your AI in English or Chinese.
 
 ## Data sources
 
+- Real jobs: the public job boards of each company on Greenhouse, Lever and Ashby, read directly by your computer
+  (`pipeline/boards.json` is the list of boards).
+- Sponsorship records: the public USCIS H-1B Employer Data Hub, FY2021–FY2023 (`pipeline/README.md` says how to add a
+  newer year). They show that an employer sponsored before, not that this job will.
 - The sample jobs and sample employers are **fictional**. They live in `shared/sample/`, in the format described in
   `shared/schema/` (job data format v1).
-- The sponsorship records follow the structure of public US data: the USCIS H-1B Employer Data Hub and the Department
-  of Labor's LCA disclosure data. The numbers in the sample data are made up, for demonstration only.
 - Jobs you add yourself: the app reads public job links on Greenhouse, Lever and Ashby directly. For other sites,
   paste the full posting.
 - Sponsorship records show past filings only. They do not promise that a job sponsors, and this project does not give
   immigration or legal advice. For questions about your status, ask your school's international student office.
 
-## Roadmap
-
-These are planned or in progress and are **not** in this version yet:
-
-- Real job postings collected every day, on your own computer, to replace the sample list.
-- A browser extension that works with the app while you browse job sites.
-
 ## For developers
 
 - Code: `web/` (the Next.js app; `web/src/lib/agent.ts` is the interface for the AI), `db/` (SQL), `shared/` (data
-  format and samples), `oj.mjs` (the command the AI uses).
+  format and samples), `oj.mjs` (the command the AI uses), `pipeline/` (fetches jobs, Python standard library only), `extension/` (the
+  Chrome extension).
 - Tests: `npm test` (includes an end-to-end test that starts a second copy of the app on another port with a temporary
   data folder, so it never touches your data).
 - Skills are edited in `.agents/skills/` only. Then run `node tools/sync-skills.mjs` to copy them to
