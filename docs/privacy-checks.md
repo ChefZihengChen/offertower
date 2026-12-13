@@ -52,6 +52,7 @@ Every `git commit` then runs the privacy scan first and stops if it finds someth
 tools/merge-prs.sh 3 2 5            # merge in this order in a temp folder, run every check, push nothing
 tools/merge-prs.sh --push 3 2 5     # the same, then push main
 tools/merge-prs.sh --push 3@5261f98 2@ab12cd3   # only if each PR is still at the commit you reviewed
+tools/merge-prs.sh --resolve-from origin/claude/integration-preview 3 4 5   # a conflicted file is taken from that branch
 ```
 
 The script merges as `open-jobhunt`, runs install, tests, type check, lint, pipeline tests, the privacy scan (with

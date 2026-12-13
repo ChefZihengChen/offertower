@@ -6,6 +6,9 @@
 #   tools/merge-prs.sh --push 2 5 3     the same, then push main if everything passed
 #   tools/merge-prs.sh --squash ...     one squashed commit per PR instead of a merge commit
 #   tools/merge-prs.sh 3@5261f98 2@ab12cd3   only if each PR's head is still the commit you reviewed
+#   tools/merge-prs.sh --resolve-from origin/claude/integration-preview 3 4 ...
+#                                       when a merge conflicts, take each conflicted file as it is on that branch
+#                                       (a preview where the conflicts were already resolved and tested), then go on
 #
 # What it does, in a temporary folder (your working copy is not touched):
 #   1. starts from origin/main and fetches each PR's branch (refs/pull/N/head)
@@ -23,13 +26,16 @@ EMAIL="open-jobhunt@users.noreply.github.com"
 REMOTE="${OJ_REMOTE:-origin}"
 PUSH=0
 SQUASH=0
+RESOLVE=""
 PRS=()
 
-for a in "$@"; do
+while [ $# -gt 0 ]; do
+  a="$1"; shift
   case "$a" in
+    --resolve-from) RESOLVE="${1:-}"; shift || true; [ -n "$RESOLVE" ] || { echo "--resolve-from needs a branch" >&2; exit 1; } ;;
     --push) PUSH=1 ;;
     --squash) SQUASH=1 ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     [0-9]*@[0-9a-f]*) PRS+=("$a") ;;
     *[!0-9]*|"") echo "not a PR number (or NUMBER@SHA): $a" >&2; exit 1 ;;
     *) PRS+=("$a") ;;
@@ -38,6 +44,21 @@ done
 if [ ${#PRS[@]} -eq 0 ]; then echo "usage: tools/merge-prs.sh [--push] [--squash] PR [PR...]" >&2; exit 1; fi
 
 say() { printf '\n== %s\n' "$*"; }
+# After a conflicted merge: with --resolve-from, take every conflicted file from that branch and go on; without it
+# (or when a conflicted file is not on that branch), stop. Returns 0 when resolved.
+resolve() {
+  local files f
+  files="$(git diff --name-only --diff-filter=U)"
+  if [ -z "$RESOLVE" ] || [ -z "$files" ]; then return 1; fi
+  while IFS= read -r f; do
+    if ! git cat-file -e "$RESOLVE_REF:$f" 2>/dev/null; then echo "  $f is not on $RESOLVE" >&2; return 1; fi
+    git checkout "$RESOLVE_REF" -- "$f"
+    git add -- "$f"
+    echo "  conflict in $f: taken from $RESOLVE"
+  done <<EOF_FILES
+$files
+EOF_FILES
+}
 export GIT_AUTHOR_NAME="$NAME" GIT_AUTHOR_EMAIL="$EMAIL" GIT_COMMITTER_NAME="$NAME" GIT_COMMITTER_EMAIL="$EMAIL"
 
 ROOT="$(git rev-parse --show-toplevel)"
@@ -54,6 +75,10 @@ trap cleanup EXIT
 
 say "fetching main and PRs ${PRS[*]} from $REMOTE"
 git fetch --quiet "$REMOTE" main
+if [ -n "$RESOLVE" ]; then
+  git fetch --quiet "$REMOTE" "+refs/heads/${RESOLVE#"$REMOTE"/}:refs/oj-merge/resolve"
+  RESOLVE_REF="refs/oj-merge/resolve"
+fi
 for a in "${PRS[@]}"; do
   n="${a%%@*}"
   git fetch --quiet "$REMOTE" "+refs/pull/$n/head:refs/oj-merge/pr-$n"
@@ -79,13 +104,14 @@ for a in "${PRS[@]}"; do
   fi
   say "merging PR #$n: $title"
   if [ "$SQUASH" = 1 ]; then
-    if ! git merge --squash --quiet "$ref"; then
+    if ! git merge --squash --quiet "$ref" && ! resolve; then
       echo "CONFLICT merging PR #$n. Nothing was pushed. Fix the conflict on the PR's branch, then run again." >&2
       exit 2
     fi
     git commit --quiet -m "$title (#$n)"
   else
     if ! git merge --no-ff --quiet -m "Merge PR #$n: $title" "$ref"; then
+      if resolve; then git commit --quiet --no-edit -m "Merge PR #$n: $title"; continue; fi
       echo "CONFLICT merging PR #$n. Nothing was pushed. Fix the conflict on the PR's branch, then run again." >&2
       exit 2
     fi
