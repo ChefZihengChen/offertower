@@ -23,7 +23,8 @@ account and no server: your data stays on your computer.
   employer's past H-1B filing record and what the posting says about sponsorship.
 - A browser extension fills the tailored resume and answers into the company's application form, and marks in red
   the questions you must answer yourself.
-- The interface is in Chinese and English: use the language switch on the page.
+- The interface is in English and Chinese: it follows your browser, and the `EN` / `中文` button at the top right
+  switches it.
 
 ---
 
