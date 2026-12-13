@@ -139,14 +139,212 @@ def test_board_entries_cache_only_what_matters():
     assert not boards.worth_keeping({"location": "Seattle, WA", "title": "Data Analyst", "text": "short"})
 
 
-def test_a_board_name_cannot_change_the_address():
-    # boards.json is data: a name with a slash, a query or another host is refused before anything is requested
-    for bad in ["../v1/x", "acme?x=1", "acme/jobs", "@evil.example.com", "", "a b", "#x"]:
+# ---------------------------------------------------------------- Workday and SmartRecruiters (test_fixtures/*.json)
+
+FIX = Path(__file__).parent / "test_fixtures"
+WD = json.loads((FIX / "workday.json").read_text())
+SR = json.loads((FIX / "smartrecruiters.json").read_text())
+WD_SLUG = "quillhaven/wd5/QuillhavenCareers"
+
+
+@contextlib.contextmanager
+def fake_ats():
+    """The fixtures answer in place of Workday's and SmartRecruiters' public JSON; every request is recorded."""
+    calls = []
+
+    def get(url, timeout=60, etag=None):
+        calls.append(("GET", url))
+        if "api.smartrecruiters.com" in url:
+            if "?limit=" in url:
+                off = int(url.split("offset=")[1]) // 100
+                return (SR["list"][off] if off < len(SR["list"]) else {"content": [], "totalFound": 0}), None
+            return SR["details"][url.rsplit("/", 1)[1]], None
+        if "myworkdayjobs.com" in url:
+            return WD["details"][url.rsplit("/", 1)[1]], None
+        return fake_get_json(url, timeout, etag)
+
+    def post(url, body, headers, timeout=120):
+        calls.append(("POST", url))
+        assert url == "https://quillhaven.wd5.myworkdayjobs.com/wday/cxs/quillhaven/QuillhavenCareers/jobs", url
+        page = body["offset"] // 20
+        return WD["list"][page] if page < len(WD["list"]) else {"jobPostings": []}
+
+    old = common.get_json, common.post_json, dict(boards.THROTTLE)
+    common.get_json, common.post_json = get, post
+    boards.THROTTLE.update(workday=0, smartrecruiters=0)
+    try:
+        yield calls
+    finally:
+        common.get_json, common.post_json = old[0], old[1]
+        boards.THROTTLE.update(old[2])
+
+
+def test_workday_reads_pages_and_only_the_texts_that_can_matter():
+    with fake_ats() as calls:
+        jobs, etag = boards.fetch("workday", WD_SLUG)
+    assert sorted(jobs) == ["Data-Analyst_R1001", "Data-Engineer_R1005", "Quality-Analyst_R1007", "Software-Engineer--New-Grad_R1004"]
+    # two list pages (23 postings, 20 a page), and a text only for those four: not the staff role, the cashiers,
+    # Munich or San José, Costa Rica
+    assert sum(1 for m, _ in calls if m == "POST") == 2
+    assert sorted(u.rsplit("/", 1)[1] for m, u in calls if m == "GET") == sorted(jobs)
+    a = jobs["Data-Analyst_R1001"]
+    assert a["posted"] == "2026-12-10" and "bachelor's degree" in a["text"] and a["url"].endswith("/Data-Analyst_R1001")
+    assert a["location"] == "Seattle, WA, United States of America"
+    assert jobs["Software-Engineer--New-Grad_R1004"]["location"] == "Austin, TX; Seattle, WA; Toronto, ON"
+    assert jobs["Data-Engineer_R1005"]["url"] == "https://quillhaven.wd5.myworkdayjobs.com/QuillhavenCareers/job/US-NY-New-York/Data-Engineer_R1005"
+    # the next run reads the list again, but no text it already has
+    with fake_ats() as calls:
+        again, _ = boards.fetch("workday", WD_SLUG, None, {"Data-Analyst_R1001": a})
+    assert again["Data-Analyst_R1001"] is a
+    assert "Data-Analyst_R1001" not in " ".join(u for m, u in calls if m == "GET")
+
+
+def test_workday_board_names_are_checked():
+    assert boards.workday_parts(WD_SLUG) == ("https://quillhaven.wd5.myworkdayjobs.com", "quillhaven", "QuillhavenCareers")
+    for bad in ("quillhaven", "quillhaven/QuillhavenCareers", "https://quillhaven.wd5.myworkdayjobs.com/x", "a/wd5/b/c"):
         try:
-            boards.fetch("greenhouse", bad)
+            boards.workday_parts(bad)
         except ValueError:
             continue
-        raise AssertionError(f"accepted {bad!r}")
+        raise AssertionError(bad)
+
+
+def test_smartrecruiters_reads_the_list_and_the_us_texts():
+    with fake_ats() as calls:
+        jobs, _ = boards.fetch("smartrecruiters", "Brightmoor")
+    assert sorted(jobs) == ["744000011111", "744000044444"]       # not Berlin, not the director
+    assert len([u for m, u in calls if "?limit=" in u]) == 1      # 4 found: one page
+    j = jobs["744000011111"]
+    assert j["location"] == "Chicago, IL, United States" and j["posted"] == "2026-12-08"
+    assert j["url"].startswith("https://jobs.smartrecruiters.com/Brightmoor/744000011111")
+    assert j["text"].startswith("Job Description") and "OPT candidates are welcome" in j["text"]
+    assert j["meta"] == {"employment": "Full-time", "level": "Entry Level"}
+    assert jobs["744000044444"]["location"] == "United States; Remote"
+    assert jobs["744000044444"]["url"] == "https://jobs.smartrecruiters.com/Brightmoor/744000044444"
+
+
+def test_requests_to_one_system_are_spaced():
+    import time
+    old = dict(boards.THROTTLE)
+    boards.THROTTLE["smartrecruiters"] = 0.05
+    boards._last.pop("smartrecruiters", None)
+    try:
+        t0 = time.monotonic()
+        for _ in range(4):
+            boards._wait("smartrecruiters")
+        assert time.monotonic() - t0 >= 0.14
+    finally:
+        boards.THROTTLE.update(old)
+
+
+def test_a_run_with_workday_and_smartrecruiters_boards():
+    with fake_ats():
+        code, out = runit("--boards", f"workday:{WD_SLUG},smartrecruiters:Brightmoor")
+    assert code == 0, out
+    got = {r["job_key"]: r for r in rows().values() if r["ats"] in ("workday", "smartrecruiters")}
+    assert f"workday:{WD_SLUG}:Data-Analyst_R1001" in got
+    assert "smartrecruiters:Brightmoor:744000011111" in got
+    assert not any("Quality-Analyst" in k for k in got), "a text too short to read is not kept"
+    sr = got["smartrecruiters:Brightmoor:744000011111"]
+    assert sr["sponsor_detail"].get("opt") is True
+
+
+def test_ai_parse_with_a_faked_api_gives_the_same_tags():
+    """--ai --yes with a faked Messages API: the estimate is printed first, every call is answered by the fake (nothing
+    leaves this computer), and a "no" the AI missed but the rules found still makes the job jd_no."""
+    BOARDS["aimock"] = [gh_job(9101, "Data Analyst", "Denver, CO", LONG + " We do not sponsor at this time."),
+                        gh_job(9102, "Junior Data Scientist", "Boulder, CO", LONG + " International students on OPT are welcome to apply.")]
+    LIST.append({"name": "Aldermoor Labs", "ats": "greenhouse", "slug": "aimock"})
+    sent = []
+
+    def fake_api(url, body, headers, timeout=120):
+        assert url == "https://api.anthropic.com/v1/messages" and headers["x-api-key"] == "test-key-not-real"
+        text = body["messages"][0]["content"]
+        sent.append(text)
+        parsed = {"summary": "Made up.", "posting_type": "job", "is_us_job": True, "function": "data_analytics", "function_also": "",
+                  "seniority": "entry", "employment_type": "full_time", "workplace": "onsite",
+                  "locations": [{"city": "Denver", "state": "CO", "country": "US"}], "remote_scope": None,
+                  "exp_min": 1, "exp_max": None, "exp_text": "1+ year of experience with SQL and Python.",
+                  "degree_min": "bachelor", "degree_preferred": "bachelor", "degree_or_equivalent": False, "student_required": False,
+                  "majors": ["Statistics"], "skills_required": ["SQL", "Python"], "skills_preferred": [], "competencies": [],
+                  "languages_required": [], "languages_preferred": [],
+                  "salary": {"min": None, "max": None, "currency": None, "period": "unclear", "text": None, "pay_type": "unclear"},
+                  "start_date": None, "grad_window": None, "application_deadline": None,
+                  # the AI read "sponsors" in the first posting (wrongly): the rules' "no" must win
+                  "sponsorship": {"stance": "sponsors" if "do not sponsor" in text else "not_mentioned", "quote": None},
+                  "work_authorization": {"citizenship": "none_stated", "clearance": "none", "export_control": False,
+                                         "export_license_by_nationality": False, "quote": None},
+                  "opt_cpt_mentioned": "OPT" in text, "relocation": "not_mentioned"}
+        return {"stop_reason": "end_turn", "content": [{"type": "text", "text": json.dumps(parsed)}],
+                "usage": {"input_tokens": 1000, "output_tokens": 500}}
+
+    common.env_value = lambda name: "test-key-not-real" if name == "ANTHROPIC_API_KEY" else ""
+    old_post = common.post_json
+    common.post_json = fake_api
+    try:
+        code, out = runit("--ai", "--yes", "--boards", "greenhouse:aimock")
+    finally:
+        common.env_value = lambda name: ""
+        common.post_json = old_post
+        LIST.pop()
+    assert code == 0, out
+    assert out.index("cost about") < out.index("AI parse: 2 parsed"), "the estimate comes before any call"
+    assert len(sent) == 2
+    got = {r["title"]: r for r in rows().values() if r["company"] == "Aldermoor Labs"}
+    no, opt = got["Data Analyst"], got["Junior Data Scientist"]
+    assert no["parse_source"] == "claude" and no["sponsor_status"] == "jd_no"
+    assert no["sponsor_detail"]["rules_stricter"] == ["will_not_sponsor"]
+    assert opt["parse_source"] == "claude" and opt["sponsor_detail"].get("opt") is True
+
+
+def test_the_same_job_on_two_systems_is_one_job():
+    def g(key, company, title, loc, posted=None):
+        return {"group_key": common.group_key(company, title), "job_keys": [key], "company": company, "title": title,
+                "location": loc, "url": "", "ats": key.split(":")[0], "text": "", "hash": "", "meta": {}, "posted": posted}
+    gs = [g("greenhouse:fernwick:1", "Fernwick", "Data Analyst", "Austin, TX", "2026-12-05"),
+          g("workday:fernwick/wd1/Careers:R9", "Fernwick, Inc.", "Data Analyst", "Austin, TX; Remote", "2026-12-01"),
+          g("smartrecruiters:FernwickInc:5", "FERNWICK INC", "Data Analyst", "Boston, MA"),        # another place: its own job
+          g("lever:fernwick:7", "Fernwick", "Data Analyst II", "Austin, TX")]                       # another title
+    out = run.merge_duplicates(gs, {})
+    assert [x["job_keys"] for x in out] == [["greenhouse:fernwick:1", "workday:fernwick/wd1/Careers:R9"],
+                                             ["smartrecruiters:FernwickInc:5"], ["lever:fernwick:7"]]
+    assert out[0]["location"] == "Austin, TX; Remote" and out[0]["posted"] == "2026-12-01"
+    # the job the last output had keeps its place and key, whichever system listed it first today
+    gs = [g("greenhouse:fernwick:1", "Fernwick", "Data Analyst", "Austin, TX"),
+          g("workday:fernwick/wd1/Careers:R9", "Fernwick, Inc.", "Data Analyst", "Austin, TX")]
+    out = run.merge_duplicates(gs, {gs[1]["group_key"]: {"job_key": "workday:fernwick/wd1/Careers:R9"}})
+    assert len(out) == 1 and out[0]["group_key"] == common.group_key("Fernwick, Inc.", "Data Analyst")
+    assert out[0]["job_keys"] == ["workday:fernwick/wd1/Careers:R9", "greenhouse:fernwick:1"]
+    assert run.same_company("The Fernwick Company, LLC") == "fernwick"
+
+
+def test_a_run_writes_one_row_for_a_job_on_two_boards():
+    BOARDS["fernwick"] = [gh_job(9201, "Data Analyst", "Austin, TX")]
+    BOARDS["fernwickinc"] = [gh_job(9301, "Data Analyst", "Austin, TX")]
+    BOARDS["fernwickllc"] = [gh_job(9401, "Data Analyst", "Boston, MA")]
+    LIST.extend([{"name": "Fernwick", "ats": "greenhouse", "slug": "fernwick"},
+                 {"name": "Fernwick, Inc.", "ats": "greenhouse", "slug": "fernwickinc"},
+                 {"name": "Fernwick LLC", "ats": "greenhouse", "slug": "fernwickllc"}])
+    try:
+        code, out = runit("--boards", "greenhouse:fernwick,greenhouse:fernwickinc,greenhouse:fernwickllc")
+    finally:
+        del LIST[-3:]
+    assert code == 0, out
+    got = [r for r in rows().values() if r["status"] == "open" and r["company"].startswith("Fernwick")]
+    keys = sorted(sorted(r["job_keys"]) for r in got)
+    assert keys == [["greenhouse:fernwick:9201", "greenhouse:fernwickinc:9301"], ["greenhouse:fernwickllc:9401"]], keys
+
+
+
+def test_a_board_name_cannot_change_the_address():
+    # boards.json is data: a name with a slash, a query or another host is refused before anything is requested
+    for ats in ["greenhouse", "ashby", "lever", "smartrecruiters"]:
+        for bad in ["../v1/x", "acme?x=1", "acme/jobs", "@evil.example.com", "", "a b", "#x"]:
+            try:
+                boards.fetch(ats, bad)
+            except ValueError:
+                continue
+            raise AssertionError(f"{ats} accepted {bad!r}")
 
 if __name__ == "__main__":
     for name, fn in list(globals().items()):

@@ -5,6 +5,7 @@ export type Profile = {
   user_id: string;
   display_name: string | null;
   needs_sponsor: boolean | null;
+  show_no_sponsor?: boolean;        // needs sponsorship, and wants "JD says no" jobs shown last instead of hidden
   visa_status: string | null;
   school: string | null;
   degree: string | null;
@@ -63,6 +64,8 @@ export type SponsorDetail = {
   jd_quote?: string | null;
   export_license?: boolean;           // some nationalities may need an export license (EAR); a caution, not a filter
   export_quote?: string | null;
+  opt?: boolean;                      // the posting says students on OPT or CPT are welcome (read by rules)
+  opt_quote?: string | null;
   jd_read_by?: "claude" | "rules";
   match?: string;
   employer?: string;

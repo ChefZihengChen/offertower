@@ -340,37 +340,59 @@ def index_first(emps):
 # ---------------------------------------------------------------- the status of one job
 
 NO_SPONSOR = re.compile(r"(not|unable to|cannot|can't|won't|will not|do not|does not|are not able to)\s+(?:be able to\s+)?"
-                        r"(?:provide|offer|sponsor|support)[^.]{0,60}(sponsor|visa)|without (?:the need for )?(?:current or future )?"
-                        r"(?:visa )?sponsorship|\bno (?:work )?(?:visa )?(?:or work permit )?sponsorship|not eligible for (?:visa )?sponsorship|"
+                        r"(?:provide|offer|sponsor|support)[^.]{0,60}(sponsor|visa)|without (?:\w+ ){0,5}?sponsorship|"
+                        r"\b(?:not|unable to|cannot|can't|won't|don't|doesn't)\s+(?:be able to\s+)?sponsor\b|"
+                        r"\bno (?:work )?(?:visa )?(?:or work permit )?sponsorship|not eligible for (?:visa )?sponsorship|"
                         r"sponsorship (?:is )?not (?:available|offered|provided)", re.I)
 YES_SPONSOR = re.compile(r"(?:will|can|able to|happy to|do|does|may)\s+(?:consider\s+)?(?:provide\s+|offer\s+)?sponsor(?:ship)?\b|"
                          r"visa sponsorship (?:is )?(?:available|offered|provided)|sponsorship available|"
                          r"we sponsor|open to sponsoring|h-?1b sponsorship (?:is )?(?:available|provided)|\boffers? (?:h-?1b |visa )?sponsorship", re.I)
+_CLEAR = r"(?:an? )?(?:active )?(?:u\.?s\.? )?(?:government |federal |dod )?(?:security|secret|top secret|ts/sci)(?: security)? clearance"
 CITIZEN = re.compile(r"(?:must|required to) be (?:a )?(?:u\.?s\.? citizen|united states citizen)|us citizenship (?:is )?required|"
                      r"u\.s\. citizenship (?:is )?required|requires? (?:an? )?(?:active )?(?:secret|top secret|ts/sci)|"
                      r"active (?:secret|top secret|ts/sci) (?:security )?clearance|security clearance (?:is )?required|"
-                     r"(?:must|required to) be (?:a )?u\.?s\.? person", re.I)
+                     r"(?:must|required to) be (?:a )?u\.?s\.? person|"
+                     r"(?:must|required to) (?:be|hold) (?:a )?(?:u\.?s\.? )?(?:lawful )?(?:permanent resident|green card)|"
+                     r"(?:u\.?s\.? citizens?|green card holders?|(?:lawful )?permanent residents?)"
+                     r"(?:,? (?:and|or) (?:u\.?s\.? )?(?:citizens?|green card holders?|(?:lawful )?permanent residents?))* only|"
+                     r"(?:ability|able|eligib\w*) (?:to|for) (?:obtain|get|receive|hold)(?: and maintain)? " + _CLEAR, re.I)
+# "Candidates who now or in the future require sponsorship will not be considered": a requirement read only with a
+# refusal in the same sentence ("Will you now or in the future require sponsorship?" alone is a form question).
+NEEDS_SPONSOR = re.compile(r"requir\w*\s+(?:\w+\s+){0,3}?sponsorship", re.I)
+REFUSAL = re.compile(r"\bnot\b|n't|\bunable\b|\bineligible\b|\bcannot\b|\bno\b", re.I)
+# F-1 students on OPT or CPT welcome. Upper case only: "opt in", "opt out" are other words, and CPT is also a
+# medical billing code, so a sentence counts only when it also says they are welcome, eligible or accepted.
+OPT_WORD = re.compile(r"\b(?:STEM[- ])?OPT\b(?![- ]?(?:in|out)\b)|\bCPT\b|\bF-?1\b(?= (?:visa|student|status|holder))")
+OPT_YES = re.compile(r"welcome|encourage|eligible|accept|consider|open to|can apply|may apply|support|sponsor", re.I)
 
 
 def jd_signals(text):
-    """Regex reading of the JD, used until (and as a check on) the Claude parse."""
+    """Regex reading of the JD, used until (and as a check on) the Claude parse.
+    -> {citizens_only, stance (will_not_sponsor | sponsors | not_mentioned), quote, opt, opt_quote}"""
+    text = text or ""
+
     def sentence(m):
         # a sentence ends at a full stop, a line break or a bullet
         a = max(text.rfind(c, 0, m.start()) for c in (". ", "\n", "•", "(")) + 1
         ends = [i for i in (text.find(c, m.end()) for c in (". ", "\n", "•", ")")) if i > 0]
         b = min(ends) if ends else m.end() + 120
         return text[a:b + 1].strip(" -•()\n")[:300]
-    out = {"citizens_only": False, "stance": "not_mentioned", "quote": None}
-    m = CITIZEN.search(text or "")
+    out = {"citizens_only": False, "stance": "not_mentioned", "quote": None, "opt": False, "opt_quote": None}
+    m = CITIZEN.search(text)
     if m:
         out["citizens_only"], out["quote"] = True, sentence(m)
-    m = NO_SPONSOR.search(text or "")
+    m = NO_SPONSOR.search(text) or next((x for x in NEEDS_SPONSOR.finditer(text) if REFUSAL.search(sentence(x))), None)
     if m:
         out["stance"], out["quote"] = "will_not_sponsor", out["quote"] or sentence(m)
     else:
-        m = YES_SPONSOR.search(text or "")
+        m = YES_SPONSOR.search(text)
         if m and not re.search(r"\bnot\b|n't|unable|\bno\b|\bnor\b", sentence(m), re.I):
             out["stance"], out["quote"] = "sponsors", out["quote"] or sentence(m)
+    for m in OPT_WORD.finditer(text):
+        s = sentence(m)
+        if OPT_YES.search(s) and not REFUSAL.search(s):
+            out["opt"], out["opt_quote"] = True, s
+            break
     return out
 
 
@@ -411,9 +433,25 @@ def status_for(parsed, signals, employer, method, meta, text=None):
         if citizens:
             quote = wa.get("quote") or quote
         read_by = "claude"
+        # The rules read the same posting. Where the two disagree, the answer that promises less to a student wins:
+        # a "no" or a citizens-only sentence either one found stands, and "sponsors" stands only when the AI read it.
+        stricter = []
+        if signals and signals["citizens_only"] and not citizens:
+            citizens, quote = True, signals["quote"]
+            stricter.append("citizens_only")
+        if signals and signals["stance"] == "will_not_sponsor" and stance != "will_not_sponsor":
+            stance, quote = "will_not_sponsor", (quote if citizens else None) or signals["quote"]
+            stricter.append("will_not_sponsor")
     else:
         citizens, stance, quote, read_by = signals["citizens_only"], signals["stance"], signals["quote"], "rules"
+        stricter = []
     detail = {"jd_quote": quote, "jd_read_by": read_by, "match": method}
+    if stricter:
+        detail["rules_stricter"] = stricter     # the AI's reading was overruled by a stricter sentence the rules found
+    # the posting says students on OPT or CPT are welcome: read by rules (which ask for "welcome", "eligible" and the
+    # like, and no refusal); an AI parse that says the posting never mentions OPT or CPT takes the tag away
+    if signals and signals.get("opt") and not (parsed and parsed.get("opt_cpt_mentioned") is False):
+        detail["opt"], detail["opt_quote"] = True, signals.get("opt_quote")
     if parsed and not citizens and ((parsed.get("work_authorization") or {}).get("export_license_by_nationality")
                                     or (parsed.get("work_authorization") or {}).get("export_control")):
         # some nationalities may need an export license (EAR country groups, export-controlled technology without a US

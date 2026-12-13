@@ -2,7 +2,7 @@ import "server-only";
 import { q } from "./db";
 import {
   ageDays, agePenalty, CLEARANCE_CLOSED, experienceYears, FEED_TOP, FUNCTION, isStale, levelOf, levelPoints, levelReason,
-  PAY_FLOOR, PLACES, seekingOf, sponsorTier, sponsorView, STARTER_LEVELS, TITLE_INTERN, TITLE_STAFF_OK, TITLE_STARTER,
+  OPT_TAG, optWelcome, PAY_FLOOR, PLACES, seekingOf, sponsorTier, sponsorView, STARTER_LEVELS, TITLE_INTERN, TITLE_STAFF_OK, TITLE_STARTER,
   TITLE_STRONG, TITLE_WEAK, TRUSTED_MATCH, whyNot,
 } from "./labels";
 import type { Seeker, Seeking } from "./labels";
@@ -194,12 +194,12 @@ export async function candidates(p: MatchProfile, me: Me, today = new Date(), li
         and (j.seniority is null or j.seniority not in ('mid', 'senior'))
         and (j.exp_min is null or j.exp_min <= 2)
         and not exists (select 1 from cards c where c.user_id = $1 and c.job_key = j.job_key)
-        and ($2::boolean is not true or (coalesce(j.sponsor_status, '') <> 'jd_no' and not ${CITIZENS_SQL}))
+        and ($2::boolean is not true or (not ${CITIZENS_SQL} and ($9::boolean or coalesce(j.sponsor_status, '') <> 'jd_no')))
         and (cardinality($3::text[]) = 0 or j.function = any($3::text[]) or j.function_also && $3::text[])
         and ($4::boolean or j.states && $5::text[] or ($6::boolean and j.workplace = 'remote'))
       order by j.first_seen desc
       limit ${Number(limit)}`,
-    [p.user_id, p.needs_sponsor === true, p.target_roles ?? [], anywhere, states, remote, p.degree === "phd", me.seeker.seeking]);
+    [p.user_id, p.needs_sponsor === true, p.target_roles ?? [], anywhere, states, remote, p.degree === "phd", me.seeker.seeking, p.show_no_sponsor === true]);
   return rows.filter((j) => !whyNot(j, me.seeker, today));
 }
 
@@ -267,6 +267,7 @@ export function score(job: MatchJob, p: MatchProfile, me: Me, fb: Feedback, toda
   else if (remoteFit) { zh.push(`岗位写的是远程，地点列的是 ${job.states.join(" / ")}`); en.push(`Listed as remote, with ${job.states.join(" / ")} as its location`); }
   if (exact) { zh.push(`岗位点名的专业里有 ${exact}`); en.push(`Names ${exact} among its majors`); }
   if (p.needs_sponsor && view?.positive) { zh.push(view.label.zh); en.push(view.label.en); }
+  if (p.needs_sponsor && optWelcome(job)) { zh.push(OPT_TAG.zh); en.push(OPT_TAG.en); }
 
   return {
     job, base, score: Math.max(0, base - age), tier: p.needs_sponsor ? sponsorTier(job) : 0, stale: isStale(job, today),

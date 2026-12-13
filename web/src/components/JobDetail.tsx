@@ -3,7 +3,7 @@
 import { cleanCompany, payFields, payIn, payLine, type CustomPay } from "@/app/add/posting";
 import type { Locale } from "@/lib/i18n";
 import { pick, tFor } from "@/lib/i18n";
-import { daysAgo, DEGREE, EMPLOYMENT, FUNCTION, lab, pay, PLACES, SENIORITY, SPONSOR, TONE_CLASS, WORKPLACE } from "@/lib/labels";
+import { daysAgo, DEGREE, EMPLOYMENT, FUNCTION, lab, OPT_TAG, optWelcome, pay, PLACES, SENIORITY, SPONSOR, TONE_CLASS, WORKPLACE } from "@/lib/labels";
 import type { CustomJob, Job, SponsorDetail } from "@/lib/types";
 
 export function SponsorBadge({ status, locale }: { status: string | null | undefined; locale: Locale }) {
@@ -121,6 +121,10 @@ export function JobDetail({ job, custom, score, reason, matched, locale, compact
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <SponsorBadge status={job.sponsor_status} locale={locale} />
+        {optWelcome(job) && (
+          <span title={`${OPT_TAG.hint[locale]}${job.sponsor_detail?.opt_quote ? ` "${job.sponsor_detail.opt_quote}"` : ""}`}
+            className={`rounded px-1.5 py-0.5 text-xs ring-1 ring-inset ${TONE_CLASS.ok}`}>{OPT_TAG[locale]}</span>
+        )}
         {job.status !== "open" && <span className="rounded bg-slate-200 px-1.5 py-0.5 text-xs text-slate-600">{t("已下架", "Closed")}</span>}
       </div>
       {!compact && (

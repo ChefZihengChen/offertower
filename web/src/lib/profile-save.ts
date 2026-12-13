@@ -19,6 +19,7 @@ export async function saveProfile(userId: string, b: Record<string, unknown>) {
   const str = (v: unknown, n = 120) => (typeof v === "string" ? v.trim().slice(0, n) || null : null);
 
   if ("needs_sponsor" in b) put("needs_sponsor", typeof b.needs_sponsor === "boolean" ? b.needs_sponsor : null);
+  if ("show_no_sponsor" in b) put("show_no_sponsor", b.show_no_sponsor === true);
   if ("visa_status" in b) put("visa_status", typeof b.visa_status === "string" && b.visa_status in VISA ? b.visa_status : null);
   if ("grad_date" in b) put("grad_date", typeof b.grad_date === "string" && /^\d{4}-\d{2}$/.test(b.grad_date) ? `${b.grad_date}-01` : null, "::date");
   if ("target_roles" in b) put("target_roles", (Array.isArray(b.target_roles) ? b.target_roles : []).filter((r) => typeof r === "string" && r in FUNCTION), "::text[]");

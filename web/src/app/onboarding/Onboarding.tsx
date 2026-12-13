@@ -193,7 +193,7 @@ const noZone = () => null;
 export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: Locale; p: Asked; onSaved: (p: Asked) => void; compact?: boolean; proposeZone?: boolean }) {
   const t = tFor(locale);
   const [f, setF] = useState({
-    needs_sponsor: p.needs_sponsor, visa_status: p.visa_status ?? "", grad_date: p.grad_date?.slice(0, 7) ?? "",
+    needs_sponsor: p.needs_sponsor, show_no_sponsor: p.show_no_sponsor === true, visa_status: p.visa_status ?? "", grad_date: p.grad_date?.slice(0, 7) ?? "",
     target_roles: p.target_roles ?? [], target_places: p.target_places ?? [], school: p.school ?? "", degree: p.degree ?? "", major: p.major ?? "",
   });
   // Internship, full-time or both. Until the user picks, the answer follows the graduation date typed above it
@@ -239,7 +239,13 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
             </button>
           ))}
         </div>
-        <p className="mt-1 text-xs text-slate-500">{t("不确定就选「需要」：我们会去掉写明不担保和只招公民的岗位，没查到担保记录的排在后面。", "Not sure? Choose Yes: jobs that say no or are citizens-only are left out, and jobs with no record come last.")}</p>
+        <p className="mt-1 text-xs text-slate-500">{t("不确定就选「需要」：我们会去掉写明不担保和只招公民的岗位，有 H-1B 记录或写明欢迎 OPT/CPT 的排在前面，没查到担保记录的排在后面。选「不需要」就不按担保筛选。", "Not sure? Choose Yes: jobs that say no or are citizens-only are left out, jobs with H-1B records or that welcome OPT/CPT come first, and jobs with no record come last. With No, sponsorship does not filter anything.")}</p>
+        {f.needs_sponsor === true && (
+          <label className="mt-2 flex items-start gap-2 text-sm text-slate-700">
+            <input type="checkbox" className="mt-0.5" checked={f.show_no_sponsor} onChange={(e) => setF({ ...f, show_no_sponsor: e.target.checked })} />
+            <span>{t("也给我看写明不担保的岗位（排在最后；用 OPT 也能先去工作）。只招公民或要安全许可的仍然不显示。", "Also show jobs whose posting says no sponsorship, at the end (you could still work there on OPT). Citizens-only and clearance jobs stay hidden.")}</span>
+          </label>
+        )}
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <label><span className={label}>{t("2. 现在的身份", "2. Current status")}</span>

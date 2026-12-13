@@ -1,0 +1,111 @@
+{
+ "list": [
+  {
+   "offset": 0,
+   "limit": 100,
+   "totalFound": 4,
+   "content": [
+    {
+     "id": "744000011111",
+     "name": "Associate Data Scientist",
+     "releasedDate": "2026-12-08T15:00:00.000Z",
+     "location": {
+      "city": "Chicago",
+      "region": "IL",
+      "country": "us",
+      "remote": false
+     },
+     "typeOfEmployment": {
+      "label": "Full-time"
+     },
+     "experienceLevel": {
+      "label": "Entry Level"
+     }
+    },
+    {
+     "id": "744000022222",
+     "name": "Data Analyst",
+     "releasedDate": "2026-12-07T15:00:00.000Z",
+     "location": {
+      "city": "Berlin",
+      "region": "BE",
+      "country": "de",
+      "remote": true
+     }
+    },
+    {
+     "id": "744000033333",
+     "name": "Director of Analytics",
+     "releasedDate": "2026-12-07T15:00:00.000Z",
+     "location": {
+      "city": "Chicago",
+      "region": "IL",
+      "country": "us"
+     }
+    },
+    {
+     "id": "744000044444",
+     "name": "Product Analyst",
+     "releasedDate": "2026-12-05T15:00:00.000Z",
+     "location": {
+      "country": "us",
+      "remote": true
+     }
+    }
+   ]
+  }
+ ],
+ "details": {
+  "744000011111": {
+   "id": "744000011111",
+   "name": "Associate Data Scientist",
+   "releasedDate": "2026-12-08T15:00:00.000Z",
+   "location": {
+    "city": "Chicago",
+    "region": "IL",
+    "country": "us"
+   },
+   "postingUrl": "https://jobs.smartrecruiters.com/Brightmoor/744000011111-associate-data-scientist",
+   "typeOfEmployment": {
+    "label": "Full-time"
+   },
+   "jobAd": {
+    "sections": {
+     "companyDescription": {
+      "title": "Company Description",
+      "text": "<p>Brightmoor makes made-up things.</p>"
+     },
+     "jobDescription": {
+      "title": "Job Description",
+      "text": "<p>You will analyze product data and build dashboards. Requirements: a bachelor's degree in Statistics, Computer Science or a related field; experience with SQL and Python.</p><p>You will analyze product data and build dashboards. Requirements: a bachelor's degree in Statistics, Computer Science or a related field; experience with SQL and Python.</p><p>You will analyze product data and build dashboards. Requirements: a bachelor's degree in Statistics, Computer Science or a related field; experience with SQL and Python.</p>"
+     },
+     "qualifications": {
+      "title": "Qualifications",
+      "text": "<ul><li>Bachelor's degree</li></ul>"
+     },
+     "additionalInformation": {
+      "title": "Additional Information",
+      "text": "<p>OPT candidates are welcome to apply.</p>"
+     }
+    }
+   }
+  },
+  "744000044444": {
+   "id": "744000044444",
+   "name": "Product Analyst",
+   "releasedDate": "2026-12-05T15:00:00.000Z",
+   "location": {
+    "country": "us",
+    "remote": true
+   },
+   "jobAd": {
+    "sections": {
+     "jobDescription": {
+      "title": "Job Description",
+      "text": "<p>You will analyze product data and build dashboards. Requirements: a bachelor's degree in Statistics, Computer Science or a related field; experience with SQL and Python.</p><p>You will analyze product data and build dashboards. Requirements: a bachelor's degree in Statistics, Computer Science or a related field; experience with SQL and Python.</p><p>You will analyze product data and build dashboards. Requirements: a bachelor's degree in Statistics, Computer Science or a related field; experience with SQL and Python.</p>"
+     }
+    }
+   }
+  }
+ }
+}

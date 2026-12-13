@@ -48,7 +48,7 @@ export async function runTest(userId: string, action: TestAction): Promise<strin
       // back to a new account: no answers, facts, cards or feeds; onboarding starts again
       for (const t of ["cards", "feeds", "facts", "base_resumes", "onboarding_turns"]) await q(`delete from ${t} where user_id = $1`, [userId]);
       await q("delete from ai_calls where user_id = $1 and model = 'test'", [userId]);
-      await q(`update profiles set display_name = null, needs_sponsor = null, visa_status = null, school = null, degree = null, major = null,
+      await q(`update profiles set display_name = null, needs_sponsor = null, show_no_sponsor = false, visa_status = null, school = null, degree = null, major = null,
                 grad_date = null, target_roles = '{}', target_places = '{}', pref_view = null, resume_header = '{}'::jsonb,
                 onboarding = '{}'::jsonb, onboarded_at = null, daily_limit = null, updated_at = now() where user_id = $1`, [userId]);
       return "restarted";
