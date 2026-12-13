@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { cache } from "react";
+import { privateDir } from "./agent-token";
 import { DEV_DIR, one, q } from "./db";
 import { LOCAL_ZONE } from "./feed";
 
@@ -16,7 +17,7 @@ export type User = { id: string; email: string };
 function secret() {
   if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
   const f = path.join(DEV_DIR, "secret");
-  fs.mkdirSync(DEV_DIR, { recursive: true });
+  privateDir(DEV_DIR);
   if (!fs.existsSync(f)) fs.writeFileSync(f, crypto.randomBytes(32).toString("hex"), { mode: 0o600 });
   return fs.readFileSync(f, "utf8").trim();
 }
