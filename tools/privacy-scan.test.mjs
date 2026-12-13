@@ -7,7 +7,7 @@ import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
-import { scanText, checkPath, loadExtraPatterns, scanRepo } from "./privacy-scan.mjs";
+import { scanText, checkPath, loadExtraPatterns, scanRepo, identityProblems } from "./privacy-scan.mjs";
 
 const at = "@";
 const rules = (text, extra) => scanText(text, extra).map((f) => f.rule);
@@ -87,4 +87,35 @@ test("scanRepo: tracked files, gz contents and commit authors", () => {
   const res = scanRepo(dir, { OJ_PRIVACY_PATTERNS: "zorblax" });
   const got = res.findings.map((f) => `${f.file.split(" ")[0]}:${f.rule}`).sort();
   assert.deepEqual(got, [".devdata/x:path", "b.jsonl.gz:email", "commit:email", "commit:extra#1"]);
+});
+
+test("commit identity: only the project identity or a known bot", () => {
+  const me = `open-jobhunt <open-jobhunt${at}users.noreply.github.com>`;
+  const dep = `dependabot[bot] <49699333+dependabot[bot]${at}users.noreply.github.com>`;
+  const gh = `GitHub <noreply${at}github.com>`;
+  const person = `Jane Doe <12345+janedoe${at}users.noreply.github.com>`;
+  assert.deepEqual(identityProblems(me, me, me), []);
+  assert.deepEqual(identityProblems(dep, gh, me), []);
+  assert.deepEqual(identityProblems(person, gh, me), ["author is not the project identity", "committer is not the project identity"]);
+  assert.deepEqual(identityProblems(me, person, me), ["committer is not the project identity"]);
+  assert.deepEqual(identityProblems(person, person, ""), []);
+});
+
+test("scanRepo with OJ_REQUIRED_IDENTITY flags a commit by someone else", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ps-id-"));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_(AUTHOR|COMMITTER)_/.test(k)));
+  const git = (...a) => execFileSync("git", a, { cwd: dir, stdio: "pipe", env });
+  git("init", "-q");
+  git("config", "user.name", "open-jobhunt");
+  git("config", "user.email", `open-jobhunt${at}users.noreply.github.com`);
+  writeFileSync(join(dir, "a.txt"), "1\n");
+  git("add", "-A");
+  git("commit", "-qm", "ok");
+  const required = { OJ_REQUIRED_IDENTITY: `open-jobhunt <open-jobhunt${at}users.noreply.github.com>` };
+  assert.deepEqual(scanRepo(dir, required).findings, []);
+  git("config", "user.name", "Jane Doe");
+  git("config", "user.email", `12345+janedoe${at}users.noreply.github.com`);
+  writeFileSync(join(dir, "a.txt"), "2\n");
+  git("commit", "-qam", "web merge");
+  assert.deepEqual(scanRepo(dir, required).findings.map((f) => f.rule), ["identity", "identity"]);
 });

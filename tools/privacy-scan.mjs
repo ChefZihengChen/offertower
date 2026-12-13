@@ -14,6 +14,10 @@
 // log does not repeat what it is protecting.
 //
 // A line that holds a deliberate fake value can carry the marker "privacy-scan: allow" to be skipped.
+//
+// With OJ_REQUIRED_IDENTITY="Name <email>" set (CI sets it), every commit's author and committer must be exactly
+// that identity or one of the known bots (Dependabot, GitHub Actions; GitHub itself only as the committer of a bot's
+// commit). This catches a merge made on github.com or a commit made with the wrong git identity.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -90,6 +94,23 @@ export const RULES = [
 
 const ALLOW_MARKER = "privacy-scan: allow";
 
+const BOT_IDENTITIES = new Set([
+  "dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>",
+  "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+]);
+const GITHUB_COMMITTER = "GitHub <noreply@github.com>";
+
+/** Problems with one commit's author/committer, given the required identity ("" = no requirement). */
+export function identityProblems(author, committer, required) {
+  if (!required) return [];
+  const out = [];
+  const authorIsBot = BOT_IDENTITIES.has(author);
+  if (author !== required && !authorIsBot) out.push("author is not the project identity");
+  const committerOk = committer === required || BOT_IDENTITIES.has(committer) || (authorIsBot && committer === GITHUB_COMMITTER);
+  if (!committerOk) out.push("committer is not the project identity");
+  return out;
+}
+
 export function loadExtraPatterns({ root = process.cwd(), env = process.env } = {}) {
   const lines = [];
   const file = join(root, ".privacy-patterns.local");
@@ -165,8 +186,12 @@ export function scanRepo(root = process.cwd(), env = process.env) {
   const log = execFileSync("git", ["log", "--format=%H%x09%an <%ae>%x09%cn <%ce>"], { cwd: root }).toString("utf8");
   for (const row of log.split("\n").filter(Boolean)) {
     const [sha, author, committer] = row.split("\t");
+    const where = `commit ${sha.slice(0, 7)} (author/committer)`;
     for (const who of new Set([author, committer])) {
-      for (const f of scanText(who, extra)) findings.push({ file: `commit ${sha.slice(0, 7)} (author/committer)`, ...f, line: 0 });
+      for (const f of scanText(who, extra)) findings.push({ file: where, ...f, line: 0 });
+    }
+    for (const why of identityProblems(author, committer, (env.OJ_REQUIRED_IDENTITY || "").trim())) {
+      findings.push({ file: where, line: 0, rule: "identity", why, sample: null });
     }
   }
   return { files: files.length, extraPatterns: extra.length, findings };
@@ -181,6 +206,7 @@ if (isMain) {
     console.log(JSON.stringify(res, null, 2));
   } else {
     console.log(`privacy scan: ${res.files} tracked files, ${res.extraPatterns} private pattern(s) loaded`);
+    if (process.env.OJ_REQUIRED_IDENTITY) console.log(`  every commit must be by: ${process.env.OJ_REQUIRED_IDENTITY} (or a known bot)`);
     if (res.extraPatterns === 0) {
       console.log("  note: no private patterns (.privacy-patterns.local or OJ_PRIVACY_PATTERNS); only generic rules ran");
     }
