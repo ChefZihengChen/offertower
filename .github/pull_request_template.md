@@ -6,8 +6,7 @@
 
 <!-- Commands you ran and what you looked at in the app. -->
 
-- [ ] `npm test` passes
-- [ ] `(cd web && npx eslint src)` passes
+- [ ] `npm test`, `npm run typecheck`, `npm run lint` and `npm run privacy` pass
 - [ ] If the AI side changed (`oj.mjs`, skills, `web/src/lib/agent.ts`): tried with <!-- Claude Code / Codex / Antigravity -->
 
 ## Checklist
