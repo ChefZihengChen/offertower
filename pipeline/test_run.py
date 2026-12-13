@@ -111,6 +111,19 @@ def test_a_board_not_read_or_down_keeps_its_jobs():
     BOARDS["quillstone"] = [gh_job(10, "Software Engineer, New Grad", "Austin, TX")]
 
 
+def test_no_board_answering_says_so_and_writes_nothing():
+    before = (TMP / "out" / "jobs.v1.jsonl.gz").read_bytes()
+    saved = dict(BOARDS)
+    BOARDS.clear()                                              # no internet: every board fails
+    try:
+        code, out = runit()
+    finally:
+        BOARDS.update(saved)
+    assert code == 1 and "boards read 0/2" in out and "could not reach the job boards" in out
+    assert "jobs import" not in out                             # no "next: import" for a run that read nothing
+    assert (TMP / "out" / "jobs.v1.jsonl.gz").read_bytes() == before
+
+
 def test_estimate_sends_and_writes_nothing():
     before = (TMP / "out" / "jobs.v1.jsonl.gz").read_bytes()
     code, out = runit("--ai", "--estimate")
@@ -334,6 +347,27 @@ def test_a_run_writes_one_row_for_a_job_on_two_boards():
     keys = sorted(sorted(r["job_keys"]) for r in got)
     assert keys == [["greenhouse:fernwick:9201", "greenhouse:fernwickinc:9301"], ["greenhouse:fernwickllc:9401"]], keys
 
+
+
+def test_a_board_name_cannot_change_the_address():
+    # boards.json is data: a name with a slash, a query or another host is refused before anything is requested
+    for ats in ["greenhouse", "ashby", "lever", "smartrecruiters"]:
+        for bad in ["../v1/x", "acme?x=1", "acme/jobs", "@evil.example.com", "", "a b", "#x"]:
+            try:
+                boards.fetch(ats, bad)
+            except ValueError:
+                continue
+            raise AssertionError(f"{ats} accepted {bad!r}")
+
+
+def test_a_workday_board_name_is_not_refused_by_the_one_segment_rule():
+    # Workday boards are tenant/wdN/site (pipeline/README.md); their own pattern checks them where they are read
+    try:
+        boards.fetch("workday", "acme/wd5/AcmeCareers")
+    except ValueError as e:
+        assert "bad board name" not in str(e), e
+    except Exception:
+        pass
 
 if __name__ == "__main__":
     for name, fn in list(globals().items()):

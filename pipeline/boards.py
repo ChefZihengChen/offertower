@@ -56,6 +56,10 @@ def write_cache(b, entry):
     os.replace(tmp, f)
 
 
+# A board name is one path segment of the hiring system's own API: nothing that could change the address. Workday's
+# tenant/wdN/site has its own rule (WORKDAY_SLUG).
+SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+
 # Requests to one system are spaced at least this many seconds apart, whatever the number of workers: Workday and
 # SmartRecruiters are read one job at a time, so a run must not hammer them.
 THROTTLE = {"workday": 0.5, "smartrecruiters": 0.5}
@@ -80,6 +84,8 @@ def fetch(ats, slug, etag=None, known=None):
     """-> (jobs or None when unchanged (304), etag). jobs: {id: {text, title, location, url, meta}}, every posting.
     A board that no longer exists (404) is an empty board. known: the board's cached jobs, whose texts Workday and
     SmartRecruiters boards do not read again."""
+    if ats != "workday" and not SLUG.fullmatch(str(slug)):
+        raise ValueError(f"bad board name {slug!r}")
     try:
         if ats == "greenhouse":
             data, etag = common.get_json(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true", 120, etag)

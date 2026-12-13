@@ -154,7 +154,8 @@ export function JobDetail({ job, custom, score, reason, matched, locale, compact
               <Row label={t("截止日期", "Deadline")}>{job.deadline}</Row>
             </dl>
           </section>
-          <a href={job.url} target="_blank" rel="noreferrer" className="inline-block text-sm text-blue-700 underline">{t("看原帖", "View the posting")}</a>
+          {/* the link comes from the hiring system or the pipeline's file: only a web address is shown */}
+          {/^https?:\/\//i.test(job.url ?? "") && <a href={job.url} target="_blank" rel="noreferrer" className="inline-block text-sm text-blue-700 underline">{t("看原帖", "View the posting")}</a>}
         </>
       )}
     </div>

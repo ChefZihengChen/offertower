@@ -7,6 +7,8 @@
   const J = globalThis.__jh;
   const VERSION = chrome.runtime.getManifest().version;
   const SUCCESS = /successfully submitted|application (?:has been |was )?(?:received|submitted)|thanks? (?:you )?for (?:applying|your application)|we(?:'ve| have) received your application|application submitted/i;
+  // the "next one" link goes back to the Open JobHunt app on this computer, never anywhere else (nor javascript:)
+  const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost):\d{2,5}\//;
   // Words shown to the user: extension/_locales/<language>/messages.json, in the browser's own language (English when
   // it is neither English nor Chinese). T("filledN", 3) -> "Filled 3 fields" / "已填好 3 项".
   const T = (k, ...subs) => { try { return chrome.i18n.getMessage(k, subs.map(String)) || k; } catch (e) { return k; } };
@@ -79,9 +81,20 @@
   if (key) for (let i = 0; i < 10 && !pack; i++) { pack = await send({ type: "get", key }); if (!pack) await J.sleep(600); }
   const urlSays = () => /\/(confirmation|thanks)(\/|$)/.test(location.pathname);
   if (!pack) {
-    if (!(urlSays() || SUCCESS.test(document.body ? document.body.innerText : ""))) return;
-    pack = await send({ type: "last" });       // a confirmation page that dropped the job from its address
-    if (!pack) return;
+    // a confirmation page that dropped the job from its address: the job last filled may be recorded as applied, and
+    // nothing more. Any page of these systems can show "thank you for applying" (another employer's posting can), so
+    // the background gives back only the key and the next link, never the answers or the resume, only for the same
+    // board, and this page is never filled with it (security review: a pack must not reach another employer's form).
+    if (!(urlSays() && SUCCESS.test(document.body ? document.body.innerText : ""))) return;
+    const last = await send({ type: "last" });
+    const u = new URL(location.href), p0 = u.pathname.split("/").filter(Boolean)[0] || "";
+    const board = (ats === "greenhouse" && p0 === "embed" ? u.searchParams.get("for") || "" : p0).toLowerCase();
+    if (!last || typeof last.key !== "string" || last.key.split(":")[1] !== board) return;
+    const ui = banner(last);
+    if (last.applied) { ui.done(true, last.next_url); return; }
+    const r = await send({ type: "applied", key: last.key, how: "confirmation" });
+    ui.done(!!(r && r.ok), (r && r.next) || last.next_url);
+    return;
   }
 
   const ui = banner(pack);
@@ -260,7 +273,7 @@
       done(ok, next) {
         card.classList.remove("min");
         body.innerHTML = ok
-          ? `<p class="m ok">${esc(T("recorded"))}</p><a class="n" href="${esc(next)}" target="${window.top === window ? "_self" : "_blank"}">${esc(T("nextOne"))}</a>`
+          ? `<p class="m ok">${esc(T("recorded"))}</p>${LOCAL.test(String(next || "")) ? `<a class="n" href="${esc(next)}" target="${window.top === window ? "_self" : "_blank"}">${esc(T("nextOne"))}</a>` : ""}`
           : `<p class="m">${esc(T("notRecorded"))}</p>`;
       },
     };
