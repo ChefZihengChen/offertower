@@ -44,8 +44,9 @@ test("linkedin, repo url, keys", () => {
   assert.deepEqual(rules("-----BEGIN RSA " + "PRIVATE KEY-----"), ["private-key"]);
 });
 
-test("allow marker skips a line", () => {
+test("allow marker skips the generic rules, not the private patterns", () => {
   assert.deepEqual(rules(`jane${at}gmail.com // privacy-scan: allow`), []);
+  assert.deepEqual(rules("by Zorblax // privacy-scan: allow", [/zorblax/i]), ["extra#1"]);
 });
 
 test("forbidden paths", () => {

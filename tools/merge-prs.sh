@@ -5,6 +5,7 @@
 #   tools/merge-prs.sh 2 5 3            merge PRs #2, #5, #3 in that order, run every check, do NOT push
 #   tools/merge-prs.sh --push 2 5 3     the same, then push main if everything passed
 #   tools/merge-prs.sh --squash ...     one squashed commit per PR instead of a merge commit
+#   tools/merge-prs.sh 3@5261f98 2@ab12cd3   only if each PR's head is still the commit you reviewed
 #
 # What it does, in a temporary folder (your working copy is not touched):
 #   1. starts from origin/main and fetches each PR's branch (refs/pull/N/head)
@@ -29,7 +30,8 @@ for a in "$@"; do
     --push) PUSH=1 ;;
     --squash) SQUASH=1 ;;
     -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
-    *[!0-9]*|"") echo "not a PR number: $a" >&2; exit 1 ;;
+    [0-9]*@[0-9a-f]*) PRS+=("$a") ;;
+    *[!0-9]*|"") echo "not a PR number (or NUMBER@SHA): $a" >&2; exit 1 ;;
     *) PRS+=("$a") ;;
   esac
 done
@@ -52,13 +54,23 @@ trap cleanup EXIT
 
 say "fetching main and PRs ${PRS[*]} from $REMOTE"
 git fetch --quiet "$REMOTE" main
-for n in "${PRS[@]}"; do
+for a in "${PRS[@]}"; do
+  n="${a%%@*}"
   git fetch --quiet "$REMOTE" "+refs/pull/$n/head:refs/oj-merge/pr-$n"
+  if [ "$a" != "$n" ]; then
+    want="${a#*@}"
+    got="$(git rev-parse "refs/oj-merge/pr-$n")"
+    case "$got" in
+      "$want"*) ;;
+      *) echo "PR #$n is now at ${got:0:7}, not the $want you gave. Nothing was merged. Review the new commits, then run again." >&2; exit 2 ;;
+    esac
+  fi
 done
 git worktree add --quiet -b "$BRANCH" "$WORK" "$REMOTE/main"
 cd "$WORK"
 
-for n in "${PRS[@]}"; do
+for a in "${PRS[@]}"; do
+  n="${a%%@*}"
   ref="refs/oj-merge/pr-$n"
   title="$(git log -1 --format=%s "$ref")"
   if command -v gh >/dev/null 2>&1; then
@@ -114,7 +126,7 @@ if [ "$PUSH" = 1 ]; then
   say "pushing main"
   git push "$REMOTE" HEAD:main
   echo "Done. Main is pushed."
-  if [ "$SQUASH" = 1 ]; then echo "Squashed: close PRs ${PRS[*]} on GitHub by hand."; fi
+  if [ "$SQUASH" = 1 ]; then echo "Squashed: close PRs ${PRS[*]%%@*} on GitHub by hand."; fi
 else
   echo
   echo "All checks passed. Nothing was pushed. To push, run again with --push."

@@ -13,7 +13,8 @@
 // A hit on an extra pattern prints only the file and line, never the pattern or the matched text, so a CI
 // log does not repeat what it is protecting.
 //
-// A line that holds a deliberate fake value can carry the marker "privacy-scan: allow" to be skipped.
+// A line that holds a deliberate fake value can carry the marker "privacy-scan: allow" to skip the generic rules
+// (private patterns still apply).
 //
 // With OJ_REQUIRED_IDENTITY="Name <email>" set (CI sets it), every commit's author and committer must be exactly
 // that identity or one of the known bots (Dependabot, GitHub Actions; GitHub itself only as the committer of a bot's
@@ -140,8 +141,8 @@ export function scanText(text, extra = []) {
   const lines = text.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (line.includes(ALLOW_MARKER)) continue;
-    for (const rule of RULES) {
+    // the marker lets a deliberate fake value through the generic rules, never through the private patterns
+    if (!line.includes(ALLOW_MARKER)) for (const rule of RULES) {
       rule.re.lastIndex = 0;
       for (const m of line.matchAll(rule.re)) {
         if (rule.check(m)) found.push({ line: i + 1, rule: rule.id, why: rule.why, sample: redact(m[0]) });
