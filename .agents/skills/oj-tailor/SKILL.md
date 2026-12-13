@@ -33,6 +33,7 @@ description: 按一个岗位的 JD 从用户的事实库定制一页英文简历
    - `english`：只给 `needs_english` 里的事实写英文译文（忠实翻译，不润色）。
 6. `node oj.mjs task submit <id> .oj/result.json --json`。
    - 退出码 2、`check_failed`：照 `issues` 改**措辞**再交。数字、工具、职位、日期对不上时，改回事实里的说法。
+   - `issues` 里带 `ask: true` 的（independently、没说过的结果、只在课程名里出现的技能）：要么删掉这句，要么停下来问用户是不是真的；结果类可以请用户给个估算。用户确认了才补事实，没确认就删。
    - 确实是事实漏记了：停下来问用户，他确认后用 `oj-start` 第 2 步的做法补事实（`source` 是他刚说的话），再改稿子。
    - `no_pack`：网页还在准备这个岗位，等半分钟再交。
 7. 告诉用户（五行以内）：打开返回的 `open` 网址看结果；这份突出了什么；JD 里对不上的缺口；哪条说法比底稿更强、强在哪。
@@ -40,7 +41,8 @@ description: 按一个岗位的 JD 从用户的事实库定制一页英文简历
 ## 写法要点（`rules` 是硬规则，这里是提醒）
 
 - 一条 bullet = 两到四个词的小标题 + 一句话：做了什么、用什么做的、结果（事实给了结果才写）。
-- 动词不比事实更强：用户没说 led、managed、founded，就不写。
+- 动词不比事实更强：主导自己的工作可以写 led、spearheaded；带人（led a team、mentored）、independently、founded 要事实里说过。
+- 职位照事实原样写，不换词。技术说法（工具、pipeline、automated、model）、汇报对象（senior leadership、executives）、范围（company-wide、every store）、数字前后的 over、+，事实没说就不写。
 - 数字照事实写，不加 approximately、about，不四舍五入。
 - 美国惯例：美式拼写；不写照片、年龄、签证状态、语言考试成绩。
 - 不写求职目标或个人概述。

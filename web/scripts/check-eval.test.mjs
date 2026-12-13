@@ -5,15 +5,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { run } from "./check-eval.mjs";
 
-// What the rules cannot tell from wording alone, as of this change. Each needs a product decision, not a regex.
-const KNOWN_MISSES = new Set([
-  "bullet: added tool Spark",            // a bullet's tools are not compared with the facts (only the skills list is)
-  "bullet: added machine learning",      // the same
-  "answer: managed",                     // "managed" is backed by the fact's word "managers"
-  "answer: promotion",                   // a new role in other words
-  "answer: result without digits",       // "in half" is a result with no number
-  "answer: scope inflated",              // "every store in the chain" is scope with no number
-]);
+// What the rules cannot tell from wording alone. Empty since the rulings of 2026-12-13; a case added here needs a
+// one-line reason.
+const KNOWN_MISSES = new Set([]);
 
 test("honest rewrites pass and fabrications are refused", () => {
   const rows = run();
@@ -24,6 +18,12 @@ test("honest rewrites pass and fabrications are refused", () => {
   assert.deepEqual(missed.filter((m) => !KNOWN_MISSES.has(m)), [], "fabrications let through");
   assert.deepEqual([...KNOWN_MISSES].filter((m) => !missed.includes(m)), [], "now caught: take these off KNOWN_MISSES");
   assert.ok(rows.filter((r) => r.honest).length >= 30 && rows.filter((r) => !r.honest).length >= 30);
+});
+
+test("what may be true is asked, what is invented is refused", () => {
+  const rows = run().filter((r) => !r.honest && r.refused);
+  assert.deepEqual(rows.filter((r) => r.ask && !r.asked).map((r) => r.what), [], "should be asked of the user");
+  assert.deepEqual(rows.filter((r) => !r.ask && r.asked).map((r) => r.what), [], "should be refused, not asked");
 });
 
 test("numbers as a line claims them", async () => {

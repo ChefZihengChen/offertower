@@ -19,9 +19,15 @@ the facts state where a school or employer is, print it. Project link: a link th
 Education details: only honours, GPA or coursework the facts state, otherwise an empty list.
 - Dates exactly as precise as the facts give them: "Sep 2025" when the month is stated, "2025" when only the year is, \
 "Spring 2026" when the user said a term. Never add a month the user did not give. A current role ends "Present".
-- Verbs no stronger than the fact: "led", "managed", "founded", "taught", "mentored", "designed", "owned" only when \
-the user said so. Helping is "Assisted" or "Supported"; a teaching assistant graded or held office hours unless the \
-fact says they taught; a member of a team "contributed to" or "worked with", and did not lead it.
+- The title is printed exactly as role gives it: no other word for it, however close.
+- Verbs no stronger than the fact. Leading the user's own piece of work ("Led", "Spearheaded", "Owned") is fine; \
+leading people (a team, interns, "N analysts"), "mentored", "taught", "founded" and "independently" only when the \
+user said so. Helping is "Assisted" or "Supported"; a teaching assistant graded or held office hours unless the fact \
+says they taught.
+- No tool, library or technical term the cited facts do not name: a "Python script" is not "Python (pandas)" nor "an \
+automated ETL pipeline"; no "model", "API", "real-time" the facts do not say. No audience raised ("senior \
+leadership", "executives" for "the operations team"), no scope raised ("company-wide", "every store"), no "+" or \
+"over" on a number. Saying less or saying it more vaguely is fine ("store leadership" for "3 store managers").
 - Bullets: a short bold heading of two to four words, then one sentence that starts with a plain past-tense verb \
 (present tense for a current role) and says what was done, with what, and the result when the fact gives one. No \
 first person, no buzzwords, and no filler: a bullet that only restates the title, or that would stand without any \
@@ -310,14 +316,91 @@ function skillParts(item: string, book: { named: (n: string) => boolean }) {
   return m ? { outer: m[2].trim(), inner: m[1] } : p;
 }
 
-// Verbs that claim more than taking part. Each needs the claim in the cited facts; "teaching assistant" does not say "taught".
+// The line between rewording and inventing (docs: the product owner's rulings of 2026-12-13): a line may say less,
+// or say it more vaguely, never more or stronger. Technical claims are held strictly; a soft-skill self-assessment
+// ("a strong communicator") is not checked. Each list pairs a claim with what in the cited facts backs it.
+//
+// Verbs that claim more than taking part. Leading one's own work ("led", "spearheaded", "owned", "managed the
+// project") is the user's to say in stronger words; leading people, teaching, founding are not. "teaching assistant"
+// does not say "taught".
 const VERBS: [RegExp, RegExp][] = [
-  [/\b(led|spearheaded|headed)\b/, /\b(led|lead|leader|leading|headed|spearheaded|captain|president|chair|in charge|responsible for|organized|organised|ran|managed|manager|founder|founded|owner|owned)\b|带领|领导|负责|牵头|主导|组长|队长|主持|带队|组织了|主席|会长|社长|部长|独立/],
-  [/\b(managed|supervised|oversaw)\b/, /\b(manag\w+|supervis\w+|oversaw|oversee\w*|directed|in charge|responsible for|led|lead|ran|maintain\w*|administer\w*|handled|owned|coordinat\w+)\b|管理|主管|负责|经理|带领|领导|主持|统筹|维护|协调/],
-  [/\b(taught|lectured)\b/, /\b(taught|teach(es|ing)?(?!\s+assistant)|lectur\w+|instructor|tutor\w*)\b|讲课|授课|(?<!助)教(?!学助|授|育|练|室|材|务)|上课|讲师|辅导/],
+  [/\b(taught|lectured)\b(?! (me|us|myself)\b)/, /\b(taught|teach(es|ing)?(?!\s+assistant)|lectur\w+|instructor|tutor\w*)\b|讲课|授课|(?<!助)教(?!学助|授|育|练|室|材|务)|上课|讲师|辅导/],
   [/\b(founded|co-?founded)\b/, /found|establish|started|launched|creat|创|发起|成立/],
   [/\b(mentored|coached)\b/, /mentor|coach|tutor|train|带新人|带了|带过|指导|辅导|培训/],
 ];
+// Leading people: a team, interns, "N analysts".
+const PEOPLE_WORDS = "team|teams|group|staff|squad|crew|interns|analysts|engineers|developers|designers|people|members|employees|volunteers|students|reports|associates";
+const PEOPLE: [RegExp, RegExp][] = [
+  [new RegExp(`\\b(led|leading|lead|headed|heading|managed|managing|supervised|supervising|oversaw|overseeing|directed|directing|ran)\\s+(a |an |the |my |our )?([a-z0-9-]+ ){0,2}(${PEOPLE_WORDS})\\b|\\bteam of\\b`),
+    new RegExp(`\\b(led|lead|leading|headed|managed|managing|supervis\\w+|oversaw|directed|ran)\\s+(a |an |the |my |our )?([a-z0-9-]+ ){0,2}(${PEOPLE_WORDS})\\b|\\bteam of\\b|\\b(team lead|team leader|manager|supervisor|captain|president)\\b|带领|带队|团队负责人|组长|队长|主管|经理|下属|管理.{0,6}(团队|小组|人)`)],
+  [/\bsupervis(ed|ing)\b/, /supervis|主管|带领|管理/],
+  [new RegExp(`\\btrain(ed|ing)\\s+([a-z0-9-]+ ){0,3}(${PEOPLE_WORDS}|managers|users|colleagues|coworkers|hires)\\b`), /train|培训|带新人|教/],
+];
+// Audience raised: "senior leadership", "executives" for "the operations team". Plain "leadership",
+// "management" or "stakeholders" stays: "store leadership" for "3 store managers" says less, not more.
+const AUDIENCE: [RegExp, RegExp][] = [
+  [/\bsenior (leadership|management|stakeholders|leaders|executives|managers)\b|\bexecutives?\b(?! summar)|\bc-(suite|level)\b|\bvice presidents?\b|\bvps?\b|\bdirectors?\b|\bhead of\b|\bthe board\b|\bboard (of directors|members)\b|\bc[eoft]o\b/,
+    /\bsenior\b|executive|c-(suite|level)|vice president|\bvps?\b|director|head of|\bboard\b|\bc[eoft]o\b|高层|领导层|管理层|总监|副总|董事|总裁|首席|老板/],
+];
+// Technical words a fact must carry: a script is not "an automated ETL pipeline", an analysis is not "a model".
+const TECH: [RegExp, RegExp][] = [
+  [/\bpipelines?\b/, /pipeline|管线|流水线|管道/],
+  [/\b(etl|elt)\b/, /\b(etl|elt)\b|pipeline|管线|流水线/],
+  [/\bautomat(e|ed|es|ing|ion|ically)\b/, /automat|自动/],
+  [/\b(machine learning|deep learning|neural networks?)\b/, /machine learning|\bml\b|deep learning|neural|机器学习|深度学习|神经网络/],
+  [/\b(predictive|statistical|ml|ai|regression|classification|forecasting|machine learning) models?\b/, /model|模型/],
+  [/\balgorithms?\b/, /algorithm|算法/],
+  [/\bapis?\b/, /\bapi|接口/],
+  [/\breal[- ]time\b/, /real[- ]time|实时/],
+  [/\bdistributed\b/, /distributed|分布式/],
+  [/\bscalab(le|ility)\b/, /scalab|可扩展|扩展性/],
+  [/\bmicroservices?\b/, /microservice|微服务/],
+  [/\bdeploy(ed|ing|ment|s)?\b|\bin production\b|\bto production\b/, /deploy|production|上线|部署|生产/],
+  [/\bframeworks?\b|\bplatforms?\b|\binfrastructure\b/, /framework|platform|infrastructure|框架|平台|基础设施/],
+  [/\b(unit|integration|automated) tests?\b|\btest suites?\b/, /\btest|测试/],
+];
+// How often: a bullet's "daily" is the user's only when they said it ("weekly" for "each week" is the user's)
+const OFTEN: [RegExp, RegExp][] = [
+  [/\b(daily|day[- ]to[- ]day|hourly)\b/, /daily|(every|each|per|a) day|day[- ]to[- ]day|hourly|every hour|每天|每日|日常|每小时/],
+];
+// Scope raised: "every store in the chain", "company-wide". A frequency ("every week") is not scope.
+const SCOPE_NOUNS = "stores?|offices?|teams?|departments?|regions?|branches?|locations?|sites?|customers?|users?|employees?|divisions?|markets?";
+const SCOPE: [RegExp, RegExp][] = [
+  [new RegExp(`\\b(company|organi[sz]ation|org|enterprise|department|chain|firm)[- ]wide\\b|\\b(nationwide|worldwide|globally)\\b|\\b(across|throughout) (the|all|our|every) (${SCOPE_NOUNS}|company|organi[sz]ation|business|enterprise|chain|country|world|firm)\\b|\\b(the )?entire (${SCOPE_NOUNS}|company|organi[sz]ation|business|enterprise|chain|country|firm)\\b|\\b(all|every) (${SCOPE_NOUNS})\\b|\\b(the|whole) chain\\b`),
+    /wide\b|nationwide|worldwide|global|across|entire|\ball\b|\bevery (?!(day|week|month|quarter|year)\b)|chain|全公司|全部|所有|每家|每个|全国|全球|整个/],
+];
+// A number raised by a word around it: "40,000+" or "over 40,000" for the user's 40,000. "about", "~", "nearly"
+// before it say no more than the number.
+const QUALIFIED: [RegExp, RegExp][] = [
+  [/\d[\d,.]*\s?(k|m|bn|b)?\s?\+|\b(over|more than|at least|upwards of|in excess of|exceeding|north of)\s+(\$|~)?\d/, /\d\s?(k|m|b)?\s?\+|\bover\b|more than|at least|upwards of|in excess|exceed|north of|以上|超过|多于|至少|余/],
+];
+// Claims the user may well be able to make but has not: the AI asks them first (Issue.ask), and a result they confirm,
+// an estimate included, goes into their facts.
+const INDEPENDENT: [RegExp, RegExp][] = [
+  [/\b(independently|single[- ]handedly|solely|on (my|his|her|their) own|by (myself|himself|herself|themselves)|sole)\b/, /independent|single[- ]handed|solely|on (my|his|her|their) own|by (myself|himself|herself|themselves)|\balone\b|\bsole\b|独立|一个人|独自|单独|自己一个/],
+];
+const RESULTS: [RegExp, RegExp][] = [
+  [/\bsav(e|ed|es|ing|ings)\b/, /\bsav(e|ed|es|ing|ings)\b|节省|省下|省了|省去/],
+  [/\breduc(e|ed|es|ing|tion|tions)\b/, /reduc|减少|降低|缩短|减/],
+  [/\bcut(s|ting)?\b/, /\bcut|减少|降低|缩短|减/],
+  [/\bincreas(e|ed|es|ing)\b/, /increas|增加|提升|提高|增长/],
+  [/\bimprov(e|ed|es|ing|ement|ements)\b/, /improv|提升|提高|改善|改进|优化/],
+  [/\bboost(s|ed|ing)?\b/, /boost|提升|提高/],
+  // "grew" a number, "growth of": not "grow as an analyst" or "grew up"
+  [/\bgrew\b(?! up)|\bgrowth (of|in|by)\b/, /\b(grew|grow\w*)\b|增长|增加/],
+  [/\b(doubl|tripl|halv)(e|ed|es|ing)\b|\bin half\b/, /doubl|tripl|halv|in half|翻倍|一半|减半/],
+  [/\baccelerat(e|ed|es|ing)\b|\bsp(ed|eed|eeds|eeding) up\b|\b(faster|quicker)\b/, /accelerat|\bsp(ed|eed)\w* up|faster|quicker|加快|加速|更快|缩短/],
+  [/\bstreamlin(e|ed|es|ing)\b/, /streamlin|简化|精简|优化/],
+  [/\beliminat(e|ed|es|ing)\b/, /eliminat|消除|省去|去掉/],
+  [/\b(minimi[sz]|maximi[sz])(e|ed|es|ing)\b/, /minimi|maximi|最小|最大/],
+  [/\befficien(t|tly|cy|cies)\b/, /efficien|效率/],
+  [/\bmanual (work|effort|steps?|process(es)?|entry|reporting)\b|\bhours of\b/, /manual|by hand|\bhours?\b|手工|手动|人工|小时/],
+  [/\boptimi[sz](e|ed|es|ing|ation)\b/, /optimi|优化/],
+  [/\b(adopted|adoption)\b|\b(became|as) the standard\b|\bstandardi[sz]ed\b/, /adopt|standard|采用|标准|推广/],
+  [/\b(shap|inform|driv|guid|influenc|support)(ed|es|ing|e)?\s+([a-z-]+ ){0,3}(decisions?|plans?|planning|strateg(y|ies)|roadmaps?)\b|\brelied on\b/, /decision|plan|strateg|roadmap|relied|depend|决策|计划|规划|战略|依赖/],
+];
+const ASKED = [INDEPENDENT, RESULTS];
+const STRICT = [VERBS, PEOPLE, AUDIENCE, TECH, SCOPE, QUALIFIED];  // OFTEN: bullets only (answers have DEGREE_WORDS)
 const STOP = new Set(["the", "and", "for", "with", "from", "into"]);
 const wordsOf = (s: string) => (norm(s).match(/[a-z][a-z0-9+#]*/g) ?? []).filter((w) => w.length > 2 && !STOP.has(w));
 /** A word counts as backed when the text has it, or its stem ("analytics" and "analyst", "intern" and "internship"). */
@@ -450,8 +533,15 @@ function unbackedClaims(said: string, text: string, lists: [RegExp, RegExp][][])
 /** Leadership verbs and honours a written answer claims that the cited facts do not make (the same lists a resume
  *  line is checked with). */
 export function answerClaims(answer: string, citedText: string): string[] {
-  return unbackedClaims(answer, norm(citedText), [VERBS, HONOURS, HONOURS_EDU.slice(0, 2)]);
+  return unbackedClaims(answer, norm(citedText), [...STRICT, HONOURS, HONOURS_EDU.slice(0, 2), PROMOTED]);
 }
+/** What a written answer claims that the user may be able to say but has not: "independently", a result. The user
+ *  is asked before it stays. */
+export function answerAsks(answer: string, citedText: string): string[] {
+  return unbackedClaims(answer, norm(citedText), ASKED);
+}
+// a promotion in an answer ("I was promoted to full-time analyst")
+const PROMOTED: [RegExp, RegExp][] = [[/\bwas promoted\b|\bpromoted to\b|\bpromotion to\b/, /promot|升职|晋升|转正|提拔/]];
 
 const LEVELS: [string, RegExp][] = [
   ["phd", /\bph\.?\s?d\b|\bdoctor(ate|al)?\b|博士/],
@@ -549,10 +639,24 @@ function skillTidied(item: string, book: Book) {
 /** Anything the facts do not back blocks the PDF. Every bullet must cite facts that exist and hold its numbers;
  *  every employer and skill must be in the facts; and every heading line printed (title, school, degree, dates,
  *  location, project name and link, education details) must be backed by the facts it cites (M4, P1-8). */
-export function check(resume: Resume, facts: Fact[], who?: Who | null): Issue[] {
+/** Tools and skills a line names (lib/vocab.ts skillsIn), passed in so this file imports nothing. */
+export type CheckOptions = { skillsIn?: (s: string) => string[] };
+// vocabulary names that are also everyday English or a kind of work rather than a tool: a bullet may say
+// "operations team", "user interviews" or "data analysis" without claiming a tool
+const NOT_A_TOOL = new Set(["r", "go", "rust", "swift", "spring", "sketch", "notion", "confluence", "amplitude", "operations",
+  "surveys", "interviews", "data analysis", "data visualization", "statistics", "negotiation", "budgeting", "accounting",
+  "networking", "prototyping", "project management", "product management", "product strategy", "market research",
+  "competitive analysis", "customer success", "account management", "stakeholder management", "process improvement",
+  "business analysis", "social media", "copywriting", "public relations", "brand management", "lead generation",
+  "valuation", "chemistry", "supply chain", "agile", "a/b testing", "regression", "user research", "roadmapping",
+  "wireframing", "crm", "excel"]);
+
+export function check(resume: Resume, facts: Fact[], who?: Who | null, opts: CheckOptions = {}): Issue[] {
   const byId = new Map(facts.map((f) => [f.id, f]));
   const allNorm = facts.map(factText).join("\n");
   const book = skillBook(facts);
+  // the same, without what the user said of their schooling (a course name is not a skill they claimed)
+  const beyondSchool = facts.some((f) => f.kind === "education") ? skillBook(facts.filter((f) => f.kind !== "education")) : book;
   const issues: Issue[] = [];
   // Locations and links are checked for callers that pass the profile: they ran tidy() first, so anything left
   // here is a real mismatch. A caller that passes none (the base resume, lib/base.ts) has not, and a school's
@@ -562,6 +666,10 @@ export function check(resume: Resume, facts: Fact[], who?: Who | null): Issue[] 
   const add = (where: string, zh: string, en: string) => issues.push({ where, problem: {
     zh: `${zh}。如果属实，请到「我的档案」把它补进你的事实，再重新生成；如果不属实，直接重新生成即可。`,
     en: `${en}. If it is true, add it to the facts on your profile, then regenerate; if it is not, just regenerate.` } });
+  // what the user may be able to say but has not: ask them before it stays
+  const ask = (where: string, zh: string, en: string) => issues.push({ where, ask: true, problem: {
+    zh: `${zh}。请先问用户这是不是真的（结果可以给个估算，写明约数）；用户确认后把它补进事实再提交，没确认就删掉这句`,
+    en: `${en}. Ask the user whether it is true (for a result, an estimate is fine, marked as one); once they confirm, add it to their facts and submit again, otherwise drop it` } });
   const unknownIds = (where: string, ids: number[]) => {
     const unknown = ids.filter((id) => !byId.has(id));
     if (unknown.length) add(where, `引用了不存在的事实 ${unknown.join("、")}`, `Cites facts that do not exist: ${unknown.join(", ")}`);
@@ -587,8 +695,17 @@ export function check(resume: Resume, facts: Fact[], who?: Who | null): Issue[] 
     const extra = numbersClaimed(b.text).filter((n) => !known.has(n) && !/^(19|20)\d\d$/.test(n));
     if (extra.length) add(where, `数字 ${extra.join("、")} 在引用的事实里找不到`, `Numbers not in the cited facts: ${extra.join(", ")}`);
     const text = cited.map(factText).join("\n");
-    const claims = [...unbackedClaims(`${b.heading} ${b.text}`, text, [HONOURS]), ...unbackedClaims(b.text, text, [VERBS])];
+    const line = `${b.heading} ${b.text}`;
+    const claims = [...unbackedClaims(line, text, [HONOURS]), ...unbackedClaims(b.text, text, [VERBS, PEOPLE]),
+      ...unbackedClaims(line, text, [AUDIENCE, TECH, SCOPE, QUALIFIED, OFTEN])];
+    // a tool named in the line must be one the cited facts name: "Python (pandas)" for a Python script is an invention
+    if (opts.skillsIn) {
+      const have = new Set(opts.skillsIn(cited.map((f) => `${f.content.statement} ${f.content.quote ?? ""} ${f.content.en ?? ""}`).join("\n")));
+      claims.push(...opts.skillsIn(line).filter((k) => !have.has(k) && !NOT_A_TOOL.has(k.toLowerCase())));
+    }
     if (claims.length) add(where, `${quote(claims)} 在引用的事实里找不到`, `Not in the cited facts: ${quote(claims)}`);
+    const asks = unbackedClaims(line, text, ASKED);
+    if (asks.length) ask(where, `${quote(asks)} 在引用的事实里找不到`, `Not in the cited facts: ${quote(asks)}`);
   }
 
   for (const e of resume.experience) {
@@ -609,6 +726,13 @@ export function check(resume: Resume, facts: Fact[], who?: Who | null): Issue[] 
     if (dropped.length) add(where, `你说的职位是${dropped.map((w) => w.zh).join("、")}，简历上的职位名把它去掉了`, `Your facts give this role as ${dropped.map((w) => w.en).join(", ")}, and the title leaves that out`);
     const missing = p.latin ? wordsOf(e.title).filter((w) => !backed(w, p.text) && !ranks.includes(w)) : [];
     if (missing.length) add(where, `职位名里的 ${missing.join("、")} 在这段经历的事实里找不到`, `Title words not in the facts of this role: ${missing.join(", ")}`);
+    // the title as the user gave it: case, spacing and punctuation may differ, the words may not ("Analyst Intern"
+    // for "Data Analyst Intern" is a different title). A user who wants another title changes it in their facts.
+    const titleKey = (s: string | null | undefined) => norm(s).replace(/&/g, " and ").replace(/[^\p{L}\p{N}+#]+/gu, " ").trim();
+    // a title the user gave in another script is compared word by word above (through its English rendering)
+    const given0 = p.facts.filter((f) => f.kind === "experience").flatMap((f) => [f.content.role, f.content.role_orig]).filter((s): s is string => !!s && !!titleKey(s) && !NOT_LATIN.test(s));
+    if (given0.length && !ranks.length && !dropped.length && !missing.length && !given0.map(titleKey).includes(titleKey(e.title)))
+      add(where, `职位要照你给的写，你给的是「${given0[0]}」`, `Titles are printed as you gave them ("${given0[0]}"); to use another title, change it in your facts`);
     dates(where, e, p);
     if (strict && !placeBacked(e.location, allNorm)) add(where, `地点 ${e.location} 在你的事实里找不到`, `The location ${e.location} is not in your facts`);
   }
@@ -679,6 +803,10 @@ export function check(resume: Resume, facts: Fact[], who?: Who | null): Issue[] 
       else if (parts.some((s) => !book.partOk(s, outer))) levels.push(it);
       else if (book.hedged(outer) && !parts.some((s) => WEAK.test(norm(s)))) flat.push(it);
     }
+    // a skill the facts name only as a course the user took: whether to list it is the user's call
+    const courses = g.items.filter((it) => !missing.includes(it) && !levels.includes(it) && !flat.includes(it))
+      .filter((it) => { const o = skillParts(it, book).outer; return !beyondSchool.named(o) && !beyondSchool.named(o.replace(/^(microsoft|ms|google|adobe|apple|amazon)\s+/i, "")); });
+    if (courses.length) ask(g.category, `技能 ${courses.join("、")} 只在你的课程里出现过`, `Skills that appear only as courses you took: ${courses.join(", ")}`);
     if (missing.length) add(g.category, `技能 ${missing.join("、")} 在你的事实里找不到`, `Skills not in your facts: ${missing.join(", ")}`);
     if (levels.length) add(g.category, `${levels.join("、")} 的熟练程度不是你说的`, `Skill levels you did not state: ${levels.join(", ")}`);
     if (flat.length) add(g.category, `${flat.join("、")} 你说的是「会一点」，简历上要写明程度，或者不写`, `You called these basic, so the resume must say so or leave them out: ${flat.join(", ")}`);

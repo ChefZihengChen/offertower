@@ -135,7 +135,8 @@ export type Resume = {
   // papers, posters and patents, one citation a line; only when the facts have any (resumes before 12/11 have none)
   publications?: { text: string; fact_ids: number[] }[];
 };
-export type Issue = { where: string; problem: { zh: string; en: string } };
+/** ask: the line may be true but the facts do not say it; the user is asked (and adds it as a fact) before it stays. */
+export type Issue = { where: string; problem: { zh: string; en: string }; ask?: true };
 export type Answer = { key: string; label: { zh: string; en: string }; value: string; note?: { zh: string; en: string } };
 
 /** Today's application quota. limit: places a day; used: how many are taken; left: what the user can still want now

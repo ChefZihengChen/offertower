@@ -10,7 +10,7 @@ import { FUNCTION, PLACES, SEEKING, VISA } from "./labels";
 import { saveSourcedFacts, type NewFact } from "./onboard";
 import { fitOnePage, fitsOnePage } from "./pdf";
 import { MAX_FACTS, missingRequired } from "./required";
-import { answerClaims, check, needsEnglish, numbersClaimed, numbersIn, numbersSaid, RESUME_RULES, RESUME_SCHEMA, tidy } from "./resume";
+import { answerAsks, answerClaims, check, needsEnglish, numbersClaimed, numbersIn, numbersSaid, RESUME_RULES, RESUME_SCHEMA, tidy } from "./resume";
 import type { Answer, Fact, Issue, Resume } from "./types";
 import { skillsIn } from "./vocab";
 
@@ -269,7 +269,7 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
   const eng = withEnglish(await getFacts(userId), body.english);
   const facts = eng.facts;
   let resume = tidy(body.resume as Resume, facts, p);
-  const issues: Issue[] = [...eng.issues, ...check(resume, facts, p)];
+  const issues: Issue[] = [...eng.issues, ...check(resume, facts, p, { skillsIn })];
   const header = p?.resume_header ?? {};
   if (!issues.length && !(await fitsOnePage(resume, header))) {
     resume = await fitOnePage(resume, header);
@@ -301,7 +301,7 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
     const text = typeof a?.answer === "string" ? a.answer.trim().slice(0, 2000) : "";
     const ids = Array.isArray(a?.fact_ids) ? a.fact_ids.filter((n): n is number => Number.isInteger(n)) : [];
     if (!text) continue;
-    const problem = answerProblem(text, ids, facts, { numbersIn: numbersClaimed, skillsIn, claims: answerClaims }, around);
+    const problem = answerProblem(text, ids, facts, { numbersIn: numbersClaimed, skillsIn, claims: answerClaims, asks: answerAsks }, around);
     if (problem) issues.push({ where: key, problem });
     short[key] = text;
   }

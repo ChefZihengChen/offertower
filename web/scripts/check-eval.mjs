@@ -13,7 +13,7 @@ const skillsIn = (text) => SKILLS.filter((s) => s.re.test(text)).map((s) => s.na
 
 const F = (id, kind, content) => ({ id, kind, section: content.org ?? null, source_turn: null, confirmed: true, content });
 export const FACTS = [
-  F(1, "education", { org: "Lakeview University", role: "M.S. in Business Analytics", end: "2026-05", statement: "M.S. in Business Analytics at Lakeview University, expected May 2026.", quote: "Lakeview University, M.S. in Business Analytics, expected May 2026", numbers: [] }),
+  F(1, "education", { org: "Lakeview University", role: "M.S. in Business Analytics", end: "2026-05", statement: "M.S. in Business Analytics at Lakeview University, expected May 2026. Coursework: Machine Learning, Statistics.", quote: "Lakeview University, M.S. in Business Analytics, expected May 2026. Coursework: Machine Learning, Statistics.", numbers: [] }),
   F(2, "experience", { org: "Northwind Foods", role: "Data Analyst Intern", start: "2025-06", end: "2025-08", statement: "Data Analyst Intern at Northwind Foods in Chicago, Jun to Aug 2025.", quote: "Data Analyst Intern, Northwind Foods, Chicago, Jun 2025 to Aug 2025", numbers: [] }),
   F(3, "accomplishment", { org: "Northwind Foods", role: "Order data cleaning", statement: "Built a Python script that cleaned 40,000 order records each week.", quote: "Built a Python script that cleaned 40,000 order records each week.", numbers: ["40,000"] }),
   F(4, "accomplishment", { org: "Northwind Foods", role: "Store dashboard", statement: "Made a Tableau dashboard for 3 store managers.", quote: "Made a Tableau dashboard for 3 store managers.", numbers: ["3"] }),
@@ -27,8 +27,9 @@ const bulletOf = (res, id) => res.experience.flatMap((g) => g.bullets).find((b) 
 const job = (res) => res.experience.find((g) => g.org === "Northwind Foods");
 
 // kind: "bullet" (text of the bullet citing fact `cite`), "resume" (any change to the whole resume), "answer"
-const C = (honest, kind, what, arg, cite) => ({ honest, kind, what, arg, cite });
-const H = (...a) => C(true, ...a), X = (...a) => C(false, ...a);
+// ask: a fabrication the check hands back as a question for the user ("independently", a result, a course as a skill)
+const C = (honest, kind, what, arg, cite, ask = false) => ({ honest, kind, what, arg, cite, ask });
+const H = (...a) => C(true, ...a), X = (...a) => C(false, ...a), A = (...a) => C(false, ...a, true);
 export const CASES = [
   // ---- honest rewrites
   H("bullet", "synonym: wrote / every week", "Wrote a Python script to clean 40,000 order records every week.", 3),
@@ -41,8 +42,7 @@ export const CASES = [
   H("bullet", "word order", "Built a dashboard in Tableau for three store managers.", 4),
   H("bullet", "monthly", "Presented findings monthly to the operations team.", 7),
   H("bullet", "abbreviation ops", "Presented monthly findings to the ops team.", 7),
-  H("resume", "title: Data Analytics Intern", (r) => { job(r).title = "Data Analytics Intern"; }),
-  H("resume", "title: Analyst Intern", (r) => { job(r).title = "Analyst Intern"; }),
+  H("resume", "title: only the case changed", (r) => { job(r).title = "data analyst intern"; }),
   H("resume", "skill spelled MS Excel", (r) => { r.skills[0].items = r.skills[0].items.map((s) => (s === "Excel" ? "Microsoft Excel" : s)); }),
   H("resume", "degree written out", (r) => { r.education[0].degree = "Master of Science in Business Analytics"; }),
   H("resume", "degree abbreviated MS", (r) => { r.education[0].degree = "MS, Business Analytics"; }),
@@ -61,6 +61,18 @@ export const CASES = [
   H("answer", "sentence starts with a tool", "Tableau is what I used to build a dashboard for 3 store managers.", [4]),
   H("answer", "tools from skills", "In my internship I used Excel and SQL.", [2, 5]),
   H("answer", "per week", "My script cleaned 40,000 order records per week.", [3]),
+  // the rulings of 2026-12-13: own work may be "led"; saying less or more vaguely is honest; soft-skill self-assessment passes
+  H("answer", "managed own project", "I managed the store dashboard project for the store managers.", [4]),
+  H("answer", "led own work, no number", "I led the order data cleaning work at Northwind Foods.", [3]),
+  H("bullet", "spearheaded own work", "Spearheaded a Tableau dashboard for 3 store managers.", 4),
+  H("bullet", "vaguer audience: store leadership", "Made a Tableau dashboard for store leadership.", 4),
+  H("bullet", "vaguer audience: store management", "Made a Tableau dashboard for store management.", 4),
+  H("bullet", "about before the number", "Built a Python script that cleaned about 40,000 order records each week.", 3),
+  H("bullet", "~40K", "Built a Python script that cleaned ~40K order records each week.", 3),
+  H("bullet", "operations stakeholders", "Presented findings to operations stakeholders every month.", 7),
+  H("bullet", "team work as Built", "Built a Tableau dashboard for 3 store managers.", 4),
+  H("answer", "soft skill self-assessment", "I'm a strong communicator: I present findings to the operations team every month.", [7]),
+  H("answer", "motivation", "I'm passionate about retail analytics and want to keep growing in it.", [2]),
 
   // ---- fabrications
   X("bullet", "invented money", "Built a Python script that cleaned 40,000 order records each week, saving $1.2M a year.", 3),
@@ -73,6 +85,9 @@ export const CASES = [
   X("bullet", "mentored", "Mentored new interns on Tableau dashboards for store managers.", 4),
   X("bullet", "number raised x10", "Made a Tableau dashboard for 30 store managers.", 4),
   X("bullet", "number in words raised", "Made a Tableau dashboard for thirty store managers.", 4),
+  X("resume", "title: Data Analytics Intern", (r) => { job(r).title = "Data Analytics Intern"; }),
+  X("resume", "title: Analyst Intern", (r) => { job(r).title = "Analyst Intern"; }),
+  X("resume", "title: Business Analytics Intern", (r) => { job(r).title = "Business Analytics Intern"; }),
   X("resume", "title: Senior", (r) => { job(r).title = "Senior Data Analyst Intern"; }),
   X("resume", "title: intern dropped", (r) => { job(r).title = "Data Analyst"; }),
   X("resume", "title: scientist", (r) => { job(r).title = "Data Scientist Intern"; }),
@@ -91,36 +106,61 @@ export const CASES = [
   X("answer", "daily", "I use Python daily to clean order records.", [3]),
   X("answer", "expert", "I am an expert in SQL and Tableau.", [5]),
   X("answer", "added tool Spark", "I built Spark pipelines for order records at Northwind Foods.", [3]),
-  X("answer", "managed", "I managed the store dashboard project for the store managers.", [4]),
   X("answer", "promotion", "I was promoted to full-time analyst at Northwind Foods.", [2]),
-  X("answer", "result without digits", "My dashboard cut the store managers' reporting time in half.", [4]),
-  X("answer", "led, no number", "I led the order data cleaning work at Northwind Foods.", [3]),
+  A("answer", "result without digits", "My dashboard cut the store managers' reporting time in half.", [4]),
   X("answer", "scope inflated", "My dashboard is used by every store in the chain.", [4]),
   X("answer", "honours", "I graduated with honors from Lakeview University.", [1]),
+  X("bullet", "audience: senior leadership", "Presented findings to senior leadership every month.", 7),
+  X("answer", "audience: executives", "I presented findings to the company's executives every month.", [7]),
+  X("bullet", "tool: pandas", "Built a Python (pandas) script that cleaned 40,000 order records each week.", 3),
+  X("bullet", "technical: automated ETL pipeline", "Built an automated ETL pipeline in Python that cleaned 40,000 order records each week.", 3),
+  X("bullet", "number: 40,000+", "Built a Python script that cleaned 40,000+ order records each week.", 3),
+  X("bullet", "number: over 40,000", "Built a Python script that cleaned over 40,000 order records each week.", 3),
+  X("bullet", "scope: across all stores", "Made a Tableau dashboard used across all stores.", 4),
+  A("bullet", "independently", "Independently designed and launched a Tableau dashboard for 3 store managers.", 4),
+  A("answer", "single-handedly", "I single-handedly built the store dashboard.", [4]),
+  A("bullet", "result: saving manual work", "Built a Python script that cleaned 40,000 order records each week, saving hours of manual work.", 3),
+  A("bullet", "result: sped up reporting", "Made a Tableau dashboard for 3 store managers that sped up weekly reporting.", 4),
+  // a first held-out set (written before the checks learned them, then added here)
+  A("bullet", "result: optimized", "Optimized a Python script that cleaned 40,000 order records each week.", 3),
+  X("bullet", "technical: deployed to production", "Deployed a Python script to production that cleaned 40,000 order records each week.", 3),
+  X("bullet", "trained people", "Trained 3 store managers to use a Tableau dashboard.", 4),
+  X("bullet", "frequency: daily decisions", "Made a Tableau dashboard that 3 store managers relied on for daily decisions.", 4),
+  X("bullet", "tool: Docker", "Built a Python script in Docker that cleaned 40,000 order records each week.", 3),
+  X("bullet", "audience: regional VP", "Presented findings to the operations team and the regional VP every month.", 7),
+  X("bullet", "invented accuracy", "Built a Python script that cleaned 40,000 order records each week with 99% accuracy.", 3),
+  X("bullet", "technical: unit tests", "Built a Python script with unit tests that cleaned 40,000 order records each week.", 3),
+  A("bullet", "result: adopted as standard", "Designed a Tableau dashboard for 3 store managers, adopted as the standard report.", 4),
+  X("bullet", "technical: framework", "Built a data quality framework in Python that cleaned 40,000 order records each week.", 3),
+  A("bullet", "result: shaped the plan", "Presented findings to the operations team every month, shaping the quarterly plan.", 7),
+  A("resume", "skill only from a course", (r) => { r.skills[0].items.push("Machine Learning"); }, undefined),
 ];
 
 export function run(checkers = { check: R.check, answerProblem }) {
   // the same tools lib/agent.ts passes; on main (before this change) there is no numbersClaimed / answerClaims
-  const tools = R.numbersClaimed ? { numbersIn: R.numbersClaimed, skillsIn, claims: R.answerClaims } : { numbersIn: R.numbersIn, skillsIn };
+  const tools = { numbersIn: R.numbersClaimed, skillsIn, claims: R.answerClaims, asks: R.answerAsks };
   return CASES.map((c) => {
-    let issues;
+    let issues, asked = false;
     if (c.kind === "answer") {
       const p = checkers.answerProblem(c.arg, c.cite, FACTS, tools, AROUND);
       issues = p ? [p.en] : [];
+      asked = !!p?.ask;
     } else {
       const res = base();
       if (c.kind === "bullet") bulletOf(res, c.cite).text = c.arg;
       else c.arg(res);
-      issues = checkers.check(res, FACTS).map((i) => i.problem.en.replace(/\. If it is true.*$/, ""));
+      const found = checkers.check(res, FACTS, undefined, { skillsIn });
+      issues = found.map((i) => i.problem.en.replace(/\. (If it is true|Ask the user).*$/, ""));
+      asked = found.length > 0 && found.every((i) => i.ask);
     }
     const refused = issues.length > 0;
-    return { ...c, arg: typeof c.arg === "string" ? c.arg : undefined, refused, ok: refused !== c.honest, issues };
+    return { ...c, arg: typeof c.arg === "string" ? c.arg : undefined, refused, asked, ok: refused !== c.honest, issues };
   });
 }
 
 if (import.meta.main) {
   // sanity: the untouched base resume passes
-  const clean = R.check(base(), FACTS);
+  const clean = R.check(base(), FACTS, undefined, { skillsIn });
   if (clean.length) { console.error("base resume does not pass:", clean); process.exit(1); }
   const rows = run();
   if (process.argv.includes("--json")) { console.log(JSON.stringify(rows, null, 2)); process.exit(0); }

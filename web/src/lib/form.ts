@@ -528,12 +528,14 @@ export function applyModel(qs: Question[], answers: { id: string; answer: string
 // in Adobe Illustrator", "using Seurat, Scanpy and scikit-learn", numbers no fact holds). One that fails is not
 // offered as an answer: the question goes to the user, with the draft shown for them to correct.
 
-export type Draft = { id: string; answer: string; fact_ids: number[]; problem?: { zh: string; en: string } };
+export type Draft = { id: string; answer: string; fact_ids: number[]; problem?: { zh: string; en: string; ask?: true } };
 /** Helpers the check borrows (lib/resume.ts numbersIn, lib/vocab.ts skillsIn), passed in so this file imports
  *  nothing. english: the English rendering of a fact written in Chinese, when lib/resume.ts offers one. */
 export type CheckTools = { numbersIn: (s: string) => string[]; skillsIn?: (s: string) => string[]; english?: (f: CheckFact) => string;
   /** leadership verbs and honours the answer claims that the cited text does not (lib/resume.ts answerClaims) */
-  claims?: (answer: string, citedText: string) => string[] };
+  claims?: (answer: string, citedText: string) => string[];
+  /** what the user may be able to say but has not, "independently" or a result (lib/resume.ts answerAsks): asked */
+  asks?: (answer: string, citedText: string) => string[] };
 type CheckFact = FactLike & { id: number };
 
 /** A stray closing mark the model sometimes leaves after the last sentence (QA P2: answers ending in "}" or "»"). */
@@ -568,7 +570,7 @@ function factWords(f: CheckFact, tools: CheckTools) {
 
 /** What one written answer says that its facts do not, in the resume check's own words; null when it holds.
  *  around: text the answer may also draw names from (the question, the company, the job title, the user's header). */
-export function answerProblem(answer: string, factIds: number[], facts: CheckFact[], tools: CheckTools, around = ""): { zh: string; en: string } | null {
+export function answerProblem(answer: string, factIds: number[], facts: CheckFact[], tools: CheckTools, around = ""): { zh: string; en: string; ask?: true } | null {
   const byId = new Map(facts.map((f) => [f.id, f]));
   const unknown = factIds.filter((id) => !byId.has(id));
   if (unknown.length) return { zh: `引用了不存在的事实 ${unknown.join("、")}`, en: `Cites facts that do not exist: ${unknown.join(", ")}` };
@@ -598,6 +600,9 @@ export function answerProblem(answer: string, factIds: number[], facts: CheckFac
   if (strong.length) return { zh: `「${strong.join("」「")}」这样的说法在引用的事实里找不到`, en: `The cited facts do not say: ${strong.join(", ")}` };
   const claims = tools.claims?.(answer, citedText) ?? [];
   if (claims.length) return { zh: `「${claims.join("」「")}」在引用的事实里找不到`, en: `The cited facts do not say: ${claims.join(", ")}` };
+  const asks = tools.asks?.(answer, citedText) ?? [];
+  if (asks.length) return { ask: true, zh: `「${asks.join("」「")}」在引用的事实里找不到。请先问用户这是不是真的（结果可以给个估算），确认后补进事实`,
+    en: `The cited facts do not say: ${asks.join(", ")}. Ask the user whether it is true (an estimate is fine for a result) and add it to their facts once they confirm` };
   return null;
 }
 
