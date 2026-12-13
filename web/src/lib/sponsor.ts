@@ -7,9 +7,17 @@ import type { SponsorDetail } from "./types";
 
 const STRONG = 10;
 const SUFFIX = /\b(incorporated|inc|llc|l l c|corp|corporation|co|company|ltd|limited|lp|llp|pllc|plc|pc|pa|na|n a|usa|us|u s|america|americas|holdings?|group|the|opco|international|intl)\b/g;
-const NO_SPONSOR = /(not|unable to|cannot|can't|won't|will not|do not|does not|are not able to)\s+(?:be able to\s+)?(?:provide|offer|sponsor|support)[^.]{0,60}(sponsor|visa)|without (?:the need for )?(?:current or future )?(?:visa )?sponsorship|\bno (?:work )?(?:visa )?(?:or work permit )?sponsorship|not eligible for (?:visa )?sponsorship|sponsorship (?:is )?not (?:available|offered|provided)/i;
+const NO_SPONSOR = /(not|unable to|cannot|can't|won't|will not|do not|does not|are not able to)\s+(?:be able to\s+)?(?:provide|offer|sponsor|support)[^.]{0,60}(sponsor|visa)|without (?:\w+ ){0,5}?sponsorship|\b(?:not|unable to|cannot|can't|won't|don't|doesn't)\s+(?:be able to\s+)?sponsor\b|\bno (?:work )?(?:visa )?(?:or work permit )?sponsorship|not eligible for (?:visa )?sponsorship|sponsorship (?:is )?not (?:available|offered|provided)/i;
 const YES_SPONSOR = /(?:will|can|able to|happy to|do|does|may)\s+(?:consider\s+)?(?:provide\s+|offer\s+)?sponsor(?:ship)?\b|visa sponsorship (?:is )?(?:available|offered|provided)|sponsorship available|we sponsor|open to sponsoring|h-?1b sponsorship (?:is )?(?:available|provided)|\boffers? (?:h-?1b |visa )?sponsorship/i;
-const CITIZEN = /(?:must|required to) be (?:a )?(?:u\.?s\.? citizen|united states citizen)|us citizenship (?:is )?required|u\.s\. citizenship (?:is )?required|requires? (?:an? )?(?:active )?(?:secret|top secret|ts\/sci)|active (?:secret|top secret|ts\/sci) (?:security )?clearance|security clearance (?:is )?required|(?:must|required to) be (?:a )?u\.?s\.? person/i;
+const CLEAR = String.raw`(?:an? )?(?:active )?(?:u\.?s\.? )?(?:government |federal |dod )?(?:security|secret|top secret|ts\/sci)(?: security)? clearance`;
+const CITIZEN = new RegExp(String.raw`(?:must|required to) be (?:a )?(?:u\.?s\.? citizen|united states citizen)|us citizenship (?:is )?required|u\.s\. citizenship (?:is )?required|requires? (?:an? )?(?:active )?(?:secret|top secret|ts\/sci)|active (?:secret|top secret|ts\/sci) (?:security )?clearance|security clearance (?:is )?required|(?:must|required to) be (?:a )?u\.?s\.? person|` +
+  String.raw`(?:must|required to) (?:be|hold) (?:a )?(?:u\.?s\.? )?(?:lawful )?(?:permanent resident|green card)|(?:u\.?s\.? citizens?|green card holders?|(?:lawful )?permanent residents?)(?:,? (?:and|or) (?:u\.?s\.? )?(?:citizens?|green card holders?|(?:lawful )?permanent residents?))* only|` +
+  String.raw`(?:ability|able|eligib\w*) (?:to|for) (?:obtain|get|receive|hold)(?: and maintain)? ` + CLEAR, "i");
+// the same sentences as pipeline/sponsor.py (cases in pipeline/test_sponsor_cases.json, tested on both sides)
+const NEEDS_SPONSOR = /requir\w*\s+(?:\w+\s+){0,3}?sponsorship/gi;
+const REFUSAL = /\bnot\b|n't|\bunable\b|\bineligible\b|\bcannot\b|\bno\b/i;
+const OPT_WORD = /\b(?:STEM[- ])?OPT\b(?![- ]?(?:in|out)\b)|\bCPT\b|\bF-?1\b(?= (?:visa|student|status|holder))/g;
+const OPT_YES = /welcome|encourage|eligible|accept|consider|open to|can apply|may apply|support|sponsor/i;
 
 export function normName(name: string) {
   let n = (name || "").toLowerCase().replace(/&/g, " and ");
@@ -25,17 +33,24 @@ function sentence(text: string, start: number, end: number) {
 }
 
 export function jdSignals(text: string) {
-  const out = { citizens_only: false, stance: "not_mentioned", quote: null as string | null };
+  text = text || "";
+  const out = { citizens_only: false, stance: "not_mentioned", quote: null as string | null, opt: false, opt_quote: null as string | null };
+  const at = (m: RegExpExecArray) => sentence(text, m.index, m.index + m[0].length);
   let m = CITIZEN.exec(text);
-  if (m) { out.citizens_only = true; out.quote = sentence(text, m.index, m.index + m[0].length); }
-  m = NO_SPONSOR.exec(text);
-  if (m) { out.stance = "will_not_sponsor"; out.quote ??= sentence(text, m.index, m.index + m[0].length); }
+  if (m) { out.citizens_only = true; out.quote = at(m); }
+  const refused = [...text.matchAll(NEEDS_SPONSOR)].find((x) => REFUSAL.test(at(x as RegExpExecArray))) as RegExpExecArray | undefined;
+  m = NO_SPONSOR.exec(text) ?? refused ?? null;
+  if (m) { out.stance = "will_not_sponsor"; out.quote ??= at(m); }
   else {
     m = YES_SPONSOR.exec(text);
     if (m) {
-      const s = sentence(text, m.index, m.index + m[0].length);
+      const s = at(m);
       if (!/\bnot\b|n't|unable|\bno\b|\bnor\b/i.test(s)) { out.stance = "sponsors"; out.quote ??= s; }
     }
+  }
+  for (const x of text.matchAll(OPT_WORD)) {
+    const s = at(x as RegExpExecArray);
+    if (OPT_YES.test(s) && !REFUSAL.test(s)) { out.opt = true; out.opt_quote = s; break; }
   }
   return out;
 }
@@ -57,6 +72,7 @@ export async function sponsorFor(company: string, jdText: string): Promise<{ sta
   const sig = jdSignals(jdText);
   const e = await findEmployer(company);
   const detail: SponsorDetail = { jd_quote: sig.quote, jd_read_by: "rules", match: e?.method ?? "none" };
+  if (sig.opt) Object.assign(detail, { opt: true, opt_quote: sig.opt_quote });
   let recentApprovals = 0, lastYear: number | null = e?.last_lca_year ?? null;
   if (e) {
     const years = Object.keys(e.approvals_by_year ?? {}).map(Number).sort((a, b) => b - a);

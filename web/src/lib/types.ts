@@ -63,6 +63,8 @@ export type SponsorDetail = {
   jd_quote?: string | null;
   export_license?: boolean;           // some nationalities may need an export license (EAR); a caution, not a filter
   export_quote?: string | null;
+  opt?: boolean;                      // the posting says students on OPT or CPT are welcome (read by rules)
+  opt_quote?: string | null;
   jd_read_by?: "claude" | "rules";
   match?: string;
   employer?: string;

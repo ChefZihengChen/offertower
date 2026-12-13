@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { q } from "@/lib/db";
 import { getT } from "@/lib/locale";
 import { daysAgo, EMPLOYMENT, FUNCTION, lab, pay, PLACES, SENIORITY, SPONSOR, SPONSOR_ORDER } from "@/lib/labels";
-import { IN_US_SQL, JOB_COLS_J, searchGroupSql, SPONSOR_KEY_SQL, STARTER_SQL, type MatchJob } from "@/lib/match";
+import { CITIZENS_SQL, IN_US_SQL, JOB_COLS_J, searchGroupSql, SPONSOR_KEY_SQL, STARTER_SQL, type MatchJob } from "@/lib/match";
 import { quotaOf } from "@/lib/quota";
 import { searchPlan } from "@/lib/vocab";
 import { SponsorTag } from "./SponsorTag";
@@ -36,6 +36,8 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
     else if (place && place !== "anywhere") add("j.states && array[$?]::text[]", place);
     // the status as shown (lib/match.ts SPONSOR_KEY_SQL): a job needing a clearance counts as citizens-only here too
     if (sponsor === "ok") where.push(`coalesce(${SPONSOR_KEY_SQL}, '') not in ('jd_no', 'citizens_only')`);
+    // the posting says OPT/CPT students are welcome (sponsor_detail.opt, read by rules), on a job not closed to them
+    else if (sponsor === "opt") where.push(`coalesce((j.sponsor_detail->>'opt')::boolean, false) and not ${CITIZENS_SQL}`);
     else if (sponsor) add(`${SPONSOR_KEY_SQL} = $?`, sponsor);
     if (fn) add("j.function = $?", fn);
     // The same level rules as the daily feed (lib/match.ts STARTER_SQL): not mid or senior by label or by title, and
@@ -63,6 +65,7 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
         <select name="sponsor" defaultValue={sponsor} className={sel}>
           <option value="">{t("担保不限", "Any sponsorship")}</option>
           <option value="ok">{t("排除不担保和限公民", "Exclude no-sponsor and citizens-only")}</option>
+          <option value="opt">{t("JD 写明欢迎 OPT/CPT", "Posting welcomes OPT/CPT")}</option>
           {SPONSOR_ORDER.map((k) => <option key={k} value={k}>{SPONSOR[k][locale]}</option>)}
         </select>
         <select name="fn" defaultValue={fn} className={sel}>

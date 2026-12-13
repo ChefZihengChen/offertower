@@ -121,6 +121,20 @@ def test_rules_keep_leaves_out_jobs_abroad():
         assert build.keep({"parsed": None, "title": title, "board_location": loc}), (title, loc)
 
 
+def test_jd_sponsorship_sentences():
+    """The rules' reading of work-authorization sentences (the web app reads pasted jobs with the same cases:
+    web/scripts/sponsor-rules.test.mjs)."""
+    import json
+    for c in json.loads((Path(__file__).parent / "test_sponsor_cases.json").read_text(encoding="utf-8")):
+        got = sponsor.jd_signals(c["text"])
+        assert got["citizens_only"] == c.get("citizens", False), (c, got)
+        if "stance" in c:
+            assert got["stance"] == c["stance"], (c, got)
+        assert got["opt"] == c.get("opt", False), (c, got)
+    st, detail = sponsor.status_for(None, sponsor.jd_signals("OPT candidates welcome."), None, "none", {})
+    assert detail.get("opt") and detail.get("opt_quote") == "OPT candidates welcome."
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
