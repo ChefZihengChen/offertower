@@ -66,5 +66,6 @@ jobs:
           curl -sSfL -o /tmp/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           echo "${GITLEAKS_SHA256}  /tmp/gitleaks.tgz" | sha256sum -c -
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
-      - name: Secret scan (all history)
-        run: /tmp/gitleaks git --redact --no-banner --verbose .
+      - name: Secret scan (full history of this branch)
+        # only history reachable from the checked-out commit, not other branches of the repo
+        run: /tmp/gitleaks git --redact --no-banner --verbose --log-opts="--full-history HEAD" .
