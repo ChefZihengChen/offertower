@@ -359,6 +359,16 @@ def test_a_board_name_cannot_change_the_address():
                 continue
             raise AssertionError(f"{ats} accepted {bad!r}")
 
+
+def test_a_workday_board_name_is_not_refused_by_the_one_segment_rule():
+    # Workday boards are tenant/wdN/site (pipeline/README.md); their own pattern checks them where they are read
+    try:
+        boards.fetch("workday", "acme/wd5/AcmeCareers")
+    except ValueError as e:
+        assert "bad board name" not in str(e), e
+    except Exception:
+        pass
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
