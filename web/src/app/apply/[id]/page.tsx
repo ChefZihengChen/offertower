@@ -98,8 +98,8 @@ export default async function ApplyDetail({ params }: PageProps<"/apply/[id]">) 
             )}
             {pack.mode === "no_ai" && (
               <HandToAi locale={locale} cardId={id} taskId={openTask?.id ?? null}
-                why={t("这份简历还没有按岗位改写，只是把你的事实原句排进了版式。让你自己的 AI 按这个岗位的 JD 改写，并写好申请表上的文字题。",
-                       "This resume is your facts as written, laid out, not tailored to the posting yet. Let your own AI tailor it to this job and write the form's written answers.")} />
+                why={t("这份简历还没有按岗位改写：有底稿简历时用的是底稿，还没有底稿时只是把你的事实原句排进了版式。让你自己的 AI 按这个岗位的 JD 改写，并写好申请表上的文字题。",
+                       "This resume is not tailored to the posting yet: it is your base resume, or your facts as written when there is no base resume. Let your own AI tailor it to this job and write the form's written answers.")} />
             )}
             {pack.mode === "agent" && (
               <p className="mb-3 rounded-md bg-emerald-50 p-3 text-sm text-emerald-900">{t("这份由你的 AI 按岗位定制，已按你的事实检查通过。", "Tailored to this job by your AI, and checked against your facts.")}</p>
