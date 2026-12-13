@@ -9,7 +9,7 @@ import { applyDrafts, askList, checkDrafts, classify, countryIn, eduOf, knownOf,
   type Ctx, type Draft, type Form, type Known, type Pay, type Question } from "@/lib/form";
 import { DEGREE } from "@/lib/labels";
 import { rangeText } from "./prep-text";
-import { factList, numbersIn } from "@/lib/resume";
+import { answerClaims, factList, numbersClaimed } from "@/lib/resume";
 import { fenced, makePack } from "@/lib/tailor";
 import type { Answer, CustomJob, Fact, Profile } from "@/lib/types";
 import { skillsIn } from "@/lib/vocab";
@@ -161,7 +161,7 @@ export async function draftAnswers(userId: string, cardId: number, stored?: Form
     }).then((r) => ({ ok: true as const, r }), (e: unknown) => ({ ok: false as const, e }))));
     const answers = got.flatMap((g) => (g.ok ? g.r.data.answers ?? [] : []));
     const cost = got.reduce((n, g) => n + (g.ok ? g.r.cost : 0), 0);
-    const drafts = checkDrafts(qs, answers, x.facts, { numbersIn, skillsIn }, x.around);
+    const drafts = checkDrafts(qs, answers, x.facts, { numbersIn: numbersClaimed, skillsIn, claims: answerClaims }, x.around);
     const bad = got.find((g) => !g.ok);
     if (bad && !bad.ok) console.error("form answers failed", cardId, bad.e);
     // what the calls that did answer wrote is kept; the questions of a failed call go to the user, with the reason
@@ -248,7 +248,7 @@ export async function openQuestions(userId: string, cardId: number, stored: Form
 export async function agentDrafts(userId: string, cardId: number, stored: Form | null, answers: { id: string; answer: string; fact_ids?: number[] }[], save: boolean) {
   const x = stored ? await inputs(userId, cardId) : null;
   if (!stored || !x) return [] as Draft[];
-  const drafts = checkDrafts(classify(stored.questions.map(rawOf), x.known, x.ctx), answers, x.facts, { numbersIn, skillsIn }, x.around);
+  const drafts = checkDrafts(classify(stored.questions.map(rawOf), x.known, x.ctx), answers, x.facts, { numbersIn: numbersClaimed, skillsIn, claims: answerClaims }, x.around);
   if (save && !drafts.some((d) => d.problem)) {
     await q(`insert into form_drafts (card_id, user_id, state, answers, error, started_at, done_at)
              values ($1, $2, 'done', $3::jsonb, null, now(), now())
