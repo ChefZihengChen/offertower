@@ -35,3 +35,11 @@ test("the search filter for OPT/CPT finds the same jobs", async () => {
   const r = await pg.query(`select k from j where coalesce((j.sponsor_detail->>'opt')::boolean, false) and not ${M.CITIZENS_SQL} order by k`);
   assert.deepEqual(r.rows.map((x) => x.k), ["a"]);
 });
+
+test("recent approvals count the data's two latest years, as the pipeline does, not the employer's own", () => {
+  const stopped = { "2021": { initial_approval: 25, continuing_approval: 10 } };
+  assert.equal(S.recentApprovalsOf(stopped, 2023), 0, "approvals only in FY2021 are not recent when the data runs to FY2023");
+  const steady = { "2021": { initial_approval: 1 }, "2022": { initial_approval: 4 }, "2023": { initial_approval: 3, continuing_approval: 5 } };
+  assert.equal(S.recentApprovalsOf(steady, 2023), 12);
+  assert.equal(S.recentApprovalsOf(steady, null), 0);
+});

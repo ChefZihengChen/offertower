@@ -73,6 +73,28 @@ export async function findEmployer(company: string): Promise<Emp | null> {
     ?? (await one<Emp>(`select ${cols}, 'similar' as method from employers e where similarity(e.display_name, $1) > 0.6 order by similarity(e.display_name, $1) desc limit 1`, [company]));
 }
 
+/** H-1B approvals in the two latest fiscal years of the whole data set (pipeline/sponsor.py RECENT_YEARS: "the
+ *  latest two fiscal years present in each source"), not the employer's own two latest years: a company whose last
+ *  approvals were years ago has none recent. */
+export function recentApprovalsOf(approvals: Record<string, { initial_approval?: number; continuing_approval?: number }> | null | undefined, latestYear: number | null) {
+  if (!approvals || !latestYear) return 0;
+  let n = 0;
+  for (const y of [latestYear, latestYear - 1]) {
+    const r = approvals[String(y)];
+    if (r) n += (r.initial_approval ?? 0) + (r.continuing_approval ?? 0);
+  }
+  return n;
+}
+
+let latestApprovalYear: number | null = null;
+/** The latest fiscal year in the USCIS approvals of all employers. Kept once found; an empty table (no import yet)
+ *  is asked again next time, so a paste before the first import does not leave every later one at "older". */
+async function latestYearOfData() {
+  latestApprovalYear ??= (await one<{ y: number | null }>(
+    "select max(k::int) as y from employers, jsonb_object_keys(approvals_by_year) k where k ~ '^[0-9]{4}$'"))?.y ?? null;
+  return latestApprovalYear;
+}
+
 export async function sponsorFor(company: string, jdText: string): Promise<{ status: string; detail: SponsorDetail }> {
   const sig = jdSignals(jdText);
   const e = await findEmployer(company);
@@ -81,10 +103,7 @@ export async function sponsorFor(company: string, jdText: string): Promise<{ sta
   let recentApprovals = 0, lastYear: number | null = e?.last_lca_year ?? null;
   if (e) {
     const years = Object.keys(e.approvals_by_year ?? {}).map(Number).sort((a, b) => b - a);
-    for (const y of years.slice(0, 2)) {
-      const r = e.approvals_by_year![String(y)];
-      recentApprovals += (r.initial_approval ?? 0) + (r.continuing_approval ?? 0);
-    }
+    recentApprovals = recentApprovalsOf(e.approvals_by_year, await latestYearOfData());
     lastYear = Math.max(lastYear ?? 0, years[0] ?? 0) || null;
     Object.assign(detail, { employer: e.display_name, approvals_by_year: e.approvals_by_year, lca_by_year: e.lca_by_year, last_year: lastYear,
       sources: e.sources, recent_approvals: recentApprovals, recent_lca: e.lca_recent });
