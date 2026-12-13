@@ -10,6 +10,8 @@ your facts before it keeps anything. No account, no server: your data stays on y
 >
 > **Status (early version)**: real jobs come from the public boards of 6,700+ companies on Greenhouse, Lever and Ashby, fetched by your own computer (`pipeline/`, no account or key); a new install shows fictional samples until the first fetch. A browser extension (`extension/`) fills the application forms on those three. It never submits for you.
 
+**使用指南** / **User guide**：[中文](docs/guide.zh-CN.md) · [English](docs/guide.md)（一周怎么用、担保和 OPT 标签怎么判、准确度局限、数据在哪、怎么彻底删除、故障排查 / a typical week, how the tags are decided, limits, your data, deleting it, troubleshooting）
+
 ### 它做什么 / What it does
 
 - 把你的旧简历和口述经历整理成一条条**事实**，每条都能追溯到你的原话。
@@ -129,6 +131,8 @@ node oj.mjs jobs import
 - skill 只在 `.agents/skills/` 里改，改完运行 `node tools/sync-skills.mjs` 同步到 `.claude/skills/`。
 
 ## 常见问题
+
+更多见[使用指南的常见故障](docs/guide.zh-CN.md#常见故障)。
 
 - **AI 说 `web_not_running`**：网页没开，或者开在别的端口。先在项目文件夹里运行 `npm run dev`，保持开着。
 - **AI 交的简历一直被退回**：看它收到的错误，通常是写了你的事实里没有的东西。在网页的"我的档案"里补上真实的经历，再让它重做。
