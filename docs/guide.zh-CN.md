@@ -38,7 +38,7 @@
    - **没查到担保记录**：公开数据里没找到这家公司。
 5. **JD 写明欢迎 OPT/CPT** 是另外一个标签：JD 里有一句话同时提到 OPT、CPT 或 F-1，并说欢迎、可以申请、接受这类意思。它只说明可以用 OPT/CPT 入职，不代表之后会担保 H-1B。"搜岗位"可以只看带这个标签的岗位。
 
-JD 默认用规则（正则表达式）来读，不花钱。用 `python3 pipeline/run.py --ai` 可以让 Claude 读，费用由你自己 `.env.local` 里的 `ANTHROPIC_API_KEY` 付，先用 `--ai --estimate` 看要花多少。
+JD 用规则（正则表达式）在你电脑上读，不花钱。
 
 建档时选了"需要担保"的话，"今天的岗位"不会推"JD 写明不担保"和"限公民或需安全许可"的岗位，没查到记录的排在后面。
 
@@ -64,12 +64,12 @@ JD 默认用规则（正则表达式）来读，不花钱。用 `python3 pipelin
 | `pipeline/.work/` | 抓岗位的缓存。删掉就从头读。 |
 | 浏览器插件 | 申请材料只存在浏览器这次会话里，最多 6 小时，关掉浏览器就清空。 |
 
-用到 AI 时，你的 AI 工具会读你的档案、事实和岗位原文，按那个工具自己的条款处理。用了 `--ai` 或 `.env.local` 里的 Key，内容会发给 Anthropic 的 API。
+用到 AI 时，你的 AI 工具会读你的档案、事实和岗位原文，按那个工具自己的条款处理。网页自己从不把它们发给任何 AI 服务。
 
 ## 怎么彻底删除
 
 1. 在跑网页的终端里按 `Ctrl+C`。
-2. 删掉 `web/.devdata/`、`.oj/`、`pipeline/out/`、`pipeline/.work/` 这四个文件夹。如果建过 `.env.local`，也删掉它（里面有你的 Key）。
+2. 删掉 `web/.devdata/`、`.oj/`、`pipeline/out/`、`pipeline/.work/` 这四个文件夹。
 3. 装过插件的话，在 `chrome://extensions` 里移除 "Open JobHunt"。
 4. 你和 AI 的对话记录在 Claude Code、Codex 或 Antigravity 自己那里，按那个工具的方法删除。
 5. 想连程序一起删，直接删掉整个项目文件夹。

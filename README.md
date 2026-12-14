@@ -153,8 +153,7 @@ node oj.mjs jobs import
   minutes the first time, depending on your connection. If it stops half way, run it again and it carries on; later
   runs are much faster.
 - After the first import of real jobs, the fictional sample jobs are removed (the ones you already marked **Want** stay).
-- It costs nothing by default. `--ai` lets AI read the postings with your own key; run `--ai --estimate` first to see
-  the cost. See `pipeline/README.md`.
+- It costs nothing: postings are read by rules on your computer. See `pipeline/README.md`.
 
 ### Add the browser extension (optional, 1 minute)
 
@@ -176,9 +175,7 @@ yourself.
 - The app itself is free and calls no paid service.
 - The AI work uses the Claude (Claude Code) or ChatGPT (Codex) plan you already have, or your Antigravity quota, under
   that tool's own rules.
-- **Optional**: if you would rather have the app call AI itself, copy `.env.local.example` to `.env.local` and fill in
-  your own `ANTHROPIC_API_KEY`. Your key pays, and `AI_DAILY_BUDGET_USD` caps the spend per day (default: 3 US
-  dollars). Results from either path go through the same check.
+- No API key is needed or used anywhere. The app never calls an AI service itself.
 
 ## Data and privacy
 

@@ -56,9 +56,7 @@ Each job gets one sponsorship tag, decided in this order (the first that applies
    students are welcome, eligible or accepted. It means you can start on OPT or CPT, not that the company will sponsor an
    H-1B later. Search can show only jobs with this tag.
 
-By default the postings are read by rules (regular expressions), for free. `python3 pipeline/run.py --ai` has Claude
-read them instead, paid by the `ANTHROPIC_API_KEY` in your own `.env.local`; run `--ai --estimate` first to see the
-cost.
+The postings are read by rules (regular expressions) on your computer, for free.
 
 If you said you need sponsorship, "Today" leaves out jobs tagged "Posting says no sponsorship" and "Citizens or
 clearance only", and puts jobs with no record after the others.
@@ -93,14 +91,13 @@ All of it is in the project folder on this computer, and none of it goes into Gi
 | `pipeline/.work/` | The fetch cache. Delete it to read every board again. |
 | The browser extension | Application packs stay in the browser session only, at most 6 hours, cleared when the browser closes. |
 
-When an AI is involved, your AI tool reads your profile, facts and the postings, under that tool's own terms. With
-`--ai` or a key in `.env.local`, the text is sent to Anthropic's API.
+When an AI is involved, your AI tool reads your profile, facts and the postings, under that tool's own terms. The app
+itself never sends them to an AI service.
 
 ## How to delete everything
 
 1. Press `Ctrl+C` in the terminal running the app.
-2. Delete the folders `web/.devdata/`, `.oj/`, `pipeline/out/` and `pipeline/.work/`. If you made `.env.local`, delete
-   it too (it holds your key).
+2. Delete the folders `web/.devdata/`, `.oj/`, `pipeline/out/` and `pipeline/.work/`.
 3. If you added the extension, remove "Open JobHunt" in `chrome://extensions`.
 4. Your conversations with the AI are kept by Claude Code, Codex or Antigravity; delete them there.
 5. To remove the program too, delete the whole project folder.

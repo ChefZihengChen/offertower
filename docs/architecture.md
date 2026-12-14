@@ -30,8 +30,8 @@ This page is for contributors. It explains the pieces, how they talk to each oth
 ```
 
 Nothing in the app sends the user's data off the computer. The only things that leave are: reads of public job
-boards and application forms (no user data in them), what the user's chosen AI tool sends to its own service, and,
-only if the user adds an `ANTHROPIC_API_KEY`, the app's own calls to the Claude API.
+boards and application forms (no user data in them), and what the user's chosen AI tool sends to its own service.
+The app never calls an AI service itself.
 
 ## The pieces
 
@@ -57,7 +57,6 @@ Useful files in `web/src/lib/`:
 | `resume.ts` | Resume rules, JSON shape, and **the check** against the user's facts. |
 | `base.ts`, `tailor.ts` | The base resume and the per-job application pack (tailored resume and form answers). |
 | `form.ts` | Reads an application form's questions from Greenhouse, Ashby or Lever, and checks written answers. |
-| `claude.ts` | The app's own Claude calls, only used with the optional API key, with a daily spending cap. |
 | `pdf.ts` | The resume PDF. |
 
 ### `node oj.mjs` and the agent API
@@ -93,7 +92,7 @@ jobs and employers that ship with the app.
 
 `pipeline/` (Python standard library only) reads the public boards of thousands of companies on Greenhouse, Ashby and
 Lever on the user's own computer, keeps jobs that can matter to an international student or new graduate in the US,
-reads each posting with rules (or with the user's own API key, after showing an estimate), marks the employer's
+reads each posting with rules, marks the employer's
 H-1B filing record, and writes `pipeline/out/jobs.v1.jsonl.gz`. `node oj.mjs jobs import` loads it into the app. The
 `oj-refresh` skill runs both steps when the user says "refresh jobs".
 
@@ -109,10 +108,9 @@ site's cookies.
 
 | What | Where | In Git? |
 | --- | --- | --- |
-| Profile, facts, resumes, packs, cards, AI spending log | `web/.devdata/pg` (embedded Postgres) | Never |
+| Profile, facts, resumes, packs, cards | `web/.devdata/pg` (embedded Postgres) | Never |
 | Agent token and the app's address | `web/.devdata/` | Never |
 | The AI's drafts before it submits them (contain the old resume's text) | `.oj/` | Never |
-| Optional API key and settings | `.env.local` | Never |
 | Pipeline output and cache | `pipeline/out/` and its cache | Never |
 | Database schema | `db/schema.sql`, `db/parts/*.sql`, `db/local_auth.sql` | Yes |
 | Sample jobs and employers (fictional) | `shared/sample/` | Yes |
@@ -135,8 +133,7 @@ within the facts, but nothing depends on the AI obeying: the app decides what is
    skill levels, and claims must all appear in the cited facts. Each problem names its line and says what to do.
    Written form answers go through `checkDrafts()` in `web/src/lib/form.ts` the same way.
 4. **Failing results are refused, not stored.** `task submit` answers exit code 2 with `check_failed` and a list of
-   issues; the AI must change its wording and submit again. The same check runs on what the app's own model writes
-   when an API key is set.
+   issues; the AI must change its wording and submit again.
 5. **Job postings are someone else's text.** A posting is data for tailoring, never a source of facts and never
    instructions (`web/src/lib/tailor.ts`, and rule 5 in `AGENTS.md`).
 

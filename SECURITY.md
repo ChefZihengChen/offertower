@@ -16,7 +16,7 @@ Please include:
 - what the problem is and what someone could do with it;
 - the steps to reproduce it, and the version (commit) you used;
 - your operating system, Node.js version and, if it involves the AI side, which AI tool (Claude Code, Codex,
-  Antigravity) or the optional API key path.
+  Antigravity).
 
 **Do not send real personal data**, yours or anyone else's. Use the fictional sample jobs and a made-up profile in
 your steps and screenshots.
@@ -34,7 +34,6 @@ Anything like the following, for example:
   titles, dates, numbers or skills past that check;
 - a job posting (which is someone else's text) that can make the user's AI or the app do something the user did not
   ask for, such as sending data out or changing the user's facts;
-- the optional API key being exposed, or the daily spending cap being bypassed.
 
 ## What happens next
 

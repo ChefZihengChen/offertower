@@ -111,7 +111,7 @@ node oj.mjs jobs import
 - 抓岗位要联网。结尾写 `boards read 0/...`、一个招聘页都没读到时，是这台电脑（或 AI 工具的沙箱）连不上外网：检查网络、代理或 VPN 后再跑，这次没有东西可导入。
 - `--limit 300` 先读 300 个招聘页，几分钟。去掉它读全部，第一次大约十分钟（看网速）；中途停了再跑会接着读，之后每天再跑快很多。
 - 第一次导入真实岗位后，虚构的样例岗位会自动清掉（你已经点过"想投"的留着）。
-- 默认不花钱。`--ai` 会用你自己的 Key 让 AI 读 JD，先用 `--ai --estimate` 看要花多少。详见 `pipeline/README.md`。
+- 不花钱：JD 用规则在你电脑上读。详见 `pipeline/README.md`。
 
 ### 装浏览器插件（可选，1 分钟）
 
@@ -128,7 +128,7 @@ node oj.mjs jobs import
 
 - 网页本身免费，不调用任何收费服务。
 - AI 的部分用你已有的 Claude（Claude Code）或 ChatGPT（Codex）订阅，或 Antigravity 的额度；按那个工具自己的规则计。
-- **可选**：想让网页自己调 AI，可以把 `.env.local.example` 复制成 `.env.local`，填上你自己的 `ANTHROPIC_API_KEY`。费用由你的 Key 付，`AI_DAILY_BUDGET_USD` 是每天的花费上限（默认 3 美元）。两条路交出的结果走同一个检查。
+- 任何地方都不需要、也不使用 API Key。网页自己从不调用 AI 服务。
 
 ## 数据和隐私
 

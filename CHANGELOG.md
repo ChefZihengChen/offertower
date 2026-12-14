@@ -20,10 +20,10 @@ writing and the app checking every line against your facts.
   answers for each job you want; PDF download.
   从旧简历整理事实，每条都能追溯到你的原话；一页底稿简历；每个想投的岗位一份定制简历和申请表答案；可下载 PDF。
 - Your own AI does the writing: Claude Code, Codex or Antigravity, on the plan you already have, through
-  `node oj.mjs` and the skills in `.agents/skills/` (`oj-start`, `oj-tailor`, `oj-today`). An optional
-  `ANTHROPIC_API_KEY` lets the app call Claude itself, with a daily spending cap.
+  `node oj.mjs` and the skills in `.agents/skills/` (`oj-start`, `oj-tailor`, `oj-today`). No API
+  key is needed or used: the app never calls an AI service itself.
   写作交给你自己的 AI（Claude Code、Codex 或 Antigravity，用你已有的订阅），通过 `node oj.mjs` 和
-  `.agents/skills/` 里的技能。可选填 `ANTHROPIC_API_KEY`，让网页自己调 Claude，有每日花费上限。
+  `.agents/skills/` 里的技能。不需要、也不使用 API Key：网页自己从不调用 AI 服务。
 - The fact check: every resume line and written answer must rest on your facts; made-up employers, titles, dates,
   numbers, skills or results are sent back.
   按事实检查：简历每一行、每段文字题答案都要有事实依据；编出来的雇主、职位、日期、数字、技能、结果会被退回。

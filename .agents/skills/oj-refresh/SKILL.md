@@ -10,7 +10,6 @@ description: 刷新 Open JobHunt 的岗位库：在这台电脑上从公开招�
 ## 铁律
 
 - 只运行下面步骤里的命令；不改 `web/`、`db/`、`shared/`、`oj.mjs`、`pipeline/`、`extension/`，不碰 `web/.devdata/`。
-- **不加 `--ai`**，除非用户自己说要用 AI 拆解岗位；那时先跑 `python3 pipeline/run.py --ai --estimate`，把条数和预估美元告诉用户，他同意了才去掉 `--estimate` 再跑。费用由他自己的 `ANTHROPIC_API_KEY` 付。不加 `--yes`。
 
 ## 步骤
 
