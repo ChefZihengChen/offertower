@@ -22,12 +22,18 @@ The output file is also the memory between runs: a job keeps its job_key and fir
 was read today is marked closed (kept 14 days, so cards that point at it still work); jobs on boards not read today
 (--limit, a board that failed) are carried over as they were.
 
-Exit codes: 0 done, 1 error or no board could be read (no internet).
+Exit codes (the web app shows a message for each):
+  0  done
+  1  not one job board could be read (no internet), nothing written
+  2  bad arguments, or there are no boards to read
+  3  another refresh is already running (lock file pipeline/.work/run.lock), nothing written; do not retry now
+A lock older than 3 hours, or one whose process is gone, is taken over.
 """
 import argparse
 import collections
 import datetime
 import json
+import os
 import re
 import sys
 import time
@@ -38,6 +44,59 @@ import common
 import sponsor
 
 KEEP_CLOSED_DAYS = 14
+LOCK_STALE_SECONDS = 3 * 3600
+EXIT_OK, EXIT_NO_INTERNET, EXIT_BAD_ARGS, EXIT_BUSY = 0, 1, 2, 3
+
+
+def pid_alive(pid):
+    """Is this process still running? Unknown counts as running (the 3-hour limit then frees the lock)."""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        try:
+            import ctypes
+            k = ctypes.windll.kernel32
+            h = k.OpenProcess(0x1000, False, pid)    # PROCESS_QUERY_LIMITED_INFORMATION
+            if not h:
+                return False
+            code = ctypes.c_ulong()
+            ok = k.GetExitCodeProcess(h, ctypes.byref(code))
+            k.CloseHandle(h)
+            return (not ok) or code.value == 259     # STILL_ACTIVE
+        except Exception:
+            return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def take_lock(path):
+    """Create the lock file. True when this run holds it, False when another live refresh does."""
+    for _ in range(2):
+        try:
+            fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                info = json.load(open(path, encoding="utf-8"))
+                pid, started = int(info.get("pid", 0)), float(info.get("started", 0))
+            except Exception:
+                pid, started = 0, 0
+            if started and time.time() - started < LOCK_STALE_SECONDS and pid_alive(pid):
+                return False
+            try:
+                os.remove(path)    # stale: its process is gone or it is over 3 hours old
+            except FileNotFoundError:
+                pass
+            continue
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"pid": os.getpid(), "started": time.time(),
+                       "started_at": time.strftime("%Y-%m-%d %H:%M:%S")}, f)
+        return True
+    return False
 
 
 def schema():
@@ -170,14 +229,33 @@ def merge_duplicates(groups, prev):
 
 
 def main(argv=None):
+    ap = make_parser()
+    a = ap.parse_args(argv)
+    common.ensure_dirs()
+    lock = common.WORK / "run.lock"
+    if not take_lock(lock):
+        print("Another refresh is already running (pipeline/.work/run.lock). Nothing was changed; check again in a few minutes.")
+        print("另一次刷新正在进行，这次什么都没做。过几分钟再看，不用重试。")
+        return EXIT_BUSY
+    try:
+        return refresh(a)
+    finally:
+        try:
+            os.remove(lock)
+        except OSError:
+            pass
+
+
+def make_parser():
     ap = argparse.ArgumentParser(description="Refresh the job library on this computer (see the top of this file).")
     ap.add_argument("--limit", type=int, default=0, help="read only the first N boards of pipeline/boards.json")
     ap.add_argument("--boards", default="", help="comma-separated boards to read, as ats:slug (greenhouse:acme,lever:foo)")
     ap.add_argument("--fresh-hours", type=float, default=20, help="boards read less than this many hours ago are not read again (default 20)")
     ap.add_argument("--workers", type=int, default=12)
-    a = ap.parse_args(argv)
+    return ap
 
-    common.ensure_dirs()
+
+def refresh(a):
     t0 = time.time()
     today = datetime.date.today().isoformat()
     s, enums = schema()
@@ -193,8 +271,8 @@ def main(argv=None):
     if a.limit:
         board_list = board_list[:a.limit]
     if not board_list:
-        print("no boards to read (check --boards)")
-        return 1
+        print("no boards to read (check --boards) / 没有要读的招聘页（检查 --boards）")
+        return EXIT_BAD_ARGS
 
     jobs_file, emps_file = common.OUT / "jobs.v1.jsonl.gz", common.OUT / "employers.v1.jsonl.gz"
     prev = {r["group_key"]: r for r in common.read_jsonl_gz(jobs_file)}
@@ -212,7 +290,7 @@ def main(argv=None):
               "fix the connection and run this again.")
         print("\n没有读到任何招聘页：这台电脑连不上招聘网站（没联网、代理或 VPN，或者你的 AI 工具的沙箱不让联网）。"
               "这次什么都没写，不用导入。联网后再运行一次；在 Codex 里请允许这条命令联网，或者自己在终端里运行。")
-        return 1
+        return EXIT_NO_INTERNET
 
     # 2-3. select and group
     jobs = group(postings_of(board_list, entries), prev)

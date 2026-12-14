@@ -31,6 +31,44 @@ node oj.mjs jobs import pipeline/out/jobs.v1.jsonl.gz
 
 也可以直接跟你的 AI 说"刷新岗位"，它会跑这两步。Or tell your AI "refresh jobs".
 
+### 网页开着时会自动刷新 / The web app refreshes by itself
+
+网页开着时，会每天在后台自动跑一次 `run.py` 再导入，不用你动手。不想要就用 `OJ_AUTO_REFRESH=0 npm run dev` 启动（之后仍可手动跑上面两步）。
+While the web app is open it runs `run.py` in the background once a day and imports the result. To turn that off, start
+it with `OJ_AUTO_REFRESH=0 npm run dev` (you can still run the two steps above by hand).
+
+### 退出码 / Exit codes
+
+网页和 AI 按这些数字显示说明。The web app and your AI show a message for each:
+
+| 码 | 意思 |
+|---|---|
+| 0 | 成功。Done. |
+| 1 | 一个招聘页都没读到（多半没联网），什么都没写。Not one board could be read (no internet); nothing written. |
+| 2 | 参数有问题，或者没有要读的招聘页。Bad arguments, or no boards to read. |
+| 3 | 另一次刷新正在进行（`pipeline/.work/run.lock`），这次什么都没做，不用重试。Another refresh is running; nothing was done, do not retry now. |
+
+锁文件记着进程号和开始时间；那个进程已经不在，或者锁超过 3 小时，就当作过期，新的一次会接管。
+The lock file holds a process id and a start time; if that process is gone, or the lock is over 3 hours old, it is
+stale and the next run takes it over.
+
+### 找更多公司的招聘页 / Finding more boards
+
+`boards.json` 里没有的大雇主（H-1B 申报多的公司），可以让 `find_boards.py` 去猜它们的招聘页地址并验证：
+For the big H-1B filers that `boards.json` does not cover yet, `find_boards.py` guesses their board addresses and checks them:
+
+```bash
+python3 pipeline/find_boards.py --dry         # 只看要问多少个地址，不发请求 / count the requests, ask nobody
+python3 pipeline/find_boards.py --top 100     # 只找最大的 100 家（默认 500）/ only the top 100 (default 500)
+python3 pipeline/find_boards.py               # 找，结果写到 pipeline/.work/find_boards/
+python3 pipeline/find_boards.py --apply       # 同上，并把"确定"的加进 boards.json
+```
+
+先不加 `--apply`，看 `pipeline/.work/find_boards/found.json`（确定的）和 `review.json`（要你看一眼的：名字相近、名字太常见，或 Lever、Ashby 这种没有公司名、只在岗位正文里看到公司名的），觉得没问题再加 `--apply`。只有 `--apply` 会改 `boards.json`。已经问过的有缓存，再跑很快。
+Run it without `--apply` first and read `found.json` (sure finds) and `review.json` (look at these yourself: a related or
+common name, or Lever and Ashby, which give no company name and are matched only by the name in job texts); then add
+`--apply`. Only `--apply` changes `boards.json`. Answers are cached, so a rerun is quick.
+
 ## 花钱吗 / Does it cost anything
 
 不花钱，也不需要任何 Key：JD 全部用规则读（`rough.py`、`sponsor.py`），不调用任何 AI 服务。

@@ -13,9 +13,9 @@ between requests to one system, 20 s timeout; a failed request counts as "not fo
 
 A board that answers is not necessarily the same company, so a find needs both:
   - a US job on the board, and
-  - the same name: the board's own name (Greenhouse, SmartRecruiters) is compared with the filing name; Lever and
-    Ashby give no name, so the company's name must appear in the job texts.
-Anything less sure (a related name, a very short or common-word name) goes to review.json, not found.json: a missing
+  - the same name: the board's own name (Greenhouse, SmartRecruiters) is compared with the filing name. Lever and
+    Ashby give no name; the company's name appearing in the job texts is only a hint, so those always go to review.
+Anything less sure (a related name, a very short or common-word name, a name only seen in job texts) goes to review.json, not found.json: a missing
 board costs little, a stranger's jobs under a company's name cost trust.
 
 Everything is written to pipeline/.work/find_boards/ (not in git); answers are cached there in probes.jsonl, so a
@@ -149,7 +149,9 @@ def verdict(display, probe):
             return "review", f"board name {probe['name']!r}"
         return "found", f"same name {probe['name']!r}"
     if mentioned(display, probe.get("sample") or ""):
-        return ("review", "short or common name, mentioned in the jobs") if weak_name(display) else ("found", "name in the job texts")
+        # no board name to compare (Lever, Ashby): a name inside job texts is a hint, not proof (a partner or a
+        # customer is mentioned too), so a person looks first
+        return "review", ("short or common name, mentioned in the jobs" if weak_name(display) else "name in the job texts only (the board has no name)")
     return "none", "name not in the job texts"
 
 
@@ -365,6 +367,9 @@ def main(argv=None):
     boards = json.load(open(BOARDS, encoding="utf-8"))
     skip = covered_ids(boards, d)
     ranked = [r for r in rank_employers(d) if r[1] not in skip][:a.top]
+    if not ranked:
+        print(f"{len(skip)} employers already have a board; no company left to look for. / 没有需要找的公司。")
+        return 0
     print(f"{len(skip)} employers already have a board; looking for {len(ranked)} more (ranks {ranked[0][0]}-{ranked[-1][0]})")
     cache = Cache(DIR / "probes.jsonl")
     if a.dry:

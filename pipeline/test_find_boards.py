@@ -50,9 +50,19 @@ def test_a_board_of_another_company_is_not_taken():
 
 def test_a_board_without_a_name_needs_the_name_in_its_jobs():
     text = "About us: Fernwick Robotics builds warehouse robots."
-    assert fb.verdict("FERNWICK ROBOTICS INC", probe(sample=text))[0] == "found"
+    # a name only seen in job texts (Lever, Ashby) is a hint: always review, never found
+    assert fb.verdict("FERNWICK ROBOTICS INC", probe(sample=text))[0] == "review"
     assert fb.verdict("FERNWICK ROBOTICS INC", probe(sample="We make bicycles."))[0] == "none"
     assert fb.verdict("ATLAS LLC", probe(sample="Atlas is hiring."))[0] == "review"
+
+
+def test_nothing_left_to_look_for_is_not_an_error():
+    import contextlib
+    import io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        code = fb.main(["--top", "0"])
+    assert code == 0 and "没有需要找的公司" in buf.getvalue()
 
 
 def test_asking_is_cached_and_a_failure_is_not_kept():

@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 TMP = Path(tempfile.mkdtemp(prefix="oj-pipeline-test-"))
@@ -119,6 +120,58 @@ def test_no_board_answering_says_so_and_writes_nothing():
     assert code == 1 and "boards read 0/2" in out and "could not reach the job boards" in out
     assert "jobs import" not in out                             # no "next: import" for a run that read nothing
     assert (TMP / "out" / "jobs.v1.jsonl.gz").read_bytes() == before
+
+
+def test_no_boards_to_read_is_exit_2():
+    f = TMP / "boards.json"
+    f.write_text("[]")
+    old, common.PIPE = common.PIPE, TMP
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            code = run.main([])
+    finally:
+        common.PIPE = old
+    assert code == 2 and "no boards to read" in buf.getvalue()
+    assert not (common.WORK / "run.lock").exists()
+
+
+def test_a_live_lock_stops_the_run_with_exit_3_and_writes_nothing():
+    lock = common.WORK / "run.lock"
+    before = (TMP / "out" / "jobs.v1.jsonl.gz").read_bytes()
+    lock.write_text(json.dumps({"pid": os.getpid(), "started": time.time()}))   # this very process is alive
+    try:
+        code, out = runit()
+        assert code == 3 and "正在进行" in out and "Another refresh" in out
+        assert (TMP / "out" / "jobs.v1.jsonl.gz").read_bytes() == before
+        assert lock.exists()                                    # not ours: left alone
+    finally:
+        lock.unlink()
+
+
+def test_a_dead_or_old_lock_is_taken_over_and_removed_after_the_run():
+    lock = common.WORK / "run.lock"
+    lock.write_text(json.dumps({"pid": 2 ** 22 + 12345, "started": time.time()}))   # no such process
+    code, out = runit()
+    assert code == 0 and not lock.exists(), out
+    lock.write_text(json.dumps({"pid": os.getpid(), "started": time.time() - 3 * 3600 - 60}))   # alive but over 3 hours
+    code, out = runit()
+    assert code == 0 and not lock.exists(), out
+    lock.write_text("not json")
+    code, out = runit()
+    assert code == 0 and not lock.exists(), out
+
+
+def test_the_lock_is_removed_when_the_run_crashes():
+    real = run.refresh
+    run.refresh = lambda a: (_ for _ in ()).throw(RuntimeError("boom"))
+    try:
+        try:
+            runit()
+        except RuntimeError:
+            pass
+    finally:
+        run.refresh = real
+    assert not (common.WORK / "run.lock").exists()
 
 
 def test_help_offers_no_ai_mode():
