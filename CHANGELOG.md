@@ -42,11 +42,11 @@ writing and the app checking every line against your facts.
 
 - `pipeline/` (Python standard library only) reads the public Greenhouse, Ashby and Lever boards of thousands of
   companies on your own computer, keeps jobs that matter to international students and new graduates in the US, and
-  marks sponsorship signals; `node oj.mjs jobs import` loads them; the `oj-refresh` skill runs both. AI reading of
-  postings is optional, with an estimate first.
+  marks sponsorship signals; `node oj.mjs jobs import` loads them; the `oj-refresh` skill runs both. Postings are
+  read by rules; no AI service is called.
   `pipeline/`（只用 Python 标准库）在你电脑上读几千家公司在 Greenhouse、Ashby、Lever 的公开招聘页，留下对在美留学生
-  和应届生有用的岗位，标出担保信号；`node oj.mjs jobs import` 导入；`oj-refresh` 技能把两步一起跑。用 AI 读 JD 是可选的，
-  先给预估。
+  和应届生有用的岗位，标出担保信号；`node oj.mjs jobs import` 导入；`oj-refresh` 技能把两步一起跑。JD 用规则读，
+  不调用任何 AI 服务。
 - "Posting welcomes OPT/CPT" tag and clearer sponsorship ordering for users who need sponsorship.
   新增"JD 欢迎 OPT/CPT"标签；需要担保的用户看到的岗位排序更清楚。
 - Chrome extension that fills Greenhouse, Ashby and Lever application forms from your application pack and marks
