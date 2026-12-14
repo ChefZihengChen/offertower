@@ -24,9 +24,9 @@ description: 按一个岗位的 JD 从用户的事实库定制一页英文简历
 
 ## 步骤
 
-0. **用户自己给 JD**（在对话里贴了 JD 或链接）：把它写成 `.oj/job.json`：`{ "company", "title", "jd_text"（JD 全文，至少 200 字）, "url"（有就写）, "location"（有就写） }`。只有链接没有全文时，请用户贴全文，不要自己去打开链接。运行 `node oj.mjs jobs add .oj/job.json --json`，返回的 `card` 就是岗位编号，接着做第 2 步。
-   - `need_fields`：缺公司、职位或 JD 太短，问用户补。
-   - `quota_full`：今天已投加排队到了用户设的数量。问用户"今天已经到 N 份了，还要再加这一个吗？"，同意了在文件里加 `"confirmed": true` 再运行一次；不同意就停。
+0. **用户自己给 JD**（在对话里贴了 JD 或链接）：把它写成 `.oj/job.json`：`{ "jd_text"（JD 全文，至少 200 字，唯一必填）, "company"、"title"、"url"、"location"（知道就写，不知道就不写，应用会从全文里猜公司和职位） }`。只有链接没有全文时，请用户贴全文，不要自己去打开链接。运行 `node oj.mjs jobs add .oj/job.json --json`，返回的 `card` 就是岗位编号，接着做第 2 步。
+   - `need_fields`：JD 太短（不到 200 字），问用户贴全文。
+   - 这条路是用户自己手动投的：不查担保，也不会因为到了今天的数量被拒绝（照常算进今天的数）。
 1. 列待办：`node oj.mjs tasks --json`，找 `kind` 为 `tailor` 的，每项的 `card` 是岗位编号。"把要投的都改好"时就按列表顺序逐个做第 2–7 步，**做完一份马上交一份**，不攒到最后；中途额度用完或出错，已交的都保留，下次用户再说同一句话就从没做完的接着做。
 2. `node oj.mjs task get card:<岗位编号> --json`（也接受待办编号）。读 `job`、`posting`、`facts`、`rules`、`resume_schema`、`base_resume`（可以当起点）、`questions`（申请表上要写的题，可能为空）、`result`（交什么），以及 `task.last_error`（上次被拒的原因）。
 3. **读 JD，列要求**：硬性要求、加分项、反复出现的词和这家公司自己的叫法。

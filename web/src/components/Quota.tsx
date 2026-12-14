@@ -19,10 +19,12 @@ export function QuotaLine({ locale, quota, className = "" }: { locale: Locale; q
 export function GoalNote({ locale, quota, className = "" }: { locale: Locale; quota: Quota; className?: string }) {
   const t = tFor(locale);
   if (!overGoal(quota)) return null;
+  const n = quota.applied + quota.queued;
+  const equal = n === quota.limit;
   return (
     <p className={`text-sm text-amber-700 ${className}`} role="status">
-      {t(`今天已投加排队 ${quota.applied + quota.queued} 份，超过了你的每日目标 ${quota.limit} 份（可在「我的档案」里改）。`,
-         `${quota.applied + quota.queued} applied or in line today, past your daily goal of ${quota.limit} (change it in My profile).`)}
+      {t(`今天已投加排队 ${n} 份，${equal ? "达到" : "超过"}了你的每日目标 ${quota.limit} 份（可在「我的档案」里改）。`,
+         `${n} applied or in line today, ${equal ? "at" : "past"} your daily goal of ${quota.limit} (change it in My profile).`)}
     </p>
   );
 }

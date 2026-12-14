@@ -92,3 +92,67 @@ export function cleanCompany(name: string | null | undefined) {
   const cut = n.replace(SUFFIX, "").trim();
   return cut.length >= 2 ? cut : n;
 }
+
+/** A link typed without its scheme ("jobs.example.com/x") gets https://; anything else is left as typed. */
+export function normalizeLink(raw: string): string {
+  const v = raw.trim();
+  if (!v || /^[a-z][a-z0-9+.-]*:/i.test(v) || /\s/.test(v)) return v;
+  return /^[^/\s]+\.[^/\s]+/.test(v) ? `https://${v}` : v;
+}
+
+const GONE = /job (was|has been) removed|no longer (accepting|available)|this job has expired|(job|posting|position|role) (has )?(expired|closed)|position has been filled|has been filled|similar jobs|jobs you may like|jobs? (that )?(you|may) .{0,12}like|page (was )?not found|职位已(下架|关闭)/i;
+const SECTIONS = /responsibilit|requirements?\b|qualifications?|what you.ll (do|bring)|what you will|you will\b|you.ll\b|about the (role|job|position)|who you are|preferred|nice to have|duties|skills/i;
+const LANDING = /explore (all )?(roles|jobs|careers)|search (for )?jobs|view all (jobs|openings|roles)|browse (all )?jobs|see all (jobs|openings)/i;
+
+/** Why text read from a page looks like something other than one open posting (a removed job, a listing or landing page),
+ *  or null when it looks fine. `quote` is the sentence that triggered it, or "" when it is the page's shape that did. Only a warning. */
+export function wrongSign(text: string): { quote: string } | null {
+  const hit = text.match(GONE);
+  if (hit && hit.index !== undefined) {
+    const from = Math.max(text.lastIndexOf("\n", hit.index) + 1, hit.index - 80);
+    const to = Math.min(text.indexOf("\n", hit.index) < 0 ? text.length : text.indexOf("\n", hit.index), hit.index + hit[0].length + 80);
+    return { quote: text.slice(from, to).trim() };
+  }
+  const apply = (text.match(/\bapply( now)?\b/gi) ?? []).length;
+  const views = (text.match(/\b(view|see) (job|details|role)\b/gi) ?? []).length;
+  if (apply >= 6 || views >= 4) return { quote: "" };
+  const land = text.match(LANDING);
+  if (land && !SECTIONS.test(text)) return { quote: land[0] };
+  return null;
+}
+export const looksWrong = (text: string) => wrongSign(text) !== null;
+
+// ---------- a best guess for company and title from pasted text (used by the form and by the server) ----------
+
+const NOT_A_COMPANY = /^(the|a|an|we|our|us|you|your|this|that|these|it|its|they|their|i|my|about|join|team|company|opportunity|job|role|position|our team|the team|the company|what|who|why|how|at|with|for|and|as)\b/i;
+const GENERIC_LINE = /^(about( the)? (role|job|position|us|team|company)|job description|description|overview|apply( now)?|responsibilities|requirements|qualifications|summary|the role|who we are|what you.ll do|job details?|posted .*|share|save|back to .*)$/i;
+const ROLE_WORD = /\b(engineer|analyst|intern|manager|designer|scientist|associate|specialist|developer|coordinator|director|consultant|assistant|researcher|architect|administrator|representative|technician|accountant|strategist|officer|lead|planner|writer|editor|producer|buyer|recruiter|marketer|trainee|fellow|apprentice)\b/i;
+export const UNKNOWN_COMPANY = "Unknown company";
+
+/** Company and title from a pasted posting when the user left them out. Either may come back empty (no guess). */
+export function guessPosting(textIn: string): { company: string; title: string } {
+  const text = textIn.slice(0, 20000);
+  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+  const clean = (v: string, n: number) => v.replace(/\s+/g, " ").replace(/^[\s:：\-–—|·•*#]+|[\s:：\-–—|·•*#]+$/g, "").slice(0, n);
+  const CAP = String.raw`[A-Z][\w&.'’\-]*(?:\s+[A-Z&][\w&.'’\-]*){0,4}`;
+  let company = "";
+  const ok = (v: string) => (NOT_A_COMPANY.test(v) ? "" : v);
+  const lab = text.match(/^\s*(?:company|employer|organization|公司)\s*[:：]\s*(.{2,80})$/im);
+  if (lab) company = clean(lab[1], 80);
+  if (!company) company = ok(clean(text.match(new RegExp(`(?:^|[.!?\\n]\\s*)(${CAP})\\s+(?:is|are)\\s+(?:hiring|looking for|seeking|recruiting)`))?.[1] ?? "", 80));
+  if (!company) company = ok(clean(text.match(new RegExp(`(?:^|[.!?\\n]\\s*)Join\\s+(?:the\\s+team\\s+at\\s+|us\\s+at\\s+)?(${CAP})\\s*(?:[,.!]|\\n|$)`))?.[1] ?? "", 80));
+  if (!company) company = ok(clean(text.match(new RegExp(`(?:^|[.!?\\n]\\s*)At\\s+(${CAP}),`))?.[1] ?? "", 80));
+  if (!company) {
+    const about = lines.map((l) => l.match(/^about\s+(.{2,60}?)\s*:?$/i)).find((x) => x && !NOT_A_COMPANY.test(x[1]));
+    if (about) company = clean(about[1], 80);
+  }
+  let title = "";
+  const lab2 = text.match(/^\s*(?:job\s*title|position(?:\s*title)?|title|role|职位|岗位)\s*[:：]\s*(.{2,160})$/im);
+  if (lab2) title = clean(lab2[1], 120);
+  if (!title) title = clean(text.match(/\b(?:hiring|looking for|seeking)\s+(?:an?\s+|the\s+)?([A-Z][^.,\n]{2,80}?)(?=\s+(?:to|who|for|in|with|at|on|and)\b|[.,\n]|$)/)?.[1] ?? "", 120);
+  const usable = lines.filter((l) => !GENERIC_LINE.test(l.replace(/[:：]$/, "")));
+  if (!title) { const hit = usable.slice(0, 15).find((l) => l.length <= 100 && ROLE_WORD.test(l)); if (hit) title = clean(hit, 120); }
+  if (!title && usable[0]) title = clean(usable[0], 120);
+  if (NOT_A_COMPANY.test(company)) company = "";   // "We", "Our team", "The company" are not names
+  return { company, title: title || "Untitled job" };
+}

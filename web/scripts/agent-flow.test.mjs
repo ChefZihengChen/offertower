@@ -244,6 +244,10 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   const pasted = r.out.card;
   assert.ok(oj("tasks").out.tasks.some((x) => x.card === pasted), "the pasted job has a task");
   assert.equal(oj("jobs", "add", draft("bad.json", { company: "X", title: "Y", jd_text: "short" })).out.code, "need_fields");
+  // only the text is needed: company and title are guessed, nothing is looked up, nothing is refused at the goal
+  const bare = oj("jobs", "add", draft("bare.json", { jd_text: "Company: Fabrikam Works\nTitle: Data Analyst\n" + "Build weekly reports in SQL. ".repeat(12) }));
+  assert.equal(bare.code, 0, bare.text);
+  assert.equal((await page(`/api/cards/${bare.out.card}`, { method: "POST", body: JSON.stringify({ action: "undo" }) })).status, 200);
   // un-wanting closes the task
   assert.equal((await page(`/api/cards/${pasted}`, { method: "POST", body: JSON.stringify({ action: "undo" }) })).status, 200);
   assert.ok(!oj("tasks").out.tasks.some((x) => x.card === pasted), "undo closes the task");

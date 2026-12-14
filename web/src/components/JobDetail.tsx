@@ -89,8 +89,8 @@ export function JobDetail({ job, custom, score, reason, matched, locale, compact
           <h3 className="text-lg font-semibold leading-snug">{custom.title}</h3>
           {custom.location && <p className="text-sm text-slate-600">{custom.location}</p>}
         </div>
-        <div className="flex items-center gap-2"><SponsorBadge status={custom.sponsor_status} locale={locale} /></div>
-        <SponsorEvidence status={custom.sponsor_status ?? null} detail={custom.sponsor_detail ?? null} locale={locale} />
+        {custom.sponsor_status && <div className="flex items-center gap-2"><SponsorBadge status={custom.sponsor_status} locale={locale} /></div>}
+        {custom.sponsor_status && <SponsorEvidence status={custom.sponsor_status} detail={custom.sponsor_detail ?? null} locale={locale} />}
         {!compact && <pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded bg-slate-50 p-3 text-xs text-slate-700">{custom.jd_text}</pre>}
       </div>
     );
