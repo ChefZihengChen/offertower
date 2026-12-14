@@ -45,7 +45,7 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
         return NextResponse.json(r.body, { status: r.status });
       }
       case "POST profile": {
-        const r = await saveProfile(u.id, body!);
+        const r = await saveProfile(u.id, body!, { fromAgent: true });
         const b = (await r.json()) as Record<string, unknown>;
         return NextResponse.json(r.ok ? { ...b, ok: true } : { ok: false, code: b.error, message: "Nothing was saved." }, { status: r.ok ? 200 : 422 });
       }

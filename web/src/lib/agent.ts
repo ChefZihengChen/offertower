@@ -43,14 +43,19 @@ const PROFILE_COLS = ["display_name", "needs_sponsor", "visa_status", "school", 
 export async function profileGet(userId: string): Promise<Out> {
   const p = await getProfile(userId);
   const r = p as unknown as Record<string, unknown>;
+  const onb = p?.onboarding ?? {};
   return ok({
-    profile: Object.fromEntries(PROFILE_COLS.map((k) => [k, k === "grad_date" && r[k] ? String(r[k]).slice(0, 7) : k === "daily_limit" ? r[k] ?? DAILY_LIMIT : r[k] ?? null])),
+    profile: {
+      ...Object.fromEntries(PROFILE_COLS.map((k) => [k, k === "grad_date" && r[k] ? String(r[k]).slice(0, 7) : k === "daily_limit" ? r[k] ?? DAILY_LIMIT : r[k] ?? null])),
+      apply_style: onb.apply_style ?? null, email_alerts: onb.email_alerts ?? null, daily_limit_chosen: onb.daily_limit_chosen === true,
+    },
     missing: p ? missingRequired(p).map((m) => ({ key: m.key, zh: m.zh, en: m.en })) : [],
     onboarded: !!p?.onboarded_at,
     allowed: {
       visa_status: Object.keys(VISA), target_roles: Object.keys(FUNCTION), target_places: Object.keys(PLACES), seeking: Object.keys(SEEKING),
       degree: ["bachelor", "master", "phd", "other"], grad_date: "YYYY-MM", locale: ["zh", "en"],
       daily_limit: "integer 1-50: how many jobs the user wants to apply to per day (default 10); ask the user",
+      apply_style: ["hands_off", "fast", "careful"], email_alerts: ["yes", "no", "later"],
       resume_header: "{ name (Latin letters), email, phone?, linkedin?, location?, website? }",
     },
     rule: "needs_sponsor, visa_status, target_roles and target_places are the user's own answers: ask the user, never guess.",
