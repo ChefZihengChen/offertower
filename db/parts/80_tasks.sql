@@ -16,3 +16,7 @@ create table if not exists public.tasks (
 );
 create unique index if not exists tasks_one_open on public.tasks(user_id, kind, coalesce(card_id, 0)) where status = 'open';
 create index if not exists tasks_user on public.tasks(user_id, status, id);
+
+-- When the user's AI last read this task (`task get`) or had a result refused: the page says "your AI is working on it"
+-- from it, and "your AI seems to have stopped" when nothing came in for 15 minutes after it.
+alter table public.tasks add column if not exists fetched_at timestamptz;

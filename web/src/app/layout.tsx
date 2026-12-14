@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Footer } from "@/components/Footer";
 import { LangToggle } from "@/components/LangToggle";
 import { LocaleProvider } from "@/components/LocaleProvider";
+import { devToolsOn } from "@/lib/dev-tools";
 import { getT } from "@/lib/locale";
 import "./globals.css";
 
@@ -21,8 +22,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
     { href: "/add", label: t("贴链接", "Add a job") },
     { href: "/search", label: t("搜岗位", "Search") },
     { href: "/profile", label: t("我的档案", "Profile") },
-    // buttons that skip waiting for tomorrow's feed (lib/testing.ts)
-    { href: "/dev/tools", label: t("测试", "Test") },
+    // buttons that skip waiting for tomorrow's feed (lib/testing.ts): only with OJ_DEV_TOOLS=1
+    ...(devToolsOn() ? [{ href: "/dev/tools", label: t("测试", "Test") }] : []),
   ];
   return (
     <html lang={locale === "en" ? "en" : "zh-CN"} className="h-full antialiased">

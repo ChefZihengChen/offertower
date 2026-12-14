@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SampleTag } from "@/components/TailorAll";
 import { QuotaLine } from "@/components/Quota";
 import { requireUser } from "@/lib/auth";
 import { q } from "@/lib/db";
@@ -17,6 +18,7 @@ const PAGE = 30;
 
 export default async function Search({ searchParams }: PageProps<"/search">) {
   const user = await requireUser();
+  const quota = await quotaOf(user.id);
   const { locale, t } = await getT();
   const sp = await searchParams;
   const one = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
@@ -36,7 +38,7 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
     <div className="mx-auto max-w-5xl px-4 py-5">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h1 className="text-xl font-semibold">{t("搜岗位", "Search jobs")}</h1>
-        <QuotaLine locale={locale} quota={await quotaOf(user.id)} className="text-sm" />
+        <QuotaLine locale={locale} quota={quota} className="text-sm" />
       </div>
       <form className="mt-3 flex flex-wrap gap-2">
         <input name="q" defaultValue={kw} placeholder={t("职位或公司关键词", "Title or company")} className="min-w-48 flex-1 rounded-md border border-slate-300 px-3 py-2" />
@@ -72,7 +74,7 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
               // From 640 px up it is one line again.
               <li key={j.job_key} data-search-row className="flex flex-col gap-2.5 px-4 py-4 sm:flex-row sm:items-center sm:gap-4 sm:py-3">
                 <Link href={`/jobs/${encodeURIComponent(j.job_key)}`} className="block min-w-0 sm:flex-1">
-                  <p className="font-medium leading-snug">{j.title}</p>
+                  <p className="font-medium leading-snug">{j.title}{j.ats === "sample" && <SampleTag locale={locale} className="ml-2" />}</p>
                   <p className="mt-0.5 text-sm text-slate-700">{j.company}</p>
                   <p className="mt-1 text-sm leading-relaxed text-slate-500">
                     {[lab(locale, j.employment_type === "internship" ? EMPLOYMENT : SENIORITY, j.employment_type === "internship" ? "internship" : j.seniority === "unclear" ? null : j.seniority),
@@ -82,7 +84,7 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
                 </Link>
                 <div className="flex items-center justify-between gap-3 sm:shrink-0 sm:justify-end">
                   <SponsorTag job={j} locale={locale} className="min-w-0 sm:max-w-[16rem]" />
-                  <span className="ml-auto shrink-0"><WantButton jobKey={j.job_key} locale={locale} state={j.mine} inline /></span>
+                  <span className="ml-auto shrink-0"><WantButton jobKey={j.job_key} locale={locale} state={j.mine} quota={quota} inline /></span>
                 </div>
               </li>
             ))}

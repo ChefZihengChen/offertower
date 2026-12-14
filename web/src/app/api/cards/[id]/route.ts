@@ -1,4 +1,5 @@
 import { after, NextResponse } from "next/server";
+import { closeTailorTask, ensureTailorTask } from "@/lib/agent";
 import { claimDraft, draftAnswers, prepare } from "@/app/apply/form-pack";
 import { getUser } from "@/lib/auth";
 import { claimPrep, PREP_COLS } from "@/lib/cards";
@@ -22,7 +23,7 @@ const STATE = `c.id::int, c.decision, c.skip_reasons, ${PREP_COLS}, c.apply_clic
 export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
   const u = await getUser();
   const id = Number((await ctx.params).id);
-  const body = ((await req.json().catch(() => null)) ?? {}) as { action?: string; reasons?: unknown; view?: unknown };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { action?: string; reasons?: unknown; view?: unknown; force?: unknown };
   if (!Number.isInteger(id)) return NextResponse.json({ error: "not found" }, { status: 404 });
   const card = await one<{ id: number; decision: string; prep: string; prep_error: string | null }>(
     `select c.id::int, c.decision, ${PREP_COLS} from cards c where c.id = $1 and c.user_id = $2`, [id, u.id]);
@@ -34,7 +35,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
     case "want":
       // one database call checks the day's count, uses an extra when the day's own places are gone, and writes
       try {
-        await want(u.id, "feed", { cardId: id }, view);
+        await want(u.id, "feed", { cardId: id }, view, body.force === true);
       } catch (e) {
         if (e instanceof QuotaFull) return NextResponse.json({ error: "quota_full", quota: e.quota }, { status: 429 });
         if (e instanceof JobClosed) return NextResponse.json({ ...(await state()), error: "job_closed" }, { status: 409 });
@@ -45,6 +46,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
       // a card the user wanted gives its place (or its extra) back before it is skipped
       if (card.decision === "want") await q("select release_card($1::uuid, $2::bigint, false)", [u.id, id]);
       await q("update cards set decision = 'skip', decided_at = now() where id = $1 and user_id = $2", [id, u.id]);
+      await closeTailorTask(u.id, id);
       await logEvent(u.id, "swipe", { cardId: id, view, data: { dir: "skip" } });
       break;
     case "reasons": {
@@ -56,6 +58,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
     case "undo":
       // back to pending; the place in today's limit, or the extra the card used, is given back in the same step
       await q("select release_card($1::uuid, $2::bigint, false)", [u.id, id]);
+      await closeTailorTask(u.id, id);
       await logEvent(u.id, "undo", { cardId: id, view });
       break;
     case "retry":
@@ -63,6 +66,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
       if (card.decision !== "want") return NextResponse.json({ ...(await state()), error: "not_wanted" }, { status: 409 });
       if (!(await claimPrep(u.id, id))) return NextResponse.json({ ...(await state()), error: "busy" }, { status: 409 });
       after(() => prepare(u.id, id));
+      await ensureTailorTask(u.id, id, true);   // the pack starts again from the facts: the AI is asked again
       await logEvent(u.id, "retry", { cardId: id, view });
       break;
     case "answers": {
@@ -82,10 +86,12 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
       break;
     case "applied":
       await q("update cards set applied_at = now() where id = $1 and user_id = $2", [id, u.id]);
+      await closeTailorTask(u.id, id);
       await logEvent(u.id, "applied", { cardId: id });
       break;
     case "unapplied":
       await q("update cards set applied_at = null where id = $1 and user_id = $2", [id, u.id]);
+      await ensureTailorTask(u.id, id);
       break;
     default:
       return NextResponse.json({ error: "unknown action" }, { status: 400 });

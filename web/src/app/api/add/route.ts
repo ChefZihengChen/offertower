@@ -26,9 +26,10 @@ export async function POST(req: Request) {
 
 async function add(req: Request) {
   const u = await getUser();
-  const b = ((await req.json().catch(() => null)) ?? {}) as { url?: unknown; text?: unknown; company?: unknown; title?: unknown; preview?: unknown };
+  const b = ((await req.json().catch(() => null)) ?? {}) as { url?: unknown; text?: unknown; company?: unknown; title?: unknown; preview?: unknown; force?: unknown };
   const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   const url = str(b.url).slice(0, 600);
+  const force = b.force === true;   // the user was asked at their goal and said "add it"
   const text = str(b.text).slice(0, JD_MAX);
   // a link is kept on the card and opened by the user later: only a web address will do (L8)
   if (url && !/^https?:\/\/[^\s/]+\.[^\s/]+/i.test(url)) return NextResponse.json({ error: "bad_url" }, { status: 400 });
@@ -37,14 +38,14 @@ async function add(req: Request) {
     const known = await knownJob(url);
     if (known) {
       if (b.preview) return NextResponse.json({ kind: "known", job: known });
-      return NextResponse.json({ kind: "known", cardId: await wantJob(u.id, "paste", { jobKey: known.job_key }) });
+      return NextResponse.json({ kind: "known", cardId: await wantJob(u.id, "paste", { jobKey: known.job_key }, force) });
     }
     const got = await fetchPosting(url);
     if (!got || got.jd_text.length < 200) return NextResponse.json({ kind: "need_text" });
     const sp = await sponsorFor(got.company, got.jd_text);
     const custom = { ...got, sponsor_status: sp.status, sponsor_detail: sp.detail };
     if (b.preview) return NextResponse.json({ kind: "fetched", custom });
-    return NextResponse.json({ kind: "fetched", cardId: await wantJob(u.id, "paste", { custom }) });
+    return NextResponse.json({ kind: "fetched", cardId: await wantJob(u.id, "paste", { custom }, force) });
   }
 
   const company = cleanCompany(str(b.company).slice(0, 120));
@@ -54,5 +55,5 @@ async function add(req: Request) {
   // the pay range is read from the pasted text itself, with its period and currency (QA P1-9)
   const custom = { company, title, url: url || null, location: null, jd_text: text, sponsor_status: sp.status, sponsor_detail: sp.detail, ...payFields(payIn(text)) };
   if (b.preview) return NextResponse.json({ kind: "text", custom });
-  return NextResponse.json({ kind: "text", cardId: await wantJob(u.id, "paste", { custom }) });
+  return NextResponse.json({ kind: "text", cardId: await wantJob(u.id, "paste", { custom }, force) });
 }

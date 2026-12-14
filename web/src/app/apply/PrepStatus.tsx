@@ -2,11 +2,15 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { tFor, type Locale } from "@/lib/i18n";
+import type { AiState } from "@/lib/queue";
 import { isClosed } from "./prep-text";
 
 // The pack's state, polled every 3 seconds while it is being made (PRD F12: progress while generating, retry on
 // failure). The server reports a run older than 10 minutes as failed, so "Preparing…" always ends (P0-5).
-export function PrepStatus({ id, prep: prep0, error = null, locale }: { id: number; prep: string; error?: string | null; locale: Locale }) {
+// Once the pack exists, the label says who wrote it: "ready" is only for a pack the user's AI handed in and that passed the
+// check. Until then the pack is the user's facts as written, and the label says the AI has not tailored it yet.
+export function PrepStatus({ id, prep: prep0, error = null, locale, ai = "waiting", stalled = false }: {
+  id: number; prep: string; error?: string | null; locale: Locale; ai?: AiState; stalled?: boolean }) {
   const t = tFor(locale);
   const router = useRouter();
   const [prep, setPrep] = useState(prep0);
@@ -46,7 +50,20 @@ export function PrepStatus({ id, prep: prep0, error = null, locale }: { id: numb
     }
   }
   const more = note ? <span className="text-xs text-rose-700" role="status">{note}</span> : null;
-  if (prep === "ready") return <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-xs text-emerald-800">{t("材料好了", "Ready")}</span>;
+  if (prep === "ready") {
+    if (ai === "applied") return <span data-ai="applied" className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">{t("已申请", "Applied")}</span>;
+    if (ai === "review") return <span data-ai="review" className="rounded bg-emerald-50 px-1.5 py-0.5 text-xs text-emerald-800">● {t("AI 写好了，等你看", "Ready for you to review")}</span>;
+    const label = ai === "working" ? t("◐ AI 正在写", "◐ Your AI is working on it")
+      : ai === "revising" ? t("◐ AI 在改（没过检查，正在重写）", "◐ Your AI is revising it (it failed the check)")
+      : t("○ 等你的 AI", "○ Waiting for your AI");
+    return (
+      <>
+        <span data-ai={ai} className={`rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-700 ${ai === "working" && !stalled ? "animate-pulse" : ""}`}>{label}</span>
+        {ai === "waiting" && <span className="text-xs text-slate-500">{t("（现在是你的事实原话版）", "(your facts as written for now)")}</span>}
+        {stalled && <span data-stalled className="text-xs text-amber-700">{t("AI 好像停下了。回到 AI 那里再发一次「把要投的都改好」", "Your AI seems to have stopped. Send \"tailor all my jobs\" to it again")}</span>}
+      </>
+    );
+  }
   // a closed job cannot be prepared again: no retry
   if (prep === "failed" && isClosed(error)) return <span className="rounded bg-slate-200 px-1.5 py-0.5 text-xs text-slate-600">{t("岗位已下架，没有生成材料", "Job closed: nothing prepared")}</span>;
   if (prep === "failed") return <><button onClick={retry} className="rounded bg-rose-50 px-1.5 py-0.5 text-xs text-rose-800 underline">{t("生成失败，重试", "Failed, retry")}</button>{more}</>;

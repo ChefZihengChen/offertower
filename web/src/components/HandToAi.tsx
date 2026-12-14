@@ -13,7 +13,8 @@ export function HandToAi({ locale, phrase, why, cardId, taskId: t0 }: {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [copied, setCopied] = useState(false);
-  const say = cardId ? (taskId ? t(`改简历 #${taskId}`, `tailor #${taskId}`) : null) : phrase ?? t("开始", "start");
+  // the number is the job's own (the card the page is about, the same in the address bar), never the task's
+  const say = cardId ? (taskId ? t(`改简历 #${cardId}`, `tailor #${cardId}`) : null) : phrase ?? t("开始", "start");
 
   async function make() {
     setBusy(true);

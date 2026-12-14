@@ -1,0 +1,48 @@
+// The to-apply queue: what state each job is in, the next job to apply to, and the day's goal. Plain functions with no
+// server imports, so the pages, the client components and the tests all use the same ones.
+
+/** waiting: nobody has read the task yet. working: the user's AI read it. revising: its last hand-in failed the
+ *  check. review: an AI hand-in passed (not the facts-as-written pack). applied: the user applied. */
+export type AiState = "waiting" | "working" | "revising" | "review" | "applied";
+
+/** After the AI read a task, this long without a hand-in and the page says it seems to have stopped. */
+export const STALL_MINUTES = 15;
+
+export type TaskInfo = { failed: boolean; fetched: boolean; idle: boolean } | null;
+
+export function aiStateOf(o: { applied_at: string | null; pack_mode: string | null; task: TaskInfo }): { ai: AiState; stalled: boolean } {
+  if (o.applied_at) return { ai: "applied", stalled: false };
+  if (o.pack_mode === "agent" && !o.task) return { ai: "review", stalled: false };
+  if (o.task?.failed) return { ai: "revising", stalled: o.task.idle };
+  if (o.task?.fetched) return { ai: "working", stalled: o.task.idle };
+  if (o.pack_mode === "agent") return { ai: "review", stalled: false };
+  return { ai: "waiting", stalled: false };
+}
+
+type Q = { id: number; prep: string; ai: AiState; stalled?: boolean; applied_at?: string | null; job?: { status: string } | null };
+
+/** A job the user can apply to now: the AI's pack passed, the job is still open. */
+export const isReady = (c: Q) => c.prep === "ready" && c.ai === "review" && !c.applied_at && (!c.job || c.job.status === "open");
+/** A job that waits for the user's AI (not closed, not failed). */
+export const waitsForAi = (c: Q) => !c.applied_at && (c.ai === "waiting" || c.ai === "working" || c.ai === "revising")
+  && c.prep !== "failed" && (!c.job || c.job.status === "open");
+
+/** The next ready job after the ones already seen in this run (applied or skipped) and the current one. */
+export function nextReady<T extends Q>(cards: T[], from: number, run: number[]): T | null {
+  return cards.find((c) => c.id !== from && !run.includes(c.id) && isReady(c)) ?? null;
+}
+
+/** "Job i of k" for a run: the ones already seen, this one, and the ready ones not yet seen. */
+export function runPosition(cards: Q[], current: number, run: number[]) {
+  const rest = cards.filter((c) => c.id !== current && !run.includes(c.id) && isReady(c)).length;
+  return { i: run.length + 1, k: run.length + 1 + rest };
+}
+
+/** Applied plus in line has reached the user's goal: the next "want" asks first. */
+export const overGoal = (q: { applied: number; queued: number; limit: number }) => q.applied + q.queued >= q.limit;
+
+/** A string that changes whenever something a page shows about the queue changes (the pages poll it). */
+export const applySig = (cards: Q[], appliedCount: number) =>
+  `${appliedCount}|` + cards.map((c) => `${c.id}:${c.prep}:${c.ai}:${c.stalled ? 1 : 0}`).join(",");
+
+export const parseRun = (s: string | null | undefined) => (s ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 200);

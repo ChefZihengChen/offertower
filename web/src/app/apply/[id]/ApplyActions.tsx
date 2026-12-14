@@ -33,8 +33,9 @@ function useExtension(id: number, on: boolean) {
 /** hasForm: the pack is ready, has a form we read, and the resume header is complete (the page decides).
  *  gone: the job closed before anything could be prepared; the card can only be taken off the list.
  *  canRetry: no run is in progress and the job is still there. */
-export function ApplyActions({ id, url, closed, gone = false, applied: a0, locale, hasForm, canRetry = true }: {
-  id: number; url: string | null; closed: boolean; gone?: boolean; applied: boolean; locale: Locale; hasForm: boolean; canRetry?: boolean }) {
+export function ApplyActions({ id, url, closed, gone = false, applied: a0, locale, hasForm, canRetry = true, run: seen = [], queued = false }: {
+  id: number; url: string | null; closed: boolean; gone?: boolean; applied: boolean; locale: Locale; hasForm: boolean; canRetry?: boolean;
+  run?: number[]; queued?: boolean }) {
   const t = tFor(locale);
   const router = useRouter();
   const [mine, setApplied] = useState<boolean | null>(null);
@@ -86,6 +87,14 @@ export function ApplyActions({ id, url, closed, gone = false, applied: a0, local
         </span>
       ) : (
         <span className="rounded-md bg-slate-200 px-4 py-2 text-sm text-slate-500">{closed ? t("岗位已下架", "Job closed") : t("没有申请链接", "No link")}</span>
+      )}
+      {queued && !applied && !closed && (
+        <>
+          <button disabled={busy} data-submitted-next onClick={async () => { if (await run("applied", () => null)) router.push(`/apply/next?from=${id}&run=${seen.join(",")}`); }}
+            className="rounded-md bg-emerald-700 px-4 py-2 text-sm text-white hover:bg-emerald-800 disabled:opacity-40">{t("已提交，下一个 →", "Submitted, next →")}</button>
+          <button disabled={busy} data-skip onClick={() => router.push(`/apply/next?from=${id}&run=${seen.join(",")}`)}
+            className="text-sm text-slate-600 underline disabled:opacity-40">{t("先跳过", "Skip for now")}</button>
+        </>
       )}
       <label className="flex items-center gap-1.5 text-sm">
         <input type="checkbox" checked={applied} disabled={busy} onChange={async (e) => {

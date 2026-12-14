@@ -1,6 +1,7 @@
 // Everything a card shows, top to bottom (PRD F10: "从匹配分开始都要展示，顺序以后定"). A plain component: used inside
 // the swipe deck (client) and on server pages alike. The order and look here are a first cut; presentation comes later.
 import { cleanCompany, payFields, payIn, payLine, type CustomPay } from "@/app/add/posting";
+import { SampleTag } from "@/components/TailorAll";
 import type { Locale } from "@/lib/i18n";
 import { pick, tFor } from "@/lib/i18n";
 import { daysAgo, DEGREE, EMPLOYMENT, FUNCTION, lab, OPT_TAG, optWelcome, pay, PLACES, SENIORITY, SPONSOR, TONE_CLASS, WORKPLACE } from "@/lib/labels";
@@ -115,7 +116,7 @@ export function JobDetail({ job, custom, score, reason, matched, locale, compact
       {reason && <p className="rounded-md bg-blue-50 px-3 py-2 text-sm text-blue-900">{pick(locale, reason)}</p>}
       <div>
         {/* without the posting channel some boards are named for ("Acme - Website & LinkedIn") */}
-        <p className="text-sm text-slate-500">{cleanCompany(job.company)}</p>
+        <p className="text-sm text-slate-500">{cleanCompany(job.company)}{job.ats === "sample" && <SampleTag locale={locale} className="ml-2" />}</p>
         <h3 className="text-lg font-semibold leading-snug">{job.title}</h3>
         <p className="text-sm text-slate-600">{[place(job, locale), lab(locale, WORKPLACE, job.workplace)].filter(Boolean).join(" · ")}</p>
       </div>

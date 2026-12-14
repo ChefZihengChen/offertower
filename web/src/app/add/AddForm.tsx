@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { JobDetail } from "@/components/JobDetail";
-import { QuotaFullNote } from "@/components/Quota";
+import { useAddGuard } from "@/components/AddGuard";
 import { tFor, type Locale } from "@/lib/i18n";
 import type { CustomJob, Job, Quota } from "@/lib/types";
 
@@ -10,7 +10,7 @@ type Preview = { kind: "known"; job: Job } | { kind: "fetched" | "text"; custom:
 // what went wrong, and whether doing the same again can help (then the message comes with a retry button)
 type Problem = { text: string; retry: boolean };
 
-export function AddForm({ locale }: { locale: Locale }) {
+export function AddForm({ locale, quota: quota0 }: { locale: Locale; quota: Quota }) {
   const t = tFor(locale);
   const router = useRouter();
   const [url, setUrl] = useState("");
@@ -20,7 +20,8 @@ export function AddForm({ locale }: { locale: Locale }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<Problem | null>(null);
   const [last, setLast] = useState(true);   // the last call was a preview (what "Try again" repeats)
-  const [full, setFull] = useState<Quota | null>(null);
+  const [quota, setQuota] = useState(quota0);
+  const { guard, dialog } = useAddGuard(locale);
 
   /** The server answers a failure with a short code; this is the sentence for each. Never the error itself (P1-3). */
   function problem(status: number, code: unknown): Problem {
@@ -36,11 +37,18 @@ export function AddForm({ locale }: { locale: Locale }) {
     setLast(previewOnly);
     setErr(null);
     if (url.trim() && !/^https?:\/\/\S+\.\S+/i.test(url.trim())) { setErr(problem(400, "bad_url")); return; }
+    // adding (not the preview) at the goal for the day asks first
+    let force = false;
+    if (!previewOnly) {
+      const g = await guard(quota);
+      if (!g) return;
+      force = g.force;
+    }
     setBusy(true);
     try {
-      const r = await fetch("/api/add", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body(), preview: previewOnly }) });
+      const r = await fetch("/api/add", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body(), preview: previewOnly, ...(force ? { force: true } : {}) }) });
       const j = await r.json().catch(() => null);
-      if (r.status === 429 && j?.quota) { setFull(j.quota); return; }
+      if (r.status === 429 && j?.quota) { setQuota(j.quota); return; }
       if (!r.ok || !j) { setErr(problem(r.status, j?.error)); return; }
       if (j.kind === "need_text") { setNeedText(true); setPreview(null); return; }
       if (previewOnly) setPreview(j);
@@ -77,12 +85,12 @@ export function AddForm({ locale }: { locale: Locale }) {
           {err.retry && <button onClick={() => call(last)} disabled={busy} className="mt-2 rounded-md bg-rose-800 px-3 py-1.5 text-white disabled:opacity-40">{busy ? "…" : t("再试一次", "Try again")}</button>}
         </div>
       )}
-      {full && <QuotaFullNote locale={locale} quota={full} compact />}
+      {dialog}
       {preview && (
         <div className="space-y-3 rounded-lg border border-slate-200 p-4">
           {preview.kind === "known" && <p className="text-sm text-slate-500">{t("这个岗位在我们的岗位库里：", "This job is already in our pool:")}</p>}
           <JobDetail job={preview.kind === "known" ? preview.job : null} custom={preview.kind === "known" ? null : preview.custom} locale={locale} compact={preview.kind !== "known"} />
-          <button onClick={() => call(false)} disabled={busy || !!full} className="rounded-md bg-blue-700 px-4 py-2 text-sm text-white disabled:opacity-40">{busy ? "…" : t("加入要投的，生成材料", "Add and prepare materials")}</button>
+          <button onClick={() => call(false)} disabled={busy} className="rounded-md bg-blue-700 px-4 py-2 text-sm text-white disabled:opacity-40">{busy ? "…" : t("加入要投的，生成材料", "Add and prepare materials")}</button>
         </div>
       )}
     </div>

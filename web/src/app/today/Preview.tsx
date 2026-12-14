@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { SponsorTag } from "@/app/search/SponsorTag";
+import { SampleBanner, SampleTag } from "@/components/TailorAll";
 import { q } from "@/lib/db";
 import type { Locale } from "@/lib/i18n";
 import { daysAgo, EMPLOYMENT, FUNCTION, lab, pay, SENIORITY } from "@/lib/labels";
@@ -14,10 +15,10 @@ export async function Preview({ locale, t }: { locale: Locale; t: (zh: string, e
   const sample = rows.length > 0 && rows.every((j) => j.ats === "sample");
   return (
     <div>
+      {sample && <SampleBanner locale={locale} />}
       <div className="mb-4 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-slate-800" data-preview-note>
         <p className="font-medium">
-          {sample ? t("这些是虚构的样例岗位，还没按你推荐。", "These are fictional sample jobs, not picked for you yet.")
-            : t("这些是最新的岗位，还没按你推荐。", "These are the newest jobs, not picked for you yet.")}
+          {t("这些是最新的岗位，还没按你推荐。", "These are the newest jobs, not picked for you yet.")}
         </p>
         <p className="mt-1">
           {t("建好档案后，这里每天只放对你口径的岗位。", "Once you have a profile, this page shows only jobs that fit you, every day.")}{" "}
@@ -33,7 +34,7 @@ export async function Preview({ locale, t }: { locale: Locale; t: (zh: string, e
           {rows.map((j) => (
             <li key={j.job_key} className="flex flex-col gap-2.5 px-4 py-4 sm:flex-row sm:items-center sm:gap-4 sm:py-3">
               <Link href={`/jobs/${encodeURIComponent(j.job_key)}`} className="block min-w-0 sm:flex-1">
-                <p className="font-medium leading-snug">{j.title}</p>
+                <p className="font-medium leading-snug">{j.title}{j.ats === "sample" && <SampleTag locale={locale} className="ml-2" />}</p>
                 <p className="mt-0.5 text-sm text-slate-700">{j.company}</p>
                 <p className="mt-1 text-sm leading-relaxed text-slate-500">
                   {[lab(locale, j.employment_type === "internship" ? EMPLOYMENT : SENIORITY, j.employment_type === "internship" ? "internship" : j.seniority === "unclear" ? null : j.seniority),

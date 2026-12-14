@@ -22,7 +22,9 @@ $$;
 --   p_custom + p_custom_hash (a pasted posting): the card is found or made.
 -- Returns {"outcome": ok | already | full | closed | not_found, "card_id", "start_prep"}; start_prep says the caller
 -- must start the pack (this call set prep to running).
-create or replace function public.want_card(p_user uuid, p_card bigint, p_job_key text, p_custom jsonb, p_custom_hash text, p_source text)
+-- p_force: the user was asked "add this one too?" at their own goal and said yes: the day's count does not stop it.
+drop function if exists public.want_card(uuid, bigint, text, jsonb, text, text);
+create or replace function public.want_card(p_user uuid, p_card bigint, p_job_key text, p_custom jsonb, p_custom_hash text, p_source text, p_force boolean default false)
 returns jsonb language plpgsql set search_path = public as $$
 declare
   prof   record;
@@ -63,7 +65,7 @@ begin
   select count(*) into own from cards k
    where k.user_id = p_user and card_counts(k.decision, k.prep, k.prep_error) and k.decided_at is not null
      and k.decided_at::date = current_date;
-  if own >= prof.lim then
+  if own >= prof.lim and not coalesce(p_force, false) then
     return jsonb_build_object('outcome', 'full', 'card_id', c.id);
   end if;
 

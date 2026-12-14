@@ -1,11 +1,18 @@
 ---
 name: oj-tailor
-description: 按一个岗位的 JD 从用户的事实库定制一页英文简历和申请表文字题，交给 Open JobHunt 网页检查。用户说"改简历 #12"、"定制简历"、"tailor"、"做第 N 个待办"，或 `node oj.mjs tasks` 里有 tailor 待办时使用。Tailor a one-page US resume and written answers to one job, checked by the web app.
+description: 按一个岗位的 JD 从用户的事实库定制一页英文简历和申请表文字题，交给 Open JobHunt 网页检查。用户说"把要投的都改好"、"tailor all my jobs"、"改简历 #12"、"定制简历"、"tailor"，在对话里贴了一个 JD 或岗位链接要申请材料，或 `node oj.mjs tasks` 里有 tailor 待办时使用。Tailor a one-page US resume and written answers to one job, checked by the web app.
 ---
 
 # 按岗位定制简历
 
-输入：网页上的一个待办（用户在岗位上点了"交给你的 AI"，页面上那句话里的 `#12` 就是待办编号）。
+输入：网页上的待办。用户每点一次"想投"（或在网页"贴链接"贴了岗位），网页就自动建好一个 tailor 待办。页面上"改简历 #12"里的 `12` 是**岗位编号**，用 `card:12` 取（不是待办编号）。
+
+三种说法：
+- "把要投的都改好" / "tailor all my jobs"：把所有开着的 tailor 待办按顺序做完。
+- "改简历 #12"：只做岗位 12。
+- 用户在对话里贴了 JD 或链接：先按下面的"用户自己给 JD"加进网页，再照常做。
+
+模型：写稿和审查都用 Sonnet 这一档（Claude Code 开子 Agent 时指定 sonnet；Codex、Antigravity 用同一档的模型），不要用 Haiku 这类小模型写简历或做审查。
 输出：网页检查通过的简历和答案，用户在 `/apply/<岗位卡片>` 上看到。
 
 ## 铁律
@@ -17,8 +24,11 @@ description: 按一个岗位的 JD 从用户的事实库定制一页英文简历
 
 ## 步骤
 
-1. 用户没说编号时，运行 `node oj.mjs tasks --json` 找 `kind` 为 `tailor` 的待办；有好几个就逐个做，或问用户先做哪个。
-2. `node oj.mjs task get <id> --json`。读 `job`、`posting`、`facts`、`rules`、`resume_schema`、`base_resume`（可以当起点）、`questions`（申请表上要写的题，可能为空）、`result`（交什么），以及 `task.last_error`（上次被拒的原因）。
+0. **用户自己给 JD**（在对话里贴了 JD 或链接）：把它写成 `.oj/job.json`：`{ "company", "title", "jd_text"（JD 全文，至少 200 字）, "url"（有就写）, "location"（有就写） }`。只有链接没有全文时，请用户贴全文，不要自己去打开链接。运行 `node oj.mjs jobs add .oj/job.json --json`，返回的 `card` 就是岗位编号，接着做第 2 步。
+   - `need_fields`：缺公司、职位或 JD 太短，问用户补。
+   - `quota_full`：今天已投加排队到了用户设的数量。问用户"今天已经到 N 份了，还要再加这一个吗？"，同意了在文件里加 `"confirmed": true` 再运行一次；不同意就停。
+1. 列待办：`node oj.mjs tasks --json`，找 `kind` 为 `tailor` 的，每项的 `card` 是岗位编号。"把要投的都改好"时就按列表顺序逐个做第 2–7 步，**做完一份马上交一份**，不攒到最后；中途额度用完或出错，已交的都保留，下次用户再说同一句话就从没做完的接着做。
+2. `node oj.mjs task get card:<岗位编号> --json`（也接受待办编号）。读 `job`、`posting`、`facts`、`rules`、`resume_schema`、`base_resume`（可以当起点）、`questions`（申请表上要写的题，可能为空）、`result`（交什么），以及 `task.last_error`（上次被拒的原因）。
 3. **读 JD，列要求**：硬性要求、加分项、反复出现的词和这家公司自己的叫法。
 4. **对应，不堆砌**：给每条要求找真实的事实。
    - 同一件事换成 JD 的叫法可以，前提是那条事实确实说的是这件事。
@@ -37,13 +47,13 @@ description: 按一个岗位的 JD 从用户的事实库定制一页英文简历
    - 只有 independently、事实里没有的成果或数字、只在课程里出现的技能这三类可以问用户（见第 7 步的快速确认）。
    - 审查 Agent 判不清某个词是在说公司还是在说用户时，这行仍算 `ok`，但标 `"unsure": true`。网页只给这种行轻轻提示一下，答案照常自动填。
    - 全部 `ok` 后把审查结果写进 `review`：每行 `{ "where", "text", "verdict": "ok", "why", "rounds": 1 或 2, "fallback": 用了降级写法时为 true, "unsure": 拿不准时为 true }`。`where` 用 `why_company`、`why_role`、`answers.<题目 id>`，bullet 写它所在的经历。
-7. `node oj.mjs task submit <id> .oj/result.json --json`。
+7. `node oj.mjs task submit card:<岗位编号> .oj/result.json --json`。
    - `review_missing`：没写 `review`，回第 6 步。`review_pending`：`review` 里还有没改好的行，你自己改写再审。
    - 退出码 2、`check_failed`：照 `issues` 改**措辞**再交。数字、工具、职位、日期对不上时，改回事实里的说法。
    - 被拦了就自己改写重试，直到通过，不留空、不让用户代写。
-   - `issues` 里带 `ask: true` 的（independently、没说过的结果、只在课程名里出现的技能）：先把这部分去掉照常交。另外把这几项攒成**一条**快速确认发给用户，每项一句、用户答一个词就行：「X 是你一个人做的吗？（是/否）」「这件事大概省了多少时间？（填个数，不知道就跳过）」「要把课程里学的 Y 列进技能吗？（是/否）」。用户答「是」或给了数，按 `oj-start` 第 2 步补事实（`source` 是他刚说的话），再交一次；没答或答「否」就保持去掉。只有这三类能问用户。
+   - `issues` 里带 `ask: true` 的（independently、没说过的结果、只在课程名里出现的技能）：先把这部分去掉照常交。另外把这几项攒成**一条**快速确认发给用户（做多份时，等全部做完再一次问），每项一句、用户答一个词就行：「X 是你一个人做的吗？（是/否）」「这件事大概省了多少时间？（填个数，不知道就跳过）」「要把课程里学的 Y 列进技能吗？（是/否）」。用户答「是」或给了数，按 `oj-start` 第 2 步补事实（`source` 是他刚说的话），再交一次；没答或答「否」就保持去掉。只有这三类能问用户。
    - `no_pack`：网页还在准备这个岗位，等半分钟再交。
-8. 告诉用户（五行以内）：打开返回的 `open` 网址看结果；这份突出了什么；JD 里对不上的缺口；哪条说法比底稿更强、强在哪。
+8. 告诉用户（五行以内）：打开返回的 `open` 网址看结果；这份突出了什么；JD 里对不上的缺口；哪条说法比底稿更强、强在哪。做了多份时改成一份汇总：几份通过、哪几份停住了和原因，然后让用户去网页"要投的"点"开始投"。
 
 ## 写法要点（`rules` 是硬规则，这里是提醒）
 

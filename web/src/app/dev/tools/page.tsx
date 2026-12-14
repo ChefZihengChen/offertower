@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
+import { devToolsOn } from "@/lib/dev-tools";
 import { requireUser } from "@/lib/auth";
 import { one } from "@/lib/db";
 import { getProfile, localDay } from "@/lib/feed";
@@ -8,6 +10,7 @@ import { ToolButtons } from "./ToolButtons";
 
 // Test tools (lib/testing.ts): the state of the local account, and buttons that skip the waiting.
 export default async function Tools() {
+  if (!devToolsOn()) notFound();
   const user = await requireUser();
   const { locale, t } = await getT();
   const p = await getProfile(user.id);

@@ -10,11 +10,11 @@ export const maxDuration = 300;
 // "想投" from the search page (PRD F17); refused with 429 past today's limit (F22), with 409 when the job has closed.
 export async function POST(req: Request) {
   const u = await getUser();
-  const b = (await req.json().catch(() => null)) as { job_key?: unknown } | null;
+  const b = (await req.json().catch(() => null)) as { job_key?: unknown; force?: unknown } | null;
   const jobKey = typeof b?.job_key === "string" ? b.job_key : "";
   if (!jobKey) return NextResponse.json({ error: "not found" }, { status: 404 });
   try {
-    const cardId = await want(u.id, "search", { jobKey });
+    const cardId = await want(u.id, "search", { jobKey }, null, b?.force === true);
     if (cardId === null) return NextResponse.json({ error: "not found" }, { status: 404 });
     return NextResponse.json({ cardId, quota: await quotaOf(u.id) });
   } catch (e) {
