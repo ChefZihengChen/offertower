@@ -23,10 +23,10 @@ describes what the code does today.
    second run is quick.
 2. Open "Today": at most 10 jobs a day, at most 2 from one company. Each says why it was picked for you (role, place,
    skills, sponsorship record and so on). Swipe the cards or use the list. A job you have not decided on stays 7 days.
-3. Press "Want" or "Pass". You can want at most 10 jobs a day; the count starts again the next day.
-4. Go to "To apply", open a job, press "Hand it to your AI". The page gives you a line such as `tailor #12`; send it
-   to your AI. It tailors the resume to the posting, writes the written answers of the form, and hands them to the app,
-   which checks them. Refresh the page when it is done.
+3. Press "Want" or "Pass". Each job you want is queued for your AI. Past your daily goal (10 unless you change it) the
+   app asks before adding one more; you can tell it not to ask again today.
+4. Send your AI the sentence the page shows, "tailor all my jobs". It tailors the resume to each posting, writes the
+   written answers of the form, and hands each job to the app, which checks it. The pages update themselves.
 5. Check the resume and answers, and download the PDF. With the extension, press "Apply" and the company's form opens
    filled in; without it, press "Apply" (the plain link) and copy the answers one by one with the Copy buttons.
 6. You press Submit yourself. Then press "Applied" in the app (the extension records it for you when it sees the

@@ -164,11 +164,12 @@ yourself.
 ### Day to day
 
 1. When you want new jobs, say **refresh jobs** (once a day is enough). Open **Today** in the app, swipe through or scan the list, and mark the jobs you **Want**.
-2. Go to **To apply** at the top, open the job, and press **Hand it to your AI**. The page gives you a short phrase
-   such as `tailor #12`: copy it to your AI.
-3. When the AI is done, refresh the page: the tailored resume (downloadable as a PDF) and the application answers are
-   there. Read them over. With the extension, press **Apply** to have it fill the form, then press Submit yourself.
-4. For a job you found elsewhere, use **Add a job** at the top to paste its link or the full posting.
+2. After you pick, the page shows one sentence, **tailor all my jobs**: copy it to your AI. It tailors every job you
+   want and hands each one to the app to check; the page updates itself.
+3. Go to **To apply** at the top and press **Start applying**: for each job press **Apply** (the extension fills the
+   form), check it, press Submit yourself, then **Submitted, next**.
+4. For a job you found elsewhere, use **Add a job** at the top to paste its link or the full posting, or paste the
+   posting to your AI and ask for the application materials.
 
 ## Cost
 
@@ -225,7 +226,6 @@ More in the [user guide's troubleshooting](docs/guide.md#troubleshooting).
 - **The AI's resume keeps being sent back**: read the error it got. Usually it wrote something that is not in your
   facts. Add the real experience on the **Profile** page, then ask it to try again.
 - **Start over**: stop the app, delete `web/.devdata/` and `.oj/`, then `npm run dev` again.
-- **What is "Test" in the navigation bar?** A tools page for developers. You can ignore it.
 - **`git status` shows changes to `package-lock.json` after `npm install`**: different npm versions write the lock
   file slightly differently. It does not affect anything.
 
