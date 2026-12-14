@@ -279,3 +279,16 @@ test("the search word list: every function it names exists, and both languages r
   assert.equal(V.majorMatch("Business", "Business Analytics"), "related");
   assert.equal(V.majorMatch("Mechanical Engineering", "Business Analytics"), null);
 });
+
+test("the day's feed size follows the daily goal: 10 at least, 1.5 times the goal, 30 at most", () => {
+  assert.equal(M.feedSize(undefined), 10);
+  assert.equal(M.feedSize(null), 10);
+  assert.equal(M.feedSize(3), 10);
+  assert.equal(M.feedSize(10), 15);
+  assert.equal(M.feedSize(20), 30);
+  assert.equal(M.feedSize(50), 30);
+  const many = Array.from({ length: 60 }, (_, i) => ({ job: { company: `Co ${i}`, job_key: `k${i}`, posted_at: null, first_seen: TODAY.toISOString() }, base: 90, score: 90 - i / 10, tier: 0, stale: false }));
+  assert.equal(M.pickFeed(many, TODAY).length, 10, "the default");
+  assert.equal(M.pickFeed(many, TODAY, M.feedSize(20)).length, 30);
+  assert.equal(M.pickFeed(many, TODAY, M.feedSize(3)).length, 10);
+});

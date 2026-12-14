@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { SponsorTag } from "@/app/search/SponsorTag";
+import { NoticeLink } from "@/components/FirstUseNotice";
 import { SampleBanner, SampleTag } from "@/components/TailorAll";
 import { q } from "@/lib/db";
 import type { Locale } from "@/lib/i18n";
@@ -26,6 +27,7 @@ export async function Preview({ locale, t }: { locale: Locale; t: (zh: string, e
           {t("：在网页上填几项基本信息，经历和简历交给你自己的 AI（在 Claude Code、Codex 或 Antigravity 里打开这个项目文件夹，说“开始”）。",
              ": a few basics on the page, and your own AI does the experience and the resume (open this project folder in Claude Code, Codex or Antigravity and say “start”).")}
         </p>
+        <p className="mt-2"><NoticeLink className="text-blue-700 underline" /></p>
       </div>
       {rows.length === 0 ? (
         <p className="mt-8 text-center text-sm text-slate-500">{t("岗位库是空的。", "There are no jobs yet.")}</p>

@@ -4,7 +4,8 @@ import { getFacts, getProfile } from "@/lib/feed";
 import { getT } from "@/lib/locale";
 import { MAX_FACTS, missingRequired } from "@/lib/required";
 import { quotaOf } from "@/lib/quota";
-import { Conditions, DailyGoal, Facts, Header } from "./ProfileForms";
+import { NoticeLink } from "@/components/FirstUseNotice";
+import { ApplyStyle, Conditions, DailyGoal, EmailAlerts, Facts, Header } from "./ProfileForms";
 
 // "我的档案": what the user looks for, the resume header, every fact (see, edit, delete, add).
 export default async function Profile() {
@@ -17,7 +18,8 @@ export default async function Profile() {
     <div className="mx-auto max-w-4xl space-y-8 px-4 py-5">
       <div className="flex flex-wrap items-baseline gap-3">
         <h1 className="text-xl font-semibold">{t("我的档案", "My profile")}</h1>
-        <Link href="/resume" className="ml-auto text-sm underline">{t("看底稿简历", "Base resume")}</Link>
+        <NoticeLink className="ml-auto text-sm text-blue-700 underline" />
+        <Link href="/resume" className="text-sm underline">{t("看底稿简历", "Base resume")}</Link>
       </div>
       {missing.length > 0 && (
         <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">{t(`还差：${missing.map((m) => m.zh).join("、")}。填完才开始推送。`, `Still needed: ${missing.map((m) => m.en).join(", ")}. The feed starts once they are done.`)} <Link href="/onboarding" className="underline">{t("去填写", "Fill them in")}</Link></p>
@@ -29,6 +31,15 @@ export default async function Profile() {
       <section id="goal">
         <h2 className="mb-3 font-semibold">{t("每天的目标", "Daily goal")}</h2>
         <DailyGoal locale={locale} limit={quota.limit} />
+      </section>
+      <section id="apply-style">
+        <h2 className="mb-3 font-semibold">{t("你想怎么投", "How you want to apply")}</h2>
+        <ApplyStyle locale={locale} value={p!.onboarding?.apply_style ?? null} />
+      </section>
+      <section id="email-alerts">
+        <h2 className="mb-3 flex flex-wrap items-center gap-2 font-semibold">{t("邮件跟踪", "Email tracking")}
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-normal text-slate-600">{t("还没做好", "Not built yet")}</span></h2>
+        <EmailAlerts locale={locale} value={p!.onboarding?.email_alerts ?? null} />
       </section>
       <section id="header">
         <h2 className="mb-1 font-semibold">{t("简历抬头", "Resume header")}</h2>

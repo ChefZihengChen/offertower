@@ -11,11 +11,18 @@ const bad = (error: string) => NextResponse.json({ error }, { status: 400 });
 // answers, school and major, the resume header, the time zone, the interface language, the view preference. When the
 // required answers and the resume header are complete, onboarded_at is set and the daily feed starts. A value that
 // cannot be used is refused with a fixed code and nothing is saved; it is never stored "as close as we could".
-export async function saveProfile(userId: string, b: Record<string, unknown>) {
+export const APPLY_STYLES = ["hands_off", "fast", "careful"] as const;
+export const EMAIL_ALERTS = ["yes", "no", "later"] as const;
+
+// fromAgent: the user's own AI is calling. It may not mark the first-use notice as read: only the user's click does.
+export async function saveProfile(userId: string, b: Record<string, unknown>, opts: { fromAgent?: boolean } = {}) {
   const u = { id: userId };
   const set: string[] = [];
   const vals: unknown[] = [u.id];
   const put = (col: string, v: unknown, cast = "") => { vals.push(v); set.push(`${col} = $${vals.length}${cast}`); };
+  // every onboarding key goes into ONE assignment at the end (Postgres refuses two assignments to a column)
+  const onb: Record<string, unknown> = {};
+  let noticeRead = false;
   const str = (v: unknown, n = 120) => (typeof v === "string" ? v.trim().slice(0, n) || null : null);
 
   if ("needs_sponsor" in b) put("needs_sponsor", typeof b.needs_sponsor === "boolean" ? b.needs_sponsor : null);
@@ -36,6 +43,20 @@ export async function saveProfile(userId: string, b: Record<string, unknown>) {
     const n = b.daily_limit;
     if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 50) return bad("bad_daily_limit");
     put("daily_limit", n);
+    onb.daily_limit_chosen = true;
+  }
+  if ("apply_style" in b) {
+    if (!(APPLY_STYLES as readonly unknown[]).includes(b.apply_style)) return bad("bad_apply_style");
+    onb.apply_style = b.apply_style;
+  }
+  if ("email_alerts" in b) {
+    if (!(EMAIL_ALERTS as readonly unknown[]).includes(b.email_alerts)) return bad("bad_email_alerts");
+    onb.email_alerts = b.email_alerts;
+  }
+  if ("notice_read" in b) {
+    if (opts.fromAgent || b.notice_read !== true) return bad("bad_request");
+    // set once: the first acknowledgement stays
+    noticeRead = true;
   }
   if ("pref_view" in b) put("pref_view", b.pref_view === "list" || b.pref_view === "swipe" ? b.pref_view : null);
   if ("locale" in b) {
@@ -43,7 +64,7 @@ export async function saveProfile(userId: string, b: Record<string, unknown>) {
     if (b.locale !== "zh" && b.locale !== "en") return bad("bad_request");
     put("locale", b.locale);
     // a language someone chose (the switch, the profile, the user's AI) wins over the browser's from now on
-    set.push(`onboarding = onboarding || '{"locale_chosen": true}'::jsonb`);
+    onb.locale_chosen = true;
   }
   if ("timezone" in b) {
     // The user's day (the daily limit, "today") is computed from this, by Intl in the app and by
@@ -54,8 +75,7 @@ export async function saveProfile(userId: string, b: Record<string, unknown>) {
   }
   // merged into what is there: the interview's progress and the conversation's language live in the same column
   if ("onboarding_path" in b) {
-    vals.push(json({ path: b.onboarding_path === "resume" ? "resume" : "chat" }));
-    set.push(`onboarding = onboarding || $${vals.length}::jsonb`);
+    onb.path = b.onboarding_path === "resume" ? "resume" : "chat";
   }
   if ("resume_header" in b) {
     if (!b.resume_header || typeof b.resume_header !== "object") return bad("bad_request");
@@ -65,6 +85,14 @@ export async function saveProfile(userId: string, b: Record<string, unknown>) {
     if (problem) return bad(problem);
     put("resume_header", json(header), "::jsonb");
   }
+  if (Object.keys(onb).length || noticeRead) {
+    vals.push(json(onb));
+    const patch = `onboarding || $${vals.length}::jsonb`;
+    // notice_read_at is set once: the first acknowledgement stays
+    set.push(noticeRead
+      ? `onboarding = (${patch}) || case when onboarding ? 'notice_read_at' then '{}'::jsonb else jsonb_build_object('notice_read_at', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')) end`
+      : `onboarding = ${patch}`);
+  }
   if (set.length) await q(`update profiles set ${set.join(", ")}, updated_at = now() where user_id = $1`, vals);
 
   const p = await getProfile(u.id);
@@ -73,5 +101,7 @@ export async function saveProfile(userId: string, b: Record<string, unknown>) {
   // one statement, and the same answer however often it runs: started once complete, stopped while something is missing
   await q("update profiles set onboarded_at = case when $2::boolean then coalesce(onboarded_at, now()) else null end where user_id = $1",
     [u.id, missing.length === 0]);
-  return NextResponse.json({ ok: true, missing: missing.map((m) => m.key), onboarded: !missing.length, timezone: p.timezone, locale: p.locale });
+  return NextResponse.json({ ok: true, missing: missing.map((m) => m.key), onboarded: !missing.length, timezone: p.timezone, locale: p.locale,
+    apply_style: p.onboarding?.apply_style ?? null, email_alerts: p.onboarding?.email_alerts ?? null,
+    notice_read_at: p.onboarding?.notice_read_at ?? null, daily_limit_chosen: p.onboarding?.daily_limit_chosen === true });
 }

@@ -3,9 +3,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Basics, HeaderForm, type Asked } from "@/app/onboarding/Onboarding";
 import { tFor, type Locale } from "@/lib/i18n";
-import { errorText, send } from "@/lib/labels";
+import { APPLY_STYLE, EMAIL_ALERT, errorText, send } from "@/lib/labels";
 import { MAX_FACTS } from "@/lib/required";
-import type { Fact, ResumeHeader } from "@/lib/types";
+import type { ApplyStyle as Style, EmailAlerts as Alerts, Fact, ResumeHeader } from "@/lib/types";
 
 // Every save on this page goes through send(): a request that fails says so in one sentence next to the form, the
 // form keeps what was typed, and its button is the retry. "Saved" is shown only after the server said so.
@@ -55,9 +55,85 @@ export function DailyGoal({ locale, limit }: { locale: Locale; limit: number }) 
           onChange={(e) => setV(e.target.value)} onBlur={(e) => { if (e.target.value !== String(limit)) void save(e.target.value); }}
           className="w-20 rounded-md border border-slate-300 px-2 py-1" />
       </label>
-      <p className="mt-1.5 text-xs text-slate-500">{t("今天投完加排队到这个数，再想加一个时会先问你一声，不会拦着你。默认 10。", "When applied plus in line reaches this number, adding one more asks you first; nothing is blocked. Default 10.")}</p>
-      {msg && <p role={msg.ok ? "status" : "alert"} className={`mt-2 text-sm ${msg.ok ? "text-emerald-700" : "text-rose-700"}`}>{msg.text}</p>}
+      <p className="mt-1.5 text-xs text-slate-500">{t("今天投完加排队到这个数，再想加一个时会先问你一声，不会拦着你。默认 10。", "Once the jobs you applied to today and the ones in line reach this number, we check with you before adding more; nothing is blocked. Default 10.")}</p>
+      <p className="mt-1 text-xs text-slate-500">{t("每一份定制简历，你的 AI 大约要写两轮，所以数字越大，用掉的订阅额度越多，一天 20 份可能会碰到额度上限。", "Your AI writes each tailored resume in about two rounds, so the bigger the number, the more of your plan it uses; 20 a day may hit your plan's limit.")}</p>
+      <p role={msg?.ok === false ? "alert" : "status"} className={`mt-2 min-h-5 text-sm ${msg?.ok === false ? "text-rose-700" : "text-emerald-700"}`}>{msg?.text ?? ""}</p>
     </div>
+  );
+}
+
+/** One choice saved as soon as it is picked (one field of POST /api/profile), with "Saved" or the reason it was not. */
+function useSaveOne<V extends string>(locale: Locale, field: string, saved: V | null) {
+  const router = useRouter();
+  const [v, setV] = useState<V | null>(saved);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  async function pick(next: V) {
+    if (busy || next === v) return;
+    const before = v;
+    setV(next);
+    setBusy(true);
+    setMsg(null);
+    const r = await send("/api/profile", { [field]: next });
+    setBusy(false);
+    if (!r.ok) { setV(before); return setMsg({ ok: false, text: errorText(locale, r.code) }); }
+    setMsg({ ok: true, text: tFor(locale)("已保存。", "Saved.") });
+    router.refresh();
+    window.setTimeout(() => setMsg(null), 4000);
+  }
+  // the line is always there (empty until a save), so "Saved" appearing does not push anything down
+  const note = <p role={msg?.ok === false ? "alert" : "status"} className={`mt-2 min-h-5 text-sm ${msg?.ok === false ? "text-rose-700" : "text-emerald-700"}`}>{msg?.text ?? ""}</p>;
+  return { v, busy, pick, note };
+}
+
+/** "你想怎么投": fast, careful or hands-off (profiles.onboarding.apply_style). Not chosen yet counts as fast. */
+export function ApplyStyle({ locale, value }: { locale: Locale; value: Style | null }) {
+  const t = tFor(locale);
+  const { v, busy, pick, note } = useSaveOne<Style>(locale, "apply_style", value);
+  const shown = v ?? "fast";
+  return (
+    <fieldset className="rounded-lg border border-slate-200 p-4" data-apply-style>
+      <legend className="sr-only">{t("你想怎么投", "How you want to apply")}</legend>
+      <div className="space-y-3">
+        {(["fast", "careful", "hands_off"] as const).map((k) => (
+          <label key={k} className="flex cursor-pointer items-start gap-2.5 text-sm">
+            <input type="radio" name="apply_style" value={k} checked={shown === k} disabled={busy}
+              aria-label={APPLY_STYLE[k][locale]} aria-describedby={`apply-style-${k}`}
+              onChange={() => pick(k)} onClick={() => { if (v === null && k === "fast") void pick(k); }} className="mt-1" />
+            <span>
+              <span className="font-medium">{APPLY_STYLE[k][locale]}</span>
+              {k === "fast" && v === null && <span className="ml-2 text-xs text-slate-500">{t("（还没选，默认是这个）", "(not chosen yet; this is the default)")}</span>}
+              {k === "hands_off" && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">{t("部分还在做", "Partly not built yet")}</span>}
+              <span id={`apply-style-${k}`} className="mt-0.5 block text-slate-500">{APPLY_STYLE[k].line[locale]}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      <p className="mt-3 text-xs text-slate-500">{t("今天三种方式的按钮和插件都一样，只改变你的 AI 讲给你的下一步。", "Today the buttons and the extension work the same in all three; only the next steps your AI tells you change.")}</p>
+      {note}
+    </fieldset>
+  );
+}
+
+/** "邮件跟踪", not built yet: only what the user wants once it is (profiles.onboarding.email_alerts). */
+export function EmailAlerts({ locale, value }: { locale: Locale; value: Alerts | null }) {
+  const t = tFor(locale);
+  const { v, busy, pick, note } = useSaveOne<Alerts>(locale, "email_alerts", value);
+  return (
+    <fieldset className="rounded-lg border border-slate-200 p-4" data-email-alerts>
+      <legend className="sr-only">{t("邮件跟踪（还没做好）", "Email tracking (not built yet)")}</legend>
+      <p className="mb-2 text-sm text-slate-700">{t("以后让 AI 帮你看求职邮件（面试邀请、拒信）并提醒你。", "Later: your AI reads your job-search email (interview invites, rejections) and reminds you.")}</p>
+      <div className="flex flex-wrap gap-x-5 gap-y-2">
+        {(["yes", "no", "later"] as const).map((k) => (
+          <label key={k} className="flex cursor-pointer items-center gap-2 text-sm">
+            <input type="radio" name="email_alerts" value={k} checked={v === k} disabled={busy} onChange={() => pick(k)} aria-label={EMAIL_ALERT[k][locale]} />
+            {EMAIL_ALERT[k][locale]}
+          </label>
+        ))}
+      </div>
+      <p className="mt-2 text-xs text-slate-500">{t("由你自己的 AI 工具连接邮箱来读，网页不存邮箱密码；只有支持邮箱连接的 AI 工具能用。", "Your own AI tool would connect to your mailbox and read it; this page never stores your email password. Only AI tools that can connect to a mailbox can do this.")}</p>
+      {note}
+    </fieldset>
   );
 }
 

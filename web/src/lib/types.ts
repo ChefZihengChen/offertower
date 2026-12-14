@@ -19,9 +19,16 @@ export type Profile = {
   daily_limit?: number | null;      // jobs the user wants to apply to a day; null = the default (lib/quota.ts)
   resume_header: ResumeHeader;
   // interview: where the onboarding interview is (lib/interview.ts); base_refresh: when the base resume was last rewritten for it
-  onboarding: { path?: "resume" | "chat"; stage?: string; done?: boolean; base_auto?: boolean; lang?: "zh" | "en"; interview?: InterviewState; base_refresh?: string };
+  onboarding: { path?: "resume" | "chat"; stage?: string; done?: boolean; base_auto?: boolean; lang?: "zh" | "en"; interview?: InterviewState; base_refresh?: string;
+    apply_style?: ApplyStyle;            // how the user wants to apply; empty = not chosen, treated as "fast"
+    email_alerts?: EmailAlerts;          // email tracking later; empty = not asked
+    notice_read_at?: string;             // ISO time the user acknowledged the first-use notice (set once)
+    daily_limit_chosen?: boolean };      // the user (or their AI) has set the daily goal at least once
   onboarded_at: string | null;
 };
+
+export type ApplyStyle = "hands_off" | "fast" | "careful";
+export type EmailAlerts = "yes" | "no" | "later";
 
 export type ResumeHeader = { name?: string; email?: string; phone?: string; linkedin?: string; location?: string; website?: string };
 

@@ -1,9 +1,12 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
+import { FirstUseNotice } from "@/components/FirstUseNotice";
 import { Footer } from "@/components/Footer";
 import { LangToggle } from "@/components/LangToggle";
 import { LocaleProvider } from "@/components/LocaleProvider";
+import { getUser } from "@/lib/auth";
 import { devToolsOn } from "@/lib/dev-tools";
+import { getProfile } from "@/lib/feed";
 import { getT } from "@/lib/locale";
 import "./globals.css";
 
@@ -15,6 +18,9 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1 };
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   const { locale, t } = await getT();
+  // The first-use notice opens on whatever page a new user lands on, until they press "I've read this". If the
+  // profile cannot be read (the database still starting), the page shows without it and it comes on a later page.
+  const firstUse = await getUser().then((u) => getProfile(u.id)).then((p) => !!p && !p.onboarding?.notice_read_at).catch(() => false);
   const nav = [
     { href: "/today", label: t("今天的岗位", "Today") },
     { href: "/apply", label: t("要投的", "To apply") },
@@ -48,6 +54,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           </header>
           <main className="flex-1">{children}</main>
           <Footer locale={locale} />
+          {firstUse && <FirstUseNotice />}
         </LocaleProvider>
       </body>
     </html>

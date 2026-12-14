@@ -1,10 +1,11 @@
 "use client";
 import Link from "next/link";
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { NoticeLink } from "@/components/FirstUseNotice";
 import { HandToAi } from "@/components/HandToAi";
 import { tFor, type Locale } from "@/lib/i18n";
 import type { PlanView } from "@/lib/interview";
-import { defaultSeeking, DEGREE, errorText, FUNCTION, PLACES, SEEKING, send, VISA, zoneName, type Seeking } from "@/lib/labels";
+import { APPLY_STYLE, defaultSeeking, DEGREE, errorText, FUNCTION, PLACES, SEEKING, send, VISA, zoneName, type Seeking } from "@/lib/labels";
 import { headerProblem, headerReady, missingBasics, missingRequired, REQUIRED, timeZones, US_ZONES } from "@/lib/required";
 import type { Profile, ResumeHeader } from "@/lib/types";
 import { InterviewProgress } from "./InterviewPanel";
@@ -86,10 +87,17 @@ export function Onboarding({ locale, profile, email, factCount: count, plan }: {
               <p className="mt-2 text-sm lg:hidden"><Link href="/today" className="font-medium text-blue-700 underline">{t("去看今天的岗位", "See today's jobs")} →</Link></p>
             </div>
             <HandToAi locale={locale} phrase={t("开始", "start")}
-              why={t("读旧简历、把经历问清楚、写第一份底稿简历，都由你自己的 AI 来做（用你已有的 Claude 或 ChatGPT 订阅，不用另外付费）。做完后刷新这一页，进度会显示在这一页上。",
-                     "Reading your old resume, asking about your experience and writing your first base resume are done by your own AI (with the Claude or ChatGPT plan you already have, at no extra cost). Refresh this page when it is done and the progress shows on this page.")} />
+              why={t("读旧简历、把经历问清楚、写第一份底稿简历，都由你自己的 AI 来做（Claude Code、Codex 或 Antigravity，用你已有的订阅，不用另外付费）。做完后刷新这一页，进度会显示在这一页上。",
+                     "Reading your old resume, asking about your experience and writing your first base resume are done by your own AI (Claude Code, Codex or Antigravity, on the plan you already have, at no extra cost). Refresh this page when it is done and the progress shows on this page.")} />
             <div className="lg:hidden"><InterviewProgress locale={locale} plan={plan} compact /></div>
             {!!profile.onboarding?.done && count > 0 && <WhatNext locale={locale} complete={plan.complete} />}
+            {/* the AI asks this once the base resume is written; what was chosen is shown here and changed on the profile */}
+            {profile.onboarding?.apply_style && APPLY_STYLE[profile.onboarding.apply_style] && (
+              <p className="text-sm text-slate-600" data-apply-style>
+                {t("你的方式：", "How you apply: ")}<b className="text-slate-900">{APPLY_STYLE[profile.onboarding.apply_style][locale]}</b>{" "}
+                <Link href="/profile#apply-style" className="underline">{t("（在我的档案里改）", "(change it on your profile)")}</Link>
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -164,6 +172,9 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
   const [picked, setPicked] = useState<string | null>(null);
   const tz = picked ?? (proposeZone ? device : null) ?? p.timezone;
   const zones = useMemo(() => (device ? timeZones(tz) : [...new Set([...US_ZONES, tz])]), [device, tz]);
+  // question 7 (onboarding only): jobs per day, the saved goal or 10; the profile page has its own block for it
+  const [limit, setLimit] = useState(String(p.daily_limit ?? 10));
+  const limitOk = /^\d{1,2}$/.test(limit) && Number(limit) >= 1 && Number(limit) <= 50;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const miss = missingBasics({ ...f, grad_date: f.grad_date || null, visa_status: f.visa_status || null });
@@ -172,21 +183,24 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
     setBusy(true);
     setErr("");
     // The language the user is reading now goes with the answers, so emails and AI text come in it.
-    const r = await send<{ timezone?: string }>("/api/profile", { ...f, seeking, locale, ...(picked !== null || proposeZone ? { timezone: tz } : {}) });
+    const r = await send<{ timezone?: string }>("/api/profile", { ...f, seeking, locale, ...(picked !== null || proposeZone ? { timezone: tz } : {}),
+      ...(compact ? {} : { daily_limit: Number(limit) }) });
     setBusy(false);
     if (!r.ok) return setErr(errorText(locale, r.code));
     setPicked(null);
     setChosen(seeking);
     onSaved({ ...p, ...f, seeking, school: f.school || null, degree: f.degree || null, major: f.major || null,
-      grad_date: f.grad_date ? `${f.grad_date}-01` : null, visa_status: f.visa_status || null, locale, timezone: r.data.timezone ?? tz });
+      grad_date: f.grad_date ? `${f.grad_date}-01` : null, visa_status: f.visa_status || null, locale, timezone: r.data.timezone ?? tz,
+      ...(compact ? {} : { daily_limit: Number(limit), onboarding: { ...p.onboarding, daily_limit_chosen: true } }) });
   }
   const label = "mb-1.5 block text-sm font-medium";
   return (
     <form onSubmit={save} className="space-y-6">
       {!compact && (
         <div>
-          <h1 className="text-xl font-semibold">{t("先回答六个问题", "Six questions first")}</h1>
-          <p className="mt-1 text-sm text-slate-600">{t("我们按这些回答每天给你挑岗位。大约 1 分钟，之后随时能改。", "We pick your jobs each day from these answers. It takes about a minute and you can change them at any time.")}</p>
+          <h1 className="text-xl font-semibold">{t("先回答七个问题", "Seven questions first")}</h1>
+          <p className="mt-1 text-sm text-slate-600">{t("我们按这些回答每天给你挑岗位。大约 1 分钟，之后随时能改。", "We pick your jobs each day from these answers. It takes about a minute and you can change them at any time.")}{" "}
+            <NoticeLink className="text-blue-700 underline" /></p>
         </div>
       )}
       <div>
@@ -242,6 +256,28 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
         <span className={label}>{t("6. 想去的地方（可多选）", "6. Places you want (pick any)")}</span>
         <Chips options={PLACES} value={f.target_places} onChange={(v) => setF({ ...f, target_places: v })} locale={locale} />
       </div>
+      {!compact && (
+        <div>
+          <span className={label} id="q-daily-limit">{t("7. 每天想投几份？", "7. How many jobs a day do you want to apply to?")}</span>
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-labelledby="q-daily-limit">
+            {[3, 5, 10, 20].map((n) => (
+              <button type="button" key={n} aria-pressed={Number(limit) === n} onClick={() => setLimit(String(n))}
+                className={`rounded-md border px-4 py-1.5 text-sm ${Number(limit) === n ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300"}`}>
+                {n}{n === 10 && <span className="ml-1 text-xs opacity-80">{t("默认", "default")}</span>}
+              </button>
+            ))}
+            <label className="flex items-center gap-1.5 text-sm text-slate-600">{t("或", "or")}
+              <input type="number" inputMode="numeric" min={1} max={50} value={limit} onChange={(e) => setLimit(e.target.value)} aria-invalid={!limitOk || undefined}
+                aria-label={t("每天想投几份（1 到 50）", "Jobs per day (1 to 50)")} className={`w-20 rounded-md border px-2 py-1.5 ${limitOk ? "border-slate-300" : "border-rose-500"}`} />
+              {t("份（1–50）", "(1–50)")}
+            </label>
+          </div>
+          {!limitOk && <p role="alert" className="mt-1 text-sm text-rose-700">{errorText(locale, "bad_daily_limit")}</p>}
+          <p className="mt-1 text-xs text-slate-500">{t(
+            "我们每天按这个数给你挑岗位。每一份定制简历，你的 AI 大约要写两轮，所以数字越大，用掉的订阅额度越多，一天 20 份可能会碰到额度上限。拿不准就选 10，以后在「我的档案」里随时能改。",
+            "We pick this many jobs for you each day. Your AI writes each tailored resume in about two rounds, so the bigger the number, the more of your plan it uses; 20 a day may hit your plan's limit. If unsure, choose 10; you can change it on your profile at any time.")}</p>
+        </div>
+      )}
       <fieldset>
         <legend className={label}>{t("学校、学位和专业（可以先空着）", "School, degree and major (optional)")}</legend>
         <div className="grid gap-3 sm:grid-cols-3">
@@ -267,7 +303,7 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
         </span>
       </label>
       <Failed text={err} />
-      <button disabled={busy || miss.length > 0} className="rounded-md bg-blue-700 px-5 py-2 text-white disabled:opacity-40">
+      <button disabled={busy || miss.length > 0 || (!compact && !limitOk)} className="rounded-md bg-blue-700 px-5 py-2 text-white disabled:opacity-40">
         {busy ? t("正在保存…", "Saving…") : err ? t("再试一次", "Try again") : compact ? t("保存", "Save") : t("保存，下一步", "Save and continue")}
       </button>
       {miss.length > 0 && <p className="!mt-2 text-sm text-slate-500">{t(`还没答：${miss.map((m) => m.zh).join("、")}`, `Not answered yet: ${miss.map((m) => m.en).join(", ")}`)}</p>}

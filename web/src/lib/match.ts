@@ -28,6 +28,10 @@ import type { SearchGroup } from "./vocab";
 
 export const MIN_SCORE = 45;
 export const PER_DAY = 10;
+export const PER_DAY_MAX = 30;
+/** How many picks a day: follows the user's daily goal, 1.5 times it (some are passed on), at least PER_DAY, at most PER_DAY_MAX. */
+export const feedSize = (dailyLimit?: number | null) =>
+  typeof dailyLimit === "number" && dailyLimit > 0 ? Math.min(PER_DAY_MAX, Math.max(PER_DAY, Math.ceil(dailyLimit * 1.5))) : PER_DAY;
 const PER_COMPANY = 2;
 
 // Plain column names only (a cast is fine): lib/cards.ts and lib/add.ts build their own selects from this list.
@@ -276,10 +280,10 @@ export function score(job: MatchJob, p: MatchProfile, me: Me, fb: Feedback, toda
   };
 }
 
-/** The day's picks: scored, filtered at MIN_SCORE, ordered, capped per company and at PER_DAY. A posting older than
+/** The day's picks: scored, filtered at MIN_SCORE, ordered, capped per company and at perDay (feedSize). A posting older than
  *  STALE_DAYS comes after every fresher one, and only when at least FEED_TOP fresher ones are ahead of it: with fewer,
  *  the feed is shorter instead of putting an old posting at the top. */
-export function pickFeed(scored: Scored[], today = new Date()) {
+export function pickFeed(scored: Scored[], today = new Date(), perDay = PER_DAY) {
   const ok = scored.filter((s) => s.base >= MIN_SCORE);
   ok.sort((a, b) => Number(a.stale) - Number(b.stale) || a.tier - b.tier || b.score - a.score
     || ageDays(a.job, today) - ageDays(b.job, today) || a.job.job_key.localeCompare(b.job.job_key));
@@ -291,7 +295,7 @@ export function pickFeed(scored: Scored[], today = new Date()) {
     if (n >= PER_COMPANY) continue;
     perCompany.set(s.job.company, n + 1);
     out.push(s);
-    if (out.length >= PER_DAY) break;
+    if (out.length >= perDay) break;
   }
   return out;
 }

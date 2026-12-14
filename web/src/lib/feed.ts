@@ -1,6 +1,6 @@
 import "server-only";
 import { json, one, q } from "./db";
-import { candidates, feedbackOf, meOf, pickFeed, score } from "./match";
+import { candidates, feedbackOf, feedSize, meOf, pickFeed, score } from "./match";
 import type { MatchProfile } from "./match";
 import type { Fact } from "./types";
 
@@ -59,7 +59,7 @@ export async function makeFeed(userId: string, opts: { now?: Date } = {}): Promi
   const skills = me.skills;
   const [fb, pool] = await Promise.all([feedbackOf(userId), candidates(p, me, now)]);
   const scored = pool.filter((j) => !fb.companies.has(j.company)).map((j) => score(j, p, me, fb, now));
-  const picks = pickFeed(scored, now);
+  const picks = pickFeed(scored, now, feedSize(p.daily_limit));
 
   const expires = localDay(p.timezone, new Date(now.getTime() + KEEP_DAYS * 86400000));
   const rows = picks.map((s, i) => ({

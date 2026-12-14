@@ -355,6 +355,24 @@ export const overLevel = (j: LevelJob, degree: string | null | undefined) =>
   titleOver(j.title) || (degree !== "phd" && !statesStarter(j) && paysLikeExperienced(j));
 
 // ---------------------------------------------------------------- what the user is looking for, and the calendar
+/** How the user wants to apply (profiles.onboarding.apply_style; empty counts as "fast"). The name, then one plain line. */
+export const APPLY_STYLE: Record<string, L & { line: L }> = {
+  fast: { zh: "海投效率党", en: "Fast, many applications",
+    line: { zh: "你的 AI 把你点了“想投”的岗位都改好，插件填表，你扫一眼、点提交。", en: "Your AI tailors every job you marked Want, the extension fills the form, you take a look and press Submit." } },
+  careful: { zh: "谨慎用户", en: "Careful",
+    line: { zh: "你的 AI 只准备材料，你自己复制粘贴、自己去投。", en: "Your AI only prepares the material; you copy, paste and apply yourself." } },
+  hands_off: { zh: "甩手党", en: "Hands-off",
+    line: { zh: "由 AI 挑岗位、准备好，你每份点一下提交。“AI 挑岗位”还在做，今天用法和海投一样，不会开启自动提交。",
+            en: "Your AI picks the jobs and gets them ready; you press Submit on each one. “Your AI picks the jobs” is not built yet: today it works the same as Fast, and nothing is ever submitted for you." } },
+};
+
+/** Email tracking, not built yet: what the user wants once it is (profiles.onboarding.email_alerts). */
+export const EMAIL_ALERT: Record<string, L> = {
+  yes: { zh: "做好后告诉我", en: "Tell me when it is ready" },
+  no: { zh: "不用", en: "No, thanks" },
+  later: { zh: "以后再说", en: "Decide later" },
+};
+
 export const SEEKING: Record<string, L> = {
   internship: { zh: "实习", en: "Internships" },
   full_time: { zh: "全职（应届 / 入门级）", en: "Full-time (new graduate / entry level)" },
@@ -545,6 +563,8 @@ export const ERRORS: Record<string, L> = {
   bad_request: { zh: "提交的内容不完整。请刷新页面后再试一次。", en: "What was sent is incomplete. Please reload the page and try again." },
   bad_timezone: { zh: "这个时区我们不认识。请从列表里选一个。", en: "We do not recognise this time zone. Please pick one from the list." },
   bad_daily_limit: { zh: "每天想投几份要填 1 到 50 之间的整数。", en: "Jobs per day must be a whole number from 1 to 50." },
+  bad_apply_style: { zh: "投递方式只能选「海投效率党」「谨慎用户」或「甩手党」之一。", en: "How you apply must be one of Fast, Careful or Hands-off." },
+  bad_email_alerts: { zh: "邮件跟踪只能选「做好后告诉我」「不用」或「以后再说」。", en: "Email tracking must be one of: tell me when it is ready, no, or decide later." },
   name_required: { zh: "请填写姓名。", en: "Please enter your name." },
   name_not_latin: { zh: "请填写要印在英文简历上的姓名，用拼音或英文名（例如 Lin Zhou）。简历是英文的，中文字印不出来。", en: "Please enter your name as it should appear on an English resume, in Latin letters (for example Lin Zhou). Other characters cannot be printed on the resume." },
   email_invalid: { zh: "邮箱地址看起来不对，请检查一下。", en: "This email address does not look right. Please check it." },
