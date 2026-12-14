@@ -1,0 +1,9 @@
+import { NextResponse } from "next/server";
+import { refreshView } from "@/lib/refresh";
+
+// The line at the top of "今天的岗位": when the jobs were last brought in, and whether an update is running now.
+export const dynamic = "force-dynamic";
+export async function GET() {
+  const v = await refreshView();
+  return NextResponse.json({ running: v.running, lastSuccessAt: v.lastSuccessAt, status: v.status, now: v.now });
+}

@@ -6,7 +6,9 @@ import { getProfile, localDay, makeFeed } from "@/lib/feed";
 import { getT } from "@/lib/locale";
 import { quotaOf } from "@/lib/quota";
 import { waitingCount } from "@/lib/queue";
+import { refreshView } from "@/lib/refresh";
 import { Preview } from "./Preview";
+import { RefreshNote } from "./RefreshNote";
 import { TodayView } from "./TodayView";
 
 // "今天的岗位" (PRD F10, F11): today's feed as swipe cards or a list. Opening the page makes today's feed when there is
@@ -45,6 +47,7 @@ export default async function Today({ searchParams }: PageProps<"/today">) {
         <h1 className="text-xl font-semibold">{t("今天的岗位", "Today's jobs")}</h1>
         <span className="text-sm text-slate-500">{day}</span>
       </div>
+      <RefreshNote locale={locale} initial={await refreshView()} />
       {today && today.n === 0 && pending.length === 0 ? (
         <div className="rounded-lg border border-dashed border-slate-300 p-8 text-center text-slate-600">
           <p className="font-medium">{t("今天没有对口的岗位", "No matching jobs today")}</p>

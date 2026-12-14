@@ -4,4 +4,6 @@ export async function register() {
   const { agentToken, noteUrl } = await import("./lib/agent-token");
   agentToken();
   noteUrl(process.env.PORT);
+  // the job library brings itself up to date in the background (lib/refresh.ts); OJ_AUTO_REFRESH=0 turns it off
+  (await import("./lib/refresh")).startAutoRefresh();
 }

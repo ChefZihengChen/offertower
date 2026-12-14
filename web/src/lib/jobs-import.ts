@@ -1,6 +1,7 @@
 import "server-only";
 import path from "node:path";
 import { exec, q } from "./db";
+import { noteManualImport } from "./refresh-state";
 import { importJobs, resolveImport, type ImportResult } from "./jobs-import-core.mjs";
 
 // `node oj.mjs jobs import [file]` (lib/jobs-import-core.mjs has the rules). The path is relative to the repository
@@ -24,6 +25,7 @@ export async function jobsImport(body: Record<string, unknown>): Promise<{ statu
   try {
     const db = { query: (s: string, p?: unknown[]) => q(s, p), exec };
     const r: ImportResult = await importJobs(db, files, { sampleDir: path.join(ROOT, "shared", "sample") });
+    await noteManualImport(r);
     return { status: 200, body: { ok: true, ...r, file: path.relative(ROOT, files.jobs), see: "/today" } };
   } catch (e) {
     console.error("[open-jobhunt] job import failed", e);
