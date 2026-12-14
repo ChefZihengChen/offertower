@@ -218,6 +218,17 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   assert.equal((await state())[2], "review", "reading did not reopen it");
   assert.ok(!oj("tasks").out.tasks.some((x) => x.card === cardId));
 
+  // "Regenerate" on a job whose AI pack passed asks the AI again but keeps that pack: the job stays ready, also when the
+  // new hand-in is refused (until a new version passes, the earlier one stays)
+  assert.equal((await page(`/api/cards/${cardId}`, { method: "POST", body: JSON.stringify({ action: "retry" }) })).status, 200);
+  await sleep(1500);
+  assert.equal((await state())[2], "review", "Regenerate did not drop the passed pack");
+  assert.ok(oj("tasks").out.tasks.some((x) => x.card === cardId), "the AI is asked again");
+  r = oj("task", "submit", `card:${cardId}`, draft("result.json", spoilt));
+  assert.equal(r.out.code, "check_failed", r.text);
+  assert.equal((await state())[2], "review", "a refused retry leaves the earlier passed version in place");
+  assert.match(await (await get(`${base}/apply/${cardId}`)).text(), /40,000 order records/);
+
   // the PDF prints
   const pdf = await get(`${base}/api/cards/${cardId}/pdf`);
   assert.equal(pdf.status, 200);

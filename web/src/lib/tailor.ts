@@ -125,7 +125,8 @@ export async function makePack(userId: string, cardId: number) {
              values ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb)
              on conflict (card_id) do update set version = packs.version + 1, mode = excluded.mode, resume = excluded.resume,
                issues = excluded.issues, answers = excluded.answers, keywords = excluded.keywords, gaps = excluded.gaps,
-               form = excluded.form, updated_at = now()`,
+               form = excluded.form, updated_at = now()
+               where packs.mode <> 'agent'`,   // never replace a pack the user's AI handed in and that passed
       [cardId, userId, "no_ai", json(resume), json(issues), json(answers), json(keywords), json(gaps), form ? json(form) : null]);
     await q("update cards set prep = 'ready', prep_error = null, prep_done = now() where id = $1 and user_id = $2", [cardId, userId]);
   } catch (e) {

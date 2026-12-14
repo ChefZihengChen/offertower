@@ -142,5 +142,5 @@ export type Answer = { key: string; label: { zh: string; en: string }; value: st
 
 /** Today's application quota. limit: places a day; used: how many are taken; left: what the user can still want now
  *  (so "left > 0" means a want will go through). */
-export type Quota = { limit: number; used: number; left: number; applied: number; queued: number };
+export type Quota = { limit: number; used: number; left: number; applied: number; queued: number; scope: string; day: string };
 // limit is also the user's goal for a day. applied: wanted jobs applied to today; queued: wanted and not applied yet.

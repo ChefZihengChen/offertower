@@ -64,8 +64,13 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
     case "retry":
       // only for a card the user wants, and never while a run that may still be alive is in progress (P1-10)
       if (card.decision !== "want") return NextResponse.json({ ...(await state()), error: "not_wanted" }, { status: 409 });
-      if (!(await claimPrep(u.id, id))) return NextResponse.json({ ...(await state()), error: "busy" }, { status: 409 });
-      after(() => prepare(u.id, id));
+      // A pack the user's AI handed in and that passed stays until a new one passes: Regenerate only asks the AI again
+      // (the job stays ready; a refused retry leaves the earlier version). Making the facts-only pack here would replace it.
+      const kept = card.prep === "ready" && !!(await one("select 1 as k from packs where card_id = $1 and user_id = $2 and mode = 'agent'", [id, u.id]));
+      if (!kept) {
+        if (!(await claimPrep(u.id, id))) return NextResponse.json({ ...(await state()), error: "busy" }, { status: 409 });
+        after(() => prepare(u.id, id));
+      }
       await ensureTailorTask(u.id, id, true);   // the pack starts again from the facts: the AI is asked again
       await logEvent(u.id, "retry", { cardId: id, view });
       break;

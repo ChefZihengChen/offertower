@@ -6,7 +6,7 @@ import { quotaOf } from "@/lib/quota";
 import { SponsorBadge } from "@/components/JobDetail";
 import { GoalNote, QuotaLine } from "@/components/Quota";
 import { SampleTag, TailorAll } from "@/components/TailorAll";
-import { applySig, isReady, waitsForAi } from "@/lib/queue";
+import { applySig, isReady, waitingCount } from "@/lib/queue";
 import { LiveRefresh } from "./LiveRefresh";
 import { StartQueue } from "./StartQueue";
 import { UnapplyButton } from "./UnapplyButton";
@@ -29,7 +29,7 @@ export default async function ApplyList({ searchParams }: PageProps<"/apply">) {
   const { locale, t } = await getT();
   const [list, done, quota] = await Promise.all([toApply(user.id), applied(user.id), quotaOf(user.id)]);
   const ready = list.filter(isReady);
-  const waiting = list.filter(waitsForAi).length;
+  const waiting = waitingCount(list);
   const finished = (await searchParams).done === "1";
   return (
     <div className="mx-auto max-w-4xl px-4 py-5">

@@ -9,7 +9,6 @@ import { GoalNote, QuotaLine } from "@/components/Quota";
 import { SampleBanner, SampleTag, TailorAll } from "@/components/TailorAll";
 import { pick, tFor, type Locale } from "@/lib/i18n";
 import { errorText, pay, send, SKIP_REASONS, sponsorKey, type SponsorJob } from "@/lib/labels";
-import { waitsForAi, type AiState } from "@/lib/queue";
 import type { CardView, Quota } from "@/lib/types";
 
 type View = "list" | "swipe";
@@ -29,8 +28,8 @@ const track = (body: unknown) => { void send("/api/events", body); };
 const matchedOf = (c: CardView) => ((c.score_parts as { matched_skills?: string[] } | null)?.matched_skills ?? []);
 const insufficientOf = (c: CardView) => !!(c.score_parts as { insufficient?: boolean } | null)?.insufficient;
 
-export function TodayView({ locale, initial, decided: decided0, initialView, local, fedToday, quota: quota0 }: {
-  locale: Locale; initial: CardView[]; decided: CardView[]; initialView: View; local: boolean; fedToday: number; quota: Quota;
+export function TodayView({ locale, initial, decided: decided0, initialView, local, fedToday, quota: quota0, waiting: waiting0 }: {
+  locale: Locale; initial: CardView[]; decided: CardView[]; initialView: View; local: boolean; fedToday: number; quota: Quota; waiting: number;
 }) {
   const t = tFor(locale);
   const router = useRouter();
@@ -84,7 +83,8 @@ export function TodayView({ locale, initial, decided: decided0, initialView, loc
     setDecided((d) => [{ ...c, decision: dir, prep: dir === "want" && c.prep === "none" ? "running" : c.prep }, ...d]);
     setHistory((h) => [c, ...h].slice(0, 20));
     setReasonFor(dir === "skip" ? { card: c, at: Math.max(0, at) } : null);
-    void send<Answer>(`/api/cards/${c.id}`, { action: dir, view, ...(force ? { force: true } : {}) }).then((r) => {
+    setSettling((n) => n + 1);
+    void send<Answer>(`/api/cards/${c.id}`, { action: dir, view, ...(force ? { force: true } : {}) }).finally(settle).then((r) => {
       if (r.ok) { if (r.data.quota) setQuota(r.data.quota); return; }
       const q = r.data?.quota as Quota | undefined;
       if (q) setQuota(q);
@@ -116,7 +116,8 @@ export function TodayView({ locale, initial, decided: decided0, initialView, loc
     setDecided((d) => d.filter((x) => x.id !== target.id));
     setCards((cs) => [{ ...target, decision: "pending", skip_reasons: [] }, ...cs.filter((x) => x.id !== target.id)]);
     setReasonFor(null);
-    void send<Answer>(`/api/cards/${target.id}`, { action: "undo", view }).then((r) => {
+    setSettling((n) => n + 1);
+    void send<Answer>(`/api/cards/${target.id}`, { action: "undo", view }).finally(settle).then((r) => {
       if (r.ok) { if (r.data.quota) setQuota(r.data.quota); return; }
       // Not undone: the card goes back to where it was, with the decision the server still holds.
       setCards((cs) => cs.filter((x) => x.id !== target.id));
@@ -127,24 +128,23 @@ export function TodayView({ locale, initial, decided: decided0, initialView, loc
   };
 
   const wanted = decided.filter((d) => d.decision === "want").length;
-  // The box says how many wanted jobs still wait for the AI (no AI pack yet, not applied), not how many were wanted:
-  // counted here at once, and set from the server every few seconds (it also knows jobs the AI finished meanwhile).
-  const localWaiting = decided.filter((d) => d.decision === "want" && waitsForAi({ id: d.id, prep: d.prep, ai: (d as { ai?: AiState }).ai ?? "waiting",
-    applied_at: d.applied_at, job: d.job })).length;
-  const [polled, setPolled] = useState<{ n: number; at: number } | null>(null);
-  const waiting = polled && polled.at === decided.length ? polled.n : localWaiting;
+  // The box says how many wanted jobs still wait for the AI: the one count the server gives everywhere (all wanted jobs
+  // with no passed AI pack, not applied; pasted ones too). After a change it is hidden until the server has answered,
+  // so it never shows a number that was only guessed here.
+  const [waiting, setWaiting] = useState(waiting0);
+  const [settling, setSettling] = useState(0);
+  const askWaiting = useCallback(async () => {
+    try {
+      const r = await fetch("/api/apply/status");
+      const j = r.ok ? await r.json() : null;
+      if (typeof j?.waiting === "number") setWaiting(j.waiting);
+    } catch { /* offline for a moment: the next tick asks again */ }
+  }, []);
+  const settle = useCallback(() => { void askWaiting().finally(() => setSettling((n) => Math.max(0, n - 1))); }, [askWaiting]);
   useEffect(() => {
-    const at = decided.length;
-    const h = window.setInterval(async () => {
-      if (document.hidden) return;
-      try {
-        const r = await fetch("/api/apply/status");
-        const j = r.ok ? await r.json() : null;
-        if (typeof j?.waiting === "number") setPolled({ n: j.waiting, at });
-      } catch { /* offline for a moment: the next tick asks again */ }
-    }, 5000);
+    const h = window.setInterval(() => { if (!document.hidden) void askWaiting(); }, 5000);
     return () => window.clearInterval(h);
-  }, [decided.length]);
+  }, [askWaiting]);
   const hasSample = [...cards, ...decided].some((c) => c.job?.ats === "sample");
   const sheet = reasonFor && (
     <ReasonSheet key={reasonFor.card.id} locale={locale} card={reasonFor.card} view={view} onClose={closeReasons} onUndo={() => undo(reasonFor.card)}
@@ -187,7 +187,7 @@ export function TodayView({ locale, initial, decided: decided0, initialView, loc
 
       <GoalNote locale={locale} quota={quota} className="mb-3" />
       {hasSample && <SampleBanner locale={locale} />}
-      {waiting > 0 && <div className="mb-4"><TailorAll locale={locale} count={waiting} today /></div>}
+      {settling === 0 && waiting > 0 && <div className="mb-4"><TailorAll locale={locale} count={waiting} today /></div>}
       {dialog}
 
       {notice && !swiping && <div className="sticky top-24 z-10 mb-3 md:top-16">{notice}</div>}

@@ -1,31 +1,31 @@
 "use client";
 import { useCallback, useRef, useState } from "react";
 import { tFor, type Locale } from "@/lib/i18n";
-import { overGoal } from "@/lib/queue";
+import { silenceKey, wantAction } from "@/lib/queue";
 import type { Quota } from "@/lib/types";
 
 // At the user's own goal (applied plus in line) a "want" is not refused: the user is asked, once, and may say "don't ask
-// again today" (kept in this browser for this computer's day). `guard(quota)` answers { force } to send with the want
+// again today" (kept in this browser for this user and this local day). `guard(quota)` answers { force } to send with the want
 // ("force: true" lets the server add it past the day's count), or null when the user said no.
 
-const dayKey = () => { const d = new Date(); return `oj-add-ok-${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
-const silenced = () => { try { return localStorage.getItem(dayKey()) === "1"; } catch { return false; } };
+const silenced = (q: Quota) => { try { return localStorage.getItem(silenceKey(q)) === "1"; } catch { return false; } };
 
 export function useAddGuard(locale: Locale) {
   const t = tFor(locale);
-  const [ask, setAsk] = useState<{ n: number } | null>(null);
+  const [ask, setAsk] = useState<{ n: number; q: Quota } | null>(null);
   const [off, setOff] = useState(false);
   const pending = useRef<((ok: boolean) => void) | null>(null);
   const offRef = useRef(false);
 
   const guard = useCallback((q: Quota | null | undefined) => new Promise<{ force: boolean } | null>((resolve) => {
-    if (!q || !overGoal(q)) return resolve({ force: false });
-    if (silenced()) return resolve({ force: true });
+    if (!q) return resolve({ force: false });
+    const act = wantAction(q, silenced(q));
+    if (act !== "ask") return resolve({ force: act === "go_forced" });
     offRef.current = false;
     setOff(false);
-    setAsk({ n: q.limit });
+    setAsk({ n: q.limit, q });
     pending.current = (ok) => {
-      if (ok && offRef.current) { try { localStorage.setItem(dayKey(), "1"); } catch { /* asked again next time */ } }
+      if (ok && offRef.current) { try { localStorage.setItem(silenceKey(q), "1"); } catch { /* asked again next time */ } }
       setAsk(null);
       resolve(ok ? { force: true } : null);
     };

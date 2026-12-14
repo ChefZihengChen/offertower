@@ -78,3 +78,28 @@ test("want_card: past the day's count it says full, unless the user was asked an
   const cols = (await pg.query("select column_name from information_schema.columns where table_name = 'tasks' and column_name = 'fetched_at'")).rows;
   assert.equal(cols.length, 1);
 });
+
+test("the ask at the goal: decided from the real count; 'don't ask again today' is kept per user and per day", () => {
+  const q = (o) => ({ applied: 2, queued: 9, limit: 3, scope: "user-a", day: "2026-12-14", ...o });
+  assert.equal(Q.wantAction(q({ applied: 0, queued: 2 }), false), "go");
+  assert.equal(Q.wantAction(q({ applied: 1, queued: 2 }), false), "ask", "at the goal: ask");
+  assert.equal(Q.wantAction(q(), false), "ask", "far past the goal (11 of 3): still asks, never silently adds");
+  assert.equal(Q.wantAction(q(), true), "go_forced", "ticked 'not today': goes ahead, with force");
+  // another data folder (another user id) or another day never shares the flag
+  const keys = new Set([Q.silenceKey(q()), Q.silenceKey(q({ scope: "user-b" })), Q.silenceKey(q({ day: "2026-12-15" }))]);
+  assert.equal(keys.size, 3);
+  assert.ok(Q.silenceKey(q()).includes("user-a") && Q.silenceKey(q()).includes("2026-12-14"));
+});
+
+test("one waiting count everywhere: all wanted, not applied, no passed AI pack (pasted jobs too)", () => {
+  const c = (id, ai, o = {}) => ({ id, ai, prep: "ready", applied_at: null, job: { status: "open" }, ...o });
+  const list = [c(1, "waiting"), c(2, "working"), c(3, "revising"), c(4, "review"), c(5, "waiting", { job: null }), c(6, "waiting", { prep: "failed" })];
+  assert.equal(Q.waitingCount(list), 4);
+});
+
+test("a retry never replaces an AI pack that passed (the upsert in makePack and the retry route)", async () => {
+  const src = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "lib", "tailor.ts"), "utf8");
+  assert.match(src, /do update set[\s\S]*?where packs\.mode <> 'agent'/);
+  const route = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "app", "api", "cards", "[id]", "route.ts"), "utf8");
+  assert.match(route, /mode = 'agent'[\s\S]*?if \(!kept\)/);
+});

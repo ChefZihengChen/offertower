@@ -21,8 +21,8 @@ export function GoalNote({ locale, quota, className = "" }: { locale: Locale; qu
   if (!overGoal(quota)) return null;
   return (
     <p className={`text-sm text-amber-700 ${className}`} role="status">
-      {t(`今天已投加排队到了 ${quota.limit} 份。先把排队的投完；明天 0 点重新计数。`,
-         `Applied plus in line has reached ${quota.limit} today. Send the ones in line first; the count starts again at midnight.`)}
+      {t(`今天已投加排队 ${quota.applied + quota.queued} 份，超过了你的每日目标 ${quota.limit} 份（可在「我的档案」里改）。`,
+         `${quota.applied + quota.queued} applied or in line today, past your daily goal of ${quota.limit} (change it in My profile).`)}
     </p>
   );
 }

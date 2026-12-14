@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { decidedToday, todayCards } from "@/lib/cards";
+import { decidedToday, toApply, todayCards } from "@/lib/cards";
 import { deviceOf, logEvent } from "@/lib/events";
 import { getProfile, localDay, makeFeed } from "@/lib/feed";
 import { getT } from "@/lib/locale";
 import { quotaOf } from "@/lib/quota";
+import { waitingCount } from "@/lib/queue";
 import { Preview } from "./Preview";
 import { TodayView } from "./TodayView";
 
@@ -33,6 +34,7 @@ export default async function Today({ searchParams }: PageProps<"/today">) {
   pending = pending.filter((c) => !c.job || c.job.status === "open");
   const decided = today ? await decidedToday(user.id, today.id) : [];
   const quota = await quotaOf(user.id);
+  const waiting = waitingCount(await toApply(user.id));
   const device = await deviceOf();
   const from = (await searchParams).from;
   await logEvent(user.id, from === "email" ? "open_email" : "open_today", { data: { pending: pending.length } });
@@ -60,6 +62,7 @@ export default async function Today({ searchParams }: PageProps<"/today">) {
           initialView={p.pref_view ?? (device === "mobile" ? "swipe" : "list")}
           fedToday={today?.n ?? 0}
           quota={quota}
+          waiting={waiting}
           local
         />
       )}
