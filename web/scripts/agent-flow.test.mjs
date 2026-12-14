@@ -113,6 +113,17 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   };
   r = oj("profile", "set", draft("profile.json", profile));
   assert.equal(r.code, 0, r.text);
+  // the daily goal: a whole number from 1 to 50, refused otherwise; 10 until the user says
+  assert.equal(oj("profile", "get").out.profile.daily_limit, 10);
+  assert.equal(oj("profile", "set", draft("goal.json", { daily_limit: 5 })).code, 0);
+  assert.equal(oj("profile", "get").out.profile.daily_limit, 5);
+  for (const bad of [0, 51, 2.5, "7", null]) {
+    r = oj("profile", "set", draft("goal.json", { daily_limit: bad }));
+    assert.equal(r.code, 2, `daily_limit ${JSON.stringify(bad)} is refused`);
+    assert.equal(r.out.code, "bad_daily_limit");
+  }
+  assert.equal(oj("profile", "get").out.profile.daily_limit, 5, "a refused value changes nothing");
+  assert.equal(oj("profile", "set", draft("goal.json", { daily_limit: 10 })).code, 0);
   r = oj("doctor");
   assert.deepEqual(r.out.missing, [], r.text);
   assert.match(r.out.next.command ?? "", /tasks/, "with facts and a profile, doctor points at the base resume task");
@@ -156,6 +167,7 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   const tailorTask = r.out.tasks.find((x) => x.kind === "tailor");
   assert.ok(tailorTask, r.text);
   assert.equal(tailorTask.card, cardId, "the task lists the job's card number");
+  assert.equal(tailorTask.get, `node oj.mjs task get card:${cardId}`, "a tailor task is read by the job's number");
   const state = async () => (await (await get(`${base}/api/apply/status`)).json()).sig.match(new RegExp(`(?:^|[|,])${cardId}:(\\w+):(\\w+):(\\d)`));
   await sleep(500);
   assert.equal((await state())[2], "waiting", "nobody has read the task yet");
@@ -201,6 +213,10 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   const apply = await (await get(`${base}/apply/${cardId}`)).text();
   assert.match(apply, /40,000 order records/);
   assert.doesNotMatch(apply, /team of 8|\$2M/);
+  // reading a finished job's task creates no new work: the job stays ready and nothing is listed
+  assert.equal(oj("task", "get", `card:${cardId}`).code, 2, "a job whose AI pack passed has no open task to read");
+  assert.equal((await state())[2], "review", "reading did not reopen it");
+  assert.ok(!oj("tasks").out.tasks.some((x) => x.card === cardId));
 
   // the PDF prints
   const pdf = await get(`${base}/api/cards/${cardId}/pdf`);

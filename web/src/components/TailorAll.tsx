@@ -18,7 +18,7 @@ export function TailorAll({ locale, count, today = false }: { locale: Locale; co
   return (
     <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-slate-800 print:hidden" data-tailor-all>
       <p>{today
-        ? t(`已想投 ${count} 份。把下面这句话发给你的 AI，它会把这 ${count} 份都改好：`, `${count} wanted. Send this sentence to your AI and it will tailor all ${count}:`)
+        ? t(`还有 ${count} 份在等你的 AI。把下面这句话发给它，它会把这 ${count} 份都改好：`, `${count} still wait for your AI. Send it this sentence and it will tailor all ${count}:`)
         : t(`还有 ${count} 份等你的 AI：发「把要投的都改好」`, `${count} still wait for your AI: send "tailor all my jobs"`)}</p>
       <div className="mt-1.5 flex flex-wrap items-center gap-2">
         <code className="rounded bg-white px-2 py-1 font-mono text-base ring-1 ring-blue-200" data-say>{say}</code>

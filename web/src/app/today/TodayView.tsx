@@ -9,6 +9,7 @@ import { GoalNote, QuotaLine } from "@/components/Quota";
 import { SampleBanner, SampleTag, TailorAll } from "@/components/TailorAll";
 import { pick, tFor, type Locale } from "@/lib/i18n";
 import { errorText, pay, send, SKIP_REASONS, sponsorKey, type SponsorJob } from "@/lib/labels";
+import { waitsForAi, type AiState } from "@/lib/queue";
 import type { CardView, Quota } from "@/lib/types";
 
 type View = "list" | "swipe";
@@ -126,6 +127,24 @@ export function TodayView({ locale, initial, decided: decided0, initialView, loc
   };
 
   const wanted = decided.filter((d) => d.decision === "want").length;
+  // The box says how many wanted jobs still wait for the AI (no AI pack yet, not applied), not how many were wanted:
+  // counted here at once, and set from the server every few seconds (it also knows jobs the AI finished meanwhile).
+  const localWaiting = decided.filter((d) => d.decision === "want" && waitsForAi({ id: d.id, prep: d.prep, ai: (d as { ai?: AiState }).ai ?? "waiting",
+    applied_at: d.applied_at, job: d.job })).length;
+  const [polled, setPolled] = useState<{ n: number; at: number } | null>(null);
+  const waiting = polled && polled.at === decided.length ? polled.n : localWaiting;
+  useEffect(() => {
+    const at = decided.length;
+    const h = window.setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        const r = await fetch("/api/apply/status");
+        const j = r.ok ? await r.json() : null;
+        if (typeof j?.waiting === "number") setPolled({ n: j.waiting, at });
+      } catch { /* offline for a moment: the next tick asks again */ }
+    }, 5000);
+    return () => window.clearInterval(h);
+  }, [decided.length]);
   const hasSample = [...cards, ...decided].some((c) => c.job?.ats === "sample");
   const sheet = reasonFor && (
     <ReasonSheet key={reasonFor.card.id} locale={locale} card={reasonFor.card} view={view} onClose={closeReasons} onUndo={() => undo(reasonFor.card)}
@@ -168,7 +187,7 @@ export function TodayView({ locale, initial, decided: decided0, initialView, loc
 
       <GoalNote locale={locale} quota={quota} className="mb-3" />
       {hasSample && <SampleBanner locale={locale} />}
-      {wanted > 0 && <div className="mb-4"><TailorAll locale={locale} count={wanted} today /></div>}
+      {waiting > 0 && <div className="mb-4"><TailorAll locale={locale} count={waiting} today /></div>}
       {dialog}
 
       {notice && !swiping && <div className="sticky top-24 z-10 mb-3 md:top-16">{notice}</div>}

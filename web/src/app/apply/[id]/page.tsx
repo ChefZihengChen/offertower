@@ -37,7 +37,10 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
   const id = Number((await params).id);
   const c = await cardView(user.id, id);
   if (!c) notFound();
-  const run = parseRun((await searchParams).run as string | undefined);
+  const sp = await searchParams;
+  const run = parseRun(sp.run as string | undefined);
+  // inside a queue run: started with "Start applying" (q=1) or carried on by "Submitted, next" (run=...)
+  const inRun = run.length > 0 || sp.q === "1";
   const [queue, doneList] = await Promise.all([toApply(user.id), appliedList(user.id)]);
   // "job i of k" while the user works through the ready ones (this one counts when it is ready)
   const place = isReady(c) ? runPosition(queue, id, run) : null;
@@ -80,10 +83,10 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
           <p className="text-sm break-words text-slate-500">{j.company}{c.job?.ats === "sample" && <SampleTag locale={locale} className="ml-2" />}</p>
           <h1 className="text-xl font-semibold break-words">{j.title}</h1>
         </div>
-        <ApplyActions id={id} url={applyHref} closed={j.closed || gone} gone={gone} applied={!!c.applied_at} locale={locale} run={run} queued={!c.applied_at && c.prep === "ready"}
+        <ApplyActions id={id} url={applyHref} closed={j.closed || gone} gone={gone} applied={!!c.applied_at} locale={locale} run={run} queued={!c.applied_at && c.prep === "ready"} inRun={inRun} aiReady={c.ai === "review"}
           hasForm={(!!form || isWorkdayKey(c.job?.job_key)) && c.prep === "ready" && !noHeader && draft?.state !== "running"} canRetry={c.prep !== "running" && !gone} />
       </div>
-      {c.prep === "ready" && <div className="mt-2 flex flex-wrap items-center gap-2"><PrepStatus id={id} prep={c.prep} locale={locale} ai={c.ai} stalled={c.stalled} /></div>}
+      {c.prep === "ready" && <div className="mt-2 flex flex-wrap items-center gap-2"><PrepStatus id={id} prep={c.prep} locale={locale} ai={c.ai} stalled={c.stalled} refused={c.refused} /></div>}
       {stale && <StaleNote id={id} locale={locale} />}
       {c.prep === "ready" && form && !j.closed && <ExtensionNote locale={locale} className="mt-3" />}
 

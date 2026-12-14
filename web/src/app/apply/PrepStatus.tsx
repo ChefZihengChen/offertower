@@ -9,8 +9,8 @@ import { isClosed } from "./prep-text";
 // failure). The server reports a run older than 10 minutes as failed, so "Preparing…" always ends (P0-5).
 // Once the pack exists, the label says who wrote it: "ready" is only for a pack the user's AI handed in and that passed the
 // check. Until then the pack is the user's facts as written, and the label says the AI has not tailored it yet.
-export function PrepStatus({ id, prep: prep0, error = null, locale, ai = "waiting", stalled = false }: {
-  id: number; prep: string; error?: string | null; locale: Locale; ai?: AiState; stalled?: boolean }) {
+export function PrepStatus({ id, prep: prep0, error = null, locale, ai = "waiting", stalled = false, refused = false }: {
+  id: number; prep: string; error?: string | null; locale: Locale; ai?: AiState; stalled?: boolean; refused?: boolean }) {
   const t = tFor(locale);
   const router = useRouter();
   const [prep, setPrep] = useState(prep0);
@@ -52,7 +52,12 @@ export function PrepStatus({ id, prep: prep0, error = null, locale, ai = "waitin
   const more = note ? <span className="text-xs text-rose-700" role="status">{note}</span> : null;
   if (prep === "ready") {
     if (ai === "applied") return <span data-ai="applied" className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">{t("已申请", "Applied")}</span>;
-    if (ai === "review") return <span data-ai="review" className="rounded bg-emerald-50 px-1.5 py-0.5 text-xs text-emerald-800">● {t("AI 写好了，等你看", "Ready for you to review")}</span>;
+    if (ai === "review") return (
+      <>
+        <span data-ai="review" className="rounded bg-emerald-50 px-1.5 py-0.5 text-xs text-emerald-800">● {t("AI 写好了，等你看", "Ready for you to review")}</span>
+        {refused && <span data-refused className="text-xs text-slate-500">{t("（最近一次重新提交没通过检查，这里仍是上一版通过的）", "(The latest re-submission did not pass the check; this is the earlier version that did.)")}</span>}
+      </>
+    );
     const label = ai === "working" ? t("◐ AI 正在写", "◐ Your AI is working on it")
       : ai === "revising" ? t("◐ AI 在改（没过检查，正在重写）", "◐ Your AI is revising it (it failed the check)")
       : t("○ 等你的 AI", "○ Waiting for your AI");

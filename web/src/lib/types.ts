@@ -16,6 +16,7 @@ export type Profile = {
   locale: "zh" | "en";
   timezone: string;
   pref_view: "list" | "swipe" | null;
+  daily_limit?: number | null;      // jobs the user wants to apply to a day; null = the default (lib/quota.ts)
   resume_header: ResumeHeader;
   // interview: where the onboarding interview is (lib/interview.ts); base_refresh: when the base resume was last rewritten for it
   onboarding: { path?: "resume" | "chat"; stage?: string; done?: boolean; base_auto?: boolean; lang?: "zh" | "en"; interview?: InterviewState; base_refresh?: string };

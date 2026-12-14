@@ -4,6 +4,7 @@ import { useState } from "react";
 import { JobDetail } from "@/components/JobDetail";
 import { useAddGuard } from "@/components/AddGuard";
 import { tFor, type Locale } from "@/lib/i18n";
+import { overGoal } from "@/lib/queue";
 import type { CustomJob, Job, Quota } from "@/lib/types";
 
 type Preview = { kind: "known"; job: Job } | { kind: "fetched" | "text"; custom: CustomJob };
@@ -33,13 +34,13 @@ export function AddForm({ locale, quota: quota0 }: { locale: Locale; quota: Quot
   }
 
   const body = () => (needText ? { url: url.trim(), ...f } : { url: url.trim() });
-  async function call(previewOnly: boolean) {
+  async function call(previewOnly: boolean, forceNow = false) {
     setLast(previewOnly);
     setErr(null);
     if (url.trim() && !/^https?:\/\/\S+\.\S+/i.test(url.trim())) { setErr(problem(400, "bad_url")); return; }
     // adding (not the preview) at the goal for the day asks first
-    let force = false;
-    if (!previewOnly) {
+    let force = forceNow;
+    if (!previewOnly && !forceNow) {
       const g = await guard(quota);
       if (!g) return;
       force = g.force;
@@ -48,7 +49,14 @@ export function AddForm({ locale, quota: quota0 }: { locale: Locale; quota: Quot
     try {
       const r = await fetch("/api/add", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body(), preview: previewOnly, ...(force ? { force: true } : {}) }) });
       const j = await r.json().catch(() => null);
-      if (r.status === 429 && j?.quota) { setQuota(j.quota); return; }
+      if (r.status === 429 && j?.quota) {
+        // the count this page held was out of date (the day moved on in another tab): ask again with the true one
+        setQuota(j.quota);
+        if (!overGoal(j.quota)) { setErr({ retry: true, text: t("今天的数没对上，岗位还没有加进去。请再试一次。", "Today's count did not match, and the job was not added. Please try again.") }); return; }
+        const g = await guard(j.quota);
+        if (g) { setBusy(false); await call(false, true); }
+        return;
+      }
       if (!r.ok || !j) { setErr(problem(r.status, j?.error)); return; }
       if (j.kind === "need_text") { setNeedText(true); setPreview(null); return; }
       if (previewOnly) setPreview(j);

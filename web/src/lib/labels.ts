@@ -544,6 +544,7 @@ export const ERRORS: Record<string, L> = {
   signin: { zh: "请求被拒绝了，请刷新页面再试。", en: "The request was refused. Refresh the page and try again." },
   bad_request: { zh: "提交的内容不完整。请刷新页面后再试一次。", en: "What was sent is incomplete. Please reload the page and try again." },
   bad_timezone: { zh: "这个时区我们不认识。请从列表里选一个。", en: "We do not recognise this time zone. Please pick one from the list." },
+  bad_daily_limit: { zh: "每天想投几份要填 1 到 50 之间的整数。", en: "Jobs per day must be a whole number from 1 to 50." },
   name_required: { zh: "请填写姓名。", en: "Please enter your name." },
   name_not_latin: { zh: "请填写要印在英文简历上的姓名，用拼音或英文名（例如 Lin Zhou）。简历是英文的，中文字印不出来。", en: "Please enter your name as it should appear on an English resume, in Latin letters (for example Lin Zhou). Other characters cannot be printed on the resume." },
   email_invalid: { zh: "邮箱地址看起来不对，请检查一下。", en: "This email address does not look right. Please check it." },

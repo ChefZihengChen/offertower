@@ -10,7 +10,7 @@ export function UnapplyButton({ id, locale }: { id: number; locale: Locale }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   return (
-    <button disabled={busy} onClick={async () => { setBusy(true); await send(`/api/cards/${id}`, { action: "unapplied" }); setBusy(false); router.refresh(); }}
+    <button disabled={busy} onClick={async () => { setBusy(true); await send(`/api/cards/${id}`, { action: "unapplied" }); setBusy(false); router.replace("/apply"); router.refresh(); }}
       className="mr-4 shrink-0 text-xs text-slate-500 underline disabled:opacity-40">{t("撤销", "Undo")}</button>
   );
 }

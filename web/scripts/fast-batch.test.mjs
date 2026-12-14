@@ -24,6 +24,16 @@ test("a job's state: waiting, working, revising, ready for review, applied", () 
   assert.equal(Q.aiStateOf(base).stalled, false);
 });
 
+test("a passed AI pack stays ready when a later hand-in is refused; the page may say so", () => {
+  const refused = Q.aiStateOf({ applied_at: null, pack_mode: "agent", task: task({ fetched: true, failed: true }) });
+  assert.deepEqual([refused.ai, refused.refused], ["review", true]);
+  assert.equal(Q.aiStateOf({ applied_at: null, pack_mode: "agent", task: null }).refused, false);
+  assert.equal(Q.aiStateOf({ applied_at: null, pack_mode: "no_ai", task: task({ fetched: true, failed: true }) }).ai, "revising", "no passed pack yet: still being revised");
+  const ready = { id: 1, prep: "ready", ai: "review", applied_at: null, job: { status: "open" } };
+  assert.equal(Q.isReady(ready) && !Q.waitsForAi(ready), true);
+  assert.notEqual(Q.applySig([{ id: 1, prep: "ready", ai: "review" }], 0), Q.applySig([{ id: 1, prep: "ready", ai: "review", refused: true }], 0));
+});
+
 test("the next ready job skips the ones already seen and the ones that wait for the AI", () => {
   const c = (id, ai, prep = "ready") => ({ id, ai, prep, applied_at: null, job: { status: "open" } });
   const list = [c(1, "review"), c(2, "waiting"), c(3, "review"), c(4, "review", "running"), c(5, "review")];

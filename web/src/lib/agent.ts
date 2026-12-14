@@ -10,6 +10,7 @@ import { FUNCTION, PLACES, SEEKING, VISA } from "./labels";
 import { saveSourcedFacts, type NewFact } from "./onboard";
 import { fitOnePage, fitsOnePage } from "./pdf";
 import { MAX_FACTS, missingRequired } from "./required";
+import { DAILY_LIMIT } from "./quota";
 import { answerAsks, answerClaims, answerFlags, check, needsEnglish, numbersClaimed, numbersIn, numbersSaid, RESUME_RULES, RESUME_SCHEMA, tidy } from "./resume";
 import type { Answer, Fact, Issue, Resume } from "./types";
 import { skillsIn } from "./vocab";
@@ -37,18 +38,19 @@ const needs = (code: string, body: Record<string, unknown> = {}): Out => ({ stat
 // ---------------------------------------------------------------------------- profile, facts, interview
 
 const PROFILE_COLS = ["display_name", "needs_sponsor", "visa_status", "school", "degree", "major", "grad_date", "seeking",
-  "target_roles", "target_places", "locale", "timezone", "resume_header"] as const;
+  "target_roles", "target_places", "locale", "timezone", "resume_header", "daily_limit"] as const;
 
 export async function profileGet(userId: string): Promise<Out> {
   const p = await getProfile(userId);
   const r = p as unknown as Record<string, unknown>;
   return ok({
-    profile: Object.fromEntries(PROFILE_COLS.map((k) => [k, k === "grad_date" && r[k] ? String(r[k]).slice(0, 7) : r[k] ?? null])),
+    profile: Object.fromEntries(PROFILE_COLS.map((k) => [k, k === "grad_date" && r[k] ? String(r[k]).slice(0, 7) : k === "daily_limit" ? r[k] ?? DAILY_LIMIT : r[k] ?? null])),
     missing: p ? missingRequired(p).map((m) => ({ key: m.key, zh: m.zh, en: m.en })) : [],
     onboarded: !!p?.onboarded_at,
     allowed: {
       visa_status: Object.keys(VISA), target_roles: Object.keys(FUNCTION), target_places: Object.keys(PLACES), seeking: Object.keys(SEEKING),
       degree: ["bachelor", "master", "phd", "other"], grad_date: "YYYY-MM", locale: ["zh", "en"],
+      daily_limit: "integer 1-50: how many jobs the user wants to apply to per day (default 10); ask the user",
       resume_header: "{ name (Latin letters), email, phone?, linkedin?, location?, website? }",
     },
     rule: "needs_sponsor, visa_status, target_roles and target_places are the user's own answers: ask the user, never guess.",
@@ -137,9 +139,10 @@ export async function closeTailorTask(userId: string, cardId: number) {
   await q("update tasks set status = 'cancelled', done_at = now() where user_id = $1 and card_id = $2 and kind = 'tailor' and status = 'open'", [userId, cardId]);
 }
 
-/** The open tailor task of the card the page calls #N (the job's own number), made now if the card is wanted and has none. */
+/** The open tailor task of the card the page calls #N (the job's own number). A read creates work only when there is
+ *  none and no AI pack has passed yet; asking again for a finished job is the user's "Regenerate" on the page. */
 export async function taskIdForCard(userId: string, cardId: number): Promise<number | null> {
-  await ensureTailorTask(userId, cardId, true);
+  await ensureTailorTask(userId, cardId);
   return (await one<{ id: number }>("select id::int from tasks where user_id = $1 and card_id = $2 and kind = 'tailor' and status = 'open'", [userId, cardId]))?.id ?? null;
 }
 
@@ -149,9 +152,9 @@ export async function tasksList(userId: string): Promise<Out> {
     `select t.id::int, t.kind, t.card_id::int, t.status, t.tries, t.created_at,
             coalesce(j.title, c.custom->>'title') as title, coalesce(j.company, c.custom->>'company') as company
        from tasks t left join cards c on c.id = t.card_id left join jobs j on j.job_key = c.job_key
-      where t.user_id = $1 and t.status = 'open' order by t.id`, [userId]);
+      where t.user_id = $1 and t.status = 'open' order by c.decided_at asc nulls last, t.id`, [userId]);   // the /apply queue's order (TO_APPLY_ORDER)
   return ok({ tasks: rows.map((t) => ({ id: t.id, kind: t.kind, card: t.card_id, tries: t.tries, job: t.card_id ? `${t.title} at ${t.company}` : null,
-    get: `node oj.mjs task get ${t.id}` })) });
+    get: `node oj.mjs task get ${t.card_id ? `card:${t.card_id}` : t.id}` })) });
 }
 
 const taskOf = (userId: string, id: number) =>

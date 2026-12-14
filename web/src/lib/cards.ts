@@ -22,7 +22,7 @@ export const PREP_COLS = `case when ${STALE} then 'failed' else c.prep end as pr
 export const STALE_PACK = `exists (select 1 from packs pk join profiles pr on pr.user_id = c.user_id
    where pk.card_id = c.id and pr.pack_inputs_at is not null and least(pk.updated_at, coalesce(c.prep_started, pk.updated_at)) < pr.pack_inputs_at)`;
 /** A card as the apply pages read it: stale says its pack was prepared before the profile last changed. */
-export type CardRow = CardView & { stale: boolean; ai: AiState; stalled: boolean };
+export type CardRow = CardView & { stale: boolean; ai: AiState; stalled: boolean; refused: boolean };
 
 const CARD_COLS = `c.id::int, c.job_key, c.custom, c.source, c.score, c.score_parts, c.reason, c.decision, c.skip_reasons,
   ${PREP_COLS}, c.apply_clicked::text, c.applied_at::text, c.created_at::text, c.rank, c.feed_id::int, (${STALE_PACK}) as stale,
@@ -69,8 +69,11 @@ export async function decidedToday(userId: string, feedId: number) {
   return views("c.user_id = $1 and c.feed_id = $2 and c.decision <> 'pending'", [userId, feedId], "c.decided_at desc");
 }
 
+/** The one order of the to-apply queue, the list, "Start applying" and `oj.mjs tasks`: the job the user wanted first comes first. */
+export const TO_APPLY_ORDER = "c.decided_at asc nulls last, c.id asc";
+
 export async function toApply(userId: string) {
-  return views("c.user_id = $1 and c.decision = 'want' and c.applied_at is null", [userId], "c.decided_at desc nulls last, c.id desc");
+  return views("c.user_id = $1 and c.decision = 'want' and c.applied_at is null", [userId], TO_APPLY_ORDER);
 }
 
 export async function applied(userId: string) {

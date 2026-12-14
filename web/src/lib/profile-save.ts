@@ -31,6 +31,12 @@ export async function saveProfile(userId: string, b: Record<string, unknown>) {
     if (b.seeking !== null && !(typeof b.seeking === "string" && b.seeking in SEEKING)) return bad("bad_request");
     put("seeking", b.seeking);
   }
+  if ("daily_limit" in b) {
+    // how many jobs the user wants to apply to a day (the counter and the "past your goal" question use it)
+    const n = b.daily_limit;
+    if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 50) return bad("bad_daily_limit");
+    put("daily_limit", n);
+  }
   if ("pref_view" in b) put("pref_view", b.pref_view === "list" || b.pref_view === "swipe" ? b.pref_view : null);
   if ("locale" in b) {
     // the language the user is reading the product in: emails and AI text follow it

@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { getUser } from "@/lib/auth";
 import { toApply } from "@/lib/cards";
 import { nextReady, parseRun } from "@/lib/queue";
@@ -11,5 +10,6 @@ export async function GET(req: Request) {
   const from = Number(url.searchParams.get("from"));
   const run = parseRun(url.searchParams.get("run"));
   const next = nextReady(await toApply(u.id), from, [...run, from]);
-  return NextResponse.redirect(new URL(next ? `/apply/${next.id}?run=${[...run, from].join(",")}` : "/apply?done=1", url));
+  // a relative Location: the browser keeps the host it is on (127.0.0.1 stays 127.0.0.1, never localhost)
+  return new Response(null, { status: 307, headers: { Location: next ? `/apply/${next.id}?run=${[...run, from].join(",")}` : "/apply?done=1" } });
 }

@@ -3,14 +3,15 @@ import { ensureProfile, requireUser } from "@/lib/auth";
 import { getFacts, getProfile } from "@/lib/feed";
 import { getT } from "@/lib/locale";
 import { MAX_FACTS, missingRequired } from "@/lib/required";
-import { Conditions, Facts, Header } from "./ProfileForms";
+import { quotaOf } from "@/lib/quota";
+import { Conditions, DailyGoal, Facts, Header } from "./ProfileForms";
 
 // "我的档案": what the user looks for, the resume header, every fact (see, edit, delete, add).
 export default async function Profile() {
   const user = await requireUser();
   await ensureProfile(user.id);
   const { locale, t } = await getT();
-  const [p, facts] = await Promise.all([getProfile(user.id), getFacts(user.id)]);
+  const [p, facts, quota] = await Promise.all([getProfile(user.id), getFacts(user.id), quotaOf(user.id)]);
   const missing = missingRequired(p!);
   return (
     <div className="mx-auto max-w-4xl space-y-8 px-4 py-5">
@@ -24,6 +25,10 @@ export default async function Profile() {
       <section>
         <h2 className="mb-3 font-semibold">{t("求职条件", "What you look for")}</h2>
         <Conditions locale={locale} profile={p!} />
+      </section>
+      <section id="goal">
+        <h2 className="mb-3 font-semibold">{t("每天的目标", "Daily goal")}</h2>
+        <DailyGoal locale={locale} limit={quota.limit} />
       </section>
       <section id="header">
         <h2 className="mb-1 font-semibold">{t("简历抬头", "Resume header")}</h2>
