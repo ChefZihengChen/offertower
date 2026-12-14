@@ -5,20 +5,26 @@
 export const REFRESH_AFTER_MS = 20 * 3600_000;
 export const CHECK_EVERY_MS = 3600_000;
 export const PIPELINE_TIMEOUT_MS = 90 * 60_000;
+export const NO_PYTHON_RETRY_MS = 24 * 3600_000;
 const TAIL_LINES = 8;
 const TAIL_CHARS = 1200;
 
 /** Should a refresh start now? lastSuccessAt is in ms, or null when there never was one. */
-export function shouldRefresh({ now, onboarded, lastSuccessAt, running, env = {} }) {
+export function shouldRefresh({ now, onboarded, lastSuccessAt, running, env = {}, status = null, lastStartedAt = null, firstCheck = false }) {
   if (env.OJ_AUTO_REFRESH === "0") return { go: false, why: "switched_off" };
   if (running) return { go: false, why: "running" };
   if (!onboarded) return { go: false, why: "no_profile" };
   if (lastSuccessAt != null && now - lastSuccessAt <= REFRESH_AFTER_MS) return { go: false, why: "fresh" };
+  // No Python: do not start a program every hour. Try again after 24 hours, or on the first look after a restart.
+  if (status === "no_python" && !firstCheck && lastStartedAt != null && now - lastStartedAt < NO_PYTHON_RETRY_MS) return { go: false, why: "no_python_wait" };
   return { go: true, why: lastSuccessAt == null ? "never" : "stale" };
 }
 
 /** The Python programs to try, in order. */
 export const pythonCandidates = (platform) => (platform === "win32" ? ["py", "python"] : ["python3"]);
+
+/** On a Mac without the Command Line Tools, /usr/bin/python3 is only a shell that asks to install them. */
+export const isPythonShell = (text) => /xcode-select|command line developer tools|command line tools/i.test(String(text ?? ""));
 
 /** Keep only the end of the output: a few lines, never the whole of it. */
 export function tailOf(text) {
@@ -27,7 +33,7 @@ export function tailOf(text) {
 }
 
 /** Start the pipeline with the first Python that exists. spawn is child_process.spawn (or a fake of it).
- *  Resolves { kind: "ok" | "offline" | "no_python" | "failed", code?, tail } and never rejects. */
+ *  Resolves { kind: "ok" | "offline" | "busy" | "no_python" | "failed", code?, tail } and never rejects. */
 export async function runPipeline({ spawn, platform, cwd, env, timeoutMs = PIPELINE_TIMEOUT_MS }) {
   let tail = "";
   for (const py of pythonCandidates(platform)) {
@@ -55,8 +61,11 @@ export async function runPipeline({ spawn, platform, cwd, env, timeoutMs = PIPEL
     if (r.missing) continue;
     if (r.timedOut) return { kind: "failed", code: "timeout", tail };
     if (r.code === 0) return { kind: "ok", tail };
-    // pipeline/README.md: exit 1 = the network was not reachable
+    if (isPythonShell(r.text)) return { kind: "no_python", code: "no_python", tail };
+    // pipeline exit codes: 1 = no job board could be read (offline), 2 = bad arguments or no boards to read,
+    // 3 = another refresh is already running (not a failure)
     if (r.code === 1) return { kind: "offline", code: "offline", tail };
+    if (r.code === 3) return { kind: "busy", code: "busy", tail };
     return { kind: "failed", code: r.code == null ? "killed" : `exit_${r.code}`, tail };
   }
   return { kind: "no_python", code: "no_python", tail };
@@ -71,6 +80,7 @@ export async function refreshOnce(deps) {
   const { state } = deps;
   await state.set({ lastStartedAt: deps.now() });
   const r = await runPipeline(deps);
+  if (r.kind === "busy") return { ok: false, status: "busy", code: "busy" }; // someone else is refreshing: no error, try next check
   if (r.kind !== "ok") {
     await state.set({ status: r.kind, errorCode: r.code, errorTail: r.tail });
     return { ok: false, status: r.kind, code: r.code };

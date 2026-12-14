@@ -6,7 +6,7 @@ import { EventEmitter } from "node:events";
 import test from "node:test";
 import { tFor } from "../src/lib/i18n.ts";
 import {
-  ageOf, pythonCandidates, REFRESH_AFTER_MS, refreshNote, refreshOnce, refreshText, runPipeline, shouldRefresh, tailOf,
+  ageOf, isPythonShell, NO_PYTHON_RETRY_MS, pythonCandidates, REFRESH_AFTER_MS, refreshNote, refreshOnce, refreshText, runPipeline, shouldRefresh, tailOf,
 } from "../src/lib/refresh-core.mjs";
 
 const H = 3600_000;
@@ -55,8 +55,36 @@ test("the pipeline is started in the repository root; exit 0 is ok, 1 is offline
   assert.equal((await run("linux", { python3: { code: 0 } }, calls)).kind, "ok");
   assert.deepEqual(calls[0], { cmd: "python3", args: ["pipeline/run.py"], cwd: "/repo" });
   assert.equal((await run("linux", { python3: { code: 1 } })).kind, "offline");
-  const f = await run("linux", { python3: { code: 3, out: "boom" } });
-  assert.deepEqual([f.kind, f.code, f.tail], ["failed", "exit_3", "boom"]);
+  const f = await run("linux", { python3: { code: 4, out: "boom" } });
+  assert.deepEqual([f.kind, f.code, f.tail], ["failed", "exit_4", "boom"]);
+});
+
+test("exit codes: 2 fails, 3 means another refresh is running (busy), the macOS python3 shell is no_python", async () => {
+  const two = await run("linux", { python3: { code: 2, out: "bad args" } });
+  assert.deepEqual([two.kind, two.code], ["failed", "exit_2"]);
+  assert.equal((await run("linux", { python3: { code: 3, out: "already running" } })).kind, "busy");
+  const shell = "xcode-select: note: No developer tools were found, requesting install.";
+  assert.equal(isPythonShell(shell), true);
+  assert.equal(isPythonShell("The Command Line Developer Tools are required"), true);
+  assert.equal(isPythonShell("Traceback: boom"), false);
+  for (const code of [1, 2, 0]) {
+    const r = await run("darwin", { python3: { code, out: shell } });
+    assert.equal(r.kind === "ok" ? "ok" : r.kind, code === 0 ? "ok" : "no_python");
+  }
+});
+
+test("busy writes no error and no status; no_python waits 24 hours unless the app was just restarted", async () => {
+  const st = {};
+  const deps = { now: () => NOW, spawn: fakeSpawn({ python3: { code: 3 } }), platform: "linux", cwd: "/repo", env: {},
+    state: { set: async (p) => void Object.assign(st, p) }, importJobs: async () => { throw new Error("must not import"); } };
+  const r = await refreshOnce(deps);
+  assert.deepEqual([r.ok, r.status], [false, "busy"]);
+  assert.deepEqual(Object.keys(st), ["lastStartedAt"]);
+  const np = { ...base, status: "no_python", lastStartedAt: NOW - 2 * H };
+  assert.equal(shouldRefresh(np).why, "no_python_wait");
+  assert.equal(shouldRefresh({ ...np, firstCheck: true }).go, true);
+  assert.equal(shouldRefresh({ ...np, lastStartedAt: NOW - NO_PYTHON_RETRY_MS - 1 }).go, true);
+  assert.equal(shouldRefresh({ ...np, status: "offline" }).go, true);
 });
 
 test("Windows tries py, then python; with neither it is no_python and nothing crashes", async () => {
