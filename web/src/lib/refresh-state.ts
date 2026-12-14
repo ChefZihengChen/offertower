@@ -1,13 +1,8 @@
 import "server-only";
-import { exec, one, q } from "./db";
+import { one, q } from "./db";
 import type { RefreshState, RefreshStatus } from "./refresh-core.mjs";
 
-// The table is created here (safe to run again) so that the state is there before the first look.
-const TABLE = `create table if not exists public.refresh_state (
-  id int primary key default 1 check (id = 1),
-  last_started_at timestamptz, last_success_at timestamptz, status text,
-  imported int not null default 0, closed int not null default 0,
-  error_code text, error_tail text, updated_at timestamptz not null default now())`;
+// The table itself is made in db/parts/90_refresh.sql, which is applied every time the database starts.
 
 type Row = {
   last_started_at: Date | string | null; last_success_at: Date | string | null; status: string | null;
@@ -16,8 +11,7 @@ type Row = {
 const ms = (v: Date | string | null) => (v == null ? null : new Date(v).getTime());
 
 export async function readState(): Promise<RefreshState> {
-  await exec(TABLE);
-  const r = await one<Row>("select * from public.refresh_state where id = 1");
+  const r =await one<Row>("select * from public.refresh_state where id = 1");
   return {
     lastStartedAt: ms(r?.last_started_at ?? null), lastSuccessAt: ms(r?.last_success_at ?? null),
     status: (r?.status ?? null) as RefreshStatus | null, imported: r?.imported ?? 0, closed: r?.closed ?? 0,
@@ -31,7 +25,6 @@ const COLS: Record<keyof RefreshState, string> = {
 };
 
 export async function writeState(patch: Partial<RefreshState>) {
-  await exec(TABLE);
   const keys = Object.keys(patch) as (keyof RefreshState)[];
   if (!keys.length) return;
   const vals = keys.map((k) => ((k === "lastStartedAt" || k === "lastSuccessAt") && patch[k] != null ? new Date(patch[k] as number).toISOString() : patch[k]));
