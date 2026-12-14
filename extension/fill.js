@@ -162,5 +162,114 @@
     return false;
   }
 
-  Object.assign(J, { norm, sameValue, phoneDigits, isPhone, sleep, waitFor, visible, best, setNative, setText, setSelect, choose, chooseMany, pickCombo, pickLocation, attachFile, fillBox, press });
+  // ---- Degree, school and major: matching a profile's wording to a form's list --------------------------------------
+  // Companies spell these differently ("Bachelor's", "BS", "B.S.", "Bachelor of Science"), so each kind is reduced to
+  // a comparable form. One rule for all three: pick an option only when exactly one option fits; when none fit or
+  // several do, return no choice, and the caller leaves the field empty and marks it for the user. Never a best guess.
+  const words = (s) => String(s == null ? "" : s).toLowerCase().replace(/[‘’`´]/g, "'").replace(/&/g, " and ")
+    .replace(/(\w)\.(?=\w)/g, "$1").replace(/'/g, "").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();   // "b.s." -> "bs"
+  const ONE = (all, f) => {
+    const hit = all.filter(f);
+    return hit.length === 1 ? { index: all.indexOf(hit[0]), status: "match" } : { index: -1, status: hit.length ? "ambiguous" : "none" };
+  };
+
+  // degree: the level, and the kind (science, arts ...) when the wording says it
+  const LEVELS = [
+    ["highschool", /\b(high school|secondary school|ged|hs diploma)\b/],
+    ["associate", /\b(associates?|aas|aa)\b/],
+    ["bachelor", /\b(bachelors?|bs|bsc|ba|beng|bba|bfa|btech|sb)\b/],
+    ["master", /\b(masters?|ms|msc|ma|meng|mba|mfa|mph|mpa|mpp)\b/],
+    ["doctorate", /\b(doctorates?|doctoral|doctor|phd|dphil|edd)\b/],
+  ];
+  const KINDS = [["science", /\b(science|sciences|bs|bsc|sb|ms|msc|aas)\b/], ["arts", /\b(arts|ba|ma|ab|aa)\b/],
+    ["engineering", /\b(engineering|beng|meng)\b/], ["business", /\b(business|bba|mba)\b/]];
+  function degreeOf(s) {
+    const w = words(s);
+    const levels = LEVELS.filter(([, re]) => re.test(w)).map(([n]) => n);
+    // a lone "as" or "ab" is the short degree name only when it is the whole text; inside a sentence it is a word
+    if (!levels.length && w === "as") levels.push("associate");
+    if (!levels.length && w === "ab") levels.push("bachelor");
+    return { level: levels.length === 1 ? levels[0] : null, kinds: KINDS.filter(([, re]) => re.test(w)).map(([n]) => n) };
+  }
+  function matchDegree(want, options) {
+    const w = degreeOf(want);
+    if (!w.level) return { index: -1, status: "none" };
+    const o = options.map(degreeOf);
+    const same = options.map((_, i) => i).filter((i) => o[i].level === w.level);
+    if (!same.length) return { index: -1, status: "none" };
+    if (w.kinds.length) {
+      // the user said which kind: an option naming it is the choice; an option naming another kind is not; an option
+      // naming none can stand in, only when it is the single one left
+      const named = same.filter((i) => o[i].kinds.some((k) => w.kinds.includes(k)));
+      if (named.length) return named.length === 1 ? { index: named[0], status: "match" } : { index: -1, status: "ambiguous" };
+      const plain = same.filter((i) => !o[i].kinds.length);
+      return plain.length === 1 ? { index: plain[0], status: "match" } : { index: -1, status: plain.length ? "ambiguous" : "none" };
+    }
+    return same.length === 1 ? { index: same[0], status: "match" } : { index: -1, status: "ambiguous" };
+  }
+
+  // school: the same words once "St."/"Saint", "&"/"and", a leading "The" and punctuation are set aside; a short name
+  // known by many ("MIT") is also read as the full name. A short name with two schools behind it lists both, so it
+  // is chosen only when exactly one of them is in the list.
+  const SCHOOLS = {
+    "mit": ["massachusetts institute of technology"],
+    "ucla": ["university of california los angeles"],
+    "uc berkeley": ["university of california berkeley"], "ucb": ["university of california berkeley"],
+    "ucsd": ["university of california san diego"], "uc san diego": ["university of california san diego"],
+    "uci": ["university of california irvine"], "uc irvine": ["university of california irvine"],
+    "uc davis": ["university of california davis"], "ucsb": ["university of california santa barbara"],
+    "nyu": ["new york university"],
+    "cmu": ["carnegie mellon university"],
+    "uiuc": ["university of illinois urbana champaign"],
+    "ut austin": ["university of texas austin"],
+    "georgia tech": ["georgia institute of technology"],
+    "usc": ["university of southern california", "university of south carolina"],
+    "bu": ["boston university", "bucknell university"],
+  };
+  const schoolKey = (s) => words(s).replace(/\b(st|saint)\b/g, "saint").replace(/\buniv\b/g, "university")
+    .split(" ").filter((t) => t !== "at" && t !== "the").join(" ");
+  const schoolForms = (s) => { const k = schoolKey(s); return { key: k, full: (SCHOOLS[k] || []).map(schoolKey) }; };
+  function matchSchool(want, options) {
+    const w = schoolForms(want);
+    if (!w.key) return { index: -1, status: "none" };
+    const targets = [w.key, ...w.full];
+    // an option that is itself the short name counts as the full name it stands for
+    return ONE(options.map(schoolForms), (x) => targets.includes(x.key) || x.full.some((f) => targets.includes(f)));
+  }
+
+  // major: abbreviations, singular or plural ("Computer Science" and "Computer Sciences"), "and"/"&"
+  const MAJORS = {
+    "cs": ["computer science"], "cse": ["computer science and engineering"], "ee": ["electrical engineering"],
+    "ece": ["electrical and computer engineering"], "me": ["mechanical engineering"],
+    "ce": ["civil engineering", "computer engineering"],
+    "is": ["information systems", "information science"],
+    "stats": ["statistics"], "stat": ["statistics"], "econ": ["economics"], "math": ["mathematics"],
+    "bme": ["biomedical engineering"], "chem": ["chemistry"], "poli sci": ["political science"],
+  };
+  const SILENT = { and: 1, of: 1, in: 1, the: 1 };
+  const plain = (s) => words(s).split(" ").filter((t) => t && !SILENT[t]).join(" ");
+  const majorKey = (s) => plain(s).split(" ").map((t) => (t.length > 3 && /[^s]s$/.test(t) ? t.slice(0, -1) : t)).join(" ");
+  const majorForms = (s) => [majorKey(s), ...(MAJORS[plain(s)] || []).map(majorKey)];
+  function matchMajor(want, options) {
+    const targets = majorForms(want);
+    if (!targets[0]) return { index: -1, status: "none" };
+    return ONE(options.map(majorForms), (x) => x.some((k) => targets.includes(k)));
+  }
+
+  /** Which of the option texts is the one the user's value means: { index, status }, status "match", "ambiguous"
+   *  (several fit) or "none". kind is "degree", "school" or "major". No match, no index. */
+  function match(kind, want, options) {
+    const f = { degree: matchDegree, school: matchSchool, major: matchMajor }[kind];
+    if (!f || !want || !options || !options.length) return { index: -1, status: "none" };
+    return f(want, options.map((x) => String(x == null ? "" : x)));
+  }
+  /** The item whose text is the one match(kind, want) finds, or null. */
+  function bestKind(kind, items, want, text) {
+    const r = match(kind, want, items.map(text));
+    return r.status === "match" ? items[r.index] : null;
+  }
+
+  Object.assign(J, { match, bestKind, norm, sameValue, phoneDigits, isPhone, sleep, waitFor, visible, best, setNative, setText, setSelect, choose, chooseMany, pickCombo, pickLocation, attachFile, fillBox, press });
 })();
+// for the unit tests in node; a page has no `module`
+if (typeof module !== "undefined" && module.exports) module.exports = globalThis.__jh;

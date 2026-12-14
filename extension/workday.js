@@ -45,11 +45,13 @@
     else todo.set(labelOf(el), "failed");
   }
   /** Workday's dropdown: a button that opens a list of [role=option]. */
-  async function dropdown(btn, want) {
+  async function dropdown(btn, want, kind) {
     if (!btn || !want) return false;
     J.press(btn);
     let hit = null;
-    await J.waitFor(() => (hit = J.best([...document.querySelectorAll('[role="option"]')].filter(J.visible), want, (o) => o.innerText)), 3000);
+    // degree, school and major (kind): the strict matcher, one option fits or nothing is chosen; other lists: Yes/No wording
+    const pick = (opts) => (kind ? J.bestKind(kind, opts, want, (o) => o.innerText) : J.best(opts, want, (o) => o.innerText));
+    await J.waitFor(() => (hit = pick([...document.querySelectorAll('[role="option"]')].filter(J.visible))), 3000);
     if (!hit) { J.press(btn); return false; }
     J.press(hit);
     await J.sleep(150);
@@ -83,11 +85,17 @@
     if (file && pack.pdf && !(file.files && file.files.length)) {
       try { if (J.attachFile(file, pack.pdf, pack.file_name || "Resume.pdf")) filled++; } catch (e) { todo.set(T("tagResume"), "failed"); }
     } else if (file && !pack.pdf) mark(file, "need");
-    await text("school", P.school);
-    const degree = A("degree");
-    if (degree && P.degree && !degree.getAttribute("data-jh-done")) {
-      if (await dropdown(degree, P.degree)) { filled++; degree.setAttribute("data-jh-done", "1"); } else mark(degree, "failed");
-    }
+    // school and major are a text box or a list, depending on the company; a list is matched strictly, and when no single
+    // option fits the field stays empty and is marked for the user
+    const school = A("school");
+    if (school && school.matches("button")) await pickList(school, P.school, "school");
+    else await text("school", P.school);
+    await pickList(A("degree"), P.degree, "degree");
+    await pickList(A("fieldOfStudy") || A("major"), P.major, "major");   // P.major: only when the pack carries one
+  }
+  async function pickList(btn, want, kind) {
+    if (!btn || !want || btn.getAttribute("data-jh-done")) return;
+    if (await dropdown(btn, want, kind)) { filled++; btn.setAttribute("data-jh-done", "1"); } else mark(btn, "failed");
   }
   const AUTH = /legally authori[sz]ed to work|authori[sz]ed to work in the (?:u\.?s|united states)|eligible to work in the (?:u\.?s|united states)/i;
   const SPONSOR = /sponsorship|sponsor (?:a|an|your|for)|visa status \(e\.g\. h-?1b\)/i;
