@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { tFor, type Locale } from "@/lib/i18n";
 
-// "交给你的 AI": where a step needs AI and the app has no key of its own, the page says which program to open and what
+// "交给你的 AI": where a step needs AI, the page says which program to open and what
 // to say there, with the sentence ready to copy (spec v2, DEC-004). With cardId, the button first makes a task for
 // that job (api/tasks) and the sentence names it: "改简历 #12". The AI then works through `node oj.mjs`.
 export function HandToAi({ locale, phrase, why, cardId, taskId: t0 }: {

@@ -66,14 +66,13 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
       await logEvent(u.id, "retry", { cardId: id, view });
       break;
     case "answers": {
-      // Only the answers to the form's open questions, written again from the form the pack already holds (QA P1-4).
+      // Only the answers to the form's open questions, settled again from the form the pack already holds (QA P1-4).
       // The card is already one of the user's, so no place in the day's limit is used; the resume is not touched.
       if (card.decision !== "want") return NextResponse.json({ ...(await state()), error: "not_wanted" }, { status: 409 });
       const pack = card.prep === "ready" ? await one<{ form: Form | null }>("select form from packs where card_id = $1 and user_id = $2", [id, u.id]) : null;
       if (!pack?.form) return NextResponse.json({ ...(await state()), error: "not_ready" }, { status: 409 });
       if (!(await claimDraft(u.id, id))) return NextResponse.json({ ...(await state()), error: "busy" }, { status: 409 });
-      const stored = pack.form;
-      after(() => draftAnswers(u.id, id, stored));
+      after(() => draftAnswers(u.id, id));
       await logEvent(u.id, "retry_answers", { cardId: id, view });
       break;
     }

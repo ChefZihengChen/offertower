@@ -1,7 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { aiLimitText, parseAiLimit } from "@/lib/ai-limit-text";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
 
@@ -18,8 +17,7 @@ export function ResumeActions({ locale, has, facts, canPrint = true }: { locale:
     setBusy(false);
     if (!r.ok) {
       // A fixed code becomes a sentence; the earlier resume, if there is one, is still on the page.
-      const lim = parseAiLimit(r.data);
-      setErr(lim ? aiLimitText(t, lim) : errorText(locale, r.code));
+      setErr(errorText(locale, r.code));
       return;
     }
     router.refresh();
@@ -32,8 +30,7 @@ export function ResumeActions({ locale, has, facts, canPrint = true }: { locale:
         </button>
         {has && canPrint && <button onClick={() => window.print()} className="rounded-md bg-slate-900 px-3 py-1.5 text-sm text-white">{t("打印 / 存为 PDF", "Print / save as PDF")}</button>}
       </div>
-      {busy && <p className="text-right text-sm text-slate-500">{t("AI 正在按你的档案写简历，大约需要半分钟，请不要关闭页面。", "The AI is writing the resume from your facts. This takes about half a minute; please keep the page open.")}</p>}
-      {err && <p role="alert" className="max-w-md text-right text-sm text-rose-700">{err}</p>}
+            {err && <p role="alert" className="max-w-md text-right text-sm text-rose-700">{err}</p>}
     </div>
   );
 }

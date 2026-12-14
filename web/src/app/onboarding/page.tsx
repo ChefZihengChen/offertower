@@ -1,9 +1,8 @@
 import { ensureProfile, requireUser } from "@/lib/auth";
-import { HAS_AI } from "@/lib/claude";
 import { getFacts, getProfile } from "@/lib/feed";
 import { plan, planView } from "@/lib/interview";
 import { getT } from "@/lib/locale";
-import { history, OPENER } from "@/lib/onboard";
+import { history } from "@/lib/onboard";
 import { Onboarding } from "./Onboarding";
 
 export default async function OnboardingPage() {
@@ -19,8 +18,6 @@ export default async function OnboardingPage() {
         email={user.email ?? ""}
         turns={turns.map((t) => ({ role: t.role as "user" | "assistant", kind: t.kind, content: t.content }))}
         factCount={facts.length}
-        hasAi={HAS_AI}
-        opener={OPENER[locale]}
         plan={planView(plan(facts, p!.onboarding?.interview ?? {}))}
       />
     </div>

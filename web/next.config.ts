@@ -1,10 +1,8 @@
 import path from "node:path";
-import { loadEnvConfig } from "@next/env";
 import type { NextConfig } from "next";
 
-// .env.local lives in the project root (one folder up), next to .env.local.example, so a new user edits one file in
-// the folder they cloned. Values already set (by the shell, or by web/.env.local) win.
-loadEnvConfig(path.resolve(process.cwd(), ".."));
+// No settings file is needed: the app asks for no keys, and the one secret it signs tokens with is made on first run
+// (lib/auth.ts). The settings that remain (OJ_DATA_DIR, SESSION_SECRET, PORT) are plain environment variables.
 
 // In `npm run dev`, Next answers /__nextjs_launch-editor (open a file in your code editor) before src/proxy.ts runs, so
 // a web page that reaches 127.0.0.1 through its own host name (DNS rebinding) could make your editor open files. The

@@ -1,15 +1,12 @@
-"""Shared pieces of the job pipeline: folders, the API key, HTTP for the job boards, US places, title tests, text.
+"""Shared pieces of the job pipeline: folders, HTTP for the job boards, US places, title tests, text.
 
 Python's standard library only: nothing to install.
 
 Folders
   pipeline/ref/     reference data kept in git (the H-1B employers file, matched company names)
-  pipeline/.work/   this computer's working files: the board cache, the parses, the last run (not in git)
+  pipeline/.work/   this computer's working files: the board cache, the last run (not in git)
   pipeline/out/     what the web app imports: jobs.v1.jsonl.gz and employers.v1.jsonl.gz (not in git)
 Set OJ_PIPELINE_WORK or OJ_PIPELINE_OUT to put the last two somewhere else.
-
-The only key the pipeline can use is ANTHROPIC_API_KEY, and only with --ai: from the environment, else from the
-.env.local file at the top of the repository (the same file the web app reads). Without --ai nothing needs a key.
 """
 import gzip
 import hashlib
@@ -34,24 +31,6 @@ DATA = WORK
 def ensure_dirs():
     for d in (WORK, OUT):
         d.mkdir(parents=True, exist_ok=True)
-
-
-# ---------------------------------------------------------------- the key (only for --ai)
-
-def env_value(name):
-    """A value from the environment, else from ROOT/.env.local (KEY=value lines; # starts a comment)."""
-    if os.environ.get(name):
-        return os.environ[name].strip()
-    f = ROOT / ".env.local"
-    if f.exists():
-        for line in f.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            k, v = line.split("=", 1)
-            if k.strip() == name:
-                return v.strip().strip('"').strip("'")
-    return ""
 
 
 # ---------------------------------------------------------------- HTTP

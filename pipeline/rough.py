@@ -1,9 +1,8 @@
-"""Rules that read a JD before Claude has (parse_source = "rules").
+"""Rules that read a JD (parse_source = "rules"): free, offline, no AI service.
 
-The product has to work before the Claude parse has run (it costs money and waits for a key), and for jobs it has
-not reached yet. These rules fill the columns the matcher and the cards use: function, seniority, employment type,
+These rules fill the columns the matcher and the cards use: function, seniority, employment type,
 workplace, years of experience, degree, majors, skills, languages, salary. They are rough on purpose and never
-guess: a field they cannot read stays empty. The Claude parse replaces all of them when there is one (build.py).
+guess: a field they cannot read stays empty.
 
 The skill and major lists are shared with the web app: shared/vocab.json.
 """
@@ -110,7 +109,7 @@ def experience(text):
                 found.append((lo, hi))
     if not found:
         return None, None
-    # the smallest requirement stated (as the Claude prompt does for "BS with 5 or MS with 3")
+    # the smallest requirement stated ("BS with 5 or MS with 3" gives 3)
     return min(found, key=lambda x: x[0])
 
 
@@ -247,7 +246,7 @@ def skills_of(text):
 
 
 def canon_skills(names):
-    """Claude writes skill names freely ("Microsoft Excel", "PostgreSQL"); matching compares names from the shared
+    """JDs write skill names freely ("Microsoft Excel", "PostgreSQL"); matching compares names from the shared
     list ("Excel", "SQL"). Each name becomes the shared names found in it; a name with none is kept as written,
     so the card can still show it."""
     out = []

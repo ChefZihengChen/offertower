@@ -5,8 +5,6 @@ imports.
 
   python3 pipeline/run.py --limit 100     try it on the first 100 boards (a minute or two)
   python3 pipeline/run.py                 every board in pipeline/boards.json (the first run takes a while)
-  python3 pipeline/run.py --ai --estimate how many jobs an AI parse would read and what it would cost; sends nothing
-  python3 pipeline/run.py --ai            the same run, plus the AI parse after you confirm the cost (your own key)
 
 Then load the result into the app (the app must be running):
   node oj.mjs jobs import pipeline/out/jobs.v1.jsonl.gz
@@ -16,7 +14,7 @@ Steps
                answer 304 the next day
   2. select    a US place (or remote), not senior by title, not a job that needs no degree (H-1B needs one)
   3. group     the same job posted in many places (same company, same title) is one row
-  4. parse     rules by default (rough.py, free); with --ai, Claude reads the jobs not parsed yet (ai_parse.py)
+  4. parse     rules (rough.py): function, level, years, degree, skills, salary, read from the JD text
   5. sponsor   the H-1B record of the employer (sponsor.py, pipeline/ref) and what the JD says
   6. write     pipeline/out/jobs.v1.jsonl.gz and employers.v1.jsonl.gz, checked against shared/schema
 
@@ -24,7 +22,7 @@ The output file is also the memory between runs: a job keeps its job_key and fir
 was read today is marked closed (kept 14 days, so cards that point at it still work); jobs on boards not read today
 (--limit, a board that failed) are carried over as they were.
 
-Exit codes: 0 done, 1 error or no board could be read (no internet), 2 nothing written (an estimate, or the AI parse was not confirmed... see the message).
+Exit codes: 0 done, 1 error or no board could be read (no internet).
 """
 import argparse
 import collections
@@ -34,14 +32,12 @@ import re
 import sys
 import time
 
-import ai_parse
 import boards as boards_mod
 import build
 import common
 import sponsor
 
 KEEP_CLOSED_DAYS = 14
-AI_MAX = 1000          # jobs an --ai run parses at most, newest first; the rest wait for the next run
 
 
 def schema():
@@ -173,28 +169,13 @@ def merge_duplicates(groups, prev):
     return keep
 
 
-def ask(question):
-    if not sys.stdin.isatty():
-        return False
-    try:
-        return input(question).strip().lower() in ("y", "yes", "是", "好")
-    except EOFError:
-        return False
-
-
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Refresh the job library on this computer (see the top of this file).")
     ap.add_argument("--limit", type=int, default=0, help="read only the first N boards of pipeline/boards.json")
     ap.add_argument("--boards", default="", help="comma-separated boards to read, as ats:slug (greenhouse:acme,lever:foo)")
-    ap.add_argument("--ai", action="store_true", help="also parse the JDs with Claude on your own key, after you confirm the cost")
-    ap.add_argument("--estimate", action="store_true", help="with --ai: print how many jobs and the cost, then stop; sends and writes nothing")
-    ap.add_argument("--yes", action="store_true", help="with --ai: do not ask before spending (for a run you scheduled yourself)")
-    ap.add_argument("--ai-max", type=int, default=AI_MAX, help=f"with --ai: parse at most this many jobs this run (default {AI_MAX})")
     ap.add_argument("--fresh-hours", type=float, default=20, help="boards read less than this many hours ago are not read again (default 20)")
     ap.add_argument("--workers", type=int, default=12)
     a = ap.parse_args(argv)
-    if a.estimate and not a.ai:
-        a.ai = True
 
     common.ensure_dirs()
     t0 = time.time()
@@ -236,47 +217,14 @@ def main(argv=None):
     # 2-3. select and group
     jobs = group(postings_of(board_list, entries), prev)
 
-    # 4. parse: the parses already made (by an earlier --ai run) are used for free
-    done = ai_parse.load_parsed()
-    parsed = {}
-    for j in jobs:
-        d = done.get(j["group_key"])
-        if d and d["hash"] == j["hash"] and d["version"] == ai_parse.PARSE_VERSION:
-            parsed[j["group_key"]] = dict(d["parsed"], _version=d["version"])
-    ai = None
-    if a.ai:
-        first_seen = {g: (prev.get(g) or {}).get("first_seen") or today for g in (j["group_key"] for j in jobs)}
-        left = sorted((j for j in jobs if j["group_key"] not in parsed), key=lambda j: (first_seen[j["group_key"]], j["group_key"]), reverse=True)
-        pick, later = left[:a.ai_max], len(left) - min(len(left), a.ai_max)
-        est = ai_parse.estimate(pick)
-        usd = lambda x: "under $0.01" if x < 0.01 else f"${x:.2f}"
-        price = f"about {usd(est['dollars'])} (at most {usd(est['dollars_at_most'])})" if est["priced"] else "unknown (no price for this model)"
-        print(f"AI parse: {len(pick)} jobs not parsed yet with {est['model']}" + (f" ({later} more wait for the next run, --ai-max)" if later else "")
-              + f"; cost {price}. Prices are list prices and may have changed.")
-        print(f"AI 拆解：{len(pick)} 个岗位，预估约 {usd(est['dollars'])}（最多 {usd(est['dollars_at_most'])}），用你自己的 Key 付费。")
-        if a.estimate:
-            print("estimate only: nothing sent to the AI, the job list was not written. 只做了预估，没有调用 AI，岗位文件没有改。")
-            return 2
-        key = common.env_value("ANTHROPIC_API_KEY")
-        if pick and not key:
-            print("no ANTHROPIC_API_KEY (in .env.local or the environment): the AI parse is skipped, the rules read every JD.")
-        elif pick and not (a.yes or ask("Spend this on your key? [y/N] 确认花这笔钱吗？ ")):
-            print("AI parse not confirmed: skipped. The rules read every JD; nothing was spent. 没有确认，跳过 AI 拆解，没有花钱。")
-        elif pick:
-            ai = ai_parse.run(pick, key)
-            print(f"AI parse: {ai['parsed']} parsed, {ai['failed']} failed, ${ai['usd']}")
-            done = ai_parse.load_parsed()
-            for j in pick:
-                d = done.get(j["group_key"])
-                if d and d["hash"] == j["hash"] and d["version"] == ai_parse.PARSE_VERSION:
-                    parsed[j["group_key"]] = dict(d["parsed"], _version=d["version"])
+    # 4. parse: the rules read every JD inside build.rows_for (rough.py)
 
     # 5. sponsorship
     d = sponsor.load_employers()
     emps, aliases, meta = d["employers"], d["aliases"], d["meta"]
     cands = [{"group_key": j["group_key"], "first_seen": (prev.get(j["group_key"]) or {}).get("first_seen") or today,
               "posted": j.get("posted")} for j in jobs]
-    rows, used = build.rows_for(cands, jobs, parsed, emps, aliases, meta)
+    rows, used = build.rows_for(cands, jobs, emps, aliases, meta)
     kept = [r for r in rows if build.keep(r)]
     dropped = len(rows) - len(kept)
 
@@ -327,18 +275,17 @@ def main(argv=None):
     by_source = collections.Counter(r.get("parse_source") for r in final if r["status"] == "open")
     summary = {"at": time.strftime("%Y-%m-%d %H:%M"), "boards": len(board_list), "boards_how": dict(hc),
                "open": n_open, "new": new, "closed_today": closed, "carried_over": carried, "dropped_not_for_us": dropped,
-               "invalid_rows": dict(bad), "parse_source": dict(by_source), "ai": ai,
-               "usd": (ai or {}).get("usd", 0), "seconds": round(time.time() - t0)}
+               "invalid_rows": dict(bad), "parse_source": dict(by_source),
+               "seconds": round(time.time() - t0)}
     json.dump(summary, open(common.WORK / "last_run.json", "w"), indent=1, ensure_ascii=False)
 
     failed = hc.get("failed", 0) + hc.get("failed_cached", 0)
     print(f"\nboards read {len(board_list) - failed}/{len(board_list)}" + (f" ({failed} failed; their jobs were kept as they were)" if failed else ""))
     print(f"jobs open {n_open}: {new} new, {closed} closed today, {carried} carried over from boards not read today")
-    print(f"read by: rules {by_source.get('rules', 0)}, AI {by_source.get('claude', 0)}; spent ${summary['usd']}")
     if bad:
         print(f"rows left out because they do not fit the format: {dict(bad)}")
     print(f"wrote {shown(jobs_file)} and {shown(emps_file)} ({time.time() - t0:.0f}s)")
-    print(f"\n完成：{n_open} 个在招岗位（新增 {new}，今天关闭 {closed}），花费 {summary['usd']} 美元。")
+    print(f"\n完成：{n_open} 个在招岗位（新增 {new}，今天关闭 {closed}）。")
     print(f"Next / 下一步: node oj.mjs jobs import {shown(jobs_file)}   (the web app must be running / 网页要开着)")
     return 0
 

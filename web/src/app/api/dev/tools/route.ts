@@ -3,7 +3,7 @@ import { getUser } from "@/lib/auth";
 import { runTest, type TestAction } from "@/lib/testing";
 
 // The test tools' buttons (lib/testing.ts).
-const ACTIONS = new Set<TestAction>(["sample_profile", "new_feed", "clear_cards", "limit_3", "limit_default", "ai_full", "ai_clear", "restart"]);
+const ACTIONS = new Set<TestAction>(["sample_profile", "new_feed", "clear_cards", "limit_3", "limit_default", "restart"]);
 
 export async function POST(req: Request) {
   const u = await getUser();
