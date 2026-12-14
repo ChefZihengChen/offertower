@@ -37,7 +37,6 @@ body:
         - Claude Code
         - Codex
         - Antigravity
-        - Optional API key in .env.local / 在 .env.local 填了 API Key
         - Other / 其他
     validations:
       required: true

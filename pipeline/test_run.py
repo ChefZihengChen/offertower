@@ -1,7 +1,7 @@
 """Checks for run.py on fictional boards, with no network: python3 pipeline/test_run.py
 
 Every company, posting and address here is invented. The job boards' answers are faked (common.get_json) and any
-call to the AI is refused (common.post_json), so the tests spend nothing and read nothing from the internet."""
+unexpected POST is refused (common.post_json), so the tests read nothing from the internet."""
 import contextlib
 import gzip
 import io
@@ -14,11 +14,9 @@ from pathlib import Path
 TMP = Path(tempfile.mkdtemp(prefix="oj-pipeline-test-"))
 os.environ["OJ_PIPELINE_WORK"] = str(TMP / "work")
 os.environ["OJ_PIPELINE_OUT"] = str(TMP / "out")
-os.environ.pop("ANTHROPIC_API_KEY", None)
 sys.path.insert(0, str(Path(__file__).parent))
 import common  # noqa: E402
 
-common.env_value = lambda name: ""          # never read a real .env.local in a test
 import boards  # noqa: E402
 import run  # noqa: E402
 
@@ -42,12 +40,12 @@ def fake_get_json(url, timeout=60, etag=None):
     return {"jobs": BOARDS[slug]}, None
 
 
-def no_ai(*a, **k):
-    raise AssertionError("the AI was called")
+def no_post(*a, **k):
+    raise AssertionError("an unexpected POST")
 
 
 common.get_json = fake_get_json
-common.post_json = no_ai
+common.post_json = no_post
 
 LIST = [{"name": "Lumenfield Analytics", "ats": "greenhouse", "slug": "lumenfield"},
         {"name": "Quillstone Software", "ats": "greenhouse", "slug": "quillstone"}]
@@ -87,7 +85,6 @@ def test_first_run_keeps_what_matters_and_fits_the_format():
     s, enums = run.schema()
     for x in r.values():
         assert run.problems(x, s, enums) == [], run.problems(x, s, enums)
-    assert "spent $0" in out
 
 
 def test_a_job_keeps_its_key_and_a_job_that_left_is_closed():
@@ -124,25 +121,24 @@ def test_no_board_answering_says_so_and_writes_nothing():
     assert (TMP / "out" / "jobs.v1.jsonl.gz").read_bytes() == before
 
 
-def test_estimate_sends_and_writes_nothing():
-    before = (TMP / "out" / "jobs.v1.jsonl.gz").read_bytes()
-    code, out = runit("--ai", "--estimate")
-    assert code == 2 and "nothing sent to the AI" in out
-    assert (TMP / "out" / "jobs.v1.jsonl.gz").read_bytes() == before
-
-
-def test_ai_without_a_key_uses_the_rules_and_spends_nothing():
-    code, out = runit("--ai")
-    assert code == 0 and "no ANTHROPIC_API_KEY" in out and "spent $0" in out
-
-
-def test_ai_is_not_sent_without_a_yes():
-    common.env_value = lambda name: "test-key-not-real" if name == "ANTHROPIC_API_KEY" else ""
-    try:
-        code, out = runit("--ai")      # stdin is not a terminal in a test: no yes, so nothing is sent
-        assert code == 0 and "not confirmed" in out
-    finally:
-        common.env_value = lambda name: ""
+def test_help_offers_no_ai_mode():
+    """The pipeline reads JDs by rules only: no AI flags, no key."""
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        try:
+            run.main(["--help"])
+        except SystemExit as e:
+            assert e.code == 0
+    out = buf.getvalue()
+    assert "--limit" in out and "--boards" in out
+    for word in ("--ai", "--estimate", "--yes", "key"):
+        assert word not in out.lower(), word
+    with contextlib.redirect_stderr(io.StringIO()):
+        try:
+            run.main(["--ai"])
+            raise AssertionError("an unknown option was accepted")
+        except SystemExit as e:
+            assert e.code == 2
 
 
 def test_board_entries_cache_only_what_matters():
@@ -260,54 +256,6 @@ def test_a_run_with_workday_and_smartrecruiters_boards():
     assert not any("Quality-Analyst" in k for k in got), "a text too short to read is not kept"
     sr = got["smartrecruiters:Brightmoor:744000011111"]
     assert sr["sponsor_detail"].get("opt") is True
-
-
-def test_ai_parse_with_a_faked_api_gives_the_same_tags():
-    """--ai --yes with a faked Messages API: the estimate is printed first, every call is answered by the fake (nothing
-    leaves this computer), and a "no" the AI missed but the rules found still makes the job jd_no."""
-    BOARDS["aimock"] = [gh_job(9101, "Data Analyst", "Denver, CO", LONG + " We do not sponsor at this time."),
-                        gh_job(9102, "Junior Data Scientist", "Boulder, CO", LONG + " International students on OPT are welcome to apply.")]
-    LIST.append({"name": "Aldermoor Labs", "ats": "greenhouse", "slug": "aimock"})
-    sent = []
-
-    def fake_api(url, body, headers, timeout=120):
-        assert url == "https://api.anthropic.com/v1/messages" and headers["x-api-key"] == "test-key-not-real"
-        text = body["messages"][0]["content"]
-        sent.append(text)
-        parsed = {"summary": "Made up.", "posting_type": "job", "is_us_job": True, "function": "data_analytics", "function_also": "",
-                  "seniority": "entry", "employment_type": "full_time", "workplace": "onsite",
-                  "locations": [{"city": "Denver", "state": "CO", "country": "US"}], "remote_scope": None,
-                  "exp_min": 1, "exp_max": None, "exp_text": "1+ year of experience with SQL and Python.",
-                  "degree_min": "bachelor", "degree_preferred": "bachelor", "degree_or_equivalent": False, "student_required": False,
-                  "majors": ["Statistics"], "skills_required": ["SQL", "Python"], "skills_preferred": [], "competencies": [],
-                  "languages_required": [], "languages_preferred": [],
-                  "salary": {"min": None, "max": None, "currency": None, "period": "unclear", "text": None, "pay_type": "unclear"},
-                  "start_date": None, "grad_window": None, "application_deadline": None,
-                  # the AI read "sponsors" in the first posting (wrongly): the rules' "no" must win
-                  "sponsorship": {"stance": "sponsors" if "do not sponsor" in text else "not_mentioned", "quote": None},
-                  "work_authorization": {"citizenship": "none_stated", "clearance": "none", "export_control": False,
-                                         "export_license_by_nationality": False, "quote": None},
-                  "opt_cpt_mentioned": "OPT" in text, "relocation": "not_mentioned"}
-        return {"stop_reason": "end_turn", "content": [{"type": "text", "text": json.dumps(parsed)}],
-                "usage": {"input_tokens": 1000, "output_tokens": 500}}
-
-    common.env_value = lambda name: "test-key-not-real" if name == "ANTHROPIC_API_KEY" else ""
-    old_post = common.post_json
-    common.post_json = fake_api
-    try:
-        code, out = runit("--ai", "--yes", "--boards", "greenhouse:aimock")
-    finally:
-        common.env_value = lambda name: ""
-        common.post_json = old_post
-        LIST.pop()
-    assert code == 0, out
-    assert out.index("cost about") < out.index("AI parse: 2 parsed"), "the estimate comes before any call"
-    assert len(sent) == 2
-    got = {r["title"]: r for r in rows().values() if r["company"] == "Aldermoor Labs"}
-    no, opt = got["Data Analyst"], got["Junior Data Scientist"]
-    assert no["parse_source"] == "claude" and no["sponsor_status"] == "jd_no"
-    assert no["sponsor_detail"]["rules_stricter"] == ["will_not_sponsor"]
-    assert opt["parse_source"] == "claude" and opt["sponsor_detail"].get("opt") is True
 
 
 def test_the_same_job_on_two_systems_is_one_job():

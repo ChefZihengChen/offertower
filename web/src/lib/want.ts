@@ -2,6 +2,7 @@ import "server-only";
 import crypto from "node:crypto";
 import { after } from "next/server";
 import { prepare } from "@/app/apply/form-pack";
+import { ensureTailorTask } from "./agent";
 import { json, one } from "./db";
 import { logEvent } from "./events";
 import { quotaOf, QuotaFull } from "./quota";
@@ -22,10 +23,10 @@ export const customHash = (c: CustomJob) =>
  *  db/parts/30_packs.sql), so two requests at the same moment cannot both take the last place. Starts the pack when
  *  this call is the one that set it running. Returns the card id, or null when there is no such card or job; throws
  *  QuotaFull or JobClosed. */
-export async function want(userId: string, source: "feed" | "search" | "paste", o: { cardId?: number; jobKey?: string; custom?: CustomJob }, view?: string | null) {
+export async function want(userId: string, source: "feed" | "search" | "paste", o: { cardId?: number; jobKey?: string; custom?: CustomJob }, view?: string | null, force = false) {
   const row = await one<{ r: Outcome }>(
-    "select want_card($1::uuid, $2::bigint, $3::text, $4::jsonb, $5::text, $6::text) as r",
-    [userId, o.cardId ?? null, o.jobKey ?? null, o.custom ? json(o.custom) : null, o.custom ? customHash(o.custom) : null, source]);
+    "select want_card($1::uuid, $2::bigint, $3::text, $4::jsonb, $5::text, $6::text, $7::boolean) as r",
+    [userId, o.cardId ?? null, o.jobKey ?? null, o.custom ? json(o.custom) : null, o.custom ? customHash(o.custom) : null, source, force]);
   const r = row?.r;
   if (!r || r.outcome === "not_found") return null;
   if (r.outcome === "closed") throw new JobClosed();
@@ -36,6 +37,8 @@ export async function want(userId: string, source: "feed" | "search" | "paste", 
   const id = Number(r.card_id);
   // the pack and, beside it, the answers to the form's open questions (app/apply/form-pack.ts)
   if (r.start_prep) after(() => prepare(userId, id));
+  // the user's own AI gets the task at once: one click, no "hand it to your AI" step (lib/agent.ts)
+  await ensureTailorTask(userId, id);
   if (r.outcome === "ok") {
     if (o.cardId) await logEvent(userId, "swipe", { cardId: id, view, data: { dir: "want" } });
     else await logEvent(userId, "want", { cardId: id, data: { source } });
@@ -45,8 +48,8 @@ export async function want(userId: string, source: "feed" | "search" | "paste", 
 
 /** A job the user wants from a search or a pasted link: a card already decided "want", with its pack started.
  *  A job already wanted keeps its card and its place in the day it was wanted. */
-export async function wantJob(userId: string, source: "search" | "paste", o: { jobKey?: string; custom?: CustomJob }) {
-  const id = await want(userId, source, o);
+export async function wantJob(userId: string, source: "search" | "paste", o: { jobKey?: string; custom?: CustomJob }, force = false) {
+  const id = await want(userId, source, o, null, force);
   if (id === null) throw new Error("job not found");
   return id;
 }

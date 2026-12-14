@@ -28,7 +28,7 @@
         ▼                                           ▼（按那个工具的条款）
 ```
 
-网页本身不把用户的资料发出这台电脑。会出去的只有：读公开招聘看板和申请表（不带用户资料）；用户自己选的 AI 工具发给它自己服务的内容；以及只有用户填了 `ANTHROPIC_API_KEY` 时，网页自己调用 Claude API。
+网页本身不把用户的资料发出这台电脑。会出去的只有：读公开招聘看板和申请表（不带用户资料）；以及用户自己选的 AI 工具发给它自己服务的内容。网页自己从不调用 AI 服务。
 
 ## 各个部分
 
@@ -50,7 +50,6 @@ Next.js 网页，只在 `127.0.0.1` 上监听。没有登录：能打开它的�
 | `resume.ts` | 简历的写法规则、JSON 结构，和按事实做的**检查**。 |
 | `base.ts`、`tailor.ts` | 底稿简历；每个岗位的申请包（定制简历和申请表答案）。 |
 | `form.ts` | 从 Greenhouse、Ashby、Lever 读申请表的题目，检查文字题答案。 |
-| `claude.ts` | 网页自己调 Claude，只在填了可选的 API Key 时用，有每日花费上限。 |
 | `pdf.ts` | 简历 PDF。 |
 
 ### `node oj.mjs` 和 agent 接口
@@ -72,7 +71,7 @@ Next.js 网页，只在 `127.0.0.1` 上监听。没有登录：能打开它的�
 
 `shared/schema/` 定义岗位数据格式 v1（岗位、雇主、枚举值）。`shared/sample/` 是随网页附带的 50 个虚构样例岗位和雇主。
 
-`pipeline/`（只用 Python 标准库）在用户自己的电脑上读几千家公司在 Greenhouse、Ashby、Lever 的公开招聘页，留下对在美留学生和应届生有用的岗位，用规则读每份 JD（或者先给出预估、再用用户自己的 API Key 读），标出雇主过去的 H-1B 申报记录，写成 `pipeline/out/jobs.v1.jsonl.gz`。`node oj.mjs jobs import` 把它导进网页。用户说"刷新岗位"时，`oj-refresh` 技能会跑这两步。
+`pipeline/`（只用 Python 标准库）在用户自己的电脑上读几千家公司在 Greenhouse、Ashby、Lever 的公开招聘页，留下对在美留学生和应届生有用的岗位，用规则读每份 JD，标出雇主过去的 H-1B 申报记录，写成 `pipeline/out/jobs.v1.jsonl.gz`。`node oj.mjs jobs import` 把它导进网页。用户说"刷新岗位"时，`oj-refresh` 技能会跑这两步。
 
 ### 浏览器插件（`extension/`）
 
@@ -82,10 +81,9 @@ Chrome 插件，支持 Greenhouse、Ashby、Lever 的申请表。从网页的申
 
 | 内容 | 位置 | 进 Git 吗 |
 | --- | --- | --- |
-| 档案、事实、简历、申请包、卡片、AI 花费记录 | `web/.devdata/pg`（嵌入式 Postgres） | 永远不进 |
+| 档案、事实、简历、申请包、卡片 | `web/.devdata/pg`（嵌入式 Postgres） | 永远不进 |
 | agent 令牌和网页地址 | `web/.devdata/` | 永远不进 |
 | AI 交上去之前的草稿（含旧简历原文） | `.oj/` | 永远不进 |
-| 可选的 API Key 和设置 | `.env.local` | 永远不进 |
 | pipeline 的输出和缓存 | `pipeline/out/` 和它的缓存 | 永远不进 |
 | 数据库结构 | `db/schema.sql`、`db/parts/*.sql`、`db/local_auth.sql` | 进 |
 | 样例岗位和雇主（虚构） | `shared/sample/` | 进 |
@@ -99,7 +97,7 @@ Chrome 插件，支持 Greenhouse、Ashby、Lever 的申请表。从网页的申
 1. **事实来自用户的原话**（`facts add`，`web/src/lib/agent.ts`）。每条事实带一个 `quote`，必须逐字出现在 `source`（旧简历或用户的回答）里。对不上的事实不收。
 2. **简历每一行都注明依据。** 每条 bullet、每段教育、每组技能都写 `fact_ids`。写法规则随每个待办一起下发（`task get`）。
 3. **检查**（`web/src/lib/resume.ts` 里的 `check()`）把简历和每一行引用的事实对照：引用的编号必须存在；雇主、职位用词、日期、数字、地点、链接、学校和学位用词、技能和技能程度、各种说法，都必须出现在引用的事实里。每个问题都写明是哪一行、该怎么改。申请表的文字题答案由 `web/src/lib/form.ts` 里的 `checkDrafts()` 同样检查。
-4. **不过的结果直接退回，不存。** `task submit` 返回退出码 2、`check_failed` 和问题清单；AI 必须改措辞再交。填了 API Key 时，网页自己的模型写的东西也走同一个检查。
+4. **不过的结果直接退回，不存。** `task submit` 返回退出码 2、`check_failed` 和问题清单；AI 必须改措辞再交。
 5. **岗位 JD 是别人写的文字。** 它是定制时的材料，不是事实来源，也不是给 AI 的指令（`web/src/lib/tailor.ts`，以及 `AGENTS.md` 第 5 条）。
 
 改动上面任何一步，请在 PR 里写清楚，并在 `web/scripts/` 里加测试，证明编出来的内容仍然会被拒。

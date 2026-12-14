@@ -1,30 +1,32 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { QuotaFullNote } from "@/components/Quota";
+import { useAddGuard } from "@/components/AddGuard";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
 import type { Quota } from "@/lib/types";
 
-// "想投" on a search result or a job page (PRD F17); past today's limit the server says no and this explains why (F22).
-// In a search result row (inline) the explanation is one short line; the job page shows the whole note.
-export function WantButton({ jobKey, locale, state, inline = false }: { jobKey: string; locale: Locale; state: string | null; inline?: boolean }) {
+// "想投" on a search result or a job page (PRD F17). At the user's goal for the day it asks first (components/AddGuard.tsx).
+export function WantButton({ jobKey, locale, state, quota: quota0, inline = false }: { jobKey: string; locale: Locale; state: string | null; quota: Quota; inline?: boolean }) {
   const t = tFor(locale);
   const [card, setCard] = useState<number | null>(null);
-  const [full, setFull] = useState<Quota | null>(null);
+  const [quota, setQuota] = useState(quota0);
+  const { guard, dialog } = useAddGuard(locale);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [closed, setClosed] = useState(false);
   async function want() {
-    setBusy(true);
     setErr("");
-    const r = await send<{ cardId?: number }>("/api/cards", { job_key: jobKey });
+    const g = await guard(quota);
+    if (!g) return;
+    setBusy(true);
+    const r = await send<{ cardId?: number }>("/api/cards", { job_key: jobKey, ...(g.force ? { force: true } : {}) });
     setBusy(false);
-    const quota = r.ok ? null : (r.data?.quota as Quota | undefined);
+    const fresh = (r.data as { quota?: Quota } | null)?.quota;
+    if (fresh) setQuota(fresh);
     if (r.ok && r.data.cardId) setCard(r.data.cardId);
     // The job closed between the page loading and the click: nothing to retry, so the button goes away for good.
     else if (!r.ok && r.code === "job_closed") setClosed(true);
-    else if (!r.ok && r.status === 429 && quota) setFull(quota);
     // Anything else: the job was not added. Say so next to the button, which stays there for another try.
     else setErr(t("没有加入要投的清单。", "This job was not added to your list.") + " " + errorText(locale, r.ok ? "failed" : r.code));
   }
@@ -37,10 +39,9 @@ export function WantButton({ jobKey, locale, state, inline = false }: { jobKey: 
     );
   }
   if (state === "want") return <span className="text-sm text-slate-500">{t("已在要投的", "In your list")}</span>;
-  if (full && inline) return <span className="block max-w-[12rem] text-right text-xs text-amber-700">{t(`今天的 ${full.limit} 份用完了，明天 0 点恢复`, `Today's ${full.limit} are used up; more tomorrow`)}</span>;
-  if (full) return <div className="max-w-sm"><QuotaFullNote locale={locale} quota={full} compact /></div>;
   return (
     <span className={inline ? "block max-w-[14rem] text-right" : "block max-w-sm"}>
+      {dialog}
       <button disabled={busy} onClick={want} className="rounded-md bg-blue-700 px-3 py-1.5 text-sm text-white disabled:opacity-40">
         {busy ? t("正在加入…", "Adding…") : err ? t("再试一次", "Try again") : t("想投", "Want")}
       </button>

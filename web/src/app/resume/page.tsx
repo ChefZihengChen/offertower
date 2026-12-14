@@ -24,9 +24,7 @@ export default async function BaseResume() {
       <p className="mb-4 text-sm text-slate-600 print:hidden">{t("通用的一页简历，只用你档案里的事实写成；每个岗位的定制简历以它为起点。灰色小号数字是每一行依据的事实编号，打印时不显示。", "A general one-page resume written only from your facts; each tailored resume starts from it. The small grey numbers are the facts each line rests on and do not print.")}</p>
       {!base ? (
         <div className="rounded-lg border border-dashed border-slate-300 p-8 text-center text-slate-600 print:hidden">
-          {facts.length ? (p?.onboarding?.base_auto
-            ? t("第一份底稿简历正在写，大约一分钟。请稍后刷新这个页面；如果几分钟后还没有出现，请点上面的「生成底稿简历」。", "Your first base resume is being written; it takes about a minute. Reload this page shortly. If it is still not here after a few minutes, press “Build it” above.")
-            : t("还没有生成过底稿简历。点上面的「生成底稿简历」，大约半分钟。", "No base resume yet. Press “Build it” above; it takes about half a minute.")) : <>{t("档案里还没有事实。", "No facts yet.")} <Link href="/onboarding" className="underline">{t("去建档", "Start onboarding")}</Link></>}
+          {facts.length ? t("还没有生成过底稿简历。点上面的「生成底稿简历」，会马上把你的事实排进简历版式；想要改写过的正式版本，让你的 AI 来写（说“开始”）。", "No base resume yet. Press “Build it” above to lay your facts out as a resume right away; for a properly written one, ask your own AI (say “start”).") : <>{t("档案里还没有事实。", "No facts yet.")} <Link href="/onboarding" className="underline">{t("去建档", "Start onboarding")}</Link></>}
         </div>
       ) : (
         <>

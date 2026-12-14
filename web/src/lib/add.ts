@@ -1,20 +1,21 @@
 import "server-only";
-import { cleanCompany, payFields, payIn, type CustomPay } from "@/app/add/posting";
+import { cleanCompany, guessPosting, payFields, payIn, type CustomPay } from "@/app/add/posting";
 import { one } from "./db";
 import { JOB_COLS } from "./match";
+import { extractPosting, fetchHtml, strip } from "./page-read";
 import type { Job } from "./types";
 
-// Reading a pasted job link (PRD F16). Only the public job APIs of the applicant systems the pipeline already reads are
-// fetched (Greenhouse, Lever, Ashby); any other address is never requested by the server: the user pastes the JD text.
+// Reading a pasted job link (PRD F16). The public job APIs of Greenhouse, Lever and Ashby are read as before. Any other
+// http(s) address is tried too (lib/page-read.ts): the page is fetched by the server, but only after the address guard
+// (no loopback, private, link-local, unique-local or CGNAT address, no localhost/.local names; checked again on every
+// redirect) and the posting is read from its JSON-LD JobPosting or its visible text. A page that gives under 200
+// characters (login wall, blocked) is answered "need_text": the user pastes the JD. What is read is data only.
 
 // pay: text from the hiring system that states the pay apart from the description (Ashby's compensation summary)
 type Read = { company: string; title: string; url: string; location: string | null; jd_text: string; pay?: string | null };
 /** A posting as read, with its pay range when it states one (QA P1-9), as library jobs carry theirs. */
 export type Fetched = Omit<Read, "pay"> & CustomPay;
 
-const strip = (h: string) => h.replace(/<\/(p|li|h\d|div|br)>/gi, "\n").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, " ")
-  .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'")
-  .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
 const unescape = (h: string) => h.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
 const titleCase = (s: string) => s.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
@@ -41,40 +42,51 @@ export async function fetchPosting(raw: string): Promise<Fetched | null> {
   const got = await fetchRaw(raw);
   if (!got || !got.title || !got.jd_text.trim()) return null;
   const { pay, ...rest } = got;
+  // a pay range the hiring system states apart from the text is added to the text, so the user sees it and the card keeps it
+  if (pay && !payIn(got.jd_text)) got.jd_text = `${got.jd_text}\n\nPay: ${pay}`;
   // a board is sometimes named for where the posting is shown ("Acme - Website & LinkedIn"): the employer's name is kept
   return { ...rest, company: cleanCompany(String(got.company)).slice(0, 200), title: String(got.title).slice(0, 300), jd_text: got.jd_text.slice(0, JD_MAX),
-    ...payFields(payIn(pay) ?? payIn(got.jd_text)) };
+    ...payFields(payIn(got.jd_text) ?? payIn(pay)) };
 }
 
 async function fetchRaw(raw: string): Promise<Read | null> {
   let u: URL;
   try { u = new URL(raw); } catch { return null; }
-  if (u.protocol !== "https:") return null;
+  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
   const parts = u.pathname.split("/").filter(Boolean);
   const host = u.hostname.toLowerCase();
   try {
-    if ((host === "boards.greenhouse.io" || host === "job-boards.greenhouse.io") && parts.length >= 3 && parts[1] === "jobs") {
+    if (u.protocol === "https:" && (host === "boards.greenhouse.io" || host === "job-boards.greenhouse.io") && parts.length >= 3 && parts[1] === "jobs") {
       const [board, , id] = parts;
       const d = await getJson(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(board)}/jobs/${encodeURIComponent(id)}`);
       return { company: d.company_name ?? titleCase(board), title: d.title, url: d.absolute_url ?? raw, location: d.location?.name ?? null, jd_text: strip(unescape(d.content ?? "")) };
     }
-    if (host === "jobs.lever.co" && parts.length >= 2) {
+    if (u.protocol === "https:" && host === "jobs.lever.co" && parts.length >= 2) {
       const [co, id] = parts;
       const d = await getJson(`https://api.lever.co/v0/postings/${encodeURIComponent(co)}/${encodeURIComponent(id)}`);
       const lists = (d.lists ?? []).map((l: { text: string; content: string }) => `${l.text}\n${strip(l.content)}`).join("\n");
       return { company: titleCase(co), title: d.text, url: d.hostedUrl ?? raw, location: d.categories?.location ?? null,
         jd_text: [d.descriptionPlain ?? strip(d.description ?? ""), lists, d.additionalPlain ?? ""].filter(Boolean).join("\n") };
     }
-    if (host === "jobs.ashbyhq.com" && parts.length >= 2) {
+    if (u.protocol === "https:" && host === "jobs.ashbyhq.com" && parts.length >= 2) {
       const [org, id] = parts;
       const d = await getJson(`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(org)}?includeCompensation=true`);
       const j = (d.jobs ?? []).find((x: { id: string }) => x.id === id);
-      if (!j) return null;
-      return { company: titleCase(org), title: j.title, url: j.jobUrl ?? raw, location: j.location ?? null, jd_text: j.descriptionPlain ?? strip(j.descriptionHtml ?? ""),
+      if (j) return { company: titleCase(org), title: j.title, url: j.jobUrl ?? raw, location: j.location ?? null, jd_text: j.descriptionPlain ?? strip(j.descriptionHtml ?? ""),
         pay: j.compensation?.scrapeableCompensationSalarySummary ?? j.compensation?.compensationTierSummary ?? null };
     }
   } catch {
     return null;
   }
-  return null;
+  return readAnyPage(raw);
+}
+
+/** Any other web page: its JSON-LD posting, else its title and visible text. Null when nothing readable came back. */
+async function readAnyPage(raw: string): Promise<Read | null> {
+  const page = await fetchHtml(raw);
+  if (!page) return null;
+  const p = extractPosting(page.html, page.url);
+  if (p.jd_text.trim().length < 200) return null;
+  const guess = guessPosting(p.jd_text);
+  return { ...p, title: p.title || guess.title, company: p.company || guess.company };
 }

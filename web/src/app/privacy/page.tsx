@@ -1,7 +1,7 @@
 import { getT } from "@/lib/locale";
 
 // What happens to the user's data in the local app. Keep it in step with the code: src/lib/db.ts (where data is
-// kept), src/lib/claude.ts (what is sent to the AI and the spending cap).
+// kept), src/lib/agent.ts (what the user's own AI reads and hands back).
 export const metadata = { title: "Your data" };
 
 function S({ h, children }: { h: string; children: React.ReactNode }) {
@@ -23,12 +23,10 @@ export default async function Privacy() {
       </S>
 
       <S h={t("什么时候会发到外面", "When something leaves this computer")}>
-        <p>{t("网页本身不往外发你的资料。用到 AI 的事（读旧简历、整理经历、写底稿和定制简历、写申请表答案）有两条路：",
-          "The app itself sends none of your data out. Work that needs AI (reading an old resume, recording your experience, writing the base and tailored resumes, writing form answers) goes one of two ways:")}</p>
-        <p>{t("1. 交给你自己的 AI（Claude Code、Codex 或 Antigravity，用你已有的订阅）：它在你电脑上通过 node oj.mjs 读你的档案和岗位原文，这些内容会按那个工具自己的条款发给它的 AI 服务。网页只收它交回来、并且按你的事实检查通过的结果。",
-          "1. Your own AI (Claude Code, Codex or Antigravity, on the plan you already have): it reads your profile and the job posting on this computer through node oj.mjs, and that content goes to its AI service under that tool's own terms. The app only keeps what it hands back and what passes the check against your facts.")}</p>
-        <p>{t("2. 可选：在 .env.local 里填你自己的 ANTHROPIC_API_KEY，网页直接调用 Anthropic 的 Claude API（按 Anthropic 的商业条款，API 数据不用于训练模型），费用由你的 Key 付，每天的上限在 AI_DAILY_BUDGET_USD 里设。",
-          "2. Optional: put your own ANTHROPIC_API_KEY in .env.local and the app calls Anthropic's Claude API itself (under Anthropic's commercial terms, API data is not used to train models); your key pays, with a daily cap set by AI_DAILY_BUDGET_USD.")}</p>
+        <p>{t("网页本身不往外发你的资料。用到 AI 的事（读旧简历、整理经历、写底稿和定制简历、写申请表答案）都交给你自己的 AI：",
+          "The app itself sends none of your data out. Work that needs AI (reading an old resume, recording your experience, writing the base and tailored resumes, writing form answers) is handed to your own AI:")}</p>
+        <p>{t("交给你自己的 AI（Claude Code、Codex 或 Antigravity，用你已有的订阅）：它在你电脑上通过 node oj.mjs 读你的档案和岗位原文，这些内容会按那个工具自己的条款发给它的 AI 服务。网页只收它交回来、并且按你的事实检查通过的结果。",
+          "Your own AI (Claude Code, Codex or Antigravity, on the plan you already have): it reads your profile and the job posting on this computer through node oj.mjs, and that content goes to its AI service under that tool's own terms. The app only keeps what it hands back and what passes the check against your facts.")}</p>
       </S>
 
       <S h={t("担保数据", "Sponsorship data")}>

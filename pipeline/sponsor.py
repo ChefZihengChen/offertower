@@ -371,7 +371,7 @@ VISA_WORD = re.compile(r"visa|h-?1b|immigra|green card|work authori[sz]ation|emp
 
 
 def jd_signals(text):
-    """Regex reading of the JD, used until (and as a check on) the Claude parse.
+    """Regex reading of the JD: the rules that decide the sponsorship stance.
     -> {citizens_only, stance (will_not_sponsor | sponsors | not_mentioned), quote, opt, opt_quote}"""
     text = text or ""
 
@@ -402,68 +402,14 @@ def jd_signals(text):
     return out
 
 
-US_PERSON = re.compile(r"U\.?\s?S\.?\s+persons?|U\.?\s?S\.?\s+citizens?|\bcitizenship\b|permanent residen|green card", re.I)
-SECURITY = re.compile(r"security clearance|\bsecret\b|TS/SCI|\bSCI\b|public trust|polygraph|\bDoD\b|\bDOW\b|clearance level|"
-                      r"\bcleared\b|\b(DOE )?[QL] clearance|government clearance|federal clearance|national security", re.I)
-
-
-def export_bar_of(wa):
-    """Does the export-control clause bar non-US persons? ITAR does, even with "or be eligible to obtain the required
-    authorizations" (a State Department license for a non-US person is rare: SpaceX, Epirus in the 12/10 evaluation).
-    Otherwise only when the clause asks for US person status; "may need an export license" (EAR country groups) or
-    "involves export-controlled technology" alone is a caution, shown on the job page, not a bar."""
-    if not wa.get("export_control") and not wa.get("export_license_by_nationality"):
-        return False
-    q = wa.get("quote") or ""
-    if re.search(r"\bITAR\b|International Traffic in Arms|Department of State", q, re.I):
-        return True
-    if not wa.get("export_control"):
-        return False
-    stated = wa.get("citizenship", "none_stated") != "none_stated"
-    if wa.get("export_license_by_nationality") and not stated:
-        return False
-    return stated or bool(US_PERSON.search(q))
-
-
-def status_for(parsed, signals, employer, method, meta, text=None):
-    """-> (status, detail). parsed: the Claude parse or None; signals: jd_signals(); employer: record or None;
-    text: the posting, to check that a clearance the parse read is a security clearance (not a background check)."""
-    if parsed:
-        wa = parsed.get("work_authorization") or {}
-        sp = parsed.get("sponsorship") or {}
-        export_bar = export_bar_of(wa)
-        clearance = wa.get("clearance") in ("required", "ability_to_obtain") and (
-            text is None or bool(SECURITY.search((wa.get("quote") or "") + " " + text)))
-        citizens = wa.get("citizenship") in ("us_citizen", "citizen_or_permanent_resident") or clearance or export_bar
-        stance, quote = sp.get("stance", "not_mentioned"), sp.get("quote") or wa.get("quote")
-        if citizens:
-            quote = wa.get("quote") or quote
-        read_by = "claude"
-        # The rules read the same posting. Where the two disagree, the answer that promises less to a student wins:
-        # a "no" or a citizens-only sentence either one found stands, and "sponsors" stands only when the AI read it.
-        stricter = []
-        if signals and signals["citizens_only"] and not citizens:
-            citizens, quote = True, signals["quote"]
-            stricter.append("citizens_only")
-        if signals and signals["stance"] == "will_not_sponsor" and stance != "will_not_sponsor":
-            stance, quote = "will_not_sponsor", (quote if citizens else None) or signals["quote"]
-            stricter.append("will_not_sponsor")
-    else:
-        citizens, stance, quote, read_by = signals["citizens_only"], signals["stance"], signals["quote"], "rules"
-        stricter = []
-    detail = {"jd_quote": quote, "jd_read_by": read_by, "match": method}
-    if stricter:
-        detail["rules_stricter"] = stricter     # the AI's reading was overruled by a stricter sentence the rules found
+def status_for(signals, employer, method, meta):
+    """-> (status, detail). signals: jd_signals(), what the rules read from the JD; employer: record or None."""
+    citizens, stance, quote = signals["citizens_only"], signals["stance"], signals["quote"]
+    detail = {"jd_quote": quote, "jd_read_by": "rules", "match": method}
     # the posting says students on OPT or CPT are welcome: read by rules (which ask for "welcome", "eligible" and the
-    # like, and no refusal); an AI parse that says the posting never mentions OPT or CPT takes the tag away
-    if signals and signals.get("opt") and not (parsed and parsed.get("opt_cpt_mentioned") is False):
+    # like, and no refusal)
+    if signals.get("opt"):
         detail["opt"], detail["opt_quote"] = True, signals.get("opt_quote")
-    if parsed and not citizens and ((parsed.get("work_authorization") or {}).get("export_license_by_nationality")
-                                    or (parsed.get("work_authorization") or {}).get("export_control")):
-        # some nationalities may need an export license (EAR country groups, export-controlled technology without a US
-        # person requirement): shown as a caution, the job is not hidden
-        detail["export_license"] = True
-        detail["export_quote"] = (parsed.get("work_authorization") or {}).get("quote")
     if employer:
         detail.update(employer=employer["display_name"], approvals_by_year=employer["approvals_by_year"],
                       lca_by_year=employer["lca_by_year"], last_year=employer["last_year"], sources=employer["sources"],
@@ -544,7 +490,6 @@ def main(argv=None):
     json.dump({"employers": emps, "aliases": aliases, "meta": meta}, open(EMPLOYERS, "w"), ensure_ascii=False)
     print(f"employers {len(emps)}; aliases {len(aliases)}; years {meta}")
     jobs = common.read_jsonl_gz(common.DATA / "jd.jsonl.gz")
-    parsed = {r["group_key"]: r["parsed"] for r in common.read_jsonl_gz(common.DATA / "parsed.jsonl.gz")}
     by_first = index_first(emps)
     st, methods, matched = collections.Counter(), collections.Counter(), {}
     for j in jobs:
@@ -552,7 +497,7 @@ def main(argv=None):
             matched[j["company"]] = match_employer(j["company"], emps, aliases, by_first)
         eid, method = matched[j["company"]]
         methods[method] += 1
-        s, _ = status_for(parsed.get(j["group_key"]), jd_signals(j["text"]), emps.get(eid), method, meta, j["text"])
+        s, _ = status_for(jd_signals(j["text"]), emps.get(eid), method, meta)
         st[s] += 1
     comp = collections.Counter(m for _, m in matched.values())
     print(f"jobs {len(jobs)}; status {dict(st.most_common())}")

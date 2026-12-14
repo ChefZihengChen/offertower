@@ -57,7 +57,7 @@
    `open-jobhunt <open-jobhunt@users.noreply.github.com>`（以及 Dependabot、GitHub Actions 这类机器人）。
 4. 看一遍 `docs/images/` 里的截图：只能有虚构的人和样例岗位。
 5. 确认没有被跟踪的 `.devdata/`、`.env*`、`.oj/`、PDF、Word 文件：`git ls-files | grep -E 'devdata|\.env|\.oj/|\.pdf$|\.docx?$'`
-   应该没有输出（`.env.local.example` 除外）。
+   应该没有输出。
 
 ## 7. 三家 AI 回归
 

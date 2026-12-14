@@ -46,7 +46,7 @@ async function change(userId: string, b: Body) {
   if (id) {
     // One statement: the new fields replace the old ones, what the fact was read from (quote) stays. The English
     // rendering (en) belongs to the old wording: when the statement, the organisation or the role changed it is
-    // removed, and written again from the new words before the next resume (englishFacts in lib/base.ts). The
+    // removed, and written again from the new words before the next resume (lib/agent.ts). The
     // user's original spelling of a name the model put into English (org_orig, role_orig) goes when that name is
     // changed. (Removing the key '' removes nothing.)
     const row = await one<{ id: number }>(

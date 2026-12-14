@@ -896,7 +896,7 @@ export function educationOf(facts: Fact[]): { school: string | null; degree: str
 /** A model's answer with what constrained output now and then leaves behind taken off: closing characters at the
  *  very end of a string that nothing in the string opens ("...in Python.}", "...team.»"; QA 12/11, seen at the end
  *  of form answers). Only an unmatched "}", "]" or "»" at the end goes; `found` gets what was removed. It lives here,
- *  with the other pure helpers, so a plain Node test can load it; lib/claude.ts applies it to every answer. */
+ *  with the other pure helpers, so a plain Node test can load it. Nothing in the app calls it since the app stopped calling a model itself. */
 export function cleanStrings<T>(v: T, found: string[] = []): T {
   if (typeof v === "string") {
     let s: string = v;
@@ -923,9 +923,8 @@ export function usDate(d: string | null | undefined) {
   return m && Number(m[2]) >= 1 && Number(m[2]) <= 12 ? `${MONTHS[Number(m[2]) - 1]} ${m[1]}` : d;
 }
 
-/** The local demo without an API key: the facts as written, grouped the way a resume is. Never shown as AI output. */
-/** Where a job's resume starts before anyone tailors it to the posting: the base resume the user's AI (or the app's
- *  model) wrote, when it still passes the fact check against today's facts; otherwise the facts as written. A base
+/** What the app makes without the user's AI: the facts as written, grouped the way a resume is. Never shown as AI output. */
+/** Where a job's resume starts before anyone tailors it to the posting: the base resume the user's AI wrote, when it still passes the fact check against today's facts; otherwise the facts as written. A base
  *  that a later fact change made wrong is never carried into a job: the plain resume is used instead. */
 export function startingResume(base: (Resume & { mode?: string }) | null | undefined, facts: Fact[], who?: Who | null): Resume {
   const b = writtenBase(base, facts, who);

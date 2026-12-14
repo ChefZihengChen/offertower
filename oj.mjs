@@ -7,9 +7,10 @@
 //   node oj.mjs profile get | set <file>  read / change the profile (JSON object of fields)
 //   node oj.mjs facts get | add <file>    read the facts (each has an id) / add facts ({ source, facts })
 //   node oj.mjs interview next            what the profile still needs, experience by experience
-//   node oj.mjs tasks                     the tasks the user handed you on the web page
-//   node oj.mjs task get <id>             everything one task needs
-//   node oj.mjs task submit <id> <file>   hand in a result; the app checks it and refuses what the facts do not back
+//   node oj.mjs tasks                     every open task (each has "id" and "card", the job's number on the web page)
+//   node oj.mjs task get <id>             everything one task needs; <id> is a task id, or card:<n> for job #n on the page
+//   node oj.mjs task submit <id> <file>   hand in a result (same <id> forms); the app refuses what the facts do not back
+//   node oj.mjs jobs add <file>           add a job the user pasted in the chat ({ company, title, url?, location?, jd_text })
 //   node oj.mjs jobs import [file]        load the jobs pipeline/run.py found (default pipeline/out/jobs.v1.jsonl.gz)
 //
 // Add --json for the raw answer. Exit codes: 0 done, 2 needs you or the user (the reasons are printed), 1 error.
@@ -29,7 +30,8 @@ const HELP = `usage: node oj.mjs <command>
   facts get | facts add <file>
   interview next
   tasks
-  task get <id> | task submit <id> <file>
+  task get <id|card:n> | task submit <id|card:n> <file>
+  jobs add <file>
   jobs import [file]
 add --json for the raw answer`;
 
@@ -123,7 +125,9 @@ async function call(method, route, body, timeout = 150_000) {
 }
 
 const [cmd, sub, a, b] = pos;
-const id = (v) => (/^\d+$/.test(v ?? "") ? v : out({ ok: false, code: "no_id", message: "Give the task id, a number." }, 2));
+// a task id (a number), or card:<n>: the number the web page shows for a job
+const id = (v) => (/^\d+$/.test(v ?? "") ? v : /^card:\d+$/i.test(v ?? "") ? `card/${v.split(":")[1]}`
+  : out({ ok: false, code: "no_id", message: "Give the task id (a number), or card:<n> with the job's number from the web page." }, 2));
 switch (`${cmd ?? ""} ${sub ?? ""}`.trim()) {
   case "doctor": await call("GET", "doctor"); break;
   case "profile get": await call("GET", "profile"); break;
@@ -135,6 +139,7 @@ switch (`${cmd ?? ""} ${sub ?? ""}`.trim()) {
   default:
     if (cmd === "task" && sub === "get") await call("GET", `task/${id(a)}`);
     else if (cmd === "task" && sub === "submit") await call("POST", `task/${id(a)}`, readJson(b));
+    else if (cmd === "jobs" && sub === "add") await call("POST", "jobs/add", readJson(a));
     else if (cmd === "jobs" && sub === "import") {
       // only a path relative to this folder goes to the app; the app reads the file itself
       const file = path.relative(HERE, path.resolve(a ?? path.join(HERE, "pipeline", "out", "jobs.v1.jsonl.gz")));

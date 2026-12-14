@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { tFor, type Locale } from "@/lib/i18n";
 
-// "交给你的 AI": where a step needs AI and the app has no key of its own, the page says which program to open and what
+// "交给你的 AI": where a step needs AI, the page says which program to open and what
 // to say there, with the sentence ready to copy (spec v2, DEC-004). With cardId, the button first makes a task for
 // that job (api/tasks) and the sentence names it: "改简历 #12". The AI then works through `node oj.mjs`.
 export function HandToAi({ locale, phrase, why, cardId, taskId: t0 }: {
@@ -13,7 +13,8 @@ export function HandToAi({ locale, phrase, why, cardId, taskId: t0 }: {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [copied, setCopied] = useState(false);
-  const say = cardId ? (taskId ? t(`改简历 #${taskId}`, `tailor #${taskId}`) : null) : phrase ?? t("开始", "start");
+  // the number is the job's own (the card the page is about, the same in the address bar), never the task's
+  const say = cardId ? (taskId ? t(`改简历 #${cardId}`, `tailor #${cardId}`) : null) : phrase ?? t("开始", "start");
 
   async function make() {
     setBusy(true);

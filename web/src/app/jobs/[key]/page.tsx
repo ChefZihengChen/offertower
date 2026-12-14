@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { one } from "@/lib/db";
 import { getT } from "@/lib/locale";
 import { JOB_COLS_J } from "@/lib/match";
+import { quotaOf } from "@/lib/quota";
 import type { Job } from "@/lib/types";
 
 // One job from the pool (opened from search).
@@ -26,7 +27,7 @@ export default async function JobPage({ params }: PageProps<"/jobs/[key]">) {
           {/* a closed job is never offered: the posting is gone or about to be, and a pack for it would be wasted */}
           {j.mine === "want" && j.card_id ? <Link href={`/apply/${j.card_id}`} className="text-sm text-blue-700 underline">{t("已在要投的，去看材料", "In your list: see materials")}</Link>
             : j.status !== "open" ? <p className="text-sm text-slate-600">{t("这个岗位已经下架，不能再加入要投的。", "This job has closed, so it can no longer be added to your list.")} <Link href="/search" className="text-blue-700 underline">{t("去搜别的岗位", "Search other jobs")}</Link></p>
-            : <WantButton jobKey={j.job_key} locale={locale} state={j.mine} />}
+            : <WantButton jobKey={j.job_key} locale={locale} state={j.mine} quota={await quotaOf(user.id)} />}
         </div>
       </div>
     </div>

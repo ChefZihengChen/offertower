@@ -544,6 +544,7 @@ export const ERRORS: Record<string, L> = {
   signin: { zh: "请求被拒绝了，请刷新页面再试。", en: "The request was refused. Refresh the page and try again." },
   bad_request: { zh: "提交的内容不完整。请刷新页面后再试一次。", en: "What was sent is incomplete. Please reload the page and try again." },
   bad_timezone: { zh: "这个时区我们不认识。请从列表里选一个。", en: "We do not recognise this time zone. Please pick one from the list." },
+  bad_daily_limit: { zh: "每天想投几份要填 1 到 50 之间的整数。", en: "Jobs per day must be a whole number from 1 to 50." },
   name_required: { zh: "请填写姓名。", en: "Please enter your name." },
   name_not_latin: { zh: "请填写要印在英文简历上的姓名，用拼音或英文名（例如 Lin Zhou）。简历是英文的，中文字印不出来。", en: "Please enter your name as it should appear on an English resume, in Latin letters (for example Lin Zhou). Other characters cannot be printed on the resume." },
   email_invalid: { zh: "邮箱地址看起来不对，请检查一下。", en: "This email address does not look right. Please check it." },
@@ -553,11 +554,7 @@ export const ERRORS: Record<string, L> = {
   job_closed: { zh: "这个岗位刚刚下架了，不能再准备申请材料，也不占今天的名额。", en: "This job has just closed, so materials can no longer be prepared for it. It does not count against today's limit." },
   not_found: { zh: "这一条已经不在了。请刷新页面看最新的内容。", en: "This item no longer exists. Please reload the page to see the current list." },
   empty: { zh: "内容太短了。请多写一点再提交。", en: "This is too short. Please write a little more and submit again." },
-  no_ai: { zh: "这一步交给你自己的 AI：在 Claude Code、Codex 或 Antigravity 里打开这个项目文件夹，说“开始”。想让网页直接调用 AI，也可以在 .env.local 里填 ANTHROPIC_API_KEY（可选）。", en: "Hand this step to your own AI: open this project folder in Claude Code, Codex or Antigravity and say “start”. To let the app call AI itself, put ANTHROPIC_API_KEY in .env.local (optional)." },
-  ai_failed: { zh: "AI 这次没有答上来，你写的内容没有丢。请再试一次。", en: "The AI did not answer this time. Nothing you wrote was lost; please try again." },
-  too_big: { zh: "文件超过 5 MB。请换一个小一点的 PDF，或者直接粘贴简历文字。", en: "The file is over 5 MB. Please use a smaller PDF, or paste the text of your resume." },
-  not_pdf: { zh: "只能读 PDF 文件。请换成 PDF，或者直接粘贴简历文字。", en: "Only PDF files can be read. Please use a PDF, or paste the text of your resume." },
-  no_facts: { zh: "档案里还没有事实，写不出简历。请先上传旧简历，或者在对话里讲讲你的经历。", en: "Your profile has no facts yet, so a resume cannot be written. Please upload a resume or describe your experience in the chat first." },
+  no_facts: { zh: "档案里还没有事实，写不出简历。请先让你的 AI 帮你建档（说“开始”），或在「我的档案」里加几条经历。", en: "Your profile has no facts yet, so a resume cannot be written. Ask your AI to help you start (say “start”), or add a few facts in your profile." },
 };
 export const errorText = (locale: Locale, code: string | null | undefined) => (ERRORS[code ?? ""] ?? ERRORS.failed)[locale];
 

@@ -7,7 +7,10 @@ import { JobDetail } from "@/components/JobDetail";
 import { ResumeEditor } from "@/components/ResumeEditor";
 import { ResumePreview } from "@/components/ResumePreview";
 import { requireUser } from "@/lib/auth";
-import { cardView, jobOf } from "@/lib/cards";
+import { cardView, jobOf, toApply } from "@/lib/cards";
+import { applied as appliedList } from "@/lib/cards";
+import { applySig, parseRun, runPosition, isReady } from "@/lib/queue";
+import { SampleTag } from "@/components/TailorAll";
 import { one } from "@/lib/db";
 import { getFacts, getProfile } from "@/lib/feed";
 import { applyUrl, type Form } from "@/lib/form";
@@ -22,17 +25,25 @@ import { PrepStatus } from "../PrepStatus";
 import { isClosed, prepErrorText } from "../prep-text";
 import { isWorkdayKey } from "@/lib/workday-pack";
 import { ApplyActions } from "./ApplyActions";
+import { LiveRefresh } from "../LiveRefresh";
 
 type Pack = { mode: string; resume: Resume; issues: Issue[]; answers: Answer[]; keywords: { jd: string; resume: string }[]; gaps: string[]; version: number; updated_at: string; form: Form | null };
 
 // One job's pack (PRD F13-F15): the tailored resume with what each line rests on, the PDF (blocked while any line
 // fails the check), the form answers with copy buttons, and the button to the application page.
-export default async function ApplyDetail({ params }: PageProps<"/apply/[id]">) {
+export default async function ApplyDetail({ params, searchParams }: PageProps<"/apply/[id]">) {
   const user = await requireUser();
   const { locale, t } = await getT();
   const id = Number((await params).id);
   const c = await cardView(user.id, id);
   if (!c) notFound();
+  const sp = await searchParams;
+  const run = parseRun(sp.run as string | undefined);
+  // inside a queue run: started with "Start applying" (q=1) or carried on by "Submitted, next" (run=...)
+  const inRun = run.length > 0 || sp.q === "1";
+  const [queue, doneList] = await Promise.all([toApply(user.id), appliedList(user.id)]);
+  // "job i of k" while the user works through the ready ones (this one counts when it is ready)
+  const place = isReady(c) ? runPosition(queue, id, run) : null;
   const [pack, p, facts, openTask, base] = await Promise.all([
     one<Pack>("select mode, resume, issues, answers, keywords, gaps, version, updated_at::text, form from packs where card_id = $1 and user_id = $2", [id, user.id]),
     getProfile(user.id), getFacts(user.id),
@@ -61,16 +72,21 @@ export default async function ApplyDetail({ params }: PageProps<"/apply/[id]">) 
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-5">
-      <Link href="/apply" className="text-sm text-slate-500">← {t("要投的", "To apply")}</Link>
+      <LiveRefresh sig={applySig(queue, doneList.length)} />
+      <div className="flex items-baseline justify-between gap-3">
+        <Link href="/apply" className="text-sm text-slate-500">← {t("要投的", "To apply")}</Link>
+        {place && <span data-queue-pos className="text-sm text-slate-600">{t(`第 ${place.i} / ${place.k} 份`, `Job ${place.i} of ${place.k}`)}</span>}
+      </div>
       {/* phone: the title on its own lines, the buttons below it; from sm up, side by side */}
       <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-4">
         <div className="min-w-0 sm:flex-1">
-          <p className="text-sm break-words text-slate-500">{j.company}</p>
+          <p className="text-sm break-words text-slate-500">{j.company}{c.job?.ats === "sample" && <SampleTag locale={locale} className="ml-2" />}</p>
           <h1 className="text-xl font-semibold break-words">{j.title}</h1>
         </div>
-        <ApplyActions id={id} url={applyHref} closed={j.closed || gone} gone={gone} applied={!!c.applied_at} locale={locale}
+        <ApplyActions id={id} url={applyHref} closed={j.closed || gone} gone={gone} applied={!!c.applied_at} locale={locale} run={run} queued={!c.applied_at && c.prep === "ready"} inRun={inRun} aiReady={c.ai === "review"}
           hasForm={(!!form || isWorkdayKey(c.job?.job_key)) && c.prep === "ready" && !noHeader && draft?.state !== "running"} canRetry={c.prep !== "running" && !gone} />
       </div>
+      {c.prep === "ready" && <div className="mt-2 flex flex-wrap items-center gap-2"><PrepStatus id={id} prep={c.prep} locale={locale} ai={c.ai} stalled={c.stalled} refused={c.refused} /></div>}
       {stale && <StaleNote id={id} locale={locale} />}
       {c.prep === "ready" && form && !j.closed && <ExtensionNote locale={locale} className="mt-3" />}
 

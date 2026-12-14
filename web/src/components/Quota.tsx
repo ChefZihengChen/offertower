@@ -1,32 +1,30 @@
 import { tFor, type Locale } from "@/lib/i18n";
+import { overGoal } from "@/lib/queue";
 import type { Quota } from "@/lib/types";
 
-// Today's application limit on the page: how many are left, and what the page says once they are used up.
-
-/** The day's places still free. */
-export function quotaParts(q: Quota) {
-  return { own: Math.max(0, Math.min(q.left, q.limit - q.used)) };
-}
+// The day's counter: how many applied, how many are in line, and the user's own goal (the profile's daily_limit, 10 by
+// default). Reaching the goal does not stop anything: the next "want" asks first (components/AddGuard.tsx).
 
 export function QuotaLine({ locale, quota, className = "" }: { locale: Locale; quota: Quota; className?: string }) {
   const t = tFor(locale);
-  const { own } = quotaParts(quota);
-  const out = quota.left <= 0;
+  const over = overGoal(quota);
   return (
-    <span className={`${out ? "text-amber-700" : "text-slate-500"} ${className}`}>
-      {t(`今天还能投 ${own} 份（每天 ${quota.limit} 份）`, `${own} of ${quota.limit} applications left today`)}
+    <span className={`${over ? "text-amber-700" : "text-slate-500"} ${className}`} data-counter>
+      {t(`今天已投 ${quota.applied} 份 · 排队 ${quota.queued} 份（目标 ${quota.limit} 份）`, `${quota.applied} applied today · ${quota.queued} in line (goal ${quota.limit})`)}
     </span>
   );
 }
 
-export function QuotaFullNote({ locale, quota, compact = false }: { locale: Locale; quota: Quota; compact?: boolean }) {
+/** Said under the counter once applied plus in line has reached the goal. */
+export function GoalNote({ locale, quota, className = "" }: { locale: Locale; quota: Quota; className?: string }) {
   const t = tFor(locale);
+  if (!overGoal(quota)) return null;
+  const n = quota.applied + quota.queued;
+  const equal = n === quota.limit;
   return (
-    <div className={`rounded-lg border border-amber-200 bg-amber-50 text-amber-900 ${compact ? "p-3 text-sm" : "p-4"}`} role="status">
-      <p className={compact ? "" : "font-medium"}>
-        {t(`今天的 ${quota.limit} 份用完了。每一份都按岗位改过，投得准比投得多更有用。明天 0 点（本机时间）恢复。`,
-           `You have used today's ${quota.limit}. Each one is tailored and checked: a few good applications beat many. The count resets at midnight, this computer's time.`)}
-      </p>
-    </div>
+    <p className={`text-sm text-amber-700 ${className}`} role="status">
+      {t(`今天已投加排队 ${n} 份，${equal ? "达到" : "超过"}了你的每日目标 ${quota.limit} 份（可在「我的档案」里改）。`,
+         `${n} applied or in line today, ${equal ? "at" : "past"} your daily goal of ${quota.limit} (change it in My profile).`)}
+    </p>
   );
 }

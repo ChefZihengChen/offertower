@@ -33,26 +33,8 @@ node oj.mjs jobs import pipeline/out/jobs.v1.jsonl.gz
 
 ## 花钱吗 / Does it cost anything
 
-默认**不花钱**：JD 用规则读（`rough.py`），不调用任何 AI。By default nothing is spent: rules read the JDs.
-
-想让 AI 读得更准（职能、年限、学历、担保说法都更准），可以加 `--ai`，用你自己 `.env.local` 里的 `ANTHROPIC_API_KEY`：
-
-```bash
-python3 pipeline/run.py --ai --estimate
-```
-
-只算要读多少个岗位、大概花多少钱，不调用 AI，不写文件。Prints how many jobs and the cost; sends and writes nothing.
-
-```bash
-python3 pipeline/run.py --ai
-```
-
-先打印预估，等你输入 `y` 才开始。每次最多读 1,000 个（`--ai-max` 改），读过的岗位不会再付第二次钱。价格是写代码时的标价，可能变。
-Asks before spending; at most 1,000 jobs a run; a job is paid for once. Prices may have changed.
-
-AI 读过的岗位，签证相关的标签（写明不担保、限公民或安全许可、欢迎 OPT/CPT）还会跟规则读的结果对一遍：两边不一致时取更保守的那个，比如规则看到 "we do not sponsor" 而 AI 漏了，就算"不担保"。
-For jobs the AI read, the sponsorship tags are checked against the rules: where they disagree, the one that promises
-less wins (a "no" or citizens-only sentence either found stands; "sponsors" only when the AI read it).
+不花钱，也不需要任何 Key：JD 全部用规则读（`rough.py`、`sponsor.py`），不调用任何 AI 服务。
+Free, and no key of any kind: rules read every JD (`rough.py`, `sponsor.py`); no AI service is called.
 
 ## 重复的岗位 / Duplicate jobs
 
@@ -79,7 +61,6 @@ that moved to another system); the next run tries them again.
 | `run.py` | 一次完整运行。The whole run. |
 | `boards.py` | 读招聘页，缓存在 `pipeline/.work/boards/`。Reads the boards, with a cache. |
 | `rough.py` | 用规则读 JD（免费）。Rules that read a JD. |
-| `ai_parse.py` | 可选：用 Claude 读 JD（`--ai`）。Optional AI parse. |
 | `sponsor.py` | H-1B 担保记录：公司名对到申报主体，判断状态。Sponsorship records and status. |
 | `build.py` | 拼成 `shared/schema/jobs.v1.json` 格式的行。Rows in the v1 format. |
 | `boards.json` | 招聘页名单（公司名、系统、地址代号）。想加公司就往里加一行（Workday、SmartRecruiters 的写法见上）。The board list; add a line to add a company. |

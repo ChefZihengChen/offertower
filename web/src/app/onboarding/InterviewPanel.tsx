@@ -1,6 +1,6 @@
 "use client";
 import { tFor, type Locale } from "@/lib/i18n";
-import { CHECKLIST, DIM_LABEL, KIND_LABEL, MAX_QUESTIONS, QUICK, SECTION_LABEL, SECTIONS, type PlanView } from "@/lib/interview";
+import { CHECKLIST, DIM_LABEL, KIND_LABEL, MAX_QUESTIONS, SECTION_LABEL, SECTIONS, type PlanView } from "@/lib/interview";
 
 // What the user sees of the interview plan (lib/interview.ts): which experiences will be asked about, the one being
 // discussed with the points still open, and what comes after. It answers "how long will this go on" before it is
@@ -85,22 +85,6 @@ export function InterviewProgress({ locale, plan, compact }: { locale: Locale; p
       <p className="mt-3 text-xs text-slate-500">{t(
         `每段经历最多问 ${MAX_QUESTIONS.experience} 个问题，讲清楚了会提前进入下一段。`,
         `Each experience gets at most ${MAX_QUESTIONS.experience} questions, and fewer once it is clear.`)}</p>
-    </div>
-  );
-}
-
-/** Answers that take one press: no number, skip, next experience. They are sent as ordinary messages. */
-export function QuickReplies({ locale, plan, disabled, onPick }: { locale: Locale; plan: PlanView; disabled: boolean; onPick: (text: string) => void }) {
-  const onItem = plan.next === "item";
-  if (plan.complete) return null;
-  return (
-    <div className="flex flex-wrap gap-2 border-t border-slate-200 px-3 pt-2">
-      {QUICK.filter((x) => x.when === "always" || onItem).map((x) => (
-        <button key={x.key} type="button" disabled={disabled} onClick={() => onPick(x[locale])}
-          className="rounded-full border border-slate-300 px-3 py-1 text-xs text-slate-700 hover:border-blue-600 disabled:opacity-40">
-          {x[locale].replace(/[。.]$/, "")}
-        </button>
-      ))}
     </div>
   );
 }

@@ -1,4 +1,3 @@
-import { aiLimitText, parseAiLimit } from "@/lib/ai-limit-text";
 import type { Hint } from "@/lib/form";
 import type { T } from "@/lib/i18n";
 import { VISA } from "@/lib/labels";
@@ -11,8 +10,6 @@ import { VISA } from "@/lib/labels";
 export const isClosed = (code: string | null | undefined) => code === "job_closed";
 
 export function prepErrorText(t: T, code: string | null | undefined): string {
-  const lim = parseAiLimit(code);
-  if (lim) return aiLimitText(t, lim);
   switch (code) {
     case "job_closed":
       return t("这个岗位已经下架，材料没有生成，也不占你今天的名额。", "This job has closed, so nothing was prepared. It does not count toward today's limit.");
@@ -29,8 +26,6 @@ export function prepErrorText(t: T, code: string | null | undefined): string {
 /** What the page says when the answers to a form's open questions could not be written (form_drafts.error, set by
  *  app/apply/form-pack.ts). The resume is not affected, and writing the answers again never uses an application. */
 export function draftErrorText(t: T, code: string | null | undefined): string {
-  const lim = parseAiLimit(code);
-  if (lim) return aiLimitText(t, lim);
   switch (code) {
     case "timeout":
       return t("AI 写这些回答花的时间太长，中途停了，所以下面有几题还空着。", "Writing these answers took too long and was stopped, so some questions below are still open.");

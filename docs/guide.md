@@ -23,10 +23,10 @@ describes what the code does today.
    second run is quick.
 2. Open "Today": at most 10 jobs a day, at most 2 from one company. Each says why it was picked for you (role, place,
    skills, sponsorship record and so on). Swipe the cards or use the list. A job you have not decided on stays 7 days.
-3. Press "Want" or "Pass". You can want at most 10 jobs a day; the count starts again the next day.
-4. Go to "To apply", open a job, press "Hand it to your AI". The page gives you a line such as `tailor #12`; send it
-   to your AI. It tailors the resume to the posting, writes the written answers of the form, and hands them to the app,
-   which checks them. Refresh the page when it is done.
+3. Press "Want" or "Pass". Each job you want is queued for your AI. Past your daily goal (10 unless you change it) the
+   app asks before adding one more; you can tell it not to ask again today.
+4. Send your AI the sentence the page shows, "tailor all my jobs". It tailors the resume to each posting, writes the
+   written answers of the form, and hands each job to the app, which checks it. The pages update themselves.
 5. Check the resume and answers, and download the PDF. With the extension, press "Apply" and the company's form opens
    filled in; without it, press "Apply" (the plain link) and copy the answers one by one with the Copy buttons.
 6. You press Submit yourself. Then press "Applied" in the app (the extension records it for you when it sees the
@@ -56,9 +56,7 @@ Each job gets one sponsorship tag, decided in this order (the first that applies
    students are welcome, eligible or accepted. It means you can start on OPT or CPT, not that the company will sponsor an
    H-1B later. Search can show only jobs with this tag.
 
-By default the postings are read by rules (regular expressions), for free. `python3 pipeline/run.py --ai` has Claude
-read them instead, paid by the `ANTHROPIC_API_KEY` in your own `.env.local`; run `--ai --estimate` first to see the
-cost.
+The postings are read by rules (regular expressions) on your computer, for free.
 
 If you said you need sponsorship, "Today" leaves out jobs tagged "Posting says no sponsorship" and "Citizens or
 clearance only", and puts jobs with no record after the others.
@@ -93,14 +91,13 @@ All of it is in the project folder on this computer, and none of it goes into Gi
 | `pipeline/.work/` | The fetch cache. Delete it to read every board again. |
 | The browser extension | Application packs stay in the browser session only, at most 6 hours, cleared when the browser closes. |
 
-When an AI is involved, your AI tool reads your profile, facts and the postings, under that tool's own terms. With
-`--ai` or a key in `.env.local`, the text is sent to Anthropic's API.
+When an AI is involved, your AI tool reads your profile, facts and the postings, under that tool's own terms. The app
+itself never sends them to an AI service.
 
 ## How to delete everything
 
 1. Press `Ctrl+C` in the terminal running the app.
-2. Delete the folders `web/.devdata/`, `.oj/`, `pipeline/out/` and `pipeline/.work/`. If you made `.env.local`, delete
-   it too (it holds your key).
+2. Delete the folders `web/.devdata/`, `.oj/`, `pipeline/out/` and `pipeline/.work/`.
 3. If you added the extension, remove "Open JobHunt" in `chrome://extensions`.
 4. Your conversations with the AI are kept by Claude Code, Codex or Antigravity; delete them there.
 5. To remove the program too, delete the whole project folder.

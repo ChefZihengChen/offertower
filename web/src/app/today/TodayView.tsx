@@ -4,7 +4,9 @@ import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SponsorTag } from "@/app/search/SponsorTag";
 import { JobDetail } from "@/components/JobDetail";
-import { QuotaFullNote, QuotaLine } from "@/components/Quota";
+import { useAddGuard } from "@/components/AddGuard";
+import { GoalNote, QuotaLine } from "@/components/Quota";
+import { SampleBanner, SampleTag, TailorAll } from "@/components/TailorAll";
 import { pick, tFor, type Locale } from "@/lib/i18n";
 import { errorText, pay, send, SKIP_REASONS, sponsorKey, type SponsorJob } from "@/lib/labels";
 import type { CardView, Quota } from "@/lib/types";
@@ -26,8 +28,8 @@ const track = (body: unknown) => { void send("/api/events", body); };
 const matchedOf = (c: CardView) => ((c.score_parts as { matched_skills?: string[] } | null)?.matched_skills ?? []);
 const insufficientOf = (c: CardView) => !!(c.score_parts as { insufficient?: boolean } | null)?.insufficient;
 
-export function TodayView({ locale, initial, decided: decided0, initialView, local, fedToday, quota: quota0 }: {
-  locale: Locale; initial: CardView[]; decided: CardView[]; initialView: View; local: boolean; fedToday: number; quota: Quota;
+export function TodayView({ locale, initial, decided: decided0, initialView, local, fedToday, quota: quota0, waiting: waiting0 }: {
+  locale: Locale; initial: CardView[]; decided: CardView[]; initialView: View; local: boolean; fedToday: number; quota: Quota; waiting: number;
 }) {
   const t = tFor(locale);
   const router = useRouter();
@@ -38,10 +40,10 @@ export function TodayView({ locale, initial, decided: decided0, initialView, loc
   // The card just passed on and where it stood in the list, so "why not?" can be asked in its place.
   const [reasonFor, setReasonFor] = useState<{ card: CardView; at: number } | null>(null);
   const [fail, setFail] = useState<Fail | null>(null);
-  // Today's limit (PRD F22): counted down at once on a want, then set from the server's answer, which is the truth.
+  // The day's counter: counted at once on a want, then set from the server's answer, which is the truth. At the goal a
+  // want asks first (components/AddGuard.tsx); it is never refused.
   const [quota, setQuota] = useState(quota0);
-  const canWant = quota.left > 0;
-  const blocked = (c?: CardView) => track({ kind: "quota_block", cardId: c?.id ?? null, view });
+  const { guard, dialog } = useAddGuard(locale);
   const closeReasons = useCallback(() => setReasonFor(null), []);
 
   async function rememberView(v: View) {
@@ -67,20 +69,26 @@ export function TodayView({ locale, initial, decided: decided0, initialView, loc
     setReasonFor((r) => (r?.card.id === c.id ? null : r));
   };
 
-  const decide = (c: CardView, dir: "want" | "skip") => {
-    if (dir === "want" && !canWant) { blocked(c); return; }
+  const decide = async (c: CardView, dir: "want" | "skip") => {
+    let force = false;
+    if (dir === "want") {
+      const g = await guard(quota);
+      if (!g) { track({ kind: "quota_block", cardId: c.id, view }); return; }
+      force = g.force;
+    }
     setFail(null);
-    if (dir === "want") setQuota((q) => ({ ...q, used: q.used + 1, left: Math.max(0, q.left - 1) }));
+    if (dir === "want") setQuota((q) => ({ ...q, used: q.used + 1, left: Math.max(0, q.left - 1), queued: q.queued + 1 }));
     const at = cards.findIndex((x) => x.id === c.id);
     setCards((cs) => cs.filter((x) => x.id !== c.id));
     setDecided((d) => [{ ...c, decision: dir, prep: dir === "want" && c.prep === "none" ? "running" : c.prep }, ...d]);
     setHistory((h) => [c, ...h].slice(0, 20));
     setReasonFor(dir === "skip" ? { card: c, at: Math.max(0, at) } : null);
-    void send<Answer>(`/api/cards/${c.id}`, { action: dir, view }).then((r) => {
+    setSettling((n) => n + 1);
+    void send<Answer>(`/api/cards/${c.id}`, { action: dir, view, ...(force ? { force: true } : {}) }).finally(settle).then((r) => {
       if (r.ok) { if (r.data.quota) setQuota(r.data.quota); return; }
       const q = r.data?.quota as Quota | undefined;
       if (q) setQuota(q);
-      else if (dir === "want") setQuota((x) => ({ ...x, used: Math.max(0, x.used - 1), left: x.left + 1 }));
+      else if (dir === "want") setQuota((x) => ({ ...x, used: Math.max(0, x.used - 1), left: x.left + 1, queued: Math.max(0, x.queued - 1) }));
       if (r.code === "job_closed") {
         // The job closed after it was picked: the card leaves for good (it is not wanted, not passed on, and there is
         // nothing to try again), and the page says why. The place in today's limit was never taken.
@@ -108,7 +116,8 @@ export function TodayView({ locale, initial, decided: decided0, initialView, loc
     setDecided((d) => d.filter((x) => x.id !== target.id));
     setCards((cs) => [{ ...target, decision: "pending", skip_reasons: [] }, ...cs.filter((x) => x.id !== target.id)]);
     setReasonFor(null);
-    void send<Answer>(`/api/cards/${target.id}`, { action: "undo", view }).then((r) => {
+    setSettling((n) => n + 1);
+    void send<Answer>(`/api/cards/${target.id}`, { action: "undo", view }).finally(settle).then((r) => {
       if (r.ok) { if (r.data.quota) setQuota(r.data.quota); return; }
       // Not undone: the card goes back to where it was, with the decision the server still holds.
       setCards((cs) => cs.filter((x) => x.id !== target.id));
@@ -119,6 +128,24 @@ export function TodayView({ locale, initial, decided: decided0, initialView, loc
   };
 
   const wanted = decided.filter((d) => d.decision === "want").length;
+  // The box says how many wanted jobs still wait for the AI: the one count the server gives everywhere (all wanted jobs
+  // with no passed AI pack, not applied; pasted ones too). After a change it is hidden until the server has answered,
+  // so it never shows a number that was only guessed here.
+  const [waiting, setWaiting] = useState(waiting0);
+  const [settling, setSettling] = useState(0);
+  const askWaiting = useCallback(async () => {
+    try {
+      const r = await fetch("/api/apply/status");
+      const j = r.ok ? await r.json() : null;
+      if (typeof j?.waiting === "number") setWaiting(j.waiting);
+    } catch { /* offline for a moment: the next tick asks again */ }
+  }, []);
+  const settle = useCallback(() => { void askWaiting().finally(() => setSettling((n) => Math.max(0, n - 1))); }, [askWaiting]);
+  useEffect(() => {
+    const h = window.setInterval(() => { if (!document.hidden) void askWaiting(); }, 5000);
+    return () => window.clearInterval(h);
+  }, [askWaiting]);
+  const hasSample = [...cards, ...decided].some((c) => c.job?.ats === "sample");
   const sheet = reasonFor && (
     <ReasonSheet key={reasonFor.card.id} locale={locale} card={reasonFor.card} view={view} onClose={closeReasons} onUndo={() => undo(reasonFor.card)}
       onSaved={(id, reasons) => setDecided((d) => d.map((x) => (x.id === id ? { ...x, skip_reasons: reasons } : x)))} />
@@ -158,16 +185,19 @@ export function TodayView({ locale, initial, decided: decided0, initialView, loc
         {wanted > 0 && <Link href="/apply" className="ml-auto text-sm text-blue-700 underline">{t(`要投的清单（${wanted} 个今天加的）`, `To-apply list (${wanted} added today)`)}</Link>}
       </div>
 
-      {!canWant && cards.length > 0 && <div className="mx-auto mb-4 max-w-md"><QuotaFullNote locale={locale} quota={quota} compact /></div>}
+      <GoalNote locale={locale} quota={quota} className="mb-3" />
+      {hasSample && <SampleBanner locale={locale} />}
+      {settling === 0 && waiting > 0 && <div className="mb-4"><TailorAll locale={locale} count={waiting} today /></div>}
+      {dialog}
 
       {notice && !swiping && <div className="sticky top-24 z-10 mb-3 md:top-16">{notice}</div>}
 
       {cards.length === 0 ? (
         <Done locale={locale} wanted={wanted} local={local} onRefresh={() => router.refresh()} />
       ) : view === "swipe" ? (
-        <SwipeDeck locale={locale} cards={cards} onDecide={decide} onUndo={() => undo()} canUndo={history.length > 0} canWant={canWant} onBlocked={blocked} sheet={sheet} notice={notice} />
+        <SwipeDeck locale={locale} cards={cards} onDecide={decide} onUndo={() => undo()} canUndo={history.length > 0} sheet={sheet} notice={notice} />
       ) : (
-        <ListView locale={locale} cards={cards} onDecide={decide} canWant={canWant} sheet={sheet} sheetAt={reasonFor?.at ?? 0} />
+        <ListView locale={locale} cards={cards} onDecide={decide} sheet={sheet} sheetAt={reasonFor?.at ?? 0} />
       )}
 
       {decided.length > 0 && (
@@ -219,9 +249,9 @@ const UNDER_DECK = 104;
 const DECK_MIN = 150;
 const DECK_MAX = 640;
 
-function SwipeDeck({ locale, cards, onDecide, onUndo, canUndo, canWant, onBlocked, sheet, notice }: {
+function SwipeDeck({ locale, cards, onDecide, onUndo, canUndo, sheet, notice }: {
   locale: Locale; cards: CardView[]; onDecide: (c: CardView, d: "want" | "skip") => void; onUndo: () => void; canUndo: boolean;
-  canWant: boolean; onBlocked: (c?: CardView) => void; sheet: React.ReactNode; notice: React.ReactNode;
+  sheet: React.ReactNode; notice: React.ReactNode;
 }) {
   const t = tFor(locale);
   const top = cards[0];
@@ -250,12 +280,6 @@ function SwipeDeck({ locale, cards, onDecide, onUndo, canUndo, canWant, onBlocke
 
   const commit = useCallback((dir: 1 | -1) => {
     if (!top || leaving) return;
-    if (dir === 1 && !canWant) {
-      // Today's limit is used up: the card springs back instead of leaving (PRD F22).
-      setDx(0);
-      onBlocked(top);
-      return;
-    }
     setLeaving(dir);
     setDx(dir * (typeof window !== "undefined" ? window.innerWidth : 800));
     window.setTimeout(() => {
@@ -263,7 +287,7 @@ function SwipeDeck({ locale, cards, onDecide, onUndo, canUndo, canWant, onBlocke
       setDx(0);
       setLeaving(0);
     }, 180);
-  }, [top, leaving, onDecide, canWant, onBlocked]);
+  }, [top, leaving, onDecide]);
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -302,7 +326,7 @@ function SwipeDeck({ locale, cards, onDecide, onUndo, canUndo, canWant, onBlocke
     else setDx(0);
   };
   const tilt = Math.max(-12, Math.min(12, dx / 20));
-  const hint = dx > 40 ? (canWant ? "want" : "full") : dx < -40 ? "skip" : null;
+  const hint = dx > 40 ? "want" : dx < -40 ? "skip" : null;
 
   return (
     <div className="mx-auto max-w-md select-none">
@@ -323,8 +347,8 @@ function SwipeDeck({ locale, cards, onDecide, onUndo, canUndo, canWant, onBlocke
           className="absolute inset-0 overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-5 shadow-md"
         >
           {hint && (
-            <div className={`pointer-events-none absolute top-4 z-10 rounded-md border-2 px-2 py-0.5 text-sm font-bold ${hint === "want" ? "left-4 border-blue-600 text-blue-700" : hint === "full" ? "left-4 border-amber-500 text-amber-700" : "right-4 border-slate-500 text-slate-600"}`}>
-              {hint === "want" ? t("想投", "WANT") : hint === "full" ? t("今天用完了", "LIMIT REACHED") : t("不合适", "PASS")}
+            <div className={`pointer-events-none absolute top-4 z-10 rounded-md border-2 px-2 py-0.5 text-sm font-bold ${hint === "want" ? "left-4 border-blue-600 text-blue-700" : "right-4 border-slate-500 text-slate-600"}`}>
+              {hint === "want" ? t("想投", "WANT") : t("不合适", "PASS")}
             </div>
           )}
           <JobDetail job={top.job} custom={top.custom} score={top.score} reason={top.reason} matched={matchedOf(top)} locale={locale} insufficient={insufficientOf(top)} />
@@ -342,9 +366,8 @@ function SwipeDeck({ locale, cards, onDecide, onUndo, canUndo, canWant, onBlocke
           <span aria-hidden className="grid h-10 w-10 place-items-center rounded-full border border-slate-300 bg-white text-lg text-slate-500">↶</span>
           {t("撤销", "Undo")}
         </button>
-        <button onClick={() => commit(1)} aria-disabled={!canWant} title={canWant ? undefined : t("今天的份数用完了", "Today's limit is used up")}
-          className={`flex flex-col items-center gap-1 ${canWant ? "" : "cursor-not-allowed"}`}>
-          <span aria-hidden className={`grid h-14 w-14 place-items-center rounded-full text-2xl text-white shadow-sm ${canWant ? "bg-blue-700" : "bg-slate-300"}`}>♥</span>
+        <button onClick={() => commit(1)} className="flex flex-col items-center gap-1">
+          <span aria-hidden className="grid h-14 w-14 place-items-center rounded-full bg-blue-700 text-2xl text-white shadow-sm">♥</span>
           {t("想投", "Want")}
         </button>
       </div>
@@ -411,8 +434,8 @@ function ReasonSheet({ locale, card, view, onClose, onUndo, onSaved }: {
 
 // ---------------------------------------------------------------- list
 
-function ListView({ locale, cards, onDecide, canWant, sheet, sheetAt }: {
-  locale: Locale; cards: CardView[]; onDecide: (c: CardView, d: "want" | "skip") => void; canWant: boolean; sheet: React.ReactNode; sheetAt: number;
+function ListView({ locale, cards, onDecide, sheet, sheetAt }: {
+  locale: Locale; cards: CardView[]; onDecide: (c: CardView, d: "want" | "skip") => void; sheet: React.ReactNode; sheetAt: number;
 }) {
   const t = tFor(locale);
   const [open, setOpen] = useState<number | null>(null);
@@ -436,6 +459,7 @@ function ListView({ locale, cards, onDecide, canWant, sheet, sheetAt }: {
                   {c.score != null && <span className="text-lg font-semibold text-blue-700">{c.score}</span>}
                   {insufficientOf(c) && <span className="text-xs text-slate-500">{t("匹配分：信息不足", "Match: not enough info")}</span>}
                   <span className="font-medium">{j?.company ?? c.custom?.company}</span>
+                  {j?.ats === "sample" && <SampleTag locale={locale} />}
                   <span className="text-slate-800">{j?.title ?? c.custom?.title}</span>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-600">
@@ -448,8 +472,8 @@ function ListView({ locale, cards, onDecide, canWant, sheet, sheetAt }: {
               </button>
               <div className="flex shrink-0 gap-2">
                 <button onClick={() => onDecide(c, "skip")} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50">{t("不合适", "Pass")}</button>
-                <button onClick={() => onDecide(c, "want")} disabled={!canWant} title={canWant ? undefined : t("今天的份数用完了", "Today's limit is used up")}
-                  className="rounded-md bg-blue-700 px-3 py-1.5 text-sm text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-300">{t("想投", "Want")}</button>
+                <button onClick={() => onDecide(c, "want")}
+                  className="rounded-md bg-blue-700 px-3 py-1.5 text-sm text-white hover:bg-blue-800">{t("想投", "Want")}</button>
               </div>
             </div>
             {isOpen && (
