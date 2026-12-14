@@ -269,7 +269,7 @@ def test_the_same_job_on_two_systems_is_one_job():
     out = run.merge_duplicates(gs, {})
     assert [x["job_keys"] for x in out] == [["greenhouse:fernwick:1", "workday:fernwick/wd1/Careers:R9"],
                                              ["smartrecruiters:FernwickInc:5"], ["lever:fernwick:7"]]
-    assert out[0]["location"] == "Austin, TX; Remote" and out[0]["posted"] == "2026-12-01"
+    assert out[0]["location"] == "Austin, TX; Remote" and out[0]["posted"] == "2026-12-05"   # the latest date, not the earliest
     # the job the last output had keeps its place and key, whichever system listed it first today
     gs = [g("greenhouse:fernwick:1", "Fernwick", "Data Analyst", "Austin, TX"),
           g("workday:fernwick/wd1/Careers:R9", "Fernwick, Inc.", "Data Analyst", "Austin, TX")]

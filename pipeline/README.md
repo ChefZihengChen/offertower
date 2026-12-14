@@ -97,10 +97,12 @@ SmartRecruiters (from `https://jobs.smartrecruiters.com/<id>`). Try one with `--
 跟另外三家不一样的地方 / How they differ from the other three:
 
 - 这两家的岗位列表里没有 JD 全文，要一个岗位一个岗位地读。所以只读可能有用的岗位（不是资深岗、地点可能在美国），读过的存进缓存，第二天不再读；每家每次最多读 400 个新岗位，剩下的下次接着读。
-- 每家系统的请求之间至少隔 0.5 秒（`boards.py` 里的 `THROTTLE`），一家大公司第一次可能要几分钟。
+- 请求按"主机"限速：同一个主机的请求之间至少隔 0.5 秒（`boards.py` 里的 `THROTTLE`、`throttle_key`）。Workday 每家公司自己一个主机（`tenant.wdN.myworkdayjobs.com`），所以不同公司互不排队；SmartRecruiters 共用一个接口主机，算一个。同时最多读 6 家 Workday 公司（`WORKDAY_AT_ONCE`）。一家大公司第一次可能要几分钟。
 - 没有"没变"的快速回答，所以每天都会把列表重读一遍（只读列表，不重读 JD）。
 - Lists carry no JD text, so texts are read one by one, only for postings that may matter, once (cached), at most
-  400 new ones per board per run, with at least 0.5 s between requests to the same system.
+  400 new ones per board per run, with at least 0.5 s between requests to the same host (each Workday company has its
+  own host, so companies do not queue behind each other; SmartRecruiters is one host), and at most 6 Workday
+  companies read at once.
 - 浏览器插件不填 SmartRecruiters 的申请表；Workday 有一个默认关闭的实验功能（见 `extension/README.md`）。这两家的岗位在网页上照样能看、能定制简历。The extension does not fill SmartRecruiters forms; Workday filling is experimental and off by default.
 
 ## 担保记录从哪来 / Where the sponsorship records come from
@@ -123,6 +125,6 @@ python3 pipeline/test_run.py && python3 pipeline/test_build.py
 
 ## 规矩 / Ground rules
 
-- 只读公开的招聘接口，同时最多 12 个请求；Workday、SmartRecruiters 每家系统的请求至少隔 0.5 秒；不登录、不提交任何东西。Public read APIs only, at most 12 at a time; Workday and SmartRecruiters requests spaced 0.5 s apart.
+- 只读公开的招聘接口，同时最多 12 个请求；Workday、SmartRecruiters 同一主机的请求至少隔 0.5 秒（Workday 同时最多 6 家公司）；不登录、不提交任何东西。Public read APIs only, at most 12 at a time; Workday and SmartRecruiters requests spaced 0.5 s apart.
 - 不碰网页的数据库：只写文件，由网页导入。It never opens the app's database: it writes files the app imports.
 - 一个岗位从文件里消失，不会被删：标成"已关闭"，保留 14 天，你已经在准备的申请不会断。A job that left is marked closed and kept 14 days.

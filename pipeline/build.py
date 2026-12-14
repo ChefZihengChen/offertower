@@ -18,7 +18,7 @@ def rows_for(cands, jobs, emps, aliases, meta):
         g = c["group_key"]
         first_seen[g] = min(filter(None, [first_seen.get(g), c.get("first_seen")]), default=None)
         if c.get("posted"):
-            posted[g] = min(filter(None, [posted.get(g), str(c["posted"])[:10]]))
+            posted[g] = max(filter(None, [posted.get(g), str(c["posted"])[:10]]))
     by_first = sponsor.index_first(emps)
     matched, out, used = {}, [], set()
     for j in jobs:

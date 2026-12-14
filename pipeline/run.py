@@ -103,7 +103,7 @@ def group(postings, prev):
             g["job_keys"].append(p["job_key"])
             if p["location"] and p["location"] not in g["locations"]:
                 g["locations"].append(p["location"])
-            if p.get("posted") and (not g["posted"] or p["posted"] < g["posted"]):
+            if p.get("posted") and (not g["posted"] or p["posted"] > g["posted"]):    # the latest posting date: a repost is fresh
                 g["posted"] = p["posted"]
             continue
         text = p["text"][:20000]
@@ -162,7 +162,7 @@ def merge_duplicates(groups, prev):
         first["job_keys"] += [j for j in second["job_keys"] if j not in first["job_keys"]]
         places = [x for x in (first["location"].split("; ") + second["location"].split("; ")) if x]
         first["location"] = "; ".join(dict.fromkeys(places))
-        if second.get("posted") and (not first.get("posted") or second["posted"] < first["posted"]):
+        if second.get("posted") and (not first.get("posted") or second["posted"] > first["posted"]):    # the latest date
             first["posted"] = second["posted"]
     for g in keep:
         g.pop("_sig", None)

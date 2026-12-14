@@ -60,22 +60,36 @@ def write_cache(b, entry):
 # tenant/wdN/site has its own rule (WORKDAY_SLUG).
 SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 
-# Requests to one system are spaced at least this many seconds apart, whatever the number of workers: Workday and
-# SmartRecruiters are read one job at a time, so a run must not hammer them.
+# Requests to one host are spaced at least this many seconds apart, whatever the number of workers: Workday and
+# SmartRecruiters are read one job at a time, so a run must not hammer them. The host is the unit, not the system:
+# every Workday company has its own host (tenant.wdN.myworkdayjobs.com), so companies do not queue behind each other;
+# SmartRecruiters is one API host (throttle_key). At most WORKDAY_AT_ONCE Workday companies are read at the same time.
 THROTTLE = {"workday": 0.5, "smartrecruiters": 0.5}
+WORKDAY_AT_ONCE = 6
+_workday_slots = threading.BoundedSemaphore(WORKDAY_AT_ONCE)
 MAX_PAGES = {"workday": 100, "smartrecruiters": 50}       # 2,000 and 5,000 postings: enough for one company
 MAX_DETAILS = 400                                          # job texts read per board per run; the rest on the next run
 _last, _lock = {}, threading.Lock()
 
 
-def _wait(ats):
+def throttle_key(ats, slug=None):
+    """What a request is spaced by: a Workday company's own host, SmartRecruiters' one API host, else the system."""
+    if ats == "workday":
+        m = WORKDAY_SLUG.match(slug or "")
+        if m:
+            return f"{m.group(1).lower()}.{m.group(2).lower()}.myworkdayjobs.com"
+    return ats
+
+
+def _wait(ats, slug=None):
     gap = THROTTLE.get(ats)
     if not gap:
         return
+    key = throttle_key(ats, slug)
     with _lock:
         now = time.monotonic()
-        at = max(now, _last.get(ats, 0) + gap)
-        _last[ats] = at
+        at = max(now, _last.get(key, 0) + gap)
+        _last[key] = at
     if at > now:
         time.sleep(at - now)
 
@@ -99,7 +113,8 @@ def fetch(ats, slug, etag=None, known=None):
                     raise
                 data, etag = common.get_json(f"https://api.eu.lever.co/v0/postings/{slug}?mode=json", 120, etag)
         elif ats == "workday":
-            return fetch_workday(slug, known or {}), None
+            with _workday_slots:
+                return fetch_workday(slug, known or {}), None
         elif ats == "smartrecruiters":
             return fetch_smartrecruiters(slug, known or {}), None
         else:
@@ -144,7 +159,7 @@ def fetch_workday(slug, known):
     api = f"{host}/wday/cxs/{tenant}/{site}"
     out, total, details = {}, None, 0
     for page in range(MAX_PAGES["workday"]):
-        _wait("workday")
+        _wait("workday", slug)
         data = common.post_json(f"{api}/jobs", {"appliedFacets": {}, "limit": 20, "offset": page * 20, "searchText": ""}, {}, 60)
         if total is None:
             total = data.get("total") or 0    # Workday gives the total on the first page only
@@ -159,7 +174,7 @@ def fetch_workday(slug, known):
                 continue
             if not may_matter(j.get("title"), j.get("locationsText")) or details >= MAX_DETAILS:
                 continue
-            _wait("workday")
+            _wait("workday", slug)
             details += 1
             info = (common.get_json(f"{api}{path}", 60)[0] or {}).get("jobPostingInfo") or {}
             out[pid] = parse_workday_job(info, j, f"{host}/{site}{path}")
@@ -319,7 +334,9 @@ def read_all(boards, workers=12, fresh_hours=20, log=print):
     """Read every board. -> ({board_id: entry}, {board_id: how})."""
     out, how, t0 = {}, {}, time.time()
     with cf.ThreadPoolExecutor(workers) as ex:
-        futs = {ex.submit(read_one, b, fresh_hours): b for b in boards}
+        # Workday boards go last: a thread waiting for one of the WORKDAY_AT_ONCE places must not hold up the quick boards
+        ordered = sorted(boards, key=lambda b: b["ats"] == "workday")
+        futs = {ex.submit(read_one, b, fresh_hours): b for b in ordered}
         for i, f in enumerate(cf.as_completed(futs), 1):
             b = futs[f]
             entry, h = f.result()
