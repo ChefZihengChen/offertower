@@ -28,8 +28,8 @@ export default async function Profile() {
       <section id="header">
         <h2 className="mb-1 font-semibold">{t("简历抬头", "Resume header")}</h2>
         <p className="mb-3 text-sm text-slate-500">{t(
-          "印在你下载的每一份简历的最上面，也用来填申请表。为岗位改写简历时，姓名、邮箱、电话和 LinkedIn 不会发给 AI；所在城市会发给 AI，用来回答申请表里关于地点的问题。你自己上传或粘贴的旧简历会原样交给 AI 读取，包括上面的姓名和联系方式。",
-          "Printed at the top of every resume you download and used to fill application forms. When a resume is tailored to a job, your name, email, phone and LinkedIn are not sent to the AI; your city is, so that it can answer location questions on application forms. A resume you upload or paste yourself is read by the AI as it is, including the name and contact details on it.")}</p>
+          "印在你下载的每一份简历的最上面，也用来填申请表。网页自己不会调用任何 AI。你用的 AI 工具（Claude Code、Codex、Antigravity 等）在帮你建档、写底稿简历时，会读到你的整份档案，包括这里的姓名、邮箱、电话等，这部分受该工具自己的条款约束。为某个岗位改写简历时，它拿到的任务里不含邮箱和电话。",
+          "Printed at the top of every resume you download and used to fill application forms. The web app itself calls no AI. Your own AI tool (Claude Code, Codex, Antigravity and the like) reads your whole profile, including the resume header here (name, email, phone and so on), when it builds your profile and base resume, under that tool's own terms. When a resume is tailored to a job, the task it receives does not include your email or phone.")}</p>
         <Header locale={locale} header={p!.resume_header ?? {}} />
       </section>
       <section id="facts">

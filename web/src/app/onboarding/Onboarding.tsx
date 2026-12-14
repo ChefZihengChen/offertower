@@ -9,7 +9,6 @@ import { headerProblem, headerReady, missingBasics, missingRequired, REQUIRED, t
 import type { Profile, ResumeHeader } from "@/lib/types";
 import { InterviewProgress } from "./InterviewPanel";
 
-type Turn = { role: "user" | "assistant"; kind: string; content: string };
 type Step = 1 | 2 | 3;
 /** The profile with the answer to "internship, full-time or both" (profiles.seeking, db/parts/70_match.sql). */
 export type Asked = Profile & { seeking?: Seeking | null };
@@ -18,8 +17,8 @@ export type Asked = Profile & { seeking?: Seeking | null };
 // (printed on every resume, so it is asked before the first one exists), then the experience, which is handed to the
 // user's own AI (it reads the old resume, asks the questions, records the facts; the page shows the progress). The feed
 // starts as soon as steps 1 and 2 are complete; step 3 can wait.
-export function Onboarding({ locale, profile, email, turns, factCount: count, plan }: {
-  locale: Locale; profile: Asked; email: string; turns: Turn[]; factCount: number; plan: PlanView;
+export function Onboarding({ locale, profile, email, factCount: count, plan }: {
+  locale: Locale; profile: Asked; email: string; factCount: number; plan: PlanView;
 }) {
   const t = tFor(locale);
   const [p, setP] = useState(profile);
@@ -87,10 +86,9 @@ export function Onboarding({ locale, profile, email, turns, factCount: count, pl
               <p className="mt-2 text-sm lg:hidden"><Link href="/today" className="font-medium text-blue-700 underline">{t("去看今天的岗位", "See today's jobs")} →</Link></p>
             </div>
             <HandToAi locale={locale} phrase={t("开始", "start")}
-              why={t("读旧简历、把经历问清楚、写第一份底稿简历，都由你自己的 AI 来做（用你已有的 Claude 或 ChatGPT 订阅，不用另外付费）。做完后刷新这一页，就能在右边看到进度。",
-                     "Reading your old resume, asking about your experience and writing your first base resume are done by your own AI (with the Claude or ChatGPT plan you already have, at no extra cost). Refresh this page when it is done and the progress shows on the right.")} />
+              why={t("读旧简历、把经历问清楚、写第一份底稿简历，都由你自己的 AI 来做（用你已有的 Claude 或 ChatGPT 订阅，不用另外付费）。做完后刷新这一页，进度会显示在这一页上。",
+                     "Reading your old resume, asking about your experience and writing your first base resume are done by your own AI (with the Claude or ChatGPT plan you already have, at no extra cost). Refresh this page when it is done and the progress shows on this page.")} />
             <div className="lg:hidden"><InterviewProgress locale={locale} plan={plan} compact /></div>
-            <Transcript locale={locale} turns={turns} />
             {!!profile.onboarding?.done && count > 0 && <WhatNext locale={locale} complete={plan.complete} />}
           </div>
         )}
@@ -255,8 +253,8 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
           <input aria-label={t("专业（用英文写）", "Major")} placeholder={t("专业（用英文写）", "Major")} value={f.major} onChange={(e) => setF({ ...f, major: e.target.value })} maxLength={120} className="min-w-0 rounded-md border border-slate-300 px-3 py-2" />
         </div>
         <p className="mt-1 text-xs text-slate-500">{t(
-          "岗位写明只招某个学位或点名专业时，用它来判断适不适合你（比如只招博士生的实习不会推给硕士生）。上传旧简历时会自动读出来。",
-          "Used when a posting is for one degree only or names majors (an internship for PhD students is not shown to a master's student, for example). It is read from your resume if you upload one.")}</p>
+          "岗位写明只招某个学位或点名专业时，用它来判断适不适合你（比如只招博士生的实习不会推给硕士生）。你的 AI 读完旧简历后，会根据你的事实帮你填好。",
+          "Used when a posting is for one degree only or names majors (an internship for PhD students is not shown to a master's student, for example). Your AI fills it in from your facts once it has read your old resume.")}</p>
       </fieldset>
       <label className="block">
         <span className={label}>{t("你的时区", "Your time zone")}</span>
@@ -360,25 +358,5 @@ function WhatNext({ locale, complete }: { locale: Locale; complete: boolean }) {
         ? t("还想补充经历，随时接着跟你的 AI 说，或者到「我的档案」里加。", "To add more experience, tell your AI at any time or add it in your profile.")
         : t("访谈还没问完：随时回到你的 AI 那里接着答，会从停下的地方继续。经历讲得越全，定制简历越有内容可写。", "The interview is not finished: go back to your AI and answer at any time and it continues where it stopped. The more of your experience is on file, the more a tailored resume has to work with.")}</p>
     </div>
-  );
-}
-
-/** What was said before, read only: the old resume the user's AI read, and the questions it asked. */
-function Transcript({ locale, turns }: { locale: Locale; turns: Turn[] }) {
-  const t = tFor(locale);
-  if (!turns.length) return null;
-  return (
-    <details className="rounded-lg border border-slate-200 p-3 text-sm">
-      <summary className="cursor-pointer text-slate-700">{t("之前记录下来的对话", "The conversation on file")}</summary>
-      <div className="mt-2 max-h-[50vh] space-y-3 overflow-y-auto">
-        {turns.map((x, i) => (
-          <div key={i} className={x.role === "user" ? "text-right" : ""}>
-            <div className={`inline-block max-w-[85%] whitespace-pre-wrap break-words rounded-lg px-3 py-2 text-left ${x.role === "user" ? "bg-blue-700 text-white" : "bg-slate-100 text-slate-800"}`}>
-              {x.kind === "resume" ? t("（已提供简历）", "(Resume shared)") : x.content}
-            </div>
-          </div>
-        ))}
-      </div>
-    </details>
   );
 }
