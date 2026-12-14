@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import tempfile
+import urllib.error
 import time
 from pathlib import Path
 
@@ -369,6 +370,106 @@ def test_a_workday_board_name_is_not_refused_by_the_one_segment_rule():
         assert "bad board name" not in str(e), e
     except Exception:
         pass
+
+# ---------------------------------------------------------------- 429 (rate limit)
+
+def _e429(retry_after=None):
+    import email.message
+    h = email.message.Message()
+    if retry_after is not None:
+        h["Retry-After"] = str(retry_after)
+    return urllib.error.HTTPError("https://x.invalid", 429, "Too Many Requests", h, None)
+
+
+@contextlib.contextmanager
+def throttled_world(fail_times, retry_after=None):
+    """Workday answers 429 `fail_times` times in a row on the list request, then the fixtures; no sleeping, no network."""
+    sleeps, state = [], {"n": 0}
+    old_sleep = boards._sleep
+    old = dict(boards.THROTTLE), dict(boards._wd), dict(boards.stats)
+    with fake_ats() as calls:
+        real_post = common.post_json
+
+        def post(url, body, headers, timeout=120):
+            if state["n"] < fail_times:
+                state["n"] += 1
+                raise _e429(retry_after)
+            return real_post(url, body, headers, timeout)
+        common.post_json = post
+        boards._sleep = sleeps.append
+        boards.stats.update({"429": 0, "gave_up": 0})
+        try:
+            yield sleeps, calls
+        finally:
+            boards._sleep = old_sleep
+            boards._wd.update(old[1])
+            boards.stats.update(old[2])
+
+
+def test_a_429_waits_retry_after_then_carries_on_and_slows_workday_down():
+    with throttled_world(2, retry_after=7) as (sleeps, calls):
+        jobs, _ = boards.fetch("workday", WD_SLUG)
+        assert "Data-Analyst_R1001" in jobs
+        assert sleeps[:2] == [7.0, 7.0]
+        assert boards.stats["429"] == 2
+        assert boards._wd["gap"] == boards.WORKDAY_GLOBAL_GAP * 4     # doubled twice
+
+
+def test_a_429_without_retry_after_waits_30_seconds_and_the_gap_stops_at_the_cap():
+    with throttled_world(3) as (sleeps, calls):
+        boards.fetch("workday", WD_SLUG)
+        assert sleeps[:3] == [30, 30, 30]
+        boards._slow_down(); boards._slow_down(); boards._slow_down(); boards._slow_down()
+        assert boards._wd["gap"] == boards.WORKDAY_GAP_MAX
+
+
+def test_a_board_that_keeps_answering_429_is_given_up_and_keeps_yesterdays_jobs():
+    old_dir = boards.CACHE
+    with tempfile.TemporaryDirectory() as d:
+        boards.CACHE = Path(d)
+        try:
+            b = {"name": "Quillhaven", "ats": "workday", "slug": WD_SLUG}
+            boards.write_cache(b, {"read_at": 0, "etag": None, "jobs": {"old1": {"title": "Data Analyst", "location": "Seattle, WA", "text": LONG}}})
+            with throttled_world(99, retry_after=1) as (sleeps, calls):
+                entry, how = boards.read_one(b, fresh_hours=20, now=time.time())
+                assert how == "failed_cached" and list(entry["jobs"]) == ["old1"]
+                assert boards.stats["429"] == boards.MAX_429_RETRIES + 1 and boards.stats["gave_up"] == 1
+            boards.CACHE = Path(d) / "empty"
+            with throttled_world(99, retry_after=1):
+                entry, how = boards.read_one(b)
+                assert entry is None and how == "failed"      # nothing cached: left for the next round
+        finally:
+            boards.CACHE = old_dir
+
+
+def test_workday_hosts_share_one_minimum_gap():
+    with throttled_world(0) as (sleeps, calls):
+        boards.THROTTLE.update(workday=0.5)
+        boards._last.clear()
+        boards._wd.update(gap=boards.WORKDAY_GLOBAL_GAP, until=0.0, last=0.0)
+        boards._wait("workday", "aaa/wd1/S")
+        sleeps.clear()
+        boards._wait("workday", "bbb/wd5/S")      # another host: no per-host wait, but the shared gap applies
+        assert sleeps and 0 < sleeps[-1] <= boards.WORKDAY_GLOBAL_GAP + 0.01
+
+
+def test_a_429_from_smartrecruiters_is_retried_too():
+    sleeps, n = [], {"n": 0}
+    old = boards._sleep, common.get_json
+    boards._sleep = sleeps.append
+    boards.stats.update({"429": 0, "gave_up": 0})
+    def get(url, timeout=60, etag=None):
+        n["n"] += 1
+        if n["n"] == 1:
+            raise _e429()
+        return {"content": [], "totalFound": 0}, None
+    common.get_json = get
+    try:
+        assert boards.fetch("smartrecruiters", "Brightmoor")[0] == {}
+        assert 30 in sleeps and boards.stats["429"] == 1
+    finally:
+        boards._sleep, common.get_json = old
+
 
 if __name__ == "__main__":
     for name, fn in list(globals().items()):

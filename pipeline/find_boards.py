@@ -4,6 +4,8 @@
     python3 pipeline/find_boards.py --top 100     only the top 100
     python3 pipeline/find_boards.py --dry         show the guesses and the number of requests; ask nobody
     python3 pipeline/find_boards.py --apply       also add the sure finds to boards.json (sorted, no duplicates)
+    python3 pipeline/find_boards.py --apply-file F.json   add the boards listed in F.json (name, ats, slug each; e.g. Workday
+                                                  pages found by hand) to boards.json; asks nobody
 
 How: the employers file (pipeline/ref/employers.json.gz, USCIS FY2021-2023) is ranked by new approvals. A company
 that boards.json already covers (the same matching run.py uses) is skipped. For each of the others a few board names are
@@ -362,9 +364,21 @@ def main(argv=None):
     ap.add_argument("--top", type=int, default=500, help="how many companies not yet covered to look for (default 500)")
     ap.add_argument("--apply", action="store_true", help="add the finds in found.json to boards.json")
     ap.add_argument("--dry", action="store_true", help="show the guesses and the number of requests, ask nobody")
+    ap.add_argument("--apply-file", metavar="FILE", help="add the boards in this JSON list (name, ats, slug) to boards.json and stop")
     a = ap.parse_args(argv)
     d = sponsor.load_employers()
     boards = json.load(open(BOARDS, encoding="utf-8"))
+    if a.apply_file:
+        extra = json.load(open(a.apply_file, encoding="utf-8"))
+        bad = [x for x in extra if not all(isinstance(x.get(k), str) and x.get(k) for k in ("name", "ats", "slug"))]
+        if bad:
+            print(f"{len(bad)} rows without name, ats and slug; nothing added. / 有 {len(bad)} 行缺 name、ats 或 slug，没有加入。")
+            return 2
+        rows, added = merge_boards(boards, extra)
+        if added:
+            BOARDS.write_text(dump_boards(rows), encoding="utf-8")
+        print(f"boards.json: {added} added, {len(extra) - added} already there")
+        return 0
     skip = covered_ids(boards, d)
     ranked = [r for r in rank_employers(d) if r[1] not in skip][:a.top]
     if not ranked:

@@ -153,6 +153,7 @@ def with_clock(fn):
     clock, real = FakeClock(), boards.time
     boards.time = clock
     boards._last.clear()
+    boards._wd.update(gap=boards.WORKDAY_GLOBAL_GAP, until=0.0, last=0.0)
     try:
         fn(clock)
     finally:
@@ -160,12 +161,13 @@ def with_clock(fn):
         boards._last.clear()
 
 
-def test_different_workday_hosts_do_not_queue():
+def test_different_workday_hosts_only_share_the_global_gap():
     def run(clock):
         boards._wait("workday", "acme/wd5/AcmeCareers")
         boards._wait("workday", "other/wd1/Site")
         boards._wait("workday", "third/wd5/Site")
-        assert clock.slept == [], clock.slept
+        # no per-host wait; only the shared Workday gap (WORKDAY_GLOBAL_GAP) between two requests
+        assert clock.slept == [boards.WORKDAY_GLOBAL_GAP] * 2, clock.slept
     with_clock(run)
 
 
