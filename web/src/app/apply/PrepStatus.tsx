@@ -9,8 +9,8 @@ import { isClosed } from "./prep-text";
 // failure). The server reports a run older than 10 minutes as failed, so "Preparing…" always ends (P0-5).
 // Once the pack exists, the label says who wrote it: "ready" is only for a pack the user's AI handed in and that passed the
 // check. Until then the pack is the user's facts as written, and the label says the AI has not tailored it yet.
-export function PrepStatus({ id, prep: prep0, error = null, locale, ai = "waiting", stalled = false, refused = false }: {
-  id: number; prep: string; error?: string | null; locale: Locale; ai?: AiState; stalled?: boolean; refused?: boolean }) {
+export function PrepStatus({ id, prep: prep0, error = null, locale, ai = "waiting", stalled = false, refused = false, sample = false }: {
+  sample?: boolean; id: number; prep: string; error?: string | null; locale: Locale; ai?: AiState; stalled?: boolean; refused?: boolean }) {
   const t = tFor(locale);
   const router = useRouter();
   const [prep, setPrep] = useState(prep0);
@@ -49,6 +49,8 @@ export function PrepStatus({ id, prep: prep0, error = null, locale, ai = "waitin
       setNote(t("网络不通，没能开始。请检查网络后再点一次。", "No connection, so it did not start. Check your network and try again."));
     }
   }
+  // a made-up sample job is never prepared: one neutral sentence instead of "failed, retry"
+  if (sample) return <span data-sample-prep className="text-xs text-slate-500">{t("样例岗位，只用来熟悉操作，不会生成简历", "Sample job, only for practice: no resume is made")}</span>;
   const more = note ? <span className="text-xs text-rose-700" role="status">{note}</span> : null;
   if (prep === "ready") {
     if (ai === "applied") return <span data-ai="applied" className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">{t("已申请", "Applied")}</span>;

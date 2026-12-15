@@ -22,13 +22,13 @@ export function aiStateOf(o: { applied_at: string | null; pack_mode: string | nu
   return { ai: "waiting", stalled: false, refused: false };
 }
 
-type Q = { id: number; prep: string; ai: AiState; stalled?: boolean; refused?: boolean; applied_at?: string | null; job?: { status: string } | null };
+type Q = { id: number; prep: string; ai: AiState; stalled?: boolean; refused?: boolean; applied_at?: string | null; job?: { status: string; ats?: string } | null };
 
 /** A job the user can apply to now: the AI's pack passed, the job is still open. */
 export const isReady = (c: Q) => c.prep === "ready" && c.ai === "review" && !c.applied_at && (!c.job || c.job.status === "open");
 /** A job that waits for the user's AI (not closed, not failed). */
 export const waitsForAi = (c: Q) => !c.applied_at && (c.ai === "waiting" || c.ai === "working" || c.ai === "revising")
-  && c.prep !== "failed" && (!c.job || c.job.status === "open");
+  && c.prep !== "failed" && (!c.job || c.job.status === "open") && c.job?.ats !== "sample"; // a made-up sample job is never handed to the AI
 
 /** The next ready job after the ones already seen in this run (applied or skipped) and the current one. */
 export function nextReady<T extends Q>(cards: T[], from: number, run: number[]): T | null {
