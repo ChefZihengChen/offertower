@@ -23,6 +23,7 @@ export function HandToAi({ locale, phrase, why, cardId, taskId: t0 }: {
     const b = r ? await r.json().catch(() => null) : null;
     setBusy(false);
     if (r?.ok && b?.id) setTaskId(b.id);
+    else if (b?.error === "sample_job") setErr(t("这是样例岗位，只用来熟悉操作，不会生成简历。", "This is a sample job, only for practice: no resume is made for it."));
     else setErr(t("没能建好待办，请刷新页面再试。", "Could not make the task. Refresh the page and try again."));
   }
   async function copy(text: string) {

@@ -98,14 +98,14 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
           {" · "}<Link href={`/track#job-${id}`} className="text-blue-700 underline">{t("在投递跟进里改 →", "Change it in Applications →")}</Link>
         </p>
       )}
-      {c.prep === "ready" && <div className="mt-2 flex flex-wrap items-center gap-2"><PrepStatus id={id} prep={c.prep} locale={locale} ai={c.ai} stalled={c.stalled} refused={c.refused} /></div>}
+      {c.prep === "ready" && <div className="mt-2 flex flex-wrap items-center gap-2"><PrepStatus id={id} prep={c.prep} locale={locale} ai={c.ai} stalled={c.stalled} refused={c.refused} sample={c.job?.ats === "sample"} /></div>}
       {stale && <StaleNote id={id} locale={locale} />}
       {c.prep === "ready" && form && !j.closed && <ExtensionNote locale={locale} className="mt-3" />}
 
       {c.prep !== "ready" || !pack ? (
         <div className="mt-6 rounded-lg border border-slate-200 p-6 text-center">
-          <PrepStatus id={id} prep={c.prep} error={c.prep_error} locale={locale} />
-          {c.prep === "failed" && <p className="mx-auto mt-2 max-w-xl text-sm text-slate-600">{prepErrorText(t, c.prep_error)}</p>}
+          <PrepStatus id={id} prep={c.prep} error={c.prep_error} locale={locale} sample={c.job?.ats === "sample"} />
+          {c.prep === "failed" && c.job?.ats !== "sample" && <p className="mx-auto mt-2 max-w-xl text-sm text-slate-600">{prepErrorText(t, c.prep_error)}</p>}
           {c.prep === "failed" && c.prep_error === "no_facts" && <p className="mt-2 text-sm"><Link href="/profile" className="text-blue-700 underline">{t("去「我的档案」", "Open my profile")}</Link></p>}
           {c.prep === "running" && <p className="mx-auto mt-2 max-w-xl text-sm text-slate-500">{t("一般一两分钟。可以先去看别的岗位，好了这里会自动更新。", "This usually takes a minute or two. You can look at other jobs meanwhile; this page updates by itself.")}</p>}
         </div>
@@ -139,7 +139,10 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
                 <Link href="/resume" className="mt-2 inline-block text-amber-900 underline">{t("看底稿简历", "See the base resume")}</Link>
               </div>
             )}
-            {pack.mode === "no_ai" && (
+            {pack.mode === "no_ai" && c.job?.ats === "sample" && (
+              <p className="mb-3 rounded-md bg-violet-50 p-3 text-sm text-violet-900">{t("样例岗位，只用来熟悉操作，不会生成简历，也不用交给你的 AI。", "This is a sample job, only for practice: no resume is made for it and there is nothing to hand to your AI.")}</p>
+            )}
+            {pack.mode === "no_ai" && c.job?.ats !== "sample" && (
               <HandToAi locale={locale} cardId={id} taskId={openTask?.id ?? null}
                 why={t("这份简历还没有按岗位改写：有底稿简历时用的是底稿，还没有底稿时只是把你的事实原句排进了版式。让你自己的 AI 按这个岗位的 JD 改写，并写好申请表上的文字题。",
                        "This resume is not tailored to the posting yet: it is your base resume, or your facts as written when there is no base resume. Let your own AI tailor it to this job and write the form's written answers.")} />

@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { tFor, type Locale } from "@/lib/i18n";
+import { sampleBannerText } from "@/lib/refresh-core.mjs";
 
 /** The one sentence for the user's AI: it does every open task, one after another. `today`: the box on Today after
  *  wanting ("N wanted"); otherwise the line on the to-apply page ("N still wait for your AI"). */
@@ -43,12 +44,12 @@ export function SampleTag({ locale, className = "" }: { locale: Locale; classNam
   return <span data-sample-tag className={`rounded bg-violet-100 px-1.5 py-0.5 text-xs text-violet-800 ${className}`}>{tFor(locale)("样例", "Sample")}</span>;
 }
 
-export function SampleBanner({ locale }: { locale: Locale }) {
+/** auto: the app refreshes the jobs by itself (OJ_AUTO_REFRESH is not 0); status: how the last refresh ended. */
+export function SampleBanner({ locale, auto = false, status = null, code = null, onboarded = true }: { locale: Locale; auto?: boolean; status?: string | null; code?: string | null; onboarded?: boolean }) {
   const t = tFor(locale);
   return (
     <p data-sample-banner className="mb-4 rounded-lg border border-violet-200 bg-violet-50 p-3 text-sm text-violet-900" role="note">
-      {t("这些是虚构的样例岗位，用来熟悉操作，不能真的投。让你的 AI「刷新岗位」换成真实岗位。",
-         "These are made-up sample jobs to practise with; you cannot apply to them. Ask your AI to \"refresh jobs\" for real ones.")}
+      {sampleBannerText({ auto, status, code, onboarded }, t)}
     </p>
   );
 }

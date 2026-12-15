@@ -60,24 +60,118 @@ def write_cache(b, entry):
 # tenant/wdN/site has its own rule (WORKDAY_SLUG).
 SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 
-# Requests to one system are spaced at least this many seconds apart, whatever the number of workers: Workday and
-# SmartRecruiters are read one job at a time, so a run must not hammer them.
+# Requests to one host are spaced at least this many seconds apart, whatever the number of workers: Workday and
+# SmartRecruiters are read one job at a time, so a run must not hammer them. The host is the unit, not the system:
+# every Workday company has its own host (tenant.wdN.myworkdayjobs.com), so companies do not queue behind each other;
+# SmartRecruiters is one API host (throttle_key). At most WORKDAY_AT_ONCE Workday companies are read at the same time.
 THROTTLE = {"workday": 0.5, "smartrecruiters": 0.5}
+WORKDAY_AT_ONCE = 6
+_workday_slots = threading.BoundedSemaphore(WORKDAY_AT_ONCE)
 MAX_PAGES = {"workday": 100, "smartrecruiters": 50}       # 2,000 and 5,000 postings: enough for one company
 MAX_DETAILS = 400                                          # job texts read per board per run; the rest on the next run
 _last, _lock = {}, threading.Lock()
 
+# Workday limits by IP, not by tenant: when requests come too fast, every tenant answers 429 at once. So on top of the
+# per-host gap, all Workday hosts share one minimum gap (WORKDAY_GLOBAL_GAP). A 429 doubles it (up to WORKDAY_GAP_MAX)
+# for WORKDAY_SLOW_FOR seconds, which slows the whole run down by itself.
+WORKDAY_GLOBAL_GAP = 0.25
+WORKDAY_GAP_MAX = 3.0
+WORKDAY_SLOW_FOR = 300
+RETRY_AFTER_DEFAULT = 30     # seconds to wait after a 429 with no Retry-After header
+RETRY_AFTER_MAX = 120
+MAX_429_RETRIES = 3
+MAX_429_PER_BOARD = 4        # all the 429 waits one board may use in one round, over all its requests (else 100s of waits)
+_sleep = None                # tests replace it (None: time.sleep)
+_wd = {"gap": WORKDAY_GLOBAL_GAP, "until": 0.0, "last": 0.0}
+stats = {"429": 0, "gave_up": 0, "challenged": 0}   # counted for the run report
+blocked = set()    # board ids given up on a 429 or a bot check in this read_all (the run report tells that from "no internet")
 
-def _wait(ats):
+
+def _nap(seconds):
+    (_sleep or time.sleep)(seconds)
+
+
+class RateLimited(Exception):
+    """A 429 that did not go away after MAX_429_RETRIES waits: give this board up for this round."""
+
+
+def _slow_down():
+    with _lock:
+        _wd["gap"] = min(WORKDAY_GAP_MAX, max(_wd["gap"], WORKDAY_GLOBAL_GAP) * 2)
+        _wd["until"] = time.monotonic() + WORKDAY_SLOW_FOR
+        stats["429"] += 1
+
+
+def _retry_after(e):
+    try:
+        v = float(e.headers.get("Retry-After")) if e.headers is not None and e.headers.get("Retry-After") else None
+    except (TypeError, ValueError):
+        v = None       # an HTTP date or junk: use the default
+    return min(RETRY_AFTER_MAX, max(1.0, v)) if v else RETRY_AFTER_DEFAULT
+
+
+def _patient(ats, slug, call, budget=None):
+    """Run call() (one request, after its own _wait); on 429 wait Retry-After (else 30 s), slow the Workday gap down and
+    try again, up to MAX_429_RETRIES times, then raise RateLimited. budget: a {"n": 0} shared by all the requests of one
+    board; when the board has used MAX_429_PER_BOARD waits it is given up at the next 429. A 429 that is a Cloudflare
+    challenge (header Cf-Mitigated: challenge) is a bot check, not a rate limit: waiting does not help, give the board up."""
+    for n in range(MAX_429_RETRIES + 1):
+        _wait(ats, slug)
+        try:
+            return call()
+        except urllib.error.HTTPError as e:
+            if e.code != 429:
+                raise
+            if e.headers is not None and "challenge" in (e.headers.get("Cf-Mitigated") or "").lower():
+                with _lock:
+                    stats["challenged"] += 1
+                    stats["gave_up"] += 1
+                raise RateLimited(f"{ats} {slug or ''}: Cloudflare bot check (challenge)") from e
+            if budget is not None:
+                budget["n"] += 1
+                if budget["n"] > MAX_429_PER_BOARD:
+                    n = MAX_429_RETRIES
+            if ats == "workday":
+                _slow_down()
+            else:
+                with _lock:
+                    stats["429"] += 1
+            if n == MAX_429_RETRIES:
+                with _lock:
+                    stats["gave_up"] += 1
+                raise RateLimited(f"{ats} {slug or ''}: 429 after {MAX_429_RETRIES} waits") from e
+            _nap(_retry_after(e))
+
+
+def throttle_key(ats, slug=None):
+    """What a request is spaced by: a Workday company's own host, SmartRecruiters' one API host, else the system."""
+    if ats == "workday":
+        m = WORKDAY_SLUG.match(slug or "")
+        if m:
+            return f"{m.group(1).lower()}.{m.group(2).lower()}.myworkdayjobs.com"
+    return ats
+
+
+def _wait(ats, slug=None):
     gap = THROTTLE.get(ats)
     if not gap:
         return
+    key = throttle_key(ats, slug)
     with _lock:
         now = time.monotonic()
-        at = max(now, _last.get(ats, 0) + gap)
-        _last[ats] = at
+        at = max(now, _last.get(key, 0) + gap)
+        _last[key] = at
     if at > now:
-        time.sleep(at - now)
+        _nap(at - now)
+    if ats == "workday":
+        with _lock:
+            now = time.monotonic()
+            if now > _wd["until"]:
+                _wd["gap"] = WORKDAY_GLOBAL_GAP
+            at = max(now, _wd["last"] + _wd["gap"])
+            _wd["last"] = at
+        if at > now:
+            _nap(at - now)
 
 
 def fetch(ats, slug, etag=None, known=None):
@@ -99,7 +193,8 @@ def fetch(ats, slug, etag=None, known=None):
                     raise
                 data, etag = common.get_json(f"https://api.eu.lever.co/v0/postings/{slug}?mode=json", 120, etag)
         elif ats == "workday":
-            return fetch_workday(slug, known or {}), None
+            with _workday_slots:
+                return fetch_workday(slug, known or {}), None
         elif ats == "smartrecruiters":
             return fetch_smartrecruiters(slug, known or {}), None
         else:
@@ -142,10 +237,10 @@ def workday_parts(slug):
 def fetch_workday(slug, known):
     host, tenant, site = workday_parts(slug)
     api = f"{host}/wday/cxs/{tenant}/{site}"
-    out, total, details = {}, None, 0
+    out, total, details, budget = {}, None, 0, {"n": 0}
     for page in range(MAX_PAGES["workday"]):
-        _wait("workday")
-        data = common.post_json(f"{api}/jobs", {"appliedFacets": {}, "limit": 20, "offset": page * 20, "searchText": ""}, {}, 60)
+        data = _patient("workday", slug, lambda: common.post_json(
+            f"{api}/jobs", {"appliedFacets": {}, "limit": 20, "offset": page * 20, "searchText": ""}, {}, 60), budget)
         if total is None:
             total = data.get("total") or 0    # Workday gives the total on the first page only
         posts = data.get("jobPostings") or []
@@ -159,9 +254,8 @@ def fetch_workday(slug, known):
                 continue
             if not may_matter(j.get("title"), j.get("locationsText")) or details >= MAX_DETAILS:
                 continue
-            _wait("workday")
             details += 1
-            info = (common.get_json(f"{api}{path}", 60)[0] or {}).get("jobPostingInfo") or {}
+            info = (_patient("workday", slug, lambda: common.get_json(f"{api}{path}", 60), budget)[0] or {}).get("jobPostingInfo") or {}
             out[pid] = parse_workday_job(info, j, f"{host}/{site}{path}")
         if not posts or (page + 1) * 20 >= total:
             break
@@ -204,10 +298,9 @@ def sr_place(loc):
 
 def fetch_smartrecruiters(slug, known):
     api = f"https://api.smartrecruiters.com/v1/companies/{slug}/postings"
-    out, details = {}, 0
+    out, details, budget = {}, 0, {"n": 0}
     for page in range(MAX_PAGES["smartrecruiters"]):
-        _wait("smartrecruiters")
-        data, _ = common.get_json(f"{api}?limit=100&offset={page * 100}", 60)
+        data, _ = _patient("smartrecruiters", None, lambda: common.get_json(f"{api}?limit=100&offset={page * 100}", 60), budget)
         posts = (data or {}).get("content") or []
         for j in posts:
             pid = str(j.get("id") or "")
@@ -219,9 +312,8 @@ def fetch_smartrecruiters(slug, known):
             place = sr_place(j.get("location"))
             if not may_matter(j.get("name"), place) or details >= MAX_DETAILS:
                 continue
-            _wait("smartrecruiters")
             details += 1
-            full, _ = common.get_json(f"{api}/{pid}", 60)
+            full, _ = _patient("smartrecruiters", None, lambda: common.get_json(f"{api}/{pid}", 60), budget)
             out[pid] = parse_smartrecruiters_job(full or {}, j, slug)
         if not posts or (page + 1) * 100 >= ((data or {}).get("totalFound") or 0):
             break
@@ -309,6 +401,9 @@ def read_one(b, fresh_hours=20, now=None):
             entry = {"read_at": now, "etag": etag, "jobs": {k: v for k, v in (jobs or {}).items() if worth_keeping(v)}}
             write_cache(b, entry)
             return entry, "read"
+        except RateLimited:
+            blocked.add(board_id(b))
+            break      # already waited and tried 4 times: leave this board for the next round, do not hammer it again
         except Exception as e:
             last = e
             time.sleep(2)
@@ -318,8 +413,11 @@ def read_one(b, fresh_hours=20, now=None):
 def read_all(boards, workers=12, fresh_hours=20, log=print):
     """Read every board. -> ({board_id: entry}, {board_id: how})."""
     out, how, t0 = {}, {}, time.time()
+    blocked.clear()
     with cf.ThreadPoolExecutor(workers) as ex:
-        futs = {ex.submit(read_one, b, fresh_hours): b for b in boards}
+        # Workday boards go last: a thread waiting for one of the WORKDAY_AT_ONCE places must not hold up the quick boards
+        ordered = sorted(boards, key=lambda b: b["ats"] == "workday")
+        futs = {ex.submit(read_one, b, fresh_hours): b for b in ordered}
         for i, f in enumerate(cf.as_completed(futs), 1):
             b = futs[f]
             entry, h = f.result()

@@ -67,7 +67,7 @@ export default async function ApplyList({ searchParams }: PageProps<"/apply">) {
                   <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 sm:mt-0 sm:shrink-0 sm:justify-end">
                     <SponsorBadge status={c.job?.sponsor_status ?? c.custom?.sponsor_status} locale={locale} />
                     {j.closed && !isClosed(c.prep_error) && <span className="rounded bg-slate-200 px-1.5 py-0.5 text-xs text-slate-600">{t("已下架", "Closed")}</span>}
-                    <PrepStatus id={c.id} prep={c.prep} error={c.prep_error} locale={locale} ai={c.ai} stalled={c.stalled} refused={c.refused} />
+                    <PrepStatus id={c.id} prep={c.prep} error={c.prep_error} locale={locale} ai={c.ai} stalled={c.stalled} refused={c.refused} sample={c.job?.ats === "sample"} />
                     {c.apply_clicked && <span className="text-xs text-slate-500">{t("点过去申请", "Opened the application")}</span>}
                   </div>
                 </Link>

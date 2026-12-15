@@ -9,6 +9,8 @@ import json
 import os
 import sys
 import tempfile
+import urllib.error
+import time
 from pathlib import Path
 
 TMP = Path(tempfile.mkdtemp(prefix="oj-pipeline-test-"))
@@ -119,6 +121,59 @@ def test_no_board_answering_says_so_and_writes_nothing():
     assert code == 1 and "boards read 0/2" in out and "could not reach the job boards" in out
     assert "jobs import" not in out                             # no "next: import" for a run that read nothing
     assert (TMP / "out" / "jobs.v1.jsonl.gz").read_bytes() == before
+
+
+def test_no_boards_to_read_is_exit_2():
+    f = TMP / "boards.json"
+    f.write_text("[]")
+    old, common.PIPE = common.PIPE, TMP
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            code = run.main([])
+    finally:
+        common.PIPE = old
+    assert code == 2 and "no boards to read" in buf.getvalue()
+    assert not (common.WORK / "run.lock").exists()
+
+
+def test_a_live_lock_stops_the_run_with_exit_3_and_writes_nothing():
+    lock = common.WORK / "run.lock"
+    before = (TMP / "out" / "jobs.v1.jsonl.gz").read_bytes()
+    lock.write_text(json.dumps({"pid": os.getpid(), "started": time.time()}))   # this very process is alive
+    try:
+        code, out = runit()
+        assert code == 3 and "正在进行" in out and "Another refresh" in out
+        assert (TMP / "out" / "jobs.v1.jsonl.gz").read_bytes() == before
+        assert lock.exists()                                    # not ours: left alone
+    finally:
+        lock.unlink()
+
+
+def test_a_dead_or_old_lock_is_taken_over_and_removed_after_the_run():
+    lock = common.WORK / "run.lock"
+    lock.write_text(json.dumps({"pid": 2 ** 22 + 12345, "started": time.time()}))   # no such process
+    code, out = runit()
+    assert code == 0 and not lock.exists(), out
+    lock.write_text(json.dumps({"pid": os.getpid(), "started": time.time() - 3 * 3600 - 60}))   # alive but over 3 hours
+    code, out = runit()
+    assert code == 0 and not lock.exists(), out
+    lock.write_text("not json")
+    os.utime(lock, (time.time() - 120, time.time() - 120))      # a young unreadable lock would count as alive
+    code, out = runit()
+    assert code == 0 and not lock.exists(), out
+
+
+def test_the_lock_is_removed_when_the_run_crashes():
+    real = run.refresh
+    run.refresh = lambda a: (_ for _ in ()).throw(RuntimeError("boom"))
+    try:
+        try:
+            runit()
+        except RuntimeError:
+            pass
+    finally:
+        run.refresh = real
+    assert not (common.WORK / "run.lock").exists()
 
 
 def test_help_offers_no_ai_mode():
@@ -269,7 +324,7 @@ def test_the_same_job_on_two_systems_is_one_job():
     out = run.merge_duplicates(gs, {})
     assert [x["job_keys"] for x in out] == [["greenhouse:fernwick:1", "workday:fernwick/wd1/Careers:R9"],
                                              ["smartrecruiters:FernwickInc:5"], ["lever:fernwick:7"]]
-    assert out[0]["location"] == "Austin, TX; Remote" and out[0]["posted"] == "2026-12-01"
+    assert out[0]["location"] == "Austin, TX; Remote" and out[0]["posted"] == "2026-12-05"   # the latest date, not the earliest
     # the job the last output had keeps its place and key, whichever system listed it first today
     gs = [g("greenhouse:fernwick:1", "Fernwick", "Data Analyst", "Austin, TX"),
           g("workday:fernwick/wd1/Careers:R9", "Fernwick, Inc.", "Data Analyst", "Austin, TX")]
@@ -316,6 +371,196 @@ def test_a_workday_board_name_is_not_refused_by_the_one_segment_rule():
         assert "bad board name" not in str(e), e
     except Exception:
         pass
+
+# ---------------------------------------------------------------- 429 (rate limit)
+
+def _e429(retry_after=None):
+    import email.message
+    h = email.message.Message()
+    if retry_after is not None:
+        h["Retry-After"] = str(retry_after)
+    return urllib.error.HTTPError("https://x.invalid", 429, "Too Many Requests", h, None)
+
+
+@contextlib.contextmanager
+def throttled_world(fail_times, retry_after=None):
+    """Workday answers 429 `fail_times` times in a row on the list request, then the fixtures; no sleeping, no network."""
+    sleeps, state = [], {"n": 0}
+    old_sleep = boards._sleep
+    old = dict(boards.THROTTLE), dict(boards._wd), dict(boards.stats)
+    with fake_ats() as calls:
+        real_post = common.post_json
+
+        def post(url, body, headers, timeout=120):
+            if state["n"] < fail_times:
+                state["n"] += 1
+                raise _e429(retry_after)
+            return real_post(url, body, headers, timeout)
+        common.post_json = post
+        boards._sleep = sleeps.append
+        boards.stats.update({"429": 0, "gave_up": 0})
+        try:
+            yield sleeps, calls
+        finally:
+            boards._sleep = old_sleep
+            boards._wd.update(old[1])
+            boards.stats.update(old[2])
+
+
+def test_a_429_waits_retry_after_then_carries_on_and_slows_workday_down():
+    with throttled_world(2, retry_after=7) as (sleeps, calls):
+        jobs, _ = boards.fetch("workday", WD_SLUG)
+        assert "Data-Analyst_R1001" in jobs
+        assert sleeps[:2] == [7.0, 7.0]
+        assert boards.stats["429"] == 2
+        assert boards._wd["gap"] == boards.WORKDAY_GLOBAL_GAP * 4     # doubled twice
+
+
+def test_a_429_without_retry_after_waits_30_seconds_and_the_gap_stops_at_the_cap():
+    with throttled_world(3) as (sleeps, calls):
+        boards.fetch("workday", WD_SLUG)
+        assert sleeps[:3] == [30, 30, 30]
+        boards._slow_down(); boards._slow_down(); boards._slow_down(); boards._slow_down()
+        assert boards._wd["gap"] == boards.WORKDAY_GAP_MAX
+
+
+def test_a_board_that_keeps_answering_429_is_given_up_and_keeps_yesterdays_jobs():
+    old_dir = boards.CACHE
+    with tempfile.TemporaryDirectory() as d:
+        boards.CACHE = Path(d)
+        try:
+            b = {"name": "Quillhaven", "ats": "workday", "slug": WD_SLUG}
+            boards.write_cache(b, {"read_at": 0, "etag": None, "jobs": {"old1": {"title": "Data Analyst", "location": "Seattle, WA", "text": LONG}}})
+            with throttled_world(99, retry_after=1) as (sleeps, calls):
+                entry, how = boards.read_one(b, fresh_hours=20, now=time.time())
+                assert how == "failed_cached" and list(entry["jobs"]) == ["old1"]
+                assert boards.stats["429"] == boards.MAX_429_RETRIES + 1 and boards.stats["gave_up"] == 1
+            boards.CACHE = Path(d) / "empty"
+            with throttled_world(99, retry_after=1):
+                entry, how = boards.read_one(b)
+                assert entry is None and how == "failed"      # nothing cached: left for the next round
+        finally:
+            boards.CACHE = old_dir
+
+
+def test_a_cloudflare_challenge_is_given_up_at_once_without_waiting():
+    import email.message
+    h = email.message.Message(); h["Cf-Mitigated"] = "challenge"
+    err = urllib.error.HTTPError("https://x.invalid", 429, "Too Many Requests", h, None)
+    with throttled_world(0) as (sleeps, calls):
+        boards.stats["challenged"] = 0
+        def boom(*a, **k): raise err
+        try:
+            boards._patient("workday", WD_SLUG, boom)
+            assert False
+        except boards.RateLimited:
+            pass
+        assert not [x for x in sleeps if x >= 1] and boards.stats["challenged"] == 1 and boards.stats["gave_up"] == 1
+
+
+def test_one_board_may_only_use_a_few_429_waits_over_all_its_requests():
+    with throttled_world(0) as (sleeps, calls):
+        budget, done = {"n": 0}, 0
+        for _ in range(10):
+            state = {"first": True}
+            def once429():
+                if state["first"]:
+                    state["first"] = False
+                    raise _e429(1)
+                return "ok"
+            try:
+                boards._patient("workday", WD_SLUG, once429, budget)
+                done += 1
+            except boards.RateLimited:
+                break
+        assert done == boards.MAX_429_PER_BOARD and budget["n"] == boards.MAX_429_PER_BOARD + 1
+
+
+def test_workday_hosts_share_one_minimum_gap():
+    with throttled_world(0) as (sleeps, calls):
+        boards.THROTTLE.update(workday=0.5)
+        boards._last.clear()
+        boards._wd.update(gap=boards.WORKDAY_GLOBAL_GAP, until=0.0, last=0.0)
+        boards._wait("workday", "aaa/wd1/S")
+        sleeps.clear()
+        boards._wait("workday", "bbb/wd5/S")      # another host: no per-host wait, but the shared gap applies
+        assert sleeps and 0 < sleeps[-1] <= boards.WORKDAY_GLOBAL_GAP + 0.01
+
+
+def test_a_429_from_smartrecruiters_is_retried_too():
+    sleeps, n = [], {"n": 0}
+    old = boards._sleep, common.get_json
+    boards._sleep = sleeps.append
+    boards.stats.update({"429": 0, "gave_up": 0})
+    def get(url, timeout=60, etag=None):
+        n["n"] += 1
+        if n["n"] == 1:
+            raise _e429()
+        return {"content": [], "totalFound": 0}, None
+    common.get_json = get
+    try:
+        assert boards.fetch("smartrecruiters", "Brightmoor")[0] == {}
+        assert 30 in sleeps and boards.stats["429"] == 1
+    finally:
+        boards._sleep, common.get_json = old
+
+
+def test_a_young_empty_lock_is_alive_and_an_old_empty_one_is_not():
+    lock = common.WORK / "run.lock"
+    lock.write_text("")                                         # just created, owner not yet written the JSON
+    try:
+        assert run.take_lock(lock) is False and lock.exists()
+        old = time.time() - 120
+        os.utime(lock, (old, old))
+        assert run.take_lock(lock) is True
+    finally:
+        if lock.exists():
+            lock.unlink()
+
+
+def test_the_lock_is_only_removed_by_its_owner():
+    lock = common.WORK / "run.lock"
+    lock.write_text(json.dumps({"pid": os.getpid() + 1, "started": time.time()}))
+    run.release_lock(lock)
+    assert lock.exists()
+    lock.write_text(json.dumps({"pid": os.getpid(), "started": time.time()}))
+    run.release_lock(lock)
+    assert not lock.exists()
+
+
+def test_all_boards_blocked_says_so_not_no_internet():
+    before = (TMP / "out" / "jobs.v1.jsonl.gz").read_bytes()
+    real = boards.read_all
+    def blocked_all(bl, **k):
+        boards.blocked.update(boards.board_id(b) for b in bl)
+        return {}, {boards.board_id(b): "failed" for b in bl}
+    boards.read_all = blocked_all
+    try:
+        code, out = runit()
+    finally:
+        boards.read_all = real
+        boards.blocked.clear()
+    assert code == 1 and "bot check or rate limit" in out and "机器人验证或限流" in out, (code, out)
+    assert "could not reach" not in out
+    assert (TMP / "out" / "jobs.v1.jsonl.gz").read_bytes() == before
+
+
+def test_smartrecruiters_shares_one_429_budget_per_board():
+    sleeps = []
+    old = boards._sleep, common.get_json
+    boards._sleep = sleeps.append
+    def get(url, timeout=60, etag=None):
+        raise _e429(1)
+    common.get_json = get
+    try:
+        try:
+            boards.fetch("smartrecruiters", "Brightmoor")
+            assert False, "should give up"
+        except boards.RateLimited:
+            pass
+    finally:
+        boards._sleep, common.get_json = old
+
 
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
