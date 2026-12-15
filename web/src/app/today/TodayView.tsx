@@ -9,6 +9,7 @@ import { GoalNote, QuotaLine } from "@/components/Quota";
 import { SampleBanner, SampleTag, TailorAll } from "@/components/TailorAll";
 import { pick, tFor, type Locale } from "@/lib/i18n";
 import { errorText, pay, send, SKIP_REASONS, sponsorKey, type SponsorJob } from "@/lib/labels";
+import { placeText } from "@/lib/place";
 import type { CardView, Quota } from "@/lib/types";
 
 type View = "list" | "swipe";
@@ -464,7 +465,10 @@ function ListView({ locale, cards, onDecide, sheet, sheetAt }: {
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-600">
                   {j && <span>{pay(locale, j.salary_min, j.salary_max, j.salary_period) || t("未写薪资", "Pay not stated")}</span>}
-                  {j?.board_location && <span className="max-w-xs truncate">{j.board_location}</span>}
+                  {(() => {
+                    const where = j ? placeText(j, locale) : c.custom?.location ? placeText({ board_location: c.custom.location }, locale) : "";
+                    return where && <span className="max-w-xs truncate" title={where}>{where}</span>;
+                  })()}
                   <SponsorTag job={(j as ShownJob | null) ?? c.custom} locale={locale} />
                 </div>
                 {c.reason && <p className="mt-1.5 text-sm text-blue-900">{pick(locale, c.reason)}</p>}

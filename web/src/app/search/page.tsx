@@ -4,11 +4,36 @@ import { QuotaLine } from "@/components/Quota";
 import { requireUser } from "@/lib/auth";
 import { q } from "@/lib/db";
 import { getT } from "@/lib/locale";
-import { daysAgo, EMPLOYMENT, FUNCTION, lab, pay, PLACES, SENIORITY, SPONSOR, SPONSOR_ORDER } from "@/lib/labels";
+import { daysAgo, EMPLOYMENT, FUNCTION, lab, pay, SENIORITY, SPONSOR, SPONSOR_ORDER } from "@/lib/labels";
+import type { Locale } from "@/lib/i18n";
 import { searchQuery, type MatchJob } from "@/lib/match";
+import { placeText, STATE_NAMES, stateName } from "@/lib/place";
+import { placeSuggestions } from "@/lib/place-search-core.mjs";
 import { quotaOf } from "@/lib/quota";
+import { PlaceBox } from "./PlaceBox";
 import { SponsorTag } from "./SponsorTag";
 import { WantButton } from "./WantButton";
+
+// The place box sends a suggestion's value ("CA", "remote", "Chicago, IL") or, when nothing was picked, what was typed
+// ("chicago", "加州", "Chic"). Typed text is read here: a state or "remote" by name, else the suggestion that is the
+// same place ("chicago" is "Chicago, IL"), else the first suggestion with a note saying so, else any place with a note.
+type Resolved = { value: string; label: string; note?: "guessed" | "unknown" };
+const placeLabel = (value: string, locale: Locale) =>
+  value === "remote" ? (locale === "zh" ? "远程" : "Remote") : STATE_NAMES[value] ? stateName(value, locale) : value;
+async function resolvePlace(raw: string, locale: Locale): Promise<Resolved> {
+  const text = raw.trim().slice(0, 60), lq = text.toLowerCase();
+  if (!text || text === "anywhere") return { value: "", label: "" };
+  if (STATE_NAMES[text] || text === "remote" || /^.{1,60}, [A-Z]{2}$/.test(text)) return { value: text, label: placeLabel(text, locale) };
+  if (lq === "remote" || text === "远程") return { value: "remote", label: placeLabel("remote", locale) };
+  const state = Object.entries(STATE_NAMES).find(([code, [en, zh]]) => code.toLowerCase() === lq || en.toLowerCase() === lq || zh === text);
+  if (state) return { value: state[0], label: placeLabel(state[0], locale) };
+  let hits: { value: string; label: string }[] = [];
+  try { hits = await placeSuggestions({ query: (s, p) => q(s, p) }, text, locale); } catch (e) { console.error("place suggestions failed", e); }
+  const same = hits.find((h) => [h.value, h.label, h.value.split(",")[0]].some((x) => x.toLowerCase() === lq));
+  if (same) return { value: same.value, label: placeLabel(same.value, locale) };
+  if (hits[0]) return { value: hits[0].value, label: placeLabel(hits[0].value, locale), note: "guessed" };
+  return { value: "", label: text, note: "unknown" };
+}
 
 // "搜岗位" (PRD F17): the whole job pool by keyword, place, sponsorship and direction; "想投" on any of them.
 // Always: open jobs in the United States only. The keyword may be Chinese or English: lib/vocab.ts searchPlan reads
@@ -22,9 +47,11 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
   const { locale, t } = await getT();
   const sp = await searchParams;
   const one = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
-  const kw = one("q").trim().slice(0, 80), place = one("place"), sponsor = one("sponsor"), fn = one("fn"), level = one("level");
+  const kw = one("q").trim().slice(0, 80), sponsor = one("sponsor"), fn = one("fn"), level = one("level");
+  const where = await resolvePlace(one("place"), locale);
+  const place = where.value;
   const page = Math.max(0, Number(one("p")) || 0);
-  const searched = !!(kw || place || sponsor || fn);
+  const searched = !!(kw || place || where.note || sponsor || fn);
 
   let rows: (MatchJob & { mine: string | null })[] = [];
   if (searched) {
@@ -42,10 +69,8 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
       </div>
       <form className="mt-3 flex flex-wrap gap-2">
         <input name="q" defaultValue={kw} placeholder={t("职位或公司关键词", "Title or company")} className="min-w-48 flex-1 rounded-md border border-slate-300 px-3 py-2" />
-        <select name="place" aria-label={t("地点", "Place")} defaultValue={place} className={sel}>
-          <option value="">{t("地点不限", "Any place")}</option>
-          {Object.entries(PLACES).filter(([k]) => k !== "anywhere").map(([k, v]) => <option key={k} value={k}>{v[locale]}</option>)}
-        </select>
+        {/* keyed by what was searched, so the box shows the place of this page after every search */}
+        <PlaceBox key={`${place}|${where.label}`} name="place" value={where.note === "unknown" ? where.label : place} label={where.label} locale={locale} />
         <select name="sponsor" aria-label={t("担保", "Sponsorship")} defaultValue={sponsor} className={sel}>
           <option value="">{t("担保不限", "Any sponsorship")}</option>
           <option value="ok">{t("排除不担保和限公民", "Exclude no-sponsor and citizens-only")}</option>
@@ -60,8 +85,14 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
           <option value="">{t("实习和新人岗", "Intern and entry level")}</option>
           <option value="all">{t("所有级别", "All levels")}</option>
         </select>
-        <button className="rounded-md bg-slate-900 px-4 text-sm text-white">{t("搜索", "Search")}</button>
+        <button className="rounded-md bg-slate-900 px-4 py-2 text-sm text-white">{t("搜索", "Search")}</button>
       </form>
+      {where.note === "guessed" && (
+        <p className="mt-3 text-sm text-slate-600" role="status" data-place-note>{t(`按「${where.label}」搜的。`, `Searched ${where.label}.`)}</p>
+      )}
+      {where.note === "unknown" && (
+        <p className="mt-3 text-sm text-amber-800" role="status" data-place-note>{t("没认出这个地点，已按地点不限搜索。", "Didn't recognize that place, so any place is shown.")}</p>
+      )}
       {!searched ? (
         <p className="mt-8 text-center text-sm text-slate-500">{t("输入关键词或选个条件开始搜。", "Type a keyword or pick a filter.")}</p>
       ) : rows.length === 0 ? (
@@ -78,7 +109,7 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
                   <p className="mt-0.5 text-sm text-slate-700">{j.company}</p>
                   <p className="mt-1 text-sm leading-relaxed text-slate-500">
                     {[lab(locale, j.employment_type === "internship" ? EMPLOYMENT : SENIORITY, j.employment_type === "internship" ? "internship" : j.seniority === "unclear" ? null : j.seniority),
-                      lab(locale, FUNCTION, j.function), pay(locale, j.salary_min, j.salary_max, j.salary_period), j.board_location,
+                      lab(locale, FUNCTION, j.function), pay(locale, j.salary_min, j.salary_max, j.salary_period), placeText(j, locale),
                       daysAgo(locale, j.posted || j.first_seen)].filter(Boolean).join(" · ")}
                   </p>
                 </Link>

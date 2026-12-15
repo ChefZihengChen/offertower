@@ -87,7 +87,7 @@ export function JobDetail({ job, custom, score, reason, matched, locale, compact
         <div>
           <p className="text-sm text-slate-500">{cleanCompany(custom.company)}</p>
           <h3 className="text-lg font-semibold leading-snug">{custom.title}</h3>
-          {custom.location && <p className="text-sm text-slate-600">{custom.location}</p>}
+          {custom.location && <p className="text-sm text-slate-600 break-words">{placeText({ board_location: custom.location }, locale)}</p>}
         </div>
         {custom.sponsor_status && <div className="flex items-center gap-2"><SponsorBadge status={custom.sponsor_status} locale={locale} /></div>}
         {custom.sponsor_status && <SponsorEvidence status={custom.sponsor_status} detail={custom.sponsor_detail ?? null} locale={locale} />}
