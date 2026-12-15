@@ -106,7 +106,9 @@ function byWhom(t: T, s: Source, first: boolean): string {
 }
 
 /** undo: this is the change "Undo" on the record takes back (the newest stage change still standing). */
-export type RecordLine = { id: number | string; text: string; evidence: string | null; undone: boolean; undo: boolean };
+/** undo: this line can be taken back. unapply: the applied line the user's AI recorded from the chat; its "Undo" is the
+ *  row's "I didn't apply" (same confirm). */
+export type RecordLine = { id: number | string; text: string; evidence: string | null; undone: boolean; undo: boolean; unapply?: boolean };
 
 /** The record under an opened row: the day it was applied, then every change the user made or confirmed. The applied line
  *  carries the day of applying (for an answer to the daily question: the day the apply page was opened), the others the
@@ -115,8 +117,10 @@ export function recordLines(t: T, history: HistoryLine[], item: { applied_at: st
   const applied = shortDate(dayOf(item.applied_at, tz), today);
   const out: RecordLine[] = [];
   const kept = history.filter((h) => h.status === "confirmed");
-  const first = kept.find((h) => !h.from_stage);
-  out.push({ id: first?.id ?? "applied", text: `${applied} ${t("投了", "applied")}${first ? t(`（${byWhom(t, first.source, true)}）`, ` (${byWhom(t, first.source, true)})`) : ""}`, evidence: null, undone: false, undo: false });
+  // the newest "applied" line: a job taken back and applied again keeps the old one in its history
+  const first = kept.filter((h) => !h.from_stage).at(-1);
+  out.push({ id: first?.id ?? "applied", text: `${applied} ${t("投了", "applied")}${first ? t(`（${byWhom(t, first.source, true)}）`, ` (${byWhom(t, first.source, true)})`) : ""}`, evidence: null, undone: false, undo: false,
+    unapply: first?.source === "ai_chat" });
   // the same change the page's "undo" takes back (the newest one still standing)
   const last = kept.filter((h) => h.from_stage && !h.undone).reduce<number | null>((m, h) => (m === null || h.id > m ? h.id : m), null);
   for (const h of kept) {

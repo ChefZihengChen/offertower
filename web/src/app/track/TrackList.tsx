@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SampleTag } from "@/components/TailorAll";
 import { tFor, type Locale, type T } from "@/lib/i18n";
 import { send } from "@/lib/labels";
@@ -23,7 +23,11 @@ type Picked = { stage: Stage; base: Stage };
 const jobName = (t: T, i: { company: string; title: string }) => [i.company || t("没写公司", "no company"), i.title].filter(Boolean).join(" · ");
 const netText = (t: T) => t("网络不通，请检查网络后再试一次。", "No connection. Check your network and try again.");
 
-export function TrackList({ locale, items, counts, today, tz }: { locale: Locale; items: TrackItem[]; counts: Counts; today: string; tz: string }) {
+/** empty: what the page shows when nothing is applied. It is drawn here, not by the page, so that the note at the bottom
+ *  (and its "Undo") stays when the last job is taken back. */
+export function TrackList({ locale, items, counts, today, tz, empty }: {
+  locale: Locale; items: TrackItem[]; counts: Counts; today: string; tz: string; empty: ReactNode;
+}) {
   const t = tFor(locale);
   const router = useRouter();
   const [filter, setFilter] = useState<Filter>("active");
@@ -117,6 +121,16 @@ export function TrackList({ locale, items, counts, today, tz }: { locale: Locale
     router.refresh();
   }
 
+  const note = toast && (
+    <div role="status" className="fixed inset-x-0 bottom-4 z-30 flex justify-center px-4 print:hidden">
+      <div className="flex items-center gap-3 rounded-md bg-slate-900 px-4 py-2 text-sm text-white shadow-lg">
+        <span>{toast.text}</span>
+        {toast.undo && <button type="button" onClick={() => { const u = toast.undo; say(null); u?.(); }} className="shrink-0 whitespace-nowrap underline">{t("撤销", "Undo")}</button>}
+      </div>
+    </div>
+  );
+  if (items.length === 0) return <div>{empty}{note}</div>;
+
   return (
     <div>
       {remind.length > 0 && (
@@ -168,14 +182,7 @@ export function TrackList({ locale, items, counts, today, tz }: { locale: Locale
         </ul>
       )}
 
-      {toast && (
-        <div role="status" className="fixed inset-x-0 bottom-4 z-30 flex justify-center px-4 print:hidden">
-          <div className="flex items-center gap-3 rounded-md bg-slate-900 px-4 py-2 text-sm text-white shadow-lg">
-            <span>{toast.text}</span>
-            {toast.undo && <button type="button" onClick={() => { const u = toast.undo; say(null); u?.(); }} className="underline">{t("撤销", "Undo")}</button>}
-          </div>
-        </div>
-      )}
+      {note}
     </div>
   );
 }
@@ -236,7 +243,7 @@ function Row({ locale, item: i, today, tz, open, onToggle, focusDate, onFocused,
           <span className="text-xs text-slate-500">
             {t(`${applied} 投`, `Applied ${applied}`)}{changed !== applied && <> · {t(`${changed} 改`, `Changed ${changed}`)}</>}
           </span>
-          <button type="button" onClick={onToggle} aria-expanded={open} aria-label={open ? t("收起", "Close") : t("展开", "Open")}
+          <button type="button" onClick={onToggle} aria-expanded={open} aria-label={open ? t(`收起详情：${jobName(t, i)}`, `Hide details: ${jobName(t, i)}`) : t(`展开详情：${jobName(t, i)}`, `Show details: ${jobName(t, i)}`)}
             className="hidden rounded px-1.5 text-slate-500 hover:bg-slate-100 sm:inline-block">{open ? "▾" : "▸"}</button>
         </div>
       </div>
@@ -305,6 +312,11 @@ function Details({ locale, item: i, today, tz, focusDate, onFocused, onUnapply, 
             {lines.map((l) => (
               <li key={l.id} data-record-line={l.id}>
                 <span className={l.undone ? "text-slate-400 line-through" : ""}>{l.text}</span>
+                {l.unapply && !asking && (
+                  <button type="button" data-record-unapply onClick={() => setAsking(true)}
+                    aria-label={t(`撤销：其实没投，撤回 ${jobName(t, i)}`, `Undo: I didn't apply to ${jobName(t, i)}`)}
+                    className="ml-2 text-blue-700 underline">{t("撤销", "Undo")}</button>
+                )}
                 {l.undo && (
                   <button type="button" disabled={busy} data-record-undo
                     onClick={async () => { setBusy(true); await onUndo(history?.find((h) => h.id === l.id)?.source === "ai_email"); setBusy(false); setReload((n) => n + 1); }}
