@@ -443,6 +443,58 @@ test("codes in brackets: places stay, notes are dropped, foreign codes are not s
   assert.deepEqual(parsePlaces("Constructor, CA").cities, ["Constructor, CA"], "a City, ST is any city in a state, however odd the name");
 });
 
+test("a note after a place changes nothing: every city of the table with (HQ), (ABC), (SEA), - HQ; short forms in brackets; country codes", () => {
+  const table = JSON.parse(fs.readFileSync(path.join(ROOT, "shared", "us-cities.json"), "utf8")).cities;
+  // known, older problems (an English word inside the name): not part of this property
+  const KNOWN = new Set(["Satellite Beach", "Town and Country"]);
+  const bad = [];
+  for (const [name, st] of table) {
+    if (KNOWN.has(name)) continue;
+    for (const base of [`${name}, ${st}`, name]) {
+      const want = JSON.stringify(parsePlaces(base));
+      for (const tail of [" (HQ)", " (ABC)", " (SEA)", " - HQ"]) {
+        const got = JSON.stringify(parsePlaces(base + tail));
+        if (got !== want) bad.push(`${base + tail}: ${got} vs ${want}`);
+      }
+    }
+  }
+  assert.deepEqual(bad.slice(0, 10), [], `${bad.length} differ`);
+  // a state's code, then a bracket: no effect
+  for (const code of Object.keys(STATE_NAMES)) {
+    for (const tail of [" (HQ)", " (SEA)", " (ABC)"]) {
+      assert.deepEqual(parsePlaces(`Somewhere, ${code}${tail}`), parsePlaces(`Somewhere, ${code}`), `${code}${tail}`);
+      assert.deepEqual(parsePlaces(`Austin, TX; ${code}${tail}`), parsePlaces(`Austin, TX; ${code}`), `; ${code}${tail}`);
+    }
+  }
+  assert.deepEqual(parsePlaces("Salem, OR (HQ)").cities, ["Salem, OR"]);
+  assert.deepEqual(parsePlaces("Dallas, OR (HQ)").cities, ["Dallas, OR"]);
+  // a short form of a city in brackets after Remote, Hybrid or Office is a place of its own
+  const aliases = JSON.parse(fs.readFileSync(path.join(ROOT, "shared", "place-aliases.json"), "utf8"));
+  let n = 0;
+  for (const [k, target] of Object.entries(aliases)) {
+    if (!/^[a-z]{2,4}$/.test(k)) continue;
+    for (const w of ["Remote", "Hybrid", "Office"]) {
+      n++;
+      assert.ok(parsePlaces(`${w} (${k.toUpperCase()})`).cities.includes(target), `${w} (${k.toUpperCase()})`);
+      assert.ok(placeText(J(`${w} (${k.toUpperCase()})`), "en", { full: true }).includes(target), `shown: ${w} (${k.toUpperCase()})`);
+    }
+  }
+  assert.ok(n >= 12);
+  // country codes in brackets: the limit is shown, not dropped; a US city wins over an airport-like code
+  const full = (raw, extra = {}) => placeText(J(raw, extra), "en", { full: true });
+  assert.equal(full("Remote (UAE)", { workplace: "remote" }), "UAE · Remote");
+  assert.equal(full("Remote (EU)", { workplace: "remote" }), "EU · Remote");
+  assert.equal(full("Vienna (AUT)"), "Vienna, AUT");
+  assert.equal(full("Moscow (RUS)"), "Moscow, RUS");
+  assert.equal(full("Remote (RU)", { workplace: "remote" }), "RU · Remote");
+  assert.equal(full("London (ENG)"), "London, ENG");
+  assert.equal(full("Glasgow (SCT)"), "Glasgow, SCT");
+  assert.equal(full("Cardiff (WLS)"), "Cardiff, WLS");
+  assert.deepEqual(parsePlaces("Philadelphia (PHL)").cities, ["Philadelphia, PA"], "a US city beats a code that is also a country's");
+  assert.deepEqual(parsePlaces("Vienna (AUT)").cities, []);
+  assert.deepEqual(parsePlaces("Remote (UAE)").states, []);
+});
+
 test("the all-levels number is the number of the same search at every level", async () => {
   const add2 = (n, loc, title, extra = {}) => add({ ...job(900 + n, loc, extra), job_key: `v:${n}`, title });
   await add2(1, "Reno, NV", "Senior Director, Finance", { states: ["NV"] });

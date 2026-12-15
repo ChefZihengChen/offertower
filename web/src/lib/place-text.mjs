@@ -110,13 +110,28 @@ export const ABROAD = /\b(canada|canadian|uk|u\.k\.|united kingdom|england|scotl
  */
 /** Is the text a place outside the US? ("New England" and "New Mexico" are not.) */
 export const abroad = (t) => ABROAD.test(String(t).replace(/\bnew (england|mexico)\b/gi, " "));
-const COUNTRY_CODE = /^(CAN|GBR|DEU|IND|MEX|BRA|AUS|FRA|IRL|NLD|POL|ESP|ITA|CHN|JPN)$/;
+// ISO 3166 codes of countries, without the US and its territories. The two-letter codes that are also US state codes (DE, IN, CA,
+// AL...) are left out of the sets: those are read by the "well-known foreign city" rule (FOREIGN_CITY_CODE) instead.
+const ISO3 = new Set(("AFG ALB DZA AND AGO AIA ATA ATG ARG ARM ABW AUS AUT AZE BHS BHR BGD BRB BLR BEL BLZ BEN BMU BTN BOL BIH BWA BVT BRA IOT BRN BGR BFA BDI KHM CMR CAN "
+  + "CPV CYM CAF TCD CHL CHN CXR CCK COL COM COG COD COK CRI CIV HRV CUB CYP CZE DNK DJI DMA DOM ECU EGY SLV GNQ ERI EST ETH FLK FRO FJI FIN FRA GUF PYF GAB GMB GEO DEU GHA GIB "
+  + "GRC GRL GRD GLP GTM GGY GIN GNB GUY HTI HND HKG HUN ISL IND IDN IRN IRQ IRL IMN ISR ITA JAM JPN JEY JOR KAZ KEN KIR PRK KOR KWT KGZ LAO LVA LBN LSO LBR LBY LIE LTU LUX MAC "
+  + "MDG MWI MYS MDV MLI MLT MHL MTQ MRT MUS MYT MEX FSM MDA MCO MNG MNE MSR MAR MOZ MMR NAM NRU NPL NLD NCL NZL NIC NER NGA NIU NFK NOR OMN PAK PLW PSE PAN PNG PRY PER PHL PCN "
+  + "POL PRT QAT REU ROU RUS RWA SHN KNA LCA SPM VCT WSM SMR STP SAU SEN SRB SYC SLE SGP SVK SVN SLB SOM ZAF SGS SSD ESP LKA SDN SUR SJM SWZ SWE CHE SYR TWN TJK TZA THA TLS TGO "
+  + "TKL TON TTO TUN TUR TKM TCA TUV UGA UKR ARE GBR URY UZB VUT VEN VNM VGB WLF ESH YEM ZMB ZWE UAE ENG SCT WLS NIR").split(" "));
+const ISO2 = new Set(("AD AE AF AG AI AM AO AQ AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CC CD CF CG CH CI CK CL CM CN CR CU CV CW CX CY CZ DJ DK DM DO "
+  + "DZ EC EE EG EH ER ES ET EU FI FJ FK FM FO FR GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GW GY HK HM HN HR HT HU IE IM IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KZ "
+  + "LB LC LI LK LR LS LT LU LV LY MC MF MG MH MK ML MM MQ MR MU MV MW MX MY MZ NA NF NG NI NL NO NP NR NU NZ OM PE PF PG PH PK PL PM PN PS PT PW PY QA RE RO RS RU RW SA SB SE SG SH "
+  + "SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TD TF TG TH TJ TK TL TM TO TR TT TV TW TZ UA UG UY UZ VC VE VG VN VU WF WS XK YE YT ZA ZM ZW UK ON BC QC AB NS MB").split(" "));
+// a code standing alone ("Remote CAN", "Remote (EU)"): the three-letter ones, UK, EU
+const COUNTRY_CODE = { test: (t) => ISO3.has(t) || ["UK", "EU", "RU", "GB", "AE", "JP", "CN", "FR", "MX", "BR", "AU", "NZ", "SG"].includes(t) };
+// the codes read as a country in front of any city: well known and rarely anything else
+const CORE_CODES = new Set(["UK", "GB", "GBR", "CAN", "DEU", "IND", "MEX", "BRA", "AUS", "FRA", "IRL", "NLD", "POL", "ESP", "ITA", "CHN", "JPN", "RU", "RUS", "AUT", "UAE", "AE", "EU",
+  "ENG", "SCT", "WLS", "NIR", "FR", "ES", "IT", "NL", "PL", "IE", "BR", "MX", "AU", "JP", "CN", "CH", "SE", "NO", "DK", "FI", "PT", "BE", "AT", "NZ", "SG", "ON", "BC", "QC", "AB", "NS", "MB", "SK"]);
 // a three-letter country code standing alone ("Remote CAN") is shown as the country's name
 const COUNTRY_NAME = { CAN: "Canada", GBR: "United Kingdom", DEU: "Germany", IND: "India", MEX: "Mexico", BRA: "Brazil", AUS: "Australia", FRA: "France",
   IRL: "Ireland", NLD: "Netherlands", POL: "Poland", ESP: "Spain", ITA: "Italy", CHN: "China", JPN: "Japan" };
-// country and province codes that mean "outside the US" in brackets after a city: "Toronto (CAN)", "London (GBR)", "Hamilton (ON)"
-const COUNTRY_PAREN = new Set(["UK", "GB", "GBR", "CAN", "DEU", "IND", "MEX", "BRA", "AUS", "FRA", "IRL", "NLD", "POL", "ESP", "ITA", "CHN", "JPN", "FR", "ES", "IT", "NL", "PL",
-  "IE", "BR", "MX", "AU", "JP", "CN", "CH", "SE", "NO", "DK", "FI", "PT", "BE", "AT", "NZ", "SG", "AE", "ON", "BC", "QC", "AB", "NS", "MB", "SK"]);
+// every other country code in brackets after a city ("Hamilton (NZL)"): foreign unless a US city stands there ("Philadelphia (PHL)")
+const COUNTRY_PAREN = new Set([...ISO3, ...ISO2]);
 const nice = (s) => (Object.hasOwn(COUNTRY_NAME, s) ? COUNTRY_NAME[s] : s);
 /** A unit that is surely outside the US: a foreign city or country in the text (`extra(text)`: more foreign names the server knows). */
 export const isForeignUnit = (u, extra = () => false) =>
@@ -127,14 +142,24 @@ export function splitUnits(raw, { foreignTail = () => false, usCity = () => fals
   // "Newark (NJ)" is Newark, NJ
   // "Cambridge (UK)" is "Cambridge, UK": a state's code or a country's or province's, in capitals, after the name.
   // Any other code in capitals is a note, not a place: "Seattle (SEA)", "Chicago (ORD)", "Boston (MIT)".
-  const base = cleanLocation(raw).replace(/\s*\(\s*([A-Za-z]{2,3})\s*\)/g, (m, c) => {
+  // A short form of a city ("Remote (NYC)", "Hybrid (SF)") is a place of its own. A code that only some country uses
+  // ("Philadelphia (PHL)") is a note when a US city stands in front of it; a note is a separator, not a word.
+  const base0 = cleanLocation(raw);
+  const base = base0.replace(/\s*\(\s*([A-Za-z]{2,3})\s*\)/g, (m, c, off) => {
     if (c !== c.toUpperCase()) return `; ${c};`;
-    return stateCode(c) || COUNTRY_PAREN.has(c) ? `, ${c}` : " ";
+    const before = base0.slice(0, off).split(/[;/]|\s[-–—]\s|:/).pop().trim();   // what the bracket follows, with its comma part
+    const alone = !before.replace(MODIFIERS, " ").trim();                          // only "Remote" / "Office" / "Hybrid" in front
+    if (alone && ALIAS.has(normKey(c))) return `; ${c};`;
+    if (stateCode(c) || CORE_CODES.has(c)) return `, ${c}`;
+    if (ALIAS.has(normKey(c))) return `; ${c};`;
+    if (COUNTRY_PAREN.has(c) && !before.includes(",") && !usCity(before.replace(MODIFIERS, " ").trim())) return `, ${c}`;
+    return ";";
   })
     .replace(/\(([^)]*)\)/g, "; $1 ;");
   const out = [];
   const placeLike = (u) => u.kind !== "noise" && (u.kind !== "text" || !!u.alias || isForeignUnit(u) || usCity(u.text));
-  for (const seg of base.split(/[;\n/]|\s+&\s+|\s+and\s+|\s+or\s+/i)) {
+  // "or" splits two places, but "OR" in capitals is Oregon ("Salem, OR - HQ")
+  for (const seg of base.split(/[;\n/]|\s+&\s+|\s+(?:and|And)\s+|\s+(?:or|Or)\s+/)) {
     const parts = seg.split(/\s+[-–—]\s+|:/);
     const perPart = parts.map((part) => ({ part, units: [] }));
     for (const { part, units } of perPart) {
