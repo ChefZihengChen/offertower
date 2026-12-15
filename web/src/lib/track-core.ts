@@ -58,6 +58,13 @@ export function isRegress(from: Stage, to: Stage) {
 }
 
 const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/;
+const URL_LIKE = /https?:\/\/|www\.|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|co|edu|gov|ai|app|dev|me|us|ca|cn|uk|info|biz|xyz|jobs|careers)\b/i;
+/** A phone number: 7 or more digits in a run (spaces, dashes, dots and brackets allowed). Dates are taken out first. */
+export function hasPhone(t: string) {
+  const s = t.replace(/\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b/g, " ").replace(/\b\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\b/g, " ");
+  for (const m of s.matchAll(/\+?\(?\d[\d\s().-]{5,}\d/g)) if (m[0].replace(/\D/g, "").length >= 7) return true;
+  return false;
+}
 const tidyText = (s: string) => s.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
 
 export type Problem = { index: number; where: string; problem: string; zh: string };
@@ -146,7 +153,7 @@ export function trackWith({ q, one }: Db) {
         (select count(*)::int from card_updates u left join cards c on c.id = u.card_id
           where u.user_id = $1 and u.status = 'proposed'
             and ((u.card_id is not null and c.applied_at is not null and u.to_stage <> coalesce(c.stage, 'applied'))
-              or (u.card_id is null and exists (select 1 from cards x where x.id = any(u.candidates) and x.user_id = u.user_id and x.applied_at is not null)))) +
+              or (u.card_id is null and exists (select 1 from cards x where x.id = any(u.candidates) and x.user_id = u.user_id and x.applied_at is not null and coalesce(x.stage, 'applied') <> 'dropped')))) +
         (select count(*)::int from cards c where c.user_id = $1 and c.applied_at is not null and c.stage in ('assessment', 'interview', 'offer')
             and c.due_on is not null and c.due_on <= ${today} + ${DUE_SOON_DAYS}) as n`;
     try {
@@ -169,7 +176,8 @@ export function trackWith({ q, one }: Db) {
     const prev = await mine(userId, cardId);
     if (!prev) return null;
     if (prev.stage === to) return { changed: false, id: null as number | null };
-    await q("update cards set stage = $3, stage_at = now(), snooze_until = null, due_on = coalesce($4::date, due_on) where id = $1 and user_id = $2", [cardId, userId, to, o.dueOn ?? null]);
+    // the next step belongs to the old stage; a date stays only when the new stage brings its own
+    await q("update cards set stage = $3, stage_at = now(), snooze_until = null, next_step = null, due_on = $4::date where id = $1 and user_id = $2", [cardId, userId, to, o.dueOn ?? null]);
     const row = await one<{ id: number }>(
       `insert into card_updates (card_id, user_id, from_stage, from_stage_at, to_stage, source, status, summary, due_on, decided_at)
        values ($1, $2, $3, $4, $5, $6, 'confirmed', $7, $8, now()) returning id::int`,
@@ -190,10 +198,10 @@ export function trackWith({ q, one }: Db) {
     return { changed: true };
   }
 
-  /** "I did not apply after all": the job goes back to the to-apply list and is not asked about again until the next click on "apply". */
+  /** "I did not apply after all": the job goes back to the to-apply list (the click on "apply" is forgotten too, so it no longer says "opened the apply page"). */
   async function unapply(userId: string, cardId: number) {
     const r = await one<{ id: number }>(
-      `update cards set applied_at = null, stage = null, stage_at = null, due_on = null, snooze_until = null, ask_dismissed_at = now()
+      `update cards set applied_at = null, apply_clicked = null, stage = null, stage_at = null, due_on = null, snooze_until = null, ask_dismissed_at = now()
         where id = $1 and user_id = $2 and applied_at is not null returning id::int`, [cardId, userId]);
     if (!r) return false;
     await q("update card_updates set status = 'dismissed', decided_at = now() where card_id = $1 and status = 'proposed'", [cardId]);
@@ -268,7 +276,7 @@ export function trackWith({ q, one }: Db) {
     if (!prev) return { ok: false, code: "not_found" };
     if (!u.card_id && prev.stage === "dropped") return { ok: false, code: "pick_card" };
     if (prev.stage !== u.to_stage)
-      await q("update cards set stage = $3, stage_at = now(), snooze_until = null, due_on = coalesce($4::date, due_on) where id = $1 and user_id = $2", [target, userId, u.to_stage, u.due_on]);
+      await q("update cards set stage = $3, stage_at = now(), snooze_until = null, next_step = null, due_on = $4::date where id = $1 and user_id = $2", [target, userId, u.to_stage, u.due_on]);
     await q("update card_updates set status = 'confirmed', card_id = $2, from_stage = $3, from_stage_at = $4::timestamptz, decided_at = now() where id = $1",
       [updateId, target, prev.stage, prev.stage_at]);
     return { ok: true, changed: prev.stage !== u.to_stage, card: target };
@@ -332,6 +340,25 @@ export function trackWith({ q, one }: Db) {
     return rows.map((r) => ({ ...r, company: clean(r.company), ats: r.ats ?? "other" }));
   }
 
+  /** `applied list` also gives "opened_not_applied": jobs the user wanted and opened the apply page of (the date is the day, in the user's
+   *  time zone) but did not mark applied. The AI asks about them once; a "yes" goes in as track submit { card, to_stage: "applied", source: "ai_chat" }. */
+  async function openedNotApplied(userId: string, { tz }: Clock) {
+    const rows = await q<{ card: number; company: string; title: string; opened_on: string }>(
+      `select c.id::int as card, coalesce(j.company, c.custom->>'company', '') as company, coalesce(j.title, c.custom->>'title', '') as title,
+              (c.apply_clicked at time zone $2)::date::text as opened_on
+         ${FROM} where c.user_id = $1 and c.decision = 'want' and c.applied_at is null and c.apply_clicked is not null and c.ask_dismissed_at is null
+        order by c.apply_clicked desc, c.id desc`, [userId, tz]);
+    return rows.map((r) => ({ ...r, company: clean(r.company) }));
+  }
+
+  /** Jobs applied to today in the user's time zone (the daily limit's "applied" count). A "yes" to the daily question is dated the day
+   *  the apply page was opened, so it does not count today; the extension and the "submitted" tick date it now. */
+  async function appliedToday(userId: string, { tz }: Clock) {
+    return (await one<{ n: number }>(
+      `select count(*)::int as n from cards c where c.user_id = $1 and card_counts(c.decision, c.prep, c.prep_error) and c.applied_at is not null
+          and (c.applied_at at time zone $2)::date = (now() at time zone $2)::date`, [userId, tz]))?.n ?? 0;
+  }
+
   /** `node oj.mjs track submit`: check every item first; one bad item refuses all (nothing is kept). Email suggestions wait for the
    *  user (proposed); what the user said in the chat is recorded at once (confirmed) and can be undone on the page. */
   async function submit(userId: string, raw: unknown, { today }: Clock) {
@@ -347,6 +374,9 @@ export function trackWith({ q, one }: Db) {
     }
     const found = await q<{ id: number; stage: Stage }>("select id::int, coalesce(stage, 'applied') as stage from cards where user_id = $1 and applied_at is not null and id = any($2::bigint[])", [userId, [...ids]]);
     const owned = new Set(found.map((r) => r.id));
+    // jobs not marked applied yet that the user wanted or opened the apply page of: "I applied" said in the chat is allowed for these
+    const openable = new Set((await q<{ id: number }>(
+      "select id::int from cards where user_id = $1 and applied_at is null and (decision = 'want' or apply_clicked is not null) and id = any($2::bigint[])", [userId, [...ids]])).map((r) => r.id));
     // a job the user gave up on ("dropped") is not a candidate for an unsure suggestion
     const open = new Set(found.filter((r) => r.stage !== "dropped").map((r) => r.id));
 
@@ -366,11 +396,15 @@ export function trackWith({ q, one }: Db) {
         const t = tidyText(v);
         if (t.length > max) bad(i, k, `${k} is longer than ${max} characters: keep one sentence.`, `${zhName}超过 ${max} 个字：只写一句结论。`);
         if (EMAIL.test(t)) bad(i, k, `${k} contains an email address: write only the conclusion (no sender, no email text).`, `${zhName}里有邮箱地址：只写结论，不要写发件人或邮件原文。`);
+        if (URL_LIKE.test(t)) bad(i, k, `${k} contains a link: write only the conclusion, no links.`, `${zhName}里有网址：一句话里不要放链接和电话，只写结论。`);
+        if (hasPhone(t)) bad(i, k, `${k} contains a phone number: write only the conclusion, no phone numbers.`, `${zhName}里有电话号码：一句话里不要放链接和电话，只写结论。`);
         return t;
       };
       const summary = text("summary", MAX.summary, "summary");
       const subject = text("email_subject", MAX.subject, "email_subject");
       if (o.source === "ai_email" && !summary) bad(i, "summary", "An email suggestion needs a summary: one sentence on what the email says.", "邮件建议必须写 summary：一句话说邮件讲了什么。");
+      if (o.source === "ai_email" && !subject) bad(i, "email_subject", "An email suggestion needs email_subject: the subject line of the email.", "邮件建议必须写 email_subject：邮件的标题。");
+      if (o.source === "ai_email" && (o.email_date === undefined || o.email_date === null)) bad(i, "email_date", "An email suggestion needs email_date: the day the email was sent.", "邮件建议必须写 email_date：邮件发出的日期。");
       for (const k of ["email_date", "due_on"] as const) {
         const v = o[k];
         if (v === undefined || v === null) continue;
@@ -386,6 +420,8 @@ export function trackWith({ q, one }: Db) {
         else if (cands.length < 2 || cands.length > 10 || new Set(cands).size !== cands.length) bad(i, "candidates", "candidates: 2 to 10 different job numbers.", "candidates 要 2 到 10 个不同的岗位编号。");
         else if (cands.some((c) => !owned.has(c as number))) bad(i, "candidates", "A candidate is not a job you applied to (see applied list).", "有候选岗位不是投过的岗位（看 applied list）。");
         else if (cands.some((c) => !open.has(c as number))) bad(i, "candidates", "A candidate is a job the user dropped (stage dropped): leave it out.", "有候选岗位用户已经「不跟了」（dropped）：不要列进来。");
+      } else if (o.source === "ai_chat" && to === "applied" && Number.isSafeInteger(card) && openable.has(card as number)) {
+        // fine: see "opened_not_applied" in applied list
       } else if (!Number.isSafeInteger(card) || !owned.has(card as number)) bad(i, "card", "card must be the number of a job the user applied to (node oj.mjs applied list).", "card 要是用户投过的岗位的编号（node oj.mjs applied list）。");
       if (problems.length === before)
         good.push({ i, v: { card: cands.length ? null : (card as number), to: to as Stage, source: o.source as Ok["source"], summary: summary ?? "", subject, date: (o.email_date as string) ?? null, due: (o.due_on as string) ?? null, cands: cands as number[] } });
@@ -397,6 +433,11 @@ export function trackWith({ q, one }: Db) {
     for (const { i, v } of good) {
       if (v.card !== null) {
         const cur = await mine(userId, v.card);
+        if (!cur && v.source === "ai_chat" && v.to === "applied") {   // the user said in the chat they applied: dated the day the apply page was opened
+          const r = await markApplied(userId, v.card, "ai_chat", true);
+          if (r?.changed) recorded++; else skipped.push({ index: i, reason: "same_stage" });
+          continue;
+        }
         if (cur?.stage === v.to) { skipped.push({ index: i, reason: "same_stage" }); continue; }
       }
       if (v.source === "ai_chat") {
@@ -418,5 +459,5 @@ export function trackWith({ q, one }: Db) {
   }
 
   return { appliedList, countsOf, proposals, navCount, history, setStage, markApplied, unapply, editCard, snooze, undoUpdate, undoLast, confirmUpdate, dismissUpdate,
-    askToday, askClose, askAnswer, askNone, askUndoNo, appliedForAi, submit };
+    askToday, askClose, askAnswer, askNone, askUndoNo, appliedForAi, openedNotApplied, appliedToday, submit };
 }

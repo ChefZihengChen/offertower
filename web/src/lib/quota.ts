@@ -1,5 +1,6 @@
 import "server-only";
 import { one } from "./db";
+import { clockOf, track } from "./track";
 import type { Quota } from "./types";
 
 // How many applications the user can prepare a day: 10 by default (profiles.daily_limit overrides it; the test tools
@@ -12,10 +13,8 @@ export const DAILY_LIMIT = 10;
 
 export async function quotaOf(userId: string): Promise<Quota> {
   // the database session counts days in this computer's time zone (lib/db.ts), so ::date is the local day
-  const r = await one<{ used: number; lim: number | null; applied: number; queued: number; day: string }>(
+  const r = await one<{ used: number; lim: number | null; queued: number; day: string }>(
     `select p.daily_limit as lim, current_date::text as day,
-            (select count(*)::int from cards c where c.user_id = p.user_id and card_counts(c.decision, c.prep, c.prep_error)
-                and c.applied_at is not null and c.applied_at::date = current_date) as applied,
             (select count(*)::int from cards c where c.user_id = p.user_id and card_counts(c.decision, c.prep, c.prep_error)
                 and c.applied_at is null) as queued,
             (select count(*)::int from cards c
@@ -24,7 +23,7 @@ export async function quotaOf(userId: string): Promise<Quota> {
        from profiles p where p.user_id = $1`, [userId]);
   const used = r?.used ?? 0;
   const limit = r?.lim ?? DAILY_LIMIT;
-  return { limit, used, left: Math.max(0, limit - used), applied: r?.applied ?? 0, queued: r?.queued ?? 0,
+  return { limit, used, left: Math.max(0, limit - used), applied: await track.appliedToday(userId, await clockOf(userId)), queued: r?.queued ?? 0,
     // what a browser keeps "don't ask again today" under: this user (one per data folder) and this local day
     scope: userId, day: r?.day ?? "" };
 }

@@ -154,7 +154,7 @@ test("an unsure suggestion lists the candidates and needs the user to pick one o
   await K.markApplied(U, c.j2, "user");
   await K.markApplied(U, c.j3, "user");
   await K.markApplied(U, c.j4, "user");
-  const r = await K.submit(U, [{ candidates: [c.j2, c.j3], to_stage: "assessment", source: "ai_email", summary: "An online assessment from Quillstone.", email_date: day(-2) }], clock());
+  const r = await K.submit(U, [{ candidates: [c.j2, c.j3], to_stage: "assessment", source: "ai_email", summary: "An online assessment from Quillstone.", email_subject: "Assessment", email_date: day(-2) }], clock());
   assert.equal(r.proposed, 1);
   const p = (await K.proposals(U))[0];
   assert.equal(p.card, null);
@@ -170,7 +170,7 @@ test("a job the user dropped is never a candidate of an unsure suggestion", asyn
   const c = await reset();
   for (const id of [c.j2, c.j3, c.j4]) await K.markApplied(U, id, "user");
   await K.setStage(U, c.j3, "dropped");
-  const item = (cands) => ({ candidates: cands, to_stage: "assessment", source: "ai_email", summary: "An online assessment.", email_date: day(-1) });
+  const item = (cands) => ({ candidates: cands, to_stage: "assessment", source: "ai_email", summary: "An online assessment.", email_subject: "Assessment", email_date: day(-1) });
   const r = await K.submit(U, [item([c.j2, c.j3])], clock());
   assert.deepEqual([r.ok, r.problems[0].where], [false, "candidates"]);
   assert.equal((await K.submit(U, [item([c.j2, c.j4])], clock())).proposed, 1);
@@ -308,4 +308,111 @@ test("the navigation number is one query and counts confirmations and close date
   await K.editCard(U, c.j1, { due_on: day(8) });
   assert.equal(await K.navCount(U), 0);
   assert.equal(await K.navCount(OTHER), 0);
+});
+
+test("DEC-007: no links, phone numbers or addresses in a hand-in; an email suggestion needs its subject and date", async () => {
+  const c = await reset();
+  await K.markApplied(U, c.j1, "user");
+  const bads = [
+    [{ summary: "Apply at https://example.com/x" }, "summary"],
+    [{ summary: "See www.example.com" }, "summary"],
+    [{ summary: "Details on careers.example.com/job/12" }, "summary"],
+    [{ summary: "Call 415-555-0123 to book" }, "summary"],
+    [{ summary: "Call (415) 555 0123 to book" }, "summary"],
+    [{ summary: "Call +1 415 555 0123" }, "summary"],
+    [{ email_subject: "Visit https://example.com" }, "email_subject"],
+    [{ email_subject: "Call 4155550123" }, "email_subject"],
+    [{ email_subject: undefined }, "email_subject"],
+    [{ email_date: undefined }, "email_date"],
+  ];
+  for (const [patch, where] of bads) {
+    const r = await K.submit(U, [good(c.j1, patch)], clock());
+    assert.equal(r.ok, false, JSON.stringify(patch));
+    assert.equal(r.problems[0].where, where, JSON.stringify(patch));
+    assert.ok(r.problems[0].zh && r.problems[0].problem);
+  }
+  assert.match((await K.submit(U, [good(c.j1, { summary: "Go to https://example.com" })], clock())).problems[0].zh, /不要放链接和电话/);
+  // dates, times, money and ordinary words are fine
+  const fine = await K.submit(U, [good(c.j1, { summary: "Phone screen on 2026-12-20 at 10:00, pay $120,000, Node.js and Ph.D. welcome, e.g. Python." })], clock());
+  assert.equal(fine.ok, true);
+});
+
+test("a state change clears the old next step; a date stays only if the new state brings one", async () => {
+  const c = await reset();
+  await K.markApplied(U, c.j1, "user");
+  await K.editCard(U, c.j1, { next_step: "Send the portfolio", due_on: day(5) });
+  await K.setStage(U, c.j1, "assessment");
+  assert.deepEqual(await db.one("select next_step, due_on::text from cards where id = $1", [c.j1]), { next_step: null, due_on: null });
+  await K.editCard(U, c.j1, { next_step: "Practice SQL" });
+  await K.setStage(U, c.j1, "interview", { dueOn: day(3) });
+  assert.deepEqual(await db.one("select next_step, due_on::text from cards where id = $1", [c.j1]), { next_step: null, due_on: day(3) });
+  // the same through "yes" on a suggestion
+  await K.editCard(U, c.j1, { next_step: "Prepare questions" });
+  await K.submit(U, [good(c.j1, { to_stage: "offer" })], clock());
+  const [p] = await K.proposals(U);
+  await K.confirmUpdate(U, p.id);
+  assert.deepEqual(await db.one("select next_step, due_on::text from cards where id = $1", [c.j1]), { next_step: null, due_on: null });
+});
+
+test("the AI can say a job was applied to when the user opened its apply page; not for a job the user never opened or wanted", async () => {
+  const c = await reset();
+  await pg.query("update cards set apply_clicked = now() - interval '2 days' where id in ($1, $2)", [c.j1, c.j2]);
+  await pg.query("update cards set decision = 'skip' where id = $1", [c.j2]);
+  await pg.query("update cards set decision = 'pending' where id = $1", [c.j3]);
+  const ctx = { today: day(0), tz: "UTC" };
+  const list = await K.openedNotApplied(U, ctx);
+  assert.deepEqual(list.map((x) => Object.keys(x).sort()), [["card", "company", "opened_on", "title"], ]);
+  assert.deepEqual([list[0].card, list[0].opened_on], [c.j1, day(-2)]);
+  // j3 (pending, never opened) is refused; j2 (skipped) is not in the list
+  assert.equal((await K.submit(U, [{ card: c.j3, to_stage: "applied", source: "ai_chat" }], ctx)).ok, false);
+  assert.equal((await K.submit(U, [{ card: 999999, to_stage: "applied", source: "ai_chat" }], ctx)).ok, false);
+  assert.equal((await K.submit(U, [{ card: c.j1, to_stage: "applied", source: "ai_email", summary: "x", email_subject: "x", email_date: day(-1) }], ctx)).ok, false, "an email cannot do it");
+  const r = await K.submit(U, [{ card: c.j1, to_stage: "applied", source: "ai_chat", summary: "The user said they applied." }], ctx);
+  assert.deepEqual([r.ok, r.recorded], [true, 1]);
+  assert.deepEqual(await db.one("select (applied_at = apply_clicked) as same, stage from cards where id = $1", [c.j1]), { same: true, stage: "applied" });
+  assert.deepEqual((await K.history(U, c.j1)).map((h) => h.source), ["ai_chat"]);
+  assert.equal((await K.openedNotApplied(U, ctx)).length, 0);
+  // saying it twice is "same stage", not a second record
+  const again = await K.submit(U, [{ card: c.j1, to_stage: "applied", source: "ai_chat" }], ctx);
+  assert.deepEqual([again.recorded, again.skipped.map((s) => s.reason)], [0, ["same_stage"]]);
+});
+
+test("today's applied count is by the user's day: a 'yes' to the daily question is dated earlier and does not add to today", async () => {
+  const c = await reset();
+  await pg.query("update cards set decision = 'want', prep = 'ready' where user_id = $1", [U]);
+  await pg.query("update cards set apply_clicked = now() - interval '1 day' where id = $1", [c.j1]);
+  const ny = { today: day(0), tz: TZ };
+  const before = await K.appliedToday(U, ny);
+  await K.askAnswer(U, c.j1, true);
+  assert.equal(await K.appliedToday(U, ny), before, "dated yesterday: not counted today");
+  await K.markApplied(U, c.j2, "extension");
+  await K.markApplied(U, c.j3, "user");
+  assert.equal(await K.appliedToday(U, ny), before + 2, "the extension and the tick count today");
+  // the day is the user's: a job applied to at 02:00 UTC is "today" in UTC but, in New York, the evening before
+  await pg.query("update cards set applied_at = date_trunc('day', now() at time zone 'UTC') at time zone 'UTC' + interval '2 hours' where id = $1", [c.j4]);
+  const dayOf = async (z) => (await db.one("select (applied_at at time zone $1)::date = (now() at time zone $1)::date as s from cards where id = $2", [z, c.j4])).s;
+  const others = await K.appliedToday(U, { today: day(0), tz: "Pacific/Kiritimati" });   // far from both: only used to see the count moves with the zone
+  assert.ok(others >= 0);
+  const withJ4 = (z) => K.appliedToday(U, { today: day(0), tz: z });
+  await pg.query("update cards set decision = 'skip' where id = $1", [c.j4]);   // take j4 out to get the base
+  const baseNy = await withJ4(TZ), baseUtc = await withJ4("UTC");
+  await pg.query("update cards set decision = 'want' where id = $1", [c.j4]);
+  assert.equal(await withJ4(TZ) - baseNy, (await dayOf(TZ)) ? 1 : 0);
+  assert.equal(await withJ4("UTC") - baseUtc, (await dayOf("UTC")) ? 1 : 0);
+});
+
+test("unapply also forgets the click on apply; the navigation number ignores unsure suggestions whose candidates are all dropped", async () => {
+  const c = await reset();
+  await pg.query("update cards set apply_clicked = now() - interval '1 day' where id = $1", [c.j1]);
+  await K.markApplied(U, c.j1, "user");
+  assert.equal(await K.unapply(U, c.j1), true);
+  assert.deepEqual(await db.one("select apply_clicked, applied_at from cards where id = $1", [c.j1]), { apply_clicked: null, applied_at: null });
+  await K.markApplied(U, c.j2, "user"); await K.markApplied(U, c.j3, "user");
+  await K.submit(U, [{ candidates: [c.j2, c.j3], to_stage: "interview", source: "ai_email", summary: "An interview invitation.", email_subject: "Interview", email_date: day(-1) }], clock());
+  assert.equal(await K.navCount(U), 1);
+  await K.setStage(U, c.j2, "dropped");
+  assert.equal(await K.navCount(U), 1, "one candidate is still open");
+  await K.setStage(U, c.j3, "dropped");
+  assert.equal(await K.navCount(U), 0);
+  assert.equal((await K.proposals(U)).length, 0);
 });
