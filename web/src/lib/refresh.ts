@@ -5,7 +5,7 @@ import { one } from "./db";
 import { jobsImport } from "./jobs-import";
 import { readState, writeState } from "./refresh-state";
 import {
-  CHECK_EVERY_MS, refreshNote, refreshOnce, shouldRefresh,
+  CHECK_EVERY_MS, refreshNote, refreshOnce, shouldRefresh, swappedCount,
   type RefreshNote,
 } from "./refresh-core.mjs";
 
@@ -17,21 +17,23 @@ const ROOT = path.resolve(process.cwd(), "..");
 // __refreshChecking: a check is under way (deciding, or refreshing). __refreshRunning: the pipeline really was started; only
 // this one shows on the page as "updating". __refreshAgain: someone asked for a check while one was under way.
 const g = globalThis as unknown as {
-  __refreshRunning?: boolean; __refreshChecking?: boolean; __refreshAgain?: boolean; __refreshChecked?: boolean; __refreshTimer?: NodeJS.Timeout;
+  __refreshRunning?: boolean; __refreshChecking?: boolean; __refreshAgain?: "soon" | "any"; __refreshChecked?: boolean; __refreshTimer?: NodeJS.Timeout;
 };
 
 /** What the page and /api/refresh/status show. */
-export async function refreshView(): Promise<{ running: boolean; auto: boolean; lastSuccessAt: number | null; status: string | null; now: number; note: RefreshNote | null }> {
+export async function refreshView(): Promise<{ running: boolean; auto: boolean; lastSuccessAt: number | null; status: string | null; now: number; code: string | null; swapped: number; note: RefreshNote | null }> {
   const s = await readState();
   const running = !!g.__refreshRunning;
   const now = Date.now();
-  return { running, auto: process.env.OJ_AUTO_REFRESH !== "0", lastSuccessAt: s.lastSuccessAt, status: s.status, now, note: refreshNote({ running, lastSuccessAt: s.lastSuccessAt, status: s.status }, now) };
+  return { running, auto: process.env.OJ_AUTO_REFRESH !== "0", lastSuccessAt: s.lastSuccessAt, status: s.status, now, code: s.errorCode, swapped: swappedCount(s, now),
+    note: refreshNote({ running, lastSuccessAt: s.lastSuccessAt, status: s.status, code: s.errorCode }, now) };
 }
 
-async function check() {
+async function check(soon = false) {
   // Claim the slot before any await, so two checks can never both pass the "not running" test.
-  if (g.__refreshChecking) { g.__refreshAgain = true; return; }
+  if (g.__refreshChecking) { if (soon || !g.__refreshAgain) g.__refreshAgain = soon ? "soon" : "any"; return; }
   g.__refreshChecking = true;
+  let ended: string | null = null;
   try {
     const firstCheck = !g.__refreshChecked;
     g.__refreshChecked = true;
@@ -52,13 +54,18 @@ async function check() {
         return { imported: Number(out.body.imported ?? 0), closed: Number(out.body.closed ?? 0) };
       },
     });
+    ended = r.status;
     console.log(`[open-jobhunt] job refresh: ${r.status}${r.code ? ` (${r.code})` : ""}`);
   } catch (e) {
     console.error("[open-jobhunt] job refresh check failed", e);
   } finally {
     g.__refreshRunning = false;
     g.__refreshChecking = false;
-    if (g.__refreshAgain) { g.__refreshAgain = false; setTimeout(() => void check(), 1000).unref(); }
+    // a look asked for during this one runs after it: always when the profile was just made (soon), otherwise only after
+    // a good refresh, never right after offline or failed (that would run the whole pipeline again at once)
+    const again = g.__refreshAgain;
+    g.__refreshAgain = undefined;
+    if (again === "soon" || (again && ended === "ok")) setTimeout(() => void check(), 1000).unref();
   }
 }
 
@@ -66,7 +73,7 @@ async function check() {
  *  refresh should not wait for the next hourly look. */
 export function checkSoon() {
   if (process.env.OJ_AUTO_REFRESH === "0") return;
-  setTimeout(() => void check(), 2_000).unref();
+  setTimeout(() => void check(true), 2_000).unref();
 }
 
 /** Start the hourly look. Called once from instrumentation.ts. */

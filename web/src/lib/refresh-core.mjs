@@ -6,6 +6,8 @@ export const REFRESH_AFTER_MS = 20 * 3600_000;
 export const CHECK_EVERY_MS = 3600_000;
 export const PIPELINE_TIMEOUT_MS = 90 * 60_000;
 export const NO_PYTHON_RETRY_MS = 24 * 3600_000;
+export const SWAP_NOTE_MS = 30 * 60_000;
+const REFUSED = /every board refused the automatic read|拒绝了自动读取/i;
 const TAIL_LINES = 8;
 const TAIL_CHARS = 1200;
 
@@ -64,6 +66,8 @@ export async function runPipeline({ spawn, platform, cwd, env, timeoutMs = PIPEL
     if (isPythonShell(r.text)) return { kind: "no_python", code: "no_python", tail };
     // pipeline exit codes: 1 = no job board could be read (offline), 2 = bad arguments or no boards to read,
     // 3 = another refresh is already running (not a failure)
+    // exit 1 with this text is not "no internet": every board answered, and every one refused the automatic read
+    if (r.code === 1 && REFUSED.test(r.text)) return { kind: "failed", code: "boards_refused", tail };
     if (r.code === 1) return { kind: "offline", code: "offline", tail };
     if (r.code === 3) return { kind: "busy", code: "busy", tail };
     return { kind: "failed", code: r.code == null ? "killed" : `exit_${r.code}`, tail };
@@ -108,7 +112,7 @@ export function ageOf(updatedAt, now) {
 export function refreshNote(s, now) {
   const problem = s.status === "no_python" || s.status === "offline" || s.status === "failed" ? s.status : null;
   if (s.lastSuccessAt == null && !s.running && !problem) return null;
-  return { age: s.lastSuccessAt == null ? null : ageOf(s.lastSuccessAt, now), running: !!s.running, problem };
+  return { age: s.lastSuccessAt == null ? null : ageOf(s.lastSuccessAt, now), running: !!s.running, problem, refused: problem === "failed" && s.code === "boards_refused" };
 }
 
 /** The line, in the interface language. t is the app's t("中文", "English"). */
@@ -128,6 +132,7 @@ export function refreshText(note, t) {
   if (note.running) parts.push(t("正在后台更新…", "updating in the background…"));
   else if (note.problem === "no_python") parts.push(t("没找到 Python，岗位没法自动更新。装好 Python 3 后重启网页，或者跟你的 AI 说“刷新岗位”", "Python was not found, so jobs cannot update by themselves. Install Python 3 and restart the web app, or tell your AI \"refresh jobs\""));
   else if (note.problem === "offline") parts.push(t("上次自动更新没连上网，会再试", "The last automatic update could not reach the internet; it will try again"));
+  else if (note.problem === "failed" && note.refused) parts.push(t("招聘页拒绝了自动读取，稍后会自动再试", "The job boards refused the automatic read; it will try again later"));
   else if (note.problem === "failed") parts.push(t("上次自动更新没成功，会再试", "The last automatic update did not work; it will try again"));
   return parts.join(" · ");
 }
@@ -141,7 +146,15 @@ export function sampleBannerText(s, t) {
   if (!s.auto) return head + ai;
   if (s.status === "no_python") return head + t("没找到 Python，没法自动准备真实岗位。装好 Python 3 后重启网页，或者", "Python was not found, so real jobs cannot be prepared automatically. Install Python 3 and restart the web app, or ") + ai.replace(/^Ask/, "ask");
   if (s.status === "offline") return head + t("上次自动准备没连上网，会再试；你也可以", "The last automatic try could not reach the internet and it will try again; you can also ") + ai.replace(/^Ask/, "ask");
+  if (s.status === "failed" && s.code === "boards_refused") return head + t("招聘页拒绝了自动读取，稍后会自动再试；你也可以", "The job boards refused the automatic read and it will try again later; you can also ") + ai.replace(/^Ask/, "ask");
   if (s.status === "failed") return head + t("上次自动准备没成功，会再试；你也可以", "The last automatic try did not work and it will try again; you can also ") + ai.replace(/^Ask/, "ask");
   if (!s.onboarded) return head + t("建好档案后，会自动在后台准备真实岗位，第一次大约需要 15–20 分钟，好了会自动出现。", "Once your profile is set up, real jobs are prepared in the background by themselves. The first time takes about 15-20 minutes, and they show up on their own.");
   return head + t("正在后台自动准备真实岗位，第一次大约需要 15–20 分钟，好了会自动出现，不用做别的。", "Real jobs are being prepared in the background. The first time takes about 15-20 minutes, and they show up on their own; there is nothing else to do.");
 }
+
+/** How many real cards replaced today's sample cards in the last half hour (0: nothing to say). */
+export function swappedCount(s, now) {
+  return s.swappedAt != null && now - s.swappedAt < SWAP_NOTE_MS && (s.swapped ?? 0) > 0 ? s.swapped : 0;
+}
+
+export const swappedText = (n, t) => t(`真实岗位已准备好：今天的样例岗位已换成 ${n} 个真实岗位`, `Real jobs are ready: today's sample jobs were replaced by ${n} real job${n === 1 ? "" : "s"}`);

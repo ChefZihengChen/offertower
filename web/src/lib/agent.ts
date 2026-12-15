@@ -119,9 +119,13 @@ async function ensureBaseTask(userId: string) {
            on conflict do nothing`, [userId]);
 }
 
+/** A made-up sample job gets no tailor task: the user's AI would spend the user's quota on a resume for a job that does not exist. */
+// OJ_SAMPLE_TASKS=1 (only the end-to-end tests set it, because a fresh test database holds nothing but samples) lifts it.
+const NOT_SAMPLE = process.env.OJ_SAMPLE_TASKS === "1" ? "true" : "not exists (select 1 from jobs sj where sj.job_key = c.job_key and sj.ats = 'sample')";
+
 /** A tailor task for a card the user wants (from the web page's "hand it to your AI"). */
 export async function createTailorTask(userId: string, cardId: number) {
-  const c = await one<{ id: number }>("select id::int from cards where id = $1 and user_id = $2 and decision = 'want'", [cardId, userId]);
+  const c = await one<{ id: number }>(`select id::int from cards c where id = $1 and user_id = $2 and decision = 'want' and ${NOT_SAMPLE}`, [cardId, userId]);
   if (!c) return null;
   await q("insert into tasks (user_id, kind, card_id) values ($1, 'tailor', $2) on conflict do nothing", [userId, cardId]);
   return one<{ id: number }>("select id::int from tasks where user_id = $1 and kind = 'tailor' and card_id = $2 and status = 'open'", [userId, cardId]);
@@ -135,7 +139,7 @@ export async function ensureTailorTask(userId: string, cardId: number, again = f
     if (pk?.mode === "agent") return;
   }
   await q(`insert into tasks (user_id, kind, card_id)
-           select $1::uuid, 'tailor', c.id from cards c where c.id = $2 and c.user_id = $1::uuid and c.decision = 'want' and c.applied_at is null
+           select $1::uuid, 'tailor', c.id from cards c where c.id = $2 and c.user_id = $1::uuid and c.decision = 'want' and c.applied_at is null and ${NOT_SAMPLE}
            on conflict do nothing`, [userId, cardId]);
 }
 
@@ -157,7 +161,7 @@ export async function tasksList(userId: string): Promise<Out> {
     `select t.id::int, t.kind, t.card_id::int, t.status, t.tries, t.created_at,
             coalesce(j.title, c.custom->>'title') as title, coalesce(j.company, c.custom->>'company') as company
        from tasks t left join cards c on c.id = t.card_id left join jobs j on j.job_key = c.job_key
-      where t.user_id = $1 and t.status = 'open' order by c.decided_at asc nulls last, t.id`, [userId]);   // the /apply queue's order (TO_APPLY_ORDER)
+      where t.user_id = $1 and t.status = 'open' and (t.card_id is null or ${NOT_SAMPLE}) order by c.decided_at asc nulls last, t.id`, [userId]);   // the /apply queue's order (TO_APPLY_ORDER)
   return ok({ tasks: rows.map((t) => ({ id: t.id, kind: t.kind, card: t.card_id, tries: t.tries, job: t.card_id ? `${t.title} at ${t.company}` : null,
     get: `node oj.mjs task get ${t.card_id ? `card:${t.card_id}` : t.id}` })) });
 }

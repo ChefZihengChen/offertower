@@ -6,7 +6,7 @@ import { EventEmitter } from "node:events";
 import test from "node:test";
 import { tFor } from "../src/lib/i18n.ts";
 import {
-  ageOf, isPythonShell, NO_PYTHON_RETRY_MS, pythonCandidates, REFRESH_AFTER_MS, refreshNote, refreshOnce, refreshText, runPipeline, sampleBannerText, shouldRefresh, tailOf,
+  ageOf, isPythonShell, NO_PYTHON_RETRY_MS, pythonCandidates, REFRESH_AFTER_MS, refreshNote, refreshOnce, refreshText, runPipeline, sampleBannerText, swappedCount, swappedText, shouldRefresh, tailOf,
 } from "../src/lib/refresh-core.mjs";
 
 const H = 3600_000;
@@ -180,4 +180,26 @@ test("the sample banner: with automatic refresh on it does not send the user to 
   }
   assert.match(sampleBannerText({ ...on, auto: false }, zh), /刷新岗位/);
   assert.match(sampleBannerText({ ...on, auto: false }, en), /refresh jobs/);
+});
+
+test("exit 1 with 'every board refused' is failed (boards_refused), not offline; plain exit 1 stays offline", async () => {
+  for (const out of ["every board refused the automatic read", "全部招聘页都拒绝了自动读取"]) {
+    const r = await run("linux", { python3: { code: 1, out } });
+    assert.deepEqual([r.kind, r.code], ["failed", "boards_refused"]);
+  }
+  assert.equal((await run("linux", { python3: { code: 1, out: "no network" } })).kind, "offline");
+  const note = refreshNote({ running: false, lastSuccessAt: null, status: "failed", code: "boards_refused" }, NOW);
+  assert.match(refreshText(note, tFor("zh")), /拒绝了自动读取/);
+  assert.match(refreshText(note, tFor("en")), /refused/);
+  assert.doesNotMatch(refreshText(refreshNote({ running: false, lastSuccessAt: null, status: "failed", code: "exit_4" }, NOW), tFor("zh")), /拒绝/);
+  assert.match(sampleBannerText({ auto: true, status: "failed", code: "boards_refused", onboarded: true }, tFor("zh")), /拒绝了自动读取/);
+});
+
+test("the 'real jobs are ready' line shows for half an hour after the swap, with the count", () => {
+  assert.equal(swappedCount({ swapped: 6, swappedAt: NOW - 10 * 60_000 }, NOW), 6);
+  assert.equal(swappedCount({ swapped: 6, swappedAt: NOW - 31 * 60_000 }, NOW), 0);
+  assert.equal(swappedCount({ swapped: 0, swappedAt: NOW }, NOW), 0);
+  assert.equal(swappedCount({}, NOW), 0);
+  assert.match(swappedText(6, tFor("zh")), /6 个真实岗位/);
+  assert.match(swappedText(1, tFor("en")), /1 real job\b(?!s)/);
 });

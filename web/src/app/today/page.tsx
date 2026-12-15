@@ -60,8 +60,8 @@ export default async function Today({ searchParams }: PageProps<"/today">) {
         </div>
       ) : (
         <TodayView
-          key={pending.map((c) => c.id).join(",")}
-          refresh={{ auto: refresh.auto, status: refresh.status }}
+          key={`${today?.id ?? 0}:${pending.some((c) => c.job?.ats === "sample")}`}
+          refresh={{ auto: refresh.auto, status: refresh.status, code: refresh.code }}
           locale={locale}
           initial={pending}
           decided={decided}

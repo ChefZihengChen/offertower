@@ -45,11 +45,11 @@ export function SampleTag({ locale, className = "" }: { locale: Locale; classNam
 }
 
 /** auto: the app refreshes the jobs by itself (OJ_AUTO_REFRESH is not 0); status: how the last refresh ended. */
-export function SampleBanner({ locale, auto = false, status = null, onboarded = true }: { locale: Locale; auto?: boolean; status?: string | null; onboarded?: boolean }) {
+export function SampleBanner({ locale, auto = false, status = null, code = null, onboarded = true }: { locale: Locale; auto?: boolean; status?: string | null; code?: string | null; onboarded?: boolean }) {
   const t = tFor(locale);
   return (
     <p data-sample-banner className="mb-4 rounded-lg border border-violet-200 bg-violet-50 p-3 text-sm text-violet-900" role="note">
-      {sampleBannerText({ auto, status, onboarded }, t)}
+      {sampleBannerText({ auto, status, code, onboarded }, t)}
     </p>
   );
 }

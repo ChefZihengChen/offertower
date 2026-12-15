@@ -29,7 +29,7 @@ const matchedOf = (c: CardView) => ((c.score_parts as { matched_skills?: string[
 const insufficientOf = (c: CardView) => !!(c.score_parts as { insufficient?: boolean } | null)?.insufficient;
 
 export function TodayView({ locale, initial, decided: decided0, initialView, local, fedToday, quota: quota0, waiting: waiting0, refresh }: {
-  refresh?: { auto: boolean; status: string | null }; locale: Locale; initial: CardView[]; decided: CardView[]; initialView: View; local: boolean; fedToday: number; quota: Quota; waiting: number;
+  refresh?: { auto: boolean; status: string | null; code?: string | null }; locale: Locale; initial: CardView[]; decided: CardView[]; initialView: View; local: boolean; fedToday: number; quota: Quota; waiting: number;
 }) {
   const t = tFor(locale);
   const router = useRouter();
@@ -145,7 +145,7 @@ export function TodayView({ locale, initial, decided: decided0, initialView, loc
     const h = window.setInterval(() => { if (!document.hidden) void askWaiting(); }, 5000);
     return () => window.clearInterval(h);
   }, [askWaiting]);
-  const hasSample = [...cards, ...decided].some((c) => c.job?.ats === "sample");
+  const hasSample = cards.some((c) => c.job?.ats === "sample");
   const sheet = reasonFor && (
     <ReasonSheet key={reasonFor.card.id} locale={locale} card={reasonFor.card} view={view} onClose={closeReasons} onUndo={() => undo(reasonFor.card)}
       onSaved={(id, reasons) => setDecided((d) => d.map((x) => (x.id === id ? { ...x, skip_reasons: reasons } : x)))} />
@@ -186,7 +186,7 @@ export function TodayView({ locale, initial, decided: decided0, initialView, loc
       </div>
 
       <GoalNote locale={locale} quota={quota} className="mb-3" />
-      {hasSample && <SampleBanner locale={locale} auto={!!refresh?.auto} status={refresh?.status ?? null} />}
+      {hasSample && <SampleBanner locale={locale} auto={!!refresh?.auto} status={refresh?.status ?? null} code={refresh?.code ?? null} />}
       {settling === 0 && waiting > 0 && <div className="mb-4"><TailorAll locale={locale} count={waiting} today /></div>}
       {dialog}
 
@@ -209,7 +209,7 @@ export function TodayView({ locale, initial, decided: decided0, initialView, loc
                 <span className={`rounded px-1.5 py-0.5 text-xs ${c.decision === "want" ? "bg-blue-100 text-blue-800" : "bg-slate-100 text-slate-600"}`}>
                   {c.decision === "want" ? t("想投", "Want") : t("不合适", "Pass")}
                 </span>
-                <span className="min-w-0 flex-1 truncate">{c.job?.company ?? c.custom?.company} · {c.job?.title ?? c.custom?.title}</span>
+                <span className="min-w-0 flex-1 truncate">{c.job?.ats === "sample" && <SampleTag locale={locale} className="mr-1.5" />}{c.job?.company ?? c.custom?.company} · {c.job?.title ?? c.custom?.title}</span>
                 {c.skip_reasons?.length > 0 && <span className="hidden text-xs text-slate-500 sm:inline">{c.skip_reasons.map((r) => SKIP_REASONS[r]?.[locale]).join("、")}</span>}
                 <button onClick={() => undo(c)} className="text-xs text-slate-500 underline">{t("撤销", "Undo")}</button>
               </li>

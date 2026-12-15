@@ -2,7 +2,7 @@ import "server-only";
 import path from "node:path";
 import { exec, q } from "./db";
 import { replaceSampleFeeds } from "./feed";
-import { noteManualImport } from "./refresh-state";
+import { noteManualImport, writeState } from "./refresh-state";
 import { importJobs, resolveImport, type ImportResult } from "./jobs-import-core.mjs";
 
 // `node oj.mjs jobs import [file]` (lib/jobs-import-core.mjs has the rules). The path is relative to the repository
@@ -28,7 +28,8 @@ export async function jobsImport(body: Record<string, unknown>): Promise<{ statu
     const r: ImportResult = await importJobs(db, files, { sampleDir: path.join(ROOT, "shared", "sample") });
     await noteManualImport(r);
     // real jobs are in: today's undecided sample cards give way to real ones (cards the user acted on stay)
-    await replaceSampleFeeds();
+    const sw = await replaceSampleFeeds();
+    if (sw.removed > 0 && sw.added > 0) await writeState({ swapped: sw.added, swappedAt: Date.now() }).catch(() => {});
     return { status: 200, body: { ok: true, ...r, file: path.relative(ROOT, files.jobs), see: "/today" } };
   } catch (e) {
     console.error("[open-jobhunt] job import failed", e);

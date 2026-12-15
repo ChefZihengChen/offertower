@@ -22,6 +22,9 @@ export async function replaceSampleCards(db, { userId, day, size, expires, pickF
   if (!gone.length) return { removed: 0, added: 0 };
   // samples nothing points at any more go (the import keeps the ones a card pointed at)
   await db.query(`delete from public.jobs j where j.ats = 'sample' and not exists (select 1 from public.cards c where c.job_key = j.job_key)`);
+  // every feed that lost a card tells the truth about its size (an older day's too)
+  const ids = [...new Set(gone.map((g) => g.feed_id).filter((x) => x != null))];
+  if (ids.length) await db.query("update public.feeds f set n = (select count(*)::int from public.cards where feed_id = f.id) where f.id = any($1::bigint[])", [ids]);
   const removedToday = feed ? gone.filter((g) => g.feed_id === feed.id).length : 0;
   if (!feed || !removedToday) return { removed: gone.length, added: 0 };
   const [{ n, top }] = await db.query("select count(*)::int as n, coalesce(max(rank), 0)::int as top from public.cards where feed_id = $1", [feed.id]);

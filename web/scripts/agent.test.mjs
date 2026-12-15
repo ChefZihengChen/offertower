@@ -103,7 +103,7 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const server = spawn(process.execPath, [path.join(WEB, "node_modules", "next", "dist", "bin", "next"), "dev", "-H", "127.0.0.1", "--port", String(port)], {
-    cwd: WEB, env: { ...process.env, OJ_DATA_DIR: DATA, OJ_AUTO_REFRESH: "0", OJ_NEXT_DIST: ".next-test", OJ_DEV_TOOLS: "1", PORT: String(port) },
+    cwd: WEB, env: { ...process.env, OJ_DATA_DIR: DATA, OJ_AUTO_REFRESH: "0", OJ_SAMPLE_TASKS: "1", OJ_NEXT_DIST: ".next-test", OJ_DEV_TOOLS: "1", PORT: String(port) },
     // OJ_TEST_LOG=<file>: the test server's output, to debug a failure
     stdio: process.env.OJ_TEST_LOG ? ["ignore", fs.openSync(process.env.OJ_TEST_LOG, "w"), fs.openSync(process.env.OJ_TEST_LOG, "a")] : "ignore",
   });

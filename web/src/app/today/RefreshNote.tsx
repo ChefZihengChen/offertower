@@ -2,9 +2,9 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { tFor, type Locale } from "@/lib/i18n";
-import { refreshNote, refreshText } from "@/lib/refresh-core.mjs";
+import { refreshNote, refreshText, swappedText } from "@/lib/refresh-core.mjs";
 
-type S = { running: boolean; auto?: boolean; lastSuccessAt: number | null; status: string | null; now: number };
+type S = { running: boolean; auto?: boolean; lastSuccessAt: number | null; status: string | null; code?: string | null; swapped?: number; now: number };
 
 // One small line: when the job library was last updated. It asks again every 30 seconds and never moves the page.
 // While an update runs, or when the last one did not work, the line is a little louder. When an update that was running
@@ -28,7 +28,12 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: S })
     return () => window.clearInterval(h);
   }, [router]);
   const note = refreshNote(s, s.now);
-  const text = refreshText(note, tFor(locale));
+  const swapped = s.swapped ?? 0;
+  const t = tFor(locale);
+  const text = refreshText(note, t);
+  if (swapped > 0) {
+    return <p data-refresh-swapped className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900" role="status">{swappedText(swapped, t)}</p>;
+  }
   if (!text) return null;
   const loud = !!note && (note.running || !!note.problem);
   return loud

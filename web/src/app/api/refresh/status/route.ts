@@ -5,5 +5,5 @@ import { refreshView } from "@/lib/refresh";
 export const dynamic = "force-dynamic";
 export async function GET() {
   const v = await refreshView();
-  return NextResponse.json({ running: v.running, auto: v.auto, lastSuccessAt: v.lastSuccessAt, status: v.status, now: v.now });
+  return NextResponse.json({ running: v.running, auto: v.auto, lastSuccessAt: v.lastSuccessAt, status: v.status, code: v.code, swapped: v.swapped, now: v.now });
 }

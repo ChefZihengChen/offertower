@@ -65,3 +65,19 @@ test("fewer real picks than places: the feed just gets shorter, and n tells the 
   assert.deepEqual(r, { removed: 2, added: 1 });
   assert.equal((await rows("select n from feeds where user_id = $1", [U]))[0].n, 3);
 });
+
+test("cards that are not an undecided feed card stay: applied, prepared but still pending, from search; an older day's feed gets a true n", async () => {
+  await rows("delete from cards where user_id = $1", [U]);
+  await rows("delete from feeds where user_id = $1 and day <> $2", [U, DAY]);
+  const f = (await rows("select id::int from feeds where user_id = $1", [U]))[0].id;
+  for (const k of ["a1", "a2", "a3", "a4"]) await job(k, "sample");
+  await card(f, "a1", 1); await rows("update cards set applied_at = now() where job_key = 'a1'");
+  await card(f, "a2", 2); await rows("update cards set prep = 'ready' where job_key = 'a2'");
+  await rows("insert into cards (user_id, job_key, source, decision) values ($1, 'a3', 'search', 'pending')", [U]);
+  const old = (await rows("insert into feeds (user_id, day, n) values ($1, '2026-12-12', 2) returning id::int", [U]))[0].id;
+  await card(old, "a4", 1);
+  const r = await replaceSampleCards(db, args(pick("r3")));
+  assert.equal(r.removed, 1, "only the old day's plain pending sample card goes");
+  assert.deepEqual((await rows("select job_key from cards where user_id = $1 order by job_key", [U])).map((x) => x.job_key), ["a1", "a2", "a3"]);
+  assert.equal((await rows("select n from feeds where id = $1", [old]))[0].n, 0);
+});
