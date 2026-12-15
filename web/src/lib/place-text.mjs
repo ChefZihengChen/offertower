@@ -89,11 +89,9 @@ const FOREIGN_CITY_CODE = new Map([
   [["tel aviv", "jerusalem", "haifa"], ["IL"]], [["casablanca", "rabat"], ["MA"]], [["buenos aires", "cordoba"], ["AR"]], [["bogota", "medellin"], ["CO"]],
   [["lima"], ["PE"]], [["panama city"], ["PA"]], [["tirana"], ["AL"]], [["london", "manchester", "edinburgh", "cambridge", "oxford"], ["UK", "GB"]],
 ].flatMap(([names, codes]) => names.map((n) => [n, codes])));
-// cities that are, before anything else, a city of another country: "Moscow (RUS)", "Athens (GRC)", "Vienna (AUT)" keep their country
-// even though a small US town has the name. "Austin (AUS)" is not here: Austin is a US city.
-const FOREIGN_FAMOUS = new Set([...FOREIGN_CITY_CODE.keys(), "moscow", "athens", "vienna", "sydney", "melbourne", "glasgow", "cardiff", "birmingham", "rome", "paris", "madrid",
-  "lisbon", "dublin", "toronto", "vancouver", "montreal", "tokyo", "osaka", "singapore", "seoul", "beijing", "shanghai", "amsterdam", "brussels", "zurich", "geneva", "stockholm",
-  "oslo", "copenhagen", "helsinki", "warsaw", "prague", "budapest", "bucharest", "istanbul", "dubai", "mexico city", "sao paulo", "rio de janeiro"]);
+// the only four: "Los Angeles (LA)" is California, "San Diego (SD)" California, "Austin (AUS)" and "Indianapolis (IND)" are the
+// airports' habit of writing the code of the airport, not of a state or a country
+const NOTE_AFTER_CITY = new Map([["los angeles", ["LA"]], ["san diego", ["SD"]], ["austin", ["AUS"]], ["indianapolis", ["IND"]]]);
 const CANADIAN = new Set(["toronto", "vancouver", "montreal", "ottawa", "calgary", "edmonton", "waterloo", "mississauga"]);
 /** Words that name no place: a country the job is in anyway, "anywhere", and the like. */
 export const NOISE = new Set(["us", "usa", "u s", "u s a", "united states", "united states of america", "america", "anywhere", "nationwide", "multiple locations",
@@ -148,7 +146,7 @@ const TIMEZONE = new Set(["EST", "CST", "PST", "MST", "EDT", "CDT", "PDT", "MDT"
 const SEG_SPLIT = /[;\n/]|\s+&\s+|\s+(?:and|And|AND)\s+|\s+(?:or|Or)\s+|(?<!,)\s+OR\s+/;
 const BEFORE_SPLIT = /[;/]|\s[-–—]\s|:|\s+&\s+|\s+(?:and|And|AND|or|Or)\s+|(?<!,)\s+OR\s+/;
 
-export function splitUnits(raw, { foreignTail = () => false, usCity = () => false, usPair = () => true } = {}) {
+export function splitUnits(raw, { foreignTail = () => false, usCity = () => false } = {}) {
   // what stands in brackets is read as a part of its own: "Remote (United States | Canada)", "Bay Area (Cupertino)";
   // "Newark (NJ)" is Newark, NJ
   // "Cambridge (UK)" is "Cambridge, UK": a state's code or a country's or province's, in capitals, after the name.
@@ -162,13 +160,12 @@ export function splitUnits(raw, { foreignTail = () => false, usCity = () => fals
     const before = base0.slice(0, off).split(BEFORE_SPLIT).pop().trim();           // what the bracket follows, with its comma part
     const alone = !before.replace(MODIFIERS, " ").trim();                          // only "Remote" / "Office" / "Hybrid" in front
     if (alone && ALIAS.has(normKey(c))) return `; ${c};`;
-    // a US city in front ("Austin (AUS)", "Los Angeles (LA)"): the code is a note unless it is that city's own state or country
-    const cityText = before.includes(",") ? "" : before.replace(MODIFIERS, " ").replace(/\s{2,}/g, " ").trim();
-    const known = !!cityText && usCity(cityText);
-    if (stateCode(c)) return known && !usPair(cityText, c) ? ";" : `, ${c}`;
+    // four airport-like codes that are also a state's or a country's: a note, not a place (the table cannot tell in general:
+    // "Lexington (MA)", "Leeds (UK)" are what they say)
+    if (NOTE_AFTER_CITY.get(normKey(before.replace(MODIFIERS, " ").trim()))?.includes(c)) return ";";
     // "Austin, TX (AUS)": the city already has its state, a country code after it is a note
-    if (CORE_CODES.has(c) && /,\s*[A-Za-z]{2}$/.test(before) && stateCode(before.slice(-2))) return ";";
-    if (CORE_CODES.has(c)) return known && !FOREIGN_FAMOUS.has(normKey(cityText)) ? ";" : `, ${c}`;
+    if (CORE_CODES.has(c) && !stateCode(c) && /,\s*[A-Za-z]{2}$/.test(before) && stateCode(before.slice(-2))) return ";";
+    if (stateCode(c) || CORE_CODES.has(c)) return `, ${c}`;
     if (ALIAS.has(normKey(c))) return `; ${c};`;
     if (COUNTRY_PAREN.has(c) && !before.includes(",") && !usCity(before.replace(MODIFIERS, " ").trim())) return `, ${c}`;
     return ";";
@@ -244,10 +241,7 @@ export function splitUnits(raw, { foreignTail = () => false, usCity = () => fals
 export function placeItems(job) {
   const stored = Array.isArray(job?.cities) ? job.cities : [];
   const cityName = (c) => normKey(c.slice(0, -4));
-  const units = splitUnits(job?.board_location ?? "", {
-    usCity: (t) => stored.some((c) => cityName(c) === normKey(t)),
-    usPair: (city, st) => stored.some((c) => c.endsWith(`, ${st}`) && cityName(c) === normKey(city)),
-  });
+  const units = splitUnits(job?.board_location ?? "", { usCity: (t) => stored.some((c) => cityName(c) === normKey(t)) });
   const items = [];
   const add = (it) => { if (it.text && !items.some((x) => x.text === it.text)) items.push(it); };
   const city = (text) => ({ text, st: text.slice(-2), kind: "city" });

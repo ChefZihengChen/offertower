@@ -55,19 +55,17 @@ test("OR in capitals is Oregon after a city and a comma, a separator anywhere el
   assert.deepEqual(parsePlaces("Salem, OR - HQ").cities, ["Salem, OR"]);
 });
 
-test("a state code in brackets after a city that the table does not have there is a note", () => {
-  const bad = [];
-  for (const [name, st] of alone) {
-    for (const other of ["LA", "SD", "NE", "ME", "WA"]) {
-      if (other === st || TABLE.some(([n, s]) => n === name && s === other)) continue;
-      const got = parsePlaces(`${name} (${other})`);
-      if (key(got) !== key(parsePlaces(name))) bad.push(`${name} (${other}) -> ${key(got)}`);
-    }
+test("a code in brackets is the state or country it says; four fixed airport-like codes are notes; time zones are not countries", () => {
+  // the table cannot say what a town is called elsewhere, so the code is read as written
+  for (const [raw, cities, states] of [["Lexington (MA)", ["Lexington, MA"], ["MA"]], ["Malvern (PA)", ["Malvern, PA"], ["PA"]], ["Wayne (PA)", ["Wayne, PA"], ["PA"]],
+    ["Plymouth (MA)", ["Plymouth, MA"], ["MA"]], ["Hanover (MD)", ["Hanover, MD"], ["MD"]], ["Macomb (MI)", ["Macomb, MI"], ["MI"]], ["Hollywood (CA)", ["Hollywood, CA"], ["CA"]],
+    ["Lincoln (RI)", ["Lincoln, RI"], ["RI"]], ["Hanover (NH)", ["Hanover, NH"], ["NH"]],
+    ["Leeds (UK)", [], []], ["Reading (UK)", [], []], ["York (UK)", [], []], ["Lincoln (UK)", [], []], ["Plymouth (UK)", [], []], ["Hamilton (ON)", [], []]]) {
+    const p = parsePlaces(raw);
+    assert.deepEqual([p.cities, p.states], [cities, states], raw);
   }
-  assert.deepEqual(bad.slice(0, 10), [], `${bad.length} differ`);
   assert.deepEqual(parsePlaces("Los Angeles (LA)").cities, ["Los Angeles, CA"]);
   assert.deepEqual(parsePlaces("San Diego (SD)").cities, ["San Diego, CA"]);
-  // a country code after a US city that is not that country's well-known city is a note too
   assert.deepEqual(parsePlaces("Austin (AUS)").cities, ["Austin, TX"]);
   assert.deepEqual(parsePlaces("Indianapolis (IND)").cities, ["Indianapolis, IN"]);
   assert.equal(placeText(J("Austin, TX (AUS)"), "en", { full: true }), "Austin, TX");
@@ -94,6 +92,11 @@ const REGRESSION = [
   ["San Diego (SD)", ["San Diego, CA"], ["CA"], "San Diego, CA"], ["Philadelphia (PHL)", ["Philadelphia, PA"], ["PA"], "Philadelphia, PA"], ["Austin (AUS)", ["Austin, TX"], ["TX"], "Austin, TX"],
   ["Bay Area (Palo Alto)", ["Palo Alto, CA"], ["CA"], "SF Bay Area · Palo Alto, CA"], ["Remote (NYC)", ["New York, NY"], ["NY"], "New York, NY · Remote"], ["Hybrid (SF)", ["San Francisco, CA"], ["CA"], "San Francisco, CA · Remote"],
   // foreign places are not US states or cities, and are shown
+  ["Lexington (MA)", ["Lexington, MA"], ["MA"], "Lexington, MA"], ["Malvern (PA)", ["Malvern, PA"], ["PA"], "Malvern, PA"], ["Wayne (PA)", ["Wayne, PA"], ["PA"], "Wayne, PA"],
+  ["Plymouth (MA)", ["Plymouth, MA"], ["MA"], "Plymouth, MA"], ["Hanover (MD)", ["Hanover, MD"], ["MD"], "Hanover, MD"], ["Macomb (MI)", ["Macomb, MI"], ["MI"], "Macomb, MI"],
+  ["Hollywood (CA)", ["Hollywood, CA"], ["CA"], "Hollywood, CA"], ["Lincoln (RI)", ["Lincoln, RI"], ["RI"], "Lincoln, RI"], ["Hanover (NH)", ["Hanover, NH"], ["NH"], "Hanover, NH"],
+  ["Leeds (UK)", [], [], "Leeds, UK"], ["Reading (UK)", [], [], "Reading, UK"], ["York (UK)", [], [], "York, UK"], ["Lincoln (UK)", [], [], "Lincoln, UK"],
+  ["Plymouth (UK)", [], [], "Plymouth, UK"], ["Hamilton (ON)", [], [], "Hamilton, ON"], ["Moscow (RUS)", [], [], "Moscow, RUS"],
   ["Berlin (DE)", [], [], "Berlin, DE"], ["Berlin, DE", [], [], "Berlin, DE"], ["Munich, DE", [], [], "Munich, DE"], ["Bangalore (IN)", [], [], "Bangalore, IN"],
   ["Hyderabad, IN", [], [], "Hyderabad, IN"], ["London (GBR)", [], [], "London, GBR"], ["Toronto (CAN)", [], [], "Toronto, CAN"], ["Cambridge (UK)", [], [], "Cambridge, UK"],
   ["Cambridge, UK", [], [], "Cambridge, UK"], ["Vienna (AUT)", [], [], "Vienna, AUT"], ["Naples, Italy; Miami, FL", ["Miami, FL"], ["FL"], "Naples, Italy · Miami, FL"],

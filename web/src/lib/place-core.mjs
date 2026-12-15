@@ -85,7 +85,6 @@ function bareCity(t) {
 const READ_OPTIONS = {
   foreignTail: (w) => FOREIGN.has(normKey(w)),
   usCity: (t) => !!bareCity(t),
-  usPair: (city, st) => POP.has(canonical(city, st)),
 };
 
 /** The one US city a bare name stands for ("san jose" is "San Jose, CA"), or null. */
