@@ -1,6 +1,6 @@
 // The place box's suggestions (GET /api/places?q=): cities that have open jobs in the table (with how many), states and
 // "remote". Plain JavaScript over an injected `db` (query(sql, params) -> rows) so the tests run the same code.
-import { normKey, STATE_NAMES, stateName, ZH_CITIES } from "./place-core.mjs";
+import { aliasCity, isBayArea, normKey, STATE_NAMES, stateName, ZH_CITIES } from "./place-core.mjs";
 
 export const MAX_SUGGESTIONS = 8;
 const esc = (s) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -15,21 +15,29 @@ export async function placeSuggestions(db, qRaw, locale = "en") {
   const q = String(qRaw ?? "").trim().slice(0, 60);
   const lq = q.toLowerCase();
   const nq = normKey(q);
-  const zhTargets = q ? [...new Set(Object.entries(ZH_CITIES).filter(([zh]) => zh.startsWith(q)).map(([, v]) => v))] : [];
+  // short forms ("sf", "NYC", "la") are the city they stand for; a typed state code ("CA") also brings the cities of that state
+  const alias = q ? aliasCity(q) : null;
+  const zhTargets = q ? [...new Set([...Object.entries(ZH_CITIES).filter(([zh]) => zh.startsWith(q)).map(([, v]) => v), ...(alias ? [alias] : [])])] : [];
+  const typedState = /^[A-Za-z]{2}$/.test(q) && STATE_NAMES[q.toUpperCase()] ? q.toUpperCase() : "";
   const cityRows = await db.query(
     `select c as value, count(*)::int as count from public.jobs j, unnest(j.cities) c
-      where j.status = 'open' and ($1 = '' or lower(c) like $2 escape '\\' or lower(c) like $3 escape '\\' or c = any($4::text[]))
+      where j.status = 'open' and ($1 = '' or lower(c) like $2 escape '\\' or lower(c) like $3 escape '\\' or c = any($4::text[])
+            or ($5 <> '' and c like '%, ' || $5))
       group by c order by count(*) desc, c limit 60`,
-    [lq, `${esc(lq)}%`, `% ${esc(lq)}%`, zhTargets]);
+    [lq, `${esc(lq)}%`, `% ${esc(lq)}%`, zhTargets, typedState]);
   const items = [];
   for (const r of cityRows) {
     const v = String(r.value), name = v.toLowerCase();
     const prefix = !q || name.startsWith(lq) || zhTargets.includes(v);
-    items.push({ value: v, label: v, kind: "city", count: Number(r.count), rank: prefix ? 1 : 3 });
+    const inState = typedState && v.endsWith(`, ${typedState}`);
+    // an alias first of all ("la" is Los Angeles before Louisiana); in the typed state before cities that merely start alike
+    const rank = v === alias ? -1 : inState ? 1 : prefix ? (typedState ? 1.5 : 1) : 3;
+    items.push({ value: v, label: v, kind: "city", count: Number(r.count), rank });
   }
   if (q) {
+    const bay = isBayArea(q);
     const hit = Object.entries(STATE_NAMES).filter(([code, [en, zh]]) =>
-      code.toLowerCase() === lq || en.toLowerCase().startsWith(lq) || zh.startsWith(q) || (nq && normKey(en).startsWith(nq))).map(([c]) => c);
+      code.toLowerCase() === lq || en.toLowerCase().startsWith(lq) || zh.startsWith(q) || (nq && normKey(en).startsWith(nq)) || (bay && code === "CA")).map(([c]) => c);
     if (hit.length) {
       const counts = new Map((await db.query(
         `select s as code, count(*)::int as n from public.jobs j, unnest(j.states) s where j.status = 'open' and s = any($1::text[]) group by s`, [hit]))
@@ -37,7 +45,7 @@ export async function placeSuggestions(db, qRaw, locale = "en") {
       for (const code of hit) {
         const n = counts.get(code) ?? 0;
         if (!n) continue;
-        const exact = code.toLowerCase() === lq || STATE_NAMES[code][0].toLowerCase() === lq || STATE_NAMES[code][1] === q;
+        const exact = (bay && code === "CA") || code.toLowerCase() === lq || STATE_NAMES[code][0].toLowerCase() === lq || STATE_NAMES[code][1] === q;
         items.push({ value: code, label: stateName(code, locale), kind: "state", count: n, rank: exact ? 0 : 2 });
       }
     }

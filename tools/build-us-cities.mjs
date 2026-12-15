@@ -51,6 +51,7 @@ function clean(name) {
   n = n.replace(/\/.*$/, "");               // "Louisville/Jefferson County" -> "Louisville"
   n = n.replace(/^Urban /, "");              // "Urban Honolulu"
   n = n.replace(/^Nashville-Davidson$/, "Nashville").replace(/^Boise City$/, "Boise").replace(/^Lexington-Fayette$/, "Lexington");
+  n = n.replace(/^(\S.*?)-[A-Za-z. ]+ County$/, "$1");   // "Augusta-Richmond County", "Macon-Bibb County", "Athens-Clarke County"
   n = n.replace(/\s+\(.*\)$/, "");
   return n.trim();
 }

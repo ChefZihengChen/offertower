@@ -1,10 +1,12 @@
-// Jobs stored before the `cities` column existed get their cities (and the states of those cities) from board_location,
-// once at start-up. Safe to run again: it only reads jobs with no cities and a location text, and writes only where
-// the text yields something. A job whose text names no city is looked at again each start (a quick parse, no write).
-// `db` has query(sql, params) -> rows. Never throws: a failure is logged and the app starts anyway.
+// Every job's cities and states are brought in line with its board_location at start-up (jobs stored before the `cities`
+// column, or before the rule "the location text decides the states when it names anything"). Safe to run again: a job
+// is written only when its cities or states would change, so the second run writes nothing. Every start parses every
+// job's text once (a quick pass, no write when nothing changed). `db` has query(sql, params) -> rows. Never throws:
+// a failure is logged and the app starts anyway.
 import { placesForJob } from "./place-core.mjs";
 
 const PAGE = 1000;
+const same = (a, b) => JSON.stringify([...(a ?? [])].sort()) === JSON.stringify([...(b ?? [])].sort());
 
 /** Returns the number of jobs updated. */
 export async function backfillCities(db, log = console.error) {
@@ -13,14 +15,14 @@ export async function backfillCities(db, log = console.error) {
     let after = "";
     for (;;) {
       const rows = await db.query(
-        `select job_key, board_location, states from public.jobs
-          where cities = '{}' and board_location <> '' and job_key > $1 order by job_key limit ${PAGE}`, [after]);
+        `select job_key, board_location, cities, states from public.jobs
+          where board_location <> '' and job_key > $1 order by job_key limit ${PAGE}`, [after]);
       if (!rows.length) break;
       after = rows[rows.length - 1].job_key;
       const changes = [];
       for (const r of rows) {
         const w = placesForJob(r.board_location, r.states ?? []);
-        if (w.cities.length || w.states.length !== (r.states ?? []).length) changes.push({ k: r.job_key, c: w.cities, s: w.states });
+        if (JSON.stringify(w.cities) !== JSON.stringify(r.cities ?? []) || !same(w.states, r.states)) changes.push({ k: r.job_key, c: w.cities, s: w.states });
       }
       if (changes.length) {
         await db.query(

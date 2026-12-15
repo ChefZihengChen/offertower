@@ -1,0 +1,61 @@
+// The part of lib/place that the browser needs: state names and placeText(). No city table here (shared/us-cities.json is
+// 80 KB and only the server reads it, in place-core.mjs): a job's cities are read when the job is stored, and placeText
+// shows what was stored, or the posting's own text without coordinates and zip codes.
+
+export const STATE_NAMES = {
+  AL: ["Alabama", "阿拉巴马"], AK: ["Alaska", "阿拉斯加"], AZ: ["Arizona", "亚利桑那"], AR: ["Arkansas", "阿肯色"], CA: ["California", "加州"],
+  CO: ["Colorado", "科罗拉多"], CT: ["Connecticut", "康涅狄格"], DE: ["Delaware", "特拉华"], DC: ["Washington, DC", "华盛顿特区"],
+  FL: ["Florida", "佛罗里达"], GA: ["Georgia", "佐治亚"], HI: ["Hawaii", "夏威夷"], ID: ["Idaho", "爱达荷"], IL: ["Illinois", "伊利诺伊"],
+  IN: ["Indiana", "印第安纳"], IA: ["Iowa", "爱荷华"], KS: ["Kansas", "堪萨斯"], KY: ["Kentucky", "肯塔基"], LA: ["Louisiana", "路易斯安那"],
+  ME: ["Maine", "缅因"], MD: ["Maryland", "马里兰"], MA: ["Massachusetts", "麻省"], MI: ["Michigan", "密歇根"], MN: ["Minnesota", "明尼苏达"],
+  MS: ["Mississippi", "密西西比"], MO: ["Missouri", "密苏里"], MT: ["Montana", "蒙大拿"], NE: ["Nebraska", "内布拉斯加"], NV: ["Nevada", "内华达"],
+  NH: ["New Hampshire", "新罕布什尔"], NJ: ["New Jersey", "新泽西"], NM: ["New Mexico", "新墨西哥"], NY: ["New York", "纽约州"],
+  NC: ["North Carolina", "北卡"], ND: ["North Dakota", "北达科他"], OH: ["Ohio", "俄亥俄"], OK: ["Oklahoma", "俄克拉荷马"], OR: ["Oregon", "俄勒冈"],
+  PA: ["Pennsylvania", "宾州"], RI: ["Rhode Island", "罗德岛"], SC: ["South Carolina", "南卡"], SD: ["South Dakota", "南达科他"],
+  TN: ["Tennessee", "田纳西"], TX: ["Texas", "德州"], UT: ["Utah", "犹他"], VT: ["Vermont", "佛蒙特"], VA: ["Virginia", "弗吉尼亚"],
+  WA: ["Washington", "华盛顿州"], WV: ["West Virginia", "西弗吉尼亚"], WI: ["Wisconsin", "威斯康星"], WY: ["Wyoming", "怀俄明"],
+};
+
+/** Name of a state in the user's language. */
+export const stateName = (code, locale) => (STATE_NAMES[code] ? STATE_NAMES[code][locale === "zh" ? 1 : 0] : code);
+
+/** Text of a location with the geo tail ("| 39.15 | -75.51") and zip codes taken out: what the user reads when nothing is recognized. */
+export function cleanLocation(raw) {
+  return String(raw ?? "").replace(/(\s*\|\s*-?\d{1,3}\.\d+)+/g, "").replace(/\b(\d{5})(-\d{4})?\b/g, " ").replace(/\s*\|\s*/g, "; ")
+    .replace(/\s+,/g, ",").replace(/\s{2,}/g, " ").replace(/^[\s;,-]+|[\s;,-]+$/g, "").replace(/;\s*;/g, ";");
+}
+
+/**
+ * The place of a job as the user reads it: "Chicago, IL"; "New York, NY · San Francisco, CA +3" (the cities stored with the
+ * job, in the order the posting wrote them, then states the posting names alone); "Remote" is added when the posting says
+ * remote ("Denver, CO · San Francisco, CA · Remote +1"). With no city: "Remote" for a remote-only posting; else the
+ * posting's own text, cleaned; else the job's states.
+ *   prefer: the place the user searched for (a city "Chicago, IL", a state code "CA" or "remote"): it comes first.
+ *   full:   list every place, no "+N".
+ */
+export function placeText(job, locale = "en", opts = {}) {
+  const raw = job?.board_location ?? "";
+  const cities = Array.isArray(job?.cities) ? job.cities : [];
+  const remote = /\b(remote|work from home|telecommut\w*)\b/i.test(raw);
+  const REMOTE = locale === "zh" ? "远程" : "Remote";
+  if (cities.length) {
+    const code = (c) => c.slice(-2);
+    const cityStates = new Set(cities.map(code));
+    const items = [...cities.map((c) => ({ text: c, st: code(c) })),
+      ...(job?.states ?? []).filter((s) => !cityStates.has(s)).map((s) => ({ text: stateName(s, locale), st: s }))];
+    const prefer = typeof opts?.prefer === "string" ? opts.prefer : "";
+    if (prefer && prefer !== "remote") {
+      const i = items.findIndex((x) => x.text === prefer) >= 0 ? items.findIndex((x) => x.text === prefer)
+        : /^[A-Z]{2}$/.test(prefer) ? items.findIndex((x) => x.st === prefer) : -1;
+      if (i > 0) items.unshift(...items.splice(i, 1));
+    }
+    const head = opts?.full ? items : items.slice(0, 2);
+    const rest = opts?.full ? 0 : Math.max(0, items.length - 2);
+    const parts = prefer === "remote" && (remote || job?.workplace === "remote") ? [REMOTE, ...head.map((x) => x.text)] : [...head.map((x) => x.text), ...(remote ? [REMOTE] : [])];
+    return parts.join(" · ") + (rest ? ` +${rest}` : "");
+  }
+  const shown = cleanLocation(raw);
+  if (remote && !/[a-z]/i.test(shown.replace(/remote|united states|usa?\b|anywhere|worldwide|hybrid|work from home/gi, ""))) return locale === "zh" ? "远程" : "Remote";
+  if (shown) return shown;
+  return (job?.states ?? []).map((s) => stateName(s, locale)).join(" / ");
+}

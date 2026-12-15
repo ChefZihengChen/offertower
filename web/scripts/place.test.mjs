@@ -92,12 +92,68 @@ test("cities outside the US are not made American", () => {
   assert.equal(placeText({ board_location: "Toronto, ON" }), "Toronto, ON", "unrecognized: the cleaned text");
 });
 
+test("a city followed by a country, province or abbreviation that is not a US state is not a US city", () => {
+  for (const s of ["Cambridge, UK", "Cambridge, ON", "Manchester, UK", "Birmingham, England", "Glasgow, Scotland", "Reading, UK", "Hamilton, ON",
+    "Victoria, BC", "Naples, Italy", "Toledo, Spain", "Sydney, NSW", "Cambridge, United Kingdom", "Richmond, Canada"])
+    assert.deepEqual(parsePlaces(s), { cities: [], states: [], remote: false }, s);
+  assert.deepEqual(cities("Cambridge, MA"), ["Cambridge, MA"]);
+  assert.deepEqual(cities("Austin, USA"), ["Austin, TX"], "a US country tail is just dropped");
+  assert.deepEqual(cities("Dallas, Houston, Austin"), ["Dallas, TX", "Houston, TX", "Austin, TX"], "a list of cities is still a list");
+  assert.deepEqual(cities("Cambridge, UK; Boston, MA"), ["Boston, MA"]);
+});
+
+test("lists that mix countries with US places", () => {
+  assert.deepEqual(parsePlaces("United States; New York; San Francisco; Bay Area; Canada").cities, ["San Francisco, CA", "New York, NY"], "Bay Area is not a state that turns New York into New York state");
+  assert.deepEqual(parsePlaces("Remote - Georgia; Remote - Poland; Remote - Spain").states, [], "Georgia among countries is the country");
+  assert.deepEqual(parsePlaces("Georgia / Alabama").states.sort(), ["AL", "GA"]);
+});
+
+test("everyday words that are also tiny towns are not cities on their own", () => {
+  assert.deepEqual(parsePlaces("Indianapolis, IN; Central and Southern Indiana").cities, ["Indianapolis, IN"]);
+  for (const s of ["Central", "Mobile", "Normal", "Commerce", "Enterprise", "Union", "Liberty", "Midtown"]) assert.deepEqual(cities(s), [], s);
+  assert.deepEqual(cities("Mobile, AL"), ["Mobile, AL"]);
+  assert.deepEqual(cities("Union, NJ"), ["Union, NJ"]);
+});
+
+test("merged city-county names are plain city names", () => {
+  assert.deepEqual(cities("Augusta"), ["Augusta, GA"], "Augusta GA is over 5 times Augusta ME");
+  assert.deepEqual(cities("Macon"), ["Macon, GA"]);
+  assert.deepEqual(cities("Augusta, ME"), ["Augusta, ME"]);
+  const d = JSON.parse(fs.readFileSync(path.join(ROOT, "shared", "us-cities.json"), "utf8"));
+  assert.ok(!d.cities.some(([n]) => /County/.test(n)));
+});
+
+test("the browser module does not carry the city table", () => {
+  const src = fs.readFileSync(path.join(ROOT, "web", "src", "lib", "place-text.mjs"), "utf8");
+  assert.ok(!/us-cities|place-core/.test(src.replace(/\/\/.*$/gm, "")), "place-text.mjs imports neither the table nor place-core");
+  assert.ok(!/place-core|us-cities/.test(fs.readFileSync(path.join(ROOT, "web", "src", "lib", "place.ts"), "utf8").replace(/\/\/.*$/gm, "")));
+});
+
 test("placeText: one city, many cities, states, stored cities", () => {
-  assert.equal(placeText({ board_location: "SF Office; NYC Office" }), "San Francisco, CA · New York, NY");
-  assert.equal(placeText({ board_location: "NYC, LA, SF, Seattle, WA, Chicago, IL" }), "New York, NY · Los Angeles, CA +3");
+  const pt = (raw) => placeText({ board_location: raw, cities: parsePlaces(raw).cities });   // as the app does: cities are stored with the job
+  assert.equal(pt("SF Office; NYC Office"), "San Francisco, CA · New York, NY");
+  assert.equal(pt("NYC, LA, SF, Seattle, WA, Chicago, IL"), "New York, NY · Los Angeles, CA +3");
   assert.equal(placeText({ board_location: "x", cities: ["Boston, MA", "Austin, TX", "Denver, CO"] }), "Boston, MA · Austin, TX +1");
-  assert.equal(placeText({ board_location: "Missouri; California" }, "en"), "Missouri · California");
-  assert.equal(placeText({ board_location: "" , states: ["CA"] }, "zh"), "加州");
+  assert.equal(pt("Missouri; California"), "Missouri; California", "no city: the posting's own text");
+  assert.equal(placeText({ board_location: "", states: ["CA"] }, "zh"), "加州");
+  assert.equal(placeText({ board_location: "Dover, DE 19901 | 39.15 | -75.51" }), "Dover, DE", "an unparsed job still never shows coordinates");
+});
+
+test("placeText: remote, the searched place first, the full list, states named alone", () => {
+  const J = (raw, extra = {}) => { const p = parsePlaces(raw); return { board_location: raw, cities: p.cities, states: p.states, ...extra }; };
+  const many = J("Denver, CO; San Francisco, CA; Austin, TX; Remote");
+  assert.equal(placeText(many), "Denver, CO · San Francisco, CA · Remote +1", "Remote is shown beside the first two cities");
+  assert.equal(placeText(many, "zh"), "Denver, CO · San Francisco, CA · 远程 +1");
+  assert.equal(placeText(many, "en", { full: true }), "Denver, CO · San Francisco, CA · Austin, TX · Remote");
+  assert.equal(placeText(many, "en", { prefer: "Austin, TX" }), "Austin, TX · Denver, CO · Remote +1");
+  assert.equal(placeText(many, "en", { prefer: "CA" }), "San Francisco, CA · Denver, CO · Remote +1");
+  assert.equal(placeText(many, "en", { prefer: "TX", full: true }), "Austin, TX · Denver, CO · San Francisco, CA · Remote");
+  assert.equal(placeText(many, "en", { prefer: "remote" }), "Remote · Denver, CO · San Francisco, CA +1");
+  assert.equal(placeText(many, "en", { prefer: "Boston, MA" }), "Denver, CO · San Francisco, CA · Remote +1", "a place the job does not have changes nothing");
+  assert.equal(placeText(J("Denver, CO; San Francisco, CA; Austin, TX")), "Denver, CO · San Francisco, CA +1", "the order of the posting");
+  assert.equal(placeText(J("Seattle, WA; California")), "Seattle, WA · California", "a state named alone is an item");
+  assert.equal(placeText(J("Seattle, WA; California"), "zh"), "Seattle, WA · 加州");
+  assert.equal(placeText(J("Remote - San Francisco")), "San Francisco, CA · Remote");
 });
 
 test("Chinese city names are known to the table", () => {
@@ -134,10 +190,27 @@ test("the backfill fills cities and the states of those cities, and can be run a
   assert.deepEqual(by["t:7"].cities, []);
   assert.deepEqual(by["t:8"].cities, []);
   assert.deepEqual(by["t:9"].states, ["NY"]);
-  assert.deepEqual([...by["t:11"].states].sort(), ["OR", "WA"], "the job's own states are kept, the cities' added");
+  assert.deepEqual([...by["t:11"].states].sort(), ["OR", "WA"], "the states of the cities");
   const before = JSON.stringify(await rows("select job_key, cities, states from jobs order by job_key"));
   await backfillCities(db);
   assert.equal(JSON.stringify(await rows("select job_key, cities, states from jobs order by job_key")), before);
+});
+
+test("when the text names a place the states are the text's, not the pipeline's; when it names none the old states stay", async () => {
+  const add = async (j) => { const cols = Object.keys(j); await rows(`insert into jobs (${cols.join(", ")}) values (${cols.map((_, i) => `$${i + 1}`).join(", ")})`, cols.map((c) => j[c])); };
+  await add(job(21, "Washington D.C.", { states: ["WA"] }));
+  await add(job(22, "Washington Park", { states: ["WA"] }));
+  await add(job(23, "Remote - United States", { states: ["TX"] }));
+  await add(job(24, "Chicago, IL", { states: ["CA", "IL"], cities: ["Chicago, IL"] }));   // as the first version of the backfill left it
+  assert.ok((await backfillCities(db)) >= 2);
+  const by = Object.fromEntries((await rows("select job_key, cities, states from jobs where job_key = any($1)", [["t:21", "t:22", "t:23", "t:24"]])).map((r) => [r.job_key, r]));
+  assert.deepEqual(by["t:21"].states, ["DC"]);
+  assert.deepEqual(by["t:21"].cities, ["Washington, DC"]);
+  assert.deepEqual(by["t:22"].states, ["WA"], "nothing recognized: the old state stays");
+  assert.deepEqual(by["t:23"].states, ["TX"]);
+  assert.deepEqual(by["t:24"].states, ["IL"]);
+  assert.equal(await backfillCities(db), 0, "the second run writes nothing");
+  await rows("delete from jobs where job_key = any($1)", [["t:21", "t:22", "t:23", "t:24"]]);
 });
 
 test("a failing backfill is logged, not thrown", async () => {
@@ -179,4 +252,28 @@ test("suggestions: cities with jobs, states, remote, Chinese names", async () =>
   assert.deepEqual(await s("%"), [], "% is a letter, not a wildcard");
   assert.ok((await s("")).length <= 8);
   assert.equal((await s("new")).find((x) => x.value === "NY")?.kind, "state");
+  // labels follow the language asked for
+  assert.equal((await s("CA", "en"))[0].label, "California");
+  assert.equal((await s("CA", "zh"))[0].label, "加州");
+});
+
+test("suggestions: short forms, the order after a state code, the Bay Area", async () => {
+  const add = async (j) => { const cols = Object.keys(j); await rows(`insert into jobs (${cols.join(", ")}) values (${cols.map((_, i) => `$${i + 1}`).join(", ")})`, cols.map((c) => j[c])); };
+  await add(job(31, "Los Angeles, CA")); await add(job(32, "Los Angeles, CA")); await add(job(33, "Lafayette, LA"));
+  await add(job(34, "Cary, NC")); await add(job(35, "Cary, NC")); await add(job(36, "Cary, NC")); await add(job(37, "Cambridge, MA"));
+  await backfillCities(db);
+  const s = (q, l) => placeSuggestions(db, q, l);
+  assert.equal((await s("sf"))[0].value, "San Francisco, CA");
+  assert.equal((await s("SF"))[0].value, "San Francisco, CA");
+  assert.equal((await s("nyc"))[0].value, "New York, NY");
+  assert.equal((await s("New York City"))[0].value, "New York, NY");
+  const la = await s("la");
+  assert.equal(la[0].value, "Los Angeles, CA", "LA is Los Angeles before Louisiana");
+  assert.ok(la.some((x) => x.value === "LA"), "Louisiana is still offered");
+  for (const q of ["bay area", "SF Bay Area", "湾区"]) assert.deepEqual((await s(q, q === "湾区" ? "zh" : "en"))[0], { value: "CA", label: q === "湾区" ? "加州" : "California", kind: "state", count: (await s("CA"))[0].count }, q);
+  const ca = (await s("CA")).map((x) => x.value);
+  assert.equal(ca[0], "CA");
+  assert.ok(ca.indexOf("Los Angeles, CA") < ca.indexOf("Cary, NC"), "cities of California before Cary and Cambridge");
+  assert.ok(ca.indexOf("San Francisco, CA") < ca.indexOf("Cambridge, MA"));
+  await rows("delete from jobs where job_key = any($1)", [["t:31", "t:32", "t:33", "t:34", "t:35", "t:36", "t:37"]]);
 });
