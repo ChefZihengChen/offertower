@@ -8,7 +8,7 @@ import { daysAgo, EMPLOYMENT, FUNCTION, lab, pay, SENIORITY, SPONSOR, SPONSOR_OR
 import type { Locale } from "@/lib/i18n";
 import { IN_US_SQL, searchQuery, type MatchJob } from "@/lib/match";
 import { cityKnown } from "@/lib/place-core.mjs";
-import { readPlaceText } from "@/lib/place-input-core.mjs";
+import { placeParam, readPlaceText } from "@/lib/place-input-core.mjs";
 import { placeText, STATE_NAMES, stateLabel } from "@/lib/place";
 import { isRegion, REGIONS, regionCitiesFirst, regionLabel } from "@/lib/place-region-core.mjs";
 import { placeSuggestions } from "@/lib/place-search-core.mjs";
@@ -45,7 +45,8 @@ async function resolvePlace(raw: string, locale: Locale): Promise<Resolved> {
   // the first suggestion is what the box shows first, so it is what Enter searches
   if (hits[0]) {
     const same = [hits[0].value, hits[0].label, hits[0].value.split(",")[0]].some((x) => x.toLowerCase() === text.toLowerCase());
-    return { value: hits[0].value, label: placeLabel(hits[0].value, locale), ...(same ? {} : { note: "guessed" as const }) };
+    const v = readPlaceText(hits[0].value).value || hits[0].value;   // "Louisiana (LA)" is searched as the state code
+    return { value: v, label: placeLabel(v, locale), ...(same ? {} : { note: "guessed" as const }) };
   }
   return { value: "", label: text, note: "unknown" };
 }
@@ -74,7 +75,9 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
     rows = await q(sql, params);
   }
   const more = rows.length > PAGE;
-  const qs = (p: number) => new URLSearchParams({ q: kw, place, sponsor, fn, level, p: String(p) }).toString();
+  // what goes in the address: Louisiana is "Louisiana (LA)", because a typed "LA" is Los Angeles
+  const placeParam_ = placeParam(place);
+  const qs = (p: number) => new URLSearchParams({ q: kw, place: placeParam_, sponsor, fn, level, p: String(p) }).toString();
   const sel = "rounded-md border border-slate-300 px-2 py-2 text-sm";
   return (
     <div className="mx-auto max-w-5xl px-4 py-5">
@@ -85,7 +88,7 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
       <form className="mt-3 flex flex-wrap gap-2">
         <input name="q" defaultValue={kw} placeholder={t("职位或公司关键词", "Title or company")} className="min-w-48 flex-1 rounded-md border border-slate-300 px-3 py-2" />
         {/* keyed by what was searched, so the box shows the place of this page after every search */}
-        <PlaceBox key={`${place}|${where.label}`} name="place" value={where.note === "unknown" ? where.label : place} label={where.label} locale={locale} />
+        <PlaceBox key={`${place}|${where.label}`} name="place" value={where.note === "unknown" ? where.label : placeParam_} label={where.label} locale={locale} />
         <select name="sponsor" aria-label={t("担保", "Sponsorship")} defaultValue={sponsor} className={sel}>
           <option value="">{t("担保不限", "Any sponsorship")}</option>
           <option value="ok">{t("排除不担保和限公民", "Exclude no-sponsor and citizens-only")}</option>
@@ -108,7 +111,7 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
       {(where.note === "nocity" || where.note === "nojobs") && where.state && (
         <p className="mt-3 text-sm text-amber-800" role="status" data-place-note>
           {where.note === "nojobs" ? t(`${where.label} 现在没有岗位。`, `No jobs in ${where.label} right now.`) : t(`没有「${where.label}」这个城市的岗位，检查一下拼写。`, `No jobs in “${where.label}”: check the spelling.`)}{" "}
-          <Link className="underline" href={`/search?${new URLSearchParams({ q: kw, place: where.state, sponsor, fn, level }).toString()}`}>{t(`搜整个 ${stateLabel(where.state)}`, `Search all of ${stateLabel(where.state)}`)}</Link>
+          <Link className="underline" href={`/search?${new URLSearchParams({ q: kw, place: placeParam(where.state), sponsor, fn, level }).toString()}`}>{t(`搜整个 ${stateLabel(where.state)}`, `Search all of ${stateLabel(where.state)}`)}</Link>
         </p>
       )}
       {where.note === "unknown" && (

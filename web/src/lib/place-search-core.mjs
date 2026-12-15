@@ -2,7 +2,7 @@
 // regions (the SF Bay Area) and "remote". Plain JavaScript over an injected `db` (query(sql, params) -> rows) so the tests
 // run the same code.
 import { aliasCity, normKey, ZH_CITIES } from "./place-core.mjs";
-import { readPlaceText } from "./place-input-core.mjs";
+import { placeParam, placeQuery, readPlaceText } from "./place-input-core.mjs";
 import { regionTyped, regionWhere, regionLabel, regionZh } from "./place-region-core.mjs";
 import { STATE_NAMES, stateLabel, stateZh } from "./place-text.mjs";
 
@@ -26,7 +26,7 @@ export async function placeSuggestions(db, qRaw, locale = "en", { inUsSql = "tru
   // a picked state, is that state; "Austin TX" and "chicago, illinois" are "Austin, TX" and "Chicago, IL". The place it
   // names is the first suggestion, so the first suggestion is the place Enter searches.
   const typed = readPlaceText(q);
-  if (typed.kind === "state") q = typed.value;
+  if (typed.kind === "state") q = placeQuery(typed.value);
   else if (typed.kind === "city" && !typed.alias) q = typed.value;
   const lq = q.toLowerCase();
   const nq = normKey(q);
@@ -61,7 +61,7 @@ export async function placeSuggestions(db, qRaw, locale = "en", { inUsSql = "tru
         const n = counts.get(code) ?? 0;
         if (!n) continue;
         const exact = code.toLowerCase() === lq || STATE_NAMES[code][0].toLowerCase() === lq || STATE_NAMES[code][1] === q;
-        items.push({ value: code, label: stateLabel(code), kind: "state", count: n, rank: exact ? 0 : 2, ...(zh ? { hint: stateZh(code) } : {}) });
+        items.push({ value: placeParam(code), label: stateLabel(code), kind: "state", count: n, rank: exact ? 0 : 2, ...(zh ? { hint: stateZh(code) } : {}) });
       }
     }
     const reg = regionTyped(q);
@@ -81,7 +81,7 @@ export async function placeSuggestions(db, qRaw, locale = "en", { inUsSql = "tru
   const dc = items.findIndex((x) => x.kind === "city" && x.value === "Washington, DC");
   const dcState = items.findIndex((x) => x.kind === "state" && x.value === "DC");
   if (dc >= 0 && dcState >= 0) items.splice(typed.value === "DC" ? dc : dcState, 1);
-  const first = items.find((x) => x.value === typed.value && typed.value);
+  const first = items.find((x) => typed.value && x.value === (typed.kind === "state" ? placeParam(typed.value) : typed.value));
   if (first) first.rank = -10;
   items.sort((a, b) => a.rank - b.rank || b.count - a.count || a.label.localeCompare(b.label));
   return items.slice(0, MAX_SUGGESTIONS).map(({ value, label, kind, count, hint }) => ({ value, label, kind, count, ...(hint ? { hint } : {}) }));

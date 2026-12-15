@@ -297,7 +297,7 @@ test("suggestions: short forms, the order after a state code, the Bay Area", asy
   assert.equal((await s("New York City"))[0].value, "New York, NY");
   const la = await s("la");
   assert.equal(la[0].value, "Los Angeles, CA", "LA is Los Angeles before Louisiana");
-  assert.ok(la.some((x) => x.value === "LA"), "Louisiana is still offered");
+  assert.ok(la.some((x) => x.value === "Louisiana (LA)"), "Louisiana is still offered, sent with its name");
   const ca = (await s("CA")).map((x) => x.value);
   assert.equal(ca[0], "CA");
   assert.ok(ca.indexOf("Los Angeles, CA") < ca.indexOf("Cary, NC"), "cities of California before Cary and Cambridge");

@@ -2,7 +2,15 @@
 // suggestion is always the place Enter searches. Server side (it knows the city table).
 import { aliasCity, canonicalCity, cityKnown } from "./place-core.mjs";
 import { isRegion, regionFromText } from "./place-region-core.mjs";
-import { STATE_NAMES, stateFromText } from "./place-text.mjs";
+import { STATE_NAMES, stateFromText, stateLabel } from "./place-text.mjs";
+
+// A state code that is also a short form of a city in another state: "LA" typed by hand is Los Angeles (in any capitals).
+// Louisiana picked from the list is sent as "Louisiana (LA)", so the two differ in the URL (placeParam below).
+const collides = (code) => { const a = aliasCity(String(code).toLowerCase()); return !!a && !a.endsWith(`, ${String(code).toUpperCase()}`); };
+/** What goes in /search?place= for a place value: the value itself, except a state whose code collides ("LA" -> "Louisiana (LA)"). */
+export const placeParam = (value) => (STATE_NAMES[value] && collides(value) ? stateLabel(value) : value);
+/** The English name of a state whose code collides (to type into the suggestions), else the value. */
+export const placeQuery = (value) => (STATE_NAMES[value] && collides(value) ? STATE_NAMES[value][0] : value);
 
 /**
  * Read typed text. Returns { kind, value }:
@@ -19,7 +27,7 @@ import { STATE_NAMES, stateFromText } from "./place-text.mjs";
 export function readPlaceText(raw) {
   const text = String(raw ?? "").trim().slice(0, 60), lq = text.toLowerCase();
   if (!text || lq === "anywhere") return { kind: "any", value: "" };
-  if (STATE_NAMES[text]) return { kind: "state", value: text };       // "LA" in capitals is Louisiana
+  if (STATE_NAMES[text] && !collides(text)) return { kind: "state", value: text };
   if (lq === "remote" || text === "远程") return { kind: "remote", value: "remote" };
   if (isRegion(text)) return { kind: "region", value: text };
   const region = regionFromText(text);

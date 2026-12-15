@@ -9,7 +9,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { backfillCities } from "../src/lib/cities-backfill.mjs";
 import { canonicalCity, cityKnown, parsePlaces, placesForJob } from "../src/lib/place-core.mjs";
-import { readPlaceText } from "../src/lib/place-input-core.mjs";
+import { placeParam, readPlaceText } from "../src/lib/place-input-core.mjs";
 import { REGIONS } from "../src/lib/place-region-core.mjs";
 import { placeSuggestions } from "../src/lib/place-search-core.mjs";
 import { BAY_MATCH, BAY_STRIP, bayText, normKey, placeText, stateFromText, stateName } from "../src/lib/place-text.mjs";
@@ -295,7 +295,7 @@ test("typed places: the first suggestion is the place Enter searches, in every w
     ["chicago, illinois", "Chicago, IL"], ["Chicago, IL", "Chicago, IL"], ["CHICAGO, il", "Chicago, IL"], ["chicago illinois", "Chicago, IL"], ["Chicago IL", "Chicago, IL"],
     ["austin, texas", "Austin, TX"], ["Austin TX", "Austin, TX"], ["AUSTIN tx", "Austin, TX"], ["Austin (TX)", "Austin, TX"], ["Austin, Texas", "Austin, TX"],
     ["New York, New York", "New York, NY"], ["new york, ny", "New York, NY"], ["NY, NY", "New York, NY"], ["boston ma", "Boston, MA"], ["Boston, Massachusetts", "Boston, MA"],
-    ["Boston (MA)", "Boston, MA"], ["sf", "San Francisco, CA"], ["la", "Los Angeles, CA"],
+    ["Boston (MA)", "Boston, MA"], ["sf", "San Francisco, CA"], ["la", "Los Angeles, CA"], ["LA", "Los Angeles, CA"], ["La", "Los Angeles, CA"], ["nyc", "New York, NY"],
     ["Illinois", "IL"], ["illinois", "IL"], ["IL", "IL"], ["Texas (TX)", "TX"], ["New Jersey (NJ)", "NJ"], ["nj", "NJ"], ["new york", "NY"], ["washington", "WA"], ["Washington, DC", "DC"], ["dc", "DC"],
     ["remote", "remote"], ["Remote", "remote"], ["bay area", "bay-area"], ["SF Bay Area", "bay-area"],
     ["德州", "TX"], ["伊利诺伊", "IL"], ["远程", "remote"], ["湾区", "bay-area"],
@@ -307,6 +307,27 @@ test("typed places: the first suggestion is the place Enter searches, in every w
     assert.ok(first, `a suggestion for ${typed}`);
     assert.equal(first.value, want, `first suggestion: ${typed}`);
   }
+  // Louisiana: picked from the list it is sent as "Louisiana (LA)", which reads back as the state; a typed "LA" is Los Angeles
+  await add({ ...job(720, "New Orleans, LA"), job_key: "t:20" }); await backfillCities(db);
+  for (const typed of ["LA", "la", "La"]) {
+    const sg = await s(typed);
+    assert.equal(sg[0].value, "Los Angeles, CA", typed);
+    const la = sg.findIndex((x) => x.kind === "state");
+    assert.equal(sg[la].value, "Louisiana (LA)", "the state is second-best, sent with its name");
+    assert.ok(la > 0 && la <= 2, `Louisiana comes right after Los Angeles for ${typed}`);
+  }
+  const picked = (await s("Louisiana")).find((x) => x.kind === "state");
+  assert.equal(picked.value, "Louisiana (LA)");
+  assert.equal(readPlaceText(picked.value).value, "LA", "the value read back is the state");
+  assert.equal(readPlaceText(picked.value).kind, "state");
+  assert.equal(placeParam(readPlaceText(picked.value).value), picked.value, "refresh, next page and 'search again' send the same value");
+  assert.equal((await s(picked.value))[0].value, "Louisiana (LA)");
+  assert.equal((await s("Louisiana (LA)"))[0].label, "Louisiana (LA)");
+  assert.deepEqual(await search("LA"), ["t:20"], "the state code finds Louisiana's jobs");
+  for (const code of ["DC", "dc", "CA", "NJ"]) assert.equal(placeParam(readPlaceText(code).value), readPlaceText(code).value, `${code} has no clash`);
+  // the short forms that are also state codes or names: "dc" is the state, "sf" and "nyc" are cities
+  assert.equal(readPlaceText("sf").kind, "city");
+  assert.equal(readPlaceText("DC").value, "DC");
   // the first suggestion for text nobody reads is what Enter searches too (the page takes hits[0])
   assert.equal(readPlaceText("chic").kind, "none");
   assert.equal((await s("chic"))[0].value, "Chicago, IL");
