@@ -82,9 +82,12 @@ export function PlaceBox({ name, value: initValue, label: initLabel, locale }: {
   };
 
   // all open jobs there, every level: the search below may show fewer (it starts with intern and entry level)
-  const count = (it: Item) => it.count == null ? "" : t(`库里 ${it.count} 个`, `${it.count} open`);
+  const count = (it: Item) => it.count == null ? "" : it.count === 0 ? t("现在没有岗位", "no jobs now") : t(`库里 ${it.count} 个`, `${it.count} open`);
   const kind = (it: Item) => it.kind === "state" ? t("州", "state") : "";
   const empty = !text.trim();
+  // a state typed by name that has no job now ("Maine"): say so, instead of offering other places
+  const typedState = offline(text, locale).find((i) => i.kind === "state" && [i.label.toLowerCase(), i.value.toLowerCase(), i.label.replace(/\s*\(..\)$/, "").toLowerCase()].includes(text.trim().toLowerCase()));
+  const noJobsState = typedState?.label;
 
   return (
     <div className="relative w-full sm:w-56">
@@ -129,7 +132,9 @@ export function PlaceBox({ name, value: initValue, label: initLabel, locale }: {
             ))}
           </ul>
           {!empty && items !== null && list.length === 0 && (
-            <p className="px-3 py-2 text-sm text-slate-500" role="status">{t("岗位库里没有这个地点的岗位。试试州名，或换个写法。", "No jobs in that place. Try the state, or another spelling.")}</p>
+            <p className="px-3 py-2 text-sm text-slate-500" role="status">{noJobsState
+              ? t(`${noJobsState} 现在没有岗位。`, `No jobs in ${noJobsState} right now.`)
+              : t("岗位库里没有这个地点的岗位。试试州名，或换个写法。", "No jobs in that place. Try the state, or another spelling.")}</p>
           )}
         </div>
       )}

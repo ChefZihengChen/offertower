@@ -1,7 +1,7 @@
 // What a typed place means: ONE reading, used by the search page (Enter) and by the place box's suggestions, so the first
 // suggestion is always the place Enter searches. Server side (it knows the city table).
-import { aliasCity, canonicalCity, cityKnown } from "./place-core.mjs";
-import { isRegion, regionFromText } from "./place-region-core.mjs";
+import { aliasCity, bareCityOf, canonicalCity, cityKnown, normKey } from "./place-core.mjs";
+import { isRegion, REGIONS, regionFromText } from "./place-region-core.mjs";
 import { STATE_NAMES, stateFromText, stateLabel } from "./place-text.mjs";
 
 // A state code that is also a short form of a city in another state: "LA" typed by hand is Los Angeles (in any capitals).
@@ -37,18 +37,36 @@ export function readPlaceText(raw) {
   if (alias && /^[A-Za-z]{2}$/.test(text) && !alias.endsWith(`, ${text.toUpperCase()}`)) return { kind: "city", value: alias, alias: true };
   const state = stateFromText(text);
   if (state) return { kind: "state", value: state };
-  if (alias) return { kind: "city", value: alias, alias: true };
+  // a short form is a guess ("sf" -> San Francisco, CA); the city written out ("New York, NY") is not
+  if (alias === "Washington, DC") return { kind: "state", value: "DC" };   // the district is a state here, however it is written
+  if (alias) return { kind: "city", value: alias, alias: normKey(text) !== normKey(alias), ...(normKey(text) === normKey(alias) ? { state: alias.slice(-2) } : {}) };
+  // "Bay Area, CA", "SF Bay Area, CA": the region, with its state; "Remote, CA": remote
+  const tail = /^(.{1,40}?)\s*(?:,\s*|\()\s*([A-Za-z .]{2,20}?)\s*\)?$/.exec(text);
+  if (tail) {
+    const head = regionFromText(tail[1]);
+    if (head && stateFromText(tail[2]) === REGIONS[head].state) return { kind: "region", value: head };
+    if ((tail[1].toLowerCase() === "remote" || tail[1] === "远程") && stateFromText(tail[2])) return { kind: "remote", value: "remote" };
+  }
   // "Chicago, IL", "chicago, illinois", "Newark (NJ)": a city and its state, written the way the jobs have it
   const m = /^(.{1,50}?)\s*(?:,\s*|\()([A-Za-z .]{2,20})\)?$/.exec(text);
   const inState = m ? stateFromText(m[2]) : null;
-  if (m && inState) return { kind: "city", value: canonicalCity(m[1], inState), state: inState };
-  // "Austin TX", "chicago illinois": no comma, so only a city the table has in that state
+  if (m && inState) {
+    const v = canonicalCity(m[1], inState);
+    return v === "Washington, DC" ? { kind: "state", value: "DC" } : { kind: "city", value: v, state: inState };
+  }
+  // "Austin TX", "chicago illinois": no comma. A city the table has in that state is read; one it does not have is only
+  // `loose` (the suggestions look for it among the jobs)
   const words = text.split(/\s+/);
+  let loose = "";
   for (let n = 1; n <= 3 && n < words.length; n++) {
     const st = stateFromText(words.slice(-n).join(" "));
     if (!st) continue;
     const v = canonicalCity(words.slice(0, -n).join(" "), st);
+    if (v === "Washington, DC") return { kind: "state", value: "DC" };
     if (cityKnown(v)) return { kind: "city", value: v, state: st };
+    loose ||= v;
   }
-  return { kind: "none", value: "" };
+  // a city name alone that the table knows ("san jose"): when no job is there, the page can say so
+  const bare = bareCityOf(text);
+  return { kind: "none", value: "", ...(loose ? { loose } : {}), ...(bare ? { bare } : {}) };
 }

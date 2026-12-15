@@ -31,7 +31,12 @@ async function resolvePlace(raw: string, locale: Locale): Promise<Resolved> {
   const read = readPlaceText(text);
   if (read.kind === "any") return { value: "", label: "" };
   if (read.kind === "city" && !read.alias) {
-    const v = read.value;
+    let v = read.value;
+    // a city the table lacks is matched to the way the jobs write it, in any capitals ("burlington, ma" is "Burlington, MA")
+    if (!cityKnown(v)) {
+      const spelled = await q(`select c from jobs j, unnest(j.cities) c where j.status = 'open' and ${IN_US_SQL} and lower(c) = lower($1) limit 1`, [v]);
+      if (spelled[0]) v = String(spelled[0].c);
+    }
     // a city with no open job: say so, with the way out to the whole state. A city that has jobs at some level is just
     // searched (a level or sponsor filter that leaves nothing is the filters' doing, not a missing city).
     const has = (await q(`select 1 from jobs j where j.status = 'open' and ${IN_US_SQL} and j.cities @> array[$1]::text[] limit 1`, [v])).length > 0;
@@ -44,10 +49,13 @@ async function resolvePlace(raw: string, locale: Locale): Promise<Resolved> {
   try { hits = await placeSuggestions({ query: (s, p) => q(s, p) }, text, locale, { inUsSql: IN_US_SQL }); } catch (e) { console.error("place suggestions failed", e); }
   // the first suggestion is what the box shows first, so it is what Enter searches
   if (hits[0]) {
-    const same = [hits[0].value, hits[0].label, hits[0].value.split(",")[0]].some((x) => x.toLowerCase() === text.toLowerCase());
+    const flat = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, "");   // "burlington ma" is "Burlington, MA"
+    const same = [hits[0].value, hits[0].label, hits[0].value.split(",")[0]].some((x) => flat(x) === flat(text));
     const v = readPlaceText(hits[0].value).value || hits[0].value;   // "Louisiana (LA)" is searched as the state code
     return { value: v, label: placeLabel(v, locale), ...(same ? {} : { note: "guessed" as const }) };
   }
+  // a city the table knows ("san jose", "virginia beach") with no job now: say so, not "not recognized"
+  if (read.bare) return { value: read.bare, label: read.bare, note: "nojobs", state: read.bare.slice(-2) };
   return { value: "", label: text, note: "unknown" };
 }
 
@@ -73,6 +81,12 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
   if (searched) {
     const { sql, params } = searchQuery({ userId: user.id, kw, place, sponsor, fn, level, page, size: PAGE });
     rows = await q(sql, params);
+  }
+  // nothing at the default level (intern and entry): how many there are at every level, with the same other filters
+  let allLevels = 0;
+  if (searched && rows.length === 0 && page === 0 && level !== "all") {
+    const { sql, params } = searchQuery({ userId: user.id, kw, place, sponsor, fn, level: "all", page: 0, size: 5000 });
+    allLevels = (await q(sql, params)).length;
   }
   const more = rows.length > PAGE;
   // what goes in the address: Louisiana is "Louisiana (LA)", because a typed "LA" is Los Angeles
@@ -120,7 +134,15 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
       {!searched ? (
         <p className="mt-8 text-center text-sm text-slate-500">{t("输入关键词或选个条件开始搜。", "Type a keyword or pick a filter.")}</p>
       ) : rows.length === 0 ? (
-        <p className="mt-8 text-center text-sm text-slate-500">{t("没有搜到。换个关键词或放宽条件试试。", "Nothing found. Try another keyword or fewer filters.")}</p>
+        <div className="mt-8 text-center text-sm text-slate-500">
+          <p>{t("没有搜到。换个关键词或放宽条件试试。", "Nothing found. Try another keyword or fewer filters.")}</p>
+          {allLevels > 0 && (
+            <p className="mt-2" data-all-levels>
+              {t(`所有级别有 ${allLevels} 个。`, `${allLevels} at all levels.`)}{" "}
+              <Link className="underline" href={`/search?${new URLSearchParams({ q: kw, place: placeParam_, sponsor, fn, level: "all" }).toString()}`}>{t("看所有级别", "Show all levels")}</Link>
+            </p>
+          )}
+        </div>
       ) : (
         <>
           <ul className="mt-4 divide-y divide-slate-200 rounded-lg border border-slate-200">

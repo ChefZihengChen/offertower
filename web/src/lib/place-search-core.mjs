@@ -2,7 +2,7 @@
 // regions (the SF Bay Area) and "remote". Plain JavaScript over an injected `db` (query(sql, params) -> rows) so the tests
 // run the same code.
 import { aliasCity, normKey, ZH_CITIES } from "./place-core.mjs";
-import { placeParam, placeQuery, readPlaceText } from "./place-input-core.mjs";
+import { placeParam, readPlaceText } from "./place-input-core.mjs";
 import { regionTyped, regionWhere, regionLabel, regionZh } from "./place-region-core.mjs";
 import { STATE_NAMES, stateLabel, stateZh } from "./place-text.mjs";
 
@@ -26,15 +26,20 @@ export async function placeSuggestions(db, qRaw, locale = "en", { inUsSql = "tru
   // a picked state, is that state; "Austin TX" and "chicago, illinois" are "Austin, TX" and "Chicago, IL". The place it
   // names is the first suggestion, so the first suggestion is the place Enter searches.
   const typed = readPlaceText(q);
-  if (typed.kind === "state") q = placeQuery(typed.value);
+  // A typed state name is matched as typed ("Delaware" brings Delaware, OH, not the cities that start with "DE"); the
+  // state's code only brings the cities of that state.
+  if (typed.kind === "state") q = q.replace(/\s*\(([A-Za-z]{2})\)$/, "") || q;
   else if (typed.kind === "city" && !typed.alias) q = typed.value;
+  else if (typed.kind === "remote" && /,|\(/.test(q)) q = "remote";                 // "Remote, CA"
+  else if (typed.kind === "region" && /,|\(/.test(q)) q = regionLabel(typed.value);   // "Bay Area, CA"
+  else if (typed.kind === "none" && typed.loose) q = typed.loose;   // "Burlington MA": a city the table lacks, written as the jobs have it
   const lq = q.toLowerCase();
   const nq = normKey(q);
   const zh = locale === "zh";
   // short forms ("sf", "NYC", "la") are the city they stand for; a typed state code ("CA") also brings the cities of that state
   const alias = q ? aliasCity(q) : null;
   const zhTargets = q ? [...new Set([...Object.entries(ZH_CITIES).filter(([name]) => name.startsWith(q)).map(([, v]) => v), ...(alias ? [alias] : [])])] : [];
-  const typedState = /^[A-Za-z]{2}$/.test(q) && STATE_NAMES[q.toUpperCase()] ? q.toUpperCase() : "";
+  const typedState = typed.kind === "state" ? typed.value : /^[A-Za-z]{2}$/.test(q) && STATE_NAMES[q.toUpperCase()] ? q.toUpperCase() : "";
   const cityRows = await db.query(
     `select c as value, count(*)::int as count from public.jobs j, unnest(j.cities) c
       where j.status = 'open' and ${inUsSql} and ($1 = '' or lower(c) like $2 escape '\\' or lower(c) like $3 escape '\\' or c = any($4::text[])
@@ -53,13 +58,14 @@ export async function placeSuggestions(db, qRaw, locale = "en", { inUsSql = "tru
   if (q) {
     const hit = Object.entries(STATE_NAMES).filter(([code, [en, zhName]]) =>
       code.toLowerCase() === lq || en.toLowerCase().startsWith(lq) || zhName.startsWith(q) || (nq && normKey(en).startsWith(nq))).map(([c]) => c);
+    if (typedState && !hit.includes(typedState)) hit.push(typedState);
     if (hit.length) {
       const counts = new Map((await db.query(
         `select s as code, count(*)::int as n from public.jobs j, unnest(j.states) s where j.status = 'open' and ${inUsSql} and s = any($1::text[]) group by s`, [hit]))
         .map((r) => [r.code, Number(r.n)]));
       for (const code of hit) {
         const n = counts.get(code) ?? 0;
-        if (!n) continue;
+        if (!n && code !== typedState) continue;   // the state typed is listed first even with no job (the box says so), others only with jobs
         const exact = code.toLowerCase() === lq || STATE_NAMES[code][0].toLowerCase() === lq || STATE_NAMES[code][1] === q;
         items.push({ value: placeParam(code), label: stateLabel(code), kind: "state", count: n, rank: exact ? 0 : 2, ...(zh ? { hint: stateZh(code) } : {}) });
       }

@@ -80,6 +80,9 @@ function bareCity(t) {
   return null;
 }
 
+/** The one US city a bare name stands for ("san jose" is "San Jose, CA"), or null. */
+export const bareCityOf = (t) => bareCity(t);
+
 /**
  * Read a job board's location text. Returns { cities: ["Chicago, IL"], states: ["IL"], remote: false }. `states` holds
  * the states of the cities and the states named alone. A city is read when written "City, ST" (any city), or alone

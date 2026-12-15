@@ -12,7 +12,7 @@ import { canonicalCity, cityKnown, parsePlaces, placesForJob } from "../src/lib/
 import { placeParam, readPlaceText } from "../src/lib/place-input-core.mjs";
 import { REGIONS } from "../src/lib/place-region-core.mjs";
 import { placeSuggestions } from "../src/lib/place-search-core.mjs";
-import { BAY_MATCH, BAY_STRIP, bayText, normKey, placeText, stateFromText, stateName } from "../src/lib/place-text.mjs";
+import { BAY_MATCH, BAY_STRIP, STATE_NAMES, bayText, normKey, placeText, stateFromText, stateName } from "../src/lib/place-text.mjs";
 import { streamJsonl } from "../src/lib/jobs-import-core.mjs";
 import { loadMatch } from "./match-load.mjs";
 
@@ -190,7 +190,7 @@ const FIXTURE = [
   ["Saint Helena, CA", [], null], ["Tampa Bay Area; Dover, DE 19901", [], null], ["Hybrid - Palo Alto Office", [], "hybrid"],
   ["Oakland, CA; Berkeley, CA; Seattle, WA", [], null], ["Tallinn; Riga; Vilnius", [], "remote"], ["New Jersey", ["NJ"], null],
   ["Somewhere Plaza Annex", ["TX"], null], ["Atlanta; Georgia; Canada", [], null],
-  ["Remote (United States | Canada)", [], "remote"], ["Remote, Türkiye", [], "remote"], ["Remote CAN; Remote US", ["TX"], "remote"], ["Remote (Canada)", ["WA"], "remote"],
+  ["Remote (United States | Canada)", [], "remote"], ["Remote, Türkiye", [], "remote"], ["Remote CAN; Remote US", ["TX"], "remote", ["can"]], ["CAN", [], null, ["can"]], ["Remote (Canada)", ["WA"], "remote"],
   ["Remote (EMEA)", [], "remote"], ["Remote (UK only)", [], "remote"], ["Canada Remote", [], "remote"], ["Remote UK", [], "remote"], ["Remote, Canada", [], "remote"],
   ["Bay Area (Palo Alto)", [], null], ["New England", ["MA"], null], ["Columbus; Toronto", ["OH"], null], ["Georgia; Ontario, CA", ["GA"], null],
   ["Georgia; New Mexico", [], null], ["Florida; Georgia; Canada", [], null],
@@ -238,7 +238,7 @@ test("fixture: whatever place finds a job it is the first place on the row; 'ful
   // exact full text for the spellings that were lost or wrongly dropped before
   const fx = (loc) => placeText(all.find((r) => r.board_location === loc), "en", { full: true });
   for (const [loc, want] of [
-    ["Remote (United States | Canada)", "United States · Canada · Remote"], ["Remote, Türkiye", "Türkiye · Remote"], ["Remote CAN; Remote US", "CAN · United States · Remote"],
+    ["Remote (United States | Canada)", "United States · Canada · Remote"], ["Remote, Türkiye", "Türkiye · Remote"], ["Remote CAN; Remote US", "Canada · United States · Remote"], ["CAN", "Canada"],
     ["Remote (Canada)", "Canada · Remote"], ["Remote (EMEA)", "EMEA · Remote"], ["Remote (UK only)", "UK only · Remote"], ["Canada Remote", "Canada · Remote"],
     ["Remote UK", "UK · Remote"], ["Remote, Canada", "Canada · Remote"], ["Bay Area (Palo Alto)", "SF Bay Area · Palo Alto, CA"],
     ["New England", "New England"], ["Columbus; Toronto", "Columbus · Toronto"], ["Georgia; Ontario, CA", "Georgia · Ontario, CA"], ["Georgia; New Mexico", "Georgia · New Mexico"],
@@ -342,6 +342,82 @@ test("typed places: the first suggestion is the place Enter searches, in every w
   assert.ok(!(await s("Newark, NJ")).some((x) => x.value === "Newark, NJ"));
   assert.equal(cityKnown(readPlaceText("Chcago, IL").value), false);
   await rows("delete from jobs where job_key like 't:%'");
+});
+
+test("typed places, generated: every city of the sample in every way of writing it, and no stranger city beside a state's name", async () => {
+  const CITIES = ["Chicago, IL", "Austin, TX", "New York, NY", "Boston, MA", "Newark, NJ", "San Francisco, CA", "Los Angeles, CA", "Washington, DC", "Seattle, WA", "Trenton, NJ",
+    "Memphis, TN", "Waco, TX", "Warren, MI", "Denver, CO", "Detroit, MI", "Delaware, OH", "Wailuku, HI", "Kansas City, MO", "Salt Lake City, UT", "Oklahoma City, OK",
+    "Portland, OR", "Atlanta, GA", "Miami, FL", "Dublin, CA", "Paris, TX", "Naples, FL", "Cambridge, MA", "Vancouver, WA", "St. Louis, MO", "Virginia Beach, VA", "Mobile, AL", "Macomb, MI", "Marquette, MI"];
+  // cities the Census table lacks, written the way the jobs have them: they are matched among the jobs, not the table
+  const OFF = ["Burlington, MA", "Lincolnshire, IL", "Sudbury, MA", "Hanscom, MA", "Wakefield, MA", "Needham, MA"].filter((c) => !cityKnown(c));
+  assert.ok(OFF.length >= 2, "the sample has cities that are not in the table");
+  const all = [...CITIES, ...OFF];
+  for (const [i, c] of all.entries()) await add({ ...job(800 + i, c, { states: [c.slice(-2)], workplace: "onsite" }), job_key: `u:${i}` });
+  await rows("update jobs set cities = array[board_location] where job_key like 'u:%'");
+  const s = (q, l = "en") => placeSuggestions(db, q, l, { inUsSql: M.IN_US_SQL });
+  const val = (x) => (x ? readPlaceText(x.value).value || x.value : "");
+  const enter = async (typed) => {   // what search/page.tsx resolvePlace takes
+    const r = readPlaceText(typed);
+    if (r.kind === "city" && !r.alias) {
+      if (cityKnown(r.value)) return r.value;
+      const [x] = await rows("select c from jobs j, unnest(j.cities) c where j.status = 'open' and lower(c) = lower($1) limit 1", [r.value]);
+      return x ? x.c : r.value;
+    }
+    if (r.kind !== "none") return r.value;
+    return val((await s(typed))[0]);
+  };
+  let checks = 0;
+  for (const c of all) {
+    const st = c.slice(-2), nm = c.slice(0, -4), full = stateName(st);
+    const want = c === "Washington, DC" ? ["Washington, DC", "DC"] : [c];
+    const forms = [c, c.toLowerCase(), c.toUpperCase(), `${nm},${st}`, `${nm.toLowerCase()} ${st}`, `${nm} ${st.toLowerCase()}`, ...(st === "DC" ? [] : [`${nm}, ${full}`, `${nm.toLowerCase()} ${full.toLowerCase()}`]),...(nm === full ? [] : [`${nm} (${st})`]), ` ${c} `];   // "New York (NY)" is the label of the state
+    for (const f of forms) {
+      checks++;
+      const e = await enter(f), first = val((await s(f))[0]);
+      assert.ok(want.includes(e), `Enter for "${f}" is ${e}, want ${c}`);
+      assert.equal(first, e, `first suggestion for "${f}" is ${first}, Enter searches ${e}`);
+      assert.ok((await search(e)).length > 0, `"${f}" finds jobs`);
+    }
+  }
+  assert.ok(checks > 300);
+  // a state typed by name brings that state, its cities, and cities whose name starts with what was typed: no strangers
+  let withJobs = 0;
+  for (const [code, [en]] of Object.entries(STATE_NAMES)) {
+    for (const typed of [en, en.toLowerCase(), `${en} (${code})`]) {
+      const lq = typed.replace(/\s*\(..\)$/, "").toLowerCase();
+      const got = await s(typed);
+      for (const x of got) {
+        const ok = x.kind === "state" ? x.label.toLowerCase().startsWith(lq) || x.label.includes(`(${code})`) || x.value === code
+          : x.kind === "city" ? x.value.endsWith(`, ${code}`) || x.value.toLowerCase().startsWith(lq)
+          : false;
+        assert.ok(ok, `"${typed}": a stranger in the list: ${x.value}`);
+      }
+      if (typed === en && got.length) withJobs++;
+    }
+  }
+  assert.ok(withJobs > 10);
+  // a state typed that has no job: it comes first, saying 0; then only cities whose name really starts with what was typed
+  assert.deepEqual((await s("Maine")).map((x) => [x.value, x.count]), [["ME", 0]], "no stranger takes the place of Maine");
+  assert.deepEqual((await s("Delaware")).map((x) => [x.value, x.count]), [["DE", 0], ["Delaware, OH", 1]]);
+  const me = await s("ME");
+  assert.deepEqual([me[0].value, me[0].count], ["ME", 0], "ME is Maine first, saying it has no jobs");
+  assert.ok(me.slice(1).every((x) => x.kind !== "city" || x.value.toLowerCase().startsWith("me")), "after it only cities whose name starts with me");
+  assert.ok(me.some((x) => x.value === "Memphis, TN"));
+  const ma = (await s("massachusetts")).map((x) => x.value);
+  assert.ok(ma.includes("MA") && ma.includes("Boston, MA"));
+  assert.ok(!ma.some((v) => /^(Macomb|Marquette)/.test(v)), "no city that merely starts like the code MA");
+  // foreign codes are not US states; real US towns of those names are
+  for (const b of ["Berlin (DE)", "Berlin, DE", "Munich, DE", "Bangalore (IN)", "Hyderabad, IN", "Cambridge (UK)", "Toronto, CA"]) assert.deepEqual(parsePlaces(b).cities, [], b);
+  for (const [b, c] of [["Dublin, CA", "Dublin, CA"], ["Vancouver, WA", "Vancouver, WA"], ["Paris, TX", "Paris, TX"], ["Naples, FL", "Naples, FL"], ["Cambridge, MA", "Cambridge, MA"], ["London, KY", "London, KY"]])
+    assert.deepEqual(parsePlaces(b).cities, [c], b);
+  assert.deepEqual(placesForJob("Berlin, DE", ["DE"]).states, [], "the text is a foreign city: the pipeline's DE is dropped");
+  // the small ones
+  assert.equal(readPlaceText("Bay Area, CA").value, "bay-area");
+  assert.equal(readPlaceText("SF Bay Area, CA").value, "bay-area");
+  assert.equal(readPlaceText("Remote, CA").value, "remote");
+  assert.equal(readPlaceText("New York, NY").alias, false, "the city written out is not a guess");
+  assert.equal(readPlaceText("san jose").bare, "San Jose, CA");
+  await rows("delete from jobs where job_key like 'u:%'");
 });
 
 test("start-up backfill: a foreign list loses the pipeline's state, and a second run changes nothing", async () => {
