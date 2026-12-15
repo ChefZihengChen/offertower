@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { closeTailorTask } from "@/lib/agent";
+import { closeTailorTask, ensureTailorTask } from "@/lib/agent";
 import { getUser } from "@/lib/auth";
 import { logEvent } from "@/lib/events";
 import { clockOf, track } from "@/lib/track";
@@ -10,6 +10,8 @@ import { clockOf, track } from "@/lib/track";
 //   POST { action: "none" }                  "none of them": all still asked count as not applied, and the box closes for today
 //   POST { action: "close" }                 the x: not today
 //   POST { action: "undo_no", card }         take a "not applied" back
+//   POST { action: "undo_yes", card }        take an "applied" back: only while that answer is the job's latest change (else 409 cannot_undo);
+//                                            the click on apply stays, the job is asked about again, its tailor task opens again
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
 export async function GET() {
@@ -42,6 +44,12 @@ export async function POST(req: Request) {
     case "undo_no":
       if (!card) return bad("answer");
       return (await track.askUndoNo(u.id, card)) ? NextResponse.json({ ok: true }) : bad("not_found", 404);
+    case "undo_yes": {
+      if (!card) return bad("answer");
+      if (!(await track.askUndoYes(u.id, card))) return bad("cannot_undo", 409);
+      await ensureTailorTask(u.id, card);   // the job is not applied again: its tailor task opens again (if it was wanted)
+      return NextResponse.json({ ok: true });
+    }
     default:
       return bad("unknown action");
   }

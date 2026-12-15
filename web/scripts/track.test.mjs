@@ -473,3 +473,27 @@ test("every way of marking a job applied closes its tailor task", () => {
   assert.match(src("app/api/track/cards/[id]/route.ts"), /case "reapply"[\s\S]*closeTailorTask/);
   assert.match(src("lib/agent.ts"), /r\.applied[^\n]*closeTailorTask|closeTailorTask[^\n]*\n[^\n]*r\.applied/);
 });
+
+test("taking back a 'yes' of the daily question keeps the click and asks again; only while it is the latest change and from that question", async () => {
+  const c = await reset();
+  await pg.query("update cards set apply_clicked = now() - interval '2 days' where id = $1", [c.j1]);
+  const clicked = (await db.one("select apply_clicked::text as a from cards where id = $1", [c.j1])).a;
+  assert.deepEqual(await K.askAnswer(U, c.j1, true), { changed: true });
+  assert.equal(await K.askUndoYes(U, c.j1), true);
+  assert.deepEqual(await db.one("select applied_at, stage, stage_at, ask_dismissed_at, apply_clicked::text as a from cards where id = $1", [c.j1]), { applied_at: null, stage: null, stage_at: null, ask_dismissed_at: null, a: clicked });
+  assert.equal((await db.one("select count(*)::int as n from card_updates where card_id = $1", [c.j1])).n, 0, "the record of that answer is gone");
+  assert.ok((await K.askToday(U, clock())).cards.some((x) => x.id === c.j1), "asked again");
+  // answering yes again is dated the same click day, not today
+  await K.askAnswer(U, c.j1, true);
+  assert.equal((await db.one("select applied_at::text as a from cards where id = $1", [c.j1])).a, clicked);
+  // after another change it is refused
+  await K.setStage(U, c.j1, "assessment");
+  assert.equal(await K.askUndoYes(U, c.j1), false);
+  assert.equal(await stageOf(c.j1), "assessment");
+  // an applied job from the page's tick (not the daily question), a job not applied, and another user's job are refused
+  await K.markApplied(U, c.j2, "user");
+  assert.equal(await K.askUndoYes(U, c.j2), false);
+  assert.equal(await K.askUndoYes(U, c.j3), false);
+  await K.askAnswer(U, c.j4, true);
+  assert.equal(await K.askUndoYes(OTHER, c.j4), false);
+});

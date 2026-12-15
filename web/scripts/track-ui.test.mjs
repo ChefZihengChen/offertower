@@ -160,6 +160,12 @@ test("the pages show the applied jobs, the stage, the way to /track, in both lan
   // "Didn't apply": the row stays with its undo; taking it back asks again
   assert.equal((await post("/api/track/ask", { action: "answer", card: asked, applied: false })).status, 200);
   assert.equal((await post("/api/track/ask", { action: "undo_no", card: asked })).status, 200);
+  // "Applied" then take it back: the job is asked about again and its tailor task is open again; a second take-back is refused
+  assert.equal((await post("/api/track/ask", { action: "answer", card: asked, applied: true })).status, 200);
+  assert.ok(!oj("tasks").tasks.some((x) => x.card === asked), "applied: no tailor task");
+  assert.equal((await post("/api/track/ask", { action: "undo_yes", card: asked })).status, 200);
+  assert.ok(oj("tasks").tasks.some((x) => x.card === asked), "its tailor task is open again");
+  assert.equal((await post("/api/track/ask", { action: "undo_yes", card: asked })).status, 409);
 
   const a = oj("jobs", "add", draft("a.json", { company: "Quillstone Software", title: "Product Analyst", jd_text: JD("Quillstone Software", "Product Analyst") })).card;
   const b = oj("jobs", "add", draft("b.json", { company: "Harborpoint Health", title: "Operations Analyst", jd_text: JD("Harborpoint Health", "Operations Analyst") })).card;

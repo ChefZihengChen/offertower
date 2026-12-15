@@ -336,6 +336,21 @@ export function trackWith({ q, one }: Db) {
     await askClose(userId, clock);
   }
 
+  /** Take back a "yes" of the daily question: only the applied record that answer made, and only while nothing changed after it. The click on
+   *  "apply" stays (the job is asked about again, dated the same day). Returns false when it cannot be taken back. */
+  async function askUndoYes(userId: string, cardId: number) {
+    const last = await one<{ id: number; source: Source; from_stage: Stage | null; status: UpdateStatus; undone: boolean }>(
+      `select id::int, source, from_stage, status, (undone_at is not null) as undone from card_updates
+        where card_id = $1 and user_id = $2 and status = 'confirmed' and undone_at is null order by id desc limit 1`, [cardId, userId]);
+    if (!last || last.source !== "daily_ask" || last.from_stage !== null) return false;
+    const r = await one<{ id: number }>(
+      `update cards set applied_at = null, stage = null, stage_at = null, due_on = null, snooze_until = null, unapplied = null, ask_dismissed_at = null
+        where id = $1 and user_id = $2 and applied_at is not null returning id::int`, [cardId, userId]);
+    if (!r) return false;
+    await q("delete from card_updates where id = $1", [last.id]);
+    return true;
+  }
+
   /** Take back a "no" (the job is asked about again tomorrow). */
   async function askUndoNo(userId: string, cardId: number) {
     return !!(await one("update cards set ask_dismissed_at = null where id = $1 and user_id = $2 and applied_at is null returning id", [cardId, userId]));
@@ -477,5 +492,5 @@ export function trackWith({ q, one }: Db) {
   }
 
   return { appliedList, countsOf, proposals, navCount, history, setStage, markApplied, unapply, reapply, editCard, snooze, undoUpdate, undoLast, confirmUpdate, dismissUpdate,
-    askToday, askClose, askAnswer, askNone, askUndoNo, appliedForAi, openedNotApplied, appliedToday, submit };
+    askToday, askClose, askAnswer, askNone, askUndoNo, askUndoYes, appliedForAi, openedNotApplied, appliedToday, submit };
 }
