@@ -84,6 +84,7 @@ MAX_429_PER_BOARD = 4        # all the 429 waits one board may use in one round,
 _sleep = None                # tests replace it (None: time.sleep)
 _wd = {"gap": WORKDAY_GLOBAL_GAP, "until": 0.0, "last": 0.0}
 stats = {"429": 0, "gave_up": 0, "challenged": 0}   # counted for the run report
+blocked = set()    # board ids given up on a 429 or a bot check in this read_all (the run report tells that from "no internet")
 
 
 def _nap(seconds):
@@ -297,9 +298,9 @@ def sr_place(loc):
 
 def fetch_smartrecruiters(slug, known):
     api = f"https://api.smartrecruiters.com/v1/companies/{slug}/postings"
-    out, details = {}, 0
+    out, details, budget = {}, 0, {"n": 0}
     for page in range(MAX_PAGES["smartrecruiters"]):
-        data, _ = _patient("smartrecruiters", None, lambda: common.get_json(f"{api}?limit=100&offset={page * 100}", 60))
+        data, _ = _patient("smartrecruiters", None, lambda: common.get_json(f"{api}?limit=100&offset={page * 100}", 60), budget)
         posts = (data or {}).get("content") or []
         for j in posts:
             pid = str(j.get("id") or "")
@@ -312,7 +313,7 @@ def fetch_smartrecruiters(slug, known):
             if not may_matter(j.get("name"), place) or details >= MAX_DETAILS:
                 continue
             details += 1
-            full, _ = _patient("smartrecruiters", None, lambda: common.get_json(f"{api}/{pid}", 60))
+            full, _ = _patient("smartrecruiters", None, lambda: common.get_json(f"{api}/{pid}", 60), budget)
             out[pid] = parse_smartrecruiters_job(full or {}, j, slug)
         if not posts or (page + 1) * 100 >= ((data or {}).get("totalFound") or 0):
             break
@@ -401,6 +402,7 @@ def read_one(b, fresh_hours=20, now=None):
             write_cache(b, entry)
             return entry, "read"
         except RateLimited:
+            blocked.add(board_id(b))
             break      # already waited and tried 4 times: leave this board for the next round, do not hammer it again
         except Exception as e:
             last = e
@@ -411,6 +413,7 @@ def read_one(b, fresh_hours=20, now=None):
 def read_all(boards, workers=12, fresh_hours=20, log=print):
     """Read every board. -> ({board_id: entry}, {board_id: how})."""
     out, how, t0 = {}, {}, time.time()
+    blocked.clear()
     with cf.ThreadPoolExecutor(workers) as ex:
         # Workday boards go last: a thread waiting for one of the WORKDAY_AT_ONCE places must not hold up the quick boards
         ordered = sorted(boards, key=lambda b: b["ats"] == "workday")

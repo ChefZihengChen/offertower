@@ -45,6 +45,7 @@ import sponsor
 
 KEEP_CLOSED_DAYS = 14
 LOCK_STALE_SECONDS = 3 * 3600
+LOCK_YOUNG_SECONDS = 30      # an empty or unreadable lock file this young is a lock being written, not a stale one
 EXIT_OK, EXIT_NO_INTERNET, EXIT_BAD_ARGS, EXIT_BUSY = 0, 1, 2, 3
 
 
@@ -85,6 +86,11 @@ def take_lock(path):
                 pid, started = int(info.get("pid", 0)), float(info.get("started", 0))
             except Exception:
                 pid, started = 0, 0
+                try:       # empty or half-written: its owner may be writing it right now
+                    if time.time() - os.path.getmtime(path) < LOCK_YOUNG_SECONDS:
+                        return False
+                except OSError:
+                    pass
             if started and time.time() - started < LOCK_STALE_SECONDS and pid_alive(pid):
                 return False
             try:
@@ -97,6 +103,22 @@ def take_lock(path):
                        "started_at": time.strftime("%Y-%m-%d %H:%M:%S")}, f)
         return True
     return False
+
+
+def release_lock(path):
+    """Delete the lock only when it is ours (its pid is this process)."""
+    try:
+        info = json.load(open(path, encoding="utf-8"))
+        if int(info.get("pid", 0)) != os.getpid():
+            return
+    except FileNotFoundError:
+        return
+    except Exception:
+        pass       # unreadable: it can only be ours if we just wrote it half way; remove
+    try:
+        os.remove(path)
+    except OSError:
+        pass
 
 
 def schema():
@@ -240,10 +262,7 @@ def main(argv=None):
     try:
         return refresh(a)
     finally:
-        try:
-            os.remove(lock)
-        except OSError:
-            pass
+        release_lock(lock)
 
 
 def make_parser():
@@ -282,6 +301,11 @@ def refresh(a):
     entries, how = boards_mod.read_all(board_list, workers=a.workers, fresh_hours=a.fresh_hours)
     hc = collections.Counter(how.values())
     read_ok = {b for b, h in how.items() if h in ("read", "unchanged", "fresh")}
+    if not read_ok and all(boards_mod.board_id(b) in boards_mod.blocked for b in board_list):
+        print(f"\nboards read 0/{len(board_list)}: every board refused the automatic read (bot check or rate limit). "
+              "Skipped this round; nothing was written. Try again later, or add other boards.")
+        print("\n这些招聘页拒绝了自动读取（机器人验证或限流），本轮跳过，什么都没写，不用导入。过一阵再试，或者换别的招聘页。")
+        return EXIT_NO_INTERNET
     if not read_ok:
         # every board failed: almost always no internet here (offline, a proxy or VPN, or an AI tool's sandbox that
         # blocks the network), not 6,000 companies down at once. Say so instead of "done: 0 jobs", and write nothing.

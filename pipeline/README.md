@@ -134,7 +134,8 @@ itself loads), but `boards.json` ships with none: each company's address differs
 `name` 写你想在网页上看到的公司名（担保记录也按它去对）。加完可以只读这一家试试：`python3 pipeline/run.py --boards workday:acme/wd5/AcmeCareers`。
 
 很多公司的 Workday 招聘页有机器人验证（Cloudflare），本项目不绕过；读不到的公司不收录（读到一半遇到验证的，本轮跳过，保留昨天的结果）。
-Many companies' Workday pages sit behind a bot check (Cloudflare). This project does not bypass it; companies it cannot read are not included.
+Many companies' Workday pages sit behind a bot check (Cloudflare). This project does not bypass it; companies it cannot read are not included. A board that hits the check half way is skipped this round and yesterday's
+result is kept.
 
 The slug is `tenant/wdN/site` for Workday (from `https://tenant.wdN.myworkdayjobs.com/site`) and the company id for
 SmartRecruiters (from `https://jobs.smartrecruiters.com/<id>`). Try one with `--boards`.

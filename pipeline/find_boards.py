@@ -374,6 +374,12 @@ def main(argv=None):
         if bad:
             print(f"{len(bad)} rows without name, ats and slug; nothing added. / 有 {len(bad)} 行缺 name、ats 或 slug，没有加入。")
             return 2
+        known = SYSTEMS + ["workday"]
+        odd = sorted({str(x["ats"]) for x in extra if x["ats"] not in known})
+        if odd:
+            print(f"unknown job board system {', '.join(odd)} (known: {', '.join(known)}); nothing added. / "
+                  f"不认识的招聘系统 {', '.join(odd)}（可用：{', '.join(known)}），没有加入。")
+            return 2
         rows, added = merge_boards(boards, extra)
         if added:
             BOARDS.write_text(dump_boards(rows), encoding="utf-8")

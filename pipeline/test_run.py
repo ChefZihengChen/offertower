@@ -158,6 +158,7 @@ def test_a_dead_or_old_lock_is_taken_over_and_removed_after_the_run():
     code, out = runit()
     assert code == 0 and not lock.exists(), out
     lock.write_text("not json")
+    os.utime(lock, (time.time() - 120, time.time() - 120))      # a young unreadable lock would count as alive
     code, out = runit()
     assert code == 0 and not lock.exists(), out
 
@@ -500,6 +501,63 @@ def test_a_429_from_smartrecruiters_is_retried_too():
     try:
         assert boards.fetch("smartrecruiters", "Brightmoor")[0] == {}
         assert 30 in sleeps and boards.stats["429"] == 1
+    finally:
+        boards._sleep, common.get_json = old
+
+
+def test_a_young_empty_lock_is_alive_and_an_old_empty_one_is_not():
+    lock = common.WORK / "run.lock"
+    lock.write_text("")                                         # just created, owner not yet written the JSON
+    try:
+        assert run.take_lock(lock) is False and lock.exists()
+        old = time.time() - 120
+        os.utime(lock, (old, old))
+        assert run.take_lock(lock) is True
+    finally:
+        if lock.exists():
+            lock.unlink()
+
+
+def test_the_lock_is_only_removed_by_its_owner():
+    lock = common.WORK / "run.lock"
+    lock.write_text(json.dumps({"pid": os.getpid() + 1, "started": time.time()}))
+    run.release_lock(lock)
+    assert lock.exists()
+    lock.write_text(json.dumps({"pid": os.getpid(), "started": time.time()}))
+    run.release_lock(lock)
+    assert not lock.exists()
+
+
+def test_all_boards_blocked_says_so_not_no_internet():
+    before = (TMP / "out" / "jobs.v1.jsonl.gz").read_bytes()
+    real = boards.read_all
+    def blocked_all(bl, **k):
+        boards.blocked.update(boards.board_id(b) for b in bl)
+        return {}, {boards.board_id(b): "failed" for b in bl}
+    boards.read_all = blocked_all
+    try:
+        code, out = runit()
+    finally:
+        boards.read_all = real
+        boards.blocked.clear()
+    assert code == 1 and "bot check or rate limit" in out and "机器人验证或限流" in out, (code, out)
+    assert "could not reach" not in out
+    assert (TMP / "out" / "jobs.v1.jsonl.gz").read_bytes() == before
+
+
+def test_smartrecruiters_shares_one_429_budget_per_board():
+    sleeps = []
+    old = boards._sleep, common.get_json
+    boards._sleep = sleeps.append
+    def get(url, timeout=60, etag=None):
+        raise _e429(1)
+    common.get_json = get
+    try:
+        try:
+            boards.fetch("smartrecruiters", "Brightmoor")
+            assert False, "should give up"
+        except boards.RateLimited:
+            pass
     finally:
         boards._sleep, common.get_json = old
 

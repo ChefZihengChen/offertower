@@ -126,6 +126,22 @@ def test_apply_adds_no_duplicates_and_keeps_the_blocks_sorted():
     assert fb.merge_boards(real, [])[0] == real, "boards.json is already in this order"
 
 
+def test_apply_file_refuses_an_unknown_system_and_writes_nothing():
+    saved = fb.BOARDS
+    fb.BOARDS = TMP / "boards.json"
+    fb.BOARDS.write_text("[]")
+    f = TMP / "extra.json"
+    try:
+        f.write_text(json.dumps([{"name": "N", "ats": "workdayy", "slug": "x"}]))
+        assert fb.main(["--apply-file", str(f)]) == 2
+        assert fb.BOARDS.read_text() == "[]"
+        f.write_text(json.dumps([{"name": "N", "ats": "workday", "slug": "a/wd1/Site"}]))
+        assert fb.main(["--apply-file", str(f)]) == 0
+        assert "workday" in fb.BOARDS.read_text()
+    finally:
+        fb.BOARDS = saved
+
+
 # ---------------------------------------------------------------- throttle
 
 def test_the_throttle_key_is_the_host():
