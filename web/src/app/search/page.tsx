@@ -10,6 +10,7 @@ import { searchQuery, type MatchJob } from "@/lib/match";
 import { placeText, STATE_NAMES, stateName } from "@/lib/place";
 import { placeSuggestions } from "@/lib/place-search-core.mjs";
 import { quotaOf } from "@/lib/quota";
+import { Dots, Place } from "@/components/Place";
 import { PlaceBox } from "./PlaceBox";
 import { SponsorTag } from "./SponsorTag";
 import { WantButton } from "./WantButton";
@@ -108,9 +109,10 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
                   <p className="font-medium leading-snug">{j.title}{j.ats === "sample" && <SampleTag locale={locale} className="ml-2" />}</p>
                   <p className="mt-0.5 text-sm text-slate-700">{j.company}</p>
                   <p className="mt-1 text-sm leading-relaxed text-slate-500">
-                    {[lab(locale, j.employment_type === "internship" ? EMPLOYMENT : SENIORITY, j.employment_type === "internship" ? "internship" : j.seniority === "unclear" ? null : j.seniority),
-                      lab(locale, FUNCTION, j.function), pay(locale, j.salary_min, j.salary_max, j.salary_period), placeText(j, locale),
-                      daysAgo(locale, j.posted || j.first_seen)].filter(Boolean).join(" · ")}
+                    <Dots parts={[lab(locale, j.employment_type === "internship" ? EMPLOYMENT : SENIORITY, j.employment_type === "internship" ? "internship" : j.seniority === "unclear" ? null : j.seniority),
+                      lab(locale, FUNCTION, j.function), pay(locale, j.salary_min, j.salary_max, j.salary_period),
+                      placeText(j, locale) && <Place job={j} locale={locale} prefer={place} />,
+                      daysAgo(locale, j.posted || j.first_seen)]} />
                   </p>
                 </Link>
                 <div className="flex items-center justify-between gap-3 sm:shrink-0 sm:justify-end">

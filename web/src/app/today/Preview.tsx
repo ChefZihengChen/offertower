@@ -7,6 +7,7 @@ import type { Locale } from "@/lib/i18n";
 import { daysAgo, EMPLOYMENT, FUNCTION, lab, pay, SENIORITY } from "@/lib/labels";
 import { IN_US_SQL, JOB_COLS_J, type MatchJob } from "@/lib/match";
 import { placeText } from "@/lib/place";
+import { Dots, Place } from "@/components/Place";
 
 // Before a profile exists there is nothing to match against, so /today shows the newest open jobs as they are and
 // says how to get jobs picked for you. On a new install these are the fictional sample jobs (shared/sample).
@@ -40,9 +41,10 @@ export async function Preview({ locale, t, auto = false }: { locale: Locale; t: 
                 <p className="font-medium leading-snug">{j.title}{j.ats === "sample" && <SampleTag locale={locale} className="ml-2" />}</p>
                 <p className="mt-0.5 text-sm text-slate-700">{j.company}</p>
                 <p className="mt-1 text-sm leading-relaxed text-slate-500">
-                  {[lab(locale, j.employment_type === "internship" ? EMPLOYMENT : SENIORITY, j.employment_type === "internship" ? "internship" : j.seniority === "unclear" ? null : j.seniority),
-                    lab(locale, FUNCTION, j.function), pay(locale, j.salary_min, j.salary_max, j.salary_period), placeText(j, locale),
-                    daysAgo(locale, j.posted || j.first_seen)].filter(Boolean).join(" · ")}
+                  <Dots parts={[lab(locale, j.employment_type === "internship" ? EMPLOYMENT : SENIORITY, j.employment_type === "internship" ? "internship" : j.seniority === "unclear" ? null : j.seniority),
+                    lab(locale, FUNCTION, j.function), pay(locale, j.salary_min, j.salary_max, j.salary_period),
+                    placeText(j, locale) && <Place job={j} locale={locale} />,
+                    daysAgo(locale, j.posted || j.first_seen)]} />
                 </p>
               </Link>
               <SponsorTag job={j} locale={locale} className="min-w-0 sm:max-w-[16rem]" />

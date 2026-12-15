@@ -76,6 +76,7 @@ export default async function Today({ searchParams }: PageProps<"/today">) {
           fedToday={today?.n ?? 0}
           quota={quota}
           waiting={waiting}
+          targets={p.target_places ?? []}
           local
         />
       )}

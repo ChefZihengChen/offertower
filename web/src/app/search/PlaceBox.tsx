@@ -72,7 +72,8 @@ export function PlaceBox({ name, value: initValue, label: initLabel, locale }: {
     }
   };
 
-  const count = (it: Item) => it.count == null ? "" : t(`${it.count} 个岗位`, `${it.count} job${it.count === 1 ? "" : "s"}`);
+  // all open jobs there, every level: the search below may show fewer (it starts with intern and entry level)
+  const count = (it: Item) => it.count == null ? "" : t(`库里 ${it.count} 个`, `${it.count} open`);
   const kind = (it: Item) => it.kind === "state" ? t("州", "state") : "";
   const empty = !text.trim();
 
