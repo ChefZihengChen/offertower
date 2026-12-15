@@ -25,6 +25,8 @@ import { PrepStatus } from "../PrepStatus";
 import { isClosed, prepErrorText } from "../prep-text";
 import { isWorkdayKey } from "@/lib/workday-pack";
 import { ApplyActions } from "./ApplyActions";
+import { STAGE } from "@/app/track/track-text";
+import type { Stage } from "@/lib/track-core";
 import { LiveRefresh } from "../LiveRefresh";
 
 type Pack = { mode: string; resume: Resume; issues: Issue[]; answers: Answer[]; keywords: { jd: string; resume: string }[]; gaps: string[]; version: number; updated_at: string; form: Form | null };
@@ -44,12 +46,14 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
   const [queue, doneList] = await Promise.all([toApply(user.id), appliedList(user.id)]);
   // "job i of k" while the user works through the ready ones (this one counts when it is ready)
   const place = isReady(c) ? runPosition(queue, id, run) : null;
-  const [pack, p, facts, openTask, base] = await Promise.all([
+  const [pack, p, facts, openTask, base, tracked] = await Promise.all([
     one<Pack>("select mode, resume, issues, answers, keywords, gaps, version, updated_at::text, form from packs where card_id = $1 and user_id = $2", [id, user.id]),
     getProfile(user.id), getFacts(user.id),
     // a task already handed to the user's own AI for this job (lib/agent.ts): the page shows its sentence again
     one<{ id: number }>("select id::int from tasks where user_id = $1 and card_id = $2 and kind = 'tailor' and status = 'open'", [user.id, id]),
     one<{ content: Resume & { mode?: string } }>("select content from base_resumes where user_id = $1 order by version desc limit 1", [user.id]),
+    // an applied job's stage: changed only on "投递跟进" (/track), the page links there
+    one<{ stage: Stage }>("select coalesce(stage, 'applied') as stage from cards where id = $1 and user_id = $2 and applied_at is not null", [id, user.id]),
   ]);
   // not tailored yet and the base resume no longer fits the facts (a fact changed or went since it was written): the
   // job started from the facts as written instead (lib/resume.ts startingResume), and the page says why
@@ -74,7 +78,9 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
     <div className="mx-auto max-w-5xl px-4 py-5">
       <LiveRefresh sig={applySig(queue, doneList.length)} />
       <div className="flex items-baseline justify-between gap-3">
-        <Link href="/apply" className="text-sm text-slate-500">← {t("要投的", "To apply")}</Link>
+        {c.applied_at
+          ? <Link href="/track" className="text-sm text-slate-500">← {t("投递跟进", "Applications")}</Link>
+          : <Link href="/apply" className="text-sm text-slate-500">← {t("要投的", "To apply")}</Link>}
         {place && <span data-queue-pos className="text-sm text-slate-600">{t(`第 ${place.i} / ${place.k} 份`, `Job ${place.i} of ${place.k}`)}</span>}
       </div>
       {/* phone: the title on its own lines, the buttons below it; from sm up, side by side */}
@@ -86,6 +92,12 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
         <ApplyActions id={id} url={applyHref} closed={j.closed || gone} gone={gone} applied={!!c.applied_at} locale={locale} run={run} queued={!c.applied_at && c.prep === "ready"} inRun={inRun} aiReady={c.ai === "review"}
           hasForm={(!!form || isWorkdayKey(c.job?.job_key)) && c.prep === "ready" && !noHeader && draft?.state !== "running"} canRetry={c.prep !== "running" && !gone} />
       </div>
+      {tracked && (
+        <p data-track-stage className="mt-2 text-sm text-slate-600">
+          <span className={`rounded px-1.5 py-0.5 ${STAGE[tracked.stage].tone}`}>{t(`现在：${STAGE[tracked.stage].zh}`, `Now: ${STAGE[tracked.stage].en}`)}</span>
+          {" · "}<Link href={`/track#job-${id}`} className="text-blue-700 underline">{t("在投递跟进里改 →", "Change it in Applications →")}</Link>
+        </p>
+      )}
       {c.prep === "ready" && <div className="mt-2 flex flex-wrap items-center gap-2"><PrepStatus id={id} prep={c.prep} locale={locale} ai={c.ai} stalled={c.stalled} refused={c.refused} /></div>}
       {stale && <StaleNote id={id} locale={locale} />}
       {c.prep === "ready" && form && !j.closed && <ExtensionNote locale={locale} className="mt-3" />}

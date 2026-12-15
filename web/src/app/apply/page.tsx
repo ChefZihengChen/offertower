@@ -9,14 +9,15 @@ import { SampleTag, TailorAll } from "@/components/TailorAll";
 import { applySig, isReady, waitingCount } from "@/lib/queue";
 import { LiveRefresh } from "./LiveRefresh";
 import { StartQueue } from "./StartQueue";
-import { UnapplyButton } from "./UnapplyButton";
+import { DailyAsk } from "@/components/DailyAsk";
+import { clockOf, track } from "@/lib/track";
 import { ExtensionNote } from "./ExtensionNote";
 import { StaleNote } from "./PackNotes";
 import { PrepStatus } from "./PrepStatus";
 import { isClosed } from "./prep-text";
 
-// "要投的" (PRD F12): every job the user wants, with its pack's state. Ticking "applied" moves it to the folded list
-// below; this is not a tracking board (no stages after applying).
+// "要投的" (PRD F12): every job the user wants and has not applied to yet, with its pack's state. Once applied, a job
+// moves to "投递跟进" (/track): one line at the bottom points there.
 /** What the list says when "Submitted, next" has gone through the ready jobs: the ones still ready are the ones skipped. */
 const doneText = (t: (zh: string, en: string) => string, skipped: number, waiting: number) => {
   const ai = waiting > 0 ? t(`还有 ${waiting} 份等你的 AI。`, `${waiting} still wait for your AI.`) : "";
@@ -27,7 +28,7 @@ const doneText = (t: (zh: string, en: string) => string, skipped: number, waitin
 export default async function ApplyList({ searchParams }: PageProps<"/apply">) {
   const user = await requireUser();
   const { locale, t } = await getT();
-  const [list, done, quota] = await Promise.all([toApply(user.id), applied(user.id), quotaOf(user.id)]);
+  const [list, done, quota, ask] = await Promise.all([toApply(user.id), applied(user.id), quotaOf(user.id), clockOf(user.id).then((c) => track.askToday(user.id, c))]);
   const ready = list.filter(isReady);
   const waiting = waitingCount(list);
   const finished = (await searchParams).done === "1";
@@ -38,7 +39,8 @@ export default async function ApplyList({ searchParams }: PageProps<"/apply">) {
       <p className="mt-1 text-sm text-slate-600">{t("你的 AI 把每个岗位的简历和申请表答案改好后，会在这里变成「写好了」。投完一份点「已提交，下一个」。", "When your AI has tailored a job's resume and form answers it shows here as ready. After each one, press \"Submitted, next\".")}</p>
       <p className="mt-1"><QuotaLine locale={locale} quota={quota} className="text-sm" /></p>
       <GoalNote locale={locale} quota={quota} className="mt-1" />
-      {finished && <p data-queue-done className="mt-3 rounded-md bg-emerald-50 p-3 text-sm text-emerald-900" role="status">{doneText(t, ready.length, waiting)}</p>}
+      <div className="mt-3"><DailyAsk locale={locale} ask={ask} /></div>
+      {finished && <p data-queue-done className="mt-3 rounded-md bg-emerald-50 p-3 text-sm text-emerald-900" role="status">{doneText(t, ready.length, waiting)} {t("投了的都在「投递跟进」里。", "Everything you sent is in Applications.")}</p>}
       {ready.length > 0 && <StartQueue id={ready[0].id} label={t(`开始投（${ready.length} 份已写好）→`, `Start applying (${ready.length} ready) →`)} />}
       {waiting > 0 && <div className="mt-3"><TailorAll locale={locale} count={waiting} /></div>}
       {list.length > 0 && <ExtensionNote locale={locale} className="mt-3" />}
@@ -77,17 +79,9 @@ export default async function ApplyList({ searchParams }: PageProps<"/apply">) {
         </ul>
       )}
       {done.length > 0 && (
-        <details className="mt-6 rounded-lg border border-slate-200">
-          <summary className="cursor-pointer px-4 py-2 text-sm text-slate-600">{t(`已申请 ${done.length} 个`, `${done.length} applied`)}</summary>
-          <ul className="divide-y divide-slate-100">
-            {done.map((c) => (
-              <li key={c.id} className="flex items-center gap-3 hover:bg-slate-50">
-                <Link href={`/apply/${c.id}`} className="block min-w-0 flex-1 px-4 py-2 text-sm break-words">{jobOf(c).company} · {jobOf(c).title} <span className="text-xs text-slate-500">{c.applied_at?.slice(0, 10)}</span></Link>
-                <UnapplyButton id={c.id} locale={locale} />
-              </li>
-            ))}
-          </ul>
-        </details>
+        <Link href="/track" data-to-track className="mt-6 block rounded-lg border border-slate-200 px-4 py-3 text-sm text-slate-700 hover:bg-slate-50">
+          {t(`已投 ${done.length} 个，之后的测评、面试、结果在「投递跟进」里记 →`, `${done.length} applied. Track tests, interviews and results in Applications →`)}
+        </Link>
       )}
     </div>
   );

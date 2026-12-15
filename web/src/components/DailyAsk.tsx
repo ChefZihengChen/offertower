@@ -1,0 +1,125 @@
+"use client";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { shortDate, without } from "@/app/track/track-text";
+import { tFor, type Locale } from "@/lib/i18n";
+import { errorText, send } from "@/lib/labels";
+
+// "这几个投了吗？" once a day (docs/specs/投递跟进_设计.md section 4): the jobs whose application page the user opened before
+// today and never marked applied. The same box on Today, To apply and Applications; answered or closed on one of them,
+// it is gone from all three for the day (api/track/ask). "Applied" dates the job the day the page was opened.
+
+export type AskCard = { id: number; company: string; title: string; clicked_on: string };
+export type Ask = { day: string; closed: boolean; cards: AskCard[]; more: number };
+type Said = "yes" | "no";
+
+export function DailyAsk({ locale, ask: fromServer }: { locale: Locale; ask: Ask | null }) {
+  const t = tFor(locale);
+  // the jobs as first asked: a refresh after an answer must not take the answered row (and its undo) away
+  const [ask] = useState(fromServer);
+  const router = useRouter();
+  const [said, setSaid] = useState<Record<number, Said>>({});
+  const [gone, setGone] = useState(false);
+  const [busy, setBusy] = useState<number | "all" | null>(null);
+  const [err, setErr] = useState("");
+  if (!ask || ask.closed || ask.cards.length === 0 || gone) return null;
+  const cards = ask.cards;
+  const left = cards.filter((c) => !said[c.id]);
+  const yes = cards.filter((c) => said[c.id] === "yes").length;
+  const done = left.length === 0;
+
+  async function post(body: Record<string, unknown>, url = "/api/track/ask") {
+    setErr("");
+    const r = await send(url, body);
+    if (!r.ok) setErr(r.code === "network" ? t("网络不通，请检查网络后再试一次。", "No connection. Check your network and try again.") : errorText(locale, r.code));
+    return r.ok;
+  }
+  async function answer(c: AskCard, applied: boolean) {
+    setBusy(c.id);
+    const ok = await post({ action: "answer", card: c.id, applied });
+    setBusy(null);
+    if (!ok) return;
+    const next = { ...said, [c.id]: (applied ? "yes" : "no") as Said };
+    setSaid(next);
+    // every job answered: the box does not come back today, here or on the other two pages
+    if (cards.every((x) => next[x.id])) await post({ action: "close" });
+    router.refresh();
+  }
+  async function undo(c: AskCard) {
+    setBusy(c.id);
+    const ok = said[c.id] === "yes" ? await post({ action: "unapply" }, `/api/track/cards/${c.id}`) : await post({ action: "undo_no", card: c.id });
+    setBusy(null);
+    if (!ok) return;
+    setSaid((o) => without(o, c.id));
+    router.refresh();
+  }
+  async function none() {
+    setBusy("all");
+    const ok = await post({ action: "none" });
+    setBusy(null);
+    if (!ok) return;
+    setSaid(Object.fromEntries(cards.map((c) => [c.id, said[c.id] ?? "no"])));
+    router.refresh();
+  }
+  async function close() {
+    setBusy("all");
+    const ok = await post({ action: "close" });
+    setBusy(null);
+    if (ok) setGone(true);
+  }
+
+  if (done)
+    return (
+      <p data-daily-ask="done" role="status" className="mb-4 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+        {yes > 0
+          ? <Link href="/track" className="underline">{t(`好了，${yes} 个记进了投递跟进 →`, `Done. ${yes} added to Applications →`)}</Link>
+          : t("好了，都还在「要投的」里。", "Done. They're all still in To apply.")}
+      </p>
+    );
+
+  return (
+    <section data-daily-ask className="mb-4 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800" aria-labelledby="daily-ask-title">
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <h2 id="daily-ask-title" className="font-semibold">
+            {cards.length === 1 ? t("这个你投了吗？", "Did you apply to this one?") : t(`这 ${cards.length} 个你投了吗？`, `Did you apply to these ${cards.length}?`)}
+          </h2>
+          <p className="mt-0.5 text-slate-600">{t("你之前点开过它们的申请页，还没标「已投」。", "You opened their application pages but haven't marked them applied.")}</p>
+        </div>
+        <button type="button" onClick={close} disabled={busy !== null} aria-label={t("今天不问了", "Not today")} title={t("今天不问了", "Not today")}
+          className="-mr-1 -mt-1 shrink-0 rounded px-2 py-1 text-lg leading-none text-slate-500 hover:bg-slate-200 hover:text-slate-800 disabled:opacity-40">×</button>
+      </div>
+      <ul className="mt-3 divide-y divide-slate-200 rounded-md border border-slate-200 bg-white">
+        {cards.map((c) => {
+          const s = said[c.id];
+          const on = shortDate(c.clicked_on, ask.day);
+          return (
+            <li key={c.id} className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 ${s === "no" ? "text-slate-500" : ""}`}>
+              <span className="min-w-0 flex-1 basis-56 break-words"><b className="font-medium">{c.company}</b> · {c.title}</span>
+              {s === "yes" ? (
+                <span className="text-emerald-800">{t(`记为 ${on} 投的`, `Marked applied on ${on}`)} · <button type="button" disabled={busy !== null} onClick={() => undo(c)} className="underline disabled:opacity-40">{t("撤销", "Undo")}</button></span>
+              ) : s === "no" ? (
+                <span>{t("好，没投。还在「要投的」里。", "OK, not applied. It stays in To apply.")} <button type="button" disabled={busy !== null} onClick={() => undo(c)} className="underline disabled:opacity-40">{t("撤销", "Undo")}</button></span>
+              ) : (
+                <span className="ml-auto flex items-center gap-2">
+                  <span className="text-xs text-slate-500">{t(`${on} 点开`, `Opened ${on}`)}</span>
+                  <button type="button" disabled={busy !== null} onClick={() => answer(c, true)}
+                    className="rounded-md bg-slate-900 px-3 py-1 text-white hover:bg-slate-700 disabled:opacity-40">{busy === c.id ? "…" : t("投了", "Applied")}</button>
+                  <button type="button" disabled={busy !== null} onClick={() => answer(c, false)}
+                    className="rounded-md border border-slate-300 bg-white px-3 py-1 hover:bg-slate-100 disabled:opacity-40">{t("没投", "Didn't apply")}</button>
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+        <button type="button" disabled={busy !== null} onClick={none} className="rounded-md border border-slate-300 bg-white px-3 py-1 hover:bg-slate-100 disabled:opacity-40">{busy === "all" ? "…" : t("都没投", "None of them")}</button>
+        <span className="text-slate-600">{t("投了的会记进「投递跟进」。", "The ones you applied to go to Applications.")}</span>
+        {ask.more > 0 && <Link href="/apply" className="text-slate-600 underline">{t(`还有 ${ask.more} 个，在「要投的」里看`, `${ask.more} more in To apply`)}</Link>}
+      </div>
+      {err && <p className="mt-2 text-rose-700" role="alert">{err}</p>}
+    </section>
+  );
+}

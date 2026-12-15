@@ -6,6 +6,8 @@ import { getProfile, localDay, makeFeed } from "@/lib/feed";
 import { getT } from "@/lib/locale";
 import { quotaOf } from "@/lib/quota";
 import { waitingCount } from "@/lib/queue";
+import { clockOf, track } from "@/lib/track";
+import { DailyAsk } from "@/components/DailyAsk";
 import { Preview } from "./Preview";
 import { TodayView } from "./TodayView";
 
@@ -36,6 +38,8 @@ export default async function Today({ searchParams }: PageProps<"/today">) {
   const quota = await quotaOf(user.id);
   const waiting = waitingCount(await toApply(user.id));
   const device = await deviceOf();
+  // "did you apply to these?": asked here first, the page a returning user opens (docs/specs/投递跟进_设计.md section 4)
+  const ask = await clockOf(user.id).then((c) => track.askToday(user.id, c)).catch(() => null);
   const from = (await searchParams).from;
   await logEvent(user.id, from === "email" ? "open_email" : "open_today", { data: { pending: pending.length } });
 
@@ -45,6 +49,7 @@ export default async function Today({ searchParams }: PageProps<"/today">) {
         <h1 className="text-xl font-semibold">{t("今天的岗位", "Today's jobs")}</h1>
         <span className="text-sm text-slate-500">{day}</span>
       </div>
+      <DailyAsk locale={locale} ask={ask} />
       {today && today.n === 0 && pending.length === 0 ? (
         <div className="rounded-lg border border-dashed border-slate-300 p-8 text-center text-slate-600">
           <p className="font-medium">{t("今天没有对口的岗位", "No matching jobs today")}</p>

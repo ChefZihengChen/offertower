@@ -5,7 +5,7 @@ import { getT } from "@/lib/locale";
 import { MAX_FACTS, missingRequired } from "@/lib/required";
 import { quotaOf } from "@/lib/quota";
 import { NoticeLink } from "@/components/FirstUseNotice";
-import { ApplyStyle, Conditions, DailyGoal, EmailAlerts, Facts, Header } from "./ProfileForms";
+import { ApplyStyle, Conditions, DailyGoal, Facts, Header } from "./ProfileForms";
 
 // "我的档案": what the user looks for, the resume header, every fact (see, edit, delete, add).
 export default async function Profile() {
@@ -37,9 +37,12 @@ export default async function Profile() {
         <ApplyStyle locale={locale} value={p!.onboarding?.apply_style ?? null} />
       </section>
       <section id="email-alerts">
-        <h2 className="mb-3 flex flex-wrap items-center gap-2 font-semibold">{t("邮件跟踪", "Email tracking")}
-          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-normal text-slate-600">{t("还没做好", "Not built yet")}</span></h2>
-        <EmailAlerts locale={locale} value={p!.onboarding?.email_alerts ?? null} />
+        {/* the earlier "tell me when it's built / no / later" choice stays saved (profiles.onboarding.email_alerts); it is not shown any more */}
+        <h2 className="mb-1 font-semibold">{t("邮件跟踪", "Email tracking")}</h2>
+        <p className="text-sm text-slate-600" data-email-tracking>
+          {t("你可以让自己的 AI 工具读邮件，帮你发现测评、面试、拒信。怎么做见「投递跟进」页底部。", "Your own AI tool can read your email and spot tests, interviews and rejections. See the bottom of Applications for how.")}{" "}
+          <Link href="/track#email" className="text-blue-700 underline">{t("去看 →", "Show me →")}</Link>
+        </p>
       </section>
       <section id="header">
         <h2 className="mb-1 font-semibold">{t("简历抬头", "Resume header")}</h2>

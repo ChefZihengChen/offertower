@@ -3,9 +3,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Basics, HeaderForm, type Asked } from "@/app/onboarding/Onboarding";
 import { tFor, type Locale } from "@/lib/i18n";
-import { APPLY_STYLE, EMAIL_ALERT, errorText, send } from "@/lib/labels";
+import { APPLY_STYLE, errorText, send } from "@/lib/labels";
 import { MAX_FACTS } from "@/lib/required";
-import type { ApplyStyle as Style, EmailAlerts as Alerts, Fact, ResumeHeader } from "@/lib/types";
+import type { ApplyStyle as Style, Fact, ResumeHeader } from "@/lib/types";
 
 // Every save on this page goes through send(): a request that fails says so in one sentence next to the form, the
 // form keeps what was typed, and its button is the retry. "Saved" is shown only after the server said so.
@@ -110,28 +110,6 @@ export function ApplyStyle({ locale, value }: { locale: Locale; value: Style | n
         ))}
       </div>
       <p className="mt-3 text-xs text-slate-500">{t("今天三种方式的按钮和插件都一样，只改变你的 AI 讲给你的下一步。", "Today the buttons and the extension work the same in all three; only the next steps your AI tells you change.")}</p>
-      {note}
-    </fieldset>
-  );
-}
-
-/** "邮件跟踪", not built yet: only what the user wants once it is (profiles.onboarding.email_alerts). */
-export function EmailAlerts({ locale, value }: { locale: Locale; value: Alerts | null }) {
-  const t = tFor(locale);
-  const { v, busy, pick, note } = useSaveOne<Alerts>(locale, "email_alerts", value);
-  return (
-    <fieldset className="rounded-lg border border-slate-200 p-4" data-email-alerts>
-      <legend className="sr-only">{t("邮件跟踪（还没做好）", "Email tracking (not built yet)")}</legend>
-      <p className="mb-2 text-sm text-slate-700">{t("以后让 AI 帮你看求职邮件（面试邀请、拒信）并提醒你。", "Later: your AI reads your job-search email (interview invites, rejections) and reminds you.")}</p>
-      <div className="flex flex-wrap gap-x-5 gap-y-2">
-        {(["yes", "no", "later"] as const).map((k) => (
-          <label key={k} className="flex cursor-pointer items-center gap-2 text-sm">
-            <input type="radio" name="email_alerts" value={k} checked={v === k} disabled={busy} onChange={() => pick(k)} aria-label={EMAIL_ALERT[k][locale]} />
-            {EMAIL_ALERT[k][locale]}
-          </label>
-        ))}
-      </div>
-      <p className="mt-2 text-xs text-slate-500">{t("由你自己的 AI 工具连接邮箱来读，网页不存邮箱密码；只有支持邮箱连接的 AI 工具能用。", "Your own AI tool would connect to your mailbox and read it; this page never stores your email password. Only AI tools that can connect to a mailbox can do this.")}</p>
       {note}
     </fieldset>
   );
