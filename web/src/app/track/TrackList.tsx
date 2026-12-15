@@ -105,7 +105,7 @@ export function TrackList({ locale, items, counts, today, tz, empty }: {
     return true;
   }
 
-  /** "I didn't apply" (after the row's own confirm). Its undo marks the job applied again, from today, at "Applied". */
+  /** "I didn't apply" (after the row's own confirm). Its undo puts the job back as it was (its day, status, dates). */
   async function unapply(i: TrackItem): Promise<boolean> {
     const r = await send(`/api/track/cards/${i.id}`, { action: "unapply" });
     if (!r.ok) { say({ text: r.code === "network" ? netText(t) : t("没存上，请再试一次。", "Not saved. Please try again.") }); return false; }
@@ -115,8 +115,8 @@ export function TrackList({ locale, items, counts, today, tz, empty }: {
     return true;
   }
   async function reapply(i: TrackItem) {
-    const r = await send(`/api/cards/${i.id}`, { action: "applied" });
-    say({ text: r.ok ? t("又记成已投了（日期记为今天）。", "Marked applied again (dated today).")
+    const r = await send(`/api/track/cards/${i.id}`, { action: "reapply" });
+    say({ text: r.ok ? t(`已恢复「${i.company || t("没写公司", "no company")}」，状态和日期都和撤回前一样。`, `${i.company || "The job"} is back, with the same status and dates as before.`)
       : r.code === "network" ? netText(t) : t("没存上，请再试一次。", "Not saved. Please try again.") });
     router.refresh();
   }
