@@ -4,7 +4,8 @@ import { cleanCompany, payFields, payIn, payLine, type CustomPay } from "@/app/a
 import { SampleTag } from "@/components/TailorAll";
 import type { Locale } from "@/lib/i18n";
 import { pick, tFor } from "@/lib/i18n";
-import { daysAgo, DEGREE, EMPLOYMENT, FUNCTION, lab, OPT_TAG, optWelcome, pay, PLACES, SENIORITY, SPONSOR, TONE_CLASS, WORKPLACE } from "@/lib/labels";
+import { daysAgo, DEGREE, EMPLOYMENT, FUNCTION, lab, OPT_TAG, optWelcome, pay, SENIORITY, SPONSOR, TONE_CLASS, WORKPLACE } from "@/lib/labels";
+import { placeText } from "@/lib/place";
 import type { CustomJob, Job, SponsorDetail } from "@/lib/types";
 
 export function SponsorBadge({ status, locale }: { status: string | null | undefined; locale: Locale }) {
@@ -67,10 +68,13 @@ const Chips = ({ items, hi }: { items: string[]; hi?: string[] }) => (
   </span>
 );
 
+// The details list every place the job names (no "+N"); the line wraps.
 function place(job: Job, locale: Locale) {
-  const states = (job.states ?? []).map((s) => (PLACES[s] ? PLACES[s][locale] : s));
-  return job.board_location || states.join(" / ");
+  return placeText(job, locale, { full: true });
 }
+
+/** The place text already says remote: the workplace label beside it would say it twice. */
+const placeHasRemote = (job: Job, locale: Locale) => job.workplace === "remote" && place(job, locale).includes(locale === "zh" ? "远程" : "Remote");
 
 export function JobDetail({ job, custom, score, reason, matched, locale, compact, insufficient }: {
   job: Job | null; custom?: (CustomJob & CustomPay) | null; score?: number | null; reason?: { zh: string; en: string } | null;
@@ -87,7 +91,7 @@ export function JobDetail({ job, custom, score, reason, matched, locale, compact
         <div>
           <p className="text-sm text-slate-500">{cleanCompany(custom.company)}</p>
           <h3 className="text-lg font-semibold leading-snug">{custom.title}</h3>
-          {custom.location && <p className="text-sm text-slate-600">{custom.location}</p>}
+          {custom.location && <p className="text-sm text-slate-600 break-words">{placeText({ board_location: custom.location }, locale, { full: true })}</p>}
         </div>
         {custom.sponsor_status && <div className="flex items-center gap-2"><SponsorBadge status={custom.sponsor_status} locale={locale} /></div>}
         {custom.sponsor_status && <SponsorEvidence status={custom.sponsor_status} detail={custom.sponsor_detail ?? null} locale={locale} />}
@@ -118,7 +122,7 @@ export function JobDetail({ job, custom, score, reason, matched, locale, compact
         {/* without the posting channel some boards are named for ("Acme - Website & LinkedIn") */}
         <p className="text-sm text-slate-500">{cleanCompany(job.company)}{job.ats === "sample" && <SampleTag locale={locale} className="ml-2" />}</p>
         <h3 className="text-lg font-semibold leading-snug">{job.title}</h3>
-        <p className="text-sm text-slate-600">{[place(job, locale), lab(locale, WORKPLACE, job.workplace)].filter(Boolean).join(" · ")}</p>
+        <p className="text-sm text-slate-600 break-words" data-job-place>{[place(job, locale), placeHasRemote(job, locale) ? "" : lab(locale, WORKPLACE, job.workplace)].filter(Boolean).join(" · ")}</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <SponsorBadge status={job.sponsor_status} locale={locale} />

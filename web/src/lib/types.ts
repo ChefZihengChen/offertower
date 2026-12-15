@@ -49,6 +49,8 @@ export type Job = {
   employment_type: string | null;
   workplace: string | null;
   states: string[];
+  /** The cities read from board_location ("Chicago, IL"); lib/place.ts placeText() is how a job's place is shown. */
+  cities?: string[];
   exp_min: string | null;
   exp_max: string | null;
   degree_min: string | null;

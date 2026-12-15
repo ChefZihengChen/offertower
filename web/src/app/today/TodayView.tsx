@@ -9,7 +9,12 @@ import { GoalNote, QuotaLine } from "@/components/Quota";
 import { SampleBanner, SampleTag, TailorAll } from "@/components/TailorAll";
 import { pick, tFor, type Locale } from "@/lib/i18n";
 import { errorText, pay, send, SKIP_REASONS, sponsorKey, type SponsorJob } from "@/lib/labels";
+import { Place } from "@/components/Place";
 import type { CardView, Quota } from "@/lib/types";
+
+// The first of the user's target places (states, or "remote") this job is in: shown first in the job's place.
+const preferFor = (j: { states?: string[] | null; workplace?: string | null }, targets: string[]) =>
+  targets.find((s) => (s === "remote" ? j.workplace === "remote" : (j.states ?? []).includes(s)));
 
 type View = "list" | "swipe";
 type Answer = { quota?: Quota };
@@ -28,8 +33,10 @@ const track = (body: unknown) => { void send("/api/events", body); };
 const matchedOf = (c: CardView) => ((c.score_parts as { matched_skills?: string[] } | null)?.matched_skills ?? []);
 const insufficientOf = (c: CardView) => !!(c.score_parts as { insufficient?: boolean } | null)?.insufficient;
 
-export function TodayView({ locale, initial, decided: decided0, initialView, local, fedToday, quota: quota0, waiting: waiting0, refresh }: {
+export function TodayView({ locale, initial, decided: decided0, initialView, local, fedToday, quota: quota0, waiting: waiting0, refresh, targets = [] }: {
   refresh?: { auto: boolean; status: string | null; code?: string | null }; locale: Locale; initial: CardView[]; decided: CardView[]; initialView: View; local: boolean; fedToday: number; quota: Quota; waiting: number;
+  /** the user's target places (profile), so a job's place lists the one they want first */
+  targets?: string[];
 }) {
   const t = tFor(locale);
   const router = useRouter();
@@ -197,7 +204,7 @@ export function TodayView({ locale, initial, decided: decided0, initialView, loc
       ) : view === "swipe" ? (
         <SwipeDeck locale={locale} cards={cards} onDecide={decide} onUndo={() => undo()} canUndo={history.length > 0} sheet={sheet} notice={notice} />
       ) : (
-        <ListView locale={locale} cards={cards} onDecide={decide} sheet={sheet} sheetAt={reasonFor?.at ?? 0} />
+        <ListView locale={locale} cards={cards} onDecide={decide} sheet={sheet} sheetAt={reasonFor?.at ?? 0} targets={targets} />
       )}
 
       {decided.length > 0 && (
@@ -434,8 +441,8 @@ function ReasonSheet({ locale, card, view, onClose, onUndo, onSaved }: {
 
 // ---------------------------------------------------------------- list
 
-function ListView({ locale, cards, onDecide, sheet, sheetAt }: {
-  locale: Locale; cards: CardView[]; onDecide: (c: CardView, d: "want" | "skip") => void; sheet: React.ReactNode; sheetAt: number;
+function ListView({ locale, cards, onDecide, sheet, sheetAt, targets }: {
+  locale: Locale; cards: CardView[]; onDecide: (c: CardView, d: "want" | "skip") => void; sheet: React.ReactNode; sheetAt: number; targets: string[];
 }) {
   const t = tFor(locale);
   const [open, setOpen] = useState<number | null>(null);
@@ -464,7 +471,8 @@ function ListView({ locale, cards, onDecide, sheet, sheetAt }: {
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-600">
                   {j && <span>{pay(locale, j.salary_min, j.salary_max, j.salary_period) || t("未写薪资", "Pay not stated")}</span>}
-                  {j?.board_location && <span className="max-w-xs truncate">{j.board_location}</span>}
+                  {j ? <Place job={j} locale={locale} prefer={preferFor(j, targets)} className="max-w-xs truncate" />
+                    : c.custom?.location ? <Place job={{ board_location: c.custom.location }} locale={locale} className="max-w-xs truncate" /> : null}
                   <SponsorTag job={(j as ShownJob | null) ?? c.custom} locale={locale} />
                 </div>
                 {c.reason && <p className="mt-1.5 text-sm text-blue-900">{pick(locale, c.reason)}</p>}

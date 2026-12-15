@@ -7,6 +7,7 @@ import {
 } from "./labels";
 import type { Seeker, Seeking } from "./labels";
 import type { Fact, Job, Profile } from "./types";
+import { isRegion, regionWhere } from "./place-region-core.mjs";
 import { majorMatch, searchPlan, skillsIn, wordsPattern } from "./vocab";
 import type { SearchGroup } from "./vocab";
 
@@ -36,12 +37,12 @@ const PER_COMPANY = 2;
 
 // Plain column names only (a cast is fine): lib/cards.ts and lib/add.ts build their own selects from this list.
 export const JOB_COLS = `job_key, company, title, url, ats, board_location, status, first_seen::text, posted::text, parse_source,
-  summary, function, seniority, employment_type, workplace, states, exp_min::text, exp_max::text, degree_min, majors, skills,
+  summary, function, seniority, employment_type, workplace, states, cities, exp_min::text, exp_max::text, degree_min, majors, skills,
   skills_preferred, languages, salary_min::text, salary_max::text, salary_period, start_date, grad_window, deadline,
   sponsor_status, sponsor_quote, sponsor_detail, employer_id, clearance, citizenship_only`;
 
 /** A job row as read with JOB_COLS: the two columns lib/types.ts does not list yet. */
-export type MatchJob = Job & { clearance?: string | null; citizenship_only?: boolean | null };
+export type MatchJob = Job & { cities?: string[]; clearance?: string | null; citizenship_only?: boolean | null };
 /** The profile with the answer to "what are you looking for" (db/parts/70_match.sql). */
 export type MatchProfile = Profile & { seeking?: Seeking | null };
 
@@ -315,6 +316,10 @@ export function searchQuery(o: { userId: string; kw: string; place: string; spon
   const add = (sql: string, v: unknown) => { const n = arg(v); where.push(sql.replaceAll("$?", n)); };
   for (const g of searchPlan(o.kw)) where.push(searchGroupSql(g, arg));
   if (o.place === "remote") where.push("j.workplace = 'remote'");
+  // a region ("bay-area"): the one condition the place box counts with (place-region-core.mjs)
+  else if (isRegion(o.place)) where.push(regionWhere(o.place, "j", arg));
+  // "Chicago, IL": the job's cities hold exactly that text (a bound parameter, like every value here)
+  else if (/^.{1,60}, [A-Z]{2}$/.test(o.place)) add("j.cities @> array[$?]::text[]", o.place);
   else if (o.place && o.place !== "anywhere") add("j.states && array[$?]::text[]", o.place);
   // the status as shown (lib/match.ts SPONSOR_KEY_SQL): a job needing a clearance counts as citizens-only here too
   if (o.sponsor === "ok") where.push(`coalesce(${SPONSOR_KEY_SQL}, '') not in ('jd_no', 'citizens_only')`);

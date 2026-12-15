@@ -12,6 +12,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import { placesForJob } from "./place-core.mjs";
 
 export const BATCH = 500;
 
@@ -197,8 +198,12 @@ export async function importJobs(db, { jobs: jobsFile, employers: employersFile 
       && typeof j.company === "string" && typeof j.title === "string" && typeof j.url === "string" && typeof j.ats === "string"
       && typeof j.first_seen === "string";
     if (!ok || j.ats === "sample") { out.skipped++; continue; }
+    // the cities of the board's location text, and their states added to the job's own
+    const where = placesForJob(j.board_location, Array.isArray(j.states) ? j.states : []);
     batch.push({
       ...j,
+      cities: where.cities,
+      states: where.states,
       employer_id: known.has(j.employer_id) ? j.employer_id : null,
       job_keys: Array.isArray(j.job_keys) && j.job_keys.length ? j.job_keys : [j.job_key],
       function_also: Array.isArray(j.function_also) ? j.function_also : [],

@@ -35,6 +35,8 @@ async function open(): Promise<Backend> {
     exec: async (sql) => void (await pg.exec(sql)),
   };
   await (await import("./sample")).importSampleIfEmpty(db);
+  // jobs from before the cities column get theirs (a failure is only logged)
+  await (await import("./cities-backfill.mjs")).backfillCities(db);
   return db;
 }
 

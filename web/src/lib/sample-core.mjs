@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import { placesForJob } from "./place-core.mjs";
 
 /** Lines of a gzipped JSON Lines file. */
 export function readJsonl(file) {
@@ -53,7 +54,7 @@ export async function importSampleIfEmpty(db, dir, today = localToday()) {
     await insert("employers", employers.map((e) => { const r = { ...e }; delete r.aliases; return r; }), empCols);
     const aliases = employers.flatMap((e) => (e.aliases ?? []).map((alias) => ({ alias, employer_id: e.employer_id, method: "exact" })));
     if (aliases.length) await insert("employer_aliases", aliases, new Set(["alias", "employer_id", "method"]));
-    await insert("jobs", jobs.map((j) => ({ ...j, job_keys: j.job_keys ?? [j.job_key], function_also: j.function_also ?? [] })), jobCols);
+    await insert("jobs", jobs.map((j) => ({ ...j, ...placesForJob(j.board_location, j.states), job_keys: j.job_keys ?? [j.job_key], function_also: j.function_also ?? [] })), jobCols);
     await db.exec("commit");
   } catch (e) {
     await db.exec("rollback");
