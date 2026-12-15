@@ -70,7 +70,13 @@ function canonical(city, st) {
   if (hit) return `${hit.name}, ${st}`;
   const c = city.trim();
   const shown = c === c.toUpperCase() && c.length > 3 ? c.toLowerCase().replace(/(^|[\s-])([a-z])/g, (_, p, ch) => p + ch.toUpperCase()) : c;
-  return `${shown}, ${st}`;
+  // "Saint Helena", "St Helena" and "St. Helena" are one town (the table writes "St. Louis")
+  return `${shown.replace(/^(saint|st)\.?\s+/i, "St. ")}, ${st}`;
+}
+
+/** "Chicago, IL" for a written city and state ("chicago", "il"): the spelling the table and the job rows use. */
+export function canonicalCity(city, st) {
+  return canonical(String(city).trim(), String(st).toUpperCase());
 }
 
 /** The one US city a bare name means ("Mountain View", "NYC"), or null when it is foreign, unknown or could be several:
@@ -104,7 +110,8 @@ export function parsePlaces(raw) {
     const k = normKey(t);
     if (!k || IGNORE.has(k)) return;
     if (k === "new york") { nyBare = true; return; }
-    if (/\b(sf|san francisco) bay area$/.test(k) || k === "bay area") { if (!states.includes("CA")) states.push("CA"); return; }
+    // the Bay Area is California (other bays, "Tampa Bay Area", are read as nothing); the search reads the same words
+    if (/^((sf|san francisco|east|south|north) )?bay area$/.test(k)) { if (!states.includes("CA")) states.push("CA"); return; }
     if (FOREIGN.has(k)) foreignSeen = true;
     if (k === "georgia") { georgiaBare = true; return; }   // the state, unless the list is of countries ("Remote - Georgia; Remote - Poland")
     if (ALIAS.has(k)) return addCity(ALIAS.get(k));
@@ -133,7 +140,7 @@ export function parsePlaces(raw) {
         if (pair && /^[A-Z]{2}$/.test(t) && !ALIAS.has(kt)) pair = false;   // "NY, CA": two states
         if (pair) {
           i++;
-          if (/\barea$/.test(kt)) addState(nc);   // "Bay Area, CA": a region, not a city
+          if (/\barea$/.test(kt) || /^(east|south|north|sf) bay$/.test(kt)) addState(nc);   // "Bay Area, CA", "East Bay, CA": a region, not a city
           else addCity(canonical(t, nc));
           continue;
         }

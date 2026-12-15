@@ -12,12 +12,13 @@ export const regionZh = (id) => REGIONS[id].zh;
 
 /**
  * A job is in the region when any of its cities is in the list, or its own text says the region ("SF Bay Area") and
- * its states include the region's state ("Tampa Bay Area" is not). `arg(value)` adds a bound parameter and returns its
+ * its states include the region's state. Other bays are taken out of the text first ("Tampa Bay Area", "Green Bay Area",
+ * "Monterey Bay Area"), so "SF Bay Area; Tampa, FL" is in and "Green Bay Area; Los Angeles, CA" is not. `arg(value)` adds a bound parameter and returns its
  * placeholder; `alias` is the jobs table's alias in the query.
  */
 export function regionWhere(id, alias, arg) {
   const r = REGIONS[id];
-  return `(${alias}.cities && ${arg(r.cities)}::text[] or (${alias}.board_location ~* ${arg(r.textMatch)} and ${alias}.board_location !~* ${arg(r.textNot)}`
+  return `(${alias}.cities && ${arg(r.cities)}::text[] or (regexp_replace(${alias}.board_location, ${arg(r.textStrip)}, ' ', 'gi') ~* ${arg(r.textMatch)}`
     + ` and ${alias}.states && array[${arg(r.state)}]::text[]))`;
 }
 

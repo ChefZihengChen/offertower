@@ -17,7 +17,9 @@ const esc = (s) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
  * ("sf"), states, "remote", then cities with a word that starts with it; by number of jobs within each group.
  * An empty q gives the cities with the most jobs.
  */
-export async function placeSuggestions(db, qRaw, locale = "en") {
+export async function placeSuggestions(db, qRaw, locale = "en", { inUsSql = "true" } = {}) {
+  // inUsSql: the search's own "open job in the United States" condition on the alias j (lib/match.ts IN_US_SQL), so every
+  // number here is the number of results of the search at all levels
   let q = String(qRaw ?? "").trim().slice(0, 60);
   // "New Jersey (NJ)", as the box shows a picked state, is that state
   const labelled = /^(.*?)\s*\(([A-Za-z]{2})\)$/.exec(q);
@@ -31,7 +33,7 @@ export async function placeSuggestions(db, qRaw, locale = "en") {
   const typedState = /^[A-Za-z]{2}$/.test(q) && STATE_NAMES[q.toUpperCase()] ? q.toUpperCase() : "";
   const cityRows = await db.query(
     `select c as value, count(*)::int as count from public.jobs j, unnest(j.cities) c
-      where j.status = 'open' and ($1 = '' or lower(c) like $2 escape '\\' or lower(c) like $3 escape '\\' or c = any($4::text[])
+      where j.status = 'open' and ${inUsSql} and ($1 = '' or lower(c) like $2 escape '\\' or lower(c) like $3 escape '\\' or c = any($4::text[])
             or ($5 <> '' and c like '%, ' || $5))
       group by c order by count(*) desc, c limit 60`,
     [lq, `${esc(lq)}%`, `% ${esc(lq)}%`, zhTargets, typedState]);
@@ -49,7 +51,7 @@ export async function placeSuggestions(db, qRaw, locale = "en") {
       code.toLowerCase() === lq || en.toLowerCase().startsWith(lq) || zhName.startsWith(q) || (nq && normKey(en).startsWith(nq))).map(([c]) => c);
     if (hit.length) {
       const counts = new Map((await db.query(
-        `select s as code, count(*)::int as n from public.jobs j, unnest(j.states) s where j.status = 'open' and s = any($1::text[]) group by s`, [hit]))
+        `select s as code, count(*)::int as n from public.jobs j, unnest(j.states) s where j.status = 'open' and ${inUsSql} and s = any($1::text[]) group by s`, [hit]))
         .map((r) => [r.code, Number(r.n)]));
       for (const code of hit) {
         const n = counts.get(code) ?? 0;
@@ -63,14 +65,18 @@ export async function placeSuggestions(db, qRaw, locale = "en") {
       // the same condition the search uses (place-region-core.mjs), so the number here is the number of results there
       const params = [];
       const where = regionWhere(reg.id, "j", (v) => `$${params.push(v)}`);
-      const [{ n }] = await db.query(`select count(*)::int as n from public.jobs j where j.status = 'open' and ${where}`, params);
+      const [{ n }] = await db.query(`select count(*)::int as n from public.jobs j where j.status = 'open' and ${inUsSql} and ${where}`, params);
       if (Number(n)) items.push({ value: reg.id, label: regionLabel(reg.id), kind: "region", count: Number(n), rank: reg.explicit ? -2 : 1.2, ...(zh ? { hint: regionZh(reg.id) } : {}) });
     }
     if ("remote".startsWith(lq) || "远程".startsWith(q)) {
-      const [{ n }] = await db.query("select count(*)::int as n from public.jobs where status = 'open' and workplace = 'remote'");
+      const [{ n }] = await db.query(`select count(*)::int as n from public.jobs j where j.status = 'open' and ${inUsSql} and j.workplace = 'remote'`);
       if (Number(n)) items.push({ value: "remote", label: zh ? "远程" : "Remote", kind: "remote", count: Number(n), rank: "remote" === lq || q === "远程" ? 0 : 2 });
     }
   }
+  // "Washington, DC" is both a city and a state here: one line (the city, which has the jobs written that way)
+  const dc = items.findIndex((x) => x.kind === "city" && x.value === "Washington, DC");
+  const dcState = items.findIndex((x) => x.kind === "state" && x.value === "DC");
+  if (dc >= 0 && dcState >= 0) items.splice(dcState, 1);
   items.sort((a, b) => a.rank - b.rank || b.count - a.count || a.label.localeCompare(b.label));
   return items.slice(0, MAX_SUGGESTIONS).map(({ value, label, kind, count, hint }) => ({ value, label, kind, count, ...(hint ? { hint } : {}) }));
 }

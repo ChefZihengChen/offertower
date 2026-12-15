@@ -6,7 +6,8 @@ import { q } from "@/lib/db";
 import { getT } from "@/lib/locale";
 import { daysAgo, EMPLOYMENT, FUNCTION, lab, pay, SENIORITY, SPONSOR, SPONSOR_ORDER } from "@/lib/labels";
 import type { Locale } from "@/lib/i18n";
-import { searchQuery, type MatchJob } from "@/lib/match";
+import { IN_US_SQL, searchQuery, type MatchJob } from "@/lib/match";
+import { canonicalCity } from "@/lib/place-core.mjs";
 import { placeText, STATE_NAMES, stateFromText, stateLabel } from "@/lib/place";
 import { isRegion, regionCitiesFirst, regionFromText, regionLabel } from "@/lib/place-region-core.mjs";
 import { placeSuggestions } from "@/lib/place-search-core.mjs";
@@ -26,14 +27,17 @@ const placeLabel = (value: string, locale: Locale) =>
 async function resolvePlace(raw: string, locale: Locale): Promise<Resolved> {
   const text = raw.trim().slice(0, 60), lq = text.toLowerCase();
   if (!text || text === "anywhere") return { value: "", label: "" };
-  if (STATE_NAMES[text] || text === "remote" || isRegion(text) || /^.{1,60}, [A-Z]{2}$/.test(text)) return { value: text, label: placeLabel(text, locale) };
+  if (STATE_NAMES[text] || text === "remote" || isRegion(text)) return { value: text, label: placeLabel(text, locale) };
   if (lq === "remote" || text === "远程") return { value: "remote", label: placeLabel("remote", locale) };
   const region = regionFromText(text);
   if (region) return { value: region, label: placeLabel(region, locale) };
   const state = stateFromText(text);
   if (state) return { value: state, label: placeLabel(state, locale) };
+  // "Chicago, IL" in any capitals, or "Newark (NJ)": a city and its state, written the way the jobs have it
+  const cityState = /^(.{1,50}?)\s*(?:,\s*|\()([A-Za-z]{2})\)?$/.exec(text);
+  if (cityState && STATE_NAMES[cityState[2].toUpperCase()]) { const v = canonicalCity(cityState[1], cityState[2]); return { value: v, label: v }; }
   let hits: { value: string; label: string }[] = [];
-  try { hits = await placeSuggestions({ query: (s, p) => q(s, p) }, text, locale); } catch (e) { console.error("place suggestions failed", e); }
+  try { hits = await placeSuggestions({ query: (s, p) => q(s, p) }, text, locale, { inUsSql: IN_US_SQL }); } catch (e) { console.error("place suggestions failed", e); }
   const same = hits.find((h) => [h.value, h.label, h.value.split(",")[0]].some((x) => x.toLowerCase() === lq));
   if (same) return { value: same.value, label: placeLabel(same.value, locale) };
   if (hits[0]) return { value: hits[0].value, label: placeLabel(hits[0].value, locale), note: "guessed" };

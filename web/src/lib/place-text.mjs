@@ -27,8 +27,9 @@ export function stateFromText(text) {
   const t = String(text ?? "").trim();
   if (!t) return null;
   const m = /^(.*?)\s*\(([A-Za-z]{2})\)$/.exec(t);
+  // "New Jersey (NJ)" is the state; "Newark (NJ)" is a city in it, not the state
   const code = m && STATE_NAMES[m[2].toUpperCase()] ? m[2].toUpperCase() : null;
-  if (code) return code;
+  if (code) return STATE_NAMES[code][0].toLowerCase() === m[1].trim().toLowerCase() || STATE_NAMES[code][1] === m[1].trim() ? code : null;
   const lq = t.toLowerCase();
   const hit = Object.entries(STATE_NAMES).find(([c, [en, zh]]) => c.toLowerCase() === lq || en.toLowerCase() === lq || zh === t);
   return hit ? hit[0] : lq === "district of columbia" ? "DC" : null;
@@ -40,12 +41,32 @@ export function cleanLocation(raw) {
     .replace(/\s+,/g, ",").replace(/\s{2,}/g, " ").replace(/^[\s;,-]+|[\s;,-]+$/g, "").replace(/;\s*;/g, ";");
 }
 
+// "Bay Area" in a posting's text. Other bays are taken out first ("Tampa Bay Area", "Green Bay Area", "Monterey Bay Area"),
+// then what is left is read: "Bay Area", "SF Bay Area", "East Bay Area", "East Bay". The search (shared/us-regions.json
+// textStrip / textMatch, the same two expressions for Postgres) and the parser (place-core.mjs) use the same words.
+export const BAY_STRIP = /\b(tampa|green|monterey|galveston|chesapeake|narragansett|biscayne|sarasota|humboldt|morro|casco|penobscot)\s+bay(\s+area)?\b/gi;
+export const BAY_MATCH = /\b((sf|san francisco|east|south|north)\s+)?bay area\b|\beast bay\b/i;
+const BAY_PLAIN = /\bbay area\b/i;
+/** Does the text name the SF Bay Area (not another bay)? */
+export const bayText = (raw) => BAY_MATCH.test(String(raw ?? "").replace(BAY_STRIP, " "));
+
+// A country or region outside the US named in a posting ("Remote - Canada"): never hidden behind "Remote" or a state.
+const ABROAD = /\b(canada|canadian|uk|u\.k\.|united kingdom|england|scotland|ireland|london|emea|europe\w*|apac|latam|asia|india|germany|france|spain|italy|mexico|brazil|australia|new zealand|japan|china|singapore|poland|netherlands|israel|ontario|quebec|toronto|vancouver)\b/gi;
+
+/** A list of ";"-separated places cut to its first two and "+N" (everything with `full`). */
+function fold(text, full) {
+  const parts = text.split(/\s*;\s*/).filter(Boolean);
+  if (full || parts.length <= 3) return text;   // three still fit; a long list ("Remote - Poland; Remote - Romania; …") is cut
+  return `${parts.slice(0, 2).join("; ")} +${parts.length - 2}`;
+}
+
 /**
- * The place of a job as the user reads it: "Chicago, IL"; "New York, NY · San Francisco, CA +3" (the cities stored with the
- * job, in the order the posting wrote them, then states the posting names alone); "Remote" is added when the posting says
- * remote ("Denver, CO · San Francisco, CA · Remote +1"). With no city: "Remote" for a remote-only posting; else the
- * posting's own text, cleaned; else the job's states.
- *   prefer: the place the user searched for (a city "Chicago, IL", a state code "CA" or "remote"): it comes first.
+ * The place of a job as the user reads it: "Chicago, IL"; "New York, NY · San Francisco, CA +3". The places are: the
+ * cities stored with the job (in the order the posting wrote them), the states the posting names (also when it mixes
+ * them with countries), "SF Bay Area" when the posting says so, and any country outside the US it names. "Remote" is
+ * one more place when the posting or the job says remote. With no place of those: "Remote" for a remote-only posting,
+ * the posting's own text (cleaned, cut to two places), or the job's states.
+ *   prefer: the place the user searched for (a city "Chicago, IL", a state code "CA", "bay-area" or "remote"): it comes first.
  *   full:   list every place, no "+N".
  */
 export function placeText(job, locale = "en", opts = {}) {
@@ -54,42 +75,50 @@ export function placeText(job, locale = "en", opts = {}) {
   const remote = /\b(remote|work from home|telecommut\w*)\b/i.test(raw);
   const REMOTE = locale === "zh" ? "远程" : "Remote";
   const shown = cleanLocation(raw);
-  // a text that is only state names ("Oklahoma", "California; Alaska"): the states, in the user's language
+  const full = !!opts?.full;
+  const workRemote = job?.workplace === "remote";
+  const prefer = typeof opts?.prefer === "string" ? opts.prefer : "";
+
+  // the states a text names as whole places ("New Jersey", "TX"), in the order written
   const byName = new Map(Object.entries(STATE_NAMES).map(([c, [en]]) => [en.toLowerCase(), c]));
   byName.set("district of columbia", "DC");
-  // "Texas, Remote": the word remote beside states does not stop the text being only states
-  const named = shown ? shown.replace(/Washington,\s*DC/gi, "District of Columbia").split(/\s*[;/,]\s*/).filter((s) => s && !/^(remote|hybrid)$/i.test(s))
-    .map((s) => byName.get(s.toLowerCase()) ?? (STATE_NAMES[s] ? s : null)) : [];
-  const stateOnly = !cities.length && named.length > 0 && named.every(Boolean);
-  const workRemote = job?.workplace === "remote";
-  if (cities.length || stateOnly) {
-    const code = (c) => c.slice(-2);
-    const cityStates = new Set(cities.map(code));
-    const items = stateOnly ? [...new Set(named)].map((s) => ({ text: stateName(s, locale), st: s }))
-      : [...cities.map((c) => ({ text: c, st: code(c) })),
-        ...(job?.states ?? []).filter((s) => !cityStates.has(s)).map((s) => ({ text: stateName(s, locale), st: s }))];
-    const prefer = typeof opts?.prefer === "string" ? opts.prefer : "";
+  // a part between ";" is a state place when all its comma parts are states or "remote" ("Texas, Remote"), not "Dover, DE"
+  const named = [...new Set((shown ? shown.replace(/Washington,\s*DC/gi, "District of Columbia").split(/\s*[;/]\s*|\s+[-–—]\s+/) : []).flatMap((seg) => {
+    const parts = seg.split(",").map((s) => s.replace(/\b(remote|hybrid|on-?site)\b/gi, " ").replace(/\s{2,}/g, " ").trim()).filter(Boolean);
+    const codes = parts.map((s) => byName.get(s.toLowerCase()) ?? (parts.length === 1 && STATE_NAMES[s] ? s : null));
+    return parts.length && codes.every(Boolean) ? codes : [];
+  }))];
+  const bay = bayText(raw) && ((job?.states ?? []).includes("CA") || BAY_PLAIN.test(String(raw).replace(BAY_STRIP, " ")));
+  const abroad = [...new Set((shown.match(ABROAD) ?? []).map((s) => s.replace(/^./, (c) => c.toUpperCase())))];
+
+  const code = (c) => c.slice(-2);
+  const cityStates = new Set(cities.map(code));
+  const stateCodes = cities.length ? (job?.states ?? []).filter((s) => !cityStates.has(s) && !(bay && s === "CA" && !named.includes("CA"))) : named;
+  const items = [...cities.map((c) => ({ text: c, st: code(c) })), ...stateCodes.map((s) => ({ text: stateName(s), st: s })),
+    ...(bay ? [{ text: "SF Bay Area", st: "CA", bay: true }] : []),
+    ...(cities.length || stateCodes.length || bay ? abroad.map((a) => ({ text: a, st: null })) : [])];
+
+  if (items.length) {
     if (prefer && prefer !== "remote") {
-      const i = items.findIndex((x) => x.text === prefer) >= 0 ? items.findIndex((x) => x.text === prefer)
-        : /^[A-Z]{2}$/.test(prefer) ? items.findIndex((x) => x.st === prefer) : -1;
+      const i = prefer === "bay-area" ? items.findIndex((x) => x.bay)
+        : items.findIndex((x) => x.text === prefer) >= 0 ? items.findIndex((x) => x.text === prefer)
+        : /^[A-Z]{2}$/.test(prefer) ? (items.findIndex((x) => x.st === prefer && !x.bay) >= 0 ? items.findIndex((x) => x.st === prefer && !x.bay) : items.findIndex((x) => x.st === prefer)) : -1;
       if (i > 0) items.unshift(...items.splice(i, 1));
     }
     // two places are visible, and "Remote" is one of them when the posting says remote; "+N" counts only the folded places
     const showRemote = remote || workRemote;
-    const room = opts?.full ? items.length : showRemote ? 1 : 2;
+    const room = full ? items.length : showRemote ? 1 : 2;
     const head = items.slice(0, room).map((x) => x.text);
     const rest = items.length - head.length;
     const parts = showRemote ? (prefer === "remote" ? [REMOTE, ...head] : [...head, REMOTE]) : head;
     return parts.join(" · ") + (rest ? ` +${rest}` : "");
   }
-  // a remote job with no city is "Remote", whatever way the board writes it ("Nationwide Remote", "United States; Mexico; Canada")
+  // a remote job with no place is "Remote", whatever way the board writes it ("Nationwide Remote", "Allwyn US- Remote")
   const leftover = shown.replace(/remote|united states|\busa?\b|u\.s\.a?\.?|anywhere|nationwide|worldwide|hybrid|work from home|[-–—,;()\s]/gi, "");
   // a country or region the job is limited to is not hidden behind "Remote" ("Remote - Canada", "United States; Mexico; Canada")
-  const abroad = /\b(canada|canadian|uk|u\.k\.|united kingdom|england|scotland|ireland|london|emea|europe\w*|apac|latam|asia|india|germany|france|spain|italy|mexico|brazil|australia|new zealand|japan|china|singapore|poland|netherlands|israel|ontario|quebec|toronto|vancouver)\b/i.test(shown);
-  if (abroad) return shown;
+  if (abroad.length) return fold(shown, full);
   if (workRemote || (remote && !/[a-z]/i.test(leftover))) return REMOTE;
   if (/^(united states( of america)?|usa?|u\.s\.a?\.?)$/i.test(shown)) return locale === "zh" ? "美国全境" : "United States";
-  if (/^((sf|san francisco) )?bay area$/i.test(shown)) return "SF Bay Area";
-  if (shown) return shown;
-  return (job?.states ?? []).map((s) => stateName(s, locale)).join(" / ");
+  if (shown) return fold(shown, full);
+  return (job?.states ?? []).map((s) => stateName(s)).join(" / ");
 }

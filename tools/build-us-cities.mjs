@@ -100,7 +100,10 @@ const REGIONS = {
     // the nine counties usually meant by "Bay Area" (California FIPS county codes)
     counties: { Alameda: "001", "Contra Costa": "013", Marin: "041", Napa: "055", "San Francisco": "075", "San Mateo": "081", "Santa Clara": "085", Solano: "095", Sonoma: "097" },
     // what a posting's own text may say instead of a city, and a word that rules it out ("Tampa Bay Area")
-    textMatch: "\\ybay area\\y", textNot: "tampa",
+    // (Postgres regular expressions). Other bays are taken out of the text first, then what is left is read. The browser
+    // (web/src/lib/place-text.mjs BAY_STRIP / BAY_MATCH) and the parser carry the same two expressions; a test compares them.
+    textStrip: "\\y(tampa|green|monterey|galveston|chesapeake|narragansett|biscayne|sarasota|humboldt|morro|casco|penobscot)\\s+bay(\\s+area)?\\y",
+    textMatch: "\\y((sf|san francisco|east|south|north)\\s+)?bay area\\y|\\yeast bay\\y",
     // what the user may type for it (prefixes of these count, from three letters on); the Chinese ones in `zhAliases`
     aliases: ["bay area", "sf bay area", "san francisco bay area"], zhAliases: ["湾区", "旧金山湾区", "三藩市湾区"],
   },

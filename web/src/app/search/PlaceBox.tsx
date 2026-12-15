@@ -18,6 +18,8 @@ function offline(text: string, locale: Locale): Item[] {
   const zh = locale === "zh";
   const out: Item[] = Object.entries(STATE_NAMES)
     .filter(([code, [en, zhName]]) => code.toLowerCase() === lq || (labelled && code === labelled[1].toUpperCase() && en.toLowerCase() === lq) || en.toLowerCase().startsWith(lq) || zhName.startsWith(q))
+    // "Washington" is the state before the district: the one whose name is exactly what was typed comes first
+    .sort(([, [a]], [, [b]]) => Number(b.toLowerCase() === lq) - Number(a.toLowerCase() === lq) || a.length - b.length)
     .map(([code]) => ({ value: code, label: stateLabel(code), kind: "state" as const, ...(zh ? { hint: stateZh(code) } : {}) }));
   if (/^(sf |san francisco )?bay( area)?$/i.test(q) || q.startsWith("湾") || q.startsWith("旧金山湾"))
     out.unshift({ value: "bay-area", label: "SF Bay Area", kind: "region", ...(zh ? { hint: "旧金山湾区" } : {}) });
@@ -112,14 +114,14 @@ export function PlaceBox({ name, value: initValue, label: initLabel, locale }: {
         </button>
       )}
       {open && (
-        <div className="absolute left-0 right-0 top-full z-20 sm:right-auto sm:w-72 mt-1 overflow-hidden rounded-md border border-slate-200 bg-white shadow-lg">
+        <div className="absolute left-0 right-0 top-full z-20 sm:right-auto sm:w-96 mt-1 overflow-hidden rounded-md border border-slate-200 bg-white shadow-lg">
           {empty && <p className="px-3 pt-2 pb-1 text-xs text-slate-500">{t("打城市或州名，中英文都行；也可以打「远程」。", "Type a city or state, or “remote”.")}{list.length > 0 && t(" 岗位最多的城市：", " Cities with the most jobs:")}</p>}
           <ul id={listId} role="listbox" aria-label={t("地点建议", "Place suggestions")}>
             {list.map((it, i) => (
               <li key={`${it.kind}:${it.value}`} id={`${id}-o${i}`} role="option" aria-selected={i === active}
                 onMouseDown={(e) => e.preventDefault()} onClick={() => pick(it)} onMouseEnter={() => setActive(i)}
                 className={`flex min-h-11 cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm sm:min-h-9 ${i === active ? "bg-blue-50 text-blue-900" : "text-slate-800"}`}>
-                <span className="min-w-0 truncate">{it.label}{it.hint && locale === "zh" && <span className="ml-1.5 text-xs text-slate-400">{it.hint}</span>}</span>
+                <span className="flex min-w-0 items-baseline gap-1.5"><span className="truncate">{it.label}</span>{it.hint && locale === "zh" && <span className="shrink-0 whitespace-nowrap text-xs text-slate-400">{it.hint}</span>}</span>
                 <span className="shrink-0 text-xs text-slate-500">{[kind(it), count(it)].filter(Boolean).join(" · ")}</span>
               </li>
             ))}

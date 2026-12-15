@@ -341,7 +341,7 @@ test("the Bay Area is nine counties of cities, from the Census, with the small o
   assert.ok(!r.cities.some((c) => /Balance of/.test(c)));
   assert.ok(r.cities.every((c) => parsePlaces(c).cities[0] === c), "every name reads back to itself, so a job written that way is found");
   assert.deepEqual(regionCitiesFirst("bay-area", ["Austin, TX", "Oakland, CA", "Denver, CO", "Palo Alto, CA"]), ["Oakland, CA", "Palo Alto, CA", "Austin, TX", "Denver, CO"]);
-  assert.ok(!/bay-area|Palo Alto/.test(fs.readFileSync(path.join(ROOT, "web", "src", "lib", "place-text.mjs"), "utf8")), "the browser module carries no city list");
+  assert.ok(!/Palo Alto/.test(fs.readFileSync(path.join(ROOT, "web", "src", "lib", "place-text.mjs"), "utf8")), "the browser module carries no city list");
 });
 
 test("typing the Bay Area, and what is only related to it", () => {
