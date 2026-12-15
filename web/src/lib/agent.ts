@@ -418,6 +418,7 @@ const STAGES_FOR_AI = ["applied", "assessment", "interview", "offer", "rejected"
 /** `track submit`: suggestions from emails wait for the user on /track (proposed); what the user said in the chat is recorded at once. Nothing here can confirm a suggestion. */
 export async function trackSubmit(userId: string, body: Record<string, unknown>): Promise<Out> {
   const r = await track.submit(userId, body.items, await clockOf(userId));
+  if (r.ok) for (const id of r.applied) await closeTailorTask(userId, id);   // applied now: the AI is not asked to tailor it any more
   if (!r.ok) return needs("check_failed", { issues: r.problems, message: "Refused: nothing was kept. Fix the items listed (never invent a status) and submit again.", zh: "没有保存任何内容。按列出的问题改好再交。" });
   return ok({ proposed: r.proposed, recorded: r.recorded, skipped: r.skipped, see: "/track",
     note: r.proposed

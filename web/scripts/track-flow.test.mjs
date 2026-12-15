@@ -106,6 +106,18 @@ test("the page's routes and the AI's two commands follow a job from applied to i
   assert.deepEqual([r.code, r.out.recorded, r.out.proposed], [0, 1, 0], r.text);
   assert.equal((await j("/api/track")).body.items[0].stage, "offer");
 
+  // "I applied" said in the chat closes the job's tailor task, like the tick on the page does
+  const cc = oj("jobs", "add", draft("c.json", { company: "Harborpoint Health", title: "Operations Analyst", jd_text: JD("Harborpoint Health", "Operations Analyst") })).out.card;
+  assert.ok(oj("tasks").out.tasks.some((x) => x.card === cc), "a wanted job has a tailor task");
+  r = oj("track", "submit", draft("s5.json", [{ card: cc, to_stage: "applied", source: "ai_chat", summary: "The user said they applied." }]));
+  assert.deepEqual([r.code, r.out.recorded], [0, 1], r.text);
+  assert.ok(!oj("tasks").out.tasks.some((x) => x.card === cc), "applied: no more tailoring for it");
+  // unapply then reapply on the page: the same day and stage come back, and no tailor task is left open
+  assert.equal((await j(`/api/track/cards/${cc}`, { action: "unapply" })).status, 200);
+  assert.equal((await j(`/api/track/cards/${cc}`, { action: "reapply" })).status, 200);
+  assert.equal((await j("/api/track")).body.items.find((i) => i.id === cc).stage, "applied");
+  assert.ok(!oj("tasks").out.tasks.some((x) => x.card === cc));
+
   // the daily question: a job opened (apply_click) today is not asked about yet
   assert.equal((await j(`/api/cards/${b}`, { action: "apply_click" })).status, 200);
   assert.equal((await j("/api/track/ask")).body.cards.length, 0);

@@ -415,3 +415,61 @@ test("unapply also forgets the click on apply; the navigation number ignores uns
   assert.equal(await K.navCount(U), 0);
   assert.equal((await K.proposals(U)).length, 0);
 });
+
+test("undo puts back the next step and the date the job had before the change", async () => {
+  const c = await reset();
+  await K.markApplied(U, c.j1, "user");
+  await K.editCard(U, c.j1, { next_step: "Do the test", due_on: "2026-12-22" });
+  const r = await K.setStage(U, c.j1, "interview");
+  assert.deepEqual(await db.one("select next_step, due_on from cards where id = $1", [c.j1]), { next_step: null, due_on: null }, "the change cleared them");
+  assert.deepEqual(await K.undoUpdate(U, r.id), { ok: true });
+  assert.deepEqual(await db.one("select stage, next_step, due_on::text from cards where id = $1", [c.j1]), { stage: "applied", next_step: "Do the test", due_on: "2026-12-22" });
+  // an email suggestion that brought its own date: confirmed, then taken back
+  await K.submit(U, [good(c.j1, { due_on: "2026-12-30" })], clock());
+  const p = (await K.proposals(U))[0];
+  assert.deepEqual(await K.confirmUpdate(U, p.id), { ok: true, changed: true, card: c.j1 });
+  assert.equal((await db.one("select due_on::text from cards where id = $1", [c.j1])).due_on, "2026-12-30");
+  assert.deepEqual(await K.undoUpdate(U, p.id), { ok: true });
+  assert.deepEqual(await db.one("select next_step, due_on::text from cards where id = $1", [c.j1]), { next_step: "Do the test", due_on: "2026-12-22" });
+});
+
+test("'I did not apply' keeps the waiting suggestions; taking it back restores the day, stage and dates", async () => {
+  const c = await reset();
+  await applyAt(c.j1, 5);
+  await K.setStage(U, c.j1, "assessment");
+  await K.editCard(U, c.j1, { due_on: "2026-12-22" });
+  await K.snooze(U, c.j1, clock());
+  await pg.query("update cards set apply_clicked = now() - interval '6 days' where id = $1", [c.j1]);
+  const before = await db.one("select applied_at::text, apply_clicked::text, stage, stage_at::text, due_on::text, snooze_until::text from cards where id = $1", [c.j1]);
+  await K.submit(U, [good(c.j1, { to_stage: "interview" })], clock());
+  assert.equal((await K.proposals(U)).length, 1);
+  assert.equal(await K.unapply(U, c.j1), true);
+  assert.equal((await db.one("select count(*)::int as n from card_updates where card_id = $1 and status = 'proposed'", [c.j1])).n, 1, "the suggestion is kept");
+  assert.equal((await K.proposals(U)).length, 0, "hidden while the job is not applied");
+  assert.equal(await K.navCount(U), 0);
+  assert.deepEqual(await K.reapply(U, c.j1), { changed: true });
+  assert.deepEqual(await db.one("select applied_at::text, apply_clicked::text, stage, stage_at::text, due_on::text, snooze_until::text from cards where id = $1", [c.j1]), before, "not 'applied, today'");
+  assert.equal((await K.proposals(U)).length, 1, "the suggestion is back");
+  assert.equal(await K.navCount(U) >= 1, true);
+  // nothing kept (never unapplied): marked applied now, as before
+  assert.deepEqual(await K.reapply(U, c.j1), { changed: false });
+  await K.unapply(U, c.j2); // not applied: nothing happens
+  assert.deepEqual(await K.reapply(U, c.j2), { changed: true });
+  assert.equal(await stageOf(c.j2), "applied");
+});
+
+test("what the user says in the chat marks the job applied and reports it, so its tailor task can be closed", async () => {
+  const c = await reset();
+  await pg.query("update cards set apply_clicked = now() - interval '1 day' where id = $1", [c.j1]);
+  const r = await K.submit(U, [{ card: c.j1, to_stage: "applied", source: "ai_chat", summary: "The user said they applied." }], clock());
+  assert.deepEqual([r.ok, r.recorded, r.applied], [true, 1, [c.j1]]);
+  const again = await K.submit(U, [{ card: c.j1, to_stage: "applied", source: "ai_chat", summary: "The user said they applied." }], clock());
+  assert.deepEqual(again.applied, []);
+});
+
+test("every way of marking a job applied closes its tailor task", () => {
+  const src = (f) => fs.readFileSync(path.join(import.meta.dirname, "..", "src", f), "utf8");
+  assert.match(src("app/api/ext/applied/route.ts"), /markApplied[\s\S]*closeTailorTask/);
+  assert.match(src("app/api/track/cards/[id]/route.ts"), /case "reapply"[\s\S]*closeTailorTask/);
+  assert.match(src("lib/agent.ts"), /r\.applied[^\n]*closeTailorTask|closeTailorTask[^\n]*\n[^\n]*r\.applied/);
+});

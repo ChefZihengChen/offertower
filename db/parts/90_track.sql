@@ -13,6 +13,8 @@ alter table public.cards add column if not exists next_step text check (length(n
 alter table public.cards add column if not exists due_on date;
 alter table public.cards add column if not exists snooze_until date;
 alter table public.cards add column if not exists ask_dismissed_at timestamptz;
+-- "I did not apply after all" keeps what the job was (applied day, stage, dates) so taking that back puts it all back
+alter table public.cards add column if not exists unapplied jsonb;
 
 -- jobs applied to before this existed count as "applied" from the day the user ticked it
 update public.cards set stage = 'applied', stage_at = applied_at where applied_at is not null and stage is null;
@@ -38,5 +40,9 @@ create table if not exists public.card_updates (
   created_at    timestamptz not null default now(),
   decided_at    timestamptz
 );
+-- the next step and date the card had before the change (from_saved: they were recorded): "undo" puts them back too
+alter table public.card_updates add column if not exists from_next_step text;
+alter table public.card_updates add column if not exists from_due_on date;
+alter table public.card_updates add column if not exists from_saved boolean not null default false;
 create index if not exists card_updates_card on public.card_updates(card_id, id);
 create index if not exists card_updates_user_status on public.card_updates(user_id, status);

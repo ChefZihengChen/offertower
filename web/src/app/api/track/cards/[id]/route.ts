@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { ensureTailorTask } from "@/lib/agent";
+import { closeTailorTask, ensureTailorTask } from "@/lib/agent";
 import { getUser } from "@/lib/auth";
 import { logEvent } from "@/lib/events";
 import { clockOf, isStage, track } from "@/lib/track";
@@ -10,7 +10,8 @@ import { clockOf, isStage, track } from "@/lib/track";
 //   POST { action: "edit", note?, next_step?, due_on? }   the user's own words and date ("" clears)
 //   POST { action: "snooze" }               "wait two more weeks"   -> { snooze_until }
 //   POST { action: "undo" }                 take back the last change of this job
-//   POST { action: "unapply" }              "I did not apply after all": back to the to-apply list
+//   POST { action: "unapply" }              "I did not apply after all": back to the to-apply list (suggestions waiting for the user are kept, hidden)
+//   POST { action: "reapply" }              take that back: applied again as it was (same day, stage, dates); no other parameter
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
 export async function GET(_req: Request, ctx: RouteContext<"/api/track/cards/[id]">) {
@@ -49,6 +50,13 @@ export async function POST(req: Request, ctx: RouteContext<"/api/track/cards/[id
       if (!(await track.unapply(u.id, id))) return bad("not_found", 404);
       await ensureTailorTask(u.id, id);
       await logEvent(u.id, "unapplied", { cardId: id });
+      return NextResponse.json({ ok: true });
+    }
+    case "reapply": {
+      const r = await track.reapply(u.id, id);
+      if (!r) return bad("not_found", 404);
+      await closeTailorTask(u.id, id);
+      await logEvent(u.id, "applied", { cardId: id, data: { via: "reapply" } });
       return NextResponse.json({ ok: true });
     }
     default:

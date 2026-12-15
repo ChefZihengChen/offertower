@@ -84,8 +84,8 @@ const clean = (s: string) => s.replace(/\s+-\s+(Website|LinkedIn|Indeed|Careers?
 const lineOf = (r: JobLine): JobLine => ({ ...r, company: clean(r.company) });
 
 export function trackWith({ q, one }: Db) {
-  const mine = (userId: string, cardId: number) => one<{ stage: Stage; stage_at: string | null }>(
-    "select coalesce(stage, 'applied') as stage, stage_at::text from cards where id = $1 and user_id = $2 and applied_at is not null", [cardId, userId]);
+  const mine = (userId: string, cardId: number) => one<{ stage: Stage; stage_at: string | null; next_step: string | null; due_on: string | null }>(
+    "select coalesce(stage, 'applied') as stage, stage_at::text, next_step, due_on::text from cards where id = $1 and user_id = $2 and applied_at is not null", [cardId, userId]);
 
   // ------------------------------------------------------------------------------------------------ reading
 
@@ -173,9 +173,9 @@ export function trackWith({ q, one }: Db) {
     // the next step belongs to the old stage; a date stays only when the new stage brings its own
     await q("update cards set stage = $3, stage_at = now(), snooze_until = null, next_step = null, due_on = $4::date where id = $1 and user_id = $2", [cardId, userId, to, o.dueOn ?? null]);
     const row = await one<{ id: number }>(
-      `insert into card_updates (card_id, user_id, from_stage, from_stage_at, to_stage, source, status, summary, due_on, decided_at)
-       values ($1, $2, $3, $4, $5, $6, 'confirmed', $7, $8, now()) returning id::int`,
-      [cardId, userId, prev.stage, prev.stage_at, to, o.source ?? "user", o.summary ?? null, o.dueOn ?? null]);
+      `insert into card_updates (card_id, user_id, from_stage, from_stage_at, to_stage, source, status, summary, due_on, decided_at, from_next_step, from_due_on, from_saved)
+       values ($1, $2, $3, $4, $5, $6, 'confirmed', $7, $8, now(), $9, $10::date, true) returning id::int`,
+      [cardId, userId, prev.stage, prev.stage_at, to, o.source ?? "user", o.summary ?? null, o.dueOn ?? null, prev.next_step, prev.due_on]);
     return { changed: true, id: row?.id ?? null };
   }
 
@@ -186,7 +186,7 @@ export function trackWith({ q, one }: Db) {
     if (!c) return null;
     if (c.applied_at) return { changed: false };
     await q(`update cards set applied_at = case when $3 then coalesce(apply_clicked, now()) else now() end, apply_clicked = coalesce(apply_clicked, now()),
-                              stage = 'applied', stage_at = case when $3 then coalesce(apply_clicked, now()) else now() end, ask_dismissed_at = null
+                              stage = 'applied', stage_at = case when $3 then coalesce(apply_clicked, now()) else now() end, ask_dismissed_at = null, unapplied = null
               where id = $1 and user_id = $2`, [cardId, userId, fromClick]);
     await q(`insert into card_updates (card_id, user_id, from_stage, to_stage, source, status, decided_at) values ($1, $2, null, 'applied', $3, 'confirmed', now())`, [cardId, userId, source]);
     return { changed: true };
@@ -194,12 +194,25 @@ export function trackWith({ q, one }: Db) {
 
   /** "I did not apply after all": the job goes back to the to-apply list (the click on "apply" is forgotten too, so it no longer says "opened the apply page"). */
   async function unapply(userId: string, cardId: number) {
+    // What the job was is kept on the card so "mark applied again" puts it all back. Suggestions waiting for the user are kept too:
+    // the page and the navigation number only count suggestions of applied jobs, so they are hidden until the job is applied again.
     const r = await one<{ id: number }>(
-      `update cards set applied_at = null, apply_clicked = null, stage = null, stage_at = null, due_on = null, snooze_until = null, ask_dismissed_at = now()
+      `update cards set unapplied = jsonb_build_object('applied_at', applied_at, 'apply_clicked', apply_clicked, 'stage', stage, 'stage_at', stage_at,
+                                                        'due_on', due_on, 'snooze_until', snooze_until),
+              applied_at = null, apply_clicked = null, stage = null, stage_at = null, due_on = null, snooze_until = null, ask_dismissed_at = now()
         where id = $1 and user_id = $2 and applied_at is not null returning id::int`, [cardId, userId]);
-    if (!r) return false;
-    await q("update card_updates set status = 'dismissed', decided_at = now() where card_id = $1 and status = 'proposed'", [cardId]);
-    return true;
+    return !!r;
+  }
+
+  /** Take back "I did not apply": applied again as it was (same day, stage, dates). A job with nothing kept is marked applied now. */
+  async function reapply(userId: string, cardId: number) {
+    const r = await one<{ id: number }>(
+      `update cards set applied_at = (unapplied->>'applied_at')::timestamptz, apply_clicked = (unapplied->>'apply_clicked')::timestamptz,
+              stage = coalesce(unapplied->>'stage', 'applied'), stage_at = (unapplied->>'stage_at')::timestamptz,
+              due_on = (unapplied->>'due_on')::date, snooze_until = (unapplied->>'snooze_until')::date, ask_dismissed_at = null, unapplied = null
+        where id = $1 and user_id = $2 and applied_at is null and unapplied is not null returning id::int`, [cardId, userId]);
+    if (r) return { changed: true };
+    return markApplied(userId, cardId, "user");
   }
 
   /** The user's own words on a job: only the fields given are changed; "" or null clears one. Returns false for no such job, or a problem. */
@@ -232,8 +245,9 @@ export function trackWith({ q, one }: Db) {
 
   /** Take back one change (code: moved_on = the job has changed again since, first = it was the first record: use unapply). */
   async function undoUpdate(userId: string, updateId: number): Promise<{ ok: true } | { ok: false; code: string }> {
-    const u = await one<{ id: number; card_id: number | null; from_stage: Stage | null; from_stage_at: string | null; to_stage: Stage; source: Source; status: UpdateStatus; due_on: string | null; undone: boolean }>(
-      "select id::int, card_id::int, from_stage, from_stage_at::text, to_stage, source, status, due_on::text, (undone_at is not null) as undone from card_updates where id = $1 and user_id = $2", [updateId, userId]);
+    const u = await one<{ id: number; card_id: number | null; from_stage: Stage | null; from_stage_at: string | null; to_stage: Stage; source: Source; status: UpdateStatus; due_on: string | null; undone: boolean;
+      from_next_step: string | null; from_due_on: string | null; from_saved: boolean }>(
+      "select id::int, card_id::int, from_stage, from_stage_at::text, to_stage, source, status, due_on::text, (undone_at is not null) as undone, from_next_step, from_due_on::text, from_saved from card_updates where id = $1 and user_id = $2", [updateId, userId]);
     if (!u) return { ok: false, code: "not_found" };
     if (u.status === "proposed" || u.undone) return { ok: true };
     if (u.status === "dismissed") {
@@ -244,8 +258,12 @@ export function trackWith({ q, one }: Db) {
     if (!u.from_stage) return { ok: false, code: "first" };
     const cur = await mine(userId, u.card_id);
     if (!cur || cur.stage !== u.to_stage) return { ok: false, code: "moved_on" };
-    await q(`update cards set stage = $3, stage_at = $4::timestamptz, due_on = case when due_on = $5::date then null else due_on end where id = $1 and user_id = $2`,
-      [u.card_id, userId, u.from_stage, u.from_stage_at, u.due_on]);
+    // the next step and date the job had before come back too (records from before they were kept only take away the date the change brought)
+    await q(`update cards set stage = $3, stage_at = $4::timestamptz,
+                              next_step = case when $6 then $7 else next_step end,
+                              due_on = case when $6 then $8::date when due_on = $5::date then null else due_on end
+              where id = $1 and user_id = $2`,
+      [u.card_id, userId, u.from_stage, u.from_stage_at, u.due_on, u.from_saved, u.from_next_step, u.from_due_on]);
     // an email suggestion goes back to waiting for the user's answer; the other changes stay in the record, struck out
     if (u.source === "ai_email") await q("update card_updates set status = 'proposed', decided_at = null where id = $1", [updateId]);
     else await q("update card_updates set undone_at = now() where id = $1", [updateId]);
@@ -271,8 +289,8 @@ export function trackWith({ q, one }: Db) {
     if (!u.card_id && prev.stage === "dropped") return { ok: false, code: "pick_card" };
     if (prev.stage !== u.to_stage)
       await q("update cards set stage = $3, stage_at = now(), snooze_until = null, next_step = null, due_on = $4::date where id = $1 and user_id = $2", [target, userId, u.to_stage, u.due_on]);
-    await q("update card_updates set status = 'confirmed', card_id = $2, from_stage = $3, from_stage_at = $4::timestamptz, decided_at = now() where id = $1",
-      [updateId, target, prev.stage, prev.stage_at]);
+    await q("update card_updates set status = 'confirmed', card_id = $2, from_stage = $3, from_stage_at = $4::timestamptz, decided_at = now(), from_next_step = $5, from_due_on = $6::date, from_saved = true where id = $1",
+      [updateId, target, prev.stage, prev.stage_at, prev.next_step, prev.due_on]);
     return { ok: true, changed: prev.stage !== u.to_stage, card: target };
   }
 
@@ -429,12 +447,13 @@ export function trackWith({ q, one }: Db) {
 
     const skipped: { index: number; reason: "same_stage" | "duplicate" }[] = [];
     let proposed = 0, recorded = 0;
+    const applied: number[] = [];   // jobs the user's chat words just marked applied: the caller closes their tailor tasks
     for (const { i, v } of good) {
       if (v.card !== null) {
         const cur = await mine(userId, v.card);
         if (!cur && v.source === "ai_chat" && v.to === "applied") {   // the user said in the chat they applied: dated the day the apply page was opened
           const r = await markApplied(userId, v.card, "ai_chat", true);
-          if (r?.changed) recorded++; else skipped.push({ index: i, reason: "same_stage" });
+          if (r?.changed) { recorded++; applied.push(v.card); } else skipped.push({ index: i, reason: "same_stage" });
           continue;
         }
         if (cur?.stage === v.to) { skipped.push({ index: i, reason: "same_stage" }); continue; }
@@ -454,9 +473,9 @@ export function trackWith({ q, one }: Db) {
         [v.card, userId, prev?.stage ?? null, prev?.stage_at ?? null, v.to, v.summary, v.subject, v.date, v.due, [...v.cands].sort((a, b) => a - b)]);
       proposed++;
     }
-    return { ok: true as const, proposed, recorded, skipped };
+    return { ok: true as const, proposed, recorded, skipped, applied };
   }
 
-  return { appliedList, countsOf, proposals, navCount, history, setStage, markApplied, unapply, editCard, snooze, undoUpdate, undoLast, confirmUpdate, dismissUpdate,
+  return { appliedList, countsOf, proposals, navCount, history, setStage, markApplied, unapply, reapply, editCard, snooze, undoUpdate, undoLast, confirmUpdate, dismissUpdate,
     askToday, askClose, askAnswer, askNone, askUndoNo, appliedForAi, openedNotApplied, appliedToday, submit };
 }

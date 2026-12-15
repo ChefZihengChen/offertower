@@ -1,3 +1,4 @@
+import { closeTailorTask } from "@/lib/agent";
 import { logEvent } from "@/lib/events";
 import { readExtToken } from "@/lib/ext-token";
 import { track } from "@/lib/track";
@@ -10,6 +11,7 @@ export async function POST(req: Request) {
   // the stage becomes "applied" and one record (source: extension) is kept; a job already applied to is left as it is
   const r = await track.markApplied(t.userId, t.cardId, "extension");
   if (!r) return Response.json({ error: "not found" }, { status: 404 });
+  await closeTailorTask(t.userId, t.cardId);   // applied: the AI is not asked to tailor it any more
   await logEvent(t.userId, "applied", { cardId: t.cardId, data: { via: "extension", how: String(body.how ?? "").slice(0, 40) } });
   return Response.json({ ok: true });
 }
