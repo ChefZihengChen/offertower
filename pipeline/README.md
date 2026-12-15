@@ -31,6 +31,44 @@ node oj.mjs jobs import pipeline/out/jobs.v1.jsonl.gz
 
 也可以直接跟你的 AI 说"刷新岗位"，它会跑这两步。Or tell your AI "refresh jobs".
 
+### 网页开着时会自动刷新 / The web app refreshes by itself
+
+网页开着时，会每天在后台自动跑一次 `run.py` 再导入，不用你动手。不想要就用 `OJ_AUTO_REFRESH=0 npm run dev` 启动（之后仍可手动跑上面两步）。
+While the web app is open it runs `run.py` in the background once a day and imports the result. To turn that off, start
+it with `OJ_AUTO_REFRESH=0 npm run dev` (you can still run the two steps above by hand).
+
+### 退出码 / Exit codes
+
+网页和 AI 按这些数字显示说明。The web app and your AI show a message for each:
+
+| 码 | 意思 |
+|---|---|
+| 0 | 成功。Done. |
+| 1 | 一个招聘页都没读到（多半没联网），什么都没写。Not one board could be read (no internet); nothing written. |
+| 2 | 参数有问题，或者没有要读的招聘页。Bad arguments, or no boards to read. |
+| 3 | 另一次刷新正在进行（`pipeline/.work/run.lock`），这次什么都没做，不用重试。Another refresh is running; nothing was done, do not retry now. |
+
+锁文件记着进程号和开始时间；那个进程已经不在，或者锁超过 3 小时，就当作过期，新的一次会接管。
+The lock file holds a process id and a start time; if that process is gone, or the lock is over 3 hours old, it is
+stale and the next run takes it over.
+
+### 找更多公司的招聘页 / Finding more boards
+
+`boards.json` 里没有的大雇主（H-1B 申报多的公司），可以让 `find_boards.py` 去猜它们的招聘页地址并验证：
+For the big H-1B filers that `boards.json` does not cover yet, `find_boards.py` guesses their board addresses and checks them:
+
+```bash
+python3 pipeline/find_boards.py --dry         # 只看要问多少个地址，不发请求 / count the requests, ask nobody
+python3 pipeline/find_boards.py --top 100     # 只找最大的 100 家（默认 500）/ only the top 100 (default 500)
+python3 pipeline/find_boards.py               # 找，结果写到 pipeline/.work/find_boards/
+python3 pipeline/find_boards.py --apply       # 同上，并把"确定"的加进 boards.json
+```
+
+先不加 `--apply`，看 `pipeline/.work/find_boards/found.json`（确定的）和 `review.json`（要你看一眼的：名字相近、名字太常见，或 Lever、Ashby 这种没有公司名、只在岗位正文里看到公司名的），觉得没问题再加 `--apply`。只有 `--apply` 会改 `boards.json`。已经问过的有缓存，再跑很快。
+Run it without `--apply` first and read `found.json` (sure finds) and `review.json` (look at these yourself: a related or
+common name, or Lever and Ashby, which give no company name and are matched only by the name in job texts); then add
+`--apply`. Only `--apply` changes `boards.json`. Answers are cached, so a rerun is quick.
+
 ## 花钱吗 / Does it cost anything
 
 不花钱，也不需要任何 Key：JD 全部用规则读（`rough.py`、`sponsor.py`），不调用任何 AI 服务。
@@ -44,15 +82,19 @@ common are merged too.
 
 ## 第一次要多久 / How long the first run takes
 
-全部招聘页一共 6,752 个。2026-12 在一台家用网络的 Mac 上实测：
+全部招聘页一共 6,770 个。2026-12 在一台家用网络的 Mac 上实测（从零开始，没有缓存）：
 
-- 第一次全量：约 9 分钟，得到约 3.7 万个在招岗位；输出文件约 40 MB，缓存约 60 MB；运行时内存最高约 0.9 GB。
-- 有几十个招聘页会读失败（超时或公司换了系统），不影响其他；下次运行会再试。
-- 第二天再跑：没变的招聘页只回一个"没变"，快很多。
+- 第一次全量：约 16 分钟（读招聘页约 13.5 分钟，整理和写文件约 2.5 分钟），得到约 3.4 万个在招岗位；中途网络卡了一阵，有 330 个招聘页超时读失败，再跑一次（约 3 分钟，只补那些没读到的）后共约 3.7 万个。输出文件约 40 MB，缓存约 60 MB。
+- 第二天再跑：没变的招聘页回"没变"，通常几分钟。强制重新读一遍所有招聘页（`--fresh-hours 0`）实测约 11 分钟，其中约 3 分钟是网络卡顿，又有约 450 个超时（它们的岗位沿用旧结果，下次再试）。
+- 偶尔有一批招聘页超时（网络抖动、公司换了系统），不影响其他；再跑一次会接着读。
 
-Measured in 2026-12 on a Mac on home internet: the first full run took about 9 minutes and gave about 37,000 open
-jobs (output about 40 MB, cache about 60 MB, peak memory about 0.9 GB). A few dozen boards fail (timeouts, companies
-that moved to another system); the next run tries them again.
+Measured in 2026-12 on a Mac on home internet, from scratch with no cache: the first full run took about 16 minutes
+(about 13.5 minutes reading the 6,770 boards, about 2.5 minutes sorting and writing) and gave about 34,000 open jobs.
+The network stalled for a while and 330 boards timed out; running again (about 3 minutes, it reads only the missing
+ones) brought it to about 37,000 (greenhouse 16.9k, ashby 10.5k, lever 9.3k, workday 0.4k, smartrecruiters 0.3k).
+Output about 40 MB, cache about 60 MB. A later run with a warm cache and unchanged boards takes a few minutes; forcing a
+full re-read (`--fresh-hours 0`) took about 11 minutes, with a network stall and about 450 timeouts (their jobs are
+kept as they were and tried again next time).
 
 ## 文件 / Files
 
@@ -91,16 +133,22 @@ itself loads), but `boards.json` ships with none: each company's address differs
 
 `name` 写你想在网页上看到的公司名（担保记录也按它去对）。加完可以只读这一家试试：`python3 pipeline/run.py --boards workday:acme/wd5/AcmeCareers`。
 
+很多公司的 Workday 招聘页有机器人验证（Cloudflare），本项目不绕过；读不到的公司不收录（读到一半遇到验证的，本轮跳过，保留昨天的结果）。
+Many companies' Workday pages sit behind a bot check (Cloudflare). This project does not bypass it; companies it cannot read are not included. A board that hits the check half way is skipped this round and yesterday's
+result is kept.
+
 The slug is `tenant/wdN/site` for Workday (from `https://tenant.wdN.myworkdayjobs.com/site`) and the company id for
 SmartRecruiters (from `https://jobs.smartrecruiters.com/<id>`). Try one with `--boards`.
 
 跟另外三家不一样的地方 / How they differ from the other three:
 
 - 这两家的岗位列表里没有 JD 全文，要一个岗位一个岗位地读。所以只读可能有用的岗位（不是资深岗、地点可能在美国），读过的存进缓存，第二天不再读；每家每次最多读 400 个新岗位，剩下的下次接着读。
-- 每家系统的请求之间至少隔 0.5 秒（`boards.py` 里的 `THROTTLE`），一家大公司第一次可能要几分钟。
+- 请求按"主机"限速：同一个主机的请求之间至少隔 0.5 秒（`boards.py` 里的 `THROTTLE`、`throttle_key`）。Workday 每家公司自己一个主机（`tenant.wdN.myworkdayjobs.com`），所以不同公司互不排队；SmartRecruiters 共用一个接口主机，算一个。同时最多读 6 家 Workday 公司（`WORKDAY_AT_ONCE`）。一家大公司第一次可能要几分钟。
 - 没有"没变"的快速回答，所以每天都会把列表重读一遍（只读列表，不重读 JD）。
 - Lists carry no JD text, so texts are read one by one, only for postings that may matter, once (cached), at most
-  400 new ones per board per run, with at least 0.5 s between requests to the same system.
+  400 new ones per board per run, with at least 0.5 s between requests to the same host (each Workday company has its
+  own host, so companies do not queue behind each other; SmartRecruiters is one host), and at most 6 Workday
+  companies read at once.
 - 浏览器插件不填 SmartRecruiters 的申请表；Workday 有一个默认关闭的实验功能（见 `extension/README.md`）。这两家的岗位在网页上照样能看、能定制简历。The extension does not fill SmartRecruiters forms; Workday filling is experimental and off by default.
 
 ## 担保记录从哪来 / Where the sponsorship records come from
@@ -123,6 +171,6 @@ python3 pipeline/test_run.py && python3 pipeline/test_build.py
 
 ## 规矩 / Ground rules
 
-- 只读公开的招聘接口，同时最多 12 个请求；Workday、SmartRecruiters 每家系统的请求至少隔 0.5 秒；不登录、不提交任何东西。Public read APIs only, at most 12 at a time; Workday and SmartRecruiters requests spaced 0.5 s apart.
+- 只读公开的招聘接口，同时最多 12 个请求；Workday、SmartRecruiters 同一主机的请求至少隔 0.5 秒（Workday 同时最多 6 家公司）；不登录、不提交任何东西。Public read APIs only, at most 12 at a time; Workday and SmartRecruiters requests spaced 0.5 s apart.
 - 不碰网页的数据库：只写文件，由网页导入。It never opens the app's database: it writes files the app imports.
 - 一个岗位从文件里消失，不会被删：标成"已关闭"，保留 14 天，你已经在准备的申请不会断。A job that left is marked closed and kept 14 days.

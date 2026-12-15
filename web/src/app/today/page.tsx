@@ -6,7 +6,9 @@ import { getProfile, localDay, makeFeed } from "@/lib/feed";
 import { getT } from "@/lib/locale";
 import { quotaOf } from "@/lib/quota";
 import { waitingCount } from "@/lib/queue";
+import { refreshView } from "@/lib/refresh";
 import { Preview } from "./Preview";
+import { RefreshNote } from "./RefreshNote";
 import { TodayView } from "./TodayView";
 
 // "今天的岗位" (PRD F10, F11): today's feed as swipe cards or a list. Opening the page makes today's feed when there is
@@ -19,11 +21,12 @@ export default async function Today({ searchParams }: PageProps<"/today">) {
     return (
       <div className="mx-auto max-w-5xl px-4 py-5">
         <h1 className="mb-4 text-xl font-semibold">{t("今天的岗位", "Today's jobs")}</h1>
-        <Preview locale={locale} t={t} />
+        <Preview locale={locale} t={t} auto={(await refreshView()).auto} />
       </div>
     );
   }
   const day = localDay(p.timezone);
+  const refresh = await refreshView();
   let { pending, today } = await todayCards(user.id, day);
   if (!today) {
     await makeFeed(user.id);
@@ -45,6 +48,7 @@ export default async function Today({ searchParams }: PageProps<"/today">) {
         <h1 className="text-xl font-semibold">{t("今天的岗位", "Today's jobs")}</h1>
         <span className="text-sm text-slate-500">{day}</span>
       </div>
+      <RefreshNote locale={locale} initial={refresh} />
       {today && today.n === 0 && pending.length === 0 ? (
         <div className="rounded-lg border border-dashed border-slate-300 p-8 text-center text-slate-600">
           <p className="font-medium">{t("今天没有对口的岗位", "No matching jobs today")}</p>
@@ -56,6 +60,8 @@ export default async function Today({ searchParams }: PageProps<"/today">) {
         </div>
       ) : (
         <TodayView
+          key={`${today?.id ?? 0}:${pending.some((c) => c.job?.ats === "sample")}`}
+          refresh={{ auto: refresh.auto, status: refresh.status, code: refresh.code }}
           locale={locale}
           initial={pending}
           decided={decided}

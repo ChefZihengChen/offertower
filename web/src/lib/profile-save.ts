@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { json, q } from "@/lib/db";
 import { getProfile } from "@/lib/feed";
 import { FUNCTION, PLACES, SEEKING, VISA } from "@/lib/labels";
+import { checkSoon } from "@/lib/refresh";
 import { headerProblem, missingRequired, timeZoneOf } from "@/lib/required";
 
 const bad = (error: string) => NextResponse.json({ error }, { status: 400 });
@@ -99,8 +100,11 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
   if (!p) return NextResponse.json({ error: "signin" }, { status: 401 });
   const missing = missingRequired(p);
   // one statement, and the same answer however often it runs: started once complete, stopped while something is missing
+  const was = await q<{ was_not: boolean }>("select onboarded_at is null as was_not from profiles where user_id = $1", [u.id]);
   await q("update profiles set onboarded_at = case when $2::boolean then coalesce(onboarded_at, now()) else null end where user_id = $1",
     [u.id, missing.length === 0]);
+  // the profile has just become complete: bring the first real jobs in now instead of at the next hourly look
+  if (!missing.length && was[0]?.was_not) checkSoon();
   return NextResponse.json({ ok: true, missing: missing.map((m) => m.key), onboarded: !missing.length, timezone: p.timezone, locale: p.locale,
     apply_style: p.onboarding?.apply_style ?? null, email_alerts: p.onboarding?.email_alerts ?? null,
     notice_read_at: p.onboarding?.notice_read_at ?? null, daily_limit_chosen: p.onboarding?.daily_limit_chosen === true });
