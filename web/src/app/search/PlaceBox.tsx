@@ -62,7 +62,7 @@ export function PlaceBox({ name, value: initValue, label: initLabel, locale }: {
   useEffect(() => () => clearTimeout(timer.current), []);
   // back or forward to this page: the box shows the place of the address again, as SearchForm does for the other fields
   useEffect(() => {
-    const again = () => { clearTimeout(timer.current); setText(initLabel); setValue(initValue); setItems(null); setOpen(false); setActive(-1); };
+    const again = () => { clearTimeout(timer.current); seq.current += 1; setText(initLabel); setValue(initValue); setItems(null); setOpen(false); setActive(-1); };
     window.addEventListener(PAGE_SHOWN_AGAIN, again);
     return () => window.removeEventListener(PAGE_SHOWN_AGAIN, again);
   }, [initLabel, initValue]);

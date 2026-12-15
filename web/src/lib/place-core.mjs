@@ -80,6 +80,14 @@ function bareCity(t) {
   return null;
 }
 
+// what the shared reader (place-text.mjs splitUnits) asks the city table: is this name a US city alone, is "City, ST" in the table,
+// is this word after a comma a foreign place
+const READ_OPTIONS = {
+  foreignTail: (w) => FOREIGN.has(normKey(w)),
+  usCity: (t) => !!bareCity(t),
+  usPair: (city, st) => POP.has(canonical(city, st)),
+};
+
 /** The one US city a bare name stands for ("san jose" is "San Jose, CA"), or null. */
 export const bareCityOf = (t) => bareCity(t);
 
@@ -95,7 +103,7 @@ export function parsePlaces(raw) {
   let nyBare = false;
   const addCity = (v) => { if (!cities.includes(v)) cities.push(v); const st = v.slice(-2); if (!states.includes(st)) states.push(st); };
   const addState = (c) => { if (!states.includes(c)) states.push(c); if (!bareStates.includes(c)) bareStates.push(c); };
-  for (const u of splitUnits(text, { foreignTail: (w) => FOREIGN.has(normKey(w)), usCity: (t) => !!bareCity(t) })) {
+  for (const u of splitUnits(text, READ_OPTIONS)) {
     if (u.kind === "pair") addCity(canonical(u.city, u.st));
     else if (u.kind === "state") addState(u.code);
     else if (u.kind === "newyork") nyBare = true;
@@ -120,7 +128,7 @@ export function placesForJob(boardLocation, states = []) {
   if (p.cities.length || p.states.length) return { cities: p.cities, states: p.states };
   // only when every part of the text is surely a place outside the US: one unknown part, a US-wide part or an
   // "(New England)" keeps the states the job came with
-  const units = splitUnits(String(boardLocation ?? ""), { foreignTail: (w) => FOREIGN.has(normKey(w)), usCity: (t) => !!bareCity(t) });
+  const units = splitUnits(String(boardLocation ?? ""), READ_OPTIONS);
   if (units.length && units.every((u) => isForeignUnit(u, (w) => FOREIGN.has(normKey(w))))) return { cities: [], states: [] };
   return { cities: [], states: [...new Set(states ?? [])] };
 }
