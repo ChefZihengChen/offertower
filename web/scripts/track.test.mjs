@@ -310,18 +310,15 @@ test("the navigation number is one query and counts confirmations and close date
   assert.equal(await K.navCount(OTHER), 0);
 });
 
-test("DEC-007: no links, phone numbers or addresses in a hand-in; an email suggestion needs its subject and date", async () => {
+test("DEC-007: no links or email addresses in a hand-in; an email suggestion needs its subject and date", async () => {
   const c = await reset();
   await K.markApplied(U, c.j1, "user");
   const bads = [
     [{ summary: "Apply at https://example.com/x" }, "summary"],
     [{ summary: "See www.example.com" }, "summary"],
     [{ summary: "Details on careers.example.com/job/12" }, "summary"],
-    [{ summary: "Call 415-555-0123 to book" }, "summary"],
-    [{ summary: "Call (415) 555 0123 to book" }, "summary"],
-    [{ summary: "Call +1 415 555 0123" }, "summary"],
+    [{ summary: "Write to someone@example.com" }, "summary"],
     [{ email_subject: "Visit https://example.com" }, "email_subject"],
-    [{ email_subject: "Call 4155550123" }, "email_subject"],
     [{ email_subject: undefined }, "email_subject"],
     [{ email_date: undefined }, "email_date"],
   ];
@@ -331,10 +328,12 @@ test("DEC-007: no links, phone numbers or addresses in a hand-in; an email sugge
     assert.equal(r.problems[0].where, where, JSON.stringify(patch));
     assert.ok(r.problems[0].zh && r.problems[0].problem);
   }
-  assert.match((await K.submit(U, [good(c.j1, { summary: "Go to https://example.com" })], clock())).problems[0].zh, /不要放链接和电话/);
-  // dates, times, money and ordinary words are fine
+  assert.match((await K.submit(U, [good(c.j1, { summary: "Go to https://example.com" })], clock())).problems[0].zh, /不要放链接/);
+  // dates, times, money, numbers and ordinary words are fine (Zane, 2026-12-14: no phone check)
   const fine = await K.submit(U, [good(c.j1, { summary: "Phone screen on 2026-12-20 at 10:00, pay $120,000, Node.js and Ph.D. welcome, e.g. Python." })], clock());
   assert.equal(fine.ok, true);
+  for (const s of ["Req 20261214 moved on", "Call 415-555-0123 to book"])
+    assert.equal((await K.submit(U, [good(c.j1, { summary: s, email_subject: "Job ID: 4012345" })], clock())).ok, true, s);
 });
 
 test("a state change clears the old next step; a date stays only if the new state brings one", async () => {

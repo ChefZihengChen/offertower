@@ -59,12 +59,6 @@ export function isRegress(from: Stage, to: Stage) {
 
 const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/;
 const URL_LIKE = /https?:\/\/|www\.|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|co|edu|gov|ai|app|dev|me|us|ca|cn|uk|info|biz|xyz|jobs|careers)\b/i;
-/** A phone number: 7 or more digits in a run (spaces, dashes, dots and brackets allowed). Dates are taken out first. */
-export function hasPhone(t: string) {
-  const s = t.replace(/\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b/g, " ").replace(/\b\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\b/g, " ");
-  for (const m of s.matchAll(/\+?\(?\d[\d\s().-]{5,}\d/g)) if (m[0].replace(/\D/g, "").length >= 7) return true;
-  return false;
-}
 const tidyText = (s: string) => s.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
 
 export type Problem = { index: number; where: string; problem: string; zh: string };
@@ -387,42 +381,47 @@ export function trackWith({ q, one }: Db) {
       const o = it as Record<string, unknown>;
       const before = problems.length;
       const to = o.to_stage;
-      if (!isStage(to)) bad(i, "to_stage", `to_stage must be one of ${STAGES.join(", ")}.`, `to_stage 只能是 ${STAGES.join("、")} 之一。`);
-      if (o.source !== "ai_email" && o.source !== "ai_chat") bad(i, "source", "source must be \"ai_email\" or \"ai_chat\".", "source 只能是 ai_email 或 ai_chat。");
+      if (!isStage(to)) bad(i, "to_stage", `to_stage must be one of ${STAGES.join(", ")}.`, `状态（to_stage）只能是 ${STAGES.join("、")} 之一。`);
+      if (o.source !== "ai_email" && o.source !== "ai_chat") bad(i, "source", "source must be \"ai_email\" or \"ai_chat\".", "来源（source）只能是 ai_email 或 ai_chat。");
       const text = (k: "summary" | "email_subject", max: number, zhName: string) => {
         const v = o[k];
         if (v === undefined || v === null) return null;
-        if (typeof v !== "string") { bad(i, k, `${k} must be text.`, `${k} 要是文字。`); return null; }
+        if (typeof v !== "string") { bad(i, k, `${k} must be text.`, `${zhName}要是文字。`); return null; }
         const t = tidyText(v);
-        if (t.length > max) bad(i, k, `${k} is longer than ${max} characters: keep one sentence.`, `${zhName}超过 ${max} 个字：只写一句结论。`);
-        if (EMAIL.test(t)) bad(i, k, `${k} contains an email address: write only the conclusion (no sender, no email text).`, `${zhName}里有邮箱地址：只写结论，不要写发件人或邮件原文。`);
-        if (URL_LIKE.test(t)) bad(i, k, `${k} contains a link: write only the conclusion, no links.`, `${zhName}里有网址：一句话里不要放链接和电话，只写结论。`);
-        if (hasPhone(t)) bad(i, k, `${k} contains a phone number: write only the conclusion, no phone numbers.`, `${zhName}里有电话号码：一句话里不要放链接和电话，只写结论。`);
+        const what: string[] = [], whatEn: string[] = [];
+        if (EMAIL.test(t)) { what.push("邮箱地址"); whatEn.push("an email address"); }
+        if (URL_LIKE.test(t)) { what.push("网址"); whatEn.push("a link"); }
+        const long = t.length > max;
+        // one sentence of reason for one text, however many things are wrong with it
+        if (long || what.length)
+          bad(i, k, [long ? `${k} is longer than ${max} characters: keep one sentence.` : "", whatEn.length ? `${k} contains ${whatEn.join(" and ")}: write only the conclusion (no sender, no email text, no links).` : ""].filter(Boolean).join(" "),
+            [long ? `${zhName}超过 ${max} 个字` : "", what.length ? `${zhName}里有${what.join("和")}` : ""].filter(Boolean).join("，")
+              + (what.length ? "：只写结论，不要放链接，也不要写发件人或邮件原文。" : "：只写一句结论。"));
         return t;
       };
-      const summary = text("summary", MAX.summary, "summary");
-      const subject = text("email_subject", MAX.subject, "email_subject");
-      if (o.source === "ai_email" && !summary) bad(i, "summary", "An email suggestion needs a summary: one sentence on what the email says.", "邮件建议必须写 summary：一句话说邮件讲了什么。");
-      if (o.source === "ai_email" && !subject) bad(i, "email_subject", "An email suggestion needs email_subject: the subject line of the email.", "邮件建议必须写 email_subject：邮件的标题。");
-      if (o.source === "ai_email" && (o.email_date === undefined || o.email_date === null)) bad(i, "email_date", "An email suggestion needs email_date: the day the email was sent.", "邮件建议必须写 email_date：邮件发出的日期。");
+      const summary = text("summary", MAX.summary, "一句话结论");
+      const subject = text("email_subject", MAX.subject, "邮件标题");
+      if (o.source === "ai_email" && !summary) bad(i, "summary", "An email suggestion needs a summary: one sentence on what the email says.", "邮件建议必须写一句话结论：邮件讲了什么。");
+      if (o.source === "ai_email" && !subject) bad(i, "email_subject", "An email suggestion needs email_subject: the subject line of the email.", "邮件建议必须写邮件标题。");
+      if (o.source === "ai_email" && (o.email_date === undefined || o.email_date === null)) bad(i, "email_date", "An email suggestion needs email_date: the day the email was sent.", "邮件建议必须写邮件日期：邮件是哪天发的。");
       for (const k of ["email_date", "due_on"] as const) {
         const v = o[k];
         if (v === undefined || v === null) continue;
-        if (!isDate(v)) bad(i, k, `${k} must be a date like 2026-12-14.`, `${k} 要是 2026-12-14 这样的日期。`);
-        else if (k === "email_date" && v > today) bad(i, k, "email_date is in the future.", "email_date 在未来，不可能。");
+        if (!isDate(v)) bad(i, k, `${k} must be a date like 2026-12-14.`, `${k === "email_date" ? "邮件日期" : "日期"}要是 2026-12-14 这样的日期。`);
+        else if (k === "email_date" && v > today) bad(i, k, "email_date is in the future.", "邮件日期在未来，不可能。");
       }
       const cands = Array.isArray(o.candidates) ? o.candidates : [];
-      if (o.candidates !== undefined && !Array.isArray(o.candidates)) bad(i, "candidates", "candidates must be a list of job numbers.", "candidates 要是岗位编号的列表。");
+      if (o.candidates !== undefined && !Array.isArray(o.candidates)) bad(i, "candidates", "candidates must be a list of job numbers.", "候选岗位要是岗位编号的列表。");
       const card = o.card;
       if (cands.length) {
         if (o.source === "ai_chat") bad(i, "candidates", "What the user said in the chat must name one job: ask the user which one.", "用户在对话里说的必须对到一个岗位：先问用户是哪个。");
-        else if (card !== undefined && card !== null) bad(i, "card", "Give either card or candidates, not both.", "card 和 candidates 二选一。");
-        else if (cands.length < 2 || cands.length > 10 || new Set(cands).size !== cands.length) bad(i, "candidates", "candidates: 2 to 10 different job numbers.", "candidates 要 2 到 10 个不同的岗位编号。");
+        else if (card !== undefined && card !== null) bad(i, "card", "Give either card or candidates, not both.", "岗位编号和候选岗位二选一。");
+        else if (cands.length < 2 || cands.length > 10 || new Set(cands).size !== cands.length) bad(i, "candidates", "candidates: 2 to 10 different job numbers.", "候选岗位要 2 到 10 个不同的岗位编号。");
         else if (cands.some((c) => !owned.has(c as number))) bad(i, "candidates", "A candidate is not a job you applied to (see applied list).", "有候选岗位不是投过的岗位（看 applied list）。");
         else if (cands.some((c) => !open.has(c as number))) bad(i, "candidates", "A candidate is a job the user dropped (stage dropped): leave it out.", "有候选岗位用户已经「不跟了」（dropped）：不要列进来。");
       } else if (o.source === "ai_chat" && to === "applied" && Number.isSafeInteger(card) && openable.has(card as number)) {
         // fine: see "opened_not_applied" in applied list
-      } else if (!Number.isSafeInteger(card) || !owned.has(card as number)) bad(i, "card", "card must be the number of a job the user applied to (node oj.mjs applied list).", "card 要是用户投过的岗位的编号（node oj.mjs applied list）。");
+      } else if (!Number.isSafeInteger(card) || !owned.has(card as number)) bad(i, "card", "card must be the number of a job the user applied to (node oj.mjs applied list).", "岗位编号要是用户投过的岗位的编号（node oj.mjs applied list）。");
       if (problems.length === before)
         good.push({ i, v: { card: cands.length ? null : (card as number), to: to as Stage, source: o.source as Ok["source"], summary: summary ?? "", subject, date: (o.email_date as string) ?? null, due: (o.due_on as string) ?? null, cands: cands as number[] } });
     });

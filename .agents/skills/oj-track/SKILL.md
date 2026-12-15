@@ -15,7 +15,7 @@ description: 跟进 Open JobHunt 里已投的岗位：用户说投了、进面�
 
 **你不能替用户确认邮件建议。** 从邮件里看出来的状态只能以 `"source": "ai_email"` 交，它会停在网页的「待你确认」里，等用户点。用户在对话里说「对」，也请他去网页上点；没有让你确认的命令，不要找办法绕过。
 
-**只交两样东西：一句话结论和邮件标题。** 不交邮件正文、发件人地址、收件人、电话、链接；结论或标题里有网址、电话、邮箱地址时网页会退回，把它们删掉再交。一句话用你自己的话写，比如「Lumenfield 约了 30 分钟电话面试，时间待定」。
+**只交两样东西：一句话结论和邮件标题。** 不交邮件正文、发件人地址、收件人、链接；结论或标题里有网址、邮箱地址时网页会退回，把它们删掉再交。结论用不上电话号码，也别写。一句话用你自己的话写，比如「Lumenfield 约了 30 分钟电话面试，时间待定」。
 
 用户的数据只交给这台电脑上的网页，不发到别处。
 
@@ -55,7 +55,7 @@ description: 跟进 Open JobHunt 里已投的岗位：用户说投了、进面�
    [{ "card": 12, "to_stage": "interview", "source": "ai_email", "summary": "约了 30 分钟电话面试，时间待定", "email_subject": "邮件标题原样", "email_date": "2026-12-10" },
     { "candidates": [15, 16], "to_stage": "rejected", "source": "ai_email", "summary": "Quillstone 的拒信，没写是哪个岗位", "email_subject": "邮件标题原样", "email_date": "2026-12-11" }]
    ```
-   `email_subject` 和 `email_date` 必填。`node oj.mjs track submit <文件> --json`。被拒（exit 2，`check_failed`）时按原因改写，比如把链接、电话、邮箱地址去掉，再交；整批里一条不合格会整批不存。
+   `email_subject` 和 `email_date` 必填。`node oj.mjs track submit <文件> --json`。被拒（exit 2，`check_failed`）时按原因改写，比如把链接、邮箱地址去掉，再交；整批里一条不合格会整批不存。
 
 ## 收尾
 
