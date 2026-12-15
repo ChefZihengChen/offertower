@@ -32,7 +32,9 @@ export function DailyAsk({ locale, ask: fromServer }: { locale: Locale; ask: Ask
   async function post(body: Record<string, unknown>, url = "/api/track/ask") {
     setErr("");
     const r = await send(url, body);
-    if (!r.ok) setErr(r.code === "network" ? t("网络不通，请检查网络后再试一次。", "No connection. Check your network and try again.") : errorText(locale, r.code));
+    if (!r.ok) setErr(r.code === "network" ? t("网络不通，请检查网络后再试一次。", "No connection. Check your network and try again.")
+      : r.code === "cannot_undo" ? t("撤销不了：这之后它的状态又改过了。要改，去「投递跟进」里点开这个岗位。", "Can't undo: its status changed again since. To change it, open the job in Applications.")
+      : errorText(locale, r.code));
     return r.ok;
   }
   async function answer(c: AskCard, applied: boolean) {
@@ -48,7 +50,7 @@ export function DailyAsk({ locale, ask: fromServer }: { locale: Locale; ask: Ask
   }
   async function undo(c: AskCard) {
     setBusy(c.id);
-    const ok = said[c.id] === "yes" ? await post({ action: "unapply" }, `/api/track/cards/${c.id}`) : await post({ action: "undo_no", card: c.id });
+    const ok = said[c.id] === "yes" ? await post({ action: "undo_yes", card: c.id }) : await post({ action: "undo_no", card: c.id });
     setBusy(null);
     if (!ok) return;
     setSaid((o) => without(o, c.id));
