@@ -15,6 +15,7 @@ import { placeSuggestions } from "@/lib/place-search-core.mjs";
 import { quotaOf } from "@/lib/quota";
 import { Dots, Place } from "@/components/Place";
 import { PlaceBox } from "./PlaceBox";
+import { SearchForm } from "./SearchForm";
 import { SponsorTag } from "./SponsorTag";
 import { WantButton } from "./WantButton";
 
@@ -101,7 +102,7 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
       </div>
       {/* keyed by the address's conditions, so after a link or back/forward the whole form shows what the address says
           (defaultValue alone is not updated by a client-side move); a page number does not reset it */}
-      <form key={JSON.stringify([kw, one("place"), sponsor, fn, level])} className="mt-3 flex flex-wrap gap-2">
+      <SearchForm key={JSON.stringify([kw, one("place"), sponsor, fn, level])} className="mt-3 flex flex-wrap gap-2">
         <input name="q" defaultValue={kw} placeholder={t("职位或公司关键词", "Title or company")} className="min-w-48 flex-1 rounded-md border border-slate-300 px-3 py-2" />
         {/* keyed by what was searched, so the box shows the place of this page after every search */}
         <PlaceBox key={`${place}|${where.label}`} name="place" value={where.note === "unknown" ? where.label : placeParam_} label={where.label} locale={locale} />
@@ -120,7 +121,7 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
           <option value="all">{t("所有级别", "All levels")}</option>
         </select>
         <button className="rounded-md bg-slate-900 px-4 py-2 text-sm text-white">{t("搜索", "Search")}</button>
-      </form>
+      </SearchForm>
       {where.note === "guessed" && (
         <p className="mt-3 text-sm text-slate-600" role="status" data-place-note>{t(`按「${where.label}」搜的。`, `Searched ${where.label}.`)}</p>
       )}

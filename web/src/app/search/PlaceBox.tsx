@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { tFor, type Locale } from "@/lib/i18n";
 import { STATE_NAMES, stateLabel, stateZh } from "@/lib/place";
+import { PAGE_SHOWN_AGAIN } from "./SearchForm";
 
 // The search page's place box (docs/specs/地点联想_设计.md): type a city, a state or "remote", in Chinese or English,
 // and pick from what the job pool has. The value sent is in a hidden input: the picked suggestion's value ("Chicago, IL",
@@ -59,6 +60,12 @@ export function PlaceBox({ name, value: initValue, label: initLabel, locale }: {
     }, q.trim() ? 150 : 0);
   };
   useEffect(() => () => clearTimeout(timer.current), []);
+  // back or forward to this page: the box shows the place of the address again, as SearchForm does for the other fields
+  useEffect(() => {
+    const again = () => { clearTimeout(timer.current); setText(initLabel); setValue(initValue); setItems(null); setOpen(false); setActive(-1); };
+    window.addEventListener(PAGE_SHOWN_AGAIN, again);
+    return () => window.removeEventListener(PAGE_SHOWN_AGAIN, again);
+  }, [initLabel, initValue]);
 
   const show = () => { setOpen(true); if (items === null) load(text); };
   const pick = (it: Item) => { setText(it.label); setValue(it.value); setOpen(false); setActive(-1); setItems(null); };
