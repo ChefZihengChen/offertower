@@ -133,7 +133,7 @@ export function trackWith({ q, one }: Db) {
         if (!card || card.stage === r.to_stage) continue;
         out.push({ ...r, card, candidates: [], regress: isRegress(card.stage, r.to_stage) });
       } else {
-        const candidates = cand.map((i) => lines.get(i)).filter((l): l is JobLine => !!l);
+        const candidates = cand.map((i) => lines.get(i)).filter((l): l is JobLine => !!l && l.stage !== "dropped");
         if (candidates.length) out.push({ ...r, card: null, candidates, regress: false });
       }
     }
@@ -266,6 +266,7 @@ export function trackWith({ q, one }: Db) {
     if (!target) return { ok: false, code: "pick_card" };
     const prev = await mine(userId, target);
     if (!prev) return { ok: false, code: "not_found" };
+    if (!u.card_id && prev.stage === "dropped") return { ok: false, code: "pick_card" };
     if (prev.stage !== u.to_stage)
       await q("update cards set stage = $3, stage_at = now(), snooze_until = null, due_on = coalesce($4::date, due_on) where id = $1 and user_id = $2", [target, userId, u.to_stage, u.due_on]);
     await q("update card_updates set status = 'confirmed', card_id = $2, from_stage = $3, from_stage_at = $4::timestamptz, decided_at = now() where id = $1",
@@ -344,7 +345,10 @@ export function trackWith({ q, one }: Db) {
       const o = it as Record<string, unknown>;
       for (const v of [o.card, ...(Array.isArray(o.candidates) ? o.candidates : [])]) if (Number.isSafeInteger(v) && (v as number) > 0) ids.add(v as number);
     }
-    const owned = new Set((await q<{ id: number }>("select id::int from cards where user_id = $1 and applied_at is not null and id = any($2::bigint[])", [userId, [...ids]])).map((r) => r.id));
+    const found = await q<{ id: number; stage: Stage }>("select id::int, coalesce(stage, 'applied') as stage from cards where user_id = $1 and applied_at is not null and id = any($2::bigint[])", [userId, [...ids]]);
+    const owned = new Set(found.map((r) => r.id));
+    // a job the user gave up on ("dropped") is not a candidate for an unsure suggestion
+    const open = new Set(found.filter((r) => r.stage !== "dropped").map((r) => r.id));
 
     type Ok = { card: number | null; to: Stage; source: "ai_email" | "ai_chat"; summary: string; subject: string | null; date: string | null; due: string | null; cands: number[] };
     const good: { i: number; v: Ok }[] = [];
@@ -381,6 +385,7 @@ export function trackWith({ q, one }: Db) {
         else if (card !== undefined && card !== null) bad(i, "card", "Give either card or candidates, not both.", "card 和 candidates 二选一。");
         else if (cands.length < 2 || cands.length > 10 || new Set(cands).size !== cands.length) bad(i, "candidates", "candidates: 2 to 10 different job numbers.", "candidates 要 2 到 10 个不同的岗位编号。");
         else if (cands.some((c) => !owned.has(c as number))) bad(i, "candidates", "A candidate is not a job you applied to (see applied list).", "有候选岗位不是投过的岗位（看 applied list）。");
+        else if (cands.some((c) => !open.has(c as number))) bad(i, "candidates", "A candidate is a job the user dropped (stage dropped): leave it out.", "有候选岗位用户已经「不跟了」（dropped）：不要列进来。");
       } else if (!Number.isSafeInteger(card) || !owned.has(card as number)) bad(i, "card", "card must be the number of a job the user applied to (node oj.mjs applied list).", "card 要是用户投过的岗位的编号（node oj.mjs applied list）。");
       if (problems.length === before)
         good.push({ i, v: { card: cands.length ? null : (card as number), to: to as Stage, source: o.source as Ok["source"], summary: summary ?? "", subject, date: (o.email_date as string) ?? null, due: (o.due_on as string) ?? null, cands: cands as number[] } });

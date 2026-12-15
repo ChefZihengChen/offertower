@@ -166,6 +166,22 @@ test("an unsure suggestion lists the candidates and needs the user to pick one o
   assert.equal(await stageOf(c.j2), "applied");
 });
 
+test("a job the user dropped is never a candidate of an unsure suggestion", async () => {
+  const c = await reset();
+  for (const id of [c.j2, c.j3, c.j4]) await K.markApplied(U, id, "user");
+  await K.setStage(U, c.j3, "dropped");
+  const item = (cands) => ({ candidates: cands, to_stage: "assessment", source: "ai_email", summary: "An online assessment.", email_date: day(-1) });
+  const r = await K.submit(U, [item([c.j2, c.j3])], clock());
+  assert.deepEqual([r.ok, r.problems[0].where], [false, "candidates"]);
+  assert.equal((await K.submit(U, [item([c.j2, c.j4])], clock())).proposed, 1);
+  // dropped after it was suggested: the page's list no longer offers it, and it cannot be picked
+  await K.setStage(U, c.j4, "dropped");
+  const p = (await K.proposals(U))[0];
+  assert.deepEqual(p.candidates.map((x) => x.id), [c.j2]);
+  assert.deepEqual(await K.confirmUpdate(U, p.id, c.j4), { ok: false, code: "pick_card" });
+  assert.equal((await K.confirmUpdate(U, p.id, c.j2)).ok, true);
+});
+
 test("what the user says in the chat is recorded at once and can be undone; the AI has no way to confirm", async () => {
   const c = await reset();
   await K.markApplied(U, c.j1, "user");
