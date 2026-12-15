@@ -82,15 +82,19 @@ common are merged too.
 
 ## 第一次要多久 / How long the first run takes
 
-全部招聘页一共 6,752 个。2026-12 在一台家用网络的 Mac 上实测：
+全部招聘页一共 6,770 个。2026-12 在一台家用网络的 Mac 上实测（从零开始，没有缓存）：
 
-- 第一次全量：约 9 分钟，得到约 3.7 万个在招岗位；输出文件约 40 MB，缓存约 60 MB；运行时内存最高约 0.9 GB。
-- 有几十个招聘页会读失败（超时或公司换了系统），不影响其他；下次运行会再试。
-- 第二天再跑：没变的招聘页只回一个"没变"，快很多。
+- 第一次全量：约 16 分钟（读招聘页约 13.5 分钟，整理和写文件约 2.5 分钟），得到约 3.4 万个在招岗位；中途网络卡了一阵，有 330 个招聘页超时读失败，再跑一次（约 3 分钟，只补那些没读到的）后共约 3.7 万个。输出文件约 40 MB，缓存约 60 MB。
+- 第二天再跑：没变的招聘页回"没变"，通常几分钟。强制重新读一遍所有招聘页（`--fresh-hours 0`）实测约 11 分钟，其中约 3 分钟是网络卡顿，又有约 450 个超时（它们的岗位沿用旧结果，下次再试）。
+- 偶尔有一批招聘页超时（网络抖动、公司换了系统），不影响其他；再跑一次会接着读。
 
-Measured in 2026-12 on a Mac on home internet: the first full run took about 9 minutes and gave about 37,000 open
-jobs (output about 40 MB, cache about 60 MB, peak memory about 0.9 GB). A few dozen boards fail (timeouts, companies
-that moved to another system); the next run tries them again.
+Measured in 2026-12 on a Mac on home internet, from scratch with no cache: the first full run took about 16 minutes
+(about 13.5 minutes reading the 6,770 boards, about 2.5 minutes sorting and writing) and gave about 34,000 open jobs.
+The network stalled for a while and 330 boards timed out; running again (about 3 minutes, it reads only the missing
+ones) brought it to about 37,000 (greenhouse 16.9k, ashby 10.5k, lever 9.3k, workday 0.4k, smartrecruiters 0.3k).
+Output about 40 MB, cache about 60 MB. A later run with a warm cache and unchanged boards takes a few minutes; forcing a
+full re-read (`--fresh-hours 0`) took about 11 minutes, with a network stall and about 450 timeouts (their jobs are
+kept as they were and tried again next time).
 
 ## 文件 / Files
 
@@ -128,6 +132,9 @@ itself loads), but `boards.json` ships with none: each company's address differs
 ```
 
 `name` 写你想在网页上看到的公司名（担保记录也按它去对）。加完可以只读这一家试试：`python3 pipeline/run.py --boards workday:acme/wd5/AcmeCareers`。
+
+很多公司的 Workday 招聘页有机器人验证（Cloudflare），本项目不绕过；读不到的公司不收录（读到一半遇到验证的，本轮跳过，保留昨天的结果）。
+Many companies' Workday pages sit behind a bot check (Cloudflare). This project does not bypass it; companies it cannot read are not included.
 
 The slug is `tenant/wdN/site` for Workday (from `https://tenant.wdN.myworkdayjobs.com/site`) and the company id for
 SmartRecruiters (from `https://jobs.smartrecruiters.com/<id>`). Try one with `--boards`.
