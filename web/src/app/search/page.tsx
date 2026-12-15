@@ -99,7 +99,9 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
         <h1 className="text-xl font-semibold">{t("搜岗位", "Search jobs")}</h1>
         <QuotaLine locale={locale} quota={quota} className="text-sm" />
       </div>
-      <form className="mt-3 flex flex-wrap gap-2">
+      {/* keyed by the address's conditions, so after a link or back/forward the whole form shows what the address says
+          (defaultValue alone is not updated by a client-side move); a page number does not reset it */}
+      <form key={JSON.stringify([kw, one("place"), sponsor, fn, level])} className="mt-3 flex flex-wrap gap-2">
         <input name="q" defaultValue={kw} placeholder={t("职位或公司关键词", "Title or company")} className="min-w-48 flex-1 rounded-md border border-slate-300 px-3 py-2" />
         {/* keyed by what was searched, so the box shows the place of this page after every search */}
         <PlaceBox key={`${place}|${where.label}`} name="place" value={where.note === "unknown" ? where.label : placeParam_} label={where.label} locale={locale} />

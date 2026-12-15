@@ -420,6 +420,46 @@ test("typed places, generated: every city of the sample in every way of writing 
   await rows("delete from jobs where job_key like 'u:%'");
 });
 
+test("codes in brackets: places stay, notes are dropped, foreign codes are not states; words like constructor are plain text", async () => {
+  for (const [raw, cities] of [["Seattle (SEA)", ["Seattle, WA"]], ["Chicago (ORD)", ["Chicago, IL"]], ["San Francisco (SFO)", ["San Francisco, CA"]], ["Boston (MIT)", ["Boston, MA"]],
+    ["Newark (NJ)", ["Newark, NJ"]], ["Berlin (DE)", []], ["Bangalore (IN)", []], ["London (GBR)", []], ["Toronto (CAN)", []], ["Cambridge (UK)", []], ["Cambridge, MA", ["Cambridge, MA"]]])
+    assert.deepEqual(parsePlaces(raw).cities, cities, raw);
+  assert.equal(placeText(J("Seattle (SEA)")), "Seattle, WA");
+  assert.equal(placeText(J("Boston (MIT)")), "Boston, MA");
+  assert.equal(placeText(J("London (GBR)"), "en", { full: true }), "London, GBR");
+  // dictionary look-ups never meet the prototype: none of these throws, finds a place, or breaks the import
+  for (const w of ["constructor", "Constructor, CA", "__proto__", "toString", "hasOwnProperty", "valueOf, NY", "__proto__, TX", "Remote (constructor)", "constructor (CAN)", "prototype"]) {
+    const p = parsePlaces(w);
+    assert.ok(Array.isArray(p.cities) && Array.isArray(p.states), w);
+    assert.ok(typeof placeText(J(w), "en", { full: true }) === "string", w);
+    assert.ok(Array.isArray(placesForJob(w, ["TX"]).states), w);
+    assert.equal(stateFromText(w), null, w);
+    assert.ok(readPlaceText(w).kind, w);
+    assert.doesNotThrow(() => canonicalCity(w, "CA"), w);
+    assert.equal((await placeSuggestions(db, w, "en", { inUsSql: M.IN_US_SQL })).every((x) => x.value !== "constructor"), true, w);
+  }
+  assert.equal(readPlaceText("constructor").kind, "none");
+  assert.equal(readPlaceText("__proto__").kind, "none");
+  assert.deepEqual(parsePlaces("Constructor, CA").cities, ["Constructor, CA"], "a City, ST is any city in a state, however odd the name");
+});
+
+test("the all-levels number is the number of the same search at every level", async () => {
+  const add2 = (n, loc, title, extra = {}) => add({ ...job(900 + n, loc, extra), job_key: `v:${n}`, title });
+  await add2(1, "Reno, NV", "Senior Director, Finance", { states: ["NV"] });
+  await add2(2, "Reno, NV", "Principal Engineer", { states: ["NV"] });
+  await add2(3, "Reno, NV", "Software Engineering Intern", { states: ["NV"] });
+  await backfillCities(db);
+  const run = async (level, kw = "") => {
+    const { sql, params } = M.searchQuery({ userId: USER, kw, place: "Reno, NV", sponsor: "", fn: "", level, page: 0, size: 5000 });
+    return (await rows(sql, params)).length;
+  };
+  const entry = await run(""), all = await run("all");
+  assert.ok(all > entry, "the default level hides some of this city's jobs");
+  assert.equal(await run("all", "Senior"), 1);
+  assert.equal(await run("", "Senior"), 0, "nothing at the default level: the page then says how many there are at every level, 1 here");
+  await rows("delete from jobs where job_key like 'v:%'");
+});
+
 test("start-up backfill: a foreign list loses the pipeline's state, and a second run changes nothing", async () => {
   await add({ ...job(600, "Remote - Poland; Remote - Georgia; Remote - Ukraine", { states: ["GA"], workplace: "remote" }), job_key: "g:1" });
   await add({ ...job(601, "Georgia; Florida", { states: [] }), job_key: "g:2" });

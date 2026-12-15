@@ -8,7 +8,8 @@
 // a country, a company's own name for a site. Whatever is not known is kept as written, so no place of the text is lost.
 import aliasData from "../../../shared/place-aliases.json" with { type: "json" };
 
-export const STATE_NAMES = {
+// no prototype: a place text such as "constructor" or "__proto__" must not find anything here
+export const STATE_NAMES = Object.assign(Object.create(null), {
   AL: ["Alabama", "阿拉巴马"], AK: ["Alaska", "阿拉斯加"], AZ: ["Arizona", "亚利桑那"], AR: ["Arkansas", "阿肯色"], CA: ["California", "加州"],
   CO: ["Colorado", "科罗拉多"], CT: ["Connecticut", "康涅狄格"], DE: ["Delaware", "特拉华"], DC: ["Washington, DC", "华盛顿特区"],
   FL: ["Florida", "佛罗里达"], GA: ["Georgia", "佐治亚"], HI: ["Hawaii", "夏威夷"], ID: ["Idaho", "爱达荷"], IL: ["Illinois", "伊利诺伊"],
@@ -20,7 +21,7 @@ export const STATE_NAMES = {
   PA: ["Pennsylvania", "宾州"], RI: ["Rhode Island", "罗德岛"], SC: ["South Carolina", "南卡"], SD: ["South Dakota", "南达科他"],
   TN: ["Tennessee", "田纳西"], TX: ["Texas", "德州"], UT: ["Utah", "犹他"], VT: ["Vermont", "佛蒙特"], VA: ["Virginia", "弗吉尼亚"],
   WA: ["Washington", "华盛顿州"], WV: ["West Virginia", "西弗吉尼亚"], WI: ["Wisconsin", "威斯康星"], WY: ["Wyoming", "怀俄明"],
-};
+});
 
 /** Name of a state, in English in both languages (cities are English, so places read the same everywhere). The second
  *  argument is kept so callers need no change; the Chinese name is stateZh(), for small grey notes only. */
@@ -64,7 +65,7 @@ const BAY_PLAIN = /\bbay area\b/i;
 export const bayText = (raw) => BAY_MATCH.test(String(raw ?? "").replace(BAY_STRIP, " "));
 
 // ---------------------------------------------------------------- reading a text into places
-const NAME_TO_CODE = Object.fromEntries(Object.entries(STATE_NAMES).map(([c, [n]]) => [n.toLowerCase(), c]));
+const NAME_TO_CODE = Object.assign(Object.create(null), Object.fromEntries(Object.entries(STATE_NAMES).map(([c, [n]]) => [n.toLowerCase(), c])));
 NAME_TO_CODE["district of columbia"] = "DC";
 delete NAME_TO_CODE["washington, dc"];
 const ALIAS = new Map(Object.entries(aliasData).map(([k, v]) => [normKey(k), v]));
@@ -82,7 +83,7 @@ const MODIFIERS = /\b(offices?|hq|headquarters|head\s*quarters|campus|hub|sites?
 const REMOTE_WORD = /\b(remote|work from home|telecommut\w*)\b/i;
 // Well-known cities outside the US, with the country codes that are also US state codes: "Berlin, DE" is Germany, not Delaware.
 // Only these pairs: "London, KY", "Paris, TX", "Dublin, CA", "Vancouver, WA" are US towns and stay US.
-const FOREIGN_CITY_CODE = Object.fromEntries([
+const FOREIGN_CITY_CODE = new Map([
   [["berlin", "munich", "hamburg", "frankfurt", "cologne", "stuttgart", "dusseldorf", "leipzig"], ["DE"]],
   [["bangalore", "bengaluru", "hyderabad", "mumbai", "delhi", "new delhi", "pune", "chennai", "kolkata", "gurgaon", "gurugram", "noida", "ahmedabad"], ["IN"]],
   [["tel aviv", "jerusalem", "haifa"], ["IL"]], [["casablanca", "rabat"], ["MA"]], [["buenos aires", "cordoba"], ["AR"]], [["bogota", "medellin"], ["CO"]],
@@ -113,7 +114,10 @@ const COUNTRY_CODE = /^(CAN|GBR|DEU|IND|MEX|BRA|AUS|FRA|IRL|NLD|POL|ESP|ITA|CHN|
 // a three-letter country code standing alone ("Remote CAN") is shown as the country's name
 const COUNTRY_NAME = { CAN: "Canada", GBR: "United Kingdom", DEU: "Germany", IND: "India", MEX: "Mexico", BRA: "Brazil", AUS: "Australia", FRA: "France",
   IRL: "Ireland", NLD: "Netherlands", POL: "Poland", ESP: "Spain", ITA: "Italy", CHN: "China", JPN: "Japan" };
-const nice = (s) => COUNTRY_NAME[s] ?? s;
+// country and province codes that mean "outside the US" in brackets after a city: "Toronto (CAN)", "London (GBR)", "Hamilton (ON)"
+const COUNTRY_PAREN = new Set(["UK", "GB", "GBR", "CAN", "DEU", "IND", "MEX", "BRA", "AUS", "FRA", "IRL", "NLD", "POL", "ESP", "ITA", "CHN", "JPN", "FR", "ES", "IT", "NL", "PL",
+  "IE", "BR", "MX", "AU", "JP", "CN", "CH", "SE", "NO", "DK", "FI", "PT", "BE", "AT", "NZ", "SG", "AE", "ON", "BC", "QC", "AB", "NS", "MB", "SK"]);
+const nice = (s) => (Object.hasOwn(COUNTRY_NAME, s) ? COUNTRY_NAME[s] : s);
 /** A unit that is surely outside the US: a foreign city or country in the text (`extra(text)`: more foreign names the server knows). */
 export const isForeignUnit = (u, extra = () => false) =>
   u.kind === "text" && !u.alias && !u.noCity && !!(u.foreign || abroad(u.text) || COUNTRY_CODE.test(u.text) || extra(u.text));
@@ -121,8 +125,12 @@ export const isForeignUnit = (u, extra = () => false) =>
 export function splitUnits(raw, { foreignTail = () => false, usCity = () => false } = {}) {
   // what stands in brackets is read as a part of its own: "Remote (United States | Canada)", "Bay Area (Cupertino)";
   // "Newark (NJ)" is Newark, NJ
-  // "Cambridge (UK)" is "Cambridge, UK": a code in capitals after the name, a state's or a country's
-  const base = cleanLocation(raw).replace(/\s*\(\s*([A-Za-z]{2,3})\s*\)/g, (m, c) => (c === c.toUpperCase() ? `, ${c}` : `; ${c};`))
+  // "Cambridge (UK)" is "Cambridge, UK": a state's code or a country's or province's, in capitals, after the name.
+  // Any other code in capitals is a note, not a place: "Seattle (SEA)", "Chicago (ORD)", "Boston (MIT)".
+  const base = cleanLocation(raw).replace(/\s*\(\s*([A-Za-z]{2,3})\s*\)/g, (m, c) => {
+    if (c !== c.toUpperCase()) return `; ${c};`;
+    return stateCode(c) || COUNTRY_PAREN.has(c) ? `, ${c}` : " ";
+  })
     .replace(/\(([^)]*)\)/g, "; $1 ;");
   const out = [];
   const placeLike = (u) => u.kind !== "noise" && (u.kind !== "text" || !!u.alias || isForeignUnit(u) || usCity(u.text));
@@ -147,7 +155,7 @@ export function splitUnits(raw, { foreignTail = () => false, usCity = () => fals
         // "Toronto, CA" is Canada
         if (pair && CANADIAN.has(kt) && nc === "CA") { units.push({ kind: "text", text: `${t}, ${nt}`, raw: `${tr}, ${next.raw}`, foreign: true }); i++; continue; }
         // "Berlin, DE", "Bangalore (IN)": a well-known city of another country with that country's code, which is also a state's
-        if (pair && (FOREIGN_CITY_CODE[kt] ?? []).includes(nc)) { units.push({ kind: "text", text: `${t}, ${nt}`, raw: `${tr}, ${next.raw}`, foreign: true }); i++; continue; }
+        if (pair && (FOREIGN_CITY_CODE.get(kt) ?? []).includes(nc)) { units.push({ kind: "text", text: `${t}, ${nt}`, raw: `${tr}, ${next.raw}`, foreign: true }); i++; continue; }
         // "NYC, LA, SF" is three short forms, not "NYC in Louisiana"
         if (pair && ALIAS.has(kt) && ALIAS.has(normKey(nt)) && !ALIAS.get(kt).endsWith(`, ${nc}`)) pair = false;
         if (pair && /^[A-Z]{2}$/.test(t) && !ALIAS.has(kt)) pair = false;   // "NY, CA": two states
