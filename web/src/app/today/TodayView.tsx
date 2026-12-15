@@ -10,11 +10,11 @@ import { SampleBanner, SampleTag, TailorAll } from "@/components/TailorAll";
 import { pick, tFor, type Locale } from "@/lib/i18n";
 import { errorText, pay, send, SKIP_REASONS, sponsorKey, type SponsorJob } from "@/lib/labels";
 import { Place } from "@/components/Place";
+import type { CardView, Quota } from "@/lib/types";
 
 // The first of the user's target places (states, or "remote") this job is in: shown first in the job's place.
 const preferFor = (j: { states?: string[] | null; workplace?: string | null }, targets: string[]) =>
   targets.find((s) => (s === "remote" ? j.workplace === "remote" : (j.states ?? []).includes(s)));
-import type { CardView, Quota } from "@/lib/types";
 
 type View = "list" | "swipe";
 type Answer = { quota?: Quota };

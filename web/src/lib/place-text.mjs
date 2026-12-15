@@ -41,7 +41,10 @@ export function placeText(job, locale = "en", opts = {}) {
   const shown = cleanLocation(raw);
   // a text that is only state names ("Oklahoma", "California; Alaska"): the states, in the user's language
   const byName = new Map(Object.entries(STATE_NAMES).map(([c, [en]]) => [en.toLowerCase(), c]));
-  const named = shown ? shown.split(/\s*[;/]\s*/).map((s) => byName.get(s.toLowerCase()) ?? (STATE_NAMES[s] ? s : null)) : [];
+  byName.set("district of columbia", "DC");
+  // "Texas, Remote": the word remote beside states does not stop the text being only states
+  const named = shown ? shown.replace(/Washington,\s*DC/gi, "District of Columbia").split(/\s*[;/,]\s*/).filter((s) => s && !/^(remote|hybrid)$/i.test(s))
+    .map((s) => byName.get(s.toLowerCase()) ?? (STATE_NAMES[s] ? s : null)) : [];
   const stateOnly = !cities.length && named.length > 0 && named.every(Boolean);
   const workRemote = job?.workplace === "remote";
   if (cities.length || stateOnly) {
@@ -66,6 +69,9 @@ export function placeText(job, locale = "en", opts = {}) {
   }
   // a remote job with no city is "Remote", whatever way the board writes it ("Nationwide Remote", "United States; Mexico; Canada")
   const leftover = shown.replace(/remote|united states|\busa?\b|u\.s\.a?\.?|anywhere|nationwide|worldwide|hybrid|work from home|[-–—,;()\s]/gi, "");
+  // a country or region the job is limited to is not hidden behind "Remote" ("Remote - Canada", "United States; Mexico; Canada")
+  const abroad = /\b(canada|canadian|uk|u\.k\.|united kingdom|england|scotland|ireland|london|emea|europe\w*|apac|latam|asia|india|germany|france|spain|italy|mexico|brazil|australia|new zealand|japan|china|singapore|poland|netherlands|israel|ontario|quebec|toronto|vancouver)\b/i.test(shown);
+  if (abroad) return shown;
   if (workRemote || (remote && !/[a-z]/i.test(leftover))) return REMOTE;
   if (/^(united states( of america)?|usa?|u\.s\.a?\.?)$/i.test(shown)) return locale === "zh" ? "美国全境" : "United States";
   if (shown) return shown;

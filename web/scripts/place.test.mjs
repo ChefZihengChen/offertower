@@ -159,7 +159,14 @@ test("placeText: remote, the searched place first, the full list, states named a
   assert.equal(placeText({ board_location: "California; Alaska; Texas", workplace: "remote" }, "zh", { prefer: "remote" }), "远程 · 加州 +2");
   assert.equal(placeText({ board_location: "California; Alaska; Texas" }, "zh"), "加州 · 阿拉斯加 +1");
   assert.equal(placeText({ board_location: "California; Alaska; Texas" }, "en", { prefer: "TX", full: true }), "Texas · California · Alaska");
-  assert.equal(placeText({ board_location: "United States; Mexico; Canada", workplace: "remote" }, "zh"), "远程");
+  assert.equal(placeText({ board_location: "United States; Mexico; Canada", workplace: "remote" }, "zh"), "United States; Mexico; Canada", "a country limit is not hidden");
+  assert.equal(placeText({ board_location: "Remote - Canada", workplace: "remote" }), "Remote - Canada");
+  assert.equal(placeText({ board_location: "Remote - EMEA", workplace: "remote" }), "Remote - EMEA");
+  assert.equal(placeText({ board_location: "London", workplace: "remote" }), "London");
+  assert.equal(placeText({ board_location: "Texas, Remote", workplace: "remote" }), "Texas · Remote");
+  assert.equal(placeText({ board_location: "Texas, Remote", workplace: "remote" }, "zh"), "德州 · 远程");
+  assert.equal(placeText({ board_location: "California, Remote" }, "zh"), "加州 · 远程");
+  assert.equal(placeText({ board_location: "Washington, DC, Remote" }), "Washington, DC · Remote");
   assert.equal(placeText({ board_location: "Oklahoma" }, "zh"), "俄克拉荷马", "states in the user's language, remote or not");
   assert.equal(placeText({ board_location: "Allwyn US- Remote", workplace: "remote" }), "Remote");
   assert.equal(placeText({ board_location: "Allwyn US- Remote", workplace: "onsite" }), "Allwyn US- Remote", "a place name that is not remote stays when the job is not remote");
