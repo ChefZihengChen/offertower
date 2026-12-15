@@ -88,6 +88,8 @@ for (const [k, v] of [...Object.entries(ALIASES), ...Object.entries(ZH)]) {
 const out = { source: SOURCE, note: "US Census Bureau, public domain. Cities with 10,000+ residents: [name, state, population 2024]. Built by tools/build-us-cities.mjs.", cities, aliases: ALIASES, zh: ZH };
 const dest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "shared", "us-cities.json");
 fs.writeFileSync(dest, JSON.stringify(out) + "\n");
+// the short forms alone, small enough for the browser (which reads places without the city table): shared/place-aliases.json
+fs.writeFileSync(path.join(path.dirname(dest), "place-aliases.json"), JSON.stringify(ALIASES) + "\n");
 console.log(`${cities.length} cities, ${fs.statSync(dest).size} bytes -> ${path.relative(process.cwd(), dest)}`);
 
 // ---------------------------------------------------------------- regions (shared/us-regions.json)

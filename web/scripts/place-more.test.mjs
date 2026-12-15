@@ -9,9 +9,9 @@ import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { backfillCities } from "../src/lib/cities-backfill.mjs";
 import { canonicalCity, parsePlaces, placesForJob } from "../src/lib/place-core.mjs";
-import { REGIONS, regionCitiesFirst } from "../src/lib/place-region-core.mjs";
+import { REGIONS } from "../src/lib/place-region-core.mjs";
 import { placeSuggestions } from "../src/lib/place-search-core.mjs";
-import { BAY_MATCH, BAY_STRIP, bayText, placeText, stateFromText, stateName } from "../src/lib/place-text.mjs";
+import { BAY_MATCH, BAY_STRIP, bayText, normKey, placeText, splitUnits, stateFromText, stateName } from "../src/lib/place-text.mjs";
 import { streamJsonl } from "../src/lib/jobs-import-core.mjs";
 import { loadMatch } from "./match-load.mjs";
 
@@ -20,27 +20,28 @@ const J = (raw, extra = {}) => { const p = placesForJob(raw, extra.states ?? [])
 const first = (s) => s.split(" · ")[0];
 
 test("a state the job is found by is shown, also beside countries and Remote", () => {
-  const allara = J("Florida; California; United States ; Mexico; Canada; New Jersey; Texas", { workplace: "remote" });
-  assert.deepEqual(allara.states.sort(), ["CA", "FL", "NJ", "TX"]);
-  assert.equal(placeText(allara, "zh", { prefer: "NJ" }), "New Jersey · 远程 +5");
-  assert.equal(placeText(allara, "en", { prefer: "TX" }), "Texas · Remote +5");
-  assert.equal(placeText(allara, "en", { prefer: "NJ", full: true }), "New Jersey · Florida · California · Texas · Mexico · Canada · Remote");
-  assert.equal(placeText(allara, "en", { prefer: "remote" }), "Remote · Florida +5");
-  assert.match(placeText(allara, "en", { full: true }), /Florida · California · New Jersey · Texas/);
-  // a country limit alone is still shown as written
-  assert.equal(placeText(J("Remote - Canada", { workplace: "remote" })), "Remote - Canada");
-  assert.equal(placeText(J("Remote - Canada; Remote - Poland", { workplace: "remote" })), "Remote - Canada; Remote - Poland");
+  const mixed = J("Florida; California; United States ; Mexico; Canada; New Jersey; Texas", { workplace: "remote" });
+  assert.deepEqual(mixed.states.sort(), ["CA", "FL", "NJ", "TX"]);
+  assert.equal(placeText(mixed, "zh", { prefer: "NJ" }), "New Jersey · 远程 +5");
+  assert.equal(placeText(mixed, "en", { prefer: "TX" }), "Texas · Remote +5");
+  assert.equal(placeText(mixed, "en", { prefer: "NJ", full: true }), "New Jersey · Florida · California · Mexico · Canada · Texas · Remote");
+  assert.equal(placeText(mixed, "en", { prefer: "remote" }), "Remote · Florida +5");
+  assert.equal(placeText(mixed, "en", { full: true }), "Florida · California · Mexico · Canada · New Jersey · Texas · Remote");
+  // a country limit alone is still shown, the remote word is the one "Remote"
+  assert.equal(placeText(J("Remote - Canada", { workplace: "remote" })), "Canada · Remote");
+  assert.equal(placeText(J("Remote - Canada; Remote - Poland", { workplace: "remote" })), "Canada · Remote +1");
+  assert.equal(placeText(J("Remote - Canada; Remote - Poland", { workplace: "remote" }), "en", { full: true }), "Canada · Poland · Remote");
   // "City, ST" that was not parsed is not read as the state
   assert.equal(placeText({ board_location: "Dover, DE 19901 | 39.1 | -75.5" }), "Dover, DE");
 });
 
 test("a long list is cut to two places and +N; the hover and the details list all", () => {
   const raw = ["Poland", "Romania", "Spain", "Mexico", "Canada", "India", "Germany", "France", "Italy", "Brazil", "Japan", "China"].map((c) => `Remote - ${c}`).join("; ");
-  assert.equal(placeText({ board_location: raw, workplace: "remote" }), "Remote - Poland; Remote - Romania +10");
-  assert.equal(placeText({ board_location: raw, workplace: "remote" }, "en", { full: true }), raw);
+  assert.equal(placeText({ board_location: raw, workplace: "remote" }), "Poland · Remote +11");
+  assert.equal(placeText({ board_location: raw, workplace: "remote" }, "en", { full: true }), "Poland · Romania · Spain · Mexico · Canada · India · Germany · France · Italy · Brazil · Japan · China · Remote");
 });
 
-test("the invariant: whatever place finds a job, the first place on its row is that place", async (t) => {
+test("extra: the invariant on the real test jobs file, when it is there", async (t) => {
   const file = path.join(ROOT, ".oj", "testjobs", "jobs.v1.jsonl.gz");
   if (!fs.existsSync(file)) return t.skip("no test jobs file");
   const region = new Set(REGIONS["bay-area"].cities);
@@ -59,8 +60,7 @@ test("the invariant: whatever place finds a job, the first place on its row is t
     }
     if (bay) {
       found["bay-area"]++;
-      const shown = { ...job, cities: regionCitiesFirst("bay-area", w.cities) };
-      const f = first(placeText(shown, "en", { prefer: "bay-area" }));
+      const f = first(placeText(job, "en", { prefer: "bay-area", preferCities: w.cities.filter((c) => region.has(c)) }));
       if (!(region.has(f) || f === "SF Bay Area")) bad["bay-area"]++;
     }
     for (const c of w.cities) {
@@ -129,7 +129,7 @@ test("Bay Area search: other bays, East Bay, Saint, text next to other places; t
     ["Saint Helena, CA", true], ["Remote; Bay Area; Seattle", true], ["Tampa Bay Area", false], ["Palo Alto, CA", true], ["Santa Cruz, CA", false]];
   for (const [i, [loc]] of L.entries()) await add(job(i + 1, loc, i === 5 ? { workplace: "remote" } : {}));
   await add(job(90, "Remote - United States", { workplace: "remote", states: ["TX"] }));
-  await add(job(91, "Allara Remote; Florida; New Jersey; Mexico", { workplace: "remote" }));
+  await add(job(91, "Brightwell Remote; Florida; New Jersey; Mexico", { workplace: "remote" }));
   await backfillCities(db);
   const got = (await search("bay-area")).filter((k) => k.startsWith("m:"));
   assert.deepEqual(got, L.flatMap(([, yes], i) => (yes ? [`m:${i + 1}`] : [])).sort());
@@ -146,7 +146,7 @@ test("Bay Area search: other bays, East Bay, Saint, text next to other places; t
   // what is shown
   const shown = (key) => rows("select board_location, cities, states, workplace from jobs where job_key = $1", [key]).then(([r]) => r);
   assert.equal(placeText(await shown("m:6"), "en", { prefer: "bay-area", full: true }), "SF Bay Area · Seattle, WA · Remote");
-  assert.equal(placeText(await shown("m:6"), "en", { full: true }), "Seattle, WA · SF Bay Area · Remote");
+  assert.equal(placeText(await shown("m:6"), "en", { full: true }), "SF Bay Area · Seattle, WA · Remote");
   assert.equal(placeText(await shown("m:4")), "SF Bay Area");
   assert.equal(placeText(await shown("m:91"), "zh", { prefer: "NJ" }), "New Jersey · 远程 +2");
   await rows("delete from jobs where job_key like 'm:%'");
@@ -166,4 +166,93 @@ test("suggestions: Washington, DC once; typed places in any capitals reach the s
   assert.deepEqual(await search(canonicalCity("WASHINGTON", "dc")), ["m:1", "m:2"]);
   assert.deepEqual(await search("Chicago, IL"), ["m:3"]);
   await rows("delete from jobs where job_key like 'm:%'");
+});
+
+// ------------------------------------------------------------------ fictional fixture: the invariants always run
+// [location, pipeline states, workplace]. Every spelling a posting has been seen to use, with invented companies only.
+const FIXTURE = [
+  ["Remote - Poland; Remote - Romania; Remote - Estonia; Remote - Georgia; Remote - Ukraine", ["GA"], "remote"],
+  ["Georgia", [], null], ["Atlanta; Georgia", [], null], ["Georgia; Florida", [], null],
+  ["Vancouver, WA", [], null], ["Ontario, CA", [], null], ["New Mexico", [], null], ["Albuquerque, New Mexico", [], null],
+  ["London, KY", [], null], ["Poland, OH", [], null],
+  ["Texas; Romania", [], null], ["San Francisco; Bangalore; Bucharest", [], null], ["New York; Buenos Aires; Argentina", [], null],
+  ["Remote, near New York", [], "remote"], ["United States; Mexico; Canada", [], "remote"],
+  ["Chicago, Illinois", [], null], ["Naples, Italy; Miami, FL", [], null], ["Cambridge, UK", [], null], ["Washington D.C.", ["WA"], null],
+  ["NYC, LA, SF", [], null], ["Seattle, WA; Remote", [], "remote"], ["Remote; Bay Area; Seattle", [], "remote"], ["Bay Area, CA", [], null],
+  ["Newark, NJ; Austin, TX; Denver, CO; Boston, MA", [], null], ["Florida; California; Mexico; New Jersey; Texas", [], "remote"],
+  ["Remote - Canada", [], "remote"], ["Remote - US", ["TX"], "remote"], ["Austin, TX | 30.26 | -97.74", [], null],
+  ["Saint Helena, CA", [], null], ["Tampa Bay Area; Dover, DE 19901", [], null], ["Hybrid - Palo Alto Office", [], "hybrid"],
+  ["Oakland, CA; Berkeley, CA; Seattle, WA", [], null], ["Tallinn; Riga; Vilnius", [], "remote"], ["New Jersey", ["NJ"], null],
+  ["Somewhere Plaza Annex", ["TX"], null],
+];
+test("fixture: whatever place finds a job it is the first place on the row; 'full' loses no segment; foreign lists are not US states", async () => {
+  await rows("delete from jobs where job_key like 'f:%'");
+  for (const [i, [loc, states, workplace]] of FIXTURE.entries()) await add({ ...job(500 + i, loc, { states, ...(workplace ? { workplace } : {}) }), job_key: `f:${i}` });
+  await backfillCities(db);
+  const all = await rows("select job_key, board_location, cities, states, workplace from jobs where job_key like 'f:%'");
+  const byKey = new Map(all.map((r) => [r.job_key, r]));
+  const region = new Set(REGIONS["bay-area"].cities);
+  const found = {};
+  const places = new Set(["remote", "bay-area", "NJ", "TX", "WA", "CA", "GA", "NY", "FL", "NM", "IL", "KY", "OH", "DC", "MA"]);
+  for (const r of all) for (const c of r.cities) places.add(c);
+  for (const p of places) {
+    for (const key of await search(p)) {
+      if (!key.startsWith("f:")) continue;
+      const r = byKey.get(key);
+      found[p] = (found[p] ?? 0) + 1;
+      const pc = p === "bay-area" ? r.cities.filter((c) => region.has(c)) : undefined;
+      const f = first(placeText(r, "en", { prefer: p, ...(pc ? { preferCities: pc } : {}) }));
+      const ok = p === "remote" ? f === "Remote" : p === "bay-area" ? region.has(f) || f === "SF Bay Area" : /^[A-Z]{2}$/.test(p) ? f === stateName(p) || f.endsWith(`, ${p}`) || (p === "CA" && f === "SF Bay Area") : f === p;
+      assert.ok(ok, `${p}: ${r.board_location} -> ${f}`);
+    }
+  }
+  for (const p of ["NJ", "TX", "WA", "CA", "GA", "remote", "bay-area"]) assert.ok(found[p] > 0, `fixture covers ${p}`);
+  // 'full' keeps every segment of the text: its cities, states, Bay Area, and what nobody knows, as written
+  for (const r of all) {
+    const full = placeText(r, "en", { full: true });
+    for (const u of splitUnits(r.board_location)) {
+      const need = u.kind === "pair" ? `, ${u.st}` : u.kind === "state" ? stateName(u.code) : u.kind === "bay" ? "SF Bay Area" : u.kind === "newyork" ? "New York"
+        : u.alias ? u.alias : u.kind === "text" && !u.remoteLeft && !r.cities.some((c) => normKey(c.slice(0, -4)) === normKey(u.text)) ? u.raw : null;
+      if (need) assert.ok(full.includes(need), `${r.board_location} -> ${full} lost ${need}`);
+    }
+    assert.ok(full, r.board_location);
+  }
+  // the foreign list: all five countries are in the text, and GA does not find it
+  const [list] = all.filter((r) => r.board_location.startsWith("Remote - Poland"));
+  assert.deepEqual(list.states, []);
+  for (const c of ["Poland", "Romania", "Estonia", "Georgia", "Ukraine"]) assert.ok(placeText(list, "en", { full: true }).includes(c), c);
+  const gaKeys = await search("GA");
+  assert.ok(!gaKeys.includes(list.job_key));
+  for (const loc of ["Georgia", "Atlanta; Georgia", "Georgia; Florida"]) assert.ok(gaKeys.includes(all.find((r) => r.board_location === loc).job_key), loc);
+  // no fake extra places
+  const cs = (loc) => all.find((r) => r.board_location === loc).cities;
+  assert.deepEqual(cs("Vancouver, WA"), ["Vancouver, WA"]);
+  assert.deepEqual(cs("Ontario, CA"), ["Ontario, CA"]);
+  assert.deepEqual(cs("Albuquerque, New Mexico"), ["Albuquerque, NM"]);
+  assert.deepEqual(cs("London, KY"), ["London, KY"]);
+  assert.deepEqual(cs("Poland, OH"), ["Poland, OH"]);
+  assert.deepEqual(all.find((r) => r.board_location === "New Mexico").cities, []);
+  const f2 = (loc, opt = {}) => placeText(all.find((r) => r.board_location === loc), "en", { full: true, ...opt });
+  assert.equal(f2("Texas; Romania"), "Texas · Romania");
+  assert.equal(f2("San Francisco; Bangalore; Bucharest"), "San Francisco, CA · Bangalore · Bucharest");
+  assert.equal(f2("New York; Buenos Aires; Argentina"), "New York, NY · Buenos Aires · Argentina");
+  assert.equal(f2("Remote, near New York", { prefer: "NY" }), "New York, NY · Remote");
+  assert.equal(f2("United States; Mexico; Canada", { prefer: "remote" }), "Remote · Mexico · Canada");
+  assert.equal(f2("Naples, Italy; Miami, FL"), "Naples, Italy · Miami, FL");
+  // pipeline-only state: nothing in the text names a place, the job is still found and shows its state
+  assert.equal(f2("Somewhere Plaza Annex", { prefer: "TX" }), "Texas · Somewhere Plaza Annex");
+  await rows("delete from jobs where job_key like 'f:%'");
+});
+
+test("start-up backfill: a foreign list loses the pipeline's state, and a second run changes nothing", async () => {
+  await add({ ...job(600, "Remote - Poland; Remote - Georgia; Remote - Ukraine", { states: ["GA"], workplace: "remote" }), job_key: "g:1" });
+  await add({ ...job(601, "Georgia; Florida", { states: [] }), job_key: "g:2" });
+  await backfillCities(db);
+  const read = async () => rows("select job_key, cities, states from jobs where job_key like 'g:%' order by job_key");
+  const a = await read();
+  assert.deepEqual(a[0].states, []);
+  assert.deepEqual([...a[1].states].sort(), ["FL", "GA"]);
+  await backfillCities(db);
+  assert.deepEqual(await read(), a);
+  await rows("delete from jobs where job_key like 'g:%'");
 });

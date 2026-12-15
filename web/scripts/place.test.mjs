@@ -133,7 +133,7 @@ test("placeText: one city, many cities, states, stored cities", () => {
   const pt = (raw) => placeText({ board_location: raw, cities: parsePlaces(raw).cities });   // as the app does: cities are stored with the job
   assert.equal(pt("SF Office; NYC Office"), "San Francisco, CA · New York, NY");
   assert.equal(pt("NYC, LA, SF, Seattle, WA, Chicago, IL"), "New York, NY · Los Angeles, CA +3");
-  assert.equal(placeText({ board_location: "x", cities: ["Boston, MA", "Austin, TX", "Denver, CO"] }), "Boston, MA · Austin, TX +1");
+  assert.equal(pt("Boston, MA; Austin, TX; Denver, CO"), "Boston, MA · Austin, TX +1");
   assert.equal(pt("Missouri; California"), "Missouri · California", "no city: the states named");
   assert.equal(placeText({ board_location: "", states: ["CA"] }, "zh"), "California", "state names are English in both languages");
   assert.equal(placeText({ board_location: "Dover, DE 19901 | 39.15 | -75.51" }), "Dover, DE", "an unparsed job still never shows coordinates");
@@ -159,17 +159,19 @@ test("placeText: remote, the searched place first, the full list, states named a
   assert.equal(placeText({ board_location: "California; Alaska; Texas", workplace: "remote" }, "zh", { prefer: "remote" }), "远程 · California +2");
   assert.equal(placeText({ board_location: "California; Alaska; Texas" }, "zh"), "California · Alaska +1");
   assert.equal(placeText({ board_location: "California; Alaska; Texas" }, "en", { prefer: "TX", full: true }), "Texas · California · Alaska");
-  assert.equal(placeText({ board_location: "United States; Mexico; Canada", workplace: "remote" }, "zh"), "United States; Mexico; Canada", "a country limit is not hidden");
-  assert.equal(placeText({ board_location: "Remote - Canada", workplace: "remote" }), "Remote - Canada");
-  assert.equal(placeText({ board_location: "Remote - EMEA", workplace: "remote" }), "Remote - EMEA");
-  assert.equal(placeText({ board_location: "London", workplace: "remote" }), "London");
+  assert.equal(placeText({ board_location: "United States; Mexico; Canada", workplace: "remote" }, "zh"), "Mexico · 远程 +1", "a country limit is not hidden, and the United States is left out beside it");
+  assert.equal(placeText({ board_location: "United States; Mexico; Canada", workplace: "remote" }, "zh", { full: true }), "Mexico · Canada · 远程");
+  assert.equal(placeText({ board_location: "Remote - Canada", workplace: "remote" }), "Canada · Remote");
+  assert.equal(placeText({ board_location: "Remote - EMEA", workplace: "remote" }), "EMEA · Remote");
+  assert.equal(placeText({ board_location: "London", workplace: "remote" }), "London · Remote");
   assert.equal(placeText({ board_location: "Texas, Remote", workplace: "remote" }), "Texas · Remote");
   assert.equal(placeText({ board_location: "Texas, Remote", workplace: "remote" }, "zh"), "Texas · 远程");
   assert.equal(placeText({ board_location: "California, Remote" }, "zh"), "California · 远程");
   assert.equal(placeText({ board_location: "Washington, DC, Remote" }), "Washington, DC · Remote");
   assert.equal(placeText({ board_location: "Oklahoma" }, "zh"), "Oklahoma", "states are English in the Chinese interface too");
   assert.equal(placeText({ board_location: "Allwyn US- Remote", workplace: "remote" }), "Remote");
-  assert.equal(placeText({ board_location: "Allwyn US- Remote", workplace: "onsite" }), "Allwyn US- Remote", "a place name that is not remote stays when the job is not remote");
+  assert.equal(placeText({ board_location: "Allwyn US- Remote", workplace: "onsite" }), "Remote", "words around Remote in the same part are not places");
+  assert.equal(placeText({ board_location: "Nationwide Remote" }), "Remote");
   assert.equal(placeText({ board_location: "", workplace: "remote" }, "zh"), "远程");
   assert.equal(placeText({ board_location: "United States" }), "United States");
   assert.equal(placeText({ board_location: "United States" }, "zh"), "美国全境");
@@ -391,7 +393,8 @@ test("the Bay Area: search, the box's number and the shown place use one definit
   assert.equal(pt(by("SF Bay Area")), "SF Bay Area");
   assert.equal(pt(by("Bay Area")), "SF Bay Area");
   assert.equal(pt(by("Tampa Bay Area")), "Tampa Bay Area");
-  assert.equal(pt({ board_location: "x", cities: regionCitiesFirst("bay-area", ["Austin, TX", "Oakland, CA"]) }), "Oakland, CA · Austin, TX");
+  const austinOakland = { board_location: "Austin, TX; Oakland, CA", cities: ["Austin, TX", "Oakland, CA"], states: ["TX", "CA"] };
+  assert.equal(pt({ ...austinOakland, cities: regionCitiesFirst("bay-area", austinOakland.cities) }, "en", { prefer: "bay-area", preferCities: ["Oakland, CA"] }), "Oakland, CA · Austin, TX");
   // the place is a bound parameter
   assert.deepEqual(await search("bay-area'; drop table jobs; --"), await search("anything else that is no place").then(() => []).catch(() => []), "not a region: treated as a state code, finds nothing");
   assert.ok((await rows("select count(*)::int n from jobs"))[0].n > 10);

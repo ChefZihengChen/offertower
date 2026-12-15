@@ -19,7 +19,8 @@ function offline(text: string, locale: Locale): Item[] {
   const out: Item[] = Object.entries(STATE_NAMES)
     .filter(([code, [en, zhName]]) => code.toLowerCase() === lq || (labelled && code === labelled[1].toUpperCase() && en.toLowerCase() === lq) || en.toLowerCase().startsWith(lq) || zhName.startsWith(q))
     // "Washington" is the state before the district: the one whose name is exactly what was typed comes first
-    .sort(([, [a]], [, [b]]) => Number(b.toLowerCase() === lq) - Number(a.toLowerCase() === lq) || a.length - b.length)
+    // a typed state code ("MA", "AL") is that state first; then the state whose name is what was typed; then the shorter name
+    .sort(([ca, [a]], [cb, [b]]) => Number(cb.toLowerCase() === lq) - Number(ca.toLowerCase() === lq) || Number(b.toLowerCase() === lq) - Number(a.toLowerCase() === lq) || a.length - b.length)
     .map(([code]) => ({ value: code, label: stateLabel(code), kind: "state" as const, ...(zh ? { hint: stateZh(code) } : {}) }));
   if (/^(sf |san francisco )?bay( area)?$/i.test(q) || q.startsWith("湾") || q.startsWith("旧金山湾"))
     out.unshift({ value: "bay-area", label: "SF Bay Area", kind: "region", ...(zh ? { hint: "旧金山湾区" } : {}) });

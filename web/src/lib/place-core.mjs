@@ -1,21 +1,14 @@
 // Places in job postings: "NYC", "HQ - New York Office", "Dover, DE 19901 | 39.15 | -75.51" -> canonical US cities
 // ("New York, NY"), states and a remote flag. Plain JavaScript with no server imports: the import code (jobs-import-core.mjs,
-// sample-core.mjs), the start-up backfill, and the tests all run this one function. Server side only: the browser gets place-text.mjs (no 80 KB city table).
+// sample-core.mjs), the start-up backfill, and the tests all run this one function. Server side only: the browser gets
+// place-text.mjs (no 80 KB city table). The text is cut into places by place-text.mjs splitUnits(), the same reading the
+// browser shows; this file decides which of them are US cities and states, with the city table.
 // The city table is shared/us-cities.json (US Census Bureau, public domain; tools/build-us-cities.mjs).
 import data from "../../../shared/us-cities.json" with { type: "json" };
 
-import { cleanLocation, STATE_NAMES } from "./place-text.mjs";
+import { ABROAD, normKey, splitUnits, STATE_NAMES } from "./place-text.mjs";
 
-export { STATE_NAMES, stateName, cleanLocation } from "./place-text.mjs";
-const NAME_TO_CODE = Object.fromEntries(Object.entries(STATE_NAMES).map(([c, [n]]) => [n.toLowerCase(), c]));
-NAME_TO_CODE["district of columbia"] = "DC";
-delete NAME_TO_CODE["washington, dc"];
-
-/** A written place compared loosely: lower case, no accents, no periods, "saint" as "st", single spaces. */
-export function normKey(s) {
-  return String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[.'’]/g, "")
-    .replace(/\bsaint\b/g, "st").replace(/[^a-z0-9]+/g, " ").trim();
-}
+export { STATE_NAMES, stateName, cleanLocation, normKey } from "./place-text.mjs";
 
 const POP = new Map();     // "Chicago, IL" -> population
 const BY_NAME = new Map(); // normKey(name) -> [{ name, st, pop }]
@@ -49,17 +42,6 @@ const GENERIC = new Set(["central", "mobile", "normal", "commerce", "enterprise"
   "western", "northern", "southern", "national", "american", "international", "corporate", "field", "sales", "unity", "harmony", "paradise",
   "success", "surprise", "bonus", "gold", "star", "friendship", "independence", "victory", "pleasant", "fairview", "city", "county",
   "metro", "downtown", "midtown", "east", "west", "north", "south", "bay", "valley", "beach", "lake", "mountain", "park", "hill", "hills", "plains"]);
-const CANADIAN =new Set(["toronto", "vancouver", "montreal", "ottawa", "calgary", "edmonton", "waterloo", "mississauga"]);
-const IGNORE = new Set(["us", "usa", "u s", "u s a", "united states", "united states of america", "america", "anywhere", "nationwide", "multiple locations",
-  "multiple", "various", "global", "worldwide", "flexible", "tbd", "n a", "na", "north america", "other", "virtual", "none", "all"]);
-const MODIFIERS = /\b(offices?|hq|headquarters|head\s*quarters|campus|hub|sites?|locations?|remote|hybrid|on-?site|in-?office|based|greater|satellite)\b/gi;
-
-/** A two-letter state written in capitals ("CA", "D.C."), or a full state name; else null. */
-function codeOf(t) {
-  const raw = t.trim().replace(/\./g, "");
-  if (/^[A-Z]{2}$/.test(raw) && STATE_NAMES[raw]) return raw;
-  return NAME_TO_CODE[normKey(t)] ?? null;
-}
 
 /** "City, ST" with the city spelled as the table has it, or as the posting wrote it (a small town is still a city). */
 function canonical(city, st) {
@@ -74,9 +56,14 @@ function canonical(city, st) {
   return `${shown.replace(/^(saint|st)\.?\s+/i, "St. ")}, ${st}`;
 }
 
-/** "Chicago, IL" for a written city and state ("chicago", "il"): the spelling the table and the job rows use. */
+/** "Chicago, IL" for a written city and state ("chicago", "il"): the spelling the table and the job rows use.
+ *  "NY, NY" and "New York, NY" are the city when the state's own name is a city in it. */
 export function canonicalCity(city, st) {
-  return canonical(String(city).trim(), String(st).toUpperCase());
+  const code = String(st).toUpperCase();
+  const c = String(city).trim();
+  const own = STATE_NAMES[code]?.[0];
+  if (own && (normKey(c) === normKey(code) || normKey(c) === normKey(own)) && POP.has(`${own}, ${code}`)) return `${own}, ${code}`;
+  return canonical(c, code);
 }
 
 /** The one US city a bare name means ("Mountain View", "NYC"), or null when it is foreign, unknown or could be several:
@@ -101,64 +88,35 @@ function bareCity(t) {
 export function parsePlaces(raw) {
   const text = String(raw ?? "");
   const remote = /\b(remote|work from home|telecommut\w*)\b/i.test(text);
-  const base = cleanLocation(text).replace(/\([^)]*\)/g, " ");
   const cities = [], states = [], bareStates = [];
-  let nyBare = false, georgiaBare = false, foreignSeen = false;
+  let nyBare = false;
   const addCity = (v) => { if (!cities.includes(v)) cities.push(v); const st = v.slice(-2); if (!states.includes(st)) states.push(st); };
   const addState = (c) => { if (!states.includes(c)) states.push(c); if (!bareStates.includes(c)) bareStates.push(c); };
-  const bare = (t) => {
-    const k = normKey(t);
-    if (!k || IGNORE.has(k)) return;
-    if (k === "new york") { nyBare = true; return; }
-    // the Bay Area is California (other bays, "Tampa Bay Area", are read as nothing); the search reads the same words
-    if (/^((sf|san francisco|east|south|north) )?bay area$/.test(k)) { if (!states.includes("CA")) states.push("CA"); return; }
-    if (FOREIGN.has(k)) foreignSeen = true;
-    if (k === "georgia") { georgiaBare = true; return; }   // the state, unless the list is of countries ("Remote - Georgia; Remote - Poland")
-    if (ALIAS.has(k)) return addCity(ALIAS.get(k));
-    const sc = FOREIGN.has(k) ? null : codeOf(t);
-    if (sc) return addState(sc);
-    const c = bareCity(t);
-    if (c) addCity(c);
-  };
-  for (const seg of base.split(/[;\n/]|\s+&\s+|\s+and\s+|\s+or\s+/i)) {
-    for (const part of seg.split(/\s+[-–—]\s+|:/)) {
-      const tokens = part.split(",").map((x) => x.replace(MODIFIERS, " ").replace(/\s{2,}/g, " ").trim()).filter(Boolean);
-      for (let i = 0; i < tokens.length; i++) {
-        const t = tokens[i], next = tokens[i + 1];
-        const nc = next ? codeOf(next) : null;
-        // "Cambridge, UK", "Hamilton, ON", "Naples, Italy": a country, province or other abbreviation after the name is not a
-        // US state, so the pair is not a US city (and neither half is read alone)
-        if (next && !nc && !IGNORE.has(normKey(next)) && !ALIAS.has(normKey(next)) &&
-            (FOREIGN.has(normKey(next)) || /^[A-Z]{2,3}$/.test(next.replace(/\./g, "")))) { i++; continue; }
-        // "Dover, DE" always; "Kansas City, Missouri" unless the first part is itself a state ("Missouri, California")
-        const kt = normKey(t);
-        let pair = nc && (/^[A-Z]{2}$/.test(next.replace(/\./g, "")) || !codeOf(t));
-        if (pair && IGNORE.has(kt)) pair = false;
-        // "Toronto, CA" is Canada; "NYC, LA, SF" is three aliases, not "NYC in Louisiana"
-        if (pair && CANADIAN.has(kt) && nc === "CA") { i++; continue; }
-        if (pair && ALIAS.has(kt) && ALIAS.has(normKey(next)) && !ALIAS.get(kt).endsWith(`, ${nc}`)) pair = false;
-        if (pair && /^[A-Z]{2}$/.test(t) && !ALIAS.has(kt)) pair = false;   // "NY, CA": two states
-        if (pair) {
-          i++;
-          if (/\barea$/.test(kt) || /^(east|south|north|sf) bay$/.test(kt)) addState(nc);   // "Bay Area, CA", "East Bay, CA": a region, not a city
-          else addCity(canonical(t, nc));
-          continue;
-        }
-        bare(t);
-      }
+  for (const u of splitUnits(text, { foreignTail: (w) => FOREIGN.has(normKey(w)) })) {
+    if (u.kind === "pair") addCity(canonical(u.city, u.st));
+    else if (u.kind === "state") addState(u.code);
+    else if (u.kind === "newyork") nyBare = true;
+    else if (u.kind === "bay") { const st = u.st ?? "CA"; if (!states.includes(st)) states.push(st); }   // the Bay Area is California
+    else if (u.kind === "text") {
+      if (u.st && u.noCity) { if (!states.includes(u.st)) states.push(u.st); }
+      else if (u.foreign) continue;
+      else if (u.alias) addCity(u.alias);
+      else { const c = bareCity(u.text); if (c) addCity(c); }
     }
   }
-  if (georgiaBare && !foreignSeen) addState("GA");
   if (nyBare) { if (bareStates.length) addState("NY"); else addCity("New York, NY"); }
   return { cities, states, remote };
 }
 
 /** What the job table gets for a posting: its cities, and its states. When the location text names anything, the states are
  *  exactly those of its cities and the states it names (a pipeline state such as WA for "Washington D.C." is not trusted);
- *  when it names nothing, the job keeps the states it had. */
+ *  when it names nothing, the job keeps the states it had, unless the text is plainly a list of other countries (the
+ *  pipeline's GA for "Remote - Poland; Remote - Georgia"). */
 export function placesForJob(boardLocation, states = []) {
   const p = parsePlaces(boardLocation);
   if (p.cities.length || p.states.length) return { cities: p.cities, states: p.states };
+  const text = String(boardLocation ?? "");
+  if (ABROAD.test(text) && !/united states|\busa?\b|u\.s\./i.test(text)) return { cities: [], states: [] };
   return { cities: [], states: [...new Set(states ?? [])] };
 }
 
