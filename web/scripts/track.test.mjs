@@ -1,0 +1,295 @@
+// Following the jobs the user applied to (docs/specs/投递跟进.md): the upgrade of an existing database, stage changes and
+// undo, the AI's suggestions (checked, kept for the user to confirm, never confirmed by the AI), the reminders, the number
+// on the navigation, the daily "did you apply?" question, and that no email text is kept (DEC-007). The real database
+// (PGlite) with the real SQL files and lib/track-core.ts. Everyone and everything here is invented.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
+import * as T from "../src/lib/track-core.ts";
+
+const SQL = path.join(import.meta.dirname, "..", "..", "db");
+const parts = fs.readdirSync(path.join(SQL, "parts")).filter((n) => n.endsWith(".sql")).sort();
+const read = (f) => fs.readFileSync(path.join(SQL, f), "utf8");
+const pg = await PGlite.create({ extensions: { pg_trgm } });
+const db = { q: async (sql, p = []) => (await pg.query(sql, p)).rows, one: async (sql, p = []) => (await pg.query(sql, p)).rows[0] ?? null };
+const K = T.trackWith(db);
+
+const U = "00000000-0000-4000-8000-0000000000a1";
+const OTHER = "00000000-0000-4000-8000-0000000000a2";
+const TZ = "America/New_York";
+const day = (offset = 0) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+const clock = () => ({ today: day(0), tz: "UTC" });
+
+test("an existing database is upgraded: old applied jobs count as 'applied', and it can run again", async () => {
+  const all = ["local_auth.sql", "schema.sql", ...parts.map((n) => path.join("parts", n))];
+  for (const f of all.filter((n) => !n.includes("90_track"))) await pg.exec(read(f));
+  // a database from before this feature: take the new columns and table away again, then put an applied job in it
+  await pg.exec(`drop table if exists card_updates; alter table cards drop column if exists stage, drop column if exists stage_at, drop column if exists note,
+    drop column if exists next_step, drop column if exists due_on, drop column if exists snooze_until, drop column if exists ask_dismissed_at`);
+  await pg.query("insert into auth.users (id, email) values ($1, 'a@demo.local'), ($2, 'b@demo.local') on conflict do nothing", [U, OTHER]);
+  await pg.query(`insert into jobs (job_key, group_key, company, title, url, ats, status, first_seen, jd_text)
+    values ('old', 'old', 'Lumenfield Analytics', 'Data Analyst', 'https://example.com/old', 'greenhouse', 'open', current_date, 'x')`);
+  await pg.query("insert into cards (user_id, job_key, source, decision, applied_at) values ($1, 'old', 'search', 'want', now() - interval '3 days')", [U]);
+  for (let i = 0; i < 2; i++) for (const f of all) await pg.exec(read(f));   // twice: safe to run again
+  const c = await db.one("select stage, stage_at is not null as at from cards where user_id = $1", [U]);
+  assert.deepEqual(c, { stage: "applied", at: true });
+  assert.equal((await db.q("select 1 from information_schema.tables where table_name = 'card_updates'")).length, 1);
+});
+
+async function reset() {
+  await pg.exec("delete from card_updates; delete from events; delete from cards; delete from jobs;");
+  const jobs = [["j1", "Lumenfield Analytics", "Data Analyst"], ["j2", "Quillstone Software", "Product Analyst"], ["j3", "Quillstone Software", "Associate PM"], ["j4", "Harborpoint Health", "Operations Analyst"]];
+  for (const [k, co, ti] of jobs) await pg.query(`insert into jobs (job_key, group_key, company, title, url, ats, status, first_seen, jd_text)
+    values ($1, $1, $2, $3, 'https://example.com/' || $1, 'greenhouse', 'open', current_date, 'x')`, [k, co, ti]);
+  const ids = {};
+  for (const [k] of jobs) ids[k] = (await db.one("insert into cards (user_id, job_key, source, decision) values ($1, $2, 'search', 'want') returning id::int", [U, k])).id;
+  return ids;
+}
+const applyAt = (id, daysAgo) => pg.query("update cards set applied_at = now() - ($2 || ' days')::interval, stage = 'applied', stage_at = now() - ($2 || ' days')::interval where id = $1", [id, String(daysAgo)]);
+const stageOf = async (id) => (await db.one("select stage from cards where id = $1", [id])).stage;
+
+test("changing the stage is recorded and can be undone; undo refuses once the job moved on", async () => {
+  const c = await reset();
+  assert.equal(await K.setStage(U, c.j1, "interview"), null, "a job not applied to has no stage");
+  await K.markApplied(U, c.j1, "user");
+  assert.equal(await stageOf(c.j1), "applied");
+  const a = await K.setStage(U, c.j1, "assessment");
+  assert.equal(a.changed, true);
+  assert.equal((await K.setStage(U, c.j1, "assessment")).changed, false, "same stage: nothing recorded");
+  await K.setStage(U, c.j1, "interview");
+  assert.deepEqual(await K.undoUpdate(U, a.id), { ok: false, code: "moved_on" });
+  assert.deepEqual(await K.undoLast(U, c.j1), { ok: true });
+  assert.equal(await stageOf(c.j1), "assessment");
+  assert.deepEqual(await K.undoLast(U, c.j1), { ok: true });
+  assert.equal(await stageOf(c.j1), "applied");
+  assert.deepEqual(await K.undoLast(U, c.j1), { ok: false, code: "nothing" }, "the first record (applied) is taken back with unapply, not undo");
+  const h = await K.history(U, c.j1);
+  assert.deepEqual(h.map((x) => [x.to_stage, x.undone, x.source]), [["applied", false, "user"], ["assessment", true, "user"], ["interview", true, "user"]]);
+  // somebody else's job
+  assert.equal(await K.setStage(OTHER, c.j1, "offer"), null);
+});
+
+test("note, next step and date are the user's own words; bad input is refused; snooze; unapply", async () => {
+  const c = await reset();
+  await K.markApplied(U, c.j1, "user");
+  assert.equal(await K.editCard(U, c.j1, { note: "HR is Alex", next_step: "Do the test", due_on: "2026-12-22" }), true);
+  assert.deepEqual(await db.one("select note, next_step, due_on::text from cards where id = $1", [c.j1]), { note: "HR is Alex", next_step: "Do the test", due_on: "2026-12-22" });
+  assert.deepEqual(await K.editCard(U, c.j1, { due_on: "22/12" }), { problem: "due_on" });
+  assert.deepEqual(await K.editCard(U, c.j1, { note: "x".repeat(2001) }), { problem: "note_too_long" });
+  await K.editCard(U, c.j1, { due_on: "", note: null });
+  assert.deepEqual(await db.one("select note, due_on from cards where id = $1", [c.j1]), { note: null, due_on: null });
+  assert.equal(await K.editCard(OTHER, c.j1, { note: "no" }), false);
+  assert.equal(await K.snooze(U, c.j1, { today: "2026-12-14", tz: "UTC" }), "2026-12-28");
+  assert.equal(await K.unapply(U, c.j1), true);
+  assert.deepEqual(await db.one("select applied_at, stage, snooze_until from cards where id = $1", [c.j1]), { applied_at: null, stage: null, snooze_until: null });
+});
+
+test("reminders: 14 quiet days unless snoozed, dates within 7 days or past; the list shows same-company counts", async () => {
+  const c = await reset();
+  for (const [id, d] of [[c.j1, 20], [c.j2, 20], [c.j3, 3], [c.j4, 3]]) await applyAt(id, d);
+  await K.setStage(U, c.j4, "interview");
+  await K.editCard(U, c.j4, { due_on: day(2) });
+  await K.snooze(U, c.j2, clock());
+  let list = await K.appliedList(U, clock());
+  const by = (id) => list.find((i) => i.id === id);
+  assert.equal(by(c.j1).reminder.kind, "quiet");
+  assert.equal(by(c.j2).reminder, null, "snoozed");
+  assert.equal(by(c.j3).reminder, null);
+  assert.deepEqual(by(c.j4).reminder, { kind: "due_soon", days: 2 });
+  assert.deepEqual([by(c.j2).same_company, by(c.j3).same_company, by(c.j1).same_company], [2, 2, 1]);
+  assert.equal(list[0].id, c.j4, "dates first, then the quiet ones");
+  await K.editCard(U, c.j4, { due_on: day(-1) });
+  assert.deepEqual((await K.appliedList(U, clock())).find((i) => i.id === c.j4).reminder, { kind: "due_past", days: 1 });
+  await K.editCard(U, c.j4, { due_on: day(30) });
+  assert.equal((await K.appliedList(U, clock())).find((i) => i.id === c.j4).reminder, null);
+  assert.deepEqual(K.countsOf(await K.appliedList(U, clock())), { all: 4, active: 4, remind: 1, applied: 3, assessment: 0, interview: 1, offer: 0, rejected: 0, dropped: 0 });
+  // the reminder rule alone
+  assert.equal(T.reminderOf({ stage: "rejected", quietDays: 99, snoozeUntil: null, dueIn: 1 }, "2026-12-14"), null);
+  assert.equal(T.reminderOf({ stage: "applied", quietDays: 14, snoozeUntil: "2026-12-14", dueIn: null }, "2026-12-14").kind, "quiet", "the snooze day itself is over");
+});
+
+const good = (c, o = {}) => ({ card: c, to_stage: "interview", source: "ai_email", summary: "They invite you to a phone interview.", email_subject: "Interview invitation", email_date: day(-1), ...o });
+
+test("a suggestion from an email is checked, kept as 'proposed', and only the user can confirm it", async () => {
+  const c = await reset();
+  await K.markApplied(U, c.j1, "user");
+  await K.markApplied(U, c.j2, "user");
+  await K.markApplied(U, c.j3, "user");
+  const r = await K.submit(U, [good(c.j1, { due_on: day(5) }), good(c.j2, { to_stage: "rejected", summary: "They decided not to go on." })], clock());
+  assert.deepEqual({ ok: r.ok, proposed: r.proposed, recorded: r.recorded }, { ok: true, proposed: 2, recorded: 0 });
+  assert.equal(await stageOf(c.j1), "applied", "a suggestion changes nothing by itself");
+  assert.equal(await K.navCount(U), 2);
+  // the same suggestion again is not stored twice; one that says what the job already is is dropped
+  const again = await K.submit(U, [good(c.j1), good(c.j3, { to_stage: "applied" })], clock());
+  assert.deepEqual(again.skipped.map((s) => s.reason), ["duplicate", "same_stage"]);
+  const list = await K.proposals(U);
+  assert.equal(list.length, 2);
+  const p = list.find((x) => x.card.id === c.j1);
+  assert.deepEqual([p.source, p.to_stage, p.card.stage, p.regress, p.due_on], ["ai_email", "interview", "applied", false, day(5)]);
+  assert.equal(await K.dismissUpdate(OTHER, p.id), false, "another user cannot answer it");
+  assert.deepEqual(await K.confirmUpdate(U, p.id), { ok: true, changed: true, card: c.j1 });
+  assert.deepEqual(await db.one("select stage, due_on::text from cards where id = $1", [c.j1]), { stage: "interview", due_on: day(5) });
+  assert.equal((await K.proposals(U)).length, 1);
+  assert.deepEqual(await K.undoUpdate(U, p.id), { ok: true }, "undo a confirmed suggestion");
+  assert.deepEqual(await db.one("select stage, due_on from cards where id = $1", [c.j1]), { stage: "applied", due_on: null });
+  assert.equal((await K.proposals(U)).length, 2, "it waits for the user's answer again");
+  // "no": nothing changes; undo brings it back
+  const q = (await K.proposals(U)).find((x) => x.card.id === c.j2);
+  assert.equal(await K.dismissUpdate(U, q.id), true);
+  assert.equal(await stageOf(c.j2), "applied");
+  assert.equal((await K.proposals(U)).length, 1);
+  await K.undoUpdate(U, q.id);
+  assert.equal((await K.proposals(U)).length, 2);
+  // the job moves to the stage some other way: the suggestion disappears by itself
+  await K.setStage(U, c.j1, "interview");
+  assert.equal((await K.proposals(U)).length, 1);
+  assert.equal(await K.navCount(U), 1, "the suggestion still waiting (j1's due date went away with the undo)");
+});
+
+test("an unsure suggestion lists the candidates and needs the user to pick one of them", async () => {
+  const c = await reset();
+  await K.markApplied(U, c.j2, "user");
+  await K.markApplied(U, c.j3, "user");
+  await K.markApplied(U, c.j4, "user");
+  const r = await K.submit(U, [{ candidates: [c.j2, c.j3], to_stage: "assessment", source: "ai_email", summary: "An online assessment from Quillstone.", email_date: day(-2) }], clock());
+  assert.equal(r.proposed, 1);
+  const p = (await K.proposals(U))[0];
+  assert.equal(p.card, null);
+  assert.deepEqual(p.candidates.map((x) => x.id).sort(), [c.j2, c.j3].sort());
+  assert.deepEqual(await K.confirmUpdate(U, p.id), { ok: false, code: "pick_card" });
+  assert.deepEqual(await K.confirmUpdate(U, p.id, c.j4), { ok: false, code: "pick_card" }, "a job that is not a candidate");
+  assert.deepEqual(await K.confirmUpdate(U, p.id, c.j3), { ok: true, changed: true, card: c.j3 });
+  assert.equal(await stageOf(c.j3), "assessment");
+  assert.equal(await stageOf(c.j2), "applied");
+});
+
+test("what the user says in the chat is recorded at once and can be undone; the AI has no way to confirm", async () => {
+  const c = await reset();
+  await K.markApplied(U, c.j1, "user");
+  const r = await K.submit(U, [{ card: c.j1, to_stage: "offer", source: "ai_chat", summary: "The user said they got an offer." }], clock());
+  assert.deepEqual([r.proposed, r.recorded], [0, 1]);
+  assert.equal(await stageOf(c.j1), "offer");
+  assert.equal((await K.proposals(U)).length, 0);
+  const h = (await K.history(U, c.j1)).at(-1);
+  assert.deepEqual([h.source, h.status], ["ai_chat", "confirmed"]);
+  assert.deepEqual(await K.undoLast(U, c.j1), { ok: true });
+  assert.equal(await stageOf(c.j1), "applied");
+  // the exported surface has no function that confirms for the AI, and an email suggestion is never stored confirmed
+  await K.submit(U, [good(c.j1)], clock());
+  assert.deepEqual(await db.q("select status, source from card_updates where source = 'ai_email'"), [{ status: "proposed", source: "ai_email" }]);
+  // the user said it in the chat but gave no job: refused
+  const noJob = await K.submit(U, [{ candidates: [c.j1, c.j2], to_stage: "offer", source: "ai_chat" }], clock());
+  assert.equal(noJob.ok, false);
+});
+
+test("a bad item refuses the whole hand-in and keeps nothing; the reasons come in English and Chinese", async () => {
+  const c = await reset();
+  await K.markApplied(U, c.j1, "user");
+  const bads = [
+    [{ ...good(c.j1), to_stage: "hired" }, "to_stage"],
+    [{ ...good(c.j1), card: c.j2 }, "card"],                        // not applied to
+    [{ ...good(c.j1), card: 999999 }, "card"],
+    [{ ...good(c.j1), source: "user" }, "source"],
+    [{ ...good(c.j1), summary: "" }, "summary"],                     // an email suggestion needs it
+    [{ ...good(c.j1), summary: "y".repeat(301) }, "summary"],
+    [{ ...good(c.j1), email_subject: "z".repeat(201) }, "email_subject"],
+    [{ ...good(c.j1), email_date: day(2) }, "email_date"],           // in the future
+    [{ ...good(c.j1), email_date: "yesterday" }, "email_date"],
+    [{ ...good(c.j1), summary: "Mail from recruiter@example.com: you are invited" }, "summary"],   // a sender address
+    [{ ...good(c.j1), email_subject: "Re: reach me at hr@example.com" }, "email_subject"],
+  ];
+  for (const [item, where] of bads) {
+    const r = await K.submit(U, [good(c.j1, { to_stage: "assessment" }), item], clock());
+    assert.equal(r.ok, false, JSON.stringify(item));
+    assert.deepEqual([r.problems[0].index, r.problems[0].where], [1, where], JSON.stringify(item));
+    assert.ok(r.problems[0].problem && r.problems[0].zh);
+  }
+  assert.equal((await db.q("select 1 from card_updates where status = 'proposed'")).length, 0, "one bad item: nothing kept");
+  assert.equal((await K.submit(U, [], clock())).ok, false);
+  assert.equal((await K.submit(U, { card: c.j1 }, clock())).ok, false);
+});
+
+test("no email text is kept: the columns are short and the check refuses long text", async () => {
+  const c = await reset();
+  await K.markApplied(U, c.j1, "user");
+  await assert.rejects(() => pg.query("insert into card_updates (card_id, user_id, to_stage, source, summary) values ($1, $2, 'offer', 'ai_email', $3)", [c.j1, U, "x".repeat(301)]));
+  await assert.rejects(() => pg.query("insert into card_updates (card_id, user_id, to_stage, source, email_subject) values ($1, $2, 'offer', 'ai_email', $3)", [c.j1, U, "x".repeat(201)]));
+  const cols = (await db.q("select column_name from information_schema.columns where table_name = 'card_updates'")).map((r) => r.column_name);
+  for (const bad of ["body", "email_body", "content", "text", "sender", "from_address", "email_from", "token", "access_token", "refresh_token", "password"]) assert.ok(!cols.includes(bad), bad);
+});
+
+test("the daily question: jobs opened before today, once a day, a 'no' stays until the next click, a 'yes' is dated the click day", async () => {
+  const c = await reset();
+  const click = (id, daysAgo) => pg.query("update cards set apply_clicked = now() - ($2 || ' days')::interval where id = $1", [id, String(daysAgo)]);
+  await click(c.j1, 1); await click(c.j2, 2); await click(c.j3, 20);   // too old to ask about
+  await pg.query("update cards set apply_clicked = now() where id = $1", [c.j4]);   // opened today: not yet
+  let a = await K.askToday(U, clock());
+  assert.deepEqual(a.cards.map((x) => x.id).sort(), [c.j1, c.j2].sort());
+  assert.equal(a.closed, false);
+  // "yes" for j1: dated the day the apply page was opened, one record kept
+  const clicked = (await db.one("select apply_clicked::text as t from cards where id = $1", [c.j1])).t;
+  await K.askAnswer(U, c.j1, true);
+  assert.deepEqual(await db.one("select (applied_at = apply_clicked) as same, stage from cards where id = $1", [c.j1]), { same: true, stage: "applied" });
+  assert.ok(clicked);
+  assert.deepEqual((await K.history(U, c.j1)).map((h) => h.source), ["daily_ask"]);
+  // "no" for j2: not asked again, not tomorrow either, until the user clicks "apply" again
+  await K.askAnswer(U, c.j2, false);
+  assert.equal((await K.askToday(U, clock())).cards.length, 0);
+  const tomorrow = { today: day(1), tz: "UTC" };
+  assert.equal((await K.askToday(U, tomorrow)).cards.length, 1, "j4, opened yesterday by then");
+  await pg.query("update cards set apply_clicked = now() - interval '1 day', ask_dismissed_at = null where id = $1", [c.j2]);   // what a new click does (api/cards)
+  assert.ok((await K.askToday(U, clock())).cards.some((x) => x.id === c.j2));
+  // asked once a day: closing (or "none of them") ends it for today, and the day after it asks about what is left
+  await K.askClose(U, clock());
+  await K.askClose(U, clock());
+  assert.deepEqual(await K.askToday(U, clock()), { day: clock().today, closed: true, cards: [], more: 0 });
+  assert.equal((await db.q("select 1 from events where kind = 'track_ask_close'")).length, 1);
+  assert.equal((await K.askToday(U, tomorrow)).closed, false);
+  await K.askNone(U, tomorrow);
+  assert.equal((await K.askToday(U, { today: day(2), tz: "UTC" })).cards.length, 0, "'none' means none are asked again");
+  assert.equal((await K.askToday(U, tomorrow)).closed, true);
+  // a "no" can be taken back
+  await K.askUndoNo(U, c.j2);
+  assert.ok((await K.askToday(U, { today: day(2), tz: "UTC" })).cards.some((x) => x.id === c.j2));
+});
+
+test("the daily question counts the day in the user's own time zone, and shows five at most", async () => {
+  const c = await reset();
+  await pg.query("update cards set apply_clicked = '2026-12-14 03:00:00+00' where id = $1", [c.j1]);   // 22:00 on 12/13 in New York
+  // on 12/14 in New York it was opened "yesterday": asked; in UTC it was opened today: not asked
+  assert.equal((await K.askToday(U, { today: "2026-12-14", tz: TZ })).cards[0]?.clicked_on, "2026-12-13");
+  assert.equal((await K.askToday(U, { today: "2026-12-14", tz: "UTC" })).cards.length, 0);
+  for (let i = 0; i < 6; i++) {
+    const id = (await db.one("insert into cards (user_id, source, decision, custom, apply_clicked) values ($1, 'paste', 'want', $2::jsonb, now() - interval '2 days') returning id::int", [U, JSON.stringify({ company: `Red Maple ${i}`, title: "Clerk" })])).id;
+    assert.ok(id);
+  }
+  const a = await K.askToday(U, clock());
+  assert.deepEqual([a.cards.length, a.more], [5, a.more]);
+  assert.ok(a.more >= 1);
+});
+
+test("the extension and the daily question record 'applied' once; the AI's list has what it needs to match an email", async () => {
+  const c = await reset();
+  assert.deepEqual(await K.markApplied(U, c.j1, "extension"), { changed: true });
+  assert.deepEqual(await K.markApplied(U, c.j1, "extension"), { changed: false });
+  assert.equal(await K.markApplied(OTHER, c.j1, "extension"), null, "not this user's job");
+  assert.deepEqual((await db.q("select source, to_stage from card_updates")), [{ source: "extension", to_stage: "applied" }]);
+  const [row] = await K.appliedForAi(U);
+  assert.deepEqual(Object.keys(row).sort(), ["applied_on", "ats", "card", "company", "due_on", "stage", "title"]);
+  assert.deepEqual([row.card, row.company, row.ats, row.stage], [c.j1, "Lumenfield Analytics", "greenhouse", "applied"]);
+});
+
+test("the navigation number is one query and counts confirmations and close dates, not the quiet ones", async () => {
+  const c = await reset();
+  await applyAt(c.j1, 30);                                    // quiet for 30 days: not counted
+  assert.equal(await K.navCount(U), 0);
+  await K.setStage(U, c.j1, "assessment");
+  await K.editCard(U, c.j1, { due_on: day(6) });
+  assert.equal(await K.navCount(U), 1);
+  await K.editCard(U, c.j1, { due_on: day(8) });
+  assert.equal(await K.navCount(U), 0);
+  assert.equal(await K.navCount(OTHER), 0);
+});

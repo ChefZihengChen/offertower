@@ -1,0 +1,42 @@
+-- Following the jobs the user applied to (docs/specs/投递跟进.md). Safe to run again on an existing database.
+--   cards.stage        applied | assessment | interview | offer | rejected | dropped; null while the job is not applied to
+--   cards.stage_at     when the stage last changed
+--   cards.note, next_step   the user's own words; due_on: the assessment deadline / interview day / offer reply date
+--   cards.snooze_until "wait two more weeks": the "no news" reminder stays quiet until this day
+--   cards.ask_dismissed_at  the user said "I did not apply" in the daily question: not asked again until the next click on "apply"
+-- card_updates is one row per stage change or suggestion. DEC-007: it keeps one sentence of conclusion and the
+-- email's subject line; never an email body, a sender address or any mailbox access.
+alter table public.cards add column if not exists stage text check (stage in ('applied', 'assessment', 'interview', 'offer', 'rejected', 'dropped'));
+alter table public.cards add column if not exists stage_at timestamptz;
+alter table public.cards add column if not exists note text check (length(note) <= 2000);
+alter table public.cards add column if not exists next_step text check (length(next_step) <= 500);
+alter table public.cards add column if not exists due_on date;
+alter table public.cards add column if not exists snooze_until date;
+alter table public.cards add column if not exists ask_dismissed_at timestamptz;
+
+-- jobs applied to before this existed count as "applied" from the day the user ticked it
+update public.cards set stage = 'applied', stage_at = applied_at where applied_at is not null and stage is null;
+
+create index if not exists cards_user_stage on public.cards(user_id, stage) where applied_at is not null;
+create index if not exists cards_user_due on public.cards(user_id, due_on) where due_on is not null;
+
+create table if not exists public.card_updates (
+  id            bigserial primary key,
+  card_id       bigint references public.cards(id) on delete cascade,   -- null while a suggestion could be any of `candidates`
+  user_id       uuid not null references auth.users(id) on delete cascade,
+  from_stage    text,
+  from_stage_at timestamptz,      -- what the card had before: "undo" puts it back
+  to_stage      text not null check (to_stage in ('applied', 'assessment', 'interview', 'offer', 'rejected', 'dropped')),
+  source        text not null check (source in ('user', 'ai_email', 'ai_chat', 'extension', 'daily_ask')),
+  status        text not null default 'confirmed' check (status in ('confirmed', 'proposed', 'dismissed')),
+  summary       text check (length(summary) <= 300),          -- one sentence: what the AI concluded, in its own words
+  email_subject text check (length(email_subject) <= 200),    -- the subject line of the email it rests on
+  email_date    date,
+  due_on        date,             -- a date the suggestion carries (interview day ...), set on the card when confirmed
+  candidates    bigint[] not null default '{}',   -- when the job is unsure: the cards it could be
+  undone_at     timestamptz,
+  created_at    timestamptz not null default now(),
+  decided_at    timestamptz
+);
+create index if not exists card_updates_card on public.card_updates(card_id, id);
+create index if not exists card_updates_user_status on public.card_updates(user_id, status);

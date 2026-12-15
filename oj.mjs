@@ -10,6 +10,9 @@
 //   node oj.mjs tasks                     every open task (each has "id" and "card", the job's number on the web page)
 //   node oj.mjs task get <id>             everything one task needs; <id> is a task id, or card:<n> for job #n on the page
 //   node oj.mjs task submit <id> <file>   hand in a result (same <id> forms); the app refuses what the facts do not back
+//   node oj.mjs applied list             the jobs the user applied to (each has "card", company, title, ATS, date, stage)
+//   node oj.mjs track submit <file>       hand in stage news: a JSON list [{ card, to_stage, source: "ai_email"|"ai_chat", summary, ... }].
+//                                         An email suggestion waits for the user to confirm on the web page; the AI cannot confirm
 //   node oj.mjs jobs add <file>           add a job the user pasted in the chat ({ company, title, url?, location?, jd_text })
 //   node oj.mjs jobs import [file]        load the jobs pipeline/run.py found (default pipeline/out/jobs.v1.jsonl.gz)
 //
@@ -31,6 +34,8 @@ const HELP = `usage: node oj.mjs <command>
   interview next
   tasks
   task get <id|card:n> | task submit <id|card:n> <file>
+  applied list
+  track submit <file>
   jobs add <file>
   jobs import [file]
 add --json for the raw answer`;
@@ -136,6 +141,8 @@ switch (`${cmd ?? ""} ${sub ?? ""}`.trim()) {
   case "facts add": await call("POST", "facts", readJson(a)); break;
   case "interview next": await call("GET", "interview"); break;
   case "tasks": await call("GET", "tasks"); break;
+  case "applied list": await call("GET", "applied/list"); break;
+  case "track submit": await call("POST", "track/submit", readJson(a)); break;
   default:
     if (cmd === "task" && sub === "get") await call("GET", `task/${id(a)}`);
     else if (cmd === "task" && sub === "submit") await call("POST", `task/${id(a)}`, readJson(b));
