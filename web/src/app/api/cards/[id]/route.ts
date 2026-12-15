@@ -8,6 +8,7 @@ import type { Form } from "@/lib/form";
 import { logEvent } from "@/lib/events";
 import { SKIP_REASONS } from "@/lib/labels";
 import { quotaOf, QuotaFull } from "@/lib/quota";
+import { track } from "@/lib/track";
 import { JobClosed, want } from "@/lib/want";
 
 // "want" and "retry" start a pack after the answer is sent; it may take a few minutes, so the request may live that
@@ -86,16 +87,17 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
       break;
     }
     case "apply_click":
-      await q("update cards set apply_clicked = coalesce(apply_clicked, now()) where id = $1 and user_id = $2", [id, u.id]);
+      // a click after the user answered "I did not apply" to the daily question starts the question again
+      await q("update cards set apply_clicked = case when ask_dismissed_at is not null then now() else coalesce(apply_clicked, now()) end, ask_dismissed_at = null where id = $1 and user_id = $2", [id, u.id]);
       await logEvent(u.id, "apply_click", { cardId: id });
       break;
     case "applied":
-      await q("update cards set applied_at = now() where id = $1 and user_id = $2", [id, u.id]);
+      await track.markApplied(u.id, id, "user");
       await closeTailorTask(u.id, id);
       await logEvent(u.id, "applied", { cardId: id });
       break;
     case "unapplied":
-      await q("update cards set applied_at = null where id = $1 and user_id = $2", [id, u.id]);
+      await track.unapply(u.id, id);
       await ensureTailorTask(u.id, id);
       break;
     default:

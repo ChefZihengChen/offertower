@@ -6,6 +6,8 @@ import { getProfile, localDay, makeFeed } from "@/lib/feed";
 import { getT } from "@/lib/locale";
 import { quotaOf } from "@/lib/quota";
 import { waitingCount } from "@/lib/queue";
+import { clockOf, track } from "@/lib/track";
+import { DailyAsk } from "@/components/DailyAsk";
 import { refreshView } from "@/lib/refresh";
 import { Preview } from "./Preview";
 import { RefreshNote } from "./RefreshNote";
@@ -17,10 +19,14 @@ export default async function Today({ searchParams }: PageProps<"/today">) {
   const user = await requireUser();
   const { locale, t } = await getT();
   const p = await getProfile(user.id);
+  // "did you apply to these?": asked here first, the page a returning user opens (docs/specs/投递跟进_设计.md section 4),
+  // also before a profile exists (jobs added by link can be opened and wanted without one)
+  const ask = await clockOf(user.id).then((c) => track.askToday(user.id, c)).catch(() => null);
   if (!p?.onboarded_at) {
     return (
       <div className="mx-auto max-w-5xl px-4 py-5">
         <h1 className="mb-4 text-xl font-semibold">{t("今天的岗位", "Today's jobs")}</h1>
+        <DailyAsk locale={locale} ask={ask} />
         <Preview locale={locale} t={t} auto={(await refreshView()).auto} />
       </div>
     );
@@ -49,6 +55,7 @@ export default async function Today({ searchParams }: PageProps<"/today">) {
         <span className="text-sm text-slate-500">{day}</span>
       </div>
       <RefreshNote locale={locale} initial={refresh} />
+      <DailyAsk locale={locale} ask={ask} />
       {today && today.n === 0 && pending.length === 0 ? (
         <div className="rounded-lg border border-dashed border-slate-300 p-8 text-center text-slate-600">
           <p className="font-medium">{t("今天没有对口的岗位", "No matching jobs today")}</p>
