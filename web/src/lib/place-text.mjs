@@ -38,11 +38,18 @@ export function placeText(job, locale = "en", opts = {}) {
   const cities = Array.isArray(job?.cities) ? job.cities : [];
   const remote = /\b(remote|work from home|telecommut\w*)\b/i.test(raw);
   const REMOTE = locale === "zh" ? "远程" : "Remote";
-  if (cities.length) {
+  const shown = cleanLocation(raw);
+  // a text that is only state names ("Oklahoma", "California; Alaska"): the states, in the user's language
+  const byName = new Map(Object.entries(STATE_NAMES).map(([c, [en]]) => [en.toLowerCase(), c]));
+  const named = shown ? shown.split(/\s*[;/]\s*/).map((s) => byName.get(s.toLowerCase()) ?? (STATE_NAMES[s] ? s : null)) : [];
+  const stateOnly = !cities.length && named.length > 0 && named.every(Boolean);
+  const workRemote = job?.workplace === "remote";
+  if (cities.length || stateOnly) {
     const code = (c) => c.slice(-2);
     const cityStates = new Set(cities.map(code));
-    const items = [...cities.map((c) => ({ text: c, st: code(c) })),
-      ...(job?.states ?? []).filter((s) => !cityStates.has(s)).map((s) => ({ text: stateName(s, locale), st: s }))];
+    const items = stateOnly ? [...new Set(named)].map((s) => ({ text: stateName(s, locale), st: s }))
+      : [...cities.map((c) => ({ text: c, st: code(c) })),
+        ...(job?.states ?? []).filter((s) => !cityStates.has(s)).map((s) => ({ text: stateName(s, locale), st: s }))];
     const prefer = typeof opts?.prefer === "string" ? opts.prefer : "";
     if (prefer && prefer !== "remote") {
       const i = items.findIndex((x) => x.text === prefer) >= 0 ? items.findIndex((x) => x.text === prefer)
@@ -50,17 +57,16 @@ export function placeText(job, locale = "en", opts = {}) {
       if (i > 0) items.unshift(...items.splice(i, 1));
     }
     // two places are visible, and "Remote" is one of them when the posting says remote; "+N" counts only the folded places
-    const showRemote = remote || (prefer === "remote" && job?.workplace === "remote");
+    const showRemote = remote || workRemote;
     const room = opts?.full ? items.length : showRemote ? 1 : 2;
     const head = items.slice(0, room).map((x) => x.text);
     const rest = items.length - head.length;
     const parts = showRemote ? (prefer === "remote" ? [REMOTE, ...head] : [...head, REMOTE]) : head;
     return parts.join(" · ") + (rest ? ` +${rest}` : "");
   }
-  const shown = cleanLocation(raw);
-  // a remote job with no city is "Remote", whatever way the board writes it ("Nationwide Remote", "Allwyn US- Remote")
+  // a remote job with no city is "Remote", whatever way the board writes it ("Nationwide Remote", "United States; Mexico; Canada")
   const leftover = shown.replace(/remote|united states|\busa?\b|u\.s\.a?\.?|anywhere|nationwide|worldwide|hybrid|work from home|[-–—,;()\s]/gi, "");
-  if ((remote && (job?.workplace === "remote" || !/[a-z]/i.test(leftover))) || (job?.workplace === "remote" && !shown)) return REMOTE;
+  if (workRemote || (remote && !/[a-z]/i.test(leftover))) return REMOTE;
   if (/^(united states( of america)?|usa?|u\.s\.a?\.?)$/i.test(shown)) return locale === "zh" ? "美国全境" : "United States";
   if (shown) return shown;
   return (job?.states ?? []).map((s) => stateName(s, locale)).join(" / ");

@@ -134,7 +134,7 @@ test("placeText: one city, many cities, states, stored cities", () => {
   assert.equal(pt("SF Office; NYC Office"), "San Francisco, CA · New York, NY");
   assert.equal(pt("NYC, LA, SF, Seattle, WA, Chicago, IL"), "New York, NY · Los Angeles, CA +3");
   assert.equal(placeText({ board_location: "x", cities: ["Boston, MA", "Austin, TX", "Denver, CO"] }), "Boston, MA · Austin, TX +1");
-  assert.equal(pt("Missouri; California"), "Missouri; California", "no city: the posting's own text");
+  assert.equal(pt("Missouri; California"), "Missouri · California", "no city: the states named");
   assert.equal(placeText({ board_location: "", states: ["CA"] }, "zh"), "加州");
   assert.equal(placeText({ board_location: "Dover, DE 19901 | 39.15 | -75.51" }), "Dover, DE", "an unparsed job still never shows coordinates");
 });
@@ -152,6 +152,15 @@ test("placeText: remote, the searched place first, the full list, states named a
   assert.equal(placeText(many, "en", { prefer: "Boston, MA" }), "Denver, CO · Remote +2", "a place the job does not have changes nothing");
   assert.equal(placeText(J("Chicago, IL; Minnesota; Remote"), "zh"), "Chicago, IL · 远程 +1");
   for (const r of ["Nationwide Remote", "Remote - United States", "Remote"]) assert.equal(placeText({ board_location: r }), "Remote", r);
+  assert.equal(placeText({ board_location: "Oklahoma", workplace: "remote" }), "Oklahoma · Remote");
+  assert.equal(placeText({ board_location: "Oklahoma", workplace: "remote" }, "zh"), "俄克拉荷马 · 远程");
+  assert.equal(placeText({ board_location: "California; Alaska", workplace: "remote" }, "zh"), "加州 · 远程 +1");
+  assert.equal(placeText({ board_location: "California; Alaska", workplace: "remote" }, "zh", { full: true }), "加州 · 阿拉斯加 · 远程");
+  assert.equal(placeText({ board_location: "California; Alaska; Texas", workplace: "remote" }, "zh", { prefer: "remote" }), "远程 · 加州 +2");
+  assert.equal(placeText({ board_location: "California; Alaska; Texas" }, "zh"), "加州 · 阿拉斯加 +1");
+  assert.equal(placeText({ board_location: "California; Alaska; Texas" }, "en", { prefer: "TX", full: true }), "Texas · California · Alaska");
+  assert.equal(placeText({ board_location: "United States; Mexico; Canada", workplace: "remote" }, "zh"), "远程");
+  assert.equal(placeText({ board_location: "Oklahoma" }, "zh"), "俄克拉荷马", "states in the user's language, remote or not");
   assert.equal(placeText({ board_location: "Allwyn US- Remote", workplace: "remote" }), "Remote");
   assert.equal(placeText({ board_location: "Allwyn US- Remote", workplace: "onsite" }), "Allwyn US- Remote", "a place name that is not remote stays when the job is not remote");
   assert.equal(placeText({ board_location: "", workplace: "remote" }, "zh"), "远程");
