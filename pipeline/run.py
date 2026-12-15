@@ -359,6 +359,8 @@ def refresh(a):
 
     failed = hc.get("failed", 0) + hc.get("failed_cached", 0)
     print(f"\nboards read {len(board_list) - failed}/{len(board_list)}" + (f" ({failed} failed; their jobs were kept as they were)" if failed else ""))
+    if boards_mod.stats.get("challenged"):
+        print(f"{boards_mod.stats['challenged']} boards answered with a Cloudflare bot check and were skipped this round / {boards_mod.stats['challenged']} 家遇到 Cloudflare 机器人验证，本轮跳过")
     if boards_mod.stats["429"]:
         print(f"rate limited (HTTP 429) {boards_mod.stats['429']} times; {boards_mod.stats['gave_up']} boards given up for this round / 被限流 {boards_mod.stats['429']} 次，{boards_mod.stats['gave_up']} 家本轮放弃")
     print(f"jobs open {n_open}: {new} new, {closed} closed today, {carried} carried over from boards not read today")

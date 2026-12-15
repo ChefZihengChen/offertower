@@ -442,6 +442,39 @@ def test_a_board_that_keeps_answering_429_is_given_up_and_keeps_yesterdays_jobs(
             boards.CACHE = old_dir
 
 
+def test_a_cloudflare_challenge_is_given_up_at_once_without_waiting():
+    import email.message
+    h = email.message.Message(); h["Cf-Mitigated"] = "challenge"
+    err = urllib.error.HTTPError("https://x.invalid", 429, "Too Many Requests", h, None)
+    with throttled_world(0) as (sleeps, calls):
+        boards.stats["challenged"] = 0
+        def boom(*a, **k): raise err
+        try:
+            boards._patient("workday", WD_SLUG, boom)
+            assert False
+        except boards.RateLimited:
+            pass
+        assert not [x for x in sleeps if x >= 1] and boards.stats["challenged"] == 1 and boards.stats["gave_up"] == 1
+
+
+def test_one_board_may_only_use_a_few_429_waits_over_all_its_requests():
+    with throttled_world(0) as (sleeps, calls):
+        budget, done = {"n": 0}, 0
+        for _ in range(10):
+            state = {"first": True}
+            def once429():
+                if state["first"]:
+                    state["first"] = False
+                    raise _e429(1)
+                return "ok"
+            try:
+                boards._patient("workday", WD_SLUG, once429, budget)
+                done += 1
+            except boards.RateLimited:
+                break
+        assert done == boards.MAX_429_PER_BOARD and budget["n"] == boards.MAX_429_PER_BOARD + 1
+
+
 def test_workday_hosts_share_one_minimum_gap():
     with throttled_world(0) as (sleeps, calls):
         boards.THROTTLE.update(workday=0.5)

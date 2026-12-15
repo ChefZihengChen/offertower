@@ -80,9 +80,10 @@ WORKDAY_SLOW_FOR = 300
 RETRY_AFTER_DEFAULT = 30     # seconds to wait after a 429 with no Retry-After header
 RETRY_AFTER_MAX = 120
 MAX_429_RETRIES = 3
+MAX_429_PER_BOARD = 4        # all the 429 waits one board may use in one round, over all its requests (else 100s of waits)
 _sleep = None                # tests replace it (None: time.sleep)
 _wd = {"gap": WORKDAY_GLOBAL_GAP, "until": 0.0, "last": 0.0}
-stats = {"429": 0, "gave_up": 0}   # counted for the run report
+stats = {"429": 0, "gave_up": 0, "challenged": 0}   # counted for the run report
 
 
 def _nap(seconds):
@@ -108,9 +109,11 @@ def _retry_after(e):
     return min(RETRY_AFTER_MAX, max(1.0, v)) if v else RETRY_AFTER_DEFAULT
 
 
-def _patient(ats, slug, call):
+def _patient(ats, slug, call, budget=None):
     """Run call() (one request, after its own _wait); on 429 wait Retry-After (else 30 s), slow the Workday gap down and
-    try again, up to MAX_429_RETRIES times, then raise RateLimited."""
+    try again, up to MAX_429_RETRIES times, then raise RateLimited. budget: a {"n": 0} shared by all the requests of one
+    board; when the board has used MAX_429_PER_BOARD waits it is given up at the next 429. A 429 that is a Cloudflare
+    challenge (header Cf-Mitigated: challenge) is a bot check, not a rate limit: waiting does not help, give the board up."""
     for n in range(MAX_429_RETRIES + 1):
         _wait(ats, slug)
         try:
@@ -118,6 +121,15 @@ def _patient(ats, slug, call):
         except urllib.error.HTTPError as e:
             if e.code != 429:
                 raise
+            if e.headers is not None and "challenge" in (e.headers.get("Cf-Mitigated") or "").lower():
+                with _lock:
+                    stats["challenged"] += 1
+                    stats["gave_up"] += 1
+                raise RateLimited(f"{ats} {slug or ''}: Cloudflare bot check (challenge)") from e
+            if budget is not None:
+                budget["n"] += 1
+                if budget["n"] > MAX_429_PER_BOARD:
+                    n = MAX_429_RETRIES
             if ats == "workday":
                 _slow_down()
             else:
@@ -224,10 +236,10 @@ def workday_parts(slug):
 def fetch_workday(slug, known):
     host, tenant, site = workday_parts(slug)
     api = f"{host}/wday/cxs/{tenant}/{site}"
-    out, total, details = {}, None, 0
+    out, total, details, budget = {}, None, 0, {"n": 0}
     for page in range(MAX_PAGES["workday"]):
         data = _patient("workday", slug, lambda: common.post_json(
-            f"{api}/jobs", {"appliedFacets": {}, "limit": 20, "offset": page * 20, "searchText": ""}, {}, 60))
+            f"{api}/jobs", {"appliedFacets": {}, "limit": 20, "offset": page * 20, "searchText": ""}, {}, 60), budget)
         if total is None:
             total = data.get("total") or 0    # Workday gives the total on the first page only
         posts = data.get("jobPostings") or []
@@ -242,7 +254,7 @@ def fetch_workday(slug, known):
             if not may_matter(j.get("title"), j.get("locationsText")) or details >= MAX_DETAILS:
                 continue
             details += 1
-            info = (_patient("workday", slug, lambda: common.get_json(f"{api}{path}", 60))[0] or {}).get("jobPostingInfo") or {}
+            info = (_patient("workday", slug, lambda: common.get_json(f"{api}{path}", 60), budget)[0] or {}).get("jobPostingInfo") or {}
             out[pid] = parse_workday_job(info, j, f"{host}/{site}{path}")
         if not posts or (page + 1) * 20 >= total:
             break
