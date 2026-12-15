@@ -6,7 +6,7 @@ import { EventEmitter } from "node:events";
 import test from "node:test";
 import { tFor } from "../src/lib/i18n.ts";
 import {
-  ageOf, isPythonShell, NO_PYTHON_RETRY_MS, pythonCandidates, REFRESH_AFTER_MS, refreshNote, refreshOnce, refreshText, runPipeline, shouldRefresh, tailOf,
+  ageOf, isPythonShell, NO_PYTHON_RETRY_MS, pythonCandidates, REFRESH_AFTER_MS, refreshNote, refreshOnce, refreshText, runPipeline, sampleBannerText, shouldRefresh, tailOf,
 } from "../src/lib/refresh-core.mjs";
 
 const H = 3600_000;
@@ -161,4 +161,23 @@ test("the line: the age, an update in progress, and each failure in plain words"
   assert.equal(line({}), "");
   // while it runs again, the old failure is not repeated
   assert.ok(!line({ lastSuccessAt: NOW - 3 * H, status: "offline", running: true }).includes("没连上网"));
+});
+
+test("the sample banner: with automatic refresh on it does not send the user to their AI; only off or a failed try does", () => {
+  const zh = tFor("zh");
+  const en = tFor("en");
+  const on = { auto: true, status: null, onboarded: true };
+  assert.doesNotMatch(sampleBannerText(on, zh), /刷新岗位/);
+  assert.match(sampleBannerText(on, zh), /15–20 分钟/);
+  assert.doesNotMatch(sampleBannerText(on, en), /refresh jobs/);
+  assert.match(sampleBannerText(on, en), /15-20 minutes/);
+  assert.doesNotMatch(sampleBannerText({ ...on, status: "ok" }, zh), /刷新岗位/);
+  assert.match(sampleBannerText({ ...on, onboarded: false }, zh), /建好档案/);
+  assert.doesNotMatch(sampleBannerText({ ...on, onboarded: false }, zh), /刷新岗位/);
+  for (const status of ["no_python", "offline", "failed"]) {
+    assert.match(sampleBannerText({ ...on, status }, zh), /刷新岗位/);
+    assert.match(sampleBannerText({ ...on, status }, en), /refresh jobs/);
+  }
+  assert.match(sampleBannerText({ ...on, auto: false }, zh), /刷新岗位/);
+  assert.match(sampleBannerText({ ...on, auto: false }, en), /refresh jobs/);
 });

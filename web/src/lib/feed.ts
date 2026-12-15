@@ -3,6 +3,7 @@ import { json, one, q } from "./db";
 import { candidates, feedbackOf, feedSize, meOf, pickFeed, score } from "./match";
 import type { MatchProfile } from "./match";
 import type { Fact } from "./types";
+import { replaceSampleCards } from "./feed-sample-core.mjs";
 
 // Today's feed: once a day, up to 10 jobs become cards. It is made the first time the user opens "today" on a new
 // local day; there is no background job and no email (this app runs on the user's own computer).
@@ -86,4 +87,38 @@ export async function makeFeed(userId: string, opts: { now?: Date } = {}): Promi
   // a job the user added by hand in the same second is already a card: keep the count true
   if (made.cards !== rows.length) await q("update feeds set n = $3 where id = $1 and user_id = $2", [made.id, userId, made.cards]);
   return { feedId: made.id, n: made.cards, day, existed: false };
+}
+
+/**
+ * After real jobs came in (an import): swap the undecided sample cards of today's feed for real picks. Cards the user
+ * already acted on stay; a feed with no sample card is not touched. Never throws (the import itself already worked).
+ */
+export async function replaceSampleFeeds(opts: { now?: Date } = {}): Promise<{ removed: number; added: number }> {
+  const total = { removed: 0, added: 0 };
+  try {
+    const now = opts.now ?? new Date();
+    const users = await q<{ user_id: string }>("select user_id::text from profiles where onboarded_at is not null");
+    for (const u of users) {
+      const p = await getProfile(u.user_id);
+      if (!p) continue;
+      const day = localDay(p.timezone, now);
+      const r = await replaceSampleCards({ query: (sql, params) => q(sql, params) }, {
+        userId: u.user_id, day, size: feedSize(p.daily_limit),
+        expires: localDay(p.timezone, new Date(now.getTime() + KEEP_DAYS * 86400000)),
+        pickFn: async (need) => {
+          const me = meOf(p, await getFacts(u.user_id), now);
+          const [fb, pool] = await Promise.all([feedbackOf(u.user_id), candidates(p, me, now)]);
+          const picks = pickFeed(pool.filter((j) => !fb.companies.has(j.company)).map((j) => score(j, p, me, fb, now)), now, need);
+          return picks.map((s) => ({
+            job_key: s.job.job_key, score: me.skills.size ? s.score : null,
+            score_parts: me.skills.size ? s.parts : { ...s.parts, insufficient: true }, reason: s.reason,
+          }));
+        },
+      });
+      total.removed += r.removed; total.added += r.added;
+    }
+  } catch (e) {
+    console.error("[open-jobhunt] could not replace the sample cards", e);
+  }
+  return total;
 }

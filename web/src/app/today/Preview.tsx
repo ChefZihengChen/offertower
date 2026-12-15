@@ -9,14 +9,14 @@ import { IN_US_SQL, JOB_COLS_J, type MatchJob } from "@/lib/match";
 
 // Before a profile exists there is nothing to match against, so /today shows the newest open jobs as they are and
 // says how to get jobs picked for you. On a new install these are the fictional sample jobs (shared/sample).
-export async function Preview({ locale, t }: { locale: Locale; t: (zh: string, en: string) => string }) {
+export async function Preview({ locale, t, auto = false }: { locale: Locale; t: (zh: string, en: string) => string; auto?: boolean }) {
   const rows = await q<MatchJob & { ats: string }>(
     `select ${JOB_COLS_J}, j.ats from jobs j where j.status = 'open' and ${IN_US_SQL}
       order by coalesce(j.posted, j.first_seen) desc, j.job_key limit 12`);
   const sample = rows.length > 0 && rows.every((j) => j.ats === "sample");
   return (
     <div>
-      {sample && <SampleBanner locale={locale} />}
+      {sample && <SampleBanner locale={locale} auto={auto} onboarded={false} />}
       <div className="mb-4 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-slate-800" data-preview-note>
         <p className="font-medium">
           {t("这些是最新的岗位，还没按你推荐。", "These are the newest jobs, not picked for you yet.")}

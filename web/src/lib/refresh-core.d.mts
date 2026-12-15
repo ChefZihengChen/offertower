@@ -22,3 +22,4 @@ export function refreshOnce(deps: {
 export function ageOf(updatedAt: number, now: number): { unit: "now" | "hours" | "days"; n: number };
 export function refreshNote(s: { running: boolean; lastSuccessAt: number | null; status: string | null }, now: number): RefreshNote | null;
 export function refreshText(note: RefreshNote | null, t: (zh: string, en: string) => string): string;
+export function sampleBannerText(s: { auto: boolean; status: string | null; onboarded: boolean }, t: (zh: string, en: string) => string): string;

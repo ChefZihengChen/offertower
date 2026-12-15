@@ -14,20 +14,24 @@ import {
 // hours old (or there never was one) it runs `python3 pipeline/run.py` and imports the file. Pages never wait for it.
 // OJ_AUTO_REFRESH=0 switches it off (tests, CI). The pipeline needs the internet but no AI and no key.
 const ROOT = path.resolve(process.cwd(), "..");
-const g = globalThis as unknown as { __refreshRunning?: boolean; __refreshChecked?: boolean; __refreshTimer?: NodeJS.Timeout };
+// __refreshChecking: a check is under way (deciding, or refreshing). __refreshRunning: the pipeline really was started; only
+// this one shows on the page as "updating". __refreshAgain: someone asked for a check while one was under way.
+const g = globalThis as unknown as {
+  __refreshRunning?: boolean; __refreshChecking?: boolean; __refreshAgain?: boolean; __refreshChecked?: boolean; __refreshTimer?: NodeJS.Timeout;
+};
 
 /** What the page and /api/refresh/status show. */
-export async function refreshView(): Promise<{ running: boolean; lastSuccessAt: number | null; status: string | null; now: number; note: RefreshNote | null }> {
+export async function refreshView(): Promise<{ running: boolean; auto: boolean; lastSuccessAt: number | null; status: string | null; now: number; note: RefreshNote | null }> {
   const s = await readState();
   const running = !!g.__refreshRunning;
   const now = Date.now();
-  return { running, lastSuccessAt: s.lastSuccessAt, status: s.status, now, note: refreshNote({ running, lastSuccessAt: s.lastSuccessAt, status: s.status }, now) };
+  return { running, auto: process.env.OJ_AUTO_REFRESH !== "0", lastSuccessAt: s.lastSuccessAt, status: s.status, now, note: refreshNote({ running, lastSuccessAt: s.lastSuccessAt, status: s.status }, now) };
 }
 
 async function check() {
   // Claim the slot before any await, so two checks can never both pass the "not running" test.
-  if (g.__refreshRunning) return;
-  g.__refreshRunning = true;
+  if (g.__refreshChecking) { g.__refreshAgain = true; return; }
+  g.__refreshChecking = true;
   try {
     const firstCheck = !g.__refreshChecked;
     g.__refreshChecked = true;
@@ -38,6 +42,7 @@ async function check() {
       status: s.status, lastStartedAt: s.lastStartedAt, firstCheck,
     });
     if (!d.go) return;
+    g.__refreshRunning = true;
     const r = await refreshOnce({
       now: Date.now, spawn, platform: process.platform, cwd: ROOT, env: process.env,
       state: { set: writeState },
@@ -52,7 +57,16 @@ async function check() {
     console.error("[open-jobhunt] job refresh check failed", e);
   } finally {
     g.__refreshRunning = false;
+    g.__refreshChecking = false;
+    if (g.__refreshAgain) { g.__refreshAgain = false; setTimeout(() => void check(), 1000).unref(); }
   }
+}
+
+/** Look soon (a couple of seconds from now, never blocking the caller): the profile was just completed, so the first
+ *  refresh should not wait for the next hourly look. */
+export function checkSoon() {
+  if (process.env.OJ_AUTO_REFRESH === "0") return;
+  setTimeout(() => void check(), 2_000).unref();
 }
 
 /** Start the hourly look. Called once from instrumentation.ts. */

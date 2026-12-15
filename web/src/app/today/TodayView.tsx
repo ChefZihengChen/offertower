@@ -28,8 +28,8 @@ const track = (body: unknown) => { void send("/api/events", body); };
 const matchedOf = (c: CardView) => ((c.score_parts as { matched_skills?: string[] } | null)?.matched_skills ?? []);
 const insufficientOf = (c: CardView) => !!(c.score_parts as { insufficient?: boolean } | null)?.insufficient;
 
-export function TodayView({ locale, initial, decided: decided0, initialView, local, fedToday, quota: quota0, waiting: waiting0 }: {
-  locale: Locale; initial: CardView[]; decided: CardView[]; initialView: View; local: boolean; fedToday: number; quota: Quota; waiting: number;
+export function TodayView({ locale, initial, decided: decided0, initialView, local, fedToday, quota: quota0, waiting: waiting0, refresh }: {
+  refresh?: { auto: boolean; status: string | null }; locale: Locale; initial: CardView[]; decided: CardView[]; initialView: View; local: boolean; fedToday: number; quota: Quota; waiting: number;
 }) {
   const t = tFor(locale);
   const router = useRouter();
@@ -186,7 +186,7 @@ export function TodayView({ locale, initial, decided: decided0, initialView, loc
       </div>
 
       <GoalNote locale={locale} quota={quota} className="mb-3" />
-      {hasSample && <SampleBanner locale={locale} />}
+      {hasSample && <SampleBanner locale={locale} auto={!!refresh?.auto} status={refresh?.status ?? null} />}
       {settling === 0 && waiting > 0 && <div className="mb-4"><TailorAll locale={locale} count={waiting} today /></div>}
       {dialog}
 
