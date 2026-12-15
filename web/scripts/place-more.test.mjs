@@ -22,11 +22,16 @@ const first = (s) => s.split(" · ")[0];
 test("a state the job is found by is shown, also beside countries and Remote", () => {
   const mixed = J("Florida; California; United States ; Mexico; Canada; New Jersey; Texas", { workplace: "remote" });
   assert.deepEqual(mixed.states.sort(), ["CA", "FL", "NJ", "TX"]);
-  assert.equal(placeText(mixed, "zh", { prefer: "NJ" }), "New Jersey · 远程 +5");
-  assert.equal(placeText(mixed, "en", { prefer: "TX" }), "Texas · Remote +5");
-  assert.equal(placeText(mixed, "en", { prefer: "NJ", full: true }), "New Jersey · Florida · California · Mexico · Canada · Texas · Remote");
-  assert.equal(placeText(mixed, "en", { prefer: "remote" }), "Remote · Florida +5");
-  assert.equal(placeText(mixed, "en", { full: true }), "Florida · California · Mexico · Canada · New Jersey · Texas · Remote");
+  assert.equal(placeText(mixed, "zh", { prefer: "NJ" }), "New Jersey · 远程 +6");
+  assert.equal(placeText(mixed, "en", { prefer: "TX" }), "Texas · Remote +6");
+  assert.equal(placeText(mixed, "en", { prefer: "NJ", full: true }), "New Jersey · Florida · California · United States · Mexico · Canada · Texas · Remote");
+  assert.equal(placeText(mixed, "en", { prefer: "remote" }), "Remote · Florida +6");
+  assert.equal(placeText(mixed, "en", { full: true }), "Florida · California · United States · Mexico · Canada · New Jersey · Texas · Remote");
+  // "United States" is dropped when everything else is in the US, kept beside foreign places, and shown before them when folded
+  assert.equal(placeText(J("United States; Texas; Ohio")), "Texas · Ohio");
+  assert.equal(placeText(J("United States; Mexico; Canada"), "zh"), "United States · Mexico +1");
+  assert.equal(placeText(J("Mexico; Canada; United States")), "United States · Mexico +1");
+  assert.equal(placeText(J("Mexico; Canada; United States", { workplace: "remote" }), "en", { full: true }), "Mexico · Canada · United States · Remote");
   // a country limit alone is still shown, the remote word is the one "Remote"
   assert.equal(placeText(J("Remote - Canada", { workplace: "remote" })), "Canada · Remote");
   assert.equal(placeText(J("Remote - Canada; Remote - Poland", { workplace: "remote" })), "Canada · Remote +1");
@@ -183,7 +188,7 @@ const FIXTURE = [
   ["Remote - Canada", [], "remote"], ["Remote - US", ["TX"], "remote"], ["Austin, TX | 30.26 | -97.74", [], null],
   ["Saint Helena, CA", [], null], ["Tampa Bay Area; Dover, DE 19901", [], null], ["Hybrid - Palo Alto Office", [], "hybrid"],
   ["Oakland, CA; Berkeley, CA; Seattle, WA", [], null], ["Tallinn; Riga; Vilnius", [], "remote"], ["New Jersey", ["NJ"], null],
-  ["Somewhere Plaza Annex", ["TX"], null],
+  ["Somewhere Plaza Annex", ["TX"], null], ["Atlanta; Georgia; Canada", [], null],
 ];
 test("fixture: whatever place finds a job it is the first place on the row; 'full' loses no segment; foreign lists are not US states", async () => {
   await rows("delete from jobs where job_key like 'f:%'");
@@ -237,7 +242,9 @@ test("fixture: whatever place finds a job it is the first place on the row; 'ful
   assert.equal(f2("San Francisco; Bangalore; Bucharest"), "San Francisco, CA · Bangalore · Bucharest");
   assert.equal(f2("New York; Buenos Aires; Argentina"), "New York, NY · Buenos Aires · Argentina");
   assert.equal(f2("Remote, near New York", { prefer: "NY" }), "New York, NY · Remote");
-  assert.equal(f2("United States; Mexico; Canada", { prefer: "remote" }), "Remote · Mexico · Canada");
+  assert.equal(f2("United States; Mexico; Canada", { prefer: "remote" }), "Remote · United States · Mexico · Canada");
+  assert.equal(f2("Atlanta; Georgia; Canada"), "Atlanta, GA · Georgia · Canada");
+  assert.ok((await search("GA")).includes(all.find((r) => r.board_location === "Atlanta; Georgia; Canada").job_key), "Atlanta's state is GA");
   assert.equal(f2("Naples, Italy; Miami, FL"), "Naples, Italy · Miami, FL");
   // pipeline-only state: nothing in the text names a place, the job is still found and shows its state
   assert.equal(f2("Somewhere Plaza Annex", { prefer: "TX" }), "Texas · Somewhere Plaza Annex");

@@ -165,7 +165,11 @@ export function placeItems(job) {
   const cityName = (c) => normKey(c.slice(0, -4));
   const city = (text) => ({ text, st: text.slice(-2), kind: "city" });
   for (const u of units) {
-    if (u.kind === "pair") {
+    if (u.kind === "noise") {
+      // "United States" stays in a list that has places nobody here knows (a country, a foreign city): without it
+      // "Mexico · Canada" would look like a posting that does not hire in the US
+      if (/^(united states( of america)?|usa?|u s( a)?|america)$/.test(normKey(u.text))) add({ text: "United States", st: null, kind: "us" });
+    } else if (u.kind === "pair") {
       const hit = stored.find((c) => c.endsWith(`, ${u.st}`) && (cityName(c) === normKey(u.city) || ALIAS.get(normKey(u.city)) === c));
       add(city(hit ?? `${u.city}, ${u.st}`));
     } else if (u.kind === "state") add({ text: stateName(u.code), st: u.code, kind: "state" });
@@ -182,6 +186,8 @@ export function placeItems(job) {
     }
   }
   for (const c of stored) add(city(c));   // a stored city the text does not show by name still counts
+  const us = items.findIndex((x) => x.kind === "us");
+  if (us >= 0 && !items.some((x) => x.kind === "raw")) items.splice(us, 1);   // everything else is in the US: it says so already
   return { items, noise: units.filter((u) => u.kind === "noise").map((u) => u.text) };
 }
 
@@ -222,6 +228,10 @@ export function placeText(job, locale = "en", opts = {}) {
     const pc = opts.preferCities;
     items.sort((a, b) => Number(pc.includes(b.text)) - Number(pc.includes(a.text)));   // stable: the rest keep their order
   }
+
+  // when places are folded away, "United States" is shown before the foreign ones
+  const usAt = items.findIndex((x) => x.kind === "us"), rawAt = items.findIndex((x) => x.kind === "raw");
+  if (!full && usAt > rawAt && rawAt >= 0) items.splice(rawAt, 0, ...items.splice(usAt, 1));
 
   if (items.length) {
     const showRemote = remote || workRemote;

@@ -159,8 +159,8 @@ test("placeText: remote, the searched place first, the full list, states named a
   assert.equal(placeText({ board_location: "California; Alaska; Texas", workplace: "remote" }, "zh", { prefer: "remote" }), "远程 · California +2");
   assert.equal(placeText({ board_location: "California; Alaska; Texas" }, "zh"), "California · Alaska +1");
   assert.equal(placeText({ board_location: "California; Alaska; Texas" }, "en", { prefer: "TX", full: true }), "Texas · California · Alaska");
-  assert.equal(placeText({ board_location: "United States; Mexico; Canada", workplace: "remote" }, "zh"), "Mexico · 远程 +1", "a country limit is not hidden, and the United States is left out beside it");
-  assert.equal(placeText({ board_location: "United States; Mexico; Canada", workplace: "remote" }, "zh", { full: true }), "Mexico · Canada · 远程");
+  assert.equal(placeText({ board_location: "United States; Mexico; Canada", workplace: "remote" }, "zh"), "United States · 远程 +2", "a country limit is not hidden, and the United States stays beside it");
+  assert.equal(placeText({ board_location: "United States; Mexico; Canada", workplace: "remote" }, "zh", { full: true }), "United States · Mexico · Canada · 远程");
   assert.equal(placeText({ board_location: "Remote - Canada", workplace: "remote" }), "Canada · Remote");
   assert.equal(placeText({ board_location: "Remote - EMEA", workplace: "remote" }), "EMEA · Remote");
   assert.equal(placeText({ board_location: "London", workplace: "remote" }), "London · Remote");

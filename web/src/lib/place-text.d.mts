@@ -7,7 +7,7 @@ export function cleanLocation(raw: unknown): string;
 export type PlaceTextOptions = { prefer?: string; preferCities?: string[]; full?: boolean };
 export type PlaceUnit = { kind: "pair" | "state" | "newyork" | "bay" | "noise" | "text"; text?: string; raw?: string; city?: string; st?: string; code?: string; alias?: string; noCity?: boolean; foreign?: boolean; remoteLeft?: boolean };
 export function splitUnits(raw: unknown, opts?: { foreignTail?: (w: string) => boolean }): PlaceUnit[];
-export type PlaceItem = { text: string; st: string | null; kind: "city" | "state" | "bay" | "raw" };
+export type PlaceItem = { text: string; st: string | null; kind: "city" | "state" | "bay" | "raw" | "us" };
 export function placeItems(job: { board_location?: string | null; cities?: string[] | null }): { items: PlaceItem[]; noise: string[] };
 export function normKey(s: unknown): string;
 export function stateCode(t: string): string | null;
