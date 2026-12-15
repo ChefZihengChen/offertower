@@ -1,23 +1,33 @@
-// The place box's suggestions (GET /api/places?q=): cities that have open jobs in the table (with how many), states and
-// "remote". Plain JavaScript over an injected `db` (query(sql, params) -> rows) so the tests run the same code.
-import { aliasCity, isBayArea, normKey, STATE_NAMES, stateName, ZH_CITIES } from "./place-core.mjs";
+// The place box's suggestions (GET /api/places?q=): cities that have open jobs in the table (with how many), states,
+// regions (the SF Bay Area) and "remote". Plain JavaScript over an injected `db` (query(sql, params) -> rows) so the tests
+// run the same code.
+import { aliasCity, normKey, ZH_CITIES } from "./place-core.mjs";
+import { regionTyped, regionWhere, regionLabel, regionZh } from "./place-region-core.mjs";
+import { STATE_NAMES, stateLabel, stateZh } from "./place-text.mjs";
 
 export const MAX_SUGGESTIONS = 8;
 const esc = (s) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 /**
- * Up to 8 { value, label, kind: "city" | "state" | "remote", count }. value is what /search?place= takes: "Chicago, IL",
- * "CA" or "remote". Order: an exact state code or name first; then cities whose name starts with what was typed,
- * then states, "remote", then cities with a word that starts with it; by number of jobs within each group.
+ * Up to 8 { value, label, kind: "city" | "state" | "region" | "remote", count, hint? }. value is what /search?place=
+ * takes: "Chicago, IL", "NJ", "bay-area" or "remote". States are written in English, "New Jersey (NJ)", in both
+ * languages; in the Chinese interface `hint` carries the Chinese name for a small grey note ("新泽西").
+ * Order: a short form's city ("la" is Los Angeles) and a region asked for by name first; an exact state next; then
+ * the cities of a typed state code, cities whose name starts with what was typed, a region beside the city it contains
+ * ("sf"), states, "remote", then cities with a word that starts with it; by number of jobs within each group.
  * An empty q gives the cities with the most jobs.
  */
 export async function placeSuggestions(db, qRaw, locale = "en") {
-  const q = String(qRaw ?? "").trim().slice(0, 60);
+  let q = String(qRaw ?? "").trim().slice(0, 60);
+  // "New Jersey (NJ)", as the box shows a picked state, is that state
+  const labelled = /^(.*?)\s*\(([A-Za-z]{2})\)$/.exec(q);
+  if (labelled && STATE_NAMES[labelled[2].toUpperCase()]) q = labelled[2].toUpperCase();
   const lq = q.toLowerCase();
   const nq = normKey(q);
+  const zh = locale === "zh";
   // short forms ("sf", "NYC", "la") are the city they stand for; a typed state code ("CA") also brings the cities of that state
   const alias = q ? aliasCity(q) : null;
-  const zhTargets = q ? [...new Set([...Object.entries(ZH_CITIES).filter(([zh]) => zh.startsWith(q)).map(([, v]) => v), ...(alias ? [alias] : [])])] : [];
+  const zhTargets = q ? [...new Set([...Object.entries(ZH_CITIES).filter(([name]) => name.startsWith(q)).map(([, v]) => v), ...(alias ? [alias] : [])])] : [];
   const typedState = /^[A-Za-z]{2}$/.test(q) && STATE_NAMES[q.toUpperCase()] ? q.toUpperCase() : "";
   const cityRows = await db.query(
     `select c as value, count(*)::int as count from public.jobs j, unnest(j.cities) c
@@ -35,9 +45,8 @@ export async function placeSuggestions(db, qRaw, locale = "en") {
     items.push({ value: v, label: v, kind: "city", count: Number(r.count), rank });
   }
   if (q) {
-    const bay = isBayArea(q);
-    const hit = Object.entries(STATE_NAMES).filter(([code, [en, zh]]) =>
-      code.toLowerCase() === lq || en.toLowerCase().startsWith(lq) || zh.startsWith(q) || (nq && normKey(en).startsWith(nq)) || (bay && code === "CA")).map(([c]) => c);
+    const hit = Object.entries(STATE_NAMES).filter(([code, [en, zhName]]) =>
+      code.toLowerCase() === lq || en.toLowerCase().startsWith(lq) || zhName.startsWith(q) || (nq && normKey(en).startsWith(nq))).map(([c]) => c);
     if (hit.length) {
       const counts = new Map((await db.query(
         `select s as code, count(*)::int as n from public.jobs j, unnest(j.states) s where j.status = 'open' and s = any($1::text[]) group by s`, [hit]))
@@ -45,15 +54,23 @@ export async function placeSuggestions(db, qRaw, locale = "en") {
       for (const code of hit) {
         const n = counts.get(code) ?? 0;
         if (!n) continue;
-        const exact = (bay && code === "CA") || code.toLowerCase() === lq || STATE_NAMES[code][0].toLowerCase() === lq || STATE_NAMES[code][1] === q;
-        items.push({ value: code, label: stateName(code, locale), kind: "state", count: n, rank: exact ? 0 : 2 });
+        const exact = code.toLowerCase() === lq || STATE_NAMES[code][0].toLowerCase() === lq || STATE_NAMES[code][1] === q;
+        items.push({ value: code, label: stateLabel(code), kind: "state", count: n, rank: exact ? 0 : 2, ...(zh ? { hint: stateZh(code) } : {}) });
       }
+    }
+    const reg = regionTyped(q);
+    if (reg) {
+      // the same condition the search uses (place-region-core.mjs), so the number here is the number of results there
+      const params = [];
+      const where = regionWhere(reg.id, "j", (v) => `$${params.push(v)}`);
+      const [{ n }] = await db.query(`select count(*)::int as n from public.jobs j where j.status = 'open' and ${where}`, params);
+      if (Number(n)) items.push({ value: reg.id, label: regionLabel(reg.id), kind: "region", count: Number(n), rank: reg.explicit ? -2 : 1.2, ...(zh ? { hint: regionZh(reg.id) } : {}) });
     }
     if ("remote".startsWith(lq) || "远程".startsWith(q)) {
       const [{ n }] = await db.query("select count(*)::int as n from public.jobs where status = 'open' and workplace = 'remote'");
-      if (Number(n)) items.push({ value: "remote", label: locale === "zh" ? "远程" : "Remote", kind: "remote", count: Number(n), rank: "remote" === lq || q === "远程" ? 0 : 2 });
+      if (Number(n)) items.push({ value: "remote", label: zh ? "远程" : "Remote", kind: "remote", count: Number(n), rank: "remote" === lq || q === "远程" ? 0 : 2 });
     }
   }
   items.sort((a, b) => a.rank - b.rank || b.count - a.count || a.label.localeCompare(b.label));
-  return items.slice(0, MAX_SUGGESTIONS).map(({ value, label, kind, count }) => ({ value, label, kind, count }));
+  return items.slice(0, MAX_SUGGESTIONS).map(({ value, label, kind, count, hint }) => ({ value, label, kind, count, ...(hint ? { hint } : {}) }));
 }

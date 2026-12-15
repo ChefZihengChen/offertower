@@ -159,10 +159,3 @@ export function placesForJob(boardLocation, states = []) {
 export function aliasCity(typed) {
   return ALIAS.get(normKey(typed)) ?? null;
 }
-
-/** "bay area", "sf bay area", "湾区" (what has been typed so far): the Bay Area, which is read as California. */
-export function isBayArea(typed) {
-  const k = normKey(typed);
-  if (String(typed).trim() === "湾区") return true;
-  return k.length >= 3 && ("bay area".startsWith(k) || "sf bay area".startsWith(k) || "san francisco bay area".startsWith(k));
-}

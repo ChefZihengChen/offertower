@@ -7,6 +7,7 @@ import {
 } from "./labels";
 import type { Seeker, Seeking } from "./labels";
 import type { Fact, Job, Profile } from "./types";
+import { isRegion, regionWhere } from "./place-region-core.mjs";
 import { majorMatch, searchPlan, skillsIn, wordsPattern } from "./vocab";
 import type { SearchGroup } from "./vocab";
 
@@ -315,6 +316,8 @@ export function searchQuery(o: { userId: string; kw: string; place: string; spon
   const add = (sql: string, v: unknown) => { const n = arg(v); where.push(sql.replaceAll("$?", n)); };
   for (const g of searchPlan(o.kw)) where.push(searchGroupSql(g, arg));
   if (o.place === "remote") where.push("j.workplace = 'remote'");
+  // a region ("bay-area"): the one condition the place box counts with (place-region-core.mjs)
+  else if (isRegion(o.place)) where.push(regionWhere(o.place, "j", arg));
   // "Chicago, IL": the job's cities hold exactly that text (a bound parameter, like every value here)
   else if (/^.{1,60}, [A-Z]{2}$/.test(o.place)) add("j.cities @> array[$?]::text[]", o.place);
   else if (o.place && o.place !== "anywhere") add("j.states && array[$?]::text[]", o.place);

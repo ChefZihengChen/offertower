@@ -5,5 +5,4 @@ export function normKey(s: unknown): string;
 export function cityKnown(value: string): boolean;
 export function parsePlaces(raw: unknown): Parsed;
 export function aliasCity(typed: unknown): string | null;
-export function isBayArea(typed: unknown): boolean;
 export function placesForJob(boardLocation: unknown, states?: string[] | null): { cities: string[]; states: string[] };

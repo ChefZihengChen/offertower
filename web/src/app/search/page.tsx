@@ -7,7 +7,8 @@ import { getT } from "@/lib/locale";
 import { daysAgo, EMPLOYMENT, FUNCTION, lab, pay, SENIORITY, SPONSOR, SPONSOR_ORDER } from "@/lib/labels";
 import type { Locale } from "@/lib/i18n";
 import { searchQuery, type MatchJob } from "@/lib/match";
-import { placeText, STATE_NAMES, stateName } from "@/lib/place";
+import { placeText, STATE_NAMES, stateFromText, stateLabel } from "@/lib/place";
+import { isRegion, regionCitiesFirst, regionFromText, regionLabel } from "@/lib/place-region-core.mjs";
 import { placeSuggestions } from "@/lib/place-search-core.mjs";
 import { quotaOf } from "@/lib/quota";
 import { Dots, Place } from "@/components/Place";
@@ -19,15 +20,18 @@ import { WantButton } from "./WantButton";
 // ("chicago", "加州", "Chic"). Typed text is read here: a state or "remote" by name, else the suggestion that is the
 // same place ("chicago" is "Chicago, IL"), else the first suggestion with a note saying so, else any place with a note.
 type Resolved = { value: string; label: string; note?: "guessed" | "unknown" };
+// States are written in English in both languages ("New Jersey (NJ)"), like the cities.
 const placeLabel = (value: string, locale: Locale) =>
-  value === "remote" ? (locale === "zh" ? "远程" : "Remote") : STATE_NAMES[value] ? stateName(value, locale) : value;
+  value === "remote" ? (locale === "zh" ? "远程" : "Remote") : isRegion(value) ? regionLabel(value) : STATE_NAMES[value] ? stateLabel(value) : value;
 async function resolvePlace(raw: string, locale: Locale): Promise<Resolved> {
   const text = raw.trim().slice(0, 60), lq = text.toLowerCase();
   if (!text || text === "anywhere") return { value: "", label: "" };
-  if (STATE_NAMES[text] || text === "remote" || /^.{1,60}, [A-Z]{2}$/.test(text)) return { value: text, label: placeLabel(text, locale) };
+  if (STATE_NAMES[text] || text === "remote" || isRegion(text) || /^.{1,60}, [A-Z]{2}$/.test(text)) return { value: text, label: placeLabel(text, locale) };
   if (lq === "remote" || text === "远程") return { value: "remote", label: placeLabel("remote", locale) };
-  const state = Object.entries(STATE_NAMES).find(([code, [en, zh]]) => code.toLowerCase() === lq || en.toLowerCase() === lq || zh === text);
-  if (state) return { value: state[0], label: placeLabel(state[0], locale) };
+  const region = regionFromText(text);
+  if (region) return { value: region, label: placeLabel(region, locale) };
+  const state = stateFromText(text);
+  if (state) return { value: state, label: placeLabel(state, locale) };
   let hits: { value: string; label: string }[] = [];
   try { hits = await placeSuggestions({ query: (s, p) => q(s, p) }, text, locale); } catch (e) { console.error("place suggestions failed", e); }
   const same = hits.find((h) => [h.value, h.label, h.value.split(",")[0]].some((x) => x.toLowerCase() === lq));
@@ -58,6 +62,8 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
   if (searched) {
     const { sql, params } = searchQuery({ userId: user.id, kw, place, sponsor, fn, level, page, size: PAGE });
     rows = await q(sql, params);
+    // a search of a region shows the job's cities inside the region first
+    if (isRegion(place)) rows = rows.map((j) => ({ ...j, cities: regionCitiesFirst(place, j.cities) }));
   }
   const more = rows.length > PAGE;
   const qs = (p: number) => new URLSearchParams({ q: kw, place, sponsor, fn, level, p: String(p) }).toString();

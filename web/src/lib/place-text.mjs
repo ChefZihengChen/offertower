@@ -16,8 +16,23 @@ export const STATE_NAMES = {
   WA: ["Washington", "华盛顿州"], WV: ["West Virginia", "西弗吉尼亚"], WI: ["Wisconsin", "威斯康星"], WY: ["Wyoming", "怀俄明"],
 };
 
-/** Name of a state in the user's language. */
-export const stateName = (code, locale) => (STATE_NAMES[code] ? STATE_NAMES[code][locale === "zh" ? 1 : 0] : code);
+/** Name of a state, in English in both languages (cities are English, so places read the same everywhere). The second
+ *  argument is kept so callers need no change; the Chinese name is stateZh(), for small grey notes only. */
+export const stateName = (code) => (STATE_NAMES[code] ? STATE_NAMES[code][0] : code);
+export const stateZh = (code) => (STATE_NAMES[code] ? STATE_NAMES[code][1] : "");
+/** How a state is written in the place box: "New Jersey (NJ)"; Washington, DC already has its code in it. */
+export const stateLabel = (code) => (code === "DC" ? "Washington, DC" : STATE_NAMES[code] ? `${STATE_NAMES[code][0]} (${code})` : code);
+/** The state a written place means, from its code ("nj"), English name, "New Jersey (NJ)" or Chinese name; else null. */
+export function stateFromText(text) {
+  const t = String(text ?? "").trim();
+  if (!t) return null;
+  const m = /^(.*?)\s*\(([A-Za-z]{2})\)$/.exec(t);
+  const code = m && STATE_NAMES[m[2].toUpperCase()] ? m[2].toUpperCase() : null;
+  if (code) return code;
+  const lq = t.toLowerCase();
+  const hit = Object.entries(STATE_NAMES).find(([c, [en, zh]]) => c.toLowerCase() === lq || en.toLowerCase() === lq || zh === t);
+  return hit ? hit[0] : lq === "district of columbia" ? "DC" : null;
+}
 
 /** Text of a location with the geo tail ("| 39.15 | -75.51") and zip codes taken out: what the user reads when nothing is recognized. */
 export function cleanLocation(raw) {
@@ -74,6 +89,7 @@ export function placeText(job, locale = "en", opts = {}) {
   if (abroad) return shown;
   if (workRemote || (remote && !/[a-z]/i.test(leftover))) return REMOTE;
   if (/^(united states( of america)?|usa?|u\.s\.a?\.?)$/i.test(shown)) return locale === "zh" ? "美国全境" : "United States";
+  if (/^((sf|san francisco) )?bay area$/i.test(shown)) return "SF Bay Area";
   if (shown) return shown;
   return (job?.states ?? []).map((s) => stateName(s, locale)).join(" / ");
 }

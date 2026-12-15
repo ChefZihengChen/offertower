@@ -1,22 +1,27 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
 import { tFor, type Locale } from "@/lib/i18n";
-import { STATE_NAMES, stateName } from "@/lib/place";
+import { STATE_NAMES, stateLabel, stateZh } from "@/lib/place";
 
 // The search page's place box (docs/specs/地点联想_设计.md): type a city, a state or "remote", in Chinese or English,
 // and pick from what the job pool has. The value sent is in a hidden input: the picked suggestion's value ("Chicago, IL",
 // "CA", "remote"), or the typed text when nothing was picked, which the page reads (search/page.tsx resolvePlace).
 // A combobox in the ARIA sense: arrows move, Enter picks, Escape closes then clears.
-type Item = { value: string; label: string; kind: "city" | "state" | "remote"; count?: number };
+// label: states are English in both languages ("New Jersey (NJ)"); hint: the Chinese name, a small grey note, Chinese interface only.
+type Item = { value: string; label: string; kind: "city" | "state" | "region" | "remote"; count?: number; hint?: string };
 
-// When /api/places cannot be reached: states and "remote" from the local list, without counts.
+// When /api/places cannot be reached: states, the Bay Area and "remote" from the local list, without counts.
 function offline(text: string, locale: Locale): Item[] {
-  const q = text.trim(), lq = q.toLowerCase();
+  const q = text.trim().replace(/\s*\(([A-Za-z]{2})\)$/, (m, c: string) => (STATE_NAMES[c.toUpperCase()] ? "" : m)), lq = q.toLowerCase();
+  const labelled = /\(([A-Za-z]{2})\)$/.exec(text.trim());
   if (!q) return [];
+  const zh = locale === "zh";
   const out: Item[] = Object.entries(STATE_NAMES)
-    .filter(([code, [en, zh]]) => code.toLowerCase() === lq || en.toLowerCase().startsWith(lq) || zh.startsWith(q))
-    .map(([code]) => ({ value: code, label: stateName(code, locale), kind: "state" as const }));
-  if ("remote".startsWith(lq) || "远程".startsWith(q)) out.push({ value: "remote", label: locale === "zh" ? "远程" : "Remote", kind: "remote" });
+    .filter(([code, [en, zhName]]) => code.toLowerCase() === lq || (labelled && code === labelled[1].toUpperCase() && en.toLowerCase() === lq) || en.toLowerCase().startsWith(lq) || zhName.startsWith(q))
+    .map(([code]) => ({ value: code, label: stateLabel(code), kind: "state" as const, ...(zh ? { hint: stateZh(code) } : {}) }));
+  if (/^(sf |san francisco )?bay( area)?$/i.test(q) || q.startsWith("湾") || q.startsWith("旧金山湾"))
+    out.unshift({ value: "bay-area", label: "SF Bay Area", kind: "region", ...(zh ? { hint: "旧金山湾区" } : {}) });
+  if ("remote".startsWith(lq) || "远程".startsWith(q)) out.push({ value: "remote", label: zh ? "远程" : "Remote", kind: "remote" });
   return out.slice(0, 8);
 }
 
@@ -114,7 +119,7 @@ export function PlaceBox({ name, value: initValue, label: initLabel, locale }: {
               <li key={`${it.kind}:${it.value}`} id={`${id}-o${i}`} role="option" aria-selected={i === active}
                 onMouseDown={(e) => e.preventDefault()} onClick={() => pick(it)} onMouseEnter={() => setActive(i)}
                 className={`flex min-h-11 cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm sm:min-h-9 ${i === active ? "bg-blue-50 text-blue-900" : "text-slate-800"}`}>
-                <span className="min-w-0 truncate">{it.label}{it.kind === "state" && locale === "zh" && <span className="ml-1 text-slate-400">{STATE_NAMES[it.value]?.[0]}</span>}</span>
+                <span className="min-w-0 truncate">{it.label}{it.hint && locale === "zh" && <span className="ml-1.5 text-xs text-slate-400">{it.hint}</span>}</span>
                 <span className="shrink-0 text-xs text-slate-500">{[kind(it), count(it)].filter(Boolean).join(" · ")}</span>
               </li>
             ))}

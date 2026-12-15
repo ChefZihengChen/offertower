@@ -89,3 +89,37 @@ const out = { source: SOURCE, note: "US Census Bureau, public domain. Cities wit
 const dest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "shared", "us-cities.json");
 fs.writeFileSync(dest, JSON.stringify(out) + "\n");
 console.log(`${cities.length} cities, ${fs.statSync(dest).size} bytes -> ${path.relative(process.cwd(), dest)}`);
+
+// ---------------------------------------------------------------- regions (shared/us-regions.json)
+// A region is a set of counties (state + county FIPS code); its cities are every place in those counties the Census lists
+// (SUMLEV 157 rows: the part of a place inside a county), with no population floor, so Brisbane and Los Altos Hills count.
+// The place box and the search read this file; to add a region, add an entry here.
+const REGIONS = {
+  "bay-area": {
+    label: "SF Bay Area", zh: "旧金山湾区", state: "CA", stateName: "California",
+    // the nine counties usually meant by "Bay Area" (California FIPS county codes)
+    counties: { Alameda: "001", "Contra Costa": "013", Marin: "041", Napa: "055", "San Francisco": "075", "San Mateo": "081", "Santa Clara": "085", Solano: "095", Sonoma: "097" },
+    // what a posting's own text may say instead of a city, and a word that rules it out ("Tampa Bay Area")
+    textMatch: "\\ybay area\\y", textNot: "tampa",
+    // what the user may type for it (prefixes of these count, from three letters on); the Chinese ones in `zhAliases`
+    aliases: ["bay area", "sf bay area", "san francisco bay area"], zhAliases: ["湾区", "旧金山湾区", "三藩市湾区"],
+  },
+};
+const regionOut = {};
+for (const [id, r] of Object.entries(REGIONS)) {
+  const codes = new Set(Object.values(r.counties));
+  const set = new Set();
+  for (const line of lines.slice(1)) {
+    if (!line.trim()) continue;
+    const f = line.split(",");
+    if (f[col("SUMLEV")] !== "157" || STATES[f[col("STNAME")]] !== r.state || !codes.has(f[col("COUNTY")])) continue;
+    const name = clean(f[col("NAME")]);
+    if (name && !/^Balance of /.test(name)) set.add(`${name}, ${r.state}`);
+  }
+  const { counties, ...rest } = r;
+  regionOut[id] = { ...rest, counties: Object.keys(counties), cities: [...set].sort() };
+  console.log(`${id}: ${regionOut[id].cities.length} cities in ${codes.size} counties`);
+}
+const rdest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "shared", "us-regions.json");
+fs.writeFileSync(rdest, JSON.stringify({ source: SOURCE, note: "US Census Bureau, public domain: places by county (SUMLEV 157). Built by tools/build-us-cities.mjs.", regions: regionOut }) + "\n");
+console.log(`${fs.statSync(rdest).size} bytes -> ${path.relative(process.cwd(), rdest)}`);
