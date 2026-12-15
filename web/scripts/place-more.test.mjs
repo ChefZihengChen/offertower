@@ -8,7 +8,8 @@ import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { backfillCities } from "../src/lib/cities-backfill.mjs";
-import { canonicalCity, parsePlaces, placesForJob } from "../src/lib/place-core.mjs";
+import { canonicalCity, cityKnown, parsePlaces, placesForJob } from "../src/lib/place-core.mjs";
+import { readPlaceText } from "../src/lib/place-input-core.mjs";
 import { REGIONS } from "../src/lib/place-region-core.mjs";
 import { placeSuggestions } from "../src/lib/place-search-core.mjs";
 import { BAY_MATCH, BAY_STRIP, bayText, normKey, placeText, stateFromText, stateName } from "../src/lib/place-text.mjs";
@@ -281,6 +282,45 @@ test("fixture: whatever place finds a job it is the first place on the row; 'ful
   // pipeline-only state: nothing in the text names a place, the job is still found and shows its state
   assert.equal(f2("Somewhere Plaza Annex", { prefer: "TX" }), "Texas · Somewhere Plaza Annex");
   await rows("delete from jobs where job_key like 'f:%'");
+});
+
+test("typed places: the first suggestion is the place Enter searches, in every way of writing it", async () => {
+  const mk = async (n, loc, extra = {}) => add({ ...job(700 + n, loc, extra), job_key: `t:${n}` });
+  await mk(1, "Chicago, IL"); await mk(2, "Austin, TX"); await mk(3, "New York, NY"); await mk(4, "Boston, MA; Cambridge, MA"); await mk(5, "Newark, NJ");
+  await mk(6, "San Francisco, CA"); await mk(7, "Los Angeles, CA"); await mk(8, "Washington, DC"); await mk(9, "Seattle, WA"); await mk(10, "Remote - US", { workplace: "remote", states: ["TX"] }); await mk(11, "Trenton, NJ");
+  await backfillCities(db);
+  await rows("delete from jobs where job_key = 't:5'");   // Newark is a city of the table, with no job now
+  const s = (q, l = "en") => placeSuggestions(db, q, l, { inUsSql: M.IN_US_SQL });
+  const cases = [
+    ["chicago, illinois", "Chicago, IL"], ["Chicago, IL", "Chicago, IL"], ["CHICAGO, il", "Chicago, IL"], ["chicago illinois", "Chicago, IL"], ["Chicago IL", "Chicago, IL"],
+    ["austin, texas", "Austin, TX"], ["Austin TX", "Austin, TX"], ["AUSTIN tx", "Austin, TX"], ["Austin (TX)", "Austin, TX"], ["Austin, Texas", "Austin, TX"],
+    ["New York, New York", "New York, NY"], ["new york, ny", "New York, NY"], ["NY, NY", "New York, NY"], ["boston ma", "Boston, MA"], ["Boston, Massachusetts", "Boston, MA"],
+    ["Boston (MA)", "Boston, MA"], ["sf", "San Francisco, CA"], ["la", "Los Angeles, CA"],
+    ["Illinois", "IL"], ["illinois", "IL"], ["IL", "IL"], ["Texas (TX)", "TX"], ["New Jersey (NJ)", "NJ"], ["nj", "NJ"], ["new york", "NY"], ["washington", "WA"], ["Washington, DC", "DC"], ["dc", "DC"],
+    ["remote", "remote"], ["Remote", "remote"], ["bay area", "bay-area"], ["SF Bay Area", "bay-area"],
+    ["德州", "TX"], ["伊利诺伊", "IL"], ["远程", "remote"], ["湾区", "bay-area"],
+  ];
+  for (const [typed, want] of cases) {
+    const read = readPlaceText(typed);
+    assert.equal(read.value, want, `Enter: ${typed}`);
+    const first = (await s(typed, /[一-鿿]/.test(typed) ? "zh" : "en"))[0];
+    assert.ok(first, `a suggestion for ${typed}`);
+    assert.equal(first.value, want, `first suggestion: ${typed}`);
+  }
+  // the first suggestion for text nobody reads is what Enter searches too (the page takes hits[0])
+  assert.equal(readPlaceText("chic").kind, "none");
+  assert.equal((await s("chic"))[0].value, "Chicago, IL");
+  // "new york" and "washington" stay states; a spaced pair needs the table to have that city in that state
+  assert.equal(readPlaceText("new york").kind, "state");
+  assert.equal(readPlaceText("washington").value, "WA");
+  assert.equal(readPlaceText("seattle texas").kind, "none", "Seattle is not a city of Texas in the table");
+  // a legal city with no job gives no suggestion (the page says so), and it is a known city, not a spelling mistake
+  assert.equal(readPlaceText("Newark (NJ)").value, "Newark, NJ");
+  assert.equal(readPlaceText("newark nj").value, "Newark, NJ");
+  assert.ok(cityKnown("Newark, NJ"));
+  assert.ok(!(await s("Newark, NJ")).some((x) => x.value === "Newark, NJ"));
+  assert.equal(cityKnown(readPlaceText("Chcago, IL").value), false);
+  await rows("delete from jobs where job_key like 't:%'");
 });
 
 test("start-up backfill: a foreign list loses the pipeline's state, and a second run changes nothing", async () => {

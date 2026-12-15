@@ -86,7 +86,7 @@ export function PlaceBox({ name, value: initValue, label: initLabel, locale }: {
   const empty = !text.trim();
 
   return (
-    <div className="relative w-full sm:w-44">
+    <div className="relative w-full sm:w-56">
       <input type="hidden" name={name} value={value} />
       <input
         ref={input}

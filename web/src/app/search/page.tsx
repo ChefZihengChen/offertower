@@ -7,9 +7,10 @@ import { getT } from "@/lib/locale";
 import { daysAgo, EMPLOYMENT, FUNCTION, lab, pay, SENIORITY, SPONSOR, SPONSOR_ORDER } from "@/lib/labels";
 import type { Locale } from "@/lib/i18n";
 import { IN_US_SQL, searchQuery, type MatchJob } from "@/lib/match";
-import { canonicalCity, cityKnown } from "@/lib/place-core.mjs";
-import { placeText, STATE_NAMES, stateFromText, stateLabel } from "@/lib/place";
-import { isRegion, REGIONS, regionCitiesFirst, regionFromText, regionLabel } from "@/lib/place-region-core.mjs";
+import { cityKnown } from "@/lib/place-core.mjs";
+import { readPlaceText } from "@/lib/place-input-core.mjs";
+import { placeText, STATE_NAMES, stateLabel } from "@/lib/place";
+import { isRegion, REGIONS, regionCitiesFirst, regionLabel } from "@/lib/place-region-core.mjs";
 import { placeSuggestions } from "@/lib/place-search-core.mjs";
 import { quotaOf } from "@/lib/quota";
 import { Dots, Place } from "@/components/Place";
@@ -20,33 +21,32 @@ import { WantButton } from "./WantButton";
 // The place box sends a suggestion's value ("CA", "remote", "Chicago, IL") or, when nothing was picked, what was typed
 // ("chicago", "加州", "Chic"). Typed text is read here: a state or "remote" by name, else the suggestion that is the
 // same place ("chicago" is "Chicago, IL"), else the first suggestion with a note saying so, else any place with a note.
-type Resolved = { value: string; label: string; note?: "guessed" | "unknown" | "nocity"; state?: string };
+type Resolved = { value: string; label: string; note?: "guessed" | "unknown" | "nocity" | "nojobs"; state?: string };
 // States are written in English in both languages ("New Jersey (NJ)"), like the cities.
 const placeLabel = (value: string, locale: Locale) =>
   value === "remote" ? (locale === "zh" ? "远程" : "Remote") : isRegion(value) ? regionLabel(value) : STATE_NAMES[value] ? stateLabel(value) : value;
 async function resolvePlace(raw: string, locale: Locale): Promise<Resolved> {
-  const text = raw.trim().slice(0, 60), lq = text.toLowerCase();
-  if (!text || text === "anywhere") return { value: "", label: "" };
-  if (STATE_NAMES[text] || text === "remote" || isRegion(text)) return { value: text, label: placeLabel(text, locale) };
-  if (lq === "remote" || text === "远程") return { value: "remote", label: placeLabel("remote", locale) };
-  const region = regionFromText(text);
-  if (region) return { value: region, label: placeLabel(region, locale) };
-  const state = stateFromText(text);
-  if (state) return { value: state, label: placeLabel(state, locale) };
-  // "Chicago, IL" in any capitals, or "Newark (NJ)": a city and its state, written the way the jobs have it
-  const cityState = /^(.{1,50}?)\s*(?:,\s*|\()([A-Za-z .]{2,20})\)?$/.exec(text);
-  const inState = cityState ? stateFromText(cityState[2]) : null;
-  if (cityState && inState) {
-    const v = canonicalCity(cityState[1], inState);
-    // a city neither the table nor any job knows ("Chcago, IL") says so, with the way out to the whole state
-    const known = cityKnown(v) || (await q("select 1 from jobs where cities @> array[$1]::text[] limit 1", [v])).length > 0;
-    return known ? { value: v, label: v } : { value: v, label: v, note: "nocity", state: inState };
+  const text = raw.trim().slice(0, 60);
+  // the one reading of typed text, shared with the place box's suggestions (lib/place-input-core.mjs)
+  const read = readPlaceText(text);
+  if (read.kind === "any") return { value: "", label: "" };
+  if (read.kind === "city" && !read.alias) {
+    const v = read.value;
+    // a city with no open job: say so, with the way out to the whole state. A city that has jobs at some level is just
+    // searched (a level or sponsor filter that leaves nothing is the filters' doing, not a missing city).
+    const has = (await q(`select 1 from jobs j where j.status = 'open' and ${IN_US_SQL} and j.cities @> array[$1]::text[] limit 1`, [v])).length > 0;
+    if (has) return { value: v, label: v };
+    return { value: v, label: v, note: cityKnown(v) ? "nojobs" : "nocity", state: v.slice(-2) };
   }
+  if (read.kind === "city") return { value: read.value, label: read.value, note: "guessed" };   // a short form: "sf"
+  if (read.kind !== "none") return { value: read.value, label: placeLabel(read.value, locale) };
   let hits: { value: string; label: string }[] = [];
   try { hits = await placeSuggestions({ query: (s, p) => q(s, p) }, text, locale, { inUsSql: IN_US_SQL }); } catch (e) { console.error("place suggestions failed", e); }
-  const same = hits.find((h) => [h.value, h.label, h.value.split(",")[0]].some((x) => x.toLowerCase() === lq));
-  if (same) return { value: same.value, label: placeLabel(same.value, locale) };
-  if (hits[0]) return { value: hits[0].value, label: placeLabel(hits[0].value, locale), note: "guessed" };
+  // the first suggestion is what the box shows first, so it is what Enter searches
+  if (hits[0]) {
+    const same = [hits[0].value, hits[0].label, hits[0].value.split(",")[0]].some((x) => x.toLowerCase() === text.toLowerCase());
+    return { value: hits[0].value, label: placeLabel(hits[0].value, locale), ...(same ? {} : { note: "guessed" as const }) };
+  }
   return { value: "", label: text, note: "unknown" };
 }
 
@@ -105,9 +105,9 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
       {where.note === "guessed" && (
         <p className="mt-3 text-sm text-slate-600" role="status" data-place-note>{t(`按「${where.label}」搜的。`, `Searched ${where.label}.`)}</p>
       )}
-      {where.note === "nocity" && where.state && (
+      {(where.note === "nocity" || where.note === "nojobs") && where.state && (
         <p className="mt-3 text-sm text-amber-800" role="status" data-place-note>
-          {t(`没有「${where.label}」这个城市的岗位，检查一下拼写。`, `No jobs in “${where.label}”: check the spelling.`)}{" "}
+          {where.note === "nojobs" ? t(`${where.label} 现在没有岗位。`, `No jobs in ${where.label} right now.`) : t(`没有「${where.label}」这个城市的岗位，检查一下拼写。`, `No jobs in “${where.label}”: check the spelling.`)}{" "}
           <Link className="underline" href={`/search?${new URLSearchParams({ q: kw, place: where.state, sponsor, fn, level }).toString()}`}>{t(`搜整个 ${stateLabel(where.state)}`, `Search all of ${stateLabel(where.state)}`)}</Link>
         </p>
       )}
