@@ -1,0 +1,10 @@
+export type Parsed = { cities: string[]; states: string[]; remote: boolean };
+export const STATE_NAMES: Record<string, [string, string]>;
+export const ZH_CITIES: Record<string, string>;
+export function stateName(code: string, locale?: string): string;
+export function normKey(s: unknown): string;
+export function cityKnown(value: string): boolean;
+export function cleanLocation(raw: unknown): string;
+export function parsePlaces(raw: unknown): Parsed;
+export function placesForJob(boardLocation: unknown, states?: string[] | null): { cities: string[]; states: string[] };
+export function placeText(job: { board_location?: string | null; cities?: string[] | null; states?: string[] | null }, locale?: string): string;

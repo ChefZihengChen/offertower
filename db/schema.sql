@@ -112,6 +112,9 @@ create index if not exists jobs_function  on public.jobs(function) where status 
 create index if not exists jobs_sponsor   on public.jobs(sponsor_status) where status = 'open';
 create index if not exists jobs_employer  on public.jobs(employer_id);
 create index if not exists jobs_states    on public.jobs using gin (states);
+-- the cities read from board_location ("Chicago, IL"), filled by the app (web/src/lib/place-core.mjs)
+alter table public.jobs add column if not exists cities text[] not null default '{}';
+create index if not exists jobs_cities    on public.jobs using gin (cities);
 create index if not exists jobs_title_trgm on public.jobs using gin (title gin_trgm_ops);
 create index if not exists jobs_company_trgm on public.jobs using gin (company gin_trgm_ops);
 

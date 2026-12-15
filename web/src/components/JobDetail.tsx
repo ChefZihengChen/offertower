@@ -4,7 +4,8 @@ import { cleanCompany, payFields, payIn, payLine, type CustomPay } from "@/app/a
 import { SampleTag } from "@/components/TailorAll";
 import type { Locale } from "@/lib/i18n";
 import { pick, tFor } from "@/lib/i18n";
-import { daysAgo, DEGREE, EMPLOYMENT, FUNCTION, lab, OPT_TAG, optWelcome, pay, PLACES, SENIORITY, SPONSOR, TONE_CLASS, WORKPLACE } from "@/lib/labels";
+import { daysAgo, DEGREE, EMPLOYMENT, FUNCTION, lab, OPT_TAG, optWelcome, pay, SENIORITY, SPONSOR, TONE_CLASS, WORKPLACE } from "@/lib/labels";
+import { placeText } from "@/lib/place";
 import type { CustomJob, Job, SponsorDetail } from "@/lib/types";
 
 export function SponsorBadge({ status, locale }: { status: string | null | undefined; locale: Locale }) {
@@ -68,8 +69,7 @@ const Chips = ({ items, hi }: { items: string[]; hi?: string[] }) => (
 );
 
 function place(job: Job, locale: Locale) {
-  const states = (job.states ?? []).map((s) => (PLACES[s] ? PLACES[s][locale] : s));
-  return job.board_location || states.join(" / ");
+  return placeText(job, locale);
 }
 
 export function JobDetail({ job, custom, score, reason, matched, locale, compact, insufficient }: {
