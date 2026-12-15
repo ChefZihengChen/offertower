@@ -8,6 +8,8 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import * as X from "../src/app/track/track-text.ts";
 
 const zh = (z) => z;
@@ -54,12 +56,37 @@ test("the record says who made each change; an email change shows its date, subj
   const lines = X.recordLines(zh, h, { applied_at: "2026-12-13 03:30:00+00" }, "America/Chicago", "2026-12-20");
   assert.deepEqual(lines.map((l) => l.text), ["12/12 投了（你在「这几个投了吗」里答的）", "12/14 改成测评（你改的）", "12/16 改成面试（你的 AI 读邮件建议，你确认的）"]);
   assert.equal(lines[1].undone, true);
+  // "Undo" on the record sits on the newest change still standing (what POST undo takes back), never on the applied line
+  assert.deepEqual(lines.map((l) => l.undo), [false, false, true]);
+  // a change the user told their AI in the chat is recorded at once, and is the one to undo when it is the newest
+  const chat = X.recordLines(zh, [...h.slice(0, 3), { ...h[1], id: 5, from_stage: "interview", to_stage: "offer", source: "ai_chat", undone: false, created_at: "2026-12-18 20:00:00+00" }],
+    { applied_at: "2026-12-13 03:30:00+00" }, "America/Chicago", "2026-12-20");
+  assert.equal(chat.at(-1).text, "12/18 改成 offer（你在对话里告诉 AI 的）", "a space before a Latin stage name");
+  assert.deepEqual(chat.map((l) => l.undo), [false, false, false, true]);
   assert.equal(lines[2].evidence, "依据：12/16 的邮件「Interview invitation」 · “They invite you to a phone interview.”");
   assert.equal(X.evidenceText(en, { email_date: "2026-12-16", email_subject: null, summary: null }, "2026-12-20"), "From an email of 12/16");
   // old data with no record still shows the day it was applied
   assert.deepEqual(X.recordLines(en, [], { applied_at: "2026-12-01 12:00:00+00" }, "UTC", "2026-12-20").map((l) => l.text), ["12/01 applied"]);
   assert.equal(X.dayOf("2026-12-13 03:30:00.123456+00", "Asia/Shanghai"), "2026-12-13");
   assert.equal(X.dayOf("not a time", "UTC"), "not a time");
+});
+
+test("a stage name after Chinese words gets a space only when it is a Latin word", () => {
+  assert.equal(`改成${X.stageAfter(zh, "offer")}`, "改成 offer");
+  assert.equal(`改成${X.stageAfter(zh, "interview")}`, "改成面试");
+  assert.equal(X.stageAfter(en, "offer"), "Offer");
+  // no Chinese line glues a stage name straight onto Chinese words
+  const src = ["Proposals.tsx", "TrackList.tsx"].map((f) => fs.readFileSync(path.join(import.meta.dirname, "../src/app/track", f), "utf8")).join("\n");
+  assert.doesNotMatch(src, /t\(`[^`]*[\u4e00-\u9fff]\$\{(to|stageName\([^)]*\))\}/);
+});
+
+test("the dropdown and the date box name the job for a screen reader", () => {
+  const src = fs.readFileSync(path.join(import.meta.dirname, "../src/app/track/TrackList.tsx"), "utf8");
+  assert.match(src, /data-stage-select aria-label=\{t\(`状态：\$\{jobName\(t, i\)\}`/);
+  assert.match(src, /label=\{`\$\{dateLabel\(t, i\.stage\)\}\$\{t\("：", ": "\)\}\$\{jobName\(t, i\)\}`\}/);
+  assert.match(src, /type="date"[^>]*aria-label=\{label\}/);
+  // the date box is not remade on every save (that drops the keyboard focus while typing)
+  assert.match(src, /key=\{`due:\$\{i\.stage\}`\}/);
 });
 
 test("the page words never ask for a key and never name the code", () => {
@@ -90,14 +117,19 @@ test("the pages show the applied jobs, the stage, the way to /track, in both lan
   t.after(() => { for (const d of [DATA, WORK]) fs.rmSync(d, { recursive: true, force: true }); });
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
-  const server = spawn(process.execPath, [path.join(WEB, "node_modules", "next", "dist", "bin", "next"), "dev", "-H", "127.0.0.1", "--port", String(port)], {
-    cwd: WEB, env: { ...process.env, OJ_DATA_DIR: DATA, OJ_NEXT_DIST: ".next-test-track-ui", PORT: String(port) }, stdio: "ignore",
-  });
-  t.after(() => server.kill("SIGTERM"));
-  for (let i = 0; i < 150; i++) {
-    if (await fetch(`${base}/privacy`).then((r) => r.ok, () => false)) break;
-    await sleep(1000);
-  }
+  let server = null;
+  const start = async () => {
+    server = spawn(process.execPath, [path.join(WEB, "node_modules", "next", "dist", "bin", "next"), "dev", "-H", "127.0.0.1", "--port", String(port)], {
+      cwd: WEB, env: { ...process.env, OJ_DATA_DIR: DATA, OJ_NEXT_DIST: ".next-test-track-ui", PORT: String(port) }, stdio: "ignore",
+    });
+    for (let i = 0; i < 150; i++) {
+      if (await fetch(`${base}/privacy`).then((r) => r.ok, () => false)) break;
+      await sleep(1000);
+    }
+  };
+  const stop = () => new Promise((ok) => { if (!server || server.exitCode !== null) return ok(); server.once("exit", ok); server.kill("SIGTERM"); });
+  t.after(() => server?.kill("SIGTERM"));
+  await start();
   const oj = (...args) => {
     const r = spawnSync(process.execPath, [OJ, ...args, "--json"], { env: { ...process.env, OJ_DATA_DIR: DATA, OJ_URL: base }, encoding: "utf8", timeout: 160_000 });
     return JSON.parse(r.stdout);
@@ -110,6 +142,24 @@ test("the pages show the applied jobs, the stage, the way to /track, in both lan
   // nothing applied yet: the page says how jobs get here
   assert.match(await html("/track", "zh"), /还没有投过的岗位/);
   assert.match(await html("/track", "en"), /Nothing applied yet/);
+
+  // "did you apply?" asks about a job whose apply page was opened before today: one wanted job, its click moved to
+  // yesterday in this test's own database (server stopped meanwhile). The box is on all three pages.
+  const asked = oj("jobs", "add", draft("c.json", { company: "Brightwater Labs", title: "Junior Data Analyst", jd_text: JD("Brightwater Labs", "Junior Data Analyst") })).card;
+  await stop();
+  {
+    const pg = await PGlite.create(path.join(DATA, "pg"), { extensions: { pg_trgm } });
+    await pg.query("update cards set decision = 'want', apply_clicked = now() - interval '1 day' where id = $1", [asked]);
+    await pg.close();
+  }
+  await start();
+  for (const p of ["/today", "/apply", "/track"]) {
+    assert.match(await html(p, "zh"), /data-daily-ask[^>]*>[\s\S]*这个你投了吗？[\s\S]*Brightwater Labs/, `the daily question on ${p}`);
+    assert.match(await html(p, "en"), /Did you apply to this one\?/, `the daily question on ${p} (en)`);
+  }
+  // "Didn't apply": the row stays with its undo; taking it back asks again
+  assert.equal((await post("/api/track/ask", { action: "answer", card: asked, applied: false })).status, 200);
+  assert.equal((await post("/api/track/ask", { action: "undo_no", card: asked })).status, 200);
 
   const a = oj("jobs", "add", draft("a.json", { company: "Quillstone Software", title: "Product Analyst", jd_text: JD("Quillstone Software", "Product Analyst") })).card;
   const b = oj("jobs", "add", draft("b.json", { company: "Harborpoint Health", title: "Operations Analyst", jd_text: JD("Harborpoint Health", "Operations Analyst") })).card;

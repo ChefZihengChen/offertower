@@ -1,14 +1,14 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { tFor, type Locale } from "@/lib/i18n";
 import { send } from "@/lib/labels";
 import type { Proposal } from "@/lib/track-core";
-import { dateLabel, evidenceText, hasDate, shortDate, stageName, without } from "./track-text";
+import { dateLabel, evidenceText, hasDate, shortDate, stageAfter, stageName, without } from "./track-text";
 
 // "待你确认" (docs/specs/投递跟进_设计.md section 5): what the user's own AI read in their email and handed in. Nothing changes
 // until the user presses "Yes"; "No" changes nothing. Each says what it rests on (DEC-007: the email's date, its subject,
-// the AI's one sentence), so the user can find the email and look. An answer can be taken back for a few seconds.
+// the AI's one sentence), so the user can find the email and look. An answer can be taken back until the user answers the next one.
 
 type Answered = { p: Proposal; yes: boolean };
 
@@ -19,8 +19,6 @@ export function Proposals({ locale, proposals, today }: { locale: Locale; propos
   const [busy, setBusy] = useState<number | null>(null);
   const [err, setErr] = useState<Record<number, string>>({});
   const [pick, setPick] = useState<Record<number, number>>({});
-  const timers = useRef<number[]>([]);
-  useEffect(() => () => timers.current.forEach((h) => window.clearTimeout(h)), []);
 
   // the ones the data still has, plus the ones just answered (they stay a moment with their undo)
   const all = [...proposals.filter((p) => !answered[p.id]), ...Object.values(answered).map((a) => a.p)].sort((a, b) => a.id - b.id);
@@ -38,8 +36,8 @@ export function Proposals({ locale, proposals, today }: { locale: Locale; propos
     const r = await send(`/api/track/updates/${p.id}`, yes ? { action: "confirm", ...(p.card ? {} : { card: pick[p.id] }) } : { action: "dismiss" });
     setBusy(null);
     if (!r.ok) { setErr((e) => ({ ...e, [p.id]: failText(r.code) })); return; }
-    setAnswered((a) => ({ ...a, [p.id]: { p, yes } }));
-    timers.current.push(window.setTimeout(() => setAnswered((o) => without(o, p.id)), 8000));
+    // the answer and its undo stay until the user answers the next one (or leaves the page), not a few seconds
+    setAnswered({ [p.id]: { p, yes } });
     router.refresh();
   }
   async function undo(p: Proposal) {
@@ -53,17 +51,18 @@ export function Proposals({ locale, proposals, today }: { locale: Locale; propos
 
   return (
     <section id="confirm" data-proposals className="mt-5 scroll-mt-20 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-slate-800">
-      <h2 className="font-semibold">{t(`待你确认（${waiting}）`, `To confirm (${waiting})`)}</h2>
+      <h2 className="font-semibold">{waiting > 0 ? t(`待你确认（${waiting}）`, `To confirm (${waiting})`) : t("都确认完了", "All answered")}</h2>
       <p className="mt-0.5 text-slate-700">{t("你的 AI 读了你的邮件，觉得下面这些岗位有新进展。你点「对」才会改，点「不对」什么都不改。",
         "Your AI read your email and thinks these jobs have news. Nothing changes until you press \"Yes\".")}</p>
       <ul className="mt-3 space-y-2">
         {all.map((p) => {
           const to = stageName(t, p.to_stage);
+          const toZh = stageAfter(t, p.to_stage);   // "改成 offer": a space before a Latin word
           const a = answered[p.id];
           if (a)
             return (
               <li key={p.id} role="status" className="rounded-md border border-slate-200 bg-white px-3 py-2 text-slate-700">
-                {a.yes ? t(`已改成${to}`, `Changed to ${to}`) : t("已忽略", "Ignored")} · <button type="button" disabled={busy !== null} onClick={() => undo(p)} className="underline disabled:opacity-40">{t("撤销", "Undo")}</button>
+                {a.yes ? t(`已改成${toZh}`, `Changed to ${to}`) : t("已忽略", "Ignored")} · <button type="button" disabled={busy !== null} onClick={() => undo(p)} className="underline disabled:opacity-40">{t("撤销", "Undo")}</button>
                 {err[p.id] && <span className="ml-2 text-rose-700">{err[p.id]}</span>}
               </li>
             );
@@ -80,8 +79,8 @@ export function Proposals({ locale, proposals, today }: { locale: Locale; propos
                 <>
                   <p className="font-medium">{t("不确定是哪个岗位", "Not sure which job")}</p>
                   <p className="mt-0.5">{companies.length === 1
-                    ? t(`${p.candidates[0].company} 发来的邮件：改成${to}`, `Email from ${p.candidates[0].company}: change to ${to}`)
-                    : t(`一封邮件：改成${to}`, `An email: change to ${to}`)}</p>
+                    ? t(`${p.candidates[0].company} 发来的邮件：改成${toZh}`, `Email from ${p.candidates[0].company}: change to ${to}`)
+                    : t(`一封邮件：改成${toZh}`, `An email: change to ${to}`)}</p>
                 </>
               )}
               <p className="mt-1 break-words text-slate-600">
@@ -112,7 +111,7 @@ export function Proposals({ locale, proposals, today }: { locale: Locale; propos
               )}
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <button type="button" disabled={busy !== null || needPick} onClick={() => answer(p, true)}
-                  className="rounded-md bg-blue-700 px-3 py-1.5 text-white hover:bg-blue-800 disabled:opacity-40">{busy === p.id ? "…" : t(`对，改成${to}`, `Yes, change to ${to}`)}</button>
+                  className="rounded-md bg-blue-700 px-3 py-1.5 text-white hover:bg-blue-800 disabled:opacity-40">{busy === p.id ? "…" : t(`对，改成${toZh}`, `Yes, change to ${to}`)}</button>
                 <button type="button" disabled={busy !== null} onClick={() => answer(p, false)}
                   className="rounded-md border border-slate-300 bg-white px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40">{t("不对", "No")}</button>
                 {needPick && <span className="text-xs text-slate-500">{t("先选是哪个岗位", "Pick the job first")}</span>}

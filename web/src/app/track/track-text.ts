@@ -16,6 +16,8 @@ export const STAGE: Record<Stage, L & { hint: L; tone: string }> = {
   dropped: { zh: "不跟了", en: "Dropped", hint: { zh: "你撤回了，或者等太久不想等了", en: "You withdrew, or stopped waiting" }, tone: "bg-slate-100 text-slate-500" },
 };
 export const stageName = (t: T, s: Stage) => t(STAGE[s].zh, STAGE[s].en);
+/** A stage name to put right after Chinese words: "改成面试", but "改成 offer" (a space before a Latin word). */
+export const stageAfter = (t: T, s: Stage) => t(/^[A-Za-z]/.test(STAGE[s].zh) ? ` ${STAGE[s].zh}` : STAGE[s].zh, STAGE[s].en);
 /** The stages still going on; "rejected" and "dropped" are over. */
 export const isActive = (s: Stage) => s !== "rejected" && s !== "dropped";
 /** The stages with a date of their own (a test's deadline, the interview day, the day to answer an offer). */
@@ -103,7 +105,8 @@ function byWhom(t: T, s: Source, first: boolean): string {
   }
 }
 
-export type RecordLine = { id: number | string; text: string; evidence: string | null; undone: boolean };
+/** undo: this is the change "Undo" on the record takes back (the newest stage change still standing). */
+export type RecordLine = { id: number | string; text: string; evidence: string | null; undone: boolean; undo: boolean };
 
 /** The record under an opened row: the day it was applied, then every change the user made or confirmed. The applied line
  *  carries the day of applying (for an answer to the daily question: the day the apply page was opened), the others the
@@ -113,16 +116,18 @@ export function recordLines(t: T, history: HistoryLine[], item: { applied_at: st
   const out: RecordLine[] = [];
   const kept = history.filter((h) => h.status === "confirmed");
   const first = kept.find((h) => !h.from_stage);
-  out.push({ id: first?.id ?? "applied", text: `${applied} ${t("投了", "applied")}${first ? t(`（${byWhom(t, first.source, true)}）`, ` (${byWhom(t, first.source, true)})`) : ""}`, evidence: null, undone: false });
+  out.push({ id: first?.id ?? "applied", text: `${applied} ${t("投了", "applied")}${first ? t(`（${byWhom(t, first.source, true)}）`, ` (${byWhom(t, first.source, true)})`) : ""}`, evidence: null, undone: false, undo: false });
+  // the same change the page's "undo" takes back (the newest one still standing)
+  const last = kept.filter((h) => h.from_stage && !h.undone).reduce<number | null>((m, h) => (m === null || h.id > m ? h.id : m), null);
   for (const h of kept) {
     if (!h.from_stage) continue;
     const day = shortDate(dayOf(h.created_at, tz), today);
-    const to = stageName(t, h.to_stage);
     out.push({
       id: h.id,
-      text: t(`${day} 改成${to}（${byWhom(t, h.source, false)}）`, `${day} changed to ${to} (${byWhom(t, h.source, false)})`),
+      text: t(`${day} 改成${stageAfter(t, h.to_stage)}（${byWhom(t, h.source, false)}）`, `${day} changed to ${stageName(t, h.to_stage)} (${byWhom(t, h.source, false)})`),
       evidence: h.source === "ai_email" ? evidenceText(t, h, today) : null,
       undone: h.undone,
+      undo: h.id === last,
     });
   }
   return out;

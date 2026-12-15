@@ -69,17 +69,9 @@ export function DailyAsk({ locale, ask: fromServer }: { locale: Locale; ask: Ask
     if (ok) setGone(true);
   }
 
-  if (done)
-    return (
-      <p data-daily-ask="done" role="status" className="mb-4 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-        {yes > 0
-          ? <Link href="/track" className="underline">{t(`好了，${yes} 个记进了投递跟进 →`, `Done. ${yes} added to Applications →`)}</Link>
-          : t("好了，都还在「要投的」里。", "Done. They're all still in To apply.")}
-      </p>
-    );
-
+  // every answer stays in its row with "Undo" (a "no" fades); the box is not folded away under the user's pointer
   return (
-    <section data-daily-ask className="mb-4 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800" aria-labelledby="daily-ask-title">
+    <section data-daily-ask={done ? "done" : ""} className="mb-4 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800" aria-labelledby="daily-ask-title">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <h2 id="daily-ask-title" className="font-semibold">
@@ -95,12 +87,12 @@ export function DailyAsk({ locale, ask: fromServer }: { locale: Locale; ask: Ask
           const s = said[c.id];
           const on = shortDate(c.clicked_on, ask.day);
           return (
-            <li key={c.id} className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 ${s === "no" ? "text-slate-500" : ""}`}>
+            <li key={c.id} data-ask-row={c.id} data-said={s ?? ""} className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 ${s === "no" ? "bg-slate-50 text-slate-400" : ""}`}>
               <span className="min-w-0 flex-1 basis-56 break-words"><b className="font-medium">{c.company}</b> · {c.title}</span>
               {s === "yes" ? (
-                <span className="text-emerald-800">{t(`记为 ${on} 投的`, `Marked applied on ${on}`)} · <button type="button" disabled={busy !== null} onClick={() => undo(c)} className="underline disabled:opacity-40">{t("撤销", "Undo")}</button></span>
+                <span role="status" className="text-emerald-800">{t(`记为 ${on} 投的`, `Marked applied on ${on}`)} · <button type="button" disabled={busy !== null} onClick={() => undo(c)} className="underline disabled:opacity-40">{t("撤销", "Undo")}</button></span>
               ) : s === "no" ? (
-                <span>{t("好，没投。还在「要投的」里。", "OK, not applied. It stays in To apply.")} <button type="button" disabled={busy !== null} onClick={() => undo(c)} className="underline disabled:opacity-40">{t("撤销", "Undo")}</button></span>
+                <span role="status" className="text-slate-500">{t("好，没投。还在「要投的」里。", "OK, not applied. It stays in To apply.")} · <button type="button" disabled={busy !== null} onClick={() => undo(c)} className="text-slate-700 underline disabled:opacity-40">{t("撤销", "Undo")}</button></span>
               ) : (
                 <span className="ml-auto flex items-center gap-2">
                   <span className="text-xs text-slate-500">{t(`${on} 点开`, `Opened ${on}`)}</span>
@@ -114,11 +106,19 @@ export function DailyAsk({ locale, ask: fromServer }: { locale: Locale; ask: Ask
           );
         })}
       </ul>
+      {done ? (
+        <p role="status" className="mt-3 text-emerald-900">
+          {yes > 0
+            ? <Link href="/track" className="underline">{t(`好了，${yes} 个记进了投递跟进 →`, `Done. ${yes} added to Applications →`)}</Link>
+            : t("好了，都还在「要投的」里。", "Done. They're all still in To apply.")}
+        </p>
+      ) : (
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1">
         <button type="button" disabled={busy !== null} onClick={none} className="rounded-md border border-slate-300 bg-white px-3 py-1 hover:bg-slate-100 disabled:opacity-40">{busy === "all" ? "…" : t("都没投", "None of them")}</button>
         <span className="text-slate-600">{t("投了的会记进「投递跟进」。", "The ones you applied to go to Applications.")}</span>
         {ask.more > 0 && <Link href="/apply" className="text-slate-600 underline">{t(`还有 ${ask.more} 个，在「要投的」里看`, `${ask.more} more in To apply`)}</Link>}
       </div>
+      )}
       {err && <p className="mt-2 text-rose-700" role="alert">{err}</p>}
     </section>
   );

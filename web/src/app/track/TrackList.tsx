@@ -19,6 +19,8 @@ type Toast = { text: string; undo?: () => void };
 /** A stage the user just picked, shown until the page's data has caught up (base: the stage the data had then). */
 type Picked = { stage: Stage; base: Stage };
 
+/** "Company · Job title", for the labels a screen reader reads (a job added by hand may have no company). */
+const jobName = (t: T, i: { company: string; title: string }) => [i.company || t("没写公司", "no company"), i.title].filter(Boolean).join(" · ");
 const netText = (t: T) => t("网络不通，请检查网络后再试一次。", "No connection. Check your network and try again.");
 
 export function TrackList({ locale, items, counts, today, tz }: { locale: Locale; items: TrackItem[]; counts: Counts; today: string; tz: string }) {
@@ -42,7 +44,8 @@ export function TrackList({ locale, items, counts, today, tz }: { locale: Locale
   function say(x: Toast | null) {
     window.clearTimeout(toastTimer.current);
     setToast(x);
-    if (x) toastTimer.current = window.setTimeout(() => setToast(null), 6000);
+    // long enough to read and reach "Undo" (a new note replaces it sooner)
+    if (x) toastTimer.current = window.setTimeout(() => setToast(null), x.undo ? 12000 : 8000);
   }
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
   // /track#job-12 (the link on a job's own page): show that job whatever its stage, opened
@@ -70,12 +73,16 @@ export function TrackList({ locale, items, counts, today, tz }: { locale: Locale
     window.setTimeout(() => document.getElementById(`job-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
   }
 
-  async function undo(id: number) {
+  /** Take back the job's newest change (the toast's "Undo", or "Undo" on that line of the record). False when refused. */
+  async function undo(id: number, fromEmail = false): Promise<boolean> {
     const r = await send(`/api/track/cards/${id}`, { action: "undo" });
     setPicked((o) => without(o, id));
-    if (r.ok) say({ text: t("已撤销。", "Undone.") });
-    else say({ text: r.code === "network" ? netText(t) : t("撤销不了：这之后又改过。", "Can't undo: it changed again since.") });
+    if (r.ok) say({ text: fromEmail ? t("已撤销。这条建议回到了上面的「待你确认」。", "Undone. The suggestion is back in To confirm above.") : t("已撤销。", "Undone.") });
+    else say({ text: r.code === "network" ? netText(t)
+      : r.code === "moved_on" ? t("撤销不了：这之后状态又改过了。要改回去，直接在状态下拉里选。", "Can't undo: the status changed again since. Pick the one you want in the status menu.")
+      : t("没有能撤销的改动了。", "Nothing left to undo.") });
     router.refresh();
+    return r.ok;
   }
 
   /** The dropdown. False when it was not saved (the row then says so, and the dropdown goes back). */
@@ -94,11 +101,19 @@ export function TrackList({ locale, items, counts, today, tz }: { locale: Locale
     return true;
   }
 
-  async function unapply(i: TrackItem) {
+  /** "I didn't apply" (after the row's own confirm). Its undo marks the job applied again, from today, at "Applied". */
+  async function unapply(i: TrackItem): Promise<boolean> {
     const r = await send(`/api/track/cards/${i.id}`, { action: "unapply" });
-    if (!r.ok) { say({ text: r.code === "network" ? netText(t) : t("没存上，请再试一次。", "Not saved. Please try again.") }); return; }
+    if (!r.ok) { say({ text: r.code === "network" ? netText(t) : t("没存上，请再试一次。", "Not saved. Please try again.") }); return false; }
     toggle(i.id, false);
-    say({ text: t("已放回「要投的」。", "Moved back to To apply.") });
+    say({ text: t(`已把「${i.company}」放回「要投的」。`, `${i.company} is back in To apply.`), undo: () => reapply(i) });
+    router.refresh();
+    return true;
+  }
+  async function reapply(i: TrackItem) {
+    const r = await send(`/api/cards/${i.id}`, { action: "applied" });
+    say({ text: r.ok ? t("又记成已投了（日期记为今天）。", "Marked applied again (dated today).")
+      : r.code === "network" ? netText(t) : t("没存上，请再试一次。", "Not saved. Please try again.") });
     router.refresh();
   }
 
@@ -110,8 +125,9 @@ export function TrackList({ locale, items, counts, today, tz }: { locale: Locale
           <ul className="mt-2 space-y-1">
             {remind.map((i) => (
               <li key={i.id}>
-                <button type="button" onClick={() => jumpTo(i.id)} className="text-left hover:underline">
-                  · <b className="font-medium">{i.company}</b> · {i.title}{t("：", ": ")}{reminderText(t, i, today)}
+                <button type="button" onClick={() => jumpTo(i.id)} className="text-left hover:underline"
+                  aria-label={`${jobName(t, i)}${t("：", ": ")}${reminderText(t, i, today)}`}>
+                  <span aria-hidden>· </span><b className="font-medium">{i.company || t("（没写公司）", "(no company)")}</b> · {i.title}{t("：", ": ")}{reminderText(t, i, today)}
                 </button>
               </li>
             ))}
@@ -146,7 +162,7 @@ export function TrackList({ locale, items, counts, today, tz }: { locale: Locale
           {shown.map((i) => (
             <Row key={i.id} locale={locale} item={i} today={today} tz={tz} open={open.has(i.id)} onToggle={() => toggle(i.id)}
               focusDate={focusDate === i.id} onFocused={() => setFocusDate(null)}
-              onStage={(to) => changeStage(i, to)} onUnapply={() => unapply(i)}
+              onStage={(to) => changeStage(i, to)} onUnapply={() => unapply(i)} onUndo={(fromEmail) => undo(i.id, fromEmail)}
               onCompany={() => { setSearch(i.company); setFilter("all"); }} />
           ))}
         </ul>
@@ -164,9 +180,9 @@ export function TrackList({ locale, items, counts, today, tz }: { locale: Locale
   );
 }
 
-function Row({ locale, item: i, today, tz, open, onToggle, focusDate, onFocused, onStage, onUnapply, onCompany }: {
+function Row({ locale, item: i, today, tz, open, onToggle, focusDate, onFocused, onStage, onUnapply, onUndo, onCompany }: {
   locale: Locale; item: TrackItem; today: string; tz: string; open: boolean; onToggle: () => void; focusDate: boolean; onFocused: () => void;
-  onStage: (to: Stage) => Promise<boolean>; onUnapply: () => void; onCompany: () => void;
+  onStage: (to: Stage) => Promise<boolean>; onUnapply: () => Promise<boolean>; onUndo: (fromEmail: boolean) => Promise<boolean>; onCompany: () => void;
 }) {
   const t = tFor(locale);
   const router = useRouter();
@@ -210,8 +226,7 @@ function Row({ locale, item: i, today, tz, open, onToggle, focusDate, onFocused,
             </a>
           )}
           <label className="flex items-center gap-1.5">
-            <span className="sr-only">{t("状态", "Status")}</span>
-            <select value={i.stage} disabled={busy} data-stage-select
+            <select value={i.stage} disabled={busy} data-stage-select aria-label={t(`状态：${jobName(t, i)}`, `Status: ${jobName(t, i)}`)}
               onChange={async (e) => { setBusy(true); setErr(""); const ok = await onStage(e.target.value as Stage); setBusy(false); if (!ok) setErr(t("没存上，请再试一次。", "Not saved. Please try again.")); }}
               title={STAGE[i.stage].hint[locale]}
               className={`rounded-md border border-slate-300 py-1 pl-2 pr-7 text-sm disabled:opacity-60 ${STAGE[i.stage].tone}`}>
@@ -239,23 +254,27 @@ function Row({ locale, item: i, today, tz, open, onToggle, focusDate, onFocused,
         </div>
       )}
       {err && <p className="px-4 pb-2 text-sm text-rose-700" role="alert">{err}</p>}
-      {open && <Details locale={locale} item={i} today={today} tz={tz} focusDate={focusDate} onFocused={onFocused} onUnapply={onUnapply} />}
+      {open && <Details locale={locale} item={i} today={today} tz={tz} focusDate={focusDate} onFocused={onFocused} onUnapply={onUnapply} onUndo={onUndo} />}
     </li>
   );
 }
 
 /** The opened row: the date of the stage, the next step, the notes (each saved when the user leaves the box), the record. */
-function Details({ locale, item: i, today, tz, focusDate, onFocused, onUnapply }: {
-  locale: Locale; item: TrackItem; today: string; tz: string; focusDate: boolean; onFocused: () => void; onUnapply: () => void;
+function Details({ locale, item: i, today, tz, focusDate, onFocused, onUnapply, onUndo }: {
+  locale: Locale; item: TrackItem; today: string; tz: string; focusDate: boolean; onFocused: () => void;
+  onUnapply: () => Promise<boolean>; onUndo: (fromEmail: boolean) => Promise<boolean>;
 }) {
   const t = tFor(locale);
   const [history, setHistory] = useState<HistoryLine[] | null>(null);
+  const [asking, setAsking] = useState(false);   // "I didn't apply" waits for a second press
+  const [busy, setBusy] = useState(false);
+  const [reload, setReload] = useState(0);
   const dateRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     let live = true;
     fetch(`/api/track/cards/${i.id}`).then((r) => (r.ok ? r.json() : null)).then((b) => { if (live && b?.history) setHistory(b.history); }).catch(() => {});
     return () => { live = false; };
-  }, [i.id, i.stage, i.due_on]);
+  }, [i.id, i.stage, i.due_on, reload]);
   useEffect(() => {
     if (focusDate && dateRef.current) { dateRef.current.focus(); onFocused(); }
   }, [focusDate, onFocused]);
@@ -268,7 +287,8 @@ function Details({ locale, item: i, today, tz, focusDate, onFocused, onUnapply }
           <>
             <label htmlFor={`due-${i.id}`} className="text-slate-600">{dateLabel(t, i.stage)}</label>
             <span className="flex items-center gap-2">
-              <SavedField key={`due:${i.due_on}`} locale={locale} id={i.id} field="due_on" value={i.due_on ?? ""} kind="date" inputRef={dateRef} />
+              <SavedField key={`due:${i.stage}`} locale={locale} id={i.id} field="due_on" value={i.due_on ?? ""} kind="date" inputRef={dateRef}
+                label={`${dateLabel(t, i.stage)}${t("：", ": ")}${jobName(t, i)}`} />
               <span className="text-xs text-slate-500">{t("可以不填", "Optional")}</span>
             </span>
           </>
@@ -283,9 +303,15 @@ function Details({ locale, item: i, today, tz, focusDate, onFocused, onUnapply }
         {lines ? (
           <ul className="mt-1 space-y-1 text-slate-700">
             {lines.map((l) => (
-              <li key={l.id} className={l.undone ? "text-slate-400 line-through" : ""}>
-                {l.text}
-                {l.evidence && <span className="block break-words pl-4 text-xs text-slate-500">{l.evidence}</span>}
+              <li key={l.id} data-record-line={l.id}>
+                <span className={l.undone ? "text-slate-400 line-through" : ""}>{l.text}</span>
+                {l.undo && (
+                  <button type="button" disabled={busy} data-record-undo
+                    onClick={async () => { setBusy(true); await onUndo(history?.find((h) => h.id === l.id)?.source === "ai_email"); setBusy(false); setReload((n) => n + 1); }}
+                    aria-label={t(`撤销这次改动：${l.text}`, `Undo this change: ${l.text}`)}
+                    className="ml-2 text-blue-700 underline disabled:opacity-40">{t("撤销", "Undo")}</button>
+                )}
+                {l.evidence && <span className={`block break-words pl-4 text-xs text-slate-500 ${l.undone ? "line-through" : ""}`}>{l.evidence}</span>}
               </li>
             ))}
           </ul>
@@ -293,22 +319,45 @@ function Details({ locale, item: i, today, tz, focusDate, onFocused, onUnapply }
       </div>
       <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1">
         <Link href={`/apply/${i.id}`} className="text-blue-700 underline">{t("看当时投的简历和答案 →", "See the resume and answers you sent →")}</Link>
-        <button type="button" onClick={onUnapply} className="text-slate-500 underline">{t("其实没投，撤回", "I didn't apply, undo")}</button>
+        {!asking && <button type="button" onClick={() => setAsking(true)} className="text-slate-500 underline">{t("其实没投，撤回", "I didn't apply, undo")}</button>}
       </div>
+      {asking && (
+        <div role="group" aria-label={t("确认撤回", "Confirm")} className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-950" data-unapply-confirm>
+          <p>{t("放回「要投的」？它会从投递跟进里拿掉，现在的状态、日期和提醒都会清空。",
+            "Move it back to To apply? It leaves Applications, and its status, date and reminders are cleared.")}</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" disabled={busy} onClick={async () => { setBusy(true); const ok = await onUnapply(); setBusy(false); if (ok) setAsking(false); }}
+              className="rounded-md bg-slate-900 px-3 py-1 text-white hover:bg-slate-700 disabled:opacity-40">{t("放回「要投的」", "Move back")}</button>
+            <button type="button" disabled={busy} onClick={() => setAsking(false)}
+              className="rounded-md border border-slate-300 bg-white px-3 py-1 hover:bg-slate-100 disabled:opacity-40">{t("算了，我投了", "Keep it, I applied")}</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
 /** One box of the opened row, saved when the user leaves it; says "Saved" or what went wrong next to it. */
-function SavedField({ locale, id, field, value, kind = "text", placeholder, inputRef }: {
+function SavedField({ locale, id, field, value, kind = "text", placeholder, inputRef, label }: {
   locale: Locale; id: number; field: "note" | "next_step" | "due_on"; value: string; kind?: "text" | "area" | "date"; placeholder?: string;
-  inputRef?: React.Ref<HTMLInputElement>;
+  inputRef?: React.RefObject<HTMLInputElement | null>; label?: string;
 }) {
   const t = tFor(locale);
   const router = useRouter();
   const last = useRef(value);
+  const wait = useRef<number | undefined>(undefined);
   const [state, setState] = useState<"" | "saving" | "saved" | "failed" | "net">("");
+  // The date box is not remade when its saved value changes (that would drop the keyboard focus mid-typing): a change
+  // from elsewhere (an undo, "clear the date") is put in while the user is not in the box.
+  useEffect(() => {
+    const el = document.getElementById(`${field}-${id}`);
+    if (kind !== "date" || !(el instanceof HTMLInputElement) || value === last.current || document.activeElement === el) return;
+    el.value = value;
+    last.current = value;
+  }, [kind, value, field, id]);
+  useEffect(() => () => window.clearTimeout(wait.current), []);
   async function save(v: string) {
+    window.clearTimeout(wait.current);
     if (v.trim() === last.current.trim()) return;
     setState("saving");
     const r = await send(`/api/track/cards/${id}`, { action: "edit", [field]: v });
@@ -327,7 +376,11 @@ function SavedField({ locale, id, field, value, kind = "text", placeholder, inpu
       {kind === "area" ? (
         <textarea id={`${field}-${id}`} defaultValue={value} placeholder={placeholder} rows={2} maxLength={2000} onBlur={(e) => save(e.target.value)} className={cls} />
       ) : kind === "date" ? (
-        <input ref={inputRef} id={`${field}-${id}`} type="date" defaultValue={value} onBlur={(e) => save(e.target.value)} onChange={(e) => { if (/^20\d{2}-\d{2}-\d{2}$/.test(e.target.value)) void save(e.target.value); }} className={`${cls} sm:w-44`} />
+        // typed with the keyboard or picked: saved a moment after a whole date is in, on Enter, or on leaving the box
+        <input ref={inputRef} id={`${field}-${id}`} type="date" defaultValue={value} aria-label={label} onBlur={(e) => save(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") void save(e.currentTarget.value); }}
+          onChange={(e) => { const v = e.target.value; window.clearTimeout(wait.current); if (/^20\d{2}-\d{2}-\d{2}$/.test(v)) wait.current = window.setTimeout(() => void save(v), 1200); }}
+          className={`${cls} sm:w-44`} />
       ) : (
         <input id={`${field}-${id}`} defaultValue={value} placeholder={placeholder} maxLength={500} onBlur={(e) => save(e.target.value)} className={cls} />
       )}

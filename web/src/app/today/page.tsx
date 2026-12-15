@@ -17,10 +17,14 @@ export default async function Today({ searchParams }: PageProps<"/today">) {
   const user = await requireUser();
   const { locale, t } = await getT();
   const p = await getProfile(user.id);
+  // "did you apply to these?": asked here first, the page a returning user opens (docs/specs/投递跟进_设计.md section 4),
+  // also before a profile exists (jobs added by link can be opened and wanted without one)
+  const ask = await clockOf(user.id).then((c) => track.askToday(user.id, c)).catch(() => null);
   if (!p?.onboarded_at) {
     return (
       <div className="mx-auto max-w-5xl px-4 py-5">
         <h1 className="mb-4 text-xl font-semibold">{t("今天的岗位", "Today's jobs")}</h1>
+        <DailyAsk locale={locale} ask={ask} />
         <Preview locale={locale} t={t} />
       </div>
     );
@@ -38,8 +42,6 @@ export default async function Today({ searchParams }: PageProps<"/today">) {
   const quota = await quotaOf(user.id);
   const waiting = waitingCount(await toApply(user.id));
   const device = await deviceOf();
-  // "did you apply to these?": asked here first, the page a returning user opens (docs/specs/投递跟进_设计.md section 4)
-  const ask = await clockOf(user.id).then((c) => track.askToday(user.id, c)).catch(() => null);
   const from = (await searchParams).from;
   await logEvent(user.id, from === "email" ? "open_email" : "open_today", { data: { pending: pending.length } });
 
