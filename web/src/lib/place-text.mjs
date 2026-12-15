@@ -49,13 +49,19 @@ export function placeText(job, locale = "en", opts = {}) {
         : /^[A-Z]{2}$/.test(prefer) ? items.findIndex((x) => x.st === prefer) : -1;
       if (i > 0) items.unshift(...items.splice(i, 1));
     }
-    const head = opts?.full ? items : items.slice(0, 2);
-    const rest = opts?.full ? 0 : Math.max(0, items.length - 2);
-    const parts = prefer === "remote" && (remote || job?.workplace === "remote") ? [REMOTE, ...head.map((x) => x.text)] : [...head.map((x) => x.text), ...(remote ? [REMOTE] : [])];
+    // two places are visible, and "Remote" is one of them when the posting says remote; "+N" counts only the folded places
+    const showRemote = remote || (prefer === "remote" && job?.workplace === "remote");
+    const room = opts?.full ? items.length : showRemote ? 1 : 2;
+    const head = items.slice(0, room).map((x) => x.text);
+    const rest = items.length - head.length;
+    const parts = showRemote ? (prefer === "remote" ? [REMOTE, ...head] : [...head, REMOTE]) : head;
     return parts.join(" · ") + (rest ? ` +${rest}` : "");
   }
   const shown = cleanLocation(raw);
-  if (remote && !/[a-z]/i.test(shown.replace(/remote|united states|usa?\b|anywhere|worldwide|hybrid|work from home/gi, ""))) return locale === "zh" ? "远程" : "Remote";
+  // a remote job with no city is "Remote", whatever way the board writes it ("Nationwide Remote", "Allwyn US- Remote")
+  const leftover = shown.replace(/remote|united states|\busa?\b|u\.s\.a?\.?|anywhere|nationwide|worldwide|hybrid|work from home|[-–—,;()\s]/gi, "");
+  if ((remote && (job?.workplace === "remote" || !/[a-z]/i.test(leftover))) || (job?.workplace === "remote" && !shown)) return REMOTE;
+  if (/^(united states( of america)?|usa?|u\.s\.a?\.?)$/i.test(shown)) return locale === "zh" ? "美国全境" : "United States";
   if (shown) return shown;
   return (job?.states ?? []).map((s) => stateName(s, locale)).join(" / ");
 }

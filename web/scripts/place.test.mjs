@@ -142,14 +142,22 @@ test("placeText: one city, many cities, states, stored cities", () => {
 test("placeText: remote, the searched place first, the full list, states named alone", () => {
   const J = (raw, extra = {}) => { const p = parsePlaces(raw); return { board_location: raw, cities: p.cities, states: p.states, ...extra }; };
   const many = J("Denver, CO; San Francisco, CA; Austin, TX; Remote");
-  assert.equal(placeText(many), "Denver, CO · San Francisco, CA · Remote +1", "Remote is shown beside the first two cities");
-  assert.equal(placeText(many, "zh"), "Denver, CO · San Francisco, CA · 远程 +1");
+  assert.equal(placeText(many), "Denver, CO · Remote +2", "two are visible, Remote is one; +N counts only the folded places");
+  assert.equal(placeText(many, "zh"), "Denver, CO · 远程 +2");
   assert.equal(placeText(many, "en", { full: true }), "Denver, CO · San Francisco, CA · Austin, TX · Remote");
-  assert.equal(placeText(many, "en", { prefer: "Austin, TX" }), "Austin, TX · Denver, CO · Remote +1");
-  assert.equal(placeText(many, "en", { prefer: "CA" }), "San Francisco, CA · Denver, CO · Remote +1");
+  assert.equal(placeText(many, "en", { prefer: "Austin, TX" }), "Austin, TX · Remote +2");
+  assert.equal(placeText(many, "en", { prefer: "CA" }), "San Francisco, CA · Remote +2");
   assert.equal(placeText(many, "en", { prefer: "TX", full: true }), "Austin, TX · Denver, CO · San Francisco, CA · Remote");
-  assert.equal(placeText(many, "en", { prefer: "remote" }), "Remote · Denver, CO · San Francisco, CA +1");
-  assert.equal(placeText(many, "en", { prefer: "Boston, MA" }), "Denver, CO · San Francisco, CA · Remote +1", "a place the job does not have changes nothing");
+  assert.equal(placeText(many, "en", { prefer: "remote" }), "Remote · Denver, CO +2");
+  assert.equal(placeText(many, "en", { prefer: "Boston, MA" }), "Denver, CO · Remote +2", "a place the job does not have changes nothing");
+  assert.equal(placeText(J("Chicago, IL; Minnesota; Remote"), "zh"), "Chicago, IL · 远程 +1");
+  for (const r of ["Nationwide Remote", "Remote - United States", "Remote"]) assert.equal(placeText({ board_location: r }), "Remote", r);
+  assert.equal(placeText({ board_location: "Allwyn US- Remote", workplace: "remote" }), "Remote");
+  assert.equal(placeText({ board_location: "Allwyn US- Remote", workplace: "onsite" }), "Allwyn US- Remote", "a place name that is not remote stays when the job is not remote");
+  assert.equal(placeText({ board_location: "", workplace: "remote" }, "zh"), "远程");
+  assert.equal(placeText({ board_location: "United States" }), "United States");
+  assert.equal(placeText({ board_location: "United States" }, "zh"), "美国全境");
+  assert.equal(placeText({ board_location: "Campus Drive" }), "Campus Drive");
   assert.equal(placeText(J("Denver, CO; San Francisco, CA; Austin, TX")), "Denver, CO · San Francisco, CA +1", "the order of the posting");
   assert.equal(placeText(J("Seattle, WA; California")), "Seattle, WA · California", "a state named alone is an item");
   assert.equal(placeText(J("Seattle, WA; California"), "zh"), "Seattle, WA · 加州");
