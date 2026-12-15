@@ -11,7 +11,7 @@ import { backfillCities } from "../src/lib/cities-backfill.mjs";
 import { canonicalCity, parsePlaces, placesForJob } from "../src/lib/place-core.mjs";
 import { REGIONS } from "../src/lib/place-region-core.mjs";
 import { placeSuggestions } from "../src/lib/place-search-core.mjs";
-import { BAY_MATCH, BAY_STRIP, bayText, normKey, placeText, splitUnits, stateFromText, stateName } from "../src/lib/place-text.mjs";
+import { BAY_MATCH, BAY_STRIP, bayText, normKey, placeText, stateFromText, stateName } from "../src/lib/place-text.mjs";
 import { streamJsonl } from "../src/lib/jobs-import-core.mjs";
 import { loadMatch } from "./match-load.mjs";
 
@@ -189,6 +189,12 @@ const FIXTURE = [
   ["Saint Helena, CA", [], null], ["Tampa Bay Area; Dover, DE 19901", [], null], ["Hybrid - Palo Alto Office", [], "hybrid"],
   ["Oakland, CA; Berkeley, CA; Seattle, WA", [], null], ["Tallinn; Riga; Vilnius", [], "remote"], ["New Jersey", ["NJ"], null],
   ["Somewhere Plaza Annex", ["TX"], null], ["Atlanta; Georgia; Canada", [], null],
+  ["Remote (United States | Canada)", [], "remote"], ["Remote, Türkiye", [], "remote"], ["Remote CAN; Remote US", ["TX"], "remote"], ["Remote (Canada)", ["WA"], "remote"],
+  ["Remote (EMEA)", [], "remote"], ["Remote (UK only)", [], "remote"], ["Canada Remote", [], "remote"], ["Remote UK", [], "remote"], ["Remote, Canada", [], "remote"],
+  ["Bay Area (Palo Alto)", [], null], ["New England", ["MA"], null], ["Columbus; Toronto", ["OH"], null], ["Georgia; Ontario, CA", ["GA"], null],
+  ["Georgia; New Mexico", [], null], ["Florida; Georgia; Canada", [], null],
+  ["San Francisco Office - Floor 3", [], null], ["Seattle HQ - Building 5", [], null], ["Chicago Office - Engineering", [], null], ["Austin Campus: North", [], null],
+  ["Binti HQ - San Francisco, CA", [], null, ["binti"]], ["Allwyn US- Remote", [], "remote", ["allwyn"]],
 ];
 test("fixture: whatever place finds a job it is the first place on the row; 'full' loses no segment; foreign lists are not US states", async () => {
   await rows("delete from jobs where job_key like 'f:%'");
@@ -213,15 +219,41 @@ test("fixture: whatever place finds a job it is the first place on the row; 'ful
   }
   for (const p of ["NJ", "TX", "WA", "CA", "GA", "remote", "bay-area"]) assert.ok(found[p] > 0, `fixture covers ${p}`);
   // 'full' keeps every segment of the text: its cities, states, Bay Area, and what nobody knows, as written
-  for (const r of all) {
+  // Derived from the raw text alone (no splitUnits): every word of it, brackets and words beside "Remote" included, is in
+  // the full text, or is a short form / state code / state name the full text stands for, or is a plain filler word.
+  const FILLER = new Set(["remote", "hybrid", "onsite", "on", "site", "in", "office", "offices", "hq", "headquarters", "campus", "hub", "only", "near", "of", "and", "or",
+    "united", "states", "america", "us", "usa", "d", "c", "work", "from", "home", "based", "location", "locations"]);
+  const aliases = JSON.parse(fs.readFileSync(path.join(ROOT, "shared", "place-aliases.json"), "utf8"));
+  for (const [i, [, , , ok = []]] of FIXTURE.entries()) {
+    const r = byKey.get(`f:${i}`);
     const full = placeText(r, "en", { full: true });
-    for (const u of splitUnits(r.board_location)) {
-      const need = u.kind === "pair" ? `, ${u.st}` : u.kind === "state" ? stateName(u.code) : u.kind === "bay" ? "SF Bay Area" : u.kind === "newyork" ? "New York"
-        : u.alias ? u.alias : u.kind === "text" && !u.remoteLeft && !r.cities.some((c) => normKey(c.slice(0, -4)) === normKey(u.text)) ? u.raw : null;
-      if (need) assert.ok(full.includes(need), `${r.board_location} -> ${full} lost ${need}`);
+    const have = new Set(normKey([full, ...r.cities, ...r.states.flatMap((s) => [s, stateName(s)])].join(" ")).split(" "));
+    for (const [k, v] of Object.entries(aliases)) if (normKey(full + " " + r.cities.join(" ")).includes(normKey(v.slice(0, -4)))) normKey(k).split(" ").forEach((w) => have.add(w));
+    const text = r.board_location.replace(/(\s*\|\s*-?\d{1,3}\.\d+)+/g, " ").replace(/\b\d{5}\b/g, " ").replace(/\|/g, " ");
+    for (const w of normKey(text).split(" ")) {
+      if (w && !FILLER.has(w) && !ok.includes(w) && !have.has(w) && !/^\d+$/.test(w)) assert.fail(`${r.board_location} -> ${full}: lost "${w}"`);
     }
-    assert.ok(full, r.board_location);
   }
+  // exact full text for the spellings that were lost or wrongly dropped before
+  const fx = (loc) => placeText(all.find((r) => r.board_location === loc), "en", { full: true });
+  for (const [loc, want] of [
+    ["Remote (United States | Canada)", "United States · Canada · Remote"], ["Remote, Türkiye", "Türkiye · Remote"], ["Remote CAN; Remote US", "CAN · United States · Remote"],
+    ["Remote (Canada)", "Canada · Remote"], ["Remote (EMEA)", "EMEA · Remote"], ["Remote (UK only)", "UK only · Remote"], ["Canada Remote", "Canada · Remote"],
+    ["Remote UK", "UK · Remote"], ["Remote, Canada", "Canada · Remote"], ["Bay Area (Palo Alto)", "SF Bay Area · Palo Alto, CA"],
+    ["New England", "New England"], ["Columbus; Toronto", "Columbus · Toronto"], ["Georgia; Ontario, CA", "Georgia · Ontario, CA"], ["Georgia; New Mexico", "Georgia · New Mexico"],
+    ["Florida; Georgia; Canada", "Florida · Georgia · Canada"], ["San Francisco Office - Floor 3", "San Francisco, CA · Floor 3"],
+    ["Seattle HQ - Building 5", "Seattle, WA · Building 5"], ["Chicago Office - Engineering", "Chicago, IL · Engineering"], ["Austin Campus: North", "Austin, TX · North"],
+    ["Binti HQ - San Francisco, CA", "San Francisco, CA"], ["Allwyn US- Remote", "Remote"],
+  ]) assert.equal(fx(loc), want, loc);
+  const st = (loc) => all.find((r) => r.board_location === loc).states.slice().sort();
+  assert.deepEqual(st("New England"), ["MA"]);
+  assert.deepEqual(st("Columbus; Toronto"), ["OH"]);
+  assert.deepEqual(st("Georgia; Ontario, CA"), ["CA", "GA"]);
+  assert.deepEqual(st("Georgia; New Mexico"), ["GA", "NM"]);
+  assert.deepEqual(st("Florida; Georgia; Canada"), ["FL", "GA"]);
+  assert.deepEqual(st("Remote (Canada)"), []);
+  assert.deepEqual(st("Remote CAN; Remote US"), ["TX"], "a US-wide part keeps the pipeline's state");
+  for (const p of ["MA", "OH"]) assert.ok((await search(p)).some((k) => byKey.get(k)?.board_location === (p === "MA" ? "New England" : "Columbus; Toronto")), p);
   // the foreign list: all five countries are in the text, and GA does not find it
   const [list] = all.filter((r) => r.board_location.startsWith("Remote - Poland"));
   assert.deepEqual(list.states, []);

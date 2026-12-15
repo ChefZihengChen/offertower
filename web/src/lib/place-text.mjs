@@ -78,14 +78,14 @@ export function stateCode(t) {
   return NAME_TO_CODE[normKey(t)] ?? null;
 }
 
-const MODIFIERS = /\b(offices?|hq|headquarters|head\s*quarters|campus|hub|sites?|locations?|remote|hybrid|on-?site|in-?office|based|greater|satellite|near|nearby|around|only)\b/gi;
+const MODIFIERS = /\b(offices?|hq|headquarters|head\s*quarters|campus|hub|sites?|locations?|remote|hybrid|on-?site|in-?office|based|greater|satellite|near|nearby|around|only|in-?person|fully)\b/gi;
 const REMOTE_WORD = /\b(remote|work from home|telecommut\w*)\b/i;
 const CANADIAN = new Set(["toronto", "vancouver", "montreal", "ottawa", "calgary", "edmonton", "waterloo", "mississauga"]);
 /** Words that name no place: a country the job is in anyway, "anywhere", and the like. */
 export const NOISE = new Set(["us", "usa", "u s", "u s a", "united states", "united states of america", "america", "anywhere", "nationwide", "multiple locations",
   "multiple", "various", "global", "worldwide", "flexible", "tbd", "n a", "na", "north america", "other", "virtual", "none", "all"]);
 // Countries and regions outside the US a posting may name (for "Georgia" only: the country when it is listed with others).
-export const ABROAD = /\b(canada|canadian|uk|u\.k\.|united kingdom|england|scotland|wales|ireland|london|emea|europe\w*|apac|latam|asia|india|germany|france|spain|italy|mexico|brazil|australia|new zealand|japan|china|singapore|poland|netherlands|israel|ontario|quebec|toronto|vancouver|romania|estonia|ukraine|latvia|lithuania|hungary|czech\w*|portugal|argentina|colombia|chile|costa rica|philippines|vietnam|turkey|egypt|nigeria|kenya|south africa|russia|belarus|armenia|serbia|bulgaria|slovakia|croatia|greece|sweden|norway|denmark|finland|switzerland|austria|belgium|korea|taiwan|thailand|indonesia|malaysia|pakistan|bangladesh|sri lanka|ghana|morocco|tunisia|uae)\b/i;
+export const ABROAD = /\b(canada|canadian|uk|u\.k\.|united kingdom|england|scotland|wales|ireland|london|emea|europe\w*|apac|latam|asia|india|germany|france|spain|italy|mexico|brazil|australia|new zealand|japan|china|singapore|poland|netherlands|israel|ontario|quebec|toronto|vancouver|romania|estonia|ukraine|latvia|lithuania|hungary|czech\w*|portugal|argentina|colombia|chile|costa rica|philippines|vietnam|turkey|t[uü]rkiye|egypt|nigeria|kenya|south africa|russia|belarus|armenia|serbia|bulgaria|slovakia|croatia|greece|sweden|norway|denmark|finland|switzerland|austria|belgium|korea|taiwan|thailand|indonesia|malaysia|pakistan|bangladesh|sri lanka|ghana|morocco|tunisia|uae)\b/i;
 
 /**
  * Cut a location text into its places, in the order written. Each unit is one of:
@@ -99,24 +99,31 @@ export const ABROAD = /\b(canada|canadian|uk|u\.k\.|united kingdom|england|scotl
  *                                         remoteLeft: leftover words of a part that says remote ("Allwyn US- Remote")
  * `foreignTail(word)` lets the server say that a word after a comma is a foreign place ("Naples, Italy").
  */
-export function splitUnits(raw, { foreignTail = () => false } = {}) {
-  const base = cleanLocation(raw).replace(/\([^)]*\)/g, " ");
-  const georgiaIsCountry = ABROAD.test(base);   // "Remote - Georgia; Remote - Poland": the country, not the state
-  const units = [];
+/** Is the text a place outside the US? ("New England" and "New Mexico" are not.) */
+export const abroad = (t) => ABROAD.test(String(t).replace(/\bnew (england|mexico)\b/gi, " "));
+const COUNTRY_CODE = /^(CAN|GBR|DEU|IND|MEX|BRA|AUS|FRA|IRL|NLD|POL|ESP|ITA|CHN|JPN)$/;
+/** A unit that is surely outside the US: a foreign city or country in the text (`extra(text)`: more foreign names the server knows). */
+export const isForeignUnit = (u, extra = () => false) =>
+  u.kind === "text" && !u.alias && !u.noCity && !!(u.foreign || abroad(u.text) || COUNTRY_CODE.test(u.text) || extra(u.text));
+
+export function splitUnits(raw, { foreignTail = () => false, usCity = () => false } = {}) {
+  // what stands in brackets is read as a part of its own: "Remote (United States | Canada)", "Bay Area (Cupertino)";
+  // "Newark (NJ)" is Newark, NJ
+  const base = cleanLocation(raw).replace(/\s*\(\s*([A-Za-z]{2})\s*\)/g, (m, c) => (stateCode(c.toUpperCase()) && c === c.toUpperCase() ? `, ${c}` : `; ${c};`))
+    .replace(/\(([^)]*)\)/g, "; $1 ;");
+  const out = [];
+  const placeLike = (u) => u.kind !== "noise" && (u.kind !== "text" || !!u.alias || isForeignUnit(u) || usCity(u.text));
   for (const seg of base.split(/[;\n/]|\s+&\s+|\s+and\s+|\s+or\s+/i)) {
     const parts = seg.split(/\s+[-–—]\s+|:/);
-    for (const [pi, part] of parts.entries()) {
-      // "Binti HQ - San Francisco, CA": the part in front is the company's name for the office, not a place; but
-      // "New York Office - Remote" is a place with a note behind it
-      const later = parts.slice(pi + 1).filter((x) => x.replace(MODIFIERS, "").trim());
-      if (later.length && /\b(offices?|hq|headquarters|head\s*quarters|campus|hub|satellite)\b/i.test(part) && !stateCode(part.replace(MODIFIERS, " ").trim())) continue;
+    const perPart = parts.map((part) => ({ part, units: [] }));
+    for (const { part, units } of perPart) {
       const remoteIn = REMOTE_WORD.test(part);
       const tokens = part.split(",").map((x) => ({ raw: x.trim(), t: x.replace(MODIFIERS, " ").replace(/\s{2,}/g, " ").trim() })).filter((x) => x.t);
       for (let i = 0; i < tokens.length; i++) {
         const { t, raw: tr } = tokens[i], next = tokens[i + 1];
         const nt = next ? next.t : "", nc = nt ? stateCode(nt) : null, kt = normKey(t);
         // "Cambridge, UK", "Hamilton, ON", "Naples, Italy": a country, province or abbreviation after the name is not a state
-        if (next && !nc && !NOISE.has(normKey(nt)) && !ALIAS.has(normKey(nt)) && (/^[A-Z]{2,3}$/.test(nt.replace(/\./g, "")) || foreignTail(nt) || ABROAD.test(nt))) {
+        if (next && !nc && !NOISE.has(normKey(nt)) && !ALIAS.has(normKey(nt)) && (/^[A-Z]{2,3}$/.test(nt.replace(/\./g, "")) || foreignTail(nt) || abroad(nt))) {
           units.push({ kind: "text", text: `${t}, ${nt}`, raw: `${tr}, ${next.raw}`, foreign: true, remoteLeft: remoteIn });
           i++;
           continue;
@@ -139,16 +146,28 @@ export function splitUnits(raw, { foreignTail = () => false } = {}) {
         }
         if (NOISE.has(kt)) { units.push({ kind: "noise", text: t }); continue; }
         if (kt === "new york") { units.push({ kind: "newyork" }); continue; }
-        if (/^((sf|san francisco|east|south|north) )?bay area$/.test(kt)) { units.push({ kind: "bay" }); continue; }
-        if (kt === "georgia") { units.push(georgiaIsCountry ? { kind: "text", text: t, raw: tr, foreign: true } : { kind: "state", code: "GA" }); continue; }
+        if (/^((sf|san francisco|east|south|north) )?bay area$|^east bay$/.test(kt)) { units.push({ kind: "bay" }); continue; }
+        if (kt === "georgia") { units.push({ kind: "georgia", text: t, raw: tr }); continue; }
         if (ALIAS.has(kt)) { units.push({ kind: "text", text: t, raw: tr, alias: ALIAS.get(kt) }); continue; }
         const sc = stateCode(t);
         if (sc) { units.push({ kind: "state", code: sc }); continue; }
         units.push({ kind: "text", text: t, raw: tr, remoteLeft: remoteIn });
       }
     }
+    // "Binti HQ - San Francisco, CA": a part with office words in front of a real place is the company's name for the
+    // office, not a place. But "San Francisco Office - Floor 3" is San Francisco, and "New York Office - Remote" is a place.
+    for (const [pi, p] of perPart.entries()) {
+      const label = /\b(offices?|hq|headquarters|head\s*quarters|campus|hub|satellite)\b/i.test(p.part);
+      if (label && p.units.length && !p.units.some(placeLike) && perPart.slice(pi + 1).some((q) => q.units.some(placeLike))) continue;
+      out.push(...p.units);
+    }
   }
-  return units;
+  const units = out;
+  // "Georgia" is the country when the list has foreign places and no other US place ("Remote - Poland; Remote - Georgia");
+  // beside a US place it is the state ("Florida; Georgia; Canada", "Atlanta; Georgia; Canada")
+  const usHere = units.some((u) => ["pair", "state", "newyork", "bay"].includes(u.kind) || (u.kind === "text" && (u.alias || usCity(u.text))));
+  const foreignHere = units.some((u) => isForeignUnit(u));
+  return units.map((u) => (u.kind !== "georgia" ? u : foreignHere && !usHere ? { kind: "text", text: u.text, raw: u.raw, foreign: true } : { kind: "state", code: "GA" }));
 }
 
 /**
@@ -159,10 +178,10 @@ export function splitUnits(raw, { foreignTail = () => false } = {}) {
  */
 export function placeItems(job) {
   const stored = Array.isArray(job?.cities) ? job.cities : [];
-  const units = splitUnits(job?.board_location ?? "");
+  const cityName = (c) => normKey(c.slice(0, -4));
+  const units = splitUnits(job?.board_location ?? "", { usCity: (t) => stored.some((c) => cityName(c) === normKey(t)) });
   const items = [];
   const add = (it) => { if (it.text && !items.some((x) => x.text === it.text)) items.push(it); };
-  const cityName = (c) => normKey(c.slice(0, -4));
   const city = (text) => ({ text, st: text.slice(-2), kind: "city" });
   for (const u of units) {
     if (u.kind === "noise") {
@@ -177,11 +196,13 @@ export function placeItems(job) {
     else if (u.kind === "bay") add({ text: "SF Bay Area", st: "CA", kind: "bay" });
     else if (u.kind === "text") {
       if (u.alias) add(city(u.alias));
-      else if (u.foreign || u.noCity) { if (!u.remoteLeft) add({ text: u.raw, st: u.st ?? null, kind: "raw" }); }
+      else if (u.foreign || u.noCity) add({ text: u.raw, st: u.st ?? null, kind: "raw" });
       else {
         const hit = stored.find((c) => cityName(c) === normKey(u.text));
         if (hit) add(city(hit));
+        // the words left beside "Remote" ("Allwyn US- Remote") are no place; a country or region there is ("Remote UK", "Canada Remote")
         else if (!u.remoteLeft) add({ text: u.raw, st: null, kind: "raw" });
+        else if (isForeignUnit(u)) add({ text: u.text.replace(/^(in|within|across)\s+/i, ""), st: null, kind: "raw" });
       }
     }
   }
