@@ -34,12 +34,12 @@ description: 跟进 Open JobHunt 里已投的岗位：用户说投了、进面�
 
 3. 用户说「Quillstone 拒了我」「我拿到 Lumenfield 的面试了」：在列表里找到对应岗位。同一家公司投了几个、对不上哪个时，问他是哪个，不猜。
    用户说「昨天那几个我投了」：`applied list` 返回的 `opened_not_applied` 是点开过申请页、还没标已投的岗位，对上了就交 `"to_stage": "applied"`，投递日期会记成点开那天。
-4. 写一个文件交上去，`source` 用 `"ai_chat"`，网页会直接记上，用户能在「投递跟进」里点开这个岗位的记录撤销：
+4. 把下面这样的内容写成 `.oj/track.json`（项目文件夹里的 `.oj/`，不进 Git，没有就建；用你的写文件工具，不要用 heredoc 或别的文件夹，`oj.mjs` 只收项目里的文件），`source` 用 `"ai_chat"`，网页会直接记上，用户能在「投递跟进」里点开这个岗位的记录撤销：
    ```json
    [{ "card": 12, "to_stage": "interview", "source": "ai_chat", "summary": "用户说约了下周电话面试", "due_on": "2026-12-22" }]
    ```
    `due_on` 只在用户说了测评截止日或面试日期时填，格式 `YYYY-MM-DD`。
-   `node oj.mjs track submit <文件> --json`。
+   `node oj.mjs track submit .oj/track.json --json`。
 
 ### B. 读邮件核对
 
@@ -50,12 +50,12 @@ description: 跟进 Open JobHunt 里已投的岗位：用户说投了、进面�
    - 对得上一个岗位：填 `card`。
    - 同公司投了几个、分不清：不填 `card`，填 `candidates`（可能的几个编号，2 到 10 个），网页会让用户自己选。状态是「不跟了」（`dropped`）的岗位不放进候选。
    - 和现在的状态一样的，不交。
-7. 写文件交上去，`source` 用 `"ai_email"`：
+7. 同样写成 `.oj/track.json` 交上去，`source` 用 `"ai_email"`：
    ```json
    [{ "card": 12, "to_stage": "interview", "source": "ai_email", "summary": "约了 30 分钟电话面试，时间待定", "email_subject": "邮件标题原样", "email_date": "2026-12-10" },
     { "candidates": [15, 16], "to_stage": "rejected", "source": "ai_email", "summary": "Quillstone 的拒信，没写是哪个岗位", "email_subject": "邮件标题原样", "email_date": "2026-12-11" }]
    ```
-   `email_subject` 和 `email_date` 必填。`node oj.mjs track submit <文件> --json`。被拒（exit 2，`check_failed`）时按原因改写，比如把链接、邮箱地址去掉，再交；整批里一条不合格会整批不存。
+   `email_subject` 和 `email_date` 必填。`node oj.mjs track submit .oj/track.json --json`。被拒（exit 2，`check_failed`）时按原因改写，比如把链接、邮箱地址去掉，再交；整批里一条不合格会整批不存。
 
 ## 收尾
 
