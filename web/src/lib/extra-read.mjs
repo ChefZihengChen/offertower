@@ -62,7 +62,12 @@ function dropBlocks(t, name) {
     if (a < 0 || !/[\s>/]/.test(low[a + name.length + 1] ?? ">")) { if (a >= 0) { out += t.slice(at, a + 1); at = a + 1; continue; } break; }
     const b = low.indexOf("</" + name, a);
     out += t.slice(at, a) + " ";
-    if (b < 0) { at = t.length; break; }
+    if (b < 0) {
+      // never closed: only the tag goes (to its ">" when that comes before the next "<"), the text after it stays
+      const gt = low.indexOf(">", a), lt = low.indexOf("<", a + 1);
+      at = gt >= 0 && (lt < 0 || gt < lt) ? gt + 1 : a + 1 + name.length;
+      continue;
+    }
     const c = low.indexOf(">", b);
     at = c < 0 ? t.length : c + 1;
   }
@@ -281,6 +286,24 @@ function groupsOf(md) {
   return md.row_groups.map((g) => { const x = { start: n, rows: Number(g.num_rows) }; n += x.rows; return x; });
 }
 
+/** The job_key pipeline/extra.py gives a row (a Workday job is named by the last part of its address). */
+export function libraryKey(source, board, id, url) {
+  if (source === "workday") {
+    try { const last = new URL(url).pathname.split("/").filter(Boolean).at(-1); if (last) return `${board}:${last}`; } catch { /* the id stands */ }
+  }
+  return `${board}:${id}`;
+}
+
+/** The job_keys of the open jobs the library already holds from this source (pipeline/out/jobs.v1.jsonl.gz), or an empty set. */
+export async function libraryKeys(file) {
+  const keys = new Set();
+  if (!file || !fs.existsSync(file)) return keys;
+  try {
+    for await (const j of streamJsonl(file, { onBad: () => {} })) if (j && j.source === "stapply" && j.status === "open" && typeof j.job_key === "string") keys.add(j.job_key);
+  } catch { /* no library, or a damaged one: nothing is held by it */ }
+  return keys;
+}
+
 /** Merge sorted row numbers into [from, to) ranges; wanted rows less than GAP apart share one. */
 export function mergeRanges(rows, gap = GAP) {
   const out = [];
@@ -296,7 +319,7 @@ export function mergeRanges(rows, gap = GAP) {
  * into `sink(line)` as they are found. prev: Map(board:id -> previous line); a job in it keeps its text, location and
  * is never fetched again, and is kept even when older than newWithinDays.
  */
-async function readSource({ net, src, source, info, prev, today, sink, setAge, log, wholeBelow }) {
+async function readSource({ net, src, source, info, prev, lib = new Set(), today, sink, setAge, log, wholeBelow }) {
   const fileUrl = info.parquet;
   const size = info.parquet_size_bytes;
   const file = net.buffer(fileUrl, size, wholeBelow);
@@ -332,7 +355,9 @@ async function readSource({ net, src, source, info, prev, today, sink, setAge, l
       if (seen.has(key)) continue;
       const posted = dayOf(r.posted_at);
       const old = prev.get(key);
-      if (!old && ((posted && posted < oldest) || stale)) continue;   // a stale row we do not hold is not taken
+      // held by the library (pipeline/out) although this program's own file lost it: still held, though old or stale
+      const inLibrary = !old && lib.size > 0 && lib.has(libraryKey(source, co.board, id, r.url));
+      if (!old && !inLibrary && ((posted && posted < oldest) || stale)) continue;   // a stale row we do not hold is not taken
       seen.add(key);
       const line = { board: co.board, id, company: co.name, title: cut(r.title, MAX_TITLE), url: cut(r.url, MAX_URL), posted };
       if (old) held.push({ ...line, location: old.location ?? "", text: old.text ?? "" });
@@ -381,7 +406,7 @@ const writeAtomic = (file, data) => {
  *   failed   anything else (bad manifest, columns changed, timeout ...)
  */
 export async function readExtra(opts) {
-  const { dir, sourcesFile, base = EXTRA_BASE, fetchFn, now = Date.now(), timeoutMs = READ_TIMEOUT_MS, log = () => {}, wholeBelow = WHOLE_BELOW } = opts;
+  const { dir, sourcesFile, base = EXTRA_BASE, fetchFn, now = Date.now(), timeoutMs = READ_TIMEOUT_MS, log = () => {}, wholeBelow = WHOLE_BELOW } = opts;   // opts.libraryFile: pipeline/out/jobs.v1.jsonl.gz
   const signal = AbortSignal.timeout(timeoutMs);
   const net = makeNet({ base, fetchFn, signal });
   const result = (o) => ({ dataDate: null, jobs: 0, boards: {}, failed: [], ...o, sourceAt, bytes: net.stats.bytes, requests: net.stats.requests });
@@ -403,7 +428,9 @@ export async function readExtra(opts) {
     const stale = man.stale_sources && typeof man.stale_sources === "object" ? new Set(Object.keys(man.stale_sources)) : new Set();
     const metaFile = path.join(dir, "meta.json");
     const jobsFile = path.join(dir, "jobs.jsonl.gz");
-    if (now - gen > src.maxAgeDays * 86400_000) {
+    const tooOld = now - gen > src.maxAgeDays * 86400_000;
+    // Stapply itself calls every source we read stale: the same as data that is too old (nothing new, nothing closed)
+    if (tooOld || (wanted.length > 0 && wanted.every((s) => stale.has(s)))) {
       // too old: no new jobs, and run.py closes nothing. The old jobs file stays (its text is reused later).
       writeAtomic(metaFile, JSON.stringify({ on: true, generated_at: new Date(gen).toISOString(), checked_at: new Date(now).toISOString(), boards: {} }));
       return result({ status: "stale", code: "stale", dataDate, dataAt: sourceAt });
@@ -413,10 +440,11 @@ export async function readExtra(opts) {
     const sha = crypto.createHash("sha256").update(fs.readFileSync(sourcesFile)).digest("hex").slice(0, 16);
     try {
       const old = JSON.parse(fs.readFileSync(metaFile, "utf8"));
-      if (old.on === true && old.generated_at === new Date(gen).toISOString() && old.sources_sha === sha && Array.isArray(old.failed) && !old.failed.length
+      // (a source Stapply lists as stale stays stale for the same data: it does not call for another download of the others)
+      if (old.on === true && old.generated_at === new Date(gen).toISOString() && old.sources_sha === sha && Array.isArray(old.failed) && old.failed.every((s) => stale.has(s))
         && old.boards && Object.keys(old.boards).length && fs.existsSync(jobsFile)) {
         writeAtomic(metaFile, JSON.stringify({ ...old, checked_at: new Date(now).toISOString() }));
-        return result({ status: "ok", dataDate, dataAt: sourceAt, jobs: 0, boards: old.boards, unchanged: true });
+        return result({ status: "ok", dataDate, dataAt: sourceAt, jobs: 0, boards: old.boards, failed: old.failed, unchanged: true });
       }
     } catch { /* no usable earlier read: read */ }
 
@@ -441,6 +469,9 @@ export async function readExtra(opts) {
     if (fs.existsSync(jobsFile)) {
       try { for await (const j of streamJsonl(jobsFile, { onBad: () => {} })) if (j && typeof j.board === "string" && j.id != null && known.has(j.board)) prev.set(`${j.board}:${j.id}`, j); } catch { /* a damaged file: what was read before the damage is used */ }
     }
+    // what the library holds from here counts as held as well: this program's own file may be lost or cut, and a job it held
+    // that is older than 30 days is still in the source
+    const lib = await libraryKeys(opts.libraryFile ?? path.join(process.env.OJ_PIPELINE_OUT || path.join(path.dirname(sourcesFile), "out"), "jobs.v1.jsonl.gz"));
     const sourceOf = new Map([...src.bySite.values(), ...src.byHost.values()].map((c) => [c.board, c.source]));
     /** Copy the old rows of this source's companies that were not read this time (all of them when `boards` is empty). */
     const carry = (s, read, sink) => { for (const j of prev.values()) if (sourceOf.get(j.board) === s && !read[j.board]) sink(j); };
@@ -461,7 +492,7 @@ export async function readExtra(opts) {
       const sink = (line) => { n++; gz.write(JSON.stringify(line) + "\n"); };
       try {
         let r = { boards: {}, badUrls: 0 };
-        if (infos[s]) r = await readSource({ net, src, source: s, info: infos[s], prev, today: now, sink, setAge: src.newWithinDays, log, wholeBelow });
+        if (infos[s]) r = await readSource({ net, src, source: s, info: infos[s], prev, lib, today: now, sink, setAge: src.newWithinDays, log, wholeBelow });
         else { stalePassed.push(s); }
         carry(s, r.boards, (l) => { gz.write(JSON.stringify(l) + "\n"); });
         gz.end();
@@ -506,6 +537,7 @@ export async function readExtra(opts) {
     fs.renameSync(all, jobsFile);
     for (const t of temps) fs.rmSync(t, { force: true });
     temps = [];
+    failed.push(...stalePassed.filter((s) => stale.has(s)));   // a source Stapply lists as stale was not read: the read is partial
     writeAtomic(metaFile, JSON.stringify({ on: true, generated_at: new Date(gen).toISOString(), checked_at: new Date(now).toISOString(), boards, sources_sha: sha, failed }));
     return result({ status: "ok", dataDate, dataAt: sourceAt, jobs, boards, failed, badUrls });
   } catch (e) {

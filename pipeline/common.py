@@ -181,6 +181,16 @@ def write_jsonl_gz(path, rows):
     os.replace(tmp, path)
 
 
+def iter_jsonl_gz(path):
+    """The rows of a .jsonl.gz one at a time (nothing when the file is not there): for files too big to hold."""
+    if not Path(path).exists():
+        return
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        for line in f:
+            if line.strip():
+                yield json.loads(line)
+
+
 def read_jsonl_gz(path):
     if not Path(path).exists():
         return []

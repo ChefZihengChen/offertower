@@ -181,7 +181,8 @@ test("what the pages are told: choice, phase, problems, dates in the user's time
   const ev = Date.UTC(2026, 11, 15, 3, 0);                          // 03:00 UTC is the evening of the 14th in Los Angeles
   await S.writeState({ extraChoice: "on", extraDueAt: Date.now() - 1000, extraDataAt: ev, extraSourceAt: ev + 3600_000 });
   v = await view();
-  assert.deepEqual([v.choice, v.phase, v.data_date, v.source_date, v.can_ask], ["on", "queued", "2026-12-14", "2026-12-14", false]);
+  assert.deepEqual([v.choice, v.phase, v.data_date, v.source_date, v.can_ask], ["on", "downloading", "2026-12-14", "2026-12-14", false], "due and nothing else running: the download is what happens");
+  assert.equal((await view({ running: true })).phase, "queued", "an update is running: the download waits for it");
   assert.ok(v.companies.length > 10 && v.companies.every((c) => typeof c === "string"));
   assert.equal(new Set(v.companies).size, v.companies.length);
   assert.equal(v.counts.in_library, 8);
@@ -309,4 +310,65 @@ test("with no outside job in the table, candidates() reads exactly what the quer
     }
   }
   assert.ok(compared > 10, "the comparison saw jobs");
+});
+
+test("'done' and 'N added' come only from a full read; jobs kept from an earlier time on do not count; a failed refresh after a good read waits longer each time", async () => {
+  await pg.exec("delete from cards; delete from jobs");
+  await rows("delete from refresh_state");
+  // three outside jobs the user kept from an earlier time on are still in the library when the switch goes on again
+  await choice("on");
+  gz(path.join(dir, "jobs.v1.jsonl.gz"), [sj(1), sj(2), sj(3)]);
+  await importJobs(db, { jobs: path.join(dir, "jobs.v1.jsonl.gz"), employers: null });
+  await rows("delete from refresh_state");
+  await X.turnOn();
+  assert.equal((await S.readState()).extraBase, 3);
+  gz(path.join(dir, "jobs.v1.jsonl.gz"), [1, 2, 3, 4, 5, 6, 7, 8].map((n) => sj(n)));
+  await importJobs(db, { jobs: path.join(dir, "jobs.v1.jsonl.gz"), employers: null });
+  const h = X.extraHooks();
+  // a read where a source failed: the jobs are in (ever ok), but this is not "done"
+  await h.imported({ status: "ok", failed: ["workday"] }, {});
+  let s = await S.readState();
+  assert.ok(s.extraOkAt != null);
+  assert.deepEqual([s.extraFirstDoneAt, s.extraFirstAdded], [null, null]);
+  // the next read took everything: done, and 5 added (8 in the library, 3 of them were there before)
+  await h.imported({ status: "ok", failed: [] }, {});
+  s = await S.readState();
+  assert.ok(s.extraFirstDoneAt != null);
+  assert.equal(s.extraFirstAdded, 5);
+  // the page line: first time partial -> S12, later S13
+  const ev = await X.extraView({ ...s, extraFirstDoneAt: null, extraFirstAdded: null, extraProblem: "partial" }, { running: false, auto: true, now: Date.now(), swapped: 0 });
+  assert.deepEqual([ev.problem, ev.ever_ok, ev.first_done_at], ["partial", true, null]);
+  // a good read followed by refreshes that fail: the wait grows (next look, 1 h, 2 h ...) and a good import clears it
+  await S.writeState({ extraDueAt: null, extraFails: 0, extraProblem: null });
+  const waits = [];
+  for (let i = 0; i < 4; i++) {
+    await h.retry();
+    s = await S.readState();
+    waits.push(Math.round((s.extraDueAt - Date.now()) / 3600e3) + 0);
+    await S.writeState({ extraDueAt: null });                // the read of the next look worked again
+  }
+  assert.deepEqual(waits.map((w) => w + 0), [0, 1, 2, 4]);
+  await S.writeState({ extraDueAt: Date.now() + 5 * 3600e3 });
+  await h.retry();
+  assert.equal(Math.round(((await S.readState()).extraDueAt - Date.now()) / 3600e3), 5, "a partial failure's wait is not overwritten");
+  await h.imported({ status: "ok", failed: [] }, {});
+  assert.equal((await S.readState()).extraFails, 0);
+});
+
+test("search: a company whose name has the typed word as a whole word comes first; the rest keep their order; no keyword, nothing changes", async () => {
+  await pg.exec("delete from cards; delete from jobs");
+  const probe = fixtureJobs(TODAY)[0];
+  const day = (n) => new Date(TODAY.getTime() - n * 86400000).toISOString().slice(0, 10);
+  const mk = (id, company, posted) => ({ ...probe, job_key: `greenhouse:x${id}:${id}`, group_key: `${company.toLowerCase()}|r${id}`, job_keys: [`greenhouse:x${id}:${id}`], company, title: "Data Analyst", posted, first_seen: posted, source: null, source_date: null });
+  await insertJobs(rows, [mk(1, "Metal Works", day(1)), mk(2, "Metallurgy Inc", day(2)), mk(3, "Meta Platforms", day(20)), mk(4, "Googleplex Tools", day(3)), mk(5, "Google LLC", day(30)), mk(6, "Acme", day(4))]);
+  const [A] = fixtureProfiles(TODAY);
+  const page = async (kw) => { const q = M.searchQuery({ userId: A.profile.user_id, kw, place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 }); return (await rows(q.sql, q.params)).map((r) => r.company); };
+  assert.deepEqual((await page("meta")).slice(0, 3), ["Meta Platforms", "Metal Works", "Metallurgy Inc"], "Meta first, then the others as they were (newest first)");
+  assert.equal((await page("google"))[0], "Google LLC", "though the other is newer");
+  assert.deepEqual((await page("Meta Platforms"))[0], "Meta Platforms");
+  const none = M.searchQuery({ userId: A.profile.user_id, kw: "", place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 });
+  assert.ok(!/hit\.first|as first\b/.test(none.sql), "no keyword: the query is the one it was");
+  const plain = await page("analyst");
+  assert.deepEqual(plain, ["Metal Works", "Metallurgy Inc", "Googleplex Tools", "Acme", "Meta Platforms", "Google LLC"], "a word that is no company name: the old order");
+  assert.deepEqual(await page("a'b%c_d"), [], "odd characters are values, not SQL");
 });

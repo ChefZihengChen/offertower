@@ -9,9 +9,9 @@ export type RefreshState = {
   imported: number; closed: number; errorCode: string | null; errorTail: string | null;
   swapped: number; swappedAt: number | null;
   // the optional extra jobs (lib/extra.ts); all times in ms
-  extraChoice: "on" | "off" | null; extraProblem: "failed" | "stale" | "format" | null;
+  extraChoice: "on" | "off" | null; extraProblem: "failed" | "partial" | "stale" | "format" | null;
   extraDataAt: number | null; extraSourceAt: number | null; extraOkAt: number | null;
-  extraFirstDoneAt: number | null; extraFirstAdded: number | null; extraDueAt: number | null; extraFails: number;
+  extraFirstDoneAt: number | null; extraFirstAdded: number | null; extraDueAt: number | null; extraFails: number; extraBase: number | null;
 };
 export type RefreshNote = { age: { unit: "now" | "hours" | "days"; n: number } | null; running: boolean; problem: "no_python" | "offline" | "failed" | null; refused: boolean };
 type Spawn = (cmd: string, args: string[], opts: Record<string, unknown>) => unknown;
@@ -44,10 +44,11 @@ export type ExtraReaderAnswer = {
   bytes?: number; requests?: number; maxRssMb?: number;
 };
 export function extraBackoffMs(fails: number): number;
+export function extraRetryPatch(st: Pick<RefreshState, "extraChoice" | "extraDueAt" | "extraFails">, now: number): Partial<RefreshState> | null;
 export function runExtraReader(a: { spawn: Spawn; execPath: string; script: string; nodeArgs?: string[]; cwd: string; env?: Record<string, string | undefined>; timeoutMs?: number; onChild?: (c: { kill: () => void } | null) => void }): Promise<ExtraReaderAnswer>;
 export function extraOutcome(res: ExtraReaderAnswer, st: Pick<RefreshState, "extraFails">, now: number): Partial<RefreshState>;
 export type ExtraPhase = "queued" | "downloading" | "merging" | null;
-export type ExtraProblem = "failed" | "stale" | "format" | null;
+export type ExtraProblem = "failed" | "partial" | "stale" | "format" | null;
 /** What refreshView() and GET /api/refresh/status give as `extra` (dates are YYYY-MM-DD in the user's time zone). */
 export type ExtraView = {
   choice: "on" | "off" | null; phase: ExtraPhase; ever_ok: boolean; first_done_at: number | null; first_added: number | null;

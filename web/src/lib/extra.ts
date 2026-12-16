@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { one, q } from "./db";
 import { readState, writeState } from "./refresh-state";
-import { extraOutcome, runExtraReader } from "./refresh-core.mjs";
+import { extraOutcome, extraRetryPatch, runExtraReader } from "./refresh-core.mjs";
 import type { ExtraPhase, ExtraView, ExtraReaderAnswer, RefreshState } from "./refresh-core.mjs";
 import { writeOff } from "./extra-read.mjs";
 
@@ -17,6 +17,7 @@ const g = globalThis as unknown as { __extraPhase?: ExtraPhase; __extraChild?: {
 
 const workDir = () => process.env.OJ_PIPELINE_WORK || path.join(ROOT, "pipeline", ".work");
 export const extraDir = () => path.join(workDir(), "extra");
+const libraryFile = () => path.join(process.env.OJ_PIPELINE_OUT || path.join(ROOT, "pipeline", "out"), "jobs.v1.jsonl.gz");
 const sourcesFile = () => path.join(ROOT, "pipeline", "extra_sources.json");
 const READER = () => path.join(process.cwd(), "src", "lib", "extra-read-main.mjs");
 
@@ -76,7 +77,7 @@ export async function extraView(s: RefreshState, o: { running: boolean; auto: bo
     "select timezone, onboarding->>'notice_read_at' as notice from public.profiles where onboarded_at is not null limit 1");
   const tz = p?.timezone ?? "UTC";
   const on = s.extraChoice === "on";
-  const derived: ExtraPhase = on && o.auto && s.status !== "no_python" && s.extraProblem == null && s.extraDueAt != null && s.extraDueAt <= o.now ? "queued" : null;
+  const derived: ExtraPhase = on && o.auto && s.status !== "no_python" && s.extraProblem == null && s.extraDueAt != null && s.extraDueAt <= o.now ? (o.running ? "queued" : "downloading") : null;
   let canAsk = false;
   if (s.extraChoice == null && p && p.notice && o.auto && !o.running && s.status === "ok" && s.lastSuccessAt != null && o.swapped === 0) {
     const sample = await one("select 1 as x from public.cards c join public.jobs j on j.job_key = c.job_key where j.ats = 'sample' and c.decision = 'pending' limit 1");
@@ -96,7 +97,7 @@ const readOnce = (): Promise<ExtraReaderAnswer> => runExtraReader({
   spawn, execPath: process.execPath, script: READER(), cwd: process.cwd(),
   // measured: these two keep the process about a quarter smaller (the live data is about 150 MB; the rest is memory V8 would hold on to)
   nodeArgs: ["--max-old-space-size=400", "--max-semi-space-size=8"],
-  env: { ...process.env, OJ_EXTRA_DIR: extraDir(), OJ_EXTRA_SOURCES: sourcesFile() },
+  env: { ...process.env, OJ_EXTRA_DIR: extraDir(), OJ_EXTRA_SOURCES: sourcesFile(), OJ_EXTRA_LIBRARY: libraryFile() },
   onChild: (c) => { g.__extraChild = c; },
 });
 
@@ -120,16 +121,20 @@ export function extraHooks() {
     },
     retry: async () => {
       const st = await readState();
-      if (st.extraChoice !== "on") return;
-      await writeState({ extraDueAt: Math.min(st.extraDueAt ?? Infinity, Date.now()) });
+      const patch = extraRetryPatch(st, Date.now());
+      if (patch) await writeState(patch);
     },
     imported: async (a: ExtraReaderAnswer) => {
       const st = await readState();
       if (st.extraChoice !== "on" || a.status !== "ok") return;
       const patch: Partial<RefreshState> = { extraOkAt: Date.now() };
-      if (st.extraFirstDoneAt == null) {
+      // "first time done" and the number added are for a read that took every company; one with a source missing says so instead
+      const whole = !a.failed?.length;
+      if (whole) patch.extraFails = 0;
+      if (whole && st.extraFirstDoneAt == null) {
         const n = await one<{ n: number }>("select count(*)::int as n from public.jobs where source = 'stapply' and status = 'open'");
-        Object.assign(patch, { extraFirstDoneAt: Date.now(), extraFirstAdded: n?.n ?? 0 });
+        // jobs the library kept from an earlier time on do not count as added
+        Object.assign(patch, { extraFirstDoneAt: Date.now(), extraFirstAdded: Math.max(0, (n?.n ?? 0) - (st.extraBase ?? 0)) });
       }
       await writeState(patch);
     },
@@ -142,7 +147,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function turnOn() {
   const st = await readState();
   if (st.extraChoice === "on") return;
+  const held = await one<{ n: number }>("select count(*)::int as n from public.jobs where source = 'stapply' and status = 'open'");
   await writeState({
+    extraBase: held?.n ?? 0,
     extraChoice: "on", extraProblem: null, extraFails: 0, extraDueAt: Date.now(), extraDataAt: null, extraOkAt: null,
     extraFirstDoneAt: null, extraFirstAdded: null,
   });

@@ -141,6 +141,7 @@ def test_no_meta_is_exactly_the_old_behaviour():
     code, out = runit()
     r2 = rows()
     assert r2[BM]["status"] == "open" and r2[BM]["source"] == "stapply" and r2[BM]["source_date"] == "2026-12-01"
+    assert r2[BM] == prev, "a carried row is written back whole, every field as it was"
     assert r2[LF]["job_key"] == "greenhouse:lumenfield:1"
 
 
@@ -443,6 +444,45 @@ def test_company_names_are_shown_to_people_so_they_have_no_bracket_notes_and_sti
     matched = [n for n in names if sponsor.match_employer(n, d["employers"], d["aliases"], by)[0]]
     assert len(matched) >= 48, [n for n in names if n not in matched]      # all 48 matched when this was written
     assert sponsor.match_employer("CVS Health", d["employers"], d["aliases"], by)[0] == "cvs pharmacy"
+
+
+NEW_ALIASES = ("amazon com", "dxc technology", "citi")      # added for the list; the first two were only "stripped" guesses
+
+
+def test_every_company_in_the_list_is_tied_to_its_filing_by_a_certain_match():
+    """A "stripped" match shows as "possible match, check" and ranks as no record, which is wrong for Amazon (23,000
+    approvals). Each name in the list must be exact, dba, manual or verified (labels.ts TRUSTED_MATCH)."""
+    import sponsor
+    d = sponsor.load_employers()
+    by = sponsor.index_first(d["employers"])
+    for c in REAL_CONFIG["companies"]:
+        eid, method = sponsor.match_employer(c["name"], d["employers"], d["aliases"], by)
+        assert eid and method in ("manual", "exact", "dba", "verified"), (c["name"], eid, method)
+    eid, method = sponsor.match_employer("Amazon.com", d["employers"], d["aliases"], by)
+    assert d["employers"][eid]["display_name"] == "AMAZON.COM SERVICES LLC" and d["employers"][eid]["recent_approvals"] > 10000
+
+
+def test_the_new_aliases_change_no_company_outside_the_list():
+    import sponsor
+    d = sponsor.load_employers()
+    by = sponsor.index_first(d["employers"])
+    names = {b["name"] for b in json.load(open(Path(__file__).parent / "boards.json", encoding="utf-8"))}
+    names |= {c["name"] for c in REAL_CONFIG["companies"]} | set(sponsor.MANUAL) | {"Amazon", "Amazon Web Services", "Citi Bank", "Citigroup"}
+    listed = {sponsor.norm_name(c["name"]) for c in REAL_CONFIG["companies"]}
+    for k in NEW_ALIASES:
+        assert k in sponsor.MANUAL and k in listed, k
+    after = {n: sponsor.match_employer(n, d["employers"], d["aliases"], by) for n in names}
+    full = sponsor.MANUAL
+    sponsor.MANUAL = {k: v for k, v in full.items() if k not in NEW_ALIASES}
+    try:
+        before = {n: sponsor.match_employer(n, d["employers"], d["aliases"], by) for n in names}
+    finally:
+        sponsor.MANUAL = full
+    changed = [n for n in names if before[n] != after[n]]
+    assert changed, "the new aliases changed nothing"
+    for n in changed:
+        assert sponsor.norm_name(n) in NEW_ALIASES, (n, before[n], after[n])
+    assert len(names) > 1000
 
 
 if __name__ == "__main__":

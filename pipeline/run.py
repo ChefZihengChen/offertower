@@ -44,6 +44,7 @@ import common
 import extra as extra_mod
 import sponsor
 
+PREV_KEYS = ("job_key", "first_seen", "source", "status", "closed_on")     # what is held of every row of the last output
 KEEP_CLOSED_DAYS = 14
 LOCK_STALE_SECONDS = 3 * 3600
 LOCK_YOUNG_SECONDS = 30      # an empty or unreadable lock file this young is a lock being written, not a stale one
@@ -325,12 +326,27 @@ def refresh(a):
         return EXIT_BAD_ARGS
 
     jobs_file, emps_file = common.OUT / "jobs.v1.jsonl.gz", common.OUT / "employers.v1.jsonl.gz"
-    prev = {r["group_key"]: r for r in common.read_jsonl_gz(jobs_file)}
+    # The last output is 50 MB packed and over 1 GB as Python objects (every JD). Only what the grouping needs is held
+    # (the job's key, first_seen, source, status); the full rows are read again at step 6, one at a time, and only
+    # the ones that have to be carried over or closed are kept.
+    off = False
+
+    def prev_rows():
+        for r in common.iter_jsonl_gz(jobs_file):
+            if off and r.get("source") == extra_mod.SOURCE:      # switched off: what came from there does not come back
+                continue
+            yield r
+
+    def prev_light():
+        return {r["group_key"]: {k: r.get(k) for k in PREV_KEYS} for r in prev_rows()}
+
+    prev = prev_light()
 
     # the optional outside data (extra.py): only its two files are read here, never the internet
     ex = extra_mod.load()
     if ex.state == "off":      # the user switched it off: what came from there does not come back
-        prev = {g: r for g, r in prev.items() if r.get("source") != extra_mod.SOURCE}
+        off = True
+        prev = prev_light()
     if ex.state in ("stale", "broken"):
         print(f"outside job data not used this time ({ex.reason}); the jobs from it are kept as they were / "
               f"公开数据这次没有用上（{ex.reason}），已有的岗位原样保留", flush=True)
@@ -365,6 +381,8 @@ def refresh(a):
         outside = [p for p in ex.jobs
                    if p["group_key"] in own_keys or p["group_key"] not in prev or prev[p["group_key"]].get("source")]
     jobs = group(own + outside, prev)
+    del own, outside, entries      # the postings and the board cache are in `jobs` now; free them before the rows are made
+    ex.jobs = []
 
     # 4. parse: the rules read every JD inside build.rows_for (rough.py)
 
@@ -376,6 +394,7 @@ def refresh(a):
     rows, used = build.rows_for(cands, jobs, emps, aliases, meta)
     kept = [r for r in rows if build.keep(r)]
     dropped = len(rows) - len(kept)
+    del rows, jobs, cands
 
     # 6. carry over, close, check, write
     out, bad, new, closed, carried = {}, collections.Counter(), 0, 0, 0
@@ -384,7 +403,8 @@ def refresh(a):
         if v["group_key"] not in prev:
             new += 1
         out[v["group_key"]] = v
-    for g, r in prev.items():
+    for r in prev_rows():          # the last output again, one row at a time: only what is carried or closed is kept
+        g = r["group_key"]
         if g in out:
             continue
         board = ":".join(r["job_key"].split(":")[:2])
@@ -445,7 +465,7 @@ def refresh(a):
     print(f"jobs open {n_open}: {new} new, {closed} closed today, {carried} carried over from boards not read today")
     if ex.state == "ok":
         n_ex = sum(1 for r in final if r["status"] == "open" and r.get("source") == extra_mod.SOURCE)
-        print(f"outside job data of {ex.source_date}: {len(ex.jobs)} postings taken, {n_ex} jobs open from it"
+        print(f"outside job data of {ex.source_date}: {ex.taken} postings taken, {n_ex} jobs open from it"
               + (f", left out: {ex.skipped}" if ex.skipped else ""))
     if bad:
         print(f"rows left out because they do not fit the format: {dict(bad)}")

@@ -333,6 +333,61 @@ test("size limits are checked as the answer streams in: a huge manifest is refus
   assert.equal(plainText("<p>Hello</p><script>evil()</script><style>x{}</style><ul><li>One</li><li>Two</li></ul>"), "Hello\n\n- One\n- Two");
 });
 
+test("a source Stapply lists as stale is a partial read; all of them stale is 'stale', not a changed format; the others are not downloaded again for it", async () => {
+  const t = await setup({ stale: { amazon: "old" } });
+  const r = await t.run();
+  assert.deepEqual([r.status, r.failed], ["ok", ["amazon"]]);
+  assert.deepEqual(t.meta().failed, ["amazon"]);
+  t.s.log.length = 0;
+  const again = await t.run({ now: NOW + 3600e3 });
+  assert.deepEqual([again.status, again.unchanged, again.failed], ["ok", true, ["amazon"]], "same data, the stale one still stale: nothing to download");
+  assert.equal(t.s.log.filter((l) => l.path.endsWith(".parquet")).length, 0);
+  const all = await setup({ stale: { amazon: "old", workday: "old" } });
+  const ra = await all.run();
+  assert.deepEqual([ra.status, ra.format], ["stale", undefined]);
+  assert.deepEqual(all.meta().boards, {});
+  await t.s.close(); await all.s.close();
+});
+
+test("four days with this program's own jobs file lost on day 2 and cut on day 3: the library still says a job is held, so one older than 30 days is never dropped", async () => {
+  const t = await setup();
+  const old = { ...t.f.workday[0], ats_id: "R20", title: "Data Analyst", posted_at: new Date(NOW - 29 * DAY).toISOString().slice(0, 10) + "T00:00:00", url: t.f.workday[0].url.replace(/R1$/, "R20") };
+  t.s.files.workday = parquet([...t.f.workday, old]);
+  const libraryFile = path.join(t.dir, "jobs.v1.jsonl.gz");
+  const writeLibrary = () => fs.writeFileSync(libraryFile, zlib.gzipSync(ids(t.out, WDB).map((id) => JSON.stringify({ job_key: `${WDB}:${id}`, status: "open", source: "stapply" })).join("\n") + "\n"));
+  const nextDay = (n) => { t.s.generatedAt = iso(NOW + n * DAY - 3600e3); return { ...day(n), libraryFile }; };
+  assert.equal((await t.run({ libraryFile })).status, "ok");                   // day 1
+  assert.ok(ids(t.out, WDB).includes("R20"));
+  writeLibrary();                                                              // what run.py wrote to pipeline/out
+  fs.rmSync(t.out);                                                            // day 2: the file is gone
+  const r2 = await t.run(nextDay(1));
+  assert.equal(r2.status, "ok");
+  assert.ok(ids(t.out, WDB).includes("R20"), "day 2: still held, though 30 days old and our own file lost it");
+  assert.equal(t.meta().boards[WDB], 9);
+  const cut = fs.readFileSync(t.out).subarray(0, 30);                          // day 3: the file is cut
+  fs.writeFileSync(t.out, cut);
+  const r3 = await t.run(nextDay(2));
+  assert.equal(r3.status, "ok");
+  assert.ok(ids(t.out, WDB).includes("R20"), "day 3: the same with a cut file");
+  const r4 = await t.run(nextDay(3));                                          // day 4: all normal again
+  assert.ok(ids(t.out, WDB).includes("R20") && r4.status === "ok", "day 4: it stays");
+  // without the library the same job would be dropped: that is what the library is for
+  const bare = await setup();
+  bare.s.files.workday = t.s.files.workday;
+  await bare.run();
+  fs.rmSync(bare.out);
+  bare.s.generatedAt = iso(NOW + 2 * DAY - 3600e3);
+  await bare.run(day(2));
+  assert.ok(!ids(bare.out, WDB).includes("R20"), "no file and no library: nothing says it was held");
+  await t.s.close(); await bare.s.close();
+});
+
+test("text: a <script that is never closed loses only that word, the text after it stays", () => {
+  assert.equal(plainText("<p>Know HTML such as <script and CSS.</p><p>Requirements: SQL</p>"), "Know HTML such as and CSS.\nRequirements: SQL");
+  assert.equal(plainText("<p>a</p><style>never closed <p>b</p>"), "a\nnever closed b");
+  assert.equal(plainText("<p>x</p><script>evil()</script><p>y</p>"), "x\ny");
+});
+
 test("as its own process: the answer is one line, the loopback address is the only other base accepted", async () => {
   const t = await setup();
   const out = await new Promise((ok) => {

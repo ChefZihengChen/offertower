@@ -40,13 +40,14 @@ class Result:
     def __init__(self, state, reason="", jobs=None, boards=None, source_date=None, skipped=None, rows=0):
         self.state, self.reason = state, reason
         self.jobs = jobs or []
+        self.taken = len(self.jobs)         # run.py lets go of jobs once they are grouped; this stays
         self.boards = boards or {}          # board -> rows of that company in the data (> 0)
         self.source_date = source_date      # YYYY-MM-DD, the data's generated_at
         self.skipped = skipped or {}        # why rows were left out -> how many
         self.rows = rows                    # lines read from the file
 
     def summary(self):
-        return {"state": self.state, "reason": self.reason, "jobs": len(self.jobs), "rows_read": self.rows,
+        return {"state": self.state, "reason": self.reason, "jobs": self.taken, "rows_read": self.rows,
                 "skipped": dict(self.skipped), "source_date": self.source_date}
 
 
@@ -158,26 +159,27 @@ def clean_row(raw, by_board, meta_boards):
     return p
 
 
-def read_lines(path):
-    """Every line of a gzip file, each at most MAX_LINE bytes (a longer line is returned as None). Raises on a file
-    that is not gzip or is cut short: a half file is not taken as if it were the data."""
-    out = []
+def iter_lines(path):
+    """The lines of a gzip file one by one, each at most MAX_LINE bytes (a longer line comes as None). Raises on a file
+    that is not gzip or is cut short: the caller then drops everything it read, a half file is not taken as the data."""
     if path.stat().st_size < 20:           # not even a gzip header and trailer: an empty or cut file
         raise ValueError("file too small")
+    n = 0
     with gzip.open(path, "rb") as f:
         while True:
             line = f.readline(MAX_LINE + 1)
             if not line:
-                return out
+                return
             if len(line) > MAX_LINE and not line.endswith(b"\n"):
                 while True:                          # drop the rest of the long line
                     rest = f.readline(MAX_LINE)
                     if not rest or rest.endswith(b"\n"):
                         break
                 line = None
-            out.append(line)
-            if len(out) > MAX_ROWS:
+            n += 1
+            if n > MAX_ROWS:
                 raise ValueError("too many lines")
+            yield line
 
 
 def load(now=None):
@@ -219,29 +221,29 @@ def load(now=None):
     meta_boards = {b: n for b, n in raw_boards.items()
                    if isinstance(b, str) and b in by_board and isinstance(n, int) and not isinstance(n, bool) and n > 0}
     fp = d / "jobs.jsonl.gz"
+    skipped, jobs, seen, n_lines = {}, [], set(), 0
     try:
-        lines = read_lines(fp)
+        for line in iter_lines(fp):          # one line at a time: the whole file is never held as text
+            n_lines += 1
+            if line is None:
+                why = "line too long"
+            else:
+                try:
+                    row = json.loads(line)
+                except (ValueError, RecursionError):
+                    row, why = None, "not JSON"
+                else:
+                    row = clean_row(row, by_board, meta_boards)
+                    why = row if isinstance(row, str) else ""
+            if why:
+                skipped[why] = skipped.get(why, 0) + 1
+                continue
+            if row["job_key"] in seen:
+                skipped["duplicate"] = skipped.get("duplicate", 0) + 1
+                continue
+            seen.add(row["job_key"])
+            row["source_date"] = source_date
+            jobs.append(row)
     except (OSError, EOFError, ValueError, zlib.error) as e:
         return Result("broken", f"jobs.jsonl.gz cannot be read ({type(e).__name__})", source_date=source_date)
-    skipped, jobs, seen = {}, [], set()
-    for line in lines:
-        if line is None:
-            why = "line too long"
-        else:
-            try:
-                row = json.loads(line)
-            except (ValueError, RecursionError):
-                row, why = None, "not JSON"
-            else:
-                row = clean_row(row, by_board, meta_boards)
-                why = row if isinstance(row, str) else ""
-        if why:
-            skipped[why] = skipped.get(why, 0) + 1
-            continue
-        if row["job_key"] in seen:
-            skipped["duplicate"] = skipped.get("duplicate", 0) + 1
-            continue
-        seen.add(row["job_key"])
-        row["source_date"] = source_date
-        jobs.append(row)
-    return Result("ok", jobs=jobs, boards=meta_boards, source_date=source_date, skipped=skipped, rows=len(lines))
+    return Result("ok", jobs=jobs, boards=meta_boards, source_date=source_date, skipped=skipped, rows=n_lines)

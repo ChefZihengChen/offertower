@@ -12,7 +12,7 @@ const now = Number(process.env.OJ_EXTRA_NOW) > 0 ? Number(process.env.OJ_EXTRA_N
 let r;
 if (!dir || !sourcesFile) r = { status: "failed", code: "no_dir", message: "OJ_EXTRA_DIR and OJ_EXTRA_SOURCES are needed" };
 else if (process.argv[2] === "off") { writeOff(dir); r = { status: "off" }; }
-else r = await readExtra({ dir, sourcesFile, base, timeoutMs, now,
+else r = await readExtra({ dir, sourcesFile, base, timeoutMs, now, libraryFile: process.env.OJ_EXTRA_LIBRARY || undefined,
   log: process.env.OJ_EXTRA_DEBUG ? (s) => console.error(`[extra ${Math.round(process.resourceUsage().maxRSS / 1024)} MB] ${s}`) : undefined });
 r.maxRssMb = Math.round(process.resourceUsage().maxRSS / 1024);
 process.stdout.write(`\nOJ_EXTRA_RESULT ${JSON.stringify(r)}\n`);

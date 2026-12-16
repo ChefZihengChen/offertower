@@ -127,15 +127,27 @@ export function extraOutcome(res, st, now) {
     // some of the files could not be read: the rest is used (and what was not read is kept as it was), but this is not a
     // full success: say so and look again at the next hourly check, then with the usual waits
     const fails = (st.extraFails ?? 0) + 1;
-    return { ...patch, extraProblem: "failed", extraFails: fails, extraDueAt: now + extraBackoffMs(fails), extraDataAt: at(res.dataAt) ?? src };
+    return { ...patch, extraProblem: "partial", extraFails: fails, extraDueAt: now + extraBackoffMs(fails), extraDataAt: at(res.dataAt) ?? src };
   }
   if (res?.status === "ok") {
-    Object.assign(patch, { extraProblem: null, extraFails: 0, extraDueAt: null, extraDataAt: at(res.dataAt) ?? src });
+    // extraFails is not cleared here: it is cleared when the import has worked (extra.ts), so a refresh that keeps failing after a good read waits longer each time
+    Object.assign(patch, { extraProblem: null, extraDueAt: null, extraDataAt: at(res.dataAt) ?? src });
     return patch;
   }
   if (res?.format) return { ...patch, extraProblem: "format", extraDueAt: null, extraFails: (st.extraFails ?? 0) + 1 };
   const fails = (st.extraFails ?? 0) + 1;
   return { ...patch, extraProblem: res?.status === "stale" ? "stale" : "failed", extraFails: fails, extraDueAt: now + extraBackoffMs(fails) };
+}
+
+/**
+ * The read worked but the rest of the refresh did not (busy, the pipeline failed, the import broke): when to look again.
+ * Null when something is planned already (a partial failure's wait stays as it was), else the next hourly look, then
+ * 1, 2, 4 ... at most 20 hours, the same waits as a failed read.
+ */
+export function extraRetryPatch(st, now) {
+  if (st.extraChoice !== "on" || st.extraDueAt != null) return null;
+  const fails = (st.extraFails ?? 0) + 1;
+  return { extraFails: fails, extraDueAt: now + extraBackoffMs(fails) };
 }
 
 /**
@@ -258,7 +270,7 @@ export const EXTRA_DONE_NOTE_MS = 30 * 60_000;
  * What the status line says about the extra jobs, or null when it has nothing to add (the caller then shows the line it
  * always showed). s: { note (refreshNote), swapped (a number above 0: the green "real jobs are ready" line has the floor),
  * extra (the \`extra\` of refreshView), now }. t is the app's t("中文", "English"); date turns "YYYY-MM-DD" into the short date.
- * Returns { id: "S1".."S11", tone: "blue" | "green" | "gray", text, append, search }: append = the text goes after the
+ * Returns { id: "S1".."S13", tone: "blue" | "green" | "gray", text, append, search }: append = the text goes after the
  * usual "jobs updated ..." with " · "; search = the line ends with a link to the search page.
  * Order (design 4.1): samples just swapped; a problem with the whole library (same cause, not repeated here); the first
  * time's progress; an update running now; a problem with the extra jobs only.
@@ -271,24 +283,27 @@ export function extraLine(s, t, date = (d) => d) {
   const line = (id, tone, text, more = {}) => ({ id, tone, text, append: false, search: false, ...more });
   const sd = x.source_date ? date(x.source_date) : "";
   const dd = x.data_date ? date(x.data_date) : "";
-  if (!x.ever_ok) {
+  const firstPartial = x.ever_ok && x.first_done_at == null && x.problem === "partial";
+  if (!x.ever_ok || firstPartial) {
     // downloading is the truth even when an old problem is still noted (a retry is under way); queued and merging only count
     // while there is no problem: a read that did not work never goes on to "being added"
     if (x.phase === "downloading") return line("S2", "blue", t("正在下载大公司岗位，大约几分钟。网页照常用，先别关运行网页的那个窗口。", "Downloading big-company jobs. This takes a few minutes. Keep using the app, and leave the window that runs it open."));
     if (x.phase === "queued" && !x.problem) return line("S1", "blue", t("正在更新岗位库，完了就开始下载大公司岗位。", "Updating jobs now. Big-company jobs download right after."));
     if (x.phase === "merging" && !x.problem) return line("S3", "blue", t("大公司岗位下载好了，正在放进岗位库，还要一会儿。", "Big-company jobs are downloaded and being added. A little longer."));
+    if (firstPartial) return line("S12", "blue", t("大公司岗位先补上了一部分，还有些公司这次没下载到，会再试。", "Some big-company jobs are in. A few companies did not download this time; we'll try again."));
     if (x.problem === "failed") return line("S7", "blue", t("大公司岗位这次没下载成功，会再试。其他岗位不受影响。", "Big-company jobs did not download this time. We'll try again. Other jobs are not affected."));
     if (x.problem === "stale") return line("S10", "blue", t(`大公司岗位的数据停在 ${sd}，太旧了，先不放进来。来源更新后会自动补上。`, `Big-company data stopped at ${sd}. That is too old to add; we'll add it once the source updates.`));
     if (x.problem === "format") return line("S11", "gray", t("大公司岗位的来源改了格式，这一版读不了，已有的岗位还在。请更新 Open JobHunt", "the big-company source changed its format and this version can't read it. Jobs you have stay. Please update Open JobHunt"), { append: true });
     return null;
   }
   const first = x.first_done_at != null && s.now - x.first_done_at < EXTRA_DONE_NOTE_MS;
-  if (first && x.phase == null) {
+  if (first && x.phase == null && !x.problem) {
     const n = x.first_added ?? 0;
     if (n > 0) return line("S4", "green", t(`大公司岗位补好了，多了 ${n} 个。现在就能搜到，对口的从下一批推荐开始出现。`, `Big-company jobs are in: ${n} job${n === 1 ? "" : "s"} added. Search them now; the ones that fit you start showing in your next daily picks.`), { search: true });
     return line("S5", "gray", t("大公司岗位下载好了，这次没有合适的新岗位", "big-company data downloaded; no suitable new jobs this time"), { append: true });
   }
   if (s.note?.running) return null;
+  if (x.problem === "partial") return line("S13", "gray", t("部分大公司这次没更新到，会再试", "some big companies did not update this time; we'll try again"), { append: true });
   if (x.problem === "failed") return line("S8", "gray", t(`大公司岗位这次没更新成，会再试（现在用的是 ${dd} 的数据）`, `big-company jobs did not update; we'll try again (using data from ${dd})`), { append: true });
   if (x.problem === "stale") return line("S9", "gray", t(`大公司岗位的数据停在 ${sd}，来源那边还没更新`, `big-company data stopped at ${sd}; the source has not updated since`), { append: true });
   if (x.problem === "format") return line("S11", "gray", t("大公司岗位的来源改了格式，这一版读不了，已有的岗位还在。请更新 Open JobHunt", "the big-company source changed its format and this version can't read it. Jobs you have stay. Please update Open JobHunt"), { append: true });

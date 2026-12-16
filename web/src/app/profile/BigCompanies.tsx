@@ -119,7 +119,7 @@ export function BigCompanies({ locale, initial, onboarded }: { locale: Locale; i
         : on && line && (
           <p className="mt-3 text-slate-700" role="status" data-extra-line={line.id}>
             {line.text}
-            {x.problem === "failed" && x.phase == null && <button type="button" disabled={busy} onClick={async () => { if (await act({ retry: true })) setRetried(true); }} className="ml-2 underline disabled:opacity-40">{t("现在再试", "Try now")}</button>}
+            {(x.problem === "failed" || x.problem === "partial") && x.phase == null && <button type="button" disabled={busy} onClick={async () => { if (await act({ retry: true })) setRetried(true); }} className="ml-2 underline disabled:opacity-40">{t("现在再试", "Try now")}</button>}
           </p>
         )}
       {on && asking && (
