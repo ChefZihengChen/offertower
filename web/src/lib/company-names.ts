@@ -16,7 +16,7 @@ export function companyKey(name: string): string {
 
 /** What people call a company when it is not the whole name: typed word -> the names (as companyKey writes them) it stands for. */
 const COMMON_NAMES: Record<string, string[]> = {
-  meta: ["Meta Platforms"], facebook: ["Meta Platforms"], amazon: ["Amazon.com", "Amazon Web Services"], aws: ["Amazon Web Services"],
+  meta: ["Meta Platforms"], facebook: ["Meta Platforms"], amazon: ["Amazon.com", "Amazon Web Services"], aws: ["Amazon Web Services", "Amazon.com"],
   cisco: ["Cisco Systems"], micron: ["Micron Technology"], citi: ["Citi", "Citigroup"], citibank: ["Citi", "Citibank", "Citigroup"],
   citigroup: ["Citi", "Citigroup"], hpe: ["Hewlett Packard Enterprise"], cadence: ["Cadence Design Systems"],
   bofa: ["Bank of America"], bankofamerica: ["Bank of America"], cvs: ["CVS Health"], dxc: ["DXC Technology"],

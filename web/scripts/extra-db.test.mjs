@@ -404,3 +404,30 @@ test("search: a company comes first only when what was typed IS its name (legal 
   assert.deepEqual(CN.typedCompanyKeys("Meta"), ["meta", "meta platforms"]);
   assert.deepEqual(CN.typedCompanyKeys("  !! "), []);
 });
+
+test("the list of company names behind search is renewed by an import and by switching off, and is one list for the whole program", async () => {
+  await pg.exec("delete from cards; delete from jobs");
+  await rows("delete from refresh_state");
+  await choice("on");
+  globalThis.__matchExec = async (s) => void (await pg.exec(s));
+  M.forgetCompanies();
+  assert.deepEqual(await M.companyRank("google"), [], "nothing yet; this look is kept");
+  assert.ok(globalThis.__companyCache, "kept on globalThis, where every route of the web app sees it");
+  // an import through the program's own door (the one the background update and `oj.mjs jobs import` use)
+  const root = path.resolve(import.meta.dirname, "..", "..");
+  const tmpDir = fs.mkdtempSync(path.join(root, "web", "scripts", ".tmp-import-"));
+  try {
+    gz(path.join(tmpDir, "jobs.v1.jsonl.gz"), [sj(1, { company: "Google LLC", group_key: "google|one" })]);
+    const { jobsImport } = await import("../src/lib/jobs-import.ts");
+    const r = await jobsImport({ file: path.relative(root, path.join(tmpDir, "jobs.v1.jsonl.gz")) });
+    assert.equal(r.body.ok, true, JSON.stringify(r.body));
+  } finally { fs.rmSync(tmpDir, { recursive: true, force: true }); }
+  assert.deepEqual(await M.companyRank("google"), ["Google LLC"], "searched once before the import, found at once after it");
+  const q = M.searchQuery({ userId: UID, kw: "google", place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 }, await M.companyRank("google"));
+  assert.equal((await rows(q.sql, q.params))[0]?.company, "Google LLC");
+  // switching off removes them, and the search forgets them at once
+  await X.turnOff();
+  assert.deepEqual(await M.companyRank("google"), []);
+  assert.deepEqual((await M.companyRank("aws")), []);
+  assert.deepEqual(M.typedCompanyKeys?.("aws") ?? (await import("../src/lib/company-names.ts")).typedCompanyKeys("aws"), ["aws", "amazon web services", "amazon"]);
+});

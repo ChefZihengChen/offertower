@@ -11,7 +11,8 @@ const LIB = path.join(import.meta.dirname, "..", "src", "lib");
 const DB_STUB = "data:text/javascript," + encodeURIComponent(
   "export const q = (sql, params = []) => globalThis.__matchQuery(sql, params);" +
   "export const one = async (sql, params = []) => (await q(sql, params))[0] ?? null;" +
-  "export const json = (v) => JSON.stringify(v);");
+  "export const json = (v) => JSON.stringify(v);" +
+  "export const exec = (sql) => (globalThis.__matchExec ? globalThis.__matchExec(sql) : q(sql));");
 let hooked = false;
 
 function hook() {

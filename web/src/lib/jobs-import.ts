@@ -2,6 +2,7 @@ import "server-only";
 import path from "node:path";
 import { exec, q } from "./db";
 import { replaceSampleFeeds } from "./feed";
+import { forgetCompanies } from "./match";
 import { noteManualImport, writeState } from "./refresh-state";
 import { importJobs, resolveImport, type ImportResult } from "./jobs-import-core.mjs";
 
@@ -36,5 +37,6 @@ export async function jobsImport(body: Record<string, unknown>): Promise<{ statu
     return { status: 422, body: { ok: false, code: "bad_file", message: e instanceof Error ? e.message : "The file could not be read." } };
   } finally {
     g.__jobsImport = false;
+    forgetCompanies();   // what the import brought can be searched by company name at once
   }
 }

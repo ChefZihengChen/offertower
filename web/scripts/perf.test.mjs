@@ -58,9 +58,14 @@ await rows(`insert into cards (user_id, job_key, source, decision)
 
 async function timed(sql, params) {
   await rows(sql, params);                               // the first run warms the cache, as a page the user reopens
-  const t = Date.now();
-  const out = await rows(sql, params);
-  return { ms: Date.now() - t, out };
+  // the quickest of three: one stall of a busy machine must not fail a test that is about the query's shape
+  let ms = Infinity, out = [];
+  for (let i = 0; i < 3; i++) {
+    const t = Date.now();
+    out = await rows(sql, params);
+    ms = Math.min(ms, Date.now() - t);
+  }
+  return { ms, out };
 }
 const plan = async (sql, params) => (await rows("explain analyze " + sql, params)).map((r) => r["QUERY PLAN"]).join("\n");
 

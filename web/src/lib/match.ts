@@ -321,9 +321,11 @@ export function pickFeed(scored: Scored[], today = new Date(), perDay = PER_DAY)
 export const JOB_COLS_J = JOB_COLS.split(",").map((c) => c.trim())
   .map((c) => (c === "sponsor_status" ? `${SPONSOR_KEY_SQL} as sponsor_status` : `j.${c}`)).join(", ");
 
-let companyCache: { at: number; byKey: Map<string, string[]> } | null = null;
+// kept on globalThis like the other state of this program: each route of the web app may load its own copy of this file, and an
+// import or a switch-off in one must be seen by a search in another
+const gc = globalThis as unknown as { __companyCache?: { at: number; byKey: Map<string, string[]> } | null };
 /** For tests and after an import: forget the list of company names below. */
-export function forgetCompanies() { companyCache = null; }
+export function forgetCompanies() { gc.__companyCache = null; }
 
 /**
  * The company names, as open jobs spell them ("Google LLC"), that what was typed is the name of (lib/company-names.ts): what
@@ -334,13 +336,13 @@ export function forgetCompanies() { companyCache = null; }
 export async function companyRank(kw: string): Promise<string[]> {
   const want = typedCompanyKeys(kw);
   if (!want.length) return [];
-  if (!companyCache || Date.now() - companyCache.at > 60_000) {
+  if (!gc.__companyCache || Date.now() - gc.__companyCache.at > 60_000) {
     const r = await q<{ company: string }>("select distinct company from jobs where status = 'open'");
     const byKey = new Map<string, string[]>();
     for (const x of r) { const k = companyKey(x.company); byKey.set(k, [...(byKey.get(k) ?? []), x.company]); }
-    companyCache = { at: Date.now(), byKey };
+    gc.__companyCache = { at: Date.now(), byKey };
   }
-  return want.flatMap((k) => companyCache!.byKey.get(k) ?? []);
+  return want.flatMap((k) => gc.__companyCache!.byKey.get(k) ?? []);
 }
 
 /** The search page's query (app/search/page.tsx): open US jobs matching the keyword and filters, newest first, one

@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { one, q } from "./db";
+import { forgetCompanies } from "./match";
 import { readState, writeState } from "./refresh-state";
 import { extraOutcome, extraRetryPatch, runExtraReader } from "./refresh-core.mjs";
 import type { ExtraPhase, ExtraView, ExtraReaderAnswer, RefreshState } from "./refresh-core.mjs";
@@ -195,5 +196,6 @@ export async function turnOff() {
     `delete from public.jobs j where j.source = 'stapply'
         and not exists (select 1 from public.cards c where c.job_key = j.job_key and ${KEPT_CARD("c")}) returning j.job_key`);
   const left = await one<{ n: number }>("select count(*)::int as n from public.jobs where source = 'stapply'");
+  forgetCompanies();   // the companies that went must not be put first in a search any more
   return { removed: gone.length, kept: left?.n ?? 0 };
 }
