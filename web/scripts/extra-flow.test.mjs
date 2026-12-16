@@ -262,3 +262,33 @@ test("the AI's door cannot reach the switch: nothing under /api/agent, lib/agent
   // what oj.mjs sends carries no Origin (lib/agent-token.ts), which the switch refuses
   assert.equal(isOwnPage({ headers: { get: (n) => ({ host: "127.0.0.1:3000", "x-oj-token": "x" })[n.toLowerCase()] ?? null } }), false);
 });
+
+test("a read that worked but a refresh that did not (busy, failed, import broke) plans the next hourly look; a read that did not work leaves its own plan", async () => {
+  const withRetry = (o = {}) => { const x = hooks(o); x.h.retry = async () => void x.log.push("retry"); return x; };
+  for (const [name, over] of [["busy", { spawn: fakeSpawn(3) }], ["failed", { spawn: fakeSpawn(4) }], ["import broke", { importJobs: async () => { throw new Error("db"); } }]]) {
+    const { d } = deps(over);
+    const { h, log } = withRetry();
+    const r = await refreshOnce({ ...d, extra: h });
+    assert.equal(r.ok, false, name);
+    assert.ok(log.includes("retry"), `${name}: retried at the next look, not in 20 hours`);
+  }
+  const good = withRetry();
+  await refreshOnce({ ...deps().d, extra: good.h });
+  assert.ok(!good.log.includes("retry"), "all went well: nothing to retry");
+  const bad = withRetry({ answer: { status: "failed", code: "timeout" } });
+  await refreshOnce({ ...deps({ spawn: fakeSpawn(4) }).d, extra: bad.h });
+  assert.ok(!bad.log.includes("retry"), "the read itself failed: its own back-off decides");
+});
+
+test("a read where some source failed is not a full success: the problem shows, the data date moves, and the next look is the next hour", () => {
+  const part = extraOutcome({ status: "ok", failed: ["workday"], dataAt: "2026-12-15T09:00:00.000Z", sourceAt: "2026-12-15T09:00:00.000Z" }, { extraFails: 0 }, NOW);
+  assert.deepEqual([part.extraProblem, part.extraFails, part.extraDueAt], ["failed", 1, NOW]);
+  assert.equal(part.extraDataAt, Date.parse("2026-12-15T09:00:00.000Z"));
+  const again = extraOutcome({ status: "ok", failed: ["workday"], dataAt: "2026-12-15T09:00:00.000Z" }, { extraFails: 1 }, NOW);
+  assert.equal(again.extraDueAt, NOW + H, "then the usual waits");
+  assert.deepEqual(extraOutcome({ status: "ok", failed: [], dataAt: "2026-12-15T09:00:00.000Z" }, { extraFails: 3 }, NOW).extraProblem, null);
+  // the page says it as it says any failed update
+  const t = tFor("en");
+  const line = extraLine({ note: null, now: NOW, extra: { choice: "on", phase: null, ever_ok: true, first_done_at: "x", first_added: 3, problem: "failed", data_date: "2026-12-15", source_date: "2026-12-15" } }, t);
+  assert.match(line.text ?? String(line), /did not update/);
+});

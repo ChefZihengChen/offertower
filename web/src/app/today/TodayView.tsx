@@ -173,7 +173,7 @@ export function TodayView({ locale, initial, decided: decided0, initialView, loc
 
   return (
     <div>
-      <p className="-mt-3 mb-3 text-sm text-slate-500 sm:mb-4">
+      <p className="mb-3 text-sm text-slate-500 sm:mb-4">
         <span className="max-sm:hidden">{t(`今天推了 ${fedToday} 个，已处理 ${decided.length} 个，想投 ${wanted} 个`, `${fedToday} today, ${decided.length} decided, ${wanted} wanted`)}</span>
         {/* a phone has room for one line above the cards: the count that matters there is what is left */}
         <span className="sm:hidden">{t(`已处理 ${decided.length}/${fedToday}`, `${decided.length} of ${fedToday} decided`)}</span>

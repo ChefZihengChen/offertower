@@ -201,6 +201,138 @@ test("one source failing does not lose the others; its companies stay out of boa
   await t.s.close(); await t2.s.close();
 });
 
+const WDB = "workday:examplerobotics/wd1/Careers";
+const ids = (f, b) => lines(f).filter((j) => j.board === b).map((j) => j.id).sort();
+const day = (n) => ({ now: NOW + n * DAY });
+const failWorkday = (fetchFn = fetch) => (u, o) => (String(u).includes("/workday/") ? Promise.resolve(new Response("", { status: 404 })) : fetchFn(u, o));
+
+test("three days in a row: a source that fails on day 2 keeps its old rows, so on day 3 a job older than 30 days is still held", async () => {
+  const t = await setup();
+  const old = { ...t.f.workday[0], ats_id: "R20", title: "Data Analyst", posted_at: new Date(NOW - 29 * DAY).toISOString().slice(0, 10) + "T00:00:00", url: t.f.workday[0].url.replace(/R1$/, "R20") };
+  t.s.files.workday = parquet([...t.f.workday, old]);
+  assert.equal((await t.run()).status, "ok");                                   // day 1: R20 is 29 days old, taken
+  assert.ok(ids(t.out, WDB).includes("R20"));
+  const day1 = ids(t.out, WDB);
+  t.s.generatedAt = iso(NOW + 1 * DAY - 3600e3);
+  const r2 = await t.run({ ...day(1), fetchFn: failWorkday() });                // day 2: workday cannot be read
+  assert.deepEqual([r2.status, r2.failed], ["ok", ["workday"]]);
+  assert.deepEqual(ids(t.out, WDB), day1, "the old rows of the failed source are kept as they were");
+  assert.equal(t.meta().boards[WDB], undefined, "and its companies are not 'read': nothing is closed");
+  assert.deepEqual(t.meta().failed, ["workday"]);
+  t.s.generatedAt = iso(NOW + 2 * DAY - 3600e3);
+  const r3 = await t.run(day(2));                                               // day 3: back; R20 is now 31 days old
+  assert.deepEqual([r3.status, r3.failed], ["ok", []]);
+  assert.ok(ids(t.out, WDB).includes("R20"), "a job we held is kept, though it is now older than 30 days");
+  assert.equal(t.meta().boards[WDB], 9);
+  await t.s.close();
+});
+
+test("a source Stapply lists as stale keeps its old rows; so do a changed list, a whole-stale read and a same-date look", async () => {
+  const t = await setup();
+  await t.run();
+  const first = ids(t.out, WDB), cloud = ids(t.out, "amazon:amazon");
+  t.s.generatedAt = iso(NOW + DAY - 3600e3); t.s.stale = { workday: "old" };
+  await t.run(day(1));
+  assert.deepEqual(ids(t.out, WDB), first, "stale source: rows kept");
+  assert.equal(t.meta().boards[WDB], undefined);
+  assert.deepEqual(ids(t.out, "amazon:amazon"), cloud);
+  // too old to use: only meta changes
+  await t.run({ now: NOW + 9 * DAY });
+  assert.deepEqual(ids(t.out, WDB), first, "whole data stale: the file is not touched");
+  // a different list that still names the company: rows kept for the companies in it
+  t.s.stale = {}; t.s.generatedAt = iso(NOW + 9 * DAY - 3600e3);
+  await t.run({ now: NOW + 9 * DAY, sources: { skip_title: "\\b(manager)\\b" }, fetchFn: failWorkday() });
+  assert.ok(first.every((id) => ids(t.out, WDB).includes(id)), "changed list and a failure: old rows still there");
+  await t.s.close();
+});
+
+test("is_stale means 'not refreshed this time', not 'closed': a company with only stale rows is not read; a stale row we hold stays, a new one is not taken", async () => {
+  const t = await setup();
+  await t.run();
+  const first = ids(t.out, WDB);
+  // some rows stale: they still count as present; those we hold are kept, and a stale new one is not taken
+  const some = t.f.workday.map((r) => (r.ats_id === "R1" ? { ...r, is_stale: true } : r));
+  some.push({ ...t.f.workday[0], ats_id: "R30", title: "Brand New Analyst", is_stale: true, url: t.f.workday[0].url.replace(/R1$/, "R30") });
+  t.s.files.workday = parquet(some);
+  t.s.generatedAt = iso(NOW + DAY - 3600e3);
+  await t.run(day(1));
+  assert.deepEqual(ids(t.out, WDB), first, "R1 (stale, held) stays; R30 (stale, new) is not taken");
+  assert.equal(t.meta().boards[WDB], 9, "stale rows count as present, so a job missing from the file would be closed");
+  // every row stale: the company counts as not read
+  t.s.files.workday = parquet(t.f.workday.map((r) => ({ ...r, is_stale: true })));
+  t.s.generatedAt = iso(NOW + 2 * DAY - 3600e3);
+  await t.run(day(2));
+  assert.equal(t.meta().boards[WDB], undefined, "all stale: not in boards, so run.py closes nothing");
+  assert.deepEqual(ids(t.out, WDB), first, "and its old rows stay as they were");
+  assert.deepEqual(Object.keys(t.meta().boards), ["amazon:amazon"]);
+  await t.s.close();
+});
+
+test("one bad link does not sink a source; a cut connection in the middle of an answer is tried again; the odd are refused early", async () => {
+  const t = await setup();
+  t.s.files.workday = parquet([...t.f.workday, { ...t.f.workday[0], ats_id: "R77", url: "https://examplerobotics.wd1.myworkdayjobs.com/%ZZ/job/x/R77" }]);
+  const r = await t.run();
+  assert.deepEqual([r.status, r.failed], ["ok", []]);
+  assert.equal(r.badUrls, 1);
+  assert.equal(t.meta().boards[WDB], 8, "the bad row is not counted");
+  // the connection is cut in the middle of the first answer for the file: the second try works
+  const t2 = await setup();
+  let n = 0;
+  const cut = async (u, o) => {
+    const res = await fetch(u, o);
+    if (String(u).includes("/workday/") && n++ === 0) return new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array(10)); c.error(new TypeError("terminated")); } }), { status: 206, headers: res.headers });
+    return res;
+  };
+  const r2 = await t2.run({ fetchFn: cut });
+  assert.deepEqual([r2.status, r2.failed], ["ok", []]);
+  assert.equal(n, 2);
+  // always cut: bounded tries, then a failed source (not a hang)
+  const t3 = await setup();
+  let m = 0;
+  const always = async (u, o) => {
+    const res = await fetch(u, o);
+    if (String(u).includes("/workday/")) { m++; return new Response(new ReadableStream({ start(c) { c.error(new TypeError("terminated")); } }), { status: 206, headers: res.headers }); }
+    return res;
+  };
+  const r3 = await t3.run({ fetchFn: always });
+  assert.deepEqual(r3.failed, ["workday"]);
+  assert.ok(m <= 6, `bounded tries (${m})`);
+  // the data's date more than a day ahead of this computer is not used (as pipeline/extra.py), a few hours ahead is
+  const t4 = await setup({ generatedAt: iso(NOW + 5 * DAY) });
+  assert.equal((await t4.run()).code, "future");
+  const t5 = await setup({ generatedAt: iso(NOW + 3 * 3600e3) });
+  assert.equal((await t5.run()).status, "ok");
+  // a link with a port other than 443 is not the company's
+  const src = loadSources(sourcesFile(t.dir));
+  assert.equal(companyOf(src, "workday", "https://examplerobotics.wd1.myworkdayjobs.com:8443/Careers/job/1"), null);
+  assert.equal(companyOf(src, "workday", "https://examplerobotics.wd1.myworkdayjobs.com:443/Careers/job/1")?.name, "Example Robotics");
+  for (const x of [t, t2, t3, t4, t5]) await x.s.close();
+});
+
+test("size limits are checked as the answer streams in: a huge manifest is refused after a few MB, and text is cut before any pattern runs", async () => {
+  const http = await import("node:http");
+  let sent = 0;
+  const srv = http.createServer((q, r) => {
+    r.writeHead(200);
+    const c = Buffer.alloc(1 << 20, 32);
+    let i = 0;
+    const go = () => { while (i++ < 300) { sent++; if (!r.write(c)) return r.once("drain", go); } r.end(); };
+    go();
+  });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const d = tmp("extra");
+  const r = await readExtra({ dir: path.join(d, "x"), sourcesFile: sourcesFile(d), base: `http://127.0.0.1:${srv.address().port}`, now: NOW });
+  srv.closeAllConnections(); srv.close();
+  assert.equal(r.code, "bad_manifest");
+  assert.ok(sent < 40, `only ${sent} MB of 300 were taken in`);
+  for (const bad of ["<script>".repeat(100000), "\n\r".repeat(50000), "\n" + " ".repeat(100000), "<a".repeat(200000), "<li".repeat(100000)]) {
+    const t0 = Date.now();
+    const out = plainText(bad);
+    assert.ok(Date.now() - t0 < 200 && out.length <= 16000);
+  }
+  assert.equal(plainText("<p>Hello</p><script>evil()</script><style>x{}</style><ul><li>One</li><li>Two</li></ul>"), "Hello\n\n- One\n- Two");
+});
+
 test("as its own process: the answer is one line, the loopback address is the only other base accepted", async () => {
   const t = await setup();
   const out = await new Promise((ok) => {

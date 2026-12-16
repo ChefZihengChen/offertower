@@ -130,8 +130,8 @@ export function AddForm({ locale }: { locale: Locale }) {
           {box === "read" && <p className="text-sm text-slate-600">{t("读到下面这些。请核对公司、职位和正文，不对就直接改。来源：", "This is what was read. Check the company, title and text, and edit anything that is wrong. Source: ")}<a href={link()} target="_blank" rel="noreferrer" className="break-all underline">{link()}</a></p>}
           {sign && <p className="text-sm text-amber-800" role="status">{t("读到的内容可能不是一个具体岗位（比如已下架或是列表页），请核对下面的正文再继续。", "What was read may not be one specific job (for example it was taken down, or it is a listing page). Check the text below before you go on.")}{sign.quote && <span className="mt-1 block text-xs">{t("触发的句子：", "Triggered by: ")}“{sign.quote}”</span>}</p>}
           <div className="grid gap-3 sm:grid-cols-2">
-            <input placeholder={t("公司（选填）", "Company (optional)")} aria-label={t("公司", "Company")} value={f.company} onChange={(e) => edit("company", e.target.value)} className={input} />
-            <input placeholder={t("职位（选填）", "Job title (optional)")} aria-label={t("职位", "Job title")} value={f.title} onChange={(e) => edit("title", e.target.value)} className={input} />
+            <input placeholder={linkedin ? t("公司（请填上）", "Company (please fill in)") : t("公司（选填）", "Company (optional)")} aria-label={t("公司", "Company")} value={f.company} onChange={(e) => edit("company", e.target.value)} className={input} />
+            <input placeholder={linkedin ? t("职位（请填上）", "Job title (please fill in)") : t("职位（选填）", "Job title (optional)")} aria-label={t("职位", "Job title")} value={f.title} onChange={(e) => edit("title", e.target.value)} className={input} />
           </div>
           <textarea ref={jd} rows={box === "read" ? 14 : 10} placeholder={t("JD 全文", "The full posting")} aria-label={t("JD 全文", "The full posting")} value={f.text} onChange={(e) => editText(e.target.value)} className={input} />
           {n < 200 && <p className="text-xs text-slate-500">{t(`至少 200 个字符（现在 ${n}）`, `At least 200 characters needed (now ${n})`)}</p>}

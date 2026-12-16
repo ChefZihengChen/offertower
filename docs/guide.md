@@ -83,14 +83,27 @@ clearance only", and puts jobs with no record after the others.
 ## Big-company jobs (optional, off by default)
 
 Some big companies cannot be read by this program. You can add them from the public job data that Stapply collects and
-publishes.
+publishes. No Stapply account or key is needed.
 
-- **Turning it on**: "Today" asks you once; or press "Add them" under "Big-company jobs" on your profile. Nothing is
-  downloaded before that. The first download is about 200 MB and takes a few minutes. Keep using the app meanwhile, and
-  leave the terminal window that runs it open.
-- **What is different**: this data can lag behind the company's site. The job's details say "From Stapply's public data"
-  with the date of the data; check on the company site that the job is still there before you apply. When a posting has no
-  date, the page does not say how long ago it was posted.
+- **Turning it on**: once your profile is set up and the first update of real jobs has worked, "Today" asks you once; or
+  press "Add them" under "Big-company jobs" on your profile. Nothing is downloaded before that.
+- **What downloads it**: the open web app, in the background, so leave the terminal window that runs it open. Telling your
+  AI "refresh jobs" does not download it, and neither does the app when automatic updates are off (`OJ_AUTO_REFRESH=0`).
+- **How long**: about 200 MB the first time. The download takes a few minutes, and then the jobs are sorted. If that is also
+  the first read of every job board, it can take another 10 to 20 minutes. The page tells you when it is done: you can search
+  the jobs right away, and they start showing in your next daily picks. Later, whenever the data is updated, the job list is
+  downloaded again with the text of new jobs, about 100 MB each time.
+- **Which jobs**: 48 companies; press "See all companies" for the list. US jobs only, and the first time only those posted in
+  the last 30 days or with no date.
+- **What is different**:
+  - This data can lag behind the company's site. The job's details say "From Stapply's public data" with the date of the
+    data; check on the company site that the job is still there before you apply. When a posting has no date, the page does
+    not say how long ago it was posted.
+  - You can read these jobs and tailor a resume to them, but you fill in most of the application forms yourself. For Workday,
+    first turn on the experimental option in the extension's settings; it fills basic fields only. The extension does not
+    support the companies' own sites, such as Amazon and Google.
+- **Your information**: your profile and resume are never sent. The jobs are filtered on your computer only, and this project
+  does not pass them on.
 - **How Stapply collects it**: it uses browser-simulating tools on Workday, Meta and Tesla to get past those sites' bot
   checks. This program does not do that: it only downloads the files Stapply already published, and when it meets a bot
   check while reading a job board itself, it skips the board.
@@ -150,6 +163,7 @@ To start over instead, do steps 1 and 2, then run `npm run dev` again.
 | What you see | Why, and what to do |
 |---|---|
 | The AI says `web_not_running` | The app is not running: run `npm run dev` in the project folder and keep it open. If it is running, see the Codex sandbox note above. |
+| You want the new version, or the page says "Please update Open JobHunt" | Stop the app (`Ctrl+C` in its terminal), then run `git pull`, `npm install` and `npm run dev` in the project folder, in that order. |
 | `npm install` prints yellow `npm warn` lines | Fine. Only `npm error` means it failed. |
 | The terminal says `Port 3000 is in use ... using 3001` | The app moved to another port. Open the address after `Local:`; your AI finds it on its own. |
 | The fetch ends with `boards read 0/...` and says it could not reach the job boards | This computer (or your AI tool's sandbox) has no internet: offline, a proxy or VPN, or the Codex sandbox. Nothing was written; do not import. Run it again once you are online. |

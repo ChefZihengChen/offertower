@@ -122,7 +122,7 @@ export const TITLE_OVER_SQL = `(j.title !~* ${pgRe(TITLE_INTERN)}
        or (j.title ~* ${pgRe(TITLE_WEAK)} and j.title !~* ${pgRe(TITLE_STARTER)})))`;
 
 /** No starter level stated and the lowest pay at the floor or above, in any of the four pay units. */
-const PAY_OVER_SQL = `(coalesce(j.employment_type, '') <> 'internship'
+export const PAY_OVER_SQL = `(coalesce(j.employment_type, '') <> 'internship'
   and coalesce(j.seniority, 'unclear') not in (${sqlList(STARTER_LEVELS)})
   and (${Object.entries(PAY_FLOOR).map(([period, floor]) => `(j.salary_period = '${period.replace(/[^a-z]/g, "")}' and j.salary_min >= ${Number(floor)})`).join(" or ")}))`;
 
@@ -189,7 +189,8 @@ export function searchGroupSql(g: SearchGroup, arg: (v: unknown) => string) {
 /** Open jobs that pass the hard filters for this user, newest first (at most `limit` read from the table). Jobs from outside data
  *  (the optional big-company jobs) are read apart, up to `extraLimit`: a first download adds thousands of jobs seen "today",
  *  and in one list sorted by first_seen they would push every job the program read itself out of the first `limit`. With
- *  none of them in the table the result is exactly what it was before. */
+ *  none of them in the table the same rows are read, in the same order, as before this feature (the own-jobs query is the old one
+ *  plus `source is null`, which every row satisfies then; only one cheap look at the table is added). */
 export async function candidates(p: MatchProfile, me: Me, today = new Date(), limit = 4000, extraLimit = 2000): Promise<MatchJob[]> {
   const places = p.target_places ?? [];
   const anywhere = !places.length || places.includes("anywhere");
@@ -211,7 +212,7 @@ export async function candidates(p: MatchProfile, me: Me, today = new Date(), li
         and ($2::boolean is not true or (not ${CITIZENS_SQL} and ($9::boolean or coalesce(j.sponsor_status, '') <> 'jd_no')))
         and (cardinality($3::text[]) = 0 or j.function = any($3::text[]) or j.function_also && $3::text[])
         and ($4::boolean or j.states && $5::text[] or ($6::boolean and j.workplace = 'remote'))
-      order by ${own ? "j.first_seen" : SORT_DATE_SQL} desc, j.job_key
+      order by ${own ? "j.first_seen desc" : `${SORT_DATE_SQL} desc, j.job_key`}
       limit ${Number(n)}`, params);
   const rows = await read(true, limit);
   // no job from outside data in the table (the usual case): nothing more to read

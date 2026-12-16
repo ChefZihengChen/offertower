@@ -118,6 +118,11 @@ export function extraHooks() {
       if (st.extraChoice !== "on") return;
       await writeState(extraOutcome(a, st, Date.now()));
     },
+    retry: async () => {
+      const st = await readState();
+      if (st.extraChoice !== "on") return;
+      await writeState({ extraDueAt: Math.min(st.extraDueAt ?? Infinity, Date.now()) });
+    },
     imported: async (a: ExtraReaderAnswer) => {
       const st = await readState();
       if (st.extraChoice !== "on" || a.status !== "ok") return;

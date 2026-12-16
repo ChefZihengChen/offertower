@@ -123,6 +123,12 @@ export function extraOutcome(res, st, now) {
   const patch = {};
   const src = at(res?.sourceAt);
   if (src != null) patch.extraSourceAt = src;
+  if (res?.status === "ok" && Array.isArray(res.failed) && res.failed.length) {
+    // some of the files could not be read: the rest is used (and what was not read is kept as it was), but this is not a
+    // full success: say so and look again at the next hourly check, then with the usual waits
+    const fails = (st.extraFails ?? 0) + 1;
+    return { ...patch, extraProblem: "failed", extraFails: fails, extraDueAt: now + extraBackoffMs(fails), extraDataAt: at(res.dataAt) ?? src };
+  }
   if (res?.status === "ok") {
     Object.assign(patch, { extraProblem: null, extraFails: 0, extraDueAt: null, extraDataAt: at(res.dataAt) ?? src });
     return patch;
@@ -137,13 +143,15 @@ export function extraOutcome(res, st, now) {
  * importJobs(): Promise<{imported, closed}> }. State fields: lastStartedAt, lastSuccessAt (ms), status, imported,
  * closed, errorCode, errorTail.
  * Optional deps.extra (the extra jobs): { enabled(): Promise<boolean>, read(): Promise<readerAnswer>, phase(p),
- * noted(answer), imported(answer, importResult) }. The reader goes first; whatever happens to it, the pipeline and the
+ * noted(answer), imported(answer, importResult), retry?() }. The reader goes first; whatever happens to it, the pipeline and the
  * import run as they always did.
  */
 export async function refreshOnce(deps) {
   const { state, extra } = deps;
   await state.set({ lastStartedAt: deps.now() });
   let ex = null;
+  // the read worked but the rest of this refresh did not: the next hourly check tries again (not in 20 hours)
+  const retry = async () => { if (ex && ex.status === "ok" && extra) await extra.retry?.().catch((e) => console.error("[open-jobhunt] could not plan the retry", e)); };
   try {
     if (extra && (await extra.enabled())) {
       await extra.phase("downloading");
@@ -160,8 +168,9 @@ export async function refreshOnce(deps) {
   }
   try {
     const r = await runPipeline(deps);
-    if (r.kind === "busy") return { ok: false, status: "busy", code: "busy" }; // someone else is refreshing: no error, try next check
+    if (r.kind === "busy") { await retry(); return { ok: false, status: "busy", code: "busy" }; } // someone else is refreshing: no error, try next check
     if (r.kind !== "ok") {
+      await retry();
       await state.set({ status: r.kind, errorCode: r.code, errorTail: r.tail });
       return { ok: false, status: r.kind, code: r.code };
     }
@@ -172,6 +181,7 @@ export async function refreshOnce(deps) {
       return { ok: true, status: "ok", imported: n.imported ?? 0, closed: n.closed ?? 0 };
     } catch (e) {
       const code = e && typeof e === "object" && typeof e.code === "string" ? `import_${e.code}` : "import_failed";
+      await retry();
       await state.set({ status: "failed", errorCode: code, errorTail: tailOf(e instanceof Error ? e.message : String(e)) });
       return { ok: false, status: "failed", code };
     }

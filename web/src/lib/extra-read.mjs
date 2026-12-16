@@ -4,7 +4,7 @@
 // merges with the jobs it read itself (docs: spec 大公司岗位, contracts A and B).
 //
 // It runs as its own Node process (lib/extra-read-main.mjs), never inside the web server. Plain JavaScript so the tests
-// (web/scripts/extra.test.mjs) run the same code against a fake server.
+// (web/scripts/extra-read.test.mjs, extra-flow.test.mjs) run the same code against a fake server.
 //
 // What it does NOT do: download a whole file (the biggest is 719 MB). It asks for byte ranges only (HTTP Range) and reads
 // only the columns it needs, and for the job text only the page ranges of the rows that passed the title filter and
@@ -51,15 +51,41 @@ export function dayOf(v) {
   return null;
 }
 
+const MAX_TEXT_IN = 48_000;   // what is looked at of one description; the rest is cut BEFORE any pattern runs
+
+/** Drop every <tag ...>...</tag> of one name, in one pass (no pattern that can run away on odd input). */
+function dropBlocks(t, name) {
+  const low = t.toLowerCase();
+  let out = "", at = 0;
+  for (;;) {
+    const a = low.indexOf("<" + name, at);
+    if (a < 0 || !/[\s>/]/.test(low[a + name.length + 1] ?? ">")) { if (a >= 0) { out += t.slice(at, a + 1); at = a + 1; continue; } break; }
+    const b = low.indexOf("</" + name, a);
+    out += t.slice(at, a) + " ";
+    if (b < 0) { at = t.length; break; }
+    const c = low.indexOf(">", b);
+    at = c < 0 ? t.length : c + 1;
+  }
+  return out + t.slice(at);
+}
+
 /** Posting text as plain text; descriptions are mostly text already, a few are HTML. */
 export function plainText(v) {
-  let t = typeof v === "string" ? v : "";
+  let t = typeof v === "string" ? v.slice(0, MAX_TEXT_IN) : "";
   if (/<\/?[a-z][^<>]*>/i.test(t)) {
-    t = t.replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, " ")
-      .replace(/<li[^>]*>/gi, "\n- ").replace(/<br\s*\/?>|<\/(p|div|h[1-6]|ul|ol)>/gi, "\n").replace(/<[^<>]+>/g, " ")
+    t = dropBlocks(dropBlocks(t, "script"), "style")
+      .replace(/<li[^<>]*>/gi, "\n- ").replace(/<br\s*\/?>|<\/(p|div|h[1-6]|ul|ol)>/gi, "\n").replace(/<[^<>]+>/g, " ")
       .replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
   }
-  return t.replace(/[ \t ]+/g, " ").replace(/\n\s*\n\s*(\n\s*)+/g, "\n\n").split("\n").map((l) => l.trim()).join("\n").trim().slice(0, MAX_TEXT);
+  const out = [];
+  let blank = 0;
+  for (const raw of t.replace(/[ \t\u00a0\f\v\r]+/g, " ").split("\n")) {
+    const l = raw.trim();
+    if (!l) { if (++blank === 1 && out.length) out.push(""); continue; }
+    blank = 0;
+    out.push(l);
+  }
+  return out.join("\n").trim().slice(0, MAX_TEXT);
 }
 
 const cut = (v, n) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "");
@@ -92,15 +118,18 @@ export function loadSources(file) {
 }
 
 /** The company a posting url belongs to, or null (not https, or a host/site that is not on the list: dropped). */
-export function companyOf(src, source, rawUrl) {
+export function companyOf(src, source, rawUrl, onBad = () => {}) {
   let u;
-  try { u = new URL(rawUrl); } catch { return null; }
-  if (u.protocol !== "https:" || u.username || u.password) return null;
+  try { u = new URL(rawUrl); } catch { onBad(); return null; }
+  if (u.protocol !== "https:" || u.username || u.password || (u.port && u.port !== "443")) return null;
   const host = u.hostname.toLowerCase();
   if (source === "workday") {
     const segs = u.pathname.split("/").filter(Boolean);
     if (segs.length && /^[a-z]{2}(-[a-z]{2,4})?$/i.test(segs[0])) segs.shift();   // en-US
-    return segs.length ? src.bySite.get(`${host}|${decodeURIComponent(segs[0]).toLowerCase()}`) ?? null : null;
+    if (!segs.length) return null;
+    let site;
+    try { site = decodeURIComponent(segs[0]).toLowerCase(); } catch { onBad(); return null; }   // one bad %-escape skips this row only
+    return src.bySite.get(`${host}|${site}`) ?? null;
   }
   return src.byHost.get(`${source}|${host}`) ?? null;
 }
@@ -146,6 +175,27 @@ export function makeNet({ base, fetchFn = globalThis.fetch, signal, maxBytes = M
     throw new ExtraError("bad_redirect", "too many redirects");
   }
 
+  /** The body of an answer, read as it comes: more than `limit` bytes is refused at once, a cut connection is a network error. */
+  async function body(r, limit) {
+    const len = Number(r.headers.get("content-length"));
+    if (len > limit) { try { await r.body?.cancel(); } catch { /* gone */ } throw new ExtraError("too_big", "the answer is bigger than expected"); }
+    const parts = [];
+    let n = 0;
+    try {
+      if (r.body) for await (const c of r.body) {
+        n += c.byteLength;
+        if (n > limit) throw new ExtraError("too_big", "the answer is bigger than expected");
+        parts.push(c);
+      }
+    } catch (e) {
+      try { await r.body?.cancel(); } catch { /* gone */ }
+      if (e instanceof ExtraError) throw e;
+      if (signal?.aborted) throw new ExtraError("timeout", "the read took too long");
+      throw new ExtraError("network", String(e?.cause?.code ?? e?.message ?? e), true);
+    }
+    return Buffer.concat(parts, n);
+  }
+
   /** The bytes [start, end) of a file. Only a 206 answer is accepted: a 200 would be the whole file. */
   async function range(fileUrl, start, end, meta) {
     await slot();
@@ -162,7 +212,8 @@ export function makeNet({ base, fetchFn = globalThis.fetch, signal, maxBytes = M
           const etag = r.headers.get("etag");
           if ((meta.size && total && total !== meta.size) || (meta.etag && etag && etag !== meta.etag)) throw new ExtraError("changed", "the file changed while it was read");
           if (!meta.etag && etag) meta.etag = etag;
-          const buf = await r.arrayBuffer();
+          const got = await body(r, end - start);
+          const buf = got.buffer.slice(got.byteOffset, got.byteOffset + got.byteLength);
           if (buf.byteLength !== end - start) throw new ExtraError("short", "a range came back short", true);
           stats.bytes += buf.byteLength;
           if (stats.bytes > maxBytes) throw new ExtraError("too_big", "the read needs far more data than expected");
@@ -204,12 +255,20 @@ export function makeNet({ base, fetchFn = globalThis.fetch, signal, maxBytes = M
   };
 
   async function json(url, limit = 2_000_000) {
-    const r = await get(url);
-    if (!r.ok) { try { await r.body?.cancel(); } catch { /* gone */ } throw new ExtraError(r.status >= 500 ? "server" : "http_" + r.status, `HTTP ${r.status}`); }
-    const buf = Buffer.from(await r.arrayBuffer());
-    stats.bytes += buf.length;
-    if (buf.length > limit) throw new ExtraError("bad_manifest", "the manifest is far bigger than expected");
-    try { return JSON.parse(buf.toString("utf8")); } catch { throw new ExtraError("bad_manifest", "the manifest is not JSON"); }
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const r = await get(url);
+        if (!r.ok) { try { await r.body?.cancel(); } catch { /* gone */ } throw new ExtraError(r.status >= 500 ? "server" : "http_" + r.status, `HTTP ${r.status}`); }
+        const buf = await body(r, limit);
+        stats.bytes += buf.length;
+        try { return JSON.parse(buf.toString("utf8")); } catch { throw new ExtraError("bad_manifest", "the manifest is not JSON"); }
+      } catch (e) {
+        if (e instanceof ExtraError && e.code === "too_big") throw new ExtraError("bad_manifest", "the manifest is far bigger than expected");
+        const again = e instanceof ExtraError && (e.offline || e.code === "server") && !signal?.aborted && attempt < 2;
+        if (!again) throw e;
+        await new Promise((res) => setTimeout(res, 500 * (attempt + 1)));
+      }
+    }
   }
   return { get, json, buffer, stats };
 }
@@ -250,31 +309,39 @@ async function readSource({ net, src, source, info, prev, today, sink, setAge, l
   if (size > wholeBelow && md.row_groups.some((g) => !g.columns[descIdx]?.offset_index_offset)) throw new ExtraError("no_index", `${source} has no page index`);
 
   const groups = groupsOf(md);
-  const boards = {};
+  const boards = {};            // rows of each company in the file (stale ones included)
+  const staleRows = {};         // ... of which Stapply marks is_stale: "not refreshed this time, carried over", not "closed"
+  const held = [];              // jobs we already hold: they keep their text and are never fetched again
   const picks = [];             // wanted rows that still need their text
+  let badUrls = 0;
   const seen = new Set();
   const oldest = isoDay(today - setAge * 86400_000);
   for (const g of groups) {
     const rows = await parquetReadObjects({ file, metadata: md, columns: ["url", "title", "country_iso", "posted_at", "ats_id", "is_stale"], rowStart: g.start, rowEnd: g.start + g.rows, compressors });
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
-      const co = typeof r.url === "string" ? companyOf(src, source, r.url) : null;
+      const co = typeof r.url === "string" ? companyOf(src, source, r.url, () => { badUrls++; }) : null;
       if (!co) continue;
       boards[co.board] = (boards[co.board] ?? 0) + 1;
-      if (r.is_stale === true || String(r.country_iso ?? "").toUpperCase() !== "US" || typeof r.title !== "string" || !r.title.trim()) continue;
+      const stale = r.is_stale === true;
+      if (stale) staleRows[co.board] = (staleRows[co.board] ?? 0) + 1;
+      if (String(r.country_iso ?? "").toUpperCase() !== "US" || typeof r.title !== "string" || !r.title.trim()) continue;
       if (src.skip && src.skip.test(r.title)) continue;
       const id = cut(String(r.ats_id ?? ""), 200) || hashId(r.url);
       const key = `${co.board}:${id}`;
       if (seen.has(key)) continue;
       const posted = dayOf(r.posted_at);
       const old = prev.get(key);
-      if (!old && posted && posted < oldest) continue;
+      if (!old && ((posted && posted < oldest) || stale)) continue;   // a stale row we do not hold is not taken
       seen.add(key);
       const line = { board: co.board, id, company: co.name, title: cut(r.title, MAX_TITLE), url: cut(r.url, MAX_URL), posted };
-      if (old) sink({ ...line, location: old.location ?? "", text: old.text ?? "" });
+      if (old) held.push({ ...line, location: old.location ?? "", text: old.text ?? "" });
       else picks.push({ row: g.start + i, line, atsId: String(r.ats_id ?? "") });
     }
   }
+  // a company whose every row is stale was not read this time: it is not in boards (nothing is closed) and its old rows stay as they were
+  for (const b of Object.keys(boards)) if (staleRows[b] === boards[b]) delete boards[b];
+  for (const l of held) if (boards[l.board]) sink(l);
   log(`${source}: first look done, ${picks.length} texts to fetch, ${Math.round(net.stats.bytes / 1e6)} MB so far`);
   // the text of the new ones, a range of rows at a time
   picks.sort((a, b) => a.row - b.row);
@@ -294,7 +361,7 @@ async function readSource({ net, src, source, info, prev, today, sink, setAge, l
       }
     }
   }
-  return { boards, fetched: got };
+  return { boards, fetched: got, badUrls };
 }
 
 // ---------------------------------------------------------------- the whole read
@@ -324,11 +391,13 @@ export async function readExtra(opts) {
     fs.mkdirSync(dir, { recursive: true });
     for (const f of fs.readdirSync(dir)) if (/\.tmp$/.test(f)) fs.rmSync(path.join(dir, f), { force: true });   // left by a read that was killed
     const src = loadSources(sourcesFile);
+    const configured = SOURCES.filter((s) => [...src.bySite.values(), ...src.byHost.values()].some((c) => c.source === s));
     const wanted = SOURCES.filter((s) => [...src.bySite.values(), ...src.byHost.values()].some((c) => c.source === s) && (!opts.onlySources || opts.onlySources.includes(s)));
 
     const man = await net.json(`${base}/jobs/v1/manifest.json`);
     const gen = typeof man?.generated_at === "string" ? Date.parse(man.generated_at) : NaN;
     if (!man || typeof man !== "object" || isNaN(gen) || !man.by_ats || typeof man.by_ats !== "object") throw new ExtraError("bad_manifest", "the manifest has no generated_at or by_ats");
+    if (gen - now > 86400_000) throw new ExtraError("future", "the data's date is in the future");   // pipeline/extra.py refuses it too
     const dataDate = isoDay(gen);
     sourceAt = new Date(gen).toISOString();
     const stale = man.stale_sources && typeof man.stale_sources === "object" ? new Set(Object.keys(man.stale_sources)) : new Set();
@@ -364,19 +433,25 @@ export async function readExtra(opts) {
       if (!ok) throw new ExtraError("bad_manifest", `the manifest entry of ${s} is not as expected`);
       infos[s] = i;
     }
-    if (!Object.keys(infos).length) throw new ExtraError("bad_manifest", "no source to read");
+    if (!Object.keys(infos).length) throw new ExtraError("bad_manifest", "no source to read");   // every source is stale: the old file stays as it is
 
+    // what the last read left: used to skip refetching text, and to keep the rows of a company that is not read this time
+    const known = new Set([...src.bySite.values(), ...src.byHost.values()].map((c) => c.board));
     const prev = new Map();
     if (fs.existsSync(jobsFile)) {
-      try { for await (const j of streamJsonl(jobsFile, { onBad: () => {} })) if (j && typeof j.board === "string" && j.id != null) prev.set(`${j.board}:${j.id}`, j); } catch { prev.clear(); }
+      try { for await (const j of streamJsonl(jobsFile, { onBad: () => {} })) if (j && typeof j.board === "string" && j.id != null && known.has(j.board)) prev.set(`${j.board}:${j.id}`, j); } catch { /* a damaged file: what was read before the damage is used */ }
     }
+    const sourceOf = new Map([...src.bySite.values(), ...src.byHost.values()].map((c) => [c.board, c.source]));
+    /** Copy the old rows of this source's companies that were not read this time (all of them when `boards` is empty). */
+    const carry = (s, read, sink) => { for (const j of prev.values()) if (sourceOf.get(j.board) === s && !read[j.board]) sink(j); };
 
     // one temporary file per source (gzip pieces join into one valid gzip file), so a source that fails leaves nothing behind
     const boards = {};
     const failed = [];
+    const stalePassed = [];
     const errors = [];
-    let jobs = 0;
-    for (const s of Object.keys(infos)) {
+    let jobs = 0, badUrls = 0;
+    for (const s of configured) {
       const tmp = path.join(dir, `jobs.${s}.${process.pid}.tmp`);
       temps.push(tmp);
       const gz = zlib.createGzip({ level: 6 });
@@ -385,10 +460,14 @@ export async function readExtra(opts) {
       let n = 0;
       const sink = (line) => { n++; gz.write(JSON.stringify(line) + "\n"); };
       try {
-        const r = await readSource({ net, src, source: s, info: infos[s], prev, today: now, sink, setAge: src.newWithinDays, log, wholeBelow });
+        let r = { boards: {}, badUrls: 0 };
+        if (infos[s]) r = await readSource({ net, src, source: s, info: infos[s], prev, today: now, sink, setAge: src.newWithinDays, log, wholeBelow });
+        else { stalePassed.push(s); }
+        carry(s, r.boards, (l) => { gz.write(JSON.stringify(l) + "\n"); });
         gz.end();
         await done;
         Object.assign(boards, r.boards);
+        badUrls += r.badUrls;
         jobs += n;
       } catch (e) {
         gz.destroy();
@@ -400,10 +479,20 @@ export async function readExtra(opts) {
         if (e instanceof ExtraError && (e.code === "columns" || e.code === "bad_host")) throw e;
         failed.push(s);
         errors.push(e);
+        // a source that failed keeps its old rows as they were (none of its companies is in boards, so nothing of it is closed)
+        const keep = path.join(dir, `jobs.${s}.${process.pid}.tmp`);
+        const g2 = zlib.createGzip({ level: 6 }), o2 = fs.createWriteStream(keep);
+        const d2 = pipe(g2, o2);
+        carry(s, {}, (l) => { g2.write(JSON.stringify(l) + "\n"); });
+        g2.end();
+        await d2;
+        temps.push(keep);
       }
     }
-    if (!temps.length) {
+    if (Object.keys(infos).every((s) => failed.includes(s))) {
       const e = errors[0];
+      for (const t of temps) fs.rmSync(t, { force: true });
+      temps = [];
       throw e instanceof ExtraError ? e : new ExtraError("failed", String(e?.message ?? e));
     }
     // the pieces become jobs.jsonl.gz; meta.json is written last, so a half-finished read is never taken for a whole one
@@ -418,7 +507,7 @@ export async function readExtra(opts) {
     for (const t of temps) fs.rmSync(t, { force: true });
     temps = [];
     writeAtomic(metaFile, JSON.stringify({ on: true, generated_at: new Date(gen).toISOString(), checked_at: new Date(now).toISOString(), boards, sources_sha: sha, failed }));
-    return result({ status: "ok", dataDate, dataAt: sourceAt, jobs, boards, failed });
+    return result({ status: "ok", dataDate, dataAt: sourceAt, jobs, boards, failed, badUrls });
   } catch (e) {
     for (const t of temps) fs.rmSync(t, { force: true });
     const code = e instanceof ExtraError ? e.code : "failed";

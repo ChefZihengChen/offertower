@@ -30,10 +30,10 @@ export default async function Privacy() {
       </S>
 
       <S h={t("岗位从哪里来", "Where jobs come from")}>
-        <p>{t("大部分岗位由你的电脑直接从公司的公开招聘页读取。打开「大公司岗位」后，还会从 Stapply 下载公开的岗位数据，以后每次更新再下载新的部分。下载时不带你的任何资料，筛选在你的电脑上做。不想要，可以在「我的档案」里关掉。",
-          "Your computer reads most jobs straight from companies' public job pages. If you turn on big-company jobs, it also downloads public job data from Stapply, and the new parts at each update. None of your information is sent, and the filtering happens on your computer. You can turn this off in your profile.")}</p>
-        <p>{t("Stapply 用模拟浏览器的工具收集 Workday、Meta 和 Tesla 的岗位。我们自己的程序不这样做：它只下载 Stapply 已经公开的文件，自己读招聘页时遇到机器人验证就跳过。",
-          "Stapply uses browser-simulating tools to collect jobs from Workday, Meta and Tesla. Our own program does not: it only downloads the files Stapply already published, and when it meets a bot check on a job page it skips that page.")}</p>
+        <p>{t("大部分岗位由你的电脑直接从公司的公开招聘页读取。打开「大公司岗位」后，还会从 Stapply 下载公开的岗位数据；以后数据有更新时，会重新下载岗位列表和新岗位的 JD，每次约 100 MB。下载时不会发出你的档案或简历，岗位只在你的电脑上筛选，本项目不再转发。不想要，可以在「我的档案」里关掉。",
+          "Your computer reads most jobs straight from companies' public job pages. If you turn on big-company jobs, it also downloads public job data from Stapply. Later, whenever that data is updated, it downloads the job list again and the text of new jobs, about 100 MB each time. Your profile and resume are never sent, the jobs are filtered on your computer only, and this project does not pass them on. You can turn this off in your profile.")}</p>
+        <p>{t("Stapply 对 Workday、Meta、Tesla 用了模拟浏览器的工具来绕过网站的机器人验证。我们自己的程序不这样做：只下载 Stapply 已经公开的文件；自己读招聘页时遇到机器人验证就跳过，不绕过。",
+          "Stapply uses browser-simulating tools on Workday, Meta and Tesla to get past those sites' bot checks. This program does not do that: it only downloads the files Stapply already published, and when it meets a bot check while reading a job board itself, it skips the board.")}</p>
       </S>
 
       <S h={t("担保数据", "Sponsorship data")}>

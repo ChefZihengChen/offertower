@@ -108,7 +108,7 @@ export function BigCompanies({ locale, initial, onboarded }: { locale: Locale; i
             {names.length > 0 && t(`补上 ${names.join("、")} 等公司的岗位。`, `Adds jobs from ${names.join(", ")} and others. `)}
             {t("数据来自 Stapply，别人整理好的公开岗位数据，可能比官网慢。", "The data comes from Stapply, a public job dataset put together by someone else. It can lag behind company sites.")}
           </p>
-          {!on && <p className="text-slate-600">{t("第一次大约下载 200 MB，几分钟，建议连着 Wi-Fi。", "The first download is about 200 MB and takes a few minutes. Wi-Fi is best.")}</p>}
+          {!on && <p className="text-slate-600">{t("第一次大约下载 200 MB，要几分钟，之后还要整理一会儿。建议连着 Wi-Fi。", "The first download is about 200 MB and takes a few minutes; sorting the jobs takes a little longer. Wi-Fi is best.")}</p>}
           <AllCompanies locale={locale} companies={x.companies} />
         </div>
         {!on ? <button type="button" disabled={busy} onClick={() => act({ choice: "on" })} className={primary}>{busy ? "…" : t("补上", "Add them")}</button>

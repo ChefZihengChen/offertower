@@ -267,3 +267,46 @@ test("jobs without a posting date do not look new: they sort after every dated j
   assert.equal(L.ageDays({ source: null, posted: null, first_seen: day(5) }, TODAY), 5, "our own jobs: first_seen stands in as before");
   assert.ok(L.agePenalty(L.ageDays({ source: "stapply", posted: null, first_seen: day(0) }, TODAY)) > L.agePenalty(2));
 });
+
+test("with no outside job in the table, candidates() reads exactly what the query before this feature read", async () => {
+  await pg.exec("delete from cards; delete from jobs");
+  await insertJobs(rows, fixtureJobs(TODAY));
+  assert.equal((await rows("select count(*)::int as n from jobs where source is not null"))[0].n, 0);
+  // the query as it was before the big-company feature (commit 9eebc7c, web/src/lib/match.ts), word for word
+  const OLD_COLS = M.JOB_COLS.replace(", source, source_date::text", "");
+  const old = async (p, me, limit) => {
+    const places = p.target_places ?? [];
+    const anywhere = !places.length || places.includes("anywhere");
+    const remote = places.includes("remote");
+    const states = places.filter((s) => s.length === 2);
+    return rows(
+      `select ${OLD_COLS} from jobs j
+      where j.status = 'open'
+        and j.jd_text is not null and btrim(j.jd_text) <> ''
+        and ${M.IN_US_SQL}
+        and ($8::text = 'both' or ($8::text = 'internship') = (coalesce(j.employment_type, '') = 'internship'))
+        and not ${M.TITLE_OVER_SQL}
+        and ($7::boolean or coalesce(${M.PAY_OVER_SQL}, false) = false)
+        and (j.seniority is null or j.seniority not in ('mid', 'senior'))
+        and (j.exp_min is null or j.exp_min <= 2)
+        and not exists (select 1 from cards c where c.user_id = $1 and c.job_key = j.job_key)
+        and ($2::boolean is not true or (not ${M.CITIZENS_SQL} and ($9::boolean or coalesce(j.sponsor_status, '') <> 'jd_no')))
+        and (cardinality($3::text[]) = 0 or j.function = any($3::text[]) or j.function_also && $3::text[])
+        and ($4::boolean or j.states && $5::text[] or ($6::boolean and j.workplace = 'remote'))
+      order by j.first_seen desc
+      limit ${Number(limit)}`,
+      [p.user_id, p.needs_sponsor === true, p.target_roles ?? [], anywhere, states, remote, p.degree === "phd", me.seeker.seeking, p.show_no_sponsor === true]);
+  };
+  let compared = 0;
+  for (const A of fixtureProfiles(TODAY)) {
+    await rows("insert into auth.users (id, email) values ($1, $2) on conflict do nothing", [A.profile.user_id, `u${compared}@demo.local`]);
+    const me = M.meOf(A.profile, A.facts, TODAY);
+    for (const limit of [4000, 12]) {
+      const was = (await old(A.profile, me, limit)).filter((j) => !L.whyNot(j, me.seeker, TODAY)).map((j) => j.job_key);
+      const now = (await M.candidates(A.profile, me, TODAY, limit)).map((j) => j.job_key);
+      assert.deepEqual(now, was, `limit ${limit}: the same jobs in the same order`);
+      compared += now.length;
+    }
+  }
+  assert.ok(compared > 10, "the comparison saw jobs");
+});

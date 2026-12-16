@@ -63,7 +63,7 @@ export function BigCompanyAsk({ locale, show: fromServer, companies }: { locale:
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   if (!show || said === "on") return null;   // "on": the status line above says what happens now
-  if (said === "off") return <p role="status" data-big-ask="off" className="mb-6 text-sm text-slate-500">{t("好，先不补。想要的时候，去「我的档案」里打开。", "OK, not adding them. You can turn this on in your profile.")}</p>;
+  if (said === "off") return <p role="status" data-big-ask="off" className="mb-4 text-sm text-slate-500">{t("好，先不补。想要的时候，去「我的档案」里打开。", "OK, not adding them. You can turn this on in your profile.")}</p>;
 
   async function answer(choice: "on" | "off") {
     setBusy(true);
@@ -77,7 +77,7 @@ export function BigCompanyAsk({ locale, show: fromServer, companies }: { locale:
   const names = knownNames(companies);
   const btn = "min-h-11 flex-1 rounded-md px-5 py-2 disabled:opacity-40 sm:min-h-0 sm:flex-none";
   return (
-    <section data-big-ask="" className="mb-7 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800" aria-labelledby="big-ask-title">
+    <section data-big-ask="" className="mb-4 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800" aria-labelledby="big-ask-title">
       <h2 id="big-ask-title" className="font-semibold">{t("要不要补上大公司的岗位？", "Add jobs from big companies?")}</h2>
       <dl className="mt-2 space-y-1.5">
         <Part label={t("补哪些", "Companies")}>
@@ -86,7 +86,7 @@ export function BigCompanyAsk({ locale, show: fromServer, companies }: { locale:
           <AllCompanies locale={locale} companies={companies} />
         </Part>
         <Part label={t("数据来自", "Source")}>{t("Stapply，别人整理好的公开岗位数据。可能比官网慢，投之前要先打开官网确认岗位还在。", "Stapply, a public job dataset put together by someone else. It can lag behind, so check the company site before you apply.")}</Part>
-        <Part label={t("要下载", "Download")}>{t("第一次大约 200 MB，几分钟，建议连着 Wi-Fi。下载时网页照常用。", "About 200 MB the first time. It takes a few minutes; Wi-Fi is best. You can keep using the app.")}</Part>
+        <Part label={t("要下载", "Download")}>{t("第一次大约 200 MB，下载要几分钟，之后还要整理一会儿。建议连着 Wi-Fi，网页照常用。", "About 200 MB the first time. The download takes a few minutes, and sorting the jobs takes a little longer. Wi-Fi is best; you can keep using the app.")}</Part>
       </dl>
       <div className="mt-3 flex gap-2">
         <button type="button" disabled={busy} onClick={() => answer("on")} className={`${btn} bg-blue-700 text-white hover:bg-blue-800`}>{busy ? "…" : t("补上", "Add them")}</button>
