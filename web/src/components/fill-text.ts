@@ -1,0 +1,113 @@
+// Every word of the big-company fill (docs/specs/大公司岗位_自动补设计.md section 3) except the result lines, which are extraLine in
+// lib/refresh-core.mjs, and what the three-part bar shows. Imports nothing but types, so a plain Node test can load it.
+import type { T } from "@/lib/i18n";
+import type { ExtraProgress } from "@/lib/refresh-core.mjs";
+
+const num = (n: number) => Math.round(n).toLocaleString("en-US");
+const jobs = (n: number) => `${num(n)} big-company job${n === 1 ? "" : "s"}`;
+
+/** The size in words. The first time was measured (2026-12-15); later ones were not, so no number is given for them. */
+export const sizeText = (t: T, first: boolean) => first ? t("约 200 MB", "About 200 MB") : t("通常比第一次少，看更新了多少", "Usually less than the first time, depending on what changed");
+
+export const fillText = {
+  title: (t: T) => t("正在补上大公司岗位", "Adding big-company jobs"),
+  ended: (t: T) => t("大公司岗位", "Big-company jobs"),
+  what: (t: T) => t("补什么", "What"),
+  whatBody: (t: T, names: string[]) => (names.length ? t(`${names.join("、")} 等。`, `${names.join(", ")} and others. `) : "")
+    + t("我们自己读不到这些公司的招聘页。", "We can't read their career pages ourselves."),
+  source: (t: T) => t("数据来自", "Source"),
+  sourceBody: (t: T) => t("Stapply，别人整理的公开岗位数据，可能比官网慢。", "Stapply, a public job dataset put together by someone else. It can lag behind company sites."),
+  size: (t: T) => t("这次下载", "Download"),
+  sizePending: (t: T) => t("不用再下载，上次的已经下载好了", "Nothing more to download; it is already here from last time"),
+  small: (t: T) => t("网页照常用，先别关运行它的窗口。你的档案和简历不会发出去。", "Keep using the app, and leave the window that runs it open. Your profile and resume are not sent."),
+  quiet: (t: T) => t("以后自动补，不用每天弹", "Do this automatically from now on, without this pop-up"),
+  background: (t: T) => t("后台继续，我先用网页", "Continue in the background"),
+  skip: (t: T) => t("今天先不补", "Not today"),
+  off: (t: T) => t("以后都不补", "Turn this off"),
+  escape: (t: T) => t("按 Esc 或点外面，也是后台继续。", "Pressing Esc or clicking outside also continues in the background."),
+  ok: (t: T) => t("知道了", "OK"),
+  retry: (t: T) => t("现在再试", "Try now"),
+  resume: (t: T) => t("继续补", "Continue now"),
+  undo: (t: T) => t("撤销", "Undo"),
+  search: (t: T) => t("去搜岗位 →", "Search →"),
+  from: (t: T, first: boolean) => t("来自 Stapply · ", "From Stapply · ") + sizeText(t, first),
+  steps: (t: T) => [t("下载", "Download"), t("整理", "Sort"), t("放进岗位库", "Add to library")],
+  done: (t: T) => t("（完成）", " (done)"),
+  // what the buttons and the first look answer
+  skipped: (t: T) => t("今天先不补了，明天打开网页时再补。已经在岗位库里的不动，其他公司的岗位照常更新。", "Not adding more today. It starts again when you open the app tomorrow. Jobs already in your library stay, and other companies still update."),
+  turnedOff: (t: T, removed: number) => removed > 0
+    ? t(`以后都不补了，移除了 ${num(removed)} 个岗位。想要的时候，去「我的档案」打开。`, `Turned off. ${num(removed)} job${removed === 1 ? "" : "s"} removed. You can turn it back on in your profile.`)
+    : t("以后都不补了。想要的时候，去「我的档案」打开。", "Turned off. You can turn it back on in your profile."),
+  offline: (t: T) => t("没连上大公司岗位的来源。", "Could not reach the source of the big-company jobs."),
+  notStarted: (t: T) => t("没能开始，过一会儿再试。", "It could not start. Try again in a moment."),
+  noPython: (t: T) => t("没找到 Python，现在下载了也用不上。装好 Python 3 后重启网页。", "Python was not found, so the data can't be used yet. Install Python 3 and restart the web app."),
+  lost: (t: T) => t("和程序断开了。看看运行网页的那个窗口是不是关了。", "Lost contact with the program. Check that the window that runs the web app is still open."),
+  // "turn this off?"
+  offTitle: (t: T) => t("以后都不补了？", "Turn this off?"),
+  offRemove: (t: T, n: number) => t(`岗位库里的 ${num(n)} 个大公司岗位会移除。`, `${jobs(n)} will be removed from your library.`),
+  offKeep: (t: T, n: number) => t(`你标过想投、已投或不合适的 ${num(n)} 个会留下，做好的简历也在。`, `The ${num(n)} you marked Want, Applied or Not a fit stay${n === 1 ? "s" : ""}, with the resumes already made.`),
+  offToday: (t: T, n: number) => t(`其中 ${num(n)} 个在「今天的岗位」里，你还没选，今天的推荐会变少。`, `${num(n)} of them ${n === 1 ? "is" : "are"} in Today and not decided yet, so today's picks get shorter.`),
+  offStop: (t: T) => t("正在补的也会停下。", "What is being added now stops too."),
+  offAgain: (t: T) => t("数字刚才变了，请再确认一次。", "The numbers just changed. Please confirm again."),
+  offYes: (t: T) => t("关掉并移除", "Turn off and remove"),
+  offNo: (t: T) => t("先不关", "Keep it on"),
+  removing: (t: T) => t("正在移除…", "Removing…"),
+};
+
+// ------------------------------------------------------------------------------------------------ the three-part bar
+
+const STEP = { download: 0, sort: 1, import: 2 } as const;
+/** Nothing moved for this long: say so. */
+export const SLOW_MS = 60_000;
+
+/** How far along, 0 to 3: whole numbers are finished steps. In "sort", reading the pages is the first half and filtering the
+ *  second (a way to draw it, not a share of the time). Only from real counts; a part without numbers does not move it. */
+export function position(p: ExtraProgress): number {
+  const f = p.done != null && p.total ? Math.min(1, p.done / p.total) : 0;
+  const part = { look: 0, jobs: f, wait: 0, boards: f / 2, merge: 0.5, filter: 0.5 + f / 2, write: 1, bytes: f, index: 1 }[p.part];
+  return STEP[p.step] + part;
+}
+
+/** What is drawn: `at` never goes back while one fill runs, though the program may wait for another update and start sorting again. */
+export type Held = { at: number; p: ExtraProgress };
+export function advance(held: Held | null, p: ExtraProgress | null): Held | null {
+  if (!p) return null;
+  const at = position(p);
+  // an earlier step than the one shown is another run (one fill never leaves a step it has finished): it starts over
+  if (!held || STEP[p.step] < STEP[held.p.step]) return { at, p };
+  if (p.part === "wait") return { at: Math.max(held.at, at), p };
+  // numbers behind what was already shown: keep the words that go with the bar
+  if (at < held.at && held.p.part !== "wait") return { at: held.at, p: { ...held.p, movedAt: p.movedAt } };
+  return { at: Math.max(held.at, at), p };
+}
+
+/** True when this part has no count to draw (the bar shows moving stripes). */
+export const uncounted = (p: ExtraProgress) => p.total == null || p.done == null || p.part === "look";
+
+export function stepText(t: T, p: ExtraProgress): string {
+  const mb = p.bytes >= 1e6 ? t(`，已下载 ${num(p.bytes / 1e6)} MB`, `, ${num(p.bytes / 1e6)} MB so far`) : "";
+  const known = p.done != null && !!p.total;
+  const of = known ? t(` ${num(p.done!)} / ${num(p.total!)}`, `, ${num(p.done!)} of ${num(p.total!)}`) : "";
+  if (p.step === "download") {
+    const head = t("第 1 步，共 3 步：下载。", "Step 1 of 3: Download. ");
+    return head + (p.part === "jobs" && known ? t(`岗位 ${num(p.done!)} / ${num(p.total!)}`, `${num(p.done!)} of ${num(p.total!)} jobs`) : t("正在看有哪些岗位", "Checking which jobs there are")) + mb;
+  }
+  if (p.step === "sort") {
+    const head = t("第 2 步，共 3 步：整理。", "Step 2 of 3: Sort. ");
+    if (p.part === "wait") return head + t("等另一次更新做完就开始", "Starts when another update finishes");
+    if (p.part === "filter") return head + t("筛选岗位", "Filtering jobs") + of;
+    if (p.part === "merge") return head + t("正在合并重复的岗位", "Merging duplicates");
+    if (p.part === "write") return head + t("正在保存结果", "Saving the result");
+    return head + t("顺便更新其他公司的招聘页", "Also updating other companies' job pages") + of;
+  }
+  if (p.part === "index") return t("第 3 步，共 3 步：放进岗位库。马上好", "Step 3 of 3: Add to your library. Almost done");
+  return t("第 3 步，共 3 步：放进岗位库", "Step 3 of 3: Add to your library") + (known ? t(` ${Math.floor((100 * p.done!) / p.total!)}%`, `, ${Math.floor((100 * p.done!) / p.total!)}%`) : "");
+}
+
+/** Said when nothing moved for a minute; waiting for another update says so already. */
+export function slowText(t: T, p: ExtraProgress, now: number): string {
+  if (p.part === "wait" || now - p.movedAt < SLOW_MS) return "";
+  const left = p.part === "boards" && p.done != null && p.total ? p.total - p.done : 0;
+  return left > 0 && left <= 200 ? t(`还剩 ${num(left)} 家回得慢，还在等`, `${num(left)} slow page${left === 1 ? "" : "s"} left, still waiting`)
+    : t("这一步比平时慢，还在进行", "This step is slower than usual and still running");
+}

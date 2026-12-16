@@ -90,6 +90,16 @@ async function gate(force: boolean): Promise<Gate> {
 
 const running = () => !!(g.__extraJob && !g.__extraJob.cancelled);
 
+/**
+ * The user's last word, read where it is kept: false when they turned it off or said "not today" (and the day is not over).
+ * Everything that would start or go on with work asks this, right before it does, so the last choice always wins, whatever order
+ * the requests came in.
+ */
+async function userWants(): Promise<boolean> {
+  const st = await readState();
+  return st.extraChoice !== "off" && !(st.extraSkipUntil != null && st.extraSkipUntil > Date.now());
+}
+
 /** Today page opened: is there something to download, and should the page show the pop-up? Reads only the list file (a few KB). */
 export async function visit(): Promise<VisitAnswer> {
   g.__extraWatchAt = Date.now();
@@ -100,7 +110,8 @@ export async function visit(): Promise<VisitAnswer> {
   // The program was closed (or crashed) while today's download was under way, and the user did not stop it: carry on, with the
   // small bar. A download cut short starts from scratch; one that was downloaded waits in its folder and is sorted.
   // (also: data that waits for the library with nothing planned and no problem noted: the run was cut short while it sorted)
-  if (st.extraBusyDay === gt.today || (st.extraPendingAt != null && st.extraDueAt == null && st.extraProblem == null)) {
+  // (data left from an earlier day is not carried on silently: it is a new day, with its own pop-up)
+  if (st.extraBusyDay === gt.today || (st.extraPromptDay === gt.today && st.extraPendingAt != null && st.extraDueAt == null && st.extraProblem == null)) {
     await markBusy(gt.today);
     startFill("resume");
     return { show: "bar", why: "resumed", offer: null };
@@ -174,11 +185,14 @@ export async function startNow(why: string): Promise<boolean> {
   if (!gt.ok) return false;
   await markPrompted(gt.today);
   g.__extraClaim = gt.today;
+  // one is running (it may have left rows out because of an earlier "not today"): this one is done after it, if it is still wanted
+  if (running()) { g.__extraAgain = why; return true; }
   return startFill(why);
 }
 
 /** "Not today": stop now, until the end of the user's day. */
 export async function skipToday(): Promise<void> {
+  g.__extraAgain = null;   // whatever was waiting to start after the run is off
   const tz = await userTz();
   const now = Date.now();
   await writeState({ extraSkipUntil: endOfDay(now, tz), extraPromptDay: dateIn(now, tz) });   // first: an import under way sees it at the next batch
@@ -257,7 +271,8 @@ function startFill(why: string): boolean {
     const again = g.__extraAgain;
     g.__extraAgain = null;
     if (!again) return;
-    // asked for during this run (turned on again, "continue"): now it starts
+    // asked for during this run (turned on again, "continue"): now it starts, unless the user's last word was to stop
+    if (!(await userWants().catch(() => false))) return;
     const gt = await gate(true).catch(() => null);
     if (gt?.ok) { await markBusy(gt.today).catch(() => {}); startFill(again); }
   });
@@ -343,10 +358,12 @@ async function merge(job: { id: number; cancelled: boolean }, ready: boolean) {
     for (let i = 0; r.status === "busy" && i < 30 && !job.cancelled; i++) {
       setProgress(job, { step: "sort", part: "wait", done: null, total: null, unit: null });
       await sleep(seams.busyWaitMs ?? 20_000);
+      // stopped while waiting (not today, off): no run.py for nothing
+      if (job.cancelled || !(await userWants())) return;
       retryAsked = false;
       r = await run();
     }
-    if (retryAsked) await hooks.retry();
+    if (retryAsked && !job.cancelled && (await userWants())) await hooks.retry();
     console.log(`[open-jobhunt] extra jobs merge: ${r.status}${r.code ? ` (${r.code})` : ""}`);
   } finally {
     gp.__refreshRunning = false;

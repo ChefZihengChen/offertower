@@ -30,8 +30,8 @@ export default async function Privacy() {
       </S>
 
       <S h={t("岗位从哪里来", "Where jobs come from")}>
-        <p>{t("大部分岗位由你的电脑直接从公司的公开招聘页读取。打开「大公司岗位」后，还会从 Stapply 下载公开的岗位数据；以后数据有更新时，会重新下载岗位列表和新岗位的 JD，每次约 100 MB。下载时不会发出你的档案或简历，岗位只在你的电脑上筛选，本项目不再转发。不想要，可以在「我的档案」里关掉。",
-          "Your computer reads most jobs straight from companies' public job pages. If you turn on big-company jobs, it also downloads public job data from Stapply. Later, whenever that data is updated, it downloads the job list again and the text of new jobs, about 100 MB each time. Your profile and resume are never sent, the jobs are filtered on your computer only, and this project does not pass them on. You can turn this off in your profile.")}</p>
+        <p>{t("大部分岗位由你的电脑直接从公司的公开招聘页读取。NVIDIA、Amazon、Google 等大公司的岗位来自 Stapply 的公开数据：每天第一次打开「今天的岗位」时，网页先看一个很小的清单文件，有新数据才弹窗告诉你并开始下载，第一次约 200 MB，以后通常更少。没开网页时不会自己开始。和打开任何网站一样，Stapply 能看到你的网络地址（IP）；你的档案和简历不会发出去，岗位只在你的电脑上筛选，本项目不再转发。可以当天停，也可以在「我的档案」里长期关掉。",
+          "Your computer reads most jobs straight from companies' public job pages. Jobs from big companies such as NVIDIA, Amazon and Google come from Stapply's public data: the first time you open Today each day, the app looks at a small list file, and if there is new data a pop-up says so and the download starts, about 200 MB the first time and usually less later. No download starts while no page is open. As with any website, Stapply can see your network (IP) address; your profile and resume are never sent, the jobs are filtered on your computer only, and this project does not pass them on. You can stop it for the day, or turn it off in your profile.")}</p>
         <p>{t("Stapply 对 Workday、Meta、Tesla 用了模拟浏览器的工具来绕过网站的机器人验证。我们自己的程序不这样做：只下载 Stapply 已经公开的文件；自己读招聘页时遇到机器人验证就跳过，不绕过。",
           "Stapply uses browser-simulating tools on Workday, Meta and Tesla to get past those sites' bot checks. This program does not do that: it only downloads the files Stapply already published, and when it meets a bot check while reading a job board itself, it skips the board.")}</p>
       </S>

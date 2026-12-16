@@ -40,7 +40,7 @@ export default async function Profile() {
       </section>
       <section id="big-companies">
         <h2 className="mb-3 font-semibold">{t("大公司岗位", "Big-company jobs")}</h2>
-        <BigCompanies locale={locale} onboarded={!!p!.onboarded_at} initial={{ extra: refresh.extra, auto: refresh.auto, status: refresh.status, now: refresh.now }} />
+        <BigCompanies locale={locale} onboarded={!!p!.onboarded_at} initial={refresh} />
       </section>
       <section id="email-alerts">
         {/* the earlier "tell me when it's built / no / later" choice stays saved (profiles.onboarding.email_alerts); it is not shown any more */}

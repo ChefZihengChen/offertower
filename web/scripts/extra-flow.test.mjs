@@ -7,6 +7,7 @@ import test from "node:test";
 import { tFor } from "../src/lib/i18n.ts";
 import { isLinkedInUrl, fetchHtml, UA } from "../src/lib/page-read.ts";
 import { isOwnPage } from "../src/lib/same-origin.ts";
+import { advance, slowText, stepText, uncounted } from "../src/components/fill-text.ts";
 import { extraBackoffMs, extraLine, extraOutcome, extraRetryPatch, refreshOnce, runExtraReader, shouldRefresh } from "../src/lib/refresh-core.mjs";
 
 const NOW = Date.UTC(2026, 11, 15, 12);
@@ -134,47 +135,93 @@ test("the reader process: its answer, a crash, no answer, the time limit, and be
   assert.equal((await run(() => { throw new Error("no such file"); })).code, "no_start");
 });
 
-// ---------------------------------------------------------------- the line (design section 4)
+// ---------------------------------------------------------------- the line (docs/specs/大公司岗位_自动补设计.md 3.2)
 const t = tFor("zh"), te = tFor("en");
-const view = (o = {}) => ({ choice: "on", phase: null, ever_ok: false, first_done_at: null, first_added: null, problem: null, data_date: null, source_date: null, ...o });
+const view = (o = {}) => ({ choice: "on", phase: null, ever_ok: false, first_done_at: null, first_added: null, added: null, pending: false, skipped_today: false, retries_today: 0, problem: null, data_date: null, source_date: null, ...o });
 const line = (o, s = {}, tt = t) => extraLine({ note: null, swapped: 0, extra: view(o), now: NOW, ...s }, tt, (d) => d.slice(5).replace("-", "/"));
 
-test("the status line: the first time goes queued, downloading, merging, done; problems read as the design says", () => {
-  assert.equal(line({ choice: null }), null);
+test("the status line: nothing while it is off, has nothing to say, or the progress bar shows", () => {
   assert.equal(line({ choice: "off" }), null);
   assert.equal(line({}), null, "on, nothing to say");
-  assert.deepEqual(["queued", "downloading", "merging"].map((p) => line({ phase: p }).id), ["S1", "S2", "S3"]);
-  assert.ok(["queued", "downloading", "merging"].every((p) => line({ phase: p }).tone === "blue"));
-  const done = line({ ever_ok: true, first_done_at: NOW - 5 * 60_000, first_added: 8600 });
-  assert.deepEqual([done.id, done.tone, done.search], ["S4", "green", true]);
-  assert.match(done.text, /多了 8600 个/);
-  assert.match(line({ ever_ok: true, first_done_at: NOW - 5 * 60_000, first_added: 1 }, {}, te).text, /1 job added/);
-  const none = line({ ever_ok: true, first_done_at: NOW - 5 * 60_000, first_added: 0 });
-  assert.deepEqual([none.id, none.tone, none.append], ["S5", "gray", true]);
-  assert.equal(line({ ever_ok: true, first_done_at: NOW - 31 * 60_000, first_added: 9 }), null, "after half an hour only the usual line");
-  assert.equal(line({ problem: "failed" }).id, "S7");
-  assert.equal(line({ ever_ok: true, problem: "failed", data_date: "2026-12-14" }).id, "S8");
-  assert.match(line({ ever_ok: true, problem: "failed", data_date: "2026-12-14" }).text, /12\/14/);
-  assert.equal(line({ problem: "stale", source_date: "2026-12-10" }).id, "S10");
-  assert.equal(line({ ever_ok: true, problem: "stale", source_date: "2026-12-10" }).id, "S9");
-  assert.deepEqual(["", "ever"].map((x) => line({ ever_ok: !!x, problem: "format" }).id), ["S11", "S11"]);
-  assert.match(line({ problem: "format" }, {}, te).text, /changed its format/);
+  for (const phase of ["queued", "downloading", "merging"]) for (const problem of [null, "failed", "partial"]) assert.equal(line({ phase, problem, ever_ok: true, first_done_at: NOW }), null, "the bar says it");
+  assert.equal(line({ phase: "merging", skipped_today: true }).id, "R3", "stopped for today while the sorting goes on: no bar, the line");
 });
 
-test("a read that did not work never shows 'being added'; a retry under way shows 'downloading' over an old problem", () => {
-  for (const p of ["failed", "stale", "format"]) {
-    assert.notEqual(line({ phase: "merging", problem: p, source_date: "2026-12-10" })?.id, "S3", p);
-    assert.equal(line({ phase: "merging", problem: p, source_date: "2026-12-10" })?.id, { failed: "S7", stale: "S10", format: "S11" }[p]);
-    assert.equal(line({ phase: "downloading", problem: p })?.id, "S2", "a retry is under way");
-  }
-  assert.equal(line({ phase: "merging" }).id, "S3");
+test("the status line: how it ended (R1, R2), for half an hour, the first time and each day", () => {
+  const done = line({ ever_ok: true, first_done_at: NOW - 5 * 60_000, first_added: 8600 });
+  assert.deepEqual([done.id, done.tone, done.search, done.append], ["R1", "green", true, false]);
+  assert.match(done.text, /多了 8,600 个/);
+  assert.match(line({ ever_ok: true, first_done_at: NOW - 5 * 60_000, first_added: 1 }, {}, te).text, /1 job added/);
+  const daily = { ever_ok: true, first_done_at: NOW - 48 * H, first_added: 8600, added: 126 };
+  assert.equal(line(daily), null, "the page saw nothing end");
+  assert.match(line(daily, { ended: NOW - 60_000 }).text, /多了 126 个/, "the number of today, not of the first time");
+  assert.equal(line(daily, { ended: NOW - 31 * 60_000 }), null, "after half an hour only the usual line");
+  const none = line({ ...daily, added: 0 }, { ended: NOW });
+  assert.deepEqual([none.id, none.tone, none.search], ["R2", "gray", false]);
+  for (const o of [{ problem: "failed" }, { problem: "partial" }, { pending: true }]) assert.ok(!["R1", "R2"].includes(line({ ...daily, ...o }, { ended: NOW }).id), "not done");
+});
+
+test("the status line: not today, failed, given up for today, downloaded but not in, only some companies; each with its button", () => {
+  const of = (l) => [l.id, l.tone, l.action];
+  assert.deepEqual(of(line({ skipped_today: true })), ["R3", "gray", "continue"]);
+  assert.deepEqual(of(line({ skipped_today: true, problem: "failed" })), ["R3", "gray", "continue"], "the user's own choice comes first");
+  assert.deepEqual(of(line({ problem: "failed" })), ["R6", "blue", "retry"]);
+  assert.deepEqual(of(line({ problem: "failed", retries_today: 2 })), ["R7", "gray", "retry"]);
+  assert.deepEqual(of(line({ pending: true })), ["R8", "blue", "retry"]);
+  assert.deepEqual(of(line({ pending: true, problem: "partial" })), ["R8", "blue", "retry"], "nothing of it is in yet: not 'some are in'");
+  assert.deepEqual(of(line({ ever_ok: true, problem: "partial" })), ["R9", "blue", "retry"]);
+  assert.equal(line({ ever_ok: true, problem: "partial" }).text, "大公司岗位先补上了一部分，有些公司这次没下载到，会再试。");
+  assert.equal(line({ ever_ok: true, problem: "partial" }, {}, te).text, "Some big-company jobs are in. Some companies did not download this time; we'll try again.");
+  assert.equal(line({ problem: "partial" }), null, "nothing is in yet: nothing to say");
+});
+
+test("the status line: data too old or in a changed format keeps its words", () => {
+  assert.equal(line({ problem: "stale", source_date: "2026-12-10" }).id, "S10");
+  assert.equal(line({ ever_ok: true, problem: "stale", source_date: "2026-12-10" }).id, "S9");
+  assert.deepEqual([false, true].map((ever_ok) => line({ ever_ok, problem: "format" }).id), ["S11", "S11"]);
+  assert.match(line({ problem: "format" }, {}, te).text, /changed its format/);
+  // old data with no date of its own says so without one
+  const noDate = line({ ever_ok: false, problem: "stale" });
+  assert.ok(noDate.id === "S10" && !/今天|undefined|null/.test(noDate.text), noDate.text);
+  assert.ok(!/stopped at/.test(line({ ever_ok: true, problem: "stale" }, {}, te).text));
 });
 
 test("the status line: what has the floor first: the samples swap, a problem with the whole library, an update running", () => {
-  assert.equal(line({ phase: "downloading" }, { swapped: 5 }), null);
-  assert.equal(line({ phase: "downloading" }, { note: { problem: "offline", running: false } }), null, "the same cause is not said twice");
+  assert.equal(line({ problem: "failed" }, { swapped: 5 }), null);
+  assert.equal(line({ problem: "failed" }, { note: { problem: "offline", running: false } }), null, "the same cause is not said twice");
   assert.equal(line({ ever_ok: true, problem: "failed" }, { note: { problem: null, running: true } }), null, "the usual 'updating' line comes before an old problem");
-  assert.equal(line({ phase: "downloading" }, { note: { problem: null, running: true } }).id, "S2", "the first time's progress comes before it");
+});
+
+test("the three-part bar: real counts only, never back within a fill, a new run starts over", () => {
+  const p = (step, part, done = null, total = null, o = {}) => ({ step, part, done, total, unit: null, bytes: 0, movedAt: NOW, ...o });
+  // the order the program really goes through, with another update in the way twice
+  const run = [p("download", "look", 3, 7), p("download", "jobs", 0, 8600), p("download", "jobs", 4300, 8600), p("sort", "wait"), p("sort", "boards", 0, 6814), p("sort", "boards", 3407, 6814),
+    p("sort", "wait"), p("sort", "boards", 100, 6814), p("sort", "boards", 6814, 6814), p("sort", "merge"), p("sort", "filter", 500, 1000), p("sort", "wait"), p("sort", "boards", 5, 6814), p("sort", "filter", 1000, 1000), p("sort", "write"),
+    p("import", "bytes", 0, null), p("import", "bytes", 62, 100), p("import", "index")];
+  let held = null;
+  const at = run.map((x) => (held = advance(held, x)).at);
+  assert.deepEqual(at, [...at].sort((a, b) => a - b), at.join(" "));
+  assert.deepEqual([at[0], at[2], at[5], at[10], at[14], at[16], at[17]], [0, 0.5, 1.25, 1.75, 2, 2.62, 3]);
+  // words: what was already shown is not followed by a smaller number, but waiting is said
+  held = advance(advance(null, p("sort", "boards", 3407, 6814)), p("sort", "wait"));
+  assert.match(stepText(t, held.p), /等另一次更新做完/);
+  assert.equal(held.at, 1.25);
+  held = advance(advance(null, p("sort", "boards", 3407, 6814)), p("sort", "boards", 100, 6814));
+  assert.match(stepText(t, held.p), /3,407 \/ 6,814/);
+  assert.equal(advance(advance(null, p("import", "index")), p("sort", "boards", 0, 10)).at, 1, "an earlier step is another run");
+  assert.equal(advance(held, null), null);
+  // a part without a count says what it does, never a number
+  for (const x of [p("sort", "merge"), p("sort", "write"), p("sort", "wait"), p("import", "index")]) {
+    assert.ok(uncounted(x));
+    for (const tt of [t, te]) assert.doesNotMatch(stepText(tt, x).replace(/第 \d 步，共 3 步|Step \d of 3/, ""), /\d/);
+  }
+  assert.equal(stepText(t, p("download", "jobs", 3120, 8600, { bytes: 86.2e6 })), "第 1 步，共 3 步：下载。岗位 3,120 / 8,600，已下载 86 MB");
+  assert.equal(stepText(te, p("import", "bytes", 62, 100)), "Step 3 of 3: Add to your library, 62%");
+  // a minute without movement is said, with the real number left
+  assert.equal(slowText(t, p("sort", "boards", 6800, 6814), NOW + 59_000), "");
+  assert.match(slowText(t, p("sort", "boards", 6800, 6814), NOW + 61_000), /还剩 14 家/);
+  assert.match(slowText(t, p("download", "jobs", 1, 9), NOW + 61_000), /比平时慢/);
+  assert.equal(slowText(t, p("sort", "wait"), NOW + 999_000), "", "waiting says so already");
 });
 
 // ---------------------------------------------------------------- LinkedIn, honest agent, own page
@@ -257,41 +304,6 @@ test("a read where some source failed is not a full success: the problem shows, 
   const again = extraOutcome({ status: "ok", failed: ["workday"], dataAt: "2026-12-15T09:00:00.000Z" }, { extraFails: 1 }, NOW);
   assert.equal(again.extraDueAt, NOW + H, "then the usual waits");
   assert.deepEqual(extraOutcome({ status: "ok", failed: [], dataAt: "2026-12-15T09:00:00.000Z" }, { extraFails: 3 }, NOW).extraProblem, null);
-});
-
-test("the status line for a partial read: first time S12 (never 'done'), later S13 after the usual line, a problem hides 'done' within the half hour", () => {
-  const en = tFor("en"), zh = (a) => a;
-  const x = (o) => ({ choice: "on", phase: null, ever_ok: true, first_done_at: null, first_added: null, problem: "partial", data_date: "2026-12-15", source_date: "2026-12-15", ...o });
-  const L = (o, t = zh) => extraLine({ note: null, now: NOW, swapped: 0, extra: x(o) }, t);
-  // the first time only some companies came: S12, though ever_ok is true and 900 jobs are in
-  const s12 = L({});
-  assert.deepEqual([s12.id, s12.tone, s12.append], ["S12", "blue", false]);
-  assert.equal(s12.text, "大公司岗位先补上了一部分，还有些公司这次没下载到，会再试。");
-  assert.equal(L({}, en).text, "Some big-company jobs are in. Some companies did not download this time; we'll try again.");
-  assert.equal(L({ phase: "downloading" }).id, "S2", "a retry under way says downloading");
-  // done once before (a real timestamp, within the half hour): the problem is shown, not 'done'
-  const later = L({ first_done_at: NOW - 60_000, first_added: 900 });
-  assert.deepEqual([later.id, later.append], ["S13", true]);
-  assert.equal(later.text, "部分大公司这次没更新到，会再试");
-  assert.equal(L({ first_done_at: NOW - 60_000, first_added: 900 }, en).text, "some big companies did not update this time; we'll try again");
-  for (const problem of ["failed", "partial"]) assert.ok(!["S4", "S5"].includes(L({ first_done_at: NOW - 60_000, first_added: 900, problem }).id), problem);
-  assert.equal(L({ first_done_at: NOW - 60_000, first_added: 900, problem: null }).id, "S4", "no problem: done, as before");
-  // a full failure keeps S7 / S8
-  assert.equal(L({ ever_ok: false, problem: "failed" }).id, "S7");
-  // the minutes the jobs of a partial first read are put into the library: S3, with or without "ever ok"
-  assert.equal(L({ ever_ok: false, phase: "merging" }).id, "S3");
-  assert.equal(L({ ever_ok: false, phase: "merging", problem: "partial" }).id, "S3");
-  assert.equal(L({ phase: "merging" }).id, "S3");
-  assert.equal(L({ ever_ok: false, problem: "partial" }), null, "nothing is in yet: nothing to say");
-  // the retry after a partial first read worked: the problem is cleared at once and the jobs are being put in: S3, not nothing
-  assert.equal(L({ problem: null, phase: "merging" }).id, "S3");
-  assert.equal(L({ problem: null, phase: "downloading" }).id, "S2");
-  assert.equal(L({ problem: "failed" }).id, "S8", "a later full failure, not done once yet: the update line");
-  // old data with no date of its own says so without one
-  const noDate = L({ ever_ok: false, problem: "stale", source_date: null });
-  assert.ok(noDate.id === "S10" && !/今天|undefined|null/.test(noDate.text), noDate.text);
-  assert.ok(!/stopped at/.test(L({ ever_ok: true, problem: "stale", source_date: null }, en).text));
-  assert.equal(L({ problem: "failed" }).id, "S8");
 });
 
 test("a read that worked but the refresh did not: the wait grows each time, and a partial failure's own wait is not overwritten", () => {

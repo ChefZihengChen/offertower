@@ -49,11 +49,11 @@ writing and the app checking every line against your facts.
   不调用任何 AI 服务。
 - Big-company jobs (on by default): companies the pipeline cannot read itself, such as NVIDIA, Amazon and Google, are added
   from the public job data Stapply publishes. The first time you open Today each day, and only if there is something new to
-  download, the app says so and then downloads (about 200 MB the first time, about 100 MB after); nothing is downloaded before
-  that, and "not today" or "never again" stops it. The profile page turns it on or off. Each job shows its source and the date
+  download, the app says so and then downloads (about 200 MB the first time, usually less after); nothing is downloaded before
+  that, and "Not today" or "Turn this off" stops it. The profile page turns it on or off. Each job shows its source and the date
   of the data. LinkedIn links are no longer requested: the app asks for the posting.
   大公司岗位（默认开启）：抓取程序自己读不到的公司，比如 NVIDIA、Amazon、Google，用 Stapply 公开的岗位数据补上。每天第一次打开
-  今天页、且有新数据可下时，网页先说明再下载（第一次约 200 MB，之后约 100 MB）；说明出现之前不会下载，"今天先不要"和"以后都不要"
+  今天页、且有新数据可下时，网页先说明再下载（第一次约 200 MB，之后通常更少）；说明出现之前不会下载，"今天先不补"和"以后都不补"
   随时可停。档案页随时开关；每个岗位写明来源和数据日期。LinkedIn 链接不再去读，直接请你贴 JD。
 - Search: typing a company's name (Meta, Google, Bank of America, or a short name such as "meta") puts that company's jobs
   first; a common word such as "data" or "health" is searched as before.

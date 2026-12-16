@@ -71,6 +71,7 @@ export type ExtraView = {
   companies: string[]; can_ask: boolean;
   counts: { in_library: number; will_remove: number; will_remove_undecided: number; will_keep: number };
 };
-export type ExtraLine = { id: string; tone: "blue" | "green" | "gray"; text: string; append: boolean; search: boolean };
-export function extraLine(s: { note: RefreshNote | null; swapped?: number; extra: Pick<ExtraView, "choice" | "phase" | "ever_ok" | "first_done_at" | "first_added" | "problem" | "data_date" | "source_date"> | null; now: number },
+export type ExtraLine = { id: string; tone: "blue" | "green" | "gray"; text: string; append: boolean; search: boolean; action: "retry" | "continue" | null };
+export function extraLine(s: { note: RefreshNote | null; swapped?: number; ended?: number | null; now: number;
+    extra: Pick<ExtraView, "choice" | "phase" | "ever_ok" | "first_done_at" | "first_added" | "added" | "pending" | "skipped_today" | "retries_today" | "problem" | "source_date"> | null },
   t: (zh: string, en: string) => string, date?: (iso: string) => string): ExtraLine | null;

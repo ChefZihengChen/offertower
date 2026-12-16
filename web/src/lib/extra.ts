@@ -161,12 +161,13 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * An import nobody asked the download for (`node oj.mjs jobs import`): if the jobs of the data that was waiting are in the library
  * now, the data is no longer waiting. The check is the data's date in the rows themselves.
  */
-export async function manualImported(n: { extra_new?: number; extra_skipped?: number }) {
+export async function manualImported(n: { extra_new?: number; extra_skipped?: number; extra_date?: string | null }) {
   const st = await readState();
   if (st.extraChoice === "off" || st.extraPendingAt == null || (n.extra_skipped ?? 0) > 0) return;
+  // the file itself must carry the data that waits (its rows' own date), not only the library
   const day = new Date(st.extraPendingAt).toISOString().slice(0, 10);
-  const have = await one("select 1 as x from public.jobs where source = 'stapply' and source_date >= $1::date limit 1", [day]);
-  if (have) await extraHooks().imported(n);
+  if (!n.extra_date || n.extra_date < day) return;
+  await extraHooks().imported(n);
 }
 
 /** Live numbers for "never again": what would go and what would stay, counted now (also in the middle of a download). */
@@ -217,6 +218,7 @@ export async function retryNow() {
  * Safe to repeat. Returns { removed, kept } (jobs).
  */
 export async function turnOff() {
+  g.__extraAgain = null;   // nothing waits to start after the run that is winding down
   await writeState({
     extraChoice: "off", extraProblem: null, extraFails: 0, extraDueAt: null, extraDataAt: null, extraOkAt: null,
     extraFirstDoneAt: null, extraFirstAdded: null, extraPendingAt: null, extraSkipUntil: null, extraQuiet: false,

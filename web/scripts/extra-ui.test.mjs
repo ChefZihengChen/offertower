@@ -1,5 +1,5 @@
 // What the pages say about the optional big-company jobs (docs/specs/大公司岗位_设计.md), on a real server of its own (own port,
-// data folder and build folder), in Chinese and English: the one question on Today and when it is not asked, the switch on the
+// data folder and build folder), in Chinese and English: no question box on Today, the lines about how it went, the switch on the
 // profile, the source of a job and "check the company site", no made-up posting date, and the answer to a LinkedIn link.
 // Nothing is fetched: the switch is only set in this test's own database, and the last refresh is "just now". Every company
 // and person here is invented.
@@ -47,7 +47,7 @@ test("the big-company jobs on the pages, in both languages", { timeout: 300_000 
   };
   // React puts <!-- --> between pieces of text
   const html = async (p, lang) => { const r = await fetch(`${base}${p}`, { headers: { cookie: `lang=${lang}` } }); assert.equal(r.status, 200, p); return (await r.text()).replaceAll("<!-- -->", ""); };
-  const ASK = /data-big-ask/;
+  const ASK = /data-big-ask|data-fill-dialog|data-fill-bar/;   // the pop-up and the bar come from the open page, never with the HTML of an idle one
 
   await start();
   assert.doesNotMatch(await html("/today", "zh"), ASK, "no profile yet: not asked");
@@ -69,11 +69,10 @@ test("the big-company jobs on the pages, in both languages", { timeout: 300_000 
     await q("insert into refresh_state (id, last_success_at, last_started_at, status) values (1, now(), now(), 'ok')");
   });
 
-  // Today no longer has the always-visible ask box: the pop-up (ux-designer's) comes from POST /api/refresh/extra { visit } and { shown }
+  // opening the page decides on the pop-up (POST /api/refresh/extra { visit }); the HTML has neither it nor a question
   let page = await html("/today", "zh");
-  assert.doesNotMatch(page, /要不要补上大公司的岗位？/);
-  page = await html("/today", "en");
-  assert.doesNotMatch(page, /Add jobs from big companies\?/);
+  assert.doesNotMatch(page, ASK);
+  assert.doesNotMatch(await html("/today", "en"), ASK);
   // never asked counts as on: the profile page shows the switch as on
   assert.match(await html("/profile", "zh"), /data-big-companies="on"/);
 
@@ -106,13 +105,17 @@ test("the big-company jobs on the pages, in both languages", { timeout: 300_000 
   // on, just brought in: the line says so with a way to search; the profile shows the numbers; not asked again
   await inDb((q) => q("update refresh_state set extra_choice = 'on', extra_ok_at = now(), extra_first_done_at = now(), extra_first_added = 2, extra_data_at = now(), last_success_at = now()"));
   page = await html("/today", "zh");
-  assert.match(page, /data-extra-line="S4"[\s\S]*多了 2 个[\s\S]*去搜岗位 →/);
+  assert.match(page, /data-extra-line="R1"[\s\S]*多了 2 个[\s\S]*去搜岗位 →/);
   assert.doesNotMatch(page, ASK);
   assert.match(await html("/profile", "en"), /On · 2 jobs in your library, data from/);
 
-  // a later read that failed is added to the usual line
+  assert.match(await html("/profile", "zh"), /每天第一次打开「今天的岗位」时，自动补上[\s\S]*每天补之前弹窗告诉我/);
+
+  // a later read that failed: its own line with a way to try again; stopped for today: said, with a way back
   await inDb((q) => q("update refresh_state set extra_problem = 'failed', extra_first_done_at = now() - interval '2 days', last_success_at = now()"));
-  assert.match(await html("/today", "en"), /Jobs updated just now · big-company jobs did not update/);
+  assert.match(await html("/today", "en"), /data-extra-line="R6"[\s\S]*Big-company jobs did not download\.[\s\S]*Try now/);
+  await inDb((q) => q("update refresh_state set extra_skip_until = now() + interval '3 hours', last_success_at = now()"));
+  assert.match(await html("/today", "zh"), /data-extra-line="R3"[\s\S]*今天先不补大公司岗位[\s\S]*继续补/);
 
   // off: the kept job says it is no longer updated, and Today does not ask again
   await inDb((q) => q("update refresh_state set extra_choice = 'off', extra_problem = null, last_success_at = now()"));

@@ -13,3 +13,17 @@ body {
   @page { size: letter; margin: 0.5in; }
   body { background: white; }
 }
+
+/* a step of the big-company fill without a count (components/FillParts.tsx): stripes that move, or stand still when the
+   system asks for less motion */
+.fill-stripes {
+  background-image: repeating-linear-gradient(-45deg, #7dd3fc 0 8px, #cbd5e1 8px 16px);
+  background-size: 22.63px 100%;
+  animation: fill-stripes 1.2s linear infinite;
+}
+@keyframes fill-stripes {
+  to { background-position-x: 22.63px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fill-stripes { animation: none; }
+}

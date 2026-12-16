@@ -1,0 +1,185 @@
+"use client";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { advance, fillText, slowText, stepText, uncounted, type Held } from "@/components/fill-text";
+import { tFor, type Locale } from "@/lib/i18n";
+import { errorText, send } from "@/lib/labels";
+import type { ExtraView } from "@/lib/refresh-core.mjs";
+
+// The big-company fill on the pages (docs/specs/大公司岗位_自动补设计.md): what Today (app/today/RefreshNote.tsx, components/FillDialog.tsx)
+// and the profile (app/profile/BigCompanies.tsx) share. The words are in components/fill-text.ts.
+
+/** The well-known names, as people say them, and as the company list writes them. Only those on the list are shown. */
+const KNOWN: [string, string][] = [["NVIDIA", "NVIDIA"], ["Amazon", "Amazon.com"], ["Google", "Google"], ["Apple", "Apple"], ["Meta", "Meta Platforms"], ["Tesla", "Tesla"], ["TikTok", "TikTok"]];
+const plain = (name: string) => KNOWN.find(([, n]) => n === name)?.[0] ?? name;
+/** The first `n` well-known companies that are on the list. */
+export const knownNames = (companies: string[], n = KNOWN.length) => KNOWN.filter(([, name]) => companies.includes(name)).slice(0, n).map(([say]) => say);
+
+export function AllCompanies({ locale, companies }: { locale: Locale; companies: string[] }) {
+  const t = tFor(locale);
+  if (!companies.length) return null;
+  return (
+    <details className="mt-1">
+      <summary className="cursor-pointer text-slate-600 underline">{t("看全部公司", "See all companies")}</summary>
+      <p className="mt-1 text-slate-600" data-all-companies>{companies.map(plain).join(t("、", ", "))}</p>
+    </details>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ the door and the state
+
+type Counts = ExtraView["counts"] & { filling?: boolean };
+export type Offer = { need: boolean; first: boolean; pending: boolean; approx_mb: number; data_date: string | null; offline: boolean };
+export type FillReply = {
+  ok: boolean; extra: ExtraView; started?: boolean; reason?: string; removed?: number; kept?: number; counts?: Counts;
+  visit?: { show: "modal" | "bar" | "none"; why: string; offer: Offer | null };
+};
+type Body = { visit: true } | { shown: true } | { skipToday: true } | { continue: true } | { quiet: boolean } | { retry: true } | { counts: true }
+  | { choice: "on" } | { choice: "off"; confirm?: true; seen?: number };
+export const sendExtra = (body: Body) => send<FillReply>("/api/refresh/extra", body);
+
+export type FillState = { running: boolean; auto?: boolean; lastSuccessAt: number | null; status: string | null; code?: string | null; swapped?: number; now: number; extra: ExtraView };
+const POLL_FAST = 2_000, POLL_SLOW = 30_000;
+
+/** The state of the page, asked again every 2 seconds while jobs are being added (30 otherwise), never while the tab is hidden, at once
+ *  when it is looked at again. `held`: the progress to draw, which never goes back. `filling` ends only when two looks in a row say so (a
+ *  "continue" ends one run and starts the next a moment later). `lost`: the program stopped answering. */
+export function useFill(initial: FillState, { fast = false }: { fast?: boolean } = {}) {
+  const [{ s, held, filling }, set] = useState<{ s: FillState; held: Held | null; filling: boolean; settling: boolean }>(() => ({
+    s: initial, held: advance(null, initial.extra.progress), filling: initial.extra.phase != null, settling: false }));
+  const [misses, setMisses] = useState(0);
+  const asking = useRef(false);
+  const take = useCallback((patch: Partial<FillState>) => set((o) => {
+    const next = { ...o.s, ...patch };
+    if (next.extra.phase != null) return { s: next, held: advance(o.held, next.extra.progress) ?? o.held, filling: true, settling: false };
+    const settling = o.filling && !o.settling && next.extra.choice === "on" && !next.extra.skipped_today;
+    return { s: next, held: settling ? o.held : null, filling: settling, settling };
+  }), []);
+  /** The state a button's answer brought. */
+  const heard = useCallback((extra: ExtraView) => take({ extra, now: Date.now() }), [take]);
+  const look = useCallback(async () => {
+    if (document.hidden || asking.current) return;
+    asking.current = true;
+    try {
+      const r = await fetch("/api/refresh/status", { cache: "no-store" });
+      if (!r.ok) throw new Error(String(r.status));
+      take((await r.json()) as FillState);
+      setMisses(0);
+    } catch { setMisses((n) => n + 1); }
+    asking.current = false;
+  }, [take]);
+  const quick = fast || filling;
+  useEffect(() => {
+    const h = window.setInterval(look, quick ? POLL_FAST : POLL_SLOW);
+    const seen = () => { if (!document.hidden) void look(); };
+    document.addEventListener("visibilitychange", seen);
+    return () => { window.clearInterval(h); document.removeEventListener("visibilitychange", seen); };
+  }, [look, quick]);
+  return { s, held, filling, heard, look, lost: quick && misses >= 3 };
+}
+
+// ------------------------------------------------------------------------------------------------ the bar
+
+/** Download / sort / add to the library, side by side: each fills by its own real count, and one without a count shows stripes. */
+export function FillProgress({ locale, held, now, lost }: { locale: Locale; held: Held | null; now: number; lost: boolean }) {
+  const t = tFor(locale);
+  const p = held?.p ?? null;
+  const at = held?.at ?? 0;
+  const step = Math.min(2, p ? { download: 0, sort: 1, import: 2 }[p.step] : 0);
+  const text = p ? stepText(t, p) : "";
+  const slow = lost ? fillText.lost(t) : p ? slowText(t, p, now) : "";
+  const names = fillText.steps(t);
+  return (
+    <div data-fill-progress data-step={p?.step} data-part={p?.part} data-at={at.toFixed(3)}>
+      <div className="flex gap-1.5">
+        {names.map((name, i) => {
+          const done = i < step;
+          const here = i === step;
+          const pct = done ? 100 : here ? Math.round(1000 * Math.min(1, Math.max(0, at - i))) / 10 : 0;
+          const stripes = here && !lost && (!p || uncounted(p));
+          return (
+            <div key={name} className="min-w-0 flex-1">
+              <div className="relative h-2.5 overflow-hidden rounded-full bg-slate-300"
+                {...(here ? { role: "progressbar", "aria-label": name, "aria-valuetext": text, ...(stripes ? {} : { "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(pct) }) } : { "aria-hidden": true })}>
+                <div className="absolute inset-y-0 left-0 bg-sky-700" style={{ width: `${pct}%` }} />
+                {stripes && <div className="fill-stripes absolute inset-y-0 right-0" style={{ left: `${pct >= 100 ? 0 : pct}%` }} />}
+              </div>
+              <p className={`mt-0.5 text-xs ${done || here ? "font-semibold text-sky-800" : "text-slate-600"}`}>
+                {done && <span aria-hidden>✓ </span>}{name}{done && <span className="sr-only">{fillText.done(t)}</span>}
+              </p>
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-1.5 min-h-10 font-medium text-slate-900 sm:min-h-5" data-fill-step>{text}{slow && <span className="block text-sm font-normal text-amber-800" data-fill-slow>{slow}</span>}</p>
+      {/* read out when the step changes or it stops moving, not at every number */}
+      <p className="sr-only" role="status">{lost || slow ? slow : names[step]}</p>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ turn this off
+
+/** "Turn this off": the live numbers first; with nothing to remove it is off at once, else only after the user confirmed the
+ *  numbers they saw (the program answers confirm_needed when they changed meanwhile). */
+export function useTurnOff(locale: Locale, { onOff, onExtra }: { onOff: (removed: number) => void; onExtra: (x: ExtraView) => void }) {
+  const [counts, setCounts] = useState<Counts | null>(null);
+  const [again, setAgain] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  async function off(seen: number, confirmed: boolean) {
+    const r = await sendExtra(confirmed ? { choice: "off", confirm: true, seen } : { choice: "off" });
+    if (r.ok) {
+      setCounts(null);
+      onExtra(r.data.extra);
+      onOff(r.data.removed ?? 0);
+      return;
+    }
+    const fresh = r.status === 409 ? (r.data?.counts as Counts | undefined) : undefined;
+    if (!fresh) return setErr(errorText(locale, r.code));
+    setAgain(confirmed);
+    setCounts(fresh);
+  }
+  async function ask() {
+    setBusy(true); setErr(""); setAgain(false);
+    const r = await sendExtra({ counts: true });
+    if (!r.ok || !r.data.counts) setErr(errorText(locale, r.ok ? "failed" : r.code));
+    else if (r.data.counts.will_remove > 0) setCounts(r.data.counts);
+    else await off(0, false);
+    setBusy(false);
+  }
+  async function confirm() {
+    if (!counts) return;
+    setBusy(true); setErr("");
+    await off(counts.will_remove, true);
+    setBusy(false);
+  }
+  return { counts, again, busy, err, ask, confirm, cancel: () => { setCounts(null); setErr(""); } };
+}
+export type TurnOff = ReturnType<typeof useTurnOff>;
+
+const BTN = "min-h-11 rounded-md px-4 py-1.5 disabled:opacity-40 sm:min-h-0";
+export const PRIMARY = `${BTN} bg-blue-700 text-white hover:bg-blue-800`;
+export const SECOND = `${BTN} border border-slate-300 bg-white text-slate-900 hover:bg-slate-100`;
+
+export function OffConfirm({ locale, off, children, titleId }: { locale: Locale; off: TurnOff; children?: ReactNode; titleId?: string }) {
+  const t = tFor(locale);
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { title.current?.focus(); }, []);
+  const c = off.counts;
+  if (!c) return null;
+  return (
+    <div data-off-confirm>
+      <h3 id={titleId} ref={title} tabIndex={-1} className="font-semibold text-slate-900 focus:outline-none">{fillText.offTitle(t)}</h3>
+      {off.again && <p className="mt-1 text-amber-800" role="alert">{fillText.offAgain(t)}</p>}
+      <p className="mt-1">{fillText.offRemove(t, c.will_remove)}{c.will_remove_undecided > 0 && t("", " ")}{c.will_remove_undecided > 0 && fillText.offToday(t, c.will_remove_undecided)}</p>
+      {c.will_keep > 0 && <p className="mt-1">{fillText.offKeep(t, c.will_keep)}</p>}
+      {c.filling && <p className="mt-1">{fillText.offStop(t)}</p>}
+      {children}
+      <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+        <button type="button" disabled={off.busy} onClick={off.confirm} className={`${BTN} bg-slate-900 text-white hover:bg-slate-700`}>{off.busy ? fillText.removing(t) : fillText.offYes(t)}</button>
+        <button type="button" data-autofocus disabled={off.busy} onClick={off.cancel} className={SECOND}>{fillText.offNo(t)}</button>
+      </div>
+      {off.err && <p className="mt-2 text-rose-700" role="alert">{off.err}</p>}
+    </div>
+  );
+}

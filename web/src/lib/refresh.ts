@@ -94,7 +94,7 @@ export function startAutoRefresh() {
   g.__refreshTimer.unref();
 }
 
-export type ExtraActionBody = { counts?: unknown; confirm?: unknown; visit?: unknown; shown?: unknown; skipToday?: unknown; continue?: unknown; quiet?: unknown; choice?: unknown; retry?: unknown };
+export type ExtraActionBody = { counts?: unknown; confirm?: unknown; seen?: unknown; visit?: unknown; shown?: unknown; skipToday?: unknown; continue?: unknown; quiet?: unknown; choice?: unknown; retry?: unknown };
 export type ExtraActionAnswer = { counts?: Awaited<ReturnType<typeof liveCounts>> & { filling: boolean }; ok: boolean; removed?: number; kept?: number; extra: ExtraView; error?: string; visit?: VisitAnswer; started?: boolean; reason?: string };
 
 /**
@@ -106,7 +106,7 @@ export type ExtraActionAnswer = { counts?: Awaited<ReturnType<typeof liveCounts>
  *   { quiet: true|false } "no pop-up each day" on / off
  *   { counts: true }      what "never again" would remove and keep, counted now (also in the middle of a download) -> { counts }
  *   { choice: "on" }      the profile page switch: starts at once, no pop-up
- *   { choice: "off", confirm: true }  never again: the jobs go. Without confirm, and with jobs that would go: nothing happens,
+ *   { choice: "off", confirm: true, seen?: n }  never again (seen: how many the page said would go; much more than that: asked again): the jobs go. Without confirm, and with jobs that would go: nothing happens,
  *                         { ok: false, error: "confirm_needed", counts } (409); with nothing to remove it switches off at once
  *   { retry: true }       "try now"
  */
@@ -141,9 +141,13 @@ export async function extraAction(body: ExtraActionBody): Promise<ExtraActionAns
     return { ok: true, counts: { ...(await liveCounts()), filling: !!gx.__extraJob }, extra: await view() };
   }
   if (body.choice === "off") {
-    if (body.confirm !== true) {
-      const c = await liveCounts();
-      if (c.will_remove > 0) return { ok: false, error: "confirm_needed", counts: { ...c, filling: !!gx.__extraJob }, extra: await view() };
+    // Without a yes, and with jobs that would go: ask. With a yes: ask again only if many more would go than the page showed
+    // (`seen`: the number it showed): more than 50 and more than 10% over.
+    const c = await liveCounts();
+    const seen = typeof body.seen === "number" && isFinite(body.seen) ? body.seen : null;
+    const more = seen != null && c.will_remove - seen > 50 && c.will_remove - seen > seen * 0.1;
+    if ((body.confirm !== true && c.will_remove > 0) || (body.confirm === true && more)) {
+      return { ok: false, error: "confirm_needed", counts: { ...c, filling: !!gx.__extraJob }, extra: await view() };
     }
     const r = await turnOff();
     return { ok: true, removed: r.removed, kept: r.kept, extra: await view() };

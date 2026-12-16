@@ -69,18 +69,18 @@ Run it without `--apply` first and read `found.json` (sure finds) and `review.js
 common name, or Lever and Ashby, which give no company name and are matched only by the name in job texts); then add
 `--apply`. Only `--apply` changes `boards.json`. Answers are cached, so a rerun is quick.
 
-## 大公司的公开数据（可选，默认关闭）/ Public data for big companies (optional, off by default)
+## 大公司的公开数据（默认开启，可以关）/ Public data for big companies (on by default, you can turn this off)
 
-有些公司我们自己读不到：42 家 Workday 公司的招聘页前面有机器人验证，Amazon、Google、Apple、Meta、Tesla、TikTok 用自己的官网，没有公开的招聘接口。你可以选择接入 [Stapply](https://stapply.ai) 整理并公开的岗位数据来补上这些公司（公司名单在 `extra_sources.json`）。
+有些公司我们自己读不到：42 家 Workday 公司的招聘页前面有机器人验证，Amazon、Google、Apple、Meta、Tesla、TikTok 用自己的官网，没有公开的招聘接口。网页用 [Stapply](https://stapply.ai) 整理并公开的岗位数据来补上这些公司（公司名单在 `extra_sources.json`）。
 
 Some companies cannot be read by this program: 42 Workday companies sit behind a bot check, and Amazon, Google, Apple, Meta,
-Tesla and TikTok run their own sites with no public job API. You can add them from the public job data Stapply collects
+Tesla and TikTok run their own sites with no public job API. The app adds them from the public job data Stapply collects
 and publishes (the list is `extra_sources.json`).
 
 - **数据来源 / Source**：Stapply 公开的岗位数据（`storage.stapply.ai`），不是我们采集的。每个来自这里的岗位在网页里标着"来自 Stapply 公开数据"和数据日期，投之前请先打开官网确认岗位还在。Every job from it is marked as Stapply data with its date in the app; open the company's own site to check the job is still there before you apply.
 - **它的采集方式 / How Stapply collects**：Stapply 对 Workday、Meta、Tesla 用了模拟浏览器的工具来绕过网站的机器人验证。**我们自己的程序不这样做**：我们只下载 Stapply 已经公开的文件，我们读招聘页时遇到机器人验证就跳过、不绕过（见上面的 Workday 一节）。Stapply uses browser-simulating tools on Workday, Meta and Tesla to get past those sites' bot checks. This program does not: it only downloads the files Stapply already published, and when it reads a job board itself and meets a bot check it skips the board.
-- **默认关闭 / Off by default**：网页第一次问你，选了才下载；没问过时什么都不下载。The app asks once; nothing is downloaded before you say yes.
-- **怎么关 / How to turn it off**：在网页的「我的档案」里关掉。关掉后来自这里的岗位会从岗位库移除（你标过想投、已投、不合适的保留），之后的刷新也不会再带回来。Switch it off on the profile page; the jobs from it are removed (those you marked Want, Applied or Not a fit stay) and later refreshes do not bring them back.
+- **默认开启 / On by default**：每天第一次打开"今天的岗位"、有新数据时，网页弹窗并开始下载，可以当天停或长期关；没开网页时不会自己开始。只用命令行跑 `run.py` 不会下载。The first time Today is opened each day, if there is new data, a pop-up says so and the download starts; it can be stopped for the day or turned off. No download starts while no page is open, and running `run.py` by hand downloads none of it.
+- **怎么关 / How to turn it off**：在弹窗里点「以后都不补」，或在「我的档案」里关掉。关掉后来自这里的岗位会从岗位库移除（你标过想投、已投、不合适的保留），之后的刷新也不会再带回来。Press "Turn this off" in the pop-up, or switch it off on the profile page; the jobs from it are removed (those you marked Want, Applied or Not a fit stay) and later refreshes do not bring them back.
 - **我们不对外另发 / We do not republish it**：这份数据只在你的电脑上下载、筛选、使用；我们不把它或筛好的结果另外发给任何人。It is downloaded and used on your computer only; this project does not republish it or the filtered result.
 - **怎么合进来 / How it is merged**：网页后台的读取程序（Node）把筛过的岗位写到 `pipeline/.work/extra/`（`jobs.jsonl.gz` 和 `meta.json`），处理这部分数据时，`run.py` 只读这两个文件，不会去 Stapply 下载。没有 `meta.json`（没开过）时，`run.py` 和以前完全一样。The app's Node reader leaves the filtered jobs in `pipeline/.work/extra/`; for this data, `run.py` only reads those two files and never downloads from Stapply. Without `meta.json` it behaves exactly as before.
   - 同公司同标题两边都有：以我们自己读到的为准（链接、JD、日期都用自己的，原来的 job_key 不变）。Same company and title on both sides: our own reading wins; the job_key cards point at stays.
