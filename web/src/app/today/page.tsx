@@ -7,6 +7,7 @@ import { getT } from "@/lib/locale";
 import { quotaOf } from "@/lib/quota";
 import { waitingCount } from "@/lib/queue";
 import { clockOf, track } from "@/lib/track";
+import { BigCompanyAsk } from "@/components/BigCompanyAsk";
 import { DailyAsk } from "@/components/DailyAsk";
 import { refreshView } from "@/lib/refresh";
 import { Preview } from "./Preview";
@@ -55,7 +56,10 @@ export default async function Today({ searchParams }: PageProps<"/today">) {
         <span className="text-sm text-slate-500">{day}</span>
       </div>
       <RefreshNote locale={locale} initial={refresh} />
+      {/* one question at a time: "did you apply?" first; the big-company jobs on a later visit when that one is asked */}
       <DailyAsk locale={locale} ask={ask} />
+      <BigCompanyAsk locale={locale} companies={refresh.extra.companies}
+        show={refresh.extra.can_ask && refresh.extra.companies.length > 0 && !(ask && !ask.closed && ask.cards.length > 0)} />
       {today && today.n === 0 && pending.length === 0 ? (
         <div className="rounded-lg border border-dashed border-slate-300 p-8 text-center text-slate-600">
           <p className="font-medium">{t("今天没有对口的岗位", "No matching jobs today")}</p>

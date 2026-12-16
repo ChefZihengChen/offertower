@@ -1,0 +1,269 @@
+// The extra jobs against a real (embedded) Postgres, on invented jobs: the import and the switch, switching off (what goes and
+// what stays, a refresh running at the time, a download under way), the numbers the pages show, and the order of jobs that
+// have no posting date. Run with `npm test`.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import zlib from "node:zlib";
+import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
+import { fixtureJobs, fixtureProfiles, insertJobs } from "./match-fixtures.mjs";
+import { loadMatch } from "./match-load.mjs";
+import { importJobs } from "../src/lib/jobs-import-core.mjs";
+
+const SQL = path.join(import.meta.dirname, "..", "..", "db");
+const files = ["local_auth.sql", "schema.sql", ...fs.readdirSync(path.join(SQL, "parts")).filter((n) => n.endsWith(".sql")).sort().map((n) => path.join("parts", n))];
+const pg = await PGlite.create({ extensions: { pg_trgm } });
+const apply = async () => { for (const f of files) await pg.exec(fs.readFileSync(path.join(SQL, f), "utf8")); };
+const rows = async (sql, params = []) => (await pg.query(sql, params)).rows;
+const db = { query: rows, exec: async (s) => void (await pg.exec(s)) };
+const { M, L } = await loadMatch(rows);
+process.env.OJ_PIPELINE_WORK = fs.mkdtempSync(path.join(os.tmpdir(), "oj-extra-work-"));
+const X = await import("../src/lib/extra.ts");
+const S = await import("../src/lib/refresh-state.ts");
+const { isWorkdayKey } = await import("../src/lib/workday-pack.ts");
+await apply();
+
+const TODAY = new Date();
+const UID = "00000000-0000-4000-8000-0000000000e1";
+await rows("insert into auth.users (id, email) values ($1, 'me@demo.local')", [UID]);
+await rows("insert into profiles (user_id) values ($1) on conflict do nothing", [UID]);
+await rows("update profiles set onboarded_at = now(), timezone = 'America/Los_Angeles', onboarding = '{\"notice_read_at\": \"2026-12-01T00:00:00Z\"}' where user_id = $1", [UID]);
+const choice = (c) => rows("insert into refresh_state (id, extra_choice) values (1, $1) on conflict (id) do update set extra_choice = $1", [c]);
+const gz = (file, list) => fs.writeFileSync(file, zlib.gzipSync(list.map((r) => JSON.stringify(r)).join("\n") + "\n"));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "oj-extra-imp-"));
+const sj = (n, o = {}) => ({
+  job_key: `workday:examplerobotics/wd1/Careers:R${n}`, group_key: `example robotics|role ${n}`, company: "Example Robotics", title: `Engineer ${n}`,
+  url: `https://examplerobotics.wd1.myworkdayjobs.com/en-US/Careers/job/Austin-TX/R${n}`, ats: "workday", status: "open", first_seen: "2026-12-15",
+  jd_text: "Fictional posting.", board_location: "Austin, TX", source: "stapply", source_date: "2026-12-15", posted: null, ...o,
+});
+const own = (n) => ({ job_key: `greenhouse:northwind:${n}`, group_key: `northwind|own ${n}`, company: "Northwind Labs", title: `Analyst ${n}`, url: `https://boards.example.com/n/${n}`,
+  ats: "greenhouse", status: "open", first_seen: "2026-12-10", jd_text: "Fictional.", source: null, board_location: "Austin, TX" });
+
+test("the columns exist, hold what the import gives them, and an older database is upgraded by running the files again", async () => {
+  const cols = (await rows("select column_name from information_schema.columns where table_name = 'jobs' and column_name in ('source', 'source_date')")).map((r) => r.column_name).sort();
+  assert.deepEqual(cols, ["source", "source_date"]);
+  // an older database: neither column, no state column; its rows survive the upgrade
+  await rows("insert into jobs (job_key, group_key, company, title, url, ats, first_seen) values ('old:1', 'old|1', 'Old Co', 'Old', 'https://x.example/1', 'greenhouse', '2026-12-01')");
+  await pg.exec("drop index if exists jobs_open_sorted; drop index if exists jobs_source; alter table jobs drop column source, drop column source_date; alter table refresh_state drop column if exists extra_choice, drop column if exists extra_fails");
+  await apply();
+  await apply();
+  assert.equal((await rows("select count(*)::int as n from jobs where job_key = 'old:1' and source is null"))[0].n, 1);
+  await rows("delete from jobs where job_key = 'old:1'");
+  assert.equal((await rows("select extra_choice, extra_fails from refresh_state where id = 1")).length, 0);
+});
+
+test("the import skips rows from outside data unless the switch is on; with it on they keep source and source_date; bad values become null", async () => {
+  const list = [own(1), sj(1), sj(2, { source_date: "not a date" }), sj(3, { source: "other" })];
+  gz(path.join(dir, "jobs.v1.jsonl.gz"), list);
+  for (const c of [null, "off"]) {
+    if (c) await choice(c);
+    const r = await importJobs(db, { jobs: path.join(dir, "jobs.v1.jsonl.gz"), employers: null });
+    assert.equal(r.imported, 2, `choice ${c}: own job and the row with an unknown source (counts as ours: no source)`);
+    assert.equal((await rows("select count(*)::int as n from jobs where source = 'stapply'"))[0].n, 0);
+    await rows("delete from jobs where job_key like 'workday:%' or job_key like 'greenhouse:%'");
+  }
+  await choice("on");
+  const r = await importJobs(db, { jobs: path.join(dir, "jobs.v1.jsonl.gz"), employers: null });
+  assert.equal(r.imported, 4);
+  const got = await rows("select job_key, source, source_date::text as d from jobs where job_key like 'workday:%' order by job_key");
+  assert.deepEqual(got.map((g) => [g.source, g.d]), [["stapply", "2026-12-15"], ["stapply", null], [null, null]]);
+  assert.ok(got.every((g) => isWorkdayKey(g.job_key)), "the key is the one the extension and the pack recognise");
+  // a job we read ourselves later replaces the outside one under the same key: its source goes back to null
+  gz(path.join(dir, "jobs.v1.jsonl.gz"), [sj(1, { source: null, source_date: null })]);
+  await importJobs(db, { jobs: path.join(dir, "jobs.v1.jsonl.gz"), employers: null });
+  assert.equal((await rows("select source from jobs where job_key = 'workday:examplerobotics/wd1/Careers:R1'"))[0].source, null);
+  await rows("delete from jobs where job_key like 'workday:%' or job_key like 'greenhouse:%'");
+});
+
+test("switching off while an import runs: it is looked at again for every batch, and what a batch wrote is removed after it", async () => {
+  await choice("on");
+  const list = Array.from({ length: 1300 }, (_, i) => sj(i + 1, { group_key: `example robotics|big ${i}` }));
+  gz(path.join(dir, "jobs.v1.jsonl.gz"), list);
+  let inserts = 0;
+  const slow = { ...db, query: async (s, p) => {
+    const out = await rows(s, p);
+    if (/^\s*insert into public\.jobs/.test(s) && ++inserts === 1) await choice("off");   // the user switches off after the first batch
+    return out;
+  } };
+  const r = await importJobs(slow, { jobs: path.join(dir, "jobs.v1.jsonl.gz"), employers: null });
+  assert.equal(r.imported, 500, "only the first batch of 500 went in");
+  assert.equal((await rows("select count(*)::int as n from jobs where source = 'stapply'"))[0].n, 500);
+  const off = await X.turnOff();
+  assert.deepEqual(off, { removed: 500, kept: 0 });
+  assert.equal((await rows("select count(*)::int as n from jobs where source = 'stapply'"))[0].n, 0);
+});
+
+/** Four outside jobs with a card each (and a fifth with none) for the switch-off tests. */
+async function world() {
+  await pg.exec("delete from cards; delete from packs; delete from feeds; delete from jobs where source = 'stapply' or job_key like 'greenhouse:%'");
+  const jobs = [own(1), ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => sj(n))];
+  await insertJobs(rows, jobs);
+  const card = async (job, decision, o = {}) => (await rows(
+    "insert into cards (user_id, job_key, source, decision, prep, applied_at, apply_clicked, expires_on) values ($1, $2, 'feed', $3, $4, $5, $6, $7) returning id",
+    [UID, `workday:examplerobotics/wd1/Careers:R${job}`, decision, o.prep ?? "none", o.applied ?? null, o.clicked ?? null, o.expires ?? null]))[0].id;
+  await card(1, "pending");                                               // not answered: goes, with its job
+  await card(2, "pending", { expires: "2026-12-01" });                    // not answered and already expired: goes too (not only today's)
+  await card(3, "want");                                                  // want: stays
+  await card(4, "skip");                                                  // skipped: stays
+  const c5 = await card(5, "pending", { prep: "ready" });                 // materials made: stays
+  await rows("insert into packs (card_id, user_id, mode, resume) values ($1, $2, 'no_ai', '{}')", [c5, UID]);
+  await card(6, "pending", { clicked: "2026-12-14T10:00:00Z" });          // the user opened the application: stays
+  await card(7, "want", { applied: "2026-12-14T10:00:00Z" });             // applied: stays
+  // job 8: no card at all: goes
+  return { kept: [3, 4, 5, 6, 7], gone: [1, 2, 8] };
+}
+
+test("switching off removes the outside jobs and the unanswered cards of every day; what the user decided on or has materials for stays", async () => {
+  const w = await world();
+  await choice("on");
+  const c = await X.extraCounts();
+  assert.deepEqual(c, { in_library: 8, will_remove: 3, will_remove_undecided: 1, will_keep: 5 }, "2 pending cards, one of them expired: only a live one is counted");
+  assert.equal(c.will_remove + c.will_keep, c.in_library, "removed and kept never overlap");
+  const r = await X.turnOff();
+  assert.deepEqual(r, { removed: 3, kept: 5 });
+  const left = (await rows("select job_key from jobs where source = 'stapply' order by job_key")).map((j) => Number(j.job_key.split(":R")[1]));
+  assert.deepEqual(left, w.kept);
+  assert.equal((await rows("select count(*)::int as n from jobs where job_key = 'greenhouse:northwind:1'"))[0].n, 1, "our own jobs are never touched");
+  assert.equal((await rows("select count(*)::int as n from cards"))[0].n, 5);
+  assert.equal((await rows("select count(*)::int as n from cards where job_key is null"))[0].n, 0, "no card is left pointing at nothing");
+  assert.equal((await rows("select count(*)::int as n from packs"))[0].n, 1);
+  const st = (await rows("select extra_choice, extra_due_at, extra_data_at from refresh_state where id = 1"))[0];
+  assert.deepEqual([st.extra_choice, st.extra_due_at, st.extra_data_at], ["off", null, null]);
+  // the same again changes nothing, and the switch file says off with no jobs file
+  assert.deepEqual(await X.turnOff(), { removed: 0, kept: 5 });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(X.extraDir(), "meta.json"), "utf8")), { on: false });
+  assert.equal(fs.existsSync(path.join(X.extraDir(), "jobs.jsonl.gz")), false);
+});
+
+test("switching off while a refresh is importing waits for it, and while the reader downloads stops that process first", async () => {
+  await world();
+  await choice("on");
+  const g = globalThis;
+  const order = [];
+  // an import under way writes one more outside job after the switch was saved; the removal comes after it
+  g.__jobsImport = true;
+  setTimeout(async () => { await insertJobs(rows, [sj(99)]); order.push("import wrote"); g.__jobsImport = false; }, 300);
+  // a reader under way: stopped, and gone before anything else is done
+  g.__extraChild = { kill: () => { order.push("kill"); setTimeout(() => { g.__extraChild = null; order.push("gone"); }, 150); } };
+  const r = await X.turnOff();
+  order.push("removed");
+  assert.deepEqual(order, ["kill", "gone", "import wrote", "removed"]);
+  assert.equal(r.removed, 4, "the three of the first test and the one written by the import");
+  assert.equal((await rows("select count(*)::int as n from jobs where job_key like '%:R99'"))[0].n, 0);
+  assert.deepEqual((await rows("select extra_choice from refresh_state"))[0], { extra_choice: "off" });
+});
+
+test("what the pages are told: choice, phase, problems, dates in the user's time zone, the companies, and when to ask", async () => {
+  await world();
+  const view = async (o = {}) => X.extraView(await S.readState(), { running: false, auto: true, now: Date.now(), swapped: 0, ...o });
+  await rows("update cards set decision = 'want' where decision = 'pending'");     // no unanswered sample card is around
+  // never asked
+  await rows("delete from refresh_state");
+  let v = await view();
+  assert.deepEqual([v.choice, v.phase, v.ever_ok, v.problem, v.data_date], [null, null, false, null, null]);
+  assert.equal(v.can_ask, false, "no good refresh yet: nothing to ask about");
+  await S.writeState({ status: "ok", lastSuccessAt: Date.now() });
+  assert.equal((await view()).can_ask, true);
+  assert.equal((await view({ running: true })).can_ask, false);
+  assert.equal((await view({ auto: false })).can_ask, false);
+  assert.equal((await view({ swapped: 3 })).can_ask, false, "the green 'real jobs are ready' line has the floor for 30 minutes");
+  await rows("insert into jobs (job_key, group_key, company, title, url, ats, first_seen, jd_text) values ('sample:1', 'sample|1', 'Fiction', 'T', 'https://x.example/s', 'sample', '2026-12-15', 'x')");
+  await rows("insert into cards (user_id, job_key, source, decision) values ($1, 'sample:1', 'feed', 'pending')", [UID]);
+  assert.equal((await view()).can_ask, false, "a sample card is still among today's");
+  await pg.exec("delete from cards where job_key = 'sample:1'; delete from jobs where job_key = 'sample:1'");
+  await rows("update profiles set onboarding = '{}'");
+  assert.equal((await view()).can_ask, false, "the first-use notice has not been read");
+  await rows("update profiles set onboarding = '{\"notice_read_at\": \"2026-12-01T00:00:00Z\"}'");
+  // switched on: due now and no problem: queued; dates are the user's
+  const ev = Date.UTC(2026, 11, 15, 3, 0);                          // 03:00 UTC is the evening of the 14th in Los Angeles
+  await S.writeState({ extraChoice: "on", extraDueAt: Date.now() - 1000, extraDataAt: ev, extraSourceAt: ev + 3600_000 });
+  v = await view();
+  assert.deepEqual([v.choice, v.phase, v.data_date, v.source_date, v.can_ask], ["on", "queued", "2026-12-14", "2026-12-14", false]);
+  assert.ok(v.companies.length > 10 && v.companies.every((c) => typeof c === "string"));
+  assert.equal(new Set(v.companies).size, v.companies.length);
+  assert.equal(v.counts.in_library, 8);
+  await S.writeState({ extraProblem: "failed", extraOkAt: Date.now() });
+  v = await view();
+  assert.deepEqual([v.problem, v.phase, v.ever_ok], ["failed", null, true], "a failed read is not 'queued' again until the hourly look picks it up");
+  globalThis.__extraPhase = "downloading";
+  assert.equal((await view()).phase, "downloading");
+  globalThis.__extraPhase = null;
+  assert.equal(X.dateIn(Date.UTC(2026, 11, 15, 3), "Not/AZone"), "2026-12-15", "an unknown time zone falls back to UTC");
+  await S.writeState({ extraChoice: "off" });
+  assert.equal((await view()).problem, null);
+});
+
+test("turning on and retrying set what the refresh looks at; turning on again changes nothing", async () => {
+  await rows("delete from refresh_state");
+  await X.turnOn();
+  let s = await S.readState();
+  assert.equal(s.extraChoice, "on");
+  assert.ok(s.extraDueAt != null && s.extraDueAt <= Date.now(), "a refresh is due at once, whatever the 20 hours");
+  assert.equal(s.extraOkAt, null);
+  await S.writeState({ extraDueAt: null, extraOkAt: 5, extraFails: 4, extraProblem: "failed" });
+  await X.turnOn();
+  s = await S.readState();
+  assert.deepEqual([s.extraDueAt, s.extraOkAt], [null, 5], "already on: left alone");
+  assert.equal(await X.retryNow(), true);
+  s = await S.readState();
+  assert.deepEqual([s.extraFails, s.extraDueAt != null], [0, true]);
+  await S.writeState({ extraChoice: "off" });
+  assert.equal(await X.retryNow(), false);
+  const hooks = X.extraHooks();
+  assert.equal(await hooks.enabled(), false, "off: the reader is not started");
+  await rows("delete from refresh_state");
+  assert.equal(await hooks.enabled(), false, "never asked: the reader is not started");
+});
+
+test("jobs without a posting date do not look new: they sort after every dated job, in search and in the daily picks", async () => {
+  await pg.exec("delete from cards; delete from jobs");
+  await choice("on");
+  const JOBS = fixtureJobs(TODAY);
+  await insertJobs(rows, JOBS);
+  const [A] = fixtureProfiles(TODAY);
+  await rows("insert into profiles (user_id) values ($1) on conflict do nothing", [A.profile.user_id]).catch(() => {});
+  await rows("insert into auth.users (id, email) values ($1, 'a@demo.local') on conflict do nothing", [A.profile.user_id]);
+  const me = M.meOf(A.profile, A.facts, TODAY);
+  const before = (await M.candidates(A.profile, me, TODAY)).map((j) => j.job_key);
+  assert.ok(before.length > 5);
+  const before30 = (await M.candidates(A.profile, me, TODAY, 30, 0)).map((j) => j.job_key);   // a small table read, as 4,000 is a small part of a big one
+  assert.ok(before30.length > 3);
+
+  // outside jobs "seen today", dated and not, in the same function as one of ours
+  const probe = JOBS.find((j) => j.job_key === before[0]);
+  const make = (name, o) => ({ ...probe, job_key: `workday:examplerobotics/wd1/Careers:${name}`, group_key: `x|${name}`, job_keys: [`workday:examplerobotics/wd1/Careers:${name}`], ats: "workday",
+    company: `Example ${name}`, first_seen: TODAY.toISOString().slice(0, 10), source: "stapply", source_date: TODAY.toISOString().slice(0, 10), ...o });
+  const day = (n) => new Date(TODAY.getTime() - n * 86400000).toISOString().slice(0, 10);
+  await insertJobs(rows, [make("UNDATED", { posted: null }), make("RECENT", { posted: day(2) }), make("OLDER", { posted: day(60) })]);
+
+  // 1. candidates: the jobs we read ourselves come out exactly as before, whatever comes in beside them
+  const small = await M.candidates(A.profile, me, TODAY, 4000, 2000);
+  assert.deepEqual(small.filter((j) => !j.source).map((j) => j.job_key), before, "ours: the same, in the same order");
+  const tight = await M.candidates(A.profile, me, TODAY, 30, 2);
+  assert.deepEqual(tight.filter((j) => !j.source).map((j) => j.job_key), before30, "the same ones as without any outside job, though the outside ones were seen today and ours were not");
+  assert.equal(tight.filter((j) => j.source).length, 2, "outside jobs have their own places, up to the limit");
+  assert.deepEqual(tight.filter((j) => j.source).map((j) => j.job_key.split(":").pop()), ["RECENT", "OLDER"], "dated first, newest first; the undated one is last and does not fit");
+  // switched off and removed: the same as before
+  await X.turnOff();
+  assert.deepEqual((await M.candidates(A.profile, me, TODAY)).map((j) => j.job_key), before);
+
+  // 2. search: undated outside jobs after every dated job, the order of ours unchanged
+  await choice("on");
+  await insertJobs(rows, [make("UNDATED", { posted: null }), make("RECENT", { posted: day(2) })]);
+  const q = M.searchQuery({ userId: A.profile.user_id, kw: "", place: "", sponsor: "", fn: "", level: "all", page: 0, size: 1000 });
+  const hits = (await rows(q.sql, q.params)).map((r) => r.job_key);
+  const baseOrder = (await rows(`select j.job_key from jobs j where j.status = 'open' and j.source is null and ${M.IN_US_SQL} order by coalesce(j.posted, j.first_seen) desc, j.job_key limit 1000`)).map((r) => r.job_key);
+  assert.deepEqual(hits.filter((k) => !k.startsWith("workday:")), baseOrder.slice(0, hits.filter((k) => !k.startsWith("workday:")).length), "ours keep their order");
+  assert.equal(hits.at(-1), "workday:examplerobotics/wd1/Careers:UNDATED", "undated is after every dated job, ours included, though first seen today");
+  assert.ok(hits.indexOf("workday:examplerobotics/wd1/Careers:RECENT") < hits.indexOf("workday:examplerobotics/wd1/Careers:UNDATED"));
+
+  // 3. age: undated outside data is neither new nor stale
+  assert.equal(L.ageDays({ source: "stapply", posted: null, first_seen: day(0) }, TODAY), L.STALE_DAYS);
+  assert.equal(L.isStale({ source: "stapply", posted: null, first_seen: day(0) }, TODAY), false);
+  assert.equal(L.ageDays({ source: "stapply", posted: day(3), first_seen: day(0) }, TODAY), 3);
+  assert.equal(L.ageDays({ source: null, posted: null, first_seen: day(5) }, TODAY), 5, "our own jobs: first_seen stands in as before");
+  assert.ok(L.agePenalty(L.ageDays({ source: "stapply", posted: null, first_seen: day(0) }, TODAY)) > L.agePenalty(2));
+});

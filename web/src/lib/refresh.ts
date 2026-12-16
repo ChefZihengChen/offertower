@@ -4,9 +4,10 @@ import path from "node:path";
 import { one } from "./db";
 import { jobsImport } from "./jobs-import";
 import { readState, writeState } from "./refresh-state";
+import { extraHooks, extraView, retryNow, turnOff, turnOn } from "./extra";
 import {
   CHECK_EVERY_MS, refreshNote, refreshOnce, shouldRefresh, swappedCount,
-  type RefreshNote,
+  type ExtraView, type RefreshNote,
 } from "./refresh-core.mjs";
 
 // The job library refreshes itself in the background while the web app runs (started from instrumentation.ts): 15 seconds
@@ -21,12 +22,15 @@ const g = globalThis as unknown as {
 };
 
 /** What the page and /api/refresh/status show. */
-export async function refreshView(): Promise<{ running: boolean; auto: boolean; lastSuccessAt: number | null; status: string | null; now: number; code: string | null; swapped: number; note: RefreshNote | null }> {
+export async function refreshView(): Promise<{ running: boolean; auto: boolean; lastSuccessAt: number | null; status: string | null; now: number; code: string | null; swapped: number; note: RefreshNote | null; extra: ExtraView }> {
   const s = await readState();
   const running = !!g.__refreshRunning;
   const now = Date.now();
-  return { running, auto: process.env.OJ_AUTO_REFRESH !== "0", lastSuccessAt: s.lastSuccessAt, status: s.status, now, code: s.errorCode, swapped: swappedCount(s, now),
-    note: refreshNote({ running, lastSuccessAt: s.lastSuccessAt, status: s.status, code: s.errorCode }, now) };
+  const auto = process.env.OJ_AUTO_REFRESH !== "0";
+  const swapped = swappedCount(s, now);
+  return { running, auto, lastSuccessAt: s.lastSuccessAt, status: s.status, now, code: s.errorCode, swapped,
+    note: refreshNote({ running, lastSuccessAt: s.lastSuccessAt, status: s.status, code: s.errorCode }, now),
+    extra: await extraView(s, { running, auto, now, swapped }) };
 }
 
 async function check(soon = false) {
@@ -39,15 +43,18 @@ async function check(soon = false) {
     g.__refreshChecked = true;
     const s = await readState();
     const onboarded = !!(await one("select 1 as x from public.profiles where onboarded_at is not null limit 1"));
+    // the extra jobs were just switched on, or their retry is due: a refresh now, whatever the 20 hours say
+    const extraDue = s.extraChoice === "on" && s.extraDueAt != null && s.extraDueAt <= Date.now();
     const d = shouldRefresh({
       now: Date.now(), onboarded, lastSuccessAt: s.lastSuccessAt, running: false, env: process.env,
-      status: s.status, lastStartedAt: s.lastStartedAt, firstCheck,
+      status: s.status, lastStartedAt: s.lastStartedAt, firstCheck, force: extraDue,
     });
     if (!d.go) return;
     g.__refreshRunning = true;
     const r = await refreshOnce({
       now: Date.now, spawn, platform: process.platform, cwd: ROOT, env: process.env,
       state: { set: writeState },
+      extra: extraHooks(),
       importJobs: async () => {
         const out = await jobsImport({});
         if (!out.body.ok) throw Object.assign(new Error(String(out.body.message ?? "import failed")), { code: String(out.body.code ?? "failed") });
@@ -83,4 +90,24 @@ export function startAutoRefresh() {
   first.unref();
   g.__refreshTimer = setInterval(() => void check(), CHECK_EVERY_MS);
   g.__refreshTimer.unref();
+}
+
+/** POST /api/refresh/extra (the web page only): { choice: "on" | "off" } or { retry: true }. Starts the refresh that goes with it. */
+export async function extraAction(body: { choice?: unknown; retry?: unknown }): Promise<{ ok: boolean; removed?: number; kept?: number; extra: ExtraView; error?: string }> {
+  const view = async () => (await refreshView()).extra;
+  if (body.choice === "on") {
+    await turnOn();
+    checkSoon();
+    return { ok: true, extra: await view() };
+  }
+  if (body.choice === "off") {
+    const r = await turnOff();
+    return { ok: true, removed: r.removed, kept: r.kept, extra: await view() };
+  }
+  if (body.retry === true) {
+    const ok = await retryNow();
+    if (ok) checkSoon();
+    return { ok, extra: await view(), ...(ok ? {} : { error: "not_on" }) };
+  }
+  return { ok: false, extra: await view(), error: "bad_request" };
 }

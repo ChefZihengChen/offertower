@@ -7,6 +7,7 @@ import { one } from "@/lib/db";
 import { getT } from "@/lib/locale";
 import { JOB_COLS_J } from "@/lib/match";
 import { quotaOf } from "@/lib/quota";
+import { readState } from "@/lib/refresh-state";
 import type { Job } from "@/lib/types";
 
 // One job from the pool (opened from search).
@@ -18,11 +19,12 @@ export default async function JobPage({ params }: PageProps<"/jobs/[key]">) {
     `select ${JOB_COLS_J}, c.decision as mine, c.id::int as card_id from jobs j left join cards c on c.user_id = $2 and c.job_key = j.job_key where j.job_key = $1`,
     [key, user.id]);
   if (!j) notFound();
+  const sourceOff = !!j.source && (await readState()).extraChoice === "off";
   return (
     <div className="mx-auto max-w-3xl px-4 py-5">
       <Link href="/search" className="text-sm text-slate-500">← {t("搜岗位", "Search")}</Link>
       <div className="mt-3 rounded-lg border border-slate-200 p-5">
-        <JobDetail job={j} locale={locale} />
+        <JobDetail job={j} locale={locale} sourceOff={sourceOff} />
         <div className="mt-4 border-t border-slate-100 pt-4">
           {/* a closed job is never offered: the posting is gone or about to be, and a pack for it would be wasted */}
           {j.mine === "want" && j.card_id ? <Link href={`/apply/${j.card_id}`} className="text-sm text-blue-700 underline">{t("已在要投的，去看材料", "In your list: see materials")}</Link>

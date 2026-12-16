@@ -3,6 +3,7 @@
 // Everything read here is someone else's text: it is stored and shown, never executed, never followed.
 import dns from "node:dns/promises";
 import net from "node:net";
+import { isLinkedInHost, isLinkedInUrl } from "./linkedin.mjs";
 
 export type PageRead = { company: string; title: string; url: string; location: string | null; jd_text: string; pay: string | null };
 
@@ -93,14 +94,19 @@ export async function safeUrl(raw: string, lookup: Lookup = realLookup): Promise
 }
 
 const MAX_BYTES = 2 * 1024 * 1024;
-const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+// Said as it is: the name of this program (as pipeline/common.py does), not a browser's.
+export const UA = "open-jobhunt/1.0 (+https://github.com; reads one job page the user pasted)";
 
-/** The page's HTML, or null. Redirects are followed by hand, up to 3 hops, and every hop passes the guard again. */
-export async function fetchHtml(raw: string, lookup: Lookup = realLookup): Promise<{ html: string; url: string } | null> {
+export { isLinkedInHost, isLinkedInUrl };
+
+/** The page's HTML, or null; { linkedin: true } when the address (or where it leads) is LinkedIn, which is not requested.
+ *  Redirects are followed by hand, up to 3 hops, and every hop passes the guard again. */
+export async function fetchHtml(raw: string, lookup: Lookup = realLookup): Promise<{ html: string; url: string } | { linkedin: true } | null> {
   let cur = raw;
   for (let hop = 0; hop <= 3; hop++) {
     const u = await safeUrl(cur, lookup);
     if (!u) return null;
+    if (isLinkedInHost(u.hostname)) return { linkedin: true };
     let r: Response;
     try {
       r = await fetch(u, { headers: { "User-Agent": UA, Accept: "text/html,application/xhtml+xml" }, redirect: "manual", signal: AbortSignal.timeout(12000) });

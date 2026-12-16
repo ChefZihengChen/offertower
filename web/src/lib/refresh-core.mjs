@@ -12,14 +12,15 @@ const TAIL_LINES = 8;
 const TAIL_CHARS = 1200;
 
 /** Should a refresh start now? lastSuccessAt is in ms, or null when there never was one. */
-export function shouldRefresh({ now, onboarded, lastSuccessAt, running, env = {}, status = null, lastStartedAt = null, firstCheck = false }) {
+export function shouldRefresh({ now, onboarded, lastSuccessAt, running, env = {}, status = null, lastStartedAt = null, firstCheck = false, force = false }) {
   if (env.OJ_AUTO_REFRESH === "0") return { go: false, why: "switched_off" };
   if (running) return { go: false, why: "running" };
   if (!onboarded) return { go: false, why: "no_profile" };
-  if (lastSuccessAt != null && now - lastSuccessAt <= REFRESH_AFTER_MS) return { go: false, why: "fresh" };
+  // force: the extra jobs were just switched on, or their retry is due: the 20 hours do not count
+  if (!force && lastSuccessAt != null && now - lastSuccessAt <= REFRESH_AFTER_MS) return { go: false, why: "fresh" };
   // No Python: do not start a program every hour. Try again after 24 hours, or on the first look after a restart.
   if (status === "no_python" && !firstCheck && lastStartedAt != null && now - lastStartedAt < NO_PYTHON_RETRY_MS) return { go: false, why: "no_python_wait" };
-  return { go: true, why: lastSuccessAt == null ? "never" : "stale" };
+  return { go: true, why: force ? "extra_due" : lastSuccessAt == null ? "never" : "stale" };
 }
 
 /** The Python programs to try, in order. */
@@ -75,28 +76,107 @@ export async function runPipeline({ spawn, platform, cwd, env, timeoutMs = PIPEL
   return { kind: "no_python", code: "no_python", tail };
 }
 
+// ---------------------------------------------------------------- the optional extra jobs (lib/extra.ts, lib/extra-read.mjs)
+
+export const EXTRA_READ_TIMEOUT_MS = 16 * 60_000;   // the reader stops itself after 15 minutes; this is the hard stop behind it
+export const EXTRA_MAX_WAIT_MS = 20 * 3600_000;
+
+/** How long to wait before the next try after `fails` reads in a row went wrong: the next hourly look, then 1, 2, 4, 8, 16 and at most 20 hours. */
+export const extraBackoffMs = (fails) => (fails <= 1 ? 0 : Math.min(EXTRA_MAX_WAIT_MS, 3600_000 * 2 ** (Math.min(fails, 8) - 2)));
+
+/**
+ * Run the reader (lib/extra-read-main.mjs) as its own Node process. Resolves with the reader's answer, or
+ * { status: "failed" | "offline", code } when it could not be started, crashed, was stopped or said nothing; never rejects.
+ * onChild(child) lets the caller stop it (switching the extra jobs off while it downloads).
+ */
+export function runExtraReader({ spawn, execPath, script, nodeArgs = [], cwd, env, timeoutMs = EXTRA_READ_TIMEOUT_MS, onChild = () => {} }) {
+  return new Promise((resolve) => {
+    let out = "", done = false, timer = null, killed = false;
+    const end = (v) => { if (!done) { done = true; if (timer) clearTimeout(timer); onChild(null); resolve(v); } };
+    let child;
+    try {
+      child = spawn(execPath, [...nodeArgs, script], { cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    } catch (e) {
+      return end({ status: "failed", code: "no_start", message: String(e?.message ?? e) });
+    }
+    onChild({ kill: () => { killed = true; try { child.kill(); } catch { /* already gone */ } } });
+    child.stdout?.on("data", (d) => { out = (out + d).slice(-60_000); });
+    child.stderr?.on("data", () => {});
+    child.on("error", (e) => end({ status: "failed", code: "no_start", message: String(e?.message ?? e) }));
+    child.on("close", (code) => {
+      const m = /OJ_EXTRA_RESULT (\{.*\})\s*$/m.exec(out);
+      if (m) { try { return end(JSON.parse(m[1])); } catch { /* fall through */ } }
+      end({ status: "failed", code: killed ? "stopped" : code == null ? "killed" : `exit_${code}`, message: tailOf(out) });
+    });
+    timer = setTimeout(() => { killed = true; try { child.kill(); } catch { /* gone */ } end({ status: "failed", code: "timeout" }); }, timeoutMs);
+    timer.unref?.();
+  });
+}
+
+/**
+ * What the reader's answer changes in the saved state. res is the answer of runExtraReader, st the saved state.
+ * ok: data in use; stale / failed / offline: a problem and the next try later (not for a changed format: trying again
+ * does not help until the app is updated, so it waits for the next 20 hours); a dead end never touches what is in the library.
+ */
+export function extraOutcome(res, st, now) {
+  const at = (v) => { const n = typeof v === "string" ? Date.parse(v) : NaN; return isNaN(n) ? null : n; };
+  const patch = {};
+  const src = at(res?.sourceAt);
+  if (src != null) patch.extraSourceAt = src;
+  if (res?.status === "ok") {
+    Object.assign(patch, { extraProblem: null, extraFails: 0, extraDueAt: null, extraDataAt: at(res.dataAt) ?? src });
+    return patch;
+  }
+  if (res?.format) return { ...patch, extraProblem: "format", extraDueAt: null, extraFails: (st.extraFails ?? 0) + 1 };
+  const fails = (st.extraFails ?? 0) + 1;
+  return { ...patch, extraProblem: res?.status === "stale" ? "stale" : "failed", extraFails: fails, extraDueAt: now + extraBackoffMs(fails) };
+}
+
 /**
  * One refresh, start to end. deps: { now(), spawn, platform, cwd, env, state: { set(patch) },
  * importJobs(): Promise<{imported, closed}> }. State fields: lastStartedAt, lastSuccessAt (ms), status, imported,
  * closed, errorCode, errorTail.
+ * Optional deps.extra (the extra jobs): { enabled(): Promise<boolean>, read(): Promise<readerAnswer>, phase(p),
+ * noted(answer), imported(answer, importResult) }. The reader goes first; whatever happens to it, the pipeline and the
+ * import run as they always did.
  */
 export async function refreshOnce(deps) {
-  const { state } = deps;
+  const { state, extra } = deps;
   await state.set({ lastStartedAt: deps.now() });
-  const r = await runPipeline(deps);
-  if (r.kind === "busy") return { ok: false, status: "busy", code: "busy" }; // someone else is refreshing: no error, try next check
-  if (r.kind !== "ok") {
-    await state.set({ status: r.kind, errorCode: r.code, errorTail: r.tail });
-    return { ok: false, status: r.kind, code: r.code };
+  let ex = null;
+  try {
+    if (extra && (await extra.enabled())) {
+      await extra.phase("downloading");
+      try { ex = await extra.read(); } catch (e) { ex = { status: "failed", code: "crash", message: String(e?.message ?? e) }; }
+      // switched off while it was reading (or while this refresh waited): nothing it brought is used
+      if (!(await extra.enabled())) { ex = null; await extra.discard?.(); }
+      else await extra.noted(ex);
+      // only a read that worked goes on to "being added"; one that did not shows its problem at once
+      await extra.phase(ex && (ex.status === "ok") ? "merging" : null);
+    }
+  } catch (e) {
+    console.error("[open-jobhunt] the extra jobs step failed, going on without it", e);
+    ex = null;
   }
   try {
-    const n = await deps.importJobs();
-    await state.set({ lastSuccessAt: deps.now(), status: "ok", imported: n.imported ?? 0, closed: n.closed ?? 0, errorCode: null, errorTail: null });
-    return { ok: true, status: "ok", imported: n.imported ?? 0, closed: n.closed ?? 0 };
-  } catch (e) {
-    const code = e && typeof e === "object" && typeof e.code === "string" ? `import_${e.code}` : "import_failed";
-    await state.set({ status: "failed", errorCode: code, errorTail: tailOf(e instanceof Error ? e.message : String(e)) });
-    return { ok: false, status: "failed", code };
+    const r = await runPipeline(deps);
+    if (r.kind === "busy") return { ok: false, status: "busy", code: "busy" }; // someone else is refreshing: no error, try next check
+    if (r.kind !== "ok") {
+      await state.set({ status: r.kind, errorCode: r.code, errorTail: r.tail });
+      return { ok: false, status: r.kind, code: r.code };
+    }
+    try {
+      const n = await deps.importJobs();
+      await state.set({ lastSuccessAt: deps.now(), status: "ok", imported: n.imported ?? 0, closed: n.closed ?? 0, errorCode: null, errorTail: null });
+      if (ex && extra) await extra.imported(ex, n).catch((e) => console.error("[open-jobhunt] could not note the extra jobs", e));
+      return { ok: true, status: "ok", imported: n.imported ?? 0, closed: n.closed ?? 0 };
+    } catch (e) {
+      const code = e && typeof e === "object" && typeof e.code === "string" ? `import_${e.code}` : "import_failed";
+      await state.set({ status: "failed", errorCode: code, errorTail: tailOf(e instanceof Error ? e.message : String(e)) });
+      return { ok: false, status: "failed", code };
+    }
+  } finally {
+    if (extra) await extra.phase(null).catch(() => {});
   }
 }
 
@@ -158,3 +238,49 @@ export function swappedCount(s, now) {
 }
 
 export const swappedText = (n, t) => t(`真实岗位已准备好：今天的样例岗位已换成 ${n} 个真实岗位`, `Real jobs are ready: today's sample jobs were replaced by ${n} real job${n === 1 ? "" : "s"}`);
+
+// ---------------------------------------------------------------- the line about the extra jobs (design 大公司岗位_设计 section 4)
+
+/** How long the "big-company jobs are in" line stays green after the first time. */
+export const EXTRA_DONE_NOTE_MS = 30 * 60_000;
+
+/**
+ * What the status line says about the extra jobs, or null when it has nothing to add (the caller then shows the line it
+ * always showed). s: { note (refreshNote), swapped (a number above 0: the green "real jobs are ready" line has the floor),
+ * extra (the \`extra\` of refreshView), now }. t is the app's t("中文", "English"); date turns "YYYY-MM-DD" into the short date.
+ * Returns { id: "S1".."S11", tone: "blue" | "green" | "gray", text, append, search }: append = the text goes after the
+ * usual "jobs updated ..." with " · "; search = the line ends with a link to the search page.
+ * Order (design 4.1): samples just swapped; a problem with the whole library (same cause, not repeated here); the first
+ * time's progress; an update running now; a problem with the extra jobs only.
+ */
+export function extraLine(s, t, date = (d) => d) {
+  const x = s.extra;
+  if (!x || x.choice !== "on") return null;
+  if ((s.swapped ?? 0) > 0) return null;
+  if (s.note?.problem) return null;
+  const line = (id, tone, text, more = {}) => ({ id, tone, text, append: false, search: false, ...more });
+  const sd = x.source_date ? date(x.source_date) : "";
+  const dd = x.data_date ? date(x.data_date) : "";
+  if (!x.ever_ok) {
+    // downloading is the truth even when an old problem is still noted (a retry is under way); queued and merging only count
+    // while there is no problem: a read that did not work never goes on to "being added"
+    if (x.phase === "downloading") return line("S2", "blue", t("正在下载大公司岗位，大约几分钟。网页照常用，先别关运行网页的那个窗口。", "Downloading big-company jobs. This takes a few minutes. Keep using the app, and leave the window that runs it open."));
+    if (x.phase === "queued" && !x.problem) return line("S1", "blue", t("正在更新岗位库，完了就开始下载大公司岗位。", "Updating jobs now. Big-company jobs download right after."));
+    if (x.phase === "merging" && !x.problem) return line("S3", "blue", t("大公司岗位下载好了，正在放进岗位库，还要一会儿。", "Big-company jobs are downloaded and being added. A little longer."));
+    if (x.problem === "failed") return line("S7", "blue", t("大公司岗位这次没下载成功，会再试。其他岗位不受影响。", "Big-company jobs did not download this time. We'll try again. Other jobs are not affected."));
+    if (x.problem === "stale") return line("S10", "blue", t(`大公司岗位的数据停在 ${sd}，太旧了，先不放进来。来源更新后会自动补上。`, `Big-company data stopped at ${sd}. That is too old to add; we'll add it once the source updates.`));
+    if (x.problem === "format") return line("S11", "gray", t("大公司岗位的来源改了格式，这一版读不了，已有的岗位还在。请更新 Open JobHunt", "the big-company source changed its format and this version can't read it. Jobs you have stay. Please update Open JobHunt"), { append: true });
+    return null;
+  }
+  const first = x.first_done_at != null && s.now - x.first_done_at < EXTRA_DONE_NOTE_MS;
+  if (first && x.phase == null) {
+    const n = x.first_added ?? 0;
+    if (n > 0) return line("S4", "green", t(`大公司岗位补好了，多了 ${n} 个。现在就能搜到，对口的从下一批推荐开始出现。`, `Big-company jobs are in: ${n} job${n === 1 ? "" : "s"} added. Search them now; the ones that fit you start showing in your next daily picks.`), { search: true });
+    return line("S5", "gray", t("大公司岗位下载好了，这次没有合适的新岗位", "big-company data downloaded; no suitable new jobs this time"), { append: true });
+  }
+  if (s.note?.running) return null;
+  if (x.problem === "failed") return line("S8", "gray", t(`大公司岗位这次没更新成，会再试（现在用的是 ${dd} 的数据）`, `big-company jobs did not update; we'll try again (using data from ${dd})`), { append: true });
+  if (x.problem === "stale") return line("S9", "gray", t(`大公司岗位的数据停在 ${sd}，来源那边还没更新`, `big-company data stopped at ${sd}; the source has not updated since`), { append: true });
+  if (x.problem === "format") return line("S11", "gray", t("大公司岗位的来源改了格式，这一版读不了，已有的岗位还在。请更新 Open JobHunt", "the big-company source changed its format and this version can't read it. Jobs you have stay. Please update Open JobHunt"), { append: true });
+  return null;
+}

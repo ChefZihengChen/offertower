@@ -69,6 +69,27 @@ Run it without `--apply` first and read `found.json` (sure finds) and `review.js
 common name, or Lever and Ashby, which give no company name and are matched only by the name in job texts); then add
 `--apply`. Only `--apply` changes `boards.json`. Answers are cached, so a rerun is quick.
 
+## 大公司的公开数据（可选，默认关闭）/ Public data for big companies (optional, off by default)
+
+有些公司我们自己读不到：42 家 Workday 公司的招聘页前面有机器人验证，Amazon、Google、Apple、Meta、Tesla、TikTok 用自己的官网，没有公开的招聘接口。你可以选择接入 [Stapply](https://stapply.ai) 整理并公开的岗位数据来补上这些公司（公司名单在 `extra_sources.json`）。
+
+Some companies cannot be read by this program: 42 Workday companies sit behind a bot check, and Amazon, Google, Apple, Meta,
+Tesla and TikTok run their own sites with no public job API. You can add them from the public job data Stapply collects
+and publishes (the list is `extra_sources.json`).
+
+- **数据来源 / Source**：Stapply 公开的岗位数据（`storage.stapply.ai`），不是我们采集的。每个来自这里的岗位在网页里标着"来自 Stapply 公开数据"和数据日期，投之前请先打开官网确认岗位还在。Every job from it is marked as Stapply data with its date in the app; open the company's own site to check the job is still there before you apply.
+- **它的采集方式 / How Stapply collects**：Stapply 对 Workday、Meta、Tesla 用了模拟浏览器的工具来绕过网站的机器人验证。**我们自己的程序不这样做**：我们只下载 Stapply 已经公开的文件，我们读招聘页时遇到机器人验证就跳过、不绕过（见上面的 Workday 一节）。Stapply uses browser-simulating tools on Workday, Meta and Tesla. This program does not: it only downloads the files Stapply already published, and when it reads a job board itself and meets a bot check it skips the board.
+- **默认关闭 / Off by default**：网页第一次问你，选了才下载；没问过时什么都不下载。The app asks once; nothing is downloaded before you say yes.
+- **怎么关 / How to turn it off**：在网页的档案页关掉。关掉后来自这里的岗位会从岗位库移除（你标过想投、已投、跳过的保留），之后的刷新也不会再带回来。Switch it off on the profile page; the jobs from it are removed (those you marked to apply, applied or skipped stay) and later refreshes do not bring them back.
+- **我们不对外另发 / We do not republish it**：这份数据只在你的电脑上下载、筛选、使用；我们不把它或筛好的结果另外发给任何人。It is downloaded and used on your computer only; this project does not republish it or the filtered result.
+- **怎么合进来 / How it is merged**：网页后台的读取程序（Node）把筛过的岗位写到 `pipeline/.work/extra/`（`jobs.jsonl.gz` 和 `meta.json`），`run.py` 只读这两个文件，自己不联网。没有 `meta.json`（没开过）时，`run.py` 和以前完全一样。The app's Node reader leaves the filtered jobs in `pipeline/.work/extra/`; `run.py` only reads those two files and never goes on the internet. Without `meta.json` it behaves exactly as before.
+  - 同公司同标题两边都有：以我们自己读到的为准（链接、JD、日期都用自己的，原来的 job_key 不变）。Same company and title on both sides: our own reading wins; the job_key cards point at stays.
+  - 数据超过 3 天没更新、文件坏了、`extra_sources.json` 读不了：这次不收新岗位、也不关闭任何岗位，打印一句原因，退出码不变。Data older than 3 days, a damaged file or an unreadable list: nothing new is taken and nothing is closed; one line says why.
+  - 数据是新的、某公司在数据里还有岗位、但某个岗位不见了：标为已关闭。某公司整家不在数据里：当作没读到，不关闭。One job gone from a company the data still covers is closed; a company missing from the data is treated as not read.
+  - 外来数据不可信：只收 https 链接，且域名必须是 `extra_sources.json` 里该公司的域名（Workday 还要对上 site）；类型不对、太长、不是 JSON 的行跳过并计数（`last_run.json` 的 `extra.skipped`）；文字长度沿用现有上限；JD 里的话只当文字。Only https links on the company's own host; wrong types, over-long lines and non-JSON lines are skipped and counted; JD text is only text.
+  - 公司名单、域名、`skip_title`（读取程序少下载 JD 用的粗筛，只挡 `common.title_ok` 也会挡的标题）都在 `extra_sources.json`，不写死在代码里。The company list, hosts and `skip_title` live in `extra_sources.json`.
+- 手动运行 `python3 pipeline/run.py` 时同样如此：开关开着但没有新数据不会误关岗位；开关关着（`meta.json` 里 `"on": false`）不会带回来。Running `run.py` by hand follows the same rules.
+
 ## 花钱吗 / Does it cost anything
 
 不花钱，也不需要任何 Key：JD 全部用规则读（`rough.py`、`sponsor.py`），不调用任何 AI 服务。
@@ -105,6 +126,7 @@ kept as they were and tried again next time).
 | `rough.py` | 用规则读 JD（免费）。Rules that read a JD. |
 | `sponsor.py` | H-1B 担保记录：公司名对到申报主体，判断状态。Sponsorship records and status. |
 | `build.py` | 拼成 `shared/schema/jobs.v1.json` 格式的行。Rows in the v1 format. |
+| `extra.py`、`extra_sources.json` | 可选的公开数据：读取程序留下的文件怎么读、公司名单和域名。The optional public data: how its files are read; the company list. |
 | `boards.json` | 招聘页名单（公司名、系统、地址代号）。想加公司就往里加一行（Workday、SmartRecruiters 的写法见上）。The board list; add a line to add a company. |
 | `ref/employers.json.gz` | 美国移民局（USCIS）H-1B Employer Data Hub 的公开数据，FY2021–FY2023。Public USCIS data. |
 | `ref/employer_matches.json`、`employer_aliases.json` | 招聘页上的公司名对应哪个申报主体。Which filer a board name is. |
@@ -164,7 +186,7 @@ SmartRecruiters (from `https://jobs.smartrecruiters.com/<id>`). Try one with `--
 ## 测试 / Tests
 
 ```bash
-python3 pipeline/test_run.py && python3 pipeline/test_build.py
+python3 pipeline/test_run.py && python3 pipeline/test_build.py && python3 pipeline/test_extra.py
 ```
 
 不联网、不花钱，用的全是虚构公司。No network, no cost, fictional companies only.

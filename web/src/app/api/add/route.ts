@@ -39,6 +39,7 @@ async function add(req: Request) {
       return NextResponse.json({ kind: "known", cardId: await wantJob(u.id, "paste", { jobKey: known.job_key }, force) });
     }
     const got = await fetchPosting(url);
+    if (got === "linkedin") return NextResponse.json({ kind: "need_text", why: "linkedin" });
     if (!got || got.jd_text.length < 200) return NextResponse.json({ kind: "need_text" });
     const custom = { ...got, company: got.company || UNKNOWN_COMPANY, sponsor_status: null, sponsor_detail: null };
     if (b.preview) return NextResponse.json({ kind: "fetched", custom });

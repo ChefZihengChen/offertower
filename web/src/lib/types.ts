@@ -41,7 +41,10 @@ export type Job = {
   board_location: string;
   status: string;
   first_seen: string;
-  posted: string | null;
+  posted: string | null;      // null: the posting has no date (outside data): the page says nothing about when it was posted, first_seen is only when we first saw it
+  /** null: read by this program itself; "stapply": the optional public data (then source_date is the date of that data) */
+  source?: string | null;
+  source_date?: string | null;
   parse_source: string | null;
   summary: string | null;
   function: string | null;

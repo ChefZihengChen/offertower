@@ -29,6 +29,13 @@ export default async function Privacy() {
           "Your own AI (Claude Code, Codex or Antigravity, on the plan you already have): it reads your profile and the job posting on this computer through node oj.mjs, and that content goes to its AI service under that tool's own terms. The app only keeps what it hands back and what passes the check against your facts.")}</p>
       </S>
 
+      <S h={t("岗位从哪里来", "Where jobs come from")}>
+        <p>{t("大部分岗位由你的电脑直接从公司的公开招聘页读取。打开「大公司岗位」后，还会从 Stapply 下载公开的岗位数据，以后每次更新再下载新的部分。下载时不带你的任何资料，筛选在你的电脑上做。不想要，可以在「我的档案」里关掉。",
+          "Your computer reads most jobs straight from companies' public job pages. If you turn on big-company jobs, it also downloads public job data from Stapply, and the new parts at each update. None of your information is sent, and the filtering happens on your computer. You can turn this off in your profile.")}</p>
+        <p>{t("Stapply 用模拟浏览器的工具收集 Workday、Meta 和 Tesla 的岗位。我们自己的程序不这样做：它只下载 Stapply 已经公开的文件，自己读招聘页时遇到机器人验证就跳过。",
+          "Stapply uses browser-simulating tools to collect jobs from Workday, Meta and Tesla. Our own program does not: it only downloads the files Stapply already published, and when it meets a bot check on a job page it skips that page.")}</p>
+      </S>
+
       <S h={t("担保数据", "Sponsorship data")}>
         <p>{t("岗位上的 H-1B 担保记录来自 USCIS 和美国劳工部的公开数据，只代表公司过去的申报情况，不代表某个岗位一定担保。本项目不提供移民法律建议。",
           "The H-1B sponsorship records on jobs come from public USCIS and US Department of Labor data. They show past filings only and do not promise that a job sponsors. This project does not give immigration legal advice.")}</p>

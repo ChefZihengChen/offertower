@@ -33,7 +33,7 @@ describes what the code does today.
    success page).
 
 For a job you found elsewhere, use "Add a job" at the top: public links on Greenhouse, Lever and Ashby are read
-directly; for other sites, paste the whole posting.
+directly; when another site cannot be read, paste the whole posting. LinkedIn links are never read: always paste.
 
 ## How the sponsorship and OPT tags are decided
 
@@ -69,8 +69,9 @@ clearance only", and puts jobs with no record after the others.
   approvals does not mean this job sponsors.
 - **Company names often do not match.** Companies often file under another legal name, so "no record" does not mean
   "does not sponsor".
-- **Three job systems only.** Only the public boards of 6,700+ companies on Greenhouse, Lever and Ashby are read.
-  Companies on Workday and other systems are not in the list; add their jobs with "Add a job", or add a company's
+- **Three job systems by default.** Only the public boards of 6,700+ companies on Greenhouse, Lever and Ashby are read.
+  Companies on Workday and other systems are not in the list. Some big ones, such as NVIDIA, Amazon and Google, can be
+  added by turning on "Big-company jobs" (next section); for the rest, use "Add a job", or add a company's
   Workday or SmartRecruiters board to `pipeline/boards.json` yourself (`pipeline/README.md` says how).
 - **Filters can be wrong.** Senior roles are judged by the title, degree and years by the posting's text: a job that
   fits you can be left out, and one that does not can stay.
@@ -78,6 +79,24 @@ clearance only", and puts jobs with no record after the others.
   facts, so what a posting asks for and you do not have goes into the "gaps", never into the resume.
 - **This is not legal advice.** Ask your school's international student office (DSO) or an immigration lawyer about
   status and sponsorship.
+
+## Big-company jobs (optional, off by default)
+
+Some big companies cannot be read by this program. You can add them from the public job data that Stapply collects and
+publishes.
+
+- **Turning it on**: "Today" asks you once; or press "Add them" under "Big-company jobs" on your profile. Nothing is
+  downloaded before that. The first download is about 200 MB and takes a few minutes. Keep using the app meanwhile, and
+  leave the terminal window that runs it open.
+- **What is different**: this data can lag behind the company's site. The job's details say "From Stapply's public data"
+  with the date of the data; check on the company site that the job is still there before you apply. When a posting has no
+  date, the page does not say how long ago it was posted.
+- **How Stapply collects it**: it uses browser-simulating tools on Workday, Meta and Tesla to get past those sites' bot
+  checks. This program does not do that: it only downloads the files Stapply already published, and when it meets a bot
+  check while reading a job board itself, it skips the board.
+- **Turning it off**: press "Turn off" under "Big-company jobs" on your profile. The page first lists how many jobs go and
+  how many stay, and a second press does it. Jobs you marked Want, Applied or Not a fit stay but are no longer updated.
+  Turning it back on downloads the data again.
 
 ## Where your data is
 

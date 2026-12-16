@@ -41,6 +41,7 @@ import time
 import boards as boards_mod
 import build
 import common
+import extra as extra_mod
 import sponsor
 
 KEEP_CLOSED_DAYS = 14
@@ -173,6 +174,17 @@ def postings_of(board_list, entries):
     return out
 
 
+def take_over(g, p):
+    """A posting read from the job's own board replaces what the outside data said about the group: company, title,
+    address, text and date are the board's. The job keys the group already had stay, in front."""
+    text = p["text"][:20000]
+    keys = g["job_keys"] + [p["job_key"]]
+    g.update(job_keys=list(dict.fromkeys(keys)), company=p["company"], title=p["title"], url=p["url"], ats=p["ats"],
+             text=text, hash=common.sha(text), meta=p["meta"], posted=p.get("posted"), locations=[p["location"]] if p["location"] else [],
+             source=None, source_date=None)
+    return g
+
+
 def group(postings, prev):
     """Same company + same title = one job. The first posting's text is the job's text. A job already in the last
     output keeps that job_key (cards point at it). -> [{group_key, job_keys, company, title, location, url, ats, text,
@@ -180,18 +192,27 @@ def group(postings, prev):
     groups = {}
     for p in postings:
         g = groups.get(p["group_key"])
+        if g and g.get("source") and not p.get("source"):
+            groups[p["group_key"]] = g = take_over(g, p)       # the job's own board wins over the outside data
+            continue
+        if g and p.get("source") and not g.get("source"):
+            g["job_keys"].append(p["job_key"])                 # outside data adds nothing but a key to a job we read
+            continue
         if g:
             g["job_keys"].append(p["job_key"])
             if p["location"] and p["location"] not in g["locations"]:
                 g["locations"].append(p["location"])
             if p.get("posted") and (not g["posted"] or p["posted"] > g["posted"]):    # the latest posting date: a repost is fresh
                 g["posted"] = p["posted"]
+            if p.get("source_date") and (not g.get("source_date") or p["source_date"] > g["source_date"]):
+                g["source_date"] = p["source_date"]
             continue
         text = p["text"][:20000]
         groups[p["group_key"]] = {"group_key": p["group_key"], "job_keys": [p["job_key"]], "company": p["company"],
                                   "title": p["title"], "locations": [p["location"]] if p["location"] else [],
                                   "url": p["url"], "ats": p["ats"], "text": text, "hash": common.sha(text),
-                                  "meta": p["meta"], "posted": p.get("posted")}
+                                  "meta": p["meta"], "posted": p.get("posted"),
+                                  "source": p.get("source"), "source_date": p.get("source_date")}
     for g in groups.values():
         g["location"] = "; ".join(g.pop("locations"))
         old = (prev.get(g["group_key"]) or {}).get("job_key")
@@ -234,6 +255,16 @@ def merge_duplicates(groups, prev):
             keep.append(g)
             continue
         first, second = (g, twin) if g["group_key"] in prev and twin["group_key"] not in prev else (twin, g)
+        if bool(first.get("source")) != bool(second.get("source")):
+            # the same job from the outside data and from its own board: the board's words, the key cards point at
+            own = g if not g.get("source") else twin
+            keys = first["job_keys"] + [j for j in second["job_keys"] if j not in first["job_keys"]]
+            fields = {k2: v for k2, v in own.items() if k2 != "_sig"}
+            fields.update(group_key=first["group_key"], job_keys=keys)
+            sig_all = twin["_sig"] | sig
+            twin.clear()
+            twin.update(fields, _sig=sig_all)
+            continue
         if first is g:     # the newcomer is the one the last output had: it takes the other's place
             keep[keep.index(twin)] = g
             by[k][by[k].index(twin)] = g
@@ -296,6 +327,14 @@ def refresh(a):
     jobs_file, emps_file = common.OUT / "jobs.v1.jsonl.gz", common.OUT / "employers.v1.jsonl.gz"
     prev = {r["group_key"]: r for r in common.read_jsonl_gz(jobs_file)}
 
+    # the optional outside data (extra.py): only its two files are read here, never the internet
+    ex = extra_mod.load()
+    if ex.state == "off":      # the user switched it off: what came from there does not come back
+        prev = {g: r for g, r in prev.items() if r.get("source") != extra_mod.SOURCE}
+    if ex.state in ("stale", "broken"):
+        print(f"outside job data not used this time ({ex.reason}); the jobs from it are kept as they were / "
+              f"公开数据这次没有用上（{ex.reason}），已有的岗位原样保留", flush=True)
+
     # 1. boards
     print(f"reading {len(board_list)} job boards (cached in {common.WORK / 'boards'}; a stopped run carries on) ...", flush=True)
     entries, how = boards_mod.read_all(board_list, workers=a.workers, fresh_hours=a.fresh_hours)
@@ -317,7 +356,15 @@ def refresh(a):
         return EXIT_NO_INTERNET
 
     # 2-3. select and group
-    jobs = group(postings_of(board_list, entries), prev)
+    own = postings_of(board_list, entries)
+    outside = []
+    if ex.state == "ok":
+        own_keys = {p["group_key"] for p in own}
+        # a job the library has from its own board is not taken over by the outside data when that board was not read
+        # today: the board's own rules (carry over, close) decide
+        outside = [p for p in ex.jobs
+                   if p["group_key"] in own_keys or p["group_key"] not in prev or prev[p["group_key"]].get("source")]
+    jobs = group(own + outside, prev)
 
     # 4. parse: the rules read every JD inside build.rows_for (rough.py)
 
@@ -345,6 +392,14 @@ def refresh(a):
             if r.get("closed_on") and (datetime.date.fromisoformat(today) - datetime.date.fromisoformat(r["closed_on"])).days > KEEP_CLOSED_DAYS:
                 continue
             out[g] = r
+        elif r.get("source") == extra_mod.SOURCE:
+            # outside data: closed only when the data is fresh, has rows for this company, and not this job any more
+            if ex.state == "ok" and ex.boards.get(board, 0) > 0:
+                out[g] = dict(r, status="closed", closed_on=today)
+                closed += 1
+            else:
+                out[g] = r
+                carried += 1
         elif board in read_ok:
             out[g] = dict(r, status="closed", closed_on=today)
             closed += 1
@@ -377,7 +432,7 @@ def refresh(a):
     by_source = collections.Counter(r.get("parse_source") for r in final if r["status"] == "open")
     summary = {"at": time.strftime("%Y-%m-%d %H:%M"), "boards": len(board_list), "boards_how": dict(hc),
                "open": n_open, "new": new, "closed_today": closed, "carried_over": carried, "dropped_not_for_us": dropped,
-               "invalid_rows": dict(bad), "parse_source": dict(by_source),
+               "invalid_rows": dict(bad), "extra": ex.summary(), "parse_source": dict(by_source),
                "seconds": round(time.time() - t0)}
     json.dump(summary, open(common.WORK / "last_run.json", "w"), indent=1, ensure_ascii=False)
 
@@ -388,6 +443,10 @@ def refresh(a):
     if boards_mod.stats["429"]:
         print(f"rate limited (HTTP 429) {boards_mod.stats['429']} times; {boards_mod.stats['gave_up']} boards given up for this round / 被限流 {boards_mod.stats['429']} 次，{boards_mod.stats['gave_up']} 家本轮放弃")
     print(f"jobs open {n_open}: {new} new, {closed} closed today, {carried} carried over from boards not read today")
+    if ex.state == "ok":
+        n_ex = sum(1 for r in final if r["status"] == "open" and r.get("source") == extra_mod.SOURCE)
+        print(f"outside job data of {ex.source_date}: {len(ex.jobs)} postings taken, {n_ex} jobs open from it"
+              + (f", left out: {ex.skipped}" if ex.skipped else ""))
     if bad:
         print(f"rows left out because they do not fit the format: {dict(bad)}")
     print(f"wrote {shown(jobs_file)} and {shown(emps_file)} ({time.time() - t0:.0f}s)")

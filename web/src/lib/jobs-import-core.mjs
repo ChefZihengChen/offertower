@@ -8,6 +8,9 @@
 // - jobs by job_key: a new key is inserted, a known one updated; job_key never changes. Closed jobs are written too,
 //   so a card still opens. Jobs in the table that the file no longer lists are left alone (the pipeline marks them
 //   closed itself and keeps them in the file for 14 days).
+// - rows with source = "stapply" (the optional public data, switched on by the user on the web page) are written only
+//   while refresh_state.extra_choice is 'on'; it is looked at again for every batch, so a switch turned off while an
+//   import runs stops them at the next batch.
 // - once real jobs are in, the fictional sample jobs go, except those a card points at.
 import fs from "node:fs";
 import path from "node:path";
@@ -175,8 +178,22 @@ export async function importJobs(db, { jobs: jobsFile, employers: employersFile 
   const heldBefore = new Map((await db.query("select group_key, job_key from public.jobs where ats <> 'sample'"))
     .map((r) => [r.group_key, r.job_key]));
   const writtenNow = new Map();
+  const extraOn = async () => {
+    try {
+      const r = await db.query("select extra_choice from public.refresh_state where id = 1");
+      return r[0]?.extra_choice === "on";
+    } catch { return false; }
+  };
+  let allowExtra = await extraOn();
   let batch = [];
   const flush = async () => {
+    allowExtra = await extraOn();
+    if (!allowExtra) {
+      const n = batch.length;
+      batch = batch.filter((j) => j.source !== "stapply");
+      out.skipped += n - batch.length;
+      if (!batch.length) return;
+    }
     const rows = lastByKey(batch.map((j) => {
       const old = heldBefore.get(j.group_key);
       if (!old || old === j.job_key || writtenNow.has(j.group_key)) return j;
@@ -198,10 +215,14 @@ export async function importJobs(db, { jobs: jobsFile, employers: employersFile 
       && typeof j.company === "string" && typeof j.title === "string" && typeof j.url === "string" && typeof j.ats === "string"
       && typeof j.first_seen === "string";
     if (!ok || j.ats === "sample") { out.skipped++; continue; }
+    const source = j.source === "stapply" ? "stapply" : null;
+    if (source && !allowExtra) { out.skipped++; continue; }
     // the cities of the board's location text, and their states added to the job's own
     const where = placesForJob(j.board_location, Array.isArray(j.states) ? j.states : []);
     batch.push({
       ...j,
+      source,
+      source_date: source && typeof j.source_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(j.source_date) ? j.source_date : null,
       cities: where.cities,
       states: where.states,
       employer_id: known.has(j.employer_id) ? j.employer_id : null,

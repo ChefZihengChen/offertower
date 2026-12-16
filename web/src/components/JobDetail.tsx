@@ -1,6 +1,7 @@
 // Everything a card shows, top to bottom (PRD F10: "从匹配分开始都要展示，顺序以后定"). A plain component: used inside
 // the swipe deck (client) and on server pages alike. The order and look here are a first cut; presentation comes later.
 import { cleanCompany, payFields, payIn, payLine, type CustomPay } from "@/app/add/posting";
+import { listedOn, SourceNote } from "@/components/JobSource";
 import { SampleTag } from "@/components/TailorAll";
 import type { Locale } from "@/lib/i18n";
 import { pick, tFor } from "@/lib/i18n";
@@ -76,9 +77,13 @@ function place(job: Job, locale: Locale) {
 /** The place text already says remote: the workplace label beside it would say it twice. */
 const placeHasRemote = (job: Job, locale: Locale) => job.workplace === "remote" && place(job, locale).includes(locale === "zh" ? "远程" : "Remote");
 
-export function JobDetail({ job, custom, score, reason, matched, locale, compact, insufficient }: {
+export function JobDetail({ job, custom, score, reason, matched, locale, compact, insufficient, applied, sourceOff }: {
   job: Job | null; custom?: (CustomJob & CustomPay) | null; score?: number | null; reason?: { zh: string; en: string } | null;
   matched?: string[]; locale: Locale; compact?: boolean; insufficient?: boolean;
+  /** already applied: a job from outside data no longer asks to be checked on the company site */
+  applied?: boolean;
+  /** the user switched the big-company jobs off and this one was kept: it is not updated any more */
+  sourceOff?: boolean;
 }) {
   const t = tFor(locale);
   if (!job && custom) {
@@ -115,7 +120,7 @@ export function JobDetail({ job, custom, score, reason, matched, locale, compact
           </span>
         )}
         <span className="text-base font-medium text-slate-800">{salary || <span className="text-sm font-normal text-slate-500">{t("未写薪资", "Pay not stated")}</span>}</span>
-        <span className="text-xs text-slate-500">{daysAgo(locale, job.posted || job.first_seen)}</span>
+        <span className="text-xs text-slate-500">{daysAgo(locale, listedOn(job))}</span>
       </div>
       {reason && <p className="rounded-md bg-blue-50 px-3 py-2 text-sm text-blue-900">{pick(locale, reason)}</p>}
       <div>
@@ -132,6 +137,8 @@ export function JobDetail({ job, custom, score, reason, matched, locale, compact
         )}
         {job.status !== "open" && <span className="rounded bg-slate-200 px-1.5 py-0.5 text-xs text-slate-600">{t("已下架", "Closed")}</span>}
       </div>
+      {/* before the long text, so it is seen before "want": a closed job would waste the AI's work on its resume */}
+      {!compact && <SourceNote job={job} locale={locale} off={sourceOff} applied={applied} />}
       {!compact && (
         <>
           <section>

@@ -47,6 +47,11 @@ writing and the app checking every line against your facts.
   `pipeline/`（只用 Python 标准库）在你电脑上读几千家公司在 Greenhouse、Ashby、Lever 的公开招聘页，留下对在美留学生
   和应届生有用的岗位，标出担保信号；`node oj.mjs jobs import` 导入；`oj-refresh` 技能把两步一起跑。JD 用规则读，
   不调用任何 AI 服务。
+- Big-company jobs (optional, off by default): companies the pipeline cannot read itself, such as NVIDIA, Amazon and
+  Google, can be added from the public job data Stapply publishes. The app asks once; the profile page turns it on or off.
+  Each job shows its source and the date of the data. LinkedIn links are no longer requested: the app asks for the posting.
+  大公司岗位（可选，默认关闭）：抓取程序自己读不到的公司，比如 NVIDIA、Amazon、Google，可以用 Stapply 公开的岗位数据补上。
+  网页问一次，档案页随时开关；每个岗位写明来源和数据日期。LinkedIn 链接不再去读，直接请你贴 JD。
 - "Posting welcomes OPT/CPT" tag and clearer sponsorship ordering for users who need sponsorship.
   新增"JD 欢迎 OPT/CPT"标签；需要担保的用户看到的岗位排序更清楚。
 - Chrome extension that fills Greenhouse, Ashby and Lever application forms from your application pack and marks

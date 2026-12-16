@@ -1,5 +1,5 @@
 import "server-only";
-import { q } from "./db";
+import { one, q } from "./db";
 import {
   ageDays, agePenalty, CLEARANCE_CLOSED, experienceYears, FEED_TOP, FUNCTION, isStale, levelOf, levelPoints, levelReason,
   OPT_TAG, optWelcome, PAY_FLOOR, PLACES, seekingOf, sponsorTier, sponsorView, STARTER_LEVELS, TITLE_INTERN, TITLE_STAFF_OK, TITLE_STARTER,
@@ -39,7 +39,11 @@ const PER_COMPANY = 2;
 export const JOB_COLS = `job_key, company, title, url, ats, board_location, status, first_seen::text, posted::text, parse_source,
   summary, function, seniority, employment_type, workplace, states, cities, exp_min::text, exp_max::text, degree_min, majors, skills,
   skills_preferred, languages, salary_min::text, salary_max::text, salary_period, start_date, grad_window, deadline,
-  sponsor_status, sponsor_quote, sponsor_detail, employer_id, clearance, citizenship_only`;
+  sponsor_status, sponsor_quote, sponsor_detail, employer_id, clearance, citizenship_only, source, source_date::text`;
+
+/** The date a job is listed under: when it was posted, else when we first saw it. A job from outside data (source = 'stapply') with no
+ *  posting date has none: it must not look new just because the data was downloaded today, so it sorts after every dated job. */
+export const SORT_DATE_SQL = `(case when j.source is not null and j.posted is null then date '0001-01-01' else coalesce(j.posted, j.first_seen) end)`;
 
 /** A job row as read with JOB_COLS: the two columns lib/types.ts does not list yet. */
 export type MatchJob = Job & { cities?: string[]; clearance?: string | null; citizenship_only?: boolean | null };
@@ -182,15 +186,20 @@ export function searchGroupSql(g: SearchGroup, arg: (v: unknown) => string) {
   return `(${any.join(" or ")})`;
 }
 
-/** Open jobs that pass the hard filters for this user, newest first (at most `limit` read from the table). */
-export async function candidates(p: MatchProfile, me: Me, today = new Date(), limit = 4000): Promise<MatchJob[]> {
+/** Open jobs that pass the hard filters for this user, newest first (at most `limit` read from the table). Jobs from outside data
+ *  (the optional big-company jobs) are read apart, up to `extraLimit`: a first download adds thousands of jobs seen "today",
+ *  and in one list sorted by first_seen they would push every job the program read itself out of the first `limit`. With
+ *  none of them in the table the result is exactly what it was before. */
+export async function candidates(p: MatchProfile, me: Me, today = new Date(), limit = 4000, extraLimit = 2000): Promise<MatchJob[]> {
   const places = p.target_places ?? [];
   const anywhere = !places.length || places.includes("anywhere");
   const remote = places.includes("remote");
   const states = places.filter((s) => s.length === 2);
-  const rows = await q<MatchJob>(
+  const params = [p.user_id, p.needs_sponsor === true, p.target_roles ?? [], anywhere, states, remote, p.degree === "phd", me.seeker.seeking, p.show_no_sponsor === true];
+  const read = (own: boolean, n: number) => q<MatchJob>(
     `select ${JOB_COLS} from jobs j
       where j.status = 'open'
+        and ${own ? "j.source is null" : "j.source is not null"}
         and j.jd_text is not null and btrim(j.jd_text) <> ''
         and ${IN_US_SQL}
         and ($8::text = 'both' or ($8::text = 'internship') = (coalesce(j.employment_type, '') = 'internship'))
@@ -202,9 +211,12 @@ export async function candidates(p: MatchProfile, me: Me, today = new Date(), li
         and ($2::boolean is not true or (not ${CITIZENS_SQL} and ($9::boolean or coalesce(j.sponsor_status, '') <> 'jd_no')))
         and (cardinality($3::text[]) = 0 or j.function = any($3::text[]) or j.function_also && $3::text[])
         and ($4::boolean or j.states && $5::text[] or ($6::boolean and j.workplace = 'remote'))
-      order by j.first_seen desc
-      limit ${Number(limit)}`,
-    [p.user_id, p.needs_sponsor === true, p.target_roles ?? [], anywhere, states, remote, p.degree === "phd", me.seeker.seeking, p.show_no_sponsor === true]);
+      order by ${own ? "j.first_seen" : SORT_DATE_SQL} desc, j.job_key
+      limit ${Number(n)}`, params);
+  const rows = await read(true, limit);
+  // no job from outside data in the table (the usual case): nothing more to read
+  const any = await one("select 1 as x from jobs where source is not null limit 1");
+  if (any) rows.push(...(await read(false, extraLimit)));
   return rows.filter((j) => !whyNot(j, me.seeker, today));
 }
 
@@ -334,8 +346,8 @@ export function searchQuery(o: { userId: string; kw: string; place: string; spon
   // for those 31 rows only: joining cards before the limit made the planner loop over every matching job (37,000
   // open jobs took 300 ms a page; scripts/perf.test.mjs keeps it in check).
   const sql = `select ${JOB_COLS_J}, c.decision as mine
-                   from (select j.job_key, coalesce(j.posted, j.first_seen) as at from jobs j
-                         where ${where.join(" and ")} order by coalesce(j.posted, j.first_seen) desc, j.job_key
+                   from (select j.job_key, ${SORT_DATE_SQL} as at from jobs j
+                         where ${where.join(" and ")} order by ${SORT_DATE_SQL} desc, j.job_key
                          limit ${o.size + 1} offset ${o.page * o.size}) hit
                    join jobs j on j.job_key = hit.job_key
                    left join cards c on c.user_id = $1 and c.job_key = j.job_key

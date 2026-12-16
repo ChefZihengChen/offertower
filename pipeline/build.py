@@ -38,6 +38,7 @@ def rows_for(cands, jobs, emps, aliases, meta):
             "sponsor_jd": signals["stance"],
             "sponsor_quote": detail.get("jd_quote"), "states": common.states_in(j["location"]),
             "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "source": j.get("source"), "source_date": j.get("source_date") if j.get("source") else None,
         }
         r = rough.read(j)
         row.update(r, parse_source="rules", parsed=None, parse_version=None, parsed_at=None, summary=None, locations=[], skills_preferred=[], competencies=[],

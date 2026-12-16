@@ -1,0 +1,437 @@
+// The optional extra jobs: Stapply (https://www.stapply.ai) publishes the jobs of many career sites as public Parquet
+// files. When the user switches it on, this program reads the few rows we need (the companies in
+// pipeline/extra_sources.json) and writes pipeline/.work/extra/jobs.jsonl.gz + meta.json, which pipeline/run.py then
+// merges with the jobs it read itself (docs: spec 大公司岗位, contracts A and B).
+//
+// It runs as its own Node process (lib/extra-read-main.mjs), never inside the web server. Plain JavaScript so the tests
+// (web/scripts/extra.test.mjs) run the same code against a fake server.
+//
+// What it does NOT do: download a whole file (the biggest is 719 MB). It asks for byte ranges only (HTTP Range) and reads
+// only the columns it needs, and for the job text only the page ranges of the rows that passed the title filter and
+// that it does not hold already. Everything it reads is someone else's text: it is cut to length and written as data.
+//
+// Every failure is a result, never a crash: { status: "ok" | "offline" | "failed" | "stale", code, ... }.
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import zlib from "node:zlib";
+import { pipeline as pipe } from "node:stream/promises";
+import { parquetMetadataAsync, parquetReadObjects } from "hyparquet";
+import { compressors } from "hyparquet-compressors";
+import { streamJsonl } from "./jobs-import-core.mjs";
+
+export const EXTRA_BASE = "https://storage.stapply.ai";
+export const EXTRA_HOST = "storage.stapply.ai";
+/** As honest as the pipeline's own (pipeline/common.py UA). */
+export const EXTRA_UA = "open-jobhunt/1.0 (+https://github.com; reads public job data from storage.stapply.ai)";
+export const READ_TIMEOUT_MS = 15 * 60_000;
+export const MAX_BYTES = 800 * 1024 * 1024;       // a read that needs more than this is not the file we expected
+export const SOURCES = ["workday", "amazon", "google", "apple", "meta", "tesla", "tiktok"];
+export const REQUIRED_COLUMNS = ["url", "apply_url", "title", "company", "location", "country_iso", "posted_at", "ats_id", "description", "is_stale"];
+const GAP = 200;          // rows between two wanted rows that are still read in one range
+const SLICE_ROWS = 800;   // the most rows whose text is held in memory at once
+const MAX_TEXT = 16_000, MAX_TITLE = 300, MAX_LOCATION = 1000, MAX_URL = 2000;
+const CONCURRENCY = 4;
+const WHOLE_BELOW = 40e6;     // a file this small is fetched whole, once
+const KEEP_BYTES = 24e6;
+
+/** An error with a code the caller can show. offline: no connection (the web page says "no internet"). */
+class ExtraError extends Error {
+  constructor(code, message, offline = false) { super(message ?? code); this.code = code; this.offline = offline; }
+}
+
+const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+/** A date out of whatever the file holds (text, Date) as YYYY-MM-DD, else null. */
+export function dayOf(v) {
+  if (v instanceof Date && !isNaN(v)) return v.toISOString().slice(0, 10);
+  if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v)) {
+    const d = v.slice(0, 10);
+    return isNaN(Date.parse(d + "T00:00:00Z")) ? null : d;
+  }
+  return null;
+}
+
+/** Posting text as plain text; descriptions are mostly text already, a few are HTML. */
+export function plainText(v) {
+  let t = typeof v === "string" ? v : "";
+  if (/<\/?[a-z][^<>]*>/i.test(t)) {
+    t = t.replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, " ")
+      .replace(/<li[^>]*>/gi, "\n- ").replace(/<br\s*\/?>|<\/(p|div|h[1-6]|ul|ol)>/gi, "\n").replace(/<[^<>]+>/g, " ")
+      .replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+  }
+  return t.replace(/[ \t ]+/g, " ").replace(/\n\s*\n\s*(\n\s*)+/g, "\n\n").split("\n").map((l) => l.trim()).join("\n").trim().slice(0, MAX_TEXT);
+}
+
+const cut = (v, n) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "");
+const hashId = (url) => crypto.createHash("sha256").update(url).digest("hex").slice(0, 16);
+
+// ---------------------------------------------------------------- the company list (contract A)
+
+/** Read and check pipeline/extra_sources.json. Returns { maxAgeDays, newWithinDays, skip: RegExp | null, bySite, byHost }. */
+export function loadSources(file) {
+  let j;
+  try { j = JSON.parse(fs.readFileSync(file, "utf8")); } catch { throw new ExtraError("no_sources", "pipeline/extra_sources.json is missing or is not JSON"); }
+  if (!j || !Array.isArray(j.companies) || !j.companies.length) throw new ExtraError("no_sources", "extra_sources.json lists no companies");
+  const num = (v, d) => (Number.isFinite(v) && v > 0 && v < 400 ? Math.floor(v) : d);
+  let skip = null;
+  if (typeof j.skip_title === "string" && j.skip_title) {
+    try { skip = new RegExp(j.skip_title.replace(/^\(\?i\)/, ""), "i"); } catch { throw new ExtraError("no_sources", "skip_title is not a pattern"); }
+  }
+  const bySite = new Map(), byHost = new Map();
+  for (const c of j.companies) {
+    if (!c || typeof c.name !== "string" || !c.name || !SOURCES.includes(c.source) || typeof c.board !== "string" || !c.board || typeof c.host !== "string" || !c.host) continue;
+    const host = c.host.toLowerCase();
+    const e = { name: c.name, source: c.source, board: c.board, host };
+    if (c.source === "workday") {
+      if (typeof c.site !== "string" || !c.site) continue;
+      bySite.set(`${host}|${c.site.toLowerCase()}`, e);
+    } else byHost.set(`${c.source}|${host}`, e);
+  }
+  if (!bySite.size && !byHost.size) throw new ExtraError("no_sources", "extra_sources.json has no usable company");
+  return { maxAgeDays: num(j.max_age_days, 3), newWithinDays: num(j.new_within_days, 30), skip, bySite, byHost };
+}
+
+/** The company a posting url belongs to, or null (not https, or a host/site that is not on the list: dropped). */
+export function companyOf(src, source, rawUrl) {
+  let u;
+  try { u = new URL(rawUrl); } catch { return null; }
+  if (u.protocol !== "https:" || u.username || u.password) return null;
+  const host = u.hostname.toLowerCase();
+  if (source === "workday") {
+    const segs = u.pathname.split("/").filter(Boolean);
+    if (segs.length && /^[a-z]{2}(-[a-z]{2,4})?$/i.test(segs[0])) segs.shift();   // en-US
+    return segs.length ? src.bySite.get(`${host}|${decodeURIComponent(segs[0]).toLowerCase()}`) ?? null : null;
+  }
+  return src.byHost.get(`${source}|${host}`) ?? null;
+}
+
+// ---------------------------------------------------------------- the network (HTTP Range, one host, no wandering)
+
+/**
+ * A fetch that only talks to one host, never follows a redirect to another, and counts what it fetched.
+ * base: "https://storage.stapply.ai" (tests: a local server). Returns { get(url, headers) -> Response, stats }.
+ */
+export function makeNet({ base, fetchFn = globalThis.fetch, signal, maxBytes = MAX_BYTES }) {
+  const origin = new URL(base);
+  const stats = { bytes: 0, requests: 0 };
+  let waiting = [], active = 0;
+  const slot = async () => {
+    if (active >= CONCURRENCY) await new Promise((r) => waiting.push(r));
+    active++;
+  };
+  const free = () => { active--; waiting.shift()?.(); };
+  const sameHost = (u) => u.protocol === origin.protocol && u.host === origin.host;
+
+  async function get(rawUrl, headers = {}) {
+    let u = new URL(rawUrl);
+    for (let hop = 0; hop <= 3; hop++) {
+      if (!sameHost(u)) throw new ExtraError("bad_host", `refused to request ${u.host}`);
+      stats.requests++;
+      let r;
+      try {
+        r = await fetchFn(u, { headers: { "User-Agent": EXTRA_UA, "Accept-Encoding": "identity", ...headers }, redirect: "manual", signal });
+      } catch (e) {
+        if (signal?.aborted) throw new ExtraError("timeout", "the read took too long");
+        throw new ExtraError("network", String(e?.cause?.code ?? e?.message ?? e), true);
+      }
+      if (r.status >= 300 && r.status < 400) {
+        const loc = r.headers.get("location");
+        try { await r.body?.cancel(); } catch { /* gone */ }
+        if (!loc) throw new ExtraError("bad_redirect");
+        u = new URL(loc, u);
+        continue;
+      }
+      return r;
+    }
+    throw new ExtraError("bad_redirect", "too many redirects");
+  }
+
+  /** The bytes [start, end) of a file. Only a 206 answer is accepted: a 200 would be the whole file. */
+  async function range(fileUrl, start, end, meta) {
+    await slot();
+    try {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const r = await get(fileUrl, { Range: `bytes=${start}-${end - 1}` });
+          if (r.status !== 206) {
+            try { await r.body?.cancel(); } catch { /* gone */ }
+            if (r.status === 200) throw new ExtraError("no_range", "the server does not do byte ranges");
+            throw new ExtraError(r.status >= 500 ? "server" : "http_" + r.status, `HTTP ${r.status}`, false);
+          }
+          const total = Number(/\/(\d+)\s*$/.exec(r.headers.get("content-range") ?? "")?.[1]);
+          const etag = r.headers.get("etag");
+          if ((meta.size && total && total !== meta.size) || (meta.etag && etag && etag !== meta.etag)) throw new ExtraError("changed", "the file changed while it was read");
+          if (!meta.etag && etag) meta.etag = etag;
+          const buf = await r.arrayBuffer();
+          if (buf.byteLength !== end - start) throw new ExtraError("short", "a range came back short", true);
+          stats.bytes += buf.byteLength;
+          if (stats.bytes > maxBytes) throw new ExtraError("too_big", "the read needs far more data than expected");
+          return buf;
+        } catch (e) {
+          // a network hiccup or a server error is tried again twice; everything else is final
+          const again = e instanceof ExtraError && (e.offline || e.code === "server") && !signal?.aborted && attempt < 2;
+          if (!again) throw e;
+          await new Promise((res) => setTimeout(res, 500 * (attempt + 1)));
+        }
+      }
+    } finally { free(); }
+  }
+
+  /**
+   * hyparquet's AsyncBuffer for one file. A small file (the page index is only worth it for the big one) is fetched once,
+   * whole; for a big one the last few answers are kept, because two neighbouring reads share the page at their edge.
+   */
+  const buffer = (fileUrl, size, wholeBelow = WHOLE_BELOW) => {
+    const meta = { size, etag: null };
+    if (size <= wholeBelow) {
+      let all = null;
+      return { byteLength: size, slice: async (s, e) => (all ??= range(fileUrl, 0, size, meta)).then((b) => b.slice(s, Math.min(e ?? size, size))) };
+    }
+    const kept = [];   // { s, e, buf }, newest last, at most KEEP_BYTES
+    return {
+      byteLength: size,
+      async slice(s, e) {
+        e = Math.min(e ?? size, size);
+        const hit = kept.find((k) => k.s <= s && e <= k.e);
+        if (hit) return hit.buf.slice(s - hit.s, e - hit.s);
+        const buf = await range(fileUrl, s, e, meta);
+        kept.push({ s, e, buf });
+        let sum = kept.reduce((n, k) => n + k.buf.byteLength, 0);
+        while (sum > KEEP_BYTES && kept.length > 1) sum -= kept.shift().buf.byteLength;
+        return buf;
+      },
+    };
+  };
+
+  async function json(url, limit = 2_000_000) {
+    const r = await get(url);
+    if (!r.ok) { try { await r.body?.cancel(); } catch { /* gone */ } throw new ExtraError(r.status >= 500 ? "server" : "http_" + r.status, `HTTP ${r.status}`); }
+    const buf = Buffer.from(await r.arrayBuffer());
+    stats.bytes += buf.length;
+    if (buf.length > limit) throw new ExtraError("bad_manifest", "the manifest is far bigger than expected");
+    try { return JSON.parse(buf.toString("utf8")); } catch { throw new ExtraError("bad_manifest", "the manifest is not JSON"); }
+  }
+  return { get, json, buffer, stats };
+}
+
+// ---------------------------------------------------------------- one source
+
+/** Row groups' { start, rows } with the global row index of the first row. */
+function groupsOf(md) {
+  let n = 0;
+  return md.row_groups.map((g) => { const x = { start: n, rows: Number(g.num_rows) }; n += x.rows; return x; });
+}
+
+/** Merge sorted row numbers into [from, to) ranges; wanted rows less than GAP apart share one. */
+export function mergeRanges(rows, gap = GAP) {
+  const out = [];
+  for (const p of rows) {
+    const l = out.at(-1);
+    if (l && p - l[1] <= gap) l[1] = p + 1; else out.push([p, p + 1]);
+  }
+  return out;
+}
+
+/**
+ * Read one source file. Returns { rows: number of rows in the file per board, jobs: [...] }, and writes the job lines
+ * into `sink(line)` as they are found. prev: Map(board:id -> previous line); a job in it keeps its text, location and
+ * is never fetched again, and is kept even when older than newWithinDays.
+ */
+async function readSource({ net, src, source, info, prev, today, sink, setAge, log, wholeBelow }) {
+  const fileUrl = info.parquet;
+  const size = info.parquet_size_bytes;
+  const file = net.buffer(fileUrl, size, wholeBelow);
+  const md = await parquetMetadataAsync(file);
+  const have = new Set(md.schema.map((s) => s.name));
+  const missing = REQUIRED_COLUMNS.filter((c) => !have.has(c));
+  if (missing.length) throw new ExtraError("columns", `${source} has no column ${missing.join(", ")}`);
+  // the job text must be readable page by page, or reading it would mean downloading whole row groups
+  const descIdx = md.row_groups.length ? md.row_groups[0].columns.findIndex((c) => c.meta_data?.path_in_schema?.join(".") === "description") : -1;
+  if (size > wholeBelow && md.row_groups.some((g) => !g.columns[descIdx]?.offset_index_offset)) throw new ExtraError("no_index", `${source} has no page index`);
+
+  const groups = groupsOf(md);
+  const boards = {};
+  const picks = [];             // wanted rows that still need their text
+  const seen = new Set();
+  const oldest = isoDay(today - setAge * 86400_000);
+  for (const g of groups) {
+    const rows = await parquetReadObjects({ file, metadata: md, columns: ["url", "title", "country_iso", "posted_at", "ats_id", "is_stale"], rowStart: g.start, rowEnd: g.start + g.rows, compressors });
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      const co = typeof r.url === "string" ? companyOf(src, source, r.url) : null;
+      if (!co) continue;
+      boards[co.board] = (boards[co.board] ?? 0) + 1;
+      if (r.is_stale === true || String(r.country_iso ?? "").toUpperCase() !== "US" || typeof r.title !== "string" || !r.title.trim()) continue;
+      if (src.skip && src.skip.test(r.title)) continue;
+      const id = cut(String(r.ats_id ?? ""), 200) || hashId(r.url);
+      const key = `${co.board}:${id}`;
+      if (seen.has(key)) continue;
+      const posted = dayOf(r.posted_at);
+      const old = prev.get(key);
+      if (!old && posted && posted < oldest) continue;
+      seen.add(key);
+      const line = { board: co.board, id, company: co.name, title: cut(r.title, MAX_TITLE), url: cut(r.url, MAX_URL), posted };
+      if (old) sink({ ...line, location: old.location ?? "", text: old.text ?? "" });
+      else picks.push({ row: g.start + i, line, atsId: String(r.ats_id ?? "") });
+    }
+  }
+  log(`${source}: first look done, ${picks.length} texts to fetch, ${Math.round(net.stats.bytes / 1e6)} MB so far`);
+  // the text of the new ones, a range of rows at a time
+  picks.sort((a, b) => a.row - b.row);
+  let got = 0;
+  for (const [from, to] of mergeRanges(picks.map((p) => p.row))) {
+    let k = picks.findIndex((p) => p.row >= from);
+    for (let a = from; a < to; a += SLICE_ROWS) {
+      const b = Math.min(to, a + SLICE_ROWS);
+      log(`${source}: rows ${a}-${b}`);
+      const rows = await parquetReadObjects({ file, metadata: md, columns: ["description", "location", "ats_id"], rowStart: a, rowEnd: b, compressors, useOffsetIndex: true });
+      for (; k < picks.length && picks[k].row < b; k++) {
+        const p = picks[k], r = rows[p.row - a];
+        // the row must be the one the first look found (same job number), or it is left out
+        if (!r || (p.atsId && String(r.ats_id ?? "") !== p.atsId)) continue;
+        sink({ ...p.line, location: cut(r.location, MAX_LOCATION), text: plainText(r.description) });
+        got++;
+      }
+    }
+  }
+  return { boards, fetched: got };
+}
+
+// ---------------------------------------------------------------- the whole read
+
+const writeAtomic = (file, data) => {
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, data);
+  fs.renameSync(tmp, file);
+};
+
+/**
+ * One read. Options: dir (pipeline/.work/extra), sourcesFile, base, fetchFn, now (ms), timeoutMs, onlySources.
+ * Returns { status, code?, dataDate, jobs, boards, bytes, requests, failed: [sources], message? }; never throws.
+ *   ok       the data is fresh and was written
+ *   stale    the data is older than max_age_days: only meta.json is rewritten (checked_at), no new jobs
+ *   offline  nothing could be reached
+ *   failed   anything else (bad manifest, columns changed, timeout ...)
+ */
+export async function readExtra(opts) {
+  const { dir, sourcesFile, base = EXTRA_BASE, fetchFn, now = Date.now(), timeoutMs = READ_TIMEOUT_MS, log = () => {}, wholeBelow = WHOLE_BELOW } = opts;
+  const signal = AbortSignal.timeout(timeoutMs);
+  const net = makeNet({ base, fetchFn, signal });
+  const result = (o) => ({ dataDate: null, jobs: 0, boards: {}, failed: [], ...o, sourceAt, bytes: net.stats.bytes, requests: net.stats.requests });
+  let temps = [];
+  let sourceAt = null;      // the manifest's generated_at, once it has been read
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    for (const f of fs.readdirSync(dir)) if (/\.tmp$/.test(f)) fs.rmSync(path.join(dir, f), { force: true });   // left by a read that was killed
+    const src = loadSources(sourcesFile);
+    const wanted = SOURCES.filter((s) => [...src.bySite.values(), ...src.byHost.values()].some((c) => c.source === s) && (!opts.onlySources || opts.onlySources.includes(s)));
+
+    const man = await net.json(`${base}/jobs/v1/manifest.json`);
+    const gen = typeof man?.generated_at === "string" ? Date.parse(man.generated_at) : NaN;
+    if (!man || typeof man !== "object" || isNaN(gen) || !man.by_ats || typeof man.by_ats !== "object") throw new ExtraError("bad_manifest", "the manifest has no generated_at or by_ats");
+    const dataDate = isoDay(gen);
+    sourceAt = new Date(gen).toISOString();
+    const stale = man.stale_sources && typeof man.stale_sources === "object" ? new Set(Object.keys(man.stale_sources)) : new Set();
+    const metaFile = path.join(dir, "meta.json");
+    const jobsFile = path.join(dir, "jobs.jsonl.gz");
+    if (now - gen > src.maxAgeDays * 86400_000) {
+      // too old: no new jobs, and run.py closes nothing. The old jobs file stays (its text is reused later).
+      writeAtomic(metaFile, JSON.stringify({ on: true, generated_at: new Date(gen).toISOString(), checked_at: new Date(now).toISOString(), boards: {} }));
+      return result({ status: "stale", code: "stale", dataDate, dataAt: sourceAt });
+    }
+
+    // the same data as the last read, read the same way: nothing new to fetch, only the time of this look is written
+    const sha = crypto.createHash("sha256").update(fs.readFileSync(sourcesFile)).digest("hex").slice(0, 16);
+    try {
+      const old = JSON.parse(fs.readFileSync(metaFile, "utf8"));
+      if (old.on === true && old.generated_at === new Date(gen).toISOString() && old.sources_sha === sha && Array.isArray(old.failed) && !old.failed.length
+        && old.boards && Object.keys(old.boards).length && fs.existsSync(jobsFile)) {
+        writeAtomic(metaFile, JSON.stringify({ ...old, checked_at: new Date(now).toISOString() }));
+        return result({ status: "ok", dataDate, dataAt: sourceAt, jobs: 0, boards: old.boards, unchanged: true });
+      }
+    } catch { /* no usable earlier read: read */ }
+
+    // the manifest says what each file is; check it before asking for anything big
+    const infos = {};
+    for (const s of wanted) {
+      const i = man.by_ats[s];
+      if (stale.has(s)) continue;                       // Stapply itself says this source is old: its companies stay out of boards
+      let ok = i && typeof i === "object" && Array.isArray(i.columns) && Number.isInteger(i.parquet_size_bytes) && i.parquet_size_bytes > 0 && typeof i.parquet === "string";
+      if (ok) {
+        if (REQUIRED_COLUMNS.some((c) => !i.columns.includes(c))) throw new ExtraError("columns", `the manifest of ${s} lacks a column we read`);
+        try { const u = new URL(i.parquet); ok = u.protocol === new URL(base).protocol && u.host === new URL(base).host; } catch { ok = false; }
+      }
+      if (!ok) throw new ExtraError("bad_manifest", `the manifest entry of ${s} is not as expected`);
+      infos[s] = i;
+    }
+    if (!Object.keys(infos).length) throw new ExtraError("bad_manifest", "no source to read");
+
+    const prev = new Map();
+    if (fs.existsSync(jobsFile)) {
+      try { for await (const j of streamJsonl(jobsFile, { onBad: () => {} })) if (j && typeof j.board === "string" && j.id != null) prev.set(`${j.board}:${j.id}`, j); } catch { prev.clear(); }
+    }
+
+    // one temporary file per source (gzip pieces join into one valid gzip file), so a source that fails leaves nothing behind
+    const boards = {};
+    const failed = [];
+    const errors = [];
+    let jobs = 0;
+    for (const s of Object.keys(infos)) {
+      const tmp = path.join(dir, `jobs.${s}.${process.pid}.tmp`);
+      temps.push(tmp);
+      const gz = zlib.createGzip({ level: 6 });
+      const out = fs.createWriteStream(tmp);
+      const done = pipe(gz, out);
+      let n = 0;
+      const sink = (line) => { n++; gz.write(JSON.stringify(line) + "\n"); };
+      try {
+        const r = await readSource({ net, src, source: s, info: infos[s], prev, today: now, sink, setAge: src.newWithinDays, log, wholeBelow });
+        gz.end();
+        await done;
+        Object.assign(boards, r.boards);
+        jobs += n;
+      } catch (e) {
+        gz.destroy();
+        out.destroy();
+        done.catch(() => {});
+        fs.rmSync(tmp, { force: true });
+        temps = temps.filter((t) => t !== tmp);
+        if (signal.aborted) throw new ExtraError("timeout", "the read took too long");
+        if (e instanceof ExtraError && (e.code === "columns" || e.code === "bad_host")) throw e;
+        failed.push(s);
+        errors.push(e);
+      }
+    }
+    if (!temps.length) {
+      const e = errors[0];
+      throw e instanceof ExtraError ? e : new ExtraError("failed", String(e?.message ?? e));
+    }
+    // the pieces become jobs.jsonl.gz; meta.json is written last, so a half-finished read is never taken for a whole one
+    const all = path.join(dir, `jobs.${process.pid}.all.tmp`);
+    temps.push(all);
+    const w = fs.createWriteStream(all);
+    for (const t of temps.slice(0, -1)) {
+      for await (const chunk of fs.createReadStream(t)) if (!w.write(chunk)) await new Promise((r) => w.once("drain", r));
+    }
+    await new Promise((res, rej) => w.end((e) => (e ? rej(e) : res())));
+    fs.renameSync(all, jobsFile);
+    for (const t of temps) fs.rmSync(t, { force: true });
+    temps = [];
+    writeAtomic(metaFile, JSON.stringify({ on: true, generated_at: new Date(gen).toISOString(), checked_at: new Date(now).toISOString(), boards, sources_sha: sha, failed }));
+    return result({ status: "ok", dataDate, dataAt: sourceAt, jobs, boards, failed });
+  } catch (e) {
+    for (const t of temps) fs.rmSync(t, { force: true });
+    const code = e instanceof ExtraError ? e.code : "failed";
+    const offline = e instanceof ExtraError && e.offline;
+    // format: the source changed what it publishes; trying again later does not help until this program is updated
+    const format = e instanceof ExtraError && ["columns", "bad_manifest", "no_index"].includes(e.code);
+    return result({ status: offline ? "offline" : "failed", code, format, message: String(e?.message ?? e).slice(0, 300) });
+  }
+}
+
+/** Switched off: meta.json says so and the jobs file goes (contract B). */
+export function writeOff(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  writeAtomic(path.join(dir, "meta.json"), JSON.stringify({ on: false }));
+  fs.rmSync(path.join(dir, "jobs.jsonl.gz"), { force: true });
+}

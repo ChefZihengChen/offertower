@@ -2,7 +2,7 @@ import "server-only";
 import { cleanCompany, guessPosting, payFields, payIn, type CustomPay } from "@/app/add/posting";
 import { one } from "./db";
 import { JOB_COLS } from "./match";
-import { extractPosting, fetchHtml, strip } from "./page-read";
+import { extractPosting, fetchHtml, isLinkedInUrl, strip } from "./page-read";
 import type { Job } from "./types";
 
 // Reading a pasted job link (PRD F16). The public job APIs of Greenhouse, Lever and Ashby are read as before. Any other
@@ -38,8 +38,11 @@ export async function knownJob(url: string) {
 }
 
 /** Fetch a posting from a known applicant system; null when the address is not one (the user then pastes the JD). */
-export async function fetchPosting(raw: string): Promise<Fetched | null> {
+export async function fetchPosting(raw: string): Promise<Fetched | null | "linkedin"> {
+  // LinkedIn is not requested at all, and no job from there is read: the user pastes the text
+  if (isLinkedInUrl(raw)) return "linkedin";
   const got = await fetchRaw(raw);
+  if (got === "linkedin") return "linkedin";
   if (!got || !got.title || !got.jd_text.trim()) return null;
   const { pay, ...rest } = got;
   // a pay range the hiring system states apart from the text is added to the text, so the user sees it and the card keeps it
@@ -49,7 +52,7 @@ export async function fetchPosting(raw: string): Promise<Fetched | null> {
     ...payFields(payIn(got.jd_text) ?? payIn(pay)) };
 }
 
-async function fetchRaw(raw: string): Promise<Read | null> {
+async function fetchRaw(raw: string): Promise<Read | null | "linkedin"> {
   let u: URL;
   try { u = new URL(raw); } catch { return null; }
   if (u.protocol !== "https:" && u.protocol !== "http:") return null;
@@ -82,9 +85,10 @@ async function fetchRaw(raw: string): Promise<Read | null> {
 }
 
 /** Any other web page: its JSON-LD posting, else its title and visible text. Null when nothing readable came back. */
-async function readAnyPage(raw: string): Promise<Read | null> {
+async function readAnyPage(raw: string): Promise<Read | null | "linkedin"> {
   const page = await fetchHtml(raw);
   if (!page) return null;
+  if ("linkedin" in page) return "linkedin";   // the address led to LinkedIn: stopped there
   const p = extractPosting(page.html, page.url);
   if (p.jd_text.trim().length < 200) return null;
   const guess = guessPosting(p.jd_text);

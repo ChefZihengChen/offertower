@@ -13,6 +13,7 @@ import { placeText, STATE_NAMES, stateLabel } from "@/lib/place";
 import { isRegion, REGIONS, regionCitiesFirst, regionLabel } from "@/lib/place-region-core.mjs";
 import { placeSuggestions } from "@/lib/place-search-core.mjs";
 import { quotaOf } from "@/lib/quota";
+import { listedOn } from "@/components/JobSource";
 import { Dots, Place } from "@/components/Place";
 import { PlaceBox } from "./PlaceBox";
 import { SearchForm } from "./SearchForm";
@@ -160,7 +161,7 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
                     <Dots parts={[lab(locale, j.employment_type === "internship" ? EMPLOYMENT : SENIORITY, j.employment_type === "internship" ? "internship" : j.seniority === "unclear" ? null : j.seniority),
                       lab(locale, FUNCTION, j.function), pay(locale, j.salary_min, j.salary_max, j.salary_period),
                       placeText(j, locale) && <Place job={j} locale={locale} prefer={place} preferCities={isRegion(place) ? regionCitiesFirst(place, j.cities).filter((c) => REGIONS[place].cities.includes(c)) : undefined} />,
-                      daysAgo(locale, j.posted || j.first_seen)]} />
+                      daysAgo(locale, listedOn(j))]} />
                   </p>
                 </Link>
                 <div className="flex items-center justify-between gap-3 sm:shrink-0 sm:justify-end">
