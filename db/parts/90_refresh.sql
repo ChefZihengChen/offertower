@@ -19,3 +19,13 @@ alter table public.refresh_state add column if not exists extra_first_added int;
 alter table public.refresh_state add column if not exists extra_due_at timestamptz;    -- a refresh with it is due from this time on (just switched on, or a retry); null = none
 alter table public.refresh_state add column if not exists extra_fails int not null default 0;  -- reads that failed one after the other: the retry waits longer each time
 alter table public.refresh_state add column if not exists extra_base int;  -- big-company jobs the library already held when the user switched it on (kept ones), so "added" counts only new ones
+-- The big-company jobs download by themselves (default on; extra_choice null counts as on, only 'off' is off). A web page that is open
+-- asks, the first time each day, whether there is something to download; what it does with the answer is kept here.
+alter table public.refresh_state add column if not exists extra_prompt_day text;           -- the user's local day (YYYY-MM-DD) on which the pop-up was shown / the download started by itself
+alter table public.refresh_state add column if not exists extra_skip_until timestamptz;    -- "not today": no download and no import of these jobs until the end of the user's day
+alter table public.refresh_state add column if not exists extra_quiet boolean not null default false;   -- "no pop-up each day": start without asking
+alter table public.refresh_state add column if not exists extra_retry_day text;            -- the day extra_retries counts
+alter table public.refresh_state add column if not exists extra_retries int not null default 0;  -- downloads started again by themselves today (at most 2)
+alter table public.refresh_state add column if not exists extra_pending_at timestamptz;    -- the date of data that is downloaded but not in the library yet
+alter table public.refresh_state add column if not exists extra_added int;                 -- jobs the last import added
+alter table public.refresh_state add column if not exists extra_bytes double precision;    -- bytes the last download really fetched

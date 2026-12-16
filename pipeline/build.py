@@ -12,7 +12,7 @@ import common
 import rough
 import sponsor
 
-def rows_for(cands, jobs, emps, aliases, meta):
+def rows_for(cands, jobs, emps, aliases, meta, progress=None):
     first_seen, posted = {}, {}
     for c in cands:
         g = c["group_key"]
@@ -21,7 +21,11 @@ def rows_for(cands, jobs, emps, aliases, meta):
             posted[g] = max(filter(None, [posted.get(g), str(c["posted"])[:10]]))
     by_first = sponsor.index_first(emps)
     matched, out, used = {}, [], set()
-    for j in jobs:
+    if progress:
+        progress(0, len(jobs))
+    for n, j in enumerate(jobs, 1):
+        if progress and n % 500 == 0 and n < len(jobs):
+            progress(n, len(jobs))
         if j["company"] not in matched:
             matched[j["company"]] = sponsor.match_employer(j["company"], emps, aliases, by_first)
         eid, method = matched[j["company"]]
@@ -45,6 +49,8 @@ def rows_for(cands, jobs, emps, aliases, meta):
                    start_date=None, grad_window=None, deadline=None, clearance=None,
                    citizenship_only=status == "citizens_only")
         out.append(row)
+    if progress:
+        progress(len(jobs), len(jobs))
     return out, used
 
 

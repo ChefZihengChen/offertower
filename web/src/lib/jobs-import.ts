@@ -19,14 +19,14 @@ const MESSAGES: Record<string, string> = {
   busy: "An import is already running. Wait for it to finish.",
 };
 
-export async function jobsImport(body: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
+export async function jobsImport(body: Record<string, unknown>, onProgress?: (n: { part: string; done: number | null; total: number | null }) => void): Promise<{ status: number; body: Record<string, unknown> }> {
   const files = resolveImport(ROOT, body.file ?? "pipeline/out/jobs.v1.jsonl.gz");
   if (files.error !== undefined) return { status: files.error === "no_file" ? 404 : 422, body: { ok: false, code: files.error, message: MESSAGES[files.error] } };
   if (g.__jobsImport) return { status: 409, body: { ok: false, code: "busy", message: MESSAGES.busy } };
   g.__jobsImport = true;
   try {
     const db = { query: (s: string, p?: unknown[]) => q(s, p), exec };
-    const r: ImportResult = await importJobs(db, files, { sampleDir: path.join(ROOT, "shared", "sample") });
+    const r: ImportResult = await importJobs(db, files, { sampleDir: path.join(ROOT, "shared", "sample"), onProgress });
     await noteManualImport(r);
     // real jobs are in: today's undecided sample cards give way to real ones (cards the user acted on stay)
     const sw = await replaceSampleFeeds();

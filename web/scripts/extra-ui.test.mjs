@@ -69,17 +69,13 @@ test("the big-company jobs on the pages, in both languages", { timeout: 300_000 
     await q("insert into refresh_state (id, last_success_at, last_started_at, status) values (1, now(), now(), 'ok')");
   });
 
-  // Today asks, says who, from where and how much; the profile has the same switch
+  // Today no longer has the always-visible ask box: the pop-up (ux-designer's) comes from POST /api/refresh/extra { visit } and { shown }
   let page = await html("/today", "zh");
-  assert.match(page, /要不要补上大公司的岗位？/);
-  assert.match(page, /NVIDIA、Amazon、Google、Apple、Meta、Tesla、TikTok 等。/);
-  assert.match(page, /Stapply，别人整理好的公开岗位数据/);
-  assert.match(page, /第一次大约 200 MB/);
+  assert.doesNotMatch(page, /要不要补上大公司的岗位？/);
   page = await html("/today", "en");
-  assert.match(page, /Add jobs from big companies\?/);
-  assert.match(page, /About 200 MB the first time/);
-  assert.match(await html("/profile", "zh"), /data-big-companies="off"[\s\S]*现在没开[\s\S]*第一次大约下载 200 MB/);
-  assert.match(await html("/profile", "en"), /The first download is about 200 MB/);
+  assert.doesNotMatch(page, /Add jobs from big companies\?/);
+  // never asked counts as on: the profile page shows the switch as on
+  assert.match(await html("/profile", "zh"), /data-big-companies="on"/);
 
   // a job's source, the reminder, and no posting date where the posting has none
   page = await html("/jobs/x%3Afresh", "zh");

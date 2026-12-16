@@ -7,7 +7,7 @@ import path from "node:path";
 import test, { after } from "node:test";
 import zlib from "node:zlib";
 import { files, iso, NOW, parquet, server, sourcesFile, tmp, DAY } from "./extra-fixture.mjs";
-import { companyOf, dayOf, libraryKey, loadSources, mergeRanges, plainText, readExtra, staleDay } from "../src/lib/extra-read.mjs";
+import { companyOf, dayOf, libraryKey, loadSources, mergeRanges, peekExtra, plainText, readExtra, staleDay, swapStaged } from "../src/lib/extra-read.mjs";
 
 const MAIN = path.join(import.meta.dirname, "..", "src", "lib", "extra-read-main.mjs");
 const lines = (f) => zlib.gunzipSync(fs.readFileSync(f)).toString().trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
@@ -450,4 +450,76 @@ test("the library's key for a posting is the one pipeline/extra.py makes: the pa
   fs.writeFileSync(f, zlib.gzipSync([{ job_key: "workday:t/wd1/S:R20", job_keys: ["workday:t/wd1/S:R20", "workday:t/wd1/S:R21"], status: "open", source: "stapply" },
     { job_key: "workday:t/wd1/S:R30", status: "closed", source: "stapply" }, { job_key: "greenhouse:x:1", status: "open", source: null }].map((r) => JSON.stringify(r)).join("\n") + "\n"));
   assert.deepEqual([...await libraryKeys(f)].sort(), ["workday:t/wd1/S:R20", "workday:t/wd1/S:R21"]);
+});
+
+test("progress: every source is looked at first (done/total sources), then the texts are fetched with a total known before the first one; numbers never go back", async () => {
+  const t = await setup();
+  const notes = [];
+  const r = await t.run({ wholeBelow: 0, onProgress: (n) => notes.push({ ...n }) });
+  assert.equal(r.status, "ok");
+  const firstJobs = notes.findIndex((n) => n.part === "jobs");
+  assert.ok(firstJobs > 0 && notes.slice(0, firstJobs).every((n) => n.part === "look"), "round one (the lists) finishes before round two (the texts) starts");
+  const looks = notes.filter((n) => n.part === "look");
+  assert.equal(looks.at(-1).done, looks.at(-1).total);
+  const jobs = notes.filter((n) => n.part === "jobs");
+  assert.ok(jobs.every((n) => n.total === jobs[0].total), "the total is the same from the first note on");
+  assert.equal(jobs.at(-1).done, jobs.at(-1).total);
+  assert.ok(jobs.length >= 2);
+  for (let i = 1; i < notes.length; i++) assert.ok(notes[i].bytes >= notes[i - 1].bytes, "bytes only grow");
+  for (const part of ["look", "jobs"]) { const d = notes.filter((n) => n.part === part).map((n) => n.done); assert.deepEqual(d, [...d].sort((a, b) => a - b), `${part} never goes back`); }
+  assert.equal(r.bytes, notes.at(-1).bytes, "the answer carries the bytes really fetched");
+  await t.s.close();
+});
+
+test("a read into a side folder leaves the folder in use untouched until swapStaged moves it; a stopped read leaves nothing there", async () => {
+  const t = await setup();
+  await t.run();                                            // the data in use
+  const live = path.join(t.dir, "extra"), side = path.join(t.dir, "extra.next");
+  const before = fs.readFileSync(path.join(live, "jobs.jsonl.gz"));
+  t.s.generatedAt = iso(NOW - 1800e3);                      // the source published again
+  const r = await readExtra({ dir: live, outDir: side, sourcesFile: sourcesFile(t.dir), base: t.s.base, now: NOW });
+  assert.equal(r.status, "ok");
+  assert.ok(fs.existsSync(path.join(side, "jobs.jsonl.gz")) && fs.existsSync(path.join(side, "meta.json")));
+  assert.deepEqual(fs.readFileSync(path.join(live, "jobs.jsonl.gz")), before, "what run.py reads is not touched");
+  assert.equal(JSON.parse(fs.readFileSync(path.join(live, "meta.json"), "utf8")).generated_at, iso(NOW - 3600e3));
+  assert.equal(swapStaged(side, live), true);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(live, "meta.json"), "utf8")).generated_at, iso(NOW - 1800e3));
+  assert.ok(!fs.existsSync(path.join(side, "jobs.jsonl.gz")));
+  assert.equal(swapStaged(side, live), false, "nothing staged: nothing moves");
+  // unchanged data: nothing is written to the side folder
+  const again = await readExtra({ dir: live, outDir: side, sourcesFile: sourcesFile(t.dir), base: t.s.base, now: NOW });
+  assert.equal(again.unchanged, true);
+  assert.ok(!fs.existsSync(path.join(side, "meta.json")));
+  await t.s.close();
+});
+
+test("peekExtra reads only the list file: it says whether there is something to download and writes nothing", async () => {
+  const t = await setup();
+  const dir = path.join(t.dir, "extra");
+  const first = await peekExtra({ dir, sourcesFile: sourcesFile(t.dir), base: t.s.base, now: NOW });
+  assert.deepEqual([first.status, first.need, first.first, first.reason], ["ok", true, true, "new"]);
+  assert.deepEqual(t.s.log.map((l) => l.path), ["/jobs/v1/manifest.json"], "only the list file was asked for");
+  assert.ok(!fs.existsSync(dir) || fs.readdirSync(dir).length === 0, "nothing is written");
+  await t.run();
+  t.s.log.length = 0;
+  const same = await peekExtra({ dir, sourcesFile: sourcesFile(t.dir), base: t.s.base, now: NOW });
+  assert.deepEqual([same.need, same.first, same.reason], [false, false, "same"]);
+  t.s.generatedAt = iso(NOW - 600e3);
+  assert.deepEqual([(await peekExtra({ dir, sourcesFile: sourcesFile(t.dir), base: t.s.base, now: NOW })).need], [true]);
+  t.s.generatedAt = iso(NOW - 10 * DAY);
+  assert.equal((await peekExtra({ dir, sourcesFile: sourcesFile(t.dir), base: t.s.base, now: NOW })).reason, "stale");
+  await t.s.close();
+  const off = await peekExtra({ dir, sourcesFile: sourcesFile(t.dir), base: t.s.base, now: NOW, timeoutMs: 2000 });
+  assert.deepEqual([off.status, off.need], ["offline", false]);
+});
+
+test("as its own process: progress lines go to the side channel and the result line stays the last", async () => {
+  const t = await setup();
+  const out = await new Promise((res) => {
+    const c = spawn(process.execPath, [MAIN], { env: { ...process.env, OJ_EXTRA_DIR: path.join(t.dir, "extra"), OJ_EXTRA_OUT_DIR: path.join(t.dir, "extra.next"), OJ_EXTRA_SOURCES: sourcesFile(t.dir), OJ_EXTRA_BASE: t.s.base, OJ_EXTRA_NOW: String(NOW) } });
+    let o = ""; c.stdout.on("data", (d) => (o += d)); c.on("close", () => res(o));
+  });
+  assert.match(out, /OJ_EXTRA_PROGRESS \{[^}]*"part":"look"/);
+  assert.match(out.trim().split("\n").at(-1), /^OJ_EXTRA_RESULT \{/);
+  await t.s.close();
 });

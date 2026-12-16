@@ -5,21 +5,31 @@ import path from "node:path";
 import { one, q } from "./db";
 import { forgetCompanies } from "./match";
 import { readState, writeState } from "./refresh-state";
-import { extraOutcome, extraRetryPatch, runExtraReader } from "./refresh-core.mjs";
-import type { ExtraPhase, ExtraView, ExtraReaderAnswer, RefreshState } from "./refresh-core.mjs";
+import { extraRetryPatch, runExtraReader } from "./refresh-core.mjs";
+import type { ExtraPhase, ExtraProgress, ExtraView, ExtraReaderAnswer, RefreshState } from "./refresh-core.mjs";
+import type { ExtraProgressNote } from "./extra-read.mjs";
 import { writeOff } from "./extra-read.mjs";
 
 // The optional extra jobs: public job data that Stapply publishes, for the companies whose career pages this program cannot
 // read itself. The switch is the user's: null (never asked) downloads nothing; only the web page changes it
 // (POST /api/refresh/extra), never the AI's door (lib/agent.ts, oj.mjs). The reading is lib/extra-read.mjs, a separate
-// Node process; the rules are in docs/specs/大公司岗位.md.
+// Node process; the rules are in docs/specs/大公司岗位.md and docs/specs/大公司岗位_自动补设计.md. Default: on (never asked
+// counts as on); only the user's "off" is off. Nothing is downloaded until a page tells the program that it showed the pop-up
+// (lib/extra-fill.ts).
 const ROOT = path.resolve(process.cwd(), "..");
-const g = globalThis as unknown as { __extraPhase?: ExtraPhase; __extraChild?: { kill: () => void } | null; __jobsImport?: boolean };
+// __extraJob: the download that is under way (lib/extra-fill.ts); __extraProgress: what it reports; __extraWatchAt: when a page last
+// looked at the progress (the automatic retries wait for a page that is open).
+export type ExtraJob = { id: number; cancelled: boolean; day: string; why: string };
+type G = { __extraPhase?: ExtraPhase; __extraChild?: { kill: () => void } | null; __jobsImport?: boolean;
+  __extraJob?: ExtraJob | null; __extraProgress?: ExtraProgress | null; __extraWatchAt?: number; __extraClaim?: string | null; __extraCounts?: { in_library: number; will_remove: number; will_remove_undecided: number; will_keep: number } };
+export const g = globalThis as unknown as G;
 
 const workDir = () => process.env.OJ_PIPELINE_WORK || path.join(ROOT, "pipeline", ".work");
 export const extraDir = () => path.join(workDir(), "extra");
-const libraryFile = () => path.join(process.env.OJ_PIPELINE_OUT || path.join(ROOT, "pipeline", "out"), "jobs.v1.jsonl.gz");
-const sourcesFile = () => path.join(ROOT, "pipeline", "extra_sources.json");
+/** Where a download is put first; moved to extraDir() when no pipeline run is reading it. */
+export const stagingDir = () => path.join(workDir(), "extra.next");
+export const libraryFile = () => path.join(process.env.OJ_PIPELINE_OUT || path.join(ROOT, "pipeline", "out"), "jobs.v1.jsonl.gz");
+export const sourcesFile = () => process.env.OJ_EXTRA_SOURCES_FILE || path.join(ROOT, "pipeline", "extra_sources.json");   // (the variable is for the tests)
 const READER = () => path.join(process.cwd(), "src", "lib", "extra-read-main.mjs");
 
 
@@ -72,101 +82,107 @@ export async function extraCounts() {
   return { in_library, will_remove: in_library - will_keep, will_remove_undecided: b?.n ?? 0, will_keep };
 }
 
-// "Add them" / "Try now" make a refresh due this very moment and start it within seconds: with nothing else running, only then is
-// "downloading" true; a due time that has waited longer is the next hourly look and the page says nothing of a download. While another
-// update runs, the download waits for it however long that takes, and the page says so ("queued").
-const FRESH_DUE_MS = 30_000;
-
 /** The `extra` of refreshView(): everything the pages need, in the user's time zone. */
 export async function extraView(s: RefreshState, o: { running: boolean; auto: boolean; now: number; swapped: number }): Promise<ExtraView> {
-  const p = await one<{ timezone: string | null; notice: string | null }>(
-    "select timezone, onboarding->>'notice_read_at' as notice from public.profiles where onboarded_at is not null limit 1");
+  const p = await one<{ timezone: string | null }>("select timezone from public.profiles where onboarded_at is not null limit 1");
   const tz = p?.timezone ?? "UTC";
-  const on = s.extraChoice === "on";
-  const derived: ExtraPhase = on && o.auto && s.status !== "no_python" && s.extraProblem == null && s.extraDueAt != null && s.extraDueAt <= o.now
-    ? (o.running ? "queued" : o.now - s.extraDueAt < FRESH_DUE_MS ? "downloading" : null) : null;
-  let canAsk = false;
-  if (s.extraChoice == null && p && p.notice && o.auto && !o.running && s.status === "ok" && s.lastSuccessAt != null && o.swapped === 0) {
-    const sample = await one("select 1 as x from public.cards c join public.jobs j on j.job_key = c.job_key where j.ats = 'sample' and c.decision = 'pending' limit 1");
-    canAsk = !sample;
-  }
+  const choice = s.extraChoice === "off" ? "off" : "on";   // never asked counts as on
+  const job = g.__extraJob && !g.__extraJob.cancelled ? g.__extraJob : null;
+  const progress = job ? g.__extraProgress ?? null : null;
+  // "downloading" only while the reader really runs; waiting, sorting and putting into the library are "merging"
+  const phase: ExtraPhase = !job ? null : progress?.step === "download" ? "downloading" : "merging";
+  const today = dateIn(o.now, tz);
+  const filling = !!job;
   return {
-    choice: s.extraChoice, phase: g.__extraPhase ?? derived, ever_ok: s.extraOkAt != null,
-    first_done_at: s.extraFirstDoneAt, first_added: s.extraFirstAdded, problem: on ? s.extraProblem : null,
+    choice, asked: s.extraChoice != null, phase, ever_ok: s.extraOkAt != null,
+    first_done_at: s.extraFirstDoneAt, first_added: s.extraFirstAdded, problem: choice === "on" ? s.extraProblem : null,
     data_date: dateIn(s.extraDataAt, tz), source_date: dateIn(s.extraSourceAt, tz),
-    companies: companyNames(), can_ask: canAsk,
-    counts: on || s.extraChoice === "off" ? await extraCounts() : { in_library: 0, will_remove: 0, will_remove_undecided: 0, will_keep: 0 },
+    companies: companyNames(), can_ask: false,
+    progress,
+    quiet: s.extraQuiet, skipped_today: s.extraSkipUntil != null && s.extraSkipUntil > o.now,
+    prompted_today: s.extraPromptDay === today, retries_today: s.extraRetryDay === today ? s.extraRetries : 0,
+    pending: s.extraPendingAt != null, added: s.extraAdded, last_bytes: s.extraBytes,
+    // counting the library every two seconds while a download runs would be slow for nothing
+    counts: filling ? g.__extraCounts ?? ZERO : choice === "on" || s.extraChoice === "off" ? (g.__extraCounts = await extraCounts()) : ZERO,
   };
 }
+const ZERO = { in_library: 0, will_remove: 0, will_keep: 0, will_remove_undecided: 0 };
 
-/** Start the reader as its own Node process and wait for its answer. */
-const readOnce = (): Promise<ExtraReaderAnswer> => runExtraReader({
+/** Start the reader as its own Node process and wait for its answer. It writes into stagingDir(), never into the folder run.py reads. */
+export const readOnce = (onProgress?: (n: ExtraProgressNote) => void): Promise<ExtraReaderAnswer> => runExtraReader({
   spawn, execPath: process.execPath, script: READER(), cwd: process.cwd(),
   // measured: these two keep the process about a quarter smaller (the live data is about 150 MB; the rest is memory V8 would hold on to)
   nodeArgs: ["--max-old-space-size=400", "--max-semi-space-size=8"],
-  env: { ...process.env, OJ_EXTRA_DIR: extraDir(), OJ_EXTRA_SOURCES: sourcesFile(), OJ_EXTRA_LIBRARY: libraryFile() },
+  env: { ...process.env, OJ_EXTRA_DIR: extraDir(), OJ_EXTRA_OUT_DIR: stagingDir(), OJ_EXTRA_SOURCES: sourcesFile(), OJ_EXTRA_LIBRARY: libraryFile() },
   onChild: (c) => { g.__extraChild = c; },
+  onProgress: onProgress as ((n: unknown) => void) | undefined,
 });
 
-/** The hooks refreshOnce (refresh-core.mjs) calls around its reading step. */
+/** The hooks refreshOnce (refresh-core.mjs) calls: nothing is downloaded there any more (lib/extra-fill.ts does that). */
 export function extraHooks() {
   return {
-    enabled: async () => (await readState()).extraChoice === "on",
-    phase: async (p: ExtraPhase) => { g.__extraPhase = p; },
-    read: async (): Promise<ExtraReaderAnswer> => {
-      const t0 = Date.now();
-      const a = await readOnce();
-      console.log(`[open-jobhunt] extra jobs: ${a.status}${a.code ? ` (${a.code})` : ""}, ${a.jobs ?? 0} jobs, ${Math.round((a.bytes ?? 0) / 1e6)} MB in ${a.requests ?? 0} requests, ${Math.round((Date.now() - t0) / 1000)} s, peak memory ${a.maxRssMb ?? "?"} MB`);
-      return a;
-    },
-    discard: async () => { try { writeOff(extraDir()); } catch { /* nothing to remove */ } },
-    noted: async (a: ExtraReaderAnswer) => {
-      const st = await readState();
-      // switched off while the answer was coming: leave the state alone
-      if (st.extraChoice !== "on") return;
-      await writeState(extraOutcome(a, st, Date.now()));
-    },
     retry: async () => {
       const st = await readState();
+      if (st.extraPendingAt == null) return;   // nothing waits for the library: nothing to plan
       const patch = extraRetryPatch(st, Date.now());
       if (patch) await writeState(patch);
     },
-    imported: async (a: ExtraReaderAnswer) => {
+    /** After an import that worked: data that was waiting for the library is now in it. */
+    imported: async (n: { extra_new?: number }) => {
       const st = await readState();
-      if (st.extraChoice !== "on" || a.status !== "ok") return;
-      const patch: Partial<RefreshState> = { extraOkAt: Date.now() };
+      if (st.extraChoice === "off" || st.extraPendingAt == null) return;
+      // "not today" while the import ran: the jobs from outside were left out, the data still waits
+      if (st.extraSkipUntil != null && st.extraSkipUntil > Date.now()) return;
+      const patch: Partial<RefreshState> = { extraOkAt: Date.now(), extraDataAt: st.extraPendingAt, extraPendingAt: null, extraAdded: n.extra_new ?? 0 };
       // "first time done" and the number added are for a read that took every company; one with a source missing says so instead
-      const whole = !a.failed?.length;
+      const whole = st.extraProblem == null;
       if (whole) patch.extraFails = 0;
       if (whole && st.extraFirstDoneAt == null) {
-        const n = await one<{ n: number }>("select count(*)::int as n from public.jobs where source = 'stapply' and status = 'open'");
+        const c = await one<{ n: number }>("select count(*)::int as n from public.jobs where source = 'stapply' and status = 'open'");
         // jobs the library kept from an earlier time on do not count as added
-        Object.assign(patch, { extraFirstDoneAt: Date.now(), extraFirstAdded: Math.max(0, (n?.n ?? 0) - (st.extraBase ?? 0)) });
+        Object.assign(patch, { extraFirstDoneAt: Date.now(), extraFirstAdded: Math.max(0, (c?.n ?? 0) - (st.extraBase ?? 0)) });
       }
       await writeState(patch);
+      forgetCompanies();
     },
   };
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Switch on: the choice is saved and a refresh is due now (the caller starts it). Already on: nothing changes. */
+/** The end of the user's day (a moment on the next day) for "not today". */
+export function endOfDay(now: number, tz: string | null | undefined): number {
+  const today = dateIn(now, tz);
+  let t = now;
+  for (let i = 0; i < 100 && dateIn(t, tz) === today; i++) t += 15 * 60_000;
+  // step back to the first quarter hour of the new day, then to the minute
+  t -= 15 * 60_000;
+  while (dateIn(t, tz) === today) t += 60_000;
+  return t;
+}
+export async function userTz(): Promise<string> {
+  const p = await one<{ timezone: string | null }>("select timezone from public.profiles where onboarded_at is not null limit 1");
+  return p?.timezone ?? "UTC";
+}
+
+/** Switch on from the profile page: the choice is saved (a "not today" and "don't ask" are cleared); the caller starts the download. */
 export async function turnOn() {
   const st = await readState();
-  if (st.extraChoice === "on") return;
+  if (st.extraChoice === "on" && st.extraSkipUntil == null) return;
   const held = await one<{ n: number }>("select count(*)::int as n from public.jobs where source = 'stapply' and status = 'open'");
+  if (st.extraChoice === "on") { await writeState({ extraSkipUntil: null }); return; }
   await writeState({
     extraBase: held?.n ?? 0,
-    extraChoice: "on", extraProblem: null, extraFails: 0, extraDueAt: Date.now(), extraDataAt: null, extraOkAt: null,
-    extraFirstDoneAt: null, extraFirstAdded: null,
+    extraChoice: "on", extraProblem: null, extraFails: 0, extraDueAt: null, extraDataAt: null, extraOkAt: null, extraSkipUntil: null,
+    extraFirstDoneAt: null, extraFirstAdded: null, extraPendingAt: null,
   });
 }
 
 /** "Try now": a refresh with the extra jobs is due now, whatever happened before. */
 export async function retryNow() {
   const st = await readState();
-  if (st.extraChoice !== "on") return false;
-  await writeState({ extraDueAt: Date.now(), extraFails: 0 });
+  if (st.extraChoice === "off") return false;
+  await writeState({ extraDueAt: null, extraFails: 0 });
   return true;
 }
 
@@ -178,15 +194,16 @@ export async function retryNow() {
 export async function turnOff() {
   await writeState({
     extraChoice: "off", extraProblem: null, extraFails: 0, extraDueAt: null, extraDataAt: null, extraOkAt: null,
-    extraFirstDoneAt: null, extraFirstAdded: null,
+    extraFirstDoneAt: null, extraFirstAdded: null, extraPendingAt: null, extraSkipUntil: null, extraQuiet: false,
   });
+  if (g.__extraJob) g.__extraJob.cancelled = true;
   // the reader this program started: stopped, and waited for, so it cannot write the files again
   const child = g.__extraChild;
   if (child) {
     child.kill();
     for (let i = 0; i < 50 && g.__extraChild; i++) await sleep(100);
   }
-  try { writeOff(extraDir()); } catch (e) { console.error("[open-jobhunt] could not write the extra jobs switch file", e); }
+  try { writeOff(extraDir()); fs.rmSync(stagingDir(), { recursive: true, force: true }); } catch (e) { console.error("[open-jobhunt] could not write the extra jobs switch file", e); }
   // an import under way was told by the saved choice; wait until it has finished before removing what it wrote
   for (let i = 0; i < 1200 && g.__jobsImport; i++) await sleep(100);
   // the cards nobody answered go first (a card whose job is deleted would be left pointing at nothing), then the jobs

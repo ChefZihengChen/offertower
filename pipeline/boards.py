@@ -410,10 +410,16 @@ def read_one(b, fresh_hours=20, now=None):
     return (cached, "failed_cached") if cached else (None, "failed")
 
 
-def read_all(boards, workers=12, fresh_hours=20, log=print):
-    """Read every board. -> ({board_id: entry}, {board_id: how})."""
+LAST_ONE_BY_ONE = 20      # when this few boards are left, progress is told after each one
+
+
+def read_all(boards, workers=12, fresh_hours=20, log=print, progress=None):
+    """Read every board. -> ({board_id: entry}, {board_id: how}). progress(done, total), when given, is called at 0, at
+    every 100 boards, after each of the last few, and at the end; done never goes down."""
     out, how, t0 = {}, {}, time.time()
     blocked.clear()
+    if progress:
+        progress(0, len(boards))
     with cf.ThreadPoolExecutor(workers) as ex:
         # Workday boards go last: a thread waiting for one of the WORKDAY_AT_ONCE places must not hold up the quick boards
         ordered = sorted(boards, key=lambda b: b["ats"] == "workday")
@@ -424,6 +430,8 @@ def read_all(boards, workers=12, fresh_hours=20, log=print):
             how[board_id(b)] = h
             if entry is not None:
                 out[board_id(b)] = entry
+            if progress and (i % 100 == 0 or i == len(boards) or len(boards) - i < LAST_ONE_BY_ONE):
+                progress(i, len(boards))
             if i % 100 == 0 or i == len(boards):
                 log(f"  boards {i}/{len(boards)}  ({time.time() - t0:.0f}s)", flush=True)
     return out, how

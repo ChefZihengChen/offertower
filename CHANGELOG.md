@@ -47,11 +47,14 @@ writing and the app checking every line against your facts.
   `pipeline/`（只用 Python 标准库）在你电脑上读几千家公司在 Greenhouse、Ashby、Lever 的公开招聘页，留下对在美留学生
   和应届生有用的岗位，标出担保信号；`node oj.mjs jobs import` 导入；`oj-refresh` 技能把两步一起跑。JD 用规则读，
   不调用任何 AI 服务。
-- Big-company jobs (optional, off by default): companies the pipeline cannot read itself, such as NVIDIA, Amazon and
-  Google, can be added from the public job data Stapply publishes. The app asks once; the profile page turns it on or off.
-  Each job shows its source and the date of the data. LinkedIn links are no longer requested: the app asks for the posting.
-  大公司岗位（可选，默认关闭）：抓取程序自己读不到的公司，比如 NVIDIA、Amazon、Google，可以用 Stapply 公开的岗位数据补上。
-  网页问一次，档案页随时开关；每个岗位写明来源和数据日期。LinkedIn 链接不再去读，直接请你贴 JD。
+- Big-company jobs (on by default): companies the pipeline cannot read itself, such as NVIDIA, Amazon and Google, are added
+  from the public job data Stapply publishes. The first time you open Today each day, and only if there is something new to
+  download, the app says so and then downloads (about 200 MB the first time, about 100 MB after); nothing is downloaded before
+  that, and "not today" or "never again" stops it. The profile page turns it on or off. Each job shows its source and the date
+  of the data. LinkedIn links are no longer requested: the app asks for the posting.
+  大公司岗位（默认开启）：抓取程序自己读不到的公司，比如 NVIDIA、Amazon、Google，用 Stapply 公开的岗位数据补上。每天第一次打开
+  今天页、且有新数据可下时，网页先说明再下载（第一次约 200 MB，之后约 100 MB）；说明出现之前不会下载，"今天先不要"和"以后都不要"
+  随时可停。档案页随时开关；每个岗位写明来源和数据日期。LinkedIn 链接不再去读，直接请你贴 JD。
 - Search: typing a company's name (Meta, Google, Bank of America, or a short name such as "meta") puts that company's jobs
   first; a common word such as "data" or "health" is searched as before.
   搜索：输入公司名（Meta、Google、Bank of America，或 "meta" 这样的常用简称）时，这家公司的岗位排在最前；"data"、"health" 这类普通词的搜索次序不变。

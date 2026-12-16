@@ -4,7 +4,8 @@ import path from "node:path";
 import { one } from "./db";
 import { jobsImport } from "./jobs-import";
 import { readState, writeState } from "./refresh-state";
-import { extraHooks, extraView, retryNow, turnOff, turnOn } from "./extra";
+import { extraHooks, extraView, g as gx, retryNow, turnOff, turnOn } from "./extra";
+import { autoRetry, continueFill, setQuiet, shown, skipToday, startNow, visit, type VisitAnswer } from "./extra-fill";
 import {
   CHECK_EVERY_MS, refreshNote, refreshOnce, shouldRefresh, swappedCount,
   type ExtraView, type RefreshNote,
@@ -28,6 +29,8 @@ export async function refreshView(): Promise<{ running: boolean; auto: boolean; 
   const now = Date.now();
   const auto = process.env.OJ_AUTO_REFRESH !== "0";
   const swapped = swappedCount(s, now);
+  gx.__extraWatchAt = now;   // a page is looking: a download that stopped may start again by itself (at most twice a day)
+  void autoRetry().catch(() => {});
   return { running, auto, lastSuccessAt: s.lastSuccessAt, status: s.status, now, code: s.errorCode, swapped,
     note: refreshNote({ running, lastSuccessAt: s.lastSuccessAt, status: s.status, code: s.errorCode }, now),
     extra: await extraView(s, { running, auto, now, swapped }) };
@@ -43,11 +46,10 @@ async function check(soon = false) {
     g.__refreshChecked = true;
     const s = await readState();
     const onboarded = !!(await one("select 1 as x from public.profiles where onboarded_at is not null limit 1"));
-    // the extra jobs were just switched on, or their retry is due: a refresh now, whatever the 20 hours say
-    const extraDue = s.extraChoice === "on" && s.extraDueAt != null && s.extraDueAt <= Date.now();
+    // (the big-company download is not started here any more: only a page that is open starts it, lib/extra-fill.ts)
     const d = shouldRefresh({
       now: Date.now(), onboarded, lastSuccessAt: s.lastSuccessAt, running: false, env: process.env,
-      status: s.status, lastStartedAt: s.lastStartedAt, firstCheck, force: extraDue,
+      status: s.status, lastStartedAt: s.lastStartedAt, firstCheck,
     });
     if (!d.go) return;
     g.__refreshRunning = true;
@@ -58,7 +60,7 @@ async function check(soon = false) {
       importJobs: async () => {
         const out = await jobsImport({});
         if (!out.body.ok) throw Object.assign(new Error(String(out.body.message ?? "import failed")), { code: String(out.body.code ?? "failed") });
-        return { imported: Number(out.body.imported ?? 0), closed: Number(out.body.closed ?? 0) };
+        return { imported: Number(out.body.imported ?? 0), closed: Number(out.body.closed ?? 0), extra_new: Number(out.body.extra_new ?? 0) };
       },
     });
     ended = r.status;
@@ -92,13 +94,45 @@ export function startAutoRefresh() {
   g.__refreshTimer.unref();
 }
 
-/** POST /api/refresh/extra (the web page only): { choice: "on" | "off" } or { retry: true }. Starts the refresh that goes with it. */
-export async function extraAction(body: { choice?: unknown; retry?: unknown }): Promise<{ ok: boolean; removed?: number; kept?: number; extra: ExtraView; error?: string }> {
+export type ExtraActionBody = { visit?: unknown; shown?: unknown; skipToday?: unknown; continue?: unknown; quiet?: unknown; choice?: unknown; retry?: unknown };
+export type ExtraActionAnswer = { ok: boolean; removed?: number; kept?: number; extra: ExtraView; error?: string; visit?: VisitAnswer; started?: boolean; reason?: string };
+
+/**
+ * POST /api/refresh/extra (the web page only). One of:
+ *   { visit: true }       Today was opened: is there something to download? -> { visit: { show: "modal" | "bar" | "none", why, offer } }
+ *   { shown: true }       the pop-up is on the screen: the download starts (only the first tab of the day) -> { started, reason? }
+ *   { skipToday: true }   "not today": stop, until the end of the user's day
+ *   { continue: true }    "continue" after not today -> { started }
+ *   { quiet: true|false } "no pop-up each day" on / off
+ *   { choice: "on" }      the profile page switch: starts at once, no pop-up;  { choice: "off" }: never again, the jobs go
+ *   { retry: true }       "try now"
+ */
+export async function extraAction(body: ExtraActionBody): Promise<ExtraActionAnswer> {
   const view = async () => (await refreshView()).extra;
+  if (body.visit === true) {
+    const v = await visit();
+    return { ok: true, visit: v, extra: await view() };
+  }
+  if (body.shown === true) {
+    const r = await shown();
+    return { ok: r.ok, started: r.started, ...(r.reason ? { reason: r.reason } : {}), extra: await view() };
+  }
+  if (body.skipToday === true) {
+    await skipToday();
+    return { ok: true, extra: await view() };
+  }
+  if (body.continue === true) {
+    const r = await continueFill();
+    return { ok: true, started: r.started, extra: await view() };
+  }
+  if (typeof body.quiet === "boolean") {
+    await setQuiet(body.quiet);
+    return { ok: true, extra: await view() };
+  }
   if (body.choice === "on") {
     await turnOn();
-    checkSoon();
-    return { ok: true, extra: await view() };
+    const started = await startNow("profile");
+    return { ok: true, started, extra: await view() };
   }
   if (body.choice === "off") {
     const r = await turnOff();
@@ -106,8 +140,8 @@ export async function extraAction(body: { choice?: unknown; retry?: unknown }): 
   }
   if (body.retry === true) {
     const ok = await retryNow();
-    if (ok) checkSoon();
-    return { ok, extra: await view(), ...(ok ? {} : { error: "not_on" }) };
+    const started = ok ? await startNow("retry") : false;
+    return { ok, started, extra: await view(), ...(ok ? {} : { error: "not_on" }) };
   }
   return { ok: false, extra: await view(), error: "bad_request" };
 }

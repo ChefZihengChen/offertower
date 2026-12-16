@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { extraAction } from "@/lib/refresh";
 import { isOwnPage } from "@/lib/same-origin";
 
-// The switch for the extra jobs (public data from Stapply): { choice: "on" | "off" } or { retry: true }. Only this program's own
+// The switch for the extra jobs (public data from Stapply): the actions of extraAction (lib/refresh.ts). Only this program's own
 // pages may call it: the request must carry an Origin that is this very host (a page in the browser always does; the
 // proxy in src/proxy.ts already refuses other sites). It is not part of the AI's door (/api/agent, oj.mjs).
 export const dynamic = "force-dynamic";

@@ -55,16 +55,27 @@ test("the columns exist, hold what the import gives them, and an older database 
   assert.equal((await rows("select extra_choice, extra_fails from refresh_state where id = 1")).length, 0);
 });
 
-test("the import skips rows from outside data unless the switch is on; with it on they keep source and source_date; bad values become null", async () => {
+test("the import skips rows from outside data only when the switch is off or the user said not today; never asked counts as on; they keep source and source_date; bad values become null", async () => {
   const list = [own(1), sj(1), sj(2, { source_date: "not a date" }), sj(3, { source: "other" })];
   gz(path.join(dir, "jobs.v1.jsonl.gz"), list);
-  for (const c of [null, "off"]) {
-    if (c) await choice(c);
+  const skip = (v) => rows("insert into refresh_state (id, extra_skip_until) values (1, $1) on conflict (id) do update set extra_skip_until = $1", [v]);
+  for (const c of ["off", "skip"]) {
+    if (c === "off") await choice("off");
+    else { await choice("on"); await skip(new Date(Date.now() + 3600_000).toISOString()); }
     const r = await importJobs(db, { jobs: path.join(dir, "jobs.v1.jsonl.gz"), employers: null });
     assert.equal(r.imported, 2, `choice ${c}: own job and the row with an unknown source (counts as ours: no source)`);
+    assert.equal(r.extra_new, 0);
     assert.equal((await rows("select count(*)::int as n from jobs where source = 'stapply'"))[0].n, 0);
     await rows("delete from jobs where job_key like 'workday:%' or job_key like 'greenhouse:%'");
   }
+  // "not today" that has ended no longer holds anything back; never asked (null) is on
+  await skip(new Date(Date.now() - 1000).toISOString());
+  await rows("update refresh_state set extra_choice = null");
+  const never = await importJobs(db, { jobs: path.join(dir, "jobs.v1.jsonl.gz"), employers: null });
+  assert.equal(never.imported, 4, "never asked: the outside rows come in");
+  assert.equal(never.extra_new, 2, "the two stapply rows are the ones this import added");
+  await rows("delete from jobs where job_key like 'workday:%' or job_key like 'greenhouse:%'");
+  await skip(null);
   await choice("on");
   const r = await importJobs(db, { jobs: path.join(dir, "jobs.v1.jsonl.gz"), employers: null });
   assert.equal(r.imported, 4);
@@ -156,71 +167,70 @@ test("switching off while a refresh is importing waits for it, and while the rea
   assert.deepEqual((await rows("select extra_choice from refresh_state"))[0], { extra_choice: "off" });
 });
 
-test("what the pages are told: choice, phase, problems, dates in the user's time zone, the companies, and when to ask", async () => {
+test("what the pages are told: choice (never asked is on), phase only while a download really runs, problems, dates in the user's time zone, the companies, today's flags", async () => {
   await world();
   const view = async (o = {}) => X.extraView(await S.readState(), { running: false, auto: true, now: Date.now(), swapped: 0, ...o });
-  await rows("update cards set decision = 'want' where decision = 'pending'");     // no unanswered sample card is around
-  // never asked
   await rows("delete from refresh_state");
   let v = await view();
-  assert.deepEqual([v.choice, v.phase, v.ever_ok, v.problem, v.data_date], [null, null, false, null, null]);
-  assert.equal(v.can_ask, false, "no good refresh yet: nothing to ask about");
-  await S.writeState({ status: "ok", lastSuccessAt: Date.now() });
-  assert.equal((await view()).can_ask, true);
-  assert.equal((await view({ running: true })).can_ask, false);
-  assert.equal((await view({ auto: false })).can_ask, false);
-  assert.equal((await view({ swapped: 3 })).can_ask, false, "the green 'real jobs are ready' line has the floor for 30 minutes");
-  await rows("insert into jobs (job_key, group_key, company, title, url, ats, first_seen, jd_text) values ('sample:1', 'sample|1', 'Fiction', 'T', 'https://x.example/s', 'sample', '2026-12-15', 'x')");
-  await rows("insert into cards (user_id, job_key, source, decision) values ($1, 'sample:1', 'feed', 'pending')", [UID]);
-  assert.equal((await view()).can_ask, false, "a sample card is still among today's");
-  await pg.exec("delete from cards where job_key = 'sample:1'; delete from jobs where job_key = 'sample:1'");
-  await rows("update profiles set onboarding = '{}'");
-  assert.equal((await view()).can_ask, false, "the first-use notice has not been read");
-  await rows("update profiles set onboarding = '{\"notice_read_at\": \"2026-12-01T00:00:00Z\"}'");
-  // switched on: due now and no problem: queued; dates are the user's
+  assert.deepEqual([v.choice, v.asked, v.phase, v.ever_ok, v.problem, v.data_date, v.progress, v.can_ask], ["on", false, null, false, null, null, null, false]);
+  // a due time on its own says nothing about a download any more
   const ev = Date.UTC(2026, 11, 15, 3, 0);                          // 03:00 UTC is the evening of the 14th in Los Angeles
   await S.writeState({ extraChoice: "on", extraDueAt: Date.now() - 1000, extraDataAt: ev, extraSourceAt: ev + 3600_000 });
   v = await view();
-  assert.deepEqual([v.choice, v.phase, v.data_date, v.source_date, v.can_ask], ["on", "downloading", "2026-12-14", "2026-12-14", false], "due and nothing else running: the download is what happens");
-  assert.equal((await view({ running: true })).phase, "queued", "an update is running: the download waits for it");
-  await S.writeState({ extraDueAt: Date.now() - 10 * 60_000 });
-  assert.equal((await view()).phase, null, "due for ten minutes and nothing started: it waits for the next hourly look, no word of a download");
-  assert.equal((await view({ running: true })).phase, "queued", "another update running: it waits for it however long that takes");
-  await S.writeState({ extraDueAt: Date.now() - 1000 });
+  assert.deepEqual([v.choice, v.asked, v.phase, v.data_date, v.source_date], ["on", true, null, "2026-12-14", "2026-12-14"]);
+  assert.equal((await view({ running: true })).phase, null, "another update running says nothing of a big-company download");
   assert.ok(v.companies.length > 10 && v.companies.every((c) => typeof c === "string"));
   assert.equal(new Set(v.companies).size, v.companies.length);
   assert.equal(v.counts.in_library, 8);
+  // a download that really runs, step by step
+  globalThis.__extraJob = { id: 1, cancelled: false, day: "", why: "t" };
+  globalThis.__extraProgress = { step: "download", part: "jobs", done: 5, total: 10, unit: "jobs", bytes: 1234, movedAt: 7 };
+  v = await view();
+  assert.deepEqual([v.phase, v.progress.step, v.progress.done, v.progress.total, v.progress.bytes], ["downloading", "download", 5, 10, 1234]);
+  globalThis.__extraProgress = { step: "sort", part: "filter", done: 500, total: 47000, unit: "jobs", bytes: 0, movedAt: 8 };
+  assert.equal((await view()).phase, "merging");
+  globalThis.__extraJob = null; globalThis.__extraProgress = null;
+  assert.equal((await view()).progress, null);
+  // problems, today's flags, what is waiting
   await S.writeState({ extraProblem: "failed", extraOkAt: Date.now() });
   v = await view();
-  assert.deepEqual([v.problem, v.phase, v.ever_ok], ["failed", null, true], "a failed read is not 'queued' again until the hourly look picks it up");
+  assert.deepEqual([v.problem, v.phase, v.ever_ok], ["failed", null, true]);
+  await S.writeState({ extraQuiet: true, extraSkipUntil: Date.now() + 3600_000, extraPendingAt: ev, extraAdded: 12, extraBytes: 99e6, extraPromptDay: X.dateIn(Date.now(), "UTC"), extraRetryDay: X.dateIn(Date.now(), "UTC"), extraRetries: 2 });
+  v = await view();
+  assert.deepEqual([v.quiet, v.skipped_today, v.prompted_today, v.retries_today, v.pending, v.added, v.last_bytes], [true, true, true, 2, true, 12, 99e6]);
+  await S.writeState({ extraRetryDay: "2020-01-01" });
+  assert.equal((await view()).retries_today, 0, "retries are counted per day");
   globalThis.__extraPhase = "downloading";
-  assert.equal((await view()).phase, "downloading");
   globalThis.__extraPhase = null;
   assert.equal(X.dateIn(Date.UTC(2026, 11, 15, 3), "Not/AZone"), "2026-12-15", "an unknown time zone falls back to UTC");
+  // end of the user's day: a moment on the next local day
+  const t = Date.UTC(2026, 11, 15, 3, 30);                           // 19:30 on the 14th in Los Angeles
+  const end = X.endOfDay(t, "America/Los_Angeles");
+  assert.equal(X.dateIn(end, "America/Los_Angeles"), "2026-12-15");
+  assert.equal(X.dateIn(end - 60_000, "America/Los_Angeles"), "2026-12-14");
   await S.writeState({ extraChoice: "off" });
   assert.equal((await view()).problem, null);
+  assert.equal((await view()).choice, "off");
 });
 
-test("turning on and retrying set what the refresh looks at; turning on again changes nothing", async () => {
+test("turning on, retrying and the hooks: nothing starts a download from the refresh; turning on again changes nothing", async () => {
   await rows("delete from refresh_state");
   await X.turnOn();
   let s = await S.readState();
   assert.equal(s.extraChoice, "on");
-  assert.ok(s.extraDueAt != null && s.extraDueAt <= Date.now(), "a refresh is due at once, whatever the 20 hours");
+  assert.equal(s.extraDueAt, null, "a due time is no longer what starts a download");
   assert.equal(s.extraOkAt, null);
-  await S.writeState({ extraDueAt: null, extraOkAt: 5, extraFails: 4, extraProblem: "failed" });
+  await S.writeState({ extraDueAt: null, extraOkAt: 5, extraFails: 4, extraProblem: "failed", extraSkipUntil: Date.now() + 1000 });
   await X.turnOn();
   s = await S.readState();
-  assert.deepEqual([s.extraDueAt, s.extraOkAt], [null, 5], "already on: left alone");
+  assert.deepEqual([s.extraOkAt, s.extraSkipUntil], [5, null], "already on: left alone, but a 'not today' is lifted");
   assert.equal(await X.retryNow(), true);
   s = await S.readState();
-  assert.deepEqual([s.extraFails, s.extraDueAt != null], [0, true]);
+  assert.deepEqual([s.extraFails, s.extraDueAt], [0, null]);
   await S.writeState({ extraChoice: "off" });
   assert.equal(await X.retryNow(), false);
   const hooks = X.extraHooks();
-  assert.equal(await hooks.enabled(), false, "off: the reader is not started");
-  await rows("delete from refresh_state");
-  assert.equal(await hooks.enabled(), false, "never asked: the reader is not started");
+  assert.deepEqual(Object.keys(hooks).sort(), ["imported", "retry"], "no read hook: the refresh cannot download");
 });
 
 test("jobs without a posting date do not look new: they sort after every dated job, in search and in the daily picks", async () => {
@@ -329,21 +339,37 @@ test("'done' and 'N added' come only from a full read; jobs kept from an earlier
   gz(path.join(dir, "jobs.v1.jsonl.gz"), [1, 2, 3, 4, 5, 6, 7, 8].map((n) => sj(n)));
   await importJobs(db, { jobs: path.join(dir, "jobs.v1.jsonl.gz"), employers: null });
   const h = X.extraHooks();
-  // a read where a source failed: the jobs are in (ever ok), but this is not "done"
-  await h.imported({ status: "ok", failed: ["workday"] }, {});
+  const D = Date.UTC(2026, 11, 15, 9);
+  // an import with nothing waiting for the library changes nothing
+  await h.imported({ extra_new: 5 });
+  assert.equal((await S.readState()).extraOkAt, null);
+  // "not today" while the import ran: the outside rows were left out, the data keeps waiting
+  await S.writeState({ extraPendingAt: D, extraSkipUntil: Date.now() + 3600_000 });
+  await h.imported({ extra_new: 0 });
+  assert.deepEqual([(await S.readState()).extraOkAt, (await S.readState()).extraPendingAt], [null, D]);
+  await S.writeState({ extraSkipUntil: null });
+  // a read where a source failed: the jobs are in (ever ok), the date is the data's, but this is not "done"
+  await S.writeState({ extraProblem: "partial" });
+  await h.imported({ extra_new: 5 });
   let s = await S.readState();
   assert.ok(s.extraOkAt != null);
-  assert.deepEqual([s.extraFirstDoneAt, s.extraFirstAdded], [null, null]);
+  assert.deepEqual([s.extraFirstDoneAt, s.extraFirstAdded, s.extraDataAt, s.extraPendingAt, s.extraAdded], [null, null, D, null, 5]);
   // the next read took everything: done, and 5 added (8 in the library, 3 of them were there before)
-  await h.imported({ status: "ok", failed: [] }, {});
+  await S.writeState({ extraProblem: null, extraPendingAt: D + 86400_000 });
+  await h.imported({ extra_new: 5 });
   s = await S.readState();
+  assert.equal(s.extraDataAt, D + 86400_000, "the data date moves only when the jobs are in the library");
   assert.ok(s.extraFirstDoneAt != null);
   assert.equal(s.extraFirstAdded, 5);
   // the page line: first time partial -> S12, later S13
   const ev = await X.extraView({ ...s, extraFirstDoneAt: null, extraFirstAdded: null, extraProblem: "partial" }, { running: false, auto: true, now: Date.now(), swapped: 0 });
   assert.deepEqual([ev.problem, ev.ever_ok, ev.first_done_at], ["partial", true, null]);
   // a good read followed by refreshes that fail: the wait grows (next look, 1 h, 2 h ...) and a good import clears it
-  await S.writeState({ extraDueAt: null, extraFails: 0, extraProblem: null });
+  await S.writeState({ extraDueAt: null, extraFails: 0, extraProblem: null, extraPendingAt: D });
+  await S.writeState({ extraPendingAt: null });
+  await h.retry();
+  assert.equal((await S.readState()).extraDueAt, null, "nothing waits for the library: no retry is planned");
+  await S.writeState({ extraPendingAt: D });
   const waits = [];
   for (let i = 0; i < 4; i++) {
     await h.retry();
@@ -355,7 +381,8 @@ test("'done' and 'N added' come only from a full read; jobs kept from an earlier
   await S.writeState({ extraDueAt: Date.now() + 5 * 3600e3 });
   await h.retry();
   assert.equal(Math.round(((await S.readState()).extraDueAt - Date.now()) / 3600e3), 5, "a partial failure's wait is not overwritten");
-  await h.imported({ status: "ok", failed: [] }, {});
+  await S.writeState({ extraPendingAt: D });
+  await h.imported({ extra_new: 0 });
   assert.equal((await S.readState()).extraFails, 0);
 });
 

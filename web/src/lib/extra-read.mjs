@@ -337,7 +337,7 @@ export function mergeRanges(rows, gap = GAP) {
  * into `sink(line)` as they are found. prev: Map(board:id -> previous line); a job in it keeps its text, location and
  * is never fetched again, and is kept even when older than newWithinDays.
  */
-async function readSource({ net, src, source, info, prev, lib = new Set(), today, sink, setAge, log, wholeBelow }) {
+async function scanSource({ net, src, source, info, prev, lib = new Set(), today, sink, setAge, log, wholeBelow }) {
   const fileUrl = info.parquet;
   const size = info.parquet_size_bytes;
   const file = net.buffer(fileUrl, size, wholeBelow);
@@ -386,8 +386,10 @@ async function readSource({ net, src, source, info, prev, lib = new Set(), today
   for (const b of Object.keys(boards)) if (staleRows[b] === boards[b]) delete boards[b];
   for (const l of held) if (boards[l.board]) sink(l);
   log(`${source}: first look done, ${picks.length} texts to fetch, ${Math.round(net.stats.bytes / 1e6)} MB so far`);
-  // the text of the new ones, a range of rows at a time
   picks.sort((a, b) => a.row - b.row);
+  // Round two, called after every source has been looked at: the text of the new ones, a range of rows at a time.
+  // onPicks(n) says how many of the texts to fetch have been dealt with.
+  const fetchTexts = async (onPicks = () => {}) => {
   let got = 0;
   for (const [from, to] of mergeRanges(picks.map((p) => p.row))) {
     let k = picks.findIndex((p) => p.row >= from);
@@ -402,9 +404,12 @@ async function readSource({ net, src, source, info, prev, lib = new Set(), today
         sink({ ...p.line, location: cut(r.location, MAX_LOCATION), text: plainText(r.description) });
         got++;
       }
+      onPicks(k);
     }
   }
-  return { boards, fetched: got, badUrls };
+  return got;
+  };
+  return { boards, badUrls, picks: picks.length, fetchTexts };
 }
 
 // ---------------------------------------------------------------- the whole read
@@ -424,7 +429,10 @@ const writeAtomic = (file, data) => {
  *   failed   anything else (bad manifest, columns changed, timeout ...)
  */
 export async function readExtra(opts) {
+  // dir: where the data in use is (pipeline/.work/extra; what the last read left is read from here). outDir: where this read puts
+  // its answer; by default the same place, but the web app gives a folder beside it and moves the files over when no run.py is running.
   const { dir, sourcesFile, base = EXTRA_BASE, fetchFn, now = Date.now(), timeoutMs = READ_TIMEOUT_MS, log = () => {}, wholeBelow = WHOLE_BELOW } = opts;   // opts.libraryFile: pipeline/out/jobs.v1.jsonl.gz
+  const outDir = opts.outDir ?? dir;
   const signal = AbortSignal.timeout(timeoutMs);
   const net = makeNet({ base, fetchFn, signal });
   const result = (o) => ({ dataDate: null, jobs: 0, boards: {}, failed: [], ...o, sourceAt, bytes: net.stats.bytes, requests: net.stats.requests });
@@ -432,7 +440,8 @@ export async function readExtra(opts) {
   let sourceAt = null;      // the manifest's generated_at, once it has been read
   try {
     fs.mkdirSync(dir, { recursive: true });
-    for (const f of fs.readdirSync(dir)) if (/\.tmp$/.test(f)) fs.rmSync(path.join(dir, f), { force: true });   // left by a read that was killed
+    fs.mkdirSync(outDir, { recursive: true });
+    for (const d of new Set([dir, outDir])) for (const f of fs.readdirSync(d)) if (/\.tmp$/.test(f)) fs.rmSync(path.join(d, f), { force: true });   // left by a read that was killed
     const src = loadSources(sourcesFile);
     const configured = SOURCES.filter((s) => [...src.bySite.values(), ...src.byHost.values()].some((c) => c.source === s));
     const wanted = SOURCES.filter((s) => [...src.bySite.values(), ...src.byHost.values()].some((c) => c.source === s) && (!opts.onlySources || opts.onlySources.includes(s)));
@@ -506,43 +515,70 @@ export async function readExtra(opts) {
     const stalePassed = [];
     const errors = [];
     let jobs = 0, badUrls = 0;
-    for (const s of configured) {
-      const tmp = path.join(dir, `jobs.${s}.${process.pid}.tmp`);
+    const emit = (o) => opts.onProgress?.({ bytes: net.stats.bytes, ...o });
+    const recs = [];
+    const open = (s) => {
+      const tmp = path.join(outDir, `jobs.${s}.${process.pid}.tmp`);
       temps.push(tmp);
       const gz = zlib.createGzip({ level: 6 });
       const out = fs.createWriteStream(tmp);
-      const done = pipe(gz, out);
-      let n = 0;
-      const sink = (line) => { n++; gz.write(JSON.stringify(line) + "\n"); };
+      const rec = { s, tmp, gz, out, done: pipe(gz, out), n: 0, scan: null, failed: false };
+      rec.sink = (line) => { rec.n++; gz.write(JSON.stringify(line) + "\n"); };
+      return rec;
+    };
+    const fail = async (rec, e) => {
+      const { s, tmp, gz, out } = rec;
+      rec.failed = true;
+      gz.destroy();
+      out.destroy();
+      rec.done.catch(() => {});
+      fs.rmSync(tmp, { force: true });
+      temps = temps.filter((t) => t !== tmp);
+      if (signal.aborted) throw new ExtraError("timeout", "the read took too long");
+      if (e instanceof ExtraError && (e.code === "columns" || e.code === "bad_host")) throw e;
+      failed.push(s);
+      errors.push(e);
+      // a source that failed keeps its old rows as they were (none of its companies is in boards, so nothing of it is closed)
+      const g2 = zlib.createGzip({ level: 6 }), o2 = fs.createWriteStream(tmp);
+      const d2 = pipe(g2, o2);
+      carry(s, {}, (l) => { g2.write(JSON.stringify(l) + "\n"); });
+      g2.end();
+      await d2;
+      temps.push(tmp);
+    };
+    // Round one: every source is looked at (which rows we want, which texts we lack). Round two: the texts. So the number of
+    // texts to fetch is known before the first one is fetched, and a progress bar made of it never goes back.
+    let looked = 0;
+    emit({ part: "look", done: 0, total: configured.length });
+    for (const s of configured) {
+      const rec = open(s);
+      recs.push(rec);
       try {
-        let r = { boards: {}, badUrls: 0 };
-        if (infos[s]) r = await readSource({ net, src, source: s, info: infos[s], prev, lib, today: now, sink, setAge: src.newWithinDays, log, wholeBelow });
-        else { stalePassed.push(s); }
-        carry(s, r.boards, (l) => { gz.write(JSON.stringify(l) + "\n"); });
-        gz.end();
-        await done;
+        if (infos[s]) rec.scan = await scanSource({ net, src, source: s, info: infos[s], prev, lib, today: now, sink: rec.sink, setAge: src.newWithinDays, log, wholeBelow });
+        else stalePassed.push(s);
+      } catch (e) { await fail(rec, e); }
+      emit({ part: "look", done: ++looked, total: configured.length });
+    }
+    const totalTexts = recs.reduce((n, r) => n + (r.scan?.picks ?? 0), 0);
+    let doneTexts = 0;
+    emit({ part: "jobs", done: 0, total: totalTexts });
+    for (const rec of recs) {
+      if (rec.failed) continue;
+      try {
+        const r = rec.scan ?? { boards: {}, badUrls: 0, picks: 0 };
+        if (rec.scan) {
+          const base = doneTexts;
+          await rec.scan.fetchTexts((k) => emit({ part: "jobs", done: Math.min(totalTexts, base + k), total: totalTexts }));
+          doneTexts += rec.scan.picks;
+          emit({ part: "jobs", done: doneTexts, total: totalTexts });
+        }
+        carry(rec.s, r.boards, (l) => { rec.gz.write(JSON.stringify(l) + "\n"); });
+        rec.gz.end();
+        await rec.done;
         Object.assign(boards, r.boards);
         badUrls += r.badUrls;
-        jobs += n;
-      } catch (e) {
-        gz.destroy();
-        out.destroy();
-        done.catch(() => {});
-        fs.rmSync(tmp, { force: true });
-        temps = temps.filter((t) => t !== tmp);
-        if (signal.aborted) throw new ExtraError("timeout", "the read took too long");
-        if (e instanceof ExtraError && (e.code === "columns" || e.code === "bad_host")) throw e;
-        failed.push(s);
-        errors.push(e);
-        // a source that failed keeps its old rows as they were (none of its companies is in boards, so nothing of it is closed)
-        const keep = path.join(dir, `jobs.${s}.${process.pid}.tmp`);
-        const g2 = zlib.createGzip({ level: 6 }), o2 = fs.createWriteStream(keep);
-        const d2 = pipe(g2, o2);
-        carry(s, {}, (l) => { g2.write(JSON.stringify(l) + "\n"); });
-        g2.end();
-        await d2;
-        temps.push(keep);
-      }
+        jobs += rec.n;
+      } catch (e) { await fail(rec, e); }
     }
     if (Object.keys(infos).every((s) => failed.includes(s))) {
       const e = errors[0];
@@ -551,19 +587,19 @@ export async function readExtra(opts) {
       throw e instanceof ExtraError ? e : new ExtraError("failed", String(e?.message ?? e));
     }
     // the pieces become jobs.jsonl.gz; meta.json is written last, so a half-finished read is never taken for a whole one
-    const all = path.join(dir, `jobs.${process.pid}.all.tmp`);
+    const all = path.join(outDir, `jobs.${process.pid}.all.tmp`);
     temps.push(all);
     const w = fs.createWriteStream(all);
     for (const t of temps.slice(0, -1)) {
       for await (const chunk of fs.createReadStream(t)) if (!w.write(chunk)) await new Promise((r) => w.once("drain", r));
     }
     await new Promise((res, rej) => w.end((e) => (e ? rej(e) : res())));
-    fs.renameSync(all, jobsFile);
+    fs.renameSync(all, path.join(outDir, "jobs.jsonl.gz"));
     for (const t of temps) fs.rmSync(t, { force: true });
     temps = [];
     failed.push(...stalePassed.filter((s) => stale.has(s)));   // a source Stapply lists as stale was not read: the read is partial
-    writeAtomic(metaFile, JSON.stringify({ on: true, generated_at: new Date(gen).toISOString(), checked_at: new Date(now).toISOString(), boards, sources_sha: sha, failed }));
-    return result({ status: "ok", dataDate, dataAt: sourceAt, jobs, boards, failed, badUrls });
+    writeAtomic(path.join(outDir, "meta.json"), JSON.stringify({ on: true, generated_at: new Date(gen).toISOString(), checked_at: new Date(now).toISOString(), boards, sources_sha: sha, failed }));
+    return result({ status: "ok", dataDate, dataAt: sourceAt, jobs, boards, failed, badUrls, staged: outDir !== dir });
   } catch (e) {
     for (const t of temps) fs.rmSync(t, { force: true });
     const code = e instanceof ExtraError ? e.code : "failed";
@@ -572,6 +608,49 @@ export async function readExtra(opts) {
     const format = e instanceof ExtraError && ["columns", "bad_manifest", "no_index"].includes(e.code);
     return result({ status: offline ? "offline" : "failed", code, format, message: String(e?.message ?? e).slice(0, 300) });
   }
+}
+
+/**
+ * Only look at the list file (a few KB): is there something to download? Answers { status: "ok" | "offline" | "failed", need,
+ * first, dataAt, reason }. need: the data differs from what the last read left (or the sources list changed, or a source failed
+ * then); first: nothing was read before (the first download is the big one). Nothing is written.
+ */
+export async function peekExtra(opts) {
+  const { dir, sourcesFile, base = EXTRA_BASE, fetchFn, now = Date.now(), timeoutMs = 20_000 } = opts;
+  const signal = AbortSignal.timeout(timeoutMs);
+  const net = makeNet({ base, fetchFn, signal });
+  try {
+    const src = loadSources(sourcesFile);
+    const wanted = SOURCES.filter((s) => [...src.bySite.values(), ...src.byHost.values()].some((c) => c.source === s));
+    const man = await net.json(`${base}/jobs/v1/manifest.json`);
+    const gen = typeof man?.generated_at === "string" ? Date.parse(man.generated_at) : NaN;
+    if (!man || typeof man !== "object" || isNaN(gen) || !man.by_ats || typeof man.by_ats !== "object") throw new ExtraError("bad_manifest", "the manifest has no generated_at or by_ats");
+    const dataAt = new Date(gen).toISOString();
+    const stale = man.stale_sources && typeof man.stale_sources === "object" ? new Set(Object.keys(man.stale_sources)) : new Set();
+    const metaFile = path.join(dir, "meta.json"), jobsFile = path.join(dir, "jobs.jsonl.gz");
+    let old = null;
+    try { old = JSON.parse(fs.readFileSync(metaFile, "utf8")); } catch { /* nothing read before */ }
+    const first = !(old && old.on === true && fs.existsSync(jobsFile));
+    if (gen - now > 86400_000) return { status: "failed", need: false, first, dataAt, reason: "future" };
+    if (now - gen > src.maxAgeDays * 86400_000 || (wanted.length > 0 && wanted.every((s) => stale.has(s)))) return { status: "ok", need: false, first, dataAt, reason: "stale" };
+    const sha = crypto.createHash("sha256").update(fs.readFileSync(sourcesFile)).digest("hex").slice(0, 16);
+    const same = !!old && old.on === true && old.generated_at === dataAt && old.sources_sha === sha && Array.isArray(old.failed) && old.failed.every((s) => stale.has(s))
+      && !!old.boards && Object.keys(old.boards).length > 0 && fs.existsSync(jobsFile);
+    return { status: "ok", need: !same, first, dataAt, reason: same ? "same" : "new", bytes: net.stats.bytes };
+  } catch (e) {
+    const offline = e instanceof ExtraError && e.offline;
+    return { status: offline ? "offline" : "failed", need: false, first: false, dataAt: null, reason: String(e?.message ?? e).slice(0, 200) };
+  }
+}
+
+/** Move a finished read (jobs file, then meta.json, which says it is whole) from the side folder to the folder run.py reads. */
+export function swapStaged(from, to) {
+  const j = path.join(from, "jobs.jsonl.gz"), m = path.join(from, "meta.json");
+  if (!fs.existsSync(j) || !fs.existsSync(m)) return false;
+  fs.mkdirSync(to, { recursive: true });
+  fs.renameSync(j, path.join(to, "jobs.jsonl.gz"));
+  fs.renameSync(m, path.join(to, "meta.json"));
+  return true;
 }
 
 /** Switched off: meta.json says so and the jobs file goes (contract B). */

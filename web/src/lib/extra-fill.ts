@@ -1,0 +1,272 @@
+import "server-only";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { one } from "./db";
+import { jobsImport } from "./jobs-import";
+import { readState, writeState } from "./refresh-state";
+import { dateIn, endOfDay, extraDir, extraHooks, g, readOnce, sourcesFile, stagingDir, userTz } from "./extra";
+import { extraOutcome, refreshOnce, swappedCount } from "./refresh-core.mjs";
+import type { ExtraProgress } from "./refresh-core.mjs";
+import { peekExtra, swapStaged } from "./extra-read.mjs";
+
+// The big-company jobs fill themselves in (default on), but only while the user is looking: the Today page asks `visit`
+// (is there something to download?), shows a pop-up if so and tells `shown`; only then does the download start. Nothing
+// else starts a download: not the hourly look, not the first update after the profile is made. The rules and the words
+// are in docs/specs/大公司岗位_自动补设计.md. Everything here is for the web page (POST /api/refresh/extra); the AI's door
+// (lib/agent.ts, oj.mjs) cannot reach it.
+const ROOT = path.resolve(process.cwd(), "..");
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// the sizes the pop-up names (the real number is kept after each download in extra_bytes)
+export const FIRST_MB = 200;
+export const UPDATE_MB = 100;
+const PEEK_TTL_MS = 10 * 60_000;
+/** A page that asked within this long ago is "open": only then does a failed download start again by itself. */
+export const WATCH_MS = 10 * 60_000;
+export const MAX_AUTO_RETRIES = 2;
+
+type Peek = { at: number; answer: Awaited<ReturnType<typeof peekExtra>> };
+const gp = globalThis as unknown as { __extraPeek?: Peek | null; __extraJobSeq?: number; __refreshRunning?: boolean; __refreshChecking?: boolean };
+
+/** For the tests only: a stand-in for the pipeline process and for the import, so nothing runs online or touches pipeline/out. */
+export const seams: { spawn?: typeof spawn; importJobs?: (onProgress: (n: { part: string; done: number | null; total: number | null }) => void) => Promise<{ imported: number; closed: number; extra_new: number }> } = {};
+
+const extraBase = () => (/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(process.env.OJ_EXTRA_BASE ?? "") ? process.env.OJ_EXTRA_BASE : undefined);
+
+export type Offer = { need: boolean; first: boolean; pending: boolean; approx_mb: number; data_date: string | null; offline: boolean };
+export type VisitAnswer = { show: "modal" | "bar" | "none"; why: string; offer: Offer | null };
+
+type Gate = { ok: true; tz: string; today: string } | { ok: false; why: string };
+/** Everything that must hold before a download may start; `force`: the user asked for it just now (profile switch, "continue"). */
+async function gate(force: boolean): Promise<Gate> {
+  if (process.env.OJ_AUTO_REFRESH === "0") return { ok: false, why: "auto_off" };
+  const p = await one<{ timezone: string | null; notice: string | null }>(
+    "select timezone, onboarding->>'notice_read_at' as notice from public.profiles where onboarded_at is not null limit 1");
+  if (!p) return { ok: false, why: "no_profile" };
+  const st = await readState();
+  if (st.extraChoice === "off") return { ok: false, why: "off" };
+  // no Python: the pipeline could not sort what was downloaded (it would only fill the disk)
+  if (st.status === "no_python") return { ok: false, why: "no_python" };
+  const tz = p.timezone ?? "UTC";
+  const now = Date.now();
+  if (!force) {
+    if (st.extraSkipUntil != null && st.extraSkipUntil > now) return { ok: false, why: "skipped_today" };
+    if (!p.notice) return { ok: false, why: "notice" };
+    // a new user: only after the first real batch of jobs is in, and its green line is over, the next opening of Today asks
+    if (st.lastSuccessAt == null || swappedCount(st, now) > 0) return { ok: false, why: "first_batch" };
+    const sample = await one("select 1 as x from public.cards c join public.jobs j on j.job_key = c.job_key where j.ats = 'sample' and c.decision = 'pending' limit 1");
+    if (sample) return { ok: false, why: "first_batch" };
+  }
+  return { ok: true, tz, today: dateIn(now, tz) ?? new Date(now).toISOString().slice(0, 10) };
+}
+
+const running = () => !!(g.__extraJob && !g.__extraJob.cancelled);
+
+/** Today page opened: is there something to download, and should the page show the pop-up? Reads only the list file (a few KB). */
+export async function visit(): Promise<VisitAnswer> {
+  g.__extraWatchAt = Date.now();
+  if (running()) return { show: "bar", why: "running", offer: null };
+  const gt = await gate(false);
+  if (!gt.ok) return { show: "none", why: gt.why, offer: null };
+  const st = await readState();
+  if (st.extraPromptDay === gt.today) return { show: "none", why: "prompted_today", offer: null };
+  let pk = gp.__extraPeek;
+  if (!pk || Date.now() - pk.at > PEEK_TTL_MS) {
+    const answer = await peekExtra({ dir: extraDir(), sourcesFile: sourcesFile(), base: extraBase() });
+    pk = { at: Date.now(), answer };
+    if (answer.status === "ok") gp.__extraPeek = pk;
+  }
+  const a = pk.answer;
+  const pending = st.extraPendingAt != null;
+  if (a.status !== "ok" && !pending) {
+    const offer = { need: false, first: a.first, pending: false, approx_mb: 0, data_date: null, offline: a.status === "offline" };
+    return { show: "none", why: a.status === "offline" ? "offline" : "peek_failed", offer };
+  }
+  // a stop for "too old" or "same as before": nothing to show
+  const need = pending || (a.status === "ok" && a.need);
+  const first = a.first && !pending;
+  const offer: Offer = { need, first, pending, approx_mb: !need ? 0 : pending && !a.need ? 0 : first ? FIRST_MB : UPDATE_MB,
+    data_date: dateIn(a.dataAt ? Date.parse(a.dataAt) : null, gt.tz), offline: false };
+  if (!need) return { show: "none", why: a.reason === "stale" ? "stale" : "up_to_date", offer };
+  if (st.extraQuiet) {
+    // "no pop-up each day": start straight away, with the small bar only
+    await markPrompted(gt.today);
+    startFill("quiet");
+    return { show: "bar", why: "quiet", offer };
+  }
+  return { show: "modal", why: "need", offer };
+}
+
+async function markPrompted(today: string) {
+  await writeState({ extraPromptDay: today, extraRetryDay: today, extraRetries: 0 });
+}
+
+/** The pop-up is on the screen: now the download starts. Only the first tab of the day gets `started`. */
+export async function shown(): Promise<{ ok: boolean; started: boolean; reason?: string }> {
+  g.__extraWatchAt = Date.now();
+  if (running()) return { ok: true, started: false, reason: "running" };
+  const gt = await gate(false);
+  if (!gt.ok) return { ok: true, started: false, reason: gt.why };
+  if (g.__extraClaim === gt.today) return { ok: true, started: false, reason: "other_tab" };
+  g.__extraClaim = gt.today;   // set before any await below: two tabs cannot both pass
+  const st = await readState();
+  if (st.extraPromptDay === gt.today) return { ok: true, started: false, reason: "prompted_today" };
+  await markPrompted(gt.today);
+  return { ok: true, started: startFill("shown") };
+}
+
+/** Start from a page that is open and where the user just chose to: the profile page switch, "continue", "try now". */
+export async function startNow(why: string): Promise<boolean> {
+  g.__extraWatchAt = Date.now();
+  const gt = await gate(true);
+  if (!gt.ok) return false;
+  await markPrompted(gt.today);
+  g.__extraClaim = gt.today;
+  return startFill(why);
+}
+
+/** "Not today": stop now, until the end of the user's day. */
+export async function skipToday(): Promise<void> {
+  const tz = await userTz();
+  const now = Date.now();
+  await writeState({ extraSkipUntil: endOfDay(now, tz), extraPromptDay: dateIn(now, tz) });   // first: an import under way sees it at the next batch
+  const job = g.__extraJob;
+  if (!job) return;
+  const p = g.__extraProgress;
+  // downloading (or waiting for another update): stop and throw the half file away; sorting and importing go on to the end,
+  // only the jobs from outside are left out of the library
+  if (!p || p.step === "download" || p.part === "wait") {
+    job.cancelled = true;
+    g.__extraChild?.kill();
+    for (let i = 0; i < 100 && g.__extraJob === job; i++) await sleep(100);
+  }
+}
+
+/** "Continue" after "not today": the held back data is sorted and put in; downloaded again only if the download was cut. */
+export async function continueFill(): Promise<{ started: boolean }> {
+  await writeState({ extraSkipUntil: null });
+  if (running()) return { started: false };
+  return { started: await startNow("continue") };
+}
+
+export async function setQuiet(on: boolean) {
+  await writeState({ extraQuiet: on });
+}
+
+/** A download that stopped on its own (no internet, a source down) starts again by itself, only while a page is open, at most
+ *  twice a day, with the waits of extraRetryPatch. Called from the status poll; cheap when there is nothing to do. */
+export async function autoRetry(): Promise<boolean> {
+  if (running() || process.env.OJ_AUTO_REFRESH === "0") return false;
+  if (g.__extraWatchAt == null || Date.now() - g.__extraWatchAt > WATCH_MS) return false;
+  const st = await readState();
+  if (st.extraChoice === "off" || st.extraDueAt == null || st.extraDueAt > Date.now()) return false;
+  if (st.extraProblem === "format" || st.extraPromptDay == null) return false;
+  const gt = await gate(false);
+  if (!gt.ok) return false;
+  const used = st.extraRetryDay === gt.today ? st.extraRetries : 0;
+  if (used >= MAX_AUTO_RETRIES || st.extraPromptDay !== gt.today) return false;   // only the day the user was asked (or started it)
+  await writeState({ extraRetryDay: gt.today, extraRetries: used + 1 });
+  return startFill("auto_retry");
+}
+
+// ---------------------------------------------------------------- the download itself
+
+function setProgress(job: { id: number }, p: Omit<ExtraProgress, "movedAt" | "bytes"> & { bytes?: number }) {
+  if (g.__extraJob?.id !== job.id) return;
+  const old = g.__extraProgress;
+  let done = p.done;
+  // never backward inside a part
+  if (old && old.step === p.step && old.part === p.part && old.done != null && done != null && done < old.done) done = old.done;
+  const bytes = Math.max(p.bytes ?? old?.bytes ?? 0, old?.bytes ?? 0);
+  const moved = !old || old.step !== p.step || old.part !== p.part || old.done !== done || old.total !== p.total || old.bytes !== bytes;
+  g.__extraProgress = { ...p, done, bytes, movedAt: moved ? Date.now() : old!.movedAt };
+}
+
+/** Claim the download (synchronously) and run it in the background. false: one is already running. */
+function startFill(why: string): boolean {
+  if (g.__extraJob) return false;
+  const job = { id: (gp.__extraJobSeq = (gp.__extraJobSeq ?? 0) + 1), cancelled: false, day: "", why };
+  g.__extraJob = job;
+  g.__extraProgress = null;
+  setProgress(job, { step: "download", part: "look", done: null, total: null, unit: "sources" });
+  void runFill(job).catch((e) => console.error("[open-jobhunt] big-company download failed", e)).finally(() => {
+    if (g.__extraJob?.id === job.id) { g.__extraJob = null; g.__extraProgress = null; g.__extraChild = null; }
+    gp.__extraPeek = null;
+  });
+  return true;
+}
+
+const stagingReady = () => fs.existsSync(path.join(stagingDir(), "meta.json")) && fs.existsSync(path.join(stagingDir(), "jobs.jsonl.gz"));
+
+async function runFill(job: { id: number; cancelled: boolean }) {
+  let ready = stagingReady();   // an earlier download that was waiting for its turn (a "not today" while it waited)
+  if (!ready) {
+    fs.rmSync(stagingDir(), { recursive: true, force: true });   // half of an earlier one: from scratch
+    const t0 = Date.now();
+    const a = await readOnce((n) => {
+      if (n.part === "look") setProgress(job, { step: "download", part: "look", done: n.done, total: n.total, unit: "sources", bytes: n.bytes });
+      else setProgress(job, { step: "download", part: "jobs", done: n.done, total: n.total, unit: "jobs", bytes: n.bytes });
+    });
+    if (job.cancelled) { fs.rmSync(stagingDir(), { recursive: true, force: true }); return; }
+    console.log(`[open-jobhunt] extra jobs: ${a.status}${a.code ? ` (${a.code})` : ""}${a.unchanged ? " unchanged" : ""}, ${a.jobs ?? 0} jobs, ${Math.round((a.bytes ?? 0) / 1e6)} MB in ${a.requests ?? 0} requests, ${Math.round((Date.now() - t0) / 1000)} s`);
+    const st = await readState();
+    if (st.extraChoice === "off") { fs.rmSync(stagingDir(), { recursive: true, force: true }); return; }
+    const patch = extraOutcome(a, st, Date.now());
+    if (a.bytes && a.bytes > 0 && !a.unchanged) patch.extraBytes = a.bytes;
+    await writeState(patch);
+    if (a.status !== "ok") { fs.rmSync(stagingDir(), { recursive: true, force: true }); return; }
+    ready = stagingReady();
+    // the source has not changed since the last import, and nothing waits for the library: nothing to sort or add
+    if (!ready && st.extraPendingAt == null) return;
+  }
+  await merge(job, ready);
+}
+
+/** Wait for the slot (no pipeline run may be reading the files), move the download in, sort it, put it into the library. */
+async function merge(job: { id: number; cancelled: boolean }, ready: boolean) {
+  setProgress(job, { step: "sort", part: "wait", done: null, total: null, unit: null });
+  // Another update runs (hourly refresh, first batch): this one waits for it and its files are not touched meanwhile.
+  // The slot is claimed in one step (no await between the test and the claim), as lib/refresh.ts does.
+  while (gp.__refreshChecking) {
+    if (job.cancelled) return;
+    await sleep(1000);
+  }
+  if (job.cancelled) return;
+  gp.__refreshChecking = true;
+  gp.__refreshRunning = true;
+  try {
+    if (ready) {
+      let at: number | null = null;
+      try { at = Date.parse(JSON.parse(fs.readFileSync(path.join(stagingDir(), "meta.json"), "utf8")).generated_at); } catch { /* no date */ }
+      if (swapStaged(stagingDir(), extraDir())) await writeState({ extraPendingAt: at != null && !isNaN(at) ? at : Date.now() });
+      fs.rmSync(stagingDir(), { recursive: true, force: true });
+    }
+    setProgress(job, { step: "sort", part: "boards", done: null, total: null, unit: "pages" });
+    // the pipeline's lines (@@oj-progress) and the import's bytes, as the page's three steps
+    const note = (n: { part: string; done: number | null; total: number | null }) => {
+      if (n.part === "boards") setProgress(job, { step: "sort", part: "boards", done: n.done, total: n.total, unit: "pages" });
+      else if (n.part === "filter") setProgress(job, { step: "sort", part: "filter", done: n.done, total: n.total, unit: "jobs" });
+      else if (n.part === "merge" || n.part === "write") setProgress(job, { step: "sort", part: n.part, done: null, total: null, unit: null });
+      else if (n.part === "import") setProgress(job, { step: "import", part: "bytes", done: n.done, total: n.total, unit: "bytes" });
+      else if (n.part === "index") setProgress(job, { step: "import", part: "index", done: null, total: null, unit: null });
+    };
+    const r = await refreshOnce({
+      now: Date.now, spawn: seams.spawn ?? spawn, platform: process.platform, cwd: ROOT, env: process.env,
+      state: { set: writeState },
+      extra: extraHooks(),
+      onProgress: note,
+      importJobs: async () => {
+        setProgress(job, { step: "import", part: "bytes", done: 0, total: null, unit: "bytes" });
+        if (seams.importJobs) return seams.importJobs(note);
+        const out = await jobsImport({}, note);
+        if (!out.body.ok) throw Object.assign(new Error(String(out.body.message ?? "import failed")), { code: String(out.body.code ?? "failed") });
+        return { imported: Number(out.body.imported ?? 0), closed: Number(out.body.closed ?? 0), extra_new: Number(out.body.extra_new ?? 0) };
+      },
+    });
+    console.log(`[open-jobhunt] extra jobs merge: ${r.status}${r.code ? ` (${r.code})` : ""}`);
+  } finally {
+    gp.__refreshRunning = false;
+    gp.__refreshChecking = false;
+  }
+}

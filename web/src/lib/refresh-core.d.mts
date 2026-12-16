@@ -12,21 +12,22 @@ export type RefreshState = {
   extraChoice: "on" | "off" | null; extraProblem: "failed" | "partial" | "stale" | "format" | null;
   extraDataAt: number | null; extraSourceAt: number | null; extraOkAt: number | null;
   extraFirstDoneAt: number | null; extraFirstAdded: number | null; extraDueAt: number | null; extraFails: number; extraBase: number | null;
+  // downloads that start by themselves (lib/refresh.ts): the day the pop-up was shown, "not today", "no pop-up each day", retries today, data waiting to go into the library
+  extraPromptDay: string | null; extraSkipUntil: number | null; extraQuiet: boolean; extraRetryDay: string | null; extraRetries: number;
+  extraPendingAt: number | null; extraAdded: number | null; extraBytes: number | null;
 };
 export type RefreshNote = { age: { unit: "now" | "hours" | "days"; n: number } | null; running: boolean; problem: "no_python" | "offline" | "failed" | null; refused: boolean };
 type Spawn = (cmd: string, args: string[], opts: Record<string, unknown>) => unknown;
 export function shouldRefresh(a: { now: number; onboarded: boolean; lastSuccessAt: number | null; running: boolean; env?: Record<string, string | undefined>; status?: string | null; lastStartedAt?: number | null; firstCheck?: boolean; force?: boolean }): { go: boolean; why: string };
 export function pythonCandidates(platform: string): string[];
 export function tailOf(text: unknown): string;
-export function runPipeline(a: { spawn: Spawn; platform: string; cwd: string; env?: Record<string, string | undefined>; timeoutMs?: number }): Promise<{ kind: RefreshStatus | "busy"; code?: string; tail: string }>;
+export function runPipeline(a: { spawn: Spawn; platform: string; cwd: string; env?: Record<string, string | undefined>; timeoutMs?: number; onProgress?: ((n: { part: string; done: number | null; total: number | null }) => void) | null }): Promise<{ kind: RefreshStatus | "busy"; code?: string; tail: string }>;
 export function refreshOnce(deps: {
   now: () => number; spawn: Spawn; platform: string; cwd: string; env?: Record<string, string | undefined>;
   state: { set: (patch: Partial<RefreshState>) => Promise<void> };
-  importJobs: () => Promise<{ imported?: number; closed?: number }>;
-  extra?: {
-    enabled: () => Promise<boolean>; read: () => Promise<ExtraReaderAnswer>; phase: (p: ExtraPhase) => Promise<void>;
-    noted: (a: ExtraReaderAnswer) => Promise<void>; discard?: () => Promise<void>; imported: (a: ExtraReaderAnswer, n: { imported?: number; closed?: number }) => Promise<void>;
-  };
+  importJobs: () => Promise<{ imported?: number; closed?: number; extra_new?: number }>;
+  onProgress?: (n: { part: string; done: number | null; total: number | null }) => void;
+  extra?: { retry?: () => Promise<void>; imported?: (n: { imported?: number; closed?: number; extra_new?: number }) => Promise<void> };
 }): Promise<{ ok: boolean; status: string; code?: string; imported?: number; closed?: number }>;
 export function ageOf(updatedAt: number, now: number): { unit: "now" | "hours" | "days"; n: number };
 export function refreshNote(s: { running: boolean; lastSuccessAt: number | null; status: string | null; code?: string | null }, now: number): RefreshNote | null;
@@ -45,13 +46,27 @@ export type ExtraReaderAnswer = {
 };
 export function extraBackoffMs(fails: number): number;
 export function extraRetryPatch(st: Pick<RefreshState, "extraChoice" | "extraDueAt" | "extraFails">, now: number): Partial<RefreshState> | null;
-export function runExtraReader(a: { spawn: Spawn; execPath: string; script: string; nodeArgs?: string[]; cwd: string; env?: Record<string, string | undefined>; timeoutMs?: number; onChild?: (c: { kill: () => void } | null) => void }): Promise<ExtraReaderAnswer>;
+export function runExtraReader(a: { spawn: Spawn; execPath: string; script: string; nodeArgs?: string[]; cwd: string; env?: Record<string, string | undefined>; timeoutMs?: number; onChild?: (c: { kill: () => void } | null) => void; onProgress?: (n: unknown) => void }): Promise<ExtraReaderAnswer>;
 export function extraOutcome(res: ExtraReaderAnswer, st: Pick<RefreshState, "extraFails">, now: number): Partial<RefreshState>;
 export type ExtraPhase = "queued" | "downloading" | "merging" | null;
 export type ExtraProblem = "failed" | "partial" | "stale" | "format" | null;
 /** What refreshView() and GET /api/refresh/status give as `extra` (dates are YYYY-MM-DD in the user's time zone). */
+export type ExtraProgress = {
+  /** download = fetching the data (part look: the lists, unit "sources"; part jobs: the job texts, unit "jobs"); sort = the pipeline
+   *  (part wait: another update runs; boards: other companies' pages, unit "pages"; filter: unit "jobs"; merge, write: no numbers);
+   *  import = into the library (part bytes: unit "bytes" of the file; part index: the last step, no numbers) */
+  step: "download" | "sort" | "import"; part: "look" | "jobs" | "wait" | "boards" | "filter" | "merge" | "write" | "bytes" | "index";
+  done: number | null; total: number | null; unit: "sources" | "jobs" | "pages" | "bytes" | null;
+  /** bytes fetched from the source so far (download only) */
+  bytes: number;
+  /** ms since 1970 when `done` last grew or the part changed: the page says "still waiting" when this is old */
+  movedAt: number;
+};
 export type ExtraView = {
-  choice: "on" | "off" | null; phase: ExtraPhase; ever_ok: boolean; first_done_at: number | null; first_added: number | null;
+  /** never asked counts as "on" */
+  choice: "on" | "off"; asked: boolean; phase: ExtraPhase;
+  progress: ExtraProgress | null; quiet: boolean; skipped_today: boolean; prompted_today: boolean; retries_today: number;
+  pending: boolean; added: number | null; last_bytes: number | null; ever_ok: boolean; first_done_at: number | null; first_added: number | null;
   problem: ExtraProblem; data_date: string | null; source_date: string | null;
   companies: string[]; can_ask: boolean;
   counts: { in_library: number; will_remove: number; will_remove_undecided: number; will_keep: number };

@@ -37,7 +37,9 @@ export function tailOf(text) {
 
 /** Start the pipeline with the first Python that exists. spawn is child_process.spawn (or a fake of it).
  *  Resolves { kind: "ok" | "offline" | "busy" | "no_python" | "failed", code?, tail } and never rejects. */
-export async function runPipeline({ spawn, platform, cwd, env, timeoutMs = PIPELINE_TIMEOUT_MS }) {
+export async function runPipeline({ spawn, platform, cwd, env, timeoutMs = PIPELINE_TIMEOUT_MS, onProgress = null }) {
+  // with onProgress the pipeline is asked (OJ_PROGRESS=1) to print one line per step: @@oj-progress {"part":"boards|filter|merge|write","done":N,"total":M}
+  if (onProgress) env = { ...env, OJ_PROGRESS: "1" };
   let tail = "";
   for (const py of pythonCandidates(platform)) {
     const r = await new Promise((resolve) => {
@@ -52,11 +54,26 @@ export async function runPipeline({ spawn, platform, cwd, env, timeoutMs = PIPEL
       } catch (e) {
         return missing(e);
       }
+      let pending = "";
       const take = (d) => { out = (out + d).slice(-8000); };
-      child.stdout?.on("data", take);
+      // whole lines: the progress notes go to onProgress and are not part of the text kept for an error message
+      const takeOut = (d) => {
+        if (!onProgress) return take(d);
+        const text = pending + d;
+        const cut = text.lastIndexOf("\n");
+        pending = cut < 0 ? text.slice(-4000) : text.slice(cut + 1);
+        if (cut < 0) return;
+        const keep = [];
+        for (const line of text.slice(0, cut + 1).split("\n")) {
+          const m = /^@@oj-progress (\{.*\})\s*$/.exec(line);
+          if (m) { try { onProgress(JSON.parse(m[1])); } catch { /* not a note */ } } else keep.push(line);
+        }
+        take(keep.join("\n"));
+      };
+      child.stdout?.on("data", takeOut);
       child.stderr?.on("data", take);
       child.on("error", missing);
-      child.on("close", (code) => end({ code, text: out }));
+      child.on("close", (code) => { take(pending); end({ code, text: out }); });
       timer = setTimeout(() => { try { child.kill(); } catch { /* already gone */ } end({ code: null, timedOut: true, text: out }); }, timeoutMs);
       timer.unref?.();
     });
@@ -89,7 +106,7 @@ export const extraBackoffMs = (fails) => (fails <= 1 ? 0 : Math.min(EXTRA_MAX_WA
  * { status: "failed" | "offline", code } when it could not be started, crashed, was stopped or said nothing; never rejects.
  * onChild(child) lets the caller stop it (switching the extra jobs off while it downloads).
  */
-export function runExtraReader({ spawn, execPath, script, nodeArgs = [], cwd, env, timeoutMs = EXTRA_READ_TIMEOUT_MS, onChild = () => {} }) {
+export function runExtraReader({ spawn, execPath, script, nodeArgs = [], cwd, env, timeoutMs = EXTRA_READ_TIMEOUT_MS, onChild = () => {}, onProgress = null }) {
   return new Promise((resolve) => {
     let out = "", done = false, timer = null, killed = false;
     const end = (v) => { if (!done) { done = true; if (timer) clearTimeout(timer); onChild(null); resolve(v); } };
@@ -100,10 +117,24 @@ export function runExtraReader({ spawn, execPath, script, nodeArgs = [], cwd, en
       return end({ status: "failed", code: "no_start", message: String(e?.message ?? e) });
     }
     onChild({ kill: () => { killed = true; try { child.kill(); } catch { /* already gone */ } } });
-    child.stdout?.on("data", (d) => { out = (out + d).slice(-60_000); });
+    let partial = "";
+    child.stdout?.on("data", (d) => {
+      // progress lines go to onProgress and are not kept; the rest (the answer) is
+      const text = partial + d;
+      const cut = text.lastIndexOf("\n");
+      partial = cut < 0 ? text.slice(-20_000) : text.slice(cut + 1);
+      const whole = cut < 0 ? "" : text.slice(0, cut + 1);
+      const keep = [];
+      for (const line of whole.split("\n")) {
+        const m = /^OJ_EXTRA_PROGRESS (\{.*\})\s*$/.exec(line);
+        if (m) { if (onProgress) { try { onProgress(JSON.parse(m[1])); } catch { /* not a note */ } } } else keep.push(line);
+      }
+      out = (out + keep.join("\n")).slice(-60_000);
+    });
     child.stderr?.on("data", () => {});
     child.on("error", (e) => end({ status: "failed", code: "no_start", message: String(e?.message ?? e) }));
     child.on("close", (code) => {
+      out += partial;
       const m = /OJ_EXTRA_RESULT (\{.*\})\s*$/m.exec(out);
       if (m) { try { return end(JSON.parse(m[1])); } catch { /* fall through */ } }
       end({ status: "failed", code: killed ? "stopped" : code == null ? "killed" : `exit_${code}`, message: tailOf(out) });
@@ -122,17 +153,18 @@ export function extraOutcome(res, st, now) {
   const at = (v) => { const n = typeof v === "string" ? Date.parse(v) : NaN; return isNaN(n) ? null : n; };
   const patch = {};
   const src = at(res?.sourceAt);
+  // (the date of the data in use is set when the import has put the jobs into the library: extra.ts, never here)
   // stale data with no date of its own must not keep the date of an earlier read
   if (src != null || res?.status === "stale") patch.extraSourceAt = src;
   if (res?.status === "ok" && Array.isArray(res.failed) && res.failed.length) {
     // some of the files could not be read: the rest is used (and what was not read is kept as it was), but this is not a
     // full success: say so and look again at the next hourly check, then with the usual waits
     const fails = (st.extraFails ?? 0) + 1;
-    return { ...patch, extraProblem: "partial", extraFails: fails, extraDueAt: now + extraBackoffMs(fails), extraDataAt: at(res.dataAt) ?? src };
+    return { ...patch, extraProblem: "partial", extraFails: fails, extraDueAt: now + extraBackoffMs(fails) };
   }
   if (res?.status === "ok") {
     // extraFails is not cleared here: it is cleared when the import has worked (extra.ts), so a refresh that keeps failing after a good read waits longer each time
-    Object.assign(patch, { extraProblem: null, extraDueAt: null, extraDataAt: at(res.dataAt) ?? src });
+    Object.assign(patch, { extraProblem: null, extraDueAt: null });
     return patch;
   }
   if (res?.format) return { ...patch, extraProblem: "format", extraDueAt: null, extraFails: (st.extraFails ?? 0) + 1 };
@@ -146,60 +178,41 @@ export function extraOutcome(res, st, now) {
  * 1, 2, 4 ... at most 20 hours, the same waits as a failed read.
  */
 export function extraRetryPatch(st, now) {
-  if (st.extraChoice !== "on" || st.extraDueAt != null) return null;
+  if (st.extraChoice === "off" || st.extraDueAt != null) return null;
   const fails = (st.extraFails ?? 0) + 1;
   return { extraFails: fails, extraDueAt: now + extraBackoffMs(fails) };
 }
 
 /**
- * One refresh, start to end. deps: { now(), spawn, platform, cwd, env, state: { set(patch) },
- * importJobs(): Promise<{imported, closed}> }. State fields: lastStartedAt, lastSuccessAt (ms), status, imported,
- * closed, errorCode, errorTail.
- * Optional deps.extra (the extra jobs): { enabled(): Promise<boolean>, read(): Promise<readerAnswer>, phase(p),
- * noted(answer), imported(answer, importResult), retry?() }. The reader goes first; whatever happens to it, the pipeline and the
- * import run as they always did.
+ * One refresh, start to end: the pipeline, then the import. deps: { now(), spawn, platform, cwd, env, state: { set(patch) },
+ * importJobs(): Promise<{imported, closed}>, onProgress(note) }. State fields: lastStartedAt, lastSuccessAt (ms), status,
+ * imported, closed, errorCode, errorTail.
+ * Optional deps.extra: { imported(importResult), retry() }. The big-company data is NOT downloaded here: the pipeline reads
+ * whatever files an earlier download left (pipeline/.work/extra) and the jobs from there stay as they are. imported is called
+ * after every import that worked; retry when the pipeline was busy or failed, or the import broke (a download that waits to
+ * be put into the library then tries again at a later look).
  */
 export async function refreshOnce(deps) {
   const { state, extra } = deps;
   await state.set({ lastStartedAt: deps.now() });
-  let ex = null;
-  // the read worked but the rest of this refresh did not: the next hourly check tries again (not in 20 hours)
-  const retry = async () => { if (ex && ex.status === "ok" && extra) await extra.retry?.().catch((e) => console.error("[open-jobhunt] could not plan the retry", e)); };
-  try {
-    if (extra && (await extra.enabled())) {
-      await extra.phase("downloading");
-      try { ex = await extra.read(); } catch (e) { ex = { status: "failed", code: "crash", message: String(e?.message ?? e) }; }
-      // switched off while it was reading (or while this refresh waited): nothing it brought is used
-      if (!(await extra.enabled())) { ex = null; await extra.discard?.(); }
-      else await extra.noted(ex);
-      // only a read that worked goes on to "being added"; one that did not shows its problem at once
-      await extra.phase(ex && (ex.status === "ok") ? "merging" : null);
-    }
-  } catch (e) {
-    console.error("[open-jobhunt] the extra jobs step failed, going on without it", e);
-    ex = null;
+  const retry = async () => { if (extra?.retry) await extra.retry().catch((e) => console.error("[open-jobhunt] could not plan the retry", e)); };
+  const r = await runPipeline(deps);
+  if (r.kind === "busy") { await retry(); return { ok: false, status: "busy", code: "busy" }; } // someone else is refreshing: no error, try next check
+  if (r.kind !== "ok") {
+    await retry();
+    await state.set({ status: r.kind, errorCode: r.code, errorTail: r.tail });
+    return { ok: false, status: r.kind, code: r.code };
   }
   try {
-    const r = await runPipeline(deps);
-    if (r.kind === "busy") { await retry(); return { ok: false, status: "busy", code: "busy" }; } // someone else is refreshing: no error, try next check
-    if (r.kind !== "ok") {
-      await retry();
-      await state.set({ status: r.kind, errorCode: r.code, errorTail: r.tail });
-      return { ok: false, status: r.kind, code: r.code };
-    }
-    try {
-      const n = await deps.importJobs();
-      await state.set({ lastSuccessAt: deps.now(), status: "ok", imported: n.imported ?? 0, closed: n.closed ?? 0, errorCode: null, errorTail: null });
-      if (ex && extra) await extra.imported(ex, n).catch((e) => console.error("[open-jobhunt] could not note the extra jobs", e));
-      return { ok: true, status: "ok", imported: n.imported ?? 0, closed: n.closed ?? 0 };
-    } catch (e) {
-      const code = e && typeof e === "object" && typeof e.code === "string" ? `import_${e.code}` : "import_failed";
-      await retry();
-      await state.set({ status: "failed", errorCode: code, errorTail: tailOf(e instanceof Error ? e.message : String(e)) });
-      return { ok: false, status: "failed", code };
-    }
-  } finally {
-    if (extra) await extra.phase(null).catch(() => {});
+    const n = await deps.importJobs();
+    await state.set({ lastSuccessAt: deps.now(), status: "ok", imported: n.imported ?? 0, closed: n.closed ?? 0, errorCode: null, errorTail: null });
+    if (extra?.imported) await extra.imported(n).catch((e) => console.error("[open-jobhunt] could not note the extra jobs", e));
+    return { ok: true, status: "ok", imported: n.imported ?? 0, closed: n.closed ?? 0 };
+  } catch (e) {
+    const code = e && typeof e === "object" && typeof e.code === "string" ? `import_${e.code}` : "import_failed";
+    await retry();
+    await state.set({ status: "failed", errorCode: code, errorTail: tailOf(e instanceof Error ? e.message : String(e)) });
+    return { ok: false, status: "failed", code };
   }
 }
 

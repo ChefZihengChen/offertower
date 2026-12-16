@@ -51,6 +51,17 @@ LOCK_YOUNG_SECONDS = 30      # an empty or unreadable lock file this young is a 
 EXIT_OK, EXIT_NO_INTERNET, EXIT_BAD_ARGS, EXIT_BUSY = 0, 1, 2, 3
 
 
+def tell(part, done=None, total=None):
+    """One line the web app reads to draw its progress bar: @@oj-progress {"part": ..., "done": ..., "total": ...}.
+    Printed only when OJ_PROGRESS=1 (the app sets it), so a run by hand prints what it always did."""
+    if os.environ.get("OJ_PROGRESS") != "1":
+        return
+    msg = {"part": part}
+    if done is not None:
+        msg.update(done=done, total=total)
+    print("@@oj-progress " + json.dumps(msg), flush=True)
+
+
 def pid_alive(pid):
     """Is this process still running? Unknown counts as running (the 3-hour limit then frees the lock)."""
     if pid <= 0:
@@ -353,7 +364,8 @@ def refresh(a):
 
     # 1. boards
     print(f"reading {len(board_list)} job boards (cached in {common.WORK / 'boards'}; a stopped run carries on) ...", flush=True)
-    entries, how = boards_mod.read_all(board_list, workers=a.workers, fresh_hours=a.fresh_hours)
+    entries, how = boards_mod.read_all(board_list, workers=a.workers, fresh_hours=a.fresh_hours,
+                                       progress=lambda d, t: tell("boards", d, t))
     hc = collections.Counter(how.values())
     read_ok = {b for b, h in how.items() if h in ("read", "unchanged", "fresh")}
     if not read_ok and all(boards_mod.board_id(b) in boards_mod.blocked for b in board_list):
@@ -380,6 +392,7 @@ def refresh(a):
         # today: the board's own rules (carry over, close) decide
         outside = [p for p in ex.jobs
                    if p["group_key"] in own_keys or p["group_key"] not in prev or prev[p["group_key"]].get("source")]
+    tell("merge")
     jobs = group(own + outside, prev)
     del own, outside, entries      # the postings and the board cache are in `jobs` now; free them before the rows are made
     ex.jobs = []
@@ -391,7 +404,7 @@ def refresh(a):
     emps, aliases, meta = d["employers"], d["aliases"], d["meta"]
     cands = [{"group_key": j["group_key"], "first_seen": (prev.get(j["group_key"]) or {}).get("first_seen") or today,
               "posted": j.get("posted")} for j in jobs]
-    rows, used = build.rows_for(cands, jobs, emps, aliases, meta)
+    rows, used = build.rows_for(cands, jobs, emps, aliases, meta, progress=lambda d, t: tell("filter", d, t))
     kept = [r for r in rows if build.keep(r)]
     dropped = len(rows) - len(kept)
     del rows, jobs, cands
@@ -445,6 +458,7 @@ def refresh(a):
     for e in emp_rows:
         e["aliases"] = sorted(names[e["employer_id"]])
 
+    tell("write")
     common.write_jsonl_gz(jobs_file, final)
     common.write_jsonl_gz(emps_file, emp_rows)
 
