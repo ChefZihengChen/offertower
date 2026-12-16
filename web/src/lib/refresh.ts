@@ -4,7 +4,7 @@ import path from "node:path";
 import { one } from "./db";
 import { jobsImport } from "./jobs-import";
 import { readState, writeState } from "./refresh-state";
-import { extraHooks, extraView, g as gx, retryNow, turnOff, turnOn } from "./extra";
+import { extraHooks, extraView, g as gx, liveCounts, retryNow, turnOff, turnOn } from "./extra";
 import { autoRetry, continueFill, setQuiet, shown, skipToday, startNow, visit, type VisitAnswer } from "./extra-fill";
 import {
   CHECK_EVERY_MS, refreshNote, refreshOnce, shouldRefresh, swappedCount,
@@ -58,9 +58,9 @@ async function check(soon = false) {
       state: { set: writeState },
       extra: extraHooks(),
       importJobs: async () => {
-        const out = await jobsImport({});
+        const out = await jobsImport({}, undefined, true);
         if (!out.body.ok) throw Object.assign(new Error(String(out.body.message ?? "import failed")), { code: String(out.body.code ?? "failed") });
-        return { imported: Number(out.body.imported ?? 0), closed: Number(out.body.closed ?? 0), extra_new: Number(out.body.extra_new ?? 0) };
+        return { imported: Number(out.body.imported ?? 0), closed: Number(out.body.closed ?? 0), extra_new: Number(out.body.extra_new ?? 0), extra_skipped: Number(out.body.extra_skipped ?? 0) };
       },
     });
     ended = r.status;
@@ -94,8 +94,8 @@ export function startAutoRefresh() {
   g.__refreshTimer.unref();
 }
 
-export type ExtraActionBody = { visit?: unknown; shown?: unknown; skipToday?: unknown; continue?: unknown; quiet?: unknown; choice?: unknown; retry?: unknown };
-export type ExtraActionAnswer = { ok: boolean; removed?: number; kept?: number; extra: ExtraView; error?: string; visit?: VisitAnswer; started?: boolean; reason?: string };
+export type ExtraActionBody = { counts?: unknown; confirm?: unknown; visit?: unknown; shown?: unknown; skipToday?: unknown; continue?: unknown; quiet?: unknown; choice?: unknown; retry?: unknown };
+export type ExtraActionAnswer = { counts?: Awaited<ReturnType<typeof liveCounts>> & { filling: boolean }; ok: boolean; removed?: number; kept?: number; extra: ExtraView; error?: string; visit?: VisitAnswer; started?: boolean; reason?: string };
 
 /**
  * POST /api/refresh/extra (the web page only). One of:
@@ -104,7 +104,10 @@ export type ExtraActionAnswer = { ok: boolean; removed?: number; kept?: number; 
  *   { skipToday: true }   "not today": stop, until the end of the user's day
  *   { continue: true }    "continue" after not today -> { started }
  *   { quiet: true|false } "no pop-up each day" on / off
- *   { choice: "on" }      the profile page switch: starts at once, no pop-up;  { choice: "off" }: never again, the jobs go
+ *   { counts: true }      what "never again" would remove and keep, counted now (also in the middle of a download) -> { counts }
+ *   { choice: "on" }      the profile page switch: starts at once, no pop-up
+ *   { choice: "off", confirm: true }  never again: the jobs go. Without confirm, and with jobs that would go: nothing happens,
+ *                         { ok: false, error: "confirm_needed", counts } (409); with nothing to remove it switches off at once
  *   { retry: true }       "try now"
  */
 export async function extraAction(body: ExtraActionBody): Promise<ExtraActionAnswer> {
@@ -134,7 +137,14 @@ export async function extraAction(body: ExtraActionBody): Promise<ExtraActionAns
     const started = await startNow("profile");
     return { ok: true, started, extra: await view() };
   }
+  if (body.counts === true) {
+    return { ok: true, counts: { ...(await liveCounts()), filling: !!gx.__extraJob }, extra: await view() };
+  }
   if (body.choice === "off") {
+    if (body.confirm !== true) {
+      const c = await liveCounts();
+      if (c.will_remove > 0) return { ok: false, error: "confirm_needed", counts: { ...c, filling: !!gx.__extraJob }, extra: await view() };
+    }
     const r = await turnOff();
     return { ok: true, removed: r.removed, kept: r.kept, extra: await view() };
   }

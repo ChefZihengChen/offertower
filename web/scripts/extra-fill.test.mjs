@@ -262,6 +262,219 @@ test("not today while waiting for another update: the download is kept, not swap
   assert.equal(X.dateIn((await S.readState()).extraDataAt, "UTC"), "2026-12-15");
 });
 
+// ---- round 2 (code review): resume after a restart, a request while winding down, imports that skipped rows, stale staging, counts, busy lock
+
+const clean = () => { for (const d of ["extra", "extra.next"]) fs.rmSync(path.join(work, d), { recursive: true, force: true }); srv.log.length = 0; runs = 0; imports = 0; runMs = 60; srv.delayMs = 0; srv.generatedAt = iso(NOW - 3600e3); };
+/** What a restart of the program leaves: no job in memory, the database as it was. */
+const restart = () => { g.__extraJob = null; g.__extraProgress = null; g.__extraChild = null; g.__extraClaim = null; g.__extraPeek = null; g.__extraWatchAt = undefined; g.__extraAgain = null; g.__refreshChecking = false; g.__refreshRunning = false; };
+const metaAt = (d) => { try { return JSON.parse(fs.readFileSync(path.join(work, d, "meta.json"), "utf8")).generated_at; } catch { return null; } };
+
+test("the program was closed in the middle of today's download: opening Today again carries on with the bar (a cut download from scratch, a downloaded one is only sorted)", async () => {
+  clean(); await reset();
+  srv.delayMs = 300;
+  await F.shown();
+  await until(() => g.__extraProgress?.step === "download");
+  await sleep(500);
+  g.__extraJob.cancelled = true; g.__extraChild?.kill(); await idle();            // the process dies...
+  restart(); srv.delayMs = 0;
+  await S.writeState({ extraBusyDay: today() });                                  // ...and could not clear its mark
+  assert.equal((await S.readState()).extraPromptDay, today(), "today's pop-up was shown");
+  const r0 = runs;
+  const v = await F.visit();
+  assert.deepEqual([v.show, v.why], ["bar", "resumed"]);
+  await idle();
+  let st = await S.readState();
+  assert.equal(runs - r0, 1);
+  assert.deepEqual([st.extraBusyDay, st.extraPendingAt, X.dateIn(st.extraDataAt, "UTC")], [null, null, "2026-12-15"]);
+  assert.equal((await F.visit()).why, "prompted_today", "done: not resumed again");
+
+  // closed while sorting: the downloaded data waits in the files in use, nothing is downloaded again
+  clean(); await reset(); runMs = 900;
+  await F.shown(); await until(() => g.__extraProgress?.part === "boards"); await idle();
+  await S.writeState({ extraPendingAt: Date.parse(metaAt("extra")), extraOkAt: null, extraDataAt: null, extraBusyDay: today() });
+  restart(); const p0 = parquetAsks();
+  assert.deepEqual([(await F.visit()).why], ["resumed"]);
+  await idle();
+  st = await S.readState();
+  assert.equal(parquetAsks(), p0, "no download again");
+  assert.deepEqual([st.extraPendingAt, X.dateIn(st.extraDataAt, "UTC")], [null, "2026-12-15"]);
+
+  // the user stopped it, or turned it off: a restart does not carry on
+  restart(); await S.writeState({ extraBusyDay: today(), extraSkipUntil: Date.now() + 3600_000 });
+  assert.equal((await F.visit()).why, "skipped_today");
+  await S.writeState({ extraSkipUntil: null, extraChoice: "off" });
+  assert.equal((await F.visit()).why, "off");
+});
+
+test("turned off and straight on again while it is sorting: the request waits for the old run and starts when it ends; it is not lost", async () => {
+  clean(); await reset(); runMs = 900;
+  await F.shown(); await until(() => g.__extraProgress?.part === "boards");
+  await X.turnOff(); await X.turnOn();
+  assert.equal(await F.startNow("profile"), true, "accepted: it will start");
+  await idle();
+  await until(() => g.__extraJob || manifestAsks() > 1 || true, 100);
+  await sleep(200);
+  await idle();
+  const st = await S.readState();
+  assert.equal(st.extraChoice, "on");
+  assert.ok(runs >= 2 || st.extraDataAt != null, "the second run happened");
+  assert.equal(JSON.parse(fs.readFileSync(path.join(work, "extra", "meta.json"), "utf8")).on, true, "the files are the new download, not the 'off' mark");
+  assert.equal(st.extraBusyDay, null);
+});
+
+test("not today while importing, then continue before the import ends: the import is done again, the number added is the whole of it, nothing is called done in between", async () => {
+  clean(); await reset(); runMs = 30;
+  await rows("delete from cards"); await rows("delete from jobs");
+  const { importJobs } = await import("../src/lib/jobs-import-core.mjs");
+  const zlib = await import("node:zlib");
+  const jf = path.join(out, "jobs.v1.jsonl.gz"), ef = path.join(out, "employers.v1.jsonl.gz");
+  const base = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(import.meta.dirname, "..", "..", "shared", "sample", "jobs.v1.jsonl.gz"))).toString().split("\n")[0]);
+  const N = 2600;
+  fs.writeFileSync(jf, zlib.gzipSync(Array.from({ length: N }, (_, i) => JSON.stringify({ ...base, job_key: `workday:x/wd1/C:R${i}`, job_keys: [`workday:x/wd1/C:R${i}`], group_key: `x|${i}`, employer_id: null, ats: "workday", source: "stapply", status: "open", title: `T${i}` })).join("\n") + "\n"));
+  fs.writeFileSync(ef, zlib.gzipSync(""));
+  const db = { query: rows, exec: (q) => pg.exec(q) };
+  const keep = F.seams.importJobs; let batches = 0, round = 0, lastSkipped = null;
+  F.seams.importJobs = async (note) => {
+    round++;
+    const d = { query: async (q, p) => {
+      if (round === 1 && /extra_skip_until > now/.test(q) && ++batches === 2) { await F.skipToday(); const r = await rows(q, p); assert.equal(r[0].skipped, true); assert.equal((await F.continueFill()).started, true, "continue is accepted while the import still runs"); return r; }
+      return rows(q, p);
+    }, exec: db.exec };
+    const r = await importJobs(d, { jobs: jf, employers: ef }, { onProgress: note });
+    lastSkipped = r.extra_skipped;
+    return r;
+  };
+  await F.shown();
+  await until(() => round >= 1);
+  await until(() => !g.__extraJob && round >= 2, 30000);
+  F.seams.importJobs = keep;
+  const st = await S.readState();
+  const inLib = (await rows("select count(*)::int n from jobs where source = 'stapply'"))[0].n;
+  assert.equal(round, 2, "the import was done again");
+  assert.equal(lastSkipped, 0, "the second one skipped nothing");
+  assert.equal(inLib, N);
+  assert.deepEqual([st.extraPendingAt, st.extraAdded, st.extraSkipUntil], [null, N, null], "the count is all of it, not the half the first import brought");
+  assert.ok(st.extraOkAt != null);
+  assert.equal((await F.visit()).why, "prompted_today");
+});
+
+test("a downloaded file that waits is used only if it is still the data the source offers and was made for this list of companies; the pop-up names what will really happen", async () => {
+  clean(); await reset();
+  // a download from five days ago waits beside the files in use
+  const old = NOW - 5 * 86400e3 + 3600e3;
+  srv.generatedAt = iso(old); process.env.OJ_EXTRA_NOW = String(old + 3600e3);
+  g.__refreshChecking = true;
+  await F.shown(); await until(() => g.__extraProgress?.part === "wait"); await F.skipToday(); g.__refreshChecking = false;
+  assert.equal(metaAt("extra.next"), iso(old));
+  process.env.OJ_EXTRA_NOW = String(NOW); srv.generatedAt = iso(NOW - 3600e3);
+  await S.writeState({ extraPromptDay: "2020-01-01", extraSkipUntil: null }); restart();
+  const v = await F.visit();
+  assert.deepEqual([v.show, v.offer.approx_mb, v.offer.data_date], ["modal", 200, "2026-12-15"], "the old file is not what is offered: a download of the new data is");
+  const p0 = parquetAsks();
+  await F.shown(); await idle();
+  assert.ok(parquetAsks() > p0, "downloaded again");
+  assert.equal(metaAt("extra"), iso(NOW - 3600e3), "the data in use is the one offered");
+  // a staged file that IS the offered data: nothing to download, and the pop-up says so
+  clean(); await reset();
+  g.__refreshChecking = true;
+  await F.shown(); await until(() => g.__extraProgress?.part === "wait"); await F.skipToday(); g.__refreshChecking = false;
+  await S.writeState({ extraPromptDay: "2020-01-01", extraSkipUntil: null }); restart();
+  const same = await F.visit();
+  assert.deepEqual([same.show, same.offer.approx_mb, same.offer.pending], ["modal", 0, true]);
+  const p1 = parquetAsks();
+  await F.shown(); await idle();
+  assert.equal(parquetAsks(), p1, "used without a download");
+  // made for another list of companies: not used
+  clean(); await reset();
+  g.__refreshChecking = true;
+  await F.shown(); await until(() => g.__extraProgress?.part === "wait"); await F.skipToday(); g.__refreshChecking = false;
+  const mf = path.join(work, "extra.next", "meta.json");
+  fs.writeFileSync(mf, JSON.stringify({ ...JSON.parse(fs.readFileSync(mf, "utf8")), sources_sha: "0000000000000000" }));
+  await S.writeState({ extraPromptDay: "2020-01-01", extraSkipUntil: null }); restart();
+  assert.equal((await F.visit()).offer.approx_mb, 200);
+  const p2 = parquetAsks();
+  await F.shown(); await idle();
+  assert.ok(parquetAsks() > p2, "downloaded again for the list of now");
+});
+
+test("never again: live numbers at any time, and nothing is removed without a yes when there is something to remove", async () => {
+  clean(); await reset();
+  const R = await import("../src/lib/refresh.ts");
+  await rows("delete from cards"); await rows("delete from jobs");
+  const none = await R.extraAction({ counts: true });
+  assert.deepEqual([none.ok, none.counts.will_remove, none.counts.filling], [true, 0, false]);
+  // nothing removable: switches off at once
+  const quick = await R.extraAction({ choice: "off" });
+  assert.deepEqual([quick.ok, quick.extra.choice], [true, "off"]);
+  await rows("update refresh_state set extra_choice = 'on'");
+  const mk = (n) => rows("insert into jobs (job_key, group_key, company, title, url, ats, first_seen, jd_text, source, status) values ($1, $1, 'Example Robotics', 'Engineer', 'https://x.example/1', 'workday', '2026-12-01', 't', 'stapply', 'open')", [`workday:x/wd1/C:K${n}`]);
+  await mk(1); await mk(2);
+  g.__extraJob = { id: 99, cancelled: false, day: "", why: "t" };               // in the middle of a download
+  const live = await R.extraAction({ counts: true });
+  assert.deepEqual([live.counts.in_library, live.counts.will_remove, live.counts.filling], [2, 2, true], "counted now, not the number kept from the last page view");
+  await mk(3);
+  assert.equal((await R.extraAction({ counts: true })).counts.will_remove, 3);
+  g.__extraJob = null;
+  const ask = await R.extraAction({ choice: "off" });
+  assert.deepEqual([ask.ok, ask.error, ask.counts.will_remove], [false, "confirm_needed", 3]);
+  assert.equal((await S.readState()).extraChoice, "on", "nothing happened");
+  assert.equal((await rows("select count(*)::int n from jobs where source = 'stapply'"))[0].n, 3);
+  const yes = await R.extraAction({ choice: "off", confirm: true });
+  assert.deepEqual([yes.ok, yes.removed, yes.extra.choice], [true, 3, "off"]);
+});
+
+test("run.py busy (exit 3): the download waits for it and shows 'waiting', no retry is used up; a manual import that brought the data clears 'waiting for the library'", async () => {
+  clean(); await reset();
+  let tries = 0;
+  const real = F.seams.spawn;
+  F.seams.spawn = () => {
+    tries++;
+    const c = new EventEmitter(); c.stdout = new EventEmitter(); c.stderr = new EventEmitter(); c.kill = () => {};
+    setTimeout(() => c.emit("close", tries <= 2 ? 3 : 0), 20);
+    return c;
+  };
+  F.seams.busyWaitMs = 80;
+  const w = watch();
+  await F.shown(); await idle(); w.stop();
+  F.seams.spawn = real; F.seams.busyWaitMs = undefined;
+  const st = await S.readState();
+  assert.equal(tries, 3);
+  assert.ok(w.seen.some((p) => p.part === "wait"), "the page was told it is waiting");
+  assert.deepEqual([st.extraFails, st.extraDueAt, st.extraRetries, st.extraProblem], [0, null, 0, null], "busy is not a failure and used no retry");
+  assert.equal(X.dateIn(st.extraDataAt, "UTC"), "2026-12-15");
+  // never frees: gives up after a while with the usual back-off
+  clean(); await reset();
+  F.seams.spawn = () => { const c = new EventEmitter(); c.stdout = new EventEmitter(); c.stderr = new EventEmitter(); c.kill = () => {}; setTimeout(() => c.emit("close", 3), 5); return c; };
+  F.seams.busyWaitMs = 1;
+  await F.shown(); await idle();
+  F.seams.spawn = real; F.seams.busyWaitMs = undefined;
+  const st2 = await S.readState();
+  assert.ok(st2.extraDueAt != null && st2.extraFails >= 1 && st2.extraPendingAt != null, "planned a later retry; the data still waits");
+
+  // a manual `jobs import` (not started by the download): the waiting data is no longer waiting once its jobs are in
+  await rows("delete from jobs where source = 'stapply'");
+  await S.writeState({ extraPendingAt: Date.UTC(2026, 11, 15, 9), extraAdded: 0, extraProblem: null, extraDueAt: null });
+  await X.manualImported({ extra_new: 0, extra_skipped: 0 });
+  assert.notEqual((await S.readState()).extraPendingAt, null, "no job of that data is in the library: still waiting");
+  await rows("insert into jobs (job_key, group_key, company, title, url, ats, first_seen, jd_text, source, source_date, status) values ('workday:x/wd1/C:M1', 'm|1', 'X', 'T', 'https://x.example/1', 'workday', '2026-12-15', 't', 'stapply', '2026-12-15', 'open')");
+  await X.manualImported({ extra_new: 1, extra_skipped: 1 });
+  assert.notEqual((await S.readState()).extraPendingAt, null, "rows were left out: still waiting");
+  await X.manualImported({ extra_new: 1, extra_skipped: 0 });
+  const done = await S.readState();
+  assert.deepEqual([done.extraPendingAt, X.dateIn(done.extraDataAt, "UTC")], [null, "2026-12-15"]);
+});
+
+test("from a button, before anything ever ran: Python is looked for for real; none, no download", async () => {
+  clean(); await reset({ lastSuccessAt: null, status: null });
+  F.seams.python = async () => false;
+  assert.equal(await F.startNow("profile"), false);
+  assert.equal(srv.log.length, 0);
+  F.seams.python = async () => true;
+  assert.equal(await F.startNow("profile"), true);
+  await idle();
+  F.seams.python = undefined;
+});
+
 test("trouble while downloading: it starts again by itself at most twice that day, only while a page is open, with the waits growing; a failed read says so", async () => {
   await reset({ extraPromptDay: today(), extraRetryDay: today(), extraRetries: 0 });
   await srv.close();                                                // the source is gone

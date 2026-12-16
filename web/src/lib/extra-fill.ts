@@ -6,9 +6,9 @@ import { one } from "./db";
 import { jobsImport } from "./jobs-import";
 import { readState, writeState } from "./refresh-state";
 import { dateIn, endOfDay, extraDir, extraHooks, g, readOnce, sourcesFile, stagingDir, userTz } from "./extra";
-import { extraOutcome, refreshOnce, swappedCount } from "./refresh-core.mjs";
+import { extraOutcome, isPythonShell, pythonCandidates, refreshOnce, swappedCount } from "./refresh-core.mjs";
 import type { ExtraProgress } from "./refresh-core.mjs";
-import { peekExtra, swapStaged } from "./extra-read.mjs";
+import { peekExtra, sourcesSha, stagedInfo, swapStaged } from "./extra-read.mjs";
 
 // The big-company jobs fill themselves in (default on), but only while the user is looking: the Today page asks `visit`
 // (is there something to download?), shows a pop-up if so and tells `shown`; only then does the download start. Nothing
@@ -30,7 +30,32 @@ type Peek = { at: number; answer: Awaited<ReturnType<typeof peekExtra>> };
 const gp = globalThis as unknown as { __extraPeek?: Peek | null; __extraJobSeq?: number; __refreshRunning?: boolean; __refreshChecking?: boolean };
 
 /** For the tests only: a stand-in for the pipeline process and for the import, so nothing runs online or touches pipeline/out. */
-export const seams: { spawn?: typeof spawn; importJobs?: (onProgress: (n: { part: string; done: number | null; total: number | null }) => void) => Promise<{ imported: number; closed: number; extra_new: number }> } = {};
+export const seams: { spawn?: typeof spawn; python?: () => Promise<boolean>; busyWaitMs?: number;
+  importJobs?: (onProgress: (n: { part: string; done: number | null; total: number | null }) => void) => Promise<{ imported: number; closed: number; extra_new: number; extra_skipped?: number }> } = {};
+
+/** Is there a Python? Asked for real (once, kept for ten minutes) when nothing has ever shown that there is one. */
+let pyCache: { at: number; ok: boolean } | null = null;
+async function pythonOk(): Promise<boolean> {
+  if (seams.python) return seams.python();
+  if (pyCache && Date.now() - pyCache.at < PEEK_TTL_MS) return pyCache.ok;
+  let ok = false;
+  for (const py of pythonCandidates(process.platform)) {
+    const r = await new Promise<{ code: number | null; text: string } | null>((resolve) => {
+      let text = "";
+      try {
+        const c = spawn(py, ["--version"], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+        const t = setTimeout(() => { try { c.kill(); } catch { /* gone */ } resolve(null); }, 5000);
+        c.stdout?.on("data", (d) => { text += d; });
+        c.stderr?.on("data", (d) => { text += d; });
+        c.on("error", () => { clearTimeout(t); resolve(null); });
+        c.on("close", (code) => { clearTimeout(t); resolve({ code, text }); });
+      } catch { resolve(null); }
+    });
+    if (r && r.code === 0 && !isPythonShell(r.text)) { ok = true; break; }
+  }
+  pyCache = { at: Date.now(), ok };
+  return ok;
+}
 
 const extraBase = () => (/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(process.env.OJ_EXTRA_BASE ?? "") ? process.env.OJ_EXTRA_BASE : undefined);
 
@@ -50,6 +75,8 @@ async function gate(force: boolean): Promise<Gate> {
   if (st.status === "no_python") return { ok: false, why: "no_python" };
   const tz = p.timezone ?? "UTC";
   const now = Date.now();
+  // from a button, before anything has ever run: look for Python for real instead of downloading for nothing
+  if (force && st.lastSuccessAt == null && !(await pythonOk())) return { ok: false, why: "no_python" };
   if (!force) {
     if (st.extraSkipUntil != null && st.extraSkipUntil > now) return { ok: false, why: "skipped_today" };
     if (!p.notice) return { ok: false, why: "notice" };
@@ -70,6 +97,14 @@ export async function visit(): Promise<VisitAnswer> {
   const gt = await gate(false);
   if (!gt.ok) return { show: "none", why: gt.why, offer: null };
   const st = await readState();
+  // The program was closed (or crashed) while today's download was under way, and the user did not stop it: carry on, with the
+  // small bar. A download cut short starts from scratch; one that was downloaded waits in its folder and is sorted.
+  // (also: data that waits for the library with nothing planned and no problem noted: the run was cut short while it sorted)
+  if (st.extraBusyDay === gt.today || (st.extraPendingAt != null && st.extraDueAt == null && st.extraProblem == null)) {
+    await markBusy(gt.today);
+    startFill("resume");
+    return { show: "bar", why: "resumed", offer: null };
+  }
   if (st.extraPromptDay === gt.today) return { show: "none", why: "prompted_today", offer: null };
   let pk = gp.__extraPeek;
   if (!pk || Date.now() - pk.at > PEEK_TTL_MS) {
@@ -78,16 +113,21 @@ export async function visit(): Promise<VisitAnswer> {
     if (answer.status === "ok") gp.__extraPeek = pk;
   }
   const a = pk.answer;
-  const pending = st.extraPendingAt != null;
+  // a finished download that waits beside the files in use counts only while it is the one wanted now (same data date, same list)
+  const staged = stagedUsable(a.status === "ok" ? a.dataAt : null);
+  const pending = st.extraPendingAt != null || staged;
   if (a.status !== "ok" && !pending) {
     const offer = { need: false, first: a.first, pending: false, approx_mb: 0, data_date: null, offline: a.status === "offline" };
     return { show: "none", why: a.status === "offline" ? "offline" : "peek_failed", offer };
   }
   // a stop for "too old" or "same as before": nothing to show
   const need = pending || (a.status === "ok" && a.need);
+  // nothing more to download when the data wanted is already here (in the files in use and waiting for the library, or beside them)
+  const noDownload = staged || (st.extraPendingAt != null && !(a.status === "ok" && a.need));
   const first = a.first && !pending;
-  const offer: Offer = { need, first, pending, approx_mb: !need ? 0 : pending && !a.need ? 0 : first ? FIRST_MB : UPDATE_MB,
-    data_date: dateIn(a.dataAt ? Date.parse(a.dataAt) : null, gt.tz), offline: false };
+  const shownAt = staged ? stagedInfo(stagingDir())?.generatedAt ?? null : st.extraPendingAt != null && noDownload ? new Date(st.extraPendingAt).toISOString() : a.dataAt;
+  const offer: Offer = { need, first, pending, approx_mb: !need ? 0 : noDownload ? 0 : first ? FIRST_MB : UPDATE_MB,
+    data_date: dateIn(shownAt ? Date.parse(shownAt) : null, gt.tz), offline: false };
   if (!need) return { show: "none", why: a.reason === "stale" ? "stale" : "up_to_date", offer };
   if (st.extraQuiet) {
     // "no pop-up each day": start straight away, with the small bar only
@@ -99,7 +139,18 @@ export async function visit(): Promise<VisitAnswer> {
 }
 
 async function markPrompted(today: string) {
-  await writeState({ extraPromptDay: today, extraRetryDay: today, extraRetries: 0 });
+  await writeState({ extraPromptDay: today, extraRetryDay: today, extraRetries: 0, extraBusyDay: today });
+}
+async function markBusy(today: string) {
+  await writeState({ extraBusyDay: today });
+}
+
+/** Is the download waiting in the side folder the one the source offers now (same date, same list of companies)? */
+function stagedUsable(offeredAt: string | null): boolean {
+  const info = stagedInfo(stagingDir());
+  if (!info) return false;
+  try { if (info.sha !== sourcesSha(sourcesFile())) return false; } catch { return false; }
+  return offeredAt == null || Date.parse(info.generatedAt) === Date.parse(offeredAt);
 }
 
 /** The pop-up is on the screen: now the download starts. Only the first tab of the day gets `started`. */
@@ -146,7 +197,8 @@ export async function skipToday(): Promise<void> {
 /** "Continue" after "not today": the held back data is sorted and put in; downloaded again only if the download was cut. */
 export async function continueFill(): Promise<{ started: boolean }> {
   await writeState({ extraSkipUntil: null });
-  if (running()) return { started: false };
+  // still sorting or importing: whatever the import left out is done again when this run ends
+  if (running()) { g.__extraAgain = "continue"; return { started: true }; }
   return { started: await startNow("continue") };
 }
 
@@ -166,7 +218,7 @@ export async function autoRetry(): Promise<boolean> {
   if (!gt.ok) return false;
   const used = st.extraRetryDay === gt.today ? st.extraRetries : 0;
   if (used >= MAX_AUTO_RETRIES || st.extraPromptDay !== gt.today) return false;   // only the day the user was asked (or started it)
-  await writeState({ extraRetryDay: gt.today, extraRetries: used + 1 });
+  await writeState({ extraRetryDay: gt.today, extraRetries: used + 1, extraBusyDay: gt.today });
   return startFill("auto_retry");
 }
 
@@ -185,14 +237,29 @@ function setProgress(job: { id: number }, p: Omit<ExtraProgress, "movedAt" | "by
 
 /** Claim the download (synchronously) and run it in the background. false: one is already running. */
 function startFill(why: string): boolean {
-  if (g.__extraJob) return false;
+  if (g.__extraJob) {
+    // one that was stopped (off, not today) is still winding down: this request waits for it and starts when it ends, it is not lost
+    if (g.__extraJob.cancelled) g.__extraAgain = why;
+    return g.__extraJob.cancelled;
+  }
   const job = { id: (gp.__extraJobSeq = (gp.__extraJobSeq ?? 0) + 1), cancelled: false, day: "", why };
   g.__extraJob = job;
   g.__extraProgress = null;
   setProgress(job, { step: "download", part: "look", done: null, total: null, unit: "sources" });
-  void runFill(job).catch((e) => console.error("[open-jobhunt] big-company download failed", e)).finally(() => {
+  void runFill(job).catch((e) => console.error("[open-jobhunt] big-company download failed", e)).finally(async () => {
     if (g.__extraJob?.id === job.id) { g.__extraJob = null; g.__extraProgress = null; g.__extraChild = null; }
     gp.__extraPeek = null;
+    // the end is a proper end: the "busy" mark goes (a restart finding it set knows the run was cut short)
+    // (a run that was stopped for no reason the user gave is not a proper end: the mark stays)
+    const after = await readState().catch(() => null);
+    const stoppedByUser = !!after && (after.extraChoice === "off" || (after.extraSkipUntil != null && after.extraSkipUntil > Date.now()));
+    if (!job.cancelled || stoppedByUser) await writeState({ extraBusyDay: null }).catch(() => {});
+    const again = g.__extraAgain;
+    g.__extraAgain = null;
+    if (!again) return;
+    // asked for during this run (turned on again, "continue"): now it starts
+    const gt = await gate(true).catch(() => null);
+    if (gt?.ok) { await markBusy(gt.today).catch(() => {}); startFill(again); }
   });
   return true;
 }
@@ -201,6 +268,11 @@ const stagingReady = () => fs.existsSync(path.join(stagingDir(), "meta.json")) &
 
 async function runFill(job: { id: number; cancelled: boolean }) {
   let ready = stagingReady();   // an earlier download that was waiting for its turn (a "not today" while it waited)
+  if (ready) {
+    // only if it is still what the source offers (same date) and was made for this list of companies; otherwise from scratch
+    const pk = await peekExtra({ dir: extraDir(), sourcesFile: sourcesFile(), base: extraBase() });
+    if (!stagedUsable(pk.status === "ok" ? pk.dataAt : null)) { fs.rmSync(stagingDir(), { recursive: true, force: true }); ready = false; }
+  }
   if (!ready) {
     fs.rmSync(stagingDir(), { recursive: true, force: true });   // half of an earlier one: from scratch
     const t0 = Date.now();
@@ -239,7 +311,7 @@ async function merge(job: { id: number; cancelled: boolean }, ready: boolean) {
     if (ready) {
       let at: number | null = null;
       try { at = Date.parse(JSON.parse(fs.readFileSync(path.join(stagingDir(), "meta.json"), "utf8")).generated_at); } catch { /* no date */ }
-      if (swapStaged(stagingDir(), extraDir())) await writeState({ extraPendingAt: at != null && !isNaN(at) ? at : Date.now() });
+      if (swapStaged(stagingDir(), extraDir())) await writeState({ extraPendingAt: at != null && !isNaN(at) ? at : Date.now(), extraAdded: 0 });   // (extraAdded counts this data's jobs from here)
       fs.rmSync(stagingDir(), { recursive: true, force: true });
     }
     setProgress(job, { step: "sort", part: "boards", done: null, total: null, unit: "pages" });
@@ -251,19 +323,30 @@ async function merge(job: { id: number; cancelled: boolean }, ready: boolean) {
       else if (n.part === "import") setProgress(job, { step: "import", part: "bytes", done: n.done, total: n.total, unit: "bytes" });
       else if (n.part === "index") setProgress(job, { step: "import", part: "index", done: null, total: null, unit: null });
     };
-    const r = await refreshOnce({
+    // run.py busy (somebody else holds its lock): wait for it here, showing "waiting", instead of failing and using up a retry
+    let retryAsked = false;
+    const hooks = extraHooks();
+    const run = () => refreshOnce({
       now: Date.now, spawn: seams.spawn ?? spawn, platform: process.platform, cwd: ROOT, env: process.env,
       state: { set: writeState },
-      extra: extraHooks(),
+      extra: { imported: hooks.imported, retry: async () => { retryAsked = true; } },
       onProgress: note,
       importJobs: async () => {
         setProgress(job, { step: "import", part: "bytes", done: 0, total: null, unit: "bytes" });
         if (seams.importJobs) return seams.importJobs(note);
-        const out = await jobsImport({}, note);
+        const out = await jobsImport({}, note, true);
         if (!out.body.ok) throw Object.assign(new Error(String(out.body.message ?? "import failed")), { code: String(out.body.code ?? "failed") });
-        return { imported: Number(out.body.imported ?? 0), closed: Number(out.body.closed ?? 0), extra_new: Number(out.body.extra_new ?? 0) };
+        return { imported: Number(out.body.imported ?? 0), closed: Number(out.body.closed ?? 0), extra_new: Number(out.body.extra_new ?? 0), extra_skipped: Number(out.body.extra_skipped ?? 0) };
       },
     });
+    let r = await run();
+    for (let i = 0; r.status === "busy" && i < 30 && !job.cancelled; i++) {
+      setProgress(job, { step: "sort", part: "wait", done: null, total: null, unit: null });
+      await sleep(seams.busyWaitMs ?? 20_000);
+      retryAsked = false;
+      r = await run();
+    }
+    if (retryAsked) await hooks.retry();
     console.log(`[open-jobhunt] extra jobs merge: ${r.status}${r.code ? ` (${r.code})` : ""}`);
   } finally {
     gp.__refreshRunning = false;

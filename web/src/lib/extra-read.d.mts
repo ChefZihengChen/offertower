@@ -14,6 +14,8 @@ export function loadSources(file: string): ExtraSources;
 export function companyOf(src: ExtraSources, source: string, rawUrl: string): { name: string; source: string; board: string; host: string } | null;
 export type ExtraProgressNote = { part: "look" | "jobs"; done: number; total: number; bytes: number };
 export function peekExtra(opts: { dir: string; sourcesFile: string; base?: string; fetchFn?: typeof fetch; now?: number; timeoutMs?: number }): Promise<{ status: "ok" | "offline" | "failed"; need: boolean; first: boolean; dataAt: string | null; reason: string; bytes?: number }>;
+export function sourcesSha(sourcesFile: string): string;
+export function stagedInfo(dir: string): { generatedAt: string; sha: string | null } | null;
 export function swapStaged(from: string, to: string): boolean;
 export function readExtra(opts: { dir: string; outDir?: string; libraryFile?: string; onProgress?: (n: ExtraProgressNote) => void; sourcesFile: string; base?: string; fetchFn?: typeof fetch; now?: number; timeoutMs?: number; onlySources?: string[]; wholeBelow?: number; log?: (s: string) => void }): Promise<ExtraReaderAnswer>;
 export function writeOff(dir: string): void;

@@ -9,7 +9,7 @@ alter table public.refresh_state add column if not exists swapped int not null d
 alter table public.refresh_state add column if not exists swapped_at timestamptz;
 -- The optional extra jobs (public data from Stapply, lib/extra.ts). Only the web page changes these (POST /api/refresh/extra);
 -- the AI's door (lib/agent.ts, oj.mjs) cannot.
-alter table public.refresh_state add column if not exists extra_choice text;           -- null = never asked (nothing is downloaded) | 'on' | 'off'
+alter table public.refresh_state add column if not exists extra_choice text;           -- null = never asked (counts as on) | 'on' | 'off' (only 'off' is off)
 alter table public.refresh_state add column if not exists extra_problem text;          -- failed | partial | stale | format: how the last read ended, null = fine
 alter table public.refresh_state add column if not exists extra_data_at timestamptz;   -- generated_at of the data in use
 alter table public.refresh_state add column if not exists extra_source_at timestamptz; -- generated_at of the newest data the source offered when last looked at
@@ -29,3 +29,4 @@ alter table public.refresh_state add column if not exists extra_retries int not 
 alter table public.refresh_state add column if not exists extra_pending_at timestamptz;    -- the date of data that is downloaded but not in the library yet
 alter table public.refresh_state add column if not exists extra_added int;                 -- jobs the last import added
 alter table public.refresh_state add column if not exists extra_bytes double precision;    -- bytes the last download really fetched
+alter table public.refresh_state add column if not exists extra_busy_day text;             -- the day a download was started and has not ended yet; still set when the program starts means it was cut short

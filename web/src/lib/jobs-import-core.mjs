@@ -144,7 +144,7 @@ const lastByKey = (rows, key) => [...new Map(rows.map((r) => [r[key], r])).value
  * Returns { imported, updated, closed, skipped, employers, samples_removed }.
  */
 export async function importJobs(db, { jobs: jobsFile, employers: employersFile }, { sampleDir = null, onProgress = null } = {}) {
-  const out = { extra_new: 0, imported: 0, updated: 0, closed: 0, skipped: 0, employers: 0, samples_removed: 0, bad_lines: 0, bad_examples: [] };
+  const out = { extra_new: 0, extra_skipped: 0, imported: 0, updated: 0, closed: 0, skipped: 0, employers: 0, samples_removed: 0, bad_lines: 0, bad_examples: [] };
   // a damaged line is skipped and counted; the first few are named so the user can look
   const onBad = ({ line, reason }) => { out.bad_lines++; if (out.bad_examples.length < 5) out.bad_examples.push({ line, reason }); };
   // employers first: jobs point at them
@@ -194,6 +194,7 @@ export async function importJobs(db, { jobs: jobsFile, employers: employersFile 
       const n = batch.length;
       batch = batch.filter((j) => j.source !== "stapply");
       out.skipped += n - batch.length;
+      out.extra_skipped += n - batch.length;
       if (!batch.length) return;
     }
     const rows = lastByKey(batch.map((j) => {
@@ -222,7 +223,7 @@ export async function importJobs(db, { jobs: jobsFile, employers: employersFile 
       && typeof j.first_seen === "string";
     if (!ok || j.ats === "sample") { out.skipped++; continue; }
     const source = j.source === "stapply" ? "stapply" : null;
-    if (source && !allowExtra) { out.skipped++; continue; }
+    if (source && !allowExtra) { out.skipped++; out.extra_skipped++; continue; }
     // the cities of the board's location text, and their states added to the job's own
     const where = placesForJob(j.board_location, Array.isArray(j.states) ? j.states : []);
     batch.push({

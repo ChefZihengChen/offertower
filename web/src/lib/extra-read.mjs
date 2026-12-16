@@ -407,6 +407,7 @@ async function scanSource({ net, src, source, info, prev, lib = new Set(), today
       onPicks(k);
     }
   }
+  picks.length = 0;      // nothing of this source is needed any more: it does not wait in memory for the other sources
   return got;
   };
   return { boards, badUrls, picks: picks.length, fetchTexts };
@@ -575,6 +576,7 @@ export async function readExtra(opts) {
         carry(rec.s, r.boards, (l) => { rec.gz.write(JSON.stringify(l) + "\n"); });
         rec.gz.end();
         await rec.done;
+        rec.scan = null;
         Object.assign(boards, r.boards);
         badUrls += r.badUrls;
         jobs += rec.n;
@@ -641,6 +643,20 @@ export async function peekExtra(opts) {
     const offline = e instanceof ExtraError && e.offline;
     return { status: offline ? "offline" : "failed", need: false, first: false, dataAt: null, reason: String(e?.message ?? e).slice(0, 200) };
   }
+}
+
+/** A short fingerprint of the companies list: a download made for another list is not the one wanted now. */
+export function sourcesSha(sourcesFile) {
+  return crypto.createHash("sha256").update(fs.readFileSync(sourcesFile)).digest("hex").slice(0, 16);
+}
+
+/** The date and list of a finished download that waits in `dir` (meta.json is written last), or null. */
+export function stagedInfo(dir) {
+  try {
+    const m = JSON.parse(fs.readFileSync(path.join(dir, "meta.json"), "utf8"));
+    if (!fs.existsSync(path.join(dir, "jobs.jsonl.gz")) || m.on !== true) return null;
+    return { generatedAt: m.generated_at, sha: m.sources_sha ?? null };
+  } catch { return null; }
 }
 
 /** Move a finished read (jobs file, then meta.json, which says it is whole) from the side folder to the folder run.py reads. */

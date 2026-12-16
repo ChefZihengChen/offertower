@@ -11,7 +11,7 @@ import type { ExtraProgressNote } from "./extra-read.mjs";
 import { writeOff } from "./extra-read.mjs";
 
 // The optional extra jobs: public job data that Stapply publishes, for the companies whose career pages this program cannot
-// read itself. The switch is the user's: null (never asked) downloads nothing; only the web page changes it
+// read itself. The switch is the user's: null (never asked) counts as on, only "off" is off; only the web page changes it
 // (POST /api/refresh/extra), never the AI's door (lib/agent.ts, oj.mjs). The reading is lib/extra-read.mjs, a separate
 // Node process; the rules are in docs/specs/大公司岗位.md and docs/specs/大公司岗位_自动补设计.md. Default: on (never asked
 // counts as on); only the user's "off" is off. Nothing is downloaded until a page tells the program that it showed the pop-up
@@ -21,7 +21,7 @@ const ROOT = path.resolve(process.cwd(), "..");
 // looked at the progress (the automatic retries wait for a page that is open).
 export type ExtraJob = { id: number; cancelled: boolean; day: string; why: string };
 type G = { __extraPhase?: ExtraPhase; __extraChild?: { kill: () => void } | null; __jobsImport?: boolean;
-  __extraJob?: ExtraJob | null; __extraProgress?: ExtraProgress | null; __extraWatchAt?: number; __extraClaim?: string | null; __extraCounts?: { in_library: number; will_remove: number; will_remove_undecided: number; will_keep: number } };
+  __extraJob?: ExtraJob | null; __extraProgress?: ExtraProgress | null; __extraWatchAt?: number; __extraClaim?: string | null; __extraAgain?: string | null; __extraCountsAt?: number; __extraCounts?: { in_library: number; will_remove: number; will_remove_undecided: number; will_keep: number } };
 export const g = globalThis as unknown as G;
 
 const workDir = () => process.env.OJ_PIPELINE_WORK || path.join(ROOT, "pipeline", ".work");
@@ -92,7 +92,7 @@ export async function extraView(s: RefreshState, o: { running: boolean; auto: bo
   // "downloading" only while the reader really runs; waiting, sorting and putting into the library are "merging"
   const phase: ExtraPhase = !job ? null : progress?.step === "download" ? "downloading" : "merging";
   const today = dateIn(o.now, tz);
-  const filling = !!job;
+  const filling = !!job;   // (while a download runs the library is counted at most every ten seconds, not on every poll)
   return {
     choice, asked: s.extraChoice != null, phase, ever_ok: s.extraOkAt != null,
     first_done_at: s.extraFirstDoneAt, first_added: s.extraFirstAdded, problem: choice === "on" ? s.extraProblem : null,
@@ -103,7 +103,8 @@ export async function extraView(s: RefreshState, o: { running: boolean; auto: bo
     prompted_today: s.extraPromptDay === today, retries_today: s.extraRetryDay === today ? s.extraRetries : 0,
     pending: s.extraPendingAt != null, added: s.extraAdded, last_bytes: s.extraBytes,
     // counting the library every two seconds while a download runs would be slow for nothing
-    counts: filling ? g.__extraCounts ?? ZERO : choice === "on" || s.extraChoice === "off" ? (g.__extraCounts = await extraCounts()) : ZERO,
+    counts: filling && g.__extraCounts && o.now - (g.__extraCountsAt ?? 0) < 10_000 ? g.__extraCounts
+      : choice === "on" || s.extraChoice === "off" ? ((g.__extraCountsAt = o.now), (g.__extraCounts = await extraCounts())) : ZERO,
   };
 }
 const ZERO = { in_library: 0, will_remove: 0, will_keep: 0, will_remove_undecided: 0 };
@@ -128,12 +129,18 @@ export function extraHooks() {
       if (patch) await writeState(patch);
     },
     /** After an import that worked: data that was waiting for the library is now in it. */
-    imported: async (n: { extra_new?: number }) => {
+    imported: async (n: { extra_new?: number; extra_skipped?: number }) => {
       const st = await readState();
       if (st.extraChoice === "off" || st.extraPendingAt == null) return;
-      // "not today" while the import ran: the jobs from outside were left out, the data still waits
-      if (st.extraSkipUntil != null && st.extraSkipUntil > Date.now()) return;
-      const patch: Partial<RefreshState> = { extraOkAt: Date.now(), extraDataAt: st.extraPendingAt, extraPendingAt: null, extraAdded: n.extra_new ?? 0 };
+      // what earlier tries for the same data already added (extraAdded holds it while the data waits), and this one's
+      const added = (st.extraAdded ?? 0) + (n.extra_new ?? 0);
+      // "not today" while the import ran: some jobs from outside were left out. The data keeps waiting (the import is done again
+      // later), and what came in so far is counted, so the number at the end is right.
+      if ((n.extra_skipped ?? 0) > 0 || (st.extraSkipUntil != null && st.extraSkipUntil > Date.now())) {
+        await writeState({ extraAdded: added });
+        return;
+      }
+      const patch: Partial<RefreshState> = { extraOkAt: Date.now(), extraDataAt: st.extraPendingAt, extraPendingAt: null, extraAdded: added };
       // "first time done" and the number added are for a read that took every company; one with a source missing says so instead
       const whole = st.extraProblem == null;
       if (whole) patch.extraFails = 0;
@@ -149,6 +156,24 @@ export function extraHooks() {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * An import nobody asked the download for (`node oj.mjs jobs import`): if the jobs of the data that was waiting are in the library
+ * now, the data is no longer waiting. The check is the data's date in the rows themselves.
+ */
+export async function manualImported(n: { extra_new?: number; extra_skipped?: number }) {
+  const st = await readState();
+  if (st.extraChoice === "off" || st.extraPendingAt == null || (n.extra_skipped ?? 0) > 0) return;
+  const day = new Date(st.extraPendingAt).toISOString().slice(0, 10);
+  const have = await one("select 1 as x from public.jobs where source = 'stapply' and source_date >= $1::date limit 1", [day]);
+  if (have) await extraHooks().imported(n);
+}
+
+/** Live numbers for "never again": what would go and what would stay, counted now (also in the middle of a download). */
+export async function liveCounts() {
+  g.__extraCounts = await extraCounts();
+  return g.__extraCounts;
+}
 
 /** The end of the user's day (a moment on the next day) for "not today". */
 export function endOfDay(now: number, tz: string | null | undefined): number {

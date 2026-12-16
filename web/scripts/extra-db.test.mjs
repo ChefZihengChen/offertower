@@ -65,6 +65,7 @@ test("the import skips rows from outside data only when the switch is off or the
     const r = await importJobs(db, { jobs: path.join(dir, "jobs.v1.jsonl.gz"), employers: null });
     assert.equal(r.imported, 2, `choice ${c}: own job and the row with an unknown source (counts as ours: no source)`);
     assert.equal(r.extra_new, 0);
+    assert.equal(r.extra_skipped, 2, "the rows left out are counted: the import is known to be incomplete");
     assert.equal((await rows("select count(*)::int as n from jobs where source = 'stapply'"))[0].n, 0);
     await rows("delete from jobs where job_key like 'workday:%' or job_key like 'greenhouse:%'");
   }
@@ -73,6 +74,7 @@ test("the import skips rows from outside data only when the switch is off or the
   await rows("update refresh_state set extra_choice = null");
   const never = await importJobs(db, { jobs: path.join(dir, "jobs.v1.jsonl.gz"), employers: null });
   assert.equal(never.imported, 4, "never asked: the outside rows come in");
+  assert.equal(never.extra_skipped, 0);
   assert.equal(never.extra_new, 2, "the two stapply rows are the ones this import added");
   await rows("delete from jobs where job_key like 'workday:%' or job_key like 'greenhouse:%'");
   await skip(null);

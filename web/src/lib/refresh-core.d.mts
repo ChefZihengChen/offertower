@@ -14,7 +14,7 @@ export type RefreshState = {
   extraFirstDoneAt: number | null; extraFirstAdded: number | null; extraDueAt: number | null; extraFails: number; extraBase: number | null;
   // downloads that start by themselves (lib/refresh.ts): the day the pop-up was shown, "not today", "no pop-up each day", retries today, data waiting to go into the library
   extraPromptDay: string | null; extraSkipUntil: number | null; extraQuiet: boolean; extraRetryDay: string | null; extraRetries: number;
-  extraPendingAt: number | null; extraAdded: number | null; extraBytes: number | null;
+  extraPendingAt: number | null; extraAdded: number | null; extraBytes: number | null; extraBusyDay: string | null;
 };
 export type RefreshNote = { age: { unit: "now" | "hours" | "days"; n: number } | null; running: boolean; problem: "no_python" | "offline" | "failed" | null; refused: boolean };
 type Spawn = (cmd: string, args: string[], opts: Record<string, unknown>) => unknown;
@@ -25,9 +25,9 @@ export function runPipeline(a: { spawn: Spawn; platform: string; cwd: string; en
 export function refreshOnce(deps: {
   now: () => number; spawn: Spawn; platform: string; cwd: string; env?: Record<string, string | undefined>;
   state: { set: (patch: Partial<RefreshState>) => Promise<void> };
-  importJobs: () => Promise<{ imported?: number; closed?: number; extra_new?: number }>;
+  importJobs: () => Promise<{ imported?: number; closed?: number; extra_new?: number; extra_skipped?: number }>;
   onProgress?: (n: { part: string; done: number | null; total: number | null }) => void;
-  extra?: { retry?: () => Promise<void>; imported?: (n: { imported?: number; closed?: number; extra_new?: number }) => Promise<void> };
+  extra?: { retry?: () => Promise<void>; imported?: (n: { imported?: number; closed?: number; extra_new?: number; extra_skipped?: number }) => Promise<void> };
 }): Promise<{ ok: boolean; status: string; code?: string; imported?: number; closed?: number }>;
 export function ageOf(updatedAt: number, now: number): { unit: "now" | "hours" | "days"; n: number };
 export function refreshNote(s: { running: boolean; lastSuccessAt: number | null; status: string | null; code?: string | null }, now: number): RefreshNote | null;
