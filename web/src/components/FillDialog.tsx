@@ -25,7 +25,7 @@ export function FillDialog({ locale, offer, companies, held, now, lost, off, bus
   const title = useId();
   const [ready, setReady] = useState(false);   // the first half second is over
   const confirming = !!off.counts;
-  const leave = () => { if (!ready) return; if (confirming) off.cancel(); else onClose(); };
+  const leave = () => { if (!ready) return; if (!confirming) onClose(); else if (!off.busy) off.cancel(); };   // while the jobs are being removed it stays
   useDialog(box, leave);
 
   // drawn: two frames after it was put on the page. Told once, though React runs effects twice in development.
@@ -52,7 +52,7 @@ export function FillDialog({ locale, offer, companies, held, now, lost, off, bus
   );
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-3 sm:items-center sm:p-6 print:hidden" data-fill-dialog={view}
-      onMouseDown={(e) => { if (e.target !== e.currentTarget) return; e.preventDefault(); if (!off.busy) leave(); }}>
+      onMouseDown={(e) => { if (e.target !== e.currentTarget) return; e.preventDefault(); leave(); }}>
       <div ref={box} role="dialog" aria-modal="true" aria-labelledby={title}
         className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-xl flex-col rounded-xl bg-white text-sm text-slate-800 shadow-xl sm:max-h-[calc(100dvh-3rem)]">
         {confirming ? <div className="overflow-y-auto p-5"><OffConfirm locale={locale} off={off} titleId={title} /></div> : (

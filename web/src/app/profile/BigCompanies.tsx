@@ -25,7 +25,7 @@ export function BigCompanies({ locale, initial, onboarded }: { locale: Locale; i
     setBusy(false);
     if (!r.ok) { setMsg({ ok: false, text: errorText(locale, r.code) }); return; }
     heard(r.data.extra);
-    if (r.data.started === false) setMsg({ ok: false, text: fillText.notStarted(t) });
+    if (r.data.started === false) setMsg({ ok: false, text: r.data.reason === "no_python" || s.status === "no_python" ? fillText.noPython(t) : fillText.notStarted(t) });
     void look();
   }
   const off = useTurnOff(locale, {

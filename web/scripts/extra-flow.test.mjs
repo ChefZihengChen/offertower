@@ -3,10 +3,13 @@
 // stops the refresh that was there before.
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
 import { tFor } from "../src/lib/i18n.ts";
 import { isLinkedInUrl, fetchHtml, UA } from "../src/lib/page-read.ts";
 import { isOwnPage } from "../src/lib/same-origin.ts";
+import { cardKey } from "../src/app/today/card-keys.ts";
 import { advance, slowText, stepText, uncounted } from "../src/components/fill-text.ts";
 import { extraBackoffMs, extraLine, extraOutcome, extraRetryPatch, refreshOnce, runExtraReader, shouldRefresh } from "../src/lib/refresh-core.mjs";
 
@@ -137,7 +140,7 @@ test("the reader process: its answer, a crash, no answer, the time limit, and be
 
 // ---------------------------------------------------------------- the line (docs/specs/大公司岗位_自动补设计.md 3.2)
 const t = tFor("zh"), te = tFor("en");
-const view = (o = {}) => ({ choice: "on", phase: null, ever_ok: false, first_done_at: null, first_added: null, added: null, pending: false, skipped_today: false, retries_today: 0, problem: null, data_date: null, source_date: null, ...o });
+const view = (o = {}) => ({ choice: "on", phase: null, ever_ok: false, ok_at: null, first_done_at: null, first_added: null, added: null, pending: false, skipped_today: false, retries_today: 0, problem: null, data_date: null, source_date: null, ...o });
 const line = (o, s = {}, tt = t) => extraLine({ note: null, swapped: 0, extra: view(o), now: NOW, ...s }, tt, (d) => d.slice(5).replace("-", "/"));
 
 test("the status line: nothing while it is off, has nothing to say, or the progress bar shows", () => {
@@ -153,12 +156,14 @@ test("the status line: how it ended (R1, R2), for half an hour, the first time a
   assert.match(done.text, /多了 8,600 个/);
   assert.match(line({ ever_ok: true, first_done_at: NOW - 5 * 60_000, first_added: 1 }, {}, te).text, /1 job added/);
   const daily = { ever_ok: true, first_done_at: NOW - 48 * H, first_added: 8600, added: 126 };
-  assert.equal(line(daily), null, "the page saw nothing end");
-  assert.match(line(daily, { ended: NOW - 60_000 }).text, /多了 126 个/, "the number of today, not of the first time");
-  assert.equal(line(daily, { ended: NOW - 31 * 60_000 }), null, "after half an hour only the usual line");
-  const none = line({ ...daily, added: 0 }, { ended: NOW });
+  assert.match(line({ ...daily, ok_at: NOW - 60_000 }).text, /多了 126 个/, "the number of today, not of the first time");
+  assert.equal(line({ ...daily, ok_at: NOW - 31 * 60_000 }), null, "after half an hour only the usual line");
+  assert.equal(line({ ever_ok: true, ok_at: NOW - 5 * 60_000, first_done_at: NOW - 5 * 60_000 + 20, first_added: 8600, added: 8600 }).id, "R1");
+  assert.equal(line({ ever_ok: true, first_done_at: NOW - 20 * 60_000, first_added: 8600, ok_at: NOW, added: 0 }).id, "R2", "nothing came in the second time: the first number is not said again");
+  assert.equal(line({ ever_ok: true, first_done_at: NOW - 60_000, first_added: 8600, ok_at: NOW - 60_020, added: 0 }).id, "R2", "a run after it imported nothing, and its time was not moved");
+  const none = line({ ...daily, added: 0, ok_at: NOW });
   assert.deepEqual([none.id, none.tone, none.search], ["R2", "gray", false]);
-  for (const o of [{ problem: "failed" }, { problem: "partial" }, { pending: true }]) assert.ok(!["R1", "R2"].includes(line({ ...daily, ...o }, { ended: NOW }).id), "not done");
+  for (const o of [{ problem: "failed" }, { problem: "partial" }, { pending: true }]) assert.ok(!["R1", "R2"].includes(line({ ...daily, ok_at: NOW, ...o }).id), "not done");
 });
 
 test("the status line: not today, failed, given up for today, downloaded but not in, only some companies; each with its button", () => {
@@ -173,6 +178,14 @@ test("the status line: not today, failed, given up for today, downloaded but not
   assert.equal(line({ ever_ok: true, problem: "partial" }).text, "大公司岗位先补上了一部分，有些公司这次没下载到，会再试。");
   assert.equal(line({ ever_ok: true, problem: "partial" }, {}, te).text, "Some big-company jobs are in. Some companies did not download this time; we'll try again.");
   assert.equal(line({ problem: "partial" }), null, "nothing is in yet: nothing to say");
+  // two automatic tries used: nothing more happens today, so no line promises it
+  for (const o of [{ pending: true }, { ever_ok: true, problem: "partial" }, { problem: "failed" }]) {
+    const zh = line({ ...o, retries_today: 2 }), en = line({ ...o, retries_today: 2 }, {}, te);
+    assert.equal(zh.tone, "gray");
+    assert.match(zh.text, /明天再试/); assert.doesNotMatch(zh.text, /会再试/);
+    assert.match(en.text, /tomorrow/);
+    assert.equal(zh.action, "retry");
+  }
 });
 
 test("the status line: data too old or in a changed format keeps its words", () => {
@@ -190,6 +203,25 @@ test("the status line: what has the floor first: the samples swap, a problem wit
   assert.equal(line({ problem: "failed" }, { swapped: 5 }), null);
   assert.equal(line({ problem: "failed" }, { note: { problem: "offline", running: false } }), null, "the same cause is not said twice");
   assert.equal(line({ ever_ok: true, problem: "failed" }, { note: { problem: null, running: true } }), null, "the usual 'updating' line comes before an old problem");
+});
+
+test("the swipe deck's keys do nothing while any dialog is open, whatever has the focus", () => {
+  const page = (dialog) => ({ querySelector: (q) => (dialog && q === '[role="dialog"]' ? {} : null) });
+  const el = (field) => ({ closest: () => (field ? {} : null) });
+  const key = (k, o = {}) => cardKey({ key: k, target: "target" in o ? o.target : el(o.field) }, o.undo ?? true, page(o.dialog));
+  assert.deepEqual(["ArrowRight", "ArrowLeft", "z", "Backspace", "x"].map((k) => key(k)), ["want", "skip", "undo", "undo", null]);
+  for (const k of ["ArrowRight", "ArrowLeft", "z", "Backspace"]) {
+    assert.equal(key(k, { dialog: true }), null, `${k} with a dialog open`);
+    assert.equal(key(k, { dialog: true, target: null }), null, `${k} with a dialog open and the focus nowhere`);
+    assert.equal(key(k, { field: true }), null, `${k} while typing`);
+  }
+  assert.equal(key("z", { undo: false }), null);
+  // the deck has no other way in, and every dialog of the app carries the role the check looks for
+  const src = path.join(import.meta.dirname, "..", "src");
+  const deck = fs.readFileSync(path.join(src, "app", "today", "TodayView.tsx"), "utf8");
+  assert.match(deck, /cardKey\(e, canUndo\)/);
+  assert.doesNotMatch(deck, /e\.key ===/);
+  for (const f of ["FillDialog", "FirstUseNotice", "AddGuard"]) assert.match(fs.readFileSync(path.join(src, "components", `${f}.tsx`), "utf8"), /role="dialog"/, f);
 });
 
 test("the three-part bar: real counts only, never back within a fill, a new run starts over", () => {

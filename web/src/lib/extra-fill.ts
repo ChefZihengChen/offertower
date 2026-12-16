@@ -180,14 +180,18 @@ export async function shown(): Promise<{ ok: boolean; started: boolean; reason?:
 
 /** Start from a page that is open and where the user just chose to: the profile page switch, "continue", "try now". */
 export async function startNow(why: string): Promise<boolean> {
+  return (await startNowWhy(why)).started;
+}
+/** Same, with the reason when it did not start ("no_python", "off", ...). */
+export async function startNowWhy(why: string): Promise<{ started: boolean; reason?: string }> {
   g.__extraWatchAt = Date.now();
   const gt = await gate(true);
-  if (!gt.ok) return false;
+  if (!gt.ok) return { started: false, reason: gt.why };
   await markPrompted(gt.today);
   g.__extraClaim = gt.today;
   // one is running (it may have left rows out because of an earlier "not today"): this one is done after it, if it is still wanted
-  if (running()) { g.__extraAgain = why; return true; }
-  return startFill(why);
+  if (running()) { g.__extraAgain = why; return { started: true }; }
+  return { started: startFill(why) };
 }
 
 /** "Not today": stop now, until the end of the user's day. */
@@ -209,11 +213,11 @@ export async function skipToday(): Promise<void> {
 }
 
 /** "Continue" after "not today": the held back data is sorted and put in; downloaded again only if the download was cut. */
-export async function continueFill(): Promise<{ started: boolean }> {
+export async function continueFill(): Promise<{ started: boolean; reason?: string }> {
   await writeState({ extraSkipUntil: null });
   // still sorting or importing: whatever the import left out is done again when this run ends
   if (running()) { g.__extraAgain = "continue"; return { started: true }; }
-  return { started: await startNow("continue") };
+  return startNowWhy("continue");
 }
 
 export async function setQuiet(on: boolean) {
@@ -300,6 +304,10 @@ async function runFill(job: { id: number; cancelled: boolean }) {
     const st = await readState();
     if (st.extraChoice === "off") { fs.rmSync(stagingDir(), { recursive: true, force: true }); return; }
     const patch = extraOutcome(a, st, Date.now());
+    // Nothing has been put into the library by this run (yet): the number of an import from an EARLIER DAY must not be shown as
+    // today's. (One from today stays: a second run right behind a good one, for example a "continue" asked for while it was
+    // still importing, finds nothing new, and must not wipe the number the first one brought.)
+    if (st.extraPendingAt == null && dateIn(st.extraOkAt, await userTz()) !== dateIn(Date.now(), await userTz())) patch.extraAdded = 0;
     if (a.bytes && a.bytes > 0 && !a.unchanged) patch.extraBytes = a.bytes;
     await writeState(patch);
     if (a.status !== "ok") { fs.rmSync(stagingDir(), { recursive: true, force: true }); return; }

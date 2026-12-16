@@ -42,17 +42,17 @@ const POLL_FAST = 2_000, POLL_SLOW = 30_000;
 
 /** The state of the page, asked again every 2 seconds while jobs are being added (30 otherwise), never while the tab is hidden, at once
  *  when it is looked at again. `held`: the progress to draw, which never goes back. `filling` ends only when two looks in a row say so (a
- *  "continue" ends one run and starts the next a moment later). `lost`: the program stopped answering. */
+ *  "continue" ends one run and starts the next a moment later). `ended`: when this page saw it end. `lost`: the program stopped answering. */
 export function useFill(initial: FillState, { fast = false }: { fast?: boolean } = {}) {
-  const [{ s, held, filling }, set] = useState<{ s: FillState; held: Held | null; filling: boolean; settling: boolean }>(() => ({
-    s: initial, held: advance(null, initial.extra.progress), filling: initial.extra.phase != null, settling: false }));
+  const [{ s, held, filling, ended }, set] = useState<{ s: FillState; held: Held | null; filling: boolean; settling: boolean; ended: number | null }>(() => ({
+    s: initial, held: advance(null, initial.extra.progress), filling: initial.extra.phase != null, settling: false, ended: null }));
   const [misses, setMisses] = useState(0);
   const asking = useRef(false);
   const take = useCallback((patch: Partial<FillState>) => set((o) => {
     const next = { ...o.s, ...patch };
-    if (next.extra.phase != null) return { s: next, held: advance(o.held, next.extra.progress) ?? o.held, filling: true, settling: false };
+    if (next.extra.phase != null) return { s: next, held: advance(o.held, next.extra.progress) ?? o.held, filling: true, settling: false, ended: null };
     const settling = o.filling && !o.settling && next.extra.choice === "on" && !next.extra.skipped_today;
-    return { s: next, held: settling ? o.held : null, filling: settling, settling };
+    return { s: next, held: settling ? o.held : null, filling: settling, settling, ended: o.filling && !settling ? next.now : o.ended };
   }), []);
   /** The state a button's answer brought. */
   const heard = useCallback((extra: ExtraView) => take({ extra, now: Date.now() }), [take]);
@@ -74,7 +74,7 @@ export function useFill(initial: FillState, { fast = false }: { fast?: boolean }
     document.addEventListener("visibilitychange", seen);
     return () => { window.clearInterval(h); document.removeEventListener("visibilitychange", seen); };
   }, [look, quick]);
-  return { s, held, filling, heard, look, lost: quick && misses >= 3 };
+  return { s, held, filling, ended, heard, look, lost: quick && misses >= 3 };
 }
 
 // ------------------------------------------------------------------------------------------------ the bar
@@ -153,7 +153,7 @@ export function useTurnOff(locale: Locale, { onOff, onExtra }: { onOff: (removed
     await off(counts.will_remove, true);
     setBusy(false);
   }
-  return { counts, again, busy, err, ask, confirm, cancel: () => { setCounts(null); setErr(""); } };
+  return { counts, again, busy, err, ask, confirm, cancel: () => { if (busy) return; setCounts(null); setErr(""); } };
 }
 export type TurnOff = ReturnType<typeof useTurnOff>;
 

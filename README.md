@@ -200,8 +200,8 @@ yourself.
   date of the data; check the company's own site before you apply.
   - When: once your profile is set up and the first real jobs are in, the first time you open "Today" each day. The app looks
     at a small list file; if there is something new, a pop-up says so and the download starts, with its progress. You can let
-    it go on in the background, stop it for the day, or turn it off. No download starts while no page is open. Telling your AI
-    "refresh jobs" does not download it, and neither does the app when automatic updates are off (`OJ_AUTO_REFRESH=0`).
+    it go on in the background, stop it for the day, or turn it off. Once you tick "without this pop-up", it starts right
+    away when you open Today. No download starts while no page is open. Telling your AI "refresh jobs" does not download it, and neither does the app when automatic updates are off (`OJ_AUTO_REFRESH=0`).
   - How much: about 200 MB the first time. Later ones are usually smaller, depending on what changed.
   - How Stapply collects it: it uses browser-simulating tools on Workday, Meta and Tesla to get past those sites' bot
     checks. **This program does not do that**: it only downloads the files Stapply already published, and when it meets a

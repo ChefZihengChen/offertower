@@ -101,7 +101,7 @@ export async function extraView(s: RefreshState, o: { running: boolean; auto: bo
     progress,
     quiet: s.extraQuiet, skipped_today: s.extraSkipUntil != null && s.extraSkipUntil > o.now,
     prompted_today: s.extraPromptDay === today, retries_today: s.extraRetryDay === today ? s.extraRetries : 0,
-    pending: s.extraPendingAt != null, added: s.extraAdded, last_bytes: s.extraBytes,
+    pending: s.extraPendingAt != null, added: s.extraAdded, last_bytes: s.extraBytes, ok_at: s.extraOkAt,
     // counting the library every two seconds while a download runs would be slow for nothing
     counts: filling && g.__extraCounts && o.now - (g.__extraCountsAt ?? 0) < 10_000 ? g.__extraCounts
       : choice === "on" || s.extraChoice === "off" ? ((g.__extraCountsAt = o.now), (g.__extraCounts = await extraCounts())) : ZERO,
@@ -194,9 +194,16 @@ export async function userTz(): Promise<string> {
 /** Switch on from the profile page: the choice is saved (a "not today" and "don't ask" are cleared); the caller starts the download. */
 export async function turnOn() {
   const st = await readState();
-  if (st.extraChoice === "on" && st.extraSkipUntil == null) return;
+  // never asked counts as on: nothing is reset (data that waits for the library, what was added ...), only "not today" is lifted
+  if (st.extraChoice !== "off") {
+    if (st.extraChoice !== "on" || st.extraSkipUntil != null) {
+      // (first time it is said: the jobs from outside the library already holds are not "added" later)
+      const held = st.extraBase == null ? await one<{ n: number }>("select count(*)::int as n from public.jobs where source = 'stapply' and status = 'open'") : null;
+      await writeState({ extraChoice: "on", extraSkipUntil: null, ...(held ? { extraBase: held.n } : {}) });
+    }
+    return;
+  }
   const held = await one<{ n: number }>("select count(*)::int as n from public.jobs where source = 'stapply' and status = 'open'");
-  if (st.extraChoice === "on") { await writeState({ extraSkipUntil: null }); return; }
   await writeState({
     extraBase: held?.n ?? 0,
     extraChoice: "on", extraProblem: null, extraFails: 0, extraDueAt: null, extraDataAt: null, extraOkAt: null, extraSkipUntil: null,

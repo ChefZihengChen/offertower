@@ -66,12 +66,14 @@ export type ExtraView = {
   /** never asked counts as "on" */
   choice: "on" | "off"; asked: boolean; phase: ExtraPhase;
   progress: ExtraProgress | null; quiet: boolean; skipped_today: boolean; prompted_today: boolean; retries_today: number;
-  pending: boolean; added: number | null; last_bytes: number | null; ever_ok: boolean; first_done_at: number | null; first_added: number | null;
+  pending: boolean; added: number | null; last_bytes: number | null;
+  /** ms since 1970 of the last time jobs were put into the library (null: never); `added` is for that import only, 0 when the last run imported nothing */
+  ok_at: number | null; ever_ok: boolean; first_done_at: number | null; first_added: number | null;
   problem: ExtraProblem; data_date: string | null; source_date: string | null;
   companies: string[]; can_ask: boolean;
   counts: { in_library: number; will_remove: number; will_remove_undecided: number; will_keep: number };
 };
 export type ExtraLine = { id: string; tone: "blue" | "green" | "gray"; text: string; append: boolean; search: boolean; action: "retry" | "continue" | null };
-export function extraLine(s: { note: RefreshNote | null; swapped?: number; ended?: number | null; now: number;
-    extra: Pick<ExtraView, "choice" | "phase" | "ever_ok" | "first_done_at" | "first_added" | "added" | "pending" | "skipped_today" | "retries_today" | "problem" | "source_date"> | null },
+export function extraLine(s: { note: RefreshNote | null; swapped?: number; now: number;
+    extra: Pick<ExtraView, "choice" | "phase" | "ever_ok" | "first_done_at" | "first_added" | "added" | "pending" | "skipped_today" | "retries_today" | "problem" | "source_date" | "ok_at"> | null },
   t: (zh: string, en: string) => string, date?: (iso: string) => string): ExtraLine | null;

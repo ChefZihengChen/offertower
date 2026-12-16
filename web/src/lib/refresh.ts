@@ -5,7 +5,7 @@ import { one } from "./db";
 import { jobsImport } from "./jobs-import";
 import { readState, writeState } from "./refresh-state";
 import { extraHooks, extraView, g as gx, liveCounts, retryNow, turnOff, turnOn } from "./extra";
-import { autoRetry, continueFill, setQuiet, shown, skipToday, startNow, visit, type VisitAnswer } from "./extra-fill";
+import { autoRetry, continueFill, setQuiet, shown, skipToday, startNowWhy, visit, type VisitAnswer } from "./extra-fill";
 import {
   CHECK_EVERY_MS, refreshNote, refreshOnce, shouldRefresh, swappedCount,
   type ExtraView, type RefreshNote,
@@ -126,7 +126,7 @@ export async function extraAction(body: ExtraActionBody): Promise<ExtraActionAns
   }
   if (body.continue === true) {
     const r = await continueFill();
-    return { ok: true, started: r.started, extra: await view() };
+    return { ok: true, started: r.started, ...(r.reason ? { reason: r.reason } : {}), extra: await view() };
   }
   if (typeof body.quiet === "boolean") {
     await setQuiet(body.quiet);
@@ -134,8 +134,8 @@ export async function extraAction(body: ExtraActionBody): Promise<ExtraActionAns
   }
   if (body.choice === "on") {
     await turnOn();
-    const started = await startNow("profile");
-    return { ok: true, started, extra: await view() };
+    const r = await startNowWhy("profile");
+    return { ok: true, started: r.started, ...(r.reason ? { reason: r.reason } : {}), extra: await view() };
   }
   if (body.counts === true) {
     return { ok: true, counts: { ...(await liveCounts()), filling: !!gx.__extraJob }, extra: await view() };
@@ -154,8 +154,8 @@ export async function extraAction(body: ExtraActionBody): Promise<ExtraActionAns
   }
   if (body.retry === true) {
     const ok = await retryNow();
-    const started = ok ? await startNow("retry") : false;
-    return { ok, started, extra: await view(), ...(ok ? {} : { error: "not_on" }) };
+    const r = ok ? await startNowWhy("retry") : { started: false, reason: undefined };
+    return { ok, started: r.started, ...(r.reason ? { reason: r.reason } : {}), extra: await view(), ...(ok ? {} : { error: "not_on" }) };
   }
   return { ok: false, extra: await view(), error: "bad_request" };
 }

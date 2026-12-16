@@ -70,13 +70,16 @@ const fakeSpawn = () => {
   return c;
 };
 F.seams.spawn = fakeSpawn;
+let holdImport = null;                                              // a test may hold an import in the middle
 F.seams.importJobs = async (note) => {
   imports++;
+  note({ part: "import", done: 10, total: 100 }); await sleep(30);
+  // the real importer looks at "not today" for every batch and leaves the outside rows out; here: once, in the middle
   const st = await S.readState();
-  // the real importer leaves the outside rows out when "not today" is set
-  const skipped = st.extraSkipUntil != null && st.extraSkipUntil > Date.now();
-  note({ part: "import", done: 10, total: 100 }); await sleep(30); note({ part: "import", done: 100, total: 100 }); note({ part: "index", done: null, total: null });
-  return { imported: 7, closed: 0, extra_new: skipped ? 0 : importNew };
+  const skipped = st.extraChoice === "off" || (st.extraSkipUntil != null && st.extraSkipUntil > Date.now());
+  if (holdImport) await holdImport;
+  note({ part: "import", done: 100, total: 100 }); note({ part: "index", done: null, total: null });
+  return { imported: 7, closed: 0, extra_new: skipped ? 0 : importNew, extra_skipped: skipped ? importNew : 0 };
 };
 
 /** Watch the progress while a download runs: every distinct value seen. */
@@ -527,51 +530,136 @@ test("the user's last word wins: stopped while a lock is awaited, nothing runs f
   F.seams.spawn = real; F.seams.busyWaitMs = undefined;
 });
 
-test("in any order: nothing downloads without the pop-up; a last 'stop' or 'off' leaves no new work; a last 'on' ends complete with the right number", async () => {
+test("in any order, with several seeds: nothing downloads without the pop-up; a last 'stop' or 'off' leaves no new work; a last 'on' ends complete with the right number; the two awkward paths are always walked", async () => {
   const ops = ["visit", "shown", "skip", "continue", "off", "on", "restart", "nextday", "wait", "visit", "shown", "wait"];
-  let seed = 20261216;
-  const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
   const real = F.seams.spawn;
-  for (let round = 0; round < 10; round++) {
-    clean(); await reset(); runMs = 40 + rnd(120); srv.delayMs = rnd(2) ? 60 : 0;
-    let epoch = 0, authEpoch = -1;
-    const trail = [];
-    const asked = async (name) => {
-      const p0 = parquetAsks();
-      if (name === "visit") { const v = await F.visit(); if (v.show === "bar" && v.why === "resumed") { /* only after today's pop-up: checked below */ } }
-      else if (name === "shown") { const r = await F.shown(); if (r.started) authEpoch = epoch; }
-      else if (name === "skip") await F.skipToday();
-      else if (name === "continue") { const r = await F.continueFill(); if (r.started) authEpoch = epoch; }
-      else if (name === "off") await X.turnOff();
-      else if (name === "on") { await X.turnOn(); if (await F.startNow("profile")) authEpoch = epoch; }
-      else if (name === "restart") { const j = g.__extraJob; if (j) { j.cancelled = true; g.__extraChild?.kill(); await idle(); } restart(); }
-      else if (name === "nextday") { await idle(); epoch++; await S.writeState({ extraPromptDay: "2020-01-01", extraSkipUntil: null, extraBusyDay: null }); restart(); }
-      else if (name === "wait") await sleep(rnd(150));
-      trail.push(name);
-      if (parquetAsks() > p0 || g.__extraJob) assert.ok(authEpoch === epoch, `a download or run with no pop-up shown or button pressed today: ${trail.join(",")}`);
-    };
-    const n = 5 + rnd(6);
-    for (let i = 0; i < n; i++) await asked(ops[rnd(ops.length)]);
-    const last = ["skip", "off", "on", "continue"][rnd(4)];
-    await asked(last);
-    await until(() => !g.__extraJob && !g.__extraAgain, 40000);
-    await sleep(250);
-    await until(() => !g.__extraJob && !g.__extraAgain, 40000);
-    const st = await S.readState();
-    const [r0, i0, p0] = [runs, imports, parquetAsks()];
-    await sleep(400);
-    assert.deepEqual([runs, imports, parquetAsks(), g.__extraJob ?? null], [r0, i0, p0, null], `nothing new starts by itself at the end: ${trail.join(",")}`);
-    if (last === "skip" || last === "off") {
-      assert.ok(st.extraChoice === "off" || st.extraSkipUntil > Date.now(), `stopped: ${trail.join(",")}`);
-    } else if (last === "on" || (last === "continue" && st.extraChoice !== "off")) {
-      assert.equal(st.extraChoice === "off", false, trail.join(","));
-      assert.equal(st.extraPendingAt, null, `complete (nothing waits): ${trail.join(",")}`);
-      assert.equal(X.dateIn(st.extraDataAt, "UTC"), "2026-12-15", `the data in use is the source's: ${trail.join(",")}`);
-      assert.equal(st.extraAdded, 4, `the number is the whole of it: ${trail.join(",")}`);
-      assert.equal(JSON.parse(fs.readFileSync(path.join(work, "extra", "meta.json"), "utf8")).on, true);
+  const seen = { skipThenNextDay: 0, pressedWhileRunning: 0, queuedRun: 0 };
+  for (const seedStart of [20261216, 7, 424242, 99991]) {
+    let seed = seedStart;
+    const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+    for (let round = 0; round < 3; round++) {
+      clean(); await reset(); runMs = 40 + rnd(120); srv.delayMs = rnd(2) ? 60 : 0; holdImport = null;
+      let epoch = 0, authEpoch = -1;
+      const trail = [];
+      const asked = async (name) => {
+        const p0 = parquetAsks();
+        if (name === "visit") await F.visit();
+        else if (name === "shown") { const r = await F.shown(); if (r.started) authEpoch = epoch; }
+        else if (name === "skip") await F.skipToday();
+        else if (name === "continue") { if (g.__extraJob) seen.pressedWhileRunning++; const r = await F.continueFill(); if (r.started) authEpoch = epoch; }
+        else if (name === "off") await X.turnOff();
+        else if (name === "on") { if (g.__extraJob) seen.pressedWhileRunning++; await X.turnOn(); if (await F.startNow("profile")) authEpoch = epoch; }
+        else if (name === "restart") { const j = g.__extraJob; if (j) { j.cancelled = true; g.__extraChild?.kill(); await idle(); } restart(); }
+        else if (name === "nextday") { await idle(); epoch++; await S.writeState({ extraPromptDay: "2020-01-01", extraSkipUntil: null, extraBusyDay: null }); restart(); }
+        else if (name === "wait") await sleep(rnd(150));
+        trail.push(name);
+        if (parquetAsks() > p0 || g.__extraJob) assert.ok(authEpoch === epoch, `a download or run with no pop-up shown or button pressed today: ${trail.join(",")}`);
+      };
+      if (round === 1) {
+        // "not today" while sorting, the next day, open Today: a new pop-up, never a silent run; then the whole thing
+        await asked("shown"); await until(() => g.__extraProgress?.step === "sort" && g.__extraProgress.part !== "wait", 20000);
+        await asked("skip"); await idle(); await asked("nextday");
+        const v = await F.visit(); trail.push("visit");
+        assert.deepEqual([v.show, g.__extraJob ?? null], ["modal", null], `the next day asks again: ${trail.join(",")}`);
+        seen.skipThenNextDay++;
+        await asked("shown");
+      } else if (round === 2) {
+        // "not today" in the middle of the import, then "continue" or "on" while it is still running: it is remembered
+        let release; holdImport = new Promise((r) => (release = r));
+        await asked("shown"); await until(() => g.__extraProgress?.step === "import", 20000);
+        await asked("skip"); await sleep(80);
+        const r0 = runs;
+        await asked(rnd(2) ? "continue" : "on");
+        assert.ok(g.__extraAgain, `remembered for after this run: ${trail.join(",")}`);
+        release(); holdImport = null;
+        await idle(); await until(() => !g.__extraJob && !g.__extraAgain, 20000);
+        seen.queuedRun += runs - r0 > 0 || imports >= 2 ? 1 : 0;
+        const done = await S.readState();
+        assert.equal(done.extraPendingAt, null, `what the first import left out was done again: ${trail.join(",")}`);
+        assert.equal(done.extraAdded, 4, `and counted once: ${trail.join(",")}`);
+      }
+      const n = 3 + rnd(6);
+      for (let i = 0; i < n; i++) await asked(ops[rnd(ops.length)]);
+      const last = ["skip", "off", "on", "continue"][rnd(4)];
+      await asked(last);
+      await until(() => !g.__extraJob && !g.__extraAgain, 40000);
+      await sleep(250);
+      await until(() => !g.__extraJob && !g.__extraAgain, 40000);
+      const st = await S.readState();
+      const [r0, i0, p0] = [runs, imports, parquetAsks()];
+      await sleep(400);
+      assert.deepEqual([runs, imports, parquetAsks(), g.__extraJob ?? null], [r0, i0, p0, null], `nothing new starts by itself at the end: ${trail.join(",")}`);
+      if (last === "skip" || last === "off") {
+        assert.ok(st.extraChoice === "off" || st.extraSkipUntil > Date.now(), `stopped: ${trail.join(",")}`);
+      } else if (last === "on" || (last === "continue" && st.extraChoice !== "off")) {
+        assert.equal(st.extraChoice === "off", false, trail.join(","));
+        assert.equal(st.extraPendingAt, null, `complete (nothing waits): ${trail.join(",")}`);
+        assert.equal(X.dateIn(st.extraDataAt, "UTC"), "2026-12-15", `the data in use is the source's: ${trail.join(",")}`);
+        assert.ok(st.extraAdded === 4 || st.extraAdded === 0, `the number is the whole of it, or 0 for a run that imported nothing: ${trail.join(",")} (${st.extraAdded})`);
+        assert.equal(JSON.parse(fs.readFileSync(path.join(work, "extra", "meta.json"), "utf8")).on, true);
+      }
     }
   }
+  assert.ok(seen.skipThenNextDay >= 4 && seen.pressedWhileRunning >= 4 && seen.queuedRun >= 1, JSON.stringify(seen));
   F.seams.spawn = real;
+});
+
+test("the sequence 'shown, [import runs], on': the second run that finds nothing new does not wipe the number the first one brought", async () => {
+  clean(); await reset(); runMs = 60;
+  let release; holdImport = new Promise((r) => (release = r));
+  await F.shown(); await until(() => g.__extraProgress?.step === "import", 20000);
+  await sleep(80);                                              // the import has looked at "not today" (not set) and waits
+  await X.turnOn();
+  assert.equal(await F.startNow("profile"), true);              // asked for while it runs: remembered
+  assert.ok(g.__extraAgain);
+  release(); holdImport = null;
+  await idle(); await until(() => !g.__extraJob && !g.__extraAgain, 20000); await sleep(200); await idle();
+  const st = await S.readState();
+  assert.deepEqual([imports, st.extraAdded, st.extraPendingAt], [1, 4, null], "one import, 4 added, and the run behind it left that alone");
+  assert.ok(st.extraOkAt != null);
+  // and the same with 'not today' landing after the import looked: the order of the requests does not change the number
+  clean(); await reset(); runMs = 60; imports = 0;
+  holdImport = new Promise((r) => (release = r));
+  await F.shown(); await until(() => g.__extraProgress?.step === "import", 20000); await sleep(80);
+  await F.skipToday();
+  assert.equal((await F.continueFill()).started, true);
+  release(); holdImport = null;
+  await idle(); await until(() => !g.__extraJob && !g.__extraAgain, 20000); await sleep(200); await idle();
+  const st2 = await S.readState();
+  assert.deepEqual([st2.extraAdded, st2.extraPendingAt], [4, null]);
+});
+
+test("a run that imports nothing (the source has not changed) leaves 0 added, not the number of the last import; the time of the last good fill is in the state; no Python is said so", async () => {
+  clean(); await reset(); holdImport = null;
+  await F.shown(); await idle();
+  let st = await S.readState();
+  assert.equal(st.extraAdded, 4);
+  const okAt = st.extraOkAt;
+  assert.ok(okAt != null);
+  assert.equal((await X.extraView(st, { running: false, auto: true, now: Date.now(), swapped: 0 })).ok_at, okAt);
+  // the same day: a second run that finds nothing new keeps today's number
+  await S.writeState({ extraPromptDay: "2020-01-01" }); g.__extraClaim = null;
+  const [r0, i0] = [runs, imports];
+  await F.startNow("retry"); await idle();
+  assert.deepEqual([runs - r0, imports - i0, (await S.readState()).extraAdded], [0, 0, 4]);
+  // the next day: nothing was imported by this run, so 0, and the last good time is still the last one
+  const twoDays = okAt - 2 * 86400e3;
+  await S.writeState({ extraOkAt: twoDays, extraPromptDay: "2020-01-01" }); g.__extraClaim = null;
+  await F.startNow("retry"); await idle();
+  st = await S.readState();
+  assert.deepEqual([runs - r0, imports - i0, st.extraAdded, st.extraOkAt], [0, 0, 0, twoDays], "no import: 0 added, and the last good time is still the last one");
+  // a failed read with nothing waiting: also 0
+  await S.writeState({ extraAdded: 4, extraPromptDay: "2020-01-01" });
+  srv.generatedAt = iso(NOW - 600e3); const files = srv.files; srv.files = { workday: files.workday };
+  await F.startNow("retry"); await idle();
+  srv.files = files;
+  assert.equal((await S.readState()).extraAdded, 0);
+  // no Python: the answers of the buttons say why
+  const R = await import("../src/lib/refresh.ts");
+  await S.writeState({ status: "no_python", extraChoice: "on" });
+  const a = await R.extraAction({ choice: "on" }), b = await R.extraAction({ continue: true }), c = await R.extraAction({ retry: true });
+  assert.deepEqual([a, b, c].map((x) => [x.ok, x.started, x.reason]), [[true, false, "no_python"], [true, false, "no_python"], [true, false, "no_python"]]);
+  await S.writeState({ status: "ok" });
 });
 
 test("never again with the number the page saw: much more to remove than that asks once more", async () => {
