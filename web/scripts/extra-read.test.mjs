@@ -7,7 +7,7 @@ import path from "node:path";
 import test, { after } from "node:test";
 import zlib from "node:zlib";
 import { files, iso, NOW, parquet, server, sourcesFile, tmp, DAY } from "./extra-fixture.mjs";
-import { companyOf, dayOf, loadSources, mergeRanges, plainText, readExtra } from "../src/lib/extra-read.mjs";
+import { companyOf, dayOf, libraryKey, loadSources, mergeRanges, plainText, readExtra, staleDay } from "../src/lib/extra-read.mjs";
 
 const MAIN = path.join(import.meta.dirname, "..", "src", "lib", "extra-read-main.mjs");
 const lines = (f) => zlib.gunzipSync(fs.readFileSync(f)).toString().trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
@@ -345,6 +345,11 @@ test("a source Stapply lists as stale is a partial read; all of them stale is 's
   const all = await setup({ stale: { amazon: "old", workday: "old" } });
   const ra = await all.run();
   assert.deepEqual([ra.status, ra.format], ["stale", undefined]);
+  assert.equal(ra.sourceAt, null, "no date of their own: none is made up (not today's)");
+  const dated = await setup({ stale: { amazon: "2026-12-02", workday: { last_updated: "2026-12-09T05:00:00Z" } } });
+  assert.equal((await dated.run()).sourceAt, "2026-12-09T00:00:00.000Z", "the newest of the sources' own dates");
+  await dated.s.close();
+  assert.equal(staleDay("nonsense"), null);
   assert.deepEqual(all.meta().boards, {});
   await t.s.close(); await all.s.close();
 });
@@ -434,4 +439,15 @@ test("the small parts: dates, text, ranges, which company a link belongs to", ()
   assert.equal(co("amazon", "https://jobs.samplecloud.test.evil.example/en/jobs/1/x"), null);
   assert.equal(co("google", "https://jobs.samplecloud.test/en/jobs/1/x"), null, "a host belongs to its own source");
   assert.throws(() => loadSources(path.join(d, "nope.json")), /extra_sources/);
+});
+
+test("the library's key for a posting is the one pipeline/extra.py makes: the path as written (non-English letters stay), and every key of a joined job counts", async () => {
+  assert.equal(libraryKey("workday", "workday:t/wd1/S", "R1", "https://t.wd1.myworkdayjobs.com/en-US/S/job/Austin-TX/Caf\u00e9-R20"), "workday:t/wd1/S:Caf\u00e9-R20");
+  assert.equal(libraryKey("workday", "workday:t/wd1/S", "R1", "https://t.wd1.myworkdayjobs.com/S/job/Austin/Role%20X_R2?x=1#y"), "workday:t/wd1/S:Role%20X_R2");
+  assert.equal(libraryKey("amazon", "amazon:amazon", "123", "https://www.amazon.jobs/en/jobs/123/x"), "amazon:amazon:123");
+  const { libraryKeys } = await import("../src/lib/extra-read.mjs");
+  const f = path.join(tmp("extra"), "jobs.v1.jsonl.gz");
+  fs.writeFileSync(f, zlib.gzipSync([{ job_key: "workday:t/wd1/S:R20", job_keys: ["workday:t/wd1/S:R20", "workday:t/wd1/S:R21"], status: "open", source: "stapply" },
+    { job_key: "workday:t/wd1/S:R30", status: "closed", source: "stapply" }, { job_key: "greenhouse:x:1", status: "open", source: null }].map((r) => JSON.stringify(r)).join("\n") + "\n"));
+  assert.deepEqual([...await libraryKeys(f)].sort(), ["workday:t/wd1/S:R20", "workday:t/wd1/S:R21"]);
 });

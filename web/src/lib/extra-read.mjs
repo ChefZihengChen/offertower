@@ -286,10 +286,24 @@ function groupsOf(md) {
   return md.row_groups.map((g) => { const x = { start: n, rows: Number(g.num_rows) }; n += x.rows; return x; });
 }
 
+/** The date a stale_sources entry names (a date text, or an object holding one), as YYYY-MM-DD, or null. */
+export function staleDay(v, depth = 0) {
+  const d = dayOf(v);
+  if (d) return d;
+  if (v && typeof v === "object" && depth < 2) {
+    const found = Object.values(v).map((x) => staleDay(x, depth + 1)).filter(Boolean).sort();
+    return found.at(-1) ?? null;
+  }
+  return null;
+}
+
 /** The job_key pipeline/extra.py gives a row (a Workday job is named by the last part of its address). */
 export function libraryKey(source, board, id, url) {
   if (source === "workday") {
-    try { const last = new URL(url).pathname.split("/").filter(Boolean).at(-1); if (last) return `${board}:${last}`; } catch { /* the id stands */ }
+    // as Python's urlsplit reads it: the path as written (non-English letters and %-escapes stay as they are), not as URL() re-writes it
+    const path = String(url).replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "").split(/[?#]/)[0];
+    const last = path.split("/").filter(Boolean).at(-1);
+    if (last) return `${board}:${last}`;
   }
   return `${board}:${id}`;
 }
@@ -299,7 +313,11 @@ export async function libraryKeys(file) {
   const keys = new Set();
   if (!file || !fs.existsSync(file)) return keys;
   try {
-    for await (const j of streamJsonl(file, { onBad: () => {} })) if (j && j.source === "stapply" && j.status === "open" && typeof j.job_key === "string") keys.add(j.job_key);
+    for await (const j of streamJsonl(file, { onBad: () => {} })) if (j && j.source === "stapply" && j.status === "open") {
+      // a job that joined several postings is held under every key it has
+      if (typeof j.job_key === "string") keys.add(j.job_key);
+      if (Array.isArray(j.job_keys)) for (const k of j.job_keys) if (typeof k === "string") keys.add(k);
+    }
   } catch { /* no library, or a damaged one: nothing is held by it */ }
   return keys;
 }
@@ -430,7 +448,13 @@ export async function readExtra(opts) {
     const jobsFile = path.join(dir, "jobs.jsonl.gz");
     const tooOld = now - gen > src.maxAgeDays * 86400_000;
     // Stapply itself calls every source we read stale: the same as data that is too old (nothing new, nothing closed)
-    if (tooOld || (wanted.length > 0 && wanted.every((s) => stale.has(s)))) {
+    const allStale = !tooOld && wanted.length > 0 && wanted.every((s) => stale.has(s));
+    if (allStale) {
+      // the data's date is then the sources' own (the newest of them), never the day this was looked at; none given: no date
+      const days = wanted.map((s) => staleDay(man.stale_sources[s])).filter(Boolean).sort();
+      sourceAt = days.length ? `${days.at(-1)}T00:00:00.000Z` : null;
+    }
+    if (tooOld || allStale) {
       // too old: no new jobs, and run.py closes nothing. The old jobs file stays (its text is reused later).
       writeAtomic(metaFile, JSON.stringify({ on: true, generated_at: new Date(gen).toISOString(), checked_at: new Date(now).toISOString(), boards: {} }));
       return result({ status: "stale", code: "stale", dataDate, dataAt: sourceAt });

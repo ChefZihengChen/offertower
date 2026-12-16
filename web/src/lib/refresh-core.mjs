@@ -122,7 +122,8 @@ export function extraOutcome(res, st, now) {
   const at = (v) => { const n = typeof v === "string" ? Date.parse(v) : NaN; return isNaN(n) ? null : n; };
   const patch = {};
   const src = at(res?.sourceAt);
-  if (src != null) patch.extraSourceAt = src;
+  // stale data with no date of its own must not keep the date of an earlier read
+  if (src != null || res?.status === "stale") patch.extraSourceAt = src;
   if (res?.status === "ok" && Array.isArray(res.failed) && res.failed.length) {
     // some of the files could not be read: the rest is used (and what was not read is kept as it was), but this is not a
     // full success: say so and look again at the next hourly check, then with the usual waits
@@ -289,10 +290,11 @@ export function extraLine(s, t, date = (d) => d) {
     // while there is no problem: a read that did not work never goes on to "being added"
     if (x.phase === "downloading") return line("S2", "blue", t("正在下载大公司岗位，大约几分钟。网页照常用，先别关运行网页的那个窗口。", "Downloading big-company jobs. This takes a few minutes. Keep using the app, and leave the window that runs it open."));
     if (x.phase === "queued" && !x.problem) return line("S1", "blue", t("正在更新岗位库，完了就开始下载大公司岗位。", "Updating jobs now. Big-company jobs download right after."));
-    if (x.phase === "merging" && !x.problem) return line("S3", "blue", t("大公司岗位下载好了，正在放进岗位库，还要一会儿。", "Big-company jobs are downloaded and being added. A little longer."));
-    if (firstPartial) return line("S12", "blue", t("大公司岗位先补上了一部分，还有些公司这次没下载到，会再试。", "Some big-company jobs are in. A few companies did not download this time; we'll try again."));
+    if (x.phase === "merging" && (!x.problem || x.problem === "partial")) return line("S3", "blue", t("大公司岗位下载好了，正在放进岗位库，还要一会儿。", "Big-company jobs are downloaded and being added. A little longer."));
+    if (firstPartial) return line("S12", "blue", t("大公司岗位先补上了一部分，还有些公司这次没下载到，会再试。", "Some big-company jobs are in. Some companies did not download this time; we'll try again."));
     if (x.problem === "failed") return line("S7", "blue", t("大公司岗位这次没下载成功，会再试。其他岗位不受影响。", "Big-company jobs did not download this time. We'll try again. Other jobs are not affected."));
-    if (x.problem === "stale") return line("S10", "blue", t(`大公司岗位的数据停在 ${sd}，太旧了，先不放进来。来源更新后会自动补上。`, `Big-company data stopped at ${sd}. That is too old to add; we'll add it once the source updates.`));
+    if (x.problem === "stale") return line("S10", "blue", sd ? t(`大公司岗位的数据停在 ${sd}，太旧了，先不放进来。来源更新后会自动补上。`, `Big-company data stopped at ${sd}. That is too old to add; we'll add it once the source updates.`)
+      : t("大公司岗位的数据太旧了，先不放进来。来源更新后会自动补上。", "Big-company data is too old to add. We'll add it once the source updates."));
     if (x.problem === "format") return line("S11", "gray", t("大公司岗位的来源改了格式，这一版读不了，已有的岗位还在。请更新 Open JobHunt", "the big-company source changed its format and this version can't read it. Jobs you have stay. Please update Open JobHunt"), { append: true });
     return null;
   }
@@ -305,7 +307,8 @@ export function extraLine(s, t, date = (d) => d) {
   if (s.note?.running) return null;
   if (x.problem === "partial") return line("S13", "gray", t("部分大公司这次没更新到，会再试", "some big companies did not update this time; we'll try again"), { append: true });
   if (x.problem === "failed") return line("S8", "gray", t(`大公司岗位这次没更新成，会再试（现在用的是 ${dd} 的数据）`, `big-company jobs did not update; we'll try again (using data from ${dd})`), { append: true });
-  if (x.problem === "stale") return line("S9", "gray", t(`大公司岗位的数据停在 ${sd}，来源那边还没更新`, `big-company data stopped at ${sd}; the source has not updated since`), { append: true });
+  if (x.problem === "stale") return line("S9", "gray", sd ? t(`大公司岗位的数据停在 ${sd}，来源那边还没更新`, `big-company data stopped at ${sd}; the source has not updated since`)
+    : t("大公司岗位的数据太旧了，来源那边还没更新", "big-company data is too old; the source has not updated since"), { append: true });
   if (x.problem === "format") return line("S11", "gray", t("大公司岗位的来源改了格式，这一版读不了，已有的岗位还在。请更新 Open JobHunt", "the big-company source changed its format and this version can't read it. Jobs you have stay. Please update Open JobHunt"), { append: true });
   return null;
 }

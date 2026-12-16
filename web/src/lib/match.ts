@@ -1,4 +1,5 @@
 import "server-only";
+import { companyKeySql, typedCompanyKeys } from "./company-names";
 import { one, q } from "./db";
 import {
   ageDays, agePenalty, CLEARANCE_CLOSED, experienceYears, FEED_TOP, FUNCTION, isStale, levelOf, levelPoints, levelReason,
@@ -346,10 +347,11 @@ export function searchQuery(o: { userId: string; kw: string; place: string; spon
   // The page of job keys first (narrow rows, the newest-first index), then the columns and the user's own decision
   // for those 31 rows only: joining cards before the limit made the planner loop over every matching job (37,000
   // open jobs took 300 ms a page; scripts/perf.test.mjs keeps it in check).
-  // With a keyword, a job whose company name has a whole word equal to what was typed (every typed word) comes first:
-  // "meta" finds Meta before Metal and Metallurgy. The rest keep the order they had. Without a keyword nothing changes.
-  const words = [...new Set(((o.kw ?? "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 6))];
-  const first = words.length ? `(case when ${words.map((w) => `j.company ~* ${arg(`\\m${w}\\M`)}`).join(" and ")} then 0 else 1 end)` : "";
+  // A job whose company IS what was typed (Meta, Google, Bank of America, or a short name such as "meta" for Meta Platforms; the
+  // legal ending and ".com" do not count: lib/company-names.ts) comes first. A common word that only appears in company names
+  // ("data", "health") makes no company first: the order is then the one search always had, newest first.
+  const names = typedCompanyKeys(o.kw ?? "");
+  const first = names.length ? `(case when ${companyKeySql("j.company")} = any(${arg(names)}::text[]) then 0 else 1 end)` : "";
   const sql = `select ${JOB_COLS_J}, c.decision as mine
                    from (select j.job_key, ${SORT_DATE_SQL} as at${first ? `, ${first} as first` : ""} from jobs j
                          where ${where.join(" and ")} order by ${first ? `${first}, ` : ""}${SORT_DATE_SQL} desc, j.job_key

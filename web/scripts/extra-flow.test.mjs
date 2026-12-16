@@ -118,6 +118,8 @@ test("what a reader answer changes: ok clears the problem; trouble waits longer 
   const stale = extraOutcome({ status: "stale", sourceAt: "2026-12-10T00:00:00.000Z" }, { extraFails: 0 }, NOW);
   assert.deepEqual([stale.extraProblem, stale.extraSourceAt], ["stale", Date.parse("2026-12-10T00:00:00.000Z")]);
   assert.ok(!("extraDataAt" in stale), "old data is not taken as the data in use");
+  const undated = extraOutcome({ status: "stale" }, { extraFails: 0 }, NOW);
+  assert.ok("extraSourceAt" in undated && undated.extraSourceAt === null, "stale with no date of its own forgets the date of an earlier read");
 });
 
 /** A fake reader process that prints `out` and ends with `code`, after `ms`. */
@@ -297,7 +299,7 @@ test("the status line for a partial read: first time S12 (never 'done'), later S
   const s12 = L({});
   assert.deepEqual([s12.id, s12.tone, s12.append], ["S12", "blue", false]);
   assert.equal(s12.text, "大公司岗位先补上了一部分，还有些公司这次没下载到，会再试。");
-  assert.equal(L({}, en).text, "Some big-company jobs are in. A few companies did not download this time; we'll try again.");
+  assert.equal(L({}, en).text, "Some big-company jobs are in. Some companies did not download this time; we'll try again.");
   assert.equal(L({ phase: "downloading" }).id, "S2", "a retry under way says downloading");
   // done once before (a real timestamp, within the half hour): the problem is shown, not 'done'
   const later = L({ first_done_at: NOW - 60_000, first_added: 900 });
@@ -308,6 +310,15 @@ test("the status line for a partial read: first time S12 (never 'done'), later S
   assert.equal(L({ first_done_at: NOW - 60_000, first_added: 900, problem: null }).id, "S4", "no problem: done, as before");
   // a full failure keeps S7 / S8
   assert.equal(L({ ever_ok: false, problem: "failed" }).id, "S7");
+  // the minutes the jobs of a partial first read are put into the library: S3, with or without "ever ok"
+  assert.equal(L({ ever_ok: false, phase: "merging" }).id, "S3");
+  assert.equal(L({ ever_ok: false, phase: "merging", problem: "partial" }).id, "S3");
+  assert.equal(L({ phase: "merging" }).id, "S3");
+  assert.equal(L({ ever_ok: false, problem: "partial" }), null, "nothing is in yet: nothing to say");
+  // old data with no date of its own says so without one
+  const noDate = L({ ever_ok: false, problem: "stale", source_date: null });
+  assert.ok(noDate.id === "S10" && !/今天|undefined|null/.test(noDate.text), noDate.text);
+  assert.ok(!/stopped at/.test(L({ ever_ok: true, problem: "stale", source_date: null }, en).text));
   assert.equal(L({ problem: "failed" }).id, "S8");
 });
 

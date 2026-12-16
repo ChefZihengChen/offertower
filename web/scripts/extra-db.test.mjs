@@ -183,6 +183,9 @@ test("what the pages are told: choice, phase, problems, dates in the user's time
   v = await view();
   assert.deepEqual([v.choice, v.phase, v.data_date, v.source_date, v.can_ask], ["on", "downloading", "2026-12-14", "2026-12-14", false], "due and nothing else running: the download is what happens");
   assert.equal((await view({ running: true })).phase, "queued", "an update is running: the download waits for it");
+  await S.writeState({ extraDueAt: Date.now() - 10 * 60_000 });
+  assert.equal((await view()).phase, null, "due for ten minutes and nothing started: it waits for the next hourly look, no word of a download");
+  await S.writeState({ extraDueAt: Date.now() - 1000 });
   assert.ok(v.companies.length > 10 && v.companies.every((c) => typeof c === "string"));
   assert.equal(new Set(v.companies).size, v.companies.length);
   assert.equal(v.counts.in_library, 8);
@@ -355,20 +358,35 @@ test("'done' and 'N added' come only from a full read; jobs kept from an earlier
   assert.equal((await S.readState()).extraFails, 0);
 });
 
-test("search: a company whose name has the typed word as a whole word comes first; the rest keep their order; no keyword, nothing changes", async () => {
+test("search: a company comes first only when what was typed IS its name (legal ending and .com do not count; a few short names are known); a common word changes nothing", async () => {
   await pg.exec("delete from cards; delete from jobs");
   const probe = fixtureJobs(TODAY)[0];
   const day = (n) => new Date(TODAY.getTime() - n * 86400000).toISOString().slice(0, 10);
-  const mk = (id, company, posted) => ({ ...probe, job_key: `greenhouse:x${id}:${id}`, group_key: `${company.toLowerCase()}|r${id}`, job_keys: [`greenhouse:x${id}:${id}`], company, title: "Data Analyst", posted, first_seen: posted, source: null, source_date: null });
-  await insertJobs(rows, [mk(1, "Metal Works", day(1)), mk(2, "Metallurgy Inc", day(2)), mk(3, "Meta Platforms", day(20)), mk(4, "Googleplex Tools", day(3)), mk(5, "Google LLC", day(30)), mk(6, "Acme", day(4))]);
+  const names = [["Metal Works", 1], ["Metallurgy Inc", 2], ["Googleplex Tools", 3], ["Acme", 4], ["Data Systems Corp", 5], ["Health Data Inc", 6], ["Applied Materials", 7],
+    ["Apple Inc.", 8], ["Amazon.com", 9], ["Bank of America Corporation", 10], ["Cisco Systems", 11], ["Meta Platforms", 20], ["Google LLC", 30], ["Citi", 31]];
+  await insertJobs(rows, names.map(([c, n], i) => ({ ...probe, job_key: `greenhouse:x${i}:${i}`, group_key: `${c.toLowerCase()}|r${i}`, job_keys: [`greenhouse:x${i}:${i}`], company: c,
+    title: "Data Analyst", posted: day(n), first_seen: day(n), source: null, source_date: null })));
   const [A] = fixtureProfiles(TODAY);
   const page = async (kw) => { const q = M.searchQuery({ userId: A.profile.user_id, kw, place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 }); return (await rows(q.sql, q.params)).map((r) => r.company); };
-  assert.deepEqual((await page("meta")).slice(0, 3), ["Meta Platforms", "Metal Works", "Metallurgy Inc"], "Meta first, then the others as they were (newest first)");
-  assert.equal((await page("google"))[0], "Google LLC", "though the other is newer");
-  assert.deepEqual((await page("Meta Platforms"))[0], "Meta Platforms");
+  const oldOrder = names.map(([c]) => c);                                  // newest first: what search always did
+  for (const [kw, first] of [["meta", "Meta Platforms"], ["google", "Google LLC"], ["Apple", "Apple Inc."], ["amazon", "Amazon.com"], ["cisco", "Cisco Systems"],
+    ["bank of america", "Bank of America Corporation"], ["  GOOGLE  ", "Google LLC"]]) {
+    const got = await page(kw);
+    assert.equal(got[0], first, kw);
+    assert.deepEqual(got.slice(1), oldOrder.filter((c) => c !== first && got.includes(c)), `${kw}: the rest in the old order`);
+  }
+  // a common word: nothing is put first, the order is the old one
+  for (const kw of ["data", "health", "analyst", "applied", "bank", "met"]) {
+    const got = await page(kw);
+    assert.deepEqual(got, oldOrder.filter((c) => got.includes(c)), `${kw}: the old order`);
+  }
   const none = M.searchQuery({ userId: A.profile.user_id, kw: "", place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 });
   assert.ok(!/hit\.first|as first\b/.test(none.sql), "no keyword: the query is the one it was");
-  const plain = await page("analyst");
-  assert.deepEqual(plain, ["Metal Works", "Metallurgy Inc", "Googleplex Tools", "Acme", "Meta Platforms", "Google LLC"], "a word that is no company name: the old order");
   assert.deepEqual(await page("a'b%c_d"), [], "odd characters are values, not SQL");
+  // the JavaScript way of writing a name and the SQL one agree
+  const CN = await import("../src/lib/company-names.ts");
+  for (const c of ["Amazon.com", "Google LLC", "Apple Inc.", "Bank of America Corporation", "Dana-Farber Cancer Institute", "Texas A&M University", "AT&T Inc", "Ford Motor Company", "Co", "Snap, Inc."])
+    assert.equal((await rows(`select ${CN.companyKeySql("$1::text")} as k`, [c]))[0].k, CN.companyKey(c), c);
+  assert.deepEqual(CN.typedCompanyKeys("Meta"), ["meta", "meta platforms"]);
+  assert.deepEqual(CN.typedCompanyKeys("  !! "), []);
 });

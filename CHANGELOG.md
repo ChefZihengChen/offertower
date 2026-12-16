@@ -52,6 +52,9 @@ writing and the app checking every line against your facts.
   Each job shows its source and the date of the data. LinkedIn links are no longer requested: the app asks for the posting.
   大公司岗位（可选，默认关闭）：抓取程序自己读不到的公司，比如 NVIDIA、Amazon、Google，可以用 Stapply 公开的岗位数据补上。
   网页问一次，档案页随时开关；每个岗位写明来源和数据日期。LinkedIn 链接不再去读，直接请你贴 JD。
+- Search: typing a company's name (Meta, Google, Bank of America, or a short name such as "meta") puts that company's jobs
+  first; a common word such as "data" or "health" is searched as before.
+  搜索：输入公司名（Meta、Google、Bank of America，或 "meta" 这样的常用简称）时，这家公司的岗位排在最前；"data"、"health" 这类普通词的搜索次序不变。
 - "Posting welcomes OPT/CPT" tag and clearer sponsorship ordering for users who need sponsorship.
   新增"JD 欢迎 OPT/CPT"标签；需要担保的用户看到的岗位排序更清楚。
 - Chrome extension that fills Greenhouse, Ashby and Lever application forms from your application pack and marks
