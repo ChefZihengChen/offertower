@@ -1,5 +1,5 @@
 import "server-only";
-import { companyKeySql, typedCompanyKeys } from "./company-names";
+import { companyKey, typedCompanyKeys } from "./company-names";
 import { one, q } from "./db";
 import {
   ageDays, agePenalty, CLEARANCE_CLOSED, experienceYears, FEED_TOP, FUNCTION, isStale, levelOf, levelPoints, levelReason,
@@ -321,14 +321,39 @@ export function pickFeed(scored: Scored[], today = new Date(), perDay = PER_DAY)
 export const JOB_COLS_J = JOB_COLS.split(",").map((c) => c.trim())
   .map((c) => (c === "sponsor_status" ? `${SPONSOR_KEY_SQL} as sponsor_status` : `j.${c}`)).join(", ");
 
+let companyCache: { at: number; byKey: Map<string, string[]> } | null = null;
+/** For tests and after an import: forget the list of company names below. */
+export function forgetCompanies() { companyCache = null; }
+
+/**
+ * The company names, as open jobs spell them ("Google LLC"), that what was typed is the name of (lib/company-names.ts): what
+ * searchQuery puts first. Empty for nearly every search (a plain word is not a company), and then the query is the plain one,
+ * with no ranking at all. The list of the names of open jobs is kept for a minute: about 7,000 names, one cheap read; the query
+ * itself then only compares text for equality.
+ */
+export async function companyRank(kw: string): Promise<string[]> {
+  const want = typedCompanyKeys(kw);
+  if (!want.length) return [];
+  if (!companyCache || Date.now() - companyCache.at > 60_000) {
+    const r = await q<{ company: string }>("select distinct company from jobs where status = 'open'");
+    const byKey = new Map<string, string[]>();
+    for (const x of r) { const k = companyKey(x.company); byKey.set(k, [...(byKey.get(k) ?? []), x.company]); }
+    companyCache = { at: Date.now(), byKey };
+  }
+  return want.flatMap((k) => companyCache!.byKey.get(k) ?? []);
+}
+
 /** The search page's query (app/search/page.tsx): open US jobs matching the keyword and filters, newest first, one
  *  page of `size` (plus one, to know there is a next page), with the user's own decision on each. */
-export function searchQuery(o: { userId: string; kw: string; place: string; sponsor: string; fn: string; level: string; page: number; size: number }) {
+export function searchQuery(o: { userId: string; kw: string; place: string; sponsor: string; fn: string; level: string; page: number; size: number }, names: string[] = []) {
   const where = ["j.status = 'open'", IN_US_SQL];
   const params: unknown[] = [o.userId];
   const arg = (v: unknown) => `$${params.push(v)}`;
   const add = (sql: string, v: unknown) => { const n = arg(v); where.push(sql.replaceAll("$?", n)); };
-  for (const g of searchPlan(o.kw)) where.push(searchGroupSql(g, arg));
+  const plan = searchPlan(o.kw).map((g) => searchGroupSql(g, arg));
+  // a short name ("hpe", "facebook") is not a word in the company's name: it finds the company as well (the same as searching its name)
+  if (names.length && typedCompanyKeys(o.kw).length > 1 && plan.length) where.push(`(${plan.join(" and ")} or j.company = any(${arg(names)}::text[]))`);
+  else where.push(...plan);
   if (o.place === "remote") where.push("j.workplace = 'remote'");
   // a region ("bay-area"): the one condition the place box counts with (place-region-core.mjs)
   else if (isRegion(o.place)) where.push(regionWhere(o.place, "j", arg));
@@ -348,16 +373,25 @@ export function searchQuery(o: { userId: string; kw: string; place: string; spon
   // for those 31 rows only: joining cards before the limit made the planner loop over every matching job (37,000
   // open jobs took 300 ms a page; scripts/perf.test.mjs keeps it in check).
   // A job whose company IS what was typed (Meta, Google, Bank of America, or a short name such as "meta" for Meta Platforms; the
-  // legal ending and ".com" do not count: lib/company-names.ts) comes first. A common word that only appears in company names
-  // ("data", "health") makes no company first: the order is then the one search always had, newest first.
-  const names = typedCompanyKeys(o.kw ?? "");
-  const first = names.length ? `(case when ${companyKeySql("j.company")} = any(${arg(names)}::text[]) then 0 else 1 end)` : "";
+  // legal ending and ".com" do not count: lib/company-names.ts) comes first. `names` is empty for a plain word ("data", "health"):
+  // the query is then the plain one, newest first, with nothing about companies in it. With names, the company's jobs and the
+  // others are each read newest first, only as many as the page needs (so the date index still stops early), then put together.
+  const wanted = o.size + 1 + o.page * o.size;
+  const branch = (first: 0 | 1, n: string) => `(select j.job_key, ${SORT_DATE_SQL} as at, ${first} as first from jobs j
+                         where ${where.join(" and ")} and ${first ? "not " : ""}(j.company = any(${n}::text[])) order by ${SORT_DATE_SQL} desc, j.job_key limit ${wanted})`;
+  let page: string;
+  if (names.length) {
+    const n = arg(names);
+    page = `select * from (${branch(0, n)} union all ${branch(1, n)}) u order by first, at desc, job_key limit ${o.size + 1} offset ${o.page * o.size}`;
+  } else {
+    page = `select j.job_key, ${SORT_DATE_SQL} as at from jobs j
+                         where ${where.join(" and ")} order by ${SORT_DATE_SQL} desc, j.job_key
+                         limit ${o.size + 1} offset ${o.page * o.size}`;
+  }
   const sql = `select ${JOB_COLS_J}, c.decision as mine
-                   from (select j.job_key, ${SORT_DATE_SQL} as at${first ? `, ${first} as first` : ""} from jobs j
-                         where ${where.join(" and ")} order by ${first ? `${first}, ` : ""}${SORT_DATE_SQL} desc, j.job_key
-                         limit ${o.size + 1} offset ${o.page * o.size}) hit
+                   from (${page}) hit
                    join jobs j on j.job_key = hit.job_key
                    left join cards c on c.user_id = $1 and c.job_key = j.job_key
-                   order by ${first ? "hit.first, " : ""}hit.at desc, hit.job_key`;
+                   order by ${names.length ? "hit.first, " : ""}hit.at desc, hit.job_key`;
   return { sql, params };
 }

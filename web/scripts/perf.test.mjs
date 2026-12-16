@@ -87,17 +87,47 @@ const SEARCHES = {
 };
 for (const [name, o] of Object.entries(SEARCHES)) {
   test(`search, ${name}: one page fast, no loop over every match`, async () => {
-    const { sql, params } = M.searchQuery({ userId: uid, kw: "", place: "", sponsor: "", fn: "", level: "", page: 0, size: 30, ...o });
+    const names = await M.companyRank(o.kw ?? "");
+    assert.deepEqual(names, [], "a plain word is not a company: the plain query, no ranking in it");
+    const { sql, params } = M.searchQuery({ userId: uid, kw: "", place: "", sponsor: "", fn: "", level: "", page: 0, size: 30, ...o }, names);
+    assert.ok(!/as first\b/.test(sql));
     const { ms, out } = await timed(sql, params);
+    console.log(`PERF search ${name}: ${ms} ms`);
     assert.ok(out.length <= 31);
     if (name !== "no hit") assert.ok(out.length > 0, `${name}: nothing found`);
-    assert.ok(ms < 1500, `${name}: ${ms} ms`);
+    assert.ok(ms < 150, `${name}: ${ms} ms`);
     const p = await plan(sql, params);
     // the slow shape: the user's cards joined to every matching job before the limit
     const removed = Number(/Rows Removed by Join Filter: (\d+)/.exec(p)?.[1] ?? 0);
     assert.ok(removed < 5000, `${name}: the cards join ran over ${removed} rows\n${p}`);
   });
 }
+
+test("search for a company's name: found first, in well under 100 ms; the list of names is read once", async () => {
+  M.forgetCompanies();
+  const t0 = Date.now();
+  const names = await M.companyRank("Fictional Company 12");
+  const rankMs = Date.now() - t0;
+  assert.deepEqual(names, ["Fictional Company 12"]);
+  const again = Date.now();
+  await M.companyRank("fictional company 13");
+  assert.ok(Date.now() - again < 20, "the second look uses the kept list");
+  const { sql, params } = M.searchQuery({ userId: uid, kw: "Fictional Company 12", place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 }, names);
+  const { ms, out } = await timed(sql, params);
+  console.log(`PERF company search: ${ms} ms (+ ${rankMs} ms for the list of names, once a minute)`);
+  const mine = out.filter((r) => r.company === "Fictional Company 12").length;
+  assert.ok(mine > 0 && out.slice(0, mine).every((r) => r.company === "Fictional Company 12"), "the company's jobs come first");
+  assert.ok(ms < 100, `company search ${ms} ms`);
+  assert.ok(rankMs < 500, `reading the names took ${rankMs} ms`);
+  // a short name: the jobs of the company it stands for
+  await rows("update jobs set company = 'Meta Platforms' where job_key in (select job_key from jobs where company = 'Fictional Company 20')");
+  M.forgetCompanies();
+  const meta = await M.companyRank("facebook");
+  const q2 = M.searchQuery({ userId: uid, kw: "facebook", place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 }, meta);
+  const r2 = await timed(q2.sql, q2.params);
+  assert.ok(r2.out.length > 0 && r2.out.every((r) => r.company === "Meta Platforms"), "facebook finds Meta Platforms");
+  assert.ok(r2.ms < 100, `short-name search ${r2.ms} ms`);
+});
 
 test("a search page shows the user's own decision and pages do not overlap", async () => {
   const q = (page) => M.searchQuery({ userId: uid, kw: "", place: "", sponsor: "", fn: "", level: "all", page, size: 30 });

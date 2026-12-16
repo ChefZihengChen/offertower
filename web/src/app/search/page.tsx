@@ -6,7 +6,7 @@ import { q } from "@/lib/db";
 import { getT } from "@/lib/locale";
 import { daysAgo, EMPLOYMENT, FUNCTION, lab, pay, SENIORITY, SPONSOR, SPONSOR_ORDER } from "@/lib/labels";
 import type { Locale } from "@/lib/i18n";
-import { IN_US_SQL, searchQuery, type MatchJob } from "@/lib/match";
+import { companyRank, IN_US_SQL, searchQuery, type MatchJob } from "@/lib/match";
 import { cityKnown } from "@/lib/place-core.mjs";
 import { placeParam, readPlaceText } from "@/lib/place-input-core.mjs";
 import { placeText, STATE_NAMES, stateLabel } from "@/lib/place";
@@ -81,13 +81,14 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
 
   let rows: (MatchJob & { mine: string | null })[] = [];
   if (searched) {
-    const { sql, params } = searchQuery({ userId: user.id, kw, place, sponsor, fn, level, page, size: PAGE });
+    const names = await companyRank(kw);
+    const { sql, params } = searchQuery({ userId: user.id, kw, place, sponsor, fn, level, page, size: PAGE }, names);
     rows = await q(sql, params);
   }
   // nothing at the default level (intern and entry): how many there are at every level, with the same other filters
   let allLevels = 0;
   if (searched && rows.length === 0 && page === 0 && level !== "all") {
-    const { sql, params } = searchQuery({ userId: user.id, kw, place, sponsor, fn, level: "all", page: 0, size: 5000 });
+    const { sql, params } = searchQuery({ userId: user.id, kw, place, sponsor, fn, level: "all", page: 0, size: 5000 }, await companyRank(kw));
     allLevels = (await q(sql, params)).length;
   }
   const more = rows.length > PAGE;

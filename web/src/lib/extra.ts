@@ -71,8 +71,9 @@ export async function extraCounts() {
   return { in_library, will_remove: in_library - will_keep, will_remove_undecided: b?.n ?? 0, will_keep };
 }
 
-// "Add them" / "Try now" make a refresh due this very moment and start it within seconds: only then is "downloading" true. A due time that has
-// been waiting longer is the next hourly look, and the page says nothing of a download.
+// "Add them" / "Try now" make a refresh due this very moment and start it within seconds: with nothing else running, only then is
+// "downloading" true; a due time that has waited longer is the next hourly look and the page says nothing of a download. While another
+// update runs, the download waits for it however long that takes, and the page says so ("queued").
 const FRESH_DUE_MS = 30_000;
 
 /** The `extra` of refreshView(): everything the pages need, in the user's time zone. */
@@ -81,7 +82,8 @@ export async function extraView(s: RefreshState, o: { running: boolean; auto: bo
     "select timezone, onboarding->>'notice_read_at' as notice from public.profiles where onboarded_at is not null limit 1");
   const tz = p?.timezone ?? "UTC";
   const on = s.extraChoice === "on";
-  const derived: ExtraPhase = on && o.auto && s.status !== "no_python" && s.extraProblem == null && s.extraDueAt != null && s.extraDueAt <= o.now && o.now - s.extraDueAt < FRESH_DUE_MS ? (o.running ? "queued" : "downloading") : null;
+  const derived: ExtraPhase = on && o.auto && s.status !== "no_python" && s.extraProblem == null && s.extraDueAt != null && s.extraDueAt <= o.now
+    ? (o.running ? "queued" : o.now - s.extraDueAt < FRESH_DUE_MS ? "downloading" : null) : null;
   let canAsk = false;
   if (s.extraChoice == null && p && p.notice && o.auto && !o.running && s.status === "ok" && s.lastSuccessAt != null && o.swapped === 0) {
     const sample = await one("select 1 as x from public.cards c join public.jobs j on j.job_key = c.job_key where j.ats = 'sample' and c.decision = 'pending' limit 1");

@@ -284,19 +284,20 @@ export function extraLine(s, t, date = (d) => d) {
   const line = (id, tone, text, more = {}) => ({ id, tone, text, append: false, search: false, ...more });
   const sd = x.source_date ? date(x.source_date) : "";
   const dd = x.data_date ? date(x.data_date) : "";
-  const firstPartial = x.ever_ok && x.first_done_at == null && x.problem === "partial";
+  // not done once yet, though some jobs are in (an earlier read took only some companies): the first-time lines still apply
+  const firstPartial = x.ever_ok && x.first_done_at == null;
   if (!x.ever_ok || firstPartial) {
     // downloading is the truth even when an old problem is still noted (a retry is under way); queued and merging only count
     // while there is no problem: a read that did not work never goes on to "being added"
     if (x.phase === "downloading") return line("S2", "blue", t("正在下载大公司岗位，大约几分钟。网页照常用，先别关运行网页的那个窗口。", "Downloading big-company jobs. This takes a few minutes. Keep using the app, and leave the window that runs it open."));
     if (x.phase === "queued" && !x.problem) return line("S1", "blue", t("正在更新岗位库，完了就开始下载大公司岗位。", "Updating jobs now. Big-company jobs download right after."));
     if (x.phase === "merging" && (!x.problem || x.problem === "partial")) return line("S3", "blue", t("大公司岗位下载好了，正在放进岗位库，还要一会儿。", "Big-company jobs are downloaded and being added. A little longer."));
-    if (firstPartial) return line("S12", "blue", t("大公司岗位先补上了一部分，还有些公司这次没下载到，会再试。", "Some big-company jobs are in. Some companies did not download this time; we'll try again."));
-    if (x.problem === "failed") return line("S7", "blue", t("大公司岗位这次没下载成功，会再试。其他岗位不受影响。", "Big-company jobs did not download this time. We'll try again. Other jobs are not affected."));
-    if (x.problem === "stale") return line("S10", "blue", sd ? t(`大公司岗位的数据停在 ${sd}，太旧了，先不放进来。来源更新后会自动补上。`, `Big-company data stopped at ${sd}. That is too old to add; we'll add it once the source updates.`)
+    if (firstPartial && x.problem === "partial") return line("S12", "blue", t("大公司岗位先补上了一部分，还有些公司这次没下载到，会再试。", "Some big-company jobs are in. Some companies did not download this time; we'll try again."));
+    if (!x.ever_ok && x.problem === "failed") return line("S7", "blue", t("大公司岗位这次没下载成功，会再试。其他岗位不受影响。", "Big-company jobs did not download this time. We'll try again. Other jobs are not affected."));
+    if (!x.ever_ok && x.problem === "stale") return line("S10", "blue", sd ? t(`大公司岗位的数据停在 ${sd}，太旧了，先不放进来。来源更新后会自动补上。`, `Big-company data stopped at ${sd}. That is too old to add; we'll add it once the source updates.`)
       : t("大公司岗位的数据太旧了，先不放进来。来源更新后会自动补上。", "Big-company data is too old to add. We'll add it once the source updates."));
-    if (x.problem === "format") return line("S11", "gray", t("大公司岗位的来源改了格式，这一版读不了，已有的岗位还在。请更新 Open JobHunt", "the big-company source changed its format and this version can't read it. Jobs you have stay. Please update Open JobHunt"), { append: true });
-    return null;
+    if (!x.ever_ok && x.problem === "format") return line("S11", "gray", t("大公司岗位的来源改了格式，这一版读不了，已有的岗位还在。请更新 Open JobHunt", "the big-company source changed its format and this version can't read it. Jobs you have stay. Please update Open JobHunt"), { append: true });
+    if (!x.ever_ok) return null;
   }
   const first = x.first_done_at != null && s.now - x.first_done_at < EXTRA_DONE_NOTE_MS;
   if (first && x.phase == null && !x.problem) {

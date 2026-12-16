@@ -185,6 +185,7 @@ test("what the pages are told: choice, phase, problems, dates in the user's time
   assert.equal((await view({ running: true })).phase, "queued", "an update is running: the download waits for it");
   await S.writeState({ extraDueAt: Date.now() - 10 * 60_000 });
   assert.equal((await view()).phase, null, "due for ten minutes and nothing started: it waits for the next hourly look, no word of a download");
+  assert.equal((await view({ running: true })).phase, "queued", "another update running: it waits for it however long that takes");
   await S.writeState({ extraDueAt: Date.now() - 1000 });
   assert.ok(v.companies.length > 10 && v.companies.every((c) => typeof c === "string"));
   assert.equal(new Set(v.companies).size, v.companies.length);
@@ -367,7 +368,8 @@ test("search: a company comes first only when what was typed IS its name (legal 
   await insertJobs(rows, names.map(([c, n], i) => ({ ...probe, job_key: `greenhouse:x${i}:${i}`, group_key: `${c.toLowerCase()}|r${i}`, job_keys: [`greenhouse:x${i}:${i}`], company: c,
     title: "Data Analyst", posted: day(n), first_seen: day(n), source: null, source_date: null })));
   const [A] = fixtureProfiles(TODAY);
-  const page = async (kw) => { const q = M.searchQuery({ userId: A.profile.user_id, kw, place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 }); return (await rows(q.sql, q.params)).map((r) => r.company); };
+  M.forgetCompanies();
+  const page = async (kw) => { const q = M.searchQuery({ userId: A.profile.user_id, kw, place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 }, await M.companyRank(kw)); return (await rows(q.sql, q.params)).map((r) => r.company); };
   const oldOrder = names.map(([c]) => c);                                  // newest first: what search always did
   for (const [kw, first] of [["meta", "Meta Platforms"], ["google", "Google LLC"], ["Apple", "Apple Inc."], ["amazon", "Amazon.com"], ["cisco", "Cisco Systems"],
     ["bank of america", "Bank of America Corporation"], ["  GOOGLE  ", "Google LLC"]]) {
@@ -380,13 +382,25 @@ test("search: a company comes first only when what was typed IS its name (legal 
     const got = await page(kw);
     assert.deepEqual(got, oldOrder.filter((c) => got.includes(c)), `${kw}: the old order`);
   }
-  const none = M.searchQuery({ userId: A.profile.user_id, kw: "", place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 });
+  const none = M.searchQuery({ userId: A.profile.user_id, kw: "", place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 }, await M.companyRank(""));
   assert.ok(!/hit\.first|as first\b/.test(none.sql), "no keyword: the query is the one it was");
+  // a plain word (no open job's company has that name): the very text the query always had, with no ranking in it
+  const plainQ = async (kw) => M.searchQuery({ userId: A.profile.user_id, kw, place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 }, await M.companyRank(kw));
+  for (const kw of ["data", "analyst", "health", "met", "nonesuch"]) assert.deepEqual(await M.companyRank(kw), [], kw);
+  assert.equal((await plainQ("data")).sql, M.searchQuery({ userId: A.profile.user_id, kw: "data", place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 }).sql);
+  assert.ok(/as first\b/.test((await plainQ("meta")).sql));
+  // a short name finds its company though the short name is not a word of the company's name
+  await insertJobs(rows, [{ ...probe, job_key: "greenhouse:hpe:1", group_key: "hpe|r", job_keys: ["greenhouse:hpe:1"], company: "Hewlett Packard Enterprise", title: "Cloud Engineer", posted: day(1), first_seen: day(1), source: null, source_date: null },
+    { ...probe, job_key: "greenhouse:fb:1", group_key: "fb|r", job_keys: ["greenhouse:fb:1"], company: "Meta Platforms", title: "Cloud Engineer", posted: day(1), first_seen: day(1), source: null, source_date: null }]);
+  M.forgetCompanies();
+  assert.equal((await page("hpe"))[0], "Hewlett Packard Enterprise");
+  assert.equal((await page("facebook"))[0], "Meta Platforms");
   assert.deepEqual(await page("a'b%c_d"), [], "odd characters are values, not SQL");
-  // the JavaScript way of writing a name and the SQL one agree
   const CN = await import("../src/lib/company-names.ts");
-  for (const c of ["Amazon.com", "Google LLC", "Apple Inc.", "Bank of America Corporation", "Dana-Farber Cancer Institute", "Texas A&M University", "AT&T Inc", "Ford Motor Company", "Co", "Snap, Inc."])
-    assert.equal((await rows(`select ${CN.companyKeySql("$1::text")} as k`, [c]))[0].k, CN.companyKey(c), c);
+  for (const [c, k] of [["Amazon.com", "amazon"], ["Google LLC", "google"], ["Apple Inc.", "apple"], ["Bank of America Corporation", "bank of america"], ["Dana-Farber Cancer Institute", "dana farber cancer institute"],
+    ["Texas A&M University", "texas a m university"], ["Ford Motor Company", "ford motor"], ["Co", "co"], ["Snap, Inc.", "snap"], ["Nestlé S.A.", "nestlé s a"]])
+    assert.equal(CN.companyKey(c), k, c);
+  assert.deepEqual(await M.companyRank("Google"), ["Google LLC"], "the names are the ones the jobs have");
   assert.deepEqual(CN.typedCompanyKeys("Meta"), ["meta", "meta platforms"]);
   assert.deepEqual(CN.typedCompanyKeys("  !! "), []);
 });

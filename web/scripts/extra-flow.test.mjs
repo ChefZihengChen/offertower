@@ -315,6 +315,10 @@ test("the status line for a partial read: first time S12 (never 'done'), later S
   assert.equal(L({ ever_ok: false, phase: "merging", problem: "partial" }).id, "S3");
   assert.equal(L({ phase: "merging" }).id, "S3");
   assert.equal(L({ ever_ok: false, problem: "partial" }), null, "nothing is in yet: nothing to say");
+  // the retry after a partial first read worked: the problem is cleared at once and the jobs are being put in: S3, not nothing
+  assert.equal(L({ problem: null, phase: "merging" }).id, "S3");
+  assert.equal(L({ problem: null, phase: "downloading" }).id, "S2");
+  assert.equal(L({ problem: "failed" }).id, "S8", "a later full failure, not done once yet: the update line");
   // old data with no date of its own says so without one
   const noDate = L({ ever_ok: false, problem: "stale", source_date: null });
   assert.ok(noDate.id === "S10" && !/今天|undefined|null/.test(noDate.text), noDate.text);

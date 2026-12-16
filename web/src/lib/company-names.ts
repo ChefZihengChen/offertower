@@ -3,7 +3,8 @@
 //
 // Both sides are written the same way before they are compared: lower case, ".com" and punctuation gone, the legal ending
 // (Inc, LLC, Ltd, Corp, Corporation, Co, Company) cut off. "Amazon.com", "Google LLC" and "Apple Inc." become amazon, google, apple.
-// The SQL version (companyKeySql) must give what companyKey gives; scripts/search-company.test.mjs checks that they do.
+// search (match.ts companyRank) reads the names of open jobs once a minute, writes each one this way in JavaScript, and hands the
+// query the exact spellings that match; the query itself only compares text. scripts/extra-db.test.mjs has the cases.
 
 const SUFFIX = "inc|llc|ltd|corp|corporation|co|company";
 
@@ -12,10 +13,6 @@ export function companyKey(name: string): string {
   return String(name ?? "").toLowerCase().replace(/\.com\b/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim()
     .replace(new RegExp(`( (${SUFFIX}))+$`), "");
 }
-
-/** The same in SQL, for a column holding a company name. */
-export const companyKeySql = (col: string) =>
-  `regexp_replace(btrim(regexp_replace(regexp_replace(lower(${col}), '\\.com\\y', '', 'g'), '[^[:alnum:]]+', ' ', 'g')), '( (${SUFFIX}))+$', '')`;
 
 /** What people call a company when it is not the whole name: typed word -> the names (as companyKey writes them) it stands for. */
 const COMMON_NAMES: Record<string, string[]> = {
