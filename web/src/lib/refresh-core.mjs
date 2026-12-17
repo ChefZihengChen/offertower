@@ -297,9 +297,14 @@ export const EXTRA_DONE_NOTE_MS = 30 * 60_000;
 /** The one sentence for "not today" (Today, after a reload, and the profile page say the same). */
 export const stoppedToday = (t) => t("今天先不更新大公司岗位，明天打开网页时再更新。已经在岗位库里的不动。", "Not updating big-company jobs today; it starts again when you open the app tomorrow. Jobs already in your library stay.");
 
+/** The one sentence for "stop all AI" while the big-company update was running or would run. */
+export const aiStoppedText = (t) => t("更新停下了：你停下了所有 AI。恢复以后会接着更新。", "Update paused: you stopped all AI. It picks up again once you resume.");
+
 export function extraLine(s, t, date = (d) => d) {
   const x = s.extra;
   if (!x || x.choice !== "on") return null;
+  // "stop all AI" is on: the update is paused, whatever an earlier run said about itself ("updated") is not true of this moment
+  if (x.ai_stopped && (x.asked || x.ever_ok || x.phase != null || x.prompted_today)) return { id: "R10", tone: "gray", text: aiStoppedText(t), append: false, search: false, action: null };
   if (x.phase != null && !x.skipped_today) return null;
   if ((s.swapped ?? 0) > 0) return null;
   if (s.note?.problem) return null;

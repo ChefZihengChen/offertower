@@ -158,7 +158,7 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
   // when it was last done: the program's own time, or, for a run this page saw end with nothing to put in, that moment
   const done = { ...x, ok_at: okAtShown(x, s.now, ended, EXTRA_DONE_NOTE_MS) };
   const view = stale !== undefined && !x.problem && x.phase == null ? { ...x, problem: "stale" as const, source_date: stale } : done;
-  const big = filling && !x.skipped_today ? null : extraLine({ note, swapped, extra: view, now: s.now }, t, date);
+  const big = filling && !x.skipped_today && !x.ai_stopped ? null : extraLine({ note, swapped, extra: view, now: s.now }, t, date);
   const bar = filling && !x.skipped_today && x.choice === "on";
   const link = (label: string, f: () => void) => <button type="button" disabled={busy || off.busy} onClick={f} className="ml-1 inline-flex min-h-11 items-center font-medium underline disabled:opacity-40 sm:min-h-0">{label}</button>;
 

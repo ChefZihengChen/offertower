@@ -4,7 +4,7 @@ import path from "node:path";
 import { one } from "./db";
 import { jobsImport } from "./jobs-import";
 import { readState, writeState } from "./refresh-state";
-import { extraHooks, extraView, g as gx, liveCounts, retryNow, turnOff, turnOn } from "./extra";
+import { aiStopped, extraHooks, extraView, g as gx, liveCounts, retryNow, turnOff, turnOn } from "./extra";
 import { autoRetry, continueFill, setQuiet, shown, skipToday, startNowWhy, visit, type VisitAnswer } from "./extra-fill";
 import {
   CHECK_EVERY_MS, refreshNote, refreshOnce, shouldRefresh, swappedCount,
@@ -33,7 +33,7 @@ export async function refreshView(): Promise<{ running: boolean; auto: boolean; 
   void autoRetry().catch(() => {});
   return { running, auto, lastSuccessAt: s.lastSuccessAt, status: s.status, now, code: s.errorCode, swapped,
     note: refreshNote({ running, lastSuccessAt: s.lastSuccessAt, status: s.status, code: s.errorCode }, now),
-    extra: await extraView(s, { running, auto, now, swapped }) };
+    extra: await extraView(s, { running, auto, now, swapped, aiStopped: await aiStopped().catch(() => false) }) };
 }
 
 async function check(soon = false) {

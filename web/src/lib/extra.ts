@@ -9,6 +9,7 @@ import { extraRetryPatch, runExtraReader } from "./refresh-core.mjs";
 import type { ExtraPhase, ExtraProgress, ExtraView, ExtraReaderAnswer, RefreshState } from "./refresh-core.mjs";
 import type { ExtraProgressNote } from "./extra-read.mjs";
 import { writeOff } from "./extra-read.mjs";
+import type { Guard } from "./guard/core.ts";
 
 // The optional extra jobs: public job data that Stapply publishes, for the companies whose career pages this program cannot
 // read itself. The switch is the user's: null (never asked) counts as on, only "off" is off; only the web page changes it
@@ -83,7 +84,7 @@ export async function extraCounts() {
 }
 
 /** The `extra` of refreshView(): everything the pages need, in the user's time zone. */
-export async function extraView(s: RefreshState, o: { running: boolean; auto: boolean; now: number; swapped: number }): Promise<ExtraView> {
+export async function extraView(s: RefreshState, o: { running: boolean; auto: boolean; now: number; swapped: number; aiStopped?: boolean }): Promise<ExtraView> {
   const p = await one<{ timezone: string | null }>("select timezone from public.profiles where onboarded_at is not null limit 1");
   const tz = p?.timezone ?? "UTC";
   const choice = s.extraChoice === "off" ? "off" : "on";   // never asked counts as on
@@ -101,7 +102,7 @@ export async function extraView(s: RefreshState, o: { running: boolean; auto: bo
     progress,
     quiet: s.extraQuiet, skipped_today: s.extraSkipUntil != null && s.extraSkipUntil > o.now,
     prompted_today: s.extraPromptDay === today, retries_today: s.extraRetryDay === today ? s.extraRetries : 0,
-    pending: s.extraPendingAt != null, retry_due: s.extraDueAt != null,
+    pending: s.extraPendingAt != null, retry_due: s.extraDueAt != null, ai_stopped: !!o.aiStopped,
     // jobs that went into the library TODAY, all tries of the day together (a count of an earlier day is 0, said by the program, not guessed by the page; null: no day known, as before the upgrade)
     last_added: s.extraAdded, rest: !!job?.rest,
     added: s.extraInDay == null ? null : s.extraInDay === today ? s.extraAdded ?? 0 : 0, last_bytes: s.extraBytes, ok_at: s.extraOkAt,
@@ -113,6 +114,12 @@ export async function extraView(s: RefreshState, o: { running: boolean; auto: bo
 const ZERO = { in_library: 0, will_remove: 0, will_keep: 0, will_remove_undecided: 0 };
 
 /** Start the reader as its own Node process and wait for its answer. It writes into stagingDir(), never into the folder run.py reads. */
+/** The guard of this process (lib/guard). Loaded when first needed, so that a plain Node test can give its own (guardSeam.guard). */
+export const guardSeam: { guard?: Guard } = {};
+export const theGuard = async (): Promise<Guard> => guardSeam.guard ?? (await import("./guard")).guard;
+/** Is "stop all AI" on? (the pages say so; nothing of the big-company update starts or goes on while it is) */
+export const aiStopped = async (): Promise<boolean> => (await theGuard()).check(null, null).stopped;
+
 export const readOnce = (onProgress?: (n: ExtraProgressNote) => void, onChildStarted?: (c: { pid?: number; kill: () => boolean; once?: (e: string, f: () => void) => unknown } | null) => void): Promise<ExtraReaderAnswer> => runExtraReader({
   spawn, execPath: process.execPath, script: READER(), cwd: process.cwd(),
   // measured: these two keep the process about a quarter smaller (the live data is about 150 MB; the rest is memory V8 would hold on to)

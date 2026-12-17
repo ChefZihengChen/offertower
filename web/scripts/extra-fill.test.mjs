@@ -41,7 +41,7 @@ const F = await import("../src/lib/extra-fill.ts");
 // the guard (lib/guard): a real one on this test's own database and a folder of its own, never the app's
 const guardDir = fs.mkdtempSync(path.join(os.tmpdir(), "oj-fill-guard-"));
 const guard = createGuard({ db: { q: rows, tx: (fn) => fn() }, dir: guardDir, mailDirs: [], appendOnlyFlag: false });
-F.seams.guard = guard;
+X.guardSeam.guard = guard;
 after(() => fs.rmSync(guardDir, { recursive: true, force: true }));
 const g = globalThis;
 const UID = "00000000-0000-4000-8000-0000000000f1";
@@ -1075,4 +1075,45 @@ test("the guard: every update leaves a log row at the start and the end (no pers
   assert.equal(all.at(-1).host, null, "(a test's own server on this computer is not named)");
   assert.ok(!JSON.stringify(all).match(/@|\/Users\//), "nothing personal in the rows");
   await s3.close();
+});
+
+test("the list file of the source is asked for through the door too: refused, nothing is asked and the page is told", async () => {
+  const keep = process.env.OJ_EXTRA_BASE;
+  delete process.env.OJ_EXTRA_BASE;                                  // (the real address: a refusing door means no request is ever made)
+  const calls = [];
+  F.seams.preflight = async (...a) => { calls.push([a[0], String(a[1])]); throw new Error("refused"); };
+  try {
+    await reset();
+    await S.writeState({ extraPromptDay: "2020-01-01" });
+    g.__extraPeek = null; g.__extraClaim = null;
+    const v = await F.visit();
+    assert.deepEqual([v.show, v.why, v.offer], ["none", "blocked", null]);
+    assert.deepEqual(calls, [["public-data", "https://storage.stapply.ai/"]], "the door was asked, for this host and purpose");
+    assert.equal(g.__extraJob ?? null, null);
+  } finally { F.seams.preflight = undefined; process.env.OJ_EXTRA_BASE = keep; }
+});
+
+test("'stop all AI' is told to the page: the update is paused, no 'updated' of an earlier run, no 100 percent frame, and the new kind-less run starts only without the whole stop", async () => {
+  const { aiStoppedText, extraLine } = await import("../src/lib/refresh-core.mjs");
+  const { endedWhole } = await import("../src/components/fill-text.ts");
+  const t = (zh, en) => en;
+  await reset({ extraOkAt: Date.now() - 60_000, extraDataAt: Date.now() - 3600_000, extraAdded: 0, extraInDay: today(), extraFirstDoneAt: Date.now() - 86400_000 * 3 });
+  const view = async (aiStopped) => X.extraView(await S.readState(), { running: false, auto: true, now: Date.now(), swapped: 0, aiStopped });
+  const line = async (aiStopped) => extraLine({ note: null, swapped: 0, now: Date.now(), extra: await view(aiStopped) }, t);
+  const before = await view(false);
+  assert.equal(before.ai_stopped, false);
+  assert.match((await line(false)).text, /up to date|updated/, "a run that ended well says so");
+  assert.equal(endedWhole(before), true);
+  await guard.stop("user");
+  try {
+    const stopped = await view(await X.aiStopped());
+    assert.equal(stopped.ai_stopped, true);
+    const l = await line(await X.aiStopped());
+    assert.deepEqual([l.id, l.text, l.action], ["R10", "Update paused: you stopped all AI. It picks up again once you resume.", null]);
+    assert.equal(aiStoppedText((zh) => zh), "更新停下了：你停下了所有 AI。恢复以后会接着更新。");
+    assert.equal(endedWhole(stopped), false, "the 100, 100, 100 frame and 'all done' belong to a run that really ended well");
+  } finally { await guard.resume(); }
+  // a stop of one kind (chat) does not stop the update
+  await guard.stop("user", { kind: "chat" });
+  try { assert.equal(await X.aiStopped(), false); assert.equal((await F.visit()).why !== "ai_stopped", true); } finally { await guard.resume({ kind: "chat" }); }
 });

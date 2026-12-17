@@ -105,9 +105,9 @@ export function position(p: ExtraProgress): number {
 export const stepPercents = (step: number, at: number, finished: boolean): number[] =>
   [0, 1, 2].map((i) => (finished ? 100 : percentOf(i, i < step ? i + 1 : i === step ? at : 0)));
 
-/** The run ended well: not stopped by the user, not turned off, nothing missing and nothing waiting. Only then is "100, 100, 100" shown. */
-export const endedWhole = (x: Pick<ExtraView, "choice" | "skipped_today" | "problem" | "pending">): boolean =>
-  x.choice === "on" && !x.skipped_today && x.problem == null && !x.pending;
+/** The run ended well: not stopped by the user ("not today", or "stop all AI"), not turned off, nothing missing and nothing waiting. Only then is "100, 100, 100" shown. */
+export const endedWhole = (x: Pick<ExtraView, "choice" | "skipped_today" | "problem" | "pending"> & Partial<Pick<ExtraView, "ai_stopped">>): boolean =>
+  x.choice === "on" && !x.ai_stopped && !x.skipped_today && x.problem == null && !x.pending;
 
 /** The whole percent shown for step `i` (0 download, 1 sort, 2 add to the library) when the bar is at `at`: finished steps 100, the one
  *  under way at most 99, the ones to come 0. */

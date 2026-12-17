@@ -120,3 +120,21 @@ test("every route that saves text refuses what is shaped like a credential", () 
   const need = ["api/add/route.ts", "api/facts/route.ts", "api/profile/route.ts", "api/cards/[id]/resume/route.ts", "api/track/cards/[id]/route.ts", "api/agent/[...cmd]/route.ts"];
   for (const r of need) assert.match(fs.readFileSync(path.join(SRC, "app", r), "utf8"), /refuseKeys\(/, r);
 });
+
+test("the big-company reader: its one network call is the default of fetchFn in makeNet, and every place that starts it or asks the source goes through preflight", () => {
+  const reader = fs.readFileSync(path.join(SRC, "lib/extra-read.mjs"), "utf8");
+  assert.equal([...reader.matchAll(/globalThis\s*\.\s*fetch|\bglobal\.fetch|\bundici\b|\baxios\b/g)].length, 1, "one place names the real fetch: the default of fetchFn");
+  assert.match(reader, /fetchFn = globalThis\.fetch/);
+  assert.equal([...reader.matchAll(/(?<![\w.])fetch\s*\(/g)].length, 0, "no other direct call");
+  const fill = fs.readFileSync(path.join(SRC, "lib/extra-fill.ts"), "utf8");
+  assert.equal([...fill.matchAll(/(?<![\w.])peekExtra\(/g)].length, 1, "the list file is asked for in one place (peek), which goes through preflight");
+  assert.match(fill, /async function peek\(\)[\s\S]{0,400}preflight\)\("public-data"/);
+  assert.match(fill, /readOnce\([\s\S]{0,40}/);
+  // nothing else may import the reader's network functions
+  for (const f of files(SRC)) {
+    if (!/\.(ts|tsx|mjs)$/.test(f)) continue;
+    const name = path.relative(WEB, f).split(path.sep).join("/");
+    if (["src/lib/extra-fill.ts", "src/lib/extra.ts", "src/lib/extra-read.mjs", "src/lib/extra-read-main.mjs"].includes(name)) continue;
+    assert.ok(!/(?:peekExtra|readExtra|makeNet)\b/.test(fs.readFileSync(f, "utf8")), `${name} reaches the source without going through extra-fill.ts`);
+  }
+});

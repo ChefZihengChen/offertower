@@ -5,11 +5,10 @@ import path from "node:path";
 import { one } from "./db";
 import { jobsImport } from "./jobs-import";
 import { readState, writeState } from "./refresh-state";
-import { dateIn, endOfDay, extraDir, extraHooks, g, readOnce, sourcesFile, stagingDir, userTz } from "./extra";
+import { dateIn, endOfDay, extraDir, theGuard, extraHooks, g, readOnce, sourcesFile, stagingDir, userTz } from "./extra";
 import { extraOutcome, isPythonShell, pythonCandidates, refreshOnce, swappedCount } from "./refresh-core.mjs";
 import type { ExtraProgress } from "./refresh-core.mjs";
 import { EXTRA_BASE, EXTRA_UA, peekExtra, sourcesSha, stagedInfo, swapStaged } from "./extra-read.mjs";
-import type { Guard } from "./guard/core.ts";
 import { preflight } from "./guard/outbound.ts";
 
 // The big-company jobs fill themselves in (default on), but only while the user is looking: the Today page asks `visit`
@@ -32,11 +31,16 @@ type Peek = { at: number; answer: Awaited<ReturnType<typeof peekExtra>> };
 const gp = globalThis as unknown as { __extraPeek?: Peek | null; __extraJobSeq?: number; __refreshRunning?: boolean; __refreshChecking?: boolean };
 
 /** For the tests only: a stand-in for the pipeline process and for the import, so nothing runs online or touches pipeline/out. */
-export const seams: { guard?: Guard; spawn?: typeof spawn; python?: () => Promise<boolean>; busyWaitMs?: number;
+export const seams: { preflight?: typeof preflight; spawn?: typeof spawn; python?: () => Promise<boolean>; busyWaitMs?: number;
   importJobs?: (onProgress: (n: { part: string; done: number | null; total: number | null }) => void) => Promise<{ imported: number; closed: number; extra_new: number; extra_skipped?: number }> } = {};
 
-/** The guard of this process (lib/guard). Loaded when first needed, so that a plain Node test can give its own (seams.guard). */
-const theGuard = async (): Promise<Guard> => seams.guard ?? (await import("./guard")).guard;
+/** The list file of the source, asked for through the same door as the download (preflight, "public-data"): refused, nothing is asked. */
+async function peek(): Promise<Awaited<ReturnType<typeof peekExtra>> | null> {
+  if (!extraBase()) {
+    try { await (seams.preflight ?? preflight)("public-data", EXTRA_BASE + "/", { headers: { "User-Agent": EXTRA_UA } }); } catch { return null; }
+  }
+  return peekExtra({ dir: extraDir(), sourcesFile: sourcesFile(), base: extraBase() });
+}
 
 /** Is there a Python? Asked for real (once, kept for ten minutes) when nothing has ever shown that there is one. */
 let pyCache: { at: number; ok: boolean } | null = null;
@@ -135,7 +139,8 @@ export async function visit(): Promise<VisitAnswer> {
   if (st.extraPromptDay === gt.today) return { show: "none", why: "prompted_today", offer: null, again_at, day: gt.today };
   let pk = gp.__extraPeek;
   if (!pk || Date.now() - pk.at > PEEK_TTL_MS) {
-    const answer = await peekExtra({ dir: extraDir(), sourcesFile: sourcesFile(), base: extraBase() });
+    const answer = await peek();
+    if (!answer) return { show: "none", why: "blocked", offer: null, again_at, day: gt.today };   // the door said no: nothing was asked
     pk = { at: Date.now(), answer };
     if (answer.status === "ok") gp.__extraPeek = pk;
   }
@@ -304,7 +309,7 @@ type FillJob = { id: number; cancelled: boolean; rest?: boolean; stopped?: boole
  *  host and a result code), the reader process is registered so that "stop all AI" ends it, and nothing starts while it is stopped. */
 async function runFill(job: FillJob) {
   const guard = await theGuard();
-  const begun = await guard.begin({ actor: "system", action: "extra_update", step: "download" });
+  const begun = await guard.begin({ actor: "system", action: "extra_update", step: "download", kind: null });
   if (!begun.ok) { job.cancelled = true; job.stopped = true; return; }   // stopped (or no log row possible): nothing is downloaded
   try { await runFillInner(job, begun.runId); }
   catch (e) { job.end = "error"; throw e; }
@@ -324,8 +329,8 @@ async function runFillInner(job: FillJob, runId: string) {
   let ready = stagingReady();   // an earlier download that was waiting for its turn (a "not today" while it waited)
   if (ready) {
     // only if it is still what the source offers (same date) and was made for this list of companies; otherwise from scratch
-    const pk = await peekExtra({ dir: extraDir(), sourcesFile: sourcesFile(), base: extraBase() });
-    if (!stagedUsable(pk.status === "ok" ? pk.dataAt : null)) { fs.rmSync(stagingDir(), { recursive: true, force: true }); ready = false; }
+    const pk = await peek();
+    if (!stagedUsable(pk?.status === "ok" ? pk.dataAt : null)) { fs.rmSync(stagingDir(), { recursive: true, force: true }); ready = false; }
   }
   if (!ready) {
     fs.rmSync(stagingDir(), { recursive: true, force: true });   // half of an earlier one: from scratch
@@ -334,7 +339,7 @@ async function runFillInner(job: FillJob, runId: string) {
     // starts, by the same door: host list (storage.stapply.ai only), GET only, nothing of the user's in the address. The reader itself
     // talks to one host only and follows no redirect (extra-read.mjs makeNet). A test's own server on this computer is not checked.
     if (!extraBase()) {
-      try { await preflight("public-data", EXTRA_BASE + "/", { headers: { "User-Agent": EXTRA_UA } }); }
+      try { await (seams.preflight ?? preflight)("public-data", EXTRA_BASE + "/", { headers: { "User-Agent": EXTRA_UA } }); }
       catch { job.cancelled = true; job.end = "blocked"; return; }
     }
     if (await wholeStop()) { job.cancelled = true; job.stopped = true; return; }

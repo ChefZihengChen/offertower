@@ -233,3 +233,24 @@ test("an entry whose app is still running is left alone", async () => {
   assert.ok(await dies(pid));
   void spawnSync;
 });
+
+test("a run with kind null (the big-company update) is stopped only by 'stop all', never by the stop of one kind, and is not listed as cut-short AI work", async () => {
+  await db.q("update ai_settings set interrupted = '[]'::jsonb");
+  const g = newGuard(mk());
+  await g.stop("user", { kind: "chat" });                      // the default kind of a "system" run is chat: that stop must not reach it
+  const a = await g.begin({ actor: "system", action: "extra_update", kind: null });
+  assert.equal(a.ok, true, "a stop of the chat kind does not turn it away");
+  const p = spawn("sleep", ["60"], { detached: true, stdio: "ignore" });
+  g.child(a.runId, p);
+  await sleep(600);
+  assert.ok(alive(p.pid), "and does not end its process");
+  await g.stop("user", { kind: "fill" });
+  await sleep(600);
+  assert.ok(alive(p.pid), "nor does the stop of another kind");
+  assert.equal((await g.begin({ actor: "system", action: "x" })).ok, false, "(a system run without the option still follows the chat kind)");
+  await g.stop("user");
+  assert.ok(await dies(p.pid), "'stop all' ends it");
+  assert.equal((await g.begin({ actor: "system", action: "extra_update", kind: null })).ok, false, "and nothing starts while it is on");
+  assert.deepEqual((await g.status()).interrupted, [], "it is not AI work that was cut short");
+  await g.resume(); await g.resume({ kind: "chat" }); await g.resume({ kind: "fill" });
+});
