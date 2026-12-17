@@ -163,6 +163,13 @@ test("the daily email check: which state the area shows, and what each line says
   assert.equal(M.failText(en, null, "Codex", "07:00", true), "It didn't run, for an unknown reason, so this isn't on yet. Press Try again.");
   for (const reason of ["quota", "other", null]) assert.doesNotMatch(M.failText(zh, reason, "Codex", "07:00", true), /明天|关掉/);
   assert.equal(M.failText(zh, "signed_out", "Codex", "07:00", true), M.failText(zh, "signed_out", "Codex", "07:00"));
+  // the first run: emails to pick are said, not "no news"; nothing applied yet: "Done." only
+  assert.equal(M.firstDoneText(zh, 3, 0, 2), "开好了。看了 3 封，2 封要你选一下。");
+  assert.equal(M.firstDoneText(en, 3, 0, 1), "Done. Read 3 emails, 1 needs you to pick.");
+  assert.equal(M.firstDoneText(en, 1, 0, 2), "Done. Read 1 email, 2 need you to pick.");
+  assert.equal(M.firstDoneText(zh, 4, 1, 1), "开好了。看了 4 封，改了 1 个岗位，1 封要你选一下。");
+  assert.equal(M.firstDoneText(zh, 0, 0, 0, true), "开好了。");
+  assert.equal(M.firstDoneText(en, 0, 0, 0, true), "Done.");
   assert.equal(M.alreadyDoneText(zh), "这封已经选过了。");
   assert.equal(M.offAlreadyText(zh), "已经关掉了。要再看，请先开启。");
   assert.equal(M.firstDoneText(zh, 12, 2), "开好了。看了 12 封，改了 2 个岗位。");
@@ -202,7 +209,16 @@ test("the email area: stop, undo and turn off are there; polling only while a ch
   assert.match(src, /if \(r\.data\.stopped !== false\)/);
   const props = fs.readFileSync(path.join(import.meta.dirname, "../src/app/track/Proposals.tsx"), "utf8");
   assert.match(props, /"already_done"/);
-  assert.match(props, /已撤销，可以重新选。/);
+  assert.match(props, /reopened === true \? t\("已撤销，可以重新选。"/, "\"pick again\" only when the answer says so");
+  // a pick, its undo and a row's undo tell the line at the top to read again (no reload)
+  assert.equal((props.match(/tellMail\(\);/g) ?? []).length, 3);
+  const list = fs.readFileSync(path.join(import.meta.dirname, "../src/app/track/TrackList.tsx"), "utf8");
+  assert.match(list, /async function undoMail[\s\S]*?window\.dispatchEvent\(new Event\(MAIL_CHANGED\)\)[\s\S]*?\n  }/);
+  // a first try that failed is not blamed on a tool picked after it
+  assert.match(src, /const switched = failedTool \? !!tool && tool !== failedTool : !!tool;/);
+  assert.match(src, /failText\(t, failed\.reason, failedTool \? toolName\(s\.tools, failedTool\) : t\("AI 工具", "AI tool"\)/);
+  // the pop-up that came up as the page opened gives the focus to the page's title when closed
+  assert.match(dlg, /querySelector<HTMLElement>\("main h1"\)/);
 });
 
 test("the dropdown and the date box name the job for a screen reader", () => {

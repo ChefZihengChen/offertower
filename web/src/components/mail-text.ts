@@ -59,9 +59,15 @@ export const noJobsText = (t: T) => t("投了岗位后才会去看。", "It star
 export const usingText = (t: T, tool: string) => t(`用 ${tool}`, `Using ${tool}`);
 export const enablingText = (t: T) => t("正在看最近 30 天的邮件…", "Reading the last 30 days of email…");
 export const enablingHint = (t: T) => t("一般一两分钟，好了这里会自动更新，你可以先去别的页面。", "Usually a minute or two. This updates by itself; feel free to go elsewhere.");
-export const firstDoneText = (t: T, read: number, k: number) => k > 0
-  ? t(`开好了。看了 ${read} 封，改了 ${k} 个岗位。`, `Done. Read ${read} ${read === 1 ? "email" : "emails"}, updated ${k} ${k === 1 ? "job" : "jobs"}.`)
-  : t(`开好了。看了 ${read} 封，暂时没有新进展。`, `Done. Read ${read} ${read === 1 ? "email" : "emails"}, no news yet.`);
+/** The first run worked. pick: emails waiting for the user; noJobs: nothing applied yet, so nothing was read ("Done." only). */
+export function firstDoneText(t: T, read: number, k: number, pick = 0, noJobs = false) {
+  if (noJobs) return t("开好了。", "Done.");
+  const zh = [`看了 ${read} 封`], en = [`Read ${read} ${read === 1 ? "email" : "emails"}`];
+  if (k > 0) { zh.push(`改了 ${k} 个岗位`); en.push(`updated ${k} ${k === 1 ? "job" : "jobs"}`); }
+  if (pick > 0) { zh.push(`${pick} 封要你选一下`); en.push(`${pick} ${pick === 1 ? "needs" : "need"} you to pick`); }
+  if (k === 0 && pick === 0) { zh.push("暂时没有新进展"); en.push("no news yet"); }
+  return t(`开好了。${zh.join("，")}。`, `Done. ${en.join(", ")}.`);
+}
 export const noToolText = (t: T) => t("这台电脑上没找到 Claude Code 或 Codex。装好其中一个并登录，回到这页就能开启。",
   "No Claude Code or Codex found on this computer. Install one and sign in, then turn this on here.");
 export const notMacText = (t: T) => t("每天自动看邮件目前只支持 Mac。", "Daily email check works on Mac only for now.");

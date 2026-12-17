@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { MAIL_CHANGED } from "@/components/MailFailDialog";
 import { SampleTag } from "@/components/TailorAll";
 import { btn, chip, field, focusRing, tag } from "@/components/ui";
 import { tFor, type Locale, type T } from "@/lib/i18n";
@@ -122,6 +123,7 @@ export function TrackList({ locale, items, counts, today, tz, empty }: {
       : r.code === "moved_on" ? t("撤销不了：这之后状态又改过了。要改回去，直接在状态下拉里选。", "Can't undo: the status changed again since. Pick the one you want in the status menu.")
       : t("没撤销成，请再试一次。", "Not undone. Please try again.") });
     router.refresh();
+    window.dispatchEvent(new Event(MAIL_CHANGED));   // the line at the top ("updated 2, undone 1") follows right away
     // the mark (and its button) is gone: the keyboard focus goes to the row, not to the top of the page
     window.setTimeout(() => document.getElementById(`job-${i.id}`)?.querySelector<HTMLButtonElement>("[data-row-toggle]")?.focus({ preventScroll: true }), 80);
   }

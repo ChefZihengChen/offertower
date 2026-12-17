@@ -44,6 +44,7 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
   const [opened, setOpened] = useState(false);   // the one line "Turn on ▸" was pressed: the whole box shows
   const [pickTool, setPickTool] = useState(false);
   const [tool, setTool] = useState<string | null>(null);   // the tool picked in the box before turning it on
+  const [tried, setTried] = useState<string | null>(null); // the tool "Turn on" was last pressed with (a failure names it)
   const [saved, setSaved] = useState<"" | "time" | "tool" | "failed">("");
   const [done, setDone] = useState<string>("");   // "Done. Read 12 emails…" after the first run, until the page is left
   const [lookedAgain, setLookedAgain] = useState(false);
@@ -76,10 +77,13 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
     // "Done. Read 12 emails…" belongs to the first run only: gone once another run starts
     if (n.enabling || n.running) setDone("");
     if (before.enabling && !n.enabling) {
-      if (n.enabled && n.lastRun?.ok) setDone(firstDoneText(t, n.lastRun.read, runCounts(n.lastRun).updated));
+      if (n.enabled && n.lastRun?.ok) {
+        const c = runCounts(n.lastRun);
+        setDone(firstDoneText(t, n.lastRun.read, c.updated, c.toPick, n.lastRun.noJobs || applied === 0));
+      }
     }
     if ((before.enabling || before.running) && !n.enabling && !n.running) router.refresh();
-  }, [router, t]);
+  }, [router, t, applied]);
 
   const reload = useCallback(async () => {
     try {
@@ -125,6 +129,7 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
     setBusy("enable");
     setErr("");
     setDone("");
+    setTried(tool ?? s.recommended ?? usableTools(s.tools)[0]?.id ?? null);
     const r = await send<{ started: boolean }>("/api/mail/enable", tool ? { tool } : {});
     setBusy("");
     focusArea();
@@ -252,6 +257,13 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
     const enabling = view === "enabling";
     const pickable = usable.length > 1 && !enabling;
     const chosen = tool ?? s.recommended ?? usable[0]?.id ?? null;
+    // the first try failed with this tool; once another tool is picked that reason no longer applies: back to a plain "Turn on"
+    // Which tool failed: the answer's (if it says), else the one pressed on this page; after a reload neither may be known,
+    // and then picking any tool in the box counts as a change.
+    const said = (s.enableFailed as { tool?: string } | null)?.tool ?? null;
+    const failedTool = said ?? tried;
+    const switched = failedTool ? !!tool && tool !== failedTool : !!tool;
+    const failed = s.enableFailed && !enabling && !switched ? s.enableFailed : null;
     return (
       <section id="mail" ref={area} data-mail-auto data-mail-view={view} aria-busy={enabling} className={`relative mb-4 scroll-mt-20 ${box.info}`}>
         <h2 className="pr-10 text-sm font-semibold text-slate-900">{boxTitle(t)}</h2>
@@ -262,10 +274,11 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
         <p className="mt-1 max-w-2xl">{boxText(t, s.time, toolName(s.tools, chosen))}</p>
         <p className="mt-1 max-w-2xl text-slate-600">{privacyText(t)}</p>
         {applied === 0 && <p className="mt-1 text-slate-600">{noJobsText(t)}</p>}
-        {s.enableFailed && !enabling && (
+        {failed && (
           <div role="alert" className="mt-3 rounded-md border border-rose-200 bg-white p-3 text-rose-800" data-mail-enable-failed>
             <p className="font-medium">{t("这次没开成，什么都没留下。", "It didn't turn on, and nothing was left behind.")}</p>
-            <p className="mt-0.5">{failText(t, s.enableFailed.reason, toolName(s.tools, s.tool ?? chosen), s.time, true)}</p>
+            {/* after a reload the answer does not say which tool failed: no guess, just "the AI tool" */}
+            <p className="mt-0.5">{failText(t, failed.reason, failedTool ? toolName(s.tools, failedTool) : t("AI 工具", "AI tool"), s.time, true)}</p>
           </div>
         )}
         <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -277,7 +290,7 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
             </>
           ) : (
             <button type="button" onClick={enable} disabled={busy !== "" || !chosen} aria-busy={busy === "enable"} className={btn.primary} data-mail-enable>
-              {busy === "enable" ? t("正在开启…", "Turning on…") : s.enableFailed ? t("再试一次", "Try again") : t("开启", "Turn on")}</button>
+              {busy === "enable" ? t("正在开启…", "Turning on…") : failed ? t("再试一次", "Try again") : t("开启", "Turn on")}</button>
           )}
           <span className="flex flex-wrap items-center gap-x-2 text-slate-700">
             {pickTool && pickable ? (

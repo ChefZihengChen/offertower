@@ -23,6 +23,16 @@ export function openMail(maxAgeMs = Infinity): { p: Promise<MailState | null>; r
 /** Something here started or stopped a run: the Applications area reads the state again. */
 export const MAIL_CHANGED = "oj-mail-changed";
 
+/** Back to where the focus was; when the pop-up came up as the page opened (nothing had focus), to the page's title. */
+function focusBack(from: Element | null) {
+  const el = from as HTMLElement | null;
+  if (el && el !== document.body && el.isConnected && typeof el.focus === "function") { el.focus(); return; }
+  const to = document.querySelector<HTMLElement>("main h1") ?? document.querySelector<HTMLElement>("main");
+  if (!to) return;
+  if (!to.hasAttribute("tabindex")) to.setAttribute("tabindex", "-1");
+  to.focus({ preventScroll: true });
+}
+
 export function MailFailDialog({ locale, skip }: { locale: Locale; skip: boolean }) {
   const t = tFor(locale);
   const [s, setS] = useState<MailState | null>(null);
@@ -70,7 +80,7 @@ export function MailFailDialog({ locale, skip }: { locale: Locale; skip: boolean
     first.current?.focus();
     // Esc is "OK"; Tab stays inside the pop-up; the page behind does not scroll while it is open
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { setS(null); (back.current as HTMLElement | null)?.focus?.(); return; }
+      if (e.key === "Escape") { setS(null); focusBack(back.current); return; }
       if (e.key !== "Tab" || !panel.current) return;
       const list = [...panel.current.querySelectorAll<HTMLElement>("button:not([disabled])")];
       if (!list.length) return;
@@ -92,7 +102,7 @@ export function MailFailDialog({ locale, skip }: { locale: Locale; skip: boolean
 
   function close() {
     setS(null);
-    (back.current as HTMLElement | null)?.focus?.();
+    focusBack(back.current);
   }
   async function retry() {
     setBusy(true);

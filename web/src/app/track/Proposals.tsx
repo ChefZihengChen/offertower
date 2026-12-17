@@ -1,6 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { MAIL_CHANGED } from "@/components/MailFailDialog";
 import { box, btn } from "@/components/ui";
 import { tFor, type Locale } from "@/lib/i18n";
 import { send } from "@/lib/labels";
@@ -36,6 +37,8 @@ export function Proposals({ locale, proposals, today, stageAt, tz }: { locale: L
     : t("没存上，请再试一次。", "Not saved. Please try again.");
   /** after a press the keyboard focus goes to the box's heading (its result is right under it), not to the top of the page */
   const focusHead = () => window.setTimeout(() => head.current?.focus({ preventScroll: true }), 80);
+  /** the line at the top ("1 needs you to pick", "undone 1") reads the state again right away */
+  const tellMail = () => window.dispatchEvent(new Event(MAIL_CHANGED));
 
   /** card: the job picked (confirm); null: "none of these" / "keep it" (dismiss). */
   async function answer(p: Proposal, card: number | null) {
@@ -46,12 +49,13 @@ export function Proposals({ locale, proposals, today, stageAt, tz }: { locale: L
     setBusy(null);
     if (!r.ok) {
       // picked already (another tab, or a second press): say so and show what the data has now
-      if (codeOf(r) === "already_done") { setNote(t("这封已经选过了。", "This one was already picked.")); router.refresh(); focusHead(); return; }
+      if (codeOf(r) === "already_done") { setNote(t("这封已经选过了。", "This one was already picked.")); router.refresh(); tellMail(); focusHead(); return; }
       setErr((e) => ({ ...e, [p.id]: failText(r.code) }));
       return;
     }
     setAnswered((o) => ({ ...o, [p.id]: { p, card } }));
     router.refresh();
+    tellMail();
     focusHead();
   }
   async function undo(p: Proposal) {
@@ -60,9 +64,10 @@ export function Proposals({ locale, proposals, today, stageAt, tz }: { locale: L
     setBusy(null);
     if (!r.ok) { setErr((e) => ({ ...e, [p.id]: failText(codeOf(r)) })); return; }
     setAnswered((o) => without(o, p.id));
-    // the email waits again for a pick
-    setNote(r.data.reopened !== false ? t("已撤销，可以重新选。", "Undone. You can pick again.") : t("已撤销。", "Undone."));
+    // "pick again" only when the answer says the email waits again for a pick
+    setNote(r.data?.reopened === true ? t("已撤销，可以重新选。", "Undone. You can pick again.") : t("已撤销。", "Undone."));
     router.refresh();
+    tellMail();
     focusHead();
   }
 
