@@ -5,7 +5,9 @@ export type Visited = { day: string; at: number; why: string; again: number | nu
  * The page stays open: ask again when the program said the day (or the "not today") is over (`again`, by the program's own clock and
  * the user's time zone), when the browser's own day changed, or when the first-use notice that was in the way is closed.
  */
-export function visitDue(v: Visited, now: number, dayNow: string, dialogOpen: boolean): boolean {
+export function visitDue(v: Visited, now: number, dayNow: string, dialogOpen: boolean, filling = false): boolean {
+  // the last look found a download running: when it has ended, look once more (it may have started yesterday)
+  if (v.why === "running" && !filling) return true;
   if (v.again != null && now >= v.again) return true;
   if (v.day !== dayNow) return true;
   return v.why === "notice" && !dialogOpen;

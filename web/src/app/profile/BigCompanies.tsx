@@ -3,7 +3,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { shortDate } from "@/app/track/track-text";
 import { AllCompanies, FillProgress, knownNames, OffConfirm, PRIMARY, SECOND, sendExtra, useFill, useTurnOff, type FillState } from "@/components/FillParts";
-import { fillText, generalStopNote, isRest } from "@/components/fill-text";
+import { fillText, generalStopNote } from "@/components/fill-text";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText } from "@/lib/labels";
 import { extraLine } from "@/lib/refresh-core.mjs";
@@ -13,7 +13,7 @@ import { extraLine } from "@/lib/refresh-core.mjs";
 export function BigCompanies({ locale, initial, onboarded }: { locale: Locale; initial: FillState; onboarded: boolean }) {
   const t = tFor(locale);
   const router = useRouter();
-  const { s, held, filling, heard, look, lost } = useFill(initial);
+  const { s, held, filling, rest, heard, look, lost } = useFill(initial);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const x = s.extra;
@@ -76,7 +76,7 @@ export function BigCompanies({ locale, initial, onboarded }: { locale: Locale; i
       {blocked ? <p className="mt-3 text-amber-800" data-big-blocked>{blocked}</p>
         : bar ? (
           <div className="mt-3">
-            <FillProgress locale={locale} held={held} now={s.now} lost={lost} rest={isRest(x) ? x.added ?? 0 : 0} />
+            <FillProgress locale={locale} held={held} now={s.now} lost={lost} rest={rest} />
             <button type="button" disabled={wait} onClick={() => act({ skipToday: true })} className="mt-1 inline-flex min-h-11 items-center underline disabled:opacity-40 sm:min-h-0">{fillText.skip(t)}</button>
           </div>
         ) : line && (

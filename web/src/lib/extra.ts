@@ -97,7 +97,7 @@ export async function extraView(s: RefreshState, o: { running: boolean; auto: bo
     choice, asked: s.extraChoice != null, phase, ever_ok: s.extraOkAt != null,
     first_done_at: s.extraFirstDoneAt, first_added: s.extraFirstAdded, problem: choice === "on" ? s.extraProblem : null,
     data_date: dateIn(s.extraDataAt, tz), source_date: dateIn(s.extraSourceAt, tz),
-    companies: companyNames(), can_ask: false,
+    companies: companyNames(),
     progress,
     quiet: s.extraQuiet, skipped_today: s.extraSkipUntil != null && s.extraSkipUntil > o.now,
     prompted_today: s.extraPromptDay === today, retries_today: s.extraRetryDay === today ? s.extraRetries : 0,

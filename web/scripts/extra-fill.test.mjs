@@ -313,7 +313,7 @@ test("turned off and straight on again while it is sorting: the request waits fo
   clean(); await reset(); runMs = 900;
   await F.shown(); await until(() => g.__extraProgress?.part === "boards");
   await X.turnOff(); await X.turnOn();
-  assert.equal(await F.startNow("profile"), true, "accepted: it will start");
+  assert.equal((await F.startNowWhy("profile")).started, true, "accepted: it will start");
   await idle();
   await until(() => g.__extraJob || manifestAsks() > 1 || true, 100);
   await sleep(200);
@@ -474,10 +474,10 @@ test("run.py busy (exit 3): the download waits for it and shows 'waiting', no re
 test("from a button, before anything ever ran: Python is looked for for real; none, no download", async () => {
   clean(); await reset({ lastSuccessAt: null, status: null });
   F.seams.python = async () => false;
-  assert.equal(await F.startNow("profile"), false);
+  assert.equal((await F.startNowWhy("profile")).started, false);
   assert.equal(srv.log.length, 0);
   F.seams.python = async () => true;
-  assert.equal(await F.startNow("profile"), true);
+  assert.equal((await F.startNowWhy("profile")).started, true);
   await idle();
   F.seams.python = undefined;
 });
@@ -523,7 +523,7 @@ test("the user's last word wins: stopped while a lock is awaited, nothing runs f
   assert.deepEqual([runs, g.__extraJob ?? null], [1, null]);
   clean(); await reset(); runMs = 600;
   await F.shown(); await until(() => g.__extraProgress?.part === "boards");
-  await X.turnOff(); await X.turnOn(); assert.equal(await F.startNow("profile"), true); await X.turnOff();
+  await X.turnOff(); await X.turnOn(); assert.equal((await F.startNowWhy("profile")).started, true); await X.turnOff();
   assert.equal(g.__extraAgain ?? null, null);
   await idle(); await sleep(300);
   assert.deepEqual([runs, g.__extraJob ?? null, (await S.readState()).extraChoice], [1, null, "off"]);
@@ -548,7 +548,7 @@ test("in any order, with several seeds: nothing downloads without the pop-up; a 
         else if (name === "skip") await F.skipToday();
         else if (name === "continue") { if (g.__extraJob) seen.pressedWhileRunning++; const r = await F.continueFill(); if (r.started) authEpoch = epoch; }
         else if (name === "off") await X.turnOff();
-        else if (name === "on") { if (g.__extraJob) seen.pressedWhileRunning++; await X.turnOn(); if (await F.startNow("profile")) authEpoch = epoch; }
+        else if (name === "on") { if (g.__extraJob) seen.pressedWhileRunning++; await X.turnOn(); if ((await F.startNowWhy("profile")).started) authEpoch = epoch; }
         else if (name === "restart") { const j = g.__extraJob; if (j) { j.cancelled = true; g.__extraChild?.kill(); await idle(); } restart(); }
         else if (name === "nextday") { await idle(); epoch++; await S.writeState({ extraPromptDay: "2020-01-01", extraSkipUntil: null, extraBusyDay: null }); restart(); }
         else if (name === "wait") await sleep(rnd(150));
@@ -610,7 +610,7 @@ test("the sequence 'shown, [import runs], on': the second run that finds nothing
   await F.shown(); await until(() => g.__extraProgress?.step === "import", 20000);
   await sleep(80);                                              // the import has looked at "not today" (not set) and waits
   await X.turnOn();
-  assert.equal(await F.startNow("profile"), true);              // asked for while it runs: remembered
+  assert.equal((await F.startNowWhy("profile")).started, true);              // asked for while it runs: remembered
   assert.ok(g.__extraAgain);
   release(); holdImport = null;
   await idle(); await until(() => !g.__extraJob && !g.__extraAgain, 20000); await sleep(200); await idle();
@@ -640,18 +640,18 @@ test("a run that imports nothing (the source has not changed) leaves 0 added, no
   // the same day: a second run that finds nothing new keeps today's number
   await S.writeState({ extraPromptDay: "2020-01-01" }); g.__extraClaim = null;
   const [r0, i0] = [runs, imports];
-  await F.startNow("retry"); await idle();
+  await F.startNowWhy("retry"); await idle();
   assert.deepEqual([runs - r0, imports - i0, (await S.readState()).extraAdded], [0, 0, 4]);
   // the next day: nothing was imported by this run, so 0, and the last good time is still the last one
   const twoDays = okAt - 2 * 86400e3;
   await S.writeState({ extraOkAt: twoDays, extraPromptDay: "2020-01-01" }); g.__extraClaim = null;
-  await F.startNow("retry"); await idle();
+  await F.startNowWhy("retry"); await idle();
   st = await S.readState();
   assert.deepEqual([runs - r0, imports - i0, st.extraAdded, st.extraOkAt], [0, 0, 0, twoDays], "no import: 0 added, and the last good time is still the last one");
   // a failed read with nothing waiting: also 0
   await S.writeState({ extraAdded: 4, extraPromptDay: "2020-01-01" });
   srv.generatedAt = iso(NOW - 600e3); const files = srv.files; srv.files = { workday: files.workday };
-  await F.startNow("retry"); await idle();
+  await F.startNowWhy("retry"); await idle();
   srv.files = files;
   assert.equal((await S.readState()).extraAdded, 0);
   // no Python: the answers of the buttons say why
@@ -834,7 +834,7 @@ test("the size of an update is told only from one that was whole and not the fir
 const partialDay = async () => { await fresh0(); importNew = 5; srv.stale = { amazon: "old" }; await F.shown(); await idle(); };
 const fresh0 = async () => { clean(); await reset(); holdImport = null; g.__extraAgain = null; srv.stale = undefined; };
 // (a company the source lists as stale is not read: the read is whole but for it, which is 'some are in')
-const goAgain = async (why = "retry") => { g.__extraClaim = null; await F.startNow(why); await idle(); };
+const goAgain = async (why = "retry") => { g.__extraClaim = null; await F.startNowWhy(why); await idle(); };
 
 test("the day's count: part in (5), the retry is partial again and adds none, the source cannot be reached: still 'some are in 5'; then 2 more make 7", async () => {
   await partialDay();
@@ -933,13 +933,13 @@ test("filled at 23:50, looked at 00:05: the line still says the real number (the
   assert.equal((await lineOf()).id, "R2");
 });
 
-test("a look while a download runs names the end of the day, so a page that stays open asks again after midnight", async () => {
+test("a look while a download runs names no moment: the page looks again when the run has ended (it may end after midnight)", async () => {
   await fresh0(); runMs = 600;
   await F.shown();
   await until(() => g.__extraJob);
   const v = await F.visit();
   assert.equal(v.why, "running");
-  assert.ok(v.again_at > Date.now() && v.again_at <= Date.now() + 86400_000 + 1000, "a moment of the end of today");
+  assert.equal(v.again_at ?? null, null, "not the next midnight: that would leave a run that ends after midnight unasked");
   await idle();
 });
 
@@ -948,7 +948,7 @@ test("filling in the rest keeps the 'rest' words for the whole run, also after t
   srv.stale = undefined; srv.generatedAt = iso(NOW - 700e3); importNew = 2; runMs = 600;
   const { isRest } = await import("../src/components/fill-text.ts");
   g.__extraClaim = null;
-  await F.startNow("retry");
+  await F.startNowWhy("retry");
   await until(() => g.__extraProgress?.step === "sort" && g.__extraProgress.part !== "wait");
   const mid = await viewNow();
   assert.equal(mid.problem, null, "the download is whole: the problem is cleared");
@@ -969,7 +969,7 @@ test("trouble while downloading: it starts again by itself at most twice that da
   await srv.close();                                                // the source is gone
   g.__extraWatchAt = Date.now();
   g.__extraClaim = today();
-  assert.equal(await F.startNow("test"), true);
+  assert.equal((await F.startNowWhy("test")).started, true);
   await idle();
   let st = await S.readState();
   assert.deepEqual([st.extraProblem, st.extraFails], ["failed", 1]);
@@ -1014,9 +1014,9 @@ test("the profile page switch starts at once with no pop-up; 'never again' stops
   const s2 = await server({ files: { workday: parquet(f.workday), amazon: parquet(f.amazon) }, generatedAt: iso(NOW - 3600e3), delayMs: 200 });
   process.env.OJ_EXTRA_BASE = s2.base;
   await reset({ extraChoice: "off" });
-  assert.equal((await F.startNow("profile")).valueOf(), false, "off: nothing starts");
+  assert.equal(((await F.startNowWhy("profile")).started).valueOf(), false, "off: nothing starts");
   await X.turnOn();
-  assert.equal(await F.startNow("profile"), true, "the user is looking: no pop-up");
+  assert.equal((await F.startNowWhy("profile")).started, true, "the user is looking: no pop-up");
   await until(() => g.__extraProgress?.step === "download");
   await X.turnOff();
   await idle();

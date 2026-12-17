@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { shortDate } from "@/app/track/track-text";
 import { FillDialog } from "@/components/FillDialog";
 import { FillProgress, OffConfirm, sendExtra, useFill, useTurnOff, type FillState, type Offer } from "@/components/FillParts";
-import { fillText, generalStopNote, isRest } from "@/components/fill-text";
+import { fillText, generalStopNote, okAtShown } from "@/components/fill-text";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText } from "@/lib/labels";
 import { EXTRA_DONE_NOTE_MS, extraLine, refreshNote, refreshText, swappedText } from "@/lib/refresh-core.mjs";
@@ -41,8 +41,9 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
   const [began, setBegan] = useState(false);   // the download of the open pop-up has started
   const open = !!offer?.open;
   const offerRef = useRef(offer);
+  const fillingRef = useRef(false);
   const confirmingRef = useRef(false);
-  const { s, held, filling, ended, heard, look, lost } = useFill(initial, { fast: open });
+  const { s, held, filling, ended, rest, heard, look, lost } = useFill(initial, { fast: open });
   const x = s.extra;
   const here = useRef<HTMLDivElement>(null);
   const [focus, setFocus] = useState(0);
@@ -88,7 +89,7 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
     // the page stayed open over midnight, or the first-use notice was in the way and is closed now
     const h = window.setInterval(() => {
       const v = visited.current;
-      if (visitDue(v, Date.now(), dayOf(Date.now()), dialogOpen())) void visit();
+      if (visitDue(v, Date.now(), dayOf(Date.now()), dialogOpen(), fillingRef.current)) void visit();
     }, 3_000);
     return () => { document.removeEventListener("visibilitychange", again); window.clearTimeout(first); window.clearInterval(h); };
   }, [visit]);
@@ -150,16 +151,15 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
   });
 
   // ---------------------------------------------------------------- what is shown
-  useEffect(() => { offerRef.current = offer; confirmingRef.current = !!off.counts; });
+  useEffect(() => { offerRef.current = offer; confirmingRef.current = !!off.counts; fillingRef.current = filling; });
   const note = refreshNote(s, s.now);
   const swapped = s.swapped ?? 0;
   const date = (d: string) => shortDate(d, dayOf(s.now));
   // when it was last done: the program's own time, or, for a run this page saw end with nothing to put in, that moment
-  const done = { ...x, ok_at: x.ok_at != null && s.now - x.ok_at < EXTRA_DONE_NOTE_MS ? x.ok_at : ended ?? x.ok_at };
+  const done = { ...x, ok_at: okAtShown(x, s.now, ended, EXTRA_DONE_NOTE_MS) };
   const view = stale !== undefined && !x.problem && x.phase == null ? { ...x, problem: "stale" as const, source_date: stale } : done;
   const big = filling && !x.skipped_today ? null : extraLine({ note, swapped, extra: view, now: s.now }, t, date);
   const bar = filling && !x.skipped_today && x.choice === "on";
-  const rest = isRest(x) ? x.added ?? 0 : 0;
   const link = (label: string, f: () => void) => <button type="button" disabled={busy || off.busy} onClick={f} className="ml-1 inline-flex min-h-11 items-center font-medium underline disabled:opacity-40 sm:min-h-0">{label}</button>;
 
   // how it ended, for the pop-up that is still open (a problem with the whole library is named by its own words)

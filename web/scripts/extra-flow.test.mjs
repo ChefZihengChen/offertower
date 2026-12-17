@@ -10,7 +10,7 @@ import { tFor } from "../src/lib/i18n.ts";
 import { isLinkedInUrl, fetchHtml, UA } from "../src/lib/page-read.ts";
 import { isOwnPage } from "../src/lib/same-origin.ts";
 import { cardKey } from "../src/app/today/card-keys.ts";
-import { advance, fillText, generalStopNote, isRest, sizeText, slowText, stepText, uncounted } from "../src/components/fill-text.ts";
+import { advance, fillText, generalStopNote, holdRest, isRest, okAtShown, sizeText, slowText, stepText, uncounted } from "../src/components/fill-text.ts";
 import { nextOffer, visitDue } from "../src/app/today/visit-due.ts";
 import { extraBackoffMs, extraLine, extraOutcome, extraRetryPatch, refreshOnce, runExtraReader, shouldRefresh } from "../src/lib/refresh-core.mjs";
 
@@ -266,6 +266,34 @@ test("'not today' pressed when everything was in already shows as done; a compan
   assert.equal(line({ ...done, problem: "partial" }, {}, te).text, "Not adding more today. 40 jobs are in your library and can be searched now.");
   assert.match(line({ ...done, pending: true }).text, /其余的等你点「继续补」/);
   assert.equal(line({ ever_ok: false, skipped_today: true }).id, "R3", "stopped before anything went in: the plain stopped line");
+});
+
+test("another page pressed 'not today' while this one watched a download: the old number is not told as new", () => {
+  const WIN = 30 * 60_000;
+  const yesterday = NOW - 20 * H;
+  const x = { ever_ok: true, ok_at: yesterday, first_done_at: NOW - 3 * 24 * H, first_added: 8600, added: 0, last_added: 1904, skipped_today: true, pending: false };
+  const shown = okAtShown(x, NOW, NOW - 1000, WIN);       // the page saw the run end a second ago
+  assert.equal(shown, yesterday, "the program's own time, not the moment the page saw the run end");
+  const l = line({ ...x, ok_at: shown });
+  assert.equal(l.id, "R3");
+  assert.doesNotMatch(l.text, /补好了|1,904/);
+  // the same with a run that waited for another update: not "up to date, none added"
+  assert.equal(line({ ...x, ok_at: okAtShown({ ...x, last_added: 0 }, NOW, NOW, WIN) }).id, "R3");
+  // not stopped: a run that ended with nothing to put in is still said as up to date, from the moment the page saw it end
+  const ok = okAtShown({ ...x, skipped_today: false, last_added: 0 }, NOW, NOW - 1000, WIN);
+  assert.equal(ok, NOW - 1000);
+  assert.equal(line({ ...x, skipped_today: false, added: 0, last_added: 0, ok_at: ok }).id, "R2");
+  assert.equal(okAtShown({ ...x, ok_at: NOW - 60_000 }, NOW, null, WIN), NOW - 60_000, "the program's own recent time first");
+});
+
+test("the rest words stay while the run is drawn, also when the program says it ended; a page that saw a download starts looks again when it ends", () => {
+  assert.equal(holdRest(0, { rest: true, added: 9490 }), 9490);
+  assert.equal(holdRest(9490, { rest: false, added: 9490 }), 9490, "the last moment: the run is over for the program");
+  assert.equal(holdRest(0, { rest: false, added: 9490 }), 0, "a fresh run is not the rest");
+  const v = { day: "d", at: 0, why: "running", again: null };
+  assert.equal(visitDue(v, 5, "d", false, true), false, "still running: no request");
+  assert.equal(visitDue(v, 5, "d", false, false), true, "ended: look once more");
+  assert.equal(visitDue({ ...v, why: "need" }, 5, "d", false, false), false, "and only once");
 });
 
 test("the general 'stopped' sentence is said only when nothing went in today", () => {

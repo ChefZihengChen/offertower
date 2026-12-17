@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { advance, fillText, slowText, stepText, uncounted, type Held } from "@/components/fill-text";
+import { advance, fillText, holdRest, slowText, stepText, uncounted, type Held } from "@/components/fill-text";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
 import type { ExtraView } from "@/lib/refresh-core.mjs";
@@ -44,15 +44,16 @@ const POLL_FAST = 2_000, POLL_SLOW = 30_000;
  *  when it is looked at again. `held`: the progress to draw, which never goes back. `filling` ends only when two looks in a row say so (a
  *  "continue" ends one run and starts the next a moment later). `ended`: when this page saw it end. `lost`: the program stopped answering. */
 export function useFill(initial: FillState, { fast = false }: { fast?: boolean } = {}) {
-  const [{ s, held, filling, ended }, set] = useState<{ s: FillState; held: Held | null; filling: boolean; settling: boolean; ended: number | null }>(() => ({
-    s: initial, held: advance(null, initial.extra.progress), filling: initial.extra.phase != null, settling: false, ended: null }));
+  const [{ s, held, filling, ended, rest }, set] = useState<{ s: FillState; held: Held | null; filling: boolean; settling: boolean; ended: number | null; rest: number }>(() => ({
+    s: initial, held: advance(null, initial.extra.progress), filling: initial.extra.phase != null, settling: false, ended: null, rest: holdRest(0, initial.extra) }));
   const [misses, setMisses] = useState(0);
   const asking = useRef(false);
   const take = useCallback((patch: Partial<FillState>) => set((o) => {
     const next = { ...o.s, ...patch };
-    if (next.extra.phase != null) return { s: next, held: advance(o.held, next.extra.progress) ?? o.held, filling: true, settling: false, ended: null };
+    if (next.extra.phase != null) return { s: next, held: advance(o.held, next.extra.progress) ?? o.held, filling: true, settling: false, ended: null, rest: holdRest(o.rest, next.extra) };
     const settling = o.filling && !o.settling && next.extra.choice === "on" && !next.extra.skipped_today;
-    return { s: next, held: settling ? o.held : null, filling: settling, settling, ended: o.filling && !settling ? next.now : o.ended };
+    // (while settling the program already says the run ended: the rest words stay as they were, the picture does not flash back to "starting")
+    return { s: next, held: settling ? o.held : null, filling: settling, settling, ended: o.filling && !settling ? next.now : o.ended, rest: settling ? o.rest : 0 };
   }), []);
   /** The state a button's answer brought. */
   const heard = useCallback((extra: ExtraView) => take({ extra, now: Date.now() }), [take]);
@@ -74,7 +75,7 @@ export function useFill(initial: FillState, { fast = false }: { fast?: boolean }
     document.addEventListener("visibilitychange", seen);
     return () => { window.clearInterval(h); document.removeEventListener("visibilitychange", seen); };
   }, [look, quick]);
-  return { s, held, filling, ended, heard, look, lost: quick && misses >= 3 };
+  return { s, held, filling, ended, rest, heard, look, lost: quick && misses >= 3 };
 }
 
 // ------------------------------------------------------------------------------------------------ the bar

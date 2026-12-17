@@ -174,7 +174,7 @@ test("what the pages are told: choice (never asked is on), phase only while a do
   const view = async (o = {}) => X.extraView(await S.readState(), { running: false, auto: true, now: Date.now(), swapped: 0, ...o });
   await rows("delete from refresh_state");
   let v = await view();
-  assert.deepEqual([v.choice, v.asked, v.phase, v.ever_ok, v.problem, v.data_date, v.progress, v.can_ask], ["on", false, null, false, null, null, null, false]);
+  assert.deepEqual([v.choice, v.asked, v.phase, v.ever_ok, v.problem, v.data_date, v.progress], ["on", false, null, false, null, null, null]);
   // a due time on its own says nothing about a download any more
   const ev = Date.UTC(2026, 11, 15, 3, 0);                          // 03:00 UTC is the evening of the 14th in Los Angeles
   await S.writeState({ extraChoice: "on", extraDueAt: Date.now() - 1000, extraDataAt: ev, extraSourceAt: ev + 3600_000 });

@@ -96,7 +96,7 @@ test("the database of the version before the feature is upgraded twice without l
   assert.deepEqual([view.choice, view.asked, view.phase, view.problem, view.ever_ok, view.progress], ["on", false, null, null, false, null]);
   // the columns of "fills in by itself" are there, with their quiet defaults, after two upgrades
   assert.deepEqual([st.extraPromptDay, st.extraSkipUntil, st.extraQuiet, st.extraRetryDay, st.extraRetries, st.extraPendingAt, st.extraAdded, st.extraBytes, st.extraBusyDay], [null, null, false, null, 0, null, null, null, null]);
-  assert.deepEqual([view.quiet, view.skipped_today, view.prompted_today, view.retries_today, view.pending, view.can_ask], [false, false, false, 0, false, false]);
+  assert.deepEqual([view.quiet, view.skipped_today, view.prompted_today, view.retries_today, view.pending], [false, false, false, 0, false]);
   const newCols = (await rows(`select column_name from information_schema.columns where table_name = 'refresh_state' and column_name like 'extra\\_%' order by 1`)).map((r) => r.column_name);
   for (const c of ["extra_prompt_day", "extra_skip_until", "extra_quiet", "extra_retry_day", "extra_retries", "extra_pending_at", "extra_added", "extra_bytes", "extra_busy_day", "extra_in_day"]) assert.ok(newCols.includes(c), c);
   assert.equal(st.extraInDay, null, "an old database: no day known, so nothing went in today");

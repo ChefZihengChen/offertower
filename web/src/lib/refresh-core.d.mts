@@ -77,7 +77,7 @@ export type ExtraView = {
   /** ms since 1970 of the last time jobs were put into the library (null: never); `added` is for that import only, 0 when the last run imported nothing */
   ok_at: number | null; ever_ok: boolean; first_done_at: number | null; first_added: number | null;
   problem: ExtraProblem; data_date: string | null; source_date: string | null;
-  companies: string[]; can_ask: boolean;
+  companies: string[];
   counts: { in_library: number; will_remove: number; will_remove_undecided: number; will_keep: number };
 };
 export type ExtraLine = { id: string; tone: "blue" | "green" | "gray"; text: string; append: boolean; search: boolean; action: "retry" | "continue" | null };

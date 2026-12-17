@@ -1,4 +1,4 @@
-// What the pages say about the optional big-company jobs (docs/specs/大公司岗位_设计.md), on a real server of its own (own port,
+// What the pages say about the big-company jobs (on by default, can be turned off) (docs/specs/大公司岗位_设计.md), on a real server of its own (own port,
 // data folder and build folder), in Chinese and English: no question box on Today, the lines about how it went, the switch on the
 // profile, the source of a job and "check the company site", no made-up posting date, and the answer to a LinkedIn link.
 // Nothing is fetched: the switch is only set in this test's own database, and the last refresh is "just now". Every company

@@ -21,7 +21,6 @@ import { compressors } from "hyparquet-compressors";
 import { streamJsonl } from "./jobs-import-core.mjs";
 
 export const EXTRA_BASE = "https://storage.stapply.ai";
-export const EXTRA_HOST = "storage.stapply.ai";
 /** As honest as the pipeline's own (pipeline/common.py UA). */
 export const EXTRA_UA = "open-jobhunt/1.0 (+https://github.com; reads public job data from storage.stapply.ai)";
 export const READ_TIMEOUT_MS = 15 * 60_000;

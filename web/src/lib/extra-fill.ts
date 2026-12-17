@@ -105,7 +105,8 @@ async function userWants(): Promise<boolean> {
 /** Today page opened: is there something to download, and should the page show the pop-up? Reads only the list file (a few KB). */
 export async function visit(): Promise<VisitAnswer> {
   g.__extraWatchAt = Date.now();
-  if (running()) return { show: "bar", why: "running", offer: null, again_at: endOfDay(Date.now(), await userTz()) + 500 };   // (it may end after midnight: the page asks again then)
+  // (the page asks again once the run has ended: it may end after midnight, when a new day wants its own pop-up; see visitDue)
+  if (running()) return { show: "bar", why: "running", offer: null, again_at: null };
   const gt = await gate(false);
   if (!gt.ok) {
     // "not today" ends at the end of the user's day: a page that stays open over midnight asks again right then, by this clock
@@ -186,11 +187,7 @@ export async function shown(): Promise<{ ok: boolean; started: boolean; reason?:
   return { ok: true, started: startFill("shown") };
 }
 
-/** Start from a page that is open and where the user just chose to: the profile page switch, "continue", "try now". */
-export async function startNow(why: string): Promise<boolean> {
-  return (await startNowWhy(why)).started;
-}
-/** Same, with the reason when it did not start ("no_python", "off", ...). */
+/** Start from a page that is open and where the user just chose to: the profile page switch, "continue", "try now". With the reason when it did not start ("no_python", "off", ...). */
 export async function startNowWhy(why: string): Promise<{ started: boolean; reason?: string }> {
   g.__extraWatchAt = Date.now();
   const gt = await gate(true);

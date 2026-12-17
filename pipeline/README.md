@@ -126,7 +126,7 @@ kept as they were and tried again next time).
 | `rough.py` | 用规则读 JD（免费）。Rules that read a JD. |
 | `sponsor.py` | H-1B 担保记录：公司名对到申报主体，判断状态。Sponsorship records and status. |
 | `build.py` | 拼成 `shared/schema/jobs.v1.json` 格式的行。Rows in the v1 format. |
-| `extra.py`、`extra_sources.json` | 可选的公开数据：读取程序留下的文件怎么读、公司名单和域名。The optional public data: how its files are read; the company list. |
+| `extra.py`、`extra_sources.json` | 大公司的公开数据（默认开启，可以关）：读取程序留下的文件怎么读、公司名单和域名。The big-company public data (on by default, can be turned off): how its files are read; the company list. |
 | `boards.json` | 招聘页名单（公司名、系统、地址代号）。想加公司就往里加一行（Workday、SmartRecruiters 的写法见上）。The board list; add a line to add a company. |
 | `ref/employers.json.gz` | 美国移民局（USCIS）H-1B Employer Data Hub 的公开数据，FY2021–FY2023。Public USCIS data. |
 | `ref/employer_matches.json`、`employer_aliases.json` | 招聘页上的公司名对应哪个申报主体。Which filer a board name is. |

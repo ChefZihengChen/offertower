@@ -1,6 +1,5 @@
 import type { ExtraReaderAnswer } from "./refresh-core.mjs";
 export const EXTRA_BASE: string;
-export const EXTRA_HOST: string;
 export const EXTRA_UA: string;
 export const READ_TIMEOUT_MS: number;
 export const MAX_BYTES: number;

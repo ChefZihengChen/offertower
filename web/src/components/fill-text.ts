@@ -19,6 +19,19 @@ export const isRest = (x: Pick<ExtraView, "rest" | "added">) => x.rest === true 
 /** After "not today" the general "stopped" sentence is said only when nothing went in today; otherwise the line with the number (R3) is. */
 export const generalStopNote = (x: { skipped_today: boolean; phase: unknown; added: number | null }) => x.skipped_today && x.phase == null && (x.added ?? 0) === 0;
 
+/**
+ * The time of the last good fill the page may say "done" with: the program's own `ok_at` while it is recent; for a run this page saw
+ * end with nothing to put in, the moment it saw it end. Never the latter after "not today" (another page may have stopped the run,
+ * and then nothing was done just now): the old number would be told as new.
+ */
+export function okAtShown(x: { ok_at: number | null; skipped_today: boolean }, now: number, ended: number | null, windowMs: number): number | null {
+  if (x.ok_at != null && now - x.ok_at < windowMs) return x.ok_at;
+  return x.skipped_today ? x.ok_at : ended ?? x.ok_at;
+}
+
+/** The rest words are kept while the page still draws the run (also its last moment, when the program already says it ended). */
+export const holdRest = (prev: number, x: Pick<ExtraView, "rest" | "added">): number => (isRest(x) ? x.added ?? 0 : prev);
+
 export const fillText = {
   title: (t: T) => t("正在补上大公司岗位", "Adding big-company jobs"),
   titleRest: (t: T) => t("正在补上剩下的大公司岗位", "Adding the rest of the big-company jobs"),
