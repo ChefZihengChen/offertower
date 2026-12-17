@@ -263,7 +263,7 @@ function manifest(obj) {
 function manifestEnd(status) {
   const result = status.stopped ? "stopped" : status.ok ? (status.paused ? "paused" : status.noJobs ? "no_jobs" : "ok") : "failed";
   manifest({ e: "end", id: status.runId, at: status.finishedAt, result, reason: status.reason ?? null, tool: status.tool, trigger: status.trigger,
-    tokens: run.tokens > 0 ? run.tokens : null, billing: run.billing, model: run.model });
+    tokens: run.tokens > 0 ? run.tokens : null, billing: run.billing, model: run.model, ...(status.stopped ? { skipped: status.skipped === true } : {}) });
 }
 
 /** Stopped by the user (SIGTERM): the tool and what it started are killed, nothing of this run is kept, the status says "stopped"
@@ -277,7 +277,10 @@ function stop() {
   if (run.inboxFile) { try { fs.unlinkSync(run.inboxFile); } catch { /* not written */ } }
   if (run.status) {
     const prev = run.prev ?? {};
-    Object.assign(run.status, { ok: false, stopped: true, reason: null, paused: false, noJobs: false, read: 0, updates: 0, dropped: 0, repeated: 0,
+    // skipped: only this check was ended ("skip this run"); not skipped: AI was stopped (the whole stop's or the mail kind's marker is on)
+    let skipped = false;
+    try { const st = stopState(); skipped = !!SF && !SF.scopeCheck(st, "mail", null).stopped; } catch { skipped = false; }
+    Object.assign(run.status, { ok: false, stopped: true, skipped, reason: null, paused: false, noJobs: false, read: 0, updates: 0, dropped: 0, repeated: 0,
       finishedAt: Date.now(), lastSuccessAt: typeof prev.lastSuccessAt === "number" ? prev.lastSuccessAt : null, reported: Array.isArray(prev.reported) ? prev.reported : [] });
     try { writeJson(at("status.json"), run.status); } catch { /* the folder is gone */ }
     manifestEnd(run.status);

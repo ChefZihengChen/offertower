@@ -535,6 +535,9 @@ test("round 10: a question made because the same email changed step the next day
   assert.equal(await sub([mI(c.b)], "r2"), "0/1/");
   q = (await K.proposals(U, "UTC"))[0];
   assert.deepEqual([q.why, q.why_stage], ["reread_job", null]);
+  assert.equal(q.why_job?.id, c.a, "the job it was matched to before, for the page to name");
+  assert.ok(q.why_job.company && q.why_job.title, "with company and title");
+  assert.equal((await K.proposals(U, "UTC")).filter((p) => p.why !== "reread_job").every((p) => p.why_job === null), true);
   // an ordinary question has no reason; a pick taken back is the same question again, with the reason
   c = await pair();
   await sub([cand([c.a, c.b], { email_id: ID2 })], "r1");

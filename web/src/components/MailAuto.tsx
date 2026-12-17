@@ -9,7 +9,7 @@ import { refreshGuard, useGuardState } from "./useGuardState";
 import {
   boxText, boxTitle, caughtUpText, clockText, enableRefusedText, enablingHint, enablingText, failedWhen, failText, firstDoneText, headText,
   aiStoppedText, lastText, noJobsText, noToolText, notMacText, offAlreadyText, offToast, pickText, privacyText, runCounts, runningText, stoppedToast,
-  switchedText, toolName, twiceText, undoRunToast, usableTools, usingText, viewOf, type MailState,
+  stoppedRefusedText, switchedText, toolName, twiceText, undoRunToast, usableTools, usingText, viewOf, type MailState,
 } from "./mail-text";
 
 // "每天自动看邮件" at the top of Applications (docs/specs/每天自动看邮件_设计.md section 2): a blue box while it is off (or one
@@ -33,7 +33,7 @@ const netText = (t: T) => t("网络不通，请检查网络后再试一次。", 
 
 /** initial: the state when the page was drawn; applied: how many jobs the user applied to; compact: the daily question is open
  *  above, so a box that is off shows as one line (one open box on the first screen). */
-export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { locale: Locale; initial: MailState; now: number; applied: number; compact: boolean }) {
+export function MailAuto({ locale, initial, now: drawnAt, applied, compact, pending }: { locale: Locale; initial: MailState; now: number; applied: number; compact: boolean; pending?: number }) {
   const t = useMemo(() => tFor(locale), [locale]);
   const router = useRouter();
   const [s, setS] = useState<MailState>(initial);
@@ -88,7 +88,7 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
     if (before.enabling && !n.enabling) {
       if (n.enabled && n.lastRun?.ok) {
         const c = runCounts(n.lastRun);
-        setDone(firstDoneText(t, n.lastRun.read, c.updated, c.toPick + c.picked > 0, n.lastRun.noJobs || applied === 0));
+        setDone(firstDoneText(t, n.lastRun.read, c.updated, (c.toPickRun ?? c.toPick) + c.picked > 0, n.lastRun.noJobs || applied === 0));
       }
     }
     if ((before.enabling || before.running) && !n.enabling && !n.running) router.refresh();
@@ -129,6 +129,14 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
   useEffect(() => {
     if (mailInList === false && (was.current.running || was.current.enabling)) void reload();
   }, [mailInList, reload]);
+  // the questions below changed in number (answered, undone, or closed by themselves when the job moved on): the line's
+  // "N 封要你选一下" reads again, whatever closed them
+  const pendingWas = useRef(pending);
+  useEffect(() => {
+    if (pending === pendingWas.current) return;
+    pendingWas.current = pending;
+    void reload();
+  }, [pending, reload]);
 
   /** After a press, the keyboard focus goes to the area (its result), not back to the top of the page. */
   const focusArea = () => window.setTimeout(() => {
@@ -149,7 +157,7 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
     if (!r.ok) {
       const code = typeof r.data?.code === "string" ? r.data.code : r.code;
       if (code === "no_tool" || code === "unsupported") { await reload(); return; }
-      if (code === "ai_stopped") { await stoppedRefused(); return; }
+      if (code === "ai_stopped") { await stoppedRefused(r.data?.scope); return; }
       setErr(enableRefusedText(t, code));
       return;
     }
@@ -168,11 +176,12 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
     void refreshGuard();
     await reload();
   }
-  /** Turned away because AI is stopped: the area's own line already says where to resume; here only that nothing started. */
-  async function stoppedRefused() {
+  /** Turned away because AI is stopped. scope (the 409's): "mail" when only the email check is stopped, said with where to
+   *  resume; else (the whole stop, or an answer without it) that nothing started. Before the answer says, what the page knows. */
+  async function stoppedRefused(scope: unknown) {
     await refreshGuard();
     await reload();
-    setErr(t("AI 停着，这次没开始。", "AI is stopped, so nothing started."));
+    setErr(stoppedRefusedText(t, scope === "mail" || scope === "all" ? scope : stoppedNow));
   }
   async function retry(now = false) {
     setBusy(now ? "now" : "retry");
@@ -183,7 +192,7 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
     if (!r.ok) {
       const code = typeof r.data?.reason === "string" ? r.data.reason : typeof r.data?.code === "string" ? r.data.code : r.code;
       if (code === "off") { say(offAlreadyText(t)); await reload(); return; }   // turned off meanwhile (another tab)
-      if (code === "ai_stopped") { await stoppedRefused(); return; }
+      if (code === "ai_stopped") { await stoppedRefused(r.data?.scope); return; }
       if (code === "no_tool") setErr(t(`没找到 ${toolNow}。确认它还装着并且登录了，再点一次。`, `${toolNow} wasn't found. Make sure it is still installed and signed in, then press it again.`));
       else setErr(enableRefusedText(t, code));
       return;
@@ -377,7 +386,7 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
             ))}
             {last.after}
             {/* the comma stays outside the link, so it does not run into the company names before it */}
-            {last.pick > 0 && <>{pickText(t, last.pick).replace(/^([，,]\s?).*/, "$1")}<a href="#confirm" className={link} data-mail-to-pick>{pickText(t, last.pick).replace(/^[，,]\s?/, "")}</a></>}
+            {last.pick > 0 && <>{pickText(t, last.pick, last.old).replace(/^([，,]\s?).*/, "$1")}<a href="#confirm" className={link} data-mail-to-pick>{pickText(t, last.pick, last.old).replace(/^[，,]\s?/, "")}</a></>}
           </span>
         ) : (
           <span>{t("还没看过。", "Not checked yet.")}</span>

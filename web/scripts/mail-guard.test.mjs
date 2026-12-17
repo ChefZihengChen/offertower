@@ -271,11 +271,11 @@ test("while AI is stopped: turning on, 'check now' and the make-up run do not st
   await G.stop();
   const s = await w.mail.state();
   assert.equal(s.aiStopped, "all");
-  assert.deepEqual(await w.mail.retry({}, "manual"), { ok: false, code: "ai_stopped" });
+  assert.deepEqual(await w.mail.retry({}, "manual"), { ok: false, code: "ai_stopped", scope: "all" });
   // the make-up run (the time passed while stopped): not started, and not made up after the resume either
   w.nowMs = undefined;
   const wl = world();
-  assert.deepEqual(await wl.mail.enable({}), { ok: false, code: "ai_stopped" });
+  assert.deepEqual(await wl.mail.enable({}), { ok: false, code: "ai_stopped", scope: "all" });
   assert.equal(fs.existsSync(wl.P.dir), false, "turning on while stopped makes nothing");
   const cfg = JSON.parse(fs.readFileSync(w.P.file("config.json"), "utf8"));
   fs.writeFileSync(w.P.file("status.json"), JSON.stringify({ ...w.status(), startedAt: Date.now() - 3 * 86400000, finishedAt: Date.now() - 3 * 86400000 }));
@@ -496,7 +496,10 @@ test("the login must be the subscription: Claude with an API login (first line) 
   // the log gets the refusal and the end with the billing the tool named
   await w.mail.open({});
   const rows = (await logRows(from)).filter((r2) => r2.actor === "mail");
-  assert.ok(rows.some((r2) => r2.event === "denied" && /mail_api_login/.test(r2.note ?? "")), JSON.stringify(rows.map((x) => [x.event, x.note])));
+  // one row for the run, not two: no separate `mail_api_login` refusal; the end carries the code the page can explain
+  assert.ok(!rows.some((r2) => r2.event === "denied"), JSON.stringify(rows.map((x) => [x.event, x.note])));
+  const apiItems = (await G.listRuns({ who: "mail" })).items.filter((i) => i.seq > from);
+  assert.deepEqual(apiItems.map((i) => [i.result, i.why]), [["failed", "api_login"]], "one line, with its reason code");
   // a check that was turned away did nothing and spent nothing: not entered as an API run, not counted today, and the page does not say "using API"
   assert.ok(!rows.some((r2) => r2.billing === "api"), "no row of it says api");
   assert.ok(rows.some((r2) => r2.event === "end" && r2.status === "failed" && /api_login/.test(r2.note ?? "")), "the end keeps the reason code");
@@ -711,6 +714,90 @@ test("round 12: an email older than the day the user ticked `applied` is used al
   await w.mail.retry({}); await w.idle();
   assert.equal(await stage(c.j1), "interview", "taken in, though dated nine days before the tick");
   assert.deepEqual(w.inbox(), []);
+});
+
+test("round 14: every way a check does not complete is one line in the AI record with a reason code in `why`; a skipped run says `skipped`, not `stopped`", async () => {
+  const { w } = await enabled();
+  for (const [mode, code] of [["signed_out", "signed_out"], ["quota", "quota"], ["no_gmail", "no_gmail"]]) {
+    const from = await lastSeq();
+    w.claude.set({ mode });
+    await w.mail.retry({}); await w.idle();
+    const it = (await G.listRuns({ who: "mail" })).items.filter((i) => i.seq > from);
+    assert.deepEqual(it.map((i) => [i.result, i.why]), [["failed", code]], mode);
+  }
+  // the user skips a run at work
+  const from = await lastSeq();
+  w.claude.set({ mode: "slow" }); w.claude.reset();
+  await w.mail.retry({});
+  await until(() => w.claude.read("grandchild.pid"));
+  await w.mail.stop(); await w.idle();
+  let it = (await G.listRuns({ who: "mail" })).items.filter((i) => i.seq > from);
+  assert.deepEqual(it.map((i) => [i.result, i.why]), [["stopped", "skipped"]]);
+  let lr = (await w.mail.state()).lastRun;
+  assert.deepEqual([lr.stopped, lr.skipped], [true, true], "the page can tell a skipped check from a stopped one");
+  // all AI stopped (the run was killed by the stop): `stopped`, a different word
+  const f2 = await lastSeq();
+  w.claude.set({ mode: "slow" }); w.claude.reset();
+  await w.mail.retry({});
+  await until(() => w.claude.read("grandchild.pid"));
+  await G.stop(); await w.idle();
+  it = (await G.listRuns({ who: "mail" })).items.filter((i) => i.seq > f2 && i.result !== "blocked");
+  assert.ok(it.length >= 1 && it.every((i) => i.why !== "skipped"), JSON.stringify(it.map((i) => [i.result, i.why])));
+  lr = (await w.mail.state()).lastRun;
+  assert.deepEqual([lr.stopped, lr.skipped], [true, false], "all AI stopped: not a skip");
+  await resumeAll();
+});
+
+test("round 14: pressing 'check now' several times at once starts one check, which runs the AI tool once (aiRuns 1)", async () => {
+  const { w } = await enabled();
+  w.claude.set({ mode: "ok", answer: answerFor(), tokens: 3 });
+  const from = await lastSeq();
+  const rs = await Promise.all([w.mail.retry({}), w.mail.retry({}), w.mail.retry({})]);
+  assert.equal(rs.filter((r) => r.started).length, 1, JSON.stringify(rs));
+  await w.idle();
+  assert.equal(w.status().aiRuns, 1, "no second reading");
+  assert.equal((await mailRows(from)).filter((r) => r.event === "begin").length, 1);
+});
+
+test("round 14: two old result files wait; throwing the earlier one away gives back everything reported since it began, whichever run the status belongs to", async () => {
+  const { w } = await enabled();
+  const st = w.status(), t = Date.now();
+  const rec = (k, at) => ({ k, d: day(-1), due: null, c: [1], at });
+  fs.writeFileSync(w.P.file("status.json"), JSON.stringify({ ...st, runId: "20261216000009-9", lastSuccessAt: t - 1000,
+    reported: [rec("older", t - 86400000), rec("from-earlier-run", t - 3000), rec("from-later-run", t - 1000)] }));
+  const a = "20261216000001-1";
+  fs.writeFileSync(path.join(w.P.inbox, `${a}.json`), JSON.stringify({ version: 1, runId: a, at: t - 5000, updates: [] }));
+  await w.mail.importInbox(U);
+  assert.deepEqual(w.inbox(), []);
+  const s = w.status();
+  assert.deepEqual(s.reported.map((x) => x.k), ["older"], "only what was reported before that file began stays");
+  assert.equal(s.lastSuccessAt, null);
+});
+
+test("round 14: `lastRun.toPickRun` counts only the questions that check brought; `toPick` still counts every question waiting", async () => {
+  const { c, w } = await enabled();
+  // a question a chat's `track submit` left (no run behind it)
+  const r = await K.submit(U, [{ candidates: [c.j1, c.j2], to_stage: "interview", source: "ai_email", summary: "A call.", email_subject: "Chat-made question", email_date: day(-1), sure: false }], { today: "2026-12-16", tz: "UTC" });
+  assert.equal(r.ok && r.proposed, 1);
+  w.claude.set({ mode: "ok", answer: answerFor(), tokens: 1 });
+  await w.mail.retry({}); await w.idle();
+  let lr = (await w.mail.state()).lastRun;
+  assert.deepEqual([lr.toPick, lr.toPickRun], [1, 0], "the check brought none; one is waiting from the chat");
+  // a check that brings one of its own
+  w.claude.set({ mode: "ok", answer: { emails: [{ email_subject: "Which one", email_date: day(-1), what: "assessment", cards: [c.j3, c.j1], job_words: "", summary: "A test.", due_on: null, quote: "UNIQUE-QUOTE-7", sure: true }] }, tokens: 1 });
+  await w.mail.retry({}); await w.idle();
+  lr = (await w.mail.state()).lastRun;
+  assert.ok(lr.toPick >= 1 && lr.toPickRun <= lr.toPick, JSON.stringify({ toPick: lr.toPick, toPickRun: lr.toPickRun }));
+  assert.equal(lr.toPickRun, await K.toPickInRun(U, lr.runId));
+});
+
+test("round 14: when only the mail check is stopped, `enable` and `retry` refuse with scope `mail` (the whole stop says `all`)", async () => {
+  const { w } = await enabled();
+  await G.stop("user", { kind: "mail" });
+  assert.deepEqual(await w.mail.retry({}, "manual"), { ok: false, code: "ai_stopped", scope: "mail" });
+  const wl = world();
+  assert.deepEqual(await wl.mail.enable({}), { ok: false, code: "ai_stopped", scope: "mail" });
+  await resumeAll();
 });
 
 test("round 13: the log says which model a check used, as a code in the note; the page's reason text does not carry it", async () => {

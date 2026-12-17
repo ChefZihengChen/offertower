@@ -86,6 +86,8 @@ export type Proposal = {
   /** why the user is asked, when it is a second reading of an email already on record: "reread_stage" (the same email now reads as another step the
    *  next day; `why_stage` = the step it was last read as) or "reread_job" (the same email now names other jobs); null for any other question */
   why: "reread_stage" | "reread_job" | null; why_stage: Stage | null;
+  /** for "reread_job": the job the same email was matched to before (company and title, looked up when asked); null otherwise or when it is gone */
+  why_job: { id: number; company: string; title: string } | null;
 };
 export type HistoryLine = {
   id: number; from_stage: Stage | null; to_stage: Stage; source: Source; status: UpdateStatus; summary: string | null;
@@ -188,26 +190,32 @@ export function trackWith({ q, one }: Db) {
 
   /** The suggestions waiting for the user. A suggestion that says what the job already is, is left out. */
   async function proposals(userId: string, tz = "UTC"): Promise<Proposal[]> {
-    const rows = await q<Omit<Proposal, "card" | "candidates" | "regress" | "user_changed"> & { card_id: number | null; cand: number[] }>(
+    const rows = await q<Omit<Proposal, "card" | "candidates" | "regress" | "user_changed" | "why_job"> & { card_id: number | null; cand: number[]; was_card: number | null }>(
       `select u.id::int, u.source, u.to_stage, u.summary, u.email_subject, u.email_date::text, u.due_on::text, u.created_at::text, u.card_id::int,
-              u.candidates::int[] as cand, u.unsure, u.why, u.why_stage
+              u.candidates::int[] as cand, u.unsure, u.why, u.why_stage,
+              case when u.why = 'reread_job' and u.email_key is not null then
+                (select p.card_id::int from card_updates p where p.user_id = u.user_id and p.email_key = u.email_key and p.id <> u.id and p.source = 'ai_email'
+                    and p.card_id is not null order by p.id desc limit 1) end as was_card
          from card_updates u where u.user_id = $1 and u.status = 'proposed' order by u.id`, [userId]);
     if (!rows.length) return [];
-    const ids = [...new Set(rows.flatMap((r) => [...(r.card_id ? [r.card_id] : []), ...r.cand]))];
+    const ids = [...new Set(rows.flatMap((r) => [...(r.card_id ? [r.card_id] : []), ...r.cand, ...(r.was_card ? [r.was_card] : [])]))];
     const lines = new Map((await q<JobLine>(`select ${LINE} ${FROM} where c.user_id = $1 and c.applied_at is not null and c.id = any($2::bigint[])`, [userId, ids]))
       .map((l) => [l.id, lineOf(l)]));
     const out: Proposal[] = [];
-    for (const { card_id, cand, ...r } of rows) {
+    for (const { card_id, cand, was_card, ...r } of rows) {
+      // the job the same email was matched to before (looked up now, for the page to say; not kept anywhere else)
+      const wl = was_card ? lines.get(was_card) : undefined;
+      const why_job = wl ? { id: wl.id, company: wl.company, title: wl.title } : null;
       if (card_id) {
         const card = lines.get(card_id);
         if (!card || card.stage === r.to_stage) continue;
         const user_changed = r.source === "ai_email" && (await userChangedAfter(userId, card_id, r.email_date, tz));
-        out.push({ ...r, card, candidates: [], regress: isRegress(card.stage, r.to_stage), user_changed });
+        out.push({ ...r, card, candidates: [], regress: isRegress(card.stage, r.to_stage), user_changed, why_job });
       } else {
         const candidates = cand.map((i) => lines.get(i)).filter((l): l is JobLine => !!l && l.stage !== "dropped");
         // a question whose jobs are ALL at that step already has nothing left to ask: it is not shown or counted (the row stays; if one of those jobs
         // goes back to another step, the question is there again with its choices)
-        if (candidates.length && !candidates.every((l) => l.stage === r.to_stage)) out.push({ ...r, card: null, candidates, regress: false, user_changed: false });
+        if (candidates.length && !candidates.every((l) => l.stage === r.to_stage)) out.push({ ...r, card: null, candidates, regress: false, user_changed: false, why_job });
       }
     }
     return out;

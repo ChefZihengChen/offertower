@@ -136,7 +136,7 @@ export type RunStatus = {
   runId: string; trigger: string; tool: string; startedAt: number; finishedAt: number; ok: boolean; reason: FailCode | null; paused: boolean; noJobs: boolean;
   read: number; updates: number; dropped: number; lastSuccessAt: number | null;
   /** the user stopped it: not a failure, nothing of the run was kept */
-  stopped?: boolean; repeated?: number; reported?: { k: string; d?: string; due?: string | null; c?: number[]; at: number }[];
+  stopped?: boolean; /** with `stopped`: true = only this check was skipped; false = AI was stopped (the whole stop's or the mail kind's) */ skipped?: boolean; repeated?: number; reported?: { k: string; d?: string; due?: string | null; c?: number[]; at: number }[];
   /** a make-up run: why it was started ("missed": the time passed while the computer was off, "paused": the checks had paused for 30 days) */
   why?: "missed" | "paused";
   /** how many times the AI tool was run: 1, or 2 when the first answer was unreadable or incomplete */
@@ -146,7 +146,7 @@ export type RunStatus = {
  *  undone: those taken back; undoable: how many "undo this run" can still take back; toPick: ALL questions still waiting for the user (the
  *  badge and the box count the same); picked: this run's questions the user has answered (a job picked, or "not any of them").
  *  (`updates` and `read` are the runner's own counts, as before: `updates` = what it handed in, changes and questions together.) */
-export type LastRun = Omit<RunStatus, "reported"> & { changed: { card: number; company: string }[]; undoable: number; updated: number; undone: number; toPick: number; picked: number };
+export type LastRun = Omit<RunStatus, "reported"> & { changed: { card: number; company: string }[]; undoable: number; updated: number; undone: number; toPick: number; toPickRun: number; picked: number };
 
 export type MailState = {
   supported: boolean; tools: DetectedTool[]; recommended: MailTool | null;
@@ -164,7 +164,7 @@ export type MailState = {
 };
 
 type GuardRun = { id: string; epoch: number; runnerId?: string; ended?: boolean };
-type Mem = { gen: number; enabling: { tool: MailTool } | null; fail: { reason: FailCode; tool: MailTool } | null; busy: Promise<void> | null; importing: Promise<unknown> | null; stopped?: boolean; thisRun: { startedAt: number; trigger: string } | null;
+type Mem = { gen: number; enabling: { tool: MailTool } | null; fail: { reason: FailCode; tool: MailTool } | null; busy: Promise<void> | null; importing: Promise<unknown> | null; stopped?: boolean; starting?: boolean; thisRun: { startedAt: number; trigger: string } | null;
   /** the guard's run for the check this app started (its log start is written before the runner is launched) */
   guardRun?: GuardRun | null; refused?: "ai_stopped" | "log_failed" | null };
 type G = { __mail?: Mem };
@@ -179,7 +179,7 @@ export type MailDeps = {
 };
 
 /** A line of runs.jsonl (the runner's own record of its runs, see run.mjs) folded into one run. */
-type Manifest = { id: string; at: number; end?: number; tool: string; trigger: string; result?: "ok" | "paused" | "no_jobs" | "stopped" | "failed"; reason?: string | null; tokens?: number | null; billing?: "subscription" | "api" | "unknown" | null; model?: string | null };
+type Manifest = { id: string; at: number; end?: number; tool: string; trigger: string; result?: "ok" | "paused" | "no_jobs" | "stopped" | "failed"; reason?: string | null; tokens?: number | null; billing?: "subscription" | "api" | "unknown" | null; model?: string | null; skipped?: boolean };
 const asBilling = (v: unknown): "subscription" | "api" | "unknown" | null => (v === "subscription" || v === "api" || v === "unknown" ? v : null);
 
 export function mailWith(deps: MailDeps) {
@@ -421,6 +421,7 @@ export function mailWith(deps: MailDeps) {
         Object.assign(m, { end: typeof o.at === "number" ? o.at : m.at, tool: String(o.tool ?? m.tool), trigger: String(o.trigger ?? m.trigger),
           result: r === "ok" || r === "paused" || r === "no_jobs" || r === "stopped" || r === "failed" ? r : "failed", reason: typeof o.reason === "string" ? o.reason : null,
           tokens: Number.isSafeInteger(o.tokens) && (o.tokens as number) >= 0 ? (o.tokens as number) : null, billing: asBilling(o.billing),
+          skipped: typeof o.skipped === "boolean" ? o.skipped : undefined,
           model: typeof o.model === "string" && /^[a-z0-9][a-z0-9._:-]{0,23}$/.test(o.model) ? o.model : null });
       }
       out.set(o.id, m);
@@ -433,13 +434,18 @@ export function mailWith(deps: MailDeps) {
   };
   const logCode = (v: unknown) => String(v ?? "").toLowerCase().replace(/[^a-z0-9_]+/g, "_").slice(0, 30) || undefined;
   const statusOf = (m?: Manifest) => (!m || m.result === "failed" || !m.result ? "failed" : m.result === "stopped" ? "stopped" : "ok");
-  const noteOf = (m?: Manifest) => (!m?.result ? "no_record" : m.result === "failed" ? logCode(m.reason) ?? "failed" : m.result === "paused" || m.result === "no_jobs" ? m.result : undefined);
+  // The reason code of a run that did not complete, for the AI log page (`why`): a failure's own code (api_login, signed_out, no_gmail, quota, timeout,
+  // lock, other), `skipped` for a run the user skipped (told apart from `stopped`: all AI was stopped), paused, no_jobs.
+  const noteOf = (m?: Manifest) => (!m?.result ? "no_record" : m.result === "failed" ? logCode(m.reason) ?? "failed" : m.result === "paused" || m.result === "no_jobs" ? m.result
+    : m.result === "stopped" ? (m.skipped ?? !aiStopped() ? "skipped" : "stopped") : undefined);
 
   /** The end of a run in the log: with the tool's token count and the billing it reported. A login that is not the subscription is also written as a
    *  refusal (the run was ended at once and nothing of it was kept). Only codes and numbers: no company, no job, no email. */
   async function endRun(id: string, m: Manifest | undefined, o: { status?: string; note?: string } = {}) {
     if (!G) return;
-    if (m?.billing === "api") await G.billingSeen(id, "api");
+    // a pay-per-use login that was turned away is one row only (the end, with the code `api_login` in its note): no second `mail_api_login` row
+    if (m?.billing === "api" && billedOf(m) === undefined) { /* turned away: nothing was spent, nothing to enter */ }
+    else if (m?.billing === "api") await G.billingSeen(id, "api");
     else if (m?.billing === "subscription") await G.billingSeen(id, "subscription");
     const billing = billedOf(m);
     await G.end(id, { status: o.status ?? statusOf(m), tokens: m?.tokens ?? null, ...(billing ? { billing } : {}), note: withRan(m, o.note ?? noteOf(m)) });
@@ -474,7 +480,9 @@ export function mailWith(deps: MailDeps) {
     // A file from a runner of an older version has no `rollback` (and no stop numbers): what it does not say is worked out from this run's own status
     // (when that is the file's run): the emails it reported are the ones recorded since it began, and the last good time goes back to "none", so the
     // next check reads the first-run window again. A file whose run is not the one in status.json leaves the status alone.
-    const old = !body?.rollback && !!st && !!body && typeof body.runId === "string" && st.runId === body.runId;
+    // (Not only the file whose run is the one in status.json: with two old files waiting, the earlier one's emails were reported before the later run
+    // began, and status.json holds the later run: everything recorded since the earlier file's start is given back.)
+    const old = !body?.rollback && !!st && typeof body?.at === "number";
     const rb = body?.rollback ?? (old ? { lastSuccessAt: null, reported: [] } : undefined);
     if (st && rb) {
       const idOf = (x: { k?: string; e?: string; c?: number[] }) => `${x.k ?? ""}|${x.e ?? ""}|${(x.c ?? []).join(",")}`;
@@ -487,7 +495,7 @@ export function mailWith(deps: MailDeps) {
       const cur = typeof st.lastSuccessAt === "number" ? st.lastSuccessAt : null;
       const next: Record<string, unknown> = { ...st, reported: rest, lastSuccessAt: before === null ? null : cur === null ? before : Math.min(cur, before) };
       // this very run's status says it was stopped (not a failure: the page shows no pop-up), with nothing of it kept
-      if (st.runId === body?.runId) Object.assign(next, { ok: false, stopped: true, reason: null, paused: false, noJobs: false, read: 0, updates: 0, dropped: 0, repeated: 0 });
+      if (st.runId === body?.runId) Object.assign(next, { ok: false, stopped: true, skipped: false, reason: null, paused: false, noJobs: false, read: 0, updates: 0, dropped: 0, repeated: 0 });
       try { writeFileAtomic(P.file("status.json"), JSON.stringify(next)); } catch { /* the folder is gone */ }
     }
     fs.rmSync(file, { force: true });
@@ -661,7 +669,9 @@ export function mailWith(deps: MailDeps) {
     const picked = await deps.track.pickedInRun(userId, s.runId).catch(() => 0);
     const { reported: _kept, ...rest } = s;   // the hashes of what was reported are for the runner only
     void _kept;
-    return { ...rest, changed: ids.map((card) => ({ card, company: names.get(card) ?? "" })), undoable, updated, undone: Math.max(0, updated - ids.length), toPick, picked };
+    // toPickRun: only the questions THIS check brought (what a chat's `track submit` leaves is not the check's), still waiting
+    const toPickRun = await deps.track.toPickInRun(userId, s.runId).catch(() => 0);
+    return { ...rest, changed: ids.map((card) => ({ card, company: names.get(card) ?? "" })), undoable, updated, undone: Math.max(0, updated - ids.length), toPick, toPickRun, picked };
   }
 
   // the time and tool chosen last time: kept as a row in events (not private, and nothing else of the app is touched)
@@ -703,7 +713,7 @@ export function mailWith(deps: MailDeps) {
 
   // ---------------------------------------------------------------------------------------------- turning on and off
 
-  type Fail = { ok: false; code: "unsupported" | "no_tool" | "bad_time" | "test_guard" | "not_enabled" | "launchctl" | "ai_stopped"; reason?: "off" };
+  type Fail = { ok: false; code: "unsupported" | "no_tool" | "bad_time" | "test_guard" | "not_enabled" | "launchctl" | "ai_stopped"; reason?: "off"; scope?: "all" | "mail" };
 
   /** Turn it on: write the files, run once now, and only when that run works install the daily job. Returns at once;
    *  the first run takes a minute or two (state() says "enabling"). A failed first run leaves nothing behind. */
@@ -711,7 +721,7 @@ export function mailWith(deps: MailDeps) {
     if (!mac()) return { ok: false, code: "unsupported" };
     try { guard(); } catch { return { ok: false, code: "test_guard" }; }
     if (mem.enabling || isEnabled()) return { ok: true, started: false };
-    if (aiStopped()) return { ok: false, code: "ai_stopped" };   // stopped: nothing is made, nothing is started
+    { const sc = aiStopped(); if (sc) return { ok: false, code: "ai_stopped", scope: sc }; }   // stopped: nothing is made, nothing is started (scope: all AI, or only the mail check)
     const tools = detectTools(env, platform);
     const userId = await deps.userId();
     // what was chosen last time is the default (the time and tool survive turning it off)
@@ -796,18 +806,24 @@ export function mailWith(deps: MailDeps) {
     // Not on: it is NOT turned on here. Another tab may have just turned it off, and "check now" must not undo that. (The first turning on, and
     // "try again" after it failed, go through enable.)
     if (!cfg || !isEnabled()) return mem.enabling ? { ok: true, started: false } : { ok: false, code: "not_enabled", reason: "off" };
-    if (aiStopped()) return { ok: false, code: "ai_stopped" };   // stopped: "check now" starts nothing (turning it off, the time and taking back still work)
-    if (await isRunning()) return { ok: true, started: false };
-    const userId = await deps.userId();
-    const t = detectTools(env, platform).find((x) => x.id === cfg.tool);
-    if (!t?.found || !t.path) return { ok: false, code: "no_tool" };
-    copyRunner();
-    writeConfig({ ...cfg, bin: t.path, lang: await langOf(userId), notify: env.OJ_MAIL_NOTIFY ?? null,
-      ...(env.OJ_MAIL_TIMEOUT_MS ? { timeoutMs: Number(env.OJ_MAIL_TIMEOUT_MS) } : {}) });
-    syncStopCopy();
-    await writeJobs(userId);
-    background(runner(trigger, userId));
-    return { ok: true, started: true };
+    { const sc = aiStopped(); if (sc) return { ok: false, code: "ai_stopped", scope: sc }; }   // stopped: "check now" starts nothing (turning it off, the time and taking back still work)
+    // Several presses at once: the first claims the start (before any wait), the others find it claimed. (Checking `isRunning` alone let three presses
+    // each start a check: the lock and the busy mark only exist a moment later.)
+    if (mem.starting) return { ok: true, started: false };
+    mem.starting = true;
+    try {
+      if (await isRunning()) return { ok: true, started: false };
+      const userId = await deps.userId();
+      const t = detectTools(env, platform).find((x) => x.id === cfg.tool);
+      if (!t?.found || !t.path) return { ok: false, code: "no_tool" };
+      copyRunner();
+      writeConfig({ ...cfg, bin: t.path, lang: await langOf(userId), notify: env.OJ_MAIL_NOTIFY ?? null,
+        ...(env.OJ_MAIL_TIMEOUT_MS ? { timeoutMs: Number(env.OJ_MAIL_TIMEOUT_MS) } : {}) });
+      syncStopCopy();
+      await writeJobs(userId);
+      background(runner(trigger, userId));
+      return { ok: true, started: true };
+    } finally { mem.starting = false; }
   }
 
   // ---------------------------------------------------------------------------------------------- the web page is open
@@ -842,7 +858,7 @@ export function mailWith(deps: MailDeps) {
           const missed = !(typeof held?.at === "number" && held.at >= sched) && (!status || status.startedAt < sched || (!!status.paused && !!o.touch));
           if (missed && now() >= sched + CATCH_UP_AFTER_MS && aiStopped()) {
             try { writeFileAtomic(P.file("catchup-held.json"), JSON.stringify({ at: sched })); } catch { /* the folder is gone */ }
-          } else if (missed && now() >= sched + CATCH_UP_AFTER_MS && !(await isRunning())) {
+          } else if (missed && now() >= sched + CATCH_UP_AFTER_MS && !mem.starting && !(await isRunning())) {
             const t = detectTools(env, platform).find((x) => x.id === cfg.tool);
             if (t?.found && t.path) {
               writeConfig({ ...cfg, bin: t.path });

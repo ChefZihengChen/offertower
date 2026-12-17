@@ -160,10 +160,58 @@ test("stop and resume lines say what they covered, without repeating who did it"
   for (const a of ["stop", "resume", "api_on", "api_off", "undo", "undo_cancel"]) assert.doesNotMatch(line(zh, a, null), /^你/, `${a}: the line below already says 你`);
 });
 
+test("the record says why an email check did not run, as Applications does: never 'API billing not allowed'", () => {
+  const row = (why, tool = "codex", result = "failed") => ({ action: "mail_check", who: "mail", result, blockedKind: null, why, tool });
+  // a pay-per-use login: the email check runs on the subscription only (not "allow API billing")
+  for (const why of ["mail_api_login", "api_login"]) {
+    const r = row(why, "codex", "refused");
+    assert.equal(X.reasonDetail(zh, r), "Codex 是按用量付费的方式登录的，不是订阅；看邮件只走订阅，这样连不上 Gmail，所以这次没看。在 Codex 里退出，再用订阅账号登录就行。");
+    assert.equal(X.reasonDetail(en, r), "Codex is signed in to pay per use, not with your subscription. The email check runs on your subscription only and can't reach Gmail this way, so it didn't run. In Codex, sign out and sign in again with your subscription account.");
+    assert.doesNotMatch(X.reasonDetail(zh, r) + X.actionText(zh, r, "") + X.rowResult(zh, r), /允许|API/);
+    assert.equal(X.actionText(zh, r, ""), "想看邮件，登录的不是订阅，没让它看");
+  }
+  // each of its own reasons: the meaning of mail-text.ts failText, not "no finer reason"
+  const want = {
+    signed_out: "Claude Code 退出登录了，所以这次没看。打开它登录一次就行。",
+    no_gmail: "Claude Code 里没接上 Gmail，或者断开了，所以这次没看。在 Claude Code 的设置里把 Gmail 连上就行。",
+    lock: "为了安全这次没有读信：只能看邮件的限制没生效。",
+    quota: "Claude Code 的额度用完了，所以这次没看。额度恢复后会照常看。",
+    timeout: "看了 10 分钟还没看完，先停了。",
+    other: "没看成，原因不明。你的资料没受影响。",
+  };
+  for (const [why, text] of Object.entries(want)) {
+    const r = row(why, "claude");
+    assert.equal(X.reasonDetail(zh, r), text, why);
+    assert.equal(X.rowResult(zh, r), "没看成");
+    assert.equal(X.actionText(zh, r, ""), "这次没看成邮件");
+    assert.equal(X.hasCjk(X.reasonDetail(en, r)), false);
+    assert.doesNotMatch(X.reasonDetail(zh, r), /没有更细的原因/);
+  }
+  // skipped by the user: not "AI was stopped"
+  const s = row("skipped", "codex", "stopped");
+  assert.equal(X.reasonDetail(zh, s), "你跳过了这一次。下次照常看。");
+  assert.equal(X.rowResult(zh, s), "你跳过了");
+  assert.equal(X.actionText(en, s, ""), "Skipped this email check");
+  assert.doesNotMatch(X.reasonDetail(zh, s), /AI 是停下的/);
+  // other lines keep their own words
+  assert.equal(X.reasonDetail(zh, { action: "task_submit", who: "chat_ai", result: "refused", blockedKind: null, why: "not_subscription" }), "你没有允许用 API 付费。");
+  assert.match(X.kindStoppedText(zh, "mail", "ai", ""), /^你的 AI 按你的话停下了看邮件/);
+});
+
 test("after a resume, what still waits is said; cut-short work can be closed and has no continue button yet", () => {
   assert.equal(X.resumedText(zh, 0, 0), "已恢复 AI。");
-  assert.equal(X.resumedText(zh, 1, 2), "已恢复 AI。你单独停下的 1 件还停着。停下时有 2 件做到一半被中断，不会自己接着做。在页顶的清单里看。");
-  assert.equal(X.resumedText(en, 1, 1), "AI is resumed. The one you stopped on its own stays stopped. One thing cut short by the stop will not carry on by itself. See the list at the top of the page.");
+  // the list ("N 件在做") is not on the pages yet: nothing points to it; the single stops are resumed on their lines at the top
+  assert.match(src("components/guard-flags.ts"), /RUNNING_LIST_MOUNTED = false/);
+  assert.equal(X.resumedText(zh, 1, 2), "已恢复 AI。你单独停下的 1 件还停着。停下时有 2 件做到一半被中断，不会自己接着做。要接着做哪件，在页面最上面那几行里点「恢复」。");
+  assert.equal(X.resumedText(zh, 0, 2), "已恢复 AI。停下时有 2 件做到一半被中断，不会自己接着做。");
+  assert.equal(X.resumedText(en, 1, 1), "AI is resumed. The one you stopped on its own stays stopped. One thing cut short by the stop will not carry on by itself. To go on with one, press \"Resume\" on its line at the top of the page.");
+  assert.equal(X.stopTitle(zh, 3), "点一下，正在做的 3 件和以后的都停下，直到你点恢复。");
+  for (const s of [X.resumedText(zh, 1, 2), X.resumedText(zh, 0, 2), X.stopTitle(zh, 3), X.stopTitle(zh, 0)]) assert.doesNotMatch(s, /清单|件在做/, s);
+  for (const s of [X.resumedText(en, 1, 2), X.stopTitle(en, 3), X.stopTitle(en, 0)]) assert.doesNotMatch(s, /the list|running" on the left/, s);
+  // once the list is mounted, the old words come back
+  assert.equal(X.resumedText(zh, 1, 2, true), "已恢复 AI。你单独停下的 1 件还停着。停下时有 2 件做到一半被中断，不会自己接着做。在页顶的清单里看。");
+  assert.equal(X.resumedText(en, 1, 1, true), "AI is resumed. The one you stopped on its own stays stopped. One thing cut short by the stop will not carry on by itself. See the list at the top of the page.");
+  assert.match(X.stopTitle(zh, 3, true), /只停一件：点左边的「3 件在做」。/);
   assert.equal(X.cutText(zh, { kind: "tailor", card: 3, at: "x", company: "Brightline Retail", title: "Data Analyst" }, "14:30").name, "Brightline Retail · Data Analyst");
   assert.equal(X.cutText(zh, { kind: "tailor", card: 3, at: "x" }, "14:30").step, "写材料做到一半，停下所有 AI 时中断了（14:30）");
   assert.equal(X.countText(zh, 0, 0, false, 2), "2 件中断");

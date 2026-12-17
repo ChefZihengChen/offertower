@@ -21,3 +21,8 @@ export const BACKGROUND_AI_GUARDED = false;
 // stop button and the red bar name it next to the chat and the extension, and the record has an "Email" filter.
 // Background writing and the extension's field-by-field filling still wait behind BACKGROUND_AI_GUARDED.
 export const MAIL_GUARDED = true;
+
+// Whether "What AI is doing" (AiStop: the "N running" count and its list) is on the pages. Not yet: it waits for the header
+// change. Until then no sentence may send the user to it (guard-text.ts: stopTitle, resumedText); flip to true in the change
+// that puts <AiStop /> in the header and the old words come back.
+export const RUNNING_LIST_MOUNTED = false;

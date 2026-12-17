@@ -121,9 +121,16 @@ export function Proposals({ locale, proposals, today, stageAt, tz }: { locale: L
                 <p className="mt-0.5 break-words text-slate-600" data-proposal-why="reread_stage">{t(`这封信上次读成「${stageName(t, p.why_stage)}」，这次读成「${toZh}」。`,
                   `This email read as ${stageName(t, p.why_stage)} last time, and as ${to} this time.`)}</p>
               )}
-              {p.why === "reread_job" && (
-                <p className="mt-0.5 break-words text-slate-600" data-proposal-why="reread_job">{t("这封信上次对上的是另一个岗位，这次对上的不一样。", "This email matched another job last time, and a different one this time.")}</p>
-              )}
+              {p.why === "reread_job" && (() => {
+                // the job it matched last time, when the answer carries it (why_job); else the general words
+                const was = (p as Proposal & { why_job?: { company?: string | null; title?: string | null } | null }).why_job;
+                const name = was ? [was.company, was.title].filter(Boolean).join(" · ") : "";
+                return (
+                  <p className="mt-0.5 break-words text-slate-600" data-proposal-why="reread_job">{name
+                    ? t(`这封信上次对上的是 ${name}，这次对上的不一样。`, `Last time this email matched ${name}; this time it matched a different job.`)
+                    : t("这封信上次对上的是另一个岗位，这次对上的不一样。", "This email matched another job last time, and a different one this time.")}</p>
+                );
+              })()}
               <p className="mt-1 break-words text-slate-600">
                 {p.source === "ai_chat" ? t("你在对话里告诉 AI 的", "What you told your AI") + (p.summary ? ` · “${p.summary}”` : "") : evidenceText(t, p, today)}
               </p>

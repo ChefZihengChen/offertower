@@ -8,7 +8,9 @@ export type { DetectedTool };
 export type FailReason = "signed_out" | "no_gmail" | "lock" | "quota" | "timeout" | "api_login" | "other";
 /** The last run as the page reads it. updated: how many jobs it changed by itself (does not drop when one is undone); undone: how
  *  many of those were taken back; toPick: emails it left for the user to pick. Optional: older answers do not carry them. */
-export type LastRun = CoreRun & { updated?: number; undone?: number; toPick?: number; picked?: number };
+export type LastRun = CoreRun & { updated?: number; undone?: number; toPick?: number; picked?: number; toPickRun?: number; skipped?: boolean };
+/** The last run was skipped by the user (not cut by "Stop all AI"): the answer says so with `skipped` or the reason "skipped". */
+export const skippedRun = (r: LastRun) => r.skipped === true || (r.reason as string | null) === "skipped";
 /** caughtUp: why the last run was a catch-up ("missed": the computer was off at the time; "paused": the page was not opened
  *  for a long while). A plain true from an older answer means one of the two. */
 export type MailState = Omit<CoreState, "lastRun" | "caughtUp"> & { lastRun: LastRun | null; caughtUp: boolean | "missed" | "paused" | null };
@@ -17,7 +19,10 @@ export type MailState = Omit<CoreState, "lastRun" | "caughtUp"> & { lastRun: Las
 export function runCounts(r: LastRun) {
   const updated = r.updated ?? r.updates;
   // toPick: every email still waiting for a pick (not only this run's); picked: this run's that the user has picked (0 if not said)
-  return { updated, undone: r.undone ?? Math.max(0, updated - r.changed.length), toPick: r.toPick ?? 0, picked: r.picked ?? 0 };
+  // toPickRun: of those, the ones this run brought (null when the answer does not say: then they are not told apart)
+  const toPick = r.toPick ?? 0;
+  const toPickRun = typeof r.toPickRun === "number" ? Math.min(r.toPickRun, toPick) : null;
+  return { updated, undone: r.undone ?? Math.max(0, updated - r.changed.length), toPick, picked: r.picked ?? 0, toPickRun };
 }
 
 /** "07:00" as people write it: "7:00". */
@@ -91,25 +96,36 @@ export const runningText = (t: T) => t("正在看邮件…", "Checking email…"
  * The line about the last run, in parts: text, then the companies changed (list), then after ("，你选好了 1 封"), then the link
  * "，2 封要你选一下" (pick). Example: 上次：今天 7:02，看了 3 封，改了 1 个：Quillstone，你选好了 1 封，1 封要你选一下.
  */
-export function lastText(t: T, r: LastRun, nowMs: number, applied = 1): { text: string; list: boolean; after: string; pick: number } {
+export function lastText(t: T, r: LastRun, nowMs: number, applied = 1): { text: string; list: boolean; after: string; pick: number; old: number } {
   const when = whenText(t, r.finishedAt || r.startedAt, nowMs);
-  const plain = (text: string) => ({ text, list: false, after: "", pick: 0 });
+  const plain = (text: string) => ({ text, list: false, after: "", pick: 0, old: 0 });
   // skipped (here or in "What AI is doing") or cut by "Stop all AI": not a failure, and nothing of it was kept
-  if (r.stopped) return plain(t(`上次：${when}，这次中途停了，什么都没改`, `Last: ${when}, stopped partway; nothing changed`));
+  if (r.stopped) return plain(skippedRun(r)
+    ? t(`上次：${when}，你跳过了这一次，什么都没改`, `Last: ${when}, you skipped this one; nothing changed`)
+    : t(`上次：${when}，这次中途停了，什么都没改`, `Last: ${when}, stopped partway; nothing changed`));
   if (r.paused) return plain(t("好久没打开这个网页，先暂停了；下次打开时会补看", "Paused: this page wasn't opened for a long time. It checks again when you open it"));
   if (r.noJobs || applied === 0) return plain(noJobsText(t));
-  const { updated, undone, toPick, picked } = runCounts(r);
+  const { updated, undone, toPick, picked, toPickRun } = runCounts(r);
   const base = t(`上次：${when}，看了 ${r.read} 封`, `Last: ${when}, ${r.read} read`);
   const list = r.changed.length > 0;
   const after = picked > 0 ? t(`，你选好了 ${picked} 封`, `, you picked ${picked}`) : "";
+  // the emails to pick are all of them (the same number as the tab's badge and the box below); old: those from earlier runs
+  const old = toPickRun === null ? 0 : toPick - toPickRun;
   if (undone > 0)
-    return { text: base + t(`，改了 ${updated} 个，撤销了 ${undone} 个${list ? "：" : ""}`, `, ${updated} updated, ${undone} undone${list ? ": " : ""}`), list, after, pick: toPick };
-  if (list) return { text: base + t(`，改了 ${r.changed.length} 个：`, `, ${r.changed.length} updated: `), list, after, pick: toPick };
-  if (toPick > 0 || picked > 0) return { text: base, list: false, after, pick: toPick };
+    return { text: base + t(`，改了 ${updated} 个，撤销了 ${undone} 个${list ? "：" : ""}`, `, ${updated} updated, ${undone} undone${list ? ": " : ""}`), list, after, pick: toPick, old };
+  if (list) return { text: base + t(`，改了 ${r.changed.length} 个：`, `, ${r.changed.length} updated: `), list, after, pick: toPick, old };
+  // this run brought nothing (all waiting ones are from before): it says "no news", then the ones from before
+  if (toPick > 0 && old === toPick && picked === 0) return { text: base + t("，没有新进展", ", no news"), list: false, after: "", pick: toPick, old };
+  if (toPick > 0 || picked > 0) return { text: base, list: false, after, pick: toPick, old };
   return plain(base + t("，没有新进展", ", no news"));
 }
-/** After the words of lastText: "，2 封要你选一下". */
-export const pickText = (t: T, n: number) => t(`，${n} 封要你选一下`, `, ${n} ${n === 1 ? "needs" : "need"} you to pick`);
+/** After the words of lastText: "，2 封要你选一下"; old: how many of them came from earlier runs (said so, so that this run's
+ *  numbers and the total do not seem to disagree). */
+export function pickText(t: T, n: number, old = 0): string {
+  if (old > 0 && old >= n) return t(`，之前有 ${n} 封还要你选一下`, `, ${n} from before ${n === 1 ? "still needs" : "still need"} you to pick`);
+  if (old > 0) return t(`，${n} 封要你选一下（${old} 封是之前的）`, `, ${n} ${n === 1 ? "needs" : "need"} you to pick (${old} from before)`);
+  return t(`，${n} 封要你选一下`, `, ${n} ${n === 1 ? "needs" : "need"} you to pick`);
+}
 /** The last run was a catch-up, and why. */
 export const caughtUpText = (t: T, why: boolean | "missed" | "paused" | null) => why === "missed"
   ? t("到点时电脑没开，刚补看了一次。", "The computer was off at the time, so it just checked now.")
@@ -122,6 +138,13 @@ export const offAlreadyText = (t: T) => t("已经关掉了。要再看，请先�
 export const twiceText = (t: T) => t("上次多看了一遍，用了两次额度。", "The last check ran twice, so it used your plan twice.");
 /** "Skip this run" here: the same words as the same button in "What AI is doing" (guard-text mailSkipDone), plus that nothing changed. */
 export const stoppedToast = (t: T) => t("已跳过这次看邮件，什么都没改。下次照常看。", "This email check was skipped; nothing changed. The next one runs as usual.");
+/** "Turn on" / "Check now" turned away because AI is stopped; scope (the 409's) says by which stop. The email check's own stop
+ *  can only be made by the user's AI for now (no button on the page), so these words only say where to resume. */
+export function stoppedRefusedText(t: T, scope: "all" | "mail" | null | undefined): string {
+  return scope === "mail"
+    ? t("停下的只是看邮件，所以这次没开始。要接着看，点页顶说看邮件停下了的那一行里的「恢复」。", "Only the email check is stopped, so nothing started. To go on, press \"Resume\" on the line about the email check at the top.")
+    : t("AI 停着，这次没开始。", "AI is stopped, so nothing started.");
+}
 /**
  * AI is stopped ("all": the whole stop, resumed by "Resume AI" at the top; "mail": the email check's own stop, resumed on its
  * line at the top). on: it was turned on, so it is just not checking; off: it can't be turned on now. A resume does not make
@@ -130,7 +153,7 @@ export const stoppedToast = (t: T) => t("已跳过这次看邮件，什么都没
 export function aiStoppedText(t: T, which: "all" | "mail", on: boolean): string {
   const where = which === "all"
     ? t("点页顶的「恢复 AI」", "press \"Resume AI\" at the top")
-    : t("点页顶「看邮件已停下」那行的「恢复」", "press \"Resume\" on the \"email check is stopped\" line at the top");
+    : t("点页顶说看邮件停下了的那一行里的「恢复」", "press \"Resume\" on the line about the email check at the top");
   const what = which === "all" ? t("AI 停着", "AI is stopped") : t("看邮件单独停着", "The email check is stopped");
   return on
     ? t(`${what}，所以没在看邮件。要接着看，${where}。恢复后不会补看停着时错过的那次，想马上看可以在「设置」里点「现在看一次」。`,

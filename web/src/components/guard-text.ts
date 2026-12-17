@@ -3,7 +3,7 @@
 // scripts/guard-ui.test.mjs can read every sentence in both languages without a browser.
 // No imports from the app (only the flag file next to it): the tests load this file with plain Node.
 
-import { BACKGROUND_AI_GUARDED, MAIL_GUARDED } from "./guard-flags.ts";
+import { BACKGROUND_AI_GUARDED, MAIL_GUARDED, RUNNING_LIST_MOUNTED } from "./guard-flags.ts";
 
 export type T = (zh: string, en: string) => string;
 
@@ -136,10 +136,13 @@ export function countLabel(t: T, running: number, paused: number, cut = 0): stri
   return t(`${running} 件在做，${paused} 件已停下${cut ? `，${cut} 件中断` : ""}，打开清单`, `${running} running, ${paused} stopped${cut ? `, ${cut} cut short` : ""}, open the list`);
 }
 
-export function stopTitle(t: T, running: number): string {
+export function stopTitle(t: T, running: number, list = RUNNING_LIST_MOUNTED): string {
   return running
-    ? t(`点一下，正在做的 ${running} 件和以后的都停下，直到你点恢复。只停一件：点左边的「${running} 件在做」。`,
+    ? list
+      ? t(`点一下，正在做的 ${running} 件和以后的都停下，直到你点恢复。只停一件：点左边的「${running} 件在做」。`,
         `Stops the ${running} running now and anything new, until you resume AI. To stop just one, use "${running} running" on the left.`)
+      // the list is not on the page yet: no pointer to it
+      : t(`点一下，正在做的 ${running} 件和以后的都停下，直到你点恢复。`, `Stops the ${running} running now and anything new, until you resume AI.`)
     : MAIL_GUARDED
       ? t("现在没有 AI 在做事。点了以后，在你点恢复之前，你的 AI 改不了这里的东西，不会自动看邮件，插件也拿不到岗位去填表。", "No AI is running now. After you press this, until you resume AI, your AI can't change anything here, your email isn't checked, and the extension gets no job to fill in.")
       : t("现在没有 AI 在做事。点了以后，在你点恢复之前，你的 AI 改不了这里的东西，插件也拿不到岗位去填表。", "No AI is running now. After you press this, until you resume AI, your AI can't change anything here and the extension gets no job to fill in.");
@@ -168,7 +171,8 @@ export function kindStoppedText(t: T, k: Kind | null, by: "web" | "ai", time: st
   switch (k) {
     case "tailor": return by === "ai" ? t(`${who}停下了所有写材料${at}。`, `${who}stopped all writing${at}.`) : t(`所有写材料已停下${at}。`, `All writing is stopped${at}.`);
     case "fill": return by === "ai" ? t(`${who}停下了所有填表${at}。插件拿不到岗位去填。`, `${who}stopped all form filling${at}. The extension gets no job to fill in.`) : t(`所有填表已停下${at}。插件拿不到岗位去填。`, `All form filling is stopped${at}. The extension gets no job to fill in.`);
-    case "mail": return t(`看邮件已停下${at}。`, `The email check is stopped${at}.`);
+    // only your AI can stop the email check on its own (the page has no button for that yet): say who did
+    case "mail": return by === "ai" ? t(`${who}停下了看邮件${at}。`, `${who}stopped the email check${at}.`) : t(`看邮件已停下${at}。`, `The email check is stopped${at}.`);
     case "chat": return by === "ai" ? t(`${who}停下了对话里的 AI${at}。它还能和你聊天，改不了这里的东西。`, `${who}stopped the AI in your chat${at}. It can still talk with you but can't change anything here.`)
       : t(`对话里的 AI 已停下${at}。它还能和你聊天，改不了这里的东西。`, `The AI in your chat is stopped${at}. It can still talk with you but can't change anything here.`);
     default: return t(`AI 已停下${at}。`, `AI is stopped${at}.`);
@@ -249,10 +253,12 @@ export function cutText(t: T, c: Cut, time: string): { name: string; step: strin
 export const cutTitle = (t: T, n: number) => t(`停下时中断的 ${n} 件`, `${things(n, "thing", "things")} cut short by the stop`);
 export const cutNote = (t: T) => t("这些没做完，也不会自己接着做。要重做，到那个岗位重新开始；看过了就关掉。", "These did not finish and will not carry on by themselves. To redo one, start it again on that job; close the ones you have seen.");
 /** After "Resume AI": what still waits. */
-export function resumedText(t: T, paused: number, cut: number): string {
+export function resumedText(t: T, paused: number, cut: number, list = RUNNING_LIST_MOUNTED): string {
   const p = paused ? t(`你单独停下的 ${paused} 件还停着。`, paused === 1 ? " The one you stopped on its own stays stopped." : ` The ${paused} you stopped on their own stay stopped.`) : "";
   const c = cut ? t(`停下时有 ${cut} 件做到一半被中断，不会自己接着做。`, cut === 1 ? " One thing cut short by the stop will not carry on by itself." : ` ${cut} things cut short by the stop will not carry on by themselves.`) : "";
-  const where = p || c ? t("在页顶的清单里看。", " See the list at the top of the page.") : "";
+  // without the list on the page, the single stops are the lines at the top of each page (GuardBanner), each with its Resume
+  const where = list ? (p || c ? t("在页顶的清单里看。", " See the list at the top of the page.") : "")
+    : p ? t("要接着做哪件，在页面最上面那几行里点「恢复」。", " To go on with one, press \"Resume\" on its line at the top of the page.") : "";
   return `${t("已恢复 AI。", "AI is resumed.")}${p}${c}${where}`;
 }
 
@@ -405,9 +411,32 @@ export const isLeakBlock = (it: Pick<LogItem, "action" | "blockedKind">) => !!it
 export function failKind(it: Pick<LogItem, "action" | "result" | "blockedKind"> & { why?: string | null }): "refused" | "stopped" | "error" | null {
   const r = failReason(it);
   if (!r) return null;
-  return r === "stopped" ? "stopped" : r === "error" || r === "log" ? "error" : "refused";
+  return r === "stopped" || r === "skipped" ? "stopped" : r === "error" || r === "log" || r === "mail_fail" ? "error" : "refused";
 }
-type Reason = "stopped" | "check" | "key" | "log" | "api_cap" | "api_off" | "api_old" | "error" | "refused";
+// mail_login: the email check's tool is signed in to pay per use, not the subscription; mail_fail: an email check that did not
+// run for one of its own reasons (the codes of mail-text.ts failText); skipped: the user skipped that check
+type Reason = "stopped" | "check" | "key" | "log" | "api_cap" | "api_off" | "api_old" | "error" | "refused" | "mail_login" | "mail_fail" | "skipped";
+/** The email check's own reasons a run did not work (mail-runner FAIL_CODES), plus "failed" / "no_record" when it said none. */
+const MAIL_FAILS = ["signed_out", "no_gmail", "lock", "quota", "timeout", "other", "failed", "no_record"];
+const isMailRow = (it: { action: string; who?: string }) => it.action === "mail_check" || it.action === "mail" || it.who === "mail";
+/** The tool's name as the user knows it, from the record's tool code. */
+const mailTool = (t: T, tool: string | null | undefined) => tool === "codex" ? "Codex" : tool === "claude" ? "Claude Code" : t("你的 AI 工具", "your AI tool");
+/** Why an email check did not run, in the record: the same meaning as on Applications (mail-text.ts failText), without the
+ *  buttons that live there. */
+export function mailWhyText(t: T, code: string, tool: string | null | undefined): string {
+  const n = mailTool(t, tool);
+  switch (code) {
+    case "mail_api_login": case "api_login": return t(`${n} 是按用量付费的方式登录的，不是订阅；看邮件只走订阅，这样连不上 Gmail，所以这次没看。在 ${n} 里退出，再用订阅账号登录就行。`,
+      `${n} is signed in to pay per use, not with your subscription. The email check runs on your subscription only and can't reach Gmail this way, so it didn't run. In ${n}, sign out and sign in again with your subscription account.`);
+    case "signed_out": return t(`${n} 退出登录了，所以这次没看。打开它登录一次就行。`, `${n} was signed out, so it didn't run. Open it and sign in once.`);
+    case "no_gmail": return t(`${n} 里没接上 Gmail，或者断开了，所以这次没看。在 ${n} 的设置里把 Gmail 连上就行。`, `Gmail wasn't connected in ${n}, so it didn't run. Connect Gmail in ${n}'s settings.`);
+    case "lock": return t("为了安全这次没有读信：只能看邮件的限制没生效。", "For safety, no email was read: the read-only limit wasn't in place.");
+    case "quota": return t(`${n} 的额度用完了，所以这次没看。额度恢复后会照常看。`, `Your ${n} plan had run out, so it didn't run. It checks as usual once the plan is back.`);
+    case "timeout": return t("看了 10 分钟还没看完，先停了。", "It stopped after 10 minutes.");
+    case "skipped": return t("你跳过了这一次。下次照常看。", "You skipped this one. The next one runs as usual.");
+    default: return t("没看成，原因不明。你的资料没受影响。", "It didn't run, for an unknown reason. Your data is fine.");
+  }
+}
 /** Why a line was not done, from its `why` code (lib/guard README, "Log page data"); null when it was done. An unknown code
  *  falls back on the result: never shown as it is. */
 export function failReason(it: Pick<LogItem, "action" | "result" | "blockedKind"> & { why?: string | null }): Reason | null {
@@ -416,13 +445,17 @@ export function failReason(it: Pick<LogItem, "action" | "result" | "blockedKind"
   if (it.action === "undo" || it.action === "undo_cancel") return null;
   if (!["refused", "stopped", "killed", "blocked", "error", "failed"].includes(it.result)) return null;
   const code = (it.why ?? "").split(",")[0];
+  // the email check: a pay-per-use login, a skip, or one of its own reasons (never "API billing not allowed")
+  if (code === "mail_api_login" || (code === "api_login" && isMailRow(it))) return "mail_login";
+  if (code === "skipped" && isMailRow(it)) return "skipped";
+  if (isMailRow(it) && MAIL_FAILS.includes(code)) return "mail_fail";
   switch (code) {
     case "stopped": case "card_stopped": return "stopped";
     case "check_failed": return "check";
     case "key_shaped": case "looks_like_key": return "key";
     case "log_failed": return "log";
     case "api_cap": return "api_cap";
-    case "not_subscription": case "mail_api_login": return "api_off";
+    case "not_subscription": return "api_off";
     case "api_consent_old": return "api_old";
     case "error": return "error";
   }
@@ -444,6 +477,9 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
     const zj = job ? `：${job}` : "", ej = job ? `: ${job}` : "";
     const say = (zh: string, en: string) => t(`想${w}，${zh}${zj}`, `Tried to ${w}, but ${en}${ej}`);
     switch (fail) {
+      case "skipped": return t("跳过了这一次看邮件", "Skipped this email check");
+      case "mail_fail": return t("这次没看成邮件", "The email check didn't run");
+      case "mail_login": return say("登录的不是订阅，没让它看", "it wasn't signed in with your subscription, so it didn't run");
       case "stopped": return say("被停下拦住", "AI was stopped");
       case "check": return say("没通过检查", "it did not pass the check");
       case "key": return say("里面有像 Key 的内容，没让它做", "it held something shaped like a key, so it was not allowed");
@@ -583,6 +619,9 @@ export function rowResult(t: T, it: Pick<LogItem, "action" | "result" | "blocked
   if (it.action === "undo_cancel") return undoChangedNothing(it) ? t("没放回", "Not put back") : it.result === "partly" ? t("只放回了一部分", "Put back in part") : it.result === "ok" ? t("放回了", "Put back") : resultText(t, it.result);
   switch (failReason(it)) {
     case null: return resultText(t, it.result);
+    case "skipped": return t("你跳过了", "You skipped it");
+    case "mail_fail": return t("没看成", "Didn't run");
+    case "mail_login": return t("没让它看", "Not run");
     case "stopped": return t("被停下拦住", "Stopped");
     case "check": return t("没通过检查", "Did not pass the check");
     case "log": return t("记录写不进去，没做", "Not recorded, so not done");
@@ -592,11 +631,12 @@ export function rowResult(t: T, it: Pick<LogItem, "action" | "result" | "blocked
 }
 
 /** Why a line was not done, as far as the record knows: nothing finer is made up. "" when it was done. */
-export function reasonDetail(t: T, it: Pick<LogItem, "action" | "result" | "blockedKind"> & { why?: string | null; restored?: number | null }): string {
+export function reasonDetail(t: T, it: Pick<LogItem, "action" | "result" | "blockedKind"> & { why?: string | null; restored?: number | null; tool?: string | null }): string {
   if (undoChangedNothing(it)) return it.why ? `${t("没改成的原因：", "Why: ")}${whyText(t, it.why)}${t("。", ".")}` : t("一处都没改成，记录里没有更细的原因。", "Nothing was changed; the record has no finer reason.");
   const code = (it.why ?? "").split(",")[0];
   switch (failReason(it)) {
     case null: return "";
+    case "skipped": case "mail_fail": case "mail_login": return mailWhyText(t, code, it.tool);
     case "stopped": return code === "card_stopped" ? t("当时这个岗位的 AI 是停下的。", "AI for this job was stopped at the time.") : t("当时 AI 是停下的。", "AI was stopped at the time.");
     case "check": return t("Open JobHunt 在这台电脑上检查你的 AI 交来的内容，这次没通过，所以没存。", "Open JobHunt checks on this computer what your AI hands in; this did not pass, so it was not saved.");
     case "key": return t("交来的内容里有一段像 Key（密钥）的文字，为了安全没存。", "What was handed in held text shaped like a key (a secret), so it was not saved.");

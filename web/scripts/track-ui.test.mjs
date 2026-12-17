@@ -133,15 +133,29 @@ test("the daily email check: which state the area shows, and what each line says
   assert.equal(M.boxText(zh, "07:00", "Claude Code"), "每天早上 7:00，你的 Claude Code 去 Gmail 看投过的岗位有没有回音，状态自动改好。");
   assert.match(M.boxText(en, "19:00", "Codex"), /^Every day at 19:00, your Codex/);
   const r = run({ finishedAt: at(16, 7, 2), changed: [{ card: 1, company: "Lumenfield" }, { card: 2, company: "Quillstone" }] });
-  assert.deepEqual(M.lastText(zh, r, now), { text: "上次：今天 7:02，看了 12 封，改了 2 个：", list: true, after: "", pick: 0 });
+  assert.deepEqual(M.lastText(zh, r, now), { text: "上次：今天 7:02，看了 12 封，改了 2 个：", list: true, after: "", pick: 0, old: 0 });
   assert.equal(M.lastText(en, { ...r, changed: [], updates: 0 }, now).text, "Last: today 7:02, 12 read, no news");
   assert.equal(M.lastText(zh, { ...r, stopped: true }, now).text, "上次：今天 7:02，这次中途停了，什么都没改");
+  // skipped by the user: said so, the same as the AI record (either way the answer may say it)
+  assert.equal(M.lastText(zh, { ...r, stopped: true, skipped: true }, now).text, "上次：今天 7:02，你跳过了这一次，什么都没改");
+  assert.equal(M.lastText(en, { ...r, stopped: true, reason: "skipped" }, now).text, "Last: today 7:02, you skipped this one; nothing changed");
   // the newer fields: how many it changed (does not drop on undo), how many were undone, how many wait to be picked
-  assert.deepEqual(M.lastText(zh, { ...r, updated: 3, undone: 1, toPick: 2 }, now), { text: "上次：今天 7:02，看了 12 封，改了 3 个，撤销了 1 个：", list: true, after: "", pick: 2 });
+  assert.deepEqual(M.lastText(zh, { ...r, updated: 3, undone: 1, toPick: 2 }, now), { text: "上次：今天 7:02，看了 12 封，改了 3 个，撤销了 1 个：", list: true, after: "", pick: 2, old: 0 });
   assert.equal(M.lastText(en, { ...r, changed: [], updated: 2, undone: 2 }, now).text, "Last: today 7:02, 12 read, 2 updated, 2 undone");
-  assert.deepEqual(M.lastText(zh, { ...r, changed: [], updated: 0, toPick: 2 }, now), { text: "上次：今天 7:02，看了 12 封", list: false, after: "", pick: 2 });
+  assert.deepEqual(M.lastText(zh, { ...r, changed: [], updated: 0, toPick: 2 }, now), { text: "上次：今天 7:02，看了 12 封", list: false, after: "", pick: 2, old: 0 });
   assert.equal(M.pickText(zh, 2), "，2 封要你选一下");
   assert.equal(M.pickText(en, 1), ", 1 needs you to pick");
+  // toPickRun (this run's own): the total stays (badge and box), the ones from before are named, so the line and the green
+  // words of the first run ("看了 0 封，暂时没有新进展") do not disagree
+  const before = M.lastText(zh, { ...r, read: 0, changed: [], updates: 0, toPick: 1, toPickRun: 0 }, now);
+  assert.deepEqual(before, { text: "上次：今天 7:02，看了 0 封，没有新进展", list: false, after: "", pick: 1, old: 1 });
+  assert.equal(M.pickText(zh, before.pick, before.old), "，之前有 1 封还要你选一下");
+  assert.equal(M.pickText(en, 2, 2), ", 2 from before still need you to pick");
+  const some = M.lastText(zh, { ...r, changed: [], updated: 0, toPick: 3, toPickRun: 1 }, now);
+  assert.deepEqual(some, { text: "上次：今天 7:02，看了 12 封", list: false, after: "", pick: 3, old: 2 });
+  assert.equal(M.pickText(zh, some.pick, some.old), "，3 封要你选一下（2 封是之前的）");
+  assert.equal(M.pickText(en, 3, 2), ", 3 need you to pick (2 from before)");
+  assert.match(M.firstDoneText(zh, 0, 0, false), /^开好了。看了 0 封/);
   // nothing applied yet: no "0 read"
   assert.equal(M.lastText(zh, { ...r, read: 0, noJobs: true }, now).text, "投了岗位后才会去看。");
   assert.equal(M.lastText(en, { ...r, read: 0 }, now, 0).text, "It starts once you have applied somewhere.");
@@ -190,10 +204,17 @@ test("the daily email check: which state the area shows, and what each line says
   assert.equal(M.stoppedToast(en), "This email check was skipped; nothing changed. The next one runs as usual.");
   // AI stopped: where to resume, and that a missed check is not made up
   assert.equal(M.aiStoppedText(zh, "all", true), "AI 停着，所以没在看邮件。要接着看，点页顶的「恢复 AI」。恢复后不会补看停着时错过的那次，想马上看可以在「设置」里点「现在看一次」。");
-  assert.equal(M.aiStoppedText(zh, "mail", true), "看邮件单独停着，所以没在看邮件。要接着看，点页顶「看邮件已停下」那行的「恢复」。恢复后不会补看停着时错过的那次，想马上看可以在「设置」里点「现在看一次」。");
+  assert.equal(M.aiStoppedText(zh, "mail", true), "看邮件单独停着，所以没在看邮件。要接着看，点页顶说看邮件停下了的那一行里的「恢复」。恢复后不会补看停着时错过的那次，想马上看可以在「设置」里点「现在看一次」。");
+  // refused because stopped: which stop (the 409's scope); only the email check stopped says where to resume it
+  assert.equal(M.stoppedRefusedText(zh, "mail"), "停下的只是看邮件，所以这次没开始。要接着看，点页顶说看邮件停下了的那一行里的「恢复」。");
+  assert.equal(M.stoppedRefusedText(en, "mail"), "Only the email check is stopped, so nothing started. To go on, press \"Resume\" on the line about the email check at the top.");
+  assert.equal(M.stoppedRefusedText(zh, "all"), "AI 停着，这次没开始。");
+  assert.equal(M.stoppedRefusedText(zh, undefined), "AI 停着，这次没开始。");
+  // the page has no button to stop only the email check: no sentence offers one
+  for (const s of [M.aiStoppedText(zh, "mail", true), M.aiStoppedText(zh, "mail", false), M.stoppedRefusedText(zh, "mail")]) assert.doesNotMatch(s, /「停下|只停看邮件|在这里停|单独停下看邮件/, s);
   assert.equal(M.aiStoppedText(zh, "all", false), "AI 停着，现在开不了。先点页顶的「恢复 AI」，再回来开启。");
   assert.equal(M.aiStoppedText(en, "all", true), "AI is stopped, so your email isn't being checked. To go on, press \"Resume AI\" at the top. A check missed while stopped isn't made up; to check right away, use \"Check now\" in Settings.");
-  assert.equal(M.aiStoppedText(en, "mail", false), "The email check is stopped, so this can't be turned on now. First press \"Resume\" on the \"email check is stopped\" line at the top, then come back.");
+  assert.equal(M.aiStoppedText(en, "mail", false), "The email check is stopped, so this can't be turned on now. First press \"Resume\" on the line about the email check at the top, then come back.");
   // signed in to pay per use, not the subscription: what to do, in both languages
   assert.equal(M.failText(zh, "api_login", "Claude Code", "07:00"), "你的 Claude Code 现在是按用量付费的方式登录的，不是订阅，这样连不上 Gmail，所以这次没看。在 Claude Code 里退出，再用订阅账号登录就行。");
   assert.equal(M.failText(en, "api_login", "Claude Code", "07:00", true), "Your Claude Code is signed in to pay per use, not with your subscription, so it can't reach Gmail and this check didn't run. In Claude Code, sign out and sign in again with your subscription account.");
@@ -242,7 +263,13 @@ test("the email area: stop, undo and turn off are there; polling only while a ch
   assert.match(src, /g\.stopped \? "all" : g\.stoppedItems\?\.some\(\(i\) => i\.kind === "mail" && i\.card === null\) \? "mail" : null/);
   assert.match(src, /data-mail-ai-stopped=\{stoppedNow\}>\{aiStoppedText\(t, stoppedNow, true\)\}/);
   assert.match(src, /data-mail-ai-stopped=\{stoppedNow\}>\{aiStoppedText\(t, stoppedNow, false\)\}/);
-  assert.equal((src.match(/if \(code === "ai_stopped"\) \{ await stoppedRefused\(\); return; \}/g) ?? []).length, 2, "enable and check now");
+  assert.equal((src.match(/if \(code === "ai_stopped"\) \{ await stoppedRefused\(r\.data\?\.scope\); return; \}/g) ?? []).length, 2, "enable and check now");
+  assert.match(src, /setErr\(stoppedRefusedText\(t, scope === "mail" \|\| scope === "all" \? scope : stoppedNow\)\);/);
+  // the first run's green words count only this run's emails to pick (the line above names the earlier ones)
+  assert.match(src, /\(c\.toPickRun \?\? c\.toPick\) \+ c\.picked > 0/);
+  // the questions below changed in number (picked, or closed by themselves): the line reads again
+  assert.match(src, /if \(pending === pendingWas\.current\) return;/);
+  assert.match(fs.readFileSync(path.join(import.meta.dirname, "../src/app/track/page.tsx"), "utf8"), /pending=\{o\.proposals\.length\}/);
   assert.match(src, /t\("跳过这次", "Skip this run"\)\}<\/button>/);
   assert.match(src, /void refreshGuard\(\);/);
   assert.match(src, /if \(mailInList === false && \(was\.current\.running \|\| was\.current\.enabling\)\) void reload\(\);/);
@@ -253,6 +280,9 @@ test("the email area: stop, undo and turn off are there; polling only while a ch
   assert.match(props, /p\.why === "reread_stage" && p\.why_stage/);
   assert.match(props, /这封信上次读成「\$\{stageName\(t, p\.why_stage\)\}」，这次读成「\$\{toZh\}」。/);
   assert.match(props, /这封信上次对上的是另一个岗位，这次对上的不一样。/);
+  // the job it matched last time, when the answer carries it
+  assert.match(props, /const name = was \? \[was\.company, was\.title\]\.filter\(Boolean\)\.join\(" · "\) : "";/);
+  assert.match(props, /t\(`这封信上次对上的是 \$\{name\}，这次对上的不一样。`, `Last time this email matched \$\{name\}; this time it matched a different job\.`\)/);
   // the AI record: a line written down afterwards shows when it really ran
   const logPage = fs.readFileSync(path.join(import.meta.dirname, "../src/app/ai-log/page.tsx"), "utf8");
   assert.match(logPage, /const time = clock\(locale, ran \?\? i\.at, tz\);/);
