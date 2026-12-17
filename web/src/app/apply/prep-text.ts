@@ -66,6 +66,8 @@ export function hintText(t: T, h: Hint | undefined): string | null {
       return t("这一题问的是美国以外的工作许可，你的档案只写了美国的情况：请自己回答。", "This asks about working outside the United States, and your profile only covers the United States: answer it yourself.");
     case "limits":
       return t("这一题问的是「没有限制、没有期限」的工作许可，按你档案里的签证身份不能确定，请自己回答。", "This asks about working with no restrictions or end date, which the visa status in your profile does not settle: answer it yourself.");
+    case "f1_work":
+      return t("你是 F-1 在读，还没确认 CPT 或 OPT 已批，请自己答这一题", "You are on F-1 and have not confirmed that your CPT or OPT is approved: please answer this one yourself");
     case "legal":
       return t("这是法律身份方面的问题，档案里的信息不足以确定答案：请自己如实回答。", "A legal question your profile does not settle: answer it yourself, truthfully.");
     case "unbacked":

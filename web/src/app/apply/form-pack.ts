@@ -7,7 +7,7 @@ import { applyDrafts, askList, checkDrafts, classify, countryIn, eduOf, isConsen
   type Ctx, type Draft, type Form, type Known, type Pay, type Question } from "@/lib/form";
 import { DEGREE } from "@/lib/labels";
 import { canonicalCity, cityKnown } from "@/lib/place-core.mjs";
-import { MAY_WORK } from "@/lib/workday-pack";
+import { mayWork } from "@/lib/work-auth";
 import { rangeText } from "./prep-text";
 import { answerAsks, answerClaims, answerFlags, numbersClaimed } from "@/lib/resume";
 import { makePack } from "@/lib/tailor";
@@ -37,7 +37,7 @@ const num = (v: unknown) => (v == null || v === "" || !Number.isFinite(Number(v)
 function profileKnown(profile: Profile): Known {
   return knownOf(profile, {
     degree: profile.degree ? DEGREE[profile.degree]?.en ?? profile.degree : "", grad: month(profile.grad_date),
-    authorized: MAY_WORK.includes(profile.visa_status ?? "") ? "Yes" : "",
+    authorized: mayWork(profile.visa_status, profile.onboarding) ? "Yes" : "",
     sponsor: profile.needs_sponsor === true ? "Yes" : profile.needs_sponsor === false ? "No" : "", salary: "" });
 }
 
@@ -176,7 +176,8 @@ export function forExtension(qs0: Question[], settled = true) {
     return { id: y.id, label: y.label, type: y.type, required: y.required, options: y.options.slice(0, 80), section: y.section, kind: y.kind,
       value: y.kind === "profile" || y.kind === "ai" ? y.value : "", source: y.source, ...(y.check ? { check: y.check } : {}),
       // only the hint's code (e.g. "someone_else"), as a string: the extension words it itself and no other data of the hint leaves the app
-      ...(typeof y.hint?.code === "string" && y.hint.code ? { hint: y.hint.code } : {}) };
+      // (the extension only knows "someone_else" and "legal"; the web page's "f1_work" reads as "legal" there, so the question gets the legal tag)
+      ...(typeof y.hint?.code === "string" && y.hint.code ? { hint: y.hint.code === "f1_work" ? "legal" : y.hint.code } : {}) };
   });
 }
 

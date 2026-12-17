@@ -3,9 +3,6 @@
 // user's own data for the basic fields (extension/workday.js), from the profile and the resume header as they are now.
 import type { Profile, ResumeHeader } from "./types";
 
-/** Statuses under which a person may work in the US now, as the form rules read them (app/apply/form-pack.ts). */
-export const MAY_WORK = ["f1_student", "f1_opt", "f1_stem_opt", "h1b", "h4_ead", "green_card", "citizen"];
-
 /** A job_key the pipeline wrote for a Workday posting: workday:<tenant>/<wdN>/<site>:<posting>. */
 export const isWorkdayKey = (key: string | null | undefined) => /^workday:[a-z0-9-]+\/wd\d+\/[^:/]+:[^:/]+$/i.test(key ?? "");
 
@@ -23,14 +20,15 @@ export type WorkdayProfile = {
 /** The basic fields. authorized and sponsor carry only what the profile itself says ("" when it does not), and the
  *  extension answers those two questions only with a Yes or No. No street address or postal code is kept anywhere,
  *  so those stay empty; the city is the resume header's location before its first comma. */
-export function workdayProfile(p: Pick<Profile, "display_name" | "school" | "degree" | "visa_status" | "needs_sponsor">, h: ResumeHeader): WorkdayProfile {
+export function workdayProfile(p: Pick<Profile, "display_name" | "school" | "degree" | "needs_sponsor">, h: ResumeHeader, mayWorkNow: boolean): WorkdayProfile {
+  // mayWorkNow comes from lib/work-auth.ts mayWork(visa_status, onboarding): the one rule (an F-1 student only once the user says the CPT or OPT is approved, DEC-016)
   const full = (h.name ?? p.display_name ?? "").trim();
   const parts = full.split(/\s+/).filter(Boolean);
   return {
     first: parts[0] ?? "", last: parts.slice(1).join(" "), email: h.email ?? "", phone: h.phone ?? "",
     address1: "", city: (h.location ?? "").split(",")[0].trim(), postal: "",
     school: p.school ?? "", degree: DEGREE_WD[p.degree ?? ""] ?? "",
-    authorized: MAY_WORK.includes(p.visa_status ?? "") ? "Yes" : "",
+    authorized: mayWorkNow ? "Yes" : "",
     sponsor: p.needs_sponsor === true ? "Yes" : p.needs_sponsor === false ? "No" : "",
   };
 }

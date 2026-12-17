@@ -1,6 +1,7 @@
 import "server-only";
 import { agentToken, refusedBy } from "./agent-token";
 import { applyAuth, applyAuthChosen } from "./apply-auth";
+import { f1Work } from "./work-auth";
 import { agentDrafts, openQuestions } from "@/app/apply/form-pack";
 import { cardView, jobOf } from "./cards";
 import { json, one, q } from "./db";
@@ -49,6 +50,7 @@ export async function profileGet(userId: string): Promise<Out> {
   return ok({
     profile: {
       ...Object.fromEntries(PROFILE_COLS.map((k) => [k, k === "grad_date" && r[k] ? String(r[k]).slice(0, 7) : k === "daily_limit" ? r[k] ?? DAILY_LIMIT : r[k] ?? null])),
+      f1_work: f1Work(onb),   // F-1 students only: "approved" | "not_yet" | "unsure" | null (not answered). Read-only for you (DEC-016).
       apply_auth: applyAuth(onb), apply_auth_chosen: applyAuthChosen(onb), email_alerts: onb.email_alerts ?? null, daily_limit_chosen: onb.daily_limit_chosen === true,
     },
     missing: p ? missingRequired(p).map((m) => ({ key: m.key, zh: m.zh, en: m.en })) : [],
@@ -63,6 +65,8 @@ export async function profileGet(userId: string): Promise<Out> {
     rule: "needs_sponsor, visa_status, target_roles and target_places are the user's own answers: ask the user, never guess.",
     // apply_auth is how far the user lets the app and you go: "fill" = the extension fills forms and the user clicks Submit;
     // "materials" = you only prepare materials and the user fills the form. Only the user changes it, on the web page.
+    // an F-1 student's work authorization answer rests on this: only "approved" lets the forms say Yes; null, "not_yet" and "unsure" leave the question to the user
+    f1_work_note: "f1_work is read-only for you: when visa_status is f1_student and f1_work is null, ask the user whether their CPT or OPT has been approved and point them to the profile page (/profile#f1-work); never answer it for them and never guess. No legal advice: for doubts, the school's international student office.",
     apply_auth_note: "apply_auth is read-only for you: the user sets it on the profile page. You never submit an application, whatever it says.",
     // the voluntary form answers (gender, race ...) are never shown to the AI and it cannot change them
     voluntary_note: "Voluntary form questions (gender, race, veteran, disability ...) are answered by the user on the web page, in the profile. You cannot read or change them: do not ask for them.",

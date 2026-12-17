@@ -881,11 +881,13 @@ function legalAnswer(label: string, id: string, k: Known, c: Ctx, description = 
       if (status === "h1b" || status === "f1_student") return { v: plain ? "No" : "", hint: "limits" };
       return { v: "", hint: "limits" };
     }
+    // an F-1 student who has not said the CPT or OPT is approved gets the question back, with the reason (DEC-016)
+    if (status === "f1_student" && k.authorized !== "Yes") return { v: "", hint: "f1_work" };
     return { v: k.authorized, yn: seen.yn, intent: seen.intent };
   }
   if (seen.intent === "need_sponsor") return nowOnly && k.sponsor !== "No" ? { v: "" } : { v: k.sponsor, yn: seen.yn, intent: seen.intent };
   // "not require sponsorship": the opposite of the profile's "needs sponsorship"; "authorized and no sponsorship" also needs the authorization
-  if (seen.both && k.authorized !== "Yes") return { v: "" };
+  if (seen.both && k.authorized !== "Yes") return status === "f1_student" ? { v: "", hint: "f1_work" } : { v: "" };
   if (nowOnly && !FREE.has(status) && k.sponsor !== "No") return { v: "" };
   if (FREE.has(status)) return { v: "Yes", yn: seen.yn, intent: seen.intent };
   return { v: k.sponsor === "Yes" ? "No" : k.sponsor === "No" ? "Yes" : "", yn: seen.yn, intent: seen.intent };

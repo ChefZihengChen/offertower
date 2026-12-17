@@ -6,6 +6,7 @@ import { MAX_FACTS, missingRequired } from "@/lib/required";
 import { quotaOf } from "@/lib/quota";
 import { NoticeLink } from "@/components/FirstUseNotice";
 import { applyAuth, applyAuthChosen } from "@/lib/apply-auth";
+import { f1WorkMissing } from "@/lib/work-auth";
 import { legalFillOf } from "@/app/apply/form-pack";
 import { ApplyAuthForm } from "@/components/ApplyAuthChoice";
 import { voluntaryOf } from "@/lib/voluntary";
@@ -28,6 +29,12 @@ export default async function Profile() {
       </div>
       {missing.length > 0 && (
         <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">{t(`还差：${missing.map((m) => m.zh).join("、")}。填完才开始推送。`, `Still needed: ${missing.map((m) => m.en).join(", ")}. The feed starts once they are done.`)} <Link href="/onboarding" className="underline">{t("去填写", "Fill them in")}</Link></p>
+      )}
+      {f1WorkMissing(p!.visa_status, p!.onboarding) && (
+        <p data-f1-work-notice className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">
+          {t("你选的是「F-1 在读」，还差一题：你的 CPT 或 OPT 已经批下来了吗？没答之前，申请表上「现在能合法在美国工作吗」会留给你自己填。", "You are set as an F-1 student and one question is open: has your CPT or OPT been approved? Until you answer, the form question \"legally authorized to work\" is left for you to fill in.")}{" "}
+          <a href="#f1-work" className="underline">{t("去回答", "Answer it")}</a>
+        </p>
       )}
       <section id="conditions" className="scroll-mt-28 md:scroll-mt-20">
         <h2 className="mb-3 font-semibold">{t("求职条件", "What you look for")}</h2>

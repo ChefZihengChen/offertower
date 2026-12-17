@@ -230,8 +230,10 @@ export const VISA: Record<string, L> = {
 
 /** Beside "authorized to work: Yes" for someone on F-1: what it rests on and who to ask. The same words as the answer's
  *  note on the apply page (lib/tailor.ts). No legal advice. */
-export const F1_WORK_NOTE: L = { zh: "F-1 学生在 CPT 或 OPT 期间可以合法工作，这一题通常答 Yes；有疑问以学校国际学生办公室（DSO）的意见为准。",
-  en: "On F-1, CPT or OPT lets you work, so this is usually Yes. If unsure, ask your school's international student office (DSO)." };
+export const F1_WORK_NOTE: L = { zh: "你说你的 CPT 或 OPT 已经批下来了，所以填 Yes；拿不准请问学校的国际学生办公室（DSO）。",
+  en: "You said your CPT or OPT is approved, so this is Yes. If unsure, ask your school's international student office (DSO)." };
+/** The red hint on an F-1 student's work-authorization question until they say the CPT or OPT is approved (DEC-016). */
+export const F1_WORK_ASK: L = { zh: "你是 F-1 在读，还没确认 CPT 或 OPT 已批，请自己答这一题", en: "You are on F-1 and have not confirmed that your CPT or OPT is approved: please answer this one yourself" };
 
 export const SKIP_REASONS: Record<string, L> = {
   direction: { zh: "方向不对", en: "Wrong direction" },
@@ -581,6 +583,7 @@ export const ERRORS: Record<string, L> = {
   bad_timezone: { zh: "这个时区我们不认识。请从列表里选一个。", en: "We do not recognise this time zone. Please pick one from the list." },
   bad_daily_limit: { zh: "每天想投几份要填 1 到 50 之间的整数。", en: "Jobs per day must be a whole number from 1 to 50." },
   bad_apply_style: { zh: "投递授权没存上，请重新选一次。", en: "Your choice was not saved. Please pick again." },
+  bad_f1_work: { zh: "CPT 或 OPT 这一题没存上，请重新选一次。", en: "Your CPT or OPT answer was not saved. Please pick again." },
   bad_apply_auth: { zh: "投递授权没存上，请重新选一次。", en: "Your choice was not saved. Please pick again." },
   fill_not_allowed: { zh: "你的授权是「只生成材料」，插件不会填表。想让插件填，请到「我的档案」里改投递授权。", en: "You allow materials only, so the extension does not fill forms. Change what you allow in Profile." },
   bad_voluntary: { zh: "自愿题的答案没存上，请重新选一次。", en: "Your answer was not saved. Please pick again." },
