@@ -62,9 +62,13 @@ writing and the app checking every line against your facts.
   只更新了一部分公司时，页面会说"先更新了一部分、现在能搜到、剩下的会再试"并保留"现在再试"，之后某次连不上来源也不会把这句改掉；
   读岗位列表时就显示已下载多少 MB；收尾阶段按"今天先不更新"会说明正在收尾、先别关运行网页的窗口；页面开过午夜，新的一天会再问一次；
   弹窗写上次更新实际下载的大小（没量过就写一个范围），不当成保证。
-- Search: typing a company's name (Meta, Google, Bank of America, or a short name such as "meta") puts that company's jobs
-  first; a common word such as "data" or "health" is searched as before.
-  搜索：输入公司名（Meta、Google、Bank of America，或 "meta" 这样的常用简称）时，这家公司的岗位排在最前；"data"、"health" 这类普通词的搜索次序不变。
+- Search: the job title and the company are two boxes. The job box looks at titles only; the company box looks at company
+  names only (the company named exactly, or by a short name such as "facebook", first; then names that contain it as whole
+  words; the start of a name only when nothing else fits). Searching "tiktok" as a title no longer fills the list with
+  other companies' TikTok posts as if they were TikTok's own, and a hint offers the company's own jobs.
+  搜索：职位和公司分成两个框。职位框只看标题；公司框只看公司名（名字就是输入内容、或 "facebook" 这样的常用简称的排最前，
+  其次是名字里完整包含它的，都没有时才按名字开头找）。职位框里搜 "tiktok" 不会再把别家公司的 TikTok 运营岗位当成 TikTok 自己的岗位，
+  还会提示「只看这家公司的岗位」。
 - "Posting welcomes OPT/CPT" tag and clearer sponsorship ordering for users who need sponsorship.
   新增"JD 欢迎 OPT/CPT"标签；需要担保的用户看到的岗位排序更清楚。
 - Chrome extension that fills Greenhouse, Ashby and Lever application forms from your application pack and marks

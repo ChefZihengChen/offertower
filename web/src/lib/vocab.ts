@@ -47,14 +47,15 @@ for (const e of ENTRIES) for (const w of e.en) if (!EN.has(plain(w))) EN.set(pla
 const EN_WORDS = Math.max(1, ...[...EN.keys()].map((k) => k.split(" ").length));
 const enEntry = (phrase: string) => EN.get(plain(phrase)) ?? EN.get(plain(phrase).replace(/s$/, ""));
 
-/** One part of a search. A word of the list: the job must have any of `terms` as whole words in its title or company,
- *  or be in `fn`, or be of `level`. Anything else is `literal`: terms[0] as typed, anywhere in the title or company. */
+/** One part of a search. A word of the list: the job must have any of `terms` as whole words in its title,
+ *  or be in `fn`, or be of `level`. Anything else is `literal`: terms[0] as typed, anywhere in the title.
+ *  (The company is searched by its own box: match.ts companyMatch.) */
 export type SearchGroup = { terms: string[]; fn?: string; level?: string; literal?: boolean };
 const group = (e: ZhEntry): SearchGroup => ({ terms: e.en, fn: e.function, level: e.level });
 
 /** A typed search as groups that must all hold. "金融实习" and "finance intern" both become
  *  [finance | financial | function finance_accounting] and [intern | internship | co-op | an internship by type].
- *  A word the list does not know, in either language, stays as typed (a company name, say); unknown Chinese therefore
+ *  A word the list does not know, in either language, stays as typed (a tool name, say); unknown Chinese therefore
  *  finds nothing rather than something else. */
 export function searchPlan(query: string): SearchGroup[] {
   const out: SearchGroup[] = [];

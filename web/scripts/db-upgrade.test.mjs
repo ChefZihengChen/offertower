@@ -87,7 +87,7 @@ test("the database of the version before the feature is upgraded twice without l
   assert.ok(picks.length > 3, "candidates for the daily picks");
   assert.ok(picks.every((j) => j.source == null));
   for (const kw of ["", "analyst", "data analyst"]) {
-    const q = M.searchQuery({ userId: UID, kw, place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 }, await M.companyRank(kw));
+    const q = M.searchQuery({ userId: UID, kw, place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 });
     const got = await rows(q.sql, q.params);
     assert.ok(got.length > 0, `search "${kw}"`);
   }
