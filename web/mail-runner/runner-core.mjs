@@ -556,6 +556,7 @@ export function validateAnswer(obj, { jobs, today }) {
   let incomplete = 0, dropped = 0;
   const per = new Map();
   const cands = [];
+  const seen = [];   // every email with a fingerprint that was matched to one job, also those that change nothing: the web app remembers which job it was
   // one id on entries with different subjects: the AI copied it wrongly. None of those entries has an id then (they are taken without one).
   const subjectsOf = new Map();
   for (const raw of list) if (raw && typeof raw === "object" && emailKey(raw.email_id)) {
@@ -573,6 +574,7 @@ export function validateAnswer(obj, { jobs, today }) {
     const siblings = jobs.filter((j) => normCompany(j.company) === e.company && j.stage !== "dropped");
     const pick = pickJob(siblings, e.jobWords);
     const card = pick.card;
+    if (e.key && card !== null && seen.length < 300) seen.push({ card, to_stage: e.what, email_date: e.date, email_key: e.key });
     if (pick.unsure) e.sure = false;   // the words name another level of the only job: changed, but not sure
     if (card === null) {
       // several jobs and none picked: the company's jobs are the candidates (more than ten: the ones the AI named)
@@ -597,7 +599,7 @@ export function validateAnswer(obj, { jobs, today }) {
   }
   const all = [...updates, ...cands];
   if (all.length > MAX_UPDATES) dropped += all.length - MAX_UPDATES;
-  return { ok: true, read: obj.emails.length, updates: all.slice(0, MAX_UPDATES), dropped, incomplete };
+  return { ok: true, read: obj.emails.length, updates: all.slice(0, MAX_UPDATES), dropped, incomplete, seen };
 }
 
 // ---------------------------------------------------------------------------------------------------- failures

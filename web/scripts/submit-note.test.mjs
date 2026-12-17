@@ -15,12 +15,24 @@ test("a change made at once is said as made, with the job and where to undo it; 
 });
 
 test("emails that wait for a pick are described as the page shows them (top line, job name, 'None of these'); the old words are gone", () => {
-  const one = submitNote(R({ proposed: 1 }));
-  assert.match(one.en, /^1 email could not be matched to one job and nothing was changed for it: the top of the tracking page says "1 email needs you to pick", and it counts only when the user clicks a job name or "None of these"\.$/);
-  assert.match(one.zh, /这 1 封邮件要你选一下.*点岗位名，或点“都不是”/);
-  const many = submitNote(R({ proposed: 3 }));
-  assert.match(many.en, /^3 emails could not be matched .* for them: .* "3 emails need you to pick"/);
+  const one = submitNote(R({ proposed: 1, proposedPick: 1, proposedConfirm: 0 }));
+  assert.match(one.en, /^1 email could not be matched to one job and nothing was changed for it: under the heading "This email needs you to pick" at the top of the tracking page, it counts only when the user clicks a job name or "None of these"\.$/);
+  assert.match(one.zh, /“这封邮件要你选一下”.*点岗位名，或点“都不是”/);
+  const many = submitNote(R({ proposed: 3, proposedPick: 3, proposedConfirm: 0 }));
+  assert.match(many.en, /^3 emails could not be matched .* for them: under the heading "3 emails need you to pick"/);
+  assert.match(many.zh, /“这 3 封邮件要你选一下”/);
   for (const t of [one.en, one.zh, many.en, many.zh]) assert.doesNotMatch(t, /待你确认|waiting for you|点“对”|clicks yes/);
+});
+
+test("a question about one job (a step back, the user's own later change, a second reading) is told apart from a pick between jobs: its buttons are 'Change to' / 'Keep it'", () => {
+  const c = submitNote(R({ proposed: 1, proposedPick: 0, proposedConfirm: 1 }));
+  assert.match(c.en, /^1 email matched one job but needs the user's word first, so nothing was changed: under "This email needs you to pick" the user clicks "Change to …" or "Keep it"\.$/);
+  assert.match(c.zh, /对上了一个岗位，但要用户点头才改.*“改成…”.*“不改”/);
+  assert.doesNotMatch(c.en + c.zh, /None of these|都不是/, "the other kind's buttons are not named");
+  const both = submitNote(R({ proposed: 3, proposedPick: 2, proposedConfirm: 1 }));
+  assert.match(both.en, /2 emails could not be matched.*"3 emails need you to pick".*1 email matched one job but needs/);
+  assert.match(both.zh, /2 封邮件对不上具体岗位.*“这 3 封邮件要你选一下”.*1 封邮件对上了一个岗位/);
+  assert.match(submitNote(R({ proposed: 1 })).en, /could not be matched to one job/, "an older result without the split counts as a pick");
 });
 
 test("a mixed submit says each part: changed, recorded from the chat, waiting, skipped", () => {

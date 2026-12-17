@@ -922,7 +922,9 @@ export function createGuard(deps: Deps) {
       } else if (r.run_id) {
         let it = byRun.get(r.run_id);
         if (!it) { it = { ...base, id: r.run_id, result: "running", undo: "no", undoWhy: "no_changes", blockedKind: null }; byRun.set(r.run_id, it); items.push(it); }
-        if (r.event === "end" && noteWhy && r.status && r.status !== "ok") it.why = noteWhy;
+        // `why` says why a run did not complete; a check that did not look at the mailbox at all (no jobs to look for, paused for a month away) is `ok`
+        // (nothing failed) and still says so: `no_jobs` / `paused`
+        if (r.event === "end" && noteWhy && r.status && (r.status !== "ok" || noteWhy === "no_jobs" || noteWhy === "paused")) it.why = noteWhy;
         if (r.event === "end") { it.ranAt = base.ranAt ?? it.ranAt; it.ranEndAt = base.ranEndAt ?? it.ranEndAt; it.model = base.model ?? it.model; }
         if (r.event === "end") { it.result = r.status ?? "ok"; it.tokens = r.tokens ?? it.tokens; it.billing = r.billing ?? it.billing; it.domain = r.host ?? it.domain; }
         if (r.event === "commit") {

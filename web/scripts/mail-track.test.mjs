@@ -567,3 +567,60 @@ test("round 10: a question whose jobs are all at that step already is not shown 
   await K.setStage(U, c.b, "dropped", {});
   assert.deepEqual([await waiting(), await K.navCount(U)], [0, 0]);
 });
+
+test("round 15: an email read and matched to a job that changed nothing is remembered: on another day another job is asked about, not changed", async () => {
+  const c = await pair();
+  await K.setStage(U, c.a, "interview", {});
+  await K.setStage(U, c.b, "assessment", {});
+  // day 1: matched to job a, which is in that step already: nothing changes, no record in card_updates
+  assert.equal(await sub([mI(c.a)], "r1"), "0/0/same_stage");
+  assert.equal((await db.one("select count(*)::int as n from card_updates where email_key is not null")).n, 0);
+  assert.equal((await db.one("select count(*)::int as n from email_seen")).n, 1);
+  // day 2: the same email (same fingerprint) now matched to job b: asked, job b is not changed
+  assert.equal(await sub([mI(c.b)], "r2"), "0/1/");
+  assert.equal(await stageOf(c.b), "assessment");
+  const q = (await K.proposals(U, "UTC"))[0];
+  assert.deepEqual([q.why, q.why_job?.id], ["reread_job", c.a], "asked because it named another job than the first time; the page can name the first one");
+  assert.ok(q.why_job.company && q.why_job.title);
+});
+
+test("round 15: remembered email read as another step the next day is asked about (reread_stage); read again as it was it does nothing; two jobs in one run are not a question", async () => {
+  let c = await pair();
+  await K.setStage(U, c.a, "interview", {});
+  assert.equal(await sub([mI(c.a, { email_date: day(-2) })], "r1"), "0/0/same_stage");
+  // as it was: nothing
+  assert.equal(await sub([mI(c.a, { email_date: day(-2) })], "r2"), "0/0/duplicate");
+  assert.equal(await sub([mI(c.a, { email_date: day(-1) })], "r3"), "0/0/duplicate");
+  // another step a day later: a question, not a change
+  assert.equal(await sub([mI(c.a, { to_stage: "rejected", email_date: day(-1) })], "r4"), "0/1/");
+  assert.equal(await stageOf(c.a), "interview");
+  const q = (await K.proposals(U, "UTC"))[0];
+  assert.deepEqual([q.why, q.why_stage], ["reread_stage", "interview"]);
+  // one email naming two jobs in the same check (one entry per call, as the import does it, or both in one call) is not a re-read
+  c = await pair();
+  await K.setStage(U, c.a, "interview", {});
+  assert.equal(await sub([mI(c.a), mI(c.b)], "r5"), "1/0/same_stage");
+  assert.equal(await stageOf(c.b), "interview");
+  c = await pair();
+  await K.setStage(U, c.a, "interview", {});
+  assert.equal(await sub([mI(c.a)], "r6"), "0/0/same_stage");
+  assert.equal(await sub([mI(c.b)], "r6"), "1/0/", "same check: the second job is taken");
+  assert.equal(await stageOf(c.b), "interview");
+});
+
+test("round 15: `submit` counts the two kinds of question apart: between jobs (pick) and about one job (confirm)", async () => {
+  const c = await pair();
+  await K.setStage(U, c.a, "offer", {});
+  const r = await K.submit(U, [mail(c.a, { to_stage: "interview", email_subject: "A step back" }), cand([c.a, c.b], { email_subject: "Which of the two" })], clock, { runId: "r1" });
+  assert.deepEqual([r.proposed, r.proposedPick, r.proposedConfirm], [2, 1, 1]);
+});
+
+test("round 15: the runner lists the fingerprinted emails it matched to one job, with or without a change; the web app remembers them from the result file", async () => {
+  const R = await import("../mail-runner/runner-core.mjs");
+  const c = await pair();
+  const jobs = [{ card: c.a, company: "Glimmerwell Data", title: "Data Analyst", applied_on: day(-5), stage: "interview" }];
+  const a = R.validateAnswer({ emails: [{ email_id: "msg-zzzz-0009", email_subject: "Next steps", email_date: day(-1), what: "interview", cards: [c.a], job_words: "", summary: "A call.", due_on: null, quote: "UNIQUE-QUOTE", sure: true }] }, { jobs, today: day(0) });
+  assert.deepEqual([a.updates.length, a.seen.length], [0, 1], "nothing changes, but the email is listed");
+  assert.deepEqual(Object.keys(a.seen[0]).sort(), ["card", "email_date", "email_key", "to_stage"], "only the fingerprint, the job, the step and the day");
+  assert.match(a.seen[0].email_key, /^[0-9a-f]{32}$/);
+});

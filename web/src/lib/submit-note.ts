@@ -1,7 +1,7 @@
 // What `node oj.mjs track submit` tells the AI after it handed in progress: what really happened, in the words of the pages the user sees.
 // Plain text in, plain text out (no server imports), so a test can run it.
 
-export type SubmitResult = { auto: number; autoCards: number[]; proposed: number; recorded: number; skipped: { index: number; reason: string }[] };
+export type SubmitResult = { auto: number; autoCards: number[]; proposed: number; proposedPick?: number; proposedConfirm?: number; recorded: number; skipped: { index: number; reason: string }[] };
 export type Note = { zh: string; en: string };
 
 export function submitNote(r: SubmitResult): Note {
@@ -16,10 +16,20 @@ export function submitNote(r: SubmitResult): Note {
   const rec: Note | null = recorded
     ? { zh: `对话里记下 ${recorded} 条。`, en: `${recorded} thing${recorded > 1 ? "s" : ""} the user said in the chat ${recorded > 1 ? "were" : "was"} recorded.` }
     : null;
-  const wait: Note | null = n
-    ? { zh: `${n} 封邮件对不上具体岗位，没有改任何岗位：投递跟进页顶部会写“这 ${n} 封邮件要你选一下”，用户点岗位名，或点“都不是”才算数。`,
-        en: `${n} email${n > 1 ? "s" : ""} could not be matched to one job and nothing was changed for ${n > 1 ? "them" : "it"}: the top of the tracking page says "${n} email${n > 1 ? "s need" : " needs"} you to pick", and it counts only when the user clicks a job name or "None of these".` }
+  // Two kinds of question wait on the tracking page, under one heading ("这封邮件要你选一下" for one, "这 N 封邮件要你选一下" for several; N counts every waiting one):
+  // the email fits several jobs (the buttons are the job names and "都不是" / "None of these"), or it fits one job but changing it needs the user's word
+  // (a step back, the user's own later change, a different reading the second time: the buttons are "改成 X" / "不改", "Change to X" / "Keep it").
+  const pick = r.proposedPick ?? n, confirm = r.proposedConfirm ?? 0;
+  const title = (k: number): Note => ({ zh: k === 1 ? "“这封邮件要你选一下”" : `“这 ${k} 封邮件要你选一下”`, en: k === 1 ? "\"This email needs you to pick\"" : `"${k} emails need you to pick"` });
+  const waitPick: Note | null = pick
+    ? { zh: `${pick} 封邮件对不上具体岗位，没有改任何岗位：用户在投递跟进页顶部${title(n).zh}里点岗位名，或点“都不是”才算数。`,
+        en: `${pick} email${pick > 1 ? "s" : ""} could not be matched to one job and nothing was changed for ${pick > 1 ? "them" : "it"}: under the heading ${title(n).en} at the top of the tracking page, it counts only when the user clicks a job name or "None of these".` }
     : null;
+  const waitConfirm: Note | null = confirm
+    ? { zh: `${confirm} 封邮件对上了一个岗位，但要用户点头才改，没有改：用户在${title(n).zh}里点“改成…”，或点“不改”。`,
+        en: `${confirm} email${confirm > 1 ? "s" : ""} matched one job but ${confirm > 1 ? "need" : "needs"} the user's word first, so nothing was changed: under ${title(n).en} the user clicks "Change to …" or "Keep it".` }
+    : null;
+  const wait: Note | null = waitPick || waitConfirm ? { zh: [waitPick?.zh, waitConfirm?.zh].filter(Boolean).join(""), en: [waitPick?.en, waitConfirm?.en].filter(Boolean).join(" ") } : null;
   const skip: Note | null = nSkip && (did || rec || wait)
     ? { zh: `跳过 ${nSkip} 条（已是同样的状态，或已有同样的建议）。`, en: `${nSkip} ${nSkip > 1 ? "were" : "was"} skipped (already in that stage, or the same suggestion is already there).` }
     : null;

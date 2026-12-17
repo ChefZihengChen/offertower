@@ -194,8 +194,11 @@ export function trackWith({ q, one }: Db) {
       `select u.id::int, u.source, u.to_stage, u.summary, u.email_subject, u.email_date::text, u.due_on::text, u.created_at::text, u.card_id::int,
               u.candidates::int[] as cand, u.unsure, u.why, u.why_stage,
               case when u.why = 'reread_job' and u.email_key is not null then
-                (select p.card_id::int from card_updates p where p.user_id = u.user_id and p.email_key = u.email_key and p.id <> u.id and p.source = 'ai_email'
-                    and p.card_id is not null order by p.id desc limit 1) end as was_card
+                coalesce(
+                  (select p.card_id::int from card_updates p where p.user_id = u.user_id and p.email_key = u.email_key and p.id <> u.id and p.source = 'ai_email'
+                      and p.card_id is not null order by p.id desc limit 1),
+                  (select s.card_id::int from email_seen s where s.user_id = u.user_id and s.email_key = u.email_key
+                      and s.card_id is distinct from u.card_id and not (s.card_id = any(coalesce(u.candidates, '{}'))) order by s.at desc limit 1)) end as was_card
          from card_updates u where u.user_id = $1 and u.status = 'proposed' order by u.id`, [userId]);
     if (!rows.length) return [];
     const ids = [...new Set(rows.flatMap((r) => [...(r.card_id ? [r.card_id] : []), ...r.cand, ...(r.was_card ? [r.was_card] : [])]))];
@@ -596,6 +599,7 @@ export function trackWith({ q, one }: Db) {
 
     const skipped: { index: number; reason: "same_stage" | "duplicate" }[] = [];
     let proposed = 0, recorded = 0, auto = 0;
+    let proposedPick = 0;   // of `proposed`: the ones that name several jobs (the page: the job names and "none of these"); the rest name one job and ask "change it / keep it"
     const autoCards: number[] = [];   // jobs an email just changed by itself
     const applied: number[] = [];   // jobs the user's chat words just marked applied: the caller closes their tailor tasks
     for (const { i, v } of good) {
@@ -628,7 +632,7 @@ export function trackWith({ q, one }: Db) {
       // (a changed date is news), but a different step on a record that took effect or was turned down is a question for the user (not
       // swallowed, not made by itself). The same fingerprint on no job of the record, from an earlier check, is a question too.
       type Rec = { id: number; to_stage: Stage; email_date: string | null; email_subject: string | null; due_on: string | null; status: UpdateStatus; undone: boolean; card_id: number | null; candidates: number[]; run_id: string | null; email_key: string | null };
-      const rows = await q<Rec>(
+      const recRows = await q<Rec>(
         `select id::int, to_stage, email_date::text, email_subject, due_on::text, status, (undone_at is not null) as undone, card_id::int, candidates::int[] as candidates, run_id, email_key
            from card_updates where user_id = $1 and source = 'ai_email'
             and (((card_id = any($3::bigint[]) or candidates && $3::bigint[])
@@ -636,6 +640,12 @@ export function trackWith({ q, one }: Db) {
                  or ($4::text is not null and email_key = $4::text))
           order by id`,
         [userId, v.date, mine_, v.key]);
+      // What was read before without leaving a record (the job was in that step already, the entry was skipped): which job this fingerprint was matched to,
+      // as records of status "seen" (not shown anywhere). They take part in the same judgement as the records above.
+      const seenRows = v.key ? await q<{ card_id: number; to_stage: Stage; email_date: string | null; run_id: string | null }>(
+        "select card_id::int, to_stage, email_date::text, run_id from email_seen where user_id = $1 and email_key = $2", [userId, v.key]) : [];
+      const rows: Rec[] = [...recRows, ...seenRows.map((s) => ({ id: -1, to_stage: s.to_stage, email_date: s.email_date, email_subject: null, due_on: null, status: "seen" as unknown as UpdateStatus,
+        undone: false, card_id: s.card_id, candidates: [] as number[], run_id: s.run_id, email_key: v.key }))];
       const key = normSubject(v.subject);
       const revoked = (m: { status: UpdateStatus; undone: boolean }) => m.undone || m.status === "dismissed";
       const keyed = (m: Rec) => !!v.key && !!m.email_key;
@@ -675,6 +685,8 @@ export function trackWith({ q, one }: Db) {
         }
         skipped.push({ index: i, reason: "duplicate" }); continue;
       }
+      // read before, on this job, with no record (it changed nothing): the same letter again changes nothing now either
+      if (alike.some((m) => (m.status as string) === "seen" && !(runId && m.run_id === runId))) { skipped.push({ index: i, reason: "duplicate" }); continue; }
       // no record is "the same email" here. A later reading with another step of a record that took effect or was turned down, or the same
       // fingerprint on other jobs than the record's (from an earlier check): the user is asked, nothing is changed by itself.
       const lateRec = [...rows].reverse().find((m) => overlaps(m) && keyed(m) && m.email_key === v.key && diff(m) === 1 && m.to_stage !== v.to);
@@ -693,8 +705,23 @@ export function trackWith({ q, one }: Db) {
                values ($1, $2, $3, $4::timestamptz, $5, 'ai_email', 'proposed', $6, $7, $8::date, $9::date, $10::bigint[], $11, $12, $13, $14, $15)`,
         [v.card, userId, prev?.stage ?? null, prev?.stage_at ?? null, v.to, v.summary, v.subject, v.date, v.due, cands, !v.sure, runId, v.key, why, lateRec?.to_stage ?? null]);
       proposed++;
+      if (v.card === null) proposedPick++;
     }
-    return { ok: true as const, proposed, recorded, auto, autoCards, skipped, applied };
+    // every email that was read and matched to a job is remembered by its fingerprint, whatever came of it (a change, a question, nothing): see email_seen
+    // (a repeat of something already on record needs no second note: that record, or an earlier note, knows the fingerprint)
+    const seen = good.filter(({ i, v }) => v.source === "ai_email" && v.key && !skipped.some((s) => s.index === i && s.reason === "duplicate"));
+    if (seen.length) {
+      await q("delete from email_seen where at < now() - interval '60 days'");
+      for (const { v } of seen) for (const job of new Set([...(v.card !== null ? [v.card] : []), ...v.cands])) await noteSeen(userId, v.key as string, job, v.to, v.date, runId);
+    }
+    return { ok: true as const, proposed, proposedPick, proposedConfirm: proposed - proposedPick, recorded, auto, autoCards, skipped, applied };
+  }
+
+  /** Remember that the email with this fingerprint was matched to this job (and read as this step), also when it changed nothing. Only a job of the user's. */
+  async function noteSeen(userId: string, key: string, card: number, to: Stage, date: string | null, runId: string | null) {
+    if (!/^[0-9a-f]{32}$/.test(key) || !Number.isSafeInteger(card)) return;
+    await q(`insert into email_seen (user_id, email_key, card_id, to_stage, email_date, run_id)
+             select $1, $2, c.id, $4, $5::date, $6 from cards c where c.id = $3 and c.user_id = $1 on conflict do nothing`, [userId, key, card, to, date, runId]);
   }
 
   /** How many changes of one run of the daily email check can still be taken back (the job is still where the email put it). */
@@ -734,6 +761,6 @@ export function trackWith({ q, one }: Db) {
                   and coalesce(x.stage, 'applied') <> 'dropped' and coalesce(x.stage, 'applied') <> u.to_stage)))`, [userId, runId]))?.n ?? 0;
   }
 
-  return { appliedList, countsOf, proposals, navCount, history, setStage, undoableInRun, undoRun, toPickInRun, pickedInRun, markApplied, unapply, reapply, editCard, snooze, undoUpdate, undoLast, confirmUpdate, dismissUpdate,
+  return { appliedList, countsOf, proposals, navCount, history, setStage, noteSeen, undoableInRun, undoRun, toPickInRun, pickedInRun, markApplied, unapply, reapply, editCard, snooze, undoUpdate, undoLast, confirmUpdate, dismissUpdate,
     askToday, askClose, askAnswer, askNone, askUndoNo, askUndoYes, appliedForAi, appliedForMail, openedNotApplied, appliedToday, submit };
 }

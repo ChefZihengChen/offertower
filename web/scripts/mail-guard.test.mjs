@@ -800,6 +800,36 @@ test("round 14: when only the mail check is stopped, `enable` and `retry` refuse
   await resumeAll();
 });
 
+test("round 15: through the whole check: an email that changed nothing is remembered from the result file; next day the same email on another job is a question", async () => {
+  const { c, w } = await enabled();
+  await K.setStage(U, c.j1, "interview", {});
+  await K.setStage(U, c.j2, "assessment", {});
+  const mailFor = (card) => ({ email_id: "msg-r15-0001", email_subject: "Next steps", email_date: day(-1), what: "interview", cards: [card], job_words: "", summary: "A call.", due_on: null, quote: "UNIQUE-QUOTE-15", sure: true });
+  w.claude.set({ mode: "ok", answer: { emails: [mailFor(c.j1)] }, tokens: 1 });
+  await w.mail.retry({}); await w.idle();
+  assert.equal(w.status().updates, 0, "nothing new to change");
+  assert.deepEqual(w.inbox(), [], "the result file is taken in (it only carried what was seen)");
+  assert.equal((await db.one("select count(*)::int as n from email_seen")).n, 1);
+  assert.deepEqual((await db.one("select email_key ~ '^[0-9a-f]{32}$' as ok, card_id::int as card from email_seen")), { ok: true, card: c.j1 });
+  // the next day the same email is matched to the other job
+  w.claude.set({ mode: "ok", answer: { emails: [mailFor(c.j2)] }, tokens: 1 });
+  await w.mail.retry({}); await w.idle();
+  assert.equal(await stage(c.j2), "assessment", "not changed by itself");
+  const q = (await K.proposals(U, "UTC"))[0];
+  assert.deepEqual([q?.why, q?.why_job?.id], ["reread_job", c.j1]);
+});
+
+test("round 15: a check that did not look at the mailbox (no jobs to look for) is `ok` and says why: `why: no_jobs`; a normal one has no `why`", async () => {
+  const { w } = await enabled();
+  const from = await lastSeq();
+  w.claude.set({ mode: "ok", answer: answerFor(), tokens: 2 });
+  await w.mail.retry({}); await w.idle();
+  await pg.exec("delete from card_updates; delete from email_seen; delete from cards;");
+  await w.mail.retry({}); await w.idle();
+  const items = (await G.listRuns({ who: "mail" })).items.filter((i) => i.seq > from).sort((a, b) => a.seq - b.seq);
+  assert.deepEqual(items.map((i) => [i.result, i.why ?? null]), [["ok", null], ["ok", "no_jobs"]]);
+});
+
 test("round 13: the log says which model a check used, as a code in the note; the page's reason text does not carry it", async () => {
   const { w } = await enabled();
   const from = await lastSeq();

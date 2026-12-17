@@ -63,7 +63,7 @@ export function buildPrompt(a: { jobs: MailJob[]; queries: string[]; today: stri
 export function plainText(s: unknown, max: number): string;
 export function isDate(s: unknown): s is string;
 export function extractJson(text: unknown): Record<string, unknown> | null;
-export function validateAnswer(obj: unknown, a: { jobs: MailJob[]; today: string }): { ok: false } | { ok: true; read: number; updates: MailUpdate[]; dropped: number; incomplete: number };
+export function validateAnswer(obj: unknown, a: { jobs: MailJob[]; today: string }): { ok: false } | { ok: true; read: number; updates: MailUpdate[]; dropped: number; incomplete: number; seen: { card: number; to_stage: string; email_date: string; email_key: string }[] };
 export function classifyFailure(a: { timedOut?: boolean; violation?: boolean; texts?: unknown[] }): FailCode;
 export function noticeText(updates: MailUpdate[], jobs: MailJob[], lang: string): { title: string; body: string } | null;
 export function osascriptArgs(a: { title: string; body: string }): string[];

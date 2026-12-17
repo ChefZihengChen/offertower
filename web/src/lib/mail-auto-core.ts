@@ -396,8 +396,20 @@ export function mailWith(deps: MailDeps) {
 
   /** Take what the runner left in inbox/ into the database: one suggestion at a time, each checked by track.submit (a bad one
    *  is dropped, not the rest). The same email is never taken twice. Then jobs.json is brought up to date. */
-  type InboxBody = { updates?: unknown; runId?: unknown; at?: unknown; stop?: unknown; filteredAt?: unknown; rollback?: { lastSuccessAt?: unknown; reported?: unknown } };
+  type InboxBody = { updates?: unknown; seen?: unknown; runId?: unknown; at?: unknown; stop?: unknown; filteredAt?: unknown; rollback?: { lastSuccessAt?: unknown; reported?: unknown } };
   type Item = { card?: unknown; candidates?: unknown; to_stage?: unknown; source: string; summary?: unknown; email_subject?: unknown; email_date?: unknown; due_on?: unknown; sure: boolean; email_key?: unknown };
+  /** Which job each fingerprinted email of a result was matched to, also those that changed nothing (the runner lists them as `seen`): remembered, so that
+   *  the same email read again on another day and matched to another job (or step) is asked about. Called after the suggestions of the same result. */
+  async function recordSeen(userId: string, body: InboxBody, runId: string | null) {
+    for (const s of Array.isArray(body.seen) ? body.seen.slice(0, 300) : []) {
+      const x = (s && typeof s === "object" ? s : {}) as Record<string, unknown>;
+      if (typeof x.email_key !== "string" || !Number.isSafeInteger(x.card) || typeof x.to_stage !== "string") continue;
+      try {
+        await sub(() => deps.track.noteSeen(userId, x.email_key as string, x.card as number, x.to_stage as Parameters<Track["noteSeen"]>[3],
+          typeof x.email_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x.email_date) ? x.email_date : null, runId));
+      } catch { /* one entry that does not fit the table is left out */ }
+    }
+  }
   const itemOf = (u: unknown): Item => {
     const x = (u && typeof u === "object" ? u : {}) as Record<string, unknown>;
     return JSON.parse(JSON.stringify({ card: x.card, candidates: x.candidates, to_stage: x.to_stage, source: "ai_email", summary: x.summary, email_subject: x.email_subject, email_date: x.email_date, due_on: x.due_on, sure: x.sure === true, email_key: x.email_key }));
@@ -528,6 +540,7 @@ export function mailWith(deps: MailDeps) {
             const r = await deps.track.submit(userId, [item], clock, { runId, keys: true }).catch(() => null);
             if (r?.ok) { total.auto += r.auto; total.proposed += r.proposed; }
           }
+          await recordSeen(userId, body ?? {}, runId).catch(() => {});
           fs.rmSync(f, { force: true });
           took++;
           continue;
@@ -570,6 +583,8 @@ export function mailWith(deps: MailDeps) {
               if (r?.ok) { t.auto += r.auto; t.proposed += r.proposed; } else t.dropped++;
             } catch { t.dropped++; }
           }
+          // after the suggestions (so that they do not meet their own record): which job each fingerprinted email was matched to, also those that changed nothing
+          await recordSeen(userId, body, runId);
           return t;
         }, { watch: [{ table: "cards", where: "user_id = $1", params: [userId] }], user: userId, label: `mail_run:${runId}` });
         if (c.ok) {

@@ -264,7 +264,7 @@ test("one email's answer is checked part by part: what is missing is 'incomplete
   assert.equal(C.validateAnswer({ emails: [em(1, { what: "rejected" })] }, { jobs: dropped, today }).updates[0].card, 2, "the only job still open");
   // the whole answer unreadable: a failure, not an empty result
   for (const x of [null, "yes", { updates: [] }, { seen: [] }, { emails: "none" }, []]) assert.equal(C.validateAnswer(x, base).ok, false);
-  assert.deepEqual(C.validateAnswer({ emails: [] }, base), { ok: true, read: 0, updates: [], dropped: 0, incomplete: 0 });
+  assert.deepEqual(C.validateAnswer({ emails: [] }, base), { ok: true, read: 0, updates: [], dropped: 0, incomplete: 0, seen: [] });
 });
 
 test("which job: the program decides by the application number, then the full title; the AI's own pick does not count", () => {

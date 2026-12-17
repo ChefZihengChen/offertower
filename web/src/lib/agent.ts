@@ -445,7 +445,7 @@ export async function trackSubmit(userId: string, body: Record<string, unknown>)
   if (!r.ok) return needs("check_failed", { issues: r.problems, message: "Refused: nothing was kept. Fix the items listed (never invent a status) and submit again.", zh: "没有保存任何内容。按列出的问题改好再交。" });
   // a suggestion that names one job took effect at once (undoable on /track); one that cannot tell which job waits for the user: each is said as it is
   const auto = r.auto, autoCards = r.autoCards;
-  return ok({ proposed: r.proposed, recorded: r.recorded, auto, auto_cards: autoCards, skipped: r.skipped, see: "/track", note: submitNote(r) });
+  return ok({ proposed: r.proposed, proposed_pick: r.proposedPick, proposed_confirm: r.proposedConfirm, recorded: r.recorded, auto, auto_cards: autoCards, skipped: r.skipped, see: "/track", note: submitNote(r) });
 }
 
 // ---------------------------------------------------------------------------- doctor

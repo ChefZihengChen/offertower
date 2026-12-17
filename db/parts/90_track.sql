@@ -61,3 +61,19 @@ alter table public.card_updates add column if not exists why text check (why is 
 alter table public.card_updates add column if not exists why_stage text check (why_stage is null or why_stage in ('applied', 'assessment', 'interview', 'offer', 'rejected', 'dropped'));
 create index if not exists card_updates_card on public.card_updates(card_id, id);
 create index if not exists card_updates_user_status on public.card_updates(user_id, status);
+
+-- email_seen: which job an email (by its fingerprint) was matched to when it was read, also when that changed nothing (the job was in that step
+-- already, the entry was skipped as a repeat). So the same email read again on another day and matched to ANOTHER job (or read as another step) is
+-- asked about and not applied by itself. Only the fingerprint (32 hex characters, never the email's id), the job, the step and the email's day; no
+-- subject, no text. Goes with the job (cascade); rows older than 60 days are removed when new ones are written. Safe to run again.
+create table if not exists public.email_seen (
+  user_id    uuid not null references auth.users(id) on delete cascade,
+  email_key  text not null check (email_key ~ '^[0-9a-f]{32}$'),
+  card_id    bigint not null references public.cards(id) on delete cascade,
+  to_stage   text not null check (to_stage in ('applied', 'assessment', 'interview', 'offer', 'rejected', 'dropped')),
+  email_date date,
+  run_id     text check (run_id is null or length(run_id) <= 60),
+  at         timestamptz not null default now(),
+  primary key (user_id, email_key, card_id, to_stage)
+);
+create index if not exists email_seen_at on public.email_seen(at);

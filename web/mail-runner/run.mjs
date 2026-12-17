@@ -421,13 +421,14 @@ async function main() {
     if (stopIfRequested()) return;   // before the inbox file is written
     const filteredAt = Date.now();
     const f = C.filterReported(answer.updates, prev.reported, filteredAt, { openedAt: typeof jobsFile.openedAt === "number" ? jobsFile.openedAt : 0, jobs });
-    if (f.fresh.length) {
+    // (also when nothing is new, if some email with a fingerprint was matched to a job: the web app remembers which job, for when it comes back)
+    if (f.fresh.length || answer.seen?.length) {
       fs.mkdirSync(at("inbox"), { recursive: true, mode: 0o700 });
       run.inboxFile = path.join(DIR, "inbox", `${runId}.json`);
       // stop: the stop numbers this run began under (the web app throws the file away when they are not the same any more);
       // rollback: what status.json said before this run, to put back when the file is thrown away (the emails are then read again later)
       writeJson(run.inboxFile, { version: 1, runId, at: startedAt, tool, stop: run.stamp, filteredAt,
-        rollback: { lastSuccessAt: typeof prev.lastSuccessAt === "number" ? prev.lastSuccessAt : null, reported: Array.isArray(prev.reported) ? prev.reported : [] }, updates: f.fresh });
+        rollback: { lastSuccessAt: typeof prev.lastSuccessAt === "number" ? prev.lastSuccessAt : null, reported: Array.isArray(prev.reported) ? prev.reported : [] }, updates: f.fresh, seen: answer.seen ?? [] });
     }
     if (stopIfRequested()) return;   // pressed while the file was written: it is taken away again
     end({ ok: true, read: answer.read, updates: f.fresh.length, dropped: answer.dropped + answer.incomplete, repeated: f.repeated, reported: f.reported });
