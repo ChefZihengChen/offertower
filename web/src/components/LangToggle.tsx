@@ -3,6 +3,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { errorText, send } from "@/lib/labels";
 import { useLocale } from "./LocaleProvider";
+import { focusRing } from "./ui";
 
 export function LangToggle() {
   const locale = useLocale();
@@ -21,8 +22,8 @@ export function LangToggle() {
   }
   return (
     <span className="relative">
-      <button onClick={flip} disabled={busy} aria-label={locale === "en" ? "切换到中文" : "Switch to English"}
-        className="rounded border border-slate-300 px-2 py-0.5 text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-50">
+      <button onClick={flip} disabled={busy} aria-busy={busy} aria-label={locale === "en" ? "切换到中文" : "Switch to English"}
+        className={`inline-flex min-h-10 min-w-12 items-center justify-center rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50 md:min-h-8 ${focusRing}`}>
         {locale === "en" ? "中文" : "EN"}
       </button>
       {err && (

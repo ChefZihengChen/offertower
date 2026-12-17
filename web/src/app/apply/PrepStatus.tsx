@@ -53,7 +53,8 @@ export function PrepStatus({ id, prep: prep0, error = null, locale, ai = "waitin
   if (sample) return <span data-sample-prep className="text-xs text-slate-500">{t("样例岗位，只用来熟悉操作，不会生成简历", "Sample job, only for practice: no resume is made")}</span>;
   const more = note ? <span className="text-xs text-rose-700" role="status">{note}</span> : null;
   if (prep === "ready") {
-    if (ai === "applied") return <span data-ai="applied" className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">{t("已申请", "Applied")}</span>;
+    // the job's own page already says "Now: Applied" next to its title, and the to-apply list does not show applied jobs
+    if (ai === "applied") return null;
     if (ai === "review") return (
       <>
         <span data-ai="review" className="rounded bg-emerald-50 px-1.5 py-0.5 text-xs text-emerald-800">● {t("AI 写好了，等你看", "Ready for you to review")}</span>
@@ -65,8 +66,8 @@ export function PrepStatus({ id, prep: prep0, error = null, locale, ai = "waitin
       : t("○ 等你的 AI", "○ Waiting for your AI");
     return (
       <>
-        <span data-ai={ai} className={`rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-700 ${ai === "working" && !stalled ? "animate-pulse" : ""}`}>{label}</span>
-        {ai === "waiting" && <span className="text-xs text-slate-500">{t("（现在是你的事实原话版）", "(your facts as written for now)")}</span>}
+        <span data-ai={ai} className={`rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-700 ${ai === "working" && !stalled ? "animate-pulse motion-reduce:animate-none" : ""}`}>{label}</span>
+        {ai === "waiting" && <span className="text-xs text-slate-500">{t("（现在是还没定制的版本）", "(not tailored yet)")}</span>}
         {stalled && <span data-stalled className="text-xs text-amber-700">{t("AI 好像停下了。回到 AI 那里再发一次「把要投的都改好」", "Your AI seems to have stopped. Send \"tailor all my jobs\" to it again")}</span>}
       </>
     );
@@ -74,6 +75,6 @@ export function PrepStatus({ id, prep: prep0, error = null, locale, ai = "waitin
   // a closed job cannot be prepared again: no retry
   if (prep === "failed" && isClosed(error)) return <span className="rounded bg-slate-200 px-1.5 py-0.5 text-xs text-slate-600">{t("岗位已下架，没有生成材料", "Job closed: nothing prepared")}</span>;
   if (prep === "failed") return <><button onClick={retry} className="rounded bg-rose-50 px-1.5 py-0.5 text-xs text-rose-800 underline">{t("生成失败，重试", "Failed, retry")}</button>{more}</>;
-  if (prep === "running") return <span className="animate-pulse rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">{t("正在准备简历…", "Preparing…")}</span>;
+  if (prep === "running") return <span className="animate-pulse motion-reduce:animate-none rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">{t("正在准备简历…", "Preparing…")}</span>;
   return <><button onClick={retry} className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600 underline">{t("生成材料", "Prepare")}</button>{more}</>;
 }

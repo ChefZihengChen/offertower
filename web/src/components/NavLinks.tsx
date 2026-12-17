@@ -1,0 +1,59 @@
+"use client";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { focusRing } from "./ui";
+
+/** title: what the small number means; shown on hover and read out to a screen reader.
+ *  also: other address beginnings that belong to this item (a job's own page, /jobs/…, is part of Search). */
+export type NavItem = { href: string; label: string; n?: number; title?: string; also?: string[] };
+
+// The site's navigation (设计规范 2.3): one row from 768px; below that a second row whose links wrap instead of
+// scrolling sideways. The page you are on is marked for the eye (bold, a blue bar) and for a screen reader (aria-current).
+// From 768 to 1023px the links are a little closer together, so that eight English ones (with "Test") still fit on one line.
+function useHere() {
+  const path = usePathname() ?? "";
+  return (item: NavItem) => [item.href, ...(item.also ?? [])].some((h) => path === h || path.startsWith(`${h}/`));
+}
+function Count({ item }: { item: NavItem }) {
+  if (!item.n) return null;
+  return (
+    <>
+      <span data-nav-count title={item.title} aria-hidden className="ml-1 rounded-full bg-amber-700 px-1.5 text-xs font-medium text-white">{item.n}</span>
+      {item.title && <span className="sr-only">{` ${item.title}`}</span>}
+    </>
+  );
+}
+
+export function NavLinks({ items, label }: { items: NavItem[]; label: string }) {
+  const here = useHere();
+  return (
+    <nav aria-label={label} className="hidden items-center gap-0.5 text-sm md:flex lg:gap-1">
+      {items.map((n) => {
+        const on = here(n);
+        return (
+          <Link key={n.href} href={n.href} aria-current={on ? "page" : undefined}
+            className={`inline-flex items-center rounded-sm border-b-2 px-1.5 py-1.5 lg:px-2 ${focusRing} ${on ? "border-blue-700 font-semibold text-slate-900" : "border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900"}`}>
+            {n.label}<Count item={n} />
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+export function NavLinksNarrow({ items, label }: { items: NavItem[]; label: string }) {
+  const here = useHere();
+  return (
+    <nav aria-label={label} className="flex flex-wrap gap-x-1 border-t border-slate-100 px-2 py-1 text-sm md:hidden">
+      {items.map((n) => {
+        const on = here(n);
+        return (
+          <Link key={n.href} href={n.href} aria-current={on ? "page" : undefined}
+            className={`inline-flex min-h-10 items-center rounded-md px-2.5 ${focusRing} ${on ? "bg-slate-100 font-semibold text-slate-900 underline decoration-blue-700 decoration-2 underline-offset-4" : "text-slate-700 hover:bg-slate-50"}`}>
+            {n.label}<Count item={n} />
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
