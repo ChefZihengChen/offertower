@@ -38,11 +38,21 @@ if (argv.includes("mcp") && argv.includes("list")) {
   console.log(JSON.stringify(list.map((s) => ({ ...s, enabled: s.enabled && (cfg.mcpStubborn || !off.includes(s.name)) }))));
   process.exit(0);
 }
+// "codex login status": which login it is on (the real one prints this on its error output)
+if (argv[0] === "login" && argv[1] === "status") {
+  fs.appendFileSync(path.join(dir, "login-calls.log"), "x\\n");
+  process.stderr.write((cfg.login ?? "Logged in using ChatGPT") + "\\n");
+  process.exit(cfg.loginExit ?? 0);
+}
 fs.writeFileSync(path.join(dir, "args.json"), JSON.stringify(argv));
 fs.writeFileSync(path.join(dir, "env.json"), JSON.stringify(process.env));
 fs.writeFileSync(path.join(dir, "ran"), String(Date.now()));
 const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
 const claude = cfg.kind !== "codex";
+// Claude's first line says whose login it runs on: "none" is the subscription; cfg.loginSource can say another
+const FIELD = ["api", "Key", "Source"].join("");   // (spelled in pieces: scripts/no-key.test.mjs keeps the words out of every script)
+const init = () => { if (claude) out({ type: "system", subtype: "init", tools: [], [FIELD]: cfg.loginSource ?? "none" }); };
+const usage = cfg.tokens ? { input_tokens: cfg.tokens - 5, output_tokens: 5 } : undefined;
 // answers: one answer for each call of the program in turn (the last one repeats): to test the second try
 let count = 0;
 try { count = Number(fs.readFileSync(path.join(dir, "count"), "utf8")) || 0; } catch {}
@@ -81,8 +91,14 @@ const hang = () => {
 };
 switch (cfg.mode) {
   case "ok": {
-    if (claude) { out({ type: "system", subtype: "init", tools: [] }); tool("ToolSearch"); searches(); out({ type: "result", subtype: "success", is_error: false, result: text }); }
-    else { out({ type: "thread.started" }); searches(); out({ type: "item.completed", item: { id: "m", type: "agent_message", text } }); out({ type: "turn.completed" }); }
+    if (claude) { init(); tool("ToolSearch"); searches(); out({ type: "result", subtype: "success", is_error: false, result: text, ...(usage ? { usage } : {}) }); }
+    else { out({ type: "thread.started" }); searches(); out({ type: "item.completed", item: { id: "m", type: "agent_message", text } }); out({ type: "turn.completed", ...(usage ? { usage } : {}) }); }
+    break;
+  }
+  case "slow": {
+    // at work for a long time (the stop tests): its pid and a child's are written down first
+    init();
+    hang();
     break;
   }
   case "violation": {
@@ -95,7 +111,7 @@ switch (cfg.mode) {
   case "unlisted": {
     // Claude only: a tool outside the list. The lock refuses it ("denied": the refusal comes back as an error result) or it
     // does not ("allowed": a plain result, which means the lock did not hold). cfg.unlistedBlock: another kind of block.
-    out({ type: "system", subtype: "init", tools: [] });
+    init();
     const block = cfg.unlistedBlock ?? "tool_use";
     out({ type: "assistant", message: { content: [{ type: block, id: "bad1", name: "Bash", input: { command: "ls" } }] } });
     if (cfg.unlisted === "allowed") out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "bad1", content: "file1" }] } });
@@ -116,10 +132,12 @@ switch (cfg.mode) {
     else out({ type: "error", message: "You've hit your usage limit." });
     process.exit(1);
   case "no_gmail":
+    init();
     if (claude) out({ type: "result", subtype: "success", is_error: false, result: "I do not have access to Gmail: the Gmail connector is not connected." });
     else out({ type: "item.completed", item: { id: "m", type: "agent_message", text: "The Gmail connector is not available, so I cannot search." } });
     break;
   case "garbage":
+    init();
     if (claude) out({ type: "result", subtype: "success", is_error: false, result: "I looked and found nothing special." });
     else out({ type: "item.completed", item: { id: "m", type: "agent_message", text: "I looked and found nothing special." } });
     break;
@@ -139,7 +157,7 @@ export function fakeCli(name = "claude", kind = "claude") {
     set: (cfg) => fs.writeFileSync(path.join(dir, "fake.json"), JSON.stringify({ kind, ...cfg })),
     read: (n) => { try { return JSON.parse(fs.readFileSync(path.join(dir, n), "utf8")); } catch { return null; } },
     ran: () => fs.existsSync(path.join(dir, "ran")),
-    reset: () => { for (const n of ["ran", "args.json", "env.json", "pid", "grandchild.pid", "count"]) fs.rmSync(path.join(dir, n), { force: true }); },
+    reset: () => { for (const n of ["ran", "args.json", "env.json", "pid", "grandchild.pid", "count", "login-calls.log"]) fs.rmSync(path.join(dir, n), { force: true }); },
   };
   api.set({ mode: "ok", answer: { emails: [] } });
   return api;

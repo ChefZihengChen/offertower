@@ -7,7 +7,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 
 export const STAGES_FROM_EMAIL = ["assessment", "interview", "offer", "rejected"];
-export const FAIL_CODES = ["signed_out", "no_gmail", "lock", "quota", "timeout", "other"];
+// api_login: the AI tool is signed in with an API key (billed by use), which cannot reach Gmail and which this check never uses: nothing is read
+export const FAIL_CODES = ["signed_out", "no_gmail", "lock", "quota", "timeout", "api_login", "other"];
 export const FIRST_RUN_DAYS = 30;
 export const PAUSE_AFTER_DAYS = 30;
 export const TIMEOUT_MS = 10 * 60 * 1000;
@@ -187,6 +188,20 @@ function claudeBlock(c, out) {
   else if (name === "mcp__claude_ai_Gmail__search_threads") (out.calls ??= []).push({ id: String(c.id ?? ""), query: normQuery(queryOf(c.input)) });
 }
 
+/** The token count a tool reports for a run (input, output and cache), as one whole number; undefined when it reports none. */
+function sumTokens(u) {
+  const n = ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "cached_input_tokens"].reduce((s, k) => s + (Number.isSafeInteger(u[k]) && u[k] > 0 ? u[k] : 0), 0);
+  return n > 0 ? n : undefined;
+}
+
+/** `codex login status`: "subscription" (signed in with a ChatGPT account), "api" (an API key) or "unknown" (not signed in, or not readable). */
+export function codexLoginKind(text) {
+  const t = String(text ?? "");
+  if (/logged in using chatgpt/i.test(t)) return "subscription";
+  if (/api key/i.test(t)) return "api";
+  return "unknown";
+}
+
 /** One line of what the tool prints. Returns { violation, tool } when it runs something outside the list at once, { unlisted:
  *  [{id, tool}] } for a Claude tool outside the list that the lock refuses (its result must be a refusal), { text } for the
  *  final answer, { error } for a failure it reports, { calls: [{id, query}] } for the Gmail searches it starts and
@@ -197,6 +212,9 @@ export function readEvent(tool, line) {
   if (!ev || typeof ev !== "object") return {};
   const out = {};
   if (tool === "claude") {
+    // the first line names where the login comes from: "none" is the subscription, anything else is billed by use ("" = not said)
+    if (ev.type === "system" && ev.subtype === "init") out.apiKeySource = typeof ev.apiKeySource === "string" ? ev.apiKeySource : "";
+    else if (ev.type === "result" && ev.usage && typeof ev.usage === "object") out.tokens = sumTokens(ev.usage);
     if (ev.type === "assistant" && Array.isArray(ev.message?.content)) for (const c of ev.message.content) claudeBlock(c, out);
     if (ev.type === "stream_event" && ev.event?.type === "content_block_start") claudeBlock(ev.event.content_block, out);
     if (ev.type === "result") {
@@ -235,6 +253,7 @@ export function readEvent(tool, line) {
       } else if (!CODEX_HARMLESS.has(t)) { out.violation = true; out.tool = t.slice(0, 60); }
       if (completed && t === "agent_message" && typeof item.text === "string") out.text = item.text;
     }
+    if (ev.type === "turn.completed" && ev.usage && typeof ev.usage === "object") out.tokens = sumTokens(ev.usage);
     if (ev.type === "error" || ev.type === "turn.failed") out.error = typeof ev.message === "string" ? ev.message : JSON.stringify(ev.error ?? ev.message ?? "error");
   }
   return out;

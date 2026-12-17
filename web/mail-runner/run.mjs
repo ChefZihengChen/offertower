@@ -14,6 +14,9 @@ import * as C from "./runner-core.mjs";
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const at = (n) => path.join(DIR, n);
 const DAY = 86400000;
+// The stop marker's reader, copied here next to this file by the web app (lib/guard/stopfile.mjs). Not there: nothing can be checked, so
+// nothing is read (the run ends as stopped).
+const SF = await import("./stopfile.mjs").catch(() => null);
 
 const log = (s) => console.log(`[mail ${new Date().toISOString()}] ${s}`);
 
@@ -70,18 +73,20 @@ const killGroup = (child) => {
   try { process.kill(-child.pid, "SIGKILL"); } catch { try { child.kill("SIGKILL"); } catch { /* gone */ } }
 };
 
-/** Run a program and keep its whole output (only for `codex mcp list`, which reads no email). */
-function runCapture(bin, args, env, timeoutMs) {
+/** Run a program and keep its whole output (only for `codex mcp list` and `codex login status`, which read no email).
+ *  `withErr`: the program's error output is kept in `stdout` too (`codex login status` writes there). */
+function runCapture(bin, args, env, timeoutMs, withErr = false) {
   return new Promise((resolve) => {
     const r = { code: null, stdout: "", timedOut: false };
     let done = false;
     let child;
     const finish = () => { if (!done) { done = true; clearTimeout(timer); resolve(r); } };
     try {
-      child = spawn(bin, args, { stdio: ["ignore", "pipe", "ignore"], env, cwd: at("work"), detached: true });
+      child = spawn(bin, args, { stdio: ["ignore", "pipe", withErr ? "pipe" : "ignore"], env, cwd: at("work"), detached: true });
     } catch { return resolve(r); }
     current = child;
     const timer = setTimeout(() => { r.timedOut = true; killGroup(child); setTimeout(finish, 2000).unref(); }, timeoutMs);
+    if (withErr) child.stderr.on("data", (d) => { if (r.stdout.length < 1_000_000) r.stdout += d.toString("utf8"); });
     child.stdout.on("data", (d) => { if (r.stdout.length < 1_000_000) r.stdout += d.toString("utf8"); });
     child.on("error", () => finish());
     child.on("close", (code) => { r.code = code; finish(); });
@@ -107,10 +112,11 @@ async function codexMcpOff(bin, env) {
  *  were started and whether they ended well. Never a result. */
 function runTool({ bin, args, env, tool, timeoutMs }) {
   return new Promise((resolve) => {
-    const r = { exitCode: null, timedOut: false, violation: false, violationTool: "", text: "", errors: [], toolErrors: [], stderr: "", calls: [], dones: [] };
+    const r = { exitCode: null, timedOut: false, violation: false, violationTool: "", text: "", errors: [], toolErrors: [], stderr: "", calls: [], dones: [], stopped: false, apiLogin: false, tokens: 0 };
     let done = false;
     let child;
-    const finish = () => { if (!done) { done = true; clearTimeout(timer); resolve(r); } };
+    let poll = null;
+    const finish = () => { if (!done) { done = true; clearTimeout(timer); if (poll) clearInterval(poll); resolve(r); } };
     const work = at("work");
     fs.mkdirSync(work, { recursive: true, mode: 0o700 });
     try {
@@ -122,7 +128,17 @@ function runTool({ bin, args, env, tool, timeoutMs }) {
     current = child;
     noteChild(child.pid);
     const timer = setTimeout(() => { r.timedOut = true; killGroup(child); setTimeout(finish, 3000).unref(); }, timeoutMs);
+    // the stop marker (and "skip this run") is looked at about every second: the tool and what it started are ended within a few seconds
+    poll = setInterval(() => {
+      if (r.violation || r.stopped || r.apiLogin || !stopRequested()) return;
+      r.stopped = true;
+      killGroup(child);
+      setTimeout(finish, 1500).unref();
+    }, 1000);
     let buf = "";
+    let sawInit = false;
+    // the login must be the subscription: Claude names it on its first line (apiKeySource "none"); any other word, or output before that line, ends the run
+    const notSubscription = () => { r.apiLogin = true; killGroup(child); setTimeout(finish, 1500).unref(); };
     // Claude: a tool outside the list is refused by the lock and the refusal comes back as a result. The refusal is not a failure; a result
     // that is not a refusal (or none at all) means the lock did not hold: killed, "lock".
     const unlisted = new Map();
@@ -133,7 +149,7 @@ function runTool({ bin, args, env, tool, timeoutMs }) {
       setTimeout(finish, 3000).unref();
     };
     child.stdout.on("data", (d) => {
-      if (r.violation) return;
+      if (r.violation || r.apiLogin || r.stopped) return;
       buf += d.toString("utf8");
       let i;
       while ((i = buf.indexOf("\n")) >= 0) {
@@ -141,6 +157,12 @@ function runTool({ bin, args, env, tool, timeoutMs }) {
         buf = buf.slice(i + 1);
         if (!line.trim()) continue;
         const ev = C.readEvent(tool, line);
+        if (tool === "claude") {
+          if (ev.apiKeySource !== undefined) { sawInit = true; r.billing = ev.apiKeySource === "none" ? "subscription" : "api"; if (ev.apiKeySource !== "none") return notSubscription(); }
+          // the tool at work before the line that says whose login this is (an error message, e.g. signed out, is not work)
+          else if (!sawInit && !ev.error && (ev.calls || ev.dones || ev.unlisted || typeof ev.text === "string")) return notSubscription();
+        }
+        if (typeof ev.tokens === "number") r.tokens += ev.tokens;
         if (ev.violation) return violate(ev.tool);
         for (const u of ev.unlisted ?? []) {
           if (!u.id || unlisted.size >= 50) return violate(u.tool);
@@ -185,7 +207,53 @@ function notify(config, text) {
 // ---------------------------------------------------------------------------------------------------- the run
 
 // what "stop" needs to put right: this run's status, the inbox file it wrote, the status it had before
-const run = { status: null, prev: null, inboxFile: null, stopping: false, finished: false };
+const run = { status: null, prev: null, inboxFile: null, stopping: false, finished: false, startedAt: 0, tokens: 0, billing: null, stamp: null };
+const CONFIG = readJson(at("config.json")) ?? {};
+
+// ---------------------------------------------------------------------------------------------------- the stop marker
+
+/** The stop marker as this run sees it: the copy in this folder and the one in the web app's data folder (config.dataDir), either one saying
+ *  stop is a stop. A copy that is there and cannot be read is a stop. Not able to read at all (no stopfile.mjs): a stop. */
+function stopState() {
+  if (!SF) return { stopped: true, epoch: 0, items: [] };
+  const parts = [SF.readStop(DIR)];
+  if (typeof CONFIG.dataDir === "string" && CONFIG.dataDir) parts.push(SF.readStop(CONFIG.dataDir));
+  const items = new Map();
+  for (const p of parts) for (const i of p.items ?? []) {
+    const k = `${i.kind}|${i.card}`, o = items.get(k);
+    items.set(k, !o ? { ...i } : { ...o, stopped: o.stopped || i.stopped, epoch: Math.max(o.epoch, i.epoch), resumedAt: o.resumedAt > i.resumedAt ? o.resumedAt : i.resumedAt });
+  }
+  return { stopped: parts.some((p) => p.stopped), epoch: Math.max(0, ...parts.map((p) => p.epoch)), items: [...items.values()] };
+}
+let stopSeen = false;
+/** Is this run stopped: the whole stop, the stop of the mail kind, or "skip this run" pressed since it began? Once seen it stays so for this run
+ *  (a marker rewritten or removed meanwhile does not undo it). */
+function stopNow() {
+  if (stopSeen) return true;
+  const st = stopState();
+  const skipped = !!SF && (SF.skipSince(DIR, run.startedAt) || (typeof CONFIG.dataDir === "string" && !!CONFIG.dataDir && SF.skipSince(CONFIG.dataDir, run.startedAt)));
+  if (!SF || skipped || SF.scopeCheck(st, "mail", null).stopped) stopSeen = true;
+  return stopSeen;
+}
+/** The numbers of the stops this run began under (the whole stop's, and the mail kind's): written into the inbox file, and the web app throws the
+ *  file away when they are not the same any more when it comes to take it in. */
+function stopStamp() {
+  const st = stopState();
+  return { epoch: st.epoch, sig: SF ? SF.scopeCheck(st, "mail", null).sig : "" };
+}
+
+// ---------------------------------------------------------------------------------------------------- the run manifest
+
+/** runs.jsonl: one line when a run begins and one when it ends, only ever added to: when, which tool, how it ended, the token count, which kind of
+ *  billing. No company, no job, no email. The web app puts each run into the AI log when it is open (it cannot when this runs by itself). */
+function manifest(obj) {
+  try { fs.appendFileSync(at("runs.jsonl"), JSON.stringify({ v: 1, ...obj }) + "\n", { mode: 0o600 }); } catch { /* the folder is gone */ }
+}
+function manifestEnd(status) {
+  const result = status.stopped ? "stopped" : status.ok ? (status.paused ? "paused" : status.noJobs ? "no_jobs" : "ok") : "failed";
+  manifest({ e: "end", id: status.runId, at: status.finishedAt, result, reason: status.reason ?? null, tool: status.tool, trigger: status.trigger,
+    tokens: run.tokens > 0 ? run.tokens : null, billing: run.billing });
+}
 
 /** Stopped by the user (SIGTERM): the tool and what it started are killed, nothing of this run is kept, the status says "stopped"
  *  (not a failure) and the last good time is untouched. */
@@ -201,17 +269,19 @@ function stop() {
     Object.assign(run.status, { ok: false, stopped: true, reason: null, paused: false, noJobs: false, read: 0, updates: 0, dropped: 0, repeated: 0,
       finishedAt: Date.now(), lastSuccessAt: typeof prev.lastSuccessAt === "number" ? prev.lastSuccessAt : null, reported: Array.isArray(prev.reported) ? prev.reported : [] });
     try { writeJson(at("status.json"), run.status); } catch { /* the folder is gone */ }
+    manifestEnd(run.status);
     log("stopped by the user");
   }
   dropLock();
   process.exit(0);
 }
 
-/** Has this run been told to stop? Checked before anything is read and before the inbox file is written. For now it only looks at
- *  this run's own stop signal (SIGTERM); a stop mark file is for a later change to add here. When it says yes, the run ends as "stopped". */
+/** Has this run been told to stop? This run's own stop signal (SIGTERM), the stop marker (the whole stop, or the mail kind's), or "skip this run".
+ *  Checked before it starts, about every second while the AI tool runs, before a second try and before the inbox file is written.
+ *  When it says yes, the run ends as "stopped". */
 function stopRequested() {
   if (run.stopping) return true;
-  return false;
+  return stopNow();
 }
 /** The two checks: when a stop was asked, end the same way as a SIGTERM does (status "stopped", nothing kept, not a failure). */
 function stopIfRequested() {
@@ -237,14 +307,19 @@ async function main() {
     reported: Array.isArray(prev.reported) ? prev.reported : [] };
   run.status = status;
   run.prev = prev;
+  run.startedAt = startedAt;
+  manifest({ e: "begin", id: runId, at: startedAt, tool: status.tool, trigger });
   const end = (patch) => {
     Object.assign(status, patch, { finishedAt: Date.now() });
     if (status.ok && !status.paused) status.lastSuccessAt = status.finishedAt;
     writeJson(at("status.json"), status);
+    manifestEnd(status);
     log(`${status.ok ? "ok" : `failed (${status.reason})`}${status.paused ? " paused" : ""} read=${status.read} updates=${status.updates} dropped=${status.dropped}`);
   };
   const fail = (reason) => end({ ok: false, reason });
   try {
+    if (stopIfRequested()) return;   // stopped (or skipped) before it started: nothing is read, not even the job list
+    run.stamp = stopStamp();
     const jobsFile = readJson(at("jobs.json"));
     if (!jobsFile || !Array.isArray(jobsFile.jobs)) return fail("other");
     const jobs = jobsFile.jobs.filter((j) => j && Number.isSafeInteger(j.card) && typeof j.company === "string");
@@ -267,6 +342,13 @@ async function main() {
     // Codex: the user's other MCP servers are switched off first; when that cannot be done and checked, nothing is read
     let mcpOff = [];
     if (tool === "codex") {
+      // the login must be the subscription (a ChatGPT account); an API key cannot reach Gmail and is never used here
+      const login = await runCapture(bin, ["login", "status"], env, 15000, true);
+      const kind = C.codexLoginKind(login.stdout);
+      if (kind === "api") return fail("api_login");
+      if (kind !== "subscription") return fail(login.code === 0 && !login.timedOut ? "api_login" : "signed_out");
+      run.billing = "subscription";
+      if (stopIfRequested()) return;
       mcpOff = await codexMcpOff(bin, env);
       if (!mcpOff) return fail("lock");
     }
@@ -294,14 +376,23 @@ async function main() {
     const t0 = Date.now();
     status.aiRuns = 1;   // 1 or 2: the second is the retry; shown so a slow run can be understood
     let r = await runTool({ bin, args, env, tool, timeoutMs });
+    run.tokens += r.tokens;
+    if (r.billing) run.billing = r.billing;
+    if (r.stopped && stopIfRequested()) return;
+    if (r.apiLogin) { log("the AI tool is not on the subscription: ended"); run.billing = "api"; return fail("api_login"); }
     if (r.violation) { log(`a call outside the list was stopped: ${r.violationTool}`); return fail("lock"); }
     if (r.timedOut) return fail("timeout");
     let best = judge(r);
     const left = timeoutMs - (Date.now() - t0);
-    if (best.retry && left > Math.min(30000, timeoutMs / 4) && !stopRequested()) {
+    if (best.retry && left > Math.min(30000, timeoutMs / 4)) {
+      if (stopIfRequested()) return;   // before a second try
       log("the answer was not complete: asking once more");
       status.aiRuns = 2;
       r = await runTool({ bin, args, env, tool, timeoutMs: left });
+      run.tokens += r.tokens;
+      if (r.billing) run.billing = r.billing;
+      if (r.stopped && stopIfRequested()) return;
+      if (r.apiLogin) { log("the AI tool is not on the subscription: ended"); run.billing = "api"; return fail("api_login"); }
       if (r.violation) { log(`a call outside the list was stopped: ${r.violationTool}`); return fail("lock"); }
       if (r.timedOut) { if (!best.answer) return fail("timeout"); }
       else {
@@ -313,12 +404,17 @@ async function main() {
     const answer = best.answer;
     // what an earlier run reported is not written or announced again
     if (stopIfRequested()) return;   // before the inbox file is written
-    const f = C.filterReported(answer.updates, prev.reported, Date.now(), { openedAt: typeof jobsFile.openedAt === "number" ? jobsFile.openedAt : 0, jobs });
+    const filteredAt = Date.now();
+    const f = C.filterReported(answer.updates, prev.reported, filteredAt, { openedAt: typeof jobsFile.openedAt === "number" ? jobsFile.openedAt : 0, jobs });
     if (f.fresh.length) {
       fs.mkdirSync(at("inbox"), { recursive: true, mode: 0o700 });
       run.inboxFile = path.join(DIR, "inbox", `${runId}.json`);
-      writeJson(run.inboxFile, { version: 1, runId, at: startedAt, tool, updates: f.fresh });
+      // stop: the stop numbers this run began under (the web app throws the file away when they are not the same any more);
+      // rollback: what status.json said before this run, to put back when the file is thrown away (the emails are then read again later)
+      writeJson(run.inboxFile, { version: 1, runId, at: startedAt, tool, stop: run.stamp, filteredAt,
+        rollback: { lastSuccessAt: typeof prev.lastSuccessAt === "number" ? prev.lastSuccessAt : null, reported: Array.isArray(prev.reported) ? prev.reported : [] }, updates: f.fresh });
     }
+    if (stopIfRequested()) return;   // pressed while the file was written: it is taken away again
     end({ ok: true, read: answer.read, updates: f.fresh.length, dropped: answer.dropped + answer.incomplete, repeated: f.repeated, reported: f.reported });
     // the run is over: the lock goes before the notice (a "stop" now finds nothing to stop), the notice is only a notice
     dropLock();

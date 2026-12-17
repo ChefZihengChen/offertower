@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getUser } from "@/lib/auth";
+import { mail } from "@/lib/mail-auto";
 import { track } from "@/lib/track";
 
 // The user answers a suggestion from their AI ("waiting for you to confirm"). Only the user can: the AI's own door has no such command.
@@ -27,6 +28,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/track/updates/[
     }
     case "undo": {
       const r = await track.undoUpdate(u.id, id);
+      if (r.ok) await mail.afterUndo(u.id, id);   // the AI log's record of that email check is marked as taken back too when nothing of it is left to take back
       return r.ok ? NextResponse.json(r.reopened ? { ok: true, reopened: true } : { ok: true }) : err(r.code, r.code === "not_found" ? 404 : 409);
     }
     default:

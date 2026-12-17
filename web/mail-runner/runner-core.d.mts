@@ -1,5 +1,5 @@
 export type MailTool = "claude" | "codex" | "antigravity";
-export type FailCode = "signed_out" | "no_gmail" | "lock" | "quota" | "timeout" | "other";
+export type FailCode = "signed_out" | "no_gmail" | "lock" | "quota" | "timeout" | "api_login" | "other";
 export type MailJob = { card: number; company: string; title: string; ats?: string | null; application_id?: string; applied_on: string; stage: string };
 export type MailUpdate = {
   card?: number; candidates?: number[]; to_stage: "assessment" | "interview" | "offer" | "rejected"; source: "ai_email";
@@ -46,7 +46,12 @@ export function readEvent(tool: string, line: string): {
   violation?: boolean; tool?: string; text?: string; error?: string; toolError?: string;
   unlisted?: { id: string; tool: string }[];
   calls?: { id: string; query: string }[]; dones?: { id: string; ok: boolean; denied?: boolean }[];
+  /** Claude's first line: where the login comes from ("none" = the subscription, "" = not said) */
+  apiKeySource?: string;
+  /** the token count the tool reports at the end of its run */
+  tokens?: number;
 };
+export function codexLoginKind(text: unknown): "subscription" | "api" | "unknown";
 export function minimalEnv(env: Record<string, string | undefined>, bin?: string): Record<string, string>;
 export function searchPhrase(name: unknown): string;
 export function ymdSlash(ms: number): string;

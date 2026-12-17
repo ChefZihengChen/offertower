@@ -55,5 +55,9 @@ create index if not exists card_updates_run on public.card_updates(run_id) where
 -- two emails with the same subject and day apart, and lets a re-read of the same email be recognised. The id itself is never kept.
 alter table public.card_updates add column if not exists email_key text check (email_key is null or email_key ~ '^[0-9a-f]{32}$');
 create index if not exists card_updates_email_key on public.card_updates(email_key) where email_key is not null;
+-- why: why a question exists when it is a second reading of an email already on record: "reread_stage" (the same email now reads as another step on
+-- the next day; why_stage = the step it was last read as) or "reread_job" (the same email now names other jobs). Null for every other question.
+alter table public.card_updates add column if not exists why text check (why is null or why in ('reread_stage', 'reread_job'));
+alter table public.card_updates add column if not exists why_stage text check (why_stage is null or why_stage in ('applied', 'assessment', 'interview', 'offer', 'rejected', 'dropped'));
 create index if not exists card_updates_card on public.card_updates(card_id, id);
 create index if not exists card_updates_user_status on public.card_updates(user_id, status);

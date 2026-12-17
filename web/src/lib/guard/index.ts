@@ -31,7 +31,9 @@ const g = globalThis as unknown as { __guard?: Guard; __guardTokens?: Map<string
 export const guard: Guard = (g.__guard ??= createGuard({ db: { q, tx }, dir: DEV_DIR, mailDirs: [defaultMailDir()], docVersion: apiDocVersion,
   // The tests' servers (they set OJ_NEXT_DIST) and OJ_GUARD_APPEND_FLAG=0 leave the flag off: the tests delete their folders afterwards,
   // which the flag would refuse. scripts/guard-core.test.mjs tests the flag itself.
-  appendOnlyFlag: process.env.OJ_GUARD_APPEND_FLAG !== "0" && !process.env.OJ_NEXT_DIST }));
+  appendOnlyFlag: process.env.OJ_GUARD_APPEND_FLAG !== "0" && !process.env.OJ_NEXT_DIST,
+  // the daily email check takes its own writes back (it keeps a taken-back email on record); loaded when needed (it imports this file)
+  undoVia: { mail_run: async (userId, arg) => (await import("../mail-auto")).mail.undoDelegate(userId, arg) } }));
 
 /** Called once when the server starts (src/instrumentation.ts): the marker and the log are brought to agree, the
  *  personal-information file is made, and it is kept up to date. */

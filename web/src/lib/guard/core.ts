@@ -89,7 +89,15 @@ export type Deps = {
   appendOnlyFlag?: boolean | ((file: string) => Promise<string>);
   /** the version line of docs/api-billing.md (index.ts reads it from the file); defaults to API_DOC_VERSION */
   docVersion?: () => string;
+  /** Writes that are taken back by the code that made them, not by putting old column values back (the daily email check: an email taken
+   *  back must stay a record that it was taken back, or it would be read and applied again). The key is the start of the record's label
+   *  (`mail_run:<id>`); the function takes it back the way that code does and says how many places it took back and how many it left
+   *  because the user had changed them since. A key in VIA_KEYS with no function here is never taken back by the generic path. */
+  undoVia?: Record<string, (userId: string | null, arg: string) => Promise<{ undone: number; skipped: number }>>;
 };
+
+/** Labels (the part before the colon) whose records are taken back through `Deps.undoVia` only. */
+export const VIA_KEYS = ["mail_run"] as const;
 
 export function createGuard(deps: Deps) {
   const { db, dir } = deps;
@@ -353,9 +361,12 @@ export function createGuard(deps: Deps) {
   }
 
   /** A single log row that is not part of a run (the plug-in's handoff, a refusal). false when it could not be written. */
-  async function note(e: { event: string; actor: Actor; action: string; subject?: string | null; status?: string; host?: string | null; note?: string; content?: unknown }): Promise<boolean> {
+  async function note(e: { event: string; actor: Actor; action: string; subject?: string | null; status?: string; host?: string | null; note?: string; content?: unknown;
+    /** a past run reported afterwards (the daily email check run while the page was closed): its tool, billing and token count, as codes and numbers */
+    tool?: string | null; billing?: Billing; tokens?: number | null }): Promise<boolean> {
     try {
       await exclusive(() => appendLog({ event: e.event, actor: e.actor, action: e.action, subject: e.subject ?? null, status: e.status ?? "ok", host: e.host ?? null, note: e.note,
+        tool: e.tool ?? null, billing: e.billing ?? null, tokens: e.tokens ?? null,
         digest: e.content === undefined ? null : fingerprint(e.content), epoch: stopState().epoch }));
       void syncFile();
       return true;
@@ -578,6 +589,8 @@ export function createGuard(deps: Deps) {
           if (!rec) return { ok: false as const, code: "not_found" as const };
           if (rec.undone_at) return { ok: false as const, code: "already_undone" as const };
           if (rec.card_id && (await q("select 1 from cards where id = $1 and applied_at is not null", [rec.card_id])).length) return { ok: false as const, code: "already_applied" as const };
+          const viaKey = (rec.label ?? "").split(":")[0];
+          if ((VIA_KEYS as readonly string[]).includes(viaKey)) return await viaUndo(rec, viaKey, dry, o.batch);
           let later: Op[] | undefined;
           // One pass over the record's rows. `apply` false: only decide (nothing is written; a row that would be deleted is counted as gone, so that what was
           // built on it by this record does not block it). `keep`: rows the same job's other changes hold back (see `bundle`).
@@ -694,6 +707,38 @@ export function createGuard(deps: Deps) {
     };
     // `nested`: already inside the lock and a transaction (the preview of several records, which is done for real and then rolled back)
     return o.nested ? body() : exclusive(body).finally(() => void syncFile());
+  }
+
+  /** A record whose label names a taker-back in `Deps.undoVia` (the daily email check): that code takes the write back (what the user
+   *  changed since stays, what the run left for the user to choose is not touched, an email taken back is never applied again). What it
+   *  changed is watched the usual way, so that the 12 seconds of changing one's mind put it back. Nothing to take back at all
+   *  (done on the tracking page already) marks the record as done, so the log page shows it the same everywhere. Inside undoOne's transaction. */
+  async function viaUndo(rec: { user_id: string | null; log_seq: number; label: string | null; run_id: string | null; summary: Summary | null; ops: Op[]; card_id: number | null },
+    key: string, dry: boolean, batch?: string) {
+    const fn = deps.undoVia?.[key];
+    const arg = (rec.label ?? "").slice(key.length + 1);
+    const undoId = (await q<{ id: number }>("select id::int from ai_undo where log_seq = $1", [rec.log_seq]))[0]?.id;
+    if (!fn || !arg || !rec.user_id || !undoId) return { ok: false as const, code: "not_found" as const };
+    const summary = rec.summary ?? summarize(rec.ops, null);
+    if (dry) return { ok: true as const, restored: 0, skipped: [] as Skip[], runId: rec.run_id, summary };
+    const watch: Watch[] = [{ table: "cards", where: "user_id = $1", params: [rec.user_id] }, { table: "card_updates", where: "user_id = $1", params: [rec.user_id] }];
+    const before = await snapshot(watch);
+    const r = await fn(rec.user_id, arg);
+    const ops = diff(before, await snapshot(watch));
+    // the way back (change of mind): what the taker-back changed, as it was before and as it is now, in the shape undoCancel reads
+    const redo: Redo[] = ops.map((p): Redo => p.kind === "insert" ? { table: p.table, pk: p.pk, kind: "remove", expect: p.new_digest as string }
+      : p.kind === "update" ? { table: p.table, pk: p.pk, kind: "set", cols: p.old, expect: p.new_digest as Record<string, string> }
+      : { table: p.table, pk: p.pk, kind: "reinsert", row: p.old });
+    redo.reverse();
+    const skipped: Skip[] = Array.from({ length: Math.max(0, r.skipped) }, () => ({ table: "cards", column: "stage", reason: "changed_since" as const }));
+    const restored = Math.max(0, r.undone);
+    const why = mainWhy(skipped.map((s) => s.reason));
+    let e: Entry;
+    try { e = await appendLog({ event: "undo", run_id: rec.run_id, actor: "user", action: "undo", subject: null, status: !skipped.length ? "ok" : restored === 0 ? "failed" : "partly",
+      note: `restored=${restored},skipped=${skipped.length}${why ? `,why=${why}` : ""},of=${rec.log_seq}`, epoch: stopState().epoch }); } catch { throw new LogFailed(); }
+    // like any take-back: marked as taken back when something went back, or when there was nothing left to take back; not when everything was kept
+    if (restored > 0 || !skipped.length) await q("update ai_undo set undone_at = now(), undone_log_seq = $2, result = $3::jsonb where id = $1", [undoId, e.seq, JSON.stringify({ restored, skipped, redo, batch: batch ?? null })]);
+    return { ok: true as const, restored, skipped, runId: rec.run_id, summary };
   }
 
   /** How long the user may change their mind after a take-back. The log only grows: changing the mind is one more row. */

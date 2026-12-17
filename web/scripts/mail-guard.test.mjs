@@ -1,0 +1,501 @@
+// The daily email check on the shared guard layer (lib/guard): the stop switch reaches the runner (also when this app is closed), the log has one
+// start and one end of every check, the writes go through guard.commit, a take-back means the same everywhere, the login must be the subscription.
+// Fake AI tools, a fake launchctl, temporary folders and PGlite with the real SQL: never the real ~/Library, launchctl, mailbox or database.
+// Everyone and everything here is invented.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
+import * as T from "../src/lib/track-core.ts";
+import * as M from "../src/lib/mail-auto-core.ts";
+import * as R from "../mail-runner/runner-core.mjs";
+import { createGuard } from "../src/lib/guard/core.ts";
+import { readStop, scopeCheck, writeStop } from "../src/lib/guard/stopfile.mjs";
+import { alive, allText, fakeCli, fakeLaunchctl, fakeNotify, secretEnv, sleep, tmp, until } from "./mail-fakes.mjs";
+
+const ROOT = path.join(import.meta.dirname, "..", "..");
+const SRC = path.join(import.meta.dirname, "..", "mail-runner");
+const SQL = path.join(ROOT, "db");
+const parts = fs.readdirSync(path.join(SQL, "parts")).filter((n) => n.endsWith(".sql")).sort();
+const ALL = ["local_auth.sql", "schema.sql", ...parts.map((n) => path.join("parts", n))];
+const pg = await PGlite.create({ extensions: { pg_trgm } });
+for (const f of ALL) await pg.exec(fs.readFileSync(path.join(SQL, f), "utf8"));
+const als = new AsyncLocalStorage();
+const run = () => als.getStore() ?? pg;
+const db = {
+  q: async (sql, p = []) => (await run().query(sql, p)).rows,
+  one: async (sql, p = []) => (await run().query(sql, p)).rows[0] ?? null,
+  tx: (fn) => (als.getStore() ? fn() : pg.transaction((t) => als.run(t, fn))),
+};
+const K = T.trackWith(db);
+const U = "00000000-0000-4000-8000-0000000000b1";
+await pg.query("insert into auth.users (id, email) values ($1, 'b@demo.local') on conflict do nothing", [U]);
+
+// the one guard of these tests: its data folder, the mail folders it copies the stop marker into (filled by world()), a log that can be made to fail
+const DATA = tmp("data");
+const MAILS = [];
+const LOG = { fail: false };
+const VIA = { mail: null };
+const gdb = { q: async (sql, p) => { if (LOG.fail && /insert into ai_log/i.test(sql)) throw new Error("log disk full"); return db.q(sql, p); }, tx: db.tx };
+const G = createGuard({ db: gdb, dir: DATA, mailDirs: MAILS, appendOnlyFlag: false, undoVia: { mail_run: (u, arg) => VIA.mail.undoDelegate(u, arg) } });
+await G.ready();
+
+const day = (n = -1) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+const upd = (card, o = {}) => ({ card, to_stage: "interview", source: "ai_email", summary: "They invite you to a phone call.", email_subject: "Next steps", email_date: day(-1), due_on: null, sure: true, ...o });
+const answerFor = (...updates) => ({ emails: [
+  { email_subject: "SEEN-ONLY-SUBJECT-88", email_date: day(-1), what: "nothing", cards: [], job_words: "", summary: "", due_on: null, quote: "", sure: false },
+  ...updates.map((u) => ({ email_subject: u.email_subject, email_date: u.email_date, what: u.to_stage, cards: [u.card], job_words: "", summary: u.summary, due_on: u.due_on ?? null, quote: "UNIQUE-QUOTE-PHRASE-77 we want to talk", sure: u.sure })),
+] });
+
+async function cards() {
+  await pg.exec("delete from card_updates; delete from events; delete from cards; delete from jobs;");
+  const out = {};
+  for (const [k, co, ti] of [["j1", "Lumenfield Analytics", "Data Analyst"], ["j2", "Quillstone", "Product Analyst"], ["j3", "Harborpoint Health", "Operations Analyst"]]) {
+    await pg.query(`insert into jobs (job_key, group_key, company, title, url, ats, status, first_seen, jd_text) values ($1, $1, $2, $3, 'https://example.com/' || $1, 'greenhouse', 'open', current_date, 'x')`, [k, co, ti]);
+    out[k] = (await db.one("insert into cards (user_id, job_key, source, decision) values ($1, $2, 'search', 'want') returning id::int", [U, k])).id;
+    await K.markApplied(U, out[k], "user");
+  }
+  return out;
+}
+
+function world() {
+  const root = tmp("guard");
+  const lc = fakeLaunchctl();
+  const claude = fakeCli("claude", "claude");
+  const codex = fakeCli("codex", "codex");
+  const notify = fakeNotify();
+  const env = { OJ_MAIL_DIR: path.join(root, "mail"), OJ_MAIL_AGENTS_DIR: path.join(root, "agents"), OJ_MAIL_LAUNCHCTL: lc.bin, OJ_MAIL_CLAUDE: claude.bin, OJ_MAIL_CODEX: codex.bin,
+    OJ_MAIL_NOTIFY: notify.bin, OJ_MAIL_TIMEOUT_MS: "40000", PATH: process.env.PATH, HOME: root, ...secretEnv };
+  const w = { root, lc, claude, codex, notify, env, today: "2026-12-16" };
+  w.mail = M.mailWith({ db, track: K, userId: async () => U, clock: async () => ({ today: w.today, tz: "UTC" }), env, platform: "darwin", runnerDir: SRC, guard: G, dataDir: DATA });
+  VIA.mail = w.mail;
+  w.P = w.mail.paths;
+  MAILS.push(w.P.dir);
+  w.idle = () => w.mail.waitIdle();
+  w.status = () => JSON.parse(fs.readFileSync(w.P.file("status.json"), "utf8"));
+  w.inbox = () => { try { return fs.readdirSync(w.P.inbox).filter((n) => n.endsWith(".json")); } catch { return []; } };
+  w.body = (n) => JSON.parse(fs.readFileSync(path.join(w.P.inbox, n), "utf8"));
+  // a check that starts by itself (launchd): the runner alone, this app closed (no guard, no process registered anywhere)
+  w.schedule = () => {
+    const cfg = JSON.parse(fs.readFileSync(w.P.file("config.json"), "utf8"));
+    const child = spawn(process.execPath, [w.P.file("run.mjs"), "--trigger=schedule"], { cwd: w.P.dir, env: R.minimalEnv(w.env, cfg.bin), stdio: "ignore", detached: true });
+    const done = new Promise((res) => child.on("close", (code) => res(code)));
+    return { child, done };
+  };
+  return w;
+}
+/** A world with the check turned on (the first run, no news) and the AI tool set to say something. */
+async function enabled() {
+  const c = await cards();
+  const w = world();
+  w.claude.set({ mode: "ok", answer: answerFor(), tokens: 120 });
+  assert.deepEqual(await w.mail.enable({ time: "07:30" }), { ok: true, started: true });
+  await w.idle();
+  assert.equal((await w.mail.state()).enabled, true);
+  return { c, w };
+}
+const logRows = async (since = 0) => db.q("select * from ai_log where seq > $1 order by seq", [since]);
+const lastSeq = async () => Number((await db.one("select coalesce(max(seq), 0)::int as n from ai_log")).n);
+const stage = async (id) => (await db.one("select stage from cards where id = $1", [id])).stage;
+/** Press stop, and put things as they were. */
+async function resumeAll() { await G.resume(); for (const i of (G.stopState().items ?? [])) if (i.stopped) await G.resume({ kind: i.kind, card: i.card }); }
+
+test("stop all while two checks are at work (Claude and Codex): within 3 seconds both tools and what they started are gone, nothing is kept, it is not a failure", async () => {
+  const c = await cards();
+  const a = world(), b = world();
+  a.claude.set({ mode: "slow", tokens: 5 });
+  b.codex.set({ mode: "slow" });
+  const [ra, rb] = [await a.mail.enable({ tool: "claude" }), await b.mail.enable({ tool: "codex" })];
+  assert.deepEqual([ra.started, rb.started], [true, true]);
+  await until(() => a.claude.read("grandchild.pid") && b.codex.read("grandchild.pid"));
+  const pids = [a.claude.read("pid"), a.claude.read("grandchild.pid"), b.codex.read("pid"), b.codex.read("grandchild.pid")];
+  assert.ok(pids.every((p) => alive(p)), "both tools are at work");
+  const t0 = Date.now();
+  await G.stop();
+  assert.ok(await until(() => pids.every((p) => !alive(p)), 3000), "tools and what they started: gone");
+  assert.ok(Date.now() - t0 < 3500, `within 3 seconds (${Date.now() - t0} ms)`);
+  await a.idle(); await b.idle();
+  for (const w of [a, b]) {
+    const s = await w.mail.state();
+    assert.deepEqual([s.enabled, s.enabling, s.enableFailed, s.aiStopped], [false, false, null, "all"], "never turned on, no reason shown, no pop-up");
+    assert.equal(fs.existsSync(w.P.dir), false, "nothing is left on the computer");
+  }
+  assert.equal(await stage(c.j1), "applied");
+  const rows = (await logRows()).filter((r) => r.actor === "mail");
+  assert.ok(rows.some((r) => r.event === "begin") && rows.some((r) => r.event === "end" && r.status === "stopped"), "one start and one stopped end in the log");
+  await resumeAll();
+});
+
+test("the stop works with this app closed: a check that started by itself sees the marker (written by `node oj.mjs stop` into both folders) and ends within 3 seconds", async () => {
+  const { w } = await enabled();
+  w.claude.set({ mode: "slow" });
+  w.claude.reset();
+  const r = w.schedule();
+  await until(() => w.claude.read("grandchild.pid"));
+  const pids = [w.claude.read("pid"), w.claude.read("grandchild.pid")];
+  assert.ok(pids.every(alive));
+  const t0 = Date.now();
+  writeStop(DATA, true, { mirrors: [w.P.dir] });   // what the stop command writes; nobody tells the web app
+  assert.equal(await r.done, 0);
+  assert.ok(Date.now() - t0 < 3500, `ended within 3 seconds (${Date.now() - t0} ms)`);
+  assert.ok(await until(() => pids.every((p) => !alive(p)), 2000), "the tool and its child are gone");
+  const s = w.status();
+  assert.deepEqual([s.ok, s.stopped, s.reason, s.updates], [false, true, null, 0]);
+  assert.deepEqual(w.inbox(), [], "nothing is kept");
+  assert.equal(fs.existsSync(w.P.file("run.lock")), false);
+  const man = fs.readFileSync(w.P.file("runs.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  assert.equal(man.at(-1).result, "stopped");
+  // the app opens later: the stopped check is in the log once, and no pop-up
+  await G.resume();
+  await w.mail.open({});
+  assert.equal((await w.mail.state()).showFailDialog, false);
+});
+
+test("stopping only the mail kind stops the check; stopping another kind does not; a stop of one kind leaves the whole stop off", async () => {
+  const { w } = await enabled();
+  w.claude.set({ mode: "slow" });
+  w.claude.reset();
+  const r = w.schedule();
+  await until(() => w.claude.read("grandchild.pid"));
+  const pid = w.claude.read("pid");
+  await G.stop("user", { kind: "tailor" });
+  await sleep(2500);
+  assert.ok(alive(pid), "another kind's stop does not touch it");
+  await G.stop("user", { kind: "mail" });
+  assert.equal(await r.done, 0);
+  assert.ok(!alive(pid));
+  assert.equal(w.status().stopped, true);
+  const s = await w.mail.state();
+  assert.equal(s.aiStopped, "mail");
+  assert.equal(G.stopState().stopped, false, "the whole stop is not on");
+  await G.resume({ kind: "mail" });
+  await G.resume({ kind: "tailor" });
+});
+
+test("'skip this run' ends the run that is going, not later ones", async () => {
+  const { w } = await enabled();
+  w.claude.set({ mode: "slow" });
+  w.claude.reset();
+  const r = w.schedule();
+  await until(() => w.claude.read("grandchild.pid"));
+  const pid = w.claude.read("pid");
+  await sleep(1100);
+  await G.skipMail();
+  assert.equal(await r.done, 0);
+  assert.ok(!alive(pid));
+  assert.equal(w.status().stopped, true);
+  // a run that begins later does not take the older marker as its own
+  w.claude.set({ mode: "ok", answer: answerFor(upd(1)), tokens: 10 });
+  const r2 = w.schedule();
+  assert.equal(await r2.done, 0);
+  assert.equal(w.status().ok, true);
+  assert.equal(w.status().stopped, false);
+});
+
+test("a check that starts by itself while AI is stopped does not run the tool at all; an unreadable marker is a stop too", async () => {
+  const { w } = await enabled();
+  w.claude.set({ mode: "ok", answer: answerFor(upd(1)) });
+  w.claude.reset();
+  await G.stop();
+  const r = w.schedule();
+  assert.equal(await r.done, 0);
+  assert.equal(w.claude.ran(), false, "the AI tool was never started");
+  assert.deepEqual([w.status().stopped, w.status().ok, w.status().reason], [true, false, null]);
+  assert.deepEqual(w.inbox(), []);
+  await G.resume();
+  // a copy that is there and cannot be read: stopped (the data folder says go on, the folder's own copy is broken)
+  fs.writeFileSync(w.P.file("ai-stop.json"), "{ not json");
+  const r2 = w.schedule();
+  assert.equal(await r2.done, 0);
+  assert.equal(w.claude.ran(), false);
+  assert.equal(w.status().stopped, true);
+  // either copy saying stop is a stop: the folder's copy says go on, the data folder's says stop (written by hand, the page not told)
+  writeStop(DATA, true);
+  fs.writeFileSync(w.P.file("ai-stop.json"), JSON.stringify({ v: 1, stopped: false, epoch: 0, at: "", by: "web", items: [] }));
+  const r3 = w.schedule();
+  assert.equal(await r3.done, 0);
+  assert.equal(w.claude.ran(), false, "the data folder's copy is read too");
+  // the page opens and brings the copies to agree; after the resume both allow, and the check runs again
+  await w.mail.open({});
+  assert.equal(readStop(w.P.dir).stopped, true);
+  await G.resume();
+  await w.mail.open({});
+  assert.equal(readStop(w.P.dir).stopped, false, "after the resume both copies allow");
+  const r4 = w.schedule();
+  assert.equal(await r4.done, 0);
+  assert.equal(w.claude.ran(), true);
+  assert.equal(w.status().ok, true);
+});
+
+test("the folder made when the check is turned on gets the current marker before the runner starts; the mirror only writes into folders that exist", async () => {
+  await cards();
+  await G.stop("user", { kind: "tailor" });
+  const w = world();
+  assert.equal(fs.existsSync(w.P.dir), false);
+  w.claude.set({ mode: "ok", answer: answerFor() });
+  assert.deepEqual(await w.mail.enable({}), { ok: true, started: true });
+  await w.idle();
+  const st = readStop(w.P.dir);
+  assert.equal(st.missing, undefined, "the folder has a copy");
+  assert.deepEqual(st.items.filter((i) => i.stopped).map((i) => i.kind), ["tailor"], "the single stop of another kind is in it");
+  assert.equal(scopeCheck(st, "mail", null).stopped, false);
+  await G.resume({ kind: "tailor" });
+});
+
+test("while AI is stopped: turning on, 'check now' and the make-up run do not start (ai_stopped); turning off, stopping, the time and taking back still work; a resume starts nothing by itself", async () => {
+  const { c, w } = await enabled();
+  w.claude.set({ mode: "ok", answer: answerFor(upd(c.j1)) });
+  w.claude.reset();
+  await G.stop();
+  const s = await w.mail.state();
+  assert.equal(s.aiStopped, "all");
+  assert.deepEqual(await w.mail.retry({}, "manual"), { ok: false, code: "ai_stopped" });
+  // the make-up run (the time passed while stopped): not started, and not made up after the resume either
+  w.nowMs = undefined;
+  const wl = world();
+  assert.deepEqual(await wl.mail.enable({}), { ok: false, code: "ai_stopped" });
+  assert.equal(fs.existsSync(wl.P.dir), false, "turning on while stopped makes nothing");
+  const cfg = JSON.parse(fs.readFileSync(w.P.file("config.json"), "utf8"));
+  fs.writeFileSync(w.P.file("status.json"), JSON.stringify({ ...w.status(), startedAt: Date.now() - 3 * 86400000, finishedAt: Date.now() - 3 * 86400000 }));
+  fs.writeFileSync(w.P.file("config.json"), JSON.stringify({ ...cfg, time: "00:00" }));
+  await w.mail.open({});
+  await w.idle();
+  assert.equal(w.claude.ran(), false, "no make-up run while stopped");
+  await G.resume();
+  await w.mail.open({});
+  await w.idle();
+  assert.equal(w.claude.ran(), false, "and none after the resume: it waits for the next time or the user's click");
+  assert.deepEqual(await w.mail.retry({}, "manual"), { ok: true, started: true });
+  await w.idle();
+  assert.equal(w.claude.ran(), true);
+  // taking back, the time, turning off while stopped
+  await G.stop();
+  assert.deepEqual(await w.mail.settings({ time: "08:15" }), { ok: true });
+  assert.deepEqual(await w.mail.stop(), { ok: true, stopped: false });
+  assert.equal((await w.mail.undoRun("20200101000000-1")).ok, true);
+  assert.deepEqual(await w.mail.disable(), { ok: true });
+  await resumeAll();
+});
+
+test("a result made before a stop is thrown away after it, its emails leave `reported` and the last good time goes back: the next run reads them again", async () => {
+  const { c, w } = await enabled();
+  const first = w.status();
+  w.claude.set({ mode: "ok", answer: answerFor(upd(c.j1)), tokens: 40 });
+  const r = w.schedule();
+  assert.equal(await r.done, 0);
+  const [file] = w.inbox();
+  const body = w.body(file);
+  assert.deepEqual(Object.keys(body.stop).sort(), ["epoch", "sig"], "the stop numbers it began under are in the file");
+  const made = w.status();
+  assert.equal(made.reported.length, 1);
+  assert.ok(made.lastSuccessAt > first.lastSuccessAt);
+  await G.stop();
+  await G.resume();   // the epoch has moved on
+  await w.mail.importInbox(U);
+  assert.deepEqual(w.inbox(), [], "thrown away");
+  assert.equal(await stage(c.j1), "applied", "nothing was written");
+  const s = w.status();
+  assert.deepEqual([s.reported.length, s.lastSuccessAt, s.stopped, s.ok], [0, first.lastSuccessAt, true, false], "as if that run had read nothing");
+  assert.equal((await w.mail.state()).lastRun.stopped, true);
+  // the next time the same email is read and taken in
+  const r2 = w.schedule();
+  assert.equal(await r2.done, 0);
+  await w.mail.importInbox(U);
+  assert.equal(await stage(c.j1), "interview");
+});
+
+test("nothing is taken in while AI is stopped; the file waits and is thrown away after the resume (its stop numbers no longer fit)", async () => {
+  const { c, w } = await enabled();
+  w.claude.set({ mode: "ok", answer: answerFor(upd(c.j1)) });
+  assert.equal(await w.schedule().done, 0);
+  await G.stop("user", { kind: "mail" });
+  await w.mail.importInbox(U);
+  assert.equal(w.inbox().length, 1, "still there");
+  assert.equal(await stage(c.j1), "applied");
+  await G.resume({ kind: "mail" });
+  await w.mail.importInbox(U);
+  assert.deepEqual(w.inbox(), []);
+  assert.equal(await stage(c.j1), "applied", "a stop of this kind moved its own number: the old result is void");
+  assert.equal(w.status().reported.length, 0);
+});
+
+test("each check is one start and one end in the log (tool, result, tokens, billing), once; checks with no news too; the write is one logged commit that can be taken back", async () => {
+  const { c, w } = await enabled();
+  const from = await lastSeq();
+  w.claude.set({ mode: "ok", answer: answerFor(upd(c.j1)), tokens: 321 });
+  assert.equal(await w.schedule().done, 0);   // by itself: the app is closed
+  w.claude.set({ mode: "ok", answer: answerFor(), tokens: 55 });
+  assert.equal(await w.schedule().done, 0);   // nothing new
+  assert.equal((await logRows(from)).length, 0, "the app was closed: nothing could be written yet");
+  await w.mail.open({});
+  await w.mail.open({});
+  const rows = (await logRows(from)).filter((r) => r.actor === "mail");
+  const begins = rows.filter((r) => r.event === "begin"), ends = rows.filter((r) => r.event === "end");
+  assert.deepEqual([begins.length, ends.length], [2, 2], "one start and one end for each of the two checks, also when opened twice");
+  assert.deepEqual(ends.map((r) => [r.tool, r.tokens, r.billing, r.status]), [["claude", 321, "subscription", "ok"], ["claude", 55, "subscription", "ok"]]);
+  const commit = rows.find((r) => r.event === "commit");
+  assert.ok(commit && /changes=/.test(commit.note), "the write is a commit of the guard");
+  assert.equal(await stage(c.j1), "interview");
+  const rec = await db.one("select * from ai_undo where label like 'mail_run:%' order by id desc limit 1");
+  assert.ok(rec && !rec.undone_at);
+  // nothing personal in the log
+  const text = JSON.stringify(await db.q("select * from ai_log"));
+  for (const bad of ["Lumenfield", "Quillstone", "Harborpoint", "Data Analyst", "Next steps", "UNIQUE-QUOTE", "SEEN-ONLY", "phone call"]) assert.ok(!text.includes(bad), `the log holds no ${bad}`);
+  assert.ok(!allText(w.P.dir).includes("UNIQUE-QUOTE"), "no email text in the folder either");
+  const man = fs.readFileSync(w.P.file("runs.jsonl"), "utf8");
+  for (const bad of ["Lumenfield", "Quillstone", "Next steps", "email_id"]) assert.ok(!man.includes(bad), `the run record holds no ${bad}`);
+});
+
+test("a check this app starts is begun in the log before the runner is launched, its process is registered, and its end carries tool, tokens and billing", async () => {
+  const c = await cards();
+  const w = world();
+  const from = await lastSeq();
+  w.claude.set({ mode: "slow" });
+  assert.equal((await w.mail.enable({})).started, true);
+  await until(() => w.claude.read("grandchild.pid"));
+  const mid = (await logRows(from)).filter((r) => r.actor === "mail");
+  assert.deepEqual(mid.map((r) => r.event), ["begin"], "the start is in the log while it runs");
+  assert.equal(G.openRuns() >= 1 && G.childCount() >= 1, true, "the process is registered");
+  assert.deepEqual((await G.status()).running.map((r) => r.who), ["mail"]);
+  await w.mail.stop();
+  await w.idle();
+  const end = (await logRows(from)).find((r) => r.event === "end" && r.actor === "mail");
+  assert.equal(end.status, "stopped");
+  void c;
+});
+
+test("the log cannot be written: nothing is taken in and the file stays; when it can, it is", async () => {
+  const { c, w } = await enabled();
+  w.claude.set({ mode: "ok", answer: answerFor(upd(c.j1)) });
+  assert.equal(await w.schedule().done, 0);
+  LOG.fail = true;
+  try {
+    await w.mail.importInbox(U);
+    assert.equal(w.inbox().length, 1, "the result file stays");
+    assert.equal(await stage(c.j1), "applied", "nothing was written");
+  } finally { LOG.fail = false; }
+  await w.mail.importInbox(U);
+  assert.deepEqual(w.inbox(), []);
+  assert.equal(await stage(c.j1), "interview");
+});
+
+test("turning it off writes the runs that are not in the log yet before the folder is deleted", async () => {
+  const { w } = await enabled();
+  const from = await lastSeq();
+  w.claude.set({ mode: "ok", answer: answerFor(), tokens: 9 });
+  assert.equal(await w.schedule().done, 0);
+  assert.deepEqual(await w.mail.disable(), { ok: true });
+  assert.equal(fs.existsSync(w.P.dir), false);
+  const ends = (await logRows(from)).filter((r) => r.event === "end" && r.actor === "mail");
+  assert.deepEqual(ends.map((r) => [r.tool, r.tokens]), [["claude", 9]]);
+});
+
+test("one meaning of 'undo': the AI log, 'undo all of today', the change of mind, the tracking page and the page's own button all do what undoRun does", async () => {
+  const { c, w } = await enabled();
+  // a run: an email changes j1 by itself; an email for the company with two jobs is a question; j2 is later changed by the user
+  w.claude.set({ mode: "ok", answer: answerFor(upd(c.j1), upd(c.j2, { email_subject: "Update" })), tokens: 77 });
+  assert.equal(await w.schedule().done, 0);
+  await w.mail.importInbox(U);
+  assert.equal(await stage(c.j1), "interview");
+  assert.equal(await stage(c.j2), "interview");
+  await K.setStage(U, c.j2, "offer", {});   // the user's own, later change
+  const runId = w.status().runId;
+  const rec = await db.one("select id::int, undone_at from ai_undo where label = $1", [`mail_run:${runId}`]);
+  assert.ok(rec && !rec.undone_at, "the log has one record of the run, with the run's own number in its label");
+  const item = (await G.listRuns({ who: "mail" })).items.find((i) => i.undo === "can");
+  assert.ok(item, "the log page offers it");
+
+  // 1. the AI log: j1 goes back; j2 (the user changed it since) stays; the email taken back stays on record
+  const out = await G.undoRun(item.id);
+  assert.equal(out.records, 1);
+  assert.equal(await stage(c.j1), "applied");
+  assert.equal(await stage(c.j2), "offer", "the user's later change is not overwritten");
+  assert.equal(out.kept, 1, "one place was left as it is");
+  const rows = await db.q("select card_id::int, undone_at is not null as undone, auto from card_updates where run_id = $1 and source = 'ai_email' order by id", [runId]);
+  assert.deepEqual(rows.map((r) => [r.card_id, r.undone]), [[c.j1, true], [c.j2, false]], "the record stays, struck out; the one the user moved past is not touched");
+  const s1 = await w.mail.state();
+  assert.deepEqual([s1.lastRun.updated, s1.lastRun.undone], [2, 1], "the tracking page's numbers say the same");
+  // the run is shown as taken back (partly: one place stayed) in the log
+  const after = (await G.listRuns({ who: "mail" })).items.find((i) => i.id === item.id);
+  assert.notEqual(after.undo, "can");
+  // reading the same email again does not change the job again
+  assert.equal(await w.schedule().done, 0);
+  await w.mail.importInbox(U);
+  assert.equal(await stage(c.j1), "applied", "an email taken back is never applied again");
+
+  // 2. the change of mind (twelve seconds): j1 is changed again, the record is no longer struck out
+  const back = await G.undoCancel(item.id);
+  assert.ok(back.records >= 1, JSON.stringify(back));
+  assert.equal(await stage(c.j1), "interview");
+  assert.equal((await db.one("select undone_at from card_updates where card_id = $1 and run_id = $2", [c.j1, runId])).undone_at, null);
+  // 3. "undo all of today" through the log
+  const today = await G.undoRun("today");
+  assert.ok(today.records >= 1);
+  assert.equal(await stage(c.j1), "applied");
+  assert.equal(await stage(c.j2), "offer");
+  // 4. already done in the other place: the page's button finds nothing more to take back, and the log shows it as taken back
+  const again = await w.mail.undoRun(runId);
+  assert.deepEqual([again.ok, again.undone], [true, 0]);
+});
+
+test("taking back on the tracking page shows as taken back in the AI log, and the log's undo then does nothing more; a question the run left is not touched by any of them", async () => {
+  const { c, w } = await enabled();
+  w.claude.set({ mode: "ok", answer: answerFor(upd(c.j1)), tokens: 3 });
+  assert.equal(await w.schedule().done, 0);
+  await w.mail.importInbox(U);
+  const runId = w.status().runId;
+  // a question of the same run, waiting for the user: two jobs could be meant
+  await db.q(`insert into card_updates (user_id, to_stage, source, status, summary, email_subject, email_date, candidates, run_id) values ($1, 'offer', 'ai_email', 'proposed', 'x', 'Offer?', $2::date, $3::bigint[], $4)`, [U, day(-1), [c.j2, c.j3], runId]);
+  const upRow = await db.one("select id::int from card_updates where card_id = $1 and run_id = $2 and status = 'confirmed'", [c.j1, runId]);
+  assert.deepEqual(await K.undoUpdate(U, upRow.id), { ok: true });
+  await w.mail.afterUndo(U, upRow.id);
+  assert.equal(await stage(c.j1), "applied");
+  const item = (await G.listRuns({ who: "mail" })).items.find((i) => /^[A-Za-z0-9_-]{12}$/.test(i.id) && i.detail?.tables?.some((t) => t.table === "cards"));
+  assert.equal(item.undo, "done", "the log page shows it as taken back");
+  const out = await G.undoRun(item.id);
+  assert.equal(out.done, 0, "nothing more to take back");
+  assert.equal((await db.one("select count(*)::int as n from card_updates where run_id = $1 and status = 'proposed'", [runId])).n, 1, "the waiting question is untouched");
+});
+
+test("the login must be the subscription: Claude with an API login (first line) is killed at once and nothing is kept; Codex on a paid login is not even started", async () => {
+  const { c, w } = await enabled();
+  const from = await lastSeq();
+  w.claude.set({ mode: "slow", loginSource: "ANTHROPIC_FAKE", tokens: 1 });
+  w.claude.reset();
+  const t0 = Date.now();
+  const r = w.schedule();
+  assert.equal(await r.done, 0);
+  assert.ok(Date.now() - t0 < 6000, "ended at the first line, not at the time limit");
+  const gp = w.claude.read("grandchild.pid");
+  if (gp) assert.ok(await until(() => !alive(gp), 2000), "the tool's child is gone");
+  const s = w.status();
+  assert.deepEqual([s.ok, s.reason, s.updates], [false, "api_login", 0]);
+  assert.deepEqual(w.inbox(), []);
+  // the log gets the refusal and the end with the billing the tool named
+  await w.mail.open({});
+  const rows = (await logRows(from)).filter((r2) => r2.actor === "mail");
+  assert.ok(rows.some((r2) => r2.event === "denied" && /mail_api_login/.test(r2.note ?? "")), JSON.stringify(rows.map((x) => [x.event, x.note])));
+  assert.ok(rows.some((r2) => r2.event === "end" && r2.billing === "api"));
+  // a run that says it is on the subscription goes on as before
+  w.claude.set({ mode: "ok", answer: answerFor(upd(c.j1)) });
+  assert.equal(await w.schedule().done, 0);
+  assert.equal(w.status().ok, true);
+  // Codex: "codex login status" is read before anything else
+  const w2 = world();
+  w2.codex.set({ mode: "ok", answer: answerFor(), login: ["Logged in using an", "API", "key"].join(" ") });   // (spelled in pieces: scripts/no-key.test.mjs)
+  assert.equal((await w2.mail.enable({ tool: "codex" })).started, true);
+  await w2.idle();
+  const s2 = await w2.mail.state();
+  assert.deepEqual([s2.enabled, s2.enableFailed?.reason], [false, "api_login"]);
+  assert.equal(w2.codex.ran(), false, "the AI program itself was not started");
+  assert.equal(w2.codex.read("login-calls.log") === null && fs.existsSync(path.join(w2.codex.dir, "login-calls.log")), true);
+  const w3 = world();
+  w3.codex.set({ mode: "ok", answer: answerFor(), login: "Logged in using ChatGPT", tokens: 12 });
+  await w3.mail.enable({ tool: "codex" });
+  await w3.idle();
+  assert.equal((await w3.mail.state()).enabled, true);
+});

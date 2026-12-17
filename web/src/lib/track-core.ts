@@ -83,6 +83,9 @@ export type Proposal = {
   created_at: string; card: JobLine | null; candidates: JobLine[]; regress: boolean;
   /** the user set the stage themselves after the email's day: the email did not overwrite it */
   user_changed: boolean; unsure: boolean;
+  /** why the user is asked, when it is a second reading of an email already on record: "reread_stage" (the same email now reads as another step the
+   *  next day; `why_stage` = the step it was last read as) or "reread_job" (the same email now names other jobs); null for any other question */
+  why: "reread_stage" | "reread_job" | null; why_stage: Stage | null;
 };
 export type HistoryLine = {
   id: number; from_stage: Stage | null; to_stage: Stage; source: Source; status: UpdateStatus; summary: string | null;
@@ -187,7 +190,7 @@ export function trackWith({ q, one }: Db) {
   async function proposals(userId: string, tz = "UTC"): Promise<Proposal[]> {
     const rows = await q<Omit<Proposal, "card" | "candidates" | "regress" | "user_changed"> & { card_id: number | null; cand: number[] }>(
       `select u.id::int, u.source, u.to_stage, u.summary, u.email_subject, u.email_date::text, u.due_on::text, u.created_at::text, u.card_id::int,
-              u.candidates::int[] as cand, u.unsure
+              u.candidates::int[] as cand, u.unsure, u.why, u.why_stage
          from card_updates u where u.user_id = $1 and u.status = 'proposed' order by u.id`, [userId]);
     if (!rows.length) return [];
     const ids = [...new Set(rows.flatMap((r) => [...(r.card_id ? [r.card_id] : []), ...r.cand]))];
@@ -202,7 +205,9 @@ export function trackWith({ q, one }: Db) {
         out.push({ ...r, card, candidates: [], regress: isRegress(card.stage, r.to_stage), user_changed });
       } else {
         const candidates = cand.map((i) => lines.get(i)).filter((l): l is JobLine => !!l && l.stage !== "dropped");
-        if (candidates.length) out.push({ ...r, card: null, candidates, regress: false, user_changed: false });
+        // a question whose jobs are ALL at that step already has nothing left to ask: it is not shown or counted (the row stays; if one of those jobs
+        // goes back to another step, the question is there again with its choices)
+        if (candidates.length && !candidates.every((l) => l.stage === r.to_stage)) out.push({ ...r, card: null, candidates, regress: false, user_changed: false });
       }
     }
     return out;
@@ -214,7 +219,8 @@ export function trackWith({ q, one }: Db) {
         (select count(*)::int from card_updates u left join cards c on c.id = u.card_id
           where u.user_id = $1 and u.status = 'proposed'
             and ((u.card_id is not null and c.applied_at is not null and u.to_stage <> coalesce(c.stage, 'applied'))
-              or (u.card_id is null and exists (select 1 from cards x where x.id = any(u.candidates) and x.user_id = u.user_id and x.applied_at is not null and coalesce(x.stage, 'applied') <> 'dropped')))) +
+              or (u.card_id is null and exists (select 1 from cards x where x.id = any(u.candidates) and x.user_id = u.user_id and x.applied_at is not null
+                    and coalesce(x.stage, 'applied') <> 'dropped' and coalesce(x.stage, 'applied') <> u.to_stage)))) +
         (select count(*)::int from cards c where c.user_id = $1 and c.applied_at is not null and c.stage in ('assessment', 'interview', 'offer')
             and c.due_on is not null and c.due_on <= ${today} + ${DUE_SOON_DAYS}) as n`;
     try {
@@ -314,9 +320,9 @@ export function trackWith({ q, one }: Db) {
   async function undoUpdate(userId: string, updateId: number): Promise<{ ok: true; reopened?: true } | { ok: false; code: string }> {
     const u = await one<{ id: number; card_id: number | null; from_stage: Stage | null; from_stage_at: string | null; to_stage: Stage; source: Source; status: UpdateStatus; due_on: string | null; undone: boolean;
       from_next_step: string | null; from_due_on: string | null; from_saved: boolean; auto: boolean; unsure: boolean; summary: string | null; email_subject: string | null; email_date: string | null;
-      candidates: number[]; run_id: string | null; email_key: string | null }>(
+      candidates: number[]; run_id: string | null; email_key: string | null; why: string | null; why_stage: string | null }>(
       `select id::int, card_id::int, from_stage, from_stage_at::text, to_stage, source, status, due_on::text, (undone_at is not null) as undone, from_next_step, from_due_on::text, from_saved,
-              auto, unsure, summary, email_subject, email_date::text, candidates::int[] as candidates, run_id, email_key
+              auto, unsure, summary, email_subject, email_date::text, candidates::int[] as candidates, run_id, email_key, why, why_stage
          from card_updates where id = $1 and user_id = $2`, [updateId, userId]);
     if (!u) return { ok: false, code: "not_found" };
     if (u.status === "proposed" || u.undone) return { ok: true };
@@ -341,9 +347,9 @@ export function trackWith({ q, one }: Db) {
     // A choice the user made on "pick one" (a company's job, or "make it rejected") goes back to waiting: the same question again, as a new
     // row (the taken-back choice stays in the history). An email change made by itself does not: that email is never read again.
     if (u.source === "ai_email" && !u.auto) {
-      await q(`insert into card_updates (card_id, user_id, to_stage, source, status, summary, email_subject, email_date, due_on, candidates, unsure, run_id, email_key)
-               values ($1, $2, $3, 'ai_email', 'proposed', $4, $5, $6::date, $7::date, $8::bigint[], $9, $10, $11)`,
-        [u.candidates.length ? null : u.card_id, userId, u.to_stage, u.summary, u.email_subject, u.email_date, u.due_on, u.candidates, u.unsure, u.run_id, u.email_key]);
+      await q(`insert into card_updates (card_id, user_id, to_stage, source, status, summary, email_subject, email_date, due_on, candidates, unsure, run_id, email_key, why, why_stage)
+               values ($1, $2, $3, 'ai_email', 'proposed', $4, $5, $6::date, $7::date, $8::bigint[], $9, $10, $11, $12, $13)`,
+        [u.candidates.length ? null : u.card_id, userId, u.to_stage, u.summary, u.email_subject, u.email_date, u.due_on, u.candidates, u.unsure, u.run_id, u.email_key, u.why, u.why_stage]);
       return { ok: true, reopened: true };
     }
     return { ok: true };
@@ -663,18 +669,21 @@ export function trackWith({ q, one }: Db) {
       }
       // no record is "the same email" here. A later reading with another step of a record that took effect or was turned down, or the same
       // fingerprint on other jobs than the record's (from an earlier check): the user is asked, nothing is changed by itself.
-      const late = rows.some((m) => overlaps(m) && keyed(m) && m.email_key === v.key && diff(m) === 1 && m.to_stage !== v.to);
+      const lateRec = [...rows].reverse().find((m) => overlaps(m) && keyed(m) && m.email_key === v.key && diff(m) === 1 && m.to_stage !== v.to);
+      const late = !!lateRec;
       const otherJobs = rows.some((m) => !overlaps(m) && keyed(m) && m.email_key === v.key && Math.abs(diff(m)) <= 1 && !(runId && m.run_id === runId));
       const askUser = late || otherJobs;
+      // why the user is asked, for the page to say: the same email read as another step the next day (and the step it was read as before), or as other jobs
+      const why = late ? "reread_stage" : otherJobs ? "reread_job" : null;
       if (v.card !== null && !askUser) {
         const r = await applyEmail(userId, v.card, v, tz, runId);
         if (r === "auto") { auto++; autoCards.push(v.card); continue; }
         if (r === "same_stage" || r === "skip") { skipped.push({ index: i, reason: "same_stage" }); continue; }
       }
       const prev = v.card !== null ? await mine(userId, v.card) : null;
-      await q(`insert into card_updates (card_id, user_id, from_stage, from_stage_at, to_stage, source, status, summary, email_subject, email_date, due_on, candidates, unsure, run_id, email_key)
-               values ($1, $2, $3, $4::timestamptz, $5, 'ai_email', 'proposed', $6, $7, $8::date, $9::date, $10::bigint[], $11, $12, $13)`,
-        [v.card, userId, prev?.stage ?? null, prev?.stage_at ?? null, v.to, v.summary, v.subject, v.date, v.due, cands, !v.sure, runId, v.key]);
+      await q(`insert into card_updates (card_id, user_id, from_stage, from_stage_at, to_stage, source, status, summary, email_subject, email_date, due_on, candidates, unsure, run_id, email_key, why, why_stage)
+               values ($1, $2, $3, $4::timestamptz, $5, 'ai_email', 'proposed', $6, $7, $8::date, $9::date, $10::bigint[], $11, $12, $13, $14, $15)`,
+        [v.card, userId, prev?.stage ?? null, prev?.stage_at ?? null, v.to, v.summary, v.subject, v.date, v.due, cands, !v.sure, runId, v.key, why, lateRec?.to_stage ?? null]);
       proposed++;
     }
     return { ok: true as const, proposed, recorded, auto, autoCards, skipped, applied };
@@ -708,7 +717,13 @@ export function trackWith({ q, one }: Db) {
   }
   /** How many questions of one run still wait for the user's pick. */
   async function toPickInRun(userId: string, runId: string) {
-    return (await one<{ n: number }>("select count(*)::int as n from card_updates where user_id = $1 and run_id = $2 and source = 'ai_email' and status = 'proposed'", [userId, runId]))?.n ?? 0;
+    // the same questions the page shows and counts: one whose jobs are all at that step already is not one
+    return (await one<{ n: number }>(
+      `select count(*)::int as n from card_updates u left join cards c on c.id = u.card_id
+        where u.user_id = $1 and u.run_id = $2 and u.source = 'ai_email' and u.status = 'proposed'
+          and ((u.card_id is not null and c.applied_at is not null and u.to_stage <> coalesce(c.stage, 'applied'))
+            or (u.card_id is null and exists (select 1 from cards x where x.id = any(u.candidates) and x.user_id = u.user_id and x.applied_at is not null
+                  and coalesce(x.stage, 'applied') <> 'dropped' and coalesce(x.stage, 'applied') <> u.to_stage)))`, [userId, runId]))?.n ?? 0;
   }
 
   return { appliedList, countsOf, proposals, navCount, history, setStage, undoableInRun, undoRun, toPickInRun, pickedInRun, markApplied, unapply, reapply, editCard, snooze, undoUpdate, undoLast, confirmUpdate, dismissUpdate,

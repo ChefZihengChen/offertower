@@ -34,6 +34,7 @@ const ALLOWED = {
   "src/lib/page-read.ts": ["http"],                            // only net.isIP, to refuse private addresses; the request itself goes through outbound
   "src/lib/refresh.ts": ["process"],                            // runs the job pipeline (pipeline/run.py): downloads jobs, sends nothing of the user's
   "src/lib/refresh-core.mjs": ["process"],
+  "src/lib/mail-auto-core.ts": ["process"],                      // starts the daily email check's runner (registered with the guard's child(); the runner itself, outside the project, is the only thing that starts the AI tool and reads the stop marker), launchctl, `ps` through the runner's own helpers
   "src/lib/labels.ts": ["fetch"],                               // browser code: the page's own calls to this app
 };
 

@@ -15,14 +15,21 @@ import os from "node:os";
 import path from "node:path";
 import * as R from "../../mail-runner/runner-core.mjs";
 import type { FailCode, MailTool } from "../../mail-runner/runner-core.mjs";
+import { scopeCheck, STOP_FILE } from "./guard/stopfile.mjs";
+import type { Guard } from "./guard/core";
 import type { Clock, Db, trackWith } from "./track-core";
 
 type Track = ReturnType<typeof trackWith>;
+/** What this file asks of the shared guard layer (lib/guard): the stop marker, a run in the log, the processes to kill, the write that is logged and can
+ *  be taken back, the billing the tool reports, and the take-back itself. The real one is `guard` from lib/guard; tests hand in one on their own database. */
+export type MailGuard = Pick<Guard, "stopState" | "check" | "begin" | "end" | "note" | "child" | "commit" | "billingSeen" | "undoOne">;
 export type Env = Record<string, string | undefined>;
 export const DEFAULT_TIME = "07:00";
 /** A run that is more than this late is run when the web page opens. */
 export const CATCH_UP_AFTER_MS = 10 * 60 * 1000;
 const RUNNER_FILES = ["run.mjs", "runner-core.mjs", "guideline.md", "answer-schema.json"];
+/** The runner's own copy of the stop marker's reader (lib/guard/stopfile.mjs), and the run id it must have to be one of ours (the label of the undo record). */
+const RUN_ID_RE = /^\d{14}-\d{1,10}$/;
 
 // ------------------------------------------------------------------------------------------------ paths and tools
 
@@ -120,7 +127,9 @@ function readJson<T = Record<string, unknown>>(file: string): T | null {
 }
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } };
 
-export type Config = { version: 1; tool: MailTool; bin: string; lang: "zh" | "en"; time: string; notify: string | null; timeoutMs?: number };
+export type Config = { version: 1; tool: MailTool; bin: string; lang: "zh" | "en"; time: string; notify: string | null; timeoutMs?: number;
+  /** the web app's data folder: the runner reads the stop marker there too (either copy saying stop is a stop) */
+  dataDir?: string };
 export type RunStatus = {
   runId: string; trigger: string; tool: string; startedAt: number; finishedAt: number; ok: boolean; reason: FailCode | null; paused: boolean; noJobs: boolean;
   read: number; updates: number; dropped: number; lastSuccessAt: number | null;
@@ -147,15 +156,29 @@ export type MailState = {
   prefs: { time: string; tool: MailTool } | null;
   /** the last run was a make-up run: "missed" (the computer was off at the time) or "paused" (the 30-day pause ended when the page was opened) */
   caughtUp: "missed" | "paused" | null;
+  /** AI is stopped for this: "all" (the whole stop) or "mail" (the mail kind alone); null = not stopped. Turning on, "check now" and the make-up run
+   *  are refused (409 { code: "ai_stopped" }) while it is not null; turning off, "stop this check", taking back and the time still work. */
+  aiStopped: "all" | "mail" | null;
 };
 
-type Mem = { gen: number; enabling: { tool: MailTool } | null; fail: { reason: FailCode; tool: MailTool } | null; busy: Promise<void> | null; importing: Promise<unknown> | null; stopped?: boolean; thisRun: { startedAt: number; trigger: string } | null };
+type GuardRun = { id: string; epoch: number; runnerId?: string; ended?: boolean };
+type Mem = { gen: number; enabling: { tool: MailTool } | null; fail: { reason: FailCode; tool: MailTool } | null; busy: Promise<void> | null; importing: Promise<unknown> | null; stopped?: boolean; thisRun: { startedAt: number; trigger: string } | null;
+  /** the guard's run for the check this app started (its log start is written before the runner is launched) */
+  guardRun?: GuardRun | null; refused?: "ai_stopped" | "log_failed" | null };
 type G = { __mail?: Mem };
 
 export type MailDeps = {
   db: Db; track: Track; userId: () => Promise<string>; clock: (userId: string) => Promise<Clock>;
   env?: Env; platform?: string; runnerDir?: string; now?: () => number; node?: string;
+  /** the shared guard layer (lib/guard). Without it nothing is logged or stopped (only for tests of the parts that do not need it). */
+  guard?: MailGuard;
+  /** the web app's data folder (where the guard's stop marker lives); the runner reads it too */
+  dataDir?: string;
 };
+
+/** A line of runs.jsonl (the runner's own record of its runs, see run.mjs) folded into one run. */
+type Manifest = { id: string; at: number; end?: number; tool: string; trigger: string; result?: "ok" | "paused" | "no_jobs" | "stopped" | "failed"; reason?: string | null; tokens?: number | null; billing?: "subscription" | "api" | "unknown" | null };
+const asBilling = (v: unknown): "subscription" | "api" | "unknown" | null => (v === "subscription" || v === "api" || v === "unknown" ? v : null);
 
 export function mailWith(deps: MailDeps) {
   const env = deps.env ?? process.env;
@@ -191,9 +214,34 @@ export function mailWith(deps: MailDeps) {
 
   function copyRunner() {
     for (const f of RUNNER_FILES) writeFileAtomic(P.file(f), fs.readFileSync(path.join(/* turbopackIgnore: true */ runnerDir, f), "utf8"));
+    // the stop marker's reader, from the guard layer: the runner checks the marker with the very code the app does
+    writeFileAtomic(P.file("stopfile.mjs"), fs.readFileSync(path.join(/* turbopackIgnore: true */ runnerDir, "..", "src", "lib", "guard", "stopfile.mjs"), "utf8"));
   }
   function writeConfig(c: Config) {
-    writeFileAtomic(P.file("config.json"), JSON.stringify(c));
+    writeFileAtomic(P.file("config.json"), JSON.stringify({ ...c, ...(deps.dataDir ? { dataDir: path.resolve(deps.dataDir) } : {}) }));
+  }
+
+  // ---------------------------------------------------------------------------------------------- the stop marker (lib/guard)
+
+  const G = deps.guard;
+  /** Is AI stopped for this check: the whole stop, or the mail kind's own? */
+  const aiStopped = (): "all" | "mail" | null => {
+    if (!G) return null;
+    const st = G.stopState();
+    return st.stopped ? "all" : scopeCheck(st, "mail", null).stopped ? "mail" : null;
+  };
+  /** The guard's copy of the marker in this folder (it is written only into folders that exist, so a folder made now has none): the runner reads it
+   *  before it starts, while it works and before it writes. Called when the folder is made, when a check starts and whenever the page opens, so that
+   *  the two copies agree again after a write that failed or a resume. Either copy saying stop is a stop. */
+  function syncStopCopy() {
+    if (!G || !fs.existsSync(/* turbopackIgnore: true */ P.dir)) return;
+    try {
+      const st = G.stopState();
+      const text = JSON.stringify({ v: 1, stopped: st.stopped, epoch: st.epoch, at: st.at || "", by: st.by === "ai" ? "ai" : "web", items: st.items ?? [] }) + "\n";
+      let cur = "";
+      try { cur = fs.readFileSync(P.file(STOP_FILE), "utf8"); } catch { /* none yet */ }
+      if (cur !== text) writeFileAtomic(P.file(STOP_FILE), text);
+    } catch { /* the folder is gone */ }
   }
   /** jobs.json: the jobs the user applied to, for the runner. openedAt is when the user last opened the web page. */
   async function writeJobs(userId: string, openedAt?: number) {
@@ -246,6 +294,12 @@ export function mailWith(deps: MailDeps) {
   async function wipe(waitBusy = true): Promise<{ ok: true } | { ok: false; code: "launchctl" | "folder" }> {
     await stopRunning(waitBusy);
     if (!(await uninstall())) return { ok: false, code: "launchctl" };
+    // the runner's own record of its runs goes into the AI log first: it is deleted with the folder (stopped: one line per run)
+    if (G && fs.existsSync(/* turbopackIgnore: true */ P.file("runs.jsonl"))) {
+      const next = (mem.importing ?? Promise.resolve()).catch(() => {}).then(() => backfill(readManifest(), { force: true }));
+      mem.importing = next;
+      await next.catch(() => {});
+    }
     try { fs.rmSync(P.dir, { recursive: true, force: true }); } catch { /* checked below */ }
     return fs.existsSync(/* turbopackIgnore: true */ P.dir) ? { ok: false, code: "folder" } : { ok: true };
   }
@@ -253,20 +307,60 @@ export function mailWith(deps: MailDeps) {
   // ---------------------------------------------------------------------------------------------- one run
 
   /** Start the runner and wait until it ends; then take in what it found. Returns its status. */
-  function runner(trigger: string, userId: string, why?: "missed" | "paused"): Promise<RunStatus | null> {
+  async function runner(trigger: string, userId: string, why?: "missed" | "paused"): Promise<RunStatus | null> {
     const cfg = configOf();
+    mem.refused = null;
+    // The start goes into the log before anything is launched; stopped (or a log that cannot be written): nothing is launched at all.
+    let gr: GuardRun | null = null;
+    if (G) {
+      const b = await G.begin({ actor: "mail", action: "mail_check", tool: cfg?.tool ?? null, kind: "mail" });
+      if (!b.ok) { mem.refused = b.code === "stopped" ? "ai_stopped" : "log_failed"; return null; }
+      gr = { id: b.runId, epoch: b.epoch };
+    }
+    syncStopCopy();
+    const startedAt = now();
     return new Promise((resolve) => {
       const child = spawn(deps.node ?? fs.realpathSync(process.execPath), [P.file("run.mjs"), `--trigger=${trigger}`, ...(why ? [`--why=${why}`] : [])], {
         cwd: P.dir, stdio: "ignore", detached: true, env: R.minimalEnv(env, cfg?.bin) as NodeJS.ProcessEnv,
       });
-      mem.thisRun = { startedAt: now(), trigger };
-      child.on("error", () => { mem.thisRun = null; resolve(null); });
+      mem.thisRun = { startedAt, trigger };
+      if (G && gr) {
+        // A stop kills the runner and the AI tool it started (the tool has a group of its own, found through run.lock) at once; the runner also looks at the
+        // marker itself about every second, so that a stop works when this app is not open.
+        G.child(gr.id, { kill: () => killRun(child.pid), once: (ev: string, cb: () => void) => child.once(ev, cb) }, { group: false });
+      }
+      child.on("error", () => { mem.thisRun = null; if (G && gr) void G.end(gr.id, { status: "failed", note: "spawn" }); resolve(null); });
       child.on("close", async () => {
         mem.thisRun = null;
+        // this very run's own status (written by it, after it began) says which run of the runner's record it was
+        const s0 = readJson<RunStatus>(P.file("status.json"));
+        const runnerId = s0 && typeof s0.runId === "string" && RUN_ID_RE.test(s0.runId) && s0.startedAt >= startedAt - 5000 ? s0.runId : undefined;
+        if (gr) mem.guardRun = { ...gr, runnerId };
         try { await importInbox(userId); } catch (e) { console.error("[open-jobhunt] mail import failed", (e as Error).message); }
+        // not ended by the import (no news, a failure, stopped): its end goes into the log now, from the runner's record
+        const cur = mem.guardRun;
+        mem.guardRun = null;
+        if (G && cur && !cur.ended) {
+          try {
+            const m = runnerId ? readManifest().get(runnerId) : undefined;
+            await endRun(cur.id, m, runnerId ? {} : { status: "failed", note: "no_status" });
+            if (runnerId) markLogged(runnerId);
+          } catch { /* the log cannot be written: the run has no end row; the guard says so */ }
+        }
         resolve(readJson<RunStatus>(P.file("status.json")));
       });
     });
+  }
+  /** The runner's process group and the tool's (its pid is in run.lock; trusted only when it still started when the lock says), ended by force. */
+  function killRun(pid: number | undefined) {
+    const l = readJson<R.RunLock>(P.file("run.lock"));
+    if (l?.child && R.childIsLive(l)) { try { process.kill(-l.child, "SIGKILL"); } catch { try { process.kill(l.child, "SIGKILL"); } catch { /* gone */ } } }
+    if (pid) {
+      // the runner is asked to end first (it writes "stopped" and keeps nothing); when it is still there a second later it is ended by force
+      try { process.kill(pid, "SIGTERM"); } catch { /* gone */ }
+      setTimeout(() => { try { process.kill(-pid, "SIGKILL"); } catch { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } } }, 1000).unref();
+    }
+    return true;
   }
   const background = (p: Promise<unknown>) => {
     const done = p.then(() => {}, () => {}).finally(() => { if (mem.busy === done) mem.busy = null; });
@@ -275,30 +369,198 @@ export function mailWith(deps: MailDeps) {
 
   /** Take what the runner left in inbox/ into the database: one suggestion at a time, each checked by track.submit (a bad one
    *  is dropped, not the rest). The same email is never taken twice. Then jobs.json is brought up to date. */
-  function importInbox(userId: string): Promise<{ auto: number; proposed: number }> {
+  type InboxBody = { updates?: unknown; runId?: unknown; stop?: unknown; filteredAt?: unknown; rollback?: { lastSuccessAt?: unknown; reported?: unknown } };
+  type Item = { card?: unknown; candidates?: unknown; to_stage?: unknown; source: string; summary?: unknown; email_subject?: unknown; email_date?: unknown; due_on?: unknown; sure: boolean; email_key?: unknown };
+  const itemOf = (u: unknown): Item => {
+    const x = (u && typeof u === "object" ? u : {}) as Record<string, unknown>;
+    return JSON.parse(JSON.stringify({ card: x.card, candidates: x.candidates, to_stage: x.to_stage, source: "ai_email", summary: x.summary, email_subject: x.email_subject, email_date: x.email_date, due_on: x.due_on, sure: x.sure === true, email_key: x.email_key }));
+  };
+
+  // ---------------------------------------------------------------------------------------------- the runner's own record of its runs
+
+  /** runs.jsonl (written by run.mjs, only ever added to): one `begin` and one `end` line per run, folded into one record each. */
+  function readManifest(): Map<string, Manifest> {
+    const out = new Map<string, Manifest>();
+    let text = "";
+    try { text = fs.readFileSync(P.file("runs.jsonl"), "utf8"); } catch { return out; }
+    for (const line of text.split("\n").slice(-2000)) {
+      let o: Record<string, unknown> | null = null;
+      try { o = JSON.parse(line); } catch { continue; }
+      if (!o || typeof o.id !== "string" || !RUN_ID_RE.test(o.id)) continue;
+      const m = out.get(o.id) ?? { id: o.id, at: typeof o.at === "number" ? o.at : 0, tool: "", trigger: "" };
+      if (o.e === "begin") Object.assign(m, { at: typeof o.at === "number" ? o.at : m.at, tool: String(o.tool ?? ""), trigger: String(o.trigger ?? "") });
+      if (o.e === "end") {
+        const r = o.result;
+        Object.assign(m, { end: typeof o.at === "number" ? o.at : m.at, tool: String(o.tool ?? m.tool), trigger: String(o.trigger ?? m.trigger),
+          result: r === "ok" || r === "paused" || r === "no_jobs" || r === "stopped" || r === "failed" ? r : "failed", reason: typeof o.reason === "string" ? o.reason : null,
+          tokens: Number.isSafeInteger(o.tokens) && (o.tokens as number) >= 0 ? (o.tokens as number) : null, billing: asBilling(o.billing) });
+      }
+      out.set(o.id, m);
+    }
+    return out;
+  }
+  const loggedIds = () => { const l = readJson<unknown>(P.file("logged.json")); return new Set(Array.isArray(l) ? l.filter((x): x is string => typeof x === "string") : []); };
+  const markLogged = (id: string) => {
+    try { const l = [...loggedIds()]; if (!l.includes(id)) writeFileAtomic(P.file("logged.json"), JSON.stringify([...l, id].slice(-300))); } catch { /* the folder is gone */ }
+  };
+  const logCode = (v: unknown) => String(v ?? "").toLowerCase().replace(/[^a-z0-9_]+/g, "_").slice(0, 30) || undefined;
+  const statusOf = (m?: Manifest) => (!m || m.result === "failed" || !m.result ? "failed" : m.result === "stopped" ? "stopped" : "ok");
+  const noteOf = (m?: Manifest) => (!m?.result ? "no_record" : m.result === "failed" ? logCode(m.reason) ?? "failed" : m.result === "paused" || m.result === "no_jobs" ? m.result : undefined);
+
+  /** The end of a run in the log: with the tool's token count and the billing it reported. A login that is not the subscription is also written as a
+   *  refusal (the run was ended at once and nothing of it was kept). Only codes and numbers: no company, no job, no email. */
+  async function endRun(id: string, m: Manifest | undefined, o: { status?: string; note?: string } = {}) {
+    if (!G) return;
+    if (m?.billing === "api") await G.billingSeen(id, "api");
+    else if (m?.billing === "subscription") await G.billingSeen(id, "subscription");
+    await G.end(id, { status: o.status ?? statusOf(m), tokens: m?.tokens ?? null, ...(m?.billing ? { billing: m.billing } : {}), note: o.note ?? noteOf(m) });
+  }
+
+  /** The stop numbers a result was made under still stand: the whole stop's and the mail kind's, both as they were when the run began. */
+  function stampOk(s: unknown): boolean {
+    if (!G) return true;
+    const x = s as { epoch?: unknown; sig?: unknown } | null;
+    if (!x || !Number.isSafeInteger(x.epoch) || typeof x.sig !== "string") return false;
+    return x.epoch === G.stopState().epoch && x.sig === G.check("mail", null).sig;
+  }
+
+  /** A result that cannot be taken in (a stop came while it was made): the file is thrown away, and the run's emails are as if never read: they leave
+   *  `reported` and the time of the last good run goes back to what it was before this run, so the next run reads them again. false: a check is
+   *  running now (it would write status.json over this), so the file stays for the next time. */
+  async function discard(file: string, body: InboxBody | null): Promise<boolean> {
+    if (await lockInfo()) return false;
+    const rb = body?.rollback;
+    const st = readJson<RunStatus & { reported?: { k?: string; e?: string; c?: number[]; at?: number }[] }>(P.file("status.json"));
+    if (st && rb) {
+      const idOf = (x: { k?: string; e?: string; c?: number[] }) => `${x.k ?? ""}|${x.e ?? ""}|${(x.c ?? []).join(",")}`;
+      const t = typeof body?.filteredAt === "number" ? body.filteredAt : null;
+      const rest = (Array.isArray(st.reported) ? st.reported : []).filter((x) => x && x.at !== t);
+      const have = new Set(rest.map(idOf));
+      for (const x of Array.isArray(rb.reported) ? (rb.reported as typeof rest) : []) if (x && typeof x.k === "string" && !have.has(idOf(x))) rest.push(x);
+      const before = typeof rb.lastSuccessAt === "number" ? rb.lastSuccessAt : null;
+      const cur = typeof st.lastSuccessAt === "number" ? st.lastSuccessAt : null;
+      const next: Record<string, unknown> = { ...st, reported: rest, lastSuccessAt: before === null ? null : cur === null ? before : Math.min(cur, before) };
+      // this very run's status says it was stopped (not a failure: the page shows no pop-up), with nothing of it kept
+      if (st.runId === body?.runId) Object.assign(next, { ok: false, stopped: true, reason: null, paused: false, noJobs: false, read: 0, updates: 0, dropped: 0, repeated: 0 });
+      try { writeFileAtomic(P.file("status.json"), JSON.stringify(next)); } catch { /* the folder is gone */ }
+    }
+    fs.rmSync(file, { force: true });
+    return true;
+  }
+
+  /** Take what the runner left in inbox/ into the database, one result file at a time: the start and end of the run in the AI log, the writes in one
+   *  logged transaction that can be taken back as a whole (lib/guard), each suggestion checked by track.submit (a bad one is dropped, not the rest).
+   *  The same email is never taken twice. A file is thrown away (and its emails read again later) when a stop came after the run began; nothing is
+   *  taken in while AI is stopped; when the log cannot be written the file stays for the next time. Then jobs.json is brought up to date. */
+  function importInbox(userId: string, o: { force?: boolean } = {}): Promise<{ auto: number; proposed: number }> {
     const run = async () => {
       const total = { auto: 0, proposed: 0 };
       let names: string[] = [];
-      try { names = fs.readdirSync(/* turbopackIgnore: true */ P.inbox).filter((n) => n.endsWith(".json")).sort(); } catch { return total; }
+      try { names = fs.readdirSync(/* turbopackIgnore: true */ P.inbox).filter((n) => n.endsWith(".json")).sort(); } catch { names = []; }
       const clock = await deps.clock(userId);
+      const manifest = readManifest();
+      let took = 0;
       for (const n of names) {
         const f = path.join(P.inbox, n);
-        const body = readJson<{ updates?: unknown; runId?: unknown }>(f);
+        const body = readJson<InboxBody>(f);
         const runId = typeof body?.runId === "string" ? body.runId : null;
-        for (const u of Array.isArray(body?.updates) ? body.updates.slice(0, 100) : []) {
-          const x = (u && typeof u === "object" ? u : {}) as Record<string, unknown>;
-          const item = { card: x.card, candidates: x.candidates, to_stage: x.to_stage, source: "ai_email", summary: x.summary, email_subject: x.email_subject, email_date: x.email_date, due_on: x.due_on, sure: x.sure === true, email_key: x.email_key };
-          const r = await deps.track.submit(userId, [JSON.parse(JSON.stringify(item))], clock, { runId, keys: true }).catch(() => null);
-          if (r?.ok) { total.auto += r.auto; total.proposed += r.proposed; }
+        const items = Array.isArray(body?.updates) ? body.updates.slice(0, 100).map(itemOf) : [];
+        if (!G) {
+          for (const item of items) {
+            const r = await deps.track.submit(userId, [item], clock, { runId, keys: true }).catch(() => null);
+            if (r?.ok) { total.auto += r.auto; total.proposed += r.proposed; }
+          }
+          fs.rmSync(f, { force: true });
+          took++;
+          continue;
         }
-        fs.rmSync(f, { force: true });
+        if (aiStopped()) break;   // nothing is taken in while stopped; after a resume the file's stop numbers do not fit and it is thrown away
+        if (!body || !runId || !RUN_ID_RE.test(runId)) { fs.rmSync(f, { force: true }); continue; }
+        const m = manifest.get(runId);
+        // the run in the log: the one this app started (its start was written before the runner was launched), or a start written now for a check that ran by itself
+        let gr: GuardRun | null = mem.guardRun && mem.guardRun.runnerId === runId && !mem.guardRun.ended ? mem.guardRun : null;
+        if (!stampOk(body.stop)) {
+          if (!(await discard(f, body))) continue;   // a check is running: the file waits
+          if (gr) { await endRun(gr.id, m, { status: "stopped", note: "discarded" }); gr.ended = true; markLogged(runId); }
+          else if (await logPast(runId, m, { status: "stopped", note: "discarded" })) markLogged(runId);
+          continue;
+        }
+        if (!gr) {
+          const b = await G.begin({ actor: "mail", action: "mail_check", tool: m?.tool || undefined, kind: "mail" });
+          if (!b.ok) { if (b.code === "stopped") break; mem.refused = "log_failed"; break; }   // stopped, or no log: the file stays
+          gr = { id: b.runId, epoch: b.epoch };
+        }
+        const c = await G.commit(gr.id, gr.epoch, async () => {
+          const t = { auto: 0, proposed: 0 };
+          for (const item of items) {
+            // one bad suggestion must not undo the others: each in a savepoint of the same transaction
+            await deps.db.q("savepoint mail_item");
+            try {
+              const r = await deps.track.submit(userId, [item], clock, { runId, keys: true });
+              await deps.db.q("release savepoint mail_item");
+              if (r?.ok) { t.auto += r.auto; t.proposed += r.proposed; }
+            } catch { await deps.db.q("rollback to savepoint mail_item"); }
+          }
+          return t;
+        }, { watch: [{ table: "cards", where: "user_id = $1", params: [userId] }], user: userId, label: `mail_run:${runId}` });
+        if (c.ok) {
+          total.auto += c.value.auto; total.proposed += c.value.proposed;
+          fs.rmSync(f, { force: true });
+          took++;
+          await endRun(gr.id, m);
+          gr.ended = true;
+          markLogged(runId);
+        } else if (c.code === "stopped") {
+          // a stop came between the check and the write: nothing was written; the file goes the way a stale one does
+          if (await discard(f, body)) markLogged(runId);
+          await endRun(gr.id, m, { status: "stopped", note: "discarded" });
+          gr.ended = true;
+        } else {
+          // the log could not be written: nothing was written either; the file stays
+          mem.refused = "log_failed";
+          await G.end(gr.id, { status: "failed", note: "log_failed" });
+          gr.ended = true;
+          break;
+        }
       }
-      if (names.length && fs.existsSync(/* turbopackIgnore: true */ P.file("jobs.json"))) await writeJobs(userId);
+      if (G) await backfill(manifest, o);
+      if (took && fs.existsSync(/* turbopackIgnore: true */ P.file("jobs.json"))) await writeJobs(userId);
       return total;
     };
     const next = (mem.importing ?? Promise.resolve()).catch(() => {}).then(run);
     mem.importing = next;
     return next as Promise<{ auto: number; proposed: number }>;
+  }
+
+  /** A run that is over (and whose result was thrown away, or that had none) goes into the log from the runner's own record: its start and its end,
+   *  with the tool, how it ended, the token count and the billing. Stopped (or an unwritable log): not now; `force` (turning it off, which deletes the
+   *  record) writes one line for the whole run instead. */
+  async function logPast(id: string, m: Manifest | undefined, o: { status?: string; note?: string; force?: boolean } = {}): Promise<boolean> {
+    if (!G || loggedIds().has(id)) return true;
+    const b = await G.begin({ actor: "mail", action: "mail_check", tool: m?.tool || undefined, kind: "mail" });
+    if (b.ok) { await endRun(b.runId, m, o); return true; }
+    if (b.code === "stopped" && o.force) {
+      return G.note({ event: "mail_run", actor: "mail", action: "mail_check", status: o.status ?? statusOf(m), tool: m?.tool || null, billing: m?.billing ?? undefined, tokens: m?.tokens ?? null, note: o.note ?? noteOf(m) });
+    }
+    return false;
+  }
+  /** Every finished run of the runner's record that is not in the log yet, once each (also those with no news, which have no result file). */
+  async function backfill(manifest: Map<string, Manifest>, o: { force?: boolean } = {}) {
+    if (!G) return;
+    const done = loggedIds();
+    const running = !!(await lockInfo());
+    const cut = now() - 30 * 86400_000;
+    for (const m of [...manifest.values()].sort((a, b) => a.at - b.at)) {
+      if (done.has(m.id) || m.at < cut) continue;
+      if (mem.guardRun?.runnerId === m.id) continue;   // the one this app started is ended by its own import
+      let rec: Manifest | undefined = m;
+      if (!m.end) {
+        if (running || now() - m.at < 60_000) continue;   // still going
+        rec = { ...m, end: m.at, result: "failed", reason: "interrupted", tokens: null, billing: null };
+      }
+      if (fs.existsSync(/* turbopackIgnore: true */ path.join(P.inbox, `${m.id}.json`)) && !o.force) continue;   // its result is still to be taken in: that logs it
+      if (await logPast(m.id, rec, { force: o.force })) markLogged(m.id); else if (!o.force) break;
+    }
   }
 
   // ---------------------------------------------------------------------------------------------- reading
@@ -359,12 +621,13 @@ export function mailWith(deps: MailDeps) {
       tool: cfg?.tool ?? mem.enabling?.tool ?? null, time: cfg?.time ?? prefs?.time ?? DEFAULT_TIME, running: !!mem.busy || !!lock, lastRun, showFailDialog,
       thisRun: lock ? { startedAt: lock.at, trigger: lock.trigger ?? "schedule" } : mem.thisRun, prefs,
       caughtUp: lastRun && lastRun.trigger === "catchup" && lastRun.ok && !lastRun.paused ? (lastRun.why === "paused" ? "paused" : "missed") : null,
+      aiStopped: aiStopped(),
     };
   }
 
   // ---------------------------------------------------------------------------------------------- turning on and off
 
-  type Fail = { ok: false; code: "unsupported" | "no_tool" | "bad_time" | "test_guard" | "not_enabled" | "launchctl"; reason?: "off" };
+  type Fail = { ok: false; code: "unsupported" | "no_tool" | "bad_time" | "test_guard" | "not_enabled" | "launchctl" | "ai_stopped"; reason?: "off" };
 
   /** Turn it on: write the files, run once now, and only when that run works install the daily job. Returns at once;
    *  the first run takes a minute or two (state() says "enabling"). A failed first run leaves nothing behind. */
@@ -372,6 +635,7 @@ export function mailWith(deps: MailDeps) {
     if (!mac()) return { ok: false, code: "unsupported" };
     try { guard(); } catch { return { ok: false, code: "test_guard" }; }
     if (mem.enabling || isEnabled()) return { ok: true, started: false };
+    if (aiStopped()) return { ok: false, code: "ai_stopped" };   // stopped: nothing is made, nothing is started
     const tools = detectTools(env, platform);
     const userId = await deps.userId();
     // what was chosen last time is the default (the time and tool survive turning it off)
@@ -394,11 +658,14 @@ export function mailWith(deps: MailDeps) {
         copyRunner();
         writeConfig({ version: 1, tool: t.id, bin: t.path as string, lang, time: time.text, notify: env.OJ_MAIL_NOTIFY ?? null,
           ...(env.OJ_MAIL_TIMEOUT_MS ? { timeoutMs: Number(env.OJ_MAIL_TIMEOUT_MS) } : {}) });
+        // a folder made now has no copy of the stop marker yet (the guard writes into folders that exist): the current one goes in before anything runs
+        syncStopCopy();
         await writeJobs(userId, now());
         const s = await runner("enable", userId);
         if (gen !== mem.gen) return;   // turned off while the first run was going
         // stopped by the user: it was never turned on, nothing is left, and no reason is shown
-        if (mem.stopped || s?.stopped) return await wipe(false);
+        if (mem.stopped || s?.stopped || mem.refused === "ai_stopped" || (aiStopped() && !s?.ok)) return await wipe(false);
+        if (mem.refused === "log_failed") return await fail("other");
         if (!s || !s.ok) return await fail(s?.reason ?? "other");
         if (!(await install(time))) return await fail("other");
         if (gen !== mem.gen) { await wipe(false); return; }
@@ -453,6 +720,7 @@ export function mailWith(deps: MailDeps) {
     // Not on: it is NOT turned on here. Another tab may have just turned it off, and "check now" must not undo that. (The first turning on, and
     // "try again" after it failed, go through enable.)
     if (!cfg || !isEnabled()) return mem.enabling ? { ok: true, started: false } : { ok: false, code: "not_enabled", reason: "off" };
+    if (aiStopped()) return { ok: false, code: "ai_stopped" };   // stopped: "check now" starts nothing (turning it off, the time and taking back still work)
     if (await isRunning()) return { ok: true, started: false };
     const userId = await deps.userId();
     const t = detectTools(env, platform).find((x) => x.id === cfg.tool);
@@ -460,6 +728,7 @@ export function mailWith(deps: MailDeps) {
     copyRunner();
     writeConfig({ ...cfg, bin: t.path, lang: await langOf(userId), notify: env.OJ_MAIL_NOTIFY ?? null,
       ...(env.OJ_MAIL_TIMEOUT_MS ? { timeoutMs: Number(env.OJ_MAIL_TIMEOUT_MS) } : {}) });
+    syncStopCopy();
     await writeJobs(userId);
     background(runner(trigger, userId));
     return { ok: true, started: true };
@@ -485,13 +754,18 @@ export function mailWith(deps: MailDeps) {
         if (!mem.enabling && !isEnabled() && fs.existsSync(P.dir) && !(await isRunning())) await wipe();   // a first run that never finished
         const cfg = configOf();
         if (cfg && isEnabled() && !mem.enabling) {
+          syncStopCopy();   // the page is open: the two copies of the stop marker are brought to agree again
           await importInbox(userId);
           await writeJobs(userId, o.touch ? now() : undefined);
           const status = readJson<RunStatus>(P.file("status.json"));
           const sched = scheduledToday(cfg.time);
+          // a make-up run that was due while AI was stopped is not made up after the resume: it waits for the next time (or the user's own "check now")
+          const held = readJson<{ at?: number }>(P.file("catchup-held.json"));
           // not run today yet; or the runs were paused (no page opened for 30 days) and the user is here again
-          const missed = !status || status.startedAt < sched || (!!status.paused && !!o.touch);
-          if (missed && now() >= sched + CATCH_UP_AFTER_MS && !(await isRunning())) {
+          const missed = !(typeof held?.at === "number" && held.at >= sched) && (!status || status.startedAt < sched || (!!status.paused && !!o.touch));
+          if (missed && now() >= sched + CATCH_UP_AFTER_MS && aiStopped()) {
+            try { writeFileAtomic(P.file("catchup-held.json"), JSON.stringify({ at: sched })); } catch { /* the folder is gone */ }
+          } else if (missed && now() >= sched + CATCH_UP_AFTER_MS && !(await isRunning())) {
             const t = detectTools(env, platform).find((x) => x.id === cfg.tool);
             if (t?.found && t.path) {
               writeConfig({ ...cfg, bin: t.path });
@@ -529,14 +803,41 @@ export function mailWith(deps: MailDeps) {
     return { ok: true, stopped: true };
   }
 
-  /** Take back everything one run changed (and close what it left to choose). */
+  /** The one way a run's changes are taken back, wherever the user asks (here, on the tracking page, or in the AI log): track.undoRun. The job a
+   *  later change of the user's stands on is left as it is (skipped), the questions the run left are not touched (kept), and an email taken back
+   *  stays on record, so reading it again does not change the job again. The AI log's record of the run is taken back the same way, through the guard
+   *  (it calls `undoDelegate` below), so that the log page and the tracking page always say the same. */
   async function undoRun(runId: unknown) {
     if (typeof runId !== "string" || !/^[\w-]{1,60}$/.test(runId)) return { ok: false as const, code: "bad_run" as const };
     const userId = await deps.userId();
-    const r = await deps.track.undoRun(userId, runId);
+    let r: Awaited<ReturnType<Track["undoRun"]>> | null = null;
+    // the log's record of this run, when it has one that is not taken back yet: through the guard, which asks undoDelegate (the same take-back)
+    const rec = G ? await deps.db.one<{ id: number }>("select id::int as id from ai_undo where label = $1 and undone_at is null and purged_at is null order by id desc limit 1", [`mail_run:${runId}`]).catch(() => null) : null;
+    if (G && rec) {
+      const g = await G.undoOne(rec.id);
+      if (g.ok) r = { ok: true as const, undone: g.restored, skipped: g.skipped.length, kept: await deps.track.toPickInRun(userId, runId) };
+    }
+    r ??= await deps.track.undoRun(userId, runId);
     if (fs.existsSync(/* turbopackIgnore: true */ P.file("jobs.json"))) await writeJobs(userId);
     return r;
   }
+  /** What the guard calls to take back a record whose label is `mail_run:<run id>` (the AI log's "undo", "undo all of today", and the change of mind). */
+  async function undoDelegate(userId: string | null, runId: string) {
+    if (!userId || !/^[\w-]{1,60}$/.test(runId)) return { undone: 0, skipped: 0 };
+    const r = await deps.track.undoRun(userId, runId);
+    return { undone: r.undone, skipped: r.skipped };
+  }
+  /** After one email's change was taken back on the tracking page: when that leaves nothing of its run to take back, the log's record of the run is
+   *  marked as taken back too (so that the log page does not offer an undo that does nothing). */
+  async function afterUndo(userId: string, updateId: number) {
+    if (!G) return;
+    try {
+      const u = await deps.db.one<{ run_id: string | null }>("select run_id from card_updates where id = $1 and user_id = $2 and source = 'ai_email'", [updateId, userId]);
+      if (!u?.run_id || !/^[\w-]{1,60}$/.test(u.run_id) || (await deps.track.undoableInRun(userId, u.run_id)) > 0) return;
+      const rec = await deps.db.one<{ id: number }>("select id::int as id from ai_undo where label = $1 and undone_at is null and purged_at is null order by id desc limit 1", [`mail_run:${u.run_id}`]);
+      if (rec) await G.undoOne(rec.id);
+    } catch { /* the page's own answer stands */ }
+  }
 
-  return { state, enable, settings, disable, retry, open, dialogShown, importInbox, stop, undoRun, paths: P, isRunning, waitIdle: async () => { await mem.busy; await mem.importing; } };
+  return { state, enable, settings, disable, retry, open, dialogShown, importInbox, stop, undoRun, undoDelegate, afterUndo, paths: P, isRunning, waitIdle: async () => { await mem.busy; await mem.importing; } };
 }

@@ -562,6 +562,7 @@ function setup(o = {}) {
   const notify = o.notify ?? fakeNotify();
   const dir = tmp("run");
   for (const f of ["run.mjs", "runner-core.mjs", "guideline.md", "answer-schema.json"]) fs.copyFileSync(path.join(SRC, f), path.join(dir, f));
+  fs.copyFileSync(path.join(SRC, "..", "src", "lib", "guard", "stopfile.mjs"), path.join(dir, "stopfile.mjs"));   // the stop marker's reader (the web app copies it too)
   fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ version: 1, tool: cli.kind, bin: cli.bin, lang: "zh", time: "07:00", notify: notify.bin, timeoutMs: 20000, ...o.config }));
   const jobs = o.jobs ?? [job(1, "Lumenfield Analytics"), job(2, "Quillstone")];
   fs.writeFileSync(path.join(dir, "jobs.json"), JSON.stringify({ version: 1, updatedAt: Date.now(), openedAt: Date.now(), jobs, ...o.jobsFile }));

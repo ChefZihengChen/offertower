@@ -522,3 +522,45 @@ test("round 8: the database upgrade adds email_key once and keeps old rows (null
   assert.equal(await sub([mail(c.b, { email_id: ID1 })], "r2"), "1/0/");
   await assert.rejects(() => db.q("update card_updates set email_key = 'not a fingerprint'"), "only 32 hex characters fit");
 });
+
+test("round 10: a question made because the same email changed step the next day, or changed job, says why (and the step it was last read as); a taken-back pick keeps it", async () => {
+  let c = await pair();
+  await sub([mI(c.a, { email_date: day(-2) })], "r1");
+  assert.equal(await sub([mI(c.a, { to_stage: "rejected", email_date: day(-1) })], "r2"), "0/1/");
+  let q = (await K.proposals(U, "UTC"))[0];
+  assert.deepEqual([q.why, q.why_stage], ["reread_stage", "interview"], "read as an interview before");
+  // other jobs than the record's, from an earlier check
+  c = await pair();
+  await sub([mI(c.a)], "r1");
+  assert.equal(await sub([mI(c.b)], "r2"), "0/1/");
+  q = (await K.proposals(U, "UTC"))[0];
+  assert.deepEqual([q.why, q.why_stage], ["reread_job", null]);
+  // an ordinary question has no reason; a pick taken back is the same question again, with the reason
+  c = await pair();
+  await sub([cand([c.a, c.b], { email_id: ID2 })], "r1");
+  assert.deepEqual([(await K.proposals(U, "UTC"))[0].why, (await K.proposals(U, "UTC"))[0].why_stage], [null, null]);
+  c = await pair();
+  await sub([mI(c.a)], "r1");
+  await sub([mI(c.b)], "r2");
+  const id = (await K.proposals(U, "UTC"))[0].id;
+  assert.equal((await K.confirmUpdate(U, id)).ok, true);
+  assert.deepEqual(await K.undoUpdate(U, (await K.history(U, c.b)).at(-1).id), { ok: true, reopened: true });
+  assert.equal((await K.proposals(U, "UTC"))[0].why, "reread_job", "the reopened question keeps its reason");
+});
+
+test("round 10: a question whose jobs are all at that step already is not shown or counted anywhere; it is back when one of them is not (nothing was deleted)", async () => {
+  const c = await pair();
+  await sub([cand([c.a, c.b], { email_id: ID3, email_date: day(-1) })], "r9");
+  assert.deepEqual([await waiting(), await K.navCount(U), await K.toPickInRun(U, "r9")], [1, 1, 1]);
+  await K.setStage(U, c.a, "interview", {});
+  assert.deepEqual([await waiting(), await K.toPickInRun(U, "r9")], [1, 1], "one of the two is still elsewhere: the question stays");
+  await K.setStage(U, c.b, "interview", {});
+  assert.deepEqual([await waiting(), await K.navCount(U), await K.toPickInRun(U, "r9")], [0, 0, 0], "both are there already: nothing left to ask");
+  assert.equal((await db.one("select count(*)::int as n from card_updates where status = 'proposed'")).n, 1, "the row is still there");
+  await K.setStage(U, c.b, "applied", {});
+  assert.deepEqual([await waiting(), await K.navCount(U), await K.toPickInRun(U, "r9")], [1, 1, 1], "back, with its choices");
+  // a dropped job is not one of the choices: with the other at the step, nothing is left to ask either
+  await K.setStage(U, c.a, "interview", {});
+  await K.setStage(U, c.b, "dropped", {});
+  assert.deepEqual([await waiting(), await K.navCount(U)], [0, 0]);
+});
