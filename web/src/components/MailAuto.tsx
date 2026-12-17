@@ -7,8 +7,8 @@ import { send } from "@/lib/labels";
 import { MAIL_CHANGED, openMail } from "./MailFailDialog";
 import {
   boxText, boxTitle, caughtUpText, clockText, enableRefusedText, enablingHint, enablingText, failedWhen, failText, firstDoneText, headText,
-  lastText, noJobsText, noToolText, notMacText, offToast, privacyText, runningText, stoppedToast, toolName, twiceText, undoRunToast,
-  usableTools, usingText, viewOf, type MailState,
+  lastText, noJobsText, noToolText, notMacText, offAlreadyText, offToast, pickText, privacyText, runCounts, runningText, stoppedToast,
+  switchedText, toolName, twiceText, undoRunToast, usableTools, usingText, viewOf, type MailState,
 } from "./mail-text";
 
 // "每天自动看邮件" at the top of Applications (docs/specs/每天自动看邮件_设计.md section 2): a blue box while it is off (or one
@@ -73,8 +73,10 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
     was.current = n;
     setS(n);
     setNow(Date.now());
+    // "Done. Read 12 emails…" belongs to the first run only: gone once another run starts
+    if (n.enabling || n.running) setDone("");
     if (before.enabling && !n.enabling) {
-      if (n.enabled && n.lastRun?.ok) setDone(firstDoneText(t, n.lastRun.read, n.lastRun.changed.length));
+      if (n.enabled && n.lastRun?.ok) setDone(firstDoneText(t, n.lastRun.read, runCounts(n.lastRun).updated));
     }
     if ((before.enabling || before.running) && !n.enabling && !n.running) router.refresh();
   }, [router, t]);
@@ -111,12 +113,21 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
   }, []);
 
 
+  /** After a press, the keyboard focus goes to the area (its result), not back to the top of the page. */
+  const focusArea = () => window.setTimeout(() => {
+    const el = area.current;
+    if (!el) return;
+    if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+    el.focus({ preventScroll: true });
+  }, 80);
+
   async function enable() {
     setBusy("enable");
     setErr("");
     setDone("");
     const r = await send<{ started: boolean }>("/api/mail/enable", tool ? { tool } : {});
     setBusy("");
+    focusArea();
     if (!r.ok) {
       const code = typeof r.data?.code === "string" ? r.data.code : r.code;
       if (code === "no_tool" || code === "unsupported") { await reload(); return; }
@@ -130,9 +141,10 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
     setBusy("stop");
     const r = await send<{ stopped: boolean }>("/api/mail/stop");
     setBusy("");
+    focusArea();
     if (!r.ok) { say(r.code === "network" ? netText(t) : t("没停下来，请再点一次。", "It didn't stop. Press it again.")); return; }
-    setDone("");
-    say(stoppedToast(t));
+    // stopped false: it had already finished; its result is shown, not "nothing changed"
+    if (r.data.stopped !== false) { setDone(""); say(stoppedToast(t)); }
     await reload();
   }
   async function retry(now = false) {
@@ -140,8 +152,10 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
     setErr("");
     const r = await send<{ started: boolean }>("/api/mail/retry", now ? { now: true } : {});
     setBusy("");
+    focusArea();
     if (!r.ok) {
-      const code = typeof r.data?.code === "string" ? r.data.code : r.code;
+      const code = typeof r.data?.reason === "string" ? r.data.reason : typeof r.data?.code === "string" ? r.data.code : r.code;
+      if (code === "off") { say(offAlreadyText(t)); await reload(); return; }   // turned off meanwhile (another tab)
       if (code === "no_tool") setErr(t(`没找到 ${toolNow}。确认它还装着并且登录了，再点一次。`, `${toolNow} wasn't found. Make sure it is still installed and signed in, then press it again.`));
       else setErr(enableRefusedText(t, code));
       return;
@@ -153,10 +167,11 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
     const id = s.lastRun?.runId;
     if (!id) return;
     setBusy("undo");
-    const r = await send<{ undone: number; skipped: number }>("/api/mail/undo-run", { runId: id });
+    const r = await send<{ undone: number; skipped: number; kept?: number }>("/api/mail/undo-run", { runId: id });
     setBusy("");
+    focusArea();
     if (!r.ok) { say(r.code === "network" ? netText(t) : t("没改回去，请再试一次。", "Nothing was changed back. Please try again.")); return; }
-    say(undoRunToast(t, r.data.undone ?? 0, r.data.skipped ?? 0));
+    say(undoRunToast(t, r.data.undone ?? 0, r.data.skipped ?? 0, r.data.kept ?? 0));
     router.refresh();
     await reload();
   }
@@ -164,7 +179,9 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
     setBusy("off");
     const r = await send("/api/mail/disable");
     setBusy("");
-    if (!r.ok) { say(r.code === "network" ? netText(t) : t("没关掉，请再点一次。", "It didn't turn off. Press it again.")); return; }
+    focusArea();
+    // not turned off (launchctl / folder): it is still on, and the page keeps showing it on
+    if (!r.ok) { say(r.code === "network" ? netText(t) : t("没关掉，还开着。请再点一次。", "It didn't turn off; it's still on. Press it again.")); await reload(); return; }
     setSettings(false);
     setDone("");
     setOpened(true);
@@ -248,7 +265,7 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
         {s.enableFailed && !enabling && (
           <div role="alert" className="mt-3 rounded-md border border-rose-200 bg-white p-3 text-rose-800" data-mail-enable-failed>
             <p className="font-medium">{t("这次没开成，什么都没留下。", "It didn't turn on, and nothing was left behind.")}</p>
-            <p className="mt-0.5">{failText(t, s.enableFailed.reason, toolName(s.tools, s.tool ?? chosen), s.time)}</p>
+            <p className="mt-0.5">{failText(t, s.enableFailed.reason, toolName(s.tools, s.tool ?? chosen), s.time, true)}</p>
           </div>
         )}
         <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -287,10 +304,12 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
 
   // ---------------------------------------------------------------------------------------------- C / D / running: on, one line
   const r = s.lastRun;
-  const hours = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}:00`);
-  const times = hours.includes(s.time) ? hours : [...hours, s.time].sort();
+  const last = r ? lastText(t, r, nowMs, applied) : null;
+  // every half hour (7:00, 7:30…); a time set some other way stays in the list
+  const halves = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
+  const times = halves.includes(s.time) ? halves : [...halves, s.time].sort();
   return (
-    <section id="mail" ref={area} data-mail-auto data-mail-view={view} className="mb-4 scroll-mt-20 text-sm text-slate-700">
+    <section id="mail" ref={area} tabIndex={-1} data-mail-auto data-mail-view={view} className="mb-4 scroll-mt-20 rounded-md text-sm text-slate-700 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600">
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="font-medium text-slate-800">{headText(t, s.time)}</span>{sep}
         {view === "running" ? (
@@ -301,16 +320,25 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
           </>
         ) : view === "failed" && r ? (
           <>
-            <span className="min-w-0 break-words text-rose-700" data-mail-fail>{failedWhen(t, r.startedAt, nowMs)}{failText(t, r.reason, toolNow, s.time)}</span>
+            {/* the reason names the tool that ran (lastRun.tool), not the one chosen now */}
+            <span className="min-w-0 break-words text-rose-700" data-mail-fail>{failedWhen(t, r.startedAt, nowMs)}{failText(t, r.reason, toolName(s.tools, r.tool || s.tool), s.time)}</span>
             <button type="button" onClick={() => retry(false)} disabled={busy !== ""} aria-busy={busy === "retry"} className={btn.primarySm} data-mail-retry>
               {busy === "retry" ? t("正在开始…", "Starting…") : t("再试一次", "Try again")}</button>
           </>
-        ) : r ? (
+        ) : view === "switched" ? (
+          <>
+            <span className="min-w-0 break-words" data-mail-switched>{switchedText(t, toolNow, s.time)}</span>
+            <button type="button" onClick={() => retry(true)} disabled={busy !== ""} aria-busy={busy === "now"} className={btn.secondarySm} data-mail-now-line>
+              {busy === "now" ? t("正在开始…", "Starting…") : t("现在看一次", "Check now")}</button>
+          </>
+        ) : r && last ? (
           <span className="min-w-0 break-words" data-mail-last>
-            {lastText(t, r, nowMs)}
-            {!r.stopped && !r.paused && r.changed.map((c, i) => (
+            {last.text}
+            {last.list && r.changed.map((c, i) => (
               <span key={c.card}>{i > 0 && t("、", ", ")}<a href={`#job-${c.card}`} onClick={jump(c.card)} className={link}>{c.company || t("（没写公司）", "(no company)")}</a></span>
             ))}
+            {/* the comma stays outside the link, so it does not run into the company names before it */}
+            {last.pick > 0 && <>{pickText(t, last.pick).replace(/^([，,]\s?).*/, "$1")}<a href="#confirm" className={link} data-mail-to-pick>{pickText(t, last.pick).replace(/^[，,]\s?/, "")}</a></>}
           </span>
         ) : (
           <span>{t("还没看过。", "Not checked yet.")}</span>
@@ -324,12 +352,12 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
           {t("设置", "Settings")} <span aria-hidden>{settings ? "▾" : "▸"}</span></button>
       </p>
       {done && view === "on" && <p role="status" className="mt-1 text-emerald-700" data-mail-done>{done}</p>}
-      {s.caughtUp && view === "on" && !done && <p className="mt-1 text-slate-600" data-mail-caught-up>{caughtUpText(t)}</p>}
+      {s.caughtUp && view === "on" && !done && <p className="mt-1 text-slate-600" data-mail-caught-up>{caughtUpText(t, s.caughtUp)}</p>}
       {settings && (
         <div id={settingsId} className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3" data-mail-settings-panel>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <label className="flex items-center gap-2">
-              <span className="shrink-0 font-medium text-slate-800">{t("每天几点看", "Time each day")}</span>
+              <span className="shrink-0 font-medium text-slate-800 sm:whitespace-nowrap">{t("每天几点看", "Time each day")}</span>
               <select value={s.time} onChange={(e) => saveSetting({ time: e.target.value })} className={`${field} w-auto`} data-mail-time>
                 {times.map((x) => <option key={x} value={x}>{clockText(x)}</option>)}
               </select>

@@ -1,9 +1,10 @@
 "use client";
+import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { btn } from "@/components/ui";
 import { tFor, type Locale } from "@/lib/i18n";
 import { send } from "@/lib/labels";
-import { dialogTitle, failText, retryToast, toolName, type MailState } from "./mail-text";
+import { dialogTitle, failText, offAlreadyText, retryToast, toolName, type MailState } from "./mail-text";
 
 // The daily email check did not run (docs/specs/每天自动看邮件_设计.md section 4): on the first page the user opens that day,
 // once, one reason and what to do, with "Try again". Not while the first-use notice is still open (skip): it waits for the next
@@ -30,12 +31,31 @@ export function MailFailDialog({ locale, skip }: { locale: Locale; skip: boolean
   const [busy, setBusy] = useState(false);
   const title = useId();
   const first = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const back = useRef<Element | null>(null);
+  const path = usePathname() ?? "";
+  // The first-use notice was open on this page: the pop-up waits for the next page the user opens (held = the page it waits on).
+  const held = useRef<string | null>(skip ? path : null);
+  const shown = useRef(false);   // once per load of the site
 
   useEffect(() => {
+    // the page was opened: always told (it notes the user is here), even while the pop-up waits
+    const opening = openMail().p;
+    if (skip) { held.current = path; return; }
+    let fresh = false;
+    if (held.current !== null) {
+      if (held.current === path) return;   // the notice was just closed on this same page: not now
+      held.current = null;
+      fresh = true;
+    }
+    if (shown.current) return;
     let live = true;
-    openMail().p.then((st) => {
-      if (!live || !st?.showFailDialog || skip || !st.lastRun) return;
+    const got: Promise<MailState | null> = fresh
+      ? fetch("/api/mail").then((r) => (r.ok ? (r.json() as Promise<MailState>) : null)).catch(() => null)
+      : opening;
+    got.then((st) => {
+      if (!live || shown.current || !st?.showFailDialog || !st.lastRun) return;
+      shown.current = true;
       back.current = document.activeElement;
       setShownAt(Date.now());
       setS(st);
@@ -43,13 +63,22 @@ export function MailFailDialog({ locale, skip }: { locale: Locale; skip: boolean
       void send("/api/mail/dialog", {});
     });
     return () => { live = false; };
-  }, [skip]);
+  }, [skip, path]);
   const open = !!s;
   useEffect(() => {
     if (!open) return;
     first.current?.focus();
-    // Esc is "OK"; the page behind does not scroll while it is open
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { setS(null); (back.current as HTMLElement | null)?.focus?.(); } };
+    // Esc is "OK"; Tab stays inside the pop-up; the page behind does not scroll while it is open
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { setS(null); (back.current as HTMLElement | null)?.focus?.(); return; }
+      if (e.key !== "Tab" || !panel.current) return;
+      const list = [...panel.current.querySelectorAll<HTMLElement>("button:not([disabled])")];
+      if (!list.length) return;
+      const i = list.indexOf(document.activeElement as HTMLElement);
+      const next = e.shiftKey ? (i <= 0 ? list.length - 1 : i - 1) : (i === -1 || i === list.length - 1 ? 0 : i + 1);
+      e.preventDefault();
+      list[next].focus();
+    };
     document.addEventListener("keydown", key);
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -70,7 +99,7 @@ export function MailFailDialog({ locale, skip }: { locale: Locale; skip: boolean
     const r = await send("/api/mail/retry", {});
     setBusy(false);
     close();
-    setToast(r.ok ? retryToast(t) : t("没开始，网络不通或出了点问题。去「投递跟进」最上面再点一次「再试一次」。",
+    setToast(r.ok ? retryToast(t) : r.data?.reason === "off" ? offAlreadyText(t) : t("没开始，网络不通或出了点问题。去「投递跟进」最上面再点一次「再试一次」。",
       "It didn't start: no connection or something went wrong. Press Try again at the top of Applications."));
     window.dispatchEvent(new Event(MAIL_CHANGED));
   }
@@ -80,11 +109,11 @@ export function MailFailDialog({ locale, skip }: { locale: Locale; skip: boolean
     <>
       {s && r && (
         <div className="fixed inset-0 z-50 grid items-end bg-slate-900/50 p-4 sm:items-center sm:justify-items-center print:hidden" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
-          <div role="dialog" aria-modal="true" aria-labelledby={title} data-mail-fail-dialog className="relative w-full max-w-md justify-self-center rounded-xl bg-white p-5 shadow-xl">
+          <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={title} data-mail-fail-dialog className="relative w-full max-w-md justify-self-center rounded-xl bg-white p-5 shadow-xl">
             <button type="button" onClick={close} aria-label={t("关闭", "Close")}
               className="absolute right-2 top-2 inline-flex h-10 w-10 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600">×</button>
             <h2 id={title} className="pr-8 text-base font-semibold text-slate-900">{dialogTitle(t, r.startedAt, shownAt)}</h2>
-            <p className="mt-2 text-sm leading-6 text-slate-700">{failText(t, r.reason, toolName(s.tools, s.tool), s.time)}</p>
+            <p className="mt-2 text-sm leading-6 text-slate-700">{failText(t, r.reason, toolName(s.tools, r.tool || s.tool), s.time)}</p>
             <div className="mt-4 flex flex-wrap justify-end gap-2">
               <button ref={first} type="button" onClick={close} className={btn.secondary}>{t("知道了", "OK")}</button>
               <button type="button" onClick={retry} disabled={busy} aria-busy={busy} className={btn.primary}>{busy ? t("正在开始…", "Starting…") : t("再试一次", "Try again")}</button>

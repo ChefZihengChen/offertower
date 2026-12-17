@@ -2,10 +2,22 @@
 // reasons a run did not work, the pop-up. Imports nothing but types, so the client components use it and a plain Node test can
 // load it (scripts/track-ui.test.mjs). Every sentence is written in both languages here.
 import type { T } from "@/lib/i18n";
-import type { DetectedTool, LastRun, MailState } from "@/lib/mail-auto-core";
+import type { DetectedTool, LastRun as CoreRun, MailState as CoreState } from "@/lib/mail-auto-core";
 
-export type { DetectedTool, LastRun, MailState };
+export type { DetectedTool };
 export type FailReason = "signed_out" | "no_gmail" | "lock" | "quota" | "timeout" | "other";
+/** The last run as the page reads it. updated: how many jobs it changed by itself (does not drop when one is undone); undone: how
+ *  many of those were taken back; toPick: emails it left for the user to pick. Optional: older answers do not carry them. */
+export type LastRun = CoreRun & { updated?: number; undone?: number; toPick?: number };
+/** caughtUp: why the last run was a catch-up ("missed": the computer was off at the time; "paused": the page was not opened
+ *  for a long while). A plain true from an older answer means one of the two. */
+export type MailState = Omit<CoreState, "lastRun" | "caughtUp"> & { lastRun: LastRun | null; caughtUp: boolean | "missed" | "paused" | null };
+
+/** What a run did, from the fields there are (the older answer has only updates and changed). */
+export function runCounts(r: LastRun) {
+  const updated = r.updated ?? r.updates;
+  return { updated, undone: r.undone ?? Math.max(0, updated - r.changed.length), toPick: r.toPick ?? 0 };
+}
 
 /** "07:00" as people write it: "7:00". */
 export function clockText(time: string): string {
@@ -63,34 +75,55 @@ export const enableRefusedText = (t: T, code: string) => code === "network"
 export const headText = (t: T, time: string) => t(`每天 ${clockText(time)} 自动看邮件`, `Email check daily at ${clockText(time)}`);
 export const runningText = (t: T) => t("正在看邮件…", "Checking email…");
 
-/** What the last run did, before the companies it changed (the page puts them after this, each a link to its row). */
-export function lastText(t: T, r: LastRun, nowMs: number): string {
+/** What the last run did. text: the words; list: the jobs it still has changed follow, each a link to its row; pick: how many
+ *  emails it left for the user to pick (the page adds pickText after, a link to the box). applied: the jobs the user applied to. */
+export function lastText(t: T, r: LastRun, nowMs: number, applied = 1): { text: string; list: boolean; pick: number } {
   const when = whenText(t, r.finishedAt || r.startedAt, nowMs);
-  if (r.stopped) return t(`上次：${when}，你停下了，什么都没改`, `Last: ${when}, you stopped it; nothing changed`);
-  if (r.paused) return t("好久没打开这个网页，先暂停了；下次打开时会补看", "Paused: this page wasn't opened for a long time. It checks again when you open it");
-  if (r.noJobs) return t(`上次：${when}，还没有投过的岗位，没去看`, `Last: ${when}, no applied jobs to check yet`);
-  const k = r.changed.length;
-  if (k > 0) return t(`上次：${when}，看了 ${r.read} 封，改了 ${k} 个：`, `Last: ${when}, ${r.read} read, ${k} updated: `);
-  if (r.updates > 0) return t(`上次：${when}，看了 ${r.read} 封，改的都撤销了`, `Last: ${when}, ${r.read} read, its changes were undone`);
-  return t(`上次：${when}，看了 ${r.read} 封，没有新进展`, `Last: ${when}, ${r.read} read, no news`);
+  const plain = (text: string) => ({ text, list: false, pick: 0 });
+  if (r.stopped) return plain(t(`上次：${when}，你停下了，什么都没改`, `Last: ${when}, you stopped it; nothing changed`));
+  if (r.paused) return plain(t("好久没打开这个网页，先暂停了；下次打开时会补看", "Paused: this page wasn't opened for a long time. It checks again when you open it"));
+  if (r.noJobs || applied === 0) return plain(noJobsText(t));
+  const { updated, undone, toPick } = runCounts(r);
+  const base = t(`上次：${when}，看了 ${r.read} 封`, `Last: ${when}, ${r.read} read`);
+  const list = r.changed.length > 0;
+  if (undone > 0)
+    return { text: base + t(`，改了 ${updated} 个，撤销了 ${undone} 个${list ? "：" : ""}`, `, ${updated} updated, ${undone} undone${list ? ": " : ""}`), list, pick: toPick };
+  if (list) return { text: base + t(`，改了 ${r.changed.length} 个：`, `, ${r.changed.length} updated: `), list, pick: toPick };
+  if (toPick > 0) return { text: base, list: false, pick: toPick };
+  return plain(base + t("，没有新进展", ", no news"));
 }
-/** The last run was a catch-up: the computer was off at the time, or the page was not opened for a long while (the data does not say which). */
-export const caughtUpText = (t: T) => t("到点时没看成（电脑没开，或好久没打开这个网页），刚补看了一次。",
-  "It missed its time (the computer was off, or you were away a while), so it just checked again.");
+/** After the words of lastText: "，2 封要你选一下". */
+export const pickText = (t: T, n: number) => t(`，${n} 封要你选一下`, `, ${n} ${n === 1 ? "needs" : "need"} you to pick`);
+/** The last run was a catch-up, and why. */
+export const caughtUpText = (t: T, why: boolean | "missed" | "paused" | null) => why === "missed"
+  ? t("到点时电脑没开，刚补看了一次。", "The computer was off at the time, so it just checked now.")
+  : why === "paused" ? t("好久没来，刚补看了一次。", "You were away a while, so it just checked again.")
+  : t("到点时没看成（电脑没开，或好久没打开这个网页），刚补看了一次。", "It missed its time (the computer was off, or you were away a while), so it just checked again.");
+/** The tool was changed after a run that did not work: that reason is about the old tool. */
+export const switchedText = (t: T, tool: string, time: string) => t(`已换成 ${tool}，明天 ${clockText(time)} 会看。`, `Switched to ${tool}. It checks tomorrow at ${clockText(time)}.`);
+export const alreadyDoneText = (t: T) => t("这封已经选过了。", "This one was already picked.");
+export const offAlreadyText = (t: T) => t("已经关掉了。要再看，请先开启。", "It's already off. To check, turn it on first.");
 export const twiceText = (t: T) => t("上次多看了一遍，用了两次额度。", "The last check ran twice, so it used your plan twice.");
 export const stoppedToast = (t: T) => t("已停下，这次什么都没改。", "Stopped. Nothing was changed.");
 export const offToast = (t: T) => t("已关掉，不会再看你的邮件。", "Turned off. Your email won't be read again.");
 export const retryToast = (t: T) => t("正在重新看，一般一两分钟，好了在「投递跟进」看结果。", "Checking again. Usually a minute or two; see Applications for the result.");
-export function undoRunToast(t: T, undone: number, skipped: number): string {
+/** kept: emails of that run still waiting for the user to pick (undo does not touch them). */
+export function undoRunToast(t: T, undone: number, skipped: number, kept = 0): string {
   const a = undone > 0 ? t(`已改回 ${undone} 个`, `${undone} changed back`) : t("没有能改回的", "Nothing to change back");
   const b = skipped > 0 ? t(`，${skipped} 个后来又变过，没动`, `; ${skipped} changed again since, left as is`) : "";
-  return `${a}${b}${t("。", ".")}`;
+  const c = kept > 0 ? t(`，还有 ${kept} 封要你选，没动`, `; ${kept} still need you to pick, left as is`) : "";
+  return `${a}${b}${c}${t("。", ".")}`;
 }
 
 // ------------------------------------------------------------------------------------------------ why a run did not work
 
-/** One sentence each (the pop-up, the red line, the box after a first run that did not work), ending in what to do. */
-export function failText(t: T, reason: string | null | undefined, tool: string, time: string): string {
+/** One sentence each (the pop-up, the red line, the box after a first run that did not work), ending in what to do.
+ *  first: the first run, so it is not on yet (no "tomorrow as usual", no "turn it off and on"). */
+export function failText(t: T, reason: string | null | undefined, tool: string, time: string, first = false): string {
+  if (first && reason === "quota")
+    return t(`${tool} 的额度用完了，所以还没开启。额度恢复后回来点「再试一次」。`, `Your ${tool} plan has run out for now, so this isn't on yet. Press Try again once it's back.`);
+  if (first && !["signed_out", "no_gmail", "lock", "timeout"].includes(reason ?? ""))
+    return t("没看成，原因不明，所以还没开启。点「再试一次」。", "It didn't run, for an unknown reason, so this isn't on yet. Press Try again.");
   switch (reason as FailReason) {
     case "signed_out": return t(`${tool} 退出登录了。打开它登录一次，再点「再试一次」。`, `${tool} is signed out. Open it, sign in, then press Try again.`);
     case "no_gmail": return t(`${tool} 里还没接上 Gmail，或者断开了。在 ${tool} 的设置里把 Gmail 连上，再点「再试一次」。`,
@@ -114,13 +147,14 @@ export function dialogTitle(t: T, ms: number, nowMs: number): string {
 }
 
 /** Which of the states the area is in (one at a time; the design's A to F). */
-export type View = "not_mac" | "no_tool" | "off" | "enabling" | "running" | "failed" | "on";
-export function viewOf(s: Pick<MailState, "supported" | "tools" | "enabled" | "enabling" | "running" | "lastRun">): View {
+export type View = "not_mac" | "no_tool" | "off" | "enabling" | "running" | "failed" | "switched" | "on";
+export function viewOf(s: Pick<MailState, "supported" | "tools" | "enabled" | "enabling" | "running" | "lastRun" | "tool">): View {
   if (!s.supported) return "not_mac";
   if (s.enabling) return "enabling";
   if (!s.enabled) return usableTools(s.tools).length ? "off" : "no_tool";
   if (s.running) return "running";
   const r = s.lastRun;
-  if (r && !r.ok && !r.stopped && !r.paused) return "failed";
+  // a run that did not work, with the tool in use now; after a change of tool its reason no longer applies
+  if (r && !r.ok && !r.stopped && !r.paused) return r.tool && s.tool && r.tool !== s.tool ? "switched" : "failed";
   return "on";
 }

@@ -122,6 +122,8 @@ export function TrackList({ locale, items, counts, today, tz, empty }: {
       : r.code === "moved_on" ? t("撤销不了：这之后状态又改过了。要改回去，直接在状态下拉里选。", "Can't undo: the status changed again since. Pick the one you want in the status menu.")
       : t("没撤销成，请再试一次。", "Not undone. Please try again.") });
     router.refresh();
+    // the mark (and its button) is gone: the keyboard focus goes to the row, not to the top of the page
+    window.setTimeout(() => document.getElementById(`job-${i.id}`)?.querySelector<HTMLButtonElement>("[data-row-toggle]")?.focus({ preventScroll: true }), 80);
   }
 
   /** The dropdown. False when it was not saved (the row then says so, and the dropdown goes back). */
@@ -367,7 +369,8 @@ function Details({ locale, item: i, today, tz, focusDate, onFocused, onUnapply, 
           <ul className="mt-1 space-y-1 text-slate-700">
             {lines.map((l) => (
               <li key={l.id} data-record-line={l.id}>
-                <span className={l.undone ? "text-slate-400 line-through" : ""}>{l.text}</span>
+                <span className={l.undone ? "text-slate-500 line-through" : ""}>{l.text}</span>
+                {l.undone && <span className={`ml-2 ${tag.neutral}`} data-record-undone>{t("已撤销", "Undone")}</span>}
                 {l.unapply && !asking && (
                   <button type="button" data-record-unapply onClick={() => setAsking(true)}
                     aria-label={t(`撤销：其实没投，撤回 ${jobName(t, i)}`, `Undo: I didn't apply to ${jobName(t, i)}`)}

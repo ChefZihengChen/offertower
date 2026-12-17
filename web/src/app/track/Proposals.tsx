@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { box, btn } from "@/components/ui";
 import { tFor, type Locale } from "@/lib/i18n";
 import { send } from "@/lib/labels";
@@ -21,38 +21,55 @@ export function Proposals({ locale, proposals, today, stageAt, tz }: { locale: L
   const [answered, setAnswered] = useState<Record<number, Answered>>({});
   const [busy, setBusy] = useState<number | null>(null);
   const [err, setErr] = useState<Record<number, string>>({});
+  const [note, setNote] = useState("");   // what the last press did, said under the heading
+  const head = useRef<HTMLHeadingElement>(null);
 
   // the ones the data still has, plus the ones just answered (they stay with their undo)
   const all = [...proposals.filter((p) => !answered[p.id]), ...Object.values(answered).map((a) => a.p)].sort((a, b) => a.id - b.id);
-  if (all.length === 0) return null;
+  if (all.length === 0 && !note) return null;
   const waiting = all.filter((p) => !answered[p.id]).length;
 
+  /** the code of a refusal: { reason } (newer answers) or { error } */
+  const codeOf = (r: { code: string; data: Record<string, unknown> | null }) => (typeof r.data?.reason === "string" ? r.data.reason : r.code);
   const failText = (code: string) => code === "network" ? t("网络不通，请检查网络后再试一次。", "No connection. Check your network and try again.")
     : code === "moved_on" ? t("撤销不了：这之后又改过。", "Can't undo: it changed again since.")
     : t("没存上，请再试一次。", "Not saved. Please try again.");
+  /** after a press the keyboard focus goes to the box's heading (its result is right under it), not to the top of the page */
+  const focusHead = () => window.setTimeout(() => head.current?.focus({ preventScroll: true }), 80);
 
   /** card: the job picked (confirm); null: "none of these" / "keep it" (dismiss). */
   async function answer(p: Proposal, card: number | null) {
     setBusy(p.id);
+    setNote("");
     setErr((e) => ({ ...e, [p.id]: "" }));
     const r = await send(`/api/track/updates/${p.id}`, card === null ? { action: "dismiss" } : { action: "confirm", ...(p.card ? {} : { card }) });
     setBusy(null);
-    if (!r.ok) { setErr((e) => ({ ...e, [p.id]: failText(r.code) })); return; }
+    if (!r.ok) {
+      // picked already (another tab, or a second press): say so and show what the data has now
+      if (codeOf(r) === "already_done") { setNote(t("这封已经选过了。", "This one was already picked.")); router.refresh(); focusHead(); return; }
+      setErr((e) => ({ ...e, [p.id]: failText(r.code) }));
+      return;
+    }
     setAnswered((o) => ({ ...o, [p.id]: { p, card } }));
     router.refresh();
+    focusHead();
   }
   async function undo(p: Proposal) {
     setBusy(p.id);
-    const r = await send(`/api/track/updates/${p.id}`, { action: "undo" });
+    const r = await send<{ reopened?: boolean }>(`/api/track/updates/${p.id}`, { action: "undo" });
     setBusy(null);
-    if (!r.ok) { setErr((e) => ({ ...e, [p.id]: failText(r.code) })); return; }
+    if (!r.ok) { setErr((e) => ({ ...e, [p.id]: failText(codeOf(r)) })); return; }
     setAnswered((o) => without(o, p.id));
+    // the email waits again for a pick
+    setNote(r.data.reopened !== false ? t("已撤销，可以重新选。", "Undone. You can pick again.") : t("已撤销。", "Undone."));
     router.refresh();
+    focusHead();
   }
 
   return (
     <section id="confirm" data-proposals className={`mt-5 scroll-mt-20 ${box.attention}`}>
-      <h2 className="font-semibold">{waiting > 0 ? pickTitle(t, waiting) : t("都选好了", "All done")}</h2>
+      <h2 ref={head} tabIndex={-1} className="rounded-sm font-semibold focus:outline-none focus-visible:outline-2 focus-visible:outline-blue-600">{waiting > 0 ? pickTitle(t, waiting) : t("都选好了", "All done")}</h2>
+      {note && <p role="status" className="mt-1 text-amber-900" data-proposals-note>{note}</p>}
       <ul className="mt-2 space-y-2">
         {all.map((p) => {
           const to = stageName(t, p.to_stage);
@@ -62,9 +79,12 @@ export function Proposals({ locale, proposals, today, stageAt, tz }: { locale: L
           const a = answered[p.id];
           if (a) {
             const picked = a.card !== null ? (p.card ?? p.candidates.find((c) => c.id === a.card)) : null;
+            // which email it was: the company leads the line
+            const company = p.card?.company ?? picked?.company ?? p.candidates[0]?.company ?? "";
+            const what = a.card === null ? t("没改", "left as is") : picked && !p.card ? t(`已把「${picked.title}」改成${toZh}`, `${picked.title} changed to ${to}`) : t(`已改成${toZh}`, `changed to ${to}`);
             return (
-              <li key={p.id} role="status" className="rounded-md border border-amber-200 bg-white px-3 py-2 text-slate-700">
-                {a.card === null ? t("没改", "Left as is") : picked && !p.card ? t(`已把「${picked.title}」改成${toZh}`, `${picked.title}: changed to ${to}`) : t(`已改成${toZh}`, `Changed to ${to}`)}
+              <li key={p.id} role="status" className="rounded-md border border-amber-200 bg-white px-3 py-2 text-slate-700" data-proposal-answered={p.id}>
+                {company ? t(`${company}：${what}`, `${company}: ${what}`) : what}
                 {" · "}<button type="button" disabled={busy !== null} onClick={() => undo(p)} className={btn.text}>{t("撤销", "Undo")}</button>
                 {err[p.id] && <span className="ml-2 text-rose-700">{err[p.id]}</span>}
               </li>

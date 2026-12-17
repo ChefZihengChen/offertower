@@ -133,9 +133,38 @@ test("the daily email check: which state the area shows, and what each line says
   assert.equal(M.boxText(zh, "07:00", "Claude Code"), "每天早上 7:00，你的 Claude Code 去 Gmail 看投过的岗位有没有回音，状态自动改好。");
   assert.match(M.boxText(en, "19:00", "Codex"), /^Every day at 19:00, your Codex/);
   const r = run({ finishedAt: at(16, 7, 2), changed: [{ card: 1, company: "Lumenfield" }, { card: 2, company: "Quillstone" }] });
-  assert.equal(M.lastText(zh, r, now), "上次：今天 7:02，看了 12 封，改了 2 个：");
-  assert.equal(M.lastText(en, { ...r, changed: [], updates: 0 }, now), "Last: today 7:02, 12 read, no news");
-  assert.equal(M.lastText(zh, { ...r, stopped: true }, now), "上次：今天 7:02，你停下了，什么都没改");
+  assert.deepEqual(M.lastText(zh, r, now), { text: "上次：今天 7:02，看了 12 封，改了 2 个：", list: true, pick: 0 });
+  assert.equal(M.lastText(en, { ...r, changed: [], updates: 0 }, now).text, "Last: today 7:02, 12 read, no news");
+  assert.equal(M.lastText(zh, { ...r, stopped: true }, now).text, "上次：今天 7:02，你停下了，什么都没改");
+  // the newer fields: how many it changed (does not drop on undo), how many were undone, how many wait to be picked
+  assert.deepEqual(M.lastText(zh, { ...r, updated: 3, undone: 1, toPick: 2 }, now), { text: "上次：今天 7:02，看了 12 封，改了 3 个，撤销了 1 个：", list: true, pick: 2 });
+  assert.equal(M.lastText(en, { ...r, changed: [], updated: 2, undone: 2 }, now).text, "Last: today 7:02, 12 read, 2 updated, 2 undone");
+  assert.deepEqual(M.lastText(zh, { ...r, changed: [], updated: 0, toPick: 2 }, now), { text: "上次：今天 7:02，看了 12 封", list: false, pick: 2 });
+  assert.equal(M.pickText(zh, 2), "，2 封要你选一下");
+  assert.equal(M.pickText(en, 1), ", 1 needs you to pick");
+  // nothing applied yet: no "0 read"
+  assert.equal(M.lastText(zh, { ...r, read: 0, noJobs: true }, now).text, "投了岗位后才会去看。");
+  assert.equal(M.lastText(en, { ...r, read: 0 }, now, 0).text, "It starts once you have applied somewhere.");
+  assert.equal(M.undoRunToast(zh, 1, 0, 2), "已改回 1 个，还有 2 封要你选，没动。");
+  assert.equal(M.undoRunToast(en, 1, 1, 1), "1 changed back; 1 changed again since, left as is; 1 still need you to pick, left as is.");
+  // a catch-up says why
+  assert.equal(M.caughtUpText(zh, "missed"), "到点时电脑没开，刚补看了一次。");
+  assert.equal(M.caughtUpText(zh, "paused"), "好久没来，刚补看了一次。");
+  assert.equal(M.caughtUpText(en, "paused"), "You were away a while, so it just checked again.");
+  // the tool was changed after a run that did not work: that reason is no longer shown
+  assert.equal(M.viewOf({ ...base, enabled: true, tool: "codex", lastRun: run({ ok: false, reason: "signed_out", tool: "claude" }) }), "switched");
+  assert.equal(M.viewOf({ ...base, enabled: true, tool: "claude", lastRun: run({ ok: false, reason: "signed_out", tool: "claude" }) }), "failed");
+  assert.equal(M.switchedText(zh, "Codex", "07:30"), "已换成 Codex，明天 7:30 会看。");
+  assert.equal(M.switchedText(en, "Codex", "07:30"), "Switched to Codex. It checks tomorrow at 7:30.");
+  // the first run did not work: it is not on, so no "tomorrow as usual" and no "turn it off and on"
+  assert.equal(M.failText(zh, "quota", "Codex", "07:00", true), "Codex 的额度用完了，所以还没开启。额度恢复后回来点「再试一次」。");
+  assert.equal(M.failText(en, "quota", "Codex", "07:00", true), "Your Codex plan has run out for now, so this isn't on yet. Press Try again once it's back.");
+  assert.equal(M.failText(zh, "other", "Codex", "07:00", true), "没看成，原因不明，所以还没开启。点「再试一次」。");
+  assert.equal(M.failText(en, null, "Codex", "07:00", true), "It didn't run, for an unknown reason, so this isn't on yet. Press Try again.");
+  for (const reason of ["quota", "other", null]) assert.doesNotMatch(M.failText(zh, reason, "Codex", "07:00", true), /明天|关掉/);
+  assert.equal(M.failText(zh, "signed_out", "Codex", "07:00", true), M.failText(zh, "signed_out", "Codex", "07:00"));
+  assert.equal(M.alreadyDoneText(zh), "这封已经选过了。");
+  assert.equal(M.offAlreadyText(zh), "已经关掉了。要再看，请先开启。");
   assert.equal(M.firstDoneText(zh, 12, 2), "开好了。看了 12 封，改了 2 个岗位。");
   assert.equal(M.firstDoneText(en, 1, 0), "Done. Read 1 email, no news yet.");
   assert.equal(M.undoRunToast(zh, 2, 1), "已改回 2 个，1 个后来又变过，没动。");
@@ -165,6 +194,15 @@ test("the email area: stop, undo and turn off are there; polling only while a ch
   assert.ok(!src.includes("/api/mail/open"));
   const layout = fs.readFileSync(path.join(import.meta.dirname, "../src/app/layout.tsx"), "utf8");
   assert.match(layout, /<MailFailDialog locale=\{locale\} skip=\{firstUse\} \/>/, "not on top of the first-use notice");
+  // after the notice is closed it waits for the next page; Tab stays inside it
+  assert.match(dlg, /if \(held\.current === path\) return;/);
+  assert.match(dlg, /e\.key !== "Tab"/);
+  // half hours in the time list; the stop that came too late does not claim "nothing changed"
+  assert.match(src, /length: 48/);
+  assert.match(src, /if \(r\.data\.stopped !== false\)/);
+  const props = fs.readFileSync(path.join(import.meta.dirname, "../src/app/track/Proposals.tsx"), "utf8");
+  assert.match(props, /"already_done"/);
+  assert.match(props, /已撤销，可以重新选。/);
 });
 
 test("the dropdown and the date box name the job for a screen reader", () => {

@@ -87,15 +87,20 @@ test("the page's routes and the AI's two commands follow a job from applied to i
   o = (await j("/api/track")).body;
   assert.equal(o.items.find((i) => i.id === a).stage, "interview");
   assert.equal((await j("/api/track/nav")).body.n, 0);
-  assert.equal((await j(`/api/track/updates/${pid}`, { action: "undo" })).status, 200);
-  assert.equal((await j("/api/track")).body.items.find((i) => i.id === a).stage, "applied");
+  assert.equal((await j(`/api/track/updates/${pid}`, { action: "confirm", card: a })).status, 409, "picked already, in another tab");
+  // a pick taken back: the job goes back and the question waits again, so another job can be picked
+  r = await j(`/api/track/updates/${pid}`, { action: "undo" });
+  assert.deepEqual([r.status, r.body.reopened], [200, true]);
+  o = (await j("/api/track")).body;
+  assert.equal(o.items.find((i) => i.id === a).stage, "applied");
+  assert.equal(o.proposals.length, 1);
 
   // the user's own changes: stage, words, snooze, undo, "I did not apply"
   assert.equal((await j(`/api/track/cards/${b}`, { action: "stage", to: "assessment" })).body.changed, true);
   assert.equal((await j(`/api/track/cards/${b}`, { action: "stage", to: "hired" })).status, 400);
   assert.equal((await j(`/api/track/cards/${b}`, { action: "edit", note: "HR is Alex", due_on: day(3) })).status, 200);
   assert.equal((await j(`/api/track/cards/${b}`, { action: "edit", due_on: "soon" })).status, 422);
-  assert.equal((await j("/api/track/nav")).body.n, 1, "a date within a week (an undone email change does not wait again)");
+  assert.equal((await j("/api/track/nav")).body.n, 2, "a date within a week, and the question that waits again");
   assert.ok((await j(`/api/track/cards/${a}`, { action: "snooze" })).body.snooze_until);
   assert.equal((await j(`/api/track/cards/${b}`, { action: "undo" })).status, 200);
   assert.equal((await j(`/api/track/cards/${b}`, { action: "undo" })).status, 409);
