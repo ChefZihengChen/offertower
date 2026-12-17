@@ -24,7 +24,7 @@ async function everything(userId, filters = {}, o = {}) {
   const out = [];
   let r;
   for (let page = 0; ; page++) {
-    r = await libraryPage({ userId, filters, page, now: NOW, ...o });
+    r = await libraryPage({ userId, filters, page, now: NOW, ...o, fresh: !!o.fresh && page === 0 });
     out.push(...r.rows);
     if (!r.more) break;
   }
@@ -203,13 +203,19 @@ test("no skills on file: no score, 'insufficient', newest first", async () => {
   assert.deepEqual(keys(m.rows), keys(n.rows));
 });
 
-test("a user with no profile row gets an empty list", async () => {
-  const r = await libraryPage({ userId: "00000000-0000-4000-8000-000000000001", now: NOW });
-  assert.deepEqual([r.rows.length, r.total, r.more, r.from, r.to], [0, 0, false, 0, 0]);
+test("a user with no profile: no conditions at all, no scores, newest first, no error", async () => {
+  const none = "00000000-0000-4000-8000-000000000001";
+  const [{ n }] = await sql(`select count(*)::int as n from jobs j where j.status = 'open' and ${M.IN_US_SQL}`);
+  const { rows, last } = await everything(none);
+  assert.equal(last.total, n);
+  assert.equal(last.insufficient, true);
+  assert.equal(last.elsewhere, null);
+  assert.ok(rows.every((r) => r.score === null && r.insufficient));
+  for (let i = 1; i < rows.length; i++) assert.ok(C.listedAt(rows[i - 1]) >= C.listedAt(rows[i]), `newest first at ${i}`);
 });
 
 // ---------------------------------------------------------------- the filters: the old search page is the oracle
-const OPTS = { kw: "", place: "", sponsor: "", fn: "", level: "" };
+const OPTS = { kw: "", place: "", sponsor: "", fn: "", level: "all" };
 async function oldSearch(o) {
   const { sql: s, params } = M.searchQuery({ userId: A, ...OPTS, ...o, page: 0, size: 100000 });
   return keys(await sql(s, params));
@@ -230,10 +236,9 @@ const FILTERS = [
   ["everything at once", { q: "analyst", place: "CA", sponsor: "ok", fn: "data_analytics", level: "all" }, { kw: "analyst", place: "CA", sponsor: "ok", fn: "data_analytics", level: "all" }],
 ];
 for (const [name, filters, old] of FILTERS) {
-  test(`a search, ${name}: the jobs the old search page finds, every one scored`, async () => {
+  test(`a search, ${name}, the four conditions lifted: the jobs the old search page finds, every one scored`, async () => {
     const want = await oldSearch(old);
-    const { rows, last } = await everything(A, filters);
-    assert.equal(last.view, "all");
+    const { rows, last } = await everything(A, { ...C.NO_LIMITS, ...filters });
     assert.equal(last.total, want.length);
     sameSet(keys(rows), want);
     assert.ok(rows.every((r) => typeof r.score === "number"));
@@ -244,7 +249,7 @@ for (const [name, filters, old] of FILTERS) {
 
 test("a job outside the user's directions has no direction points; one inside keeps its 30 or 12", async () => {
   const p = await profileOf(A);
-  const { rows } = await everything(A, { fn: "design" });
+  const { rows } = await everything(A, { ...C.NO_LIMITS, fn: "design" });
   assert.ok(rows.length > 10);
   assert.ok(rows.every((r) => r.score_parts.role === 0), "design is not a direction of this user");
   const facts = await sql("select kind, content from facts where user_id = $1", [A]);
@@ -255,7 +260,7 @@ test("a job outside the user's directions has no direction points; one inside ke
     assert.equal(r.score_parts.role, 0);
     assert.ok(r.score <= s.score - 11 || s.score <= 12, "the 12 points are off");
   }
-  const mixed = (await everything(A, { level: "all", view: "all" })).rows;
+  const mixed = (await everything(A, C.NO_LIMITS)).rows;
   const roles = new Set(mixed.map((r) => r.score_parts.role));
   assert.deepEqual([...roles].sort((x, y) => x - y), [0, 12, 30]);
   for (const r of mixed) {
@@ -267,8 +272,8 @@ test("a job outside the user's directions has no direction points; one inside ke
 
 test("the company box finds the jobs of that company, the whole pool for a search", async () => {
   const [{ company, n }] = await sql("select company, count(*)::int as n from jobs where status = 'open' and states <> '{}' group by company order by count(*) desc, company limit 1");
-  const want = await sql(`select job_key from jobs j where j.status = 'open' and ${M.IN_US_SQL} and ${M.STARTER_SQL} and j.company ilike $1`, [`%${company}%`]);
-  const { rows, last } = await everything(A, { company });
+  const want = await sql(`select job_key from jobs j where j.status = 'open' and ${M.IN_US_SQL} and j.company ilike $1`, [`%${company}%`]);
+  const { rows, last } = await everything(A, { ...C.NO_LIMITS, company });
   assert.ok(n > 0 && want.length > 0);
   assert.equal(last.total, want.length);
   assert.ok(rows.every((r) => r.company.toLowerCase().includes(company.toLowerCase())));
@@ -278,39 +283,150 @@ test("the company box finds the jobs of that company, the whole pool for a searc
   assert.equal((await libraryPage({ userId: A, filters: { company: "%" }, now: NOW })).total, 0);
 });
 
-test("a filter in the profile's own view replaces the profile's condition of its kind and adds to the rest", async () => {
+test("each of the four conditions is decided alone: untouched = the profile's, 'any' = lifted, a value = replaces; a word only adds a layer", async () => {
   const base = (await everything(D)).rows;
   assert.ok(base.length > 20);
-  // D looks for internships in NY and remote: a place filled in replaces those places
-  const ca = await everything(D, { place: "CA", view: "mine" });
-  assert.ok(ca.rows.length > 0 && ca.rows.every((r) => r.states.includes("CA") && r.employment_type === "internship"), "CA internships, still D's own kind of job");
-  assert.equal(ca.last.view, "mine");
-  // the keyword inside the profile's conditions: a subset of the list
-  const kw = await everything(D, { q: "analyst", view: "mine" });
   const inBase = new Set(keys(base));
+  // D looks for internships in NY and remote, in data analytics: a place chosen replaces the places, the rest stays D's
+  const ca = await everything(D, { place: "CA" });
+  assert.ok(ca.rows.length > 0 && ca.rows.every((r) => r.states.includes("CA") && r.employment_type === "internship"), "CA internships, still D's own kind of job");
+  assert.ok(ca.rows.every((r) => r.score_parts.role !== 0), "and still in D's direction");
+  // a place lifted
+  const anyPlace = await everything(D, { place: "any" });
+  assert.ok(anyPlace.rows.length > base.length && anyPlace.rows.some((r) => !r.states.includes("NY") && r.workplace !== "remote"));
+  assert.ok(anyPlace.rows.every((r) => r.employment_type === "internship"), "the kind of job was not lifted");
+  // a direction lifted, a level lifted
+  assert.ok((await everything(D, { fn: "any" })).rows.some((r) => r.function !== "data_analytics"));
+  assert.ok((await everything(D, { level: "all" })).rows.some((r) => r.employment_type === "full_time"));
+  // the keyword adds a layer: a subset of the list, nothing lifted
+  const kw = await everything(D, { q: "analyst" });
   assert.ok(kw.rows.length > 0 && kw.rows.every((r) => inBase.has(r.job_key)));
-  // without "mine" the same search is on the whole pool
-  const wide = await everything(D, { q: "analyst" });
-  assert.equal(wide.last.view, "all");
-  assert.ok(wide.rows.length > kw.rows.length);
-  // all levels lifts the kind and level conditions of the profile
-  const lv = await everything(D, { level: "all", view: "mine" });
-  assert.ok(lv.rows.some((r) => r.employment_type === "full_time"));
+  // an old search link: empty values mean the profile's
+  assert.deepEqual(keys((await everything(D, C.readLibraryQuery(new URLSearchParams("q=&place=&sponsor=&fn=&level=")).filters)).rows), keys(base));
 });
 
-test("not a job the user cannot take: sponsorship needed leaves out 'JD says no' and citizens only, until the user asks for them", async () => {
-  const mine = (await everything(A)).rows;
-  assert.ok(mine.every((r) => r.sponsor_status !== "jd_no" && r.sponsor_status !== "citizens_only"));
+test("the sponsorship condition: the profile's leaves out 'JD says no' and citizens only; 'any' brings them back", async () => {
+  const dflt = (await everything(A)).rows;
+  assert.ok(dflt.every((r) => r.sponsor_status !== "jd_no" && r.sponsor_status !== "citizens_only"));
+  const any = (await everything(A, { sponsor: "any" })).rows;
+  assert.ok(any.some((r) => r.sponsor_status === "jd_no") && any.length > dflt.length);
+  // a user who needs no sponsorship has no such condition: lifting it changes nothing for them
+  assert.equal((await everything(D, { sponsor: "any" })).last.total, (await everything(D)).last.total);
+});
+
+test("a company the user turned down is not in the list, unless the company box names a company", async () => {
+  const { rows } = await everything(A);
+  const target = rows[0];
+  await sql("insert into cards (user_id, job_key, source, decision, skip_reasons, decided_at) values ($1, $2, 'search', 'skip', '{company}', now())", [A, target.job_key]);
+  try {
+    const fresh = (await everything(A, {}, { fresh: true })).rows;
+    assert.ok(fresh.every((r) => r.company !== target.company));
+    const named = (await everything(A, { company: target.company }, { fresh: true })).rows;
+    assert.ok(named.length > 0 && named.every((r) => r.company === target.company));
+  } finally {
+    await sql("delete from cards where user_id = $1", [A]);
+    forgetLibrary(A);
+  }
+});
+
+test("the 'not for me' list: the open jobs turned down, the latest first, with their reasons, paged; the list counts them", async () => {
+  const { rows } = await everything(A);
+  const [a, b, c] = [rows[1].job_key, rows[2].job_key, rows[3].job_key];
+  await sql("insert into cards (user_id, job_key, source, decision, skip_reasons, decided_at) values ($1, $2, 's', 'skip', '{direction}', now() - interval '3 days')", [A, a]);
+  await sql("insert into cards (user_id, job_key, source, decision, skip_reasons, decided_at) values ($1, $2, 's', 'skip', '{location,too_senior}', now() - interval '1 day')", [A, b]);
+  await sql("insert into cards (user_id, job_key, source, decision, skip_reasons, decided_at) values ($1, $2, 's', 'skip', '{}', now() - interval '2 days')", [A, c]);
+  try {
+    const list = await libraryPage({ userId: A, now: NOW });
+    assert.equal(list.skippedTotal, 3);
+    const s = await libraryPage({ userId: A, view: "skipped", now: NOW });
+    assert.deepEqual([s.view, s.total, s.skippedTotal, s.from, s.to, s.more], ["skipped", 3, 3, 1, 3, false]);
+    assert.deepEqual(keys(s.rows), [b, c, a]);
+    assert.deepEqual(s.rows.map((r) => r.skip_reasons), [["location", "too_senior"], [], ["direction"]]);
+    assert.ok(s.rows.every((r) => r.decision === "skip" && r.cardId > 0 && r.decided_at && typeof r.score === "number" && r.reason.en));
+    const p1 = await libraryPage({ userId: A, view: "skipped", size: 2, page: 1, now: NOW });
+    assert.deepEqual([keys(p1.rows), p1.from, p1.to, p1.more], [[a], 3, 3, false]);
+    // one that has since been closed is not listed
+    await sql("update jobs set status = 'closed', updated_at = now() where job_key = $1", [c]);
+    const after = await libraryPage({ userId: A, view: "skipped", now: NOW });
+    assert.deepEqual([keys(after.rows), after.total], [[b, a], 2]);
+    assert.equal((await libraryPage({ userId: A, now: NOW })).skippedTotal, 2);
+    await sql("update jobs set status = 'open', updated_at = now() where job_key = $1", [c]);
+  } finally {
+    await sql("delete from cards where user_id = $1", [A]);
+    forgetLibrary(A);
+  }
+  const none = await libraryPage({ userId: A, view: "skipped", now: NOW });
+  assert.deepEqual([none.rows.length, none.total, none.more, none.from, none.to], [0, 0, false, 0, 0]);
+});
+
+test("elsewhere: what the same words find when the four conditions are lifted, only when the list is empty or a word is filled in", async () => {
+  const oracle = async (kw) => (await oldSearch({ kw })).length;
+  const searched = await libraryPage({ userId: A, filters: { q: "analyst" }, now: NOW });
+  assert.equal(searched.elsewhere, await oracle("analyst"));
+  assert.ok(searched.elsewhere >= searched.total);
+  const empty = await libraryPage({ userId: A, filters: { q: "zzqxv" }, now: NOW });
+  assert.deepEqual([empty.total, empty.elsewhere], [0, 0]);
+  // an empty list without a word: the whole pool is what there is elsewhere
+  const noMatch = await libraryPage({ userId: A, filters: { place: "AK" }, now: NOW });
+  assert.equal(noMatch.total, 0);
+  assert.equal(noMatch.elsewhere, await oracle(""));
+  // not needed: a list with jobs and no word, or nothing left to lift
+  assert.equal((await libraryPage({ userId: A, now: NOW })).elsewhere, null);
+  assert.equal((await libraryPage({ userId: A, filters: { ...C.NO_LIMITS, q: "analyst" }, now: NOW })).elsewhere, null);
+  // the company box counts too, and a job turned down is not counted
+  const [{ company }] = await sql("select company from jobs where status = 'open' and states <> '{}' limit 1");
+  const co = await libraryPage({ userId: A, filters: { company }, now: NOW });
+  const [{ n }] = await sql(`select count(*)::int as n from jobs j where j.status = 'open' and ${M.IN_US_SQL} and j.company ilike $1`, [`%${company}%`]);
+  assert.equal(co.elsewhere, n);
+});
+
+test("the back button: an address with a snapshot id gets the order it had, even after another list was opened; a stale id is built again", async () => {
+  forgetLibrary(A);
+  const x = await libraryPage({ userId: A, now: NOW, fresh: true });
+  const y = await libraryPage({ userId: A, filters: { q: "engineer" }, now: NOW, fresh: true });
+  assert.notEqual(x.snapshot.id, y.snapshot.id);
+  const back = await libraryPage({ userId: A, now: NOW, snapshot: x.snapshot.id });
+  assert.deepEqual([back.snapshot.id, back.snapshot.cached], [x.snapshot.id, true]);
+  assert.deepEqual(keys(back.rows), keys(x.rows));
+  // the id of another list, or one that was forgotten: not used for this one
+  const wrong = await libraryPage({ userId: A, now: NOW, snapshot: y.snapshot.id });
+  assert.notEqual(wrong.snapshot.id, y.snapshot.id);
+  forgetLibrary(A);
+  const gone = await libraryPage({ userId: A, now: NOW, snapshot: x.snapshot.id });
+  assert.equal(gone.snapshot.cached, false);
+  // an id of another user is not found
+  const other = await libraryPage({ userId: D, now: NOW, snapshot: gone.snapshot.id });
+  assert.notEqual(other.snapshot.id, gone.snapshot.id);
+});
+
+// What a user corrected is gone from the skills (lib/corrected.mjs asCorrected, read through lib/feed.ts getFacts). The
+// correction logic lives on the tailor-flow branch; this test runs where it has been merged.
+import fs from "node:fs";
+import path from "node:path";
+const corrects = fs.existsSync(path.join(import.meta.dirname, "..", "src", "lib", "corrected.mjs"));
+test("a skill the user corrected away no longer counts, and the snapshot changes with it", { skip: corrects ? false : "lib/corrected.mjs is not on this branch yet (tailor-flow)" }, async () => {
+  const u = await addUser(sql, { email: "c@demo.local", facts: [] });
+  await sql("insert into facts (user_id, kind, content, confirmed) values ($1, 'project', $2::jsonb, false)", [u,
+    JSON.stringify({ statement: "Built dashboards in SQL and Tableau", quote: "Built dashboards in SQL and Tableau for a club.", role: "Analyst" })]);
+  const before = await libraryPage({ userId: u, now: NOW });
+  assert.equal(before.insufficient, false);
+  await sql(`update facts set content = $2::jsonb, confirmed = true where user_id = $1`, [u,
+    JSON.stringify({ statement: "Built dashboards", quote: "Built dashboards in SQL and Tableau for a club.", role: "Analyst",
+      was: { statement: "Built dashboards in SQL and Tableau" } })]);
+  const after = await libraryPage({ userId: u, now: NOW });
+  assert.equal(after.snapshot.cached, false, "the skills changed: a new snapshot");
+  assert.equal(after.insufficient, true, "SQL and Tableau are gone, and their sentence with them");
+});
+
+test("a sponsorship status chosen replaces the profile's sponsorship condition", async () => {
   const ask = (await everything(A, { sponsor: "jd_no" })).rows;
   assert.ok(ask.length > 0 && ask.every((r) => r.sponsor_status === "jd_no"));
-  const [{ n }] = await sql("select count(*)::int n from profiles where user_id = $1 and show_no_sponsor", [A]);
-  assert.equal(n, 0);
 });
 
 test("filterWhere hands over its conditions and values: every $n has a value and no value is left over", async () => {
   const p = await profileOf(A);
-  for (const f of [{}, { q: "analyst data" }, { place: "NY", sponsor: "ok" }, { place: "bay-area" }, { place: "New York, NY", company: "x", view: "mine" }, { level: "all", view: "all" }]) {
-    const { where, params } = filterWhere({ ...C.NO_FILTERS, ...f }, p, "full_time");
+  for (const [f, who] of [[{}, p], [{ q: "analyst data" }, p], [{ place: "NY", sponsor: "ok" }, p], [{ place: "bay-area" }, p], [{ place: "New York, NY", company: "x" }, p], [C.NO_LIMITS, p], [{}, null], [{ q: "a" }, null]]) {
+    const { where, params } = filterWhere({ ...C.NO_FILTERS, ...f }, who, "full_time");
     const used = new Set([...where.join(" ").matchAll(/\$(\d+)/g)].map((m) => Number(m[1])));
     assert.deepEqual([...used].sort((a, b) => a - b), params.map((_, i) => i + 1), JSON.stringify(f));
     await sql(`select 1 from jobs j where ${where.join(" and ")} limit 1`, params);

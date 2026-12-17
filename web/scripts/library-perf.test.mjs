@@ -14,6 +14,7 @@ const FIRST_OPEN_MS = 1500, TURN_MS = 300;
 const { rows: sql, db } = await openDb();
 await loadMatch(sql);
 const { libraryPage, forgetLibrary } = await import("../src/lib/library.ts");
+const { NO_LIMITS } = await import("../src/lib/library-core.ts");
 const t0 = Date.now();
 const imported = await loadPool(db, 42_000, NOW, 1500);
 const importMs = Date.now() - t0;
@@ -31,8 +32,9 @@ async function timed(f) {
 
 const LISTS = {
   "default list (the user's own conditions)": { filters: {}, min: 3000 },
-  "no conditions (every open job, every level)": { filters: { view: "all", level: "all" }, min: 30_000 },
-  "a keyword search": { filters: { q: "analyst" }, min: 1000 },
+  "no conditions (all four lifted: every open job)": { filters: { ...NO_LIMITS }, min: 30_000 },
+  "a keyword inside the user's conditions (with its 'elsewhere' count)": { filters: { q: "analyst" }, min: 500 },
+  "a keyword, no conditions": { filters: { ...NO_LIMITS, q: "analyst" }, min: 5000 },
 };
 
 test("42,000 jobs go in", () => {
@@ -52,7 +54,7 @@ for (const [name, { filters, min }] of Object.entries(LISTS)) {
     for (const page of [1, 2, 3, 40, 200]) {
       const t = await timed(() => libraryPage({ userId: uid, filters, page, now: NOW }));
       assert.equal(t.r.snapshot.cached, true, `page ${page + 1} came from the kept order`);
-      assert.equal(t.r.rows.length, 30);
+      assert.ok(t.r.rows.length > 0 && t.r.rows.length <= 30, `${t.r.rows.length} rows (a page past the end is the last page)`);
       turns.push(t.ms);
     }
     console.log(`# ${name}: total ${cold.r.total}; first open ${cold.ms} ms${first ? " (cold process)" : ""}; opened again ${again.join(", ")} ms (median ${median(again)}); page turns ${turns.join(", ")} ms (median ${median(turns)})`);
@@ -67,7 +69,7 @@ for (const [name, { filters, min }] of Object.entries(LISTS)) {
 
 test("another sort of the same list, and another search, are each one rebuild; going back is free", async () => {
   forgetLibrary();
-  const f = { view: "all", level: "all" };
+  const f = { ...NO_LIMITS };
   const byMatch = await timed(() => libraryPage({ userId: uid, filters: f, now: NOW }));
   const byNew = await timed(() => libraryPage({ userId: uid, filters: f, sort: "new", now: NOW }));
   const back = await timed(() => libraryPage({ userId: uid, filters: f, now: NOW }));
@@ -76,6 +78,19 @@ test("another sort of the same list, and another search, are each one rebuild; g
   assert.equal(back.r.snapshot.cached, true);
   assert.ok(back.ms <= TURN_MS);
   assert.equal(back.r.snapshot.id, byMatch.r.snapshot.id);
+});
+
+test("an empty list that offers 'N jobs outside your conditions', and the 'not for me' list", async () => {
+  forgetLibrary();
+  const f = { place: "AK" };
+  const cold = await timed(() => libraryPage({ userId: uid, filters: f, now: NOW }));
+  const turn = await timed(() => libraryPage({ userId: uid, filters: f, now: NOW, page: 1 }));
+  const skipped = await timed(() => libraryPage({ userId: uid, view: "skipped", now: NOW }));
+  console.log(`# empty list with elsewhere (${cold.r.elsewhere}): first ${cold.ms} ms, again ${turn.ms} ms; the 'not for me' list (${skipped.r.total}): ${skipped.ms} ms`);
+  assert.equal(cold.r.total, 0);
+  assert.ok(cold.r.elsewhere > 30_000);
+  assert.ok(cold.ms <= FIRST_OPEN_MS && turn.ms <= TURN_MS && skipped.ms <= TURN_MS);
+  assert.equal(skipped.r.rows.length, 30 > skipped.r.total ? skipped.r.total : 30);
 });
 
 test("the version check that decides whether a kept order is still good is cheap", async () => {

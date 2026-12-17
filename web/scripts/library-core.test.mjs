@@ -10,15 +10,20 @@ const C = await import("../src/lib/library-core.ts");
 const q = (s) => C.readLibraryQuery(new URLSearchParams(s));
 
 test("an empty address is the default list; every value outside its set goes back to the default", () => {
-  assert.deepEqual(q(""), { filters: C.NO_FILTERS, sort: "match", page: 0 });
-  const bad = q("sponsor=maybe&fn=astronaut&level=senior&view=everything&sort=oldest&p=-3");
-  assert.deepEqual(bad, { filters: C.NO_FILTERS, sort: "match", page: 0 });
+  const dflt = { filters: C.NO_FILTERS, sort: "match", page: 0, view: "list", snap: "" };
+  assert.deepEqual(q(""), dflt);
+  assert.deepEqual(q("sponsor=maybe&fn=astronaut&level=senior&view=everything&sort=oldest&p=-3&s=NOT%20AN%20ID"), dflt);
+  // an old search link: the empty conditions are the profile's
+  assert.deepEqual(q("q=&place=&sponsor=&fn=&level=&p=0"), dflt);
   assert.equal(q("p=abc").page, 0);
   assert.equal(q("p=1.5").page, 0);
   assert.equal(q("p=7").page, 7);
   assert.equal(q("p=99999999").page, C.MAX_PAGE);
-  const ok = q("q=data+analyst&company=Acme&place=NY&sponsor=opt&fn=data_analytics&level=all&view=mine&sort=new&p=2");
-  assert.deepEqual(ok, { filters: { q: "data analyst", company: "Acme", place: "NY", sponsor: "opt", fn: "data_analytics", level: "all", view: "mine" }, sort: "new", page: 2 });
+  const ok = q("q=data+analyst&company=Acme&place=NY&sponsor=opt&fn=data_analytics&level=all&view=skipped&sort=new&p=2&s=k3j9x0ab");
+  assert.deepEqual(ok, { filters: { q: "data analyst", company: "Acme", place: "NY", sponsor: "opt", fn: "data_analytics", level: "all" }, sort: "new", page: 2, view: "skipped", snap: "k3j9x0ab" });
+  // "any" lifts one condition
+  assert.deepEqual(q("place=any&sponsor=any&fn=any&level=all").filters, { ...C.NO_FILTERS, ...C.NO_LIMITS });
+  assert.equal(q("place=ANY").filters.place, "any");
   assert.equal(q("sponsor=jd_yes").filters.sponsor, "jd_yes");
   assert.equal(q("sponsor=possible_match").filters.sponsor, "possible_match");
 });
@@ -32,36 +37,35 @@ test("texts keep the search page's limits and carry no control characters; a lis
   assert.equal(C.readLibraryQuery({ fn: ["data_analytics"] }).filters.fn, "data_analytics");
 });
 
-test("the view: mine until something is filled in, then all, unless the address says otherwise", () => {
-  assert.equal(C.effectiveView(C.NO_FILTERS), "mine");
-  assert.equal(C.effectiveView({ ...C.NO_FILTERS, q: "analyst" }), "all");
-  assert.equal(C.effectiveView({ ...C.NO_FILTERS, level: "all" }), "all");
-  assert.equal(C.effectiveView({ ...C.NO_FILTERS, q: "analyst", view: "mine" }), "mine");
-  assert.equal(C.effectiveView({ ...C.NO_FILTERS, view: "all" }), "all");
-  assert.equal(C.isFiltered({ ...C.NO_FILTERS, view: "all" }), false);
+test("isLimited: a search has something wider to be offered until all four conditions are lifted", () => {
+  assert.equal(C.isLimited(C.NO_FILTERS), true);
+  assert.equal(C.isLimited({ ...C.NO_FILTERS, ...C.NO_LIMITS }), false);
+  assert.equal(C.isLimited({ ...C.NO_FILTERS, ...C.NO_LIMITS, level: "" }), true);
+  assert.equal(C.isLimited({ ...C.NO_FILTERS, ...C.NO_LIMITS, q: "a", company: "b" }), false, "a word is not a condition");
 });
 
 test("the address written back is the same query, with defaults left out and one fixed order", () => {
   assert.equal(C.libraryQs(q("")), "");
-  for (const s of ["q=data+analyst&place=NY", "sort=new&p=3", "company=Acme&fn=design&level=all&sponsor=ok&view=mine", "view=all", "q=x&view=mine"]) {
+  for (const s of ["q=data+analyst&place=NY", "sort=new&p=3", "company=Acme&fn=design&level=all&sponsor=ok", "place=any&fn=any&sponsor=any&level=all", "view=skipped&p=1", "q=x&s=abcdef12&p=2"]) {
     const a = q(s);
     assert.deepEqual(q(C.libraryQs(a)), a, s);
   }
   // fixed order: the same query is the same address, whatever order it came in
-  assert.equal(C.libraryQs(q("p=2&sort=new&q=a&place=NY")), "q=a&place=NY&sort=new&p=2");
-  // the view that the filters give anyway is not written
-  assert.equal(C.libraryQs(q("q=a&view=all")), "q=a");
-  assert.equal(C.libraryQs(q("view=mine")), "");
-  assert.equal(C.libraryQs(q("q=a&view=mine")), "q=a&view=mine");
+  assert.equal(C.libraryQs(q("s=abcdef12&p=2&sort=new&q=a&place=NY")), "q=a&place=NY&sort=new&p=2&s=abcdef12");
 });
 
-test("a change of filter, sort or view goes back to the first page; a change of page does not", () => {
-  const cur = q("q=a&p=4");
+test("a change of filter, sort or view goes back to the first page and forgets the snapshot; a change of page keeps both", () => {
+  const cur = q("q=a&p=4&s=abcdef12");
   assert.equal(C.libraryQs(cur, { filters: { place: "NY" } }), "q=a&place=NY");
   assert.equal(C.libraryQs(cur, { sort: "new" }), "q=a&sort=new");
-  assert.equal(C.libraryQs(cur, { page: 5 }), "q=a&p=5");
+  assert.equal(C.libraryQs(cur, { view: "skipped" }), "q=a&view=skipped");
+  assert.equal(C.libraryQs(cur, { page: 5 }), "q=a&p=5&s=abcdef12");
   assert.equal(C.libraryQs(cur, { filters: { q: "" } }), "");
-  assert.equal(C.libraryQs(cur), "q=a&p=4");
+  assert.equal(C.libraryQs(cur), "q=a&p=4&s=abcdef12");
+  // the first open writes the id it got into the address (the page redirects to this)
+  assert.equal(C.libraryQs(q("q=a"), { snap: "zz99aa11" }), "q=a&s=zz99aa11");
+  // a page link keeps the page's snapshot, so back and forward come to the same order
+  assert.equal(C.libraryQs(q("s=abcdef12"), { page: 1 }), "p=1&s=abcdef12");
 });
 
 const e = (key, score, at, inDir = true) => ({ key, score, at, inDir });
@@ -174,9 +178,8 @@ test("the snapshot key changes with the user, filters, sort, profile, skills, ye
   for (const over of [{ userId: "u2" }, { filters: { ...C.NO_FILTERS, q: "a" } }, { filters: { ...C.NO_FILTERS, place: "NY" } }, { sort: "new" },
     { profile: ["a", ["y"]] }, { skills: ["SQL"] }, { years: 1 }, { library: "101/2026-12-12" }, { library: "100/2026-12-13" }, { day: "2026-12-13" }])
     assert.notEqual(C.snapshotKey(parts(over)), k, JSON.stringify(over));
-  // the automatic view and the view it stands for are one snapshot
-  assert.equal(C.snapshotKey(parts({ filters: { ...C.NO_FILTERS, view: "mine" } })), k);
-  assert.equal(C.snapshotKey(parts({ filters: { ...C.NO_FILTERS, q: "a" } })), C.snapshotKey(parts({ filters: { ...C.NO_FILTERS, q: "a", view: "all" } })));
+  // lifting a condition is another list than leaving it to the profile
+  assert.notEqual(C.snapshotKey(parts({ filters: { ...C.NO_FILTERS, fn: "any" } })), k);
 });
 
 test("the cache: kept while used, gone after the idle time, the oldest pushed out, a user's own limit, dropped on demand", () => {
@@ -193,6 +196,11 @@ test("the cache: kept while used, gone after the idle time, the oldest pushed ou
   assert.equal(c.size, 4, "4 in all");
   assert.equal(c.get("c", 7), undefined, "the one used longest ago left (b was used at 3, c was not used since 2)");
   assert.equal(c.get("b", 7), 2);
+  // found by its tag, for its own user only
+  c.set("u3", "g", 7, 7, "id7");
+  assert.deepEqual(c.find("u3", "id7", 8), { key: "g", value: 7 });
+  assert.equal(c.find("u1", "id7", 8), undefined);
+  assert.equal(c.find("u3", "nope", 8), undefined);
   c.drop("u2");
   assert.equal(c.get("d", 8), undefined);
   assert.equal(c.get("f", 8), 6);
