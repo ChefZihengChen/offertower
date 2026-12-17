@@ -3,7 +3,7 @@ import { payIn, type CustomPay } from "@/app/add/posting";
 import { cardView, jobOf, type CardRow } from "@/lib/cards";
 import { json, one, q } from "@/lib/db";
 import { getFacts, getProfile } from "@/lib/feed";
-import { applyDrafts, askList, checkDrafts, classify, countryIn, eduOf, isConsentQuestion, jobPlaces, knownOf, legalPreview, payText, rawOf, salaryFor, withCheck, yearsOf,
+import { answerProblem, applyDrafts, askList, checkDrafts, classify, countryIn, eduOf, isConsentQuestion, jobPlaces, knownOf, legalPreview, payText, rawOf, salaryFor, withCheck, yearsOf,
   type Ctx, type Draft, type Employer, type Form, type Known, type Pay, type Question } from "@/lib/form";
 import { DEGREE } from "@/lib/labels";
 import { canonicalCity, cityKnown } from "@/lib/place-core.mjs";
@@ -119,6 +119,11 @@ export async function prepare(userId: string, cardId: number) {
 
 // ------------------------------------------------------------------------------------------------ reading
 
+const TOOLS = { numbersIn: numbersClaimed, skillsIn, claims: answerClaims, asks: answerAsks, flags: answerFlags };
+/** What a written answer says that the facts do not say any more: asked only when they changed after it was written. It is then
+ *  the user's to put right, like any draft that fails, and the extension does not fill it in. */
+const notAnyMore = (text: string, ids: number[], x: Inputs, question?: string) => (x.card.stale && answerProblem(text, ids, x.facts, TOOLS, x.around, question, { company: jobOf(x.card).company, posting: x.jd })) || undefined;
+
 /** The stored form with today's rules and profile applied, and the checked answers put in. */
 function live(stored: Form, x: Inputs, d: DraftRow | null): { form: Form; draft: DraftState | null } {
   const qs = classify(stored.questions.map(rawOf), x.known, x.ctx);
@@ -130,7 +135,9 @@ function live(stored: Form, x: Inputs, d: DraftRow | null): { form: Form; draft:
     return { form: { ...stored, questions: withCheck(applyDrafts(qs, old, "none")) }, draft: null };
   }
   const state: DraftState = d.late ? { state: "failed", error: "timeout" } : { state: d.state, error: d.error };
-  return { form: { ...stored, questions: withCheck(applyDrafts(qs, d.answers ?? [], state.state)) }, draft: askList(qs).length ? state : { state: "done", error: null } };
+  const label = new Map(qs.map((y) => [y.id, y.label]));
+  const answers = (d.answers ?? []).map((a): Draft => ({ ...a, problem: a.problem ?? (a.answer ? notAnyMore(a.answer, a.fact_ids, x, label.get(a.id)) : undefined) }));
+  return { form: { ...stored, questions: withCheck(applyDrafts(qs, answers, state.state)) }, draft: askList(qs).length ? state : { state: "done", error: null } };
 }
 
 const L = (zh: string, en: string) => ({ zh, en });
@@ -149,7 +156,13 @@ function liveAnswers(stored: Answer[], x: Inputs): Answer[] {
     : s.hint.code === "salary_fit" ? L(`原帖写的是 ${zh}，但它要求的工作年限比你档案里的多，所以没有替你定数字，请自己决定。`, `Posted: ${range}. The posting asks for more years of work than your profile shows, so no number was picked for you: decide it yourself.`)
     : s.hint.code === "salary_none" ? L("原帖没写薪资范围，请自己填。", "The posting gives no range: fill this in yourself.")
     : L(`原帖写的是 ${zh}，但没写清是年薪还是时薪（或币种），所以没有替你定数字，请自己填。`, `Posted: ${range}, without a clear unit (per year or per hour) or currency, so no number was picked: fill this in yourself.`);
-  return stored.map((a) => a.key === "salary" ? { ...a, value: s.value, note } : a.key in now ? { ...a, value: now[a.key] } : a);
+  return stored.map((a) => {
+    if (a.key === "salary") return { ...a, value: s.value, note };
+    if (a.key in now) return { ...a, value: now[a.key] };
+    // which facts a short answer named is not kept with it: any of them will do
+    const why = a.key.startsWith("why_") && a.value ? notAnyMore(a.value, x.facts.map((f) => f.id), x) : undefined;
+    return why ? { ...a, check: true, note: L(`你的档案改过了，这一条和现在的事实对不上（${why.zh}）。改好再用，或点【重新定制】。`, `Your profile changed, and this no longer matches your facts (${why.en}). Correct it before you use it, or press "Tailor again".`) } : a;
+  });
 }
 
 /** What the apply page and the extension hand-off show for one card's stored pack. */
@@ -195,7 +208,7 @@ export async function agentDrafts(userId: string, cardId: number, stored: Form |
                                   unsure?: Set<string>, employer?: Employer) {
   const x = stored ? await inputs(userId, cardId) : null;
   if (!stored || !x) return [] as Draft[];
-  const checked = checkDrafts(classify(stored.questions.map(rawOf), x.known, x.ctx), answers, x.facts, { numbersIn: numbersClaimed, skillsIn, claims: answerClaims, asks: answerAsks, flags: answerFlags }, x.around, true, employer);
+  const checked = checkDrafts(classify(stored.questions.map(rawOf), x.known, x.ctx), answers, x.facts, TOOLS, x.around, true, employer);
   // words the hard rules cannot place are shown only where the user's reviewer agent was itself unsure (unsure given)
   const drafts = unsure ? checked.map((d) => (d.flags?.length && !unsure.has(d.id) ? { ...d, flags: undefined } : d)) : checked;
   if (save && !drafts.some((d) => d.problem)) {

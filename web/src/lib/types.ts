@@ -134,13 +134,19 @@ export type Fact = {
   // statement and quote: the user's own words, in the user's language (what /profile shows). en: the same statement
   // in plain English, written by the model that extracted the fact or, for older facts, just before a resume is
   // built; cleared when the user edits the fact. org and role: the form a US resume prints; org_orig and role_orig:
-  // the user's own spelling when it differs (a Chinese name, an abbreviation). quote_before: the quote of a fact the user
-  // has corrected since (api/facts). It holds what they corrected, so it backs nothing and no AI is shown it; /profile does.
-  content: { statement: string; org?: string | null; role?: string | null; start?: string | null; end?: string | null; numbers?: string[]; quote?: string | null; quote_before?: string | null;
-             en?: string | null; org_orig?: string | null; role_orig?: string | null };
+  // the user's own spelling when it differs (a Chinese name, an abbreviation). was: what the fact said before each correction
+  // of the user's (api/facts), on file only. The four after it are worked out from that whenever facts are read (lib/corrected.mjs):
+  // quote is then without what was corrected, quote_before is the whole of it (for /profile; no AI is shown it), gone_dates back no
+  // heading, dates_told are the dates on file when another fact's (by) count.
+  content: { statement: string; org?: string | null; role?: string | null; start?: string | null; end?: string | null; numbers?: string[]; quote?: string | null;
+             en?: string | null; org_orig?: string | null; role_orig?: string | null; was?: Was[];
+             quote_before?: string | null; gone_dates?: string[]; dates_told?: { start: string | null; end: string | null; by: number } };
   source_turn: number | null;
   confirmed: boolean;
+  updated_at?: string;
 };
+/** What a fact said before the user changed it; deleted: what another fact said, read from the same words, that the user took away. */
+export type Was = { statement: string; org?: string | null; role?: string | null; start?: string | null; end?: string | null; org_orig?: string | null; role_orig?: string | null; quote?: string | null; at?: string; deleted?: boolean };
 
 export type Bullet = { heading: string; text: string; fact_ids: number[] };
 // fact_ids on a role or a project: the facts its heading line (employer, title, dates, name) rests on. Optional

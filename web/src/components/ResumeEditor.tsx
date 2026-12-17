@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { tFor, type Locale } from "@/lib/i18n";
 import { foreignIn } from "@/lib/resume-text.mjs";
 import type { Resume } from "@/lib/types";
-import { bulletRows, type Marked } from "./bullets";
+import { bulletRows, WRONG_FIRST, type Marked } from "./bullets";
 import { quoteOf, reasonWord, whereWord } from "./stage-text";
 import { btn } from "./ui";
 
@@ -40,7 +40,7 @@ export function ResumeEditor({ locale, cardId, resume, problems }: { locale: Loc
     if (r?.ok) draw(() => router.refresh());
   }
   const change = (i: number, x: { heading?: string; text?: string }) => setEdits(now.map((e, k) => (k === i ? { ...e, ...x } : e)));
-  const n = problems.length;
+  const n = problems.length, firstWrong = now.find((e) => problems.some((x) => x.at === e.key))?.key;
   return (
     <details className="mt-4 rounded-lg border border-slate-200 p-3 text-sm" data-resume-editor open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary className="cursor-pointer font-medium">{t("自己改措辞", "Edit the wording yourself")}</summary>
@@ -50,7 +50,7 @@ export function ResumeEditor({ locale, cardId, resume, problems }: { locale: Loc
           const wrong = problems.filter((x) => x.at === e.key), says = [wrong.length && `wrong-${i}`, foreign[i].length && `lang-${i}`].filter(Boolean).join(" ");
           const frame = wrong.length ? "border-rose-600" : "border-slate-300";
           return (
-            <div key={e.key}>
+            <div key={e.key} id={e.key === firstWrong ? WRONG_FIRST : undefined} className="scroll-mt-20">
               <p className="text-xs text-slate-500">{e.where}</p>
               <input value={e.heading} readOnly={busy} onChange={(ev) => change(i, { heading: ev.target.value })} aria-label={t(`${e.where}：小标题`, `${e.where}: heading`)}
                 className={`mt-0.5 w-full rounded border px-2 py-1 font-medium ${frame}`} maxLength={80} />

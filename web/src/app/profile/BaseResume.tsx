@@ -4,8 +4,10 @@ import { ResumePreview } from "@/components/ResumePreview";
 import { box, btn, empty, link } from "@/components/ui";
 import type { Base } from "@/lib/base";
 import { pick, tFor, type Locale } from "@/lib/i18n";
-import { headerProblem } from "@/lib/resume";
-import type { Fact, Profile } from "@/lib/types";
+import { check, headerProblem } from "@/lib/resume";
+import type { Fact, Profile, Resume } from "@/lib/types";
+import { skillsIn } from "@/lib/vocab";
+import { markIssues } from "@/components/bullets";
 
 // The resume section of "我的档案": the general one-page resume (PRD F21), what each line rests on, and printing it.
 // Printing the page prints only this resume; everything else here is print:hidden.
@@ -43,23 +45,35 @@ export function BaseResume({ locale, base, profile: p, facts }: { locale: Locale
     );
   }
   const { content } = base;
+  // every line again, each time, against the facts as they are now: a number corrected since is not called checked, nor printed
+  const again = (r: Resume) => check(r, facts, p, { skillsIn });
+  const wrong = markIssues(content, again(content), again);
   return (
     <>
       <div className="mb-4 flex flex-wrap items-start gap-3 print:hidden">
         <div className="min-w-0 max-w-xl text-sm text-slate-600">
           <p>{intro} {t("灰色小号数字是每一行依据的事实编号，打印时不显示。", "The small grey numbers are the facts each line rests on; they do not print.")}</p>
-          {content.mode === "agent" && !content.issues.length && <p className="mt-1 text-emerald-800">{t("这份由你的 AI 写，已按你的事实检查通过。", "Written by your AI and checked against your facts.")}</p>}
+          {content.mode === "agent" && !base.stale && !wrong.length && <p className="mt-1 text-emerald-800">{t("这份由你的 AI 写，已按你的事实检查通过。", "Written by your AI and checked against your facts.")}</p>}
           {content.mode === "no_ai" && <ByYourAi locale={locale} />}
         </div>
-        <ResumeActions locale={locale} place="header" canPrint={!headerProblem(p.resume_header)} />
+        <ResumeActions locale={locale} place="header" canPrint={!headerProblem(p.resume_header) && !wrong.length} />
       </div>
-      {content.issues.length > 0 && (
-        <div className={`mb-4 ${box.error} print:hidden`}>
-          <p className="font-medium">{t("这些地方在事实里找不到依据：", "Not backed by your facts:")}</p>
-          <ul className="mt-1 list-disc pl-5">{content.issues.map((x, i) => <li key={i}><b>{x.where}</b>{t("：", ": ")}{pick(locale, x.problem)}</li>)}</ul>
+      {base.stale && (
+        <div data-base-stale className={`mb-4 ${box.attention} print:hidden`}>
+          <p className="font-medium">{t("档案改过了，这份底稿是按改之前写的。", "Your profile changed after this base resume was written.")}</p>
+          <p className="mt-1">{content.mode === "agent"
+            ? t("新岗位不会用它，会直接从你现在的事实写。想更新它：在 Claude Code、Codex 或 Antigravity 里打开这个项目文件夹，对你的 AI 说「开始」，写好后刷新这一页。也可以点【按最新档案重新生成】，马上把现在的事实原样排成一页（不改写）。",
+              "New jobs do not use it: they are written from your facts as they are now. To update it, open this project folder in Claude Code, Codex or Antigravity, say “start” to your AI, and refresh this page when it is done. Or press “Rebuild from my facts” to lay out your facts as they are now right away, without rewording.")
+            : t("点【按最新档案重新生成】就会更新。", "Press “Rebuild from my facts” to update it.")}</p>
         </div>
       )}
-      <ResumePreview resume={content} header={p.resume_header ?? {}} facts={facts} locale={locale} />
+      {wrong.length > 0 && (
+        <div data-base-wrong className={`mb-4 ${box.error} print:hidden`}>
+          <p className="font-medium">{t("这些地方和你现在的事实对不上（下面标红），所以不能打印：", "These do not match your facts as they are now (red below), so it cannot be printed:")}</p>
+          <ul className="mt-1 list-disc pl-5">{wrong.map((x, i) => <li key={i}><b>{x.where}</b>{t("：", ": ")}{pick(locale, x.problem)}</li>)}</ul>
+        </div>
+      )}
+      <ResumePreview resume={content} header={p.resume_header ?? {}} facts={facts} locale={locale} wrong={wrong} />
       {content.gaps.length > 0 && (
         <div className="mx-auto mt-4 max-w-[8.5in] text-sm print:hidden">
           <p className="font-medium">{t("还可以补强的地方", "What would make it stronger")}</p>

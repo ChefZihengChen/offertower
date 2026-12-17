@@ -6,7 +6,7 @@ import { getFacts, getProfile } from "@/lib/feed";
 import { APPLY_AUTH, FUNCTION, lab, PLACES } from "@/lib/labels";
 import { getT } from "@/lib/locale";
 import { BASICS, MAX_FACTS, missingRequired } from "@/lib/required";
-import { headerProblem } from "@/lib/resume";
+import { headerProblem, oldDateIn } from "@/lib/resume";
 import { quotaOf } from "@/lib/quota";
 import { NoticeLink } from "@/components/FirstUseNotice";
 import { box, btn, link, page } from "@/components/ui";
@@ -86,10 +86,10 @@ export default async function Profile() {
         <ProfileSection {...at("facts")} title={t("事实（你讲过的经历）", "Facts (the experience you described)")} summary={t(`${facts.length} 条`, facts.length === 1 ? "1 fact" : `${facts.length} facts`)}
           missing={facts.length ? "" : t("还没有", "None yet")}>
           <p className={about}>{t(`简历只能用这些事实，最多 ${MAX_FACTS} 条。改过或手动加的会标成「已确认」；改完后下一次生成的简历用新的。`, `Resumes may use only these, at most ${MAX_FACTS}. Facts you edit or add are marked confirmed; the next resume uses them.`)}</p>
-          <Facts locale={locale} facts={facts} />
+          <Facts locale={locale} facts={facts} oldDates={facts.filter(oldDateIn).map((f) => f.id)} />
         </ProfileSection>
         <ProfileSection {...at("resume")} prints title={t("简历", "Resume")} summary={!base ? t("还没有", "None yet")
-          : [t(`第 ${base.version} 版`, `Version ${base.version}`), made, base.content.mode === "agent" ? t("你的 AI 写的", "written by your AI") : t("按原句排的", "your facts as written")].join(" · ")}>
+          : [t(`第 ${base.version} 版`, `Version ${base.version}`), made, base.content.mode === "agent" ? t("你的 AI 写的", "written by your AI") : t("按原句排的", "your facts as written"), base.stale && t("档案改过了，要更新", "your profile changed: update it")].filter(Boolean).join(" · ")}>
           <BaseResume locale={locale} base={base} profile={p} facts={facts} />
         </ProfileSection>
         <ProfileSection {...at("goal")} title={t("每天的目标", "Daily goal")} summary={t(`每天 ${quota.limit} 份`, `${quota.limit} a day`)}>

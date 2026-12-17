@@ -51,20 +51,55 @@ test("the file applies twice, and a fresh profile has no stamp", async () => {
   assert.ok(cardId);
 });
 
-test("a pack is stale only when the profile changed after its run began", async () => {
+test("a pack from before it was kept what it was made from: stale only when a fact was certainly changed after it was written", async () => {
   await pg.query("update cards set prep = 'ready', prep_started = now() - interval '10 minutes' where id = $1", [cardId]);
-  await pg.query(`insert into packs (card_id, user_id, mode, resume, updated_at) values ($1, $2, 'ai', '{}', now() - interval '9 minutes')`, [cardId, U]);
-  assert.equal(await stale(cardId), false, "no change yet: not stale");
-  await pg.query("update profiles set pack_inputs_at = now() - interval '1 hour' where user_id = $1", [U]);
-  assert.equal(await stale(cardId), false, "a change before the pack: not stale");
-  await pg.query("update profiles set pack_inputs_at = now() - interval '9 minutes 30 seconds' where user_id = $1", [U]);
-  assert.equal(await stale(cardId), true, "a change while the pack was being written: stale");
+  await pg.query(`insert into packs (card_id, user_id, mode, resume, updated_at) values ($1, $2, 'agent', '{}', now() - interval '9 minutes')`, [cardId, U]);
+  assert.equal(await stale(cardId), false, "no facts changed");
+  const fact = (await one(`insert into facts (user_id, kind, content, updated_at) values ($1, 'skill', '{"statement":"SQL"}', now() - interval '9 minutes 30 seconds') returning id`, [U])).id;
+  assert.equal(await stale(cardId), false, "a fact from before it was written");
+  // the moment of some change of the profile, or of one while it was being written, is not certain enough to say so
   await pg.query("update profiles set pack_inputs_at = now() where user_id = $1", [U]);
-  assert.equal(await stale(cardId), true, "a change after the pack: stale");
-  // prepared again: the run began after the change
-  await pg.query("update cards set prep_started = now() + interval '1 second' where id = $1", [cardId]);
-  await pg.query("update packs set updated_at = now() + interval '2 seconds' where card_id = $1", [cardId]);
-  assert.equal(await stale(cardId), false, "prepared again: no longer stale");
+  assert.equal(await stale(cardId), false, "something changed, nobody can tell what");
+  await pg.query("update facts set updated_at = now() where id = $1", [fact]);
+  assert.equal(await stale(cardId), true, "a fact was changed after it was written");
+  await pg.query("update facts set user_id = $2 where id = $1", [fact, OTHER]);
+  assert.equal(await stale(cardId), false, "another user's fact");
+  await pg.query("delete from facts where id = $1", [fact]);
+});
+
+test("the base resume: stale while the facts are not the ones it was made from; a new phone number is no reason", async () => {
+  const STALE_BASE = /export const STALE_BASE = `([^`]+)`/.exec(src("lib/base.ts"))[1];
+  const old = async () => (await one(`select ${STALE_BASE} as s from base_resumes b where b.user_id = $1`, [U])).s;
+  const fact = (await one(`insert into facts (user_id, kind, content) values ($1, 'skill', '{"statement":"SQL"}') returning id`, [U])).id;
+  await pg.query("insert into base_resumes (user_id, version, content, made_from) select $1, 1, '{}', base_inputs($1)", [U]);
+  assert.equal(await old(), false);
+  await pg.query("update profiles set resume_header = '{\"phone\":\"555-0100\"}' where user_id = $1", [U]);
+  await pg.query("update facts set updated_at = now(), content = content || '{\"en\":\"SQL\",\"was\":[]}' where id = $1", [fact]);
+  assert.equal(await old(), false, "the header is printed as it is now; the app's own notes are no change");
+  await pg.query("update facts set content = content || '{\"statement\":\"SQL and Excel\"}' where id = $1", [fact]);
+  assert.equal(await old(), true);
+  await pg.query("update facts set content = content || '{\"statement\":\"SQL\"}' where id = $1", [fact]);
+  assert.equal(await old(), false, "put back");
+  // from before it was kept: only when that is certain
+  await pg.query("update base_resumes set made_from = null, created_at = now() + interval '1 minute'");
+  assert.equal(await old(), false);
+  await pg.query("update facts set updated_at = now() + interval '2 minutes' where id = $1", [fact]);
+  assert.equal(await old(), true);
+  await pg.query("delete from base_resumes");
+  await pg.query("delete from facts where id = $1", [fact]);
+  await pg.query("update profiles set resume_header = '{}' where user_id = $1", [U]);
+});
+
+test("a fact edited while the quote was moved to quote_before on file: its old number counts beside no fact read from those words", async () => {
+  const { asCorrected } = await import("../src/lib/resume.ts");
+  const ON_FILE = /const FACTS_ON_FILE = `([^`]+)`/.exec(src("lib/feed.ts"))[1];
+  const words = "Northwind Foods: built a dashboard, cleaned 40,000 records";
+  for (const [statement, kept, confirmed] of [["Cleaned 4,000 records", { quote_before: words }, true], ["Built a dashboard", { quote: words }, false]])
+    await pg.query("insert into facts (user_id, kind, content, confirmed) values ($1, 'accomplishment', $2, $3)", [OTHER, { statement, org: "Northwind Foods", numbers: [], ...kept }, confirmed]);
+  const facts = asCorrected((await rows(ON_FILE, [OTHER])).filter((f) => f.content.org === "Northwind Foods"));
+  assert.equal(facts.length, 2);
+  for (const f of facts) { assert.match(f.content.quote, /dashboard/); assert.doesNotMatch(f.content.quote, /40,?000/); assert.equal(f.content.quote_before, words); }
+  await pg.query("delete from facts where user_id = $1 and content->>'org' = 'Northwind Foods'", [OTHER]);
 });
 
 test("a pack that says what it was made from is stale exactly while that is not what the user has now (user test 2026-12-17)", async () => {
@@ -74,12 +109,11 @@ test("a pack that says what it was made from is stale exactly while that is not 
   const written = async () => pg.query("update packs set made_from = $2 where card_id = $1", [cardId, await now()]);
   // "tailor again" claims no run, so the card's run began before every change: only the digest can tell that it is written again
   await pg.query("update cards set prep_started = now() - interval '1 day' where id = $1", [cardId]);
-  await pg.query("update profiles set pack_inputs_at = now() + interval '1 minute' where user_id = $1", [U]);
-  assert.equal(await stale(cardId), true, "no digest on file: the moment of the last change still decides");
+  assert.equal(await stale(cardId), true, "no digest on file: a fact newer than it decides");
   await written();
   assert.equal(await stale(cardId), false, "written from what is there now");
   // what the app writes by itself is no change of the user's
-  await set({ en: "Cleaned 40,000 records", numbers: ["40,000"], org_orig: "艾可米", quote_before: "x" });
+  await set({ en: "Cleaned 40,000 records", numbers: ["40,000"], org_orig: "艾可米", was: [{ statement: "x" }] });
   await pg.query("update facts set updated_at = now(), confirmed = true where id = $1", [fact]);
   await pg.query("update profiles set updated_at = now(), locale = 'en', onboarding = '{\"x\":1}', visa_status = 'f1_opt' where user_id = $1", [U]);
   assert.equal(await stale(cardId), false, "the English of a fact, times, settings, what the page reads live");
@@ -109,9 +143,9 @@ test("a pack that says what it was made from is stale exactly while that is not 
   await pg.query("update profiles set visa_status = null where user_id = $1", [U]);
 });
 
-test("a database from before: packs go by the old rule, the quote of a corrected fact backs nothing, and nothing looks changed for it", async () => {
+test("a database from before: upgrading changes no fact, and nothing looks changed for it", async () => {
   await pg.query("alter table packs drop column made_from");
-  await pg.query("delete from data_changes where key = 'corrected_facts_quote_before'");
+  await pg.query("alter table base_resumes drop column made_from");
   const add = async (confirmed, content) => (await one("insert into facts (user_id, kind, content, confirmed) values ($1, 'accomplishment', $2::jsonb, $3) returning id::int", [OTHER, JSON.stringify(content), confirmed])).id;
   const edited = await add(true, { statement: "Cleaned 4,000 records", quote: "I cleaned 40,000 records", org: "Acme" });
   const asRead = await add(false, { statement: "Cleaned 4,000 records", quote: "I cleaned about 4,000 records" });
@@ -123,18 +157,13 @@ test("a database from before: packs go by the old rule, the quote of a corrected
   await apply();
   await apply();
   const c = async (id) => (await one("select content as c from facts where id = $1", [id])).c;
-  assert.deepEqual(await c(edited), { statement: "Cleaned 4,000 records", quote_before: "I cleaned 40,000 records", org: "Acme" });
+  // what is on file stays; which of its quote still counts is worked out when facts are read (scripts/corrected.test.mjs)
+  assert.deepEqual(await c(edited), { statement: "Cleaned 4,000 records", quote: "I cleaned 40,000 records", org: "Acme" });
   assert.equal((await c(asRead)).quote, "I cleaned about 4,000 records");
   assert.deepEqual(await c(typed), { statement: "Built a report", quote: "Built a report" });
   assert.deepEqual(await stamp(OTHER), at, "upgrading is no change of the user's");
   assert.equal((await one("select made_from from packs where card_id = $1", [cardId])).made_from, null);
   assert.equal(await stale(cardId), false);
-  await pg.query("update profiles set pack_inputs_at = now() where user_id = $1", [U]);
-  assert.equal(await stale(cardId), true, "and the old rule goes on for it");
-  // once only: a fact that comes to look so later is not touched on the next start
-  await pg.query("update facts set confirmed = true where id = $1", [asRead]);
-  await apply();
-  assert.equal((await c(asRead)).quote, "I cleaned about 4,000 records");
   await pg.query("delete from facts where user_id = $1", [OTHER]);
 });
 

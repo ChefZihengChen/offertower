@@ -81,12 +81,16 @@ const KIND_LABEL: Record<string, { zh: string; en: string }> = {
 };
 
 type Draft = { id?: number; kind: string; org: string; role: string; start: string; end: string; statement: string };
+/** The dates on file: another fact about the same position may have the ones that count (lib/types.ts dates_told). */
+const datesOf = (f: Fact) => f.content.dates_told ?? { start: f.content.start, end: f.content.end };
 const draftOf = (f?: Fact): Draft => ({
   id: f?.id, kind: f?.kind ?? "accomplishment", org: f?.content.org ?? "", role: f?.content.role ?? "",
-  start: f?.content.start ?? "", end: f?.content.end ?? "", statement: f?.content.statement ?? "",
+  start: (f && datesOf(f).start) ?? "", end: (f && datesOf(f).end) ?? "", statement: f?.content.statement ?? "",
 });
+const range = (c: { start?: string | null; end?: string | null }) => [c.start, c.end].filter(Boolean).join(" – ");
 
-export function Facts({ locale, facts }: { locale: Locale; facts: Fact[] }) {
+/** oldDates: the facts whose own sentence still has a date the user has put right since (lib/resume.ts oldDateIn). */
+export function Facts({ locale, facts, oldDates }: { locale: Locale; facts: Fact[]; oldDates: number[] }) {
   const t = tFor(locale);
   const router = useRouter();
   const [editing, setEditing] = useState<Draft | null>(null);
@@ -128,11 +132,16 @@ export function Facts({ locale, facts }: { locale: Locale; facts: Fact[] }) {
                   <span className="w-8 shrink-0 text-xs text-slate-500">#{f.id}</span>
                   <div className="min-w-0 flex-1">
                     <p>{f.content.statement}</p>
-                    {(f.content.org || f.content.start) && <p className="text-xs text-slate-500">{[f.content.org, f.content.role, [f.content.start, f.content.end].filter(Boolean).join(" – ")].filter(Boolean).join(" · ")}</p>}
-                    {f.content.quote && f.content.quote !== f.content.statement && (
+                    {(f.content.org || datesOf(f).start) && <p className="text-xs text-slate-500">{[f.content.org, f.content.role, range(datesOf(f))].filter(Boolean).join(" · ")}</p>}
+                    {f.content.dates_told && (
+                      <p data-dates-told className="text-xs text-amber-800">{t(`日期和你最后改的 #${f.content.dates_told.by} 不一样，简历按 #${f.content.dates_told.by} 的写：${range(f.content)}。`,
+                        `These dates differ from #${f.content.dates_told.by}, which you changed last. Resumes use the ones in #${f.content.dates_told.by}: ${range(f.content)}.`)}</p>
+                    )}
+                    {oldDates.includes(f.id) && <p data-old-date className="text-xs text-amber-800">{t("这句话里还写着改之前的日期，简历不会用它。点「改」把这句也改一下。", "This sentence still has the earlier date; resumes do not use it. Press Edit to change it here too.")}</p>}
+                    {f.content.quote && !f.content.quote_before && f.content.quote !== f.content.statement && (
                       <details className="text-xs text-slate-500"><summary className="cursor-pointer">{t("原文出处", "Source")}</summary><p className="mt-1 whitespace-pre-wrap rounded bg-slate-50 p-2">{f.content.quote}</p></details>
                     )}
-                    {f.content.quote_before && (
+                    {f.content.quote_before && f.content.quote_before !== f.content.statement && (
                       <details data-quote-before className="text-xs text-slate-500"><summary className="cursor-pointer">{t("原文出处（这是改之前的原文）", "Source (the text before you changed it)")}</summary><p className="mt-1 whitespace-pre-wrap rounded bg-slate-50 p-2">{f.content.quote_before}</p></details>
                     )}
                   </div>

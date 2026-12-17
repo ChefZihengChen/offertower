@@ -1264,21 +1264,28 @@ const ANALYST = /^(?:(?!(?:to|for|of|with|under|the|supporting|assisting)\b)[\w.
 /** Who the job is with, and its posting. */
 export type Employer = { company?: string | null; posting?: string | null };
 // the user, or anybody else, in a sentence that is to be about the company alone
-const SOMEBODY = /\b(?:I|[Mm]e|[Mm]y|[Mm]ine|[Mm]yself|[Ww]e|[Uu]s|[Oo]urs?|[Yy]ours?|[Yy]ou|[Hh]e|[Ss]he|[Hh]is|[Hh]er|[Aa]pplicants?|[Cc]andidates?|[Ss]ome(?:one|body)|[Aa]ny(?:one|body)|person|interns?|who|whose|home|li(?:ves?|ved|ving)|study|studied|studies|grew up|born|years?)\b/;
+const SOMEBODY = /\b(?:I|[Mm]e|[Mm]y|[Mm]ine|[Mm]yself|[Ww]e|[Uu]s|[Oo]urs?|[Yy]ours?|[Yy]ou|[Hh]e|[Ss]he|[Hh]is|[Hh]er|[Aa]pplicants?|[Cc]andidates?|[Ss]ome(?:one|body)|[Aa]ny(?:one|body)|person|interns?|who|whose|home(?! (?:textiles?|goods|decor|furnishings?|furniture|improvement|appliances?|products|care|health|delivery|security|services)\b)|li(?:ves?|ved|ving)|study|studied|studies|grew up|born|years?)\b/;
 // words that point back at the place just named
 const THERE = /\b(?:there|here|it|where|nearby|(?:that|this|the|the same) (?:city|region|area|place|town|state))\b/i;
+// "I want to ...", "I'm excited to ...", "I'd like to ..."; and what tells of something done or lived, which a wish does not
+const WISHES = /\bI(?:(?:['’]d|['’]ll| would| will| can)(?: (?:also|really))? (?!have\b)[a-z]+|(?: (?:also|really|truly))? (?:want|hope|like|love|wish|plan|aim|look forward)|(?:['’]m| am)(?: (?:also|really|very))? (?:interested|excited|eager|keen|motivated|looking forward|hoping|applying))\b/g;
+const DONE = /\b(?:experiences?|(?<!to )have|has|had|been|used to|was|were|did|lived|living|grew|knew|built|ran|led|made|wrote|taught|spent|went|sold|kept|held|found|got|met|came|saw|gave|took|drove|won|began|spoke|sent|left|felt|brought|bought|home|hometown|family|friends|return|back|again|still|continue|keep|stay|remain|since|familiar|from (?:there|here)|(?!(?:interested|excited|motivated|related|based|needed|advanced)\b)[a-z]+ed)\b/i;
+/** Does it say only what the user wishes ("I want to help it grow"), and nothing they did, had or were? */
+const onlyWishes = (s: string) => { const n = (s.match(/\bI\b/g) ?? []).length; return n > 0 && n === (s.match(WISHES) ?? []).length && !DONE.test(s); };
 /** The places the posting names that a sentence repeats of the company alone ("Cobalt Transit runs shuttles in the Pacific Northwest."):
- *  no claim about the user. Only a sentence with the company as its subject and nobody else in it, after a word of place, and
- *  only while neither it nor the next sentence points back at the place ("I know it well from living there"): then it is about the
- *  user after all. A tool or product of the company's is not let through by this. */
+ *  no claim about the user. Only a sentence (or its part before ", and I ...") with the company as its subject and nobody else in it, after
+ *  a word of place. What follows may be the user's wish; once it tells of something they did or lived and points back at the
+ *  place ("I know it well from living there"), or stands in the same sentence, the place is about the user after all. A tool or
+ *  product of the company's is not let through by this. */
 function placesOfEmployer(sentence: string, next: string, { company, posting }: Employer, tools: CheckTools, orgs: string[]): string[] {
   const name = (company ?? "").trim();
   if (!name || !posting) return [];
   // "I am interested in <company> because it ...": what follows is again the company's
   const wish = /^(?:I['’]m|I am) (?:interested in|applying to) /.exec(sentence)?.[0] ?? "", because = `${name} because it`;
   const said = wish && sentence.slice(wish.length).startsWith(because) ? name + sentence.slice(wish.length + because.length) : sentence;
-  const rest = said.slice(name.length);
-  if (!said.startsWith(name) || !/^ [a-z]+s\b/.test(rest) || SOMEBODY.test(rest) || THERE.test(rest) || THERE.test(next) || orgs.some((o) => rest.includes(o))) return [];
+  const all = said.slice(name.length), cut = all.search(/,? (?:and|so|but|which is why) I\b/), rest = cut < 0 ? all : all.slice(0, cut), tail = cut < 0 ? "" : all.slice(cut);
+  if (!said.startsWith(name) || !/^ [a-z]+s\b/.test(rest) || SOMEBODY.test(rest) || THERE.test(rest) || orgs.some((o) => all.includes(o))) return [];
+  if ((tail && !onlyWishes(tail)) || (THERE.test(next) && SOMEBODY.test(next) && !onlyWishes(next))) return [];
   return [...rest.matchAll(/\b(?:in|across|throughout|around) (?:the )?([A-Z][a-z]+(?: [A-Z][a-z]+)*)/g)].map((m) => m[1])
     .filter((p) => new RegExp(`\\b${p}\\b`).test(posting) && !tools.skillsIn?.(p).length).flatMap((p) => p.split(" "));
 }

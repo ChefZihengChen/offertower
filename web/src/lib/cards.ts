@@ -20,18 +20,16 @@ export const PREP_COLS = `case when ${STALE} then 'failed' else c.prep end as pr
 
 // A pack is stale when what it was made from (the facts, the resume header, school, degree, major, graduation) is not what
 // the user has now: packs.made_from is the digest of it, taken before the facts were read (packInputs; db/parts/60_forms.sql).
-// A pack from before that column goes by the moment of the last change (QA P1-7), until it is written again.
-export const STALE_PACK = `exists (select 1 from packs pk join profiles pr on pr.user_id = c.user_id
-   where pk.card_id = c.id and case when pk.made_from is not null then pk.made_from <> pack_inputs(c.user_id)
-     else pr.pack_inputs_at is not null and least(pk.updated_at, coalesce(c.prep_started, pk.updated_at)) < pr.pack_inputs_at end)`;
+// A pack from before that column is called stale only when that is certain: a fact was changed after the pack was written.
+export const STALE_PACK = `exists (select 1 from packs pk where pk.card_id = c.id and case when pk.made_from is not null then pk.made_from <> pack_inputs(c.user_id)
+     else exists (select 1 from facts f where f.user_id = c.user_id and f.updated_at > pk.updated_at) end)`;
 /** What a pack written now is made from. Asked before the facts are read: a change in between then marks the pack, never the other way round. */
 export const packInputs = async (userId: string) => (await one<{ d: string | null }>("select pack_inputs($1::uuid) as d", [userId]))?.d ?? null;
-/** A card as the apply pages read it: stale says its pack was prepared before the profile last changed; has_issues that
- *  its resume holds a line the check does not pass (the user's own edit can do that). stage and auto: lib/queue.ts. */
-export type CardRow = CardView & { stale: boolean; has_issues: boolean; ai: AiState; stalled: boolean; refused: boolean; stage: Stage | null; auto: Auto | null };
+/** A card as the apply pages read it: stale says its pack was prepared before the profile last changed. Which lines of its resume
+ *  do not hold is asked of lib/resume.ts issuesNow. stage and auto: lib/queue.ts. */
+export type CardRow = CardView & { stale: boolean; ai: AiState; stalled: boolean; refused: boolean; stage: Stage | null; auto: Auto | null };
 
 const CARD_COLS = `c.id::int, c.job_key, c.custom, c.source, c.score, c.score_parts, c.reason, c.decision, c.saved_at::text, c.skip_reasons,
-  coalesce((select jsonb_array_length(pk.issues) > 0 from packs pk where pk.card_id = c.id), false) as has_issues,
   ${PREP_COLS}, c.apply_clicked::text, c.applied_at::text, c.created_at::text, c.rank, c.feed_id::int, (${STALE_PACK}) as stale,
   (select pk.mode from packs pk where pk.card_id = c.id) as pack_mode,
   (select pk.form is null from packs pk where pk.card_id = c.id) as pack_no_form,
@@ -55,7 +53,7 @@ const jobSelect = JOB_COLS.split(",").map((c) => {
 }).join(", ");
 
 async function views(where: string, params: unknown[], order: string): Promise<CardRow[]> {
-  const rows = await q<CardView & { stale: boolean; has_issues: boolean; j: Job | null; pack_mode: string | null; pack_no_form: boolean | null; task: TaskInfo }>(
+  const rows = await q<CardView & { stale: boolean; j: Job | null; pack_mode: string | null; pack_no_form: boolean | null; task: TaskInfo }>(
     `select ${CARD_COLS}, case when j.job_key is null then null else json_build_object(${jobSelect}) end as j
        from cards c left join jobs j on j.job_key = c.job_key
       where ${where} order by ${order}`, params);

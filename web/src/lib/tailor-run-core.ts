@@ -228,8 +228,8 @@ const when = (e: Place) => [e.start, e.end].filter(Boolean).join(" – ");
 /** Is this heading nothing but the fields of a fact: its name, its title, its dates, and as its place one that the statement calls
  *  the place of it? A degree of which the app cannot tell whether it is finished is read by the reviewer. */
 function isFactHeading(name: string, title: string, e: Place, f: FactView): boolean {
-  if (f.kind === "education" && degreeAhead(f.statement).unsure) return false;
-  const date = (d: string | null, own: string | null | undefined) => !d || (!!own && (d === own || d === usDate(own) || d === endAsTold(own, f.statement)));
+  if (f.kind === "education" && degreeAhead(f.statement, f.role, f.end).unsure) return false;
+  const date = (d: string | null, own: string | null | undefined) => !d || (!!own && (d === own || d === usDate(own) || (f.kind === "education" && d === endAsTold(own, f.statement, f.role))));
   return low(name) === low(f.org) && low(title) === low(f.role) && date(e.start, f.start) && date(e.end, f.end) && (!e.location || isWorkplace(e.location, f.statement, [f.org, f.org_orig, f.role, f.role_orig])) && !e.link;
 }
 
@@ -401,7 +401,7 @@ export function safeVersion(d: DraftBody, key: string, problems: Problem[], t: T
       const f = own.find((x) => low(x.role) === low(title)) ?? own.find((x) => ids(e.fact_ids).includes(x.id)) ?? own[0];
       if (!f || !LATIN.test(str(f.role)) || (kind !== "project" && !str(f.role))) continue;   // nothing to fall back on: it stays a problem
       // whether the degree is finished cannot be told from the words: the date on file, as the writer marked it, and the reviewer judges
-      const plainEnd = usDate(f.end), end = kind !== "education" ? plainEnd : degreeAhead(f.statement).unsure && plainEnd && str(e.end) === `Expected ${plainEnd}` ? str(e.end) : endAsTold(f.end, f.statement);
+      const plainEnd = usDate(f.end), end = kind !== "education" ? plainEnd : degreeAhead(f.statement, f.role, f.end).unsure && plainEnd && str(e.end) === `Expected ${plainEnd}` ? str(e.end) : endAsTold(f.end, f.statement, f.role);
       Object.assign(e, { start: usDate(f.start), end },
         kind === "education" ? { school: str(f.org), degree: str(f.role), location: null, details: [], fact_ids: [f.id] } : kind === "experience" ? { org: str(f.org), title: str(f.role), location: null } : { name: str(f.org), link: null });
     }

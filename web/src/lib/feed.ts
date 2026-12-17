@@ -2,6 +2,7 @@ import "server-only";
 import { json, one, q } from "./db";
 import { candidates, feedbackOf, feedSize, meOf, pickFeed, score } from "./match";
 import type { MatchProfile } from "./match";
+import { asCorrected } from "./resume";
 import type { Fact } from "./types";
 import { replaceSampleCards } from "./feed-sample-core.mjs";
 
@@ -39,9 +40,14 @@ export async function getProfile(userId: string) {
     from profiles where user_id = $1`, [userId]);
 }
 
-export async function getFacts(userId: string) {
-  return q<Fact>("select id::int, kind, section, content, source_turn::int, confirmed from facts where user_id = $1 order by id", [userId]);
-}
+/** The facts as they are on file (app/api/facts changes them). For a few days an edit moved the quote to quote_before on file: it is the
+ *  quote again here, and asCorrected takes out of it what the user corrected, beside the other facts read from it too. */
+const FACTS_ON_FILE = `select id::int, kind, section, source_turn::int, confirmed, to_char(updated_at at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as updated_at,
+    case when content ? 'quote_before' then (content - 'quote_before') || jsonb_build_object('quote', coalesce(content->'quote', content->'quote_before')) else content end as content
+  from facts where user_id = $1 order by id`;
+export const factsOnFile = (userId: string) => q<Fact>(FACTS_ON_FILE, [userId]);
+/** The facts as everything that prints, checks or shows them has to have them: what the user corrected counts nowhere any more. */
+export const getFacts = async (userId: string) => asCorrected(await factsOnFile(userId));
 
 export type FeedResult = { feedId: number | null; n: number; day: string; existed: boolean; skipped?: string };
 

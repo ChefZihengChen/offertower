@@ -12,6 +12,7 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import test from "node:test";
+import zlib from "node:zlib";
 import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import * as A from "../src/lib/ai-cli.ts";
@@ -674,6 +675,17 @@ test("one place starts the AI, one place keeps what it wrote", () => {
 
 // ---------------------------------------------------------------------------------------------------- 4. the whole way
 
+/** The words of a PDF the app made, line by line (pdf-lib writes them as <hex> Tj in compressed streams). */
+function pdfText(buf) {
+  let out = "";
+  for (let at = buf.indexOf("stream\n"); at >= 0; at = buf.indexOf("stream\n", at + 7)) {
+    if (buf.subarray(at - 3, at).toString() === "end") continue;
+    let s; try { s = zlib.inflateSync(buf.subarray(at + 7), { finishFlush: zlib.constants.Z_SYNC_FLUSH }).toString("latin1"); } catch { continue; }
+    out += [...s.matchAll(/<([0-9A-Fa-f]+)>\s*Tj/g)].map((m) => Buffer.from(m[1], "hex").toString("latin1")).join("\n");
+  }
+  return out;
+}
+
 const freePort = () => new Promise((ok) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); });
 
 test("the page tailors with the user's own AI, end to end", { timeout: 900_000, skip: !unix }, async (t) => {
@@ -974,6 +986,87 @@ test("the page tailors with the user's own AI, end to end", { timeout: 900_000, 
       assert.deepEqual((await edit(`Cleaned ${n} order records each week in Excel.`)).issues, []);
       await post("/api/facts", { id: f.id, delete: true });
     }
+    await write({});
+  });
+
+  await t.test("a number and a date put right: the old ones leave nowhere (QA, third round)", async () => {
+    const file = scratch(), org = "Harborpoint Foods", role = "Data Analyst Intern", OLD = /\b40,?000\b|\bAug 2023\b|2023-08/;
+    const quote = `${org}, ${role}, Jun 2023 to Aug 2023: cleaned 40,000 order records and built a stock dashboard in Excel`;
+    const told = [["experience", role, `${role} at ${org}`], ["accomplishment", "Data cleaning", "Cleaned 40,000 order records"], ["accomplishment", "Dashboard", "Built a stock dashboard in Excel"]];
+    assert.equal(oj("facts", "add", file({ source: quote, facts: told.map(([kind, r, statement]) => ({ kind, org, role: r, start: "2023-06", end: "2023-08", statement, quote })) })).ok, true);
+    const mine = async () => (await factList()).filter((f) => f.content.org === org);
+    const [job, cleaned, built] = await mine();
+    // the base resume the user's AI writes, and what comes of it before anything is put right
+    const all = await factList(), resume = plainResume(all), g = resume.experience.findIndex((e) => e.org === org);
+    resume.experience[g].bullets = [{ heading: "Data", text: "Cleaned 40,000 order records and built a stock dashboard in Excel", fact_ids: [cleaned.id, built.id] }];
+    const due = oj("tasks").tasks.find((x) => x.kind === "base"), kept = oj("task", "submit", String(due.id), file({ resume, gaps: [], english: [], review: [{ where: "all", text: "all", verdict: "ok", why: "x" }] }));
+    assert.equal(kept.kept, "base_resume", JSON.stringify(kept));
+    const plain = (h) => h.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<!-- -->/g, "");
+    const zh = async (p) => plain(await (await ask(`${base}${p}`, { headers: { cookie: "lang=zh" } })).text());
+    const pdf = async (id) => { const r = await ask(`${base}/api/cards/${id}/pdf`, { headers: { cookie: "lang=zh" } }); return { status: r.status, text: r.status === 200 ? pdfText(Buffer.from(await r.arrayBuffer())) : await r.text() }; };
+    const untailored = async () => { const id = (await add(next(), undefined, { force: true })).cardId; assert.ok(id); await until(async () => /data-untailored/.test(await zh(`/apply/${id}`)), "its first version"); return id; };
+    const section = (h) => h.slice(h.indexOf("data-base-"), h.indexOf('id="goal"'));
+    const before = await zh("/profile");
+    assert.ok(before.includes("已按你的事实检查通过") && !before.includes("data-base-stale") && before.includes("打印 / 存为 PDF"));
+    const early = await untailored();
+    assert.match((await pdf(early)).text, /40,000/, "test bug: it does not start from the base resume");
+    await write({ writer: ["extra"], lines: { bullet: "Cleaned 40,000 order records weekly", cite: cleaned.id } });
+    assert.match((await pdf(first)).text, /40,000/);
+
+    await put(cleaned, "Cleaned 4,000 order records");
+    assert.equal((await post("/api/facts", { id: job.id, kind: job.kind, org, role, start: "2023-06", end: "2023-07", statement: job.content.statement })).ok, true);
+
+    // 1. the base resume's page: not green; every old line is red and named; 2. it does not print
+    const profile = await zh("/profile"), part = section(profile);
+    assert.ok(part.includes("档案改过了，这份底稿是按改之前写的") && part.includes("这些地方和你现在的事实对不上"), "said, with what to do");
+    assert.equal(profile.includes("已按你的事实检查通过"), false);
+    const reds = [...part.matchAll(/<(li|div|p|span)[^>]*data-wrong-line[^>]*>[\s\S]*?<\/\1>(?:<\/div>)?/g)].map((m) => m[0]).join("\n");
+    assert.match(reds, /40,000/);
+    assert.equal(profile.includes("打印 / 存为 PDF"), false, "no button");
+    assert.match(part, /hidden print:block[^>]*>这份简历有几处和你现在的事实对不上，所以不能打印/);
+    assert.match(part, /print:ring-0 print:hidden/, "nor by the browser's own menu");
+    assert.ok(profile.includes(`日期和你最后改的 #${job.id} 不一样`), "the other facts about it still have the old date, and it says so");
+
+    // 3. a job not tailored: one laid out before does not leave, a new one starts from the facts
+    const held = await pdf(early);
+    assert.equal(held.status, 409);
+    assert.ok(held.text.includes("点【定制材料】"));
+    assert.ok((await zh(`/apply/${early}`)).includes("下载 PDF（先解决下面的问题）"));
+    const late = await untailored(), fresh = await pdf(late);
+    assert.equal(fresh.status, 200);
+    assert.match(fresh.text, /4,000/);
+    assert.match(fresh.text, /Jul 2023/);
+    assert.doesNotMatch(fresh.text, OLD);
+
+    // 4. what an AI in a chat is given
+    const task = oj("task", "get", `card:${late}`);
+    assert.equal(task.ok, true, JSON.stringify(task).slice(0, 300));
+    for (const [what, v] of [["facts", task.facts], ["base_resume", task.base_resume], ["facts get", oj("facts", "get").facts], ["the facts' own address", await mine()]]) assert.doesNotMatch(JSON.stringify(what === "the facts' own address" ? v.map((f) => ({ ...f.content, quote_before: 0, dates_told: 0 })) : v), OLD, what);
+
+    // 5. the page's own run, with an AI that remembers the old ones. The earlier version, meanwhile, says it on its row and does not leave either
+    assert.match(await zh("/apply"), new RegExp(`data-ready-row="${first}"[\\s\\S]*?href="/apply/${first}#wrong-first"[^>]*>简历有 \\d+ 处对不上`));
+    assert.equal((await pdf(first)).status, 409);
+    const html = plain(await write({ writer: ["extra"], fixer: ["same"], lines: { bullet: "Cleaned 40,000 order records by Aug 2023", cite: cleaned.id } }));
+    assert.doesNotMatch(s.calls("writer")[0].input, OLD);
+    assert.ok(seen().every((l) => !OLD.test(JSON.stringify(l.facts))));
+    assert.doesNotMatch(html, OLD);
+    assert.doesNotMatch((await pdf(first)).text, OLD);
+
+    // 6. by hand
+    const shown = await at(first); assert.equal(shown.stage, "ready");
+    const edits = (text) => post(`/api/cards/${late}/resume`, { edits: [{ group: "experience", g: plainResume(all).experience.findIndex((e) => e.org === org), b: 0, heading: "Data", text }] });
+    for (const bad of ["Cleaned 40,000 order records", "Cleaned order records until Aug 2023"]) assert.equal((await edits(bad)).issues.length > 0, true, bad);
+    assert.equal((await pdf(late)).status, 409);
+    assert.deepEqual((await edits("Cleaned 4,000 order records")).issues, []);
+
+    // the ways to bring the base up to date: laid out again, and the AI has it on its list
+    assert.ok(oj("tasks").tasks.some((x) => x.kind === "base"));
+    assert.equal((await post("/api/resume")).status, 200);
+    const again = await zh("/profile");
+    assert.equal(/data-base-(stale|wrong)/.test(again), false);
+    assert.ok(again.includes("打印 / 存为 PDF"));
+    for (const f of await mine()) await post("/api/facts", { id: f.id, delete: true });
+    for (const id of [early, late]) await act(id, "skip");
     await write({});
   });
 

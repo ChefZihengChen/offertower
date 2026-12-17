@@ -1,4 +1,5 @@
 import "server-only";
+import { baseToStartFrom } from "./base";
 import { cardView, packInputs } from "./cards";
 import { json, one, q } from "./db";
 import { logEvent } from "./events";
@@ -91,7 +92,7 @@ export async function makePack(userId: string, cardId: number) {
       return;
     }
     if (!facts.length) throw new Error("no_facts");
-    const base = await one<{ content: Resume & { mode?: string } }>("select content from base_resumes where user_id = $1 order by version desc limit 1", [userId]);
+    const base = await baseToStartFrom(userId);
     const fixed = fixedAnswers(p, c.job ?? {});
     const val = (k: string) => fixed.find((a) => a.key === k)?.value ?? "";
     // the form itself, question by question; a form that cannot be read leaves the general answers only
@@ -107,7 +108,7 @@ export async function makePack(userId: string, cardId: number) {
 
     // Not tailored yet: start from the base resume the user already has (or the facts as written), so the user hands
     // their own AI a good draft; the AI's tailored resume comes in through lib/agent.ts and is checked like this one.
-    let resume: Resume = startingResume(base?.content, facts, p);
+    let resume: Resume = startingResume(base, facts, p);
     const keywords: { jd: string; resume: string }[] = [], gaps: string[] = [];
     if (form) form = { ...form, questions: applyModel(form.questions, []) };
     // what cannot be tied to the user's words and can simply go (a location, a link) goes; the rest is checked

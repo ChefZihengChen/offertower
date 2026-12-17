@@ -59,14 +59,3 @@ begin
     returning c.id)
   update public.tasks t set status = 'cancelled', done_at = now() from moved where t.card_id = moved.id and t.status = 'open';
 end $$;
-
--- Once: the quote of a fact the user corrected does not back a resume any more (web/src/app/api/facts/route.ts keeps it as
--- quote_before from then on). Facts edited before that are told by "confirmed" (set when the user adds or edits one) and a quote
--- that is not the statement; whether the statement itself was changed is not on file, so all of them are taken for corrected.
-do $$
-begin
-  insert into public.data_changes (key) values ('corrected_facts_quote_before') on conflict do nothing;
-  if not found then return; end if;
-  update public.facts set content = (content - 'quote') || jsonb_build_object('quote_before', content->'quote')
-   where confirmed and coalesce(content->>'quote', '') <> '' and content->>'quote' is distinct from content->>'statement' and not content ? 'quote_before';
-end $$;

@@ -1,11 +1,13 @@
 import { getUser } from "@/lib/auth";
 import { one } from "@/lib/db";
+import { STALE_PACK } from "@/lib/cards";
 import { logEvent } from "@/lib/events";
-import { getProfile } from "@/lib/feed";
+import { getFacts, getProfile } from "@/lib/feed";
 import { getT } from "@/lib/locale";
 import { resumeDoc } from "@/lib/pdf";
-import { asStored, headerProblem } from "@/lib/resume";
+import { asStored, headerProblem, issuesNow } from "@/lib/resume";
 import type { Issue, Resume } from "@/lib/types";
+import { skillsIn } from "@/lib/vocab";
 
 // The apply page does not offer the download in any of these states; this is what a direct request gets. The body
 // is for a person who typed the address, in their interface language: what happened, where to go. The code is for programs.
@@ -23,16 +25,21 @@ async function refuse(id: number, error: string, zh: string, en: string, href: s
 export async function GET(_req: Request, ctx: RouteContext<"/api/cards/[id]/pdf">) {
   const u = await getUser();
   const id = Number((await ctx.params).id);
-  const pack = Number.isInteger(id) ? await one<{ resume: Resume; issues: Issue[]; company: string | null }>(
-    `select p.resume, p.issues, coalesce(j.company, c.custom->>'company') as company
+  const pack = Number.isInteger(id) ? await one<{ mode: string; resume: Resume; issues: Issue[]; stale: boolean; company: string | null }>(
+    `select p.mode, p.resume, p.issues, (${STALE_PACK}) as stale, coalesce(j.company, c.custom->>'company') as company
        from packs p join cards c on c.id = p.card_id left join jobs j on j.job_key = c.job_key
       where p.card_id = $1 and p.user_id = $2 and c.user_id = $2`, [id, u.id]) : null;
   if (!pack) return new Response(null, { status: 303, headers: { Location: "/apply" } });
-  const p = await getProfile(u.id);
+  const [p, facts] = await Promise.all([getProfile(u.id), getFacts(u.id)]);
   if (headerProblem(p?.resume_header))
     return refuse(id, "header_missing", "简历抬头还缺英文姓名或邮箱，所以现在不能下载。请先到「我的档案」里填好，再回来下载。",
       "Your resume header has no name in English letters or no email yet, so the resume cannot be downloaded. Add them in your profile, then come back.", "/profile#header");
-  if (pack.issues.length)
+  // against the facts as they are now: a number the user has corrected since does not leave on an older resume
+  const wrong = issuesNow(pack, facts, p, { skillsIn });
+  if (wrong.some((x) => x.where) && (pack.stale || pack.mode !== "agent"))
+    return refuse(id, "issues", `这份简历有几处和你现在的事实对不上，所以不能下载。${pack.mode === "agent" ? "你的档案改过了：回到这份申请，点【重新定制】。" : "回到这个岗位，点【定制材料】，会按你现在的事实重新写。"}`,
+      `Some lines of this resume do not match your facts as they are now, so it cannot be downloaded. ${pack.mode === "agent" ? "Your profile changed: go back to the application and press \"Tailor again\"." : "Go back to the job and press \"Tailor materials\": it is then written from your facts as they are now."}`, `/apply/${id}`);
+  if (wrong.length)
     return refuse(id, "issues", "这份简历里有几处和你的事实对不上，所以现在不能下载。请回到这份申请，按页面上的提示处理。",
       "Some lines of this resume are not backed by your facts, so it cannot be downloaded. Go back to the application and follow the note there.", `/apply/${id}`);
   const { bytes, pages } = await resumeDoc(asStored(pack.resume), p?.resume_header ?? {});

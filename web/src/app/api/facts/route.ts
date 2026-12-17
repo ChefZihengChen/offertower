@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { getUser } from "@/lib/auth";
 import { json, one, q } from "@/lib/db";
+import { factsOnFile, getFacts } from "@/lib/feed";
 import { untag } from "@/lib/interview";
 import { MAX_FACTS } from "@/lib/required";
+import { leftBehind } from "@/lib/resume";
 
 const KINDS = ["education", "experience", "accomplishment", "project", "skill", "award", "language", "other"];
 
@@ -10,7 +12,8 @@ const KINDS = ["education", "experience", "accomplishment", "project", "skill", 
 // not change it. GET lists them (the onboarding page refreshes its count).
 export async function GET() {
   const u = await getUser();
-  return NextResponse.json(await q("select id::int, kind, section, content, confirmed from facts where user_id = $1 order by id", [u.id]));
+  return NextResponse.json((await getFacts(u.id)).map(({ id, kind, section, content, confirmed }) =>
+    ({ id, kind, section, content: { ...content, quote: content.quote_before ? undefined : content.quote, gone_dates: undefined }, confirmed })));
 }
 
 type Body = { id?: unknown; delete?: unknown; kind?: unknown; org?: unknown; role?: unknown; start?: unknown; end?: unknown; statement?: unknown };
@@ -31,7 +34,13 @@ async function change(userId: string, b: Body) {
   const id = Number.isInteger(b.id) && (b.id as number) > 0 ? (b.id as number) : null;
   if (b.id != null && !id) return NextResponse.json({ error: "bad_request" }, { status: 400 });
   if (id && b.delete) {
-    await q("delete from facts where id = $1 and user_id = $2", [id, userId]);
+    // a fact read from the same words as this one would go on backing what the user takes away here, and what they had put right
+    // in it: it is kept beside those (lib/corrected.mjs), in the same statement
+    const all = await factsOnFile(userId), fact = all.find((f) => f.id === id);
+    const kept = fact ? leftBehind(fact, all, new Date().toISOString()).map(([other, was]) => ({ id: other, was })) : [];
+    await q(`with gone as (delete from facts where id = $1 and user_id = $2 returning id)
+      update facts f set content = f.content || jsonb_build_object('was', coalesce(f.content->'was', '[]'::jsonb) || g.was)
+        from gone, jsonb_to_recordset($3::jsonb) as g(id bigint, was jsonb) where f.id = g.id and f.user_id = $2`, [id, userId, json(kept)]);
     return NextResponse.json({ ok: true });
   }
   // Facts go into every later prompt (interview, base resume, tailoring): the tags that mark the parts of a prompt are
@@ -44,26 +53,27 @@ async function change(userId: string, b: Body) {
   const kind = KINDS.includes(text(b.kind)) ? text(b.kind) : "other";
   const content = { statement, org: s(b.org), role: s(b.role), start: s(b.start), end: s(b.end), numbers };
   if (id) {
-    // One statement: the new fields replace the old ones. What the fact was read from (quote) backs a resume too, so once the
-    // user corrects the fact (its statement, or an employer, title or date that was there) it must not: "40,000" would still
-    // count after they made it 4,000. It is kept as quote_before, for the profile page only (lib/types.ts). The English
+    // One statement: the new fields replace the old ones. What the fact said before is kept beside it (was): the words it was read
+    // from (quote) back a resume too, here and beside the other facts read from them, and the values the user has changed must
+    // count in none of them (lib/corrected.mjs works that out each time facts are read). Saved without a change: nothing
+    // is kept, and the moment it was last changed stays. The English
     // rendering (en) belongs to the old wording: when the statement, the organisation or the role changed it is
     // removed, and written again from the new words before the next resume (lib/agent.ts). The
     // user's original spelling of a name the model put into English (org_orig, role_orig) goes when that name is
     // changed. (Removing the key '' removes nothing.)
-    const corrected = `(content->>'statement' is distinct from ($5::jsonb)->>'statement' or ${["org", "role", "start", "end"]
-      .map((k) => `(coalesce(content->>'${k}', '') <> '' and content->>'${k}' is distinct from ($5::jsonb)->>'${k}')`).join(" or ")})`;
+    const keys = ["statement", "org", "role", "start", "end"];
+    const changed = `(${keys.map((k) => `coalesce(content->>'${k}', '') <> coalesce(($5::jsonb)->>'${k}', '')`).join(" or ")})`;
+    const before = `jsonb_build_object(${[...keys, "org_orig", "role_orig"].map((k) => `'${k}', content->'${k}'`).join(", ")}, 'at', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))`;
     const row = await one<{ id: number }>(
-      `update facts set kind = $3, section = $4, confirmed = true, updated_at = now(),
+      `update facts set kind = $3, section = $4, confirmed = true, updated_at = case when ${changed} or kind <> $3 then now() else updated_at end,
               content = (content
-                - (case when ${corrected} then 'quote' else '' end)
                 - (case when content->>'statement' is distinct from ($5::jsonb)->>'statement'
                           or content->>'org' is distinct from ($5::jsonb)->>'org'
                           or content->>'role' is distinct from ($5::jsonb)->>'role' then 'en' else '' end)
                 - (case when content->>'org' is distinct from ($5::jsonb)->>'org' then 'org_orig' else '' end)
                 - (case when content->>'role' is distinct from ($5::jsonb)->>'role' then 'role_orig' else '' end)
               ) || $5::jsonb
-                || (case when ${corrected} and coalesce(content->>'quote', '') <> '' then jsonb_build_object('quote_before', content->'quote') else '{}'::jsonb end)
+                || (case when ${changed} then jsonb_build_object('was', coalesce(content->'was', '[]'::jsonb) || ${before}) else '{}'::jsonb end)
         where id = $1 and user_id = $2 returning id::int`, [id, userId, kind, s(b.org), json(content)]);
     if (!row) return NextResponse.json({ error: "not_found" }, { status: 404 });
     return NextResponse.json({ ok: true });

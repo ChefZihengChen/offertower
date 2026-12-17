@@ -11,7 +11,7 @@ import type { Quota } from "@/lib/types";
 import { ApplyButtons, ApplyStop } from "./AutoApply";
 import { tellMark } from "./batch-store";
 import { ByTag } from "./ByTag";
-import { LookTag } from "./LookTag";
+import { LookTag, WrongTag } from "./LookTag";
 import { RetailorLine } from "./RetailorLine";
 import { ListRow } from "./StartArea";
 import { canFill, useAutoApply, type ApplyJob } from "./useAutoApply";
@@ -25,6 +25,8 @@ export type ReadyJob = Job & ApplyJob & { cardId: number;
   stale: boolean;
   /** how many answers the user should read before the form is filled */
   look: number;
+  /** how many places of the resume do not match the user's facts */
+  wrong: number;
   /** there are finished materials (a job that closed before they were has none) */
   written: boolean };
 
@@ -101,6 +103,7 @@ function ReadyRow({ locale, job, quota, ai, fresh, shown, show }: { locale: Loca
           <p className="mt-1 flex flex-wrap items-center gap-2 empty:hidden">
             {fresh && !closed && <span data-fresh className={tag.good}>{t("刚写好", "Just finished")}</span>}
             {!closed && <ByTag by={job.by} sample={job.sample} auth={job.auth} locale={locale} />}
+            {!closed && <WrongTag locale={locale} cardId={job.cardId} n={job.wrong} job={about} />}
             {!closed && <LookTag locale={locale} cardId={job.cardId} n={job.look} job={about} />}
           </p>
         </div>

@@ -69,44 +69,81 @@ const MON = "(?:jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\\.?";
 const DAY = `(?:(?:early|mid|late|spring|summer|fall|autumn|winter|${MON}|\\d{1,2}(?:st|nd|rd|th)?)[\\s,./-]*){0,3}(?:19|20)\\d\\d(?:[-./]\\d{1,2}(?!\\d))?`;
 // behind the date nothing that it describes ("2025 revenue")
 const DAY_ENDS = "(?=\\s*(?:$|[^\\sA-Za-z0-9%$]|(?:at|from|with|and|but|while|graduat\\w*|completion|commencement|degree)\\b))";
-const DEG = "(?:ph\\.?\\s?d\\b\\.?|doctor(?:ate|al)?\\b|master(?:['’]?s)?\\b|bachelor(?:['’]?s)?\\b|associate['’]s\\b|m\\.?\\s?(?:sc|eng|ba|fa|ph|ed|s|a)\\b\\.?|b\\.?\\s?(?:sc|eng|ba|fa|s|a)\\b\\.?|jd\\b|md\\b|degree\\b|diploma\\b)";
+const DEG = "(?:ph\\.?\\s?d\\b\\.?|doctor(?:ate|al)?\\b|master(?:['’]?s)?\\b|bachelor(?:['’]?s)?\\b|associate['’]s\\b|m(?:\\.\\s?)?(?:sc|eng|ba|fa|ph|ed|s|a)\\b\\.?|b(?:\\.\\s?)?(?:sc|eng|ba|fa|s|a)\\b\\.?|jd\\b|md\\b|degree\\b|diploma\\b)";
+// "graduate" as what somebody does, not "graduate workload", "graduate school"
+const GRADUATE = "graduate\\b(?=\\s*(?:$|[^\\sA-Za-z]|(?:in|by|on|at|from|with|this|next|early|late|and|but|after|before|around|spring|summer|fall|autumn|winter|" + MON + ")\\b))";
+const FINISH_IT = `(?:complete|finish|earn|receive|obtain|get)\\s+(?:(?:the|my|an?|her|his)\\s+)?(?:[\\w.'’-]+\\s+){0,2}\\b${DEG}`;
+const ZH_GRAD = "毕业(?!论文|设计|典礼|照|旅行|生|后)";
 const ZH_DAY = "(?:19|20)\\d\\d(?:\\s*年(?:\\s*\\d{1,2}\\s*月|[春夏秋冬]季?|底|初|中)?|[-./]\\d{1,2})?";
 const ZH_EXPECT = "(?<!比|较|早于|先于|晚于|超出|超过|高于|低于)(预计|预期|预定)";
-// the first group of each is the user's word for it
+// The first group of each is the user's word for it. Each of these says it of the graduation, the degree or its date itself.
 const AHEAD = [
-  `(?<!\\b(?:than|as) )\\b(expected|expecting|expects?|anticipated|anticipating|anticipates?|projected)\\b(?:\\s+to)?[\\s:,(-]*(?:(?:be|of|my|the|her|his)\\s+)*(?:graduat(?!\\w*\\s+rates?)\\w*|conferral|commencement|(?:complete|finish|earn|receive|obtain)\\s+(?:(?:the|my|an?|her|his)\\s+)?(?:[\\w.'’-]+\\s+){0,2}\\b${DEG})`,
-  `(?<!\\b(?:than|as) )\\b(expected|anticipated)\\b[\\s:,(-]*(?:(?:to (?:complete|finish|end|be (?:completed|conferred|awarded))|completion|end|date|in|by|on|for|around)\\b[\\s:,-]*){0,4}${DAY}${DAY_ENDS}`,
+  `\\b(expected|expecting|expects?|anticipated|anticipating|anticipates?|projected|estimated)\\b(?:\\s+to)?[\\s:,(-]*(?:(?:be|of|my|the|her|his)\\s+)*(?:graduation\\b(?!\\s+rates?)|graduating\\b|${GRADUATE}|conferral|commencement|${FINISH_IT})`,
+  `\\b(I['’]ll|will|on track to|set to|due to|scheduled to|going to|plan(?:s|ning)? to|hop(?:es?|ing) to|aim(?:s|ing)? to|intend(?:s|ing)? to)\\s+(?:${GRADUATE}|${FINISH_IT})`,
+  `\\b(expected|anticipated)\\b[\\s:,(-]*(?:(?:to (?:complete|finish|end|be (?:completed|conferred|awarded))|completion|end|date|in|by|on|for|around)\\b[\\s:,-]*){0,4}${DAY}${DAY_ENDS}`,
   `(?:^|[,;(–-]\\s*)\\b(projected)\\s+(?:completion\\s+(?:date\\s*)?:?\\s*)?${DAY}${DAY_ENDS}`,
   `\\b${DAY}\\s*[,(–—-]?\\s*\\b(expected|anticipated|projected)\\b(?=\\s*(?:$|[).,;]|graduation))`,
-  "[(（]\\s*(expected|anticipated|projected|in progress|candidate)\\s*[)）]",
-  "(?:^|[,;])\\s*(expected|anticipated)\\s*(?=$|[.;,])",
+  `\\b(?:${DEG}[^.;,(（]{0,50}|${DAY}\\s*)[(（]\\s*(expected|anticipated|projected|in progress|candidate)\\s*[)）]`,
+  `\\b(?:${DEG}[^.;,]{0,50}|${DAY}\\s*),\\s*(expected|anticipated)\\s*(?=$|[.;,])`,
   "\\bgraduation\\s+(?:(?:is|date)\\s+)*(expected|anticipated|projected)\\b",
   `\\b${DEG}(?:\\s*(?:,|in|of)\\s+[A-Za-z&][A-Za-z &/-]{1,50}?)?\\s+(candidate)\\b(?!\\s+(?:for\\s+(?:the\\s+)?(?:student|class|council|president|board|office|award|prize|role|job)|interview|experience|screening|selection))`,
   `\\b(candidate)\\s*(?:,|for|in)?\\s*(?:(?:the|an?|my)\\s+)?(?:degree of\\s+)?\\b${DEG}`,
   `\\b(pursuing)\\s+(?:(?:an?|the|my|his|her|their)\\s+)?(?:[\\w-]+\\s+){0,2}\\b${DEG}`,
-  `\\b${DEG}[^.;]{0,40}\\b(in progress)\\b`,
-  "\\b(to be (?:conferred|awarded)|will (?:graduate|finish|complete)|currently (?:studying|enrolled)|(?:not yet|yet to) graduated?)\\b",
-  `${ZH_EXPECT}[^，。；,;]{0,16}(?:毕业|学位|完成学业)`,
+  `\\b${DEG}[^.;]{0,40}\\b(in progress)\\b(?=\\s*(?:$|[^\\sA-Za-z]))`,
+  `\\b(currently (?:studying|enrolled))\\b[^.;]{0,30}\\b${DEG}`,
+  `\\b${DEG}[^.;]{0,40}\\b(to be (?:conferred|awarded))\\b`,
+  "\\b((?:not yet|yet to|(?:have|has) not(?: yet)?|haven['’]t(?: yet)?) graduated?)\\b",
+  `${ZH_EXPECT}[^，。；,;]{0,60}(?:${ZH_GRAD}|学位|完成学业)`,
   `${ZH_EXPECT}(?:于|在|到|将|是|：|:|\\s)*${ZH_DAY}\\s*(?=$|[，。；、,;.)）]|取得|获得|拿到|完成|结束|授予)`,
   "(?:毕业|(?:19|20)\\d\\d\\s*(?:年(?:\\s*\\d{1,2}\\s*月)?)?)\\s*[（(，,]?\\s*(预计|预期|预定)(?=\\s*(?:$|[)），,。；;]))",
-  "(在读|就读中)(?!期间|时|阶段)",
+  "(?:硕士|博士|本科|学士|研究生|大专|学位)[^，。；,;]{0,10}(在读|就读中)(?!期间|时|阶段)",
   "(还没毕业|尚未毕业|未毕业|没有毕业)",
-  "(将于|将在|即将)[^，。；,;]{0,16}(?:毕业|学位)",
+  `(将于|将在|即将|计划|打算|准备|争取|(?<![生协员大晚年社])会)[^，。；,;]{0,60}(?:${ZH_GRAD}|学位)`,
   "(?:硕士|博士|学士|学位)\\s*(候选)",
 ].map((s) => new RegExp(s, "i"));
 /** The words of a degree that is already held. */
 export const HELD = /\b(graduated|graduate of|alumn(a|us|i|ae)|conferred)\b|\b(earned|completed|received|holds?|obtained)\s+(an?\s+|my\s+|the\s+|his\s+|her\s+|their\s+)?(degree|diploma|master'?s?|bachelor'?s?|doctorate|m\.?\s?s|m\.?\s?a|b\.?\s?s|b\.?\s?a|ph\.?\s?d|mba)\b/i;
 const FINISHED = /(?<!\b(?:to be|be|have|not|not yet|yet to be|until|once|when|after) )\b(?:graduated|conferred)\b|已(?:经)?[^，。；,;]{0,12}(?:毕业|取得|获得|拿到)/i;
-// about something to come, and nobody can tell what: neither way of writing the date is put right or refused by the app
-const UNCLEAR = new RegExp(`(?<!\\b(?:than|as|the) )\\b(?:expected|anticipated|graduating|in progress)\\b|${ZH_EXPECT.replace("预计|预期|预定", "预计|预定")}`, "i");
-/** What the user said of one degree. word: their word for "still to come". unsure: it cannot be told from the words (both ways are
- *  said, or a word that may be about something else): left as it is, for the reviewer to judge. Neither: it is not said to be to
- *  come. A date that has passed is no reason by itself: the user may have written it so. */
-export function degreeAhead(statement) {
-  const s = String(statement ?? ""), done = FINISHED.test(s) || HELD.test(s);
-  const word = AHEAD.map((re) => re.exec(s)?.[1]).find(Boolean) ?? null;
-  if (word && !done) return { word, unsure: false };
-  return { word: null, unsure: done ? !!word : UNCLEAR.test(s) };
+// "a year earlier than expected", "比预期提前一年": a way of comparing, which says nothing of what is to come
+const COMPARED = /\b(?:than|as)\s+(?:(?:was|is|had been|originally|first)\s+)*(?:expected|anticipated|projected|planned|scheduled)\b|(?:比|较|早于|先于|晚于|超出|超过|高于|低于|好于)(?:原来?)?(?:预计|预期|预定|计划)/gi;
+// "originally expected 2023", "原预计2023年毕业": what was once expected, so no longer
+const ONCE = /\b(?:originally|initially|previously|formerly|first|once|was|were|had been)\s+(?:\w+\s+)?(?:expected|anticipated|projected|planned|scheduled|due|set|to graduate|supposed)\b|(?:原(?:本|来|先)?|本来|曾(?:经)?|当初)(?:是)?(?:预计|预期|预定|计划|打算|定于|定在|定|应)/i;
+// Any word that may mean "not yet". With one of these and nothing clearer, neither way of writing the date is put right or refused by the app.
+const MAYBE = new RegExp(`(?<!\\bthe )\\b(?:expected|anticipated)\\b|\\b(?:expect(?:s|ing)?|anticipat(?:es?|ing)|graduating|in progress|will|on track|set to|due|scheduled|plan(?:s|ned|ning)? (?:to|for)|going to|hop(?:es?|ing) to|aim(?:s|ing)? to|intend(?:s|ing)? to|est(?=\\.)|estimated|studying|enrolled|current(?:ly)?|now|upcoming|to be|not yet|yet to|have not|has not|(?:first|second|third|fourth|fifth|final|\\d(?:st|nd|rd|th))[- ]year|sophomore|junior|senior)\\b|['’]ll\\b|n['’]t\\b|\\bstudent\\b(?!\\s+(?:council|union|government|body|assistant|club|association|organi[sz]ation|athlete))|${ZH_EXPECT.replace("预计|预期|预定", "预计|预定")}|计划|打算|准备|争取|将于|将在|即将|在读(?!期间|时|阶段)|就读|正在|目前|现在|明年|后年|今年|还没|尚未|未毕业|候选(?!人)|年级|[研博大][一二三四五](?!次)|读(?!完|过|书|取|懂|者|期间)|(?<![生协员大晚年社])会在`, "i");
+
+// the degrees a text names; a state ("Boston, MA") and a form of address ("Ms. Chen") are none
+const LEVEL = [["doctor", /\b(?:ph\.?\s?d|doctor(?:ate|al)?)\b|博士(?!后)/gi],
+  ["master", /\b(?:master(?:['’]?s)?|m(?:\.\s?)?(?:sc|eng|ba|fa|ph|ed|s|a)|(?:graduate|advanced) (?:degree|program|studies))\b|硕士|研究生(?!院)/gi],
+  ["bachelor", /\b(?:bachelor(?:['’]?s)?|b(?:\.\s?)?(?:sc|eng|ba|fa|s|a))\b|本科|学士/gi], ["associate", /\bassociate(?:['’]s)? (?:degree|of|in)\b|大专|专科/gi], ["professional", /\b(?:J\.?D|M\.?D)\b/g]];
+const FIELD = /^\.?\s*(?:degree\s+)?(?:of\s+(?:science|arts|engineering|business administration|philosophy|education|fine arts)\s*(?:\([^)]*\)\s*)?)?(?:in|of)\s+([a-z]+)/i;
+function degreesIn(s) {
+  const out = new Set();
+  for (const [level, re] of LEVEL) {
+    const fields = new Set();
+    for (const m of s.matchAll(re)) {
+      const rest = s.slice(m.index + m[0].length);
+      if (/^(?:Ms|Ma|Ba|Md)$/.test(m[0]) || (/^M[AD]$/.test(m[0]) && /(?<!University|College|Institute|School)(?:^|\s|,)[A-Z][a-z.]+,?\s*$/.test(s.slice(0, m.index)) && !/^\s+(?:in|of|degree|candidate)\b/.test(rest))) continue;
+      out.add(level);
+      const field = FIELD.exec(rest)?.[1]?.toLowerCase();
+      if (field) fields.add(field);
+    }
+    if (fields.size > 1) out.add(`another ${level}`);
+  }
+  return out;
+}
+
+/** What the user said of one degree, for everything that writes or checks its date. word: their word for "still to come", only when the
+ *  fact tells of one degree and the word is about the graduation, the degree or this very date: the app then prints "Expected", and a
+ *  resume without it is refused. unsure: something may mean it, or the fact tells of two degrees, or of what was once expected: the date
+ *  is printed as it is on file, neither way is refused, and the reviewer judges. Neither: nothing says it, so "Expected" is refused.
+ *  A date that has passed is no reason by itself. degree, end: the fact's own fields. */
+export function degreeAhead(statement, degree = "", end = "") {
+  const s = String(statement ?? "").replace(COMPARED, " "), done = FINISHED.test(s) || HELD.test(s), once = ONCE.test(s);
+  const m = AHEAD.map((re) => re.exec(s)).find((x) => x?.[1]);
+  const several = new Set([...degreesIn(s), ...degreesIn(String(degree ?? ""))]).size > 1;
+  const years = m?.[0].match(/(?:19|20)\d\d/g) ?? [], year = /(?:19|20)\d\d/.exec(end ?? "")?.[0];
+  if (m && !done && !once && !several && (!years.length || !year || years.includes(year))) return { word: m[1], unsure: false };
+  return { word: null, unsure: !!m || once || (!done && MAYBE.test(s)) };
 }
 
 /** The date a user gave as the expected end of a job or a project, as written ("expected to end Aug 2027", "2027年8月结束（预计）"); null
@@ -115,13 +152,15 @@ const JOB_AHEAD = [
   `(?<!\\b(?:than|as) )\\b(?:expected|anticipated|projected)\\s+(?:to\\s+(?:end|finish|complete|conclude|be completed|run (?:until|through|to))|end(?:\\s+date)?|completion|finish)\\b[^.;]{0,20}?(${DAY})`,
   `(?<!\\b(?:than|as) )\\b(?:expected|anticipated)\\b[\\s:,(-]*(?:(?:in|by|until|through)\\s+)?(${DAY})(?=\\s*(?:$|[).,;]))`,
   `\\b(${DAY})\\s*[,(–—-]?\\s*\\b(?:expected|anticipated)\\b(?=\\s*(?:$|[).,;]))`,
-  `${ZH_EXPECT.replace("(预计|预期|预定)", "(?:预计|预期|预定)")}(?:于|在|到|将|\\s)*(${ZH_DAY})[^，。；,;]{0,6}(?:结束|完成|离职|截止|收尾|$|(?=[，。；,;)）]))`,
+  `${ZH_EXPECT.replace("(预计|预期|预定)", "(?:预计|预期|预定)")}(?:于|在|到|将|\\s)*(${ZH_DAY})(?:[^，。；,;]{0,6}(?:结束|完成|离职|截止|收尾)|\\s*(?:$|(?=[，。；,;)）])))`,
   `(${ZH_DAY})[^，。；,;（(]{0,6}[（(，,\\s]*(?:预计|预期|预定)(?=\\s*(?:$|[)），,。；;]))`,
 ].map((s) => new RegExp(s, "i"));
-export const jobEndAhead = (statement) => JOB_AHEAD.map((re) => re.exec(String(statement ?? ""))?.[1]).find(Boolean) ?? null;
+export const jobEndAhead = (statement) => { const s = String(statement ?? "").replace(COMPARED, " "); return ONCE.test(s) ? null : JOB_AHEAD.map((re) => re.exec(s)?.[1]).find(Boolean) ?? null; };
+/** Does anything in it leave open whether the job has ended? Then "Expected" is not refused; the reviewer judges. */
+export const jobEndOpen = (statement) => { const s = String(statement ?? "").replace(COMPARED, " "); return ONCE.test(s) || MAYBE.test(s) || /\b(?:until|through|ending|finishing)\b|合同|做到|到期/i.test(s); };
 
-/** The end of a degree the way the user told it: "Expected May 2027" when they said it is still to come. */
-export const endAsTold = (end, statement) => {
+/** The end of a degree the way the user told it: "Expected May 2027" when they said it is still to come (degreeAhead). */
+export const endAsTold = (end, statement, degree = "") => {
   const d = usDate(end);
-  return d && d !== "Present" && degreeAhead(statement).word ? `Expected ${d}` : d;
+  return d && d !== "Present" && degreeAhead(statement, degree, end).word ? `Expected ${d}` : d;
 };

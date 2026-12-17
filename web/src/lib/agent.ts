@@ -5,6 +5,7 @@ import { applyAuth, applyAuthChosen } from "./apply-auth";
 import { f1Work } from "./work-auth";
 import { UNKNOWN_COMPANY } from "@/app/add/posting";
 import { agentDrafts, openQuestions } from "@/app/apply/form-pack";
+import { baseInputs, keepBase, latestBase, STALE_BASE } from "./base";
 import { cardView, jobOf, packInputs } from "./cards";
 import { json, one, q } from "./db";
 import { getFacts, getProfile } from "./feed";
@@ -15,7 +16,7 @@ import { saveSourcedFacts, type NewFact } from "./onboard";
 import { fitOnePage, fitsOnePage } from "./pdf";
 import { MAX_FACTS, missingRequired } from "./required";
 import { DAILY_LIMIT } from "./quota";
-import { answerAsks, answerClaims, answerFlags, asStored, check, filledIn, needsEnglish, numbersClaimed, numbersIn, numbersSaid, RESUME_RULES, RESUME_SCHEMA, startingResume, tidy } from "./resume";
+import { answerAsks, answerClaims, answerFlags, asStored, check, filledIn, needsEnglish, numbersClaimed, numbersIn, numbersSaid, oldDateIn, RESUME_RULES, RESUME_SCHEMA, startingResume, tidy } from "./resume";
 import { foreignIn, IN_ENGLISH } from "./resume-text.mjs";
 import { keywordsKept } from "./tailor-run-core";
 import type { Answer, Fact, Issue, Resume } from "./types";
@@ -124,13 +125,12 @@ export async function interviewNext(userId: string): Promise<Out> {
 
 type TaskRow = { id: number; kind: "base" | "tailor"; card_id: number | null; status: string; tries: number; last_error: unknown; created_at: string };
 
-/** A base resume task is due when there are facts and no base resume newer than them that the user's AI or the app's
- *  model wrote (the plain one made without AI does not count). Made here, at most one open at a time. */
+/** A base resume task is due when there are facts and no base resume made from them that the user's AI or the app's
+ *  model wrote (the plain one made without AI does not count, nor one that is stale). Made here, at most one open at a time. */
 async function ensureBaseTask(userId: string) {
   await q(`insert into tasks (user_id, kind)
            select $1::uuid, 'base' where exists (select 1 from facts where user_id = $1::uuid)
-              and not exists (select 1 from base_resumes b where b.user_id = $1::uuid and b.content->>'mode' in ('agent', 'ai')
-                                and b.created_at >= (select max(updated_at) from facts where user_id = $1::uuid))
+              and not exists (select 1 from base_resumes b where b.user_id = $1::uuid and b.content->>'mode' in ('agent', 'ai') and not ${STALE_BASE})
            on conflict do nothing`, [userId]);
 }
 
@@ -207,8 +207,9 @@ export async function tasksList(userId: string): Promise<Out> {
 const taskOf = (userId: string, id: number) =>
   one<TaskRow>("select id::int, kind, card_id::int, status, tries, last_error, created_at from tasks where id = $1 and user_id = $2", [id, userId]);
 
-/** A fact as an AI sees it: without what it said before the user corrected it (lib/types.ts quote_before). */
-const factView = (f: Fact) => ({ id: f.id, kind: f.kind, ...f.content, quote_before: undefined });
+/** A fact as an AI sees it: without what the user corrected, and then without the quote it stood in (lib/types.ts quote_before). */
+const factView = (f: Fact) => ({ id: f.id, kind: f.kind, ...f.content, quote: f.content.quote_before ? undefined : f.content.quote, quote_before: undefined, was: undefined, gone_dates: undefined, dates_told: undefined,
+  ...(oldDateIn(f) ? { dates_note: "The user has corrected the dates since: only start and end count, not the date in this statement." } : {}) });
 /** The facts as a task carries them. The page's own run asks again before every step (lib/tailor-run.ts). */
 export const taskFacts = (facts: Fact[]) => ({ facts: facts.map(factView), needs_english: facts.filter(needsEnglish).map((f) => f.id) });
 
@@ -306,11 +307,11 @@ export async function taskGet(userId: string, id: number, o: { byPage?: boolean 
   const jd = (c.job ? (await one<{ jd_text: string | null }>("select jd_text from jobs where job_key = $1", [c.job.job_key]))?.jd_text : c.custom?.jd_text)?.trim();
   if (!jd) return needs("job_closed", { message: "The posting has closed and its text is gone." });
   const pack = await one<{ form: Form | null }>("select form from packs where card_id = $1 and user_id = $2", [t.card_id, userId]);
-  const base = await one<{ content: Resume }>("select content from base_resumes where user_id = $1 order by version desc limit 1", [userId]);
+  const base = await latestBase(userId);
   const { asked } = await openQuestions(userId, t.card_id!, pack?.form ?? null);
   return ok({ ...common, job: { title: j.title, company: companyName(j.company), url: j.url ?? null, ...(companyName(j.company) ? {} : { company_note: NO_COMPANY }) }, posting: jd.slice(0, 16000), posting_note: UNTRUSTED,
-    // one that no longer fits the facts would show the AI the number the user has just corrected: then the facts as written, as for the job's own start
-    base_resume: base?.content ? startingResume(base.content, facts, p) : null, questions: asked, review_rules: REVIEW_RULES, result: RESULT_TAILOR });
+    // one written before the facts changed would show the AI the number the user has just corrected: then the facts as written, as for the job's own start
+    base_resume: base ? startingResume(base.stale ? null : base.content, facts, p) : null, questions: asked, review_rules: REVIEW_RULES, result: RESULT_TAILOR });
 }
 
 const ANSWER_TOOLS = { numbersIn: numbersClaimed, skillsIn, claims: answerClaims, asks: answerAsks, flags: answerFlags };
@@ -430,7 +431,7 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
   if (t.status !== "open") return needs("task_closed", { message: `Task ${id} is ${t.status}.` });
   const shape = shapeProblem(body.resume);
   if (shape) return refuse(t, [{ where: "resume", problem: { zh: shape, en: shape } }], run);
-  const from = madeFrom ?? await packInputs(userId);
+  const from = madeFrom ?? await (t.kind === "base" ? baseInputs : packInputs)(userId);
   const p = await getProfile(userId);
   const eng = withEnglish(await getFacts(userId), body.english);
   const facts = eng.facts;
@@ -450,10 +451,7 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
     if (unreviewed) return unreviewed;
     if (!(await claim(t.id))) return needs("task_closed", { message: `Task ${id} is already done.` });
     await commitEnglish(userId, eng.got);
-    const content = { ...resume, gaps, issues: [], mode: "agent", made_at: new Date().toISOString() };
-    const row = await one<{ version: number }>(
-      `insert into base_resumes (user_id, version, content)
-       select $1::uuid, coalesce(max(version), 0) + 1, $2::jsonb from base_resumes where user_id = $1::uuid returning version::int`, [userId, json(content)]);
+    const row = await keepBase(userId, { ...resume, gaps, issues: [], mode: "agent", made_at: new Date().toISOString() }, from);
     return ok({ kept: "base_resume", version: row?.version, see: "/resume" });
   }
 

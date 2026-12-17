@@ -589,6 +589,21 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
         assert.equal(await editor.getAttribute("open"), "");
         assert.equal(await line.inputValue(), wrong, "what was written is still there");
         await shot(page, `edit-bad-${lang}`);
+        // the list says it too, before anything is pressed there, and leads to that line
+        const list = await ctx.newPage();
+        await list.goto(`${base}/apply`);
+        const tagged = ready(list, id).locator("[data-wrong-tag]");
+        assert.equal(await tagged.innerText(), lang === "zh" ? "简历有 1 处对不上" : "1 place in the resume does not match");
+        assert.equal(await list.locator("[data-wrong-tag]").count(), 1, "on no other row");
+        await shot(list, `row-wrong-${lang}`);
+        await list.setViewportSize({ width: 375, height: 800 });
+        await fits(list, `${lang}: the tag on the row`);
+        await tagged.click();
+        await list.waitForURL(`${base}/apply/${id}#wrong-first`);
+        const there = list.locator("#wrong-first textarea");
+        await until(async () => { const b = await there.boundingBox(); return b && b.y >= 0 && b.y < 800; }, "the line is on the screen");
+        assert.equal(await there.inputValue(), wrong);
+        await list.close();
         await page.setViewportSize({ width: 375, height: 800 });
         await fits(page, `${lang}: a line that does not match`);
         await page.setViewportSize({ width: 1200, height: 900 });

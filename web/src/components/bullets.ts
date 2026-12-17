@@ -5,6 +5,9 @@ import type { Refused } from "./stage-text";
 export const bulletRows = (resume: Resume) => (["experience", "projects"] as const).flatMap((group) => resume[group].flatMap((g, gi) =>
   g.bullets.map((b, bi) => ({ key: `${group}-${gi}-${bi}`, group, g: gi, b: bi, where: "org" in g ? g.org : g.name, heading: b.heading, text: b.text }))));
 
+/** The first line of a resume that does not match the facts, on the job's own page; "简历有 N 处对不上" (app/apply/LookTag.tsx) leads to it. */
+export const WRONG_FIRST = "wrong-first";
+
 /** at: the line it is about (bulletRows key); null when it is about something else, or when it cannot be told. */
 export type Marked = Refused & { at: string | null };
 

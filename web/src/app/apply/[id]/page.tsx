@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { companyWord, realCompany } from "@/components/company";
 import { quoteOf, reasonWord, whereWord, type Refused } from "@/components/stage-text";
-import { markIssues } from "@/components/bullets";
+import { markIssues, WRONG_FIRST } from "@/components/bullets";
 import { CopyField } from "@/components/CopyField";
 import { fellBack, FormQuestions } from "@/components/FormQuestions";
 import { JobDetail } from "@/components/JobDetail";
@@ -20,7 +20,8 @@ import { applyUrl, type Form } from "@/lib/form";
 import { pick } from "@/lib/i18n";
 import { getT } from "@/lib/locale";
 import { quotaOf } from "@/lib/quota";
-import { asStored, baseProblems, check, headerProblem } from "@/lib/resume";
+import { latestBase } from "@/lib/base";
+import { asStored, baseProblems, check, headerProblem, issuesNow } from "@/lib/resume";
 import { skillsIn } from "@/lib/vocab";
 import { aiTools } from "@/lib/tailor-run";
 import type { Answer, Issue, Resume } from "@/lib/types";
@@ -61,7 +62,7 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
     getProfile(user.id), getFacts(user.id),
     // what the last draft was refused for, when that is why the tailoring ended
     c.auto?.error === "check_failed" ? one<{ last_error: unknown }>("select last_error from tasks where user_id = $1 and card_id = $2 and kind = 'tailor' and status = 'open'", [user.id, id]) : null,
-    one<{ content: Resume & { mode?: string } }>("select content from base_resumes where user_id = $1 order by version desc limit 1", [user.id]),
+    latestBase(user.id),
     // an applied job's stage: changed only on "投递跟进" (/track), the page links there
     one<{ stage: Stage }>("select coalesce(stage, 'applied') as stage from cards where id = $1 and user_id = $2 and applied_at is not null", [id, user.id]),
   ]);
@@ -69,9 +70,9 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
   const applied = !!c.applied_at, sample = c.job?.ats === "sample";
   const written = pack?.mode === "agent";
   const closed = j.closed || c.stage === "closed";
-  // not tailored yet and the base resume no longer fits the facts (a fact changed or went since it was written): the
-  // job started from the facts as written instead (lib/resume.ts startingResume), and the page says why
-  const staleBase = pack?.mode === "no_ai" ? baseProblems(base?.content, facts, p) ?? [] : [];
+  // not tailored yet, and the facts changed between the base resume and this: the job started from the facts as written
+  // instead (lib/base.ts baseToStartFrom), and the page says why. null: nothing to say
+  const staleBase = pack?.mode === "no_ai" && !c.stale && base?.stale ? baseProblems(base.content, facts, p) : null;
   // The form as the page shows it: the stored questions under today's rules and profile, with the checked answers
   // of the AI put in (app/apply/form-pack.ts). The name, email, phone and links are read now, not when the pack was made.
   const shown = pack ? await formFor(user.id, id, pack.form, pack.answers) : null;
@@ -79,7 +80,8 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
   const header = p?.resume_header ?? {};
   // a resume never leaves (PDF, print, extension) without a name in Latin letters and an email (P0-3)
   const noHeader = headerProblem(header);
-  const blocked = !pack || pack.issues.length > 0;
+  // an older one is checked again, line by line, against the facts as they are now
+  const issues = pack ? issuesNow({ ...pack, stale: c.stale }, facts, p, { skillsIn }) : [], blocked = !pack || issues.length > 0;
   // the web address the pack was made from may be anything the user pasted: only a web link becomes a link
   const posting = j.url && /^https?:\/\//i.test(j.url) ? j.url : null;
   const job = { cardId: id, jobKey: c.job_key, stage: c.stage, auto: c.auto, saved: c.decision === "saved" || c.stage === "idle" || !!c.saved_at, closed, company: realCompany(j.company), title: j.title ?? "", posting };
@@ -89,7 +91,7 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
   const inForm = (form?.questions ?? []).filter(fellBack).length, look = written && !applied ? answers.filter(toLook).length + inForm : 0;
   // the first of them on the page: the form's questions stand above the common answers
   const lookFirst = inForm ? null : answers.find(toLook)?.key;
-  const problems = pack ? markIssues(pack.resume, pack.issues, (r) => check(r, facts, p, { skillsIn })) : [];
+  const problems = pack ? markIssues(pack.resume, issues, (r) => check(r, facts, p, { skillsIn })) : [];
   const name = (
     <>
       <p className="text-sm break-words text-slate-600">{companyWord(t, j.company)}{sample && <SampleTag locale={locale} className="ml-2" />}</p>
@@ -119,10 +121,11 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
             <Link href="/profile#header" className={`mt-2 ${btn.secondarySm}`}>{t("去填简历抬头", "Fill in the resume header")}</Link>
           </div>
         )}
-        {staleBase.length > 0 && (
+        {staleBase && (
           <div className={`mb-3 ${box.attention}`} data-testid="stale-base">
-            <p className="font-medium">{t("这份没有用你的底稿简历：底稿写好之后，你的事实有改动，底稿里有几处对不上了。",
-              "This resume does not start from your base resume: your facts changed after the base was written, and some of its lines no longer match.")}</p>
+            <p className="font-medium">{staleBase.length ? t("这份没有用你的底稿简历：底稿写好之后，你的事实有改动，底稿里有几处对不上了。",
+              "This resume does not start from your base resume: your facts changed after the base was written, and some of its lines no longer match.")
+              : t("这份没有用你的底稿简历：底稿写好之后，你的事实有改动。", "This resume does not start from your base resume: your facts changed after the base was written.")}</p>
             <ul className="mt-1 list-disc pl-5">{staleBase.slice(0, 5).map((x, i) => <li key={i} className="break-words">{x.where && <><b>{x.where}</b>{t("：", ": ")}</>}{pick(locale, x.problem)}</li>)}</ul>
             <p className="mt-2">{t("不影响【定制材料】，它会按现在的事实写。想更新底稿：在 Claude Code、Codex 或 Antigravity 里打开这个项目文件夹，说「开始」。", "This does not affect \"Tailor materials\": it writes from your facts as they are now. To bring the base up to date, open this project folder in Claude Code, Codex or Antigravity and say \"start\".")} <Link href="/profile#resume" className="underline">{t("看底稿简历", "See the base resume")}</Link></p>
           </div>
@@ -130,17 +133,21 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
         {pack.mode === "no_ai" && !sample && (
           <p className="mb-3 text-sm text-slate-600">{t("这份没有按岗位改写：有底稿简历时用的是底稿，还没有底稿时只是把你的事实原句排进了版式。", "This is not tailored to the posting: it is your base resume, or your facts as written when there is no base resume.")}</p>
         )}
-        {written && !blocked && (
+        {written && !blocked && !c.stale && (
           <p className="mb-3 text-sm text-emerald-800">{t("这份由你的 AI 按岗位定制，已按你的事实检查通过。", "Tailored to this job by your AI, and checked against your facts.")}</p>
         )}
         {problems.length > 0 && (
           <div id="issues" className={`mb-3 scroll-mt-20 ${box.error}`}>
-            <p className="font-medium">{t("下面这些地方需要处理，PDF 暂时不能下载：", "These need attention, so the PDF cannot be downloaded yet:")}</p>
+            {!problems.some((x) => x.at) && <span id={WRONG_FIRST} className="scroll-mt-20" />}
+            <p className="font-medium">{c.stale ? t("你的档案改过了，下面这些地方和现在的事实对不上，所以 PDF 不能下载：", "Your profile changed, and these no longer match your facts, so the PDF cannot be downloaded:")
+              : t("下面这些地方需要处理，PDF 暂时不能下载：", "These need attention, so the PDF cannot be downloaded yet:")}</p>
             <ul className="mt-1 list-disc space-y-1 pl-5">{problems.map((x, i) => <li key={i} className="break-words">{x.where && <><b>{whereWord(t, x.where)}</b>{t("：", ": ")}</>}{x.where ? reasonWord(t, x.problem) : pick(locale, x.problem)}{x.text && <span data-said className="block">{quoteOf(t, x)}</span>}</li>)}</ul>
-            <p className="mt-2">{t("在下面改掉这几句就行。如果是真的但档案里没写，先到「我的档案」里补上这条事实，再点【重新定制】。", "Change those lines below. If a line is true but missing from your profile, add that fact there first, then press \"Tailor again\".")}</p>
+            <p className="mt-2">{!written ? t("点【定制材料】，会按你现在的事实重新写一份。也可以在下面自己改掉这几句。", "Press \"Tailor materials\": it is then written from your facts as they are now. Or change those lines below yourself.")
+              : c.stale ? t("点【重新定制】，会按你现在的事实重新写一份。也可以在下面自己改掉这几句。", "Press \"Tailor again\": it is then written from your facts as they are now. Or change those lines below yourself.")
+              : t("在下面改掉这几句就行。如果是真的但档案里没写，先到「我的档案」里补上这条事实，再点【重新定制】。", "Change those lines below. If a line is true but missing from your profile, add that fact there first, then press \"Tailor again\".")}</p>
           </div>
         )}
-        <ResumePreview resume={pack.resume} header={header} facts={facts} locale={locale} />
+        <ResumePreview resume={pack.resume} header={header} facts={facts} locale={locale} wrong={problems} />
         <ResumeEditor locale={locale} cardId={id} resume={pack.resume} problems={problems} />
         {(keywords.length > 0 || pack.gaps.length > 0) && (
           <div className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
@@ -193,7 +200,7 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
       </div>
       {written ? (
         <ApplyActions key={c.stage === "ready" ? "ready" : "other"} locale={locale} quota={quota} ai={ai.tool?.name ?? null} run={run} inRun={inRun} applied={applied} stale={c.stale}
-          job={{ ...job, id, made: true, form: form ? applyUrl(form.ats, form.board, form.job_id) : null, by: c.apply_by ?? "other", auth: applyAuth(p?.onboarding), sample, issues: pack.issues.length > 0, noHeader: !!noHeader }}>{name}</ApplyActions>
+          job={{ ...job, id, made: true, form: form ? applyUrl(form.ats, form.board, form.job_id) : null, by: c.apply_by ?? "other", auth: applyAuth(p?.onboarding), sample, issues: issues.length > 0, noHeader: !!noHeader }}>{name}</ApplyActions>
       ) : name}
       {tracked && (
         <p data-track-stage className="mt-2 text-sm text-slate-600">
