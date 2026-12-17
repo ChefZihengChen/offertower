@@ -44,5 +44,12 @@ create table if not exists public.card_updates (
 alter table public.card_updates add column if not exists from_next_step text;
 alter table public.card_updates add column if not exists from_due_on date;
 alter table public.card_updates add column if not exists from_saved boolean not null default false;
+-- unsure: the AI marked an email change as "could be read another way" (it is made anyway; the page shows a small mark)
+-- auto: an email change made by itself (DEC-013), not one the user confirmed on the page
+alter table public.card_updates add column if not exists unsure boolean not null default false;
+alter table public.card_updates add column if not exists auto boolean not null default false;
+-- run_id: which run of the daily email check made it (its id is in status.json): "undo this run" takes back all of them
+alter table public.card_updates add column if not exists run_id text check (length(run_id) <= 60);
+create index if not exists card_updates_run on public.card_updates(run_id) where run_id is not null;
 create index if not exists card_updates_card on public.card_updates(card_id, id);
 create index if not exists card_updates_user_status on public.card_updates(user_id, status);

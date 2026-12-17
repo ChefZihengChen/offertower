@@ -60,8 +60,9 @@ test("the page's routes and the AI's two commands follow a job from applied to i
   let o = (await j("/api/track")).body;
   assert.deepEqual([o.items.length, o.items[0].same_company, o.counts.active], [2, 2, 2]);
 
-  // the AI hands in an email suggestion: it waits, it changes nothing, and the AI has no command that confirms it
-  const sug = { card: a, to_stage: "interview", source: "ai_email", summary: "They invite you to a phone interview.", email_subject: "Interview invitation", email_date: day(-1) };
+  // the AI hands in an email suggestion it cannot pin to one job (DEC-013: one that names a job is made at once): it waits,
+  // it changes nothing, and the AI has no command that confirms it
+  const sug = { candidates: [a, b], to_stage: "interview", source: "ai_email", summary: "They invite you to a phone interview.", email_subject: "Interview invitation", email_date: day(-1) };
   r = oj("track", "submit", draft("s1.json", [sug]));
   assert.equal(r.code, 0, r.text);
   assert.equal(r.out.proposed, 1);
@@ -71,16 +72,16 @@ test("the page's routes and the AI's two commands follow a job from applied to i
   assert.equal((await j("/api/track/nav")).body.n, 1);
   assert.equal(oj("track", "confirm", "1").code, 1, "no such command");
   // a refused hand-in: exit 2, check_failed, reasons in both languages, nothing kept
-  r = oj("track", "submit", draft("s2.json", [{ ...sug, card: b, email_date: day(3) }]));
+  r = oj("track", "submit", draft("s2.json", [{ ...sug, email_date: day(3) }]));
   assert.equal(r.code, 2);
   assert.equal(r.out.code, "check_failed");
   assert.ok(r.out.issues[0].problem && r.out.issues[0].zh);
   assert.equal((await j("/api/track")).body.proposals.length, 1);
-  assert.equal(oj("track", "submit", draft("s3.json", [{ ...sug, card: 99999 }])).code, 2, "a job that is not the user's");
+  assert.equal(oj("track", "submit", draft("s3.json", [{ ...sug, candidates: [a, 99999] }])).code, 2, "a job that is not the user's");
 
   // only the user confirms, on the page
   const pid = o.proposals[0].id;
-  assert.equal((await j(`/api/track/updates/${pid}`, { action: "confirm" })).body.changed, true);
+  assert.equal((await j(`/api/track/updates/${pid}`, { action: "confirm", card: a })).body.changed, true);
   o = (await j("/api/track")).body;
   assert.equal(o.items.find((i) => i.id === a).stage, "interview");
   assert.equal((await j("/api/track/nav")).body.n, 0);
@@ -92,7 +93,7 @@ test("the page's routes and the AI's two commands follow a job from applied to i
   assert.equal((await j(`/api/track/cards/${b}`, { action: "stage", to: "hired" })).status, 400);
   assert.equal((await j(`/api/track/cards/${b}`, { action: "edit", note: "HR is Alex", due_on: day(3) })).status, 200);
   assert.equal((await j(`/api/track/cards/${b}`, { action: "edit", due_on: "soon" })).status, 422);
-  assert.equal((await j("/api/track/nav")).body.n, 2, "a date within a week, and the suggestion that went back to waiting");
+  assert.equal((await j("/api/track/nav")).body.n, 1, "a date within a week (an undone email change does not wait again)");
   assert.ok((await j(`/api/track/cards/${a}`, { action: "snooze" })).body.snooze_until);
   assert.equal((await j(`/api/track/cards/${b}`, { action: "undo" })).status, 200);
   assert.equal((await j(`/api/track/cards/${b}`, { action: "undo" })).status, 409);

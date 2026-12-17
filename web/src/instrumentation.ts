@@ -6,4 +6,6 @@ export async function register() {
   noteUrl(process.env.PORT);
   // the job library brings itself up to date in the background (lib/refresh.ts); OJ_AUTO_REFRESH=0 turns it off
   (await import("./lib/refresh")).startAutoRefresh();
+  // the daily email check takes in what its last runs left (lib/mail-auto.ts); OJ_MAIL_AUTO=0 turns it off
+  (await import("./lib/mail-auto")).startMailAuto();
 }

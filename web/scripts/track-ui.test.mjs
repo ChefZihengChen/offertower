@@ -181,9 +181,9 @@ test("the pages show the applied jobs, the stage, the way to /track, in both lan
   assert.match(page, /2 applied · 1 still open/);
   assert.match(page, /To follow up/);
 
-  // a suggestion from the AI waits on the page with what it rests on; the navigation counts it
+  // a suggestion from the AI that must not be made by itself (b is "rejected": backwards) waits on the page with what it rests on; the navigation counts it
   const day = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-  oj("track", "submit", draft("s.json", [{ card: a, to_stage: "interview", source: "ai_email", summary: "They invite you to a phone interview.", email_subject: "Interview invitation", email_date: day }]));
+  oj("track", "submit", draft("s.json", [{ card: b, to_stage: "interview", source: "ai_email", summary: "They invite you to a phone interview.", email_subject: "Interview invitation", email_date: day }]));
   page = await html("/track", "zh");
   assert.match(page, /待你确认（1）/);
   assert.match(page, /Interview invitation/);

@@ -1,0 +1,12 @@
+import { NextResponse } from "next/server";
+import { mail } from "@/lib/mail-auto";
+
+// The daily email check as the page needs it: is this a Mac, the AI tools found and the one to offer, on or off, the time,
+// running now, the last run (when, emails read, jobs changed, why it failed), whether to show the failure pop-up today.
+// Only reads. The first run takes a minute or two: the page asks again every few seconds while "enabling" or "running" is true.
+//   -> { supported, tools: [{ id, name, supported, found, path }], recommended, enabled, enabling, enableFailed: { reason } | null,
+//        tool, time, running, lastRun: { startedAt, finishedAt, ok, reason, paused, noJobs, read, updates, dropped, trigger, runId,
+//        lastSuccessAt, changed: [{ card, company }] } | null, showFailDialog, caughtUp }
+export async function GET() {
+  return NextResponse.json(await mail.state());
+}

@@ -1,0 +1,171 @@
+// The web side of the daily email check, round 3 (QA findings): the same email is not taken again after an undo even when its subject or day
+// is written a little differently; an email dated one day ahead is a time zone, not an error; the application number the runner is given.
+// The real database (PGlite) with the real SQL files and lib/track-core.ts. Everyone and everything here is invented.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
+import * as T from "../src/lib/track-core.ts";
+
+const SQL = path.join(import.meta.dirname, "..", "..", "db");
+const files = ["local_auth.sql", "schema.sql", ...fs.readdirSync(path.join(SQL, "parts")).filter((n) => n.endsWith(".sql")).sort().map((n) => path.join("parts", n))];
+const pg = await PGlite.create({ extensions: { pg_trgm } });
+for (const f of files) await pg.exec(fs.readFileSync(path.join(SQL, f), "utf8"));
+const db = { q: async (sql, p = []) => (await pg.query(sql, p)).rows, one: async (sql, p = []) => (await pg.query(sql, p)).rows[0] ?? null };
+const K = T.trackWith(db);
+const U = "00000000-0000-4000-8000-0000000000d1";
+await pg.query("insert into auth.users (id, email) values ($1, 'd@demo.local') on conflict do nothing", [U]);
+const day = (offset = 0) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+const clock = { today: day(0), tz: "UTC" };
+
+async function cards(list) {
+  await pg.exec("delete from card_updates; delete from events; delete from cards; delete from jobs;");
+  const out = {};
+  for (const [k, co, ti, url] of list) {
+    await pg.query(`insert into jobs (job_key, group_key, company, title, url, ats, status, first_seen, jd_text) values ($1, $1, $2, $3, $4, 'greenhouse', 'open', current_date, 'x')`, [k, co, ti, url ?? `https://example.com/${k}`]);
+    out[k] = (await db.one("insert into cards (user_id, job_key, source, decision) values ($1, $2, 'search', 'want') returning id::int", [U, k])).id;
+    await K.markApplied(U, out[k], "user");
+  }
+  return out;
+}
+const mail = (card, o = {}) => ({ card, to_stage: "interview", source: "ai_email", summary: "They want to set up a call.", email_subject: "Next steps - Data Analyst", email_date: day(-1), due_on: null, sure: true, ...o });
+const stageOf = async (id) => (await db.one("select stage from cards where id = $1", [id])).stage;
+
+test("QA: an undone email change does not come back when the same email is reported with another case, dash, 'Re:' or a day off", async () => {
+  const c = await cards([["a", "Lumenfield Analytics", "Data Analyst"]]);
+  let r = await K.submit(U, [mail(c.a)], clock, { runId: "r1" });
+  assert.equal(r.auto, 1);
+  assert.equal(await stageOf(c.a), "interview");
+  const h = (await K.history(U, c.a)).at(-1);
+  assert.deepEqual(await K.undoUpdate(U, h.id), { ok: true });
+  assert.equal(await stageOf(c.a), "applied");
+  const same = [
+    { email_subject: "Next Steps - Data Analyst" },               // case
+    { email_subject: "Next steps – Data Analyst" },               // en dash
+    { email_subject: "Next steps — Data Analyst" },               // em dash
+    { email_subject: "Next steps  -  Data  Analyst!" },           // spaces and punctuation
+    { email_subject: "Re: Next steps - Data Analyst" },           // a reply
+    { email_subject: "FWD: RE: Next steps - Data Analyst" },
+    { email_date: day(0) },                                        // a day later (time zone)
+    { email_date: day(-2) },                                       // a day earlier
+  ];
+  for (const v of same) {
+    r = await K.submit(U, [mail(c.a, v)], clock, { runId: "r2" });
+    assert.deepEqual([JSON.stringify(v), r.auto, r.skipped[0]?.reason], [JSON.stringify(v), 0, "duplicate"]);
+    assert.equal(await stageOf(c.a), "applied", `still not changed again: ${JSON.stringify(v)}`);
+  }
+  // another email is news: another subject, or a day more than one apart
+  r = await K.submit(U, [mail(c.a, { email_subject: "Scheduling your interview" })], clock, { runId: "r3" });
+  assert.equal(r.auto, 1);
+  await K.undoUpdate(U, (await K.history(U, c.a)).at(-1).id);
+  r = await K.submit(U, [mail(c.a, { email_date: day(-4) })], clock, { runId: "r3" });
+  assert.equal(r.auto, 1, "three days apart is another email");
+});
+
+test("the same rule holds for a letter held for the user (candidates) and for one the user dismissed", async () => {
+  const c = await cards([["a", "Quillstone Software", "Product Analyst"], ["b", "Quillstone Software", "Associate PM"]]);
+  const cand = (o = {}) => ({ candidates: [c.a, c.b], to_stage: "assessment", source: "ai_email", summary: "An online assessment.", email_subject: "Your assessment", email_date: day(-1), sure: true, ...o });
+  let r = await K.submit(U, [cand()], clock, { runId: "r1" });
+  assert.deepEqual([r.proposed, r.auto], [1, 0]);
+  const p = (await K.proposals(U, "UTC"))[0];
+  await K.dismissUpdate?.(U, p.id);
+  for (const v of [{ email_subject: "YOUR ASSESSMENT." }, { email_subject: "Re: Your assessment" }, { email_date: day(0) }]) {
+    r = await K.submit(U, [cand(v)], clock, { runId: "r2" });
+    assert.equal(r.skipped[0]?.reason, "duplicate", JSON.stringify(v));
+  }
+});
+
+test("an email dated one day ahead of the user's today is a time zone: it counts as today; two days ahead is refused", async () => {
+  const c = await cards([["a", "Lumenfield Analytics", "Data Analyst"]]);
+  const r = await K.submit(U, [mail(c.a, { email_date: day(1) })], clock, { runId: "r1" });
+  assert.deepEqual([r.ok, r.auto], [true, 1]);
+  const row = await db.one("select email_date::text as d from card_updates where card_id = $1 and source = 'ai_email'", [c.a]);
+  assert.equal(row.d, day(0), "stored as today");
+  const bad = await K.submit(U, [mail(c.a, { email_date: day(2), email_subject: "Far" })], clock, { runId: "r1" });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.problems[0].where, "email_date");
+});
+
+test("application number: read from the job's link or key only when it is plain to see; never guessed", () => {
+  const id = T.applicationId;
+  assert.equal(id("https://acme.wd5.myworkdayjobs.com/en-US/Careers/job/Austin-TX/Data-Analyst_R-10442", "workday:acme:x"), "R-10442");
+  assert.equal(id("https://acme.wd5.myworkdayjobs.com/en-US/Careers/job/Remote/Data-Analyst_R12345-1", ""), "R12345");
+  assert.equal(id("https://careers.example.com/jobs/JR2201/apply", ""), "JR2201");
+  assert.equal(id("https://careers.example.com/job/REQ-123", ""), "REQ-123");
+  assert.equal(id("https://boards.greenhouse.io/acme/jobs/4012345?gh_src=x", "greenhouse:acme:4012345"), "4012345");
+  assert.equal(id("https://acme.com/careers?gh_jid=5550101", ""), "5550101");
+  assert.equal(id("https://careers-acme.icims.com/jobs/2345/data-analyst/job", ""), "2345");
+  assert.equal(id("", "greenhouse:acme:9988776"), "9988776");
+  assert.equal(id("https://jobs.lever.co/acme/0a1b2c3d-4e5f-6789-abcd-ef0123456789", "lever:acme:0a1b2c3d-4e5f-6789-abcd-ef0123456789"), "", "a long identifier is not an application number");
+  assert.equal(id("https://example.com/careers/data-analyst", "ashby:acme:data-analyst"), "");
+  assert.equal(id(null, null), "");
+  assert.equal(id("not a link at all", ""), "");
+});
+
+test("the jobs file for the runner carries the application number (appliedForMail), empty when there is none; no database column for it", async () => {
+  const c = await cards([
+    ["w", "Orrin & Vale", "Data Scientist", "https://orrin.wd1.myworkdayjobs.com/en-US/External/job/Boston/Data-Scientist_R-7781"],
+    ["x", "Orrin & Vale", "Business Analyst", "https://example.com/careers/business-analyst"],
+  ]);
+  const list = await K.appliedForMail(U);
+  const by = new Map(list.map((j) => [j.card, j.application_id]));
+  assert.equal(by.get(c.w), "R-7781");
+  assert.equal(by.get(c.x), "");
+  assert.equal(list.length, 2);
+  assert.ok(list.every((j) => ["card", "company", "title", "ats", "applied_on", "stage", "due_on", "application_id"].every((k) => k in j)));
+  assert.equal((await db.q("select 1 from information_schema.columns where column_name = 'application_id'")).length, 0, "no column");
+  // the manual way (applied list) has the same number, so "match the number" works there too
+  const manual = await K.appliedForAi(U);
+  assert.equal(manual.find((j) => j.card === c.w).application_id, "R-7781");
+  assert.ok(manual.every((j) => !("url" in j) && !("job_key" in j)), "the link and the key stay out of the list");
+});
+
+test("QA: a reply of the next day that sets or moves a date is news; the same letter with the same date, even undone, is never taken again", async () => {
+  const c = await cards([["a", "Glimmerwell Data", "Data Analyst"]]);
+  const dueOf = async () => (await db.one("select due_on::text as d from cards where id = $1", [c.a])).d;
+  // 1. the invitation without a time, then the reply of the next day with the agreed day
+  let r = await K.submit(U, [mail(c.a, { email_subject: "Interview request - Data Analyst", email_date: day(-3) })], clock, { runId: "r1" });
+  assert.equal(r.auto, 1);
+  r = await K.submit(U, [mail(c.a, { email_subject: "Re: Interview request - Data Analyst", email_date: day(-2), due_on: day(3) })], clock, { runId: "r2" });
+  assert.deepEqual([r.skipped.length, await dueOf()], [0, day(3)], "not dropped as a duplicate: the day is on the job");
+  // 2. the same reply again: a duplicate; the same reply a day later in the answer: a duplicate
+  for (const v of [{}, { email_date: day(-1) }, { email_subject: "RE: re: Interview request – Data Analyst" }]) {
+    r = await K.submit(U, [mail(c.a, { email_subject: "Re: Interview request - Data Analyst", email_date: day(-2), due_on: day(3), ...v })], clock, { runId: "r3" });
+    assert.equal(r.skipped[0]?.reason, "duplicate", JSON.stringify(v));
+  }
+  // 3. the day moves again in a later reply: news
+  r = await K.submit(U, [mail(c.a, { email_subject: "Re: Re: Interview request - Data Analyst", email_date: day(-1), due_on: day(5) })], clock, { runId: "r4" });
+  assert.deepEqual([r.skipped.length, await dueOf()], [0, day(5)]);
+  // 4. an assessment deadline that is extended in the same thread
+  const d = await cards([["b", "Quillstone Software", "Product Analyst"]]);
+  await K.submit(U, [mail(d.b, { to_stage: "assessment", email_subject: "Your online assessment", email_date: day(-4), due_on: day(1) })], clock, { runId: "r5" });
+  r = await K.submit(U, [mail(d.b, { to_stage: "assessment", email_subject: "RE: Your online assessment", email_date: day(-3), due_on: day(6) })], clock, { runId: "r6" });
+  assert.equal(r.skipped.length, 0);
+  assert.equal((await db.one("select due_on::text as d from cards where id = $1", [d.b])).d, day(6));
+});
+
+test("QA: an undone letter does not come back with its own date; a reply after the undo that brings a new date is a new letter", async () => {
+  const c = await cards([["a", "Glimmerwell Data", "Data Analyst"]]);
+  const letter = { email_subject: "Interview request - Data Analyst", email_date: day(-3), due_on: day(2) };
+  let r = await K.submit(U, [mail(c.a, letter)], clock, { runId: "r1" });
+  assert.equal(r.auto, 1);
+  await K.undoUpdate(U, (await K.history(U, c.a)).at(-1).id);
+  assert.equal(await stageOf(c.a), "applied");
+  for (const v of [{}, { email_subject: "RE: Interview request - Data Analyst" }, { email_date: day(-2) }, { due_on: null }]) {
+    r = await K.submit(U, [mail(c.a, { ...letter, ...v })], clock, { runId: "r2" });
+    assert.equal(r.skipped[0]?.reason, "duplicate", JSON.stringify(v));
+    assert.equal(await stageOf(c.a), "applied");
+  }
+  r = await K.submit(U, [mail(c.a, { ...letter, email_subject: "Re: Interview request - Data Analyst", email_date: day(-2), due_on: day(4) })], clock, { runId: "r3" });
+  assert.equal(r.auto, 1, "the reply with a new day is news");
+  assert.equal(await stageOf(c.a), "interview");
+});
+
+test("one letter with different news for two jobs (same subject and day) is two changes, not a repeat", async () => {
+  const c = await cards([["a", "Sorrel Dynamics", "Data Engineer"], ["b", "Sorrel Dynamics", "Machine Learning Engineer"]]);
+  const r = await K.submit(U, [mail(c.a, { email_subject: "Your applications at Sorrel Dynamics" }), mail(c.b, { to_stage: "rejected", email_subject: "Your applications at Sorrel Dynamics" })], clock, { runId: "r1" });
+  assert.deepEqual([r.ok, r.auto, r.skipped.length], [true, 2, 0]);
+  assert.deepEqual([await stageOf(c.a), await stageOf(c.b)], ["interview", "rejected"]);
+});
