@@ -19,10 +19,15 @@ function files(dir) {
   });
 }
 
-// The only words let through, each in its own file: what is there to refuse a key. src/lib/ai-cli.ts reads who pays from Claude
-// Code's first event and stops when it is not the user's subscription; the test of that names the keys that must not get through.
-const REFUSING_KEYS = { "src/lib/ai-cli.ts": ["apiKeySource"], "scripts/fixtures/fake-ai.mjs": ["apiKeySource"],
-  "scripts/tailor-run.test.mjs": ["apiKeySource", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"] };
+// The only words let through, each in its own file: what is there to refuse a key. src/lib/guard/ai-launch.ts reads who pays from
+// Claude Code's first event ("apiKeySource"), keeps the variables that make a tool bill by use out of what a process inherits
+// (the names end in "API_KEY"), and reads Codex's login line; nothing else in the source may use the words.
+// scripts/guard-ui.test.mjs checks that no page has a field for a key: it has to name the word it looks for. The stand-in for the AI says
+// who pays like the real one, and the tests of background writing name the keys that must not get through (and Codex's own login line
+// for a key, "Logged in using an API key", which is refused unless the user allowed billing by use).
+const REFUSING_KEYS = { "src/lib/guard/ai-launch.ts": ["apiKeySource", "API_KEY", "api key"], "scripts/guard-ui.test.mjs": ["apiKey"],
+  "scripts/fixtures/fake-ai.mjs": ["apiKeySource"], "scripts/tailor-run.test.mjs": ["apiKeySource", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "Logged in using an API key"],
+  "scripts/tailor-guard.test.mjs": ["ANTHROPIC_API_KEY", "OPENAI_API_KEY"] };
 
 test("no source or script file mentions an API key, a key file or the daily budget", () => {
   const hits = [];

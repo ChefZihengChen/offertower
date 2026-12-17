@@ -4,6 +4,7 @@ import { stopTask } from "./ai-cli";
 import { applyAuth, applyAuthChosen } from "./apply-auth";
 import { f1Work } from "./work-auth";
 import { UNKNOWN_COMPANY } from "@/app/add/posting";
+import { onlyFields, profileForAi, TASK_GET_FIELDS } from "./guard/fields";
 import { agentDrafts, openQuestions } from "@/app/apply/form-pack";
 import { baseInputs, keepBase, latestBase, STALE_BASE } from "./base";
 import { cardView, jobOf, packInputs } from "./cards";
@@ -48,16 +49,18 @@ export const needs = (code: string, body: Record<string, unknown> = {}): Out => 
 const PROFILE_COLS = ["display_name", "needs_sponsor", "visa_status", "school", "degree", "major", "grad_date", "seeking",
   "target_roles", "target_places", "locale", "timezone", "resume_header", "daily_limit"] as const;
 
-export async function profileGet(userId: string): Promise<Out> {
+/** `reveal`: the name, email, phone, links, status and sponsorship answers as they are (`profile get --reveal`); without it
+ *  only whether each is filled in (lib/guard/fields.ts). */
+export async function profileGet(userId: string, reveal = false): Promise<Out> {
   const p = await getProfile(userId);
   const r = p as unknown as Record<string, unknown>;
   const onb = p?.onboarding ?? {};
   return ok({
-    profile: {
+    profile: profileForAi({
       ...Object.fromEntries(PROFILE_COLS.map((k) => [k, k === "grad_date" && r[k] ? String(r[k]).slice(0, 7) : k === "daily_limit" ? r[k] ?? DAILY_LIMIT : r[k] ?? null])),
       f1_work: f1Work(onb),   // F-1 students only: "approved" | "not_yet" | "unsure" | null (not answered). Read-only for you (DEC-016).
       apply_auth: applyAuth(onb), apply_auth_chosen: applyAuthChosen(onb), email_alerts: onb.email_alerts ?? null, daily_limit_chosen: onb.daily_limit_chosen === true,
-    },
+    }, reveal),
     missing: p ? missingRequired(p).map((m) => ({ key: m.key, zh: m.zh, en: m.en })) : [],
     onboarded: !!p?.onboarded_at,
     allowed: {
@@ -301,7 +304,9 @@ export async function taskGet(userId: string, id: number, o: { byPage?: boolean 
     resume_schema: RESUME_SCHEMA,
     submit: `node oj.mjs task submit ${t.id} <file>`,
   };
-  if (t.kind === "base") return ok({ ...common, review_rules: REVIEW_RULES, result: RESULT_BASE });
+  // only the fields on the list go to the AI (lib/guard/fields.ts)
+  const give = (body: Record<string, unknown>): Out => ({ status: 200, body: onlyFields({ ok: true, ...body }, TASK_GET_FIELDS) });
+  if (t.kind === "base") return give({ ...common, review_rules: REVIEW_RULES, result: RESULT_BASE });
   const c = t.card_id ? await cardView(userId, t.card_id) : null;
   if (!c) return needs("no_card", { message: "The job of this task is gone." });
   const j = jobOf(c);
@@ -310,7 +315,7 @@ export async function taskGet(userId: string, id: number, o: { byPage?: boolean 
   const pack = await one<{ form: Form | null }>("select form from packs where card_id = $1 and user_id = $2", [t.card_id, userId]);
   const base = await latestBase(userId);
   const { asked } = await openQuestions(userId, t.card_id!, pack?.form ?? null);
-  return ok({ ...common, job: { title: j.title, company: companyName(j.company), url: j.url ?? null, ...(companyName(j.company) ? {} : { company_note: NO_COMPANY }) }, posting: jd.slice(0, 16000), posting_note: UNTRUSTED,
+  return give({ ...common, job: { title: j.title, company: companyName(j.company), url: j.url ?? null, ...(companyName(j.company) ? {} : { company_note: NO_COMPANY }) }, posting: jd.slice(0, 16000), posting_note: UNTRUSTED,
     // one written before the facts changed would show the AI the number the user has just corrected: then the facts as written, as for the job's own start
     base_resume: base ? startingResume(base.stale ? null : base.content, facts, p) : null, questions: asked, review_rules: REVIEW_RULES, result: RESULT_TAILOR });
 }
@@ -409,8 +414,14 @@ const claim = async (id: number) => !!(await one("update tasks set status = 'don
  *  a run that was paused, cancelled or replaced matches nothing. */
 const STILL_ITS_RUN = "status = 'open' and ($2::int is null or (auto_state = 'running' and auto_run = $2::int))";
 
-async function refuse(t: TaskRow, issues: unknown[], run: number | null): Promise<Out> {
-  await q(`update tasks set tries = tries + 1, last_error = $3::jsonb, fetched_at = case when $2::int is null then now() else fetched_at end where id = $1 and ${STILL_ITS_RUN}`, [t.id, run, json(issues)]);
+/** How a hand-in writes. From a chat the whole command is already one commit of the guard (lib/guard/agent-commands.ts): the write just
+ *  runs. The page's own run hands in its own (lib/tailor-run.ts keep): each write is then a commit of the guard for that run, and the
+ *  check above it stays outside the transaction. materials: the finished result, which can be taken back. */
+export type Store = <T>(write: () => Promise<T>, materials?: boolean) => Promise<T>;
+const plainly: Store = (write) => write();
+
+async function refuse(t: TaskRow, issues: unknown[], run: number | null, store: Store = plainly): Promise<Out> {
+  await store(() => q(`update tasks set tries = tries + 1, last_error = $3::jsonb, fetched_at = case when $2::int is null then now() else fetched_at end where id = $1 and ${STILL_ITS_RUN}`, [t.id, run, json(issues)]));
   return needs("check_failed", { issues, message: "Refused: nothing was kept. Change the wording (never the facts) and submit again." });
 }
 
@@ -442,12 +453,12 @@ async function changedUnder(userId: string, t: TaskRow, body: Record<string, unk
 
 /** A result handed in: by the AI in a chat (run null), or by the page's own run (its number). The checks are the same.
  *  madeFrom: what the page's run had it reviewed against (cards.ts packInputs) and when it read that; from a chat, what is there at this moment. */
-export async function taskSubmit(userId: string, id: number, body: Record<string, unknown>, run: number | null = null, madeFrom?: { digest: string | null; read: string } | null): Promise<Out> {
+export async function taskSubmit(userId: string, id: number, body: Record<string, unknown>, run: number | null = null, madeFrom?: { digest: string | null; read: string } | null, store: Store = plainly): Promise<Out> {
   const t = await taskOf(userId, id);
   if (!t) return { status: 404, body: { ok: false, code: "no_task", message: `There is no task ${id}.` } };
   if (t.status !== "open") return needs("task_closed", { message: `Task ${id} is ${t.status}.` });
   const shape = shapeProblem(body.resume);
-  if (shape) return refuse(t, [{ where: "resume", problem: { zh: shape, en: shape } }], run);
+  if (shape) return refuse(t, [{ where: "resume", problem: { zh: shape, en: shape } }], run, store);
   const { digest: from, read } = madeFrom ?? { digest: await (t.kind === "base" ? baseInputs : packInputs)(userId), read: moment() };
   const old = run === null ? await changedUnder(userId, t, body) : null;
   if (old) return old;
@@ -465,7 +476,7 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
   const gaps = strings(body.gaps);
 
   if (t.kind === "base") {
-    if (issues.length) return refuse(t, issues, run);
+    if (issues.length) return refuse(t, issues, run, store);
     const unreviewed = reviewProblem(body);
     if (unreviewed) return unreviewed;
     if (!(await claim(t.id))) return needs("task_closed", { message: `Task ${id} is already done.` });
@@ -509,7 +520,7 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
   if (c && !companyName(j?.company)) for (const [where, text] of [...Object.entries(short), ...drafts.map((d) => [`answers.${d.id}`, d.answer])]) if (/\bunknown company\b/i.test(text))
     issues.push({ where, problem: { zh: "公司名不知道，不要写 Unknown company，去掉或换个说法", en: "The company's name is not known: do not write \"Unknown company\", leave it out" } });
   for (const d of drafts) if (d.problem) issues.push({ where: `answers.${d.id}`, problem: d.problem, ...(d.problem.ask ? { ask: true as const } : {}) });
-  if (issues.length) return refuse(t, issues, run);
+  if (issues.length) return refuse(t, issues, run, store);
   const unreviewed = reviewProblem(body);
   if (unreviewed) return unreviewed;
   const note = { zh: "你的 AI 起草，已按你的事实检查。可以先改再复制。", en: "Drafted by your AI and checked against your facts. Edit before copying." };
@@ -528,7 +539,7 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
   const keywords = keywordsKept(body.keywords, posting, printed);
   // One statement: the task is taken for this result and everything the result brings is written, or (it was paused,
   // cancelled or finished a moment ago) nothing at all is. The English of the facts, the form's answers, the pack, the card.
-  const kept = await one<{ n: number }>(
+  const kept = await store(() => one<{ n: number }>(
     `with t as (
        update tasks set status = 'done', done_at = now(), last_error = null, ${END_AUTO} where id = $1 and ${STILL_ITS_RUN} returning id, card_id, user_id),
      en as (
@@ -544,7 +555,7 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
      cd as (
        update cards c set prep = 'ready', prep_error = null, prep_done = now() from t where c.id = t.card_id and c.user_id = t.user_id returning c.id)
      select count(*)::int as n from t`,
-    [t.id, run, json(eng.got), json(drafts), !!pack.form, json(resume), json(answers), json(keywords), json(gaps), from]);
+    [t.id, run, json(eng.got), json(drafts), !!pack.form, json(resume), json(answers), json(keywords), json(gaps), from]), true);
   if (!kept?.n) return needs("task_closed", { message: `Task ${id} is already done.` });
   if (run === null) stopTask(t.id);   // handed in from a chat while the page was on it: the page's own run is not needed any more
   return ok({ kept: "pack", card: t.card_id, see: `/apply/${t.card_id}` });

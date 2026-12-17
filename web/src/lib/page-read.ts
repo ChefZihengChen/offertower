@@ -3,6 +3,7 @@
 // Everything read here is someone else's text: it is stored and shown, never executed, never followed.
 import dns from "node:dns/promises";
 import net from "node:net";
+import { outbound } from "./guard/outbound.ts";
 
 export type PageRead = { company: string; title: string; url: string; location: string | null; jd_text: string; pay: string | null };
 
@@ -75,7 +76,7 @@ type Lookup = (host: string) => Promise<{ address: string }[]>;
 const realLookup: Lookup = (host) => dns.lookup(host, { all: true });
 
 /** The URL when it may be requested (http or https, a public host, every address it resolves to public); else null.
- *  Known limit: the name is resolved here and again by fetch, so a hostile DNS server could change its answer between
+ *  Known limit: the name is resolved here and again by the request itself, so a hostile DNS server could change its answer between
  *  the two (DNS rebinding). Accepted for a single-user local tool. */
 export async function safeUrl(raw: string, lookup: Lookup = realLookup): Promise<URL | null> {
   let u: URL;
@@ -103,7 +104,7 @@ export async function fetchHtml(raw: string, lookup: Lookup = realLookup): Promi
     if (!u) return null;
     let r: Response;
     try {
-      r = await fetch(u, { headers: { "User-Agent": UA, Accept: "text/html,application/xhtml+xml" }, redirect: "manual", signal: AbortSignal.timeout(12000) });
+      r = await outbound("page-read", u, { headers: { "User-Agent": UA, Accept: "text/html,application/xhtml+xml" }, redirect: "manual", signal: AbortSignal.timeout(12000) });
     } catch { return null; }
     if (r.status >= 300 && r.status < 400) {
       const loc = r.headers.get("location");

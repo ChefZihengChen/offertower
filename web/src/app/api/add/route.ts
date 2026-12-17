@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { cleanCompany, guessPosting, payFields, payIn, UNKNOWN_COMPANY } from "@/app/add/posting";
 import { getUser } from "@/lib/auth";
+import { pageOnly, refuseKeys } from "@/lib/guard";
 import { fetchPosting, JD_MAX, knownJob } from "@/lib/add";
 import { cardView } from "@/lib/cards";
 import { cardFor, tailor } from "@/lib/tailor-run";
@@ -31,6 +32,10 @@ async function add(req: Request) {
   const u = await getUser();
   const b = ((await req.json().catch(() => null)) ?? {}) as { url?: unknown; text?: unknown; company?: unknown; title?: unknown; preview?: unknown; location?: unknown; action?: unknown };
   if (b.action !== undefined && b.action !== "tailor" && b.action !== "save") return NextResponse.json({ error: "unknown action" }, { status: 400 });
+  const keyBad = refuseKeys(b);   // nothing shaped like a credential is saved (lib/guard/key-shape.ts)
+  if (keyBad) return keyBad;
+  // looking at what a link holds changes nothing; adding the job starts the user's AI or puts it in their saved list: their own press on the page
+  if (!b.preview) { const no = pageOnly(req); if (no) return no; }
   const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   const url = str(b.url).slice(0, 600);
   const force = true;   // a job applied to by hand is never refused at the goal; it still counts

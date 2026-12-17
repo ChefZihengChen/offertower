@@ -1,0 +1,263 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { chip, box, empty, link, page, btn } from "@/components/ui";
+import {
+  actionText, billingText, clearsText, clock, failKind, goneJob, isLeakBlock, listJobName, logChipsShown, logEmpty, logIntro, metaText, reasonDetail, rowResult, tokensText, undoStateText, verifyText, blockedKindText, type LogItem, type T, type VerifyAnswer,
+} from "@/components/guard-text";
+import { ensureProfile, requireUser } from "@/lib/auth";
+import { cardView, jobOf } from "@/lib/cards";
+import { getFacts, getProfile } from "@/lib/feed";
+import { guard } from "@/lib/guard";
+import { getT } from "@/lib/locale";
+import { ToastHost } from "@/components/Toast";
+import { UndoButton, UndoToday } from "./UndoActions";
+import { RestartBackup } from "./RestartBackup";
+import { StopAllButton } from "@/components/AiStop";
+
+export const metadata: Metadata = { title: "AI" };
+
+// "AI 记录" (docs/specs/AI底线_设计.md section 2): every AI action, one line each, newest first, grouped by day in the
+// user's time zone; filters in the address; "Take back" on each line that can be, "Take back all of today" with a list
+// first; the check of the record on top. The log holds codes only, never content: the job's name is looked up here.
+
+// "Writing" (background) and "Email" stay hidden until those go through the guard: nothing could be under them yet
+const CHIPS = ([
+  { id: "", who: undefined },
+  { id: "writing", who: "background_ai" },
+  { id: "mail", who: "mail" },
+  { id: "forms", who: "extension" },
+  { id: "chat", who: "chat_ai" },
+  { id: "stops", who: undefined },
+] as const).filter((c) => logChipsShown() || (c.id !== "writing" && c.id !== "mail"));
+const DAYS = [1, 7, 30, 3650] as const;
+
+const chipText = (t: T, id: string) => ({ "": t("全部", "All"), writing: t("写材料", "Writing"), mail: t("看邮件", "Email"), forms: t("填表", "Forms"), chat: t("对话里的 AI", "AI in chat"), stops: t("停下和拦下", "Stopped & blocked") }[id] ?? id);
+const dayText = (t: T, d: number) => (d === 1 ? t("今天", "Today") : d === 7 ? t("最近 7 天", "Last 7 days") : d === 30 ? t("最近 30 天", "Last 30 days") : t("全部", "All time"));
+// the same rows whose line says 停下 / 恢复, 拦下了, 没让它做 or 被停下拦住 (not 出错没做成: that is not a stop)
+const isStopLike = (i: LogItem) => i.action === "stop" || i.action === "resume" || i.result === "blocked" || failKind(i) === "refused" || failKind(i) === "stopped";
+
+function dayKey(iso: string, tz: string) {
+  try { return new Date(iso).toLocaleDateString("en-CA", { timeZone: tz }); } catch { return iso.slice(0, 10); }
+}
+function dayLabel(t: T, locale: "zh" | "en", key: string, today: string, yesterday: string) {
+  if (key === today) return t("今天", "Today");
+  if (key === yesterday) return t("昨天", "Yesterday");
+  // the key is already the user's own day: read it as noon UTC and print it in UTC, so no time zone moves it
+  return new Date(`${key}T12:00:00Z`).toLocaleDateString(locale === "en" ? "en-US" : "zh-CN", { month: "long", day: "numeric", weekday: "short", timeZone: "UTC" });
+}
+
+function Details({ t, i, when }: { t: T; i: LogItem; when: string }) {
+  return (
+    <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-md bg-slate-50 p-3 text-slate-700">
+      <dt className="text-slate-600">{t("时间", "Time")}</dt><dd>{when}</dd>
+      <dt className="text-slate-600">{t("结果", "Result")}</dt><dd>{rowResult(t, i)}</dd>
+      {reasonDetail(t, i) && <><dt className="text-slate-600">{t("原因", "Why")}</dt><dd>{reasonDetail(t, i)}</dd></>}
+      {i.tool && <><dt className="text-slate-600">{t("用的工具", "Tool")}</dt><dd className="break-words">{i.tool === "oj" ? t("你的 AI 通过 oj.mjs", "Your AI, through oj.mjs") : i.tool}</dd></>}
+      {i.domain && <><dt className="text-slate-600">{t("连到哪里", "Connected to")}</dt><dd className="break-words">{i.domain}</dd></>}
+      {i.tokens !== null && <><dt className="text-slate-600">{t("用量", "Usage")}</dt><dd>{tokensText(t, i.tokens)}{billingText(t, i.billing) ? ` · ${billingText(t, i.billing)}` : ""}</dd></>}
+      {i.result === "blocked" && isLeakBlock(i) && <>
+        <dt className="text-slate-600">{t("为什么拦", "Why")}</dt>
+        <dd>{t(`要发出去的内容里有你的${blockedKindText(t, i.blockedKind ?? "")}。个人信息只用来申请岗位，不发到别处。`, `What was going out contained your ${blockedKindText(t, i.blockedKind ?? "")}. Your personal information is used only to apply for jobs.`)}</dd>
+        <dt className="text-slate-600">{t("怎么认出来的", "How")}</dt>
+        <dd>{t("在这台电脑上和你的档案逐字比对，比对结果不离开这台电脑。", "It was compared word for word with your profile on this computer; the result never leaves it.")}</dd>
+        <dt className="text-slate-600">{t("你让发的？", "Asked for it?")}</dt>
+        <dd>{t("如果是你让它发的：Open JobHunt 不替你发，你可以自己发。", "If you asked for this: Open JobHunt won't send it, but you can send it yourself.")}</dd>
+      </>}
+      <dt className="text-slate-600">{t("记录编号", "Record no.")}</dt><dd className="tabular-nums">#{i.seq ?? i.id}</dd>
+    </dl>
+  );
+}
+
+export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
+  const user = await requireUser();
+  await ensureProfile(user.id);
+  const { locale, t } = await getT();
+  const sp = await searchParams;
+  const one = (k: string) => { const v = sp[k]; return typeof v === "string" ? v : undefined; };
+  const chipId = CHIPS.some((c) => c.id === one("who")) ? one("who")! : "";
+  const days = DAYS.find((d) => String(d) === one("days")) ?? 7;
+  const undoable = one("undoable") === "1";
+  const job = Number(one("job")) > 0 ? Math.floor(Number(one("job"))) : undefined;
+  const pageNo = Number(one("page")) > 1 ? Math.floor(Number(one("page"))) : 1;
+  const tz = (await getProfile(user.id))?.timezone || "America/New_York";
+  const now = new Date();
+  const today = dayKey(now.toISOString(), tz), yesterday = dayKey(new Date(now.getTime() - 86400_000).toISOString(), tz);
+
+  const who = CHIPS.find((c) => c.id === chipId)?.who;
+  // "today" asks for the last two days and keeps today's; "stopped & blocked" reads every page and keeps those
+  const wantAll = chipId === "stops" || days === 1;
+  let items: LogItem[] = [], total = 0, pageSize = 50;
+  try {
+    if (wantAll) {
+      for (let p = 1; p <= 40; p++) {
+        const r = await guard.listRuns({ who, days: days === 1 ? 2 : days, undoable, job, page: p });
+        items.push(...(r.items as LogItem[]));
+        if (p * r.pageSize >= r.total) break;
+      }
+      if (days === 1) items = items.filter((i) => dayKey(i.at, tz) === today);
+      if (chipId === "stops") items = items.filter(isStopLike);
+      total = items.length;
+      items = items.slice((pageNo - 1) * pageSize, pageNo * pageSize);
+    } else {
+      const r = await guard.listRuns({ who, days, undoable, job, page: pageNo });
+      items = r.items as LogItem[]; total = r.total; pageSize = r.pageSize;
+    }
+  } catch { items = []; }
+  const verify = (await guard.verify().catch(() => null)) as VerifyAnswer | null;
+  const todayCan = await guard.listRuns({ days: 2, undoable: true }).then((r) => (r.items as LogItem[]).filter((i) => dayKey(i.at, tz) === today)).catch(() => [] as LogItem[]);
+  const todayAny = await guard.listRuns({ days: 2 }).then((r) => (r.items as LogItem[]).some((i) => dayKey(i.at, tz) === today && i.who !== "user" && i.who !== "system")).catch(() => false);
+
+  // take-back and "不撤了" lines name the run they are about: find those runs (older pages too, up to 30 days)
+  const runs = new Map<string, LogItem>([...items, ...todayCan].map((i) => [i.id, i]));
+  const want = () => items.some((i) => i.targetRun && !runs.has(i.targetRun));
+  if (want()) {
+    try {
+      for (let p = 1; p <= 40 && want(); p++) {
+        const r = await guard.listRuns({ days: 30, page: p });
+        for (const i of r.items as LogItem[]) if (!runs.has(i.id)) runs.set(i.id, i);
+        if (p * r.pageSize >= r.total) break;
+      }
+    } catch { /* the line falls back to the general words */ }
+  }
+  const targetOf = (i: LogItem) => (i.targetRun ? runs.get(i.targetRun) : undefined);
+
+  // the jobs' names (the log has only their numbers)
+  const ids = [...new Set([...items, ...todayCan, ...items.map(targetOf)].map((i) => i?.jobId).filter((x): x is number => !!x)), ...(job ? [job] : [])];
+  const names = new Map<number, string>();
+  for (const id of ids) {
+    const c = await cardView(user.id, id).catch(() => null);
+    // the same words as the list at the top: a job with no name left is a removed one
+    names.set(id, c ? listJobName(t, jobOf(c), id) : goneJob(t, id));
+  }
+  const nameOf = (i: LogItem) => (i.jobId ? names.get(i.jobId) ?? goneJob(t, i.jobId) : "");
+  const lineOf = (i: LogItem) => {
+    const tg = targetOf(i);
+    return actionText(t, i, nameOf(i), tg ? actionText(t, tg, nameOf(tg)) : "");
+  };
+
+  // the popup's lines, each with its time; lines that would still read the same are numbered in the order they happened
+  const timed = todayCan.map((i) => ({ i, line: lineOf(i), at: clock(locale, i.at, tz) }));
+  const popupLines = timed.map(({ i, line, at }) => {
+    const twins = timed.filter((o) => o.line === line && o.at === at).map((o) => o.i).sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0) || a.at.localeCompare(b.at));
+    if (twins.length < 2) return `${at} · ${line}`;
+    const k = twins.indexOf(i) + 1;
+    return `${at} · ${line}${t(`（第 ${k} 次）`, ` (${k} of ${twins.length})`)}`;
+  });
+
+  // what taking back all of today would leave empty: a profile set up today (its onboarding stamp was written today),
+  // or experience that is all from today
+  const todayCols = todayCan.flatMap((i) => i.detail?.tables.find((x) => x.table === "profiles")?.columns ?? []);
+  const factsToday = todayCan.reduce((n, i) => n + (i.detail?.tables.find((x) => x.table === "facts")?.added ?? 0), 0);
+  const factsNow = factsToday ? await getFacts(user.id).then((f) => f.length).catch(() => Infinity) : Infinity;
+  const clears = clearsText(t, { profile: todayCols.includes("onboarded_at"), facts: factsToday > 0 && factsToday >= factsNow });
+
+  const href = (o: Record<string, string | number | undefined>) => {
+    const q = new URLSearchParams();
+    const all = { who: chipId || undefined, days: days === 7 ? undefined : days, undoable: undoable ? 1 : undefined, job, ...o };
+    for (const [k, v] of Object.entries(all)) if (v !== undefined && v !== "" && v !== 0) q.set(k, String(v));
+    const s = q.toString();
+    return s ? `/ai-log?${s}` : "/ai-log";
+  };
+  const chipCls = (on: boolean) => `${chip} ${on ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`;
+  const v = verifyText(t, verify, verify?.firstBad?.at ? `${dayKey(verify.firstBad.at, tz)} ${clock(locale, verify.firstBad.at, tz)}` : undefined);
+
+  // group by day
+  const groups: { key: string; rows: LogItem[] }[] = [];
+  for (const i of items) { const k = dayKey(i.at, tz); const g = groups.at(-1); if (g?.key === k) g.rows.push(i); else groups.push({ key: k, rows: [i] }); }
+
+  return (
+    <div className={page.work}>
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
+        <h1 className="text-xl font-semibold">{t("AI 记录", "AI activity")}</h1>
+        <div className="flex w-full flex-col gap-2 sm:ml-auto sm:w-auto sm:flex-row sm:items-start">
+          {/* until the header carries it: the one button that stops everything, here where the record is */}
+          <StopAllButton />
+          {/* each with its time: two updates of the same job read the same otherwise */}
+          {todayAny && <UndoToday lines={popupLines} clears={clears} />}
+        </div>
+      </div>
+      <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">
+        {logIntro(t)}
+      </p>
+      <details className="mt-1 max-w-2xl text-sm text-slate-600">
+        <summary className="inline-flex min-h-10 cursor-pointer items-center font-medium text-slate-700 sm:min-h-0">{t("撤回能撤什么 ▸", "What can be taken back ▸")}</summary>
+        <p className="mt-1 leading-6">{t("撤回会把 AI 改的东西改回去，记录本身不删。两样撤不回：已经提交给公司的申请；写材料时已经发给你的 AI 服务商（Anthropic 或 OpenAI）的内容。token 是 AI 用量的单位：走订阅时算在你的订阅里，走 API 时按它收费。",
+          "Taking back undoes what AI changed; the record itself stays. Two things can't be taken back: applications already sent to a company, and what was already sent to your AI provider (Anthropic or OpenAI) while writing. Tokens measure AI use: on your plan they count against it; on the API they are what you pay for.")}</p>
+      </details>
+      {v.tone === "bad"
+        ? <div role="alert" className={`mt-3 max-w-2xl ${box.error}`} data-verify="bad">
+            <p>{v.text}{verify?.firstBad && !verify.backupMissing && <> <a href={`#seq-${verify.firstBad.id}`} className="font-medium underline underline-offset-2">{t("跳到那一条", "Go to that entry")}</a></>}</p>
+            {verify?.backupMissing && <RestartBackup />}
+          </div>
+        : <p className={`mt-2 text-sm ${v.tone === "good" ? "text-emerald-700" : "text-slate-600"}`} data-verify={v.tone}>{v.text}{v.tone === "plain" && <> <Link href="/ai-log" className={link}>{t("再核对一次", "Check again")}</Link></>}</p>}
+
+      <nav aria-label={t("筛选", "Filters")} className="mt-4 flex flex-wrap items-center gap-2">
+        {CHIPS.map((c) => <Link key={c.id || "all"} href={href({ who: c.id || undefined, page: undefined })} aria-current={c.id === chipId ? "page" : undefined} className={chipCls(c.id === chipId)}>{chipText(t, c.id)}</Link>)}
+        <span aria-hidden className="mx-1 hidden h-6 w-px bg-slate-200 sm:inline-block" />
+        {DAYS.map((d) => <Link key={d} href={href({ days: d === 7 ? undefined : d, page: undefined })} aria-current={d === days ? "page" : undefined} className={chipCls(d === days)}>{dayText(t, d)}</Link>)}
+        <span aria-hidden className="mx-1 hidden h-6 w-px bg-slate-200 sm:inline-block" />
+        <Link href={href({ undoable: undoable ? undefined : 1, page: undefined })} aria-current={undoable ? "page" : undefined} className={chipCls(undoable)}>{t("只看能撤回的", "Only what can be taken back")}</Link>
+      </nav>
+      {job && <p className="mt-3 text-sm text-slate-700">{t(`只看 ${names.get(job)}`, `Only ${names.get(job)}`)} · <Link href={href({ job: undefined, page: undefined })} className={link}>{t("看全部", "See all")}</Link></p>}
+
+      {!items.length && (chipId || undoable || job || days !== 7 || pageNo > 1
+        ? <p className="mt-6 text-sm text-slate-600">{t("这个筛选下没有记录。", "Nothing under this filter.")} <Link href="/ai-log" className={link}>{t("看全部", "See all")}</Link></p>
+        : <div className={`mt-6 ${empty.frame}`}>
+            <p className={empty.title}>{t("还没有 AI 记录", "No AI activity yet")}</p>
+            <p className={empty.text}>{logEmpty(t)}</p>
+            <Link href="/today" className={`mt-4 ${btn.primary}`}>{t("去今天的岗位", "Go to Today")}</Link>
+          </div>)}
+
+      {groups.map((g) => (
+        <section key={g.key} className="mt-6">
+          <h2 className="text-base font-semibold text-slate-900">{dayLabel(t, locale, g.key, today, yesterday)}</h2>
+          <ul className="mt-2 divide-y divide-slate-200 rounded-lg border border-slate-200">
+            {g.rows.map((i) => {
+              const line = lineOf(i);
+              const meta = metaText(t, i);
+              const right = undoStateText(t, i);
+              const bad = verify?.firstBad && !verify.backupMissing && i.seq === verify.firstBad.id;
+              return (
+                <li key={i.id} id={i.seq ? `seq-${i.seq}` : undefined} className={`scroll-mt-24 px-4 py-3 ${bad ? "border-l-4 border-rose-600" : ""}`} data-log-row={i.id}>
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-4">
+                    <p className="hidden shrink-0 text-sm text-slate-600 tabular-nums sm:block sm:w-16">{clock(locale, i.at, tz)}</p>
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words text-sm text-slate-900">
+                        <span className="text-slate-600 tabular-nums sm:hidden">{clock(locale, i.at, tz)} · </span>
+                        {bad && <span className="mr-2 inline-flex items-center rounded bg-rose-50 px-1.5 py-0.5 text-xs font-medium text-rose-800">{t("从这里开始对不上", "Mismatch starts here")}</span>}
+                        {i.action === "stop" && !i.jobId && !i.scope?.kind && <span aria-hidden>■ </span>}{line}
+                      </p>
+                      {/* the second line carries "Details": the line of who / usage and the way to open more, in one */}
+                      <details className="group mt-0.5 text-sm">
+                        <summary className="flex min-h-10 cursor-pointer list-none flex-wrap items-center gap-x-2 text-slate-600 sm:min-h-0 [&::-webkit-details-marker]:hidden">
+                          {meta && <span className="break-words">{meta}</span>}
+                          <span className="text-blue-700 underline underline-offset-2">{t("详情", "Details")}<span aria-hidden className="group-open:hidden"> ▸</span><span aria-hidden className="hidden group-open:inline"> ▾</span></span>
+                        </summary>
+                        <Details t={t} i={i} when={`${g.key} ${clock(locale, i.at, tz)}`} />
+                      </details>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 empty:hidden sm:justify-end">
+                      {i.undo === "can"
+                        ? <UndoButton runId={i.id} line={line} />
+                        : right && (i.action === "api_on" || i.action === "api_off"
+                          ? <Link href="/profile#billing" className={`text-sm ${link}`}>{right}</Link>
+                          : <span className={`text-sm ${i.result === "blocked" ? "text-emerald-700" : "text-slate-600"}`}>{right}</span>)}
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+
+      {total > pageNo * pageSize || pageNo > 1 ? (
+        <nav aria-label={t("翻页", "Pages")} className="mt-6 flex flex-wrap justify-center gap-2">
+          {pageNo > 1 && <Link href={href({ page: pageNo - 1 > 1 ? pageNo - 1 : undefined })} className={btn.secondary}>{t("新一些的 50 条", "Newer 50")}</Link>}
+          {total > pageNo * pageSize && <Link href={href({ page: pageNo + 1 })} className={btn.secondary}>{t("再看 50 条", "Show 50 more")}</Link>}
+        </nav>
+      ) : null}
+      <ToastHost />
+    </div>
+  );
+}

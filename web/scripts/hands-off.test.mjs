@@ -266,7 +266,7 @@ test("jobs pick, want and unwant, and the voluntary answers the AI cannot see", 
   assert.equal(al.status, 403);
   assert.equal(al.headers.get("cache-control"), "no-store");
   const denied = await al.json();
-  assert.deepEqual(denied, { error: "fill_not_allowed" });
+  assert.deepEqual(denied, { error: "fill_not_allowed", code: "fill_not_allowed" });   // same body as the hand-over's refusal: the code is in it
   assert.doesNotMatch(JSON.stringify(denied), /lin\.zhou|Lin Zhou|555/i);
   for (const id of [keep, 999999]) {
     const x = await handoff(id);

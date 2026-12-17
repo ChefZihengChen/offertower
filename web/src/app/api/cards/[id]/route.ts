@@ -2,10 +2,11 @@ import { after, NextResponse } from "next/server";
 import { closeTailorTask, ensureTailorTask } from "@/lib/agent";
 import { claimDraft, draftAnswers, prepare } from "@/app/apply/form-pack";
 import { getUser } from "@/lib/auth";
-import { cardView, claimPrep, PREP_COLS } from "@/lib/cards";
+import { cardView, claimPrep, PREP_COLS, touched } from "@/lib/cards";
 import { one, q } from "@/lib/db";
 import type { Form } from "@/lib/form";
 import { logEvent } from "@/lib/events";
+import { guard, pageOnly } from "@/lib/guard";
 import { SKIP_REASONS } from "@/lib/labels";
 import { quotaOf, QuotaFull } from "@/lib/quota";
 import { pause, resume, tailor } from "@/lib/tailor-run";
@@ -16,6 +17,7 @@ import { JobClosed, remove, restore, save, undo, unsave, want } from "@/lib/want
 // long instead of the host's short default (P0-5). A pack cut off anyway shows as failed after 10 minutes (lib/cards.ts).
 export const maxDuration = 300;
 
+const PAGE_ONLY = ["tailor", "resume", "save", "unsave"];
 const STATE = `c.id::int, c.decision, c.skip_reasons, ${PREP_COLS}, c.apply_clicked::text, c.applied_at::text`;
 
 // What a user does to one card: tailor (the page starts the user's own AI, lib/tailor-run.ts) / pause / resume / undo it,
@@ -32,6 +34,8 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
   const card = await one<{ id: number; decision: string; prep: string; prep_error: string | null }>(
     `select c.id::int, c.decision, ${PREP_COLS} from cards c where c.id = $1 and c.user_id = $2`, [id, u.id]);
   if (!card) return NextResponse.json({ error: "not found" }, { status: 404 });
+  // starting the user's AI, letting it go on, and the saved list are the user's own presses on the page (lib/guard pageOnly)
+  if (PAGE_ONLY.includes(body.action ?? "")) { const no = pageOnly(req); if (no) return no; }
   const view = typeof body.view === "string" ? body.view.slice(0, 40) : null;
   const state = async () => {
     const [row, at, quota] = await Promise.all([
@@ -101,10 +105,14 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
       await logEvent(u.id, "skip_reasons", { cardId: id, view, data: { reasons } });
       break;
     }
-    case "undo":
+    case "undo": {
       // back to the saved list or to undecided; the place in today's limit is given back in the same step (lib/want.ts)
+      const run = (await cardView(u.id, id))?.auto;
       await undo(u.id, id, view);
+      // the user took a tailoring back here: said in the AI log too (the job's number only), next to the line of the run it ended
+      if (run) void guard.note({ event: "tailor_cancel", actor: "user", action: "tailor_cancel", subject: `card:${id}`, note: run.state });
       break;
+    }
     case "retry":
       // only for a card the user wants, and never while a run that may still be alive is in progress (P1-10)
       if (card.decision !== "want") return NextResponse.json({ ...(await state()), error: "not_wanted" }, { status: 409 });
@@ -116,6 +124,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
         after(() => prepare(u.id, id));
       }
       await ensureTailorTask(u.id, id, true);   // the pack starts again from the facts: the AI is asked again
+      await touched(u.id, id);
       await logEvent(u.id, "retry", { cardId: id, view });
       break;
     case "answers": {
@@ -126,6 +135,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
       if (!pack?.form) return NextResponse.json({ ...(await state()), error: "not_ready" }, { status: 409 });
       if (!(await claimDraft(u.id, id))) return NextResponse.json({ ...(await state()), error: "busy" }, { status: 409 });
       after(() => draftAnswers(u.id, id));
+      await touched(u.id, id);
       await logEvent(u.id, "retry_answers", { cardId: id, view });
       break;
     }

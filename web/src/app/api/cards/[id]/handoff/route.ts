@@ -7,6 +7,7 @@ import { STALE_PACK } from "@/lib/cards";
 import { logEvent } from "@/lib/events";
 import { extToken } from "@/lib/ext-token";
 import { factsOnFile, getProfile, stamp } from "@/lib/feed";
+import { gateForExtension, noteHandoff } from "@/lib/guard";
 import { applyUrl, type Form } from "@/lib/form";
 import { resumeDoc } from "@/lib/pdf";
 import { asCorrected, asKept, headerProblem, issuesNow } from "@/lib/resume";
@@ -19,8 +20,12 @@ import { freeToWork, mayWork } from "@/lib/work-auth";
 // tailored PDF (when no line fails the check), and a token for recording the result. Read by the user's own page
 // with their cookie; the extension never calls this itself.
 export async function GET(req: Request, ctx: RouteContext<"/api/cards/[id]/handoff">) {
-  const u = await getUser();
   const id = Number((await ctx.params).id);
+  // stopped: nothing goes to the extension; a plain 403 (the extension reads only 403 as "stopped"). The guard's stop is checked first,
+  // then the user's own authorization below.
+  const blocked = gateForExtension(Number.isInteger(id) ? `card:${id}` : null);
+  if (blocked) return blocked;
+  const u = await getUser();
   // The user chose that the app only prepares materials ("materials"): nothing the extension could fill leaves the server
   // (no answers, no personal details, no resume file). Checked here, before any of it is read; hiding the button is not the check.
   const p = await getProfile(u.id);
@@ -54,6 +59,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/cards/[id]/hando
   // the address the page was opened at (the Host header): the extension drops a link whose origin differs from the page's
   const origin = localOrigin(req);
   await logEvent(u.id, "handoff", { cardId: id });
+  noteHandoff(id);
   return Response.json({
     key: pack.job_key.toLowerCase(), card_id: id,
     ats: pack.form ? pack.form.ats : "workday", apply_url: pack.form ? applyUrl(pack.form.ats, pack.form.board, pack.form.job_id) : workdayUrl(pack.url),

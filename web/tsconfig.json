@@ -10,6 +10,7 @@
     "skipLibCheck": true,
     "strict": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "esModuleInterop": true,
     "module": "esnext",
     "moduleResolution": "bundler",
@@ -50,9 +51,14 @@
     ".next-test-hands-ui/types/**/*.ts",
     ".next-test-hands-ui/dev/types/**/*.ts",
     ".next-test-hydration/types/**/*.ts",
-    ".next-test-hydration/dev/types/**/*.ts"
+    ".next-test-hydration/dev/types/**/*.ts",
+    ".next-test-guard/types/**/*.ts",
+    ".next-test-guard/dev/types/**/*.ts",
+    ".next-test-undo-flow/types/**/*.ts",
+    ".next-test-undo-flow/dev/types/**/*.ts"
   ],
   "exclude": [
-    "node_modules"
+    "node_modules",
+    "**/* ?.ts"
   ]
 }

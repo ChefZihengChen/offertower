@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getUser } from "@/lib/auth";
+import { refuseKeys } from "@/lib/guard";
 import { json, one, q } from "@/lib/db";
-import { STALE_PACK } from "@/lib/cards";
+import { STALE_PACK, touched } from "@/lib/cards";
 import { factsOnFile, getProfile, stamp } from "@/lib/feed";
 import { fitOnePage, fitsOnePage } from "@/lib/pdf";
 import { asCorrected, asKept, check, heldTo, issuesNow, linesOf, tidy, type Kept } from "@/lib/resume";
@@ -16,6 +17,8 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]/resu
   const id = Number((await ctx.params).id);
   const b = (await req.json().catch(() => null)) as { edits?: unknown } | null;
   if (!Number.isInteger(id) || !Array.isArray(b?.edits)) return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  const keyBad = refuseKeys(b);   // nothing shaped like a credential is saved (lib/guard/key-shape.ts)
+  if (keyBad) return keyBad;
   const [pack, p, onFile] = await Promise.all([one<Kept>(`select p.mode, p.resume, p.issues, (${STALE_PACK}) as stale, ${stamp("p.updated_at")} as at
       from packs p join cards c on c.id = p.card_id where p.card_id = $1 and p.user_id = $2`, [id, u.id]), getProfile(u.id), factsOnFile(u.id)]);
   if (!pack) return NextResponse.json({ error: "not found" }, { status: 404 });
@@ -46,5 +49,6 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]/resu
   out = heldTo(out, onFile, linesOf(out, facts).filter((l) => words.includes(l.text) && !l.wheres.some((w) => refused.has(w))).map((l) => l.text));
   await q("update packs set resume = $3::jsonb, issues = $4::jsonb, version = version + 1 where card_id = $1 and user_id = $2",
     [id, u.id, json(out), json(issues)]);
+  await touched(u.id, id);   // the user's own wording: a take-back of the AI that added this job does not delete it
   return NextResponse.json({ ok: true, issues: issuesNow({ ...pack, resume: out, issues }, onFile, p, { skillsIn }) });
 }

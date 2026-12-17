@@ -18,6 +18,10 @@ import { legalFillOf } from "@/app/apply/form-pack";
 import { ApplyAuthForm } from "@/components/ApplyAuthChoice";
 import { VOLUNTARY_KEYS, voluntaryOf } from "@/lib/voluntary";
 import { aiStart } from "@/components/stage-text";
+import { ApiBilling } from "@/components/ApiBilling";
+import { apiSwitchLive } from "@/components/guard-flags";
+import { profileLogLine } from "@/components/guard-text";
+import { guard } from "@/lib/guard";
 import { aiTools } from "@/lib/tailor-run";
 import { AiTool } from "./AiTool";
 import { BaseResume } from "./BaseResume";
@@ -26,13 +30,27 @@ import { Conditions, DailyGoal, Facts, Header } from "./ProfileForms";
 import { OpenAll, ProfileSection, ProfileSections } from "./ProfileSections";
 import { StandardAnswers } from "./StandardAnswers";
 
+/** Things AI did in the last 7 days, and how many of them were a blocked attempt to send personal information out. */
+async function weekOfLog() {
+  let page = 1, blocked = 0, total = 0;
+  for (; page <= 20; page++) {
+    const r = await guard.listRuns({ days: 7, page });
+    total = r.total;
+    blocked += r.items.filter((i) => i.result === "blocked").length;
+    if (page * r.pageSize >= r.total) break;
+  }
+  return { total, blocked };
+}
+
 // "我的档案": what the user looks for, the resume header, every fact (see, edit, delete, add), the base resume, and the
 // settings. Each section shows in one line what is in it; one that lacks something required starts open.
 export default async function Profile() {
   const user = await requireUser();
   await ensureProfile(user.id);
   const { locale, t } = await getT();
-  const [p0, onFile, quota, base, jar, ai] = await Promise.all([getProfile(user.id), factsOnFile(user.id), quotaOf(user.id), latestBase(user.id), cookies(), aiTools(user.id)]);
+  // log, the AI activity line under "Your data": how many things AI did in 7 days and how many were blocked (codes only, nothing personal)
+  const [p0, onFile, quota, base, jar, ai, log, state] = await Promise.all([getProfile(user.id), factsOnFile(user.id), quotaOf(user.id), latestBase(user.id), cookies(), aiTools(user.id),
+    weekOfLog().catch(() => null), guard.status().catch(() => null)]);
   const p = p0!, facts = asCorrected(onFile);
   const check = (resume: Resume) => (base ? issuesNow({ ...baseKept(base), resume }, onFile, p, { skillsIn }) : []);
   const open = readOpen(jar.get(OPEN_COOKIE)?.value);
@@ -113,6 +131,9 @@ export default async function Profile() {
         <ProfileSection {...at("ai")} title={t("定制材料用的 AI", "AI for tailoring")} summary={ai.tool?.name ?? ""} missing={ai.tool ? "" : t("没找到", "Not found")}>
           <AiTool locale={locale} tool={ai.tool} found={ai.found} />
         </ProfileSection>
+        <ProfileSection {...at("billing")} title={t("AI 怎么付费", "How AI is paid for")} summary={state?.api.allowed ? t("允许用 API（另外收费）", "API allowed (costs extra)") : t("只用订阅", "Your plan only")}>
+          <ApiBilling live={apiSwitchLive()} />
+        </ProfileSection>
         <ProfileSection {...at("email-alerts")} title={t("邮件跟踪", "Email tracking")} summary={t("在「投递跟进」里设置", "Set up in Applications")}>
           {/* the earlier "tell me when it's built / no / later" choice stays saved (profiles.onboarding.email_alerts); it is not shown any more */}
           <p className="text-sm text-slate-600" data-email-tracking>
@@ -122,6 +143,10 @@ export default async function Profile() {
         </ProfileSection>
         <ProfileSection {...at("data")} title={t("数据", "Your data")} summary={t("只存在这台电脑上", "Only on this computer")}>
           <p className="text-sm text-slate-600">{t("所有内容只存在这台电脑上。想全部清空，停掉网页后删掉项目里的 web/.devdata/ 文件夹。", "Everything is kept on this computer only. To erase it all, stop the app and delete the web/.devdata/ folder in the project.")} <Link href="/privacy" className={link}>{t("数据说明", "Details")}</Link></p>
+          <p className="mt-3 text-sm text-slate-600" data-ai-log-line>
+            {profileLogLine(t, log)}{" "}
+            <Link href="/ai-log" className={link}>{t("看 AI 记录 →", "See AI activity →")}</Link>
+          </p>
         </ProfileSection>
       </ProfileSections>
     </div>
