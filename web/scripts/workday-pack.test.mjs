@@ -3,17 +3,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { isWorkdayKey, workdayProfile, workdayUrl } from "../src/lib/workday-pack.ts";
-import { MAY_WORK, mayWork } from "../src/lib/work-auth.ts";
+import { freeToWork, MAY_WORK, mayWork } from "../src/lib/work-auth.ts";
 
 const P = { display_name: null, school: "Lakeview University", degree: "master", visa_status: "f1_student", needs_sponsor: true };
 // the route passes the one rule's answer in (DEC-016): an F-1 student counts only when the user said the CPT or OPT is approved
-const wd = (p, h) => workdayProfile(p, h, mayWork(p.visa_status, { f1_work: "approved" }));
+const wd = (p, h) => workdayProfile(p, h, mayWork(p.visa_status, { f1_work: "approved" }), freeToWork(p.visa_status));
 const H = { name: "Alex Q Sample", email: "alex@example.com", phone: "555-123-4567", location: "Seattle, WA" };
 
 test("the basic fields come from the profile and the resume header", () => {
   assert.deepEqual(wd(P, H), {
     first: "Alex", last: "Q Sample", email: "alex@example.com", phone: "555-123-4567", address1: "", city: "Seattle", postal: "",
-    school: "Lakeview University", degree: "Master's Degree", authorized: "Yes", sponsor: "Yes" });
+    school: "Lakeview University", degree: "Master's Degree", authorized: "Yes", sponsor: "Yes", free: false });
+  // only whether the status is free to work leaves the app, never the status
+  assert.equal(wd({ ...P, visa_status: "citizen" }, H).free, true);
+  assert.equal(wd({ ...P, visa_status: "green_card" }, H).free, true);
+  for (const v of ["f1_student", "f1_opt", "h1b", "other", null]) assert.equal(wd({ ...P, visa_status: v }, H).free, false, String(v));
 });
 
 test("authorization and sponsorship carry only what the profile says", () => {

@@ -234,6 +234,13 @@ export const F1_WORK_NOTE: L = { zh: "你说你的 CPT 或 OPT 已经批下来�
   en: "You said your CPT or OPT is approved, so this is Yes. If unsure, ask your school's international student office (DSO)." };
 /** The red hint on an F-1 student's work-authorization question until they say the CPT or OPT is approved (DEC-016). */
 export const F1_WORK_ASK: L = { zh: "你是 F-1 在读，还没确认 CPT 或 OPT 已批，请自己答这一题", en: "You are on F-1 and have not confirmed that your CPT or OPT is approved: please answer this one yourself" };
+/** The same reason worded by the student's own answer: "not_yet" says what they said; "unsure" keeps the line above; no answer adds where to answer. */
+export function f1WorkAsk(f1: string | null | undefined, locale: "zh" | "en"): string {
+  if (f1 === "not_yet") return locale === "zh" ? "你说 CPT 或 OPT 还没批，这一题请自己答；有疑问问学校的国际学生办公室"
+    : "You said your CPT or OPT is not approved yet, so please answer this one yourself. If unsure, ask your school's international student office.";
+  if (f1 === "unsure") return F1_WORK_ASK[locale];
+  return locale === "zh" ? `${F1_WORK_ASK.zh}；可以在档案页回答` : `${F1_WORK_ASK.en}. You can answer it on the profile page.`;
+}
 
 export const SKIP_REASONS: Record<string, L> = {
   direction: { zh: "方向不对", en: "Wrong direction" },

@@ -176,8 +176,7 @@ export function forExtension(qs0: Question[], settled = true) {
     return { id: y.id, label: y.label, type: y.type, required: y.required, options: y.options.slice(0, 80), section: y.section, kind: y.kind,
       value: y.kind === "profile" || y.kind === "ai" ? y.value : "", source: y.source, ...(y.check ? { check: y.check } : {}),
       // only the hint's code (e.g. "someone_else"), as a string: the extension words it itself and no other data of the hint leaves the app
-      // (the extension only knows "someone_else" and "legal"; the web page's "f1_work" reads as "legal" there, so the question gets the legal tag)
-      ...(typeof y.hint?.code === "string" && y.hint.code ? { hint: y.hint.code === "f1_work" ? "legal" : y.hint.code } : {}) };
+      ...(typeof y.hint?.code === "string" && y.hint.code ? { hint: y.hint.code } : {}) };
   });
 }
 

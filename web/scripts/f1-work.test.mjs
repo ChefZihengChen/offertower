@@ -10,8 +10,8 @@ const WD = await import("../src/lib/workday-pack.ts");
 
 const P = { display_name: "Lin Zhou", school: "Lakeview University", degree: "master", needs_sponsor: true };
 const H = { name: "Lin Zhou", email: "lin@example.edu", phone: "617-555-0100", location: "Boston, MA" };
-const known = (visa, onboarding) => F.knownOf({ visa_status: visa, needs_sponsor: true, resume_header: H, onboarding }, { degree: "", grad: "", salary: "", sponsor: "Yes",
-  authorized: W.mayWork(visa, onboarding) ? "Yes" : "" });
+const known = (visa, onboarding, ns = true) => F.knownOf({ visa_status: visa, needs_sponsor: ns, resume_header: H, onboarding }, { degree: "", grad: "", salary: "",
+  sponsor: ns === true ? "Yes" : ns === false ? "No" : "", authorized: W.mayWork(visa, onboarding) ? "Yes" : "" });
 const ask = (label, k, o = {}) => {
   const r = F.withCheck(F.classify([{ id: "q", label, type: "select", required: true, options: ["Yes", "No"], section: "", description: "" }], k, { country: "US", company: o.company ?? "Acme" }))[0];
   return r.kind === "profile" ? r.value : "";
@@ -32,14 +32,14 @@ test("mayWork: F-1 student only when approved; every other status as before", ()
 });
 
 test("the Workday basic fields follow mayWork", () => {
-  const wd = (visa, onb) => WD.workdayProfile(P, H, W.mayWork(visa, onb)).authorized;
+  const wd = (visa, onb) => WD.workdayProfile(P, H, W.mayWork(visa, onb), W.freeToWork(visa)).authorized;
   assert.equal(wd("f1_student", {}), "");
   assert.equal(wd("f1_student", { f1_work: "not_yet" }), "");
   assert.equal(wd("f1_student", { f1_work: "approved" }), "Yes");
   for (const v of ["f1_opt", "f1_stem_opt", "h1b", "h4_ead", "green_card", "citizen"]) assert.equal(wd(v, {}), "Yes", v);
   // the route hands the extension the rule's answer, not the status
   const route = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "app", "api", "cards", "[id]", "handoff", "route.ts"), "utf8");
-  assert.match(route, /workdayProfile\(p, header, mayWork\(p\.visa_status, p\.onboarding\)\)/);
+  assert.match(route, /workdayProfile\(p, header, mayWork\(p\.visa_status, p\.onboarding\), freeToWork\(p\.visa_status\)\)/);
 });
 
 test("the forms: Yes only when approved; the sponsorship answers do not move", () => {
@@ -77,9 +77,49 @@ test("the question comes back red with the F-1 reason, in both languages, and on
   assert.notEqual(one("h1b", {}).hint?.code, "f1_work");
 });
 
-test("the extension's pack carries the F-1 question as a legal one (source check)", () => {
+test("the extension's pack carries the hint code as it is, f1_work included, and no data of the hint (source check)", () => {
   const pack = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "app", "apply", "form-pack.ts"), "utf8");
-  assert.match(pack, /y\.hint\.code === "f1_work" \? "legal"/);
+  assert.doesNotMatch(pack, /"f1_work" \? "legal"/);
+  assert.match(pack, /\{ hint: y\.hint\.code \}/);
+});
+
+test("the red reason follows what the student said: not yet, not sure, no answer (both languages)", async () => {
+  const L = await import("../src/lib/labels.ts").catch(() => null);
+  const one = (onb) => F.classify([{ id: "q", label: "Are you legally authorized to work in the United States?", type: "select", required: true, options: ["Yes", "No"], section: "",
+    description: "" }], known("f1_student", onb), { country: "US", company: "Acme" })[0];
+  assert.deepEqual(one({ f1_work: "not_yet" }).hint, { code: "f1_work", data: "not_yet" });
+  assert.deepEqual(one({ f1_work: "unsure" }).hint, { code: "f1_work", data: "unsure" });
+  assert.deepEqual(one({}).hint, { code: "f1_work", data: "" });
+  // the wording itself lives in lib/labels.ts (not loadable here: it imports app modules); check the source
+  const lab = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "lib", "labels.ts"), "utf8");
+  assert.ok(lab.includes("你说 CPT 或 OPT 还没批，这一题请自己答；有疑问问学校的国际学生办公室"));
+  assert.ok(lab.includes("You said your CPT or OPT is not approved yet, so please answer this one yourself."));
+  assert.ok(lab.includes("；可以在档案页回答"));
+  assert.ok(lab.includes("You can answer it on the profile page."));
+  void L;
+});
+
+test("the whole table, every status and every sponsorship answer: no 'may work' Yes without permission, and a contradictory profile is blank", () => {
+  const T = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "fixtures", "legal-questions.json"), "utf8"));
+  const run = (row, k) => { const r = F.withCheck(F.classify([{ id: "q", label: row.label, type: "select", required: true, options: row.options ?? ["Yes", "No"], section: row.section ?? "",
+    description: row.description ?? "" }], k, { country: "US", company: row.company ?? "" }))[0]; return r.kind === "profile" ? r.value : ""; };
+  const FREE = ["citizen", "green_card"];
+  let yesRows = 0;
+  for (const visa of ["f1_student", "f1_opt", "f1_stem_opt", "h1b", "h4_ead", "green_card", "citizen", "other", "", null]) {
+    for (const f1 of visa === "f1_student" ? [null, "approved", "not_yet", "unsure"] : [null]) {
+      for (const ns of [true, false, null]) {
+        const onb = f1 ? { f1_work: f1 } : {};
+        const permitted = FREE.includes(visa ?? "") || W.mayWork(visa, onb);
+        for (const row of T) {
+          const v = run(row, known(visa, onb, ns));
+          // the table's citizen answers "Yes" exactly on the wordings that mean "I may work"
+          if (row.expect.no_sponsor === "Yes" && /^yes/i.test(v)) { yesRows++; assert.ok(permitted, `${visa}/${f1}/${ns}: ${row.label}`); }
+          if (row.expect.no_sponsor === "Yes" && /^yes/i.test(v) && /sponsor/i.test(row.label) && FREE.includes(visa ?? "") && ns === true) assert.fail(`contradictory profile answered: ${row.label}`);
+        }
+      }
+    }
+  }
+  assert.ok(yesRows > 100);
 });
 
 test("the shared table of legal questions, F-1 student approved and not approved: never the opposite, never a Yes to authorization when not approved", () => {

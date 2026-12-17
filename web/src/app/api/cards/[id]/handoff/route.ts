@@ -11,7 +11,7 @@ import { resumeDoc } from "@/lib/pdf";
 import { headerProblem } from "@/lib/resume";
 import type { Issue, Resume } from "@/lib/types";
 import { isWorkdayKey, workdayProfile, workdayUrl } from "@/lib/workday-pack";
-import { mayWork } from "@/lib/work-auth";
+import { freeToWork, mayWork } from "@/lib/work-auth";
 
 // What the apply page hands to the browser extension for one card: the form's questions with their answers, the
 // tailored PDF (when no line fails the check), and a token for recording the result. Read by the user's own page
@@ -61,6 +61,6 @@ export async function GET(req: Request, ctx: RouteContext<"/api/cards/[id]/hando
     profile_url: `${origin}/profile#form-answers`,
     pdf, file_name: `${who}_Resume${co ? "_" + co : ""}.pdf`,
     questions: form ? forExtension(form.questions, settled) : [],
-    ...(workday && p ? { profile: workdayProfile(p, header, mayWork(p.visa_status, p.onboarding)) } : {}),
+    ...(workday && p ? { profile: workdayProfile(p, header, mayWork(p.visa_status, p.onboarding), freeToWork(p.visa_status)) } : {}),
   }, { headers: { "Cache-Control": "no-store" } });
 }

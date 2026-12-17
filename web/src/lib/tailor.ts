@@ -4,8 +4,8 @@ import { json, one, q } from "./db";
 import { logEvent } from "./events";
 import { getFacts, getProfile } from "./feed";
 import { applyModel, classify, knownOf, readForm, type Form } from "./form";
-import { DEGREE, VISA } from "./labels";
-import { mayWork } from "./work-auth";
+import { DEGREE, f1WorkAsk, VISA } from "./labels";
+import { f1Work, mayWork } from "./work-auth";
 import { fitOnePage, fitsOnePage } from "./pdf";
 import { check, startingResume, tidy } from "./resume";
 import { skillsIn } from "./vocab";
@@ -49,7 +49,7 @@ function fixedAnswers(p: Profile, job: { salary_min?: string | null; salary_max?
       note: p.visa_status === "f1_student"
         ? (authorized
           ? { zh: "你说你的 CPT 或 OPT 已经批下来了，所以填 Yes；拿不准请问学校的国际学生办公室。", en: "You said your CPT or OPT is approved, so this is Yes. If unsure, ask your school's international student office." }
-          : { zh: "你是 F-1 在读，还没确认 CPT 或 OPT 已批，请自己答这一题", en: "You are on F-1 and have not confirmed that your CPT or OPT is approved: please answer this one yourself" })
+          : { zh: f1WorkAsk(f1Work(p.onboarding), "zh"), en: f1WorkAsk(f1Work(p.onboarding), "en") })
         : p.visa_status?.startsWith("f1")
           ? { zh: `你是 ${VISA[p.visa_status]?.zh}：这一题按你的身份填；拿不准请问学校的国际学生办公室。`, en: "This follows your status. If unsure, ask your school's international student office." }
           : undefined },

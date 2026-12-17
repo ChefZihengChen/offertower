@@ -172,6 +172,8 @@ export type Known = {
   first: string; last: string; full: string; email: string; phone: string; linkedin: string; website: string; github: string; location: string;
   school: string; degree: string; major: string; grad: string; authorized: string; sponsor: string; salary: string; twitter: string;
   visa?: string | null; needsSponsor?: boolean | null; gpa?: string;
+  /** An F-1 student's own answer to "is your CPT or OPT approved?" (profiles.onboarding.f1_work); "" when not answered. Only worded into a hint, never an answer. */
+  f1work?: string;
   /** The user's fixed answers to voluntary self-identification questions (lib/voluntary.ts). Left out, those questions
    *  stay the user's: the stored pack never holds these answers, they are put in when the page is read. */
   voluntary?: VoluntaryAnswers;
@@ -184,7 +186,8 @@ export function knownOf(p: Profile, extra: { degree: string; grad: string; autho
   const site = h.website ?? "";
   return { first: parts[0] ?? "", last: parts.length > 1 ? parts.slice(1).join(" ") : "", full, email: h.email ?? "", phone: h.phone ?? "",
     linkedin: h.linkedin ?? "", website: /github\.com/i.test(site) ? "" : site, github: /github\.com/i.test(site) ? site : "", location: h.location ?? "",
-    school: p.school ?? "", major: p.major ?? "", twitter: "", visa: p.visa_status ?? null, needsSponsor: p.needs_sponsor ?? null, gpa: "", ...extra };
+    school: p.school ?? "", major: p.major ?? "", twitter: "", visa: p.visa_status ?? null, needsSponsor: p.needs_sponsor ?? null, gpa: "",
+    f1work: typeof p.onboarding?.f1_work === "string" ? p.onboarding.f1_work : "", ...extra };
 }
 
 /** A posted pay range as the job table carries it (and as app/add/pay.ts reads it from a pasted posting). */
@@ -889,8 +892,15 @@ function legalAnswer(label: string, id: string, k: Known, c: Ctx, description = 
   // "not require sponsorship": the opposite of the profile's "needs sponsorship"; "authorized and no sponsorship" also needs the authorization
   if (seen.both && k.authorized !== "Yes") return status === "f1_student" ? { v: "", hint: "f1_work" } : { v: "" };
   if (nowOnly && !FREE.has(status) && k.sponsor !== "No") return { v: "" };
-  if (FREE.has(status)) return { v: "Yes", yn: seen.yn, intent: seen.intent };
-  return { v: k.sponsor === "Yes" ? "No" : k.sponsor === "No" ? "Yes" : "", yn: seen.yn, intent: seen.intent };
+  // A Yes to any "may you work (without sponsorship)" wording needs the same permission as "may you work?" (DEC-016): a status free to work, or mayWork
+  // (k.authorized "Yes"). Without it the question is the user's: the F-1 reason for an F-1 student, "legal" for any other status (other, none).
+  const noPermission: NonNullable<Legal> = status === "f1_student" ? { v: "", hint: "f1_work" } : { v: "", hint: "legal" };
+  // a citizen or green card holder who also says "needs sponsorship" contradicts the profile: blank, never a guess either way
+  if (FREE.has(status)) return k.sponsor === "Yes" ? { v: "", hint: "legal" } : { v: "Yes", yn: seen.yn, intent: seen.intent };
+  // "needs sponsorship" stays No (unchanged); only a Yes needs the permission
+  if (k.sponsor === "Yes") return { v: "No", yn: seen.yn, intent: seen.intent };
+  if (k.sponsor === "No") return k.authorized === "Yes" ? { v: "Yes", yn: seen.yn, intent: seen.intent } : noPermission;
+  return { v: "" };
 }
 const stripHtmlLite = (s: string) => s.replace(/<[^>]+>/g, " ");
 
@@ -1103,7 +1113,8 @@ export function classify(rows: Raw[], k0: Known, c: Ctx = {}): Question[] {
     if (legal) {
       const field = /sponsor/i.test(key) ? "sponsor" : "authorized";
       // with nothing certain the question is the user's even when optional: leaving it blank is an answer too
-      if (!legal.v) return q("user", "", field, { code: legal.hint ?? "legal" });
+      // the F-1 reason is worded by what the student said (not yet, not sure, nothing): the answer rides along as the hint's data
+      if (!legal.v) return q("user", "", field, legal.hint === "f1_work" ? { code: "f1_work", data: k.f1work ?? "" } : { code: legal.hint ?? "legal" });
       // a text box gets a Yes or No only for a question that is itself yes-or-no; any other kind of field without a list is the user's
       if (!r.options.length) return (r.type === "text" || r.type === "textarea") && legal.yn ? q("profile", legal.v, field) : q("user", "", field, { code: "legal" });
       const o = legalOption(r.options, legal);

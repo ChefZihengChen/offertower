@@ -6,7 +6,7 @@ import { MAX_FACTS, missingRequired } from "@/lib/required";
 import { quotaOf } from "@/lib/quota";
 import { NoticeLink } from "@/components/FirstUseNotice";
 import { applyAuth, applyAuthChosen } from "@/lib/apply-auth";
-import { f1WorkMissing } from "@/lib/work-auth";
+import { f1Work, f1WorkMissing } from "@/lib/work-auth";
 import { legalFillOf } from "@/app/apply/form-pack";
 import { ApplyAuthForm } from "@/components/ApplyAuthChoice";
 import { voluntaryOf } from "@/lib/voluntary";
@@ -55,7 +55,7 @@ export default async function Profile() {
         <h2 className="mb-1 font-semibold">{t("申请表固定答案", "Standard form answers")}</h2>
         <p className="mb-3 text-sm text-slate-500">{t("很多申请表都会问这几题。在这里定一次，以后每张表都按它准备答案，并且每次都标黄，让你提交前核对。选项对不上时不会硬选，会留空给你。",
           "Many application forms ask these. Set them once: every form's answers are prepared from them and marked in yellow for you to check before you submit. When no option matches, the question is left blank for you.")}</p>
-        <StandardAnswers locale={locale} legal={legalFillOf(p!)} visa={p!.visa_status ?? null} needsSponsor={p!.needs_sponsor ?? null} voluntary={voluntaryOf(p!.onboarding)} />
+        <StandardAnswers locale={locale} legal={legalFillOf(p!)} visa={p!.visa_status ?? null} f1Work={f1Work(p!.onboarding)} needsSponsor={p!.needs_sponsor ?? null} voluntary={voluntaryOf(p!.onboarding)} />
       </section>
       <section id="email-alerts">
         {/* the earlier "tell me when it's built / no / later" choice stays saved (profiles.onboarding.email_alerts); it is not shown any more */}
