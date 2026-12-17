@@ -4,6 +4,7 @@ import { FirstUseNotice } from "@/components/FirstUseNotice";
 import { Footer } from "@/components/Footer";
 import { LangToggle } from "@/components/LangToggle";
 import { LocaleProvider } from "@/components/LocaleProvider";
+import { MailFailDialog } from "@/components/MailFailDialog";
 import { NavLinks, NavLinksNarrow, type NavItem } from "@/components/NavLinks";
 import { focusRing } from "@/components/ui";
 import { getUser } from "@/lib/auth";
@@ -29,7 +30,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const nav: NavItem[] = [
     { href: "/today", label: t("今天的岗位", "Today") },
     { href: "/apply", label: t("要投的", "To apply") },
-    { href: "/track", label: t("投递跟进", "Applications"), n: trackN, title: t(`${trackN} 件事等你看：日期快到的，或待你确认的`, `${trackN} need you: a date coming up, or something to confirm`) },
+    { href: "/track", label: t("投递跟进", "Applications"), n: trackN, title: t(`${trackN} 件事等你看：日期快到的，或要你选一下的邮件`, `${trackN} need you: a date coming up, or an email to pick for`) },
     { href: "/resume", label: t("简历", "Resume") },
     { href: "/add", label: t("贴链接", "Add a job") },
     // a job's own page (/jobs/…) is opened from search and leads back to it
@@ -55,6 +56,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           <main className="flex-1">{children}</main>
           <Footer locale={locale} />
           {firstUse && <FirstUseNotice />}
+          {/* the daily email check did not run: once a day, on any page; never on top of the first-use notice (it waits for the next page) */}
+          <MailFailDialog locale={locale} skip={firstUse} />
         </LocaleProvider>
       </body>
     </html>

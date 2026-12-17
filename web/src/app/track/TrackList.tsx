@@ -3,13 +3,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SampleTag } from "@/components/TailorAll";
-import { btn, chip, field, focusRing } from "@/components/ui";
+import { btn, chip, field, focusRing, tag } from "@/components/ui";
 import { tFor, type Locale, type T } from "@/lib/i18n";
 import { send } from "@/lib/labels";
 import type { HistoryLine, Stage, TrackItem } from "@/lib/track-core";
 import {
-  countOf, dateLabel, dayOf, emptyText, FILTERS, filterName, hasDate, isActive, recordLines, reminderText, shortDate, STAGE, STAGE_LIST,
-  stageName, visible, without, type Counts, type Filter,
+  countOf, dateLabel, dayOf, emptyText, FILTERS, filterName, hasDate, isActive, mailChangeText, mailUndoneText, recordLines, reminderText, shortDate,
+  STAGE, STAGE_LIST, stageName, unsureHint, unsureTag, visible, without, type Counts, type Filter,
 } from "./track-text";
 
 // The list on /track (docs/specs/投递跟进_设计.md sections 3 and 3.5): "to follow up" on top, the filters with their counts,
@@ -45,6 +45,8 @@ export function TrackList({ locale, items, counts, today, tz, empty }: {
   });
   const shown = visible(rows, filter, search);
   const remind = rows.filter((i) => i.reminder);
+  // "Open" also shows the jobs an email just closed (rejected) while their mark is up: its count says so too
+  const shownCounts = { ...counts, active: counts.active + rows.filter((i) => !isActive(i.stage) && i.mail_change).length };
 
   function say(x: Toast | null) {
     window.clearTimeout(toastTimer.current);
@@ -53,17 +55,30 @@ export function TrackList({ locale, items, counts, today, tz, empty }: {
     if (x) toastTimer.current = window.setTimeout(() => setToast(null), x.undo ? 12000 : 8000);
   }
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
-  // /track#job-12 (the link on a job's own page): show that job whatever its stage, opened
+  // /track#job-12 (the link on a job's own page, or a company named by the daily email check at the top): show that job
+  // whatever its stage, opened
   useEffect(() => {
-    const m = /^#job-(\d+)$/.exec(location.hash);
-    if (!m) return;
-    const id = Number(m[1]);
-    const h = window.setTimeout(() => {
-      setFilter("all");
-      setOpen((s) => new Set(s).add(id));
-      window.setTimeout(() => document.getElementById(`job-${id}`)?.scrollIntoView({ block: "center" }), 50);
-    }, 0);
-    return () => window.clearTimeout(h);
+    let h: number | undefined;
+    const show = (id: number) => {
+      window.clearTimeout(h);
+      h = window.setTimeout(() => {
+        setFilter("all");
+        setSearch("");
+        setOpen((s) => new Set(s).add(id));
+        window.setTimeout(() => {
+          const row = document.getElementById(`job-${id}`);
+          const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          row?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "center" });
+          row?.querySelector<HTMLButtonElement>("[data-row-toggle]")?.focus({ preventScroll: true });
+        }, 50);
+      }, 0);
+    };
+    const fromHash = () => { const m = /^#job-(\d+)$/.exec(location.hash); if (m) show(Number(m[1])); };
+    const fromJump = (e: Event) => { const id = Number((e as CustomEvent).detail); if (Number.isSafeInteger(id)) show(id); };
+    fromHash();
+    window.addEventListener("hashchange", fromHash);
+    window.addEventListener("oj-track-jump", fromJump);
+    return () => { window.clearTimeout(h); window.removeEventListener("hashchange", fromHash); window.removeEventListener("oj-track-jump", fromJump); };
   }, []);
 
   const toggle = (id: number, on?: boolean) => setOpen((s) => {
@@ -90,12 +105,23 @@ export function TrackList({ locale, items, counts, today, tz, empty }: {
   async function undo(id: number, fromEmail = false): Promise<boolean> {
     const r = await send(`/api/track/cards/${id}`, { action: "undo" });
     setPicked((o) => without(o, id));
-    if (r.ok) say({ text: fromEmail ? t("已撤销。这条建议回到了上面的「待你确认」。", "Undone. The suggestion is back in To confirm above.") : t("已撤销。", "Undone.") });
+    if (r.ok) say({ text: fromEmail ? mailUndoneText(t) : t("已撤销。", "Undone.") });
     else say({ text: r.code === "network" ? netText(t)
       : r.code === "moved_on" ? t("撤销不了：这之后状态又改过了。要改回去，直接在状态下拉里选。", "Can't undo: the status changed again since. Pick the one you want in the status menu.")
       : t("没有能撤销的改动了。", "Nothing left to undo.") });
     router.refresh();
     return r.ok;
+  }
+
+  /** "Undo" on the mark of a change the daily email check made: that change goes back, and that email never changes the job again. */
+  async function undoMail(i: TrackItem) {
+    if (!i.mail_change) return;
+    const r = await send(`/api/track/updates/${i.mail_change.id}`, { action: "undo" });
+    setPicked((o) => without(o, i.id));
+    say({ text: r.ok ? mailUndoneText(t) : r.code === "network" ? netText(t)
+      : r.code === "moved_on" ? t("撤销不了：这之后状态又改过了。要改回去，直接在状态下拉里选。", "Can't undo: the status changed again since. Pick the one you want in the status menu.")
+      : t("没撤销成，请再试一次。", "Not undone. Please try again.") });
+    router.refresh();
   }
 
   /** The dropdown. False when it was not saved (the row then says so, and the dropdown goes back). */
@@ -170,7 +196,7 @@ export function TrackList({ locale, items, counts, today, tz, empty }: {
             <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} data-filter={f}
               className={`${chip} ${filter === f ? "border-slate-900 bg-slate-900 text-white"
                 : f === "remind" && counts.remind > 0 ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`}>
-              {filterName(t, f)} <span className={filter === f ? "text-slate-300" : "text-slate-500"}>{countOf(counts, f)}</span>
+              {filterName(t, f)} <span className={filter === f ? "text-slate-300" : "text-slate-500"}>{countOf(shownCounts, f)}</span>
             </button>
           ))}
         </div>
@@ -190,7 +216,7 @@ export function TrackList({ locale, items, counts, today, tz, empty }: {
           {shown.map((i) => (
             <Row key={i.id} locale={locale} item={i} today={today} tz={tz} open={open.has(i.id)} onToggle={() => toggle(i.id)}
               focusDate={focusDate === i.id} onFocused={() => setFocusDate(null)}
-              onStage={(to) => changeStage(i, to)} onUnapply={() => unapply(i)} onUndo={(fromEmail) => undo(i.id, fromEmail)}
+              onStage={(to) => changeStage(i, to)} onUnapply={() => unapply(i)} onUndo={(fromEmail) => undo(i.id, fromEmail)} onUndoMail={() => undoMail(i)}
               onCompany={() => { setSearch(i.company); setFilter("all"); }} />
           ))}
         </ul>
@@ -201,14 +227,16 @@ export function TrackList({ locale, items, counts, today, tz, empty }: {
   );
 }
 
-function Row({ locale, item: i, today, tz, open, onToggle, focusDate, onFocused, onStage, onUnapply, onUndo, onCompany }: {
+function Row({ locale, item: i, today, tz, open, onToggle, focusDate, onFocused, onStage, onUnapply, onUndo, onUndoMail, onCompany }: {
   locale: Locale; item: TrackItem; today: string; tz: string; open: boolean; onToggle: () => void; focusDate: boolean; onFocused: () => void;
-  onStage: (to: Stage) => Promise<boolean>; onUnapply: () => Promise<boolean>; onUndo: (fromEmail: boolean) => Promise<boolean>; onCompany: () => void;
+  onStage: (to: Stage) => Promise<boolean>; onUnapply: () => Promise<boolean>; onUndo: (fromEmail: boolean) => Promise<boolean>; onUndoMail: () => Promise<void>; onCompany: () => void;
 }) {
   const t = tFor(locale);
   const router = useRouter();
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  // the mark of the daily email check: only while the job is still where the email put it
+  const mc = i.mail_change && i.mail_change.to === i.stage ? i.mail_change : null;
   const [snoozed, setSnoozed] = useState(false);
   const reminder = snoozed && i.reminder?.kind === "quiet" ? null : i.reminder;
   const applied = shortDate(dayOf(i.applied_at, tz), today);
@@ -242,8 +270,8 @@ function Row({ locale, item: i, today, tz, open, onToggle, focusDate, onFocused,
             </button>
           )}
           {i.pending > 0 && (
-            <a href="#confirm" className="rounded-full bg-blue-50 px-2 py-0.5 text-xs text-blue-800 ring-1 ring-blue-200">
-              {t(`有 ${i.pending} 条待确认 ↑`, `${i.pending} to confirm ↑`)}
+            <a href="#confirm" className={`rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-900 ring-1 ring-amber-300 ${focusRing}`}>
+              {i.pending === 1 ? t("有封邮件要你选一下 ↑", "An email needs you ↑") : t(`有 ${i.pending} 封邮件要你选一下 ↑`, `${i.pending} emails need you ↑`)}
             </a>
           )}
           <label className="flex items-center gap-1.5">
@@ -275,6 +303,18 @@ function Row({ locale, item: i, today, tz, open, onToggle, focusDate, onFocused,
               className={btn.text}>{t("清掉日期", "Clear the date")}</button>
           )}
         </div>
+      )}
+      {mc && (
+        <p className="-mt-1.5 break-words px-4 pb-3 text-sm text-slate-600" data-mail-change={mc.id}>
+          {mailChangeText(t, mc, today)}
+          {mc.unsure && (
+            <>{" · "}<span className={tag.attention} title={unsureHint(t)}>{unsureTag(t)}</span><span className="sr-only">{t("：", ": ")}{unsureHint(t)}</span></>
+          )}
+          {" · "}
+          <button type="button" disabled={busy} data-mail-change-undo
+            onClick={async () => { setBusy(true); await onUndoMail(); setBusy(false); }}
+            aria-label={t(`撤销邮件自动改的：${jobName(t, i)}`, `Undo the change from email: ${jobName(t, i)}`)} className={btn.text}>{t("撤销", "Undo")}</button>
+        </p>
       )}
       {err && <p className="px-4 pb-2 text-sm text-rose-700" role="alert">{err}</p>}
       {open && <Details locale={locale} item={i} today={today} tz={tz} focusDate={focusDate} onFocused={onFocused} onUnapply={onUnapply} onUndo={onUndo} />}

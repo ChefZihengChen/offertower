@@ -11,6 +11,7 @@ import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import * as X from "../src/app/track/track-text.ts";
+import * as M from "../src/components/mail-text.ts";
 
 const zh = (z) => z;
 const en = (_z, e) => e;
@@ -80,6 +81,92 @@ test("a stage name after Chinese words gets a space only when it is a Latin word
   assert.doesNotMatch(src, /t\(`[^`]*[\u4e00-\u9fff]\$\{(to|stageName\([^)]*\))\}/);
 });
 
+test("a change the daily email check made: its mark, its record line, and it stays in view under Open", () => {
+  const mc = { from: "applied", to: "interview", date: "2026-12-16", subject: "Interview availability" };
+  assert.equal(X.mailChangeText(zh, mc, "2026-12-20"), "邮件自动改的：已投 → 面试 · 依据 12/16 的邮件「Interview availability」");
+  assert.equal(X.mailChangeText(en, mc, "2026-12-20"), 'Changed from email: Applied → Interview · email of 12/16: "Interview availability"');
+  assert.equal(X.mailChangeText(zh, { from: null, to: "offer", date: null, subject: null }, "2026-12-20"), "邮件自动改的：改成 offer");
+  assert.equal(X.unsureTag(zh), "AI 拿不准");
+  assert.equal(X.mailUndoneText(zh), "已撤销，以后这封信不会再改它。");
+  // a job an email just closed (rejected) still shows under "Open" while its mark is up; without one it does not
+  const items = [item({ stage: "rejected", mail_change: { id: 1 } }), item({ stage: "rejected" }), item()];
+  assert.equal(X.visible(items, "active", "").length, 2);
+  assert.equal(X.visible(items, "rejected", "").length, 2);
+  // made by itself vs. picked by the user
+  const h = (auto) => [{ id: 1, from_stage: null, to_stage: "applied", source: "user", status: "confirmed", created_at: "2026-12-14 15:00:00+00", undone: false },
+    { id: 2, from_stage: "applied", to_stage: "interview", source: "ai_email", status: "confirmed", summary: null, email_subject: "S", email_date: "2026-12-16", created_at: "2026-12-16 15:00:00+00", undone: false, auto }];
+  assert.equal(X.recordLines(zh, h(true), { applied_at: "2026-12-14 15:00:00+00" }, "UTC", "2026-12-20")[1].text, "12/16 改成面试（你的 AI 读邮件后自动改的）");
+  assert.equal(X.recordLines(zh, h(false), { applied_at: "2026-12-14 15:00:00+00" }, "UTC", "2026-12-20")[1].text, "12/16 改成面试（你的 AI 读邮件建议，你确认的）");
+  // the box of emails to pick for
+  assert.equal(X.pickTitle(zh, 1), "这封邮件要你选一下");
+  assert.equal(X.pickTitle(zh, 3), "这 3 封邮件要你选一下");
+  assert.equal(X.pickTitle(en, 2), "2 emails need you to pick");
+  assert.equal(X.emailKind(zh, "rejected"), "拒信");
+  assert.equal(X.emailKind(en, "interview"), "an interview invite");
+});
+
+test("the daily email check: which state the area shows, and what each line says", () => {
+  const tools = (found) => [{ id: "claude", name: "Claude Code", supported: true, found }, { id: "codex", name: "Codex", supported: true, found: false },
+    { id: "antigravity", name: "Antigravity", supported: false, found: true }];
+  const base = { supported: true, tools: tools(true), enabled: false, enabling: false, running: false, lastRun: null };
+  const run = (o = {}) => ({ startedAt: 0, finishedAt: 0, ok: true, reason: null, stopped: false, paused: false, noJobs: false, read: 12, updates: 2, changed: [], undoable: 0, ...o });
+  assert.equal(M.viewOf({ ...base, supported: false }), "not_mac");
+  assert.equal(M.viewOf(base), "off");
+  // Antigravity found but not supported yet: it is never offered, so nothing usable means "no tool"
+  assert.equal(M.viewOf({ ...base, tools: tools(false) }), "no_tool");
+  assert.deepEqual(M.usableTools(tools(true)).map((x) => x.id), ["claude"]);
+  assert.equal(M.viewOf({ ...base, enabling: true }), "enabling");
+  assert.equal(M.viewOf({ ...base, enabled: true, running: true, lastRun: run({ ok: false, reason: "quota" }) }), "running");
+  assert.equal(M.viewOf({ ...base, enabled: true, lastRun: run({ ok: false, reason: "quota" }) }), "failed");
+  assert.equal(M.viewOf({ ...base, enabled: true, lastRun: run({ ok: false, stopped: true }) }), "on", "stopped is not a failure");
+  assert.equal(M.viewOf({ ...base, enabled: true, lastRun: run() }), "on");
+  assert.match(M.noToolText(zh), /Claude Code 或 Codex/);
+  assert.doesNotMatch(M.noToolText(en) + M.noToolText(zh), /Antigravity/);
+  assert.doesNotMatch(M.privacyText(zh) + M.privacyText(en), /\d/, "no usage numbers yet");
+
+  const now = new Date(2026, 11, 16, 9, 30).getTime();
+  const at = (d, h, m) => new Date(2026, 11, d, h, m).getTime();
+  assert.equal(M.whenText(zh, at(16, 7, 2), now), "今天 7:02");
+  assert.equal(M.whenText(en, at(15, 7, 2), now), "yesterday 7:02");
+  assert.equal(M.whenText(zh, at(12, 7, 2), now), "12/12 7:02");
+  assert.equal(M.headText(zh, "07:00"), "每天 7:00 自动看邮件");
+  assert.equal(M.boxText(zh, "07:00", "Claude Code"), "每天早上 7:00，你的 Claude Code 去 Gmail 看投过的岗位有没有回音，状态自动改好。");
+  assert.match(M.boxText(en, "19:00", "Codex"), /^Every day at 19:00, your Codex/);
+  const r = run({ finishedAt: at(16, 7, 2), changed: [{ card: 1, company: "Lumenfield" }, { card: 2, company: "Quillstone" }] });
+  assert.equal(M.lastText(zh, r, now), "上次：今天 7:02，看了 12 封，改了 2 个：");
+  assert.equal(M.lastText(en, { ...r, changed: [], updates: 0 }, now), "Last: today 7:02, 12 read, no news");
+  assert.equal(M.lastText(zh, { ...r, stopped: true }, now), "上次：今天 7:02，你停下了，什么都没改");
+  assert.equal(M.firstDoneText(zh, 12, 2), "开好了。看了 12 封，改了 2 个岗位。");
+  assert.equal(M.firstDoneText(en, 1, 0), "Done. Read 1 email, no news yet.");
+  assert.equal(M.undoRunToast(zh, 2, 1), "已改回 2 个，1 个后来又变过，没动。");
+  assert.equal(M.undoRunToast(en, 1, 0), "1 changed back.");
+  assert.equal(M.stoppedToast(en), "Stopped. Nothing was changed.");
+  assert.equal(M.twiceText(zh), "上次多看了一遍，用了两次额度。");
+  // the six reasons each end in what to do, in both languages
+  for (const reason of ["signed_out", "no_gmail", "lock", "quota", "timeout", "other", null]) {
+    assert.match(M.failText(zh, reason, "Codex", "07:00"), /再试一次|明天/, String(reason));
+    assert.match(M.failText(en, reason, "Codex", "07:00"), /Try again|tomorrow/, String(reason));
+  }
+  assert.equal(M.failText(zh, "signed_out", "Claude Code", "07:00"), "Claude Code 退出登录了。打开它登录一次，再点「再试一次」。");
+  assert.doesNotMatch(M.failText(zh, "no_gmail", "Codex", "07:00"), /Antigravity/);
+  assert.equal(M.dialogTitle(zh, at(16, 7, 0), now), "今天早上没看成邮件");
+  assert.equal(M.dialogTitle(en, at(15, 7, 0), now), "The email check yesterday didn't run");
+  assert.equal(M.failedWhen(en, at(16, 7, 0), now), "Didn't run today 7:00: ");
+});
+
+test("the email area: stop, undo and turn off are there; polling only while a check is going; the page is opened once", () => {
+  const src = fs.readFileSync(path.join(import.meta.dirname, "../src/components/MailAuto.tsx"), "utf8");
+  for (const k of ["/api/mail/stop", "/api/mail/undo-run", "/api/mail/disable", "/api/mail/retry", "/api/mail/settings", "/api/mail/enable"]) assert.ok(src.includes(k), k);
+  assert.match(src, /if \(!going\) return;[\s\S]*setInterval/);
+  assert.match(src, /clearInterval/);
+  const dlg = fs.readFileSync(path.join(import.meta.dirname, "../src/components/MailFailDialog.tsx"), "utf8");
+  assert.equal((dlg.match(/fetch\("\/api\/mail\/open"/g) ?? []).length, 1, "one place calls open");
+  assert.match(dlg, /if \(opened && Date\.now\(\) - opened\.at <= maxAgeMs\) return/, "shared, not called again");
+  assert.ok(!src.includes("/api/mail/open"));
+  const layout = fs.readFileSync(path.join(import.meta.dirname, "../src/app/layout.tsx"), "utf8");
+  assert.match(layout, /<MailFailDialog locale=\{locale\} skip=\{firstUse\} \/>/, "not on top of the first-use notice");
+});
+
 test("the dropdown and the date box name the job for a screen reader", () => {
   const src = fs.readFileSync(path.join(import.meta.dirname, "../src/app/track/TrackList.tsx"), "utf8");
   assert.match(src, /data-stage-select aria-label=\{t\(`状态：\$\{jobName\(t, i\)\}`/);
@@ -91,7 +178,8 @@ test("the dropdown and the date box name the job for a screen reader", () => {
 
 test("the page words never ask for a key and never name the code", () => {
   const files = ["../src/app/track/track-text.ts", "../src/app/track/TrackList.tsx", "../src/app/track/Proposals.tsx", "../src/app/track/EmailHelp.tsx",
-    "../src/app/track/page.tsx", "../src/components/DailyAsk.tsx"].map((f) => fs.readFileSync(path.join(import.meta.dirname, f), "utf8"));
+    "../src/app/track/page.tsx", "../src/components/DailyAsk.tsx", "../src/components/MailAuto.tsx", "../src/components/MailFailDialog.tsx",
+    "../src/components/mail-text.ts"].map((f) => fs.readFileSync(path.join(import.meta.dirname, f), "utf8"));
   // the words the user reads are the t("…", "…") pairs
   const words = files.flatMap((s) => [...s.matchAll(/t\(\s*(["`])([\s\S]*?)\1,\s*(["`])([\s\S]*?)\3\s*\)/g)].flatMap((m) => [m[2], m[4]]));
   assert.ok(words.length > 60, `found ${words.length}`);
@@ -176,7 +264,10 @@ test("the pages show the applied jobs, the stage, the way to /track, in both lan
   assert.match(page, /投递跟进/);
   assert.match(page, /已投 2 个 · 进行中 1 个/);
   assert.match(page, /Quillstone Software/);
-  assert.match(page, /让你的 AI 帮你看邮件（可选）/);
+  assert.match(page, /不想每天自动看？也可以随时让 AI 看一次/);
+  // the daily email check sits at the top (on, off, no tool or not a Mac: each says its name)
+  assert.match(page, /data-mail-auto[^>]*>[\s\S]*每天自动看邮件/);
+  assert.doesNotMatch(page, /点「对」才会改/);
   page = await html("/track", "en");
   assert.match(page, /2 applied · 1 still open/);
   assert.match(page, /To follow up/);
@@ -185,9 +276,14 @@ test("the pages show the applied jobs, the stage, the way to /track, in both lan
   const day = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
   oj("track", "submit", draft("s.json", [{ card: b, to_stage: "interview", source: "ai_email", summary: "They invite you to a phone interview.", email_subject: "Interview invitation", email_date: day }]));
   page = await html("/track", "zh");
-  assert.match(page, /待你确认（1）/);
+  // the user set it to "rejected" after the email's day: one press decides ("change to interview" / "keep it"), no yes-and-no step
+  assert.match(page, /这封邮件要你选一下/);
+  assert.match(page, /Harborpoint Health：你 \d\d\/\d\d 自己改成了「被拒」，\d\d\/\d\d 的邮件看着像面试邀请。/);
   assert.match(page, /Interview invitation/);
-  assert.match(page, /对，改成面试/);
+  assert.match(page, />改成面试</);
+  assert.match(page, />不改</);
+  assert.doesNotMatch(page, /待你确认|对，改成/);
+  assert.match(await html("/track", "en"), /This email needs you to pick[\s\S]*>Change to Interview<[\s\S]*>Keep it</);
   assert.match(page, /data-nav-count[^>]*>1</);
 
   // the to-apply list points to /track instead of listing applied jobs; a job's own page says its stage
@@ -198,7 +294,8 @@ test("the pages show the applied jobs, the stage, the way to /track, in both lan
   assert.match(page, /Change it in Applications/);
   // the profile explains email tracking and links to it; the old three choices are gone
   page = await html("/profile", "zh");
-  assert.match(page, /怎么做见「投递跟进」页底部/);
+  assert.match(page, /在「投递跟进」页最上面开启或关掉/);
+  assert.match(page, /href="\/track#mail"/);
   assert.doesNotMatch(page, /name="email_alerts"/);
   await html("/today", "en");
 });

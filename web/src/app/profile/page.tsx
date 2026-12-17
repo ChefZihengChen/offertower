@@ -40,8 +40,9 @@ export default async function Profile() {
         {/* the earlier "tell me when it's built / no / later" choice stays saved (profiles.onboarding.email_alerts); it is not shown any more */}
         <h2 className="mb-1 font-semibold">{t("邮件跟踪", "Email tracking")}</h2>
         <p className="text-sm text-slate-600" data-email-tracking>
-          {t("你可以让自己的 AI 工具读邮件，帮你发现测评、面试、拒信。怎么做见「投递跟进」页底部。", "Your own AI tool can read your email and spot tests, interviews and rejections. See the bottom of Applications for how.")}{" "}
-          <Link href="/track#email" className="text-blue-700 underline">{t("去看 →", "Show me →")}</Link>
+          {t("可以开启「每天自动看邮件」：你的 AI 每天去 Gmail 看投过的岗位有没有回音，测评、面试、拒信自动记好。在「投递跟进」页最上面开启或关掉。",
+            "Turn on the daily email check: every day your AI looks in Gmail for replies about jobs you applied to, and records tests, interviews and rejections. Turn it on or off at the top of Applications.")}{" "}
+          <Link href="/track#mail" className="text-blue-700 underline">{t("去「投递跟进」→", "Go to Applications →")}</Link>
         </p>
       </section>
       <section id="header">
