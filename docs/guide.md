@@ -90,7 +90,7 @@ publishes. No Stapply account or key is needed.
   download starts while no page is open. Telling your AI "refresh jobs" does not download it, and neither does the app when
   automatic updates are off (`OJ_AUTO_REFRESH=0`).
 - **The pop-up**: "Continue in the background" (Esc or a click outside does the same) leaves a small progress bar on Today. "Not
-  today" stops until tomorrow. "Turn this off" stops for good. Tick "without this pop-up" to see only the small bar from then
+  updating today" stops until tomorrow. "No more big-company jobs" stops for good. Tick "Update automatically from now on, without this pop-up" to see only the small bar from then
   on; your profile brings the pop-up back.
 - **How long**: about 200 MB the first time, usually less later. The download takes a few minutes; then the jobs are sorted and
   added to your library, which takes a few more. The page shows which of the three steps it is at. Leave the terminal window
@@ -109,7 +109,7 @@ publishes. No Stapply account or key is needed.
 - **How Stapply collects it**: it uses browser-simulating tools on Workday, Meta and Tesla to get past those sites' bot
   checks. This program does not do that: it only downloads the files Stapply already published, and when it meets a bot
   check while reading a job board itself, it skips the board.
-- **Turning it off**: press "Turn this off" in the pop-up, or "Turn off" under "Big-company jobs" on your profile. The page first
+- **Turning it off**: press "No more big-company jobs" in the pop-up, or "Turn off" under "Big-company jobs" on your profile. The page first
   says how many jobs go and how many stay, and a second press does it; with nothing to remove it is off at once. Jobs you
   marked Want, Applied or Not a fit stay but are no longer updated. Turning it back on downloads the data again.
 

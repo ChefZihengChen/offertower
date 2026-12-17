@@ -200,13 +200,13 @@ yourself.
   date of the data; check the company's own site before you apply.
   - When: once your profile is set up and the first real jobs are in, the first time you open "Today" each day. The app looks
     at a small list file; if there is something new, a pop-up says so and the download starts, with its progress. You can let
-    it go on in the background, stop it for the day, or turn it off. Once you tick "without this pop-up", it starts right
+    it go on in the background, stop it for the day, or turn it off. Once you tick "Update automatically from now on, without this pop-up", it starts right
     away when you open Today. No download starts while no page is open. Telling your AI "refresh jobs" does not download it, and neither does the app when automatic updates are off (`OJ_AUTO_REFRESH=0`).
   - How much: about 200 MB the first time. Later ones are usually smaller, depending on what changed.
   - How Stapply collects it: it uses browser-simulating tools on Workday, Meta and Tesla to get past those sites' bot
     checks. **This program does not do that**: it only downloads the files Stapply already published, and when it meets a
     bot check while reading a job board itself, it skips the board.
-  - How to turn it off: press "Turn this off" in the pop-up, or "Turn off" under "Big-company jobs" on your
+  - How to turn it off: press "No more big-company jobs" in the pop-up, or "Turn off" under "Big-company jobs" on your
     profile page. The jobs are removed, except those you marked Want, Applied or Not a fit, and later updates do not bring
     them back.
   - Privacy: your profile and resume are never sent. The jobs are filtered on your computer only, and this project does not
