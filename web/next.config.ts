@@ -31,6 +31,9 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   // the tests (scripts/agent.test.mjs) run their own server next to the user's, so they build into a folder of their own
   distDir: process.env.OJ_NEXT_DIST || ".next",
+  // `npm run dev` is how the app is run, and Next's round "N" badge in the bottom-left corner sits on top of the page's
+  // buttons. False hides only the idle badge: compile and runtime errors still show their red badge.
+  devIndicators: false,
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

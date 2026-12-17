@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
+import { focusRing } from "@/components/ui";
 import { tFor, type Locale } from "@/lib/i18n";
 import { STATE_NAMES, stateLabel, stateZh } from "@/lib/place";
 import { PAGE_SHOWN_AGAIN } from "./SearchForm";
@@ -117,11 +118,12 @@ export function PlaceBox({ name, value: initValue, label: initLabel, locale }: {
         onClick={show}
         onBlur={() => { setOpen(false); setActive(-1); }}
         onKeyDown={onKey}
-        className={`w-full rounded-md border border-slate-300 py-2 pl-3 text-sm ${text ? "pr-8" : "pr-3"}`}
+        // h-full: the search row stretches this box's wrapper to the height of the boxes next to it, and the input follows
+        className={`h-full min-h-10 w-full rounded-md border border-slate-300 bg-white py-2 pl-3 text-sm placeholder:text-slate-500 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-blue-600 ${text ? "pr-10" : "pr-3"}`}
       />
       {text && (
         <button type="button" aria-label={t("清空地点", "Clear place")} onMouseDown={(e) => e.preventDefault()} onClick={clear}
-          className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+          className={`absolute right-0 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-slate-700 ${focusRing}`}>
           <span aria-hidden>×</span>
         </button>
       )}
@@ -133,7 +135,7 @@ export function PlaceBox({ name, value: initValue, label: initLabel, locale }: {
               <li key={`${it.kind}:${it.value}`} id={`${id}-o${i}`} role="option" aria-selected={i === active}
                 onMouseDown={(e) => e.preventDefault()} onClick={() => pick(it)} onMouseEnter={() => setActive(i)}
                 className={`flex min-h-11 cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm sm:min-h-9 ${i === active ? "bg-blue-50 text-blue-900" : "text-slate-800"}`}>
-                <span className="flex min-w-0 items-baseline gap-1.5"><span className="truncate">{it.label}</span>{it.hint && locale === "zh" && <span className="shrink-0 whitespace-nowrap text-xs text-slate-400">{it.hint}</span>}</span>
+                <span className="flex min-w-0 items-baseline gap-1.5"><span className="truncate">{it.label}</span>{it.hint && locale === "zh" && <span className="shrink-0 whitespace-nowrap text-xs text-slate-500">{it.hint}</span>}</span>
                 <span className="shrink-0 text-xs text-slate-500">{[kind(it), count(it)].filter(Boolean).join(" · ")}</span>
               </li>
             ))}
