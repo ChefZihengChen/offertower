@@ -413,8 +413,14 @@ export function mailWith(deps: MailDeps) {
     if (!G) return;
     if (m?.billing === "api") await G.billingSeen(id, "api");
     else if (m?.billing === "subscription") await G.billingSeen(id, "subscription");
-    await G.end(id, { status: o.status ?? statusOf(m), tokens: m?.tokens ?? null, ...(m?.billing ? { billing: m.billing } : {}), note: o.note ?? noteOf(m) });
+    await G.end(id, { status: o.status ?? statusOf(m), tokens: m?.tokens ?? null, ...(m?.billing ? { billing: m.billing } : {}), note: withRan(m, o.note ?? noteOf(m)) });
   }
+  /** The moments the check really began and ended go into the row's note as `ran=<ms>-<ms>` (the row's own `at` is when it was written, which the hash
+   *  chain needs; for a check reported afterwards that is later than it ran). The log page reads it back (`ranAt`, `ranEndAt`). */
+  const withRan = (m: Manifest | undefined, note?: string) => {
+    const ran = m && Number.isFinite(m.at) && m.at > 1e9 && Number.isFinite(m.end ?? m.at) ? `ran=${Math.trunc(m.at)}-${Math.trunc(m.end ?? m.at)}` : "";
+    return [ran, note].filter(Boolean).join(",") || undefined;
+  };
 
   /** The stop numbers a result was made under still stand: the whole stop's and the mail kind's, both as they were when the run began. */
   function stampOk(s: unknown): boolean {
@@ -540,7 +546,7 @@ export function mailWith(deps: MailDeps) {
     const b = await G.begin({ actor: "mail", action: "mail_check", tool: m?.tool || undefined, kind: "mail" });
     if (b.ok) { await endRun(b.runId, m, o); return true; }
     if (b.code === "stopped" && o.force) {
-      return G.note({ event: "mail_run", actor: "mail", action: "mail_check", status: o.status ?? statusOf(m), tool: m?.tool || null, billing: m?.billing ?? undefined, tokens: m?.tokens ?? null, note: o.note ?? noteOf(m) });
+      return G.note({ event: "mail_run", actor: "mail", action: "mail_check", status: o.status ?? statusOf(m), tool: m?.tool || null, billing: m?.billing ?? undefined, tokens: m?.tokens ?? null, note: withRan(m, o.note ?? noteOf(m)) });
     }
     return false;
   }

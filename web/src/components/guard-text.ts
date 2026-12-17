@@ -3,7 +3,7 @@
 // scripts/guard-ui.test.mjs can read every sentence in both languages without a browser.
 // No imports from the app (only the flag file next to it): the tests load this file with plain Node.
 
-import { BACKGROUND_AI_GUARDED } from "./guard-flags.ts";
+import { BACKGROUND_AI_GUARDED, MAIL_GUARDED } from "./guard-flags.ts";
 
 export type T = (zh: string, en: string) => string;
 
@@ -38,6 +38,10 @@ export type LogItem = {
   why?: string | null;
   /** take-back and "不撤了" lines: how many places really changed (0: none) */
   restored?: number | null;
+  /** a line written down afterwards (the email check's runs): when it really ran, ISO; null or absent otherwise */
+  ranAt?: string | null;
+  /** the same line: when that run ended, ISO; null or absent otherwise */
+  ranEndAt?: string | null;
 };
 /** One write's footprint (lib/guard README, "Log page data"). */
 export type Detail = { tables: { table: string; added: number; changed: number; removed: number; columns?: string[] }[]; jobIds: number[] };
@@ -136,7 +140,9 @@ export function stopTitle(t: T, running: number): string {
   return running
     ? t(`点一下，正在做的 ${running} 件和以后的都停下，直到你点恢复。只停一件：点左边的「${running} 件在做」。`,
         `Stops the ${running} running now and anything new, until you resume AI. To stop just one, use "${running} running" on the left.`)
-    : t("现在没有 AI 在做事。点了以后，在你点恢复之前，你的 AI 改不了这里的东西，插件也拿不到岗位去填表。", "No AI is running now. After you press this, until you resume AI, your AI can't change anything here and the extension gets no job to fill in.");
+    : MAIL_GUARDED
+      ? t("现在没有 AI 在做事。点了以后，在你点恢复之前，你的 AI 改不了这里的东西，不会自动看邮件，插件也拿不到岗位去填表。", "No AI is running now. After you press this, until you resume AI, your AI can't change anything here, your email isn't checked, and the extension gets no job to fill in.")
+      : t("现在没有 AI 在做事。点了以后，在你点恢复之前，你的 AI 改不了这里的东西，插件也拿不到岗位去填表。", "No AI is running now. After you press this, until you resume AI, your AI can't change anything here and the extension gets no job to fill in.");
 }
 
 /** The first sentence of the red bar, by who stopped. */
@@ -149,7 +155,10 @@ export function stoppedLead(t: T, by: GuardState["stoppedBy"], time: string): st
 export const stoppedRest = (t: T, full = BACKGROUND_AI_GUARDED) => full
   ? t("点「恢复 AI」之前，不会再写材料、看邮件、填表或改你的资料。",
       "Until you press \"Resume AI\", nothing is written, no email is read, no form is filled and nothing in your profile changes.")
-  : t("点「恢复 AI」之前，你的 AI 在对话里改不了你的资料、交不了简历，插件也拿不到岗位资料去填表。",
+  : MAIL_GUARDED
+    ? t("点「恢复 AI」之前，你的 AI 在对话里改不了你的资料、交不了简历，不会自动看邮件，插件也拿不到岗位资料去填表。",
+      "Until you press \"Resume AI\", your AI can't change your profile or hand in a resume from a chat, your email isn't checked, and the extension gets no job to fill in.")
+    : t("点「恢复 AI」之前，你的 AI 在对话里改不了你的资料、交不了简历，插件也拿不到岗位资料去填表。",
       "Until you press \"Resume AI\", your AI can't change your profile or hand in a resume from a chat, and the extension gets no job to fill in.");
 
 /** The bar for one stopped kind ("所有写材料已停下"), for the top of every page. */
@@ -170,24 +179,36 @@ export const jobsStoppedText = (t: T, n: number) => t(`${n} 个岗位的 AI 已�
 
 // ------------------------------------------------------------------------------------------------ what the record covers
 
-/** The AI record's opening sentence: only what is really logged today (guard-flags.ts BACKGROUND_AI_GUARDED). */
-export const logIntro = (t: T, full = BACKGROUND_AI_GUARDED) => full
+/**
+ * The AI record's opening sentence: only what is really logged today. full (guard-flags.ts BACKGROUND_AI_GUARDED): everything,
+ * background writing and form filling too. mail (MAIL_GUARDED): the daily email check is logged, next to the chat and the
+ * extension; writing materials and the extension's filling field by field are not yet, and the page says so.
+ */
+export const logIntro = (t: T, full = BACKGROUND_AI_GUARDED, mail = MAIL_GUARDED) => full
   ? t("AI 做过的每件事都记在这里：写材料、看邮件、填表，还有你的 AI 在对话里改的东西。只记做了什么，不记写出来的内容。记录改不动，被动过会看得出来。",
       "Everything AI did is listed here: writing materials, checking email, filling forms, and what your AI changed from a chat. Only what was done is kept, not what was written. The record can't be edited, and any tampering shows.")
-  : t("这里记的是：你在对话里让 AI 做的事（读你的资料、改档案和经历、交简历、加岗位、更新投递进度），和把岗位资料交给插件填表。只记做了什么，不记写出来的内容。记录改不动，被动过会看得出来。",
+  : mail
+    ? t("这里记的是三样：你在对话里让 AI 做的事（读你的资料、改档案和经历、交简历、加岗位、更新投递进度）、每天自动看邮件、把岗位资料交给插件填表。后台写材料和插件一格一格填表还没记进来。只记做了什么，不记写出来的内容。记录改不动，被动过会看得出来。",
+      "Three things are listed here: what your AI did from a chat (reading your information, changing your profile and facts, handing in a resume, adding a job, updating an application's progress), the daily email check, and each job handed to the extension to fill in. Writing materials in the background and the extension's field-by-field filling aren't listed yet. Only what was done is kept, not what was written. The record can't be edited, and any tampering shows.")
+    : t("这里记的是：你在对话里让 AI 做的事（读你的资料、改档案和经历、交简历、加岗位、更新投递进度），和把岗位资料交给插件填表。只记做了什么，不记写出来的内容。记录改不动，被动过会看得出来。",
       "Listed here: what your AI did from a chat (reading your information, changing your profile and facts, handing in a resume, adding a job, updating an application's progress), and each job handed to the extension to fill in. Only what was done is kept, not what was written. The record can't be edited, and any tampering shows.");
-export const logEmpty = (t: T, full = BACKGROUND_AI_GUARDED) => full
+export const logEmpty = (t: T, full = BACKGROUND_AI_GUARDED, mail = MAIL_GUARDED) => full
   ? t("AI 做的每件事都会记在这里：写材料、看邮件、填表，还有你的 AI 在对话里改的东西。", "Everything AI does shows up here: writing materials, checking email, filling forms, and what your AI changes from a chat.")
-  : t("你在对话里让 AI 读资料、改档案、交简历、加岗位、更新投递进度，或把岗位交给插件填表，都会记在这里。",
+  : mail
+    ? t("你在对话里让 AI 读资料、改档案、交简历、加岗位、更新投递进度，每天自动看邮件，或把岗位交给插件填表，都会记在这里。",
+      "When your AI reads your information, changes your profile, hands in a resume, adds a job or updates an application from a chat, when the daily email check runs, or when a job is handed to the extension, it shows up here.")
+    : t("你在对话里让 AI 读资料、改档案、交简历、加岗位、更新投递进度，或把岗位交给插件填表，都会记在这里。",
       "When your AI reads your information, changes your profile, hands in a resume, adds a job or updates an application from a chat, or a job is handed to the extension, it shows up here.");
 /** The line in Profile → Data. `log` is null when the count could not be read. */
-export function profileLogLine(t: T, log: { total: number; blocked: number } | null, full = BACKGROUND_AI_GUARDED): string {
+export function profileLogLine(t: T, log: { total: number; blocked: number } | null, full = BACKGROUND_AI_GUARDED, mail = MAIL_GUARDED): string {
   const head = full ? t("AI 做过的每件事都有记录。", "Every AI action is recorded.")
+    : mail ? t("你的 AI 在对话里做的事、每天自动看邮件和交给插件的岗位都有记录。", "What your AI does from a chat, the daily email check, and each job handed to the extension are recorded.")
     : t("你的 AI 在对话里做的事和交给插件的岗位都有记录。", "What your AI does from a chat, and each job handed to the extension, is recorded.");
   return log ? `${head}${t(`最近 7 天 ${log.total} 件，拦下 ${log.blocked} 次。`, ` Last 7 days: ${log.total} actions, ${log.blocked} blocked.`)}` : head;
 }
-/** The record's filter chips for background writing and the email check: nothing can be under them yet. */
-export const logChipsShown = (full = BACKGROUND_AI_GUARDED) => full;
+/** Whether the record shows a filter chip: "Writing" only once background writing is logged; "Email" once the email check is. */
+export const logChipShown = (id: string, full = BACKGROUND_AI_GUARDED, mail = MAIL_GUARDED) =>
+  id === "writing" ? full : id === "mail" ? full || mail : true;
 
 /** The second line of a row in the list: how far it got, or why it is stopped. */
 export function runningStep(t: T, k: Kind | null): string {
@@ -362,7 +383,7 @@ function wantText(t: T, action: string): string {
     case "applied_list": return t("看投过的岗位", "look at the jobs you applied to");
     case "interview_next": return t("取下一道建档问题", "take the next profile question");
     case "jobs_import": return t("导入岗位库", "load the job library");
-    case "mail": return t("看邮件", "check your email");
+    case "mail": case "mail_check": return t("看邮件", "check your email");
     case "doctor": return t("检查网页是否在运行", "check that the app is running");
     // a command a stop turned away before the app ran it: only the command's first word is known
     case "jobs": return t("加岗位或导入岗位库", "add or load jobs");
@@ -468,7 +489,8 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
     }
     case "handoff": return job ? t(`把 ${job} 的资料交给插件`, `Handed ${job} to the extension`) : t("把资料交给插件", "Handed a job to the extension");
     case "fill": return on("插件填了申请表", "The extension filled a form");
-    case "mail": return t("看了邮件", "Checked your email");
+    // the daily email check logs "mail_check"
+    case "mail": case "mail_check": return t("看了邮件", "Checked your email");
     case "save_text": return t("有一段像 Key 的文字没有保存", "Some text shaped like a key was not saved");
     case "hook": return t("拦下了对话里的 AI 往外发的一步", "Blocked a step of your chat AI that sent something out");
     // who did it is on the line below ("你" / "You"), so these lines start with the verb

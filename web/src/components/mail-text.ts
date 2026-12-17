@@ -5,7 +5,7 @@ import type { T } from "@/lib/i18n";
 import type { DetectedTool, LastRun as CoreRun, MailState as CoreState } from "@/lib/mail-auto-core";
 
 export type { DetectedTool };
-export type FailReason = "signed_out" | "no_gmail" | "lock" | "quota" | "timeout" | "other";
+export type FailReason = "signed_out" | "no_gmail" | "lock" | "quota" | "timeout" | "api_login" | "other";
 /** The last run as the page reads it. updated: how many jobs it changed by itself (does not drop when one is undone); undone: how
  *  many of those were taken back; toPick: emails it left for the user to pick. Optional: older answers do not carry them. */
 export type LastRun = CoreRun & { updated?: number; undone?: number; toPick?: number; picked?: number };
@@ -94,7 +94,8 @@ export const runningText = (t: T) => t("正在看邮件…", "Checking email…"
 export function lastText(t: T, r: LastRun, nowMs: number, applied = 1): { text: string; list: boolean; after: string; pick: number } {
   const when = whenText(t, r.finishedAt || r.startedAt, nowMs);
   const plain = (text: string) => ({ text, list: false, after: "", pick: 0 });
-  if (r.stopped) return plain(t(`上次：${when}，你停下了，什么都没改`, `Last: ${when}, you stopped it; nothing changed`));
+  // skipped (here or in "What AI is doing") or cut by "Stop all AI": not a failure, and nothing of it was kept
+  if (r.stopped) return plain(t(`上次：${when}，这次中途停了，什么都没改`, `Last: ${when}, stopped partway; nothing changed`));
   if (r.paused) return plain(t("好久没打开这个网页，先暂停了；下次打开时会补看", "Paused: this page wasn't opened for a long time. It checks again when you open it"));
   if (r.noJobs || applied === 0) return plain(noJobsText(t));
   const { updated, undone, toPick, picked } = runCounts(r);
@@ -119,7 +120,23 @@ export const switchedText = (t: T, tool: string, time: string) => t(`已换成 $
 export const alreadyDoneText = (t: T) => t("这封已经选过了。", "This one was already picked.");
 export const offAlreadyText = (t: T) => t("已经关掉了。要再看，请先开启。", "It's already off. To check, turn it on first.");
 export const twiceText = (t: T) => t("上次多看了一遍，用了两次额度。", "The last check ran twice, so it used your plan twice.");
-export const stoppedToast = (t: T) => t("已停下，这次什么都没改。", "Stopped. Nothing was changed.");
+/** "Skip this run" here: the same words as the same button in "What AI is doing" (guard-text mailSkipDone), plus that nothing changed. */
+export const stoppedToast = (t: T) => t("已跳过这次看邮件，什么都没改。下次照常看。", "This email check was skipped; nothing changed. The next one runs as usual.");
+/**
+ * AI is stopped ("all": the whole stop, resumed by "Resume AI" at the top; "mail": the email check's own stop, resumed on its
+ * line at the top). on: it was turned on, so it is just not checking; off: it can't be turned on now. A resume does not make
+ * up a check that was missed.
+ */
+export function aiStoppedText(t: T, which: "all" | "mail", on: boolean): string {
+  const where = which === "all"
+    ? t("点页顶的「恢复 AI」", "press \"Resume AI\" at the top")
+    : t("点页顶「看邮件已停下」那行的「恢复」", "press \"Resume\" on the \"email check is stopped\" line at the top");
+  const what = which === "all" ? t("AI 停着", "AI is stopped") : t("看邮件单独停着", "The email check is stopped");
+  return on
+    ? t(`${what}，所以没在看邮件。要接着看，${where}。恢复后不会补看停着时错过的那次，想马上看可以在「设置」里点「现在看一次」。`,
+      `${what}, so your email isn't being checked. To go on, ${where}. A check missed while stopped isn't made up; to check right away, use "Check now" in Settings.`)
+    : t(`${what}，现在开不了。先${where}，再回来开启。`, `${what}, so this can't be turned on now. First ${where}, then come back.`);
+}
 export const offToast = (t: T) => t("已关掉，不会再看你的邮件。", "Turned off. Your email won't be read again.");
 export const retryToast = (t: T) => t("正在重新看，一般一两分钟，好了在「投递跟进」看结果。", "Checking again. Usually a minute or two; see Applications for the result.");
 /** kept: emails of that run still waiting for the user to pick (undo does not touch them). */
@@ -137,7 +154,7 @@ export function undoRunToast(t: T, undone: number, skipped: number, kept = 0): s
 export function failText(t: T, reason: string | null | undefined, tool: string, time: string, first = false): string {
   if (first && reason === "quota")
     return t(`${tool} 的额度用完了，所以还没开启。额度恢复后回来点「再试一次」。`, `Your ${tool} plan has run out for now, so this isn't on yet. Press Try again once it's back.`);
-  if (first && !["signed_out", "no_gmail", "lock", "timeout"].includes(reason ?? ""))
+  if (first && !["signed_out", "no_gmail", "lock", "timeout", "api_login"].includes(reason ?? ""))
     return t("没看成，原因不明，所以还没开启。点「再试一次」。", "It didn't run, for an unknown reason, so this isn't on yet. Press Try again.");
   switch (reason as FailReason) {
     case "signed_out": return t(`${tool} 退出登录了。打开它登录一次，再点「再试一次」。`, `${tool} is signed out. Open it, sign in, then press Try again.`);
@@ -148,6 +165,10 @@ export function failText(t: T, reason: string | null | undefined, tool: string, 
     case "quota": return t(`${tool} 的额度用完了。不用管，明天 ${clockText(time)} 会照常看；额度恢复后也可以点「再试一次」。`,
       `Your ${tool} plan has run out for now. Nothing to do: it checks again tomorrow at ${clockText(time)}, or press Try again once it's back.`);
     case "timeout": return t("看了 10 分钟还没看完，先停了。点「再试一次」。", "It stopped after 10 minutes. Press Try again.");
+    // the tool is signed in to pay per use, not the subscription: that has no Gmail, so nothing was read (subscription only).
+    // The words say it in plain terms and what to do.
+    case "api_login": return t(`你的 ${tool} 现在是按用量付费的方式登录的，不是订阅，这样连不上 Gmail，所以这次没看。在 ${tool} 里退出，再用订阅账号登录就行。`,
+      `Your ${tool} is signed in to pay per use, not with your subscription, so it can't reach Gmail and this check didn't run. In ${tool}, sign out and sign in again with your subscription account.`);
     default: return t("没看成，原因不明。你的资料没受影响。点「再试一次」；还不行就关掉再开一次。",
       "It didn't run, for an unknown reason. Your data is fine. Press Try again; if that fails, turn it off and on.");
   }

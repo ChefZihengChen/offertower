@@ -5,9 +5,10 @@ import { box, btn, field, focusRing, link } from "@/components/ui";
 import { tFor, type Locale, type T } from "@/lib/i18n";
 import { send } from "@/lib/labels";
 import { MAIL_CHANGED, openMail } from "./MailFailDialog";
+import { refreshGuard, useGuardState } from "./useGuardState";
 import {
   boxText, boxTitle, caughtUpText, clockText, enableRefusedText, enablingHint, enablingText, failedWhen, failText, firstDoneText, headText,
-  lastText, noJobsText, noToolText, notMacText, offAlreadyText, offToast, pickText, privacyText, runCounts, runningText, stoppedToast,
+  aiStoppedText, lastText, noJobsText, noToolText, notMacText, offAlreadyText, offToast, pickText, privacyText, runCounts, runningText, stoppedToast,
   switchedText, toolName, twiceText, undoRunToast, usableTools, usingText, viewOf, type MailState,
 } from "./mail-text";
 
@@ -53,6 +54,14 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
   const area = useRef<HTMLElement>(null);
   const settingsId = useId();
 
+  // AI stopped (the whole stop or the email check's own): read live from the guard (the same answer the top bar uses), so a
+  // stop or a resume up there shows here at once; before its first answer, what /api/mail said
+  const g = useGuardState();
+  const stoppedNow: "all" | "mail" | null = g
+    ? (g.stopped ? "all" : g.stoppedItems?.some((i) => i.kind === "mail" && i.card === null) ? "mail" : null)
+    : (s.aiStopped ?? null);
+  // the check was skipped from "What AI is doing" (or ended by "Stop all AI"): its line there is gone, so read again now
+  const mailInList = g ? g.running.some((x) => x.who === "mail" || x.kind === "mail") : null;
   const view = viewOf(s);
   const going = s.enabling || s.running;
   const toolNow = toolName(s.tools, s.tool ?? tool ?? s.recommended);
@@ -117,6 +126,10 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
   }, []);
 
 
+  useEffect(() => {
+    if (mailInList === false && (was.current.running || was.current.enabling)) void reload();
+  }, [mailInList, reload]);
+
   /** After a press, the keyboard focus goes to the area (its result), not back to the top of the page. */
   const focusArea = () => window.setTimeout(() => {
     const el = area.current;
@@ -136,6 +149,7 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
     if (!r.ok) {
       const code = typeof r.data?.code === "string" ? r.data.code : r.code;
       if (code === "no_tool" || code === "unsupported") { await reload(); return; }
+      if (code === "ai_stopped") { await stoppedRefused(); return; }
       setErr(enableRefusedText(t, code));
       return;
     }
@@ -150,7 +164,15 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
     if (!r.ok) { say(r.code === "network" ? netText(t) : t("没停下来，请再点一次。", "It didn't stop. Press it again.")); return; }
     // stopped false: it had already finished; its result is shown, not "nothing changed"
     if (r.data.stopped !== false) { setDone(""); say(stoppedToast(t)); }
+    // the same run is the "Email check" line in "What AI is doing": it goes from there at once too
+    void refreshGuard();
     await reload();
+  }
+  /** Turned away because AI is stopped: the area's own line already says where to resume; here only that nothing started. */
+  async function stoppedRefused() {
+    await refreshGuard();
+    await reload();
+    setErr(t("AI 停着，这次没开始。", "AI is stopped, so nothing started."));
   }
   async function retry(now = false) {
     setBusy(now ? "now" : "retry");
@@ -161,6 +183,7 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
     if (!r.ok) {
       const code = typeof r.data?.reason === "string" ? r.data.reason : typeof r.data?.code === "string" ? r.data.code : r.code;
       if (code === "off") { say(offAlreadyText(t)); await reload(); return; }   // turned off meanwhile (another tab)
+      if (code === "ai_stopped") { await stoppedRefused(); return; }
       if (code === "no_tool") setErr(t(`没找到 ${toolNow}。确认它还装着并且登录了，再点一次。`, `${toolNow} wasn't found. Make sure it is still installed and signed in, then press it again.`));
       else setErr(enableRefusedText(t, code));
       return;
@@ -273,6 +296,7 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
         )}
         <p className="mt-1 max-w-2xl">{boxText(t, s.time, toolName(s.tools, chosen))}</p>
         <p className="mt-1 max-w-2xl text-slate-600">{privacyText(t)}</p>
+        {stoppedNow && !enabling && <p role="status" className="mt-2 max-w-2xl font-medium text-amber-900" data-mail-ai-stopped={stoppedNow}>{aiStoppedText(t, stoppedNow, false)}</p>}
         {applied === 0 && <p className="mt-1 text-slate-600">{noJobsText(t)}</p>}
         {failed && (
           <div role="alert" className="mt-3 rounded-md border border-rose-200 bg-white p-3 text-rose-800" data-mail-enable-failed>
@@ -328,8 +352,9 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
         {view === "running" ? (
           <>
             <span role="status" className="text-slate-700">{runningText(t)}</span>
+            {/* the same button as "Skip this run" on the email check's line in "What AI is doing": same words, same action */}
             <button type="button" onClick={stop} disabled={busy === "stop"} aria-busy={busy === "stop"} className={btn.secondarySm} data-mail-stop>
-              {busy === "stop" ? t("正在停…", "Stopping…") : t("停下", "Stop")}</button>
+              {busy === "stop" ? t("正在跳过…", "Skipping…") : t("跳过这次", "Skip this run")}</button>
           </>
         ) : view === "failed" && r ? (
           <>
@@ -365,6 +390,7 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
         <button type="button" onClick={() => setSettings((x) => !x)} aria-expanded={settings} aria-controls={settingsId} className={`${btn.text} inline-flex min-h-10 items-center sm:min-h-0`} data-mail-settings>
           {t("设置", "Settings")} <span aria-hidden>{settings ? "▾" : "▸"}</span></button>
       </p>
+      {stoppedNow && view !== "running" && <p role="status" className="mt-1 max-w-3xl text-amber-900" data-mail-ai-stopped={stoppedNow}>{aiStoppedText(t, stoppedNow, true)}</p>}
       {done && view === "on" && <p role="status" className="mt-1 text-emerald-700" data-mail-done>{done}</p>}
       {s.caughtUp && view === "on" && !done && <p className="mt-1 text-slate-600" data-mail-caught-up>{caughtUpText(t, s.caughtUp)}</p>}
       {settings && (

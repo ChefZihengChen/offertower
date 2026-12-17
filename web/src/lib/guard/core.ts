@@ -618,6 +618,16 @@ export function createGuard(deps: Deps) {
                 skipped.push({ table: t, reason: "has_later_work", blockedBy: ["cards"] });
               else if (rowDigest(t, cur) !== op.new_digest) { skipped.push({ table: t, reason: "changed_since" }); if (t === "card_updates") members.push({ card: Number(cur.card_id), op, ok: false }); }
               else if (!(await madeByRun(op))) skipped.push({ table: t, reason: "not_made_by_run" });   // not this run's row: never deleted
+              else if (t === "card_updates" && cur.source === "ai_email" && cur.auto === true && cur.status === "confirmed" && cur.undone_at == null) {
+                // An email's change that took effect is not deleted: it stays on record as taken back (undone_at), the way the tracking page does it,
+                // so that the same email read again later does not change the job again. The way back (change of mind) clears the mark.
+                if (apply) {
+                  const v = (await q<{ v: unknown }>(`update public.${t} set undone_at = now() where ${pkWhere(t, op.pk)} returning to_jsonb(${t}) -> 'undone_at' as v`, pkParams(t, op.pk)))[0]?.v;
+                  redo.push({ table: t, pk: op.pk, kind: "set", cols: { undone_at: null }, expect: { undone_at: colDigest(v) } });
+                }
+                restored += 1;
+                members.push({ card: Number(cur.card_id), op, ok: true });
+              }
               else {
                 // what the delete would take with it: what the app made by itself and nobody touched goes along, anything else built on this row keeps it
                 const w = await weighDelete(t, cur, gone);
@@ -887,11 +897,19 @@ export function createGuard(deps: Deps) {
       /** on take-back and change-of-mind lines: how many places really went back (0 = none); `why` is then the main reason for what did not */
       restored?: number;
       /** on take-back and change-of-mind rows: the run they are about */
-      targetRun?: string };
+      targetRun?: string;
+      /** when a check that was reported afterwards (the daily email check run while the page was closed) really began and ended (ISO), from `ran=<ms>-<ms>` in the
+       *  row's note; null when the row does not say. `at` stays the moment the row was written (the hash chain needs it). */
+      ranAt: string | null; ranEndAt: string | null };
     const byRun = new Map<string, Item>();
     const items: Item[] = [];
     for (const r of [...rows].reverse()) {
-      const base = { at: r.at, seq: r.seq, who: r.actor, action: r.action, jobId: jobOf(r.subject), tokens: r.tokens, billing: r.billing, domain: r.host, tool: r.tool };
+      // `ran=<start ms>-<end ms>` in a note: when a check reported afterwards really ran (the note's other words are the reason, as before)
+      const ran = /(?:^|,)ran=(\d{10,14})-(\d{10,14})(?=,|$)/.exec(r.note ?? "");
+      const iso = (ms: string | undefined) => { const d = ms ? new Date(Number(ms)) : null; return d && Number.isFinite(d.getTime()) ? d.toISOString() : null; };
+      const noteWhy = (r.note ?? "").replace(/(?:^|,)ran=\d+-\d+(?=,|$)/, "").replace(/^,/, "");
+      const base = { at: r.at, seq: r.seq, who: r.actor, action: r.action, jobId: jobOf(r.subject), tokens: r.tokens, billing: r.billing, domain: r.host, tool: r.tool,
+        ranAt: iso(ran?.[1]), ranEndAt: iso(ran?.[2]) };
       if (r.run_id && (r.event === "undo" || r.event === "undo_cancel")) {
         // a take-back (or a change of mind) is its own line; the run id on it says which run it is about
         const rn = /(?:^|,)restored=(\d+)/.exec(r.note ?? ""), wn = /(?:^|,)why=([a-z_]+)/.exec(r.note ?? "");
@@ -900,7 +918,8 @@ export function createGuard(deps: Deps) {
       } else if (r.run_id) {
         let it = byRun.get(r.run_id);
         if (!it) { it = { ...base, id: r.run_id, result: "running", undo: "no", undoWhy: "no_changes", blockedKind: null }; byRun.set(r.run_id, it); items.push(it); }
-        if (r.event === "end" && r.note && r.status && r.status !== "ok") it.why = r.note;
+        if (r.event === "end" && noteWhy && r.status && r.status !== "ok") it.why = noteWhy;
+        if (r.event === "end") { it.ranAt = base.ranAt ?? it.ranAt; it.ranEndAt = base.ranEndAt ?? it.ranEndAt; }
         if (r.event === "end") { it.result = r.status ?? "ok"; it.tokens = r.tokens ?? it.tokens; it.billing = r.billing ?? it.billing; it.domain = r.host ?? it.domain; }
         if (r.event === "commit") {
           const u = undoBy.get(r.seq);

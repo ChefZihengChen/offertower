@@ -12,6 +12,12 @@ export const apiSwitchLive = () => API_SWITCH_READY || process.env.OJ_API_SWITCH
 // (through oj.mjs: reading the profile, changing the profile and facts, handing in a resume, adding a job, recording an
 // application's progress) and the hand-over of a job to the extension. Background writing and the email check are not
 // started by this app yet, and the extension's field-by-field filling is not logged. Until all three go through lib/guard
-// the screens say only the first part (guard-text.ts: logIntro, logEmpty, profileLogLine, stoppedRest, logChipsShown).
+// the screens say only the first part (guard-text.ts: logIntro, logEmpty, profileLogLine, stoppedRest, logChipShown).
 // Flip to true in the change that connects the last of them; the longer wording is already written.
 export const BACKGROUND_AI_GUARDED = false;
+
+// The daily email check goes through lib/guard: each run is in the AI record, "Stop all AI" ends it and keeps it from
+// starting, and it runs on a subscription only (a pay-per-use login is refused, reason "api_login"). So the record, the
+// stop button and the red bar name it next to the chat and the extension, and the record has an "Email" filter.
+// Background writing and the extension's field-by-field filling still wait behind BACKGROUND_AI_GUARDED.
+export const MAIL_GUARDED = true;

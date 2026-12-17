@@ -135,7 +135,7 @@ test("the daily email check: which state the area shows, and what each line says
   const r = run({ finishedAt: at(16, 7, 2), changed: [{ card: 1, company: "Lumenfield" }, { card: 2, company: "Quillstone" }] });
   assert.deepEqual(M.lastText(zh, r, now), { text: "上次：今天 7:02，看了 12 封，改了 2 个：", list: true, after: "", pick: 0 });
   assert.equal(M.lastText(en, { ...r, changed: [], updates: 0 }, now).text, "Last: today 7:02, 12 read, no news");
-  assert.equal(M.lastText(zh, { ...r, stopped: true }, now).text, "上次：今天 7:02，你停下了，什么都没改");
+  assert.equal(M.lastText(zh, { ...r, stopped: true }, now).text, "上次：今天 7:02，这次中途停了，什么都没改");
   // the newer fields: how many it changed (does not drop on undo), how many were undone, how many wait to be picked
   assert.deepEqual(M.lastText(zh, { ...r, updated: 3, undone: 1, toPick: 2 }, now), { text: "上次：今天 7:02，看了 12 封，改了 3 个，撤销了 1 个：", list: true, after: "", pick: 2 });
   assert.equal(M.lastText(en, { ...r, changed: [], updated: 2, undone: 2 }, now).text, "Last: today 7:02, 12 read, 2 updated, 2 undone");
@@ -187,7 +187,16 @@ test("the daily email check: which state the area shows, and what each line says
   assert.equal(M.firstDoneText(en, 1, 0), "Done. Read 1 email, no news yet.");
   assert.equal(M.undoRunToast(zh, 2, 1), "已改回 2 个，1 个后来又变过，没动。");
   assert.equal(M.undoRunToast(en, 1, 0), "1 changed back.");
-  assert.equal(M.stoppedToast(en), "Stopped. Nothing was changed.");
+  assert.equal(M.stoppedToast(en), "This email check was skipped; nothing changed. The next one runs as usual.");
+  // AI stopped: where to resume, and that a missed check is not made up
+  assert.equal(M.aiStoppedText(zh, "all", true), "AI 停着，所以没在看邮件。要接着看，点页顶的「恢复 AI」。恢复后不会补看停着时错过的那次，想马上看可以在「设置」里点「现在看一次」。");
+  assert.equal(M.aiStoppedText(zh, "mail", true), "看邮件单独停着，所以没在看邮件。要接着看，点页顶「看邮件已停下」那行的「恢复」。恢复后不会补看停着时错过的那次，想马上看可以在「设置」里点「现在看一次」。");
+  assert.equal(M.aiStoppedText(zh, "all", false), "AI 停着，现在开不了。先点页顶的「恢复 AI」，再回来开启。");
+  assert.equal(M.aiStoppedText(en, "all", true), "AI is stopped, so your email isn't being checked. To go on, press \"Resume AI\" at the top. A check missed while stopped isn't made up; to check right away, use \"Check now\" in Settings.");
+  assert.equal(M.aiStoppedText(en, "mail", false), "The email check is stopped, so this can't be turned on now. First press \"Resume\" on the \"email check is stopped\" line at the top, then come back.");
+  // signed in to pay per use, not the subscription: what to do, in both languages
+  assert.equal(M.failText(zh, "api_login", "Claude Code", "07:00"), "你的 Claude Code 现在是按用量付费的方式登录的，不是订阅，这样连不上 Gmail，所以这次没看。在 Claude Code 里退出，再用订阅账号登录就行。");
+  assert.equal(M.failText(en, "api_login", "Claude Code", "07:00", true), "Your Claude Code is signed in to pay per use, not with your subscription, so it can't reach Gmail and this check didn't run. In Claude Code, sign out and sign in again with your subscription account.");
   assert.equal(M.twiceText(zh), "上次多看了一遍，用了两次额度。");
   // the six reasons each end in what to do, in both languages
   for (const reason of ["signed_out", "no_gmail", "lock", "quota", "timeout", "other", null]) {
@@ -228,6 +237,26 @@ test("the email area: stop, undo and turn off are there; polling only while a ch
   // a first try that failed is not blamed on a tool picked after it
   assert.match(src, /const switched = failedTool \? !!tool && tool !== failedTool : !!tool;/);
   assert.match(src, /failText\(t, failed\.reason, failedTool \? toolName\(s\.tools, failedTool\) : t\("AI 工具", "AI tool"\)/);
+  // the AI guard: stopped is said on the line (live from the guard), a refusal is not a silent press; the running check's button
+  // reads the same as "Skip this run" in "What AI is doing", and either side tells the other at once
+  assert.match(src, /g\.stopped \? "all" : g\.stoppedItems\?\.some\(\(i\) => i\.kind === "mail" && i\.card === null\) \? "mail" : null/);
+  assert.match(src, /data-mail-ai-stopped=\{stoppedNow\}>\{aiStoppedText\(t, stoppedNow, true\)\}/);
+  assert.match(src, /data-mail-ai-stopped=\{stoppedNow\}>\{aiStoppedText\(t, stoppedNow, false\)\}/);
+  assert.equal((src.match(/if \(code === "ai_stopped"\) \{ await stoppedRefused\(\); return; \}/g) ?? []).length, 2, "enable and check now");
+  assert.match(src, /t\("跳过这次", "Skip this run"\)\}<\/button>/);
+  assert.match(src, /void refreshGuard\(\);/);
+  assert.match(src, /if \(mailInList === false && \(was\.current\.running \|\| was\.current\.enabling\)\) void reload\(\);/);
+  const running = fs.readFileSync(path.join(import.meta.dirname, "../src/components/AiRunning.tsx"), "utf8");
+  assert.match(running, /t\("跳过这次", "Skip this run"\)/);
+  assert.match(running, /window\.dispatchEvent\(new Event\(MAIL_CHANGED\)\)/);
+  // a second reading of the same email says what it read before and now
+  assert.match(props, /p\.why === "reread_stage" && p\.why_stage/);
+  assert.match(props, /这封信上次读成「\$\{stageName\(t, p\.why_stage\)\}」，这次读成「\$\{toZh\}」。/);
+  assert.match(props, /这封信上次对上的是另一个岗位，这次对上的不一样。/);
+  // the AI record: a line written down afterwards shows when it really ran
+  const logPage = fs.readFileSync(path.join(import.meta.dirname, "../src/app/ai-log/page.tsx"), "utf8");
+  assert.match(logPage, /const time = clock\(locale, ran \?\? i\.at, tz\);/);
+  assert.match(logPage, /filter\(\(c\) => logChipShown\(c\.id\)\)/);
   // the pop-up that came up as the page opened gives the focus to the page's title when closed
   assert.match(dlg, /querySelector<HTMLElement>\("main h1"\)/);
 });

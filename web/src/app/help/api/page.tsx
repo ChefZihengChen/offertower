@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { apiSwitchLive, BACKGROUND_AI_GUARDED } from "@/components/guard-flags";
+import { apiSwitchLive, MAIL_GUARDED } from "@/components/guard-flags";
 import { box, link, page } from "@/components/ui";
 import { apiDoc } from "@/lib/guard";
 import { getT } from "@/lib/locale";
@@ -14,7 +14,7 @@ export default async function ApiHelp() {
   const { locale, t } = await getT();
   const doc = apiDoc(locale === "en" ? "en" : "zh");
   const live = apiSwitchLive();
-  const mailLive = BACKGROUND_AI_GUARDED;              // the daily email check goes through the guard (guard-flags.ts)
+  const mailLive = MAIL_GUARDED;                       // the daily email check goes through the guard (guard-flags.ts)
   if (!doc) return (
     <div className={page.read}>
       <h1 className="text-xl font-semibold">{t("用 API 付费之前", "Before paying by API")}</h1>
@@ -32,8 +32,11 @@ export default async function ApiHelp() {
         <div className={`mt-3 max-w-2xl ${box.attention}`} data-api-not-yet>
           {!live && <>
             <p className="font-semibold">{t("现在还不能用 API，开关还没放开，先不用照下面做。", "API billing can't be used yet: the switch is not open, so don't follow the steps below for now.")}</p>
-            <p className="mt-1">{t("这个网页现在还不会自己启动 AI，所以「我的档案」里没有这个开关，你的 AI 工具照旧走订阅。下面是开关放开以后要看的说明，命令先不要运行。",
-              "This app does not start an AI by itself yet, so there is no switch in Profile, and your AI tool keeps using your plan. Below is the guide for when the switch opens; don't run its commands now.")}</p>
+            <p className="mt-1">{mailLive
+              ? t("这个网页现在自己启动的 AI 只有「每天自动看邮件」，它只走订阅、不走 API，所以「我的档案」里没有这个开关，你的 AI 工具照旧走订阅。下面是开关放开以后要看的说明，命令先不要运行。",
+                "The only AI this app starts by itself today is the daily email check, and it runs on your plan only, never the API. So there is no switch in Profile, and your AI tool keeps using your plan. Below is the guide for when the switch opens; don't run its commands now.")
+              : t("这个网页现在还不会自己启动 AI，所以「我的档案」里没有这个开关，你的 AI 工具照旧走订阅。下面是开关放开以后要看的说明，命令先不要运行。",
+                "This app does not start an AI by itself yet, so there is no switch in Profile, and your AI tool keeps using your plan. Below is the guide for when the switch opens; don't run its commands now.")}</p>
           </>}
           {!mailLive && <p className={live ? "" : "mt-1"}>{t("说明里提到的「每天看邮件」也还没上线，那是以后的事。", "The daily email check the guide mentions is not here yet either; that part is for later.")}</p>}
         </div>

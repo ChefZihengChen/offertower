@@ -230,7 +230,10 @@ test("the guard through a real server", { timeout: 400_000 }, async (t) => {
   assert.equal((await web("/api/guard/stop", { method: "POST", body: JSON.stringify({ card: ca }) })).status, 200);
   r = oj(["track", "submit", write("t1.json", [sug(ca), sug(cb)])], env);
   assert.equal(r.code, 0, r.text);
-  assert.equal(r.out.proposed, 1, "the other job's entry went through");
+  // a single job's email change takes effect by itself (DEC-012): "went through" is one change made, and that job really moved
+  assert.equal(r.out.proposed, 0, "the other job's entry did not wait for a confirmation: it took effect (checked on the job below)");
+  const ov = await (await web("/api/track")).json();
+  assert.deepEqual([ov.items.find((i) => i.id === cb)?.stage, ov.items.find((i) => i.id === ca)?.stage], ["interview", "applied"], "the other job moved, the stopped job did not");
   assert.deepEqual(r.out.refused, [{ card: ca, code: "card_stopped" }]);
   r = oj(["track", "submit", write("t2.json", [sug(ca)])], env);
   assert.equal(r.code, 2, r.text);

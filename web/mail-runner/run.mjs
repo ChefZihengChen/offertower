@@ -217,7 +217,18 @@ const CONFIG = readJson(at("config.json")) ?? {};
 function stopState() {
   if (!SF) return { stopped: true, epoch: 0, items: [] };
   const parts = [SF.readStop(DIR)];
-  if (typeof CONFIG.dataDir === "string" && CONFIG.dataDir) parts.push(SF.readStop(CONFIG.dataDir));
+  if (typeof CONFIG.dataDir === "string" && CONFIG.dataDir) {
+    // The web app's data folder may be one this job is not allowed to read (a project folder on the Desktop: macOS refuses a launchd job with
+    // EPERM / EACCES). Then only this folder's own copy counts (the web app and `node oj.mjs stop` write it too). A copy that can be read but not
+    // understood, or any other failure, is still a stop.
+    let text = null, denied = false, missing = false;
+    try { text = fs.readFileSync(path.join(CONFIG.dataDir, SF.STOP_FILE), "utf8"); } catch (e) {
+      if (e && e.code === "ENOENT") missing = true;
+      else if (e && (e.code === "EPERM" || e.code === "EACCES")) denied = true;
+    }
+    if (text !== null) parts.push(SF.parseStop(text));
+    else if (!missing && !denied) parts.push({ stopped: true, epoch: 0, items: [] });
+  }
   const items = new Map();
   for (const p of parts) for (const i of p.items ?? []) {
     const k = `${i.kind}|${i.card}`, o = items.get(k);

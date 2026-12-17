@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
@@ -498,4 +498,95 @@ test("the login must be the subscription: Claude with an API login (first line) 
   await w3.mail.enable({ tool: "codex" });
   await w3.idle();
   assert.equal((await w3.mail.state()).enabled, true);
+});
+
+test("round 11: a data folder the job may not read (launchd on the Desktop: EPERM) is left out; this folder's own copy still stops it; a copy that is read but broken still stops", async () => {
+  const { w } = await enabled();
+  const cfgFile = w.P.file("config.json");
+  const cfg = JSON.parse(fs.readFileSync(cfgFile, "utf8"));
+  const locked = tmp("locked");
+  fs.writeFileSync(path.join(locked, "ai-stop.json"), JSON.stringify({ v: 1, stopped: false, epoch: 0, at: "", by: "web", items: [] }));
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...cfg, dataDir: locked }));
+  fs.chmodSync(locked, 0o000);
+  try {
+    w.claude.set({ mode: "ok", answer: answerFor(), tokens: 4 });
+    w.claude.reset();
+    assert.equal(await w.schedule().done, 0);
+    assert.equal(w.claude.ran(), true, "not read, not a stop: the check runs");
+    assert.deepEqual([w.status().ok, w.status().stopped], [true, false]);
+    // the folder's own copy says stop: it stops all the same
+    writeStop(w.P.dir, true);
+    w.claude.reset();
+    assert.equal(await w.schedule().done, 0);
+    assert.equal(w.claude.ran(), false);
+    assert.equal(w.status().stopped, true);
+    // its own copy cannot be read: a stop
+    fs.writeFileSync(w.P.file("ai-stop.json"), "{ nope");
+    assert.equal(await w.schedule().done, 0);
+    assert.equal(w.claude.ran(), false);
+  } finally { fs.chmodSync(locked, 0o700); }
+  // readable but not understood: a stop
+  fs.rmSync(w.P.file("ai-stop.json"), { force: true });
+  fs.writeFileSync(path.join(locked, "ai-stop.json"), "garbage");
+  assert.equal(await w.schedule().done, 0);
+  assert.equal(w.claude.ran(), false);
+  assert.equal(w.status().stopped, true);
+});
+
+test("round 11: an email change the chat AI handed in (`track submit`) taken back in the AI log stays on record as taken back: the daily check does not change the job again; the rest of the submit is taken back as usual; the change of mind works", async () => {
+  const { c, w } = await enabled();
+  const b = await G.begin({ actor: "chat_ai", action: "track_submit" });
+  assert.ok(b.ok);
+  const items = [upd(c.j1), { card: c.j2, to_stage: "assessment", source: "ai_chat", summary: "The user said so.", email_subject: null, email_date: null, due_on: null }];
+  const done = await G.commit(b.runId, b.epoch, async () => (await K.submit(U, items, { today: "2026-12-16", tz: "UTC" }, { runId: null })).ok, {
+    watch: [{ table: "cards", where: "user_id = $1 and id = any($2::bigint[])", params: [U, [c.j1, c.j2]] }, { table: "card_updates", where: "user_id = $1", params: [U] }],
+    user: U, label: "track" });
+  assert.ok(done.ok && done.value);
+  await G.end(b.runId);
+  assert.deepEqual([await stage(c.j1), await stage(c.j2)], ["interview", "assessment"]);
+  const rec = await db.one("select id::int from ai_undo where log_seq = $1", [done.seq]);
+  const u = await G.undoOne(rec.id);
+  assert.equal(u.ok, true, JSON.stringify(u));
+  assert.deepEqual([await stage(c.j1), await stage(c.j2)], ["applied", "applied"], "both jobs are back");
+  const rows = await db.q("select source, undone_at is not null as undone from card_updates where card_id = any($1::bigint[]) and from_stage is not null order by id", [[c.j1, c.j2]]);
+  assert.deepEqual(rows.map((r) => [r.source, r.undone]), [["ai_email", true]], "the email's record stays, struck out; the chat's own row goes as before");
+  // the next day the daily check reads the same email: nothing changes
+  w.claude.set({ mode: "ok", answer: answerFor(upd(c.j1)) });
+  assert.equal(await w.schedule().done, 0);
+  await w.mail.importInbox(U);
+  assert.equal(await stage(c.j1), "applied", "an email taken back is never applied again");
+  // a change of mind (twelve seconds)
+  const back = await G.undoCancel(done.seq ? (await db.one("select l.run_id from ai_log l where l.seq = $1", [done.seq])).run_id : "");
+  assert.ok(back.records >= 1, JSON.stringify(back));
+  assert.deepEqual([await stage(c.j1), await stage(c.j2)], ["interview", "assessment"]);
+  assert.equal((await db.one("select undone_at from card_updates where card_id = $1 and source = 'ai_email' and status = 'confirmed'", [c.j1])).undone_at, null);
+});
+
+test("round 11: a check reported afterwards shows when it really ran (`ranAt`, `ranEndAt`); the row's own time stays the time it was written; other rows say null", async () => {
+  const { w } = await enabled();
+  const from = await lastSeq();
+  w.claude.set({ mode: "ok", answer: answerFor(), tokens: 6 });
+  assert.equal(await w.schedule().done, 0);
+  const man = fs.readFileSync(w.P.file("runs.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const begin = man.filter((m) => m.e === "begin").at(-1), end = man.filter((m) => m.e === "end").at(-1);
+  await sleep(1200);
+  await w.mail.open({});
+  const item = (await G.listRuns({ who: "mail" })).items.find((i) => i.ranAt === new Date(begin.at).toISOString());
+  assert.ok(item, "the run is listed with the time it began");
+  assert.equal(item.ranEndAt, new Date(end.at).toISOString());
+  assert.ok(Date.parse(item.at) >= end.at + 1000, "`at` is when it was written");
+  assert.ok(!String(item.why ?? "").includes("ran="), "the time is not shown as a reason");
+  const rows = (await logRows(from)).filter((r) => r.event === "end" && r.actor === "mail");
+  assert.ok(rows.some((r) => new RegExp(`ran=${begin.at}-${end.at}`).test(r.note)), "it is in the row's note as code");
+  assert.ok((await G.listRuns({})).items.filter((i) => i.who !== "mail").every((i) => i.ranAt === null && i.ranEndAt === null));
+});
+
+test("round 11: `node oj.mjs stop` with the web app closed writes the copy in the mail folder (and the skip marker is read from both)", async () => {
+  const { w } = await enabled();
+  const data = tmp("ojdata");
+  const r = spawnSync(process.execPath, [path.join(ROOT, "oj.mjs"), "stop", "--json"], { env: { ...process.env, OJ_DATA_DIR: data, OJ_MAIL_DIR: w.P.dir }, encoding: "utf8", timeout: 60000 });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(readStop(data).stopped, true);
+  assert.equal(readStop(w.P.dir).stopped, true, "the mail folder's copy was written by the command itself");
+  writeStop(w.P.dir, false);
 });

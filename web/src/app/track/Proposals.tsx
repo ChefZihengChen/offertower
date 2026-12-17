@@ -116,6 +116,14 @@ export function Proposals({ locale, proposals, today, stageAt, tz }: { locale: L
             <li key={p.id} data-proposal={p.id} className="rounded-md border border-amber-200 bg-white p-3 text-slate-800">
               <p className="break-words">{question}</p>
               {p.card && (p.user_changed || p.regress) && <p className="mt-0.5 break-words text-slate-600">{p.card.title}</p>}
+              {/* a second reading of an email already on record that came out different: say so, short */}
+              {p.why === "reread_stage" && p.why_stage && (
+                <p className="mt-0.5 break-words text-slate-600" data-proposal-why="reread_stage">{t(`这封信上次读成「${stageName(t, p.why_stage)}」，这次读成「${toZh}」。`,
+                  `This email read as ${stageName(t, p.why_stage)} last time, and as ${to} this time.`)}</p>
+              )}
+              {p.why === "reread_job" && (
+                <p className="mt-0.5 break-words text-slate-600" data-proposal-why="reread_job">{t("这封信上次对上的是另一个岗位，这次对上的不一样。", "This email matched another job last time, and a different one this time.")}</p>
+              )}
               <p className="mt-1 break-words text-slate-600">
                 {p.source === "ai_chat" ? t("你在对话里告诉 AI 的", "What you told your AI") + (p.summary ? ` · “${p.summary}”` : "") : evidenceText(t, p, today)}
               </p>
