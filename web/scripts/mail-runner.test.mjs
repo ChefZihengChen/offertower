@@ -1023,7 +1023,7 @@ test("round 8: with fingerprints on both sides the fingerprint alone says 'same 
   assert.deepEqual(first.reported[0].e, ka);
   assert.ok(!JSON.stringify(first.reported).includes("msg-letter"), "only the fingerprint is kept");
   // the same fingerprint: the same letter, whatever subject, day, step or job (as long as the jobs overlap)
-  assert.equal(C.filterReported([one({ email_subject: "Totally other words", email_date: dash(-5), to_stage: "offer" })], first.reported, now).fresh.length, 0);
+  assert.equal(C.filterReported([one({ email_subject: "Totally other words", email_date: dash(-2), to_stage: "offer" })], first.reported, now).fresh.length, 0);
   assert.equal(C.filterReported([upd(0, { card: undefined, candidates: [1, 2], email_key: ka, email_subject: "x y z" })], first.reported, now).fresh.length, 0, "now named by a candidate list");
   // another fingerprint is another letter, even with the same subject, day and step
   assert.equal(C.filterReported([one({ email_key: kb })], first.reported, now).fresh.length, 1);
@@ -1039,6 +1039,38 @@ test("round 8: with fingerprints on both sides the fingerprint alone says 'same 
   // old records (no fingerprint) and a keyed update: the earlier judgement
   const old = [{ k: C.reportKey(one()), d: one().email_date, c: [1], at: now }];
   assert.equal(C.filterReported([one()], old, now).fresh.length, 0);
+});
+
+test("round 9: with equal fingerprints the days decide; a different step a day later, or other jobs from an earlier check, is passed on marked ask", () => {
+  const now = Date.parse("2026-12-16T12:00:00Z");
+  const ka = KEY("msg-letter-aaaa1");
+  const u1 = (o = {}) => upd(1, { email_key: ka, email_subject: "Interview", email_date: dash(-3), ...o });
+  const rec = C.filterReported([u1()], [], now).reported;
+  const fresh = (list, r = rec) => C.filterReported(list, r, now).fresh;
+  assert.equal(fresh([u1({ email_date: dash(-1) })]).length, 1, "two days apart: another email");
+  assert.equal(fresh([u1({ email_date: dash(-1), to_stage: "rejected" })]).length, 1);
+  assert.equal(fresh([u1({ to_stage: "rejected" })]).length, 0, "the same day: read again, whatever the step");
+  assert.equal(fresh([u1({ email_date: dash(-4), to_stage: "rejected" })]).length, 0, "a day earlier");
+  // a day later
+  assert.equal(fresh([u1({ email_date: dash(-2) })]).length, 0, "same step, no new date: the same email");
+  const r2 = C.filterReported([u1({ due_on: dash(4) })], [], now).reported;
+  assert.equal(fresh([u1({ email_date: dash(-2), due_on: dash(4) })], r2).length, 0);
+  assert.equal(fresh([u1({ email_date: dash(-2), due_on: dash(6) })], r2).length, 1, "the date moved: passed on (the web app updates it)");
+  assert.equal(fresh([u1({ email_date: dash(-2), due_on: dash(6) })]).length, 1, "a date the record lacks");
+  const other = fresh([u1({ email_date: dash(-2), to_stage: "rejected" })]);
+  assert.deepEqual([other.length, other[0].ask], [1, true], "another step a day later: ask");
+  // other jobs, an earlier check: ask; in one check: each stands, not marked
+  const jobsLater = fresh([u1({ card: 2 })]);
+  assert.deepEqual([jobsLater.length, jobsLater[0].ask], [1, true]);
+  const batch = C.filterReported([u1(), u1({ card: 2, to_stage: "rejected" })], [], now).fresh;
+  assert.deepEqual([batch.length, batch.some((x) => x.ask)], [2, false]);
+  // the question is not passed on again: the next read finds the record it made
+  const after = C.filterReported([u1({ card: 2 })], rec, now);
+  assert.equal(C.filterReported([u1({ card: 2 })], after.reported, now).fresh.length, 0);
+  // the notice counts an ask as a question
+  const jobs = [job(1, "Quillstone"), job(2, "Harborpoint")];
+  assert.equal(C.noticeText([{ ...upd(1), ask: true }], jobs, "zh").body, "1 封邮件要你选一下");
+  assert.equal(C.noticeText([upd(2), { ...upd(1), ask: true }], jobs, "en").body, "News from Harborpoint: interview, and 1 email needs you to pick");
 });
 
 test("round 8: the id never reaches the inbox file, status.json or the log; the inbox carries the fingerprint", () => {

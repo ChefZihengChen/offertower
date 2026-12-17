@@ -297,7 +297,7 @@ test("round 8: the same email read again (same fingerprint, jobs in common): no 
   // a question still waiting
   let c = await pair();
   await sub([cand([c.a, c.b], { email_id: ID1 })], "r1");
-  for (const re of [mail(c.a, { email_id: ID1, email_subject: "Another subject entirely", email_date: day(0) }), mail(c.b, { email_id: ID1, to_stage: "offer" }), cand([c.a, c.b], { email_id: ID1, to_stage: "rejected" })])
+  for (const re of [mail(c.a, { email_id: ID1, email_subject: "Another subject entirely", email_date: day(-1) }), mail(c.b, { email_id: ID1, to_stage: "offer" }), cand([c.a, c.b], { email_id: ID1, to_stage: "rejected" })])
     assert.equal(await sub([re], "r2"), "0/0/duplicate");
   assert.deepEqual([await stageOf(c.a), await stageOf(c.b), await waiting()], ["applied", "applied", 1]);
   assert.equal((await K.proposals(U, "UTC"))[0].due_on, null);
@@ -305,14 +305,14 @@ test("round 8: the same email read again (same fingerprint, jobs in common): no 
   assert.equal((await K.proposals(U, "UTC"))[0].due_on, null, "another step: the date is not taken");
   await sub([mail(c.a, { email_id: ID1, due_on: day(5) })], "r3");
   assert.equal((await K.proposals(U, "UTC"))[0].due_on, day(5), "the same step, no date on record: added");
-  await sub([mail(c.a, { email_id: ID1, due_on: day(9) })], "r4");
+  await sub([mail(c.a, { email_id: ID1, due_on: day(9), email_date: day(-2) })], "r4");
   assert.equal((await K.proposals(U, "UTC"))[0].due_on, day(5), "a date on record: kept (the same letter has no new date)");
   // a change that took effect
   c = await pair();
   await sub([mail(c.a, { email_id: ID1 })], "r1");
   assert.equal(await stageOf(c.a), "interview");
-  for (const re of [mail(c.a, { email_id: ID1, to_stage: "rejected", email_subject: "Different", email_date: day(0) }), cand([c.a, c.b], { email_id: ID1 }), mail(c.b, { email_id: ID1, email_subject: "x" })])
-    assert.equal(await sub([re], "r2"), re.card === c.b ? "1/0/" : "0/0/duplicate", "a job in common = same letter; none = another job's own news");
+  for (const re of [mail(c.a, { email_id: ID1, to_stage: "rejected", email_subject: "Different" }), cand([c.a, c.b], { email_id: ID1 }), mail(c.b, { email_id: ID1, email_subject: "x" })])
+    assert.equal(await sub([re], "r2"), re.card === c.b ? "0/1/" : "0/0/duplicate", "a job in common = same letter; none, from an earlier check = a question");
   assert.equal(await stageOf(c.a), "interview");
   assert.equal(await sub([mail(c.a, { email_id: ID1, due_on: day(4) })], "r3"), "1/0/", "the same step, no date on record, the job still there: the date is set");
   assert.equal(await dueOf(c.a), day(4));
@@ -330,7 +330,7 @@ test("round 8: taken back or turned down stays so for that email; another email 
   let c = await pair();
   await sub([cand([c.a, c.b], { email_id: ID1 })], "r1");
   await K.dismissUpdate(U, (await K.proposals(U, "UTC"))[0].id);
-  for (const re of [mail(c.a, { email_id: ID1, to_stage: "offer", email_subject: "zzz" }), cand([c.a, c.b], { email_id: ID1, due_on: day(3) })])
+  for (const re of [mail(c.a, { email_id: ID1, to_stage: "offer", email_subject: "zzz", email_date: day(-2) }), cand([c.a, c.b], { email_id: ID1, due_on: day(3) })])
     assert.equal(await sub([re], "r2"), "0/0/duplicate");
   assert.deepEqual([await stageOf(c.a), await waiting()], ["applied", 0]);
   assert.equal(await sub([mail(c.a, { email_id: ID2 })], "r3"), "1/0/", "the same subject and day, another email: it counts");
@@ -338,7 +338,7 @@ test("round 8: taken back or turned down stays so for that email; another email 
   c = await pair();
   await sub([mail(c.a, { email_id: ID1 })], "r1");
   await K.undoUpdate(U, (await K.history(U, c.a)).at(-1).id);
-  assert.equal(await sub([mail(c.a, { email_id: ID1, to_stage: "offer", email_subject: "other", email_date: day(-4) })], "r2"), "0/0/duplicate");
+  assert.equal(await sub([mail(c.a, { email_id: ID1, to_stage: "offer", email_subject: "other", email_date: day(-2) })], "r2"), "0/0/duplicate");
   assert.equal(await sub([mail(c.a, { email_id: ID2 })], "r3"), "1/0/", "another email about the job that was taken back: as usual");
   assert.equal(await stageOf(c.a), "interview");
   // taken back after a pick: the question is back, and the same email read again is not a second question
@@ -402,6 +402,111 @@ test("round 8: a bad id is taken without one; one id on different subjects is a 
   const r2 = await K.submit(U, [mail(c.b, { email_key: "1".repeat(32), email_subject: "from the runner", to_stage: "offer" })], clock, { runId: "r3", keys: true });
   assert.equal(r2.auto, 1);
   assert.equal((await keysOf()).at(-1), "1".repeat(32));
+});
+
+// ------------------------------------------------------------------------------------------------ round 9: the AI took a thread's id for the email's
+
+const mI = (card, o = {}) => mail(card, { email_id: ID1, email_subject: "Interview", ...o });
+
+test("round 9: same fingerprint, two days or more apart: another email (a thread id reused: the later reject / moved date is not swallowed)", async () => {
+  let c = await pair();
+  assert.equal(await sub([mI(c.a, { email_date: day(-3) })], "r1"), "1/0/");
+  assert.equal(await sub([mI(c.a, { to_stage: "rejected", email_subject: "Re: Interview", email_date: day(-1) })], "r2"), "1/0/", "the reject reply two days later counts");
+  assert.equal(await stageOf(c.a), "rejected");
+  c = await pair();
+  await sub([mI(c.a, { email_date: day(-3), due_on: day(3) })], "r1");
+  assert.equal(await sub([mI(c.a, { email_subject: "Re: Interview", email_date: day(-1), due_on: day(6) })], "r2"), "1/0/", "the moved date counts");
+  assert.equal(await dueOf(c.a), day(6));
+  c = await pair();
+  await sub([mI(c.a, { to_stage: "assessment", email_date: day(-5) })], "r1");
+  assert.equal(await sub([mI(c.a, { email_date: day(-1) })], "r2"), "1/0/");
+  assert.equal(await stageOf(c.a), "interview");
+});
+
+test("round 9: same fingerprint, the same day or this reading a day earlier: the same email read again (whatever the step)", async () => {
+  const c = await pair();
+  await sub([mI(c.a, { email_date: day(-1) })], "r1");
+  assert.equal(await sub([mI(c.a, { to_stage: "rejected", email_date: day(-1) })], "r2"), "0/0/duplicate");
+  assert.equal(await sub([mI(c.a, { to_stage: "rejected", email_date: day(-2) })], "r2"), "0/0/duplicate");
+  assert.equal(await stageOf(c.a), "interview");
+});
+
+test("round 9: a day later, the same step: the same email; a different date on record is updated while the job is still in that step", async () => {
+  let c = await pair();
+  await sub([mI(c.a, { email_date: day(-2), due_on: day(3) })], "r1");
+  assert.equal(await sub([mI(c.a, { email_date: day(-1), due_on: day(3) })], "r2"), "0/0/duplicate");
+  assert.equal(await sub([mI(c.a, { email_date: day(-1), due_on: day(6) })], "r3"), "1/0/");
+  assert.equal(await dueOf(c.a), day(6));
+  assert.equal(await sub([mI(c.a, { email_date: day(-1), due_on: day(6) })], "r4"), "0/0/duplicate");
+  assert.equal(await sub([mI(c.a, { email_date: day(-1), due_on: day(8) })], "r5"), "0/0/duplicate", "the same day now: no new date");
+  // the job moved on: the date is not touched
+  c = await pair();
+  await sub([mI(c.a, { email_date: day(-2), due_on: day(3) })], "r1");
+  await K.setStage(U, c.a, "offer");
+  assert.equal(await sub([mI(c.a, { email_date: day(-1), due_on: day(6) })], "r2"), "0/0/duplicate");
+  assert.equal(await dueOf(c.a), null);
+  // a question still waiting takes the new date
+  c = await pair();
+  await sub([cand([c.a, c.b], { email_id: ID1, email_date: day(-2), due_on: day(3) })], "r1");
+  assert.equal(await sub([cand([c.a, c.b], { email_id: ID1, email_date: day(-1), due_on: day(6) })], "r2"), "0/0/duplicate");
+  assert.equal((await K.proposals(U, "UTC"))[0].due_on, day(6));
+  assert.equal(await waiting(), 1);
+});
+
+test("round 9: a day later, another step: a record that took effect is not swallowed and not changed by itself: one question, once", async () => {
+  const c = await pair();
+  await sub([mI(c.a, { email_date: day(-2) })], "r1");
+  assert.equal(await sub([mI(c.a, { to_stage: "rejected", email_date: day(-1) })], "r2"), "0/1/");
+  assert.deepEqual([await stageOf(c.a), await waiting()], ["interview", 1]);
+  const q = (await K.proposals(U, "UTC"))[0];
+  assert.deepEqual([q.card?.id, q.candidates.length, q.to_stage], [c.a, 0, "rejected"], "one job: the usual question about one job");
+  for (const run of ["r3", "r4"]) assert.equal(await sub([mI(c.a, { to_stage: "rejected", email_date: day(-1) })], run), "0/0/duplicate", "read again: no second question");
+  assert.equal((await K.confirmUpdate(U, q.id)).ok, true);
+  assert.equal(await stageOf(c.a), "rejected");
+  assert.equal(await sub([mI(c.a, { to_stage: "rejected", email_date: day(-1) })], "r5"), "0/0/duplicate");
+  // turned down: also once
+  const d = await pair();
+  await sub([mI(d.a, { email_date: day(-2) })], "r1");
+  await sub([mI(d.a, { to_stage: "rejected", email_date: day(-1) })], "r2");
+  await K.dismissUpdate(U, (await K.proposals(U, "UTC"))[0].id);
+  assert.equal(await sub([mI(d.a, { to_stage: "rejected", email_date: day(-1) })], "r3"), "0/0/duplicate");
+  assert.deepEqual([await stageOf(d.a), await waiting()], ["interview", 0]);
+});
+
+test("round 9: a day later after a record that was turned down or taken back: the same step does nothing, another step asks", async () => {
+  let c = await pair();
+  await sub([mI(c.a, { email_date: day(-2) })], "r1");
+  await K.undoUpdate(U, (await K.history(U, c.a)).at(-1).id);
+  assert.equal(await sub([mI(c.a, { email_date: day(-1), due_on: day(5) })], "r2"), "0/0/duplicate", "same step: nothing");
+  assert.equal(await sub([mI(c.a, { to_stage: "rejected", email_date: day(-1) })], "r3"), "0/1/", "another step: a question");
+  assert.deepEqual([await stageOf(c.a), await waiting()], ["applied", 1]);
+  assert.equal(await sub([mI(c.a, { to_stage: "rejected", email_date: day(-1) })], "r4"), "0/0/duplicate");
+  c = await pair();
+  await sub([cand([c.a, c.b], { email_id: ID1, email_date: day(-2) })], "r1");
+  await K.dismissUpdate(U, (await K.proposals(U, "UTC"))[0].id);
+  assert.equal(await sub([cand([c.a, c.b], { email_id: ID1, email_date: day(-1) })], "r2"), "0/0/duplicate", "turned down, same step");
+  assert.equal(await sub([mI(c.a, { to_stage: "rejected", email_date: day(-1) })], "r3"), "0/1/", "turned down, another step");
+});
+
+test("round 9: the same fingerprint on other jobs than the record's, from an earlier check: a question; in one check: each job stands; read again: all repeats", async () => {
+  let c = await pair();
+  await sub([mI(c.a)], "r1");
+  assert.equal(await sub([mI(c.b)], "r2"), "0/1/", "another job, an earlier check: not changed by itself");
+  assert.deepEqual([await stageOf(c.b), await waiting()], ["applied", 1]);
+  assert.equal((await K.proposals(U, "UTC"))[0].card.id, c.b);
+  assert.equal(await sub([mI(c.b)], "r3"), "0/0/duplicate", "once");
+  // one email, news for several jobs, in one check
+  c = await pair();
+  assert.equal(await sub([mI(c.a), mI(c.b, { to_stage: "rejected" })], "r1"), "2/0/");
+  assert.equal(await sub([mI(c.a), mI(c.b, { to_stage: "rejected" })], "r2"), "0/0/duplicate,duplicate", "read again the next day: both are repeats");
+  assert.deepEqual([await stageOf(c.a), await stageOf(c.b), await waiting()], ["interview", "rejected", 0]);
+  // in one check, by the daily check's own fingerprints too
+  c = await pair();
+  const K1 = "d".repeat(32);
+  const keyed = (card, o = {}) => ({ ...mail(card, o), email_key: K1 });
+  assert.equal((await K.submit(U, [keyed(c.a), keyed(c.b, { to_stage: "rejected" })], clock, { runId: "r1", keys: true })).auto, 2);
+  const again = await K.submit(U, [keyed(c.a), keyed(c.b, { to_stage: "rejected" })], clock, { runId: "r2", keys: true });
+  assert.deepEqual([again.auto, again.proposed, again.skipped.length], [0, 0, 2]);
 });
 
 test("round 8: the database upgrade adds email_key once and keeps old rows (null); running the file again is harmless", async () => {

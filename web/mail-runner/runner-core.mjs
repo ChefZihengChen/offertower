@@ -338,6 +338,7 @@ const jobsOf = (u) => [...(u.card !== undefined && u.card !== null ? [u.card] : 
 export function filterReported(updates, reported, now, { openedAt = 0, jobs = [] } = {}) {
   const old = Array.isArray(reported) ? reported.filter((r) => r && typeof r.k === "string" && typeof r.at === "number" && now - r.at < REPORTED_DAYS * DAY) : [];
   const fresh = [];
+  const current = new Set();   // the records made by this very call (one email for several jobs in one check is normal)
   const stageOf = new Map(jobs.map((j) => [j.card, j.stage]));
   for (const u of updates) {
     const k = reportKey(u);
@@ -351,12 +352,26 @@ export function filterReported(updates, reported, now, { openedAt = 0, jobs = []
     const share = (r) => Array.isArray(r.c) && r.c.some((x) => mine.includes(x));
     // Both have the email's fingerprint: the same letter is the same fingerprint (subject and day are not looked at), and it has no new date;
     // only a date the record lacks, on the same step, is added. One side without a fingerprint: the subject / day / step judgement.
-    const same = (r) => (u.email_key && r.e)
-      ? r.e === u.email_key && share(r) && !(r.k === k && !r.due && u.due_on)
-      : r.k === k && typeof r.d === "string" && Math.abs(dayNo(r.d) - n) <= 1 && share(r) && !newDate(r);
+    // With both fingerprints equal the days decide (the AI may have taken a thread's id for the email's): two days or more apart = another
+    // email; the same day or a day earlier = the same email; a day later = the same email only when the step is the same and the date is not
+    // new. A different step a day later, or the same fingerprint on other jobs than the record's (from an earlier check), is passed on marked
+    // `ask`: the web app asks the user.
+    const keyedPair = (r) => !!u.email_key && !!r.e && r.e === u.email_key;
+    const dDiff = (r) => (typeof r.d === "string" ? n - dayNo(r.d) : 0);
+    const same = (r) => {
+      if (!(u.email_key && r.e)) return r.k === k && typeof r.d === "string" && Math.abs(dayNo(r.d) - n) <= 1 && share(r) && !newDate(r);
+      if (!keyedPair(r) || !share(r)) return false;
+      const dd = dDiff(r);
+      if (Math.abs(dd) > 1) return false;
+      if (dd === 1) return r.k === k && !(u.due_on && r.due !== u.due_on);
+      return !(r.k === k && !r.due && u.due_on);
+    };
     if (old.some(same)) continue;
-    fresh.push(u);
-    old.push({ k, d: u.email_date, due: u.due_on ?? null, c: mine, ...(u.email_key ? { e: u.email_key } : {}), at: now });
+    const ask = old.some((r) => keyedPair(r) && !current.has(r) && Math.abs(dDiff(r)) <= 1 && (!share(r) || (dDiff(r) === 1 && r.k !== k)));
+    fresh.push(ask ? { ...u, ask: true } : u);
+    const rec = { k, d: u.email_date, due: u.due_on ?? null, c: mine, ...(u.email_key ? { e: u.email_key } : {}), at: now };
+    current.add(rec);
+    old.push(rec);
   }
   return { fresh, repeated: updates.length - fresh.length, reported: old.slice(-REPORTED_MAX) };
 }
@@ -604,7 +619,7 @@ export function noticeText(updates, jobs, lang) {
     const order = ["applied", "assessment", "interview", "offer"];
     return order.includes(to) && order.includes(from) && order.indexOf(to) < order.indexOf(from);
   };
-  for (const u of updates) { if (u.card !== undefined && u.card !== null && !back(u)) keys.set(u.card, u); else pick++; }
+  for (const u of updates) { if (u.card !== undefined && u.card !== null && !back(u) && !u.ask) keys.set(u.card, u); else pick++; }
   const en = lang === "en";
   const words = STAGE_WORD[en ? "en" : "zh"];
   const title = "Open JobHunt";

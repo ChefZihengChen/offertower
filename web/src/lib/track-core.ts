@@ -609,41 +609,64 @@ export function trackWith({ q, one }: Db) {
       // When both the record and this letter have the email's fingerprint, that alone says whether it is the same letter (subject, day and step
       // are not looked at: the AI may read the step differently). When one side has none, the judgement above is used.
       const mine_ = [...(v.card !== null ? [v.card] : []), ...cands];
-      type Rec = { id: number; to_stage: Stage; email_date: string | null; email_subject: string | null; due_on: string | null; status: UpdateStatus; undone: boolean; card_id: number | null; email_key: string | null };
+      // With both fingerprints equal, the days decide whether the AI took a thread's id for the email's: two days or more apart = another email;
+      // the same day or this one a day earlier = the same email read again; this one a day later = the same email when the step is the same
+      // (a changed date is news), but a different step on a record that took effect or was turned down is a question for the user (not
+      // swallowed, not made by itself). The same fingerprint on no job of the record, from an earlier check, is a question too.
+      type Rec = { id: number; to_stage: Stage; email_date: string | null; email_subject: string | null; due_on: string | null; status: UpdateStatus; undone: boolean; card_id: number | null; candidates: number[]; run_id: string | null; email_key: string | null };
       const rows = await q<Rec>(
-        `select id::int, to_stage, email_date::text, email_subject, due_on::text, status, (undone_at is not null) as undone, card_id::int, email_key
-           from card_updates where user_id = $1 and source = 'ai_email' and (card_id = any($3::bigint[]) or candidates && $3::bigint[])
-            and (($4::text is not null and email_key = $4::text) or ((email_key is null or $4::text is null) and email_date between $2::date - 1 and $2::date + 1))`,
+        `select id::int, to_stage, email_date::text, email_subject, due_on::text, status, (undone_at is not null) as undone, card_id::int, candidates::int[] as candidates, run_id, email_key
+           from card_updates where user_id = $1 and source = 'ai_email'
+            and (((card_id = any($3::bigint[]) or candidates && $3::bigint[])
+                  and (($4::text is not null and email_key = $4::text) or ((email_key is null or $4::text is null) and email_date between $2::date - 1 and $2::date + 1)))
+                 or ($4::text is not null and email_key = $4::text))
+          order by id`,
         [userId, v.date, mine_, v.key]);
       const key = normSubject(v.subject);
       const revoked = (m: { status: UpdateStatus; undone: boolean }) => m.undone || m.status === "dismissed";
       const keyed = (m: Rec) => !!v.key && !!m.email_key;
-      const sameLetter = (m: Rec) => (keyed(m) ? m.email_key === v.key : normSubject(m.email_subject) === key && m.to_stage === v.to);
+      const overlaps = (m: Rec) => (m.card_id !== null && mine_.includes(m.card_id)) || m.candidates.some((x) => mine_.includes(x));
+      const dayNo = (s: string | null) => (s ? Math.round(Date.parse(`${s}T00:00:00Z`) / 86400000) : 0);
+      const diff = (m: Rec) => dayNo(v.date) - dayNo(m.email_date);   // > 0: this letter is the later one
+      const waiting = (m: Rec) => m.status === "proposed" && !m.undone;
+      const sameLetter = (m: Rec) => {
+        if (!overlaps(m)) return false;
+        if (!keyed(m)) return normSubject(m.email_subject) === key && m.to_stage === v.to;
+        if (m.email_key !== v.key || Math.abs(diff(m)) > 1) return false;
+        return diff(m) <= 0 || m.to_stage === v.to || waiting(m);
+      };
       // a letter turned down or taken back, on the very same day, is the same letter whatever step the AI reads in it this time (no fingerprints)
-      const sameDayRevoked = (m: Rec) => !keyed(m) && revoked(m) && normSubject(m.email_subject) === key && m.email_date === v.date;
+      const sameDayRevoked = (m: Rec) => overlaps(m) && !keyed(m) && revoked(m) && normSubject(m.email_subject) === key && m.email_date === v.date;
       const alike = rows.filter(sameLetter);
-      const pending = alike.filter((m) => m.status === "proposed" && !m.undone);
+      const pending = alike.filter(waiting);
+      // a later reading of the same email moving the date (same step, a day later): the record's date changes; otherwise only a missing date is added
+      const moved = (m: Rec) => keyed(m) && diff(m) === 1 && m.to_stage === v.to && !!m.due_on && !!v.due && m.due_on !== v.due;
       if (pending.length) {
         const last = pending[pending.length - 1];
         // a fingerprinted letter has one date: only a date the record lacks is added (same step); without it a different date is news for the record
-        const fill = keyed(last) ? !pending.some((m) => m.due_on) && last.to_stage === v.to : last.due_on !== v.due;
+        const fill = keyed(last) ? (!pending.some((m) => m.due_on) && last.to_stage === v.to) || moved(last) : last.due_on !== v.due;
         if (v.due && fill) await q("update card_updates set due_on = $2::date where id = $1", [last.id, v.due]);
         skipped.push({ index: i, reason: "duplicate" }); continue;
       }
       if (alike.some(revoked) || rows.some(sameDayRevoked)) { skipped.push({ index: i, reason: "duplicate" }); continue; }
       const live = alike.filter((m) => m.status === "confirmed" && !m.undone && m.card_id !== null);
       if (live.length) {
-        const rec = live.find((m) => m.card_id === v.card) ?? live[live.length - 1];
+        const rec = [...live].reverse().find((m) => m.card_id === v.card) ?? live[live.length - 1];   // the newest record of that job
         const cur = await mine(userId, rec.card_id!);
-        // only a date the record does not have, on a job that is still in that stage, is news; the date is set on the record's job
-        const news = keyed(rec) ? !live.some((m) => m.due_on) && rec.to_stage === v.to : !live.some((m) => m.due_on === v.due);
+        // only a date the record does not have (or a later reading moved), on a job that is still in that stage, is news; the date is set on the record's job
+        const news = keyed(rec) ? (!live.some((m) => m.due_on) && rec.to_stage === v.to) || moved(rec) : !live.some((m) => m.due_on === v.due);
         if (v.due && news && cur?.stage === rec.to_stage && cur.stage === v.to) {
           const r = await applyEmail(userId, rec.card_id!, v, tz, runId);
           if (r === "auto") { auto++; autoCards.push(rec.card_id!); continue; }
         }
         skipped.push({ index: i, reason: "duplicate" }); continue;
       }
-      if (v.card !== null) {
+      // no record is "the same email" here. A later reading with another step of a record that took effect or was turned down, or the same
+      // fingerprint on other jobs than the record's (from an earlier check): the user is asked, nothing is changed by itself.
+      const late = rows.some((m) => overlaps(m) && keyed(m) && m.email_key === v.key && diff(m) === 1 && m.to_stage !== v.to);
+      const otherJobs = rows.some((m) => !overlaps(m) && keyed(m) && m.email_key === v.key && Math.abs(diff(m)) <= 1 && !(runId && m.run_id === runId));
+      const askUser = late || otherJobs;
+      if (v.card !== null && !askUser) {
         const r = await applyEmail(userId, v.card, v, tz, runId);
         if (r === "auto") { auto++; autoCards.push(v.card); continue; }
         if (r === "same_stage" || r === "skip") { skipped.push({ index: i, reason: "same_stage" }); continue; }
