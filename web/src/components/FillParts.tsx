@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { advance, fillText, holdRest, slowText, stepText, uncounted, type Held } from "@/components/fill-text";
+import { advance, fillText, holdRest, percentOf, slowText, stepText, type Held } from "@/components/fill-text";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
 import type { ExtraView } from "@/lib/refresh-core.mjs";
@@ -80,7 +80,7 @@ export function useFill(initial: FillState, { fast = false }: { fast?: boolean }
 
 // ------------------------------------------------------------------------------------------------ the bar
 
-/** Download / sort / add to the library, side by side: each fills by its own real count, and one without a count shows stripes. */
+/** Download / sort / add to the library, side by side: each fills by its own real count and says its percent. */
 export function FillProgress({ locale, held, now, lost, rest = 0 }: { locale: Locale; held: Held | null; now: number; lost: boolean; rest?: number }) {
   const t = tFor(locale);
   const p = held?.p ?? null;
@@ -95,17 +95,16 @@ export function FillProgress({ locale, held, now, lost, rest = 0 }: { locale: Lo
         {names.map((name, i) => {
           const done = i < step;
           const here = i === step;
-          const pct = done ? 100 : here ? Math.round(1000 * Math.min(1, Math.max(0, at - i))) / 10 : 0;
-          const stripes = here && !lost && (!p || uncounted(p));
+          // a real number for every step (fill-text.ts position): finished 100, under way at most 99, to come 0; the bar is as long as the number
+          const pct = percentOf(i, done ? i + 1 : here ? at : 0);
           return (
             <div key={name} className="min-w-0 flex-1">
               <div className="relative h-2.5 overflow-hidden rounded-full bg-slate-300"
-                {...(here ? { role: "progressbar", "aria-label": name, "aria-valuetext": text, ...(stripes ? {} : { "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(pct) }) } : { "aria-hidden": true })}>
-                <div className="absolute inset-y-0 left-0 bg-sky-700" style={{ width: `${pct}%` }} />
-                {stripes && <div className="fill-stripes absolute inset-y-0 right-0" style={{ left: `${pct >= 100 ? 0 : pct}%` }} />}
+                {...(here ? { role: "progressbar", "aria-label": name, "aria-valuetext": `${text} · ${pct}%`, "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": pct } : { "aria-hidden": true })}>
+                <div className="absolute inset-y-0 left-0 bg-sky-700" style={{ width: `${pct}%` }} data-fill-pct={pct} />
               </div>
-              <p className={`mt-0.5 text-xs ${done || here ? "font-semibold text-sky-800" : "text-slate-600"}`}>
-                {done && <span aria-hidden>✓ </span>}{name}{done && <span className="sr-only">{fillText.done(t)}</span>}
+              <p className={`mt-0.5 text-xs ${done || here ? "font-semibold text-sky-800" : "text-slate-600"}`} data-fill-label={i}>
+                {done && <span aria-hidden>✓ </span>}{name} {pct}%{done && <span className="sr-only">{fillText.done(t)}</span>}
               </p>
             </div>
           );

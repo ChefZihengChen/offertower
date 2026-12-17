@@ -40,7 +40,7 @@ export function BigCompanies({ locale, initial, onboarded }: { locale: Locale; i
   const date = (d: string) => shortDate(d, today);
   const bar = on && filling && !x.skipped_today;
   const line = bar ? null : extraLine({ note: null, swapped: 0, extra: x, now: s.now }, t, date);
-  const blocked = !onboarded ? t("建好档案后才会开始补。", "This starts once your profile is set up.")
+  const blocked = !onboarded ? t("建好档案后才会开始更新。", "This starts once your profile is set up.")
     : s.auto === false ? t("自动更新现在是关着的，所以不会自己下载。", "Automatic updates are off, so this won't download by itself.")
     : s.status === "no_python" ? fillText.noPython(t)
     : "";
@@ -55,22 +55,22 @@ export function BigCompanies({ locale, initial, onboarded }: { locale: Locale; i
             {!on ? t("现在没开", "Off")
               : x.ever_ok || n > 0 ? t(`开着 · 岗位库里有 ${n.toLocaleString("en-US")} 个`, `On · ${n.toLocaleString("en-US")} job${n === 1 ? "" : "s"} in your library`) + (x.data_date ? t(`，数据日期 ${date(x.data_date)}`, `, data from ${date(x.data_date)}`) : "")
               : bar || x.skipped_today ? t("开着", "On")
-              : t("开着 · 打开「今天的岗位」时开始补", "On · starts when you open Today")}
+              : t("开着 · 打开「今天的岗位」时开始更新", "On · starts when you open Today")}
           </p>
           <p className="text-slate-600">
-            {t(`每天第一次打开「今天的岗位」时，自动补上${names.length ? ` ${names.join("、")} 等` : "大"}公司的岗位。`, `Adds jobs from ${names.length ? `${names.join(", ")} and others` : "big companies"} the first time you open Today each day. `)}
+            {t(`每天第一次打开「今天的岗位」时，自动加进${names.length ? ` ${names.join("、")} 等` : "大"}公司的岗位。`, `Adds jobs from ${names.length ? `${names.join(", ")} and others` : "big companies"} the first time you open Today each day. `)}
             {t("数据来自 Stapply，别人整理好的公开岗位数据，可能比官网慢。", "The data comes from Stapply, a public job dataset put together by someone else. It can lag behind company sites. ")}
             {t("第一次约 200 MB，以后有更新时再下载，通常更少。", "The first download is about 200 MB; later ones come only when the data is updated and are usually smaller.")}
           </p>
           <AllCompanies locale={locale} companies={x.companies} />
         </div>
-        {!on ? <button type="button" disabled={wait} onClick={() => act({ choice: "on" })} className={`${PRIMARY} w-full shrink-0 sm:w-auto`}>{busy ? "…" : t("打开，马上开始补", "Turn on and start now")}</button>
+        {!on ? <button type="button" disabled={wait} onClick={() => act({ choice: "on" })} className={`${PRIMARY} w-full shrink-0 sm:w-auto`}>{busy ? "…" : t("打开，马上开始更新", "Turn on and start now")}</button>
           : !off.counts && <button type="button" disabled={wait} onClick={off.ask} className={`${SECOND} w-full shrink-0 sm:w-auto`}>{off.busy ? "…" : t("关掉", "Turn off")}</button>}
       </div>
       {on && (
         <label className="mt-2 flex min-h-11 w-fit cursor-pointer items-center gap-2 sm:min-h-8">
           <input type="checkbox" checked={!x.quiet} disabled={wait} onChange={(e) => act({ quiet: !e.target.checked })} className="h-4 w-4" />
-          {t("每天补之前弹窗告诉我", "Show a pop-up before adding each day")}
+          {t("每天更新前弹窗告诉我", "Show a pop-up before adding each day")}
         </label>
       )}
       {blocked ? <p className="mt-3 text-amber-800" data-big-blocked>{blocked}</p>

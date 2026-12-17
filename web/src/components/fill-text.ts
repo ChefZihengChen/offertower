@@ -35,11 +35,11 @@ export function okAtShown(x: { ok_at: number | null; skipped_today: boolean }, n
 export const holdRest = (prev: number, x: Pick<ExtraView, "rest" | "added">, ended: boolean): number => (ended ? prev : isRest(x) ? x.added ?? 0 : 0);
 
 export const fillText = {
-  title: (t: T) => t("正在补上大公司岗位", "Adding big-company jobs"),
-  titleRest: (t: T) => t("正在补上剩下的大公司岗位", "Adding the rest of the big-company jobs"),
-  rest: (t: T, n: number) => t(`先补上的 ${num(n)} 个已经能搜到了，这次只补剩下的公司。`, `The ${num(n)} added first can be searched already; this time only the rest is added.`),
+  title: (t: T) => t("正在更新岗位库", "Updating your job library"),
+  titleRest: (t: T) => t("正在更新岗位库", "Updating your job library"),
+  rest: (t: T, n: number) => t(`先放进去的 ${num(n)} 个已经能搜到了，这次只更新剩下的公司。`, `The ${num(n)} added first can be searched already; this time only the rest is updated.`),
   ended: (t: T) => t("大公司岗位", "Big-company jobs"),
-  what: (t: T) => t("补什么", "What"),
+  what: (t: T) => t("这次加什么", "What gets added"),
   whatBody: (t: T, names: string[]) => (names.length ? t(`${names.join("、")} 等。`, `${names.join(", ")} and others. `) : "")
     + t("我们自己读不到这些公司的招聘页。", "We can't read their career pages ourselves."),
   source: (t: T) => t("数据来自", "Source"),
@@ -47,14 +47,14 @@ export const fillText = {
   size: (t: T) => t("这次下载", "Download"),
   sizePending: (t: T) => t("不用再下载，上次的已经下载好了", "Nothing more to download; it is already here from last time"),
   small: (t: T) => t("网页照常用，先别关运行它的窗口。你的档案和简历不会发出去。", "Keep using the app, and leave the window that runs it open. Your profile and resume are not sent."),
-  quiet: (t: T) => t("以后自动补，不用每天弹", "Do this automatically from now on, without this pop-up"),
+  quiet: (t: T) => t("以后自动更新，不用每天弹", "Update automatically from now on, without this pop-up"),
   background: (t: T) => t("后台继续，我先用网页", "Continue in the background"),
-  skip: (t: T) => t("今天先不补", "Not today"),
-  off: (t: T) => t("以后都不补", "Turn this off"),
+  skip: (t: T) => t("今天先不更新", "Not updating today"),
+  off: (t: T) => t("以后不要大公司岗位", "No more big-company jobs"),
   escape: (t: T) => t("按 Esc 或点外面，也是后台继续。", "Pressing Esc or clicking outside also continues in the background."),
   ok: (t: T) => t("知道了", "OK"),
   retry: (t: T) => t("现在再试", "Try now"),
-  resume: (t: T) => t("继续补", "Continue now"),
+  resume: (t: T) => t("继续更新", "Continue updating"),
   undo: (t: T) => t("撤销", "Undo"),
   search: (t: T) => t("去搜岗位 →", "Search →"),
   from: (t: T, first: boolean, lastMb: number | null = null) => t("来自 Stapply · ", "From Stapply · ") + sizeText(t, first, lastMb),
@@ -63,18 +63,18 @@ export const fillText = {
   // what the buttons and the first look answer
   skipped: (t: T) => stoppedToday(t),
   turnedOff: (t: T, removed: number) => removed > 0
-    ? t(`以后都不补了，移除了 ${num(removed)} 个岗位。想要的时候，去「我的档案」打开。`, `Turned off. ${num(removed)} job${removed === 1 ? "" : "s"} removed. You can turn it back on in your profile.`)
-    : t("以后都不补了。想要的时候，去「我的档案」打开。", "Turned off. You can turn it back on in your profile."),
+    ? t(`以后不要大公司岗位了，移除了 ${num(removed)} 个岗位。想要的时候，去「我的档案」打开。`, `Big-company jobs are off. ${num(removed)} job${removed === 1 ? "" : "s"} removed. You can turn them back on in your profile.`)
+    : t("以后不要大公司岗位了。想要的时候，去「我的档案」打开。", "Big-company jobs are off. You can turn them back on in your profile."),
   offline: (t: T) => t("没连上大公司岗位的来源。", "Could not reach the source of the big-company jobs."),
   notStarted: (t: T) => t("没能开始，过一会儿再试。", "It could not start. Try again in a moment."),
   noPython: (t: T) => t("没找到 Python，现在下载了也用不上。装好 Python 3 后重启网页。", "Python was not found, so the data can't be used yet. Install Python 3 and restart the web app."),
   lost: (t: T) => t("和程序断开了。看看运行网页的那个窗口是不是关了。", "Lost contact with the program. Check that the window that runs the web app is still open."),
   // "turn this off?"
-  offTitle: (t: T) => t("以后都不补了？", "Turn this off?"),
+  offTitle: (t: T) => t("以后不要大公司岗位了？", "No more big-company jobs?"),
   offRemove: (t: T, n: number) => t(`岗位库里的 ${num(n)} 个大公司岗位会移除。`, `${jobs(n)} will be removed from your library.`),
   offKeep: (t: T, n: number) => t(`你标过想投、已投或不合适的 ${num(n)} 个会留下，做好的简历也在。`, `The ${num(n)} you marked Want, Applied or Not a fit stay${n === 1 ? "s" : ""}, with the resumes already made.`),
   offToday: (t: T, n: number) => t(`其中 ${num(n)} 个在「今天的岗位」里，你还没选，今天的推荐会变少。`, `${num(n)} of them ${n === 1 ? "is" : "are"} in Today and not decided yet, so today's picks get shorter.`),
-  offStop: (t: T) => t("正在补的也会停下。", "What is being added now stops too."),
+  offStop: (t: T) => t("正在更新的也会停下。", "What is being updated now stops too."),
   offAgain: (t: T) => t("数字刚才变了，请再确认一次。", "The numbers just changed. Please confirm again."),
   offYes: (t: T) => t("关掉并移除", "Turn off and remove"),
   offNo: (t: T) => t("先不关", "Keep it on"),
@@ -91,9 +91,18 @@ export const SLOW_MS = 60_000;
  *  second (a way to draw it, not a share of the time). Only from real counts; a part without numbers does not move it. */
 export function position(p: ExtraProgress): number {
   const f = p.done != null && p.total ? Math.min(1, p.done / p.total) : 0;
-  const part = { look: 0, jobs: f, wait: 0, boards: f / 2, merge: 0.5, filter: 0.5 + f / 2, write: 1, bytes: f, index: 1 }[p.part];
-  return STEP[p.step] + part;
+  // Each step is 0..0.99 from counts the program really has, and only the step that follows makes it 100%:
+  //  download: reading the lists is the first tenth (sources looked at, and how much of the one being read: row groups), then the
+  //            job texts fetched / all to fetch; sort: other companies' pages done / all (first half), then jobs filtered / all (second
+  //            half; merging and saving have no count and hold their place); add to the library: bytes of the file written / all.
+  const look = p.total ? Math.min(1, ((p.done ?? 0) + Math.min(1, p.frac ?? 0)) / p.total) : 0;
+  const part = { look: 0.1 * look, jobs: 0.1 + 0.89 * f, wait: 0, boards: 0.5 * f, merge: 0.5, filter: 0.5 + 0.49 * f, write: 0.99, bytes: 0.99 * f, index: 0.99 }[p.part];
+  return STEP[p.step] + Math.min(0.99, part);
 }
+
+/** The whole percent shown for step `i` (0 download, 1 sort, 2 add to the library) when the bar is at `at`: finished steps 100, the one
+ *  under way at most 99, the ones to come 0. */
+export const percentOf = (i: number, at: number): number => (at >= i + 1 ? 100 : at <= i ? 0 : Math.min(99, Math.floor((at - i) * 100 + 1e-6)));
 
 /** What is drawn: `at` never goes back while one fill runs, though the program may wait for another update and start sorting again. */
 export type Held = { at: number; p: ExtraProgress };

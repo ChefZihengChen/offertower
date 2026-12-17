@@ -904,9 +904,9 @@ test("part in, the retry downloads but cannot be put in: the line says what is a
   assert.ok(st.extraPendingAt != null && st.extraDueAt != null, "downloaded, not in, a retry is planned");
   const l = await lineOf();
   assert.equal(l.id, "R8");
-  assert.match(l.text, /先补进的 5 个现在就能搜到/);
+  assert.match(l.text, /先放进去的 5 个现在就能搜到/);
   assert.equal(l.search, true);
-  assert.match((await lineOf({ pending: true })).text, /先补进的 5 个/);
+  assert.match((await lineOf({ pending: true })).text, /先放进去的 5 个/);
   const en = (await import("../src/lib/refresh-core.mjs")).extraLine({ note: null, swapped: 0, now: Date.now(), extra: await viewNow() }, (zh, e) => e);
   assert.match(en.text, /The 5 added earlier can be searched now/);
   await S.writeState({ extraPendingAt: null, extraDueAt: null });
@@ -923,11 +923,11 @@ test("filled at 23:50, looked at 00:05: the line still says the real number (the
   assert.deepEqual([v.added, v.last_added], [0, 9]);
   let l = await lineOf();
   assert.equal(l.id, "R1");
-  assert.match(l.text, /多了 9 个/);
+  assert.match(l.text, /新增 9 个岗位/);
   // an ordinary day (not the first time)
   await S.writeState({ extraFirstDoneAt: Date.now() - 3 * 86400_000 });
   l = await lineOf();
-  assert.match(l.text, /多了 9 个/);
+  assert.match(l.text, /新增 9 个岗位/);
   // that fill really added none: it says so
   await S.writeState({ extraAdded: 0 });
   assert.equal((await lineOf()).id, "R2");

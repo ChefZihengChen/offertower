@@ -105,17 +105,17 @@ test("the big-company jobs on the pages, in both languages", { timeout: 300_000 
   // on, just brought in: the line says so with a way to search; the profile shows the numbers; not asked again
   await inDb((q) => q("update refresh_state set extra_choice = 'on', extra_ok_at = now(), extra_first_done_at = now(), extra_first_added = 2, extra_data_at = now(), last_success_at = now()"));
   page = await html("/today", "zh");
-  assert.match(page, /data-extra-line="R1"[\s\S]*多了 2 个[\s\S]*去搜岗位 →/);
+  assert.match(page, /data-extra-line="R1"[\s\S]*新增 2 个岗位[\s\S]*去搜岗位 →/);
   assert.doesNotMatch(page, ASK);
   assert.match(await html("/profile", "en"), /On · 2 jobs in your library, data from/);
 
-  assert.match(await html("/profile", "zh"), /每天第一次打开「今天的岗位」时，自动补上[\s\S]*每天补之前弹窗告诉我/);
+  assert.match(await html("/profile", "zh"), /每天第一次打开「今天的岗位」时，自动加进[\s\S]*每天更新前弹窗告诉我/);
 
   // a later read that failed: its own line with a way to try again; stopped for today: said, with a way back
   await inDb((q) => q("update refresh_state set extra_problem = 'failed', extra_first_done_at = now() - interval '2 days', last_success_at = now()"));
   assert.match(await html("/today", "en"), /data-extra-line="R6"[\s\S]*Big-company jobs did not download\.[\s\S]*Try now/);
   await inDb((q) => q("update refresh_state set extra_skip_until = now() + interval '3 hours', last_success_at = now()"));
-  assert.match(await html("/today", "zh"), /data-extra-line="R3"[\s\S]*今天先不补大公司岗位[\s\S]*继续补/);
+  assert.match(await html("/today", "zh"), /data-extra-line="R3"[\s\S]*今天先不更新大公司岗位[\s\S]*继续更新/);
 
   // off: the kept job says it is no longer updated, and Today does not ask again
   await inDb((q) => q("update refresh_state set extra_choice = 'off', extra_problem = null, last_success_at = now()"));

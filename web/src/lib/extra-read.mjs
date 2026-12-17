@@ -338,7 +338,7 @@ export function mergeRanges(rows, gap = GAP) {
  * into `sink(line)` as they are found. prev: Map(board:id -> previous line); a job in it keeps its text, location and
  * is never fetched again, and is kept even when older than newWithinDays.
  */
-async function scanSource({ net, src, source, info, prev, lib = new Set(), today, sink, setAge, log, wholeBelow }) {
+async function scanSource({ net, src, source, info, prev, lib = new Set(), today, sink, setAge, log, wholeBelow, onGroup = () => {} }) {
   const fileUrl = info.parquet;
   const size = info.parquet_size_bytes;
   const file = net.buffer(fileUrl, size, wholeBelow);
@@ -358,6 +358,7 @@ async function scanSource({ net, src, source, info, prev, lib = new Set(), today
   let badUrls = 0;
   const seen = new Set();
   const oldest = isoDay(today - setAge * 86400_000);
+  let groupsDone = 0;
   for (const g of groups) {
     const rows = await parquetReadObjects({ file, metadata: md, columns: ["url", "title", "country_iso", "posted_at", "ats_id", "is_stale"], rowStart: g.start, rowEnd: g.start + g.rows, compressors });
     for (let i = 0; i < rows.length; i++) {
@@ -382,6 +383,7 @@ async function scanSource({ net, src, source, info, prev, lib = new Set(), today
       if (old) held.push({ ...line, location: old.location ?? "", text: old.text ?? "" });
       else picks.push({ row: g.start + i, line, atsId: String(r.ats_id ?? "") });
     }
+    onGroup(++groupsDone, groups.length);
   }
   // a company whose every row is stale was not read this time: it is not in boards (nothing is closed) and its old rows stay as they were
   for (const b of Object.keys(boards)) if (staleRows[b] === boards[b]) delete boards[b];
@@ -521,6 +523,8 @@ export async function readExtra(opts) {
     // megabytes so far are told again every `tickMs` with the same counts
     let cur = null, tickAt = 0;
     const emit = (o) => { cur = o; tickAt = Date.now(); opts.onProgress?.({ bytes: net.stats.bytes, ...o }); };
+    // how far inside the source being looked at (row groups read / all): the part of the lists a source stands for moves while it is read
+    const inSource = (i, n) => { if (cur?.part === "look") cur = { ...cur, frac: n ? i / n : 0 }; net.hook.onBytes?.(); };
     net.hook.onBytes = () => {
       if (!cur || !opts.onProgress || Date.now() - tickAt < (opts.tickMs ?? 500)) return;
       tickAt = Date.now();
@@ -564,7 +568,7 @@ export async function readExtra(opts) {
       const rec = open(s);
       recs.push(rec);
       try {
-        if (infos[s]) rec.scan = await scanSource({ net, src, source: s, info: infos[s], prev, lib, today: now, sink: rec.sink, setAge: src.newWithinDays, log, wholeBelow });
+        if (infos[s]) rec.scan = await scanSource({ net, src, source: s, info: infos[s], prev, lib, today: now, sink: rec.sink, setAge: src.newWithinDays, log, wholeBelow, onGroup: inSource });
         else stalePassed.push(s);
       } catch (e) { await fail(rec, e); }
       emit({ part: "look", done: ++looked, total: configured.length });

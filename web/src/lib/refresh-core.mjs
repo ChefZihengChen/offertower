@@ -294,7 +294,7 @@ export const EXTRA_DONE_NOTE_MS = 30 * 60_000;
  * today; just done; an update running now; a problem with the extra jobs only.
  */
 /** The one sentence for "not today" (Today, after a reload, and the profile page say the same). */
-export const stoppedToday = (t) => t("今天先不补大公司岗位，明天打开网页时再补。已经在岗位库里的不动。", "Not adding big-company jobs today; it starts again when you open the app tomorrow. Jobs already in your library stay.");
+export const stoppedToday = (t) => t("今天先不更新大公司岗位，明天打开网页时再更新。已经在岗位库里的不动。", "Not updating big-company jobs today; it starts again when you open the app tomorrow. Jobs already in your library stay.");
 
 export function extraLine(s, t, date = (d) => d) {
   const x = s.extra;
@@ -309,8 +309,8 @@ export function extraLine(s, t, date = (d) => d) {
     // about how long: putting into the library is quick, sorting takes a few minutes (no numbers: it depends on the computer)
     const quick = x.progress?.step === "import";
     return line("R3w", "blue", quick
-      ? t("今天先不补了。正在把手上的收尾，很快就好。请先别关运行网页的那个窗口，收尾完就停。", "Not adding more today. Wrapping up what is under way, which will be done very soon. Please leave the window that runs the web app open. It stops by itself when that is done.")
-      : t("今天先不补了。正在把手上的收尾，大约还要几分钟。请先别关运行网页的那个窗口，收尾完就停。", "Not adding more today. Wrapping up what is under way, which takes a few more minutes. Please leave the window that runs the web app open. It stops by itself when that is done."), { action: "continue" });
+      ? t("今天先不更新了。正在把手上的收尾，很快就好。请先别关运行网页的那个窗口，收尾完就停。", "Not updating any more today. Wrapping up what is under way, which will be done very soon. Please leave the window that runs the web app open. It stops by itself when that is done.")
+      : t("今天先不更新了。正在把手上的收尾，大约还要几分钟。请先别关运行网页的那个窗口，收尾完就停。", "Not updating any more today. Wrapping up what is under way, which takes a few more minutes. Please leave the window that runs the web app open. It stops by itself when that is done."), { action: "continue" });
   }
   const recent = (ms) => ms != null && s.now - ms < EXTRA_DONE_NOTE_MS;
   // "not today" came when everything was in already (nothing waits, no company missing): it is shown as done, not as stopped
@@ -319,7 +319,7 @@ export function extraLine(s, t, date = (d) => d) {
     // part of the jobs went in before the stop: said as it is
     const n = x.added ?? 0;   // (what went in today, whether or not something still waits: a company missing is not "waiting")
     const N = n.toLocaleString("en-US");
-    if (n > 0) return line("R3", "gray", t(`今天先不补了。已经放进岗位库 ${N} 个，现在能搜到${x.pending ? "，其余的等你点「继续补」" : ""}。`, `Not adding more today. ${N} job${n === 1 ? " is" : "s are"} in your library and can be searched now${x.pending ? "; the rest waits until you press Continue" : ""}.`), { action: "continue", search: true });
+    if (n > 0) return line("R3", "gray", t(`今天先不更新了。已经放进岗位库 ${N} 个，现在能搜到${x.pending ? "，其余的等你点「继续更新」" : ""}。`, `Not updating any more today. ${N} job${n === 1 ? " is" : "s are"} in your library and can be searched now${x.pending ? "; the rest waits until you press Continue updating" : ""}.`), { action: "continue", search: true });
     return line("R3", "gray", stoppedToday(t), { action: "continue" });
   }
   if (whole) {
@@ -327,29 +327,29 @@ export function extraLine(s, t, date = (d) => d) {
     const last = x.last_added !== undefined ? x.last_added : x.added;   // (the program's own count of that import, kept past midnight)
     const n = (last !== 0 && recent(x.first_done_at) && (x.ok_at == null || x.first_done_at >= x.ok_at) ? x.first_added : last) ?? 0;
     const N = n.toLocaleString("en-US");
-    if (n > 0) return line("R1", "green", t(`大公司岗位补好了，多了 ${N} 个。现在就能搜到，对口的从下一批推荐开始出现。`, `Big-company jobs are in: ${N} job${n === 1 ? "" : "s"} added. Search them now; the ones that fit you start showing in your next daily picks.`), { search: true });
-    return line("R2", "gray", t("大公司岗位更新好了，这次没有新增", "Big-company jobs are up to date; none added this time"));
+    if (n > 0) return line("R1", "green", t(`岗位库更新好了，新增 ${N} 个岗位。现在就能搜到，对口的从下一批推荐开始出现。`, `Your job library is updated: ${N} job${n === 1 ? "" : "s"} added. Search them now; the ones that fit you start showing in your next daily picks.`), { search: true });
+    return line("R2", "gray", t("岗位库更新好了，这次没有新增。", "Your job library is up to date; none added this time."));
   }
   if (s.note?.running) return null;
   if (x.problem === "stale") return x.ever_ok
     ? line("S9", "gray", sd ? t(`大公司岗位的数据停在 ${sd}，来源那边还没更新`, `big-company data stopped at ${sd}; the source has not updated since`)
       : t("大公司岗位的数据太旧了，来源那边还没更新", "big-company data is too old; the source has not updated since"), { append: true })
-    : line("S10", "blue", sd ? t(`大公司岗位的数据停在 ${sd}，太旧了，先不放进来。来源更新后会自动补上。`, `Big-company data stopped at ${sd}. That is too old to add; we'll add it once the source updates.`)
-      : t("大公司岗位的数据太旧了，先不放进来。来源更新后会自动补上。", "Big-company data is too old to add. We'll add it once the source updates."));
+    : line("S10", "blue", sd ? t(`大公司岗位的数据停在 ${sd}，太旧了，先不放进来。来源更新后会自动放进来。`, `Big-company data stopped at ${sd}. That is too old to add; we'll add it once the source updates.`)
+      : t("大公司岗位的数据太旧了，先不放进来。来源更新后会自动放进来。", "Big-company data is too old to add. We'll add it once the source updates."));
   if (x.problem === "format") return line("S11", "gray", t("大公司岗位的来源改了格式，这一版读不了，已有的岗位还在。请更新 Open JobHunt", "the big-company source changed its format and this version can't read it. Jobs you have stay. Please update Open JobHunt"), { append: true });
   const spent = (x.retries_today ?? 0) >= 2;   // no more tries by itself today (lib/extra-fill.ts MAX_AUTO_RETRIES)
   if (x.problem === "failed") return spent
-    ? line("R7", "gray", t("大公司岗位今天没补成，明天再试。", "Big-company jobs could not be added today. We'll try again tomorrow."), { action: "retry" })
+    ? line("R7", "gray", t("大公司岗位今天没更新成，明天再试。", "Big-company jobs could not be added today. We'll try again tomorrow."), { action: "retry" })
     : line("R6", "blue", t("大公司岗位这次没下载成，过一会儿会再试。其他岗位不受影响。", "Big-company jobs did not download. We'll try again in a while. Other jobs are not affected."), { action: "retry" });
   // data that waits for the library only says "could not be added" when a try failed (a retry is planned); one the user stopped is no failure
   if (x.pending && x.retry_due) {
     // some of it went in earlier today: those can be searched now, and the line says so
     const n = x.added ?? 0, N = n.toLocaleString("en-US");
-    const some = n > 0 ? t(`先补进的 ${N} 个现在就能搜到。`, ` The ${N} added earlier can be searched now.`) : "";
+    const some = n > 0 ? t(`先放进去的 ${N} 个现在就能搜到。`, ` The ${N} added earlier can be searched now.`) : "";
     return line("R8", spent ? "gray" : "blue", spent ? t("大公司岗位下载好了，但没能放进岗位库。明天再试，不用重新下载。", "Big-company jobs are downloaded but could not be added. We'll try again tomorrow without downloading again.") + some
       : t("大公司岗位下载好了，但没能放进岗位库，会再试，不用重新下载。", "Big-company jobs are downloaded but could not be added. We'll try again without downloading again.") + some, { action: "retry", search: n > 0 });
   }
-  if (x.problem === "partial" && x.ever_ok) return line("R9", spent ? "gray" : "blue", spent ? t("大公司岗位先补上了一部分，现在就能搜到。有些公司今天没下载到，剩下的明天再试。", "Some big-company jobs are in, and you can search them now. Some companies did not download today; we'll try the rest again tomorrow.")
-    : t("大公司岗位先补上了一部分，现在就能搜到。有些公司这次没下载到，剩下的会再试。", "Some big-company jobs are in, and you can search them now. Some companies did not download this time; we'll try the rest again."), { action: "retry", search: true });
+  if (x.problem === "partial" && x.ever_ok) return line("R9", spent ? "gray" : "blue", spent ? t("大公司岗位先更新了一部分，现在就能搜到。有些公司今天没下载到，剩下的明天再试。", "Some big-company jobs are in, and you can search them now. Some companies did not download today; we'll try the rest again tomorrow.")
+    : t("大公司岗位先更新了一部分，现在就能搜到。有些公司这次没下载到，剩下的会再试。", "Some big-company jobs are in, and you can search them now. Some companies did not download this time; we'll try the rest again."), { action: "retry", search: true });
   return null;
 }

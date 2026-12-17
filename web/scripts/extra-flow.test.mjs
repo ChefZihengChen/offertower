@@ -10,7 +10,7 @@ import { tFor } from "../src/lib/i18n.ts";
 import { isLinkedInUrl, fetchHtml, UA } from "../src/lib/page-read.ts";
 import { isOwnPage } from "../src/lib/same-origin.ts";
 import { cardKey } from "../src/app/today/card-keys.ts";
-import { advance, fillText, generalStopNote, holdRest, isRest, okAtShown, sizeText, slowText, stepText, uncounted } from "../src/components/fill-text.ts";
+import { advance, fillText, percentOf, position, generalStopNote, holdRest, isRest, okAtShown, sizeText, slowText, stepText, uncounted } from "../src/components/fill-text.ts";
 import { nextOffer, visitDue } from "../src/app/today/visit-due.ts";
 import { extraBackoffMs, extraLine, extraOutcome, extraRetryPatch, refreshOnce, runExtraReader, shouldRefresh } from "../src/lib/refresh-core.mjs";
 
@@ -142,7 +142,7 @@ test("the reader process: its answer, a crash, no answer, the time limit, and be
 // ---------------------------------------------------------------- the line (docs/specs/大公司岗位_自动补设计.md 3.2)
 const t = tFor("zh"), te = tFor("en");
 const view = (o = {}) => ({ choice: "on", phase: null, ever_ok: false, ok_at: null, first_done_at: null, first_added: null, added: null, pending: false, skipped_today: false, retries_today: 0, problem: null, data_date: null, source_date: null, ...o });
-const STOPPED = "今天先不补大公司岗位，明天打开网页时再补。已经在岗位库里的不动。";
+const STOPPED = "今天先不更新大公司岗位，明天打开网页时再更新。已经在岗位库里的不动。";
 const line = (o, s = {}, tt = t) => extraLine({ note: null, swapped: 0, extra: view(o), now: NOW, ...s }, tt, (d) => d.slice(5).replace("-", "/"));
 
 test("the status line: nothing while it is off, has nothing to say, or the progress bar shows", () => {
@@ -155,10 +155,10 @@ test("the status line: nothing while it is off, has nothing to say, or the progr
 test("the status line: how it ended (R1, R2), for half an hour, the first time and each day", () => {
   const done = line({ ever_ok: true, first_done_at: NOW - 5 * 60_000, first_added: 8600 });
   assert.deepEqual([done.id, done.tone, done.search, done.append], ["R1", "green", true, false]);
-  assert.match(done.text, /多了 8,600 个/);
+  assert.match(done.text, /新增 8,600 个岗位/);
   assert.match(line({ ever_ok: true, first_done_at: NOW - 5 * 60_000, first_added: 1 }, {}, te).text, /1 job added/);
   const daily = { ever_ok: true, first_done_at: NOW - 48 * H, first_added: 8600, added: 126 };
-  assert.match(line({ ...daily, ok_at: NOW - 60_000 }).text, /多了 126 个/, "the number of today, not of the first time");
+  assert.match(line({ ...daily, ok_at: NOW - 60_000 }).text, /新增 126 个岗位/, "the number of today, not of the first time");
   assert.equal(line({ ...daily, ok_at: NOW - 31 * 60_000 }), null, "after half an hour only the usual line");
   assert.equal(line({ ever_ok: true, ok_at: NOW - 5 * 60_000, first_done_at: NOW - 5 * 60_000 + 20, first_added: 8600, added: 8600 }).id, "R1");
   assert.equal(line({ ever_ok: true, first_done_at: NOW - 20 * 60_000, first_added: 8600, ok_at: NOW, added: 0 }).id, "R2", "nothing came in the second time: the first number is not said again");
@@ -178,7 +178,7 @@ test("the status line: not today, failed, given up for today, downloaded but not
   assert.equal(line({ pending: true }), null, "data the user stopped yesterday waits: no failure line (a try that failed has planned another)");
   assert.deepEqual(of(line({ pending: true, retry_due: true, problem: "partial" })), ["R8", "blue", "retry"], "nothing of it is in yet: not 'some are in'");
   assert.deepEqual(of(line({ ever_ok: true, problem: "partial" })), ["R9", "blue", "retry"]);
-  assert.equal(line({ ever_ok: true, problem: "partial" }).text, "大公司岗位先补上了一部分，现在就能搜到。有些公司这次没下载到，剩下的会再试。");
+  assert.equal(line({ ever_ok: true, problem: "partial" }).text, "大公司岗位先更新了一部分，现在就能搜到。有些公司这次没下载到，剩下的会再试。");
   assert.equal(line({ ever_ok: true, problem: "partial" }, {}, te).text, "Some big-company jobs are in, and you can search them now. Some companies did not download this time; we'll try the rest again.");
   assert.equal(line({ ever_ok: true, problem: "partial" }).search, true, "with the way to the search");
   assert.equal(line({ problem: "partial" }), null, "nothing is in yet: nothing to say");
@@ -203,27 +203,27 @@ test("a try that cannot reach the source after part went in today stays 'partial
   assert.equal(isRest({ rest: true, added: 9490 }), true);
   assert.equal(isRest({ rest: true, added: 0 }), false, "the first read of a partial one: nothing is in yet");
   assert.equal(isRest({ rest: false, added: 9490 }), false, "an earlier day's part: the program says rest false");
-  assert.equal(fillText.titleRest(t), "正在补上剩下的大公司岗位");
-  assert.equal(fillText.titleRest(te), "Adding the rest of the big-company jobs");
-  assert.equal(fillText.rest(t, 9490), "先补上的 9,490 个已经能搜到了，这次只补剩下的公司。");
-  assert.equal(fillText.rest(te, 9490), "The 9,490 added first can be searched already; this time only the rest is added.");
+  assert.equal(fillText.titleRest(t), "正在更新岗位库");
+  assert.equal(fillText.titleRest(te), "Updating your job library");
+  assert.equal(fillText.rest(t, 9490), "先放进去的 9,490 个已经能搜到了，这次只更新剩下的公司。");
+  assert.equal(fillText.rest(te, 9490), "The 9,490 added first can be searched already; this time only the rest is updated.");
 });
 
 test("'not today': wrapping up while sorting or importing goes on, then the stopped wording; part went in is said", () => {
   const w = line({ skipped_today: true, phase: "merging", progress: { step: "sort" } });
   assert.deepEqual([w.id, w.tone, w.action], ["R3w", "blue", "continue"]);
-  assert.equal(w.text, "今天先不补了。正在把手上的收尾，大约还要几分钟。请先别关运行网页的那个窗口，收尾完就停。");
-  assert.equal(line({ skipped_today: true, phase: "merging", progress: { step: "sort" } }, {}, te).text, "Not adding more today. Wrapping up what is under way, which takes a few more minutes. Please leave the window that runs the web app open. It stops by itself when that is done.");
+  assert.equal(w.text, "今天先不更新了。正在把手上的收尾，大约还要几分钟。请先别关运行网页的那个窗口，收尾完就停。");
+  assert.equal(line({ skipped_today: true, phase: "merging", progress: { step: "sort" } }, {}, te).text, "Not updating any more today. Wrapping up what is under way, which takes a few more minutes. Please leave the window that runs the web app open. It stops by itself when that is done.");
   const q = line({ skipped_today: true, phase: "merging", progress: { step: "import" } });
-  assert.equal(q.text, "今天先不补了。正在把手上的收尾，很快就好。请先别关运行网页的那个窗口，收尾完就停。");
+  assert.equal(q.text, "今天先不更新了。正在把手上的收尾，很快就好。请先别关运行网页的那个窗口，收尾完就停。");
   assert.match(line({ skipped_today: true, phase: "merging", progress: { step: "import" } }, {}, te).text, /will be done very soon/);
   assert.match(line({ skipped_today: true, phase: "merging" }).text, /几分钟/, "no progress known: the longer one");
   assert.doesNotMatch(w.text + q.text, /\d/, "no fixed number of minutes");
   assert.equal(line({ skipped_today: true }).text, STOPPED, "ended: the stopped wording");
   const part = line({ skipped_today: true, pending: true, added: 3 });
-  assert.equal(part.text, "今天先不补了。已经放进岗位库 3 个，现在能搜到，其余的等你点「继续补」。");
+  assert.equal(part.text, "今天先不更新了。已经放进岗位库 3 个，现在能搜到，其余的等你点「继续更新」。");
   assert.equal(part.search, true);
-  assert.equal(line({ skipped_today: true, pending: true, added: 3 }, {}, te).text, "Not adding more today. 3 jobs are in your library and can be searched now; the rest waits until you press Continue.");
+  assert.equal(line({ skipped_today: true, pending: true, added: 3 }, {}, te).text, "Not updating any more today. 3 jobs are in your library and can be searched now; the rest waits until you press Continue updating.");
   assert.equal(line({ skipped_today: true, pending: true, added: 1 }, {}, te).text.includes("1 job is in"), true);
   assert.equal(line({ skipped_today: true, pending: true, added: 0 }).text, STOPPED);
 });
@@ -247,11 +247,11 @@ test("a page that stays open over midnight asks again by the program's clock", (
 
 test("a fill that ended before midnight keeps its real number in the line (the first time, and an ordinary day); only a real 0 says 'none added'", () => {
   const first = { ever_ok: true, first_done_at: NOW - 15 * 60_000, first_added: 9371, ok_at: NOW - 15 * 60_000, added: 0, last_added: 9371 };   // 23:50, looked at 00:05: today's count is 0
-  assert.match(line(first).text, /多了 9,371 个/);
+  assert.match(line(first).text, /新增 9,371 个岗位/);
   assert.match(line(first, {}, te).text, /9,371 jobs added/);
   assert.equal(line(first).id, "R1");
   const daily = { ever_ok: true, first_done_at: NOW - 48 * H, first_added: 8600, ok_at: NOW - 15 * 60_000, added: 0, last_added: 126 };
-  assert.match(line(daily).text, /多了 126 个/);
+  assert.match(line(daily).text, /新增 126 个岗位/);
   assert.equal(line({ ...daily, last_added: 0 }).id, "R2", "that run really added none");
   // yesterday's part is still not today's: the rest line and R3 count follow `added` (today), not `last_added`
   assert.equal(isRest({ rest: false, added: 0, last_added: 9371 }), false);
@@ -263,9 +263,9 @@ test("'not today' pressed when everything was in already shows as done; a compan
   assert.equal(line(done).id, "R1", "done, not stopped");
   const miss = line({ ...done, problem: "partial" });
   assert.equal(miss.id, "R3");
-  assert.equal(miss.text, "今天先不补了。已经放进岗位库 40 个，现在能搜到。");
-  assert.equal(line({ ...done, problem: "partial" }, {}, te).text, "Not adding more today. 40 jobs are in your library and can be searched now.");
-  assert.match(line({ ...done, pending: true }).text, /其余的等你点「继续补」/);
+  assert.equal(miss.text, "今天先不更新了。已经放进岗位库 40 个，现在能搜到。");
+  assert.equal(line({ ...done, problem: "partial" }, {}, te).text, "Not updating any more today. 40 jobs are in your library and can be searched now.");
+  assert.match(line({ ...done, pending: true }).text, /其余的等你点「继续更新」/);
   assert.equal(line({ ever_ok: false, skipped_today: true }).id, "R3", "stopped before anything went in: the plain stopped line");
 });
 
@@ -277,7 +277,7 @@ test("another page pressed 'not today' while this one watched a download: the ol
   assert.equal(shown, yesterday, "the program's own time, not the moment the page saw the run end");
   const l = line({ ...x, ok_at: shown });
   assert.equal(l.id, "R3");
-  assert.doesNotMatch(l.text, /补好了|1,904/);
+  assert.doesNotMatch(l.text, /补好了|更新好了|1,904/);
   // the same with a run that waited for another update: not "up to date, none added"
   assert.equal(line({ ...x, ok_at: okAtShown({ ...x, last_added: 0 }, NOW, NOW, WIN) }).id, "R3");
   // not stopped: a run that ended with nothing to put in is still said as up to date, from the moment the page saw it end
@@ -303,7 +303,7 @@ test("'not today' is one sentence everywhere (Today after the button, Today afte
   const { fillText } = await import("../src/components/fill-text.ts");
   assert.equal(fillText.skipped(t), STOPPED);
   assert.equal(line({ skipped_today: true }).text, STOPPED);
-  assert.equal(fillText.skipped(te), "Not adding big-company jobs today; it starts again when you open the app tomorrow. Jobs already in your library stay.");
+  assert.equal(fillText.skipped(te), "Not updating big-company jobs today; it starts again when you open the app tomorrow. Jobs already in your library stay.");
   assert.equal(line({ skipped_today: true }, {}, te).text, fillText.skipped(te));
 });
 
@@ -386,7 +386,7 @@ test("the three-part bar: real counts only, never back within a fill, a new run 
   let held = null;
   const at = run.map((x) => (held = advance(held, x)).at);
   assert.deepEqual(at, [...at].sort((a, b) => a - b), at.join(" "));
-  assert.deepEqual([at[0], at[2], at[5], at[10], at[14], at[16], at[17]], [0, 0.5, 1.25, 1.75, 2, 2.62, 3]);
+  assert.deepEqual([at[0], at[2], at[5], at[10], at[14], at[16], at[17]].map((v) => Math.round(v * 1e6) / 1e6), [0.1 * 3 / 7, 0.545, 1.25, 1.745, 1.99, 2 + 0.99 * 0.62, 2.99].map((v) => Math.round(v * 1e6) / 1e6));
   // words: what was already shown is not followed by a smaller number, but waiting is said
   held = advance(advance(null, p("sort", "boards", 3407, 6814)), p("sort", "wait"));
   assert.match(stepText(t, held.p), /等另一次更新做完/);
@@ -407,6 +407,33 @@ test("the three-part bar: real counts only, never back within a fill, a new run 
   assert.match(slowText(t, p("sort", "boards", 6800, 6814), NOW + 61_000), /还剩 14 家/);
   assert.match(slowText(t, p("download", "jobs", 1, 9), NOW + 61_000), /比平时慢/);
   assert.equal(slowText(t, p("sort", "wait"), NOW + 999_000), "", "waiting says so already");
+});
+
+test("each of the three steps has its own percent from real counts: only up, never 100 before it is over, and the bar is as long as the number", () => {
+  const p = (step, part, done = null, total = null, o = {}) => ({ step, part, done, total, unit: null, bytes: 0, movedAt: NOW, ...o });
+  const run = [p("download", "look", 0, 3), p("download", "look", 0, 3, { frac: 0.5 }), p("download", "look", 1, 3, { frac: 0.2 }), p("download", "look", 3, 3, { frac: 1 }), p("download", "jobs", 0, 4000), p("download", "jobs", 2000, 4000), p("download", "jobs", 4000, 4000),
+    p("sort", "boards", 0, 100), p("sort", "boards", 40, 100), p("sort", "merge"), p("sort", "filter", 1000, 40000), p("sort", "filter", 40000, 40000), p("sort", "write"),
+    p("import", "bytes", 0, 900), p("import", "bytes", 450, 900), p("import", "bytes", 900, 900), p("import", "index")];
+  let held = null;
+  const seen = [[], [], []];
+  for (const x of run) {
+    held = advance(held, x);
+    for (let i = 0; i < 3; i++) seen[i].push(percentOf(i, held.at));
+    const cur = { download: 0, sort: 1, import: 2 }[x.step];
+    for (let i = 0; i < 3; i++) {
+      const v = percentOf(i, held.at);
+      if (i < cur) assert.equal(v, 100); else if (i > cur) assert.equal(v, 0); else assert.ok(v <= 99, `step ${i} shows ${v} before it is over`);
+    }
+  }
+  for (let i = 0; i < 3; i++) {
+    assert.deepEqual(seen[i], [...seen[i]].sort((a, b) => a - b), `step ${i} never goes back: ${seen[i].join(" ")}`);
+    assert.ok(seen[i].some((v) => v > 0 && v < 100), `step ${i} has a number of its own, not only 0 and 100`);
+  }
+  // the list-reading part moves inside one source (row groups read), so it is not stuck at 0 while a big file is read
+  assert.ok(position(p("download", "look", 0, 3, { frac: 0.5 })) > position(p("download", "look", 0, 3)));
+  assert.equal(percentOf(0, position(p("download", "jobs", 4000, 4000))), 99, "all texts fetched but the step not over: 99, not 100");
+  assert.equal(percentOf(2, position(p("import", "index"))), 99);
+  assert.deepEqual([percentOf(0, 1), percentOf(1, 1), percentOf(1, 2), percentOf(2, 2.5)], [100, 0, 100, 50]);
 });
 
 // ---------------------------------------------------------------- LinkedIn, honest agent, own page

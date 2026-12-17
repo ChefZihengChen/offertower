@@ -489,6 +489,19 @@ test("while one source's list is being read the megabytes so far keep coming (sa
   await t.s.close(); await t2.s.close();
 });
 
+test("while a source's list is read the note says how far inside it (row groups read), 0 to 1, never back; the next source starts again from 0", async () => {
+  const t = await setup();
+  const notes = [];
+  await t.run({ wholeBelow: 0, tickMs: 0, onProgress: (n) => notes.push({ ...n }) });
+  const looks = notes.filter((n) => n.part === "look");
+  assert.ok(looks.some((n) => n.frac > 0), "a fraction inside a source was told");
+  assert.ok(looks.every((n) => n.frac == null || (n.frac >= 0 && n.frac <= 1)));
+  // the position of the lists (done + frac) over the total never goes back, though the fraction starts again for each source
+  const pos = looks.map((n) => (n.done + (n.frac ?? 0)) / n.total);
+  assert.deepEqual(pos, [...pos].sort((a, b) => a - b));
+  await t.s.close();
+});
+
 test("a read into a side folder leaves the folder in use untouched until swapStaged moves it; a stopped read leaves nothing there", async () => {
   const t = await setup();
   await t.run();                                            // the data in use

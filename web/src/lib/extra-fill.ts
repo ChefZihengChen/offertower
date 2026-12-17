@@ -254,7 +254,7 @@ function setProgress(job: { id: number }, p: Omit<ExtraProgress, "movedAt" | "by
   // never backward inside a part
   if (old && old.step === p.step && old.part === p.part && old.done != null && done != null && done < old.done) done = old.done;
   const bytes = Math.max(p.bytes ?? old?.bytes ?? 0, old?.bytes ?? 0);
-  const moved = !old || old.step !== p.step || old.part !== p.part || old.done !== done || old.total !== p.total || old.bytes !== bytes;
+  const moved = !old || old.step !== p.step || old.part !== p.part || old.done !== done || old.total !== p.total || old.bytes !== bytes || (old.frac ?? 0) !== (p.frac ?? 0);
   g.__extraProgress = { ...p, done, bytes, movedAt: moved ? Date.now() : old!.movedAt };
 }
 
@@ -308,7 +308,7 @@ async function runFill(job: { id: number; cancelled: boolean; rest?: boolean }) 
     fs.rmSync(stagingDir(), { recursive: true, force: true });   // half of an earlier one: from scratch
     const t0 = Date.now();
     const a = await readOnce((n) => {
-      if (n.part === "look") setProgress(job, { step: "download", part: "look", done: n.done, total: n.total, unit: "sources", bytes: n.bytes });
+      if (n.part === "look") setProgress(job, { step: "download", part: "look", done: n.done, total: n.total, unit: "sources", bytes: n.bytes, frac: n.frac ?? 0 });
       else setProgress(job, { step: "download", part: "jobs", done: n.done, total: n.total, unit: "jobs", bytes: n.bytes });
     });
     if (job.cancelled) { fs.rmSync(stagingDir(), { recursive: true, force: true }); return; }

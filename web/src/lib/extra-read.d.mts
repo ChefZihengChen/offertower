@@ -11,7 +11,7 @@ export function mergeRanges(rows: number[], gap?: number): [number, number][];
 export type ExtraSources = { maxAgeDays: number; newWithinDays: number; skip: RegExp | null; bySite: Map<string, { name: string; source: string; board: string; host: string }>; byHost: Map<string, { name: string; source: string; board: string; host: string }> };
 export function loadSources(file: string): ExtraSources;
 export function companyOf(src: ExtraSources, source: string, rawUrl: string): { name: string; source: string; board: string; host: string } | null;
-export type ExtraProgressNote = { part: "look" | "jobs"; done: number; total: number; bytes: number };
+export type ExtraProgressNote = { part: "look" | "jobs"; done: number; total: number; bytes: number; frac?: number };
 export function peekExtra(opts: { dir: string; sourcesFile: string; base?: string; fetchFn?: typeof fetch; now?: number; timeoutMs?: number }): Promise<{ status: "ok" | "offline" | "failed"; need: boolean; first: boolean; dataAt: string | null; reason: string; bytes?: number }>;
 export function sourcesSha(sourcesFile: string): string;
 export function stagedInfo(dir: string): { generatedAt: string; sha: string | null } | null;

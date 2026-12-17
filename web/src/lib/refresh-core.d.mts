@@ -61,6 +61,8 @@ export type ExtraProgress = {
   done: number | null; total: number | null; unit: "sources" | "jobs" | "pages" | "bytes" | null;
   /** bytes fetched from the source so far (download only) */
   bytes: number;
+  /** inside the source being looked at (part look): how much of its list was read, 0 to 1 */
+  frac?: number | null;
   /** ms since 1970 when `done` last grew or the part changed: the page says "still waiting" when this is old */
   movedAt: number;
 };
