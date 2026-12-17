@@ -900,16 +900,20 @@ export function createGuard(deps: Deps) {
       targetRun?: string;
       /** when a check that was reported afterwards (the daily email check run while the page was closed) really began and ended (ISO), from `ran=<ms>-<ms>` in the
        *  row's note; null when the row does not say. `at` stays the moment the row was written (the hash chain needs it). */
-      ranAt: string | null; ranEndAt: string | null };
+      ranAt: string | null; ranEndAt: string | null;
+      /** the model a check used, as its code (`model=<code>` in the row's note); null when the row does not say */
+      model: string | null };
     const byRun = new Map<string, Item>();
     const items: Item[] = [];
     for (const r of [...rows].reverse()) {
       // `ran=<start ms>-<end ms>` in a note: when a check reported afterwards really ran (the note's other words are the reason, as before)
       const ran = /(?:^|,)ran=(\d{10,14})-(\d{10,14})(?=,|$)/.exec(r.note ?? "");
       const iso = (ms: string | undefined) => { const d = ms ? new Date(Number(ms)) : null; return d && Number.isFinite(d.getTime()) ? d.toISOString() : null; };
-      const noteWhy = (r.note ?? "").replace(/(?:^|,)ran=\d+-\d+(?=,|$)/, "").replace(/^,/, "");
+      // `model=<code>` in a note: the model a check used (its code, not shown as a reason)
+      const model = /(?:^|,)model=([a-z0-9][a-z0-9._:-]{0,23})(?=,|$)/.exec(r.note ?? "");
+      const noteWhy = (r.note ?? "").replace(/(?:^|,)ran=\d+-\d+(?=,|$)/, "").replace(/(?:^|,)model=[a-z0-9._:-]*$/, "").replace(/^,/, "");
       const base = { at: r.at, seq: r.seq, who: r.actor, action: r.action, jobId: jobOf(r.subject), tokens: r.tokens, billing: r.billing, domain: r.host, tool: r.tool,
-        ranAt: iso(ran?.[1]), ranEndAt: iso(ran?.[2]) };
+        ranAt: iso(ran?.[1]), ranEndAt: iso(ran?.[2]), model: model?.[1] ?? null };
       if (r.run_id && (r.event === "undo" || r.event === "undo_cancel")) {
         // a take-back (or a change of mind) is its own line; the run id on it says which run it is about
         const rn = /(?:^|,)restored=(\d+)/.exec(r.note ?? ""), wn = /(?:^|,)why=([a-z_]+)/.exec(r.note ?? "");
@@ -919,7 +923,7 @@ export function createGuard(deps: Deps) {
         let it = byRun.get(r.run_id);
         if (!it) { it = { ...base, id: r.run_id, result: "running", undo: "no", undoWhy: "no_changes", blockedKind: null }; byRun.set(r.run_id, it); items.push(it); }
         if (r.event === "end" && noteWhy && r.status && r.status !== "ok") it.why = noteWhy;
-        if (r.event === "end") { it.ranAt = base.ranAt ?? it.ranAt; it.ranEndAt = base.ranEndAt ?? it.ranEndAt; }
+        if (r.event === "end") { it.ranAt = base.ranAt ?? it.ranAt; it.ranEndAt = base.ranEndAt ?? it.ranEndAt; it.model = base.model ?? it.model; }
         if (r.event === "end") { it.result = r.status ?? "ok"; it.tokens = r.tokens ?? it.tokens; it.billing = r.billing ?? it.billing; it.domain = r.host ?? it.domain; }
         if (r.event === "commit") {
           const u = undoBy.get(r.seq);

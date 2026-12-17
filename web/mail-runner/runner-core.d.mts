@@ -17,6 +17,7 @@ export const CODEX_ALLOWED: string[];
 export const CODEX_APPS: string;
 export const CODEX_MODEL: string;
 export const CLAUDE_MODEL: string;
+export function modelCode(v: unknown): string;
 export const ATS_DOMAINS: string[];
 export const TOOLS: Record<MailTool, { id: MailTool; name: string; supported: boolean; binNames: string[] }>;
 export const CODEX_LOCK_CONFIG: string[];

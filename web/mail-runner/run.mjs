@@ -207,7 +207,7 @@ function notify(config, text) {
 // ---------------------------------------------------------------------------------------------------- the run
 
 // what "stop" needs to put right: this run's status, the inbox file it wrote, the status it had before
-const run = { status: null, prev: null, inboxFile: null, stopping: false, finished: false, startedAt: 0, tokens: 0, billing: null, stamp: null };
+const run = { status: null, prev: null, inboxFile: null, stopping: false, finished: false, startedAt: 0, tokens: 0, billing: null, model: null, stamp: null };
 const CONFIG = readJson(at("config.json")) ?? {};
 
 // ---------------------------------------------------------------------------------------------------- the stop marker
@@ -263,7 +263,7 @@ function manifest(obj) {
 function manifestEnd(status) {
   const result = status.stopped ? "stopped" : status.ok ? (status.paused ? "paused" : status.noJobs ? "no_jobs" : "ok") : "failed";
   manifest({ e: "end", id: status.runId, at: status.finishedAt, result, reason: status.reason ?? null, tool: status.tool, trigger: status.trigger,
-    tokens: run.tokens > 0 ? run.tokens : null, billing: run.billing });
+    tokens: run.tokens > 0 ? run.tokens : null, billing: run.billing, model: run.model });
 }
 
 /** Stopped by the user (SIGTERM): the tool and what it started are killed, nothing of this run is kept, the status says "stopped"
@@ -341,6 +341,7 @@ async function main() {
     const bin = String(config.bin ?? "");
     if (!C.TOOLS[tool]?.supported || !bin) return fail("other");
     try { fs.accessSync(bin, fs.constants.X_OK); } catch { return fail("other"); }
+    run.model = C.modelCode(tool === "claude" ? C.CLAUDE_MODEL : tool === "codex" ? C.CODEX_MODEL : "") || null;   // for the AI log: which model this check asks for
     let guideline;
     try { guideline = fs.readFileSync(at("guideline.md"), "utf8"); } catch { return fail("lock"); }
     if (stopIfRequested()) return;   // before anything is read or the AI is called

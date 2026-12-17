@@ -179,7 +179,7 @@ export type MailDeps = {
 };
 
 /** A line of runs.jsonl (the runner's own record of its runs, see run.mjs) folded into one run. */
-type Manifest = { id: string; at: number; end?: number; tool: string; trigger: string; result?: "ok" | "paused" | "no_jobs" | "stopped" | "failed"; reason?: string | null; tokens?: number | null; billing?: "subscription" | "api" | "unknown" | null };
+type Manifest = { id: string; at: number; end?: number; tool: string; trigger: string; result?: "ok" | "paused" | "no_jobs" | "stopped" | "failed"; reason?: string | null; tokens?: number | null; billing?: "subscription" | "api" | "unknown" | null; model?: string | null };
 const asBilling = (v: unknown): "subscription" | "api" | "unknown" | null => (v === "subscription" || v === "api" || v === "unknown" ? v : null);
 
 export function mailWith(deps: MailDeps) {
@@ -226,6 +226,21 @@ export function mailWith(deps: MailDeps) {
     for (const f of RUNNER_FILES) writeFileAtomic(P.file(f), fs.readFileSync(path.join(/* turbopackIgnore: true */ runnerDir, f), "utf8"));
     // the stop marker's reader, from the guard layer: the runner checks the marker with the very code the app does
     writeFileAtomic(P.file("stopfile.mjs"), fs.readFileSync(path.join(/* turbopackIgnore: true */ runnerDir, "..", "src", "lib", "guard", "stopfile.mjs"), "utf8"));
+  }
+  /** After an upgrade the runner in the mail folder is an old copy: when any of its files differs from the source (or the config lacks a field this
+   *  version writes, the data folder), the files are copied again and the config rewritten. Not while a check is at work. */
+  async function refreshRunner() {
+    const cfg = configOf();
+    if (!cfg || (await isRunning())) return;
+    const src = (f: string) => path.join(/* turbopackIgnore: true */ runnerDir, f);
+    const pairs: [string, string][] = [...RUNNER_FILES.map((f): [string, string] => [P.file(f), src(f)]), [P.file("stopfile.mjs"), path.join(/* turbopackIgnore: true */ runnerDir, "..", "src", "lib", "guard", "stopfile.mjs")]];
+    let stale = false;
+    for (const [mine, theirs] of pairs) {
+      try { if (!fs.existsSync(mine) || fs.readFileSync(mine, "utf8") !== fs.readFileSync(theirs, "utf8")) stale = true; } catch { /* no source to compare with */ }
+    }
+    const lacksDir = !!deps.dataDir && (cfg as { dataDir?: unknown }).dataDir !== path.resolve(deps.dataDir);
+    if (!stale && !lacksDir) return;
+    try { copyRunner(); writeConfig(cfg); } catch { /* the folder is gone, or the source is not there: the old copy stays */ }
   }
   function writeConfig(c: Config) {
     writeFileAtomic(P.file("config.json"), JSON.stringify({ ...c, ...(deps.dataDir ? { dataDir: path.resolve(deps.dataDir) } : {}) }));
@@ -405,7 +420,8 @@ export function mailWith(deps: MailDeps) {
         const r = o.result;
         Object.assign(m, { end: typeof o.at === "number" ? o.at : m.at, tool: String(o.tool ?? m.tool), trigger: String(o.trigger ?? m.trigger),
           result: r === "ok" || r === "paused" || r === "no_jobs" || r === "stopped" || r === "failed" ? r : "failed", reason: typeof o.reason === "string" ? o.reason : null,
-          tokens: Number.isSafeInteger(o.tokens) && (o.tokens as number) >= 0 ? (o.tokens as number) : null, billing: asBilling(o.billing) });
+          tokens: Number.isSafeInteger(o.tokens) && (o.tokens as number) >= 0 ? (o.tokens as number) : null, billing: asBilling(o.billing),
+          model: typeof o.model === "string" && /^[a-z0-9][a-z0-9._:-]{0,23}$/.test(o.model) ? o.model : null });
       }
       out.set(o.id, m);
     }
@@ -425,13 +441,20 @@ export function mailWith(deps: MailDeps) {
     if (!G) return;
     if (m?.billing === "api") await G.billingSeen(id, "api");
     else if (m?.billing === "subscription") await G.billingSeen(id, "subscription");
-    await G.end(id, { status: o.status ?? statusOf(m), tokens: m?.tokens ?? null, ...(m?.billing ? { billing: m.billing } : {}), note: withRan(m, o.note ?? noteOf(m)) });
+    const billing = billedOf(m);
+    await G.end(id, { status: o.status ?? statusOf(m), tokens: m?.tokens ?? null, ...(billing ? { billing } : {}), note: withRan(m, o.note ?? noteOf(m)) });
   }
+  /** What a run is entered as in the AI log's billing column. A check that was ended because the tool was signed in to pay per use did nothing and
+   *  spent nothing: it is not entered as "api" (that would count against today's API runs and show "using API" on the page). The refusal itself is
+   *  its own row (`mail_api_login`), and the reason stays in the end row's note. */
+  const billedOf = (m?: Manifest): "subscription" | "api" | "unknown" | undefined => (m?.billing === "api" && m.result === "failed" && m.reason === "api_login" ? undefined : m?.billing ?? undefined);
   /** The moments the check really began and ended go into the row's note as `ran=<ms>-<ms>` (the row's own `at` is when it was written, which the hash
    *  chain needs; for a check reported afterwards that is later than it ran). The log page reads it back (`ranAt`, `ranEndAt`). */
   const withRan = (m: Manifest | undefined, note?: string) => {
     const ran = m && Number.isFinite(m.at) && m.at > 1e9 && Number.isFinite(m.end ?? m.at) ? `ran=${Math.trunc(m.at)}-${Math.trunc(m.end ?? m.at)}` : "";
-    return [ran, note].filter(Boolean).join(",") || undefined;
+    // the model last, as `model=<code>`: the log is cut at 80 characters, and a cut model name does less harm than a cut reason
+    const model = m?.model && /^[a-z0-9][a-z0-9._:-]{0,23}$/.test(m.model) ? `model=${m.model}` : "";
+    return [ran, note, model].filter(Boolean).join(",") || undefined;
   };
 
   /** The stop numbers a result was made under still stand: the whole stop's and the mail kind's, both as they were when the run began. */
@@ -447,12 +470,17 @@ export function mailWith(deps: MailDeps) {
    *  running now (it would write status.json over this), so the file stays for the next time. */
   async function discard(file: string, body: InboxBody | null): Promise<boolean> {
     if (await lockInfo()) return false;
-    const rb = body?.rollback;
     const st = readJson<RunStatus & { reported?: { k?: string; e?: string; c?: number[]; at?: number }[] }>(P.file("status.json"));
+    // A file from a runner of an older version has no `rollback` (and no stop numbers): what it does not say is worked out from this run's own status
+    // (when that is the file's run): the emails it reported are the ones recorded since it began, and the last good time goes back to "none", so the
+    // next check reads the first-run window again. A file whose run is not the one in status.json leaves the status alone.
+    const old = !body?.rollback && !!st && !!body && typeof body.runId === "string" && st.runId === body.runId;
+    const rb = body?.rollback ?? (old ? { lastSuccessAt: null, reported: [] } : undefined);
     if (st && rb) {
       const idOf = (x: { k?: string; e?: string; c?: number[] }) => `${x.k ?? ""}|${x.e ?? ""}|${(x.c ?? []).join(",")}`;
       const t = typeof body?.filteredAt === "number" ? body.filteredAt : null;
-      const rest = (Array.isArray(st.reported) ? st.reported : []).filter((x) => x && x.at !== t);
+      const since = old && typeof body?.at === "number" ? body.at : null;
+      const rest = (Array.isArray(st.reported) ? st.reported : []).filter((x) => x && (since !== null ? !(typeof x.at === "number" && x.at >= since) : x.at !== t));
       const have = new Set(rest.map(idOf));
       for (const x of Array.isArray(rb.reported) ? (rb.reported as typeof rest) : []) if (x && typeof x.k === "string" && !have.has(idOf(x))) rest.push(x);
       const before = typeof rb.lastSuccessAt === "number" ? rb.lastSuccessAt : null;
@@ -588,7 +616,7 @@ export function mailWith(deps: MailDeps) {
     const b = await G.begin({ actor: "mail", action: "mail_check", tool: m?.tool || undefined, kind: "mail" });
     if (b.ok) { await endRun(b.runId, m, o); return true; }
     if (b.code === "stopped" && o.force) {
-      return G.note({ event: "mail_run", actor: "mail", action: "mail_check", status: o.status ?? statusOf(m), tool: m?.tool || null, billing: m?.billing ?? undefined, tokens: m?.tokens ?? null, note: withRan(m, o.note ?? noteOf(m)) });
+      return G.note({ event: "mail_run", actor: "mail", action: "mail_check", status: o.status ?? statusOf(m), tool: m?.tool || null, billing: billedOf(m), tokens: m?.tokens ?? null, note: withRan(m, o.note ?? noteOf(m)) });
     }
     return false;
   }
@@ -802,6 +830,7 @@ export function mailWith(deps: MailDeps) {
         if (!mem.enabling && !isEnabled() && fs.existsSync(P.dir) && !(await isRunning())) await wipe();   // a first run that never finished
         const cfg = configOf();
         if (cfg && isEnabled() && !mem.enabling) {
+          await refreshRunner();
           syncStopCopy();   // the page is open: the two copies of the stop marker are brought to agree again
           await importInbox(userId);
           await writeJobs(userId, o.touch ? now() : undefined);

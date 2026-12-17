@@ -202,6 +202,10 @@ export function codexLoginKind(text) {
   return "unknown";
 }
 
+/** The model's name as a short code for the AI log (letters, digits and . _ : - only, at most 24), or "" when it looks odd. The runner always
+ *  names the model it asks for (CLAUDE_MODEL / CODEX_MODEL), so the log can say which one a check used. */
+export const modelCode = (v) => (typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,23}$/.test(v) ? v.toLowerCase() : "");
+
 /** One line of what the tool prints. Returns { violation, tool } when it runs something outside the list at once, { unlisted:
  *  [{id, tool}] } for a Claude tool outside the list that the lock refuses (its result must be a refusal), { text } for the
  *  final answer, { error } for a failure it reports, { calls: [{id, query}] } for the Gmail searches it starts and

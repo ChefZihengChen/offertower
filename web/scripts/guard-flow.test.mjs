@@ -232,6 +232,12 @@ test("the guard through a real server", { timeout: 400_000 }, async (t) => {
   assert.equal(r.code, 0, r.text);
   // a single job's email change takes effect by itself (DEC-012): "went through" is one change made, and that job really moved
   assert.equal(r.out.proposed, 0, "the other job's entry did not wait for a confirmation: it took effect (checked on the job below)");
+  // what the AI is told: the job was changed (not "nothing was changed"), which one, and that the user can undo it
+  assert.deepEqual([r.out.auto, r.out.auto_cards], [1, [cb]]);
+  assert.match(r.out.note.en, /1 change was made to the job right away \(#\d+\); the user can undo it on the tracking page/);
+  assert.match(r.out.note.zh, /1 条已直接改好岗位的状态/);
+  assert.doesNotMatch(r.out.note.en + r.out.note.zh, /nothing was changed|没有改动/);
+  assert.equal(r.text.includes('"auto_cards"'), true, "`oj.mjs --json` passes the new fields through as they are");
   const ov = await (await web("/api/track")).json();
   assert.deepEqual([ov.items.find((i) => i.id === cb)?.stage, ov.items.find((i) => i.id === ca)?.stage], ["interview", "applied"], "the other job moved, the stopped job did not");
   assert.deepEqual(r.out.refused, [{ card: ca, code: "card_stopped" }]);

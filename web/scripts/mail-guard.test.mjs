@@ -497,7 +497,12 @@ test("the login must be the subscription: Claude with an API login (first line) 
   await w.mail.open({});
   const rows = (await logRows(from)).filter((r2) => r2.actor === "mail");
   assert.ok(rows.some((r2) => r2.event === "denied" && /mail_api_login/.test(r2.note ?? "")), JSON.stringify(rows.map((x) => [x.event, x.note])));
-  assert.ok(rows.some((r2) => r2.event === "end" && r2.billing === "api"));
+  // a check that was turned away did nothing and spent nothing: not entered as an API run, not counted today, and the page does not say "using API"
+  assert.ok(!rows.some((r2) => r2.billing === "api"), "no row of it says api");
+  assert.ok(rows.some((r2) => r2.event === "end" && r2.status === "failed" && /api_login/.test(r2.note ?? "")), "the end keeps the reason code");
+  const gs = await G.status();
+  assert.equal(gs.api.usedToday, 0, "not counted in today's API runs");
+  assert.notEqual(gs.api.lastBilling, "api", "the page's 'last billing' is not api");
   // a run that says it is on the subscription goes on as before
   w.claude.set({ mode: "ok", answer: answerFor(upd(c.j1)) });
   assert.equal(await w.schedule().done, 0);
@@ -706,6 +711,61 @@ test("round 12: an email older than the day the user ticked `applied` is used al
   await w.mail.retry({}); await w.idle();
   assert.equal(await stage(c.j1), "interview", "taken in, though dated nine days before the tick");
   assert.deepEqual(w.inbox(), []);
+});
+
+test("round 13: the log says which model a check used, as a code in the note; the page's reason text does not carry it", async () => {
+  const { w } = await enabled();
+  const from = await lastSeq();
+  w.claude.set({ mode: "ok", answer: answerFor(), tokens: 4 });
+  assert.equal(await w.mail.retry({}).then((r) => r.started), true); await w.idle();
+  w.claude.set({ mode: "signed_out" });
+  await w.mail.retry({}); await w.idle();
+  const ends = (await mailRows(from)).filter((r) => r.event === "end");
+  assert.equal(ends.length, 2);
+  for (const e of ends) assert.match(e.note, /(?:^|,)model=haiku$/, e.note);
+  assert.ok(ends.every((e) => e.note.length <= 80));
+  const items = (await G.listRuns({ who: "mail" })).items.filter((i) => i.seq > from);
+  assert.deepEqual(items.map((i) => i.model), ["haiku", "haiku"].reverse());
+  const failed = items.find((i) => i.result === "failed");
+  assert.equal(failed.why, "signed_out", "the reason is the reason alone");
+  assert.ok(items.every((i) => !String(i.why ?? "").includes("model")));
+  // a run that began with a Codex tool: its own model code
+  const wc = world();
+  wc.codex.set({ mode: "ok", answer: answerFor(), tokens: 1 });
+  const n = await lastSeq();
+  await wc.mail.enable({ tool: "codex" }); await wc.idle();
+  assert.ok((await mailRows(n)).some((r) => r.event === "end" && /model=gpt-6-luna/.test(r.note ?? "")));
+});
+
+test("round 13: after an upgrade the old runner in the mail folder is copied again when the page opens, and an old result file (no stop numbers, no rollback) is thrown away so its emails are read again", async () => {
+  const { c, w } = await enabled();
+  // the state of a folder from before: an old runner, a config without the data folder
+  const runFile = w.P.file("run.mjs"), cfgFile = w.P.file("config.json");
+  const src = fs.readFileSync(path.join(SRC, "run.mjs"), "utf8");
+  fs.writeFileSync(runFile, src + "\n// an old copy\n");
+  const cfg = JSON.parse(fs.readFileSync(cfgFile, "utf8"));
+  delete cfg.dataDir; fs.writeFileSync(cfgFile, JSON.stringify(cfg));
+  // an old runner's result: no `stop`, no `rollback`
+  w.claude.set({ mode: "ok", answer: answerFor(upd(c.j1, { email_subject: "Old runner mail" })), tokens: 2 });
+  assert.equal(await w.schedule().done, 0);
+  const before = w.status();
+  assert.ok(before.reported.length >= 1 && typeof before.lastSuccessAt === "number");
+  const f = path.join(w.P.inbox, w.inbox()[0]);
+  const j = JSON.parse(fs.readFileSync(f, "utf8"));
+  delete j.stop; delete j.rollback; fs.writeFileSync(f, JSON.stringify(j));
+  fs.rmSync(w.P.file("stopfile.mjs"), { force: true });
+  await w.mail.open({});
+  assert.equal(fs.readFileSync(runFile, "utf8"), src, "the runner was copied again");
+  assert.ok(fs.existsSync(w.P.file("stopfile.mjs")));
+  assert.equal(JSON.parse(fs.readFileSync(cfgFile, "utf8")).dataDir, path.resolve(DATA), "the config has the data folder");
+  assert.deepEqual(w.inbox(), [], "the old file is thrown away");
+  assert.equal(await stage(c.j1), "applied", "nothing of it was taken in");
+  const after = w.status();
+  assert.equal(after.lastSuccessAt, null, "the last good time went back");
+  assert.deepEqual(after.reported.filter((x) => x.at >= j.at), [], "what this run reported is given back");
+  // and the next check reads the same email again and takes it
+  await w.mail.retry({}); await w.idle();
+  assert.equal(await stage(c.j1), "interview");
 });
 
 test("round 11: `node oj.mjs stop` with the web app closed writes the copy in the mail folder (and the skip marker is read from both)", async () => {
