@@ -193,6 +193,27 @@ test("the record says why an email check did not run, as Applications does: neve
   assert.equal(X.rowResult(zh, s), "你跳过了");
   assert.equal(X.actionText(en, s, ""), "Skipped this email check");
   assert.doesNotMatch(X.reasonDetail(zh, s), /AI 是停下的/);
+  // a check that ran but read nothing (no job applied yet, or paused): never "checked" / "done", the meaning of Applications
+  const idle = (why) => row(why, "claude", "ok");
+  assert.equal(X.actionText(zh, idle("no_jobs"), ""), "这次没看邮件：还没有标过「已投」的岗位");
+  assert.equal(X.rowResult(zh, idle("no_jobs")), "没去看，还没有投的岗位");
+  assert.equal(X.reasonDetail(zh, idle("no_jobs")), "还没有标过「已投」的岗位，所以没去看邮件。投了岗位后才会去看。");
+  assert.equal(X.actionText(en, idle("no_jobs"), ""), "No email read: no job is marked as applied yet");
+  assert.equal(X.rowResult(en, idle("no_jobs")), "Not read: nothing applied yet");
+  assert.equal(X.reasonDetail(en, idle("no_jobs")), "No job is marked as applied yet, so no email was read. It starts once you have applied somewhere.");
+  assert.equal(X.actionText(zh, idle("paused"), ""), "这次没看邮件：好久没打开这个网页");
+  assert.equal(X.rowResult(zh, idle("paused")), "没去看，好久没打开网页");
+  assert.equal(X.reasonDetail(zh, idle("paused")), "好久没打开这个网页，这次就没去看邮件；下次打开网页时会补看。");
+  assert.equal(X.actionText(en, idle("paused"), ""), "No email read: this page wasn't opened for a long time");
+  assert.equal(X.rowResult(en, idle("paused")), "Not read: page not opened for a while");
+  assert.equal(X.reasonDetail(en, idle("paused")), "This page wasn't opened for a long time, so no email was read this time. It checks again when you open the page.");
+  for (const why of ["no_jobs", "paused"]) {
+    for (const s of [X.actionText(zh, idle(why), ""), X.rowResult(zh, idle(why))]) assert.doesNotMatch(s, /看了|做完了/, s);
+    for (const s of [X.actionText(en, idle(why), ""), X.rowResult(en, idle(why))]) assert.doesNotMatch(s, /Checked|Done/, s);
+  }
+  // a check that did read stays "checked"
+  assert.equal(X.actionText(zh, row(null, "claude", "ok"), ""), "看了邮件");
+  assert.equal(X.reasonDetail(zh, row(null, "claude", "ok")), "");
   // other lines keep their own words
   assert.equal(X.reasonDetail(zh, { action: "task_submit", who: "chat_ai", result: "refused", blockedKind: null, why: "not_subscription" }), "你没有允许用 API 付费。");
   assert.match(X.kindStoppedText(zh, "mail", "ai", ""), /^你的 AI 按你的话停下了看邮件/);

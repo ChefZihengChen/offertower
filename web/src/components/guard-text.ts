@@ -468,8 +468,19 @@ export function failReason(it: Pick<LogItem, "action" | "result" | "blockedKind"
 
 /** One line: what happened, to which job. `job` is the job's name ("" when the line is not about a job);
  *  `target` the line of the run a take-back or "不撤了" is about. */
+/** An email check that ran (result ok) but read no email: "no_jobs" (no job marked as applied yet) or "paused" (the page was not
+ *  opened for a long while). Its line never says "checked"; the words mean what Applications says (mail-text.ts noJobsText, lastText). */
+export function mailIdle(it: { action: string; who?: string; result: string; why?: string | null }): "no_jobs" | "paused" | null {
+  if (!isMailRow(it) || it.result !== "ok") return null;
+  const code = (it.why ?? "").split(",")[0];
+  return code === "no_jobs" || code === "paused" ? code : null;
+}
 export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" | "blockedKind" | "domain"> & { scope?: LogItem["scope"]; detail?: Detail | null; why?: string | null; restored?: number | null }, job: string, target = ""): string {
   const on = (zh: string, en: string) => (job ? t(`${zh}：${job}`, `${en}: ${job}`) : t(zh, en));
+  const idle = mailIdle(it);
+  if (idle === "no_jobs") return t("这次没看邮件：还没有标过「已投」的岗位", "No email read: no job is marked as applied yet");
+  // (no 暂停 / pause here: the record has one pair of words for stopping, 停下 / 恢复)
+  if (idle === "paused") return t("这次没看邮件：好久没打开这个网页", "No email read: this page wasn't opened for a long time");
   const fail = failReason(it);
   if (fail) {
     const w = wantText(t, it.action);
@@ -617,6 +628,9 @@ export const undoChangedNothing = (it: Pick<LogItem, "action" | "result"> & { re
 export function rowResult(t: T, it: Pick<LogItem, "action" | "result" | "blockedKind"> & { why?: string | null; restored?: number | null }): string {
   if (it.action === "undo") return undoChangedNothing(it) ? t("没撤成", "Not taken back") : it.result === "partly" ? t("撤回了一部分", "Partly taken back") : it.result === "ok" ? t("撤回了", "Taken back") : resultText(t, it.result);
   if (it.action === "undo_cancel") return undoChangedNothing(it) ? t("没放回", "Not put back") : it.result === "partly" ? t("只放回了一部分", "Put back in part") : it.result === "ok" ? t("放回了", "Put back") : resultText(t, it.result);
+  const idle = mailIdle(it);
+  if (idle === "no_jobs") return t("没去看，还没有投的岗位", "Not read: nothing applied yet");
+  if (idle === "paused") return t("没去看，好久没打开网页", "Not read: page not opened for a while");
   switch (failReason(it)) {
     case null: return resultText(t, it.result);
     case "skipped": return t("你跳过了", "You skipped it");
@@ -634,6 +648,9 @@ export function rowResult(t: T, it: Pick<LogItem, "action" | "result" | "blocked
 export function reasonDetail(t: T, it: Pick<LogItem, "action" | "result" | "blockedKind"> & { why?: string | null; restored?: number | null; tool?: string | null }): string {
   if (undoChangedNothing(it)) return it.why ? `${t("没改成的原因：", "Why: ")}${whyText(t, it.why)}${t("。", ".")}` : t("一处都没改成，记录里没有更细的原因。", "Nothing was changed; the record has no finer reason.");
   const code = (it.why ?? "").split(",")[0];
+  const idle = mailIdle(it);
+  if (idle === "no_jobs") return t("还没有标过「已投」的岗位，所以没去看邮件。投了岗位后才会去看。", "No job is marked as applied yet, so no email was read. It starts once you have applied somewhere.");
+  if (idle === "paused") return t("好久没打开这个网页，这次就没去看邮件；下次打开网页时会补看。", "This page wasn't opened for a long time, so no email was read this time. It checks again when you open the page.");
   switch (failReason(it)) {
     case null: return "";
     case "skipped": case "mail_fail": case "mail_login": return mailWhyText(t, code, it.tool);
