@@ -1201,6 +1201,26 @@ test("a question the app says is the F-1 one (hint code f1_work) says so, in red
   }
 });
 
+test("the red note under a long legal question is not cut off on the right, in English and Chinese: nothing in the panel overflows its row or the card", { skip }, async () => {
+  for (const locale of ["en", "zh_CN"]) for (const hint of ["f1_work", "legal"]) {
+    const qs = QS.map((q) => (q.id === "q_auth" ? { id: q.id, label: q.label, kind: "user", required: true, hint } : q));
+    const { page } = await run({ questions: qs, locale });
+    const r = await page.evaluate(() => {
+      const sh = [...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot, card = sh.querySelector(".c") || sh.firstElementChild;
+      const box = card.getBoundingClientRect(), bad = [];
+      for (const el of sh.querySelectorAll("li, li *, .c p")) {
+        const b = el.getBoundingClientRect();
+        if (el.closest("li.w") && el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0) bad.push(`${el.className || el.tagName}: scroll ${el.scrollWidth} > client ${el.clientWidth}`);
+        if (b.width > 0 && b.right > box.right + 0.5) bad.push(`${el.className || el.tagName}: right ${Math.round(b.right)} > card ${Math.round(box.right)}`);
+      }
+      return { bad, tag: [...sh.querySelectorAll("li .t")].map((t) => t.textContent) };
+    });
+    assert.deepEqual(r.bad, [], `${locale} / ${hint}: ${JSON.stringify(r)}`);
+    assert.ok(r.tag.some((t) => t.length > 20), "the long note is there");
+    await page.close();
+  }
+});
+
 test("a normal fill asks again about every 300 ms, not for every field, and takes no longer than a few tenths of a second more", { skip }, async () => {
   const t0 = Date.now();
   const { page, report } = await run();
