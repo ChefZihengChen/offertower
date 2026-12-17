@@ -143,6 +143,7 @@ export type Fact = {
              quote_before?: string | null; gone_dates?: string[]; dates_told?: { start: string | null; end: string | null; by: number } };
   source_turn: number | null;
   confirmed: boolean;
+  created_at?: string;
   updated_at?: string;
 };
 /** What a fact said before the user changed it; deleted: what another fact said, read from the same words, that the user took away. */

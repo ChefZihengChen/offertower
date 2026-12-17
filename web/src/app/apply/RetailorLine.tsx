@@ -8,9 +8,10 @@ import { errorText } from "@/lib/labels";
 
 /** Finished materials that are being written once more, or should be because the profile changed. The earlier version stays
  *  and can be sent all the while, so this is one line under the job, never its state. Nothing when there is nothing to say.
- *  below: on the job's own page, where the earlier version is under this line. */
-export function RetailorLine({ locale, s, stale, ai, about, posting, below = false, className = "mt-1" }: {
-  locale: Locale; s: JobState; stale: boolean; ai: string | null; about: string; posting: string | null; below?: boolean; className?: string;
+ *  stale: the profile changed since; fits: and all that is written here still matches it. below: on the job's own page, where the
+ *  earlier version is under this line. */
+export function RetailorLine({ locale, s, stale, fits, ai, about, posting, below = false, className = "mt-1" }: {
+  locale: Locale; s: JobState; stale: boolean; fits: boolean; ai: string | null; about: string; posting: string | null; below?: boolean; className?: string;
 }) {
   const t = tFor(locale);
   const { auto } = s;
@@ -36,6 +37,7 @@ export function RetailorLine({ locale, s, stale, ai, about, posting, below = fal
     return frame(t(`这次没做成：${why.text}${below ? "下面" : "这里"}还是上一版。`, `That did not work: ${why.text} ${below ? "The earlier version is still below." : "This is still the earlier version."}`),
       <>{start(t("再试一次", "Try again"))}{act(t("知道了", "Dismiss"), () => void s.undo())}</>, "text-rose-700");
   }
+  if (stale && fits) return frame(t("你的档案改过了。这份还能用，不用重做；想把新内容写进去，再重新定制。", "Your profile changed. This one can still be used as it is; tailor it again only if you want the new parts in it."), start(t("重新定制", "Tailor again")));
   if (stale) return frame(t("你的档案改过了，这份是按改之前写的。", "Your profile changed after this was written."), start(t("重新定制", "Tailor again")), "text-amber-800");
   return null;
 }

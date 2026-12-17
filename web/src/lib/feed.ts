@@ -40,9 +40,12 @@ export async function getProfile(userId: string) {
     from profiles where user_id = $1`, [userId]);
 }
 
+/** A moment the way content.was has it (app/api/facts), to be compared with the ones of the facts. */
+export const stamp = (col: string) => `to_char(${col} at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 /** The facts as they are on file (app/api/facts changes them). For a few days an edit moved the quote to quote_before on file: it is the
  *  quote again here, and asCorrected takes out of it what the user corrected, beside the other facts read from it too. */
-const FACTS_ON_FILE = `select id::int, kind, section, source_turn::int, confirmed, to_char(updated_at at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as updated_at,
+const FACTS_ON_FILE = `select id::int, kind, section, source_turn::int, confirmed,
+    to_char(created_at at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as created_at, to_char(updated_at at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as updated_at,
     case when content ? 'quote_before' then (content - 'quote_before') || jsonb_build_object('quote', coalesce(content->'quote', content->'quote_before')) else content end as content
   from facts where user_id = $1 order by id`;
 export const factsOnFile = (userId: string) => q<Fact>(FACTS_ON_FILE, [userId]);

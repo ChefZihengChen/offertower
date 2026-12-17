@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { getUser } from "@/lib/auth";
 import { json, one, q } from "@/lib/db";
-import { getFacts, getProfile } from "@/lib/feed";
+import { STALE_PACK } from "@/lib/cards";
+import { factsOnFile, getProfile, stamp } from "@/lib/feed";
 import { fitOnePage, fitsOnePage } from "@/lib/pdf";
-import { asStored, check, tidy } from "@/lib/resume";
+import { asCorrected, asKept, check, issuesNow, tidy, type Kept } from "@/lib/resume";
 import { skillsIn } from "@/lib/vocab";
 import type { Issue, Resume } from "@/lib/types";
 
@@ -15,27 +16,31 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]/resu
   const id = Number((await ctx.params).id);
   const b = (await req.json().catch(() => null)) as { edits?: unknown } | null;
   if (!Number.isInteger(id) || !Array.isArray(b?.edits)) return NextResponse.json({ error: "bad_request" }, { status: 400 });
-  const pack = await one<{ resume: Resume }>("select resume from packs where card_id = $1 and user_id = $2", [id, u.id]);
+  const [pack, p, onFile] = await Promise.all([one<Kept>(`select p.mode, p.resume, p.issues, (${STALE_PACK}) as stale, ${stamp("p.updated_at")} as at
+      from packs p join cards c on c.id = p.card_id where p.card_id = $1 and p.user_id = $2`, [id, u.id]), getProfile(u.id), factsOnFile(u.id)]);
   if (!pack) return NextResponse.json({ error: "not found" }, { status: 404 });
-  const resume: Resume = asStored(structuredClone(pack.resume));
+  const facts = asCorrected(onFile), resume: Resume = structuredClone(asKept(pack.resume, facts, p)), before = new Set(issuesNow(pack, onFile, p, { skillsIn }).map((x) => x.where)), changed = new Set<string>();
   const groups = { experience: resume.experience, projects: resume.projects };
   for (const e of b.edits as { group?: unknown; g?: unknown; b?: unknown; heading?: unknown; text?: unknown }[]) {
     const list = e?.group === "experience" || e?.group === "projects" ? groups[e.group] : null;
     const bullet = list && Number.isInteger(e.g) && Number.isInteger(e.b) ? list[e.g as number]?.bullets[e.b as number] : undefined;
     if (!bullet || typeof e.text !== "string" || typeof e.heading !== "string") return NextResponse.json({ error: "bad_request" }, { status: 400 });
-    bullet.heading = e.heading.trim().slice(0, 80);
-    bullet.text = e.text.trim().slice(0, 600);
+    const heading = e.heading.trim().slice(0, 80), text = e.text.trim().slice(0, 600);
+    if (heading === bullet.heading && text === bullet.text) continue;
+    Object.assign(bullet, { heading, text });
+    changed.add(`${e.group === "experience" ? resume.experience[e.g as number].org : resume.projects[e.g as number].name} · ${heading}`);
   }
   for (const g of [...resume.experience, ...resume.projects]) g.bullets = g.bullets.filter((x) => x.text);
-  const [p, facts] = await Promise.all([getProfile(u.id), getFacts(u.id)]);
   let out = tidy(resume, facts, p);
-  const issues: Issue[] = check(out, facts, p, { skillsIn });
+  // what was written now is checked in full; a line left as it was stays as it was found (lib/resume.ts issuesNow)
+  const issues: Issue[] = check(out, facts, p, { skillsIn }).filter((x) => changed.has(x.where) || before.has(x.where));
   const header = p?.resume_header ?? {};
   if (!(await fitsOnePage(out, header))) {
     out = await fitOnePage(out, header);
     if (!(await fitsOnePage(out, header))) issues.push({ where: "", problem: { zh: "超过一页，请写短一些。", en: "Longer than one page: write it shorter." } });
   }
-  await q("update packs set resume = $3::jsonb, issues = $4::jsonb, version = version + 1, updated_at = now() where card_id = $1 and user_id = $2",
+  // updated_at stays: what the user changed in their facts is told from when it was written, also for the lines not touched here
+  await q("update packs set resume = $3::jsonb, issues = $4::jsonb, version = version + 1 where card_id = $1 and user_id = $2",
     [id, u.id, json(out), json(issues)]);
-  return NextResponse.json({ ok: true, issues });
+  return NextResponse.json({ ok: true, issues: issuesNow({ ...pack, resume: out, issues }, onFile, p, { skillsIn }) });
 }

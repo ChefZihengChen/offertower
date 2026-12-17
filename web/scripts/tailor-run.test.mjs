@@ -894,12 +894,13 @@ test("the page tailors with the user's own AI, end to end", { timeout: 900_000, 
   };
 
   await t.test("\"your profile changed\" is said of a resume exactly while it is not from the facts the user has now (user test, 2026-12-17)", async () => {
-    const says = async (id = first) => (await view(id)).includes("Your profile changed after this was written.");
+    const says = async (id = first) => /Your profile changed(?: after this was written)?\./.test(await view(id));
     const some = (await factList()).find((f) => f.kind === "accomplishment"), own = some.content.statement;
     await write({});
     assert.equal(await says(), false, "just written");
     await put(some, `${own} It ran in Tableau.`);
     assert.equal(await says(), true, "a fact changed");
+    assert.ok((await view(first)).includes("This one can still be used as it is"), "words added: nothing has to be done");
     // tailored again, and taken back: the old one is still the old one
     s.script({ writer: ["hold"] });
     await act(first, "tailor", { force: true });
@@ -1018,7 +1019,7 @@ test("the page tailors with the user's own AI, end to end", { timeout: 900_000, 
 
     // 1. the base resume's page: not green; every old line is red and named; 2. it does not print
     const profile = await zh("/profile"), part = section(profile);
-    assert.ok(part.includes("档案改过了，这份底稿是按改之前写的") && part.includes("这些地方和你现在的事实对不上"), "said, with what to do");
+    assert.ok(part.includes("档案改过了，这份底稿是按改之前写的") && part.includes("你的档案改过了，下面这些地方和现在的事实对不上（标红），所以不能打印：") && !part.includes("如果属实"), "said, with what to do");
     assert.equal(profile.includes("已按你的事实检查通过"), false);
     const reds = [...part.matchAll(/<(li|div|p|span)[^>]*data-wrong-line[^>]*>[\s\S]*?<\/\1>(?:<\/div>)?/g)].map((m) => m[0]).join("\n");
     assert.match(reds, /40,000/);
@@ -1067,6 +1068,67 @@ test("the page tailors with the user's own AI, end to end", { timeout: 900_000, 
     assert.ok(again.includes("打印 / 存为 PDF"));
     for (const f of await mine()) await post("/api/facts", { id: f.id, delete: true });
     for (const id of [early, late]) await act(id, "skip");
+    await write({});
+  });
+
+  await t.test("materials written earlier: a typo put right or an experience added leaves them as they are, a verb changed or a fact taken away does not; by hand it comes back (user test, 2026-12-17)", async () => {
+    const org = "Harborpoint Foods", role = "Data Analyst Intern", plain = (h) => h.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<!-- -->/g, "");
+    const zh = async (p) => plain(await (await ask(`${base}${p}`, { headers: { cookie: "lang=zh" } })).text()), pdf = () => ask(`${base}/api/cards/${first}/pdf`);
+    const row = async () => { const h = await zh("/apply"), at = h.indexOf(`data-ready-row="${first}"`); return h.slice(at, h.indexOf("data-ready-row", at + 20) < 0 ? undefined : h.indexOf("data-ready-row", at + 20)); };
+    const FITS = "这份还能用，不用重做；想把新内容写进去，再重新定制。", tell = async (kind, r, statement) => (await post("/api/facts", { kind, org, role: r, start: "2023-06", end: "2023-08", statement })).id;
+    const ids = [await tell("experience", role, `${role} at ${org}`), await tell("accomplishment", "Team", "Led a team of analysts on a priceing review"), await tell("accomplishment", "Orders", "Sorted the incoming order forms")];
+    const fact = async (id) => (await factList()).find((f) => f.id === id);
+    await write({});
+    assert.equal((await post("/api/resume")).status, 200);
+    const holds = async (what) => {
+      assert.equal((await pdf()).status, 200, what);
+      const line = await row(), page = await zh(`/apply/${first}`), profile = await zh("/profile");
+      assert.ok(line.includes(FITS) && page.includes(FITS) && !line.includes("data-wrong-tag"), what);
+      assert.ok(profile.includes('data-base-stale="fits"') && profile.includes("这份还能用，不用重做；想把新内容写进去，再重新生成。") && !profile.includes("要更新") && profile.includes("打印 / 存为 PDF"), what);
+    };
+    await put(await fact(ids[1]), "Led a team of analysts on a pricing review");
+    await holds("a typo");
+    const more = (await post("/api/facts", { kind: "experience", org: "Juniper Books", role: "Cashier", start: "2022-01", end: "2022-05", statement: "Cashier at Juniper Books" })).id;
+    await holds("an experience added");
+
+    // materials and a base resume from before "Expected" was asked for and before it was kept what they were made from
+    await stop();
+    const pg = await PGlite.create(path.join(DATA, "pg"), { extensions: { pg_trgm } });
+    const edu = (await pg.query("select id::int, content from facts where content->>'org' = 'Lakeview University' and kind = 'education'")).rows[0];
+    await pg.query("update facts set content = content || $2::jsonb where id = $1", [edu.id, JSON.stringify({ statement: "M.S. in Business Analytics at Lakeview University, expected graduation May 2027", quote: "M.S. in Business Analytics at Lakeview University, expected graduation May 2027" })]);
+    const older = `jsonb_set(%, '{education}', (select jsonb_agg(case when e->>'school' = 'Lakeview University' then e || '{"end":"May 2027"}' else e end) from jsonb_array_elements(%->'education') e))`;
+    await pg.query(`update packs set made_from = null, resume = ${older.replaceAll("%", "resume")}`);
+    await pg.query(`update base_resumes set made_from = null, content = ${older.replaceAll("%", "content")}`);
+    await pg.close();
+    await start();
+    await holds("older materials, an experience added");
+    for (const p of [`/apply/${first}`, "/profile"]) assert.match(await zh(p), /Expected May 2027/, p);
+    assert.match(pdfText(Buffer.from(await (await pdf()).arrayBuffer())), /Expected May 2027/);
+
+    // what the user takes out of a fact goes with the line that says it, and with nothing else
+    await put(await fact(ids[1]), "Helped a team of analysts on a pricing review");
+    const wrong = async (what, why) => {
+      assert.equal((await pdf()).status, 409, what);
+      const line = await row(), page = await zh(`/apply/${first}`), profile = await zh("/profile");
+      assert.ok(/简历有 \d 处对不上/.test(line) && line.includes("你的档案改过了，这份是按改之前写的。") && !line.includes(FITS), what);
+      assert.match(page, why, what);
+      assert.match(profile, why, what);
+      assert.ok(profile.includes('data-base-stale="wrong"') && !profile.includes("打印 / 存为 PDF"), what);
+    };
+    await wrong("a verb", /「Led」是你改这条事实之前的说法/);
+    const boxes = [...(await zh(`/apply/${first}`)).matchAll(/<textarea[^>]*aria-describedby="wrong-\d+"[^>]*>([^<]*)/g)];
+    assert.ok(boxes.length === 1 && /^Led a team/.test(boxes[0][1]), "that line, and no other, is marked in the editor");
+    const facts = await factList(), g = plainResume(facts).experience.findIndex((e) => e.org === org), say = (b, text) => post(`/api/cards/${first}/resume`, { edits: [{ group: "experience", g, b, heading: "Reporting work", text }] });
+    // another line put right first: this one is still said to be wrong
+    assert.equal((await say(1, "Sorted incoming order forms")).issues.length, 1);
+    await wrong("still", /「Led」是你改这条事实之前的说法/);
+    assert.deepEqual((await say(0, "Helped a team of analysts on a pricing review")).issues, []);
+    assert.equal((await pdf()).status, 200);
+    assert.ok((await row()).includes(FITS));
+
+    await post("/api/facts", { id: ids[2], delete: true });
+    await wrong("taken away", /引用了不存在的事实/);
+    for (const id of [ids[0], ids[1], more]) await post("/api/facts", { id, delete: true });
     await write({});
   });
 

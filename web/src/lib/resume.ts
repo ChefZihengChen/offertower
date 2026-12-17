@@ -1,7 +1,7 @@
 // What the base resume and every tailored resume share: the rules the model writes by, the JSON shape, the check
 // that blocks invented content (PRD "不编造"), and the resume the local demo builds without a model.
 // No imports but types and two plain .mjs files, so a plain Node test can load it (scripts/resume.test.mjs).
-import { asCorrected as corrected, leftBehind as left } from "./corrected.mjs";
+import { asCorrected as corrected, changesSince as changes, leftBehind as left } from "./corrected.mjs";
 import { placeAsTold, placesBeyond, workplaceOf } from "./place-told.mjs";
 import { citation, degreeAhead, endAsTold, foreignIn, HELD, IN_ENGLISH, jobEndAhead, jobEndOpen, MONTHS, NOT_YET, printable, PUBS, usDate } from "./resume-text.mjs";
 import type { Bullet, Fact, Issue, Profile, Resume, ResumeHeader } from "./types";
@@ -624,6 +624,9 @@ function degreeTold(e: Resume["education"][number], p: Pool): { word: string | n
   return { word: ahead.find((x) => x.word)?.word ?? null, now: mine.some((f) => PRESENT.test(`${f.content.end ?? ""} ${f.content.statement}`) || (!!f.content.start && !f.content.end)) };
 }
 
+/** The word of a degree's printed lines that says it is still to come. */
+const markedAhead = (e: Resume["education"][number]) => NOT_YET.exec([e.start, e.end].filter(Boolean).join(" "))?.[0] ?? [e.degree, ...e.details.filter((d) => datesIn(d).size)].map((s) => degreeAhead(s).word).find(Boolean);
+
 const CORRECTED = { numbersSaid, datesIn, claims: [VERBS, PEOPLE, RANKS, AUDIENCE, TECH, OFTEN, SCOPE, QUALIFIED, INDEPENDENT, RESULTS, HONOURS, HONOURS_EDU, PROMOTED] };
 /** The facts on file as everything that prints, checks or shows them has to have them: what the user corrected counts nowhere any more
  *  (lib/corrected.mjs). lib/feed.ts getFacts does it; nothing reads the table past it. */
@@ -632,6 +635,8 @@ export const asCorrected = (facts: Fact[]) => corrected(facts, CORRECTED);
 export const oldDateIn = (f: Fact) => (f.content.gone_dates ?? []).some((d) => datesIn(f.content.statement).has(d));
 /** What has to be kept beside the other facts when one is deleted. */
 export const leftBehind = (fact: Fact, all: Fact[], at: string) => left(fact, all, at, CORRECTED);
+/** What the user did to the facts on file since something was written from them. */
+export const changesSince = (onFile: Fact[], at: string) => changes(onFile, at, CORRECTED);
 
 /** A resume as read from the database: one kept by an earlier version may lack a field (a bullet without "heading"), which every
  *  page, the PDF and the check count on. Nothing is written in: what is missing is empty. */
@@ -644,6 +649,17 @@ export function asStored<T extends Resume>(r: T): T {
     projects: list(r.projects).map((p) => ({ ...p, name: p.name ?? "", bullets: bullets(p.bullets) })),
     skills: list(r.skills).map((s) => ({ ...s, category: s.category ?? "", items: list(s.items), fact_ids: list(s.fact_ids) })),
     ...(r.publications ? { publications: list(r.publications).map((p) => ({ ...p, text: p.text ?? "", fact_ids: list(p.fact_ids) })) } : {}) };
+}
+
+/** A resume as read from the database and as it is shown, printed, checked and handed on: a degree written before the app asked for it
+ *  gets the "Expected" the user said of it, when their words are certain (degreeAhead). Their word put back, not a new one. */
+export function asKept<T extends Resume>(r: T, facts: Fact[], who?: Who | null): T {
+  const kept = asStored(r);
+  return { ...kept, education: kept.education.map((e) => {
+    const printed = [e.degree, e.start, e.end, ...e.details].filter(Boolean).join(" ");
+    if (!datesIn(e.end).size || markedAhead(e) || PRESENT.test(e.end!) || HELD.test(printed) || !degreeTold(e, eduPool(e, facts, who))?.word) return e;
+    return { ...e, end: `Expected ${e.end!.trim()}` };
+  }) };
 }
 
 /** Drop what cannot be tied to the user's own words and can simply be left out: a location or a project link the
@@ -930,7 +946,7 @@ export function check(resume: Resume, facts: Fact[], who?: Who | null, opts: Che
     // a degree still to come is not printed as one already held, nor the other way round
     const told = degreeTold(e, p);
     const printed = [e.degree, e.start, e.end, ...e.details].filter(Boolean).join(" ");
-    const marked = NOT_YET.exec([e.start, e.end].filter(Boolean).join(" "))?.[0] ?? [e.degree, ...e.details.filter((d) => datesIn(d).size)].map((s) => degreeAhead(s).word).find(Boolean);
+    const marked = markedAhead(e);
     // the graduation date the user filled in on the profile, when it is still ahead, says the same
     const ahead = !!who?.grad_date && ownSchool(e, who) && who.grad_date.slice(0, 10) > (opts.today ?? new Date().toISOString().slice(0, 10))
       && [...datesIn(e.end)].some((d) => d.length === 7 && datesIn(who.grad_date).has(d));
@@ -1049,12 +1065,60 @@ export function cleanStrings<T>(v: T, found: string[] = []): T {
   return v;
 }
 
-/** What does not hold in a resume kept for a job, against the facts as they are now. One that was checked when it was written, with
- *  nothing changed since, is as it was found then; one written before a change, or only laid out by the app (a base resume
- *  may have changed under it), has every line checked again. The length of it is no matter of facts: that finding stays. */
-export function issuesNow(kept: { mode: string; resume: Resume; issues: Issue[] | null; stale: boolean }, facts: Fact[], who?: Who | null, opts: { skillsIn?: (s: string) => string[] } = {}): Issue[] {
-  const then = kept.issues ?? [];
-  return kept.mode === "agent" && !kept.stale ? then : [...check(asStored(kept.resume), facts, who, opts), ...then.filter((x) => !x.where)];
+/** A resume that was kept. at: when it was written (the time of the last hand-in, not of a wording changed by hand), like Fact.updated_at. */
+export type Kept = { mode: string; resume: Resume; issues: Issue[] | null; stale: boolean; at: string };
+
+/** Which facts each line of it rests on, by the name the check gives the line. A heading rests on the facts of its own kind about the place;
+ *  one that has none of those left cannot say what it rested on, and neither can a line without ids (both null). */
+function restsOn(r: Resume, facts: Fact[]) {
+  const out = new Map<string, (number | null)[]>();
+  const add = (where: string, ids: (number | null)[]) => out.set(where, [...(out.get(where) ?? []), ...(ids.length ? ids : [null])]);
+  const about = (kind: string, n: string) => { const own = facts.filter((f) => f.kind === kind && (orgKey(f) === norm(n).trim() || near(orgKey(f), norm(n).trim()))).map((f) => f.id); return own.length ? own : [null]; };
+  for (const e of r.experience) {
+    for (const w of [`${e.org} · ${e.title}`, e.org]) add(w, [...(e.fact_ids ?? []), ...about("experience", e.org)]);
+    for (const b of e.bullets) add(`${e.org} · ${b.heading}`, b.fact_ids);
+  }
+  for (const p of r.projects) {
+    add(p.name, p.fact_ids ?? p.bullets.flatMap((b) => b.fact_ids));
+    for (const b of p.bullets) add(`${p.name} · ${b.heading}`, b.fact_ids);
+  }
+  for (const e of r.education) add(e.school, [...e.fact_ids, ...about("education", e.school)]);
+  for (const g of r.skills) add(g.category, g.fact_ids);
+  for (const p of r.publications ?? []) add(`Publications · ${p.text.slice(0, 60)}`, p.fact_ids);
+  return out;
+}
+
+/** The lines that still say what the user has since taken out of the fact they rest on. */
+export function goneFrom(r: Resume, goneIn: (text: string, ids: number[]) => string[]): Issue[] {
+  const lines: [string, string, number[]][] = [
+    ...r.experience.flatMap((e) => e.bullets.map((b): [string, string, number[]] => [`${e.org} · ${b.heading}`, `${b.heading} ${b.text}`, b.fact_ids])),
+    ...r.projects.flatMap((p) => p.bullets.map((b): [string, string, number[]] => [`${p.name} · ${b.heading}`, `${b.heading} ${b.text}`, b.fact_ids])),
+    ...r.education.map((e): [string, string, number[]] => [e.school, e.details.join(". "), e.fact_ids]),
+    ...(r.publications ?? []).map((p): [string, string, number[]] => [`Publications · ${p.text.slice(0, 60)}`, p.text, p.fact_ids]),
+  ];
+  return lines.flatMap(([where, text, ids]) => { const gone = goneIn(text, ids); return gone.length ? [{ where, problem: goneSaid(gone) }] : []; });
+}
+export const goneSaid = (gone: string[]) => ({ zh: `${gone.map((w) => `「${w}」`).join("、")}是你改这条事实之前的说法，现在的事实里没有了`, en: `${quote(gone)} is how this fact read before you changed it, and it does not say so now` });
+
+/** What does not hold in a resume that was kept, against the facts on file now (lib/feed.ts factsOnFile). One that was found right when it was
+ *  written stays so line by line: only a line that rests on a fact the user really changed or took away since can stop matching, and
+ *  one that says what they took out of it does. A fact added changes nothing that is there, and neither does a check that was made
+ *  stricter in the meantime. What the app only laid out (no_ai) nobody has reviewed: all of it is checked each time. */
+export function issuesNow(kept: Kept, onFile: Fact[], who?: Who | null, opts: { skillsIn?: (s: string) => string[] } = {}): Issue[] {
+  const then = kept.issues ?? [], whole = then.filter((x) => !x.where), found = new Set(then.map((x) => x.where));
+  const ids = new Set(onFile.map((f) => f.id)), now = asCorrected(onFile), r = asKept(kept.resume, now, who), rests = restsOn(r, now);
+  const agent = kept.mode === "agent";
+  if (agent && !kept.stale && whole.length === then.length && ![...rests.values()].flat().some((id) => id !== null && !ids.has(id))) return then;
+  const since = changesSince(onFile, kept.at), key = (x: Issue) => `${x.where}\n${x.problem.en}`;
+  const all = check(r, now, who, opts);
+  // what is wrong also without the facts added since: for a line that rests on a changed one, whatever is said of it now
+  const without = since.older.length === now.length ? all : check(r, since.older, who, opts), held = new Set(without.flatMap((x) => [x.where, key(x)]));
+  const before = agent ? new Set(check(r, since.then, who, opts).map(key)) : new Set<string>();
+  const touched = (where: string) => found.has(where) || (rests.get(where) ?? [null]).some((id) => id === null || since.touched(id));
+  const wrong = all.filter((x) => (touched(x.where) ? held.has(x.where) : held.has(key(x)) && !before.has(key(x))));
+  // not said twice of one line: "led a team" is not in the facts, and "led" was taken out of them
+  const said = (g: Issue) => wrong.some((x) => x.where === g.where && [...g.problem.en.matchAll(/"([^"]+)"/g)].every((m) => lc(x.problem.en).includes(lc(m[1]))));
+  return [...wrong, ...goneFrom(r, since.goneIn).filter((g) => !said(g)), ...whole];
 }
 
 /** What the app makes without the user's AI: the facts as written, grouped the way a resume is. Never shown as AI output. */
@@ -1065,16 +1129,9 @@ export function startingResume(base: (Resume & { mode?: string }) | null | undef
   return b && !b.problems.length ? b.resume : filledIn(plainResume(facts), facts, who);
 }
 
-/** Why a job did not start from the base resume: null when there is no base written by the user's AI or the app's
- *  model (nothing to explain), [] when the base still fits the facts, else the lines that no longer do. The job page
- *  shows them, so the user knows which fact changed and that their AI should write the base again. */
-export function baseProblems(base: (Resume & { mode?: string }) | null | undefined, facts: Fact[], who?: Who | null): Issue[] | null {
-  return writtenBase(base, facts, who)?.problems ?? null;
-}
-
 function writtenBase(base: (Resume & { mode?: string }) | null | undefined, facts: Fact[], who?: Who | null) {
   if (!base || (base.mode !== "agent" && base.mode !== "ai")) return null;
-  const { education, experience, projects, skills, publications } = asStored(structuredClone(base));
+  const { education, experience, projects, skills, publications } = asKept(structuredClone(base), facts, who);
   const resume = tidy({ education, experience, projects, skills, ...(publications ? { publications } : {}) }, facts, who);
   return { resume, problems: check(resume, facts, who) };
 }

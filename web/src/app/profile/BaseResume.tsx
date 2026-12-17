@@ -4,14 +4,15 @@ import { ResumePreview } from "@/components/ResumePreview";
 import { box, btn, empty, link } from "@/components/ui";
 import type { Base } from "@/lib/base";
 import { pick, tFor, type Locale } from "@/lib/i18n";
-import { check, headerProblem } from "@/lib/resume";
-import type { Fact, Profile, Resume } from "@/lib/types";
-import { skillsIn } from "@/lib/vocab";
+import { asKept, headerProblem } from "@/lib/resume";
+import type { Fact, Issue, Profile, Resume } from "@/lib/types";
 import { markIssues } from "@/components/bullets";
+import { quoteOf, reasonWord, whereWord } from "@/components/stage-text";
 
 // The resume section of "我的档案": the general one-page resume (PRD F21), what each line rests on, and printing it.
 // Printing the page prints only this resume; everything else here is print:hidden.
-export function BaseResume({ locale, base, profile: p, facts }: { locale: Locale; base: Base | null; profile: Profile; facts: Fact[] }) {
+// check: what of a resume does not match the facts as they are now, every time it is shown (lib/resume.ts issuesNow).
+export function BaseResume({ locale, base, profile: p, facts, check }: { locale: Locale; base: Base | null; profile: Profile; facts: Fact[]; check: (r: Resume) => Issue[] }) {
   const t = tFor(locale);
   const intro = t("通用的一页简历。每个岗位的定制简历从它改起。", "A general one-page resume. Each tailored resume starts from it.");
   if (!base) {
@@ -44,33 +45,33 @@ export function BaseResume({ locale, base, profile: p, facts }: { locale: Locale
       </>
     );
   }
-  const { content } = base;
-  // every line again, each time, against the facts as they are now: a number corrected since is not called checked, nor printed
-  const again = (r: Resume) => check(r, facts, p, { skillsIn });
-  const wrong = markIssues(content, again(content), again);
+  const content = asKept(base.content, facts, p), wrong = markIssues(content, check(content), check), agent = content.mode === "agent";
   return (
     <>
       <div className="mb-4 flex flex-wrap items-start gap-3 print:hidden">
         <div className="min-w-0 max-w-xl text-sm text-slate-600">
           <p>{intro} {t("灰色小号数字是每一行依据的事实编号，打印时不显示。", "The small grey numbers are the facts each line rests on; they do not print.")}</p>
-          {content.mode === "agent" && !base.stale && !wrong.length && <p className="mt-1 text-emerald-800">{t("这份由你的 AI 写，已按你的事实检查通过。", "Written by your AI and checked against your facts.")}</p>}
+          {agent && !base.stale && !wrong.length && <p className="mt-1 text-emerald-800">{t("这份由你的 AI 写，已按你的事实检查通过。", "Written by your AI and checked against your facts.")}</p>}
           {content.mode === "no_ai" && <ByYourAi locale={locale} />}
         </div>
         <ResumeActions locale={locale} place="header" canPrint={!headerProblem(p.resume_header) && !wrong.length} />
       </div>
       {base.stale && (
-        <div data-base-stale className={`mb-4 ${box.attention} print:hidden`}>
-          <p className="font-medium">{t("档案改过了，这份底稿是按改之前写的。", "Your profile changed after this base resume was written.")}</p>
-          <p className="mt-1">{content.mode === "agent"
-            ? t("新岗位不会用它，会直接从你现在的事实写。想更新它：在 Claude Code、Codex 或 Antigravity 里打开这个项目文件夹，对你的 AI 说「开始」，写好后刷新这一页。也可以点【按最新档案重新生成】，马上把现在的事实原样排成一页（不改写）。",
-              "New jobs do not use it: they are written from your facts as they are now. To update it, open this project folder in Claude Code, Codex or Antigravity, say “start” to your AI, and refresh this page when it is done. Or press “Rebuild from my facts” to lay out your facts as they are now right away, without rewording.")
-            : t("点【按最新档案重新生成】就会更新。", "Press “Rebuild from my facts” to update it.")}</p>
+        <div data-base-stale={wrong.length ? "wrong" : "fits"} className={`mb-4 ${wrong.length ? box.attention : box.neutral} print:hidden`}>
+          <p className="font-medium">{wrong.length ? t("档案改过了，这份底稿是按改之前写的。", "Your profile changed after this base resume was written.")
+            : t("档案改过了。这份还能用，不用重做；想把新内容写进去，再重新生成。", "Your profile changed. This one can still be used as it is; make it again only if you want the new parts in it.")}</p>
+          <p className="mt-1">{agent
+            ? t(`新岗位会直接从你现在的事实写，不用这份。${wrong.length ? "想更新它" : "想重新生成"}：在 Claude Code、Codex 或 Antigravity 里打开这个项目文件夹，对你的 AI 说「开始」，写好后刷新这一页。也可以点【按最新档案重新生成】，马上把现在的事实原样排成一页（不改写）。`,
+              `New jobs do not use it: they are written from your facts as they are now. To ${wrong.length ? "update it" : "make it again"}, open this project folder in Claude Code, Codex or Antigravity, say “start” to your AI, and refresh this page when it is done. Or press “Rebuild from my facts” to lay out your facts as they are now right away, without rewording.`)
+            : t("点【按最新档案重新生成】，会按你现在的事实重新排一份。", "Press “Rebuild from my facts”: it is then laid out from your facts as they are now.")}</p>
         </div>
       )}
       {wrong.length > 0 && (
         <div data-base-wrong className={`mb-4 ${box.error} print:hidden`}>
-          <p className="font-medium">{t("这些地方和你现在的事实对不上（下面标红），所以不能打印：", "These do not match your facts as they are now (red below), so it cannot be printed:")}</p>
-          <ul className="mt-1 list-disc pl-5">{wrong.map((x, i) => <li key={i}><b>{x.where}</b>{t("：", ": ")}{pick(locale, x.problem)}</li>)}</ul>
+          <p className="font-medium">{base.stale ? t("你的档案改过了，下面这些地方和现在的事实对不上（标红），所以不能打印：", "Your profile changed, and these no longer match your facts (in red), so it cannot be printed:")
+            : t("下面这些地方和你的事实对不上（标红），所以不能打印：", "These do not match your facts (in red), so it cannot be printed:")}</p>
+          <ul className="mt-1 list-disc space-y-1 pl-5">{wrong.map((x, i) => <li key={i} className="break-words">{x.where && <><b>{whereWord(t, x.where)}</b>{t("：", ": ")}</>}{x.where ? reasonWord(t, x.problem) : pick(locale, x.problem)}{x.text && <span data-said className="block">{quoteOf(t, x)}</span>}</li>)}</ul>
+          {!base.stale && <p className="mt-2">{t("点【按最新档案重新生成】，会按你现在的事实重新排一份。如果是真的但档案里没写，先在上面的「事实」里补上。", "Press “Rebuild from my facts”: it is then laid out from your facts as they are now. If a line is true but missing from your profile, add it under Facts above first.")}</p>}
         </div>
       )}
       <ResumePreview resume={content} header={p.resume_header ?? {}} facts={facts} locale={locale} wrong={wrong} />

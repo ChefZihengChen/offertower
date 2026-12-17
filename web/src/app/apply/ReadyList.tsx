@@ -23,6 +23,8 @@ export type ReadyJob = Job & ApplyJob & { cardId: number;
   opened: string | null;
   /** the profile changed after these materials were written */
   stale: boolean;
+  /** and all that is written in them still matches it */
+  fits: boolean;
   /** how many answers the user should read before the form is filled */
   look: number;
   /** how many places of the resume do not match the user's facts */
@@ -116,7 +118,7 @@ function ReadyRow({ locale, job, quota, ai, fresh, shown, show }: { locale: Loca
         <button type="button" data-remove onClick={() => void remove()} disabled={busy} aria-label={named(t("移除", "Remove"))} className={`${small} ${btn.text}`}>{t("移除", "Remove")}</button>
         {job.opened && <span className="text-sm text-slate-500 sm:ml-auto">{t(`${job.opened} 打开过`, `Opened ${job.opened}`)}</span>}
       </div>
-      {!closed && <RetailorLine locale={locale} s={s} stale={job.stale} ai={ai} about={about} posting={job.posting} />}
+      {!closed && <RetailorLine locale={locale} s={s} stale={job.stale} fits={job.fits} ai={ai} about={about} posting={job.posting} />}
       <ApplyStop locale={locale} a={a} onRemove={() => void remove()} className="mt-2" />
     </div>
   );

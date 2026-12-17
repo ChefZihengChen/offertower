@@ -439,12 +439,11 @@ test("a job's resume starts from the base resume, while the base still passes th
 });
 
 test("why a job did not start from the base: the lines that no longer fit, or nothing to say", () => {
-  assert.equal(R.baseProblems(null, facts, who), null);
-  assert.equal(R.baseProblems({ ...R.plainResume(facts), mode: "no_ai" }, facts, who), null);
-  assert.deepEqual(R.baseProblems({ ...tailored(), mode: "agent" }, facts, who), []);
+  const kept = (on) => R.issuesNow({ mode: "agent", resume: tailored(), issues: [], stale: true, at: "2026-12-12T00:00:00.000000Z" }, on, who);
+  assert.deepEqual(kept(facts), []);
   // fact 4 (the sales dashboard) went after the base was written: its bullet is named, in both languages
   const left = facts.filter((f) => f.id !== 4);
-  const why = R.baseProblems({ ...tailored(), mode: "agent" }, left, who);
+  const why = kept(left);
   assert.ok(why.length > 0);
   assert.ok(why.every((i) => i.problem.zh && i.problem.en));
   assert.ok(why.some((i) => /Brightline Retail/.test(i.where)), JSON.stringify(why));

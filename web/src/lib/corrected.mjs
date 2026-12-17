@@ -202,6 +202,105 @@ export function asCorrected(given, tools) {
   return facts;
 }
 
+// ---------------------------------------------------------------------------------------------------- what changed since something was written
+
+const IRREGULAR = Object.fromEntries("led:lead built:build made:make wrote:write written:write ran:run running:run taught:teach held:hold sent:send found:find sold:sell grew:grow grown:grow kept:keep gave:give given:give took:take taken:take drove:drive driven:drive oversaw:oversee overseen:oversee spoke:speak won:win winning:win met:meet bought:buy brought:bring began:begin chose:choose".split(" ").map((x) => x.split(":")));
+/** A word without its ending: "cleaned", "cleaning" and "cleans" are one, "analysts" and "analysis" two. */
+function root(w) {
+  if (IRREGULAR[w]) return IRREGULAR[w];
+  const s = w.replace(/ies$/, "y").replace(/ied$/, "y").replace(/(?:ing|ed|es|ly|(?<!s)s|e)$/, "");
+  return s.length < 3 ? w : s.replace(/([bdgmnprt])\1$/, "$1");
+}
+const LEADING = new Set("led headed managed supervised oversaw directed spearheaded".split(" ").map(root));
+const FILLER = new Set("also then than when while who which what where into over about after before during between both other very just so but not no if can will would could do did does done had has have he she they them his her their you your us me own every each using used use via through within across".split(" "));
+/** How many letters apart two words are: one put in, left out, changed, or two side by side the other way round. */
+function apart(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[a.length][b.length];
+}
+/** The same word spelled otherwise. "hired" and "fired", "cost" and "cast", "increased" and "decreased" are not. */
+function misspelt(a, b) {
+  const short = Math.min(a.length, b.length), n = apart(a, b);
+  return a[0] === b[0] && (n === 1 ? short >= 5 || (short >= 3 && a.length !== b.length) || (short >= 4 && [...a].sort().join("") === [...b].sort().join("")) : n === 2 && short >= 10);
+}
+const contentWords = (s) => [...wordsIn(s)].filter((w) => !FILLER.has(w));
+/** The words an earlier statement says something with and the fact does not say now; a spelling put right is none. */
+function wordsGone(before, now) {
+  const here = contentWords(now), roots = new Set(here.map(root)), was = new Set(contentWords(before).map(root));
+  const fresh = here.filter((w) => !was.has(root(w)));
+  return contentWords(before).filter((w) => !roots.has(root(w)) && !fresh.some((x) => misspelt(w, x)));
+}
+
+/** How many Chinese characters of it are not there any more: one is a typo put right, two are a word. */
+function hanLost(before, now) {
+  const left = [...String(now ?? "")];
+  return [...String(before ?? "")].filter((ch) => { const at = left.indexOf(ch); if (at >= 0) left.splice(at, 1); return HAN.test(ch) && at < 0; }).length;
+}
+
+/** The facts on file as they were at that moment, without the ones that came later. One that was deleted since is not among them. */
+function asOf(onFile, at) {
+  return onFile.filter((f) => !(f.created_at > at)).map((f) => {
+    const was = f.content.was ?? [], first = was.find((w) => !w.deleted && w.at > at), kept = was.filter((w) => !(w.at > at));
+    if (!first) return { ...f, content: { ...f.content, was: kept } };
+    const { statement, org, role, start, end, org_orig, role_orig } = first;
+    return { ...f, confirmed: kept.some((w) => !w.deleted), updated_at: kept.filter((w) => !w.deleted).at(-1)?.at ?? f.created_at,
+      content: { ...f.content, statement, org, role, start, end, org_orig, role_orig, en: null, numbers: statement.match(/\d[\d,]*(?:\.\d+)?%?/g) ?? [], was: kept } };
+  });
+}
+
+/** What the user did to their facts since something was written from them at that moment ("at": like content.was at). facts: as they are now,
+ *  without the ones added since (older): those change nothing that was written before. then: as they were. touched: is it gone, or
+ *  does it say something else now? A spelling put right, words added, or the employer written longer is not that. goneIn: the words
+ *  of a text that stood in a fact it cites then and stand in none of them now; ids null: not known which, so only in a sentence that
+ *  tells what the fact told. */
+export function changesSince(onFile, at, tools) {
+  // written from facts that were read a moment before
+  const read = new Date(Date.parse(at) - 60_000).toISOString(), byId = new Map(onFile.map((f) => [f.id, f]));
+  const since = new Map(onFile.map((f) => [f.id, (f.content.was ?? []).filter((w) => w.at > read)]));
+  const numbers = (s) => tools.numbersSaid(s).join(), dates = (s) => [...tools.datesIn(s)].join();
+  const longer = (a, b) => { const x = name(a), y = name(b); return x === y || (x.length > 3 && y.length > 3 && (x.includes(y) || y.includes(x))) || misspelt(x, y); };
+  const words = new Map(onFile.map((f) => [f.id, new Set(since.get(f.id).filter((w) => !w.deleted).flatMap((w) => wordsGone(w.statement, said(f.content))))]));
+  const other = (f) => {
+    const c = f.content, was = since.get(f.id).filter((w) => !w.deleted);
+    // changed before what it said was kept: what it said then is not known
+    if (!was.length) return !(f.created_at > at) && f.updated_at > at;
+    return words.get(f.id).size > 0 || was.some((w) => numbers(w.statement) !== numbers(c.statement) || dates(w.statement) !== dates(c.statement) || (w.start || "") !== (c.start || "") || (w.end || "") !== (c.end || "")
+      || !longer(w.org, c.org) || !longer(w.role, c.role) || hanLost(w.statement, c.statement) > 1);
+  };
+  const changed = new Set(onFile.filter(other).map((f) => f.id)), any = changed.size > 0 || [...since.values()].some((l) => l.some((w) => w.deleted));
+  const before = onFile.filter((f) => !(f.created_at > at)), older = asCorrected(before, tools), then = asCorrected(asOf(before, read), tools);
+  // what a fact is held to may change with another one read from the same words
+  const held = (f) => JSON.stringify([f?.content.quote ?? null, f?.content.gone_dates ?? [], f?.content.start ?? null, f?.content.end ?? null]);
+  if (any) older.forEach((f, i) => { if (held(f) !== held(then[i])) changed.add(f.id); });
+  const line = (text) => [...new Map(tokens(text).map((x) => [x.t, { w: x.raw, root: root(x.t) }])).values()];
+  const goneIn = (text, ids) => {
+    const told = new Set();
+    for (const [id, gone] of words) {
+      if (!gone.size || (ids && !ids.includes(id))) continue;
+      const roots = new Set([...gone].map(root)), now = new Set(contentWords(said(byId.get(id).content)).map(root));
+      // who led and does not say so any more did not manage, head or direct it either
+      if ([...roots].some((r) => LEADING.has(r)) && ![...now].some((r) => LEADING.has(r))) for (const r of LEADING) roots.add(r);
+      if (ids) {
+        const others = new Set(ids.filter((x) => x !== id && byId.has(x)).flatMap((x) => contentWords(said(byId.get(x).content)).map(root)));
+        for (const x of line(text)) if (roots.has(x.root) && !others.has(x.root)) told.add(x.w);
+      } else {
+        const was = new Set(since.get(id).filter((w) => !w.deleted).flatMap((w) => contentWords(w.statement).map(root)));
+        for (const s of String(text ?? "").split(/(?<=[.!?。！？])\s*|\n/)) {
+          const here = line(s), hit = here.filter((x) => roots.has(x.root));
+          if (hit.length && here.filter((x) => was.has(x.root) && !roots.has(x.root)).length >= 2) for (const x of hit) told.add(x.w);
+        }
+      }
+    }
+    return [...told];
+  };
+  return { older, then, goneIn, touched: (id) => !byId.has(id) || changed.has(id) };
+}
+
 /** A fact that is deleted takes its numbers and dates with it, and the ones the user had put right in it: what has to be kept beside the
  *  others that were read from the same words ([fact id, entries for content.was]). The facts as they are on file. */
 export function leftBehind(fact, all, at, tools) {

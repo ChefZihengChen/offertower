@@ -21,8 +21,8 @@ import { useAutoApply, type ApplyJob } from "../useAutoApply";
 /** The top of a job's own page once its materials are finished: the title (children), "open link" and "auto-fill", and under
  *  them where the job stands, "I applied", "tailor again" and "remove". run, inRun: the user goes through the finished jobs
  *  one by one ("one at a time"): then "submitted, next" and "skip for now" are there too. */
-export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = false, applied, stale, children }: {
-  job: Job & ApplyJob & { cardId: number }; quota: Quota; ai: string | null; locale: Locale; run?: number[]; inRun?: boolean; applied: boolean; stale: boolean; children: ReactNode;
+export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = false, applied, stale, fits, children }: {
+  job: Job & ApplyJob & { cardId: number }; quota: Quota; ai: string | null; locale: Locale; run?: number[]; inRun?: boolean; applied: boolean; stale: boolean; fits: boolean; children: ReactNode;
 }) {
   const t = tFor(locale);
   const router = useRouter();
@@ -108,7 +108,7 @@ export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = f
         {!applied && s.stage === "ready" && !s.auto && !s.refused && !stale && <button type="button" data-again disabled={busy || s.busy} aria-busy={s.busy} onClick={() => void s.tailor()} className={small}>{s.starting ? starting(t) : t("重新定制", "Tailor again")}</button>}
         {!applied && <button type="button" data-remove disabled={busy} onClick={() => void remove()} className={small}>{t("移除", "Remove")}</button>}
       </div>
-      {!applied && !job.closed && s.stage === "ready" && <RetailorLine locale={locale} s={s} stale={stale} ai={ai} about={name} posting={job.posting} below />}
+      {!applied && !job.closed && s.stage === "ready" && <RetailorLine locale={locale} s={s} stale={stale} fits={fits} ai={ai} about={name} posting={job.posting} below />}
       {inRun && !applied && !job.closed && !inBatch && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <button type="button" disabled={busy} data-submitted-next onClick={async () => { if (await run("applied")) router.push(next); }} className={btn.secondary}>{t("已提交，下一个 →", "Submitted, next →")}</button>

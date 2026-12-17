@@ -1,12 +1,14 @@
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { ensureProfile, requireUser } from "@/lib/auth";
-import { latestBase } from "@/lib/base";
-import { getFacts, getProfile } from "@/lib/feed";
+import { baseKept, latestBase } from "@/lib/base";
+import { factsOnFile, getProfile } from "@/lib/feed";
 import { APPLY_AUTH, FUNCTION, lab, PLACES } from "@/lib/labels";
 import { getT } from "@/lib/locale";
 import { BASICS, MAX_FACTS, missingRequired } from "@/lib/required";
-import { headerProblem, oldDateIn } from "@/lib/resume";
+import { asCorrected, headerProblem, issuesNow, oldDateIn } from "@/lib/resume";
+import { skillsIn } from "@/lib/vocab";
+import type { Resume } from "@/lib/types";
 import { quotaOf } from "@/lib/quota";
 import { NoticeLink } from "@/components/FirstUseNotice";
 import { box, btn, link, page } from "@/components/ui";
@@ -30,8 +32,9 @@ export default async function Profile() {
   const user = await requireUser();
   await ensureProfile(user.id);
   const { locale, t } = await getT();
-  const [p0, facts, quota, base, jar, ai] = await Promise.all([getProfile(user.id), getFacts(user.id), quotaOf(user.id), latestBase(user.id), cookies(), aiTools(user.id)]);
-  const p = p0!;
+  const [p0, onFile, quota, base, jar, ai] = await Promise.all([getProfile(user.id), factsOnFile(user.id), quotaOf(user.id), latestBase(user.id), cookies(), aiTools(user.id)]);
+  const p = p0!, facts = asCorrected(onFile);
+  const check = (resume: Resume) => (base ? issuesNow({ ...baseKept(base), resume }, onFile, p, { skillsIn }) : []);
   const open = readOpen(jar.get(OPEN_COOKIE)?.value);
   const at = (id: string) => ({ id, open: open.includes(id) });
   const missing = missingRequired(p);
@@ -89,8 +92,8 @@ export default async function Profile() {
           <Facts locale={locale} facts={facts} oldDates={facts.filter(oldDateIn).map((f) => f.id)} />
         </ProfileSection>
         <ProfileSection {...at("resume")} prints title={t("简历", "Resume")} summary={!base ? t("还没有", "None yet")
-          : [t(`第 ${base.version} 版`, `Version ${base.version}`), made, base.content.mode === "agent" ? t("你的 AI 写的", "written by your AI") : t("按原句排的", "your facts as written"), base.stale && t("档案改过了，要更新", "your profile changed: update it")].filter(Boolean).join(" · ")}>
-          <BaseResume locale={locale} base={base} profile={p} facts={facts} />
+          : [t(`第 ${base.version} 版`, `Version ${base.version}`), made, base.content.mode === "agent" ? t("你的 AI 写的", "written by your AI") : t("按原句排的", "your facts as written"), base.stale && (check(base.content).length ? t("档案改过了，要更新", "your profile changed: update it") : t("档案改过了，这份还能用", "your profile changed, this one can still be used"))].filter(Boolean).join(" · ")}>
+          <BaseResume locale={locale} base={base} profile={p} facts={facts} check={check} />
         </ProfileSection>
         <ProfileSection {...at("goal")} title={t("每天的目标", "Daily goal")} summary={t(`每天 ${quota.limit} 份`, `${quota.limit} a day`)}>
           <DailyGoal locale={locale} limit={quota.limit} />

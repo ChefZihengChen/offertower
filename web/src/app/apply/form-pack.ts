@@ -2,14 +2,15 @@ import "server-only";
 import { payIn, type CustomPay } from "@/app/add/posting";
 import { cardView, jobOf, type CardRow } from "@/lib/cards";
 import { json, one, q } from "@/lib/db";
-import { getFacts, getProfile } from "@/lib/feed";
+import { factsOnFile, getProfile, stamp } from "@/lib/feed";
 import { answerProblem, applyDrafts, askList, checkDrafts, classify, countryIn, eduOf, isConsentQuestion, jobPlaces, knownOf, legalPreview, payText, rawOf, salaryFor, withCheck, yearsOf,
   type Ctx, type Draft, type Employer, type Form, type Known, type Pay, type Question } from "@/lib/form";
 import { DEGREE } from "@/lib/labels";
 import { canonicalCity, cityKnown } from "@/lib/place-core.mjs";
 import { mayWork } from "@/lib/work-auth";
 import { rangeText } from "./prep-text";
-import { answerAsks, answerClaims, answerFlags, numbersClaimed } from "@/lib/resume";
+import { answerAsks, answerClaims, answerFlags, asCorrected, changesSince, goneSaid, numbersClaimed } from "@/lib/resume";
+import type { Changes } from "@/lib/corrected.mjs";
 import { makePack } from "@/lib/tailor";
 import type { Answer, CustomJob, Fact, Profile } from "@/lib/types";
 import { skillsIn } from "@/lib/vocab";
@@ -47,15 +48,21 @@ export function legalFillOf(profile: Profile) {
   return legalPreview(profileKnown(profile));
 }
 
-type Inputs = { card: CardRow; profile: Profile; facts: Fact[]; known: Known; ctx: Ctx; jd: string; around: string };
+type Inputs = { card: CardRow; profile: Profile; facts: Fact[]; known: Known; ctx: Ctx; jd: string; around: string;
+  /** the facts on file, when the pack was written, and what changed since (worked out when it is asked for) */
+  onFile: Fact[]; at: string | null; since?: Changes;
+  /** how many of its written answers do not hold any more */
+  outdated: number };
 
 // "City, ST" is a US city when the census table (shared/us-cities.json) has it: what decides the codes that are also countries (CA, IN, IL ...)
 const usCity = (city: string, st: string) => cityKnown(canonicalCity(city, st));
 
 /** Everything the rules and the model answer from, read now: the profile, the facts, and the job's own data. */
 async function inputs(userId: string, cardId: number): Promise<Inputs | null> {
-  const [card, profile, facts] = await Promise.all([cardView(userId, cardId), getProfile(userId), getFacts(userId)]);
+  const [card, profile, onFile, pack] = await Promise.all([cardView(userId, cardId), getProfile(userId), factsOnFile(userId),
+    one<{ at: string }>(`select ${stamp("updated_at")} as at from packs where card_id = $1 and user_id = $2`, [cardId, userId])]);
   if (!card || !profile) return null;
+  const facts = asCorrected(onFile);
   const j = jobOf(card);
   // the columns the form rules need that the card's job view does not carry
   const row = card.job ? await one<{ jd_text: string | null; salary_min: string | null; salary_max: string | null; salary_period: string | null; salary_currency: string | null;
@@ -75,7 +82,7 @@ async function inputs(userId: string, cardId: number): Promise<Inputs | null> {
   const h = profile.resume_header ?? {};
   // names a written answer may use without a fact behind them: the job's and the user's own
   const around = [j.company, j.title, h.name, h.location, known.school || edu.school, known.degree || edu.degree, known.major || edu.major].filter(Boolean).join(" ");
-  return { card, profile, facts, known, ctx, jd: (row ? row.jd_text : custom?.jd_text)?.trim() ?? "", around };
+  return { card, profile, facts, known, ctx, jd: (row ? row.jd_text : custom?.jd_text)?.trim() ?? "", around, onFile, at: pack?.at ?? null, outdated: 0 };
 }
 
 const draftRow = (userId: string, cardId: number) => one<DraftRow>(
@@ -120,9 +127,19 @@ export async function prepare(userId: string, cardId: number) {
 // ------------------------------------------------------------------------------------------------ reading
 
 const TOOLS = { numbersIn: numbersClaimed, skillsIn, claims: answerClaims, asks: answerAsks, flags: answerFlags };
-/** What a written answer says that the facts do not say any more: asked only when they changed after it was written. It is then
- *  the user's to put right, like any draft that fails, and the extension does not fill it in. */
-const notAnyMore = (text: string, ids: number[], x: Inputs, question?: string) => (x.card.stale && answerProblem(text, ids, x.facts, TOOLS, x.around, question, { company: jobOf(x.card).company, posting: x.jd })) || undefined;
+/** What a written answer says that the facts do not say any more: asked only when they changed after it was written, and by the same rule
+ *  as a line of the resume (lib/resume.ts issuesNow): only what the user changed or took away counts. It is then the user's to put
+ *  right, like any draft that fails, and the extension does not fill it in. ids: null when they were not kept with it. */
+function notAnyMore(text: string, ids: number[] | null, x: Inputs, question?: string) {
+  if (!x.at || (!x.card.stale && !ids?.some((id) => !x.onFile.some((f) => f.id === id)))) return undefined;
+  const since = (x.since ??= changesSince(x.onFile, x.at));
+  const judge = (facts: Fact[]) => answerProblem(text, ids ?? facts.map((f) => f.id), facts, TOOLS, x.around, question, { company: jobOf(x.card).company, posting: x.jd });
+  const now = judge(x.facts);
+  const gone = since.goneIn(text, ids);
+  const why = now && judge(since.older) && (!ids || ids.some(since.touched) || judge(since.then)?.en !== now.en) ? now : gone.length ? goneSaid(gone) : undefined;
+  if (why) x.outdated++;
+  return why;
+}
 
 /** The stored form with today's rules and profile applied, and the checked answers put in. */
 function live(stored: Form, x: Inputs, d: DraftRow | null): { form: Form; draft: DraftState | null } {
@@ -160,7 +177,7 @@ function liveAnswers(stored: Answer[], x: Inputs): Answer[] {
     if (a.key === "salary") return { ...a, value: s.value, note };
     if (a.key in now) return { ...a, value: now[a.key] };
     // which facts a short answer named is not kept with it: any of them will do
-    const why = a.key.startsWith("why_") && a.value ? notAnyMore(a.value, x.facts.map((f) => f.id), x) : undefined;
+    const why = a.key.startsWith("why_") && a.value ? notAnyMore(a.value, null, x) : undefined;
     return why ? { ...a, check: true, note: L(`你的档案改过了，这一条和现在的事实对不上（${why.zh}）。改好再用，或点【重新定制】。`, `Your profile changed, and this no longer matches your facts (${why.en}). Correct it before you use it, or press "Tailor again".`) } : a;
   });
 }
@@ -169,9 +186,14 @@ function liveAnswers(stored: Answer[], x: Inputs): Answer[] {
 export async function formFor(userId: string, cardId: number, stored: Form | null, answers: Answer[] = []) {
   const x = await inputs(userId, cardId);
   // reworked: the questions went through today's rules and profile just now (false: the stored list is returned as it is)
-  if (!x) return { form: stored, draft: null as DraftState | null, answers, pay: null as Pay | null, reworked: false, country: "" };
-  const got = stored ? live(stored, x, (await draftRow(userId, cardId)) ?? null) : { form: null, draft: null };
-  return { ...got, answers: liveAnswers(answers, x), pay: x.ctx.pay ?? null, reworked: true, country: x.ctx.country ?? "" };
+  if (!x) return { form: stored, draft: null as DraftState | null, answers, pay: null as Pay | null, reworked: false, country: "", outdated: 0 };
+  const got = stored ? live(stored, x, (await draftRow(userId, cardId)) ?? null) : { form: null, draft: null }, common = liveAnswers(answers, x);
+  return { ...got, answers: common, pay: x.ctx.pay ?? null, reworked: true, country: x.ctx.country ?? "", outdated: x.outdated };
+}
+/** How many written answers of a card's pack do not hold any more: with none, and a resume that still matches, it can be used as it is. */
+export async function outdatedAnswers(userId: string, cardId: number) {
+  const pack = await one<{ form: Form | null; answers: Answer[] }>("select form, answers from packs where card_id = $1 and user_id = $2", [cardId, userId]);
+  return pack ? (await formFor(userId, cardId, pack.form, pack.answers)).outdated : 0;
 }
 
 /** For the extension: only answers that are settled. A question still waiting for the model, or left open, is the

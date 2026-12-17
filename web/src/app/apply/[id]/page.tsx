@@ -15,13 +15,13 @@ import { applied as appliedList } from "@/lib/cards";
 import { applySig, parseRun, runPosition, isReady } from "@/lib/queue";
 import { SampleTag } from "@/components/TailorAll";
 import { one } from "@/lib/db";
-import { getFacts, getProfile } from "@/lib/feed";
+import { factsOnFile, getProfile, stamp } from "@/lib/feed";
 import { applyUrl, type Form } from "@/lib/form";
 import { pick } from "@/lib/i18n";
 import { getT } from "@/lib/locale";
 import { quotaOf } from "@/lib/quota";
-import { latestBase } from "@/lib/base";
-import { asStored, baseProblems, check, headerProblem, issuesNow } from "@/lib/resume";
+import { baseKept, latestBase } from "@/lib/base";
+import { asCorrected, asKept, headerProblem, issuesNow } from "@/lib/resume";
 import { skillsIn } from "@/lib/vocab";
 import { aiTools } from "@/lib/tailor-run";
 import type { Answer, Issue, Resume } from "@/lib/types";
@@ -36,7 +36,7 @@ import { LOOK_FIRST, ToCheck } from "@/components/ToCheck";
 import { LiveRefresh } from "../LiveRefresh";
 import { LookTag } from "../LookTag";
 
-type Pack = { mode: string; resume: Resume; issues: Issue[]; answers: Answer[]; keywords: { jd: string; resume: string }[]; gaps: string[]; version: number; updated_at: string; form: Form | null };
+type Pack = { mode: string; resume: Resume; issues: Issue[]; answers: Answer[]; keywords: { jd: string; resume: string }[]; gaps: string[]; version: number; at: string; form: Form | null };
 
 /** An answer the user has to read before using it (lib/types.ts Answer.check): yellow here, counted on "等待投递". */
 const toLook = (a: Answer) => !!a.check && !!a.value;
@@ -57,22 +57,23 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
   const [queue, doneList, quota, ai] = await Promise.all([toApply(user.id), appliedList(user.id), quotaOf(user.id), aiTools(user.id)]);
   // "job i of k" while the user works through the ready ones (this one counts when it is ready)
   const place = inRun && isReady(c) ? runPosition(queue, id, run) : null;
-  const [pack, p, facts, refused, base, tracked] = await Promise.all([
-    one<Pack>("select mode, resume, issues, answers, keywords, gaps, version, updated_at::text, form from packs where card_id = $1 and user_id = $2", [id, user.id]).then((x) => x && { ...x, resume: asStored(x.resume) }),
-    getProfile(user.id), getFacts(user.id),
+  const [stored, p, onFile, refused, base, tracked] = await Promise.all([
+    one<Pack>(`select mode, resume, issues, answers, keywords, gaps, version, ${stamp("updated_at")} as at, form from packs where card_id = $1 and user_id = $2`, [id, user.id]),
+    getProfile(user.id), factsOnFile(user.id),
     // what the last draft was refused for, when that is why the tailoring ended
     c.auto?.error === "check_failed" ? one<{ last_error: unknown }>("select last_error from tasks where user_id = $1 and card_id = $2 and kind = 'tailor' and status = 'open'", [user.id, id]) : null,
     latestBase(user.id),
     // an applied job's stage: changed only on "投递跟进" (/track), the page links there
     one<{ stage: Stage }>("select coalesce(stage, 'applied') as stage from cards where id = $1 and user_id = $2 and applied_at is not null", [id, user.id]),
   ]);
+  const facts = asCorrected(onFile), pack = stored && { ...stored, resume: asKept(stored.resume, facts, p) };
   const j = jobOf(c);
   const applied = !!c.applied_at, sample = c.job?.ats === "sample";
   const written = pack?.mode === "agent";
   const closed = j.closed || c.stage === "closed";
   // not tailored yet, and the facts changed between the base resume and this: the job started from the facts as written
   // instead (lib/base.ts baseToStartFrom), and the page says why. null: nothing to say
-  const staleBase = pack?.mode === "no_ai" && !c.stale && base?.stale ? baseProblems(base.content, facts, p) : null;
+  const staleBase = pack?.mode === "no_ai" && !c.stale && base?.stale && base.content.mode === "agent" ? issuesNow(baseKept(base), onFile, p) : null;
   // The form as the page shows it: the stored questions under today's rules and profile, with the checked answers
   // of the AI put in (app/apply/form-pack.ts). The name, email, phone and links are read now, not when the pack was made.
   const shown = pack ? await formFor(user.id, id, pack.form, pack.answers) : null;
@@ -81,7 +82,10 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
   // a resume never leaves (PDF, print, extension) without a name in Latin letters and an email (P0-3)
   const noHeader = headerProblem(header);
   // an older one is checked again, line by line, against the facts as they are now
-  const issues = pack ? issuesNow({ ...pack, stale: c.stale }, facts, p, { skillsIn }) : [], blocked = !pack || issues.length > 0;
+  const again = (resume: Resume) => (pack ? issuesNow({ ...pack, resume, stale: c.stale }, onFile, p, { skillsIn }) : []);
+  const issues = pack ? again(pack.resume) : [], blocked = !pack || issues.length > 0;
+  // the profile changed and every line and answer still holds: nothing has to be done
+  const fits = !blocked && !shown?.outdated;
   // the web address the pack was made from may be anything the user pasted: only a web link becomes a link
   const posting = j.url && /^https?:\/\//i.test(j.url) ? j.url : null;
   const job = { cardId: id, jobKey: c.job_key, stage: c.stage, auto: c.auto, saved: c.decision === "saved" || c.stage === "idle" || !!c.saved_at, closed, company: realCompany(j.company), title: j.title ?? "", posting };
@@ -91,7 +95,7 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
   const inForm = (form?.questions ?? []).filter(fellBack).length, look = written && !applied ? answers.filter(toLook).length + inForm : 0;
   // the first of them on the page: the form's questions stand above the common answers
   const lookFirst = inForm ? null : answers.find(toLook)?.key;
-  const problems = pack ? markIssues(pack.resume, issues, (r) => check(r, facts, p, { skillsIn })) : [];
+  const problems = pack ? markIssues(pack.resume, issues, again) : [];
   const name = (
     <>
       <p className="text-sm break-words text-slate-600">{companyWord(t, j.company)}{sample && <SampleTag locale={locale} className="ml-2" />}</p>
@@ -126,7 +130,7 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
             <p className="font-medium">{staleBase.length ? t("这份没有用你的底稿简历：底稿写好之后，你的事实有改动，底稿里有几处对不上了。",
               "This resume does not start from your base resume: your facts changed after the base was written, and some of its lines no longer match.")
               : t("这份没有用你的底稿简历：底稿写好之后，你的事实有改动。", "This resume does not start from your base resume: your facts changed after the base was written.")}</p>
-            <ul className="mt-1 list-disc pl-5">{staleBase.slice(0, 5).map((x, i) => <li key={i} className="break-words">{x.where && <><b>{x.where}</b>{t("：", ": ")}</>}{pick(locale, x.problem)}</li>)}</ul>
+            <ul className="mt-1 list-disc pl-5">{staleBase.slice(0, 5).map((x, i) => <li key={i} className="break-words">{x.where && <><b>{whereWord(t, x.where)}</b>{t("：", ": ")}</>}{reasonWord(t, x.problem)}</li>)}</ul>
             <p className="mt-2">{t("不影响【定制材料】，它会按现在的事实写。想更新底稿：在 Claude Code、Codex 或 Antigravity 里打开这个项目文件夹，说「开始」。", "This does not affect \"Tailor materials\": it writes from your facts as they are now. To bring the base up to date, open this project folder in Claude Code, Codex or Antigravity and say \"start\".")} <Link href="/profile#resume" className="underline">{t("看底稿简历", "See the base resume")}</Link></p>
           </div>
         )}
@@ -199,7 +203,7 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
         {place && <span data-queue-pos className="text-sm text-slate-600">{t(`第 ${place.i} / ${place.k} 份`, `Job ${place.i} of ${place.k}`)}</span>}
       </div>
       {written ? (
-        <ApplyActions key={c.stage === "ready" ? "ready" : "other"} locale={locale} quota={quota} ai={ai.tool?.name ?? null} run={run} inRun={inRun} applied={applied} stale={c.stale}
+        <ApplyActions key={c.stage === "ready" ? "ready" : "other"} locale={locale} quota={quota} ai={ai.tool?.name ?? null} run={run} inRun={inRun} applied={applied} stale={c.stale} fits={fits}
           job={{ ...job, id, made: true, form: form ? applyUrl(form.ats, form.board, form.job_id) : null, by: c.apply_by ?? "other", auth: applyAuth(p?.onboarding), sample, issues: issues.length > 0, noHeader: !!noHeader }}>{name}</ApplyActions>
       ) : name}
       {tracked && (

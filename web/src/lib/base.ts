@@ -1,7 +1,7 @@
 import "server-only";
 import { json, one } from "./db";
-import { getFacts, getProfile } from "./feed";
-import { asStored, check, filledIn, plainResume, tidy } from "./resume";
+import { getFacts, getProfile, stamp } from "./feed";
+import { asStored, check, filledIn, plainResume, tidy, type Kept } from "./resume";
 import { skillsIn } from "./vocab";
 import type { Issue, Resume } from "./types";
 
@@ -9,7 +9,7 @@ import type { Issue, Resume } from "./types";
 // Each build is a new version; tailoring reads the latest one as a starting point, unless the facts changed since.
 
 /** stale: it was made from other facts than the user has now. Nothing starts from it then, and its page checks every line again. */
-export type Base = { version: number; stale: boolean; content: Resume & { gaps: string[]; issues: Issue[]; mode: "no_ai" | "agent"; made_at: string } };
+export type Base = { version: number; stale: boolean; at: string; content: Resume & { gaps: string[]; issues: Issue[]; mode: "no_ai" | "agent"; made_at: string } };
 
 /** The same rule as for a pack (lib/cards.ts STALE_PACK), for queries on "base_resumes b". */
 export const STALE_BASE = `(case when b.made_from is not null then b.made_from <> base_inputs(b.user_id)
@@ -18,9 +18,12 @@ export const STALE_BASE = `(case when b.made_from is not null then b.made_from <
 export const baseInputs = async (userId: string) => (await one<{ d: string }>("select base_inputs($1::uuid) as d", [userId]))?.d ?? null;
 
 export async function latestBase(userId: string) {
-  const b = await one<Base>(`select b.version, b.content, ${STALE_BASE} as stale from base_resumes b where b.user_id = $1 order by b.version desc limit 1`, [userId]);
+  const b = await one<Base>(`select b.version, b.content, ${STALE_BASE} as stale, ${stamp("b.created_at")} as at from base_resumes b where b.user_id = $1 order by b.version desc limit 1`, [userId]);
   return b && { ...b, content: { ...asStored(b.content), issues: b.content.issues ?? [], gaps: b.content.gaps ?? [] } };
 }
+
+/** A base resume for lib/resume.ts issuesNow. */
+export const baseKept = (b: Base): Kept => ({ mode: b.content.mode, resume: b.content, issues: b.content.issues, stale: b.stale, at: b.at });
 
 /** The base resume a job may start from. */
 export const baseToStartFrom = async (userId: string) => { const b = await latestBase(userId); return b && !b.stale ? b.content : null; };
@@ -33,7 +36,7 @@ export const keepBase = (userId: string, content: Base["content"], madeFrom: str
 
 /** The base resume, built again from all the facts: the facts as written, grouped the way a resume is (the user's own
  *  AI writes the polished one and hands it in through lib/agent.ts). */
-export async function makeBase(userId: string): Promise<Omit<Base, "stale">> {
+export async function makeBase(userId: string): Promise<Omit<Base, "stale" | "at">> {
   const from = await baseInputs(userId);
   const [p, all, last] = await Promise.all([getProfile(userId), getFacts(userId), latestBase(userId)]);
   if (!all.length) throw new Error("no_facts");

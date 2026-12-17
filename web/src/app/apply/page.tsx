@@ -13,7 +13,8 @@ import { StartArea } from "./StartArea";
 import { TailoringBlock, type MakingJob } from "./TailoringBlock";
 import { applyAuth } from "@/lib/apply-auth";
 import { one, q } from "@/lib/db";
-import { getFacts, getProfile } from "@/lib/feed";
+import { factsOnFile, getProfile, stamp } from "@/lib/feed";
+import { outdatedAnswers } from "./form-pack";
 import { applyUrl, type Form } from "@/lib/form";
 import { headerProblem, issuesNow } from "@/lib/resume";
 import { aiTools } from "@/lib/tailor-run";
@@ -38,9 +39,9 @@ const webLink = (u: string | null | undefined) => (u && /^https?:\/\//i.test(u) 
 export default async function ApplyList({ searchParams }: PageProps<"/apply">) {
   const user = await requireUser();
   const { locale, t } = await getT();
-  const [list, done, quota, ask, ai, saved, p, facts, forms] = await Promise.all([toApply(user.id), applied(user.id), quotaOf(user.id), clockOf(user.id).then((c) => track.askToday(user.id, c)), aiTools(user.id), savedList(user.id), getProfile(user.id), getFacts(user.id),
+  const [list, done, quota, ask, ai, saved, p, onFile, forms] = await Promise.all([toApply(user.id), applied(user.id), quotaOf(user.id), clockOf(user.id).then((c) => track.askToday(user.id, c)), aiTools(user.id), savedList(user.id), getProfile(user.id), factsOnFile(user.id),
     // look: the answers to be read first, as the job's own page marks them: the short ones with "check", the form's written ones that fell back to the user's words
-    q<{ id: number; mode: string; resume: Resume; issues: Issue[]; stale: boolean; ats: Form["ats"] | null; board: string; job_id: string; look: number }>(`select p.card_id::int as id, p.mode, p.resume, p.issues, (${STALE_PACK}) as stale,p.form->>'ats' as ats, p.form->>'board' as board, p.form->>'job_id' as job_id,
+    q<{ id: number; mode: string; resume: Resume; issues: Issue[]; stale: boolean; at: string; ats: Form["ats"] | null; board: string; job_id: string; look: number }>(`select p.card_id::int as id, p.mode, p.resume, p.issues, (${STALE_PACK}) as stale, ${stamp("p.updated_at")} as at, p.form->>'ats' as ats, p.form->>'board' as board, p.form->>'job_id' as job_id,
             (select count(*) from jsonb_array_elements(p.answers) a where a->>'check' = 'true' and coalesce(a->>'value', '') <> '')::int
           + (select count(*) from form_drafts d cross join jsonb_array_elements(d.answers) a where d.card_id = p.card_id and a->>'fallback' = 'true' and coalesce(a->>'answer', '') <> ''
                 and exists (select 1 from jsonb_array_elements(p.form->'questions') x where x->>'id' = a->>'id' and x->'options'->0 is null))::int as look
@@ -49,7 +50,9 @@ export default async function ApplyList({ searchParams }: PageProps<"/apply">) {
   const auth = applyAuth(p?.onboarding), noHeader = !!headerProblem(p?.resume_header ?? {});
   const formOf = new Map(forms.flatMap((f) => (f.ats ? [[f.id, applyUrl(f.ats, f.board, f.job_id)] as const] : [])));
   const lookOf = new Map(forms.map((f) => [f.id, f.look]));
-  const wrongOf = new Map(forms.filter((f) => f.mode === "agent").map((f) => [f.id, issuesNow(f, facts, p, { skillsIn }).length]));
+  const wrongOf = new Map(forms.filter((f) => f.mode === "agent").map((f) => [f.id, issuesNow(f, onFile, p, { skillsIn }).length]));
+  // the answers of the ones whose profile changed under them, and whose resume still matches: do they hold too?
+  const oldAnswers = new Map(await Promise.all(forms.filter((f) => f.mode === "agent" && f.stale && !wrongOf.get(f.id)).map(async (f) => [f.id, await outdatedAnswers(user.id, f.id)] as const)));
   const opened = (at: string | null) => at && new Date(at).toLocaleDateString(locale === "en" ? "en-US" : "zh-CN", { month: "numeric", day: "numeric", timeZone: p?.timezone ?? undefined });
   const base = (c: CardRow) => {
     const j = jobOf(c);
@@ -57,7 +60,7 @@ export default async function ApplyList({ searchParams }: PageProps<"/apply">) {
   };
   const making: MakingJob[] = list.filter((c) => c.stage === "tailoring" || c.stage === "paused" || c.stage === "failed").map(base);
   const ready: ReadyJob[] = list.filter((c) => c.stage === "ready" || c.stage === "closed").map((c) => ({ ...base(c), id: c.id, closed: c.stage === "closed", written: c.ai === "review", made: c.ai === "review",
-    form: formOf.get(c.id) ?? null, by: c.apply_by ?? "other", auth, sample: c.job?.ats === "sample", issues: !!wrongOf.get(c.id), wrong: wrongOf.get(c.id) ?? 0, noHeader, look: c.ai === "review" ? lookOf.get(c.id) ?? 0 : 0, stale: c.stale, opened: opened(c.apply_clicked) }));
+    form: formOf.get(c.id) ?? null, by: c.apply_by ?? "other", auth, sample: c.job?.ats === "sample", issues: !!wrongOf.get(c.id), wrong: wrongOf.get(c.id) ?? 0, noHeader, look: c.ai === "review" ? lookOf.get(c.id) ?? 0 : 0, stale: c.stale, fits: !wrongOf.get(c.id) && !oldAnswers.get(c.id), opened: opened(c.apply_clicked) }));
   const open = ready.filter((j) => !j.closed);
   // the jobs a batch may hold, by card: those on the list and the latest applied ones (a batch keeps its sent rows)
   const names = Object.fromEntries([...list, ...done.slice(0, 40)].map((c) => {
