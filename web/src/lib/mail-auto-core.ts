@@ -126,11 +126,15 @@ export type RunStatus = {
   read: number; updates: number; dropped: number; lastSuccessAt: number | null;
   /** the user stopped it: not a failure, nothing of the run was kept */
   stopped?: boolean; repeated?: number; reported?: { k: string; d?: string; due?: string | null; at: number }[];
+  /** a make-up run: why it was started ("missed": the time passed while the computer was off, "paused": the checks had paused for 30 days) */
+  why?: "missed" | "paused";
   /** how many times the AI tool was run: 1, or 2 when the first answer was unreadable or incomplete */
   aiRuns?: number;
 };
-/** changed: the jobs this run changed (and not taken back); undoable: how many of its changes "undo this run" can still take back */
-export type LastRun = Omit<RunStatus, "reported"> & { changed: { card: number; company: string }[]; undoable: number };
+/** updated: how many jobs this run changed by itself (does not go down when they are taken back); changed: those still changed (not taken back), with company;
+ *  undone: those taken back; undoable: how many "undo this run" can still take back; toPick: questions of this run still waiting for the user.
+ *  (`updates` and `read` are the runner's own counts, as before: `updates` = what it handed in, changes and questions together.) */
+export type LastRun = Omit<RunStatus, "reported"> & { changed: { card: number; company: string }[]; undoable: number; updated: number; undone: number; toPick: number };
 
 export type MailState = {
   supported: boolean; tools: DetectedTool[]; recommended: MailTool | null;
@@ -140,8 +144,8 @@ export type MailState = {
   thisRun: { startedAt: number; trigger: string } | null;
   /** the time and tool chosen last time (kept after turning it off, so turning it on again needs no choice) */
   prefs: { time: string; tool: MailTool } | null;
-  /** the last run was a catch-up run (the computer was off at the time) */
-  caughtUp: boolean;
+  /** the last run was a make-up run: "missed" (the computer was off at the time) or "paused" (the 30-day pause ended when the page was opened) */
+  caughtUp: "missed" | "paused" | null;
 };
 
 type Mem = { gen: number; enabling: { tool: MailTool } | null; fail: { reason: FailCode } | null; busy: Promise<void> | null; importing: Promise<unknown> | null; stopped?: boolean; thisRun: { startedAt: number; trigger: string } | null };
@@ -215,9 +219,13 @@ export function mailWith(deps: MailDeps) {
     await launchctl(["bootout", `${domain()}/${P.label}`]);   // a job of the same name from before: out first
     return (await launchctl(["bootstrap", domain(), P.plist])).ok;
   }
-  async function uninstall() {
-    await launchctl(["bootout", `${domain()}/${P.label}`]);
-    fs.rmSync(P.plist, { force: true });
+  /** Take the daily job out. false: it is still there (the plist stays then, so it can be tried again). "Not loaded" is not a failure. */
+  async function uninstall(): Promise<boolean> {
+    const out = await launchctl(["bootout", `${domain()}/${P.label}`]);
+    // bootout also fails when the job was never loaded: only a job that still shows up afterwards counts as not removed
+    if (!out.ok && (await launchctl(["print", `${domain()}/${P.label}`])).ok) return false;
+    try { fs.rmSync(P.plist, { force: true }); } catch { return false; }
+    return !fs.existsSync(/* turbopackIgnore: true */ P.plist);
   }
   /** waitBusy: false from inside the background work itself (it would wait for itself) */
   async function stopRunning(waitBusy: boolean) {
@@ -233,19 +241,21 @@ export function mailWith(deps: MailDeps) {
     }
     if (waitBusy && mem.busy) await mem.busy.catch(() => {});
   }
-  async function wipe(waitBusy = true) {
+  /** Stop a run, take the job out, delete the folder. When the job is still there nothing else is deleted (it would be left running with no files). */
+  async function wipe(waitBusy = true): Promise<{ ok: true } | { ok: false; code: "launchctl" | "folder" }> {
     await stopRunning(waitBusy);
-    await uninstall();
-    fs.rmSync(P.dir, { recursive: true, force: true });
+    if (!(await uninstall())) return { ok: false, code: "launchctl" };
+    try { fs.rmSync(P.dir, { recursive: true, force: true }); } catch { /* checked below */ }
+    return fs.existsSync(/* turbopackIgnore: true */ P.dir) ? { ok: false, code: "folder" } : { ok: true };
   }
 
   // ---------------------------------------------------------------------------------------------- one run
 
   /** Start the runner and wait until it ends; then take in what it found. Returns its status. */
-  function runner(trigger: string, userId: string): Promise<RunStatus | null> {
+  function runner(trigger: string, userId: string, why?: "missed" | "paused"): Promise<RunStatus | null> {
     const cfg = configOf();
     return new Promise((resolve) => {
-      const child = spawn(deps.node ?? fs.realpathSync(process.execPath), [P.file("run.mjs"), `--trigger=${trigger}`], {
+      const child = spawn(deps.node ?? fs.realpathSync(process.execPath), [P.file("run.mjs"), `--trigger=${trigger}`, ...(why ? [`--why=${why}`] : [])], {
         cwd: P.dir, stdio: "ignore", detached: true, env: R.minimalEnv(env, cfg?.bin) as NodeJS.ProcessEnv,
       });
       mem.thisRun = { startedAt: now(), trigger };
@@ -301,9 +311,14 @@ export function mailWith(deps: MailDeps) {
       `select distinct card_id::int from card_updates where user_id = $1 and source = 'ai_email' and auto and status = 'confirmed' and undone_at is null
           and card_id is not null and run_id = $2 and from_stage is distinct from to_stage`, [userId, s.runId]).catch(() => [])).map((r) => r.card_id);
     const undoable = await deps.track.undoableInRun(userId, s.runId).catch(() => 0);
+    // every job this run changed by itself, taken back or not: the count does not go down with an undo
+    const updated = (await deps.db.one<{ n: number }>(
+      `select count(distinct card_id)::int as n from card_updates where user_id = $1 and source = 'ai_email' and auto and status = 'confirmed'
+          and card_id is not null and run_id = $2 and from_stage is distinct from to_stage`, [userId, s.runId]).catch(() => null))?.n ?? ids.length;
+    const toPick = await deps.track.toPickInRun(userId, s.runId).catch(() => 0);
     const { reported: _kept, ...rest } = s;   // the hashes of what was reported are for the runner only
     void _kept;
-    return { ...rest, changed: ids.map((card) => ({ card, company: names.get(card) ?? "" })), undoable };
+    return { ...rest, changed: ids.map((card) => ({ card, company: names.get(card) ?? "" })), undoable, updated, undone: Math.max(0, updated - ids.length), toPick };
   }
 
   // the time and tool chosen last time: kept as a row in events (not private, and nothing else of the app is touched)
@@ -338,13 +353,13 @@ export function mailWith(deps: MailDeps) {
       supported: mac(), tools, recommended: rec, enabled, enabling: !!mem.enabling, enableFailed: mem.fail,
       tool: cfg?.tool ?? mem.enabling?.tool ?? null, time: cfg?.time ?? prefs?.time ?? DEFAULT_TIME, running: !!mem.busy || !!lock, lastRun, showFailDialog,
       thisRun: lock ? { startedAt: lock.at, trigger: lock.trigger ?? "schedule" } : mem.thisRun, prefs,
-      caughtUp: !!lastRun && lastRun.trigger === "catchup" && lastRun.ok,
+      caughtUp: lastRun && lastRun.trigger === "catchup" && lastRun.ok && !lastRun.paused ? (lastRun.why === "paused" ? "paused" : "missed") : null,
     };
   }
 
   // ---------------------------------------------------------------------------------------------- turning on and off
 
-  type Fail = { ok: false; code: "unsupported" | "no_tool" | "bad_time" | "test_guard" | "not_enabled" | "launchctl" };
+  type Fail = { ok: false; code: "unsupported" | "no_tool" | "bad_time" | "test_guard" | "not_enabled" | "launchctl"; reason?: "off" };
 
   /** Turn it on: write the files, run once now, and only when that run works install the daily job. Returns at once;
    *  the first run takes a minute or two (state() says "enabling"). A failed first run leaves nothing behind. */
@@ -415,20 +430,24 @@ export function mailWith(deps: MailDeps) {
   }
 
   /** Turn it off: the job is taken out, a run that is going is stopped, the folder is deleted. Nothing stays. */
-  async function disable(): Promise<{ ok: true }> {
+  async function disable(): Promise<{ ok: true } | { ok: false; code: "launchctl" | "folder" }> {
     mem.gen++;
     mem.enabling = null;
     mem.fail = null;
-    if (mac()) { try { guard(); await wipe(); } catch { /* a test run: nothing real to take out */ } }
-    return { ok: true };
+    if (!mac()) return { ok: true };
+    try { guard(); } catch { return { ok: true }; }   // a test run: nothing real to take out
+    try { return await wipe(); } catch { return { ok: false, code: "folder" }; }
   }
 
   /** "Try again" / "check now": find the program again, write the runner and its lock again, run. Not turned on yet: the same as turning it on. */
   async function retry(o: { tool?: unknown; time?: unknown } = {}, trigger = "retry"): Promise<{ ok: true; started: boolean } | Fail> {
+    void o;   // the tool and time are the saved ones here; only enable takes new ones
     if (!mac()) return { ok: false, code: "unsupported" };
     try { guard(); } catch { return { ok: false, code: "test_guard" }; }
     const cfg = configOf();
-    if (!cfg || !isEnabled()) return enable(o);
+    // Not on: it is NOT turned on here. Another tab may have just turned it off, and "check now" must not undo that. (The first turning on, and
+    // "try again" after it failed, go through enable.)
+    if (!cfg || !isEnabled()) return mem.enabling ? { ok: true, started: false } : { ok: false, code: "not_enabled", reason: "off" };
     if (await isRunning()) return { ok: true, started: false };
     const userId = await deps.userId();
     const t = detectTools(env, platform).find((x) => x.id === cfg.tool);
@@ -471,7 +490,7 @@ export function mailWith(deps: MailDeps) {
             const t = detectTools(env, platform).find((x) => x.id === cfg.tool);
             if (t?.found && t.path) {
               writeConfig({ ...cfg, bin: t.path });
-              background(runner("catchup", userId));
+              background(runner("catchup", userId, status?.paused && o.touch ? "paused" : "missed"));
             }
           }
         }

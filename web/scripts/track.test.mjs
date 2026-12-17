@@ -159,17 +159,23 @@ test("DEC-013: a change that moves a job backwards, or over what the user set af
   // the user says yes: it is changed, and can be undone (and does not wait again)
   assert.deepEqual(await K.confirmUpdate(U, p.id), { ok: true, changed: true, card: c.j1 });
   assert.equal(await stageOf(c.j1), "interview");
-  assert.deepEqual(await K.undoUpdate(U, p.id), { ok: true });
+  assert.deepEqual(await K.undoUpdate(U, p.id), { ok: true, reopened: true });
   assert.equal(await stageOf(c.j1), "rejected");
-  assert.equal((await K.proposals(U)).length, 1);
+  assert.equal((await K.proposals(U)).length, 2, "the question waits again (the user's own answer, taken back)");
   // "no": nothing changes; the same email does not come back; undo of the "no" brings the question back
-  const q = (await K.proposals(U))[0];
+  const q = (await K.proposals(U)).find((x) => x.card.id === c.j3);
   assert.equal(await K.dismissUpdate(U, q.id), true);
   assert.equal(await stageOf(c.j3), "offer");
-  assert.equal((await K.proposals(U)).length, 0);
+  assert.equal((await K.proposals(U)).length, 1, "only the reopened question of the first job is left");
   assert.deepEqual((await K.submit(U, [good(c.j3, { to_stage: "assessment", email_subject: "A test" })], clock())).skipped.map((s) => s.reason), ["duplicate"]);
-  await K.undoUpdate(U, q.id);
-  assert.equal((await K.proposals(U)).length, 1);
+  assert.deepEqual(await K.undoUpdate(U, q.id), { ok: true, reopened: true });
+  assert.equal((await K.proposals(U)).length, 2);
+  // answering a question that was already answered (another tab): refused with its own reason, nothing changes twice
+  assert.deepEqual(await K.confirmUpdate(U, p.id), { ok: false, code: "already_done" });
+  const dead = await db.one("select id::int from card_updates where status = 'dismissed' or undone_at is not null order by id limit 1");
+  assert.equal(await K.dismissUpdate(U, dead.id), "already_done");
+  assert.equal(await K.dismissUpdate(U, 999999), false, "no such question");
+  assert.equal((await K.proposals(U)).length, 2);
   // the user set the stage themselves after the day of the email: the email does not overwrite it (an older email, an older day)
   await K.setStage(U, c.j2, "assessment");
   const old = await K.submit(U, [good(c.j2, { to_stage: "offer", email_date: day(-3), email_subject: "Old news" })], clock());

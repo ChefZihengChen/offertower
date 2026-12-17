@@ -223,13 +223,16 @@ function stopIfRequested() {
 
 async function main() {
   const trigger = (process.argv.find((a) => a.startsWith("--trigger=")) ?? "--trigger=schedule").slice(10).replace(/[^\w-]/g, "").slice(0, 20);
+  // why a make-up run was started (the web page says): the time was missed, or the checks had been paused for the page not being opened
+  const whyArg = (process.argv.find((a) => a.startsWith("--why=")) ?? "").slice(6);
+  const why = whyArg === "paused" || whyArg === "missed" ? whyArg : undefined;
   const config = readJson(at("config.json")) ?? {};
   const timeoutMs = Number.isFinite(config.timeoutMs) && config.timeoutMs > 0 ? config.timeoutMs : C.TIMEOUT_MS;
   if (!takeLock(DAY, trigger)) { log("another run is under way"); return; }
   const startedAt = Date.now();
   const prev = readJson(at("status.json")) ?? {};
   const runId = `${new Date(startedAt).toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}-${process.pid}`;
-  const status = { runId, trigger, tool: String(config.tool ?? ""), startedAt, finishedAt: 0, ok: false, reason: null, stopped: false, paused: false, noJobs: false,
+  const status = { runId, trigger, ...(why ? { why } : {}), tool: String(config.tool ?? ""), startedAt, finishedAt: 0, ok: false, reason: null, stopped: false, paused: false, noJobs: false,
     read: 0, updates: 0, dropped: 0, repeated: 0, aiRuns: 0, lastSuccessAt: typeof prev.lastSuccessAt === "number" ? prev.lastSuccessAt : null,
     reported: Array.isArray(prev.reported) ? prev.reported : [] };
   run.status = status;

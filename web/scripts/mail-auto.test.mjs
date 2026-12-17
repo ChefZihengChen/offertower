@@ -304,7 +304,7 @@ test("opening the page: results are taken in, jobs.json is refreshed, a missed r
   assert.equal(during.running, true);
   await w.idle();
   const s = await w.mail.state();
-  assert.deepEqual([w.claude.ran(), s.lastRun.trigger, s.lastRun.ok, s.showFailDialog, s.caughtUp], [true, "catchup", true, false, true]);
+  assert.deepEqual([w.claude.ran(), s.lastRun.trigger, s.lastRun.ok, s.showFailDialog, s.caughtUp], [true, "catchup", true, false, "missed"]);
   assert.deepEqual(s.lastRun.changed, [{ card: c.j2, company: "Quillstone" }]);
   assert.equal((await db.one("select due_on::text from cards where id = $1", [c.j2])).due_on, "2026-12-20");
 
@@ -322,6 +322,7 @@ test("opening the page: results are taken in, jobs.json is refreshed, a missed r
   await w.mail.open({ touch: true });
   await w.idle();
   assert.deepEqual([w.claude.ran(), w.status().paused, w.status().trigger], [true, false, "catchup"]);
+  assert.equal((await w.mail.state()).caughtUp, "paused", "made up after the 30-day pause: not the same as a missed time");
   await w.mail.disable();
 });
 
@@ -444,13 +445,13 @@ test("undo a run: everything one run changed goes back, a job changed again sinc
   assert.deepEqual([(await w.mail.state()).lastRun.undoable, (await w.mail.state()).lastRun.changed.map((x) => x.card).sort()], [2, [c.j1, c.j2].sort()]);
   await K.setStage(U, c.j2, "dropped");                              // changed again since
   assert.equal((await w.mail.state()).lastRun.undoable, 1);
-  assert.deepEqual(await w.mail.undoRun(runId), { ok: true, undone: 1, skipped: 1 });
+  assert.deepEqual(await w.mail.undoRun(runId), { ok: true, undone: 1, skipped: 1, kept: 1 });
   assert.equal((await db.one("select stage from cards where id = $1", [c.j1])).stage, "applied");
   assert.equal((await db.one("select stage from cards where id = $1", [c.j2])).stage, "dropped", "left alone");
   assert.equal((await db.one("select stage from cards where id = $1", [c.j3])).stage, "offer", "another run's change stays");
-  assert.equal((await K.proposals(U)).length, 0, "the run's question to the user is closed");
+  assert.equal((await K.proposals(U)).length, 1, "the run's question to the user stays: it is the user's to answer");
   assert.equal((await w.mail.state()).lastRun.undoable, 0);
-  assert.deepEqual(await w.mail.undoRun(runId), { ok: true, undone: 0, skipped: 1 }, "again: nothing more to take back; the changed job is still left alone");
+  assert.deepEqual(await w.mail.undoRun(runId), { ok: true, undone: 0, skipped: 1, kept: 1 }, "again: nothing more to take back; the changed job is still left alone");
   // the same letters again: nothing comes back
   put("b.json", [upd(c.j1), upd(c.j3, { card: undefined, candidates: [c.j1, c.j3], to_stage: "assessment", email_subject: "A test" })]);
   assert.deepEqual(await w.mail.importInbox(U), { auto: 0, proposed: 0 });
@@ -461,7 +462,7 @@ test("undo a run: everything one run changed goes back, a job changed again sinc
   put("c.json", [upd(c.j1, { to_stage: "interview", email_subject: "Mine" })], "run-user");
   await w.mail.importInbox(U);
   assert.equal((await db.one("select stage from cards where id = $1", [c.j1])).stage, "interview");
-  assert.deepEqual(await w.mail.undoRun("run-user"), { ok: true, undone: 1, skipped: 0 });
+  assert.deepEqual(await w.mail.undoRun("run-user"), { ok: true, undone: 1, skipped: 0, kept: 0 });
   await w.mail.disable();
 });
 
@@ -575,4 +576,139 @@ test("the jobs file has the application number read from the job's link when it 
   await w.idle();
   const jobs = JSON.parse(fs.readFileSync(w.P.file("jobs.json"), "utf8")).jobs;
   assert.deepEqual(jobs.map((j) => [j.title, j.application_id]).sort(), [["Business Analyst", ""], ["Data Scientist", "R-7781"]]);
+});
+
+// ------------------------------------------------------------------------------------------------ round 6
+
+const putInbox = (w, name, updates, runId) => fs.writeFileSync(path.join(w.P.inbox, name), JSON.stringify({ version: 1, runId, updates }));
+const ask = (c, o = {}) => upd(c.j3, { card: undefined, candidates: [c.j1, c.j3], to_stage: "assessment", email_subject: "A test", summary: "An online assessment.", ...o });
+
+test("round 6, items 1 + 3: undo of a run keeps the questions it left; lastRun says updated / changed / undone / toPick / tool", async () => {
+  const c = await cards();
+  const w = world();
+  w.claude.set({ mode: "ok", answer: { emails: [] } });
+  await w.mail.enable({});
+  await w.idle();
+  const runId = w.status().runId;
+  putInbox(w, "a.json", [upd(c.j1), upd(c.j2, { to_stage: "rejected" }), ask(c)], runId);
+  await w.mail.importInbox(U);
+  let l = (await w.mail.state()).lastRun;
+  assert.deepEqual([l.updated, l.changed.length, l.undone, l.toPick, l.tool, l.undoable], [2, 2, 0, 1, "claude", 2]);
+  assert.deepEqual(await w.mail.undoRun(runId), { ok: true, undone: 2, skipped: 0, kept: 1 });
+  l = (await w.mail.state()).lastRun;
+  assert.deepEqual([l.updated, l.changed, l.undone, l.toPick, l.undoable], [2, [], 2, 1, 0], "updated does not go down with an undo");
+  assert.equal((await K.proposals(U)).length, 1, "the question is still there");
+  // the tool shown is the one that ran, not the one set now
+  w.claude.set({ mode: "ok", answer: { emails: [] } });
+  await w.mail.settings({ tool: "codex" });
+  assert.equal((await w.mail.state()).lastRun.tool, "claude");
+  await w.mail.disable();
+});
+
+test("round 6, item 2: taking back the user's own pick puts the question back as it was; an automatic change never returns to the questions", async () => {
+  const c = await cards();
+  const w = world();
+  w.claude.set({ mode: "ok", answer: { emails: [] } });
+  await w.mail.enable({});
+  await w.idle();
+  const runId = w.status().runId;
+  putInbox(w, "a.json", [ask(c), upd(c.j2)], runId);
+  await w.mail.importInbox(U);
+  const q = (await K.proposals(U))[0];
+  const before = { subject: q.email_subject, date: q.email_date, summary: q.summary, to: q.to_stage, cand: q.candidates.map((x) => x.id).sort() };
+  // the user picks the second job of the company
+  assert.deepEqual(await K.confirmUpdate(U, q.id, c.j3), { ok: true, changed: true, card: c.j3 });
+  assert.equal((await db.one("select stage from cards where id = $1", [c.j3])).stage, "assessment");
+  assert.equal((await K.proposals(U)).length, 0);
+  assert.deepEqual(await K.undoUpdate(U, q.id), { ok: true, reopened: true });
+  assert.equal((await db.one("select stage from cards where id = $1", [c.j3])).stage, "applied", "the job is back where it was");
+  const again = await K.proposals(U);
+  assert.equal(again.length, 1);
+  assert.deepEqual({ subject: again[0].email_subject, date: again[0].email_date, summary: again[0].summary, to: again[0].to_stage, cand: again[0].candidates.map((x) => x.id).sort() }, before, "same question, same candidates");
+  assert.equal(again[0].card, null);
+  // the trace stays in the record (the taken-back pick, struck out)
+  assert.equal((await db.one("select count(*)::int as n from card_updates where card_id = $1 and undone_at is not null", [c.j3])).n, 1);
+  // the same letter read again: no second question
+  putInbox(w, "b.json", [ask(c)], "run-again");
+  assert.deepEqual(await w.mail.importInbox(U), { auto: 0, proposed: 0 });
+  assert.equal((await K.proposals(U)).length, 1);
+  // it can be picked again (the other job this time), and "not any of them" taken back also returns it
+  assert.deepEqual(await K.confirmUpdate(U, again[0].id, c.j1), { ok: true, changed: true, card: c.j1 });
+  // an automatic change never comes back as a question, and the same letter does not change the job again
+  const h = (await K.history(U, c.j2)).at(-1);
+  assert.deepEqual(await K.undoUpdate(U, h.id), { ok: true });
+  assert.equal((await K.proposals(U)).filter((x) => x.card?.id === c.j2).length, 0);
+  putInbox(w, "c.json", [upd(c.j2)], "run-again2");
+  assert.deepEqual(await w.mail.importInbox(U), { auto: 0, proposed: 0 });
+  assert.equal((await db.one("select stage from cards where id = $1", [c.j2])).stage, "applied");
+  await w.mail.disable();
+});
+
+test("round 6, item 2: 'not any of them' taken back returns the question with its candidates", async () => {
+  const c = await cards();
+  const w = world();
+  w.claude.set({ mode: "ok", answer: { emails: [] } });
+  await w.mail.enable({});
+  await w.idle();
+  putInbox(w, "a.json", [ask(c)], w.status().runId);
+  await w.mail.importInbox(U);
+  const q = (await K.proposals(U))[0];
+  assert.equal(await K.dismissUpdate(U, q.id), true);
+  assert.equal((await K.proposals(U)).length, 0);
+  assert.deepEqual(await K.undoUpdate(U, q.id), { ok: true, reopened: true });
+  const back = (await K.proposals(U))[0];
+  assert.deepEqual([back.id, back.candidates.length, back.email_subject], [q.id, 2, "A test"]);
+  assert.equal(await K.dismissUpdate(U, q.id), true);
+  assert.equal(await K.dismissUpdate(U, q.id), "already_done", "answered twice (two tabs)");
+  assert.deepEqual(await K.confirmUpdate(U, q.id, c.j1), { ok: false, code: "already_done" });
+  await w.mail.disable();
+});
+
+test("round 6, item 5: 'check now' / 'try again' never turns it on again after another tab turned it off", async () => {
+  await cards();
+  const w = world();
+  w.claude.set({ mode: "ok", answer: { emails: [] } });
+  await w.mail.enable({});
+  await w.idle();
+  assert.deepEqual(await w.mail.disable(), { ok: true });
+  w.claude.reset();
+  const calls = w.lc.calls().length;
+  assert.deepEqual(await w.mail.retry({}, "manual"), { ok: false, code: "not_enabled", reason: "off" });
+  assert.deepEqual(await w.mail.retry({}, "retry"), { ok: false, code: "not_enabled", reason: "off" });
+  await w.idle();
+  assert.deepEqual([w.claude.ran(), fs.existsSync(w.P.dir), fs.existsSync(w.P.plist), w.lc.calls().length], [false, false, false, calls], "nothing was started or installed");
+  // the first turning on (and "try again" after it failed) is enable, unchanged
+  assert.deepEqual(await w.mail.enable({}), { ok: true, started: true });
+  await w.idle();
+  assert.equal((await w.mail.state()).enabled, true);
+  await w.mail.disable();
+});
+
+test("round 6, item 7: turning off says so when the job or the folder could not be removed", async () => {
+  await cards();
+  const w = world();
+  w.claude.set({ mode: "ok", answer: { emails: [] } });
+  await w.mail.enable({});
+  await w.idle();
+  // the job cannot be taken out and is still loaded: not done, and nothing else is deleted (the job would be left running with no files)
+  w.lc.failOn(["bootout"]);
+  assert.deepEqual(await w.mail.disable(), { ok: false, code: "launchctl" });
+  assert.deepEqual([fs.existsSync(w.P.dir), fs.existsSync(w.P.plist), (await w.mail.state()).enabled], [true, true, true]);
+  // bootout fails only because the job was never loaded: that is not a failure
+  w.lc.failOn(["bootout", "print"]);
+  assert.deepEqual(await w.mail.disable(), { ok: true });
+  assert.deepEqual([fs.existsSync(w.P.dir), fs.existsSync(w.P.plist)], [false, false]);
+  // the folder cannot be deleted: a file inside a read-only folder
+  w.lc.failOn([]);
+  w.claude.set({ mode: "ok", answer: { emails: [] } });
+  await w.mail.enable({});
+  await w.idle();
+  const locked = path.join(w.P.dir, "locked");
+  fs.mkdirSync(locked);
+  fs.writeFileSync(path.join(locked, "x"), "x");
+  fs.chmodSync(locked, 0o500);
+  try {
+    if (process.getuid?.() !== 0) assert.deepEqual(await w.mail.disable(), { ok: false, code: "folder" });
+  } finally { fs.chmodSync(locked, 0o700); }
+  assert.deepEqual(await w.mail.disable(), { ok: true });
 });

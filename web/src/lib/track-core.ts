@@ -304,15 +304,19 @@ export function trackWith({ q, one }: Db) {
   }
 
   /** Take back one change (code: moved_on = the job has changed again since, first = it was the first record: use unapply). */
-  async function undoUpdate(userId: string, updateId: number): Promise<{ ok: true } | { ok: false; code: string }> {
+  async function undoUpdate(userId: string, updateId: number): Promise<{ ok: true; reopened?: true } | { ok: false; code: string }> {
     const u = await one<{ id: number; card_id: number | null; from_stage: Stage | null; from_stage_at: string | null; to_stage: Stage; source: Source; status: UpdateStatus; due_on: string | null; undone: boolean;
-      from_next_step: string | null; from_due_on: string | null; from_saved: boolean }>(
-      "select id::int, card_id::int, from_stage, from_stage_at::text, to_stage, source, status, due_on::text, (undone_at is not null) as undone, from_next_step, from_due_on::text, from_saved from card_updates where id = $1 and user_id = $2", [updateId, userId]);
+      from_next_step: string | null; from_due_on: string | null; from_saved: boolean; auto: boolean; unsure: boolean; summary: string | null; email_subject: string | null; email_date: string | null;
+      candidates: number[]; run_id: string | null }>(
+      `select id::int, card_id::int, from_stage, from_stage_at::text, to_stage, source, status, due_on::text, (undone_at is not null) as undone, from_next_step, from_due_on::text, from_saved,
+              auto, unsure, summary, email_subject, email_date::text, candidates::int[] as candidates, run_id
+         from card_updates where id = $1 and user_id = $2`, [updateId, userId]);
     if (!u) return { ok: false, code: "not_found" };
     if (u.status === "proposed" || u.undone) return { ok: true };
     if (u.status === "dismissed") {
+      // "not this one / change nothing" taken back: the question is waiting again, with its candidates, subject, day and sentence as they were
       await q("update card_updates set status = 'proposed', decided_at = null where id = $1", [updateId]);
-      return { ok: true };
+      return { ok: true, reopened: true };
     }
     if (!u.card_id) return { ok: false, code: "not_found" };
     if (!u.from_stage) return { ok: false, code: "first" };
@@ -327,6 +331,14 @@ export function trackWith({ q, one }: Db) {
     // the change stays in the record, struck out. An email change does not go back to waiting for an answer, and that email is
     // never imported again (submit looks for a record of it in any state)
     await q("update card_updates set undone_at = now() where id = $1", [updateId]);
+    // A choice the user made on "pick one" (a company's job, or "make it rejected") goes back to waiting: the same question again, as a new
+    // row (the taken-back choice stays in the history). An email change made by itself does not: that email is never read again.
+    if (u.source === "ai_email" && !u.auto) {
+      await q(`insert into card_updates (card_id, user_id, to_stage, source, status, summary, email_subject, email_date, due_on, candidates, unsure, run_id)
+               values ($1, $2, $3, 'ai_email', 'proposed', $4, $5, $6::date, $7::date, $8::bigint[], $9, $10)`,
+        [u.candidates.length ? null : u.card_id, userId, u.to_stage, u.summary, u.email_subject, u.email_date, u.due_on, u.candidates, u.unsure, u.run_id]);
+      return { ok: true, reopened: true };
+    }
     return { ok: true };
   }
 
@@ -339,9 +351,10 @@ export function trackWith({ q, one }: Db) {
 
   /** "Yes, that is right" on a suggestion. cardId: which job, when the suggestion was unsure (must be one of its candidates). */
   async function confirmUpdate(userId: string, updateId: number, cardId?: number): Promise<{ ok: true; changed: boolean; card: number } | { ok: false; code: string }> {
-    const u = await one<{ card_id: number | null; to_stage: Stage; due_on: string | null; candidates: number[] }>(
-      "select card_id::int, to_stage, due_on::text, candidates::int[] as candidates from card_updates where id = $1 and user_id = $2 and status = 'proposed'", [updateId, userId]);
+    const u = await one<{ card_id: number | null; to_stage: Stage; due_on: string | null; candidates: number[]; status: UpdateStatus }>(
+      "select card_id::int, to_stage, due_on::text, candidates::int[] as candidates, status from card_updates where id = $1 and user_id = $2", [updateId, userId]);
     if (!u) return { ok: false, code: "not_found" };
+    if (u.status !== "proposed") return { ok: false, code: "already_done" };   // answered before (here or in another tab)
     const target = u.card_id ?? (cardId && u.candidates.includes(cardId) ? cardId : null);
     if (!target) return { ok: false, code: "pick_card" };
     const prev = await mine(userId, target);
@@ -355,8 +368,10 @@ export function trackWith({ q, one }: Db) {
   }
 
   /** "No, that is wrong": nothing changes. */
-  async function dismissUpdate(userId: string, updateId: number) {
-    return !!(await one("update card_updates set status = 'dismissed', decided_at = now() where id = $1 and user_id = $2 and status = 'proposed' returning id", [updateId, userId]));
+  async function dismissUpdate(userId: string, updateId: number): Promise<boolean | "already_done"> {
+    if (await one("update card_updates set status = 'dismissed', decided_at = now() where id = $1 and user_id = $2 and status = 'proposed' returning id", [updateId, userId])) return true;
+    // it exists but is not waiting any more: answered before, here or in another tab
+    return (await one("select 1 as k from card_updates where id = $1 and user_id = $2", [updateId, userId])) ? "already_done" : false;
   }
 
   // ------------------------------------------------------------------------------------------------ the daily question
@@ -606,20 +621,24 @@ export function trackWith({ q, one }: Db) {
         where u.user_id = $1 and u.run_id = $2 and u.status = 'confirmed' and u.auto and u.undone_at is null and coalesce(c.stage, 'applied') = u.to_stage`, [userId, runId]))?.n ?? 0;
   }
 
-  /** Take back everything one run of the daily email check changed. A job that changed again since is left as it is (skipped).
-   *  What the run left for the user to choose is closed too. That email is not taken again either way. */
+  /** Take back everything one run of the daily email check changed by itself. A job that changed again since is left as it is (skipped).
+   *  What the run left for the user to choose stays as it is (kept = how many are still waiting): they are the user's to answer. That email
+   *  is not taken again either way. */
   async function undoRun(userId: string, runId: string) {
-    const rows = await q<{ id: number; status: UpdateStatus }>(
-      "select id::int, status from card_updates where user_id = $1 and run_id = $2 and undone_at is null and source = 'ai_email' and (status = 'proposed' or (status = 'confirmed' and auto)) order by id desc", [userId, runId]);
+    const rows = await q<{ id: number }>(
+      "select id::int from card_updates where user_id = $1 and run_id = $2 and undone_at is null and source = 'ai_email' and status = 'confirmed' and auto order by id desc", [userId, runId]);
     let undone = 0, skipped = 0;
     for (const r of rows) {
-      if (r.status === "proposed") { await dismissUpdate(userId, r.id); continue; }
       const res = await undoUpdate(userId, r.id);
       if (res.ok) undone++; else skipped++;
     }
-    return { ok: true as const, undone, skipped };
+    return { ok: true as const, undone, skipped, kept: await toPickInRun(userId, runId) };
+  }
+  /** How many questions of one run still wait for the user's pick. */
+  async function toPickInRun(userId: string, runId: string) {
+    return (await one<{ n: number }>("select count(*)::int as n from card_updates where user_id = $1 and run_id = $2 and source = 'ai_email' and status = 'proposed'", [userId, runId]))?.n ?? 0;
   }
 
-  return { appliedList, countsOf, proposals, navCount, history, setStage, undoableInRun, undoRun, markApplied, unapply, reapply, editCard, snooze, undoUpdate, undoLast, confirmUpdate, dismissUpdate,
+  return { appliedList, countsOf, proposals, navCount, history, setStage, undoableInRun, undoRun, toPickInRun, markApplied, unapply, reapply, editCard, snooze, undoUpdate, undoLast, confirmUpdate, dismissUpdate,
     askToday, askClose, askAnswer, askNone, askUndoNo, askUndoYes, appliedForAi, appliedForMail, openedNotApplied, appliedToday, submit };
 }

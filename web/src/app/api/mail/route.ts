@@ -6,7 +6,10 @@ import { mail } from "@/lib/mail-auto";
 // Only reads. The first run takes a minute or two: the page asks again every few seconds while "enabling" or "running" is true.
 //   -> { supported, tools: [{ id, name, supported, found, path }], recommended, enabled, enabling, enableFailed: { reason } | null,
 //        tool, time, running, lastRun: { startedAt, finishedAt, ok, reason, paused, noJobs, read, updates, dropped, trigger, runId,
-//        lastSuccessAt, changed: [{ card, company }] } | null, showFailDialog, caughtUp }
+//        lastSuccessAt, changed: [{ card, company }], undoable, updated, undone, toPick, tool, why? } | null, showFailDialog,
+//        caughtUp: "missed" | "paused" | null }
+//   lastRun.updated: jobs this run changed by itself (stays when they are taken back); changed: those still changed; undone: those taken back;
+//   toPick: questions of this run still waiting; updates: what the runner handed in (changes and questions together, as before).
 export async function GET() {
   return NextResponse.json(await mail.state());
 }

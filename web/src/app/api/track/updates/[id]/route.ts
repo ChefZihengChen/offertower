@@ -17,13 +17,17 @@ export async function POST(req: Request, ctx: RouteContext<"/api/track/updates/[
     case "confirm": {
       const card = typeof b.card === "number" && Number.isSafeInteger(b.card) ? b.card : undefined;
       const r = await track.confirmUpdate(u.id, id, card);
-      return r.ok ? NextResponse.json({ ok: true, changed: r.changed, card: r.card }) : err(r.code, r.code === "pick_card" ? 422 : 404);
+      return r.ok ? NextResponse.json({ ok: true, changed: r.changed, card: r.card })
+        : NextResponse.json({ error: r.code, ...(r.code === "already_done" ? { reason: "already_done" } : {}) }, { status: r.code === "pick_card" ? 422 : r.code === "already_done" ? 409 : 404 });
     }
-    case "dismiss":
-      return (await track.dismissUpdate(u.id, id)) ? NextResponse.json({ ok: true }) : err("not_found", 404);
+    case "dismiss": {
+      const r = await track.dismissUpdate(u.id, id);
+      return r === true ? NextResponse.json({ ok: true })
+        : r === "already_done" ? NextResponse.json({ error: "already_done", reason: "already_done" }, { status: 409 }) : err("not_found", 404);
+    }
     case "undo": {
       const r = await track.undoUpdate(u.id, id);
-      return r.ok ? NextResponse.json({ ok: true }) : err(r.code, r.code === "not_found" ? 404 : 409);
+      return r.ok ? NextResponse.json(r.reopened ? { ok: true, reopened: true } : { ok: true }) : err(r.code, r.code === "not_found" ? 404 : 409);
     }
     default:
       return err("unknown action", 400);

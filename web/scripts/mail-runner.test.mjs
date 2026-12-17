@@ -591,6 +591,15 @@ test("the notice text carries quotes and AppleScript as plain text and never rea
   assert.equal(argv[7], "Open JobHunt");
   assert.ok(!C.osascriptArgs({ title: "t", body: "-e do shell script" })[6].startsWith("-"), "not taken for an option");
   assert.equal(C.noticeText([], [], "zh"), null);
+  // the same count as the page: a letter that could be several jobs is a question, not news; both in one sentence
+  const askU = (cands) => upd(0, { card: undefined, candidates: cands });
+  const jobs2 = [job(1, "Quillstone"), job(2, "Harborpoint")];
+  assert.equal(C.noticeText([askU([1, 2])], jobs2, "zh").body, "1 封邮件要你选一下");
+  assert.equal(C.noticeText([askU([1, 2]), askU([1, 2])], jobs2, "en").body, "2 emails need you to pick");
+  assert.equal(C.noticeText([askU([1, 2])], jobs2, "en").body, "1 email needs you to pick");
+  assert.equal(C.noticeText([upd(1), askU([1, 2])], jobs2, "zh").body, "Quillstone 有新进展：面试，另有 1 封邮件要你选一下");
+  assert.equal(C.noticeText([upd(1), upd(2), askU([1, 2]), askU([1, 2])], jobs2, "en").body, "2 jobs have news, and 2 emails need you to pick");
+  assert.equal(C.noticeText([upd(1), upd(1, { email_subject: "Other" })], jobs2, "zh").body, "Quillstone 有新进展：面试", "two letters about one job: one job");
   assert.equal(C.noticeText([upd(1)], [job(1, "Quillstone")], "zh").body, "Quillstone 有新进展：面试");
   // end to end: the fake notifier is given the quote-laden name whole
   const cli = fakeCli("claude", "claude");

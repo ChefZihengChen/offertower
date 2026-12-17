@@ -568,16 +568,22 @@ export const STAGE_WORD = {
 export function noticeText(updates, jobs, lang) {
   if (!updates.length) return null;
   const byCard = new Map(jobs.map((j) => [j.card, j]));
+  // the same count as the page: a letter matched to exactly one job is news about that job; one that could be several jobs is a question
   const keys = new Map();
-  for (const u of updates) keys.set(u.card ?? u.candidates[0], u);
-  const words = STAGE_WORD[lang === "en" ? "en" : "zh"];
+  let pick = 0;
+  for (const u of updates) { if (u.card !== undefined && u.card !== null) keys.set(u.card, u); else pick++; }
+  const en = lang === "en";
+  const words = STAGE_WORD[en ? "en" : "zh"];
   const title = "Open JobHunt";
+  const askText = pick ? (en ? `${pick} ${pick === 1 ? "email needs" : "emails need"} you to pick` : `${pick} 封邮件要你选一下`) : "";
+  if (!keys.size) return { title, body: askText };
+  let news;
   if (keys.size === 1) {
     const [card, u] = [...keys.entries()][0];
     const company = byCard.get(card)?.company ?? "";
-    return { title, body: lang === "en" ? `News from ${company}: ${words[u.to_stage]}` : `${company} 有新进展：${words[u.to_stage]}` };
-  }
-  return { title, body: lang === "en" ? `${keys.size} jobs have news` : `${keys.size} 个岗位有新进展` };
+    news = en ? `News from ${company}: ${words[u.to_stage]}` : `${company} 有新进展：${words[u.to_stage]}`;
+  } else news = en ? `${keys.size} jobs have news` : `${keys.size} 个岗位有新进展`;
+  return { title, body: askText ? (en ? `${news}, and ${askText}` : `${news}，另有 ${askText}`) : news };
 }
 
 /** The arguments of osascript: the text goes in as arguments, never into the AppleScript source. */
