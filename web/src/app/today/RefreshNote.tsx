@@ -5,11 +5,12 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { shortDate } from "@/app/track/track-text";
 import { FillDialog } from "@/components/FillDialog";
 import { FillProgress, OffConfirm, sendExtra, useFill, useTurnOff, type FillState, type Offer } from "@/components/FillParts";
-import { fillText } from "@/components/fill-text";
+import { fillText, isRest } from "@/components/fill-text";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText } from "@/lib/labels";
 import { EXTRA_DONE_NOTE_MS, extraLine, refreshNote, refreshText, swappedText } from "@/lib/refresh-core.mjs";
 import { dialogOpen } from "./card-keys";
+import { visitDue } from "./visit-due";
 
 const TONE = {
   blue: "mb-3 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900",
@@ -54,7 +55,7 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
   }, [s.running, router]);
 
   // ---------------------------------------------------------------- the first look of the day
-  const visited = useRef({ day: "", at: 0, why: "" });
+  const visited = useRef<{ day: string; at: number; why: string; again: number | null }>({ day: "", at: 0, why: "", again: null });
   const visit = useCallback(async () => {
     if (document.hidden) return;
     const v = visited.current;
@@ -65,6 +66,7 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
     if (!r.ok) { v.day = ""; return; }
     const got = r.data.visit;
     v.why = got?.why ?? "";
+    v.again = got?.again_at ?? null;
     heard(r.data.extra);
     if (got?.show === "modal" && got.offer) setOffer((o) => o ?? { offer: got.offer!, open: false });
     if (got?.why === "offline" || got?.why === "peek_failed") setSaid({ kind: "offline" });
@@ -78,7 +80,7 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
     // the page stayed open over midnight, or the first-use notice was in the way and is closed now
     const h = window.setInterval(() => {
       const v = visited.current;
-      if (v.day !== dayOf(Date.now()) || (v.why === "notice" && !dialogOpen())) void visit();
+      if (visitDue(v, Date.now(), dayOf(Date.now()), dialogOpen())) void visit();
     }, 3_000);
     return () => { document.removeEventListener("visibilitychange", again); window.clearTimeout(first); window.clearInterval(h); };
   }, [visit]);
@@ -148,6 +150,7 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
   const view = stale !== undefined && !x.problem && x.phase == null ? { ...x, problem: "stale" as const, source_date: stale } : done;
   const big = filling && !x.skipped_today ? null : extraLine({ note, swapped, extra: view, now: s.now }, t, date);
   const bar = filling && !x.skipped_today && x.choice === "on";
+  const rest = isRest(x) ? x.added ?? 0 : 0;
   const link = (label: string, f: () => void) => <button type="button" disabled={busy || off.busy} onClick={f} className="ml-1 inline-flex min-h-11 items-center font-medium underline disabled:opacity-40 sm:min-h-0">{label}</button>;
 
   // how it ended, for the pop-up that is still open (a problem with the whole library is named by its own words)
@@ -165,18 +168,18 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
         {off.counts && !open ? <OffConfirm locale={locale} off={off} /> : (
           <>
             <div className="flex flex-wrap items-center justify-between gap-x-4">
-              <h2 className="text-base font-semibold text-slate-900">{fillText.title(t)}</h2>
+              <h2 className="text-base font-semibold text-slate-900">{rest > 0 ? fillText.titleRest(t) : fillText.title(t)}</h2>
               <div className="-ml-1 flex gap-x-3">{link(fillText.skip(t), skip)}{link(fillText.off(t), off.ask)}</div>
             </div>
-            {x.quiet && <p className="mb-1 text-xs text-slate-600">{fillText.from(t, !x.ever_ok)}</p>}
-            <div className="mt-1.5"><FillProgress locale={locale} held={held} now={s.now} lost={lost} /></div>
+            {x.quiet && <p className="mb-1 text-xs text-slate-600">{fillText.from(t, !x.ever_ok, x.last_bytes ? Math.max(1, Math.round(x.last_bytes / 1e6)) : null)}</p>}
+            <div className="mt-1.5"><FillProgress locale={locale} held={held} now={s.now} lost={lost} rest={rest} /></div>
           </>
         )}
       </section>
     );
   } else if (said?.kind === "off" && x.choice === "off") {
     line = wrap("plain", <>{fillText.turnedOff(t, said.removed)}{said.removed === 0 && link(fillText.undo(t), () => start({ choice: "on" }))}</>, { "data-extra-line": said.removed ? "R5" : "R4" });
-  } else if (said?.kind === "skipped" && x.skipped_today) {
+  } else if (said?.kind === "skipped" && x.skipped_today && x.phase == null) {
     line = wrap("plain", <>{fillText.skipped(t)}{link(fillText.resume(t), () => start({ continue: true }))}</>, { "data-extra-line": "R3" });
   } else if (swapped > 0) {
     line = <p data-refresh-swapped className={TONE.green} role="status">{swappedText(swapped, t)}</p>;
@@ -204,7 +207,7 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
         {!open && (err || off.err) && <p className="mb-3 text-sm text-rose-700" role="alert">{err || off.err}</p>}
       </div>
       {open && x.choice === "on" && (
-        <FillDialog locale={locale} offer={offer!.offer} companies={x.companies} held={held} now={s.now} lost={lost} off={off} busy={busy} err={err} result={over} quiet={x.quiet}
+        <FillDialog locale={locale} offer={offer!.offer} companies={x.companies} held={held} now={s.now} lost={lost} off={off} busy={busy} err={err} result={over} quiet={x.quiet} rest={rest}
           onShown={shown} onClose={close} onSkip={skip} onQuiet={quiet} onRetry={() => start({ retry: true })} />
       )}
     </>

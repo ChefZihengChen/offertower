@@ -101,7 +101,7 @@ export async function extraView(s: RefreshState, o: { running: boolean; auto: bo
     progress,
     quiet: s.extraQuiet, skipped_today: s.extraSkipUntil != null && s.extraSkipUntil > o.now,
     prompted_today: s.extraPromptDay === today, retries_today: s.extraRetryDay === today ? s.extraRetries : 0,
-    pending: s.extraPendingAt != null, added: s.extraAdded, last_bytes: s.extraBytes, ok_at: s.extraOkAt,
+    pending: s.extraPendingAt != null, retry_due: s.extraDueAt != null, added: s.extraAdded, last_bytes: s.extraBytes, ok_at: s.extraOkAt,
     // counting the library every two seconds while a download runs would be slow for nothing
     counts: filling && g.__extraCounts && o.now - (g.__extraCountsAt ?? 0) < 10_000 ? g.__extraCounts
       : choice === "on" || s.extraChoice === "off" ? ((g.__extraCountsAt = o.now), (g.__extraCounts = await extraCounts())) : ZERO,
@@ -134,13 +134,16 @@ export function extraHooks() {
       if (st.extraChoice === "off" || st.extraPendingAt == null) return;
       // what earlier tries for the same data already added (extraAdded holds it while the data waits), and this one's
       const added = (st.extraAdded ?? 0) + (n.extra_new ?? 0);
-      // "not today" while the import ran: some jobs from outside were left out. The data keeps waiting (the import is done again
-      // later), and what came in so far is counted, so the number at the end is right.
-      if ((n.extra_skipped ?? 0) > 0 || (st.extraSkipUntil != null && st.extraSkipUntil > Date.now())) {
+      // "not today" while the import ran and it really left jobs out: the data keeps waiting (the import is done again later), and
+      // what came in so far is counted, so the number at the end is right. A "not today" that came when every job was in already
+      // changes nothing: it is done, and said so.
+      if ((n.extra_skipped ?? 0) > 0) {
         await writeState({ extraAdded: added });
         return;
       }
       const patch: Partial<RefreshState> = { extraOkAt: Date.now(), extraDataAt: st.extraPendingAt, extraPendingAt: null, extraAdded: added };
+      // the stop was for something that is finished now; if the whole data came in (no company missing) nothing is left to continue
+      if (st.extraSkipUntil != null && st.extraSkipUntil > Date.now() && st.extraProblem == null) patch.extraSkipUntil = null;
       // "first time done" and the number added are for a read that took every company; one with a source missing says so instead
       const whole = st.extraProblem == null;
       if (whole) patch.extraFails = 0;
@@ -179,7 +182,7 @@ export async function liveCounts() {
 /** The end of the user's day (a moment on the next day) for "not today". */
 export function endOfDay(now: number, tz: string | null | undefined): number {
   const today = dateIn(now, tz);
-  let t = now;
+  let t = Math.floor(now / 60_000) * 60_000;   // on a whole minute: the day ends on one (not 37 seconds into the next day)
   for (let i = 0; i < 100 && dateIn(t, tz) === today; i++) t += 15 * 60_000;
   // step back to the first quarter hour of the new day, then to the minute
   t -= 15 * 60_000;

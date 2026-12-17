@@ -15,9 +15,9 @@ const GRACE_MS = 500;
  * onShown is called once it has been drawn: only then does the download start. Esc, the dimmed page and the blue button are
  * all "continue in the background". result: how it ended, when it ended while this was open.
  */
-export function FillDialog({ locale, offer, companies, held, now, lost, off, busy, err, result, quiet, onShown, onClose, onSkip, onQuiet, onRetry }: {
+export function FillDialog({ locale, offer, companies, held, now, lost, off, busy, err, result, quiet, rest, onShown, onClose, onSkip, onQuiet, onRetry }: {
   locale: Locale; offer: Offer; companies: string[]; held: Held | null; now: number; lost: boolean; off: TurnOff; busy: boolean; err: string;
-  result: Pick<ExtraLine, "text" | "search" | "action"> | null; quiet: boolean;
+  result: Pick<ExtraLine, "text" | "search" | "action"> | null; quiet: boolean; rest: number;
   onShown: () => void; onClose: () => void; onSkip: () => void; onQuiet: (on: boolean) => void; onRetry: () => void;
 }) {
   const t = tFor(locale);
@@ -58,7 +58,7 @@ export function FillDialog({ locale, offer, companies, held, now, lost, off, bus
         {confirming ? <div className="overflow-y-auto p-5"><OffConfirm locale={locale} off={off} titleId={title} /></div> : (
           <>
             <div className="overflow-y-auto px-5 pt-5">
-              <h2 id={title} className="text-lg font-semibold leading-snug text-slate-900">{result ? fillText.ended(t) : fillText.title(t)}</h2>
+              <h2 id={title} className="text-lg font-semibold leading-snug text-slate-900">{result ? fillText.ended(t) : rest > 0 ? fillText.titleRest(t) : fillText.title(t)}</h2>
               {result ? (
                 <p className="mt-3" role="status" data-fill-result>{result.text}{result.search && <>{" "}<Link href="/search" className="font-medium underline">{fillText.search(t)}</Link></>}</p>
               ) : (
@@ -66,9 +66,9 @@ export function FillDialog({ locale, offer, companies, held, now, lost, off, bus
                   <dl className="mt-3 space-y-1.5">
                     {row(fillText.what(t), fillText.whatBody(t, knownNames(companies, 3)))}
                     {row(fillText.source(t), fillText.sourceBody(t))}
-                    {row(fillText.size(t), offer.approx_mb === 0 ? fillText.sizePending(t) : sizeText(t, offer.first))}
+                    {row(fillText.size(t), offer.approx_mb === 0 ? fillText.sizePending(t) : sizeText(t, offer.first, offer.last_mb))}
                   </dl>
-                  <div className="mt-4"><FillProgress locale={locale} held={held} now={now} lost={lost} /></div>
+                  <div className="mt-4"><FillProgress locale={locale} held={held} now={now} lost={lost} rest={rest} /></div>
                   <p className="mt-1.5 text-xs text-slate-600">{fillText.small(t)}</p>
                   <label className="mt-2 flex min-h-11 w-fit cursor-pointer items-center gap-2 sm:min-h-8">
                     <input type="checkbox" checked={quiet} onChange={(e) => onQuiet(e.target.checked)} className="h-4 w-4" />{fillText.quiet(t)}

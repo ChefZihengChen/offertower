@@ -471,6 +471,24 @@ test("progress: every source is looked at first (done/total sources), then the t
   await t.s.close();
 });
 
+test("while one source's list is being read the megabytes so far keep coming (same counts, more bytes), never fewer", async () => {
+  const t = await setup();
+  const notes = [];
+  const r = await t.run({ wholeBelow: 0, tickMs: 0, onProgress: (n) => notes.push({ ...n }) });
+  assert.equal(r.status, "ok");
+  const looks = notes.filter((n) => n.part === "look");
+  // more than the 1 + 2 notes of "start, source one, source two": the bytes of the reads in between were told too
+  assert.ok(looks.length > 3, `only ${looks.length} look notes`);
+  assert.ok(looks.some((n, i) => i > 0 && n.done === looks[i - 1].done && n.bytes > looks[i - 1].bytes), "the same source, more bytes");
+  for (let i = 1; i < notes.length; i++) assert.ok(notes[i].bytes >= notes[i - 1].bytes);
+  // with the usual pace (every half second) a short read is not flooded
+  const quiet = [];
+  const t2 = await setup();
+  await t2.run({ wholeBelow: 0, onProgress: (n) => quiet.push(n) });
+  assert.ok(quiet.length < notes.length, "the default pace says less than tickMs 0");
+  await t.s.close(); await t2.s.close();
+});
+
 test("a read into a side folder leaves the folder in use untouched until swapStaged moves it; a stopped read leaves nothing there", async () => {
   const t = await setup();
   await t.run();                                            // the data in use

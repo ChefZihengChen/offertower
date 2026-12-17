@@ -3,7 +3,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { shortDate } from "@/app/track/track-text";
 import { AllCompanies, FillProgress, knownNames, OffConfirm, PRIMARY, SECOND, sendExtra, useFill, useTurnOff, type FillState } from "@/components/FillParts";
-import { fillText } from "@/components/fill-text";
+import { fillText, isRest } from "@/components/fill-text";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText } from "@/lib/labels";
 import { extraLine } from "@/lib/refresh-core.mjs";
@@ -76,12 +76,12 @@ export function BigCompanies({ locale, initial, onboarded }: { locale: Locale; i
       {blocked ? <p className="mt-3 text-amber-800" data-big-blocked>{blocked}</p>
         : bar ? (
           <div className="mt-3">
-            <FillProgress locale={locale} held={held} now={s.now} lost={lost} />
+            <FillProgress locale={locale} held={held} now={s.now} lost={lost} rest={isRest(x) ? x.added ?? 0 : 0} />
             <button type="button" disabled={wait} onClick={() => act({ skipToday: true })} className="mt-1 inline-flex min-h-11 items-center underline disabled:opacity-40 sm:min-h-0">{fillText.skip(t)}</button>
           </div>
         ) : line && (
           <p className="mt-3 text-slate-700" role="status" data-extra-line={line.id}>
-            {line.id === "R3" ? t("今天先不补，明天再补。", "Not adding more today; it starts again tomorrow.") : line.text}
+            {line.id === "R3" && !(x.pending && (x.added ?? 0) > 0) ? t("今天先不补，明天再补。", "Not adding more today; it starts again tomorrow.") : line.text}
             {line.action && <button type="button" disabled={wait} onClick={() => act(line.action === "continue" ? { continue: true } : { retry: true })} className="ml-2 inline-flex min-h-11 items-center underline disabled:opacity-40 sm:min-h-0">{line.action === "continue" ? fillText.resume(t) : fillText.retry(t)}</button>}
           </p>
         )}

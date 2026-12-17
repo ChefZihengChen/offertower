@@ -10,7 +10,8 @@ import { tFor } from "../src/lib/i18n.ts";
 import { isLinkedInUrl, fetchHtml, UA } from "../src/lib/page-read.ts";
 import { isOwnPage } from "../src/lib/same-origin.ts";
 import { cardKey } from "../src/app/today/card-keys.ts";
-import { advance, slowText, stepText, uncounted } from "../src/components/fill-text.ts";
+import { advance, fillText, isRest, sizeText, slowText, stepText, uncounted } from "../src/components/fill-text.ts";
+import { visitDue } from "../src/app/today/visit-due.ts";
 import { extraBackoffMs, extraLine, extraOutcome, extraRetryPatch, refreshOnce, runExtraReader, shouldRefresh } from "../src/lib/refresh-core.mjs";
 
 const NOW = Date.UTC(2026, 11, 15, 12);
@@ -147,7 +148,7 @@ test("the status line: nothing while it is off, has nothing to say, or the progr
   assert.equal(line({ choice: "off" }), null);
   assert.equal(line({}), null, "on, nothing to say");
   for (const phase of ["queued", "downloading", "merging"]) for (const problem of [null, "failed", "partial"]) assert.equal(line({ phase, problem, ever_ok: true, first_done_at: NOW }), null, "the bar says it");
-  assert.equal(line({ phase: "merging", skipped_today: true }).id, "R3", "stopped for today while the sorting goes on: no bar, the line");
+  assert.equal(line({ phase: "merging", skipped_today: true }).id, "R3w", "stopped for today while the sorting goes on: no bar, the line that says it is wrapping up");
 });
 
 test("the status line: how it ended (R1, R2), for half an hour, the first time and each day", () => {
@@ -163,7 +164,7 @@ test("the status line: how it ended (R1, R2), for half an hour, the first time a
   assert.equal(line({ ever_ok: true, first_done_at: NOW - 60_000, first_added: 8600, ok_at: NOW - 60_020, added: 0 }).id, "R2", "a run after it imported nothing, and its time was not moved");
   const none = line({ ...daily, added: 0, ok_at: NOW });
   assert.deepEqual([none.id, none.tone, none.search], ["R2", "gray", false]);
-  for (const o of [{ problem: "failed" }, { problem: "partial" }, { pending: true }]) assert.ok(!["R1", "R2"].includes(line({ ...daily, ok_at: NOW, ...o }).id), "not done");
+  for (const o of [{ problem: "failed" }, { problem: "partial" }, { pending: true, retry_due: true }]) assert.ok(!["R1", "R2"].includes(line({ ...daily, ok_at: NOW, ...o }).id), "not done");
 });
 
 test("the status line: not today, failed, given up for today, downloaded but not in, only some companies; each with its button", () => {
@@ -172,20 +173,70 @@ test("the status line: not today, failed, given up for today, downloaded but not
   assert.deepEqual(of(line({ skipped_today: true, problem: "failed" })), ["R3", "gray", "continue"], "the user's own choice comes first");
   assert.deepEqual(of(line({ problem: "failed" })), ["R6", "blue", "retry"]);
   assert.deepEqual(of(line({ problem: "failed", retries_today: 2 })), ["R7", "gray", "retry"]);
-  assert.deepEqual(of(line({ pending: true })), ["R8", "blue", "retry"]);
-  assert.deepEqual(of(line({ pending: true, problem: "partial" })), ["R8", "blue", "retry"], "nothing of it is in yet: not 'some are in'");
+  assert.deepEqual(of(line({ pending: true, retry_due: true })), ["R8", "blue", "retry"]);
+  assert.equal(line({ pending: true }), null, "data the user stopped yesterday waits: no failure line (a try that failed has planned another)");
+  assert.deepEqual(of(line({ pending: true, retry_due: true, problem: "partial" })), ["R8", "blue", "retry"], "nothing of it is in yet: not 'some are in'");
   assert.deepEqual(of(line({ ever_ok: true, problem: "partial" })), ["R9", "blue", "retry"]);
-  assert.equal(line({ ever_ok: true, problem: "partial" }).text, "大公司岗位先补上了一部分，有些公司这次没下载到，会再试。");
-  assert.equal(line({ ever_ok: true, problem: "partial" }, {}, te).text, "Some big-company jobs are in. Some companies did not download this time; we'll try again.");
+  assert.equal(line({ ever_ok: true, problem: "partial" }).text, "大公司岗位先补上了一部分，现在就能搜到。有些公司这次没下载到，剩下的会再试。");
+  assert.equal(line({ ever_ok: true, problem: "partial" }, {}, te).text, "Some big-company jobs are in, and you can search them now. Some companies did not download this time; we'll try the rest again.");
+  assert.equal(line({ ever_ok: true, problem: "partial" }).search, true, "with the way to the search");
   assert.equal(line({ problem: "partial" }), null, "nothing is in yet: nothing to say");
   // two automatic tries used: nothing more happens today, so no line promises it
-  for (const o of [{ pending: true }, { ever_ok: true, problem: "partial" }, { problem: "failed" }]) {
+  for (const o of [{ pending: true, retry_due: true }, { ever_ok: true, problem: "partial" }, { problem: "failed" }]) {
     const zh = line({ ...o, retries_today: 2 }), en = line({ ...o, retries_today: 2 }, {}, te);
     assert.equal(zh.tone, "gray");
     assert.match(zh.text, /明天再试/); assert.doesNotMatch(zh.text, /会再试/);
     assert.match(en.text, /tomorrow/);
     assert.equal(zh.action, "retry");
   }
+});
+
+test("a try that cannot reach the source after part went in today stays 'partial'; without that it is 'failed'", () => {
+  const miss = { status: "offline" };
+  assert.equal(extraOutcome(miss, { extraFails: 1, extraProblem: "partial" }, NOW, true).extraProblem, "partial");
+  assert.equal(extraOutcome(miss, { extraFails: 1, extraProblem: "partial" }, NOW, false).extraProblem, "failed", "nothing of this day is in");
+  assert.equal(extraOutcome(miss, { extraFails: 1, extraProblem: null }, NOW, true).extraProblem, "failed", "it was not a partial one");
+  assert.ok(extraOutcome(miss, { extraFails: 1, extraProblem: "partial" }, NOW, true).extraDueAt > NOW, "and the rest is tried again later");
+  assert.equal(extraOutcome({ status: "stale" }, { extraFails: 1, extraProblem: "partial" }, NOW, true).extraProblem, "stale");
+  // the page says it fills in the rest while that try runs, in both languages, with the number already in
+  assert.equal(isRest({ problem: "partial", added: 9490 }), true);
+  assert.equal(isRest({ problem: "partial", added: 0 }), false, "the first read of a partial one: nothing is in yet");
+  assert.equal(isRest({ problem: "failed", added: 9490 }), false);
+  assert.equal(fillText.titleRest(t), "正在补上剩下的大公司岗位");
+  assert.equal(fillText.titleRest(te), "Adding the rest of the big-company jobs");
+  assert.equal(fillText.rest(t, 9490), "先补上的 9,490 个已经能搜到了，这次只补剩下的公司。");
+  assert.equal(fillText.rest(te, 9490), "The 9,490 added first can be searched already; this time only the rest is added.");
+});
+
+test("'not today': wrapping up while sorting or importing goes on, then the stopped wording; part went in is said", () => {
+  const w = line({ skipped_today: true, phase: "merging" });
+  assert.deepEqual([w.id, w.tone, w.action], ["R3w", "blue", "continue"]);
+  assert.equal(w.text, "今天先不补了。正在把手上的收尾，请先别关运行网页的那个窗口，收尾完就停。");
+  assert.equal(line({ skipped_today: true, phase: "merging" }, {}, te).text, "Not adding more today. Wrapping up what is under way: please leave the window that runs the web app open. It stops by itself when that is done.");
+  assert.equal(line({ skipped_today: true }).text, "今天先不补大公司岗位", "ended: the stopped wording");
+  const part = line({ skipped_today: true, pending: true, added: 3 });
+  assert.equal(part.text, "今天先不补了。已经放进岗位库 3 个，现在能搜到，其余的等你点「继续补」。");
+  assert.equal(part.search, true);
+  assert.equal(line({ skipped_today: true, pending: true, added: 3 }, {}, te).text, "Not adding more today. 3 jobs are in your library and can be searched now; the rest waits until you press Continue.");
+  assert.equal(line({ skipped_today: true, pending: true, added: 1 }, {}, te).text.includes("1 job is in"), true);
+  assert.equal(line({ skipped_today: true, pending: true, added: 0 }).text, "今天先不补大公司岗位");
+});
+
+test("the size in the pop-up: the first time about 200 MB; later the last whole update's number, else a range, never a promise", () => {
+  assert.equal(sizeText(t, true), "约 200 MB");
+  assert.equal(sizeText(t, false, 117), "上次更新下载了约 117 MB，这次看更新了多少");
+  assert.equal(sizeText(te, false, 117), "The last update downloaded about 117 MB; this one depends on what changed");
+  assert.equal(sizeText(t, false), "通常约 100–200 MB，看更新了多少");
+  assert.equal(sizeText(te, false, null), "Usually about 100–200 MB, depending on what changed");
+});
+
+test("a page that stays open over midnight asks again by the program's clock", () => {
+  const v = { day: "2026-12-16", at: 0, why: "skipped_today", again: 1000 };
+  assert.equal(visitDue(v, 999, "2026-12-16", false), false);
+  assert.equal(visitDue(v, 1000, "2026-12-16", false), true, "the program's own moment, though the browser's day has not turned (another time zone)");
+  assert.equal(visitDue({ ...v, again: null }, 5, "2026-12-17", false), true, "the browser's day turned");
+  assert.equal(visitDue({ ...v, again: null, why: "notice" }, 5, "2026-12-16", true), false);
+  assert.equal(visitDue({ ...v, again: null, why: "notice" }, 5, "2026-12-16", false), true);
 });
 
 test("the status line: data too old or in a changed format keeps its words", () => {

@@ -149,7 +149,7 @@ export function runExtraReader({ spawn, execPath, script, nodeArgs = [], cwd, en
  * ok: data in use; stale / failed / offline: a problem and the next try later (not for a changed format: trying again
  * does not help until the app is updated, so it waits for the next 20 hours); a dead end never touches what is in the library.
  */
-export function extraOutcome(res, st, now) {
+export function extraOutcome(res, st, now, inToday = false) {
   const at = (v) => { const n = typeof v === "string" ? Date.parse(v) : NaN; return isNaN(n) ? null : n; };
   const patch = {};
   const src = at(res?.sourceAt);
@@ -169,7 +169,10 @@ export function extraOutcome(res, st, now) {
   }
   if (res?.format) return { ...patch, extraProblem: "format", extraDueAt: null, extraFails: (st.extraFails ?? 0) + 1 };
   const fails = (st.extraFails ?? 0) + 1;
-  return { ...patch, extraProblem: res?.status === "stale" ? "stale" : "failed", extraFails: fails, extraDueAt: now + extraBackoffMs(fails) };
+  // inToday: this day's run has already put jobs into the library and only some companies are missing. A later try that cannot
+  // reach the source does not take that back: it is still "some are in", the rest is tried again.
+  const problem = res?.status === "stale" ? "stale" : inToday && st.extraProblem === "partial" ? "partial" : "failed";
+  return { ...patch, extraProblem: problem, extraFails: fails, extraDueAt: now + extraBackoffMs(fails) };
 }
 
 /**
@@ -298,7 +301,17 @@ export function extraLine(s, t, date = (d) => d) {
   if (s.note?.problem) return null;
   const line = (id, tone, text, more = {}) => ({ id, tone, text, append: false, search: false, action: null, ...more });
   const sd = x.source_date ? date(x.source_date) : "";
-  if (x.skipped_today) return line("R3", "gray", t("今天先不补大公司岗位", "Not adding big-company jobs today"), { action: "continue" });
+  if (x.skipped_today && x.phase != null) {
+    // sorting and putting into the library are not cut off half way (the same run also updates the other jobs): it ends on its own
+    return line("R3w", "blue", t("今天先不补了。正在把手上的收尾，请先别关运行网页的那个窗口，收尾完就停。", "Not adding more today. Wrapping up what is under way: please leave the window that runs the web app open. It stops by itself when that is done."), { action: "continue" });
+  }
+  if (x.skipped_today) {
+    // part of the jobs went in before the stop: said as it is
+    const n = x.pending ? x.added ?? 0 : 0;
+    const N = n.toLocaleString("en-US");
+    if (n > 0) return line("R3", "gray", t(`今天先不补了。已经放进岗位库 ${N} 个，现在能搜到，其余的等你点「继续补」。`, `Not adding more today. ${N} job${n === 1 ? " is" : "s are"} in your library and can be searched now; the rest waits until you press Continue.`), { action: "continue", search: true });
+    return line("R3", "gray", t("今天先不补大公司岗位", "Not adding big-company jobs today"), { action: "continue" });
+  }
   const recent = (ms) => ms != null && s.now - ms < EXTRA_DONE_NOTE_MS;
   if (!x.problem && !x.pending && x.ever_ok && (recent(x.ok_at) || recent(x.first_done_at))) {
     // the first time's number only while nothing was done after it; a later one that brought nothing says so (added is 0)
@@ -318,9 +331,10 @@ export function extraLine(s, t, date = (d) => d) {
   if (x.problem === "failed") return spent
     ? line("R7", "gray", t("大公司岗位今天没补成，明天再试。", "Big-company jobs could not be added today. We'll try again tomorrow."), { action: "retry" })
     : line("R6", "blue", t("大公司岗位这次没下载成，过一会儿会再试。其他岗位不受影响。", "Big-company jobs did not download. We'll try again in a while. Other jobs are not affected."), { action: "retry" });
-  if (x.pending) return line("R8", spent ? "gray" : "blue", spent ? t("大公司岗位下载好了，但没能放进岗位库。明天再试，不用重新下载。", "Big-company jobs are downloaded but could not be added. We'll try again tomorrow without downloading again.")
+  // data that waits for the library only says "could not be added" when a try failed (a retry is planned); one the user stopped is no failure
+  if (x.pending && x.retry_due) return line("R8", spent ? "gray" : "blue", spent ? t("大公司岗位下载好了，但没能放进岗位库。明天再试，不用重新下载。", "Big-company jobs are downloaded but could not be added. We'll try again tomorrow without downloading again.")
     : t("大公司岗位下载好了，但没能放进岗位库，会再试，不用重新下载。", "Big-company jobs are downloaded but could not be added. We'll try again without downloading again."), { action: "retry" });
-  if (x.problem === "partial" && x.ever_ok) return line("R9", spent ? "gray" : "blue", spent ? t("大公司岗位先补上了一部分，有些公司今天没下载到，明天再试。", "Some big-company jobs are in. Some companies did not download today; we'll try again tomorrow.")
-    : t("大公司岗位先补上了一部分，有些公司这次没下载到，会再试。", "Some big-company jobs are in. Some companies did not download this time; we'll try again."), { action: "retry" });
+  if (x.problem === "partial" && x.ever_ok) return line("R9", spent ? "gray" : "blue", spent ? t("大公司岗位先补上了一部分，现在就能搜到。有些公司今天没下载到，剩下的明天再试。", "Some big-company jobs are in, and you can search them now. Some companies did not download today; we'll try the rest again tomorrow.")
+    : t("大公司岗位先补上了一部分，现在就能搜到。有些公司这次没下载到，剩下的会再试。", "Some big-company jobs are in, and you can search them now. Some companies did not download this time; we'll try the rest again."), { action: "retry", search: true });
   return null;
 }

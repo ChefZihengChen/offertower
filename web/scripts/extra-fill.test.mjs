@@ -148,7 +148,7 @@ test("the pop-up flow: opening Today only reads the list file; the download star
   assert.equal(imports, 1);
   assert.deepEqual([st.extraPendingAt, st.extraAdded, st.extraPromptDay, st.extraProblem], [null, 4, today(), null]);
   assert.equal(X.dateIn(st.extraDataAt, "UTC"), "2026-12-15", "the data date is set once the jobs are in the library");
-  assert.ok(st.extraBytes > 1000, "the bytes really fetched are kept");
+  assert.equal(st.extraBytes ?? null, null, "the first download is not the size of an update: nothing is kept for the pop-up");
   assert.ok(fs.existsSync(path.join(work, "extra", "jobs.jsonl.gz")) && !fs.existsSync(path.join(work, "extra.next")), "moved in, nothing left beside");
   assert.equal((await F.visit()).why, "prompted_today", "once a day");
   const view = (await X.extraView(st, { running: false, auto: true, now: Date.now(), swapped: 0 }));
@@ -673,6 +673,156 @@ test("never again with the number the page saw: much more to remove than that as
   assert.equal((await S.readState()).extraChoice, "on");
   const close = await R.extraAction({ choice: "off", confirm: true, seen: 280 });
   assert.deepEqual([close.ok, close.removed], [true, 300], "a few more than shown is fine");
+});
+
+// ---- round 10 (real run): a partial fill that a failed try must not take back; "not today" while importing and wrapping up; a night
+//      over midnight; the size of an update
+
+const viewNow = async () => X.extraView(await S.readState(), { running: false, auto: true, now: Date.now(), swapped: 0 });
+const lineOf = async (over = {}) => { const { extraLine } = await import("../src/lib/refresh-core.mjs"); const v = await viewNow(); return extraLine({ note: null, swapped: 0, now: Date.now(), extra: { ...v, ...over } }, (zh) => zh); };
+
+test("part of the jobs went in, then the next try cannot reach the source: it is still 'some are in' (not 'did not download'); a day old part is not", async () => {
+  await reset({ extraPromptDay: today(), extraRetryDay: today(), extraRetries: 0, extraProblem: "partial", extraFails: 1, extraOkAt: Date.now() - 600_000, extraAdded: 9490, extraDueAt: Date.now() - 1000, extraFirstDoneAt: null });
+  const was = process.env.OJ_EXTRA_BASE;
+  process.env.OJ_EXTRA_BASE = "http://127.0.0.1:9";                 // nobody answers
+  try {
+    g.__extraWatchAt = Date.now(); g.__extraClaim = today();
+    assert.equal(await F.autoRetry(), true);
+    // while the retry runs the page says it fills in the rest: the problem is still "partial" and the count is there
+    const during = await viewNow();
+    assert.deepEqual([during.problem, during.added], ["partial", 9490]);
+    await idle();
+    let st = await S.readState();
+    assert.deepEqual([st.extraProblem, st.extraAdded, st.extraFails], ["partial", 9490, 2], "the fact that jobs went in survives the failed try");
+    const l = await lineOf();
+    assert.deepEqual([l.id, l.action, l.search], ["R9", "retry", true]);
+    assert.match(l.text, /现在就能搜到/);
+    // the part went in yesterday: today nothing went in, so a failed try is a failed try
+    await S.writeState({ extraOkAt: Date.now() - 2 * 86400_000, extraProblem: "partial", extraAdded: 9490, extraDueAt: Date.now() - 1000, extraRetries: 0 });
+    g.__extraWatchAt = Date.now();
+    assert.equal(await F.autoRetry(), true); await idle();
+    st = await S.readState();
+    assert.deepEqual([st.extraProblem, st.extraAdded], ["failed", 0]);
+    assert.equal((await lineOf()).id, "R6");
+  } finally { process.env.OJ_EXTRA_BASE = was; }
+});
+
+test("'not today' pressed while importing: every job went in anyway, so it is done (date and number); only part went in, so it is said so", async () => {
+  clean(); await reset({ extraPromptDay: "2020-01-01" }); g.__extraClaim = null; runMs = 30;
+  const keep = F.seams.importJobs;
+  let release; const held = new Promise((r) => { release = r; });
+  // the pressed button comes after the importer looked at "not today" for the last time: all rows are in
+  F.seams.importJobs = async (note) => { note({ part: "import", done: 50, total: 100 }); await held; note({ part: "import", done: 100, total: 100 }); return { imported: 7, closed: 0, extra_new: 4, extra_skipped: 0 }; };
+  await F.shown();
+  await until(() => g.__extraProgress?.step === "import");
+  await F.skipToday();
+  release();
+  await idle();
+  let st = await S.readState();
+  assert.deepEqual([st.extraPendingAt, st.extraAdded, st.extraSkipUntil], [null, 4, null], "done: nothing waits, nothing left to continue");
+  assert.ok(st.extraOkAt != null && st.extraDataAt != null, "the date of the data in use moved");
+  const l = await lineOf();
+  assert.ok(["R1", "R2"].includes(l.id), `said as done, not as stopped (${l.id}; R1 says how many, but this test's import wrote no rows to the library)`);
+  // the importer did leave rows out: part went in, and the line says how many
+  clean(); await reset({ extraPromptDay: "2020-01-01" }); g.__extraClaim = null; runMs = 30;
+  let release2; const held2 = new Promise((r) => { release2 = r; });
+  F.seams.importJobs = async (note) => { note({ part: "import", done: 50, total: 100 }); await held2; return { imported: 7, closed: 0, extra_new: 3, extra_skipped: 2 }; };
+  await F.shown();
+  await until(() => g.__extraProgress?.step === "import");
+  await F.skipToday();
+  release2();
+  await idle();
+  F.seams.importJobs = keep;
+  st = await S.readState();
+  assert.deepEqual([st.extraAdded, st.extraPendingAt != null, st.extraDataAt], [3, true, null]);
+  const p = await lineOf();
+  assert.equal(p.id, "R3");
+  assert.match(p.text, /已经放进岗位库 3 个/);
+  assert.equal(p.search, true);
+  assert.match((await lineOf({ choice: "on" })).text, /3/);
+});
+
+test("'not today' while sorting: the page says it is wrapping up (leave the window open) and, once it ends, the stopped wording; the data the user stopped is no failure the next day", async () => {
+  clean(); await reset({ extraPromptDay: "2020-01-01" }); g.__extraClaim = null; runMs = 600;
+  await F.shown();
+  await until(() => g.__extraProgress?.step === "sort" && g.__extraProgress.part !== "wait");
+  await F.skipToday();
+  assert.ok(g.__extraJob, "the sorting is not cut off");
+  const during = await viewNow();
+  assert.deepEqual([during.skipped_today, during.phase != null], [true, true]);
+  const w = await lineOf();
+  assert.equal(w.id, "R3w");
+  assert.match(w.text, /别关运行网页的那个窗口/);
+  assert.match((await lineOf()).text.length > 0 ? w.text : "", /收尾/);
+  await idle();
+  const after = await lineOf();
+  assert.equal(after.id, "R3", "ended: the stopped wording");
+  // tomorrow: the stop has run out, the data of yesterday waits, nothing went wrong: no 'could not be added' line
+  const st = await S.readState();
+  assert.ok(st.extraPendingAt != null && st.extraDueAt == null && st.extraProblem == null);
+  await S.writeState({ extraSkipUntil: Date.now() - 1000 });
+  const v = await viewNow();
+  assert.deepEqual([v.pending, v.retry_due, v.skipped_today], [true, false, false]);
+  assert.equal(await lineOf(), null, "no flash of 'downloaded but could not be put in'");
+  // a try that did fail does say so
+  await S.writeState({ extraDueAt: Date.now() + 3600_000 });
+  assert.equal((await lineOf()).id, "R8");
+  await S.writeState({ extraDueAt: null });
+  await F.continueFill(); await idle();
+});
+
+test("the end of the user's day is on a whole minute, in any time zone", () => {
+  for (const [iso, tz, end] of [["2025-12-10T07:59:37.250Z", "America/Los_Angeles", "2025-12-10T08:00:00.000Z"], ["2025-12-10T12:10:11.900Z", "Asia/Kolkata", "2025-12-10T18:30:00.000Z"], ["2025-12-10T12:10:11.900Z", "UTC", "2025-12-11T00:00:00.000Z"]])
+    assert.equal(new Date(X.endOfDay(Date.parse(iso), tz)).toISOString(), end, `${tz}: ${iso}`);
+});
+
+test("the page open over midnight: 'not today' ends exactly at the user's midnight, the program names that moment, and the next look asks once more", async () => {
+  clean(); await reset({ extraPromptDay: "2020-01-01" }); g.__extraClaim = null;
+  const realNow = Date.now;
+  const at = (iso) => Date.parse(iso);
+  try {
+    // 23:59:37.250 in Los Angeles on 9 December 2025 (a clock in the past: a clock set ahead keeps the test database from ever being idle)
+    Date.now = () => at("2025-12-10T07:59:37.250Z");
+    await F.skipToday();
+    const st = await S.readState();
+    assert.equal(st.extraSkipUntil, at("2025-12-10T08:00:00.000Z"), "the end of the day, to the minute (not 37 seconds after it)");
+    const v0 = await F.visit();
+    assert.deepEqual([v0.show, v0.why], ["none", "skipped_today"]);
+    assert.ok(v0.again_at > at("2025-12-10T08:00:00.000Z") && v0.again_at < at("2025-12-10T08:00:05.000Z"), "the page is told when to ask again");
+    // three seconds past midnight: asked again, the stop is over, no longer 'skipped_today'
+    Date.now = () => at("2025-12-10T08:00:03.000Z");
+    // (the answer of the list file is given, so nothing goes on the network while the clock is faked)
+    g.__extraPeek = { at: Date.now(), answer: { status: "ok", need: true, first: false, dataAt: iso(NOW - 600e3), reason: "new" } };
+    const v1 = await F.visit();
+    assert.deepEqual([v1.show, v1.why], ["modal", "need"], "asked once more: the pop-up");
+    assert.equal(g.__extraJob ?? null, null, "a look downloads nothing");
+    g.__extraPeek = null;
+  } finally { Date.now = realNow; }
+});
+
+test("the size of an update is told only from one that was whole and not the first time; a cut or partial one does not change it", async () => {
+  clean(); await reset(); holdImport = null; g.__extraPeek = null;
+  await F.shown(); await idle();
+  let st = await S.readState();
+  assert.equal(st.extraBytes ?? null, null, "the first download is the big one: it says nothing about an update");
+  // an update (new data date), whole
+  srv.generatedAt = iso(NOW - 1800e3);
+  await S.writeState({ extraPromptDay: "2020-01-01" }); g.__extraClaim = null; g.__extraPeek = null;
+  let v = await F.visit();
+  assert.deepEqual([v.offer.first, v.offer.last_mb], [false, null], "nothing measured yet: no number");
+  await F.shown(); await idle();
+  st = await S.readState();
+  assert.ok(st.extraBytes > 0);
+  const kept = st.extraBytes;
+  srv.generatedAt = iso(NOW - 900e3);
+  await S.writeState({ extraPromptDay: "2020-01-01" }); g.__extraClaim = null; g.__extraPeek = null;
+  v = await F.visit();
+  assert.equal(v.offer.last_mb, Math.max(1, Math.round(kept / 1e6)));
+  // a read with a company missing: it fetched only part, so it says nothing
+  const files = srv.files; srv.files = { workday: files.workday };
+  await F.shown(); await idle();
+  srv.files = files;
+  assert.equal((await S.readState()).extraBytes, kept, "a partial read leaves the number alone");
 });
 
 test("trouble while downloading: it starts again by itself at most twice that day, only while a page is open, with the waits growing; a failed read says so", async () => {

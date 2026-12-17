@@ -55,6 +55,13 @@ writing and the app checking every line against your facts.
   大公司岗位（默认开启）：抓取程序自己读不到的公司，比如 NVIDIA、Amazon、Google，用 Stapply 公开的岗位数据补上。每天第一次打开
   今天页、且有新数据可下时，网页先说明再下载（第一次约 200 MB，之后通常更少）；说明出现之前不会下载，"今天先不补"和"以后都不补"
   随时可停。档案页随时开关；每个岗位写明来源和数据日期。LinkedIn 链接不再去读，直接请你贴 JD。
+  If only part of the companies came in, the page says so (they can be searched now, the rest is tried again) and keeps "Try now";
+  a later try that cannot reach the source does not take that back. The download shows the megabytes so far while it reads the
+  lists, "Not today" while the last steps run says it is wrapping up, a page left open over midnight asks again when the new day
+  starts, and the pop-up gives the size of the last whole update (a range when none has been measured), not a fixed promise.
+  只补上一部分公司时，页面会说"先补上一部分、现在能搜到、剩下的会再试"并保留"现在再试"，之后某次连不上来源也不会把这句改掉；
+  读岗位列表时就显示已下载多少 MB；收尾阶段按"今天先不补"会说明正在收尾、先别关运行网页的窗口；页面开过午夜，新的一天会再问一次；
+  弹窗写上次更新实际下载的大小（没量过就写一个范围），不当成保证。
 - Search: typing a company's name (Meta, Google, Bank of America, or a short name such as "meta") puts that company's jobs
   first; a common word such as "data" or "health" is searched as before.
   搜索：输入公司名（Meta、Google、Bank of America，或 "meta" 这样的常用简称）时，这家公司的岗位排在最前；"data"、"health" 这类普通词的搜索次序不变。

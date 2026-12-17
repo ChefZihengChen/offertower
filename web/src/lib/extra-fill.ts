@@ -59,8 +59,10 @@ async function pythonOk(): Promise<boolean> {
 
 const extraBase = () => (/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(process.env.OJ_EXTRA_BASE ?? "") ? process.env.OJ_EXTRA_BASE : undefined);
 
-export type Offer = { need: boolean; first: boolean; pending: boolean; approx_mb: number; data_date: string | null; offline: boolean };
-export type VisitAnswer = { show: "modal" | "bar" | "none"; why: string; offer: Offer | null };
+/** last_mb: what the last daily update really downloaded (null: none measured, or the last one was the first time or not whole). */
+export type Offer = { need: boolean; first: boolean; pending: boolean; approx_mb: number; last_mb: number | null; data_date: string | null; offline: boolean };
+/** again_at: when the page should ask again though it stays open (the day is over, or the "not today" ends); null: no need. */
+export type VisitAnswer = { show: "modal" | "bar" | "none"; why: string; offer: Offer | null; again_at?: number | null };
 
 type Gate = { ok: true; tz: string; today: string } | { ok: false; why: string };
 /** Everything that must hold before a download may start; `force`: the user asked for it just now (profile switch, "continue"). */
@@ -105,8 +107,13 @@ export async function visit(): Promise<VisitAnswer> {
   g.__extraWatchAt = Date.now();
   if (running()) return { show: "bar", why: "running", offer: null };
   const gt = await gate(false);
-  if (!gt.ok) return { show: "none", why: gt.why, offer: null };
+  if (!gt.ok) {
+    // "not today" ends at the end of the user's day: a page that stays open over midnight asks again right then, by this clock
+    if (gt.why === "skipped_today") return { show: "none", why: gt.why, offer: null, again_at: ((await readState()).extraSkipUntil ?? Date.now()) + 500 };
+    return { show: "none", why: gt.why, offer: null };
+  }
   const st = await readState();
+  const again_at = endOfDay(Date.now(), gt.tz) + 500;
   // The program was closed (or crashed) while today's download was under way, and the user did not stop it: carry on, with the
   // small bar. A download cut short starts from scratch; one that was downloaded waits in its folder and is sorted.
   // (also: data that waits for the library with nothing planned and no problem noted: the run was cut short while it sorted)
@@ -114,9 +121,9 @@ export async function visit(): Promise<VisitAnswer> {
   if (st.extraBusyDay === gt.today || (st.extraPromptDay === gt.today && st.extraPendingAt != null && st.extraDueAt == null && st.extraProblem == null)) {
     await markBusy(gt.today);
     startFill("resume");
-    return { show: "bar", why: "resumed", offer: null };
+    return { show: "bar", why: "resumed", offer: null, again_at };
   }
-  if (st.extraPromptDay === gt.today) return { show: "none", why: "prompted_today", offer: null };
+  if (st.extraPromptDay === gt.today) return { show: "none", why: "prompted_today", offer: null, again_at };
   let pk = gp.__extraPeek;
   if (!pk || Date.now() - pk.at > PEEK_TTL_MS) {
     const answer = await peekExtra({ dir: extraDir(), sourcesFile: sourcesFile(), base: extraBase() });
@@ -128,8 +135,8 @@ export async function visit(): Promise<VisitAnswer> {
   const staged = stagedUsable(a.status === "ok" ? a.dataAt : null);
   const pending = st.extraPendingAt != null || staged;
   if (a.status !== "ok" && !pending) {
-    const offer = { need: false, first: a.first, pending: false, approx_mb: 0, data_date: null, offline: a.status === "offline" };
-    return { show: "none", why: a.status === "offline" ? "offline" : "peek_failed", offer };
+    const offer = { need: false, first: a.first, pending: false, approx_mb: 0, last_mb: null, data_date: null, offline: a.status === "offline" };
+    return { show: "none", why: a.status === "offline" ? "offline" : "peek_failed", offer, again_at };
   }
   // a stop for "too old" or "same as before": nothing to show
   const need = pending || (a.status === "ok" && a.need);
@@ -138,15 +145,16 @@ export async function visit(): Promise<VisitAnswer> {
   const first = a.first && !pending;
   const shownAt = staged ? stagedInfo(stagingDir())?.generatedAt ?? null : st.extraPendingAt != null && noDownload ? new Date(st.extraPendingAt).toISOString() : a.dataAt;
   const offer: Offer = { need, first, pending, approx_mb: !need ? 0 : noDownload ? 0 : first ? FIRST_MB : UPDATE_MB,
+    last_mb: !first && st.extraBytes ? Math.max(1, Math.round(st.extraBytes / 1e6)) : null,
     data_date: dateIn(shownAt ? Date.parse(shownAt) : null, gt.tz), offline: false };
-  if (!need) return { show: "none", why: a.reason === "stale" ? "stale" : "up_to_date", offer };
+  if (!need) return { show: "none", why: a.reason === "stale" ? "stale" : "up_to_date", offer, again_at };
   if (st.extraQuiet) {
     // "no pop-up each day": start straight away, with the small bar only
     await markPrompted(gt.today);
     startFill("quiet");
-    return { show: "bar", why: "quiet", offer };
+    return { show: "bar", why: "quiet", offer, again_at };
   }
-  return { show: "modal", why: "need", offer };
+  return { show: "modal", why: "need", offer, again_at };
 }
 
 async function markPrompted(today: string) {
@@ -303,12 +311,17 @@ async function runFill(job: { id: number; cancelled: boolean }) {
     console.log(`[open-jobhunt] extra jobs: ${a.status}${a.code ? ` (${a.code})` : ""}${a.unchanged ? " unchanged" : ""}, ${a.jobs ?? 0} jobs, ${Math.round((a.bytes ?? 0) / 1e6)} MB in ${a.requests ?? 0} requests, ${Math.round((Date.now() - t0) / 1000)} s`);
     const st = await readState();
     if (st.extraChoice === "off") { fs.rmSync(stagingDir(), { recursive: true, force: true }); return; }
-    const patch = extraOutcome(a, st, Date.now());
+    const tz = await userTz();
+    // jobs of this very day are already in the library (an earlier try of today put in part of them): a try that fails keeps saying so
+    const inToday = (st.extraAdded ?? 0) > 0 && st.extraOkAt != null && dateIn(st.extraOkAt, tz) === dateIn(Date.now(), tz);
+    const patch = extraOutcome(a, st, Date.now(), inToday);
     // Nothing has been put into the library by this run (yet): the number of an import from an EARLIER DAY must not be shown as
     // today's. (One from today stays: a second run right behind a good one, for example a "continue" asked for while it was
     // still importing, finds nothing new, and must not wipe the number the first one brought.)
-    if (st.extraPendingAt == null && dateIn(st.extraOkAt, await userTz()) !== dateIn(Date.now(), await userTz())) patch.extraAdded = 0;
-    if (a.bytes && a.bytes > 0 && !a.unchanged) patch.extraBytes = a.bytes;
+    if (st.extraPendingAt == null && dateIn(st.extraOkAt, tz) !== dateIn(Date.now(), tz)) patch.extraAdded = 0;
+    // the size of a daily update, only from a download that is one: whole (no company missing), not the first time, and not the
+    // retry of a partial one. A cut one fetched only part, the first one is the big one: neither says what an update costs.
+    if (a.bytes && a.bytes > 0 && !a.unchanged && a.status === "ok" && !(a.failed?.length) && st.extraOkAt != null && st.extraProblem !== "partial") patch.extraBytes = a.bytes;
     await writeState(patch);
     if (a.status !== "ok") { fs.rmSync(stagingDir(), { recursive: true, force: true }); return; }
     ready = stagingReady();

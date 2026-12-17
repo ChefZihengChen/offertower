@@ -148,6 +148,7 @@ export function companyOf(src, source, rawUrl, onBad = () => {}) {
 export function makeNet({ base, fetchFn = globalThis.fetch, signal, maxBytes = MAX_BYTES }) {
   const origin = new URL(base);
   const stats = { bytes: 0, requests: 0 };
+  const hook = { onBytes: null };   // told after every answer that was read (the progress lines go on while one part is under way)
   let waiting = [], active = 0;
   const slot = async () => {
     if (active >= CONCURRENCY) await new Promise((r) => waiting.push(r));
@@ -221,6 +222,7 @@ export function makeNet({ base, fetchFn = globalThis.fetch, signal, maxBytes = M
           const buf = got.buffer.slice(got.byteOffset, got.byteOffset + got.byteLength);
           if (buf.byteLength !== end - start) throw new ExtraError("short", "a range came back short", true);
           stats.bytes += buf.byteLength;
+          hook.onBytes?.();
           if (stats.bytes > maxBytes) throw new ExtraError("too_big", "the read needs far more data than expected");
           return buf;
         } catch (e) {
@@ -275,7 +277,7 @@ export function makeNet({ base, fetchFn = globalThis.fetch, signal, maxBytes = M
       }
     }
   }
-  return { get, json, buffer, stats };
+  return { get, json, buffer, stats, hook };
 }
 
 // ---------------------------------------------------------------- one source
@@ -516,7 +518,15 @@ export async function readExtra(opts) {
     const stalePassed = [];
     const errors = [];
     let jobs = 0, badUrls = 0;
-    const emit = (o) => opts.onProgress?.({ bytes: net.stats.bytes, ...o });
+    // the last thing said: while the lists are read there is no count of its own for a long time (each source is a big file), so the
+    // megabytes so far are told again every `tickMs` with the same counts
+    let cur = null, tickAt = 0;
+    const emit = (o) => { cur = o; tickAt = Date.now(); opts.onProgress?.({ bytes: net.stats.bytes, ...o }); };
+    net.hook.onBytes = () => {
+      if (!cur || !opts.onProgress || Date.now() - tickAt < (opts.tickMs ?? 500)) return;
+      tickAt = Date.now();
+      opts.onProgress({ bytes: net.stats.bytes, ...cur });
+    };
     const recs = [];
     const open = (s) => {
       const tmp = path.join(outDir, `jobs.${s}.${process.pid}.tmp`);

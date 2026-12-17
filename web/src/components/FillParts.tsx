@@ -28,10 +28,10 @@ export function AllCompanies({ locale, companies }: { locale: Locale; companies:
 // ------------------------------------------------------------------------------------------------ the door and the state
 
 type Counts = ExtraView["counts"] & { filling?: boolean };
-export type Offer = { need: boolean; first: boolean; pending: boolean; approx_mb: number; data_date: string | null; offline: boolean };
+export type Offer = { need: boolean; first: boolean; pending: boolean; approx_mb: number; last_mb: number | null; data_date: string | null; offline: boolean };
 export type FillReply = {
   ok: boolean; extra: ExtraView; started?: boolean; reason?: string; removed?: number; kept?: number; counts?: Counts;
-  visit?: { show: "modal" | "bar" | "none"; why: string; offer: Offer | null };
+  visit?: { show: "modal" | "bar" | "none"; why: string; offer: Offer | null; again_at?: number | null };
 };
 type Body = { visit: true } | { shown: true } | { skipToday: true } | { continue: true } | { quiet: boolean } | { retry: true } | { counts: true }
   | { choice: "on" } | { choice: "off"; confirm?: true; seen?: number };
@@ -80,7 +80,7 @@ export function useFill(initial: FillState, { fast = false }: { fast?: boolean }
 // ------------------------------------------------------------------------------------------------ the bar
 
 /** Download / sort / add to the library, side by side: each fills by its own real count, and one without a count shows stripes. */
-export function FillProgress({ locale, held, now, lost }: { locale: Locale; held: Held | null; now: number; lost: boolean }) {
+export function FillProgress({ locale, held, now, lost, rest = 0 }: { locale: Locale; held: Held | null; now: number; lost: boolean; rest?: number }) {
   const t = tFor(locale);
   const p = held?.p ?? null;
   const at = held?.at ?? 0;
@@ -89,7 +89,7 @@ export function FillProgress({ locale, held, now, lost }: { locale: Locale; held
   const slow = lost ? fillText.lost(t) : p ? slowText(t, p, now) : "";
   const names = fillText.steps(t);
   return (
-    <div data-fill-progress data-step={p?.step} data-part={p?.part} data-at={at.toFixed(3)}>
+    <div data-fill-progress data-rest={rest > 0 ? "" : undefined} data-step={p?.step} data-part={p?.part} data-at={at.toFixed(3)}>
       <div className="flex gap-1.5">
         {names.map((name, i) => {
           const done = i < step;
@@ -110,6 +110,7 @@ export function FillProgress({ locale, held, now, lost }: { locale: Locale; held
           );
         })}
       </div>
+      {rest > 0 && <p className="mt-1.5 text-xs text-slate-700" data-fill-rest>{fillText.rest(t, rest)}</p>}
       <p className="mt-1.5 min-h-10 font-medium text-slate-900 sm:min-h-5" data-fill-step>{text}{slow && <span className="block text-sm font-normal text-amber-800" data-fill-slow>{slow}</span>}</p>
       {/* read out when the step changes or it stops moving, not at every number */}
       <p className="sr-only" role="status">{lost || slow ? slow : names[step]}</p>

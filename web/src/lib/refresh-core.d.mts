@@ -47,7 +47,7 @@ export type ExtraReaderAnswer = {
 export function extraBackoffMs(fails: number): number;
 export function extraRetryPatch(st: Pick<RefreshState, "extraChoice" | "extraDueAt" | "extraFails">, now: number): Partial<RefreshState> | null;
 export function runExtraReader(a: { spawn: Spawn; execPath: string; script: string; nodeArgs?: string[]; cwd: string; env?: Record<string, string | undefined>; timeoutMs?: number; onChild?: (c: { kill: () => void } | null) => void; onProgress?: (n: unknown) => void }): Promise<ExtraReaderAnswer>;
-export function extraOutcome(res: ExtraReaderAnswer, st: Pick<RefreshState, "extraFails">, now: number): Partial<RefreshState>;
+export function extraOutcome(res: ExtraReaderAnswer, st: Pick<RefreshState, "extraFails"> & Partial<Pick<RefreshState, "extraProblem">>, now: number, inToday?: boolean): Partial<RefreshState>;
 export type ExtraPhase = "queued" | "downloading" | "merging" | null;
 export type ExtraProblem = "failed" | "partial" | "stale" | "format" | null;
 /** What refreshView() and GET /api/refresh/status give as `extra` (dates are YYYY-MM-DD in the user's time zone). */
@@ -66,7 +66,8 @@ export type ExtraView = {
   /** never asked counts as "on" */
   choice: "on" | "off"; asked: boolean; phase: ExtraPhase;
   progress: ExtraProgress | null; quiet: boolean; skipped_today: boolean; prompted_today: boolean; retries_today: number;
-  pending: boolean; added: number | null; last_bytes: number | null;
+  /** data waits for the library: only a try that failed has planned another (retry_due); one the user stopped has not */
+  pending: boolean; retry_due: boolean; added: number | null; last_bytes: number | null;
   /** ms since 1970 of the last time jobs were put into the library (null: never); `added` is for that import only, 0 when the last run imported nothing */
   ok_at: number | null; ever_ok: boolean; first_done_at: number | null; first_added: number | null;
   problem: ExtraProblem; data_date: string | null; source_date: string | null;
@@ -75,5 +76,5 @@ export type ExtraView = {
 };
 export type ExtraLine = { id: string; tone: "blue" | "green" | "gray"; text: string; append: boolean; search: boolean; action: "retry" | "continue" | null };
 export function extraLine(s: { note: RefreshNote | null; swapped?: number; now: number;
-    extra: Pick<ExtraView, "choice" | "phase" | "ever_ok" | "first_done_at" | "first_added" | "added" | "pending" | "skipped_today" | "retries_today" | "problem" | "source_date" | "ok_at"> | null },
+    extra: Pick<ExtraView, "choice" | "phase" | "ever_ok" | "first_done_at" | "first_added" | "added" | "pending" | "retry_due" | "skipped_today" | "retries_today" | "problem" | "source_date" | "ok_at"> | null },
   t: (zh: string, en: string) => string, date?: (iso: string) => string): ExtraLine | null;

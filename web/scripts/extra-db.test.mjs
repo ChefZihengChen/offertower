@@ -197,7 +197,7 @@ test("what the pages are told: choice (never asked is on), phase only while a do
   await S.writeState({ extraProblem: "failed", extraOkAt: Date.now() });
   v = await view();
   assert.deepEqual([v.problem, v.phase, v.ever_ok], ["failed", null, true]);
-  await S.writeState({ extraQuiet: true, extraSkipUntil: Date.now() + 3600_000, extraPendingAt: ev, extraAdded: 12, extraBytes: 99e6, extraPromptDay: X.dateIn(Date.now(), "UTC"), extraRetryDay: X.dateIn(Date.now(), "UTC"), extraRetries: 2 });
+  await S.writeState({ extraQuiet: true, extraSkipUntil: Date.now() + 3600_000, extraPendingAt: ev, extraAdded: 12, extraBytes: 99e6, extraPromptDay: X.dateIn(Date.now(), "America/Los_Angeles"), extraRetryDay: X.dateIn(Date.now(), "America/Los_Angeles"), extraRetries: 2 });
   v = await view();
   assert.deepEqual([v.quiet, v.skipped_today, v.prompted_today, v.retries_today, v.pending, v.added, v.last_bytes], [true, true, true, 2, true, 12, 99e6]);
   await S.writeState({ extraRetryDay: "2020-01-01" });
@@ -347,9 +347,13 @@ test("'done' and 'N added' come only from a full read; jobs kept from an earlier
   assert.equal((await S.readState()).extraOkAt, null);
   // "not today" while the import ran: the outside rows were left out, the data keeps waiting
   await S.writeState({ extraPendingAt: D, extraSkipUntil: Date.now() + 3600_000 });
-  await h.imported({ extra_new: 0 });
+  await h.imported({ extra_new: 0, extra_skipped: 2 });
   assert.deepEqual([(await S.readState()).extraOkAt, (await S.readState()).extraPendingAt], [null, D]);
-  await S.writeState({ extraSkipUntil: null });
+  // "not today" came when every row was in already (nothing was left out): that is done, and the stop has nothing left to hold back
+  await h.imported({ extra_new: 0, extra_skipped: 0 });
+  let done = await S.readState();
+  assert.deepEqual([done.extraOkAt != null, done.extraPendingAt, done.extraDataAt, done.extraSkipUntil], [true, null, D, null]);
+  await S.writeState({ extraOkAt: null, extraDataAt: null, extraPendingAt: D, extraSkipUntil: null, extraFirstDoneAt: null, extraFirstAdded: null, extraAdded: null });
   // a read where a source failed: the jobs are in (ever ok), the date is the data's, but this is not "done"
   await S.writeState({ extraProblem: "partial" });
   await h.imported({ extra_new: 5 });

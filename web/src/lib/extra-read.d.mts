@@ -17,5 +17,5 @@ export function peekExtra(opts: { dir: string; sourcesFile: string; base?: strin
 export function sourcesSha(sourcesFile: string): string;
 export function stagedInfo(dir: string): { generatedAt: string; sha: string | null } | null;
 export function swapStaged(from: string, to: string): boolean;
-export function readExtra(opts: { dir: string; outDir?: string; libraryFile?: string; onProgress?: (n: ExtraProgressNote) => void; sourcesFile: string; base?: string; fetchFn?: typeof fetch; now?: number; timeoutMs?: number; onlySources?: string[]; wholeBelow?: number; log?: (s: string) => void }): Promise<ExtraReaderAnswer>;
+export function readExtra(opts: { dir: string; outDir?: string; libraryFile?: string; onProgress?: (n: ExtraProgressNote) => void; sourcesFile: string; base?: string; fetchFn?: typeof fetch; now?: number; timeoutMs?: number; onlySources?: string[]; wholeBelow?: number; tickMs?: number; log?: (s: string) => void }): Promise<ExtraReaderAnswer>;
 export function writeOff(dir: string): void;

@@ -1,16 +1,25 @@
 // Every word of the big-company fill (docs/specs/大公司岗位_自动补设计.md section 3) except the result lines, which are extraLine in
 // lib/refresh-core.mjs, and what the three-part bar shows. Imports nothing but types, so a plain Node test can load it.
 import type { T } from "@/lib/i18n";
-import type { ExtraProgress } from "@/lib/refresh-core.mjs";
+import type { ExtraProgress, ExtraView } from "@/lib/refresh-core.mjs";
 
 const num = (n: number) => Math.round(n).toLocaleString("en-US");
 const jobs = (n: number) => `${num(n)} big-company job${n === 1 ? "" : "s"}`;
 
-/** The size in words. The first time was measured (2026-12-15); later ones were not, so no number is given for them. */
-export const sizeText = (t: T, first: boolean) => first ? t("约 200 MB", "About 200 MB") : t("通常比第一次少，看更新了多少", "Usually less than the first time, depending on what changed");
+/** The size in words. The first time was measured (2026-12-15), about 185 MB. A later one depends on what changed: the one number
+ *  there is (last_mb) is what the last whole daily update really downloaded; without it a range is given, not a promise. */
+export const sizeText = (t: T, first: boolean, lastMb: number | null = null) => first ? t("约 200 MB", "About 200 MB")
+  : lastMb != null && lastMb > 0 ? t(`上次更新下载了约 ${num(lastMb)} MB，这次看更新了多少`, `The last update downloaded about ${num(lastMb)} MB; this one depends on what changed`)
+  : t("通常约 100–200 MB，看更新了多少", "Usually about 100–200 MB, depending on what changed");
+
+/** A try that goes on after part of the jobs went in: the page says it fills in the rest, not that it starts over. */
+export const isRest = (x: Pick<ExtraView, "problem" | "added">) => x.problem === "partial" && (x.added ?? 0) > 0;
 
 export const fillText = {
   title: (t: T) => t("正在补上大公司岗位", "Adding big-company jobs"),
+  titleRest: (t: T) => t("正在补上剩下的大公司岗位", "Adding the rest of the big-company jobs"),
+  rest: (t: T, n: number) => t(`先补上的 ${num(n)} 个已经能搜到了，这次只补剩下的公司。`, `The ${num(n)} added first can be searched already; this time only the rest is added.`),
+  wrapping: (t: T) => t("正在收尾，请先别关运行网页的那个窗口。", "Wrapping up. Please leave the window that runs the web app open."),
   ended: (t: T) => t("大公司岗位", "Big-company jobs"),
   what: (t: T) => t("补什么", "What"),
   whatBody: (t: T, names: string[]) => (names.length ? t(`${names.join("、")} 等。`, `${names.join(", ")} and others. `) : "")
@@ -30,7 +39,7 @@ export const fillText = {
   resume: (t: T) => t("继续补", "Continue now"),
   undo: (t: T) => t("撤销", "Undo"),
   search: (t: T) => t("去搜岗位 →", "Search →"),
-  from: (t: T, first: boolean) => t("来自 Stapply · ", "From Stapply · ") + sizeText(t, first),
+  from: (t: T, first: boolean, lastMb: number | null = null) => t("来自 Stapply · ", "From Stapply · ") + sizeText(t, first, lastMb),
   steps: (t: T) => [t("下载", "Download"), t("整理", "Sort"), t("放进岗位库", "Add to library")],
   done: (t: T) => t("（完成）", " (done)"),
   // what the buttons and the first look answer
