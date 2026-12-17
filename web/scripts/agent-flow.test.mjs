@@ -38,7 +38,8 @@ function oj(...args) {
 const draft = (name, v) => { const f = path.join(WORK, name); fs.writeFileSync(f, JSON.stringify(v, null, 2)); return f; };
 async function get(url, init = {}) {
   for (let i = 0; ; i++) {
-    try { return await fetch(url, init); } catch (e) { if (i >= 4) throw e; await sleep(1500); }
+    // connection: close = a new connection for every request: spawnSync (node oj.mjs) blocks this process for longer than the server keeps an idle one (ECONNRESET)
+    try { return await fetch(url, { ...init, headers: { connection: "close", ...(init.headers ?? {}) } }); } catch (e) { if (i >= 4) throw e; await sleep(1500); }
   }
 }
 

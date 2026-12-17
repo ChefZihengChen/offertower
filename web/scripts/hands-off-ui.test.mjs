@@ -238,7 +238,8 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
   const stop = () => new Promise((ok) => { if (!server || server.exitCode !== null) return ok(); server.once("exit", ok); server.kill("SIGTERM"); });
   t.after(async () => { await stop(); for (const d of [DATA, WORK]) fs.rmSync(d, { recursive: true, force: true }); });
   // a dev server under load sometimes drops a connection: ask again (every request here may be sent twice)
-  const ask = async (url, init) => { for (let i = 0; ; i++) { try { return await fetch(url, init); } catch (e) { if (i >= 4) throw e; await sleep(1500); } } };
+  // (connection: close = a new connection for every request: spawnSync blocks this process for longer than the server keeps an idle one, ECONNRESET)
+  const ask = async (url, init = {}) => { for (let i = 0; ; i++) { try { return await fetch(url, { ...init, headers: { connection: "close", ...(init.headers ?? {}) } }); } catch (e) { if (i >= 4) throw e; await sleep(1500); } } };
   const post = (p, body) => ask(`${base}${p}`, { method: "POST", headers: { origin: base, "content-type": "application/json" }, body: JSON.stringify(body) });
   const html = async (p, lang = "zh") => { const r = await ask(`${base}${p}`, { headers: { cookie: `lang=${lang}` } }); assert.equal(r.status, 200, p); return (await r.text()).replaceAll("<!-- -->", ""); };
   const allow = async (v) => assert.equal((await post("/api/profile", { apply_auth: v })).status, 200, v);
@@ -337,7 +338,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     const p = await html(`/apply/${id}`);
     assert.match(p, /去申请 ↗/);
     assert.match(p, /按右边的答案逐项复制。/);
-    assert.equal((await fetch(`${base}/api/cards/${id}/handoff`)).status, 403);
+    assert.equal((await fetch(`${base}/api/cards/${id}/handoff`, { headers: { connection: "close" } })).status, 403);
     await allow("fill");
   });
 
@@ -820,9 +821,9 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     });
     // an open batch, when the permission was taken back in another browser or cannot be confirmed. The question is the
     // hand-over address for no job (0): the server looks at the permission first, then finds no such job
-    assert.equal((await fetch(`${base}/api/cards/0/handoff`)).status, 404, "allowed");
+    assert.equal((await fetch(`${base}/api/cards/0/handoff`, { headers: { connection: "close" } })).status, 404, "allowed");
     await allow("materials");
-    assert.equal((await fetch(`${base}/api/cards/0/handoff`)).status, 403, "not allowed");
+    assert.equal((await fetch(`${base}/api/cards/0/handoff`, { headers: { connection: "close" } })).status, 403, "not allowed");
     const UNSURE = "没能确认你的授权，所以先不打开申请表。请刷新这一页再试。", DENIED = "你的授权是「只生成材料」";
     const times = async (q, s) => (await q.locator("main, body").first().innerText()).split(s).length - 1;
     const openBatch = async (o) => {

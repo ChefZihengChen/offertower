@@ -23,7 +23,8 @@ const freePort = () => new Promise((ok) => { const s = net.createServer(); s.lis
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 async function get(url, init = {}) {
   for (let i = 0; ; i++) {
-    try { return await fetch(url, init); } catch (e) { if (i >= 4) throw e; await sleep(1500); }
+    // connection: close = a new connection for every request: spawnSync (node oj.mjs) blocks this process for longer than the server keeps an idle one (ECONNRESET)
+    try { return await fetch(url, { ...init, headers: { connection: "close", ...(init.headers ?? {}) } }); } catch (e) { if (i >= 4) throw e; await sleep(1500); }
   }
 }
 
