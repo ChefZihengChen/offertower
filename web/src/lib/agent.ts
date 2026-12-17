@@ -519,8 +519,8 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
   // check: the page marks the answer for the user to look at (safe version, or the reviewer was unsure)
   // an earlier one that was not written again stays, and what its facts said when it was written with it: the pack is a new one from now on
   const before = changesSince(await factsOnFile(userId), pack.at, pack.read);
-  const answers = pack.answers.map((a) => (short[a.key] ? { ...a, held: undefined, fact_ids: rests[a.key], value: short[a.key], note: safe.has(a.key) ? SAFE_NOTE : look(a.key), check: safe.has(a.key) || !!flagged[a.key] }
-    : a.key.startsWith("why_") && a.value ? { ...a, held: before.wrote(a.fact_ids?.length ? a.fact_ids : null, a.held) } : a));
+  const answers = pack.answers.map((a) => (short[a.key] ? { ...a, held: undefined, agreed: undefined, fact_ids: rests[a.key], value: short[a.key], note: safe.has(a.key) ? SAFE_NOTE : look(a.key), check: safe.has(a.key) || !!flagged[a.key] }
+    : a.key.startsWith("why_") && a.value ? { ...a, held: before.wrote(a.fact_ids?.length ? a.fact_ids : null, a.held), agreed: undefined } : a));
   // "posting asks -> your words": the right side is said of the user too, so it must stand in the resume that was checked, or in their facts
   const printed = [...resume.education.flatMap((e) => [e.school, e.degree, ...(e.details ?? [])]), ...resume.experience.flatMap((e) => [e.org, e.title, ...e.bullets.flatMap((b) => [b.heading, b.text])]),
     ...resume.projects.flatMap((x) => [x.name, ...x.bullets.flatMap((b) => [b.heading, b.text])]), ...(resume.publications ?? []).map((x) => x.text), ...resume.skills.map((s) => `${s.category}: ${s.items.join(", ")}`),

@@ -6,8 +6,9 @@ import type { Base } from "@/lib/base";
 import { tFor, type Locale } from "@/lib/i18n";
 import { asKept, headerProblem } from "@/lib/resume";
 import type { Fact, Issue, Profile, Resume } from "@/lib/types";
-import { markIssues } from "@/components/bullets";
+import { agreedLines, markIssues } from "@/components/bullets";
 import { onlyToLook } from "@/components/stage-text";
+import { KeptList } from "@/components/StillRight";
 import { WrongList } from "@/components/WrongList";
 
 // The resume section of "我的档案": the general one-page resume (PRD F21), what each line rests on, and printing it.
@@ -77,6 +78,7 @@ export function BaseResume({ locale, base, profile: p, facts, check }: { locale:
           {!base.stale && !maybe && <p className="mt-2">{t("点【按最新档案重新生成】，会按你现在的事实重新排一份。如果是真的但档案里没写，先在上面的「事实」里补上。", "Press “Rebuild from my facts”: it is then laid out from your facts as they are now. If a line is true but missing from your profile, add it under Facts above first.")}</p>}
         </div>
       )}
+      <KeptList locale={locale} url="/api/resume/confirm" list={agreedLines(content, wrong)} className="print:hidden" />
       <ResumePreview resume={content} header={p.resume_header ?? {}} facts={facts} locale={locale} wrong={wrong} />
       {content.gaps.length > 0 && (
         <div className="mx-auto mt-4 max-w-[8.5in] text-sm print:hidden">

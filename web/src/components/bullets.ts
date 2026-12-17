@@ -11,6 +11,14 @@ export const WRONG_FIRST = "wrong-first";
 /** at: the line it is about (bulletRows key); null when it is about something else, or when it cannot be told. */
 export type Marked = Refused & { at: string | null };
 
+/** The lines the user called still right (lib/types.ts Resume held) and that are not asked about again: the mark, the line in bulletRows when it
+ *  is one, its words. */
+export function agreedLines(resume: Resume, issues: Issue[]): { by: string; at: string | null; text: string }[] {
+  const rows = bulletRows(resume);
+  return (resume.held ?? []).flatMap((h) => (!h.by || issues.some((x) => x.line && h.by!.startsWith(`${x.line}:`)) ? []
+    : [{ by: h.by, at: rows.find((r) => [r.heading, r.text].filter(Boolean).join("\n") === h.text)?.key ?? null, text: h.text.replace(/\n/g, " · ") }]));
+}
+
 /** What the check found, each with its line. The check names a line by employer and heading, and several lines may share
  *  both: then each of them is put to the same check alone (`check`). One that still cannot be told is left open. */
 export function markIssues(resume: Resume, issues: Issue[], check: (r: Resume) => Issue[]): Marked[] {

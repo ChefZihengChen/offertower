@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { companyWord, realCompany } from "@/components/company";
 import { nowLine, onlyToLook, reasonWord, whereWord, type Refused } from "@/components/stage-text";
-import { markIssues, WRONG_FIRST } from "@/components/bullets";
+import { agreedLines, markIssues, WRONG_FIRST } from "@/components/bullets";
 import { CopyField } from "@/components/CopyField";
 import { FormQuestions, toLook, toLookAt } from "@/components/FormQuestions";
 import { JobDetail } from "@/components/JobDetail";
@@ -32,7 +32,7 @@ import { ApplyActions } from "./ApplyActions";
 import { AppliedAnyway, TailorCard } from "./TailorCard";
 import { STAGE } from "@/app/track/track-text";
 import type { Stage } from "@/lib/track-core";
-import { StillRight } from "@/components/StillRight";
+import { JustKept, KeptList, StillRight } from "@/components/StillRight";
 import { LOOK_FIRST, ToCheck } from "@/components/ToCheck";
 import { WrongList } from "@/components/WrongList";
 import { LiveRefresh } from "../LiveRefresh";
@@ -94,7 +94,7 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
   const inForm = toLookAt(form), look = written && !applied ? answers.filter(toLook).length + inForm : 0;
   // the first of them on the page: the form's questions stand above the common answers
   const lookFirst = inForm ? null : answers.find(toLook)?.key;
-  const problems = pack ? markIssues(pack.resume, issues, again) : [], maybe = onlyToLook(issues), confirmUrl = `/api/cards/${id}/confirm`;
+  const problems = pack ? markIssues(pack.resume, issues, again) : [], agreed = pack ? agreedLines(pack.resume, issues) : [], maybe = onlyToLook(issues), confirmUrl = `/api/cards/${id}/confirm`;
   const rewrite = written ? t("点【重新定制】，会按你现在的事实重新写一份", "press \"Tailor again\": it is then written from your facts as they are now") : t("点【定制材料】，会按你现在的事实重新写一份", "press \"Tailor materials\": it is then written from your facts as they are now");
   const name = (
     <>
@@ -153,8 +153,9 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
               : t("在下面改掉这几句就行。如果是真的但档案里没写，先到「我的档案」里补上这条事实，再点【重新定制】。", "Change those lines below. If a line is true but missing from your profile, add that fact there first, then press \"Tailor again\".")}</p>
           </div>
         )}
+        <KeptList locale={locale} url={confirmUrl} list={agreed} />
         <ResumePreview resume={pack.resume} header={header} facts={facts} locale={locale} wrong={problems} />
-        <ResumeEditor locale={locale} cardId={id} resume={pack.resume} problems={problems} />
+        <ResumeEditor locale={locale} cardId={id} resume={pack.resume} written={pack.at} problems={problems} agreed={agreed} />
         {(keywords.length > 0 || pack.gaps.length > 0) && (
           <div className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
             {keywords.length > 0 && (
@@ -179,7 +180,7 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
           </FormQuestions>
         )}
         {/* folded away when there is a form, unless one of them has to be looked at */}
-        <details data-common open={!form || answers.some(toLook)} className={form ? "mt-5" : ""}>
+        <details data-common open={!form || answers.some((a) => toLook(a) || a.agreed)} className={form ? "mt-5" : ""}>
           <summary className={form ? "cursor-pointer text-sm text-slate-600" : "list-none font-semibold"}>
             {form ? t("常用答案（表上没有的也可能用到）", "Common answers") : t("申请表答案", "Form answers")}
           </summary>
@@ -188,9 +189,10 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
             {answers.map((a) => {
               const look = toLook(a), note = a.note ? pick(locale, a.note) : undefined;
               const field = <CopyField key={`${a.key}-${a.value}`} label={pick(locale, a.label)} value={a.value} note={look ? undefined : note}
-                locale={locale} cardId={id} field={a.key} multiline={a.key.startsWith("why_")} />;
-              const why = <>{note ?? t("请核对。", "Please check.")}{a.now && <span data-fact-now className="block">{nowLine(t, a.now)}</span>}{a.confirm && <StillRight locale={locale} url={confirmUrl} confirm={a.confirm} about={pick(locale, a.label)} />}</>;
-              return look ? <ToCheck key={`${a.key}-${a.value}`} id={a.key === lookFirst ? LOOK_FIRST : undefined} kind="ai" why={why}>{field}</ToCheck> : field;
+                locale={locale} cardId={id} field={a.key} line={a.key} multiline={a.key.startsWith("why_")} />;
+              const kept = a.agreed && !a.now && <JustKept locale={locale} url={confirmUrl} by={a.agreed.by} about={pick(locale, a.label)} />;
+              const why = look ? <>{note ?? t("请核对。", "Please check.")}{a.now && <span data-fact-now className="block">{nowLine(t, a.now)}</span>}{a.confirm && <StillRight locale={locale} url={confirmUrl} confirm={a.confirm} about={pick(locale, a.label)} copied />}{kept}</> : kept;
+              return <ToCheck key={`${a.key}-${a.value}`} id={a.key === lookFirst ? LOOK_FIRST : undefined} kind={look ? "ai" : undefined} why={why}>{field}</ToCheck>;
             })}
           </div>
         </details>

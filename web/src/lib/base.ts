@@ -1,7 +1,7 @@
 import "server-only";
 import { json, one } from "./db";
 import { factsOnFile, getFacts, getProfile, stamp } from "./feed";
-import { asStored, asWritten, check, filledIn, moment, plainResume, stillRight, tidy, type Kept } from "./resume";
+import { asStored, asWritten, check, filledIn, moment, plainResume, stillRight, takenBack, tidy, type Kept } from "./resume";
 import { skillsIn } from "./vocab";
 import type { Issue, Resume } from "./types";
 
@@ -25,11 +25,14 @@ export async function latestBase(userId: string) {
 /** A base resume for lib/resume.ts issuesNow. */
 export const baseKept = (b: Base): Kept => ({ mode: b.content.mode, resume: b.content, issues: b.content.issues, stale: b.stale, at: b.at });
 
-/** The user calls a line of it still right (lib/resume.ts stillRight). False when that line, or a fact under it, is not what they saw any more. */
-export async function baseStillRight(userId: string, confirm: string) {
+/** The user calls a line of it still right (lib/resume.ts stillRight), or takes that back (undo). False when that line, or a fact under it, is
+ *  not what they saw any more. */
+export async function baseStillRight(userId: string, mark: string, undo = false) {
   const [b, onFile, p] = await Promise.all([latestBase(userId), factsOnFile(userId), getProfile(userId)]);
-  const held = b && stillRight(baseKept(b), onFile, p, { skillsIn }, confirm)?.held;
-  return !!held && !!(await one("update base_resumes set content = content || jsonb_build_object('held', $3::jsonb) where user_id = $1 and version = $2 returning version", [userId, b!.version, json(held)]));
+  const held = b && (undo ? takenBack(b.content, mark) : stillRight(baseKept(b), onFile, p, { skillsIn }, mark))?.held;
+  // only when no other line was called right in the meantime
+  return !!held && !!(await one("update base_resumes set content = content || jsonb_build_object('held', $3::jsonb) where user_id = $1 and version = $2 and coalesce(content->'held', '[]'::jsonb) = $4::jsonb returning version",
+    [userId, b!.version, json(held), json(b!.content.held ?? [])]));
 }
 
 /** The base resume a job may start from. */

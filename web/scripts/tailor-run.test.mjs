@@ -1207,11 +1207,24 @@ test("the page tailors with the user's own AI, end to end", { timeout: 900_000, 
     for (const w of ["answers", "why_role"]) assert.equal((await still(of(asked, w))).status, 200, w);
     await good("called still right");
     assert.ok((await zh(`/apply/${job}`)).includes(FITS) && (await rowOf(job)).includes(FITS));
+    // each of them taken back: asked again as before, and only once; then called right again
+    const undo = (mark, at2 = job) => post(`/api/cards/${at2}/confirm`, { undo: mark });
+    assert.deepEqual([(await undo("")).status, (await undo("experience-0-0:nothing")).status], [400, 409]);
+    for (const x of asked) assert.deepEqual([(await undo(x)).status, (await undo(x)).status], [200, 409], x);
+    assert.deepEqual(marks(await zh(`/apply/${job}`)).sort(), [...asked].sort());
+    assert.equal((await pdfOf(job)).status, 409);
+    for (const x of asked) assert.equal((await still(x)).status, 200, x);
+    await good("called still right once more");
     const [m] = marks(await zh(`/apply/${early}`));
     assert.equal((await still(m, early)).status, 200);
     assert.equal((await pdfOf(early)).status, 200);
     assert.equal((await post("/api/resume/confirm", { confirm: "x" })).status, 409);
-    for (const x of marks(await zh("/profile"))) assert.equal((await post("/api/resume/confirm", { confirm: x })).status, 200);
+    for (const x of marks(await zh("/profile"))) {
+      for (const body of [{ confirm: x }, { undo: x }]) assert.equal((await post("/api/resume/confirm", body)).status, 200);
+      assert.ok(marks(await zh("/profile")).includes(x), "taken back: asked again");
+      assert.equal((await post("/api/resume/confirm", { undo: x })).status, 409);
+      assert.equal((await post("/api/resume/confirm", { confirm: x })).status, 200);
+    }
     const profile = await zh("/profile");
     assert.ok(base1(profile) && profile.includes("打印 / 存为 PDF") && !profile.includes(LOOK));
     assert.equal(s.calls().length, n, "no AI was asked");
@@ -1222,6 +1235,11 @@ test("the page tailors with the user's own AI, end to end", { timeout: 900_000, 
     await change(id, "旁听了定价复盘");
     await waits("changed again", "现在的事实：「旁听了定价复盘」");
     for (const x of asked) assert.equal((await still(x)).status, 409);
+    // the sentence on file is another one than the page showed: refused, and nothing is kept
+    const shownMark = of(marks(await zh(`/apply/${job}`)), "experience"), [, gi, bi] = shownMark.split(":")[0].split("-").map(Number);
+    const reworded = await post(`/api/cards/${job}/resume`, { edits: [{ group: "experience", g: gi, b: bi, heading: "", text: "Sat in on the review of the store prices" }] });
+    assert.equal(reworded.status, 200);
+    assert.equal((await still(shownMark)).status, 409);
     for (const x of [id, other]) await gone(x);
     for (const x of [job, early]) await act(x, "skip");
     assert.equal((await post("/api/resume")).status, 200);

@@ -2,7 +2,7 @@
 // what to put in each question. Every job in the database is on Greenhouse, Ashby or Lever (12/10: 46%, 29%, 25%).
 // The browser extension fills the form from this list; the apply page shows it as the copy-by-question fallback.
 // Ported from the personal pipeline (apply/form_fields.py). No imports but types, so a plain Node test can load it.
-import type { Profile, Told } from "./types";
+import type { Agreed, Profile, Told } from "./types";
 import { asideIn, askedInForeign, foreignIn, IN_ENGLISH, NO_ASIDE } from "./resume-text.mjs";
 import type { VoluntaryAnswers } from "./voluntary";
 
@@ -19,8 +19,9 @@ export type Question = {
    *  the page and the extension mark it for the user to check. Set by withCheck, only on a question that has a value. */
   check?: "legal" | "voluntary" | "ai";
   /** hint: why the question is the user's, or what a pre-filled answer rests on. draft: a written answer that failed
-   *  the fact check, shown for the user to correct and never filled in. fact_ids: what a written answer cites. */
-  hint?: Hint; draft?: string; fact_ids?: number[];
+   *  the fact check, shown for the user to correct and never filled in. fact_ids: what a written answer cites. agreed: the mark the
+   *  user called it still right by. */
+  hint?: Hint; draft?: string; fact_ids?: number[]; agreed?: string;
 };
 export type Form = { ats: Ats; board: string; job_id: string; apply_url: string; questions: Question[]; read_at: string };
 
@@ -1209,7 +1210,7 @@ export function applyModel(qs: Question[], answers: { id: string; answer: string
 // offered as an answer: the question goes to the user, with the draft shown for them to correct.
 
 export type Draft = { id: string; answer: string; fact_ids: number[]; problem?: { zh: string; en: string; ask?: true; now?: string[]; confirm?: string }; flags?: string[]; about?: string; fallback?: true;
-  /** what its facts said when the user last called it still right (lib/types.ts Told); problem.now and confirm: like Issue, worked out when it is read */ held?: Told[] };
+  /** what its facts said when the user last called it still right (lib/types.ts Told); problem.now and confirm: like Issue, worked out when it is read */ held?: Told[]; agreed?: Agreed };
 /** Said of an answer the AI could not get through the review, so that it was put together from the facts (Draft.fallback). */
 export const SAFE_NOTE = { zh: "AI 两次都没写好，这里先用你的经历原话拼成，提交前请看一眼。", en: "Your AI did not get this one right in two tries, so it is put together from your own words for now. Look it over before you submit." };
 /** What the user's AI says each question is about. Only "work" may carry an answer; the rest are the user's. */
@@ -1409,7 +1410,7 @@ export function applyDrafts(qs: Question[], drafts: Draft[], state: "running" | 
     if (d?.answer && d.problem) return { ...x, kind: "user" as const, value: "", draft: d.answer, hint: { code: "unbacked", ...d.problem } };
     if (d && !d.answer && d.about && d.about !== "work") return { ...x, kind: x.required ? "user" as const : "skip" as const, value: "", hint: { code: "ai_declared" } };
     const filled = d?.answer ? applyModel([x], [{ id: x.id, answer: d.answer }])[0] : null;
-    if (filled?.kind === "ai") return { ...filled, fact_ids: d!.fact_ids, ...(d!.fallback && !x.options.length ? { hint: { code: "fallback", ...SAFE_NOTE } } : d!.flags?.length ? { hint: { code: "review", zh: d!.flags.join("、"), en: d!.flags.join(", ") } } : !d!.about ? { hint: { code: "undeclared" } } : {}) };
+    if (filled?.kind === "ai") return { ...filled, fact_ids: d!.fact_ids, ...(d!.agreed ? { agreed: d!.agreed.by } : {}), ...(d!.fallback && !x.options.length ? { hint: { code: "fallback", ...SAFE_NOTE } } : d!.flags?.length ? { hint: { code: "review", zh: d!.flags.join("、"), en: d!.flags.join(", ") } } : !d!.about ? { hint: { code: "undeclared" } } : {}) };
     if (state === "running") return x;
     const hint = state === "failed" ? { code: "ai_failed" } : state === "none" ? { code: "ai_none" } : undefined;
     return { ...x, kind: x.required ? "user" as const : "skip" as const, value: "", ...(hint ? { hint } : {}) };

@@ -647,14 +647,88 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
         await pdf.waitFor();
         assert.equal(await page.locator("#issues, [data-wrong], [data-wrong-line]").count(), 0);
         assert.equal(await page.evaluate(() => window.__same), true);
-        assert.deepEqual(errors, []);
-        await put(fact, old);
-        // what was agreed to was the other wording: asked once more, and answered for the next test
-        await page.reload();
+        // it says so on the line, and can be taken back
+        const noted = lang === "zh" ? "已记下：这句还对" : "Noted: still right", undo = lang === "zh" ? "撤销" : "Undo";
+        const row = editor.locator("[data-just-kept]");
+        await row.waitFor();
+        assert.ok((await row.innerText()).includes(noted));
+        await shot(page, `still-right-noted-${lang}`);
+        await row.getByRole("button", { name: undo }).click();
+        await issues.waitFor();
+        assert.equal(await pdf.count(), 0);
+        assert.equal(await page.locator("[data-just-kept]").count(), 0);
+
+        // the line is being changed by hand: neither button can be pressed, and what was typed, on this line or another, is never lost
+        const box = editor.locator("textarea").nth(1), other = editor.locator("textarea").nth(0), otherOld = await other.inputValue();
+        const mine = `${old} (mine)`, theirs = `${otherOld} (typed)`, first2 = lang === "zh" ? "先点【保存并检查】" : "Press “Save and check” first";
+        await other.fill(theirs);
+        await box.fill(mine);
+        for (const where of [issues, editor]) {
+          const b = where.getByRole("button", { name });
+          await until(() => b.isDisabled(), "it cannot be pressed");
+          assert.ok((await where.innerText()).includes(first2), await where.innerText());
+        }
+        await shot(page, `still-right-unsaved-${lang}`);
+        await box.fill(old);
+        await until(() => issues.getByRole("button", { name }).isEnabled(), "back as it was: it can be pressed");
         await issues.getByRole("button", { name }).click();
         await pdf.waitFor();
+        assert.equal(await other.inputValue(), theirs, "typed on another line and not saved: still there");
+        // changed somewhere else in the meantime: refused, nothing of it kept, and the words stay
+        await row.getByRole("button", { name: undo }).click();
+        await issues.waitFor();
+        assert.equal(await other.inputValue(), theirs);
+        await put(fact, `${less} Twice.`);
+        await issues.getByRole("button", { name }).click();
+        await issues.getByRole("alert").waitFor();
+        assert.equal(await other.inputValue(), theirs);
+        assert.equal(await pdf.count(), 0);
+        assert.equal(await page.evaluate(() => window.__same), true);
+        await put(fact, less);
+        assert.deepEqual(errors.filter((e) => !/409/.test(e)), []);
+        await put(fact, old);
+        // nothing is agreed to, and the fact says what it said: nothing to ask
+        await page.reload();
+        await pdf.waitFor();
+        assert.equal(await issues.count(), 0);
       } finally { await ctx.close(); }
     }
+  });
+
+  await t.test("\"still right\" on an answer, and a line changed in another window: what was typed in any box stays", async () => {
+    const id = ids[A], { ctx, page, errors } = await open({ lang: "zh" });
+    const put = async (f, statement) => assert.equal((await post("/api/facts", { id: f.id, kind: f.kind, org: f.content.org, role: f.content.role, start: f.content.start, end: f.content.end, statement })).status, 200);
+    try {
+      await page.goto(`${base}/apply/${id}`);
+      const common = page.locator("[data-common]"), box = common.locator("textarea").first(), answer = await box.inputValue();
+      const fact = (await (await ask(`${base}/api/facts`)).json()).find((f) => answer.includes(f.content.statement)), was = fact.content.statement;
+      await put(fact, `Helped a colleague: ${was}`);
+      await page.reload();
+      const button = common.getByRole("button", { name: "这句还对：为什么想加入这家公司" }), lines = page.locator("[data-resume-editor] textarea"), issues = page.locator("#issues");
+      await button.waitFor();
+      const first = await lines.nth(0).inputValue(), typed = `${await lines.nth(2).inputValue()} (typed)`;
+      // the answer's own box
+      await box.fill(`${answer} (mine)`);
+      await until(() => button.isDisabled(), "it speaks of the old words");
+      await lines.nth(2).fill(typed);
+      // the same line saved in another window: the mark shown here is of the old one, so it is refused, and nothing typed here goes
+      const key = { group: "experience", g: 0, b: 0, heading: "Reporting work" };
+      assert.equal((await post(`/api/cards/${id}/resume`, { edits: [{ ...key, text: `Helped a colleague: ${was}` }] })).status, 200);
+      await issues.getByRole("button", { name: "这句还对" }).click();
+      await until(async () => (await lines.nth(0).inputValue()).startsWith("Helped a colleague"), "the line as it was saved there");
+      assert.deepEqual([await lines.nth(2).inputValue(), await box.inputValue()], [typed, `${answer} (mine)`]);
+      await box.fill(answer);
+      await button.click();
+      await common.locator("[data-just-kept]").waitFor();
+      assert.equal(await button.count(), 0);
+      await box.fill(`${answer} (again)`);
+      await common.getByRole("button", { name: "撤销" }).click();
+      await button.waitFor();
+      assert.deepEqual([await lines.nth(2).inputValue(), await box.inputValue()], [typed, `${answer} (again)`]);
+      assert.deepEqual(errors.filter((e) => !/409/.test(e)), []);
+      await put(fact, was);
+      assert.equal((await post(`/api/cards/${id}/resume`, { edits: [{ ...key, text: first }] })).status, 200);
+    } finally { await ctx.close(); }
   });
 
   await t.test("定制材料 and 收藏 while the server is slow: said at once, sent once, and sent even when the page is left", async () => {

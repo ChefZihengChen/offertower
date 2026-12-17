@@ -214,10 +214,20 @@ export async function answerStillRight(userId: string, cardId: number, confirm: 
   // only when nothing else has written it in the meantime
   const short = pack.answers.findIndex((a) => is(writtenShort(a)));
   if (short >= 0) return !!(await one("update packs set answers = $3::jsonb where card_id = $1 and user_id = $2 and answers = $4::jsonb returning id", [cardId, userId,
-    json(pack.answers.map((a, i) => (i === short ? { ...a, held: held(writtenShort(a)!) } : a))), json(pack.answers)]));
+    json(pack.answers.map((a, i) => (i === short ? { ...a, held: held(writtenShort(a)!), agreed: { by: confirm, was: a.held ?? null } } : a))), json(pack.answers)]));
   const answers = d?.answers ?? [], n = answers.findIndex((a) => !a.problem && !!a.answer && is(writtenDraft(a), label.get(a.id)));
   return n >= 0 && !!(await one("update form_drafts set answers = $3::jsonb where card_id = $1 and user_id = $2 and answers = $4::jsonb returning card_id", [cardId, userId,
-    json(answers.map((a, i) => (i === n ? { ...a, held: held(writtenDraft(a)) } : a))), json(answers)]));
+    json(answers.map((a, i) => (i === n ? { ...a, held: held(writtenDraft(a)), agreed: { by: confirm, was: a.held ?? null } } : a))), json(answers)]));
+}
+/** The user takes that back (by: the mark it was called right by): what was kept of the answer before it counts again. */
+export async function answerTakenBack(userId: string, cardId: number, by: string) {
+  const back = <T extends Draft | Answer>(a: T): T => (a.agreed?.by === by ? { ...a, held: a.agreed.was ?? undefined, agreed: undefined } : a);
+  for (const [table, key] of [["packs", "id"], ["form_drafts", "card_id"]] as const) {
+    const answers = (await one<{ answers: (Draft | Answer)[] | null }>(`select answers from ${table} where card_id = $1 and user_id = $2`, [cardId, userId]))?.answers ?? [];
+    if (answers.some((a) => a.agreed?.by === by)) return !!(await one(`update ${table} set answers = $3::jsonb where card_id = $1 and user_id = $2 and answers = $4::jsonb returning ${key}`, [cardId, userId,
+      json(answers.map(back)), json(answers)]));
+  }
+  return false;
 }
 /** The answers of a card's pack as its page shows them. outdated: how many written ones do not hold any more; with none, and a resume that
  *  still matches, it can be used as it is. */

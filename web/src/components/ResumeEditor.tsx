@@ -4,17 +4,32 @@ import { useState, useTransition } from "react";
 import { tFor, type Locale } from "@/lib/i18n";
 import { foreignIn } from "@/lib/resume-text.mjs";
 import type { Resume } from "@/lib/types";
-import { bulletRows, WRONG_FIRST, type Marked } from "./bullets";
-import { StillRight } from "./StillRight";
+import { bulletRows, WRONG_FIRST, type agreedLines, type Marked } from "./bullets";
+import { JustKept, StillRight } from "./StillRight";
+import { useTyped } from "./still-right-store";
 import { nowLine, onlyToLook, quoteOf, reasonWord, whereWord } from "./stage-text";
 import { btn } from "./ui";
 
 // Change the wording of a tailored resume by hand. Saving runs the same check as for the AI's resume
 // (api/cards/[id]/resume): what the facts do not back is listed on the page, marked on its line here, and the PDF waits
 // until it is fixed. The page is drawn again after every save, so what it says above is always about what was saved.
-export function ResumeEditor({ locale, cardId, resume, problems }: { locale: Locale; cardId: number; resume: Resume; problems: Marked[] }) {
+// written: when the resume was written; another time is another resume. agreed: lines called still right (bullets.ts agreedLines).
+type Row = ReturnType<typeof bulletRows>[number];
+const differ = (a: Row, b: Row) => a.heading !== b.heading || a.text !== b.text;
+/** The boxes once what is on file was read again: words typed and not saved stay on their line, also when another line changed. */
+function keepTyped(rows: Row[], before: Row[], edits: Row[]): Row[] {
+  const typed = edits.flatMap((e) => { const was = before.find((b) => b.key === e.key); return was && differ(e, was) ? [{ e, was }] : []; }), out = [...rows];
+  for (const { e, was } of typed) {
+    const same = rows.findIndex((r) => r.where === was.where && !differ(r, was)), i = same >= 0 ? same : rows.findIndex((r) => r.where === was.where && r.key === was.key);
+    if (i >= 0) out[i] = { ...rows[i], heading: e.heading, text: e.text };
+  }
+  return out;
+}
+
+export function ResumeEditor({ locale, cardId, resume, written, problems, agreed }: { locale: Locale; cardId: number; resume: Resume; written: string; problems: Marked[]; agreed: ReturnType<typeof agreedLines> }) {
   const t = tFor(locale);
   const router = useRouter();
+  const url = `/api/cards/${cardId}/confirm`;
   const rows = bulletRows(resume);   // what is kept: the marks and the hint on the language are about that, not about words still being typed
   const [edits, setEdits] = useState(rows);
   // a hint, never a refusal: the user may write what they like. An employer's own name may stand.
@@ -25,11 +40,14 @@ export function ResumeEditor({ locale, cardId, resume, problems }: { locale: Loc
   const [drawing, draw] = useTransition();
   const busy = sending || drawing;   // until the page shows what was saved
   const [after, setAfter] = useState<"saved" | "failed" | null>(null);
-  // another resume than the one the boxes were filled from (an emptied line is gone, or it was tailored again)
-  const sig = JSON.stringify(rows), [from, setFrom] = useState(sig);
-  if (from !== sig) { setFrom(sig); setEdits(rows); if (told) setOpen(true); }
+  // another resume than the one the boxes were filled from: what was typed stays, unless it was just saved or all of it was written again
+  const sig = JSON.stringify(rows), [from, setFrom] = useState({ sig, rows, written }), [saved, setSaved] = useState(false);
+  const fresh = saved && !busy, other = from.sig !== sig || from.written !== written;
+  const now = fresh || from.written !== written ? rows : other ? keepTyped(rows, from.rows, edits) : edits;
+  if (fresh) setSaved(false);
+  if (fresh || other) { setFrom({ sig, rows, written }); setEdits(now); if (other && told) setOpen(true); }
+  useTyped(url, now.filter((e, i) => rows[i] && differ(e, rows[i])).map((e) => e.key).join("\n"));
   if (!rows.length) return null;
-  const now = from === sig ? edits : rows;
 
   async function save() {
     if (busy) return;
@@ -38,7 +56,7 @@ export function ResumeEditor({ locale, cardId, resume, problems }: { locale: Loc
     const r = await fetch(`/api/cards/${cardId}/resume`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ edits }) }).catch(() => null);
     setSending(false);
     setAfter(r?.ok ? "saved" : "failed");
-    if (r?.ok) draw(() => router.refresh());
+    if (r?.ok) { setSaved(true); draw(() => router.refresh()); }
   }
   const change = (i: number, x: { heading?: string; text?: string }) => setEdits(now.map((e, k) => (k === i ? { ...e, ...x } : e)));
   const n = problems.length, firstWrong = now.find((e) => problems.some((x) => x.at === e.key))?.key;
@@ -58,7 +76,8 @@ export function ResumeEditor({ locale, cardId, resume, problems }: { locale: Loc
               <textarea value={e.text} readOnly={busy} onChange={(ev) => change(i, { text: ev.target.value })} aria-label={t(`${e.where}：内容`, `${e.where}: text`)} aria-invalid={wrong.length > 0}
                 className={`mt-1 w-full rounded border px-2 py-1 ${frame}`} rows={2} maxLength={600} aria-describedby={says || undefined} />
               {wrong.length > 0 && <div id={`wrong-${i}`} data-wrong className="mt-1 text-xs text-rose-700">{wrong.map((x, k) => <p key={k}>{!x.confirm && t("这一句对不上：", "This line does not match: ")}{reasonWord(t, x.problem)}{x.now && <span data-fact-now className="block">{nowLine(t, x.now)}</span>}</p>)}</div>}
-              {wrong.map((x) => x.confirm && <StillRight key={x.confirm} locale={locale} url={`/api/cards/${cardId}/confirm`} confirm={x.confirm} about={e.text} />)}
+              {wrong.map((x) => x.confirm && <StillRight key={x.line} locale={locale} url={url} confirm={x.confirm} about={rows[i].text} />)}
+              {agreed.map((x) => x.at === e.key && <JustKept key={x.by} locale={locale} url={url} by={x.by} about={x.text} />)}
               {foreign[i].length > 0 && (
                 <p id={`lang-${i}`} data-language-hint className="mt-1 text-xs text-amber-800">
                   {/\p{Script=Han}/u.test(foreign[i].join(""))

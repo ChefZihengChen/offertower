@@ -9,7 +9,7 @@ export function WrongList({ locale, list, url }: { locale: Locale; list: Marked[
   const t = tFor(locale);
   return (
     <ul className="mt-1 list-disc space-y-2 pl-5">{list.map((x, i) => (
-      <li key={x.confirm ?? i} className="break-words">{x.where && <><b>{whereWord(t, x.where)}</b>{t("：", ": ")}</>}{x.where ? reasonWord(t, x.problem) : pick(locale, x.problem)}
+      <li key={x.line ?? i} className="break-words">{x.where && <><b>{whereWord(t, x.where)}</b>{t("：", ": ")}</>}{x.where ? reasonWord(t, x.problem) : pick(locale, x.problem)}
         {x.text && <span data-said className="block">{quoteOf(t, x)}</span>}
         {x.now && <span data-fact-now className="block">{nowLine(t, x.now)}</span>}
         {x.confirm && <StillRight locale={locale} url={url} confirm={x.confirm} about={x.text ?? whereWord(t, x.where)} />}</li>

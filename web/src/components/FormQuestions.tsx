@@ -2,7 +2,7 @@ import Link from "next/link";
 import { hintNote, hintText } from "@/app/apply/prep-text";
 import { CopyField } from "@/components/CopyField";
 import { nowLine } from "@/components/stage-text";
-import { StillRight } from "@/components/StillRight";
+import { JustKept, StillRight } from "@/components/StillRight";
 import { LOOK_FIRST, ToCheck } from "@/components/ToCheck";
 import { mineCount, type Form, type Question } from "@/lib/form";
 import { tFor, type Locale } from "@/lib/i18n";
@@ -112,8 +112,9 @@ function Row({ x, id, cardId, locale, pdfReady, visa }: { x: Question; id?: stri
   const note = marked && !fromProfile && x.hint?.code !== "review" ? undefined
     : x.source === "ai" && x.hint?.code !== "review" && x.hint?.code !== "fallback" ? t("AI 按你的事实答的，提交前看一眼", "Answered by AI from your facts: check before you submit") : hintNote(t, x.hint, visa);
   const field = <CopyField label={x.label + (x.required ? " *" : "")} value={x.value} note={note} locale={locale} cardId={cardId} field={x.source || x.id}
-    multiline={x.type === "textarea" || x.value.length > 120} />;
-  if (!marked) return field;
+    line={`answers.${x.id}`} multiline={x.type === "textarea" || x.value.length > 120} />;
+  const kept = x.agreed && <JustKept locale={locale} url={`/api/cards/${cardId}/confirm`} by={x.agreed} about={x.label} boxGoes />;
+  if (!marked) return <ToCheck why={kept}>{field}</ToCheck>;
   // answered for the user, from the profile or by the AI: a yellow edge and a sentence, every time, to be checked
   return (
     <ToCheck id={id} kind={x.check!} why={<>
@@ -123,6 +124,7 @@ function Row({ x, id, cardId, locale, pdfReady, visa }: { x: Question; id?: stri
         : x.options.length > 0 || x.type === "checkbox" ? t("AI 代选的，请核对。", "Chosen by your AI, please check.")
         : t("AI 写的，请核对。", "Written by your AI, please check.")}
       {fromProfile && <>{" "}<Link href="/profile#form-answers" className="underline">{t("在档案里改 →", "Change in profile →")}</Link></>}
+      {kept}
     </>}>{field}</ToCheck>
   );
 }

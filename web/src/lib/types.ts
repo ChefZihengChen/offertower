@@ -162,17 +162,19 @@ export type Resume = {
   // written by the app only, never taken from an AI (lib/resume.ts asWritten). read: when the facts it was written from were read, like
   // content.was at. held: the lines the user called right, or wrote, after that, each with what its facts said at that moment
   read?: string;
-  held?: { text: string; facts: Told[] }[];
+  // by: the mark the user called it right by (Issue confirm), was: what had been kept before that, for taking it back
+  held?: ({ text: string; facts: Told[] } & Partial<Agreed>)[];
 };
 /** What a fact said at a moment that counts for a line; without a statement: it was gone by then. */
 export type Told = { id: number; statement?: string | null; org?: string | null; role?: string | null; start?: string | null; end?: string | null; org_orig?: string | null; role_orig?: string | null };
+export type Agreed = { by: string; was: Told[] | null };
 /** ask: the line may be true but the facts do not say it; the user is asked (and adds it as a fact) before it stays.
  *  now: the user changed a fact under this line, and this is what it says now. confirm: nothing else is wrong with it, so the user may call
  *  it still right by this mark; line, said: which line it is (components/bullets.ts key), and its words. */
 export type Issue = { where: string; problem: { zh: string; en: string }; ask?: true; now?: string[]; confirm?: string; line?: string; said?: string };
 /** check: the user should look at it before using it (the page marks it in yellow); note says why. fact_ids: what a written one rests on
- *  (not kept before 12/17). held: like Resume held. now, confirm: worked out when it is read, like Issue. */
-export type Answer = { key: string; label: { zh: string; en: string }; value: string; note?: { zh: string; en: string }; check?: boolean; fact_ids?: number[]; held?: Told[]; now?: string[]; confirm?: string };
+ *  (not kept before 12/17). held, agreed: like Resume held. now, confirm: worked out when it is read, like Issue. */
+export type Answer = { key: string; label: { zh: string; en: string }; value: string; note?: { zh: string; en: string }; check?: boolean; fact_ids?: number[]; held?: Told[]; agreed?: Agreed; now?: string[]; confirm?: string };
 
 /** Today's application quota. limit: places a day; used: how many are taken; left: what the user can still want now
  *  (so "left > 0" means a want will go through). */

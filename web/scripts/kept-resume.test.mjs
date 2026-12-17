@@ -116,12 +116,14 @@ test("what a fact says changed: the line is to be looked at again, whatever word
 test("told in Chinese, written in English: what cannot be compared is looked at again", () => {
   const line = bullet("Led a pricing review.");
   for (const [a, b] of [["主导了定价复盘", "参与了定价复盘"], ["负责定价复盘", "协助定价复盘"], ["带领团队做了价格分析", "协助团队做了价格分析"], ["整理了门店数据", "核对了门店数据"], ["做了三次定价复盘", "做了两次定价复盘"], ["主导了定价复盘", "没主导定价复盘"],
-    ["主导了定价复盘", "主导了部分定价复盘"], ["主导了定价复盘", "主持了定价复盘"], ["主导了定价复盘", "协助同事主导了定价复盘"]]) {
+    ["主导了定价复盘", "主导了部分定价复盘"], ["主导了定价复盘", "主持了定价复盘"], ["主导了定价复盘", "协助同事主导了定价复盘"],
+    // one character is enough, whichever it is, and so is one taken out
+    ["写了清洗脚本", "用了清洗脚本"], ["修了清洗脚本", "看了清洗脚本"], ["主导了定价复判", "主导了定价复盘"], ["主导了全部定价复盘", "主导了定价复盘"], ["主導了定價復盤", "主持了定价复盘"]]) {
     const list = now(put(told(a), 4, { statement: b }), line);
     assert.deepEqual(wheres(list), [REVIEW], `${a} -> ${b}`);
     assert.deepEqual(list[0].now, [b]);
   }
-  for (const [a, b] of [["主导了定价复判", "主导了定价复盘"], ["主导了定价复盘", "主导了全公司的季度定价复盘"], ["主导了定价复盘", "主导了定价复盘。"]]) assert.equal(said(now(put(told(a), 4, { statement: b }), line)), "", `${a} -> ${b}`);
+  for (const [a, b] of [["主导了定价复盘", "主导了全公司的季度定价复盘"], ["主导了定价复盘", "主导了定价复盘。"], ["主導了定價復盤", "主导了定价复盘"], ["主导了定价复盘，用SQL", "主导了定价复盘, 用ＳＱＬ"], ["主导了 定价复盘", "主导了定价复盘"]]) assert.equal(said(now(put(told(a), 4, { statement: b }), line)), "", `${a} -> ${b}`);
   // its English, written again from the new words
   const facts = put(told("主导了定价复盘"), 4, { statement: "参与了定价复盘", en: "Took part in a pricing review" });
   assert.equal(said(now(facts, bullet("Took part in a pricing review."))), "");
@@ -132,6 +134,28 @@ test("words added that turn the meaning, an employer or a title that is another 
   const line = bullet("Led a team of analysts on a pricing review.");
   for (const c of [{ statement: "Never led a team of analysts on a pricing review" }, { statement: "Helped the manager who led a team of analysts on a pricing review" }, { statement: "Co-led a team of analysts on a pricing review" },
     { org: "Harbor Books" }, { statement: "Led a team of analysts" }]) assert.ok(wheres(now(put(FACTS, 4, c), line)).includes(REVIEW), JSON.stringify(c));
+});
+
+test("an English word spelled otherwise: the same word by its form alone; two words that only look alike, or cannot be told, are looked at again", () => {
+  const asked = (a, b) => wheres(now(put(told(`${a} the store data`), 4, { statement: `${b} the store data` }), bullet("Took care of the numbers."))).length > 0;
+  for (const [a, b] of [["Led", "Fed"], ["Wrote", "Rote"], ["Compiled", "Complied"], ["Adapted", "Adopted"], ["Contracted", "Contacted"], ["Planned", "Planed"], ["Stripped", "Striped"], ["Scraped", "Scrapped"], ["Filled", "Filed"], ["Trailed", "Trialed"],
+    ["Casual", "Causal"], ["Pouring", "Poring"], ["Dessert", "Desert"], ["Refereed", "Referred"], ["Rewrote", "Remote"], ["Monitored", "Mentored"]]) assert.ok(asked(a, b) && asked(b, a), `${a} / ${b}`);
+  for (const [a, b] of [["Priceing", "Pricing"], ["Occured", "Occurred"], ["Sucessfully ran", "Successfully ran"], ["Organised", "Organized"], ["Analysed", "Analyzed"], ["Modelled", "Modeled"], ["Colour coded", "Color coded"], ["Comittee work on", "Committee work on"], ["Cleaning", "Cleaned"]])
+    assert.equal(asked(a, b), false, `${a} / ${b}`);
+});
+
+test("\"still right\" taken back: the line is asked about as before, and what was agreed to earlier counts again", () => {
+  const facts = put(told("主导了定价复盘"), 4, { statement: "参与了定价复盘" }), line = bullet("Led a pricing review."), kept = (resume) => ({ mode: "agent", resume, issues: [], stale: true, at: WRITTEN });
+  const [x] = now(facts, line), held = R.stillRight(kept(line), facts, null, {}, x.confirm);
+  assert.deepEqual(R.agreedTo(held), [x.confirm]);
+  assert.equal(R.takenBack(held, "made-up"), null);
+  assert.deepEqual(now(facts, R.takenBack(held, x.confirm)), now(facts, line));
+  // agreed to twice: the second one taken back leaves the first
+  const more = put(facts, 4, { statement: "旁听了定价复盘" }, day(14)), [y] = now(more, held), twice = R.stillRight(kept(held), more, null, {}, y.confirm);
+  assert.equal(said(now(more, twice)), "");
+  const back = R.takenBack(twice, y.confirm);
+  assert.equal(said(now(facts, back)), "");
+  assert.deepEqual(wheres(now(more, back)), [REVIEW]);
 });
 
 test("\"still right\": kept for that line and those words of the fact, until the fact changes once more", () => {
@@ -166,8 +190,8 @@ test("put right by hand: held to the facts of that moment", () => {
 });
 
 test("a typo, a word added, another spelling of the employer: the old line holds", () => {
-  const typo = FACTS.map((f) => (f.id === 4 ? { ...f, content: { ...f.content, statement: "Led a team of anaylsts on a priceing review" } } : f));
-  const line = change((r) => { r.experience[0].bullets[1].text = "Led a team of anaylsts on a priceing review."; });
+  const typo = FACTS.map((f) => (f.id === 4 ? { ...f, content: { ...f.content, statement: "Led a team of annalysts on a priceing review" } } : f));
+  const line = change((r) => { r.experience[0].bullets[1].text = "Led a team of annalysts on a priceing review."; });
   assert.equal(said(now(put(typo, 4, { statement: "Led a team of analysts on a pricing review" }), line)), "");
   assert.equal(said(now(put(FACTS, 4, { statement: "Led a team of analysts on a quarterly pricing review for the finance office" }))), "");
   assert.equal(said(now(put(FACTS, 4, { statement: "On a pricing review, led a team of analysts" }))), "");
@@ -198,7 +222,7 @@ test("a written answer: the same", () => {
   // which facts it rests on was not kept with it: any of them may be the one
   assert.deepEqual(look("I ran the pricing review.", null), helped);
   assert.equal(look("I ran the pricing review.", null, FACTS), null);
-  assert.equal(look("I ran the pricing review.", null, put(FACTS, 4, { statement: "Led a team of analysts on a pricing reveiw" })), null, "a typo");
+  assert.equal(look("I ran the pricing review.", null, put(FACTS, 4, { statement: "Led a team of analysts on a priceing review" })), null, "a typo");
   // "still right"
   const held = R.changesSince(led, WRITTEN).told([4]);
   assert.equal(look("I ran the pricing review.", [4], led, held), null);

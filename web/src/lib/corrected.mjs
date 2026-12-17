@@ -4,6 +4,7 @@
 //
 // What is on file is never changed by this: a fact the user corrected keeps what it said before in content.was (app/api/facts), and
 // the old values are worked out from that each time. Plain JavaScript, so that a plain Node test can load it.
+import { simple } from "./han-simple.mjs";
 import { MONTHS } from "./resume-text.mjs";
 
 const HAN = /\p{Script=Han}/u;
@@ -217,12 +218,7 @@ const LEADING = roots("led headed managed supervised oversaw directed spearheade
 const LESS = roots("not no never without nor neither none cannot hardly barely nothing failed helped assisted aided supported participated contributed joined observed shadowed watched attended co jointly together alongside under by was were been only just mostly mainly partly partially partial part some few almost nearly tried attempted planned intended hoped learned unfinished mock simulated draft proposed course class rarely once occasionally");
 const LESS_ZH = /[不没未无非别帮被由只仅]|参与|参加|协助|辅助|协同|配合|支持|跟着|跟随|旁听|旁观|观摩|学习|共同|一起|合作|联合|部分|一些|少量|几乎|差点|计划|准备|打算|尝试|试图|助理|实习|模拟|课程|作业/g;
 const RANK = roots("intern junior assistant trainee volunteer associate deputy senior lead chief head principal director manager vice acting interim co student temporary");
-// two words one letter apart that are both words: neither is the other one spelled wrong
-const VERBS = roots("led headed managed supervised directed owned ran drove helped assisted supported planned planted started stated created crafted trained tested tasted rested served saved formed forced hosted posted coded copied designed assigned reported sorted supported imported exported improved approved proved moved loaded launched prepared repaired reviewed revised advised devised audited edited rated raised traced tracked packed picked priced placed planned printed sold told hired fired cleaned cleared closed chose collected corrected connected conducted counted coached cooked compiled complied adapted adopted attended tended extended expanded expended");
-const DUTY_ZH = /主导|负责|领导|带领|带队|牵头|主持|管理|监督|组织|统筹|指导|独立|独自/g;
-const WORK_ZH = /协调|推动|推进|执行|策划|规划|设计|开发|搭建|建立|创建|撰写|编写|制定|制作|分析|整理|审核|审查|审计|审批|核对|测试|调试|完成|培训|教授|维护|运营|营销|销售|采购|招聘|提高|提到|提出|增加|增长/g;
-const VALUE_ZH = /[零〇一二两三四五六七八九十百千万亿半全首唯独上下大小多少高低增减升降进出前后内外买卖正负主副左右]/;
-const FILLER =new Set("also then than when while who which what where into over about after before during between both other very just so but not no if can will would could do did does done had has have he she they them his her their you your us me own every each using used use via through within across".split(" "));
+const FILLER = new Set("also then than when while who which what where into over about after before during between both other very just so but not no if can will would could do did does done had has have he she they them his her their you your us me own every each using used use via through within across".split(" "));
 /** How many letters apart two words are: one put in, left out, changed, or two side by side the other way round. */
 function apart(a, b) {
   const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
@@ -233,48 +229,46 @@ function apart(a, b) {
   }
   return d[a.length][b.length];
 }
-/** The same word spelled otherwise. "hired" and "fired", "cost" and "cast", "increased" and "decreased" are not. */
+/** A name spelled otherwise: only for an employer's (sameOrg). Of words, two as close as that may be two words ("adapted", "adopted"). */
 function misspelt(a, b) {
   const short = Math.min(a.length, b.length), n = apart(a, b);
   return a[0] === b[0] && (n === 1 ? short >= 5 || (short >= 3 && a.length !== b.length) || (short >= 4 && [...a].sort().join("") === [...b].sort().join("")) : n === 2 && short >= 10);
 }
-const flat = (s) => low(s).replace(/n't\b/g, " not");
+const once = (w) => w.replace(/([^aeiou])\1(?=.)/g, "$1");   // "occurred" as "ocured"
+const british = (w) => w.replace(/(?<=[a-z]{3}[iy])s(?=e[drs]?$|ing$|ations?$)/, "z").replace(/(?<=[aeiou].*)our(?=s|ed|ing|ite|able|ful|al|$)/, "or").replace(/(?<=[a-z]{3}[^aeg])e(?=ing$)/, "");
+/** One English word in two spellings or forms, as far as the letters alone can tell: another ending, "organised" and "organized", "priceing",
+ *  a letter doubled in a longer word. "planned" and "planed" are two words, and whatever else is close cannot be told: no. */
+function sameWord(a, b) {
+  if (a.w !== b.w && once(a.w) === once(b.w)) return Math.min(a.w.length, b.w.length) >= 7 && [a, b].every((u) => (u.w.replace(/(?:ed|ing|ers?|es|s)$/, "").match(/[aeiouy]+/g) ?? []).length > 1);
+  return a.root === b.root || british(a.w) === british(b.w);
+}
+const flat = (s) => simple(low(s)).replace(/n't\b/g, " not");
 const UNIT = /\p{Script=Han}|(?:(?!\p{Script=Han})[\p{L}\p{M}\p{N}+#$€£¥])+(?:[.,]\d+)*%?/gu;
-/** A text word by word, a Chinese one character by character, and what each of them is. less: LESS; duty, work: a word of the two lists. */
+/** A text word by word, a Chinese one character by character, and what each of them is. less: LESS. */
 function units(text) {
-  const s = flat(text), spans = (re) => [...s.matchAll(re)].map((m) => [m.index, m.index + m[0].length]);
-  const [less, duty, work] = [LESS_ZH, DUTY_ZH, WORK_ZH].map(spans), within = (list, at) => list.some(([a, b]) => at >= a && at < b);
+  const s = flat(text), less = [...s.matchAll(LESS_ZH)].map((m) => [m.index, m.index + m[0].length]);
   return [...s.matchAll(UNIT)].map((m) => {
     const w = m[0], han = HAN.test(w), number = /\d/.test(w);
-    return { w: number ? w.replace(/,(?=\d{3})/g, "") : w, root: root(w), han, number, less: han ? within(less, m.index) : LESS.has(root(w)), duty: han && within(duty, m.index), work: han && within(work, m.index) };
+    return { w: number ? w.replace(/,(?=\d{3})/g, "") : w, root: root(w), han, number, less: han ? less.some(([a, b]) => m.index >= a && m.index < b) : LESS.has(root(w)) };
   }).filter((u) => !/^(?:a|an|the)$/.test(u.w));
 }
 const COUNTED = new RegExp(`^${COUNT}$`, "i");
-/** Is b what a says, put right? 0: the same word; 1: a Chinese character for another one; null: another word. */
-function same(a, b) {
-  if (a.w === b.w) return 0;
-  if (a.han || b.han) return !a.han || !b.han || [a, b].some((u) => u.less || u.duty || VALUE_ZH.test(u.w)) || (a.work && b.work) ? null : 1;
-  if (a.number || b.number || [a, b].some((u) => COUNTED.test(u.w))) return null;
-  if (a.root === b.root) return 0;
-  return !a.less && !b.less && !(VERBS.has(a.root) && VERBS.has(b.root)) && misspelt(a.w, b.w) ? 0 : null;
-}
-/** Does the text of now say all that the text of before says, in the same order: with spellings put right (of Chinese, one character) and
- *  words added, but none that make it less? more: which added words are none of those. */
+/** Is b what a says? A Chinese character for another one is another word, whichever two they are; so is one number for another. */
+const same = (a, b) => a.w === b.w || (!a.han && !b.han && !a.number && !b.number && ![a, b].some((u) => COUNTED.test(u.w)) && sameWord(a, b));
+/** Does the text of now say all that the text of before says, in the same order: with words spelled otherwise and words added, but none that
+ *  make it less? more: which added words are none of those. */
 function onlyPutRight(before, now, tools, more = (u) => !u.less) {
   const a = units(before), b = units(now), has = new Set(tools.numbersSaid(now));
   if (tools.numbersSaid(before).some((n) => !has.has(n))) return false;
-  // typos[j]: the fewest for all of a so far within the first j of b
-  let typos = [0];
-  for (let j = 1; j <= b.length; j++) typos[j] = more(b[j - 1]) ? typos[j - 1] : Infinity;
+  // there[j]: all of a so far is within the first j of b
+  let there = [true];
+  for (let j = 1; j <= b.length; j++) there[j] = there[j - 1] && more(b[j - 1]);
   for (const u of a) {
-    const next = [Infinity];
-    for (let j = 1; j <= b.length; j++) {
-      const s = same(u, b[j - 1]);
-      next[j] = Math.min(s === null ? Infinity : typos[j - 1] + s, more(b[j - 1]) ? next[j - 1] : Infinity);
-    }
-    typos = next;
+    const next = [false];
+    for (let j = 1; j <= b.length; j++) next[j] = (there[j - 1] && same(u, b[j - 1])) || (next[j - 1] && more(b[j - 1]));
+    there = next;
   }
-  return typos[b.length] <= 1;
+  return there[b.length];
 }
 const LEGAL = /^(?:inc|llc|ltd|limited|co|corp|corporation|company|group|plc|gmbh|lp|llp)$/, LEGAL_ZH = /(?:股份|有限|责任|集团|公司)+$/;
 /** One employer or school written in two ways: "Northwind", "Northwind Foods Inc."; its initials; the user's own spelling of it. */
@@ -283,7 +277,7 @@ function sameOrg(a, b) {
   if ([b.org, b.org_orig].some((x) => x && [a.org, a.org_orig].some((y) => y && name(x) === name(y)))) return true;
   const [x, y] = [a.org, b.org].map((s) => units(name(s).replace(LEGAL_ZH, "")).filter((u) => !LEGAL.test(u.w))).sort((p, q) => p.length - q.length);
   if (!x.length || [...x, ...y].some((u) => u.han)) return x.length > 0 && x.map((u) => u.w).join() === y.map((u) => u.w).join();
-  return x.every((u, i) => same(u, y[i]) === 0) || (x.length === 1 && y.length > 1 && y.filter((u) => !SMALL.has(u.w)).map((u) => u.w[0]).join("") === x[0].w);
+  return x.every((u, i) => same(u, y[i]) || (!u.number && !y[i].number && misspelt(u.w, y[i].w))) || (x.length === 1 && y.length > 1 && y.filter((u) => !SMALL.has(u.w)).map((u) => u.w[0]).join("") === x[0].w);
 }
 /** Does a fact say something else than it did? Whatever cannot be told is yes. Its dates in their own boxes are not looked at. */
 const saysOtherwise = (was, c, tools) => !onlyPutRight(was.statement, c.statement, tools) || !sameOrg(was, c)

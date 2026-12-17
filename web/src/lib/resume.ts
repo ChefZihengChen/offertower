@@ -1127,14 +1127,23 @@ export function issuesNow(kept: Kept, onFile: Fact[], who?: Who | null, opts: { 
 /** The resume with these lines (Line text) held to what their facts say now; what is kept of lines that are not there any more goes. */
 export function heldTo(r: Resume, onFile: Fact[], texts: string[]): Resume {
   const lines = linesOf(r, asCorrected(onFile)), since = changesSince(onFile, moment());
-  const held = lines.flatMap((l) => { const facts = texts.includes(l.text) ? since.told(l.ids) : r.held?.find((h) => h.text === l.text)?.facts; return facts ? [{ text: l.text, facts }] : []; });
+  const held = lines.flatMap((l) => { const h = texts.includes(l.text) ? { text: l.text, facts: since.told(l.ids) } : r.held?.find((x) => x.text === l.text); return h ? [h] : []; });
   return { ...r, held };
 }
 /** The user calls a line still right, by the mark it has in issuesNow (Issue confirm). null: no line has that mark (any more). */
 export function stillRight(kept: Kept, onFile: Fact[], who: Who | null | undefined, opts: { skillsIn?: (s: string) => string[] }, confirm: string): Resume | null {
   const x = issuesNow(kept, onFile, who, opts).find((i) => !!i.confirm && i.confirm === confirm);
   const r = asStored(kept.resume), l = x && linesOf(r, asCorrected(onFile)).find((y) => y.key === x.line);
-  return l ? heldTo(r, onFile, [l.text]) : null;
+  if (!l) return null;
+  const was = r.held?.find((h) => h.text === l.text)?.facts ?? null, next = heldTo(r, onFile, [l.text]);
+  return { ...next, held: next.held!.map((h) => (h.text === l.text ? { ...h, by: confirm, was } : h)) };
+}
+/** The marks of the lines the user called right. */
+export const agreedTo = (r: Resume) => (r.held ?? []).flatMap((h) => (h.by ? [h.by] : []));
+/** The user takes that back: what was kept of the line before it counts again. null: it is not there (any more). */
+export function takenBack(r: Resume, by: string): Resume | null {
+  if (!by || !agreedTo(r).includes(by)) return null;
+  return { ...r, held: r.held!.flatMap((h) => (h.by !== by ? [h] : h.was ? [{ text: h.text, facts: h.was }] : [])) };
 }
 
 /** What the app makes without the user's AI: the facts as written, grouped the way a resume is. Never shown as AI output. */
