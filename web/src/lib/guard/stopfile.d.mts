@@ -1,0 +1,16 @@
+export type StopKind = "tailor" | "fill" | "mail" | "chat";
+export type StopItem = { kind: StopKind | null; card: number | null; stopped: boolean; epoch: number; at: string; resumedAt: string; by: "web" | "ai" };
+export type StopState = { stopped: boolean; epoch: number; at: string; broken: boolean; missing?: boolean; by?: "web" | "ai"; items?: StopItem[] };
+export const STOP_FILE: string;
+export const KINDS: StopKind[];
+export function itemKey(kind: StopKind | null, card: number | null): string;
+export function scopeCheck(state: StopState, kind: StopKind | null, card: number | null, issuedAt?: number): { stopped: boolean; code: "ai_stopped" | "card_stopped" | null; level: "all" | "kind" | "job" | null; sig: string };
+export function defaultMailDir(env?: Record<string, string | undefined>): string | null;
+export function parseStop(text: string): StopState;
+export function readStop(dir: string): StopState;
+type Opts = { mirrors?: (string | null)[]; now?: Date; floor?: number; by?: "web" | "ai" };
+export const SKIP_FILE: string;
+export function writeSkip(dir: string, at: string, mirrors?: (string | null)[]): void;
+export function skipSince(dir: string, startedMs: number): boolean;
+export function writeStop(dir: string, stopped: boolean, opts?: Opts): StopState;
+export function writeItem(dir: string, scope: { kind?: StopKind | null; card?: number | null }, stopped: boolean, opts?: Opts): StopState;

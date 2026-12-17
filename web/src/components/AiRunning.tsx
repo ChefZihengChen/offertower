@@ -1,0 +1,191 @@
+"use client";
+import Link from "next/link";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useLocale } from "./LocaleProvider";
+import { btn, focusRing, link } from "./ui";
+import { dismissInterrupted, resumeAi, skipMail, stopAi, type Scope } from "./guard-client";
+import { refreshGuard } from "./useGuardState";
+import { tFor } from "@/lib/i18n";
+import { chatPausedNote, clock, cutNote, goneJob, cutText, cutTitle, kindOf, kindTitle, listJobName, mailSkipDone, mailSkipNote, pausedStep, runStep, type GuardState, type Kind, type T } from "./guard-text";
+
+// "AI 在做的事" (docs/specs/AI底线_设计.md 1.6.1): what runs now and what the user paused, one line each, with Pause or
+// Resume on the right. A pause is the same state as the job's own Pause button: there is one state, not two.
+// A floating panel under the count from 640px; a sheet from the bottom in a narrow window.
+
+type Row = { key: string; kind: Kind | null; card: number | null; name: string; step: string; paused: boolean; scope: Scope | null; note?: string; skip?: boolean };
+type Group = { kind: Kind | null; rows: Row[]; pausedAll: boolean };
+const ORDER: (Kind | null)[] = ["tailor", "fill", "mail", "chat", null];
+
+export function groupsOf(t: T, locale: "zh" | "en", s: GuardState): Group[] {
+  const items = s.stoppedItems ?? [];
+  const groupPaused = new Set(items.filter((i) => i.card === null && i.kind && i.kind !== "chat").map((i) => i.kind));
+  const rows: Row[] = [];
+  for (const r of s.running) {
+    const k = kindOf(r), card = r.card ?? r.jobId ?? null;
+    // the email check's row says what it is doing (the group's title already says "看邮件"); it is never paused, only
+    // this run is skipped (its own button)
+    if (k === "mail") { rows.push({ key: `r:${r.runId}`, kind: k, card: null, name: runStep(t, r, k), step: mailSkipNote(t), paused: false, scope: null, skip: true }); continue; }
+    rows.push({ key: `r:${r.runId}`, kind: k, card, name: k === "chat" ? kindTitle(t, k) : card !== null ? listJobName(t, r, card) : kindTitle(t, k), step: runStep(t, r, k), paused: false,
+      scope: k === "chat" ? { kind: "chat" } : { kind: k, card } });
+  }
+  for (const i of items) {
+    if (i.card === null && i.kind && i.kind !== "chat") continue;        // a whole kind: said on the group's title
+    const k = i.kind;
+    rows.push({ key: `s:${i.kind}:${i.card}`, kind: k, card: i.card, name: k === "chat" || i.card === null ? kindTitle(t, k) : listJobName(t, i, i.card), step: pausedStep(t, i, clock(locale, i.at)),
+      paused: true, scope: { kind: i.kind, card: i.card }, note: k === "chat" ? chatPausedNote(t) : undefined });
+  }
+  return ORDER.map((k) => ({ kind: k, rows: rows.filter((r) => r.kind === k), pausedAll: !!k && groupPaused.has(k) })).filter((g) => g.rows.length || g.pausedAll);
+}
+
+export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardState; onClose: () => void; returnTo: () => void; anchor: React.RefObject<HTMLElement | null> }) {
+  const locale = useLocale();
+  const t = tFor(locale);
+  const panel = useRef<HTMLDivElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const groups = groupsOf(t, locale, state);
+
+  useEffect(() => { title.current?.focus(); }, []);
+  // The panel is put on <body> (the header's blur would otherwise hold a fixed panel inside it). From 640px it sits
+  // under the count, its right edge under the count's right edge; below that it is a sheet at the bottom (CSS).
+  useLayoutEffect(() => {
+    const place = () => {
+      const p = panel.current, a = anchor.current;
+      if (!p) return;
+      if (!a || window.innerWidth < 640) { p.style.top = ""; p.style.right = ""; return; }
+      const r = a.getBoundingClientRect();
+      p.style.top = `${Math.round(r.bottom + 8)}px`;
+      p.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => { window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
+  }, [anchor]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.preventDefault(); onClose(); returnTo(); return; }
+      if (e.key !== "Tab" || !panel.current) return;
+      const all = [...panel.current.querySelectorAll<HTMLElement>("a[href], button:not([disabled])")];
+      if (!all.length) return;
+      const first = all[0], last = all[all.length - 1];
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === title.current)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
+    const out = (e: MouseEvent) => { if (panel.current && !panel.current.contains(e.target as Node) && !(e.target as HTMLElement).closest("[data-ai-count]")) onClose(); };
+    document.addEventListener("keydown", key);
+    document.addEventListener("mousedown", out);
+    return () => { document.removeEventListener("keydown", key); document.removeEventListener("mousedown", out); };
+  }, [onClose, returnTo]);
+
+  async function act(key: string, scope: Scope, pause: boolean) {
+    setBusy(key); setErr(null);
+    const r = pause ? await stopAi(scope) : await resumeAi(scope);
+    await refreshGuard();
+    setBusy(null);
+    if (!r.ok) setErr(key + (pause ? ":p" : ":r"));
+  }
+  async function skip(key: string) {
+    setBusy(key); setErr(null); setNotice(null);
+    const r = await skipMail();
+    await refreshGuard();
+    setBusy(null);
+    if (!r.ok) setErr(key + ":s"); else setNotice(mailSkipDone(t));
+  }
+  async function dismiss(key: string, scope: Scope | "all") {
+    setBusy(key); setErr(null);
+    const r = await dismissInterrupted(scope);
+    await refreshGuard();
+    setBusy(null);
+    if (!r.ok) setErr(key + ":d");
+    else title.current?.focus();          // the line (and its button) is gone: keep the focus inside the list
+  }
+  const errText = (e: string) => e.endsWith(":p") ? t("没停下，再点一次。", "Not stopped; press again.") : e.endsWith(":s") ? t("没跳过成，再点一次。", "Not skipped; press again.")
+    : e.endsWith(":d") ? t("没关掉，再点一次。", "Not closed; press again.") : t("没恢复成，再点一次。", "Not resumed; press again.");
+  const cuts = state.interrupted ?? [];
+
+  return createPortal(
+    <>
+      {/* the narrow window's sheet has a shade behind it; from 640px the panel floats without one */}
+      <div className="fixed inset-0 z-40 bg-slate-900/30 sm:hidden" aria-hidden onClick={onClose} />
+      <div ref={panel} role="dialog" aria-modal="false" aria-labelledby="oj-ai-running-title" data-ai-running
+        className="fixed inset-x-0 bottom-0 z-50 max-h-[80vh] overflow-y-auto rounded-t-xl border border-slate-200 bg-white p-4 text-sm shadow-xl sm:inset-x-auto sm:bottom-auto sm:max-h-[70vh] sm:w-[420px] sm:max-w-[calc(100vw-1rem)] sm:rounded-lg sm:shadow-lg">
+        <div className="flex items-center gap-2">
+          <h2 ref={title} id="oj-ai-running-title" tabIndex={-1} className="text-sm font-semibold text-slate-900 focus:outline-none">{t("AI 在做的事", "What AI is doing")}</h2>
+          <button type="button" onClick={() => { onClose(); returnTo(); }} aria-label={t("关上清单", "Close the list")}
+            className={`ml-auto inline-flex h-10 w-10 items-center justify-center rounded-md text-lg text-slate-600 hover:bg-slate-100 sm:h-8 sm:w-8 ${focusRing}`}>×</button>
+        </div>
+        {state.stopped && (
+          <p className="mt-2 text-sm text-amber-900">{t("所有 AI 已停下。恢复 AI 后，下面单独停下的还停着，要接着做哪件就恢复哪件。", "All AI is stopped. After you resume AI, the ones below stay stopped; resume the ones you want.")}</p>
+        )}
+        {!groups.length && !cuts.length && <p className="mt-2 text-slate-600">{t("现在没有 AI 在做事，也没有停下的。", "No AI is running and nothing is stopped.")}</p>}
+        {notice && <p className="mt-2 text-slate-700" role="status">{notice}</p>}
+        {groups.map((g) => {
+          const running = g.rows.filter((r) => !r.paused && r.scope).length;
+          const gkey = `g:${g.kind}`;
+          return (
+            <section key={gkey} className="mt-3 border-t border-slate-200 pt-3 first-of-type:border-t-0 first-of-type:pt-0" data-ai-group={g.kind ?? "job"}>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="font-medium text-slate-800">{kindTitle(t, g.kind)}</h3>
+                {g.pausedAll && <span className="text-amber-800">{t("已全部停下", "All stopped")}</span>}
+                {g.kind && g.kind !== "mail" && g.kind !== "chat" && (g.pausedAll
+                  ? !state.stopped && <button type="button" disabled={busy === gkey} onClick={() => act(gkey, { kind: g.kind }, false)} className={`ml-auto ${btn.secondarySm}`}>{busy === gkey ? t("正在恢复…", "Resuming…") : t("全部恢复", "Resume all")}</button>
+                  : running >= 2 && <button type="button" disabled={busy === gkey} onClick={() => act(gkey, { kind: g.kind }, true)} className={`ml-auto ${btn.secondarySm}`}>{busy === gkey ? t("正在停下…", "Stopping…") : t("全部停下", "Stop all")}</button>)}
+              </div>
+              {err?.startsWith(gkey + ":") && <p className="mt-1 text-rose-700" role="alert">{errText(err)}</p>}
+              <ul className="mt-1 divide-y divide-slate-100">
+                {g.rows.map((r) => (
+                  <li key={r.key} className="flex flex-col gap-2 py-2 sm:flex-row sm:items-start" data-ai-row>
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words text-slate-900">{r.card && r.kind !== "chat" && r.name !== goneJob(t, r.card) ? <Link href={`/apply/${r.card}`} className={link}>{r.name}</Link> : r.name}</p>
+                      <p className={r.paused ? "text-amber-800" : "text-slate-600"}>{r.step}</p>
+                      {r.note && <p className="text-slate-600">{r.note}</p>}
+                      {err?.startsWith(r.key + ":") && <p className="text-rose-700" role="alert">{errText(err)}</p>}
+                    </div>
+                    {r.skip && <button type="button" disabled={busy === r.key} aria-label={`${t("跳过这次", "Skip this run")}: ${r.name}`} onClick={() => skip(r.key)} className={`w-full sm:w-auto ${btn.secondarySm}`} data-mail-skip>{busy === r.key ? t("正在跳过…", "Skipping…") : t("跳过这次", "Skip this run")}</button>}
+                    {r.scope && (r.paused
+                      ? !state.stopped && <button type="button" disabled={busy === r.key} aria-label={`${t("恢复", "Resume")}: ${r.name}`} onClick={() => act(r.key, r.scope!, false)} className={`w-full sm:w-auto ${btn.secondarySm}`}>{busy === r.key ? t("正在恢复…", "Resuming…") : t("恢复", "Resume")}</button>
+                      : <button type="button" disabled={busy === r.key} aria-label={`${t("停下", "Stop")}: ${r.name}`} onClick={() => act(r.key, r.scope!, true)} className={`w-full sm:w-auto ${btn.secondarySm}`}>{busy === r.key ? t("正在停下…", "Stopping…") : t("停下", "Stop")}</button>)}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+        {cuts.length > 0 && (
+          <section className="mt-3 border-t border-slate-200 pt-3 first-of-type:border-t-0" data-ai-group="cut">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-medium text-slate-800">{cutTitle(t, cuts.length)}</h3>
+              {cuts.length >= 2 && <button type="button" disabled={busy === "cut:all"} onClick={() => dismiss("cut:all", "all")} className={`ml-auto ${btn.secondarySm}`} data-cut-close-all>{t("全部关掉", "Close all")}</button>}
+            </div>
+            <p className="mt-1 text-slate-600">{cutNote(t)}</p>
+            {err?.startsWith("cut:all:") && <p className="mt-1 text-rose-700" role="alert">{errText(err)}</p>}
+            <ul className="mt-1 divide-y divide-slate-100">
+              {cuts.map((c) => {
+                const key = `cut:${c.kind}:${c.card}`, l = cutText(t, c, clock(locale, c.at));
+                return (
+                  <li key={key} className="flex flex-col gap-2 py-2 sm:flex-row sm:items-start" data-cut-row>
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words text-slate-900">{c.card !== null && l.name !== goneJob(t, c.card) ? <Link href={`/apply/${c.card}`} className={link}>{l.name}</Link> : l.name}</p>
+                      <p className="text-slate-600">{l.step}</p>
+                      {err?.startsWith(key + ":") && <p className="text-rose-700" role="alert">{errText(err)}</p>}
+                    </div>
+                    <button type="button" disabled={busy === key} aria-label={`${t("关掉", "Close")}: ${l.name}`} onClick={() => dismiss(key, { kind: c.kind, card: c.card })} className={`w-full sm:w-auto ${btn.secondarySm}`} data-cut-close>{t("关掉", "Close")}</button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
+        <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-200 pt-3 text-slate-600">
+          <span>{t("想全部停下：点页顶的「停下所有 AI」。", "To stop everything, press \"Stop all AI\" at the top.")}</span>
+          <Link href="/ai-log" className={`inline-flex min-h-10 items-center sm:min-h-0 ${link}`} onClick={onClose}>{t("看 AI 记录 →", "See AI activity →")}</Link>
+        </p>
+      </div>
+    </>,
+    document.body,
+  );
+}
