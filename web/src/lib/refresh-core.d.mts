@@ -48,7 +48,7 @@ export type ExtraReaderAnswer = {
 };
 export function extraBackoffMs(fails: number): number;
 export function extraRetryPatch(st: Pick<RefreshState, "extraChoice" | "extraDueAt" | "extraFails">, now: number): Partial<RefreshState> | null;
-export function runExtraReader(a: { spawn: Spawn; execPath: string; script: string; nodeArgs?: string[]; cwd: string; env?: Record<string, string | undefined>; timeoutMs?: number; onChild?: (c: { kill: () => void } | null) => void; onProgress?: (n: unknown) => void }): Promise<ExtraReaderAnswer>;
+export function runExtraReader(a: { spawn: Spawn; execPath: string; script: string; nodeArgs?: string[]; cwd: string; env?: Record<string, string | undefined>; timeoutMs?: number; onChild?: (c: { pid?: number; kill: () => boolean; once?: (e: string, f: () => void) => unknown } | null) => void; onProgress?: (n: unknown) => void }): Promise<ExtraReaderAnswer>;
 export function extraOutcome(res: ExtraReaderAnswer, st: Pick<RefreshState, "extraFails"> & Partial<Pick<RefreshState, "extraProblem">>, now: number, inToday?: boolean): Partial<RefreshState>;
 export type ExtraPhase = "queued" | "downloading" | "merging" | null;
 export type ExtraProblem = "failed" | "partial" | "stale" | "format" | null;

@@ -8,7 +8,9 @@ import { readState, writeState } from "./refresh-state";
 import { dateIn, endOfDay, extraDir, extraHooks, g, readOnce, sourcesFile, stagingDir, userTz } from "./extra";
 import { extraOutcome, isPythonShell, pythonCandidates, refreshOnce, swappedCount } from "./refresh-core.mjs";
 import type { ExtraProgress } from "./refresh-core.mjs";
-import { peekExtra, sourcesSha, stagedInfo, swapStaged } from "./extra-read.mjs";
+import { EXTRA_BASE, EXTRA_UA, peekExtra, sourcesSha, stagedInfo, swapStaged } from "./extra-read.mjs";
+import type { Guard } from "./guard/core.ts";
+import { preflight } from "./guard/outbound.ts";
 
 // The big-company jobs fill themselves in (default on), but only while the user is looking: the Today page asks `visit`
 // (is there something to download?), shows a pop-up if so and tells `shown`; only then does the download start. Nothing
@@ -30,8 +32,11 @@ type Peek = { at: number; answer: Awaited<ReturnType<typeof peekExtra>> };
 const gp = globalThis as unknown as { __extraPeek?: Peek | null; __extraJobSeq?: number; __refreshRunning?: boolean; __refreshChecking?: boolean };
 
 /** For the tests only: a stand-in for the pipeline process and for the import, so nothing runs online or touches pipeline/out. */
-export const seams: { spawn?: typeof spawn; python?: () => Promise<boolean>; busyWaitMs?: number;
+export const seams: { guard?: Guard; spawn?: typeof spawn; python?: () => Promise<boolean>; busyWaitMs?: number;
   importJobs?: (onProgress: (n: { part: string; done: number | null; total: number | null }) => void) => Promise<{ imported: number; closed: number; extra_new: number; extra_skipped?: number }> } = {};
+
+/** The guard of this process (lib/guard). Loaded when first needed, so that a plain Node test can give its own (seams.guard). */
+const theGuard = async (): Promise<Guard> => seams.guard ?? (await import("./guard")).guard;
 
 /** Is there a Python? Asked for real (once, kept for ten minutes) when nothing has ever shown that there is one. */
 let pyCache: { at: number; ok: boolean } | null = null;
@@ -68,6 +73,9 @@ type Gate = { ok: true; tz: string; today: string } | { ok: false; why: string }
 /** Everything that must hold before a download may start; `force`: the user asked for it just now (profile switch, "continue"). */
 async function gate(force: boolean): Promise<Gate> {
   if (process.env.OJ_AUTO_REFRESH === "0") return { ok: false, why: "auto_off" };
+  // the user pressed "stop all AI" (lib/guard): nothing starts until they let it go on (a download is not an AI action, but it
+  // goes through the same door: one switch, one log)
+  if ((await theGuard()).check(null, null).stopped) return { ok: false, why: "ai_stopped" };
   const p = await one<{ timezone: string | null; notice: string | null }>(
     "select timezone, onboarding->>'notice_read_at' as notice from public.profiles where onboarded_at is not null limit 1");
   if (!p) return { ok: false, why: "no_profile" };
@@ -290,7 +298,22 @@ function startFill(why: string): boolean {
 
 const stagingReady = () => fs.existsSync(path.join(stagingDir(), "meta.json")) && fs.existsSync(path.join(stagingDir(), "jobs.jsonl.gz"));
 
-async function runFill(job: { id: number; cancelled: boolean; rest?: boolean }) {
+type FillJob = { id: number; cancelled: boolean; rest?: boolean; stopped?: boolean; end?: string };
+
+/** One download, inside the guard (lib/guard/README.md): a log row at the start and at the end (no personal information, only the
+ *  host and a result code), the reader process is registered so that "stop all AI" ends it, and nothing starts while it is stopped. */
+async function runFill(job: FillJob) {
+  const guard = await theGuard();
+  const begun = await guard.begin({ actor: "system", action: "extra_update", step: "download" });
+  if (!begun.ok) { job.cancelled = true; job.stopped = true; return; }   // stopped (or no log row possible): nothing is downloaded
+  try { await runFillInner(job, begun.runId); }
+  catch (e) { job.end = "error"; throw e; }
+  finally { await guard.end(begun.runId, { status: job.stopped ? "stopped" : !job.end || job.end === "ok" ? "ok" : job.end === "blocked" ? "blocked" : "failed", host: extraBase() ? null : "storage.stapply.ai", note: job.end ?? (job.stopped ? "stopped" : "ok") }); }
+}
+
+const wholeStop = async () => (await theGuard()).check(null, null).stopped;
+
+async function runFillInner(job: FillJob, runId: string) {
   {
     // part of today's jobs is in and a company is missing: this run adds the rest, and says so until it ends (the problem it starts
     // with is cleared as soon as the download is whole, which must not turn the words back to "starting over")
@@ -307,10 +330,22 @@ async function runFill(job: { id: number; cancelled: boolean; rest?: boolean }) 
   if (!ready) {
     fs.rmSync(stagingDir(), { recursive: true, force: true });   // half of an earlier one: from scratch
     const t0 = Date.now();
+    // The reader runs in its own process (Node 20 cannot load lib/guard/outbound.ts there), so the request is checked here, before it
+    // starts, by the same door: host list (storage.stapply.ai only), GET only, nothing of the user's in the address. The reader itself
+    // talks to one host only and follows no redirect (extra-read.mjs makeNet). A test's own server on this computer is not checked.
+    if (!extraBase()) {
+      try { await preflight("public-data", EXTRA_BASE + "/", { headers: { "User-Agent": EXTRA_UA } }); }
+      catch { job.cancelled = true; job.end = "blocked"; return; }
+    }
+    if (await wholeStop()) { job.cancelled = true; job.stopped = true; return; }
+    const gd = await theGuard();
     const a = await readOnce((n) => {
       if (n.part === "look") setProgress(job, { step: "download", part: "look", done: n.done, total: n.total, unit: "sources", bytes: n.bytes, frac: n.frac ?? 0 });
       else setProgress(job, { step: "download", part: "jobs", done: n.done, total: n.total, unit: "jobs", bytes: n.bytes });
-    });
+    }, (c) => { if (c) gd.child(runId, c, { group: false }); });
+    job.end = a.status === "ok" ? "ok" : a.code ?? a.status;
+    // "stop all AI" ended the reader (or came while it ended): what it left is thrown away, nothing is counted as a failure
+    if (await wholeStop()) { fs.rmSync(stagingDir(), { recursive: true, force: true }); job.cancelled = true; job.stopped = true; return; }
     if (job.cancelled) { fs.rmSync(stagingDir(), { recursive: true, force: true }); return; }
     console.log(`[open-jobhunt] extra jobs: ${a.status}${a.code ? ` (${a.code})` : ""}${a.unchanged ? " unchanged" : ""}, ${a.jobs ?? 0} jobs, ${Math.round((a.bytes ?? 0) / 1e6)} MB in ${a.requests ?? 0} requests, ${Math.round((Date.now() - t0) / 1000)} s`);
     const st = await readState();
@@ -332,6 +367,7 @@ async function runFill(job: { id: number; cancelled: boolean; rest?: boolean }) 
     // the source has not changed since the last import, and nothing waits for the library: nothing to sort or add
     if (!ready && st.extraPendingAt == null) return;
   }
+  if (await wholeStop()) { job.cancelled = true; job.stopped = true; return; }   // what was downloaded waits in the staging folder
   await merge(job, ready);
 }
 

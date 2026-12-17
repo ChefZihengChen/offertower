@@ -94,7 +94,7 @@ export function position(p: ExtraProgress): number {
   const f = p.done != null && p.total ? Math.min(1, p.done / p.total) : 0;
   // Each step is 0..0.99 from counts the program really has, and only the step that follows makes it 100%:
   //  download: reading the lists is the first tenth (sources looked at, and how much of the one being read: row groups), then the
-  //            job texts fetched / all to fetch; sort: other companies' pages done / all (first half), then jobs filtered / all (second
+  //            job texts downloaded / all to download; sort: other companies' pages done / all (first half), then jobs filtered / all (second
   //            half; merging and saving have no count and hold their place); add to the library: bytes of the file written / all.
   const look = p.total ? Math.min(1, ((p.done ?? 0) + Math.min(1, p.frac ?? 0)) / p.total) : 0;
   const part = { look: 0.1 * look, jobs: 0.1 + 0.89 * f, wait: 0, boards: 0.5 * f, merge: 0.5, filter: 0.5 + 0.49 * f, write: 0.99, bytes: 0.99 * f, index: 0.99 }[p.part];

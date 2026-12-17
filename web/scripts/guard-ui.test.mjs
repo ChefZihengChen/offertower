@@ -1,0 +1,407 @@
+// The AI-guard screens as the user reads them (docs/specs/AI底线_设计.md): the header's count and stop button, the
+// list of what AI is doing, the AI activity lines, the API billing tag and dialog. Words first (components/guard-text.ts,
+// both languages), then what the source must never hold: a place to type a key, a dialog that opens without both boxes.
+// Everyone and everything here is invented.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import * as X from "../src/components/guard-text.ts";
+
+const zh = (z) => z;
+const en = (_z, e) => e;
+const src = (p) => fs.readFileSync(path.join(import.meta.dirname, "../src", p), "utf8");
+const api = (o = {}) => ({ allowed: false, cap: 10, usedToday: 0, lastBilling: null, consentVersion: null, docVersion: "2026-12-16", consentOld: false, consentedAt: null, toolLogin: null, ...o });
+
+test("usage reads as people count it: below ten thousand in full, then 万 / k", () => {
+  assert.equal(X.tokensText(zh, 6300), "6,300 token");
+  assert.equal(X.tokensText(en, 6300), "6,300 tokens");
+  assert.equal(X.tokensText(zh, 28140), "2.8 万 token");
+  assert.equal(X.tokensText(en, 28140), "28k tokens");
+  assert.equal(X.tokensText(zh, null), "");
+  assert.equal(X.billingText(zh, "subscription"), "走订阅");
+  assert.equal(X.billingText(en, "api"), "On the API (billed separately)");
+  assert.equal(X.billingText(zh, "unknown"), "", "an unknown plan says nothing rather than guess");
+});
+
+test("one line of the record: what happened, to which job; the chat AI's usage is not made up", () => {
+  const job = "Quillstone Software · Product Analyst";
+  const base = { who: "background_ai", result: "ok", blockedKind: null, domain: null };
+  assert.equal(X.actionText(zh, { ...base, action: "tailor" }, job), "给 Quillstone Software · Product Analyst 写了材料");
+  assert.equal(X.actionText(en, { ...base, action: "tailor" }, job), "Wrote materials for Quillstone Software · Product Analyst");
+  assert.equal(X.metaText(zh, { who: "background_ai", tool: "Claude Code", tokens: 28140, billing: "subscription" }), "后台写材料 · Claude Code · 2.8 万 token · 走订阅");
+  assert.equal(X.metaText(zh, { who: "chat_ai", tool: "oj", tokens: 500, billing: "subscription" }), "对话里的 AI · 走订阅");
+  assert.equal(X.actionText(zh, { who: "chat_ai", action: "x", result: "blocked", blockedKind: "email", domain: "notes.example" }, ""), "拦下了：对话里的 AI 想把你的邮箱发到 notes.example");
+  assert.equal(X.undoStateText(zh, { undo: "no", undoWhy: null, result: "blocked", action: "hook" }), "没有发出去");
+  assert.equal(X.undoStateText(en, { undo: "done", undoWhy: null, result: "ok", action: "tailor" }), "Taken back");
+  assert.equal(X.undoStateText(zh, { undo: "no", undoWhy: "not_undoable", result: "ok", action: "profile_get" }), "", "a read has nothing to take back and says nothing");
+  assert.equal(X.jobName(zh, null, 12), "岗位 #12");
+  assert.equal(X.jobName(en, { company: "Lumenfield Analytics", title: "Data Analyst" }, 12), "Lumenfield Analytics · Data Analyst");
+});
+
+test("the record's check says only what it can: never that the log cannot be deleted", () => {
+  assert.equal(X.verifyText(zh, { ok: true, checked: 1248, firstBad: null, backupMissing: false }).text, "✓ 记录核对正常 · 刚才查过 1,248 条");
+  const bad = X.verifyText(zh, { ok: false, checked: 9, firstBad: { id: 4, at: null, label: "hash" }, backupMissing: false });
+  assert.equal(bad.tone, "bad");
+  assert.match(bad.text, /从第 4 条开始/);
+  assert.match(bad.text, /你的资料本身没受影响/);
+  assert.equal(X.verifyText(en, null).tone, "plain");
+  const all = [src("components/guard-text.ts"), src("app/ai-log/page.tsx")].join("\n");
+  assert.doesNotMatch(all, /删不掉|绝对安全|can't be deleted|cannot be deleted/);
+  assert.match(all, /记录改不动，被动过会看得出来/);
+});
+
+test("one pair of words for stopping, everywhere: 停下 / 恢复, Stop / Resume", () => {
+  assert.equal(X.countText(zh, 2, 1), "2 件在做 · 1 件已停下");
+  assert.equal(X.countText(en, 2, 0), "2 running");
+  assert.equal(X.countText(zh, 0, 4), "4 件已停下");
+  assert.equal(X.countText(zh, 2, 1, true), "3 件");
+  assert.equal(X.pausedStep(zh, { kind: "tailor", by: "web" }, "14:20"), "写材料已停下 · 你停下的（14:20）");
+  assert.equal(X.pausedStep(zh, { kind: "fill", by: "web" }, ""), "填表已停下 · 你停下的");
+  assert.equal(X.stoppedLead(zh, "web", "14:32"), "AI 已全部停下（14:32）。");
+  assert.match(X.stoppedLead(en, "ai", "2:32 PM"), /as you asked/);
+  assert.equal(X.kindStoppedText(zh, "tailor", "web", "14:20"), "所有写材料已停下（14:20）。");
+  assert.equal(X.jobsStoppedText(en, 1), "AI is stopped for 1 job.");
+  assert.equal(X.jobsStoppedText(en, 2), "AI is stopped for 2 jobs.");
+  // no 暂停 / 继续 / Pause / "Turn ... back on" left on these screens (code names like `paused` aside)
+  const screens = ["components/AiRunning.tsx", "components/AiStop.tsx", "components/StoppedBar.tsx", "components/GuardBanner.tsx", "components/guard-text.ts", "app/ai-log/UndoActions.tsx", "app/ai-log/page.tsx"];
+  for (const f of screens) {
+    const words = [...src(f).matchAll(/t\(\s*[`"]([^`"]*)[`"]\s*,\s*[`"]([^`"]*)[`"]/g)].map((m) => `${m[1]} | ${m[2]}`.replace(/\$\{[^}]*\}/g, "")).join("\n");
+    assert.doesNotMatch(words, /暂停|继续|\bPause|\bpause|back on/, f);
+  }
+  assert.match(src("components/AiRunning.tsx"), /t\("停下", "Stop"\)/);
+  assert.match(src("components/AiRunning.tsx"), /t\("恢复", "Resume"\)/);
+  assert.match(src("components/AiStop.tsx"), /停下所有 AI/);
+  // the count and the stop button are two controls with a line between them, not one
+  const stop = src("components/AiStop.tsx");
+  assert.match(stop, /data-ai-count/);
+  assert.match(stop, /h-6 w-px/);
+});
+
+test("the API tag says what really happens", () => {
+  assert.equal(X.apiBadgeText(zh, api()), null, "off: no tag");
+  assert.equal(X.apiBadgeText(zh, api({ allowed: true })), "已允许用 API");
+  assert.equal(X.apiBadgeText(zh, api({ allowed: true, lastBilling: "api", usedToday: 3 })), "正在用 API 付费 · 今天 3/10 份");
+  assert.equal(X.apiBadgeText(zh, api({ allowed: true, lastBilling: "subscription" })), "已允许用 API · 现在走订阅");
+  assert.equal(X.apiBadgeText(en, api({ allowed: true, lastBilling: "api", usedToday: 10 })), "API: 10 of 10 today");
+  assert.equal(X.apiBadgeText(zh, api({ consentOld: true })), "API 先不用 · 说明更新了");
+  assert.equal(X.apiSummary(zh, api()), "只用订阅");
+});
+
+test("API billing turns on only with both boxes and a daily number, and no page has a place for a key", () => {
+  assert.equal(X.canTurnOnApi(true, true, 10), true);
+  assert.equal(X.canTurnOnApi(true, false, 10), false);
+  assert.equal(X.canTurnOnApi(false, true, 10), false);
+  assert.equal(X.canTurnOnApi(true, true, 0), false);
+  assert.deepEqual([...X.CAP_OPTIONS], [3, 5, 10, 20, 30]);
+  assert.ok(X.CAP_OPTIONS.includes(10));
+  const dialog = src("components/ApiDialog.tsx");
+  assert.match(dialog, /disabled=\{!ready \|\| busy\}/, "the main button waits for both boxes");
+  assert.match(dialog, /href="\/help\/api" target="_blank"/);
+  for (const f of ["components/ApiDialog.tsx", "components/ApiBilling.tsx", "app/help/api/page.tsx", "app/ai-log/page.tsx"]) {
+    const s = src(f);
+    assert.doesNotMatch(s, /type="password"/, `${f}: no password field`);
+    assert.doesNotMatch(s, /<input[^>]*(api[-_ ]?key|apiKey|name="key")/i, `${f}: no field for a key`);
+    assert.doesNotMatch(s, /<textarea/, `${f}: nothing to paste into`);
+  }
+  // the switch is not shown while nothing in the app starts an AI by itself
+  assert.match(src("components/guard-flags.ts"), /API_SWITCH_READY = false/);
+});
+
+test("every English sentence is free of Chinese characters", () => {
+  const out = [];
+  const items = [
+    { action: "tailor" }, { action: "task_submit" }, { action: "profile_set" }, { action: "facts_add" }, { action: "handoff" }, { action: "fill", result: "refused" },
+    { action: "stop" }, { action: "resume" }, { action: "api_on" }, { action: "api_off" }, { action: "undo" }, { action: "hook" }, { action: "doctor" },
+    { action: "x", result: "blocked", blockedKind: "passage", domain: "upload.example" },
+  ];
+  for (const it of items) for (const job of ["", "Lumenfield Analytics · Data Analyst"]) out.push(X.actionText(en, { who: "chat_ai", result: "ok", blockedKind: null, domain: null, ...it }, job));
+  for (const w of ["chat_ai", "background_ai", "mail", "extension", "user", "system"]) out.push(X.whoText(en, w));
+  for (const k of ["tailor", "fill", "mail", "chat", null]) out.push(X.kindTitle(en, k), X.runningStep(en, k));
+  out.push(X.stopTitle(en, 0), X.stopTitle(en, 3), X.stoppedRest(en), X.stoppedLead(en, "unreadable", ""), X.chatPausedNote(en), X.countLabel(en, 1, 1));
+  out.push(X.lastRunText(en, "api"), X.lastRunText(en, "subscription"), X.apiSummary(en, api({ allowed: true })), X.apiSummary(en, api({ consentOld: true })));
+  out.push(X.verifyText(en, { ok: false, checked: 1, firstBad: { id: 1, at: null, label: "x" }, backupMissing: false }).text, X.verifyText(en, { ok: true, checked: 3, firstBad: null, backupMissing: true }).text);
+  for (const r of ["ok", "running", "refused", "error", "killed", "blocked"]) out.push(X.resultText(en, r));
+  for (const a of ["stop", "resume"]) for (const scope of [null, { kind: "tailor", card: null }, { kind: null, card: 7 }, { kind: "fill", card: 7 }, { kind: "chat", card: null }])
+    out.push(X.actionText(en, { action: a, who: "user", result: "ok", blockedKind: null, domain: null, scope }, scope?.card ? "Lumenfield Analytics · Data Analyst" : ""));
+  for (const a of ["api_cap_set", "backup_restart", "mail_skip", "orphan_cleanup", "outbound"]) out.push(X.actionText(en, { action: a, who: "system", result: "ok", blockedKind: null, domain: null }, ""));
+  out.push(X.goneJob(en, 2), X.mailSkipNote(en), X.mailSkipDone(en), X.cutTitle(en, 2), X.cutNote(en), X.resumedText(en, 1, 2), X.resumedText(en, 0, 0));
+  out.push(X.cutText(en, { kind: "tailor", card: 3, at: "x" }, "2:30 PM").step, X.cutText(en, { kind: "mail", card: null, at: "x" }, "").name);
+  out.push(X.backupButton(en), X.backupNote(en), X.backupDone(en, 12), X.backupFailed(en), X.countText(en, 1, 1, false, 2), X.countLabel(en, 0, 0, 3));
+  out.push(X.runStep(en, { step: "正在读岗位要求" }, "tailor"));
+  for (const s of out) assert.equal(X.hasCjk(s), false, s);
+});
+
+test("a job is named the same way everywhere: company · title, else the number; a removed job says so once", () => {
+  assert.equal(X.listJobName(zh, { company: "Brightline Retail", title: "Data Analyst" }, 4), "Brightline Retail · Data Analyst");
+  assert.equal(X.listJobName(zh, { company: null, title: null }, 2), "岗位 #2（已删除）");
+  assert.equal(X.goneJob(zh, 2), "岗位 #2（已删除）");
+  assert.equal(X.goneJob(en, 2), "Job #2 (deleted)");
+  // the list and the AI activity page use the same words; the old second wording is gone
+  assert.match(src("components/AiRunning.tsx"), /listJobName/);
+  assert.match(src("app/ai-log/page.tsx"), /goneJob/);
+  assert.doesNotMatch(src("app/ai-log/page.tsx"), /已删除的岗位/);
+  // a step reported by the app is shown; an English page never shows a Chinese one
+  assert.equal(X.runStep(zh, { step: "正在读岗位要求" }, "tailor"), "正在读岗位要求");
+  assert.equal(X.runStep(en, { step: "正在读岗位要求" }, "tailor"), "Writing materials");
+  assert.equal(X.runStep(zh, { step: null }, "fill"), "插件在填表");
+});
+
+test("stop and resume lines say what they covered, without repeating who did it", () => {
+  const line = (t, action, scope, job = "") => X.actionText(t, { action, who: "user", result: "ok", blockedKind: null, domain: null, scope }, job);
+  const job = "Lumenfield Analytics · Data Analyst";
+  assert.equal(line(zh, "stop", null), "停下了所有 AI");
+  assert.equal(line(zh, "stop", { kind: null, card: null }), "停下了所有 AI");
+  assert.equal(line(zh, "resume", null), "恢复了 AI");
+  assert.equal(line(zh, "stop", { kind: "tailor", card: null }), "停下了所有写材料");
+  assert.equal(line(zh, "stop", { kind: null, card: 7 }, job), `停下了 ${job} 的所有 AI`);
+  assert.equal(line(zh, "resume", { kind: "fill", card: 7 }, job), `恢复了 ${job} 的填表`);
+  assert.equal(line(en, "stop", { kind: "fill", card: 7 }, job), `Stopped form filling for ${job}`);
+  for (const a of ["stop", "resume", "api_on", "api_off", "undo", "undo_cancel"]) assert.doesNotMatch(line(zh, a, null), /^你/, `${a}: the line below already says 你`);
+});
+
+test("after a resume, what still waits is said; cut-short work can be closed and has no continue button yet", () => {
+  assert.equal(X.resumedText(zh, 0, 0), "已恢复 AI。");
+  assert.equal(X.resumedText(zh, 1, 2), "已恢复 AI。你单独停下的 1 件还停着。停下时有 2 件做到一半被中断，不会自己接着做。在页顶的清单里看。");
+  assert.equal(X.resumedText(en, 1, 1), "AI is resumed. The one you stopped on its own stays stopped. One thing cut short by the stop will not carry on by itself. See the list at the top of the page.");
+  assert.equal(X.cutText(zh, { kind: "tailor", card: 3, at: "x", company: "Brightline Retail", title: "Data Analyst" }, "14:30").name, "Brightline Retail · Data Analyst");
+  assert.equal(X.cutText(zh, { kind: "tailor", card: 3, at: "x" }, "14:30").step, "写材料做到一半，停下所有 AI 时中断了（14:30）");
+  assert.equal(X.countText(zh, 0, 0, false, 2), "2 件中断");
+  const list = src("components/AiRunning.tsx");
+  assert.match(list, /dismissInterrupted/);
+  assert.match(list, /data-cut-close/);
+  assert.doesNotMatch(list, /继续这/, "no 'continue these' until the background writing is wired");
+  assert.match(src("components/StoppedBar.tsx"), /resumedText/);
+});
+
+test("the email check is skipped, never paused, and only while it runs", () => {
+  const list = src("components/AiRunning.tsx");
+  assert.match(list, /if \(k === "mail"\) \{ rows\.push\(.*scope: null, skip: true \}\); continue; \}/, "a running mail row: skip, no pause");
+  assert.doesNotMatch(list.replace(/if \(k === "mail"\)[^\n]*/, ""), /skip: true/, "only the running mail row has the skip button");
+  assert.match(X.mailSkipNote(zh), /只结束这一次，下次照常看/);
+  assert.match(src("components/guard-client.ts"), /\/api\/guard\/mail-skip/);
+});
+
+test("the daily number has its own request; a lost backup offers a new one", () => {
+  assert.match(src("components/guard-client.ts"), /\/api\/guard\/api\/cap/);
+  assert.match(src("components/ApiBilling.tsx"), /setApiCap\(cap\)/);
+  assert.doesNotMatch(src("components/ApiBilling.tsx"), /ackBudget: true, ackBilling: true/, "changing the number is not agreeing again");
+  const v = X.verifyText(zh, { ok: true, checked: 3, firstBad: null, backupMissing: true });
+  assert.equal(v.tone, "bad");
+  assert.match(v.text, /不会自己重新备份/);
+  assert.match(src("app/ai-log/page.tsx"), /verify\?\.backupMissing && <RestartBackup \/>/);
+  assert.match(src("components/guard-client.ts"), /\/api\/guard\/backup/);
+});
+
+test("the record and the stop button claim only what is guarded today; the full wording waits behind a switch", () => {
+  assert.match(src("components/guard-flags.ts"), /BACKGROUND_AI_GUARDED = false/);
+  const now = [X.logIntro(zh), X.logEmpty(zh), X.profileLogLine(zh, { total: 4, blocked: 1 }), X.profileLogLine(zh, null), X.stoppedRest(zh), X.stopTitle(zh, 0)];
+  const nowEn = [X.logIntro(en), X.logEmpty(en), X.profileLogLine(en, { total: 4, blocked: 1 }), X.stoppedRest(en), X.stopTitle(en, 0)];
+  for (const s of now) assert.doesNotMatch(s, /每件事|看邮件|写材料|任何新的事/, s);
+  for (const s of nowEn) { assert.doesNotMatch(s, /Everything AI|Every AI|email|writing materials|starts nothing new/i, s); assert.equal(X.hasCjk(s), false, s); }
+  assert.match(X.logIntro(zh), /对话里让 AI 做的事/);
+  assert.match(X.logIntro(zh), /交给插件填表/);
+  assert.match(X.logIntro(zh), /记录改不动，被动过会看得出来/);
+  assert.equal(X.profileLogLine(zh, { total: 4, blocked: 1 }), "你的 AI 在对话里做的事和交给插件的岗位都有记录。最近 7 天 4 件，拦下 1 次。");
+  assert.equal(X.logChipsShown(), false, "no 'Writing' / 'Email' filters while nothing can be under them");
+  // once connected, flipping the switch gives the longer wording, already written
+  assert.match(X.logIntro(zh, true), /写材料、看邮件、填表/);
+  assert.match(X.stoppedRest(zh, true), /看邮件/);
+  assert.equal(X.logChipsShown(true), true);
+  for (const s of [X.logIntro(en, true), X.logEmpty(en, true), X.profileLogLine(en, null, true), X.stoppedRest(en, true)]) assert.equal(X.hasCjk(s), false, s);
+  // the pages take the words from here, not their own copies
+  const pages = [src("app/ai-log/page.tsx"), src("app/profile/page.tsx")].join("\n");
+  assert.doesNotMatch(pages, /每件事|Everything AI|Every AI/);
+});
+
+test("after a take-back and its Undo, every answer gets its own sentence; 'put back' only when something was", () => {
+  const c = (status, data) => X.cancelResultText(zh, { ok: status >= 200 && status < 300, status, data });
+  assert.deepEqual(c(200, { restored: 2, left: 0, expired: false }), { text: "不撤了：都放回去了。", good: true, can: false });
+  assert.equal(c(200, { restored: 1, left: 1, expired: false }).text, "不撤了：放回了 1 处；1 处你后来又改过，没动。");
+  const none = c(409, { restored: 0, left: 1, expired: false, failed: true });
+  assert.equal(none.good, false);
+  assert.match(none.text, /^没放回去，你的资料没变/);
+  assert.match(c(200, { restored: 0, left: 0, expired: true }).text, /超过 12 秒了/);
+  assert.match(c(0, null).text, /没连上网页，不知道「不撤了」做没做成/);
+  assert.match(c(403, { error: "web_page_only" }).text, /只能在这个网页上点/);
+  assert.match(c(500, null).text, /没放回去/);
+  for (const [s, d] of [[409, { restored: 0, left: 1, expired: false, failed: true }], [200, { restored: 0, left: 0, expired: true }], [0, null], [403, null], [500, null], [200, { restored: 0, left: 2, expired: false }]])
+    assert.doesNotMatch(c(s, d).text, /都放回去了|放回了 \d/, `${s}: says nothing came back`);
+  const u = (status, data, line = "加了一个岗位") => X.undoResultText(zh, { ok: status === 200, status, data }, line);
+  // the way back and its 12 seconds are said before they start; the button is 不撤了, not 撤销 next to 撤回
+  assert.deepEqual(u(200, { records: 1, kept: 0 }), { text: "已撤回「加了一个岗位」。12 秒内点「不撤了」可以放回去。", good: true, can: true });
+  assert.equal(u(200, { records: 2, kept: 0 }, "").text, "撤回了 2 件事。12 秒内点「不撤了」可以放回去。");
+  assert.equal(u(200, { records: 1, kept: 1 }).text, "已撤回「加了一个岗位」。你后来自己改过的 1 处没动。12 秒内点「不撤了」可以放回去。");
+  assert.equal(X.changeMindLabel(zh), "不撤了");
+  assert.equal(X.actionText(zh, { action: "undo_cancel", who: "user", result: "ok", blockedKind: null, domain: null }, ""), "撤回后又点了「不撤了」");
+  assert.match(src("app/ai-log/UndoActions.tsx"), /label: changeMindLabel\(t\)/);
+  // English counts read right
+  const ce = (d) => X.cancelResultText(en, { ok: true, status: 200, data: d }).text;
+  assert.equal(ce({ restored: 0, left: 1, expired: false }), "Not put back, and nothing changed: you changed that place since. The take-back stands.");
+  assert.equal(ce({ restored: 0, left: 2, expired: false }), "Not put back, and nothing changed: you changed those 2 places since. The take-back stands.");
+  assert.equal(ce({ restored: 1, left: 1, expired: false }), "Put back: 1 place. One place you changed since stays as you left it.");
+  assert.doesNotMatch(X.undoResultText(en, { ok: true, status: 200, data: { records: 1, kept: 1 } }, "Added a job").text, /\b1 (you|places)\b/);
+  assert.equal(u(200, { records: 0, kept: 0, refused: [{ id: 1, code: "expired" }] }).can, false, "no Undo when nothing was taken back");
+  assert.match(u(0, null).text, /不知道撤没撤成/);
+  // English, and no Chinese in it
+  const all = [[200, { restored: 2, left: 0, expired: false }], [200, { restored: 1, left: 1, expired: false }], [409, { restored: 0, left: 1, expired: false, failed: true }], [200, { restored: 0, left: 0, expired: true }], [0, null], [403, null], [500, null], [200, { restored: 0, left: 2, expired: false }], [200, { restored: 0, left: 0, expired: false }]]
+    .map(([s, d]) => X.cancelResultText(en, { ok: s === 200, status: s, data: d }).text);
+  all.push(...[[200, { records: 1, kept: 1 }], [200, { records: 0, kept: 0 }], [0, null], [403, null], [500, null]].map(([s, d]) => X.undoResultText(en, { ok: s === 200, status: s, data: d }, "Added a job").text));
+  for (const s of all) assert.equal(X.hasCjk(s), false, s);
+  // the page waits for the answer, can't be pressed twice, and reads the result out
+  const undo = src("app/ai-log/UndoActions.tsx"), toast = src("components/Toast.tsx");
+  assert.doesNotMatch(undo, /void undoCancel/, "the answer of Undo is read, not dropped");
+  assert.match(undo, /cancelResultText\(t, await undoCancel/);
+  assert.match(toast, /disabled=\{running\}/);
+  assert.match(toast, /role=\{msg\.alert \? "alert" : "status"\}/);
+  assert.match(toast, /if \(!msg \|\| running\) return;/, "the note stays while its action runs");
+  assert.match(src("components/guard-client.ts"), /failed\?: boolean/);
+});
+
+test("each record line says what exactly: the job, how many facts, which fields; what was not done says so in its title", () => {
+  const job = "Lakeside Outfitters · Data Analyst";
+  const row = (o) => ({ who: "chat_ai", result: "ok", blockedKind: null, domain: null, ...o });
+  const facts = { tables: [{ table: "facts", added: 4, changed: 0, removed: 0 }, { table: "profiles", added: 0, changed: 1, removed: 0, columns: ["degree", "major", "school"] }], jobIds: [] };
+  const prof = { tables: [{ table: "profiles", added: 0, changed: 1, removed: 0, columns: ["grad_date", "needs_sponsor", "onboarded_at", "resume_header", "target_places", "target_roles", "visa_status"] }], jobIds: [] };
+  assert.equal(X.actionText(zh, row({ action: "jobs_add" }), job), `加了一个岗位：${job}`);
+  assert.equal(X.actionText(zh, row({ action: "facts_add", detail: facts }), ""), "在档案里加了 4 条经历，并填了学位、专业、学校");
+  assert.equal(X.actionText(en, row({ action: "facts_add", detail: facts }), ""), "Added 4 facts to your profile, and filled in degree, major, school");
+  // field codes in the profile page's words; a stamp is not named; more than three: the first three and the count
+  assert.equal(X.actionText(zh, row({ action: "profile_set", detail: prof }), ""), "改了你的档案：毕业时间、要不要工作签证担保、简历抬头等 6 项");
+  assert.equal(X.actionText(en, row({ action: "profile_set", detail: prof }), ""), "Changed your profile: graduation date, visa sponsorship, resume header and 3 more");
+  assert.equal(X.actionText(zh, row({ action: "track_submit", detail: { tables: [], jobIds: [2] } }), job), `更新了投递进度：${job}`);
+  assert.equal(X.actionText(zh, row({ action: "jobs_add" }), X.goneJob(zh, 2)), "加了一个岗位：岗位 #2（已删除）");
+  // not done: the title says so
+  assert.equal(X.actionText(zh, row({ action: "jobs_add", result: "refused" }), ""), "想加一个岗位，没让它做");
+  assert.equal(X.actionText(zh, row({ action: "track_submit", result: "blocked" }), ""), "想更新投递进度，被停下拦住");
+  assert.equal(X.actionText(zh, row({ action: "track_submit", result: "stopped" }), job), `想更新投递进度，被停下拦住：${job}`);
+  assert.equal(X.actionText(zh, row({ action: "jobs_add", result: "error" }), ""), "想加一个岗位，出错没做成");
+  assert.equal(X.actionText(en, row({ action: "jobs_add", result: "refused" }), ""), "Tried to add a job, but it was not allowed");
+  // a real leak block keeps its own words; "出错" is not a stop
+  assert.match(X.actionText(zh, row({ action: "outbound", result: "blocked", blockedKind: "email" }), ""), /^拦下了/);
+  assert.equal(X.failKind(row({ action: "jobs_add", result: "error" })), "error");
+  const page = src("app/ai-log/page.tsx");
+  assert.match(page, /failKind\(i\) === "refused" \|\| failKind\(i\) === "stopped"/, "the stops filter is the same as the titles");
+  // take-back and change-of-mind lines name what they are about
+  assert.equal(X.actionText(zh, row({ action: "undo", who: "user" }), "", `加了一个岗位：${job}`), `撤回了「加了一个岗位：${job}」`);
+  assert.equal(X.actionText(zh, row({ action: "undo_cancel", who: "user" }), "", "在档案里加了 4 条经历"), "点了「不撤了」，放回了「在档案里加了 4 条经历」");
+  assert.match(page, /targetRun/);
+  // the popup warns above the red button when a profile set up today would be emptied
+  assert.equal(X.clearsText(zh, { profile: true, facts: true }), "这会把今天建的档案也清空：档案和经历都会变回空的，要重新建档。");
+  assert.equal(X.clearsText(zh, { profile: false, facts: false }), "");
+  assert.match(src("app/ai-log/UndoActions.tsx"), /data-undo-today-clears[\s\S]*data-undo-today-go/);
+  // 不撤了: counted in things as the popup was; what stayed is named with its reason; running out of time is not "you changed it"
+  const c = (d) => X.cancelResultText(zh, { ok: true, status: 200, data: { restored: 0, left: 0, expired: false, records: 0, leftRecords: 0, expiredRecords: 0, details: [], ...d } }).text;
+  assert.equal(c({ restored: 19, records: 4 }), "不撤了：4 件都放回去了。");
+  assert.equal(c({ restored: 1, records: 1 }), "不撤了：放回去了。");
+  assert.equal(c({ restored: 18, left: 1, records: 4, leftRecords: 1, details: [{ table: "profiles", column: "major", why: "changed_since" }] }),
+    "不撤了：3 件都放回去了，另外 1 件只放回了一部分。档案里的专业没放回，你后来改成了别的。");
+  assert.equal(c({ restored: 0, left: 1, records: 1, leftRecords: 1, details: [{ table: "cards", why: "exists" }] }), "没放回去。这个岗位没放回，那里已经有了新的。");
+  // a job's stage and its dates are one place, said once and counted once; nothing back: no "放回了 1 件"
+  const stage = c({ restored: 0, left: 2, records: 1, leftRecords: 1, details: [{ table: "cards", column: "stage", why: "changed_since" }, { table: "cards", column: "stage_at", why: "changed_since" }] });
+  assert.equal(stage, "没放回去。投递进度没放回，你后来改成了别的。");
+  assert.doesNotMatch(stage, /放回了 \d|其他设置|2 处/);
+  assert.equal(c({ restored: 2, left: 2, records: 1, leftRecords: 1, details: [{ table: "cards", column: "stage", why: "changed_since" }, { table: "cards", column: "applied_at", why: "changed_since" }] }),
+    "不撤了：只放回了一部分。投递进度没放回，你后来改成了别的。");
+  assert.deepEqual(X.keptParts(zh, { kept: 2, partial: [{ why: "changed_since", table: "cards", column: "stage" }, { why: "changed_since", table: "cards", column: "stage_at" }] }, "sentence"), ["你后来自己改过的 1 处没动"]);
+  // the two reasons web-dev adds next
+  assert.equal(X.placeSentence(zh, "这个岗位", "has_later_work"), "这个岗位留着：后来有了简历或填表内容，或你在上面做过操作，为了不丢，没删");
+  assert.equal(X.placeSentence(zh, "投递进度", "changed_by_later_ai"), "投递进度没放回，后来又被 AI 改过");
+  assert.deepEqual(X.keptParts(zh, { kept: 2, partial: [{ why: "has_later_work", table: "cards" }, { why: "changed_by_later_ai", table: "profiles", column: "major" }] }, "sentence"),
+    ["有 1 处后来有了简历或填表内容，或你在上面做过操作，为了不丢，没删", "有 1 处后来又被 AI 改过，没动"]);
+  for (const why of ["has_later_work", "changed_by_later_ai", "not_made_by_run", "gone", "exists", "changed_since", "x"]) {
+    assert.equal(X.hasCjk(X.placeSentence(en, X.placeName(en, "cards", "stage"), why)), false, why);
+    assert.doesNotMatch(X.placeSentence(zh, "投递进度", why), new RegExp(why));
+  }
+  // field names as the profile page says them: the onboarding column is how you apply
+  assert.equal(X.fieldName(zh, "onboarding"), "你想怎么投等偏好");
+  // details: a result is words, never a code; a take-back that changed nothing says so
+  for (const r of ["ok", "partly", "failed", "refused", "error", "killed", "stopped", "blocked", "restored", "running", "started", "submitted", "weird_code"])
+    for (const action of ["undo", "undo_cancel", "jobs_add"]) {
+      const s = X.rowResult(zh, { action, result: r, blockedKind: null });
+      assert.doesNotMatch(s, /[a-z_]{3,}/, `${action}/${r}: ${s}`);
+      assert.equal(X.hasCjk(X.rowResult(en, { action, result: r, blockedKind: null })), false);
+    }
+  assert.equal(X.rowResult(zh, { action: "undo", result: "partly", blockedKind: null }), "撤回了一部分");
+  assert.equal(X.rowResult(zh, { action: "undo_cancel", result: "partly", blockedKind: null }), "只放回了一部分");
+  const none = { action: "undo", who: "user", result: "partly", blockedKind: null, domain: null, restored: 0, why: "not_made_by_run" };
+  assert.equal(X.actionText(zh, none, "", "更新了投递进度：Lakeside Outfitters 2 · Data Analyst 2"), "想撤回「更新了投递进度：Lakeside Outfitters 2 · Data Analyst 2」，没撤成：分不清是不是 AI 加的，为了安全没删");
+  assert.equal(X.rowResult(zh, none), "没撤成");
+  // a refusal says whose check, and no more than the record knows
+  assert.match(X.reasonDetail(zh, { action: "jobs_add", result: "refused", blockedKind: null, why: "check_failed" }), /^Open JobHunt 在这台电脑上检查/);
+  assert.match(X.reasonDetail(zh, { action: "jobs_add", result: "refused", blockedKind: null, why: "need_fields" }), /没有更细的原因/);
+  // the popup tells two lines of the same job apart by their time
+  const pg = src("app/ai-log/page.tsx");
+  assert.match(pg, /<UndoToday lines=\{popupLines\}/);
+  assert.match(pg, /（第 \$\{k\} 次）/, "two lines that read the same are numbered");
+  // a take-back that changed nothing says so, with why, and offers no 不撤了
+  const nothing = X.undoResultText(zh, { ok: true, status: 200, data: { records: 1, kept: 1, done: 0, partial: [{ why: "changed_since", table: "cards", column: "stage" }] } }, "更新了投递进度");
+  assert.deepEqual(nothing, { text: "想撤回「更新了投递进度」，没撤成：你后来自己改过的 1 处没动。", good: false, can: false });
+  const late = c({ expired: true, expiredRecords: 4 });
+  assert.match(late, /超过 12 秒了/);
+  assert.doesNotMatch(late, /改过/);
+  assert.equal(c({ restored: 3, records: 1, expiredRecords: 2 }), "不撤了：放回去了。另外 2 件超过 12 秒了，没放回，撤回照旧算数。");
+  const ens = [X.cancelResultText(en, { ok: true, status: 200, data: { restored: 18, left: 2, expired: false, records: 4, leftRecords: 1, expiredRecords: 1, details: [{ table: "profiles", column: "major", why: "changed_since" }, { table: "cards", why: "gone" }] } }).text,
+    X.actionText(en, row({ action: "profile_set", detail: prof }), ""), X.actionText(en, row({ action: "track_submit", result: "blocked" }), ""), X.clearsText(en, { profile: true, facts: false })];
+  for (const s of ens) assert.equal(X.hasCjk(s), false, s);
+});
+
+test("a line not done says why, from its code; an unknown code gets general words, never the code", () => {
+  const job = "Lakeside Outfitters · Data Analyst";
+  const row = (o) => ({ who: "chat_ai", blockedKind: null, domain: null, ...o });
+  const zhs = (o, j = "") => X.actionText(zh, row(o), j);
+  assert.equal(zhs({ action: "track_submit", result: "refused", why: "card_stopped" }, job), `想更新投递进度，被停下拦住：${job}`);
+  assert.equal(zhs({ action: "jobs_add", result: "blocked", why: "stopped" }), "想加一个岗位，被停下拦住");
+  assert.equal(zhs({ action: "jobs_add", result: "refused", why: "check_failed" }), "想加一个岗位，没通过检查");
+  assert.equal(zhs({ action: "profile_set", result: "refused", why: "key_shaped" }), "想改你的档案，里面有像 Key 的内容，没让它做");
+  assert.equal(zhs({ action: "facts_add", result: "refused", why: "log_failed" }), "想在档案里加经历，记录写不进去，所以没做");
+  assert.equal(zhs({ action: "jobs_import", result: "error", why: "error" }), "想导入岗位库，出错没做成");
+  const odd = zhs({ action: "jobs_add", result: "refused", why: "need_fields" });
+  assert.equal(odd, "想加一个岗位，没让它做");
+  assert.doesNotMatch(odd + X.actionText(en, row({ action: "jobs_add", result: "refused", why: "need_fields" }), ""), /need_fields/);
+  // the stops filter: stopped and turned away, not what went wrong
+  assert.equal(X.failKind(row({ action: "jobs_add", result: "refused", why: "card_stopped" })), "stopped");
+  assert.equal(X.failKind(row({ action: "jobs_add", result: "refused", why: "check_failed" })), "refused");
+  assert.equal(X.failKind(row({ action: "jobs_add", result: "refused", why: "log_failed" })), "error");
+  for (const why of ["stopped", "card_stopped", "check_failed", "key_shaped", "log_failed", "error", "api_cap", "not_subscription", "api_consent_old", "whatever"])
+    assert.equal(X.hasCjk(X.actionText(en, row({ action: "track_submit", result: "refused", why }), job)), false, why);
+  // a take-back that kept a row it can't tell is the AI's: never "you changed it"
+  const partial = [{ why: "not_made_by_run", table: "cards" }];
+  const u = X.undoResultText(zh, { ok: true, status: 200, data: { records: 1, kept: 1, partial } }, "更新了投递进度").text;
+  assert.match(u, /分不清是不是 AI 加的，为了安全没删/);
+  assert.doesNotMatch(u, /改过/);
+  assert.deepEqual(X.keptParts(zh, { kept: 3, partial: [...partial, { why: "changed_since", table: "profiles", column: "major" }, { why: "gone", table: "packs" }] }, "list"),
+    ["你后来自己改过的 1 处", "分不清是不是 AI 加的 1 处：为了安全不删", "已经不是原来样子的 1 处"]);
+  assert.equal(X.hasCjk(X.undoResultText(en, { ok: true, status: 200, data: { records: 1, kept: 2, partial: [...partial, ...partial] } }, "Added a job").text), false);
+  assert.equal(X.whyText(zh, "not_made_by_run"), "分不清是不是 AI 加的，为了安全没删");
+  assert.match(src("app/ai-log/UndoActions.tsx"), /keptParts\(t, preview, "list"\)/);
+});
+
+test("what is stopped, and its Resume, is at the top of every page; the record page can stop everything", () => {
+  const tpl = src("app/template.tsx");
+  assert.match(tpl, /<GuardBanner \/>\s*\{children\}/, "before every page's content");
+  assert.match(tpl, /layout\.tsx/, "says how to move it to the header later");
+  const banner = src("components/GuardBanner.tsx");
+  assert.match(banner, /<StoppedBar \/>/);
+  assert.match(banner, /data-resume-item/);
+  assert.match(banner, /aria-expanded=\{open\}/, "single jobs: one line that opens the list");
+  assert.match(banner, /if \(!items\.length\) return null;/, "nothing stopped: no room taken");
+  assert.match(src("components/StoppedBar.tsx"), /data-resume-all/);
+  assert.match(src("app/ai-log/page.tsx"), /<StopAllButton \/>/);
+  assert.doesNotMatch(src("components/AiStop.tsx").split("export function StopAllButton")[1].split("export function AiStop")[0], /running\s*[>=]=?\s*0\s*&&/, "it works while nothing runs");
+});
+
+test("the API guide says first that it can't be used yet, and offers nothing to copy", () => {
+  const p = src("app/help/api/page.tsx");
+  assert.match(p, /现在还不能用 API，开关还没放开，先不用照下面做。/);
+  assert.match(p, /copy=\{live\}/);
+  assert.match(p, /「每天看邮件」也还没上线，那是以后的事。/);
+  assert.match(src("app/help/api/CopyCode.tsx"), /\{canCopy && </);
+});
+
+test("tokens come from one function only", () => {
+  const files = ["components/guard-client.ts", "components/AiRunning.tsx", "components/AiStop.tsx", "components/StoppedBar.tsx", "components/ApiBilling.tsx", "components/ApiDialog.tsx", "app/ai-log/UndoActions.tsx", "app/ai-log/RestartBackup.tsx"];
+  const hits = files.filter((f) => src(f).includes("/api/guard/token"));
+  assert.deepEqual(hits, ["components/guard-client.ts"]);
+  assert.equal((src("components/guard-client.ts").match(/\/api\/guard\/token/g) ?? []).length, 1);
+});

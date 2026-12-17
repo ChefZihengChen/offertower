@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { shortDate, without } from "@/app/track/track-text";
+import { btn, focusRing, link } from "@/components/ui";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
 
@@ -22,12 +23,15 @@ export function DailyAsk({ locale, ask: fromServer }: { locale: Locale; ask: Ask
   const [said, setSaid] = useState<Record<number, Said>>({});
   const [gone, setGone] = useState(false);
   const [busy, setBusy] = useState<number | "all" | null>(null);
+  const [pressed, setPressed] = useState<Said>("yes");   // which of a row's two buttons says "Saving…"
   const [err, setErr] = useState("");
   if (!ask || ask.closed || ask.cards.length === 0 || gone) return null;
   const cards = ask.cards;
   const left = cards.filter((c) => !said[c.id]);
   const yes = cards.filter((c) => said[c.id] === "yes").length;
   const done = left.length === 0;
+  const one = cards.length === 1;
+  const saving = t("正在记…", "Saving…");
 
   async function post(body: Record<string, unknown>, url = "/api/track/ask") {
     setErr("");
@@ -38,6 +42,7 @@ export function DailyAsk({ locale, ask: fromServer }: { locale: Locale; ask: Ask
     return r.ok;
   }
   async function answer(c: AskCard, applied: boolean) {
+    setPressed(applied ? "yes" : "no");
     setBusy(c.id);
     const ok = await post({ action: "answer", card: c.id, applied });
     setBusy(null);
@@ -79,10 +84,13 @@ export function DailyAsk({ locale, ask: fromServer }: { locale: Locale; ask: Ask
           <h2 id="daily-ask-title" className="font-semibold">
             {cards.length === 1 ? t("这个你投了吗？", "Did you apply to this one?") : t(`这 ${cards.length} 个你投了吗？`, `Did you apply to these ${cards.length}?`)}
           </h2>
-          <p className="mt-0.5 text-slate-600">{t("你之前点开过它们的申请页，还没标「已投」。", "You opened their application pages but haven't marked them applied.")}</p>
+          <p className="mt-0.5 text-slate-600">
+            {one ? t("你之前点开过它的申请页，还没标「已投」。", "You opened its application page but haven't marked it applied.")
+              : t("你之前点开过这几个岗位的申请页，还没标「已投」。", "You opened their application pages but haven't marked them applied.")}
+          </p>
         </div>
         <button type="button" onClick={close} disabled={busy !== null} aria-label={t("今天不问了", "Not today")} title={t("今天不问了", "Not today")}
-          className="-mr-1 -mt-1 shrink-0 rounded px-2 py-1 text-lg leading-none text-slate-500 hover:bg-slate-200 hover:text-slate-800 disabled:opacity-40">×</button>
+          className={`-mr-1 -mt-1 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-lg leading-none text-slate-500 hover:bg-slate-200 hover:text-slate-800 disabled:opacity-50 sm:h-8 sm:w-8 ${focusRing}`}>×</button>
       </div>
       <ul className="mt-3 divide-y divide-slate-200 rounded-md border border-slate-200 bg-white">
         {cards.map((c) => {
@@ -92,16 +100,16 @@ export function DailyAsk({ locale, ask: fromServer }: { locale: Locale; ask: Ask
             <li key={c.id} data-ask-row={c.id} data-said={s ?? ""} className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 ${s === "no" ? "bg-slate-50 text-slate-400" : ""}`}>
               <span className="min-w-0 flex-1 basis-56 break-words"><b className="font-medium">{c.company}</b> · {c.title}</span>
               {s === "yes" ? (
-                <span role="status" className="text-emerald-800">{t(`记为 ${on} 投的`, `Marked applied on ${on}`)} · <button type="button" disabled={busy !== null} onClick={() => undo(c)} className="underline disabled:opacity-40">{t("撤销", "Undo")}</button></span>
+                <span role="status" className="text-emerald-800">{t(`记为 ${on} 投的`, `Marked applied on ${on}`)} · <button type="button" disabled={busy !== null} onClick={() => undo(c)} className={btn.text}>{t("撤销", "Undo")}</button></span>
               ) : s === "no" ? (
-                <span role="status" className="text-slate-500">{t("好，没投。还在「要投的」里。", "OK, not applied. It stays in To apply.")} · <button type="button" disabled={busy !== null} onClick={() => undo(c)} className="text-slate-700 underline disabled:opacity-40">{t("撤销", "Undo")}</button></span>
+                <span role="status" className="text-slate-500">{t("好，没投。还在「要投的」里。", "OK, not applied. It stays in To apply.")} · <button type="button" disabled={busy !== null} onClick={() => undo(c)} className={btn.text}>{t("撤销", "Undo")}</button></span>
               ) : (
                 <span className="ml-auto flex items-center gap-2">
                   <span className="text-xs text-slate-500">{t(`${on} 点开`, `Opened ${on}`)}</span>
-                  <button type="button" disabled={busy !== null} onClick={() => answer(c, true)}
-                    className="rounded-md bg-slate-900 px-3 py-1 text-white hover:bg-slate-700 disabled:opacity-40">{busy === c.id ? "…" : t("投了", "Applied")}</button>
-                  <button type="button" disabled={busy !== null} onClick={() => answer(c, false)}
-                    className="rounded-md border border-slate-300 bg-white px-3 py-1 hover:bg-slate-100 disabled:opacity-40">{t("没投", "Didn't apply")}</button>
+                  <button type="button" disabled={busy !== null} aria-busy={busy === c.id && pressed === "yes"} onClick={() => answer(c, true)}
+                    className={btn.primarySm}>{busy === c.id && pressed === "yes" ? saving : t("投了", "Applied")}</button>
+                  <button type="button" disabled={busy !== null} aria-busy={busy === c.id && pressed === "no"} onClick={() => answer(c, false)}
+                    className={btn.secondarySm}>{busy === c.id && pressed === "no" ? saving : t("没投", "Didn't apply")}</button>
                 </span>
               )}
             </li>
@@ -112,13 +120,15 @@ export function DailyAsk({ locale, ask: fromServer }: { locale: Locale; ask: Ask
         <p role="status" className="mt-3 text-emerald-900">
           {yes > 0
             ? <Link href="/track" className="underline">{t(`好了，${yes} 个记进了投递跟进 →`, `Done. ${yes} added to Applications →`)}</Link>
+            : one ? t("好了，它还在「要投的」里。", "Done. It's still in To apply.")
             : t("好了，都还在「要投的」里。", "Done. They're all still in To apply.")}
         </p>
       ) : (
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1">
-        <button type="button" disabled={busy !== null} onClick={none} className="rounded-md border border-slate-300 bg-white px-3 py-1 hover:bg-slate-100 disabled:opacity-40">{busy === "all" ? "…" : t("都没投", "None of them")}</button>
-        <span className="text-slate-600">{t("投了的会记进「投递跟进」。", "The ones you applied to go to Applications.")}</span>
-        {ask.more > 0 && <Link href="/apply" className="text-slate-600 underline">{t(`还有 ${ask.more} 个，在「要投的」里看`, `${ask.more} more in To apply`)}</Link>}
+        {/* with one job "None of them" would say the same as that row's "Didn't apply" */}
+        {!one && <button type="button" disabled={busy !== null} aria-busy={busy === "all"} onClick={none} className={btn.secondarySm}>{busy === "all" ? saving : t("都没投", "None of them")}</button>}
+        <span className="text-slate-600">{one ? t("投了的话，会记进「投递跟进」。", "If you applied, it goes to Applications.") : t("投了的会记进「投递跟进」。", "The ones you applied to go to Applications.")}</span>
+        {ask.more > 0 && <Link href="/apply" className={link}>{t(`还有 ${ask.more} 个，在「要投的」里看`, `${ask.more} more in To apply`)}</Link>}
       </div>
       )}
       {err && <p className="mt-2 text-rose-700" role="alert">{err}</p>}

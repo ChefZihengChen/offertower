@@ -118,9 +118,6 @@ test("the pages show the applied jobs, the stage, the way to /track, in both lan
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   let server = null;
-  // (every request closes its connection. Most likely reason for the ECONNRESET seen under load: this test runs `oj.mjs` with spawnSync,
-  // which blocks its own event loop; after about 6 seconds the server has closed the idle connection and the test still used it.
-  // Not shown to come from restarting the server on the same port.)
   const start = async () => {
     server = spawn(process.execPath, [path.join(WEB, "node_modules", "next", "dist", "bin", "next"), "dev", "-H", "127.0.0.1", "--port", String(port)], {
       cwd: WEB, env: { ...process.env, OJ_DATA_DIR: DATA, OJ_NEXT_DIST: ".next-test-track-ui", PORT: String(port) }, stdio: "ignore",
@@ -138,8 +135,10 @@ test("the pages show the applied jobs, the stage, the way to /track, in both lan
     return JSON.parse(r.stdout);
   };
   const draft = (name, v) => { const f = path.join(WORK, name); fs.writeFileSync(f, JSON.stringify(v)); return f; };
-  const post = (p, body) => fetch(`${base}${p}`, { method: "POST", headers: { origin: base, "content-type": "application/json", connection: "close" }, body: JSON.stringify(body) });
-  const html = async (p, lang) => { const r = await fetch(`${base}${p}`, { headers: { cookie: `lang=${lang}`, connection: "close" } }); assert.equal(r.status, 200, p); return r.text(); };
+  // connection: close = a new connection for every request. oj() blocks this process; on a busy computer that is longer
+  // than the 5 seconds after which the server closes an idle connection, and reusing that one fails with ECONNRESET.
+  const post = (p, body) => fetch(`${base}${p}`, { method: "POST", headers: { connection: "close", origin: base, "content-type": "application/json" }, body: JSON.stringify(body) });
+  const html = async (p, lang) => { const r = await fetch(`${base}${p}`, { headers: { connection: "close", cookie: `lang=${lang}` } }); assert.equal(r.status, 200, p); return r.text(); };
   const JD = (c, tt) => `Company: ${c}\nTitle: ${tt}\n` + `Build weekly reports in SQL as a ${tt}. `.repeat(12);
 
   // nothing applied yet: the page says how jobs get here

@@ -35,12 +35,14 @@ test("the page's routes and the AI's two commands follow a job from applied to i
     stdio: process.env.OJ_TEST_LOG ? ["ignore", fs.openSync(process.env.OJ_TEST_LOG, "w"), fs.openSync(process.env.OJ_TEST_LOG, "a")] : "ignore",
   });
   t.after(() => server.kill("SIGTERM"));
+  // connection: close = a new connection for every request. oj() blocks this process; on a busy computer that is longer
+  // than the 5 seconds after which the server closes an idle connection, and reusing that one fails with ECONNRESET.
   for (let i = 0; i < 150; i++) {
     if (await fetch(`${base}/privacy`, { headers: { connection: "close" } }).then((r) => r.ok, () => false)) break;
     await sleep(1000);
   }
   ENV = { OJ_URL: base };
-  const page = (p, body, method = "POST") => fetch(`${base}${p}`, { method, headers: { origin: base, "content-type": "application/json", connection: "close" }, body: body ? JSON.stringify(body) : undefined });
+  const page = (p, body, method = "POST") => fetch(`${base}${p}`, { method, headers: { connection: "close", origin: base, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
   const j = async (p, body) => { const r = await page(p, body, body ? "POST" : "GET"); return { status: r.status, body: await r.json() }; };
   const JD = (c, t) => `Company: ${c}\nTitle: ${t}\n` + `Build weekly reports in SQL as a ${t}. `.repeat(12);
 

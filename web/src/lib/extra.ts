@@ -113,12 +113,12 @@ export async function extraView(s: RefreshState, o: { running: boolean; auto: bo
 const ZERO = { in_library: 0, will_remove: 0, will_keep: 0, will_remove_undecided: 0 };
 
 /** Start the reader as its own Node process and wait for its answer. It writes into stagingDir(), never into the folder run.py reads. */
-export const readOnce = (onProgress?: (n: ExtraProgressNote) => void): Promise<ExtraReaderAnswer> => runExtraReader({
+export const readOnce = (onProgress?: (n: ExtraProgressNote) => void, onChildStarted?: (c: { pid?: number; kill: () => boolean; once?: (e: string, f: () => void) => unknown } | null) => void): Promise<ExtraReaderAnswer> => runExtraReader({
   spawn, execPath: process.execPath, script: READER(), cwd: process.cwd(),
   // measured: these two keep the process about a quarter smaller (the live data is about 150 MB; the rest is memory V8 would hold on to)
   nodeArgs: ["--max-old-space-size=400", "--max-semi-space-size=8"],
   env: { ...process.env, OJ_EXTRA_DIR: extraDir(), OJ_EXTRA_OUT_DIR: stagingDir(), OJ_EXTRA_SOURCES: sourcesFile(), OJ_EXTRA_LIBRARY: libraryFile() },
-  onChild: (c) => { g.__extraChild = c; },
+  onChild: (c) => { g.__extraChild = c; onChildStarted?.(c); },
   onProgress: onProgress as ((n: unknown) => void) | undefined,
 });
 

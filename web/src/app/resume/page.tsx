@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { HandToAi } from "@/components/HandToAi";
 import { ResumePreview } from "@/components/ResumePreview";
+import { btn, empty, link } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { latestBase } from "@/lib/base";
 import { getFacts, getProfile } from "@/lib/feed";
@@ -19,12 +20,38 @@ export default async function BaseResume() {
       <div className="mb-4 flex flex-wrap items-center gap-3 print:hidden">
         <h1 className="text-xl font-semibold">{t("底稿简历", "Base resume")}</h1>
         {base && <span className="text-sm text-slate-500">{t(`第 ${base.version} 版`, `Version ${base.version}`)} · {new Date(base.content.made_at).toLocaleDateString("en-CA", { timeZone: p?.timezone ?? "America/New_York" })}</span>}
-        <ResumeActions locale={locale} has={!!base} facts={facts.length} canPrint={!headerProblem(p?.resume_header)} />
+        {base && <ResumeActions locale={locale} place="header" canPrint={!headerProblem(p?.resume_header)} />}
       </div>
       <p className="mb-4 text-sm text-slate-600 print:hidden">{t("通用的一页简历，只用你档案里的事实写成；每个岗位的定制简历以它为起点。灰色小号数字是每一行依据的事实编号，打印时不显示。", "A general one-page resume written only from your facts; each tailored resume starts from it. The small grey numbers are the facts each line rests on and do not print.")}</p>
       {!base ? (
-        <div className="rounded-lg border border-dashed border-slate-300 p-8 text-center text-slate-600 print:hidden">
-          {facts.length ? t("还没有生成过底稿简历。点上面的「生成底稿简历」，会马上把你的事实排进简历版式；想要改写过的正式版本，让你的 AI 来写（说“开始”）。", "No base resume yet. Press “Build it” above to lay your facts out as a resume right away; for a properly written one, ask your own AI (say “start”).") : <>{t("档案里还没有事实。", "No facts yet.")} <Link href="/onboarding" className="underline">{t("去建档", "Start onboarding")}</Link></>}
+        // Nothing to show yet: say why and put the one next step right here (设计规范 4.7). "事实（你讲过的经历）" is
+        // a stopgap until the site settles on one word for facts.
+        <div className={`${empty.frame} print:hidden`}>
+          {facts.length ? (
+            <>
+              <h2 className={empty.title}>{t("还没有底稿简历", "No base resume yet")}</h2>
+              <p className={empty.text}>
+                {t(`你的档案里有 ${facts.length} 条事实。点下面的按钮，马上把它们原样排成一页简历（不改写）。`,
+                  `Your profile has ${facts.length === 1 ? "1 fact" : `${facts.length} facts`}. Press the button below to lay them out as a one-page resume right away, as written.`)}
+              </p>
+              <div className="mt-4"><ResumeActions locale={locale} place="empty" /></div>
+              <p className="mx-auto mt-4 max-w-xl text-sm text-slate-600">
+                {t("想要改写过的正式版本：在 Claude Code、Codex 或 Antigravity 里打开这个项目文件夹，对你的 AI 说「开始」。",
+                  "For a properly written version, open this project folder in Claude Code, Codex or Antigravity and say “start” to your AI.")}
+              </p>
+            </>
+          ) : (
+            <>
+              <h2 className={empty.title}>{t("还没有可以写进简历的经历", "Nothing to put on a resume yet")}</h2>
+              <p className={empty.text}>
+                {/* onboarding opens at the first step not finished (Onboarding.tsx): 1 Basics, 2 Resume header, 3 Your experience */}
+                {t("底稿简历只用你档案里的「事实」（你讲过的经历）来写，现在一条都还没有。点下面的按钮去建档，它会打开你还没填完的那一步：第 1 步「求职条件」、第 2 步「简历抬头」还没填的话先填好；到第 3 步「你的经历」时，把旧简历交给你的 AI，它会帮你整理出来。",
+                  "Your base resume is written only from the facts in your profile (the experience you described), and there are none yet. The button below opens onboarding where you left off: if step 1, “Basics”, or step 2, “Resume header”, is not done yet, fill it in first; then at step 3, “Your experience”, hand your old resume to your AI and it will record them.")}
+              </p>
+              <div className="mt-4"><Link href="/onboarding" className={btn.primary}>{t("去补经历", "Add my experience")}</Link></div>
+              <p className="mt-3 text-sm"><Link href="/profile#facts" className={link}>{t("也可以在「我的档案」里手动加 →", "Or add them by hand in your Profile →")}</Link></p>
+            </>
+          )}
         </div>
       ) : (
         <>

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getUser } from "@/lib/auth";
+import { refuseKeys } from "@/lib/guard";
 import { json, one, q } from "@/lib/db";
+import { touched } from "@/lib/cards";
 import { getFacts, getProfile } from "@/lib/feed";
 import { fitOnePage, fitsOnePage } from "@/lib/pdf";
 import { check, tidy } from "@/lib/resume";
@@ -15,6 +17,8 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]/resu
   const id = Number((await ctx.params).id);
   const b = (await req.json().catch(() => null)) as { edits?: unknown } | null;
   if (!Number.isInteger(id) || !Array.isArray(b?.edits)) return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  const keyBad = refuseKeys(b);   // nothing shaped like a credential is saved (lib/guard/key-shape.ts)
+  if (keyBad) return keyBad;
   const pack = await one<{ resume: Resume }>("select resume from packs where card_id = $1 and user_id = $2", [id, u.id]);
   if (!pack) return NextResponse.json({ error: "not found" }, { status: 404 });
   const resume: Resume = structuredClone(pack.resume);
@@ -37,5 +41,6 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]/resu
   }
   await q("update packs set resume = $3::jsonb, issues = $4::jsonb, version = version + 1, updated_at = now() where card_id = $1 and user_id = $2",
     [id, u.id, json(out), json(issues)]);
+  await touched(u.id, id);   // the user's own wording: a take-back of the AI that added this job does not delete it
   return NextResponse.json({ ok: true, issues });
 }

@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { isPageLoad, pageCookieHeader } from "./lib/guard/page-cookie";
 
 // The app has no sign-in: whoever can reach it is its user. It only listens on 127.0.0.1, so that means this
 // computer. Two more doors are closed here:
@@ -30,7 +31,10 @@ export function proxy(request: NextRequest) {
       return NextResponse.json({ error: "cross-site request refused" }, { status: 403 });
     }
   }
-  return NextResponse.next();
+  const res = NextResponse.next();
+  // a page the user opened: hand the browser the cookie that the requests only the user may make (lib/guard/page-cookie.ts) must carry
+  if (isPageLoad(request, request.nextUrl.pathname)) res.headers.append("set-cookie", pageCookieHeader());
+  return res;
 }
 
 export const config = {

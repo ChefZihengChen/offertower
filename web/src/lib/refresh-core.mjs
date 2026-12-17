@@ -116,7 +116,8 @@ export function runExtraReader({ spawn, execPath, script, nodeArgs = [], cwd, en
     } catch (e) {
       return end({ status: "failed", code: "no_start", message: String(e?.message ?? e) });
     }
-    onChild({ kill: () => { killed = true; try { child.kill(); } catch { /* already gone */ } } });
+    // pid and once: so that the guard's stop (lib/guard) can end this process too, not only the buttons of this page
+    onChild({ pid: child.pid, once: (e, f) => child.once(e, f), kill: () => { killed = true; try { child.kill(); } catch { /* already gone */ } return true; } });
     let partial = "";
     child.stdout?.on("data", (d) => {
       // progress lines go to onProgress and are not kept; the rest (the answer) is

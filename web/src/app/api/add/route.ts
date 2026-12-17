@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { cleanCompany, guessPosting, payFields, payIn, UNKNOWN_COMPANY } from "@/app/add/posting";
 import { getUser } from "@/lib/auth";
+import { refuseKeys } from "@/lib/guard";
 import { fetchPosting, JD_MAX, knownJob } from "@/lib/add";
 import { JobClosed, wantJob } from "@/lib/want";
 
@@ -25,6 +26,8 @@ export async function POST(req: Request) {
 async function add(req: Request) {
   const u = await getUser();
   const b = ((await req.json().catch(() => null)) ?? {}) as { url?: unknown; text?: unknown; company?: unknown; title?: unknown; preview?: unknown; location?: unknown };
+  const keyBad = refuseKeys(b);   // nothing shaped like a credential is saved (lib/guard/key-shape.ts)
+  if (keyBad) return keyBad;
   const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   const url = str(b.url).slice(0, 600);
   const force = true;   // a job applied to by hand is never refused at the goal; it still counts

@@ -13,6 +13,7 @@ import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { files, iso, parquet, server, sourcesFile, tmp, NOW } from "./extra-fixture.mjs";
 import { loadMatch } from "./match-load.mjs";
 import { refreshOnce } from "../src/lib/refresh-core.mjs";
+import { createGuard } from "../src/lib/guard/core.ts";
 
 const SQL = path.join(import.meta.dirname, "..", "..", "db");
 const sqlFiles = ["local_auth.sql", "schema.sql", ...fs.readdirSync(path.join(SQL, "parts")).filter((n) => n.endsWith(".sql")).sort().map((n) => path.join("parts", n))];
@@ -37,6 +38,11 @@ after(async () => { await srv.close(); });
 const X = await import("../src/lib/extra.ts");
 const S = await import("../src/lib/refresh-state.ts");
 const F = await import("../src/lib/extra-fill.ts");
+// the guard (lib/guard): a real one on this test's own database and a folder of its own, never the app's
+const guardDir = fs.mkdtempSync(path.join(os.tmpdir(), "oj-fill-guard-"));
+const guard = createGuard({ db: { q: rows, tx: (fn) => fn() }, dir: guardDir, mailDirs: [], appendOnlyFlag: false });
+F.seams.guard = guard;
+after(() => fs.rmSync(guardDir, { recursive: true, force: true }));
 const g = globalThis;
 const UID = "00000000-0000-4000-8000-0000000000f1";
 await rows("insert into auth.users (id, email) values ($1, 'me@demo.local')", [UID]);
@@ -1025,4 +1031,48 @@ test("the profile page switch starts at once with no pop-up; 'never again' stops
   assert.equal(JSON.parse(fs.readFileSync(path.join(work, "extra", "meta.json"), "utf8")).on, false);
   assert.equal((await S.readState()).extraChoice, "off");
   await s2.close();
+});
+
+test("the guard: every update leaves a log row at the start and the end (no personal information); 'stop all AI' stops a download that runs, and none starts while it is on", async () => {
+  const logRows = () => rows("select event, actor, action, subject, status, host, note from ai_log where action = 'extra_update' order by seq");
+  const before = (await logRows()).length;
+  const s3 = await server({ files: { workday: parquet(f.workday), amazon: parquet(f.amazon) }, generatedAt: iso(NOW - 600e3), delayMs: 300 });
+  process.env.OJ_EXTRA_BASE = s3.base;
+  await reset();
+  await S.writeState({ extraPromptDay: "2020-01-01" });
+  g.__extraClaim = null; g.__extraPeek = null;
+  const [r0, i0] = [runs, imports];
+  assert.equal((await F.shown()).started, true);
+  await until(() => g.__extraProgress?.step === "download");
+  await sleep(600);
+  await guard.stop("user");
+  await idle();
+  const mid = (await logRows()).slice(before);
+  assert.deepEqual(mid.map((r) => [r.event, r.status]), [["begin", "started"], ["end", "stopped"]], "begin and end rows, the end says stopped");
+  assert.ok(mid.every((r) => r.actor === "system" && r.subject == null), "no job, no person");
+  const st = await S.readState();
+  assert.equal(st.extraProblem, null, "a stop is not a failure");
+  assert.equal(st.extraFails ?? 0, 0);
+  assert.deepEqual([runs - r0, imports - i0], [0, 0], "nothing was sorted or imported");
+  assert.ok(!fs.existsSync(path.join(work, "extra.next")) || fs.readdirSync(path.join(work, "extra.next")).length === 0, "no half file");
+  // while stopped: nothing starts, nothing is asked of the source
+  const asks = s3.log.length;
+  g.__extraClaim = null; g.__extraPeek = null;
+  assert.deepEqual(await F.shown(), { ok: true, started: false, reason: "ai_stopped" });
+  assert.deepEqual(await F.startNowWhy("profile"), { started: false, reason: "ai_stopped" });
+  assert.equal(await F.autoRetry(), false);
+  assert.equal(s3.log.length, asks, "not one request while stopped");
+  assert.equal(g.__extraJob ?? null, null);
+  // only the user lets it go on
+  await guard.resume();
+  s3.delayMs = 0;
+  g.__extraClaim = null; g.__extraPeek = null;
+  await S.writeState({ extraPromptDay: "2020-01-01" });
+  assert.equal((await F.shown()).started, true);
+  await idle();
+  const all = (await logRows()).slice(before);
+  assert.deepEqual(all.map((r) => [r.event, r.status]), [["begin", "started"], ["end", "stopped"], ["begin", "started"], ["end", "ok"]]);
+  assert.equal(all.at(-1).host, null, "(a test's own server on this computer is not named)");
+  assert.ok(!JSON.stringify(all).match(/@|\/Users\//), "nothing personal in the rows");
+  await s3.close();
 });

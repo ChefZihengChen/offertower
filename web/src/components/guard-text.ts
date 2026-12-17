@@ -1,0 +1,792 @@
+// What the AI-guard screens say (docs/specs/AI底线_设计.md, sections 1-4 and 6): the stop button and its list, the AI
+// activity page, the API billing switch. Pure functions of t("中文", "English") and the answers of /api/guard/*, so that
+// scripts/guard-ui.test.mjs can read every sentence in both languages without a browser.
+// No imports from the app (only the flag file next to it): the tests load this file with plain Node.
+
+import { BACKGROUND_AI_GUARDED } from "./guard-flags.ts";
+
+export type T = (zh: string, en: string) => string;
+
+export type Kind = "tailor" | "fill" | "mail" | "chat";
+export type Who = "chat_ai" | "background_ai" | "mail" | "extension" | "user" | "system";
+
+/** One running AI action, as /api/guard/state lists it: `company` / `title` looked up by the app, `step` what it is doing now, may be empty. */
+export type Running = { runId: string; who: string; label: string; jobId: number | null; kind?: Kind | null; card?: number | null; company?: string | null; title?: string | null; step?: string | null };
+/** One single stop (a kind, one job, or one kind for one job). */
+export type StoppedItem = { kind: Kind | null; card: number | null; at: string | null; by: "web" | "ai"; company?: string | null; title?: string | null };
+/** Work that "stop all AI" cut short; kept over a resume until it is started again or the user closes it. */
+export type Cut = { kind: Kind | null; card: number | null; at: string; company?: string | null; title?: string | null };
+export type ApiState = {
+  allowed: boolean; cap: number; usedToday: number; lastBilling: string | null; consentVersion: string | null;
+  docVersion: string; consentOld: boolean; consentedAt: string | null; toolLogin: string | null;
+};
+export type GuardState = {
+  stopped: boolean; stoppedAt: string | null; stoppedBy: "web" | "ai" | "unreadable" | null;
+  running: Running[]; stoppedItems?: StoppedItem[]; interrupted?: Cut[]; api: ApiState;
+};
+/** One line of /api/guard/log. */
+export type LogItem = {
+  id: string; at: string; seq?: number; who: string; action: string; jobId: number | null; tokens: number | null; billing: string | null;
+  domain: string | null; result: string; undo: "can" | "done" | "partial" | "no"; undoWhy: string | null; blockedKind: string | null; tool: string | null;
+  /** stop and resume rows: what was stopped (null = every kind / every job) */
+  scope?: { kind: string | null; card: number | null } | null;
+  /** what a write touched: counts and column codes only, never the content */
+  detail?: Detail | null;
+  /** take-back and "不撤了" rows: the run they are about */
+  targetRun?: string | null;
+  /** a line turned away or failed: the reason code (never shown as it is) */
+  why?: string | null;
+  /** take-back and "不撤了" lines: how many places really changed (0: none) */
+  restored?: number | null;
+};
+/** One write's footprint (lib/guard README, "Log page data"). */
+export type Detail = { tables: { table: string; added: number; changed: number; removed: number; columns?: string[] }[]; jobIds: number[] };
+
+const CJK = /[㐀-鿿＀-￯　-〿]/;
+/** True when a string has Chinese characters or full-width punctuation (an English page must have none). */
+export const hasCjk = (s: string) => CJK.test(s);
+
+// ------------------------------------------------------------------------------------------------ small pieces
+
+/** "6,300 token" / "2.8 万 token"; "6,300 tokens" / "28k tokens". */
+export function tokensText(t: T, n: number | null | undefined): string {
+  if (n === null || n === undefined || !Number.isFinite(n) || n < 0) return "";
+  if (n < 10_000) return t(`${n.toLocaleString("en-US")} token`, `${n.toLocaleString("en-US")} tokens`);
+  const wan = Math.round(n / 1000) / 10, k = Math.round(n / 1000);
+  return t(`${wan} 万 token`, `${k}k tokens`);
+}
+
+export function billingText(t: T, b: string | null | undefined): string {
+  if (b === "subscription") return t("走订阅", "On your plan");
+  if (b === "api") return t("走 API（另外收费）", "On the API (billed separately)");
+  return "";
+}
+
+export function whoText(t: T, who: string): string {
+  switch (who) {
+    case "chat_ai": return t("对话里的 AI", "AI in your chat");
+    case "background_ai": return t("后台写材料", "Background writing");
+    case "mail": return t("看邮件", "Email check");
+    case "extension": return t("插件", "Extension");
+    case "user": return t("你", "You");
+    default: return t("Open JobHunt 自己", "Open JobHunt itself");
+  }
+}
+
+/** The kind a run belongs to, from the kind the state gives or from who runs it. */
+export function kindOf(r: { kind?: Kind | null; who?: string }): Kind | null {
+  if (r.kind) return r.kind;
+  return r.who === "background_ai" ? "tailor" : r.who === "extension" ? "fill" : r.who === "mail" ? "mail" : r.who === "chat_ai" ? "chat" : null;
+}
+
+export function kindTitle(t: T, k: Kind | null): string {
+  switch (k) {
+    case "tailor": return t("写材料", "Writing");
+    case "fill": return t("填申请表", "Filling forms");
+    case "mail": return t("看邮件", "Email check");
+    case "chat": return t("对话里的 AI", "AI in your chat");
+    default: return t("某个岗位的所有 AI", "All AI for one job");
+  }
+}
+
+/** "Quillstone Software · Product Analyst", or "岗位 #12" when the name is not known. */
+export function jobName(t: T, job: { company?: string | null; title?: string | null } | null | undefined, id: number | null): string {
+  const c = job?.company?.trim(), ti = job?.title?.trim();
+  if (c || ti) return [c, ti].filter(Boolean).join(" · ");
+  if (id === null) return "";
+  return t(`岗位 #${id}`, `Job #${id}`);
+}
+/** A job that is no longer there: the same words in the list and on the AI activity page. The app finds no company and no
+ *  title only when the job (or its row in the job library) was removed, so the list uses this too. */
+export const goneJob = (t: T, id: number) => t(`岗位 #${id}（已删除）`, `Job #${id} (deleted)`);
+/** For the list: the name, or the removed-job words when the app found no name for a job. */
+export const listJobName = (t: T, job: { company?: string | null; title?: string | null } | null | undefined, id: number | null) =>
+  id !== null && !job?.company?.trim() && !job?.title?.trim() ? goneJob(t, id) : jobName(t, job, id);
+
+/** Hours and minutes in the page's language ("14:32" / "2:32 PM"); "" for no time. */
+export function clock(locale: "zh" | "en", iso: string | null | undefined, timeZone?: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  try { return d.toLocaleTimeString(locale === "en" ? "en-US" : "zh-CN", { hour: "numeric", minute: "2-digit", hour12: locale === "en", ...(timeZone ? { timeZone } : {}) }); }
+  catch { return d.toISOString().slice(11, 16); }
+}
+
+// ------------------------------------------------------------------------------------------------ the header: stop button, count, list
+
+// One pair of words everywhere, for everything, a kind and one item alike (and the same in what the AI is told,
+// lib/guard/stop-texts.mjs): 停下 / 恢复, Stop / Resume. The state is 已停下 / stopped.
+
+/** "1 thing" / "2 things": English needs the plural, Chinese does not. */
+export const things = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** The words on the button that opens the list: "2 件在做 · 1 件已停下 ▾"; `short` for a narrow window ("3 件 ▾"). */
+export function countText(t: T, running: number, paused: number, short = false, cut = 0): string {
+  if (short) { const n = running + paused + cut; return t(`${n} 件`, `${n}`); }
+  const parts = [running ? t(`${running} 件在做`, `${running} running`) : "", paused ? t(`${paused} 件已停下`, `${paused} stopped`) : "",
+    cut ? t(`${cut} 件中断`, `${cut} cut short`) : ""].filter(Boolean);
+  return parts.join(" · ");
+}
+/** What a screen reader hears for that button. */
+export function countLabel(t: T, running: number, paused: number, cut = 0): string {
+  return t(`${running} 件在做，${paused} 件已停下${cut ? `，${cut} 件中断` : ""}，打开清单`, `${running} running, ${paused} stopped${cut ? `, ${cut} cut short` : ""}, open the list`);
+}
+
+export function stopTitle(t: T, running: number): string {
+  return running
+    ? t(`点一下，正在做的 ${running} 件和以后的都停下，直到你点恢复。只停一件：点左边的「${running} 件在做」。`,
+        `Stops the ${running} running now and anything new, until you resume AI. To stop just one, use "${running} running" on the left.`)
+    : t("现在没有 AI 在做事。点了以后，在你点恢复之前，你的 AI 改不了这里的东西，插件也拿不到岗位去填表。", "No AI is running now. After you press this, until you resume AI, your AI can't change anything here and the extension gets no job to fill in.");
+}
+
+/** The first sentence of the red bar, by who stopped. */
+export function stoppedLead(t: T, by: GuardState["stoppedBy"], time: string): string {
+  const at = time ? t(`（${time}）`, ` (${time})`) : "";
+  if (by === "ai") return t(`你的 AI 按你的话把所有 AI 停下了${at}。`, `Your AI stopped all AI as you asked${at}.`);
+  if (by === "unreadable") return t(`为了安全，AI 已全部停下：停下的记号读不懂了${at}。点「恢复 AI」会重新写好。`, `For safety, all AI is stopped: the stop marker could not be read${at}. Press "Resume AI" to reset it.`);
+  return t(`AI 已全部停下${at}。`, `All AI is stopped${at}.`);
+}
+export const stoppedRest = (t: T, full = BACKGROUND_AI_GUARDED) => full
+  ? t("点「恢复 AI」之前，不会再写材料、看邮件、填表或改你的资料。",
+      "Until you press \"Resume AI\", nothing is written, no email is read, no form is filled and nothing in your profile changes.")
+  : t("点「恢复 AI」之前，你的 AI 在对话里改不了你的资料、交不了简历，插件也拿不到岗位资料去填表。",
+      "Until you press \"Resume AI\", your AI can't change your profile or hand in a resume from a chat, and the extension gets no job to fill in.");
+
+/** The bar for one stopped kind ("所有写材料已停下"), for the top of every page. */
+export function kindStoppedText(t: T, k: Kind | null, by: "web" | "ai", time: string): string {
+  const at = time ? t(`（${time}）`, ` (${time})`) : "";
+  const who = by === "ai" ? t("你的 AI 按你的话", "Your AI, as you asked, ") : "";
+  switch (k) {
+    case "tailor": return by === "ai" ? t(`${who}停下了所有写材料${at}。`, `${who}stopped all writing${at}.`) : t(`所有写材料已停下${at}。`, `All writing is stopped${at}.`);
+    case "fill": return by === "ai" ? t(`${who}停下了所有填表${at}。插件拿不到岗位去填。`, `${who}stopped all form filling${at}. The extension gets no job to fill in.`) : t(`所有填表已停下${at}。插件拿不到岗位去填。`, `All form filling is stopped${at}. The extension gets no job to fill in.`);
+    case "mail": return t(`看邮件已停下${at}。`, `The email check is stopped${at}.`);
+    case "chat": return by === "ai" ? t(`${who}停下了对话里的 AI${at}。它还能和你聊天，改不了这里的东西。`, `${who}stopped the AI in your chat${at}. It can still talk with you but can't change anything here.`)
+      : t(`对话里的 AI 已停下${at}。它还能和你聊天，改不了这里的东西。`, `The AI in your chat is stopped${at}. It can still talk with you but can't change anything here.`);
+    default: return t(`AI 已停下${at}。`, `AI is stopped${at}.`);
+  }
+}
+/** The one line for jobs stopped one by one: "2 个岗位的 AI 已停下". */
+export const jobsStoppedText = (t: T, n: number) => t(`${n} 个岗位的 AI 已停下。`, `AI is stopped for ${things(n, "job", "jobs")}.`);
+
+// ------------------------------------------------------------------------------------------------ what the record covers
+
+/** The AI record's opening sentence: only what is really logged today (guard-flags.ts BACKGROUND_AI_GUARDED). */
+export const logIntro = (t: T, full = BACKGROUND_AI_GUARDED) => full
+  ? t("AI 做过的每件事都记在这里：写材料、看邮件、填表，还有你的 AI 在对话里改的东西。只记做了什么，不记写出来的内容。记录改不动，被动过会看得出来。",
+      "Everything AI did is listed here: writing materials, checking email, filling forms, and what your AI changed from a chat. Only what was done is kept, not what was written. The record can't be edited, and any tampering shows.")
+  : t("这里记的是：你在对话里让 AI 做的事（读你的资料、改档案和经历、交简历、加岗位、更新投递进度），和把岗位资料交给插件填表。只记做了什么，不记写出来的内容。记录改不动，被动过会看得出来。",
+      "Listed here: what your AI did from a chat (reading your information, changing your profile and facts, handing in a resume, adding a job, updating an application's progress), and each job handed to the extension to fill in. Only what was done is kept, not what was written. The record can't be edited, and any tampering shows.");
+export const logEmpty = (t: T, full = BACKGROUND_AI_GUARDED) => full
+  ? t("AI 做的每件事都会记在这里：写材料、看邮件、填表，还有你的 AI 在对话里改的东西。", "Everything AI does shows up here: writing materials, checking email, filling forms, and what your AI changes from a chat.")
+  : t("你在对话里让 AI 读资料、改档案、交简历、加岗位、更新投递进度，或把岗位交给插件填表，都会记在这里。",
+      "When your AI reads your information, changes your profile, hands in a resume, adds a job or updates an application from a chat, or a job is handed to the extension, it shows up here.");
+/** The line in Profile → Data. `log` is null when the count could not be read. */
+export function profileLogLine(t: T, log: { total: number; blocked: number } | null, full = BACKGROUND_AI_GUARDED): string {
+  const head = full ? t("AI 做过的每件事都有记录。", "Every AI action is recorded.")
+    : t("你的 AI 在对话里做的事和交给插件的岗位都有记录。", "What your AI does from a chat, and each job handed to the extension, is recorded.");
+  return log ? `${head}${t(`最近 7 天 ${log.total} 件，拦下 ${log.blocked} 次。`, ` Last 7 days: ${log.total} actions, ${log.blocked} blocked.`)}` : head;
+}
+/** The record's filter chips for background writing and the email check: nothing can be under them yet. */
+export const logChipsShown = (full = BACKGROUND_AI_GUARDED) => full;
+
+/** The second line of a row in the list: how far it got, or why it is stopped. */
+export function runningStep(t: T, k: Kind | null): string {
+  switch (k) {
+    case "tailor": return t("正在写材料", "Writing materials");
+    case "fill": return t("插件在填表", "Extension filling the form");
+    case "mail": return t("正在看最近的邮件", "Reading recent email");
+    case "chat": return t("在改这里的东西", "Changing something here");
+    default: return t("在做", "Running");
+  }
+}
+/** The step the app reports ("正在读岗位要求") when it has one; it comes in one language, so an English page shows it only
+ *  when it has no Chinese in it, and otherwise says the kind's own words. */
+export function runStep(t: T, r: Pick<Running, "step">, k: Kind | null): string {
+  const s = r.step?.trim();
+  if (s && !(t("zh", "en") === "en" && hasCjk(s))) return s;
+  return runningStep(t, k);
+}
+export function pausedStep(t: T, it: Pick<StoppedItem, "kind" | "by">, time: string): string {
+  const head = it.kind === "fill" ? t("填表已停下", "Filling stopped") : it.kind === "tailor" ? t("写材料已停下", "Writing stopped") : t("已停下", "Stopped");
+  const by = it.by === "ai" ? t("你的 AI 按你的话停下的", "by your AI, as you asked") : t("你停下的", "by you");
+  return `${head} · ${by}${time ? t(`（${time}）`, ` (${time})`) : ""}`;
+}
+export const chatPausedNote = (t: T) => t("停下后它还能和你聊天，改不了这里的东西。", "Once stopped it can still chat with you but can't change anything here.");
+
+/** The email check's row: it is never stopped from the list, only this run is ended. */
+export const mailSkipNote = (t: T) => t("跳过只结束这一次，下次照常看。", "Skipping ends only this run; the next check runs as usual.");
+export const mailSkipDone = (t: T) => t("已跳过这次看邮件。下次照常看。", "This email check was skipped. The next one runs as usual.");
+
+/** One line for work "stop all AI" cut short: what it was, and when. */
+export function cutText(t: T, c: Cut, time: string): { name: string; step: string } {
+  const name = c.card !== null ? listJobName(t, c, c.card) : kindTitle(t, c.kind);
+  const what = c.card !== null && c.kind ? kindTitle(t, c.kind) : "";
+  const at = time ? t(`（${time}）`, ` (${time})`) : "";
+  return { name, step: what ? t(`${what}做到一半，停下所有 AI 时中断了${at}`, `${what} was cut short when all AI was stopped${at}`) : t(`停下所有 AI 时中断了${at}`, `Cut short when all AI was stopped${at}`) };
+}
+/** The heading over those lines, and the sentence under it. */
+export const cutTitle = (t: T, n: number) => t(`停下时中断的 ${n} 件`, `${things(n, "thing", "things")} cut short by the stop`);
+export const cutNote = (t: T) => t("这些没做完，也不会自己接着做。要重做，到那个岗位重新开始；看过了就关掉。", "These did not finish and will not carry on by themselves. To redo one, start it again on that job; close the ones you have seen.");
+/** After "Resume AI": what still waits. */
+export function resumedText(t: T, paused: number, cut: number): string {
+  const p = paused ? t(`你单独停下的 ${paused} 件还停着。`, paused === 1 ? " The one you stopped on its own stays stopped." : ` The ${paused} you stopped on their own stay stopped.`) : "";
+  const c = cut ? t(`停下时有 ${cut} 件做到一半被中断，不会自己接着做。`, cut === 1 ? " One thing cut short by the stop will not carry on by itself." : ` ${cut} things cut short by the stop will not carry on by themselves.`) : "";
+  const where = p || c ? t("在页顶的清单里看。", " See the list at the top of the page.") : "";
+  return `${t("已恢复 AI。", "AI is resumed.")}${p}${c}${where}`;
+}
+
+// ------------------------------------------------------------------------------------------------ the AI activity page
+
+/** A stop or resume row, by what it covered: everything, one kind, one job, or one kind for one job. */
+export function stopLine(t: T, action: string, scope: LogItem["scope"], job: string): string {
+  const k = scope?.kind ?? null, card = scope?.card ?? null;
+  const stop = action === "stop";
+  if (!k && card === null && !job) return stop ? t("停下了所有 AI", "Stopped all AI") : t("恢复了 AI", "Resumed AI");
+  const verb = stop ? t("停下了", "Stopped") : t("恢复了", "Resumed");
+  const w = kindWords(t, k);
+  if (job && w) return t(`${verb} ${job} 的${w}`, `${verb} ${w} for ${job}`);
+  if (job) return t(`${verb} ${job} 的所有 AI`, `${verb} all AI for ${job}`);
+  return t(`${verb}所有${w}`, `${verb} all ${w}`);
+}
+function kindWords(t: T, k: string | null): string {
+  switch (k) {
+    case "tailor": return t("写材料", "writing");
+    case "fill": return t("填表", "form filling");
+    case "mail": return t("看邮件", "email checks");
+    case "chat": return t("对话里的 AI", "AI in your chat");
+    default: return "";
+  }
+}
+
+// ------------------------------------------------------------------------------------------------ what a write touched
+
+/** A profile column, in the words the profile and onboarding pages use. "" for stamps the user never sees. */
+export function fieldName(t: T, col: string): string {
+  switch (col) {
+    case "display_name": return t("姓名", "name");
+    case "resume_header": return t("简历抬头", "resume header");
+    case "needs_sponsor": return t("要不要工作签证担保", "visa sponsorship");
+    case "show_no_sponsor": return t("看不看写明不担保的岗位", "jobs that say no sponsorship");
+    case "visa_status": return t("现在的身份", "current status");
+    case "school": return t("学校", "school");
+    case "degree": return t("学位", "degree");
+    case "major": return t("专业", "major");
+    case "grad_date": return t("毕业时间", "graduation date");
+    case "seeking": return t("找实习还是全职", "internship or full-time");
+    case "target_roles": return t("想做的方向", "directions you want");
+    case "target_places": return t("想去的地方", "places you want");
+    case "daily_limit": return t("每天想投几份", "jobs per day");
+    case "timezone": return t("你的时区", "time zone");
+    case "locale": return t("网页语言", "page language");
+    case "pref_view": return t("看岗位的方式", "how jobs are shown");
+    case "apply_style": return t("你想怎么投", "how you apply");
+    case "email_alerts": return t("邮件提醒", "email alerts");
+    // one column that holds several choices of the profile page: how you apply first, as it is the one people change
+    case "onboarding": return t("你想怎么投等偏好", "how you apply and similar choices");
+    case "onboarded_at": case "notice_read_at": case "created_at": case "updated_at": case "pack_inputs_at": return "";
+    default: return t("其他设置", "other settings");
+  }
+}
+/** A table, in the page's words. */
+export function tableName(t: T, table: string): string {
+  switch (table) {
+    case "profiles": return t("档案", "profile");
+    case "facts": return t("经历", "experience");
+    case "onboarding_turns": return t("建档对话", "onboarding conversation");
+    case "base_resumes": return t("底稿简历", "base resume");
+    case "cards": return t("岗位", "job");
+    case "card_updates": return t("投递进度", "application status");
+    case "packs": return t("写好的材料", "written materials");
+    case "tasks": return t("写材料的任务", "writing task");
+    case "form_drafts": return t("申请表草稿", "form draft");
+    default: return t("其他资料", "other data");
+  }
+}
+/** One place as the user sees it, from a table and column code: a job's stage and its dates are one place ("投递进度").
+ *  Same words, same place: callers count places by these words. */
+export function placeName(t: T, table: string, column?: string | null): string {
+  if (table === "profiles") {
+    const f = column ? fieldName(t, column) : "";
+    return f ? t(`档案里的${f}`, `the ${f} in your profile`) : t("你的档案", "your profile");
+  }
+  if (table === "cards") {
+    switch (column ?? "") {
+      case "stage": case "stage_at": case "applied_at": case "unapplied": case "apply_clicked": return t("投递进度", "the application status");
+      case "decision": case "decided_at": case "skip_reasons": case "snooze_until": return t("要不要投这个岗位的选择", "your choice on whether to apply");
+      case "note": return t("岗位的备注", "the job's note");
+      case "next_step": case "due_on": return t("下一步和截止日", "the next step and its date");
+      case "": return t("这个岗位", "the job");
+      default: return t("岗位的内容", "the job's details");
+    }
+  }
+  switch (table) {
+    case "card_updates": return t("投递进度", "the application status");
+    case "facts": return t("一条经历", "a fact");
+    case "packs": return t("写好的简历和答案", "the written resume and answers");
+    case "form_drafts": return t("申请表草稿", "the form draft");
+    case "tasks": return t("写材料的任务", "the writing task");
+    case "base_resumes": return t("底稿简历", "the base resume");
+    case "onboarding_turns": return t("建档对话", "the onboarding conversation");
+    default: return t("其他资料", "other data");
+  }
+}
+/** "学位、专业、学校等 5 项" / "degree, major, school and 2 more": at most three names. */
+export function listNames(t: T, names: string[], unitZh = "项"): string {
+  const u = [...new Set(names.filter(Boolean))];
+  const head = u.slice(0, 3), more = u.length - head.length;
+  if (!more) return t(head.join("、"), head.join(", "));
+  return t(`${head.join("、")}等 ${u.length} ${unitZh}`, `${head.join(", ")} and ${more} more`);
+}
+/** The profile fields a write changed, in the page's words (stamps left out). */
+export function profileFields(t: T, d: Detail | null | undefined): string[] {
+  const cols = d?.tables.find((x) => x.table === "profiles")?.columns ?? [];
+  return [...new Set(cols.map((c) => fieldName(t, c)).filter(Boolean))];
+}
+const added = (d: Detail | null | undefined, table: string) => d?.tables.find((x) => x.table === table)?.added ?? 0;
+
+/** What a command wanted to do, for the lines of what did not get done: "想加一个岗位，没让它做". */
+function wantText(t: T, action: string): string {
+  switch (action) {
+    case "jobs_add": return t("加一个岗位", "add a job");
+    case "facts_add": return t("在档案里加经历", "add facts to your profile");
+    case "profile_set": return t("改你的档案", "change your profile");
+    case "track_submit": return t("更新投递进度", "update an application status");
+    case "task_submit": case "tailor": return t("写材料", "write materials");
+    case "task_get": return t("取写材料的任务", "take the writing task");
+    case "fill": return t("填申请表", "fill a form");
+    case "handoff": return t("把资料交给插件", "hand a job to the extension");
+    case "profile_get": return t("读你的档案", "read your profile");
+    case "profile_reveal": return t("读你的档案和联系方式", "read your profile and contact details");
+    case "facts_get": return t("读你的经历", "read your facts");
+    case "tasks_list": return t("看要做的任务", "look at the open tasks");
+    case "applied_list": return t("看投过的岗位", "look at the jobs you applied to");
+    case "interview_next": return t("取下一道建档问题", "take the next profile question");
+    case "jobs_import": return t("导入岗位库", "load the job library");
+    case "mail": return t("看邮件", "check your email");
+    case "doctor": return t("检查网页是否在运行", "check that the app is running");
+    // a command a stop turned away before the app ran it: only the command's first word is known
+    case "jobs": return t("加岗位或导入岗位库", "add or load jobs");
+    case "profile": return t("读或改你的档案", "read or change your profile");
+    case "facts": return t("读或加经历", "read or add facts");
+    case "task": return t("取或交写材料的任务", "take or hand in a writing task");
+    case "track": return t("更新投递进度", "update an application status");
+    case "tasks": return t("看要做的任务", "look at the open tasks");
+    case "applied": return t("看投过的岗位", "look at the jobs you applied to");
+    case "interview": return t("取建档问题", "take a profile question");
+    default: return t("做一件事", "do something");
+  }
+}
+/** Actions whose "denied" lines are about something held back on its way out. */
+export const LEAK_ACTIONS = ["outbound", "hook"] as const;
+/** A line about personal information that was held back on its way out (as opposed to a command a stop turned away). */
+export const isLeakBlock = (it: Pick<LogItem, "action" | "blockedKind">) => !!it.blockedKind || (LEAK_ACTIONS as readonly string[]).includes(it.action);
+/** How a line that did not get done ended: "refused" (the app said no), "stopped" (stopped by the user), "error", or null. */
+export function failKind(it: Pick<LogItem, "action" | "result" | "blockedKind"> & { why?: string | null }): "refused" | "stopped" | "error" | null {
+  const r = failReason(it);
+  if (!r) return null;
+  return r === "stopped" ? "stopped" : r === "error" || r === "log" ? "error" : "refused";
+}
+type Reason = "stopped" | "check" | "key" | "log" | "api_cap" | "api_off" | "api_old" | "error" | "refused";
+/** Why a line was not done, from its `why` code (lib/guard README, "Log page data"); null when it was done. An unknown code
+ *  falls back on the result: never shown as it is. */
+export function failReason(it: Pick<LogItem, "action" | "result" | "blockedKind"> & { why?: string | null }): Reason | null {
+  if (it.action === "stop" || it.action === "resume" || it.action === "save_text" || it.action === "stop_file" || it.action === "log_file" || it.action === "file_flag") return null;
+  if (it.result === "blocked" && isLeakBlock(it)) return null;
+  if (it.action === "undo" || it.action === "undo_cancel") return null;
+  if (!["refused", "stopped", "killed", "blocked", "error", "failed"].includes(it.result)) return null;
+  const code = (it.why ?? "").split(",")[0];
+  switch (code) {
+    case "stopped": case "card_stopped": return "stopped";
+    case "check_failed": return "check";
+    case "key_shaped": case "looks_like_key": return "key";
+    case "log_failed": return "log";
+    case "api_cap": return "api_cap";
+    case "not_subscription": case "mail_api_login": return "api_off";
+    case "api_consent_old": return "api_old";
+    case "error": return "error";
+  }
+  if (it.result === "stopped" || it.result === "killed") return "stopped";
+  if (it.result === "error") return "error";
+  // a "denied" line with no code of its own was turned away by a stop
+  if (it.result === "blocked" && !code) return "stopped";
+  return "refused";
+}
+
+/** One line: what happened, to which job. `job` is the job's name ("" when the line is not about a job);
+ *  `target` the line of the run a take-back or "不撤了" is about. */
+export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" | "blockedKind" | "domain"> & { scope?: LogItem["scope"]; detail?: Detail | null; why?: string | null; restored?: number | null }, job: string, target = ""): string {
+  const on = (zh: string, en: string) => (job ? t(`${zh}：${job}`, `${en}: ${job}`) : t(zh, en));
+  const fail = failReason(it);
+  if (fail) {
+    const w = wantText(t, it.action);
+    // the job last, after the title's own words (a removed job's name has brackets of its own)
+    const zj = job ? `：${job}` : "", ej = job ? `: ${job}` : "";
+    const say = (zh: string, en: string) => t(`想${w}，${zh}${zj}`, `Tried to ${w}, but ${en}${ej}`);
+    switch (fail) {
+      case "stopped": return say("被停下拦住", "AI was stopped");
+      case "check": return say("没通过检查", "it did not pass the check");
+      case "key": return say("里面有像 Key 的内容，没让它做", "it held something shaped like a key, so it was not allowed");
+      case "log": return say("记录写不进去，所以没做", "the record could not be written, so it was not done");
+      case "api_cap": return say("今天用 API 的份数到了，没让它做", "today's number on the API was used up, so it was not allowed");
+      case "api_off": return say("没有允许用 API，没让它做", "API billing is not allowed, so it was not done");
+      case "api_old": return say("API 说明更新了，要你重新同意，没让它做", "the API guide changed and needs your yes again, so it was not done");
+      case "error": return say("出错没做成", "it went wrong and was not done");
+      default: return say("没让它做", "it was not allowed");
+    }
+  }
+  if (it.result === "blocked" && isLeakBlock(it)) {
+    const kind = it.blockedKind ? blockedKindText(t, it.blockedKind) : t("个人信息", "personal information");
+    const to = it.domain ? t(`发到 ${it.domain}`, ` to ${it.domain}`) : t("发到别处", " elsewhere");
+    const w = whoText(t, it.who), gap = /[A-Za-z]$/.test(w) ? " " : "";
+    return t(`拦下了：${w}${gap}想把你的${kind}${to}`, `Blocked: ${w} tried to send your ${kind}${to}`);
+  }
+  switch (it.action) {
+    case "doctor": return t("检查了网页是否在运行", "Checked that the app is running");
+    case "profile_get": return t("读了你的档案（不含联系方式原文）", "Read your profile (without your contact details)");
+    case "profile_reveal": return t("读了你的档案，包括联系方式", "Read your profile, including contact details");
+    case "facts_get": return t("读了你的经历", "Read your facts");
+    case "interview_next": return t("取了下一道建档问题", "Took the next profile question");
+    case "tasks_list": return t("看了要做的任务", "Looked at the open tasks");
+    case "applied_list": return t("看了投过的岗位", "Looked at the jobs you applied to");
+    case "task_get": return on("取了写材料的任务", "Took the writing task");
+    case "profile_set": {
+      const f = profileFields(t, it.detail);
+      return f.length ? t(`改了你的档案：${listNames(t, f)}`, `Changed your profile: ${listNames(t, f)}`) : t("改了你的档案", "Changed your profile");
+    }
+    case "facts_add": {
+      const n = added(it.detail, "facts"), f = profileFields(t, it.detail);
+      const head = n ? t(`在档案里加了 ${n} 条经历`, `Added ${things(n, "fact", "facts")} to your profile`) : t("在档案里加了经历", "Added facts to your profile");
+      return f.length ? t(`${head}，并填了${listNames(t, f)}`, `${head}, and filled in ${listNames(t, f)}`) : head;
+    }
+    case "task_submit": return job ? t(`给 ${job} 写了材料`, `Wrote materials for ${job}`) : t("交了写好的内容", "Handed in what it wrote");
+    case "tailor": return job ? t(`给 ${job} 写了材料`, `Wrote materials for ${job}`) : t("写了材料", "Wrote materials");
+    case "jobs_add": return on("加了一个岗位", "Added a job");
+    case "jobs_import": return t("导入了岗位库", "Loaded the job library");
+    case "track_submit": {
+      const n = it.detail?.jobIds.length ?? 0;
+      return n > 1 ? t(`更新了 ${n} 个岗位的投递进度`, `Updated the application status of ${n} jobs`) : on("更新了投递进度", "Updated an application status");
+    }
+    case "handoff": return job ? t(`把 ${job} 的资料交给插件`, `Handed ${job} to the extension`) : t("把资料交给插件", "Handed a job to the extension");
+    case "fill": return on("插件填了申请表", "The extension filled a form");
+    case "mail": return t("看了邮件", "Checked your email");
+    case "save_text": return t("有一段像 Key 的文字没有保存", "Some text shaped like a key was not saved");
+    case "hook": return t("拦下了对话里的 AI 往外发的一步", "Blocked a step of your chat AI that sent something out");
+    // who did it is on the line below ("你" / "You"), so these lines start with the verb
+    case "stop": case "resume": return stopLine(t, it.action, it.scope, job);
+    case "api_on": return t("允许了用 API", "Allowed API billing");
+    case "api_off": return t("关掉了用 API", "Turned API billing off");
+    case "api_cap_set": return t("改了每天用 API 的份数", "Changed the daily number on the API");
+    case "undo": {
+      if (undoChangedNothing(it)) {
+        const why = it.why ? whyText(t, it.why) : t("一处都没改成", "nothing could be changed");
+        return target ? t(`想撤回「${target}」，没撤成：${why}`, `Tried to take back "${target}", but it was not taken back: ${why}`) : t(`想撤回 AI 做的事，没撤成：${why}`, `Tried to take back something AI did, but it was not taken back: ${why}`);
+      }
+      const part = it.result === "partly";
+      return target ? (part ? t(`撤回了「${target}」的一部分`, `Took back part of "${target}"`) : t(`撤回了「${target}」`, `Took back "${target}"`))
+        : part ? t("撤回了 AI 做的事的一部分", "Took back part of something AI did") : t("撤回了 AI 做的事", "Took back something AI did");
+    }
+    case "undo_cancel": {
+      if (undoChangedNothing(it)) return target ? t(`点了「不撤了」，但「${target}」没放回`, `Pressed "Put it back", but "${target}" was not put back`) : t("点了「不撤了」，但没放回", "Pressed \"Put it back\", but nothing was put back");
+      const part = it.result === "partly";
+      return target ? (part ? t(`点了「不撤了」，「${target}」只放回了一部分`, `Put back part of "${target}"`) : t(`点了「不撤了」，放回了「${target}」`, `Put back "${target}"`))
+        : t("撤回后又点了「不撤了」", "Put back what was taken back");
+    }
+    case "backup_restart": return t("重新开始备份记录", "Started a new backup of the record");
+    case "mail_skip": return t("跳过了一次看邮件", "Skipped one email check");
+    case "orphan_cleanup": return t("上次没关干净的 AI 程序，这次启动时关掉了", "AI programs left from last time were ended at start-up");
+    case "outbound": return t("往外发了一次请求", "Sent one request out");
+    case "extra_update": return t("更新了大公司岗位库（只读公开数据，没有发出任何个人信息）", "Updated the big-company job library (public data only; no personal information was sent)");
+    case "stop_file": return t("停下的记号被改过，已改回停下", "The stop marker was reset, so it was put back to stopped");
+    case "log_file": case "file_flag": return t("记录的备份文件做了一次检查", "The record's backup file was checked");
+    default: return job ? t(`${it.action}：${job}`, `${it.action}: ${job}`) : it.action;
+  }
+}
+
+export function blockedKindText(t: T, k: string): string {
+  switch (k) {
+    case "name": return t("姓名", "name");
+    case "email": return t("邮箱", "email");
+    case "phone": return t("电话", "phone");
+    case "address": return t("地址", "address");
+    case "url": case "website": return t("个人主页", "personal website");
+    case "visa": case "status": case "sponsor": return t("身份和担保情况", "work status and sponsorship");
+    case "voluntary": return t("自愿题答案", "voluntary answers");
+    case "fact": case "facts": case "passage": return t("经历", "experience");
+    case "answer": return t("档案里的回答", "answers from your profile");
+    default: return t("个人信息", "personal information");
+  }
+}
+
+/** The second line: who · tool · usage · which plan. Chat AI usage is not known to the page, so it says nothing about it. */
+export function metaText(t: T, it: Pick<LogItem, "who" | "tool" | "tokens" | "billing">): string {
+  const tool = it.tool && it.tool !== "oj" ? it.tool : "";
+  return [whoText(t, it.who), tool, it.who === "chat_ai" ? "" : tokensText(t, it.tokens), billingText(t, it.billing)].filter(Boolean).join(" · ");
+}
+
+/** What sits at the right of a line when there is no button. */
+export function undoStateText(t: T, it: Pick<LogItem, "undo" | "undoWhy" | "result" | "action"> & { blockedKind?: string | null }): string {
+  if (it.result === "blocked" && isLeakBlock({ action: it.action, blockedKind: it.blockedKind ?? null })) return t("没有发出去", "Not sent");
+  if (it.undo === "done") return t("已撤回", "Taken back");
+  // the reasons are not on the line (you changed it, or it may not be AI's): said in the note at the take-back
+  if (it.undo === "partial") return t("撤回了一部分 · 有几处保持原样", "Partly taken back · some places stay as they are");
+  if (it.action === "api_on" || it.action === "api_off") return t("到「我的档案」改 →", "Change it in Profile →");
+  if (it.result === "submitted") return t("已经交给公司，撤不回", "Already sent to the company; can't be taken back");
+  return "";
+}
+
+export function resultText(t: T, r: string): string {
+  switch (r) {
+    case "ok": return t("做完了", "Done");
+    case "running": return t("还在做", "Still running");
+    case "refused": return t("没让它做", "Not allowed");
+    case "error": return t("没做成", "Did not finish");
+    case "killed": case "stopped": return t("被停下", "Stopped");
+    case "blocked": return t("拦下了，没有发出去", "Blocked, not sent");
+    case "restored": return t("已改回", "Put back");
+    case "partly": return t("只做成了一部分", "Done in part");
+    case "failed": return t("没做成", "Did not happen");
+    case "started": return t("刚开始", "Just started");
+    case "submitted": return t("已经交给公司", "Sent to the company");
+    // a code the page does not know is never shown as it is
+    default: return t("没记下结果", "No result recorded");
+  }
+}
+
+/** A take-back or "不撤了" line that changed nothing at all (the app says so with `restored: 0` or a failed status). */
+export const undoChangedNothing = (it: Pick<LogItem, "action" | "result"> & { restored?: number | null }) =>
+  (it.action === "undo" || it.action === "undo_cancel") && (it.result === "failed" || it.restored === 0);
+
+/** The "结果" of a line's details, in words; never a code. */
+export function rowResult(t: T, it: Pick<LogItem, "action" | "result" | "blockedKind"> & { why?: string | null; restored?: number | null }): string {
+  if (it.action === "undo") return undoChangedNothing(it) ? t("没撤成", "Not taken back") : it.result === "partly" ? t("撤回了一部分", "Partly taken back") : it.result === "ok" ? t("撤回了", "Taken back") : resultText(t, it.result);
+  if (it.action === "undo_cancel") return undoChangedNothing(it) ? t("没放回", "Not put back") : it.result === "partly" ? t("只放回了一部分", "Put back in part") : it.result === "ok" ? t("放回了", "Put back") : resultText(t, it.result);
+  switch (failReason(it)) {
+    case null: return resultText(t, it.result);
+    case "stopped": return t("被停下拦住", "Stopped");
+    case "check": return t("没通过检查", "Did not pass the check");
+    case "log": return t("记录写不进去，没做", "Not recorded, so not done");
+    case "error": return t("出错没做成", "Went wrong, not done");
+    default: return t("没让它做", "Not allowed");
+  }
+}
+
+/** Why a line was not done, as far as the record knows: nothing finer is made up. "" when it was done. */
+export function reasonDetail(t: T, it: Pick<LogItem, "action" | "result" | "blockedKind"> & { why?: string | null; restored?: number | null }): string {
+  if (undoChangedNothing(it)) return it.why ? `${t("没改成的原因：", "Why: ")}${whyText(t, it.why)}${t("。", ".")}` : t("一处都没改成，记录里没有更细的原因。", "Nothing was changed; the record has no finer reason.");
+  const code = (it.why ?? "").split(",")[0];
+  switch (failReason(it)) {
+    case null: return "";
+    case "stopped": return code === "card_stopped" ? t("当时这个岗位的 AI 是停下的。", "AI for this job was stopped at the time.") : t("当时 AI 是停下的。", "AI was stopped at the time.");
+    case "check": return t("Open JobHunt 在这台电脑上检查你的 AI 交来的内容，这次没通过，所以没存。", "Open JobHunt checks on this computer what your AI hands in; this did not pass, so it was not saved.");
+    case "key": return t("交来的内容里有一段像 Key（密钥）的文字，为了安全没存。", "What was handed in held text shaped like a key (a secret), so it was not saved.");
+    case "log": return t("这一步没能写进记录；记不下来的事不做。", "This step could not be written to the record, and what can't be recorded is not done.");
+    case "api_cap": return t("今天用 API 的份数已经用完。", "Today's number on the API was used up.");
+    case "api_off": return t("你没有允许用 API 付费。", "You have not allowed API billing.");
+    case "api_old": return t("API 的说明更新了，要你重新同意。", "The API guide changed and needs your yes again.");
+    case "error": return t("做的时候出错了。记录里只有「出错」，没有更细的原因。", "Something went wrong. The record says only that, with no finer reason.");
+    default: return t("Open JobHunt 没让它做。记录里没有更细的原因。", "Open JobHunt did not allow it. The record has no finer reason.");
+  }
+}
+
+export type VerifyAnswer = { ok: boolean; checked: number; firstBad: { id: number; at: string | null; label: string } | null; backupMissing: boolean };
+/** The one line under the page's intro. */
+export function verifyText(t: T, v: VerifyAnswer | null, when?: string): { tone: "good" | "bad" | "plain"; text: string } {
+  if (!v) return { tone: "plain", text: t("这次没核对成。", "The check did not run.") };
+  if (v.backupMissing) return { tone: "bad", text: t("记录的备份文件不见了。记录本身还在，但没法再和备份对照，也不会自己重新备份。",
+    "The record's backup file is missing. The record itself is still here, but it can no longer be checked against a backup, and no new backup starts by itself.") };
+  if (!v.ok) {
+    const at = v.firstBad?.at && when ? when : "";
+    return { tone: "bad", text: t(`记录对不上：从第 ${v.firstBad?.id ?? "?"} 条${at ? `（${at}）` : ""}开始，和备份不一致，可能被改过或删过。你的资料本身没受影响，新的 AI 动作照常记录。`,
+      `The record doesn't match: from entry ${v.firstBad?.id ?? "?"}${at ? ` (${at})` : ""} on, it differs from the backup and may have been changed or deleted. Your information is not affected, and new AI actions are still recorded.`) };
+  }
+  return { tone: "good", text: t(`✓ 记录核对正常 · 刚才查过 ${v.checked.toLocaleString("en-US")} 条`, `✓ Record checks out · ${v.checked.toLocaleString("en-US")} entries just checked`) };
+}
+
+// ------------------------------------------------------------------------------------------------ take-back and its "Undo"
+
+/** What a request came back with (guard-client's Answer): status 0 = no answer at all. */
+export type Reply<D> = { ok: boolean; status: number; data: D | null };
+export type UndoReply = { records: number; kept: number; done?: number; refused?: { id: number; code: string }[]; partial?: { why: string; table: string; column?: string }[] };
+
+/** What a take-back left as it is, by reason: changed by the user since; not surely made by AI (kept to be safe); already different.
+ *  `list` words for the popup's "不会动" list, sentence words for the result note. An answer without reasons counts all as changed. */
+export function keptParts(t: T, d: Pick<UndoReply, "kept" | "partial">, form: "list" | "sentence"): string[] {
+  // counted as the user sees places: a job's stage and its dates are one
+  const by = new Map<string, number>();
+  if (d.partial) for (const x of uniquePlaces(t, d.partial)) by.set(x.why, (by.get(x.why) ?? 0) + 1);
+  else if (d.kept) by.set("changed_since", d.kept);
+  const n = (k: string) => by.get(k) ?? 0;
+  const mine = n("changed_since"), unsure = n("not_made_by_run"), work = n("has_later_work"), ai = n("changed_by_later_ai");
+  const other = [...by.values()].reduce((a, b) => a + b, 0) - mine - unsure - work - ai;
+  const out: string[] = [];
+  const s = form === "sentence";
+  const pl = (k: number) => (k === 1 ? "One place" : `${k} places`);
+  if (mine) out.push(s ? t(`你后来自己改过的 ${mine} 处没动`, `${mine === 1 ? "The one place you changed since stays" : `The ${mine} places you changed since stay`} as you left ${mine === 1 ? "it" : "them"}`)
+    : t(`你后来自己改过的 ${mine} 处`, mine === 1 ? "The one place you changed yourself since" : `${mine} places you changed yourself since`));
+  if (unsure) out.push(s ? t(`有 ${unsure} 处分不清是不是 AI 加的，为了安全没删`, `${pl(unsure)} may not have been added by AI, so ${unsure === 1 ? "it was" : "they were"} kept to be safe`)
+    : t(`分不清是不是 AI 加的 ${unsure} 处：为了安全不删`, `${pl(unsure)} that may not have been added by AI: kept to be safe`));
+  if (work) out.push(s ? t(`有 ${work} 处后来有了简历或填表内容，或你在上面做过操作，为了不丢，没删`, `${pl(work)} later got a resume or form answers, or you did something on ${work === 1 ? "it" : "them"}, so ${work === 1 ? "it was" : "they were"} kept so nothing is lost`)
+    : t(`后来有了简历或填表内容、或你做过操作的 ${work} 处：为了不丢，不删`, `${pl(work)} that later got a resume or form answers, or that you did something on: kept so nothing is lost`));
+  if (ai) out.push(s ? t(`有 ${ai} 处后来又被 AI 改过，没动`, `${pl(ai)} changed by AI again later, so ${ai === 1 ? "it stays" : "they stay"} as ${ai === 1 ? "it is" : "they are"}`)
+    : t(`后来又被 AI 改过的 ${ai} 处`, `${pl(ai)} AI changed again later`));
+  if (other) out.push(s ? t(`另有 ${other} 处已经不是原来的样子，没动`, `${other === 1 ? "One more place had" : `${other} more places had`} already changed, so ${other === 1 ? "it stays" : "they stay"} as ${other === 1 ? "it is" : "they are"}`)
+    : t(`已经不是原来样子的 ${other} 处`, other === 1 ? "One place that had already changed" : `${other} places that had already changed`));
+  return out;
+}
+/** The places of a list of codes, once each (one place, one reason: the first given). */
+export function uniquePlaces(t: T, list: { table: string; column?: string | null; why: string }[]): { place: string; why: string }[] {
+  const seen = new Map<string, string>();
+  for (const x of list) { const p = placeName(t, x.table, x.column); if (!seen.has(p)) seen.set(p, x.why); }
+  return [...seen.entries()].map(([place, why]) => ({ place, why }));
+}
+/** records / leftRecords / expiredRecords count things (as the take-back popup lists them); restored / left / details are places. */
+export type CancelReply = {
+  restored: number; left: number; expired: boolean; failed?: boolean;
+  records?: number; leftRecords?: number; expiredRecords?: number;
+  details?: { table: string; column?: string; why: "changed_since" | "gone" | "exists" | string }[];
+};
+/** good: something really changed back; can: offer "Undo" (only when something was taken back). */
+export type Said = { text: string; good: boolean; can: boolean };
+
+/** After "Take back" (one line, or all of today: `line` is the line's words, or "" for today). */
+export function undoResultText(t: T, r: Reply<UndoReply>, line: string): Said {
+  if (r.status === 0) return { text: t("没连上网页，不知道撤没撤成。刷新这一页，看记录和你的资料现在的样子。", "Couldn't reach the app, so it's not known whether this was taken back. Reload this page and check the record and your information."), good: false, can: false };
+  if (r.status === 403) return { text: t("没撤成：只能在这个网页上点。你的资料没变。", "Not taken back: this only works from this page. Nothing changed."), good: false, can: false };
+  if (!r.ok || !r.data) return { text: t("没撤成，你的资料没变。再点一次。", "Not taken back; nothing changed. Press again."), good: false, can: false };
+  const d = r.data;
+  if (d.records === 0) return { text: d.refused?.length
+    ? t("这件已经撤不回了（撤回过，或过了保留期），你的资料没变。", "This can't be taken back any more (already taken back, or kept too long). Nothing changed.")
+    : t("没有可撤回的了，你的资料没变。", "Nothing left to take back. Nothing changed."), good: false, can: false };
+  const parts = keptParts(t, d, "sentence");
+  // nothing changed at all: not "taken back", and why
+  if (d.done === 0) {
+    const why = parts.length ? t(`：${parts.join("；")}`, `: ${parts.join(". ")}`) : t("：一处都没改成", ": nothing could be changed");
+    return { text: line ? t(`想撤回「${line}」，没撤成${why}。`, `"${line}" was not taken back${why}.`) : t(`没撤成${why}。`, `Nothing was taken back${why}.`), good: false, can: false };
+  }
+  const what = line ? t(`已撤回「${line}」`, `Taken back: "${line}"`) : t(`撤回了 ${d.records} 件事`, `${things(d.records, "thing", "things")} taken back`);
+  const kept = parts.length ? t(`。${parts.join("；")}`, `. ${parts.join(". ")}`) : "";
+  return { text: `${what}${kept}${t("。", ".")}${changeMindHint(t)}`, good: true, can: true };
+}
+/** Said with every take-back, before the 12 seconds start: the way back, and that it is short. */
+export const changeMindHint = (t: T) => t("12 秒内点「不撤了」可以放回去。", " Within 12 seconds, \"Put it back\" restores it.");
+/** The note's button that cancels a take-back ("Undo" read like "take back" to people: two words for opposite things). */
+export const changeMindLabel = (t: T) => t("不撤了", "Put it back");
+export const changeMindBusy = (t: T) => t("正在放回…", "Putting back…");
+
+/** Why one place was not put back. */
+export function whyText(t: T, why: string): string {
+  switch (why) {
+    case "changed_since": return t("你后来改过", "you changed it since");
+    case "gone": return t("后来已经不在了", "it is gone since");
+    case "exists": return t("那里已经有了新的一条", "something new is in its place");
+    case "not_made_by_run": return t("分不清是不是 AI 加的，为了安全没删", "it may not have been added by AI, so it was kept to be safe");
+    case "has_later_work": return t("这个岗位后来有了简历或填表内容，或你在上面做过操作，为了不丢，没删", "the job later got a resume or form answers, or you did something on it, so it was kept so nothing is lost");
+    case "changed_by_later_ai": return t("后来又被 AI 改过", "AI changed it again later");
+    default: return t("没法放回", "could not be put back");
+  }
+}
+/** One place that was not put back, said as the user would: "投递进度没放回，你后来改成了别的". */
+export function placeSentence(t: T, place: string, why: string): string {
+  const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  switch (why) {
+    case "changed_since": return t(`${place}没放回，你后来改成了别的`, `${cap(place)} was not put back: you changed it since`);
+    case "gone": return t(`${place}没放回，它后来已经不在了`, `${cap(place)} was not put back: it is gone since`);
+    case "exists": return t(`${place}没放回，那里已经有了新的`, `${cap(place)} was not put back: something new is there now`);
+    case "changed_by_later_ai": return t(`${place}没放回，后来又被 AI 改过`, `${cap(place)} was not put back: AI changed it again later`);
+    case "not_made_by_run": return t(`${place}留着：分不清是不是 AI 加的，为了安全没删`, `${cap(place)} stays: it may not have been added by AI, so it was kept to be safe`);
+    case "has_later_work": return t(`${place}留着：后来有了简历或填表内容，或你在上面做过操作，为了不丢，没删`, `${cap(place)} stays: it later got a resume or form answers, or you did something on it, so nothing is lost`);
+    default: return t(`${place}没放回`, `${cap(place)} was not put back`);
+  }
+}
+/** Where things stayed, one sentence per place (a job's stage and its dates once), at most three. */
+export function whereText(t: T, details: NonNullable<CancelReply["details"]>): string {
+  const u = uniquePlaces(t, details);
+  if (!u.length) return t("有几处没放回", "Some places were not put back");
+  const head = u.slice(0, 3).map((x) => placeSentence(t, x.place, x.why)), more = u.length - head.length;
+  return t(`${head.join("；")}${more ? `；另有 ${more} 处没放回` : ""}`, `${head.join("; ")}${more ? `; ${more} more ${more === 1 ? "place was" : "places were"} not put back` : ""}`);
+}
+
+/** What taking back all of today would empty: said above the red button. "" when nothing would be left empty. */
+export function clearsText(t: T, o: { profile: boolean; facts: boolean }): string {
+  if (o.profile && o.facts) return t("这会把今天建的档案也清空：档案和经历都会变回空的，要重新建档。", "This also empties the profile you set up today: your profile and your experience go back to empty, and you would set them up again.");
+  if (o.profile) return t("这会把今天建的档案也清空：档案会变回空的，要重新建档。", "This also empties the profile you set up today: it goes back to empty, and you would set it up again.");
+  if (o.facts) return t("这会把你的经历清空：现在的经历都是今天加的，会全部删掉。", "This empties your experience: everything in it was added today and will be removed.");
+  return "";
+}
+
+/** After "不撤了" on a take-back: say only what really happened. "Put back" only when something was. */
+export function cancelResultText(t: T, r: Reply<CancelReply>): Said {
+  const no = (zh: string, en: string): Said => ({ text: t(zh, en), good: false, can: false });
+  if (r.status === 0) return no("没连上网页，不知道「不撤了」做没做成。刷新这一页，看记录和你的资料现在的样子。", "Couldn't reach the app, so it's not known whether it was put back. Reload this page and check the record and your information.");
+  if (r.status === 403) return no("没放回去：「不撤了」只能在这个网页上点。你的资料没变，撤回照旧算数。", "Not put back: this only works from this page. Nothing changed; the take-back stands.");
+  const d = r.data;
+  if (r.status === 409 || d?.failed) return no("没放回去，你的资料没变：撤回以后，那里又有了新内容（比如你自己又加了同一个岗位）。撤回照旧算数。",
+    "Not put back, and nothing changed: since the take-back, something new is in its place (for example, you added the same job again). The take-back stands.");
+  if (!r.ok || !d) return no("没放回去。刷新这一页，看你的资料现在的样子。", "Not put back. Reload this page and check your information.");
+  if (typeof d.records === "number") {
+    // counted in things, as the take-back popup listed them; where something stayed, named with the reason
+    const n = d.records, leftN = d.leftRecords ?? 0, late = d.expiredRecords ?? 0;
+    const lateZh = late ? `另外 ${late} 件超过 12 秒了，没放回，撤回照旧算数。` : "";
+    const lateEn = late ? ` ${late === 1 ? "One more thing was" : `${late} more things were`} past the 12 seconds, so ${late === 1 ? "its" : "their"} take-back stands.` : "";
+    if (n === 0 && (late > 0 || d.expired)) return no("超过 12 秒了，撤回已经定下，不能再「不撤了」。要改回来，请自己改。", "More than 12 seconds have passed, so the take-back stays. To change it back, edit it yourself.");
+    if (n === 0) return no("没有要放回的，你的资料没变。", "Nothing to put back. Nothing changed.");
+    if (leftN === 0 || d.left === 0) {
+      const all = n === 1 ? t("不撤了：放回去了。", "Put back.") : t(`不撤了：${n} 件都放回去了。`, `Put back: all ${n} things.`);
+      return { text: `${all}${t(lateZh, lateEn)}`, good: true, can: false };
+    }
+    const where = whereText(t, d.details ?? []);
+    // nothing came back: never "put back 1 thing"
+    if (d.restored === 0) return no(`没放回去。${where}。${lateZh}`, `Nothing was put back. ${where}.${lateEn}`);
+    const whole = n - leftN;
+    if (whole === 0) return { text: t(`不撤了：只放回了一部分。${where}。${lateZh}`, `Only part of it was put back. ${where}.${lateEn}`), good: true, can: false };
+    return { text: t(`不撤了：${whole} 件都放回去了，另外 ${leftN} 件只放回了一部分。${where}。${lateZh}`,
+      `Put back: ${things(whole, "thing", "things")} in full, ${leftN} only in part. ${where}.${lateEn}`), good: true, can: false };
+  }
+  if (d.restored > 0 && d.left > 0) return { text: t(`不撤了：放回了 ${d.restored} 处；${d.left} 处你后来又改过，没动。`,
+    `Put back: ${things(d.restored, "place", "places")}. ${d.left === 1 ? "One place you changed since stays" : `${d.left} places you changed since stay`} as you left ${d.left === 1 ? "it" : "them"}.`), good: true, can: false };
+  if (d.restored > 0) return { text: t("不撤了：都放回去了。", "Put back: everything is as it was before the take-back."), good: true, can: false };
+  if (d.expired) return no("超过 12 秒了，撤回已经定下，不能再「不撤了」。要改回来，请自己改。", "More than 12 seconds have passed, so the take-back stays. To change it back, edit it yourself.");
+  if (d.left > 0) return no(`没放回去，你的资料没变：这 ${d.left} 处你后来又改过。撤回照旧算数。`,
+    `Not put back, and nothing changed: you changed ${d.left === 1 ? "that place" : `those ${d.left} places`} since. The take-back stands.`);
+  return no("没有要放回的，你的资料没变。", "Nothing to put back. Nothing changed.");
+}
+
+/** The button under a missing backup, and what it says when done or not. */
+export const backupButton = (t: T) => t("重新开始备份", "Start a new backup");
+export const backupNote = (t: T) => t("会用现在的记录重新写一份备份，以后照常对照。丢掉之前是否被改过，这样查不出来。",
+  "Writes a new backup from the record as it is now, and checks go on against it. Whether anything was changed before the loss can't be found this way.");
+export const backupDone = (t: T, rows: number) => t(`已重新备份，共 ${rows.toLocaleString("en-US")} 条。`, `New backup made: ${rows.toLocaleString("en-US")} entries.`);
+export const backupFailed = (t: T) => t("没备份成，再点一次。", "The backup was not made; press again.");
+
+// ------------------------------------------------------------------------------------------------ API billing
+
+export const CAP_OPTIONS = [3, 5, 10, 20, 30] as const;
+/** The dialog's main button works only with both boxes ticked and a daily number. */
+export const canTurnOnApi = (ackBudget: boolean, ackBilling: boolean, cap: number) => ackBudget && ackBilling && Number.isInteger(cap) && cap >= 1 && cap <= 50;
+
+/** The amber tag in the header, said as it really is; null when API billing is off. */
+export function apiBadgeText(t: T, a: ApiState | null | undefined): string | null {
+  if (!a) return null;
+  if (a.consentOld) return t("API 先不用 · 说明更新了", "API off for now · guide updated");
+  if (!a.allowed) return null;
+  if (a.usedToday >= a.cap) return t(`API 今天已到 ${a.cap} 份`, `API: ${a.cap} of ${a.cap} today`);
+  if (a.lastBilling === "api") return t(`正在用 API 付费 · 今天 ${a.usedToday}/${a.cap} 份`, `Paying by API · ${a.usedToday}/${a.cap} today`);
+  if (a.lastBilling === "subscription") return t("已允许用 API · 现在走订阅", "API allowed · using your plan");
+  return t("已允许用 API", "API billing allowed");
+}
+
+/** The summary on the right of the profile section. */
+export function apiSummary(t: T, a: ApiState | null | undefined): string {
+  if (a?.consentOld) return t("说明更新了，要再看一遍", "Guide updated, read it again");
+  if (!a?.allowed) return t("只用订阅", "Your plan only");
+  if (a.usedToday >= a.cap) return t(`API 今天已到 ${a.cap} 份`, `API: ${a.cap} of ${a.cap} today`);
+  return t(`允许用 API · 每天最多 ${a.cap} 份`, `API allowed · at most ${a.cap} a day`);
+}
+
+/** "上次写材料：走 API …" (only when something ran). */
+export function lastRunText(t: T, last: string | null | undefined): string {
+  if (last === "api") return t("上次写材料：走 API（你的 AI 工具登录的是 API 账号）。", "Last run: on the API (your AI tool is signed in with an API account).");
+  if (last === "subscription") return t("上次写材料：走订阅（你的 AI 工具登录的是订阅账号，所以还在用订阅）。要走 API，按说明第 2 步登录。",
+    "Last run: on your plan (your AI tool is signed in to your plan, so that is still used). To use the API, sign in as in step 2 of the guide.");
+  return "";
+}

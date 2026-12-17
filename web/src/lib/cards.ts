@@ -3,7 +3,14 @@ import { cleanCompany } from "@/app/add/posting";
 import { one, q } from "./db";
 import { aiStateOf, type AiState, type TaskInfo } from "./queue";
 import { JOB_COLS } from "./match";
+import { freshReason } from "./place-text.mjs";
 import type { CardView, Job } from "./types";
+
+/** The user did something on this job that the progress columns do not show (a new resume, the answers written again): from now on a
+ *  take-back of the AI that added the job does not delete it with what was made for it (db/parts/95_guard.sql, user_touched_at). */
+export async function touched(userId: string, cardId: number) {
+  await q("update cards set user_touched_at = coalesce(user_touched_at, now()) where id = $1 and user_id = $2", [cardId, userId]);
+}
 
 // Cards: one user and one job, from the feed, a search or a pasted link (PRD "对象：推荐卡片").
 // Three separate state columns: decision (the user), prep (the system), apply_clicked / applied_at.
@@ -50,7 +57,7 @@ async function views(where: string, params: unknown[], order: string): Promise<C
     `select ${CARD_COLS}, case when j.job_key is null then null else json_build_object(${jobSelect}) end as j
        from cards c left join jobs j on j.job_key = c.job_key
       where ${where} order by ${order}`, params);
-  return rows.map(({ j, pack_mode, task, ...c }) => ({ ...c, job: j, ...aiStateOf({ applied_at: c.applied_at, pack_mode, task }) }));
+  return rows.map(({ j, pack_mode, task, ...c }) => ({ ...c, reason: freshReason(c.reason), job: j, ...aiStateOf({ applied_at: c.applied_at, pack_mode, task }) }));
 }
 
 /** Undecided feed cards that have not expired, newest feed first; plus how many of today's are decided. */

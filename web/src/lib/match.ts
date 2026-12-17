@@ -281,7 +281,7 @@ export function score(job: MatchJob, p: MatchProfile, me: Me, fb: Feedback, toda
   }
   const lvl = levelReason(job, real);
   if (lvl) { zh.push(lvl.zh); en.push(lvl.en); }
-  if (inState) { zh.push(`在${PLACES[inState]?.zh ?? inState}`); en.push(`In ${PLACES[inState]?.en ?? inState}`); }
+  if (inState) { zh.push(`在 ${PLACES[inState]?.zh ?? inState}`); en.push(`In ${PLACES[inState]?.en ?? inState}`); }
   else if (job.workplace === "remote" && !(job.states ?? []).length) { zh.push("岗位写的是远程"); en.push("Listed as remote"); }
   else if (remoteFit) { zh.push(`岗位写的是远程，地点列的是 ${job.states.join(" / ")}`); en.push(`Listed as remote, with ${job.states.join(" / ")} as its location`); }
   if (exact) { zh.push(`岗位点名的专业里有 ${exact}`); en.push(`Names ${exact} among its majors`); }
