@@ -15,9 +15,9 @@ const GRACE_MS = 500;
  * onShown is called once it has been drawn: only then does the download start. Esc, the dimmed page and the blue button are
  * all "continue in the background". result: how it ended, when it ended while this was open.
  */
-export function FillDialog({ locale, offer, companies, held, now, lost, off, busy, err, result, quiet, rest, onShown, onClose, onSkip, onQuiet, onRetry }: {
+export function FillDialog({ locale, offer, companies, held, now, lost, off, busy, err, result, quiet, rest, finished, onShown, onClose, onSkip, onQuiet, onRetry }: {
   locale: Locale; offer: Offer; companies: string[]; held: Held | null; now: number; lost: boolean; off: TurnOff; busy: boolean; err: string;
-  result: Pick<ExtraLine, "text" | "search" | "action"> | null; quiet: boolean; rest: number;
+  result: Pick<ExtraLine, "text" | "search" | "action"> | null; quiet: boolean; rest: number; finished: boolean;
   onShown: () => void; onClose: () => void; onSkip: () => void; onQuiet: (on: boolean) => void; onRetry: () => void;
 }) {
   const t = tFor(locale);
@@ -68,7 +68,7 @@ export function FillDialog({ locale, offer, companies, held, now, lost, off, bus
                     {row(fillText.source(t), fillText.sourceBody(t))}
                     {row(fillText.size(t), offer.approx_mb === 0 ? fillText.sizePending(t) : sizeText(t, offer.first, offer.last_mb))}
                   </dl>
-                  <div className="mt-4"><FillProgress locale={locale} held={held} now={now} lost={lost} rest={rest} /></div>
+                  <div className="mt-4"><FillProgress locale={locale} held={held} now={now} lost={lost} rest={rest} finished={finished} /></div>
                   <p className="mt-1.5 text-xs text-slate-600">{fillText.small(t)}</p>
                   <label className="mt-2 flex min-h-11 w-fit cursor-pointer items-center gap-2 sm:min-h-8">
                     <input type="checkbox" checked={quiet} onChange={(e) => onQuiet(e.target.checked)} className="h-4 w-4" />{fillText.quiet(t)}

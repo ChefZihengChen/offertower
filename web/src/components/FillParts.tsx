@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { advance, fillText, holdRest, percentOf, slowText, stepText, type Held } from "@/components/fill-text";
+import { advance, endedWhole, fillText, holdRest, slowText, stepPercents, stepText, type Held } from "@/components/fill-text";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
 import type { ExtraView } from "@/lib/refresh-core.mjs";
@@ -44,7 +44,7 @@ const POLL_FAST = 2_000, POLL_SLOW = 30_000;
  *  when it is looked at again. `held`: the progress to draw, which never goes back. `filling` ends only when two looks in a row say so (a
  *  "continue" ends one run and starts the next a moment later). `ended`: when this page saw it end. `lost`: the program stopped answering. */
 export function useFill(initial: FillState, { fast = false }: { fast?: boolean } = {}) {
-  const [{ s, held, filling, ended, rest }, set] = useState<{ s: FillState; held: Held | null; filling: boolean; settling: boolean; ended: number | null; rest: number }>(() => ({
+  const [{ s, held, filling, ended, rest, settling }, set] = useState<{ s: FillState; held: Held | null; filling: boolean; settling: boolean; ended: number | null; rest: number }>(() => ({
     s: initial, held: advance(null, initial.extra.progress), filling: initial.extra.phase != null, settling: false, ended: null, rest: holdRest(0, initial.extra, false) }));
   const [misses, setMisses] = useState(0);
   const asking = useRef(false);
@@ -75,18 +75,20 @@ export function useFill(initial: FillState, { fast = false }: { fast?: boolean }
     document.addEventListener("visibilitychange", seen);
     return () => { window.clearInterval(h); document.removeEventListener("visibilitychange", seen); };
   }, [look, quick]);
-  return { s, held, filling, ended, rest, heard, look, lost: quick && misses >= 3 };
+  // (the moment between "the program says it ended" and the page letting go of the bar: shown as 100, 100, 100 if it ended well)
+  return { s, held, filling, ended, rest, finished: settling && endedWhole(s.extra), heard, look, lost: quick && misses >= 3 };
 }
 
 // ------------------------------------------------------------------------------------------------ the bar
 
 /** Download / sort / add to the library, side by side: each fills by its own real count and says its percent. */
-export function FillProgress({ locale, held, now, lost, rest = 0 }: { locale: Locale; held: Held | null; now: number; lost: boolean; rest?: number }) {
+export function FillProgress({ locale, held, now, lost, rest = 0, finished = false }: { locale: Locale; held: Held | null; now: number; lost: boolean; rest?: number; finished?: boolean }) {
   const t = tFor(locale);
   const p = held?.p ?? null;
   const at = held?.at ?? 0;
-  const step = Math.min(2, p ? { download: 0, sort: 1, import: 2 }[p.step] : 0);
-  const text = p ? stepText(t, p) : "";
+  const step = finished ? 3 : Math.min(2, p ? { download: 0, sort: 1, import: 2 }[p.step] : 0);
+  const pcts = stepPercents(step, at, finished);
+  const text = finished ? fillText.allDone(t) : p ? stepText(t, p, pcts[Math.min(2, step)]) : "";
   const slow = lost ? fillText.lost(t) : p ? slowText(t, p, now) : "";
   const names = fillText.steps(t);
   return (
@@ -96,7 +98,7 @@ export function FillProgress({ locale, held, now, lost, rest = 0 }: { locale: Lo
           const done = i < step;
           const here = i === step;
           // a real number for every step (fill-text.ts position): finished 100, under way at most 99, to come 0; the bar is as long as the number
-          const pct = percentOf(i, done ? i + 1 : here ? at : 0);
+          const pct = pcts[i];
           return (
             <div key={name} className="min-w-0 flex-1">
               <div className="relative h-2.5 overflow-hidden rounded-full bg-slate-300"
@@ -113,7 +115,7 @@ export function FillProgress({ locale, held, now, lost, rest = 0 }: { locale: Lo
       {rest > 0 && <p className="mt-1.5 text-xs text-slate-700" data-fill-rest>{fillText.rest(t, rest)}</p>}
       <p className="mt-1.5 min-h-10 font-medium text-slate-900 sm:min-h-5" data-fill-step>{text}{slow && <span className="block text-sm font-normal text-amber-800" data-fill-slow>{slow}</span>}</p>
       {/* read out when the step changes or it stops moving, not at every number */}
-      <p className="sr-only" role="status">{lost || slow ? slow : names[step]}</p>
+      <p className="sr-only" role="status">{lost || slow ? slow : finished ? text : names[step]}</p>
     </div>
   );
 }

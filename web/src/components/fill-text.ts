@@ -60,6 +60,7 @@ export const fillText = {
   from: (t: T, first: boolean, lastMb: number | null = null) => t("来自 Stapply · ", "From Stapply · ") + sizeText(t, first, lastMb),
   steps: (t: T) => [t("下载", "Download"), t("整理", "Sort"), t("放进岗位库", "Add to library")],
   done: (t: T) => t("（完成）", " (done)"),
+  allDone: (t: T) => t("全部完成", "All done"),
   // what the buttons and the first look answer
   skipped: (t: T) => stoppedToday(t),
   turnedOff: (t: T, removed: number) => removed > 0
@@ -100,6 +101,14 @@ export function position(p: ExtraProgress): number {
   return STEP[p.step] + Math.min(0.99, part);
 }
 
+/** The three percents shown under the bars. `finished`: the program said the run ended well, and the page shows all three at 100 for a moment. */
+export const stepPercents = (step: number, at: number, finished: boolean): number[] =>
+  [0, 1, 2].map((i) => (finished ? 100 : percentOf(i, i < step ? i + 1 : i === step ? at : 0)));
+
+/** The run ended well: not stopped by the user, not turned off, nothing missing and nothing waiting. Only then is "100, 100, 100" shown. */
+export const endedWhole = (x: Pick<ExtraView, "choice" | "skipped_today" | "problem" | "pending">): boolean =>
+  x.choice === "on" && !x.skipped_today && x.problem == null && !x.pending;
+
 /** The whole percent shown for step `i` (0 download, 1 sort, 2 add to the library) when the bar is at `at`: finished steps 100, the one
  *  under way at most 99, the ones to come 0. */
 export const percentOf = (i: number, at: number): number => (at >= i + 1 ? 100 : at <= i ? 0 : Math.min(99, Math.floor((at - i) * 100 + 1e-6)));
@@ -120,7 +129,7 @@ export function advance(held: Held | null, p: ExtraProgress | null): Held | null
 /** True when this part has no count to draw (the bar shows moving stripes). */
 export const uncounted = (p: ExtraProgress) => p.total == null || p.done == null || p.part === "look";
 
-export function stepText(t: T, p: ExtraProgress): string {
+export function stepText(t: T, p: ExtraProgress, pct: number = percentOf(STEP[p.step], position(p))): string {
   const mb = p.bytes >= 1e6 ? t(`，已下载 ${num(p.bytes / 1e6)} MB`, `, ${num(p.bytes / 1e6)} MB so far`) : "";
   const known = p.done != null && !!p.total;
   const of = known ? t(` ${num(p.done!)} / ${num(p.total!)}`, `, ${num(p.done!)} of ${num(p.total!)}`) : "";
@@ -137,7 +146,7 @@ export function stepText(t: T, p: ExtraProgress): string {
     return head + t("顺便更新其他公司的招聘页", "Also updating other companies' job pages") + of;
   }
   if (p.part === "index") return t("第 3 步，共 3 步：放进岗位库。马上好", "Step 3 of 3: Add to your library. Almost done");
-  return t("第 3 步，共 3 步：放进岗位库", "Step 3 of 3: Add to your library") + (known ? t(` ${Math.floor((100 * p.done!) / p.total!)}%`, `, ${Math.floor((100 * p.done!) / p.total!)}%`) : "");
+  return t("第 3 步，共 3 步：放进岗位库", "Step 3 of 3: Add to your library") + (known ? t(` ${pct}%`, `, ${pct}%`) : "");   // (the same number as under the bar: one source, one rounding)
 }
 
 /** Said when nothing moved for a minute; waiting for another update says so already. */

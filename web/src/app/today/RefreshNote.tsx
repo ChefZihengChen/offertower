@@ -43,7 +43,7 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
   const offerRef = useRef(offer);
   const fillingRef = useRef(false);
   const confirmingRef = useRef(false);
-  const { s, held, filling, ended, rest, heard, look, lost } = useFill(initial, { fast: open });
+  const { s, held, filling, ended, rest, finished, heard, look, lost } = useFill(initial, { fast: open });
   const x = s.extra;
   const here = useRef<HTMLDivElement>(null);
   const [focus, setFocus] = useState(0);
@@ -181,7 +181,7 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
               <div className="-ml-1 flex gap-x-3">{link(fillText.skip(t), skip)}{link(fillText.off(t), off.ask)}</div>
             </div>
             {x.quiet && <p className="mb-1 text-xs text-slate-600">{fillText.from(t, !x.ever_ok, x.last_bytes ? Math.max(1, Math.round(x.last_bytes / 1e6)) : null)}</p>}
-            <div className="mt-1.5"><FillProgress locale={locale} held={held} now={s.now} lost={lost} rest={rest} /></div>
+            <div className="mt-1.5"><FillProgress locale={locale} held={held} now={s.now} lost={lost} rest={rest} finished={finished} /></div>
           </>
         )}
       </section>
@@ -216,7 +216,7 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
         {!open && (err || off.err) && <p className="mb-3 text-sm text-rose-700" role="alert">{err || off.err}</p>}
       </div>
       {open && x.choice === "on" && (
-        <FillDialog locale={locale} offer={offer!.offer} companies={x.companies} held={held} now={s.now} lost={lost} off={off} busy={busy} err={err} result={over} quiet={x.quiet} rest={rest}
+        <FillDialog locale={locale} offer={offer!.offer} companies={x.companies} held={held} now={s.now} lost={lost} off={off} busy={busy} err={err} result={over} quiet={x.quiet} rest={rest} finished={finished}
           onShown={shown} onClose={close} onSkip={skip} onQuiet={quiet} onRetry={() => start({ retry: true })} />
       )}
     </>

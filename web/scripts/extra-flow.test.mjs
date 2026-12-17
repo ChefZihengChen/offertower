@@ -10,7 +10,7 @@ import { tFor } from "../src/lib/i18n.ts";
 import { isLinkedInUrl, fetchHtml, UA } from "../src/lib/page-read.ts";
 import { isOwnPage } from "../src/lib/same-origin.ts";
 import { cardKey } from "../src/app/today/card-keys.ts";
-import { advance, fillText, percentOf, position, generalStopNote, holdRest, isRest, okAtShown, sizeText, slowText, stepText, uncounted } from "../src/components/fill-text.ts";
+import { advance, endedWhole, fillText, percentOf, position, stepPercents, generalStopNote, holdRest, isRest, okAtShown, sizeText, slowText, stepText, uncounted } from "../src/components/fill-text.ts";
 import { nextOffer, visitDue } from "../src/app/today/visit-due.ts";
 import { extraBackoffMs, extraLine, extraOutcome, extraRetryPatch, refreshOnce, runExtraReader, shouldRefresh } from "../src/lib/refresh-core.mjs";
 
@@ -401,7 +401,7 @@ test("the three-part bar: real counts only, never back within a fill, a new run 
     for (const tt of [t, te]) assert.doesNotMatch(stepText(tt, x).replace(/第 \d 步，共 3 步|Step \d of 3/, ""), /\d/);
   }
   assert.equal(stepText(t, p("download", "jobs", 3120, 8600, { bytes: 86.2e6 })), "第 1 步，共 3 步：下载。岗位 3,120 / 8,600，已下载 86 MB");
-  assert.equal(stepText(te, p("import", "bytes", 62, 100)), "Step 3 of 3: Add to your library, 62%");
+  assert.equal(stepText(te, p("import", "bytes", 62, 100)), "Step 3 of 3: Add to your library, 61%");
   // a minute without movement is said, with the real number left
   assert.equal(slowText(t, p("sort", "boards", 6800, 6814), NOW + 59_000), "");
   assert.match(slowText(t, p("sort", "boards", 6800, 6814), NOW + 61_000), /还剩 14 家/);
@@ -434,6 +434,33 @@ test("each of the three steps has its own percent from real counts: only up, nev
   assert.equal(percentOf(0, position(p("download", "jobs", 4000, 4000))), 99, "all texts fetched but the step not over: 99, not 100");
   assert.equal(percentOf(2, position(p("import", "index"))), 99);
   assert.deepEqual([percentOf(0, 1), percentOf(1, 1), percentOf(1, 2), percentOf(2, 2.5)], [100, 0, 100, 50]);
+});
+
+test("the sentence and the number under the bar are the same number; at the end all three say 100 for a moment, only after a good end", () => {
+  const p = (step, part, done = null, total = null, o = {}) => ({ step, part, done, total, unit: null, bytes: 0, movedAt: NOW, ...o });
+  // every point of the last step: the percent in the sentence is the percent under the bar (one source, one rounding)
+  let bad = 0;
+  for (let d = 0; d <= 1000; d++) {
+    const x = p("import", "bytes", d, 1000), held = advance(null, x);
+    const pcts = stepPercents(2, held.at, false);
+    for (const [tt, re] of [[t, / (\d+)%$/], [te, /, (\d+)%$/]]) {
+      const m = re.exec(stepText(tt, held.p, pcts[2]));
+      if (!m || Number(m[1]) !== pcts[2]) bad++;
+    }
+    // asked without the number, it works it out the same way
+    if (stepText(t, x) !== stepText(t, x, percentOf(2, position(x)))) bad++;
+  }
+  assert.equal(bad, 0, "no sampled point shows two different numbers");
+  assert.deepEqual(stepPercents(2, 2.94, false), [100, 100, 94]);
+  // the end: 100, 100, 100 (not 94 or 95 jumping to the done line)
+  assert.deepEqual(stepPercents(2, 2.94, true), [100, 100, 100]);
+  const ok = { choice: "on", skipped_today: false, problem: null, pending: false };
+  assert.equal(endedWhole(ok), true);
+  assert.equal(endedWhole({ ...ok, skipped_today: true }), false, "stopped by the user: no 100 frame");
+  assert.equal(endedWhole({ ...ok, problem: "failed" }), false, "failed");
+  assert.equal(endedWhole({ ...ok, problem: "partial" }), false, "only part came in");
+  assert.equal(endedWhole({ ...ok, pending: true }), false, "downloaded but not in the library");
+  assert.equal(endedWhole({ ...ok, choice: "off" }), false);
 });
 
 // ---------------------------------------------------------------- LinkedIn, honest agent, own page
