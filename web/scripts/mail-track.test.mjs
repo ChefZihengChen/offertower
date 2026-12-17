@@ -153,14 +153,36 @@ test("QA: an undone letter does not come back with its own date; a reply after t
   assert.equal(r.auto, 1);
   await K.undoUpdate(U, (await K.history(U, c.a)).at(-1).id);
   assert.equal(await stageOf(c.a), "applied");
-  for (const v of [{}, { email_subject: "RE: Interview request - Data Analyst" }, { email_date: day(-2) }, { due_on: null }]) {
+  // the user's undo comes first: whatever date the AI reads in the same letter this time (none, one day more, a different one)
+  for (const v of [{}, { email_subject: "RE: Interview request - Data Analyst" }, { email_date: day(-2) }, { due_on: null }, { due_on: day(3) }, { due_on: day(5), email_date: day(-2) },
+    { email_subject: "Re: Interview request - Data Analyst", email_date: day(-2), due_on: day(4) }]) {
     r = await K.submit(U, [mail(c.a, { ...letter, ...v })], clock, { runId: "r2" });
     assert.equal(r.skipped[0]?.reason, "duplicate", JSON.stringify(v));
-    assert.equal(await stageOf(c.a), "applied");
+    assert.equal(await stageOf(c.a), "applied", JSON.stringify(v));
   }
-  r = await K.submit(U, [mail(c.a, { ...letter, email_subject: "Re: Interview request - Data Analyst", email_date: day(-2), due_on: day(4) })], clock, { runId: "r3" });
-  assert.equal(r.auto, 1, "the reply with a new day is news");
-  assert.equal(await stageOf(c.a), "interview");
+  assert.equal((await db.one("select count(*)::int as n from card_updates where card_id = $1 and source = 'ai_email'", [c.a])).n, 1, "nothing new was written");
+});
+
+test("QA: a letter the user turned down ('no' on a suggestion) is a repeat for good too, even with a new date", async () => {
+  const c = await cards([["a", "Quillstone Software", "Product Analyst"], ["b", "Quillstone Software", "Associate PM"]]);
+  const cand = (o = {}) => ({ candidates: [c.a, c.b], to_stage: "assessment", source: "ai_email", summary: "An online assessment.", email_subject: "Your assessment", email_date: day(-1), sure: true, ...o });
+  await K.submit(U, [cand()], clock, { runId: "r1" });
+  await K.dismissUpdate(U, (await K.proposals(U, "UTC"))[0].id);
+  for (const v of [{}, { due_on: day(3) }, { email_subject: "Re: Your assessment", due_on: day(4), email_date: day(0) }]) {
+    const r = await K.submit(U, [cand(v)], clock, { runId: "r2" });
+    assert.equal(r.skipped[0]?.reason, "duplicate", JSON.stringify(v));
+  }
+});
+
+test("QA: a reply with a new date changes the date only while the job is in that stage now; if the user moved it, nothing is changed", async () => {
+  const c = await cards([["a", "Glimmerwell Data", "Data Analyst"]]);
+  const letter = { email_subject: "Interview request - Data Analyst", email_date: day(-3) };
+  assert.equal((await K.submit(U, [mail(c.a, letter)], clock, { runId: "r1" })).auto, 1);
+  await K.setStage(U, c.a, "offer", { source: "user" });   // the user moved the job on by hand (the letter itself was not taken back)
+  const r = await K.submit(U, [mail(c.a, { ...letter, email_subject: "Re: Interview request - Data Analyst", email_date: day(-2), due_on: day(3) })], clock, { runId: "r2" });
+  assert.equal(r.skipped[0]?.reason, "duplicate");
+  assert.equal(await stageOf(c.a), "offer");
+  assert.equal((await db.one("select due_on::text as d from cards where id = $1", [c.a])).d, null);
 });
 
 test("one letter with different news for two jobs (same subject and day) is two changes, not a repeat", async () => {

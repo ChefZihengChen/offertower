@@ -2,7 +2,7 @@
 // with its read-only lock, what the tool printed, the check of its answer, the reason for a failure.
 // Node's own modules only and no imports from the project: run.mjs and this file are copied to a folder outside the project.
 // Nothing here keeps email text: quotes and the list of emails seen are checked and thrown away.
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 
@@ -18,26 +18,46 @@ const DAY = 86400000;
 
 // ---------------------------------------------------------------------------------------------------- who holds run.lock
 
-const psOut = (args) => execFileSync("/bin/ps", args, { encoding: "utf8", timeout: 4000, stdio: ["ignore", "pipe", "ignore"], env: { LC_ALL: "C", PATH: "/bin:/usr/bin" } }).trim();
-/** When a process started and its command line, as `ps` says. null when there is no such process. A pid is only a number: after a
- *  kill -9 the number can belong to another program, so the start time is kept next to it. */
-export function procInfo(pid) {
-  if (!Number.isSafeInteger(pid) || pid <= 1) return null;
-  try {
-    const start = psOut(["-o", "lstart=", "-p", String(pid)]);
-    if (!start) return null;
-    return { start, command: psOut(["-ww", "-o", "command=", "-p", String(pid)]) };
-  } catch { return null; }
+const PS_ARGS = (pid) => ["-ww", "-o", "lstart=,command=", "-p", String(pid)];
+const PS_OPTS = { encoding: "utf8", timeout: 4000, env: { LC_ALL: "C", PATH: "/bin:/usr/bin" } };
+/** `ps -o lstart=,command=` gives one line: the start time is always 24 characters ("Thu Dec 17 04:35:50 2026"), the command line follows. */
+function parsePs(out) {
+  const line = String(out).replace(/\n+$/, "");
+  if (line.trim().length < 25) return null;
+  const start = line.slice(0, 24).trim();
+  return start ? { start, command: line.slice(24).trim() } : null;
 }
-/** Is the process of this lock still the run that made it? Same pid, the same start time, and a command line with this folder's run.mjs.
- *  When it cannot be shown: no (the lock is stale and no signal is ever sent to that pid). `dir` and its real path are both accepted. */
-export function lockIsLive(lock, dir) {
-  if (!lock || typeof lock.pid !== "number" || typeof lock.start !== "string" || !lock.start) return false;
-  const p = procInfo(lock.pid);
+const goodPid = (pid) => Number.isSafeInteger(pid) && pid > 1;
+/** When a process started and its command line, as `ps` says (one call). null when there is no such process. A pid is only a number: after
+ *  a kill -9 the number can belong to another program, so the start time is kept next to it. */
+export function procInfo(pid) {
+  if (!goodPid(pid)) return null;
+  try { return parsePs(execFileSync("/bin/ps", PS_ARGS(pid), { ...PS_OPTS, stdio: ["ignore", "pipe", "ignore"] })); } catch { return null; }
+}
+/** The same without blocking the web server. */
+export function procInfoAsync(pid) {
+  return new Promise((resolve) => {
+    if (!goodPid(pid)) return resolve(null);
+    try { execFile("/bin/ps", PS_ARGS(pid), PS_OPTS, (err, out) => resolve(err ? null : parsePs(out))); } catch { resolve(null); }
+  });
+}
+function sameRun(lock, dir, p) {
   if (!p || p.start !== lock.start) return false;
   let real = dir;
   try { real = fs.realpathSync(dir); } catch { /* the folder is gone */ }
-  return p.command.includes("run.mjs") && (p.command.includes(dir) || p.command.includes(real));
+  // the command line has this folder's run.mjs, by the path it was started with (a link, the real path, or what the lock recorded as argv[1])
+  const names = [dir, real, typeof lock.argv === "string" && lock.argv ? lock.argv : ""].filter(Boolean);
+  return p.command.includes("run.mjs") && names.some((n) => p.command.includes(n));
+}
+/** Is the process of this lock still the run that made it? Same pid, the same start time, and a command line with this folder's run.mjs.
+ *  When it cannot be shown: no (the lock is stale and no signal is ever sent to that pid). */
+export function lockIsLive(lock, dir) {
+  if (!lock || typeof lock.pid !== "number" || typeof lock.start !== "string" || !lock.start) return false;
+  return sameRun(lock, dir, procInfo(lock.pid));
+}
+export async function lockIsLiveAsync(lock, dir) {
+  if (!lock || typeof lock.pid !== "number" || typeof lock.start !== "string" || !lock.start) return false;
+  return sameRun(lock, dir, await procInfoAsync(lock.pid));
 }
 /** The AI tool's pid in the lock is the same process as when it was started (same start time). */
 export function childIsLive(lock) {
@@ -313,14 +333,16 @@ const dayNo = (ymd) => Math.round(Date.parse(`${ymd}T00:00:00Z`) / DAY);
 export const reportKey = (u) => crypto.createHash("sha256").update(JSON.stringify([u.card ?? u.candidates, u.to_stage, normSubject(u.email_subject)])).digest("hex");
 /** The updates not reported before, and the list of reported keys to keep (35 days, 500 at most). Same key and days at most one apart = the
  *  same email (a time zone can move the day by one). */
-export function filterReported(updates, reported, now) {
+export function filterReported(updates, reported, now, { openedAt = 0, jobs = [] } = {}) {
   const old = Array.isArray(reported) ? reported.filter((r) => r && typeof r.k === "string" && typeof r.at === "number" && now - r.at < REPORTED_DAYS * DAY) : [];
   const fresh = [];
+  const stageOf = new Map(jobs.map((j) => [j.card, j.stage]));
   for (const u of updates) {
     const k = reportKey(u);
     const n = dayNo(u.email_date);
-    // a reply of the next day that brings a date the record does not have (a time agreed, a deadline moved) is news, not a repeat
-    const newDate = (r) => !!u.due_on && u.due_on !== (r.due ?? null);
+    // a reply of the next day that brings a date the record does not have (a time agreed, a deadline moved) is news, not a repeat, unless the
+    // page was opened after the last report (so it was taken in) and the job is not in that stage now (the user took it back): then it is a repeat
+    const newDate = (r) => !!u.due_on && u.due_on !== (r.due ?? null) && !(u.card !== undefined && openedAt > r.at && stageOf.has(u.card) && stageOf.get(u.card) !== u.to_stage);
     if (old.some((r) => r.k === k && typeof r.d === "string" && Math.abs(dayNo(r.d) - n) <= 1 && !newDate(r))) continue;
     fresh.push(u);
     old.push({ k, d: u.email_date, due: u.due_on ?? null, at: now });
@@ -399,14 +421,18 @@ function hasNumber(words, id) {
 /** How the words of the email fit one job's title: "same" (the whole title and nothing else but filler, the company and numbers),
  *  "exact" the same words as the title; "same" the title plus other words that are no level or kind; "extra" (the title plus a level
  *  or kind the job does not have: another job); "no". */
-function titleFit(words, job, siblings) {
+/** The words of job_words that are left once application numbers, the company's name and filler words are taken away. */
+function leftWords(words, job, siblings) {
   let t = String(words ?? "");
   for (const j of siblings) { const id = String(j.application_id ?? "").trim(); if (id) t = t.split(id).join(" "); }
   t = t.replace(/\b(?:JR|REQ|R)[-_ ]?\d{3,10}\b/gi, " ");
   const co = normCompany(job.company);
   let c = ` ${core(t).join(" ")} `;
   for (const form of new Set([co, norm(job.company)])) if (form) c = c.split(` ${core(form).join(" ")} `).join(" ").replace(/^ *$/, " ");
-  const w = c.trim().split(" ").filter(Boolean);
+  return c.trim().split(" ").filter(Boolean);
+}
+function titleFit(words, job, siblings) {
+  const w = leftWords(words, job, siblings);
   const title = core(job.title);
   if (!title.length || !w.length) return "no";
   if (w.join(" ") === title.join(" ")) return "exact";
@@ -426,7 +452,11 @@ function titleFit(words, job, siblings) {
 function pickJob(siblings, jobWords) {
   if (siblings.length === 1) {
     const fit = titleFit(jobWords, siblings[0], siblings);
-    return { card: siblings[0].card, unsure: fit === "extra" };
+    // the words name another level of the job, or a job with nothing in common with it (the only one at the company is still changed, not sure)
+    const left = leftWords(jobWords, siblings[0], siblings);
+    const title = core(siblings[0].title);
+    const foreign = left.length > 0 && !left.some((x) => title.includes(x));
+    return { card: siblings[0].card, unsure: fit === "extra" || foreign };
   }
   const byId = siblings.filter((j) => hasNumber(jobWords, j.application_id));
   if (byId.length === 1) return { card: byId[0].card, unsure: false };
@@ -489,6 +519,9 @@ export function validateAnswer(obj, { jobs, today }) {
       continue;
     }
     const p = per.get(card);
+    // an earlier rejection followed by other news (a reminder, a new invitation): the newer one wins, but this is odd enough to be 'not sure'
+    if (p && p.e.what === "rejected" && e.what !== "rejected" && e.date > p.e.date) e.sure = false;
+    if (p && e.what === "rejected" && p.e.what !== "rejected" && p.e.date > e.date) p.e.sure = false;   // the same, the other way round in the list
     if (!p || e.date > p.e.date || (e.date === p.e.date && RANK[e.what] >= RANK[p.e.what])) per.set(card, { card, e, due: e.due ?? (p && p.e.what === e.what ? p.due : null) });
     else if (p.e.what === e.what && !p.due) p.due = e.due;
   }

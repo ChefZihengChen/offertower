@@ -168,13 +168,14 @@ export function mailWith(deps: MailDeps) {
   const configOf = () => readJson<Config>(P.file("config.json"));
   // the folders are chosen at run time (and swapped in tests): not part of the build's file tracing
   const isEnabled = () => fs.existsSync(/* turbopackIgnore: true */ P.plist) && !!configOf();
-  const lockInfo = () => {
-    const l = readJson<{ pid: number; start?: string; at: number; trigger?: string; child?: number; childStart?: string }>(P.file("run.lock"));
+  // Not async-blocking: the page polls this. No lock file = no `ps`; with one, a single `ps` (start time and command line together), asynchronously.
+  const lockInfo = async () => {
+    const l = readJson<R.RunLock>(P.file("run.lock"));
     // same rule as run.mjs: the process must be the run that made the lock (start time and this folder's run.mjs), not just a pid that is in use;
     // a live run is never taken over (a day at most)
-    return l && typeof l.pid === "number" && now() - (l.at ?? 0) < 24 * 60 * 60 * 1000 && R.lockIsLive(l, P.dir) ? l : null;
+    return l && typeof l.pid === "number" && now() - (l.at ?? 0) < 24 * 60 * 60 * 1000 && (await R.lockIsLiveAsync(l, P.dir)) ? l : null;
   };
-  const isRunning = () => !!mem.busy || !!lockInfo();
+  const isRunning = async () => !!mem.busy || !!(await lockInfo());
 
   async function langOf(userId: string): Promise<"zh" | "en"> {
     try {
@@ -220,7 +221,7 @@ export function mailWith(deps: MailDeps) {
   }
   /** waitBusy: false from inside the background work itself (it would wait for itself) */
   async function stopRunning(waitBusy: boolean) {
-    const l = lockInfo();
+    const l = await lockInfo();
     if (l) {
       // lockInfo proved the pid is the run (start time, command line). A signal goes to nothing else, ever.
       try { process.kill(l.pid, "SIGTERM"); } catch { /* gone */ }   // the runner ends the tool's group and writes "stopped"
@@ -331,11 +332,11 @@ export function mailWith(deps: MailDeps) {
         "select 1 as k from events where user_id = $1 and kind = 'mail_fail_dialog' and (data->>'day' = $2 or data->>'run' = $3) limit 1", [userId, today, lastRun.runId]));
     }
     const prefs = await readPrefs(userId);
-    const lock = lockInfo();
+    const lock = await lockInfo();
     const rec = prefs && tools.find((t) => t.id === prefs.tool)?.found ? prefs.tool : recommend(tools);
     return {
       supported: mac(), tools, recommended: rec, enabled, enabling: !!mem.enabling, enableFailed: mem.fail,
-      tool: cfg?.tool ?? mem.enabling?.tool ?? null, time: cfg?.time ?? prefs?.time ?? DEFAULT_TIME, running: isRunning(), lastRun, showFailDialog,
+      tool: cfg?.tool ?? mem.enabling?.tool ?? null, time: cfg?.time ?? prefs?.time ?? DEFAULT_TIME, running: !!mem.busy || !!lock, lastRun, showFailDialog,
       thisRun: lock ? { startedAt: lock.at, trigger: lock.trigger ?? "schedule" } : mem.thisRun, prefs,
       caughtUp: !!lastRun && lastRun.trigger === "catchup" && lastRun.ok,
     };
@@ -428,7 +429,7 @@ export function mailWith(deps: MailDeps) {
     try { guard(); } catch { return { ok: false, code: "test_guard" }; }
     const cfg = configOf();
     if (!cfg || !isEnabled()) return enable(o);
-    if (isRunning()) return { ok: true, started: false };
+    if (await isRunning()) return { ok: true, started: false };
     const userId = await deps.userId();
     const t = detectTools(env, platform).find((x) => x.id === cfg.tool);
     if (!t?.found || !t.path) return { ok: false, code: "no_tool" };
@@ -457,7 +458,7 @@ export function mailWith(deps: MailDeps) {
       try {
         guard();
         const userId = await deps.userId();
-        if (!mem.enabling && !isEnabled() && fs.existsSync(P.dir) && !isRunning()) await wipe();   // a first run that never finished
+        if (!mem.enabling && !isEnabled() && fs.existsSync(P.dir) && !(await isRunning())) await wipe();   // a first run that never finished
         const cfg = configOf();
         if (cfg && isEnabled() && !mem.enabling) {
           await importInbox(userId);
@@ -466,7 +467,7 @@ export function mailWith(deps: MailDeps) {
           const sched = scheduledToday(cfg.time);
           // not run today yet; or the runs were paused (no page opened for 30 days) and the user is here again
           const missed = !status || status.startedAt < sched || (!!status.paused && !!o.touch);
-          if (missed && now() >= sched + CATCH_UP_AFTER_MS && !isRunning()) {
+          if (missed && now() >= sched + CATCH_UP_AFTER_MS && !(await isRunning())) {
             const t = detectTools(env, platform).find((x) => x.id === cfg.tool);
             if (t?.found && t.path) {
               writeConfig({ ...cfg, bin: t.path });
@@ -496,8 +497,8 @@ export function mailWith(deps: MailDeps) {
     if (!mac()) return { ok: true, stopped: false };
     try { guard(); } catch { return { ok: true, stopped: false }; }
     // the runner may just have been started and not yet written its lock
-    for (let i = 0; i < 20 && mem.busy && !lockInfo(); i++) await new Promise((r) => setTimeout(r, 100));
-    const was = isRunning();
+    for (let i = 0; i < 20 && mem.busy && !(await lockInfo()); i++) await new Promise((r) => setTimeout(r, 100));
+    const was = await isRunning();
     if (!was) return { ok: true, stopped: false };
     mem.stopped = true;
     await stopRunning(true);

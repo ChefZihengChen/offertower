@@ -568,13 +568,18 @@ export function trackWith({ q, one }: Db) {
       // punctuation, dashes, spaces and "Re:"; the day may differ by one (a time zone, or the answer of an earlier day).
       // A reply that brings a date the record does not have (a time agreed, a deadline moved) is news, not the same email again; the
       // same email with the same date, even undone, is never taken again.
-      const mails = await q<{ email_subject: string | null; due_on: string | null }>(
-        `select email_subject, due_on::text from card_updates where user_id = $1 and source = 'ai_email' and to_stage = $2
+      const mails = await q<{ email_subject: string | null; due_on: string | null; revoked: boolean }>(
+        `select email_subject, due_on::text, (undone_at is not null or status = 'dismissed') as revoked from card_updates where user_id = $1 and source = 'ai_email' and to_stage = $2
             and email_date between $3::date - 1 and $3::date + 1
             and (($4::bigint is not null and card_id = $4::bigint) or (cardinality($5::bigint[]) > 0 and (candidates = $5::bigint[] or card_id = any($5::bigint[]))))`,
         [userId, v.to, v.date, v.card, cands]);
       const key = normSubject(v.subject);
-      const seen = mails.some((m) => normSubject(m.email_subject) === key && (!v.due || m.due_on === v.due));
+      const alike = mails.filter((m) => normSubject(m.email_subject) === key);
+      // The user's undo (or "no") comes first: once this letter was taken back or turned down, it is a repeat for good, whatever date the
+      // AI reads in it this time. A letter not taken back, with a date the record lacks, updates the date, but only while the job is
+      // in that stage now; if it is not, the stage is not touched and it counts as a repeat.
+      let seen = alike.some((m) => m.revoked) || (alike.length > 0 && (!v.due || alike.some((m) => m.due_on === v.due)));
+      if (!seen && alike.length > 0 && v.card !== null && (await mine(userId, v.card))?.stage !== v.to) seen = true;
       const same = seen || await one(
         `select 1 as k from card_updates where user_id = $1 and status = 'proposed' and to_stage = $2 and card_id is not distinct from $3::bigint and candidates = $4::bigint[]
             and ($5::date is null or due_on is not distinct from $5::date) limit 1`,

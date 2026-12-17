@@ -508,19 +508,33 @@ test("QA: the page uses the runner's lock rule: a live run counts as running how
   try {
     const lock = (o, h = holder) => fs.writeFileSync(w.P.file("run.lock"), JSON.stringify(h.lock(o)));
     lock({});
-    assert.equal(w.mail.isRunning(), true);
+    assert.equal(await w.mail.isRunning(), true);
     lock({ at: Date.now() - 2 * 3600 * 1000 });
-    assert.equal(w.mail.isRunning(), true, "two hours old, the process is alive: still running (it used to be 25 minutes)");
+    assert.equal(await w.mail.isRunning(), true, "two hours old, the process is alive: still running (it used to be 25 minutes)");
     lock({ at: Date.now() - 25 * 3600 * 1000 });
-    assert.equal(w.mail.isRunning(), false, "more than a day: not believed");
+    assert.equal(await w.mail.isRunning(), false, "more than a day: not believed");
     lock({ pid: 2 ** 22 + 4321 });
-    assert.equal(w.mail.isRunning(), false, "a dead process");
+    assert.equal(await w.mail.isRunning(), false, "a dead process");
     lock({}, stranger);
-    assert.equal(w.mail.isRunning(), false, "QA: the pid is in use by another program: not a run");
+    assert.equal(await w.mail.isRunning(), false, "QA: the pid is in use by another program: not a run");
     lock({ start: "Mon Jan  1 00:00:00 2001" });
-    assert.equal(w.mail.isRunning(), false, "the start time differs: the pid was given to a later process");
+    assert.equal(await w.mail.isRunning(), false, "the start time differs: the pid was given to a later process");
     lock({ start: undefined });
-    assert.equal(w.mail.isRunning(), false, "no start time: cannot be shown");
+    assert.equal(await w.mail.isRunning(), false, "no start time: cannot be shown");
+    // started by a path that is a link to the folder: the lock recorded argv[1] as it was, and that is accepted too
+    const link = path.join(w.root, "mail-link");
+    fs.symlinkSync(w.P.dir, link);
+    const viaLink = fakeHolder(w.P.dir, { runMjs: false, command: path.join(link, "run.mjs") });
+    try {
+      fs.writeFileSync(w.P.file("run.lock"), JSON.stringify(viaLink.lock({ argv: path.join(link, "run.mjs") })));
+      assert.equal(await w.mail.isRunning(), true, "run by a link path: still found");
+      fs.writeFileSync(w.P.file("run.lock"), JSON.stringify(viaLink.lock()));
+      // the real path of a folder reached through a link is also in the command line of a run started that way
+      assert.equal(await w.mail.isRunning(), false, "without argv and with a command line that names neither path: not a run");
+    } finally { viaLink.kill(); }
+    // no lock file: no `ps` at all (the page polls this)
+    fs.rmSync(w.P.file("run.lock"));
+    assert.equal(await w.mail.isRunning(), false);
   } finally { holder.kill(); stranger.kill(); }
 });
 

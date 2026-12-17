@@ -37,7 +37,7 @@ function takeLock(maxAgeMs, trigger) {
   for (let i = 0; i < 2; i++) {
     try {
       const fd = fs.openSync(file, "wx", 0o600);
-      fs.writeSync(fd, JSON.stringify({ pid: process.pid, start: C.procInfo(process.pid)?.start ?? "", token: TOKEN, at: Date.now(), trigger }));
+      fs.writeSync(fd, JSON.stringify({ pid: process.pid, start: C.procInfo(process.pid)?.start ?? "", argv: String(process.argv[1] ?? ""), token: TOKEN, at: Date.now(), trigger }));
       fs.closeSync(fd);
       return true;
     } catch (e) {
@@ -310,7 +310,7 @@ async function main() {
     const answer = best.answer;
     // what an earlier run reported is not written or announced again
     if (stopIfRequested()) return;   // before the inbox file is written
-    const f = C.filterReported(answer.updates, prev.reported, Date.now());
+    const f = C.filterReported(answer.updates, prev.reported, Date.now(), { openedAt: typeof jobsFile.openedAt === "number" ? jobsFile.openedAt : 0, jobs });
     if (f.fresh.length) {
       fs.mkdirSync(at("inbox"), { recursive: true, mode: 0o700 });
       run.inboxFile = path.join(DIR, "inbox", `${runId}.json`);

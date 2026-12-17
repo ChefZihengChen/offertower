@@ -460,6 +460,55 @@ test("a reply of the next day that brings or changes a date is news, not a repea
   assert.equal(C.filterReported([first], old, now).fresh.length, 0);
 });
 
+test("QA: a new date is not 'news' when the page took the earlier report in and the user has the job in another stage now", () => {
+  const now = Date.parse("2026-12-16T12:00:00Z");
+  const first = upd(1, { email_subject: "Interview request - Data Analyst", email_date: "2026-12-14", due_on: null });
+  const reply = upd(1, { email_subject: "Re: Interview request - Data Analyst", email_date: "2026-12-15", due_on: "2026-12-18" });
+  const a = C.filterReported([first], [], now - 3600 * 1000);
+  const job = (stage) => [{ card: 1, company: "Acme", title: "Data Analyst", application_id: "", applied_on: "2026-12-01", stage }];
+  const opened = now - 1800 * 1000;   // after the report: the result was imported
+  assert.equal(C.filterReported([reply], a.reported, now, { openedAt: opened, jobs: job("applied") }).fresh.length, 0, "the user took it back: a repeat, no notice");
+  assert.equal(C.filterReported([reply], a.reported, now, { openedAt: opened, jobs: job("offer") }).fresh.length, 0, "the user moved it on: a repeat");
+  assert.equal(C.filterReported([reply], a.reported, now, { openedAt: opened, jobs: job("interview") }).fresh.length, 1, "still in that stage: the date is news");
+  assert.equal(C.filterReported([reply], a.reported, now, { openedAt: now - 7200 * 1000, jobs: job("applied") }).fresh.length, 1, "page not opened since the report: let it through (track.submit decides)");
+  assert.equal(C.filterReported([reply], a.reported, now).fresh.length, 1, "no page information: as before");
+});
+
+test("one job at the company and job_words that name something else: changed, not sure; an earlier rejection followed by other news: the newer wins, not sure (QA)", () => {
+  const today = dash(0);
+  const solo = [{ card: 1, company: "Solo Works", title: "Data Analyst", application_id: "", applied_on: dash(-5), stage: "applied" }];
+  const one = (words) => C.validateAnswer({ emails: [em(1, { job_words: words })] }, { jobs: solo, today }).updates[0];
+  for (const words of ["Marketing Manager", "Marketing Manager role at Solo Works Inc.", "Product Designer (R-10442)", "数据分析师"]) assert.deepEqual([one(words).card, one(words).sure], [1, false], words);
+  for (const words of ["", "Data Analyst", "the Data Analyst role", "Analyst", "Solo Works", "R-10442", "Data"]) assert.deepEqual([one(words).card, one(words).sure], [1, true], `[${words}]`);
+  // rejection first, other news later: the newer is the answer, never sure (the order in the list does not matter)
+  const jobs = [{ card: 1, company: "Acme", title: "Data Analyst", application_id: "", applied_on: dash(-9), stage: "applied" }];
+  const rej = em(1, { what: "rejected", email_date: dash(-4), email_subject: "Update" });
+  const inv = em(1, { what: "interview", email_date: dash(-1), email_subject: "A new chance", sure: true });
+  for (const emails of [[rej, inv], [inv, rej]]) {
+    const u = C.validateAnswer({ emails }, { jobs, today }).updates;
+    assert.deepEqual([u.length, u[0].to_stage, u[0].sure], [1, "interview", false]);
+  }
+  // not the case: a later rejection (it wins and keeps 'sure'); same day (the later step wins)
+  assert.equal(C.validateAnswer({ emails: [em(1, { what: "interview", email_date: dash(-4) }), em(1, { what: "rejected", email_date: dash(-1), email_subject: "No" })] }, { jobs, today }).updates[0].sure, true);
+  assert.equal(C.validateAnswer({ emails: [em(1, { what: "interview", email_subject: "a" }), em(1, { what: "rejected", email_subject: "b" })] }, { jobs, today }).updates[0].sure, true);
+});
+
+test("QA: a lock written by a run started through a link path is recognized from the argv[1] it recorded", async () => {
+  const cli = fakeCli("claude", "claude");
+  const s = setup({ cli });
+  const link = path.join(fs.mkdtempSync(path.join(path.dirname(fs.realpathSync(s.dir)), "oj-mail-link-")), "mail");
+  fs.symlinkSync(fs.realpathSync(s.dir), link);
+  const holder = fakeHolder(s.dir, { command: path.join(link, "run.mjs") });
+  try {
+    fs.writeFileSync(path.join(s.dir, "run.lock"), JSON.stringify(holder.lock({ argv: path.join(link, "run.mjs") })));
+    s.run();
+    assert.equal(cli.ran(), false, "the run by the link path is alive: left alone");
+    fs.writeFileSync(path.join(s.dir, "run.lock"), JSON.stringify(holder.lock()));
+    s.run();
+    assert.equal(cli.ran(), true, "no argv and a command line with neither path: not a run");
+  } finally { holder.kill(); }
+});
+
 test("failures are told apart; when unsure it is 'other'", () => {
   const f = (texts, o = {}) => C.classifyFailure({ texts, ...o });
   assert.equal(f(["Not logged in · Please run /login"]), "signed_out");

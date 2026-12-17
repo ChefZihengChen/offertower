@@ -175,9 +175,9 @@ ${hang ? "setTimeout(() => {}, 20000);" : ""}
 
 /** A process that looks like a run of this folder (its command line has the folder's run.mjs) to put in a run.lock by hand.
  *  Returns { pid, lock(extra), kill() }; lock() is the lock content a real run would have written. */
-export function fakeHolder(dir, { runMjs = true } = {}) {
+export function fakeHolder(dir, { runMjs = true, command = "" } = {}) {
   const real = fs.realpathSync(dir);
-  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", ...(runMjs ? [path.join(real, "run.mjs")] : ["other.mjs"])], { stdio: "ignore" });
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", ...(command ? [command] : runMjs ? [path.join(real, "run.mjs")] : ["other.mjs"])], { stdio: "ignore" });
   const start = procInfo(child.pid)?.start ?? "";
   return { pid: child.pid, start, lock: (o = {}) => ({ pid: child.pid, start, token: "other-run", at: Date.now(), trigger: "schedule", ...o }), kill: () => { try { child.kill("SIGKILL"); } catch { /* gone */ } } };
 }
