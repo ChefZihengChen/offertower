@@ -579,27 +579,40 @@ export function trackWith({ q, one }: Db) {
         continue;
       }
       const cands = [...v.cands].sort((a, b) => a - b);
-      // the same email (job, stage, subject, day) in any state, even undone or dismissed: never again. The subject is compared without case,
-      // punctuation, dashes, spaces and "Re:"; the day may differ by one (a time zone, or the answer of an earlier day).
-      // A reply that brings a date the record does not have (a time agreed, a deadline moved) is news, not the same email again; the
-      // same email with the same date, even undone, is never taken again.
-      const mails = await q<{ email_subject: string | null; due_on: string | null; revoked: boolean }>(
-        `select email_subject, due_on::text, (undone_at is not null or status = 'dismissed') as revoked from card_updates where user_id = $1 and source = 'ai_email' and to_stage = $2
-            and email_date between $3::date - 1 and $3::date + 1
-            and (($4::bigint is not null and card_id = $4::bigint) or (cardinality($5::bigint[]) > 0 and (candidates = $5::bigint[] or card_id = any($5::bigint[]))))`,
-        [userId, v.to, v.date, v.card, cands]);
+      // First: is this the same letter as one on record? Same = the subject is the same (no case, punctuation, dashes, spaces, "Re:"),
+      // the day is at most one apart (a time zone, or the answer of an earlier day), the same stage, and the jobs overlap (the record's job
+      // and candidates together share one with this letter's job and candidates; the AI may name them differently on the next read).
+      // Then, in this order: (1) a question still waiting: a repeat, no new question, nothing changed (a new date goes onto that question);
+      // (2) taken back or turned down by the user: a repeat for good; (3) a change that took effect: the record's job decides, not what the
+      // AI says now; a new date on a job still in that stage sets the date only, otherwise a repeat; (4) none: a new letter.
+      const mine_ = [...(v.card !== null ? [v.card] : []), ...cands];
+      const mails = await q<{ id: number; to_stage: Stage; email_date: string | null; email_subject: string | null; due_on: string | null; status: UpdateStatus; undone: boolean; card_id: number | null }>(
+        `select id::int, to_stage, email_date::text, email_subject, due_on::text, status, (undone_at is not null) as undone, card_id::int
+           from card_updates where user_id = $1 and source = 'ai_email' and email_date between $2::date - 1 and $2::date + 1
+            and (card_id = any($3::bigint[]) or candidates && $3::bigint[])`,
+        [userId, v.date, mine_]);
       const key = normSubject(v.subject);
       const alike = mails.filter((m) => normSubject(m.email_subject) === key);
-      // The user's undo (or "no") comes first: once this letter was taken back or turned down, it is a repeat for good, whatever date the
-      // AI reads in it this time. A letter not taken back, with a date the record lacks, updates the date, but only while the job is
-      // in that stage now; if it is not, the stage is not touched and it counts as a repeat.
-      let seen = alike.some((m) => m.revoked) || (alike.length > 0 && (!v.due || alike.some((m) => m.due_on === v.due)));
-      if (!seen && alike.length > 0 && v.card !== null && (await mine(userId, v.card))?.stage !== v.to) seen = true;
-      const same = seen || await one(
-        `select 1 as k from card_updates where user_id = $1 and status = 'proposed' and to_stage = $2 and card_id is not distinct from $3::bigint and candidates = $4::bigint[]
-            and ($5::date is null or due_on is not distinct from $5::date) limit 1`,
-        [userId, v.to, v.card, cands, v.due]);
-      if (same) { skipped.push({ index: i, reason: "duplicate" }); continue; }
+      const sameStage = alike.filter((m) => m.to_stage === v.to);
+      const revoked = (m: { status: UpdateStatus; undone: boolean }) => m.undone || m.status === "dismissed";
+      const pending = sameStage.filter((m) => m.status === "proposed" && !m.undone);
+      if (pending.length) {
+        if (v.due) await q("update card_updates set due_on = $2::date where id = $1 and due_on is distinct from $2::date", [pending[pending.length - 1].id, v.due]);
+        skipped.push({ index: i, reason: "duplicate" }); continue;
+      }
+      // a letter turned down or taken back, on the very same day, is the same letter whatever stage the AI reads in it this time
+      if (sameStage.some(revoked) || alike.some((m) => revoked(m) && m.email_date === v.date)) { skipped.push({ index: i, reason: "duplicate" }); continue; }
+      const live = sameStage.filter((m) => m.status === "confirmed" && !m.undone && m.card_id !== null);
+      if (live.length) {
+        const rec = live.find((m) => m.card_id === v.card) ?? live[live.length - 1];
+        const cur = await mine(userId, rec.card_id!);
+        // only a date the record does not have, on a job that is still in that stage, is news; the date is set on the record's job
+        if (v.due && !live.some((m) => m.due_on === v.due) && cur?.stage === v.to) {
+          const r = await applyEmail(userId, rec.card_id!, v, tz, runId);
+          if (r === "auto") { auto++; autoCards.push(rec.card_id!); continue; }
+        }
+        skipped.push({ index: i, reason: "duplicate" }); continue;
+      }
       if (v.card !== null) {
         const r = await applyEmail(userId, v.card, v, tz, runId);
         if (r === "auto") { auto++; autoCards.push(v.card); continue; }

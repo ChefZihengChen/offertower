@@ -146,7 +146,7 @@ test("what was reported before is not reported again (35 days, 500 keys); a day 
   const many = Array.from({ length: 600 }, (_, i) => upd(1, { email_subject: `S${i}` }));
   assert.equal(C.filterReported(many, [], now).reported.length, 500);
   assert.notEqual(C.reportKey(upd(1)), C.reportKey(upd(1, { to_stage: "offer" })));
-  assert.notEqual(C.reportKey(upd(1)), C.reportKey(upd(2)));
+  assert.equal(C.reportKey(upd(1)), C.reportKey(upd(2)), "the jobs are kept next to the key, not in it");
   // the day is not part of the key: the same letter one day apart (a time zone) is the same letter; two days apart is another
   assert.equal(C.reportKey(upd(1)), C.reportKey(upd(1, { email_date: dash(-2) })));
   assert.equal(first.reported[0].d, a.email_date, "the day is kept next to the hash");
@@ -455,9 +455,40 @@ test("a reply of the next day that brings or changes a date is news, not a repea
   assert.equal(C.filterReported([t2], s.reported, now).fresh.length, 1);
   assert.equal(C.filterReported([t1], s.reported, now).fresh.length, 0);
   // records written before this change have no date of their own: a reply with a date is news, one without is a repeat
-  const old = [{ k: C.reportKey(first), d: "2026-12-14", at: now }];
+  const old = [{ k: C.reportKey(first), d: "2026-12-14", c: [1], at: now }];
   assert.equal(C.filterReported([reply], old, now).fresh.length, 1);
   assert.equal(C.filterReported([first], old, now).fresh.length, 0);
+  // a record without job numbers (written before) is not recognised: let it through, track.submit decides
+  assert.equal(C.filterReported([first], [{ k: C.reportKey(first), d: "2026-12-14", at: now }], now).fresh.length, 1);
+});
+
+test("round 7: the same letter is recognised across a candidate list and a single job; other jobs of one letter stay apart", () => {
+  const now = Date.parse("2026-12-16T12:00:00Z");
+  const cand = (ids, o = {}) => upd(0, { card: undefined, candidates: ids, email_subject: "Interview - Data roles", ...o });
+  const one = (id, o = {}) => upd(id, { email_subject: "Re: Interview - Data roles", ...o });
+  const first = C.filterReported([cand([1, 2])], [], now);
+  assert.deepEqual(first.reported.map((r) => r.c), [[1, 2]], "job numbers are kept, never the subject");
+  assert.ok(!JSON.stringify(first.reported).includes("Interview"));
+  assert.equal(C.filterReported([one(1)], first.reported, now).fresh.length, 0, "next day: now one job of the candidates: the same letter");
+  assert.equal(C.filterReported([cand([2, 3])], first.reported, now).fresh.length, 0, "other candidates that share one job");
+  assert.equal(C.filterReported([one(3)], first.reported, now).fresh.length, 1, "no job in common: another letter");
+  assert.equal(C.filterReported([one(1, { email_date: dash(-4) })], first.reported, now).fresh.length, 1, "days apart: another letter");
+  assert.equal(C.filterReported([one(1, { to_stage: "offer" })], first.reported, now).fresh.length, 1, "another stage");
+  assert.equal(C.filterReported([one(1, { email_subject: "Something else" })], first.reported, now).fresh.length, 1, "another subject: a new letter");
+  // one letter, different news for different jobs; two jobs of one company both turned down by one letter: each stands
+  const both = C.filterReported([upd(1, { to_stage: "interview" }), upd(2, { to_stage: "rejected" }), upd(3, { to_stage: "rejected" })], [], now);
+  assert.equal(both.fresh.length, 3);
+  assert.equal(C.filterReported([upd(3, { to_stage: "rejected" })], both.reported, now).fresh.length, 0);
+  assert.equal(C.filterReported([upd(4, { to_stage: "rejected" })], both.reported, now).fresh.length, 1);
+});
+
+test("round 7: a letter that would move a job backwards counts as 'pick one', as the page shows it (when jobs.json tells the stage)", () => {
+  const jobs = [job(1, "Quillstone", { stage: "rejected" }), job(2, "Harborpoint", { stage: "applied" }), job(3, "Orrin", { stage: "offer" })];
+  assert.equal(C.noticeText([upd(1)], jobs, "zh").body, "1 封邮件要你选一下", "out of rejected");
+  assert.equal(C.noticeText([upd(3, { to_stage: "interview" })], jobs, "en").body, "1 email needs you to pick", "offer back to interview");
+  assert.equal(C.noticeText([upd(2), upd(3, { to_stage: "interview" })], jobs, "en").body, "News from Harborpoint: interview, and 1 email needs you to pick");
+  assert.equal(C.noticeText([upd(1)], [job(1, "Quillstone", { stage: "interview" })], "zh").body, "Quillstone 有新进展：面试", "same stage: news as before");
+  assert.ok(C.noticeText([upd(9)], jobs, "zh").body.includes("有新进展"), "a job not in the file: kept as before (cannot tell)");
 });
 
 test("QA: a new date is not 'news' when the page took the earlier report in and the user has the job in another stage now", () => {

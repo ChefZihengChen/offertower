@@ -329,8 +329,10 @@ export function normSubject(s) {
   return t.replace(/[^\p{L}\p{N}]+/gu, "");
 }
 const dayNo = (ymd) => Math.round(Date.parse(`${ymd}T00:00:00Z`) / DAY);
-/** What was reported already is told apart by a hash of job + stage + normalized subject; the day is kept next to it (no subject is kept). */
-export const reportKey = (u) => crypto.createHash("sha256").update(JSON.stringify([u.card ?? u.candidates, u.to_stage, normSubject(u.email_subject)])).digest("hex");
+/** What was reported already is told apart by a hash of stage + normalized subject; the day and the job numbers (`c`) are kept next to it
+ *  (no subject is kept). The jobs are not in the hash: the same letter may be named by a candidate list one day and by one job the next. */
+export const reportKey = (u) => crypto.createHash("sha256").update(JSON.stringify([u.to_stage, normSubject(u.email_subject)])).digest("hex");
+const jobsOf = (u) => [...(u.card !== undefined && u.card !== null ? [u.card] : []), ...(Array.isArray(u.candidates) ? u.candidates : [])];
 /** The updates not reported before, and the list of reported keys to keep (35 days, 500 at most). Same key and days at most one apart = the
  *  same email (a time zone can move the day by one). */
 export function filterReported(updates, reported, now, { openedAt = 0, jobs = [] } = {}) {
@@ -343,9 +345,12 @@ export function filterReported(updates, reported, now, { openedAt = 0, jobs = []
     // a reply of the next day that brings a date the record does not have (a time agreed, a deadline moved) is news, not a repeat, unless the
     // page was opened after the last report (so it was taken in) and the job is not in that stage now (the user took it back): then it is a repeat
     const newDate = (r) => !!u.due_on && u.due_on !== (r.due ?? null) && !(u.card !== undefined && openedAt > r.at && stageOf.has(u.card) && stageOf.get(u.card) !== u.to_stage);
-    if (old.some((r) => r.k === k && typeof r.d === "string" && Math.abs(dayNo(r.d) - n) <= 1 && !newDate(r))) continue;
+    // the same letter: same stage and subject, a day apart at most, and a job in common (a record without job numbers is not recognised: let it through,
+    // track.submit decides)
+    const mine = jobsOf(u);
+    if (old.some((r) => r.k === k && typeof r.d === "string" && Math.abs(dayNo(r.d) - n) <= 1 && Array.isArray(r.c) && r.c.some((x) => mine.includes(x)) && !newDate(r))) continue;
     fresh.push(u);
-    old.push({ k, d: u.email_date, due: u.due_on ?? null, at: now });
+    old.push({ k, d: u.email_date, due: u.due_on ?? null, c: mine, at: now });
   }
   return { fresh, repeated: updates.length - fresh.length, reported: old.slice(-REPORTED_MAX) };
 }
@@ -571,7 +576,15 @@ export function noticeText(updates, jobs, lang) {
   // the same count as the page: a letter matched to exactly one job is news about that job; one that could be several jobs is a question
   const keys = new Map();
   let pick = 0;
-  for (const u of updates) { if (u.card !== undefined && u.card !== null) keys.set(u.card, u); else pick++; }
+  // a letter that would move its job backwards (or out of rejected / dropped) is a question on the page too, when jobs.json tells the stage
+  const back = (u) => {
+    const from = byCard.get(u.card)?.stage, to = u.to_stage;
+    if (!from || from === to) return false;
+    if (from === "rejected" || from === "dropped") return true;
+    const order = ["applied", "assessment", "interview", "offer"];
+    return order.includes(to) && order.includes(from) && order.indexOf(to) < order.indexOf(from);
+  };
+  for (const u of updates) { if (u.card !== undefined && u.card !== null && !back(u)) keys.set(u.card, u); else pick++; }
   const en = lang === "en";
   const words = STAGE_WORD[en ? "en" : "zh"];
   const title = "Open JobHunt";

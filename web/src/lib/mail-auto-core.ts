@@ -125,7 +125,7 @@ export type RunStatus = {
   runId: string; trigger: string; tool: string; startedAt: number; finishedAt: number; ok: boolean; reason: FailCode | null; paused: boolean; noJobs: boolean;
   read: number; updates: number; dropped: number; lastSuccessAt: number | null;
   /** the user stopped it: not a failure, nothing of the run was kept */
-  stopped?: boolean; repeated?: number; reported?: { k: string; d?: string; due?: string | null; at: number }[];
+  stopped?: boolean; repeated?: number; reported?: { k: string; d?: string; due?: string | null; c?: number[]; at: number }[];
   /** a make-up run: why it was started ("missed": the time passed while the computer was off, "paused": the checks had paused for 30 days) */
   why?: "missed" | "paused";
   /** how many times the AI tool was run: 1, or 2 when the first answer was unreadable or incomplete */
