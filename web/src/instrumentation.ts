@@ -4,6 +4,8 @@ export async function register() {
   const { agentToken, noteUrl } = await import("./lib/agent-token");
   agentToken();
   noteUrl(process.env.PORT);
+  // the stop marker and the AI log agree, the personal-information file is made (lib/guard)
+  (await import("./lib/guard")).startGuard();
   // the job library brings itself up to date in the background (lib/refresh.ts); OJ_AUTO_REFRESH=0 turns it off
   (await import("./lib/refresh")).startAutoRefresh();
   // the daily email check takes in what its last runs left (lib/mail-auto.ts); OJ_MAIL_AUTO=0 turns it off

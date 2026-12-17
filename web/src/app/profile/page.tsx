@@ -5,7 +5,24 @@ import { getT } from "@/lib/locale";
 import { MAX_FACTS, missingRequired } from "@/lib/required";
 import { quotaOf } from "@/lib/quota";
 import { NoticeLink } from "@/components/FirstUseNotice";
+import { ApiBilling } from "@/components/ApiBilling";
+import { apiSwitchLive } from "@/components/guard-flags";
+import { profileLogLine } from "@/components/guard-text";
+import { link } from "@/components/ui";
+import { guard } from "@/lib/guard";
 import { ApplyStyle, Conditions, DailyGoal, Facts, Header } from "./ProfileForms";
+
+/** Things AI did in the last 7 days, and how many of them were a blocked attempt to send personal information out. */
+async function weekOfLog() {
+  let page = 1, blocked = 0, total = 0;
+  for (; page <= 20; page++) {
+    const r = await guard.listRuns({ days: 7, page });
+    total = r.total;
+    blocked += r.items.filter((i) => i.result === "blocked").length;
+    if (page * r.pageSize >= r.total) break;
+  }
+  return { total, blocked };
+}
 
 // "我的档案": what the user looks for, the resume header, every fact (see, edit, delete, add).
 export default async function Profile() {
@@ -14,6 +31,8 @@ export default async function Profile() {
   const { locale, t } = await getT();
   const [p, facts, quota] = await Promise.all([getProfile(user.id), getFacts(user.id), quotaOf(user.id)]);
   const missing = missingRequired(p!);
+  // the AI activity line under "Your data": how many things AI did in 7 days and how many were blocked (codes only, nothing personal)
+  const log = await weekOfLog().catch(() => null);
   return (
     <div className="mx-auto max-w-4xl space-y-8 px-4 py-5">
       <div className="flex flex-wrap items-baseline gap-3">
@@ -57,9 +76,17 @@ export default async function Profile() {
         <p className="mb-3 text-sm text-slate-500">{t("简历只能用这些事实。改过或手动加的会标成「已确认」；改完后下一次生成的简历用新的。", "Resumes may use only these. Facts you edit or add are marked confirmed; the next resume uses them.")}</p>
         <Facts locale={locale} facts={facts} />
       </section>
+      <section id="billing" className="scroll-mt-20">
+        <h2 className="mb-1 font-semibold">{t("AI 怎么付费", "How AI is paid for")}</h2>
+        <ApiBilling live={apiSwitchLive()} />
+      </section>
       <section className="border-t border-slate-200 pt-6">
         <h2 className="mb-1 font-semibold">{t("数据", "Your data")}</h2>
         <p className="mb-3 text-sm text-slate-500">{t("所有内容只存在这台电脑上。想全部清空，停掉网页后删掉项目里的 web/.devdata/ 文件夹。", "Everything is kept on this computer only. To erase it all, stop the app and delete the web/.devdata/ folder in the project.")} <Link href="/privacy" className="underline">{t("数据说明", "Details")}</Link></p>
+        <p className="mb-3 text-sm text-slate-600" data-ai-log-line>
+          {profileLogLine(t, log)}{" "}
+          <Link href="/ai-log" className={link}>{t("看 AI 记录 →", "See AI activity →")}</Link>
+        </p>
       </section>
     </div>
   );

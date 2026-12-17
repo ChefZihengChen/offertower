@@ -1,6 +1,7 @@
 import "server-only";
 import { cleanCompany, guessPosting, payFields, payIn, type CustomPay } from "@/app/add/posting";
 import { one } from "./db";
+import { outbound } from "./guard/outbound";
 import { JOB_COLS } from "./match";
 import { extractPosting, fetchHtml, strip } from "./page-read";
 import type { Job } from "./types";
@@ -20,7 +21,7 @@ const unescape = (h: string) => h.replace(/&lt;/g, "<").replace(/&gt;/g, ">").re
 const titleCase = (s: string) => s.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
 async function getJson(url: string) {
-  const r = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(12000), redirect: "error" });
+  const r = await outbound("posting-api", url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(12000), redirect: "error" });
   if (!r.ok) throw new Error(`http ${r.status}`);
   return r.json();
 }

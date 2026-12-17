@@ -2,7 +2,7 @@ import { after, NextResponse } from "next/server";
 import { closeTailorTask, ensureTailorTask } from "@/lib/agent";
 import { claimDraft, draftAnswers, prepare } from "@/app/apply/form-pack";
 import { getUser } from "@/lib/auth";
-import { claimPrep, PREP_COLS } from "@/lib/cards";
+import { claimPrep, PREP_COLS, touched } from "@/lib/cards";
 import { one, q } from "@/lib/db";
 import type { Form } from "@/lib/form";
 import { logEvent } from "@/lib/events";
@@ -73,6 +73,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
         after(() => prepare(u.id, id));
       }
       await ensureTailorTask(u.id, id, true);   // the pack starts again from the facts: the AI is asked again
+      await touched(u.id, id);
       await logEvent(u.id, "retry", { cardId: id, view });
       break;
     case "answers": {
@@ -83,6 +84,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
       if (!pack?.form) return NextResponse.json({ ...(await state()), error: "not_ready" }, { status: 409 });
       if (!(await claimDraft(u.id, id))) return NextResponse.json({ ...(await state()), error: "busy" }, { status: 409 });
       after(() => draftAnswers(u.id, id));
+      await touched(u.id, id);
       await logEvent(u.id, "retry_answers", { cardId: id, view });
       break;
     }
