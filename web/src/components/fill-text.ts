@@ -15,6 +15,9 @@ export const sizeText = (t: T, first: boolean, lastMb: number | null = null) => 
 /** A try that goes on after part of the jobs went in: the page says it fills in the rest, not that it starts over. */
 export const isRest = (x: Pick<ExtraView, "problem" | "added">) => x.problem === "partial" && (x.added ?? 0) > 0;
 
+/** After "not today" the general "stopped" sentence is said only when nothing went in today; otherwise the line with the number (R3) is. */
+export const generalStopNote = (x: { skipped_today: boolean; phase: unknown; added: number | null }) => x.skipped_today && x.phase == null && (x.added ?? 0) === 0;
+
 export const fillText = {
   title: (t: T) => t("正在补上大公司岗位", "Adding big-company jobs"),
   titleRest: (t: T) => t("正在补上剩下的大公司岗位", "Adding the rest of the big-company jobs"),

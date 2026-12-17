@@ -15,6 +15,8 @@ export type RefreshState = {
   // downloads that start by themselves (lib/refresh.ts): the day the pop-up was shown, "not today", "no pop-up each day", retries today, data waiting to go into the library
   extraPromptDay: string | null; extraSkipUntil: number | null; extraQuiet: boolean; extraRetryDay: string | null; extraRetries: number;
   extraPendingAt: number | null; extraAdded: number | null; extraBytes: number | null; extraBusyDay: string | null;
+  /** the user's day on which jobs went into the library last; extraAdded is the sum of that day (null: none known) */
+  extraInDay: string | null;
 };
 export type RefreshNote = { age: { unit: "now" | "hours" | "days"; n: number } | null; running: boolean; problem: "no_python" | "offline" | "failed" | null; refused: boolean };
 type Spawn = (cmd: string, args: string[], opts: Record<string, unknown>) => unknown;
@@ -76,5 +78,5 @@ export type ExtraView = {
 };
 export type ExtraLine = { id: string; tone: "blue" | "green" | "gray"; text: string; append: boolean; search: boolean; action: "retry" | "continue" | null };
 export function extraLine(s: { note: RefreshNote | null; swapped?: number; now: number;
-    extra: Pick<ExtraView, "choice" | "phase" | "ever_ok" | "first_done_at" | "first_added" | "added" | "pending" | "retry_due" | "skipped_today" | "retries_today" | "problem" | "source_date" | "ok_at"> | null },
+    extra: Pick<ExtraView, "choice" | "phase" | "ever_ok" | "first_done_at" | "first_added" | "added" | "pending" | "retry_due" | "skipped_today" | "retries_today" | "progress" | "problem" | "source_date" | "ok_at"> | null },
   t: (zh: string, en: string) => string, date?: (iso: string) => string): ExtraLine | null;

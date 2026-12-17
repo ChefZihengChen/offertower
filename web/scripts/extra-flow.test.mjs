@@ -10,8 +10,8 @@ import { tFor } from "../src/lib/i18n.ts";
 import { isLinkedInUrl, fetchHtml, UA } from "../src/lib/page-read.ts";
 import { isOwnPage } from "../src/lib/same-origin.ts";
 import { cardKey } from "../src/app/today/card-keys.ts";
-import { advance, fillText, isRest, sizeText, slowText, stepText, uncounted } from "../src/components/fill-text.ts";
-import { visitDue } from "../src/app/today/visit-due.ts";
+import { advance, fillText, generalStopNote, isRest, sizeText, slowText, stepText, uncounted } from "../src/components/fill-text.ts";
+import { nextOffer, visitDue } from "../src/app/today/visit-due.ts";
 import { extraBackoffMs, extraLine, extraOutcome, extraRetryPatch, refreshOnce, runExtraReader, shouldRefresh } from "../src/lib/refresh-core.mjs";
 
 const NOW = Date.UTC(2026, 11, 15, 12);
@@ -209,10 +209,15 @@ test("a try that cannot reach the source after part went in today stays 'partial
 });
 
 test("'not today': wrapping up while sorting or importing goes on, then the stopped wording; part went in is said", () => {
-  const w = line({ skipped_today: true, phase: "merging" });
+  const w = line({ skipped_today: true, phase: "merging", progress: { step: "sort" } });
   assert.deepEqual([w.id, w.tone, w.action], ["R3w", "blue", "continue"]);
-  assert.equal(w.text, "今天先不补了。正在把手上的收尾，请先别关运行网页的那个窗口，收尾完就停。");
-  assert.equal(line({ skipped_today: true, phase: "merging" }, {}, te).text, "Not adding more today. Wrapping up what is under way: please leave the window that runs the web app open. It stops by itself when that is done.");
+  assert.equal(w.text, "今天先不补了。正在把手上的收尾，大约还要几分钟。请先别关运行网页的那个窗口，收尾完就停。");
+  assert.equal(line({ skipped_today: true, phase: "merging", progress: { step: "sort" } }, {}, te).text, "Not adding more today. Wrapping up what is under way, which takes a few more minutes. Please leave the window that runs the web app open. It stops by itself when that is done.");
+  const q = line({ skipped_today: true, phase: "merging", progress: { step: "import" } });
+  assert.equal(q.text, "今天先不补了。正在把手上的收尾，很快就好。请先别关运行网页的那个窗口，收尾完就停。");
+  assert.match(line({ skipped_today: true, phase: "merging", progress: { step: "import" } }, {}, te).text, /will be done very soon/);
+  assert.match(line({ skipped_today: true, phase: "merging" }).text, /几分钟/, "no progress known: the longer one");
+  assert.doesNotMatch(w.text + q.text, /\d/, "no fixed number of minutes");
   assert.equal(line({ skipped_today: true }).text, "今天先不补大公司岗位", "ended: the stopped wording");
   const part = line({ skipped_today: true, pending: true, added: 3 });
   assert.equal(part.text, "今天先不补了。已经放进岗位库 3 个，现在能搜到，其余的等你点「继续补」。");
@@ -237,6 +242,27 @@ test("a page that stays open over midnight asks again by the program's clock", (
   assert.equal(visitDue({ ...v, again: null }, 5, "2026-12-17", false), true, "the browser's day turned");
   assert.equal(visitDue({ ...v, again: null, why: "notice" }, 5, "2026-12-16", true), false);
   assert.equal(visitDue({ ...v, again: null, why: "notice" }, 5, "2026-12-16", false), true);
+});
+
+test("the general 'stopped' sentence is said only when nothing went in today", () => {
+  assert.equal(generalStopNote({ skipped_today: true, phase: null, added: 0 }), true);
+  assert.equal(generalStopNote({ skipped_today: true, phase: null, added: null }), true);
+  assert.equal(generalStopNote({ skipped_today: true, phase: null, added: 1904 }), false, "the line with the number says it");
+  assert.equal(generalStopNote({ skipped_today: true, phase: "merging", added: 0 }), false, "still wrapping up");
+  assert.equal(generalStopNote({ skipped_today: false, phase: null, added: 0 }), false);
+});
+
+test("a pop-up left open over midnight: today's replaces it, the same day's is never doubled, a question being answered is not taken away", () => {
+  const day1 = 1_000, day2 = 2_000;
+  const first = nextOffer(null, "A", 10, day1, false);
+  assert.deepEqual([first.slot.offer, first.slot.open, first.slot.until, first.reset], ["A", false, day1, false]);
+  const on = { ...first.slot, open: true };
+  const same = nextOffer(on, "B", 500, day1, false);
+  assert.equal(same.slot, on, "the same day: what is there stays");
+  const next = nextOffer(on, "B", 1_500, day2, false);
+  assert.deepEqual([next.slot.offer, next.slot.open, next.slot.until, next.reset], ["B", false, day2, true], "a new day: new content, waiting for its moment (shown is told then)");
+  const busy = nextOffer(on, "B", 1_500, day2, true);
+  assert.deepEqual([busy.slot, busy.retrySoon], [on, true], "the question is not taken away; look again soon");
 });
 
 test("the status line: data too old or in a changed format keeps its words", () => {

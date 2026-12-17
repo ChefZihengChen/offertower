@@ -197,7 +197,7 @@ test("what the pages are told: choice (never asked is on), phase only while a do
   await S.writeState({ extraProblem: "failed", extraOkAt: Date.now() });
   v = await view();
   assert.deepEqual([v.problem, v.phase, v.ever_ok], ["failed", null, true]);
-  await S.writeState({ extraQuiet: true, extraSkipUntil: Date.now() + 3600_000, extraPendingAt: ev, extraAdded: 12, extraBytes: 99e6, extraPromptDay: X.dateIn(Date.now(), "America/Los_Angeles"), extraRetryDay: X.dateIn(Date.now(), "America/Los_Angeles"), extraRetries: 2 });
+  await S.writeState({ extraQuiet: true, extraSkipUntil: Date.now() + 3600_000, extraPendingAt: ev, extraAdded: 12, extraBytes: 99e6, extraInDay: X.dateIn(Date.now(), "America/Los_Angeles"), extraPromptDay: X.dateIn(Date.now(), "America/Los_Angeles"), extraRetryDay: X.dateIn(Date.now(), "America/Los_Angeles"), extraRetries: 2 });
   v = await view();
   assert.deepEqual([v.quiet, v.skipped_today, v.prompted_today, v.retries_today, v.pending, v.added, v.last_bytes], [true, true, true, 2, true, 12, 99e6]);
   await S.writeState({ extraRetryDay: "2020-01-01" });

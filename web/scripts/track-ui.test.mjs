@@ -118,12 +118,14 @@ test("the pages show the applied jobs, the stage, the way to /track, in both lan
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   let server = null;
+  // (every request closes its connection: after the server is stopped and started again on the same port, a kept-alive socket of the
+  // old one would be reused for the first request and answer ECONNRESET)
   const start = async () => {
     server = spawn(process.execPath, [path.join(WEB, "node_modules", "next", "dist", "bin", "next"), "dev", "-H", "127.0.0.1", "--port", String(port)], {
       cwd: WEB, env: { ...process.env, OJ_DATA_DIR: DATA, OJ_NEXT_DIST: ".next-test-track-ui", PORT: String(port) }, stdio: "ignore",
     });
     for (let i = 0; i < 150; i++) {
-      if (await fetch(`${base}/privacy`).then((r) => r.ok, () => false)) break;
+      if (await fetch(`${base}/privacy`, { headers: { connection: "close" } }).then((r) => r.ok, () => false)) break;
       await sleep(1000);
     }
   };
@@ -135,8 +137,8 @@ test("the pages show the applied jobs, the stage, the way to /track, in both lan
     return JSON.parse(r.stdout);
   };
   const draft = (name, v) => { const f = path.join(WORK, name); fs.writeFileSync(f, JSON.stringify(v)); return f; };
-  const post = (p, body) => fetch(`${base}${p}`, { method: "POST", headers: { origin: base, "content-type": "application/json" }, body: JSON.stringify(body) });
-  const html = async (p, lang) => { const r = await fetch(`${base}${p}`, { headers: { cookie: `lang=${lang}` } }); assert.equal(r.status, 200, p); return r.text(); };
+  const post = (p, body) => fetch(`${base}${p}`, { method: "POST", headers: { origin: base, "content-type": "application/json", connection: "close" }, body: JSON.stringify(body) });
+  const html = async (p, lang) => { const r = await fetch(`${base}${p}`, { headers: { cookie: `lang=${lang}`, connection: "close" } }); assert.equal(r.status, 200, p); return r.text(); };
   const JD = (c, tt) => `Company: ${c}\nTitle: ${tt}\n` + `Build weekly reports in SQL as a ${tt}. `.repeat(12);
 
   // nothing applied yet: the page says how jobs get here

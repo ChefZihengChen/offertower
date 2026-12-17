@@ -10,3 +10,21 @@ export function visitDue(v: Visited, now: number, dayNow: string, dialogOpen: bo
   if (v.day !== dayNow) return true;
   return v.why === "notice" && !dialogOpen;
 }
+
+/** The pop-up waiting or open: its content, whether it is on the screen, and until when it is today's (the program's again_at). */
+export type OfferSlot<O> = { offer: O; open: boolean; until: number | null };
+
+/**
+ * A look said "show the pop-up". Nothing yet: it waits for its moment. The same day: what is there stays (never a second pop-up).
+ * One from an earlier day (the page stayed open over midnight): replaced by today's, which waits for its moment like any other
+ * and is told as shown only then, so "popped today" is recorded as usual. While the user answers "turn this off?" nothing is
+ * replaced; retrySoon asks the page to look again shortly.
+ */
+export function nextOffer<O>(cur: OfferSlot<O> | null, offer: O, now: number, again: number | null, confirming: boolean):
+  { slot: OfferSlot<O>; reset: boolean; retrySoon: boolean } {
+  if (!cur) return { slot: { offer, open: false, until: again }, reset: false, retrySoon: false };
+  const old = cur.until != null && now >= cur.until;
+  if (!old) return { slot: cur, reset: false, retrySoon: false };
+  if (confirming) return { slot: cur, reset: false, retrySoon: true };
+  return { slot: { offer, open: false, until: again }, reset: true, retrySoon: false };
+}

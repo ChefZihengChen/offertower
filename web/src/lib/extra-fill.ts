@@ -313,7 +313,7 @@ async function runFill(job: { id: number; cancelled: boolean }) {
     if (st.extraChoice === "off") { fs.rmSync(stagingDir(), { recursive: true, force: true }); return; }
     const tz = await userTz();
     // jobs of this very day are already in the library (an earlier try of today put in part of them): a try that fails keeps saying so
-    const inToday = (st.extraAdded ?? 0) > 0 && st.extraOkAt != null && dateIn(st.extraOkAt, tz) === dateIn(Date.now(), tz);
+    const inToday = (st.extraAdded ?? 0) > 0 && st.extraInDay != null && st.extraInDay === dateIn(Date.now(), tz);
     const patch = extraOutcome(a, st, Date.now(), inToday);
     // Nothing has been put into the library by this run (yet): the number of an import from an EARLIER DAY must not be shown as
     // today's. (One from today stays: a second run right behind a good one, for example a "continue" asked for while it was
@@ -347,7 +347,7 @@ async function merge(job: { id: number; cancelled: boolean }, ready: boolean) {
     if (ready) {
       let at: number | null = null;
       try { at = Date.parse(JSON.parse(fs.readFileSync(path.join(stagingDir(), "meta.json"), "utf8")).generated_at); } catch { /* no date */ }
-      if (swapStaged(stagingDir(), extraDir())) await writeState({ extraPendingAt: at != null && !isNaN(at) ? at : Date.now(), extraAdded: 0 });   // (extraAdded counts this data's jobs from here)
+      if (swapStaged(stagingDir(), extraDir())) await writeState({ extraPendingAt: at != null && !isNaN(at) ? at : Date.now() });   // (extraAdded keeps the day's count: extraInDay says whose day it is)
       fs.rmSync(stagingDir(), { recursive: true, force: true });
     }
     setProgress(job, { step: "sort", part: "boards", done: null, total: null, unit: "pages" });

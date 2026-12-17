@@ -101,7 +101,9 @@ export async function extraView(s: RefreshState, o: { running: boolean; auto: bo
     progress,
     quiet: s.extraQuiet, skipped_today: s.extraSkipUntil != null && s.extraSkipUntil > o.now,
     prompted_today: s.extraPromptDay === today, retries_today: s.extraRetryDay === today ? s.extraRetries : 0,
-    pending: s.extraPendingAt != null, retry_due: s.extraDueAt != null, added: s.extraAdded, last_bytes: s.extraBytes, ok_at: s.extraOkAt,
+    pending: s.extraPendingAt != null, retry_due: s.extraDueAt != null,
+    // jobs that went into the library TODAY, all tries of the day together (a count of an earlier day is 0, said by the program, not guessed by the page; null: no day known, as before the upgrade)
+    added: s.extraInDay == null ? null : s.extraInDay === today ? s.extraAdded ?? 0 : 0, last_bytes: s.extraBytes, ok_at: s.extraOkAt,
     // counting the library every two seconds while a download runs would be slow for nothing
     counts: filling && g.__extraCounts && o.now - (g.__extraCountsAt ?? 0) < 10_000 ? g.__extraCounts
       : choice === "on" || s.extraChoice === "off" ? ((g.__extraCountsAt = o.now), (g.__extraCounts = await extraCounts())) : ZERO,
@@ -132,16 +134,19 @@ export function extraHooks() {
     imported: async (n: { extra_new?: number; extra_skipped?: number }) => {
       const st = await readState();
       if (st.extraChoice === "off" || st.extraPendingAt == null) return;
-      // what earlier tries for the same data already added (extraAdded holds it while the data waits), and this one's
-      const added = (st.extraAdded ?? 0) + (n.extra_new ?? 0);
+      // what earlier tries of this same day already added (jobs of the data that waited, and of an earlier part of it), and this one's.
+      // The day is kept apart (extraInDay): a count of yesterday is never today's, and a try that adds nothing does not lose it.
+      const today = dateIn(Date.now(), await userTz());
+      const added = (st.extraInDay === today ? st.extraAdded ?? 0 : 0) + (n.extra_new ?? 0);
+      const inDay = added > 0 ? today : st.extraInDay === today ? today : st.extraInDay;
       // "not today" while the import ran and it really left jobs out: the data keeps waiting (the import is done again later), and
       // what came in so far is counted, so the number at the end is right. A "not today" that came when every job was in already
       // changes nothing: it is done, and said so.
       if ((n.extra_skipped ?? 0) > 0) {
-        await writeState({ extraAdded: added });
+        await writeState({ extraAdded: added, extraInDay: inDay });
         return;
       }
-      const patch: Partial<RefreshState> = { extraOkAt: Date.now(), extraDataAt: st.extraPendingAt, extraPendingAt: null, extraAdded: added };
+      const patch: Partial<RefreshState> = { extraOkAt: Date.now(), extraDataAt: st.extraPendingAt, extraPendingAt: null, extraAdded: added, extraInDay: inDay };
       // the stop was for something that is finished now; if the whole data came in (no company missing) nothing is left to continue
       if (st.extraSkipUntil != null && st.extraSkipUntil > Date.now() && st.extraProblem == null) patch.extraSkipUntil = null;
       // "first time done" and the number added are for a read that took every company; one with a source missing says so instead
@@ -210,7 +215,7 @@ export async function turnOn() {
   await writeState({
     extraBase: held?.n ?? 0,
     extraChoice: "on", extraProblem: null, extraFails: 0, extraDueAt: null, extraDataAt: null, extraOkAt: null, extraSkipUntil: null,
-    extraFirstDoneAt: null, extraFirstAdded: null, extraPendingAt: null,
+    extraFirstDoneAt: null, extraFirstAdded: null, extraPendingAt: null, extraAdded: null, extraInDay: null,
   });
 }
 
@@ -231,7 +236,7 @@ export async function turnOff() {
   g.__extraAgain = null;   // nothing waits to start after the run that is winding down
   await writeState({
     extraChoice: "off", extraProblem: null, extraFails: 0, extraDueAt: null, extraDataAt: null, extraOkAt: null,
-    extraFirstDoneAt: null, extraFirstAdded: null, extraPendingAt: null, extraSkipUntil: null, extraQuiet: false,
+    extraFirstDoneAt: null, extraFirstAdded: null, extraPendingAt: null, extraSkipUntil: null, extraQuiet: false, extraAdded: null, extraInDay: null,
   });
   if (g.__extraJob) g.__extraJob.cancelled = true;
   // the reader this program started: stopped, and waited for, so it cannot write the files again

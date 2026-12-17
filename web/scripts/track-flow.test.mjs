@@ -36,11 +36,11 @@ test("the page's routes and the AI's two commands follow a job from applied to i
   });
   t.after(() => server.kill("SIGTERM"));
   for (let i = 0; i < 150; i++) {
-    if (await fetch(`${base}/privacy`).then((r) => r.ok, () => false)) break;
+    if (await fetch(`${base}/privacy`, { headers: { connection: "close" } }).then((r) => r.ok, () => false)) break;
     await sleep(1000);
   }
   ENV = { OJ_URL: base };
-  const page = (p, body, method = "POST") => fetch(`${base}${p}`, { method, headers: { origin: base, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const page = (p, body, method = "POST") => fetch(`${base}${p}`, { method, headers: { origin: base, "content-type": "application/json", connection: "close" }, body: body ? JSON.stringify(body) : undefined });
   const j = async (p, body) => { const r = await page(p, body, body ? "POST" : "GET"); return { status: r.status, body: await r.json() }; };
   const JD = (c, t) => `Company: ${c}\nTitle: ${t}\n` + `Build weekly reports in SQL as a ${t}. `.repeat(12);
 

@@ -28,5 +28,6 @@ alter table public.refresh_state add column if not exists extra_retry_day text; 
 alter table public.refresh_state add column if not exists extra_retries int not null default 0;  -- downloads started again by themselves today (at most 2)
 alter table public.refresh_state add column if not exists extra_pending_at timestamptz;    -- the date of data that is downloaded but not in the library yet
 alter table public.refresh_state add column if not exists extra_added int;                 -- jobs the last import added
+alter table public.refresh_state add column if not exists extra_in_day text;                -- the user's day (YYYY-MM-DD) on which jobs of this kind last went into the library; extra_added counts that day only
 alter table public.refresh_state add column if not exists extra_bytes double precision;    -- bytes the last download really fetched
 alter table public.refresh_state add column if not exists extra_busy_day text;             -- the day a download was started and has not ended yet; still set when the program starts means it was cut short

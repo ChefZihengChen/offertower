@@ -5,12 +5,12 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { shortDate } from "@/app/track/track-text";
 import { FillDialog } from "@/components/FillDialog";
 import { FillProgress, OffConfirm, sendExtra, useFill, useTurnOff, type FillState, type Offer } from "@/components/FillParts";
-import { fillText, isRest } from "@/components/fill-text";
+import { fillText, generalStopNote, isRest } from "@/components/fill-text";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText } from "@/lib/labels";
 import { EXTRA_DONE_NOTE_MS, extraLine, refreshNote, refreshText, swappedText } from "@/lib/refresh-core.mjs";
 import { dialogOpen } from "./card-keys";
-import { visitDue } from "./visit-due";
+import { nextOffer, visitDue, type OfferSlot } from "./visit-due";
 
 const TONE = {
   blue: "mb-3 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900",
@@ -33,13 +33,15 @@ type Said = { kind: "skipped" } | { kind: "off"; removed: number } | { kind: "of
 export function RefreshNote({ locale, initial }: { locale: Locale; initial: FillState }) {
   const t = tFor(locale);
   const router = useRouter();
-  const [offer, setOffer] = useState<{ offer: Offer; open: boolean } | null>(null);   // the pop-up: waiting for its moment, or open
+  const [offer, setOffer] = useState<OfferSlot<Offer> | null>(null);   // the pop-up: waiting for its moment, or open
   const [said, setSaid] = useState<Said | null>(null);
   const [stale, setStale] = useState<string | null | undefined>(undefined);            // the source's data is too old (its date)
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [began, setBegan] = useState(false);   // the download of the open pop-up has started
   const open = !!offer?.open;
+  const offerRef = useRef(offer);
+  const confirmingRef = useRef(false);
   const { s, held, filling, ended, heard, look, lost } = useFill(initial, { fast: open });
   const x = s.extra;
   const here = useRef<HTMLDivElement>(null);
@@ -68,7 +70,13 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
     v.why = got?.why ?? "";
     v.again = got?.again_at ?? null;
     heard(r.data.extra);
-    if (got?.show === "modal" && got.offer) setOffer((o) => o ?? { offer: got.offer!, open: false });
+    if (got?.show === "modal" && got.offer) {
+      // yesterday's pop-up is still on the page (the page stayed open over midnight): today's replaces it, unless the user is in the
+      // middle of the "turn this off" question, which is never taken away; then it is looked at again soon
+      const next = nextOffer(offerRef.current, got.offer, Date.now(), got.again_at ?? null, confirmingRef.current);
+      if (next.retrySoon) v.again = Date.now() + 3_000;
+      if (next.slot !== offerRef.current) { if (next.reset) setBegan(false); setOffer(next.slot); }
+    }
     if (got?.why === "offline" || got?.why === "peek_failed") setSaid({ kind: "offline" });
     else setSaid((o) => (o?.kind === "offline" ? null : o));
     setStale(got?.why === "stale" ? got.offer?.data_date ?? null : undefined);
@@ -142,6 +150,7 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
   });
 
   // ---------------------------------------------------------------- what is shown
+  useEffect(() => { offerRef.current = offer; confirmingRef.current = !!off.counts; });
   const note = refreshNote(s, s.now);
   const swapped = s.swapped ?? 0;
   const date = (d: string) => shortDate(d, dayOf(s.now));
@@ -179,7 +188,7 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
     );
   } else if (said?.kind === "off" && x.choice === "off") {
     line = wrap("plain", <>{fillText.turnedOff(t, said.removed)}{said.removed === 0 && link(fillText.undo(t), () => start({ choice: "on" }))}</>, { "data-extra-line": said.removed ? "R5" : "R4" });
-  } else if (said?.kind === "skipped" && x.skipped_today && x.phase == null) {
+  } else if (said?.kind === "skipped" && generalStopNote(x)) {
     line = wrap("plain", <>{fillText.skipped(t)}{link(fillText.resume(t), () => start({ continue: true }))}</>, { "data-extra-line": "R3" });
   } else if (swapped > 0) {
     line = <p data-refresh-swapped className={TONE.green} role="status">{swappedText(swapped, t)}</p>;

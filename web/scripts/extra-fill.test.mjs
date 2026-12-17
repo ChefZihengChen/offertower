@@ -239,7 +239,7 @@ test("not today while sorting: sorting is not interrupted, the outside jobs are 
   assert.equal(parquetAsks(), parquetBefore, "no new download");
   assert.deepEqual([st.extraPendingAt, st.extraSkipUntil], [null, null]);
   assert.equal(X.dateIn(st.extraDataAt, "UTC"), "2026-12-15");
-  assert.equal(st.extraAdded, 4);
+  assert.equal(st.extraAdded, addedBefore + 4, "this day's count: what was in before, and this import's");
 });
 
 test("not today while waiting for another update: the download is kept, not swapped in; later it is used without downloading again", async () => {
@@ -682,7 +682,7 @@ const viewNow = async () => X.extraView(await S.readState(), { running: false, a
 const lineOf = async (over = {}) => { const { extraLine } = await import("../src/lib/refresh-core.mjs"); const v = await viewNow(); return extraLine({ note: null, swapped: 0, now: Date.now(), extra: { ...v, ...over } }, (zh) => zh); };
 
 test("part of the jobs went in, then the next try cannot reach the source: it is still 'some are in' (not 'did not download'); a day old part is not", async () => {
-  await reset({ extraPromptDay: today(), extraRetryDay: today(), extraRetries: 0, extraProblem: "partial", extraFails: 1, extraOkAt: Date.now() - 600_000, extraAdded: 9490, extraDueAt: Date.now() - 1000, extraFirstDoneAt: null });
+  await reset({ extraPromptDay: today(), extraRetryDay: today(), extraRetries: 0, extraProblem: "partial", extraFails: 1, extraOkAt: Date.now() - 600_000, extraAdded: 9490, extraInDay: today(), extraDueAt: Date.now() - 1000, extraFirstDoneAt: null });
   const was = process.env.OJ_EXTRA_BASE;
   process.env.OJ_EXTRA_BASE = "http://127.0.0.1:9";                 // nobody answers
   try {
@@ -698,7 +698,7 @@ test("part of the jobs went in, then the next try cannot reach the source: it is
     assert.deepEqual([l.id, l.action, l.search], ["R9", "retry", true]);
     assert.match(l.text, /现在就能搜到/);
     // the part went in yesterday: today nothing went in, so a failed try is a failed try
-    await S.writeState({ extraOkAt: Date.now() - 2 * 86400_000, extraProblem: "partial", extraAdded: 9490, extraDueAt: Date.now() - 1000, extraRetries: 0 });
+    await S.writeState({ extraOkAt: Date.now() - 2 * 86400_000, extraInDay: "2020-01-01", extraProblem: "partial", extraAdded: 9490, extraDueAt: Date.now() - 1000, extraRetries: 0 });
     g.__extraWatchAt = Date.now();
     assert.equal(await F.autoRetry(), true); await idle();
     st = await S.readState();
@@ -716,6 +716,7 @@ test("'not today' pressed while importing: every job went in anyway, so it is do
   await F.shown();
   await until(() => g.__extraProgress?.step === "import");
   await F.skipToday();
+  assert.match((await lineOf()).text, /很快就好/, "importing: soon");
   release();
   await idle();
   let st = await S.readState();
@@ -738,6 +739,8 @@ test("'not today' pressed while importing: every job went in anyway, so it is do
   const p = await lineOf();
   assert.equal(p.id, "R3");
   assert.match(p.text, /已经放进岗位库 3 个/);
+  const { generalStopNote } = await import("../src/components/fill-text.ts");
+  assert.equal(generalStopNote(await viewNow()), false, "the page says the line with the number, not the general sentence, as soon as it ends");
   assert.equal(p.search, true);
   assert.match((await lineOf({ choice: "on" })).text, /3/);
 });
@@ -753,7 +756,8 @@ test("'not today' while sorting: the page says it is wrapping up (leave the wind
   const w = await lineOf();
   assert.equal(w.id, "R3w");
   assert.match(w.text, /别关运行网页的那个窗口/);
-  assert.match((await lineOf()).text.length > 0 ? w.text : "", /收尾/);
+  assert.match(w.text, /大约还要几分钟/, "sorting: a few minutes");
+  assert.match((await lineOf()).text, /收尾/, "the line of this moment, not a stale one");
   await idle();
   const after = await lineOf();
   assert.equal(after.id, "R3", "ended: the stopped wording");
@@ -823,6 +827,89 @@ test("the size of an update is told only from one that was whole and not the fir
   await F.shown(); await idle();
   srv.files = files;
   assert.equal((await S.readState()).extraBytes, kept, "a partial read leaves the number alone");
+});
+
+// ---- round 11 (QA): one count for the whole day, kept by its own day mark
+
+const partialDay = async () => { await fresh0(); importNew = 5; srv.stale = { amazon: "old" }; await F.shown(); await idle(); };
+const fresh0 = async () => { clean(); await reset(); holdImport = null; g.__extraAgain = null; srv.stale = undefined; };
+// (a company the source lists as stale is not read: the read is whole but for it, which is 'some are in')
+const goAgain = async (why = "retry") => { g.__extraClaim = null; await F.startNow(why); await idle(); };
+
+test("the day's count: part in (5), the retry is partial again and adds none, the source cannot be reached: still 'some are in 5'; then 2 more make 7", async () => {
+  await partialDay();
+  let st = await S.readState();
+  assert.deepEqual([st.extraProblem, st.extraAdded, st.extraInDay], ["partial", 5, today()]);
+  importNew = 0; const i0 = imports;
+  srv.generatedAt = iso(NOW - 1500e3);                              // new data: it is swapped in again
+  await goAgain();
+  assert.ok(imports > i0, "the data was put in again");
+  st = await S.readState();
+  assert.deepEqual([st.extraProblem, st.extraAdded], ["partial", 5], "a try that adds none keeps the day's 5");
+  const was = process.env.OJ_EXTRA_BASE;
+  process.env.OJ_EXTRA_BASE = "http://127.0.0.1:9";
+  try { await goAgain(); } finally { process.env.OJ_EXTRA_BASE = was; }
+  st = await S.readState();
+  assert.equal(st.extraProblem, "partial", "the unreachable source does not take 'some are in' back");
+  const l = await lineOf();
+  assert.deepEqual([l.id, (await viewNow()).added], ["R9", 5]);
+  // the rest comes in: 2 more, 7 for the day (not 2)
+  srv.stale = undefined; srv.generatedAt = iso(NOW - 1200e3); importNew = 2;
+  await goAgain();
+  st = await S.readState();
+  assert.deepEqual([st.extraProblem, st.extraAdded, (await viewNow()).added], [null, 7, 7]);
+});
+
+test("part came in yesterday: today's download does not say 'only the rest' and the count of today is 0", async () => {
+  await partialDay();
+  await S.writeState({ extraInDay: "2020-01-01", extraOkAt: Date.now() - 30 * 3600_000 });   // that was yesterday's
+  const v = await viewNow();
+  assert.deepEqual([v.problem, v.added], ["partial", 0], "a count of an earlier day is not today's");
+  const { isRest } = await import("../src/components/fill-text.ts");
+  assert.equal(isRest(v), false);
+  // a download of today brings its own number, not yesterday's on top
+  importNew = 3; srv.stale = undefined; srv.generatedAt = iso(NOW - 900e3);
+  await goAgain();
+  assert.deepEqual([(await S.readState()).extraAdded, (await viewNow()).added], [3, 3]);
+});
+
+test("'not today' while importing, then the data comes in whole except one company: the line still says what is in", async () => {
+  await fresh0(); importNew = 5; srv.stale = { amazon: "old" }; runMs = 30;
+  let release; const held = new Promise((r) => { release = r; });
+  const keep = F.seams.importJobs;
+  F.seams.importJobs = async (note) => { note({ part: "import", done: 50, total: 100 }); await held; return { imported: 7, closed: 0, extra_new: 5, extra_skipped: 0 }; };
+  await F.shown();
+  await until(() => g.__extraProgress?.step === "import");
+  await F.skipToday();
+  release(); await idle();
+  F.seams.importJobs = keep;
+  const st = await S.readState();
+  assert.deepEqual([st.extraProblem, st.extraPendingAt, st.extraAdded], ["partial", null, 5]);
+  assert.ok(st.extraSkipUntil > Date.now(), "the stop is kept: a company is missing");
+  const l = await lineOf();
+  assert.equal(l.id, "R3");
+  assert.match(l.text, /已经放进岗位库 5 个/);
+  const { generalStopNote } = await import("../src/components/fill-text.ts");
+  assert.equal(generalStopNote(await viewNow()), false);
+});
+
+test("part in, the retry downloads but cannot be put in: the line says what is already in can be searched", async () => {
+  await partialDay();
+  const keep = F.seams.importJobs;
+  F.seams.importJobs = async () => { throw Object.assign(new Error("broke"), { code: "failed" }); };
+  srv.stale = undefined; srv.generatedAt = iso(NOW - 1100e3);
+  await goAgain();
+  F.seams.importJobs = keep;
+  const st = await S.readState();
+  assert.ok(st.extraPendingAt != null && st.extraDueAt != null, "downloaded, not in, a retry is planned");
+  const l = await lineOf();
+  assert.equal(l.id, "R8");
+  assert.match(l.text, /先补进的 5 个现在就能搜到/);
+  assert.equal(l.search, true);
+  assert.match((await lineOf({ pending: true })).text, /先补进的 5 个/);
+  const en = (await import("../src/lib/refresh-core.mjs")).extraLine({ note: null, swapped: 0, now: Date.now(), extra: await viewNow() }, (zh, e) => e);
+  assert.match(en.text, /The 5 added earlier can be searched now/);
+  await S.writeState({ extraPendingAt: null, extraDueAt: null });
 });
 
 test("trouble while downloading: it starts again by itself at most twice that day, only while a page is open, with the waits growing; a failed read says so", async () => {
