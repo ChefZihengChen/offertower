@@ -593,7 +593,8 @@ for (const id of Object.keys(MX)) for (const phase of ["after", "while", "paused
       // no action of the person was seen (the scripts were loaded after it): the answer is kept and listed as "already answered, please check"
       assert.equal(await mxHolds(page, id), id === "rad" ? "No" : c.mine, "the answer on the form is still there");
       const t = await panelText(page);
-      assert.match(t, new RegExp(`${c.label.slice(0, 30).replace(/[?*]/g, "")}[^]*Already answered on the form, please check`));
+      assert.match(t, new RegExp(`${c.label.slice(0, 30).replace(/[?*]/g, "")}[^]*On the form: [^]* · Your profile: `));
+      assert.match(t, /\d+ answers were already on the form, please check/);
       assert.doesNotMatch(t, /You changed this/);
       await page.close();
       return;
@@ -652,7 +653,7 @@ for (const kind of ["keys90", "keys180", "paste", "ime"]) {
     const page = await open({ pre: "window.__hold=Date.now()+700;" });      // (the app is slow to say yes at first: the person is already typing when the fill starts)
     const post ='[data-automation-id="addressSection_postalCode"]';
     let saw = false;
-    const poll = setInterval(() => { panelText(page).then((t) => { if (/You are typing, so I am waiting/.test(t)) saw = true; }).catch(() => {}); }, 80);
+    const poll = setInterval(() => { panelText(page).then((t) => { if (/You are typing, so I am waiting… I'll continue a few seconds after you stop, or click elsewhere/.test(t)) saw = true; }).catch(() => {}); }, 80);
     let typed;
     try {
       await page.click(post);
@@ -728,8 +729,48 @@ for (const kind of Object.keys(WLEGAL)) for (const txt of WEXTRA) {
     await done(page);
     assert.equal(await holds(page), txt);
     const t = await panelText(page);
-    assert.ok(t.includes("Already answered on the form, please check"), t);
+    assert.match(t, /1 answers were already on the form, please check/, t);
+    // (the list still has Yes / No for the profile to settle; the radio has other answers too, so the profile has no answer for it: only the form's value)
+    assert.ok(t.includes(kind === "list" ? `On the form: ${txt} · Your profile: Yes` : `On the form: ${txt}`), t);
+    if (kind === "rad") assert.ok(!/sponsorship[^]*Your profile/.test(t.split("1 answers were already")[1] || ""), t);
     assert.ok(!t.includes("You changed this"), t);
+    await page.close();
+  });
+}
+test("Workday legal: a question that already holds the very answer of the profile is listed yellow among the ones from the profile, like the other systems", { skip, timeout: 90000 }, async () => {
+  const page = await open({ profile: wdProfile, lateScripts: true });
+  await wdStep3(page, "none");
+  await inject(page);          // (q-auth already says "Yes" once the page has it set)
+  await page.evaluate(() => { document.querySelector('[data-automation-id="q-auth"]').textContent = "Yes"; });
+  await page.waitForFunction(() => /Filled \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? ""), null, { timeout: 20000 });
+  const t = await panelText(page);
+  assert.ok(!/answers were already on the form/.test(t), t);
+  assert.match(t, /answered for you, please check[^]*legally authorized[^]*: Yes/, t);
+  await page.close();
+});
+test("Workday legal: a question already on the form with no profile answer shows only the form's value", { skip, timeout: 90000 }, async () => {
+  const page = await open({ profile: { ...wdProfile, sponsor: "" }, lateScripts: true });
+  await wdStep3(page, "none");
+  await page.evaluate(() => { document.querySelector('input[name="q-sp"][value="Yes"]').checked = true; });
+  await inject(page);
+  await page.waitForFunction(() => /Filled \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? ""), null, { timeout: 20000 });
+  const t = await panelText(page);
+  assert.match(t, /1 answers were already on the form, please check[^]*require sponsorship[^]*: On the form: Yes/, t);
+  assert.ok(!/Your profile/.test(t), t);
+  await page.close();
+});
+// The same thing in another form is the same: a phone number with other brackets, an e-mail in other case. Kept as typed, not listed.
+// A different phone number, or a different name that only contains the profile's, is the person's: listed.
+for (const [what, id, typed, listed] of [["phone number", "phone-number", "(555) 123-4567", false], ["e-mail", "email", "ALEX@Example.com", false],
+  ["phone number", "phone-number", "(555) 123-9999", true], ["e-mail", "email", "alexander@example.com", true]]) {
+  test(`Workday text: the person typed ${listed ? "another" : "the same"} ${what} (${typed}) before the pack came: ${listed ? "kept, listed as theirs" : "kept as typed, not listed"}`, { skip, timeout: 90000 }, async () => {
+    const page = await open({ pre: "window.__getDelay=2500;" });
+    const sel = `[data-automation-id="${id}"]`;
+    await page.click(sel); await page.keyboard.type(typed);
+    await page.waitForFunction(() => /Filled \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? "") && document.querySelector('[data-automation-id="addressSection_addressLine1"]')?.value, null, { timeout: 30000 });
+    assert.equal(await val(page, id), typed, "what the person typed is as they left it");
+    const t = await panelText(page);
+    if (listed) assert.ok(t.includes(`You changed this: ${typed}`), t); else assert.ok(!t.includes("You changed this"), t);
     await page.close();
   });
 }

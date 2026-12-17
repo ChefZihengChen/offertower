@@ -187,7 +187,8 @@ for (const sys of Object.keys(SYSTEMS)) {
         assert.ok((await holds(page, id)).includes(want), `${sys} ${id}: the answer on the form is still there (${await holds(page, id)})`);
         const r = (await rows(page)).filter((x) => x.includes(CONTROLS[id].label));
         assert.equal(r.length, 1, `listed once: ${r}`);
-        assert.match(r[0], /Already answered on the form, please check/);
+        assert.match(r[0], /On the form: .+ · Your profile: /);
+        assert.match(await shadow(page), /\d+ answers were already on the form, please check/);
         assert.doesNotMatch(r[0], /You changed this/);
         await page.close();
         return;
@@ -234,7 +235,7 @@ for (const sys of Object.keys(SYSTEMS)) for (const kind of Object.keys(TYPED)) {
   test(`typing ${sys} / ${kind}: the person's text lands whole in their box, no other box gets a stray letter, the panel says it waits, the form is filled in the end`, { skip, timeout: 120000 }, async () => {
     const page = await open(sys);
     let sawWaiting = false;
-    const poll = setInterval(() => { shadow(page).then((t) => { if (/You are typing, so I am waiting/.test(t)) sawWaiting = true; }).catch(() => {}); }, 80);
+    const poll = setInterval(() => { shadow(page).then((t) => { if (/You are typing, so I am waiting… I'll continue a few seconds after you stop, or click elsewhere/.test(t)) sawWaiting = true; }).catch(() => {}); }, 80);
     let typed;
     try { typed = await typeInto(page, kind); await filledMsg(page); } finally { clearInterval(poll); }
     assert.equal(await page.inputValue("#f11"), typed, "everything the person typed is in the box they were in");
@@ -325,7 +326,8 @@ for (const sys of Object.keys(SYSTEMS)) for (const ctl of ["sel", "cmb", "rad"])
       assert.equal(await lgHolds(page, ctl), txt, "the answer on the form is still there");
       const r = await lgRows(page);
       assert.equal(r.length, 1, `listed once: ${r}`);
-      assert.match(r[0], /Already answered on the form, please check/);
+      assert.match(r[0], new RegExp(`On the form: ${txt} · Your profile: No$`), "the form's value and the profile's, in one row");
+      assert.match(await shadow(page), /1 answers were already on the form, please check/, "a group of its own");
       assert.doesNotMatch(r[0], /You changed this/);
       await page.close();
     });
@@ -376,6 +378,41 @@ for (const sys of Object.keys(SYSTEMS)) {
     assert.match(r[0], /You changed this: Alexander$/);
     await page.close();
   });
+  // an option that only contains the profile's word is another answer; shown as a whole option (also a search box, whose list is closed)
+  for (const ctl of ["sel", "cmb", "rad"]) for (const [want, chose] of [["Male", "Female"], ["Asian", "Asian Indian"], ["White", "Non-White"], ["Veteran", "Not a veteran"]]) {
+    test(`voluntary ${sys} / ${ctl}: the person chose "${chose}" before the pack came, the profile says "${want}": kept, listed as theirs`, { skip, timeout: 90000 }, async () => {
+      const page = await open(sys, { late: true, html: legalForm(sys, ctl, { opts: [want, chose, "I do not wish to answer"] }), pack: legalPack(sys, want, "voluntary") });
+      await lgPick(page, ctl, chose);
+      await filledMsg(page);
+      assert.equal(await lgHolds(page, ctl), chose);
+      const r = await lgRows(page);
+      assert.equal(r.length, 1, `listed once: ${r}`);
+      assert.match(r[0], new RegExp(`You changed this: ${chose}$`));
+      await page.close();
+    });
+  }
+  // the same thing in another form is the same: not rewritten, not listed
+  for (const [what, typed, value] of [["phone", "(555) 123-4567", "+1 555 123 4567"], ["phone with the country code", "+1 (555) 123-4567", "5551234567"],
+    ["e-mail", "ALEX@Example.com", "alex@example.com"], ["web address", "https://example.com/in/alex/", "example.com/in/alex"], ["web address (scheme)", "example.com/in/alex", "https://www.example.com/in/alex/"]]) {
+    test(`text ${sys}: the person typed the same ${what} in another form before the pack came: not rewritten, not listed`, { skip, timeout: 90000 }, async () => {
+      const pack = legalPack(sys); pack.questions[1].value = value;
+      const page = await open(sys, { late: true, html: legalForm(sys, "sel"), pack });
+      await page.click("#nm"); await page.keyboard.type(typed);
+      await filledMsg(page);
+      assert.equal(await page.inputValue("#nm"), typed, "what the person typed is as they left it");
+      assert.equal((await rows(page)).filter((x) => x.includes("Preferred name")).length, 0, "not listed");
+      await page.close();
+    });
+  }
+  test(`text ${sys}: a different phone number the person typed stays theirs (digits compared, not a part of them)`, { skip, timeout: 90000 }, async () => {
+    const pack = legalPack(sys); pack.questions[1].value = "555 123 4567";
+    const page = await open(sys, { late: true, html: legalForm(sys, "sel"), pack });
+    await page.click("#nm"); await page.keyboard.type("(555) 123-9999");
+    await filledMsg(page);
+    assert.equal(await page.inputValue("#nm"), "(555) 123-9999");
+    assert.equal((await rows(page)).filter((x) => x.includes("Preferred name")).length, 1);
+    await page.close();
+  });
   for (const mode of ["late", "hold"]) test(`combobox ${sys} / ${mode}: half a word the person typed and did not choose stays in the box and is listed for them to finish; nothing is chosen`, { skip, timeout: 90000 }, async () => {
     const page = await open(sys, { late: mode === "late", hold: mode === "hold", html: legalForm(sys, "cmb"), pack: legalPack(sys) });
     await page.click("#lg"); await page.keyboard.type("zz");
@@ -386,6 +423,37 @@ for (const sys of Object.keys(SYSTEMS)) {
     assert.equal(r.length, 1, `listed once: ${r}`);
     assert.doesNotMatch(r[0], /You changed this|Already answered/);
     assert.equal(await page.evaluate(() => [...[...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.querySelectorAll(".d.r")].length > 0), true, "listed with the ones that are theirs to do (red)");
+    await page.close();
+  });
+}
+
+// ---- panel wording and grouping
+for (const sys of Object.keys(SYSTEMS)) {
+  test(`panel ${sys}: a legal question that already holds the very answer of the profile is listed like one the extension chose ("please check"), not among the ones already on the form`, { skip, timeout: 90000 }, async () => {
+    const page = await open(sys, { lateScript: true, html: legalForm(sys, "sel"), pack: legalPack(sys) });
+    await lgSet(page, "sel", "No");
+    await inject(page);
+    await filledMsg(page);
+    const r = await lgRows(page);
+    assert.equal(r.length, 1, `listed once: ${r}`);
+    assert.doesNotMatch(r[0], /On the form:|You changed this/);
+    assert.doesNotMatch(await shadow(page), /answers were already on the form/);
+    assert.equal(await page.evaluate(() => [...[...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.querySelectorAll("li")].find((l) => l.textContent.includes("Sponsorship")).querySelector(".d").className.includes("y")), true, "yellow");
+    await page.close();
+  });
+  test(`panel ${sys}: a long legal question is shown in full (wraps, at least 60 characters), the row of one already on the form is yellow, not red`, { skip, timeout: 90000 }, async () => {
+    const long = "Will you now or in the future require sponsorship for employment visa status (for example, H-1B status)?";
+    const html = legalForm(sys, "sel").replace(">Sponsorship<", `>${long}<`);
+    const pack = legalPack(sys); pack.questions[0].label = long;
+    const page = await open(sys, { lateScript: true, html, pack });
+    await lgSet(page, "sel", "Not sure");
+    await inject(page);
+    await filledMsg(page);
+    const info = await page.evaluate(() => { const li = [...[...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.querySelectorAll("li")].find((l) => l.textContent.includes("Will you now"));
+      const l = li.querySelector(".l"); return { colour: li.querySelector(".d").className, clipped: l.scrollWidth > l.clientWidth + 1, text: l.textContent.length, white: getComputedStyle(l).whiteSpace }; });
+    assert.match(info.colour, /\by\b/, "yellow");
+    assert.equal(info.clipped, false, "nothing cut off");
+    assert.ok(info.text >= 60 && info.white !== "nowrap", JSON.stringify(info));
     await page.close();
   });
 }

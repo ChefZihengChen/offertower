@@ -180,27 +180,30 @@
       : isList ? !!ctl.textContent.trim() && !J.isPlaceholder(ctl.textContent) : !!String(ctl.value || "").trim();
     if (!held) return false;
     // what the box holds is the very answer the extension would give: kept, and nothing is said (no "you changed this")
-    if (answer != null && holdsAnswer(ctl, box, radios, isList, answer)) return true;
+    // (a legal question: it is listed yellow like an answer the extension chose itself, "from your profile, please check")
+    if (answer != null && holdsAnswer(ctl, box, radios, isList, answer)) { if (legal) mark(ctl, "check"); return true; }
     const label = labelOf(ctl);
     if (!label) return false;
     const e = todo.get(label);
     if (e && (e.kind === "mine" || e.kind === "prefilled")) return true;
-    todo.set(label, touched ? { kind: "mine", box } : { kind: "prefilled", box });
+    todo.set(label, touched ? { kind: "mine", box } : { kind: "prefilled", box, profile: answer == null ? "" : String(answer) });
     if (!touched) J.mark(box, "check", T("labelPrefilled"));
     return true;
   }
   // Whole-answer comparison, never letters ("Not sure" is not "No", "Alexander" is not "Alex"): a radio or list by the same matching the
   // fill uses to choose, a text box by its text with case and punctuation put aside, as a whole.
   function holdsAnswer(ctl, box, radios, isList, answer) {
-    const one = (s) => String(s == null ? "" : s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
     if (radios.length) {
       const on = radios.filter((r) => r.checked);
       const pick = J.best(radios, answer, (r) => (r.closest("label") || {}).innerText || r.value) || J.best(radios, answer, (r) => r.value);
       return on.length === 1 && on[0] === pick;
     }
-    if (isList) return !!J.best([ctl.textContent.trim()], answer, (x) => x);
+    if (isList) {      // one option on show: the same whole option, or the answer followed by a comma ("No, I do not require ...")
+      const h = J.norm(ctl.textContent), w = J.norm(answer);
+      return !!w && (h === w || h.startsWith(w + ","));
+    }
     if (J.isPhone(ctl)) return J.sameValue(ctl, ctl.value, answer);
-    return !!one(answer) && one(ctl.value) === one(answer);
+    return J.sameText(ctl.value, answer);
   }
   async function text(id, v) {
     const el = A(id);
@@ -471,11 +474,12 @@
         const rows = [...items];
         const of = (...kinds) => rows.filter(([, v]) => kinds.includes(v.kind));
         const list = (r, f) => `<ul>${r.map(([l, v]) => `<li>${esc(l)}: ${esc(f(v))}</li>`).join("")}</ul>`;
-        const red = of("need", "failed"), yellow = of("check", "prefilled"), grey = of("voluntary", "consent"), mine = of("mine");
+        const red = of("need", "failed"), yellow = of("check"), pre = of("prefilled"), grey = of("voluntary", "consent"), mine = of("mine");
         set(`<p>${esc(T("filledN", n))}${esc(T("sentenceEnd"))}</p>`
           + (red.length ? `<p class="g">${esc(T("leftN", red.length))}</p>${list(red, (v) => (v.kind === "failed" ? T("tagFailed") : v.legal ? T("tagLegal") : T("tagNeed")))}` : "")
           + captcha(c)
-          + (yellow.length ? `<p class="g">${esc(T("checkN", yellow.length))}</p>${list(yellow, (v) => (v.kind === "prefilled" ? `${T("tagPrefilled")}${J.shown(v.box) ? ": " + J.shown(v.box) : ""}` : v.value || ""))}` : "")
+          + (yellow.length ? `<p class="g">${esc(T("checkN", yellow.length))}</p>${list(yellow, (v) => v.value || "")}` : "")
+          + (pre.length ? `<p class="g">${esc(T("preN", pre.length))}</p>${list(pre, (v) => { const f = J.shown(v.box); return !f ? T("tagPrefilled") : v.profile ? T("preRow", f, v.profile) : T("preForm", f); })}` : "")
           + (grey.length ? `<p class="g">${esc(T("yoursN", grey.length))}</p>${list(grey, (v) => (v.kind === "consent" ? T(v.sign ? "tagSign" : "tagConsent") : T("tagWdVoluntary")))}` : "")
           + (mine.length ? `<p class="g">${esc(T("mineN", mine.length))}</p>${list(mine, (v) => { const now = J.shownMine(v.box, T("tickedWord"), T("unTickedWord")); return now ? `${T("tagMine")}: ${now}` : T("tagMine"); })}` : "")
           + `<p class="f">${esc(T("wdSteps"))}</p>`);

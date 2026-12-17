@@ -103,6 +103,20 @@
     return a.length >= 7 && (a === b || (b.length > a.length && b.endsWith(a) && a.length >= 10) || (a.length > b.length && a.endsWith(b) && b.length >= 10));
   }
 
+  /** Is this text, as a whole, the same thing as that one? Case, spaces, punctuation put aside; a web address without its scheme, "www."
+   *  and trailing slashes; a phone number by its digits (a country code 1 aside). Never a part of a word: "Alexander" is not "Alex". */
+  function sameText(a, b) {
+    const flat = (s) => String(s == null ? "" : s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+    const url = (s) => String(s == null ? "" : s).trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/[/?#]+$/, "");
+    const x = flat(a), y = flat(b);
+    if (!x || !y) return false;
+    if (x === y) return true;
+    if (/^[a-z][\w.-]*\.[a-z]{2,}(\/|$)/i.test(url(a)) && /^[a-z][\w.-]*\.[a-z]{2,}(\/|$)/i.test(url(b)) && !/@/.test(String(a)) && flat(url(a)) === flat(url(b))) return true;
+    const ph = (s) => /^\+?[\d\s().-]{7,}$/.test(String(s).trim());
+    if (ph(a) && ph(b)) { const p = phoneDigits(a), q = phoneDigits(b); return p.length >= 7 && (p === q || (q.length > p.length && q.endsWith(p) && p.length >= 10) || (p.length > q.length && p.endsWith(q) && q.length >= 10)); }
+    return false;
+  }
+
   async function setText(el, v) {
     // when the cursor is in another box (the person's), this one is written without taking the cursor: no focus, no blur
     const other = typeof document !== "undefined" && isFieldEl(document.activeElement) && document.activeElement !== el;
@@ -768,7 +782,7 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
   };
 
   Object.assign(J, { shown, shownMine, mark, unmark, colourOf, captchaFind, captchaVisible, legalWant, plainOptions, isAgreement, isSignature, sameCompany, setLive: (o) => { live = o; }, ownWrite: () => writing > 0, typing: typingNow, keepFocus, plan, isPlaceholder, flagged: (e) => flagged.has(e), typedAt: () => typedAt,
-    userField: () => (typeof document !== "undefined" && isFieldEl(document.activeElement) ? document.activeElement : null), match, bestKind, norm, sameValue, phoneDigits, isPhone, sleep, waitFor, visible, best, setNative, setText, setSelect, choose, chooseMany, pickCombo, pickLocation, attachFile, fillBox, press });
+    userField: () => (typeof document !== "undefined" && isFieldEl(document.activeElement) ? document.activeElement : null), match, bestKind, norm, sameValue, sameText, phoneDigits, isPhone, sleep, waitFor, visible, best, setNative, setText, setSelect, choose, chooseMany, pickCombo, pickLocation, attachFile, fillBox, press });
 })();
 // for the unit tests in node; a page has no `module`
 if (typeof module !== "undefined" && module.exports) module.exports = globalThis.__jh;

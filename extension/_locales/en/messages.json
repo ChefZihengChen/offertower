@@ -18,7 +18,16 @@
     "message": "Filling in the form… just a few seconds."
   },
   "typing": {
-    "message": "You are typing, so I am waiting…"
+    "message": "You are typing, so I am waiting… I'll continue a few seconds after you stop, or click elsewhere"
+  },
+  "preN": {
+    "message": "$1 answers were already on the form, please check"
+  },
+  "preRow": {
+    "message": "On the form: $1 · Your profile: $2"
+  },
+  "preForm": {
+    "message": "On the form: $1"
   },
   "tagNeed": {
     "message": "Yours to answer"

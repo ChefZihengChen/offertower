@@ -435,10 +435,18 @@
   function holdsOurs(q, box) {
     const p = J.plan(box, q);
     if (p) return p.picks.length > 0 && p.picks.length === p.now.length && p.picks.every((x) => p.now.includes(x));
-    if (box.querySelector('[role="combobox"], input[aria-autocomplete="list"]')) { const s = J.shown(box); return !!s && !!J.best([s], q.value, (x) => x); }
+    if (box.querySelector('[role="combobox"], input[aria-autocomplete="list"]')) {
+      // the list may be closed, so only what is on show can be compared: the same whole option, or the profile's word followed by a
+      // comma ("No" and "No, I do not require sponsorship"). "Female" is not "Male", "Asian Indian" is not "Asian": when unsure, theirs.
+      const flat = (s) => String(s).toLowerCase().replace(/\s+/g, " ").trim();
+      const have = J.shown(box).split(/;\s*/).map(flat).filter(Boolean);
+      const want = (Array.isArray(q.value) ? q.value : String(q.value == null ? "" : q.value).split(/;\s*/)).map(flat).filter(Boolean);
+      const same = (h, w) => norm1(h) === norm1(w) || h.startsWith(w + ",");
+      return have.length > 0 && have.length === want.length && have.every((h) => want.some((w) => same(h, w))) && want.every((w) => have.some((h) => same(h, w)));
+    }
     const ph = [...box.querySelectorAll("input")].find((i) => J.isPhone(i));
     if (ph) return J.sameValue(ph, ph.value, q.value);
-    return norm1(J.shown(box)) === norm1(q.value) && !!norm1(q.value);
+    return J.sameText(J.shown(box), q.value);
   }
   // a search box with half a word in it and nothing chosen: the person stopped in the middle (it holds text, shows no choice)
   const halfTyped = (box) => { const c = box && box.querySelector('[role="combobox"], input[aria-autocomplete="list"]'); return !!c && String(c.value).trim() !== "" && !J.shown(box); };
@@ -540,6 +548,10 @@
     const th = here ? theirs(q, here, initial[qi]) : null;
     if (th === "mine") { userSet.add(qi); continue; }
     if (th === "prefilled") { todo.push({ q, f, kind: "prefilled", qi }); continue; }
+    // a text box that already holds the same thing in another form (a phone number with other brackets, an e-mail in other case, a web
+    // address with or without https or the last slash): not rewritten, not listed; it counts as filled
+    if (here && !J.plan(here, q) && !here.querySelector('[role="combobox"], input[aria-autocomplete="list"]') && J.shown(here)
+      && J.shown(here) !== String(q.value) && holdsOurs(q, here)) { filled++; progress++; counted.add(qi); continue; }
     if (needsCursor(q, f)) {
       const user = J.userField();
       if (!deferred.has(qi) && J.typedAt() > startAt && user && !(here && here.contains(user))) { deferred.add(qi); order.push(qi); continue; }
@@ -730,6 +742,7 @@
       .ft{flex:none;padding:6px 12px 10px;border-top:1px solid #e2e8f0;background:#fff} .ft:empty{display:none} .ft .f{margin:0} .m{margin:0 0 6px} .gh{margin:10px 0 2px;font-weight:600;font-size:13px}
       ul{list-style:none;margin:2px 0 6px;padding:0} li{display:flex;gap:6px;align-items:baseline;padding:5px 0;border-top:1px solid #f1f5f9;cursor:pointer}
       li:hover .l{text-decoration:underline}
+      li.w{flex-wrap:wrap} li.w .l{white-space:normal;flex:1 1 calc(100% - 26px);overflow:visible} li.w .t{max-width:100%;margin-left:22px;text-align:left}
       .d{width:16px;height:16px;border-radius:50%;flex:none;transform:translateY(2px);box-sizing:border-box;font-size:11px;line-height:16px;text-align:center;color:#fff;font-weight:700}
       .r{background:#e11d48}.y{background:#b45309}.g{border:2px solid #94a3b8;background:#fff} .l{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .ai{font-size:10px;color:#b45309;border:1px solid #b45309;border-radius:4px;padding:0 4px;flex:none}
@@ -777,19 +790,22 @@
       const f = x.box && x.box.querySelector("input, textarea, select, button");
       if (f) setTimeout(() => f.focus({ preventScroll: true }), 400);
     };
-    const row = (x) => `<li data-i="${x.i}"><span class="d ${x.c}">${x.c === "r" ? "!" : x.c === "y" ? "✓" : ""}</span><span class="l" title="${esc(x.label)}">${esc(x.label)}</span>${x.ai ? `<span class="ai">${esc(T(x.aiText ? "tagAiText" : "tagAi"))}</span>` : ""}<span class="t" title="${esc(x.tag)}">${esc(x.kind === "check" ? cut(x.tag) : x.tag)}</span></li>`;
+    const row = (x) => `<li data-i="${x.i}"${x.rank === 0 ? ' class="w"' : ""}><span class="d ${x.c}">${x.c === "r" ? "!" : x.c === "y" ? "✓" : ""}</span><span class="l" title="${esc(x.label)}">${esc(x.label)}</span>${x.ai ? `<span class="ai">${esc(T(x.aiText ? "tagAiText" : "tagAi"))}</span>` : ""}<span class="t" title="${esc(x.tag)}">${esc(x.kind === "check" ? cut(x.tag) : x.tag)}</span></li>`;
     function draw() {
       const rows = [];
       const add = (list) => list.map((x) => { const r = { ...x, i: rows.length }; rows.push(r); return r; });
       const mineTag = (x) => { const v = J.shownMine(x.box || (x.f && (x.f.box || x.f.el)), T("tickedWord"), T("unTickedWord")) || (x.f && x.f.el && x.f.el.value) || ""; return v ? `${T("tagMine")}: ${cut(v)}` : T("tagMine"); };
-      const prefTag = (x) => { const v = J.shown(x.box || (x.f && (x.f.box || x.f.el))) || ""; return v ? `${T("tagPrefilled")}: ${cut(v)}` : T("tagPrefilled"); };
+      // "On the form: X · Your profile: Y" (only the form's value when the profile has no answer for this question)
+      const prefTag = (x) => { const v = J.shown(x.box || (x.f && (x.f.box || x.f.el))) || ""; const p = x.q && x.q.value != null ? String(x.q.value) : "";
+        return !v ? T("tagPrefilled") : p ? T("preRow", cut(v, 60), cut(p, 60)) : T("preForm", cut(v, 60)); };
       const items = st.items.map((x) => ({ c: x.kind === "mine" ? "m" : J.colourOf(x.kind), kind: x.kind, label: x.q.label || "", box: x.box, ai: x.kind !== "mine" && x.q.check === "ai", aiText: x.q.check === "ai" && isText(x), rank: x.q.check === "legal" ? 0 : x.q.check === "ai" ? 1 : 2, tag: x.kind === "mine" ? mineTag(x) : x.kind === "prefilled" ? prefTag(x) : x.kind === "check" ? x.value || "" : x.kind === "consent" && J.isSignature(x.q.label || "") ? T("tagSign")
         // (the web page's own words for a question it could not tell is about the person; the pack names it with hint: "someone_else")
         : x.kind === "need" && x.q.hint === "someone_else" ? T("tagSomeoneElse") : x.kind === "need" && x.q.hint === "legal" ? T("tagLegal") : TAG[x.kind] }));
       const order = ["resume", "need", "failed", "voluntaryReq"];
       const red = add(items.filter((x) => x.c === "r").sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind)));
       if (st.captcha) red.push(...add([{ c: "r", kind: "captcha", label: T("captchaLabel"), tag: T("captchaTag"), el: st.captcha.el }]));
-      const yellow = add(items.filter((x) => x.c === "y").sort((a, b) => a.rank - b.rank));
+      const yellow = add(items.filter((x) => x.c === "y" && x.kind !== "prefilled").sort((a, b) => a.rank - b.rank));
+      const pre = add(items.filter((x) => x.kind === "prefilled"));      // (already on the form, not chosen by the extension: a group of their own)
       const grey = add(items.filter((x) => x.c === "g"));
       const mine = add(items.filter((x) => x.c === "m"));
       const b = st.batch;
@@ -798,6 +814,7 @@
         + (red.length ? `<p class="gh">${esc(T("leftN", red.length))}</p><ul>${red.map(row).join("")}</ul>${st.captcha ? `<p class="f">${esc(T("captchaNote"))}</p>` : ""}` : "")
         + (yellow.length ? `<p class="gh">${esc(T("checkN", yellow.length))}</p><ul>${yellow.map(row).join("")}</ul>${yellow.some((x) => !x.ai) ? `<p class="f">${
           profileUrl ? `<a class="p" href="${esc(profileUrl)}" target="_blank" rel="noopener">${esc(T("fixProfile"))}</a>` : esc(T("fixProfile"))}</p>` : ""}` : "")
+        + (pre.length ? `<p class="gh">${esc(T("preN", pre.length))}</p><ul>${pre.map(row).join("")}</ul>` : "")
         + (grey.length ? `<p class="gh">${esc(T("yoursN", grey.length))}</p><ul>${grey.map(row).join("")}</ul>` : "")
         + (mine.length ? `<p class="gh">${esc(T("mineN", mine.length))}</p><ul>${mine.map(row).join("")}</ul>` : "");
       foot.innerHTML = `<p class="f">${esc(T("checkThenSubmit"))}</p>${skipLink(b)}`;

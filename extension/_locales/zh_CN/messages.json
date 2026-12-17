@@ -18,7 +18,16 @@
     "message": "正在帮你填表…几秒就好。"
   },
   "typing": {
-    "message": "你在打字，我先等一下…"
+    "message": "你在打字，我先等一下…你停手几秒后我会接着填，也可以先点别处"
+  },
+  "preN": {
+    "message": "表上原有 $1 项，请核对"
+  },
+  "preRow": {
+    "message": "表上：$1 · 你的档案：$2"
+  },
+  "preForm": {
+    "message": "表上：$1"
   },
   "tagNeed": {
     "message": "需要你自己答"
