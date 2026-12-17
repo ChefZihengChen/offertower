@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import zlib from "node:zlib";
+import { plainResume } from "../src/lib/resume.ts";
 
 const WEB = path.join(import.meta.dirname, "..");
 const OJ = path.join(WEB, "..", "oj.mjs");
@@ -21,9 +22,10 @@ process.on("exit", () => { for (const d of [DATA, WORK]) fs.rmSync(d, { recursiv
 
 const freePort = () => new Promise((ok) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); });
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+// connection: close: spawnSync (oj) stops this process for a while, and a connection kept from before it may be closed by then
 async function get(url, init = {}) {
   for (let i = 0; ; i++) {
-    try { return await fetch(url, init); } catch (e) { if (i >= 4) throw e; await sleep(1500); }
+    try { return await fetch(url, { ...init, headers: { connection: "close", ...init.headers } }); } catch (e) { if (i >= 4) throw e; await sleep(1500); }
   }
 }
 
@@ -73,7 +75,7 @@ test("jobs pick, want and unwant, and the voluntary answers the AI cannot see", 
   });
   t.after(() => server.kill("SIGTERM"));
   for (let i = 0; i < 150; i++) {
-    if (await fetch(`${base}/privacy`).then((r) => r.ok, () => false)) break;
+    if (await fetch(`${base}/privacy`, { headers: { connection: "close" } }).then((r) => r.ok, () => false)) break;
     await sleep(1000);
   }
   ENV = { OJ_URL: base };
@@ -287,11 +289,30 @@ test("jobs pick, want and unwant, and the voluntary answers the AI cannot see", 
   assert.equal((await handoff(gh.card)).status, 200, "back to fill: the door is open again");
   // a job whose form could not be read (here the Lever and Ashby ones: the preload has no form for them) is "Fill in yourself":
   // it is not counted among the jobs the extension fills, instead of failing later when the pack is handed over
-  const noForm = oj("want", "job:greenhouse:unreadable:800", "--force").out.results[0].result;
-  assert.ok(["ok", "already"].includes(noForm), noForm);
-  let list = "";
-  for (let i = 0; i < 30 && !/data-by="other"/.test(list); i++) { await sleep(1000); list = await (await get(`${base}/apply`)).text(); }
-  assert.match(list, /data-by="other"/, `a pack made without its form is not an extension job: ${list.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 1500)}`);
+  const noForm = oj("want", "job:greenhouse:unreadable:800", "--force").out.results[0];
+  assert.ok(["ok", "already"].includes(noForm.result), noForm.result);
+  // the list holds finished jobs only: the AI hands in honest materials for this one and for one whose form was read
+  const finish = async (id) => {
+    let x = oj("task", "get", `card:${id}`);
+    assert.equal(x.code, 0, x.text);
+    const known = x.out.facts.map(({ id: fid, kind, confirmed, ...content }) => ({ id: fid, kind, section: content.org ?? null, source_turn: null, confirmed, content }));
+    const done = { resume: plainResume(known), gaps: [], answers: (x.out.questions ?? []).map((y) => ({ id: y.id, answer: "", fact_ids: [] })),
+      review: [{ where: "all", text: "every line", verdict: "ok", why: "each says only its facts" }] };
+    for (let i = 0; i < 60; i++) {
+      x = oj("task", "submit", `card:${id}`, draft("done.json", done));
+      if (x.out?.code !== "no_pack") break;   // the page may still be reading the job's form
+      await sleep(1000);
+    }
+    assert.equal(x.code, 0, x.text);
+  };
+  await finish(gh.card);
+  await finish(noForm.card);
+  const list = await (await get(`${base}/apply`)).text();
+  const row = (id) => list.match(new RegExp(`data-ready-row="${id}"[\\s\\S]*?data-auto="${id}"[^>]*>`))?.[0] ?? assert.fail(`card ${id} is not in the list: ${list.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 1500)}`);
+  assert.match(row(noForm.card), /data-by="other"/, "a pack made without its form is not an extension job");
+  assert.doesNotMatch(row(noForm.card).match(/<button[^>]*data-auto[^>]*>/)[0], /bg-blue-700/, "so filling it is not the main button");
+  assert.doesNotMatch(row(gh.card), /data-by=/, "one whose form was read is");
+  assert.match(row(gh.card).match(/<button[^>]*data-auto[^>]*>/)[0], /bg-blue-700/);
   assert.equal(oj("jobs", "pick", "5").out.apply_auth, "fill");
 
   // there is no command that submits

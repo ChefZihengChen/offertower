@@ -2,8 +2,9 @@ import "server-only";
 import crypto from "node:crypto";
 import { after } from "next/server";
 import { prepare } from "@/app/apply/form-pack";
-import { ensureTailorTask } from "./agent";
-import { json, one } from "./db";
+import { closeTailorTask, ensureTailorTask } from "./agent";
+import { cardView } from "./cards";
+import { json, one, q } from "./db";
 import { logEvent } from "./events";
 import { quotaOf, QuotaFull } from "./quota";
 import type { CustomJob } from "./types";
@@ -44,6 +45,71 @@ export async function want(userId: string, source: "feed" | "search" | "paste", 
     else await logEvent(userId, "want", { cardId: id, data: { source } });
   }
   return id;
+}
+
+/** Put a job in the saved list (save_card, db/parts/30_packs.sql): nothing is prepared, nothing counts toward the day. A job
+ *  already being tailored, ready or applied to stays what it is. Returns the card id, or null when there is no such job;
+ *  throws JobClosed. */
+export async function save(userId: string, source: "feed" | "search" | "paste", o: { cardId?: number; jobKey?: string; custom?: CustomJob }, view?: string | null) {
+  const r = (await one<{ r: Outcome }>("select save_card($1::uuid, $2::bigint, $3::text, $4::jsonb, $5::text, $6::text) as r",
+    [userId, o.cardId ?? null, o.jobKey ?? null, o.custom ? json(o.custom) : null, o.custom ? customHash(o.custom) : null, source]))?.r;
+  if (!r || r.outcome === "not_found") return null;
+  if (r.outcome === "closed") throw new JobClosed();
+  const id = Number(r.card_id);
+  // marked in a chat, nobody on it and nothing made: the pages show it in the saved list already, now it is really there
+  const idle = r.outcome === "already" && (await cardView(userId, id))?.stage === "idle";
+  if (idle) {
+    await closeTailorTask(userId, id);
+    await q(`update cards c set decision = 'saved', saved_at = coalesce(c.saved_at, now()), decided_at = null
+      where c.id = $1 and c.user_id = $2 and c.decision = 'want' and c.applied_at is null and not exists (select 1 from packs p where p.card_id = c.id and p.mode = 'agent')`, [id, userId]);
+  }
+  if (r.outcome === "ok" || idle) await logEvent(userId, "save", { cardId: id, view, data: { source } });
+  return id;
+}
+
+/** Take a job out of the saved list: undecided again. Also a job marked in a chat that nobody is on, or one being tailored
+ *  (its run stops). Materials that passed the check, and a job applied to, are not touched. */
+export async function unsave(userId: string, cardId: number, view?: string | null) {
+  await closeUnlessReady(userId, cardId);
+  const done = await one(`update cards c set decision = 'pending', saved_at = null, decided_at = null, skip_reasons = '{}'
+    where c.id = $1 and c.user_id = $2 and c.applied_at is null
+      and (c.decision = 'saved' or (c.decision = 'want' and not exists (select 1 from packs p where p.card_id = c.id and p.mode = 'agent'))) returning c.id`, [cardId, userId]);
+  if (done) await logEvent(userId, "unsave", { cardId, view });
+}
+async function closeUnlessReady(userId: string, cardId: number) {
+  if (!(await one("select 1 as k from cards c join packs p on p.card_id = c.id and p.mode = 'agent' where c.id = $1 and c.user_id = $2 and c.decision = 'want'", [cardId, userId])))
+    await closeTailorTask(userId, cardId);
+}
+
+/** Take back "tailor this one" (running, waiting, paused or failed): the AI stops first, then the job goes back to where it
+ *  was, the saved list or undecided. When materials that passed the check are there, only the new run is cancelled: the
+ *  materials and the decision stay. Taking back a save that was just made makes the job undecided. */
+export async function undo(userId: string, cardId: number, view?: string | null) {
+  await closeTailorTask(userId, cardId);
+  const unsaved = await one("update cards set decision = 'pending', saved_at = null, decided_at = null where id = $1 and user_id = $2 and decision = 'saved' and decided_at is not null returning id", [cardId, userId]);
+  // asked after the task is closed, so a result that came in a moment before counts as materials
+  const ready = !unsaved && await one(`select 1 as k from cards c join packs p on p.card_id = c.id and p.mode = 'agent' left join jobs j on j.job_key = c.job_key
+    where c.id = $1 and c.user_id = $2 and c.decision = 'want' and (j.job_key is null or j.status = 'open')`, [cardId, userId]);
+  if (!unsaved && !ready) await q("select release_card($1::uuid, $2::bigint, false)", [userId, cardId]);
+  await logEvent(userId, "undo", { cardId, view });
+}
+
+/** "Remove" on the list of jobs to apply to: undecided again, whatever it was before; materials are kept, so restore() can
+ *  put it back without writing anything again. */
+export async function remove(userId: string, cardId: number, view?: string | null) {
+  await closeTailorTask(userId, cardId);
+  const r = await one("update cards set decision = 'pending', saved_at = null where id = $1 and user_id = $2 and decision = 'want' and applied_at is null returning id", [cardId, userId]);
+  if (r) await logEvent(userId, "remove", { cardId, view });
+  return !!r;
+}
+
+/** Put a removed job with materials that passed the check back on the list. No run starts, and the day's goal is not asked
+ *  about: it was counted when it was first sent. False when there are no such materials. */
+export async function restore(userId: string, cardId: number, view?: string | null) {
+  const r = await one(`update cards c set decision = 'want', decided_at = coalesce(c.decided_at, now())
+    where c.id = $1 and c.user_id = $2 and c.applied_at is null and exists (select 1 from packs p where p.card_id = c.id and p.mode = 'agent') returning c.id`, [cardId, userId]);
+  if (r) await logEvent(userId, "restore", { cardId, view });
+  return !!r;
 }
 
 /** A job the user wants from a search or a pasted link: a card already decided "want", with its pack started.

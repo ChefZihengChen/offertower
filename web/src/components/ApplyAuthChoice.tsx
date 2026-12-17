@@ -14,7 +14,7 @@ function useAuth(locale: Locale, value: ApplyAuth, chosen: boolean) {
   const t = tFor(locale);
   const s = useSaveOne<ApplyAuth>(locale, chosen ? value : null, {
     body: (v) => ({ apply_auth: v }),
-    said: (v) => v === "fill" ? t("已保存。下次点「开始投」，插件会替你填表。", "Saved. Next time you start applying, the extension fills the forms.")
+    said: (v) => v === "fill" ? t("已保存。下次点【自动申请】，插件会替你填表。", "Saved. Next time you press \"Auto-fill application\", the extension fills the form.")
       : t("已保存。插件不再填新的表。已经打开的表里填好的内容还在，请自己检查。", "Saved. The extension fills no more forms. Anything already filled in open tabs stays there; please check it."),
     after: (v) => { if (v !== "fill") tell("revoke"); },
   });

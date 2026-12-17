@@ -1,6 +1,6 @@
 ---
 name: oj-apply
-description: 用户说"今天帮我投 N 个"、"帮我投几个"、"apply to N jobs today"、"apply to some jobs for me"时使用：替用户从岗位里挑 N 个，列名单问一次，用户同意后标想投、逐份定制材料，最后请用户去网页点"开始投"，由插件填表、用户自己点提交。Pick N jobs for the user, ask once, tailor each, then the user starts the batch and clicks Submit themselves.
+description: 用户说"今天帮我投 N 个"、"帮我投几个"、"apply to N jobs today"、"apply to some jobs for me"时使用：替用户从岗位里挑 N 个，列名单问一次，用户同意后标想投、逐份定制材料，最后请用户去网页的"等待投递"，由插件填表、用户自己点提交。Pick N jobs for the user, ask once, tailor each, then the user opens the forms from Ready to apply and clicks Submit themselves.
 ---
 
 # 今天帮我投 N 个
@@ -21,7 +21,7 @@ description: 用户说"今天帮我投 N 个"、"帮我投几个"、"apply to N 
 - **绝不替用户注册或登录公司网站的账号，不碰验证码。** 那样的岗位列在"要你本人完成"里，用户要才加。
 - **自愿题**（性别、种族、退伍、残障等）的答案只有用户能在网页「我的档案」的「申请表固定答案」里改。你看不到、不问、不记、不替他选。用户让你填：「这几题我看不到，也改不了。在「我的档案」的「申请表固定答案」里改。」
 - 工作许可和担保按档案里的签证身份和"要不要担保"填，不是你改的。不给签证或法律意见，拿不准请他问学校的国际学生办公室。
-- **用户没说"好"之前，一个岗位也不标想投**（不运行 `want`）。
+- **用户没说"好"之前，一个岗位也不标想投**（不运行 `want`）。"标想投"只是这条命令做的事，网页上没有叫这个名字的按钮，别让用户去找。
 - 材料不编造：定制照 `oj-tailor` 做，事实只来自 `task get` 返回的 `facts`。申请表每题的答案都要带 `about`（`work` / `personal` / `legal` / `sign` / `unsure`，拿不准写 `unsure`）：只有 `work` 的答案会保留，身份、健康、家庭、工作许可、担保、签名、日期这些由用户自己答；具体写法和例子见 `oj-tailor` 第 5 步的 `answers`。
 
 ## 步骤
@@ -48,22 +48,22 @@ description: 用户说"今天帮我投 N 个"、"帮我投几个"、"apply to N 
 6. 用户说好之后才运行 `node oj.mjs want <id> <id> ... --json`（`id` 是 `jobs pick` 给的 `card:<n>` 或 `job:<key>`，一次最多 30 个）。每个 id 的结果是 `ok`、`already`（已经想投）、`closed`（岗位关了）、`not_found`、`skipped`（用户之前点过不合适，不替他改）、`applied`、`sample`。关了或没了的，从剩下的候选里补一个，说一声。
    - 返回 `quota_full`（整体 `ok` 是 false，但前面的可能已经标上了）：看 `marked`（这次标上的）和 `not_marked`（没标上的，原因在 `results`），如实告诉用户：「标上了 …，没标上 …（今天的目标满了）。」**只有用户在对话里明确说要超过，才对 `not_marked` 里目标满的那几个重跑命令并加 `--force`**（名单那一步他已经同意超出的也算）。 他没说，就只做 `marked` 里的。
    - 用户后来说"这个不要了"：`node oj.mjs unwant card:<n>`。已申请的撤不了。
-7. 逐份定制，**照 `oj-tailor` 做**（它的规则、复核、不编造的底线都不变，这里不重写）：`node oj.mjs tasks --json` 里 `kind` 为 `tailor` 的，用 `card:<n>` 取。**做完一份马上交一份**，不攒到最后。某一份没通过检查就接着改（改措辞，不改事实）；改不过去就停在那一份，继续做别的，最后告诉用户。额度用完或出错，已交的都保留。
+7. 逐份定制，**照 `oj-tailor` 做**（它的规则、复核、不编造的底线都不变，这里不重写）：`node oj.mjs tasks --json` 里 `kind` 为 `tailor` 的，用 `card:<n>` 取。返回 `in_progress` 的是网页正在写，别抢，跳过它，收尾时说一声。**做完一份马上交一份**，不攒到最后。某一份没通过检查就接着改（改措辞，不改事实）；改不过去就停在那一份，继续做别的，最后告诉用户。额度用完或出错，已交的都保留。
 8. 收尾，做到授权的那一步为止；先重新读一次 `profile get` 的 `apply_auth`，网址用 `doctor` 返回的，不写死端口。
    - `fill`：
      ```
      N 份都写好了。
-     打开 <url>/apply 。装了插件：点「开始投」，一次最多开 5 份，切到哪份，插件就填哪份。
-     没装插件：一份份打开，按页面上的答案自己填。
+     打开 <url>/apply 。装了插件：点【自动申请】，或者点「一次打开 N 份」，最多 5 份，切到哪份，插件就填哪份。
+     没装插件：点【打开链接】，按材料页的答案自己填。
      黄色的题请核对，Submit 你自己点。
      有一条要你确认：……（有就写，没有就不写这一行）
      ```
-     插件是可选的：没装时同一个按钮会一份一份打开，你照页面上的答案填就行。
-   - `materials`（不提插件，不提「开始投」）：
+     插件是可选的，没装也能投。「一次打开 N 份」在有两份以上能用插件填时才出现。
+   - `materials`（不提插件，不提【自动申请】）：
      ```
      N 份都写好了，我就做到这里。
      打开 <url>/apply ，一份份下载简历、复制答案，自己填表提交。
-     投完点「已提交，下一个」，或者告诉我投了哪几个，我来记。
+     投完点【我已投】，或者告诉我投了哪几个，我来记。
      ```
    有没做成的：「写好了 2 份，Harborpoint Health 那份没通过检查，我接着改。前两份可以先投。」（公司名换成实际的）
 9. 用户说「这几个投了」（没装插件、插件没自动记上，或授权是只生成材料）：**只有用户亲口说投了，才记。** 写成 `.oj/track.json`，运行 `node oj.mjs track submit .oj/track.json --json`：`[{ "card": <n>, "to_stage": "applied", "source": "ai_chat", "summary": "用户说已投" }]`（格式见 `oj-track` 第 A 段）。没说投了的不记。

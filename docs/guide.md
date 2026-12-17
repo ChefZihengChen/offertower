@@ -12,10 +12,11 @@ describes what the code does today.
 1. In the project folder, run `npm run dev` and keep that terminal open.
 2. Open this folder in Claude Code, Codex or Antigravity and say "start". Give it your old resume and answer the few
    questions only you can answer: sponsorship, your current status, graduation date, the roles and places you want,
-   and your resume header. It turns your experience into "facts" and writes a base resume. See it on the Resume page.
+   and your resume header. It turns your experience into "facts" and writes a base resume. See it on the Profile page,
+   under "Resume".
 3. Tell your AI "refresh jobs". It runs `python3 pipeline/run.py` to read the job boards, then `node oj.mjs jobs
    import` to load them into the app. The first import of real jobs removes the fictional sample jobs (samples you
-   already marked "Want" stay).
+   saved stay).
 
 **Every day after that (10 to 20 minutes)**
 
@@ -23,26 +24,60 @@ describes what the code does today.
    second run is quick.
 2. Open "Today": at most 10 jobs a day, at most 2 from one company. Each says why it was picked for you (role, place,
    skills, sponsorship record and so on). Swipe the cards or use the list. A job you have not decided on stays 7 days.
-3. Press "Want" or "Pass". Each job you want is queued for your AI. Past your daily goal (10 unless you change it) the
-   app asks before adding one more; you can tell it not to ask again today.
-4. Send your AI the sentence the page shows, "tailor all my jobs". It tailors the resume to each posting, writes the
-   written answers of the form, and hands each job to the app, which checks it. The pages update themselves.
-   Rather not pick yourself? Tell your AI "apply to 5 jobs today" (1 to 30). It shows you a list and asks once, then
-   writes the resumes and answers; this uses some of your AI plan.
-5. On "To apply", check the resume and answers and press "Start applying". With the extension, up to 5 forms open at
-   once and each is filled when you switch to it; without it, you go one job at a time and copy the answers with the
-   Copy buttons. Filling in a form uploads your resume first; some hiring systems receive that file before you click
-   Submit.
+3. For each job, press one of three:
+   - "Tailor materials": you want to apply. Your AI starts writing at once (see the next section).
+   - "Save": not sure yet. The job goes to "Saved" and uses none of your plan. Come back later and tailor one, or press
+     "Tailor all".
+   - "Not a fit": it leaves the list.
+
+   Past your daily goal (10 unless you change it) the app asks before tailoring one more; you can tell it not to ask
+   again today. Saved jobs do not count toward the goal.
+4. Finished jobs show up in "Ready to apply". "See materials" shows the resume and the answers. Each job has two ways to
+   go on:
+   - "Open link" opens the posting, and you fill in the form yourself, with the Copy buttons next to the answers.
+   - "Auto-fill application" opens the company's form and the extension fills it in. "Open N at once" does this for up
+     to 5 jobs; each form is filled when you switch to it.
+
+   Filling in a form uploads your resume first; some hiring systems receive that file before you click Submit.
+5. If the extension cannot fill a form (it is not installed, or the company wants an account first), the page says why
+   and what to do instead.
 6. Check what is yellow (filled from your profile, or chosen by your AI) and answer what is red. Signatures, dates,
    agreements, captchas and sign-ins are left to you as well.
-7. You press Submit yourself. Then mark the job as applied in the app (the extension records it for you when it sees
-   the success page). You can undo a wrong mark.
+7. You press Submit yourself. Then press "I applied" in the app (the extension records it for you when it sees the
+   success page). You can undo a wrong mark. The job moves to "Applications".
 
 To keep the extension from filling forms, choose "Prepare materials only" under "What you let us do" on the Profile
 page: the app then hands it nothing. Only you can change this, not your AI.
 
 For a job you found elsewhere, use "Add a job" at the top: public links on Greenhouse, Lever and Ashby are read
-directly; for other sites, paste the whole posting.
+directly; for other sites, paste the whole posting. Then press "Tailor materials" or "Save".
+
+## What "Tailor materials" does
+
+- The app starts the Claude Code or Codex on your computer, in the background, on your own plan. You do not need to
+  open it. If neither is found, the page says so and the job stays where it was. If you have both, pick one on the
+  Profile page, under "AI for tailoring".
+- The AI gets text and gives back text. In these runs it cannot read files, go online or run commands. If it tries, it
+  is stopped and nothing is kept.
+- It writes a draft, a second call to the AI reviews the draft against your facts without seeing how it was written,
+  and the app runs its own check. Lines that do not pass are rewritten. After 4 rounds without passing, the job says
+  "Not finished" and nothing is kept.
+- One job usually takes a minute or two. Two are written at the same time; the rest wait in line.
+- You are in charge: "Pause" stops at once and keeps the draft, "Resume" goes on from there, "Undo" stops it and puts
+  the job back where it was (Saved, or undecided). "Pause all" and "Resume all" are on "Ready to apply".
+- If you stop the app, unfinished jobs go on when you start it again. Paused ones stay paused.
+- If your plan runs out or your AI tool is signed out, everything pauses, and the page says why. Press "Resume" when it
+  is fixed.
+
+**In a chat instead.** This works with Claude Code, Codex and Antigravity, opened in this folder:
+
+- "apply to 5 jobs today" (1 to 30): your AI shows you a list, asks once, then writes the materials.
+- Paste a posting and ask for the application materials.
+- "tailor #12": one job. The number is at the end of the address of that job's materials page (`/apply/12`).
+- "tailor all my jobs": the jobs already picked in a chat and not written yet, and those the page did not finish. Saved
+  jobs are not included; for those, press "Tailor all" on the page.
+
+A job the page is working on is left alone by the AI in the chat. To do it in the chat, press "Pause" on the page first.
 
 ## Updating to a new version
 
@@ -101,21 +136,31 @@ All of it is in the project folder on this computer, and none of it goes into Gi
 
 | Where | What |
 |---|---|
-| `web/.devdata/` | The local database: profile, facts, resumes, wanted jobs, form answers, imported jobs; also the AI's token `agent-token` and the app's address `agent-url`. |
-| `.oj/` | Drafts (JSON) your AI writes before handing them to the app; they can hold your old resume's text. |
+| `web/.devdata/` | The local database: profile, facts, resumes, saved jobs, half-written drafts, finished materials, form answers, imported jobs; also the AI's token `agent-token` and the app's address `agent-url`. |
+| `.oj/` | Drafts (JSON) your AI writes in a chat before handing them to the app; they can hold your old resume's text. |
 | `pipeline/out/` | The fetched jobs, which the app imports. |
 | `pipeline/.work/` | The fetch cache. Delete it to read every board again. |
 | The browser extension | Application packs stay in the browser session only, at most 6 hours, cleared when the browser closes. |
 
-When an AI is involved, your AI tool reads your profile, facts and the postings, under that tool's own terms. The app
-itself never sends them to an AI service.
+The app does not connect to any AI service and asks for no key. What your AI sees depends on how you use it:
+
+- **You press "Tailor materials".** The app starts your AI tool and gives it the posting (with the company, title and
+  link), the form's written questions, your facts and the text of your base resume. Your tool sends this to its own
+  provider, under its own terms. The app does not give it the name, email and phone in your resume header, your answers
+  about visa and sponsorship, or your voluntary answers (gender, race and the like).
+- **You work in a chat.** Your AI can read your whole profile, including the resume header and visa status, but not your
+  voluntary answers. This also goes to its provider.
+
+Your facts are sent as they are written. If a fact holds your name or an email address, for example in a paper's author
+list, it goes along. Keep contact details in the resume header, not in the facts.
 
 ## How to delete everything
 
 1. Press `Ctrl+C` in the terminal running the app.
 2. Delete the folders `web/.devdata/`, `.oj/`, `pipeline/out/` and `pipeline/.work/`.
 3. If you added the extension, remove "Open JobHunt" in `chrome://extensions`.
-4. Your conversations with the AI are kept by Claude Code, Codex or Antigravity; delete them there.
+4. Your conversations with the AI are kept by Claude Code, Codex or Antigravity; delete them there. For jobs started
+   with "Tailor materials", the app tells the tool not to save the conversation on this computer.
 5. To remove the program too, delete the whole project folder.
 
 To start over instead, do steps 1 and 2, then run `npm run dev` again.
@@ -127,6 +172,7 @@ To start over instead, do steps 1 and 2, then run `npm run dev` again.
 - Choose "trust" the first time you open the folder. The repository's `.claude/settings.json` lets `node oj.mjs` run
   without asking, and stops the AI from editing the app, database, pipeline and extension code.
 - It asks before running `python3 pipeline/run.py`; allow it (it reads the job boards online).
+- "Tailor materials" uses the `claude` command, signed in with your subscription.
 
 **Codex**
 
@@ -136,11 +182,14 @@ To start over instead, do steps 1 and 2, then run `npm run dev` again.
   command run outside the sandbox, or turn on network access for the workspace in its settings.
 - "Refresh jobs" needs the internet too. Allow `python3 pipeline/run.py` when it asks, or run that one command in your
   own terminal and then let it import.
+- "Tailor materials" uses the `codex` command, or on a Mac the Codex inside the ChatGPT desktop app, signed in with your
+  ChatGPT account.
 
 **Antigravity**
 
 - Start a conversation with **New Project → Add Folder** and pick this folder. It reads `.agents/skills/`.
 - In its default Auto mode it runs commands directly; when it stops to ask, allow it.
+- The page cannot start it. With Antigravity alone, do the tailoring in the chat.
 
 ## Troubleshooting
 
@@ -154,6 +203,10 @@ To start over instead, do steps 1 and 2, then run `npm run dev` again.
 | `python3: command not found`, or Windows opens the Store | Install Python 3.9 or newer from python.org. On Windows, use `py pipeline/run.py`. |
 | `node oj.mjs jobs import` says `no_file` | No fetch yet. Run `python3 pipeline/run.py --limit 300` first. |
 | The AI's resume keeps being refused (`check_failed`) | It wrote something your facts do not say. If it is true, add the fact in your profile and let it try again; if not, it must change the wording. |
-| "Want" asks whether to add one more | You reached your daily goal (10 unless you change it on the Profile page). Go on if you want to, or tell it not to ask again today. |
+| "Tailor materials" says Claude Code or Codex was not found | Install one of them, sign in with your subscription, and press again. In a terminal, `claude --version` or `codex --version` shows whether it is there. |
+| Everything is paused and you did not press "Pause" | Your plan ran out, or your AI tool is signed out or not signed in with a subscription. The page says which. Fix it, then press "Resume". |
+| A job says "Not finished" | The page gives the reason. If lines did not match your facts, add what is missing on the Profile page and try again. |
+| The AI in a chat says a job is `in_progress` | The page is tailoring it. Let it finish, or press "Pause" on the page and ask again. |
+| "Tailor materials" asks whether to add one more | You reached your daily goal (10 unless you change it on the Profile page). Go on if you want to, or tell it not to ask again today. |
 | "Download PDF" does not work | The resume header has no name or email, or the resume runs over one page. Follow the note on the page. |
 | The extension does nothing | Check it is on in `chrome://extensions` and reload the application page. It works in desktop Chrome on Greenhouse, Ashby and Lever forms (Workday only when its experimental option is on, see `extension/README.md`). |

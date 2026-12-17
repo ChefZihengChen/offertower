@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { SampleTag } from "@/components/TailorAll";
-import { QuotaLine } from "@/components/Quota";
+import { JobButtons } from "@/components/JobButtons";
+import { LiveQuota } from "@/components/LiveQuota";
+import { btn } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
+import { stagesFor } from "@/lib/cards";
 import { q } from "@/lib/db";
 import { getT } from "@/lib/locale";
 import { daysAgo, EMPLOYMENT, FUNCTION, lab, pay, SENIORITY, SPONSOR, SPONSOR_ORDER } from "@/lib/labels";
@@ -17,7 +20,6 @@ import { Dots, Place } from "@/components/Place";
 import { PlaceBox } from "./PlaceBox";
 import { SearchForm } from "./SearchForm";
 import { SponsorTag } from "./SponsorTag";
-import { WantButton } from "./WantButton";
 
 // The place box sends a suggestion's value ("CA", "remote", "Chicago, IL") or, when nothing was picked, what was typed
 // ("chicago", "加州", "Chic"). Typed text is read here: a state or "remote" by name, else the suggestion that is the
@@ -60,7 +62,7 @@ async function resolvePlace(raw: string, locale: Locale): Promise<Resolved> {
   return { value: "", label: text, note: "unknown" };
 }
 
-// "搜岗位" (PRD F17): the whole job pool by keyword, place, sponsorship and direction; "想投" on any of them.
+// "搜岗位" (PRD F17): the whole job pool by keyword, place, sponsorship and direction; "定制材料" and "收藏" on any of them.
 // Always: open jobs in the United States only. The keyword may be Chinese or English: lib/vocab.ts searchPlan reads
 // both through one word list (shared/vocab.json "search_zh"), so "金融实习" and "finance intern" are the same search;
 // every part of the keyword must match.
@@ -89,6 +91,7 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
     const { sql, params } = searchQuery({ userId: user.id, kw, place, sponsor, fn, level: "all", page: 0, size: 5000 });
     allLevels = (await q(sql, params)).length;
   }
+  const stages = await stagesFor(user.id, rows.slice(0, PAGE).map((j) => j.job_key));
   const more = rows.length > PAGE;
   // what goes in the address: Louisiana is "Louisiana (LA)", because a typed "LA" is Los Angeles
   const placeParam_ = placeParam(place);
@@ -98,7 +101,7 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
     <div className="mx-auto max-w-5xl px-4 py-5">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h1 className="text-xl font-semibold">{t("搜岗位", "Search jobs")}</h1>
-        <QuotaLine locale={locale} quota={quota} className="text-sm" />
+        <LiveQuota locale={locale} quota={quota} className="text-sm" />
       </div>
       {/* keyed by the address's conditions, so after a link or back/forward the whole form shows what the address says
           (defaultValue alone is not updated by a client-side move); a page number does not reset it */}
@@ -120,7 +123,7 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
           <option value="">{t("实习和新人岗", "Intern and entry level")}</option>
           <option value="all">{t("所有级别", "All levels")}</option>
         </select>
-        <button className="rounded-md bg-slate-900 px-4 py-2 text-sm text-white">{t("搜索", "Search")}</button>
+        <button className={btn.primary}>{t("搜索", "Search")}</button>
       </SearchForm>
       {where.note === "guessed" && (
         <p className="mt-3 text-sm text-slate-600" role="status" data-place-note>{t(`按「${where.label}」搜的。`, `Searched ${where.label}.`)}</p>
@@ -150,7 +153,7 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
         <>
           <ul className="mt-4 divide-y divide-slate-200 rounded-lg border border-slate-200">
             {rows.slice(0, PAGE).map((j) => (
-              // On a phone the row is two lines: the job, then the badge on the left and the button on the right.
+              // In a narrow window the job stands on top, then the badge, then the two buttons, half the width each.
               // From 640 px up it is one line again.
               <li key={j.job_key} data-search-row className="flex flex-col gap-2.5 px-4 py-4 sm:flex-row sm:items-center sm:gap-4 sm:py-3">
                 <Link href={`/jobs/${encodeURIComponent(j.job_key)}`} className="block min-w-0 sm:flex-1">
@@ -163,9 +166,10 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
                       daysAgo(locale, j.posted || j.first_seen)]} />
                   </p>
                 </Link>
-                <div className="flex items-center justify-between gap-3 sm:shrink-0 sm:justify-end">
-                  <SponsorTag job={j} locale={locale} className="min-w-0 sm:max-w-[16rem]" />
-                  <span className="ml-auto shrink-0"><WantButton jobKey={j.job_key} locale={locale} state={j.mine} quota={quota} inline /></span>
+                <div className="flex flex-col gap-3 sm:shrink-0 sm:flex-row sm:items-center sm:justify-end">
+                  <SponsorTag job={j} locale={locale} className="min-w-0 max-sm:self-start sm:max-w-[12rem] lg:max-w-[16rem]" />
+                  <JobButtons locale={locale} quota={quota} sample={j.ats === "sample"} className="sm:max-w-xs"
+                    job={{ jobKey: j.job_key, cardId: stages[j.job_key]?.cardId, stage: stages[j.job_key]?.stage ?? null, auto: stages[j.job_key]?.auto ?? null, saved: !!stages[j.job_key]?.saved, company: j.company ?? "", title: j.title ?? "" }} />
                 </div>
               </li>
             ))}

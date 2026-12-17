@@ -2,7 +2,7 @@ import "server-only";
 import { cleanCompany } from "@/app/add/posting";
 import { applyBy } from "./apply-by";
 import { one, q } from "./db";
-import { aiStateOf, type AiState, type TaskInfo } from "./queue";
+import { aiStateOf, stageOf, type AiState, type Auto, type Stage, type TaskInfo } from "./queue";
 import { JOB_COLS } from "./match";
 import { freshReason } from "./place-text.mjs";
 import type { CardView, Job } from "./types";
@@ -23,15 +23,18 @@ export const PREP_COLS = `case when ${STALE} then 'failed' else c.prep end as pr
 // (QA P1-7). The run's start is what counts, so a fact edited while a pack is being written still marks it.
 export const STALE_PACK = `exists (select 1 from packs pk join profiles pr on pr.user_id = c.user_id
    where pk.card_id = c.id and pr.pack_inputs_at is not null and least(pk.updated_at, coalesce(c.prep_started, pk.updated_at)) < pr.pack_inputs_at)`;
-/** A card as the apply pages read it: stale says its pack was prepared before the profile last changed. */
-export type CardRow = CardView & { stale: boolean; ai: AiState; stalled: boolean; refused: boolean };
+/** A card as the apply pages read it: stale says its pack was prepared before the profile last changed; has_issues that
+ *  its resume holds a line the check does not pass (the user's own edit can do that). stage and auto: lib/queue.ts. */
+export type CardRow = CardView & { stale: boolean; has_issues: boolean; ai: AiState; stalled: boolean; refused: boolean; stage: Stage | null; auto: Auto | null };
 
-const CARD_COLS = `c.id::int, c.job_key, c.custom, c.source, c.score, c.score_parts, c.reason, c.decision, c.skip_reasons,
+const CARD_COLS = `c.id::int, c.job_key, c.custom, c.source, c.score, c.score_parts, c.reason, c.decision, c.saved_at::text, c.skip_reasons,
+  coalesce((select jsonb_array_length(pk.issues) > 0 from packs pk where pk.card_id = c.id), false) as has_issues,
   ${PREP_COLS}, c.apply_clicked::text, c.applied_at::text, c.created_at::text, c.rank, c.feed_id::int, (${STALE_PACK}) as stale,
   (select pk.mode from packs pk where pk.card_id = c.id) as pack_mode,
   (select pk.form is null from packs pk where pk.card_id = c.id) as pack_no_form,
   (select json_build_object('failed', t.last_error is not null, 'fetched', t.fetched_at is not null,
-            'idle', coalesce(t.fetched_at < now() - interval '15 minutes', false))
+            'idle', coalesce(t.fetched_at < now() - interval '15 minutes', false),
+            'auto', case when t.auto_state is null then null else json_build_object('state', t.auto_state, 'step', t.auto_step, 'error', t.auto_error, 'since', t.auto_at) end)
      from tasks t where t.card_id = c.id and t.kind = 'tailor' and t.status = 'open' limit 1) as task`;
 
 /** Claim a card's pack for a new run, in one statement: only a card this user wants, and never while a run that may
@@ -49,13 +52,14 @@ const jobSelect = JOB_COLS.split(",").map((c) => {
 }).join(", ");
 
 async function views(where: string, params: unknown[], order: string): Promise<CardRow[]> {
-  const rows = await q<CardView & { stale: boolean; j: Job | null; pack_mode: string | null; pack_no_form: boolean | null; task: TaskInfo }>(
+  const rows = await q<CardView & { stale: boolean; has_issues: boolean; j: Job | null; pack_mode: string | null; pack_no_form: boolean | null; task: TaskInfo }>(
     `select ${CARD_COLS}, case when j.job_key is null then null else json_build_object(${jobSelect}) end as j
        from cards c left join jobs j on j.job_key = c.job_key
       where ${where} order by ${order}`, params);
   // a pack that is made but holds no form (the form could not be read) is not one the extension can fill, whatever the system:
   // it would only fail when handed over. (A Workday job is "account" and has no form by design: it keeps that.)
-  return rows.map(({ j, pack_mode, pack_no_form, task, ...c }) => ({ ...c, reason: freshReason(c.reason), job: j, apply_by: applyBy(j) === "extension" && pack_no_form ? "other" as const : applyBy(j), ...aiStateOf({ applied_at: c.applied_at, pack_mode, task }) }));
+  return rows.map(({ j, pack_mode, pack_no_form, task, ...c }) => ({ ...c, reason: freshReason(c.reason), job: j, apply_by: applyBy(j) === "extension" && pack_no_form ? "other" as const : applyBy(j), ...aiStateOf({ applied_at: c.applied_at, pack_mode, task }),
+    stage: stageOf({ ...c, job: j, pack_mode, task }), auto: task?.auto ?? null }));
 }
 
 /** Undecided feed cards that have not expired, newest feed first; plus how many of today's are decided. */
@@ -71,7 +75,7 @@ export async function todayCards(userId: string, day: string) {
 }
 
 export async function decidedToday(userId: string, feedId: number) {
-  return views("c.user_id = $1 and c.feed_id = $2 and c.decision <> 'pending'", [userId, feedId], "c.decided_at desc");
+  return views("c.user_id = $1 and c.feed_id = $2 and c.decision <> 'pending'", [userId, feedId], "c.decided_at desc nulls last");
 }
 
 /** The one order of the to-apply queue, the list, "Start applying" and `oj.mjs tasks`: the job the user wanted first comes first. */
@@ -83,6 +87,27 @@ export async function toApply(userId: string) {
 
 export async function applied(userId: string) {
   return views("c.user_id = $1 and c.decision = 'want' and c.applied_at is not null", [userId], "c.applied_at desc");
+}
+
+/** The saved list: the jobs the user saved (closed ones too) and the ones marked in a chat that nobody is on; newest first. */
+export async function savedList(userId: string) {
+  const rows = await views("c.user_id = $1 and c.decision in ('saved', 'want') and c.applied_at is null", [userId], "coalesce(c.saved_at, c.decided_at, c.created_at) desc, c.id desc");
+  return rows.filter((c) => c.decision === "saved" || c.stage === "idle");
+}
+
+/** Every job the pages may show a changing state for: wanted, saved, and the last 40 applied ones. */
+export async function liveCards(userId: string) {
+  const [open, done] = await Promise.all([
+    views("c.user_id = $1 and c.decision in ('saved', 'want') and c.applied_at is null", [userId], TO_APPLY_ORDER),
+    views("c.user_id = $1 and c.applied_at is not null", [userId], "c.applied_at desc limit 40")]);
+  return [...open, ...done];
+}
+
+/** Where the jobs of a list (the search page) stand for this user, by job_key; a job without a card is not in it. */
+export async function stagesFor(userId: string, jobKeys: string[]): Promise<Record<string, { cardId: number; stage: Stage | null; auto: Auto | null; saved: boolean }>> {
+  if (!jobKeys.length) return {};
+  const rows = await views("c.user_id = $1 and c.job_key = any($2::text[])", [userId, jobKeys], "c.id");
+  return Object.fromEntries(rows.map((c) => [c.job_key!, { cardId: c.id, stage: c.stage, auto: c.auto, saved: c.decision === "saved" || c.stage === "idle" }]));
 }
 
 export async function cardView(userId: string, id: number) {

@@ -4,6 +4,8 @@ This repository is a job-search web app that runs on the user's own computer (`n
 127.0.0.1). You, the user's AI (Claude Code, Codex, Antigravity or another agent that can run commands), do the
 reading and writing: turn the user's old resume into facts, write the base resume, tailor a resume to a job. The web
 app stores everything, picks jobs, prints the PDF, and checks every result you hand in against the user's facts.
+Tailoring can also start on the page: when the user presses 【定制材料】 ("Tailor materials"), the app starts their own
+Claude Code or Codex in the background for that job. You then have nothing to do for it.
 
 ## How to work
 
@@ -18,6 +20,8 @@ app stores everything, picks jobs, prints the PDF, and checks every result you h
 - Skills (step-by-step): `.agents/skills/oj-start` (first use: facts, profile, base resume), `.agents/skills/oj-tailor`
   (a resume and answers for one job), `.agents/skills/oj-today` (today's jobs), `.agents/skills/oj-refresh` (fetch new jobs on this computer and load them), `.agents/skills/oj-track` (record how applied jobs are going; read recruiting email when the user has a mail connector, and hand in suggestions the user confirms on the page). When the user says "开始" / "start",
   follow oj-start. When they say "把要投的都改好" / "tailor all my jobs", "改简历 #12" (12 is the job number: `task get card:12`), or paste a job posting, follow oj-tailor. When they say "刷新岗位" / "refresh jobs", follow oj-refresh. When they say "看看邮件里投递有什么进展" / "我拿到面试了" / "update my applications", follow oj-track. When they say "今天帮我投 N 个" / "帮我投几个" / "apply to N jobs today", follow `.agents/skills/oj-apply` (you pick, they agree once, you tailor each; they click Submit themselves).
+- `task get` answers `in_progress` when the web page is already tailoring that job. Leave it alone. Tell the user that to
+  do it in the chat they press 【暂停】 ("Pause") on the page first, then ask you again.
 
 ## Rules that are never relaxed
 

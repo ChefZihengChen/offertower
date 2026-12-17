@@ -5,6 +5,7 @@ import { Footer } from "@/components/Footer";
 import { LangToggle } from "@/components/LangToggle";
 import { LocaleProvider } from "@/components/LocaleProvider";
 import { NavLinks, NavLinksNarrow, type NavItem } from "@/components/NavLinks";
+import { Toaster } from "@/components/Toast";
 import { focusRing } from "@/components/ui";
 import { getUser } from "@/lib/auth";
 import { devToolsOn } from "@/lib/dev-tools";
@@ -28,12 +29,14 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const trackN = await getUser().then((u) => track.navCount(u.id)).catch(() => 0);
   const nav: NavItem[] = [
     { href: "/today", label: t("今天的岗位", "Today") },
-    { href: "/apply", label: t("要投的", "To apply") },
+    // "Saved" here, "Saved jobs" on the page: eight English names have to fit on one line from 768px
+    { href: "/saved", label: t("收藏夹", "Saved") },
+    { href: "/apply", label: t("等待投递", "Ready to apply") },
     { href: "/track", label: t("投递跟进", "Applications"), n: trackN, title: t(`${trackN} 件事等你看：日期快到的，或待你确认的`, `${trackN} need you: a date coming up, or something to confirm`) },
-    { href: "/resume", label: t("简历", "Resume") },
     { href: "/add", label: t("贴链接", "Add a job") },
     // a job's own page (/jobs/…) is opened from search and leads back to it
     { href: "/search", label: t("搜岗位", "Search"), also: ["/jobs"] },
+    // the base resume is a section of it (/resume only leads there)
     { href: "/profile", label: t("我的档案", "Profile") },
     // buttons that skip waiting for tomorrow's feed (lib/testing.ts): only with OJ_DEV_TOOLS=1
     ...(devToolsOn() ? [{ href: "/dev/tools", label: t("测试", "Test") }] : []),
@@ -56,6 +59,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           </header>
           <main className="flex-1">{children}</main>
           <Footer locale={locale} />
+          <Toaster locale={locale} />
           {firstUse && <FirstUseNotice />}
         </LocaleProvider>
       </body>

@@ -141,7 +141,7 @@ export function JobDetail({ job, custom, score, reason, matched, locale, compact
           <section>
             <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
               {t("JD 拆解", "From the posting")}
-              {job.parse_source === "rules" && <span className="ml-2 font-normal normal-case text-slate-500">{t("规则粗读，Claude 还没读过，可能有误", "read by rules, not yet by Claude; may be off")}</span>}
+              {job.parse_source === "rules" && <span className="ml-2 font-normal normal-case text-slate-500">{t("规则粗读，AI 还没读过，可能有误", "read by rules, not yet by an AI; may be off")}</span>}
             </h4>
             {job.summary && <p className="mb-1 text-sm text-slate-700">{job.summary}</p>}
             <dl>

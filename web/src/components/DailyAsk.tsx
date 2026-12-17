@@ -8,7 +8,7 @@ import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
 
 // "这几个投了吗？" once a day (docs/specs/投递跟进_设计.md section 4): the jobs whose application page the user opened before
-// today and never marked applied. The same box on Today, To apply and Applications; answered or closed on one of them,
+// today and never marked applied. The same box on Today, Ready to apply and Applications; answered or closed on one of them,
 // it is gone from all three for the day (api/track/ask). "Applied" dates the job the day the page was opened.
 
 export type AskCard = { id: number; company: string; title: string; clicked_on: string };
@@ -102,7 +102,7 @@ export function DailyAsk({ locale, ask: fromServer }: { locale: Locale; ask: Ask
               {s === "yes" ? (
                 <span role="status" className="text-emerald-800">{t(`记为 ${on} 投的`, `Marked applied on ${on}`)} · <button type="button" disabled={busy !== null} onClick={() => undo(c)} className={btn.text}>{t("撤销", "Undo")}</button></span>
               ) : s === "no" ? (
-                <span role="status" className="text-slate-500">{t("好，没投。还在「要投的」里。", "OK, not applied. It stays in To apply.")} · <button type="button" disabled={busy !== null} onClick={() => undo(c)} className={btn.text}>{t("撤销", "Undo")}</button></span>
+                <span role="status" className="text-slate-500">{t("好，没投，岗位还留着。", "OK, not applied. The job stays where it was.")} · <button type="button" disabled={busy !== null} onClick={() => undo(c)} className={btn.text}>{t("撤销", "Undo")}</button></span>
               ) : (
                 <span className="ml-auto flex items-center gap-2">
                   <span className="text-xs text-slate-500">{t(`${on} 点开`, `Opened ${on}`)}</span>
@@ -120,15 +120,15 @@ export function DailyAsk({ locale, ask: fromServer }: { locale: Locale; ask: Ask
         <p role="status" className="mt-3 text-emerald-900">
           {yes > 0
             ? <Link href="/track" className="underline">{t(`好了，${yes} 个记进了投递跟进 →`, `Done. ${yes} added to Applications →`)}</Link>
-            : one ? t("好了，它还在「要投的」里。", "Done. It's still in To apply.")
-            : t("好了，都还在「要投的」里。", "Done. They're all still in To apply.")}
+            : one ? t("好了，岗位还留着。", "Done. The job stays where it was.")
+            : t("好了，这些岗位都还留着。", "Done. The jobs stay where they were.")}
         </p>
       ) : (
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1">
         {/* with one job "None of them" would say the same as that row's "Didn't apply" */}
         {!one && <button type="button" disabled={busy !== null} aria-busy={busy === "all"} onClick={none} className={btn.secondarySm}>{busy === "all" ? saving : t("都没投", "None of them")}</button>}
         <span className="text-slate-600">{one ? t("投了的话，会记进「投递跟进」。", "If you applied, it goes to Applications.") : t("投了的会记进「投递跟进」。", "The ones you applied to go to Applications.")}</span>
-        {ask.more > 0 && <Link href="/apply" className={link}>{t(`还有 ${ask.more} 个，在「要投的」里看`, `${ask.more} more in To apply`)}</Link>}
+        {ask.more > 0 && <Link href="/apply" className={link}>{t(`还有 ${ask.more} 个，在「等待投递」里看`, `${ask.more} more in Ready to apply`)}</Link>}
       </div>
       )}
       {err && <p className="mt-2 text-rose-700" role="alert">{err}</p>}

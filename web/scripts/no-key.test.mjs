@@ -19,12 +19,18 @@ function files(dir) {
   });
 }
 
+// The only words let through, each in its own file: what is there to refuse a key. src/lib/ai-cli.ts reads who pays from Claude
+// Code's first event and stops when it is not the user's subscription; the test of that names the keys that must not get through.
+const REFUSING_KEYS = { "src/lib/ai-cli.ts": ["apiKeySource"], "scripts/fixtures/fake-ai.mjs": ["apiKeySource"],
+  "scripts/tailor-run.test.mjs": ["apiKeySource", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"] };
+
 test("no source or script file mentions an API key, a key file or the daily budget", () => {
   const hits = [];
   for (const dir of ["src", "scripts"]) {
     for (const f of files(path.join(WEB, dir))) {
       if (f === SELF || !/\.(ts|tsx|mjs|js|json|md|css)$/.test(f)) continue;
-      const text = fs.readFileSync(f, "utf8");
+      const name = path.relative(WEB, f).split(path.sep).join("/");
+      const text = (REFUSING_KEYS[name] ?? []).reduce((s, w) => s.replaceAll(w, ""), fs.readFileSync(f, "utf8"));
       for (const re of BANNED) if (re.test(text)) hits.push(`${path.relative(WEB, f)}: ${re}`);
     }
   }

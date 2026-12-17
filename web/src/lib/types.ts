@@ -25,6 +25,7 @@ export type Profile = {
     email_alerts?: EmailAlerts;          // email tracking later; empty = not asked
     notice_read_at?: string;             // ISO time the user acknowledged the first-use notice (set once)
     voluntary_answers?: Record<string, string>;   // fixed answers to voluntary form questions (lib/voluntary.ts): never shown to the user's AI
+    ai_tool?: string;                    // the AI tool the user picked for "Tailor" ("claude" or "codex"): lib/tailor-run.ts falls back to one that is there
     daily_limit_chosen?: boolean };    // the user (or their AI) has set the daily goal at least once
   onboarded_at: string | null;
 };
@@ -97,7 +98,9 @@ export type Card = {
   score: number | null;
   score_parts: Record<string, unknown> | null;
   reason: { zh: string; en: string } | null;
-  decision: "pending" | "want" | "skip";
+  decision: "pending" | "saved" | "want" | "skip";
+  /** When the user put it in the saved list; stays while the job is being tailored, so taking that back returns it there. */
+  saved_at?: string | null;
   skip_reasons: string[];
   prep: "none" | "running" | "ready" | "failed";
   prep_error: string | null;

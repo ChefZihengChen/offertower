@@ -1,78 +1,101 @@
 "use client";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { JobButtons } from "@/components/JobButtons";
+import { canSave, whyNotMade } from "@/components/stage-text";
+import { box as boxes, btn, field, link as linkCls } from "@/components/ui";
+import { placed, useLiveQuota } from "@/components/useStages";
 import { tFor, type Locale } from "@/lib/i18n";
+import type { Auto, Stage } from "@/lib/queue";
+import type { Quota } from "@/lib/types";
 import { guessPosting, normalizeLink, wrongSign } from "./posting";
 
 // what went wrong, and whether doing the same again can help (then the message comes with a retry button)
-type Problem = { text: string; retry: boolean };
+type Problem = { text: string; retry: boolean; links?: { href: string; text: string }[]; save?: boolean };
 type Known = { company: string; title: string };
+type Action = "tailor" | "save";
+/** The job, when the user has it already: where it stands. */
+type Mine = { cardId: number; stage: Stage | null; auto: Auto | null };
+type Added = Mine & Known & { how: Action | "had" };
+type Answer = { kind: string; error?: string; custom?: { company: string; title: string; jd_text: string; location?: string | null }; job?: Known; already?: boolean } & Partial<Mine>;
 
-export function AddForm({ locale }: { locale: Locale }) {
+export function AddForm({ locale, quota: quota0 }: { locale: Locale; quota: Quota }) {
   const t = tFor(locale);
   const router = useRouter();
+  const quota = useLiveQuota(quota0);
   const [url, setUrl] = useState("");
   // the box the user checks before the job is added: filled by a link that was read, or empty for a pasted posting
   const [box, setBox] = useState<"none" | "read" | "paste">("none");
   const [known, setKnown] = useState<Known | null>(null);   // a job already in our table: nothing to edit
+  const [mine, setMine] = useState<Mine | null>(null);
+  const [added, setAdded] = useState<Added[]>([]);   // what was added on this page, newest first
   const [f, setF] = useState({ company: "", title: "", text: "", location: "" });
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"read" | Action | null>(null);
   const [err, setErr] = useState<Problem | null>(null);
   const [touched, setTouched] = useState({ company: false, title: false });   // a field the user typed in (or the page filled) is not guessed over
   const [unread, setUnread] = useState(false);   // the link could not be read
-  const [reading, setReading] = useState(false);   // the last call was the read (what "Try again" repeats)
+  const [last, setLast] = useState<"read" | Action>("read");   // the last call (what "Try again" repeats)
 
   /** The server answers a failure with a short code; this is the sentence for each. Never the error itself (P1-3). */
   function problem(status: number, code: unknown): Problem {
     if (code === "need_fields") return { retry: false, text: t("请贴 JD 全文（至少 200 个字符）。", "Paste the full posting (200+ characters).") };
     if (code === "bad_url") return { retry: false, text: t("这个链接打不开（要是公开网站上的岗位链接）。你也可以直接贴 JD 全文。", "That link cannot be opened (it has to be a job link on a public website). You can also paste the full posting.") };
-    if (code === "job_closed") return { retry: false, text: t("这个岗位已经下架，不能加入要投的。", "This job has closed, so it cannot be added.") };
+    if (code === "job_closed") return { retry: false, text: t("这个岗位已经下架，不能加进来。", "This job has closed, so it cannot be added.") };
+    const why = whyNotMade(t, typeof code === "string" ? code : null);
+    if (why) return { retry: why.next.includes("retry"), text: why.text, links: why.next.filter((x) => x !== "retry"), save: code === "no_tool" || code === "no_facts" };
     if (status === 401 || status === 403) return { retry: false, text: t("这个请求被拒绝了，请刷新页面再试。你填的内容还在这一页上。", "The request was refused. Refresh the page and try again; what you typed is still on this page.") };
     return { retry: true, text: t("这次没有成功，岗位还没有加进去。请再试一次；如果还是不行，过几分钟再来。", "That did not work, and the job was not added. Please try again; if it keeps failing, come back in a few minutes.") };
   }
 
-  async function send(payload: Record<string, unknown>) {
-    setBusy(true);
+  async function send(what: "read" | Action, payload: Record<string, unknown>) {
+    setErr(null);
+    setLast(what);
+    setBusy(what);
     try {
       const r = await fetch("/api/add", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const j = await r.json().catch(() => null);
       if (!r.ok || !j) { setErr(problem(r.status, j?.error)); return null; }
-      return j as { kind: string; cardId?: number; custom?: { company: string; title: string; jd_text: string; location?: string | null }; job?: Known };
+      return j as Answer;
     } catch {
       setErr({ retry: true, text: t("网络不通，这次没有成功。请检查网络后再试一次。", "No connection, so that did not work. Check your network and try again.") });
       return null;
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
   const link = () => normalizeLink(url);
   /** Step 1 for a link: read it and show what was read, to be checked and edited. Nothing is added yet. */
   async function read() {
-    setErr(null); setReading(true);
     const u = link();
     if (!/^https?:\/\/\S+\.\S+/i.test(u)) { setErr(problem(400, "bad_url")); return; }
     setUrl(u);
-    const j = await send({ url: u, preview: true });
+    const j = await send("read", { url: u, preview: true });
     if (!j) return;
+    setMine(j.cardId ? { cardId: j.cardId, stage: j.stage ?? null, auto: j.auto ?? null } : null);
     if (j.kind === "need_text") { setBox("paste"); setKnown(null); setUnread(true); return; }
     if (j.kind === "known" && j.job) { setKnown({ company: j.job.company, title: j.job.title }); setBox("read"); return; }
     if (j.custom) { setKnown(null); setUnread(false); setTouched({ company: !!j.custom.company, title: !!j.custom.title }); setF({ company: j.custom.company ?? "", title: j.custom.title ?? "", text: j.custom.jd_text, location: j.custom.location ?? "" }); setBox("read"); return; }
     setErr(problem(500, null));
   }
-  /** Step 2 (or the only step for pasted text): add the job with what the user sees in the box, and go to its page. */
-  async function confirm() {
-    setErr(null); setReading(false);
+  /** Step 2 (or the only step for pasted text): add the job with what the user sees in the box. The box closes, the link is
+   *  cleared, and the job stands below with where it is, so the next link can be pasted at once. */
+  async function add(action: Action) {
     const u = link();
     if (u && !/^https?:\/\/\S+\.\S+/i.test(u)) { setErr(problem(400, "bad_url")); return; }
-    const j = await send(known ? { url: u } : { url: u, ...f });
+    const j = await send(action, { ...(known ? { url: u } : { url: u, ...f }), action });
     if (!j) return;
-    if (j.cardId) router.push(`/apply/${j.cardId}`);
-    else setErr(problem(500, null));
+    if (!j.cardId) { setErr(problem(500, null)); return; }
+    const name = known ?? { company: f.company, title: f.title };
+    const row: Added = { ...name, cardId: j.cardId, stage: j.stage ?? null, auto: j.auto ?? null, how: j.already ? "had" : action };
+    placed({ cardId: row.cardId }, row);
+    setAdded((a) => [row, ...a.filter((x) => x.cardId !== row.cardId)].slice(0, 8));
+    router.refresh();   // the day's numbers above
+    setUrl(""); setBox("none"); setKnown(null); setMine(null); setUnread(false);
+    setF({ company: "", title: "", text: "", location: "" }); setTouched({ company: false, title: false });
   }
 
-  const input = "w-full min-w-0 rounded-md border border-slate-300 px-3 py-2";
-  const btn = "rounded-md bg-blue-700 px-4 py-2 text-sm text-white disabled:opacity-40";
   const edit = (k: "company" | "title", v: string) => { setF({ ...f, [k]: v }); setTouched({ ...touched, [k]: true }); };
   // pasted text: company and title the user left empty are filled with a guess, so they can see and fix them before confirming
   const editText = (v: string) => {
@@ -81,19 +104,35 @@ export function AddForm({ locale }: { locale: Locale }) {
   };
   const n = f.text.trim().length;
   const sign = box === "read" ? wrongSign(f.text) : null;
+  // further on than saved: the box says where it stands instead of offering to start it again
+  const onIt = box === "read" && mine && !canSave(mine.stage, false) ? mine : null;
+  const inSaved = !!mine && (mine.stage === "saved" || mine.stage === "idle");
+  const buttons = onIt ? (
+    <div className="space-y-2">
+      <p className="text-sm text-slate-600">{t("这个岗位你已经加过了，现在是：", "You already added this job. It is now:")}</p>
+      <JobButtons locale={locale} quota={quota} job={{ cardId: onIt.cardId, stage: onIt.stage, auto: onIt.auto, saved: false, company: known?.company ?? f.company, title: known?.title ?? f.title }} />
+    </div>
+  ) : (
+    <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-3">
+      <button type="button" data-add-tailor onClick={() => void add("tailor")} disabled={!!busy || (!known && n < 200)} aria-busy={busy === "tailor"} className={btn.primary}>{busy === "tailor" ? t("正在加入…", "Adding…") : t("定制材料", "Tailor materials")}</button>
+      {inSaved ? <span className="text-sm text-slate-600">{t("已在收藏夹里", "Already in Saved jobs")}</span>
+        : <button type="button" data-add-save onClick={() => void add("save")} disabled={!!busy || (!known && n < 200)} aria-busy={busy === "save"} className={btn.secondary}><span aria-hidden className="text-slate-500">☆</span>{busy === "save" ? t("正在收藏…", "Saving…") : t("收藏", "Save")}</button>}
+    </div>
+  );
   return (
     <div className="mt-5 space-y-4">
-      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (url.trim() && !busy) read(); }}>
-        <input value={url} onChange={(e) => { setUrl(e.target.value); setErr(null); setUnread(false); if (box === "read") setBox("none"); }} placeholder="https://…" inputMode="url" aria-label={t("岗位链接", "Job link")} className={input} />
-        {<button type="submit" disabled={busy || !url.trim()} className={`shrink-0 ${btn}`}>{busy && reading ? "…" : t("读取并检查", "Read and check")}</button>}
+      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (url.trim() && !busy) void read(); }}>
+        <input value={url} onChange={(e) => { setUrl(e.target.value); setErr(null); setUnread(false); if (box === "read") setBox("none"); }} placeholder="https://…" inputMode="url" aria-label={t("岗位链接", "Job link")} className={`min-w-0 flex-1 ${field}`} />
+        {/* one blue button: this one until there is a box to check, then the one in the box */}
+        <button type="submit" disabled={!!busy || !url.trim()} aria-busy={busy === "read"} className={`shrink-0 ${box === "none" ? btn.primary : btn.secondary}`}>{busy === "read" ? t("正在读…", "Reading…") : t("读取并检查", "Read and check")}</button>
       </form>
-      {box === "none" && <button onClick={() => { setBox("paste"); setErr(null); }} className="text-sm text-slate-500 underline">{t("没有链接，直接贴 JD", "No link: paste the posting")}</button>}
+      {box === "none" && <button type="button" onClick={() => { setBox("paste"); setMine(null); setErr(null); }} className={`min-h-10 text-sm sm:min-h-0 ${btn.text}`}>{t("没有链接，直接贴 JD", "No link: paste the posting")}</button>}
       {box === "paste" && unread && url.trim() && <p className="text-sm text-amber-800">{t("这个网页读不到正文（有的网站要登录或不让程序读），请把 JD 全文贴在下面。", "We could not read the text of this page (some sites need a login or block programs); paste the full posting below.")}</p>}
       {box === "read" && known && (
         <div className="space-y-3 rounded-lg border border-slate-200 p-4">
-          <p className="text-sm text-slate-500">{t("这个岗位已在岗位库里：", "This job is already in our pool:")}</p>
-          <p className="font-medium">{known.company} · {known.title}</p>
-          <button onClick={confirm} disabled={busy} className={btn}>{busy ? "…" : t("确认，交给 AI 写材料", "Confirm and hand to my AI")}</button>
+          <p className="text-sm text-slate-600">{t("这个岗位已在岗位库里：", "This job is already in our pool:")}</p>
+          <p className="font-medium break-words">{known.company} · {known.title}</p>
+          {buttons}
         </div>
       )}
       {box !== "none" && !known && (
@@ -101,19 +140,46 @@ export function AddForm({ locale }: { locale: Locale }) {
           {box === "read" && <p className="text-sm text-slate-600">{t("读到下面这些。请核对公司、职位和正文，不对就直接改。来源：", "This is what was read. Check the company, title and text, and edit anything that is wrong. Source: ")}<a href={link()} target="_blank" rel="noreferrer" className="break-all underline">{link()}</a></p>}
           {sign && <p className="text-sm text-amber-800" role="status">{t("读到的内容可能不是一个具体岗位（比如已下架或是列表页），请核对下面的正文再继续。", "What was read may not be one specific job (for example it was taken down, or it is a listing page). Check the text below before you go on.")}{sign.quote && <span className="mt-1 block text-xs">{t("触发的句子：", "Triggered by: ")}“{sign.quote}”</span>}</p>}
           <div className="grid gap-3 sm:grid-cols-2">
-            <input placeholder={t("公司（选填）", "Company (optional)")} aria-label={t("公司", "Company")} value={f.company} onChange={(e) => edit("company", e.target.value)} className={input} />
-            <input placeholder={t("职位（选填）", "Job title (optional)")} aria-label={t("职位", "Job title")} value={f.title} onChange={(e) => edit("title", e.target.value)} className={input} />
+            <input placeholder={t("公司（选填）", "Company (optional)")} aria-label={t("公司", "Company")} value={f.company} onChange={(e) => edit("company", e.target.value)} className={field} />
+            <input placeholder={t("职位（选填）", "Job title (optional)")} aria-label={t("职位", "Job title")} value={f.title} onChange={(e) => edit("title", e.target.value)} className={field} />
           </div>
-          <textarea rows={box === "read" ? 14 : 10} placeholder={t("JD 全文", "The full posting")} aria-label={t("JD 全文", "The full posting")} value={f.text} onChange={(e) => editText(e.target.value)} className={input} />
+          <textarea rows={box === "read" ? 14 : 10} placeholder={t("JD 全文", "The full posting")} aria-label={t("JD 全文", "The full posting")} value={f.text} onChange={(e) => editText(e.target.value)} className={field} />
           {n < 200 && <p className="text-xs text-slate-500">{t(`至少 200 个字符（现在 ${n}）`, `At least 200 characters needed (now ${n})`)}</p>}
-          <button onClick={confirm} disabled={busy || n < 200} className={btn}>{busy ? "…" : t("确认，交给 AI 写材料", "Confirm and hand to my AI")}</button>
+          {buttons}
         </div>
       )}
       {err && (
-        <div className="rounded-md border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900" role="alert">
+        <div className={boxes.error} role="alert">
           <p>{err.text}</p>
-          {err.retry && <button onClick={() => (reading ? read() : confirm())} disabled={busy} className="mt-2 rounded-md bg-rose-800 px-3 py-1.5 text-white disabled:opacity-40">{busy ? "…" : t("再试一次", "Try again")}</button>}
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 empty:hidden">
+            {err.links?.map((x) => <Link key={x.href} href={x.href} className={btn.secondarySm}>{x.text}</Link>)}
+            {err.retry && <button type="button" onClick={() => void (last === "read" ? read() : add(last))} disabled={!!busy} className={btn.secondarySm}>{t("再试一次", "Try again")}</button>}
+            {err.save && !inSaved && last === "tailor" && <button type="button" onClick={() => void add("save")} disabled={!!busy} className={`min-h-10 sm:min-h-8 ${btn.text}`}>{t("先收藏", "Save it for now")}</button>}
+          </div>
         </div>
+      )}
+      {added.length > 0 && (
+        <ul data-added className="divide-y divide-slate-200 rounded-lg border border-slate-200">
+          {added.map((a) => (
+            <li key={`${a.cardId}:${a.how}`} className="px-4 py-3 text-sm">
+              <p role="status" className="break-words text-slate-800">
+                {a.how === "tailor" ? t("加好了：", "Added: ") : a.how === "save" ? t("已收藏：", "Saved: ") : t("这个你已经加过了：", "You already had this one: ")}
+                <b className="font-medium">{[a.company, a.title].filter(Boolean).join(" · ") || t("这个岗位", "this job")}</b>
+              </p>
+              <div className="mt-2">
+                {/* where to go on follows the job: undone here, it is nowhere to be followed */}
+                <JobButtons locale={locale} quota={quota} job={{ cardId: a.cardId, stage: a.stage, auto: a.auto, saved: a.how === "save", company: a.company, title: a.title }}
+                  after={(s) => {
+                    const to = s.stage === "tailoring" || s.stage === "paused" || s.stage === "failed" ? ["/apply", t("看进度 →", "See progress →")]
+                      : s.stage === "ready" ? ["/apply", t("去等待投递 →", "Go to Ready to apply →")]
+                      : s.stage === "applied" ? ["/track", t("去投递跟进 →", "Go to Applications →")]
+                      : s.saved ? ["/saved", t("去收藏夹 →", "Go to Saved jobs →")] : null;
+                    return to && <Link href={to[0]} className={`inline-flex min-h-10 items-center sm:min-h-8 ${linkCls}`}>{to[1]}</Link>;
+                  }} />
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );

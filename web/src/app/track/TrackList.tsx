@@ -119,7 +119,7 @@ export function TrackList({ locale, items, counts, today, tz, empty }: {
     const r = await send(`/api/track/cards/${i.id}`, { action: "unapply" });
     if (!r.ok) { say({ text: r.code === "network" ? netText(t) : t("没存上，请再试一次。", "Not saved. Please try again.") }); return false; }
     toggle(i.id, false);
-    say({ text: t(`已把「${i.company}」放回「要投的」。`, `${i.company} is back in To apply.`), undo: () => reapply(i) });
+    say({ text: t(`已把「${i.company}」放回「等待投递」。`, `${i.company} is back in Ready to apply.`), undo: () => reapply(i) });
     router.refresh();
     return true;
   }
@@ -351,11 +351,11 @@ function Details({ locale, item: i, today, tz, focusDate, onFocused, onUnapply, 
       </div>
       {asking && (
         <div role="group" aria-label={t("确认撤回", "Confirm")} className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-950" data-unapply-confirm>
-          <p>{t("放回「要投的」？它会从投递跟进里拿掉，现在的状态、日期和提醒都会清空。",
-            "Move it back to To apply? It leaves Applications, and its status, date and reminders are cleared.")}</p>
+          <p>{t("放回「等待投递」？它会从投递跟进里拿掉，现在的状态、日期和提醒都会清空。",
+            "Move it back to Ready to apply? It leaves Applications, and its status, date and reminders are cleared.")}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" disabled={busy} onClick={async () => { setBusy(true); const ok = await onUnapply(); setBusy(false); if (ok) setAsking(false); }}
-              className={btn.primarySm}>{t("放回「要投的」", "Move back")}</button>
+              className={btn.primarySm}>{t("放回「等待投递」", "Move back")}</button>
             <button type="button" disabled={busy} onClick={() => setAsking(false)}
               className={btn.secondarySm}>{t("算了，我投了", "Keep it, I applied")}</button>
           </div>

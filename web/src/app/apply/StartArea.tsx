@@ -2,25 +2,25 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { btn, link } from "@/components/ui";
 import type { ApplyAuth } from "@/lib/apply-auth";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
 import { allSent, canBatch, isSent, nextOf, planOf, rowActions, rowText, stuckText, unsureText, type BatchItem, type ReadyJob, type RowAction } from "./batch-core";
 import { askAllowed, askExt, getPacks, tell, tellMark, useBackCheck, useBatch, useBatchLink } from "./batch-store";
 import { useExtensionVersion } from "./ExtensionNote";
-import { StartQueue } from "./StartQueue";
 
 export type JobName = { company: string; title: string; applied: boolean };
 /** left: the jobs that were not handed over, each shown with its company and the way to its own page
  *  about: the note is about what the user allows (not any more, or it could not be confirmed) */
 type Note = { tone: "bad" | "ok"; about?: "denied" | "unsure";text: string; link?: { href: string; text: string }; left?: { id: number; name: string }[] };
 
-const BTN = "rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-60";
-const SMALL = "rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs hover:bg-slate-50 disabled:opacity-50";
+const BTN = btn.primary;
+const SMALL = btn.secondarySm;
 
-/** The top of the to-apply list: "Start applying", or the batch that is open.
- *  With form filling allowed and an extension that can do it, it opens up to five forms at once; otherwise it goes to the
- *  first job's page, as before. Submit is always the user's own click, on the company's page. */
+/** The title of the finished jobs, with the two ways to go through several of them, and under it the batch that is open.
+ *  With form filling allowed and an extension that can do it, "open 2 at once" opens up to five forms together; "one at a
+ *  time" goes from job page to job page and needs nothing. Submit is always the user's own click, on the company's page. */
 export function StartArea({ locale, auth, noHeader, ready, names }: {
   locale: Locale; auth: ApplyAuth; noHeader: boolean; ready: ReadyJob[];
   /** company, title and whether it is recorded as applied, for every job a batch may hold (applied ones too) */
@@ -46,7 +46,8 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
   const submitted = batch.items.filter((i) => i.state === "submitted").length;
   useEffect(() => { if (submitted) router.refresh(); }, [submitted, router]);
 
-  const oneByOne = ready.length > 0 ? `/apply/${ready[0].id}?q=1` : "/apply";
+  const first = ready.find((j) => !inBatch.has(j.id)) ?? ready[0];
+  const oneByOne = first ? `/apply/${first.id}?q=1` : "/apply";
 
   async function start(ids: number[]) {
     setBusy(true);
@@ -118,11 +119,11 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
       )}
     </div>
   );
-  const label = (n: number, total: number) => total > n ? t(`开始投前 ${n} 份（共 ${total} 份）→`, `Start with ${n} of ${total} →`) : t(`开始投（${n} 份）→`, `Start applying (${n}) →`);
-
   // a job taken off the list meanwhile is out of the card too (the extension does not know it was removed)
   const items = batch.items.filter((i) => names[i.card_id]);
-  if (on && batch.active && items.length > 0) {
+  const open = on && batch.active && items.length > 0;
+  let card: React.ReactNode = null;
+  if (open) {
     const k = items.length;
     const sent = items.filter((i) => isSent(i, isApplied(i.card_id))).length;
     const done = allSent(items, isApplied);
@@ -130,7 +131,7 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
     const nameOf = (id: number) => names[id]?.company ?? `#${id}`;
     const words: Record<RowAction, string> = { focus: t("切过去", "Switch to it"), look: t("切过去看看", "Take a look"), reopen: t("重新打开", "Reopen"),
       self: t("自己填 →", "Fill it in yourself →"), mark: t("标为已投", "Mark as applied"), undo: t("撤销", "Undo") };
-    return (
+    card = (
       <section data-batch aria-label={t("这一批", "This batch")} className="mt-3 rounded-lg border border-blue-200 bg-blue-50/50">
         <h2 className="px-4 pt-3 text-sm font-semibold" aria-live="polite">{t(`这一批：已提交 ${sent} / ${k}`, `This batch: ${sent} of ${k} submitted`)}</h2>
         <ul className="mt-2 divide-y divide-blue-100 border-y border-blue-100 bg-white">
@@ -147,9 +148,9 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:mt-0 sm:max-w-[60%] sm:justify-end">
                   <span data-batch-text className={`text-sm ${ok ? "text-emerald-700" : bad ? "text-amber-800" : "text-slate-700"}`}>{bad && <span aria-hidden>! </span>}{rowText(t, i, applied)}</span>
                   {rowActions(i, applied).map((a) => a === "self"
-                    ? <Link key={a} href={`/apply/${i.card_id}`} className="text-xs text-blue-700 underline">{words[a]}</Link>
+                    ? <Link key={a} href={`/apply/${i.card_id}`} className={`inline-flex min-h-10 items-center text-sm sm:min-h-8 ${link}`}>{words[a]}</Link>
                     : <button key={a} type="button" data-act={a} disabled={busy} onClick={() => act(a, i)} aria-label={`${words[a]}${t("：", ": ")}${nameOf(i.card_id)}`}
-                        className={a === "mark" || a === "undo" ? "text-xs text-slate-600 underline disabled:opacity-50" : SMALL}>{words[a]}</button>)}
+                        className={a === "mark" || a === "undo" ? `min-h-10 text-sm sm:min-h-8 ${btn.text}` : SMALL}>{words[a]}</button>)}
                 </div>
               </li>
             );
@@ -170,7 +171,7 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
             <p className="w-full text-sm text-slate-700" role="status">{stuckText(t, items, isApplied)}</p>
           )}
           {/* nothing left to continue with: ending the batch is the main button */}
-          <button type="button" data-batch-end onClick={end} className={done || next ? "text-sm text-slate-600 underline" : BTN}>{done ? t("收起", "Close") : t("结束这一批", "End this batch")}</button>
+          <button type="button" data-batch-end onClick={end} className={done || next ? `min-h-10 text-sm sm:min-h-8 ${btn.text}` : BTN}>{done ? t("收起", "Close") : t("结束这一批", "End this batch")}</button>
           {next && <p className="w-full text-xs text-slate-600">{t("黄色的题请核对，Submit 由你自己点。", "Check the questions in yellow. You click Submit yourself.")}</p>}
         </div>
         {said && <div className="px-4 pb-3">{said}</div>}
@@ -178,40 +179,27 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
     );
   }
 
-  if (plan.mode === "none") return said || null;
-  if (plan.mode === "header") return (
-    <p role="status" data-no-header className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-      {headerNote().text} <Link href="/profile#header" className="font-medium underline">{t("去填 →", "Fill it in →")}</Link>
-    </p>
-  );
-  if (plan.mode === "batch") return (
-    <div className="mt-3">
-      <button type="button" data-start-batch disabled={busy || !known} onClick={() => start(plan.ids)} className={BTN}>{busy ? t("正在交给插件…", "Handing over…") : label(plan.ids.length, plan.total)}</button>
-      <p className="mt-1.5 text-xs text-slate-600">
-        {t("插件会一起打开这几份申请表，你切到哪份就填哪份。Submit 由你自己点。", "The extension opens these forms together and fills each one when you switch to it; you click Submit.")}{" "}
-        <Link href={oneByOne} data-one-by-one className="underline">{t("想一份一份来？", "Prefer one at a time?")}</Link>
-        <span className="mx-1 text-slate-300">·</span>
-        <Link href="/profile#apply-auth" className="underline">{t("改授权", "Change what you allow")}</Link>
-      </p>
-      {plan.self > 0 && <p className="mt-1 text-xs text-slate-600">{t(`另有 ${plan.self} 份要你自己填，在下面的列表里。`, `${plan.self} more ${plan.self === 1 ? "needs" : "need"} you to fill ${plan.self === 1 ? "it" : "them"} in; see the list below.`)}</p>}
-      {said}
-    </div>
-  );
+  const waits = ready.filter((j) => !inBatch.has(j.id)).length;
   return (
-    <div>
-      <StartQueue id={ready[0].id} label={t(`开始投（${ready.length} 份已写好）→`, `Start applying (${ready.length} ready) →`)} />
-      <p className="mt-1.5 text-xs text-slate-600">
-        {/* the note below already says it when the user has just pressed the button: once is enough */}
-        {auth === "materials" ? note?.about !== "denied" && (
-          <span data-materials-only className="block">{t("你的授权是「只生成材料」，表由你自己填。", "You allow materials only, so you fill in the forms yourself.")}{" "}
-            <Link href="/profile#apply-auth" className="underline">{t("改授权 →", "Change it →")}</Link>{" "}</span>
-        ) : plan.old && (
-          <span data-old-extension className="block">{t("插件有新版：在 chrome://extensions 里点 Open JobHunt 的刷新按钮，再刷新这一页，就能一次打开几份。", "Your extension is out of date: press its reload button in chrome://extensions, then refresh this page, to open several forms at once.")}{" "}</span>
-        )}
-        {t("投完一份点「已提交，下一个」。", "After each one, press \"Submitted, next\".")}
-      </p>
-      {said}
-    </div>
+    <>
+      {waits > 0 && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <h2 id="ready-title" className="text-base font-semibold">{t(`写好了，可以投（${waits}）`, `Ready to send (${waits})`)}</h2>
+          {/* with one job its own buttons are enough; what is in the way of filling forms is said when "自动申请" is pressed */}
+          {waits > 1 && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:ml-auto">
+              {!open && plan.mode === "batch" && plan.total > 1 && (
+                <button type="button" data-start-batch disabled={busy || !known} aria-busy={busy} onClick={() => start(plan.ids)} className={btn.secondarySm}>{busy ? t("正在交给插件…", "Handing over…")
+                  : plan.total > plan.ids.length ? t(`一次打开前 ${plan.ids.length} 份（共 ${plan.total} 份）`, `Open ${plan.ids.length} of ${plan.total} at once`) : t(`一次打开 ${plan.ids.length} 份`, `Open ${plan.ids.length} at once`)}</button>
+              )}
+              <Link href={oneByOne} data-one-by-one className={`inline-flex min-h-10 items-center text-sm sm:min-h-8 ${link}`}>{t("一份一份来", "One at a time")}</Link>
+            </div>
+          )}
+          <p className="w-full text-sm text-slate-600">{t("【自动申请】由插件填表、附上定制简历，Submit 你自己点。", "\"Auto-fill application\" fills the form and attaches your tailored resume. You click Submit.")}</p>
+        </div>
+      )}
+      {open ? card : said}
+    </>
   );
 }
 
@@ -219,5 +207,5 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
 export function ListRow({ id, children }: { id: number; children: React.ReactNode }) {
   const { batch } = useBatch();
   if (batch.active && batch.items.some((i) => i.card_id === id)) return null;
-  return <li data-list-row={id}>{children}</li>;
+  return <li id={`job-${id}`} data-list-row={id} className="scroll-mt-20">{children}</li>;
 }

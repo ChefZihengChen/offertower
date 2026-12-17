@@ -1,14 +1,14 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { decidedToday, toApply, todayCards } from "@/lib/cards";
-import { one } from "@/lib/db";
+import { decidedToday, liveCards, todayCards } from "@/lib/cards";
 import { deviceOf, logEvent } from "@/lib/events";
 import { getProfile, localDay, makeFeed } from "@/lib/feed";
 import { getT } from "@/lib/locale";
 import { quotaOf } from "@/lib/quota";
-import { waitingCount } from "@/lib/queue";
+import { aiTools } from "@/lib/tailor-run";
 import { clockOf, track } from "@/lib/track";
 import { DailyAsk } from "@/components/DailyAsk";
+import { btn, empty, link } from "@/components/ui";
 import { refreshView } from "@/lib/refresh";
 import { Preview } from "./Preview";
 import { RefreshNote } from "./RefreshNote";
@@ -21,7 +21,7 @@ export default async function Today({ searchParams }: PageProps<"/today">) {
   const { locale, t } = await getT();
   const p = await getProfile(user.id);
   // "did you apply to these?": asked here first, the page a returning user opens (docs/specs/投递跟进_设计.md section 4),
-  // also before a profile exists (jobs added by link can be opened and wanted without one)
+  // also before a profile exists (jobs added by link can be opened and tailored without one)
   const ask = await clockOf(user.id).then((c) => track.askToday(user.id, c)).catch(() => null);
   if (!p?.onboarded_at) {
     return (
@@ -39,13 +39,10 @@ export default async function Today({ searchParams }: PageProps<"/today">) {
     await makeFeed(user.id);
     ({ pending, today } = await todayCards(user.id, day));
   }
-  // A job that has closed since it was picked is not offered any more: its posting is gone or about to be, and
-  // "want" on it would be refused (job_closed) or would spend one of the day's places on a pack nobody can use.
+  // A job that has closed since it was picked is not offered any more: its posting is gone or about to be, and tailoring for
+  // it would be refused (job_closed) or would spend one of the day's places on a pack nobody can use.
   pending = pending.filter((c) => !c.job || c.job.status === "open");
-  const decided = today ? await decidedToday(user.id, today.id) : [];
-  const quota = await quotaOf(user.id);
-  const waiting = waitingCount(await toApply(user.id));
-  const realJobs = !!(await one("select 1 as k from jobs where status = 'open' and ats <> 'sample' limit 1"));
+  const [decided, quota, all, ai] = await Promise.all([today ? decidedToday(user.id, today.id) : [], quotaOf(user.id), liveCards(user.id), aiTools(user.id)]);
   const device = await deviceOf();
   const from = (await searchParams).from;
   await logEvent(user.id, from === "email" ? "open_email" : "open_today", { data: { pending: pending.length } });
@@ -59,12 +56,12 @@ export default async function Today({ searchParams }: PageProps<"/today">) {
       <RefreshNote locale={locale} initial={refresh} />
       <DailyAsk locale={locale} ask={ask} />
       {today && today.n === 0 && pending.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-slate-300 p-8 text-center text-slate-600">
-          <p className="font-medium">{t("今天没有对口的岗位", "No matching jobs today")}</p>
-          <p className="mt-2 text-sm">{t("我们不凑数。可以去档案里放宽方向或地点，或者自己搜岗位、贴链接。", "We do not pad the list. Widen your directions or places in your profile, or search and add jobs yourself.")}</p>
-          <div className="mt-4 flex justify-center gap-3 text-sm">
-            <Link href="/profile" className="underline">{t("改求职条件", "Edit what you look for")}</Link>
-            <Link href="/search" className="underline">{t("搜岗位", "Search")}</Link>
+        <div className={empty.frame}>
+          <p className={empty.title}>{t("今天没有对口的岗位", "No matching jobs today")}</p>
+          <p className={empty.text}>{t("不会拿不合适的来凑数。可以去档案里放宽方向或地点，或者自己搜岗位、贴链接。", "The list is never padded. Widen your directions or places in your profile, or search and add jobs yourself.")}</p>
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm">
+            <Link href="/profile#conditions" className={btn.primary}>{t("改求职条件", "Edit what you look for")}</Link>
+            <Link href="/search" className={link}>{t("搜岗位", "Search")}</Link>
           </div>
         </div>
       ) : (
@@ -77,9 +74,9 @@ export default async function Today({ searchParams }: PageProps<"/today">) {
           initialView={p.pref_view ?? (device === "mobile" ? "swipe" : "list")}
           fedToday={today?.n ?? 0}
           quota={quota}
-          waiting={waiting}
+          rows={all.map((c) => ({ stage: c.stage, auto: c.auto }))}
+          ai={ai.tool?.name ?? null}
           targets={p.target_places ?? []}
-          canPick={realJobs}
           local
         />
       )}

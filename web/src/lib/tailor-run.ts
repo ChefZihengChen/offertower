@@ -1,0 +1,313 @@
+import "server-only";
+import fs from "node:fs";
+import path from "node:path";
+import { prepare } from "@/app/apply/form-pack";
+import { isSampleCard, NOT_SAMPLE, taskGet, taskSubmit } from "./agent";
+import { askAi, callLimit, chooseTool, detectTools, isAiTool, jobLimit, onStop, stopTask, type FoundTool } from "./ai-cli";
+import { cardView, claimPrep, PREP_COLS, savedList, type CardRow } from "./cards";
+import { DEV_DIR, json, one, q } from "./db";
+import { getProfile } from "./feed";
+import { quotaOf, QuotaFull } from "./quota";
+import * as C from "./tailor-run-core";
+import type { CustomJob } from "./types";
+import { customHash, want } from "./want";
+
+// "Tailor materials" on the web page: the app starts the user's own AI tool in the background and hands its result in like
+// anyone else's (docs/specs/定制材料到自动申请.md). Two jobs at a time, the rest in line, first pressed first done.
+//
+// Everything a run needs to go on is in its row of `tasks` (db/parts/80_tasks.sql): the state, the step, the draft so far. A run
+// has a number; pausing, cancelling and starting again all raise it, and every write of a run names its own number inside the
+// same statement, so what comes in after that changes nothing. Nothing here prints what is asked, answered or on file.
+
+const AT_ONCE = 2;
+
+// Shared by every copy of this file a dev server loads after an edit, so there is one queue.
+const g = globalThis as unknown as { __ojTailor?: { running: Set<object>; turn: Promise<void>; booted: boolean } };
+const queue = (g.__ojTailor ??= { running: new Set(), turn: Promise.resolve(), booted: false });
+
+const note = (card: number | null, what: string) => console.log(`[open-jobhunt] tailor #${card}: ${what}`);
+
+// ---------------------------------------------------------------------------------------------------- the AI tool
+
+export type AiTools = { tool: { id: string; name: string } | null; found: { id: string; name: string }[] };
+
+async function toolOf(userId: string): Promise<{ tool: FoundTool | null; found: FoundTool[] }> {
+  const found = detectTools();
+  return { found, tool: chooseTool(found, (await getProfile(userId))?.onboarding?.ai_tool) };
+}
+
+/** What the profile page shows: the tool in use and the ones found (names only, no paths). */
+export async function aiTools(userId: string): Promise<AiTools> {
+  const { tool, found } = await toolOf(userId);
+  const view = (t: FoundTool) => ({ id: t.id, name: t.name });
+  return { tool: tool && view(tool), found: found.map(view) };
+}
+
+/** Use another tool from the next call on. False when it is not on this computer. */
+export async function pickAiTool(userId: string, id: unknown): Promise<boolean> {
+  if (!isAiTool(id) || !detectTools().some((t) => t.id === id)) return false;
+  await q("update profiles set onboarding = onboarding || jsonb_build_object('ai_tool', $2::text) where user_id = $1", [userId, id]);
+  return true;
+}
+
+/** Why nothing can be tailored now, told at the click: nothing is queued and no decision changes. */
+async function blocked(userId: string): Promise<"no_facts" | "no_tool" | null> {
+  if (!(await one("select 1 as k from facts where user_id = $1 limit 1", [userId]))) return "no_facts";
+  return (await toolOf(userId)).tool ? null : "no_tool";
+}
+
+// ---------------------------------------------------------------------------------------------------- what the pages ask for
+
+export type TailorReply = { cardId: number; already: boolean } | { error: "not_found" | "no_facts" | "no_tool" | "sample_job" | "job_closed"; cardId?: number };
+
+/** The card this user has for a job, if any. */
+export async function cardFor(userId: string, o: { cardId?: number; jobKey?: string; custom?: CustomJob }): Promise<CardRow | null> {
+  const id = o.cardId ?? (await one<{ id: number }>(
+    o.jobKey ? "select id::int from cards where user_id = $1 and job_key = $2" : "select id::int from cards where user_id = $1 and custom_hash = $2",
+    [userId, o.jobKey ?? (o.custom ? customHash(o.custom) : "")]))?.id;
+  return id === undefined ? null : cardView(userId, id);
+}
+
+/** "Tailor materials": mark the job and put it in line. By card number a job that is ready is tailored again; by job or link
+ *  (the user may not know they have it) a job already on its way, paused, ready or applied to is only reported ("already").
+ *  Throws QuotaFull when the day's goal is reached and `force` was not said. */
+export async function tailor(userId: string, source: "feed" | "search" | "paste", o: { cardId?: number; jobKey?: string; custom?: CustomJob }, view?: string | null, force = false): Promise<TailorReply> {
+  const c = await cardFor(userId, o);
+  if (c) {
+    const same = c.stage === "applied" || c.stage === "tailoring" || (!o.cardId && (c.stage === "paused" || c.stage === "ready"))
+      || c.auto?.state === "queued" || c.auto?.state === "running";
+    if (same) return { cardId: c.id, already: true };
+    if (c.stage === "closed" || (c.job && c.job.status !== "open")) return { error: "job_closed", cardId: c.id };
+    if (await isSampleCard(userId, c.id)) return { error: "sample_job", cardId: c.id };
+  } else {
+    if (o.cardId) return { error: "not_found" };
+    if (o.jobKey) {
+      const j = await one<{ ats: string; status: string }>("select ats, status from jobs where job_key = $1", [o.jobKey]);
+      if (!j) return { error: "not_found" };
+      if (j.status !== "open") return { error: "job_closed" };
+      if (j.ats === "sample" && process.env.OJ_SAMPLE_TASKS !== "1") return { error: "sample_job" };
+    }
+  }
+  const why = await blocked(userId);
+  if (why) return { error: why, ...(c ? { cardId: c.id } : {}) };
+  const id = await want(userId, source, c ? { cardId: c.id } : o, view, force);
+  if (id === null) return { error: "not_found" };
+  await enqueue(userId, id);
+  pump();
+  return { cardId: id, already: false };
+}
+
+/** In line, in one statement. Nothing happens to a job that is already in line or running, nor to one that is not wanted any more. */
+async function enqueue(userId: string, cardId: number) {
+  await q(`insert into tasks (user_id, kind, card_id, auto_state, auto_step, auto_at, auto_run)
+           select $1::uuid, 'tailor', c.id, 'queued', 'prepare', now(), 1
+             from cards c where c.id = $2 and c.user_id = $1::uuid and c.decision = 'want' and c.applied_at is null and ${NOT_SAMPLE}
+           on conflict (user_id, kind, coalesce(card_id, 0)) where status = 'open' do update
+             set auto_state = 'queued', auto_at = now(), auto_error = null, auto_run = tasks.auto_run + 1, fetched_at = null, last_error = null,
+                 auto_step = case when tasks.auto_state is null or tasks.auto_error = any($3::text[]) then 'prepare' else coalesce(tasks.auto_step, 'prepare') end,
+                 auto_draft = case when tasks.auto_state is null or tasks.auto_error = any($3::text[]) then null else tasks.auto_draft end
+           where tasks.auto_state is null or tasks.auto_state in ('paused', 'failed')`, [userId, cardId, [...C.STARTS_OVER]]);
+}
+
+/** Every job of the saved list that can be tailored goes in line, in the order the list shows. */
+export async function tailorAll(userId: string, force = false): Promise<{ queued: number } | { error: "no_facts" | "no_tool" }> {
+  const list = (await savedList(userId)).filter((c) => (c.stage === "saved" || c.stage === "idle") && (c.job?.ats !== "sample" || process.env.OJ_SAMPLE_TASKS === "1"));
+  if (!list.length) return { queued: 0 };
+  const why = await blocked(userId);
+  if (why) return { error: why };
+  const quota = await quotaOf(userId);
+  // one question for all of them: the ones marked already hold their place in the day
+  if (!force && quota.used + list.filter((c) => c.decision === "saved").length > quota.limit) throw new QuotaFull(quota);
+  let queued = 0;
+  for (const c of list) {
+    const r = await tailor(userId, "feed", { cardId: c.id }, "saved", true).catch(() => null);   // closed a moment ago: the others go on
+    if (r && !("error" in r) && !r.already) queued++;
+  }
+  return { queued };
+}
+
+/** Stop now, keep the draft. cardId null: every job in line or running. Returns how many were stopped. */
+export async function pause(userId: string, cardId: number | null): Promise<number> {
+  const rows = await q<{ id: number }>(`update tasks set auto_state = 'paused', auto_error = null, auto_at = now(), auto_run = auto_run + 1
+    where user_id = $1 and kind = 'tailor' and status = 'open' and auto_state in ('queued', 'running') and ($2::bigint is null or card_id = $2::bigint) returning id::int`, [userId, cardId]);
+  for (const t of rows) stopTask(t.id);
+  return rows.length;
+}
+
+/** Go on from where it was stopped. */
+export async function resume(userId: string, cardId: number | null): Promise<{ changed: number } | { error: "no_facts" | "no_tool" }> {
+  const which = "user_id = $1 and kind = 'tailor' and status = 'open' and auto_state = 'paused' and ($2::bigint is null or card_id = $2::bigint)";
+  if (!(await one(`select 1 as k from tasks where ${which} limit 1`, [userId, cardId]))) return { changed: 0 };
+  const why = await blocked(userId);
+  if (why) return { error: why };
+  const rows = await q(`update tasks set auto_state = 'queued', auto_error = null, auto_at = now(), auto_run = auto_run + 1 where ${which} returning id`, [userId, cardId]);
+  pump();
+  return { changed: rows.length };
+}
+
+// ---------------------------------------------------------------------------------------------------- the queue
+
+type Task = { id: number; user_id: string; card_id: number; run: number; draft: unknown };
+
+/** Start what there is room for. Returns at once; one look at a time, whoever asks. */
+export function pump() {
+  queue.turn = queue.turn.then(async () => {
+    await afterRestart();
+    while (queue.running.size < AT_ONCE) {
+      const t = await one<Task>(
+        `update tasks set auto_state = 'running', auto_at = now(), auto_error = null, auto_run = auto_run + 1
+          where id = (select id from tasks where status = 'open' and auto_state = 'queued' order by auto_at, id limit 1) and status = 'open' and auto_state = 'queued'
+          returning id::int, user_id::text, card_id::int, auto_run as run, auto_draft as draft`);
+      if (!t) return;
+      const place = {};
+      queue.running.add(place);
+      void runOne(t).finally(() => { queue.running.delete(place); pump(); });
+    }
+  }).catch((e) => console.error("[open-jobhunt] the tailoring queue could not be read", e instanceof Error ? e.name : "error"));
+}
+
+/** Once per start of the app: what was running when it stopped goes first in line again, with its draft; paused stays paused. */
+async function afterRestart() {
+  if (queue.booted) return;
+  const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
+  // a pack that was being made when the app stopped is not being made any more
+  await q(`update cards set prep = 'failed', prep_error = 'timeout' where prep = 'running' and (prep_started is null or prep_started < $1::timestamptz)
+             and id in (select card_id from tasks where status = 'open' and auto_state in ('queued', 'running'))`, [started]);
+  await q(`update tasks set auto_state = 'queued', auto_run = auto_run + 1,
+             auto_at = least(auto_at, (select min(w.auto_at) - interval '1 second' from tasks w where w.status = 'open' and w.auto_state = 'queued'))
+            where status = 'open' and auto_state = 'running'`);
+  queue.booted = true;
+}
+
+/** Called when the server starts (src/instrumentation.ts). A data folder without a database has nothing to go on with. */
+export function resumeAfterStart() {
+  if (!queue.booted && fs.existsSync(path.join(DEV_DIR, "pg"))) setTimeout(pump, 1500).unref();
+}
+
+// ---------------------------------------------------------------------------------------------------- one job
+
+class Stopped extends Error {}
+class Failed extends Error {
+  constructor(public code: C.FailCode, public problems: C.Problem[] = []) { super(code); }
+}
+
+type Brought = { step: "prepare" | "write" | "review" | "fix"; state?: C.RunState } | { result: Record<string, unknown> };
+
+/** THE ONLY PLACE WHAT AN AI WROTE IN A BACKGROUND RUN IS KEPT: the draft on its way (tasks.auto_draft) and the finished result
+ *  (through taskSubmit, with every check). Nothing else may write it; a record of results belongs here. Both write only while
+ *  the task still belongs to this run, in one statement; otherwise the run ends here and nothing of it stays. */
+async function keep(t: Task, what: Brought): Promise<{ ok: true } | { ok: false; issues: unknown }> {
+  if (!("result" in what)) {
+    const mine = await one(`update tasks set auto_step = $3, auto_draft = case when $4::jsonb is null then auto_draft else $4::jsonb end
+      where id = $1 and status = 'open' and auto_state = 'running' and auto_run = $2 returning id`, [t.id, t.run, what.step, what.state ? json(what.state) : null]);
+    if (!mine) throw new Stopped();
+    return { ok: true };
+  }
+  const r = await taskSubmit(t.user_id, t.id, what.result, t.run);
+  if (r.body.ok) return { ok: true };
+  if (r.body.code === "check_failed") return { ok: false, issues: r.body.issues };
+  if (r.body.code === "review_missing") return { ok: false, issues: [{ where: "resume", problem: { zh: "简历是空的。", en: "The resume has no lines." } }] };
+  if (r.body.code === "task_closed" || r.body.code === "no_task") throw new Stopped();
+  throw new Failed(r.body.code === "no_pack" ? "no_pack" : "other");
+}
+
+async function runOne(t: Task) {
+  const stop = new AbortController();
+  const off = onStop(t.id, () => stop.abort());
+  const began = Date.now();
+  let calls = 0;
+  try {
+    const { tool } = await toolOf(t.user_id);
+    if (!tool) throw new Failed("no_tool");
+    const ask = async (system: string, input: string): Promise<string> => {
+      const limitMs = Math.min(callLimit(), jobLimit() - (Date.now() - began));
+      if (limitMs <= 0) throw new Failed("timeout");
+      calls++;
+      const a = await askAi({ tool, system, input, signal: stop.signal, limitMs });
+      if (a.ok) return a.text;
+      if (a.code === "stopped") throw new Stopped();
+      throw new Failed(a.code);
+    };
+    await work(t, stop.signal, ask);
+    note(t.card_id, `done, ${calls} calls, ${Math.round((Date.now() - began) / 1000)} s`);
+  } catch (e) {
+    if (e instanceof Stopped || stop.signal.aborted) return note(t.card_id, `stopped, ${calls} calls`);
+    const f = e instanceof Failed ? e : new Failed("other");
+    note(t.card_id, `${f.code}${e instanceof Failed ? "" : ` (${e instanceof Error ? e.name : "error"})`}, ${calls} calls, ${Math.round((Date.now() - began) / 1000)} s`);
+    await fail(t, f).catch((x) => console.error("[open-jobhunt] a tailoring run could not record its end", x instanceof Error ? x.name : "error"));
+  } finally {
+    off();
+  }
+}
+
+/** Record why it ended, unless the task is not this run's any more. A reason that is about the tool stops the ones in line
+ *  too, with the same reason, instead of sending each into the same wall. */
+async function fail(t: Task, f: Failed) {
+  await q(`with me as (
+             update tasks set auto_state = $3, auto_error = $4, auto_at = now(), auto_run = auto_run + 1, last_error = coalesce($5::jsonb, last_error)
+              where id = $1 and status = 'open' and auto_state = 'running' and auto_run = $2 returning user_id)
+           update tasks w set auto_state = $3, auto_error = $4, auto_at = now(), auto_run = w.auto_run + 1
+             from me where $6::boolean and w.user_id = me.user_id and w.status = 'open' and w.auto_state = 'queued'`,
+    [t.id, t.run, C.PAUSES.includes(f.code) ? "paused" : "failed", f.code, f.problems.length ? json(f.problems.map((p) => ({ where: p.where, problem: p.said }))) : null, C.STOPS_QUEUE.includes(f.code)]);
+}
+
+/** The job's own form has been read and its starting pack made (want() starts that); made here when it is missing or failed. */
+async function packReady(t: Task, signal: AbortSignal) {
+  let tried = false;
+  for (const until = Date.now() + 120_000; Date.now() < until;) {
+    if (signal.aborted) throw new Stopped();
+    const c = await one<{ prep: string; prep_error: string | null; pack: boolean }>(
+      `select ${PREP_COLS}, exists (select 1 from packs p where p.card_id = c.id) as pack from cards c where c.id = $1 and c.user_id = $2`, [t.card_id, t.user_id]);
+    if (!c) throw new Stopped();
+    if (c.prep === "ready" && c.pack) return;
+    if (c.prep !== "running") {
+      if (tried) throw new Failed(c.prep_error === "no_facts" ? "no_facts" : "no_pack");
+      tried = true;
+      if (await claimPrep(t.user_id, t.card_id)) await prepare(t.user_id, t.card_id);
+    } else await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Failed("no_pack");
+}
+
+/** Write, have it reviewed by a call that never sees how it was written, hand it in, put right what was refused; from
+ *  wherever the draft on file says it was. At most MAX_ROUNDS drafts are judged. */
+async function work(t: Task, signal: AbortSignal, ask: (system: string, input: string) => Promise<string>) {
+  let s = C.readState(t.draft);
+  if (!s) await keep(t, { step: "prepare" });
+  await packReady(t, signal);
+  const got = await taskGet(t.user_id, t.id, { byPage: true });
+  if (!got.body.ok) {
+    if (got.body.code === "task_closed" || got.body.code === "no_task") throw new Stopped();
+    throw new Failed(got.body.code === "no_facts" ? "no_facts" : "no_pack");
+  }
+  const task = got.body as unknown as C.TailorTask;
+  const step = { review: "review", submit: "review", fix: "fix" } as const;
+
+  if (!s) {
+    await keep(t, { step: "write" });
+    s = C.afterWrite(C.extractJson(await ask(C.writerSystem(task), C.writerInput(task))));
+    await keep(t, { step: step[s.next], state: s });
+  }
+  for (;;) {
+    if (s.next === "review") {
+      const { open, facts } = C.toReview(s, task);
+      await keep(t, { step: "review" });
+      let verdicts: ReturnType<typeof C.readReview> = open.length ? null : [];
+      for (let i = 0; i < 2 && !verdicts; i++) verdicts = C.readReview(C.extractJson(await ask(C.reviewerSystem(task), C.reviewerInput(task, open))), open.length);
+      if (!verdicts) throw new Failed("other");   // twice without a verdict on every line: an unreviewed draft is not handed in
+      s = C.afterReview(s, open, facts, verdicts);
+      await keep(t, { step: step[s.next], state: s });
+    } else if (s.next === "submit") {
+      const r = await keep(t, { result: C.submitBody(s) });
+      if (r.ok) return;
+      s = { ...s, next: "fix", problems: C.problemsOf(r.issues, C.linesOf(s.draft)) };
+      await keep(t, { step: "fix", state: s });
+    } else {
+      const next = C.nextRound(s, task);
+      if (!next) throw new Failed("check_failed", s.problems);
+      await keep(t, { step: "fix" });
+      s = next.ask.length ? C.afterFix(next.state, C.extractJson(await ask(C.writerSystem(task), C.fixInput(task, next.state.draft, next.ask)))) : next.state;
+      await keep(t, { step: step[s.next], state: s });
+    }
+  }
+}

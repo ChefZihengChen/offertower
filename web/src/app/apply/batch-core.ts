@@ -118,7 +118,7 @@ export function stuckText(t: T, items: BatchItem[], applied: (id: number) => boo
   const all = (s: ItemState) => left.every((i) => i.state === s);
   if (all("no_form")) return t(`剩下 ${n} 份没找到申请表，点「自己填」可以自己填，也可以移走。`, `${n} left without a form: use "Fill it in yourself" to do it by hand or remove it.`);
   if (all("timeout")) return t(`剩下 ${n} 份插件没填完，点「自己填」按准备好的答案填。`, `${n} left that the extension did not finish: use "Fill it in yourself" and the prepared answers.`);
-  if (all("closed")) return t(`剩下 ${n} 份的标签页关了，还想投就点「重新打开」。`, `${n} left with the tab closed: press "Reopen" if you still want to apply.`);
+  if (all("closed")) return t(`剩下 ${n} 份的标签页关了，还要投就点「重新打开」。`, `${n} left with the tab closed: press "Reopen" if you still want to apply.`);
   return t(`剩下 ${n} 份没法直接继续，在各自那一行选「自己填」或「重新打开」。`, `${n} left that cannot simply continue: choose "Fill it in yourself" or "Reopen" in each row.`);
 }
 export const allSent = (items: BatchItem[], applied: (id: number) => boolean) => items.length > 0 && items.every((i) => isSent(i, applied(i.card_id)));

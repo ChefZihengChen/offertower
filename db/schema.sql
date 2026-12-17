@@ -204,7 +204,7 @@ create table if not exists public.cards (
   score         integer,          -- 0-100, estimated; null when the profile lacks what it needs
   score_parts   jsonb,            -- {"role": 30, "skills": 12, ...} and the matched terms the reason is built from
   reason        jsonb,            -- {"zh": "...", "en": "..."}
-  decision      text not null default 'pending',  -- pending | want | skip
+  decision      text not null default 'pending',  -- pending | saved | want | skip
   skip_reasons  text[] not null default '{}',     -- direction | location | too_senior | sponsorship | company
   decided_at    timestamptz,
   prep          text not null default 'none',     -- none | running | ready | failed

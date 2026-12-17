@@ -2,26 +2,8 @@ import type { Hint } from "@/lib/form";
 import type { T } from "@/lib/i18n";
 import { VISA } from "@/lib/labels";
 
-// What the page says when a pack failed. The card keeps a short code (lib/tailor.ts failCode; "timeout" also for a
-// run that never reported back, lib/cards.ts); the error itself stays in the server log. Imports nothing from the
-// server, so the client components use it too.
-
-/** The job closed and its text is gone: no pack can ever be made, so there is no retry. */
-export const isClosed = (code: string | null | undefined) => code === "job_closed";
-
-export function prepErrorText(t: T, code: string | null | undefined): string {
-  switch (code) {
-    case "job_closed":
-      return t("这个岗位已经下架，材料没有生成，也不占你今天的名额。", "This job has closed, so nothing was prepared. It does not count toward today's limit.");
-    case "no_facts":
-      return t("档案里还没有经历，所以写不出简历。先去建档，或在「我的档案」里加几条经历，再点「重试」。",
-               "Your profile has no experience yet, so there is nothing to write a resume from. Finish onboarding or add a few facts in your profile, then retry.");
-    case "timeout":
-      return t("这次生成花的时间太长，中途停了。点「重试」再来一次，一般一两分钟就好。", "Preparing this took too long and was stopped. Retry; it usually takes a minute or two.");
-    default:
-      return t("材料没能生成，这次没有成功。点「重试」再来一次；如果还是不行，请过几分钟再试。", "The materials could not be prepared this time. Retry; if it fails again, try in a few minutes.");
-  }
-}
+// What a job's own page says about its form answers. Why a tailoring was not finished is in components/stage-text.ts.
+// Imports nothing from the server, so the client components use it too.
 
 /** What the page says when the answers to a form's open questions could not be written (form_drafts.error, set by
  *  app/apply/form-pack.ts). The resume is not affected, and writing the answers again never uses an application. */

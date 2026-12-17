@@ -1,0 +1,539 @@
+// "Tailor materials" in a browser, from a job on today's page to the form that opens: the buttons, what they turn into, the
+// saved list, "open link" and "auto-fill application". A server of its own with its own data folder; a stand-in for the AI
+// (fixtures/fake-ai.mjs) and one for the browser extension (fixtures/pretend-extension.mjs); a request to a hiring site is
+// answered by fixtures/offline-preload.cjs. Every job and person here is invented. Needs Playwright.
+// OJ_UI_SHOTS=<folder> also saves pictures of the pages there. Run with `npm test`.
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import net from "node:net";
+import path from "node:path";
+import test from "node:test";
+import zlib from "node:zlib";
+import { stage, temp } from "./fixtures/ai-stage.mjs";
+import { pretendExtension } from "./fixtures/pretend-extension.mjs";
+
+let chromium = null;
+try { ({ chromium } = createRequire(import.meta.url)("playwright")); } catch { /* not installed */ }
+
+const WEB = path.join(import.meta.dirname, "..");
+const SHOTS = process.env.OJ_UI_SHOTS;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const until = async (fn, what, ms = 60_000) => { for (const end = Date.now() + ms; ;) { const v = await fn(); if (v) return v; assert.ok(Date.now() < end, `waited too long: ${what}`); await sleep(100); } };
+const freePort = () => new Promise((ok) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); });
+
+// the first one's form can be read (by the preload's invented form), the last one's cannot
+const NAMES = ["Harbor Analytics A", "Lantern Cooperative", "Maple Tools", "Brightwater Labs", "Quillstone Software", "Cedar Point Data", "Juniper Freight", "Fernhill Retail", "Northgate Foods", "Unreadable Forms Co"];
+const JOBS = NAMES.map((company, i) => ({
+  job_key: i === NAMES.length - 1 ? "greenhouse:unreadable:900" : `greenhouse:co${i}:${100 + i}`, group_key: `${company}|Data Analyst`, company, title: "Data Analyst, New Grad", url: `https://boards.example.com/co${i}/${100 + i}`,
+  ats: "greenhouse", status: "open", first_seen: new Date().toISOString().slice(0, 10), jd_text: `Fictional posting for a data analyst at ${company}. `.repeat(8), function: "data_analytics", seniority: "entry",
+  employment_type: "full_time", states: ["CA"], board_location: "San Francisco, CA", workplace: "onsite", sponsor_status: "jd_yes", skills: ["Python", "SQL"], majors: [],
+}));
+
+test("from a job to its open form, in a browser", { timeout: 900_000, skip: process.platform === "win32" ? "needs a shell" : chromium ? false : "playwright is not installed" }, async (t) => {
+  const s = stage();
+  fs.mkdirSync(path.join(WEB, "..", ".oj"), { recursive: true });
+  const DATA = temp("oj-tailor-ui-"), WORK = fs.mkdtempSync(path.join(WEB, "..", ".oj", "test-tailor-ui-")), NET_LOG = path.join(WORK, "net.log");
+  process.on("exit", () => fs.rmSync(WORK, { recursive: true, force: true }));
+  const port = await freePort(), base = `http://127.0.0.1:${port}`;
+  const server = spawn(process.execPath, [path.join(WEB, "node_modules", "next", "dist", "bin", "next"), "dev", "-H", "127.0.0.1", "--port", String(port)], { cwd: WEB, stdio: process.env.OJ_TEST_LOG ? ["ignore", fs.openSync(process.env.OJ_TEST_LOG, "w"), fs.openSync(process.env.OJ_TEST_LOG, "a")] : "ignore",
+    env: { ...process.env, OJ_DATA_DIR: DATA, OJ_AUTO_REFRESH: "0", OJ_DEV_TOOLS: "1", OJ_NEXT_DIST: ".next-test-tailor-ui", PORT: String(port), OJ_AI_CLAUDE: s.at("claude"), OJ_AI_CODEX: s.at("codex"),
+      NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require ${path.join(import.meta.dirname, "fixtures", "offline-preload.cjs")}`.trim(), OJ_TEST_NET_LOG: NET_LOG } });
+  t.after(() => new Promise((ok) => { if (server.exitCode !== null) return ok(); server.once("exit", ok); server.kill("SIGTERM"); }));
+  await until(() => fetch(`${base}/privacy`, { headers: { connection: "close" } }).then((r) => r.ok, () => false), "the server", 150_000);
+
+  // connection: close: spawnSync (oj.mjs) stops this process for a while, and a connection kept from before it may be closed by then
+  const ask = async (url, init) => { for (let i = 0; ; i++) { try { return await fetch(url, { ...init, headers: { connection: "close", ...init?.headers } }); } catch (e) { if (i >= 4) throw e; await sleep(1000); } } };
+  const post = async (p, body = {}) => { const r = await ask(`${base}${p}`, { method: "POST", headers: { origin: base, "content-type": "application/json" }, body: JSON.stringify(body) }); return { status: r.status, ...(await r.json()) }; };
+  const status = async () => (await ask(`${base}/api/apply/status`)).json();
+  const cards = async () => (await status()).cards;
+  const ids = {};   // company -> card
+  const at = async (id) => (await cards()).find((c) => c.id === id)?.stage ?? null;
+  const reach = (id, want) => until(async () => (await at(id)) === want, `job ${id}: ${want}`);
+
+  // no real keychain is touched, no window opens, and no name but this computer's resolves
+  const browser = await chromium.launch({ headless: true, args: ["--use-mock-keychain", "--password-store=basic", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"] });
+  t.after(() => browser.close());
+  const open = async (o = {}) => {
+    const ctx = await browser.newContext({ viewport: { width: o.width ?? 1200, height: 900 }, reducedMotion: "reduce" });
+    await ctx.addCookies([{ name: "lang", value: o.lang ?? "zh", url: base }]);
+    const outside = [];
+    await ctx.route((u) => u.hostname !== "127.0.0.1", (r) => { outside.push(r.request().url()); return r.abort(); });
+    if (o.ext) await ctx.addInitScript(pretendExtension, o.ext);
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(15_000);
+    const errors = [];
+    page.on("pageerror", (x) => errors.push(String(x)));
+    return { ctx, page, outside, errors };
+  };
+  const shot = async (page, name) => {
+    if (!SHOTS) return;
+    fs.mkdirSync(SHOTS, { recursive: true });
+    await page.addStyleTag({ content: "nextjs-portal{display:none}" });
+    await page.screenshot({ path: path.join(SHOTS, `t-${name}.png`), fullPage: true });
+  };
+  const fits = async (page, where) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${where}: nothing sticks out on a phone`);
+  const sent = (page, type) => page.evaluate((x) => window.__sent.filter((m) => m.type === x), type);
+  const job = (page, company) => page.locator("[data-job-row]").filter({ hasText: company });
+  const ready = (page, id) => page.locator(`[data-ready-row="${id}"]`), making = (page, id) => page.locator(`[data-making-row="${id}"]`);
+  /** The tab that a click opens. When none does: what the page says instead. */
+  const opens = async (ctx, link) => {
+    const [tab] = await Promise.all([ctx.waitForEvent("page", { timeout: 10_000 }).catch(() => null), link.click()]);
+    return tab ?? assert.fail(`no tab opened; the page says: ${JSON.stringify(await link.page().locator('[role="alert"], [data-auto][aria-busy="true"]').allInnerTexts())}`);
+  };
+  const press = (box, name) => box.getByRole("button", { name });
+
+  assert.equal((await post("/api/dev/tools", { action: "sample_profile" })).status, 200);
+  assert.equal((await post("/api/profile", { notice_read: true, pref_view: "list" })).status, 200);
+
+  await t.test("a sample job: it says so, can be kept, and is never written for", async () => {
+    const { ctx, page } = await open();
+    try {
+      await page.goto(`${base}/today`);
+      const rows = page.locator("[data-job-row]");
+      await rows.first().waitFor();
+      const n = await rows.count();
+      assert.equal(await page.locator('[data-tailor-state="sample"]').count(), n, "all of them are samples here");
+      assert.equal(await page.locator("[data-tailor]").count(), 0, "no button that would be refused");
+      assert.match(await rows.first().innerText(), /样例，不定制/);
+      const id = Number(await rows.first().getAttribute("data-job-row"));
+      await rows.first().locator("[data-save]").click();
+      await rows.first().getByText("已收藏").waitFor();
+      await reach(id, "saved");
+      await shot(page, "today-sample-zh");
+      await page.goto(`${base}/saved`);
+      await page.locator(`[data-saved-row="${id}"]`).getByText("样例，不定制").waitFor();
+      assert.equal(await page.locator("[data-tailor], [data-tailor-all]").count(), 0);
+      await page.goto(`${base}/apply/${id}`);
+      await page.getByText("这是样例岗位，只用来熟悉操作，不会生成简历。").waitFor();
+      assert.equal(await page.locator("[data-tailor], [data-auto]").count(), 0);
+      await shot(page, "sample-zh");
+      // the deck: no button in the middle, and the T key does nothing
+      await page.goto(`${base}/today`);
+      await page.getByRole("button", { name: "滑卡片" }).click();
+      await page.locator('[data-deck-buttons] [data-stage="sample"]').waitFor();
+      await page.keyboard.press("t");
+      await page.waitForTimeout(800);
+      assert.equal(await page.locator("[data-deck-last]").count(), 0);
+      assert.equal((await status()).tailoring, 0);
+      assert.equal(s.calls().length, 0, "no AI was started");
+      await page.getByRole("button", { name: "列表", exact: true }).click();
+      await until(async () => (await post(`/api/cards/${id}`, { action: "unsave" })).status === 200, "taken out again");
+    } finally { await ctx.close(); }
+  });
+
+  const lib = path.join(WORK, "jobs.v1.jsonl.gz");
+  fs.writeFileSync(lib, zlib.gzipSync(JOBS.map((j) => JSON.stringify(j)).join("\n") + "\n"));
+  const imported = spawnSync(process.execPath, [path.join(WEB, "..", "oj.mjs"), "jobs", "import", lib, "--json"], { env: { ...process.env, OJ_DATA_DIR: DATA, OJ_URL: base }, encoding: "utf8" });
+  assert.equal(imported.status, 0, imported.stdout + imported.stderr);
+  assert.equal((await post("/api/dev/tools", { action: "new_feed" })).status, 200);
+  {
+    const html = await (await ask(`${base}/today`)).text();
+    for (const [, id, rest] of html.matchAll(/data-job-row="(\d+)"([\s\S]*?)(?=data-job-row="|$)/g)) {
+      const c = NAMES.filter((n) => rest.includes(n)).sort((a, b) => rest.indexOf(a) - rest.indexOf(b))[0];   // the last row has the rest of the page behind it
+      if (c) ids[c] = Number(id);
+    }
+    for (const n of NAMES.slice(0, 8)) assert.ok(ids[n], `today's page holds ${n}: ${JSON.stringify(ids)}`);
+  }
+  const A = NAMES[0], B = NAMES[1], C = NAMES[2], D = NAMES[3], E = NAMES[4], LAST = NAMES.at(-1);
+
+  await t.test("no AI tool on this computer: said under the button and in the profile, nothing is started; found again, the same button works", async () => {
+    s.away();
+    const { ctx, page } = await open();
+    try {
+      await page.goto(`${base}/today`);
+      const row = job(page, A);
+      await press(row, /^定制材料/).click();
+      await row.getByRole("alert").waitFor();
+      assert.match(await row.innerText(), /这台电脑上没找到 Claude Code 或 Codex。装好其中一个并登录，再点一次。/);
+      assert.equal(await press(row, /^定制材料/).count(), 1, "the button is the retry: not said twice");
+      assert.equal(await press(row, /再试一次/).count(), 0);
+      assert.equal(await at(ids[A]), null, "nothing was kept");
+      await shot(page, "today-no-tool-zh");
+      await page.setViewportSize({ width: 375, height: 800 });
+      await fits(page, "no tool");
+      await page.setViewportSize({ width: 1200, height: 900 });
+      // the same in the deck
+      await page.getByRole("button", { name: "滑卡片" }).click();
+      await page.locator("[data-deck-buttons] [data-tailor]").click();
+      await page.getByText("这台电脑上没找到 Claude Code 或 Codex。").waitFor();
+      assert.equal(await page.locator("[data-deck-last]").count(), 0, "the card stays");
+      await page.getByRole("button", { name: "列表", exact: true }).click();
+      await page.goto(`${base}/profile#ai`);
+      await page.locator("#ai [data-ai-none]").waitFor();
+      assert.match(await page.locator("#ai > summary").innerText(), /没找到/);
+      await page.locator("#ai").getByRole("button", { name: "再找一次" }).click();
+      await page.waitForTimeout(500);
+      assert.equal(await page.locator("[data-ai-none]").count(), 1);
+      s.back();
+      await page.locator("#ai").getByRole("button", { name: "再找一次" }).click();
+      await page.locator('[data-ai-tool="claude"]').waitFor();
+      await shot(page, "profile-ai-zh");
+      assert.equal(s.calls().length, 0);
+    } finally { if (!fs.existsSync(s.at("claude"))) s.back(); await ctx.close(); }
+  });
+
+  await t.test("today: 定制材料 → being tailored → in the list of 等待投递 with its two buttons", async () => {
+    s.script({ writer: ["hold"] });
+    const { ctx, page, errors } = await open();
+    try {
+      await page.goto(`${base}/today`);
+      const row = job(page, A), order = await page.locator("[data-job-row]").evaluateAll((x) => x.map((e) => e.dataset.jobRow));
+      await press(row, /^定制材料/).click();
+      await row.locator('[data-tailor-state="tailoring"]').waitFor();
+      assert.match(await row.innerText(), /材料定制中|排队中/);
+      assert.equal(await press(row, /^暂停/).count(), 1);
+      assert.equal(await press(row, /^撤销/).count(), 1);
+      assert.equal(await row.locator("[data-save], [data-tailor]").count(), 0);
+      assert.deepEqual(await page.locator("[data-job-row]").evaluateAll((x) => x.map((e) => e.dataset.jobRow)), order, "no row moves away under the pointer");
+      await page.locator("[data-stage-line]").getByText("材料定制中 1").waitFor();
+      await shot(page, "today-tailoring-zh");
+      await page.locator("[data-stage-line]").click();
+      await page.waitForURL(`${base}/apply`);
+      await making(page, ids[A]).waitFor();
+      assert.match(await page.locator("#making-title").innerText(), /材料定制中（1）/);
+      assert.match(await page.locator("[data-making]").innerText(), /用你的 Claude Code 额度/);
+      assert.equal(await page.locator("[data-ready-row]").count(), 0);
+      await making(page, ids[A]).getByText("正在写简历和答案").waitFor();
+      await shot(page, "apply-tailoring-zh");
+      // the job's own page: where it is, and no resume that is not finished
+      await page.goto(`${base}/apply/${ids[A]}`);
+      await page.locator('[data-tailor-card="tailoring"]').waitFor();
+      await page.locator('[data-steps] [aria-current="step"]').getByText("写", { exact: true }).waitFor();
+      assert.equal(await page.locator("[data-auto]").count(), 0);
+      await shot(page, "job-tailoring-zh");
+      await page.goto(`${base}/apply`);
+      await making(page, ids[A]).waitFor();
+      s.go();
+      // it comes by itself, without a reload
+      await ready(page, ids[A]).waitFor({ timeout: 30_000 });
+      assert.match(await page.locator("#ready-title").innerText(), /写好了，可以投（1）/);
+      assert.equal(await ready(page, ids[A]).locator("[data-fresh]").count(), 1);
+      assert.equal(await ready(page, ids[A]).locator("[data-posting]").innerText(), "打开链接 ↗");
+      assert.equal(await ready(page, ids[A]).locator("[data-auto]").innerText(), "自动申请");
+      assert.equal(await ready(page, ids[A]).locator("[data-posting]").getAttribute("href"), JOBS[0].url);
+      assert.match(await making(page, ids[A]).innerText(), /✓ 写好了，在下面/);
+      await shot(page, "apply-ready-zh");
+      await page.goto(`${base}/apply/${ids[A]}`);
+      assert.equal(await page.locator("[data-posting]").count(), 1);
+      assert.equal(await page.locator("[data-auto]").count(), 1);
+      assert.equal(await page.locator("[data-tailor-card]").count(), 0);
+      // opened again, today's page has it under what was decided today, with where it stands
+      await page.goto(`${base}/today`);
+      const done = page.locator("details").filter({ hasText: "今天已处理的" });
+      await done.locator("summary").click();
+      await done.locator("li").filter({ hasText: A }).locator('[data-tailor-state="ready"]').waitFor();
+      assert.deepEqual(errors, []);
+    } finally { await ctx.close(); }
+  });
+
+  await t.test("暂停, 继续, 撤销: on the list and on the job's row; the AI really stops", async () => {
+    s.script({ writer: ["hold"] });
+    const { ctx, page } = await open();
+    try {
+      await page.goto(`${base}/today`);
+      await press(job(page, B), /^定制材料/).click();
+      await press(job(page, C), /^定制材料/).click();
+      await until(() => s.calls("writer").length === 2, "both are being written");
+      await page.goto(`${base}/apply`);
+      const b = making(page, ids[B]);
+      await press(b, /^暂停/).click();
+      await b.getByText("已暂停").waitFor();
+      await reach(ids[B], "paused");
+      await until(() => s.calls("writer").filter((c) => alive(c.pid)).length === 1, "the paused one's AI is gone, the other's is not", 8000);
+      assert.equal(await making(page, ids[C]).getAttribute("data-stage"), "tailoring");
+      await press(b, /^继续/).click();
+      await press(b, /^暂停/).waitFor();
+      await until(() => s.calls("writer").length === 3, "it goes on");
+      // all at once
+      await page.locator("[data-pause-all]").click();
+      await page.locator("[data-resume-all]").waitFor();
+      assert.equal(await page.locator("[data-resume-all]").innerText(), "全部继续（2 个）");
+      await until(() => s.calls("writer").every((c) => !alive(c.pid)), "every AI is gone", 8000);
+      await shot(page, "apply-paused-zh");
+      await page.setViewportSize({ width: 375, height: 800 });
+      await fits(page, "paused");
+      await shot(page, "apply-paused-zh-375");
+      await page.setViewportSize({ width: 1200, height: 900 });
+      // taken back: gone from here, undecided again on today's page
+      await press(b, /^撤销/).click();
+      await page.locator("[data-toast]").getByText(`已撤销「${B}」，不再定制`).waitFor();
+      await b.waitFor({ state: "detached" });
+      assert.equal(await at(ids[B]), null);
+      // "save it" in the note puts it into the saved list
+      await page.locator("[data-toast]").getByRole("button", { name: "收藏起来" }).click();
+      await reach(ids[B], "saved");
+      await press(making(page, ids[C]), /^撤销/).click();
+      await making(page, ids[C]).waitFor({ state: "detached" });
+      await page.goto(`${base}/today`);
+      assert.equal(await press(job(page, C), /^定制材料/).count(), 1, "it can be asked for again");
+      assert.equal(s.calls("reviewer").length, 0, "nothing of it was used");
+    } finally { await ctx.close(); }
+  });
+
+  await t.test("the plan has run out: the page says why once, and 'resume all' goes on", async () => {
+    s.script({ writer: ["quota"] });
+    const { ctx, page } = await open();
+    try {
+      await page.goto(`${base}/today`);
+      await press(job(page, C), /^定制材料/).click();
+      await page.locator("[data-stage-line]").getByText("额度用完，1 个停下了").waitFor();
+      await page.goto(`${base}/apply`);
+      await page.locator('[data-stopped="quota"]').waitFor();
+      assert.equal((await page.locator("main, body").first().innerText()).split("订阅额度用完了").length - 1, 1, "said once");
+      assert.equal(await page.locator("[data-switch]").innerText(), "换成 Codex 继续");
+      await shot(page, "apply-quota-zh");
+      s.script({});
+      await page.locator("[data-resume-all]").click();
+      await ready(page, ids[C]).waitFor({ timeout: 30_000 });
+    } finally { await ctx.close(); }
+  });
+
+  await t.test("收藏 uses nothing; the saved list, 取消收藏 with its undo, and 全部定制", async () => {
+    s.script({ writer: ["hold"] });
+    const { ctx, page } = await open();
+    try {
+      await page.goto(`${base}/today`);
+      for (const x of [D, E]) {
+        await job(page, x).locator("[data-save]").click();
+        await job(page, x).locator('[data-save][aria-pressed="true"]').waitFor();
+      }
+      await reach(ids[D], "saved"); await reach(ids[E], "saved");
+      // pressed again it is out, pressed once more it is in
+      await job(page, E).locator("[data-save]").click();
+      await until(async () => (await at(ids[E])) === null, "out");
+      await job(page, E).locator("[data-save]").click();
+      await reach(ids[E], "saved");
+      await page.goto(`${base}/saved`);
+      const row = (x) => page.locator(`[data-saved-row="${ids[x]}"]`);
+      await row(D).waitFor();
+      assert.match(await page.locator("h1").innerText(), /收藏夹（3）/);
+      await press(row(B), /^取消收藏/).click();
+      await row(B).waitFor({ state: "detached" });
+      await page.locator("[data-toast]").getByRole("button", { name: "撤销" }).click();
+      await row(B).waitFor();
+      await reach(ids[B], "saved");
+      await press(row(B), /^取消收藏/).click();
+      await until(async () => (await at(ids[B])) === null, "out for good");
+      assert.equal(s.calls().length, 0, "keeping a job starts nothing");
+      assert.equal(await page.locator("[data-past-goal]").count(), 0);
+      await shot(page, "saved-zh");
+      // the goal of the day is lower than that: said beside the button, not asked a second time
+      assert.equal((await post("/api/dev/tools", { action: "limit_3" })).status, 200);
+      await page.reload();
+      assert.match(await page.locator("[data-past-goal]").innerText(), /做完会超过你今天的目标（3 份）/);
+      assert.equal(await page.locator("[data-tailor-all]").innerText(), "全部定制（2 个）");
+      await page.locator("[data-tailor-all]").click();
+      await page.waitForURL(`${base}/apply`);
+      await making(page, ids[D]).waitFor();
+      await making(page, ids[E]).waitFor();
+      assert.equal(await page.locator("[data-add-confirm]").count(), 0);
+      await until(() => s.calls("writer").length === 2, "both are written");
+      // undo of one from the saved list: back in it
+      await press(making(page, ids[E]), /^撤销/).click();
+      await page.locator("[data-toast]").getByText(`已撤销「${E}」，放回收藏夹了`).waitFor();
+      await reach(ids[E], "saved");
+      s.go();
+      await ready(page, ids[D]).waitFor({ timeout: 30_000 });
+      await page.goto(`${base}/saved`);
+      await row(E).waitFor();
+      assert.equal(await row(D).count(), 0, "a finished one is in the other list");
+    } finally { await ctx.close(); }
+  });
+
+  await t.test("past the day's goal: asked first; 'not now' starts nothing", async () => {
+    s.script({});
+    const { ctx, page } = await open();
+    try {
+      await page.goto(`${base}/today`);
+      await press(job(page, B), /^定制材料/).click();
+      const q = page.locator("[data-add-confirm]");
+      await q.waitFor();
+      assert.match(await q.innerText(), /今天已投和还没投的一共 3 份，到了你定的每日目标（3 份）。还要定制这一个吗？/);
+      await q.getByRole("button", { name: "算了" }).click();
+      await page.waitForTimeout(500);
+      assert.equal(await at(ids[B]), null);
+      assert.equal(s.calls().length, 0);
+      await press(job(page, B), /^定制材料/).click();
+      await q.getByRole("button", { name: "继续定制" }).click();
+      await reach(ids[B], "ready");
+      assert.equal((await post("/api/dev/tools", { action: "limit_default" })).status, 200);
+    } finally { await ctx.close(); }
+  });
+
+  await t.test("the deck: → saves, T tailors, ← is not a fit, Z takes each back", async () => {
+    s.script({ writer: ["hold"] });
+    const { ctx, page } = await open();
+    try {
+      await page.goto(`${base}/today`);
+      await page.getByRole("button", { name: "滑卡片" }).click();
+      const card = page.locator("[data-deck-card]"), last = page.locator("[data-deck-last]");
+      const top = async () => { const x = await card.innerText(); return ids[NAMES.find((n) => x.includes(n))]; };
+      await card.waitFor();
+      const id = await top();
+      for (const [key, stage, said] of [["ArrowRight", "saved", /已收藏/], ["t", "tailoring", /正在定制/]]) {
+        await page.keyboard.press(key);
+        await last.getByText(said).waitFor();
+        await reach(id, stage);
+        assert.notEqual(await top(), id, "the next one is on top");
+        await page.keyboard.press("z");
+        await until(async () => (await top()) === id, "back on top");
+        await until(async () => (await at(id)) === null, "and undecided");
+      }
+      await page.keyboard.press("ArrowLeft");
+      await page.locator("[data-reason-sheet]").waitFor();
+      assert.notEqual(await top(), id);
+      await page.keyboard.press("z");
+      await until(async () => (await top()) === id, "back on top");
+      await shot(page, "deck-zh");
+      await page.getByRole("button", { name: "列表", exact: true }).click();
+      await page.locator(`[data-job-row="${id}"]`).waitFor();
+    } finally { await ctx.close(); }
+  });
+
+  await t.test("a pasted posting: 定制材料 from the add page", async () => {
+    s.script({});
+    const { ctx, page } = await open();
+    try {
+      await page.goto(`${base}/add`);
+      await page.getByRole("button", { name: "没有链接，直接贴 JD" }).click();
+      await page.getByRole("textbox", { name: "JD 全文" }).fill("Reporting Analyst at Willow Street Books\n" + "We need an analyst who writes SQL and keeps weekly reports. ".repeat(8));
+      await page.getByRole("textbox", { name: "公司" }).fill("Willow Street Books");
+      await page.getByRole("textbox", { name: "职位" }).fill("Reporting Analyst");
+      await page.locator("[data-add-tailor]").click();
+      await page.locator("[data-added]").getByText("Willow Street Books").waitFor();
+      const id = await until(async () => (await cards()).find((c) => c.job_key === null || !Object.values(ids).includes(c.id))?.id, "its card");
+      await reach(id, "ready");
+      await page.goto(`${base}/apply`);
+      const r = ready(page, id);
+      await r.waitFor();
+      assert.match(await r.innerText(), /没有链接/);
+      assert.equal(await r.locator("[data-posting]").count(), 0);
+      await r.locator("[data-auto]").click();
+      await r.locator('[data-stop="cannot"]').getByText("这个岗位是贴文字加进来的，没有链接").waitFor();
+    } finally { await ctx.close(); }
+  });
+
+  await t.test("without the extension: 打开链接 opens the posting; 自动申请 opens nothing and says how to add it", async () => {
+    const { ctx, page, outside } = await open();
+    try {
+      await page.goto(`${base}/apply`);
+      const r = ready(page, ids[A]);
+      const tab = await opens(ctx, r.locator("[data-posting]"));
+      await until(() => outside.length, "opened");
+      assert.equal(outside[0], JOBS[0].url);
+      await tab.close();
+      outside.length = 0;
+      await r.locator("[data-auto]").click();
+      await r.locator('[data-stop="no_ext"]').waitFor();
+      assert.match(await r.locator("[data-stop]").innerText(), /还没装浏览器插件，没法自动填。[\s\S]*chrome:\/\/extensions[\s\S]*开发者模式[\s\S]*extension 文件夹[\s\S]*装好了，刷新[\s\S]*打开链接，自己填/);
+      await page.waitForTimeout(500);
+      assert.equal(outside.length, 0, "no form that nobody fills");
+      await shot(page, "apply-no-ext-zh");
+      // one explanation at a time
+      await ready(page, ids[C]).locator("[data-auto]").click();
+      await ready(page, ids[C]).locator("[data-stop]").waitFor();
+      assert.equal(await page.locator("[data-stop]").count(), 1);
+      await page.setViewportSize({ width: 375, height: 800 });
+      await fits(page, "no extension");
+      assert.ok(await page.getByText("插件只能装在电脑的 Chrome 里。").isVisible());
+      await shot(page, "apply-no-ext-zh-375");
+    } finally { await ctx.close(); }
+  });
+
+  await t.test("with it: looking and 打开链接 hand nothing over; 自动申请 does, then the form opens", async () => {
+    const { ctx, page, outside } = await open({ ext: "0.4.0" });
+    // `next dev` compiles this address at its first use (0.6 to over 3 seconds), and the page gives an answer 3 seconds: past
+    // that the user's first press is told "could not confirm". Known and reported; what is tested here is what comes after
+    assert.equal((await ask(`${base}/api/cards/0/handoff`)).status, 404);
+    try {
+      for (const p of ["/apply", `/apply/${ids[A]}`]) {
+        await page.goto(`${base}${p}`);
+        const scope = p === "/apply" ? ready(page, ids[A]) : page;
+        await page.waitForFunction(() => window.__sent.some((m) => m.type === "batch-get"));
+        await page.waitForTimeout(500);
+        const nothing = async (why) => assert.equal((await sent(page, "handoff")).length + (await sent(page, "batch-start")).length, 0, why);
+        await nothing(`${p}: only looked at`);
+        let tab = await opens(ctx, scope.locator("[data-posting]"));
+        await until(() => outside.length, "the posting");
+        assert.equal(outside.pop(), JOBS[0].url);
+        await tab.close();
+        await nothing(`${p}: its posting was opened`);
+        let had = null;
+        ctx.once("page", () => { had = sent(page, "handoff"); });
+        tab = await opens(ctx, scope.locator("[data-auto]"));
+        assert.equal((await had).length, 1, "handed over before the form opens");
+        const pack = (await had)[0].payload;
+        assert.deepEqual([pack.card_id, pack.questions.length > 0], [ids[A], true]);
+        await until(() => outside.length, "the form");
+        assert.equal(outside.pop(), pack.apply_url);
+        await tab.close();
+      }
+      // an extension that never answers: said, and no form that nobody fills
+      await page.evaluate(() => { window.__mute = true; });
+      await page.locator("[data-auto]").click();
+      await page.locator('[data-stop="failed"], [data-stop="unsure"]').waitFor();
+      assert.equal(ctx.pages().length, 1);
+      // a form that could not be read: not for the extension
+      s.script({});
+      const last = await post("/api/cards", { job_key: JOBS.at(-1).job_key, action: "tailor", force: true });
+      assert.equal(last.status, 200, JSON.stringify(last));
+      ids[LAST] = last.cardId;
+      await reach(ids[LAST], "ready");
+      await page.goto(`${base}/apply`);
+      const r = ready(page, ids[LAST]);
+      await r.locator('[data-by="other"]').waitFor();
+      await r.locator("[data-auto]").click();
+      await r.locator('[data-stop="cannot"]').getByText("插件填不了这家的表。").waitFor();
+      assert.equal((await sent(page, "handoff")).length, 0);
+    } finally { await ctx.close(); }
+  });
+
+  await t.test("我已投 and 移除, each with its undo", async () => {
+    s.script({});
+    const { ctx, page } = await open();
+    try {
+      await page.goto(`${base}/apply`);
+      const r = ready(page, ids[C]);
+      for (const [button, stage] of [["[data-applied]", "applied"], ["[data-remove]", null]]) {
+        await r.locator(button).click();
+        await r.waitFor({ state: "detached" });
+        await until(async () => (await at(ids[C])) === stage, `${button}: ${stage}`);
+        await page.locator("[data-toast]").getByRole("button", { name: "撤销" }).click();
+        await r.waitFor();
+        await reach(ids[C], "ready");
+      }
+      assert.equal(s.calls().length, 0, "put back, not written again");
+    } finally { await ctx.close(); }
+  });
+
+  await t.test("no page says 想投 or 要投的 any more, in either language; /resume leads to the profile", async () => {
+    const key = encodeURIComponent(JOBS[5].job_key);
+    for (const lang of ["zh", "en"]) {
+      const { ctx, page, errors } = await open({ lang });
+      try {
+        for (const p of ["/today", "/search", "/add", "/saved", "/apply", `/apply/${ids[A]}`, `/apply/${ids[E]}`, `/jobs/${key}`, "/track", "/profile", "/onboarding", "/privacy"]) {
+          await page.goto(`${base}${p}`);
+          const text = (await page.locator("body").innerText()) + (await page.locator("[aria-label], [title]").evaluateAll((x) => x.map((e) => `${e.getAttribute("aria-label")} ${e.title}`).join(" ")));
+          assert.doesNotMatch(text, lang === "zh" ? /想投|(?<!要不)要投的/ : /\bto-apply\b|my list|I want (?:this|it)|\bWant\b/, `${lang} ${p}`);
+        }
+        await page.setViewportSize({ width: 375, height: 800 });
+        for (const p of ["/today", "/saved", "/apply", `/apply/${ids[A]}`]) { await page.goto(`${base}${p}`); await fits(page, `${lang} ${p}`); await shot(page, `${p.slice(1).replace("/", "-")}-${lang}-375`); }
+        await page.setViewportSize({ width: 1200, height: 900 });
+        await page.goto(`${base}/resume`);
+        await page.waitForURL(`${base}/profile#resume`);
+        await page.locator("#resume[open]").waitFor();
+        assert.deepEqual(errors, [], lang);
+      } finally { await ctx.close(); }
+    }
+  });
+
+  await t.test("nothing left this computer but the reads of the invented jobs' forms", () => {
+    const tried = fs.existsSync(NET_LOG) ? fs.readFileSync(NET_LOG, "utf8").split("\n").filter(Boolean) : [];
+    assert.ok(tried.length > 0);
+    // the two other lines are what `next dev` itself asks npm (its own newest version, security advisories); they never carry user data
+    for (const x of tried) assert.match(x, /^(?:GET https:\/\/boards-api\.greenhouse\.io\/v1\/boards\/(?:co\d|unreadable)\/jobs\/\d+\?|GET https:\/\/registry\.npmjs\.org\/-\/package\/next\/dist-tags$|POST https:\/\/registry\.npmjs\.org\/-\/npm\/v1\/security\/advisories\/bulk$)/, x);
+  });
+});

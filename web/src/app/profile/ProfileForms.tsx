@@ -44,18 +44,18 @@ export function DailyGoal({ locale, limit }: { locale: Locale; limit: number }) 
   return (
     <div className="rounded-lg border border-slate-200 p-4" data-daily-goal>
       <label className="flex flex-wrap items-center gap-3 text-sm">
-        <span className="font-medium">{t("每天想投几份", "Jobs per day")}</span>
+        <span className="font-medium">{t("每天投几份", "Jobs per day")}</span>
         <div className="flex gap-1.5">
           {[3, 5, 10, 20].map((n) => (
             <button key={n} type="button" disabled={busy} aria-pressed={Number(v) === n} onClick={() => save(String(n))}
               className={`rounded-md border px-3 py-1 ${Number(v) === n ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300"}`}>{n}</button>
           ))}
         </div>
-        <input type="number" min={1} max={50} value={v} disabled={busy} aria-label={t("每天想投几份", "Jobs per day")}
+        <input type="number" min={1} max={50} value={v} disabled={busy} aria-label={t("每天投几份", "Jobs per day")}
           onChange={(e) => setV(e.target.value)} onBlur={(e) => { if (e.target.value !== String(limit)) void save(e.target.value); }}
           className="w-20 rounded-md border border-slate-300 px-2 py-1" />
       </label>
-      <p className="mt-1.5 text-xs text-slate-500">{t("今天投完加排队到这个数，再想加一个时会先问你一声，不会拦着你。默认 10。", "Once the jobs you applied to today and the ones in line reach this number, we check with you before adding more; nothing is blocked. Default 10.")}</p>
+      <p className="mt-1.5 text-xs text-slate-500">{t("今天已投的和还没投的加起来到了这个数，再点【定制材料】会先问你一声，不会拦着你。收藏不算。默认 10。", "Once the jobs applied to today and the ones not sent yet reach this number, pressing \"Tailor materials\" asks you first; nothing is blocked. Saved jobs do not count. Default 10.")}</p>
       <p className="mt-1 text-xs text-slate-500">{t("每一份定制简历，你的 AI 大约要写两轮，所以数字越大，用掉的订阅额度越多，一天 20 份可能会碰到额度上限。", "Your AI writes each tailored resume in about two rounds, so the bigger the number, the more of your plan it uses; 20 a day may hit your plan's limit.")}</p>
       <p role={msg?.ok === false ? "alert" : "status"} className={`mt-2 min-h-5 text-sm ${msg?.ok === false ? "text-rose-700" : "text-emerald-700"}`}>{msg?.text ?? ""}</p>
     </div>

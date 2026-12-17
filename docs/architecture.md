@@ -22,6 +22,9 @@ This page is for contributors. It explains the pieces, how they talk to each oth
  │  Chrome extension ──► /api/ext (signed           .agents/skills/         │
  │  (extension/)          per-card token)                                   │
  │                                                                          │
+ │  "Tailor materials" ──► the app starts claude or codex in the background │
+ │                         (lib/ai-cli.ts): text in, text out, no tools     │
+ │                                                                          │
  │  pipeline/ (Python) ──► jobs.v1.jsonl.gz ──► node oj.mjs jobs import     │
  │                                                                          │
  └──────────────────────────────────────────────────────────────────────────┘
@@ -29,9 +32,9 @@ This page is for contributors. It explains the pieces, how they talk to each oth
         ▼                                           ▼ (under that tool's terms)
 ```
 
-Nothing in the app sends the user's data off the computer. The only things that leave are: reads of public job
-boards and application forms (no user data in them), and what the user's chosen AI tool sends to its own service.
-The app never calls an AI service itself.
+The app connects to no AI service and has no key. What leaves the computer: reads of public job boards and application
+forms (no user data in them); what the user's own AI tool sends to its own service, in a chat or when the app starts it
+for **Tailor materials**; and what the extension puts into a company's form when the user allows it.
 
 ## The pieces
 
@@ -41,9 +44,9 @@ A Next.js app that only listens on `127.0.0.1`. There is no sign-in: whoever can
 computer can reach it. `web/src/proxy.ts` closes two more doors: requests that change something from another
 website's page are refused, and only local host names are accepted (against DNS rebinding).
 
-Main pages: **Today** (`/today`, the daily list), **To apply** (`/apply`, one application pack per job you want),
-**Resume** (`/resume`, the base resume), **Add a job** (`/add`), **Search** (`/search`), **Profile** (`/profile`),
-**Your data** (`/privacy`). Every user-facing string has Chinese and English (`t("中文", "English")`,
+Main pages: **Today** (`/today`, the daily list), **Saved** (`/saved`), **Ready to apply** (`/apply`, jobs being
+tailored and finished packs), **Applications** (`/track`), **Add a job** (`/add`), **Search** (`/search`), **Profile**
+(`/profile`, with the base resume as a section; `/resume` leads there), **Your data** (`/privacy`). Every user-facing string has Chinese and English (`t("中文", "English")`,
 `web/src/lib/i18n.ts`).
 
 Useful files in `web/src/lib/`:
@@ -56,6 +59,9 @@ Useful files in `web/src/lib/`:
 | `agent.ts` | The interface for the user's AI (see below). |
 | `resume.ts` | Resume rules, JSON shape, and **the check** against the user's facts. |
 | `base.ts`, `tailor.ts` | The base resume and the per-job application pack (tailored resume and form answers). |
+| `tailor-run.ts`, `tailor-run-core.ts` | **Tailor materials**: the queue, its steps and the texts given to the AI (see below). |
+| `ai-cli.ts` | The only place an AI program is started: finding it, the locked command line, the time limits, stopping it. |
+| `want.ts`, `queue.ts` | Save, tailor, undo, remove; where a job stands (saved, tailoring, paused, ready and so on). |
 | `form.ts` | Reads an application form's questions from Greenhouse, Ashby or Lever, and checks written answers. |
 | `pdf.ts` | The resume PDF. |
 
@@ -71,9 +77,33 @@ opens the database. It sends HTTP requests to `web/src/app/api/agent/[...cmd]`, 
   `track submit`, `jobs add|import|pick`, `want`, `unwant`. No command submits an application. Add `--json` for the raw
   answer. Exit code 0 is done, 2 needs the AI or the user (`check_failed`, missing answers), 1 is an
   error.
-- Work flows as **tasks**. The app creates a `base` task once there are facts, and a `tailor` task when the user
-  presses **Hand it to your AI** on a job. The AI runs `task get <id>` (facts with ids, the writing rules, the JSON
-  shape) and hands back a JSON file with `task submit <id> <file>`.
+- Work flows as **tasks**. The app creates a `base` task once there are facts, and a `tailor` task when a job is picked,
+  with **Tailor materials** on the page or `want` in a chat. Saving a job makes no task. The AI in a chat runs
+  `task get <id>` (facts with ids, the writing rules, the JSON shape) and hands back a JSON file with
+  `task submit <id> <file>`.
+- `tasks` and `doctor` leave out the jobs the page is doing or the user paused there. `task get` on a job the page is
+  doing answers exit code 2 with `in_progress`; on one that is paused or failed it takes the job over.
+
+### Tailor materials (the app starts the user's AI)
+
+The same tasks, the same rules and the same checks as in a chat; only who carries the text differs.
+
+- **Queue.** Two jobs at a time, first pressed first done (`tailor-run.ts`). State, step and draft are kept in the job's
+  row of `tasks`, so a run goes on after a pause or a restart; paused jobs stay paused.
+- **Steps.** Write; review, in a separate call that sees only the lines and the facts they cite; submit through
+  `taskSubmit` in `agent.ts`; rewrite what was refused. At most 4 rounds. A line refused twice is replaced by the words
+  of its facts.
+- **The lock.** `claude` and `codex` are started with every tool turned off, in an empty folder, with a short list of
+  environment variables (a key that bills by use is not passed on). The command line is checked before each start, and a
+  run that reaches for a tool is stopped. A run goes on only when the tool is signed in with a subscription.
+- **What the AI gets** (`writerInput`, `fixInput` and `reviewerInput` in `tailor-run-core.ts`): the posting with its
+  company, title and link, the form's open questions, all facts, and the body of the base resume. The profile is not
+  part of it: no resume header (name, email, phone), no visa or sponsorship answers, no voluntary answers. Facts are not
+  filtered: what the user wrote in one goes along as written.
+- **Stopping.** Pause, undo and every new start raise the run's number in the database. Anything an older run still
+  brings in is dropped.
+- **Tests** never start a real AI: they name a stand-in with `OJ_AI_CLAUDE` / `OJ_AI_CODEX`, and a test run without one
+  finds no tool.
 
 ### Skills (`.agents/skills/`)
 
@@ -100,8 +130,8 @@ H-1B filing record, and writes `pipeline/out/jobs.v1.jsonl.gz`. `node oj.mjs job
 
 ### Browser extension (`extension/`)
 
-A Chrome extension for Greenhouse, Ashby and Lever application forms. From an apply page in the app, it opens the
-company's form (up to 5 at once), uploads the tailored PDF and types in the pack's answers. Work authorization,
+A Chrome extension for Greenhouse, Ashby and Lever application forms. From **Auto-fill application** in the app, it
+opens the company's form (up to 5 at once), uploads the tailored PDF and types in the pack's answers. Work authorization,
 sponsorship and voluntary questions are filled from the profile's fixed answers and marked in yellow, as is
 everything the AI wrote or chose; questions only the user can answer are red. The AI states what each question is about
 (`about`), and only answers about work (`work`) are kept: personal, signature and work permit questions go back to the
@@ -117,7 +147,8 @@ site's cookies.
 | --- | --- | --- |
 | Profile, facts, resumes, packs, cards | `web/.devdata/pg` (embedded Postgres) | Never |
 | Agent token and the app's address | `web/.devdata/` | Never |
-| The AI's drafts before it submits them (contain the old resume's text) | `.oj/` | Never |
+| Drafts of **Tailor materials** on their way | `web/.devdata/pg` (`tasks.auto_draft`) | Never |
+| Drafts of the AI in a chat before it submits them (contain the old resume's text) | `.oj/` | Never |
 | Pipeline output and cache | `pipeline/out/` and its cache | Never |
 | Database schema | `db/schema.sql`, `db/parts/*.sql`, `db/local_auth.sql` | Yes |
 | Sample jobs and employers (fictional) | `shared/sample/` | Yes |

@@ -13,7 +13,7 @@ import { saveProfile } from "@/lib/profile-save";
 //        | want ({ ids, force? }) | unwant ({ ids })   (there is no command that submits an application)
 export const maxDuration = 600;
 
-const noTask = (card: number | null): Out => ({ status: 404, body: { ok: false, code: "no_task", message: `Job ${card} has no open task: it is not in the user's to-apply list, or its resume is already done (the user presses Regenerate on the page to ask again). Run \`node oj.mjs tasks\`.` } });
+const noTask = (card: number | null): Out => ({ status: 404, body: { ok: false, code: "no_task", message: `Job ${card} has no open task: the user has not chosen it for tailoring (it may only be saved), or its resume is already done (the user presses "Tailor again" on the page to ask again). Run \`node oj.mjs tasks\`.` } });
 
 async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post: boolean): Promise<Response> {
   agentToken();

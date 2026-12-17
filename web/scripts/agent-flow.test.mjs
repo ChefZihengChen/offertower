@@ -36,9 +36,10 @@ function oj(...args) {
 }
 /** The AI writes its draft to a .json file, as the skills say. */
 const draft = (name, v) => { const f = path.join(WORK, name); fs.writeFileSync(f, JSON.stringify(v, null, 2)); return f; };
+// connection: close: spawnSync (oj) stops this process for a while, and a connection kept from before it may be closed by then
 async function get(url, init = {}) {
   for (let i = 0; ; i++) {
-    try { return await fetch(url, init); } catch (e) { if (i >= 4) throw e; await sleep(1500); }
+    try { return await fetch(url, { ...init, headers: { connection: "close", ...init.headers } }); } catch (e) { if (i >= 4) throw e; await sleep(1500); }
   }
 }
 
@@ -61,7 +62,7 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   });
   t.after(() => server.kill("SIGTERM"));
   for (let i = 0; i < 150; i++) {
-    if (await fetch(`${base}/privacy`).then((r) => r.ok, () => false)) break;
+    if (await fetch(`${base}/privacy`, { headers: { connection: "close" } }).then((r) => r.ok, () => false)) break;
     await sleep(1000);
   }
   ENV = { OJ_URL: base };
@@ -319,7 +320,7 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   assert.equal(q.queued, 1);
   await page(`/api/cards/${cardId}`, { method: "POST", body: JSON.stringify({ action: "applied" }) });
   const q2 = (await (await get(`${base}/apply`)).text());
-  assert.match(q2, /今天已投 1 份 · 排队 0 份（目标 10 份）|1 applied today · 0 in line \(goal 10\)/);
+  assert.match(q2, /今天已投 1 份 · 还没投 0 份（目标 10 份）|1 applied today · 0 not sent yet \(goal 10\)/);
 
   // the test tools are off unless OJ_DEV_TOOLS=1
   assert.equal((await get(`${base}/dev/tools`)).status, 404);
