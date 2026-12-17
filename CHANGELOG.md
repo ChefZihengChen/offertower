@@ -68,7 +68,8 @@ writing and the app checking every line against your facts.
   other companies' TikTok posts as if they were TikTok's own, and a hint offers the company's own jobs.
   搜索：职位和公司分成两个框。职位框只看标题；公司框只看公司名（名字就是输入内容、或 "facebook" 这样的常用简称的排最前，
   其次是名字里完整包含它的，都没有时才按名字开头找）。职位框里搜 "tiktok" 不会再把别家公司的 TikTok 运营岗位当成 TikTok 自己的岗位，
-  还会提示「只看这家公司的岗位」。
+  还会提示「只看这家公司的岗位」。From a job's page, "← Search" goes back to the same search and page.
+  从岗位详情点「← 搜岗位」会回到刚才的搜索条件和同一页。
 - "Posting welcomes OPT/CPT" tag and clearer sponsorship ordering for users who need sponsorship.
   新增"JD 欢迎 OPT/CPT"标签；需要担保的用户看到的岗位排序更清楚。
 - Chrome extension that fills Greenhouse, Ashby and Lever application forms from your application pack and marks

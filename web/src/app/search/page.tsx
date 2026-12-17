@@ -14,6 +14,7 @@ import { placeText, STATE_NAMES, stateLabel } from "@/lib/place";
 import { isRegion, REGIONS, regionCitiesFirst, regionLabel } from "@/lib/place-region-core.mjs";
 import { placeSuggestions } from "@/lib/place-search-core.mjs";
 import { quotaOf } from "@/lib/quota";
+import { backParam, clip, jobHref, LIMITS } from "@/lib/search-back";
 import { listedOn } from "@/components/JobSource";
 import { Dots, Place } from "@/components/Place";
 import { PlaceBox } from "./PlaceBox";
@@ -29,7 +30,7 @@ type Resolved = { value: string; label: string; note?: "guessed" | "unknown" | "
 const placeLabel = (value: string, locale: Locale) =>
   value === "remote" ? (locale === "zh" ? "远程" : "Remote") : isRegion(value) ? regionLabel(value) : STATE_NAMES[value] ? stateLabel(value) : value;
 async function resolvePlace(raw: string, locale: Locale): Promise<Resolved> {
-  const text = raw.trim().slice(0, 60);
+  const text = clip(raw, LIMITS.place);
   // the one reading of typed text, shared with the place box's suggestions (lib/place-input-core.mjs)
   const read = readPlaceText(text);
   if (read.kind === "any") return { value: "", label: "" };
@@ -75,9 +76,9 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
   const { locale, t } = await getT();
   const sp = await searchParams;
   const one = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
-  const kw = one("q").trim().slice(0, 80), sponsor = one("sponsor"), fn = one("fn"), level = one("level");
+  const kw = clip(one("q"), LIMITS.q), sponsor = one("sponsor"), fn = one("fn"), level = one("level");
   // a company text with no letter or digit in it ("  ", "-") counts as not filled
-  const companyText = one("company").trim().slice(0, 80);
+  const companyText = clip(one("company"), LIMITS.company);
   const company = companyKey(companyText) ? companyText : "";
   // typed, but nothing that can be a name: searched as if empty, the box keeps what was typed, and a line says so
   const companyJunk = !!companyText && !company;
@@ -106,6 +107,9 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
   // what goes in the address: Louisiana is "Louisiana (LA)", because a typed "LA" is Los Angeles
   const placeParam_ = placeParam(place);
   const qs = (p: number) => new URLSearchParams({ q: kw, company, place: placeParam_, sponsor, fn, level, p: String(p) }).toString();
+  // the job's link carries these conditions and this page, so "← Search" on the job comes back to the same list (lib/search-back.ts);
+  // as typed in the address: a place or a company text that was not recognized is kept too
+  const back = backParam({ q: kw, company: companyText, place: one("place"), sponsor, fn, level, p: page });
   const sel = "rounded-md border border-slate-300 px-2 py-2 text-sm";
   return (
     <div className="mx-auto max-w-5xl px-4 py-5">
@@ -180,7 +184,7 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
               // On a phone the row is two lines: the job, then the badge on the left and the button on the right.
               // From 640 px up it is one line again.
               <li key={j.job_key} data-search-row className="flex flex-col gap-2.5 px-4 py-4 sm:flex-row sm:items-center sm:gap-4 sm:py-3">
-                <Link href={`/jobs/${encodeURIComponent(j.job_key)}`} className="block min-w-0 sm:flex-1">
+                <Link href={jobHref(j.job_key, back)} className="block min-w-0 sm:flex-1">
                   <p className="font-medium leading-snug">{j.title}{j.ats === "sample" && <SampleTag locale={locale} className="ml-2" />}</p>
                   <p className="mt-0.5 text-sm text-slate-700">{j.company}</p>
                   <p className="mt-1 text-sm leading-relaxed text-slate-500">

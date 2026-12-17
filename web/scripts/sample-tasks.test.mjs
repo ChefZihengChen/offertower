@@ -40,7 +40,7 @@ test("wanting a sample job makes no tailor task; /api/tasks answers sample_job",
     return { code: r.status, out };
   };
   assert.equal((await page("/api/dev/tools", { method: "POST", body: JSON.stringify({ action: "sample_profile" }) })).status, 200);
-  const job = (await (await get(`${base}/search?q=analyst`)).text()).match(/\/jobs\/(sample%3A[^"?&]+)"/);
+  const job = (await (await get(`${base}/search?q=analyst`)).text()).match(/\/jobs\/(sample%3A[^"?&]+)(?:\?[^"]*)?"/);
   assert.ok(job, "a sample job to want");
   const want = await page("/api/cards", { method: "POST", body: JSON.stringify({ job_key: decodeURIComponent(job[1]) }) });
   assert.equal(want.status, 200);

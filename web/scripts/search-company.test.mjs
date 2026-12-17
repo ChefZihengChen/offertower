@@ -43,7 +43,7 @@ test("search page: a job box for titles, a company box for company names", { tim
   };
   const html = async (p, lang = "en") => { const r = await fetch(`${base}${p}`, { headers: { cookie: `lang=${lang}` } }); assert.equal(r.status, 200, p); return (await r.text()).replaceAll("<!-- -->", "").replaceAll("&amp;", "&"); };
   const titles = (page) => [...page.matchAll(/<p class="font-medium leading-snug">([^<]*)</g)].map((m) => m[1]);
-  const keys = (page) => [...page.matchAll(/href="\/jobs\/(x%3A[^"]+)"/g)].map((m) => decodeURIComponent(m[1]));
+  const keys = (page) => [...page.matchAll(/href="\/jobs\/(x%3A[^"?]+)(?:\?[^"]*)?"/g)].map((m) => decodeURIComponent(m[1]));
   const find = async (qs, lang) => titles(await html(`/search?${qs}&level=all`, lang));
 
   await start();
@@ -70,6 +70,13 @@ test("search page: a job box for titles, a company box for company names", { tim
     await job("McKinsey & Company", "Case Intern", 3);
     await job("JPMorgan Chase & Co.", "Bank Intern", 3);
     await job("Ernst & Young", "Audit Intern", 3);
+    // 35 jobs that pass every condition of the back-link test (place Louisiana, direction, title word, company), and one closed job
+    for (let i = 1; i <= 35; i++) await q(
+      `insert into jobs (job_key, group_key, job_keys, company, title, url, ats, board_location, states, function, first_seen, posted, jd_text)
+       values ($1, $1, array[$1], 'Backfill Inc', $2, 'https://jobs.example.com/1', 'greenhouse', 'New Orleans, LA', '{LA}', 'data_analytics', $3, $3, 'Fictional posting.')`,
+      [`x:bf${i}`, `Backfill Analyst ${String(i).padStart(2, "0")}`, day(i)]);
+    await q(`insert into jobs (job_key, group_key, job_keys, company, title, url, ats, board_location, states, status, first_seen, posted, jd_text)
+       values ('x:closed', 'x:closed', array['x:closed'], 'Closedco', 'Closed Intern', 'https://jobs.example.com/1', 'greenhouse', 'Austin, TX', '{TX}', 'closed', $1, $1, 'Fictional posting.')`, [day(3)]);
     // the company's own jobs, and other companies' jobs that say the name in the title
     await job("TikTok", "Marketing Intern", 5);
     await job("TikTok", "Data Analyst Intern", 6);
@@ -215,6 +222,110 @@ test("search page: a job box for titles, a company box for company names", { tim
   assert.deepEqual([...titles(zeb1), ...titles(zeb2)], [
     ...Array.from({ length: 20 }, (_, i) => `Zeb Plain ${String(i + 1).padStart(2, "0")}`),
     ...Array.from({ length: 20 }, (_, i) => `Zeb Labs ${String(i + 1).padStart(2, "0")}`)], "Zebra Co (the name) first although older, then Zebra Labs, each newest first");
+
+  // ---- "← Search" on a job comes back to the search it was opened from
+  const backOf = (p) => {   // the two ways back on a job page, as parameters
+    const tag = (a) => new RegExp(`<a[^>]*${a}[^>]*>`).exec(p)?.[0] ?? "";
+    const href = (a) => /href="([^"]*)"/.exec(tag(a))?.[1];
+    return { href: href("data-back-to-search"), closed: href("data-closed-search") };
+  };
+  const params = (href) => Object.fromEntries(new URL(href, base).searchParams);
+  // every condition, page 2: the link of a result carries them, and the job page's way back has each one unchanged
+  const cond = "q=analyst&company=backfill&place=Louisiana%20(LA)&sponsor=ok&fn=data_analytics&level=all&p=1";
+  page = await html(`/search?${cond}`, "zh");
+  assert.equal(keys(page).length, 5, "page 2 of 35");
+  const link = /href="(\/jobs\/x%3Abf[^"]*)"/.exec(page)[1];
+  assert.match(link, /\?back=/);
+  const detail = await html(link, "zh");
+  const b = backOf(detail);
+  assert.match(b.href, /^\/search\?/);
+  assert.deepEqual(params(b.href), { q: "analyst", company: "backfill", place: "Louisiana (LA)", sponsor: "ok", fn: "data_analytics", level: "all", p: "1" });
+  assert.deepEqual(titles(await html(b.href, "zh")), titles(page), "the same list on the same page");
+  // the job page opened again (reload, a new tab) has it too: the way back is in the address
+  assert.equal(backOf(await html(link, "en")).href, b.href);
+  // typed text that was not recognized is kept: a company of punctuation, a place nobody knows, Chinese, & and %
+  page = await html("/search?q=" + encodeURIComponent("数据 & 分析") + "&company=%25&place=Nowhereville&level=all", "zh");
+  assert.match(page, /data-company-note/);
+  const odd = await html("/jobs/x%3Abf1?" + new URLSearchParams({ back: new URLSearchParams({ q: "数据 & 分析 100%", company: "%", place: "Louisiana (LA)", level: "all" }).toString() }), "zh");
+  assert.deepEqual(params(backOf(odd).href), { q: "数据 & 分析 100%", company: "%", place: "Louisiana (LA)", level: "all" });
+  // a search that found nothing to click on still can be searched again: the link of a result from punctuation-only company text
+  page = await html("/search?company=%25&q=backfill&level=all", "zh");
+  const l2 = /href="(\/jobs\/x%3Abf[^"]*)"/.exec(page)?.[1];
+  assert.ok(l2, "the job box alone found it");
+  assert.deepEqual(params(backOf(await html(l2, "zh")).href), { q: "backfill", company: "%", level: "all" }, "what was typed in the company box is not lost");
+  // no conditions (from Today and the like, or a plain job address): the plain search page
+  assert.equal(backOf(await html("/jobs/x%3Abf1", "zh")).href, "/search");
+  assert.equal(backOf(await html("/jobs/x%3Abf1?back=", "zh")).href, "/search");
+  assert.equal(backOf(await html("/jobs/x%3Abf1?back=p%3D0", "zh")).href, "/search", "page 1 and nothing else is no condition");
+  // the address is not to be trusted: only /search with the known conditions, whatever else is in it
+  const evil = [["https://evil.example/x"], ["//evil.example"], ["javascript:alert(1)"], ["/jobs/x"], ["q=a&evil=1&redirect=https://evil.example&company=b"], ["q=a&p=-1"], ["q=a&p=abc"], ["q=a&p=1e9"],
+    ["q=" + "z".repeat(500)], ["x".repeat(2000)], ["q=%2F%2Fevil.example"], ["q=a&q=b&company=c"]];
+  for (const [raw] of evil) {
+    const h = backOf(await html("/jobs/x%3Abf1?" + new URLSearchParams({ back: raw }), "zh")).href;
+    assert.match(h, /^\/search(\?[^#]*)?$/, raw.slice(0, 30));
+    for (const k of Object.keys(params(h))) assert.ok(["q", "company", "place", "sponsor", "fn", "level", "p"].includes(k), `${raw.slice(0, 30)}: key ${k}`);
+    assert.equal(new URL(h, base).origin, base, raw.slice(0, 30));
+  }
+  assert.equal(backOf(await html("/jobs/x%3Abf1?" + new URLSearchParams({ back: "https://evil.example/x" }), "zh")).href, "/search");
+  assert.deepEqual(params(backOf(await html("/jobs/x%3Abf1?" + new URLSearchParams({ back: "q=a&evil=1&redirect=https://evil.example&company=b" }), "zh")).href), { q: "a", company: "b" });
+  assert.equal(params(backOf(await html("/jobs/x%3Abf1?" + new URLSearchParams({ back: "q=" + "z".repeat(500) }), "zh")).href).q.length, 80, "cut to the length the search page reads");
+  // long conditions of every kind: nothing is dropped, the cut is by characters (an emoji is one) and the same on both sides
+  const cps = (s) => Array.from(s).length;
+  const zh = (n, from = 0x4e00) => Array.from({ length: n }, (_, i) => String.fromCodePoint(from + i)).join("");
+  const emoji = (n) => Array.from({ length: n }, (_, i) => String.fromCodePoint(0x1f600 + (i % 50))).join("");
+  const trips = [
+    ["80 Chinese characters in each box and 60 in the place", { q: zh(80), company: zh(80, 0x5000), place: zh(60, 0x6000) }],
+    ["more than the limit", { q: zh(120), company: zh(100, 0x5000), place: zh(90, 0x6000) }],
+    ["80 emoji in each box and 60 in the place", { q: emoji(80), company: emoji(80), place: emoji(60) }],
+    ["an emoji at the 80th place", { q: "a".repeat(79) + "\u{1F600}", company: "b".repeat(79) + "\u{1F680}tail", place: "c".repeat(59) + "\u{1F4A5}more" }],
+    ["an emoji across the cut", { q: "a".repeat(79) + "\u{1F600}\u{1F601}", company: emoji(81), place: emoji(61) }],
+  ];
+  for (const [name, c] of trips) {
+    const want = { q: Array.from(c.q).slice(0, 80).join(""), company: Array.from(c.company).slice(0, 80).join(""), place: Array.from(c.place).slice(0, 60).join("") };
+    const query = new URLSearchParams({ ...c, sponsor: "ok", fn: "data_analytics", level: "all", p: "7" });
+    // the search page itself, then the job's link as it carries it, then the way back from the job page
+    const res = await html(`/search?${query}`, "zh");
+    const here = /<input[^>]*name="q" value="([^"]*)"/.exec(res)?.[1];
+    assert.ok(here === undefined || cps(here) <= 80, `${name}: the box shows at most 80`);
+    assert.doesNotMatch(res, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/, `${name}: no half emoji on the page`);
+    const direct = backOf(await html("/jobs/x%3Abf1?" + new URLSearchParams({ back: query.toString() }), "zh")).href;
+    assert.deepEqual(params(direct), { ...want, sponsor: "ok", fn: "data_analytics", level: "all", p: "7" }, `${name}: every condition kept, cut by characters`);
+    const again = backOf(await html("/jobs/x%3Abf1?" + new URLSearchParams({ back: new URL(direct, base).searchParams.toString() }), "zh")).href;
+    assert.equal(again, direct, `${name}: going round again changes nothing`);
+  }
+  // the link the search page really writes, with 80-character boxes: the job page keeps all of it
+  {
+    const c = { q: zh(80), company: zh(80, 0x5000), place: "Louisiana (LA)" };
+    const res = await html(`/search?${new URLSearchParams({ ...c, level: "all" })}`, "zh");
+    const note = /data-company-note|data-no-company|data-search-row/.test(res);
+    assert.ok(note, "the page answers");
+    const via = new URLSearchParams({ back: new URLSearchParams({ ...c, level: "all", p: "2" }).toString() });
+    assert.deepEqual(params(backOf(await html(`/jobs/x%3Abf1?${via}`, "zh")).href), { ...c, level: "all", p: "2" });
+  }
+  // a very long bad "back" is no error: only /search and the known keys
+  // (the server itself refuses an address of more than about 16,000 characters, so the biggest ones are tried on the function)
+  const SB = await import("../src/lib/search-back.ts");
+  for (const raw of ["q=" + zh(100000) + "&evil=1", "%".repeat(300000), "&".repeat(300000) + "q=late", emoji(50000), "q=a&" + "x=1&".repeat(50000) + "company=b", 42, null, ["q=a"], undefined]) {
+    const h = SB.backHref(raw);
+    assert.match(h, /^\/search(\?[^#]*)?$/);
+    for (const k of Object.keys(params(h))) assert.ok(["q", "company", "place", "sponsor", "fn", "level", "p"].includes(k), k);
+    assert.ok(cps(params(h).q ?? "") <= 80);
+  }
+  assert.equal(params(SB.backHref("q=" + "a".repeat(100000))).q.length, 80, "the start of a long text is still read");
+  for (const raw of ["q=" + zh(700) + "&evil=1&company=ok", "%".repeat(3000), "&".repeat(3000) + "q=late", emoji(500), "q=a&" + "x=1&".repeat(800) + "company=b"]) {
+    const h = backOf(await html("/jobs/x%3Abf1?" + new URLSearchParams({ back: raw }), "zh")).href;
+    assert.match(h, /^\/search(\?[^#]*)?$/);
+    for (const k of Object.keys(params(h))) assert.ok(["q", "company", "place", "sponsor", "fn", "level", "p"].includes(k), k);
+    assert.ok(cps(params(h).q ?? "") <= 80);
+  }
+  assert.deepEqual(params(backOf(await html("/jobs/x%3Abf1?" + new URLSearchParams({ back: "q=%2F%2Fevil.example" }), "zh")).href), { q: "//evil.example" }, "only text in a box");
+  assert.equal(backOf(await html("/jobs/x%3Abf1?back=a&back=b", "zh")).href, "/search", "twice is not a text");
+  // a closed job: the way out says so and goes the same way back
+  const closed = backOf(await html("/jobs/x%3Aclosed?" + new URLSearchParams({ back: cond }), "zh"));
+  assert.ok(closed.closed, "the closed job has its link");
+  assert.equal(closed.closed, closed.href);
+  assert.deepEqual(params(closed.closed), params(b.href));
+  assert.equal(backOf(await html("/jobs/x%3Aclosed", "zh")).closed, "/search");
 
   // ---- the way to the whole state keeps the company too
   page = await html("/search?company=pagefill&place=San%20Jose%2C%20CA&level=all", "en");
