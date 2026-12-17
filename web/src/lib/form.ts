@@ -2,6 +2,7 @@
 // what to put in each question. Every job in the database is on Greenhouse, Ashby or Lever (12/10: 46%, 29%, 25%).
 // The browser extension fills the form from this list; the apply page shows it as the copy-by-question fallback.
 // Ported from the personal pipeline (apply/form_fields.py). No imports but types, so a plain Node test can load it.
+import { outbound } from "./guard/outbound.ts";
 import type { Profile } from "./types";
 import type { VoluntaryAnswers } from "./voluntary";
 
@@ -54,7 +55,7 @@ const raw = (label: string, type: QType, required: unknown, options: string[] = 
 
 async function get(url: string, init?: RequestInit) {
   // redirect "error": only the three hiring systems' own hosts are ever asked; an answer that points elsewhere is not followed (L5)
-  const r = await fetch(url, { ...init, headers: { ...UA, ...(init?.headers ?? {}) }, signal: AbortSignal.timeout(10000), cache: "no-store", redirect: "error" });
+  const r = await outbound("ats-form", url, { ...init, headers: { ...UA, ...(init?.headers ?? {}) }, signal: AbortSignal.timeout(10000), cache: "no-store", redirect: "error" });
   if (!r.ok) throw new Error(`${new URL(url).host} answered ${r.status}`);
   return r;
 }

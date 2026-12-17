@@ -19,12 +19,19 @@ function files(dir) {
   });
 }
 
+// The only words let through, each in its own file: what is there to refuse a key. src/lib/guard/ai-launch.ts reads who pays from
+// Claude Code's first event ("apiKeySource"), keeps the variables that make a tool bill by use out of what a process inherits
+// (the names end in "API_KEY"), and reads Codex's login line; nothing else in the source may use the words.
+// scripts/guard-ui.test.mjs checks that no page has a field for a key: it has to name the word it looks for.
+const REFUSING_KEYS = { "src/lib/guard/ai-launch.ts": ["apiKeySource", "API_KEY", "api key"], "scripts/guard-ui.test.mjs": ["apiKey"] };
+
 test("no source or script file mentions an API key, a key file or the daily budget", () => {
   const hits = [];
   for (const dir of ["src", "scripts"]) {
     for (const f of files(path.join(WEB, dir))) {
       if (f === SELF || !/\.(ts|tsx|mjs|js|json|md|css)$/.test(f)) continue;
-      const text = fs.readFileSync(f, "utf8");
+      const name = path.relative(WEB, f).split(path.sep).join("/");
+      const text = (REFUSING_KEYS[name] ?? []).reduce((s, w) => s.replaceAll(w, ""), fs.readFileSync(f, "utf8"));
       for (const re of BANNED) if (re.test(text)) hits.push(`${path.relative(WEB, f)}: ${re}`);
     }
   }

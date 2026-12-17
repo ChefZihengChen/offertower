@@ -14,5 +14,19 @@
       "Read(web/.devdata/**)",
       "Edit(web/.devdata/**)"
     ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|WebFetch|WebSearch|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/tools/ai-guard-hook.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
   }
 }

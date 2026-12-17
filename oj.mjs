@@ -4,7 +4,13 @@
 // which checks what is handed in (web/src/lib/agent.ts).
 //
 //   node oj.mjs doctor                    is the app running, what is missing, what to do next
-//   node oj.mjs profile get | set <file>  read / change the profile (JSON object of fields)
+//   node oj.mjs stop                      stop all AI at once (works with the web app closed). There is no command to turn AI
+//                                         resumed: only the user can, with "Resume" on the web page
+//   node oj.mjs stop card:12              stop only job 12's AI; `stop --only tailor|fill|mail|chat` stops one kind of action;
+//                                         `stop card:12 --only fill` one kind for one job. The rest keeps working.
+//   node oj.mjs profile get | set <file>  read / change the profile (JSON object of fields). `get` says only whether name,
+//                                         email, phone, links, status and sponsorship are filled in; `profile get --reveal`
+//                                         gives the values (use it only when the user asked you to check them; it is logged)
 //                                         profile get shows apply_auth (how far the user allows: "fill" or "materials") read-only; profile set
 //                                         with apply_auth or apply_style is refused (code user_only): only the user changes it, on the web page
 //                                         profile get also shows f1_work (F-1 students: is the CPT or OPT approved?), read-only the same way
@@ -34,6 +40,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+// the stop marker: a plain file, so `stop` works with the web app closed (web/src/lib/guard/stopfile.mjs says what is in it)
+import { defaultMailDir, KINDS, readStop, scopeCheck, writeItem, writeStop } from "./web/src/lib/guard/stopfile.mjs";
+import { stopBody } from "./web/src/lib/guard/stop-texts.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEV = process.env.OJ_DATA_DIR ? path.resolve(process.env.OJ_DATA_DIR) : path.join(HERE, "web", ".devdata");
@@ -44,7 +53,8 @@ const pos = args.filter((a) => a !== "--json" && a !== "--force");
 
 const HELP = `usage: node oj.mjs <command>
   doctor
-  profile get | profile set <file>
+  stop [card:n] [--only tailor|fill|mail|chat]
+  profile get [--reveal] | profile set <file>
   facts get | facts add <file>
   interview next
   tasks
@@ -120,9 +130,36 @@ function where() {
   return "http://127.0.0.1:3000";
 }
 
+// the words are web/src/lib/guard/stop-texts.mjs, shared with the app and the hook: everything stopped, only the chat AI stopped, one job stopped
+const STOPPED = stopBody("all");
+const CARD_STOPPED = stopBody("job");
+// is the chat AI stopped (the whole stop, or the chat kind)? doctor says so; `ai_stopped_scope` says which
+const stoppedLevel = () => { const c = scopeCheck(readStop(DEV), "chat", null); return c.stopped ? c.level : null; };
+const stoppedNow = () => stoppedLevel() !== null;
+// the refusal that applies to this route now, from the marker: the whole stop, a kind-wide stop of chat, or this job's
+function refusalFor(route) {
+  const m = /^task\/card\/(\d+)/.exec(route);
+  const c = scopeCheck(readStop(DEV), "chat", m ? Number(m[1]) : null);
+  return !c.stopped ? null : stopBody(c.level);
+}
+// only the names are looked at, never the values: an AI tool that finds one of these bills by use instead of using the plan
+const BILLING_VARS = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY"];
+
 async function call(method, route, body, timeout = 150_000) {
+  // stopped (the marker file, written by the web page's button or by `stop`): nothing but doctor goes to the app
+  const refusal = route === "doctor" ? null : refusalFor(route);
+  if (refusal) {
+    // turned away here, on this computer; when the app is running it is told, so that its log has the row too (when it is closed, nothing is lost: this is the same refusal)
+    try {
+      const t = fs.readFileSync(path.join(DEV, "agent-token"), "utf8").trim();
+      await fetch(`${where()}/api/agent/refused`, { method: "POST", headers: { "x-oj-token": t, "content-type": "application/json" },
+        body: JSON.stringify({ method, route: route.split("?")[0], level: refusal.scope }), signal: AbortSignal.timeout(5000) });
+    } catch { /* the app is closed or slow: the refusal stands */ }
+    out(refusal, 2);
+  }
+  const notRunning = () => out(route === "doctor" ? { ...NOT_RUNNING, ai_stopped: stoppedNow() } : NOT_RUNNING, 1);
   let token = "";
-  try { token = fs.readFileSync(path.join(DEV, "agent-token"), "utf8").trim(); } catch { out(NOT_RUNNING, 1); }
+  try { token = fs.readFileSync(path.join(DEV, "agent-token"), "utf8").trim(); } catch { notRunning(); }
   let res;
   try {
     res = await fetch(`${where()}/api/agent/${route}`, {
@@ -130,12 +167,23 @@ async function call(method, route, body, timeout = 150_000) {
       body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeout),
     });
   } catch {
-    out(NOT_RUNNING, 1);
+    notRunning();
   }
   const data = await res.json().catch(() => ({ ok: false, code: "bad_answer", message: `HTTP ${res.status}` }));
   // the address the user opens: the app may run on another port than 3000
-  if (res.ok && route === "doctor") data.url = where();
-  if (typeof data.see === "string" && data.see.startsWith("/")) data.open = where() + data.see;
+  if (res.ok && route === "doctor") {
+    data.url = where();
+    data.ai_stopped = stoppedNow();
+    data.ai_stopped_scope = stoppedLevel();   // "all", "kind" (only the chat AI) or null
+    // in the environment of the AI tool that runs this command (not the app's): yes or no, never the value
+    data.billing_vars_in_environment = BILLING_VARS.some((k) => !!process.env[k]);
+    if (data.billing_vars_in_environment) data.billing_note = "Your AI tool's environment holds a variable that makes it bill by use instead of your plan. Tell the user; do not print it.";
+  }
+  // the app's answer says which kind of stop it is (`scope`); an older answer without it is read from the marker
+  if (res.status === 422 && data.code === "ai_stopped") out(stopBody(data.scope ?? stoppedLevel() ?? "all"), 2);
+  if (res.status === 422 && data.code === "card_stopped") out(CARD_STOPPED, 2);
+  // (also on a user_only refusal: its `see` is the page where the user makes the choice themselves)
+  if ((res.ok || data.code === "user_only") && typeof data.see === "string" && data.see.startsWith("/")) data.open = where() + data.see;
   // where the user changes how far the app and the AI may go (only the user can)
   if (res.ok && route === "profile" && data.profile && data.profile.apply_auth !== undefined) data.apply_auth_url = where() + "/profile#apply-auth";
   // an F-1 student's "is your CPT or OPT approved?" is the user's alone to answer (read-only here); the link is where they do it
@@ -155,9 +203,32 @@ const [cmd, sub, a, b] = pos;
 // a task id (a number), or card:<n>: the number the web page shows for a job
 const id = (v) => (/^\d+$/.test(v ?? "") ? v : /^card:\d+$/i.test(v ?? "") ? `card/${v.split(":")[1]}`
   : out({ ok: false, code: "no_id", message: "Give the task id (a number), or card:<n> with the job's number from the web page." }, 2));
-switch (`${cmd ?? ""} ${sub ?? ""}`.trim()) {
+switch (cmd === "stop" ? "stop" : `${cmd ?? ""} ${sub ?? ""}`.trim()) {
   case "doctor": await call("GET", "doctor"); break;
-  case "profile get": await call("GET", "profile"); break;
+  case "stop": {
+    // the marker first (this is what stops everything), then a note to the app if it is running, so that it kills its processes at once
+    // `stop` = everything; `stop card:12` = that job's AI; `--only tailor|fill|mail|chat` = one kind; both together = one kind for one job
+    const only = args.indexOf("--only");
+    const kind = only >= 0 ? args[only + 1] : null;
+    if (only >= 0 && !KINDS.includes(kind)) out({ ok: false, code: "bad_scope", message: `--only takes one of: ${KINDS.join(", ")}.` }, 2);
+    const cardArg = args.slice(1).find((x) => /^card:/i.test(x));
+    const card = cardArg ? (/^card:[1-9]\d{0,11}$/i.test(cardArg) ? Number(cardArg.split(":")[1]) : out({ ok: false, code: "bad_scope", message: "Give the job's number: card:<n>." }, 2)) : null;
+    const scoped = kind !== null || card !== null;
+    const opts = { mirrors: [defaultMailDir()], by: "ai" };
+    const st = scoped ? writeItem(DEV, { kind, card }, true, opts) : writeStop(DEV, true, opts);
+    let told = false;
+    try {
+      const token = fs.readFileSync(path.join(DEV, "agent-token"), "utf8").trim();
+      const r = await fetch(`${where()}/api/agent/stop`, { method: "POST", headers: { "x-oj-token": token, "content-type": "application/json" }, body: JSON.stringify(scoped ? { kind, card } : {}), signal: AbortSignal.timeout(4000) });
+      told = r.ok;
+    } catch { /* the app is closed: the marker is enough, it reads it when it starts */ }
+    const it = scoped ? st.items?.find((i) => i.kind === kind && i.card === card) : null;
+    out({ ok: true, stopped: true, scope: { kind, card }, epoch: it ? it.epoch : st.epoch, app_told: told,
+      note: scoped ? "Only that part of the AI is stopped; the rest goes on. Only the user can resume it, with \"Resume\" on the web page." : "All AI is stopped. Only the user can resume it, with \"Resume AI\" at the top of the web page.",
+      zh: scoped ? "只停下了这一部分，其余照常。只有用户能在网页上点「恢复」。" : "所有 AI 已停下。只有用户能在网页页顶点「恢复 AI」。" }, 0);
+    break;
+  }
+  case "profile get": await call("GET", args.includes("--reveal") ? "profile?reveal=1" : "profile"); break;
   case "profile set": await call("POST", "profile", readJson(a)); break;
   case "facts get": await call("GET", "facts"); break;
   case "facts add": await call("POST", "facts", readJson(a)); break;
