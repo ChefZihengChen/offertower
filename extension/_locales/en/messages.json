@@ -12,10 +12,13 @@
     "message": "Collapse"
   },
   "noForm": {
-    "message": "No application form on this page. If the form is on another page, open it and filling carries on there."
+    "message": "No application form on this page. You may need to click Apply first, or the job may have closed."
   },
   "filling": {
-    "message": "Filling in the form…"
+    "message": "Filling in the form… just a few seconds."
+  },
+  "typing": {
+    "message": "You are typing, so I am waiting…"
   },
   "tagNeed": {
     "message": "Yours to answer"
@@ -27,10 +30,13 @@
     "message": "Please upload your resume"
   },
   "tagVoluntary": {
-    "message": "Voluntary, your choice"
+    "message": "No matching option, can stay empty"
   },
   "tagVoluntaryReq": {
-    "message": "Required, the answer is yours"
+    "message": "Required: please answer this yourself"
+  },
+  "tagSign": {
+    "message": "Please sign and date this yourself"
   },
   "tagConsent": {
     "message": "Terms: read and decide"
@@ -45,10 +51,7 @@
     "message": "."
   },
   "leftN": {
-    "message": "$1 left for you to handle:"
-  },
-  "leftYours": {
-    "message": "The rest is your call:"
+    "message": "$1 need you"
   },
   "checkThenSubmit": {
     "message": "Check the form, then click Submit on the page. Once it goes through, this is recorded as applied."
@@ -60,7 +63,7 @@
     "message": "Next →"
   },
   "notRecorded": {
-    "message": "It looks submitted, but it could not be recorded. In the Open JobHunt app, tick \"I applied\" on this application."
+    "message": "It looks submitted, but it could not be recorded. In the Open JobHunt app, tick \"Applied\" on this application."
   },
   "wdBeta": {
     "message": "Workday (experimental)"
@@ -76,5 +79,107 @@
   },
   "optSaved": {
     "message": "Saved."
+  },
+  "tagWdVoluntary": {
+    "message": "Voluntary, your choice"
+  },
+  "checkN": {
+    "message": "$1 answered for you, please check before you submit"
+  },
+  "tagAiText": {
+    "message": "Written by your AI"
+  },
+  "labelAiText": {
+    "message": "Written by your AI, please check"
+  },
+  "tagAi": {
+    "message": "AI's choice"
+  },
+  "labelAi": {
+    "message": "Chosen by your AI, please check"
+  },
+  "yoursN": {
+    "message": "$1 for you to decide"
+  },
+  "labelNeed": {
+    "message": "Needs you"
+  },
+  "labelCheck": {
+    "message": "From your profile, please check"
+  },
+  "labelYours": {
+    "message": "Your choice"
+  },
+  "fixProfile": {
+    "message": "Wrong answer? Change it on this page; for later forms, change it in Profile ↗"
+  },
+  "batchPos": {
+    "message": "$1 of $2"
+  },
+  "nextNamed": {
+    "message": "Next: $1 →"
+  },
+  "skipToNext": {
+    "message": "Not now, go to the next one →"
+  },
+  "batchEnd": {
+    "message": "That is the whole batch."
+  },
+  "batchLeft": {
+    "message": "$1 not submitted yet; their tabs are still open."
+  },
+  "backToList": {
+    "message": "Back to To apply →"
+  },
+  "captchaLabel": {
+    "message": "CAPTCHA"
+  },
+  "captchaTag": {
+    "message": "You need to do this"
+  },
+  "captchaNote": {
+    "message": "This page has a CAPTCHA. Please complete it yourself; the extension does not touch it."
+  },
+  "wdAccount": {
+    "message": "This company needs an account first. Please sign up or sign in yourself; the extension does not do it for you and never reads your password."
+  },
+  "wdManual": {
+    "message": "Please fill in this form yourself; your answers are on the Open JobHunt page, ready to copy."
+  },
+  "partlyFilled": {
+    "message": "This form is only partly filled in."
+  },
+  "revoked": {
+    "message": "You changed what you allow, so the extension no longer fills this form. If you submit it, tick Applied in Open JobHunt."
+  },
+  "notConfirmed": {
+    "message": "Could not confirm what you allow, so this form was not filled. Check that Open JobHunt is running, then try again."
+  },
+  "tickedWord": {
+    "message": "ticked"
+  },
+  "unTickedWord": {
+    "message": "not ticked"
+  },
+  "tagMine": {
+    "message": "You changed this"
+  },
+  "mineN": {
+    "message": "$1 changed by you"
+  },
+  "tagLegal": {
+    "message": "A legal question your profile does not settle: answer it yourself, truthfully."
+  },
+  "tagSomeoneElse": {
+    "message": "Not sure this asks about you, so please fill it in yourself."
+  },
+  "notConfirmedStopped": {
+    "message": "Could not confirm what you allow. Check that Open JobHunt is running, then try again."
+  },
+  "resumeAttached": {
+    "message": "The resume was already attached. If you do not want to send this application, remove it from the form yourself."
+  },
+  "retry": {
+    "message": "Retry"
   }
 }

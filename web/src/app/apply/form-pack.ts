@@ -3,15 +3,17 @@ import { payIn, type CustomPay } from "@/app/add/posting";
 import { cardView, jobOf, type CardRow } from "@/lib/cards";
 import { json, one, q } from "@/lib/db";
 import { getFacts, getProfile } from "@/lib/feed";
-import { applyDrafts, askList, checkDrafts, classify, countryIn, eduOf, knownOf, payText, rawOf, salaryFor, yearsOf,
+import { applyDrafts, askList, checkDrafts, classify, countryIn, eduOf, isConsentQuestion, jobPlaces, knownOf, legalPreview, payText, rawOf, salaryFor, withCheck, yearsOf,
   type Ctx, type Draft, type Form, type Known, type Pay, type Question } from "@/lib/form";
 import { DEGREE } from "@/lib/labels";
+import { canonicalCity, cityKnown } from "@/lib/place-core.mjs";
 import { MAY_WORK } from "@/lib/workday-pack";
 import { rangeText } from "./prep-text";
 import { answerAsks, answerClaims, answerFlags, numbersClaimed } from "@/lib/resume";
 import { makePack } from "@/lib/tailor";
 import type { Answer, CustomJob, Fact, Profile } from "@/lib/types";
 import { skillsIn } from "@/lib/vocab";
+import { voluntaryOf } from "@/lib/voluntary";
 
 // The answers to a job's own application form (QA P0-4, P1-4, P1-5, P1-7).
 //
@@ -31,7 +33,24 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const month = (d: string | null) => (d ? `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}` : "");
 const num = (v: unknown) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 
+/** The profile as the fixed rules read it (without the voluntary answers). */
+function profileKnown(profile: Profile): Known {
+  return knownOf(profile, {
+    degree: profile.degree ? DEGREE[profile.degree]?.en ?? profile.degree : "", grad: month(profile.grad_date),
+    authorized: MAY_WORK.includes(profile.visa_status ?? "") ? "Yes" : "",
+    sponsor: profile.needs_sponsor === true ? "Yes" : profile.needs_sponsor === false ? "No" : "", salary: "" });
+}
+
+/** What the extension will fill for work authorization and sponsorship, from the same rules as the form ("Yes", "No" or
+ *  "" for left to the user); for the profile page. */
+export function legalFillOf(profile: Profile) {
+  return legalPreview(profileKnown(profile));
+}
+
 type Inputs = { card: CardRow; profile: Profile; facts: Fact[]; known: Known; ctx: Ctx; jd: string; around: string };
+
+// "City, ST" is a US city when the census table (shared/us-cities.json) has it: what decides the codes that are also countries (CA, IN, IL ...)
+const usCity = (city: string, st: string) => cityKnown(canonicalCity(city, st));
 
 /** Everything the rules and the model answer from, read now: the profile, the facts, and the job's own data. */
 async function inputs(userId: string, cardId: number): Promise<Inputs | null> {
@@ -48,12 +67,10 @@ async function inputs(userId: string, cardId: number): Promise<Inputs | null> {
     : custom ? (custom.salary_min != null || custom.salary_max != null
       ? { min: num(custom.salary_min), max: num(custom.salary_max), period: custom.salary_period ?? null, currency: custom.salary_currency ?? null }
       : payIn(custom.jd_text)) : null;
-  const country = row ? (row.states?.length ? "US" : countryIn(`${row.board_location ?? ""} ${JSON.stringify(row.locations ?? "")}`)) : countryIn(custom?.location);
+  const country = row ? countryIn(jobPlaces(row.board_location, row.locations, row.states), usCity) : countryIn(custom?.location, usCity);
   const edu = eduOf(facts);
-  const known = knownOf(profile, {
-    degree: profile.degree ? DEGREE[profile.degree]?.en ?? profile.degree : "", grad: month(profile.grad_date),
-    authorized: MAY_WORK.includes(profile.visa_status ?? "") ? "Yes" : "",
-    sponsor: profile.needs_sponsor === true ? "Yes" : profile.needs_sponsor === false ? "No" : "", salary: "" });
+  // the voluntary answers are read here, when the page is read, and never written into packs.form
+  const known = { ...profileKnown(profile), voluntary: voluntaryOf(profile.onboarding) };
   const ctx: Ctx = { company: j.company, country, pay, expMin: num(row?.exp_min), years: yearsOf(facts), edu };
   const h = profile.resume_header ?? {};
   // names a written answer may use without a fact behind them: the job's and the user's own
@@ -110,10 +127,10 @@ function live(stored: Form, x: Inputs, d: DraftRow | null): { form: Form; draft:
     // the form's options is kept; a written one becomes a draft for the user.
     const old = stored.questions.filter((o) => o.source === "ai" && o.value).map((o): Draft => ({ id: o.id, answer: o.value, fact_ids: [],
       ...(o.options.length ? {} : { problem: { zh: "这个回答是在核对功能之前写的，没有和你的事实核对过", en: "Written before answers were checked against your facts" } }) }));
-    return { form: { ...stored, questions: applyDrafts(qs, old, "none") }, draft: null };
+    return { form: { ...stored, questions: withCheck(applyDrafts(qs, old, "none")) }, draft: null };
   }
   const state: DraftState = d.late ? { state: "failed", error: "timeout" } : { state: d.state, error: d.error };
-  return { form: { ...stored, questions: applyDrafts(qs, d.answers ?? [], state.state) }, draft: askList(qs).length ? state : { state: "done", error: null } };
+  return { form: { ...stored, questions: withCheck(applyDrafts(qs, d.answers ?? [], state.state)) }, draft: askList(qs).length ? state : { state: "done", error: null } };
 }
 
 const L = (zh: string, en: string) => ({ zh, en });
@@ -138,18 +155,28 @@ function liveAnswers(stored: Answer[], x: Inputs): Answer[] {
 /** What the apply page and the extension hand-off show for one card's stored pack. */
 export async function formFor(userId: string, cardId: number, stored: Form | null, answers: Answer[] = []) {
   const x = await inputs(userId, cardId);
-  if (!x) return { form: stored, draft: null as DraftState | null, answers, pay: null as Pay | null };
+  // reworked: the questions went through today's rules and profile just now (false: the stored list is returned as it is)
+  if (!x) return { form: stored, draft: null as DraftState | null, answers, pay: null as Pay | null, reworked: false, country: "" };
   const got = stored ? live(stored, x, (await draftRow(userId, cardId)) ?? null) : { form: null, draft: null };
-  return { ...got, answers: liveAnswers(answers, x), pay: x.ctx.pay ?? null };
+  return { ...got, answers: liveAnswers(answers, x), pay: x.ctx.pay ?? null, reworked: true, country: x.ctx.country ?? "" };
 }
 
 /** For the extension: only answers that are settled. A question still waiting for the model, or left open, is the
  *  user's on the form; a draft that failed its check is never sent. */
-export function forExtension(qs: Question[]) {
-  return qs.map((x) => {
+export function forExtension(qs0: Question[], settled = true) {
+  // The last check, by each question's own words, whatever the stored list says (a pack made under older rules may hold an
+  // answer the AI wrote to an agreement or a signature, or a work-authorization answer worked out by an older rule):
+  // an agreement or signature goes without a value, and when the list was not just re-worked under today's rules (settled
+  // false) the answers worked out from the profile (work authorization, sponsorship, self-identification) go too.
+  const qs = qs0.map((x): Question => isConsentQuestion(x) ? { ...x, kind: "consent", value: "", draft: undefined, check: undefined }
+    : !settled && ["authorized", "sponsor", "voluntary", "country"].includes(x.source) ? { ...x, kind: x.required ? "user" : "skip", value: "", check: undefined }
+    : x);
+  return withCheck(qs).map((x) => {
     const y = x.kind === "ai" && !x.value ? { ...x, kind: x.required ? "user" as const : "skip" as const } : x;
     return { id: y.id, label: y.label, type: y.type, required: y.required, options: y.options.slice(0, 80), section: y.section, kind: y.kind,
-      value: y.kind === "profile" || y.kind === "ai" ? y.value : "", source: y.source };
+      value: y.kind === "profile" || y.kind === "ai" ? y.value : "", source: y.source, ...(y.check ? { check: y.check } : {}),
+      // only the hint's code (e.g. "someone_else"), as a string: the extension words it itself and no other data of the hint leaves the app
+      ...(typeof y.hint?.code === "string" && y.hint.code ? { hint: y.hint.code } : {}) };
   });
 }
 
@@ -164,11 +191,11 @@ export async function openQuestions(userId: string, cardId: number, stored: Form
 
 /** Answers written by the user's own AI, checked exactly like the model's (checkDrafts). Kept only when none says
  *  more than the facts; returns the checked drafts either way. */
-export async function agentDrafts(userId: string, cardId: number, stored: Form | null, answers: { id: string; answer: string; fact_ids?: number[] }[], save: boolean,
+export async function agentDrafts(userId: string, cardId: number, stored: Form | null, answers: { id: string; answer: string; fact_ids?: number[]; about?: unknown }[], save: boolean,
                                   unsure?: Set<string>) {
   const x = stored ? await inputs(userId, cardId) : null;
   if (!stored || !x) return [] as Draft[];
-  const checked = checkDrafts(classify(stored.questions.map(rawOf), x.known, x.ctx), answers, x.facts, { numbersIn: numbersClaimed, skillsIn, claims: answerClaims, asks: answerAsks, flags: answerFlags }, x.around);
+  const checked = checkDrafts(classify(stored.questions.map(rawOf), x.known, x.ctx), answers, x.facts, { numbersIn: numbersClaimed, skillsIn, claims: answerClaims, asks: answerAsks, flags: answerFlags }, x.around, true);
   // words the hard rules cannot place are shown only where the user's reviewer agent was itself unsure (unsure given)
   const drafts = unsure ? checked.map((d) => (d.flags?.length && !unsure.has(d.id) ? { ...d, flags: undefined } : d)) : checked;
   if (save && !drafts.some((d) => d.problem)) {

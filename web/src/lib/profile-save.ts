@@ -5,6 +5,8 @@ import { getProfile } from "@/lib/feed";
 import { FUNCTION, PLACES, SEEKING, VISA } from "@/lib/labels";
 import { checkSoon } from "@/lib/refresh";
 import { headerProblem, missingRequired, timeZoneOf } from "@/lib/required";
+import { mergeVoluntary } from "@/lib/voluntary";
+import { applyAuth, isApplyAuth } from "@/lib/apply-auth";
 
 const bad = (error: string) => NextResponse.json({ error }, { status: 400 });
 
@@ -12,7 +14,6 @@ const bad = (error: string) => NextResponse.json({ error }, { status: 400 });
 // answers, school and major, the resume header, the time zone, the interface language, the view preference. When the
 // required answers and the resume header are complete, onboarded_at is set and the daily feed starts. A value that
 // cannot be used is refused with a fixed code and nothing is saved; it is never stored "as close as we could".
-export const APPLY_STYLES = ["hands_off", "fast", "careful"] as const;
 export const EMAIL_ALERTS = ["yes", "no", "later"] as const;
 
 // fromAgent: the user's own AI is calling. It may not mark the first-use notice as read: only the user's click does.
@@ -46,13 +47,25 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
     put("daily_limit", n);
     onb.daily_limit_chosen = true;
   }
-  if ("apply_style" in b) {
-    if (!(APPLY_STYLES as readonly unknown[]).includes(b.apply_style)) return bad("bad_apply_style");
-    onb.apply_style = b.apply_style;
+  // How far the app and the user's AI may go when applying: only the user, on the web page, sets it. The older
+  // apply_style (fast, careful, hands_off) is no longer written; one already stored is read by applyAuth() until the user saves this.
+  if ("apply_style" in b) return bad("bad_apply_style");
+  if ("apply_auth" in b) {
+    if (opts.fromAgent) return bad("user_only");
+    if (!isApplyAuth(b.apply_auth)) return bad("bad_apply_auth");
+    onb.apply_auth = b.apply_auth;
   }
   if ("email_alerts" in b) {
     if (!(EMAIL_ALERTS as readonly unknown[]).includes(b.email_alerts)) return bad("bad_email_alerts");
     onb.email_alerts = b.email_alerts;
+  }
+  if ("voluntary_answers" in b) {
+    // The user's own answers to voluntary form questions: the page may change them (one key or several, the rest stay),
+    // the user's AI may not (nor read them). Any value outside the closed lists refuses the whole save.
+    if (opts.fromAgent) return bad("bad_request");
+    const merged = mergeVoluntary((await getProfile(userId))?.onboarding, b.voluntary_answers);
+    if (!merged) return bad("bad_voluntary");
+    onb.voluntary_answers = merged;
   }
   if ("notice_read" in b) {
     if (opts.fromAgent || b.notice_read !== true) return bad("bad_request");
@@ -106,6 +119,6 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
   // the profile has just become complete: bring the first real jobs in now instead of at the next hourly look
   if (!missing.length && was[0]?.was_not) checkSoon();
   return NextResponse.json({ ok: true, missing: missing.map((m) => m.key), onboarded: !missing.length, timezone: p.timezone, locale: p.locale,
-    apply_style: p.onboarding?.apply_style ?? null, email_alerts: p.onboarding?.email_alerts ?? null,
+    apply_auth: applyAuth(p.onboarding), email_alerts: p.onboarding?.email_alerts ?? null,
     notice_read_at: p.onboarding?.notice_read_at ?? null, daily_limit_chosen: p.onboarding?.daily_limit_chosen === true });
 }

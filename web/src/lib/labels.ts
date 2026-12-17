@@ -228,6 +228,11 @@ export const VISA: Record<string, L> = {
   other: { zh: "其他", en: "Other" },
 };
 
+/** Beside "authorized to work: Yes" for someone on F-1: what it rests on and who to ask. The same words as the answer's
+ *  note on the apply page (lib/tailor.ts). No legal advice. */
+export const F1_WORK_NOTE: L = { zh: "F-1 学生在 CPT 或 OPT 期间可以合法工作，这一题通常答 Yes；有疑问以学校国际学生办公室（DSO）的意见为准。",
+  en: "On F-1, CPT or OPT lets you work, so this is usually Yes. If unsure, ask your school's international student office (DSO)." };
+
 export const SKIP_REASONS: Record<string, L> = {
   direction: { zh: "方向不对", en: "Wrong direction" },
   location: { zh: "地点不对", en: "Wrong location" },
@@ -355,16 +360,28 @@ export const overLevel = (j: LevelJob, degree: string | null | undefined) =>
   titleOver(j.title) || (degree !== "phd" && !statesStarter(j) && paysLikeExperienced(j));
 
 // ---------------------------------------------------------------- what the user is looking for, and the calendar
-/** How the user wants to apply (profiles.onboarding.apply_style; empty counts as "fast"). The name, then one plain line. */
-export const APPLY_STYLE: Record<string, L & { line: L }> = {
-  fast: { zh: "海投效率党", en: "Fast, many applications",
-    line: { zh: "你的 AI 把你点了“想投”的岗位都改好，插件填表，你扫一眼、点提交。", en: "Your AI tailors every job you marked Want, the extension fills the form, you take a look and press Submit." } },
-  careful: { zh: "谨慎用户", en: "Careful",
-    line: { zh: "你的 AI 只准备材料，你自己复制粘贴、自己去投。", en: "Your AI only prepares the material; you copy, paste and apply yourself." } },
-  hands_off: { zh: "甩手党", en: "Hands-off",
-    line: { zh: "由 AI 挑岗位、准备好，你每份点一下提交。“AI 挑岗位”还在做，今天用法和海投一样，不会开启自动提交。",
-            en: "Your AI picks the jobs and gets them ready; you press Submit on each one. “Your AI picks the jobs” is not built yet: today it works the same as Fast, and nothing is ever submitted for you." } },
+/** How far the user lets the app and their AI go when applying (profiles.onboarding.apply_auth; read it with lib/apply-auth.ts).
+ *  Not a kind of person: what we may do for them. Each level has a name, one plain line (what the AI and the extension do, what the
+ *  user does), a shorter line for the first-use step, and the three rows of the "what each one does" fold-out. Neither level
+ *  ever clicks Submit. */
+export const APPLY_AUTH: Record<"materials" | "fill", L & { line: L; short: L; does: L; doesNot: L; uses: L }> = {
+  materials: { zh: "只生成材料", en: "Prepare materials only",
+    line: { zh: "你的 AI 写好定制简历和申请表答案。表由你自己填、自己提交。", en: "Your AI writes the tailored resume and form answers. You fill in and submit the form yourself." },
+    short: { zh: "写好简历和答案，表你自己填", en: "We write the resume and answers; you fill in the form" },
+    does: { zh: "按岗位改简历、写文字题、把每题的答案列出来给你复制", en: "Tailors the resume, writes the text answers and lists every answer for you to copy" },
+    doesNot: { zh: "不打开也不填公司的申请表，不把任何资料交给插件", en: "Does not open or fill the company's form, and hands nothing to the extension" },
+    uses: { zh: "给你的 AI：经历、学校、专业、求职条件、签证身份和是否要担保。改单份简历时不给它邮箱和电话。自愿题的答案不给 AI，只在网页上列给你看。",
+            en: "To your AI: experience, school, major, what you look for, visa status and whether you need sponsorship. It gets no email or phone when tailoring one resume. Your voluntary answers never go to the AI; they are only shown to you on the page." } },
+  fill: { zh: "生成材料并填表", en: "Prepare materials and fill forms",
+    line: { zh: "除了写材料，插件还替你打开申请表、传简历、填答案。你核对后自己点 Submit。", en: "On top of the materials, the extension opens the form, uploads your resume and fills in the answers. You check it and click Submit." },
+    short: { zh: "插件再替你填好表，你核对后自己点 Submit", en: "The extension also fills in the form; you check it and click Submit" },
+    does: { zh: "「只生成材料」的全部，加上在 Greenhouse、Ashby、Lever 的申请表上填写，一次最多排 5 份", en: "Everything in \"Prepare materials only\", plus filling in forms on Greenhouse, Ashby and Lever, up to 5 in a queue" },
+    doesNot: { zh: "不点 Submit，不勾同意条款，不签名，不碰验证码，不注册账号", en: "Never clicks Submit, ticks an agreement, signs, touches a captcha or registers an account" },
+    uses: { zh: "「只生成材料」的全部，加上交给插件并填进公司表里的：姓名、邮箱、电话、所在地、链接、简历 PDF、工作许可和担保、自愿题的答案。",
+            en: "Everything in \"Prepare materials only\", plus what is handed to the extension and typed into the company's form: name, email, phone, location, links, resume PDF, work authorization and sponsorship, and your voluntary answers." } },
 };
+/** Filling a form uploads the resume first, and some hiring systems receive it before the user clicks Submit. */
+export const APPLY_AUTH_UPLOAD_NOTE: L = { zh: "填表时会先上传简历，有些招聘系统在你点 Submit 之前就会收到这个文件。", en: "Filling in a form uploads your resume first; some hiring systems receive that file before you click Submit." };
 
 /** Email tracking, not built yet: what the user wants once it is (profiles.onboarding.email_alerts). */
 export const EMAIL_ALERT: Record<string, L> = {
@@ -563,7 +580,11 @@ export const ERRORS: Record<string, L> = {
   bad_request: { zh: "提交的内容不完整。请刷新页面后再试一次。", en: "What was sent is incomplete. Please reload the page and try again." },
   bad_timezone: { zh: "这个时区我们不认识。请从列表里选一个。", en: "We do not recognise this time zone. Please pick one from the list." },
   bad_daily_limit: { zh: "每天想投几份要填 1 到 50 之间的整数。", en: "Jobs per day must be a whole number from 1 to 50." },
-  bad_apply_style: { zh: "投递方式只能选「海投效率党」「谨慎用户」或「甩手党」之一。", en: "How you apply must be one of Fast, Careful or Hands-off." },
+  bad_apply_style: { zh: "投递授权没存上，请重新选一次。", en: "Your choice was not saved. Please pick again." },
+  bad_apply_auth: { zh: "投递授权没存上，请重新选一次。", en: "Your choice was not saved. Please pick again." },
+  fill_not_allowed: { zh: "你的授权是「只生成材料」，插件不会填表。想让插件填，请到「我的档案」里改投递授权。", en: "You allow materials only, so the extension does not fill forms. Change what you allow in Profile." },
+  bad_voluntary: { zh: "自愿题的答案没存上，请重新选一次。", en: "Your answer was not saved. Please pick again." },
+  user_only: { zh: "这一项只能你自己在网页上改。", en: "Only you can change this, on the web page." },
   bad_email_alerts: { zh: "邮件跟踪只能选「做好后告诉我」「不用」或「以后再说」。", en: "Email tracking must be one of: tell me when it is ready, no, or decide later." },
   name_required: { zh: "请填写姓名。", en: "Please enter your name." },
   name_not_latin: { zh: "请填写要印在英文简历上的姓名，用拼音或英文名（例如 Lin Zhou）。简历是英文的，中文字印不出来。", en: "Please enter your name as it should appear on an English resume, in Latin letters (for example Lin Zhou). Other characters cannot be printed on the resume." },

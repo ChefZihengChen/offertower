@@ -1,0 +1,172 @@
+"use client";
+import { useRouter } from "next/navigation";
+import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
+import { readState, NO_BATCH, type Batch, type BatchReply } from "./batch-core";
+
+// The page's side of a batch: one copy of the state the extension last told us, shared by everything on the page that
+// shows it (the card, the list's rows, a job's own buttons). The state lives in the extension; nothing is saved here.
+
+type Snap = {
+  batch: Batch;
+  /** the extension has answered at least once, or did not answer in time: only then may a new batch be started */
+  known: boolean;
+};
+const START: Snap = { batch: NO_BATCH, known: false };
+let snap = START;
+const listeners = new Set<() => void>();
+const set = (next: Snap) => { snap = next; listeners.forEach((f) => f()); };
+
+type MessageType = "batch-start" | "batch-get" | "batch-focus" | "batch-end" | "batch-mark" | "revoke";
+/** A message to the extension, through its script on this page (extension/site.js). Without the extension nobody reads it. */
+export function tell(type: MessageType, payload?: unknown) {
+  window.postMessage({ source: "jh-page", type, ...(payload === undefined ? {} : { payload }) }, location.origin);
+}
+
+/** Tell the extension that the user marked a job applied (or took it back), so its batch shows the same. Call it only
+ *  after the server saved the change: a mark that did not save must not reach the extension. */
+export function tellMark(cardId: number, applied: boolean) {
+  tell("batch-mark", { card_id: cardId, applied });
+}
+
+/** The packs of these jobs, for the extension. Each carries issued_at: the moment they were asked for, taken before the
+ *  first request leaves and the same for all, so the extension can refuse packs asked for before the user took the
+ *  permission back. refused: the server's reason when nothing may be handed over at all; a job that only failed by
+ *  itself is missing from packs. */
+export async function getPacks(ids: number[]): Promise<{ packs: Record<string, unknown>[]; refused: "" | "fill_not_allowed" | "header_missing" }> {
+  const issued_at = Date.now();
+  const packs: Record<string, unknown>[] = [];
+  for (const id of ids) {
+    try {
+      const r = await fetch(`/api/cards/${id}/handoff`);
+      const j = await r.json().catch(() => null);
+      if (r.ok && j) packs.push({ ...j, issued_at });
+      else if (j?.error === "fill_not_allowed" || j?.error === "header_missing") {
+        if (j.error === "fill_not_allowed") tell("revoke");
+        return { packs, refused: j.error };
+      }
+    } catch { /* this one is not handed over */ }
+  }
+  return { packs, refused: "" };
+}
+
+export type Allowed = "yes" | "no" | "unsure";
+/** Does the user still allow filling? They may have changed it in another tab, or in another browser, where this extension
+ *  cannot hear it. It asks for the pack of no job (0): the server looks at the permission before anything else (403), then
+ *  finds no such job (404), so this is quick, makes no PDF and records nothing. "no" makes the extension drop the packs
+ *  it still holds. "unsure" (no answer in time, no connection, an error) clears nothing, because "revoke" also ends an
+ *  open batch and stops every open form: the caller then just does not open anything. */
+export async function askAllowed(ms = 3000): Promise<Allowed> {
+  try {
+    const r = await fetch("/api/cards/0/handoff", { signal: AbortSignal.timeout(ms) });
+    const j = await r.json().catch(() => null);
+    if (j?.error === "fill_not_allowed") { tell("revoke"); return "no"; }
+    return r.ok || r.status === 404 ? "yes" : "unsure";
+  } catch {
+    return "unsure";
+  }
+}
+
+/** While `on`: each time the user comes back to this page, ask what is allowed now and draw the page again (the extension
+ *  may also have recorded an application meanwhile). Without an answer the page stays as it is. */
+export function useBackCheck(on: boolean, answered: (x: "yes" | "no") => void) {
+  const router = useRouter();
+  const said = useEffectEvent(answered);
+  useEffect(() => {
+    if (!on) return;
+    let asking = false;   // the browser sends both events at once
+    const back = async () => {
+      if (document.hidden || asking) return;
+      asking = true;
+      const x = await askAllowed();
+      asking = false;
+      if (x === "unsure") return;
+      said(x);
+      router.refresh();
+    };
+    window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", back);
+    return () => { window.removeEventListener("focus", back); document.removeEventListener("visibilitychange", back); };
+  }, [on, router]);
+}
+
+/** unsure: the server did not say whether filling is still allowed. failed: it is allowed, but the pack did not get there. */
+export type HandedOver = "ready" | "failed" | "not_allowed" | "unsure";
+/** Hand one job's pack to the extension and wait for its word. The server and the extension each refuse when the user
+ *  no longer allows filling ("not_allowed"). The permission may have been taken back where this extension could not hear
+ *  it (another browser), so a refusal by the server is passed on: the extension then drops the packs it still holds.
+ *  issued_at: as in getPacks, taken before the request leaves. */
+export async function handOver(id: number, ms = 8000): Promise<HandedOver> {
+  const issued_at = Date.now();
+  try {
+    const r = await fetch(`/api/cards/${id}/handoff`);
+    const payload = await r.json().catch(() => null);
+    if (payload?.error === "fill_not_allowed") { tell("revoke"); return "not_allowed"; }
+    // the server looks at the permission first: "no form" and "no name in the header" are said only when it is given
+    if (r.status === 404 || r.status === 409) return "failed";
+    if (!r.ok || !payload) return "unsure";
+    return await new Promise((done) => {
+      const stop = (x: HandedOver) => { window.removeEventListener("message", hear); window.clearTimeout(timer); done(x); };
+      const hear = (e: MessageEvent) => {
+        if (e.source !== window || e.origin !== location.origin || e.data?.source !== "jh-ext" || e.data.type !== "handoff-ok") return;
+        stop(e.data.ok ? "ready" : e.data.reason === "revoked" ? "not_allowed" : "failed");
+      };
+      const timer = window.setTimeout(() => stop("failed"), ms);
+      window.addEventListener("message", hear);
+      window.postMessage({ source: "jh-page", type: "handoff", payload: { ...payload, issued_at } }, location.origin);
+    });
+  } catch {
+    return "unsure";
+  }
+}
+
+let unanswered = 0;
+function onMessage(e: MessageEvent) {
+  if (e.source !== window || e.origin !== location.origin) return;
+  const r = readState(e.data);
+  if (!r) return;
+  unanswered = 0;
+  // a request that failed says nothing about the batch that is there ("start" refused, the extension restarting)
+  if (!r.ok && !r.batch.active) { if (!snap.known) set({ ...snap, known: true }); return; }
+  set({ batch: r.batch, known: true });
+}
+
+/** Send a message and wait for its own answer; null when none comes. */
+export function askExt(type: "batch-start" | "batch-focus" | "batch-end", payload?: unknown, ms = 8000): Promise<BatchReply | null> {
+  return new Promise((done) => {
+    const stop = (r: BatchReply | null) => { window.removeEventListener("message", hear); window.clearTimeout(timer); done(r); };
+    const hear = (e: MessageEvent) => {
+      if (e.source !== window || e.origin !== location.origin) return;
+      const r = readState(e.data);
+      if (r && r.for === type.slice("batch-".length)) stop(r);
+    };
+    const timer = window.setTimeout(() => stop(null), ms);
+    window.addEventListener("message", hear);
+    tell(type, payload);
+  });
+}
+
+const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
+/** The batch as last heard. Reading only: one component on the page also calls useBatchLink. */
+export const useBatch = () => useSyncExternalStore(subscribe, () => snap, () => START);
+
+/** Listens to the extension while `on`, asks for the state once, and keeps asking every two seconds while a batch is
+ *  open, also when this page is in the background: those questions are how the extension notices a form that got stuck. */
+export function useBatchLink(on: boolean) {
+  const active = useBatch().batch.active;
+  useEffect(() => {
+    if (!on) return;
+    window.addEventListener("message", onMessage);
+    tell("batch-get");
+    const late = window.setTimeout(() => { if (!snap.known) set({ ...snap, known: true }); }, 1500);
+    return () => { window.removeEventListener("message", onMessage); window.clearTimeout(late); unanswered = 0; set(START); };
+  }, [on]);
+  useEffect(() => {
+    if (!on || !active) return;
+    const h = window.setInterval(() => {
+      // the extension was turned off or reloaded: its last word is not shown for ever
+      if (++unanswered > 5) { set({ batch: NO_BATCH, known: true }); return; }
+      tell("batch-get");
+    }, 2000);
+    return () => window.clearInterval(h);
+  }, [on, active]);
+}

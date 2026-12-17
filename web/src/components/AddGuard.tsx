@@ -36,7 +36,7 @@ export function useAddGuard(locale: Locale) {
       <div className="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl">
         <p className="text-sm text-slate-800">
           {t(`今天已投加排队到了 ${ask.n} 份（你的每日目标，可在「我的档案」里改）。还要再加这一个吗？一次排很多会用掉较多订阅额度。`,
-             `You have ${ask.n} applied or in line today (your daily goal, set in My profile). Add this one too? Many at once uses more of your AI plan.`)}
+             `You have ${ask.n} applied or in line today (your daily goal, set in Profile). Add this one too? Many at once uses more of your AI plan.`)}
         </p>
         <label className="mt-3 flex items-center gap-2 text-sm text-slate-600">
           <input type="checkbox" checked={off} onChange={(e) => { setOff(e.target.checked); offRef.current = e.target.checked; }} />

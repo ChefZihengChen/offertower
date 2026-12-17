@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { decidedToday, toApply, todayCards } from "@/lib/cards";
+import { one } from "@/lib/db";
 import { deviceOf, logEvent } from "@/lib/events";
 import { getProfile, localDay, makeFeed } from "@/lib/feed";
 import { getT } from "@/lib/locale";
@@ -44,6 +45,7 @@ export default async function Today({ searchParams }: PageProps<"/today">) {
   const decided = today ? await decidedToday(user.id, today.id) : [];
   const quota = await quotaOf(user.id);
   const waiting = waitingCount(await toApply(user.id));
+  const realJobs = !!(await one("select 1 as k from jobs where status = 'open' and ats <> 'sample' limit 1"));
   const device = await deviceOf();
   const from = (await searchParams).from;
   await logEvent(user.id, from === "email" ? "open_email" : "open_today", { data: { pending: pending.length } });
@@ -77,6 +79,7 @@ export default async function Today({ searchParams }: PageProps<"/today">) {
           quota={quota}
           waiting={waiting}
           targets={p.target_places ?? []}
+          canPick={realJobs}
           local
         />
       )}

@@ -18,6 +18,8 @@ import { pick } from "@/lib/i18n";
 import { getT } from "@/lib/locale";
 import { baseProblems, headerProblem } from "@/lib/resume";
 import type { Answer, Issue, Resume } from "@/lib/types";
+import { applyAuth } from "@/lib/apply-auth";
+import { ByNote } from "../ByTag";
 import { ExtensionNote } from "../ExtensionNote";
 import { formFor } from "../form-pack";
 import { AnswersNote, StaleNote } from "../PackNotes";
@@ -65,6 +67,7 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
   const j = jobOf(c);
   // the profile changed after this pack was prepared (QA P1-7); said only while there is still something to send
   const stale = c.stale && c.prep === "ready" && !!pack && !c.applied_at && !j.closed;
+  const auth = applyAuth(p?.onboarding);
   const header = p?.resume_header ?? {};
   // a resume never leaves (PDF, print, extension) without a name in Latin letters and an email (P0-3)
   const noHeader = headerProblem(header);
@@ -72,7 +75,8 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
   // the job closed and its text is gone: nothing was prepared and nothing can be (lib/tailor.ts)
   const gone = c.prep === "failed" && isClosed(c.prep_error);
   // the web address the pack was made from may be anything the user pasted: only a web link becomes a link
-  const applyHref = form ? applyUrl(form.ats, form.board, form.job_id) : j.url && /^https?:\/\//i.test(j.url) ? j.url : null;
+  const posting = j.url && /^https?:\/\//i.test(j.url) ? j.url : null;
+  const applyHref = form ? applyUrl(form.ats, form.board, form.job_id) : posting;
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-5">
@@ -89,7 +93,7 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
           <p className="text-sm break-words text-slate-500">{j.company}{c.job?.ats === "sample" && <SampleTag locale={locale} className="ml-2" />}</p>
           <h1 className="text-xl font-semibold break-words">{j.title}</h1>
         </div>
-        <ApplyActions id={id} url={applyHref} closed={j.closed || gone} gone={gone} applied={!!c.applied_at} locale={locale} run={run} queued={!c.applied_at && c.prep === "ready"} inRun={inRun} aiReady={c.ai === "review"}
+        <ApplyActions id={id} url={applyHref} posting={posting} closed={j.closed || gone} gone={gone} applied={!!c.applied_at} locale={locale} run={run} queued={!c.applied_at && c.prep === "ready"} inRun={inRun} aiReady={c.ai === "review"} auth={auth} answers={c.prep === "ready" && !!pack} account={c.apply_by === "account"}
           hasForm={(!!form || isWorkdayKey(c.job?.job_key)) && c.prep === "ready" && !noHeader && draft?.state !== "running"} canRetry={c.prep !== "running" && !gone} />
       </div>
       {tracked && (
@@ -100,13 +104,14 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
       )}
       {c.prep === "ready" && <div className="mt-2 flex flex-wrap items-center gap-2"><PrepStatus id={id} prep={c.prep} locale={locale} ai={c.ai} stalled={c.stalled} refused={c.refused} sample={c.job?.ats === "sample"} /></div>}
       {stale && <StaleNote id={id} locale={locale} />}
-      {c.prep === "ready" && form && !j.closed && <ExtensionNote locale={locale} className="mt-3" />}
+      {c.prep === "ready" && !!pack && !c.applied_at && !j.closed && <ByNote by={c.apply_by} sample={c.job?.ats === "sample"} auth={auth} locale={locale} />}
+      {c.prep === "ready" && form && !j.closed && auth === "fill" && <ExtensionNote locale={locale} className="mt-3" />}
 
       {c.prep !== "ready" || !pack ? (
         <div className="mt-6 rounded-lg border border-slate-200 p-6 text-center">
           <PrepStatus id={id} prep={c.prep} error={c.prep_error} locale={locale} sample={c.job?.ats === "sample"} />
           {c.prep === "failed" && c.job?.ats !== "sample" && <p className="mx-auto mt-2 max-w-xl text-sm text-slate-600">{prepErrorText(t, c.prep_error)}</p>}
-          {c.prep === "failed" && c.prep_error === "no_facts" && <p className="mt-2 text-sm"><Link href="/profile" className="text-blue-700 underline">{t("去「我的档案」", "Open my profile")}</Link></p>}
+          {c.prep === "failed" && c.prep_error === "no_facts" && <p className="mt-2 text-sm"><Link href="/profile" className="text-blue-700 underline">{t("去「我的档案」", "Open Profile")}</Link></p>}
           {c.prep === "running" && <p className="mx-auto mt-2 max-w-xl text-sm text-slate-500">{t("一般一两分钟。可以先去看别的岗位，好了这里会自动更新。", "This usually takes a minute or two. You can look at other jobs meanwhile; this page updates by itself.")}</p>}
         </div>
       ) : (

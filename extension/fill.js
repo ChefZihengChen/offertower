@@ -5,9 +5,21 @@
 
   const norm = (s) => String(s == null ? "" : s).toLowerCase().replace(/[‘’]/g, "'").replace(/[*✱]/g, "").replace(/\s+/g, " ").trim();
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // While a page fills a form it registers itself here (setLive): { stopped(): the user's permission is gone and this page must not
+  // write any more, check(): ask again whether it still is (the page keeps its own rhythm, about every 300 ms; it may throw
+  // to stop its work) }. Every wait, and every write and click below, looks at it, so a stop is not missed by a wait that is
+  // running (a place box waiting for suggestions) or by a write that comes after one. The check lives here, in the shared
+  // functions, not at each call site.
+  let live = null;
+  const halted = () => !!(live && live.stopped && live.stopped());
+  // mine(): the person has taken over the box being written right now (a real key press or click in it): every further step of
+  // this field (typing, choosing, clicking, the follow-up write) is skipped, and nothing is cleaned up (what they left is theirs).
+  const yielded = () => !!(live && live.mine && live.mine());
   async function waitFor(fn, ms = 4000, step = 120) {
     const end = Date.now() + ms;
     for (;;) {
+      if (halted() || yielded()) return null;
+      if (live && live.check && (await live.check()) === false) return null;
       const v = fn();
       if (v || Date.now() > end) return v;
       await sleep(step);
@@ -33,12 +45,42 @@
   }
 
   function setNative(el, value) {
+    if (halted() || yielded()) return;
     const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(proto, "value").set.call(el, value);
   }
-  const fire = (el, ...types) => types.forEach((t) => el.dispatchEvent(new Event(t, { bubbles: true })));
-  const press = (el) => ["pointerdown", "mousedown", "pointerup", "mouseup", "click"].forEach((t) =>
-    el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })));
+  // Our own writes: a click on a radio or checkbox makes the BROWSER fire input / change events that count as "trusted", so while
+  // one of our writes runs the page's listeners of real actions are told (ownWrite()) to ignore what they see.
+  let writing = 0;
+  const own = (fn) => { writing++; try { fn(); } finally { writing--; } };
+  // The person typing right now (a real key press, a paste, an input method's composition) with the cursor in a form box: the fill
+  // must not take the cursor away or write the next box until they stop for about a second.
+  let typedAt = 0, composing = false;
+  const isFieldEl = (el) => !!el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || !!el.isContentEditable);
+  if (typeof document !== "undefined" && document.addEventListener) {     // (the unit tests run this file with no page)
+    for (const ev of ["keydown", "input", "paste", "compositionstart", "compositionupdate", "compositionend"]) document.addEventListener(ev, (e) => {
+      if (!e.isTrusted || writing > 0) return;
+      if (ev === "compositionstart") composing = true; else if (ev === "compositionend") composing = false;
+      typedAt = Date.now();
+    }, true);
+  }
+  const typingNow = () => typeof document !== "undefined" && isFieldEl(document.activeElement) && ((composing && Date.now() - typedAt < 8000) || Date.now() - typedAt < 1000);
+  /** Remember where the cursor is (the box and the selection); the returned function puts it back if a write took it away. */
+  function keepFocus() {
+    const el = document.activeElement;
+    if (!isFieldEl(el)) return () => {};
+    let s = null, e = null, d = null;
+    try { s = el.selectionStart; e = el.selectionEnd; d = el.selectionDirection; } catch (x) { /* a box with no selection (a number box, a select) */ }
+    return () => {
+      const now = document.activeElement;
+      if (!el.isConnected || now === el || (now && now !== document.body)) return;      // (only when the cursor was dropped: another box the person went to is theirs)
+      try { el.focus({ preventScroll: true }); if (s !== null) el.setSelectionRange(s, e, d || "none"); } catch (x) { /* nothing to restore */ }
+    };
+  }
+  const fire = (el, ...types) => { if (!halted() && !yielded()) own(() => types.forEach((t) => el.dispatchEvent(new Event(t, { bubbles: true })))); };
+  const press = (el) => { if (!halted() && !yielded()) own(() => ["pointerdown", "mousedown", "pointerup", "mouseup", "click"].forEach((t) =>
+    el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })))); };
+  const click = (el) => { if (!halted() && !yielded()) own(() => el.click()); };
 
   // A phone field often rewrites what it is given: Greenhouse's phone box turns "555-123-4567" into "(555) 123-4567",
   // and drops or adds the "+1" its country dropdown already says. Phone numbers are compared by their digits, the
@@ -53,10 +95,12 @@
   }
 
   async function setText(el, v) {
-    el.focus();
+    // when the cursor is in another box (the person's), this one is written without taking the cursor: no focus, no blur
+    const other = typeof document !== "undefined" && isFieldEl(document.activeElement) && document.activeElement !== el;
+    if (!other) el.focus();
     setNative(el, v);
     fire(el, "input", "change");
-    el.blur();
+    if (!other) el.blur();
     // the phone box formats on the next tick or two: wait for it to settle before reading the value back
     return !!(await waitFor(() => sameValue(el, el.value, v), isPhone(el) ? 800 : 30, 40));
   }
@@ -82,7 +126,7 @@
   function choose(inputs, want) {
     const hit = best(inputs, want, (i) => labelOf(i) || i.value) || best(inputs, want, (i) => i.value);
     if (!hit) return false;
-    if (!hit.checked) hit.click();
+    if (!hit.checked) click(hit);
     return hit.checked;
   }
 
@@ -90,7 +134,7 @@
     let any = false;
     for (const w of wants) {
       const hit = best(inputs, w, (i) => labelOf(i) || i.value);
-      if (hit) { if (!hit.checked) hit.click(); any = any || hit.checked; }
+      if (hit) { if (!hit.checked) click(hit); any = any || hit.checked; }
     }
     return any;
   }
@@ -105,11 +149,30 @@
     await sleep(60);
   }
 
+  /** After a stop, the half word this extension itself typed into a search box is taken out again and its list closes. The only
+   *  write allowed once stopped, and it can only empty: it is done only when the box still holds exactly what was typed (anything
+   *  the person typed or changed is theirs and stays). */
+  function wipe(input, text) {
+    try {
+      if (input.value !== text) return;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.blur();
+    } catch (e) { /* the page took the box away: nothing to clear */ }
+  }
+
   /** A searchable dropdown: type, wait for its options, click the one that matches. */
   async function pickCombo(input, want, { typed, contains, ms = 3500 } = {}) {
+    // this box has to hold the cursor while it is written: wait first when the person is typing, and put the cursor back after
+    if (live && live.calm && !(await live.calm())) return false;
+    const back = keepFocus();
+    try { return await pickComboAt(input, want, { typed, contains, ms }); } finally { back(); }
+  }
+  async function pickComboAt(input, want, { typed, contains, ms }) {
     input.focus();
     press(input);
-    setNative(input, typed != null ? typed : want);
+    const text = typed != null ? typed : want;
+    setNative(input, text);
     fire(input, "input");
     let hit = null;
     await waitFor(() => {
@@ -117,7 +180,7 @@
       hit = contains ? o.find((x) => norm(x.innerText).includes(norm(contains))) : best(o, want, (x) => x.innerText);
       return hit;
     }, ms);
-    if (!hit) { await clearCombo(input); return false; }
+    if (!hit || halted() || yielded()) { if (halted()) wipe(input, text); else if (!yielded()) await clearCombo(input); return false; }
     press(hit);
     await sleep(200);
     input.blur();
@@ -131,6 +194,7 @@
   }
 
   function attachFile(input, b64, name) {
+    if (halted()) return false;
     const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
     const dt = new DataTransfer();
     dt.items.add(new File([bytes], name, { type: "application/pdf" }));
@@ -154,7 +218,8 @@
     if (btns.length) {
       const b = best(btns, v, (x) => x.innerText);
       if (!b) return false;
-      b.click();
+      if (halted() || yielded()) return false;
+      own(() => b.click());
       return true;
     }
     const inp = box.querySelector('textarea, input:not([type="hidden"]):not([type="file"]):not([type="radio"]):not([type="checkbox"])');
@@ -269,7 +334,376 @@
     return r.status === "match" ? items[r.index] : null;
   }
 
-  Object.assign(J, { match, bestKind, norm, sameValue, phoneDigits, isPhone, sleep, waitFor, visible, best, setNative, setText, setSelect, choose, chooseMany, pickCombo, pickLocation, attachFile, fillBox, press });
+  // ---- What the page really shows, the three kinds of mark, and a visible CAPTCHA ----------------------------------------
+  /** The value a field's box shows now, read back from the page (a person's view of it): "" when nothing is chosen. */
+  function shown(box) {
+    if (!box) return "";
+    const clean = (s) => String(s == null ? "" : s).replace(/\s+/g, " ").replace(/[*✱]/g, "").trim();
+    const on = [...box.querySelectorAll('input[type="radio"]:checked, input[type="checkbox"]:checked')];
+    if (on.length) return on.map((i) => clean(labelOf(i) || i.value)).filter(Boolean).join("; ");
+    const sel = box.querySelector("select");
+    if (sel) return sel.value === "" ? "" : clean(sel.selectedOptions[0] ? sel.selectedOptions[0].text : sel.value);
+    const sv = box.querySelector('[class*="single-value"], [class*="singleValue"], [class*="SingleValue"]');
+    if (sv && clean(sv.textContent)) return clean(sv.textContent);
+    const pressed = [...box.querySelectorAll('button[aria-pressed="true"], button[aria-checked="true"], [role="radio"][aria-checked="true"], button[class*="active" i], button[class*="selected" i]')];
+    if (pressed.length) return clean(pressed.map((b) => b.innerText).join("; "));
+    const btn = box.querySelector('button[aria-haspopup="listbox"]');
+    if (btn && !/^(select|choose)\b/i.test(clean(btn.innerText))) return clean(btn.innerText);
+    const inp = box.querySelector('textarea, input:not([type="hidden"]):not([type="file"]):not([type="radio"]):not([type="checkbox"])');
+    return inp && !(inp.getAttribute("role") === "combobox" && inp.closest("[class*='control']")) ? clean(inp.value) : "";
+  }
+
+  /** What the box holds now, for "you changed this": like shown(), but a lone checkbox (or a group of them with no names) says ticked / not ticked, never its value ("1"). */
+  function shownMine(box, ticked, unticked) {
+    if (!box) return "";
+    // Yes / No buttons: the answer is the pressed button's word. The hidden checkbox beside them is not a tick box of its own.
+    if (box.querySelector(".ashby-application-form-input-yesno, [data-option]")) {
+      return [...box.querySelectorAll("button[aria-pressed='true'], [data-option][aria-pressed='true']")].map((b) => b.innerText.trim()).filter(Boolean).join("; ");
+    }
+    const cbs = [...box.querySelectorAll('input[type="checkbox"]')];
+    const other = box.querySelector('input[type="radio"], select, textarea, input:not([type="checkbox"]):not([type="hidden"]):not([type="file"])');
+    if (cbs.length && !other) {
+      const on = cbs.filter((c) => c.checked);
+      if (!on.length) return unticked;
+      const names = cbs.length > 1 ? on.map((c) => String(labelOf(c) === c.value ? "" : labelOf(c)).replace(/\s+/g, " ").replace(/[*✱]/g, "").trim()).filter(Boolean) : [];
+      return names.length ? names.join("; ") : ticked;
+    }
+    return shown(box);
+  }
+
+  // The marks on the company's page: a coloured outline and a short word on it, both drawn by one style sheet that is
+  // adopted into the document (nothing is inserted into the page), the word through ::after of the question's own box.
+  //   red     solid        needs you        (need, failed, resume, voluntaryReq, captcha)
+  //   yellow  double 4px   from your profile, please check   (check)
+  //   grey    dashed       your choice      (voluntary, consent)
+  const RED = ["need", "failed", "resume", "voluntaryReq", "captcha"];
+  const FONT = '-apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI",sans-serif';
+  const MARK_CSS = `[data-jh]{outline-offset:6px !important;border-radius:6px}
+[data-jh]::after{content:attr(data-jh-label);position:absolute;right:10px;top:-10px;z-index:2;padding:0 6px;border-radius:4px;font:600 11px/17px ${FONT};color:#fff;white-space:nowrap;pointer-events:none}
+${RED.map((k) => `[data-jh="${k}"]`).join(",")}{outline:2px solid #e11d48 !important}
+${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
+[data-jh="check"]{outline:4px double #b45309 !important}
+[data-jh="check"]::after{background:#b45309}
+[data-jh="voluntary"],[data-jh="consent"]{outline:2px dashed #94a3b8 !important}
+[data-jh="voluntary"]::after,[data-jh="consent"]::after{background:#64748b}`;
+  function ensureStyle() {
+    if (document.__jhStyled) return;
+    document.__jhStyled = true;
+    try {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(MARK_CSS);
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    } catch (e) {
+      const st = document.createElement("style");
+      st.textContent = MARK_CSS;
+      (document.head || document.documentElement).appendChild(st);
+    }
+  }
+  /** Mark a question's box. The box keeps its place in the page: the word floats at its corner. */
+  function mark(box, kind, label) {
+    if (!box || box.nodeType !== 1) return;
+    ensureStyle();
+    box.setAttribute("data-jh", kind);
+    box.setAttribute("data-jh-label", label || "");
+    if (getComputedStyle(box).position === "static") box.style.setProperty("position", "relative");
+  }
+  /** Take our mark off a box (the person has changed it: from then on it is theirs, with no outline and no word of ours). */
+  function unmark(box) {
+    if (!box || box.nodeType !== 1) return;
+    box.removeAttribute("data-jh");
+    box.removeAttribute("data-jh-label");
+  }
+  const colourOf = (kind) => (RED.includes(kind) ? "r" : kind === "check" ? "y" : "g");
+
+  /** Is a CAPTCHA that a person can see on this page: "recaptcha", "hcaptcha", "turnstile" or null. Only looks. The
+   *  small badge of an invisible reCAPTCHA, an invisible hCaptcha or Turnstile and a challenge that has not been
+   *  shown yet do not count; a challenge that pops up after Submit does. */
+  const CAPTCHAS = [
+    ["recaptcha", /recaptcha\/(?:api2|enterprise)\/(?:anchor|bframe)|recaptcha\.net\/recaptcha/i],
+    ["hcaptcha", /hcaptcha\.com\/.*frame=(?:checkbox|challenge)(?!-invisible)|hcaptcha\.com\/captcha/i],
+    ["turnstile", /challenges\.cloudflare\.com/i],
+  ];
+  function onScreen(el) {
+    if (!el || !el.isConnected) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width < 30 || r.height < 30 || r.right <= 0 || r.bottom <= 0) return false;
+    if (getComputedStyle(el).visibility !== "visible") return false;
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      if (cs.display === "none" || Number(cs.opacity) === 0) return false;
+    }
+    return true;
+  }
+  function captchaFind(root = document) {
+    const frames = [...root.querySelectorAll("iframe")];
+    // Turnstile and some others draw their iframe inside a closed shadow root: an extension may look into it
+    const open = (typeof chrome !== "undefined" && chrome.dom && chrome.dom.openOrClosedShadowRoot) || null;
+    for (const h of root.querySelectorAll(".cf-turnstile, .h-captcha, .g-recaptcha, [id^='cf-chl-widget']")) {
+      const sr = h.shadowRoot || (open ? open(h) : null);
+      if (sr) frames.push(...sr.querySelectorAll("iframe"));
+    }
+    for (const f of frames) {
+      const src = f.getAttribute("src") || "";
+      const hit = CAPTCHAS.find(([, re]) => re.test(src));
+      if (hit && !f.closest(".grecaptcha-badge") && onScreen(f)) return { kind: hit[0], el: f };
+    }
+    return null;
+  }
+  const captchaVisible = (root) => { const c = captchaFind(root); return c ? c.kind : null; };
+
+  // ---- Work authorization and sponsorship: who a question asks about ----------------------------------------------------
+  // Used where the pack carries only the profile's Yes/No (Workday). The answer is empty unless the WHOLE sentence is one
+  // of a few known ones: the words are put in plain form, a few side phrases that change nothing ("now or in the future",
+  // "visa", "in the United States") are taken off, and what is left must be one of the sentences in CORES. A single word
+  // left over that no sentence explains, a note under the question that may turn Yes and No round, an option that says
+  // more than Yes or No, a time limit or "any employer", another country: the answer stays empty and the question is the
+  // user's. A wrong Yes on a legal form is worse than a blank. This is a short copy of the web app's table (src/lib/form.ts);
+  // web/scripts/fixtures/legal-questions.json is shared by both sides' tests, so the two cannot drift apart.
+  // legalWant(label, { authorized, sponsor }, { options, description }) -> { ask: "auth" | "sponsor", answer: "Yes" | "No" | null }
+  // or null when the question is neither about work authorization nor about sponsorship.
+  const LEGAL = /sponsor|\bvisas?\b|authori[sz]|(?:eligible|legally|right|permitted|allowed) to work|work (?:permit|status|eligib)|citizen|immigration|\bh-?1b\b|\bopt\b(?![ -](?:in|out)\b)|\bcpt\b|green card|permanent resident|employment eligibility|security clearance|export control|\bitar\b|u\.?s\.? person/i;
+  const ELSEWHERE = /\b(?:canada|canadian|united kingdom|u\.?k\.?|britain|europe(?:an)?|eu|germany|netherlands|dutch|ireland|france|spain|sweden|poland|portugal|switzerland|india|australia|new zealand|singapore|japan|china|hong kong|korea|israel|mexico|brazil|argentina|colombia|uae|dubai|philippines)\b/i;
+  const THAT_COUNTRY = /\b(?:the|this|your) (?:country|location|region)\b|country (?:in which|where|you|of)|location (?:in which|where|you are applying|of this|for which)|where (?:this|the) (?:role|job|position)/i;
+  const USA_WORD = /\bU\.?S\.?A?\b|\bU\.S\.|[Uu]nited [Ss]tates|[Aa]merica/;     // capitals only: "us" is also a word
+  // the only notes under a question that say nothing about its meaning
+  const HARMLESS_NOTE = /^(?:(?:please )?(?:select|choose)(?: one| an option| your answer)?|(?:this question is )?required|required by law|please answer honestly)\.?$/i;
+  const LIMITS_SIDE = /\b(?:without (?:any )?(?:restrictions?|limitations?|time limits?)(?: or (?:any )?(?:time )?(?:restrictions?|limitations?|limits?))?|with no (?:time limits?|restrictions?|limitations?)|on an? (?:permanent|indefinite|unrestricted) basis|permanently|permanent(?= (?:work )?authorization)|indefinitely|unrestricted|for any usa employer|for any employer|with any employer)\b/g;
+  const WV = "(?:authorized|eligible|permitted|allowed|able|entitled)", NEED = "(?:require|need)";
+  const SIDE = [
+    /\b(?:now or in the future|now or in future|in the future|in future|at any time in the future|at this time|at present|presently|currently|right now)\b/g,
+    /\b(?:legally|lawfully|legal|valid)\b/g,
+    /\b(?:in|within) (?:the )?usa\b|\bthe usa\b/g,
+    /\b(?:in )?the country (?:where|in which) (?:this|the) (?:role|job|position) is (?:based|located)\b/g,
+    /\bfor (?:this|the|our) (?:company|organization|role|position|job|opportunity)\b/g,
+    /\b(?:(?:visa|h1b|immigration|employment|work|employer|employer provided|company|company provided|any|any form of|any kind of|our|current or future|current|future|the need for|a need for|need for|need of|requiring|needing) )+(?=sponsorship\b)/g,
+    /\b(?:in|at|for) (?:this|the|that) (?:location|country|region)\b/g,   // only reached when legalWant took the job to be in the US
+    /\bfor an? immigration related (?:employment )?benefit\b/g,
+    /\bfor (?:an? )?(?:employment |work )?visa(?: status)?(?: to (?:remain|stay|continue|work)(?: in your current location)?)?\b/g,   // before the next: "sponsorship for employment visa status"
+  ];
+  // words that follow "sponsorship" and say nothing more; the word itself stays
+  const SPONSOR_TAIL = /\bsponsorship (?:to (?:continue )?(?:work|working|be employed|be hired)|for (?:work |employment )?authorization|for employment)\b/g;
+  // [whole sentence, what it asks]
+  const CORES = [
+    [new RegExp(`^(?:are you|am i) ${WV} to work$`), "authorized"],
+    [/^do you have (?:the )?(?:right to work|work authorization|authorization to work|permission to work)$/, "authorized"],
+    [new RegExp(`^i am ${WV} to work$`), "authorized"],
+    [/^i have (?:the )?(?:right to work|work authorization|authorization to work)$/, "authorized"],
+    [new RegExp(`^(?:will|would|do|does) you ${NEED} sponsorship$`), "need"],
+    [/^is sponsorship (?:required|needed)(?: for you)?$/, "need"],
+    [new RegExp(`^(?:will|would|do|does) you ${NEED} (?:us|our company|the company|this company|the employer) to commence an immigration case in order to employ you$`), "need"],   // "require Acme to commence ("sponsor") an immigration case ..."
+    [new RegExp(`^(?:will|would|do) you ${NEED} (?:the company|this company|our company|the employer|us) to sponsor you(?: (?:for )?(?:an? )?(?:work visa|visa|employment visa))?$`), "need"],
+    [new RegExp(`^(?:will|would|do) you ${NEED} (?:the company|this company|our company|the employer|us) to (?:commence|initiate|file|start|begin)(?: sponsor| sponsorship)? an? (?:immigration|visa) (?:case|petition|process)(?: in order)? to (?:employ|hire) you$`), "need"],
+    [new RegExp(`^i (?:will |do |would )?${NEED} sponsorship$`), "need"],
+    [new RegExp(`^(?:are you|am i) ${WV} to work without sponsorship$`), "free"],
+    [/^(?:can|could) you work without sponsorship$/, "free"],
+    [/^do you have (?:the )?(?:right to work|work authorization|authorization to work) without sponsorship$/, "free"],
+    [new RegExp(`^i am ${WV} to work without sponsorship$`), "free"],
+    [new RegExp(`^i (?:do|will) not ${NEED} sponsorship$`), "free"],
+    [new RegExp(`^you (?:do|will) not ${NEED} sponsorship$`), "free"],
+    [/^sponsorship is not (?:required|needed)(?: for me)?$/, "free"],
+  ];
+  const BOTH_CORE =new RegExp(`^i am ${WV} to work and (?:do|will) not ${NEED} sponsorship$`);
+  /** The label in plain words, or null when it is more than one sentence or line. */
+  function plainWords(label) {
+    let s = String(label).replace(/[‘’]/g, "'").replace(/ /g, " ").trim();
+    if (/\n/.test(s)) return null;
+    s = s.replace(/\*+\s*$/, "").replace(/\([^)]*\)/g, " ").replace(/\bU\.?\s?S\.?(?:A\.?)?(?=[\s,?!.;:)]|$)/g, "usa").replace(/\bunited states(?: of america)?\b/gi, "usa");
+    // the dot of a company ending ("Brightwater Labs, Inc. to") does not end a sentence
+    s = s.replace(/\b(inc|ltd|corp|co|llc|plc)\.(?=[\s,?!]|$)/gi, "$1");
+    if (/[?!.]\s*\S/.test(s.replace(/[?!.\s]+$/, ""))) return null;
+    return s.replace(/\bh[- ]?1[- ]?b\b/gi, "h1b").toLowerCase().replace(/won't/g, "will not").replace(/can't/g, "cannot").replace(/n't\b/g, " not")
+      .replace(/\bi'm\b/g, "i am").replace(/\byou're\b/g, "you are").replace(/\bi'll\b/g, "i will").replace(/\bi've\b/g, "i have").replace(/authoris/g, "authoriz")
+      .replace(/[?!.,;:"“”*\-–—/]/g, " ").replace(/\s+/g, " ").trim();
+  }
+  /** What the sentence asks, or null when it is not a whole known sentence. */
+  // ---- is this name the job's company? (the same rules as the web app's sameCompany in web/src/lib/form.ts) ----
+  const COMPANY_ENDING = new Set("inc incorporated llc ltd limited corp corporation co company plc gmbh ag sa bv nv lp llp pllc srl pty".split(" "));
+  // the only words a sentence may add to the job's company name (besides a legal ending): the usual closing words of a company's name
+  const NAME_WORDS = new Set("labs lab technologies technology tech group holdings holding capital bank software systems solutions analytics partners ventures studios health financial services international global".split(" "));
+  // a company whose name is, or holds, one of these is an ordinary phrase, not a name: nothing is ever taken out of a sentence for it
+  const NOT_A_COMPANY = new Set("family families your my dependent dependents spouse children no not never without any sponsor sponsors sponsorship visa visas employer employers current former other another previous".split(" "));
+  const GENERIC_NAME = new Set("the first general new global national american united international group".split(" "));
+  const companyWords = (s) => {
+    const w = String(s == null ? "" : s).toLowerCase().replace(/['‘’]/g, "").replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter(Boolean);
+    while (w.length > 1 && COMPANY_ENDING.has(w[w.length - 1])) w.pop();
+    if (w.length > 1 && w[0] === "the") w.shift();
+    return w;
+  };
+  const nameToken = (t) => t.toLowerCase().replace(/['‘’]/g, "").replace(/[^a-z0-9]+/g, "");
+  /** How many of the first words of `tokens` are the job's company, as the sentence writes it (0: none). The same rules as companySpan
+   *  in web/src/lib/form.ts: the company without its legal ending and a leading "the"; the sentence starts with its words, or with
+   *  the first words of it (a short form of 3+ letters, not generic, leaving out at most two); after the full name only legal endings
+   *  and, up to two, NAME_WORDS may follow; anything else ends the name and stays in the sentence. */
+  function companySpan(tokens, company) {
+    const cw = companyWords(company);
+    if (!cw.length || cw.some((w) => NOT_A_COMPANY.has(w))) return 0;
+    const tk = tokens.map(nameToken);
+    let i = 0, m = 0;
+    while (i < tk.length && m < cw.length) {
+      if (tk[i] === "") { i++; continue; }
+      if (tk[i] !== cw[m]) break;
+      i++; m++;
+    }
+    if (m === 0) return 0;
+    if (m < cw.length && ((m === 1 && (cw[0].length < 3 || GENERIC_NAME.has(cw[0]))) || cw.length - m > 2)) return 0;
+    let end = i;
+    if (m === cw.length && !(cw.length === 1 && (cw[0].length < 3 || GENERIC_NAME.has(cw[0])))) {
+      let extra = 0;
+      for (let j = i; j < tk.length; j++) {
+        if (tk[j] === "") continue;
+        if (COMPANY_ENDING.has(tk[j])) { end = j + 1; continue; }
+        if (NAME_WORDS.has(tk[j]) && extra < 2) { extra++; end = j + 1; continue; }
+        break;
+      }
+    } else if (m < cw.length) {
+      for (let j = i; j < tk.length; j++) { if (tk[j] === "") continue; if (COMPANY_ENDING.has(tk[j])) { end = j + 1; continue; } break; }
+    }
+    return end;
+  }
+  /** Is `name` (words as a sentence writes them) the job's company? Not symmetric: the first is the sentence's, the second the job's. */
+  function sameCompany(name, company) {
+    const tokens = String(name == null ? "" : name).split(/\s+/).filter(Boolean);
+    return tokens.length > 0 && companySpan(tokens, company) === tokens.length;
+  }
+  function recognize(flat, company) {
+    let s = flat;
+    const lead = /^(?:(?:can|could|would|do) you (?:please )?confirm|please confirm|please (?:indicate|state|select|answer)|confirm)(?: that| whether| if)? /.exec(s);
+    if (lead) {
+      s = s.slice(lead[0].length);
+      // "Please confirm whether you are authorized to work ..." asks the same as "Are you authorized to work ...";
+      // the statement form is read as a question only after such a lead
+      s = s.replace(/^you are /, "are you ").replace(/^you ((?:require|need) )/, "do you $1");
+    }
+    s = s.replace(/\bdo you now or will you(?: in the future)? /, "do you ");
+    let limits = false;
+    s = s.replace(LIMITS_SIDE, () => { limits = true; return " "; });
+    for (const re of SIDE) s = s.replace(re, " ");
+    s = s.replace(/\s+/g, " ").trim();
+    // the job's own company, as the sentence may write it (sameCompany); no other name counts
+    if (company && String(company).trim()) {
+      // "for <company>": only the words that are the company's name go (companySpan); every other word stays and is judged with the sentence
+      s = s.replace(/\bfor ((?:[a-z0-9&']+ ?){1,6})/g, (whole, run) => {
+        const words = run.trim().split(" ");
+        const n = companySpan(words, company);
+        return n > 0 ? " " + words.slice(n).join(" ") + " " : whole;
+      });
+      // it stands for "the company" where the sentence names who is to sponsor
+      s = s.replace(/\b(require|need) ((?:[a-z0-9&']+ ){1,6}?)to\b/, (whole, v, name) => (sameCompany(name.trim(), company) ? `${v} the company to` : whole));
+    }
+    s = s.replace(/\s+/g, " ").replace(SPONSOR_TAIL, "sponsorship");
+    s = s.replace(/\s+/g, " ").trim();
+    if (BOTH_CORE.test(s)) return { what: "free", both: true, limits };
+    for (const [re, what] of CORES) if (re.test(s)) return { what, both: false, limits };
+    return null;
+  }
+  // an option list that is only Yes and No (a placeholder aside); any other option may mean something more
+  // (only whole placeholder lines count as placeholders; one Yes and one No at most)
+  // (and the fixed ways a list says "no answer", which may stand beside Yes and No)
+  const PLACEHOLDER = /^(?:|select|please select|select one|select an option|choose one|prefer not to say|i prefer not to say|prefer not to answer|decline to answer|i decline to answer|i don'?t know|i do not know|not sure)(?:\s*(?:\.\.\.|…))?$|^[-–—]+$/i;
+  const plainOptions = (options) => {
+    if (!Array.isArray(options)) return true;
+    let yes = 0, no = 0;
+    for (const o of options) {
+      const s = String(o).trim();
+      if (/^yes$/i.test(s)) yes++; else if (/^no$/i.test(s)) no++; else if (!PLACEHOLDER.test(s)) return false;
+    }
+    return yes <= 1 && no <= 1;
+  };
+  // The only brackets that say nothing: an example list of visa names ("e.g. H-1B, TN"), the same with "etc.", and the quoted
+  // word ("sponsor"). A lone visa name in brackets ("(H-1B)", "(OPT)") says who the question is about, so it is not one.
+  const VISA_ONLY = new Set(["h1b", "h1b1", "tn", "o1", "l1", "e3", "visa", "visas", "status", "work", "employment", "and", "or", "etc"]);
+  const visaList = (s) => { const w = s.toLowerCase().replace(/\bh[- ]?1[- ]?b(?:[- ]?1)?\b/g, "h1b").replace(/\bo[- ]?1\b/g, "o1").replace(/\bl[- ]?1\b/g, "l1").replace(/\be[- ]?3\b/g, "e3").split(/[^a-z0-9]+/).filter(Boolean); return w.length > 0 && w.every((x) => VISA_ONLY.has(x)); };
+  const asideOk = (inner) => {
+    if (/^["“”]sponsor["“”]$/i.test(inner)) return true;
+    const eg = /^(?:e\.?g\.?|i\.?e\.?|such as|for example|including)[\s,:]+(.+)$/i.exec(inner);
+    if (eg) return visaList(eg[1]);
+    return /\betc\.?$/i.test(inner) && visaList(inner);
+  };
+  // the section's title (Workday: the step's heading) must be a plain one; "Canada applicants", "About your spouse" are not
+  // The same whole-title list as the web app's PLAIN_SECTION (web/src/lib/form.ts), matched on the title with every
+  // non-letter turned into a space; a title with anything more in it ("Your Background in Canada") is not on it.
+  const SECTION_OK = new RegExp("^(?:" + [
+    "(?:us |u s )?work (?:authorization|eligibility|status)(?: questions)?", "work authorization (?:and )?(?:visa )?sponsorship", "(?:visa )?sponsorship", "employment eligibility", "right to work",
+    "(?:(?:general|additional|us|u s|supplemental) )?application(?: questions| form| information)?", "(?:us |u s )?application questions",
+    "additional (?:information|questions|details)", "general(?: questions| information)?", "questions", "quick questions", "screening(?: questions)?", "custom questions", "eligibility",
+    "other(?: questions| information)?", "basic (?:information|questions)", "legal(?: questions)?", "your application", "information", "your background", "about you", "background",
+    "personal information", "candidate questions", "supplemental questions", "primary questionnaire",
+  ].join("|") + ")$");
+  function legalWant(label, P, extra = {}) {
+    const raw = String(label == null ? "" : label).replace(/\s+/g, " ");
+    if (!LEGAL.test(raw)) return null;
+    const ask = /sponsor/i.test(raw) ? "sponsor" : "auth";
+    const blank = { ask, answer: null };
+    // one title, or several (the step's and the one above the question): every one must be plain
+    for (const t of [].concat(extra.section == null ? [] : extra.section)) {
+      // (Workday draws the step counter after the title: "Application Questions 1 of 2"; it is taken off first)
+      const section = String(t == null ? "" : t).replace(/\(?\s*\d+\s*(?:of|\/)\s*\d+\s*\)?\s*$/i, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
+      if (section && !SECTION_OK.test(section)) return blank;
+    }
+    const flat = plainWords(raw);
+    // a note under the question may turn Yes and No round: any note leaves the answer empty, except a few harmless ones
+    const note = String(extra.description || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    if (flat === null || (note && !HARMLESS_NOTE.test(note)) || !plainOptions(extra.options)) return blank;
+    // a note in brackets may say more than it seems ("not H-1B", "unless you hold a green card", "if you are on OPT"): only
+    // only example lists of visa names ("e.g. H-1B, TN", "H-1B, etc.") are taken as saying nothing
+    for (const note of raw.match(/\([^)]*\)/g) || []) if (!asideOk(note.slice(1, -1).trim())) return blank;
+    // the profile speaks about the United States only; the country of the job is not known here
+    // (a job abroad: the profile does not speak for it; "this location" / "the country where this role is based" is the
+    // United States only when the pack says the job is there)
+    const country = String(extra.country == null ? "" : extra.country).trim().toUpperCase();
+    if (country && country !== "US") return blank;
+    if ((ELSEWHERE.test(raw) && !USA_WORD.test(raw)) || (THAT_COUNTRY.test(raw) && country !== "US") || /citizen/i.test(raw)) return blank;
+    const seen = recognize(flat, extra.company);
+    if (!seen || seen.limits) return blank;
+    // The profile says whether sponsorship is needed "now or in the future". A question about the future alone is not
+    // settled by it; a question about now alone is settled only by "never needed" (the profile's No).
+    const future = /\bfuture\b/.test(flat), nowWord = /\b(?:now|currently|current|at this time|at present|presently|right now|today)\b/.test(flat);
+    // (about the future only: sponsorship is settled by the profile, authorization is not)
+    if (future && !nowWord && (seen.what === "authorized" || seen.both)) return blank;
+    const nowOnly = nowWord && !future;
+    const yn = (v) => (v === "Yes" || v === "No" ? v : null);
+    const p = P || {};
+    if (seen.what === "authorized") return { ask: "auth", answer: yn(p.authorized) };
+    if (seen.what === "need") return { ask: "sponsor", answer: nowOnly ? (p.sponsor === "No" ? "No" : null) : yn(p.sponsor) };
+    // "does not need sponsorship" is the opposite of the profile's "needs sponsorship"; "authorized and no sponsorship" also needs the authorization
+    if (seen.both && p.authorized !== "Yes") return { ask: "sponsor", answer: null };
+    return { ask: "sponsor", answer: p.sponsor === "No" ? "Yes" : p.sponsor === "Yes" && !nowOnly ? "No" : null };
+  }
+  // An agreement, an acknowledgement or a signature is never ticked or typed for the user, whatever the pack says.
+  // A question that is plainly about agreeing, permitting, signing or dating is the user's; the words are matched in whole
+  // ("Do you agree to work on-site?", "agree to travel 20%" and "digital signal processing" are ordinary questions).
+  const AGREEMENT = new RegExp([
+    String.raw`\bi (?:agree|accept|acknowledge|certify|consent|attest|declare|confirm|waive|have read|have reviewed|understand and agree)\b`,
+    String.raw`^do you (?:agree|accept|consent|acknowledge)\??$`,
+    String.raw`\b(?:agree|accept|consent) to (?:the |our |these |this |all |any )?(?:use\b|terms|policy|policies|privacy|conditions|processing|receiv|be contacted|being contacted|arbitration|nda\b|code|data|stor|shar|background|text|sms|email|communicat)`,
+    String.raw`terms (?:and|&) conditions|terms of (?:use|service)|privacy (?:policy|notice|statement)|code of conduct|personal data|data (?:retention|processing|protection)`,
+    String.raw`\bnda\b|non-disclosure|\barbitration\b|\bwaiv|\bopt[- ]?(?:in|out)\b|\bsubscribe\b|job alerts|newsletter|(?:receive|get) (?:marketing|emails|texts|updates|alerts|newsletters)|marketing emails`,
+    String.raw`\backnowledg|\bsignature\b|\bsign (?:here|below)\b|\be-?sign\b|\bdigital(?:ly)? sign(?:ed|ature|ing)?\b|\belectronic(?:ally)? sign|serves as your signature`,
+    String.raw`\b(?:permit|allow|authori[sz]e) us\b|give (?:us )?permission|\bpermission to (?:share|store|contact|process|text|email|use)|^(?:may|can|could) we\b`,
+    String.raw`\benter your (?:(?:full|legal) )*name below\b|\bname \(?please print\)?|\b(?:attested|submitted|completed) by\b|\bname of (?:the )?person completing\b|^(?:mm ?/ ?dd ?/ ?yyyy|dd ?/ ?mm ?/ ?yyyy)$|^(?:day|month|year)(?: ?/ ?(?:day|month|year))*$`,
+    String.raw`\binitials\b|\bprint(?:ed)? (?:your )?name\b|\btype (?:your )?(?:(?:full|legal) )*name\b|\benter your (?:(?:full|legal) )*name to (?:confirm|sign|certify|acknowledge)\b|\bsignatory\b|\binitial here\b|\bplease initial\b|^initial$|^enter (?:the |today'?s )?date\b|\bname and date\b|\b(?:applicant|candidate) certification\b`,
+    String.raw`\b(?:today'?s|todays|current) date\b|^date(?: today| submitted| signed| completed| of (?:application|signing|signature))?\s*:?\s*(?:\(.*\))?\s*:?$|^today$|\bdate of application\b|\bdate signed\b|\bdate today\b|\b(?:submission|application|signature) date\b|\bdate submitted\b|\bdate of signing\b`,
+    String.raw`(?:information|answers?|statements?) (?:i |you )?(?:have )?provided (?:is|are) (?:true|accurate|truthful)|\binformation is (?:true|accurate|truthful)`,
+  ].join("|"), "i");
+  // an option that agrees, accepts, consents or certifies is an agreement too ("authorize", not "authorized to work")
+  const AGREEING_OPTION = /\b(?:agree|agreed|accept|consent|acknowledg\w*|certify|waive|i have read|have read|authori[sz]e|permit)\b/i;
+  const isAgreement = (label, options) => {
+    const s = String(label == null ? "" : label).replace(/[‘’‛`´]/g, "'").replace(/[*✱]/g, "").replace(/\s+/g, " ").trim();
+    return AGREEMENT.test(s) || (Array.isArray(options) && options.some((o) => AGREEING_OPTION.test(String(o))));
+  };
+
+  // A signature or a date the person fills in themselves (not a clause to accept): the panel says "sign and date this yourself"
+  // for these and keeps the wording about reading the terms for the real agreements.
+  const SIGNING = /\b(?:signature|sign(?:ed)?|initials?|date|mm\/dd\/yyyy|name)\b/i;
+  const CLAUSE = /\bi (?:hereby |also |further )?(?:agree|accept|certify|consent|confirm|acknowledge|authori[sz]e|understand|declare|attest)\b|\bterms\b|\bpolic(?:y|ies)\b|\bprivacy\b|\bconsent\b|\bhereby\b/i;
+  const isSignature = (label) => {
+    const s = String(label == null ? "" : label).replace(/[‘’‛`´]/g, "'").replace(/[*✱]/g, "").replace(/\s+/g, " ").trim();
+    if (CLAUSE.test(s)) return false;
+    // ("Legal name (type to sign)": the words say what the box is for, whatever the agreement list makes of it)
+    return (AGREEMENT.test(s) && SIGNING.test(s)) || /\b(?:to sign|sign here|signature|e-?signature)\b/i.test(s);
+  };
+
+  Object.assign(J, { shown, shownMine, mark, unmark, colourOf, captchaFind, captchaVisible, legalWant, plainOptions, isAgreement, isSignature, sameCompany, setLive: (o) => { live = o; }, ownWrite: () => writing > 0, typing: typingNow, keepFocus, match, bestKind, norm, sameValue, phoneDigits, isPhone, sleep, waitFor, visible, best, setNative, setText, setSelect, choose, chooseMany, pickCombo, pickLocation, attachFile, fillBox, press });
 })();
 // for the unit tests in node; a page has no `module`
 if (typeof module !== "undefined" && module.exports) module.exports = globalThis.__jh;

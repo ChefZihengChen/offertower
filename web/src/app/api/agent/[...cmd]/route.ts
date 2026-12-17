@@ -3,11 +3,14 @@ import { agentToken, appliedList, doctor, factsAdd, factsGet, interviewNext, pro
 import { getUser } from "@/lib/auth";
 import { jobsAdd } from "@/lib/jobs-add";
 import { jobsImport } from "@/lib/jobs-import";
+import { localOrigin } from "@/lib/local-origin";
+import { jobsPick, jobsUnwant, jobsWant } from "@/lib/pick";
 import { saveProfile } from "@/lib/profile-save";
 
 // The commands of `node oj.mjs` (lib/agent.ts says who may call and how results are checked).
-//   GET  doctor | profile | facts | interview | tasks | task/<id> | task/card/<job number> | applied/list
+//   GET  doctor | profile | facts | interview | tasks | task/<id> | task/card/<job number> | applied/list | jobs/pick/<n>
 //   POST profile | facts | task/<id> | task/card/<job number> | jobs/import | jobs/add | track/submit (a JSON list, or { items })
+//        | want ({ ids, force? }) | unwant ({ ids })   (there is no command that submits an application)
 export const maxDuration = 600;
 
 const noTask = (card: number | null): Out => ({ status: 404, body: { ok: false, code: "no_task", message: `Job ${card} has no open task: it is not in the user's to-apply list, or its resume is already done (the user presses Regenerate on the page to ask again). Run \`node oj.mjs tasks\`.` } });
@@ -38,6 +41,9 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
       case "GET tasks": out = await tasksList(u.id); break;
       case "GET applied +": if (cmd.length === 2 && cmd[1] === "list") out = await appliedList(u.id); break;
       case "GET task": if (id || cardNo) out = taskNo ? await taskGet(u.id, taskNo) : noTask(cardNo); break;
+      case "GET jobs +": if (cmd.length === 3 && cmd[1] === "pick" && /^\d{1,2}$/.test(cmd[2])) out = await jobsPick(u.id, Number(cmd[2])); break;
+      case "POST want": out = await jobsWant(u.id, body!); break;
+      case "POST unwant": out = await jobsUnwant(u.id, body!); break;
       case "POST facts": out = await factsAdd(u.id, body!); break;
       case "POST task": if (id || cardNo) out = taskNo ? await taskSubmit(u.id, taskNo, body!) : noTask(cardNo); break;
       case "POST jobs +": {
@@ -49,6 +55,16 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
       }
       case "POST track +": if (cmd.length === 2 && cmd[1] === "submit") out = await trackSubmit(u.id, body!); break;
       case "POST profile": {
+        // how far the AI may go (apply_auth, and the older apply_style) is the user's alone: refuse the whole request, write nothing
+        if ("apply_auth" in body! || "apply_style" in body!)
+          return NextResponse.json({ ok: false, code: "user_only", see: "/profile#apply-auth", url: `${localOrigin(req)}/profile#apply-auth`, nothing_saved: true,
+            message: "Only the user can change how far apps and AIs may go when applying. Nothing was saved (the rest of this request too). Ask the user to open the profile page (the link in `open`) and choose it there, then send the other fields again without apply_auth or apply_style.",
+            zh: "这一项只能用户自己在网页「我的档案」里改。这次提交的内容一项也没有保存；请用户打开 open 里的链接自己选，你再把其他字段去掉这一项后重新提交。" }, { status: 422 });
+        // the answers to the form's self-identification questions are the user's alone too: refuse with the reason, write nothing
+        if ("voluntary_answers" in body!)
+          return NextResponse.json({ ok: false, code: "user_only", see: "/profile#form-answers", url: `${localOrigin(req)}/profile#form-answers`, nothing_saved: true,
+            message: "Only the user can set the answers to the application forms' self-identification questions, and you cannot read them. Nothing was saved (the rest of this request too). Ask the user to open the profile page (the link in `open`) and answer there, then send the other fields again without this one.",
+            zh: "这些题（性别、种族、退伍、残障等）的答案只能用户自己在网页「我的档案」里设。这次提交的内容一项也没有保存；请用户打开 open 里的链接自己填，你再把其他字段去掉这一项后重新提交。" }, { status: 422 });
         const r = await saveProfile(u.id, body!, { fromAgent: true });
         const b = (await r.json()) as Record<string, unknown>;
         return NextResponse.json(r.ok ? { ...b, ok: true } : { ok: false, code: b.error, message: "Nothing was saved." }, { status: r.ok ? 200 : 422 });

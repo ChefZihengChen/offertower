@@ -1,0 +1,1055 @@
+// The pages of "what you let us do" and of a batch: the rules of a batch alone, the pages as the
+// server writes them, and, when Playwright is installed, the pages in a browser with a pretend extension (the messages
+// of extension/site.js, answered by this test). No hiring site is opened: the cards are written into this test's own
+// database, and the browser may reach only this server. Everyone and everything here is invented.
+// OJ_UI_SHOTS=<folder> also saves pictures of the pages there.
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import vm from "node:vm";
+import zlib from "node:zlib";
+import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
+import * as B from "../src/app/apply/batch-core.ts";
+
+let chromium = null;
+try { ({ chromium } = createRequire(import.meta.url)("playwright")); } catch { /* not installed */ }
+
+const zh = (z) => z;
+const en = (_z, e) => e;
+const item = (o = {}) => ({ card_id: 1, state: "filled", filled: 12, left: 0, check: 2, captcha: false, marked: false, ...o });
+
+// ------------------------------------------------------------------------------------------------ the rules alone
+
+test("which extension versions can open a batch", () => {
+  for (const v of ["0.4.0", "0.4", "0.4.1", "0.10.0", "1.0.0"]) assert.ok(B.canBatch(v), v);
+  for (const v of ["0.3.9", "0.3", "", null, undefined, "x"]) assert.ok(!B.canBatch(v), String(v));
+});
+
+test("what Start applying does, by what the user allows and what the extension can do", () => {
+  const ready = [1, 2, 3, 4, 5, 6, 7].map((id) => ({ id, by: "extension" })).concat({ id: 8, by: "account" }, { id: 9, by: "other" });
+  const plan = (o) => B.planOf({ auth: "fill", version: "0.4.0", noHeader: false, ready, ...o });
+  assert.deepEqual(plan(), { mode: "batch", ids: [1, 2, 3, 4, 5], total: 7, self: 2 }, "five at most, in the list's order");
+  assert.deepEqual(plan({ ready: ready.slice(5) }), { mode: "batch", ids: [6, 7], total: 2, self: 2 });
+  for (const version of ["0.4.0", "0.3.0", null]) assert.deepEqual(plan({ auth: "materials", version }), { mode: "one", old: false }, "materials only: never a batch");
+  assert.deepEqual(plan({ version: null }), { mode: "one", old: false });
+  assert.deepEqual(plan({ version: "0.3.0" }), { mode: "one", old: true });
+  assert.deepEqual(plan({ ready: ready.slice(7) }), { mode: "one", old: false }, "nothing it can fill");
+  assert.deepEqual(plan({ noHeader: true }), { mode: "header" });
+  assert.deepEqual(plan({ ready: [] }), { mode: "none" });
+});
+
+// "Mark applied" and its undo reach the extension's batch: batch-mark {card_id, applied}, sent only after the save succeeded.
+// A source check (the page itself runs in a browser test below, which needs Playwright).
+test("marking applied and undoing it tell the extension, only after the save", () => {
+  const read = (f) => fs.readFileSync(path.join(import.meta.dirname, "..", "src", "app", "apply", f), "utf8");
+  const store = read("batch-store.ts");
+  assert.match(store, /"batch-mark"/);
+  assert.match(store, /tell\("batch-mark", \{ card_id: cardId, applied \}\)/);
+  const row = read("StartArea.tsx");
+  assert.match(row, /if \(!r\.ok\) setNote\([^\n]*\n\s*else tellMark\(i\.card_id, a === "mark"\)/, "the batch row: only after r.ok");
+  const one = read("[id]/ApplyActions.tsx");
+  assert.match(one, /if \(!r\.ok\) setNote\([^\n]*\n\s*else if \(action === "applied" \|\| action === "unapplied"\) tellMark\(id, action === "applied"\)/, "a job's own page: only after r.ok");
+});
+
+test("only the extension's own messages are read, and only rows that make sense", () => {
+  const ok = { source: "jh-ext", type: "batch-state", for: "push", ok: true, active: true, items: [item()], rejected: [] };
+  assert.deepEqual(B.readState(ok).batch, { active: true, items: [item()] });
+  for (const bad of [null, "x", 3, {}, { ...ok, source: "jh-page" }, { ...ok, type: "handoff-ok" }]) assert.equal(B.readState(bad), null);
+  const one = (o) => B.readState({ ...ok, items: [{ ...item({ state: "submitted" }), ...o }] }).batch.items[0].marked;
+  assert.deepEqual([one({ marked: true }), one({ marked: false }), one({ marked: undefined }), one({ marked: "yes" })], [true, false, false, false], "an extension that does not say: not marked");
+  const odd = B.readState({ ...ok, items: [item({ state: "sent_for_you" }), item({ card_id: "1" }), null, item({ card_id: 2, filled: -3, left: "9", captcha: "yes" })] });
+  assert.deepEqual(odd.batch.items, [item({ card_id: 2, filled: 0, left: 0, captcha: false })]);
+  assert.equal(B.readState({ ...ok, items: [] }).batch.active, false, "a batch with no rows is no batch");
+  assert.deepEqual(B.readState({ ...ok, rejected: [{ card_id: 4, reason: "bad_url" }] }).rejected, [{ card_id: 4, reason: "bad_url" }]);
+});
+
+test("each state has its words and its buttons, and Filled is said only for a form that was filled", () => {
+  const rows = [
+    [item({ state: "waiting" }), "等着打开", "Waiting to open", []],
+    [item({ state: "filling" }), "正在填…", "Filling in…", ["focus", "mark"]],
+    [item({ state: "on_focus" }), "切过去就会填", "Fills when you switch to it", ["focus", "mark"]],
+    [item({ left: 2 }), "填好了，2 项要你处理", "Filled, 2 need you", ["focus", "mark"]],
+    [item(), "填好了，等你核对和提交", "Filled, ready for you to check and submit", ["focus", "mark"]],
+    [item({ captcha: true }), "填好了，验证码要你本人完成", "Filled, the CAPTCHA is yours to do", ["focus", "mark"]],
+    [item({ captcha: true, left: 1 }), "填好了，1 项要你处理，还有验证码要你本人完成", "Filled, 1 need you, and the CAPTCHA is yours to do", ["focus", "mark"]],
+    [item({ filled: 0 }), "没填上，请切过去看看", "Nothing was filled in, please take a look", ["look", "mark"]],
+    [item({ state: "no_form" }), "没找到申请表，岗位可能关了", "No form found, the job may have closed", ["look", "self", "mark"]],
+    [item({ state: "timeout" }), "没填完，请切过去看看", "Not finished, please take a look", ["look", "self", "mark"]],
+    [item({ state: "closed" }), "标签页关了，还没提交", "Tab closed, not submitted", ["reopen", "mark"]],
+    [item({ state: "submitted" }), "✓ 已提交", "✓ Submitted", []],
+  ];
+  for (const [i, z, e, acts] of rows) {
+    assert.equal(B.rowText(zh, i), z);
+    assert.equal(B.rowText(en, i), e);
+    assert.deepEqual(B.rowActions(i), acts, z);
+    if (i.state !== "filled" || !i.filled) assert.doesNotMatch(z, /填好了/);
+  }
+  // the extension reports a form the user marked as submitted too, with marked: it stays "marked", and can be taken back
+  for (const applied of [true, false]) {
+    const own = item({ state: "submitted", marked: true });
+    assert.equal(B.rowText(zh, own, applied), "已标为已投");
+    assert.deepEqual(B.rowActions(own, applied), ["undo"]);
+    assert.ok(B.isSent(own, applied), "counted as sent");
+    assert.equal(B.rowText(zh, item({ state: "submitted" }), applied), "✓ 已提交", "confirmed by the extension");
+    assert.deepEqual(B.rowActions(item({ state: "submitted" }), applied), []);
+  }
+  assert.equal(B.rowText(zh, item(), true), "已标为已投");
+  assert.deepEqual(B.rowActions(item(), true), ["undo"]);
+});
+
+test("where Continue goes, and when the batch is done", () => {
+  const items = [item({ card_id: 1, state: "submitted" }), item({ card_id: 2 }), item({ card_id: 3, state: "waiting" }), item({ card_id: 4 })];
+  assert.equal(B.nextOf(items, () => false).card_id, 2);
+  assert.equal(B.nextOf(items, (id) => id === 2).card_id, 4, "one marked as applied is passed over");
+  assert.equal(B.nextOf(items, (id) => id === 2 || id === 4).card_id, 3, "one not opened yet only when no open one is left");
+  // only a form that can still be filled: never back to a page without a form, one that got stuck, or a closed tab
+  for (const state of ["waiting", "filling", "on_focus", "filled"]) assert.equal(B.nextOf([item({ card_id: 8, state: "no_form" }), item({ card_id: 9, state })], () => false).card_id, 9, state);
+  for (const state of ["no_form", "timeout", "closed", "submitted"]) assert.equal(B.nextOf([item({ state })], () => false), null, state);
+  // then one sentence says what is left
+  const sentOne = item({ card_id: 5, state: "submitted" }), none = () => false;
+  assert.match(B.stuckText(zh, [sentOne, item({ state: "no_form" })], none), /^剩下 1 份没找到申请表/);
+  assert.match(B.stuckText(en, [sentOne, item({ state: "no_form" })], none), /^1 left without a form/);
+  assert.match(B.stuckText(zh, [item({ state: "timeout" })], none), /^剩下 1 份插件没填完/);
+  assert.match(B.stuckText(zh, [item({ state: "closed" }), item({ card_id: 2, state: "closed" })], none), /^剩下 2 份的标签页关了.*重新打开/);
+  assert.match(B.stuckText(zh, [item({ state: "closed" }), item({ card_id: 2, state: "no_form" })], none), /^剩下 2 份/);
+  assert.match(B.stuckText(zh, [item({ state: "no_form" }), item({ card_id: 2, state: "no_form" })], (id) => id === 2), /^剩下 1 份/);
+  assert.equal(B.allSent(items, () => false), false);
+  assert.equal(B.allSent(items, (id) => id > 1), true);
+  assert.equal(B.allSent([], () => true), false);
+});
+
+test("the profile page has one name in English, the one in the navigation", () => {
+  const src = path.join(import.meta.dirname, "..", "src");
+  for (const dir of ["app", "components"]) for (const f of fs.readdirSync(path.join(src, dir), { recursive: true }).filter((x) => x.endsWith(".tsx")))
+    assert.doesNotMatch(fs.readFileSync(path.join(src, dir, f), "utf8"), /My profile|Open my profile/, `${dir}/${f}`);
+});
+
+test("the pages never name a kind of user and offer no level that submits", () => {
+  const src = path.join(import.meta.dirname, "../src");
+  const files = fs.readdirSync(src, { recursive: true }).filter((f) => /\.(tsx?|css)$/.test(f)).map((f) => [f, fs.readFileSync(path.join(src, f), "utf8")]);
+  for (const [f, s] of files) if (f.endsWith(".tsx")) {
+    const said = s.match(/甩手党|海投效率党|谨慎用户|hands-off user|即将推出|coming soon|代你提交|代我提交|填表并提交|fill and submit/i);
+    assert.equal(said?.[0], undefined, f);
+  }
+});
+
+// ------------------------------------------------------------------------------------------------ the pages
+
+const WEB = path.join(import.meta.dirname, "..");
+const SHOTS = process.env.OJ_UI_SHOTS || "";
+const freePort = () => new Promise((ok) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); });
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+const question = (id, label, type, required, options = [], section = "") => ({ id, label, type, required, options, section, description: "", kind: "user", value: "", source: "" });
+const QUESTIONS = [
+  question("first_name", "First Name", "text", true), question("email", "Email", "text", true), question("resume", "Resume/CV", "file", true),
+  question("q1", "Are you legally authorized to work in the United States?", "select", true, ["Yes", "No"]),
+  question("q2", "Will you now or in the future require visa sponsorship?", "select", true, ["Yes", "No"]),
+  question("q3", "Have you ever worked for this company before?", "select", true, ["Yes", "No"]),
+  question("team", "Which team interests you most?", "select", true, ["Retail Analytics", "Supply Chain"]),   // chosen by the AI (form_drafts below)
+  question("why", "Why are you interested in this role?", "textarea", true),   // written by the AI (form_drafts below)
+  question("gender", "Gender", "select", false, ["Male", "Female", "Decline To Self Identify"], "EEO"),
+  question("disability", "Disability Status", "select", false, ["Yes", "No"], "EEO"),
+  question("veteran", "Veteran Status", "select", true, ["I am a veteran", "I am not a veteran"], "EEO"),
+];
+const JOBS = [
+  ["greenhouse:lumenfield:101", "Lumenfield Analytics", "Data Analyst, New Grad"], ["greenhouse:quillstone:102", "Quillstone Software", "Product Analyst"],
+  ["lever:harborpoint:103", "Harborpoint Health", "Operations Analyst"], ["ashby:redmaple:104", "Red Maple Retail Group", "Merchandising Analyst"],
+  ["greenhouse:brightwater:105", "Brightwater Labs", "Junior Data Analyst"], ["greenhouse:lantern:106", "Lantern Cooperative", "Business Analyst"],
+  ["workday:beacon/wd5/ext:J-7", "Beacon Foods", "Supply Analyst"],
+];
+
+/** Runs in the page before its own code: the extension as extension/site.js speaks, with the state kept for the tab. */
+function pretendExtension(version) {
+  const load = () => JSON.parse(sessionStorage.getItem("ext") || '{"active":false,"items":[]}');
+  const save = (s) => sessionStorage.setItem("ext", JSON.stringify(s));
+  window.__sent = [];
+  const say = (s, why, more = {}) => window.postMessage({ source: "jh-ext", type: "batch-state", for: why, ok: true, active: s.active, items: s.items, rejected: [], ...more }, location.origin);
+  window.__push = (patch) => { const s = load(); for (const i of s.items) Object.assign(i, patch[i.card_id]); save(s); say(s, "push"); };
+  const mark = () => { if (document.documentElement) document.documentElement.dataset.jhExt = version; else setTimeout(mark, 0); };
+  mark();
+  window.addEventListener("message", (e) => {
+    const m = e.data;
+    if (e.source !== window || m?.source !== "jh-page") return;
+    window.__sent.push(JSON.parse(JSON.stringify(m)));
+    // __refuse: the packs were asked for before the user took the permission back
+    if (window.__refuse && m.type === "handoff") return window.postMessage({ source: "jh-ext", type: "handoff-ok", ok: false, reason: "revoked" }, location.origin);
+    if (window.__refuse && m.type === "batch-start") return say({ active: false, items: [] }, "start", { ok: false, rejected: m.payload.packs.map((p) => ({ card_id: p.card_id, reason: "revoked" })) });
+    if (m.type === "handoff") return window.postMessage({ source: "jh-ext", type: "handoff-ok", ok: true, key: m.payload.key }, location.origin);
+    let s = load();
+    if (m.type === "batch-start") s = { active: true, items: m.payload.packs.map((p, n) => ({ card_id: p.card_id, state: n ? "on_focus" : "filling", filled: 0, left: 0, check: 0, captcha: false, marked: false })) };
+    // as the real one does: a form the user marked is reported as submitted, with marked; taken back, it is as before
+    if (m.type === "batch-mark") {
+      const it = s.items.find((i) => i.card_id === m.payload.card_id);
+      if (it && m.payload.applied && it.state !== "submitted") Object.assign(it, { prev: it.state, state: "submitted", marked: true });
+      else if (it && !m.payload.applied && it.state === "submitted") Object.assign(it, { state: it.prev || "filled", marked: false });
+    }
+    if (m.type === "batch-end" || m.type === "revoke") s = { active: false, items: [] };
+    save(s);
+    say(s, m.type === "revoke" ? "revoke" : m.type.slice(6));
+  });
+}
+
+/** What the app's page said, told to the real extension/background.js in the same order; then the form's page asks for its
+ *  pack. True when it would still get one. card: which job of a batch. */
+async function formStillGetsPack(said, card) {
+  const store = {}, ev = { addListener() {} };
+  let hear;
+  const session = { get: async (k) => (k === null ? { ...store } : Array.isArray(k) ? Object.fromEntries(k.filter((x) => x in store).map((x) => [x, store[x]])) : { [k]: store[k] }), set: async (o) => { Object.assign(store, structuredClone(o)); }, remove: async (ks) => { for (const k of [].concat(ks)) delete store[k]; } };
+  const chrome = { storage: { session: { ...session, setAccessLevel: async () => {} }, local: session, sync: session }, windows: { update: async () => ({}) },
+    tabs: { onRemoved: ev, onActivated: ev, onUpdated: ev, sendMessage: async () => {}, get: async (id) => ({ id, windowId: 1 }), create: async () => ({ id: 9, windowId: 1 }), update: async () => ({}) },
+    runtime: { onMessage: { addListener: (f) => { hear = f; } }, onInstalled: ev, onStartup: ev, getManifest: () => ({ version: "0.4.0" }) } };
+  vm.runInNewContext(fs.readFileSync(path.join(WEB, "..", "extension", "background.js"), "utf8"), { chrome, fetch: async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }), URL, Date, console, setTimeout, clearTimeout });
+  const tell = (m, url) => new Promise((ok) => hear(m, { url, tab: { id: 5, windowId: 1 } }, ok));
+  let pack = null;
+  for (const m of said) {
+    if (m.type === "handoff") { pack = m.payload; await tell({ type: "handoff", payload: pack }, "http://127.0.0.1:3450/apply/1"); }
+    if (m.type === "batch-start") { pack = m.payload.packs.find((p) => p.card_id === card); await tell({ type: "batch-start", packs: m.payload.packs }, "http://127.0.0.1:3450/apply"); }
+    if (m.type === "revoke") await tell({ type: "revoke" }, "http://127.0.0.1:3450/apply/1");
+  }
+  assert.ok(pack, "the page handed a pack over at first");
+  // the form gets its pack, or nothing: after a revoke the extension answers { blocked: "revoked" } (and "unconfirmed" when the app cannot be asked), never a pack
+  const gotBack = await tell({ type: "get", key: pack.key }, pack.apply_url);
+  return !!gotBack && !gotBack.blocked;
+}
+
+test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t) => {
+  const DATA = fs.mkdtempSync(path.join(os.tmpdir(), "oj-hands-ui-"));
+  fs.mkdirSync(path.join(WEB, "..", ".oj"), { recursive: true });
+  const WORK = fs.mkdtempSync(path.join(WEB, "..", ".oj", "test-hands-ui-"));
+  const port = await freePort(), base = `http://127.0.0.1:${port}`;
+  let server = null;
+  const start = async () => {
+    server = spawn(process.execPath, [path.join(WEB, "node_modules", "next", "dist", "bin", "next"), "dev", "-H", "127.0.0.1", "--port", String(port)], {
+      cwd: WEB, env: { ...process.env, OJ_DATA_DIR: DATA, OJ_AUTO_REFRESH: "0", OJ_DEV_TOOLS: "1", OJ_NEXT_DIST: ".next-test-hands-ui", PORT: String(port) }, stdio: "ignore",
+    });
+    for (let i = 0; i < 150; i++) {
+      if (await fetch(`${base}/privacy`).then((r) => r.ok, () => false)) return;
+      await sleep(1000);
+    }
+    assert.fail("the server did not start");
+  };
+  const stop = () => new Promise((ok) => { if (!server || server.exitCode !== null) return ok(); server.once("exit", ok); server.kill("SIGTERM"); });
+  t.after(async () => { await stop(); for (const d of [DATA, WORK]) fs.rmSync(d, { recursive: true, force: true }); });
+  // a dev server under load sometimes drops a connection: ask again (every request here may be sent twice)
+  const ask = async (url, init) => { for (let i = 0; ; i++) { try { return await fetch(url, init); } catch (e) { if (i >= 4) throw e; await sleep(1500); } } };
+  const post = (p, body) => ask(`${base}${p}`, { method: "POST", headers: { origin: base, "content-type": "application/json" }, body: JSON.stringify(body) });
+  const html = async (p, lang = "zh") => { const r = await ask(`${base}${p}`, { headers: { cookie: `lang=${lang}` } }); assert.equal(r.status, 200, p); return (await r.text()).replaceAll("<!-- -->", ""); };
+  const allow = async (v) => assert.equal((await post("/api/profile", { apply_auth: v })).status, 200, v);
+
+  await start();
+  assert.equal((await post("/api/dev/tools", { action: "sample_profile" })).status, 200);
+  assert.equal((await post("/api/profile", { notice_read: true })).status, 200);
+  const lib = path.join(WORK, "jobs.v1.jsonl.gz");
+  fs.writeFileSync(lib, zlib.gzipSync(JOBS.map(([job_key, company, title]) => JSON.stringify({ job_key, group_key: `${company}|${title}`, company, title, url: `https://boards.example.com/${job_key.replace(/\W+/g, "-")}`,
+    ats: job_key.split(":")[0], status: "open", first_seen: new Date().toISOString().slice(0, 10), jd_text: `Fictional posting for ${title} at ${company}. `.repeat(6), function: "data_analytics", seniority: "entry",
+    employment_type: "full_time", states: ["NY"], board_location: "New York, NY", workplace: "onsite", sponsor_status: "jd_yes", skills: ["SQL"], majors: [] })).join("\n") + "\n"));
+  const imported = spawnSync(process.execPath, [path.join(WEB, "..", "oj.mjs"), "jobs", "import", lib, "--json"], { env: { ...process.env, OJ_DATA_DIR: DATA, OJ_URL: base }, encoding: "utf8" });
+  assert.equal(imported.status, 0, imported.stdout + imported.stderr);
+
+  // nothing to apply to yet: the sentence for the user's AI, with what is left of the day's goal
+  assert.match(await html("/apply"), /data-say-pick[\s\S]*今天帮我投 10 个[\s\S]*或者自己挑/);
+  assert.match(await html("/apply", "en"), /apply to 10 jobs today/);
+  assert.match(await html("/today"), /不想自己挑？对你的 AI 说/);
+
+  // ready jobs, written straight into this test's database: "want" on the page would read the company's real form
+  await stop();
+  {
+    const pg = await PGlite.create(path.join(DATA, "pg"), { extensions: { pg_trgm } });
+    const { rows: [u] } = await pg.query("select user_id from profiles limit 1");
+    const { rows: [fact] } = await pg.query("select id from facts where user_id = $1 order by id limit 1", [u.user_id]);
+    const resume = { education: [], experience: [{ org: "Maple Campus Store", title: "Data Assistant", location: null, start: "2025-01", end: null, bullets: [{ text: "Built weekly sales reports in SQL", fact_ids: [Number(fact?.id ?? 1)] }] }], projects: [], skills: [] };
+    for (const [n, [key]] of JOBS.entries()) {
+      const { rows: [c] } = await pg.query("insert into cards (user_id, job_key, source, decision, decided_at, prep, prep_started, prep_done, score) values ($1, $2, 'search', 'want', now() - ($3 || ' minutes')::interval, 'ready', now(), now(), 80) on conflict (user_id, job_key) do update set decision = 'want', decided_at = excluded.decided_at, prep = 'ready', prep_started = now(), prep_done = now() returning id", [u.user_id, key, String(n)]);
+      const [ats, board, job_id] = key.split(":");
+      const form = ats === "workday" ? null : { ats, board, job_id, apply_url: "https://boards.example.com/form", read_at: new Date().toISOString(), questions: QUESTIONS };
+      await pg.query("insert into packs (card_id, user_id, mode, resume, form) values ($1, $2, 'agent', $3::jsonb, $4::jsonb)", [c.id, u.user_id, JSON.stringify(resume), form && JSON.stringify(form)]);
+      if (form) await pg.query("insert into form_drafts (card_id, user_id, state, answers, done_at) values ($1, $2, 'done', $3::jsonb, now()) on conflict (card_id) do update set state = 'done', answers = excluded.answers, error = null",
+        [c.id, u.user_id, JSON.stringify([{ id: "team", answer: "Retail Analytics", fact_ids: [] }, { id: "why", answer: "I enjoy turning sales data into reports.", fact_ids: [] }])]);
+    }
+    await pg.close();
+  }
+  await start();
+
+  await t.test("not chosen yet: form filling, and the pages say so", async () => {
+    const p = await html("/profile");
+    assert.match(p, /id="apply-auth"/);
+    assert.match(p, /id="apply-style"/, "an old link still lands there");
+    assert.match(p, /生成材料并填表[\s\S]{0,120}还没选，先按这个/);
+    assert.match(p, /两档都由你自己点 Submit/);
+    assert.match(p, /有些招聘系统在你点 Submit 之前就会收到这个文件/);
+    assert.match(p, /id="form-answers"[\s\S]*data-voluntary="gender"/);
+    assert.equal((p.match(/data-voluntary="/g) ?? []).length, 5);
+    assert.match(p, /自愿回答的题除外/);
+    const e = await html("/profile", "en");
+    for (const x of ["What you let us do", "Standard form answers", "Prefer not to say", "With either one, you click Submit yourself."]) assert.ok(e.includes(x), x);
+    const o = await html("/onboarding");
+    assert.match(o, /生成材料并填表<\/span><span[^>]*>（还没选，先按这个）<\/span>[\s\S]*以后在「我的档案」里随时能改。/, "beside the level in force, as on the profile");
+    assert.match(await html("/onboarding", "en"), /Prepare materials and fill forms<\/span><span[^>]*>\(not chosen yet; used for now\)/);
+    // what the F-1 "Yes" rests on, and who to ask
+    assert.match(p, /按你的身份：F-1 在读[\s\S]*F-1 学生在 CPT 或 OPT 期间可以合法工作[\s\S]*学校国际学生办公室（DSO）/);
+    assert.match(e, /On F-1, CPT or OPT lets you work[\s\S]*international student office \(DSO\)/);
+    const list = await html("/apply");
+    assert.match(list, /data-by="account"[^>]*>要注册账号/);
+  });
+
+  await t.test("the question list: yellow from the profile, red for the user, grey when it may stay empty", async () => {
+    const id = (await html("/apply")).match(/href="\/apply\/(\d+)"[\s\S]{0,400}Lumenfield/)[1];
+    const p = await html(`/apply/${id}`);
+    assert.equal((p.match(/data-check="legal"/g) ?? []).length, 2);
+    assert.equal((p.match(/data-check="voluntary"/g) ?? []).length, 1, "gender only: the other two have no matching option");
+    assert.match(p, /标红的 2 项要你自己答，标黄的 5 项已替你答好，请核对。/);
+    // what the AI chose: yellow too, in its own words, with no link to the profile (nothing there changes it) and no second remark
+    const rowOf = (h, kind) => h.match(new RegExp(`<div data-check="${kind}"[\\s\\S]*?(?:请核对。|please check\\.)[\\s\\S]*?</p>`))?.[0] ?? "";
+    const ai = rowOf(p, "ai");
+    assert.match(ai, /Which team interests you most\?[\s\S]*Retail Analytics[\s\S]*AI 代选的，请核对。/);
+    assert.doesNotMatch(ai, /在档案里改|profile#form-answers|提交前看一眼/);
+    assert.match(rowOf(p, "legal"), /按你的档案填的，请核对。[\s\S]*在档案里改 →/);
+    assert.match(p, /这题必填，但选项里没有和你档案对得上的，请你自己选。/);
+    // what the AI wrote, not chose: says so, and once only
+    const written = (h) => h.match(/<div data-check="ai"(?:(?!<div data-check)[\s\S])*?Why are you interested(?:(?!<div data-check)[\s\S])*?(?:请核对。|please check\.)[\s\S]*?<\/p>/)?.[0] ?? "";
+    assert.match(written(p), /I enjoy turning sales data into reports\.[\s\S]*AI 写的，请核对。/);
+    assert.doesNotMatch(written(p), /代选|提交前看一眼|在档案里改/);
+    const e = await html(`/apply/${id}`, "en");
+    assert.match(written(e), /Written by your AI, please check\./);
+    assert.doesNotMatch(written(e), /Answered by AI|Chosen by/);
+    assert.match(e, /2 in red are yours to answer\. 5 in yellow are answered for you: please check them\./);
+    assert.match(rowOf(e, "ai"), /Chosen by your AI, please check\./);
+  });
+
+  await t.test("materials only: one job after another, nothing for the extension", async () => {
+    await allow("materials");
+    const list = await html("/apply");
+    assert.match(list, /data-start-queue/);
+    assert.match(list, /你的授权是「只生成材料」，表由你自己填。/);
+    assert.doesNotMatch(list, /data-start-batch|data-by="other"/);
+    const id = list.match(/href="\/apply\/(\d+)"[\s\S]{0,400}Lumenfield/)[1];
+    const p = await html(`/apply/${id}`);
+    assert.match(p, /去申请 ↗/);
+    assert.match(p, /按右边的答案逐项复制。/);
+    assert.equal((await fetch(`${base}/api/cards/${id}/handoff`)).status, 403);
+    await allow("fill");
+  });
+
+  await t.test("in a browser, with a pretend extension", { skip: chromium ? false : "playwright is not installed" }, async (tb) => {
+    const browser = await chromium.launch({ headless: true, args: ["--use-mock-keychain", "--password-store=basic"] });   // no real keychain is touched
+    tb.after(() => browser.close());
+    const open = async (o = {}) => {
+      const ctx = await browser.newContext({ viewport: { width: o.width ?? 1200, height: 900 }, reducedMotion: "reduce" });
+      await ctx.addCookies([{ name: "lang", value: o.lang ?? "zh", url: base }]);
+      // nothing outside this server is ever reached
+      await ctx.route((u) => u.hostname !== "127.0.0.1", (r) => r.abort());
+      if (o.ext !== null) await ctx.addInitScript(pretendExtension, o.ext ?? "0.4.0");
+      const page = await ctx.newPage();
+      page.setDefaultTimeout(20_000);
+      const errors = [];
+      page.on("pageerror", (x) => errors.push(String(x)));
+      return { ctx, page, errors };
+    };
+    const shot = async (page, name) => {
+      if (!SHOTS) return;
+      fs.mkdirSync(SHOTS, { recursive: true });
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.addStyleTag({ content: "nextjs-portal{display:none}" });
+      await page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: true });
+    };
+    const fits = async (page, where) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${where}: nothing sticks out on a phone`);
+    const sent = (page, type) => page.evaluate((x) => window.__sent.filter((m) => m.type === x), type);
+
+    // the start button, then the batch
+    const { page, errors, ctx } = await open();
+    await page.goto(`${base}/apply`);
+    const startBtn = page.locator("[data-start-batch]");
+    await startBtn.and(page.locator(":enabled")).waitFor();
+    assert.equal(await startBtn.innerText(), "开始投前 5 份（共 6 份）→");
+    assert.match(await page.locator("main, body").first().innerText(), /另有 1 份要你自己填/);
+    assert.match(await page.locator("main, body").first().innerText(), /插件会一起打开这几份申请表，你切到哪份就填哪份。Submit 由你自己点。/);
+    await shot(page, "apply-start-zh");
+    await startBtn.click();
+    await page.locator("[data-batch]").waitFor();
+    const [m] = await sent(page, "batch-start");
+    assert.equal(m.payload.packs.length, 5, "five packs in one message");
+    const ids = m.payload.packs.map((p) => p.card_id);
+    assert.deepEqual(await page.locator("[data-batch-row]").evaluateAll((x) => x.map((e) => Number(e.dataset.batchRow))), ids, "in the same order");
+    assert.ok(m.payload.packs.every((p) => p.token && p.apply_url && p.questions.length), "whole packs");
+    const row = (n) => page.locator(`[data-batch-row="${ids[n]}"]`);
+    assert.match(await row(0).innerText(), /正在填…/);
+    assert.doesNotMatch(await page.locator("[data-batch]").innerText(), /填好了/, "nothing is called filled before the extension says so");
+    assert.equal(await page.locator(`[data-list-row="${ids[0]}"]`).count(), 0, "a job in the batch is not listed twice");
+    // every form that was opened is remembered as opened (tomorrow's question needs it)
+    await page.waitForTimeout(300);
+    assert.equal((await sent(page, "batch-get")).length >= 1, true);
+
+    await page.evaluate(([a, b, c, d, e]) => window.__push({ [a]: { state: "submitted" }, [b]: { state: "filled", filled: 14, left: 2, check: 4 }, [c]: { state: "on_focus" }, [d]: { state: "no_form" }, [e]: { state: "closed" } }), ids);
+    await row(1).getByText("填好了，2 项要你处理").waitFor();
+    assert.match(await page.locator("[data-batch] h2").innerText(), /已提交 1 \/ 5/);
+    assert.match(await row(3).innerText(), /没找到申请表，岗位可能关了[\s\S]*切过去看看[\s\S]*自己填/);
+    assert.match(await row(4).innerText(), /标签页关了，还没提交[\s\S]*重新打开/);
+    await shot(page, "apply-batch-zh");
+    await page.locator("[data-batch-continue]").click();
+    await page.waitForFunction(() => window.__sent.some((x) => x.type === "batch-focus"));
+    assert.equal((await sent(page, "batch-focus"))[0].payload.card_id, ids[1], "Continue goes to the first one not sent");
+
+    // the extension missed one: the user says it was sent, and can take that back
+    await row(2).locator('[data-act="mark"]').click();
+    await row(2).getByText("已标为已投").waitFor();
+    assert.match(await page.locator("[data-batch] h2").innerText(), /已提交 2 \/ 5/);
+    await page.waitForFunction(() => JSON.parse(sessionStorage.getItem("ext")).items.some((i) => i.marked));   // the extension has answered
+    await page.waitForTimeout(300);
+    assert.match(await row(2).innerText(), /已标为已投[\s\S]*撤销/, "still the user's own mark, with the way back");
+    await shot(page, "apply-batch-marked-zh");
+    await page.reload();
+    await row(2).getByText("已标为已投").waitFor();
+    assert.match(await page.locator("[data-batch] h2").innerText(), /已提交 2 \/ 5/);
+    await row(2).locator('[data-act="undo"]').click();
+    await row(2).getByText("切过去就会填").waitFor();
+
+    // it keeps asking while the batch is open
+    const before = (await sent(page, "batch-get")).length;
+    await page.waitForTimeout(4500);
+    assert.ok((await sent(page, "batch-get")).length >= before + 2, "asked again about every two seconds");
+
+    // the job's own page, while its form is open in the batch
+    await page.goto(`${base}/apply/${ids[1]}`);
+    await page.locator("[data-in-batch]").waitFor();
+    assert.equal(await page.locator("[data-submitted-next], [data-skip]").count(), 0, "one way on, not two");
+    assert.equal((await sent(page, "handoff")).length, 0, "not handed over a second time");
+    await shot(page, "job-in-batch-zh");
+
+    // English, on a phone
+    await ctx.addCookies([{ name: "lang", value: "en", url: base }]);
+    await page.goto(`${base}/apply`);
+    await page.locator("[data-batch]").waitFor();
+    await shot(page, "apply-batch-en");
+    await page.setViewportSize({ width: 375, height: 800 });
+    await fits(page, "the batch");
+    await shot(page, "apply-batch-en-375");
+    await ctx.addCookies([{ name: "lang", value: "zh", url: base }]);
+    await page.reload();
+    await page.locator("[data-batch]").waitFor();
+    await fits(page, "the batch");
+    await shot(page, "apply-batch-zh-375");
+
+    // a form the extension could not fill: the job's page is the way to do it by hand, and never sends the user back to that tab
+    for (const [n, state] of [[4, "closed"], [3, "timeout"], [3, "no_form"]]) {
+      await page.evaluate(([id, s]) => window.__push({ [id]: { state: s } }), [ids[n], state]);
+      await page.goto(`${base}/apply/${ids[n]}`);
+      await page.locator("[data-by-hand]").waitFor();
+      await page.waitForTimeout(500);
+      assert.equal(await page.locator("[data-in-batch]").count(), 0, state);
+      assert.match(await page.locator("[data-posting]").getAttribute("href"), /^https:\/\/boards\.example\.com\//, "the posting itself");
+      assert.equal(await page.locator("[data-form-link]").count(), state === "no_form" ? 0 : 1, "no link to a page without a form");
+      assert.equal((await sent(page, "handoff")).length, 0, "not handed over again");
+      await fits(page, `by hand, ${state}`);
+    }
+    await shot(page, "job-by-hand-zh-375");
+    await page.setViewportSize({ width: 1200, height: 900 });
+    assert.ok((await page.locator("h1").boundingBox()).width > 350, "the buttons leave the job's title its room");
+    await shot(page, "job-by-hand-zh");
+    await ctx.addCookies([{ name: "lang", value: "en", url: base }]);
+    await page.reload();
+    await page.locator("[data-by-hand]").waitFor();
+    await shot(page, "job-by-hand-en");
+    await ctx.addCookies([{ name: "lang", value: "zh", url: base }]);
+    await page.reload();
+    // taken off the list with the button a closed job already has: it leaves the batch card too
+    await page.getByText("从「要投的」里移走").click();
+    await page.locator("[data-batch]").waitFor();
+    assert.equal(await row(3).count(), 0);
+    assert.match(await page.locator("[data-batch] h2").innerText(), /已提交 1 \/ 4/);
+    await page.setViewportSize({ width: 375, height: 800 });
+
+    // all sent: what is left can be opened next
+    const all = (patch) => page.evaluate(([x, p]) => window.__push(Object.fromEntries(x.map((i) => [i, p]))), [ids, patch]);
+    await all({ state: "submitted" });
+    await page.getByText("这批 4 份都投了。").waitFor();
+    assert.equal(await page.locator("[data-batch-more]").innerText(), "再开 1 份 →");
+    assert.equal(await page.locator("[data-batch-continue]").count(), 0);
+    // only one without a form is left: no Continue to that dead page, the way on is in its row, and the main button ends the batch
+    await page.evaluate((id) => window.__push({ [id]: { state: "no_form" } }), ids[1]);
+    await page.getByText("剩下 1 份没找到申请表").waitFor();
+    assert.equal(await page.locator("[data-batch-continue]").count(), 0);
+    assert.equal(await page.locator("[data-batch-end]").count(), 1, "one button to end it");
+    assert.equal(await page.locator("[data-batch-end]").evaluate((b) => b.classList.contains("bg-blue-700")), true);
+    assert.equal(await row(1).locator("a").innerText(), "自己填 →");
+    await fits(page, "only one without a form left");
+    await shot(page, "apply-only-no-form-zh-375");
+    await page.setViewportSize({ width: 1200, height: 900 });
+    await shot(page, "apply-only-no-form-zh");
+    await ctx.addCookies([{ name: "lang", value: "en", url: base }]);
+    await page.reload();
+    await page.getByText("1 left without a form").waitFor();
+    await shot(page, "apply-only-no-form-en");
+    await ctx.addCookies([{ name: "lang", value: "zh", url: base }]);
+    await page.reload();
+    await page.evaluate((id) => window.__push({ [id]: { state: "closed" } }), ids[1]);
+    await page.getByText("剩下 1 份的标签页关了").waitFor();
+    assert.equal(await page.locator("[data-batch-continue]").count(), 0);
+    assert.equal(await row(1).locator('[data-act="reopen"]').count(), 1);
+    await all({ state: "filled", filled: 9 });
+    await page.locator("[data-batch-continue]").waitFor();
+
+    // ending it: the card goes, the jobs are back in the list
+    await page.locator("[data-batch-end]").click();
+    await page.getByText("已结束。打开的标签页不会关。").waitFor();
+    assert.equal(await page.locator("[data-batch]").count(), 0);
+    assert.equal(await page.locator(`[data-list-row="${ids[1]}"]`).count(), 1);
+    const quiet = (await sent(page, "batch-get")).length;
+    await page.waitForTimeout(2500);
+    assert.equal((await sent(page, "batch-get")).length, quiet, "no batch: it stops asking");
+
+    // the profile: taking form filling back tells the extension at once
+    await page.setViewportSize({ width: 1200, height: 900 });
+    await page.goto(`${base}/profile`);
+    await shot(page, "profile-fill-zh");
+    await page.locator('input[name="apply_auth"][value="materials"]').click();
+    await page.getByText("已保存。插件不再填新的表。").waitFor();
+    assert.equal((await sent(page, "revoke")).length, 1);
+    await page.reload();
+    assert.ok(await page.locator('input[name="apply_auth"][value="materials"]').isChecked(), "saved");
+    assert.equal(await page.getByText("还没选，先按这个").count(), 0);
+    // a voluntary answer is saved as soon as it is picked
+    await page.locator('[data-voluntary="gender"]').selectOption("female");
+    await page.getByText("已保存。之后打开的申请表用新的答案。").waitFor();
+    await page.reload();
+    assert.equal(await page.locator('[data-voluntary="gender"]').inputValue(), "female");
+    await page.locator("[data-apply-auth] details summary").click();
+    await shot(page, "profile-materials-open-zh");
+    // a save that fails puts the earlier answer back and says so
+    await page.route("**/api/profile", (r) => r.fulfill({ status: 400, contentType: "application/json", body: '{"error":"bad_voluntary"}' }));
+    await page.locator('[data-voluntary="race"]').selectOption("asian");
+    await page.getByText("自愿题的答案没存上，请重新选一次。").waitFor();
+    assert.equal(await page.locator('[data-voluntary="race"]').inputValue(), "decline");
+    await page.unroute("**/api/profile");
+
+    // materials only, with the extension there: no batch, no hand-over
+    await page.goto(`${base}/apply`);
+    await page.locator("[data-materials-only]").waitFor();
+    assert.equal(await page.locator("[data-start-batch]").count(), 0);
+    await shot(page, "apply-materials-zh");
+    await page.goto(`${base}/apply/${ids[1]}?q=1`);
+    await page.locator("[data-copy-note]").waitFor();
+    await page.waitForTimeout(800);
+    assert.equal((await sent(page, "handoff")).length, 0);
+    await shot(page, "job-materials-zh");
+    await page.setViewportSize({ width: 375, height: 800 });
+    await fits(page, "a job");
+    await shot(page, "job-materials-zh-375");
+    for (const [p, name] of [["/profile", "profile"], ["/onboarding", "onboarding"], ["/apply", "apply-materials"]]) {
+      await page.goto(`${base}${p}`);
+      await fits(page, p);
+      await shot(page, `${name}-zh-375`);
+    }
+    await page.setViewportSize({ width: 1200, height: 900 });
+    await page.goto(`${base}/onboarding`);
+    await shot(page, "onboarding-zh");
+    assert.deepEqual(errors, [], "no script error on the way");
+    await ctx.close();
+
+    // the choice was taken back in another tab after this page was opened: the server refuses, and the page says why
+    await allow("fill");
+    {
+      const { page: q, ctx: c } = await open();
+      await q.goto(`${base}/apply`);
+      await q.locator("[data-start-batch]:enabled").waitFor();
+      await allow("materials");
+      await q.locator("[data-start-batch]").click();
+      await q.locator('[data-batch-note] a[href="/profile#apply-auth"]').waitFor();
+      assert.match(await q.locator("[data-batch-note]").innerText(), /你的授权是「只生成材料」/);
+      assert.equal((await sent(q, "batch-start")).length, 0);
+      await tb.test("taken back while a batch was asked for: said once on the list, with one link", async () => {
+        await q.getByText("投完一份点「已提交，下一个」。").waitFor();   // the list has been drawn again under the new choice
+        assert.equal((await q.locator("main, body").first().innerText()).split("你的授权是「只生成材料」").length - 1, 1);
+        assert.equal(await q.locator('a[href="/profile#apply-auth"]').count(), 1);
+        await shot(q, "apply-revoked-once-zh");
+      });
+      await allow("fill");
+      await c.close();
+    }
+    // the same on a job's own page that was left open: it must not go on promising that the extension will fill the form
+    const openJob = async (lang) => {
+      await allow("fill");
+      const x = await open({ lang });
+      await x.page.goto(`${base}/apply/${ids[1]}`);
+      await x.page.getByText(lang === "en" ? "The extension will fill the form" : "插件已备好").waitFor();
+      return x;
+    };
+    const formLink = (q) => q.locator("[data-apply]");
+    // OJ_UI_REPEAT=10 runs these ten times: they are about what is shown in the short time before an answer comes
+    for (const how of Array.from({ length: Number(process.env.OJ_UI_REPEAT || 1) }, () => ["focus", "visibilitychange"]).flat()) await tb.test(`taken back in another tab, then this page comes back (${how})`, async () => {
+      const { page: q, ctx: c } = await openJob("zh");
+      const back = () => q.evaluate((x) => (x === "focus" ? window : document).dispatchEvent(new Event(x)), how);   // without a window the browser sends neither by itself
+      try {
+        await allow("materials");
+        await back();
+        await q.locator("[data-not-allowed]").waitFor({ timeout: 6000 });
+        assert.match(await q.locator("[data-not-allowed]").innerText(), /你的授权是「只生成材料」[\s\S]*改授权 →/);
+        assert.equal(await q.locator('[data-not-allowed] a[href="/profile#apply-auth"]').count(), 1);
+        assert.equal(await q.getByText("插件已备好").count(), 0);
+        await shot(q, `job-taken-back-${how}-zh`);
+        // allowed again: handed over again, and the promise is true again
+        const before = (await sent(q, "handoff")).length;
+        await allow("fill");
+        await back();
+        await q.getByText("插件已备好").waitFor({ timeout: 6000 });
+        assert.equal(await q.locator("[data-not-allowed]").count(), 0);
+        assert.ok((await sent(q, "handoff")).length > before);
+      } finally { await c.close(); }
+    });
+    // allowed again somewhere else, and this page is used as it is, without a reload. start: how the page came to say "not allowed"
+    const starts = {
+      "opened while not allowed": async () => {
+        await allow("materials");
+        const x = await open();
+        await x.page.goto(`${base}/apply/${ids[1]}`);
+        await x.page.locator("[data-copy-note]").waitFor();
+        await x.page.waitForTimeout(500);
+        return x;
+      },
+      "stopped once": async () => {
+        const x = await openJob("zh");
+        await allow("materials");
+        await formLink(x.page).click();
+        await x.page.locator("[data-not-allowed]").waitFor({ timeout: 6000 });
+        await x.page.locator("[data-copy-note]").waitFor();
+        return x;
+      },
+    };
+    const held = async (q) => { const m = await q.evaluate(() => window.__sent); return m.findLastIndex((x) => x.type === "handoff") > m.findLastIndex((x) => x.type === "revoke"); };
+    for (const [name, begin] of Object.entries(starts)) {
+      await tb.test(`${name}, then allowed again: Apply hands over before the form opens, and the page is as before`, async () => {
+        const { page: q, ctx: c } = await begin();
+        try {
+          await allow("fill");
+          let before = null;   // was the pack with the extension when the form opened?
+          c.once("page", () => { before = held(q); });
+          const [form] = await Promise.all([c.waitForEvent("page", { timeout: 6000 }), formLink(q).click()]);
+          assert.equal(await before, true, "the extension has the pack when the form opens");
+          await q.getByText("插件已备好").waitFor({ timeout: 6000 });
+          assert.equal(await formLink(q).innerText(), "投递 ↗");
+          assert.equal(await q.locator("[data-not-allowed], [data-copy-note]").count(), 0);
+          await q.waitForTimeout(500);
+          assert.equal(c.pages().length, 2, "opened once");
+          await form.close();
+        } finally { await c.close(); }
+      });
+      for (const how of ["focus", "visibilitychange"]) await tb.test(`${name}, then allowed again and back to this page (${how}): handed over, Apply is back`, async () => {
+        const { page: q, ctx: c } = await begin();
+        try {
+          await allow("fill");
+          await q.evaluate((x) => (x === "focus" ? window : document).dispatchEvent(new Event(x)), how);
+          await q.getByText("插件已备好").waitFor({ timeout: 6000 });
+          assert.equal(await held(q), true);
+          assert.equal(await formLink(q).innerText(), "投递 ↗");
+          assert.equal(await q.locator("[data-not-allowed], [data-copy-note]").count(), 0);
+        } finally { await c.close(); }
+      });
+      await tb.test(`${name}, and still not allowed, or no answer: the form opens to be filled in by hand, with nothing for the extension`, async () => {
+        const { page: q, ctx: c } = await begin();
+        try {
+          const n = (await sent(q, "handoff")).length;
+          const [form] = await Promise.all([c.waitForEvent("page", { timeout: 6000 }), formLink(q).click()]);
+          await form.close();
+          await q.route("**/api/cards/*/handoff", (r) => r.abort());
+          const [again] = await Promise.all([c.waitForEvent("page", { timeout: 6000 }), formLink(q).click()]);
+          await again.close();
+          assert.equal((await sent(q, "handoff")).length, n);
+          const text = await q.locator("main, body").first().innerText();
+          assert.equal(text.split("你的授权是「只生成材料」").length - 1, 1, "the reason, once");
+          assert.equal(await q.locator('a[href="/profile#apply-auth"]').count(), 1);
+          assert.match(text, /按右边的答案逐项复制。/);
+        } finally { await c.close(); }
+      });
+    }
+    await tb.test("opened while not allowed: the page says why the answers are to be copied, with the way to change it", async () => {
+      const { page: q, ctx: c } = await starts["opened while not allowed"]();
+      try {
+        assert.match(await q.locator("[data-copy-note]").innerText(), /你的授权是「只生成材料」，表由你自己填。[\s\S]*按右边的答案逐项复制。[\s\S]*改授权 →/);
+        await shot(q, "job-opened-not-allowed-zh");
+        await c.addCookies([{ name: "lang", value: "en", url: base }]);
+        await q.setViewportSize({ width: 375, height: 800 });
+        await q.reload();
+        await q.locator("[data-copy-note]").waitFor();
+        assert.match(await q.locator("[data-copy-note]").innerText(), /You allow materials only, so you fill in the form yourself\.[\s\S]*Copy the answers below into the form\.[\s\S]*Change it →/);
+        await fits(q, "opened while not allowed");
+        await shot(q, "job-opened-not-allowed-en-375");
+      } finally { await c.close(); }
+    });
+    await tb.test("by hand, stopped once, then allowed again: the same click hands over before the form opens", async () => {
+      await allow("fill");
+      const { page: q, ctx: c } = await open();
+      try {
+        await q.goto(`${base}/apply`);
+        await q.locator("[data-start-batch]:enabled").click();
+        await q.locator("[data-batch]").waitFor();
+        await q.waitForTimeout(1500);
+        await q.evaluate((id) => window.__push({ [id]: { state: "closed" } }), ids[1]);
+        await q.goto(`${base}/apply/${ids[1]}`);
+        const link = q.locator("[data-by-hand] [data-form-link]");
+        await link.waitFor();
+        await allow("materials");
+        await link.click();
+        await q.locator("[data-not-allowed]").waitFor({ timeout: 6000 });
+        await allow("fill");
+        const [form] = await Promise.all([c.waitForEvent("page", { timeout: 6000 }), link.click()]);
+        assert.equal(await held(q), true);
+        await form.close();
+        await q.getByText("插件已备好").waitFor({ timeout: 6000 });
+        assert.equal(await formLink(q).innerText(), "投递 ↗");
+      } finally { await c.close(); }
+    });
+    await allow("fill");
+    await tb.test("allowed again, with a slow server: ready is said only after the new pack was handed over", async () => {
+      const { page: q, ctx: c } = await openJob("zh");
+      const back = () => q.evaluate(() => window.dispatchEvent(new Event("focus")));
+      try {
+        await allow("materials");
+        await back();
+        await q.locator("[data-not-allowed]").waitFor({ timeout: 6000 });
+        await q.locator("[data-copy-note]").waitFor();   // drawn again under the new choice
+        const before = (await sent(q, "handoff")).length;
+        await q.route(`**/api/cards/${ids[1]}/handoff`, async (r) => { await new Promise((f) => setTimeout(f, 1500)); await r.continue(); });
+        await allow("fill");
+        await back();
+        await q.locator("[data-copy-note]").waitFor({ state: "detached" });   // drawn again: allowed
+        assert.equal((await sent(q, "handoff")).length, before, "the new pack is still on its way");
+        assert.equal(await q.getByText("插件已备好").count(), 0, "not ready yet");
+        assert.equal(await q.getByText("正在交给插件…").count(), 1);
+        await q.getByText("插件已备好").waitFor({ timeout: 6000 });
+        assert.equal((await sent(q, "handoff")).length, before + 1);
+      } finally { await c.close(); }
+    });
+    await tb.test("taken back in another tab, and Apply is pressed at once: no empty form, the page says why", async () => {
+      const { page: q, ctx: c } = await openJob("en");
+      try {
+        const clicks = [];
+        q.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith(`/api/cards/${ids[1]}`)) clicks.push(r.postData()); });
+        await allow("materials");
+        await q.getByRole("link", { name: "Apply ↗" }).click();
+        await q.locator("[data-not-allowed]").waitFor({ timeout: 6000 });
+        await q.waitForTimeout(500);
+        assert.equal(c.pages().length, 1, "the form was not opened");
+        assert.deepEqual(clicks, [], "and not counted as opened");
+        await q.setViewportSize({ width: 375, height: 800 });
+        await fits(q, "taken back");
+        await shot(q, "job-taken-back-click-en-375");
+        // knowing that, the user can still open it and fill it in by hand
+        const [form] = await Promise.all([c.waitForEvent("page"), formLink(q).click()]);
+        await form.close();
+      } finally { await c.close(); }
+    });
+    await tb.test("still allowed: Apply hands over again, then opens the form, once", async () => {
+      const { page: q, ctx: c } = await openJob("zh");
+      try {
+        const before = (await sent(q, "handoff")).length, href = await formLink(q).getAttribute("href");
+        const [form] = await Promise.all([c.waitForEvent("page"), formLink(q).click()]);
+        assert.equal((await sent(q, "handoff")).length, before + 1);
+        await q.waitForTimeout(500);
+        assert.equal(c.pages().length, 2);
+        assert.equal(await form.evaluate(() => window.opener), null);
+        assert.ok(href.startsWith("https://"));
+      } finally { await c.close(); }
+    });
+    // taken back where this extension could not hear it (another browser): the page is the one to tell it, or the pack it
+    // holds from before would still fill the form the user opens to do by hand
+    for (const how of ["click", "middle click", "focus"]) await tb.test(`taken back in another browser (${how}): the extension's old pack is cleared before the form can open`, async () => {
+      const { page: q, ctx: c } = await openJob("zh");
+      const all = () => q.evaluate(() => window.__sent);
+      try {
+        assert.equal(await formStillGetsPack(await all()), true, "before: it holds the pack");
+        await allow("materials");
+        if (how === "focus") await q.evaluate(() => window.dispatchEvent(new Event("focus")));
+        else await formLink(q).click({ button: how === "click" ? "left" : "middle" });
+        await q.locator("[data-not-allowed]").waitFor({ timeout: 6000 });
+        assert.equal(c.pages().length, 1, "no form opened yet");
+        assert.ok((await sent(q, "revoke")).length >= 1, "the extension was told");
+        const [form] = await Promise.all([c.waitForEvent("page"), formLink(q).click()]);
+        assert.equal(await formStillGetsPack(await all()), false, "the form opened by hand gets nothing");
+        await form.close();
+      } finally { await c.close(); }
+    });
+    await tb.test("taken back in another browser, then a batch is asked for: the extension is told", async () => {
+      await allow("fill");
+      const { page: q, ctx: c } = await open();
+      try {
+        await q.goto(`${base}/apply`);
+        await q.locator("[data-start-batch]:enabled").waitFor();
+        // the page is not drawn again here (its refresh gets no answer): the refusal alone is enough
+        await q.route((u) => u.searchParams.has("_rsc"), () => {});
+        await allow("materials");
+        await q.locator("[data-start-batch]").click();
+        await q.locator("[data-batch-note]").waitFor();
+        assert.equal((await sent(q, "revoke")).length, 1);
+      } finally { await c.close(); }
+    });
+    for (const [name, answer] of [["no answer", () => {}], ["no connection", (r) => r.abort()], ["a server error", (r) => r.fulfill({ status: 500, body: "x" })]]) await tb.test(`what is allowed cannot be confirmed (${name}): the form is not opened, and other forms are left alone`, async () => {
+      const { page: q, ctx: c } = await openJob("zh");
+      try {
+        await q.route("**/api/cards/*/handoff", answer);
+        await formLink(q).click();
+        await q.getByText("没能确认你的授权，所以先不打开申请表。请刷新这一页再试。").waitFor({ timeout: 6000 });
+        assert.equal(await q.getByText("插件已备好").count(), 0);
+        await q.waitForTimeout(500);
+        assert.equal(c.pages().length, 1, "not opened: the extension may still hold an old pack");
+        assert.equal((await sent(q, "revoke")).length, 0, "revoke would also stop a batch and every other open form");
+        if (name === "no answer") {
+          await shot(q, "job-unsure-zh");
+          await c.addCookies([{ name: "lang", value: "en", url: base }]);
+          await q.reload();
+          await q.setViewportSize({ width: 375, height: 800 });
+          await formLink(q).click();
+          await q.getByText("Could not confirm what you allow, so the form was not opened. Reload this page and try again.").waitFor({ timeout: 6000 });
+          await fits(q, "not confirmed");
+          await shot(q, "job-unsure-en-375");
+        }
+        // the answer comes again: the same button works again
+        await q.unroute("**/api/cards/*/handoff");
+        const [form] = await Promise.all([c.waitForEvent("page"), formLink(q).click()]);
+        await form.close();
+      } finally { await c.close(); }
+    });
+    // an open batch, when the permission was taken back in another browser or cannot be confirmed. The question is the
+    // hand-over address for no job (0): the server looks at the permission first, then finds no such job
+    assert.equal((await fetch(`${base}/api/cards/0/handoff`)).status, 404, "allowed");
+    await allow("materials");
+    assert.equal((await fetch(`${base}/api/cards/0/handoff`)).status, 403, "not allowed");
+    const UNSURE = "没能确认你的授权，所以先不打开申请表。请刷新这一页再试。", DENIED = "你的授权是「只生成材料」";
+    const times = async (q, s) => (await q.locator("main, body").first().innerText()).split(s).length - 1;
+    const openBatch = async (o) => {
+      await allow("fill");
+      const x = await open(o);
+      await x.page.goto(`${base}/apply`);
+      await x.page.locator("[data-start-batch]:enabled").click();
+      await x.page.locator("[data-batch]").waitFor();
+      await x.page.waitForTimeout(1500);   // starting a batch draws the list again by itself: that must be over before anything is changed
+      const said = await x.page.evaluate(() => window.__sent), list = said.find((m) => m.type === "batch-start").payload.packs.map((p) => p.card_id);
+      await x.page.evaluate(([a, b]) => window.__push({ [a]: { state: "filled", filled: 9 }, [b]: { state: "closed" } }), list);
+      await x.page.locator(`[data-batch-row="${list[1]}"] [data-act="reopen"]`).waitFor();
+      return { ...x, q: x.page, c: x.ctx, said, list };
+    };
+    const silent = { "no answer": () => {}, "no connection": (r) => r.abort(), "a server error": (r) => r.fulfill({ status: 500, body: "x" }) };
+    const buttons = { reopen: (l) => `[data-batch-row="${l[1]}"] [data-act="reopen"]`, focus: (l) => `[data-batch-row="${l[0]}"] [data-act="focus"]`, continue: () => "[data-batch-continue]" };
+    for (const [name, at] of Object.entries(buttons)) {
+      await tb.test(`batch, ${name}: taken back in another browser, so nothing opens, the old packs go, and it is said once`, async () => {
+        const { q, c, said, list } = await openBatch();
+        try {
+          assert.equal(await formStillGetsPack(said, list[1]), true, "before: it holds the packs");
+          await allow("materials");
+          await q.locator(at(list)).click();
+          await q.locator('[data-batch-note] a[href="/profile#apply-auth"]').waitFor({ timeout: 6000 });
+          await q.locator("[data-start-queue]").waitFor({ timeout: 6000 });   // the list has been drawn again
+          assert.equal((await sent(q, "batch-focus")).length, 0);
+          assert.equal(await formStillGetsPack(await q.evaluate(() => window.__sent), list[1]), false);
+          assert.equal(await times(q, DENIED), 1);
+          assert.equal(await q.locator("[data-batch]").count(), 0);
+          if (name === "reopen") await shot(q, "apply-batch-taken-back-zh");
+        } finally { await c.close(); }
+      });
+      await tb.test(`batch, ${name}: allowed, so it goes there without a wait anyone would notice`, async () => {
+        const { q, c, list } = await openBatch();
+        try {
+          const t0 = Date.now();
+          await q.locator(at(list)).click();
+          await q.waitForFunction(() => window.__sent.some((m) => m.type === "batch-focus"));
+          assert.ok(Date.now() - t0 < 1000, `${Date.now() - t0} ms`);
+          assert.equal((await sent(q, "handoff")).length, 0);
+        } finally { await c.close(); }
+      });
+    }
+    for (const [name, answer] of Object.entries(silent)) await tb.test(`batch: cannot be confirmed (${name}), so nothing opens and the batch goes on`, async () => {
+      const { q, c, list } = await openBatch();
+      try {
+        await q.route("**/api/cards/*/handoff", answer);
+        // coming back to the page must not end the batch or say anything either
+        await q.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await q.locator(buttons.reopen(list)).click();
+        await q.getByText(UNSURE).waitFor({ timeout: 8000 });
+        assert.equal(await times(q, UNSURE), 1);
+        assert.equal((await sent(q, "batch-focus")).length, 0);
+        assert.equal((await sent(q, "revoke")).length, 0);
+        assert.equal(await q.locator("[data-batch-row]").count(), list.length, "the batch is still there");
+        if (name === "no answer") { await shot(q, "apply-batch-unsure-zh"); await q.setViewportSize({ width: 375, height: 800 }); await fits(q, "unsure"); await shot(q, "apply-batch-unsure-zh-375"); }
+        await q.unroute("**/api/cards/*/handoff");
+        await q.locator(buttons.reopen(list)).click();
+        await q.waitForFunction(() => window.__sent.some((m) => m.type === "batch-focus"));
+        assert.equal(await q.getByText(UNSURE).count(), 0);
+      } finally { await c.close(); }
+    });
+    for (const how of ["focus", "visibilitychange"]) await tb.test(`batch: taken back in another browser, then the list comes back (${how})`, async () => {
+      const { q, c, said, list } = await openBatch();
+      try {
+        await allow("materials");
+        await q.evaluate((x) => (x === "focus" ? window : document).dispatchEvent(new Event(x)), how);
+        await q.locator("[data-batch]").waitFor({ state: "detached", timeout: 6000 });
+        await q.locator("[data-start-queue]").waitFor({ timeout: 6000 });
+        assert.equal(await times(q, DENIED), 1);
+        assert.equal(await formStillGetsPack([...said, ...(await sent(q, "revoke"))], list[1]), false);
+        // allowed again: the sentence goes, and a batch can be started again
+        await allow("fill");
+        await q.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await q.locator("[data-start-batch]:enabled").waitFor({ timeout: 6000 });
+        assert.equal(await times(q, DENIED), 0);
+      } finally { await c.close(); }
+    });
+    // the job's own page, for a form the extension did not finish: "fill it in with the answers on this page"
+    const openByHand = async (state, o) => {
+      const x = await openBatch(o);
+      await x.q.evaluate(([id, s]) => window.__push({ [id]: { state: s } }), [x.list[1], state]);
+      await x.q.goto(`${base}/apply/${x.list[1]}`);
+      await x.q.locator("[data-by-hand]").waitFor();
+      return { ...x, link: x.q.locator("[data-by-hand] a").first() };
+    };
+    for (const [state, how] of [["closed", "left"], ["timeout", "middle"], ["no_form", "left"]]) await tb.test(`by hand (${state}): taken back in another browser, so the old pack goes first and the way by hand stays`, async () => {
+      const { q, c, said, list, link } = await openByHand(state, { lang: state === "timeout" ? "en" : "zh" });
+      try {
+        const href = await link.getAttribute("href");
+        await allow("materials");
+        await link.click({ button: how });
+        await q.locator("[data-not-allowed]").waitFor({ timeout: 6000 });
+        await q.waitForTimeout(800);   // drawn again
+        assert.equal(c.pages().length, 1, "not opened before the user was told");
+        assert.equal(await q.locator("[data-not-allowed]").count(), 1);
+        assert.equal(await link.getAttribute("href"), href, "the same way on");
+        assert.equal(await formStillGetsPack([...said, ...(await q.evaluate(() => window.__sent))], list[1]), false);
+        if (state === "closed") await shot(q, "job-by-hand-taken-back-zh");
+        if (state === "timeout") { await q.setViewportSize({ width: 375, height: 800 }); await fits(q, "by hand"); await shot(q, "job-by-hand-taken-back-en-375"); }
+        const [form] = await Promise.all([c.waitForEvent("page"), link.click()]);
+        await form.close();
+      } finally { await c.close(); }
+    });
+    await tb.test("by hand: allowed, so it opens at once; not confirmed, so it does not, and the batch goes on", async () => {
+      const { q, c, link } = await openByHand("closed");
+      try {
+        const [form] = await Promise.all([c.waitForEvent("page"), link.click()]);
+        assert.equal(await form.evaluate(() => window.opener), null);
+        await form.close();
+        await q.route("**/api/cards/*/handoff", silent["no connection"]);
+        await link.click();
+        await q.getByText(UNSURE).waitFor({ timeout: 6000 });
+        assert.equal(await times(q, UNSURE), 1);
+        assert.equal(c.pages().length, 1);
+        assert.equal((await sent(q, "revoke")).length, 0);
+        assert.equal((await sent(q, "handoff")).length, 0);
+      } finally { await c.close(); }
+    });
+    await tb.test("a job whose form is open in the batch: Switch to it asks first too", async () => {
+      const { q, c, list } = await openBatch();
+      try {
+        await q.goto(`${base}/apply/${list[0]}`);
+        const go = q.locator("[data-in-batch] button");
+        await go.waitFor();
+        await q.route("**/api/cards/*/handoff", silent["no connection"]);
+        await go.click();
+        await q.getByText(UNSURE).waitFor({ timeout: 6000 });
+        assert.equal((await sent(q, "batch-focus")).length, 0);
+        await q.unroute("**/api/cards/*/handoff");
+        await allow("materials");
+        await go.click();
+        await q.locator("[data-not-allowed]").waitFor({ timeout: 6000 });
+        await q.waitForTimeout(800);
+        assert.equal(await times(q, DENIED), 1);
+        assert.equal((await sent(q, "batch-focus")).length, 0);
+        assert.ok((await sent(q, "revoke")).length >= 1);
+      } finally { await c.close(); }
+    });
+    await allow("fill");
+    // every pack says when it was asked for: before the request left, not when the answer came. The extension refuses one
+    // asked for before the permission was taken back, and then the page says so instead of "could not hand over"
+    for (const refuse of [false, true]) {
+      const { page: q, ctx: c } = await open();
+      if (refuse) await q.addInitScript(() => { window.__refuse = true; });
+      const asked = [];
+      await q.route("**/api/cards/*/handoff", async (r) => { asked.push(Date.now()); await new Promise((f) => setTimeout(f, 500)); await r.continue(); });
+      await q.goto(`${base}/apply`);
+      await q.locator("[data-start-batch]:enabled").waitFor();
+      const clicked = Date.now();
+      await q.locator("[data-start-batch]").click();
+      await q.waitForFunction(() => window.__sent.some((m) => m.type === "batch-start"));
+      const { packs } = (await sent(q, "batch-start"))[0].payload;
+      assert.equal(packs.length, 5);
+      for (const p of packs) assert.ok(Number.isInteger(p.issued_at) && p.issued_at >= clicked && p.issued_at <= asked[0], `batch: ${clicked} <= ${p.issued_at} <= ${asked[0]}`);
+      if (refuse) {
+        const said = q.locator("[data-batch-note]");
+        await said.locator('a[href="/profile#apply-auth"]').waitFor();
+        assert.match(await said.innerText(), /你的授权是「只生成材料」/);
+        assert.doesNotMatch(await said.innerText(), /没能交给|没交成/);
+      }
+      asked.length = 0;
+      await q.evaluate(() => sessionStorage.removeItem("ext"));   // no batch is open on the job's own page
+      await q.goto(`${base}/apply/${ids[1]}`);
+      await q.waitForFunction(() => window.__sent.some((m) => m.type === "handoff"));
+      const one = (await sent(q, "handoff"))[0].payload;
+      assert.ok(Number.isInteger(one.issued_at) && one.issued_at > clicked && one.issued_at <= asked[0], `one job: ${one.issued_at} <= ${asked[0]}`);
+      if (refuse) {
+        await q.locator('[data-not-allowed] a[href="/profile#apply-auth"]').waitFor();
+        assert.equal(await q.getByText("没能交给插件").count(), 0);
+        await shot(q, "job-revoked-zh");
+      } else await q.getByText("插件已备好").waitFor();
+      await c.close();
+    }
+    // some could not be handed over: named, each with the way to fill it in
+    for (const lang of ["zh", "en"]) {
+      const { page: q, ctx: c } = await open({ lang });
+      for (const id of [ids[0], ids[1]]) await q.route(`**/api/cards/${id}/handoff`, (r) => r.fulfill({ status: 404, contentType: "application/json", body: '{"error":"no form for this card"}' }));
+      await q.goto(`${base}/apply`);
+      await q.locator("[data-start-batch]:enabled").click();
+      const said = q.locator("[data-batch-note]");
+      await said.waitFor();
+      assert.match(await said.innerText(), lang === "zh" ? /打开了 3 份，下面这 2 份没交成[\s\S]*Lantern Cooperative[\s\S]*自己填 →[\s\S]*Brightwater Labs[\s\S]*自己填 →/
+        : /Opened 3\. These 2 could not be handed over[\s\S]*Lantern Cooperative[\s\S]*Fill it in yourself →[\s\S]*Brightwater Labs/);
+      assert.deepEqual(await said.locator("a").evaluateAll((x) => x.map((a) => a.getAttribute("href"))), [`/apply/${ids[0]}`, `/apply/${ids[1]}`]);
+      await shot(q, `apply-not-handed-${lang}`);
+      await q.setViewportSize({ width: 375, height: 800 });
+      await fits(q, "what was not handed over");
+      await shot(q, `apply-not-handed-${lang}-375`);
+      await c.close();
+    }
+    // an older extension, and none: as before, one at a time
+    for (const ext of ["0.3.0", null]) {
+      const { page: q, ctx: c } = await open({ ext });
+      await q.goto(`${base}/apply`);
+      await q.locator("[data-start-queue]").waitFor();
+      await q.waitForTimeout(500);
+      assert.equal(await q.locator("[data-start-batch]").count(), 0);
+      assert.equal(await q.locator("[data-old-extension]").count(), ext ? 1 : 0);
+      if (ext) {
+        assert.match(await q.locator("[data-old-extension]").innerText(), /刷新按钮，再刷新这一页/);
+        await shot(q, "apply-old-extension-zh");
+      }
+      await c.close();
+    }
+    // one at a time with the extension: handed over as before; and the rest of the pictures in English
+    {
+      const { page: q, ctx: c } = await open({ lang: "en" });
+      await q.goto(`${base}/apply/${ids[1]}`);
+      await q.getByText("The extension will fill the form").waitFor();
+      assert.equal((await sent(q, "handoff")).length, 1);
+      await shot(q, "job-fill-en");
+      // a site that wants an account first: said so, and no promise that the form gets filled
+      await q.goto(`${base}/apply`);
+      await q.getByText("Beacon Foods").click();
+      await q.getByText("This company needs an account.").waitFor();
+      await q.waitForTimeout(800);
+      assert.equal(await q.getByText("The extension will fill the form").count(), 0);
+      await shot(q, "job-account-en");
+      for (const [p, name] of [["/profile", "profile"], ["/onboarding", "onboarding"], ["/apply", "apply-start"], ["/today", "today"], ["/privacy", "privacy"]]) {
+        await q.goto(`${base}${p}`);
+        await q.waitForTimeout(400);
+        await shot(q, `${name}-en`);
+      }
+      await q.setViewportSize({ width: 375, height: 800 });
+      for (const [p, name] of [["/profile", "profile"], ["/onboarding", "onboarding"], [`/apply/${ids[1]}`, "job-fill"]]) {
+        await q.goto(`${base}${p}`);
+        await fits(q, p);
+        await shot(q, `${name}-en-375`);
+      }
+      await c.close();
+    }
+  });
+});

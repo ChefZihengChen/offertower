@@ -44,7 +44,13 @@
     ".next-test-track-ui/types/**/*.ts",
     ".next-test-track-ui/dev/types/**/*.ts",
     ".next-test-sample/types/**/*.ts",
-    ".next-test-sample/dev/types/**/*.ts"
+    ".next-test-sample/dev/types/**/*.ts",
+    ".next-test-hands/types/**/*.ts",
+    ".next-test-hands/dev/types/**/*.ts",
+    ".next-test-hands-ui/types/**/*.ts",
+    ".next-test-hands-ui/dev/types/**/*.ts",
+    ".next-test-hydration/types/**/*.ts",
+    ".next-test-hydration/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

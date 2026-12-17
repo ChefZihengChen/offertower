@@ -5,7 +5,9 @@ import { NoticeLink } from "@/components/FirstUseNotice";
 import { HandToAi } from "@/components/HandToAi";
 import { tFor, type Locale } from "@/lib/i18n";
 import type { PlanView } from "@/lib/interview";
-import { APPLY_STYLE, defaultSeeking, DEGREE, errorText, FUNCTION, PLACES, SEEKING, send, VISA, zoneName, type Seeking } from "@/lib/labels";
+import { applyAuth, applyAuthChosen } from "@/lib/apply-auth";
+import { ApplyAuthAsk } from "@/components/ApplyAuthChoice";
+import { defaultSeeking, DEGREE, errorText, FUNCTION, PLACES, SEEKING, send, VISA, zoneName, type Seeking } from "@/lib/labels";
 import { headerProblem, headerReady, missingBasics, missingRequired, REQUIRED, timeZones, US_ZONES } from "@/lib/required";
 import type { Profile, ResumeHeader } from "@/lib/types";
 import { InterviewProgress } from "./InterviewPanel";
@@ -89,15 +91,10 @@ export function Onboarding({ locale, profile, email, factCount: count, plan }: {
             <HandToAi locale={locale} phrase={t("开始", "start")}
               why={t("读旧简历、把经历问清楚、写第一份底稿简历，都由你自己的 AI 来做（Claude Code、Codex 或 Antigravity，用你已有的订阅，不用另外付费）。做完后刷新这一页，进度会显示在这一页上。",
                      "Reading your old resume, asking about your experience and writing your first base resume are done by your own AI (Claude Code, Codex or Antigravity, on the plan you already have, at no extra cost). Refresh this page when it is done and the progress shows on this page.")} />
+            {/* asked here, where the user waits for the AI; never by the AI, and nothing waits for the answer */}
+            <ApplyAuthAsk locale={locale} value={applyAuth(profile.onboarding)} chosen={applyAuthChosen(profile.onboarding)} />
             <div className="lg:hidden"><InterviewProgress locale={locale} plan={plan} compact /></div>
             {!!profile.onboarding?.done && count > 0 && <WhatNext locale={locale} complete={plan.complete} />}
-            {/* the AI asks this once the base resume is written; what was chosen is shown here and changed on the profile */}
-            {profile.onboarding?.apply_style && APPLY_STYLE[profile.onboarding.apply_style] && (
-              <p className="text-sm text-slate-600" data-apply-style>
-                {t("你的方式：", "How you apply: ")}<b className="text-slate-900">{APPLY_STYLE[profile.onboarding.apply_style][locale]}</b>{" "}
-                <Link href="/profile#apply-style" className="underline">{t("（在我的档案里改）", "(change it on your profile)")}</Link>
-              </p>
-            )}
           </div>
         )}
       </div>

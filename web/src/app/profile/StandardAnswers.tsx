@@ -1,0 +1,71 @@
+"use client";
+import { useSaveOne } from "@/components/useSaveOne";
+import { tFor, type Locale } from "@/lib/i18n";
+import { F1_WORK_NOTE, VISA } from "@/lib/labels";
+import { VOLUNTARY, VOLUNTARY_KEYS, type VoluntaryAnswers, type VoluntaryKey } from "@/lib/voluntary";
+
+// "申请表固定答案": the questions most US forms repeat. Work authorization and
+// sponsorship are only shown here, as the form rules will answer them (legal comes from legalFillOf in
+// app/apply/form-pack.ts); they are changed under "What you look for". The voluntary ones are set here and stay between
+// this page and the extension: the user's AI neither reads nor changes them.
+export function StandardAnswers({ locale, legal, visa, needsSponsor, voluntary }: {
+  locale: Locale; legal: { authorized: string; sponsor: string }; visa: string | null; needsSponsor: boolean | null; voluntary: VoluntaryAnswers;
+}) {
+  const t = tFor(locale);
+  const empty = t("还没填，这类题会留给你。", "Not filled in yet, so these questions are left to you.");
+  const rows = [
+    { label: t("现在能合法在美国工作吗", "Legally authorized to work in the US"), value: legal.authorized,
+      note: visa?.startsWith("f1") && legal.authorized === "Yes" ? F1_WORK_NOTE[locale] : "",
+      why: !visa ? empty : legal.authorized ? t(`按你的身份：${VISA[visa]?.zh ?? visa}`, `From your status: ${VISA[visa]?.en ?? visa}`)
+        : t(`留空，由你本人回答（你的身份选的是「${VISA[visa]?.zh ?? visa}」）`, `Left blank for you to answer (your status is "${VISA[visa]?.en ?? visa}")`) },
+    { label: t("需要公司担保签证吗", "Need visa sponsorship"), value: legal.sponsor, note: "",
+      why: needsSponsor === null ? empty : legal.sponsor ? (needsSponsor ? t("你选了「需要」", "You chose Yes") : t("你选了「不需要」", "You chose No")) : t("留空，由你本人回答", "Left blank for you to answer") },
+  ];
+  return (
+    <div className="rounded-lg border border-slate-200" data-form-answers>
+      <div className="p-4">
+        <h3 className="text-sm font-medium">{t("工作许可和担保", "Work authorization and sponsorship")}</h3>
+        <dl className="mt-2 space-y-2 text-sm">
+          {rows.map((r) => (
+            <div key={r.label} data-legal={r.value || "blank"} className="sm:flex sm:items-baseline sm:gap-3">
+              <dt className="text-slate-700 sm:w-64 sm:shrink-0">{r.label}</dt>
+              <dd>{r.value && <b className="mr-2">{r.value}</b>}<span className="text-slate-500">{r.why}</span>
+                {r.note && <span data-f1-note className="mt-0.5 block text-xs text-slate-500">{r.note}</span>}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="mt-2 text-xs text-slate-500">{t("换个问法，答案可能反过来，我们按题目的意思答；拿不准的题会留给你。", "The right answer can flip with the wording, so we go by what the question asks; unclear ones are left to you.")}</p>
+        <p className="mt-1 text-xs text-slate-500">{t("这两项来自上面的「求职条件」。", "These come from \"What you look for\" above.")} <a href="#conditions" className="text-blue-700 underline">{t("去改 ↑", "Change ↑")}</a></p>
+      </div>
+      <div className="border-t border-slate-200 p-4">
+        <h3 className="text-sm font-medium">{t("自愿回答的题", "Voluntary questions")}</h3>
+        <div className="mt-2 space-y-1">{VOLUNTARY_KEYS.map((k) => <One key={k} k={k} locale={locale} value={voluntary[k]} />)}</div>
+        <p className="mt-1 text-sm text-slate-600">{t("其他同类的题（比如性取向）一律按「不愿透露」填。", "Similar questions (sexual orientation, for example) are always answered \"Prefer not to say\".")}</p>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-500">
+          <li>{t("这些题是自愿的，选「不愿透露」不影响你的申请。", "These are voluntary. \"Prefer not to say\" does not affect your application.")}</li>
+          <li>{t("答案只存在这台电脑上，只用来准备和填写申请表。你的 AI 看不到，也改不了。", "Your answers stay on this computer and are used only to prepare and fill forms. Your AI cannot see or change them.")}</li>
+        </ul>
+      </div>
+      <p className="border-t border-slate-200 px-4 py-3 text-xs text-slate-500">{t("签名、日期、同意条款和背景调查授权永远留给你本人。", "Signatures, dates, agreements and background check consent are always left to you.")}</p>
+    </div>
+  );
+}
+
+function One({ k, locale, value }: { k: VoluntaryKey; locale: Locale; value: string }) {
+  const { v, busy, pick, note, saidSomething } = useSaveOne<string>(locale, value, {
+    body: (x) => ({ voluntary_answers: { [k]: x } }),
+    said: () => tFor(locale)("已保存。之后打开的申请表用新的答案。", "Saved. Forms you open from now on use it."),
+  });
+  return (
+    <div className="py-1">
+      <label className="block text-sm sm:flex sm:items-center sm:gap-3">
+        <span className="text-slate-700 sm:w-64 sm:shrink-0">{VOLUNTARY[k].label[locale]}</span>
+        <select data-voluntary={k} value={v ?? "decline"} disabled={busy} onChange={(e) => void pick(e.target.value)}
+          className="mt-1 w-full min-w-0 rounded-md border border-slate-300 bg-white px-3 py-1.5 sm:mt-0 sm:max-w-sm">
+          {Object.entries(VOLUNTARY[k].values).map(([x, name]) => <option key={x} value={x}>{name[locale]}</option>)}
+        </select>
+      </label>
+      {saidSomething && note}
+    </div>
+  );
+}
