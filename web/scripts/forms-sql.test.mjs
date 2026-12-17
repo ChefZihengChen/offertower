@@ -67,11 +67,83 @@ test("a pack is stale only when the profile changed after its run began", async 
   assert.equal(await stale(cardId), false, "prepared again: no longer stale");
 });
 
+test("a pack that says what it was made from is stale exactly while that is not what the user has now (user test 2026-12-17)", async () => {
+  const now = async () => (await one("select pack_inputs($1::uuid) as d", [U])).d;
+  const fact = (await one(`insert into facts (user_id, kind, content) values ($1, 'accomplishment', '{"org":"Acme","role":"Analyst","start":"2024-06","statement":"整理了 40,000 条记录","quote":"我整理了 40,000 条记录"}') returning id::int`, [U])).id;
+  const set = (more) => pg.query("update facts set content = content || $2::jsonb where id = $1", [fact, JSON.stringify(more)]);
+  const written = async () => pg.query("update packs set made_from = $2 where card_id = $1", [cardId, await now()]);
+  // "tailor again" claims no run, so the card's run began before every change: only the digest can tell that it is written again
+  await pg.query("update cards set prep_started = now() - interval '1 day' where id = $1", [cardId]);
+  await pg.query("update profiles set pack_inputs_at = now() + interval '1 minute' where user_id = $1", [U]);
+  assert.equal(await stale(cardId), true, "no digest on file: the moment of the last change still decides");
+  await written();
+  assert.equal(await stale(cardId), false, "written from what is there now");
+  // what the app writes by itself is no change of the user's
+  await set({ en: "Cleaned 40,000 records", numbers: ["40,000"], org_orig: "艾可米", quote_before: "x" });
+  await pg.query("update facts set updated_at = now(), confirmed = true where id = $1", [fact]);
+  await pg.query("update profiles set updated_at = now(), locale = 'en', onboarding = '{\"x\":1}', visa_status = 'f1_opt' where user_id = $1", [U]);
+  assert.equal(await stale(cardId), false, "the English of a fact, times, settings, what the page reads live");
+  // each thing a resume is made from, and back again
+  for (const [what, to, back] of [["statement", { statement: "整理了 4,000 条记录" }, { statement: "整理了 40,000 条记录" }], ["employer", { org: "Globex" }, { org: "Acme" }], ["title", { role: "Intern" }, { role: "Analyst" }],
+    ["start", { start: "2024-07" }, { start: "2024-06" }], ["end", { end: "2024-09" }, { end: null }]]) {
+    await set(to);
+    assert.equal(await stale(cardId), true, `${what} changed`);
+    await set(back);
+    assert.equal(await stale(cardId), false, `${what} as it was`);
+  }
+  for (const [col, to] of [["resume_header", '{"location":"Boston, MA"}'], ["major", "Statistics"], ["school", "Lakeview University"], ["degree", "phd"], ["grad_date", "2028-05-01"]]) {
+    const was = (await one(`select ${col}::text as v from profiles where user_id = $1`, [U])).v, type = { resume_header: "jsonb", grad_date: "date" }[col] ?? "text";
+    await pg.query(`update profiles set ${col} = $2::text::${type} where user_id = $1`, [U, to]);
+    assert.equal(await stale(cardId), true, col);
+    await pg.query(`update profiles set ${col} = $2::text::${type} where user_id = $1`, [U, was]);
+    assert.equal(await stale(cardId), false, `${col} as it was`);
+  }
+  const more = (await one(`insert into facts (user_id, kind, content) values ($1, 'skill', '{"statement":"SQL"}') returning id`, [U])).id;
+  assert.equal(await stale(cardId), true, "a new fact");
+  await written();
+  assert.equal(await stale(cardId), false, "written again: gone, though no run was claimed");
+  await pg.query("delete from facts where id = $1", [more]);
+  assert.equal(await stale(cardId), true, "a fact taken away");
+  await pg.query("delete from facts where id = $1", [fact]);
+  await pg.query("update packs set made_from = null where card_id = $1", [cardId]);
+  await pg.query("update profiles set visa_status = null where user_id = $1", [U]);
+});
+
+test("a database from before: packs go by the old rule, the quote of a corrected fact backs nothing, and nothing looks changed for it", async () => {
+  await pg.query("alter table packs drop column made_from");
+  await pg.query("delete from data_changes where key = 'corrected_facts_quote_before'");
+  const add = async (confirmed, content) => (await one("insert into facts (user_id, kind, content, confirmed) values ($1, 'accomplishment', $2::jsonb, $3) returning id::int", [OTHER, JSON.stringify(content), confirmed])).id;
+  const edited = await add(true, { statement: "Cleaned 4,000 records", quote: "I cleaned 40,000 records", org: "Acme" });
+  const asRead = await add(false, { statement: "Cleaned 4,000 records", quote: "I cleaned about 4,000 records" });
+  const typed = await add(true, { statement: "Built a report", quote: "Built a report" });
+  await pg.query("update profiles set pack_inputs_at = now() - interval '1 day'");
+  await pg.query("update cards set prep_started = now() - interval '1 hour' where id = $1", [cardId]);
+  await pg.query("update packs set updated_at = now() - interval '1 hour' where card_id = $1", [cardId]);
+  const at = await stamp(OTHER);
+  await apply();
+  await apply();
+  const c = async (id) => (await one("select content as c from facts where id = $1", [id])).c;
+  assert.deepEqual(await c(edited), { statement: "Cleaned 4,000 records", quote_before: "I cleaned 40,000 records", org: "Acme" });
+  assert.equal((await c(asRead)).quote, "I cleaned about 4,000 records");
+  assert.deepEqual(await c(typed), { statement: "Built a report", quote: "Built a report" });
+  assert.deepEqual(await stamp(OTHER), at, "upgrading is no change of the user's");
+  assert.equal((await one("select made_from from packs where card_id = $1", [cardId])).made_from, null);
+  assert.equal(await stale(cardId), false);
+  await pg.query("update profiles set pack_inputs_at = now() where user_id = $1", [U]);
+  assert.equal(await stale(cardId), true, "and the old rule goes on for it");
+  // once only: a fact that comes to look so later is not touched on the next start
+  await pg.query("update facts set confirmed = true where id = $1", [asRead]);
+  await apply();
+  assert.equal((await c(asRead)).quote, "I cleaned about 4,000 records");
+  await pg.query("delete from facts where user_id = $1", [OTHER]);
+});
+
 test("facts: insert, a change of content, and delete stamp the owner's profile; nothing else does", async () => {
   assert.equal(await moves(`insert into facts (user_id, kind, content) values ($1, 'experience', '{"org":"Acme","statement":"Built a report"}')`, [U]), true, "insert");
   const id = (await one("select id from facts where user_id = $1", [U])).id;
   assert.equal(await moves(`update facts set content = content || '{"statement":"Built two reports"}' where id = $1`, [id]), true, "content changed");
   assert.equal(await moves("update facts set content = content where id = $1", [id]), false, "an update that changes nothing");
+  assert.equal(await moves(`update facts set content = content || '{"en":"Built two reports"}' where id = $1`, [id]), false, "the English the app keeps beside it");
   assert.equal(await moves("update facts set kind = 'project' where id = $1", [id]), true, "kind changed");
   // another user's fact does not touch this user's stamp
   assert.equal(await moves(`insert into facts (user_id, kind, content) values ($1, 'skill', '{"statement":"SQL"}')`, [OTHER]), false, "someone else's fact");

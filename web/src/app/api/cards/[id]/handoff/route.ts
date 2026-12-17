@@ -8,7 +8,7 @@ import { extToken } from "@/lib/ext-token";
 import { getProfile } from "@/lib/feed";
 import { applyUrl, type Form } from "@/lib/form";
 import { resumeDoc } from "@/lib/pdf";
-import { headerProblem } from "@/lib/resume";
+import { asStored, headerProblem } from "@/lib/resume";
 import type { Issue, Resume } from "@/lib/types";
 import { isWorkdayKey, workdayProfile, workdayUrl } from "@/lib/workday-pack";
 import { freeToWork, mayWork } from "@/lib/work-auth";
@@ -44,7 +44,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/cards/[id]/hando
   const form = got?.form ?? pack.form;
   // settled: the questions were just re-worked under today's rules and profile; otherwise the stored list is sent with its profile answers taken off
   const settled = !!got?.reworked;
-  const doc = pack.issues.length ? null : await resumeDoc(pack.resume, header);
+  const doc = pack.issues.length ? null : await resumeDoc(asStored(pack.resume), header);
   const pdf = doc && doc.pages === 1 ? Buffer.from(doc.bytes).toString("base64") : null;
   const who = (header.name || "Resume").replace(/[^A-Za-z0-9]+/g, "");
   const co = (pack.company ?? "").replace(/[^A-Za-z0-9]+/g, "");

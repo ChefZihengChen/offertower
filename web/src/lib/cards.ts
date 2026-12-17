@@ -18,11 +18,14 @@ const STALE = "c.prep = 'running' and (c.prep_started is null or c.prep_started 
 export const PREP_COLS = `case when ${STALE} then 'failed' else c.prep end as prep,
   case when ${STALE} then 'timeout' else c.prep_error end as prep_error`;
 
-// A pack is stale when what it was made from (the facts, the resume header, the profile fields the form answers use)
-// changed after its run began: db/parts/60_forms.sql stamps profiles.pack_inputs_at on every such change
-// (QA P1-7). The run's start is what counts, so a fact edited while a pack is being written still marks it.
+// A pack is stale when what it was made from (the facts, the resume header, school, degree, major, graduation) is not what
+// the user has now: packs.made_from is the digest of it, taken before the facts were read (packInputs; db/parts/60_forms.sql).
+// A pack from before that column goes by the moment of the last change (QA P1-7), until it is written again.
 export const STALE_PACK = `exists (select 1 from packs pk join profiles pr on pr.user_id = c.user_id
-   where pk.card_id = c.id and pr.pack_inputs_at is not null and least(pk.updated_at, coalesce(c.prep_started, pk.updated_at)) < pr.pack_inputs_at)`;
+   where pk.card_id = c.id and case when pk.made_from is not null then pk.made_from <> pack_inputs(c.user_id)
+     else pr.pack_inputs_at is not null and least(pk.updated_at, coalesce(c.prep_started, pk.updated_at)) < pr.pack_inputs_at end)`;
+/** What a pack written now is made from. Asked before the facts are read: a change in between then marks the pack, never the other way round. */
+export const packInputs = async (userId: string) => (await one<{ d: string | null }>("select pack_inputs($1::uuid) as d", [userId]))?.d ?? null;
 /** A card as the apply pages read it: stale says its pack was prepared before the profile last changed; has_issues that
  *  its resume holds a line the check does not pass (the user's own edit can do that). stage and auto: lib/queue.ts. */
 export type CardRow = CardView & { stale: boolean; has_issues: boolean; ai: AiState; stalled: boolean; refused: boolean; stage: Stage | null; auto: Auto | null };

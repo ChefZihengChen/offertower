@@ -84,6 +84,16 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
     return tab ?? assert.fail(`no tab opened; the page says: ${JSON.stringify(await link.page().locator('[role="alert"], [data-auto][aria-busy="true"]').allInnerTexts())}`);
   };
   const press = (box, name) => box.getByRole("button", { name });
+  /** The first answer that counts as "look it over" is the one meant, and can be seen: below the bar, its top in the window. */
+  const lookedAt = async (page, label, where) => {
+    const box = page.locator("#look-first");
+    assert.equal(await box.count(), 1, where);
+    assert.match(await box.innerText(), label, where);
+    await until(() => box.evaluate((e) => {
+      const r = e.getBoundingClientRect(), bar = document.querySelector("header"), under = bar && getComputedStyle(bar).position !== "static" ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
+      return r.height > 0 && r.top >= under && r.top + Math.min(r.height, 100) <= window.innerHeight;
+    }), `${where}: in view`, 5000);
+  };
 
   assert.equal((await post("/api/dev/tools", { action: "sample_profile" })).status, 200);
   assert.equal((await post("/api/profile", { notice_read: true, pref_view: "list" })).status, 200);
@@ -506,8 +516,9 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
         assert.equal(await ready(page, ids[A]).locator("[data-look]").count(), 0, "only where there is something to look at");
         await shot(page, `apply-look-${lang}`);
         await ready(page, id).locator("[data-look]").click();
-        await page.waitForURL(`${base}/apply/${id}#answers`);
+        await page.waitForURL(`${base}/apply/${id}#look-first`);
         assert.equal(await page.locator("h1 ~ p [data-look]").innerText(), tag);
+        await lookedAt(page, /Describe a piece of analysis work you did\./, `${lang}, from the list`);
         // in the form's list, and among the common answers, which are open for it; the answer the reviewer let pass is not marked
         const marked = page.locator('#answers [data-check="ai"]');
         assert.equal(await marked.count(), 2);
@@ -525,6 +536,101 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
         assert.deepEqual(errors, []);
       } finally { await ctx.close(); }
     }
+  });
+
+  await t.test("有 N 条答案要先看一眼 leads to the answer that counts when it is a common one, under the form, also when that list is folded away", async () => {
+    // only the common answer falls back here: the form has nothing that counts
+    s.script({ refuse: ["This role fits"], fixer: ["same"] });
+    const made = await post("/api/cards", { job_key: JOBS[7].job_key, action: "tailor", force: true }), id = made.cardId;
+    assert.equal(made.status, 200, JSON.stringify(made));
+    await reach(id, "ready");
+    for (const width of [1200, 375]) {
+      const { ctx, page, errors } = await open({ width });
+      try {
+        await page.goto(`${base}/apply`);
+        assert.equal(await ready(page, id).locator("[data-look]").innerText(), "有 1 条答案要先看一眼");
+        await ready(page, id).locator("[data-look]").click();
+        await page.waitForURL(`${base}/apply/${id}#look-first`);
+        await lookedAt(page, /为什么适合这个岗位/, `${width}, from the list`);
+        // folded away by the user: the tag on the job's own page opens it again
+        await page.locator("[data-common] > summary").click();
+        await page.locator("#look-first").waitFor({ state: "hidden" });
+        await page.locator("h1 ~ p [data-look]").click();
+        await lookedAt(page, /为什么适合这个岗位/, `${width}, on the page`);
+        assert.deepEqual(errors, []);
+      } finally { await ctx.close(); }
+    }
+  });
+
+  await t.test("a wording that says more than the facts: once saved, the green sentence is gone, the line is named above and marked, and the PDF waits; put right, all of it is back", async () => {
+    const id = ids[A];
+    for (const lang of ["zh", "en"]) {
+      const { ctx, page, errors } = await open({ lang });
+      const passed = page.getByText(lang === "zh" ? "这份由你的 AI 按岗位定制，已按你的事实检查通过。" : "Tailored to this job by your AI, and checked against your facts."), pdf = page.locator(`h2 ~ a[href="/api/cards/${id}/pdf"]`);
+      try {
+        await page.goto(`${base}/apply/${id}`);
+        await passed.waitFor();
+        assert.equal(await pdf.count(), 1);
+        const editor = page.locator("[data-resume-editor]"), save = press(editor, /保存并检查|Save and check/);
+        await editor.locator("summary").click();
+        const line = editor.locator("textarea").nth(1), old = await line.inputValue(), wrong = `${old.replace(/\.$/, "")}, 66 store managers.`;
+        await line.fill(wrong);
+        await page.evaluate(() => { window.__same = true; });
+        await save.click();
+        await page.locator("#issues").waitFor();
+        assert.equal(await passed.count(), 0, "no green sentence beside it");
+        assert.equal(await pdf.count(), 0);
+        // which one: above, on its own line only, and under the button
+        assert.match(await page.locator("#issues [data-said]").innerText(), /66 store managers/);
+        assert.equal(await page.locator("#issues li").count(), 1, await page.locator("#issues").innerText());
+        assert.equal(await editor.locator("[data-wrong]").count(), 1);
+        assert.equal(await line.getAttribute("aria-invalid"), "true");
+        assert.match(await editor.locator('[data-editor-says="saved"]').innerText(), lang === "zh" ? /已保存，但有 1 处对不上你的事实[\s\S]*66 store managers/ : /Saved, but 1 place does not match your facts[\s\S]*66 store managers/);
+        assert.equal(await editor.getAttribute("open"), "");
+        assert.equal(await line.inputValue(), wrong, "what was written is still there");
+        await shot(page, `edit-bad-${lang}`);
+        await page.setViewportSize({ width: 375, height: 800 });
+        await fits(page, `${lang}: a line that does not match`);
+        await page.setViewportSize({ width: 1200, height: 900 });
+        await line.fill(old);
+        await save.click();
+        await passed.waitFor();
+        await editor.getByText(lang === "zh" ? "已保存，检查通过。" : "Saved and checked.").waitFor();
+        assert.equal(await page.locator("#issues, [data-wrong]").count(), 0);
+        assert.equal(await pdf.count(), 1);
+        assert.equal(await page.evaluate(() => window.__same), true, "without loading the page again");
+        assert.deepEqual(errors, []);
+      } finally { await ctx.close(); }
+    }
+  });
+
+  await t.test("定制材料 and 收藏 while the server is slow: said at once, sent once, and sent even when the page is left", async () => {
+    s.script({});
+    const { ctx, page } = await open();
+    const asked = [];
+    let go = () => {};
+    const slow = new Promise((ok) => { go = ok; });
+    await ctx.addInitScript(() => { const f = window.fetch; window.__kept = []; window.fetch = (u, o) => { if (o?.method === "POST") window.__kept.push([String(u), !!o.keepalive]); return f(u, o); }; });
+    await page.route(/\/api\/cards(\/\d+)?$/, async (r) => { if (r.request().method() !== "POST") return r.continue(); asked.push(r.request().postDataJSON().action); await slow; await r.abort(); });
+    try {
+      await page.goto(`${base}/jobs/${encodeURIComponent(JOBS[6].job_key)}`);
+      assert.match(await page.locator("[data-cost]").innerText(), /^【定制材料】用你的 Claude Code 额度/);
+      const button = page.locator("[data-tailor]"), star = page.locator("[data-save]");
+      await button.click();
+      assert.equal(await button.innerText(), "正在开始…");
+      assert.equal(await button.isDisabled(), true);
+      await button.click({ force: true });
+      await star.click({ force: true });
+      assert.deepEqual(asked, ["tailor"]);
+      assert.deepEqual(await page.evaluate(() => window.__kept.map((x) => x[1])), [true]);
+      go();
+      await page.getByRole("alert").first().waitFor();
+      await star.click();
+      await until(() => asked.length === 2, "saved is asked for");
+      assert.deepEqual([asked[1], (await page.evaluate(() => window.__kept.at(-1)))[1]], ["save", true]);
+      await page.goto(`${base}/add`);
+      assert.match(await page.locator("[data-cost]").innerText(), /^【定制材料】用你的 Claude Code 额度/);
+    } finally { go(); await ctx.close(); }
   });
 
   await t.test("the user's own wording in Chinese: saved all the same, with a hint under that line only, in both languages", async () => {

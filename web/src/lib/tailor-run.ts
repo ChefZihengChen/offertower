@@ -2,9 +2,9 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import { prepare } from "@/app/apply/form-pack";
-import { answerFits, isSampleCard, NOT_SAMPLE, taskFacts, taskGet, taskSubmit } from "./agent";
+import { answerFits, isSampleCard, NOT_SAMPLE, readyForReview, taskFacts, taskGet, taskSubmit } from "./agent";
 import { askAi, callLimit, chooseTool, detectTools, isAiTool, jobLimit, onStop, stopTask, type FoundTool } from "./ai-cli";
-import { cardView, claimPrep, PREP_COLS, savedList, type CardRow } from "./cards";
+import { cardView, claimPrep, packInputs, PREP_COLS, savedList, type CardRow } from "./cards";
 import { DEV_DIR, json, one, q } from "./db";
 import { getFacts, getProfile } from "./feed";
 import { quotaOf, QuotaFull } from "./quota";
@@ -191,7 +191,7 @@ class Failed extends Error {
   constructor(public code: C.FailCode, public problems: C.Problem[] = []) { super(code); }
 }
 
-type Brought = { step: "prepare" | "write" | "review" | "fix"; state?: C.RunState } | { result: Record<string, unknown> };
+type Brought = { step: "prepare" | "write" | "review" | "fix"; state?: C.RunState } | { result: Record<string, unknown>; from: string | null };
 
 /** THE ONLY PLACE WHAT AN AI WROTE IN A BACKGROUND RUN IS KEPT: the draft on its way (tasks.auto_draft) and the finished result
  *  (through taskSubmit, with every check). Nothing else may write it; a record of results belongs here. Both write only while
@@ -203,7 +203,7 @@ async function keep(t: Task, what: Brought): Promise<{ ok: true } | { ok: false;
     if (!mine) throw new Stopped();
     return { ok: true };
   }
-  const r = await taskSubmit(t.user_id, t.id, what.result, t.run);
+  const r = await taskSubmit(t.user_id, t.id, what.result, t.run, what.from);
   if (r.body.ok) return { ok: true };
   if (r.body.code === "check_failed") return { ok: false, issues: r.body.issues };
   if (r.body.code === "review_missing") return { ok: false, issues: [{ where: "resume", problem: { zh: "简历是空的。", en: "The resume has no lines." } }] };
@@ -280,7 +280,15 @@ async function work(t: Task, signal: AbortSignal, ask: (system: string, input: s
     if (got.body.code === "task_closed" || got.body.code === "no_task") throw new Stopped();
     throw new Failed(got.body.code === "no_facts" ? "no_facts" : "no_pack");
   }
-  let task = got.body as unknown as C.TailorTask;
+  let from: string | null = null;   // the digest of what the task below holds: it goes with the pack
+  /** The task with the facts and the profile as they are now. */
+  const now = async (was: C.TailorTask): Promise<C.TailorTask> => {
+    from = await packInputs(t.user_id);
+    const [facts, who] = await Promise.all([getFacts(t.user_id), getProfile(t.user_id)]);
+    if (!facts.length) throw new Failed("no_facts");
+    return { ...was, ...(taskFacts(facts) as Pick<C.TailorTask, "facts" | "needs_english">), fits: answerFits(facts, was.job, was.posting), tidy: readyForReview(facts, who) };
+  };
+  let task = await now(got.body as unknown as C.TailorTask);
   const step = { review: "review", submit: "review", fix: "fix" } as const;
 
   if (!s) {
@@ -291,9 +299,7 @@ async function work(t: Task, signal: AbortSignal, ask: (system: string, input: s
   for (;;) {
     // the facts as they are now: the user may have changed one since the last step, and a line that passed before that does
     // not count any more (C.refresh). Handing in comes right after this look.
-    const facts = await getFacts(t.user_id);
-    if (!facts.length) throw new Failed("no_facts");
-    task = { ...task, ...(taskFacts(facts) as Pick<C.TailorTask, "facts" | "needs_english">), fits: answerFits(facts, task.job, task.posting) };
+    task = await now(task);
     s = C.refresh(s, task);
     if (s.next === "review") {
       const { open, facts: own, wrong } = C.toReview(s, task);
@@ -304,7 +310,7 @@ async function work(t: Task, signal: AbortSignal, ask: (system: string, input: s
       s = C.afterReview(s, open, own, verdicts, wrong);
       await keep(t, { step: step[s.next], state: s });
     } else if (s.next === "submit") {
-      const r = await keep(t, { result: C.submitBody(s, task) });   // a line without a review throws: nothing is handed in, the run ends as "other"
+      const r = await keep(t, { result: C.submitBody(s, task), from });   // a line without a review throws: nothing is handed in, the run ends as "other"
       if (r.ok) return;
       s = { ...s, next: "fix", problems: C.problemsOf(r.issues, C.linesOf(s.draft, task)) };
       await keep(t, { step: "fix", state: s });

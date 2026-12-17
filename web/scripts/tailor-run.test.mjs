@@ -17,6 +17,7 @@ import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import * as A from "../src/lib/ai-cli.ts";
 import * as C from "../src/lib/tailor-run-core.ts";
 import { applySig, stageCounts, stageOf } from "../src/lib/queue.ts";
+import { plainResume } from "../src/lib/resume.ts";
 import { stage, temp } from "./fixtures/ai-stage.mjs";
 
 const WEB = path.join(import.meta.dirname, "..");
@@ -40,6 +41,14 @@ test("the lock: the command lines are complete, and one thing less (or more) is 
   assert.notDeepEqual(swap("claude", "--permission-mode", "bypassPermissions"), []);
   assert.notDeepEqual(swap("codex", "-s", "danger-full-access"), []);
   assert.notDeepEqual(A.lockProblems("codex", [...A.commandFor("codex", "x"), "-c", 'web_search="live"']), []);
+  // Codex without a model named (the account does not have it): the same lock otherwise; another model, or two, is not started
+  const bare = A.commandFor("codex", "Only rules.", false);
+  assert.equal(bare.includes("-m"), false);
+  assert.deepEqual(A.lockProblems("codex", bare), []);
+  for (let i = 0; i < bare.length; i++) assert.notDeepEqual(A.lockProblems("codex", bare.toSpliced(i, 1)), [], `without a model and without ${bare[i]}`);
+  assert.notDeepEqual(swap("codex", "-m", "another-model"), []);
+  assert.notDeepEqual(A.lockProblems("codex", [...A.commandFor("codex", "x"), "-m", "another-model"]), []);
+  assert.deepEqual(A.commandFor("claude", "x", false), A.commandFor("claude", "x"));
   if (!unix) return;
   const s = stage();
   const r = await A.askAi({ tool: s.tool("claude"), system: "x", input: "{}", signal: new AbortController().signal, limitMs: 5000, args: A.commandFor("claude", "x").toSpliced(3, 2) });
@@ -191,6 +200,69 @@ test("free of review: the user's own English words under their own employer, the
   const head = (o) => LINES({ resume: { education: [], skills: [], projects: [], experience: [{ org: "Maple Store", title: "Analyst", start: "Jun 2024", end: "Sep 2024", location: "Seattle", bullets: [], ...o }] } }).find((l) => l.kind === "heading").free === true;
   assert.equal(head({}), true);
   for (const o of [{ title: "Senior Analyst" }, { end: "Dec 2024" }, { location: "Seattle, WA" }, { location: "Seattle, promoted twice" }, { start: "Jun 2024, full time" }, { org: "Maple Stores Global" }]) assert.equal(head(o), false, JSON.stringify(o));
+});
+
+test("a fact that names no employer is read by the reviewer before it stands under one, and the app never puts it there itself (QA 2026-12-17)", () => {
+  const own = "Built a price list in Excel for a relative's corner shop.";
+  const task = { ...TASK, facts: [...FACTS, { id: 6, kind: "accomplishment", statement: own }, { id: 7, kind: "accomplishment", org: "Birch Bank", statement: "Sorted the mail." }] };
+  const draft = (b, at = "experience") => ({ ...DRAFT(), resume: { education: [], skills: [], projects: at === "projects" ? [{ name: "Price list", bullets: [b] }] : [], experience: at === "experience" ? [{ org: "Maple Store", title: "Analyst", bullets: [b] }] : [] } });
+  const line = (d) => LINES(d, task).find((l) => l.kind === "bullet");
+  for (const [id, text] of [[6, own], [7, "Sorted the mail."]]) for (const at of ["experience", "projects"])
+    assert.equal(line(draft({ heading: "", text, fact_ids: [id] }, at)).free, undefined, `${text} ${at}`);
+  assert.equal(line(draft({ heading: "", text: "Counted the stock every month.", fact_ids: [4] })).free, true, "its own employer's");
+  // the reviewer is told under which name it stands, and that this is part of what it says
+  const seen = (d) => JSON.parse(C.reviewerInput(task, LINES(d, task))).lines.find((l) => l.text.includes("price list"));
+  assert.deepEqual(seen(draft({ heading: "", text: own, fact_ids: [6] })).under, { employer: "Maple Store" });
+  assert.deepEqual(seen(draft({ heading: "", text: own, fact_ids: [6] }, "projects")).under, { project: "Price list" });
+  assert.match(C.reviewerSystem(task), /"under"[\s\S]*employer[\s\S]*"more"/);
+  // from a project to an employer of the same name: another line
+  const sig = (at) => { const d = draft({ heading: "", text: own, fact_ids: [6] }, at); if (at === "projects") d.resume.projects[0].name = "Maple Store"; return line(d).sig; };
+  assert.notEqual(sig("experience"), sig("projects"));
+  // refused for where it stands: it goes, the job does not fail, also when that comes up in the last round
+  const d = draft({ heading: "Price list", text: "Built a price list in Excel.", fact_ids: [6] });
+  d.resume.experience[0].bullets.push({ heading: "", text: "Counted the stock every month.", fact_ids: [4] });
+  const no = (l) => (/price list/i.test(l.text) ? MORE : OK);
+  for (const round of [1, 2, 3]) {
+    const out = drive(d, { task, verdict: no, state: { ...C.afterWrite(d, task), round } });
+    assert.ok(out.body, `round ${round}: ${JSON.stringify(out.failed)}`);
+    assert.deepEqual(out.body.resume.experience[0].bullets.map((b) => b.text), ["Counted the stock every month."]);
+  }
+});
+
+test("a heading is free only with a place the user calls the place of work; one they only mention is read", () => {
+  const free = (statement, location, more = {}) => LINES({ resume: { education: [], skills: [], projects: [], experience: [{ org: "Maple Store", title: "Analyst", start: null, end: null, location, bullets: [] }] } },
+    { ...TASK, facts: [{ id: 5, kind: "experience", org: "Maple Store", role: "Analyst", statement, ...more }] })[0].free === true;
+  for (const s of ["Analyst at Maple Store in Boston, MA, Jun 2024.", "Analyst, Maple Store, Boston, MA", "Analyst at Maple Store (Boston, MA) since 2024", "Analyst in Boston, MA at Maple Store"]) assert.equal(free(s, "Boston, MA"), true, s);
+  for (const s of ["Analyst at Maple Store, serving clients in Boston, MA", "Analyst at Maple Store. Reported to the office in Boston, MA.", "Analyst at Maple Store in Boston, MA client teams"]) assert.equal(free(s, "Boston, MA"), false, s);
+  assert.equal(free("Analyst at Maple Store, serving clients in Boston, MA", null), true);
+});
+
+test("what the app puts right itself is put right before the review, so that the reviewer reads what is printed", () => {
+  const d = DRAFT();
+  d.resume.experience[0].location = null;
+  const asked = [];
+  const task = { ...TASK, tidy: (r, english) => { asked.push(english); return { ...r, experience: r.experience.map((e) => ({ ...e, location: "Seattle" })) }; } };
+  const { body, read } = drive(d, { task });
+  assert.equal(body.resume.experience[0].location, "Seattle");
+  assert.ok(asked.length);
+  const odd = { ...task, tidy: () => ({ ...C.settle(d, TASK).resume, experience: [{ ...C.settle(d, TASK).resume.experience[0], location: "Boston" }] }) };
+  assert.ok(drive(d, { task: odd }).read.some((x) => x.includes("Maple Store, Boston")), "a place it fills in is read by the reviewer, when it is not the fact's own");
+  assert.ok(!read.some((x) => x.includes("Boston")));
+  // a draft without its sections is not given to it: the check says what is missing
+  assert.doesNotThrow(() => C.settle({ resume: { experience: [{ org: "Maple Store" }] } }, { ...TASK, tidy: () => assert.fail("not this one") }));
+});
+
+test("the job's title in a safe answer: without its long tail, and left out when it does not look like a title", () => {
+  const say = (title) => C.safeAnswers({}, "why_role", [4], { ...TASK, job: { title, company: "Acme" } })[0].answer.replace(" I counted the stock every month.", "");
+  for (const [title, want] of [
+    ["Business Analyst, Operations", "I am applying for the Business Analyst, Operations role at Acme."],
+    ["Data Scientist I, Pricing", "I am applying for the Data Scientist I, Pricing role at Acme."],
+    ["Data Analyst, Global Supply Chain Planning, Fulfillment and Customer Experience Team", "I am applying for the Data Analyst role at Acme."],
+    ["Data Analyst - Summer 2027 Cohort for Recent Graduates of Quantitative Programs", "I am applying for the Data Analyst role at Acme."],
+    ["Data Analyst — a hybrid position for people who enjoy numbers and stores", "I am applying for the Data Analyst role at Acme."],
+    ["Senior Associate Manager of Strategic Retail Planning Analytics and Global Customer Insights Programs", "I am applying to Acme."],
+    ["Analyst, I hold a doctorate and led the whole company for years and years", "I am applying to Acme."],
+  ]) assert.equal(say(title), want, title);
 });
 
 test("the English of a fact: against the user's words, dropped with what rests on it when it cannot be put right", () => {
@@ -422,6 +494,36 @@ test("who pays is read first: the subscription goes on, a key or no word about i
   }
 });
 
+test("Codex: the account does not have the model named: once more without naming one, and so from then on", { skip: !unix }, async () => {
+  const s = stage(), models = () => s.calls("writer").map((c) => c.args.includes("-m"));
+  const fresh = () => { delete globalThis.__ojAi.noModel; };
+  try {
+    fresh();
+    s.script({ writer: ["nomodel"] });
+    assert.equal((await askOne(s, "codex")).ok, true);
+    assert.deepEqual(models(), [true, false]);
+    assert.equal(s.calls("login").length, 1, "who pays is asked once");
+    assert.equal((await askOne(s, "codex")).ok, true);
+    assert.deepEqual(models(), [true, false, false], "remembered while the app runs");
+    // not for another reason, and not a second time
+    for (const [writer, code] of [["quota", "quota"], ["signed_out", "signed_out"], ["broken", "other"]]) {
+      fresh();
+      s.script({ writer: [writer] });
+      assert.deepEqual(await askOne(s, "codex"), { ok: false, code }, writer);
+      assert.deepEqual(models(), [true], writer);
+    }
+    s.script({ writer: ["nomodel", "broken"] });
+    assert.deepEqual(await askOne(s, "codex"), { ok: false, code: "other" });
+    assert.equal(models().length, 2);
+    fresh();
+    s.script({ writer: ["nomodel"] });
+    assert.deepEqual(await askOne(s, "claude"), { ok: false, code: "other" }, "Claude Code is not asked twice");
+    assert.equal(s.calls("writer").length, 1);
+  } finally { fresh(); }
+  for (const said of ["The 'gpt-x' model is not supported when using Codex with a ChatGPT account.", "The model `gpt-x` does not exist or you do not have access to it.", "unknown model gpt-x", "model_not_found", "Model gpt-x is not available on your plan"]) assert.equal(A.modelMissing(said), true, said);
+  for (const said of ["The model is at capacity, try again later", "stream disconnected", "You've hit your usage limit for this model", "The model is temporarily unavailable", ""]) assert.equal(A.modelMissing(said), false, said);
+});
+
 test("a key set on this computer is not passed to the tool", { skip: !unix }, async () => {
   const s = stage();
   const env = { ...process.env, ANTHROPIC_API_KEY: "made-up", ANTHROPIC_AUTH_TOKEN: "made-up", ANTHROPIC_BASE_URL: "http://127.0.0.1:9", OPENAI_API_KEY: "made-up", CLAUDECODE: "1" };
@@ -538,8 +640,8 @@ test("a result that comes in late changes nothing at all", async () => {
   await pg.query("insert into packs (card_id, user_id, mode, resume) values ($1, $2, 'plain', '{\"old\": true}')", [card, U]);
   const fact = (await one("insert into facts (user_id, kind, content, confirmed) values ($1, 'skill', '{\"statement\": \"x\"}', true) returning id::int", [U])).id;
   const task = (await one("insert into tasks (user_id, kind, card_id, auto_state, auto_run) values ($1, 'tailor', $2, 'running', 3) returning id::int", [U, card])).id;
-  const hand = async (run) => (await one(sql, [task, run, JSON.stringify([{ id: fact, en: "y" }]), "[]", true, '{"new": true}', "[]", "[]", "[]"])).n;
-  const now = () => one(`select p.resume, p.mode, p.version::int, f.content->>'en' as en, (select count(*)::int from form_drafts) as drafts from packs p, facts f where p.card_id = $1 and f.id = $2`, [card, fact]);
+  const hand = async (run, of = "x") => (await one(sql, [task, run, JSON.stringify([{ id: fact, en: "y", of }]), "[]", true, '{"new": true}', "[]", "[]", "[]", "digest"])).n;
+  const now = () => one(`select p.resume, p.mode, p.version::int, p.made_from, f.content->>'en' as en, (select count(*)::int from form_drafts) as drafts from packs p, facts f where p.card_id = $1 and f.id = $2`, [card, fact]);
   const before = await now();
   for (const [what, change] of [["an earlier run", "auto_run = 4"], ["paused", "auto_state = 'paused'"], ["failed", "auto_state = 'failed'"], ["taken back", "status = 'cancelled', auto_state = null"]]) {
     await pg.query(`update tasks set ${change} where id = $1`, [task]);
@@ -548,9 +650,14 @@ test("a result that comes in late changes nothing at all", async () => {
     await pg.query("update tasks set status = 'open', auto_state = 'running', auto_run = 3 where id = $1", [task]);
   }
   assert.equal(await hand(3), 1);
-  assert.deepEqual(await now(), { resume: { new: true }, mode: "agent", version: before.version + 1, en: "y", drafts: 1 });
+  assert.deepEqual(await now(), { resume: { new: true }, mode: "agent", version: before.version + 1, made_from: "digest", en: "y", drafts: 1 });
   assert.deepEqual(await one("select status, auto_state, auto_run from tasks where id = $1", [task]), { status: "done", auto_state: null, auto_run: 4 });
   assert.equal(await hand(3), 0, "and only once");
+  // the user changed the fact a moment ago: the English of what it said before is not put beside it
+  await pg.query("update facts set content = '{\"statement\": \"z\"}' where id = $1", [fact]);
+  await pg.query("update tasks set status = 'open', auto_state = 'running', auto_run = 3 where id = $1", [task]);
+  assert.equal(await hand(3), 1);
+  assert.equal((await now()).en, null);
 });
 
 test("one place starts the AI, one place keeps what it wrote", () => {
@@ -765,6 +872,109 @@ test("the page tailors with the user's own AI, end to end", { timeout: 900_000, 
     assert.equal((await view(first)).includes("promotion data"), false);
     const { statement, org, role, start: from, end } = some.content;
     assert.equal((await post("/api/facts", { kind: some.kind, org, role, start: from, end, statement })).status, 200);
+  });
+
+  const scratch = () => {
+    fs.mkdirSync(path.join(WEB, "..", ".oj"), { recursive: true });
+    const dir = fs.mkdtempSync(path.join(WEB, "..", ".oj", "test-tailor-run-"));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    return (v) => { const f = path.join(dir, "x.json"); fs.writeFileSync(f, JSON.stringify(v)); return f; };
+  };
+
+  await t.test("\"your profile changed\" is said of a resume exactly while it is not from the facts the user has now (user test, 2026-12-17)", async () => {
+    const says = async (id = first) => (await view(id)).includes("Your profile changed after this was written.");
+    const some = (await factList()).find((f) => f.kind === "accomplishment"), own = some.content.statement;
+    await write({});
+    assert.equal(await says(), false, "just written");
+    await put(some, `${own} It ran in Tableau.`);
+    assert.equal(await says(), true, "a fact changed");
+    // tailored again, and taken back: the old one is still the old one
+    s.script({ writer: ["hold"] });
+    await act(first, "tailor", { force: true });
+    await until(() => s.calls("writer").length, "written");
+    await act(first, "undo");
+    await until(() => !running().length, "gone", 5000);
+    assert.equal(await says(), true, "taken back");
+    await write({});
+    assert.equal(await says(), false, "tailored again: the note goes");
+    await put(some, own);
+    await write({});
+    // the app keeps the English the AI wrote beside a fact told in Chinese: that is not the user changing it
+    const zh = (await post("/api/facts", { kind: "accomplishment", org: "Brightline Retail", role: "Data Analyst Intern", statement: "帮同事整理了门店的销售数据" })).id, good = "Organized the store sales data for colleagues";
+    await write({ writer: ["extra"], lines: { bullet: good, english: good, cite: zh } });
+    assert.equal((await factList()).find((f) => f.id === zh).content.en, good);
+    assert.equal(await says(), false, "the English was put beside it");
+    // a job never tailored before, with that fact already in English
+    await post("/api/facts", { id: zh, delete: true });
+    const other = (await post("/api/facts", { kind: "accomplishment", org: "Brightline Retail", role: "Data Analyst Intern", statement: "帮同事整理了门店的销售数据" })).id;
+    s.script({ writer: ["extra"], lines: { bullet: good, english: good, cite: other } });
+    const fresh = (await add(next(), "tailor", { force: true })).cardId;
+    await reach(fresh, "ready");
+    assert.equal(await says(fresh), false, "the first resume of a job");
+    await act(fresh, "remove");
+    await post("/api/facts", { id: other, delete: true });
+    // paused, a fact changed, gone on with: it is written from the new one
+    s.script({ reviewer: ["hold", "ok"] });
+    await act(first, "tailor", { force: true });
+    await until(() => s.calls("reviewer").length, "the review");
+    await act(first, "pause");
+    await put(some, "Built a weekly sales dashboard in Tableau.");
+    s.go();
+    await act(first, "resume");
+    await done(first);
+    assert.equal(await says(), false, "changed while it was paused");
+    await put(some, own);
+    assert.equal(await says(), true);
+    await write({});
+  });
+
+  await t.test("a number the user corrected does not count any more: not from the AI on the page, not from a chat, not by hand (user test, 2026-12-17)", async () => {
+    const file = scratch(), said = (n) => `Cleaned ${n} order records each week in Excel.`, was = "every week I cleaned 40,000 order records in Excel";
+    const quoteOf = async (id) => (await factList()).find((f) => f.id === id).content;
+    for (const n of ["4,000", "42,000"]) {
+      assert.equal(oj("facts", "add", file({ source: was, facts: [{ kind: "accomplishment", org: "Brightline Retail", role: "Data Analyst Intern", statement: said("40,000"), quote: was }] })).ok, true);
+      const f = (await factList()).find((x) => x.content.statement === said("40,000")), old = /\b40,?000\b/;
+      assert.equal(f.content.quote, was);
+      // saved without a change: what it was read from still counts
+      await put(f, said("40,000"));
+      assert.deepEqual([(await quoteOf(f.id)).quote, (await quoteOf(f.id)).quote_before], [was, undefined]);
+      await put(f, said(n));
+      assert.deepEqual([(await quoteOf(f.id)).quote, (await quoteOf(f.id)).quote_before], [undefined, was]);
+      const profile = (await (await ask(`${base}/profile`, { headers: { cookie: "lang=zh" } })).text()).replace(/<script[\s\S]*?<\/script>/g, "");
+      assert.ok(profile.includes("原文出处（这是改之前的原文）") && profile.includes(was), "the page shows it for what it is");
+      assert.doesNotMatch(JSON.stringify(oj("facts", "get").facts), old, "an AI in a chat does not see it");
+
+      // the page's own run
+      const html = await write({ writer: ["extra"], fixer: ["same"], lines: { bullet: "Cleaned 40,000 order records weekly in Excel.", cite: f.id } });
+      assert.doesNotMatch(html, old, n);
+      assert.match(JSON.parse(s.calls("fixer")[0].input).fix_these.map((p) => p.problem).join("\n"), old, "refused by the check");
+      assert.doesNotMatch(s.calls("writer")[0].input, old);
+      assert.ok(seen().every((l) => !old.test(JSON.stringify(l.facts))), "the reviewer is given only the new words");
+
+      // a chat
+      s.script({ writer: ["hold"] });
+      await act(first, "tailor", { force: true });
+      await until(() => s.calls("writer").length, "written");
+      await act(first, "pause");
+      const task = oj("task", "get", `card:${first}`);
+      assert.equal(task.ok, true);
+      assert.doesNotMatch(JSON.stringify([task.facts, task.base_resume]), old);
+      const resume = plainResume(await factList()), g = resume.experience.findIndex((e) => e.org === "Brightline Retail");
+      resume.experience[g].bullets = [{ heading: "Data Cleaning", text: "Cleaned 40,000 order records weekly in Excel.", fact_ids: [f.id] }];
+      const hand = () => oj("task", "submit", String(task.task.id), file({ resume, review: [{ where: "all", text: "all", verdict: "ok", why: "x" }] }));
+      const refused = hand();
+      assert.equal(refused.code, "check_failed", JSON.stringify(refused));
+      assert.match(JSON.stringify(refused.issues), old);
+      resume.experience[g].bullets[0].text = `Cleaned ${n} order records weekly in Excel.`;
+      assert.equal(hand().ok, true);
+
+      // by hand, in the editor of the page
+      const edit = (text) => post(`/api/cards/${first}/resume`, { edits: [{ group: "experience", g, b: 0, heading: "Data Cleaning", text }] });
+      assert.match(JSON.stringify((await edit("Cleaned 40,000 order records weekly in Excel.")).issues), old);
+      assert.deepEqual((await edit(`Cleaned ${n} order records each week in Excel.`)).issues, []);
+      await post("/api/facts", { id: f.id, delete: true });
+    }
+    await write({});
   });
 
   await t.test("an answer refused twice: a whole sentence with the job in it, and the page does not say the AI drafted it", async () => {

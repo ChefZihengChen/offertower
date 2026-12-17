@@ -1,38 +1,27 @@
 "use client";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText } from "@/lib/labels";
 import type { Auto, Stage } from "@/lib/queue";
-import { whyNotMade, type Why } from "./stage-text";
+import { starting as startWord, whyNotMade, type Why } from "./stage-text";
 import { StageTag } from "./StageTag";
 import { StepLink } from "./StepLink";
 import { btn, link } from "./ui";
 
-/** True once `on` has lasted a moment, so that a quick answer does not make the button's words flicker. */
-function useSlow(on: boolean, ms = 300) {
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    if (!on) return;
-    const timer = window.setTimeout(() => setSlow(true), ms);
-    return () => { window.clearTimeout(timer); setSlow(false); };
-  }, [on, ms]);
-  return on && slow;
-}
-
 /** "定制材料" and what it turns into: in line, being tailored, paused, ready, not finished, applied. Pure display: the state
  *  comes in as stage and auto (lib/queue.ts), and each press goes out through the on… callbacks.
- *  busy: a press is being sent. refused: the code the last press came back with while the job stayed as it was (no AI tool,
- *  no experience yet, no connection): the sentence and the next step appear under the button.
+ *  busy: a press is being sent; starting: it is "定制材料" or "再试一次", and the button says so at once.
+ *  refused: the code the last press came back with while the job stayed as it was (no AI tool, no experience yet, no
+ *  connection): the sentence and the next step appear under the button.
  *  about: company and job, for screen readers. posting: the posting's address. onSave: "save it for now"
  *  after a refusal; only where no SaveButton stands beside this one. made: finished materials are there already, so the
  *  press only puts the job back on the list. */
-export function TailorButton({ locale, stage, auto, cardId, sample = false, made = false, busy = false, refused = null, ai = null, about = "", posting = null, size = "sm", tone = "primary", className = "", onTailor, onPause, onResume, onUndo, onSave }: {
-  locale: Locale; stage: Stage | null; auto: Auto | null; cardId?: number | null; sample?: boolean; made?: boolean; busy?: boolean; refused?: string | null;
+export function TailorButton({ locale, stage, auto, cardId, sample = false, made = false, busy = false, starting = false, refused = null, ai = null, about = "", posting = null, size = "sm", tone = "primary", className = "", onTailor, onPause, onResume, onUndo, onSave }: {
+  locale: Locale; stage: Stage | null; auto: Auto | null; cardId?: number | null; sample?: boolean; made?: boolean; busy?: boolean; starting?: boolean; refused?: string | null;
   ai?: string | null; about?: string; posting?: string | null; size?: "sm" | "md"; tone?: "primary" | "secondary"; className?: string;
   onTailor: () => void; onPause: () => void; onResume: () => void; onUndo: () => void; onSave?: () => void;
 }) {
   const t = tFor(locale);
-  const slow = useSlow(busy);
   const root = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
   // The button that was pressed is gone once the state changes: the keyboard goes on from what stands in its place,
@@ -50,6 +39,7 @@ export function TailorButton({ locale, stage, auto, cardId, sample = false, made
   );
   const second = `inline-flex min-h-10 items-center sm:min-h-8 ${link}`;
   const undo = small(t("撤销", "Undo"), onUndo);
+  const again = starting ? startWord(t) : t("再试一次", "Try again");
 
   /** The sentence and the ways on. The first one is a button, the others are links or plain words. */
   const told = (why: Why, rest: React.ReactNode, alert = false) => (
@@ -58,7 +48,7 @@ export function TailorButton({ locale, stage, auto, cardId, sample = false, made
       <p role={alert ? "alert" : undefined} className="text-slate-700">{why.text}</p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         {why.next.map((n, i) => n === "retry"
-          ? i ? <span key="retry">{small(t("再试一次", "Try again"), onTailor)}</span> : <button key="retry" type="button" aria-label={named(t("再试一次", "Try again"))} aria-busy={busy} onClick={press(onTailor)} className={btn.secondarySm}>{t("再试一次", "Try again")}</button>
+          ? i ? <span key="retry">{small(again, onTailor)}</span> : <button key="retry" type="button" disabled={busy} aria-label={named(again)} aria-busy={busy} onClick={press(onTailor)} className={btn.secondarySm}>{again}</button>
           : <StepLink key={n.href} to={n} look={i ? second : btn.secondarySm} />)}
         {rest}
       </div>
@@ -92,7 +82,7 @@ export function TailorButton({ locale, stage, auto, cardId, sample = false, made
   else {
     const why = refused ? whyNotMade(t, refused, { ai, posting }) : null;
     const look = size === "md" ? (tone === "primary" ? btn.primary : btn.secondary) : tone === "primary" ? btn.primarySm : btn.secondarySm;
-    const word = slow ? t("正在加入…", "Adding…") : refused && !why ? t("再试一次", "Try again") : made ? t("放回等待投递", "Back to Ready to apply") : t("定制材料", "Tailor materials");
+    const word = starting ? startWord(t) : refused && !why ? again : made ? t("放回等待投递", "Back to Ready to apply") : t("定制材料", "Tailor materials");
     const save = onSave && small(t("先收藏", "Save it for now"), onSave);
     body = (
       <div className="flex flex-col items-start gap-1.5">

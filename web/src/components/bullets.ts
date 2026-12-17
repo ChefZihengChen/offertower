@@ -1,0 +1,27 @@
+import type { Issue, Resume } from "@/lib/types";
+import type { Refused } from "./stage-text";
+
+/** Every line of a resume that can be reworded by hand, in the order it is printed. */
+export const bulletRows = (resume: Resume) => (["experience", "projects"] as const).flatMap((group) => resume[group].flatMap((g, gi) =>
+  g.bullets.map((b, bi) => ({ key: `${group}-${gi}-${bi}`, group, g: gi, b: bi, where: "org" in g ? g.org : g.name, heading: b.heading, text: b.text }))));
+
+/** at: the line it is about (bulletRows key); null when it is about something else, or when it cannot be told. */
+export type Marked = Refused & { at: string | null };
+
+/** What the check found, each with its line. The check names a line by employer and heading, and several lines may share
+ *  both: then each of them is put to the same check alone (`check`). One that still cannot be told is left open. */
+export function markIssues(resume: Resume, issues: Issue[], check: (r: Resume) => Issue[]): Marked[] {
+  const rows = bulletRows(resume), taken = new Set<string>();
+  const same = (a: Issue, b: Issue) => a.where === b.where && a.problem.en === b.problem.en;
+  return issues.map((x) => {
+    const here = rows.filter((r) => `${r.where} · ${r.heading}` === x.where);
+    const only = (r: (typeof rows)[number]): Resume => ({ ...resume,
+      experience: resume.experience.map((e, i) => ({ ...e, bullets: r.group === "experience" && r.g === i ? [e.bullets[r.b]] : [] })),
+      projects: resume.projects.map((p, i) => ({ ...p, bullets: r.group === "projects" && r.g === i ? [p.bullets[r.b]] : [] })) });
+    // two lines with the same fault have the same reason twice, in the lines' order
+    const row = here.length < 2 ? here[0] : here.filter((r) => check(only(r)).some((y) => same(x, y))).find((r) => !taken.has(`${r.key} ${x.problem.en}`));
+    if (!row) return { ...x, at: null };
+    taken.add(`${row.key} ${x.problem.en}`);
+    return { ...x, at: row.key, text: row.text };
+  });
+}

@@ -3,7 +3,7 @@ import { getUser } from "@/lib/auth";
 import { json, one, q } from "@/lib/db";
 import { getFacts, getProfile } from "@/lib/feed";
 import { fitOnePage, fitsOnePage } from "@/lib/pdf";
-import { check, tidy } from "@/lib/resume";
+import { asStored, check, tidy } from "@/lib/resume";
 import { skillsIn } from "@/lib/vocab";
 import type { Issue, Resume } from "@/lib/types";
 
@@ -17,7 +17,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]/resu
   if (!Number.isInteger(id) || !Array.isArray(b?.edits)) return NextResponse.json({ error: "bad_request" }, { status: 400 });
   const pack = await one<{ resume: Resume }>("select resume from packs where card_id = $1 and user_id = $2", [id, u.id]);
   if (!pack) return NextResponse.json({ error: "not found" }, { status: 404 });
-  const resume: Resume = structuredClone(pack.resume);
+  const resume: Resume = asStored(structuredClone(pack.resume));
   const groups = { experience: resume.experience, projects: resume.projects };
   for (const e of b.edits as { group?: unknown; g?: unknown; b?: unknown; heading?: unknown; text?: unknown }[]) {
     const list = e?.group === "experience" || e?.group === "projects" ? groups[e.group] : null;

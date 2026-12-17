@@ -111,14 +111,18 @@ test("section 3: the level the user gave stays (\"会一点\" is basic), or the 
   // a level is the user's only for the skill they gave it to: "Excel 比较熟，QuickBooks 用过"
   assert.deepEqual(problems(edit((r) => { r.skills[0].items = ["Excel (proficient)", "QuickBooks"]; })), []);
   assert.match(problems(edit((r) => { r.skills[0].items = ["Excel", "QuickBooks (proficient)"]; })).join("\n"), /Skill levels you did not state: QuickBooks \(proficient\)/);
-  assert.deepEqual(R.tidy(edit((r) => { r.skills[0].items = ["Excel (proficient)", "QuickBooks (proficient)", "Proficient in SQL"]; }), facts, who).skills[0].items, ["Excel (proficient)", "QuickBooks", "SQL (basic)"]);
+  assert.deepEqual(R.tidy(edit((r) => { r.skills[0].items = ["Excel (proficient)", "QuickBooks (proficient)", "Proficient in SQL"]; }), facts, who).skills[0].items, ["Excel (proficient)", "QuickBooks", "SQL"]);
   // a list under one level: all of it has that level
   const list = [fact(1, "skill", null, null, null, null, "熟练使用 Python、SQL 和 Tableau，R 学过一点", "Proficient in Python, SQL and Tableau; has learned a little R.")];
   const skills = (items) => R.check({ education: [], experience: [], projects: [], skills: [{ category: "Tools", items, fact_ids: [1] }] }, list, who).map((i) => i.problem.en).join("\n");
   assert.equal(skills(["Python (proficient)", "SQL (proficient)", "Tableau (advanced)", "R (basic)"]), "");
   assert.match(skills(["R (proficient)"]), /Skill levels you did not state: R \(proficient\)/);
   assert.match(skills(["Python", "R"]), /You called these basic.*: R\./);
-  const t = R.tidy(edit((r) => { r.skills[0].items = ["Excel", "SQL", "QuickBooks"]; }), facts, who);
+  // the level is written in before a review (filledIn); tidy runs after it as well and adds nothing, so the check still asks for it
+  const bare = edit((r) => { r.skills[0].items = ["Excel", "SQL", "QuickBooks"]; });
+  assert.deepEqual(R.tidy(bare, facts, who).skills[0].items, ["Excel", "SQL", "QuickBooks"]);
+  assert.match(problems(R.tidy(bare, facts, who)).join("\n"), /You called these basic/);
+  const t = R.tidy(R.filledIn(bare, facts, who), facts, who);
   assert.deepEqual(t.skills[0].items, ["Excel", "SQL (basic)", "QuickBooks"]);
   assert.deepEqual(problems(t), []);
   assert.deepEqual(problems(edit((r) => { r.skills[0].items = ["Excel", "QuickBooks"]; })), []);

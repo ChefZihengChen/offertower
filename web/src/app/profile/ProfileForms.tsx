@@ -132,6 +132,9 @@ export function Facts({ locale, facts }: { locale: Locale; facts: Fact[] }) {
                     {f.content.quote && f.content.quote !== f.content.statement && (
                       <details className="text-xs text-slate-500"><summary className="cursor-pointer">{t("原文出处", "Source")}</summary><p className="mt-1 whitespace-pre-wrap rounded bg-slate-50 p-2">{f.content.quote}</p></details>
                     )}
+                    {f.content.quote_before && (
+                      <details data-quote-before className="text-xs text-slate-500"><summary className="cursor-pointer">{t("原文出处（这是改之前的原文）", "Source (the text before you changed it)")}</summary><p className="mt-1 whitespace-pre-wrap rounded bg-slate-50 p-2">{f.content.quote_before}</p></details>
+                    )}
                   </div>
                   {f.confirmed && <span className="shrink-0 text-xs text-emerald-700">{t("已确认", "Confirmed")}</span>}
                   <button disabled={busy} onClick={() => { setEditing(draftOf(f)); setErr(null); }} className="shrink-0 text-xs text-slate-500 underline disabled:opacity-40">{t("改", "Edit")}</button>

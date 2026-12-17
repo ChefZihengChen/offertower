@@ -282,6 +282,12 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
   await t.test("the question list: yellow from the profile, red for the user, grey when it may stay empty", async () => {
     const id = (await html("/apply")).match(/href="\/apply\/(\d+)"[\s\S]{0,400}Lumenfield/)[1];
     const p = await html(`/apply/${id}`);
+    // these resumes are from before a line had a heading: the page and the PDF do without
+    const shown = p.replace(/<script[\s\S]*?<\/script>/g, "");
+    assert.match(shown, /<li>Built weekly sales reports in SQL/);
+    assert.doesNotMatch(shown, /undefined/);
+    const pdf = await ask(`${base}/api/cards/${id}/pdf`);
+    assert.deepEqual([pdf.status, pdf.headers.get("content-type")], [200, "application/pdf"]);
     assert.equal((p.match(/data-check="legal"/g) ?? []).length, 1, "sponsorship only: the F-1 student's work authorization is red until the CPT or OPT is said to be approved");
     assert.equal((p.match(/data-check="voluntary"/g) ?? []).length, 1, "gender only: the other two have no matching option");
     assert.match(p, /标红的 3 项要你自己答，标黄的 4 项已替你答好，请核对。/);

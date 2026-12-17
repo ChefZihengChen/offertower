@@ -1239,7 +1239,7 @@ export function tidyAnswer(s: string) {
 }
 
 // words that claim how much or how often; true only if the cited facts say so
-const DEGREE_WORDS = /\b(daily|every day|day[- ]to[- ]day|weekly|regularly|routinely|extensive(ly)?|expert(ise)?|proficient|proficiency|fluent(ly)?|advanced|mastery|in[- ]depth|deep (knowledge|experience|expertise)|\d+\+? years?)\b/gi;
+const DEGREE_WORDS = /\b(daily|every day|day[- ]to[- ]day|weekly|regularly|routinely|extensive(ly)?|expert(ise)?|proficient|proficiency|fluent(ly)?|advanced|mastery|in[- ]depth|deep (knowledge|experience|expertise)|highly (skilled|experienced|trained|qualified)|seasoned|(several|many|multiple|numerous|a few|a number of) years|years of|decades? of|\d+\+? years?)\b/gi;
 // capitalised words that name nothing: sentence openers and everyday words the model writes with a capital
 const PLAIN = new Set(("i i'm i've i'd i'll my me we our the a an in on at as it its this that these those and but or so for to of with from by during after before while when where what which who why how " +
   "yes no not also both each one two three first second then there their they he she you your is are was were be been have has had do did does can could would should will may might must if because although since " +
@@ -1260,20 +1260,26 @@ function factWords(f: CheckFact, tools: CheckTools) {
   return [f.content.statement, f.content.quote, f.content.org, f.content.role, ...(f.content.numbers ?? []), f.content.start, f.content.end, tools.english?.(f)].filter(Boolean).join(" ");
 }
 
+const ANALYST = /^(?:(?!(?:to|for|of|with|under|the|supporting|assisting)\b)[\w.&/-]+,?\s+){0,4}data analyst(?:\s+(?:intern(?:ship)?|co-?op|trainee|[ivx]+|\d))*\s*(?:$|[,(/–—-])/i;
 /** Who the job is with, and its posting. */
 export type Employer = { company?: string | null; posting?: string | null };
-const OF_USER = /\b(?:I|[Mm]e|[Mm]y|[Mm]ine|[Mm]yself|[Ww]e|[Uu]s|[Oo]urs?)\b/, USER_COMES_IN = /[,;–—]\s*(?:and |so |but )?(?=(?:I|[Mm]y|[Ww]e|[Oo]ur)\b)/;
-/** The places the posting names that a sentence repeats of the company alone ("Cobalt Transit runs shuttles in the Pacific Northwest"):
- *  no claim about the user. Only what stands before the user comes in (", and I ..."), only after a word of place, and only a
- *  statement with the company as its subject. A tool or product of the company's is not let through by this. */
-function placesOfEmployer(sentence: string, { company, posting }: Employer, tools: CheckTools): string[] {
+// the user, or anybody else, in a sentence that is to be about the company alone
+const SOMEBODY = /\b(?:I|[Mm]e|[Mm]y|[Mm]ine|[Mm]yself|[Ww]e|[Uu]s|[Oo]urs?|[Yy]ours?|[Yy]ou|[Hh]e|[Ss]he|[Hh]is|[Hh]er|[Aa]pplicants?|[Cc]andidates?|[Ss]ome(?:one|body)|[Aa]ny(?:one|body)|person|interns?|who|whose|home|li(?:ves?|ved|ving)|study|studied|studies|grew up|born|years?)\b/;
+// words that point back at the place just named
+const THERE = /\b(?:there|here|it|where|nearby|(?:that|this|the|the same) (?:city|region|area|place|town|state))\b/i;
+/** The places the posting names that a sentence repeats of the company alone ("Cobalt Transit runs shuttles in the Pacific Northwest."):
+ *  no claim about the user. Only a sentence with the company as its subject and nobody else in it, after a word of place, and
+ *  only while neither it nor the next sentence points back at the place ("I know it well from living there"): then it is about the
+ *  user after all. A tool or product of the company's is not let through by this. */
+function placesOfEmployer(sentence: string, next: string, { company, posting }: Employer, tools: CheckTools, orgs: string[]): string[] {
   const name = (company ?? "").trim();
   if (!name || !posting) return [];
   // "I am interested in <company> because it ...": what follows is again the company's
   const wish = /^(?:I['’]m|I am) (?:interested in|applying to) /.exec(sentence)?.[0] ?? "", because = `${name} because it`;
-  const head = (wish && sentence.slice(wish.length).startsWith(because) ? name + sentence.slice(wish.length + because.length) : sentence).split(USER_COMES_IN)[0].trim();
-  if (OF_USER.test(head) || !head.startsWith(name) || !/^ [a-z]+s\b/.test(head.slice(name.length))) return [];
-  return [...head.slice(name.length).matchAll(/\b(?:in|across|throughout|around) (?:the )?([A-Z][a-z]+(?: [A-Z][a-z]+)*)/g)].map((m) => m[1])
+  const said = wish && sentence.slice(wish.length).startsWith(because) ? name + sentence.slice(wish.length + because.length) : sentence;
+  const rest = said.slice(name.length);
+  if (!said.startsWith(name) || !/^ [a-z]+s\b/.test(rest) || SOMEBODY.test(rest) || THERE.test(rest) || THERE.test(next) || orgs.some((o) => rest.includes(o))) return [];
+  return [...rest.matchAll(/\b(?:in|across|throughout|around) (?:the )?([A-Z][a-z]+(?: [A-Z][a-z]+)*)/g)].map((m) => m[1])
     .filter((p) => new RegExp(`\\b${p}\\b`).test(posting) && !tools.skillsIn?.(p).length).flatMap((p) => p.split(" "));
 }
 
@@ -1299,21 +1305,24 @@ export function answerProblem(answer: string, factIds: number[], facts: CheckFac
   const all = lc(facts.map((f) => factWords(f, tools)).join("\n") + "\n" + around);
   // tools and names: anywhere in the user's facts (as the resume's skills line is checked), or in the question itself
   const have = new Set((tools.skillsIn?.(all) ?? []).map(lc));
-  // data analysis is what a data analyst does: a user who held that title need not have written the word for the work as well
-  const analyst = facts.some((f) => f.kind === "experience" && /\bdata analyst\b/i.test(f.content.role ?? ""));
+  // data analysis is what a data analyst does: a user who held that title need not have written the word for the work as well. The
+  // title itself must be an analyst's: "Assistant to the Data Analyst", "Data Analyst Recruiter" are not. How well or how long is still
+  // theirs to say (DEGREE_WORDS).
+  const analyst = facts.some((f) => f.kind === "experience" && ANALYST.test((f.content.role ?? "").trim()));
   if (analyst) have.add("data analysis");
   const names = new Set<string>((tools.skillsIn?.(answer) ?? []).filter((n) => !have.has(lc(n))));
   const sentences = answer.split(/(?<=[.!?:;])\s+|\n+/);
-  for (const s of sentences) {
+  const orgs = facts.map((f) => (f.content.org ?? "").trim()).filter((o) => o && o !== (employer.company ?? "").trim());
+  sentences.forEach((s, n) => {
     const words = s.match(/[A-Za-z][A-Za-z0-9+#'’.&/-]*[A-Za-z0-9+#]|[A-Za-z]/g) ?? [];
-    const places = placesOfEmployer(s, employer, tools), elsewhere = s.split(USER_COMES_IN).slice(1).join(" ");
+    const places = placesOfEmployer(s, sentences[n + 1] ?? "", employer, tools, orgs);
     words.forEach((w, i) => {
-      if (places.includes(w) && !new RegExp(`\\b${w}\\b`).test(elsewhere)) return;
+      if (places.includes(w)) return;
       const inner = /[a-z][A-Z]|[A-Z]{2}|\d/.test(w);                    // PyTorch, SQL, GPT4: a name wherever it stands
       if (!/^[A-Z]/.test(w) || (i === 0 && !inner)) return;
       if (!PLAIN.has(lc(w).replace(/’/g, "'").replace(/'s$/, ""))) names.add(w.replace(/[’']s$/, ""));
     });
-  }
+  });
   const missing = [...names].filter((n) => !all.includes(lc(n)));
   if (missing.length) return { zh: `「${missing.join("」「")}」在你的事实里找不到`, en: `Not in your facts: ${missing.join(", ")}` };
   const strong = [...new Set((answer.match(DEGREE_WORDS) ?? []).map(lc))].filter((w) => !degreeSaid(w, lc(citedText)));

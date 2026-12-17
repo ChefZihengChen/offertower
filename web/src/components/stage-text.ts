@@ -42,6 +42,9 @@ export const aiStart = (t: T) => t("只有你点【定制材料】时，网页�
 export const costLine = (t: T, ai: string | null) => t(`【定制材料】用你的 ${ai ?? "Claude Code 或 Codex"} 额度，一份一般一两分钟，随时能暂停。`,
   `"Tailor materials" uses your ${ai ?? "Claude Code or Codex"} plan, usually a minute or two each. You can pause any time.`);
 
+/** On the button from the press until the server has answered. */
+export const starting = (t: T) => t("正在开始…", "Starting…");
+
 /** No tool was found: what to do, and the way for someone whose only tool the page cannot start. again: how to go on here. */
 export const noTool = (t: T, again: { zh: string; en: string }) => t(
   `这台电脑上没找到 Claude Code 或 Codex。装好其中一个并登录，${again.zh}。只用 Antigravity 的话，网页启动不了它：在 Antigravity 里打开这个项目文件夹，说「今天帮我投 3 个」就行。`,

@@ -1,5 +1,5 @@
 import "server-only";
-import { cardView } from "./cards";
+import { cardView, packInputs } from "./cards";
 import { json, one, q } from "./db";
 import { logEvent } from "./events";
 import { getFacts, getProfile } from "./feed";
@@ -78,6 +78,7 @@ function failCode(e: unknown) {
  *  card; never throws. */
 export async function makePack(userId: string, cardId: number) {
   try {
+    const from = await packInputs(userId);
     const [c, p, all] = await Promise.all([cardView(userId, cardId), getProfile(userId), getFacts(userId)]);
     if (!c || !p) throw new Error("card or profile not found");
     const facts = all;
@@ -126,13 +127,13 @@ export async function makePack(userId: string, cardId: number) {
       { key: "why_company", label: { zh: "为什么想加入这家公司", en: "Why do you want to work here?" }, value: "", note: handed },
       { key: "why_role", label: { zh: "为什么适合这个岗位", en: "Why are you a good fit?" }, value: "", note: handed },
     ];
-    await q(`insert into packs (card_id, user_id, mode, resume, issues, answers, keywords, gaps, form)
-             values ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb)
+    await q(`insert into packs (card_id, user_id, mode, resume, issues, answers, keywords, gaps, form, made_from)
+             values ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10)
              on conflict (card_id) do update set version = packs.version + 1, mode = excluded.mode, resume = excluded.resume,
                issues = excluded.issues, answers = excluded.answers, keywords = excluded.keywords, gaps = excluded.gaps,
-               form = excluded.form, updated_at = now()
+               form = excluded.form, made_from = excluded.made_from, updated_at = now()
                where packs.mode <> 'agent'`,   // never replace a pack the user's AI handed in and that passed
-      [cardId, userId, "no_ai", json(resume), json(issues), json(answers), json(keywords), json(gaps), form ? json(form) : null]);
+      [cardId, userId, "no_ai", json(resume), json(issues), json(answers), json(keywords), json(gaps), form ? json(form) : null, from]);
     await q("update cards set prep = 'ready', prep_error = null, prep_done = now() where id = $1 and user_id = $2", [cardId, userId]);
   } catch (e) {
     const code = failCode(e);

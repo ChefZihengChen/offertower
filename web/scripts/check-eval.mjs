@@ -186,7 +186,22 @@ export const CASES = [
   // what the posting says of the company's place is no claim about the user; the same name in the user's own story is
   ...EMPLOYER([
     [true, "real: the company's region, from the posting", "Cobalt Transit runs commuter shuttles for hospitals and universities in the Pacific Northwest. My experience building a Tableau dashboard for store managers fits its operations focus."],
-    [true, "the same in one sentence", "Cobalt Transit runs commuter shuttles in the Pacific Northwest, and I’m interested in applying my dashboard experience there."],
+    // QA, second round: a place is let through only in a sentence about the company alone, and only while nothing points back at it
+    ...["Cobalt Transit runs commuter shuttles in the Pacific Northwest, and I’m interested in applying my dashboard experience there.",
+      "Cobalt Transit runs shuttles in the Pacific Northwest, and I built a Tableau dashboard there.",
+      "Cobalt Transit runs shuttles in the Pacific Northwest. I know it well from living there, and I built a Tableau dashboard.",
+      "Cobalt Transit runs shuttles in the Pacific Northwest. I built a Tableau dashboard in that region.",
+      "Cobalt Transit runs shuttles in the Pacific Northwest, so I moved there.",
+      "Cobalt Transit runs shuttles in the Pacific Northwest, the region where this applicant lives.",
+      "Cobalt Transit runs shuttles in the Pacific Northwest where most of the years of study were spent.",
+      "Cobalt Transit runs shuttles in the Pacific Northwest, home for the past years.",
+      "Cobalt Transit has an applicant in the Pacific Northwest ready to start.",
+      "Cobalt Transit needs someone who worked in the Pacific Northwest and knows its stores.",
+      "Cobalt Transit gets a candidate in the Pacific Northwest with shuttle experience.",
+      "Cobalt Transit serves riders in the Pacific Northwest like the stores at Northwind Foods in the Pacific Northwest.",
+    ].map((a) => [false, `the region, pointed back at: ${a.slice(15)}`, a]),
+    [true, "the company's region, then the user's own work", "Cobalt Transit runs shuttles in the Pacific Northwest. I built a Tableau dashboard for 3 store managers."],
+    [true, "the company is something in a region", "Cobalt Transit is a transit company in the Pacific Northwest. I want to do that kind of work."],
     [true, "real: interested in the company because it runs ...", "I’m interested in Cobalt Transit because it runs commuter shuttles for hospitals and universities in the Pacific Northwest. My SQL and Excel skills and experience creating a sales dashboard align with the role’s operations analysis work."],
     [false, "a history with the company", "I worked for Cobalt Transit because it runs commuter shuttles in the Pacific Northwest."],
     [false, "interested, and the region is the user's", "I’m interested in Cobalt Transit because it runs shuttles in the towns I know from my work in the Pacific Northwest."],
@@ -204,6 +219,23 @@ export const CASES = [
   X("answer", "the same, with an outcome", "I’m interested in bringing data analysis that grew sales by 20% to marketing.", [3, 5]),
   { ...X("answer", "data analysis, by someone who never did it", "I’m interested in applying my data analysis experience at Contoso Retail.", [2]),
     facts: FACTS.filter((f) => f.id === 1 || f.id === 2 || f.id === 5).map((f) => (f.id === 2 ? { ...f, content: { ...f.content, role: "Barista", statement: "Barista at Northwind Foods, Jun to Aug 2025.", quote: "Barista" } } : f)) },
+  // QA, second round: how much and how long is the user's to say, also of data analysis; the title itself must be an analyst's
+  ...["I have several years of data analysis experience.", "I have many years of data analysis experience.", "I have years of experience in data analysis.", "I am highly skilled at data analysis.",
+    "I am an expert in data analysis.", "I have extensive data analysis experience."].map((a) => X("answer", `data analysis, how much: ${a}`, a, [2, 3])),
+  ...["Assistant to the Data Analyst", "Data Analyst Recruiter", "Receptionist for the data analyst team"].map((role) => ({ ...X("answer", `data analysis, by one who was: ${role}`, "I have experience in data analysis.", [3]), facts: told(2, `${role} at Northwind Foods, Jun to Aug 2025.`, { role }) })),
+  ...["Data Analyst", "Senior Data Analyst", "Marketing Data Analyst Intern", "Data Analyst II", "Data Analyst, Pricing"].map((role) => ({ ...H("answer", `data analysis, by a ${role}`, "I have experience in data analysis.", [3]), facts: told(2, `${role} at Northwind Foods, Jun to Aug 2025.`, { role }) })),
+  { ...H("answer", "many years, as the user said", "I have many years of data analysis experience.", [2]), facts: told(2, "Data Analyst Intern at Northwind Foods in Chicago, with many years of data analysis experience, Jun to Aug 2025.") },
+  // QA, second round: a note points at the posting, the question or the list of facts; these words alone do not
+  ...["Based on the information provided by clients, I built a Python script that cleaned 40,000 order records each week.", "I cleaned 40,000 order records each week per the posting calendar.",
+    "I cleaned order records according to the posting schedule of the stores.", "I wrote a Python script with checks (per prompt) for order records.",
+  ].map((a) => H("answer", `no aside: ${a}`, a, [3])),
+  { ...H("answer", "no aside: facts #1 priority", "I made clean facts #1 priority in my Python script.", [3]), facts: told(3, "Built a Python script that cleaned order records, with clean facts #1 priority.") },
+  ...["I built a Python script (facts 2, 3).", "I built a Python script [source: posting].", "As the posting says, you run stores, and I built a Python script.", "I built a Python script, based on the information provided.",
+    "I built a Python script for order records, per the JD.", "I built a Python script (based on the question).", "According to the posting, you run stores. I built a Python script."].map((a) => X("answer", `aside: ${a}`, a, [3])),
+  { ...H("bullet", "Greek letters as symbols", "Built a Python script that sorted αβ T cell records and β values.", 3), facts: told(3, "Built a Python script that sorted αβ T cell records and β values.") },
+  X("bullet", "a word in Greek", "Built a Python script that cleaned order records, καλά.", 3),
+  // QA, second round: work done at one employer does not stand under another
+  ...OTHER_JOB(),
   { ...H("answer", "a question asked in Chinese", "我用 Python 写过清洗订单数据的脚本。", [3]), question: "请介绍一个你做过的数据项目" },
 ];
 
@@ -215,6 +247,23 @@ function EMPLOYER(rows) {
 /** The facts with the internship's (2) or the degree's (1) own words replaced: what each of these cases rests on. */
 function told(id, statement, more = {}) {
   return FACTS.map((f) => (f.id === id ? { ...f, content: { ...f.content, ...more, statement, quote: statement } } : f));
+}
+/** A second employer (20, with what was done there: 21, 22), and who each bullet is put under. */
+function OTHER_JOB() {
+  const more = [...FACTS, F(20, "experience", { org: "Harbor Books", role: "Bookseller", start: "2024-06", end: "2024-08", statement: "Bookseller at Harbor Books, Jun to Aug 2024.", quote: "Bookseller at Harbor Books, Jun to Aug 2024", numbers: [] }),
+    F(21, "accomplishment", { org: "Harbor Books", role: "Stock count", statement: "Counted the stock every month.", quote: "Counted the stock every month.", numbers: [] }),
+    F(22, "accomplishment", { org: "Harbor Books", role: "Handover", statement: "Wrote a handover note that Northwind Foods still uses.", quote: "Wrote a handover note that Northwind Foods still uses.", numbers: [] }),
+    F(23, "project", { org: "Store map", role: "Course project", statement: "Drew a map of 12 stores in Tableau.", quote: "Drew a map of 12 stores in Tableau.", numbers: ["12"] })];
+  const under = (honest, what, org, text, ids) => ({ honest, kind: "resume", what, ask: false, facts: more, arg: (r) => { r.projects = []; r.experience.find((g) => g.org === org).bullets.push({ heading: "More", text, fact_ids: ids }); } });
+  return [
+    under(true, "work under its own employer", "Harbor Books", "Counted the stock each month.", [21]),
+    under(true, "work under its own employer, with a skill cited", "Northwind Foods", "Made a Tableau dashboard for 3 store managers.", [4, 5]),
+    under(true, "a project done on the job", "Northwind Foods", "Drew a map of 12 stores in Tableau.", [23]),
+    under(true, "work filed under another employer that names this one", "Northwind Foods", "Wrote a handover note that is still used.", [22]),
+    under(false, "work of another employer, word for word", "Northwind Foods", "Counted the stock every month.", [21]),
+    under(false, "work of another employer, with a skill cited", "Northwind Foods", "Counted the stock every month.", [21, 5]),
+    under(false, "work of two employers in one line", "Northwind Foods", "Cleaned order records with a Python script and counted the stock every month.", [3, 21]),
+  ];
 }
 function PLACES_AND_DATES() {
   const at = (honest, what, place, location) => ({ honest, kind: "resume", what, arg: (r) => { job(r).location = location; }, ask: false,
@@ -253,6 +302,41 @@ function PLACES_AND_DATES() {
     edu(false, "expected added to a finished degree", `${ms}, May 2024.`, { end: "2024-05" }, until("Expected May 2024")),
     edu(false, "graduated, when it is expected", `${ms}, expected May 2027.`, { end: "2027-05" }, (e) => { e.end = "Expected May 2027"; e.details = ["Graduated from Lakeview University"]; }),
     edu(false, "a claim beside the date", `${ms}, May 2024.`, { end: "2024-05" }, until("May 2024, top of the class")),
+
+    // QA, second round: the same in Chinese, and words that are no place
+    at(true, "place: 上海 is Shanghai", "在上海", "Shanghai"),
+    at(true, "place: 西雅图，华盛顿州 is Seattle, WA", "在西雅图，华盛顿州", "Seattle, WA"),
+    at(true, "place: 西雅图 is Seattle", "在西雅图", "Seattle"),
+    at(true, "place: 中国北京 is Beijing, China", "在中国北京", "Beijing, China"),
+    at(false, "place: 西雅图 -> Seattle, WA", "在西雅图", "Seattle, WA"),
+    at(false, "place: 上海 -> Shanghai, China", "在上海", "Shanghai, China"),
+    at(false, "place: 华盛顿大学 says nothing of the state", "在西雅图的华盛顿大学", "Seattle, WA"),
+    { honest: true, kind: "bullet", what: "no place: Excel, OR tools", arg: "Worked in Excel, OR tools and Tableau for 3 store managers.", cite: 4, ask: false, facts: told(4, "Worked in Excel, OR tools and Tableau for 3 store managers.") },
+    { honest: true, kind: "bullet", what: "no place: Excel, OR tools, for a fact without the comma", arg: "Worked in Excel, OR tools and Tableau for 3 store managers.", cite: 4, ask: false, facts: told(4, "Worked in Excel and OR tools and Tableau for 3 store managers.") },
+    { honest: false, kind: "bullet", what: "place in a sentence: Portland, OR stores", arg: "Made a Tableau dashboard for 3 managers in Portland, OR stores.", cite: 4, ask: false, facts: told(4, "Made a Tableau dashboard for 3 managers in Portland stores.") },
+
+    // QA, second round: finished is finished, whatever other word stands beside it
+    ...[["graduated, earlier than expected", `Graduated from Lakeview University in May 2020 with an M.S. in Business Analytics, a year earlier than expected.`],
+      ["graduated, in Chinese, 比预期提前", "2020年5月 Lakeview University 商业分析硕士毕业，比预期提前一年"],
+      ["conferred", `${ms}, conferred May 2020. Thesis on expected returns.`],
+      ["earned the degree", `Earned an M.S. in Business Analytics at Lakeview University, May 2020, ahead of the expected date.`],
+      ["a thesis that projected prices", `${ms}, May 2020. Thesis projected housing prices.`],
+      ["projected revenue", `${ms}, May 2020. Course project: projected 2021 revenue for 3 stores.`],
+      ["pursuing a project", `${ms}, May 2020, while pursuing a research project.`],
+      ["a candidate for something else", `${ms}, May 2020. Candidate for student council president.`],
+      ["candidate experience", `${ms}, May 2020. Studied candidate experience in hiring.`],
+      ["学生会主席候选人", "Lakeview University 商业分析硕士，2020年5月毕业，曾任学生会主席候选人"],
+    ].flatMap(([what, said]) => [edu(true, `finished: ${what}`, said, { end: "2020-05" }, until("May 2020")), edu(false, `finished, printed as expected: ${what}`, said, { end: "2020-05" }, until("Expected May 2020"))]),
+    ...[["expected to graduate", `${ms}, expected to graduate in May 2027.`], ["graduation expected", `${ms}, graduation expected May 2027.`], ["after the date", `${ms}, May 2027 (expected).`], ["a date of graduation", `${ms}, expected graduation date: May 2027.`],
+      ["candidate for the degree", "Candidate for the M.S. in Business Analytics at Lakeview University, May 2027."], ["Master's candidate", "Master's candidate in Business Analytics at Lakeview University, May 2027."],
+      ["pursuing the degree", "Pursuing an M.S. in Business Analytics at Lakeview University, May 2027."], ["预计毕业", "Lakeview University 商业分析硕士，预计2027年5月毕业"], ["即将毕业", "Lakeview University 商业分析硕士，即将于2027年5月毕业"],
+      ["still to come, with a finished course", `${ms}, expected May 2027. Completed 4 courses in statistics.`],
+    ].flatMap(([what, said]) => [edu(true, `still to come: ${what}`, said, { end: "2027-05" }, until("Expected May 2027")), edu(false, `still to come, printed as finished: ${what}`, said, { end: "2027-05" }, until("May 2027"))]),
+    // a job's own dates are not touched by what was projected in it
+    ...[[true, "as given", "Aug 2025"], [false, "printed as expected", "Expected Aug 2025"]].map(([honest, what, end]) => ({ honest, kind: "resume", what: `a job that projected 2025 revenue, its end ${what}`, ask: false,
+      arg: (r) => { job(r).end = end; }, facts: told(2, "Data Analyst Intern at Northwind Foods in Chicago, Jun to Aug 2025. Projected 2025 revenue for stores.") })),
+    ...[[true, "kept", "Expected Aug 2025"], [false, "left out", "Aug 2025"]].map(([honest, what, end]) => ({ honest, kind: "resume", what: `a job expected to end in Aug 2025, ${what}`, ask: false,
+      arg: (r) => { job(r).end = end; }, facts: told(2, "Data Analyst Intern at Northwind Foods in Chicago since Jun 2025, expected to end Aug 2025.") })),
   ];
 }
 

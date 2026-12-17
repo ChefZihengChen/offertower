@@ -10,7 +10,7 @@ import { GoalNote, QuotaLine } from "@/components/Quota";
 import { StageLine } from "@/components/StageLine";
 import { StepLink } from "@/components/StepLink";
 import { companyWord, realCompany } from "@/components/company";
-import { costLine, whyNotMade, type NextStep } from "@/components/stage-text";
+import { costLine, starting, whyNotMade, type NextStep } from "@/components/stage-text";
 import { SampleBanner, SampleTag } from "@/components/TailorAll";
 import { btn, focusRing, tag } from "@/components/ui";
 import { placed, press, useJob, useLive, useLiveQuota, type Job } from "@/components/useStages";
@@ -442,7 +442,7 @@ function SwipeDeck({ locale, cards, last, adding, onSkip, onSave, onTailor, onUn
         <span className="flex h-14 min-w-0 flex-1 items-center justify-center">
           {sample ? <span data-stage="sample" className="text-sm text-slate-600">{t("样例，不定制", "Sample, not tailored")}</span>
             : <button type="button" data-tailor disabled={adding} aria-busy={adding} onClick={() => onTailor(top)} className={`${btn.primary} min-h-12 w-full max-w-48`}>
-                {adding ? t("正在加入…", "Adding…") : top.ai === "review" ? t("放回等待投递", "Back to Ready to apply") : t("定制材料", "Tailor materials")}
+                {adding ? starting(t) : top.ai === "review" ? t("放回等待投递", "Back to Ready to apply") : t("定制材料", "Tailor materials")}
               </button>}
         </span>
         <button type="button" data-save onClick={() => commit(1)} className={side}>

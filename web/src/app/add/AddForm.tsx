@@ -4,8 +4,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { companyWord, realCompany } from "@/components/company";
 import { JobButtons } from "@/components/JobButtons";
+import { keepalive } from "@/components/keep";
 import { StepLink } from "@/components/StepLink";
-import { canSave, whyNotMade, type NextStep } from "@/components/stage-text";
+import { canSave, starting, whyNotMade, type NextStep } from "@/components/stage-text";
 import { box as boxes, btn, field, link as linkCls } from "@/components/ui";
 import { placed, useLiveQuota } from "@/components/useStages";
 import { tFor, type Locale } from "@/lib/i18n";
@@ -55,7 +56,8 @@ export function AddForm({ locale, quota: quota0 }: { locale: Locale; quota: Quot
     setLast(what);
     setBusy(what);
     try {
-      const r = await fetch("/api/add", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      const body = JSON.stringify(payload);
+      const r = await fetch("/api/add", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: what !== "read" && keepalive(body) });
       const j = await r.json().catch(() => null);
       if (!r.ok || !j) { setErr(problem(r.status, j?.error)); return null; }
       return j as Answer;
@@ -117,7 +119,7 @@ export function AddForm({ locale, quota: quota0 }: { locale: Locale; quota: Quot
     </div>
   ) : (
     <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-3">
-      <button type="button" data-add-tailor onClick={() => void add("tailor")} disabled={!!busy || (!known && n < 200)} aria-busy={busy === "tailor"} className={btn.primary}>{busy === "tailor" ? t("正在加入…", "Adding…") : t("定制材料", "Tailor materials")}</button>
+      <button type="button" data-add-tailor onClick={() => void add("tailor")} disabled={!!busy || (!known && n < 200)} aria-busy={busy === "tailor"} className={btn.primary}>{busy === "tailor" ? starting(t) : t("定制材料", "Tailor materials")}</button>
       {inSaved ? <span className="text-sm text-slate-600">{t("已在收藏夹里", "Already in Saved jobs")}</span>
         : <button type="button" data-add-save onClick={() => void add("save")} disabled={!!busy || (!known && n < 200)} aria-busy={busy === "save"} className={btn.secondary}><span aria-hidden className="text-slate-500">☆</span>{busy === "save" ? t("正在收藏…", "Saving…") : t("收藏", "Save")}</button>}
     </div>

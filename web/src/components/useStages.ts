@@ -1,10 +1,11 @@
 "use client";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { tFor, type Locale } from "@/lib/i18n";
-import { errorText, send, type Reply } from "@/lib/labels";
+import { errorText, type Reply } from "@/lib/labels";
 import type { Auto, Stage } from "@/lib/queue";
 import type { Quota } from "@/lib/types";
 import { useAddGuard } from "./AddGuard";
+import { sendKept } from "./keep";
 import { stageWord, whyNotMade } from "./stage-text";
 import { announce, toast } from "./Toast";
 
@@ -89,10 +90,11 @@ function put(o: JobRef, at: At, quota: Quota | null = null) {
 }
 
 type Answer = { id?: number; cardId?: number; stage?: Stage | null; auto?: Auto | null; quota?: Quota; already?: boolean };
-/** One press. Whatever the answer, the page then shows where the server says the job stands. */
+/** One press. Whatever the answer, the page then shows where the server says the job stands. It counts even when the page is
+ *  left before the answer is there. */
 export async function press(o: JobRef, action: string, more: Record<string, unknown> = {}): Promise<Reply<Answer>> {
   epoch++;
-  const r = o.cardId ? await send<Answer>(`/api/cards/${o.cardId}`, { action, ...more }) : await send<Answer>("/api/cards", { job_key: o.jobKey, action, ...more });
+  const r = o.cardId ? await sendKept<Answer>(`/api/cards/${o.cardId}`, { action, ...more }) : await sendKept<Answer>("/api/cards", { job_key: o.jobKey, action, ...more });
   epoch++;
   const d = r.data as Answer | null;
   if (d && "stage" in d) put({ ...o, cardId: d.cardId ?? d.id ?? o.cardId }, { stage: d.stage ?? null, auto: d.auto ?? null }, d.quota ?? null);
@@ -127,7 +129,8 @@ export function useJob(job: Job, o: { locale: Locale; quota: Quota; view?: strin
   const { locale, view } = o;
   const t = tFor(locale);
   const { guard, dialog } = useAddGuard(locale);
-  const [busy, setBusy] = useState(false);
+  const [doing, setDoing] = useState<"tailor" | "quick" | null>(null);
+  const busy = !!doing, setBusy = (on: boolean) => setDoing(on ? "tailor" : null);
   const [refused, setRefused] = useState<string | null>(null);
   const [shut, setShut] = useState(false);   // it closed between the page opening and the press
   const [fromSaved, setFromSaved] = useState(job.saved);
@@ -191,9 +194,9 @@ export function useJob(job: Job, o: { locale: Locale; quota: Quota; view?: strin
     setRefused(null);
     epoch++;
     put(ref, next);
-    setBusy(true);
+    setDoing("quick");
     const r = await press(ref, action, extra);
-    setBusy(false);
+    setDoing(null);
     if (r.ok) return true;
     if (!r.data || !("stage" in r.data)) put(ref, was);
     if (r.code === "job_closed") { setShut(true); return false; }
@@ -206,6 +209,6 @@ export function useJob(job: Job, o: { locale: Locale; quota: Quota; view?: strin
   const undo = async () => (await quick("undo", at.stage === "ready" ? { stage: "ready", auto: null } : { stage: fromSaved ? "saved" : null, auto: null })) ? { stage: look(ref)?.stage ?? null } : null;
   const save = () => quick("save", { stage: "saved", auto: null });
   const unsave = () => quick("unsave", { stage: null, auto: null });
-  return { stage, auto: at.auto, saved, closed, cardId, busy, refused, dialog, tailor, pause, resume, undo, save, unsave };
+  return { stage, auto: at.auto, saved, closed, cardId, busy, starting: doing === "tailor", refused, dialog, tailor, pause, resume, undo, save, unsave };
 }
 export type JobState = ReturnType<typeof useJob>;

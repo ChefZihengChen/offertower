@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
+import { starting } from "@/components/stage-text";
 import { StageTag } from "@/components/StageTag";
 import { toast } from "@/components/Toast";
 import { btn, link as linkLook } from "@/components/ui";
@@ -104,7 +105,7 @@ export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = f
         {applied ? <button type="button" data-unapply disabled={busy} onClick={() => void run("unapplied")} className={small}>{t("撤销「已投」", "Undo \"Applied\"")}</button>
           : (!inRun || inBatch) && <button type="button" data-applied disabled={busy} onClick={() => void run("applied")} className={small}>{t("我已投", "I applied")}</button>}
         {/* while it is being tailored again, or should be, the line below has the buttons for it */}
-        {!applied && s.stage === "ready" && !s.auto && !s.refused && !stale && <button type="button" data-again disabled={busy} aria-busy={s.busy} onClick={() => void s.tailor()} className={small}>{t("重新定制", "Tailor again")}</button>}
+        {!applied && s.stage === "ready" && !s.auto && !s.refused && !stale && <button type="button" data-again disabled={busy || s.busy} aria-busy={s.busy} onClick={() => void s.tailor()} className={small}>{s.starting ? starting(t) : t("重新定制", "Tailor again")}</button>}
         {!applied && <button type="button" data-remove disabled={busy} onClick={() => void remove()} className={small}>{t("移除", "Remove")}</button>}
       </div>
       {!applied && !job.closed && s.stage === "ready" && <RetailorLine locale={locale} s={s} stale={stale} ai={ai} about={name} posting={job.posting} below />}

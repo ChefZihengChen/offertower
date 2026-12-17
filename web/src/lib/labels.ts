@@ -616,13 +616,19 @@ export const errorText = (locale: Locale, code: string | null | undefined) => (E
 
 export type Reply<T> = { ok: true; data: T } | { ok: false; status: number; code: string; data: Record<string, unknown> | null };
 
+/** Added to a request so that it still arrives when the page is reloaded or left right after the press. The browser takes
+ *  at most 64 KB this way: a longer body (a pasted posting) goes out the plain way. */
+export const keepalive = (body: string) => new Blob([body]).size < 60_000;
+
 /** POST JSON (or a form) from a page and always come back with an answer: a fetch that throws, a status that is not
- *  2xx and a body that is not JSON all become { ok: false, code }, so no caller can fail silently or show raw text. */
-export async function send<T = Record<string, unknown>>(url: string, body?: unknown, method = "POST"): Promise<Reply<T>> {
+ *  2xx and a body that is not JSON all become { ok: false, code }, so no caller can fail silently or show raw text.
+ *  keep: for a press that must not be lost when the page is left before the answer (components/keep.ts). */
+export async function send<T = Record<string, unknown>>(url: string, body?: unknown, method = "POST", keep = false): Promise<Reply<T>> {
   let r: Response;
   try {
-    r = await fetch(url, body instanceof FormData ? { method, body }
-      : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
+    const text = body instanceof FormData ? null : JSON.stringify(body ?? {});
+    r = await fetch(url, text === null ? { method, body: body as FormData }
+      : { method, headers: { "Content-Type": "application/json" }, body: text, ...(keep && keepalive(text) ? { keepalive: true } : {}) });
   } catch {
     return { ok: false, status: 0, code: "network", data: null };
   }

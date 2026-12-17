@@ -11,22 +11,26 @@ export const asPrinted = (s) => printable(String(s ?? "").normalize("NFC").repla
 
 // Letters of another script than Latin (Chinese, Cyrillic ...). Accents, curly quotes, dashes, currency signs and the micro sign are not.
 const FOREIGN = /(?:(?![\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}])\p{L}\p{M}*)+/gu;
-/** The words of a text that are not written in Latin letters; [] when it can stand on an English resume or form. A Greek letter
- *  alone is a symbol. names: an employer, school or project whose name on file has no English; that name may stand as it is. */
+/** The words of a text that are not written in Latin letters; [] when it can stand on an English resume or form. One or two Greek
+ *  letters ("β", "αβ T cell") are a symbol. names: an employer, school or project whose name on file has no English; that name may stand as it is. */
 export function foreignIn(text, names = []) {
   let s = String(text ?? "").normalize("NFC");
   for (const n of names) if (n?.match(FOREIGN)) s = s.split(n.normalize("NFC")).join(" ");
-  return [...new Set(s.match(FOREIGN) ?? [])].filter((w) => !/^\p{Script=Greek}$/u.test(w));
+  return [...new Set(s.match(FOREIGN) ?? [])].filter((w) => !/^\p{Script=Greek}{1,2}$/u.test(w));
 }
 /** A question asked in another language may be answered in it: most of its words are in other letters ("Do you speak Mandarin (普通话)?" is English). */
 export const askedInForeign = (question) => foreignIn(question).join("").length > (String(question ?? "").match(/\p{Script=Latin}+/gu) ?? []).length;
 
+// A note points at the posting, the question or the list of facts itself. A posting calendar, information that clients provided, a
+// prompt the user wrote for a program are things of the user's work.
+const POST = "(?:(?:job )?posting(?!\\s+(?:calendar|schedule|system|board|process|pipeline|tool|site|page|queue|plan|policy|guideline|rule|date|time|frequency|cadence|volume)s?\\b)|job (?:post|ad|listing))";
 const ASIDES = [
   /[([（【]\s*(?:(?:the )?(?:job )?(?:posting|job description)\s*[,;:)\]）】]|facts?\s*[#:]?\s*\d)[^)\]）】]*/i,
   /[([（【][^)\]）】]*(?:题目|岗位描述|职位描述|岗位信息|招聘|帖子|事实)[^)\]）】]*/,
-  /[([（【][^)\]）】]*\b(?:based on|per|from|according to|stated in|described in|see|source|cites?|cited|ref)\b[^)\]）】]*\b(?:posting|job (?:post|ad|listing|description)|jd|facts?|prompt|question)(?: text| above)?[\s\d#,&.]*[)\]）】]/i,
-  /\b(?:based on|according to|per|stated in|described in) (?:the |this |your )?(?:job )?(?:posting|job (?:post|ad|listing)|(?:provided|given|supplied) (?:facts|information)|information (?:given|provided|supplied))\b/i,
-  /(?<!\bin )\bfacts? ?#\d+|\bfact_ids?\b/i,
+  /[([（【][^)\]）】]*\b(?:based on|per|from|according to|stated in|described in|see|source|cites?|cited|ref)\b[^)\]）】]*\b(?:posting|job (?:post|ad|listing|description)|jd|facts?|(?:the|this|your) (?:prompt|question))(?: text| above)?[\s\d#,&.]*[)\]）】]/i,
+  new RegExp(`\\b(?:based on|according to|per|stated in|described in) (?:the |this |your )?(?:${POST}|jd|(?:provided|given|supplied) (?:facts|information)|information (?:given|provided|supplied)(?!\\s+(?:by|to|in|from)\\b))(?![A-Za-z])`, "i"),
+  /\bas (?:the|this|your) (?:job )?(?:posting|ad|listing|description) (?:says|states|notes|mentions)\b/i,
+  /(?<!\bin )\b(?:fact ?#\d+|facts ?#\d+(?=\s*(?:$|[,;.)&]|and\b)))|\bfact_ids?\b/i,
 ];
 /** A note to the reviewer or the user inside an answer ("based on the posting", "(fact 3)"); null when there is none. */
 export const asideIn = (text) => { for (const re of ASIDES) { const m = re.exec(String(text ?? "")); if (m) return m[0].replace(/^[([（【]\s*|\s*[)\]）】]$/g, "").trim(); } return null; };
@@ -55,11 +59,69 @@ export function usDate(d) {
   return m && Number(m[2]) >= 1 && Number(m[2]) <= 12 ? `${MONTHS[Number(m[2]) - 1]} ${m[1]}` : d;
 }
 
-/** Words that say something has not happened yet: "expected May 2027", "anticipated", "degree candidate", 预计, 在读. */
+/** Words in a date as printed ("Expected May 2027") that say it is still to come. Only for a date field: in a sentence the same
+ *  words may be about anything (degreeAhead, jobEndAhead). */
 export const NOT_YET = /\b(expected|expecting|expects|anticipated|anticipates|anticipating|projected|prospective|candidate|pursuing|in progress|to be (conferred|awarded)|will (graduate|finish|complete)|currently (studying|enrolled))\b|预计|预期|预定|在读|就读中|候选|将于|将在|即将|还没毕业|尚未毕业|未毕业/i;
+
+// What a sentence about a degree says of its end. "Expected" counts only when it is about the graduation, the degree or its date:
+// "a year earlier than expected", "projected 2025 revenue", "pursuing a project", "candidate experience" are about something else.
+const MON = "(?:jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\\.?";
+const DAY = `(?:(?:early|mid|late|spring|summer|fall|autumn|winter|${MON}|\\d{1,2}(?:st|nd|rd|th)?)[\\s,./-]*){0,3}(?:19|20)\\d\\d(?:[-./]\\d{1,2}(?!\\d))?`;
+// behind the date nothing that it describes ("2025 revenue")
+const DAY_ENDS = "(?=\\s*(?:$|[^\\sA-Za-z0-9%$]|(?:at|from|with|and|but|while|graduat\\w*|completion|commencement|degree)\\b))";
+const DEG = "(?:ph\\.?\\s?d\\b\\.?|doctor(?:ate|al)?\\b|master(?:['’]?s)?\\b|bachelor(?:['’]?s)?\\b|associate['’]s\\b|m\\.?\\s?(?:sc|eng|ba|fa|ph|ed|s|a)\\b\\.?|b\\.?\\s?(?:sc|eng|ba|fa|s|a)\\b\\.?|jd\\b|md\\b|degree\\b|diploma\\b)";
+const ZH_DAY = "(?:19|20)\\d\\d(?:\\s*年(?:\\s*\\d{1,2}\\s*月|[春夏秋冬]季?|底|初|中)?|[-./]\\d{1,2})?";
+const ZH_EXPECT = "(?<!比|较|早于|先于|晚于|超出|超过|高于|低于)(预计|预期|预定)";
+// the first group of each is the user's word for it
+const AHEAD = [
+  `(?<!\\b(?:than|as) )\\b(expected|expecting|expects?|anticipated|anticipating|anticipates?|projected)\\b(?:\\s+to)?[\\s:,(-]*(?:(?:be|of|my|the|her|his)\\s+)*(?:graduat(?!\\w*\\s+rates?)\\w*|conferral|commencement|(?:complete|finish|earn|receive|obtain)\\s+(?:(?:the|my|an?|her|his)\\s+)?(?:[\\w.'’-]+\\s+){0,2}\\b${DEG})`,
+  `(?<!\\b(?:than|as) )\\b(expected|anticipated)\\b[\\s:,(-]*(?:(?:to (?:complete|finish|end|be (?:completed|conferred|awarded))|completion|end|date|in|by|on|for|around)\\b[\\s:,-]*){0,4}${DAY}${DAY_ENDS}`,
+  `(?:^|[,;(–-]\\s*)\\b(projected)\\s+(?:completion\\s+(?:date\\s*)?:?\\s*)?${DAY}${DAY_ENDS}`,
+  `\\b${DAY}\\s*[,(–—-]?\\s*\\b(expected|anticipated|projected)\\b(?=\\s*(?:$|[).,;]|graduation))`,
+  "[(（]\\s*(expected|anticipated|projected|in progress|candidate)\\s*[)）]",
+  "(?:^|[,;])\\s*(expected|anticipated)\\s*(?=$|[.;,])",
+  "\\bgraduation\\s+(?:(?:is|date)\\s+)*(expected|anticipated|projected)\\b",
+  `\\b${DEG}(?:\\s*(?:,|in|of)\\s+[A-Za-z&][A-Za-z &/-]{1,50}?)?\\s+(candidate)\\b(?!\\s+(?:for\\s+(?:the\\s+)?(?:student|class|council|president|board|office|award|prize|role|job)|interview|experience|screening|selection))`,
+  `\\b(candidate)\\s*(?:,|for|in)?\\s*(?:(?:the|an?|my)\\s+)?(?:degree of\\s+)?\\b${DEG}`,
+  `\\b(pursuing)\\s+(?:(?:an?|the|my|his|her|their)\\s+)?(?:[\\w-]+\\s+){0,2}\\b${DEG}`,
+  `\\b${DEG}[^.;]{0,40}\\b(in progress)\\b`,
+  "\\b(to be (?:conferred|awarded)|will (?:graduate|finish|complete)|currently (?:studying|enrolled)|(?:not yet|yet to) graduated?)\\b",
+  `${ZH_EXPECT}[^，。；,;]{0,16}(?:毕业|学位|完成学业)`,
+  `${ZH_EXPECT}(?:于|在|到|将|是|：|:|\\s)*${ZH_DAY}\\s*(?=$|[，。；、,;.)）]|取得|获得|拿到|完成|结束|授予)`,
+  "(?:毕业|(?:19|20)\\d\\d\\s*(?:年(?:\\s*\\d{1,2}\\s*月)?)?)\\s*[（(，,]?\\s*(预计|预期|预定)(?=\\s*(?:$|[)），,。；;]))",
+  "(在读|就读中)(?!期间|时|阶段)",
+  "(还没毕业|尚未毕业|未毕业|没有毕业)",
+  "(将于|将在|即将)[^，。；,;]{0,16}(?:毕业|学位)",
+  "(?:硕士|博士|学士|学位)\\s*(候选)",
+].map((s) => new RegExp(s, "i"));
+/** The words of a degree that is already held. */
+export const HELD = /\b(graduated|graduate of|alumn(a|us|i|ae)|conferred)\b|\b(earned|completed|received|holds?|obtained)\s+(an?\s+|my\s+|the\s+|his\s+|her\s+|their\s+)?(degree|diploma|master'?s?|bachelor'?s?|doctorate|m\.?\s?s|m\.?\s?a|b\.?\s?s|b\.?\s?a|ph\.?\s?d|mba)\b/i;
+const FINISHED = /(?<!\b(?:to be|be|have|not|not yet|yet to be|until|once|when|after) )\b(?:graduated|conferred)\b|已(?:经)?[^，。；,;]{0,12}(?:毕业|取得|获得|拿到)/i;
+// about something to come, and nobody can tell what: neither way of writing the date is put right or refused by the app
+const UNCLEAR = new RegExp(`(?<!\\b(?:than|as|the) )\\b(?:expected|anticipated|graduating|in progress)\\b|${ZH_EXPECT.replace("预计|预期|预定", "预计|预定")}`, "i");
+/** What the user said of one degree. word: their word for "still to come". unsure: it cannot be told from the words (both ways are
+ *  said, or a word that may be about something else): left as it is, for the reviewer to judge. Neither: it is not said to be to
+ *  come. A date that has passed is no reason by itself: the user may have written it so. */
+export function degreeAhead(statement) {
+  const s = String(statement ?? ""), done = FINISHED.test(s) || HELD.test(s);
+  const word = AHEAD.map((re) => re.exec(s)?.[1]).find(Boolean) ?? null;
+  if (word && !done) return { word, unsure: false };
+  return { word: null, unsure: done ? !!word : UNCLEAR.test(s) };
+}
+
+/** The date a user gave as the expected end of a job or a project, as written ("expected to end Aug 2027", "2027年8月结束（预计）"); null
+ *  when they gave none. What was expected or projected in the work ("projected 2025 revenue") is not that. */
+const JOB_AHEAD = [
+  `(?<!\\b(?:than|as) )\\b(?:expected|anticipated|projected)\\s+(?:to\\s+(?:end|finish|complete|conclude|be completed|run (?:until|through|to))|end(?:\\s+date)?|completion|finish)\\b[^.;]{0,20}?(${DAY})`,
+  `(?<!\\b(?:than|as) )\\b(?:expected|anticipated)\\b[\\s:,(-]*(?:(?:in|by|until|through)\\s+)?(${DAY})(?=\\s*(?:$|[).,;]))`,
+  `\\b(${DAY})\\s*[,(–—-]?\\s*\\b(?:expected|anticipated)\\b(?=\\s*(?:$|[).,;]))`,
+  `${ZH_EXPECT.replace("(预计|预期|预定)", "(?:预计|预期|预定)")}(?:于|在|到|将|\\s)*(${ZH_DAY})[^，。；,;]{0,6}(?:结束|完成|离职|截止|收尾|$|(?=[，。；,;)）]))`,
+  `(${ZH_DAY})[^，。；,;（(]{0,6}[（(，,\\s]*(?:预计|预期|预定)(?=\\s*(?:$|[)），,。；;]))`,
+].map((s) => new RegExp(s, "i"));
+export const jobEndAhead = (statement) => JOB_AHEAD.map((re) => re.exec(String(statement ?? ""))?.[1]).find(Boolean) ?? null;
 
 /** The end of a degree the way the user told it: "Expected May 2027" when they said it is still to come. */
 export const endAsTold = (end, statement) => {
   const d = usDate(end);
-  return d && d !== "Present" && NOT_YET.test(statement ?? "") ? `Expected ${d}` : d;
+  return d && d !== "Present" && degreeAhead(statement).word ? `Expected ${d}` : d;
 };

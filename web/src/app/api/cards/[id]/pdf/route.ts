@@ -4,7 +4,7 @@ import { logEvent } from "@/lib/events";
 import { getProfile } from "@/lib/feed";
 import { getT } from "@/lib/locale";
 import { resumeDoc } from "@/lib/pdf";
-import { headerProblem } from "@/lib/resume";
+import { asStored, headerProblem } from "@/lib/resume";
 import type { Issue, Resume } from "@/lib/types";
 
 // The apply page does not offer the download in any of these states; this is what a direct request gets. The body
@@ -35,7 +35,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/cards/[id]/pdf"
   if (pack.issues.length)
     return refuse(id, "issues", "这份简历里有几处和你的事实对不上，所以现在不能下载。请回到这份申请，按页面上的提示处理。",
       "Some lines of this resume are not backed by your facts, so it cannot be downloaded. Go back to the application and follow the note there.", `/apply/${id}`);
-  const { bytes, pages } = await resumeDoc(pack.resume, p?.resume_header ?? {});
+  const { bytes, pages } = await resumeDoc(asStored(pack.resume), p?.resume_header ?? {});
   if (pages > 1)
     return refuse(id, "too_long", "这份简历超过了一页，所以现在不能下载。请回到这份申请，点「重新生成」。",
       "This resume is longer than one page, so it cannot be downloaded. Go back to the application and make it again.", `/apply/${id}`);

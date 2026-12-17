@@ -44,20 +44,26 @@ async function change(userId: string, b: Body) {
   const kind = KINDS.includes(text(b.kind)) ? text(b.kind) : "other";
   const content = { statement, org: s(b.org), role: s(b.role), start: s(b.start), end: s(b.end), numbers };
   if (id) {
-    // One statement: the new fields replace the old ones, what the fact was read from (quote) stays. The English
+    // One statement: the new fields replace the old ones. What the fact was read from (quote) backs a resume too, so once the
+    // user corrects the fact (its statement, or an employer, title or date that was there) it must not: "40,000" would still
+    // count after they made it 4,000. It is kept as quote_before, for the profile page only (lib/types.ts). The English
     // rendering (en) belongs to the old wording: when the statement, the organisation or the role changed it is
     // removed, and written again from the new words before the next resume (lib/agent.ts). The
     // user's original spelling of a name the model put into English (org_orig, role_orig) goes when that name is
     // changed. (Removing the key '' removes nothing.)
+    const corrected = `(content->>'statement' is distinct from ($5::jsonb)->>'statement' or ${["org", "role", "start", "end"]
+      .map((k) => `(coalesce(content->>'${k}', '') <> '' and content->>'${k}' is distinct from ($5::jsonb)->>'${k}')`).join(" or ")})`;
     const row = await one<{ id: number }>(
       `update facts set kind = $3, section = $4, confirmed = true, updated_at = now(),
               content = (content
+                - (case when ${corrected} then 'quote' else '' end)
                 - (case when content->>'statement' is distinct from ($5::jsonb)->>'statement'
                           or content->>'org' is distinct from ($5::jsonb)->>'org'
                           or content->>'role' is distinct from ($5::jsonb)->>'role' then 'en' else '' end)
                 - (case when content->>'org' is distinct from ($5::jsonb)->>'org' then 'org_orig' else '' end)
                 - (case when content->>'role' is distinct from ($5::jsonb)->>'role' then 'role_orig' else '' end)
               ) || $5::jsonb
+                || (case when ${corrected} and coalesce(content->>'quote', '') <> '' then jsonb_build_object('quote_before', content->'quote') else '{}'::jsonb end)
         where id = $1 and user_id = $2 returning id::int`, [id, userId, kind, s(b.org), json(content)]);
     if (!row) return NextResponse.json({ error: "not_found" }, { status: 404 });
     return NextResponse.json({ ok: true });

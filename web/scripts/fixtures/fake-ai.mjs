@@ -10,7 +10,7 @@
 // <folder>/calls.jsonl: one line per call, with everything the app gave it: the test reads it.
 // What it can do: ok, invent (a number no fact has), employer (a job the user never had), notjson, more (a reviewer that
 // refuses the first line), hold (wait until <folder>/go is there), escape (hold, from outside the process group), tool
-// (reach for a tool), exec (Codex: its own switched-off "exec"), quota, signed_out, noinit, broken (it fails with no reason the
+// (reach for a tool), exec (Codex: its own switched-off "exec"), nomodel (the model named is not on this account; fine when none is named), quota, signed_out, noinit, broken (it fails with no reason the
 // app knows), extra (the draft with scenario.lines in it), same (the fixer: the draft back as it was; scenario.same: so after "hold" too).
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -125,6 +125,7 @@ if (what === "exec") say({ type: "item.completed", item: { type: "tool_call", to
 if (what === "quota") broke("You've hit your usage limit. Your limit resets at 3pm.");
 if (what === "signed_out") broke("Not logged in. Please run /login");
 if (what === "broken") broke("stream disconnected");
+if (what === "nomodel" && (tool === "claude" || args.includes("-m"))) broke("The 'a-model' model is not supported when using Codex with a ChatGPT account.");
 
 if (role === "reviewer") {
   const bad = (l) => (what === "more" && l.n === 0) || (scenario.refuse ?? []).some((w) => l.text.includes(w) && !JSON.stringify(l.facts).includes(w));

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { hintNote, hintText } from "@/app/apply/prep-text";
 import { CopyField } from "@/components/CopyField";
-import { ToCheck } from "@/components/ToCheck";
+import { LOOK_FIRST, ToCheck } from "@/components/ToCheck";
 import { mineCount, type Form, type Question } from "@/lib/form";
 import { tFor, type Locale } from "@/lib/i18n";
 
@@ -21,6 +21,7 @@ export function FormQuestions({ form, cardId, locale, pdfReady, visa = null, chi
   // an optional voluntary one is not
   const mine = mineCount(shown);
   const check = shown.filter((x) => x.check && x.value).length;
+  const first = shown.find(fellBack);
   return (
     <div>
       <h2 className="font-semibold">{t(`申请表上的 ${shown.length} 个问题`, `The form's ${shown.length} questions`)}</h2>
@@ -32,7 +33,7 @@ export function FormQuestions({ form, cardId, locale, pdfReady, visa = null, chi
       </p>
       {children}
       <div className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200 px-3">
-        {shown.map((x, i) => <Row key={`${x.id}-${i}-${x.kind}-${x.value.length}`} x={x} cardId={cardId} locale={locale} pdfReady={pdfReady} visa={visa} />)}
+        {shown.map((x, i) => <Row key={`${x.id}-${i}-${x.kind}-${x.value.length}`} x={x} id={x === first ? LOOK_FIRST : undefined} cardId={cardId} locale={locale} pdfReady={pdfReady} visa={visa} />)}
       </div>
       {skipped.length > 0 && (
         <details className="mt-2 text-xs text-slate-500">
@@ -47,7 +48,10 @@ export function FormQuestions({ form, cardId, locale, pdfReady, visa = null, chi
 /** Voluntary, required, and no option matches the profile: the user has to choose one. */
 const needsPick = (x: Question) => x.kind === "user" && x.required && x.hint?.code === "voluntary_option";
 
-function Row({ x, cardId, locale, pdfReady, visa }: { x: Question; cardId: number; locale: Locale; pdfReady: boolean; visa: string | null }) {
+/** An answer the AI did not get right, so that it is the user's own words: counted in "有 N 条答案要先看一眼". */
+export const fellBack = (x: Question) => !!x.value && x.hint?.code === "fallback";
+
+function Row({ x, id, cardId, locale, pdfReady, visa }: { x: Question; id?: string; cardId: number; locale: Locale; pdfReady: boolean; visa: string | null }) {
   const t = tFor(locale);
   const req = x.required ? <span className="text-rose-600"> *</span> : null;
   if (x.kind === "resume")
@@ -103,7 +107,7 @@ function Row({ x, cardId, locale, pdfReady, visa }: { x: Question; cardId: numbe
   if (!marked) return field;
   // answered for the user, from the profile or by the AI: a yellow edge and a sentence, every time, to be checked
   return (
-    <ToCheck kind={x.check!} why={<>
+    <ToCheck id={id} kind={x.check!} why={<>
       {x.check === "legal" ? t("按你的档案填的，请核对。", "Filled from your profile, please check.")
         : x.check === "voluntary" ? t("自愿题，按你的档案填的，请核对。", "Voluntary, filled from your profile, please check.")
         : x.hint?.code === "fallback" ? hintNote(t, x.hint)

@@ -50,7 +50,7 @@ export function ResumePreview({ resume, header, facts, locale = "zh" }: { resume
               <div className="flex justify-between gap-4"><b>{e.org}<Ids ids={e.fact_ids ?? []} /></b><span>{e.location}</span></div>
               <div className="flex justify-between gap-4"><i>{e.title}</i><span>{dates(e.start, e.end)}</span></div>
               <ul className="ml-4 list-disc">
-                {e.bullets.map((b, k) => <li key={k}><b>{b.heading}:</b> {b.text}<Ids ids={b.fact_ids} /></li>)}
+                {e.bullets.map((b, k) => <li key={k}>{b.heading?.trim() && <b>{b.heading}: </b>}{b.text}<Ids ids={b.fact_ids} /></li>)}
               </ul>
             </div>
           ))}
@@ -60,7 +60,7 @@ export function ResumePreview({ resume, header, facts, locale = "zh" }: { resume
             <div key={i} className="mb-1.5">
               <div className="flex justify-between gap-4"><b>{p.name}<Ids ids={p.fact_ids ?? []} />{p.link && <span className="font-normal"> | {p.link}</span>}</b><span>{dates(p.start, p.end)}</span></div>
               <ul className="ml-4 list-disc">
-                {p.bullets.map((b, k) => <li key={k}><b>{b.heading}:</b> {b.text}<Ids ids={b.fact_ids} /></li>)}
+                {p.bullets.map((b, k) => <li key={k}>{b.heading?.trim() && <b>{b.heading}: </b>}{b.text}<Ids ids={b.fact_ids} /></li>)}
               </ul>
             </div>
           ))}

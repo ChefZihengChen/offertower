@@ -134,8 +134,9 @@ export type Fact = {
   // statement and quote: the user's own words, in the user's language (what /profile shows). en: the same statement
   // in plain English, written by the model that extracted the fact or, for older facts, just before a resume is
   // built; cleared when the user edits the fact. org and role: the form a US resume prints; org_orig and role_orig:
-  // the user's own spelling when it differs (a Chinese name, an abbreviation).
-  content: { statement: string; org?: string | null; role?: string | null; start?: string | null; end?: string | null; numbers?: string[]; quote?: string | null;
+  // the user's own spelling when it differs (a Chinese name, an abbreviation). quote_before: the quote of a fact the user
+  // has corrected since (api/facts). It holds what they corrected, so it backs nothing and no AI is shown it; /profile does.
+  content: { statement: string; org?: string | null; role?: string | null; start?: string | null; end?: string | null; numbers?: string[]; quote?: string | null; quote_before?: string | null;
              en?: string | null; org_orig?: string | null; role_orig?: string | null };
   source_turn: number | null;
   confirmed: boolean;

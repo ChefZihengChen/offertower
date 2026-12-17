@@ -3,8 +3,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { companyWord } from "@/components/company";
+import { sendKept } from "@/components/keep";
 import { StepLink } from "@/components/StepLink";
-import { addWhat, canAdd, costLine, quoteOf, reasonWord, stageWord, stepWord, whereWord, whyNotMade, type Refused } from "@/components/stage-text";
+import { addWhat, canAdd, costLine, quoteOf, reasonWord, stageWord, starting, stepWord, whereWord, whyNotMade, type Refused } from "@/components/stage-text";
 import { toast } from "@/components/Toast";
 import { box, btn, focusRing, link, tag } from "@/components/ui";
 import { atNow, poll, useJob, useLive, type Job } from "@/components/useStages";
@@ -52,7 +53,7 @@ export function TailoringBlock({ locale, jobs, quota, tool, found }: { locale: L
   const other = found.find((f) => f.id !== tool?.id);
 
   async function all(action: "pause_all" | "resume_all") {
-    const r = await send("/api/cards/tailoring", { action });
+    const r = await sendKept("/api/cards/tailoring", { action });
     if (!r.ok) setErr(r.code);
     await poll();
     router.refresh();
@@ -142,7 +143,8 @@ function MakingRow({ locale, job, quota, ai, at, blockSays }: { locale: Locale; 
     else toast({ text: t(`已撤销「${name}」，不再定制`, `Stopped tailoring ${name}`), actions: [{ text: t("收藏起来", "Save it"), run: async () => { if (await s.save()) toast({ text: t(`已收藏「${name}」`, `Saved ${name}`) }); } }] });
   }
 
-  const button = (w: string, f: () => void) => <button type="button" onClick={f} aria-busy={s.busy} aria-label={named(w)} className={`${btn.secondarySm} whitespace-nowrap max-sm:flex-1`}>{w}</button>;
+  const again = s.starting ? starting(t) : t("再试一次", "Try again");
+  const button = (w: string, f: () => void) => <button type="button" onClick={f} disabled={s.starting} aria-busy={s.busy} aria-label={named(w)} className={`${btn.secondarySm} whitespace-nowrap max-sm:flex-1`}>{w}</button>;
   const undoIt = <button type="button" onClick={() => void undo()} aria-label={named(t("撤销", "Undo"))} className={`min-h-10 text-sm whitespace-nowrap sm:min-h-8 ${btn.text} max-sm:flex-1`}>{t("撤销", "Undo")}</button>;
 
   let says: ReactNode, acts: ReactNode, more: ReactNode = null;
@@ -163,7 +165,7 @@ function MakingRow({ locale, job, quota, ai, at, blockSays }: { locale: Locale; 
       </>
     );
     // adding experience does not help a resume that was too long, or could not be read
-    acts = <>{why.next.filter((n) => n === "retry" || add || n.href !== "/profile#facts").map((n, i) => n === "retry" ? <span key="retry" className="contents">{i ? <button type="button" onClick={() => void s.tailor()} aria-label={named(t("再试一次", "Try again"))} className={`min-h-10 text-sm whitespace-nowrap sm:min-h-8 ${btn.text}`}>{t("再试一次", "Try again")}</button> : button(t("再试一次", "Try again"), () => void s.tailor())}</span>
+    acts = <>{why.next.filter((n) => n === "retry" || add || n.href !== "/profile#facts").map((n, i) => n === "retry" ? <span key="retry" className="contents">{i ? <button type="button" onClick={() => void s.tailor()} disabled={s.busy} aria-label={named(again)} className={`min-h-10 text-sm whitespace-nowrap sm:min-h-8 ${btn.text}`}>{again}</button> : button(again, () => void s.tailor())}</span>
       : <StepLink key={n.href} to={n} look={n.away ? btn.secondarySm : `inline-flex min-h-10 items-center text-sm sm:min-h-8 ${link}`} />)}{undoIt}</>;
   } else if (stage === "paused") {
     says = <><span className={tag.neutral}>{t("已暂停", "Paused")}</span>{auto?.step && !blockSays && <span className="text-slate-600">{t(`停在：${stepWord(t, auto.step)}`, `Stopped at: ${stepWord(t, auto.step)}`)}</span>}</>;

@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { companyWord, realCompany } from "@/components/company";
-import type { Refused } from "@/components/stage-text";
+import { quoteOf, reasonWord, whereWord, type Refused } from "@/components/stage-text";
+import { markIssues } from "@/components/bullets";
 import { CopyField } from "@/components/CopyField";
-import { FormQuestions } from "@/components/FormQuestions";
+import { fellBack, FormQuestions } from "@/components/FormQuestions";
 import { JobDetail } from "@/components/JobDetail";
 import { ResumeEditor } from "@/components/ResumeEditor";
 import { ResumePreview } from "@/components/ResumePreview";
@@ -19,7 +20,8 @@ import { applyUrl, type Form } from "@/lib/form";
 import { pick } from "@/lib/i18n";
 import { getT } from "@/lib/locale";
 import { quotaOf } from "@/lib/quota";
-import { baseProblems, headerProblem } from "@/lib/resume";
+import { asStored, baseProblems, check, headerProblem } from "@/lib/resume";
+import { skillsIn } from "@/lib/vocab";
 import { aiTools } from "@/lib/tailor-run";
 import type { Answer, Issue, Resume } from "@/lib/types";
 import { applyAuth } from "@/lib/apply-auth";
@@ -29,7 +31,7 @@ import { ApplyActions } from "./ApplyActions";
 import { AppliedAnyway, TailorCard } from "./TailorCard";
 import { STAGE } from "@/app/track/track-text";
 import type { Stage } from "@/lib/track-core";
-import { ToCheck } from "@/components/ToCheck";
+import { LOOK_FIRST, ToCheck } from "@/components/ToCheck";
 import { LiveRefresh } from "../LiveRefresh";
 import { LookTag } from "../LookTag";
 
@@ -55,7 +57,7 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
   // "job i of k" while the user works through the ready ones (this one counts when it is ready)
   const place = inRun && isReady(c) ? runPosition(queue, id, run) : null;
   const [pack, p, facts, refused, base, tracked] = await Promise.all([
-    one<Pack>("select mode, resume, issues, answers, keywords, gaps, version, updated_at::text, form from packs where card_id = $1 and user_id = $2", [id, user.id]),
+    one<Pack>("select mode, resume, issues, answers, keywords, gaps, version, updated_at::text, form from packs where card_id = $1 and user_id = $2", [id, user.id]).then((x) => x && { ...x, resume: asStored(x.resume) }),
     getProfile(user.id), getFacts(user.id),
     // what the last draft was refused for, when that is why the tailoring ended
     c.auto?.error === "check_failed" ? one<{ last_error: unknown }>("select last_error from tasks where user_id = $1 and card_id = $2 and kind = 'tailor' and status = 'open'", [user.id, id]) : null,
@@ -84,12 +86,15 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
   const answers = shown?.answers ?? pack?.answers ?? [];
   // materials made before keywords were checked may name a word of the posting with nothing of the user's beside it
   const keywords = (pack?.keywords ?? []).filter((k) => k.jd?.trim() && k.resume?.trim());
-  const look = written && !applied ? answers.filter(toLook).length + (form?.questions ?? []).filter((x) => x.value && x.hint?.code === "fallback").length : 0;
+  const inForm = (form?.questions ?? []).filter(fellBack).length, look = written && !applied ? answers.filter(toLook).length + inForm : 0;
+  // the first of them on the page: the form's questions stand above the common answers
+  const lookFirst = inForm ? null : answers.find(toLook)?.key;
+  const problems = pack ? markIssues(pack.resume, pack.issues, (r) => check(r, facts, p, { skillsIn })) : [];
   const name = (
     <>
       <p className="text-sm break-words text-slate-600">{companyWord(t, j.company)}{sample && <SampleTag locale={locale} className="ml-2" />}</p>
       <h1 className="text-xl font-semibold break-words">{j.title}</h1>
-      {look > 0 && <p className="mt-1"><LookTag locale={locale} cardId={id} n={look} /></p>}
+      {look > 0 && <p className="mt-1"><LookTag locale={locale} cardId={id} n={look} here /></p>}
     </>
   );
   const back = applied ? { href: "/track", text: t("投递跟进", "Applications") } : c.stage === "saved" || c.stage === "idle" ? { href: "/saved", text: t("收藏夹", "Saved jobs") } : !c.stage ? { href: "/today", text: t("今天的岗位", "Today") } : { href: "/apply", text: t("等待投递", "Ready to apply") };
@@ -128,15 +133,15 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
         {written && !blocked && (
           <p className="mb-3 text-sm text-emerald-800">{t("这份由你的 AI 按岗位定制，已按你的事实检查通过。", "Tailored to this job by your AI, and checked against your facts.")}</p>
         )}
-        {pack.issues.length > 0 && (
+        {problems.length > 0 && (
           <div id="issues" className={`mb-3 scroll-mt-20 ${box.error}`}>
             <p className="font-medium">{t("下面这些地方需要处理，PDF 暂时不能下载：", "These need attention, so the PDF cannot be downloaded yet:")}</p>
-            <ul className="mt-1 list-disc pl-5">{pack.issues.map((x, i) => <li key={i} className="break-words">{x.where && <><b>{x.where}</b>{t("：", ": ")}</>}{pick(locale, x.problem)}</li>)}</ul>
+            <ul className="mt-1 list-disc space-y-1 pl-5">{problems.map((x, i) => <li key={i} className="break-words">{x.where && <><b>{whereWord(t, x.where)}</b>{t("：", ": ")}</>}{x.where ? reasonWord(t, x.problem) : pick(locale, x.problem)}{x.text && <span data-said className="block">{quoteOf(t, x)}</span>}</li>)}</ul>
             <p className="mt-2">{t("在下面改掉这几句就行。如果是真的但档案里没写，先到「我的档案」里补上这条事实，再点【重新定制】。", "Change those lines below. If a line is true but missing from your profile, add that fact there first, then press \"Tailor again\".")}</p>
           </div>
         )}
         <ResumePreview resume={pack.resume} header={header} facts={facts} locale={locale} />
-        <ResumeEditor locale={locale} cardId={id} resume={pack.resume} />
+        <ResumeEditor locale={locale} cardId={id} resume={pack.resume} problems={problems} />
         {(keywords.length > 0 || pack.gaps.length > 0) && (
           <div className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
             {keywords.length > 0 && (
@@ -171,7 +176,7 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
               const look = toLook(a), note = a.note ? pick(locale, a.note) : undefined;
               const field = <CopyField key={`${a.key}-${a.value}`} label={pick(locale, a.label)} value={a.value} note={look ? undefined : note}
                 locale={locale} cardId={id} field={a.key} multiline={a.key.startsWith("why_")} />;
-              return look ? <ToCheck key={`${a.key}-${a.value}`} kind="ai" why={note ?? t("请核对。", "Please check.")}>{field}</ToCheck> : field;
+              return look ? <ToCheck key={`${a.key}-${a.value}`} id={a.key === lookFirst ? LOOK_FIRST : undefined} kind="ai" why={note ?? t("请核对。", "Please check.")}>{field}</ToCheck> : field;
             })}
           </div>
         </details>

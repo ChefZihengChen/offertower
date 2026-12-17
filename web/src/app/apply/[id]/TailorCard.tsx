@@ -4,7 +4,7 @@ import { useState } from "react";
 import { SaveButton } from "@/components/SaveButton";
 import { StageTag } from "@/components/StageTag";
 import { StepLink } from "@/components/StepLink";
-import { addWhat, canAdd, costLine, quoteOf, reasonWord, whereWord, whyNotMade, type Refused } from "@/components/stage-text";
+import { addWhat, canAdd, costLine, quoteOf, reasonWord, starting, whereWord, whyNotMade, type Refused } from "@/components/stage-text";
 import { toast } from "@/components/Toast";
 import { btn } from "@/components/ui";
 import { press, useJob, type Job } from "@/components/useStages";
@@ -78,7 +78,7 @@ export function TailorCard({ locale, job, quota, ai, sample, problems }: {
         )}
       </>
     );
-    acts = <>{why.next.filter((n) => n === "retry" || add || n.href !== "/profile#facts").map((n, i) => n === "retry" ? <button key="retry" type="button" onClick={() => void s.tailor()} aria-busy={s.busy} className={i ? btn.secondary : btn.primary}>{t("再试一次", "Try again")}</button>
+    acts = <>{why.next.filter((n) => n === "retry" || add || n.href !== "/profile#facts").map((n, i) => n === "retry" ? <button key="retry" type="button" onClick={() => void s.tailor()} disabled={s.busy} aria-busy={s.busy} className={i ? btn.secondary : btn.primary}>{s.starting ? starting(t) : t("再试一次", "Try again")}</button>
       : <StepLink key={n.href} to={n} look={btn.secondary} />)}{undo}</>;
   } else {
     const why = s.refused ? whyNotMade(t, s.refused, { ai, posting: job.posting }) : null;
@@ -86,7 +86,7 @@ export function TailorCard({ locale, job, quota, ai, sample, problems }: {
     body = sample ? <p className="mt-2 text-sm text-slate-600">{t("这是样例岗位，只用来熟悉操作，不会生成简历。", "This is a sample job, only for practice: no resume is made for it.")}</p>
       : <p className="mt-2 text-sm text-slate-600">{costLine(t, ai)}</p>;
     acts = <>
-      {!sample && <button type="button" data-tailor disabled={s.busy} aria-busy={s.busy} onClick={() => void s.tailor()} className={btn.primary}>{t("定制材料", "Tailor materials")}</button>}
+      {!sample && <button type="button" data-tailor disabled={s.busy} aria-busy={s.busy} onClick={() => void s.tailor()} className={btn.primary}>{s.starting ? starting(t) : t("定制材料", "Tailor materials")}</button>}
       <SaveButton locale={locale} saved={s.saved} busy={s.busy} size="md" onToggle={() => void (s.saved ? s.unsave() : s.save())} />
       {s.refused && (
         <div role="alert" className="flex w-full flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm text-rose-700"><span>{why?.text ?? errorText(locale, s.refused)}</span>

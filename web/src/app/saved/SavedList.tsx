@@ -3,15 +3,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { companyWord } from "@/components/company";
+import { sendKept } from "@/components/keep";
 import { StepLink } from "@/components/StepLink";
-import { canSave, costLine, whyNotMade } from "@/components/stage-text";
+import { canSave, costLine, starting, whyNotMade } from "@/components/stage-text";
 import { TailorButton } from "@/components/TailorButton";
 import { SampleTag } from "@/components/TailorAll";
 import { toast } from "@/components/Toast";
 import { btn, focusRing, link } from "@/components/ui";
 import { atNow, useJob, useLive, useLiveQuota, type Job } from "@/components/useStages";
 import { tFor, type Locale } from "@/lib/i18n";
-import { errorText, send } from "@/lib/labels";
+import { errorText } from "@/lib/labels";
 import type { Quota } from "@/lib/types";
 
 export type SavedJob = Job & { cardId: number; facts: string; url: string | null; href: string; sample: boolean;
@@ -38,7 +39,7 @@ export function SavedList({ locale, jobs, quota: quota0, ai, none }: { locale: L
     setBusy(true);
     setErr(null);
     // how many, what it uses and whether it goes past the goal stand beside the button: it is not asked again
-    const r = await send<{ queued: number }>("/api/cards/tailor-all", { force: true });
+    const r = await sendKept<{ queued: number }>("/api/cards/tailor-all", { force: true });
     if (!r.ok) { setBusy(false); setErr(r.code); return; }
     if (r.data.queued !== can.length) toast({ text: t(`开始了 ${r.data.queued} 个。`, `${r.data.queued} started.`) });
     router.push("/apply");
@@ -50,7 +51,7 @@ export function SavedList({ locale, jobs, quota: quota0, ai, none }: { locale: L
         <h1 className="text-xl font-semibold">{t(`收藏夹（${still.length}）`, `Saved jobs (${still.length})`)}</h1>
         {can.length > 1 && (
           <button type="button" data-tailor-all onClick={() => void all()} disabled={busy} aria-busy={busy} aria-describedby="tailor-all-cost" className={`${btn.primary} max-sm:w-full sm:ml-auto`}>
-            {busy ? t("正在加入…", "Adding…") : t(`全部定制（${can.length} 个）`, `Tailor all (${can.length})`)}
+            {busy ? starting(t) : t(`全部定制（${can.length} 个）`, `Tailor all (${can.length})`)}
           </button>
         )}
         {can.length > 1 && (
@@ -97,7 +98,7 @@ function SavedRow({ locale, job, quota, ai, alone }: { locale: Locale; job: Save
       <div className="flex flex-col gap-x-4 gap-y-2 sm:shrink-0 sm:flex-row-reverse sm:items-center">
         <div className={`${idle && !closed && !s.refused && job.url ? "grid grid-cols-2" : "flex flex-col"} gap-2 sm:flex sm:flex-row sm:items-start`}>
           {job.url && !closed && <a href={job.url} target="_blank" rel="noreferrer" aria-label={t(`打开链接：${name}`, `Open link: ${name}`)} className={`${btn.secondarySm} whitespace-nowrap`}>{t("打开链接 ↗", "Open link ↗")}</a>}
-          <TailorButton locale={locale} stage={s.stage} auto={s.auto} cardId={s.cardId} sample={job.sample && idle} made={job.made} busy={s.busy} refused={s.refused} ai={ai} about={[job.company, job.title].filter(Boolean).join(" · ")}
+          <TailorButton locale={locale} stage={s.stage} auto={s.auto} cardId={s.cardId} sample={job.sample && idle} made={job.made} busy={s.busy} starting={s.starting} refused={s.refused} ai={ai} about={[job.company, job.title].filter(Boolean).join(" · ")}
             posting={job.url} tone={alone ? "primary" : "secondary"} className="w-full sm:w-auto" onTailor={() => void s.tailor()} onPause={() => void s.pause()} onResume={() => void s.resume()} onUndo={() => void s.undo()} />
         </div>
         {idle && <button type="button" onClick={() => void out()} aria-label={t(`取消收藏：${name}`, `Remove from saved: ${name}`)} className={`min-h-10 self-start text-sm whitespace-nowrap sm:min-h-8 sm:self-center ${link}`}><span aria-hidden className="text-amber-700">★ </span>{t("取消收藏", "Remove from saved")}</button>}

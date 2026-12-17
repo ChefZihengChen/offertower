@@ -10,4 +10,7 @@ export function citation(heading: string | null | undefined, text: string | null
 export const MONTHS: string[];
 export function usDate(d: string | null | undefined): string | null;
 export const NOT_YET: RegExp;
+export const HELD: RegExp;
+export function degreeAhead(statement: string | null | undefined): { word: string | null; unsure: boolean };
+export function jobEndAhead(statement: string | null | undefined): string | null;
 export function endAsTold(end: string | null | undefined, statement: string | null | undefined): string | null;

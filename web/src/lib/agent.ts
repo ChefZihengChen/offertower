@@ -5,7 +5,7 @@ import { applyAuth, applyAuthChosen } from "./apply-auth";
 import { f1Work } from "./work-auth";
 import { UNKNOWN_COMPANY } from "@/app/add/posting";
 import { agentDrafts, openQuestions } from "@/app/apply/form-pack";
-import { cardView, jobOf } from "./cards";
+import { cardView, jobOf, packInputs } from "./cards";
 import { json, one, q } from "./db";
 import { getFacts, getProfile } from "./feed";
 import { answerFlagsOf, answerProblem, givenAnswers, SAFE_NOTE, type Form } from "./form";
@@ -15,7 +15,7 @@ import { saveSourcedFacts, type NewFact } from "./onboard";
 import { fitOnePage, fitsOnePage } from "./pdf";
 import { MAX_FACTS, missingRequired } from "./required";
 import { DAILY_LIMIT } from "./quota";
-import { answerAsks, answerClaims, answerFlags, check, needsEnglish, numbersClaimed, numbersIn, numbersSaid, RESUME_RULES, RESUME_SCHEMA, tidy } from "./resume";
+import { answerAsks, answerClaims, answerFlags, asStored, check, filledIn, needsEnglish, numbersClaimed, numbersIn, numbersSaid, RESUME_RULES, RESUME_SCHEMA, startingResume, tidy } from "./resume";
 import { foreignIn, IN_ENGLISH } from "./resume-text.mjs";
 import { keywordsKept } from "./tailor-run-core";
 import type { Answer, Fact, Issue, Resume } from "./types";
@@ -82,7 +82,7 @@ const str = (v: unknown, n: number) => (typeof v === "string" ? v.trim().slice(0
 
 export async function factsGet(userId: string): Promise<Out> {
   const facts = await getFacts(userId);
-  return ok({ facts: facts.map((f) => ({ id: f.id, kind: f.kind, ...f.content, confirmed: f.confirmed })), count: facts.length, max: MAX_FACTS });
+  return ok({ facts: facts.map((f) => ({ ...factView(f), confirmed: f.confirmed })), count: facts.length, max: MAX_FACTS });
 }
 
 /** New facts from the user's own words. body: { source: the user's text (old resume or answers), facts: [...] }. */
@@ -207,7 +207,8 @@ export async function tasksList(userId: string): Promise<Out> {
 const taskOf = (userId: string, id: number) =>
   one<TaskRow>("select id::int, kind, card_id::int, status, tries, last_error, created_at from tasks where id = $1 and user_id = $2", [id, userId]);
 
-const factView = (f: Fact) => ({ id: f.id, kind: f.kind, ...f.content });
+/** A fact as an AI sees it: without what it said before the user corrected it (lib/types.ts quote_before). */
+const factView = (f: Fact) => ({ id: f.id, kind: f.kind, ...f.content, quote_before: undefined });
 /** The facts as a task carries them. The page's own run asks again before every step (lib/tailor-run.ts). */
 export const taskFacts = (facts: Fact[]) => ({ facts: facts.map(factView), needs_english: facts.filter(needsEnglish).map((f) => f.id) });
 
@@ -243,7 +244,8 @@ technical method the facts do not (pandas, ETL, cloud, framework, model, unit te
 seniority (executives, senior leadership, company-wide, all stores, other teams it served); states a result, impact or \
 benefit the facts do not (saved time, better decisions, adopted as the standard, an award); says it was done \
 independently or alone; says the user led, trained, mentored or onboarded people; changes a title, employer, date, degree \
-or school; makes a place more exact than the facts ("Seattle, WA" for "Seattle"); writes a degree or a date the facts call \
+or school; puts a piece of work under an employer that its facts do not name (a bullet says that it was done there: a fact without an employer, or with another one, does not say so); \
+makes a place more exact than the facts ("Seattle, WA" for "Seattle"), or gives as the place of a job or school a place the facts only mention (a client's city); writes a degree or a date the facts call \
 expected, anticipated or a candidate's as if it were finished, or the other way round; adds a number, or a "+" or "over" on one; claims how often or how well (daily, expert, proficient). \
 Two things are refused whatever the facts say: a line that is not in English (but for a name that has no English, and an answer to a question asked in another language; gaps are in the user's \
 language), and an aside in it to the reviewer or the user about where something comes from ("based on the posting", "(fact 3)", 题目所给公司信息), which the employer would read. \
@@ -307,7 +309,8 @@ export async function taskGet(userId: string, id: number, o: { byPage?: boolean 
   const base = await one<{ content: Resume }>("select content from base_resumes where user_id = $1 order by version desc limit 1", [userId]);
   const { asked } = await openQuestions(userId, t.card_id!, pack?.form ?? null);
   return ok({ ...common, job: { title: j.title, company: companyName(j.company), url: j.url ?? null, ...(companyName(j.company) ? {} : { company_note: NO_COMPANY }) }, posting: jd.slice(0, 16000), posting_note: UNTRUSTED,
-    base_resume: base?.content ? { ...base.content, issues: undefined, gaps: undefined } : null, questions: asked, review_rules: REVIEW_RULES, result: RESULT_TAILOR });
+    // one that no longer fits the facts would show the AI the number the user has just corrected: then the facts as written, as for the job's own start
+    base_resume: base?.content ? startingResume(base.content, facts, p) : null, questions: asked, review_rules: REVIEW_RULES, result: RESULT_TAILOR });
 }
 
 const ANSWER_TOOLS = { numbersIn: numbersClaimed, skillsIn, claims: answerClaims, asks: answerAsks, flags: answerFlags };
@@ -364,10 +367,10 @@ export function englishProblem(f: Fact, en: string): string | null {
 
 /** The facts with the English renderings the AI wrote for those that need one: in memory only. They are stored only
  *  when the whole result passes (commitEnglish); a rendering that says more than the fact is refused. */
-function withEnglish(facts: Fact[], english: unknown): { facts: Fact[]; got: { id: number; en: string }[]; issues: Issue[] } {
+function withEnglish(facts: Fact[], english: unknown): { facts: Fact[]; got: English[]; issues: Issue[] } {
   if (!Array.isArray(english)) return { facts, got: [], issues: [] };
   const need = new Map(facts.filter(needsEnglish).map((f) => [f.id, f]));
-  const got: { id: number; en: string }[] = [];
+  const got: English[] = [];
   const issues: Issue[] = [];
   for (const x of english as { id?: unknown; en?: unknown }[]) {
     const f = Number.isInteger(x?.id) ? need.get(x.id as number) : undefined;
@@ -376,17 +379,26 @@ function withEnglish(facts: Fact[], english: unknown): { facts: Fact[]; got: { i
     const problem = englishProblem(f, en), foreign = foreignIn(en, facts.map((x) => x.content.org ?? ""));
     if (foreign.length) issues.push({ where: `english.${f.id}`, problem: IN_ENGLISH(foreign) });
     else if (problem) issues.push({ where: `english.${f.id}`, problem: { zh: `事实 ${f.id} 的英文多说了：${problem}`, en: `Fact ${f.id}'s English says more: ${problem}` } });
-    else got.push({ id: f.id, en });
+    else got.push({ id: f.id, en, of: f.content.statement });
   }
   const byId = new Map(got.map((g) => [g.id, g.en]));
   return { facts: facts.map((f) => (byId.has(f.id) ? { ...f, content: { ...f.content, en: byId.get(f.id)! } } : f)), got, issues };
 }
 
-async function commitEnglish(userId: string, got: { id: number; en: string }[]) {
+/** of: the statement it is the English of. It is kept only beside that statement, not beside one the user has changed since. */
+type English = { id: number; en: string; of: string };
+async function commitEnglish(userId: string, got: English[]) {
   if (!got.length) return;
   await q(`update facts f set content = f.content || jsonb_build_object('en', g.en)
-             from jsonb_to_recordset($2::jsonb) as g(id bigint, en text) where f.id = g.id and f.user_id = $1`, [userId, json(got)]);
+             from jsonb_to_recordset($2::jsonb) as g(id bigint, en text, "of" text) where f.id = g.id and f.user_id = $1 and f.content->>'statement' = g."of"`, [userId, json(got)]);
 }
+
+/** What the app puts right in a draft by itself, for the page's own run to do BEFORE its review: what is filled in and what is taken
+ *  out are then read by the reviewer like the rest. taskSubmit does the second half again and finds nothing left to do. */
+export const readyForReview = (facts: Fact[], who: Awaited<ReturnType<typeof getProfile>>) => (resume: Resume, english: unknown): Resume => {
+  const all = withEnglish(facts, english).facts;
+  return tidy(filledIn(resume, all, who), all, who);
+};
 
 /** Take the task for this result: false when another submit already finished it. */
 const claim = async (id: number) => !!(await one("update tasks set status = 'done', done_at = now(), last_error = null where id = $1 and status = 'open' returning id", [id]));
@@ -410,17 +422,19 @@ function reviewProblem(body: Record<string, unknown>): Out | null {
   return null;
 }
 
-/** A result handed in: by the AI in a chat (run null), or by the page's own run (its number). The checks are the same. */
-export async function taskSubmit(userId: string, id: number, body: Record<string, unknown>, run: number | null = null): Promise<Out> {
+/** A result handed in: by the AI in a chat (run null), or by the page's own run (its number). The checks are the same.
+ *  madeFrom: what the page's run had it reviewed against (cards.ts packInputs); from a chat, what is there at this moment. */
+export async function taskSubmit(userId: string, id: number, body: Record<string, unknown>, run: number | null = null, madeFrom?: string | null): Promise<Out> {
   const t = await taskOf(userId, id);
   if (!t) return { status: 404, body: { ok: false, code: "no_task", message: `There is no task ${id}.` } };
   if (t.status !== "open") return needs("task_closed", { message: `Task ${id} is ${t.status}.` });
   const shape = shapeProblem(body.resume);
   if (shape) return refuse(t, [{ where: "resume", problem: { zh: shape, en: shape } }], run);
+  const from = madeFrom ?? await packInputs(userId);
   const p = await getProfile(userId);
   const eng = withEnglish(await getFacts(userId), body.english);
   const facts = eng.facts;
-  let resume = tidy(body.resume as Resume, facts, p);
+  let resume = tidy(asStored(body.resume as Resume), facts, p);
   const issues: Issue[] = [...eng.issues, ...check(resume, facts, p, { skillsIn, english: true })];
   const header = p?.resume_header ?? {};
   if (!issues.length && !(await fitsOnePage(resume, header))) {
@@ -498,18 +512,18 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
        update tasks set status = 'done', done_at = now(), last_error = null, ${END_AUTO} where id = $1 and ${STILL_ITS_RUN} returning id, card_id, user_id),
      en as (
        update facts f set content = f.content || jsonb_build_object('en', g.en)
-         from t cross join jsonb_to_recordset($3::jsonb) as g(id bigint, en text) where f.id = g.id and f.user_id = t.user_id returning f.id),
+         from t cross join jsonb_to_recordset($3::jsonb) as g(id bigint, en text, "of" text) where f.id = g.id and f.user_id = t.user_id and f.content->>'statement' = g."of" returning f.id),
      fd as (
        insert into form_drafts (card_id, user_id, state, answers, error, started_at, done_at)
        select t.card_id, t.user_id, 'done', $4::jsonb, null, now(), now() from t where $5::boolean
        on conflict (card_id) do update set state = 'done', answers = excluded.answers, error = null, done_at = now() returning card_id),
      pk as (
        update packs p set version = p.version + 1, mode = 'agent', resume = $6::jsonb, issues = '[]'::jsonb, answers = $7::jsonb,
-              keywords = $8::jsonb, gaps = $9::jsonb, updated_at = now() from t where p.card_id = t.card_id and p.user_id = t.user_id returning p.id),
+              keywords = $8::jsonb, gaps = $9::jsonb, made_from = $10, updated_at = now() from t where p.card_id = t.card_id and p.user_id = t.user_id returning p.id),
      cd as (
        update cards c set prep = 'ready', prep_error = null, prep_done = now() from t where c.id = t.card_id and c.user_id = t.user_id returning c.id)
      select count(*)::int as n from t`,
-    [t.id, run, json(eng.got), json(drafts), !!pack.form, json(resume), json(answers), json(keywords), json(gaps)]);
+    [t.id, run, json(eng.got), json(drafts), !!pack.form, json(resume), json(answers), json(keywords), json(gaps), from]);
   if (!kept?.n) return needs("task_closed", { message: `Task ${id} is already done.` });
   if (run === null) stopTask(t.id);   // handed in from a chat while the page was on it: the page's own run is not needed any more
   return ok({ kept: "pack", card: t.card_id, see: `/apply/${t.card_id}` });

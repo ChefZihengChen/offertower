@@ -19,7 +19,8 @@
 //   review, and any other field ............................................ never used
 // A line passed against facts as they were then: its sig holds their words, so a fact changed since makes it a new line.
 import { createHash } from "node:crypto";
-import { askedInForeign, asideIn, asPrinted, citation, endAsTold, foreignIn, IN_ENGLISH, NO_ASIDE, PUBS, usDate } from "./resume-text.mjs";
+import { isWorkplace } from "./place-told.mjs";
+import { askedInForeign, asideIn, asPrinted, citation, degreeAhead, endAsTold, foreignIn, IN_ENGLISH, NO_ASIDE, PUBS, usDate } from "./resume-text.mjs";
 import type { Resume } from "./types";
 
 /** Why a background run stopped. no_tool and no_facts are also answered at the click, before anything is queued.
@@ -44,6 +45,9 @@ export type TailorTask = {
   gaps_language?: string;
   /** would the app's check take this written answer? (lib/agent.ts answerFits: that check is not loaded here) */
   fits?: (answer: string, factIds: number[]) => boolean;
+  /** what the app puts right in a resume by itself (lib/agent.ts readyForReview). Done here, as a part of settling a draft, so that
+   *  the reviewer reads the outcome: after the review words only go. */
+  tidy?: (resume: Resume, english: unknown) => Resume;
 };
 type Written = { answer?: unknown; fact_ids?: unknown };
 /** The AI's JSON: nothing in it is trusted to have the right shape. */
@@ -110,7 +114,8 @@ export const reviewerSystem = (t: TailorTask) =>
   `You review a resume draft against the user's facts. You have no tools. ${t.review_rules.split("A line that says more goes back")[0].trim()}\n`
   + "The facts are the user's own words, in their language. Besides bullets and answers there are lines of these kinds: the heading of a job, project or school (title, employer, "
   + "place, dates); \"english.<id>\", an English rendering of one fact, which is \"more\" when it says anything the fact's own words do not; \"gaps\", notes to the user on what the posting "
-  + "asks for and their facts lack, \"more\" only when a note says the user has or did something the facts do not. An answer comes with its question: judge what it claims as the reply to that "
+  + "asks for and their facts lack, \"more\" only when a note says the user has or did something the facts do not. \"under\" is the employer or project a bullet stands under on the resume: that it was done there is a part of what it says. When none of its facts names that employer "
+  + "(in org, or in the user's words), the verdict is \"more\", even when the sentence itself is the user's own; under a project, when the fact is about something else. An answer comes with its question: judge what it claims as the reply to that "
   + "question, and an option picked from a list as the whole claim it makes there.\n"
   + "Reply with one JSON object only: { \"review\": [ { \"n\": <line number>, \"facts_say\": \"<written first, before you judge: the words of its facts nearest to what the line claims, copied, at most 25 words>\", \"verdict\": \"ok\" or \"more\", \"why\": \"<short reason"
   + `${t.gaps_language ? `, written in ${t.gaps_language}: the user reads it; words quoted from the line stay as they are` : ""}>", `
@@ -126,7 +131,7 @@ export const reviewerInput = (t: TailorTask, lines: Line[]) => {
   const byId = new Map(t.facts.map((f) => [f.id, f]));
   return JSON.stringify({ lines: lines.map((l, n) => {
     const q = l.kind === "answer" && l.key.startsWith("answers.") ? t.questions.find((x) => `answers.${x.id}` === l.key) : undefined;
-    return { n, where: l.where, text: l.text, ...(q?.question ? { question: q.question.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").slice(0, 600) } : {}), ...(q?.options?.length ? { options: q.options } : {}),
+    return { n, where: l.where, text: l.text, ...(l.under ? { under: l.under } : {}), ...(q?.question ? { question: q.question.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").slice(0, 600) } : {}), ...(q?.options?.length ? { options: q.options } : {}),
       facts: l.ids.map((i) => byId.get(i)).filter((f) => !!f).map(ownWords) };
   }) });
 };
@@ -178,8 +183,11 @@ export function settle(d: DraftBody, t: TailorTask, gone = false): DraftBody {
   const questions = new Map(t.questions.map((q) => [q.id, q]));
   const english = new Map<number, string>();
   for (const e of list(d.english)) if (typeof e.id === "number" && t.needs_english.includes(e.id) && known.has(e.id) && text(e.en) && !english.has(e.id)) english.set(e.id, text(e.en).slice(0, 1200).trim());
+  const renderings = [...english].map(([id, en]) => ({ id, en }));
+  // only a resume with all its parts: the check says what is missing in any other
+  const whole = !!t.tidy && !!resume.education && !!resume.skills && !!resume.experience && !!resume.projects && [...resume.experience, ...resume.projects].every((g) => Array.isArray((g as { bullets?: unknown }).bullets));
   return {
-    resume: resume as unknown as Partial<Resume>,
+    resume: (whole ? t.tidy!(resume as unknown as Resume, renderings) : resume) as Partial<Resume>,
     ...(isObj(d.why_company) ? { why_company: said(d.why_company) } : {}), ...(isObj(d.why_role) ? { why_role: said(d.why_role) } : {}),
     answers: list<Written & { id?: unknown; about?: unknown }>(d.answers).flatMap((a) => {
       const q = typeof a.id === "string" ? questions.get(a.id) : undefined;
@@ -195,7 +203,7 @@ export function settle(d: DraftBody, t: TailorTask, gone = false): DraftBody {
       const open = !x.answer || (q.options?.length && !x.fact_ids.length) || (typeof a.about === "string" && ["personal", "legal", "sign", "unsure"].includes(a.about));
       return [{ id: q.id, ...(open ? { answer: "", fact_ids: [] } : x), ...(a.about !== undefined ? { about: a.about } : {}) }];
     }),
-    english: [...english].map(([id, en]) => ({ id, en })),
+    english: renderings,
     gaps: (Array.isArray(d.gaps) ? d.gaps : []).map((g) => str(g).replace(UNSEEN, "").slice(0, 400).trim()).filter(Boolean).slice(0, 8),
     keywords: list(d.keywords).map((k) => ({ jd: str(k.jd).slice(0, 200), resume: str(k.resume).slice(0, 200) })).filter((k) => k.jd && k.resume).slice(0, 30),
   };
@@ -207,6 +215,7 @@ type Kind = "heading" | "bullet" | "skills" | "publication" | "answer" | "englis
 /** where: the name taskSubmit uses for the line. key: the same line after a rewrite. sig: the line word for word, with the words
  *  of the facts it names as they are now. free: it is a fact's own text, put there by the app or copied; nobody has to read it. */
 export type Line = { key: string; where: string; text: string; ids: number[]; sig: string; kind: Kind; also?: string; free?: true;
+  /** what a bullet stands under on the resume: that it was done there is a part of what it says */ under?: { employer: string } | { project: string };
   /** not in English, or with an aside in it: never passed, and no reviewer is asked about it */ wrong?: { zh: string; en: string } };
 
 // An English statement the resume can print as it is
@@ -216,20 +225,20 @@ const bulletKey = (group: string, factIds: number[]) => `bullet|${group.toLowerC
 
 type Place = { start: string | null; end: string | null; location?: string | null; link?: string | null };
 const when = (e: Place) => [e.start, e.end].filter(Boolean).join(" – ");
-/** Is this heading nothing but the fields of a fact: its name, its title, its dates, a place or link in its own words? */
+/** Is this heading nothing but the fields of a fact: its name, its title, its dates, and as its place one that the statement calls
+ *  the place of it? A degree of which the app cannot tell whether it is finished is read by the reviewer. */
 function isFactHeading(name: string, title: string, e: Place, f: FactView): boolean {
+  if (f.kind === "education" && degreeAhead(f.statement).unsure) return false;
   const date = (d: string | null, own: string | null | undefined) => !d || (!!own && (d === own || d === usDate(own) || d === endAsTold(own, f.statement)));
-  const flat = (s: unknown) => ` ${asPrinted(s).replace(/[.,;()]/g, " ").replace(/\s+/g, " ").trim()} `;
-  const inWords = (s: string | null | undefined) => !s || flat(f.statement).includes(flat(s));
-  return low(name) === low(f.org) && low(title) === low(f.role) && date(e.start, f.start) && date(e.end, f.end) && inWords(e.location) && !e.link;
+  return low(name) === low(f.org) && low(title) === low(f.role) && date(e.start, f.start) && date(e.end, f.end) && (!e.location || isWorkplace(e.location, f.statement, [f.org, f.org_orig, f.role, f.role_orig])) && !e.link;
 }
 
 /** Every line of the (settled) draft that somebody may read later. */
 export function linesOf(d: DraftBody, t: TailorTask): Line[] {
   const byId = new Map(t.facts.map((f) => [f.id, f])), names = t.facts.map((f) => str(f.org));
   const out: Line[] = [];
-  const add = (kind: Kind, key: string, where: string, text: string, factIds: number[], more: { also?: string; free?: boolean; note?: string } = {}) => {
-    const l: Line = { key, where, text, ids: factIds, kind, sig: JSON.stringify([where, text, factIds, more.note ?? "", digest(factIds.map((i) => { const f = byId.get(i); return f ? ownWords(f) : null; }))]), ...(more.also ? { also: more.also } : {}) };
+  const add = (kind: Kind, key: string, where: string, text: string, factIds: number[], more: { also?: string; free?: boolean; note?: string; under?: Line["under"] } = {}) => {
+    const l: Line = { key, where, text, ids: factIds, kind, sig: JSON.stringify([where, text, factIds, more.note ?? "", digest(factIds.map((i) => { const f = byId.get(i); return f ? ownWords(f) : null; }))]), ...(more.also ? { also: more.also } : {}), ...(more.under ? { under: more.under } : {}) };
     const q = kind === "answer" ? t.questions.find((x) => `answers.${x.id}` === key)?.question : "";
     const foreign = kind === "gaps" || askedInForeign(q) ? [] : foreignIn(text, names), aside = kind === "answer" ? asideIn(text) : null;
     if (foreign.length || aside) l.wrong = foreign.length ? IN_ENGLISH(foreign) : NO_ASIDE(aside!);
@@ -248,8 +257,8 @@ export function linesOf(d: DraftBody, t: TailorTask): Line[] {
   };
   const nth = () => { const seen = new Map<string, number>(); return (name: string) => { const n = seen.get(low(name)) ?? 0; seen.set(low(name), n + 1); return n; }; };
   const [job, project, school] = [nth(), nth(), nth()];
-  for (const [g, name] of [...list(r.experience).map((x) => [x, str(x.org)] as const), ...list(r.projects).map((x) => [x, str(x.name)] as const)])
-    for (const b of list(g.bullets)) add("bullet", bulletKey(name, ids(b.fact_ids)), `${name} · ${str(b.heading)}`, `${str(b.heading) ? `${str(b.heading)}: ` : ""}${str(b.text)}`, ids(b.fact_ids), { also: name });
+  for (const [g, name, under] of [...list(r.experience).map((x) => [x, str(x.org), { employer: str(x.org) }] as const), ...list(r.projects).map((x) => [x, str(x.name), { project: str(x.name) }] as const)])
+    for (const b of list(g.bullets)) add("bullet", bulletKey(name, ids(b.fact_ids)), `${name} · ${str(b.heading)}`, `${str(b.heading) ? `${str(b.heading)}: ` : ""}${str(b.text)}`, ids(b.fact_ids), { also: name, under, note: Object.keys(under)[0] });
   for (const s of list(r.skills)) add("skills", `skills|${low(s.category)}`, str(s.category), `${str(s.category)}: ${(Array.isArray(s.items) ? s.items : []).join(", ")}`, ids(s.fact_ids));
   for (const p of list(r.publications)) add("publication", `publication|${ids(p.fact_ids).join(",")}`, `Publications · ${str(p.text).slice(0, 60)}`, str(p.text), ids(p.fact_ids));
   for (const k of ["why_company", "why_role"] as const) if (str(d[k]?.answer)) add("answer", k, k, str(d[k]?.answer), ids(d[k]?.fact_ids));
@@ -274,13 +283,14 @@ export function linesOf(d: DraftBody, t: TailorTask): Line[] {
 }
 
 /** True when a line is nothing but the user's own English statement (with the fact's role before it, as the app writes it). A
- *  rendering in English, kept or new, is an AI's and is never enough. A bullet must also stand under its own employer. */
+ *  rendering in English, kept or new, is an AI's and is never enough. A bullet must also stand under the employer or project its
+ *  fact names; a fact that names none does not say that it was done there. */
 export function isFactItself(l: Pick<Line, "kind" | "ids" | "text">, t: TailorTask, group?: string): boolean {
   if (!["bullet", "publication"].includes(l.kind) || !l.ids.length || l.ids.length > 2) return false;
   let options = [""];
   for (const id of l.ids) {
     const f = t.facts.find((x) => x.id === id);
-    if (!f || !isLatin(f) || (l.kind === "bullet" && str(f.org) && low(f.org) !== low(group))) return false;
+    if (!f || !isLatin(f) || (l.kind === "bullet" && (!str(f.org) || low(f.org) !== low(group)))) return false;
     const own = str(f.statement).replace(/\s+/g, " "), role = LATIN.test(str(f.role)) ? str(f.role).slice(0, 40).trim() : "";
     const texts = [own, ...(role && l.kind === "bullet" ? [`${role}: ${own}`] : [])];
     options = options.flatMap((o) => texts.map((x) => (o ? `${o} ${x}` : x)));
@@ -361,7 +371,10 @@ export function safeAnswers(d: DraftBody, key: string, cited: number[], t: Tailo
   const others = (kind: string) => t.facts.filter((f) => f.kind === kind && !cited.includes(f.id)).map((f) => f.id).slice(0, 8);
   const sets = [...pairs(cited), ...(open ? ["accomplishment", "project", "experience"].flatMap((k) => pairs(others(k))) : [])].filter((x) => x.length);
   const name = (v: unknown) => { const s = asPrinted(v); return s && s.length <= 100 && !/[.!?:;|]\s|[!?"]|\bI['’ ][a-z]|\b([Mm]y|[Ww]e|[Oo]ur)\b/.test(s) ? s : ""; };   // "Analyst I, Pricing" is a title
-  const title = name(t.job.title), company = name(t.job.company), dot = (s: string) => (s.endsWith(".") ? s : `${s}.`);
+  // a long title without what hangs behind its first comma or dash ("Data Analyst, Global Supply Chain Planning ..."); one that is still too
+  // long to be a title is left out, and so is one with a sentence anywhere in it
+  const shorter = (v: unknown) => { const s = asPrinted(v), [head] = s.split(/,\s|\s[-–—]+\s|\s*[(—]/); return s.length <= 45 ? name(s) : s.length <= 200 && name(s.slice(0, 100)) && name(s.slice(-100)) && head.length <= 60 ? name(head) : ""; };
+  const title = shorter(t.job.title), company = name(t.job.company), dot = (s: string) => (s.endsWith(".") ? s : `${s}.`);
   const intros = [...(title && company ? [dot(`I am applying for the ${title} role at ${company}`)] : []), ...(company ? [dot(`I am applying to ${company}`)] : title ? [dot(`I am applying for the ${title} role`)] : []), ""];
   return sets.flatMap((v) => intros.map((i) => ({ answer: [i, ...v.map(say)].filter(Boolean).join(" "), fact_ids: v })));
 }
@@ -387,7 +400,9 @@ export function safeVersion(d: DraftBody, key: string, problems: Problem[], t: T
       const title = str(e.degree ?? e.title);
       const f = own.find((x) => low(x.role) === low(title)) ?? own.find((x) => ids(e.fact_ids).includes(x.id)) ?? own[0];
       if (!f || !LATIN.test(str(f.role)) || (kind !== "project" && !str(f.role))) continue;   // nothing to fall back on: it stays a problem
-      Object.assign(e, { start: usDate(f.start), end: kind === "education" ? endAsTold(f.end, f.statement) : usDate(f.end) },
+      // whether the degree is finished cannot be told from the words: the date on file, as the writer marked it, and the reviewer judges
+      const plainEnd = usDate(f.end), end = kind !== "education" ? plainEnd : degreeAhead(f.statement).unsure && plainEnd && str(e.end) === `Expected ${plainEnd}` ? str(e.end) : endAsTold(f.end, f.statement);
+      Object.assign(e, { start: usDate(f.start), end },
         kind === "education" ? { school: str(f.org), degree: str(f.role), location: null, details: [], fact_ids: [f.id] } : kind === "experience" ? { org: str(f.org), title: str(f.role), location: null } : { name: str(f.org), link: null });
     }
   }
@@ -547,7 +562,12 @@ export function nextRound(s: RunState, t: TailorTask): { state: RunState; ask: P
     } else {
       const before = textOf(draft, k);
       const next = safeVersion(draft, k, s.problems, t, s.passed);
-      if (textOf(next, k) !== before || !before) draft = next;
+      // a fact that does not name the employer or project it stands under is not put there by the app; nor, when only one more review is
+      // left, a bullet that still needs it: refused there it would take the whole job down
+      const unread = linesOf(next, t).filter((l) => l.key === k && l.kind === "bullet" && !l.free && !s.passed.some((p) => p.sig === l.sig));
+      const homeless = unread.some((l) => l.under && "employer" in l.under && !l.ids.some((i) => low(t.facts.find((f) => f.id === i)?.org) === low(l.also)));
+      if (homeless || (unread.length && s.round + 1 >= MAX_ROUNDS)) draft = without(draft, (l) => l.key === k, t);
+      else if (textOf(next, k) !== before || !before) draft = next;
       else if (k.startsWith("heading|")) continue;   // no fact of that employer, school or project: the AI is asked again
       else draft = without(draft, (l) => l.key === k, t);
     }

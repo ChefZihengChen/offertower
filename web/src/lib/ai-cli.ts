@@ -63,12 +63,13 @@ export const CODEX_OFF = ["shell_tool", "unified_exec", "apps", "browser_use", "
   "image_generation", "goals", "hooks", "view_image", "sleep_tool"];
 const CODEX_SETTINGS = ['approval_policy="never"', 'web_search="disabled"'];
 
-/** The command line for one question. system holds rules only, no user data: other programs can see a command line. */
-export function commandFor(tool: AiTool, system: string): string[] {
+/** The command line for one question. system holds rules only, no user data: other programs can see a command line. named: false
+ *  for Codex on an account that does not have CODEX_MODEL: it then takes its own usual one. */
+export function commandFor(tool: AiTool, system: string, named = true): string[] {
   return tool === "claude"
     ? ["-p", "--model", CLAUDE_MODEL, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
       "--permission-mode", "dontAsk", "--system-prompt", system, "--output-format", "stream-json", "--verbose"]
-    : ["exec", "--skip-git-repo-check", "--ignore-user-config", "--ephemeral", "-m", CODEX_MODEL, "-s", "read-only", ...CODEX_OFF.flatMap((f) => ["--disable", f]),
+    : ["exec", "--skip-git-repo-check", "--ignore-user-config", "--ephemeral", ...(named ? ["-m", CODEX_MODEL] : []), "-s", "read-only", ...CODEX_OFF.flatMap((f) => ["--disable", f]),
       ...CODEX_SETTINGS.flatMap((c) => ["-c", c]), "--json", "-"];
 }
 
@@ -106,7 +107,7 @@ export function lockProblems(tool: AiTool, args: string[]): string[] {
     if (args[0] !== "exec") bad.push("exec");
     for (const f of ["exec", "--skip-git-repo-check", "--ignore-user-config", "--ephemeral", "--json", "-"]) need(f);
     need("-s", is("read-only"));
-    need("-m", is(CODEX_MODEL));
+    if (seen["-m"]) need("-m", is(CODEX_MODEL));   // this model or none named, never another
     for (const f of CODEX_OFF) if (!seen["--disable"]?.includes(f)) bad.push(`--disable ${f}`);
     for (const c of CODEX_SETTINGS) if (!seen["-c"]?.includes(c)) bad.push(`-c ${c}`);
     if (seen["-c"]?.some((c) => !CODEX_SETTINGS.includes(c))) bad.push("-c");
@@ -173,6 +174,11 @@ const SIGNED_OUT = /not (?:logged|signed) in|log ?in required|please (?:run )?\/
 /** Why a call failed, from what the tool said; the words themselves are thrown away. When in doubt: "other". */
 export const reasonOf = (said: string): "quota" | "signed_out" | "other" => (QUOTA.test(said) ? "quota" : SIGNED_OUT.test(said) ? "signed_out" : "other");
 
+const NO_MODEL = /\bmodel\b.{0,80}\b(?:not (?:supported|available|found|exist|enabled)|unsupported|unavailable|no access|(?:not|n't) have access)\b|\b(?:unknown|unsupported|invalid) model\b|model_not_found|not have access to .{0,40}\bmodel\b/i;
+const BUSY = /capacity|overload|high demand|temporar|try again|later/i;
+/** Did it fail because the account does not have the model that was named? Not when the model is only busy. */
+export const modelMissing = (said: string) => reasonOf(said) === "other" && NO_MODEL.test(said) && !BUSY.test(said);
+
 // ---------------------------------------------------------------------------------------------------- one call
 
 export const CALL_MS = 5 * 60_000;
@@ -181,9 +187,11 @@ const ms = (v: string | undefined, usual: number) => (/^\d{1,9}$/.test(v ?? "") 
 export const callLimit = (env: Env = process.env) => ms(env.OJ_AI_CALL_MS, CALL_MS);
 export const jobLimit = (env: Env = process.env) => ms(env.OJ_AI_JOB_MS, JOB_MS);
 
-// Shared by every copy of this file a dev server loads: the programs running now, and how to stop the run of a task.
-const g = globalThis as unknown as { __ojAi?: { children: Set<ChildProcess>; stops: Map<number, () => void>; hooked: boolean } };
-const live = (g.__ojAi ??= { children: new Set(), stops: new Map(), hooked: false });
+// Shared by every copy of this file a dev server loads: the programs running now, how to stop the run of a task, and whether
+// this account was found not to have the model named for Codex (until the app is started again).
+type Live = { children: Set<ChildProcess>; stops: Map<number, () => void>; hooked: boolean; noModel?: true };
+const g = globalThis as unknown as { __ojAi?: Live };
+const live: Live = (g.__ojAi ??= { children: new Set(), stops: new Map(), hooked: false });
 
 /** Stop a program together with everything it started. */
 function killAll(child: ChildProcess) {
@@ -285,13 +293,24 @@ async function codexSignIn(o: { tool: FoundTool; signal: AbortSignal; env?: Env 
 /** Ask the tool one thing and wait for its answer. A reach for a tool stops it at once; so does any sign that this is not the
  *  user's subscription, or no sign that it is: then nothing it says is taken. */
 export async function askAi(o: { tool: FoundTool; system: string; input: string; signal: AbortSignal; limitMs: number; args?: string[]; env?: Env }): Promise<AiAnswer> {
-  const { tool } = o;
-  const args = o.args ?? commandFor(tool.id, o.system);
+  const { tool } = o, began = Date.now();
+  const args = o.args ?? commandFor(tool.id, o.system, !live.noModel);
   if (lockProblems(tool.id, args).length) return no("lock");
   if (tool.id === "codex") {
     const problem = await codexSignIn(o);
     if (problem) return problem;
   }
+  const first = await askOnce(o, args);
+  if (tool.id !== "codex" || o.args || !first.noModel || !args.includes("-m")) return first.answer;
+  // the account does not have the model named: once more with the one Codex takes by itself, within the same time, and so from now on
+  live.noModel = true;
+  const again = commandFor(tool.id, o.system, false), limitMs = o.limitMs - (Date.now() - began);
+  if (lockProblems(tool.id, again).length) return no("lock");
+  return limitMs > 0 ? (await askOnce({ ...o, limitMs }, again)).answer : no("timeout");
+}
+
+async function askOnce(o: { tool: FoundTool; system: string; input: string; signal: AbortSignal; limitMs: number; env?: Env }, args: string[]): Promise<{ answer: AiAnswer; noModel?: boolean }> {
+  const { tool } = o, end = (answer: AiAnswer) => ({ answer });
   let subscription = tool.id === "codex";
   let text: string | null = null, said = "", done = false, failed = false, stop: "lock" | "unsure" | null = null;
   const r = await startAi({ tool, args, input: stdinFor(tool.id, o.system, o.input), signal: o.signal, limitMs: o.limitMs, env: o.env, onLine: (raw) => {
@@ -305,10 +324,10 @@ export async function askAi(o: { tool: FoundTool; system: string; input: string;
     if (e.done) { done = true; failed = e.error !== undefined; }
     return done ? "last" : false;
   } });
-  if (r.how === "stopped" || r.how === "timeout") return no(r.how);
-  if (stop === "lock") return no("lock");
-  if (subscription && done && !failed && text !== null) return { ok: true, text };
-  const why = reasonOf(`${said}\n${r.stderr}`);
-  if (why === "other" && !subscription) return no(r.code === 126 || r.code === 127 ? "no_tool" : "not_subscription");
-  return no(why);
+  if (r.how === "stopped" || r.how === "timeout") return end(no(r.how));
+  if (stop === "lock") return end(no("lock"));
+  if (subscription && done && !failed && text !== null) return end({ ok: true, text });
+  const all = `${said}\n${r.stderr}`, why = reasonOf(all);
+  if (why === "other" && !subscription) return end(no(r.code === 126 || r.code === 127 ? "no_tool" : "not_subscription"));
+  return { answer: no(why), noModel: modelMissing(all) };
 }
