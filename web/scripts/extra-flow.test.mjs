@@ -199,9 +199,9 @@ test("a try that cannot reach the source after part went in today stays 'partial
   assert.ok(extraOutcome(miss, { extraFails: 1, extraProblem: "partial" }, NOW, true).extraDueAt > NOW, "and the rest is tried again later");
   assert.equal(extraOutcome({ status: "stale" }, { extraFails: 1, extraProblem: "partial" }, NOW, true).extraProblem, "stale");
   // the page says it fills in the rest while that try runs, in both languages, with the number already in
-  assert.equal(isRest({ problem: "partial", added: 9490 }), true);
-  assert.equal(isRest({ problem: "partial", added: 0 }), false, "the first read of a partial one: nothing is in yet");
-  assert.equal(isRest({ problem: "failed", added: 9490 }), false);
+  assert.equal(isRest({ rest: true, added: 9490 }), true);
+  assert.equal(isRest({ rest: true, added: 0 }), false, "the first read of a partial one: nothing is in yet");
+  assert.equal(isRest({ rest: false, added: 9490 }), false, "an earlier day's part: the program says rest false");
   assert.equal(fillText.titleRest(t), "正在补上剩下的大公司岗位");
   assert.equal(fillText.titleRest(te), "Adding the rest of the big-company jobs");
   assert.equal(fillText.rest(t, 9490), "先补上的 9,490 个已经能搜到了，这次只补剩下的公司。");
@@ -244,6 +244,30 @@ test("a page that stays open over midnight asks again by the program's clock", (
   assert.equal(visitDue({ ...v, again: null, why: "notice" }, 5, "2026-12-16", false), true);
 });
 
+test("a fill that ended before midnight keeps its real number in the line (the first time, and an ordinary day); only a real 0 says 'none added'", () => {
+  const first = { ever_ok: true, first_done_at: NOW - 15 * 60_000, first_added: 9371, ok_at: NOW - 15 * 60_000, added: 0, last_added: 9371 };   // 23:50, looked at 00:05: today's count is 0
+  assert.match(line(first).text, /多了 9,371 个/);
+  assert.match(line(first, {}, te).text, /9,371 jobs added/);
+  assert.equal(line(first).id, "R1");
+  const daily = { ever_ok: true, first_done_at: NOW - 48 * H, first_added: 8600, ok_at: NOW - 15 * 60_000, added: 0, last_added: 126 };
+  assert.match(line(daily).text, /多了 126 个/);
+  assert.equal(line({ ...daily, last_added: 0 }).id, "R2", "that run really added none");
+  // yesterday's part is still not today's: the rest line and R3 count follow `added` (today), not `last_added`
+  assert.equal(isRest({ rest: false, added: 0, last_added: 9371 }), false);
+  assert.equal(line({ ever_ok: true, skipped_today: true, pending: true, added: 0, last_added: 5 }).text, "今天先不补大公司岗位");
+});
+
+test("'not today' pressed when everything was in already shows as done; a company missing says what is in without 'the rest waits'", () => {
+  const done = { ever_ok: true, ok_at: NOW - 60_000, first_done_at: NOW - 60_000, first_added: 40, added: 40, last_added: 40, skipped_today: true };
+  assert.equal(line(done).id, "R1", "done, not stopped");
+  const miss = line({ ...done, problem: "partial" });
+  assert.equal(miss.id, "R3");
+  assert.equal(miss.text, "今天先不补了。已经放进岗位库 40 个，现在能搜到。");
+  assert.equal(line({ ...done, problem: "partial" }, {}, te).text, "Not adding more today. 40 jobs are in your library and can be searched now.");
+  assert.match(line({ ...done, pending: true }).text, /其余的等你点「继续补」/);
+  assert.equal(line({ ever_ok: false, skipped_today: true }).id, "R3", "stopped before anything went in: the plain stopped line");
+});
+
 test("the general 'stopped' sentence is said only when nothing went in today", () => {
   assert.equal(generalStopNote({ skipped_today: true, phase: null, added: 0 }), true);
   assert.equal(generalStopNote({ skipped_today: true, phase: null, added: null }), true);
@@ -261,6 +285,19 @@ test("a pop-up left open over midnight: today's replaces it, the same day's is n
   assert.equal(same.slot, on, "the same day: what is there stays");
   const next = nextOffer(on, "B", 1_500, day2, false);
   assert.deepEqual([next.slot.offer, next.slot.open, next.slot.until, next.reset], ["B", false, day2, true], "a new day: new content, waiting for its moment (shown is told then)");
+  // the day named in the answer decides: an answer 0..500 ms after midnight (before the old pop-up's own until) is the new day
+  const M = 1_000_000;
+  let missed = 0, total = 0;
+  for (let t = M - 1_300; t <= M + 1_300; t += 37) {
+    const dayAt = t >= M ? "d2" : "d1";
+    const cur = nextOffer(null, "A", M - 2_000, M + 500, false, "d1").slot;
+    const r = nextOffer({ ...cur, open: true }, "B", t, t >= M ? M + 86_400_000 + 500 : M + 500, false, dayAt);
+    total++;
+    if ((dayAt === "d2") !== r.reset) missed++;
+    if (dayAt === "d1") assert.equal(r.slot.offer, "A", "the same day: never doubled");
+  }
+  assert.ok(total > 60);
+  assert.equal(missed, 0, "no start time around midnight misses the change");
   const busy = nextOffer(on, "B", 1_500, day2, true);
   assert.deepEqual([busy.slot, busy.retrySoon], [on, true], "the question is not taken away; look again soon");
 });

@@ -912,6 +912,58 @@ test("part in, the retry downloads but cannot be put in: the line says what is a
   await S.writeState({ extraPendingAt: null, extraDueAt: null });
 });
 
+// ---- round 12: around midnight, and the words for the rest
+
+test("filled at 23:50, looked at 00:05: the line still says the real number (the first time, and an ordinary day)", async () => {
+  await fresh0(); importNew = 9; runMs = 30;
+  await F.shown(); await idle();
+  // the clock past midnight: today's count is 0 for the program, the line is still the one of that fill
+  await S.writeState({ extraInDay: "2020-01-01", extraOkAt: Date.now() - 15 * 60_000, extraFirstDoneAt: Date.now() - 15 * 60_000, extraFirstAdded: 9 });
+  let v = await viewNow();
+  assert.deepEqual([v.added, v.last_added], [0, 9]);
+  let l = await lineOf();
+  assert.equal(l.id, "R1");
+  assert.match(l.text, /多了 9 个/);
+  // an ordinary day (not the first time)
+  await S.writeState({ extraFirstDoneAt: Date.now() - 3 * 86400_000 });
+  l = await lineOf();
+  assert.match(l.text, /多了 9 个/);
+  // that fill really added none: it says so
+  await S.writeState({ extraAdded: 0 });
+  assert.equal((await lineOf()).id, "R2");
+});
+
+test("a look while a download runs names the end of the day, so a page that stays open asks again after midnight", async () => {
+  await fresh0(); runMs = 600;
+  await F.shown();
+  await until(() => g.__extraJob);
+  const v = await F.visit();
+  assert.equal(v.why, "running");
+  assert.ok(v.again_at > Date.now() && v.again_at <= Date.now() + 86400_000 + 1000, "a moment of the end of today");
+  await idle();
+});
+
+test("filling in the rest keeps the 'rest' words for the whole run, also after the download is whole and its problem cleared", async () => {
+  await partialDay();
+  srv.stale = undefined; srv.generatedAt = iso(NOW - 700e3); importNew = 2; runMs = 600;
+  const { isRest } = await import("../src/components/fill-text.ts");
+  g.__extraClaim = null;
+  await F.startNow("retry");
+  await until(() => g.__extraProgress?.step === "sort" && g.__extraProgress.part !== "wait");
+  const mid = await viewNow();
+  assert.equal(mid.problem, null, "the download is whole: the problem is cleared");
+  assert.deepEqual([mid.rest, isRest(mid), mid.added], [true, true, 5], "but it is still the rest");
+  await idle();
+  const end = await viewNow();
+  assert.equal(end.rest, false);
+  assert.equal(end.added, 7);
+  // a fresh run (nothing in yet) is not the rest
+  await fresh0(); runMs = 300;
+  await F.shown(); await until(() => g.__extraJob);
+  assert.equal((await viewNow()).rest, false);
+  await idle();
+});
+
 test("trouble while downloading: it starts again by itself at most twice that day, only while a page is open, with the waits growing; a failed read says so", async () => {
   await reset({ extraPromptDay: today(), extraRetryDay: today(), extraRetries: 0 });
   await srv.close();                                                // the source is gone

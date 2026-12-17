@@ -12,8 +12,9 @@ export const sizeText = (t: T, first: boolean, lastMb: number | null = null) => 
   : lastMb != null && lastMb > 0 ? t(`上次更新下载了约 ${num(lastMb)} MB，这次看更新了多少`, `The last update downloaded about ${num(lastMb)} MB; this one depends on what changed`)
   : t("通常约 100–200 MB，看更新了多少", "Usually about 100–200 MB, depending on what changed");
 
-/** A try that goes on after part of the jobs went in: the page says it fills in the rest, not that it starts over. */
-export const isRest = (x: Pick<ExtraView, "problem" | "added">) => x.problem === "partial" && (x.added ?? 0) > 0;
+/** A run that goes on after part of the jobs went in today: the page says it fills in the rest, not that it starts over. The program
+ *  decides when the run starts (`rest`) and keeps it for the whole run, though the problem it began with is cleared when the download is done. */
+export const isRest = (x: Pick<ExtraView, "rest" | "added">) => x.rest === true && (x.added ?? 0) > 0;
 
 /** After "not today" the general "stopped" sentence is said only when nothing went in today; otherwise the line with the number (R3) is. */
 export const generalStopNote = (x: { skipped_today: boolean; phase: unknown; added: number | null }) => x.skipped_today && x.phase == null && (x.added ?? 0) === 0;

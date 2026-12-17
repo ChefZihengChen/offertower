@@ -73,7 +73,7 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
     if (got?.show === "modal" && got.offer) {
       // yesterday's pop-up is still on the page (the page stayed open over midnight): today's replaces it, unless the user is in the
       // middle of the "turn this off" question, which is never taken away; then it is looked at again soon
-      const next = nextOffer(offerRef.current, got.offer, Date.now(), got.again_at ?? null, confirmingRef.current);
+      const next = nextOffer(offerRef.current, got.offer, Date.now(), got.again_at ?? null, confirmingRef.current, got.day ?? null);
       if (next.retrySoon) v.again = Date.now() + 3_000;
       if (next.slot !== offerRef.current) { if (next.reset) setBegan(false); setOffer(next.slot); }
     }

@@ -31,7 +31,7 @@ type Counts = ExtraView["counts"] & { filling?: boolean };
 export type Offer = { need: boolean; first: boolean; pending: boolean; approx_mb: number; last_mb: number | null; data_date: string | null; offline: boolean };
 export type FillReply = {
   ok: boolean; extra: ExtraView; started?: boolean; reason?: string; removed?: number; kept?: number; counts?: Counts;
-  visit?: { show: "modal" | "bar" | "none"; why: string; offer: Offer | null; again_at?: number | null };
+  visit?: { show: "modal" | "bar" | "none"; why: string; offer: Offer | null; again_at?: number | null; day?: string };
 };
 type Body = { visit: true } | { shown: true } | { skipToday: true } | { continue: true } | { quiet: boolean } | { retry: true } | { counts: true }
   | { choice: "on" } | { choice: "off"; confirm?: true; seen?: number };

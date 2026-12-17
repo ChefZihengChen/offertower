@@ -69,7 +69,11 @@ export type ExtraView = {
   choice: "on" | "off"; asked: boolean; phase: ExtraPhase;
   progress: ExtraProgress | null; quiet: boolean; skipped_today: boolean; prompted_today: boolean; retries_today: number;
   /** data waits for the library: only a try that failed has planned another (retry_due); one the user stopped has not */
-  pending: boolean; retry_due: boolean; added: number | null; last_bytes: number | null;
+  pending: boolean; retry_due: boolean; added: number | null;
+  /** the count of the last import, whatever day it was (`added` is today's); only the line that says how it went uses it */
+  last_added: number | null;
+  /** this run fills in the rest of a part that went in earlier today (kept for the whole run) */
+  rest: boolean; last_bytes: number | null;
   /** ms since 1970 of the last time jobs were put into the library (null: never); `added` is for that import only, 0 when the last run imported nothing */
   ok_at: number | null; ever_ok: boolean; first_done_at: number | null; first_added: number | null;
   problem: ExtraProblem; data_date: string | null; source_date: string | null;
@@ -78,5 +82,5 @@ export type ExtraView = {
 };
 export type ExtraLine = { id: string; tone: "blue" | "green" | "gray"; text: string; append: boolean; search: boolean; action: "retry" | "continue" | null };
 export function extraLine(s: { note: RefreshNote | null; swapped?: number; now: number;
-    extra: Pick<ExtraView, "choice" | "phase" | "ever_ok" | "first_done_at" | "first_added" | "added" | "pending" | "retry_due" | "skipped_today" | "retries_today" | "progress" | "problem" | "source_date" | "ok_at"> | null },
+    extra: Pick<ExtraView, "choice" | "phase" | "ever_ok" | "first_done_at" | "first_added" | "added" | "last_added" | "pending" | "retry_due" | "skipped_today" | "retries_today" | "progress" | "problem" | "source_date" | "ok_at"> | null },
   t: (zh: string, en: string) => string, date?: (iso: string) => string): ExtraLine | null;

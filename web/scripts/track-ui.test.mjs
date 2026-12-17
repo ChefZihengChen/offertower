@@ -118,8 +118,9 @@ test("the pages show the applied jobs, the stage, the way to /track, in both lan
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   let server = null;
-  // (every request closes its connection: after the server is stopped and started again on the same port, a kept-alive socket of the
-  // old one would be reused for the first request and answer ECONNRESET)
+  // (every request closes its connection. Most likely reason for the ECONNRESET seen under load: this test runs `oj.mjs` with spawnSync,
+  // which blocks its own event loop; after about 6 seconds the server has closed the idle connection and the test still used it.
+  // Not shown to come from restarting the server on the same port.)
   const start = async () => {
     server = spawn(process.execPath, [path.join(WEB, "node_modules", "next", "dist", "bin", "next"), "dev", "-H", "127.0.0.1", "--port", String(port)], {
       cwd: WEB, env: { ...process.env, OJ_DATA_DIR: DATA, OJ_NEXT_DIST: ".next-test-track-ui", PORT: String(port) }, stdio: "ignore",

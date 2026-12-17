@@ -309,17 +309,20 @@ export function extraLine(s, t, date = (d) => d) {
       ? t("今天先不补了。正在把手上的收尾，很快就好。请先别关运行网页的那个窗口，收尾完就停。", "Not adding more today. Wrapping up what is under way, which will be done very soon. Please leave the window that runs the web app open. It stops by itself when that is done.")
       : t("今天先不补了。正在把手上的收尾，大约还要几分钟。请先别关运行网页的那个窗口，收尾完就停。", "Not adding more today. Wrapping up what is under way, which takes a few more minutes. Please leave the window that runs the web app open. It stops by itself when that is done."), { action: "continue" });
   }
-  if (x.skipped_today) {
+  const recent = (ms) => ms != null && s.now - ms < EXTRA_DONE_NOTE_MS;
+  // "not today" came when everything was in already (nothing waits, no company missing): it is shown as done, not as stopped
+  const whole = !x.problem && !x.pending && x.ever_ok && (recent(x.ok_at) || recent(x.first_done_at));
+  if (x.skipped_today && !whole) {
     // part of the jobs went in before the stop: said as it is
     const n = x.added ?? 0;   // (what went in today, whether or not something still waits: a company missing is not "waiting")
     const N = n.toLocaleString("en-US");
-    if (n > 0) return line("R3", "gray", t(`今天先不补了。已经放进岗位库 ${N} 个，现在能搜到，其余的等你点「继续补」。`, `Not adding more today. ${N} job${n === 1 ? " is" : "s are"} in your library and can be searched now; the rest waits until you press Continue.`), { action: "continue", search: true });
+    if (n > 0) return line("R3", "gray", t(`今天先不补了。已经放进岗位库 ${N} 个，现在能搜到${x.pending ? "，其余的等你点「继续补」" : ""}。`, `Not adding more today. ${N} job${n === 1 ? " is" : "s are"} in your library and can be searched now${x.pending ? "; the rest waits until you press Continue" : ""}.`), { action: "continue", search: true });
     return line("R3", "gray", t("今天先不补大公司岗位", "Not adding big-company jobs today"), { action: "continue" });
   }
-  const recent = (ms) => ms != null && s.now - ms < EXTRA_DONE_NOTE_MS;
-  if (!x.problem && !x.pending && x.ever_ok && (recent(x.ok_at) || recent(x.first_done_at))) {
+  if (whole) {
     // the first time's number only while nothing was done after it; a later one that brought nothing says so (added is 0)
-    const n = (x.added !== 0 && recent(x.first_done_at) && (x.ok_at == null || x.first_done_at >= x.ok_at) ? x.first_added : x.added) ?? 0;
+    const last = x.last_added !== undefined ? x.last_added : x.added;   // (the program's own count of that import, kept past midnight)
+    const n = (last !== 0 && recent(x.first_done_at) && (x.ok_at == null || x.first_done_at >= x.ok_at) ? x.first_added : last) ?? 0;
     const N = n.toLocaleString("en-US");
     if (n > 0) return line("R1", "green", t(`大公司岗位补好了，多了 ${N} 个。现在就能搜到，对口的从下一批推荐开始出现。`, `Big-company jobs are in: ${N} job${n === 1 ? "" : "s"} added. Search them now; the ones that fit you start showing in your next daily picks.`), { search: true });
     return line("R2", "gray", t("大公司岗位更新好了，这次没有新增", "Big-company jobs are up to date; none added this time"));

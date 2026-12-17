@@ -62,7 +62,7 @@ const extraBase = () => (/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(process.
 /** last_mb: what the last daily update really downloaded (null: none measured, or the last one was the first time or not whole). */
 export type Offer = { need: boolean; first: boolean; pending: boolean; approx_mb: number; last_mb: number | null; data_date: string | null; offline: boolean };
 /** again_at: when the page should ask again though it stays open (the day is over, or the "not today" ends); null: no need. */
-export type VisitAnswer = { show: "modal" | "bar" | "none"; why: string; offer: Offer | null; again_at?: number | null };
+export type VisitAnswer = { show: "modal" | "bar" | "none"; why: string; offer: Offer | null; again_at?: number | null; day?: string };
 
 type Gate = { ok: true; tz: string; today: string } | { ok: false; why: string };
 /** Everything that must hold before a download may start; `force`: the user asked for it just now (profile switch, "continue"). */
@@ -105,7 +105,7 @@ async function userWants(): Promise<boolean> {
 /** Today page opened: is there something to download, and should the page show the pop-up? Reads only the list file (a few KB). */
 export async function visit(): Promise<VisitAnswer> {
   g.__extraWatchAt = Date.now();
-  if (running()) return { show: "bar", why: "running", offer: null };
+  if (running()) return { show: "bar", why: "running", offer: null, again_at: endOfDay(Date.now(), await userTz()) + 500 };   // (it may end after midnight: the page asks again then)
   const gt = await gate(false);
   if (!gt.ok) {
     // "not today" ends at the end of the user's day: a page that stays open over midnight asks again right then, by this clock
@@ -121,9 +121,9 @@ export async function visit(): Promise<VisitAnswer> {
   if (st.extraBusyDay === gt.today || (st.extraPromptDay === gt.today && st.extraPendingAt != null && st.extraDueAt == null && st.extraProblem == null)) {
     await markBusy(gt.today);
     startFill("resume");
-    return { show: "bar", why: "resumed", offer: null, again_at };
+    return { show: "bar", why: "resumed", offer: null, again_at, day: gt.today };
   }
-  if (st.extraPromptDay === gt.today) return { show: "none", why: "prompted_today", offer: null, again_at };
+  if (st.extraPromptDay === gt.today) return { show: "none", why: "prompted_today", offer: null, again_at, day: gt.today };
   let pk = gp.__extraPeek;
   if (!pk || Date.now() - pk.at > PEEK_TTL_MS) {
     const answer = await peekExtra({ dir: extraDir(), sourcesFile: sourcesFile(), base: extraBase() });
@@ -136,7 +136,7 @@ export async function visit(): Promise<VisitAnswer> {
   const pending = st.extraPendingAt != null || staged;
   if (a.status !== "ok" && !pending) {
     const offer = { need: false, first: a.first, pending: false, approx_mb: 0, last_mb: null, data_date: null, offline: a.status === "offline" };
-    return { show: "none", why: a.status === "offline" ? "offline" : "peek_failed", offer, again_at };
+    return { show: "none", why: a.status === "offline" ? "offline" : "peek_failed", offer, again_at, day: gt.today };
   }
   // a stop for "too old" or "same as before": nothing to show
   const need = pending || (a.status === "ok" && a.need);
@@ -147,14 +147,14 @@ export async function visit(): Promise<VisitAnswer> {
   const offer: Offer = { need, first, pending, approx_mb: !need ? 0 : noDownload ? 0 : first ? FIRST_MB : UPDATE_MB,
     last_mb: !first && st.extraBytes ? Math.max(1, Math.round(st.extraBytes / 1e6)) : null,
     data_date: dateIn(shownAt ? Date.parse(shownAt) : null, gt.tz), offline: false };
-  if (!need) return { show: "none", why: a.reason === "stale" ? "stale" : "up_to_date", offer, again_at };
+  if (!need) return { show: "none", why: a.reason === "stale" ? "stale" : "up_to_date", offer, again_at, day: gt.today };
   if (st.extraQuiet) {
     // "no pop-up each day": start straight away, with the small bar only
     await markPrompted(gt.today);
     startFill("quiet");
-    return { show: "bar", why: "quiet", offer, again_at };
+    return { show: "bar", why: "quiet", offer, again_at, day: gt.today };
   }
-  return { show: "modal", why: "need", offer, again_at };
+  return { show: "modal", why: "need", offer, again_at, day: gt.today };
 }
 
 async function markPrompted(today: string) {
@@ -293,7 +293,14 @@ function startFill(why: string): boolean {
 
 const stagingReady = () => fs.existsSync(path.join(stagingDir(), "meta.json")) && fs.existsSync(path.join(stagingDir(), "jobs.jsonl.gz"));
 
-async function runFill(job: { id: number; cancelled: boolean }) {
+async function runFill(job: { id: number; cancelled: boolean; rest?: boolean }) {
+  {
+    // part of today's jobs is in and a company is missing: this run adds the rest, and says so until it ends (the problem it starts
+    // with is cleared as soon as the download is whole, which must not turn the words back to "starting over")
+    const st0 = await readState();
+    const tz0 = await userTz();
+    job.rest = st0.extraProblem === "partial" && (st0.extraAdded ?? 0) > 0 && st0.extraInDay != null && st0.extraInDay === dateIn(Date.now(), tz0);
+  }
   let ready = stagingReady();   // an earlier download that was waiting for its turn (a "not today" while it waited)
   if (ready) {
     // only if it is still what the source offers (same date) and was made for this list of companies; otherwise from scratch

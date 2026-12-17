@@ -19,7 +19,7 @@ import { writeOff } from "./extra-read.mjs";
 const ROOT = path.resolve(process.cwd(), "..");
 // __extraJob: the download that is under way (lib/extra-fill.ts); __extraProgress: what it reports; __extraWatchAt: when a page last
 // looked at the progress (the automatic retries wait for a page that is open).
-export type ExtraJob = { id: number; cancelled: boolean; day: string; why: string };
+export type ExtraJob = { id: number; cancelled: boolean; day: string; why: string; rest?: boolean };
 type G = { __extraPhase?: ExtraPhase; __extraChild?: { kill: () => void } | null; __jobsImport?: boolean;
   __extraJob?: ExtraJob | null; __extraProgress?: ExtraProgress | null; __extraWatchAt?: number; __extraClaim?: string | null; __extraAgain?: string | null; __extraCountsAt?: number; __extraCounts?: { in_library: number; will_remove: number; will_remove_undecided: number; will_keep: number } };
 export const g = globalThis as unknown as G;
@@ -103,6 +103,7 @@ export async function extraView(s: RefreshState, o: { running: boolean; auto: bo
     prompted_today: s.extraPromptDay === today, retries_today: s.extraRetryDay === today ? s.extraRetries : 0,
     pending: s.extraPendingAt != null, retry_due: s.extraDueAt != null,
     // jobs that went into the library TODAY, all tries of the day together (a count of an earlier day is 0, said by the program, not guessed by the page; null: no day known, as before the upgrade)
+    last_added: s.extraAdded, rest: !!job?.rest,
     added: s.extraInDay == null ? null : s.extraInDay === today ? s.extraAdded ?? 0 : 0, last_bytes: s.extraBytes, ok_at: s.extraOkAt,
     // counting the library every two seconds while a download runs would be slow for nothing
     counts: filling && g.__extraCounts && o.now - (g.__extraCountsAt ?? 0) < 10_000 ? g.__extraCounts
