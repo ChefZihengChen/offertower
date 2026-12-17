@@ -9,7 +9,8 @@ import { mail } from "@/lib/mail-auto";
 //        lastSuccessAt, changed: [{ card, company }], undoable, updated, undone, toPick, tool, why? } | null, showFailDialog,
 //        caughtUp: "missed" | "paused" | null }
 //   lastRun.updated: jobs this run changed by itself (stays when they are taken back); changed: those still changed; undone: those taken back;
-//   toPick: questions of this run still waiting; updates: what the runner handed in (changes and questions together, as before).
+//   toPick: ALL questions still waiting (the badge and the box count the same); picked: this run's questions the user answered (a job picked or
+//   "not any of them"; one taken back waits again); updates: what the runner handed in (changes and questions together, as before).
 export async function GET() {
   return NextResponse.json(await mail.state());
 }

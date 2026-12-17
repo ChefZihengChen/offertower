@@ -27,9 +27,10 @@ Read the subject and snippet first. Open the full email only when they do not se
 6. due_on: the test's deadline, the agreed interview day or the offer's reply date, only when the email states it or it can be counted from the day the email was sent ("within 5 days"). Proposed times that are not agreed yet are not a due_on.
 
 # Answer
-Only this JSON, nothing before or after it. One entry for every email you looked at; when one email gives different news for several jobs, one entry for each of them, all with the same subject and date:
-{"emails": [{"email_subject": "...", "email_date": "YYYY-MM-DD", "what": "rejected|assessment|interview|offer|nothing|not_mine", "cards": [12], "job_words": "...", "summary": "...", "due_on": null, "quote": "...", "sure": true}]}
+Only this JSON, nothing before or after it. One entry for every email you looked at; when one email gives different news for several jobs, one entry for each of them, all with the same id, subject and date:
+{"emails": [{"email_id": "...", "email_subject": "...", "email_date": "YYYY-MM-DD", "what": "rejected|assessment|interview|offer|nothing|not_mine", "cards": [12], "job_words": "...", "summary": "...", "due_on": null, "quote": "...", "sure": true}]}
 For rejected, assessment, interview and offer, cards always has at least one job. For nothing and not_mine: cards is [], the texts are "", due_on is null.
+email_id: the id of that message, copied exactly. It is the id of the message, not of the thread (conversation) it sits in.
 email_subject: the subject exactly as it is.
 summary: one short sentence in the language asked for, in your own words, saying what happened. No names of people, email addresses, links, phone numbers or codes.
 No emails: {"emails": []}

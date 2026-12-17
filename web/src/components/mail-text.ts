@@ -8,7 +8,7 @@ export type { DetectedTool };
 export type FailReason = "signed_out" | "no_gmail" | "lock" | "quota" | "timeout" | "other";
 /** The last run as the page reads it. updated: how many jobs it changed by itself (does not drop when one is undone); undone: how
  *  many of those were taken back; toPick: emails it left for the user to pick. Optional: older answers do not carry them. */
-export type LastRun = CoreRun & { updated?: number; undone?: number; toPick?: number };
+export type LastRun = CoreRun & { updated?: number; undone?: number; toPick?: number; picked?: number };
 /** caughtUp: why the last run was a catch-up ("missed": the computer was off at the time; "paused": the page was not opened
  *  for a long while). A plain true from an older answer means one of the two. */
 export type MailState = Omit<CoreState, "lastRun" | "caughtUp"> & { lastRun: LastRun | null; caughtUp: boolean | "missed" | "paused" | null };
@@ -16,7 +16,8 @@ export type MailState = Omit<CoreState, "lastRun" | "caughtUp"> & { lastRun: Las
 /** What a run did, from the fields there are (the older answer has only updates and changed). */
 export function runCounts(r: LastRun) {
   const updated = r.updated ?? r.updates;
-  return { updated, undone: r.undone ?? Math.max(0, updated - r.changed.length), toPick: r.toPick ?? 0 };
+  // toPick: every email still waiting for a pick (not only this run's); picked: this run's that the user has picked (0 if not said)
+  return { updated, undone: r.undone ?? Math.max(0, updated - r.changed.length), toPick: r.toPick ?? 0, picked: r.picked ?? 0 };
 }
 
 /** "07:00" as people write it: "7:00". */
@@ -59,13 +60,16 @@ export const noJobsText = (t: T) => t("投了岗位后才会去看。", "It star
 export const usingText = (t: T, tool: string) => t(`用 ${tool}`, `Using ${tool}`);
 export const enablingText = (t: T) => t("正在看最近 30 天的邮件…", "Reading the last 30 days of email…");
 export const enablingHint = (t: T) => t("一般一两分钟，好了这里会自动更新，你可以先去别的页面。", "Usually a minute or two. This updates by itself; feel free to go elsewhere.");
-/** The first run worked. pick: emails waiting for the user; noJobs: nothing applied yet, so nothing was read ("Done." only). */
-export function firstDoneText(t: T, read: number, k: number, pick = 0, noJobs = false) {
+/**
+ * The first run worked. Only what was read and changed: the emails to pick are said by the line above it (lastText), which follows
+ * every pick, so the two never disagree. picks: the run brought emails to pick (then it is not "no news");
+ * noJobs: nothing applied yet, so nothing was read ("Done." only).
+ */
+export function firstDoneText(t: T, read: number, k: number, picks = false, noJobs = false) {
   if (noJobs) return t("开好了。", "Done.");
   const zh = [`看了 ${read} 封`], en = [`Read ${read} ${read === 1 ? "email" : "emails"}`];
   if (k > 0) { zh.push(`改了 ${k} 个岗位`); en.push(`updated ${k} ${k === 1 ? "job" : "jobs"}`); }
-  if (pick > 0) { zh.push(`${pick} 封要你选一下`); en.push(`${pick} ${pick === 1 ? "needs" : "need"} you to pick`); }
-  if (k === 0 && pick === 0) { zh.push("暂时没有新进展"); en.push("no news yet"); }
+  else if (!picks) { zh.push("暂时没有新进展"); en.push("no news yet"); }
   return t(`开好了。${zh.join("，")}。`, `Done. ${en.join(", ")}.`);
 }
 export const noToolText = (t: T) => t("这台电脑上没找到 Claude Code 或 Codex。装好其中一个并登录，回到这页就能开启。",
@@ -83,19 +87,24 @@ export const runningText = (t: T) => t("正在看邮件…", "Checking email…"
 
 /** What the last run did. text: the words; list: the jobs it still has changed follow, each a link to its row; pick: how many
  *  emails it left for the user to pick (the page adds pickText after, a link to the box). applied: the jobs the user applied to. */
-export function lastText(t: T, r: LastRun, nowMs: number, applied = 1): { text: string; list: boolean; pick: number } {
+/**
+ * The line about the last run, in parts: text, then the companies changed (list), then after ("，你选好了 1 封"), then the link
+ * "，2 封要你选一下" (pick). Example: 上次：今天 7:02，看了 3 封，改了 1 个：Quillstone，你选好了 1 封，1 封要你选一下.
+ */
+export function lastText(t: T, r: LastRun, nowMs: number, applied = 1): { text: string; list: boolean; after: string; pick: number } {
   const when = whenText(t, r.finishedAt || r.startedAt, nowMs);
-  const plain = (text: string) => ({ text, list: false, pick: 0 });
+  const plain = (text: string) => ({ text, list: false, after: "", pick: 0 });
   if (r.stopped) return plain(t(`上次：${when}，你停下了，什么都没改`, `Last: ${when}, you stopped it; nothing changed`));
   if (r.paused) return plain(t("好久没打开这个网页，先暂停了；下次打开时会补看", "Paused: this page wasn't opened for a long time. It checks again when you open it"));
   if (r.noJobs || applied === 0) return plain(noJobsText(t));
-  const { updated, undone, toPick } = runCounts(r);
+  const { updated, undone, toPick, picked } = runCounts(r);
   const base = t(`上次：${when}，看了 ${r.read} 封`, `Last: ${when}, ${r.read} read`);
   const list = r.changed.length > 0;
+  const after = picked > 0 ? t(`，你选好了 ${picked} 封`, `, you picked ${picked}`) : "";
   if (undone > 0)
-    return { text: base + t(`，改了 ${updated} 个，撤销了 ${undone} 个${list ? "：" : ""}`, `, ${updated} updated, ${undone} undone${list ? ": " : ""}`), list, pick: toPick };
-  if (list) return { text: base + t(`，改了 ${r.changed.length} 个：`, `, ${r.changed.length} updated: `), list, pick: toPick };
-  if (toPick > 0) return { text: base, list: false, pick: toPick };
+    return { text: base + t(`，改了 ${updated} 个，撤销了 ${undone} 个${list ? "：" : ""}`, `, ${updated} updated, ${undone} undone${list ? ": " : ""}`), list, after, pick: toPick };
+  if (list) return { text: base + t(`，改了 ${r.changed.length} 个：`, `, ${r.changed.length} updated: `), list, after, pick: toPick };
+  if (toPick > 0 || picked > 0) return { text: base, list: false, after, pick: toPick };
   return plain(base + t("，没有新进展", ", no news"));
 }
 /** After the words of lastText: "，2 封要你选一下". */

@@ -666,6 +666,39 @@ test("round 8: lastRun.toPick follows a pick, its undo and a second pick one for
   await w.mail.disable();
 });
 
+test("round 8: lastRun.toPick counts every waiting question (as the badge does), picked counts this run's answered ones; undo-run's kept stays this run's", async () => {
+  const c = await cards();
+  const w = world();
+  w.claude.set({ mode: "ok", answer: { emails: [] } });
+  await w.mail.enable({});
+  await w.idle();
+  const runId = w.status().runId;
+  const K1 = "a".repeat(32), K2 = "b".repeat(32), K3 = "c".repeat(32);
+  putInbox(w, "a.json", [ask(c, { email_key: K1 }), ask(c, { email_key: K2, email_subject: "Another letter" })], runId);
+  await w.mail.importInbox(U);
+  putInbox(w, "b.json", [ask(c, { email_key: K3, email_subject: "From another run" })], "run-other");
+  await w.mail.importInbox(U);
+  assert.deepEqual(await db.q("select email_key from card_updates where source = 'ai_email' order by id").then((r) => r.map((x) => x.email_key)), [K1, K2, K3], "the runner's fingerprints are kept as they come");
+  const look = async () => { const l = (await w.mail.state()).lastRun; return [l.toPick, l.picked]; };
+  assert.deepEqual(await look(), [3, 0], "all three wait, one of them from another run");
+  const qs = await K.proposals(U);
+  assert.equal(qs.length, 3);
+  const mine = (await db.q("select id::int from card_updates where run_id = $1 order by id", [runId])).map((r) => r.id);
+  await K.confirmUpdate(U, mine[0], c.j1);
+  assert.deepEqual(await look(), [2, 1]);
+  await K.dismissUpdate(U, mine[1]);
+  assert.deepEqual(await look(), [1, 2], "'not any of them' counts as picked");
+  await K.undoUpdate(U, mine[0]);
+  assert.deepEqual(await look(), [2, 1], "a pick taken back waits again");
+  assert.deepEqual(await w.mail.undoRun(runId), { ok: true, undone: 0, skipped: 0, kept: 1 }, "kept: this run's questions that still wait");
+  // the same letter read again by a later run (same fingerprint, read another way): no new question
+  putInbox(w, "c.json", [upd(c.j1, { email_key: K1, to_stage: "offer", email_subject: "Whatever" })], "run-later");
+  assert.deepEqual(await w.mail.importInbox(U), { auto: 0, proposed: 0 });
+  assert.equal(await stageOfCard(c.j1), "applied");
+  await w.mail.disable();
+});
+const stageOfCard = async (id) => (await db.one("select stage from cards where id = $1", [id])).stage;
+
 test("round 6, item 2: 'not any of them' taken back returns the question with its candidates", async () => {
   const c = await cards();
   const w = world();

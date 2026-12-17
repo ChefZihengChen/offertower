@@ -133,13 +133,13 @@ test("the daily email check: which state the area shows, and what each line says
   assert.equal(M.boxText(zh, "07:00", "Claude Code"), "每天早上 7:00，你的 Claude Code 去 Gmail 看投过的岗位有没有回音，状态自动改好。");
   assert.match(M.boxText(en, "19:00", "Codex"), /^Every day at 19:00, your Codex/);
   const r = run({ finishedAt: at(16, 7, 2), changed: [{ card: 1, company: "Lumenfield" }, { card: 2, company: "Quillstone" }] });
-  assert.deepEqual(M.lastText(zh, r, now), { text: "上次：今天 7:02，看了 12 封，改了 2 个：", list: true, pick: 0 });
+  assert.deepEqual(M.lastText(zh, r, now), { text: "上次：今天 7:02，看了 12 封，改了 2 个：", list: true, after: "", pick: 0 });
   assert.equal(M.lastText(en, { ...r, changed: [], updates: 0 }, now).text, "Last: today 7:02, 12 read, no news");
   assert.equal(M.lastText(zh, { ...r, stopped: true }, now).text, "上次：今天 7:02，你停下了，什么都没改");
   // the newer fields: how many it changed (does not drop on undo), how many were undone, how many wait to be picked
-  assert.deepEqual(M.lastText(zh, { ...r, updated: 3, undone: 1, toPick: 2 }, now), { text: "上次：今天 7:02，看了 12 封，改了 3 个，撤销了 1 个：", list: true, pick: 2 });
+  assert.deepEqual(M.lastText(zh, { ...r, updated: 3, undone: 1, toPick: 2 }, now), { text: "上次：今天 7:02，看了 12 封，改了 3 个，撤销了 1 个：", list: true, after: "", pick: 2 });
   assert.equal(M.lastText(en, { ...r, changed: [], updated: 2, undone: 2 }, now).text, "Last: today 7:02, 12 read, 2 updated, 2 undone");
-  assert.deepEqual(M.lastText(zh, { ...r, changed: [], updated: 0, toPick: 2 }, now), { text: "上次：今天 7:02，看了 12 封", list: false, pick: 2 });
+  assert.deepEqual(M.lastText(zh, { ...r, changed: [], updated: 0, toPick: 2 }, now), { text: "上次：今天 7:02，看了 12 封", list: false, after: "", pick: 2 });
   assert.equal(M.pickText(zh, 2), "，2 封要你选一下");
   assert.equal(M.pickText(en, 1), ", 1 needs you to pick");
   // nothing applied yet: no "0 read"
@@ -163,13 +163,24 @@ test("the daily email check: which state the area shows, and what each line says
   assert.equal(M.failText(en, null, "Codex", "07:00", true), "It didn't run, for an unknown reason, so this isn't on yet. Press Try again.");
   for (const reason of ["quota", "other", null]) assert.doesNotMatch(M.failText(zh, reason, "Codex", "07:00", true), /明天|关掉/);
   assert.equal(M.failText(zh, "signed_out", "Codex", "07:00", true), M.failText(zh, "signed_out", "Codex", "07:00"));
-  // the first run: emails to pick are said, not "no news"; nothing applied yet: "Done." only
-  assert.equal(M.firstDoneText(zh, 3, 0, 2), "开好了。看了 3 封，2 封要你选一下。");
-  assert.equal(M.firstDoneText(en, 3, 0, 1), "Done. Read 3 emails, 1 needs you to pick.");
-  assert.equal(M.firstDoneText(en, 1, 0, 2), "Done. Read 1 email, 2 need you to pick.");
-  assert.equal(M.firstDoneText(zh, 4, 1, 1), "开好了。看了 4 封，改了 1 个岗位，1 封要你选一下。");
-  assert.equal(M.firstDoneText(zh, 0, 0, 0, true), "开好了。");
-  assert.equal(M.firstDoneText(en, 0, 0, 0, true), "Done.");
+  // the first run: emails to pick make it not "no news"; nothing applied yet: "Done." only
+  // (the emails to pick are said only by the line above, which follows each pick: the green words never say a stale count)
+  assert.equal(M.firstDoneText(zh, 3, 0, true), "开好了。看了 3 封。");
+  assert.equal(M.firstDoneText(en, 1, 0, true), "Done. Read 1 email.");
+  assert.equal(M.firstDoneText(zh, 4, 1, true), "开好了。看了 4 封，改了 1 个岗位。");
+  for (const lang of [zh, en]) assert.doesNotMatch(M.firstDoneText(lang, 3, 1, true), /选|pick/);
+  assert.equal(M.firstDoneText(zh, 0, 0, false, true), "开好了。");
+  assert.equal(M.firstDoneText(en, 0, 0, false, true), "Done.");
+  // picked: this run's emails the user has picked; not "no news" any more
+  const pk = (x) => { const o = M.lastText(zh, { ...r, ...x }, now); return o.text + (o.list ? "…" : "") + o.after + (o.pick ? M.pickText(zh, o.pick) : ""); };
+  const pkEn = (x) => { const o = M.lastText(en, { ...r, ...x }, now); return o.text + (o.list ? "…" : "") + o.after + (o.pick ? M.pickText(en, o.pick) : ""); };
+  assert.equal(pk({ changed: [], updated: 0, picked: 1 }), "上次：今天 7:02，看了 12 封，你选好了 1 封");
+  assert.equal(pkEn({ changed: [], updated: 0, picked: 2 }), "Last: today 7:02, 12 read, you picked 2");
+  assert.equal(pk({ updated: 2, picked: 1, toPick: 1 }), "上次：今天 7:02，看了 12 封，改了 2 个：…，你选好了 1 封，1 封要你选一下");
+  assert.equal(pkEn({ updated: 2, picked: 1, toPick: 1 }), "Last: today 7:02, 12 read, 2 updated: …, you picked 1, 1 needs you to pick");
+  assert.equal(pk({ changed: [], updated: 0, picked: 1, toPick: 2 }), "上次：今天 7:02，看了 12 封，你选好了 1 封，2 封要你选一下");
+  assert.equal(pk({ changed: [], updated: 1, undone: 1, picked: 1 }), "上次：今天 7:02，看了 12 封，改了 1 个，撤销了 1 个，你选好了 1 封");
+  assert.equal(pk({ changed: [], updated: 0 }), "上次：今天 7:02，看了 12 封，没有新进展", "an older answer without picked: 0");
   assert.equal(M.alreadyDoneText(zh), "这封已经选过了。");
   assert.equal(M.offAlreadyText(zh), "已经关掉了。要再看，请先开启。");
   assert.equal(M.firstDoneText(zh, 12, 2), "开好了。看了 12 封，改了 2 个岗位。");

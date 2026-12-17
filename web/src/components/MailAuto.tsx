@@ -79,7 +79,7 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
     if (before.enabling && !n.enabling) {
       if (n.enabled && n.lastRun?.ok) {
         const c = runCounts(n.lastRun);
-        setDone(firstDoneText(t, n.lastRun.read, c.updated, c.toPick, n.lastRun.noJobs || applied === 0));
+        setDone(firstDoneText(t, n.lastRun.read, c.updated, c.toPick + c.picked > 0, n.lastRun.noJobs || applied === 0));
       }
     }
     if ((before.enabling || before.running) && !n.enabling && !n.running) router.refresh();
@@ -350,6 +350,7 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, compact }: { 
             {last.list && r.changed.map((c, i) => (
               <span key={c.card}>{i > 0 && t("、", ", ")}<a href={`#job-${c.card}`} onClick={jump(c.card)} className={link}>{c.company || t("（没写公司）", "(no company)")}</a></span>
             ))}
+            {last.after}
             {/* the comma stays outside the link, so it does not run into the company names before it */}
             {last.pick > 0 && <>{pickText(t, last.pick).replace(/^([，,]\s?).*/, "$1")}<a href="#confirm" className={link} data-mail-to-pick>{pickText(t, last.pick).replace(/^[，,]\s?/, "")}</a></>}
           </span>

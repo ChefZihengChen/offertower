@@ -348,9 +348,15 @@ export function filterReported(updates, reported, now, { openedAt = 0, jobs = []
     // the same letter: same stage and subject, a day apart at most, and a job in common (a record without job numbers is not recognised: let it through,
     // track.submit decides)
     const mine = jobsOf(u);
-    if (old.some((r) => r.k === k && typeof r.d === "string" && Math.abs(dayNo(r.d) - n) <= 1 && Array.isArray(r.c) && r.c.some((x) => mine.includes(x)) && !newDate(r))) continue;
+    const share = (r) => Array.isArray(r.c) && r.c.some((x) => mine.includes(x));
+    // Both have the email's fingerprint: the same letter is the same fingerprint (subject and day are not looked at), and it has no new date;
+    // only a date the record lacks, on the same step, is added. One side without a fingerprint: the subject / day / step judgement.
+    const same = (r) => (u.email_key && r.e)
+      ? r.e === u.email_key && share(r) && !(r.k === k && !r.due && u.due_on)
+      : r.k === k && typeof r.d === "string" && Math.abs(dayNo(r.d) - n) <= 1 && share(r) && !newDate(r);
+    if (old.some(same)) continue;
     fresh.push(u);
-    old.push({ k, d: u.email_date, due: u.due_on ?? null, c: mine, at: now });
+    old.push({ k, d: u.email_date, due: u.due_on ?? null, c: mine, ...(u.email_key ? { e: u.email_key } : {}), at: now });
   }
   return { fresh, repeated: updates.length - fresh.length, reported: old.slice(-REPORTED_MAX) };
 }
@@ -473,7 +479,12 @@ function pickJob(siblings, jobWords) {
 
 /** One email of the answer, checked: { kind:"skip" } (nothing / not mine), { kind:"incomplete" } (it says something happened but misses
  *  a part) or { kind:"ok", e } with clean texts. quote and job_words are only checked and used here, never kept. */
-function checkEmail(raw, { byCard, today }) {
+/** The id the mail tool gave an email: 8 to 64 letters, digits, "-" and "_". Anything else counts as no id (the entry is taken all the same). */
+export const EMAIL_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+/** The fingerprint of an email id (sha256, first 32 hex characters), or null. The id itself is never kept or handed on. */
+export const emailKey = (id) => (typeof id === "string" && EMAIL_ID_RE.test(id) ? crypto.createHash("sha256").update(id).digest("hex").slice(0, 32) : null);
+
+function checkEmail(raw, { byCard, today, badIds = new Set() }) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { kind: "bad" };
   if (raw.what === "nothing" || raw.what === "not_mine") return { kind: "skip" };
   if (!RANK[raw.what]) return { kind: "incomplete" };
@@ -490,7 +501,8 @@ function checkEmail(raw, { byCard, today }) {
   const co = normCompany(byCard.get(cards[0]).company);
   if (cards.some((c) => normCompany(byCard.get(c).company) !== co)) return { kind: "incomplete" };
   const due = typeof raw.due_on === "string" && isDate(raw.due_on) ? raw.due_on : null;
-  return { kind: "ok", e: { what: raw.what, date, summary, subject, cards, company: co, jobWords: typeof raw.job_words === "string" ? raw.job_words : "", due, sure: raw.sure === true } };
+  const key = badIds.has(raw.email_id) ? null : emailKey(raw.email_id);
+  return { kind: "ok", e: { what: raw.what, date, summary, subject, cards, company: co, jobWords: typeof raw.job_words === "string" ? raw.job_words : "", due, sure: raw.sure === true, key } };
 }
 
 /** Check the answer ({ emails: [...] }) and make the changes out of it. The program merges the emails (docs/specs/每天自动看邮件.md):
@@ -506,8 +518,16 @@ export function validateAnswer(obj, { jobs, today }) {
   let incomplete = 0, dropped = 0;
   const per = new Map();
   const cands = [];
+  // one id on entries with different subjects: the AI copied it wrongly. None of those entries has an id then (they are taken without one).
+  const subjectsOf = new Map();
+  for (const raw of list) if (raw && typeof raw === "object" && emailKey(raw.email_id)) {
+    const s = subjectsOf.get(raw.email_id) ?? new Set();
+    s.add(normSubject(raw.email_subject));
+    subjectsOf.set(raw.email_id, s);
+  }
+  const badIds = new Set([...subjectsOf].filter(([, s]) => s.size > 1).map(([id]) => id));
   for (const raw of list) {
-    const c = checkEmail(raw, { byCard, today });
+    const c = checkEmail(raw, { byCard, today, badIds });
     if (c.kind === "skip") continue;
     if (c.kind === "bad") { dropped++; continue; }
     if (c.kind === "incomplete") { incomplete++; continue; }
@@ -520,7 +540,7 @@ export function validateAnswer(obj, { jobs, today }) {
       // several jobs and none picked: the company's jobs are the candidates (more than ten: the ones the AI named)
       const list2 = (siblings.length > MAX_CANDIDATES ? e.cards : siblings.map((j) => j.card)).filter((x, i, a) => a.indexOf(x) === i).sort((a, b) => a - b);
       if (list2.length < 2 || list2.length > MAX_CANDIDATES) { dropped++; continue; }
-      cands.push({ candidates: list2, to_stage: e.what, source: "ai_email", summary: e.summary, email_subject: e.subject, email_date: e.date, due_on: e.due, sure: e.sure });
+      cands.push({ candidates: list2, to_stage: e.what, source: "ai_email", summary: e.summary, email_subject: e.subject, email_date: e.date, due_on: e.due, sure: e.sure, ...(e.key ? { email_key: e.key } : {}) });
       continue;
     }
     const p = per.get(card);
@@ -533,7 +553,7 @@ export function validateAnswer(obj, { jobs, today }) {
   const updates = [];
   for (const p of per.values()) {
     if (byCard.get(p.card).stage === p.e.what && !p.due) continue;   // nothing new
-    updates.push({ card: p.card, to_stage: p.e.what, source: "ai_email", summary: p.e.summary, email_subject: p.e.subject, email_date: p.e.date, due_on: p.due,
+    updates.push({ card: p.card, to_stage: p.e.what, source: "ai_email", summary: p.e.summary, email_subject: p.e.subject, email_date: p.e.date, due_on: p.due, ...(p.e.key ? { email_key: p.e.key } : {}),
       // an offer for a job that was still "applied" (no interview, no test on the page) is passed on but not sure
       sure: p.e.sure && !(p.e.what === "offer" && byCard.get(p.card).stage === "applied") });
   }

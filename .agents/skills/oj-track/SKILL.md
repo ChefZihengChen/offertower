@@ -61,10 +61,10 @@ description: 跟进 Open JobHunt 里已投的岗位：用户说投了、进面�
    - 一封信对几个岗位说了不同结果的，每个岗位各写一条，标题和日期相同。
 7. 同样写成 `.oj/track.json` 交上去，`source` 用 `"ai_email"`：
    ```json
-   [{ "card": 12, "to_stage": "interview", "source": "ai_email", "summary": "约了 30 分钟电话面试，时间待定", "email_subject": "邮件标题原样", "email_date": "2026-12-10" },
-    { "candidates": [15, 16], "to_stage": "rejected", "source": "ai_email", "summary": "Quillstone 的拒信，没写是哪个岗位", "email_subject": "邮件标题原样", "email_date": "2026-12-11" }]
+   [{ "card": 12, "to_stage": "interview", "source": "ai_email", "summary": "约了 30 分钟电话面试，时间待定", "email_id": "这封信的 id", "email_subject": "邮件标题原样", "email_date": "2026-12-10" },
+    { "candidates": [15, 16], "to_stage": "rejected", "source": "ai_email", "summary": "Quillstone 的拒信，没写是哪个岗位", "email_id": "这封信的 id", "email_subject": "邮件标题原样", "email_date": "2026-12-11" }]
    ```
-   `email_subject` 和 `email_date` 必填。`node oj.mjs track submit .oj/track.json --json`。被拒（exit 2，`check_failed`）时按原因改写，比如把链接、邮箱地址去掉，再交；整批里一条不合格会整批不存。
+   `email_subject` 和 `email_date` 必填。`email_id` 是邮箱工具给这封信的 id（不是整串对话的 id），原样抄；有就一定要填，网页靠它认出同一封信、分清两封标题一样的信，只存一个对不回原信的指纹。工具没给就不写这一项。`node oj.mjs track submit .oj/track.json --json`。被拒（exit 2，`check_failed`）时按原因改写，比如把链接、邮箱地址去掉，再交；整批里一条不合格会整批不存。
 
 ## 收尾
 

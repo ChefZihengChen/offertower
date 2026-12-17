@@ -132,9 +132,10 @@ export type RunStatus = {
   aiRuns?: number;
 };
 /** updated: how many jobs this run changed by itself (does not go down when they are taken back); changed: those still changed (not taken back), with company;
- *  undone: those taken back; undoable: how many "undo this run" can still take back; toPick: questions of this run still waiting for the user.
+ *  undone: those taken back; undoable: how many "undo this run" can still take back; toPick: ALL questions still waiting for the user (the
+ *  badge and the box count the same); picked: this run's questions the user has answered (a job picked, or "not any of them").
  *  (`updates` and `read` are the runner's own counts, as before: `updates` = what it handed in, changes and questions together.) */
-export type LastRun = Omit<RunStatus, "reported"> & { changed: { card: number; company: string }[]; undoable: number; updated: number; undone: number; toPick: number };
+export type LastRun = Omit<RunStatus, "reported"> & { changed: { card: number; company: string }[]; undoable: number; updated: number; undone: number; toPick: number; picked: number };
 
 export type MailState = {
   supported: boolean; tools: DetectedTool[]; recommended: MailTool | null;
@@ -286,8 +287,8 @@ export function mailWith(deps: MailDeps) {
         const runId = typeof body?.runId === "string" ? body.runId : null;
         for (const u of Array.isArray(body?.updates) ? body.updates.slice(0, 100) : []) {
           const x = (u && typeof u === "object" ? u : {}) as Record<string, unknown>;
-          const item = { card: x.card, candidates: x.candidates, to_stage: x.to_stage, source: "ai_email", summary: x.summary, email_subject: x.email_subject, email_date: x.email_date, due_on: x.due_on, sure: x.sure === true };
-          const r = await deps.track.submit(userId, [JSON.parse(JSON.stringify(item))], clock, { runId }).catch(() => null);
+          const item = { card: x.card, candidates: x.candidates, to_stage: x.to_stage, source: "ai_email", summary: x.summary, email_subject: x.email_subject, email_date: x.email_date, due_on: x.due_on, sure: x.sure === true, email_key: x.email_key };
+          const r = await deps.track.submit(userId, [JSON.parse(JSON.stringify(item))], clock, { runId, keys: true }).catch(() => null);
           if (r?.ok) { total.auto += r.auto; total.proposed += r.proposed; }
         }
         fs.rmSync(f, { force: true });
@@ -315,10 +316,14 @@ export function mailWith(deps: MailDeps) {
     const updated = (await deps.db.one<{ n: number }>(
       `select count(distinct card_id)::int as n from card_updates where user_id = $1 and source = 'ai_email' and auto and status = 'confirmed'
           and card_id is not null and run_id = $2 and from_stage is distinct from to_stage`, [userId, s.runId]).catch(() => null))?.n ?? ids.length;
-    const toPick = await deps.track.toPickInRun(userId, s.runId).catch(() => 0);
+    // toPick: every question still waiting (as the badge and the box on the page count them), not only this run's; picked: this run's
+    // questions the user answered (a job picked or "not any of them"; one taken back is waiting again and not counted)
+    const { tz } = await deps.clock(userId);
+    const toPick = (await deps.track.proposals(userId, tz).catch(() => [])).length;
+    const picked = await deps.track.pickedInRun(userId, s.runId).catch(() => 0);
     const { reported: _kept, ...rest } = s;   // the hashes of what was reported are for the runner only
     void _kept;
-    return { ...rest, changed: ids.map((card) => ({ card, company: names.get(card) ?? "" })), undoable, updated, undone: Math.max(0, updated - ids.length), toPick };
+    return { ...rest, changed: ids.map((card) => ({ card, company: names.get(card) ?? "" })), undoable, updated, undone: Math.max(0, updated - ids.length), toPick, picked };
   }
 
   // the time and tool chosen last time: kept as a row in events (not private, and nothing else of the app is touched)

@@ -270,3 +270,150 @@ test("round 7: letters about different jobs stand apart: different news in one l
   await sub([cand([c.a, c.b])], "r1");
   assert.equal(await sub([mail(c.a, { to_stage: "assessment", email_subject: "Online assessment invitation" })], "r2"), "1/0/");
 });
+
+// ------------------------------------------------------------------------------------------------ round 8: the email's own id (fingerprint)
+
+const ID1 = "msg-aaaa-0001", ID2 = "msg-bbbb-0002", ID3 = "msg-cccc-0003";
+const rej = (o = {}) => ({ to_stage: "rejected", source: "ai_email", summary: "A rejection.", email_subject: "Update on your application", email_date: day(-2), sure: true, ...o });
+const keysOf = async () => (await db.q("select email_key from card_updates where source = 'ai_email' order by id")).map((r) => r.email_key);
+
+test("round 8: two letters, same company, same subject, a day apart, neither names the job: two questions, and the second is not swallowed (QA adv6)", async () => {
+  const c = await pair();
+  assert.equal(await sub([cand([c.a, c.b], { to_stage: "rejected", email_subject: "Update on your application", email_id: ID1 })], "r1"), "0/1/");
+  assert.equal(await sub([cand([c.a, c.b], { to_stage: "rejected", email_subject: "Update on your application", email_id: ID2, email_date: day(-1), summary: "A second rejection." })], "r2"), "0/1/");
+  assert.equal(await waiting(), 2);
+  // the same two letters read again the next day: nothing more
+  assert.equal(await sub([cand([c.a, c.b], { to_stage: "rejected", email_subject: "Update on your application", email_id: ID1 }), cand([c.a, c.b], { to_stage: "rejected", email_subject: "Update on your application", email_id: ID2, email_date: day(-1) })], "r3"), "0/0/duplicate,duplicate");
+  assert.equal(await waiting(), 2);
+  // the user picked A for the first; the second letter names B: B changes; unclear: another question
+  let [q1] = await K.proposals(U, "UTC");
+  assert.equal((await K.confirmUpdate(U, q1.id, c.a)).ok, true);
+  assert.equal(await sub([mail(c.b, { to_stage: "rejected", email_subject: "Update on your application", email_id: ID3, email_date: day(-1) })], "r4"), "1/0/");
+  assert.deepEqual([await stageOf(c.a), await stageOf(c.b)], ["rejected", "rejected"]);
+  assert.equal(await sub([cand([c.a, c.b], { to_stage: "rejected", email_subject: "Update on your application", email_id: "msg-dddd-0004", email_date: day(-1) })], "r5"), "0/1/", "another letter: another question");
+});
+
+test("round 8: the same email read again (same fingerprint, jobs in common): no new question, no change, whatever step or subject; only a missing date is added", async () => {
+  // a question still waiting
+  let c = await pair();
+  await sub([cand([c.a, c.b], { email_id: ID1 })], "r1");
+  for (const re of [mail(c.a, { email_id: ID1, email_subject: "Another subject entirely", email_date: day(0) }), mail(c.b, { email_id: ID1, to_stage: "offer" }), cand([c.a, c.b], { email_id: ID1, to_stage: "rejected" })])
+    assert.equal(await sub([re], "r2"), "0/0/duplicate");
+  assert.deepEqual([await stageOf(c.a), await stageOf(c.b), await waiting()], ["applied", "applied", 1]);
+  assert.equal((await K.proposals(U, "UTC"))[0].due_on, null);
+  await sub([mail(c.a, { email_id: ID1, to_stage: "offer", due_on: day(5) })], "r3");
+  assert.equal((await K.proposals(U, "UTC"))[0].due_on, null, "another step: the date is not taken");
+  await sub([mail(c.a, { email_id: ID1, due_on: day(5) })], "r3");
+  assert.equal((await K.proposals(U, "UTC"))[0].due_on, day(5), "the same step, no date on record: added");
+  await sub([mail(c.a, { email_id: ID1, due_on: day(9) })], "r4");
+  assert.equal((await K.proposals(U, "UTC"))[0].due_on, day(5), "a date on record: kept (the same letter has no new date)");
+  // a change that took effect
+  c = await pair();
+  await sub([mail(c.a, { email_id: ID1 })], "r1");
+  assert.equal(await stageOf(c.a), "interview");
+  for (const re of [mail(c.a, { email_id: ID1, to_stage: "rejected", email_subject: "Different", email_date: day(0) }), cand([c.a, c.b], { email_id: ID1 }), mail(c.b, { email_id: ID1, email_subject: "x" })])
+    assert.equal(await sub([re], "r2"), re.card === c.b ? "1/0/" : "0/0/duplicate", "a job in common = same letter; none = another job's own news");
+  assert.equal(await stageOf(c.a), "interview");
+  assert.equal(await sub([mail(c.a, { email_id: ID1, due_on: day(4) })], "r3"), "1/0/", "the same step, no date on record, the job still there: the date is set");
+  assert.equal(await dueOf(c.a), day(4));
+  assert.equal(await sub([mail(c.a, { email_id: ID1, due_on: day(8) })], "r4"), "0/0/duplicate");
+  assert.equal(await dueOf(c.a), day(4));
+  // the job moved on since: a missing date is not added
+  c = await pair();
+  await sub([mail(c.a, { email_id: ID1 })], "r1");
+  await K.setStage(U, c.a, "offer");
+  assert.equal(await sub([mail(c.a, { email_id: ID1, due_on: day(4) })], "r2"), "0/0/duplicate");
+  assert.equal(await dueOf(c.a), null);
+});
+
+test("round 8: taken back or turned down stays so for that email; another email (another fingerprint) is a new letter, also for the same job", async () => {
+  let c = await pair();
+  await sub([cand([c.a, c.b], { email_id: ID1 })], "r1");
+  await K.dismissUpdate(U, (await K.proposals(U, "UTC"))[0].id);
+  for (const re of [mail(c.a, { email_id: ID1, to_stage: "offer", email_subject: "zzz" }), cand([c.a, c.b], { email_id: ID1, due_on: day(3) })])
+    assert.equal(await sub([re], "r2"), "0/0/duplicate");
+  assert.deepEqual([await stageOf(c.a), await waiting()], ["applied", 0]);
+  assert.equal(await sub([mail(c.a, { email_id: ID2 })], "r3"), "1/0/", "the same subject and day, another email: it counts");
+  // an automatic change taken back
+  c = await pair();
+  await sub([mail(c.a, { email_id: ID1 })], "r1");
+  await K.undoUpdate(U, (await K.history(U, c.a)).at(-1).id);
+  assert.equal(await sub([mail(c.a, { email_id: ID1, to_stage: "offer", email_subject: "other", email_date: day(-4) })], "r2"), "0/0/duplicate");
+  assert.equal(await sub([mail(c.a, { email_id: ID2 })], "r3"), "1/0/", "another email about the job that was taken back: as usual");
+  assert.equal(await stageOf(c.a), "interview");
+  // taken back after a pick: the question is back, and the same email read again is not a second question
+  c = await pair();
+  await sub([cand([c.a, c.b], { email_id: ID1 })], "r1");
+  const q = (await K.proposals(U, "UTC"))[0];
+  await K.confirmUpdate(U, q.id, c.a);
+  assert.deepEqual(await K.undoUpdate(U, q.id), { ok: true, reopened: true });
+  assert.equal(await waiting(), 1);
+  assert.deepEqual((await keysOf()), [(await keysOf())[0], (await keysOf())[0]], "the question came back with its fingerprint");
+  assert.equal(await sub([mail(c.a, { email_id: ID1 })], "r2"), "0/0/duplicate");
+  assert.equal(await waiting(), 1);
+});
+
+test("round 8: one email, news for different jobs: each stands; no jobs in common is never the same letter", async () => {
+  let c = await pair();
+  assert.equal(await sub([mail(c.a, { email_id: ID1, email_subject: "Your applications" }), mail(c.b, { email_id: ID1, to_stage: "rejected", email_subject: "Your applications" })], "r1"), "2/0/");
+  assert.deepEqual([await stageOf(c.a), await stageOf(c.b)], ["interview", "rejected"]);
+  assert.equal(await sub([mail(c.a, { email_id: ID1, email_subject: "Your applications" }), mail(c.b, { email_id: ID1, to_stage: "rejected", email_subject: "Your applications" })], "r2"), "0/0/duplicate,duplicate");
+  c = await pair();
+  assert.equal(await sub([rej({ card: c.a, email_id: ID1 }), rej({ card: c.b, email_id: ID1 })], "r1"), "2/0/", "two jobs of one company both turned down by one email");
+});
+
+test("round 8: a record or a letter without a fingerprint: the earlier judgement (subject, a day apart, step, jobs in common)", async () => {
+  let c = await pair();
+  await sub([cand([c.a, c.b])], "r1");                                                         // no id
+  assert.equal(await sub([mail(c.a, { email_id: ID1, email_subject: "Next steps - Data Analyst", email_date: day(-1) })], "r2"), "0/0/duplicate", "the record has none: same subject, same step, a day apart");
+  assert.equal(await sub([mail(c.a, { email_id: ID1, email_subject: "Quite another subject" })], "r3"), "1/0/");
+  c = await pair();
+  await sub([cand([c.a, c.b], { email_id: ID1 })], "r1");
+  assert.equal(await sub([cand([c.a, c.b])], "r2"), "0/0/duplicate", "this letter has none");
+  assert.equal(await sub([cand([c.a, c.b], { email_subject: "Quite another subject" })], "r3"), "0/1/");
+  // an old row (written before the fingerprint existed) is a row with a null key
+  c = await pair();
+  await sub([mail(c.a)], "r1");
+  await db.q("update card_updates set email_key = null");
+  assert.equal(await sub([mail(c.a, { email_id: ID1 })], "r2"), "0/0/duplicate");
+});
+
+test("round 8: a bad id is taken without one; one id on different subjects is a copying mistake; the id itself is never stored", async () => {
+  let c = await pair();
+  for (const bad of ["short", "has space in it", "x".repeat(65), "semi;colon-id", 12345678, ""]) {
+    c = await pair();
+    assert.equal(await sub([mail(c.a, { email_id: bad })], "r1"), "1/0/", `taken: ${String(bad)}`);
+    assert.deepEqual(await keysOf(), [null]);
+  }
+  c = await pair();
+  assert.equal(await sub([mail(c.a, { email_id: ID1, email_subject: "First" }), mail(c.b, { email_id: ID1, email_subject: "Second, quite different" })], "r1"), "2/0/");
+  assert.deepEqual(await keysOf(), [null, null], "the same id on two subjects: no fingerprint for either");
+  c = await pair();
+  await sub([mail(c.a, { email_id: ID1 })], "r1");
+  const rows = JSON.stringify(await db.q("select * from card_updates"));
+  assert.ok(!rows.includes(ID1), "the id is not in the table");
+  const [{ email_key }] = await db.q("select email_key from card_updates where source = 'ai_email'");
+  assert.match(email_key, /^[0-9a-f]{32}$/);
+  assert.equal(email_key, T.emailKeyOf(ID1));
+  // the runner's own fingerprint is only taken from the daily check, never from an AI's submit
+  const r = await K.submit(U, [mail(c.b, { email_key: "0".repeat(32), email_subject: "from an AI" })], clock, { runId: "r2" });
+  assert.equal(r.auto, 1);
+  assert.equal((await keysOf()).at(-1), null);
+  const r2 = await K.submit(U, [mail(c.b, { email_key: "1".repeat(32), email_subject: "from the runner", to_stage: "offer" })], clock, { runId: "r3", keys: true });
+  assert.equal(r2.auto, 1);
+  assert.equal((await keysOf()).at(-1), "1".repeat(32));
+});
+
+test("round 8: the database upgrade adds email_key once and keeps old rows (null); running the file again is harmless", async () => {
+  const c = await pair();
+  await sub([mail(c.a)], "r1");
+  const part = fs.readFileSync(path.join(SQL, "parts", "90_track.sql"), "utf8");
+  await pg.exec("alter table card_updates drop column email_key");
+  assert.equal((await db.q("select 1 from information_schema.columns where table_name = 'card_updates' and column_name = 'email_key'")).length, 0);
+  await pg.exec(part);
+  await pg.exec(part);
+  assert.equal((await db.q("select 1 from information_schema.columns where table_name = 'card_updates' and column_name = 'email_key'")).length, 1);
+  assert.deepEqual(await keysOf(), [null]);
+  assert.equal(await sub([mail(c.b, { email_id: ID1 })], "r2"), "1/0/");
+  await assert.rejects(() => db.q("update card_updates set email_key = 'not a fingerprint'"), "only 32 hex characters fit");
+});

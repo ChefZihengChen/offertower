@@ -44,9 +44,7 @@
     ".next-test-track-ui/types/**/*.ts",
     ".next-test-track-ui/dev/types/**/*.ts",
     ".next-test-sample/types/**/*.ts",
-    ".next-test-sample/dev/types/**/*.ts",
-    ".next-test-mailpick/types/**/*.ts",
-    ".next-test-mailpick/dev/types/**/*.ts"
+    ".next-test-sample/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

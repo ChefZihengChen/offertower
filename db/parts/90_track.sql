@@ -51,5 +51,9 @@ alter table public.card_updates add column if not exists auto boolean not null d
 -- run_id: which run of the daily email check made it (its id is in status.json): "undo this run" takes back all of them
 alter table public.card_updates add column if not exists run_id text check (length(run_id) <= 60);
 create index if not exists card_updates_run on public.card_updates(run_id) where run_id is not null;
+-- email_key: a fingerprint (sha256, first 32 hex characters) of the mail tool's id of the email it rests on, null when there was none. It tells
+-- two emails with the same subject and day apart, and lets a re-read of the same email be recognised. The id itself is never kept.
+alter table public.card_updates add column if not exists email_key text check (email_key is null or email_key ~ '^[0-9a-f]{32}$');
+create index if not exists card_updates_email_key on public.card_updates(email_key) where email_key is not null;
 create index if not exists card_updates_card on public.card_updates(card_id, id);
 create index if not exists card_updates_user_status on public.card_updates(user_id, status);
