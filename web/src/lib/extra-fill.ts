@@ -377,7 +377,9 @@ async function runFillInner(job: FillJob, runId: string) {
 }
 
 /** Wait for the slot (no pipeline run may be reading the files), move the download in, sort it, put it into the library. */
-async function merge(job: { id: number; cancelled: boolean }, ready: boolean) {
+async function merge(job: FillJob, ready: boolean) {
+  const gd = await theGuard();
+  let lastPart = "";
   setProgress(job, { step: "sort", part: "wait", done: null, total: null, unit: null });
   // Another update runs (hourly refresh, first batch): this one waits for it and its files are not touched meanwhile.
   // The slot is claimed in one step (no await between the test and the claim), as lib/refresh.ts does.
@@ -398,6 +400,7 @@ async function merge(job: { id: number; cancelled: boolean }, ready: boolean) {
     setProgress(job, { step: "sort", part: "boards", done: null, total: null, unit: "pages" });
     // the pipeline's lines (@@oj-progress) and the import's bytes, as the page's three steps
     const note = (n: { part: string; done: number | null; total: number | null }) => {
+      lastPart = n.part;
       if (n.part === "boards") setProgress(job, { step: "sort", part: "boards", done: n.done, total: n.total, unit: "pages" });
       else if (n.part === "filter") setProgress(job, { step: "sort", part: "filter", done: n.done, total: n.total, unit: "jobs" });
       else if (n.part === "merge" || n.part === "write") setProgress(job, { step: "sort", part: n.part, done: null, total: null, unit: null });
@@ -407,12 +410,29 @@ async function merge(job: { id: number; cancelled: boolean }, ready: boolean) {
     // run.py busy (somebody else holds its lock): wait for it here, showing "waiting", instead of failing and using up a retry
     let retryAsked = false;
     const hooks = extraHooks();
+    // "Stop all AI" while sorting: run.py is ended (everything it writes is made in a temporary file and renamed, so nothing is left
+    // half done; the one gap, between the jobs file and the employers file, is closed by the next run, which writes both again before
+    // anything is imported). Not while it writes its two files ("write"): it is let finish, a few seconds. The import is not started.
+    const watched = ((...a: Parameters<typeof spawn>) => {
+      const c = (seams.spawn ?? spawn)(...a);
+      const iv = setInterval(() => {
+        if (job.stopped || !gd.check(null, null).stopped || lastPart === "write") return;
+        job.stopped = true; job.cancelled = true;
+        try { c.kill(); } catch { /* gone */ }
+      }, 200);
+      c.once("close", () => clearInterval(iv));
+      c.once("error", () => clearInterval(iv));
+      return c;
+    }) as typeof spawn;
     const run = () => refreshOnce({
-      now: Date.now, spawn: seams.spawn ?? spawn, platform: process.platform, cwd: ROOT, env: process.env,
-      state: { set: writeState },
-      extra: { imported: hooks.imported, retry: async () => { retryAsked = true; } },
+      now: Date.now, spawn: watched, platform: process.platform, cwd: ROOT, env: process.env,
+      // a run that was stopped is not a failure: nothing is written about it, and no retry is planned
+      state: { set: (p: Parameters<typeof writeState>[0]) => (job.stopped ? Promise.resolve() : writeState(p)) },
+      extra: { imported: hooks.imported, retry: async () => { if (!job.stopped) retryAsked = true; } },
       onProgress: note,
       importJobs: async () => {
+        // sorted, but "stop all AI" came: the sorted file waits, nothing is put into the library (a put that has begun is not cut off)
+        if (await wholeStop()) { job.stopped = true; job.cancelled = true; throw Object.assign(new Error("stopped"), { code: "stopped" }); }
         setProgress(job, { step: "import", part: "bytes", done: 0, total: null, unit: "bytes" });
         if (seams.importJobs) return seams.importJobs(note);
         const out = await jobsImport({}, note, true);
@@ -429,7 +449,7 @@ async function merge(job: { id: number; cancelled: boolean }, ready: boolean) {
       retryAsked = false;
       r = await run();
     }
-    if (retryAsked && !job.cancelled && (await userWants())) await hooks.retry();
+    if (retryAsked && !job.cancelled && !job.stopped && (await userWants())) await hooks.retry();
     console.log(`[open-jobhunt] extra jobs merge: ${r.status}${r.code ? ` (${r.code})` : ""}`);
   } finally {
     gp.__refreshRunning = false;

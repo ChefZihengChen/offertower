@@ -727,7 +727,7 @@ export function createGuard(deps: Deps) {
       class Preview extends Error {}
       try { await exclusive(() => db.tx(async () => { await each(true); throw new Preview(); })); } catch (e) { if (!(e instanceof Preview)) throw e; } finally { void syncFile(); }
     } else await each(false);
-    const running = [...runs.entries()].filter(([id]) => runId === "today" || id === runId).map(([id, r]) => ({ runId: id, who: r.actor, label: r.action, jobId: jobOf(r.subject) }));
+    const running = [...runs.entries()].filter(([id, r]) => r.kind !== null && (runId === "today" || id === runId)).map(([id, r]) => ({ runId: id, who: r.actor, label: r.action, jobId: jobOf(r.subject) }));
     return { done: restored, records: done.length, items, partial, kept, refused, running, preview: o.preview === true };
   }
 
@@ -1164,7 +1164,7 @@ export function createGuard(deps: Deps) {
     const nm = (card: number | null) => ({ company: (card && names.get(card)?.company) || null, title: (card && names.get(card)?.title) || null });
     // the shape docs/specs/AI底线_设计.md G1 asks for. Company and title are looked up now and are not in the log.
     return { stopped: st.stopped, stoppedAt: st.stopped ? st.at || null : null, stoppedBy: st.stopped ? (st.broken ? "unreadable" : st.by === "ai" ? "ai" : "web") : null,
-      running: [...runs.entries()].map(([id, r]) => ({ runId: id, who: r.actor, label: r.action, jobId: jobOf(r.subject), kind: r.kind, card: r.card, ...nm(r.card), step: r.step })),
+      running: [...runs.entries()].filter(([, r]) => r.kind !== null).map(([id, r]) => ({ runId: id, who: r.actor, label: r.action, jobId: jobOf(r.subject), kind: r.kind, card: r.card, ...nm(r.card), step: r.step })),
       stoppedItems: items.map((i) => ({ kind: i.kind, card: i.card, at: i.at || null, by: i.by === "ai" ? "ai" : "web", ...nm(i.card) })),
       /** what "stop all AI" cut short, kept until it is started again or dismissed (POST /api/guard/interrupted) */
       interrupted: interrupted.map((c) => ({ kind: c.kind, card: c.card, at: c.at, ...nm(c.card) })),

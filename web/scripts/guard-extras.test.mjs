@@ -242,6 +242,8 @@ test("a run with kind null (the big-company update) is stopped only by 'stop all
   assert.equal(a.ok, true, "a stop of the chat kind does not turn it away");
   const p = spawn("sleep", ["60"], { detached: true, stdio: "ignore" });
   g.child(a.runId, p);
+  const c = await g.begin({ actor: "chat_ai", action: "read", kind: undefined });
+  assert.deepEqual((await g.status()).running.map((r) => r.runId), [c.runId].filter(() => c.ok), "a kind-less run is not AI work: not in the 'AI is doing' list, not counted");
   await sleep(600);
   assert.ok(alive(p.pid), "and does not end its process");
   await g.stop("user", { kind: "fill" });

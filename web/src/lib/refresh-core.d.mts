@@ -74,6 +74,8 @@ export type ExtraView = {
   pending: boolean; retry_due: boolean; added: number | null;
   /** "stop all AI" is on (lib/guard): the update is paused, and whatever an earlier run said about itself is not shown */
   ai_stopped: boolean;
+  /** today's update began and did not end well, and nothing runs now */
+  cut_short: boolean;
   /** the count of the last import, whatever day it was (`added` is today's); only the line that says how it went uses it */
   last_added: number | null;
   /** this run fills in the rest of a part that went in earlier today (kept for the whole run) */
@@ -86,7 +88,8 @@ export type ExtraView = {
 };
 export type ExtraLine = { id: string; tone: "blue" | "green" | "gray"; text: string; append: boolean; search: boolean; action: "retry" | "continue" | null };
 export function extraLine(s: { note: RefreshNote | null; swapped?: number; now: number;
-    extra: Pick<ExtraView, "choice" | "phase" | "ever_ok" | "first_done_at" | "first_added" | "added" | "last_added" | "pending" | "retry_due" | "skipped_today" | "retries_today" | "progress" | "problem" | "source_date" | "ok_at"> & Partial<Pick<ExtraView, "ai_stopped" | "asked" | "prompted_today">> | null },
+    extra: Pick<ExtraView, "choice" | "phase" | "ever_ok" | "first_done_at" | "first_added" | "added" | "last_added" | "pending" | "retry_due" | "skipped_today" | "retries_today" | "progress" | "problem" | "source_date" | "ok_at"> & Partial<Pick<ExtraView, "ai_stopped" | "cut_short">> | null },
   t: (zh: string, en: string) => string, date?: (iso: string) => string): ExtraLine | null;
+export function aiStoppedClosingText(t: (zh: string, en: string) => string): string;
 export function aiStoppedText(t: (zh: string, en: string) => string): string;
 export function stoppedToday(t: (zh: string, en: string) => string): string;

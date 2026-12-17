@@ -103,6 +103,8 @@ export async function extraView(s: RefreshState, o: { running: boolean; auto: bo
     quiet: s.extraQuiet, skipped_today: s.extraSkipUntil != null && s.extraSkipUntil > o.now,
     prompted_today: s.extraPromptDay === today, retries_today: s.extraRetryDay === today ? s.extraRetries : 0,
     pending: s.extraPendingAt != null, retry_due: s.extraDueAt != null, ai_stopped: !!o.aiStopped,
+    // today's update began and has not ended well, and nothing runs now (stopped, or the program was closed): it is not done
+    cut_short: !job && s.extraBusyDay != null && s.extraBusyDay === today,
     // jobs that went into the library TODAY, all tries of the day together (a count of an earlier day is 0, said by the program, not guessed by the page; null: no day known, as before the upgrade)
     last_added: s.extraAdded, rest: !!job?.rest,
     added: s.extraInDay == null ? null : s.extraInDay === today ? s.extraAdded ?? 0 : 0, last_bytes: s.extraBytes, ok_at: s.extraOkAt,

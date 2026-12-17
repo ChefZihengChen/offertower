@@ -151,6 +151,8 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
   });
 
   // ---------------------------------------------------------------- what is shown
+  // "stop all AI": no pop-up for it (it would cover the button that lets the AI go on); the line on the page says it
+  if (x.ai_stopped && (offer || began)) { setOffer(null); setBegan(false); }   // (state set while drawing, guarded: React draws again at once)
   useEffect(() => { offerRef.current = offer; confirmingRef.current = !!off.counts; fillingRef.current = filling; });
   const note = refreshNote(s, s.now);
   const swapped = s.swapped ?? 0;
@@ -159,7 +161,7 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
   const done = { ...x, ok_at: okAtShown(x, s.now, ended, EXTRA_DONE_NOTE_MS) };
   const view = stale !== undefined && !x.problem && x.phase == null ? { ...x, problem: "stale" as const, source_date: stale } : done;
   const big = filling && !x.skipped_today && !x.ai_stopped ? null : extraLine({ note, swapped, extra: view, now: s.now }, t, date);
-  const bar = filling && !x.skipped_today && x.choice === "on";
+  const bar = filling && !x.skipped_today && !x.ai_stopped && x.choice === "on";
   const link = (label: string, f: () => void) => <button type="button" disabled={busy || off.busy} onClick={f} className="ml-1 inline-flex min-h-11 items-center font-medium underline disabled:opacity-40 sm:min-h-0">{label}</button>;
 
   // how it ended, for the pop-up that is still open (a problem with the whole library is named by its own words)

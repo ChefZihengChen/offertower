@@ -300,11 +300,20 @@ export const stoppedToday = (t) => t("今天先不更新大公司岗位，明天
 /** The one sentence for "stop all AI" while the big-company update was running or would run. */
 export const aiStoppedText = (t) => t("更新停下了：你停下了所有 AI。恢复以后会接着更新。", "Update paused: you stopped all AI. It picks up again once you resume.");
 
+/** "Stop all AI" while the last part (putting into the library) is under way: it is finished, then it stops. */
+export const aiStoppedClosingText = (t) => t("已停下所有 AI。手上的这一步收尾完就停，很快就好。", "You stopped all AI. The step under way will finish, and that is all; it takes a moment.");
+
 export function extraLine(s, t, date = (d) => d) {
   const x = s.extra;
   if (!x || x.choice !== "on") return null;
   // "stop all AI" is on: the update is paused, whatever an earlier run said about itself ("updated") is not true of this moment
-  if (x.ai_stopped && (x.asked || x.ever_ok || x.phase != null || x.prompted_today)) return { id: "R10", tone: "gray", text: aiStoppedText(t), append: false, search: false, action: null };
+  if (x.ai_stopped && x.phase != null) {
+    // still under way: only what has begun to be put into the library goes on to its end (quick); sorting and downloading are ended
+    const closing = x.progress?.step === "import" || x.progress?.part === "write";
+    return { id: closing ? "R10w" : "R10", tone: "gray", text: closing ? aiStoppedClosingText(t) : aiStoppedText(t), append: false, search: false, action: null };
+  }
+  // nothing runs, and today's update did not end well: it is paused (what an earlier run said about itself is not true of today)
+  if (x.ai_stopped && x.cut_short) return { id: "R10", tone: "gray", text: aiStoppedText(t), append: false, search: false, action: null };
   if (x.phase != null && !x.skipped_today) return null;
   if ((s.swapped ?? 0) > 0) return null;
   if (s.note?.problem) return null;

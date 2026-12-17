@@ -62,16 +62,18 @@ const reset = async (patch = {}) => {
 };
 
 // the fake pipeline process and import
-let runs = 0, imports = 0, runMs = 0, importNew = 4;
+let runs = 0, imports = 0, runMs = 0, importNew = 4, killed = 0;
 const fakeSpawn = () => {
   runs++;
   const c = new EventEmitter();
-  c.stdout = new EventEmitter(); c.stderr = new EventEmitter(); c.kill = () => {};
+  c.stdout = new EventEmitter(); c.stderr = new EventEmitter();
+  let dead = false;
+  c.kill = () => { if (!dead) { dead = true; killed++; c.emit("close", null, "SIGKILL"); } };
   const lines = ['@@oj-progress {"part": "boards", "done": 0, "total": 2}', '@@oj-progress {"part": "boards", "done": 2, "total": 2}', '@@oj-progress {"part": "merge"}',
     '@@oj-progress {"part": "filter", "done": 500, "total": 1100}', '@@oj-progress {"part": "filter", "done": 1100, "total": 1100}', '@@oj-progress {"part": "write"}'];
   void (async () => {
-    for (const l of lines) { await sleep(runMs / lines.length); c.stdout.emit("data", l + "\n"); }
-    c.emit("close", 0);
+    for (const l of lines) { await sleep(runMs / lines.length); if (dead) return; c.stdout.emit("data", l + "\n"); }
+    if (!dead) { dead = true; c.emit("close", 0); }
   })();
   return c;
 };
@@ -1104,6 +1106,7 @@ test("'stop all AI' is told to the page: the update is paused, no 'updated' of a
   assert.equal(before.ai_stopped, false);
   assert.match((await line(false)).text, /up to date|updated/, "a run that ended well says so");
   assert.equal(endedWhole(before), true);
+  await S.writeState({ extraBusyDay: today() });   // (a run of today began and did not end well)
   await guard.stop("user");
   try {
     const stopped = await view(await X.aiStopped());
@@ -1116,4 +1119,62 @@ test("'stop all AI' is told to the page: the update is paused, no 'updated' of a
   // a stop of one kind (chat) does not stop the update
   await guard.stop("user", { kind: "chat" });
   try { assert.equal(await X.aiStopped(), false); assert.equal((await F.visit()).why !== "ai_stopped", true); } finally { await guard.resume({ kind: "chat" }); }
+});
+
+test("'stop all AI' while sorting: run.py is ended, nothing is imported, nothing is written as a failure, the page says paused and not 'updated'; after the resume it goes on and says updated", async () => {
+  const { extraLine } = await import("../src/lib/refresh-core.mjs");
+  const t = (zh, en) => en;
+  await idle();
+  const s4 = await server({ files: { workday: parquet(f.workday), amazon: parquet(f.amazon) }, generatedAt: iso(NOW - 600e3) });
+  process.env.OJ_EXTRA_BASE = s4.base;
+  const seenBegin = [];
+  const begin0 = guard.begin;
+  guard.begin = async (p) => { seenBegin.push(p); return begin0.call(guard, p); };
+  try {
+    await reset({ extraPendingAt: Date.now() - 1000, extraPromptDay: today(), extraBusyDay: today() });
+    runMs = 3000; runs = 0; imports = 0; killed = 0;
+    g.__extraClaim = null; g.__extraPeek = null;
+    fs.rmSync(path.join(work, "extra.next"), { recursive: true, force: true });
+    const asks = (await rows("select count(*)::int as n from ai_log where action = 'extra_update'"))[0].n;
+    assert.equal((await F.visit()).why, "resumed", "data waits for the library: the update goes on with the sorting");
+    await until(() => g.__extraProgress?.step === "sort" && g.__extraProgress.part !== "wait");
+    await guard.stop("user");
+    await idle();
+    assert.equal(killed, 1, "run.py was ended");
+    assert.equal(imports, 0, "nothing was put into the library");
+    const st = await S.readState();
+    assert.deepEqual([st.extraProblem, st.extraDueAt, st.status, st.errorCode ?? null, st.extraBusyDay], [null, null, "ok", null, today()], "not a failure, no retry planned, still 'not done'");
+    const rowsNow = await rows("select event, status, note from ai_log where action = 'extra_update' order by seq");
+    assert.equal(rowsNow.at(-1).status, "stopped");
+    assert.equal(rowsNow.length - asks, 2);
+    const stoppedView = await X.extraView(st, { running: false, auto: true, now: Date.now(), swapped: 0, aiStopped: true });
+    assert.deepEqual([stoppedView.ai_stopped, stoppedView.cut_short], [true, true]);
+    assert.equal(extraLine({ note: null, swapped: 0, now: Date.now(), extra: stoppedView }, t).id, "R10");
+    // resumed: it goes on, imports once, and now says what is true
+    await guard.resume();
+    runMs = 60;
+    g.__extraClaim = null; g.__extraPeek = null;
+    assert.equal((await F.visit()).why, "resumed");
+    await idle();
+    assert.equal(imports, 1);
+    const st2 = await S.readState();
+    assert.equal(st2.extraBusyDay ?? null, null, "a proper end");
+    const v2 = await X.extraView(st2, { running: false, auto: true, now: Date.now(), swapped: 0, aiStopped: false });
+    assert.equal(extraLine({ note: null, swapped: 0, now: Date.now(), extra: v2 }, t).id.startsWith("R10"), false);
+    // the begin of the run says: no kind of AI work (only the whole stop covers it)
+    assert.ok(seenBegin.length >= 2 && seenBegin.every((p) => p.kind === null && p.action === "extra_update"), "begin got kind null");
+  } finally { guard.begin = begin0; await guard.resume().catch(() => {}); runMs = 60; await s4.close(); }
+});
+
+test("'stop all AI' at the last step: what has begun to be put in is finished and the page says so; the pop-up never opens for a stop (source check)", async () => {
+  const { extraLine } = await import("../src/lib/refresh-core.mjs");
+  const t = (zh, en) => en;
+  const base = await X.extraView(await S.readState(), { running: false, auto: true, now: Date.now(), swapped: 0, aiStopped: true });
+  const closing = extraLine({ note: null, swapped: 0, now: Date.now(), extra: { ...base, phase: "merging", progress: { step: "import", part: "bytes", done: 1, total: 2, unit: "bytes" } } }, t);
+  assert.deepEqual([closing.id, /will finish/.test(closing.text), closing.action], ["R10w", true, null]);
+  const sorting = extraLine({ note: null, swapped: 0, now: Date.now(), extra: { ...base, phase: "merging", progress: { step: "sort", part: "filter", done: 1, total: 2, unit: "jobs" } } }, t);
+  assert.equal(sorting.id, "R10");
+  const src = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "app", "today", "RefreshNote.tsx"), "utf8");
+  assert.match(src, /if \(x\.ai_stopped && \(offer \|\| began\)\) \{ setOffer\(null\); setBegan\(false\); \}/, "the pop-up is closed while all AI is stopped");
+  assert.match(src, /const bar = filling && !x\.skipped_today && !x\.ai_stopped/, "no progress bar for a stop");
 });
