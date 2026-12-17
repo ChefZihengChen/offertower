@@ -34,7 +34,8 @@ function oj(args, env = {}) {
 /** A fetch that tries again when the dev server drops the connection while it compiles a page for the first time. */
 async function get(url, init = {}) {
   for (let i = 0; ; i++) {
-    try { return await fetch(url, init); } catch (e) { if (i >= 4) throw e; await new Promise((ok) => setTimeout(ok, 1500)); }
+    // connection: close = a new connection for every request: spawnSync (node oj.mjs) blocks this process for longer than the server keeps an idle one (ECONNRESET)
+    try { return await fetch(url, { ...init, headers: { connection: "close", ...(init.headers ?? {}) } }); } catch (e) { if (i >= 4) throw e; await new Promise((ok) => setTimeout(ok, 1500)); }
   }
 }
 const write = (name, v) => { const f = path.join(DATA, name); fs.writeFileSync(f, JSON.stringify(v)); return f; };
@@ -120,10 +121,11 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   assert.match(token, /^[0-9a-f]{64}$/);
 
   // refused: no token, a wrong one, a web page (even with the right token)
-  assert.equal((await fetch(`${base}/api/agent/doctor`)).status, 403);
-  assert.equal((await fetch(`${base}/api/agent/doctor`, { headers: { "x-oj-token": "b".repeat(64) } })).status, 403);
-  assert.equal((await fetch(`${base}/api/agent/doctor`, { headers: { "x-oj-token": token, origin: base } })).status, 403);
-  assert.equal((await fetch(`${base}/api/agent/doctor`, { headers: { "x-oj-token": token, "sec-fetch-site": "same-origin" } })).status, 403);
+  // (connection: close in every fetch here: a new connection each time, as spawnSync blocks this process past the server's idle limit)
+  assert.equal((await fetch(`${base}/api/agent/doctor`, { headers: { connection: "close" } })).status, 403);
+  assert.equal((await fetch(`${base}/api/agent/doctor`, { headers: { connection: "close", "x-oj-token": "b".repeat(64) } })).status, 403);
+  assert.equal((await fetch(`${base}/api/agent/doctor`, { headers: { connection: "close", "x-oj-token": token, origin: base } })).status, 403);
+  assert.equal((await fetch(`${base}/api/agent/doctor`, { headers: { connection: "close", "x-oj-token": token, "sec-fetch-site": "same-origin" } })).status, 403);
   // and a host name that is not this computer's (DNS rebinding) never reaches it
   const rebound = await new Promise((ok, no) => http.get({ host: "127.0.0.1", port, path: "/api/agent/doctor",
     headers: { "x-oj-token": token, host: "evil.example.com" } }, (res) => { res.resume(); ok(res.statusCode); }).on("error", no));
@@ -131,14 +133,14 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
 
   // another website open in the same browser cannot change anything (src/proxy.ts): another origin, another port on
   // this computer, a sandboxed frame ("null"), or a cross-site request without Origin is refused; the page itself is not
-  const lang = (h) => fetch(`${base}/api/lang`, { method: "POST", headers: { "content-type": "application/json", ...h }, body: JSON.stringify({ lang: "en" }) });
+  const lang = (h) => fetch(`${base}/api/lang`, { method: "POST", headers: { connection: "close", "content-type": "application/json", ...h }, body: JSON.stringify({ lang: "en" }) });
   assert.equal((await lang({ origin: "https://evil.example.com" })).status, 403);
   assert.equal((await lang({ origin: "http://127.0.0.1:1" })).status, 403);
   assert.equal((await lang({ origin: "null" })).status, 403);
   assert.equal((await lang({ "sec-fetch-site": "cross-site" })).status, 403);
   assert.equal((await lang({ origin: base })).status, 200);
   // the extension's routes check their own signed token instead: a forged one gets 401, never a write
-  assert.equal((await fetch(`${base}/api/ext/applied`, { method: "POST", headers: { origin: "https://evil.example.com" }, body: JSON.stringify({ token: "x.y" }) })).status, 401);
+  assert.equal((await fetch(`${base}/api/ext/applied`, { method: "POST", headers: { connection: "close", origin: "https://evil.example.com" }, body: JSON.stringify({ token: "x.y" }) })).status, 401);
 
   // the data folder (database with the user's resumes, secret, token) is readable only by this computer's user
   if (process.platform !== "win32") assert.equal(fs.statSync(DATA).mode & 0o777, 0o700);

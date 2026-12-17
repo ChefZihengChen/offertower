@@ -167,28 +167,50 @@
 
   /** A box that holds an answer the fill did not put there, and that the person acted in, is theirs: listed under "changed by you"
    *  with what it holds, not counted, not marked. A box the person never touched (the page's own saved answer) is not listed. */
-  function takeOver(ctl, legal) {
+  function takeOver(ctl, legal, answer) {
     const box = boxOf(ctl);
-    // (a legal question that already holds an answer is the person's even with no action of theirs seen: this script may have been
-    // loaded after they gave it)
-    if (!box || !(acted.has(box) || legal) || written.some((w) => w.box === box)) return false;
+    if (!box || written.some((w) => w.box === box)) return false;
+    // (a legal question that already holds an answer is kept even with no action of the person seen: this script may have been loaded
+    // after they gave it, or the page filled it; then it is listed as "already answered, please check", not as theirs)
+    const touched = acted.has(box);
+    if (!touched && !legal) return false;
     const radios = [...box.querySelectorAll('input[type="radio"]')];
+    const isList = !!(ctl.matches && ctl.matches("button"));
     const held = radios.length ? radios.some((r) => r.checked)
-      : ctl.matches && ctl.matches("button") ? !!ctl.textContent.trim() && !/^select/i.test(ctl.textContent.trim()) : !!String(ctl.value || "").trim();
+      : isList ? !!ctl.textContent.trim() && !J.isPlaceholder(ctl.textContent) : !!String(ctl.value || "").trim();
     if (!held) return false;
+    // what the box holds is the very answer the extension would give: kept, and nothing is said (no "you changed this")
+    // (a legal question: it is listed yellow like an answer the extension chose itself, "from your profile, please check")
+    if (answer != null && holdsAnswer(ctl, box, radios, isList, answer)) { if (legal) mark(ctl, "check"); return true; }
     const label = labelOf(ctl);
     if (!label) return false;
     const e = todo.get(label);
-    if (e && e.kind === "mine") return true;
-    todo.set(label, { kind: "mine", box });
+    if (e && (e.kind === "mine" || e.kind === "prefilled")) return true;
+    todo.set(label, touched ? { kind: "mine", box } : { kind: "prefilled", box, profile: answer == null ? "" : String(answer) });
+    if (!touched) J.mark(box, "check", T("labelPrefilled"));
     return true;
+  }
+  // Whole-answer comparison, never letters ("Not sure" is not "No", "Alexander" is not "Alex"): a radio or list by the same matching the
+  // fill uses to choose, a text box by its text with case and punctuation put aside, as a whole.
+  function holdsAnswer(ctl, box, radios, isList, answer) {
+    if (radios.length) {
+      const on = radios.filter((r) => r.checked);
+      const pick = J.best(radios, answer, (r) => (r.closest("label") || {}).innerText || r.value) || J.best(radios, answer, (r) => r.value);
+      return on.length === 1 && on[0] === pick;
+    }
+    if (isList) {      // one option on show: the same whole option, or the answer followed by a comma ("No, I do not require ...")
+      const h = J.norm(ctl.textContent), w = J.norm(answer);
+      return !!w && (h === w || h.startsWith(w + ","));
+    }
+    if (J.isPhone(ctl)) return J.sameValue(ctl, ctl.value, answer);
+    return J.sameText(ctl.value, answer);
   }
   async function text(id, v) {
     const el = A(id);
     if (stopped || !el || !v) return;
-    if (el.value) { takeOver(el); return; }                  // never overwrite what is there
+    if (el.value) { takeOver(el, false, v); return; }        // never overwrite what is there
     await ok();
-    if (el.value) { takeOver(el); return; }                  // (typed while the app was being asked)
+    if (el.value) { takeOver(el, false, v); return; }        // (typed while the app was being asked)
     if (await J.setText(el, v)) { filled++; wrote(el); }
     else todo.set(labelOf(el), { kind: "failed" });
   }
@@ -196,7 +218,7 @@
   async function dropdown(btn, want, kind) {
     if (!btn || !want) return false;
     await ok();
-    if (takeOver(btn)) return null;                          // (answered by the person before, or while the app was being asked)
+    if (takeOver(btn, false, want)) return null;             // (answered by the person before, or while the app was being asked)
     J.press(btn);
     let hit = null;
     // degree, school and major (kind): the strict matcher, one option fits or nothing is chosen; other lists: Yes/No wording
@@ -205,7 +227,7 @@
       : J.plainOptions(opts.map((o) => o.innerText)) ? J.best(opts, want, (o) => o.innerText) : null);
     await J.waitFor(() => (hit = pick([...document.querySelectorAll('[role="option"]')].filter(J.visible))), 3000);
     if (touched.has(boxOf(btn))) return null;                // the person took this list over during a pause
-    if (takeOver(btn)) return null;                          // (chose from the list themselves while it was open)
+    if (takeOver(btn, false, want)) return null;             // (chose from the list themselves while it was open)
     if (!hit) { J.press(btn); return false; }
     J.press(hit);
     justWrote = { box: boxOf(btn), base: valueOf(boxOf(btn)), at: Date.now() };       // (what the click itself left, before the page and the person get a moment)
@@ -253,8 +275,14 @@
     const j = justWrote && justWrote.box === box ? justWrote : null;
     written.push({ label: label || labelOf(el), box, base: j ? j.base : valueOf(box), at: j ? j.at : Date.now() });
   };
+  // an answer is on the box (not empty, not a "Select One")
+  const heldNow = (box) => { const s = J.shown(box); return !!s && !J.isPlaceholder(s); };
   function rescan() {
     let changed = false;
+    // a voluntary question (Gender ...) the person has answered since it was listed as theirs to answer: it is theirs, not ours
+    for (const [l, e] of todo) {
+      if (e.kind === "voluntary" && e.box && e.box.isConnected && acted.has(e.box) && heldNow(e.box)) { e.kind = "mine"; J.unmark(e.box); changed = true; void l; }
+    }
     for (const w of written) {
       const e = todo.get(w.label);
       reBox(w.label, w);
@@ -280,7 +308,7 @@
     if (ctl.type === "checkbox" || ctl.type === "file") return false;
     if (!(/\*/.test(label) || ctl.getAttribute("aria-required") === "true" || ctl.required)) return false;
     if (radios.length) return !radios.some((r) => r.checked);
-    if (ctl.matches('button[aria-haspopup="listbox"]')) { const t = ctl.textContent.trim(); return !t || /^select/i.test(t); }
+    if (ctl.matches('button[aria-haspopup="listbox"]')) { const t = ctl.textContent.trim(); return !t || J.isPlaceholder(t); }
     return !String(ctl.value || "").trim();
   }
 
@@ -341,7 +369,12 @@
       const lone = ctl.matches('input[type="checkbox"]') && box.querySelectorAll('input[type="checkbox"]').length === 1;
       // theirs, whatever the pack says: a clause to accept or a signature is "terms: read and decide"; a self-identification question is "voluntary"
       if (J.isAgreement(label, options) || lone) { mark(ctl, "consent"); continue; }
-      if (VOLUNTARY.test(label)) { mark(ctl, "voluntary"); continue; }
+      if (VOLUNTARY.test(label)) {
+        // one the person already answered themselves (a real action in it, an answer on it): theirs, listed under "changed by you"
+        if (acted.has(box) && heldNow(box) && label.trim()) todo.set(labelOf(ctl), { kind: "mine", box });
+        else mark(ctl, "voluntary");
+        continue;
+      }
       // a note under the question (helper text, or what the field points to with aria-describedby) may turn the meaning round
       const notes = [...box.querySelectorAll('p, small, [data-automation-id*="elp"], [data-automation-id*="int"], [class*="elp"], [class*="int"]')]
         .filter((n) => !n.closest("label, legend, button, [role=listbox]")).map((n) => n.innerText);
@@ -357,11 +390,14 @@
         if (emptyRequired(box, ctl, radios, label)) mark(ctl, "need");   // but a required one left empty is the person's to answer: red and listed
         continue;
       }
+      // a radio or list that already holds an answer (the person's, or the page's) is kept and listed as such, also when the profile
+      // cannot settle the question (more than Yes / No on offer): never "answer this yourself" over an answer that is there
+      if (radios.some((r) => r.checked) || (ctl.matches('button[aria-haspopup="listbox"]') && !J.isPlaceholder(ctl.textContent) && ctl.textContent.trim())) { takeOver(radios.find((r) => r.checked) || ctl, true, q.answer); continue; }
       if (q.answer === null) { mark(ctl, "need"); const en = todo.get(labelOf(ctl)); if (en) en.legal = true; continue; }       // (a legal question the profile cannot settle: the web page's legal hint)
       // a radio, list or button list that already holds a value the extension did not put there is the person's (or the page's saved answer): never overwritten
-      if (radios.some((r) => r.checked) || (ctl.matches('button[aria-haspopup="listbox"]') && !/^select/i.test(ctl.textContent.trim()) && ctl.textContent.trim())) { takeOver(radios.find((r) => r.checked) || ctl, true); continue; }
+      if (radios.some((r) => r.checked) || (ctl.matches('button[aria-haspopup="listbox"]') && !J.isPlaceholder(ctl.textContent) && ctl.textContent.trim())) { takeOver(radios.find((r) => r.checked) || ctl, true, q.answer); continue; }
       await ok();
-      if (takeOver(radios.find((r) => r.checked) || ctl)) continue;       // (answered while the app was being asked)
+      if (takeOver(radios.find((r) => r.checked) || ctl, true, q.answer)) continue;       // (answered while the app was being asked)
       let done1 = false;
       if (radios.length) done1 = J.choose(radios, q.answer);
       else if (ctl.matches('button[aria-haspopup="listbox"]')) { done1 = await dropdown(ctl, q.answer); if (done1 === null || stopped || waiting) continue; }
@@ -449,11 +485,12 @@
         const rows = [...items];
         const of = (...kinds) => rows.filter(([, v]) => kinds.includes(v.kind));
         const list = (r, f) => `<ul>${r.map(([l, v]) => `<li>${esc(l)}: ${esc(f(v))}</li>`).join("")}</ul>`;
-        const red = of("need", "failed"), yellow = of("check"), grey = of("voluntary", "consent"), mine = of("mine");
+        const red = of("need", "failed"), yellow = of("check"), pre = of("prefilled"), grey = of("voluntary", "consent"), mine = of("mine");
         set(`<p>${esc(T("filledN", n))}${esc(T("sentenceEnd"))}</p>`
           + (red.length ? `<p class="g">${esc(T("leftN", red.length))}</p>${list(red, (v) => (v.kind === "failed" ? T("tagFailed") : v.legal ? T("tagLegal") : T("tagNeed")))}` : "")
           + captcha(c)
           + (yellow.length ? `<p class="g">${esc(T("checkN", yellow.length))}</p>${list(yellow, (v) => v.value || "")}` : "")
+          + (pre.length ? `<p class="g">${esc(T("preN", pre.length))}</p>${list(pre, (v) => { const f = J.shown(v.box); return !f ? T("tagPrefilled") : v.profile ? T("preRow", f, v.profile) : T("preForm", f); })}` : "")
           + (grey.length ? `<p class="g">${esc(T("yoursN", grey.length))}</p>${list(grey, (v) => (v.kind === "consent" ? T(v.sign ? "tagSign" : "tagConsent") : T("tagWdVoluntary")))}` : "")
           + (mine.length ? `<p class="g">${esc(T("mineN", mine.length))}</p>${list(mine, (v) => { const now = J.shownMine(v.box, T("tickedWord"), T("unTickedWord")); return now ? `${T("tagMine")}: ${now}` : T("tagMine"); })}` : "")
           + `<p class="f">${esc(T("wdSteps"))}</p>`);

@@ -1,22 +1,23 @@
 "use client";
 import { useSaveOne } from "@/components/useSaveOne";
 import { tFor, type Locale } from "@/lib/i18n";
-import { F1_WORK_NOTE, VISA } from "@/lib/labels";
+import { f1WorkAsk, F1_WORK_NOTE, VISA } from "@/lib/labels";
 import { VOLUNTARY, VOLUNTARY_KEYS, type VoluntaryAnswers, type VoluntaryKey } from "@/lib/voluntary";
 
 // "申请表固定答案": the questions most US forms repeat. Work authorization and
 // sponsorship are only shown here, as the form rules will answer them (legal comes from legalFillOf in
 // app/apply/form-pack.ts); they are changed under "What you look for". The voluntary ones are set here and stay between
 // this page and the extension: the user's AI neither reads nor changes them.
-export function StandardAnswers({ locale, legal, visa, needsSponsor, voluntary }: {
-  locale: Locale; legal: { authorized: string; sponsor: string }; visa: string | null; needsSponsor: boolean | null; voluntary: VoluntaryAnswers;
+export function StandardAnswers({ locale, legal, visa, f1Work, needsSponsor, voluntary }: {
+  locale: Locale; legal: { authorized: string; sponsor: string }; visa: string | null; f1Work: string | null; needsSponsor: boolean | null; voluntary: VoluntaryAnswers;
 }) {
   const t = tFor(locale);
   const empty = t("还没填，这类题会留给你。", "Not filled in yet, so these questions are left to you.");
   const rows = [
     { label: t("现在能合法在美国工作吗", "Legally authorized to work in the US"), value: legal.authorized,
-      note: visa?.startsWith("f1") && legal.authorized === "Yes" ? F1_WORK_NOTE[locale] : "",
+      note: visa === "f1_student" && legal.authorized === "Yes" ? F1_WORK_NOTE[locale] : "",
       why: !visa ? empty : legal.authorized ? t(`按你的身份：${VISA[visa]?.zh ?? visa}`, `From your status: ${VISA[visa]?.en ?? visa}`)
+        : visa === "f1_student" ? f1WorkAsk(f1Work, locale)
         : t(`留空，由你本人回答（你的身份选的是「${VISA[visa]?.zh ?? visa}」）`, `Left blank for you to answer (your status is "${VISA[visa]?.en ?? visa}")`) },
     { label: t("需要公司担保签证吗", "Need visa sponsorship"), value: legal.sponsor, note: "",
       why: needsSponsor === null ? empty : legal.sponsor ? (needsSponsor ? t("你选了「需要」", "You chose Yes") : t("你选了「不需要」", "You chose No")) : t("留空，由你本人回答", "Left blank for you to answer") },

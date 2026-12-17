@@ -65,6 +65,11 @@ async function open({ on = true, profile = PROFILE, html = FIXTURE, hasPack = tr
 }
 const val = (page, id) => page.$eval(`[data-automation-id="${id}"]`, (e) => e.value);
 const btn = (page, id) => page.$eval(`[data-automation-id="${id}"]`, (e) => e.textContent);
+// the panel as groups: [{ head, rows: [text] }]; the mark the page's box wears
+const wdGroups = (page) => page.evaluate(() => { const sh = [...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot; const out = []; let cur = null;
+  for (const el of sh.querySelectorAll("p.g, li")) { if (el.tagName === "P") { cur = { head: el.textContent.replace(/\s+/g, " ").trim(), rows: [] }; out.push(cur); } else if (cur) cur.rows.push(el.textContent.replace(/\s+/g, " ").trim()); }
+  return out; });
+const wdMark = (page, id) => page.evaluate((id) => { const b = document.querySelector(`[data-automation-id="${id}"], input[name="${id}"]`); const x = b && b.closest("[data-jh]"); return x ? { kind: x.getAttribute("data-jh"), label: x.getAttribute("data-jh-label") } : null; }, id);
 const panelText = (page) => page.evaluate(() => [...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent.replace(/\s+/g, " ") ?? "");
 const next = async (page) => { await page.click('[data-automation-id="bottom-navigation-next-button"]'); };
 
@@ -589,6 +594,16 @@ for (const id of Object.keys(MX)) for (const phase of ["after", "while", "paused
       await mxClick(page);
       await mxDone[c.step](page);                                   // (this step is filled now)
     }
+    if (phase === "reloaded") {
+      // no action of the person was seen (the scripts were loaded after it): the answer is kept and listed as "already answered, please check"
+      assert.equal(await mxHolds(page, id), id === "rad" ? "No" : c.mine, "the answer on the form is still there");
+      const t = await panelText(page);
+      assert.match(t, new RegExp(`${c.label.slice(0, 30).replace(/[?*]/g, "")}[^]*On the form: [^]* · Your profile: `));
+      assert.match(t, /\d+ answers were already on the form, please check/);
+      assert.doesNotMatch(t, /You changed this/);
+      await page.close();
+      return;
+    }
     await page.waitForFunction(([label, want]) => [...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.textContent.replace(/\s+/g, " ").includes(`${label}`) &&
       [...[...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.querySelectorAll("li")].some((li) => li.textContent.includes(label) && li.textContent.includes("You changed this: " + want)), [c.label, c.mine], { timeout: 8000 })
       .catch(async (e) => { throw new Error(`${e.message}\npanel: ${await panelText(page)}\nholds: ${await mxHolds(page, id)}`); });
@@ -643,7 +658,7 @@ for (const kind of ["keys90", "keys180", "paste", "ime"]) {
     const page = await open({ pre: "window.__hold=Date.now()+700;" });      // (the app is slow to say yes at first: the person is already typing when the fill starts)
     const post ='[data-automation-id="addressSection_postalCode"]';
     let saw = false;
-    const poll = setInterval(() => { panelText(page).then((t) => { if (/You are typing, so I am waiting/.test(t)) saw = true; }).catch(() => {}); }, 80);
+    const poll = setInterval(() => { panelText(page).then((t) => { if (/You are typing, so I am waiting… I'll continue a few seconds after you stop, or click elsewhere/.test(t)) saw = true; }).catch(() => {}); }, 80);
     let typed;
     try {
       await page.click(post);
@@ -672,6 +687,145 @@ for (const kind of ["keys90", "keys180", "paste", "ime"]) {
     await page.close();
   });
 }
+
+// A legal question that already holds an answer that is not the profile's ("Not sure", "I do not know", "Prefer not to say", "Not applicable",
+// "None of the above"; all contain the letters of "no"): kept, never turned into the profile's answer. Chosen by the person with a real
+// action (scripts loaded, the pack comes late): listed as "You changed this". Already there with no action seen (scripts loaded after):
+// listed as "Already answered on the form, please check". The list is the authorization question, the radio is the sponsorship question.
+const WEXTRA = ["Not sure", "I do not know", "Prefer not to say", "Not applicable", "None of the above"];
+const WLEGAL = { list: { label: "legally authorized" }, rad: { label: "require sponsorship" } };
+const wdProfile = { ...PROFILE, authorized: "Yes", sponsor: "Yes" };
+// (only the question under test gets the extra answers: a list or radios with other answers than Yes / No is never filled by the
+// extension, so the other question stays an ordinary filled one and tells when the step is done)
+async function wdStep3(page, kind = "list") {
+  await page.waitForTimeout(300); await next(page); await page.waitForTimeout(300); await next(page);
+  await page.evaluate(([extra, kind]) => {
+    if (kind === "list") document.querySelector('[data-automation-id="q-auth"]').dataset.options = ["Yes", "No", ...extra].join("|");
+    else if (kind === "rad") {
+      const fs = document.querySelector('input[name="q-sp"]').closest("fieldset");
+      for (const t of extra) { const l = document.createElement("label"); l.innerHTML = `<input type="radio" name="q-sp" value="${t}"> ${t}`; fs.appendChild(l); }
+    }
+  }, [WEXTRA, kind]);
+}
+for (const kind of Object.keys(WLEGAL)) for (const txt of WEXTRA) {
+  const done = (page) => page.waitForFunction(() => document.querySelector('[data-automation-id="q-auth"]')?.textContent !== "Select One" && document.querySelector('input[name="q-sp"]:checked') && /Filled \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? ""), null, { timeout: 15000 })
+    .catch(async (e) => { throw new Error(`${e.message}\npanel: ${await panelText(page)}\nauth: ${await page.$eval('[data-automation-id="q-auth"]', (b) => b.textContent)} sp: ${await page.evaluate(() => document.querySelector('input[name="q-sp"]:checked')?.value)}`); });
+  const holds = (page) => page.evaluate((kind) => (kind === "list" ? document.querySelector('[data-automation-id="q-auth"]').textContent : document.querySelector('input[name="q-sp"]:checked')?.value), kind);
+  test(`Workday legal ${kind} / the person chose "${txt}" before the pack came: kept, listed as "You changed this", never turned into the profile's answer`, { skip, timeout: 90000 }, async () => {
+    const page = await open({ profile: wdProfile, pre: "window.__getDelay=2500;" });
+    await wdStep3(page, kind);
+    if (kind === "list") { await page.click('[data-automation-id="q-auth"]'); await page.click(`[role="option"]:text-is("${txt}")`); }
+    else await page.click(`input[name="q-sp"][value="${txt}"]`);
+    await done(page);
+    assert.equal(await holds(page), txt);
+    const t = await panelText(page);
+    assert.ok(t.includes(`You changed this: ${txt}`), t);
+    assert.ok(new RegExp(`${WLEGAL[kind].label}[^]*You changed this: ${txt}`).test(t), "listed under that question");
+    await page.close();
+  });
+  test(`Workday legal ${kind} / "${txt}" already on the form with no action of the person seen: kept, listed as "Already answered on the form, please check"`, { skip, timeout: 90000 }, async () => {
+    const page = await open({ profile: wdProfile, lateScripts: true });
+    await wdStep3(page, kind);
+    await page.evaluate(([kind, txt]) => {
+      if (kind === "list") document.querySelector('[data-automation-id="q-auth"]').textContent = txt;
+      else document.querySelector(`input[name="q-sp"][value="${txt}"]`).checked = true;
+    }, [kind, txt]);
+    await inject(page);
+    await done(page);
+    assert.equal(await holds(page), txt);
+    const t = await panelText(page);
+    assert.match(t, /1 answers were already on the form, please check/, t);
+    // (the list still has Yes / No for the profile to settle; the radio has other answers too, so the profile has no answer for it: only the form's value)
+    assert.ok(t.includes(kind === "list" ? `On the form: ${txt} · Your profile: Yes` : `On the form: ${txt}`), t);
+    if (kind === "rad") assert.ok(!/sponsorship[^]*Your profile/.test(t.split("1 answers were already")[1] || ""), t);
+    assert.ok(!t.includes("You changed this"), t);
+    const g = await wdGroups(page);
+    const key = kind === "list" ? "legally authorized" : "will you now or in the future require sponsorship";      // (the fixture has another sponsorship question, "Do you require sponsorship?")
+    const where = g.filter((x) => x.rows.some((r) => r.toLowerCase().includes(key)));
+    assert.equal(where.length, 1, `the row is in one group only: ${JSON.stringify(g)}`);
+    assert.match(where[0].head, /^1 answers were already on the form, please check$/);
+    assert.equal(where[0].rows.filter((r) => r.toLowerCase().includes(key)).length, 1, "listed once");
+    assert.deepEqual(await wdMark(page, kind === "list" ? "q-auth" : "q-sp"), { kind: "check", label: "Already answered, please check" }, "yellow mark on the page");
+    await page.close();
+  });
+}
+test("Workday legal: a question that already holds the very answer of the profile is listed yellow among the ones from the profile, like the other systems", { skip, timeout: 90000 }, async () => {
+  const page = await open({ profile: wdProfile, lateScripts: true });
+  await wdStep3(page, "none");
+  await page.evaluate(() => { document.querySelector('[data-automation-id="q-auth"]').textContent = "Yes"; });      // (the form already says Yes, before the extension is there)
+  await inject(page);
+  await page.waitForFunction(() => /Filled \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? ""), null, { timeout: 20000 });
+  const g = await wdGroups(page);
+  const where = g.filter((x) => x.rows.some((r) => /legally authorized/.test(r)));
+  assert.equal(where.length, 1, `the row is in one group only: ${JSON.stringify(g)}`);
+  assert.match(where[0].head, /answered for you, please check/);
+  assert.equal(where[0].rows.filter((r) => /legally authorized/.test(r)).length, 1, "listed once");
+  assert.ok(!g.some((x) => /already on the form/.test(x.head)), "no group of 'already on the form'");
+  assert.deepEqual(await wdMark(page, "q-auth"), { kind: "check", label: "From your profile, please check" }, "the yellow mark, with the 'from your profile' word");
+  await page.close();
+});
+// A voluntary question (Gender) the person answers themselves is listed under "changed by you" with "You changed this: <value>", like the
+// other systems: whether they answered before the pack came, or after the extension listed it as theirs to answer.
+for (const when of ["before", "after"]) {
+  test(`Workday voluntary / ${when}: Gender chosen by the person is listed under "changed by you", the mark is taken off`, { skip, timeout: 90000 }, async () => {
+    const page = await open({ profile: wdProfile, pre: when === "before" ? "window.__getDelay=2500;" : "" });
+    await page.waitForTimeout(300); await next(page); await page.waitForTimeout(300); await next(page);
+    const pick = async () => { await page.click('[data-automation-id="q-gender"]'); await page.click('[role="option"]:text-is("Female")'); };
+    if (when === "before") await pick();
+    await page.waitForFunction(() => /Filled \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? "") && document.querySelector('[data-automation-id="q-auth"]')?.textContent === "Yes", null, { timeout: 30000 });
+    if (when === "after") {
+      await page.waitForFunction(() => document.querySelector('[data-automation-id="q-gender"]')?.closest("[data-jh]")?.getAttribute("data-jh") === "voluntary", null, { timeout: 15000 });
+      assert.equal(await page.$eval('[data-automation-id="q-gender"]', (e) => e.closest("[data-jh]")?.getAttribute("data-jh")), "voluntary", "first listed as theirs to answer");
+      await pick();
+      await page.waitForTimeout(800);
+    }
+    const g = await wdGroups(page);
+    const where = g.filter((x) => x.rows.some((r) => /^Gender/.test(r)));
+    assert.equal(where.length, 1, `Gender in one group only: ${JSON.stringify(g)}`);
+    assert.match(where[0].head, /changed by you/);
+    assert.ok(where[0].rows.some((r) => /^Gender: You changed this: Female$/.test(r)), JSON.stringify(where[0]));
+    assert.equal(await page.$eval('[data-automation-id="q-gender"]', (e) => e.closest("[data-jh]")?.getAttribute("data-jh") ?? null), null, "no mark of ours on it");
+    assert.equal(await page.$eval('[data-automation-id="q-gender"]', (e) => e.textContent), "Female");
+    await page.close();
+  });
+}
+test("Workday legal: a question already on the form with no profile answer shows only the form's value", { skip, timeout: 90000 }, async () => {
+  const page = await open({ profile: { ...wdProfile, sponsor: "" }, lateScripts: true });
+  await wdStep3(page, "none");
+  await page.evaluate(() => { document.querySelector('input[name="q-sp"][value="Yes"]').checked = true; });
+  await inject(page);
+  await page.waitForFunction(() => /Filled \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? ""), null, { timeout: 20000 });
+  const t = await panelText(page);
+  assert.match(t, /1 answers were already on the form, please check[^]*require sponsorship[^]*: On the form: Yes/, t);
+  assert.ok(!/Your profile/.test(t), t);
+  await page.close();
+});
+// The same thing in another form is the same: a phone number with other brackets, an e-mail in other case. Kept as typed, not listed.
+// A different phone number, or a different name that only contains the profile's, is the person's: listed.
+for (const [what, id, typed, listed] of [["phone number", "phone-number", "(555) 123-4567", false], ["e-mail", "email", "ALEX@Example.com", false],
+  ["phone number", "phone-number", "(555) 123-9999", true], ["e-mail", "email", "alexander@example.com", true]]) {
+  test(`Workday text: the person typed ${listed ? "another" : "the same"} ${what} (${typed}) before the pack came: ${listed ? "kept, listed as theirs" : "kept as typed, not listed"}`, { skip, timeout: 90000 }, async () => {
+    const page = await open({ pre: "window.__getDelay=2500;" });
+    const sel = `[data-automation-id="${id}"]`;
+    await page.click(sel); await page.keyboard.type(typed);
+    await page.waitForFunction(() => /Filled \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? "") && document.querySelector('[data-automation-id="addressSection_addressLine1"]')?.value, null, { timeout: 30000 });
+    assert.equal(await val(page, id), typed, "what the person typed is as they left it");
+    const t = await panelText(page);
+    if (listed) assert.ok(t.includes(`You changed this: ${typed}`), t); else assert.ok(!t.includes("You changed this"), t);
+    await page.close();
+  });
+}
+test("Workday legal: a list that still says 'Please select' or 'Choose' is empty and is filled as usual", { skip, timeout: 90000 }, async () => {
+  for (const ph of ["Please select", "Choose"]) {
+    const page = await open({ profile: wdProfile, lateScripts: true });
+    await wdStep3(page, "none");
+    await page.evaluate((ph) => { document.querySelector('[data-automation-id="q-auth"]').textContent = ph; }, ph);
+    await inject(page);
+    await page.waitForFunction(() => document.querySelector('[data-automation-id="q-auth"]')?.textContent === "Yes", null, { timeout: 15000 })
+      .catch(async (e) => { throw new Error(`${ph}: ${e.message}\nlist says: ${await page.$eval('[data-automation-id="q-auth"]', (b) => b.textContent)}\npanel: ${(await panelText(page)).slice(-500)}`); });
+    await page.close();
+  }
+});
 
 test("no request left this computer", { skip }, () => {
   assert.deepEqual(leaks, []);

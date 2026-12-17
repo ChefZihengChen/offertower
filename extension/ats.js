@@ -128,7 +128,7 @@
   // the browser's own reaction to one of our writes (a click on a radio makes it fire input / change) is not the person's.
   const acts = [];
   for (const ev of ["input", "change", "click", "keydown"]) document.addEventListener(ev, (e) => {
-    if (!e.isTrusted || J.ownWrite()) return;
+    if (!e.isTrusted || J.ownWrite() || J.flagged(e)) return;
     if (acts.length >= 500) acts.shift();
     acts.push({ at: Date.now(), el: e.target, owner: undefined });
   }, true);
@@ -331,7 +331,7 @@
     }
   }
   for (const ev of ["input", "change", "click", "keydown"]) document.addEventListener(ev, (e) => {
-    if (!e.isTrusted || J.ownWrite()) return;      // (the browser's own events from one of our writes are not the person's)
+    if (!e.isTrusted || J.ownWrite() || J.flagged(e)) return;      // (the browser's own events from one of our writes, and keys that landed in a search box holding our cursor, are not the person's actions on it)
     lastTrusted = Date.now();
     if (complete) rescanLater();
   }, true);
@@ -425,18 +425,40 @@
   //    not what the pack would put there (a page that filled itself shows no action of theirs and is handled as before); or
   //  - it is a legal question that already holds a chosen value other than ours: the person's answer, even when this script was loaded
   //    after they gave it (so no action of theirs was seen).
-  const wantOf = (q, box) => {
-    const ph = box && [...box.querySelectorAll("input")].find((i) => J.isPhone(i));
-    const one = (s) => (ph ? J.phoneDigits(s) : String(s == null ? "" : s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ""));
-    return String(q.value).split(/\s*;\s*/).map(one).filter(Boolean);
-  };
-  const sameAsWant = (q, box, got) => wantOf(q, box).some((w) => got === w || got.includes(w));
+  // "Does the box already hold what the extension would put there?" is never a comparison of letters ("Not sure" and "Prefer not to say"
+  // contain "no", "Female" contains "male", "Alexander" starts with "Alex"):
+  //  - a choice (radios, checkboxes, a select, Yes / No buttons): the option the fill's own matching would choose, compared with the
+  //    one(s) selected now, as a whole option (so "No, I do not require sponsorship" is the very option for "No", "Not sure" is not);
+  //  - a search box (combobox): what it shows must be that same option (the same matching, on the shown text);
+  //  - a text box: the same text once case, spaces and punctuation are put aside, as a whole; a phone number by its digits.
+  const norm1 = (s) => String(s == null ? "" : s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  function holdsOurs(q, box) {
+    const p = J.plan(box, q);
+    if (p) return p.picks.length > 0 && p.picks.length === p.now.length && p.picks.every((x) => p.now.includes(x));
+    if (box.querySelector('[role="combobox"], input[aria-autocomplete="list"]')) {
+      // the list may be closed, so only what is on show can be compared: the same whole option, or the profile's word followed by a
+      // comma ("No" and "No, I do not require sponsorship"). "Female" is not "Male", "Asian Indian" is not "Asian": when unsure, theirs.
+      const flat = (s) => String(s).toLowerCase().replace(/\s+/g, " ").trim();
+      const have = J.shown(box).split(/;\s*/).map(flat).filter(Boolean);
+      const want = (Array.isArray(q.value) ? q.value : String(q.value == null ? "" : q.value).split(/;\s*/)).map(flat).filter(Boolean);
+      const same = (h, w) => norm1(h) === norm1(w) || h.startsWith(w + ",");
+      return have.length > 0 && have.length === want.length && have.every((h) => want.some((w) => same(h, w))) && want.every((w) => have.some((h) => same(h, w)));
+    }
+    const ph = [...box.querySelectorAll("input")].find((i) => J.isPhone(i));
+    if (ph) return J.sameValue(ph, ph.value, q.value);
+    return J.sameText(J.shown(box), q.value);
+  }
+  // a search box with half a word in it and nothing chosen: the person stopped in the middle (it holds text, shows no choice)
+  const halfTyped = (box) => { const c = box && box.querySelector('[role="combobox"], input[aria-autocomplete="list"]'); return !!c && String(c.value).trim() !== "" && !J.shown(box); };
+  /** "mine" (they changed it), "prefilled" (a legal question that already holds another answer, with no action of theirs seen), or null. */
   function theirs(q, box, init) {
     const got = valueOf(box);
-    if (actedIn(box, startAt) && init !== null && got !== init) return true;
-    if (!got) return false;
-    if (actedIn(box, 0, startAt) && !sameAsWant(q, box, got)) return true;
-    return q.check === "legal" && !sameAsWant(q, box, got);
+    if (actedIn(box, startAt) && init !== null && got !== init) return "mine";
+    const raw = J.shown(box);
+    if (!raw || J.isPlaceholder(raw)) return null;                 // nothing chosen yet ("Please select", "--", empty)
+    if (holdsOurs(q, box)) return null;
+    if (actedIn(box, 0, startAt)) return "mine";
+    return q.check === "legal" ? "prefilled" : null;
   }
   const initial = qs.map((q) => (q && q.value ? valueOf(fieldBox(q)) : null));
   const pumpTimer = setInterval(() => { if (stopped || complete) clearInterval(pumpTimer); else pump(); }, 100);
@@ -465,8 +487,34 @@
     if (!resumeOk) todo.push({ q: rq, f, kind: "resume" });
   }
 
-  for (let qi = 0; qi < nQ; qi++) {
+  // The order of the questions. A search box (a combobox, a place box) has to hold the cursor while it is written: when the person has
+  // typed during the fill and their cursor is still in their box, it is left to the end (deferred); the same when the person's keys
+  // came while it held our cursor (the search was stopped and is tried again, at most three times). A box that needs no cursor is
+  // filled in its place as usual, so with nobody typing the order and the time do not change.
+  const order = Array.from({ length: nQ }, (_, i) => i);
+  const deferred = new Set(), tries = new Map();
+  let lostKeys = false;
+  const needsCursor = (q, f) => !!f && ((f.el && f.el.getAttribute && f.el.getAttribute("role") === "combobox") || q.type === "location"
+    || !!((f.box || (f.el && container(f.el))) && (f.box || container(f.el)).querySelector('[role="combobox"], input[aria-autocomplete="list"]')));
+  /** At the end, a search box waits until the person has left their box or has stopped typing for 5 s. False when stopped. */
+  async function freeCursor(box) {
+    let said = false;
+    for (;;) {
+      const u = J.userField();
+      if (stopped || !u || (box && box.contains(u)) || Date.now() - J.typedAt() >= 5000) break;
+      if (!said) { ui.say(T("typing"), null); said = true; }
+      await J.sleep(60);
+      if (!(await stillOk(false))) return false;
+    }
+    if (stopped) return false;
+    if (said) ui.say(T("filling"), where0);
+    return true;
+  }
+  J.setLive({ stopped: () => stopped, check: () => stillOk(false), calm, notice: (k) => { if (k === "keyLost") lostKeys = true; },
+    mine: () => !!cur && (cur.yielded || (cur.yielded = actedIn(cur.box, cur.start))) });
+  for (let k = 0; k < order.length; k++) {
     if (stopped) return;
+    const qi = order[k];
     const q = qs[qi];
     if (!q) break;
     if (q.kind === "resume" || q.kind === "skip") continue;
@@ -495,7 +543,20 @@
     if (userSet.has(qi)) continue;
     const here = f && (f.box || (f.el && container(f.el)));
     // answered by the person before the fill got here (it holds something else than at the start, and they acted in it): theirs
-    if (here && theirs(q, here, initial[qi])) { userSet.add(qi); continue; }
+    // a search box the person typed half a word into and left: not cleared, nothing chosen for them, listed as theirs to finish
+    if (here && actedIn(here, 0) && halfTyped(here)) { todo.push({ q, f, kind: "need", qi }); continue; }
+    const th = here ? theirs(q, here, initial[qi]) : null;
+    if (th === "mine") { userSet.add(qi); continue; }
+    if (th === "prefilled") { todo.push({ q, f, kind: "prefilled", qi }); continue; }
+    // a text box that already holds the same thing in another form (a phone number with other brackets, an e-mail in other case, a web
+    // address with or without https or the last slash): not rewritten, not listed; it counts as filled
+    if (here && !J.plan(here, q) && !here.querySelector('[role="combobox"], input[aria-autocomplete="list"]') && J.shown(here)
+      && J.shown(here) !== String(q.value) && holdsOurs(q, here)) { filled++; progress++; counted.add(qi); continue; }
+    if (needsCursor(q, f)) {
+      const user = J.userField();
+      if (!deferred.has(qi) && J.typedAt() > startAt && user && !(here && here.contains(user))) { deferred.add(qi); order.push(qi); continue; }
+      if (deferred.has(qi) && !(await freeCursor(here))) return;
+    }
     let ok = false;
     cur = { box: here, start: Date.now(), yielded: false };
     const backFocus = J.keepFocus();          // (the cursor stays where the person has it, selection included)
@@ -504,6 +565,9 @@
     const took = cur.yielded || actedIn(cur.box, cur.start); cur = null;      // (also an action in the last moments, after the last step looked)
     if (took) userSet.add(qi);          // (the person acted in this very box while its steps were running)
     if (userSet.has(qi)) continue;      // (a pause in the middle of this very field: the person took it over)
+    // the search was stopped because the person's keys came while it held the cursor: tried again at the end (three times at most)
+    if (ok === null && (tries.get(qi) || 0) < 3) { tries.set(qi, (tries.get(qi) || 0) + 1); deferred.add(qi); order.push(qi); continue; }
+    if (ok === null) ok = false;
     let w = null;
     if (ok) {
       filled++; progress++;
@@ -520,6 +584,8 @@
   if (ats === "greenhouse") await greenhouseCountry(qs);
   if (stopped) return;
   consentsOnPage(todo);
+  // a key the person pressed while a search box held the extension's cursor that could not be put back in their box: said, red
+  if (lostKeys) todo.push({ q: { label: T("keyLost") }, f: {}, kind: "need" });
 
   // what the profile's answers came to on the page: read back now, shown in the panel only. An answer the page does not
   // show is not filled: it goes with the red ones. These values are never sent anywhere.
@@ -538,7 +604,7 @@
     if (!q || q.kind === "resume" || q.kind === "skip" || q.kind === "user" || q.kind === "consent") continue;
     const f = A.find(q, qs), t = todo.find((x) => x.qi === qi);
     if (t && t.kind === "check") { toMine(t); }
-    else if (!t && f) { const row = { q, f, kind: "mine", qi }; todo.push(row); row.box = f.box || (f.el && container(f.el)); if (counted.has(qi)) { filled--; counted.delete(qi); } }
+    else if (!t && f) { const row = { q, f, kind: "mine", qi }; todo.push(row); row.box = f.box || (f.el && container(f.el)); if (halfTyped(row.box)) row.kind = "need"; if (counted.has(qi)) { filled--; counted.delete(qi); } }
   }
   if (stopped) return;
   complete = true;
@@ -587,6 +653,8 @@
   }, 1000);
 
   // ---------------------------------------------------------------------------------------------------------------
+  // a place box: the suggestion first, the typed text when there is none; null (the search was stopped for the person's keys: later) stays null
+  async function place(inp, q) { const r = await J.pickLocation(inp, q.value); return r === null ? null : r || J.setText(inp, q.value); }
   async function fillOne(q, f) {
     const { el, box } = f;
     if (el) {
@@ -594,13 +662,13 @@
       if (el.getAttribute("role") === "combobox") return q.type === "location" ? J.pickLocation(el, q.value) : J.pickCombo(el, q.value);
       if (el.tagName === "SELECT") return J.setSelect(el, q.value);
       if (el.type === "radio" || el.type === "checkbox" || el.type === "hidden") return box ? J.fillBox(box, q) : false;
-      if (q.type === "location") return (await J.pickLocation(el, q.value)) || J.setText(el, q.value);
+      if (q.type === "location") return place(el, q);
       return J.setText(el, q.value);
     }
     if (!box) return false;
     if (q.type === "location") {
       const inp = box.querySelector('input:not([type="hidden"])');
-      return inp ? (await J.pickLocation(inp, q.value)) || J.setText(inp, q.value) : false;
+      return inp ? place(inp, q) : false;
     }
     return J.fillBox(box, q);
   }
@@ -654,6 +722,7 @@
     if (!b) return;
     t.box = b;
     if (t.kind === "mine") return;
+    if (t.kind === "prefilled") { J.mark(b, "check", T("labelPrefilled")); return; }
     J.mark(b, t.kind, T(t.kind === "check" && t.q.check === "ai" ? (isText(t) ? "labelAiText" : "labelAi") : WORD[t.kind]));
   }
 
@@ -673,6 +742,7 @@
       .ft{flex:none;padding:6px 12px 10px;border-top:1px solid #e2e8f0;background:#fff} .ft:empty{display:none} .ft .f{margin:0} .m{margin:0 0 6px} .gh{margin:10px 0 2px;font-weight:600;font-size:13px}
       ul{list-style:none;margin:2px 0 6px;padding:0} li{display:flex;gap:6px;align-items:baseline;padding:5px 0;border-top:1px solid #f1f5f9;cursor:pointer}
       li:hover .l{text-decoration:underline}
+      li.w{flex-wrap:wrap} li.w .l{white-space:normal;flex:1 1 calc(100% - 26px);overflow:visible} li.w .t{max-width:100%;margin-left:22px;text-align:left}
       .d{width:16px;height:16px;border-radius:50%;flex:none;transform:translateY(2px);box-sizing:border-box;font-size:11px;line-height:16px;text-align:center;color:#fff;font-weight:700}
       .r{background:#e11d48}.y{background:#b45309}.g{border:2px solid #94a3b8;background:#fff} .l{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .ai{font-size:10px;color:#b45309;border:1px solid #b45309;border-radius:4px;padding:0 4px;flex:none}
@@ -720,18 +790,22 @@
       const f = x.box && x.box.querySelector("input, textarea, select, button");
       if (f) setTimeout(() => f.focus({ preventScroll: true }), 400);
     };
-    const row = (x) => `<li data-i="${x.i}"><span class="d ${x.c}">${x.c === "r" ? "!" : x.c === "y" ? "✓" : ""}</span><span class="l" title="${esc(x.label)}">${esc(x.label)}</span>${x.ai ? `<span class="ai">${esc(T(x.aiText ? "tagAiText" : "tagAi"))}</span>` : ""}<span class="t" title="${esc(x.tag)}">${esc(x.kind === "check" ? cut(x.tag) : x.tag)}</span></li>`;
+    const row = (x) => `<li data-i="${x.i}"${x.rank === 0 || x.wide ? ' class="w"' : ""}><span class="d ${x.c}">${x.c === "r" ? "!" : x.kind === "prefilled" ? "?" : x.c === "y" ? "✓" : ""}</span><span class="l" title="${esc(x.label)}">${esc(x.label)}</span>${x.ai ? `<span class="ai">${esc(T(x.aiText ? "tagAiText" : "tagAi"))}</span>` : ""}<span class="t" title="${esc(x.tag)}">${esc(x.kind === "check" ? cut(x.tag) : x.tag)}</span></li>`;
     function draw() {
       const rows = [];
       const add = (list) => list.map((x) => { const r = { ...x, i: rows.length }; rows.push(r); return r; });
       const mineTag = (x) => { const v = J.shownMine(x.box || (x.f && (x.f.box || x.f.el)), T("tickedWord"), T("unTickedWord")) || (x.f && x.f.el && x.f.el.value) || ""; return v ? `${T("tagMine")}: ${cut(v)}` : T("tagMine"); };
-      const items = st.items.map((x) => ({ c: x.kind === "mine" ? "m" : J.colourOf(x.kind), kind: x.kind, label: x.q.label || "", box: x.box, ai: x.kind !== "mine" && x.q.check === "ai", aiText: x.q.check === "ai" && isText(x), rank: x.q.check === "legal" ? 0 : x.q.check === "ai" ? 1 : 2, tag: x.kind === "mine" ? mineTag(x) : x.kind === "check" ? x.value || "" : x.kind === "consent" && J.isSignature(x.q.label || "") ? T("tagSign")
+      // "On the form: X · Your profile: Y" (only the form's value when the profile has no answer for this question)
+      const prefTag = (x) => { const v = J.shown(x.box || (x.f && (x.f.box || x.f.el))) || ""; const p = x.q && x.q.value != null ? String(x.q.value) : "";
+        return !v ? T("tagPrefilled") : p ? T("preRow", cut(v, 60), cut(p, 60)) : T("preForm", cut(v, 60)); };
+      const items = st.items.map((x) => ({ c: x.kind === "mine" ? "m" : J.colourOf(x.kind), kind: x.kind, label: x.q.label || "", wide: x.q.hint === "legal" || x.q.hint === "f1_work" || /sponsor|authori[sz]|\bvisa\b|work in the|legally/i.test(x.q.label || ""), box: x.box, ai: x.kind !== "mine" && x.q.check === "ai", aiText: x.q.check === "ai" && isText(x), rank: x.q.check === "legal" ? 0 : x.q.check === "ai" ? 1 : 2, tag: x.kind === "mine" ? mineTag(x) : x.kind === "prefilled" ? prefTag(x) : x.kind === "check" ? x.value || "" : x.kind === "consent" && J.isSignature(x.q.label || "") ? T("tagSign")
         // (the web page's own words for a question it could not tell is about the person; the pack names it with hint: "someone_else")
-        : x.kind === "need" && x.q.hint === "someone_else" ? T("tagSomeoneElse") : x.kind === "need" && x.q.hint === "legal" ? T("tagLegal") : TAG[x.kind] }));
+        : x.kind === "need" && x.q.hint === "someone_else" ? T("tagSomeoneElse") : x.kind === "need" && x.q.hint === "legal" ? T("tagLegal") : (x.kind === "need" || x.kind === "failed") && x.q.hint === "f1_work" ? T("tagF1Work") : TAG[x.kind] }));
       const order = ["resume", "need", "failed", "voluntaryReq"];
       const red = add(items.filter((x) => x.c === "r").sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind)));
       if (st.captcha) red.push(...add([{ c: "r", kind: "captcha", label: T("captchaLabel"), tag: T("captchaTag"), el: st.captcha.el }]));
-      const yellow = add(items.filter((x) => x.c === "y").sort((a, b) => a.rank - b.rank));
+      const yellow = add(items.filter((x) => x.c === "y" && x.kind !== "prefilled").sort((a, b) => a.rank - b.rank));
+      const pre = add(items.filter((x) => x.kind === "prefilled"));      // (already on the form, not chosen by the extension: a group of their own)
       const grey = add(items.filter((x) => x.c === "g"));
       const mine = add(items.filter((x) => x.c === "m"));
       const b = st.batch;
@@ -740,6 +814,7 @@
         + (red.length ? `<p class="gh">${esc(T("leftN", red.length))}</p><ul>${red.map(row).join("")}</ul>${st.captcha ? `<p class="f">${esc(T("captchaNote"))}</p>` : ""}` : "")
         + (yellow.length ? `<p class="gh">${esc(T("checkN", yellow.length))}</p><ul>${yellow.map(row).join("")}</ul>${yellow.some((x) => !x.ai) ? `<p class="f">${
           profileUrl ? `<a class="p" href="${esc(profileUrl)}" target="_blank" rel="noopener">${esc(T("fixProfile"))}</a>` : esc(T("fixProfile"))}</p>` : ""}` : "")
+        + (pre.length ? `<p class="gh">${esc(T("preN", pre.length))}</p><ul>${pre.map(row).join("")}</ul>` : "")
         + (grey.length ? `<p class="gh">${esc(T("yoursN", grey.length))}</p><ul>${grey.map(row).join("")}</ul>` : "")
         + (mine.length ? `<p class="gh">${esc(T("mineN", mine.length))}</p><ul>${mine.map(row).join("")}</ul>` : "");
       foot.innerHTML = `<p class="f">${esc(T("checkThenSubmit"))}</p>${skipLink(b)}`;

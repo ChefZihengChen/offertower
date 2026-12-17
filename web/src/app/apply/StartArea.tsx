@@ -7,7 +7,7 @@ import type { ApplyAuth } from "@/lib/apply-auth";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
 import { allSent, canBatch, isSent, nextOf, planOf, rowActions, rowText, stuckText, unsureText, type BatchItem, type ReadyJob, type RowAction } from "./batch-core";
-import { askAllowed, askExt, getPacks, tell, tellMark, useBackCheck, useBatch, useBatchLink } from "./batch-store";
+import { askAllowed, askExt, getPacks, tell, tellMark, useBackCheck, useBatch, useBatchLink, useWarmUp } from "./batch-store";
 import { useExtensionVersion } from "./ExtensionNote";
 
 export type JobName = { company: string; title: string; applied: boolean };
@@ -30,6 +30,7 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
   const router = useRouter();
   const version = useExtensionVersion();
   const on = auth === "fill" && canBatch(version);
+  useWarmUp();
   useBatchLink(on);
   const { batch, known } = useBatch();
   const [busy, setBusy] = useState(false);

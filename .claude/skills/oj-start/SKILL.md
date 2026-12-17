@@ -56,6 +56,7 @@ description: Open JobHunt 第一次使用：体检、读用户的旧简历建好
 运行 `node oj.mjs profile get --json`，看 `missing`。缺的合成一条消息一次问完，答案写成 JSON 交 `node oj.mjs profile set .oj/profile.json --json`。
 
 - `needs_sponsor`（现在或将来要不要公司担保 H-1B）、`visa_status`、`target_roles`（从 `allowed.target_roles` 里选）、`target_places`（州的两个字母、`remote` 或 `anywhere`）、`grad_date`（`YYYY-MM`）：**只能用户自己答，不猜。** 同一条消息里顺便问 `seeking`（找实习、全职还是两种都看：`internship`、`full_time`、`both`）；它不在 `missing` 里，用户没答就不填，网页按毕业时间推断。 他问怎么选时讲常见情况，不替他判断：多数 F-1 学生毕业后靠 OPT 工作，这段时间不用担保；OPT 用完想留下来通常要 H-1B，所以"将来要担保"多数人答是。拿不准请他问学校的国际学生办公室（DSO）。
+- `f1_work`（只有 `visa_status` 是 `f1_student` 才有）：用户的 CPT 或 OPT 批下来了吗（`approved`、`not_yet`、`unsure`，没答过是 `null`）。**这题只能用户本人答，你只读，`profile set` 带它会被整条拒绝（`user_only`）。** `visa_status` 是 `f1_student` 而 `f1_work` 是 `null` 时，问一句："你的 CPT 或 OPT 已经批下来了吗？CPT 由学校批，OPT 要等 USCIS 批下来、到 EAD 上的开始日期才算。拿不准就说不确定，并问学校的国际学生办公室。"**这一题单独一条消息，只问这一件事**，不要和其他档案题、要不要看求职邮件（`email_alerts`）放在同一条消息里。然后请用户打开返回里的 `f1_work_url` 自己选；你不替他选，不猜，不给法律建议。只有「已批」时申请表上「现在能合法在美国工作吗」才会自动填 Yes，其余都留给用户本人。
 - `resume_header`：`{ "name": "...", "email": "..." }`，可以加 phone、linkedin、location、website。名字用拉丁字母。可以从旧简历里读，交之前给用户看一眼。
 - `daily_limit`（每天想投几份，1 到 50）：`daily_limit_chosen` 是 false 时，和上面缺的题放在同一条消息里问："每天想投几份？3、5、10 或 20 都行，拿不准就 10。每份定制简历我大约要写两轮，数字越大，用掉的订阅额度越多，一天 20 份可能碰到额度上限。"`daily_limit_chosen` 是 true 就不问，也不交这个字段（用户在网页上选过了，别用默认值盖掉）。
 - 用户问能不能按公司规模或行业挑：照实说岗位数据里还没有这两项，现在没法按它们挑；方向、实习/全职、地点和担保记录可以。

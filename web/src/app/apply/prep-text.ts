@@ -1,6 +1,6 @@
 import type { Hint } from "@/lib/form";
 import type { T } from "@/lib/i18n";
-import { VISA } from "@/lib/labels";
+import { f1WorkAsk, VISA } from "@/lib/labels";
 
 // What a job's own page says about its form answers. Why a tailoring was not finished is in components/stage-text.ts.
 // Imports nothing from the server, so the client components use it too.
@@ -48,6 +48,8 @@ export function hintText(t: T, h: Hint | undefined): string | null {
       return t("这一题问的是美国以外的工作许可，你的档案只写了美国的情况：请自己回答。", "This asks about working outside the United States, and your profile only covers the United States: answer it yourself.");
     case "limits":
       return t("这一题问的是「没有限制、没有期限」的工作许可，按你档案里的签证身份不能确定，请自己回答。", "This asks about working with no restrictions or end date, which the visa status in your profile does not settle: answer it yourself.");
+    case "f1_work":
+      return t(f1WorkAsk(h.data, "zh"), f1WorkAsk(h.data, "en"));   // worded by what the student said: data is "not_yet", "unsure" or ""
     case "legal":
       return t("这是法律身份方面的问题，档案里的信息不足以确定答案：请自己如实回答。", "A legal question your profile does not settle: answer it yourself, truthfully.");
     case "unbacked":

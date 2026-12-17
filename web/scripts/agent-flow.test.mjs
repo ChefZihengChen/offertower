@@ -39,7 +39,7 @@ const draft = (name, v) => { const f = path.join(WORK, name); fs.writeFileSync(f
 // connection: close: spawnSync (oj) stops this process for a while, and a connection kept from before it may be closed by then
 async function get(url, init = {}) {
   for (let i = 0; ; i++) {
-    try { return await fetch(url, { ...init, headers: { connection: "close", ...init.headers } }); } catch (e) { if (i >= 4) throw e; await sleep(1500); }
+    try { return await fetch(url, { ...init, headers: { connection: "close", ...(init.headers ?? {}) } }); } catch (e) { if (i >= 4) throw e; await sleep(1500); }
   }
 }
 

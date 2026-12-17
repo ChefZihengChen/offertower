@@ -112,6 +112,15 @@ The postings are read by rules (regular expressions) on your computer, for free.
 If you said you need sponsorship, "Today" leaves out jobs tagged "Posting says no sponsorship" and "Citizens or
 clearance only", and puts jobs with no record after the others.
 
+## The "authorized to work in the US" question for F-1 students
+If your status in the profile is "F-1 student", the profile asks one more thing: has your CPT or OPT been approved?
+Choose Approved, Not yet or Not sure. Only "Approved" lets the app answer Yes to "Are you legally authorized to work in
+the US?" on application forms. With Not yet, Not sure, or no answer, that question is left blank and marked red for
+you to answer yourself; the app never fills a No for you. CPT is approved by your school; OPT counts only once USCIS
+has approved it and the start date on your EAD has come. If you are not sure, choose Not sure and ask your school's
+international student office. This is not legal advice. Your AI can read this answer but cannot set it. Changing your
+status to anything other than "F-1 student" clears it.
+
 ## Limits on accuracy
 
 - **Rules misread.** Postings are written in many ways: the rules can miss a "no sponsorship" sentence or take

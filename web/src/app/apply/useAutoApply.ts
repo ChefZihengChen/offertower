@@ -3,7 +3,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { ApplyAuth } from "@/lib/apply-auth";
 import { canBatch } from "./batch-core";
-import { askAllowed, handOver } from "./batch-store";
+import { askAllowed, handOver, useBackCheck } from "./batch-store";
 import { useExtensionVersion } from "./ExtensionNote";
 
 // "自动申请" and "打开链接" for one job, on the list and on the job's own page. What the buttons and the sentences look like
@@ -49,12 +49,20 @@ export function useAutoApply(job: ApplyJob, shown: boolean, show: (id: number | 
     void act(job.id, "apply_click");
     window.open(href, "_blank", "noopener,noreferrer");
   };
-  /** Hand over now. A tab may only be opened shortly after the click: an extension that says nothing for 2.5 seconds has
-   *  failed, and no answer at all after 3 (the app itself is slow) counts as "unsure". */
-  const hand = () => Promise.race([handOver(job.id, 2500), new Promise<"unsure">((f) => window.setTimeout(() => f("unsure"), 3000))]);
+  // The user comes back while the page says that filling is not allowed, or that it could not be confirmed: asked again, and
+  // the sentence goes when it is allowed. Nothing is handed over by that.
+  const aboutAuth = stop?.stop === "materials" || stop?.stop === "unsure";
+  useBackCheck(aboutAuth, (x) => {
+    if (x !== "yes" || !aboutAuth) return;   // the answer may come when another sentence is open
+    if (document.querySelector("[data-stop]")?.contains(document.activeElement)) document.querySelector<HTMLElement>(`[data-auto="${job.id}"]`)?.focus();
+    close();
+  });
+  /** Chrome lets a page open a tab for about 5 seconds after a click: everything before that is over in 4.5. */
+  const inTime = () => Date.now() + 4500;
 
   /** "自动申请". */
   async function start() {
+    const by = inTime();
     if (opening) return;
     if (!shown) close();   // another job's explanation
     if (job.closed) return say("closed");
@@ -73,7 +81,7 @@ export function useAutoApply(job: ApplyJob, shown: boolean, show: (id: number | 
     if (!canBatch(version)) return say("old_ext");
     if (job.noHeader) return say("header");
     setOpening(true);
-    const x = await hand();
+    const x = await handOver(job.id, by);
     setOpening(false);
     if (x === "ready") return open(job.form);
     if (x === "not_allowed") { router.refresh(); return say("materials"); }
@@ -86,7 +94,7 @@ export function useAutoApply(job: ApplyJob, shown: boolean, show: (id: number | 
     if (opening || !href) return;
     if (version && job.auth === "fill") {
       setOpening(true);
-      const x = await hand();
+      const x = await handOver(job.id, inTime());
       setOpening(false);
       if (x === "unsure") return say("unsure", () => void openAccount());
     }

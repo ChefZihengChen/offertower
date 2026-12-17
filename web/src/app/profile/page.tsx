@@ -11,6 +11,7 @@ import { quotaOf } from "@/lib/quota";
 import { NoticeLink } from "@/components/FirstUseNotice";
 import { box, btn, link, page } from "@/components/ui";
 import { applyAuth, applyAuthChosen } from "@/lib/apply-auth";
+import { f1Work, f1WorkMissing } from "@/lib/work-auth";
 import { legalFillOf } from "@/app/apply/form-pack";
 import { ApplyAuthForm } from "@/components/ApplyAuthChoice";
 import { VOLUNTARY_KEYS, voluntaryOf } from "@/lib/voluntary";
@@ -36,7 +37,9 @@ export default async function Profile() {
   const missing = missingRequired(p);
   const sep = t("、", ", ");
 
-  const lacks = missing.filter((m) => BASICS.some((b) => b.key === m.key)).map((m) => m[locale]).join(sep);
+  const f1Open = f1WorkMissing(p.visa_status, p.onboarding);
+  const lacks = [...missing.filter((m) => BASICS.some((b) => b.key === m.key)).map((m) => m[locale]),
+    ...(f1Open ? [t("CPT 或 OPT 是否已批", "whether your CPT or OPT is approved")] : [])].join(sep);
   const some = (of: typeof PLACES, keys: string[] | null) => {
     const names = (keys ?? []).map((x) => lab(locale, of, x)).filter(Boolean);
     const two = names.slice(0, 2).join(sep);
@@ -63,6 +66,12 @@ export default async function Profile() {
       </div>
       {missing.length > 0 && (
         <p className={`mb-4 ${box.attention} print:hidden`}>{t(`还差：${missing.map((m) => m.zh).join("、")}。填完才开始推送。`, `Still needed: ${missing.map((m) => m.en).join(", ")}. The feed starts once they are done.`)} <Link href="/onboarding" className="underline">{t("去填写", "Fill them in")}</Link></p>
+      )}
+      {f1Open && (
+        <p data-f1-work-notice className={`mb-4 ${box.attention} print:hidden`}>
+          {t("你选的是「F-1 在读」，还差一题：你的 CPT 或 OPT 已经批下来了吗？没答之前，申请表上「现在能合法在美国工作吗」会留给你自己填。", "You are set as an F-1 student and one question is open: has your CPT or OPT been approved? Until you answer, the form question \"legally authorized to work\" is left for you to fill in.")}{" "}
+          <a href="#f1-work" className="underline">{t("去回答", "Answer it")}</a>
+        </p>
       )}
       <ProfileSections>
         <ProfileSection {...at("conditions")} title={t("求职条件", "What you look for")} summary={conditions} missing={lacks && t(`还差：${lacks}`, `Still needed: ${lacks}`)}>
@@ -96,7 +105,7 @@ export default async function Profile() {
         <ProfileSection {...at("form-answers")} title={t("申请表固定答案", "Standard form answers")} summary={t(`${answers} 题已设好`, `${answers} set`)}>
           <p className={about}>{t("很多申请表都会问这几题。在这里定一次，以后每张表都按它准备答案，并且每次都标黄，让你提交前核对。选项对不上时不会硬选，会留空给你。",
             "Many application forms ask these. Set them once: every form's answers are prepared from them and marked in yellow for you to check before you submit. When no option matches, the question is left blank for you.")}</p>
-          <StandardAnswers locale={locale} legal={legal} visa={p.visa_status ?? null} needsSponsor={p.needs_sponsor ?? null} voluntary={voluntaryOf(p.onboarding)} />
+          <StandardAnswers locale={locale} legal={legal} visa={p.visa_status ?? null} f1Work={f1Work(p.onboarding)} needsSponsor={p.needs_sponsor ?? null} voluntary={voluntaryOf(p.onboarding)} />
         </ProfileSection>
         <ProfileSection {...at("ai")} title={t("定制材料用的 AI", "AI for tailoring")} summary={ai.tool?.name ?? ""} missing={ai.tool ? "" : t("没找到", "Not found")}>
           <AiTool locale={locale} tool={ai.tool} found={ai.found} />

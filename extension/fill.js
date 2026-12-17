@@ -18,7 +18,7 @@
   async function waitFor(fn, ms = 4000, step = 120) {
     const end = Date.now() + ms;
     for (;;) {
-      if (halted() || yielded()) return null;
+      if (halted() || yielded() || intrusion) return null;
       if (live && live.check && (await live.check()) === false) return null;
       const v = fn();
       if (v || Date.now() > end) return v;
@@ -57,11 +57,20 @@
   // must not take the cursor away or write the next box until they stop for about a second.
   let typedAt = 0, composing = false;
   const isFieldEl = (el) => !!el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || !!el.isContentEditable);
+  // A search box the fill is writing holds the cursor (`ours`). Real keys that arrive there while the person did not click into it are
+  // theirs for another box (they were typing; the cursor was taken): they are flagged (the page's own record of the person's actions
+  // ignores flagged events), and the search stops (`intrusion`), see takeBack.
+  let ours = null, intrusion = false;
+  const flagged = new WeakSet();
   if (typeof document !== "undefined" && document.addEventListener) {     // (the unit tests run this file with no page)
+    for (const ev of ["pointerdown", "mousedown", "click"]) document.addEventListener(ev, (e) => {
+      if (e.isTrusted && ours && (e.target === ours.el || (ours.el.contains && ours.el.contains(e.target)))) ours.clicked = true;
+    }, true);
     for (const ev of ["keydown", "input", "paste", "compositionstart", "compositionupdate", "compositionend"]) document.addEventListener(ev, (e) => {
       if (!e.isTrusted || writing > 0) return;
       if (ev === "compositionstart") composing = true; else if (ev === "compositionend") composing = false;
       typedAt = Date.now();
+      if (ours && !ours.clicked && document.activeElement === ours.el) { flagged.add(e); intrusion = true; }
     }, true);
   }
   const typingNow = () => typeof document !== "undefined" && isFieldEl(document.activeElement) && ((composing && Date.now() - typedAt < 8000) || Date.now() - typedAt < 1000);
@@ -92,6 +101,27 @@
     if (!isPhone(el)) return false;
     const a = phoneDigits(got), b = phoneDigits(want);
     return a.length >= 7 && (a === b || (b.length > a.length && b.endsWith(a) && a.length >= 10) || (a.length > b.length && a.endsWith(b) && b.length >= 10));
+  }
+
+  /** Is this text, as a whole, the same thing as that one? Case, spaces, punctuation put aside; a web address without its scheme, "www."
+   *  and trailing slashes; a phone number by its digits (a country code 1 aside). Never a part of a word: "Alexander" is not "Alex". */
+  function sameText(a, b) {
+    const s1 = String(a == null ? "" : a).trim().toLowerCase().replace(/\s+/g, " "), s2 = String(b == null ? "" : b).trim().toLowerCase().replace(/\s+/g, " ");
+    if (!s1 || !s2) return false;
+    // an e-mail address: case only (a dot or a hyphen is part of the name)
+    if (/@/.test(s1) || /@/.test(s2)) return s1 === s2;
+    // a phone number: its digits; the country code may differ only as +1 (or none written, for a 10-digit number)
+    const ph = (s) => /^\+?[\d\s().-]{7,}$/.test(s);
+    if (ph(s1) && ph(s2)) {
+      const nat = (s) => { const d = s.replace(/\D/g, ""); return d.length === 11 && d[0] === "1" ? d.slice(1) : d; };
+      return nat(s1).length >= 7 && nat(s1) === nat(s2);
+    }
+    // a web address: the scheme, "www." and the last slash only (a hyphen or a dot is part of it)
+    const url = (s) => s.replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/[/?#]+$/, "");
+    if (/^(?:https?:\/\/)?(?:www\.)?[a-z0-9][\w-]*(?:\.[a-z0-9][\w-]*)*\.[a-z]{2,}(?:[/?#]|$)/.test(s1) && /^(?:https?:\/\/)?(?:www\.)?[a-z0-9][\w-]*(?:\.[a-z0-9][\w-]*)*\.[a-z]{2,}(?:[/?#]|$)/.test(s2)) return url(s1) === url(s2);
+    // any other text: the same words, whatever the case, spaces and punctuation between them
+    const flat = (s) => s.replace(/[^\p{L}\p{N}]+/gu, "");
+    return !!flat(s1) && flat(s1) === flat(s2);
   }
 
   async function setText(el, v) {
@@ -166,12 +196,33 @@
     // this box has to hold the cursor while it is written: wait first when the person is typing, and put the cursor back after
     if (live && live.calm && !(await live.calm())) return false;
     const back = keepFocus();
-    try { return await pickComboAt(input, want, { typed, contains, ms }); } finally { back(); }
+    try { return await pickComboAt(input, want, { typed, contains, ms }, back); } finally { ours = null; intrusion = false; back(); }
   }
-  async function pickComboAt(input, want, { typed, contains, ms }) {
+  /** Real keys came while this search box held the extension's cursor: the search stops, what the extension typed (and the keys that
+   *  landed after it) is taken out of the box, the cursor goes back to where the person had it, and the keys are put back there when
+   *  that can be done (a text box or text area); when not, the page is told (live.notice). Returns null: "not done, try again later". */
+  function takeBack(input, text, back) {
+    const v = String(input.value || "");
+    const extra = v.startsWith(text) ? v.slice(text.length) : "";
+    try {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "");
+      own(() => { input.dispatchEvent(new Event("input", { bubbles: true })); input.blur(); });      // (leaving a box the keys changed makes the browser fire a real "change": ours, not the person's)
+    } catch (x) { /* the page took the box away */ }
+    ours = null; intrusion = false;
+    back();
+    let put = v === text || v === "";
+    const el = document.activeElement;
+    if (extra && el && /^(INPUT|TEXTAREA)$/.test(el.tagName) && typeof el.setRangeText === "function") {
+      try { own(() => { el.setRangeText(extra, el.selectionStart, el.selectionEnd, "end"); el.dispatchEvent(new Event("input", { bubbles: true })); }); put = true; } catch (x) { put = false; }
+    } else if (extra) put = false;
+    if (!put && live && live.notice) live.notice("keyLost");
+    return null;
+  }
+  async function pickComboAt(input, want, { typed, contains, ms }, back) {
     input.focus();
     press(input);
     const text = typed != null ? typed : want;
+    ours = { el: input, text, clicked: false }; intrusion = false;
     setNative(input, text);
     fire(input, "input");
     let hit = null;
@@ -180,9 +231,11 @@
       hit = contains ? o.find((x) => norm(x.innerText).includes(norm(contains))) : best(o, want, (x) => x.innerText);
       return hit;
     }, ms);
+    if (intrusion && !yielded()) return takeBack(input, text, back);
     if (!hit || halted() || yielded()) { if (halted()) wipe(input, text); else if (!yielded()) await clearCombo(input); return false; }
     press(hit);
     await sleep(200);
+    if (intrusion) { takeBack(input, "", back); return true; }      // (the choice was made; only the keys that landed after it are put back)
     input.blur();
     return true;
   }
@@ -202,6 +255,38 @@
     fire(input, "input", "change");
     return !!(input.files && input.files.length);
   }
+
+  /** What fillBox would choose in this box, worked out without touching it: { picks: the elements it would select, now: the ones that
+   *  are selected now }, or null for a text box or a search box. Used to tell "the form holds what the extension would put there"
+   *  (even when the option's wording is longer: "No, I do not require sponsorship") from "the form holds something else". The same
+   *  matching as the fill itself (best), never a comparison of letters. */
+  function plan(box, q) {
+    const v = String(q.value == null ? "" : q.value);
+    const radios = [...box.querySelectorAll('input[type="radio"]')];
+    if (radios.length) {
+      const h = best(radios, v, (i) => labelOf(i) || i.value) || best(radios, v, (i) => i.value);
+      return { picks: h ? [h] : [], now: radios.filter((r) => r.checked) };
+    }
+    const checks = [...box.querySelectorAll('input[type="checkbox"]')];
+    if (checks.length > 1 || (checks.length && q.type === "multi")) {
+      const picks = [...new Set(v.split(/\s*;\s*/).map((w) => best(checks, w, (i) => labelOf(i) || i.value)).filter(Boolean))];
+      return { picks, now: checks.filter((c) => c.checked) };
+    }
+    const sel = box.querySelector("select");
+    if (sel) {
+      const o = best([...sel.options].filter((x) => x.value !== ""), v, (x) => x.text);
+      return { picks: o ? [o] : [], now: sel.value !== "" && sel.selectedOptions[0] ? [sel.selectedOptions[0]] : [] };
+    }
+    if (box.querySelector('[role="combobox"], input[aria-autocomplete="list"]')) return null;
+    const btns = [...box.querySelectorAll("button")].filter((b) => b.hasAttribute("aria-pressed") || /^(yes|no)$/i.test(b.innerText.trim()));
+    if (btns.length) {
+      const b = best(btns, v, (x) => x.innerText);
+      return { picks: b ? [b] : [], now: btns.filter((x) => x.getAttribute("aria-pressed") === "true") };
+    }
+    return null;
+  }
+  /** A list's or select's first line that only asks for a choice ("Select", "Please select", "Choose one", "--", "...", empty): nothing is chosen. */
+  const isPlaceholder = (s) => /^\s*((please\s+)?(select|choose|pick)\b.*|[-–—_.…\s]*)$/i.test(String(s == null ? "" : s));
 
   /** Fill whatever control the field's box holds. */
   async function fillBox(box, q) {
@@ -413,7 +498,7 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
     box.removeAttribute("data-jh");
     box.removeAttribute("data-jh-label");
   }
-  const colourOf = (kind) => (RED.includes(kind) ? "r" : kind === "check" ? "y" : "g");
+  const colourOf = (kind) => (RED.includes(kind) ? "r" : kind === "check" || kind === "prefilled" ? "y" : "g");
 
   /** Is a CAPTCHA that a person can see on this page: "recaptcha", "hcaptcha", "turnstile" or null. Only looks. The
    *  small badge of an invisible reCAPTCHA, an invisible hCaptcha or Turnstile and a challenge that has not been
@@ -667,7 +752,13 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
     if (seen.what === "need") return { ask: "sponsor", answer: nowOnly ? (p.sponsor === "No" ? "No" : null) : yn(p.sponsor) };
     // "does not need sponsorship" is the opposite of the profile's "needs sponsorship"; "authorized and no sponsorship" also needs the authorization
     if (seen.both && p.authorized !== "Yes") return { ask: "sponsor", answer: null };
-    return { ask: "sponsor", answer: p.sponsor === "No" ? "Yes" : p.sponsor === "Yes" && !nowOnly ? "No" : null };
+    // ("work without sponsorship", "do not need sponsorship": Yes needs the right to work as well. The profile's `free` (a citizen or a
+    // green card: no end date) with sponsorship not needed or not answered, or authorized Yes with sponsor No. A profile that says "needs
+    // sponsorship" with `free` contradicts itself: no answer, never No. A pack with no `free` is read as false.)
+    const free = p.free === true;
+    if (free && p.sponsor !== "Yes") return { ask: "sponsor", answer: "Yes" };
+    if (p.sponsor === "No") return { ask: "sponsor", answer: p.authorized === "Yes" ? "Yes" : null };
+    return { ask: "sponsor", answer: p.sponsor === "Yes" && !nowOnly && !free ? "No" : null };
   }
   // An agreement, an acknowledgement or a signature is never ticked or typed for the user, whatever the pack says.
   // A question that is plainly about agreeing, permitting, signing or dating is the user's; the words are matched in whole
@@ -703,7 +794,8 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
     return (AGREEMENT.test(s) && SIGNING.test(s)) || /\b(?:to sign|sign here|signature|e-?signature)\b/i.test(s);
   };
 
-  Object.assign(J, { shown, shownMine, mark, unmark, colourOf, captchaFind, captchaVisible, legalWant, plainOptions, isAgreement, isSignature, sameCompany, setLive: (o) => { live = o; }, ownWrite: () => writing > 0, typing: typingNow, keepFocus, match, bestKind, norm, sameValue, phoneDigits, isPhone, sleep, waitFor, visible, best, setNative, setText, setSelect, choose, chooseMany, pickCombo, pickLocation, attachFile, fillBox, press });
+  Object.assign(J, { shown, shownMine, mark, unmark, colourOf, captchaFind, captchaVisible, legalWant, plainOptions, isAgreement, isSignature, sameCompany, setLive: (o) => { live = o; }, ownWrite: () => writing > 0, typing: typingNow, keepFocus, plan, isPlaceholder, flagged: (e) => flagged.has(e), typedAt: () => typedAt,
+    userField: () => (typeof document !== "undefined" && isFieldEl(document.activeElement) ? document.activeElement : null), match, bestKind, norm, sameValue, sameText, phoneDigits, isPhone, sleep, waitFor, visible, best, setNative, setText, setSelect, choose, chooseMany, pickCombo, pickLocation, attachFile, fillBox, press });
 })();
 // for the unit tests in node; a page has no `module`
 if (typeof module !== "undefined" && module.exports) module.exports = globalThis.__jh;

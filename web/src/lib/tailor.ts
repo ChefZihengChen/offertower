@@ -4,7 +4,8 @@ import { json, one, q } from "./db";
 import { logEvent } from "./events";
 import { getFacts, getProfile } from "./feed";
 import { applyModel, classify, knownOf, readForm, type Form } from "./form";
-import { DEGREE, VISA } from "./labels";
+import { DEGREE, f1WorkAsk, VISA } from "./labels";
+import { f1Work, mayWork } from "./work-auth";
 import { fitOnePage, fitsOnePage } from "./pdf";
 import { check, startingResume, tidy } from "./resume";
 import { skillsIn } from "./vocab";
@@ -32,7 +33,7 @@ const PERIOD = { hour: { zh: "时薪", en: "per hour" }, week: { zh: "周薪", e
 
 function fixedAnswers(p: Profile, job: { salary_min?: string | null; salary_max?: string | null; salary_period?: string | null }): Answer[] {
   const h = p.resume_header ?? {};
-  const authorized = ["f1_student", "f1_opt", "f1_stem_opt", "h1b", "h4_ead", "green_card", "citizen"].includes(p.visa_status ?? "");
+  const authorized = mayWork(p.visa_status, p.onboarding);   // an F-1 student only once the user says the CPT or OPT is approved (DEC-016)
   const out: Answer[] = [
     { key: "name", label: { zh: "姓名", en: "Full name" }, value: h.name ?? p.display_name ?? "" },
     { key: "email", label: { zh: "邮箱", en: "Email" }, value: h.email ?? "" },
@@ -45,9 +46,13 @@ function fixedAnswers(p: Profile, job: { salary_min?: string | null; salary_max?
     { key: "grad", label: { zh: "毕业时间", en: "Graduation date" }, value: month(p.grad_date) },
     { key: "authorized", label: { zh: "现在能合法在美国工作吗", en: "Are you legally authorized to work in the US?" },
       value: authorized ? "Yes" : "",
-      note: p.visa_status?.startsWith("f1")
-        ? { zh: `你是 ${VISA[p.visa_status]?.zh}：F-1 学生在 CPT 或 OPT 期间可以合法工作，这一题通常答 Yes；有疑问以学校 DSO 的意见为准。`, en: "On F-1, CPT or OPT lets you work, so this is usually Yes. Ask your school's DSO if unsure." }
-        : undefined },
+      note: p.visa_status === "f1_student"
+        ? (authorized
+          ? { zh: "你说你的 CPT 或 OPT 已经批下来了，所以填 Yes；拿不准请问学校的国际学生办公室。", en: "You said your CPT or OPT is approved, so this is Yes. If unsure, ask your school's international student office." }
+          : { zh: f1WorkAsk(f1Work(p.onboarding), "zh"), en: f1WorkAsk(f1Work(p.onboarding), "en") })
+        : p.visa_status?.startsWith("f1")
+          ? { zh: `你是 ${VISA[p.visa_status]?.zh}：这一题按你的身份填；拿不准请问学校的国际学生办公室。`, en: "This follows your status. If unsure, ask your school's international student office." }
+          : undefined },
     { key: "sponsor", label: { zh: "现在或将来需要签证担保吗", en: "Will you now or in the future require visa sponsorship?" },
       value: p.needs_sponsor === true ? "Yes" : p.needs_sponsor === false ? "No" : "",
       note: { zh: "按你建档时的回答。如实回答，不要为了过筛选改答案。", en: "From your answer in onboarding. Answer truthfully." } },

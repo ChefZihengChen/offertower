@@ -10,9 +10,16 @@ import { ApplyAuthAsk } from "@/components/ApplyAuthChoice";
 import { defaultSeeking, DEGREE, errorText, FUNCTION, PLACES, SEEKING, send, VISA, zoneName, type Seeking } from "@/lib/labels";
 import { headerProblem, headerReady, missingBasics, missingRequired, REQUIRED, timeZones, US_ZONES } from "@/lib/required";
 import type { Profile, ResumeHeader } from "@/lib/types";
+import { f1Work } from "@/lib/work-auth";
 import { InterviewProgress } from "./InterviewPanel";
 
 type Step = 1 | 2 | 3;
+// the three answers to "has your CPT or OPT been approved?" (lib/work-auth.ts); only "approved" lets the forms say Yes to "authorized to work"
+const F1_WORK_OPTIONS = [
+  { v: "approved", zh: "已批", en: "Approved" },
+  { v: "not_yet", zh: "还没批", en: "Not yet" },
+  { v: "unsure", zh: "不确定", en: "Not sure" },
+] as const;
 /** The profile with the answer to "internship, full-time or both" (profiles.seeking, db/parts/70_match.sql). */
 export type Asked = Profile & { seeking?: Seeking | null };
 
@@ -161,6 +168,8 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
     needs_sponsor: p.needs_sponsor, show_no_sponsor: p.show_no_sponsor === true, visa_status: p.visa_status ?? "", grad_date: p.grad_date?.slice(0, 7) ?? "",
     target_roles: p.target_roles ?? [], target_places: p.target_places ?? [], school: p.school ?? "", degree: p.degree ?? "", major: p.major ?? "",
   });
+  // DEC-016: only for "F-1 student": is the CPT or OPT approved? ("" = not answered; any other status voids the answer)
+  const [f1, setF1] = useState<string>(f1Work(p.onboarding) ?? "");
   // Internship, full-time or both. Until the user picks, the answer follows the graduation date typed above it
   // (lib/labels.ts defaultSeeking); what is shown when the form is saved is what is stored.
   const [chosen, setChosen] = useState<Seeking | null>(p.seeking ?? null);
@@ -180,7 +189,8 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
     setBusy(true);
     setErr("");
     // The language the user is reading now goes with the answers, so emails and AI text come in it.
-    const r = await send<{ timezone?: string }>("/api/profile", { ...f, seeking, locale, ...(picked !== null || proposeZone ? { timezone: tz } : {}),
+    const f1Sent = f.visa_status === "f1_student" && f1 ? f1 : null;
+    const r = await send<{ timezone?: string }>("/api/profile", { ...f, f1_work: f1Sent, seeking, locale, ...(picked !== null || proposeZone ? { timezone: tz } : {}),
       ...(compact ? {} : { daily_limit: Number(limit) }) });
     setBusy(false);
     if (!r.ok) return setErr(errorText(locale, r.code));
@@ -188,7 +198,8 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
     setChosen(seeking);
     onSaved({ ...p, ...f, seeking, school: f.school || null, degree: f.degree || null, major: f.major || null,
       grad_date: f.grad_date ? `${f.grad_date}-01` : null, visa_status: f.visa_status || null, locale, timezone: r.data.timezone ?? tz,
-      ...(compact ? {} : { daily_limit: Number(limit), onboarding: { ...p.onboarding, daily_limit_chosen: true } }) });
+      onboarding: { ...p.onboarding, ...(compact ? {} : { daily_limit_chosen: true }), f1_work: f1Sent ?? undefined },
+      ...(compact ? {} : { daily_limit: Number(limit) }) });
   }
   const label = "mb-1.5 block text-sm font-medium";
   return (
@@ -225,6 +236,21 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
             {Object.entries(VISA).map(([k, v]) => <option key={k} value={k}>{v[locale]}</option>)}
           </select>
         </label>
+        {f.visa_status === "f1_student" && (
+          <div id="f1-work" data-f1-work className="scroll-mt-28 sm:col-span-2 md:scroll-mt-20">
+            <span className={label} id="q-f1-work">{t("你的 CPT 或 OPT 已经批下来了吗？", "Has your CPT or OPT been approved?")}</span>
+            <div className="flex flex-wrap gap-2" role="group" aria-labelledby="q-f1-work">
+              {F1_WORK_OPTIONS.map((o) => (
+                <button type="button" key={o.v} aria-pressed={f1 === o.v} onClick={() => setF1(o.v)}
+                  className={`rounded-md border px-4 py-1.5 text-sm ${f1 === o.v ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300"}`}>
+                  {o[locale]}
+                </button>
+              ))}
+            </div>
+            <p className="mt-1 text-xs text-slate-500">{t("CPT 由学校批，OPT 要等 USCIS 批下来、到 EAD 上的开始日期才算。拿不准就选不确定，并问学校的国际学生办公室。", "CPT is approved by your school; OPT counts only once USCIS has approved it and the start date on your EAD has come. If you are not sure, choose Not sure and ask your school's international student office.")}</p>
+            {!f1 && <p data-f1-missing className="mt-1 text-xs text-amber-700">{t("没答之前，申请表上「现在能合法在美国工作吗」会留给你自己填。", "Until you answer, the form question \"legally authorized to work\" is left for you to fill in.")}</p>}
+          </div>
+        )}
         <label><span className={label}>{t("3. 毕业时间（预计的或已经毕业的年月）", "3. Graduation (expected or past, year and month)")}</span>
           <input type="month" value={f.grad_date} onChange={(e) => setF({ ...f, grad_date: e.target.value })} placeholder="2027-05" pattern="\d{4}-\d{2}"
             className="w-full rounded-md border border-slate-300 bg-white px-3 py-2" />

@@ -18,7 +18,16 @@
     "message": "正在帮你填表…几秒就好。"
   },
   "typing": {
-    "message": "你在打字，我先等一下…"
+    "message": "你在打字，我先等一下…你停手几秒后我会接着填，也可以先点别处"
+  },
+  "preN": {
+    "message": "表上原有 $1 项，请核对"
+  },
+  "preRow": {
+    "message": "表上：$1 · 你的档案：$2"
+  },
+  "preForm": {
+    "message": "表上：$1"
   },
   "tagNeed": {
     "message": "需要你自己答"
@@ -163,6 +172,18 @@
   },
   "tagMine": {
     "message": "你改过"
+  },
+  "tagF1Work": {
+    "message": "你是 F-1 在读，还没确认 CPT 或 OPT 已批，请自己答这一题；也可以去档案页回答"
+  },
+  "keyLost": {
+    "message": "插件在填搜索框时你按的键没能补回去，请检查刚才打的字"
+  },
+  "tagPrefilled": {
+    "message": "表上已有答案，请核对"
+  },
+  "labelPrefilled": {
+    "message": "已有答案，请核对"
   },
   "mineN": {
     "message": "你改过 $1 项"

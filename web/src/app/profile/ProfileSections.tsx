@@ -19,11 +19,19 @@ function remember(id: string, open: boolean) {
   document.cookie = openCookie(open ? [...rest, id] : rest);
 }
 
-/** Open the section an address like /profile#facts means, bring it into view and put the keyboard on its title. */
+/** Open the section an address like /profile#facts means, bring it into view and put the keyboard on its title. An address may
+ *  also mean one question inside a section (/profile#f1-work): then it is the question that is shown, with the keyboard on its
+ *  first answer. An empty mark inside a section (an old name) stands for the section itself. */
 function show(id: string) {
-  const d = id ? document.getElementById(id)?.closest<HTMLDetailsElement>(SECTION) : null;
-  if (!d) return;
+  const at = id ? document.getElementById(id) : null;
+  const d = at?.closest<HTMLDetailsElement>(SECTION);
+  if (!at || !d) return;
   d.open = true;
+  if (at !== d && at.childElementCount) {
+    at.scrollIntoView({ block: "start" });
+    at.querySelector<HTMLElement>("button, input, select, textarea, a[href]")?.focus({ preventScroll: true });
+    return;
+  }
   d.scrollIntoView({ block: "start" });
   d.querySelector("summary")?.focus({ preventScroll: true });
 }
@@ -73,13 +81,19 @@ export function ProfileSection({ id, title, summary, missing = "", open, prints 
     const d = el.current;
     if (!d || settled.current) return;
     settled.current = true;
-    // opened or closed by hand before the page's script was ready: that stands, and is remembered
-    if (d.open !== first) return remember(id, d.open);
+    if (d.open !== first) {
+      // the browser itself opens a section when the address means a question inside it (/profile#f1-work): not the user's click
+      const at = document.getElementById(location.hash.slice(1));
+      if (d.open && at && at !== d && d.contains(at)) return;
+      // opened or closed by hand before the page's script was ready: that stands, and is remembered
+      return remember(id, d.open);
+    }
     // the browser's Back shows the page as it was first drawn: the sections follow what was clicked since
     d.open = !!missing || openIn(document.cookie).includes(id);
   }, [id, first, missing]);
+  // suppressHydrationWarning: `open` may have changed before the script was ready (above); it covers this element only
   return (
-    <details ref={el} id={id} data-section open={first} className={`group/section scroll-mt-4 md:scroll-mt-20 ${prints ? "" : "print:hidden"}`}>
+    <details ref={el} id={id} data-section open={first} suppressHydrationWarning className={`group/section scroll-mt-4 md:scroll-mt-20 ${prints ? "" : "print:hidden"}`}>
       <summary onClick={() => remember(id, !el.current?.open)}
         className={`flex min-h-12 cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-0.5 rounded-sm px-1 py-2.5 hover:bg-slate-50 sm:flex-nowrap [&::-webkit-details-marker]:hidden print:hidden ${focusRing}`}>
         <svg aria-hidden viewBox="0 0 12 12" className="h-3 w-3 shrink-0 text-slate-500 transition-transform group-open/section:rotate-90 motion-reduce:transition-none">

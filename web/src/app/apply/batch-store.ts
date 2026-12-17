@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useRef, useSyncExternalStore } from "react";
 import { readState, NO_BATCH, type Batch, type BatchReply } from "./batch-core";
 
 // The page's side of a batch: one copy of the state the extension last told us, shared by everything on the page that
@@ -66,6 +66,22 @@ export async function askAllowed(ms = 3000): Promise<Allowed> {
   }
 }
 
+/** Once when a page with "自动申请" or "打开链接" opens: wake up the address both ask on a click. The app prepares it the first
+ *  time it is asked after a start, which can take longer than a click may wait. It asks for the pack of no job (as askAllowed
+ *  does), gives nothing to the extension and does nothing with the answer. */
+export function useWarmUp() {
+  const done = useRef(false);
+  useEffect(() => {
+    if (done.current) return;
+    done.current = true;
+    fetch("/api/cards/0/handoff?warm=1").catch(() => {});
+  }, []);
+}
+
+// Several parts of a page may ask at the same moment, when the user comes back to it: one question answers them all.
+let backAsk: Promise<Allowed> | null = null;
+const askOnce = () => (backAsk ??= askAllowed().finally(() => { backAsk = null; }));
+
 /** While `on`: each time the user comes back to this page, ask what is allowed now and draw the page again (the extension
  *  may also have recorded an application meanwhile). Without an answer the page stays as it is. */
 export function useBackCheck(on: boolean, answered: (x: "yes" | "no") => void) {
@@ -77,7 +93,7 @@ export function useBackCheck(on: boolean, answered: (x: "yes" | "no") => void) {
     const back = async () => {
       if (document.hidden || asking) return;
       asking = true;
-      const x = await askAllowed();
+      const x = await askOnce();
       asking = false;
       if (x === "unsure") return;
       said(x);
@@ -94,11 +110,14 @@ export type HandedOver = "ready" | "failed" | "not_allowed" | "unsure";
 /** Hand one job's pack to the extension and wait for its word. The server and the extension each refuse when the user
  *  no longer allows filling ("not_allowed"). The permission may have been taken back where this extension could not hear
  *  it (another browser), so a refusal by the server is passed on: the extension then drops the packs it still holds.
- *  issued_at: as in getPacks, taken before the request leaves. */
-export async function handOver(id: number, ms = 8000): Promise<HandedOver> {
+ *  issued_at: as in getPacks, taken before the request leaves.
+ *  by: the moment (Date.now()) all of it has to be over. The app gets up to 3 seconds of that; then the request is stopped
+ *  ("unsure") and an answer that comes later is never read, so it gives nothing to the extension. The extension gets what is
+ *  left, half a second at least and 2.5 at most. */
+export async function handOver(id: number, by: number): Promise<HandedOver> {
   const issued_at = Date.now();
   try {
-    const r = await fetch(`/api/cards/${id}/handoff`);
+    const r = await fetch(`/api/cards/${id}/handoff`, { signal: AbortSignal.timeout(Math.max(0, Math.min(3000, by - issued_at - 500))) });
     const payload = await r.json().catch(() => null);
     if (payload?.error === "fill_not_allowed") { tell("revoke"); return "not_allowed"; }
     // the server looks at the permission first: "no form" and "no name in the header" are said only when it is given
@@ -110,7 +129,7 @@ export async function handOver(id: number, ms = 8000): Promise<HandedOver> {
         if (e.source !== window || e.origin !== location.origin || e.data?.source !== "jh-ext" || e.data.type !== "handoff-ok") return;
         stop(e.data.ok ? "ready" : e.data.reason === "revoked" ? "not_allowed" : "failed");
       };
-      const timer = window.setTimeout(() => stop("failed"), ms);
+      const timer = window.setTimeout(() => stop("failed"), Math.max(0, Math.min(2500, by - Date.now())));
       window.addEventListener("message", hear);
       window.postMessage({ source: "jh-page", type: "handoff", payload: { ...payload, issued_at } }, location.origin);
     });

@@ -11,7 +11,7 @@ import { errorText } from "@/lib/labels";
 import type { Quota } from "@/lib/types";
 import { ApplyButtons, ApplyStop } from "../AutoApply";
 import { byHand, canBatch, unsureText } from "../batch-core";
-import { askAllowed, askExt, tell, tellMark, useBackCheck, useBatch, useBatchLink } from "../batch-store";
+import { askAllowed, askExt, tell, tellMark, useBackCheck, useBatch, useBatchLink, useWarmUp } from "../batch-store";
 import { ByTag } from "../ByTag";
 import { useExtensionVersion } from "../ExtensionNote";
 import { RetailorLine } from "../RetailorLine";
@@ -35,6 +35,7 @@ export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = f
   // the form may already be open in the batch the list opened (StartArea.tsx): then that tab is the way on
   const version = useExtensionVersion();
   const on = job.auth === "fill" && canBatch(version);
+  useWarmUp();
   useBatchLink(on);
   const { batch } = useBatch();
   const row = on && batch.active && !applied ? batch.items.find((i) => i.card_id === id && i.state !== "submitted") : undefined;

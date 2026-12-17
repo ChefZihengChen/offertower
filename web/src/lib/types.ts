@@ -22,6 +22,7 @@ export type Profile = {
   onboarding: { path?: "resume" | "chat"; stage?: string; done?: boolean; base_auto?: boolean; lang?: "zh" | "en"; interview?: InterviewState; base_refresh?: string;
     apply_auth?: string;                 // how far the user lets us go: "fill" or "materials" (read it only through lib/apply-auth.ts applyAuth)
     apply_style?: string;                // the older choice (fast, careful, hands_off): no longer written, still read by applyAuth when apply_auth is not set
+    f1_work?: string;                    // F-1 students only (DEC-016): "approved", "not_yet" or "unsure" for "is your CPT or OPT approved?" (read it through lib/work-auth.ts)
     email_alerts?: EmailAlerts;          // email tracking later; empty = not asked
     notice_read_at?: string;             // ISO time the user acknowledged the first-use notice (set once)
     voluntary_answers?: Record<string, string>;   // fixed answers to voluntary form questions (lib/voluntary.ts): never shown to the user's AI

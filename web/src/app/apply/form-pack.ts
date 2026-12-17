@@ -7,7 +7,7 @@ import { applyDrafts, askList, checkDrafts, classify, countryIn, eduOf, isConsen
   type Ctx, type Draft, type Form, type Known, type Pay, type Question } from "@/lib/form";
 import { DEGREE } from "@/lib/labels";
 import { canonicalCity, cityKnown } from "@/lib/place-core.mjs";
-import { MAY_WORK } from "@/lib/workday-pack";
+import { mayWork } from "@/lib/work-auth";
 import { rangeText } from "./prep-text";
 import { answerAsks, answerClaims, answerFlags, numbersClaimed } from "@/lib/resume";
 import { makePack } from "@/lib/tailor";
@@ -37,7 +37,7 @@ const num = (v: unknown) => (v == null || v === "" || !Number.isFinite(Number(v)
 function profileKnown(profile: Profile): Known {
   return knownOf(profile, {
     degree: profile.degree ? DEGREE[profile.degree]?.en ?? profile.degree : "", grad: month(profile.grad_date),
-    authorized: MAY_WORK.includes(profile.visa_status ?? "") ? "Yes" : "",
+    authorized: mayWork(profile.visa_status, profile.onboarding) ? "Yes" : "",
     sponsor: profile.needs_sponsor === true ? "Yes" : profile.needs_sponsor === false ? "No" : "", salary: "" });
 }
 

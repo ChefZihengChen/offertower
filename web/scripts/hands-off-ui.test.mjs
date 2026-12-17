@@ -210,9 +210,9 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
   };
   const stop = () => new Promise((ok) => { if (!server || server.exitCode !== null) return ok(); server.once("exit", ok); server.kill("SIGTERM"); });
   t.after(async () => { await stop(); for (const d of [DATA, WORK]) fs.rmSync(d, { recursive: true, force: true }); });
-  // a dev server under load sometimes drops a connection: ask again (every request here may be sent twice).
-  // connection: close: spawnSync (oj.mjs) stops this process for a while, and a connection kept from before it may be closed by then
-  const ask = async (url, init) => { for (let i = 0; ; i++) { try { return await fetch(url, { ...init, headers: { connection: "close", ...init?.headers } }); } catch (e) { if (i >= 4) throw e; await sleep(1500); } } };
+  // a dev server under load sometimes drops a connection: ask again (every request here may be sent twice)
+  // (connection: close = a new connection for every request: spawnSync blocks this process for longer than the server keeps an idle one, ECONNRESET)
+  const ask = async (url, init = {}) => { for (let i = 0; ; i++) { try { return await fetch(url, { ...init, headers: { connection: "close", ...(init.headers ?? {}) } }); } catch (e) { if (i >= 4) throw e; await sleep(1500); } } };
   const post = (p, body) => ask(`${base}${p}`, { method: "POST", headers: { origin: base, "content-type": "application/json" }, body: JSON.stringify(body) });
   const html = async (p, lang = "zh") => { const r = await ask(`${base}${p}`, { headers: { cookie: `lang=${lang}` } }); assert.equal(r.status, 200, p); return (await r.text()).replaceAll("<!-- -->", ""); };
   const allow = async (v) => assert.equal((await post("/api/profile", { apply_auth: v })).status, 200, v);
@@ -269,9 +269,12 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     const o = await html("/onboarding");
     assert.match(o, /生成材料并填表<\/span><span[^>]*>（还没选，先按这个）<\/span>[\s\S]*以后在「我的档案」里随时能改。/, "beside the level in force, as on the profile");
     assert.match(await html("/onboarding", "en"), /Prepare materials and fill forms<\/span><span[^>]*>\(not chosen yet; used for now\)/);
-    // what the F-1 "Yes" rests on, and who to ask
-    assert.match(p, /按你的身份：F-1 在读[\s\S]*F-1 学生在 CPT 或 OPT 期间可以合法工作[\s\S]*学校国际学生办公室（DSO）/);
-    assert.match(e, /On F-1, CPT or OPT lets you work[\s\S]*international student office \(DSO\)/);
+    // DEC-016: the sample student is on F-1 and has not said the CPT or OPT is approved, so the answer is blank, with the reason, and the profile asks
+    assert.match(p, /你是 F-1 在读，还没确认 CPT 或 OPT 已批，请自己答这一题/);
+    assert.match(p, /data-f1-work-notice/);
+    assert.match(p, /id="f1-work"[\s\S]*你的 CPT 或 OPT 已经批下来了吗[\s\S]*已批[\s\S]*还没批[\s\S]*不确定[\s\S]*USCIS 批下来、到 EAD 上的开始日期才算。拿不准就选不确定，并问学校的国际学生办公室。/);
+    assert.match(e, /You are on F-1 and have not confirmed that your CPT or OPT is approved: please answer this one yourself/);
+    assert.match(e, /Has your CPT or OPT been approved\?[\s\S]*Approved[\s\S]*Not yet[\s\S]*Not sure[\s\S]*ask your school(?:'|&#x27;)s international student office\./);
     const list = await html("/apply");
     assert.match(list, /data-by="account"[^>]*>要注册账号/);
   });
@@ -279,9 +282,10 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
   await t.test("the question list: yellow from the profile, red for the user, grey when it may stay empty", async () => {
     const id = (await html("/apply")).match(/href="\/apply\/(\d+)"[\s\S]{0,400}Lumenfield/)[1];
     const p = await html(`/apply/${id}`);
-    assert.equal((p.match(/data-check="legal"/g) ?? []).length, 2);
+    assert.equal((p.match(/data-check="legal"/g) ?? []).length, 1, "sponsorship only: the F-1 student's work authorization is red until the CPT or OPT is said to be approved");
     assert.equal((p.match(/data-check="voluntary"/g) ?? []).length, 1, "gender only: the other two have no matching option");
-    assert.match(p, /标红的 2 项要你自己答，标黄的 5 项已替你答好，请核对。/);
+    assert.match(p, /标红的 3 项要你自己答，标黄的 4 项已替你答好，请核对。/);
+    assert.match(p, /你是 F-1 在读，还没确认 CPT 或 OPT 已批，请自己答这一题/);
     // what the AI chose: yellow too, in its own words, with no link to the profile (nothing there changes it) and no second remark
     const rowOf = (h, kind) => h.match(new RegExp(`<div data-check="${kind}"[\\s\\S]*?(?:请核对。|please check\\.)[\\s\\S]*?</p>`))?.[0] ?? "";
     const ai = rowOf(p, "ai");
@@ -296,7 +300,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     const e = await html(`/apply/${id}`, "en");
     assert.match(written(e), /Written by your AI, please check\./);
     assert.doesNotMatch(written(e), /Answered by AI|Chosen by/);
-    assert.match(e, /2 in red are yours to answer\. 5 in yellow are answered for you: please check them\./);
+    assert.match(e, /3 in red are yours to answer\. 4 in yellow are answered for you: please check them\./);
     assert.match(rowOf(e, "ai"), /Chosen by your AI, please check\./);
   });
 
@@ -615,9 +619,8 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
         assert.equal(await q.locator("[data-stop]").count(), 0);
       } finally { await c.close(); }
     });
-    // an explanation that is open must not go on saying what is no longer so. todo: today it stays until it is closed or the
-    // button is pressed again (apply/useAutoApply.ts keeps `why`); once the page puts that right, take "todo" away
-    await tb.test("allowed again while the page says why it did not fill: the sentence goes when the user comes back", { todo: "the sentence stays: reported to the page's owner" }, async () => {
+    // an explanation that is open must not go on saying what is no longer so
+    await tb.test("allowed again while the page says why it did not fill: the sentence goes when the user comes back", async () => {
       const { page: q, ctx: c } = await openJob("zh");
       try {
         await allow("materials");
@@ -771,9 +774,41 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
         assert.equal(c.pages().length, 2);
       } finally { await c.close(); }
     });
-    // todo: after three seconds the page says "not opened" but goes on waiting for the server, and then still hands the pack
-    // over (apply/useAutoApply.ts `hand`: the race is lost, the request is not stopped); once that is put right, take "todo" away
-    await tb.test("the server takes longer than the page waits: it says so, and hands nothing over afterwards", { todo: "the pack still goes: reported to the page's owner" }, async () => {
+    // the first question after a start can take the app some seconds. The page asks once by itself when it opens (for no job)...
+    for (const [where, at] of [["the job's page", `/apply/${ids[1]}`], ["the list", "/apply"]]) await tb.test(`opening ${where} wakes up the hand-over address once, and gives nothing to the extension`, async () => {
+      const { page: q, ctx: c } = await open();
+      try {
+        const asked = [];
+        q.on("request", (r) => { if (new URL(r.url()).pathname.endsWith("/handoff")) asked.push(new URL(r.url()).pathname); });
+        await q.goto(`${base}${at}`);
+        await q.waitForFunction(() => window.__sent.some((m) => m.type === "batch-get"));
+        await q.waitForTimeout(500);
+        assert.deepEqual(asked, ["/api/cards/0/handoff"]);
+        assert.equal((await sent(q, "handoff")).length + (await sent(q, "batch-start")).length, 0);
+        assert.equal(await q.locator("[data-stop], [data-batch-note]").count(), 0, "and says nothing");
+      } finally { await c.close(); }
+    });
+    // ...and without that (it gets no answer here), an address that takes nearly three seconds still makes no false alarm
+    for (const [name, press] of [["自动申请", auto], ["打开链接", posting]]) await tb.test(`not woken up, the first ${name} gets its answer after 2.7 seconds: it opens, and nothing says it could not be confirmed`, async () => {
+      const { page: q, ctx: c } = await open();
+      try {
+        await q.route((u) => u.pathname === "/api/cards/0/handoff" && u.searchParams.has("warm"), (r) => r.abort());
+        await q.route("**/api/cards/*/handoff", async (r) => { await new Promise((f) => setTimeout(f, 2700)); await r.continue().catch(() => {}); });
+        // the extension takes half a second as well
+        await q.addInitScript(() => {
+          window.__mute = true;
+          window.addEventListener("message", (e) => {
+            if (e.data?.source === "jh-page" && e.data.type === "handoff") setTimeout(() => window.postMessage({ source: "jh-ext", type: "handoff-ok", ok: true, key: e.data.payload.key }, location.origin), 500);
+          });
+        });
+        await q.goto(`${base}/apply/${ids[1]}`);
+        await q.waitForFunction(() => window.__sent.some((m) => m.type === "batch-get"));
+        await (await opens(c, press(q))).close();
+        assert.equal(await q.locator("[data-stop]").count(), 0);
+        assert.equal((await sent(q, "handoff")).length, name === "自动申请" ? 1 : 0);
+      } finally { await c.close(); }
+    });
+    await tb.test("the server takes longer than the page waits: it says so, and hands nothing over afterwards", async () => {
       const { page: q, ctx: c } = await openJob("zh");
       try {
         await q.route(`**/api/cards/${ids[1]}/handoff`, async (r) => { await new Promise((f) => setTimeout(f, 4000)); await r.continue().catch(() => {}); });
