@@ -14,7 +14,9 @@ import { TailoringBlock, type MakingJob } from "./TailoringBlock";
 import { applyAuth } from "@/lib/apply-auth";
 import { one, q } from "@/lib/db";
 import { factsOnFile, getProfile, stamp } from "@/lib/feed";
-import { outdatedAnswers } from "./form-pack";
+import { toLook, toLookAt } from "@/components/FormQuestions";
+import { onlyToLook } from "@/components/stage-text";
+import { answersNow } from "./form-pack";
 import { applyUrl, type Form } from "@/lib/form";
 import { headerProblem, issuesNow } from "@/lib/resume";
 import { aiTools } from "@/lib/tailor-run";
@@ -50,9 +52,10 @@ export default async function ApplyList({ searchParams }: PageProps<"/apply">) {
   const auth = applyAuth(p?.onboarding), noHeader = !!headerProblem(p?.resume_header ?? {});
   const formOf = new Map(forms.flatMap((f) => (f.ats ? [[f.id, applyUrl(f.ats, f.board, f.job_id)] as const] : [])));
   const lookOf = new Map(forms.map((f) => [f.id, f.look]));
-  const wrongOf = new Map(forms.filter((f) => f.mode === "agent").map((f) => [f.id, issuesNow(f, onFile, p, { skillsIn }).length]));
-  // the answers of the ones whose profile changed under them, and whose resume still matches: do they hold too?
-  const oldAnswers = new Map(await Promise.all(forms.filter((f) => f.mode === "agent" && f.stale && !wrongOf.get(f.id)).map(async (f) => [f.id, await outdatedAnswers(user.id, f.id)] as const)));
+  const wrongOf = new Map(forms.filter((f) => f.mode === "agent").map((f) => [f.id, issuesNow(f, onFile, p, { skillsIn })]));
+  // the answers of the ones whose profile changed under them: do they hold too?
+  const oldAnswers = new Map(await Promise.all(forms.filter((f) => f.mode === "agent" && f.stale).map(async (f) => [f.id, await answersNow(user.id, f.id)] as const)));
+  for (const [id, a] of oldAnswers) if (a) lookOf.set(id, a.answers.filter(toLook).length + toLookAt(a.form));
   const opened = (at: string | null) => at && new Date(at).toLocaleDateString(locale === "en" ? "en-US" : "zh-CN", { month: "numeric", day: "numeric", timeZone: p?.timezone ?? undefined });
   const base = (c: CardRow) => {
     const j = jobOf(c);
@@ -60,7 +63,7 @@ export default async function ApplyList({ searchParams }: PageProps<"/apply">) {
   };
   const making: MakingJob[] = list.filter((c) => c.stage === "tailoring" || c.stage === "paused" || c.stage === "failed").map(base);
   const ready: ReadyJob[] = list.filter((c) => c.stage === "ready" || c.stage === "closed").map((c) => ({ ...base(c), id: c.id, closed: c.stage === "closed", written: c.ai === "review", made: c.ai === "review",
-    form: formOf.get(c.id) ?? null, by: c.apply_by ?? "other", auth, sample: c.job?.ats === "sample", issues: !!wrongOf.get(c.id), wrong: wrongOf.get(c.id) ?? 0, noHeader, look: c.ai === "review" ? lookOf.get(c.id) ?? 0 : 0, stale: c.stale, fits: !wrongOf.get(c.id) && !oldAnswers.get(c.id), opened: opened(c.apply_clicked) }));
+    form: formOf.get(c.id) ?? null, by: c.apply_by ?? "other", auth, sample: c.job?.ats === "sample", issues: !!wrongOf.get(c.id)?.length, wrong: wrongOf.get(c.id)?.length ?? 0, maybe: onlyToLook(wrongOf.get(c.id) ?? []), noHeader, look: c.ai === "review" ? lookOf.get(c.id) ?? 0 : 0, stale: c.stale, fits: !wrongOf.get(c.id)?.length && !oldAnswers.get(c.id)?.outdated, opened: opened(c.apply_clicked) }));
   const open = ready.filter((j) => !j.closed);
   // the jobs a batch may hold, by card: those on the list and the latest applied ones (a batch keeps its sent rows)
   const names = Object.fromEntries([...list, ...done.slice(0, 40)].map((c) => {

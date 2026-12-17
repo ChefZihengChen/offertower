@@ -17,6 +17,8 @@ export function markIssues(resume: Resume, issues: Issue[], check: (r: Resume) =
   const rows = bulletRows(resume), taken = new Set<string>();
   const same = (a: Issue, b: Issue) => a.where === b.where && a.problem.en === b.problem.en;
   return issues.map((x) => {
+    // it names its line itself (lib/resume.ts issuesNow); a title, a school or a list is none that can be reworded by hand
+    if (x.line) { const row = rows.find((r) => r.key === x.line); return { ...x, at: row?.key ?? null, text: row?.text ?? x.said }; }
     const here = rows.filter((r) => `${r.where} · ${r.heading}` === x.where);
     const only = (r: (typeof rows)[number]): Resume => ({ ...resume,
       experience: resume.experience.map((e, i) => ({ ...e, bullets: r.group === "experience" && r.g === i ? [e.bullets[r.b]] : [] })),

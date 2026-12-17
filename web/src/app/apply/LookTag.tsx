@@ -17,10 +17,11 @@ export function LookTag({ locale, cardId, n, job = "", here = false }: { locale:
   return <Link data-look={n} href={`/apply/${cardId}#${LOOK_FIRST}`} aria-label={job ? t(`${says}：${job}`, `${says}: ${job}`) : undefined} className={look}>{says}</Link>;
 }
 
-/** The resume says something the user's facts do not (an edit of theirs, or a fact changed since). Leads to the first such line. */
-export function WrongTag({ locale, cardId, n, job }: { locale: Locale; cardId: number; n: number; job: string }) {
+/** The resume says something the user's facts do not (an edit of theirs, or a fact changed since). maybe: it is only to be looked at again.
+ *  Leads to the first such line. */
+export function WrongTag({ locale, cardId, n, job, maybe = false }: { locale: Locale; cardId: number; n: number; job: string; maybe?: boolean }) {
   const t = tFor(locale);
   if (n < 1) return null;
-  const says = t(`简历有 ${n} 处对不上`, n === 1 ? "1 place in the resume does not match" : `${n} places in the resume do not match`);
+  const says = maybe ? t(`简历有 ${n} 处要核对`, n === 1 ? "1 place in the resume to check" : `${n} places in the resume to check`) : t(`简历有 ${n} 处对不上`, n === 1 ? "1 place in the resume does not match" : `${n} places in the resume do not match`);
   return <Link data-wrong-tag={n} href={`/apply/${cardId}#${WRONG_FIRST}`} aria-label={t(`${says}：${job}`, `${says}: ${job}`)} className={look}>{says}</Link>;
 }

@@ -82,6 +82,10 @@ export function quoteOf(t: T, p: Refused, short = false): string {
   const x = short && s.length > 140 ? `${s.slice(0, 139).trimEnd()}…` : s;
   return t(`原句：「${x}」`, `It said: “${x}”`);
 }
+/** What the facts under a line say now that the user has changed them, for under the line; "" when that is not what is wrong with it. */
+export const nowLine = (t: T, now: string[] | undefined) => (now?.length ? t(`现在的事实：${now.map((s) => `「${s}」`).join("")}`, `Your fact now: ${now.map((s) => `“${s}”`).join(" ")}`) : "");
+/** Only lines to be looked at again, nothing the check refuses for certain. */
+export const onlyToLook = (list: Issue[]) => list.length > 0 && list.every((x) => !!x.confirm);
 /** Something the user could add to their experience; false when the reason is about the resume as a whole (too long, not readable). */
 export const canAdd = (list: Issue[]) => list.some((p) => !!p.where && p.where !== "resume");
 export const addWhat = (t: T) => t("如果是真的，去补一条写清这一点的经历，再试一次；不是真的，直接再试一次。", "If it is true, add a line to your experience that says so, then try again. If it is not, just try again.");

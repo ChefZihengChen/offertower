@@ -53,6 +53,8 @@ export function hintText(t: T, h: Hint | undefined): string | null {
     case "legal":
       return t("这是法律身份方面的问题，档案里的信息不足以确定答案：请自己如实回答。", "A legal question your profile does not settle: answer it yourself, truthfully.");
     case "unbacked":
+      // a fact under it was changed since: the user may call it still right (components/StillRight.tsx)
+      if (h.confirm) return t(`${h.zh}。核对之前插件不会填它；不对就改成真实的说法再用，或点【重新定制】。`, `${h.en}. Until then the extension does not fill it in; if it is not, correct it before you use it, or press "Tailor again".`);
       return t(`AI 写了一份草稿，但其中有你的事实里找不到的内容（${h.zh ?? ""}）。请改成真实的说法后再用：`, `The AI wrote a draft, but it says something your facts do not (${h.en ?? ""}). Correct it before you use it:`);
     case "ai_failed":
       return t("AI 这次没写出这一题，请自己答，或点上面的「再写一次」。", "The AI did not answer this one this time: answer it yourself, or press \"Write them again\" above.");

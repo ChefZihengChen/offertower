@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { companyWord, realCompany } from "@/components/company";
-import { quoteOf, reasonWord, whereWord, type Refused } from "@/components/stage-text";
+import { nowLine, onlyToLook, reasonWord, whereWord, type Refused } from "@/components/stage-text";
 import { markIssues, WRONG_FIRST } from "@/components/bullets";
 import { CopyField } from "@/components/CopyField";
-import { fellBack, FormQuestions } from "@/components/FormQuestions";
+import { FormQuestions, toLook, toLookAt } from "@/components/FormQuestions";
 import { JobDetail } from "@/components/JobDetail";
 import { ResumeEditor } from "@/components/ResumeEditor";
 import { ResumePreview } from "@/components/ResumePreview";
@@ -32,14 +32,13 @@ import { ApplyActions } from "./ApplyActions";
 import { AppliedAnyway, TailorCard } from "./TailorCard";
 import { STAGE } from "@/app/track/track-text";
 import type { Stage } from "@/lib/track-core";
+import { StillRight } from "@/components/StillRight";
 import { LOOK_FIRST, ToCheck } from "@/components/ToCheck";
+import { WrongList } from "@/components/WrongList";
 import { LiveRefresh } from "../LiveRefresh";
 import { LookTag } from "../LookTag";
 
 type Pack = { mode: string; resume: Resume; issues: Issue[]; answers: Answer[]; keywords: { jd: string; resume: string }[]; gaps: string[]; version: number; at: string; form: Form | null };
-
-/** An answer the user has to read before using it (lib/types.ts Answer.check): yellow here, counted on "等待投递". */
-const toLook = (a: Answer) => !!a.check && !!a.value;
 
 // One job's own page (PRD F13-F15). Materials the user's AI wrote and the check passed: the resume with what each line
 // rests on, the PDF (blocked while any line fails the check), the form answers with copy buttons, and the ways to apply.
@@ -92,10 +91,11 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
   const answers = shown?.answers ?? pack?.answers ?? [];
   // materials made before keywords were checked may name a word of the posting with nothing of the user's beside it
   const keywords = (pack?.keywords ?? []).filter((k) => k.jd?.trim() && k.resume?.trim());
-  const inForm = (form?.questions ?? []).filter(fellBack).length, look = written && !applied ? answers.filter(toLook).length + inForm : 0;
+  const inForm = toLookAt(form), look = written && !applied ? answers.filter(toLook).length + inForm : 0;
   // the first of them on the page: the form's questions stand above the common answers
   const lookFirst = inForm ? null : answers.find(toLook)?.key;
-  const problems = pack ? markIssues(pack.resume, issues, again) : [];
+  const problems = pack ? markIssues(pack.resume, issues, again) : [], maybe = onlyToLook(issues), confirmUrl = `/api/cards/${id}/confirm`;
+  const rewrite = written ? t("点【重新定制】，会按你现在的事实重新写一份", "press \"Tailor again\": it is then written from your facts as they are now") : t("点【定制材料】，会按你现在的事实重新写一份", "press \"Tailor materials\": it is then written from your facts as they are now");
   const name = (
     <>
       <p className="text-sm break-words text-slate-600">{companyWord(t, j.company)}{sample && <SampleTag locale={locale} className="ml-2" />}</p>
@@ -127,8 +127,8 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
         )}
         {staleBase && (
           <div className={`mb-3 ${box.attention}`} data-testid="stale-base">
-            <p className="font-medium">{staleBase.length ? t("这份没有用你的底稿简历：底稿写好之后，你的事实有改动，底稿里有几处对不上了。",
-              "This resume does not start from your base resume: your facts changed after the base was written, and some of its lines no longer match.")
+            <p className="font-medium">{staleBase.length ? t("这份没有用你的底稿简历：底稿写好之后，你的事实有改动，底稿里有几处要核对或改掉。",
+              "This resume does not start from your base resume: your facts changed after the base was written, and some of its lines have to be checked or changed.")
               : t("这份没有用你的底稿简历：底稿写好之后，你的事实有改动。", "This resume does not start from your base resume: your facts changed after the base was written.")}</p>
             <ul className="mt-1 list-disc pl-5">{staleBase.slice(0, 5).map((x, i) => <li key={i} className="break-words">{x.where && <><b>{whereWord(t, x.where)}</b>{t("：", ": ")}</>}{reasonWord(t, x.problem)}</li>)}</ul>
             <p className="mt-2">{t("不影响【定制材料】，它会按现在的事实写。想更新底稿：在 Claude Code、Codex 或 Antigravity 里打开这个项目文件夹，说「开始」。", "This does not affect \"Tailor materials\": it writes from your facts as they are now. To bring the base up to date, open this project folder in Claude Code, Codex or Antigravity and say \"start\".")} <Link href="/profile#resume" className="underline">{t("看底稿简历", "See the base resume")}</Link></p>
@@ -143,10 +143,12 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
         {problems.length > 0 && (
           <div id="issues" className={`mb-3 scroll-mt-20 ${box.error}`}>
             {!problems.some((x) => x.at) && <span id={WRONG_FIRST} className="scroll-mt-20" />}
-            <p className="font-medium">{c.stale ? t("你的档案改过了，下面这些地方和现在的事实对不上，所以 PDF 不能下载：", "Your profile changed, and these no longer match your facts, so the PDF cannot be downloaded:")
+            <p className="font-medium">{maybe ? t("你的档案改过了，下面这几句请核对，核对完 PDF 才能下载：", "Your profile changed. Please check these lines; the PDF can be downloaded once you have:")
+              : c.stale ? t("你的档案改过了，下面这些地方和现在的事实对不上，所以 PDF 不能下载：", "Your profile changed, and these no longer match your facts, so the PDF cannot be downloaded:")
               : t("下面这些地方需要处理，PDF 暂时不能下载：", "These need attention, so the PDF cannot be downloaded yet:")}</p>
-            <ul className="mt-1 list-disc space-y-1 pl-5">{problems.map((x, i) => <li key={i} className="break-words">{x.where && <><b>{whereWord(t, x.where)}</b>{t("：", ": ")}</>}{x.where ? reasonWord(t, x.problem) : pick(locale, x.problem)}{x.text && <span data-said className="block">{quoteOf(t, x)}</span>}</li>)}</ul>
-            <p className="mt-2">{!written ? t("点【定制材料】，会按你现在的事实重新写一份。也可以在下面自己改掉这几句。", "Press \"Tailor materials\": it is then written from your facts as they are now. Or change those lines below yourself.")
+            <WrongList locale={locale} list={problems} url={confirmUrl} />
+            <p className="mt-2">{maybe ? t(`还对就点【这句还对】，不花额度。不对就在下面自己改掉，或者${rewrite}。`, `If a line is still right, press "Still right"; it costs nothing. If it is not, change it below yourself, or ${rewrite}.`)
+              : !written ? t("点【定制材料】，会按你现在的事实重新写一份。也可以在下面自己改掉这几句。", "Press \"Tailor materials\": it is then written from your facts as they are now. Or change those lines below yourself.")
               : c.stale ? t("点【重新定制】，会按你现在的事实重新写一份。也可以在下面自己改掉这几句。", "Press \"Tailor again\": it is then written from your facts as they are now. Or change those lines below yourself.")
               : t("在下面改掉这几句就行。如果是真的但档案里没写，先到「我的档案」里补上这条事实，再点【重新定制】。", "Change those lines below. If a line is true but missing from your profile, add that fact there first, then press \"Tailor again\".")}</p>
           </div>
@@ -187,7 +189,8 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
               const look = toLook(a), note = a.note ? pick(locale, a.note) : undefined;
               const field = <CopyField key={`${a.key}-${a.value}`} label={pick(locale, a.label)} value={a.value} note={look ? undefined : note}
                 locale={locale} cardId={id} field={a.key} multiline={a.key.startsWith("why_")} />;
-              return look ? <ToCheck key={`${a.key}-${a.value}`} id={a.key === lookFirst ? LOOK_FIRST : undefined} kind="ai" why={note ?? t("请核对。", "Please check.")}>{field}</ToCheck> : field;
+              const why = <>{note ?? t("请核对。", "Please check.")}{a.now && <span data-fact-now className="block">{nowLine(t, a.now)}</span>}{a.confirm && <StillRight locale={locale} url={confirmUrl} confirm={a.confirm} about={pick(locale, a.label)} />}</>;
+              return look ? <ToCheck key={`${a.key}-${a.value}`} id={a.key === lookFirst ? LOOK_FIRST : undefined} kind="ai" why={why}>{field}</ToCheck> : field;
             })}
           </div>
         </details>

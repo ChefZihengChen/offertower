@@ -29,6 +29,8 @@ export type ReadyJob = Job & ApplyJob & { cardId: number;
   look: number;
   /** how many places of the resume do not match the user's facts */
   wrong: number;
+  /** and each of those is only to be looked at again, because a fact under it changed */
+  maybe: boolean;
   /** there are finished materials (a job that closed before they were has none) */
   written: boolean };
 
@@ -105,7 +107,7 @@ function ReadyRow({ locale, job, quota, ai, fresh, shown, show }: { locale: Loca
           <p className="mt-1 flex flex-wrap items-center gap-2 empty:hidden">
             {fresh && !closed && <span data-fresh className={tag.good}>{t("刚写好", "Just finished")}</span>}
             {!closed && <ByTag by={job.by} sample={job.sample} auth={job.auth} locale={locale} />}
-            {!closed && <WrongTag locale={locale} cardId={job.cardId} n={job.wrong} job={about} />}
+            {!closed && <WrongTag locale={locale} cardId={job.cardId} n={job.wrong} maybe={job.maybe} job={about} />}
             {!closed && <LookTag locale={locale} cardId={job.cardId} n={job.look} job={about} />}
           </p>
         </div>

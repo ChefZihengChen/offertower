@@ -3,11 +3,12 @@ import { ResumeActions } from "@/app/resume/ResumeActions";
 import { ResumePreview } from "@/components/ResumePreview";
 import { box, btn, empty, link } from "@/components/ui";
 import type { Base } from "@/lib/base";
-import { pick, tFor, type Locale } from "@/lib/i18n";
+import { tFor, type Locale } from "@/lib/i18n";
 import { asKept, headerProblem } from "@/lib/resume";
 import type { Fact, Issue, Profile, Resume } from "@/lib/types";
 import { markIssues } from "@/components/bullets";
-import { quoteOf, reasonWord, whereWord } from "@/components/stage-text";
+import { onlyToLook } from "@/components/stage-text";
+import { WrongList } from "@/components/WrongList";
 
 // The resume section of "我的档案": the general one-page resume (PRD F21), what each line rests on, and printing it.
 // Printing the page prints only this resume; everything else here is print:hidden.
@@ -45,7 +46,7 @@ export function BaseResume({ locale, base, profile: p, facts, check }: { locale:
       </>
     );
   }
-  const content = asKept(base.content, facts, p), wrong = markIssues(content, check(content), check), agent = content.mode === "agent";
+  const content = asKept(base.content, facts, p), wrong = markIssues(content, check(content), check), agent = content.mode === "agent", maybe = onlyToLook(wrong);
   return (
     <>
       <div className="mb-4 flex flex-wrap items-start gap-3 print:hidden">
@@ -68,10 +69,12 @@ export function BaseResume({ locale, base, profile: p, facts, check }: { locale:
       )}
       {wrong.length > 0 && (
         <div data-base-wrong className={`mb-4 ${box.error} print:hidden`}>
-          <p className="font-medium">{base.stale ? t("你的档案改过了，下面这些地方和现在的事实对不上（标红），所以不能打印：", "Your profile changed, and these no longer match your facts (in red), so it cannot be printed:")
+          <p className="font-medium">{maybe ? t("你的档案改过了，下面这几句请核对（标红），核对完才能打印：", "Your profile changed. Please check these lines (in red); it can be printed once you have:")
+            : base.stale ? t("你的档案改过了，下面这些地方和现在的事实对不上（标红），所以不能打印：", "Your profile changed, and these no longer match your facts (in red), so it cannot be printed:")
             : t("下面这些地方和你的事实对不上（标红），所以不能打印：", "These do not match your facts (in red), so it cannot be printed:")}</p>
-          <ul className="mt-1 list-disc space-y-1 pl-5">{wrong.map((x, i) => <li key={i} className="break-words">{x.where && <><b>{whereWord(t, x.where)}</b>{t("：", ": ")}</>}{x.where ? reasonWord(t, x.problem) : pick(locale, x.problem)}{x.text && <span data-said className="block">{quoteOf(t, x)}</span>}</li>)}</ul>
-          {!base.stale && <p className="mt-2">{t("点【按最新档案重新生成】，会按你现在的事实重新排一份。如果是真的但档案里没写，先在上面的「事实」里补上。", "Press “Rebuild from my facts”: it is then laid out from your facts as they are now. If a line is true but missing from your profile, add it under Facts above first.")}</p>}
+          <WrongList locale={locale} list={wrong} url="/api/resume/confirm" />
+          {maybe && <p className="mt-2">{t("还对就点【这句还对】，不花额度。不对就按上面说的重新生成。", "If a line is still right, press “Still right”; it costs nothing. If it is not, make the resume again as described above.")}</p>}
+          {!base.stale && !maybe && <p className="mt-2">{t("点【按最新档案重新生成】，会按你现在的事实重新排一份。如果是真的但档案里没写，先在上面的「事实」里补上。", "Press “Rebuild from my facts”: it is then laid out from your facts as they are now. If a line is true but missing from your profile, add it under Facts above first.")}</p>}
         </div>
       )}
       <ResumePreview resume={content} header={p.resume_header ?? {}} facts={facts} locale={locale} wrong={wrong} />

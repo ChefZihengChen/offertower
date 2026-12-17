@@ -59,8 +59,8 @@ export function ApplyStop({ locale, a, here = false, onRemove, className = "" }:
     cannot: () => line(job.posting ? t("插件填不了这家的表。材料页有每题的答案，复制过去就行。", "The extension cannot fill this company's form. The answers are with your materials: copy them over.")
       : t("这个岗位是贴文字加进来的，没有链接，插件打不开它的表。请自己打开那个网站，把材料页的答案复制过去。", "This job was added as text, without a link, so the extension cannot open its form. Open the site yourself and copy the answers from your materials."),
       post(t("打开链接 ↗", "Open link ↗"), btn.primarySm), see),
-    issues: () => line(t("简历里有几处对不上你的经历，先改好再填表。", "Some lines of the resume do not match your experience. Fix them first, then fill in the form."),
-      <Link href={`/apply/${job.id}#issues`} onClick={here ? close : undefined} className={btn.primarySm}>{t("去改 →", "Fix them →")}</Link>, post(t("打开链接", "Open link"), small)),
+    issues: () => line(t("简历里有几处要先核对或改好，再填表。", "Some lines of the resume have to be checked or fixed first. Then fill in the form."),
+      <Link href={`/apply/${job.id}#issues`} onClick={here ? close : undefined} className={btn.primarySm}>{t("去看 →", "See them →")}</Link>, post(t("打开链接", "Open link"), small)),
     materials: () => line(t("你选的是「只生成材料」，所以插件不填表。", "You chose \"materials only\", so the extension does not fill in forms."),
       <Link href="/profile#apply-auth" className={btn.primarySm}>{t("改授权 →", "Change it →")}</Link>, self),
     no_ext: () => line(t("还没装浏览器插件，没法自动填。装一次就行，约 1 分钟。", "The browser extension is not installed, so the form cannot be filled for you. You add it once; it takes about a minute."),

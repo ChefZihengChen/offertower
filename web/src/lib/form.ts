@@ -2,7 +2,7 @@
 // what to put in each question. Every job in the database is on Greenhouse, Ashby or Lever (12/10: 46%, 29%, 25%).
 // The browser extension fills the form from this list; the apply page shows it as the copy-by-question fallback.
 // Ported from the personal pipeline (apply/form_fields.py). No imports but types, so a plain Node test can load it.
-import type { Profile } from "./types";
+import type { Profile, Told } from "./types";
 import { asideIn, askedInForeign, foreignIn, IN_ENGLISH, NO_ASIDE } from "./resume-text.mjs";
 import type { VoluntaryAnswers } from "./voluntary";
 
@@ -200,7 +200,7 @@ type Edu = { school: string; degree: string; major: string; grad: string; gpa: s
 export type Ctx = { company?: string; country?: string; pay?: Pay | null; expMin?: number | null; years?: number | null; edu?: Partial<Edu> };
 /** Why a question was left to the user, or what a pre-filled answer rests on; components/FormQuestions.tsx turns the
  *  code into a sentence in the user's language. */
-export type Hint = { code: string; data?: string; zh?: string; en?: string };
+export type Hint = { code: string; data?: string; zh?: string; en?: string; now?: string[]; confirm?: string };
 
 // ---- education and years of work, from the facts (QA P1-5: the profile's own fields are often empty)
 
@@ -1208,7 +1208,8 @@ export function applyModel(qs: Question[], answers: { id: string; answer: string
 // in Adobe Illustrator", "using Seurat, Scanpy and scikit-learn", numbers no fact holds). One that fails is not
 // offered as an answer: the question goes to the user, with the draft shown for them to correct.
 
-export type Draft = { id: string; answer: string; fact_ids: number[]; problem?: { zh: string; en: string; ask?: true }; flags?: string[]; about?: string; fallback?: true };
+export type Draft = { id: string; answer: string; fact_ids: number[]; problem?: { zh: string; en: string; ask?: true; now?: string[]; confirm?: string }; flags?: string[]; about?: string; fallback?: true;
+  /** what its facts said when the user last called it still right (lib/types.ts Told); problem.now and confirm: like Issue, worked out when it is read */ held?: Told[] };
 /** Said of an answer the AI could not get through the review, so that it was put together from the facts (Draft.fallback). */
 export const SAFE_NOTE = { zh: "AI 两次都没写好，这里先用你的经历原话拼成，提交前请看一眼。", en: "Your AI did not get this one right in two tries, so it is put together from your own words for now. Look it over before you submit." };
 /** What the user's AI says each question is about. Only "work" may carry an answer; the rest are the user's. */

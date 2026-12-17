@@ -1,3 +1,4 @@
+import { onlyToLook } from "@/components/stage-text";
 import { getUser } from "@/lib/auth";
 import { one } from "@/lib/db";
 import { STALE_PACK } from "@/lib/cards";
@@ -36,6 +37,9 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/cards/[id]/pdf"
       "Your resume header has no name in English letters or no email yet, so the resume cannot be downloaded. Add them in your profile, then come back.", "/profile#header");
   // against the facts as they are now: a number the user has corrected since does not leave on an older resume
   const wrong = issuesNow(pack, onFile, p, { skillsIn });
+  if (onlyToLook(wrong))
+    return refuse(id, "issues", "你改过几条经历，这份简历里依据它们的几句要先核对，所以现在不能下载。回到这个岗位：还对就点【这句还对】，不对就改掉或重新写。",
+      "You changed some of your experience, and the lines of this resume that rest on it have to be checked first, so it cannot be downloaded yet. Go back to the job: press \"Still right\" where a line is, and change or rewrite it where it is not.", `/apply/${id}`);
   if (wrong.some((x) => x.where) && (pack.stale || pack.mode !== "agent"))
     return refuse(id, "issues", `这份简历有几处和你现在的事实对不上，所以不能下载。${pack.mode === "agent" ? "你的档案改过了：回到这份申请，点【重新定制】。" : "回到这个岗位，点【定制材料】，会按你现在的事实重新写。"}`,
       `Some lines of this resume do not match your facts as they are now, so it cannot be downloaded. ${pack.mode === "agent" ? "Your profile changed: go back to the application and press \"Tailor again\"." : "Go back to the job and press \"Tailor materials\": it is then written from your facts as they are now."}`, `/apply/${id}`);

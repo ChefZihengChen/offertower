@@ -84,6 +84,7 @@ function draft() {
   if (what === "employer") resume.experience.push({ org: "Globex Corporation", title: "Senior Analyst", location: null, start: "Jan 2023", end: "Dec 2023", bullets: [{ heading: "", text: "Owned the pricing model.", fact_ids: [some.id] }] });
   const x = what === "extra" ? scenario.lines ?? {} : {};
   const cite = x.cite ?? some.id;
+  if (x.instead) for (const g of resume.experience) g.bullets = g.bullets.filter((b) => !b.fact_ids.includes(cite));   // not beside the fact's own line
   if (x.bullet) first.bullets.push({ heading: "More", text: x.bullet, fact_ids: [cite] });
   if (x.heading) first.bullets.push({ heading: x.heading, text: "", fact_ids: [some.id] });
   if (x.publication) resume.publications = [{ text: x.publication, fact_ids: [cite] }];
@@ -92,7 +93,7 @@ function draft() {
   if (x.degreeEnd) resume.education[0].end = x.degreeEnd;
   const about = (q) => (q.options?.length ? x.choice : x.answer);
   return { resume, keywords: x.keyword ? [x.keyword] : [], gaps: [x.gap ?? "a note"], why_company: { answer: x.why ?? `I want to do this kind of work. ${some.content.statement}`, fact_ids: [some.id] },   // x.why: in Chinese, or with an aside in it
-    why_role: { answer: `This role fits what I did. ${some.content.statement}`, fact_ids: [some.id] },
+    why_role: x.role ? { answer: x.role, fact_ids: [cite] } : { answer: `This role fits what I did. ${some.content.statement}`, fact_ids: [some.id] },
     answers: (task.questions ?? []).map((q) => (about(q) ? { id: q.id, answer: about(q), fact_ids: x.uncited ? [] : [cite], about: "work" } : { id: q.id, answer: "", fact_ids: [], about: "unsure" })),
     english: x.english ? [{ id: cite, en: x.english }] : [],
     // a writer that says its own work is fine: the app must not take its word

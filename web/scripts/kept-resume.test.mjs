@@ -73,7 +73,8 @@ test("a number put right: the line with the old one", () => {
   const list = now(facts);
   assert.deepEqual(list.map((x) => x.where), ["Northwind Foods · Data Cleaning"]);
   assert.match(list[0].problem.en, /40000/);
-  assert.equal(said(now(facts, change((r) => { r.experience[0].bullets[0].text = "Cleaned 4,000 order records every week."; }))), "");
+  assert.equal(list[0].confirm, undefined, "a number is not waved through");
+  assert.equal(said(now(facts, change((r) => { r.experience[0].bullets[0] = { heading: "Order Cleaning", text: "Cleaned 4,000 order records every week.", fact_ids: [3] }; }))), "");
   // put right twice, the line put right by hand in between
   const twice = put(facts, 3, { statement: "Cleaned 400 order records every week" }, day(14));
   assert.match(said(now(twice, change((r) => { r.experience[0].bullets[0].text = "Cleaned 4,000 order records every week."; }))), /4000/);
@@ -85,31 +86,83 @@ test("a number put right counts in no line that cites another fact read from the
   assert.match(said(now(facts, change((r) => { r.experience[0].bullets[1].text += " Cleaned 40,000 order records."; }))), /Pricing Review: .*40000/);
 });
 
-test("a verb changed: the line that still says the old one, and what the user wrote instead", () => {
-  const facts = put(FACTS, 4, { statement: "Helped a team of analysts on a pricing review" });
-  for (const mode of ["agent", "no_ai"]) {
-    const list = now(facts, RESUME, { mode });
-    assert.deepEqual(list.map((x) => x.where), ["Northwind Foods · Pricing Review"], mode);
-    assert.match(list[0].problem.en, /"Led"/i);
-    assert.match(list[0].problem.zh, /「Led」/i);
+const REVIEW = "Northwind Foods · Pricing Review";
+/** The bullet about the pricing review, in these words; the fact under it, in those. */
+const bullet = (text, heading = "Pricing Review") => change((r) => { Object.assign(r.experience[0].bullets[1], { heading, text }); });
+const told = (statement, more = {}) => FACTS.map((f) => (f.id === 4 ? { ...f, content: { ...f.content, statement, quote: statement, ...more } } : f));
+const wheres = (list) => [...new Set(list.map((x) => x.where))];
+
+test("what a fact says changed: the line is to be looked at again, whatever words it uses, unless the fact says all of it now", () => {
+  const was = "Led a pricing review with analysts", facts = put(told(was), 4, { statement: "Helped on a pricing review with analysts" });
+  for (const mode of ["agent", "no_ai"]) for (const text of ["Led a pricing review with analysts.", "Ran the pricing review.", "Owned the pricing review.", "Drove the pricing review with analysts.", "Assisted with a pricing review."]) {
+    const list = now(facts, bullet(text), { mode });
+    assert.deepEqual(wheres(list), [REVIEW], text);
+    assert.deepEqual(list[0].now, ["Helped on a pricing review with analysts"], text);
   }
-  const as = (text) => said(now(facts, change((r) => { r.experience[0].bullets[1].text = text; })));
-  assert.notEqual(as("Leading a team of analysts on a pricing review."), "");
-  assert.notEqual(as("Managed a team of analysts on a pricing review."), "", "another word for leading them");
-  assert.equal(as("Helped a team of analysts on a pricing review."), "");
-  assert.equal(as("Assisted a team of analysts with a pricing review."), "");
-  // another fact the line cites says the word itself
-  const both = change((r) => { r.experience[0].bullets[1] = { heading: "Reviews", text: "Led the weekly order review.", fact_ids: [4, 6] }; });
+  const [x] = now(facts, bullet("Ran the pricing review."));
+  assert.equal(x.problem.zh, "这条经历你改过，看看这句还对不对");
+  assert.ok(x.confirm && x.line === "experience-0-1");
+  assert.equal(said(now(facts, bullet("Helped on a pricing review with analysts."))), "", "word for word what the fact says");
+  // another fact the line cites says all of it
+  const both = change((r) => { r.experience[0].bullets[1] = { heading: "Orders", text: "Led the weekly order review.", fact_ids: [4, 6] }; });
   assert.equal(said(now([...facts, F(6, "accomplishment", { ...ORG, role: "Orders", statement: "Led the weekly order review" })], both)), "");
+  // half from the one, half from the other is not that
+  const mixed = change((r) => { r.experience[0].bullets[1] = { heading: "Pricing Review", text: "Led a pricing review.", fact_ids: [4, 6] }; });
+  assert.deepEqual(wheres(now([...facts, F(6, "accomplishment", { ...ORG, role: "Orders", statement: "Led the weekly order review" })], mixed)), [REVIEW]);
   // changed before it was written: no business of this one
-  assert.equal(said(now(put(FACTS, 4, { statement: "Led a group of analysts on a pricing review" }, day(5)))), "");
+  assert.equal(said(now(put(told(was), 4, { statement: "Led a group of analysts on a pricing review" }, day(5)))), "");
 });
 
-test("told in Chinese, written in English: who led a team and now helped it", () => {
-  const told = (statement) => FACTS.map((f) => (f.id === 4 ? { ...f, content: { ...f.content, statement, quote: statement } } : f));
-  const line = change((r) => { r.experience[0].bullets[1].text = "Led a team on a pricing review."; });
-  assert.deepEqual([...new Set(now(put(told("带领团队做了价格分析"), 4, { statement: "协助团队做了价格分析" }), line).map((x) => x.where))], ["Northwind Foods · Pricing Review"]);
-  assert.equal(said(now(put(told("带领团队做了价格份析"), 4, { statement: "带领团队做了价格分析" }), line)), "", "a typo");
+test("told in Chinese, written in English: what cannot be compared is looked at again", () => {
+  const line = bullet("Led a pricing review.");
+  for (const [a, b] of [["主导了定价复盘", "参与了定价复盘"], ["负责定价复盘", "协助定价复盘"], ["带领团队做了价格分析", "协助团队做了价格分析"], ["整理了门店数据", "核对了门店数据"], ["做了三次定价复盘", "做了两次定价复盘"], ["主导了定价复盘", "没主导定价复盘"],
+    ["主导了定价复盘", "主导了部分定价复盘"], ["主导了定价复盘", "主持了定价复盘"], ["主导了定价复盘", "协助同事主导了定价复盘"]]) {
+    const list = now(put(told(a), 4, { statement: b }), line);
+    assert.deepEqual(wheres(list), [REVIEW], `${a} -> ${b}`);
+    assert.deepEqual(list[0].now, [b]);
+  }
+  for (const [a, b] of [["主导了定价复判", "主导了定价复盘"], ["主导了定价复盘", "主导了全公司的季度定价复盘"], ["主导了定价复盘", "主导了定价复盘。"]]) assert.equal(said(now(put(told(a), 4, { statement: b }), line)), "", `${a} -> ${b}`);
+  // its English, written again from the new words
+  const facts = put(told("主导了定价复盘"), 4, { statement: "参与了定价复盘", en: "Took part in a pricing review" });
+  assert.equal(said(now(facts, bullet("Took part in a pricing review."))), "");
+  assert.deepEqual(wheres(now(facts, line)), [REVIEW]);
+});
+
+test("words added that turn the meaning, an employer or a title that is another one", () => {
+  const line = bullet("Led a team of analysts on a pricing review.");
+  for (const c of [{ statement: "Never led a team of analysts on a pricing review" }, { statement: "Helped the manager who led a team of analysts on a pricing review" }, { statement: "Co-led a team of analysts on a pricing review" },
+    { org: "Harbor Books" }, { statement: "Led a team of analysts" }]) assert.ok(wheres(now(put(FACTS, 4, c), line)).includes(REVIEW), JSON.stringify(c));
+});
+
+test("\"still right\": kept for that line and those words of the fact, until the fact changes once more", () => {
+  const facts = put(told("主导了定价复盘"), 4, { statement: "参与了定价复盘" }), kept = (resume) => ({ mode: "agent", resume, issues: [], stale: true, at: WRITTEN });
+  const line = bullet("Led a pricing review."), [x] = now(facts, line);
+  const held = R.stillRight(kept(line), facts, null, {}, x.confirm);
+  assert.equal(said(now(facts, held)), "");
+  assert.equal(R.stillRight(kept(line), facts, null, {}, "made-up"), null);
+  // a typo put right after that, another fact changed: it stays. The same fact changed again, also a third time back to the second words: it is asked again, or answered already
+  assert.equal(said(now(put(facts, 4, { statement: "参与了定价复盘会" }, day(13)), held)), "");
+  const more = put(facts, 4, { statement: "旁听了定价复盘" }, day(14));
+  assert.deepEqual(wheres(now(more, held)), [REVIEW]);
+  assert.equal(R.stillRight(kept(held), more, null, {}, x.confirm), null, "what was on the page before is not what is agreed to");
+  assert.equal(said(now(put(more, 4, { statement: "参与了定价复盘" }, day(15)), held)), "");
+  // other words in the line: nobody said that of them
+  const other = structuredClone(held); other.experience[0].bullets[1].text = "Ran a pricing review.";
+  assert.deepEqual(wheres(now(facts, other)), [REVIEW]);
+  // a number or a date that does not match, a fact that is gone: not to be waved through
+  for (const list of [now(put(FACTS, 3, { statement: "Cleaned 4,000 order records every week" })), now(FACTS.filter((f) => f.id !== 4)), now(put(FACTS, 2, { end: "2025-07", statement: "Data Analyst Intern at Northwind Foods" }))])
+    assert.ok(list.length && list.every((y) => !y.confirm), said(list));
+});
+
+test("put right by hand: held to the facts of that moment", () => {
+  const four = put(FACTS, 3, { statement: "Cleaned 4,000 order records every week" });
+  const line = change((r) => { r.experience[0].bullets[0].text = "Cleaned 4,000 order records every week."; });
+  const mine = R.heldTo(line, four, ["Data Cleaning\nCleaned 4,000 order records every week."]);
+  assert.equal(said(now(four, mine)), "");
+  // the fact is put back: the line is the one that does not match now, and the resume is not even stale
+  const back = put(four, 3, { statement: "Cleaned 40,000 order records every week" }, day(14));
+  for (const stale of [true, false]) assert.match(said(now(back, mine, { stale })), /Data Cleaning: .*4000/);
+  assert.equal(said(now(back)), "", "the one that was never touched fits again");
 });
 
 test("a typo, a word added, another spelling of the employer: the old line holds", () => {
@@ -136,11 +189,19 @@ test("a date put right: the heading with the old one", () => {
 
 test("a written answer: the same", () => {
   const led = put(FACTS, 4, { statement: "Helped a team of analysts on a pricing review" });
-  const gone = (text, ids, facts = led) => R.changesSince(facts, WRITTEN).goneIn(text, ids);
-  assert.deepEqual(gone("I led a team of analysts on a pricing review.", [4]), ["led"]);
-  assert.deepEqual(gone("I helped a team of analysts.", [4]), []);
-  assert.deepEqual(gone("I led a team of analysts.", [4], FACTS), []);
-  // which facts it rests on is not known: only a sentence that tells the same thing
-  assert.deepEqual(gone("I like orders. I led a team of analysts on a pricing review.", null), ["led"]);
-  assert.deepEqual(gone("I led my school's chess club.", null), []);
+  const look = (text, ids, facts = led, held) => R.changesSince(facts, WRITTEN).review([text], ids, held)?.now ?? null, helped = ["Helped a team of analysts on a pricing review"];
+  for (const text of ["I led a team of analysts on a pricing review.", "I ran the pricing review.", "I owned it."]) assert.deepEqual(look(text, [4]), helped, text);
+  assert.equal(look("Helped a team of analysts.", [4]), null);
+  assert.equal(look("I ran the pricing review.", [4], FACTS), null);
+  assert.equal(look("I cleaned order records.", [3]), null, "another fact");
+  assert.deepEqual(look("I led the review.", [4], put(told("主导了定价复盘"), 4, { statement: "参与了定价复盘" })), ["参与了定价复盘"]);
+  // which facts it rests on was not kept with it: any of them may be the one
+  assert.deepEqual(look("I ran the pricing review.", null), helped);
+  assert.equal(look("I ran the pricing review.", null, FACTS), null);
+  assert.equal(look("I ran the pricing review.", null, put(FACTS, 4, { statement: "Led a team of analysts on a pricing reveiw" })), null, "a typo");
+  // "still right"
+  const held = R.changesSince(led, WRITTEN).told([4]);
+  assert.equal(look("I ran the pricing review.", [4], led, held), null);
+  assert.equal(look("I ran the pricing review.", null, led, held), null);
+  assert.ok(look("I ran the pricing review.", [4], put(led, 4, { statement: "Watched a pricing review" }, day(14)), held));
 });

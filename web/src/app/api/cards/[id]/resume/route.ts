@@ -4,7 +4,7 @@ import { json, one, q } from "@/lib/db";
 import { STALE_PACK } from "@/lib/cards";
 import { factsOnFile, getProfile, stamp } from "@/lib/feed";
 import { fitOnePage, fitsOnePage } from "@/lib/pdf";
-import { asCorrected, asKept, check, issuesNow, tidy, type Kept } from "@/lib/resume";
+import { asCorrected, asKept, check, heldTo, issuesNow, linesOf, tidy, type Kept } from "@/lib/resume";
 import { skillsIn } from "@/lib/vocab";
 import type { Issue, Resume } from "@/lib/types";
 
@@ -19,7 +19,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]/resu
   const [pack, p, onFile] = await Promise.all([one<Kept>(`select p.mode, p.resume, p.issues, (${STALE_PACK}) as stale, ${stamp("p.updated_at")} as at
       from packs p join cards c on c.id = p.card_id where p.card_id = $1 and p.user_id = $2`, [id, u.id]), getProfile(u.id), factsOnFile(u.id)]);
   if (!pack) return NextResponse.json({ error: "not found" }, { status: 404 });
-  const facts = asCorrected(onFile), resume: Resume = structuredClone(asKept(pack.resume, facts, p)), before = new Set(issuesNow(pack, onFile, p, { skillsIn }).map((x) => x.where)), changed = new Set<string>();
+  const facts = asCorrected(onFile), resume: Resume = structuredClone(asKept(pack.resume, facts, p)), before = new Set(issuesNow(pack, onFile, p, { skillsIn }).map((x) => x.where)), changed = new Set<string>(), words: string[] = [];
   const groups = { experience: resume.experience, projects: resume.projects };
   for (const e of b.edits as { group?: unknown; g?: unknown; b?: unknown; heading?: unknown; text?: unknown }[]) {
     const list = e?.group === "experience" || e?.group === "projects" ? groups[e.group] : null;
@@ -28,6 +28,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]/resu
     const heading = e.heading.trim().slice(0, 80), text = e.text.trim().slice(0, 600);
     if (heading === bullet.heading && text === bullet.text) continue;
     Object.assign(bullet, { heading, text });
+    words.push([heading, text].filter(Boolean).join("\n"));
     changed.add(`${e.group === "experience" ? resume.experience[e.g as number].org : resume.projects[e.g as number].name} · ${heading}`);
   }
   for (const g of [...resume.experience, ...resume.projects]) g.bullets = g.bullets.filter((x) => x.text);
@@ -39,7 +40,10 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]/resu
     out = await fitOnePage(out, header);
     if (!(await fitsOnePage(out, header))) issues.push({ where: "", problem: { zh: "超过一页，请写短一些。", en: "Longer than one page: write it shorter." } });
   }
-  // updated_at stays: what the user changed in their facts is told from when it was written, also for the lines not touched here
+  // what the user wrote here, and the check passed, is held to the facts as they are now; updated_at stays: for the lines not touched here,
+  // what changed is told from when they were written
+  const refused = new Set(issues.map((x) => x.where));
+  out = heldTo(out, onFile, linesOf(out, facts).filter((l) => words.includes(l.text) && !l.wheres.some((w) => refused.has(w))).map((l) => l.text));
   await q("update packs set resume = $3::jsonb, issues = $4::jsonb, version = version + 1 where card_id = $1 and user_id = $2",
     [id, u.id, json(out), json(issues)]);
   return NextResponse.json({ ok: true, issues: issuesNow({ ...pack, resume: out, issues }, onFile, p, { skillsIn }) });

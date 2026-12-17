@@ -619,6 +619,44 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
     }
   });
 
+  await t.test("a fact worded weaker: its line is red with the fact beside it; \"still right\" is one click, and the PDF is back without loading the page again", async () => {
+    const id = ids[A];
+    for (const lang of ["zh", "en"]) {
+      const { ctx, page, errors } = await open({ lang }), name = lang === "zh" ? "这句还对" : "Still right";
+      const put = async (f, statement) => assert.equal((await post("/api/facts", { id: f.id, kind: f.kind, org: f.content.org, role: f.content.role, start: f.content.start, end: f.content.end, statement })).status, 200);
+      try {
+        await page.goto(`${base}/apply/${id}`);
+        const editor = page.locator("[data-resume-editor]"), old = await editor.locator("textarea").nth(1).inputValue();
+        const fact = (await (await ask(`${base}/api/facts`)).json()).find((f) => f.content.statement === old), less = `Helped a colleague: ${old}`;
+        assert.ok(fact, `test bug: no fact says ${old}`);
+        await put(fact, less);
+        await page.reload();
+        const issues = page.locator("#issues"), pdf = page.locator(`h2 ~ a[href="/api/cards/${id}/pdf"]`);
+        await issues.waitFor();
+        assert.equal(await pdf.count(), 0);
+        assert.equal(await issues.locator("li").count(), 1, await issues.innerText());
+        assert.ok((await issues.locator("[data-fact-now]").innerText()).includes(less));
+        assert.equal(await page.locator("[data-wrong-line]").count(), 1);
+        assert.equal(await editor.getByRole("button", { name }).count(), 1, "and on its line in the editor");
+        await shot(page, `still-right-${lang}`);
+        await page.setViewportSize({ width: 375, height: 800 });
+        await fits(page, `${lang}: a line to look at again`);
+        await page.setViewportSize({ width: 1200, height: 900 });
+        await page.evaluate(() => { window.__same = true; });
+        await issues.getByRole("button", { name }).click();
+        await pdf.waitFor();
+        assert.equal(await page.locator("#issues, [data-wrong], [data-wrong-line]").count(), 0);
+        assert.equal(await page.evaluate(() => window.__same), true);
+        assert.deepEqual(errors, []);
+        await put(fact, old);
+        // what was agreed to was the other wording: asked once more, and answered for the next test
+        await page.reload();
+        await issues.getByRole("button", { name }).click();
+        await pdf.waitFor();
+      } finally { await ctx.close(); }
+    }
+  });
+
   await t.test("定制材料 and 收藏 while the server is slow: said at once, sent once, and sent even when the page is left", async () => {
     s.script({});
     const { ctx, page } = await open();

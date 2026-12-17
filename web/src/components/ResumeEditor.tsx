@@ -5,7 +5,8 @@ import { tFor, type Locale } from "@/lib/i18n";
 import { foreignIn } from "@/lib/resume-text.mjs";
 import type { Resume } from "@/lib/types";
 import { bulletRows, WRONG_FIRST, type Marked } from "./bullets";
-import { quoteOf, reasonWord, whereWord } from "./stage-text";
+import { StillRight } from "./StillRight";
+import { nowLine, onlyToLook, quoteOf, reasonWord, whereWord } from "./stage-text";
 import { btn } from "./ui";
 
 // Change the wording of a tailored resume by hand. Saving runs the same check as for the AI's resume
@@ -56,7 +57,8 @@ export function ResumeEditor({ locale, cardId, resume, problems }: { locale: Loc
                 className={`mt-0.5 w-full rounded border px-2 py-1 font-medium ${frame}`} maxLength={80} />
               <textarea value={e.text} readOnly={busy} onChange={(ev) => change(i, { text: ev.target.value })} aria-label={t(`${e.where}：内容`, `${e.where}: text`)} aria-invalid={wrong.length > 0}
                 className={`mt-1 w-full rounded border px-2 py-1 ${frame}`} rows={2} maxLength={600} aria-describedby={says || undefined} />
-              {wrong.length > 0 && <div id={`wrong-${i}`} data-wrong className="mt-1 text-xs text-rose-700">{wrong.map((x, k) => <p key={k}>{t("这一句对不上：", "This line does not match: ")}{reasonWord(t, x.problem)}</p>)}</div>}
+              {wrong.length > 0 && <div id={`wrong-${i}`} data-wrong className="mt-1 text-xs text-rose-700">{wrong.map((x, k) => <p key={k}>{!x.confirm && t("这一句对不上：", "This line does not match: ")}{reasonWord(t, x.problem)}{x.now && <span data-fact-now className="block">{nowLine(t, x.now)}</span>}</p>)}</div>}
+              {wrong.map((x) => x.confirm && <StillRight key={x.confirm} locale={locale} url={`/api/cards/${cardId}/confirm`} confirm={x.confirm} about={e.text} />)}
               {foreign[i].length > 0 && (
                 <p id={`lang-${i}`} data-language-hint className="mt-1 text-xs text-amber-800">
                   {/\p{Script=Han}/u.test(foreign[i].join(""))
@@ -73,7 +75,7 @@ export function ResumeEditor({ locale, cardId, resume, problems }: { locale: Loc
         {!busy && after === "failed" && <p className="mt-2 text-rose-700">{t("没能保存，你写的还在这里，请再点一次。还是不行，先复制下来再刷新页面。", "It was not saved. What you wrote is still here: please press again. If it keeps failing, copy your text, then refresh the page.")}</p>}
         {!busy && after === "saved" && (n === 0 ? <p className="mt-2 text-emerald-800">{t("已保存，检查通过。", "Saved and checked.")}</p> : (
           <div className="mt-2 text-rose-700">
-            <p>{t(`已保存，但有 ${n} 处对不上你的事实，PDF 要等改好才能下载：`, `Saved, but ${n === 1 ? "1 place does" : `${n} places do`} not match your facts; the PDF waits until ${n === 1 ? "it is" : "they are"} fixed:`)}</p>
+            <p>{onlyToLook(problems) ? t(`已保存。还有 ${n} 处要核对，核对完 PDF 才能下载：`, `Saved. ${n === 1 ? "1 place is" : `${n} places are`} left to check before the PDF can be downloaded:`) : t(`已保存，但有 ${n} 处对不上你的事实，PDF 要等改好才能下载：`, `Saved, but ${n === 1 ? "1 place does" : `${n} places do`} not match your facts; the PDF waits until ${n === 1 ? "it is" : "they are"} fixed:`)}</p>
             <ul className="mt-1 list-disc space-y-1 pl-5">{problems.map((x, i) => <li key={i} className="break-words">{x.text ? quoteOf(t, x) : `${whereWord(t, x.where)}${t("：", ": ")}${x.where ? reasonWord(t, x.problem) : t(x.problem.zh, x.problem.en)}`}</li>)}</ul>
           </div>
         ))}

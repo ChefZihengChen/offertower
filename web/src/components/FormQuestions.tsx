@@ -1,9 +1,12 @@
 import Link from "next/link";
 import { hintNote, hintText } from "@/app/apply/prep-text";
 import { CopyField } from "@/components/CopyField";
+import { nowLine } from "@/components/stage-text";
+import { StillRight } from "@/components/StillRight";
 import { LOOK_FIRST, ToCheck } from "@/components/ToCheck";
 import { mineCount, type Form, type Question } from "@/lib/form";
 import { tFor, type Locale } from "@/lib/i18n";
+import type { Answer } from "@/lib/types";
 
 // The job's own application form, question by question in the form's order, with what to put in each (the fallback
 // when the browser extension is not there: copy line by line). Work authorization, sponsorship and the voluntary
@@ -21,7 +24,7 @@ export function FormQuestions({ form, cardId, locale, pdfReady, visa = null, chi
   // an optional voluntary one is not
   const mine = mineCount(shown);
   const check = shown.filter((x) => x.check && x.value).length;
-  const first = shown.find(fellBack);
+  const first = shown.find(lookAtFirst);
   return (
     <div>
       <h2 className="font-semibold">{t(`申请表上的 ${shown.length} 个问题`, `The form's ${shown.length} questions`)}</h2>
@@ -48,8 +51,12 @@ export function FormQuestions({ form, cardId, locale, pdfReady, visa = null, chi
 /** Voluntary, required, and no option matches the profile: the user has to choose one. */
 const needsPick = (x: Question) => x.kind === "user" && x.required && x.hint?.code === "voluntary_option";
 
-/** An answer the AI did not get right, so that it is the user's own words: counted in "有 N 条答案要先看一眼". */
-export const fellBack = (x: Question) => !!x.value && x.hint?.code === "fallback";
+/** An answer the AI did not get right, so that it is the user's own words, or one that rests on a fact the user changed since: counted in
+ *  "有 N 条答案要先看一眼". */
+const lookAtFirst = (x: Question) => (!!x.value && x.hint?.code === "fallback") || (!!x.draft && !!x.hint?.confirm);
+export const toLookAt = (form: Form | null) => (form?.questions ?? []).filter(lookAtFirst).length;
+/** One of the common answers the user has to read before using it (lib/types.ts Answer.check): yellow on the job's page, counted there too. */
+export const toLook = (a: Answer) => !!a.check && !!a.value;
 
 function Row({ x, id, cardId, locale, pdfReady, visa }: { x: Question; id?: string; cardId: number; locale: Locale; pdfReady: boolean; visa: string | null }) {
   const t = tFor(locale);
@@ -78,7 +85,7 @@ function Row({ x, id, cardId, locale, pdfReady, visa }: { x: Question; id?: stri
       : voluntary ? t("自愿填写：答不答、怎么答由你决定，不影响申请", "Voluntary: whether and how to answer is up to you")
       : hintText(t, x.hint) ?? t("你的资料里没有这一项，需要你自己答", "Not in your profile: answer this yourself");
     return (
-      <div className="py-2.5">
+      <div id={id} className="scroll-mt-16 py-2.5">
         <p className="text-xs text-slate-500">{x.label}{req}</p>
         <p className={`mt-0.5 text-sm ${voluntary || x.kind === "consent" ? "text-slate-600" : "text-rose-700"}`}>{tag}</p>
         {x.options.length > 0 && x.options.length <= 6 && x.kind === "user" && !voluntary && (
@@ -86,6 +93,8 @@ function Row({ x, id, cardId, locale, pdfReady, visa }: { x: Question; id?: stri
         )}
         {/* a draft that failed the fact check: shown to be corrected, with no copy button and never sent to the extension */}
         {x.draft && <p className="mt-1 rounded-md bg-slate-50 p-2 text-sm break-words whitespace-pre-wrap text-slate-600">{x.draft}</p>}
+        {x.draft && x.hint?.now && <p data-fact-now className="mt-1 text-sm break-words text-slate-700">{nowLine(t, x.hint.now)}</p>}
+        {x.draft && x.hint?.confirm && <StillRight locale={locale} url={`/api/cards/${cardId}/confirm`} confirm={x.hint.confirm} about={x.label} />}
       </div>
     );
   }

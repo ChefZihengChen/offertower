@@ -27,7 +27,8 @@ alter table public.tasks add column if not exists fetched_at timestamptz;
 --   auto_step   prepare (the page reads the form) | write | review | fix
 --   auto_error  why it failed: a short code (lib/tailor-run-core.ts FAIL_CODES)
 --   auto_at     since when it has been in this state; the queue goes by it
---   auto_draft  the draft so far, its round and what was wrong with it, so "continue" goes on from there; emptied when the task ends
+--   auto_draft  the draft so far, its round and what was wrong with it, so "continue" goes on from there; emptied when the task ends.
+--               A task an AI in a chat has taken: only {"given": when it got the facts} (lib/agent.ts taskGet)
 --   auto_run    the number of the run the task belongs to. It goes up every time a run starts, is paused or is cancelled, and
 --               everything a run writes names its number, so an answer that comes in late changes nothing.
 alter table public.tasks add column if not exists auto_state text check (auto_state in ('queued', 'running', 'paused', 'failed'));

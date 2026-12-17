@@ -8,6 +8,7 @@ import { cardView, claimPrep, packInputs, PREP_COLS, savedList, type CardRow } f
 import { DEV_DIR, json, one, q } from "./db";
 import { getFacts, getProfile } from "./feed";
 import { quotaOf, QuotaFull } from "./quota";
+import { moment } from "./resume";
 import * as C from "./tailor-run-core";
 import type { CustomJob } from "./types";
 import { customHash, want } from "./want";
@@ -191,7 +192,8 @@ class Failed extends Error {
   constructor(public code: C.FailCode, public problems: C.Problem[] = []) { super(code); }
 }
 
-type Brought = { step: "prepare" | "write" | "review" | "fix"; state?: C.RunState } | { result: Record<string, unknown>; from: string | null };
+type From = { digest: string | null; read: string } | null;
+type Brought = { step: "prepare" | "write" | "review" | "fix"; state?: C.RunState } | { result: Record<string, unknown>; from: From };
 
 /** THE ONLY PLACE WHAT AN AI WROTE IN A BACKGROUND RUN IS KEPT: the draft on its way (tasks.auto_draft) and the finished result
  *  (through taskSubmit, with every check). Nothing else may write it; a record of results belongs here. Both write only while
@@ -280,10 +282,10 @@ async function work(t: Task, signal: AbortSignal, ask: (system: string, input: s
     if (got.body.code === "task_closed" || got.body.code === "no_task") throw new Stopped();
     throw new Failed(got.body.code === "no_facts" ? "no_facts" : "no_pack");
   }
-  let from: string | null = null;   // the digest of what the task below holds: it goes with the pack
+  let from: From = null;   // the digest of what the task below holds, and when it was read: they go with the pack
   /** The task with the facts and the profile as they are now. */
   const now = async (was: C.TailorTask): Promise<C.TailorTask> => {
-    from = await packInputs(t.user_id);
+    from = { digest: await packInputs(t.user_id), read: moment() };
     const [facts, who] = await Promise.all([getFacts(t.user_id), getProfile(t.user_id)]);
     if (!facts.length) throw new Failed("no_facts");
     return { ...was, ...(taskFacts(facts) as Pick<C.TailorTask, "facts" | "needs_english">), fits: answerFits(facts, was.job, was.posting), tidy: readyForReview(facts, who) };

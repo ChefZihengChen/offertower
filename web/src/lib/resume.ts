@@ -636,7 +636,11 @@ export const oldDateIn = (f: Fact) => (f.content.gone_dates ?? []).some((d) => d
 /** What has to be kept beside the other facts when one is deleted. */
 export const leftBehind = (fact: Fact, all: Fact[], at: string) => left(fact, all, at, CORRECTED);
 /** What the user did to the facts on file since something was written from them. */
-export const changesSince = (onFile: Fact[], at: string) => changes(onFile, at, CORRECTED);
+export const changesSince = (onFile: Fact[], at: string, read?: string | null) => changes(onFile, at, CORRECTED, read);
+/** This moment, the way content.was has it: asked before the facts are read, and kept with what is written from them (Resume read). */
+export const moment = () => new Date().toISOString().replace("Z", "000Z");
+/** A resume as an AI handed it in, with only what is an AI's to write, and when the facts for it were read. */
+export const asWritten = ({ education, experience, projects, skills, publications }: Resume, read: string): Resume => ({ education, experience, projects, skills, ...(publications ? { publications } : {}), read });
 
 /** A resume as read from the database: one kept by an earlier version may lack a field (a bullet without "heading"), which every
  *  page, the PDF and the check count on. Nothing is written in: what is missing is empty. */
@@ -1068,57 +1072,69 @@ export function cleanStrings<T>(v: T, found: string[] = []): T {
 /** A resume that was kept. at: when it was written (the time of the last hand-in, not of a wording changed by hand), like Fact.updated_at. */
 export type Kept = { mode: string; resume: Resume; issues: Issue[] | null; stale: boolean; at: string };
 
-/** Which facts each line of it rests on, by the name the check gives the line. A heading rests on the facts of its own kind about the place;
- *  one that has none of those left cannot say what it rested on, and neither can a line without ids (both null). */
-function restsOn(r: Resume, facts: Fact[]) {
-  const out = new Map<string, (number | null)[]>();
-  const add = (where: string, ids: (number | null)[]) => out.set(where, [...(out.get(where) ?? []), ...(ids.length ? ids : [null])]);
-  const about = (kind: string, n: string) => { const own = facts.filter((f) => f.kind === kind && (orgKey(f) === norm(n).trim() || near(orgKey(f), norm(n).trim()))).map((f) => f.id); return own.length ? own : [null]; };
-  for (const e of r.experience) {
-    for (const w of [`${e.org} · ${e.title}`, e.org]) add(w, [...(e.fact_ids ?? []), ...about("experience", e.org)]);
-    for (const b of e.bullets) add(`${e.org} · ${b.heading}`, b.fact_ids);
-  }
-  for (const p of r.projects) {
-    add(p.name, p.fact_ids ?? p.bullets.flatMap((b) => b.fact_ids));
-    for (const b of p.bullets) add(`${p.name} · ${b.heading}`, b.fact_ids);
-  }
-  for (const e of r.education) add(e.school, [...e.fact_ids, ...about("education", e.school)]);
-  for (const g of r.skills) add(g.category, g.fact_ids);
-  for (const p of r.publications ?? []) add(`Publications · ${p.text.slice(0, 60)}`, p.fact_ids);
+/** A line of a resume and what it rests on. key: components/bullets.ts bulletRows (a heading: "experience-0"). wheres: the names the check
+ *  gives it. heads: titles, names and lists, parts: sentences; text: all of it. ids: the facts it cites, for a heading the ones of its own
+ *  kind about the place. rests: those and the ones named with it; null: what it rested on cannot be told any more. under: the employer a
+ *  bullet stands under. */
+type Line = { key: string; wheres: string[]; heads: string[]; parts: string[]; text: string; ids: number[]; rests: (number | null)[]; under?: string };
+export function linesOf(r: Resume, facts: Fact[]): Line[] {
+  const out: Line[] = [];
+  const add = (key: string, wheres: string[], heads: (string | null)[], parts: string[], ids: number[], rests: (number | null)[] = ids, under?: string) =>
+    out.push({ key, wheres, heads: heads.filter((x) => x !== null), parts, text: [...heads, ...parts].filter(Boolean).join("\n"), ids, rests: rests.length ? rests : [null], ...(under ? { under } : {}) });
+  const heading = (key: string, wheres: string[], heads: (string | null)[], kind: string, n: string, cited: number[]) => {
+    const own = facts.filter((f) => f.kind === kind && (orgKey(f) === norm(n).trim() || near(orgKey(f), norm(n).trim()))).map((f) => f.id);
+    add(key, wheres, heads, [], own.length ? own : cited, kind === "project" ? cited : [...cited, ...(own.length ? own : [null])]);
+  };
+  const bullets = (key: string, n: string, list: Bullet[]) => list.forEach((b, i) => add(`${key}-${i}`, [`${n} · ${b.heading}`], [b.heading], [b.text], b.fact_ids, b.fact_ids, key.startsWith("experience") ? n : undefined));
+  r.experience.forEach((e, i) => { heading(`experience-${i}`, [`${e.org} · ${e.title}`, e.org], [e.org, e.title, e.location], "experience", e.org, e.fact_ids ?? []); bullets(`experience-${i}`, e.org, e.bullets); });
+  r.projects.forEach((p, i) => { heading(`projects-${i}`, [p.name], [p.name], "project", p.name, p.fact_ids ?? p.bullets.flatMap((b) => b.fact_ids)); bullets(`projects-${i}`, p.name, p.bullets); });
+  r.education.forEach((e, i) => heading(`education-${i}`, [e.school], [e.school, e.degree, e.location, ...e.details], "education", e.school, e.fact_ids));
+  r.skills.forEach((g, i) => add(`skills-${i}`, [g.category], g.items, [], g.fact_ids));
+  (r.publications ?? []).forEach((p, i) => add(`publications-${i}`, [`Publications · ${p.text.slice(0, 60)}`], [], [p.text], p.fact_ids));
   return out;
 }
 
-/** The lines that still say what the user has since taken out of the fact they rest on. */
-export function goneFrom(r: Resume, goneIn: (text: string, ids: number[]) => string[]): Issue[] {
-  const lines: [string, string, number[]][] = [
-    ...r.experience.flatMap((e) => e.bullets.map((b): [string, string, number[]] => [`${e.org} · ${b.heading}`, `${b.heading} ${b.text}`, b.fact_ids])),
-    ...r.projects.flatMap((p) => p.bullets.map((b): [string, string, number[]] => [`${p.name} · ${b.heading}`, `${b.heading} ${b.text}`, b.fact_ids])),
-    ...r.education.map((e): [string, string, number[]] => [e.school, e.details.join(". "), e.fact_ids]),
-    ...(r.publications ?? []).map((p): [string, string, number[]] => [`Publications · ${p.text.slice(0, 60)}`, p.text, p.fact_ids]),
-  ];
-  return lines.flatMap(([where, text, ids]) => { const gone = goneIn(text, ids); return gone.length ? [{ where, problem: goneSaid(gone) }] : []; });
-}
-export const goneSaid = (gone: string[]) => ({ zh: `${gone.map((w) => `「${w}」`).join("、")}是你改这条事实之前的说法，现在的事实里没有了`, en: `${quote(gone)} is how this fact read before you changed it, and it does not say so now` });
+/** Said of a line, or an answer, that rests on a fact which says something else now. */
+export const LOOK_AGAIN = { zh: "这条经历你改过，看看这句还对不对", en: "You changed this experience: check whether this line is still right" };
 
 /** What does not hold in a resume that was kept, against the facts on file now (lib/feed.ts factsOnFile). One that was found right when it was
- *  written stays so line by line: only a line that rests on a fact the user really changed or took away since can stop matching, and
- *  one that says what they took out of it does. A fact added changes nothing that is there, and neither does a check that was made
- *  stricter in the meantime. What the app only laid out (no_ai) nobody has reviewed: all of it is checked each time. */
+ *  written stays so line by line: only a line that rests on a fact the user really changed or took away since can stop matching. When the
+ *  fact says something else now and does not say all of the line, the line is to be looked at by the user, whatever its words are (lib/corrected.mjs
+ *  changesSince). A fact added changes nothing that is there, and neither does a check that was made stricter in the meantime. What the
+ *  app only laid out (no_ai) nobody has reviewed: all of it is checked each time. */
 export function issuesNow(kept: Kept, onFile: Fact[], who?: Who | null, opts: { skillsIn?: (s: string) => string[] } = {}): Issue[] {
   const then = kept.issues ?? [], whole = then.filter((x) => !x.where), found = new Set(then.map((x) => x.where));
-  const ids = new Set(onFile.map((f) => f.id)), now = asCorrected(onFile), r = asKept(kept.resume, now, who), rests = restsOn(r, now);
-  const agent = kept.mode === "agent";
-  if (agent && !kept.stale && whole.length === then.length && ![...rests.values()].flat().some((id) => id !== null && !ids.has(id))) return then;
-  const since = changesSince(onFile, kept.at), key = (x: Issue) => `${x.where}\n${x.problem.en}`;
+  const ids = new Set(onFile.map((f) => f.id)), now = asCorrected(onFile), r = asKept(kept.resume, now, who), lines = linesOf(r, now);
+  const agent = kept.mode === "agent", held = new Map((r.held ?? []).map((h) => [h.text, h.facts]));
+  if (agent && !kept.stale && whole.length === then.length && !held.size && !lines.some((l) => l.rests.some((id) => id !== null && !ids.has(id)))) return then;
+  const since = changesSince(onFile, kept.at, r.read), key = (x: Issue) => `${x.where}\n${x.problem.en}`;
   const all = check(r, now, who, opts);
   // what is wrong also without the facts added since: for a line that rests on a changed one, whatever is said of it now
-  const without = since.older.length === now.length ? all : check(r, since.older, who, opts), held = new Set(without.flatMap((x) => [x.where, key(x)]));
+  const without = since.older.length === now.length ? all : check(r, since.older, who, opts), stays = new Set(without.flatMap((x) => [x.where, key(x)]));
   const before = agent ? new Set(check(r, since.then, who, opts).map(key)) : new Set<string>();
-  const touched = (where: string) => found.has(where) || (rests.get(where) ?? [null]).some((id) => id === null || since.touched(id));
-  const wrong = all.filter((x) => (touched(x.where) ? held.has(x.where) : held.has(key(x)) && !before.has(key(x))));
-  // not said twice of one line: "led a team" is not in the facts, and "led" was taken out of them
-  const said = (g: Issue) => wrong.some((x) => x.where === g.where && [...g.problem.en.matchAll(/"([^"]+)"/g)].every((m) => lc(x.problem.en).includes(lc(m[1]))));
-  return [...wrong, ...goneFrom(r, since.goneIn).filter((g) => !said(g)), ...whole];
+  const touched = (where: string) => {
+    const here = lines.filter((l) => l.wheres.includes(where));
+    return found.has(where) || !here.length || here.some((l) => l.rests.some((id) => id === null || since.touched(id, held.get(l.text))));
+  };
+  const wrong = all.filter((x) => (touched(x.where) ? stays.has(x.where) : stays.has(key(x)) && !before.has(key(x))));
+  const looks = lines.flatMap((l) => { const look = since.review(l.parts, l.ids, held.get(l.text), { heads: l.heads, under: l.under }); return look ? [{ l, look }] : []; });
+  // what the check refuses is not the user's to call right: such a line is changed, or written again
+  return [...wrong.map((x) => { const at = looks.find(({ l }) => l.wheres.includes(x.where)); return at ? { ...x, now: at.look.now } : x; }),
+    ...looks.filter(({ l }) => !wrong.some((x) => l.wheres.includes(x.where))).map(({ l, look }): Issue => ({ where: l.wheres[0], problem: LOOK_AGAIN, now: look.now, confirm: `${l.key}:${look.mark}`, line: l.key, said: l.text.replace(/\n/g, l.parts.length ? ": " : ", ") })),
+    ...whole];
+}
+
+/** The resume with these lines (Line text) held to what their facts say now; what is kept of lines that are not there any more goes. */
+export function heldTo(r: Resume, onFile: Fact[], texts: string[]): Resume {
+  const lines = linesOf(r, asCorrected(onFile)), since = changesSince(onFile, moment());
+  const held = lines.flatMap((l) => { const facts = texts.includes(l.text) ? since.told(l.ids) : r.held?.find((h) => h.text === l.text)?.facts; return facts ? [{ text: l.text, facts }] : []; });
+  return { ...r, held };
+}
+/** The user calls a line still right, by the mark it has in issuesNow (Issue confirm). null: no line has that mark (any more). */
+export function stillRight(kept: Kept, onFile: Fact[], who: Who | null | undefined, opts: { skillsIn?: (s: string) => string[] }, confirm: string): Resume | null {
+  const x = issuesNow(kept, onFile, who, opts).find((i) => !!i.confirm && i.confirm === confirm);
+  const r = asStored(kept.resume), l = x && linesOf(r, asCorrected(onFile)).find((y) => y.key === x.line);
+  return l ? heldTo(r, onFile, [l.text]) : null;
 }
 
 /** What the app makes without the user's AI: the facts as written, grouped the way a resume is. Never shown as AI output. */

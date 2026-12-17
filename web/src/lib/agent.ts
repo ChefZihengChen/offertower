@@ -8,7 +8,7 @@ import { agentDrafts, openQuestions } from "@/app/apply/form-pack";
 import { baseInputs, keepBase, latestBase, STALE_BASE } from "./base";
 import { cardView, jobOf, packInputs } from "./cards";
 import { json, one, q } from "./db";
-import { getFacts, getProfile } from "./feed";
+import { factsOnFile, getFacts, getProfile, stamp } from "./feed";
 import { answerFlagsOf, answerProblem, givenAnswers, SAFE_NOTE, type Form } from "./form";
 import { planView, plan, stateText } from "./interview";
 import { FUNCTION, PLACES, SEEKING, VISA } from "./labels";
@@ -16,7 +16,7 @@ import { saveSourcedFacts, type NewFact } from "./onboard";
 import { fitOnePage, fitsOnePage } from "./pdf";
 import { MAX_FACTS, missingRequired } from "./required";
 import { DAILY_LIMIT } from "./quota";
-import { answerAsks, answerClaims, answerFlags, asStored, check, filledIn, needsEnglish, numbersClaimed, numbersIn, numbersSaid, oldDateIn, RESUME_RULES, RESUME_SCHEMA, startingResume, tidy } from "./resume";
+import { answerAsks, answerClaims, answerFlags, asStored, asWritten, changesSince, check, filledIn, moment, needsEnglish, numbersClaimed, numbersIn, numbersSaid, oldDateIn, RESUME_RULES, RESUME_SCHEMA, startingResume, tidy } from "./resume";
 import { foreignIn, IN_ENGLISH } from "./resume-text.mjs";
 import { keywordsKept } from "./tailor-run-core";
 import type { Answer, Fact, Issue, Resume } from "./types";
@@ -123,7 +123,7 @@ export async function interviewNext(userId: string): Promise<Out> {
 
 // ---------------------------------------------------------------------------- tasks
 
-type TaskRow = { id: number; kind: "base" | "tailor"; card_id: number | null; status: string; tries: number; last_error: unknown; created_at: string };
+type TaskRow = { id: number; kind: "base" | "tailor"; card_id: number | null; status: string; tries: number; last_error: unknown; created_at: string; given: string | null };
 
 /** A base resume task is due when there are facts and no base resume made from them that the user's AI or the app's
  *  model wrote (the plain one made without AI does not count, nor one that is stale). Made here, at most one open at a time. */
@@ -205,7 +205,7 @@ export async function tasksList(userId: string): Promise<Out> {
 }
 
 const taskOf = (userId: string, id: number) =>
-  one<TaskRow>("select id::int, kind, card_id::int, status, tries, last_error, created_at from tasks where id = $1 and user_id = $2", [id, userId]);
+  one<TaskRow>("select id::int, kind, card_id::int, status, tries, last_error, created_at, auto_draft->>'given' as given from tasks where id = $1 and user_id = $2", [id, userId]);
 
 /** A fact as an AI sees it: without what the user corrected, and then without the quote it stood in (lib/types.ts quote_before). */
 const factView = (f: Fact) => ({ id: f.id, kind: f.kind, ...f.content, quote: f.content.quote_before ? undefined : f.content.quote, quote_before: undefined, was: undefined, gone_dates: undefined, dates_told: undefined,
@@ -283,8 +283,9 @@ export async function taskGet(userId: string, id: number, o: { byPage?: boolean 
   if (!t) return { status: 404, body: { ok: false, code: "no_task", message: `There is no task ${id}. Run \`node oj.mjs tasks\`.` } };
   if (t.status !== "open") return needs("task_closed", { message: `Task ${id} is ${t.status}.` });
   if (!o.byPage) {
-    // fetched_at: the page now says "your AI is working on it"
-    const mine = await one(`update tasks set fetched_at = now(), auto_state = null, auto_step = null, auto_error = null, auto_draft = null,
+    // fetched_at: the page now says "your AI is working on it". given: since when the chat has the facts (changedUnder); a hand-in that is refused
+    // does not move it, as it does fetched_at. It is no draft of the page's (lib/tailor-run-core.ts readState) and goes when the task ends
+    const mine = await one(`update tasks set fetched_at = now(), auto_state = null, auto_step = null, auto_error = null, auto_draft = jsonb_build_object('given', ${stamp("now()")}),
                                              auto_run = case when auto_state is null then auto_run else auto_run + 1 end
                              where id = $1 and status = 'open' and (auto_state is null or auto_state in ('paused', 'failed')) returning id`, [id]);
     if (!mine) return needs("in_progress", { message: "The web page is already tailoring this job with the user's AI. Leave it; to do it here instead, the user presses Pause on the page first." });
@@ -423,19 +424,37 @@ function reviewProblem(body: Record<string, unknown>): Out | null {
   return null;
 }
 
+/** The facts a hand-in from a chat names that say something else now than when that chat was given the task: it was written, and reviewed,
+ *  from words the user has taken back since. Facts it does not name may change as they like; one that is gone the check finds. */
+async function changedUnder(userId: string, t: TaskRow, body: Record<string, unknown>): Promise<Out | null> {
+  if (!t.given) return null;
+  const named = new Set<number>(), look = (v: unknown, key = ""): void => {
+    if (Array.isArray(v)) return key === "fact_ids" ? v.forEach((n) => Number.isInteger(n) && named.add(n as number)) : v.forEach((x) => look(x));
+    if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) look(x, k);
+  };
+  for (const k of ["resume", "why_company", "why_role", "answers"]) look(body[k]);
+  if (Array.isArray(body.english)) for (const x of body.english as { id?: unknown }[]) if (Number.isInteger(x?.id)) named.add(x.id as number);
+  const onFile = await factsOnFile(userId), since = changesSince(onFile, t.given, t.given), now = new Map((await getFacts(userId)).map((f) => [f.id, f]));
+  const changed = [...named].filter((id) => now.has(id) && since.touched(id)).sort((a, b) => a - b);
+  return changed.length ? needs("facts_changed", { facts: changed.map((id) => factView(now.get(id)!)), message: `Nothing was kept. The user changed ${changed.map((id) => `fact ${id}`).join(", ")} after you read this task, and your draft rests on what ${changed.length > 1 ? "they" : "it"} said before. `
+    + `Run \`node oj.mjs task get ${t.id}\` again, write those lines from the facts as they are now, review them, and submit.`, zh: `没有保存。你取任务之后，用户改过事实 ${changed.join("、")}，草稿里引用的还是改之前的说法。请重新取任务，按现在的事实改好、重新审过再交。` }) : null;
+}
+
 /** A result handed in: by the AI in a chat (run null), or by the page's own run (its number). The checks are the same.
- *  madeFrom: what the page's run had it reviewed against (cards.ts packInputs); from a chat, what is there at this moment. */
-export async function taskSubmit(userId: string, id: number, body: Record<string, unknown>, run: number | null = null, madeFrom?: string | null): Promise<Out> {
+ *  madeFrom: what the page's run had it reviewed against (cards.ts packInputs) and when it read that; from a chat, what is there at this moment. */
+export async function taskSubmit(userId: string, id: number, body: Record<string, unknown>, run: number | null = null, madeFrom?: { digest: string | null; read: string } | null): Promise<Out> {
   const t = await taskOf(userId, id);
   if (!t) return { status: 404, body: { ok: false, code: "no_task", message: `There is no task ${id}.` } };
   if (t.status !== "open") return needs("task_closed", { message: `Task ${id} is ${t.status}.` });
   const shape = shapeProblem(body.resume);
   if (shape) return refuse(t, [{ where: "resume", problem: { zh: shape, en: shape } }], run);
-  const from = madeFrom ?? await (t.kind === "base" ? baseInputs : packInputs)(userId);
+  const { digest: from, read } = madeFrom ?? { digest: await (t.kind === "base" ? baseInputs : packInputs)(userId), read: moment() };
+  const old = run === null ? await changedUnder(userId, t, body) : null;
+  if (old) return old;
   const p = await getProfile(userId);
   const eng = withEnglish(await getFacts(userId), body.english);
   const facts = eng.facts;
-  let resume = tidy(asStored(body.resume as Resume), facts, p);
+  let resume = asWritten(tidy(asStored(body.resume as Resume), facts, p), read);
   const issues: Issue[] = [...eng.issues, ...check(resume, facts, p, { skillsIn, english: true })];
   const header = p?.resume_header ?? {};
   if (!issues.length && !(await fitsOnePage(resume, header))) {
@@ -456,7 +475,7 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
   }
 
   // tailor: the resume, the two short answers and the form's questions, all checked before any of it is kept
-  const pack = await one<{ answers: Answer[]; form: Form | null }>("select answers, form from packs where card_id = $1 and user_id = $2", [t.card_id, userId]);
+  const pack = await one<{ answers: Answer[]; form: Form | null; at: string; read: string | null }>(`select answers, form, ${stamp("updated_at")} as at, resume->>'read' as read from packs where card_id = $1 and user_id = $2`, [t.card_id, userId]);
   if (!pack) return needs("no_pack", { message: "The web page has not prepared this job yet. Open it on /apply and try again." });
   const c = await cardView(userId, t.card_id!);
   const j = c ? jobOf(c) : null;
@@ -467,7 +486,7 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
   // to be about the company or the job)
   const unsure = new Set((Array.isArray(body.review) ? body.review as { where?: unknown; unsure?: unknown }[] : [])
     .filter((x) => x && x.unsure === true && typeof x.where === "string").map((x) => String(x.where).trim().replace(/^answers\./, "")));
-  const short: Record<string, string> = {}, flagged: Record<string, string[]> = {};
+  const short: Record<string, string> = {}, rests: Record<string, number[]> = {}, flagged: Record<string, string[]> = {};
   for (const key of ["why_company", "why_role"]) {
     const a = body[key] as { answer?: unknown; fact_ids?: unknown } | undefined;
     const text = typeof a?.answer === "string" ? a.answer.trim().slice(0, 2000) : "";
@@ -476,6 +495,7 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
     const problem = answerProblem(text, ids, facts, ANSWER_TOOLS, around, "", employer);
     if (problem) issues.push({ where: key, problem, ...(problem.ask ? { ask: true as const } : {}) });
     short[key] = text;
+    rests[key] = ids;
     const flags = answerFlagsOf(text, ids, facts, { numbersIn: numbersClaimed, skillsIn, flags: answerFlags });
     if (flags.length && unsure.has(key)) flagged[key] = flags;
   }
@@ -497,7 +517,10 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
   const look = (k: string) => (flagged[k] ? { zh: `${note.zh}「${flagged[k].join("」「")}」你的事实里没有，说的若是公司就不用管。`,
     en: `${note.en} "${flagged[k].join('", "')}" is not in your facts: nothing to do if it is about the company.` } : note);
   // check: the page marks the answer for the user to look at (safe version, or the reviewer was unsure)
-  const answers = pack.answers.map((a) => (short[a.key] ? { ...a, value: short[a.key], note: safe.has(a.key) ? SAFE_NOTE : look(a.key), check: safe.has(a.key) || !!flagged[a.key] } : a));
+  // an earlier one that was not written again stays, and what its facts said when it was written with it: the pack is a new one from now on
+  const before = changesSince(await factsOnFile(userId), pack.at, pack.read);
+  const answers = pack.answers.map((a) => (short[a.key] ? { ...a, held: undefined, fact_ids: rests[a.key], value: short[a.key], note: safe.has(a.key) ? SAFE_NOTE : look(a.key), check: safe.has(a.key) || !!flagged[a.key] }
+    : a.key.startsWith("why_") && a.value ? { ...a, held: before.wrote(a.fact_ids?.length ? a.fact_ids : null, a.held) } : a));
   // "posting asks -> your words": the right side is said of the user too, so it must stand in the resume that was checked, or in their facts
   const printed = [...resume.education.flatMap((e) => [e.school, e.degree, ...(e.details ?? [])]), ...resume.experience.flatMap((e) => [e.org, e.title, ...e.bullets.flatMap((b) => [b.heading, b.text])]),
     ...resume.projects.flatMap((x) => [x.name, ...x.bullets.flatMap((b) => [b.heading, b.text])]), ...(resume.publications ?? []).map((x) => x.text), ...resume.skills.map((s) => `${s.category}: ${s.items.join(", ")}`),

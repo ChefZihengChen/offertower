@@ -1,7 +1,7 @@
 import "server-only";
 import { json, one } from "./db";
-import { getFacts, getProfile, stamp } from "./feed";
-import { asStored, check, filledIn, plainResume, tidy, type Kept } from "./resume";
+import { factsOnFile, getFacts, getProfile, stamp } from "./feed";
+import { asStored, asWritten, check, filledIn, moment, plainResume, stillRight, tidy, type Kept } from "./resume";
 import { skillsIn } from "./vocab";
 import type { Issue, Resume } from "./types";
 
@@ -25,6 +25,13 @@ export async function latestBase(userId: string) {
 /** A base resume for lib/resume.ts issuesNow. */
 export const baseKept = (b: Base): Kept => ({ mode: b.content.mode, resume: b.content, issues: b.content.issues, stale: b.stale, at: b.at });
 
+/** The user calls a line of it still right (lib/resume.ts stillRight). False when that line, or a fact under it, is not what they saw any more. */
+export async function baseStillRight(userId: string, confirm: string) {
+  const [b, onFile, p] = await Promise.all([latestBase(userId), factsOnFile(userId), getProfile(userId)]);
+  const held = b && stillRight(baseKept(b), onFile, p, { skillsIn }, confirm)?.held;
+  return !!held && !!(await one("update base_resumes set content = content || jsonb_build_object('held', $3::jsonb) where user_id = $1 and version = $2 returning version", [userId, b!.version, json(held)]));
+}
+
 /** The base resume a job may start from. */
 export const baseToStartFrom = async (userId: string) => { const b = await latestBase(userId); return b && !b.stale ? b.content : null; };
 
@@ -37,12 +44,12 @@ export const keepBase = (userId: string, content: Base["content"], madeFrom: str
 /** The base resume, built again from all the facts: the facts as written, grouped the way a resume is (the user's own
  *  AI writes the polished one and hands it in through lib/agent.ts). */
 export async function makeBase(userId: string): Promise<Omit<Base, "stale" | "at">> {
-  const from = await baseInputs(userId);
+  const from = await baseInputs(userId), read = moment();
   const [p, all, last] = await Promise.all([getProfile(userId), getFacts(userId), latestBase(userId)]);
   if (!all.length) throw new Error("no_facts");
   // the same clean-up and checks as a tailored resume (lib/resume.ts): a location or link the facts and header do not
   // hold is taken out, and whatever is still unbacked is listed
   const resume = tidy(filledIn(plainResume(all), all, p), all, p);
-  const content = { ...resume, gaps: [] as string[], issues: check(resume, all, p, { skillsIn }), mode: "no_ai", made_at: new Date().toISOString() } as Base["content"];
+  const content = { ...asWritten(resume, read), gaps: [] as string[], issues: check(resume, all, p, { skillsIn }), mode: "no_ai", made_at: new Date().toISOString() } as Base["content"];
   return { version: (await keepBase(userId, content, from))?.version ?? (last?.version ?? 0) + 1, content };
 }

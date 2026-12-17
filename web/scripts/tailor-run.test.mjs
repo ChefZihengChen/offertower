@@ -1047,6 +1047,9 @@ test("the page tailors with the user's own AI, end to end", { timeout: 900_000, 
     // 5. the page's own run, with an AI that remembers the old ones. The earlier version, meanwhile, says it on its row and does not leave either
     assert.match(await zh("/apply"), new RegExp(`data-ready-row="${first}"[\\s\\S]*?href="/apply/${first}#wrong-first"[^>]*>简历有 \\d+ 处对不上`));
     assert.equal((await pdf(first)).status, 409);
+    // a number that is certainly another one is not the user's to call right
+    const shownNow = await zh(`/apply/${first}`);
+    assert.ok(shownNow.includes("现在的事实：「Cleaned 4,000 order records」") && !/data-still-right="experience-\d+-\d+:/.test(shownNow));
     const html = plain(await write({ writer: ["extra"], fixer: ["same"], lines: { bullet: "Cleaned 40,000 order records by Aug 2023", cite: cleaned.id } }));
     assert.doesNotMatch(s.calls("writer")[0].input, OLD);
     assert.ok(seen().every((l) => !OLD.test(JSON.stringify(l.facts))));
@@ -1071,11 +1074,15 @@ test("the page tailors with the user's own AI, end to end", { timeout: 900_000, 
     await write({});
   });
 
+  const zh = async (p) => (await (await ask(`${base}${p}`, { headers: { cookie: "lang=zh" } })).text()).replace(/<script[\s\S]*?<\/script>/g, "").replace(/<!-- -->/g, "");
+  const pdfOf = (id) => ask(`${base}/api/cards/${id}/pdf`, { headers: { cookie: "lang=zh" } });
+  const rowOf = async (id) => { const h = await zh("/apply"), from = h.indexOf(`data-ready-row="${id}"`), to = h.indexOf("data-ready-row", from + 20); return h.slice(from, to < 0 ? undefined : to); };
+  const FITS = "这份还能用，不用重做；想把新内容写进去，再重新定制。", LOOK = "这条经历你改过，看看这句还对不对";
+  const marks = (h) => [...new Set([...h.matchAll(/data-still-right="([^"]+)"/g)].map((m) => m[1]))];
+
   await t.test("materials written earlier: a typo put right or an experience added leaves them as they are, a verb changed or a fact taken away does not; by hand it comes back (user test, 2026-12-17)", async () => {
-    const org = "Harborpoint Foods", role = "Data Analyst Intern", plain = (h) => h.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<!-- -->/g, "");
-    const zh = async (p) => plain(await (await ask(`${base}${p}`, { headers: { cookie: "lang=zh" } })).text()), pdf = () => ask(`${base}/api/cards/${first}/pdf`);
-    const row = async () => { const h = await zh("/apply"), at = h.indexOf(`data-ready-row="${first}"`); return h.slice(at, h.indexOf("data-ready-row", at + 20) < 0 ? undefined : h.indexOf("data-ready-row", at + 20)); };
-    const FITS = "这份还能用，不用重做；想把新内容写进去，再重新定制。", tell = async (kind, r, statement) => (await post("/api/facts", { kind, org, role: r, start: "2023-06", end: "2023-08", statement })).id;
+    const org = "Harborpoint Foods", role = "Data Analyst Intern", pdf = () => pdfOf(first), row = () => rowOf(first);
+    const tell = async (kind, r, statement) => (await post("/api/facts", { kind, org, role: r, start: "2023-06", end: "2023-08", statement })).id;
     const ids = [await tell("experience", role, `${role} at ${org}`), await tell("accomplishment", "Team", "Led a team of analysts on a priceing review"), await tell("accomplishment", "Orders", "Sorted the incoming order forms")];
     const fact = async (id) => (await factList()).find((f) => f.id === id);
     await write({});
@@ -1110,18 +1117,19 @@ test("the page tailors with the user's own AI, end to end", { timeout: 900_000, 
     const wrong = async (what, why) => {
       assert.equal((await pdf()).status, 409, what);
       const line = await row(), page = await zh(`/apply/${first}`), profile = await zh("/profile");
-      assert.ok(/简历有 \d 处对不上/.test(line) && line.includes("你的档案改过了，这份是按改之前写的。") && !line.includes(FITS), what);
+      assert.ok(/简历有 \d 处(对不上|要核对)/.test(line) && line.includes("你的档案改过了，这份是按改之前写的。") && !line.includes(FITS), what);
       assert.match(page, why, what);
       assert.match(profile, why, what);
       assert.ok(profile.includes('data-base-stale="wrong"') && !profile.includes("打印 / 存为 PDF"), what);
     };
-    await wrong("a verb", /「Led」是你改这条事实之前的说法/);
+    const told = /现在的事实：「Helped a team of analysts on a pricing review」/;
+    await wrong("a verb", told);
     const boxes = [...(await zh(`/apply/${first}`)).matchAll(/<textarea[^>]*aria-describedby="wrong-\d+"[^>]*>([^<]*)/g)];
     assert.ok(boxes.length === 1 && /^Led a team/.test(boxes[0][1]), "that line, and no other, is marked in the editor");
     const facts = await factList(), g = plainResume(facts).experience.findIndex((e) => e.org === org), say = (b, text) => post(`/api/cards/${first}/resume`, { edits: [{ group: "experience", g, b, heading: "Reporting work", text }] });
     // another line put right first: this one is still said to be wrong
     assert.equal((await say(1, "Sorted incoming order forms")).issues.length, 1);
-    await wrong("still", /「Led」是你改这条事实之前的说法/);
+    await wrong("still", told);
     assert.deepEqual((await say(0, "Helped a team of analysts on a pricing review")).issues, []);
     assert.equal((await pdf()).status, 200);
     assert.ok((await row()).includes(FITS));
@@ -1129,6 +1137,160 @@ test("the page tailors with the user's own AI, end to end", { timeout: 900_000, 
     await post("/api/facts", { id: ids[2], delete: true });
     await wrong("taken away", /引用了不存在的事实/);
     for (const id of [ids[0], ids[1], more]) await post("/api/facts", { id, delete: true });
+    await write({});
+  });
+
+  // ---- a fact the user changed: what was written from it is asked about, whatever words or language it is in (QA, fourth round)
+  const org = "Brightline Retail", role = "Data Analyst Intern", line = "Led a pricing review";
+  const tell = async (statement) => (await post("/api/facts", { kind: "accomplishment", org, role, start: null, end: null, statement })).id;
+  const change = async (id, statement) => assert.equal((await put((await factList()).find((f) => f.id === id), statement)).status, 200);
+  const gone = (id) => post("/api/facts", { id, delete: true });
+
+  await t.test("told in Chinese, led made took part in: the resume, the base, the untailored one, the answers and the extension all wait; \"still right\" is kept until it changes again", async () => {
+    const file = scratch(), id = await tell("主导了定价复盘"), answer = "I led a pricing review.", now = "现在的事实：「参与了定价复盘」";
+    // a base resume by the user's AI, and a job that starts from it
+    const all = await factList(), resume = plainResume(all), g = resume.experience.findIndex((e) => e.org === org), b = resume.experience[g].bullets.findIndex((x) => x.fact_ids.includes(id));
+    resume.experience[g].bullets[b] = { heading: "", text: line, fact_ids: [id] };
+    const due = oj("tasks").tasks.find((x) => x.kind === "base");
+    const kept = oj("task", "submit", String(due.id), file({ resume, gaps: [], english: [{ id, en: line }], review: [{ where: "all", text: "all", verdict: "ok", why: "x" }] }));
+    assert.equal(kept.kept, "base_resume", JSON.stringify(kept));
+    const early = (await add(next(), undefined, { force: true })).cardId;
+    await until(async () => /data-untailored/.test(await zh(`/apply/${early}`)), "its first version");
+    s.script({ writer: ["extra"], lines: { bullet: "Ran the review of the store prices", cite: id, instead: true, role: answer } });
+    const job = (await add(next(), "tailor", { force: true })).cardId;
+    await reach(job, "ready");
+    // and a form with a written answer
+    await stop();
+    const pg = await PGlite.create(path.join(DATA, "pg"), { extensions: { pg_trgm } });
+    const form = { ats: "greenhouse", board: "demo", job_id: "1", apply_url: "https://boards.example.com/form", read_at: new Date().toISOString(),
+      questions: [{ id: "q1", label: "Tell us about a project you are proud of", type: "textarea", required: true, options: [], section: "", kind: "ai", value: "", source: "ai" }] };
+    const made = await pg.query("update packs set form = $2::jsonb where card_id = $1 returning user_id, resume, answers", [job, JSON.stringify(form)]);
+    assert.ok(made.rows[0].resume.read && made.rows[0].answers.find((a) => a.key === "why_role").fact_ids.includes(id), "it is kept what it was written from, and when that was read");
+    await pg.query("insert into form_drafts (card_id, user_id, state, answers, done_at) values ($1, $2, 'done', $3::jsonb, now()) on conflict (card_id) do update set state = 'done', error = null, answers = excluded.answers",
+      [job, made.rows[0].user_id, JSON.stringify([{ id: "q1", answer, fact_ids: [id], about: "work" }])]);
+    await pg.close();
+    await start();
+
+    const handoff = () => read(`/api/cards/${job}/handoff`), base1 = (h) => h.includes("已按你的事实检查通过") || h.includes('data-base-stale="fits"');
+    const good = async (what) => {
+      const page = await zh(`/apply/${job}`), h = await handoff();
+      const r = await pdfOf(job);
+      assert.equal(r.status, 200, what);
+      assert.match(pdfText(Buffer.from(await r.arrayBuffer())), /Ran the review of the store prices/, what);
+      assert.equal(page.includes(LOOK) || page.includes("data-still-right"), false, what);
+      assert.ok(h.pdf && h.questions[0].value === answer, what);
+    };
+    const waits = async (what, fact) => {
+      const page = await zh(`/apply/${job}`), row = await rowOf(job), h = await handoff(), no = await pdfOf(job);
+      assert.equal(no.status, 409, what);
+      assert.match(await no.text(), /点【这句还对】/, what);
+      assert.ok(page.includes(LOOK) && page.includes(fact) && !page.includes(FITS), what);
+      assert.deepEqual(marks(page).map((m) => m.split(":")[0].replace(/\d+/g, "N")).sort(), ["answers.qN", "experience-N-N", "why_role"], what);
+      assert.ok(row.includes("简历有 1 处要核对") && /data-look="2"/.test(row) && !row.includes(FITS), what);
+      assert.deepEqual([h.pdf, h.questions[0].value, h.questions[0].hint], [null, "", "unbacked"], what);
+      assert.doesNotMatch(JSON.stringify(h), /led a pricing/i, what);
+      for (const [u, id2] of [["/profile", 0], [`/apply/${early}`, early]]) { const x = await zh(u); assert.ok(x.includes(LOOK) && x.includes(fact), `${what}: ${u}`); if (id2) assert.equal((await pdfOf(id2)).status, 409, what); }
+      assert.equal((await zh("/profile")).includes("打印 / 存为 PDF"), false, what);
+      return marks(page);
+    };
+    await good("just written");
+    await change(id, "参与了定价复盘");
+    const asked = await waits("changed", now), still = (confirm, at2 = job) => post(`/api/cards/${at2}/confirm`, { confirm });
+    assert.deepEqual([(await still("experience-0-0:nothing")).status, (await still("")).status, (await still(asked[0], 999999)).status], [409, 400, 404]);
+
+    // the line first: the file may go, the answers still wait
+    const of = (list, w) => list.find((m) => m.startsWith(w)), n = s.calls().length;
+    assert.equal((await still(of(asked, "experience"))).status, 200);
+    assert.equal((await pdfOf(job)).status, 200);
+    assert.ok(!(await zh(`/apply/${job}`)).includes(FITS) && !(await rowOf(job)).includes(FITS), "the answers do not hold yet");
+    assert.equal((await handoff()).questions[0].value, "");
+    for (const w of ["answers", "why_role"]) assert.equal((await still(of(asked, w))).status, 200, w);
+    await good("called still right");
+    assert.ok((await zh(`/apply/${job}`)).includes(FITS) && (await rowOf(job)).includes(FITS));
+    const [m] = marks(await zh(`/apply/${early}`));
+    assert.equal((await still(m, early)).status, 200);
+    assert.equal((await pdfOf(early)).status, 200);
+    assert.equal((await post("/api/resume/confirm", { confirm: "x" })).status, 409);
+    for (const x of marks(await zh("/profile"))) assert.equal((await post("/api/resume/confirm", { confirm: x })).status, 200);
+    const profile = await zh("/profile");
+    assert.ok(base1(profile) && profile.includes("打印 / 存为 PDF") && !profile.includes(LOOK));
+    assert.equal(s.calls().length, n, "no AI was asked");
+    // another fact changes: it is still remembered. This one changes once more: asked again, and the old marks are worth nothing
+    const other = await tell("整理了会议记录");
+    await change(other, "旁听了会议");
+    await good("another fact");
+    await change(id, "旁听了定价复盘");
+    await waits("changed again", "现在的事实：「旁听了定价复盘」");
+    for (const x of asked) assert.equal((await still(x)).status, 409);
+    for (const x of [id, other]) await gone(x);
+    for (const x of [job, early]) await act(x, "skip");
+    assert.equal((await post("/api/resume")).status, 200);
+    await write({});
+  });
+
+  for (const [was, text, is] of [["负责门店的排班表", "Owned the store shift schedule", "协助门店的排班表"], ["Led a pricing review", "Ran a pricing review", "Helped with a pricing review"],
+    ["Led a pricing review", "Owned a pricing review", "Helped with a pricing review"], ["Led a pricing review", "Drove a pricing review", "Helped with a pricing review"]])
+    await t.test(`"${was}" made "${is}": "${text}" does not go out as it is`, async () => {
+      const id = await tell(was), han = /\p{Script=Han}/u.test(was);
+      await write({ writer: ["extra"], lines: { bullet: text, cite: id, instead: true, ...(han ? { english: text } : {}) } });
+      assert.match(pdfText(Buffer.from(await (await pdfOf(first)).arrayBuffer())), new RegExp(text));
+      await change(id, is);
+      const page = await zh(`/apply/${first}`), row = await rowOf(first);
+      assert.equal((await pdfOf(first)).status, 409);
+      assert.ok(page.includes(LOOK) && page.includes(`现在的事实：「${is}」`) && !page.includes(FITS));
+      assert.ok(row.includes("处要核对") && !row.includes(FITS));
+      assert.equal(marks(page).filter((m) => m.startsWith("experience")).length, 1, "that line and no other");
+      await gone(id);
+    });
+
+  await t.test("a fact changed after an AI in a chat took the task: its hand-in is refused when it rests on that fact, and what it says the user called right is not believed", async () => {
+    const file = scratch(), id = await tell("主导了定价复盘"), other = await tell("Sorted the incoming order forms"), why = "I led a pricing review.";
+    await write({ writer: ["extra"], lines: { cite: id, role: why } });
+    s.script({ writer: ["hold"] });
+    await act(first, "tailor", { force: true });
+    await until(() => s.calls("writer").length, "written");
+    await act(first, "pause");
+    const take = () => { const x = oj("task", "get", `card:${first}`); assert.equal(x.ok, true, JSON.stringify(x).slice(0, 300)); return x.task.id; };
+    const task = take(), resume = plainResume(await factList()), g = resume.experience.findIndex((e) => e.org === org);
+    const hand = (text, more = {}) => { resume.experience[g].bullets = [{ heading: "", text, fact_ids: [id] }]; return oj("task", "submit", String(task), file({ resume: { ...resume, ...more }, english: [{ id, en: text }], review: [{ where: "all", text: "all", verdict: "ok", why: "x" }] })); };
+    await change(id, "参与了定价复盘");
+    for (let i = 0; i < 2; i++) {
+      const no = hand(line);
+      assert.equal(no.code, "facts_changed", JSON.stringify(no));
+      assert.deepEqual(no.facts.map((f) => [f.id, f.statement]), [[id, "参与了定价复盘"]]);
+      assert.match(no.message, new RegExp(`fact ${id}[\\s\\S]*task get ${task}`));
+    }
+    assert.equal((await view(first)).includes(line), false, "nothing was kept");
+    // taken again: written from what it says now. A fact it does not rest on may change in the meantime
+    assert.equal(take(), task);
+    await change(other, "Filed the incoming order forms");
+    const good = "Took part in a pricing review", later = { id, statement: "旁听了定价复盘", org, role, start: null, end: null };
+    const yes = hand(good, { held: [{ text: good, facts: [later] }], read: "2099-01-01T00:00:00.000000Z" });
+    assert.equal(yes.ok, true, JSON.stringify(yes));
+    assert.equal((await pdfOf(first)).status, 200);
+    // the answer it did not write again is the one from before the change
+    const shown = await zh(`/apply/${first}`);
+    assert.ok(shown.includes(why) && shown.includes("现在的事实：「参与了定价复盘」"));
+    assert.deepEqual(marks(shown).map((m) => m.split(":")[0]), ["why_role"]);
+    await change(id, later.statement);
+    assert.equal((await pdfOf(first)).status, 409, "only the user can call it right");
+    assert.ok((await zh(`/apply/${first}`)).includes(`现在的事实：「${later.statement}」`));
+    for (const x of [id, other]) await gone(x);
+    await write({});
+  });
+
+  await t.test("a fact changed while the page's own run is at its review: the line goes to the reviewer again, with the new fact", async () => {
+    const id = await tell("Led a pricing review"), text = "Ran a pricing review";
+    s.script({ writer: ["extra"], reviewer: ["hold", "ok"], fixer: ["same"], lines: { bullet: text, cite: id, instead: true } });
+    assert.equal((await act(first, "tailor", { force: true })).status, 200);
+    await until(() => s.calls("reviewer").length, "the review");
+    await change(id, "Helped with a pricing review");
+    s.go();
+    await done(first);
+    const with2 = s.calls("reviewer").map((c) => JSON.parse(c.input).lines.filter((l) => l.text.includes(text)).flatMap((l) => l.facts.map((f) => f.statement)));
+    assert.deepEqual([with2[0], with2.at(-1)], [["Led a pricing review"], ["Helped with a pricing review"]]);
+    assert.equal((await zh(`/apply/${first}`)).includes(LOOK), false, "it was reviewed against what the fact says now");
+    await gone(id);
     await write({});
   });
 

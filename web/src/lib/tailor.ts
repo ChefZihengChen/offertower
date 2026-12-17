@@ -8,7 +8,7 @@ import { applyModel, classify, knownOf, readForm, type Form } from "./form";
 import { DEGREE, f1WorkAsk, VISA } from "./labels";
 import { f1Work, mayWork } from "./work-auth";
 import { fitOnePage, fitsOnePage } from "./pdf";
-import { check, startingResume, tidy } from "./resume";
+import { asWritten, check, moment, startingResume, tidy } from "./resume";
 import { skillsIn } from "./vocab";
 import type { Answer, Issue, Profile, Resume } from "./types";
 
@@ -79,7 +79,7 @@ function failCode(e: unknown) {
  *  card; never throws. */
 export async function makePack(userId: string, cardId: number) {
   try {
-    const from = await packInputs(userId);
+    const from = await packInputs(userId), read = moment();
     const [c, p, all] = await Promise.all([cardView(userId, cardId), getProfile(userId), getFacts(userId)]);
     if (!c || !p) throw new Error("card or profile not found");
     const facts = all;
@@ -134,7 +134,7 @@ export async function makePack(userId: string, cardId: number) {
                issues = excluded.issues, answers = excluded.answers, keywords = excluded.keywords, gaps = excluded.gaps,
                form = excluded.form, made_from = excluded.made_from, updated_at = now()
                where packs.mode <> 'agent'`,   // never replace a pack the user's AI handed in and that passed
-      [cardId, userId, "no_ai", json(resume), json(issues), json(answers), json(keywords), json(gaps), form ? json(form) : null, from]);
+      [cardId, userId, "no_ai", json(asWritten(resume, read)), json(issues), json(answers), json(keywords), json(gaps), form ? json(form) : null, from]);
     await q("update cards set prep = 'ready', prep_error = null, prep_done = now() where id = $1 and user_id = $2", [cardId, userId]);
   } catch (e) {
     const code = failCode(e);
