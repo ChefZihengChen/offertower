@@ -142,6 +142,7 @@ test("the reader process: its answer, a crash, no answer, the time limit, and be
 // ---------------------------------------------------------------- the line (docs/specs/大公司岗位_自动补设计.md 3.2)
 const t = tFor("zh"), te = tFor("en");
 const view = (o = {}) => ({ choice: "on", phase: null, ever_ok: false, ok_at: null, first_done_at: null, first_added: null, added: null, pending: false, skipped_today: false, retries_today: 0, problem: null, data_date: null, source_date: null, ...o });
+const STOPPED = "今天先不补大公司岗位，明天打开网页时再补。已经在岗位库里的不动。";
 const line = (o, s = {}, tt = t) => extraLine({ note: null, swapped: 0, extra: view(o), now: NOW, ...s }, tt, (d) => d.slice(5).replace("-", "/"));
 
 test("the status line: nothing while it is off, has nothing to say, or the progress bar shows", () => {
@@ -218,13 +219,13 @@ test("'not today': wrapping up while sorting or importing goes on, then the stop
   assert.match(line({ skipped_today: true, phase: "merging", progress: { step: "import" } }, {}, te).text, /will be done very soon/);
   assert.match(line({ skipped_today: true, phase: "merging" }).text, /几分钟/, "no progress known: the longer one");
   assert.doesNotMatch(w.text + q.text, /\d/, "no fixed number of minutes");
-  assert.equal(line({ skipped_today: true }).text, "今天先不补大公司岗位", "ended: the stopped wording");
+  assert.equal(line({ skipped_today: true }).text, STOPPED, "ended: the stopped wording");
   const part = line({ skipped_today: true, pending: true, added: 3 });
   assert.equal(part.text, "今天先不补了。已经放进岗位库 3 个，现在能搜到，其余的等你点「继续补」。");
   assert.equal(part.search, true);
   assert.equal(line({ skipped_today: true, pending: true, added: 3 }, {}, te).text, "Not adding more today. 3 jobs are in your library and can be searched now; the rest waits until you press Continue.");
   assert.equal(line({ skipped_today: true, pending: true, added: 1 }, {}, te).text.includes("1 job is in"), true);
-  assert.equal(line({ skipped_today: true, pending: true, added: 0 }).text, "今天先不补大公司岗位");
+  assert.equal(line({ skipped_today: true, pending: true, added: 0 }).text, STOPPED);
 });
 
 test("the size in the pop-up: the first time about 200 MB; later the last whole update's number, else a range, never a promise", () => {
@@ -254,7 +255,7 @@ test("a fill that ended before midnight keeps its real number in the line (the f
   assert.equal(line({ ...daily, last_added: 0 }).id, "R2", "that run really added none");
   // yesterday's part is still not today's: the rest line and R3 count follow `added` (today), not `last_added`
   assert.equal(isRest({ rest: false, added: 0, last_added: 9371 }), false);
-  assert.equal(line({ ever_ok: true, skipped_today: true, pending: true, added: 0, last_added: 5 }).text, "今天先不补大公司岗位");
+  assert.equal(line({ ever_ok: true, skipped_today: true, pending: true, added: 0, last_added: 5 }).text, STOPPED);
 });
 
 test("'not today' pressed when everything was in already shows as done; a company missing says what is in without 'the rest waits'", () => {
@@ -287,13 +288,23 @@ test("another page pressed 'not today' while this one watched a download: the ol
 });
 
 test("the rest words stay while the run is drawn, also when the program says it ended; a page that saw a download starts looks again when it ends", () => {
-  assert.equal(holdRest(0, { rest: true, added: 9490 }), 9490);
-  assert.equal(holdRest(9490, { rest: false, added: 9490 }), 9490, "the last moment: the run is over for the program");
-  assert.equal(holdRest(0, { rest: false, added: 9490 }), 0, "a fresh run is not the rest");
+  assert.equal(holdRest(0, { rest: true, added: 9490 }, false), 9490);
+  assert.equal(holdRest(9490, { rest: false, added: 9490 }, true), 9490, "the last moment: the run is over for the program");
+  assert.equal(holdRest(5, { rest: false, added: 0 }, false), 0, "the next run is not the rest: the 5 of the run before are not carried over");
+  assert.equal(holdRest(5, { rest: false, added: 9490 }, false), 0, "a fresh run is not the rest");
+  assert.equal(holdRest(5, { rest: true, added: 7 }, false), 7, "the program decides while a run goes on");
   const v = { day: "d", at: 0, why: "running", again: null };
   assert.equal(visitDue(v, 5, "d", false, true), false, "still running: no request");
   assert.equal(visitDue(v, 5, "d", false, false), true, "ended: look once more");
   assert.equal(visitDue({ ...v, why: "need" }, 5, "d", false, false), false, "and only once");
+});
+
+test("'not today' is one sentence everywhere (Today after the button, Today after a reload, the profile page)", async () => {
+  const { fillText } = await import("../src/components/fill-text.ts");
+  assert.equal(fillText.skipped(t), STOPPED);
+  assert.equal(line({ skipped_today: true }).text, STOPPED);
+  assert.equal(fillText.skipped(te), "Not adding big-company jobs today; it starts again when you open the app tomorrow. Jobs already in your library stay.");
+  assert.equal(line({ skipped_today: true }, {}, te).text, fillText.skipped(te));
 });
 
 test("the general 'stopped' sentence is said only when nothing went in today", () => {

@@ -2,6 +2,7 @@
 // lib/refresh-core.mjs, and what the three-part bar shows. Imports nothing but types, so a plain Node test can load it.
 import type { T } from "@/lib/i18n";
 import type { ExtraProgress, ExtraView } from "@/lib/refresh-core.mjs";
+import { stoppedToday } from "../lib/refresh-core.mjs";
 
 const num = (n: number) => Math.round(n).toLocaleString("en-US");
 const jobs = (n: number) => `${num(n)} big-company job${n === 1 ? "" : "s"}`;
@@ -29,8 +30,9 @@ export function okAtShown(x: { ok_at: number | null; skipped_today: boolean }, n
   return x.skipped_today ? x.ok_at : ended ?? x.ok_at;
 }
 
-/** The rest words are kept while the page still draws the run (also its last moment, when the program already says it ended). */
-export const holdRest = (prev: number, x: Pick<ExtraView, "rest" | "added">): number => (isRest(x) ? x.added ?? 0 : prev);
+/** The rest words follow the program while a run goes on (a count of an earlier run is never carried into the next); only the last
+ *  moment, when the program already says it ended but the page still draws the run, keeps what was shown (`ended`). */
+export const holdRest = (prev: number, x: Pick<ExtraView, "rest" | "added">, ended: boolean): number => (ended ? prev : isRest(x) ? x.added ?? 0 : 0);
 
 export const fillText = {
   title: (t: T) => t("正在补上大公司岗位", "Adding big-company jobs"),
@@ -59,7 +61,7 @@ export const fillText = {
   steps: (t: T) => [t("下载", "Download"), t("整理", "Sort"), t("放进岗位库", "Add to library")],
   done: (t: T) => t("（完成）", " (done)"),
   // what the buttons and the first look answer
-  skipped: (t: T) => t("今天先不补了，明天打开网页时再补。已经在岗位库里的不动，其他公司的岗位照常更新。", "Not adding more today. It starts again when you open the app tomorrow. Jobs already in your library stay, and other companies still update."),
+  skipped: (t: T) => stoppedToday(t),
   turnedOff: (t: T, removed: number) => removed > 0
     ? t(`以后都不补了，移除了 ${num(removed)} 个岗位。想要的时候，去「我的档案」打开。`, `Turned off. ${num(removed)} job${removed === 1 ? "" : "s"} removed. You can turn it back on in your profile.`)
     : t("以后都不补了。想要的时候，去「我的档案」打开。", "Turned off. You can turn it back on in your profile."),

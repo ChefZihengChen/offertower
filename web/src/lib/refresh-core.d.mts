@@ -84,3 +84,4 @@ export type ExtraLine = { id: string; tone: "blue" | "green" | "gray"; text: str
 export function extraLine(s: { note: RefreshNote | null; swapped?: number; now: number;
     extra: Pick<ExtraView, "choice" | "phase" | "ever_ok" | "first_done_at" | "first_added" | "added" | "last_added" | "pending" | "retry_due" | "skipped_today" | "retries_today" | "progress" | "problem" | "source_date" | "ok_at"> | null },
   t: (zh: string, en: string) => string, date?: (iso: string) => string): ExtraLine | null;
+export function stoppedToday(t: (zh: string, en: string) => string): string;

@@ -293,6 +293,9 @@ export const EXTRA_DONE_NOTE_MS = 30 * 60_000;
  * Order: being added now; samples just swapped; a problem with the whole library (same cause, not repeated here); stopped for
  * today; just done; an update running now; a problem with the extra jobs only.
  */
+/** The one sentence for "not today" (Today, after a reload, and the profile page say the same). */
+export const stoppedToday = (t) => t("今天先不补大公司岗位，明天打开网页时再补。已经在岗位库里的不动。", "Not adding big-company jobs today; it starts again when you open the app tomorrow. Jobs already in your library stay.");
+
 export function extraLine(s, t, date = (d) => d) {
   const x = s.extra;
   if (!x || x.choice !== "on") return null;
@@ -317,7 +320,7 @@ export function extraLine(s, t, date = (d) => d) {
     const n = x.added ?? 0;   // (what went in today, whether or not something still waits: a company missing is not "waiting")
     const N = n.toLocaleString("en-US");
     if (n > 0) return line("R3", "gray", t(`今天先不补了。已经放进岗位库 ${N} 个，现在能搜到${x.pending ? "，其余的等你点「继续补」" : ""}。`, `Not adding more today. ${N} job${n === 1 ? " is" : "s are"} in your library and can be searched now${x.pending ? "; the rest waits until you press Continue" : ""}.`), { action: "continue", search: true });
-    return line("R3", "gray", t("今天先不补大公司岗位", "Not adding big-company jobs today"), { action: "continue" });
+    return line("R3", "gray", stoppedToday(t), { action: "continue" });
   }
   if (whole) {
     // the first time's number only while nothing was done after it; a later one that brought nothing says so (added is 0)

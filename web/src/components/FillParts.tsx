@@ -45,12 +45,12 @@ const POLL_FAST = 2_000, POLL_SLOW = 30_000;
  *  "continue" ends one run and starts the next a moment later). `ended`: when this page saw it end. `lost`: the program stopped answering. */
 export function useFill(initial: FillState, { fast = false }: { fast?: boolean } = {}) {
   const [{ s, held, filling, ended, rest }, set] = useState<{ s: FillState; held: Held | null; filling: boolean; settling: boolean; ended: number | null; rest: number }>(() => ({
-    s: initial, held: advance(null, initial.extra.progress), filling: initial.extra.phase != null, settling: false, ended: null, rest: holdRest(0, initial.extra) }));
+    s: initial, held: advance(null, initial.extra.progress), filling: initial.extra.phase != null, settling: false, ended: null, rest: holdRest(0, initial.extra, false) }));
   const [misses, setMisses] = useState(0);
   const asking = useRef(false);
   const take = useCallback((patch: Partial<FillState>) => set((o) => {
     const next = { ...o.s, ...patch };
-    if (next.extra.phase != null) return { s: next, held: advance(o.held, next.extra.progress) ?? o.held, filling: true, settling: false, ended: null, rest: holdRest(o.rest, next.extra) };
+    if (next.extra.phase != null) return { s: next, held: advance(o.held, next.extra.progress) ?? o.held, filling: true, settling: false, ended: null, rest: holdRest(o.rest, next.extra, false) };
     const settling = o.filling && !o.settling && next.extra.choice === "on" && !next.extra.skipped_today;
     // (while settling the program already says the run ended: the rest words stay as they were, the picture does not flash back to "starting")
     return { s: next, held: settling ? o.held : null, filling: settling, settling, ended: o.filling && !settling ? next.now : o.ended, rest: settling ? o.rest : 0 };

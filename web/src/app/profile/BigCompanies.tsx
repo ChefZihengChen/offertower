@@ -3,7 +3,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { shortDate } from "@/app/track/track-text";
 import { AllCompanies, FillProgress, knownNames, OffConfirm, PRIMARY, SECOND, sendExtra, useFill, useTurnOff, type FillState } from "@/components/FillParts";
-import { fillText, generalStopNote } from "@/components/fill-text";
+import { fillText } from "@/components/fill-text";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText } from "@/lib/labels";
 import { extraLine } from "@/lib/refresh-core.mjs";
@@ -81,7 +81,7 @@ export function BigCompanies({ locale, initial, onboarded }: { locale: Locale; i
           </div>
         ) : line && (
           <p className="mt-3 text-slate-700" role="status" data-extra-line={line.id}>
-            {line.id === "R3" && generalStopNote(x) ? t("今天先不补，明天再补。", "Not adding more today; it starts again tomorrow.") : line.text}
+            {line.text}
             {line.action && <button type="button" disabled={wait} onClick={() => act(line.action === "continue" ? { continue: true } : { retry: true })} className="ml-2 inline-flex min-h-11 items-center underline disabled:opacity-40 sm:min-h-0">{line.action === "continue" ? fillText.resume(t) : fillText.retry(t)}</button>}
           </p>
         )}
