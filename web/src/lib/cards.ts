@@ -3,6 +3,7 @@ import { cleanCompany } from "@/app/add/posting";
 import { one, q } from "./db";
 import { aiStateOf, type AiState, type TaskInfo } from "./queue";
 import { JOB_COLS } from "./match";
+import { freshReason } from "./place-text.mjs";
 import type { CardView, Job } from "./types";
 
 // Cards: one user and one job, from the feed, a search or a pasted link (PRD "对象：推荐卡片").
@@ -50,7 +51,7 @@ async function views(where: string, params: unknown[], order: string): Promise<C
     `select ${CARD_COLS}, case when j.job_key is null then null else json_build_object(${jobSelect}) end as j
        from cards c left join jobs j on j.job_key = c.job_key
       where ${where} order by ${order}`, params);
-  return rows.map(({ j, pack_mode, task, ...c }) => ({ ...c, job: j, ...aiStateOf({ applied_at: c.applied_at, pack_mode, task }) }));
+  return rows.map(({ j, pack_mode, task, ...c }) => ({ ...c, reason: freshReason(c.reason), job: j, ...aiStateOf({ applied_at: c.applied_at, pack_mode, task }) }));
 }
 
 /** Undecided feed cards that have not expired, newest feed first; plus how many of today's are decided. */

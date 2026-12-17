@@ -42,6 +42,27 @@ export function stateFromText(text) {
   return hit ? hit[0] : lq === "district of columbia" ? "DC" : null;
 }
 
+/** A stored recommendation reason ({zh, en}, or null) with the state in an old-style part ("在加州" / "In California", the
+ *  state name alone) written like stateLabel: "在 California (CA)" / "In California (CA)". Only a part that is exactly "在" + a
+ *  state's old Chinese name (parts split at "；") or "In" + its English name (parts split at "; ") changes; every other part,
+ *  and a reason already in the new form, comes back as it was. Never throws. */
+export function freshReason(reason) {
+  if (!reason || typeof reason !== "object") return reason ?? null;
+  const fix = (text, sep, lead, at) => {
+    if (typeof text !== "string") return text;
+    return text.split(sep).map((part) => {
+      if (!part.startsWith(lead)) return part;
+      const name = part.slice(lead.length);
+      const code = Object.keys(STATE_NAMES).find((c) => STATE_NAMES[c][at] === name);
+      return code ? `${lead === "在" ? "在 " : lead}${stateLabel(code)}` : part;
+    }).join(sep);
+  };
+  const out = { ...reason };
+  if ("zh" in out) out.zh = fix(out.zh, "；", "在", 1);
+  if ("en" in out) out.en = fix(out.en, "; ", "In ", 0);
+  return out;
+}
+
 /** Text of a location with the geo tail ("| 39.15 | -75.51") and zip codes taken out: what the user reads when nothing is recognized. */
 export function cleanLocation(raw) {
   return String(raw ?? "").replace(/(\s*\|\s*-?\d{1,3}\.\d+)+/g, "").replace(/\b(\d{5})(-\d{4})?\b/g, " ").replace(/\s*\|\s*/g, "; ")
