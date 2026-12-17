@@ -19,7 +19,6 @@ export const fillText = {
   title: (t: T) => t("正在补上大公司岗位", "Adding big-company jobs"),
   titleRest: (t: T) => t("正在补上剩下的大公司岗位", "Adding the rest of the big-company jobs"),
   rest: (t: T, n: number) => t(`先补上的 ${num(n)} 个已经能搜到了，这次只补剩下的公司。`, `The ${num(n)} added first can be searched already; this time only the rest is added.`),
-  wrapping: (t: T) => t("正在收尾，请先别关运行网页的那个窗口。", "Wrapping up. Please leave the window that runs the web app open."),
   ended: (t: T) => t("大公司岗位", "Big-company jobs"),
   what: (t: T) => t("补什么", "What"),
   whatBody: (t: T, names: string[]) => (names.length ? t(`${names.join("、")} 等。`, `${names.join(", ")} and others. `) : "")
