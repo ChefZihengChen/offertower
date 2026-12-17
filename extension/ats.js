@@ -790,7 +790,7 @@
       const f = x.box && x.box.querySelector("input, textarea, select, button");
       if (f) setTimeout(() => f.focus({ preventScroll: true }), 400);
     };
-    const row = (x) => `<li data-i="${x.i}"${x.rank === 0 ? ' class="w"' : ""}><span class="d ${x.c}">${x.c === "r" ? "!" : x.c === "y" ? "✓" : ""}</span><span class="l" title="${esc(x.label)}">${esc(x.label)}</span>${x.ai ? `<span class="ai">${esc(T(x.aiText ? "tagAiText" : "tagAi"))}</span>` : ""}<span class="t" title="${esc(x.tag)}">${esc(x.kind === "check" ? cut(x.tag) : x.tag)}</span></li>`;
+    const row = (x) => `<li data-i="${x.i}"${x.rank === 0 || x.wide ? ' class="w"' : ""}><span class="d ${x.c}">${x.c === "r" ? "!" : x.kind === "prefilled" ? "?" : x.c === "y" ? "✓" : ""}</span><span class="l" title="${esc(x.label)}">${esc(x.label)}</span>${x.ai ? `<span class="ai">${esc(T(x.aiText ? "tagAiText" : "tagAi"))}</span>` : ""}<span class="t" title="${esc(x.tag)}">${esc(x.kind === "check" ? cut(x.tag) : x.tag)}</span></li>`;
     function draw() {
       const rows = [];
       const add = (list) => list.map((x) => { const r = { ...x, i: rows.length }; rows.push(r); return r; });
@@ -798,9 +798,9 @@
       // "On the form: X · Your profile: Y" (only the form's value when the profile has no answer for this question)
       const prefTag = (x) => { const v = J.shown(x.box || (x.f && (x.f.box || x.f.el))) || ""; const p = x.q && x.q.value != null ? String(x.q.value) : "";
         return !v ? T("tagPrefilled") : p ? T("preRow", cut(v, 60), cut(p, 60)) : T("preForm", cut(v, 60)); };
-      const items = st.items.map((x) => ({ c: x.kind === "mine" ? "m" : J.colourOf(x.kind), kind: x.kind, label: x.q.label || "", box: x.box, ai: x.kind !== "mine" && x.q.check === "ai", aiText: x.q.check === "ai" && isText(x), rank: x.q.check === "legal" ? 0 : x.q.check === "ai" ? 1 : 2, tag: x.kind === "mine" ? mineTag(x) : x.kind === "prefilled" ? prefTag(x) : x.kind === "check" ? x.value || "" : x.kind === "consent" && J.isSignature(x.q.label || "") ? T("tagSign")
+      const items = st.items.map((x) => ({ c: x.kind === "mine" ? "m" : J.colourOf(x.kind), kind: x.kind, label: x.q.label || "", wide: x.q.hint === "legal" || x.q.hint === "f1_work" || /sponsor|authori[sz]|\bvisa\b|work in the|legally/i.test(x.q.label || ""), box: x.box, ai: x.kind !== "mine" && x.q.check === "ai", aiText: x.q.check === "ai" && isText(x), rank: x.q.check === "legal" ? 0 : x.q.check === "ai" ? 1 : 2, tag: x.kind === "mine" ? mineTag(x) : x.kind === "prefilled" ? prefTag(x) : x.kind === "check" ? x.value || "" : x.kind === "consent" && J.isSignature(x.q.label || "") ? T("tagSign")
         // (the web page's own words for a question it could not tell is about the person; the pack names it with hint: "someone_else")
-        : x.kind === "need" && x.q.hint === "someone_else" ? T("tagSomeoneElse") : x.kind === "need" && x.q.hint === "legal" ? T("tagLegal") : TAG[x.kind] }));
+        : x.kind === "need" && x.q.hint === "someone_else" ? T("tagSomeoneElse") : x.kind === "need" && x.q.hint === "legal" ? T("tagLegal") : (x.kind === "need" || x.kind === "failed") && x.q.hint === "f1_work" ? T("tagF1Work") : TAG[x.kind] }));
       const order = ["resume", "need", "failed", "voluntaryReq"];
       const red = add(items.filter((x) => x.c === "r").sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind)));
       if (st.captcha) red.push(...add([{ c: "r", kind: "captcha", label: T("captchaLabel"), tag: T("captchaTag"), el: st.captcha.el }]));

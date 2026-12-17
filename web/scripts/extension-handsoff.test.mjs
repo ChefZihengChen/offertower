@@ -445,6 +445,51 @@ test("work authorization and sponsorship: the plain wording gets the profile's a
   assert.equal(A("Are you legally authorized to work in the United States?", { authorized: "unknown", sponsor: "" }), null);
 });
 
+// "authorized to work without sponsorship" is Yes only when the person may work at all (authorized Yes, or a status with no end date)
+// AND needs no sponsorship; a profile that cannot say they may work (an F-1 student before the CPT / OPT is approved, "other", nothing)
+// leaves it empty; a profile that contradicts itself (green card or citizen, but needs sponsorship) leaves it empty, never No.
+test("work authorization without sponsorship: Yes only with the right to work too; a contradicting profile gets no answer", () => {
+  const J = loadFill();
+  const A = (label, P) => { const r = J.legalWant(label, P); return r === null ? "not ours" : r.answer; };
+  for (const q of ["Are you authorized to work in the US without sponsorship?", "Can you work in the U.S. without sponsorship?", "I do not need sponsorship"]) {
+    assert.equal(A(q, { authorized: "Yes", sponsor: "No" }), "Yes", `${q} / may work, needs none`);
+    assert.equal(A(q, { authorized: "", sponsor: "No" }), null, `${q} / cannot say they may work`);
+    assert.equal(A(q, { authorized: "No", sponsor: "No" }), null, `${q} / may not work`);
+    assert.equal(A(q, { sponsor: "No" }), null, `${q} / nothing on authorization`);
+    assert.equal(A(q, { authorized: "", sponsor: "No", free: false }), null, `${q} / free false`);
+    assert.equal(A(q, { authorized: "Yes", sponsor: "" }), null, `${q} / authorized but sponsorship not answered`);
+    assert.equal(A(q, { authorized: "", sponsor: "No", free: true }), "Yes", `${q} / a status with no end date, needs none`);
+    assert.equal(A(q, { authorized: "", sponsor: "", free: true }), "Yes", `${q} / a status with no end date, sponsorship not answered`);
+    assert.equal(A(q, { authorized: "Yes", sponsor: "Yes" }), "No", `${q} / the No path is as before`);
+    assert.equal(A(q, { authorized: "Yes", sponsor: "Yes", free: true }), null, `${q} / free but needs sponsorship: contradiction`);
+    assert.equal(A(q, { authorized: "", sponsor: "Yes", free: true }), null, `${q} / free but needs sponsorship (no authorization): contradiction`);
+  }
+});
+
+// What counts as the same text: a phone number with a different country code only for +1 or none written; an e-mail by case only (a dot
+// is part of the name); a web address by scheme, "www." and the last slash only (a hyphen is part of the name).
+test("sameText: the same phone, e-mail and web address in another form are the same; nothing looser", () => {
+  const J = loadFill();
+  const S = (a, b) => J.sameText(a, b);
+  assert.equal(S("(555) 123-4567", "+1 555 123 4567"), true);
+  assert.equal(S("+1 (555) 123-4567", "5551234567"), true);
+  assert.equal(S("555-123-4567", "555 123 4567"), true);
+  assert.equal(S("+44 555 123 4567", "555 123 4567"), false, "+44 is not the same number as the plain digits");
+  assert.equal(S("+44 20 7946 0958", "020 7946 0958"), false);
+  assert.equal(S("+44 555 123 4567", "+1 555 123 4567"), false);
+  assert.equal(S("+44 20 7946 0958", "+44 (20) 7946-0958"), true);
+  assert.equal(S("555-123-9999", "555-123-4567"), false);
+  assert.equal(S("ALEX@Example.com", "alex@example.com"), true);
+  assert.equal(S("mei.tan@example.edu", "meitan@example.edu"), false, "a dot is part of an e-mail name");
+  assert.equal(S("alex@example.com", "alex@example.org"), false);
+  assert.equal(S("https://example.com/in/alex/", "example.com/in/alex"), true);
+  assert.equal(S("https://www.example.com/in/alex", "http://example.com/in/alex/"), true);
+  assert.equal(S("example.com/in/al-ex", "example.com/in/alex"), false, "a hyphen is part of a web address");
+  assert.equal(S("example.com/in/Alex", "example.com/in/alex"), true);
+  assert.equal(S("Alexander", "Alex"), false);
+  assert.equal(S("Alex  Sample", "alex sample"), true);
+});
+
 // The table shared with the web app (fixtures/legal-questions.json): each row is a question and, for a person who needs
 // sponsorship and one who does not, the right answer ("" = must stay empty). The extension must answer rightly or leave
 // empty, never the opposite; and where the web app's classify and the extension both answer, they must say the same.
@@ -1139,6 +1184,19 @@ test("a question the app says is a legal-status one (hint code legal) says what 
     const rows = await page.evaluate(() => [...[...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.querySelectorAll("li")].map((li) => li.textContent.replace(/\s+/g, " ").trim()));
     const why = rows.find((r) => r.includes("Why do you want"));
     assert.ok(why && why.includes(WEB[locale]), `${locale}: ${why}`);
+    await page.close();
+  }
+});
+
+test("a question the app says is the F-1 one (hint code f1_work) says so, in red; an unknown hint code is ignored like none", { skip }, async () => {
+  const WEB = { en: "You are on F-1 and CPT or OPT approval is not confirmed. Please answer this yourself, or answer it on your profile page.", zh_CN: "你是 F-1 在读，还没确认 CPT 或 OPT 已批，请自己答这一题；也可以去档案页回答" };
+  for (const locale of ["en", "zh_CN"]) {
+    const qs = QS.map((q) => (q.id === "q_why" ? { ...q, hint: "f1_work" } : q.id === "q_odd" ? { ...q, hint: "something_new" } : q));
+    const { page } = await run({ questions: qs, locale });
+    const rows = await page.evaluate(() => [...[...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.querySelectorAll("li")].map((li) => li.textContent.replace(/\s+/g, " ").trim()));
+    const why = rows.find((r) => r.includes("Why do you want"));
+    assert.ok(why && why.includes(WEB[locale]), `${locale}: ${why}`);
+    assert.ok(!rows.some((r) => r.includes("something_new")), "an unknown code is never shown");
     await page.close();
   }
 });

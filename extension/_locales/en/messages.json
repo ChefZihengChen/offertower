@@ -173,6 +173,9 @@
   "tagMine": {
     "message": "You changed this"
   },
+  "tagF1Work": {
+    "message": "You are on F-1 and CPT or OPT approval is not confirmed. Please answer this yourself, or answer it on your profile page."
+  },
   "keyLost": {
     "message": "A key you pressed while a search box was being filled could not be put back: please check what you typed"
   },

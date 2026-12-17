@@ -65,6 +65,11 @@ async function open({ on = true, profile = PROFILE, html = FIXTURE, hasPack = tr
 }
 const val = (page, id) => page.$eval(`[data-automation-id="${id}"]`, (e) => e.value);
 const btn = (page, id) => page.$eval(`[data-automation-id="${id}"]`, (e) => e.textContent);
+// the panel as groups: [{ head, rows: [text] }]; the mark the page's box wears
+const wdGroups = (page) => page.evaluate(() => { const sh = [...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot; const out = []; let cur = null;
+  for (const el of sh.querySelectorAll("p.g, li")) { if (el.tagName === "P") { cur = { head: el.textContent.replace(/\s+/g, " ").trim(), rows: [] }; out.push(cur); } else if (cur) cur.rows.push(el.textContent.replace(/\s+/g, " ").trim()); }
+  return out; });
+const wdMark = (page, id) => page.evaluate((id) => { const b = document.querySelector(`[data-automation-id="${id}"], input[name="${id}"]`); const x = b && b.closest("[data-jh]"); return x ? { kind: x.getAttribute("data-jh"), label: x.getAttribute("data-jh-label") } : null; }, id);
 const panelText = (page) => page.evaluate(() => [...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent.replace(/\s+/g, " ") ?? "");
 const next = async (page) => { await page.click('[data-automation-id="bottom-navigation-next-button"]'); };
 
@@ -734,20 +739,56 @@ for (const kind of Object.keys(WLEGAL)) for (const txt of WEXTRA) {
     assert.ok(t.includes(kind === "list" ? `On the form: ${txt} · Your profile: Yes` : `On the form: ${txt}`), t);
     if (kind === "rad") assert.ok(!/sponsorship[^]*Your profile/.test(t.split("1 answers were already")[1] || ""), t);
     assert.ok(!t.includes("You changed this"), t);
+    const g = await wdGroups(page);
+    const key = kind === "list" ? "legally authorized" : "will you now or in the future require sponsorship";      // (the fixture has another sponsorship question, "Do you require sponsorship?")
+    const where = g.filter((x) => x.rows.some((r) => r.toLowerCase().includes(key)));
+    assert.equal(where.length, 1, `the row is in one group only: ${JSON.stringify(g)}`);
+    assert.match(where[0].head, /^1 answers were already on the form, please check$/);
+    assert.equal(where[0].rows.filter((r) => r.toLowerCase().includes(key)).length, 1, "listed once");
+    assert.deepEqual(await wdMark(page, kind === "list" ? "q-auth" : "q-sp"), { kind: "check", label: "Already answered, please check" }, "yellow mark on the page");
     await page.close();
   });
 }
 test("Workday legal: a question that already holds the very answer of the profile is listed yellow among the ones from the profile, like the other systems", { skip, timeout: 90000 }, async () => {
   const page = await open({ profile: wdProfile, lateScripts: true });
   await wdStep3(page, "none");
-  await inject(page);          // (q-auth already says "Yes" once the page has it set)
-  await page.evaluate(() => { document.querySelector('[data-automation-id="q-auth"]').textContent = "Yes"; });
+  await page.evaluate(() => { document.querySelector('[data-automation-id="q-auth"]').textContent = "Yes"; });      // (the form already says Yes, before the extension is there)
+  await inject(page);
   await page.waitForFunction(() => /Filled \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? ""), null, { timeout: 20000 });
-  const t = await panelText(page);
-  assert.ok(!/answers were already on the form/.test(t), t);
-  assert.match(t, /answered for you, please check[^]*legally authorized[^]*: Yes/, t);
+  const g = await wdGroups(page);
+  const where = g.filter((x) => x.rows.some((r) => /legally authorized/.test(r)));
+  assert.equal(where.length, 1, `the row is in one group only: ${JSON.stringify(g)}`);
+  assert.match(where[0].head, /answered for you, please check/);
+  assert.equal(where[0].rows.filter((r) => /legally authorized/.test(r)).length, 1, "listed once");
+  assert.ok(!g.some((x) => /already on the form/.test(x.head)), "no group of 'already on the form'");
+  assert.deepEqual(await wdMark(page, "q-auth"), { kind: "check", label: "From your profile, please check" }, "the yellow mark, with the 'from your profile' word");
   await page.close();
 });
+// A voluntary question (Gender) the person answers themselves is listed under "changed by you" with "You changed this: <value>", like the
+// other systems: whether they answered before the pack came, or after the extension listed it as theirs to answer.
+for (const when of ["before", "after"]) {
+  test(`Workday voluntary / ${when}: Gender chosen by the person is listed under "changed by you", the mark is taken off`, { skip, timeout: 90000 }, async () => {
+    const page = await open({ profile: wdProfile, pre: when === "before" ? "window.__getDelay=2500;" : "" });
+    await page.waitForTimeout(300); await next(page); await page.waitForTimeout(300); await next(page);
+    const pick = async () => { await page.click('[data-automation-id="q-gender"]'); await page.click('[role="option"]:text-is("Female")'); };
+    if (when === "before") await pick();
+    await page.waitForFunction(() => /Filled \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? "") && document.querySelector('[data-automation-id="q-auth"]')?.textContent === "Yes", null, { timeout: 30000 });
+    if (when === "after") {
+      await page.waitForFunction(() => document.querySelector('[data-automation-id="q-gender"]')?.closest("[data-jh]")?.getAttribute("data-jh") === "voluntary", null, { timeout: 15000 });
+      assert.equal(await page.$eval('[data-automation-id="q-gender"]', (e) => e.closest("[data-jh]")?.getAttribute("data-jh")), "voluntary", "first listed as theirs to answer");
+      await pick();
+      await page.waitForTimeout(800);
+    }
+    const g = await wdGroups(page);
+    const where = g.filter((x) => x.rows.some((r) => /^Gender/.test(r)));
+    assert.equal(where.length, 1, `Gender in one group only: ${JSON.stringify(g)}`);
+    assert.match(where[0].head, /changed by you/);
+    assert.ok(where[0].rows.some((r) => /^Gender: You changed this: Female$/.test(r)), JSON.stringify(where[0]));
+    assert.equal(await page.$eval('[data-automation-id="q-gender"]', (e) => e.closest("[data-jh]")?.getAttribute("data-jh") ?? null), null, "no mark of ours on it");
+    assert.equal(await page.$eval('[data-automation-id="q-gender"]', (e) => e.textContent), "Female");
+    await page.close();
+  });
+}
 test("Workday legal: a question already on the form with no profile answer shows only the form's value", { skip, timeout: 90000 }, async () => {
   const page = await open({ profile: { ...wdProfile, sponsor: "" }, lateScripts: true });
   await wdStep3(page, "none");

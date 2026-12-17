@@ -98,6 +98,11 @@ async function open(sys, { pause = false, hold = false, block = false, late = fa
 const inject = async (page) => { for (const s of SCRIPTS) await page.addScriptTag({ content: s }); };
 const filledMsg = (page) => page.waitForFunction(() => window.__sent.some((m) => m.type === "filled"), null, { timeout: 40000 });
 const shadow = (page) => page.evaluate(() => [...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent.replace(/\s+/g, " ") ?? "");
+// the panel as groups: [{ head, rows: [{ text, dot }] }] (a group is a heading and the list under it)
+const groups = (page) => page.evaluate(() => { const sh = [...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot; const out = []; let cur = null;
+  for (const el of sh.querySelectorAll("p.gh, li")) { if (el.tagName === "P") { cur = { head: el.textContent.replace(/\s+/g, " ").trim(), rows: [] }; out.push(cur); } else if (cur) cur.rows.push({ text: el.textContent.replace(/\s+/g, " ").trim(), dot: el.querySelector(".d")?.className ?? "", sign: el.querySelector(".d")?.textContent ?? "" }); }
+  return out; });
+const mark = (page, sel) => page.evaluate((sel) => { const b = document.querySelector(sel); const x = b && (b.closest("[data-jh]") || b); return x ? { kind: x.getAttribute("data-jh"), label: x.getAttribute("data-jh-label") } : null; }, sel);
 const rows = (page) => page.evaluate(() => [...[...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.querySelectorAll("li")].map((li) => li.textContent.replace(/\s+/g, " ").trim()));
 const countOf = async (page) => Number(/Filled (\d+)/.exec(await shadow(page))[1]);
 const hasRetry = (page) => page.evaluate(() => !![...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.querySelector("[data-retry]"));
@@ -441,6 +446,40 @@ for (const sys of Object.keys(SYSTEMS)) {
     assert.equal(await page.evaluate(() => [...[...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.querySelectorAll("li")].find((l) => l.textContent.includes("Sponsorship")).querySelector(".d").className.includes("y")), true, "yellow");
     await page.close();
   });
+  // groups and colours, not only words: where the row is, in which group, in which colour, once only, and what the page's box wears
+  for (const ctl of ["sel", "rad", "cmb"]) {
+    test(`groups ${sys} / ${ctl}: an answer already on the form that differs from the profile is in the group "already on the form" only, yellow, and the box wears the yellow mark`, { skip, timeout: 90000 }, async () => {
+      const page = await open(sys, { lateScript: true, html: legalForm(sys, ctl), pack: legalPack(sys) });
+      await lgSet(page, ctl, "Not sure");
+      await inject(page);
+      await filledMsg(page);
+      const g = await groups(page);
+      const where = g.filter((x) => x.rows.some((r) => r.text.includes("Sponsorship")));
+      assert.equal(where.length, 1, `the row is in one group only: ${JSON.stringify(g)}`);
+      assert.match(where[0].head, /^1 answers were already on the form, please check$/);
+      assert.equal(where[0].rows.filter((r) => r.text.includes("Sponsorship")).length, 1, "listed once");
+      assert.match(where[0].rows.find((r) => r.text.includes("Sponsorship")).dot, /\by\b/, "yellow, not red");
+      assert.equal(where[0].rows.find((r) => r.text.includes("Sponsorship")).sign, "?", "a sign of its own (not the tick of the chosen ones)");
+      assert.ok(!g.some((x) => /answered for you/.test(x.head) && x.rows.some((r) => /On the form/.test(r.text))), "the group of the extension's own choices does not list it");
+      assert.deepEqual(await mark(page, '[name="lg"], #lg, .select__control'), { kind: "check", label: "Already answered, please check" }, "yellow mark on the page, with the right word");
+      await page.close();
+    });
+    test(`groups ${sys} / ${ctl}: an answer on the form that is exactly the profile's is in the group of answers from the profile only, yellow, with the "from your profile" mark`, { skip, timeout: 90000 }, async () => {
+      const page = await open(sys, { lateScript: true, html: legalForm(sys, ctl), pack: legalPack(sys) });
+      await lgSet(page, ctl, "No");
+      await inject(page);
+      await filledMsg(page);
+      const g = await groups(page);
+      const where = g.filter((x) => x.rows.some((r) => r.text.includes("Sponsorship")));
+      assert.equal(where.length, 1, `the row is in one group only: ${JSON.stringify(g)}`);
+      assert.match(where[0].head, /answered for you, please check/);
+      assert.match(where[0].rows.find((r) => r.text.includes("Sponsorship")).dot, /\by\b/);
+      assert.equal(where[0].rows.find((r) => r.text.includes("Sponsorship")).sign, "✓", "the tick of the chosen ones");
+      assert.ok(!g.some((x) => /already on the form/.test(x.head)), "no group of 'already on the form'");
+      assert.deepEqual(await mark(page, '[name="lg"], #lg, .select__control'), { kind: "check", label: "From your profile, please check" });
+      await page.close();
+    });
+  }
   test(`panel ${sys}: a long legal question is shown in full (wraps, at least 60 characters), the row of one already on the form is yellow, not red`, { skip, timeout: 90000 }, async () => {
     const long = "Will you now or in the future require sponsorship for employment visa status (for example, H-1B status)?";
     const html = legalForm(sys, "sel").replace(">Sponsorship<", `>${long}<`);
@@ -454,6 +493,21 @@ for (const sys of Object.keys(SYSTEMS)) {
     assert.match(info.colour, /\by\b/, "yellow");
     assert.equal(info.clipped, false, "nothing cut off");
     assert.ok(info.text >= 60 && info.white !== "nowrap", JSON.stringify(info));
+    await page.close();
+  });
+  test(`panel ${sys}: two long legal questions among the ones left to the person are both shown in full, so they can be told apart`, { skip, timeout: 90000 }, async () => {
+    const A = "Will you now or in the future require sponsorship for employment visa status (for example, H-1B status)?";
+    const B = "Will you now or in the future require sponsorship for employment visa status with our parent company abroad?";
+    const html = legalForm(sys, "sel").replace(">Sponsorship<", `>${A}<`);
+    const pack = legalPack(sys); pack.questions[0] = { ...pack.questions[0], label: A, kind: "user", value: undefined, check: undefined, hint: "legal" };      // (left to the person: no value, no "check")
+    pack.questions[1] = { ...pack.questions[1], id: "nm", label: B, kind: "user", value: undefined, check: undefined, hint: "legal" };
+    const page = await open(sys, { html: html.replace(">Preferred name<", `>${B}<`), pack });
+    await filledMsg(page);
+    const info = await page.evaluate(() => [...[...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.querySelectorAll("li")]
+      .filter((li) => li.textContent.includes("Will you now")).map((li) => { const l = li.querySelector(".l"); return { clipped: l.scrollWidth > l.clientWidth + 1, text: l.textContent, white: getComputedStyle(l).whiteSpace }; }));
+    assert.equal(info.length, 2, JSON.stringify(info));
+    for (const i of info) { assert.equal(i.clipped, false, `cut off: ${i.text}`); assert.notEqual(i.white, "nowrap"); }
+    assert.notEqual(info[0].text, info[1].text);
     await page.close();
   });
 }

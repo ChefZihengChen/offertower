@@ -275,8 +275,14 @@
     const j = justWrote && justWrote.box === box ? justWrote : null;
     written.push({ label: label || labelOf(el), box, base: j ? j.base : valueOf(box), at: j ? j.at : Date.now() });
   };
+  // an answer is on the box (not empty, not a "Select One")
+  const heldNow = (box) => { const s = J.shown(box); return !!s && !J.isPlaceholder(s); };
   function rescan() {
     let changed = false;
+    // a voluntary question (Gender ...) the person has answered since it was listed as theirs to answer: it is theirs, not ours
+    for (const [l, e] of todo) {
+      if (e.kind === "voluntary" && e.box && e.box.isConnected && acted.has(e.box) && heldNow(e.box)) { e.kind = "mine"; J.unmark(e.box); changed = true; void l; }
+    }
     for (const w of written) {
       const e = todo.get(w.label);
       reBox(w.label, w);
@@ -363,7 +369,12 @@
       const lone = ctl.matches('input[type="checkbox"]') && box.querySelectorAll('input[type="checkbox"]').length === 1;
       // theirs, whatever the pack says: a clause to accept or a signature is "terms: read and decide"; a self-identification question is "voluntary"
       if (J.isAgreement(label, options) || lone) { mark(ctl, "consent"); continue; }
-      if (VOLUNTARY.test(label)) { mark(ctl, "voluntary"); continue; }
+      if (VOLUNTARY.test(label)) {
+        // one the person already answered themselves (a real action in it, an answer on it): theirs, listed under "changed by you"
+        if (acted.has(box) && heldNow(box) && label.trim()) todo.set(labelOf(ctl), { kind: "mine", box });
+        else mark(ctl, "voluntary");
+        continue;
+      }
       // a note under the question (helper text, or what the field points to with aria-describedby) may turn the meaning round
       const notes = [...box.querySelectorAll('p, small, [data-automation-id*="elp"], [data-automation-id*="int"], [class*="elp"], [class*="int"]')]
         .filter((n) => !n.closest("label, legend, button, [role=listbox]")).map((n) => n.innerText);

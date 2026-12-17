@@ -106,15 +106,22 @@
   /** Is this text, as a whole, the same thing as that one? Case, spaces, punctuation put aside; a web address without its scheme, "www."
    *  and trailing slashes; a phone number by its digits (a country code 1 aside). Never a part of a word: "Alexander" is not "Alex". */
   function sameText(a, b) {
-    const flat = (s) => String(s == null ? "" : s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-    const url = (s) => String(s == null ? "" : s).trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/[/?#]+$/, "");
-    const x = flat(a), y = flat(b);
-    if (!x || !y) return false;
-    if (x === y) return true;
-    if (/^[a-z][\w.-]*\.[a-z]{2,}(\/|$)/i.test(url(a)) && /^[a-z][\w.-]*\.[a-z]{2,}(\/|$)/i.test(url(b)) && !/@/.test(String(a)) && flat(url(a)) === flat(url(b))) return true;
-    const ph = (s) => /^\+?[\d\s().-]{7,}$/.test(String(s).trim());
-    if (ph(a) && ph(b)) { const p = phoneDigits(a), q = phoneDigits(b); return p.length >= 7 && (p === q || (q.length > p.length && q.endsWith(p) && p.length >= 10) || (p.length > q.length && p.endsWith(q) && q.length >= 10)); }
-    return false;
+    const s1 = String(a == null ? "" : a).trim().toLowerCase().replace(/\s+/g, " "), s2 = String(b == null ? "" : b).trim().toLowerCase().replace(/\s+/g, " ");
+    if (!s1 || !s2) return false;
+    // an e-mail address: case only (a dot or a hyphen is part of the name)
+    if (/@/.test(s1) || /@/.test(s2)) return s1 === s2;
+    // a phone number: its digits; the country code may differ only as +1 (or none written, for a 10-digit number)
+    const ph = (s) => /^\+?[\d\s().-]{7,}$/.test(s);
+    if (ph(s1) && ph(s2)) {
+      const nat = (s) => { const d = s.replace(/\D/g, ""); return d.length === 11 && d[0] === "1" ? d.slice(1) : d; };
+      return nat(s1).length >= 7 && nat(s1) === nat(s2);
+    }
+    // a web address: the scheme, "www." and the last slash only (a hyphen or a dot is part of it)
+    const url = (s) => s.replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/[/?#]+$/, "");
+    if (/^(?:https?:\/\/)?(?:www\.)?[a-z0-9][\w-]*(?:\.[a-z0-9][\w-]*)*\.[a-z]{2,}(?:[/?#]|$)/.test(s1) && /^(?:https?:\/\/)?(?:www\.)?[a-z0-9][\w-]*(?:\.[a-z0-9][\w-]*)*\.[a-z]{2,}(?:[/?#]|$)/.test(s2)) return url(s1) === url(s2);
+    // any other text: the same words, whatever the case, spaces and punctuation between them
+    const flat = (s) => s.replace(/[^\p{L}\p{N}]+/gu, "");
+    return !!flat(s1) && flat(s1) === flat(s2);
   }
 
   async function setText(el, v) {
@@ -745,7 +752,13 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
     if (seen.what === "need") return { ask: "sponsor", answer: nowOnly ? (p.sponsor === "No" ? "No" : null) : yn(p.sponsor) };
     // "does not need sponsorship" is the opposite of the profile's "needs sponsorship"; "authorized and no sponsorship" also needs the authorization
     if (seen.both && p.authorized !== "Yes") return { ask: "sponsor", answer: null };
-    return { ask: "sponsor", answer: p.sponsor === "No" ? "Yes" : p.sponsor === "Yes" && !nowOnly ? "No" : null };
+    // ("work without sponsorship", "do not need sponsorship": Yes needs the right to work as well. The profile's `free` (a citizen or a
+    // green card: no end date) with sponsorship not needed or not answered, or authorized Yes with sponsor No. A profile that says "needs
+    // sponsorship" with `free` contradicts itself: no answer, never No. A pack with no `free` is read as false.)
+    const free = p.free === true;
+    if (free && p.sponsor !== "Yes") return { ask: "sponsor", answer: "Yes" };
+    if (p.sponsor === "No") return { ask: "sponsor", answer: p.authorized === "Yes" ? "Yes" : null };
+    return { ask: "sponsor", answer: p.sponsor === "Yes" && !nowOnly && !free ? "No" : null };
   }
   // An agreement, an acknowledgement or a signature is never ticked or typed for the user, whatever the pack says.
   // A question that is plainly about agreeing, permitting, signing or dating is the user's; the words are matched in whole

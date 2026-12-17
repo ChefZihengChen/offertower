@@ -173,6 +173,9 @@
   "tagMine": {
     "message": "你改过"
   },
+  "tagF1Work": {
+    "message": "你是 F-1 在读，还没确认 CPT 或 OPT 已批，请自己答这一题；也可以去档案页回答"
+  },
   "keyLost": {
     "message": "插件在填搜索框时你按的键没能补回去，请检查刚才打的字"
   },
