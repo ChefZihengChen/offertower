@@ -23,7 +23,8 @@ type Tool = { id: string; name: string };
 
 const MAKING: (Stage | null)[] = ["tailoring", "paused", "failed"];
 /** Not the user's own doing: the whole line stopped. */
-const STOPPED = ["quota", "signed_out", "not_subscription"];
+// (cut_*: a stop of all AI or of all writing paused the line, lib/guard; a stop of one job is said on that job's own row)
+const STOPPED = ["quota", "signed_out", "not_subscription", "api_cap", "cut_all", "cut_all_ai", "cut_kind", "cut_kind_ai"];
 const SHOWN = 5;
 
 /** Failed first, then the ones being written, the paused ones, and the ones in line. */

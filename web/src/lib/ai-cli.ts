@@ -10,6 +10,14 @@ import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { aiEnv, claudeBillingArgs, claudeInitBilling, codexBillingArgs, codexLoginBilling, type BillingSeen } from "./guard/ai-launch.ts";
+
+/** The run a call belongs to, as the shared guard knows it (lib/guard; lib/tailor-run.ts hands it in). Nothing is started without one.
+ *  child: every program started is handed over at once, so that a stop ends it and a crash of the app leaves a note of it.
+ *  billing: who pays, as the tool itself says; an answer that is not ok ends the call and nothing it said is taken.
+ *  apiAllowed: the user turned on billing by use on the profile page. Off for everybody who did not: then only a subscription passes. */
+export type AiGuard = { apiAllowed: boolean; child: (proc: ChildProcess) => void;
+  billing: (seen: BillingSeen) => Promise<{ ok: true } | { ok: false; code: "not_subscription" | "api_cap" | "api_consent_old" | "mail_api_login" }> };
 
 export type AiTool = "claude" | "codex";
 export type FoundTool = { id: AiTool; name: string; path: string };
@@ -64,13 +72,15 @@ export const CODEX_OFF = ["shell_tool", "unified_exec", "apps", "browser_use", "
 const CODEX_SETTINGS = ['approval_policy="never"', 'web_search="disabled"'];
 
 /** The command line for one question. system holds rules only, no user data: other programs can see a command line. named: false
- *  for Codex on an account that does not have CODEX_MODEL: it then takes its own usual one. */
-export function commandFor(tool: AiTool, system: string, named = true): string[] {
+ *  for Codex on an account that does not have CODEX_MODEL: it then takes its own usual one. apiAllowed: the shared guard's words for
+ *  who may pay go on it (lib/guard/ai-launch.ts): Codex signs in with the ChatGPT plan only, unless the user allowed billing by use;
+ *  Claude Code gets a ceiling per call when they did. */
+export function commandFor(tool: AiTool, system: string, named = true, apiAllowed = false): string[] {
   return tool === "claude"
     ? ["-p", "--model", CLAUDE_MODEL, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
-      "--permission-mode", "dontAsk", "--system-prompt", system, "--output-format", "stream-json", "--verbose"]
+      "--permission-mode", "dontAsk", "--system-prompt", system, "--output-format", "stream-json", "--verbose", ...claudeBillingArgs(apiAllowed)]
     : ["exec", "--skip-git-repo-check", "--ignore-user-config", "--ephemeral", ...(named ? ["-m", CODEX_MODEL] : []), "-s", "read-only", ...CODEX_OFF.flatMap((f) => ["--disable", f]),
-      ...CODEX_SETTINGS.flatMap((c) => ["-c", c]), "--json", "-"];
+      ...CODEX_SETTINGS.flatMap((c) => ["-c", c]), ...codexBillingArgs(apiAllowed), "--json", "-"];
 }
 
 /** What goes to the tool's stdin. Codex has no flag for the rules: they go in front. */
@@ -78,13 +88,14 @@ export const stdinFor = (tool: AiTool, system: string, input: string) => (tool =
 
 // flag -> does it take a value
 const CLAUDE_FLAGS: Record<string, boolean> = { "-p": false, "--model": true, "--tools": true, "--strict-mcp-config": false, "--setting-sources": true, "--disable-slash-commands": false,
-  "--no-session-persistence": false, "--permission-mode": true, "--system-prompt": true, "--output-format": true, "--verbose": false };
+  "--no-session-persistence": false, "--permission-mode": true, "--system-prompt": true, "--output-format": true, "--verbose": false, "--max-budget-usd": true };
 const CODEX_FLAGS: Record<string, boolean> = { exec: false, "--skip-git-repo-check": false, "--ignore-user-config": false, "--ephemeral": false, "-m": true, "-s": true, "--disable": true,
   "-c": true, "--json": false, "-": false };
 
 /** What is missing from the lock of a command line, and anything on it that does not belong there. Empty: the lock is
- *  complete. Checked before every start; a command line that fails it is not started. */
-export function lockProblems(tool: AiTool, args: string[]): string[] {
+ *  complete. Checked before every start; a command line that fails it is not started. The guard's words for who may pay are part
+ *  of it: exactly the ones for what the user allowed, so a line that would let a key pay is not started while API billing is off. */
+export function lockProblems(tool: AiTool, args: string[], apiAllowed = false): string[] {
   const flags = tool === "claude" ? CLAUDE_FLAGS : CODEX_FLAGS;
   const bad: string[] = [];
   const seen: Record<string, string[]> = {};
@@ -103,28 +114,27 @@ export function lockProblems(tool: AiTool, args: string[]): string[] {
     need("--output-format", is("stream-json"));
     need("--model", is(CLAUDE_MODEL));
     need("--system-prompt", (v) => v.trim().length > 0);
+    const budget = claudeBillingArgs(apiAllowed);
+    if (budget.length) need(budget[0], is(budget[1]));
+    else if (seen["--max-budget-usd"]) bad.push("--max-budget-usd");
   } else {
+    const settings = [...CODEX_SETTINGS, ...codexBillingArgs(apiAllowed).filter((a) => a !== "-c")];
     if (args[0] !== "exec") bad.push("exec");
     for (const f of ["exec", "--skip-git-repo-check", "--ignore-user-config", "--ephemeral", "--json", "-"]) need(f);
     need("-s", is("read-only"));
     if (seen["-m"]) need("-m", is(CODEX_MODEL));   // this model or none named, never another
     for (const f of CODEX_OFF) if (!seen["--disable"]?.includes(f)) bad.push(`--disable ${f}`);
-    for (const c of CODEX_SETTINGS) if (!seen["-c"]?.includes(c)) bad.push(`-c ${c}`);
-    if (seen["-c"]?.some((c) => !CODEX_SETTINGS.includes(c))) bad.push("-c");
+    for (const c of settings) if (seen["-c"]?.filter((x) => x === c).length !== 1) bad.push(`-c ${c}`);
+    if (seen["-c"]?.some((c) => !settings.includes(c))) bad.push("-c");
   }
   return bad;
 }
 
-/** The variables the tool gets: a short list of what it needs to find its own sign-in. Everything else stays out, so a key
- *  that bills by use is never passed on, whatever it is called. The proxy settings go along: the tool then reaches its own
- *  service the same way as in the user's terminal, and without them it could not where the network needs a proxy. An address
- *  that would send it to another service (ANTHROPIC_BASE_URL and the like) does not. */
-const PROXY = ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY"];
-const PASSED_ON = ["HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "CLAUDE_CONFIG_DIR", "CODEX_HOME",
-  ...PROXY, ...PROXY.map((k) => k.toLowerCase()), "NODE_EXTRA_CA_CERTS"];
+/** The variables the tool gets: the shared guard's short list (lib/guard/ai-launch.ts aiEnv: what the tool needs to find its own
+ *  sign-in and its network, by name, and nothing whose value is shaped like a credential). Everything else stays out, so a key
+ *  that bills by use is never passed on, whatever it is called, nor an address that would send the tool to another service. */
 export function minimalEnv(env: Env, bin: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const k of PASSED_ON) if (env[k]) out[k] = env[k] as string;
+  const out = aiEnv(env);
   // a tool installed with npm starts through `env node`: the node running this app is on the list too
   out.PATH = [...new Set([path.dirname(bin), path.dirname(process.execPath), ...(env.PATH ?? "").split(path.delimiter), "/usr/bin", "/bin", "/usr/sbin", "/sbin"].filter(Boolean))].join(path.delimiter);
   return out;
@@ -133,18 +143,18 @@ export function minimalEnv(env: Env, bin: string): Record<string, string> {
 // ---------------------------------------------------------------------------------------------------- what it prints
 
 const CODEX_WORDS = new Set(["agent_message", "reasoning", "error", "todo_list", "message"]);
-type Seen = { violation?: true; init?: "subscription" | "other"; quiet?: true; text?: string; error?: string; done?: true };
+type Seen = { violation?: true; init?: BillingSeen; quiet?: true; text?: string; error?: string; done?: true };
 
-/** One line of the tool's output. violation: it reached for a tool. init: Claude Code's first event, and whether it says the
- *  user's subscription pays. quiet: a line that says nothing yet (not an event, or a note of the tool about itself). */
+/** One line of the tool's output. violation: it reached for a tool. init: Claude Code's first event, and who it says pays (read by
+ *  the shared guard's own reader). quiet: a line that says nothing yet (not an event, or a note of the tool about itself). */
 export function readEvent(tool: AiTool, raw: string): Seen {
   let ev: Record<string, unknown>;
   try { ev = JSON.parse(raw); } catch { return { quiet: true }; }
   if (!ev || typeof ev !== "object") return { quiet: true };
   const words = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v ?? "")).slice(0, 4000);
   if (tool === "claude") {
-    // "none" is the subscription sign-in; a key's name, or nothing at all, is not
-    if (ev.type === "system") return ev.subtype === "init" ? { init: ev.apiKeySource === "none" ? "subscription" : "other" } : { quiet: true };
+    // the subscription sign-in, a key that bills by use, or no word about it at all
+    if (ev.type === "system") { const pays = claudeInitBilling(raw); return pays ? { init: pays } : { quiet: true }; }
     const parts = (ev.message as { content?: unknown } | undefined)?.content;
     if ((ev.type === "assistant" || ev.type === "user") && Array.isArray(parts))
       return parts.some((c) => /tool_(use|result)$/.test(String((c as { type?: unknown } | null)?.type))) ? { violation: true } : {};
@@ -219,12 +229,13 @@ const WATCHED = '(while kill -0 "$1" 2>/dev/null; do sleep 2; done; kill -KILL 0
 
 type Started = { how: "exit" | "cut" | "timeout" | "stopped"; code: number | null; stderr: string };
 
-/** THE ONLY PLACE AN AI PROGRAM IS STARTED: every step, for Claude Code and for Codex. Nothing else in the app may start one; a
- *  master switch or a record of what was started belongs here.
+/** THE ONLY PLACE AN AI PROGRAM IS STARTED: every step, for Claude Code and for Codex. Nothing else in the app may start one.
+ *  Every program started is handed to the shared guard at once (o.guard.child): the master switch ends it, and what is left of
+ *  it after a crash of the app is ended at the next start.
  *  It runs in an empty folder of its own, with a short list of variables and nothing but `input` on its stdin. onLine gets every
  *  line it prints and returns true to stop it, or "last" when it has answered (it then has 3 seconds to leave by itself).
  *  However this ends, the program and everything it started are gone afterwards. */
-function startAi(o: { tool: FoundTool; args: string[]; input: string; signal: AbortSignal; limitMs: number; env?: Env; onLine: (line: string) => boolean | "last" }): Promise<Started> {
+function startAi(o: { tool: FoundTool; args: string[]; input: string; signal: AbortSignal; limitMs: number; env?: Env; guard: AiGuard; onLine: (line: string) => boolean | "last" }): Promise<Started> {
   if (o.signal.aborted) return Promise.resolve({ how: "stopped", code: null, stderr: "" });
   if (!live.hooked) {
     live.hooked = true;
@@ -255,6 +266,7 @@ function startAi(o: { tool: FoundTool; args: string[]; input: string; signal: Ab
       const c = process.platform === "win32" ? spawn(o.tool.path, o.args, opts) : spawn("/bin/sh", ["-c", WATCHED, "oj", String(process.pid), o.tool.path, ...o.args], opts);
       child = c;
       live.children.add(c);
+      o.guard.child(c);   // a stop that is already on ends it here, before it is given anything
       c.stdout.setEncoding("utf8");
       c.stdout.on("data", (d: string) => {
         buf += d;
@@ -275,59 +287,80 @@ function startAi(o: { tool: FoundTool; args: string[]; input: string; signal: Ab
 }
 
 export type AiAnswer = { ok: true; text: string }
-  | { ok: false; code: "quota" | "signed_out" | "not_subscription" | "timeout" | "lock" | "no_tool" | "other" | "stopped" };
+  | { ok: false; code: "quota" | "signed_out" | "not_subscription" | "api_cap" | "timeout" | "lock" | "no_tool" | "other" | "stopped" };
 const no = (code: Exclude<AiAnswer, { ok: true }>["code"]): AiAnswer => ({ ok: false, code });
 
+type Ask = { tool: FoundTool; system: string; input: string; signal: AbortSignal; limitMs: number; env?: Env; guard: AiGuard };
+
+/** May this pay? The subscription, always; a key that bills by use only when the user allowed it. Then the shared guard is told
+ *  (it counts the day's API-billed materials and ends the run when the answer is no). Anything else is told too, so that the
+ *  refusal is in the AI log, and is never let through. */
+const mayPay = (g: AiGuard, seen: BillingSeen | null) => seen === "subscription" || (seen === "api" && g.apiAllowed);
+async function pays(o: { guard: AiGuard }, seen: BillingSeen): Promise<AiAnswer | null> {
+  const r = await o.guard.billing(seen);
+  if (!r.ok) return no(r.code === "api_cap" ? "api_cap" : "not_subscription");
+  return mayPay(o.guard, seen) ? null : no("not_subscription");
+}
+
 /** Codex prints nothing about who pays while it works, but `codex login status` (no AI call) says how it is signed in. Only the
- *  sentence for a ChatGPT account passes; it is looked at and thrown away. null: fine. */
-async function codexSignIn(o: { tool: FoundTool; signal: AbortSignal; env?: Env }): Promise<AiAnswer | null> {
+ *  sentence for a ChatGPT account passes as the subscription; it is looked at and thrown away. The words for a key pass only when
+ *  the user allowed billing by use. null: fine. */
+async function codexSignIn(o: { tool: FoundTool; signal: AbortSignal; env?: Env; guard: AiGuard }): Promise<AiAnswer | null> {
   let said = "";
   const r = await startAi({ ...o, args: ["login", "status"], input: "", limitMs: 20_000, onLine: (l) => { said = `${said}\n${l}`.slice(-2000); return false; } });
   if (r.how === "stopped") return no("stopped");
   const all = `${said}\n${r.stderr}`;
-  if (/^\s*Logged in using ChatGPT\s*$/m.test(all) && r.code === 0) return null;
+  if (/^\s*Logged in using ChatGPT\s*$/m.test(all) && r.code === 0) return pays(o, "subscription");
   if (!all.trim() && (r.code === 126 || r.code === 127)) return no("no_tool");
-  return no(/not logged in/i.test(all) ? "signed_out" : "not_subscription");
+  if (/not logged in/i.test(all)) return no("signed_out");
+  return pays(o, r.code === 0 && codexLoginBilling(all) === "api" ? "api" : "unknown");
 }
 
 /** Ask the tool one thing and wait for its answer. A reach for a tool stops it at once; so does any sign that this is not the
- *  user's subscription, or no sign that it is: then nothing it says is taken. */
-export async function askAi(o: { tool: FoundTool; system: string; input: string; signal: AbortSignal; limitMs: number; args?: string[]; env?: Env }): Promise<AiAnswer> {
-  const { tool } = o, began = Date.now();
-  const args = o.args ?? commandFor(tool.id, o.system, !live.noModel);
-  if (lockProblems(tool.id, args).length) return no("lock");
+ *  user's subscription, or no sign that it is: then nothing it says is taken. (A key that bills by use passes only when the user
+ *  turned that on: the shared guard decides, o.guard.) */
+export async function askAi(o: Ask & { args?: string[] }): Promise<AiAnswer> {
+  const { tool } = o, began = Date.now(), api = o.guard.apiAllowed;
+  const args = o.args ?? commandFor(tool.id, o.system, !live.noModel, api);
+  if (lockProblems(tool.id, args, api).length) return no("lock");
   if (tool.id === "codex") {
     const problem = await codexSignIn(o);
-    if (problem) return problem;
+    if (problem) return o.signal.aborted ? no("stopped") : problem;
   }
   const first = await askOnce(o, args);
   if (tool.id !== "codex" || o.args || !first.noModel || !args.includes("-m")) return first.answer;
   // the account does not have the model named: once more with the one Codex takes by itself, within the same time, and so from now on
   live.noModel = true;
-  const again = commandFor(tool.id, o.system, false), limitMs = o.limitMs - (Date.now() - began);
-  if (lockProblems(tool.id, again).length) return no("lock");
+  const again = commandFor(tool.id, o.system, false, api), limitMs = o.limitMs - (Date.now() - began);
+  if (lockProblems(tool.id, again, api).length) return no("lock");
   return limitMs > 0 ? (await askOnce({ ...o, limitMs }, again)).answer : no("timeout");
 }
 
-async function askOnce(o: { tool: FoundTool; system: string; input: string; signal: AbortSignal; limitMs: number; env?: Env }, args: string[]): Promise<{ answer: AiAnswer; noModel?: boolean }> {
+async function askOnce(o: Ask, args: string[]): Promise<{ answer: AiAnswer; noModel?: boolean }> {
   const { tool } = o, end = (answer: AiAnswer) => ({ answer });
-  let subscription = tool.id === "codex";
+  // Codex said who pays before it was asked anything (codexSignIn); Claude Code says it in its first event
+  let seen: BillingSeen | null = null, told: Promise<AiAnswer | null> | null = null;
+  const known = tool.id === "codex";
   let text: string | null = null, said = "", done = false, failed = false, stop: "lock" | "unsure" | null = null;
-  const r = await startAi({ tool, args, input: stdinFor(tool.id, o.system, o.input), signal: o.signal, limitMs: o.limitMs, env: o.env, onLine: (raw) => {
+  const r = await startAi({ tool, args, input: stdinFor(tool.id, o.system, o.input), signal: o.signal, limitMs: o.limitMs, env: o.env, guard: o.guard, onLine: (raw) => {
     const e = readEvent(tool.id, raw);
     if (e.violation) { stop = "lock"; return true; }
     if (e.error !== undefined) said = `${said}\n${e.error}`.slice(-20_000);
-    if (e.init) subscription = e.init === "subscription";
-    // the first thing it says must be that the subscription pays: anything else before that, or another answer, ends it
-    if (!subscription && !e.quiet) { stop = "unsure"; return true; }
+    if (e.init && !told) { seen = e.init; if (mayPay(o.guard, seen)) told = pays(o, seen); }
+    // the first thing it says must be who pays, and that must be allowed: anything else before that, or another answer, ends it
+    if (!known && !mayPay(o.guard, seen) && !e.quiet) { stop = "unsure"; return true; }
     if (e.text !== undefined) text = e.text;
     if (e.done) { done = true; failed = e.error !== undefined; }
     return done ? "last" : false;
   } });
+  const refused = told ? await told : null;   // the guard's own word on it (the day's number of API-billed materials, a switch turned off meanwhile)
+  if (refused) return end(refused);   // (the guard ended the program itself: that is not the user's stop)
   if (r.how === "stopped" || r.how === "timeout") return end(no(r.how));
   if (stop === "lock") return end(no("lock"));
-  if (subscription && done && !failed && text !== null) return end({ ok: true, text });
+  const paid = known || mayPay(o.guard, seen);
+  if (paid && done && !failed && text !== null) return end({ ok: true, text });
   const all = `${said}\n${r.stderr}`, why = reasonOf(all);
-  if (why === "other" && !subscription) return end(no(r.code === 126 || r.code === 127 ? "no_tool" : "not_subscription"));
+  // not the subscription, or no word about who pays: the guard is told (the refusal is then in the AI log) and nothing is taken
+  if (why === "other" && !paid) return end(r.code === 126 || r.code === 127 ? no("no_tool") : (await pays(o, seen ?? "unknown")) ?? no("not_subscription"));
   return { answer: no(why), noModel: modelMissing(all) };
 }

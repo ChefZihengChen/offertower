@@ -10,6 +10,9 @@ const ENV_ALLOW = new Set([
   "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
   "CLAUDE_CONFIG_DIR", "CODEX_HOME",                       // where the tool keeps its own sign-in
   "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS",
+  // the proxy settings: the tool then reaches its own service the same way as in the user's terminal; where the network needs a proxy it
+  // could not without them. An address that would send it to another service (a tool's own "base URL" variable) is not on the list
+  "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY",
 ]);
 const CREDENTIAL_SHAPE = /sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{30,}/;
 

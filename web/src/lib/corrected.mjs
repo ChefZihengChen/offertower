@@ -279,9 +279,37 @@ function sameOrg(a, b) {
   if (!x.length || [...x, ...y].some((u) => u.han)) return x.length > 0 && x.map((u) => u.w).join() === y.map((u) => u.w).join();
   return x.every((u, i) => same(u, y[i]) || (!u.number && !y[i].number && misspelt(u.w, y[i].w))) || (x.length === 1 && y.length > 1 && y.filter((u) => !SMALL.has(u.w)).map((u) => u.w[0]).join("") === x[0].w);
 }
+const sameRole = (was, c, tools) => name(was.role) === name(c.role) || (!!c.role_orig && name(was.role) === name(c.role_orig)) || onlyPutRight(was.role, c.role, tools, (u) => !u.less && !RANK.has(u.root) && !u.han);
 /** Does a fact say something else than it did? Whatever cannot be told is yes. Its dates in their own boxes are not looked at. */
-const saysOtherwise = (was, c, tools) => !onlyPutRight(was.statement, c.statement, tools) || !sameOrg(was, c)
-  || !(name(was.role) === name(c.role) || (!!c.role_orig && name(was.role) === name(c.role_orig)) || onlyPutRight(was.role, c.role, tools, (u) => !u.less && !RANK.has(u.root) && !u.han));
+const saysOtherwise = (was, c, tools) => !onlyPutRight(was.statement, c.statement, tools) || !sameOrg(was, c) || !sameRole(was, c, tools);
+
+/** The words the user took out of a text and the ones they put in (what stayed: the longest run of the same words in the same order).
+ *  null: too long to compare. */
+function swapped(before, now) {
+  const a = units(before), b = units(now), n = a.length, m = b.length;
+  if (n * m > 250_000) return null;
+  const d = Array.from({ length: n + 1 }, () => Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) d[i][j] = same(a[i], b[j]) ? d[i + 1][j + 1] + 1 : Math.max(d[i + 1][j], d[i][j + 1]);
+  const out = [], put = [];
+  for (let i = 0, j = 0; i < n || j < m;) {
+    if (i < n && j < m && same(a[i], b[j])) { i++; j++; }
+    else if (j < m && (i === n || d[i][j + 1] >= d[i + 1][j])) put.push(b[j++]);
+    else out.push(a[i++]);
+  }
+  return { out, put };
+}
+/** A fact says something else than it did, but did these texts (a line and its headings) say all along what it says now: every word the
+ *  user put in is in them, and none of the words taken out? A typo put right that the line never had ("finanace", "finance": by the letters
+ *  alone that is another word, and the resume said "finance" from the start). Never for what cannot be told from words: a number or a count,
+ *  a word that makes it less (though the line has it somewhere), a Chinese character, another employer or title. */
+function saidAllAlong(texts, was, c, tools) {
+  if (!was?.statement || !c.statement || !sameOrg(was, c) || !sameRole(was, c, tools)) return false;
+  const moved = swapped(was.statement, c.statement);
+  if (!moved || (!moved.out.length && !moved.put.length)) return false;
+  if ([...moved.out, ...moved.put].some((u) => u.number || u.han || u.less || COUNTED.test(u.w))) return false;
+  const line = texts.flatMap((x) => units(x));
+  return moved.put.every((u) => line.some((x) => x.w === u.w)) && !moved.out.some((u) => line.some((x) => x.w === u.w || x.root === u.root));
+}
 
 /** Does the fact, as it is now, say every word of the text by itself? Not told: numbers and dates (lib/resume.ts check looks at those).
  *  heading: a title or a name, which does not have to repeat that the user only helped. */
@@ -347,9 +375,12 @@ export function changesSince(onFile, at, tools, read = null) {
   return { older, then,
     touched: (id, held) => { const h = heldOf(id, held); return !byId.has(id) || changed.has(id) || (!!h && (other(id, held) || dated(h, byId.get(id).content))); },
     review: (parts, ids, held, { heads = [], lost = [], under = null } = {}) => {
-      const now = others(ids, held), away = gone(ids, held, lost), on = (ids ? ids.filter((id) => byId.has(id)) : [...byId.keys()]).filter((id) => !under || sameOrg({ org: under }, byId.get(id).content));
-      if (!now.length && !away.length) return null;
       const all = [...heads.map((x) => [x, true]), ...parts.map((x) => [x, false])].filter(([x]) => x?.trim());
+      // a fact whose words changed only where this line said all along what it says now is none of this line's business (saidAllAlong);
+      // counted from what the fact said when the line was written, or when the user last called it right
+      const now = others(ids, held).filter((id) => !saidAllAlong(all.map(([x]) => x), heldOf(id, held) ?? first.get(id), byId.get(id).content, tools));
+      const away = gone(ids, held, lost), on = (ids ? ids.filter((id) => byId.has(id)) : [...byId.keys()]).filter((id) => !under || sameOrg({ org: under }, byId.get(id).content));
+      if (!now.length && !away.length) return null;
       if (all.every(([x, heading]) => on.some((id) => bearsOut(x, byId.get(id).content, heading)))) return null;
       return { now: now.map((id) => byId.get(id).content.statement), mark: mark(JSON.stringify([all, now.map((id) => toldOf(id, byId.get(id).content)), away])) };
     },

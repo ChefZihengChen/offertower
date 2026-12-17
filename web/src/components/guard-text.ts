@@ -384,9 +384,11 @@ export const isLeakBlock = (it: Pick<LogItem, "action" | "blockedKind">) => !!it
 export function failKind(it: Pick<LogItem, "action" | "result" | "blockedKind"> & { why?: string | null }): "refused" | "stopped" | "error" | null {
   const r = failReason(it);
   if (!r) return null;
-  return r === "stopped" ? "stopped" : r === "error" || r === "log" ? "error" : "refused";
+  return r === "stopped" || r === "by_user" || r === "closed" ? "stopped" : r === "error" || r === "log" ? "error" : "refused";
 }
-type Reason = "stopped" | "check" | "key" | "log" | "api_cap" | "api_off" | "api_old" | "error" | "refused";
+/** by_user: a tailoring the user ended at the job itself (its own buttons there, or "Not a fit"), not with the stop button.
+ *  closed: the app was closed while it was being written. */
+type Reason = "stopped" | "by_user" | "closed" | "check" | "key" | "log" | "api_cap" | "api_off" | "api_old" | "error" | "refused";
 /** Why a line was not done, from its `why` code (lib/guard README, "Log page data"); null when it was done. An unknown code
  *  falls back on the result: never shown as it is. */
 export function failReason(it: Pick<LogItem, "action" | "result" | "blockedKind"> & { why?: string | null }): Reason | null {
@@ -397,6 +399,8 @@ export function failReason(it: Pick<LogItem, "action" | "result" | "blockedKind"
   const code = (it.why ?? "").split(",")[0];
   switch (code) {
     case "stopped": case "card_stopped": return "stopped";
+    case "ended_here": return "by_user";   // lib/tailor-run.ts runOne
+    case "app_closed": return "closed";
     case "check_failed": return "check";
     case "key_shaped": case "looks_like_key": return "key";
     case "log_failed": return "log";
@@ -424,6 +428,8 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
     const say = (zh: string, en: string) => t(`想${w}，${zh}${zj}`, `Tried to ${w}, but ${en}${ej}`);
     switch (fail) {
       case "stopped": return say("被停下拦住", "AI was stopped");
+      case "by_user": return say("你在岗位那里停下或撤销了，没写完", "you stopped it or took it back at the job before it finished");
+      case "closed": return say("Open JobHunt 关掉了，没写完", "Open JobHunt was closed before it finished");
       case "check": return say("没通过检查", "it did not pass the check");
       case "key": return say("里面有像 Key 的内容，没让它做", "it held something shaped like a key, so it was not allowed");
       case "log": return say("记录写不进去，所以没做", "the record could not be written, so it was not done");
@@ -460,6 +466,8 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
     }
     case "task_submit": return job ? t(`给 ${job} 写了材料`, `Wrote materials for ${job}`) : t("交了写好的内容", "Handed in what it wrote");
     case "tailor": return job ? t(`给 ${job} 写了材料`, `Wrote materials for ${job}`) : t("写了材料", "Wrote materials");
+    // the user's own "Undo" of a tailoring, on the job's row (the line of the run it ended says "stopped")
+    case "tailor_cancel": return on("撤销了这次定制材料", "Took back this tailoring");
     case "jobs_add": return on("加了一个岗位", "Added a job");
     case "jobs_import": return t("导入了岗位库", "Loaded the job library");
     case "track_submit": {
@@ -562,6 +570,8 @@ export function rowResult(t: T, it: Pick<LogItem, "action" | "result" | "blocked
   switch (failReason(it)) {
     case null: return resultText(t, it.result);
     case "stopped": return t("被停下拦住", "Stopped");
+    case "by_user": return t("你停下或撤销了，没写完", "Stopped or taken back by you, not finished");
+    case "closed": return t("网页关掉了，没写完", "The app was closed, not finished");
     case "check": return t("没通过检查", "Did not pass the check");
     case "log": return t("记录写不进去，没做", "Not recorded, so not done");
     case "error": return t("出错没做成", "Went wrong, not done");
@@ -576,6 +586,9 @@ export function reasonDetail(t: T, it: Pick<LogItem, "action" | "result" | "bloc
   switch (failReason(it)) {
     case null: return "";
     case "stopped": return code === "card_stopped" ? t("当时这个岗位的 AI 是停下的。", "AI for this job was stopped at the time.") : t("当时 AI 是停下的。", "AI was stopped at the time.");
+    case "closed": return t("写到一半时 Open JobHunt 被关掉了（在终端按了 Ctrl+C，或关了终端）。写到一半的不会丢：再打开后会从那里接着写，除非那时 AI 是停下的。", "Open JobHunt was closed while this was being written (Ctrl+C in the terminal, or the terminal was closed). Unfinished work is kept: when the app is opened again it goes on from there, unless AI is stopped then.");
+    // the job's own buttons are not named here: these screens keep to one pair of words (scripts/guard-ui.test.mjs)
+    case "by_user": return t("这次定制是你在岗位那里停下、撤销或标了不合适的，就停在那里。写到一半的不会丢；要接着写，回到那个岗位再点一次。", "You stopped it, took it back or marked the job not a fit, and this tailoring ended there. Unfinished work is kept; to go on, open the job and press its button again.");
     case "check": return t("Open JobHunt 在这台电脑上检查你的 AI 交来的内容，这次没通过，所以没存。", "Open JobHunt checks on this computer what your AI hands in; this did not pass, so it was not saved.");
     case "key": return t("交来的内容里有一段像 Key（密钥）的文字，为了安全没存。", "What was handed in held text shaped like a key (a secret), so it was not saved.");
     case "log": return t("这一步没能写进记录；记不下来的事不做。", "This step could not be written to the record, and what can't be recorded is not done.");

@@ -57,6 +57,12 @@ export function fromWebPage(req: Request): boolean {
   return !!origin && origin !== "null" && new URL(origin).host.toLowerCase() === (h.get("host") ?? "").toLowerCase();
 }
 
+/** For what only the user does, on the page: a press that starts their AI (and spends their plan) or lets it go on, their word that a
+ *  line is still right, a change of their facts, their saved list. The 403 for anything that is not this app's own page, or null.
+ *  The user's AI has commands of its own for what it may do (`node oj.mjs`): those are logged and can be taken back; a call to
+ *  the page's own addresses would be neither. */
+export const pageOnly = (req: Request): Response | null => (fromWebPage(req) ? null : Response.json({ error: "web_page_only" }, { status: 403 }));
+
 /** One-time tokens for the requests that only the user may make (resume, API billing on). Handed to the page, used once,
  *  valid for five minutes. */
 const tokens = (g.__guardTokens ??= new Map());

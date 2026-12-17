@@ -4,7 +4,7 @@ import { useCallback, useRef, useState } from "react";
 import { tFor } from "@/lib/i18n";
 import { ApiDialog } from "./ApiDialog";
 import { useLocale } from "./LocaleProvider";
-import { Toast, toastKey, type ToastMsg } from "./Toast";
+import { toast } from "./Toast";
 import { box, field, focusRing, link } from "./ui";
 import { setApiBilling, setApiCap } from "./guard-client";
 import { apiSummary, CAP_OPTIONS, lastRunText } from "./guard-text";
@@ -22,8 +22,6 @@ export function ApiBilling({ live }: { live: boolean }) {
   const [dialog, setDialog] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [toast, setToast] = useState<ToastMsg | null>(null);
-  const done = useCallback(() => setToast(null), [setToast]);
   const sw = useRef<HTMLButtonElement>(null);
   const on = !!a?.allowed;
   const close = useCallback(() => { setDialog(false); requestAnimationFrame(() => sw.current?.focus()); }, []);
@@ -34,7 +32,7 @@ export function ApiBilling({ live }: { live: boolean }) {
     await refreshGuard();
     setBusy(false);
     if (!r.ok) { setErr(t("没关成，开关还开着。再点一次。", "Not turned off; it's still on. Press again.")); return; }
-    setToast({ key: toastKey(), text: t("已改回只用订阅。正在用 API 写的已经停下。", "Back to your plan only. Anything running on the API has stopped.") });
+    toast({ text: t("已改回只用订阅。正在用 API 写的已经停下。", "Back to your plan only. Anything running on the API has stopped.") });
   }
   async function changeCap(cap: number) {
     if (!a) return;
@@ -43,7 +41,7 @@ export function ApiBilling({ live }: { live: boolean }) {
     const r = await setApiCap(cap);
     await refreshGuard();
     setErr(r.ok ? null : t("没存上，再选一次。", "Not saved; choose again."));
-    if (r.ok) setToast({ key: toastKey(), text: t(`已保存：每天最多 ${cap} 份。`, `Saved: at most ${cap} a day.`) });
+    if (r.ok) toast({ text: t(`已保存：每天最多 ${cap} 份。`, `Saved: at most ${cap} a day.`) });
   }
 
   const showSwitch = live || on || !!a?.consentOld;
@@ -92,9 +90,8 @@ export function ApiBilling({ live }: { live: boolean }) {
       <p className="mt-2 text-sm"><Link href="/help/api" className={link}>{t("用 API 付费要注意什么 →", "What to know before paying by API →")}</Link></p>
       {dialog && a && (
         <ApiDialog docVersion={a.docVersion} cap0={a.cap} updated={a.consentOld} onClose={close}
-          onDone={(cap) => { close(); setToast({ key: toastKey(), text: t(`已允许用 API，每天最多 ${cap} 份。`, `API billing allowed, ${cap} a day at most.`) }); }} />
+          onDone={(cap) => { close(); toast({ text: t(`已允许用 API，每天最多 ${cap} 份。`, `API billing allowed, ${cap} a day at most.`) }); }} />
       )}
-      <Toast msg={toast} onDone={done} />
     </div>
   );
 }

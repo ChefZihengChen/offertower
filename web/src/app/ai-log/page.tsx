@@ -9,7 +9,6 @@ import { cardView, jobOf } from "@/lib/cards";
 import { getFacts, getProfile } from "@/lib/feed";
 import { guard } from "@/lib/guard";
 import { getT } from "@/lib/locale";
-import { ToastHost } from "@/components/Toast";
 import { UndoButton, UndoToday } from "./UndoActions";
 import { RestartBackup } from "./RestartBackup";
 import { StopAllButton } from "@/components/AiStop";
@@ -257,7 +256,6 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
           {total > pageNo * pageSize && <Link href={href({ page: pageNo + 1 })} className={btn.secondary}>{t("再看 50 条", "Show 50 more")}</Link>}
         </nav>
       ) : null}
-      <ToastHost />
     </div>
   );
 }

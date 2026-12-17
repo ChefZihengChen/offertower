@@ -586,6 +586,8 @@ export const ERRORS: Record<string, L> = {
   failed: { zh: "我们这边出了点问题，刚才的操作没有完成。请再试一次；如果一直不行，过几分钟再来。", en: "Something went wrong on our side and this did not go through. Please try again; if it keeps failing, come back in a few minutes." },
   network: { zh: "网络连不上，刚才的操作没有保存。请检查网络后再试一次。", en: "The network could not be reached, so this was not saved. Please check your connection and try again." },
   signin: { zh: "请求被拒绝了，请刷新页面再试。", en: "The request was refused. Refresh the page and try again." },
+  // what only the user does on this page (lib/guard pageOnly): the page was open from before the app was last updated, or its cookie is gone
+  web_page_only: { zh: "没做成：这一步只能在这个网页上点。请刷新页面，再点一次。", en: "Not done: this only works from this page. Reload the page and press again." },
   bad_request: { zh: "提交的内容不完整。请刷新页面后再试一次。", en: "What was sent is incomplete. Please reload the page and try again." },
   bad_timezone: { zh: "这个时区我们不认识。请从列表里选一个。", en: "We do not recognise this time zone. Please pick one from the list." },
   bad_daily_limit: { zh: "每天投几份要填 1 到 50 之间的整数。", en: "Jobs per day must be a whole number from 1 to 50." },

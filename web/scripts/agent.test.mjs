@@ -16,6 +16,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import * as R from "../src/lib/resume.ts";
+import { pageHeaders } from "./fixtures/page.mjs";
 
 const WEB = path.join(import.meta.dirname, "..");
 const OJ = path.join(WEB, "..", "oj.mjs");
@@ -347,7 +348,9 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   assert.ok(k2 && k3, "two more sample jobs");
   assert.doesNotMatch(await wantJob(k2), /data-testid="stale-base"/);
   // a fact the base cites goes: the next job starts from the facts as written, and its page says why and what to do
-  assert.equal((await page("/api/facts", { method: "POST", body: JSON.stringify({ id: dash, delete: true }) })).status, 200);
+  // (the user's own change, on the page: the address asks for the cookie a page the browser opened was handed, lib/guard pageOnly)
+  assert.equal((await page("/api/facts", { method: "POST", body: JSON.stringify({ id: dash, delete: true }) })).status, 403, "a program that calls the page's address is refused");
+  assert.equal((await page("/api/facts", { method: "POST", headers: await pageHeaders(base), body: JSON.stringify({ id: dash, delete: true }) })).status, 200);
   const stale = await wantJob(k3);
   assert.match(stale, /data-testid="stale-base"/);
   assert.match(stale, /your facts changed after the base was written/);

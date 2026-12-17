@@ -189,6 +189,34 @@ test("put right by hand: held to the facts of that moment", () => {
   assert.equal(said(now(back)), "", "the one that was never touched fits again");
 });
 
+test("a typo put right that the line never had (finanace, finance): the line said all along what the fact says now, and is not asked about", () => {
+  const was = "Built finanace reports for the leadership team", facts = put(told(was), 4, { statement: "Built finance reports for the leadership team" });
+  // by its letters alone "finanace" cannot be told from another word, so the fact does say something else: the lines that never said the
+  // old word and already say the new one have nothing to be looked at, whatever their other words are
+  for (const [text, heading] of [["Built finance reports for the leadership team.", "Pricing Review"], ["Prepared finance reports for leadership.", "Financial Reporting"], ["Wrote weekly summaries for the finance office.", "Reporting"]])
+    for (const mode of ["agent", "no_ai"]) assert.equal(said(now(facts, bullet(text, heading), { mode })), "", `${text} (${mode})`);
+  // the line has the old spelling, or says neither: it is looked at
+  for (const text of ["Built finanace reports for the leadership team.", "Prepared reports for leadership.", "Prepared financial reports for leadership."]) assert.deepEqual(wheres(now(facts, bullet(text))), [REVIEW], text);
+  // the heading counts as the line does
+  assert.equal(said(now(facts, bullet("Prepared reports for leadership.", "Finance Reports"))), "");
+  assert.deepEqual(wheres(now(facts, bullet("Prepared finance reports.", "Finanace Reports"))), ["Northwind Foods · Finanace Reports"]);
+  // only for words: a word taken out that the line has, a word put in that makes it less (though the line has it somewhere), a number, an
+  // employer or a title that is another one are looked at as before
+  const line = bullet("Prepared finance reports for leadership and helped onboard two interns.");
+  for (const c of [{ statement: "Built finance reports" }, { statement: "Helped build finance reports for the leadership team" }, { statement: "Built 2 finance reports for the leadership team" },
+    { statement: "Built finance reports for the leadership team", org: "Harbor Books" }, { statement: "Reviewed finance reports for the leadership team" }])
+    assert.ok(wheres(now(put(told(was), 4, c), line)).includes(REVIEW), JSON.stringify(c));
+  // one word for another, and the line said the new one all along
+  assert.equal(said(now(put(told(was), 4, { statement: "Prepared finance reports for the leadership team" }), bullet("Prepared finance reports for leadership.", "Reporting"))), "");
+  assert.deepEqual(wheres(now(put(told(was), 4, { statement: "Prepared finance reports for the leadership team" }), bullet("Prepared and built finance reports for leadership."))), [REVIEW], "it still says the word taken out");
+  // in Chinese nothing can be compared with an English line: as before
+  assert.deepEqual(wheres(now(put(told("做了财物报表"), 4, { statement: "做了财务报表" }), bullet("Built finance reports."))), [REVIEW]);
+  // changed twice: counted from what the fact said when the line was written, not from the change before the last
+  const twice = put(put(told(was), 4, { statement: "Reviewed finanace reports for the leadership team" }, day(11)), 4, { statement: "Reviewed finance reports for the leadership team" }, day(12));
+  assert.deepEqual(wheres(now(twice, bullet("Built finance reports for leadership."))), [REVIEW], "the line still says Built");
+  assert.equal(said(now(twice, bullet("Reviewed finance reports for leadership.", "Reporting"))), "");
+});
+
 test("a typo, a word added, another spelling of the employer: the old line holds", () => {
   const typo = FACTS.map((f) => (f.id === 4 ? { ...f, content: { ...f.content, statement: "Led a team of annalysts on a priceing review" } } : f));
   const line = change((r) => { r.experience[0].bullets[1].text = "Led a team of annalysts on a priceing review."; });

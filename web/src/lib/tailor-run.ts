@@ -4,9 +4,11 @@ import path from "node:path";
 import { prepare } from "@/app/apply/form-pack";
 import { answerFits, isSampleCard, NOT_SAMPLE, readyForReview, taskFacts, taskGet, taskSubmit } from "./agent";
 import { askAi, callLimit, chooseTool, detectTools, isAiTool, jobLimit, onStop, stopTask, type FoundTool } from "./ai-cli";
-import { cardView, claimPrep, packInputs, PREP_COLS, savedList, type CardRow } from "./cards";
+import { cardView, claimPrep, packInputs, PREP_COLS, savedList, touched, type CardRow } from "./cards";
 import { DEV_DIR, json, one, q } from "./db";
 import { getFacts, getProfile } from "./feed";
+import { guard } from "./guard";
+import { pageTailorSpec } from "./guard/undo-specs";
 import { quotaOf, QuotaFull } from "./quota";
 import { moment } from "./resume";
 import * as C from "./tailor-run-core";
@@ -19,6 +21,12 @@ import { customHash, want } from "./want";
 // Everything a run needs to go on is in its row of `tasks` (db/parts/80_tasks.sql): the state, the step, the draft so far. A run
 // has a number; pausing, cancelling and starting again all raise it, and every write of a run names its own number inside the
 // same statement, so what comes in after that changes nothing. Nothing here prints what is asked, answered or on file.
+//
+// Every run goes through the shared guard (lib/guard, docs/specs/AI底线.md): it begins there (refused while AI is stopped), every
+// program it starts is the guard's to end, who pays is the guard's to decide, every write is one of the guard's commits (so a
+// result that comes in after a stop is not written, and the finished materials can be taken back on the AI activity page), and
+// it ends there: one line in the AI log for each tailoring, with codes only. A stop, of everything, of all writing or of one
+// job, pauses what it covers here with the reason; nothing goes on by itself after the user resumes AI: they press Continue.
 
 const AT_ONCE = 2;
 
@@ -51,15 +59,47 @@ export async function pickAiTool(userId: string, id: unknown): Promise<boolean> 
   return true;
 }
 
-/** Why nothing can be tailored now, told at the click: nothing is queued and no decision changes. */
-async function blocked(userId: string): Promise<"no_facts" | "no_tool" | null> {
+// ---------------------------------------------------------------------------------------------------- the master switch
+
+/** Is writing for this job stopped (everything, all writing, or this job), and who stopped it. card null: a job the user does not
+ *  have yet. Read from the guard's marker: as cheap as looking at one small file. */
+function stopOf(card: number | null): { level: C.StopLevel; by: "web" | "ai" } | null {
+  const c = guard.check("tailor", card);
+  if (!c.stopped) return null;
+  const st = guard.stopState(), level = c.level ?? "all";
+  const item = (st.items ?? []).find((i) => i.stopped && (level === "kind" ? i.kind === "tailor" && i.card === null : i.card === card && card !== null));
+  return { level, by: (level === "all" ? st.by : item?.by) === "ai" ? "ai" : "web" };
+}
+
+/** Everything in line or being written that a stop covers is paused, with the stop as the reason; its AI is ended and its draft is
+ *  kept. Called by the guard at every stop, before anything is started (pump) and after a restart. Returns how many. */
+async function pauseStopped(): Promise<number> {
+  const st = guard.stopState();
+  if (!st.stopped && !(st.items ?? []).some((i) => i.stopped)) return 0;
+  let n = 0;
+  for (const t of await q<{ id: number; card_id: number }>("select id::int, card_id::int from tasks where kind = 'tailor' and status = 'open' and auto_state in ('queued', 'running')")) {
+    const s = stopOf(t.card_id);
+    if (!s || !(await one(`update tasks set auto_state = 'paused', auto_error = $2, auto_at = now(), auto_run = auto_run + 1
+      where id = $1 and status = 'open' and auto_state in ('queued', 'running') returning id`, [t.id, C.cutCode(s.level, s.by)]))) continue;
+    n++;
+    stopTask(t.id);
+  }
+  return n;
+}
+guard.onStop("tailor", pauseStopped);
+
+/** Why nothing can be tailored now, told at the click: nothing is queued and no decision changes. While AI is stopped nothing is
+ *  started; the answer says which stop, and the page says where to resume. */
+async function blocked(userId: string, card: number | null): Promise<"no_facts" | "no_tool" | C.StoppedCode | null> {
+  const s = stopOf(card);
+  if (s) return C.stoppedCode(s.level);
   if (!(await one("select 1 as k from facts where user_id = $1 limit 1", [userId]))) return "no_facts";
   return (await toolOf(userId)).tool ? null : "no_tool";
 }
 
 // ---------------------------------------------------------------------------------------------------- what the pages ask for
 
-export type TailorReply = { cardId: number; already: boolean } | { error: "not_found" | "no_facts" | "no_tool" | "sample_job" | "job_closed"; cardId?: number };
+export type TailorReply = { cardId: number; already: boolean } | { error: "not_found" | "no_facts" | "no_tool" | "sample_job" | "job_closed" | C.StoppedCode; cardId?: number };
 
 /** The card this user has for a job, if any. */
 export async function cardFor(userId: string, o: { cardId?: number; jobKey?: string; custom?: CustomJob }): Promise<CardRow | null> {
@@ -89,10 +129,12 @@ export async function tailor(userId: string, source: "feed" | "search" | "paste"
       if (j.ats === "sample" && process.env.OJ_SAMPLE_TASKS !== "1") return { error: "sample_job" };
     }
   }
-  const why = await blocked(userId);
+  const why = await blocked(userId, c?.id ?? null);
   if (why) return { error: why, ...(c ? { cardId: c.id } : {}) };
   const id = await want(userId, source, c ? { cardId: c.id } : o, view, force);
   if (id === null) return { error: "not_found" };
+  // the user's own press: a take-back of the AI that added this job does not delete it under the run (lib/cards.ts)
+  await touched(userId, id);
   await enqueue(userId, id);
   pump();
   return { cardId: id, already: false };
@@ -111,10 +153,11 @@ async function enqueue(userId: string, cardId: number) {
 }
 
 /** Every job of the saved list that can be tailored goes in line, in the order the list shows. */
-export async function tailorAll(userId: string, force = false): Promise<{ queued: number } | { error: "no_facts" | "no_tool" }> {
+export async function tailorAll(userId: string, force = false): Promise<{ queued: number } | { error: "no_facts" | "no_tool" | C.StoppedCode }> {
   const list = (await savedList(userId)).filter((c) => (c.stage === "saved" || c.stage === "idle") && (c.job?.ats !== "sample" || process.env.OJ_SAMPLE_TASKS === "1"));
   if (!list.length) return { queued: 0 };
-  const why = await blocked(userId);
+  // (a job stopped on its own is passed over below: the others go on)
+  const why = await blocked(userId, null) ?? (list.every((c) => stopOf(c.id)) ? C.stoppedCode("job") : null);
   if (why) return { error: why };
   const quota = await quotaOf(userId);
   // one question for all of them: the ones marked already hold their place in the day
@@ -135,25 +178,32 @@ export async function pause(userId: string, cardId: number | null): Promise<numb
   return rows.length;
 }
 
-/** Go on from where it was stopped. */
-export async function resume(userId: string, cardId: number | null): Promise<{ changed: number } | { error: "no_facts" | "no_tool" }> {
+/** Go on from where it was stopped: the user's press, never the app's own doing. While AI is stopped (everything, all writing, or
+ *  that job) nothing goes on: the answer says which stop. cardId null: every paused job that no stop covers. */
+export async function resume(userId: string, cardId: number | null): Promise<{ changed: number } | { error: "no_facts" | "no_tool" | C.StoppedCode }> {
   const which = "user_id = $1 and kind = 'tailor' and status = 'open' and auto_state = 'paused' and ($2::bigint is null or card_id = $2::bigint)";
-  if (!(await one(`select 1 as k from tasks where ${which} limit 1`, [userId, cardId]))) return { changed: 0 };
-  const why = await blocked(userId);
+  const paused = await q<{ id: number; card_id: number }>(`select id::int, card_id::int from tasks where ${which}`, [userId, cardId]);
+  if (!paused.length) return { changed: 0 };
+  const free = paused.filter((t) => !stopOf(t.card_id));
+  const why = free.length ? await blocked(userId, free[0].card_id) : C.stoppedCode(stopOf(paused[0].card_id)!.level);
   if (why) return { error: why };
-  const rows = await q(`update tasks set auto_state = 'queued', auto_error = null, auto_at = now(), auto_run = auto_run + 1 where ${which} returning id`, [userId, cardId]);
+  const rows = await q(`update tasks set auto_state = 'queued', auto_error = null, auto_at = now(), auto_run = auto_run + 1 where ${which} and id = any($3::bigint[]) returning id`, [userId, cardId, free.map((t) => t.id)]);
   pump();
   return { changed: rows.length };
 }
 
 // ---------------------------------------------------------------------------------------------------- the queue
 
-type Task = { id: number; user_id: string; card_id: number; run: number; draft: unknown };
+/** guard: the run as the shared guard knows it, from its begin to its end (runOne). */
+type Task = { id: number; user_id: string; card_id: number; run: number; draft: unknown; guard?: { runId: string; epoch: number }; words?: Record<string, string> };
 
-/** Start what there is room for. Returns at once; one look at a time, whoever asks. */
+/** Start what there is room for. Returns at once; one look at a time, whoever asks. Never before the guard has looked at what the
+ *  last run of the app left (it ends AI programs that outlived a crash), and never what a stop covers: that is paused first. */
 export function pump() {
   queue.turn = queue.turn.then(async () => {
+    await guard.ready();
     await afterRestart();
+    await pauseStopped();
     while (queue.running.size < AT_ONCE) {
       const t = await one<Task>(
         `update tasks set auto_state = 'running', auto_at = now(), auto_error = null, auto_run = auto_run + 1
@@ -167,7 +217,8 @@ export function pump() {
   }).catch((e) => console.error("[open-jobhunt] the tailoring queue could not be read", e instanceof Error ? e.name : "error"));
 }
 
-/** Once per start of the app: what was running when it stopped goes first in line again, with its draft; paused stays paused. */
+/** Once per start of the app: what was running when it stopped goes first in line again, with its draft; paused stays paused.
+ *  (pump then pauses what a stop covers before it starts anything: with AI stopped, a restart goes on with nothing.) */
 async function afterRestart() {
   if (queue.booted) return;
   const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
@@ -196,16 +247,28 @@ type From = { digest: string | null; read: string } | null;
 type Brought = { step: "prepare" | "write" | "review" | "fix"; state?: C.RunState } | { result: Record<string, unknown>; from: From };
 
 /** THE ONLY PLACE WHAT AN AI WROTE IN A BACKGROUND RUN IS KEPT: the draft on its way (tasks.auto_draft) and the finished result
- *  (through taskSubmit, with every check). Nothing else may write it; a record of results belongs here. Both write only while
- *  the task still belongs to this run, in one statement; otherwise the run ends here and nothing of it stays. */
+ *  (through taskSubmit, with every check). Nothing else may write it. Both write only while the task still belongs to this run, in
+ *  one statement; otherwise the run ends here and nothing of it stays.
+ *  EVERY WRITE IS A COMMIT OF THE SHARED GUARD (store): refused when AI was stopped since the run began (a result that comes in late
+ *  writes nothing), one transaction with its row in the AI log, and for the finished materials with what they replaced, so that the
+ *  user can take them back on the AI activity page (lib/guard/undo-specs.ts pageTailorSpec). */
 async function keep(t: Task, what: Brought): Promise<{ ok: true } | { ok: false; issues: unknown }> {
+  const run = t.guard;
+  if (!run) throw new Failed("other");   // a run the guard does not know writes nothing
+  const store = async <T>(write: () => Promise<T>, materials = false): Promise<T> => {
+    const r = await guard.commit(run.runId, run.epoch, write, materials && "result" in what ? { ...pageTailorSpec(t.user_id, t.card_id), content: what.result } : { watch: [] });
+    if (r.ok) return r.value;
+    if (r.code === "stopped") throw new Stopped();
+    throw new Failed("other");   // the log row could not be written: what cannot be recorded is not done
+  };
   if (!("result" in what)) {
-    const mine = await one(`update tasks set auto_step = $3, auto_draft = case when $4::jsonb is null then auto_draft else $4::jsonb end
-      where id = $1 and status = 'open' and auto_state = 'running' and auto_run = $2 returning id`, [t.id, t.run, what.step, what.state ? json(what.state) : null]);
+    const mine = await store(() => one(`update tasks set auto_step = $3, auto_draft = case when $4::jsonb is null then auto_draft else $4::jsonb end
+      where id = $1 and status = 'open' and auto_state = 'running' and auto_run = $2 returning id`, [t.id, t.run, what.step, what.state ? json(what.state) : null]));
     if (!mine) throw new Stopped();
+    guard.progress(run.runId, t.words?.[what.step] ?? "");   // what the page's list of running AI shows; kept in memory only
     return { ok: true };
   }
-  const r = await taskSubmit(t.user_id, t.id, what.result, t.run, what.from);
+  const r = await taskSubmit(t.user_id, t.id, what.result, t.run, what.from, store);
   if (r.body.ok) return { ok: true };
   if (r.body.code === "check_failed") return { ok: false, issues: r.body.issues };
   if (r.body.code === "review_missing") return { ok: false, issues: [{ where: "resume", problem: { zh: "简历是空的。", en: "The resume has no lines." } }] };
@@ -213,19 +276,40 @@ async function keep(t: Task, what: Brought): Promise<{ ok: true } | { ok: false;
   throw new Failed(r.body.code === "no_pack" ? "no_pack" : "other");
 }
 
+/** What the page's list of running AI says a run is doing (GET /api/guard/state, running[].step), in the user's language. */
+const STEP_WORDS = {
+  zh: { prepare: "正在读这个岗位", write: "正在写简历和答案", review: "正在对照你的经历检查", fix: "正在改没过检查的几处" },
+  en: { prepare: "Reading the job", write: "Writing the resume and answers", review: "Checking against your experience", fix: "Fixing what did not pass" },
+};
+
+/** One tailoring, from the guard's begin to its end: one line in the AI log, whatever happens (done, stopped, refused by the
+ *  check, failed). Nothing of the user, the posting or the AI goes in it: the job's number, the tool's name, codes. */
 async function runOne(t: Task) {
   const stop = new AbortController();
   const off = onStop(t.id, () => stop.abort());
   const began = Date.now();
-  let calls = 0;
+  let calls = 0, end: { status: string; note?: string } = { status: "ok" };
+  // ended by the guard: by a stop (which one, and whose), or for who pays (the user turned billing by use off while it paid)
+  type Cut = { level: C.StopLevel; by: "web" | "ai" } | "billing" | null;
+  let cut = null as Cut;
   try {
     const { tool } = await toolOf(t.user_id);
     if (!tool) throw new Failed("no_tool");
+    t.words = STEP_WORDS[(await getProfile(t.user_id))?.locale === "en" ? "en" : "zh"];
+    // refused while AI is stopped (everything, all writing, or this job), and when the log cannot be written
+    const b = await guard.begin({ actor: "background_ai", action: "tailor", subject: `card:${t.card_id}`, tool: tool.id, kind: "tailor", card: t.card_id, step: t.words.prepare });
+    if (!b.ok && b.code === "stopped") { cut = stopOf(t.card_id) ?? { level: b.level ?? "all", by: "web" }; throw new Stopped(); }
+    if (!b.ok) throw new Failed("other");
+    const run = t.guard = { runId: b.runId, epoch: b.epoch };
+    // the run itself is the guard's to end, whatever step it is at (between two calls, or waiting for the job's form): a stop reaches it here
+    // (the guard also ends it when the app is closed: that is no stop and no word on who pays)
+    guard.child(run.runId, { kill: () => { if (!guard.isClosing()) cut ??= stopOf(t.card_id) ?? "billing"; stop.abort(); return true; } }, { group: false });
     const ask = async (system: string, input: string): Promise<string> => {
       const limitMs = Math.min(callLimit(), jobLimit() - (Date.now() - began));
       if (limitMs <= 0) throw new Failed("timeout");
       calls++;
-      const a = await askAi({ tool, system, input, signal: stop.signal, limitMs });
+      const a = await askAi({ tool, system, input, signal: stop.signal, limitMs,
+        guard: { apiAllowed: await guard.apiAllowed(), child: (p) => guard.child(run.runId, p), billing: (seen) => guard.billingSeen(run.runId, seen) } });
       if (a.ok) return a.text;
       if (a.code === "stopped") throw new Stopped();
       throw new Failed(a.code);
@@ -233,12 +317,33 @@ async function runOne(t: Task) {
     await work(t, stop.signal, ask);
     note(t.card_id, `done, ${calls} calls, ${Math.round((Date.now() - began) / 1000)} s`);
   } catch (e) {
-    if (e instanceof Stopped || stop.signal.aborted) return note(t.card_id, `stopped, ${calls} calls`);
-    const f = e instanceof Failed ? e : new Failed("other");
-    note(t.card_id, `${f.code}${e instanceof Failed ? "" : ` (${e instanceof Error ? e.name : "error"})`}, ${calls} calls, ${Math.round((Date.now() - began) / 1000)} s`);
-    await fail(t, f).catch((x) => console.error("[open-jobhunt] a tailoring run could not record its end", x instanceof Error ? x.name : "error"));
+    const s = cut as Cut;   // (set from the guard's own call, which the compiler does not follow)
+    // the guard's word on who pays ended it: said by the call itself (not_subscription, api_cap), or the switch was turned off under it
+    const f = e instanceof Failed && !(s === "billing" && e.code === "other") ? e : new Failed(s === "billing" ? "not_subscription" : "other");
+    if (guard.isClosing()) {
+      // the app is being closed (Ctrl+C, kill, a closed terminal): nobody stopped it and nothing is wrong with it. The task is left
+      // as it is, so that the next start goes on with its draft (afterRestart), unless AI is stopped by then
+      end = { status: "stopped", note: "app_closed" };
+      note(t.card_id, `the app is closing, ${calls} calls`);
+    } else if (s && s !== "billing") {
+      // a stop of the guard: paused with that reason (the guard's own call to pauseStopped may have been first), the draft is kept.
+      // It stays paused when AI is resumed: only the user's "Continue" goes on.
+      await one(`update tasks set auto_state = 'paused', auto_error = $3, auto_at = now(), auto_run = auto_run + 1
+        where id = $1 and status = 'open' and auto_state = 'running' and auto_run = $2 returning id`, [t.id, t.run, C.cutCode(s.level, s.by)]).catch(() => null);
+      end = { status: "stopped", note: s.level === "job" ? "card_stopped" : "stopped" };
+      note(t.card_id, `stopped, ${calls} calls`);
+    } else if (s !== "billing" && (e instanceof Stopped || stop.signal.aborted)) {
+      // the user here (pause, undo, not a fit), or the task is another run's by now: whoever did it wrote the task's state
+      end = { status: "stopped", note: "ended_here" };
+      note(t.card_id, `stopped, ${calls} calls`);
+    } else {
+      end = { status: f.code === "check_failed" || f.code === "not_subscription" || f.code === "api_cap" ? "refused" : "error", note: f.code };
+      note(t.card_id, `${f.code}${e instanceof Failed ? "" : ` (${e instanceof Error ? e.name : "error"})`}, ${calls} calls, ${Math.round((Date.now() - began) / 1000)} s`);
+      await fail(t, f).catch((x) => console.error("[open-jobhunt] a tailoring run could not record its end", x instanceof Error ? x.name : "error"));
+    }
   } finally {
     off();
+    if (t.guard) await guard.end(t.guard.runId, end);
   }
 }
 

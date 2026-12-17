@@ -104,8 +104,12 @@ test("API billing turns on only with both boxes and a daily number, and no page 
     assert.doesNotMatch(s, /<input[^>]*(api[-_ ]?key|apiKey|name="key")/i, `${f}: no field for a key`);
     assert.doesNotMatch(s, /<textarea/, `${f}: nothing to paste into`);
   }
-  // the switch is not shown while nothing in the app starts an AI by itself
-  assert.match(src("components/guard-flags.ts"), /API_SWITCH_READY = false/);
+  // the switch is shown since the app starts an AI by itself through the guard ("Tailor materials", lib/tailor-run.ts); the sentence for
+  // the time before that ("this app does not start an AI by itself yet") is then not said
+  assert.match(src("components/guard-flags.ts"), /API_SWITCH_READY = true/);
+  assert.match(src("lib/tailor-run.ts"), /guard\.billingSeen\(run\.runId, seen\)/, "what the tool says about who pays goes to the guard");
+  assert.match(src("components/ApiBilling.tsx"), /const showSwitch = live \|\| on \|\| !!a\?\.consentOld;/);
+  assert.match(src("components/ApiBilling.tsx"), /\{!showSwitch && \(\s*<p[^>]*data-api-not-yet/);
 });
 
 test("every English sentence is free of Chinese characters", () => {
@@ -234,7 +238,7 @@ test("after a take-back and its Undo, every answer gets its own sentence; 'put b
   assert.equal(u(200, { records: 1, kept: 1 }).text, "已撤回「加了一个岗位」。你后来自己改过的 1 处没动。12 秒内点「不撤了」可以放回去。");
   assert.equal(X.changeMindLabel(zh), "不撤了");
   assert.equal(X.actionText(zh, { action: "undo_cancel", who: "user", result: "ok", blockedKind: null, domain: null }, ""), "撤回后又点了「不撤了」");
-  assert.match(src("app/ai-log/UndoActions.tsx"), /label: changeMindLabel\(t\)/);
+  assert.match(src("app/ai-log/UndoActions.tsx"), /text: changeMindLabel\(t\)/);
   // English counts read right
   const ce = (d) => X.cancelResultText(en, { ok: true, status: 200, data: d }).text;
   assert.equal(ce({ restored: 0, left: 1, expired: false }), "Not put back, and nothing changed: you changed that place since. The take-back stands.");
@@ -252,9 +256,10 @@ test("after a take-back and its Undo, every answer gets its own sentence; 'put b
   const undo = src("app/ai-log/UndoActions.tsx"), toast = src("components/Toast.tsx");
   assert.doesNotMatch(undo, /void undoCancel/, "the answer of Undo is read, not dropped");
   assert.match(undo, /cancelResultText\(t, await undoCancel/);
-  assert.match(toast, /disabled=\{running\}/);
-  assert.match(toast, /role=\{msg\.alert \? "alert" : "status"\}/);
-  assert.match(toast, /if \(!msg \|\| running\) return;/, "the note stays while its action runs");
+  assert.match(toast, /disabled=\{busy\}/);
+  assert.match(toast, /role=\{x\.alert \? "alert" : undefined\}/);
+  assert.match(toast, /aria-live="polite" className="pointer-events-none fixed/);
+  assert.match(toast, /if \(!x \|\| \(held && !x\.ms\) \|\| busy\) return;/, "the note stays while its action runs");
   assert.match(src("components/guard-client.ts"), /failed\?: boolean/);
 });
 

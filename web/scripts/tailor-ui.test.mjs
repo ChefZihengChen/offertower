@@ -12,6 +12,7 @@ import path from "node:path";
 import test from "node:test";
 import zlib from "node:zlib";
 import { stage, temp } from "./fixtures/ai-stage.mjs";
+import { pageHeaders } from "./fixtures/page.mjs";
 import { pretendExtension } from "./fixtures/pretend-extension.mjs";
 
 let chromium = null;
@@ -46,7 +47,9 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
 
   // connection: close: spawnSync (oj.mjs) stops this process for a while, and a connection kept from before it may be closed by then
   const ask = async (url, init) => { for (let i = 0; ; i++) { try { return await fetch(url, { ...init, headers: { connection: "close", ...init?.headers } }); } catch (e) { if (i >= 4) throw e; await sleep(1000); } } };
-  const post = async (p, body = {}) => { const r = await ask(`${base}${p}`, { method: "POST", headers: { origin: base, "content-type": "application/json" }, body: JSON.stringify(body) }); return { status: r.status, ...(await r.json()) }; };
+  // as the user's page calls: with the cookie a page the browser opened was handed (what only the user may do asks for it, lib/guard pageOnly)
+  let user = null;
+  const post = async (p, body = {}) => { const r = await ask(`${base}${p}`, { method: "POST", headers: user ??= await pageHeaders(base), body: JSON.stringify(body) }); return { status: r.status, ...(await r.json()) }; };
   const status = async () => (await ask(`${base}/api/apply/status`)).json();
   const cards = async () => (await status()).cards;
   const ids = {};   // company -> card

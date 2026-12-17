@@ -20,6 +20,7 @@ import * as C from "../src/lib/tailor-run-core.ts";
 import { applySig, stageCounts, stageOf } from "../src/lib/queue.ts";
 import { plainResume } from "../src/lib/resume.ts";
 import { stage, temp } from "./fixtures/ai-stage.mjs";
+import { pageHeaders } from "./fixtures/page.mjs";
 
 const WEB = path.join(import.meta.dirname, "..");
 const OJ = path.join(WEB, "..", "oj.mjs");
@@ -27,6 +28,14 @@ const unix = process.platform !== "win32";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const until = async (fn, what, ms = 60_000) => { for (const end = Date.now() + ms; ;) { const v = await fn(); if (v) return v; assert.ok(Date.now() < end, `waited too long: ${what}`); await sleep(100); } };
+/** What the shared guard is to one call (lib/ai-cli.ts AiGuard), answering as lib/guard/core.ts billingSeen does: the subscription
+ *  passes; a key billed by use only when the user allowed it (and the day's number is not used up); no word about it never. It
+ *  writes down the programs it was handed and what it was told. The real one is used in part 4 and in tailor-guard.test.mjs. */
+function standIn(apiAllowed = false, capReached = false) {
+  const g = { apiAllowed, kids: [], told: [], child: (p) => { g.kids.push(p.pid); },
+    billing: async (seen) => { g.told.push(seen); return seen === "subscription" ? { ok: true } : seen === "api" && apiAllowed ? (capReached ? { ok: false, code: "api_cap" } : { ok: true }) : { ok: false, code: "not_subscription" }; } };
+  return g;
+}
 
 // ---------------------------------------------------------------------------------------------------- 1. plain functions
 
@@ -50,9 +59,26 @@ test("the lock: the command lines are complete, and one thing less (or more) is 
   assert.notDeepEqual(swap("codex", "-m", "another-model"), []);
   assert.notDeepEqual(A.lockProblems("codex", [...A.commandFor("codex", "x"), "-m", "another-model"]), []);
   assert.deepEqual(A.commandFor("claude", "x", false), A.commandFor("claude", "x"));
+  // who may pay is part of the lock (the shared guard's words, lib/guard/ai-launch.ts). Billing by use not allowed (everybody who did
+  // not turn it on): Codex is told to sign in with the ChatGPT plan only, and Claude Code gets no budget; allowed: the other way round
+  const forced = 'forced_login_method="chatgpt"';
+  assert.ok(A.commandFor("codex", "x").includes(forced));
+  assert.notDeepEqual(A.lockProblems("codex", A.commandFor("codex", "x").filter((a) => a !== forced)), []);
+  assert.notDeepEqual(A.lockProblems("codex", [...A.commandFor("codex", "x"), "-c", forced]), [], "said twice");
+  assert.equal(A.commandFor("claude", "x").includes("--max-budget-usd"), false);
+  assert.notDeepEqual(A.lockProblems("claude", [...A.commandFor("claude", "x"), "--max-budget-usd", "0.5"]), [], "a budget is for billing by use only");
+  for (const tool of ["claude", "codex"]) {
+    const paid = A.commandFor(tool, "Only rules.", true, true);
+    assert.deepEqual(A.lockProblems(tool, paid, true), []);
+    assert.notDeepEqual(A.lockProblems(tool, paid), [], `${tool}: the command line for billing by use is not started when that is not allowed`);
+    assert.notDeepEqual(A.lockProblems(tool, A.commandFor(tool, "Only rules."), true), [], `${tool}: nor the other way round`);
+    for (let i = 0; i < paid.length; i++) assert.notDeepEqual(A.lockProblems(tool, paid.toSpliced(i, 1), true), [], `${tool} paid by use, without ${paid[i]}`);
+  }
+  assert.ok(A.commandFor("claude", "x", true, true).includes("--max-budget-usd"));
+  assert.equal(A.commandFor("codex", "x", true, true).includes(forced), false);
   if (!unix) return;
   const s = stage();
-  const r = await A.askAi({ tool: s.tool("claude"), system: "x", input: "{}", signal: new AbortController().signal, limitMs: 5000, args: A.commandFor("claude", "x").toSpliced(3, 2) });
+  const r = await A.askAi({ tool: s.tool("claude"), system: "x", input: "{}", signal: new AbortController().signal, limitMs: 5000, guard: standIn(), args: A.commandFor("claude", "x").toSpliced(3, 2) });
   assert.deepEqual(r, { ok: false, code: "lock" });
   assert.equal(s.calls().length, 0, "it was not started");
 });
@@ -67,6 +93,9 @@ test("the variables passed on: what the sign-in and the network need, no key, no
     CLAUDE_CODE_OAUTH_TOKEN: "k", CLAUDE_CODE_USE_BEDROCK: "1", OJ_DATA_DIR: "/d" }, "/opt/x/claude");
   assert.deepEqual(Object.keys(env).sort(), ["CODEX_HOME", "HOME", "PATH"]);
   assert.match(env.PATH, /^\/opt\/x:/);
+  // the list is the shared guard's (lib/guard/ai-launch.ts aiEnv): a value shaped like a key goes, under whatever name
+  const shaped = `http://u:${"sk-"}${"a".repeat(24)}@127.0.0.1:1`;
+  assert.deepEqual(Object.keys(A.minimalEnv({ PATH: "/usr/bin", HTTPS_PROXY: shaped, HOME: "/h" }, "/opt/x/claude")).sort(), ["HOME", "PATH"]);
 });
 
 test("a test run that names no program finds none", () => {
@@ -470,29 +499,69 @@ test("where a job stands", () => {
 
 // ---------------------------------------------------------------------------------------------------- 2. one call
 
-const askOne = (s, tool, o = {}) => A.askAi({ tool: s.tool(tool), system: "You tailor. Only rules.", input: JSON.stringify({ facts: FACTS, questions: [] }), signal: new AbortController().signal, limitMs: 20_000, ...o });
+const askOne = (s, tool, o = {}) => A.askAi({ tool: s.tool(tool), system: "You tailor. Only rules.", input: JSON.stringify({ facts: FACTS, questions: [] }), signal: new AbortController().signal, limitMs: 20_000, guard: standIn(), ...o });
 
 test("who pays is read first: the subscription goes on, a key or no word about it is stopped and not asked again", { skip: !unix }, async () => {
   const s = stage();
-  assert.equal((await askOne(s, "claude")).ok, true, "none: the subscription");
+  let g = standIn();
+  assert.equal((await askOne(s, "claude", { guard: g })).ok, true, "none: the subscription");
   const c = s.calls()[0];
   assert.deepEqual(c.files, [], "an empty folder of its own");
+  assert.deepEqual(g.told, ["subscription"], "the guard is told who pays");
+  assert.equal(g.kids.length, 1, "and was handed the program, to end it at a stop");
+  assert.equal(alive(g.kids[0]), false);
   await until(() => !fs.existsSync(c.cwd), "which is gone afterwards", 5000);
-  for (const [what, o] of [["a key's name", { source: "ANTHROPIC_API_KEY" }], ["the field is missing", { source: null }], ["no first event at all", { writer: ["noinit"] }]]) {
+  for (const [what, o, seen] of [["a key's name", { source: "ANTHROPIC_API_KEY" }, "api"], ["the field is missing", { source: null }, "unknown"], ["no first event at all", { writer: ["noinit"] }, "unknown"]]) {
     s.script(o);
-    assert.deepEqual(await askOne(s, "claude"), { ok: false, code: "not_subscription" }, what);
+    g = standIn();
+    assert.deepEqual(await askOne(s, "claude", { guard: g }), { ok: false, code: "not_subscription" }, what);
     assert.equal(s.calls().length, 1, `${what}: asked once`);
+    assert.deepEqual(g.told, [seen], `${what}: the guard is told, so the refusal is in the AI log`);
     await until(() => !alive(s.calls()[0].pid), "gone", 5000);
   }
   // Codex: its login status says it, before anything is asked
   s.script({});
-  assert.equal((await askOne(s, "codex")).ok, true);
+  g = standIn();
+  assert.equal((await askOne(s, "codex", { guard: g })).ok, true);
   assert.deepEqual(s.calls().map((x) => x.role), ["login", "writer"]);
-  for (const [login, code] of [["Logged in using a key billed by use", "not_subscription"], ["Something new", "not_subscription"], ["Not logged in", "signed_out"]]) {
+  assert.equal(g.kids.length, 2, "the question about the sign-in is a program too");
+  for (const [login, code] of [["Logged in using a key billed by use", "not_subscription"], ["Logged in using an API key - sk-...", "not_subscription"], ["Something new", "not_subscription"], ["Not logged in", "signed_out"]]) {
     s.script({ login });
     assert.deepEqual(await askOne(s, "codex"), { ok: false, code }, login);
     assert.deepEqual(s.calls().map((x) => x.role), ["login"], "nothing was asked");
   }
+});
+
+test("billing by use: only when the user allowed it and the shared guard says yes; its word comes before the tool's answer", { skip: !unix }, async () => {
+  const s = stage();
+  // allowed: a key passes, with the spending ceiling of a call on the command line
+  s.script({ source: "ANTHROPIC_API_KEY" });
+  let g = standIn(true);
+  assert.equal((await askOne(s, "claude", { guard: g })).ok, true);
+  assert.deepEqual(g.told, ["api"]);
+  assert.ok(s.calls()[0].args.includes("--max-budget-usd"));
+  // the day's number is used up: the answer it gave is not taken
+  s.script({ source: "ANTHROPIC_API_KEY" });
+  assert.deepEqual(await askOne(s, "claude", { guard: standIn(true, true) }), { ok: false, code: "api_cap" });
+  // allowed says nothing about a tool that does not say who pays
+  for (const o of [{ source: null }, { writer: ["noinit"] }]) {
+    s.script(o);
+    assert.deepEqual(await askOne(s, "claude", { guard: standIn(true) }), { ok: false, code: "not_subscription" });
+  }
+  // Codex signed in with a key
+  s.script({ login: "Logged in using an API key - sk-..." });
+  g = standIn(true);
+  assert.equal((await askOne(s, "codex", { guard: g })).ok, true);
+  assert.deepEqual(g.told, ["api"]);
+  assert.equal(s.calls("writer")[0].args.includes('forced_login_method="chatgpt"'), false);
+  s.script({ login: "Logged in using an API key - sk-..." });
+  assert.deepEqual(await askOne(s, "codex", { guard: standIn(true, true) }), { ok: false, code: "api_cap" });
+  assert.deepEqual(s.calls().map((x) => x.role), ["login"], "nothing was asked");
+  s.script({ login: "Something new" });
+  assert.deepEqual(await askOne(s, "codex", { guard: standIn(true) }), { ok: false, code: "not_subscription" });
+  // a guard that says no to the subscription itself (the run is not its any more): nothing is taken
+  s.script({});
+  assert.deepEqual(await askOne(s, "claude", { guard: { apiAllowed: false, child() {}, billing: async () => ({ ok: false, code: "not_subscription" }) } }), { ok: false, code: "not_subscription" });
 });
 
 test("Codex: the account does not have the model named: once more without naming one, and so from then on", { skip: !unix }, async () => {
@@ -561,7 +630,8 @@ test("the app is gone without a word (its window was closed): the AI it started 
   const s = stage();
   s.script({ writer: ["hold"] });
   const app = spawn(process.execPath, ["--input-type=module", "-e", `import { askAi } from ${JSON.stringify(path.join(WEB, "src", "lib", "ai-cli.ts"))};
-    await askAi({ tool: { id: "claude", name: "x", path: ${JSON.stringify(s.at("claude"))} }, system: "You tailor.", input: "{}", signal: new AbortController().signal, limitMs: 100000 });`], { stdio: "ignore" });
+    await askAi({ tool: { id: "claude", name: "x", path: ${JSON.stringify(s.at("claude"))} }, system: "You tailor.", input: "{}", signal: new AbortController().signal, limitMs: 100000,
+      guard: { apiAllowed: false, child() {}, billing: async () => ({ ok: true }) } });`], { stdio: "ignore" });
   const c = await until(() => s.calls()[0], "started");
   app.kill("SIGKILL");
   await until(() => !alive(c.pid) && !alive(c.grandchild), "both gone", 10_000);
@@ -631,7 +701,7 @@ test("the saved list: no place in the day, back to it after tailoring is taken b
 function keepSql() {
   const src = fs.readFileSync(path.join(WEB, "src", "lib", "agent.ts"), "utf8");
   const str = (name) => src.match(new RegExp(`const ${name} = "([^"]+)"`))[1];
-  return src.match(/const kept = await one<\{ n: number \}>\(\s*`([\s\S]*?)`,/)[1].replaceAll("${END_AUTO}", str("END_AUTO")).replaceAll("${STILL_ITS_RUN}", str("STILL_ITS_RUN"));
+  return src.match(/const kept = await store\(\(\) => one<\{ n: number \}>\(\s*`([\s\S]*?)`,/)[1].replaceAll("${END_AUTO}", str("END_AUTO")).replaceAll("${STILL_ITS_RUN}", str("STILL_ITS_RUN"));
 }
 
 test("a result that comes in late changes nothing at all", async () => {
@@ -709,7 +779,10 @@ test("the page tailors with the user's own AI, end to end", { timeout: 900_000, 
   });
   // connection: close: spawnSync (oj) stops this process for a while, and a connection kept from before it may be closed by then
   const ask = async (url, init) => { for (let i = 0; ; i++) { try { return await fetch(url, { ...init, headers: { connection: "close", ...init?.headers } }); } catch (e) { if (i >= 4) throw e; await sleep(1000); } } };
-  const post = async (p, body = {}) => { const r = await ask(`${base}${p}`, { method: "POST", headers: { origin: base, "content-type": "application/json" }, body: JSON.stringify(body) }); return { status: r.status, ...(await r.json()) }; };
+  // the user on the page: the cookie a page the browser opened was handed (fixtures/page.mjs). What a program without it is answered
+  // is in tailor-guard.test.mjs
+  let user = null;
+  const post = async (p, body = {}) => { const r = await ask(`${base}${p}`, { method: "POST", headers: user ??= await pageHeaders(base), body: JSON.stringify(body) }); return { status: r.status, ...(await r.json()) }; };
   const read = async (p) => (await ask(`${base}${p}`)).json();
   const act = (id, action, more = {}) => post(`/api/cards/${id}`, { action, ...more });
   const add = (job_key, action, more = {}) => post("/api/cards", { job_key, action, ...more });

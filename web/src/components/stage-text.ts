@@ -1,6 +1,7 @@
 import type { T } from "@/lib/i18n";
 import type { Auto, Stage } from "@/lib/queue";
 import type { Issue } from "@/lib/types";
+import { kindStoppedText, stoppedLead } from "./guard-text.ts";
 
 // The words for where a job stands and for why its materials were not made: one place, so the job lists, the job's own
 // page, the saved list and "等待投递" say the same thing. Nothing is drawn here (StageTag, TailorButton, SaveButton do that).
@@ -51,6 +52,12 @@ export const noTool = (t: T, again: { zh: string; en: string }) => t(
   `Claude Code or Codex was not found on this computer. Install one, sign in, then ${again.en}. If you only use Antigravity, the page cannot start it: open this project folder in Antigravity and say "apply to 3 jobs today".`);
 
 /** The two tools' own install pages: written here only (and in the two READMEs). */
+/** Where the user lets AI work again after a stop (only they can, on the page): the red bar at the top for "stop all AI"; the list
+ *  behind the count next to it for a stop of all writing or of one job (components/StoppedBar.tsx, AiStop.tsx, AiRunning.tsx). */
+const resumeAt = (t: T, level: string) => level === "all" ? t("在页顶的红条上点「恢复 AI」", "press \"Resume AI\" in the bar at the top of the page")
+  : level === "kind" ? t("点页顶的「…件已停下」打开清单，在「写材料」那一组点「全部恢复」", "open the list at the top of the page (\"… stopped\") and press \"Resume all\" under \"Writing\"")
+    : t("点页顶的「…件已停下」打开清单，给这个岗位点「恢复」", "open the list at the top of the page (\"… stopped\") and press \"Resume\" for this job");
+
 export const installLinks = (t: T): Exclude<NextStep, "retry">[] => [
   { href: "https://code.claude.com/docs/en/quickstart", text: t("安装 Claude Code ↗", "Install Claude Code ↗"), away: true, quiet: true },
   { href: "https://developers.openai.com/codex/cli", text: t("安装 Codex ↗", "Install Codex ↗"), away: true, quiet: true },
@@ -110,6 +117,23 @@ export function whyNotMade(t: T, code: string | null | undefined, o: { ai?: stri
     case "signed_out": return { text: t(`${zh}没登录，已经全部暂停。打开它登录一下，再继续。`, `${cap} is signed out, so everything is paused. Open it, sign in, then resume.`), next: [] };
     case "not_subscription": return { text: t(`${zh}现在用的不是订阅账号，已经全部暂停。用订阅账号登录后再继续。`, `${cap} is not signed in with a subscription, so everything is paused. Sign in with your subscription, then continue.`), next: [] };
     case "quota": return { text: t(`${zh}的订阅额度用完了，已经全部暂停。额度恢复后再继续，写到一半的不会丢。`, `${o.ai ? `Your ${o.ai} plan` : "Your AI plan"} has run out, so everything is paused. Resume when it resets; unfinished work is kept.`), next: [] };
+    case "api_cap": return { text: t("今天用 API 付费的份数到上限了，已经全部暂停。明天再继续，或到「我的档案」改上限。", "Today's number of materials paid by API is used up, so everything is paused. Resume tomorrow, or raise the number in Profile."),
+      next: [{ href: "/profile#billing", text: t("去看上限", "See the limit") }] };
+    // "Tailor materials" or "Resume" pressed while AI is stopped (lib/guard): nothing was started. The first sentence is the one the top of
+    // the page says (guard-text.ts), then where to let AI work again: only the user can, there.
+    case "stopped_all": case "stopped_kind": case "stopped_job": {
+      const level = code.slice(8);
+      const lead = level === "all" ? stoppedLead(t, "web", "") : level === "kind" ? kindStoppedText(t, "tailor", "web", "") : t("这个岗位的 AI 已停下。", "AI for this job is stopped.");
+      return { text: `${lead}${t(`所以没有开始。先${resumeAt(t, level)}，再点一次。`, ` So nothing was started. First ${resumeAt(t, level)}, then press again.`)}`, next: [] };
+    }
+    // paused by a stop: which one, and whose. It stays paused after AI is resumed: nothing goes on by itself, the user presses Resume here
+    case "cut_all": case "cut_all_ai": case "cut_kind": case "cut_kind_ai": case "cut_job": case "cut_job_ai": {
+      const ai = code.endsWith("_ai"), level = code.split("_")[1];
+      const who = ai ? t("你的 AI 按你的话", "your AI, as you asked,") : t("你", "you");
+      const what = level === "all" ? t("停下了所有 AI", "stopped all AI") : level === "kind" ? t("停下了所有写材料", "stopped all writing") : t("停下了这个岗位的 AI", "stopped AI for this job");
+      return { text: t(`${who}${what}，这一份也跟着停了。要接着写：先${resumeAt(t, level)}（已经恢复了就跳过这步），再回这里点【继续】。写到一半的不会丢，也不会自己接着写。`,
+        `This one stopped when ${who} ${what}. To go on: first ${resumeAt(t, level)} (skip this if it is resumed already), then press Resume here. Unfinished work is kept, and nothing goes on by itself.`), next: [] };
+    }
     case "timeout": return { text: t("这一份太久没写完，已经停了。", "This one took too long and was stopped."), next: ["retry"] };
     case "lock": return { text: t("AI 想做写材料以外的事，已经拦下。这份招聘帖里可能夹着写给 AI 的话。", "The AI tried to do something other than writing and was stopped. The posting may contain text aimed at AI."), next: [...post, "retry"] };
     case "check_failed": return { text: o.whole ? t("改了 4 轮还是不能用，没有采用。", "After 4 rounds it still could not be used.") : t("改了 4 轮，还有内容对不上你的经历，没有采用。", "After 4 rounds some lines still did not match your experience, so it was not used."), next: ["retry", o.page ? { href: o.page, text: t("看是哪几处", "See which ones") } : { href: "/profile#facts", text: t("去补经历", "Add experience") }] };

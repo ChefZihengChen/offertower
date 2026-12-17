@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getUser } from "@/lib/auth";
-import { refuseKeys } from "@/lib/guard";
+import { pageOnly, refuseKeys } from "@/lib/guard";
 import { json, one, q } from "@/lib/db";
 import { factsOnFile, getFacts } from "@/lib/feed";
 import { untag } from "@/lib/interview";
@@ -20,6 +20,9 @@ export async function GET() {
 type Body = { id?: unknown; delete?: unknown; kind?: unknown; org?: unknown; role?: unknown; start?: unknown; end?: unknown; statement?: unknown };
 
 export async function POST(req: Request) {
+  // the user's own change, on the page. Their AI adds facts with `node oj.mjs facts add`: that is logged and can be taken back
+  const no = pageOnly(req);
+  if (no) return no;
   const u = await getUser();
   const b = (await req.json().catch(() => null)) as Body | null;
   if (!b || typeof b !== "object") return NextResponse.json({ error: "bad_request" }, { status: 400 });

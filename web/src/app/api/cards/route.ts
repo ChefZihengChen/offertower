@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getUser } from "@/lib/auth";
 import { cardView } from "@/lib/cards";
+import { pageOnly } from "@/lib/guard";
 import { quotaOf, QuotaFull } from "@/lib/quota";
 import { tailor } from "@/lib/tailor-run";
 import { JobClosed, save, want } from "@/lib/want";
@@ -18,6 +19,8 @@ export async function POST(req: Request) {
   const jobKey = typeof b?.job_key === "string" ? b.job_key : "";
   if (!jobKey) return NextResponse.json({ error: "not found" }, { status: 404 });
   if (b?.action !== undefined && b.action !== "tailor" && b.action !== "save") return NextResponse.json({ error: "unknown action" }, { status: 400 });
+  // starting the user's AI and the saved list are the user's own presses on the page (lib/guard pageOnly)
+  if (b?.action !== undefined) { const no = pageOnly(req); if (no) return no; }
   const at = async (cardId: number) => {
     const [c, quota] = await Promise.all([cardView(u.id, cardId), quotaOf(u.id)]);
     return { cardId, stage: c?.stage ?? null, auto: c?.auto ?? null, quota };

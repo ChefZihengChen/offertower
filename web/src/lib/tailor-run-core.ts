@@ -24,13 +24,23 @@ import { askedInForeign, asideIn, asPrinted, citation, degreeAhead, endAsTold, f
 import type { Resume } from "./types";
 
 /** Why a background run stopped. no_tool and no_facts are also answered at the click, before anything is queued.
- *  not_subscription: the tool did not say that the user's subscription pays (it uses a key billed by use, or says nothing). */
-export const FAIL_CODES = ["no_tool", "signed_out", "not_subscription", "quota", "timeout", "lock", "check_failed", "no_facts", "no_pack", "other"] as const;
+ *  not_subscription: the tool did not say that the user's subscription pays (it uses a key billed by use, or says nothing).
+ *  api_cap: the user allowed billing by use, and the day's number of materials paid that way is used up (the shared guard counts, lib/guard). */
+export const FAIL_CODES = ["no_tool", "signed_out", "not_subscription", "api_cap", "quota", "timeout", "lock", "check_failed", "no_facts", "no_pack", "other"] as const;
 export type FailCode = (typeof FAIL_CODES)[number];
 /** These are about the tool, not the job: the jobs still waiting would hit the same wall, so they stop with the same reason. */
-export const STOPS_QUEUE: readonly FailCode[] = ["quota", "signed_out", "not_subscription", "no_tool"];
+export const STOPS_QUEUE: readonly FailCode[] = ["quota", "signed_out", "not_subscription", "api_cap", "no_tool"];
 /** Of those, the ones that pass by themselves or with a sign-in: recorded as paused (with the reason), so "continue" goes on. */
-export const PAUSES: readonly FailCode[] = ["quota", "signed_out", "not_subscription"];
+export const PAUSES: readonly FailCode[] = ["quota", "signed_out", "not_subscription", "api_cap"];
+
+// The master switch (lib/guard). level: what was stopped, everything, all writing, or one job.
+export type StopLevel = "all" | "kind" | "job";
+/** Why a job is paused when a stop did it (tasks.auto_error): which stop, and whether the user's AI pressed it for them. */
+export const CUT_CODES = ["cut_all", "cut_all_ai", "cut_kind", "cut_kind_ai", "cut_job", "cut_job_ai"] as const;
+export const cutCode = (level: StopLevel, by: "web" | "ai") => `cut_${level}${by === "ai" ? "_ai" : ""}` as (typeof CUT_CODES)[number];
+/** The answer to "Tailor materials" or "Continue" pressed while AI is stopped: nothing was started. */
+export type StoppedCode = "stopped_all" | "stopped_kind" | "stopped_job";
+export const stoppedCode = (level: StopLevel) => `stopped_${level}` as StoppedCode;
 /** After these a new try starts from nothing; after the others it goes on from the draft that was written. */
 export const STARTS_OVER: readonly FailCode[] = ["check_failed", "lock"];
 export const MAX_ROUNDS = 4;

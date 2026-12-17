@@ -31,6 +31,15 @@ export function wantCards(body: Record<string, unknown>): number[] {
   return [...out].slice(0, 200);
 }
 
+/** What the page's own tailoring of one job (lib/tailor-run.ts) writes when its result passes the check: that job's pack (the resume, the
+ *  answers, made_from and the marks kept in them), its form answers, the job's row, and the English of the user's facts. The job is named
+ *  by its number. Not its task: where the page's run stands is the app's bookkeeping, and taking the materials back must not hand the
+ *  job to an AI again by itself (the user presses "Tailor materials" for that). */
+export const pageTailorSpec = (userId: string, cardId: number): Omit<UndoSpec<unknown>, "status"> => ({
+  watch: [mine("packs", "card_id = $1 and user_id = $2", [cardId, userId]), mine("cards", "id = $1 and user_id = $2", [cardId, userId]),
+    mine("form_drafts", "card_id = $1 and user_id = $2", [cardId, userId]), mine("facts", "user_id = $1", [userId])],
+  user: userId, card: cardId, label: "materials" });
+
 export function undoSpecs(one: One): Record<"POST profile" | "POST facts" | "POST task" | "POST jobs +" | "POST track +" | "POST want" | "POST unwant", UndoFn> {
   const maxId = async (table: string, userId: string) => Number((await one<{ m: number }>(`select coalesce(max(id), 0)::int as m from ${table} where user_id = $1`, [userId]))?.m ?? 0);
   return {

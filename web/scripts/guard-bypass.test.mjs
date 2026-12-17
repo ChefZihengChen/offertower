@@ -31,6 +31,7 @@ const ALLOWED = {
   "src/lib/guard/outbound.ts": ["fetch"],                       // the one door out
   "src/lib/guard/core.ts": ["process"],                         // chflags / stat on the log file; kills a registered process
   "src/lib/guard/procs.ts": ["process"],                        // `ps` (start time of a registered process); kills left-overs of a killed app by pid + start time
+  "src/lib/ai-cli.ts": ["process"],                             // the one place the user's AI tool is started (startAi): only for a run the guard began, and every program is handed to the guard's child() at once (the test below)
   "src/lib/page-read.ts": ["http"],                            // only net.isIP, to refuse private addresses; the request itself goes through outbound
   "src/lib/refresh.ts": ["process"],                            // runs the job pipeline (pipeline/run.py): downloads jobs, sends nothing of the user's
   "src/lib/refresh-core.mjs": ["process"],
@@ -89,6 +90,50 @@ test("the allowed files really use what they are allowed (the list does not keep
     const text = fs.readFileSync(path.join(WEB, name), "utf8");
     for (const k of kinds) assert.ok(PATTERNS[k].test(text), `${name} no longer uses ${k}: take it off the list`);
   }
+});
+
+test("the page's own AI (\"Tailor materials\"): started only for a run the guard began, every program is the guard's to end, every write is a commit", () => {
+  const src = (f) => fs.readFileSync(path.join(SRC, "lib", f), "utf8");
+  const cli = src("ai-cli.ts"), run = src("tailor-run.ts");
+  // one function starts a program, and hands it to the guard on the line after it is started
+  assert.equal((cli.match(/(?<![\w.])spawn\(/g) ?? []).length, 2, "the two spellings (Windows or not) inside startAi");
+  assert.match(cli, /spawn\("\/bin\/sh",[^\n]*\n\s*child = c;\n\s*live\.children\.add\(c\);\n\s*o\.guard\.child\(c\);/);
+  assert.doesNotMatch(cli, /guard\?\./, "the guard is not optional");
+  // the variables, the words for who pays and how the tool says it are the guard's own (lib/guard/ai-launch.ts)
+  for (const name of ["aiEnv", "claudeBillingArgs", "codexBillingArgs", "claudeInitBilling", "codexLoginBilling"]) assert.match(cli, new RegExp(`\\b${name}\\(`), name);
+  assert.match(cli, /const opts = \{ cwd: dir, env: minimalEnv\(o\.env \?\? process\.env, o\.tool\.path\)/, "the program gets the short list, never the app's own variables as they are");
+  assert.match(cli, /export function minimalEnv\([^)]*\)[^{]*\{\s*(?:\/\/[^\n]*\n\s*)*const out = aiEnv\(env\);/);
+  // the run: begin (kind and job, so that a stop of all writing or of one job covers it), child, who pays, end; and no write but through commit
+  assert.match(run, /guard\.begin\(\{ actor: "background_ai", action: "tailor", subject: `card:\$\{t\.card_id\}`, tool: tool\.id, kind: "tailor", card: t\.card_id/);
+  assert.match(run, /guard: \{ apiAllowed: await guard\.apiAllowed\(\), child: \(p\) => guard\.child\(run\.runId, p\), billing: \(seen\) => guard\.billingSeen\(run\.runId, seen\) \}/);
+  assert.match(run, /finally \{\s*off\(\);\s*if \(t\.guard\) await guard\.end\(t\.guard\.runId, end\);/);
+  const keep = run.slice(run.indexOf("async function keep("), run.indexOf("const STEP_WORDS"));
+  assert.match(keep, /guard\.commit\(run\.runId, run\.epoch, write,/);
+  assert.equal((keep.match(/\b(?:one|q)\(/g) ?? []).length, 1, "one statement in keep");
+  assert.match(keep, /await store\(\(\) => one\(`update tasks set auto_step/, "and it is inside the commit");
+  assert.match(keep, /taskSubmit\(t\.user_id, t\.id, what\.result, t\.run, what\.from, store\)/, "the hand-in writes through the same commit");
+  // lib/agent.ts: with a store handed in, both writes of a hand-in go through it
+  const agent = src("agent.ts"), submit = agent.slice(agent.indexOf("export async function taskSubmit("), agent.indexOf("return ok({ kept: \"pack\""));
+  assert.equal((submit.match(/refuse\(t, [^)]*\)/g) ?? []).every((c) => /, store\)$/.test(c)), true, "every refusal");
+  assert.match(submit, /const kept = await store\(\(\) => one</);
+  // three places put a task in line: the user's "Tailor materials", the user's "Continue", and the start of the app (what was being
+  // written when it closed). Before anything in line is started, what a stop covers is paused: after a stop nothing goes on by itself
+  assert.equal((run.match(/set auto_state = 'queued'/g) ?? []).length, 3, "a new place that puts a task in line: is it the user's press?");
+  assert.match(run, /await guard\.ready\(\);\s*await afterRestart\(\);\s*await pauseStopped\(\);\s*while \(queue\.running\.size < AT_ONCE\)/);
+  assert.match(run, /guard\.onStop\("tailor", pauseStopped\);/);
+});
+
+test("what only the user does, on the page: those addresses answer 403 to anything else (a command of the user's AI, a script)", () => {
+  const route = (r) => fs.readFileSync(path.join(SRC, "app", r), "utf8");
+  // the whole address
+  for (const r of ["api/cards/[id]/confirm/route.ts", "api/resume/confirm/route.ts", "api/facts/route.ts", "api/cards/tailor-all/route.ts"])
+    assert.match(route(r), /export async function POST\(req: Request[^)]*\) \{\n(?:\s*\/\/[^\n]*\n)*\s*const no = pageOnly\(req\);[^\n]*\n\s*if \(no\) return no;/, `${r}: before anything is read`);
+  // some of its actions: starting the AI, letting it go on, the saved list (pausing is open to anybody: stopping is never refused)
+  assert.match(route("api/cards/[id]/route.ts"), /const PAGE_ONLY = \["tailor", "resume", "save", "unsave"\];/);
+  assert.match(route("api/cards/[id]/route.ts"), /if \(PAGE_ONLY\.includes\(body\.action \?\? ""\)\) \{ const no = pageOnly\(req\); if \(no\) return no; \}/);
+  assert.match(route("api/cards/route.ts"), /if \(b\?\.action !== undefined\) \{ const no = pageOnly\(req\); if \(no\) return no; \}/);
+  assert.match(route("api/add/route.ts"), /if \(!b\.preview\) \{ const no = pageOnly\(req\); if \(no\) return no; \}/);
+  assert.match(route("api/cards/tailoring/route.ts"), /pause_all"\) return [^\n]*\n[^\n]*resume_all[^\n]*\n\s*const no = pageOnly\(req\);/);
 });
 
 test("every agent command is in the guard's list and the other way round", () => {
