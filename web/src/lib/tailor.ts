@@ -120,7 +120,7 @@ export async function makePack(userId: string, cardId: number) {
         issues.push({ where: "", problem: { zh: "这份简历超过了一页。点「重新生成」再做一份；还是超的话，到「我的档案」里把经历写短一些。",
                                             en: "This resume is longer than one page. Make it again; if it is still too long, shorten your facts in your profile." } });
     }
-    const handed = { zh: "这一项交给你自己的 AI 来写：点上方的“交给你的 AI”。", en: "Your own AI writes this one: use “Hand it to your AI” above." };
+    const handed = { zh: "这一题由你的 AI 来写：照这一页「交给你的 AI」框里说的做，写好后会出现在这里。", en: "Your AI writes this one: follow the “Hand it to your AI” box on this page; the answer will appear here when it is done." };
     const answers = [
       ...fixed,
       { key: "why_company", label: { zh: "为什么想加入这家公司", en: "Why do you want to work here?" }, value: "", note: handed },

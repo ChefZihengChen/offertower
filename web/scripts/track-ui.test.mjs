@@ -135,10 +135,10 @@ test("the pages show the applied jobs, the stage, the way to /track, in both lan
     return JSON.parse(r.stdout);
   };
   const draft = (name, v) => { const f = path.join(WORK, name); fs.writeFileSync(f, JSON.stringify(v)); return f; };
-  // "connection: close": a kept-open connection can go stale while spawnSync (oj above) blocks this process or while the server
-  // is stopped and started again; the next request on it then dies with ECONNRESET. A fresh connection each time avoids that.
-  const post = (p, body) => fetch(`${base}${p}`, { method: "POST", headers: { origin: base, "content-type": "application/json", connection: "close" }, body: JSON.stringify(body) });
-  const html = async (p, lang) => { const r = await fetch(`${base}${p}`, { headers: { cookie: `lang=${lang}`, connection: "close" } }); assert.equal(r.status, 200, p); return r.text(); };
+  // connection: close = a new connection for every request. oj() blocks this process; on a busy computer that is longer
+  // than the 5 seconds after which the server closes an idle connection, and reusing that one fails with ECONNRESET.
+  const post = (p, body) => fetch(`${base}${p}`, { method: "POST", headers: { connection: "close", origin: base, "content-type": "application/json" }, body: JSON.stringify(body) });
+  const html = async (p, lang) => { const r = await fetch(`${base}${p}`, { headers: { connection: "close", cookie: `lang=${lang}` } }); assert.equal(r.status, 200, p); return r.text(); };
   const JD = (c, tt) => `Company: ${c}\nTitle: ${tt}\n` + `Build weekly reports in SQL as a ${tt}. `.repeat(12);
 
   // nothing applied yet: the page says how jobs get here

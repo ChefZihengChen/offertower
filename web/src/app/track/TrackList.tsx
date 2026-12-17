@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SampleTag } from "@/components/TailorAll";
+import { btn, chip, field, focusRing } from "@/components/ui";
 import { tFor, type Locale, type T } from "@/lib/i18n";
 import { send } from "@/lib/labels";
 import type { HistoryLine, Stage, TrackItem } from "@/lib/track-core";
@@ -74,7 +75,15 @@ export function TrackList({ locale, items, counts, today, tz, empty }: {
     setFilter("remind");
     setSearch("");
     toggle(id, true);
-    window.setTimeout(() => document.getElementById(`job-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
+    // Scroll to the row (no sliding when the system asks for less motion), then put the keyboard focus on its "Hide"
+    // button, so Tab goes on from there. preventScroll keeps the smooth scroll going; after a mouse click the browser
+    // shows no focus frame, after Enter it does.
+    window.setTimeout(() => {
+      const row = document.getElementById(`job-${id}`);
+      const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      row?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "center" });
+      row?.querySelector<HTMLButtonElement>("[data-row-toggle]")?.focus({ preventScroll: true });
+    }, 50);
   }
 
   /** Take back the job's newest change (the toast's "Undo", or "Undo" on that line of the record). False when refused. */
@@ -136,39 +145,44 @@ export function TrackList({ locale, items, counts, today, tz, empty }: {
       {remind.length > 0 && (
         <section data-follow-up className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
           <h2 className="font-semibold">{t(`该跟进了 ${remind.length} 个`, `${remind.length} to follow up`)}</h2>
-          <ul className="mt-2 space-y-1">
+          <ul className="-mx-2 mt-2 space-y-0.5">
             {remind.map((i) => (
               <li key={i.id}>
-                <button type="button" onClick={() => jumpTo(i.id)} className="text-left hover:underline"
-                  aria-label={`${jobName(t, i)}${t("：", ": ")}${reminderText(t, i, today)}`}>
-                  <span aria-hidden>· </span><b className="font-medium">{i.company || t("（没写公司）", "(no company)")}</b> · {i.title}{t("：", ": ")}{reminderText(t, i, today)}
+                {/* the whole line is a button: underlined company, a › at the end and a darker line on hover say so */}
+                <button type="button" onClick={() => jumpTo(i.id)} aria-label={`${jobName(t, i)}${t("：", ": ")}${reminderText(t, i, today)}`}
+                  className={`group flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-amber-100 ${focusRing}`}>
+                  <span className="min-w-0 flex-1 break-words">
+                    <b className="font-medium underline decoration-amber-400 underline-offset-2 group-hover:decoration-amber-800">{i.company || t("（没写公司）", "(no company)")}</b> · {i.title}{t("：", ": ")}{reminderText(t, i, today)}
+                  </span>
+                  <span aria-hidden className="shrink-0 text-amber-800">›</span>
                 </button>
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-xs text-amber-800">{t("点一行跳到下面那个岗位。", "Click one to jump to it below.")}</p>
+          <p className="mt-2 text-sm text-amber-900">{t("点一行，跳到下面那个岗位并展开。", "Click one to jump to it below and open it.")}</p>
         </section>
       )}
 
-      <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:items-center">
-        <div role="group" aria-label={t("按状态筛选", "Filter by status")} className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
+      <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:items-start">
+        {/* the filters wrap onto more lines in a narrow window instead of scrolling sideways */}
+        <div role="group" aria-label={t("按状态筛选", "Filter by status")} className="flex flex-wrap gap-1.5">
           {FILTERS.map((f) => (
             <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} data-filter={f}
-              className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-sm ${filter === f ? "border-slate-900 bg-slate-900 text-white"
+              className={`${chip} ${filter === f ? "border-slate-900 bg-slate-900 text-white"
                 : f === "remind" && counts.remind > 0 ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`}>
               {filterName(t, f)} <span className={filter === f ? "text-slate-300" : "text-slate-500"}>{countOf(counts, f)}</span>
             </button>
           ))}
         </div>
         <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("搜公司或岗位", "Search company or job")}
-          aria-label={t("搜公司或岗位", "Search company or job")} className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm sm:ml-auto sm:w-56" />
+          aria-label={t("搜公司或岗位", "Search company or job")} className={`${field} sm:ml-auto sm:w-56`} />
       </div>
 
       {shown.length === 0 ? (
         <div className="mt-4 rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-600">
           <p>{emptyText(t, filter, search)}</p>
           {(filter !== "all" || search) && (
-            <button type="button" onClick={() => { setFilter("all"); setSearch(""); }} className="mt-2 underline">{t("看全部", "Show all")}</button>
+            <button type="button" onClick={() => { setFilter("all"); setSearch(""); }} className={`mt-2 ${btn.text}`}>{t("看全部", "Show all")}</button>
           )}
         </div>
       ) : (
@@ -243,8 +257,10 @@ function Row({ locale, item: i, today, tz, open, onToggle, focusDate, onFocused,
           <span className="text-xs text-slate-500">
             {t(`${applied} 投`, `Applied ${applied}`)}{changed !== applied && <> · {t(`${changed} 改`, `Changed ${changed}`)}</>}
           </span>
-          <button type="button" onClick={onToggle} aria-expanded={open} aria-label={open ? t(`收起详情：${jobName(t, i)}`, `Hide details: ${jobName(t, i)}`) : t(`展开详情：${jobName(t, i)}`, `Show details: ${jobName(t, i)}`)}
-            className="hidden rounded px-1.5 text-slate-500 hover:bg-slate-100 sm:inline-block">{open ? "▾" : "▸"}</button>
+          <button type="button" onClick={onToggle} aria-expanded={open} data-row-toggle aria-label={open ? t(`收起详情：${jobName(t, i)}`, `Hide details: ${jobName(t, i)}`) : t(`展开详情：${jobName(t, i)}`, `Show details: ${jobName(t, i)}`)}
+            className={`ml-auto inline-flex min-h-10 items-center gap-1 rounded-md px-2 text-sm text-slate-700 hover:bg-slate-100 sm:min-h-8 ${focusRing}`}>
+            {open ? t("收起", "Hide") : t("详情", "Details")}<span aria-hidden>{open ? "▾" : "▸"}</span>
+          </button>
         </div>
       </div>
       {(attention || reminder) && (
@@ -252,11 +268,11 @@ function Row({ locale, item: i, today, tz, open, onToggle, focusDate, onFocused,
           {attention && <span className={reminder ? "text-amber-800" : "text-slate-600"}>{attention}</span>}
           {reminder?.kind === "quiet" && (
             <button type="button" disabled={busy} onClick={async () => { if (await act({ action: "snooze" })) setSnoozed(true); }}
-              className="rounded-md border border-amber-300 bg-white px-2.5 py-0.5 text-amber-900 hover:bg-amber-50 disabled:opacity-40">{t("再等两周", "Wait two more weeks")}</button>
+              className={btn.secondarySm}>{t("再等两周", "Wait two more weeks")}</button>
           )}
           {reminder?.kind === "due_past" && (
             <button type="button" disabled={busy} onClick={() => act({ action: "edit", due_on: "" })}
-              className="text-amber-900 underline disabled:opacity-40">{t("清掉日期", "Clear the date")}</button>
+              className={btn.text}>{t("清掉日期", "Clear the date")}</button>
           )}
         </div>
       )}
@@ -315,13 +331,13 @@ function Details({ locale, item: i, today, tz, focusDate, onFocused, onUnapply, 
                 {l.unapply && !asking && (
                   <button type="button" data-record-unapply onClick={() => setAsking(true)}
                     aria-label={t(`撤销：其实没投，撤回 ${jobName(t, i)}`, `Undo: I didn't apply to ${jobName(t, i)}`)}
-                    className="ml-2 text-blue-700 underline">{t("撤销", "Undo")}</button>
+                    className={`ml-2 ${btn.text}`}>{t("撤销", "Undo")}</button>
                 )}
                 {l.undo && (
                   <button type="button" disabled={busy} data-record-undo
                     onClick={async () => { setBusy(true); await onUndo(history?.find((h) => h.id === l.id)?.source === "ai_email"); setBusy(false); setReload((n) => n + 1); }}
                     aria-label={t(`撤销这次改动：${l.text}`, `Undo this change: ${l.text}`)}
-                    className="ml-2 text-blue-700 underline disabled:opacity-40">{t("撤销", "Undo")}</button>
+                    className={`ml-2 ${btn.text}`}>{t("撤销", "Undo")}</button>
                 )}
                 {l.evidence && <span className={`block break-words pl-4 text-xs text-slate-500 ${l.undone ? "line-through" : ""}`}>{l.evidence}</span>}
               </li>
@@ -331,7 +347,7 @@ function Details({ locale, item: i, today, tz, focusDate, onFocused, onUnapply, 
       </div>
       <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1">
         <Link href={`/apply/${i.id}`} className="text-blue-700 underline">{t("看当时投的简历和答案 →", "See the resume and answers you sent →")}</Link>
-        {!asking && <button type="button" onClick={() => setAsking(true)} className="text-slate-500 underline">{t("其实没投，撤回", "I didn't apply, undo")}</button>}
+        {!asking && <button type="button" onClick={() => setAsking(true)} className={btn.text}>{t("其实没投，撤回", "I didn't apply, undo")}</button>}
       </div>
       {asking && (
         <div role="group" aria-label={t("确认撤回", "Confirm")} className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-950" data-unapply-confirm>
@@ -339,9 +355,9 @@ function Details({ locale, item: i, today, tz, focusDate, onFocused, onUnapply, 
             "Move it back to To apply? It leaves Applications, and its status, date and reminders are cleared.")}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" disabled={busy} onClick={async () => { setBusy(true); const ok = await onUnapply(); setBusy(false); if (ok) setAsking(false); }}
-              className="rounded-md bg-slate-900 px-3 py-1 text-white hover:bg-slate-700 disabled:opacity-40">{t("放回「要投的」", "Move back")}</button>
+              className={btn.primarySm}>{t("放回「要投的」", "Move back")}</button>
             <button type="button" disabled={busy} onClick={() => setAsking(false)}
-              className="rounded-md border border-slate-300 bg-white px-3 py-1 hover:bg-slate-100 disabled:opacity-40">{t("算了，我投了", "Keep it, I applied")}</button>
+              className={btn.secondarySm}>{t("算了，我投了", "Keep it, I applied")}</button>
           </div>
         </div>
       )}
