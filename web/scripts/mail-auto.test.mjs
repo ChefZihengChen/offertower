@@ -130,7 +130,7 @@ test("a first run that does not work leaves nothing: no folder, no job, no launc
     assert.equal((await w.mail.enable({})).ok, true);
     await w.idle();
     const s = await w.mail.state();
-    assert.deepEqual([m, s.enabled, s.enabling, s.enableFailed], [m, false, false, { reason }]);
+    assert.deepEqual([m, s.enabled, s.enabling, s.enableFailed], [m, false, false, { reason, tool: "claude" }]);
     assert.equal(fs.existsSync(w.P.dir), false, "no folder");
     assert.equal(fs.existsSync(w.P.plist), false, "no job file");
   }
@@ -140,7 +140,7 @@ test("a first run that does not work leaves nothing: no folder, no job, no launc
   w.claude.set({ mode: "ok", answer: { emails: [] } });
   await w.mail.enable({});
   await w.idle();
-  assert.deepEqual([(await w.mail.state()).enabled, (await w.mail.state()).enableFailed], [false, { reason: "other" }]);
+  assert.deepEqual([(await w.mail.state()).enabled, (await w.mail.state()).enableFailed], [false, { reason: "other", tool: "claude" }]);
   assert.equal(fs.existsSync(w.P.dir) || fs.existsSync(w.P.plist), false);
   // a good try clears the old reason
   w.lc.failOn([]);
@@ -641,6 +641,28 @@ test("round 6, item 2: taking back the user's own pick puts the question back as
   putInbox(w, "c.json", [upd(c.j2)], "run-again2");
   assert.deepEqual(await w.mail.importInbox(U), { auto: 0, proposed: 0 });
   assert.equal((await db.one("select stage from cards where id = $1", [c.j2])).stage, "applied");
+  await w.mail.disable();
+});
+
+test("round 8: lastRun.toPick follows a pick, its undo and a second pick one for one (1 -> 0 -> 1 -> 0), one question row at a time", async () => {
+  const c = await cards();
+  const w = world();
+  w.claude.set({ mode: "ok", answer: { emails: [] } });
+  await w.mail.enable({});
+  await w.idle();
+  putInbox(w, "a.json", [ask(c)], w.status().runId);
+  await w.mail.importInbox(U);
+  const toPick = async () => (await w.mail.state()).lastRun.toPick;
+  const open = async () => (await db.q("select id::int from card_updates where status = 'proposed' order by id")).length;
+  assert.deepEqual([await toPick(), await open()], [1, 1]);
+  const q = (await K.proposals(U))[0];
+  assert.equal((await K.confirmUpdate(U, q.id, c.j1)).ok, true);
+  assert.deepEqual([await toPick(), await open()], [0, 0], "picked: nothing waits");
+  assert.deepEqual(await K.undoUpdate(U, q.id), { ok: true, reopened: true });
+  assert.deepEqual([await toPick(), await open()], [1, 1], "taken back: one question again, not two");
+  const again = (await K.proposals(U))[0];
+  assert.equal((await K.confirmUpdate(U, again.id, c.j3)).ok, true);
+  assert.deepEqual([await toPick(), await open()], [0, 0]);
   await w.mail.disable();
 });
 

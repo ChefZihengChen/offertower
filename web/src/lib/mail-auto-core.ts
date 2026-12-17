@@ -138,7 +138,7 @@ export type LastRun = Omit<RunStatus, "reported"> & { changed: { card: number; c
 
 export type MailState = {
   supported: boolean; tools: DetectedTool[]; recommended: MailTool | null;
-  enabled: boolean; enabling: boolean; enableFailed: { reason: FailCode } | null;
+  enabled: boolean; enabling: boolean; enableFailed: { reason: FailCode; tool: MailTool } | null;
   tool: MailTool | null; time: string; running: boolean; lastRun: LastRun | null; showFailDialog: boolean;
   /** the run that is going now: when it started and what started it ("schedule", "catchup", "retry", "manual", "enable") */
   thisRun: { startedAt: number; trigger: string } | null;
@@ -148,7 +148,7 @@ export type MailState = {
   caughtUp: "missed" | "paused" | null;
 };
 
-type Mem = { gen: number; enabling: { tool: MailTool } | null; fail: { reason: FailCode } | null; busy: Promise<void> | null; importing: Promise<unknown> | null; stopped?: boolean; thisRun: { startedAt: number; trigger: string } | null };
+type Mem = { gen: number; enabling: { tool: MailTool } | null; fail: { reason: FailCode; tool: MailTool } | null; busy: Promise<void> | null; importing: Promise<unknown> | null; stopped?: boolean; thisRun: { startedAt: number; trigger: string } | null };
 type G = { __mail?: Mem };
 
 export type MailDeps = {
@@ -382,7 +382,7 @@ export function mailWith(deps: MailDeps) {
     mem.stopped = false;
     const lang = await langOf(userId);
     background((async () => {
-      const fail = async (reason: FailCode) => { await wipe(false); if (gen === mem.gen) mem.fail = { reason }; };
+      const fail = async (reason: FailCode) => { await wipe(false); if (gen === mem.gen) mem.fail = { reason, tool: t.id }; };
       try {
         privateFolder(P.dir);
         privateFolder(P.inbox);
