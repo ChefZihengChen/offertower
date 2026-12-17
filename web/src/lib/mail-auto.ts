@@ -1,6 +1,6 @@
 import "server-only";
 import { getUser } from "./auth";
-import { DEV_DIR, one, q } from "./db";
+import { DEV_DIR, one, q, sub } from "./db";
 import { guard } from "./guard";
 import { mailWith } from "./mail-auto-core";
 import { clockOf, track } from "./track";
@@ -11,7 +11,7 @@ export * from "./mail-auto-core";
 
 // The shared guard layer (lib/guard) is part of it: the stop marker (also read by the runner), the AI log, the processes to kill, the logged
 // write that can be taken back. The data folder is told to the runner, which reads the marker there as well as in its own folder.
-export const mail = mailWith({ db: { q, one }, track, userId: async () => (await getUser()).id, clock: clockOf, guard, dataDir: DEV_DIR });
+export const mail = mailWith({ db: { q, one }, sub, track, userId: async () => (await getUser()).id, clock: clockOf, guard, dataDir: DEV_DIR });
 
 /** Once when the server starts (instrumentation.ts): take in what the last runs left and catch up a run the computer slept through.
  *  OJ_MAIL_AUTO=0 switches it off (tests, CI). It does not count as the user opening the page. */

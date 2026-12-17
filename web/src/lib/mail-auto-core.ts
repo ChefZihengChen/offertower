@@ -27,6 +27,8 @@ export type Env = Record<string, string | undefined>;
 export const DEFAULT_TIME = "07:00";
 /** A run that is more than this late is run when the web page opens. */
 export const CATCH_UP_AFTER_MS = 10 * 60 * 1000;
+/** A result file that has waited this long is thrown away and its emails are read again (see importInbox). */
+export const STALE_RESULT_MS = 2 * 86400_000;
 const RUNNER_FILES = ["run.mjs", "runner-core.mjs", "guideline.md", "answer-schema.json"];
 /** The runner's own copy of the stop marker's reader (lib/guard/stopfile.mjs), and the run id it must have to be one of ours (the label of the undo record). */
 const RUN_ID_RE = /^\d{14}-\d{1,10}$/;
@@ -168,7 +170,7 @@ type Mem = { gen: number; enabling: { tool: MailTool } | null; fail: { reason: F
 type G = { __mail?: Mem };
 
 export type MailDeps = {
-  db: Db; track: Track; userId: () => Promise<string>; clock: (userId: string) => Promise<Clock>;
+  db: Db; sub?: <T>(fn: () => Promise<T>) => Promise<T>; track: Track; userId: () => Promise<string>; clock: (userId: string) => Promise<Clock>;
   env?: Env; platform?: string; runnerDir?: string; now?: () => number; node?: string;
   /** the shared guard layer (lib/guard). Without it nothing is logged or stopped (only for tests of the parts that do not need it). */
   guard?: MailGuard;
@@ -184,6 +186,14 @@ export function mailWith(deps: MailDeps) {
   const env = deps.env ?? process.env;
   const platform = deps.platform ?? process.platform;
   const now = deps.now ?? Date.now;
+  /** one piece of a transaction that can be taken back on its own (lib/db.ts `sub`); without one the piece simply runs */
+  const sub = <T,>(fn: () => Promise<T>): Promise<T> => (deps.sub ? deps.sub(fn) : fn());
+  /** suggestions the import could not take are counted into the status of the run they came from (the page's "dropped") */
+  const addDropped = (runId: string, n: number) => {
+    const s = readJson<RunStatus>(P.file("status.json"));
+    if (!s || s.runId !== runId) return;
+    try { writeFileAtomic(P.file("status.json"), JSON.stringify({ ...s, dropped: (s.dropped ?? 0) + n })); } catch { /* the folder is gone */ }
+  };
   const runnerDir = deps.runnerDir ?? path.resolve(process.cwd(), "mail-runner");
   const P = mailPaths(env);
   // the in-process state lives on globalThis (hot reload), one per folder
@@ -329,9 +339,11 @@ export function mailWith(deps: MailDeps) {
         // marker itself about every second, so that a stop works when this app is not open.
         G.child(gr.id, { kill: () => killRun(child.pid), once: (ev: string, cb: () => void) => child.once(ev, cb) }, { group: false });
       }
-      child.on("error", () => { mem.thisRun = null; if (G && gr) void G.end(gr.id, { status: "failed", note: "spawn" }); resolve(null); });
+      let spawnFailed = false;
+      child.on("error", () => { spawnFailed = true; mem.thisRun = null; if (G && gr) void G.end(gr.id, { status: "failed", note: "spawn" }); resolve(null); });
       child.on("close", async () => {
         mem.thisRun = null;
+        if (spawnFailed) return;   // already ended above (a failed start can report `close` too): one end per start
         // this very run's own status (written by it, after it began) says which run of the runner's record it was
         const s0 = readJson<RunStatus>(P.file("status.json"));
         const runnerId = s0 && typeof s0.runId === "string" && RUN_ID_RE.test(s0.runId) && s0.startedAt >= startedAt - 5000 ? s0.runId : undefined;
@@ -369,7 +381,7 @@ export function mailWith(deps: MailDeps) {
 
   /** Take what the runner left in inbox/ into the database: one suggestion at a time, each checked by track.submit (a bad one
    *  is dropped, not the rest). The same email is never taken twice. Then jobs.json is brought up to date. */
-  type InboxBody = { updates?: unknown; runId?: unknown; stop?: unknown; filteredAt?: unknown; rollback?: { lastSuccessAt?: unknown; reported?: unknown } };
+  type InboxBody = { updates?: unknown; runId?: unknown; at?: unknown; stop?: unknown; filteredAt?: unknown; rollback?: { lastSuccessAt?: unknown; reported?: unknown } };
   type Item = { card?: unknown; candidates?: unknown; to_stage?: unknown; source: string; summary?: unknown; email_subject?: unknown; email_date?: unknown; due_on?: unknown; sure: boolean; email_key?: unknown };
   const itemOf = (u: unknown): Item => {
     const x = (u && typeof u === "object" ? u : {}) as Record<string, unknown>;
@@ -461,6 +473,10 @@ export function mailWith(deps: MailDeps) {
   function importInbox(userId: string, o: { force?: boolean } = {}): Promise<{ auto: number; proposed: number }> {
     const run = async () => {
       const total = { auto: 0, proposed: 0 };
+      // A check this app started is still at work (its result file may already be there, its status and end not yet): its own end takes the file in,
+      // under the start already in the log. The page asking `open` every few seconds must not take it in here (that made a second start, and left the
+      // first one as "still at work").
+      if (G && mem.thisRun) return total;
       let names: string[] = [];
       try { names = fs.readdirSync(/* turbopackIgnore: true */ P.inbox).filter((n) => n.endsWith(".json")).sort(); } catch { names = []; }
       const clock = await deps.clock(userId);
@@ -485,6 +501,18 @@ export function mailWith(deps: MailDeps) {
         const m = manifest.get(runId);
         // the run in the log: the one this app started (its start was written before the runner was launched), or a start written now for a check that ran by itself
         let gr: GuardRun | null = mem.guardRun && mem.guardRun.runnerId === runId && !mem.guardRun.ended ? mem.guardRun : null;
+        const mine = gr;
+        // Every file has two ends, and no third: it is taken in (a suggestion that cannot be taken is dropped and counted), or it is thrown away and the
+        // run's `reported` and `lastSuccessAt` go back, so the next check reads those emails again. A file that waits for ever (a log that never
+        // works, a write that fails each time) is the third end: after two days it is thrown away the second way.
+        const stale = typeof body.at === "number" && now() - body.at > STALE_RESULT_MS;
+        try {
+        if (stale) {
+          if (!(await discard(f, body))) continue;
+          if (gr) { await endRun(gr.id, m, { status: "failed", note: "stale_result" }); gr.ended = true; markLogged(runId); }
+          else if (await logPast(runId, m, { status: "failed", note: "stale_result" })) markLogged(runId);
+          continue;
+        }
         if (!stampOk(body.stop)) {
           if (!(await discard(f, body))) continue;   // a check is running: the file waits
           if (gr) { await endRun(gr.id, m, { status: "stopped", note: "discarded" }); gr.ended = true; markLogged(runId); }
@@ -497,15 +525,14 @@ export function mailWith(deps: MailDeps) {
           gr = { id: b.runId, epoch: b.epoch };
         }
         const c = await G.commit(gr.id, gr.epoch, async () => {
-          const t = { auto: 0, proposed: 0 };
+          const t = { auto: 0, proposed: 0, dropped: 0 };
           for (const item of items) {
-            // one bad suggestion must not undo the others: each in a savepoint of the same transaction
-            await deps.db.q("savepoint mail_item");
+            // one bad suggestion must not undo the others: each is its own piece of the same transaction (deps.db.sub). Not a plain `savepoint` through
+            // deps.db.q: the real database runs every statement under a savepoint of its own, and releasing ours takes that one with it.
             try {
-              const r = await deps.track.submit(userId, [item], clock, { runId, keys: true });
-              await deps.db.q("release savepoint mail_item");
-              if (r?.ok) { t.auto += r.auto; t.proposed += r.proposed; }
-            } catch { await deps.db.q("rollback to savepoint mail_item"); }
+              const r = await sub(() => deps.track.submit(userId, [item], clock, { runId, keys: true }));
+              if (r?.ok) { t.auto += r.auto; t.proposed += r.proposed; } else t.dropped++;
+            } catch { t.dropped++; }
           }
           return t;
         }, { watch: [{ table: "cards", where: "user_id = $1", params: [userId] }], user: userId, label: `mail_run:${runId}` });
@@ -513,6 +540,7 @@ export function mailWith(deps: MailDeps) {
           total.auto += c.value.auto; total.proposed += c.value.proposed;
           fs.rmSync(f, { force: true });
           took++;
+          if (c.value.dropped) addDropped(runId, c.value.dropped);
           await endRun(gr.id, m);
           gr.ended = true;
           markLogged(runId);
@@ -527,6 +555,20 @@ export function mailWith(deps: MailDeps) {
           await G.end(gr.id, { status: "failed", note: "log_failed" });
           gr.ended = true;
           break;
+        }
+        } catch (e) {
+          // the import itself broke (a database error, a full disk): nothing of this file was written (the transaction is gone), the run does not stay
+          // "at work" in the log, and the file is thrown away with its emails given back, so that they are read again
+          console.error("[open-jobhunt] mail import of one result failed", (e as Error).message);
+          let thrown = false;
+          try { thrown = await discard(f, body); } catch { /* the folder is gone */ }
+          const g2 = gr ?? mine;
+          const why = { status: "failed", note: "import_failed" };
+          try {
+            if (g2 && !g2.ended) { g2.ended = true; await endRun(g2.id, m, why); }
+            else if (!g2 && thrown) await logPast(runId, m, why);
+            if (thrown) markLogged(runId);
+          } catch { /* the log cannot be written */ }
         }
       }
       if (G) await backfill(manifest, o);

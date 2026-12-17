@@ -26,10 +26,28 @@ const pg = await PGlite.create({ extensions: { pg_trgm } });
 for (const f of ALL) await pg.exec(fs.readFileSync(path.join(SQL, f), "utf8"));
 const als = new AsyncLocalStorage();
 const run = () => als.getStore() ?? pg;
+// As lib/db.ts does it: inside a transaction every statement runs under its own savepoint `oj_stmt` (round 12: a test db without it never met the
+// bug where the mail import's own savepoint was released under it)
+const stmt = async (t, sql, p) => {
+  if (t === pg) return (await t.query(sql, p)).rows;
+  await t.exec("savepoint oj_stmt");
+  try { const rows = (await t.query(sql, p)).rows; await t.exec("release savepoint oj_stmt"); return rows; }
+  catch (e) { await t.exec("rollback to savepoint oj_stmt"); throw e; }
+};
+let subN = 0;
 const db = {
-  q: async (sql, p = []) => (await run().query(sql, p)).rows,
-  one: async (sql, p = []) => (await run().query(sql, p)).rows[0] ?? null,
+  q: async (sql, p = []) => stmt(run(), sql, p),
+  one: async (sql, p = []) => (await stmt(run(), sql, p))[0] ?? null,
   tx: (fn) => (als.getStore() ? fn() : pg.transaction((t) => als.run(t, fn))),
+  // a nested piece of work that can be taken back on its own (lib/db.ts `sub`)
+  sub: async (fn) => {
+    const t = als.getStore();
+    if (!t) return fn();
+    const name = `oj_sub_${++subN}`;
+    await t.exec(`savepoint ${name}`);
+    try { const v = await fn(); await t.exec(`release savepoint ${name}`); return v; }
+    catch (e) { await t.exec(`rollback to savepoint ${name}`); await t.exec(`release savepoint ${name}`); throw e; }
+  },
 };
 const K = T.trackWith(db);
 const U = "00000000-0000-4000-8000-0000000000b1";
@@ -71,7 +89,7 @@ function world() {
   const env = { OJ_MAIL_DIR: path.join(root, "mail"), OJ_MAIL_AGENTS_DIR: path.join(root, "agents"), OJ_MAIL_LAUNCHCTL: lc.bin, OJ_MAIL_CLAUDE: claude.bin, OJ_MAIL_CODEX: codex.bin,
     OJ_MAIL_NOTIFY: notify.bin, OJ_MAIL_TIMEOUT_MS: "40000", PATH: process.env.PATH, HOME: root, ...secretEnv };
   const w = { root, lc, claude, codex, notify, env, today: "2026-12-16" };
-  w.mail = M.mailWith({ db, track: K, userId: async () => U, clock: async () => ({ today: w.today, tz: "UTC" }), env, platform: "darwin", runnerDir: SRC, guard: G, dataDir: DATA });
+  w.mail = M.mailWith({ db, sub: db.sub, track: K, userId: async () => U, clock: async () => ({ today: w.today, tz: "UTC" }), env, platform: "darwin", runnerDir: SRC, guard: G, dataDir: DATA });
   VIA.mail = w.mail;
   w.P = w.mail.paths;
   MAILS.push(w.P.dir);
@@ -579,6 +597,115 @@ test("round 11: a check reported afterwards shows when it really ran (`ranAt`, `
   const rows = (await logRows(from)).filter((r) => r.event === "end" && r.actor === "mail");
   assert.ok(rows.some((r) => new RegExp(`ran=${begin.at}-${end.at}`).test(r.note)), "it is in the row's note as code");
   assert.ok((await G.listRuns({})).items.filter((i) => i.who !== "mail").every((i) => i.ranAt === null && i.ranEndAt === null));
+});
+
+/** The page open in a browser asks `open` again and again (every few seconds) while a check is at work: the injected tests above never did. */
+async function pollOpen(w, until_) {
+  let n = 0;
+  while (!(await until_())) { await w.mail.open({ touch: true }); n++; await sleep(3); }
+  return n;
+}
+const mailRows = async (since) => (await logRows(since)).filter((r) => r.actor === "mail");
+
+test("round 12: the page asking `open` all the time while a check runs: one run is one start and one end in the log, nothing is left in `running`", async () => {
+  const { c, w } = await enabled();
+  const from = await lastSeq();
+  for (let k = 0; k < 3; k++) {
+    w.claude.set({ mode: "ok", answer: answerFor(upd(c.j1, { to_stage: k % 2 ? "interview" : "assessment", email_subject: `Round ${k}` })), tokens: 7 });
+    assert.deepEqual(await w.mail.retry({}), { ok: true, started: true });
+    await pollOpen(w, async () => !(await w.mail.isRunning()));
+    await w.idle();
+  }
+  const rows = await mailRows(from);
+  const begins = rows.filter((r) => r.event === "begin"), ends = rows.filter((r) => r.event === "end");
+  assert.equal(begins.length, 3, `3 runs, 3 starts (got ${begins.length})`);
+  assert.equal(ends.length, 3, "each start has one end");
+  assert.deepEqual([...new Set(begins.map((r) => r.run_id))].sort(), [...new Set(ends.map((r) => r.run_id))].sort(), "the ends belong to the starts");
+  assert.deepEqual((await G.status()).running, [], "nothing is shown as at work any more");
+  const items = (await G.listRuns({ who: "mail" })).items.filter((i) => i.seq > from);
+  assert.equal(items.length, 3);
+  assert.ok(items.every((i) => i.result !== "running"), "no line says `still at work`");
+});
+
+test("round 12: every way a check can end leaves nothing in `running`: failure, stop, skip, spawn error, an import that throws, turning it off", async () => {
+  const { c, w } = await enabled();
+  const none = async (why) => assert.deepEqual((await G.status()).running, [], why);
+  // failed (the tool breaks)
+  w.claude.set({ mode: "signed_out" });
+  await w.mail.retry({}); await w.idle(); await none("failed");
+  w.claude.set({ mode: "ok", answer: answerFor(upd(c.j1)), tokens: 3 });
+  await w.mail.retry({}); await w.idle(); await none("ok");
+  // a result file that cannot be read as a result and one for a run that never was
+  fs.writeFileSync(path.join(w.P.inbox, "20261216010101-1.json"), JSON.stringify({ runId: "20261216010101-1", updates: [{ card: c.j1, to_stage: "offer", source: "ai_email", sure: true, email_date: day(-1), summary: "x" }], stop: null }));
+  await w.mail.importInbox(U); await none("a stale file"); assert.deepEqual(w.inbox(), [], "the file is not kept");
+  // skip a run that is at work
+  w.claude.set({ mode: "slow" }); w.claude.reset();
+  await w.mail.retry({});
+  await until(() => w.claude.read("grandchild.pid"));
+  await w.mail.stop(); await w.idle(); await none("skipped");
+  // turned off while at work
+  w.claude.set({ mode: "slow" }); w.claude.reset();
+  await w.mail.retry({});
+  await until(() => w.claude.read("grandchild.pid"));
+  await w.mail.disable(); await w.idle(); await none("turned off");
+  // the runner cannot be started at all: one start, one end
+  const w3 = world();
+  w3.claude.set({ mode: "ok", answer: answerFor(), tokens: 1 });
+  assert.equal((await w3.mail.enable({ tool: "claude" })).started, true);
+  await w3.idle();
+  const m3 = M.mailWith({ db, sub: db.sub, track: K, userId: async () => U, clock: async () => ({ today: w3.today, tz: "UTC" }), env: w3.env, platform: "darwin", runnerDir: SRC, guard: G, dataDir: DATA, node: path.join(w3.root, "no-such-node") });
+  const n1 = await lastSeq();
+  await m3.retry({}); await m3.waitIdle(); await none("spawn error");
+  const r3 = (await mailRows(n1)).filter((r) => r.event === "begin" || r.event === "end").map((r) => r.event);
+  assert.deepEqual(r3, ["begin", "end"], "one start, one end");
+  await resumeAll();
+});
+
+test("round 12: a result file has two ends only: taken in (a suggestion that fails is dropped and counted, the others go in), or thrown away with its emails given back; never left over and counted as reported", async () => {
+  const { c, w } = await enabled();
+  const from = await lastSeq();
+  // (1) one suggestion breaks inside the import: the other one goes in, the broken one is counted
+  const realSubmit = K.submit;
+  K.submit = async (u, items, ...rest) => { if (items[0].card === c.j1) throw new Error("db broke on this one"); return realSubmit(u, items, ...rest); };
+  try {
+    w.claude.set({ mode: "ok", answer: answerFor(upd(c.j1, { email_subject: "First" }), upd(c.j2, { email_subject: "Second" })), tokens: 2 });
+    await w.mail.retry({}); await w.idle();
+  } finally { K.submit = realSubmit; }
+  assert.deepEqual([await stage(c.j1), await stage(c.j2)], ["applied", "interview"], "the other suggestion went in");
+  assert.deepEqual(w.inbox(), [], "the file is gone");
+  assert.equal(w.status().dropped, 1, "and the one that could not be taken is counted");
+  // (2) the whole import breaks: the file is thrown away, the emails are given back, the next check reads them again and they are not taken for repeats
+  const realCommit = G.commit;
+  G.commit = async () => { throw new Error("db broke"); };
+  try {
+    w.claude.set({ mode: "ok", answer: answerFor(upd(c.j3, { email_subject: "Third" })), tokens: 2 });
+    await w.mail.retry({}); await w.idle();
+  } finally { G.commit = realCommit; }
+  assert.deepEqual(w.inbox(), [], "nothing is left in inbox/ and counted as reported");
+  assert.equal(await stage(c.j3), "applied");
+  assert.deepEqual((await G.status()).running, [], "the start was ended");
+  const bad = (await mailRows(from)).filter((r) => r.event === "end" && /import_failed/.test(r.note ?? ""));
+  assert.equal(bad.length, 1, "one end, saying the import failed");
+  await w.mail.retry({}); await w.idle();
+  assert.equal(await stage(c.j3), "interview", "the next check reads the same email again and takes it");
+  // (3) a result that waited for days (a log that never worked): thrown away, one line in the log
+  const old = "20261210010101-7";
+  fs.writeFileSync(path.join(w.P.inbox, `${old}.json`), JSON.stringify({ version: 1, runId: old, at: Date.now() - 3 * 86400000, updates: [upd(c.j1, { to_stage: "offer" })], stop: null }));
+  const n0 = await lastSeq();
+  await w.mail.importInbox(U);
+  assert.deepEqual(w.inbox(), []);
+  assert.equal(await stage(c.j1), "applied", "nothing of it was taken in");
+  assert.ok((await mailRows(n0)).some((r) => r.event === "end" && /stale_result/.test(r.note ?? "")));
+  assert.deepEqual((await G.status()).running, []);
+});
+
+test("round 12: an email older than the day the user ticked `applied` is used all the same (the tick is often later than the real application)", async () => {
+  const { c, w } = await enabled();
+  await pg.query("update cards set applied_at = now() where id = $1", [c.j1]);
+  w.claude.set({ mode: "ok", answer: answerFor(upd(c.j1, { email_date: day(-9), email_subject: "Old invitation" })), tokens: 2 });
+  await w.mail.retry({}); await w.idle();
+  assert.equal(await stage(c.j1), "interview", "taken in, though dated nine days before the tick");
+  assert.deepEqual(w.inbox(), []);
 });
 
 test("round 11: `node oj.mjs stop` with the web app closed writes the copy in the mail folder (and the skip marker is read from both)", async () => {
