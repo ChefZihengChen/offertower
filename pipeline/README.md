@@ -71,7 +71,7 @@ common name, or Lever and Ashby, which give no company name and are matched only
 
 ## 大公司的公开数据（默认开启，可以关）/ Public data for big companies (on by default, you can turn this off)
 
-有些公司我们自己读不到：42 家 Workday 公司的招聘页前面有机器人验证，Amazon、Google、Apple、Meta、Tesla、TikTok 用自己的官网，没有公开的招聘接口。网页用 [Stapply](https://stapply.ai) 整理并公开的岗位数据来补上这些公司（公司名单在 `extra_sources.json`）。
+有些公司我们自己读不到：42 家 Workday 公司的招聘页前面有机器人验证，Amazon、Google、Apple、Meta、Tesla、TikTok 用自己的官网，没有公开的招聘接口。网页用 [Stapply](https://stapply.ai) 整理并公开的岗位数据把这些公司加进来（公司名单在 `extra_sources.json`）。
 
 Some companies cannot be read by this program: 42 Workday companies sit behind a bot check, and Amazon, Google, Apple, Meta,
 Tesla and TikTok run their own sites with no public job API. The app adds them from the public job data Stapply collects
