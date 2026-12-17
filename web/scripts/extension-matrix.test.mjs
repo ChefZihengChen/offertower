@@ -69,10 +69,10 @@ const packFor = (sys) => ({
 
 // block: the first "get" is answered "could not confirm" (the panel has Retry); late: the pack arrives 2.5 s after the page was made;
 // lateScript: the extension's scripts are put in only when the test says so (after the person has already answered)
-async function open(sys, { pause = false, hold = false, block = false, late = false, lateScript = false } = {}) {
+async function open(sys, { pause = false, hold = false, block = false, late = false, lateScript = false, html = null, pack = null } = {}) {
   const url = SYSTEMS[sys].url;
   const page = await browser.newPage();
-  await page.route("**/*", (r) => (r.request().url() === url ? r.fulfill({ contentType: "text/html", body: formHtml(sys, IDS) }) : r.abort()));
+  await page.route("**/*", (r) => (r.request().url() === url ? r.fulfill({ contentType: "text/html", body: html ?? formHtml(sys, IDS) }) : r.abort()));
   await page.addInitScript(([pack, messages, pause, hold, block, late]) => {
     window.__sent = [];
     window.__paused = pause;
@@ -90,7 +90,7 @@ async function open(sys, { pause = false, hold = false, block = false, late = fa
         cb(m.type === "get" ? structuredClone(pack) : m.type === "last" ? null : { ok: true });
       } };
     Object.defineProperty(window, "chrome", { value: { runtime, i18n }, configurable: true });
-  }, [packFor(sys), MSG, pause, hold, block, late]);
+  }, [pack ?? packFor(sys), MSG, pause, hold, block, late]);
   await page.goto(url);
   if (!lateScript) await inject(page);
   return page;
@@ -182,6 +182,16 @@ for (const sys of Object.keys(SYSTEMS)) {
       }
       await filledMsg(page);
       const want = CONTROLS[id].mine;
+      if (phase === "reloaded") {
+        // no action of the person was seen (the scripts were loaded after it): the answer is kept and listed as "already answered, please check"
+        assert.ok((await holds(page, id)).includes(want), `${sys} ${id}: the answer on the form is still there (${await holds(page, id)})`);
+        const r = (await rows(page)).filter((x) => x.includes(CONTROLS[id].label));
+        assert.equal(r.length, 1, `listed once: ${r}`);
+        assert.match(r[0], /Already answered on the form, please check/);
+        assert.doesNotMatch(r[0], /You changed this/);
+        await page.close();
+        return;
+      }
       await page.waitForFunction(([label, want]) => [...[...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.querySelectorAll("li")]
         .some((li) => li.textContent.includes(label) && li.textContent.includes("You changed this") && li.textContent.toLowerCase().includes(want.toLowerCase())), [CONTROLS[id].label, want], { timeout: 6000 })
         .catch(async (e) => { throw new Error(`${e.message}\npanel: ${await shadow(page)}\nrows: ${JSON.stringify(await rows(page))}\nholds: ${await holds(page, id)}`); });
@@ -236,6 +246,184 @@ for (const sys of Object.keys(SYSTEMS)) for (const kind of Object.keys(TYPED)) {
     assert.match(row[0], /You changed this/);
     const base = globalThis[`__base_${sys}`];
     if (base) assert.equal(await countOf(page), base - 1, "counted off");
+    await page.close();
+  });
+}
+
+// ---- a legal question the person (or the page) already answered with something that is not the profile's answer -----------------
+// The profile says No. The form holds "Not sure", "I do not know", "Prefer not to say", "Not applicable" or "None of the above" (all
+// of them contain letters of "no"), chosen by the person (with a real action: "You changed this") or already there with no action of
+// the person seen ("Already answered on the form, please check"): kept either way, never turned into No. A placeholder ("Please
+// select", "Select", "Choose", "--", also with the value 0) is empty and is filled as usual. An answer that IS what the extension would
+// choose ("No, I do not require sponsorship") is just filled. Text is compared whole ("Alexander" is not "Alex"), "Female" is not "Male".
+const EXTRA = ["Not sure", "I do not know", "Prefer not to say", "Not applicable", "None of the above"];
+function legalForm(sys, ctl, { opts = ["Yes", "No", ...EXTRA], placeholder = "Please select", placeholderValue = "", optDelay = 0 } = {}) {
+  const S = SYSTEMS[sys];
+  const inner = ctl === "sel" ? `<label for="lg">Sponsorship</label><select id="lg" name="lg"><option value="${placeholderValue}">${placeholder}</option>${opts.map((o) => `<option>${o}</option>`).join("")}</select>`
+    : ctl === "rad" ? `<span class="label">Sponsorship</span>${opts.map((o) => `<label><input type="radio" name="lg" value="${o}"> ${o}</label>`).join("")}`
+    : '<label for="lg">Sponsorship</label><div class="select__control"><input id="lg" name="lg" role="combobox" aria-autocomplete="list"><div class="select__single-value"></div></div>';
+  const boxes = [S.box("lg", inner), S.box("nm", '<label for="nm">Preferred name</label><input id="nm" name="nm" type="text">'),
+    ...["f0", "f1"].map((id) => S.box(id, `<label for="${id}">Filler ${id}</label><input id="${id}" name="${id}" type="text">`))].join("\n");
+  const script = `
+    const PORTAL = document.createElement("div"); document.body.appendChild(PORTAL);
+    const OPTS = ${JSON.stringify(opts)}, lg = document.getElementById("lg");
+    if (lg && lg.getAttribute("role") === "combobox") lg.addEventListener("input", () => {
+      PORTAL.innerHTML = ""; const v = lg.value.toLowerCase(); if (!v) return;
+      setTimeout(() => {      // (a slow search: the suggestions come ${optDelay} ms later, and only for what the box still says)
+        if (lg.value.toLowerCase() !== v) return;
+        PORTAL.innerHTML = "";
+        for (const o of OPTS.filter((x) => x.toLowerCase().includes(v))) {
+          const d = document.createElement("div"); d.setAttribute("role", "option"); d.textContent = o; d.style.cssText = "padding:4px;border:1px solid #ccc";
+          d.addEventListener("click", () => { lg.parentElement.querySelector(".select__single-value").textContent = o; lg.value = ""; PORTAL.innerHTML = ""; });
+          PORTAL.appendChild(d);
+        }
+      }, ${optDelay});
+    });`;
+  const wrap = sys === "lever" ? `<ul>${boxes}</ul>` : boxes;
+  return `<!doctype html><html><body><form ${S.form}>${wrap}</form><script>${script}</script></body></html>`;
+}
+const legalPack = (sys, want = "No", check = "legal") => {
+  const p = packFor(sys);
+  p.questions = [{ id: "lg", label: "Sponsorship", kind: "profile", value: want, type: "select", check, required: false },
+    { id: "nm", label: "Preferred name", kind: "profile", value: "Alex", required: false },
+    ...["f0", "f1"].map((id) => ({ id, label: `Filler ${id}`, kind: "profile", value: `v-${id}`, required: false }))];
+  return p;
+};
+const lgPick = async (page, ctl, txt) => {
+  if (ctl === "sel") { await page.focus("#lg"); await page.keyboard.type(txt.slice(0, 6)); }
+  else if (ctl === "rad") await page.click(`input[name="lg"][value="${txt}"]`);
+  else { await page.click("#lg"); await page.keyboard.type(txt.slice(0, 5)); await page.click(`[role="option"]:text-is("${txt}")`); }
+};
+const lgSet = (page, ctl, txt) => page.evaluate(([ctl, txt]) => {      // the page's own answer: no key press, no click
+  if (ctl === "sel") document.getElementById("lg").value = txt;
+  else if (ctl === "rad") document.querySelector(`input[name="lg"][value="${txt}"]`).checked = true;
+  else document.querySelector(".select__single-value").textContent = txt;
+}, [ctl, txt]);
+const lgHolds = (page, ctl) => page.evaluate((ctl) => {
+  if (ctl === "sel") return document.getElementById("lg").selectedOptions[0].text;
+  if (ctl === "rad") return document.querySelector('input[name="lg"]:checked')?.value ?? "";
+  return document.querySelector(".select__single-value").textContent;
+}, ctl);
+const lgRows = async (page) => (await rows(page)).filter((r) => r.includes("Sponsorship"));
+for (const sys of Object.keys(SYSTEMS)) for (const ctl of ["sel", "cmb", "rad"]) {
+  for (const txt of EXTRA) {
+    test(`legal ${sys} / ${ctl} / the person chose "${txt}" before the pack came: kept, listed as "You changed this", never turned into No`, { skip, timeout: 90000 }, async () => {
+      const page = await open(sys, { late: true, html: legalForm(sys, ctl), pack: legalPack(sys) });
+      await lgPick(page, ctl, txt);
+      await filledMsg(page);
+      assert.equal(await lgHolds(page, ctl), txt, "what the person chose is still there");
+      const r = await lgRows(page);
+      assert.equal(r.length, 1, `listed once: ${r}`);
+      assert.match(r[0], new RegExp(`You changed this: ${txt}$`));
+      await page.close();
+    });
+    test(`legal ${sys} / ${ctl} / "${txt}" already on the form with no action of the person seen: kept, listed as "Already answered on the form, please check"`, { skip, timeout: 90000 }, async () => {
+      const page = await open(sys, { lateScript: true, html: legalForm(sys, ctl), pack: legalPack(sys) });
+      await lgSet(page, ctl, txt);
+      await inject(page);
+      await filledMsg(page);
+      assert.equal(await lgHolds(page, ctl), txt, "the answer on the form is still there");
+      const r = await lgRows(page);
+      assert.equal(r.length, 1, `listed once: ${r}`);
+      assert.match(r[0], /Already answered on the form, please check/);
+      assert.doesNotMatch(r[0], /You changed this/);
+      await page.close();
+    });
+  }
+  test(`legal ${sys} / ${ctl} / an answer that is the very option the extension would choose ("No, I do not require sponsorship") is just filled, nothing is said about it being theirs`, { skip, timeout: 90000 }, async () => {
+    const opts = ["Yes, I will require sponsorship", "No, I do not require sponsorship"];
+    const page = await open(sys, { lateScript: true, html: legalForm(sys, ctl, { opts }), pack: legalPack(sys) });
+    await lgSet(page, ctl, opts[1]);
+    await inject(page);
+    await filledMsg(page);
+    assert.equal(await lgHolds(page, ctl), opts[1]);
+    for (const r of await lgRows(page)) assert.doesNotMatch(r, /You changed this|Already answered/);
+    await page.close();
+  });
+  test(`legal ${sys} / ${ctl} / nothing chosen yet (a "Please select" with the value 0 too) is empty: filled as usual`, { skip, timeout: 90000 }, async () => {
+    const page = await open(sys, { html: legalForm(sys, ctl, { placeholderValue: "0" }), pack: legalPack(sys) });
+    await filledMsg(page);
+    assert.equal(await lgHolds(page, ctl), "No");
+    for (const r of await lgRows(page)) assert.doesNotMatch(r, /You changed this|Already answered/);
+    await page.close();
+  });
+}
+for (const sys of Object.keys(SYSTEMS)) {
+  for (const ph of ["Select", "Choose", "--"]) test(`legal ${sys} / "${ph}" as the first item is a placeholder, not an answer: the question is filled`, { skip, timeout: 90000 }, async () => {
+    const page = await open(sys, { html: legalForm(sys, "sel", { placeholder: ph, placeholderValue: "0" }), pack: legalPack(sys) });
+    await filledMsg(page);
+    assert.equal(await lgHolds(page, "sel"), "No");
+    for (const r of await lgRows(page)) assert.doesNotMatch(r, /You changed this|Already answered/);
+    await page.close();
+  });
+  test(`voluntary ${sys}: the person chose Female before the pack came, the profile says Male: kept (Female is not Male)`, { skip, timeout: 90000 }, async () => {
+    const page = await open(sys, { late: true, html: legalForm(sys, "sel", { opts: ["Male", "Female", "I do not wish to answer"] }), pack: legalPack(sys, "Male", "voluntary") });
+    await lgPick(page, "sel", "Female");
+    await filledMsg(page);
+    assert.equal(await lgHolds(page, "sel"), "Female");
+    const r = await lgRows(page);
+    assert.equal(r.length, 1, `listed once: ${r}`);
+    assert.match(r[0], /You changed this: Female$/);
+    await page.close();
+  });
+  test(`text ${sys}: the person typed Alexander before the pack came, the profile says Alex: kept, listed as theirs`, { skip, timeout: 90000 }, async () => {
+    const page = await open(sys, { late: true, html: legalForm(sys, "sel"), pack: legalPack(sys) });
+    await page.click("#nm"); await page.keyboard.type("Alexander");
+    await filledMsg(page);
+    assert.equal(await page.inputValue("#nm"), "Alexander");
+    const r = (await rows(page)).filter((x) => x.includes("Preferred name"));
+    assert.equal(r.length, 1, `listed once: ${r}`);
+    assert.match(r[0], /You changed this: Alexander$/);
+    await page.close();
+  });
+  for (const mode of ["late", "hold"]) test(`combobox ${sys} / ${mode}: half a word the person typed and did not choose stays in the box and is listed for them to finish; nothing is chosen`, { skip, timeout: 90000 }, async () => {
+    const page = await open(sys, { late: mode === "late", hold: mode === "hold", html: legalForm(sys, "cmb"), pack: legalPack(sys) });
+    await page.click("#lg"); await page.keyboard.type("zz");
+    await filledMsg(page);
+    assert.equal(await page.inputValue("#lg"), "zz", "the half word is still there");
+    assert.equal(await lgHolds(page, "cmb"), "", "nothing was chosen for them");
+    const r = await lgRows(page);
+    assert.equal(r.length, 1, `listed once: ${r}`);
+    assert.doesNotMatch(r[0], /You changed this|Already answered/);
+    assert.equal(await page.evaluate(() => [...[...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.querySelectorAll(".d.r")].length > 0), true, "listed with the ones that are theirs to do (red)");
+    await page.close();
+  });
+}
+
+// ---- the person types, stops for a while and goes on while a search box (a place, a legal question) is waiting for its suggestions --
+// The suggestions of the search box come 3 s late. (1) The person typed during the fill and the cursor is still in their box: the search
+// box that needs the cursor is left to the end, and then waits until they leave the box or have stopped typing for 5 s; their text lands
+// whole in their own box. (2) The person has not typed yet, the cursor is in their box, the search starts, and a real key arrives while the
+// cursor is the extension's: the search stops at once, what the extension typed is cleared, the cursor goes back to their box, the key is
+// put back there, and the search is done later.
+const SLOW = 3000;
+for (const sys of Object.keys(SYSTEMS)) {
+  test(`typing ${sys} / pause: the person stops 1.5 s and goes on while a search box is due: their whole text lands in their box, the search box is filled after`, { skip, timeout: 120000 }, async () => {
+    const page = await open(sys, { html: legalForm(sys, "cmb", { optDelay: SLOW }), pack: legalPack(sys) });
+    await page.click("#f1");
+    await page.keyboard.type("Hello", { delay: 90 });
+    await page.waitForTimeout(1500);
+    await page.keyboard.type(" world and more", { delay: 90 });
+    assert.equal(await page.evaluate(() => document.activeElement.id), "f1", "the cursor never left their box");
+    await filledMsg(page);
+    assert.equal(await page.inputValue("#f1"), "Hello world and more", "their text is whole, in their own box");
+    assert.equal(await page.inputValue("#lg"), "", "no letter of theirs in the search box");
+    assert.equal(await lgHolds(page, "cmb"), "No", "the search box was filled after all");
+    assert.equal(await page.inputValue("#nm"), "Alex", "a box that needs no cursor was filled as usual");
+    await page.close();
+  });
+  test(`typing ${sys} / intrusion: a key that comes while the search box holds the extension's cursor stops the search, is put back in their box, and the search is done later`, { skip, timeout: 120000 }, async () => {
+    const page = await open(sys, { html: legalForm(sys, "cmb", { optDelay: SLOW }), pack: legalPack(sys) });
+    await page.click("#f1");                                         // the cursor is in their box (nothing typed yet)
+    await page.waitForFunction(() => document.activeElement && document.activeElement.id === "lg" && document.getElementById("lg").value === "No", null, { timeout: 15000, polling: 20 });
+    await page.keyboard.type("xyz", { delay: 60 });                  // the extension's cursor is in the search box now: the keys go there
+    await page.waitForTimeout(600);
+    assert.equal(await page.inputValue("#lg"), "", "what the extension typed (and the keys) were taken out of the search box");
+    assert.equal(await page.evaluate(() => document.activeElement.id), "f1", "the cursor is back in their box");
+    assert.equal(await page.inputValue("#f1"), "xyz", "their keys are put back in their box");
+    await filledMsg(page);
+    assert.equal(await page.inputValue("#f1"), "xyz");
+    assert.equal(await lgHolds(page, "cmb"), "No", `the search was done later (rows ${JSON.stringify(await rows(page))}; lg "${await page.inputValue("#lg")}")`);
     await page.close();
   });
 }
