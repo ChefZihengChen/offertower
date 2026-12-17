@@ -55,6 +55,8 @@ description: Open JobHunt 第一次使用：体检、读用户的旧简历建好
 
 运行 `node oj.mjs profile get --json`，看 `missing`。缺的合成一条消息一次问完，答案写成 JSON 交 `node oj.mjs profile set .oj/profile.json --json`。
 
+`profile get` 默认不给你姓名、邮箱、电话、链接、身份和担保的具体值，只告诉你填了没有（`private_filled`）；你不需要它们，缺什么照常问用户。只有用户明确让你读出这些值时才加 `--reveal`。这些信息只用于申请岗位，不要写进搜索词、网页请求或任何发往外面的内容。网页上用户点了「停下所有 AI」后，所有命令返回 `ai_stopped`（退出码 2）：不要重试，告诉用户要继续得在网页上点「恢复 AI」，你没有办法替他恢复。用户让你停时可以运行 `node oj.mjs stop`。
+
 - `needs_sponsor`（现在或将来要不要公司担保 H-1B）、`visa_status`、`target_roles`（从 `allowed.target_roles` 里选）、`target_places`（州的两个字母、`remote` 或 `anywhere`）、`grad_date`（`YYYY-MM`）：**只能用户自己答，不猜。** 同一条消息里顺便问 `seeking`（找实习、全职还是两种都看：`internship`、`full_time`、`both`）；它不在 `missing` 里，用户没答就不填，网页按毕业时间推断。 他问怎么选时讲常见情况，不替他判断：多数 F-1 学生毕业后靠 OPT 工作，这段时间不用担保；OPT 用完想留下来通常要 H-1B，所以"将来要担保"多数人答是。拿不准请他问学校的国际学生办公室（DSO）。
 - `resume_header`：`{ "name": "...", "email": "..." }`，可以加 phone、linkedin、location、website。名字用拉丁字母。可以从旧简历里读，交之前给用户看一眼。
 - `daily_limit`（每天想投几份，1 到 50）：`daily_limit_chosen` 是 false 时，和上面缺的题放在同一条消息里问："每天想投几份？3、5、10 或 20 都行，拿不准就 10。每份定制简历我大约要写两轮，数字越大，用掉的订阅额度越多，一天 20 份可能碰到额度上限。"`daily_limit_chosen` 是 true 就不问，也不交这个字段（用户在网页上选过了，别用默认值盖掉）。

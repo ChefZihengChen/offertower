@@ -1,5 +1,6 @@
 import "server-only";
 import { agentToken, refusedBy } from "./agent-token";
+import { onlyFields, profileForAi, TASK_GET_FIELDS } from "./guard/fields";
 import { agentDrafts, openQuestions } from "@/app/apply/form-pack";
 import { cardView, jobOf } from "./cards";
 import { json, one, q } from "./db";
@@ -41,15 +42,17 @@ const needs = (code: string, body: Record<string, unknown> = {}): Out => ({ stat
 const PROFILE_COLS = ["display_name", "needs_sponsor", "visa_status", "school", "degree", "major", "grad_date", "seeking",
   "target_roles", "target_places", "locale", "timezone", "resume_header", "daily_limit"] as const;
 
-export async function profileGet(userId: string): Promise<Out> {
+/** `reveal`: the name, email, phone, links, status and sponsorship answers as they are (`profile get --reveal`); without it
+ *  only whether each is filled in (lib/guard/fields.ts). */
+export async function profileGet(userId: string, reveal = false): Promise<Out> {
   const p = await getProfile(userId);
   const r = p as unknown as Record<string, unknown>;
   const onb = p?.onboarding ?? {};
   return ok({
-    profile: {
+    profile: profileForAi({
       ...Object.fromEntries(PROFILE_COLS.map((k) => [k, k === "grad_date" && r[k] ? String(r[k]).slice(0, 7) : k === "daily_limit" ? r[k] ?? DAILY_LIMIT : r[k] ?? null])),
       apply_style: onb.apply_style ?? null, email_alerts: onb.email_alerts ?? null, daily_limit_chosen: onb.daily_limit_chosen === true,
-    },
+    }, reveal),
     missing: p ? missingRequired(p).map((m) => ({ key: m.key, zh: m.zh, en: m.en })) : [],
     onboarded: !!p?.onboarded_at,
     allowed: {
@@ -242,7 +245,9 @@ export async function taskGet(userId: string, id: number): Promise<Out> {
     resume_schema: RESUME_SCHEMA,
     submit: `node oj.mjs task submit ${t.id} <file>`,
   };
-  if (t.kind === "base") return ok({ ...common, review_rules: REVIEW_RULES, result: RESULT_BASE });
+  // only the fields on the list go to the AI (lib/guard/fields.ts)
+  const give = (body: Record<string, unknown>): Out => ({ status: 200, body: onlyFields({ ok: true, ...body }, TASK_GET_FIELDS) });
+  if (t.kind === "base") return give({ ...common, review_rules: REVIEW_RULES, result: RESULT_BASE });
   const c = t.card_id ? await cardView(userId, t.card_id) : null;
   if (!c) return needs("no_card", { message: "The job of this task is gone." });
   const j = jobOf(c);
@@ -251,7 +256,7 @@ export async function taskGet(userId: string, id: number): Promise<Out> {
   const pack = await one<{ form: Form | null }>("select form from packs where card_id = $1 and user_id = $2", [t.card_id, userId]);
   const base = await one<{ content: Resume }>("select content from base_resumes where user_id = $1 order by version desc limit 1", [userId]);
   const { asked } = await openQuestions(userId, t.card_id!, pack?.form ?? null);
-  return ok({ ...common, job: { title: j.title, company: j.company, url: j.url ?? null }, posting: jd.slice(0, 16000), posting_note: UNTRUSTED,
+  return give({ ...common, job: { title: j.title, company: j.company, url: j.url ?? null }, posting: jd.slice(0, 16000), posting_note: UNTRUSTED,
     base_resume: base?.content ? { ...base.content, issues: undefined, gaps: undefined } : null, questions: asked, review_rules: REVIEW_RULES, result: RESULT_TAILOR });
 }
 

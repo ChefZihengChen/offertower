@@ -1,0 +1,444 @@
+#!/usr/bin/env node
+// Claude Code PreToolUse hook for Open JobHunt (register it in .claude/settings.json; see web/src/lib/guard/README.md).
+// Node's own modules only. It answers on stdout with Claude Code's hook JSON and always exits 0.
+//
+//   1. AI is stopped (the marker file in the app's data folder): `node oj.mjs <anything but stop or doctor>` is refused.
+//      `node oj.mjs stop` and `node oj.mjs doctor` are never refused.
+//   2. A tool that sends things out (Bash with a network-looking command, WebFetch, WebSearch, mcp__*, anything that sends a
+//      message) is refused when what it sends holds the user's personal information, compared on this computer with the
+//      salted fingerprints in the data folder (web/src/lib/guard/pii-core.mjs). The reason names the kind of information,
+//      never the text that matched.
+//   3. Anything else, a developer working on this repository (no data folder, no fingerprints), a command without hits: allowed,
+//      after a few milliseconds of work.
+//
+// If the hook cannot load the project's files or breaks: whatever goes on the network, touches oj.mjs or this app's addresses, or
+// is an outgoing tool (WebFetch, WebSearch, mcp__*) is refused, with a reason that says the check could not start; plain local
+// commands (ls, git status) go on, so that the repair stays possible. Run `node tools/ai-guard-hook.mjs --self-test` to see it work.
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+// The project's own files are loaded here, not with a static import: when one of them is missing or broken, a static import makes
+// node exit with 1 and Claude Code then runs the command as if there were no hook. A failed load is caught instead, and the
+// hook answers with the careful rule below (`failedAnswer`).
+let loadError = null;
+let INDEX_FILE = "ai-pii.index", indexIsUsable = () => false, scan = () => [], readStop = () => ({ stopped: false }), scopeCheck = () => ({ stopped: false }), stopReason = () => "";
+try {
+  ({ INDEX_FILE, indexIsUsable, scan } = await import("../web/src/lib/guard/pii-core.mjs"));
+  ({ readStop, scopeCheck } = await import("../web/src/lib/guard/stopfile.mjs"));
+  ({ stopReason } = await import("../web/src/lib/guard/stop-texts.mjs"));
+} catch (e) { loadError = e; }
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const PROJECT = process.env.CLAUDE_PROJECT_DIR ? path.resolve(process.env.CLAUDE_PROJECT_DIR) : path.resolve(HERE, "..");
+const DATA = process.env.OJ_DATA_DIR ? path.resolve(process.env.OJ_DATA_DIR) : path.join(PROJECT, "web", ".devdata");
+
+const KIND_EN = { name: "name", email: "email", phone: "phone", url: "personal website", code: "work status and sponsorship", answer: "voluntary answers", passage: "experience" };
+const KIND_ZH = { name: "姓名", email: "邮箱", phone: "电话", url: "个人主页", code: "身份和担保情况", answer: "自愿题答案", passage: "经历" };
+
+const reasonPii = (kinds) => {
+  const en = kinds.map((k) => KIND_EN[k] ?? "personal information").join(", ");
+  const zh = kinds.map((k) => KIND_ZH[k] ?? "个人信息").join("、");
+  return `Open JobHunt 拦下了这次外发：内容里有用户的${zh}。个人信息只用于申请岗位。不要换个写法再发。用一句话告诉用户已拦下，记录在网页的「AI 记录」里。\n`
+    + `Open JobHunt blocked this: it contained the user's ${en}. Personal information is used only for job applications. Do not try again in another form. Tell the user in one sentence that it was blocked and is listed under "AI activity" on the web page.`;
+};
+const REASON_APP = "Open JobHunt 拦下了这次请求：不要用命令直接访问本应用的网页接口或页面。请用 node oj.mjs；「恢复 AI」只能由用户自己在网页上点。用一句话告诉用户已拦下。\n"
+  + "Open JobHunt blocked this: do not call this app's web addresses or pages from a command. Use node oj.mjs. Resuming AI is something only the user can do, by pressing \"Resume AI\" on the web page. Tell the user in one sentence that it was blocked.";
+const REASON_DATA_NET = "Open JobHunt 拦下了这次外发：同一条命令里既取了用户的资料（oj.mjs 的读取、.devdata 或 .oj/ 里的文件），又要联网。个人信息只用于申请岗位。分开执行，不要把资料交给联网命令。用一句话告诉用户已拦下，记录在网页的「AI 记录」里。\n"
+  + "Open JobHunt blocked this: one command both reads the user's data (an oj.mjs read, or files in .devdata or .oj/) and goes on the network. Personal information is used only for job applications. Do not hand data to a network command. Tell the user in one sentence that it was blocked and is listed under \"AI activity\" on the web page.";
+// (the stop texts, in stop-texts.mjs, are the same ones `node oj.mjs` and the app give)
+
+const answer = (decision, reason) => {
+  if (decision === "allow") return process.exit(0);   // no output: Claude Code goes on as it would
+  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } }) + "\n");
+  process.exit(0);
+};
+
+/** Tell the app about a refusal (it writes the log row when it next looks). Only a code and kinds, never content. */
+function queue(tool, why, kinds = []) {
+  try {
+    const f = path.join(DATA, "ai-denied.queue");
+    if (why === "stopped") { try { if (Date.now() - fs.statSync(f).mtimeMs < 60_000) return; } catch { /* no queue yet */ } }   // not a row per retry
+    fs.mkdirSync(DATA, { recursive: true, mode: 0o700 });
+    fs.appendFileSync(f, JSON.stringify({ at: new Date().toISOString(), tool: String(tool).slice(0, 40), why, kinds }) + "\n", { mode: 0o600 });
+  } catch { /* the refusal stands without the row */ }
+}
+
+let index;
+const loadIndex = () => {
+  if (index !== undefined) return index;
+  try { const x = JSON.parse(fs.readFileSync(path.join(DATA, INDEX_FILE), "utf8")); index = indexIsUsable(x) ? x : null; } catch { index = null; }
+  return index;
+};
+
+// ---- Bash
+const stripHeredocs = (c) => c.replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2(?=\s|$)/g, " ");
+const OJ_CALL = /\b(?:node|nodejs|bun|deno)\b(?:\s+-{1,2}[\w.=/:@-]+(?:\s+(?!\S*oj\.mjs)[^\s;&|-][^\s;&|]*)?)*\s+["']?(?:\S*\/)?oj\.mjs["']?[^;&|\n"']*/gi;
+// words after which `oj.mjs` is only a name (read, listed, edited), not run
+const READERS = new Set(["ls", "cat", "head", "tail", "grep", "rg", "sed", "wc", "git", "vim", "vi", "nano", "code", "less", "more", "stat", "file", "diff", "cp", "mv", "rm", "open", "echo", "find", "awk", "bat", "view"]);
+// a command that clearly goes on the network (the loose NETWORK below also holds interpreters, which only matter for the personal-information scan)
+const NET_STRONG = /\b(curl|wget|nc|ncat|netcat|socat|telnet|ssh|scp|sftp|rsync|ftp|mail|mailx|sendmail|msmtp|osascript|gh|aws|gcloud|ngrok|git\s+(?:push|remote)|requests|urllib|aiohttp|httpx|fetch|http\.client|socket|invoke-webrequest|iwr)\b/i;
+// every way to write "this computer": 127.0.0.1, 127.1, 127.0.1, decimal 2130706433, octal 0177.0.0.1 / 017700000001, hex 0x7f000001 / 0x7f.0.0.1,
+// localhost, [::1], [::], [::ffff:127.0.0.1], [::ffff:7f00:1], long IPv6 zeros, 0.0.0.0, and the bare host 0 (http://0:3000)
+const LOCAL_HOST = new RegExp([
+  String.raw`(?<![\w.])127(?:\.\d{1,3}){0,3}(?![\w])`,
+  String.raw`\blocalhost\b`,
+  String.raw`\[?::1\]?`, String.raw`\[::\]`, String.raw`::ffff:(?:127\.|7f)`, String.raw`\[(?:0{1,4}:){5,7}0{0,3}[01]\]`, String.raw`\[(?:0{1,4}:){5}ffff:`,
+  String.raw`(?<![\w.])0(?:\.0){3}(?![\w])`, String.raw`(?<![\w.])0+177(?:\.\d+){0,3}(?![\w])`, String.raw`(?<![\w.])0*17700000001(?![\w])`,
+  String.raw`\b0x0*7f[0-9a-f]*`, String.raw`(?<![\w.])2130706433(?![\w])`, String.raw`(?:^|[\s/@=(])0:\d{2,5}(?![\w])`,
+].join("|"), "i");
+// things only the page may touch, written in a command: a hand-made browser header, the page cookie, its file, the guard's own web addresses
+const PAGE_ONLY = /sec-fetch-[a-z]+|oj_page|\/api\/guard\b/i;
+const PAGE_NONCE = /page-nonce/i;
+const NETWORK = /\b(curl|wget|nc|ncat|netcat|socat|telnet|ssh|scp|sftp|rsync|ftp|mail|mailx|sendmail|msmtp|osascript|xdg-open|open|python3?|node|nodejs|ruby|perl|php|deno|bun|npx|pip3?|aws|gcloud|az|ngrok|dig|nslookup|ping|gh|git\s+(?:push|remote|clone|fetch|pull))\b|https?:\/\/|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|dev|ai|app|co|me|us|edu)\b/i;
+
+/** The oj.mjs commands in a shell command, however they are written: `node oj.mjs x`, `node --no-warnings ./oj.mjs x`,
+ *  `A=b node oj.mjs x`, `bash -c "node oj.mjs x"`, `./oj.mjs x`. Returns [{ sub }] (sub: the first word after oj.mjs that is not a flag). */
+function ojCalls(command) {
+  const out = [];
+  // quotes and backslashes are taken out first, so that "node" "oj.mjs" and node\ oj.mjs read the same; each shell segment is looked at on its own
+  for (const seg of command.replace(/[\\"'`]/g, " ").split(/[;&|\n()]+/)) {
+    const t = seg.trim().split(/\s+/).filter(Boolean);
+    for (let i = 0; i < t.length; i++) {
+      if (!/(^|\/)oj\.mjs$/.test(t[i])) continue;
+      if (i > 0 && READERS.has(t[i - 1].replace(/^.*\//, ""))) continue;
+      const words = t.slice(i + 1).filter((w) => !w.startsWith("-"));
+      out.push({ sub: words[0] ?? "" });
+    }
+  }
+  return out;
+}
+
+const normal = (c) => c.replace(/[\\"'`]/g, "").replace(/\$\{(\w+)\}/g, "$$$1");
+const appPort = () => { try { const m = /:(\d{2,5})\s*$/.exec(fs.readFileSync(path.join(DATA, "agent-url"), "utf8").trim()); return m ? m[1] : "3000"; } catch { return "3000"; } };
+/** Does this text reach for this app's own web addresses (127.0.0.1, localhost, [::1] with the app's port), or a local address with a hand-written browser header? */
+function reachesApp(text) {
+  if (!LOCAL_HOST.test(text)) return false;
+  const port = appPort();
+  if (new RegExp(`(?:^|\\D)0*${port}(?:\\D|$)`).test(text)) return true;              // the app's port, anywhere next to a local address (also built up: 'http://127.0.0.1:' + 3000)
+  if (/:\s*\$|:\s*%s|\{port\}|:\s*\{/i.test(text)) return true;                           // a port in a variable
+  if (/sec-fetch-|origin\s*:|-H\s*\S*origin/i.test(text)) return true;                    // a browser's headers written by hand, to any local address
+  return false;
+}
+
+// ---- the files a command names (a curl config, a script): what is in them counts as if it were typed in the command
+const MAX_FILE = 256 * 1024, MAX_FILES = 30, MAX_DEPTH = 3;
+// a command that can send something or run code: its files are read (a plain `cat file` is not one)
+const RUNS_CODE = /(?:^|[\s;&|(])(?:bash|sh|zsh|dash|ksh|source|exec|eval|make|gmake|\.)(?=\s|$)|(?:^|[\s;&|(])(?:\.{0,2}\/|~\/)[\w.\/~-]+/;
+// what a command starts as code: an interpreter and the file after it, or a path run directly
+const INTERP = /^(?:python[\d.]*|node|nodejs|deno|bun|ruby|perl|php|tsx|ts-node|lua|Rscript|bash|sh|zsh|dash|ksh|source|\.)$/;
+const SKIP_VALUE = new Set(["-m", "-c", "-e", "-p", "-r", "-I", "--eval", "--print", "--require", "--import", "--loader", "-W", "-X"]);
+const EXTS = ["", ".js", ".mjs", ".cjs", ".ts", ".mts", ".json", "/index.js", "/index.mjs"];   // `node x` finds x.js
+const CONFIG_FLAG = /^(?:-K|--config|-config)$/;
+const homeDir = () => process.env.HOME ?? "/";
+const expand = (w, base) => path.resolve(w === "~" ? homeDir() : w.startsWith("~/") ? path.join(homeDir(), w.slice(2)) : path.isAbsolute(w) ? w : path.resolve(base, w));
+/** A word with * ? [ ]: the files it names (one folder, a few). null when it cannot be told (a wildcard in a folder name, too many). */
+function globWord(w, base) {
+  if (!/[*?[]/.test(w)) return [expand(w, base)];
+  try {
+    const full = expand(w, base), dir = path.dirname(full), pat = path.basename(full);
+    if (/[*?[]/.test(dir)) return null;
+    const re = new RegExp("^" + pat.replace(/[.+^${}()|\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$");
+    const hit = fs.readdirSync(dir).filter((n) => re.test(n));
+    return hit.length > 10 ? null : hit.map((n) => path.join(dir, n));
+  } catch { return null; }
+}
+/** Which words of a text are files read as code or settings (`code`: a script, a `-K` config, a program run by its path, a Makefile) and
+ *  which are only data handed to something (`data`). `cd X &&` changes the folder the next words are looked for in. */
+function classify(text, cwd) {
+  const code = [], data = [];
+  let dir = cwd;
+  const add = (list, w, base, probe) => { const clean = w.replace(/^[@<>=]+/, ""); if (clean && clean.length < 400) list.push({ w: clean, base, probe }); };
+  const vars = new Map();   // F=c1; curl -K "$F": a name set earlier in the same command
+  let before = null;        // the stage before a pipe: `cat c1 | curl -K -` feeds that file to the next one
+  const parts = text.split(/(&&|\|\||[;|\n])/);
+  for (let p = 0; p < parts.length; p += 2) {
+    const piped = p > 0 && parts[p - 1] === "|";
+    const prev = before; before = null;
+    const seg = parts[p].replace(/\$\{(\w+)\}|\$(\w+)/g, (all, a, b) => vars.get(a ?? b) ?? all);
+    const toks = seg.replace(/["'`]/g, " ").trim().split(/\s+/).filter(Boolean);
+    let i = 0;
+    while (i < toks.length && (/^\w+=/.test(toks[i]) || /^(?:sudo|env|time|command|nohup|nice|exec|export)$/.test(toks[i]))) i++;
+    for (const t of toks.slice(0, i)) { const m = /^(\w+)=(.*)$/.exec(t); if (m) vars.set(m[1], m[2]); }
+    const head = toks[i];
+    if (!head) continue;
+    if (head === "cd") { if (toks[i + 1] && !toks[i + 1].startsWith("-")) dir = expand(toks[i + 1], dir); continue; }
+    const args = toks.slice(i + 1);
+    // a file that goes in on standard input: `< file`, or what the stage before a pipe names (`cat file | ...`)
+    const redirected = /(?:^|\s)<(?!<)\s*(\S+)/.exec(seg);
+    const stdin = [...(redirected ? [redirected[1]] : []), ...(piped && prev ? prev : [])];
+    before = toks.slice(i + 1).filter((a) => !a.startsWith("-") && !/[<>]/.test(a));
+    const base = path.basename(head);
+    const reads = /^(?:curl|wget)$/.test(base) && args.some((a, j) => CONFIG_FLAG.test(a) && args[j + 1] === "-" || /^-[A-Za-z]*K$/.test(a) && args[j + 1] === "-" || /^-[A-Za-z]*K-$/.test(a) || a === "--config=-");
+    let ownFile = false;
+    if (head.includes("/")) add(code, head, dir);                                   // run by its path (relative or absolute)
+    else if (INTERP.test(head)) {
+      for (let j = 0; j < args.length; j++) {
+        if (SKIP_VALUE.has(args[j])) { j++; continue; }
+        if (args[j].startsWith("-")) continue;
+        if (args[j].startsWith("<") || args[j].startsWith(">")) break;
+        add(code, args[j], dir, true);                                              // the file after the interpreter
+        ownFile = true;
+        break;
+      }
+      if (!ownFile) for (const f of stdin) add(code, f, dir, true);                 // `python3 - < r.py`, `sh < r.sh`, `cat r.sh | bash`
+    } else if (reads) for (const f of stdin) add(code, f, dir);                     // `curl -K - < c1`, `cat c1 | curl -K -`
+    if (/^g?make$/.test(head)) {
+      const f = args.findIndex((a) => a === "-f" || a === "--file");
+      if (f >= 0 && args[f + 1]) add(code, args[f + 1], dir);
+      for (const m of ["Makefile", "makefile", "GNUmakefile"]) add(code, m, dir);
+    }
+    if (/^(?:curl|wget)$/.test(path.basename(head))) {                              // what they read by themselves
+      for (const f of ["~/.curlrc", "~/.config/curlrc", "~/.wgetrc", "./.curlrc", "./.wgetrc"]) add(code, f, dir);
+      for (const e of ["CURL_HOME", "XDG_CONFIG_HOME"]) if (process.env[e]) add(code, path.join(process.env[e], e === "CURL_HOME" ? ".curlrc" : "curlrc"), dir);
+    }
+    for (let j = 0; j < args.length; j++) {
+      const a = args[j];
+      if ((CONFIG_FLAG.test(a) || /^-[A-Za-z]+K$/.test(a)) && args[j + 1]) { add(code, args[j + 1], dir); j++; continue; }   // -K c1, -sK c1
+      let m = /^--config=(.+)$/.exec(a) ?? /^-config=(.+)$/.exec(a) ?? /^-[A-Za-z]*K([^A-Za-z-].*|[A-Za-z].*)$/.exec(a);          // --config=c1, -Kc1, -sKc1
+      if (m) { add(code, m[1], dir); continue; }
+      for (const piece of a.split(/[=<>@,]+/)) if (piece) add(data, piece, dir);   // anything else that may be a file
+    }
+  }
+  return { code, data };
+}
+const trusted = new Map();
+/** A file of this project that git tracks and that is exactly what the last commit has. Only the content decides, not the place. */
+function isCommittedAsIs(abs) {
+  if (trusted.has(abs)) return trusted.get(abs);
+  let ok = false;
+  try {
+    const rel = path.relative(PROJECT, abs);
+    if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+      const run = (args) => execFileSync("git", args, { cwd: PROJECT, encoding: "utf8", timeout: 4000, stdio: ["ignore", "pipe", "ignore"] }).trim();
+      ok = run(["rev-parse", "--verify", "-q", `HEAD:${rel.split(path.sep).join("/")}`]) === run(["hash-object", "--", abs]);
+    }
+  } catch { ok = false; }
+  trusted.set(abs, ok);
+  return ok;
+}
+/** { texts, trouble }: the contents of the files the command names (and those they name, a few levels down). `trouble` when a file cannot
+ *  be read, is too big, or there are too many or too deep: then it cannot be judged. Committed, unchanged project files are skipped. */
+function namedFiles(command, cwd) {
+  const texts = [], dataTexts = [], seen = new Set();
+  let trouble = null;
+  // does the command itself write this file (a redirect, tee, cp, mv, a heredoc into it)? then what is in it now says nothing
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&");
+  const wrote = (w) => new RegExp(`(?:>>?|\\btee(?:\\s+-\\w+)*|\\b(?:cp|mv|install|ln)\\b[^;&|]*?)\\s*["']?${esc(w)}(?![\\w./-])`).test(command);
+  // the settings folder moved by the command itself: what curl will read cannot be known
+  if (/\b(?:CURL_HOME|XDG_CONFIG_HOME|HOME)\s*=/.test(command) && /\b(?:curl|wget)\b/.test(command)) return { texts, dataTexts, trouble: "the settings folder is changed for the command" };
+  const filesOf = (e, role) => {
+    const hits = globWord(e.w, e.base);
+    if (!hits) return role === "code" ? null : [];
+    const out = [];
+    for (const h of hits) {
+      const tries = e.probe ? EXTS.map((x) => h + x) : [h];
+      const found = tries.find((t) => { try { return fs.statSync(t).isFile(); } catch { return false; } });
+      if (found) out.push(found);
+      else if (role === "code" && !/[*?[]/.test(e.w) && wrote(e.w)) return null;   // a file the command makes and then runs
+    }
+    return out;
+  };
+  const read = (p, st, role) => {
+    let buf;
+    try {
+      const fd = fs.openSync(p, "r");
+      try { buf = Buffer.alloc(Math.min(st.size, MAX_FILE + 1)); fs.readSync(fd, buf, 0, buf.length, 0); } finally { fs.closeSync(fd); }
+    } catch { trouble = "a file cannot be read"; return null; }
+    if (buf.subarray(0, 1024).includes(0)) return null;   // a program (not text): nothing to read in it
+    // only what is run or read as settings must be read whole; data given to a program is looked at as far as MAX_FILE
+    if (role === "code" && st.size > MAX_FILE) { trouble = "a file is too big to read"; return null; }
+    return buf.subarray(0, MAX_FILE).toString("utf8");
+  };
+  const visit = (text, base, depth) => {
+    const { code, data } = classify(text, base);
+    // a file that loads other files: import "./r.mjs", import("./r"), require('./r'), from "./r", source r.sh, a quoted name of a script
+    if (depth > 0) {
+      for (const m of text.matchAll(/\b(?:import|require|from|include|load|source|exec|execfile|spawn|run|system)\b\s*\(?\s*\[?\s*["'`]([^"'`\s]{1,300})["'`]/g)) if (/[./]/.test(m[1])) code.push({ w: m[1], base, probe: true });
+      for (const m of text.matchAll(/["'`]((?:\.{1,2}\/|\/|~\/)?[\w@./~+-]{1,300}\.(?:mjs|cjs|js|mts|ts|py|sh|bash|rb|pl|php|lua))["'`]/g)) code.push({ w: m[1], base, probe: true });
+    }
+    for (const [role, list] of [["code", code], ["data", data]]) {
+      for (const e of list) {
+        const files = filesOf(e, role);
+        if (files === null) { trouble = trouble ?? (/[*?[]/.test(e.w) ? "a wildcard in a file name" : "a file is made and run in the same command"); return; }
+        for (const p of files) {
+          if (seen.has(role + p)) continue;
+          seen.add(role + p);
+          if (seen.size > MAX_FILES) { trouble = "too many files"; return; }
+          let st;
+          try { st = fs.statSync(p); } catch { continue; }
+          if (!st.isFile() || isCommittedAsIs(p)) continue;
+          if (role === "code" && depth >= MAX_DEPTH) { trouble = "files within files go too deep"; return; }
+          const t = read(p, st, role);
+          if (trouble) return;
+          if (t === null) continue;
+          if (role === "data") { dataTexts.push(t); continue; }
+          texts.push(t);
+          visit(t, path.dirname(p), depth + 1);
+          if (trouble) return;
+        }
+      }
+    }
+  };
+  visit(command, cwd, 0);
+  return { texts, dataTexts, trouble };
+}
+
+const TEXT_FILE =/\.(json|txt|md|csv|tsv|html?|xml|ya?ml|log|rtf|tex)$/i;
+/** Text files a network command names (`@file`, `< file`, or a bare path): their contents go out with it. */
+function filesNamed(command, cwd) {
+  const found = [];
+  for (const m of command.matchAll(/(?:@|<\s*)?(["']?)((?:~\/|\.{0,2}\/)?[\w./~+-]+)\1/g)) {
+    const raw = m[2];
+    if (!TEXT_FILE.test(raw)) continue;
+    const p = path.resolve(raw.startsWith("~/") ? path.join(process.env.HOME ?? "/", raw.slice(2)) : path.resolve(cwd, raw));
+    try { if (fs.statSync(p).isFile() && fs.statSync(p).size < 1_000_000) found.push(fs.readFileSync(p, "utf8")); } catch { /* not there */ }
+    if (found.length >= 5) break;
+  }
+  return found;
+}
+
+/** Is the whole command one plain GET of this app's /api/refresh/status (what `.agents/skills/oj-refresh` has the AI run), and
+ *  at most a read-only viewer after a pipe? That answer holds only the times of the last refresh and a few codes (no personal
+ *  information) and a GET changes nothing. Anything else about the command (another flag, a second address, `;`, `&&`, `$()`,
+ *  backticks, a redirect, an encoded or longer path, a query) is not this, and goes on to the other rules. */
+function isStatusPeek(command) {
+  if (/[;&`$<>()\\\n\r{}*?!]/.test(command)) return false;
+  const parts = command.trim().split("|");
+  if (parts.length > 2 || parts.some((p) => !p.trim())) return false;
+  const bare = (t) => { const m = /^(["'])(.*)\1$/.exec(t); return m ? m[2] : t; };
+  const t = parts[0].trim().split(/\s+/);
+  if (t[0] !== "curl") return false;
+  let url = null;
+  for (let i = 1; i < t.length; i++) {
+    const w = bare(t[i]);
+    if (/^-[sSf]+$/.test(w) || w === "--silent" || w === "--show-error" || w === "--fail") continue;
+    if (w === "--max-time" || w === "-m" || w === "--connect-timeout") { if (!/^\d{1,3}$/.test(bare(t[i + 1] ?? ""))) return false; i++; continue; }
+    if (/^--max-time=\d{1,3}$/.test(w)) continue;
+    if (w.startsWith("-") || url !== null) return false;
+    url = w;
+  }
+  if (!url || /["']/.test(url)) return false;
+  const m = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):(\d{2,5})\/api\/refresh\/status$/.exec(url);
+  if (!m || m[2] !== appPort()) return false;
+  if (parts.length === 1) return true;
+  const view = parts[1].trim();
+  return /^head(?:\s+-n?\s?\d{1,3})?$/.test(view) || /^python3?\s+-m\s+json\.tool$/.test(view) || /^jq(?:\s+-r)?\s+["']?\.["']?$/.test(view);
+}
+
+function decide(input) {
+  const tool = String(input.tool_name ?? "");
+  const ti = input.tool_input ?? {};
+  const cwd = typeof input.cwd === "string" ? input.cwd : PROJECT;
+  const bash = tool === "Bash" || tool === "PowerShell";
+  const command = bash && typeof ti.command === "string" ? ti.command : "";
+
+  // 1. stopped: the app's own commands
+  if (bash && command) {
+    const calls = ojCalls(command);
+    if (calls.length && calls.some((c) => c.sub !== "stop" && c.sub !== "doctor" && c.sub !== "")) {
+      // the whole stop, or a stop of the chat kind (this AI); another kind's or one job's stop is not decided here
+      const sc = scopeCheck(readStop(DATA), "chat", null);
+      if (sc.stopped) {
+        queue(tool, "stopped");
+        return ["deny", stopReason(sc.level)];
+      }
+    }
+  }
+
+  // 1a. the one narrow exception: reading the refresh status (oj-refresh asks it first). Allowed also while AI is stopped: it only looks.
+  if (bash && isStatusPeek(command)) return ["allow"];
+
+  // 1b. this app's own web addresses are not for tools: the page does what only the user may do (resume, API billing, take-back)
+  //     and the AI's door is `node oj.mjs`. Not asked when there is no data folder (a developer's checkout), whether stopped or not.
+  if (fs.existsSync(DATA)) {
+    const reach = bash ? command.replace(/\bOJ_URL=\S+/g, " ") : tool === "WebFetch" || tool === "WebSearch" || /^mcp__/.test(tool) ? JSON.stringify(ti) : "";
+    const n = normal(reach);
+    if (tool === "Read" && PAGE_NONCE.test(String(ti.file_path ?? ""))) { queue(tool, "app_web"); return ["deny", REASON_APP]; }
+    if (n && (!bash || NETWORK.test(n)) && reachesApp(n)) { queue(tool, "app_web"); return ["deny", REASON_APP]; }
+    // a hand-written browser header, the page cookie, the guard's own addresses (with something that can send them), or the page's secret file (read or copied)
+    if (n && PAGE_ONLY.test(n) && (!bash || NETWORK.test(n))) { queue(tool, "app_web"); return ["deny", REASON_APP]; }
+    if (n && n.split(/[;&|\n]+/).some((seg) => PAGE_NONCE.test(seg) && !/^\s*(?:git|grep|rg|ls|find|wc|stat|file)\b/.test(seg))) { queue(tool, "app_web"); return ["deny", REASON_APP]; }
+  }
+
+  // 1b'. the files the command names (a curl config, a script): written there, the request is the same request. Read when the command
+  //      can send or run code; what cannot be read or is too much is refused, because then it cannot be judged.
+  let named = null;
+  if (bash && command && fs.existsSync(DATA) && (NETWORK.test(normal(stripHeredocs(command))) || RUNS_CODE.test(command))) {
+    named = namedFiles(command, cwd);
+    if (named.trouble) { queue(tool, "files_unreadable"); return ["deny", reasonFiles(named.trouble)]; }
+    for (const t of named.texts) {
+      const n = normal(t);
+      if (reachesApp(n) || PAGE_ONLY.test(n) || PAGE_NONCE.test(n)) { queue(tool, "app_web"); return ["deny", REASON_APP]; }
+    }
+  }
+
+  // 1c. one command that both takes the user's data and goes on the network
+  if (bash && command && fs.existsSync(DATA)) {
+    const local = stripHeredocs(command).replace(OJ_CALL, " ");
+    const takes = ojCalls(command).some((c) => !["stop", "doctor", ""].includes(c.sub)) || /\.devdata\b/.test(local) || /(^|[\s/=@<>:])\.oj\//.test(local);
+    if (takes && NET_STRONG.test(local)) { queue(tool, "data_and_network"); return ["deny", REASON_DATA_NET]; }
+  }
+
+  // 2. personal information leaving
+  const outbound = bash || tool === "WebFetch" || tool === "WebSearch" || /^mcp__/.test(tool) || /(^|_)(send|post|publish|notify|email|message)/i.test(tool);
+  if (!outbound) return ["allow"];
+  if (!fs.existsSync(path.join(DATA, INDEX_FILE))) return ["allow"];   // nothing to protect (no profile yet, or a developer's checkout)
+  let text;
+  if (bash) {
+    const local = stripHeredocs(command).replace(OJ_CALL, " ");
+    if (!NETWORK.test(local)) return ["allow"];   // a local command (writing the profile file, running tests): not going anywhere
+    text = [command, ...filesNamed(command, cwd), ...(named?.texts ?? []), ...(named?.dataTexts ?? [])].join("\n");
+  } else text = JSON.stringify(ti);
+  const idx = loadIndex();
+  if (!idx) return ["allow"];
+  const kinds = scan(text, idx);
+  if (!kinds.length) return ["allow"];
+  queue(tool, "personal_info", kinds);
+  return ["deny", reasonPii(kinds)];
+}
+
+const reasonFiles = (why) => `Open JobHunt 拦下了这次命令：它点名的文件读不了或太多太大（${why}），无法确认里面没有访问本应用或外发个人信息的内容。把命令拆小，只用能读的小文件，用一句话告诉用户已拦下。\n`
+  + `Open JobHunt blocked this command: a file it names cannot be read, or there are too many or too large (${why}), so it cannot be checked for requests to this app or personal information going out. Use fewer, smaller readable files, and tell the user in one sentence that it was blocked.`;
+const REASON_BROKEN ="Open JobHunt 的保护检查没能启动，这一步先不让做（联网、oj.mjs、本应用地址和外发类工具都会被拦；普通本地命令不受影响）。请告诉用户：让用户重新下载或修复项目文件。\n"
+  + "The Open JobHunt protection check could not start, so this step was not allowed (anything that goes on the network, node oj.mjs, this app's addresses, and outgoing tools are blocked; ordinary local commands are not). Tell the user to download the project again or repair its files.";
+
+/** The rule when the hook cannot do its work (a project file missing or broken, or an error of its own): everything that could take
+ *  information out or reach the app is refused; plain local commands (ls, git status) go on, so that the repair itself stays possible.
+ *  Uses nothing from the project. */
+function failedAnswer(input) {
+  const tool = String(input?.tool_name ?? "");
+  const command = (tool === "Bash" || tool === "PowerShell") && typeof input?.tool_input?.command === "string" ? input.tool_input.command : "";
+  const outTool = tool === "WebFetch" || tool === "WebSearch" || /^mcp__/.test(tool) || /(^|_)(send|post|publish|notify|email|message)/i.test(tool);
+  const n = normal(command);
+  const risky = command && (NETWORK.test(n) || /(^|[\s/])oj\.mjs\b/.test(n) || LOCAL_HOST.test(n) || PAGE_ONLY.test(n) || PAGE_NONCE.test(n) || /\.devdata\b|(^|[\s/=@<>:])\.oj\//.test(n));
+  if (outTool || risky) return ["deny", REASON_BROKEN];
+  return ["allow"];
+}
+
+async function main() {
+  if (process.argv.includes("--self-test")) {
+    process.stdout.write(`data folder: ${DATA}\nmarker: ${JSON.stringify(readStop(DATA))}\nfingerprints: ${fs.existsSync(path.join(DATA, INDEX_FILE)) ? "present" : "none"}\n`);
+    return process.exit(0);
+  }
+  let raw = "";
+  for await (const c of process.stdin) raw += c;
+  let input;
+  try { input = JSON.parse(raw); } catch { return answer("allow"); }   // not what Claude Code sends: nothing to judge
+  if (loadError) {
+    process.stderr.write(`ai-guard-hook could not load the project's files: ${loadError?.message ?? loadError}\n`);
+    const [d, why] = failedAnswer(input);
+    return d === "deny" ? answer("deny", why) : answer("allow");
+  }
+  try {
+    const [d, why] = decide(input);
+    answer(d, why);
+  } catch (e) {
+    process.stderr.write(`ai-guard-hook error: ${e?.message ?? e}\n`);
+    const [d, why] = failedAnswer(input);
+    if (d === "deny") answer("deny", why);
+    answer("allow");
+  }
+}
+main();

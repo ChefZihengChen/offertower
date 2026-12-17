@@ -1,13 +1,16 @@
 import { NextResponse } from "next/server";
 import { agentToken, appliedList, doctor, factsAdd, factsGet, interviewNext, profileGet, refused, taskGet, taskIdForCard, tasksList, taskSubmit, trackSubmit, type Out } from "@/lib/agent";
 import { getUser } from "@/lib/auth";
+import { actionOf, bodyForLevel, cardOfSubject, cardStoppedBody, COMMANDS, runCommand, subjectOf } from "@/lib/guard/agent-commands";
+import { guard, parseScope, refuseKeys } from "@/lib/guard";
 import { jobsAdd } from "@/lib/jobs-add";
 import { jobsImport } from "@/lib/jobs-import";
 import { saveProfile } from "@/lib/profile-save";
 
-// The commands of `node oj.mjs` (lib/agent.ts says who may call and how results are checked).
-//   GET  doctor | profile | facts | interview | tasks | task/<id> | task/card/<job number> | applied/list
-//   POST profile | facts | task/<id> | task/card/<job number> | jobs/import | jobs/add | track/submit (a JSON list, or { items })
+// The commands of `node oj.mjs` (lib/agent.ts says who may call and how results are checked; lib/guard/agent-commands.ts
+// lists every command and runs it through the guard: stopped means refused, every command is logged, every write can be taken back).
+//   GET  doctor | profile (?reveal=1) | facts | interview | tasks | task/<id> | task/card/<job number> | applied/list
+//   POST profile | facts | task/<id> | task/card/<job number> | jobs/import | jobs/add | track/submit (a JSON list, or { items }) | stop
 export const maxDuration = 600;
 
 const noTask = (card: number | null): Out => ({ status: 404, body: { ok: false, code: "no_task", message: `Job ${card} has no open task: it is not in the user's to-apply list, or its resume is already done (the user presses Regenerate on the page to ask again). Run \`node oj.mjs tasks\`.` } });
@@ -22,36 +25,89 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
   // `track submit` takes a JSON list of suggestions
   if (post && cmd[0] === "track" && Array.isArray(body)) body = { items: body };
   if (post && (!body || typeof body !== "object" || Array.isArray(body))) return NextResponse.json({ ok: false, code: "bad_json", message: "The file must hold one JSON object." }, { status: 422 });
+  const keyBody = refuseKeys(body);
   const id = cmd[0] === "task" && /^\d{1,12}$/.test(cmd[1] ?? "") ? Number(cmd[1]) : null;
   // the number the web page shows for a job is its card number: task/card/<n> finds that job's open task
   const cardNo = cmd[0] === "task" && cmd[1] === "card" && /^\d{1,12}$/.test(cmd[2] ?? "") ? Number(cmd[2]) : null;
   const arity = id ? 2 : cardNo ? 3 : 1;
-  const taskNo = id ?? (cardNo ? await taskIdForCard(u.id, cardNo) : null);
+  const key = `${post ? "POST" : "GET"} ${cmd[0]}${cmd.length > arity ? " +" : ""}`;
+  const spec = COMMANDS[key];
+  // a command the guard does not list does not run
+  if (!spec) return NextResponse.json({ ok: false, code: "unknown_command" }, { status: 404 });
+  // text shaped like a credential is turned away before anything runs; the log row says which command and why (key_shaped), never what the text was
+  if (keyBody) {
+    void guard.refusedCall({ actor: "chat_ai", action: actionOf(spec, key, cmd, false), subject: cardNo ? `card:${cardNo}` : null, why: "key_shaped" });
+    return keyBody;
+  }
+  // stopped: nothing is read or written, not even the task a lookup by job number would make (doctor and stop still answer)
+  if (spec.kind !== "meta") {
+    const c0 = guard.check("chat", cardNo);
+    if (c0.stopped) {
+      // turned away before any run: still one log row (a kind of call once a minute)
+      void guard.refusedCall({ actor: "chat_ai", action: actionOf(spec, key, cmd, new URL(req.url).searchParams.get("reveal") === "1"), subject: cardNo ? `card:${cardNo}` : (await subjectOf(cmd, u.id, null, null, body)), why: c0.code === "card_stopped" ? "card_stopped" : "stopped" });
+      return NextResponse.json(bodyForLevel(c0.level), { status: 422 });
+    }
+  }
+  // the task of a job number is looked up (and made, when there is none) inside the command, after the guard has begun and can log it
+  const taskNo = id;
+  const taskOf = async () => taskNo ?? (cardNo ? await taskIdForCard(u.id, cardNo) : null);
+  const reveal = key === "GET profile" && new URL(req.url).searchParams.get("reveal") === "1";
+  const c = { userId: u.id, subject: await subjectOf(cmd, u.id, taskNo, cardNo, body), cmd, body, reveal };
   let out: Out | null = null;
   try {
-    const key = `${post ? "POST" : "GET"} ${cmd[0]}${cmd.length > arity ? " +" : ""}`;
     switch (key) {
-      case "GET doctor": out = await doctor(u.id); break;
-      case "GET profile": out = await profileGet(u.id); break;
-      case "GET facts": out = await factsGet(u.id); break;
-      case "GET interview": out = await interviewNext(u.id); break;
-      case "GET tasks": out = await tasksList(u.id); break;
-      case "GET applied +": if (cmd.length === 2 && cmd[1] === "list") out = await appliedList(u.id); break;
-      case "GET task": if (id || cardNo) out = taskNo ? await taskGet(u.id, taskNo) : noTask(cardNo); break;
-      case "POST facts": out = await factsAdd(u.id, body!); break;
-      case "POST task": if (id || cardNo) out = taskNo ? await taskSubmit(u.id, taskNo, body!) : noTask(cardNo); break;
+      case "GET doctor": out = await runCommand(key, c, async () => { const d = await doctor(u.id); return { ...d, body: { ...d.body, ai: await guard.status() } }; }); break;
+      case "POST stop": out = await runCommand(key, c, async () => { const sc = parseScope(body) ?? { kind: null, card: null }; const st = await guard.stop("chat_ai", { markerAlready: true, ...sc }); return { status: 200, body: { ok: true, stopped: true, epoch: st.epoch } }; }); break;
+      case "POST refused": out = await runCommand(key, c, async () => {
+        // `node oj.mjs` turned a command away by itself (the stop marker is a file it reads) and says which, so that the log has the row too.
+        // Only a known command counts, at most one row a minute for each kind of command, and only its name and its job number go in.
+        const b = (body ?? {}) as { method?: unknown; route?: unknown; level?: unknown };
+        const parts = typeof b.route === "string" && /^[a-z]+(?:\/[a-z0-9]{1,12}){0,2}$/.test(b.route) ? b.route.split("/") : null;
+        const rid = parts?.[0] === "task" && /^\d{1,12}$/.test(parts[1] ?? "") ? Number(parts[1]) : null;
+        const rcard = parts?.[0] === "task" && parts[1] === "card" && /^\d{1,12}$/.test(parts[2] ?? "") ? Number(parts[2]) : null;
+        const rspec = parts ? COMMANDS[`${b.method === "POST" ? "POST" : "GET"} ${parts[0]}${parts.length > (rid ? 2 : rcard ? 3 : 1) ? " +" : ""}`] : undefined;
+        if (!parts || !rspec || rspec.kind === "meta") return { status: 200, body: { ok: true, logged: false } };
+        // the app looks at the stop itself: a call that says "I was stopped" when nothing stops it is not written down, and the reason is the app's own
+        // (what was sent as `level` is not trusted)
+        const rsubject = await subjectOf(parts, u.id, rid, rcard);
+        const st = guard.check("chat", cardOfSubject(rsubject));
+        if (!st.stopped) return { status: 200, body: { ok: true, logged: false } };
+        const logged = await guard.refusedCall({ actor: "chat_ai", action: actionOf(rspec, `${b.method === "POST" ? "POST" : "GET"} ${parts[0]}${parts.length > (rid ? 2 : rcard ? 3 : 1) ? " +" : ""}`, parts, false), subject: rsubject, why: st.code === "card_stopped" ? "card_stopped" : "stopped" });
+        return { status: 200, body: { ok: true, logged } };
+      }); break;
+      case "GET profile": out = await runCommand(key, c, () => profileGet(u.id, reveal)); break;
+      case "GET facts": out = await runCommand(key, c, () => factsGet(u.id)); break;
+      case "GET interview": out = await runCommand(key, c, () => interviewNext(u.id)); break;
+      case "GET tasks": out = await runCommand(key, c, () => tasksList(u.id)); break;
+      case "GET applied +": if (cmd.length === 2 && cmd[1] === "list") out = await runCommand(key, c, () => appliedList(u.id)); break;
+      case "GET task": if (id || cardNo) out = await runCommand(key, c, async () => { const t = await taskOf(); return t ? taskGet(u.id, t) : noTask(cardNo); }); break;
+      case "POST facts": out = await runCommand(key, c, () => factsAdd(u.id, body!)); break;
+      case "POST task": if (id || cardNo) out = await runCommand(key, c, async () => { const t = await taskOf(); return t ? taskSubmit(u.id, t, body!) : noTask(cardNo); }); break;
       case "POST jobs +": {
         if (cmd.length !== 2) break;
-        if (cmd[1] === "add") { const r = await jobsAdd(u.id, body!); return NextResponse.json(r.body, { status: r.status }); }
+        if (cmd[1] === "add") { out = await runCommand(key, c, () => jobsAdd(u.id, body!)); break; }
         if (cmd[1] !== "import") break;
-        const r = await jobsImport(body!);
-        return NextResponse.json(r.body, { status: r.status });
+        out = await runCommand(key, c, () => jobsImport(body!));
+        break;
       }
-      case "POST track +": if (cmd.length === 2 && cmd[1] === "submit") out = await trackSubmit(u.id, body!); break;
+      case "POST track +": if (cmd.length === 2 && cmd[1] === "submit") out = await runCommand(key, c, async () => {
+        // a job whose AI was stopped on its own: its entries are turned away, the others go through
+        const all = Array.isArray(body!.items) ? (body!.items as unknown[]) : [];
+        const held = all.filter((it) => it && typeof it === "object" && guard.check("chat", Number((it as { card?: unknown }).card) || null).stopped);
+        if (!held.length) return trackSubmit(u.id, body!);
+        const cards = [...new Set(held.map((it) => Number((it as { card?: unknown }).card)))];
+        const rest = all.filter((it) => !held.includes(it));
+        if (!rest.length) return { status: 422, body: { ...cardStoppedBody, cards } };
+        const r = await trackSubmit(u.id, { ...body!, items: rest });
+        return { ...r, body: { ...r.body, refused: cards.map((card) => ({ card, code: "card_stopped" })) } };
+      }); break;
       case "POST profile": {
-        const r = await saveProfile(u.id, body!, { fromAgent: true });
-        const b = (await r.json()) as Record<string, unknown>;
-        return NextResponse.json(r.ok ? { ...b, ok: true } : { ok: false, code: b.error, message: "Nothing was saved." }, { status: r.ok ? 200 : 422 });
+        out = await runCommand(key, c, async () => {
+          const r = await saveProfile(u.id, body!, { fromAgent: true });
+          const b = (await r.json()) as Record<string, unknown>;
+          return r.ok ? { status: 200, body: { ...b, ok: true } } : { status: 422, body: { ok: false, code: b.error, message: "Nothing was saved." } };
+        });
+        break;
       }
     }
   } catch (e) {

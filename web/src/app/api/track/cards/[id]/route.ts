@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { closeTailorTask, ensureTailorTask } from "@/lib/agent";
 import { getUser } from "@/lib/auth";
+import { refuseKeys } from "@/lib/guard";
 import { logEvent } from "@/lib/events";
 import { clockOf, isStage, track } from "@/lib/track";
 
@@ -26,6 +27,8 @@ export async function POST(req: Request, ctx: RouteContext<"/api/track/cards/[id
   const id = Number((await ctx.params).id);
   const b = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
   if (!Number.isSafeInteger(id)) return bad("not_found", 404);
+  const keyBad = refuseKeys(b);   // nothing shaped like a credential is saved (lib/guard/key-shape.ts)
+  if (keyBad) return keyBad;
   switch (b.action) {
     case "stage": {
       if (!isStage(b.to)) return bad("stage");

@@ -81,7 +81,10 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
   if ("resume_header" in b) {
     if (!b.resume_header || typeof b.resume_header !== "object") return bad("bad_request");
     const h = b.resume_header as Record<string, unknown>;
-    const header = Object.fromEntries(["name", "email", "phone", "linkedin", "location", "website"].map((k) => [k, str(h[k], 200) ?? ""]));
+    // a key that is not sent keeps what is saved (the AI cannot read the saved values by default, so it could not send them back
+    // along with the one it changes); to empty one, send it as an empty string
+    const was = ((await q<{ h: Record<string, unknown> | null }>("select resume_header as h from profiles where user_id = $1", [u.id]))[0]?.h ?? {}) as Record<string, unknown>;
+    const header = Object.fromEntries(["name", "email", "phone", "linkedin", "location", "website"].map((k) => [k, str(k in h ? h[k] : was[k], 200) ?? ""]));
     const problem = headerProblem(header);
     if (problem) return bad(problem);
     put("resume_header", json(header), "::jsonb");
