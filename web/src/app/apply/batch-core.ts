@@ -1,7 +1,7 @@
 import type { ApplyAuth } from "@/lib/apply-auth";
 import type { T } from "@/lib/i18n";
 
-// A batch: "Start applying" opens up to five application forms at once and the extension fills them. This file is the
+// A batch: "Open 3 at once" opens up to five application forms together and the extension fills them. This file is the
 // part with no page in it, so it can be tested alone: who gets a batch, what the extension's messages mean, what each row
 // says and offers. The messages are the extension's (extension/site.js, extension/background.js). Nothing here, or in
 // the pages that use it, submits an application.
@@ -46,7 +46,7 @@ export function readState(data: unknown): BatchReply | null {
 }
 
 export type ReadyJob = { id: number; by?: "extension" | "account" | "other" };
-/** What "Start applying" does.
+/** Which way the list of finished jobs offers: "Open 3 at once" (a batch), or "One at a time".
  *  one:    the way without a batch, one job's page after another (materials only, no extension, an old one, or nothing it can fill)
  *  header: a batch is possible, but the resume header has no usable name or email, so nothing can be filled
  *  batch:  open these (at most five, in the list's order); total is how many it could fill, self how many are the user's to fill */

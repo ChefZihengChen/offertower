@@ -33,7 +33,7 @@ const tailored = () => ({
     { school: "Eastbridge University", degree: "B.A. in Economics", location: null, start: "Sep 2021", end: "Jun 2025", details: [], fact_ids: [2] },
   ],
   experience: [
-    { org: "Brightline Retail", title: "Data Analyst Intern", location: "Shanghai, China", start: "Jun 2024", end: "Sep 2024", bullets: [
+    { org: "Brightline Retail", title: "Data Analyst Intern", location: "Shanghai", start: "Jun 2024", end: "Sep 2024", bullets: [
       { heading: "Sales Reporting", text: "Built a weekly Tableau and SQL sales dashboard that 6 regional managers used to review store performance.", fact_ids: [4] },
       { heading: "Promotion Analysis", text: "Analyzed 2 years of promotion data in Python, identifying 3 money-losing discount types the team dropped the next quarter.", fact_ids: [5] },
     ] },
@@ -52,7 +52,7 @@ const tailored = () => ({
     { category: "Languages", items: ["Mandarin (Native)", "English (Fluent)"], fact_ids: [10] },
   ],
 });
-const problems = (r, f = facts, w = who) => R.check(r, f, w).map((i) => `${i.where}: ${i.problem.en}`);
+const problems = (r, f = facts, w = who) => R.check(r, f, w, { today: "2026-12-17" }).map((i) => `${i.where}: ${i.problem.en}`);
 const edit = (fn) => { const r = tailored(); fn(r); return r; };
 
 test("a normal tailored resume from the sample profile passes", () => {
@@ -155,10 +155,61 @@ test("tidy drops a location or link the user never gave, and nothing else", () =
   assert.equal(t.experience[1].title, "Senior Research Assistant", "an invented title is never silently repaired");
   assert.equal(problems(t).length, 1);
   // a place and a link the user did state stay
-  const kept = R.tidy(edit((x) => { x.experience[0].location = "Shanghai, China"; x.projects[0].link = "https://www.linkedin.com/in/sample/"; }), facts, who);
-  assert.equal(kept.experience[0].location, "Shanghai, China");
+  const kept = R.tidy(edit((x) => { x.experience[0].location = "Shanghai"; x.projects[0].link = "https://www.linkedin.com/in/sample/"; }), facts, who);
+  assert.equal(kept.experience[0].location, "Shanghai");
   assert.equal(kept.projects[0].link, "https://www.linkedin.com/in/sample/");
   assert.deepEqual(problems(kept), []);
+});
+
+test("a place is printed no more exactly than the user wrote it, a degree still to come stays so (found in a real run, 2026-12-17)", () => {
+  const told = (id, more, quote = more.statement) => facts.map((f) => (f.id === id ? { ...f, content: { ...f.content, ...more, quote } } : f));
+  // the country the user did not write is refused, and the app's own clean-up prints the city alone
+  const abroad = edit((x) => { x.experience[0].location = "Shanghai, China"; });
+  assert.match(problems(abroad).join("\n"), /"Shanghai, China" is more exact than your facts: you did not write "China", so write "Shanghai"/);
+  assert.equal(R.tidy(abroad, facts, who).experience[0].location, "Shanghai");
+  // the profile's own city backs the school, not a role; "Boston" in the header does not make another city's state
+  const boston = told(3, { statement: "Data Analyst Intern at Brightline Retail in Boston, Jun to Sep 2024." });
+  assert.match(problems(edit((x) => { x.experience[0].location = "Boston, MA"; }), boston).join("\n"), /you did not write "MA"/);
+  assert.deepEqual(problems(edit((x) => { x.experience[0].location = null; }), boston), []);
+  // a short form the user wrote is the city with its state
+  const nyc = told(3, { statement: "Data Analyst Intern at Brightline Retail in NYC, Jun to Sep 2024." });
+  for (const place of ["New York, NY", "New York", "NYC"]) assert.deepEqual(problems(edit((x) => { x.experience[0].location = place; }), nyc), [], place);
+  // an English rendering never makes a place: only the user's own words do
+  const rendered = told(3, { en: "Data Analyst Intern at Brightline Retail in Shanghai, WA, Jun to Sep 2024." }, "x");
+  assert.equal(R.tidy(edit((x) => { x.experience[0].location = null; }), rendered, who).experience[0].location, null);
+  assert.match(problems(edit((x) => { x.experience[0].location = "Shanghai, WA"; }), rendered).join("\n"), /you did not write "WA"/);
+
+  // expected: both ways of losing it, and the month the user did not give brought back to the year, still as expected
+  const exp = told(1, { statement: "M.S. in Business Analytics at Lakeview University, expected 2027.", start: null, end: "2027" });
+  const none = { ...who, grad_date: null };
+  const end = (d) => edit((x) => { x.education[0].start = null; x.education[0].end = d; });
+  assert.match(problems(end("2027"), exp, none).join("\n"), /still to come \("expected"\)/);
+  assert.match(R.check(end("2027"), exp, none)[0].problem.zh, /还没拿到.*expected.*Expected/);
+  assert.equal(R.tidy(end("Expected May 2027"), exp, none).education[0].end, "Expected 2027");
+  assert.deepEqual(problems(R.tidy(end("Expected May 2027"), exp, none), exp, none), []);
+  assert.deepEqual(problems(R.plainResume(exp), exp, none), [], "the facts as written say it too");
+  // not said by the user: "Expected" goes, unless the graduation date they filled in is still ahead
+  const on = end("Expected May 2027");
+  assert.deepEqual(problems(on), []);
+  assert.match(R.check(on, facts, who, { today: "2027-06-01" }).map((i) => i.problem.en).join("\n"), /take out "Expected"/);
+  assert.match(problems(on, facts, none).join("\n"), /take out "Expected"/);
+  // of two degrees at one school, only the one still to come
+  const two = [...told(1, { statement: "M.S. in Business Analytics at Lakeview University, expected May 2027.", start: null }),
+    { ...facts[1], id: 20, section: "Lakeview University", content: { ...facts[1].content, org: "Lakeview University", statement: "B.A. in Economics at Lakeview University, Sep 2021 to Jun 2025.", quote: "x" } }];
+  const both = edit((x) => { x.education[0].start = null; x.education[0].end = "Expected May 2027"; x.education[1] = { ...x.education[1], school: "Lakeview University", fact_ids: [20] }; });
+  assert.deepEqual(problems(both, two), []);
+  // a role's end date the user gave as expected
+  const going = told(3, { statement: "Data Analyst Intern at Brightline Retail in Shanghai, June to September 2024 (expected)." });
+  assert.match(problems(tailored(), going).join("\n"), /gave this date as expected/);
+  assert.deepEqual(problems(edit((x) => { x.experience[0].end = "Expected Sep 2024"; }), going), []);
+  assert.match(problems(edit((x) => { x.experience[0].end = "Expected Sep 2024"; })).join("\n"), /did not say this date is expected/);
+});
+
+test("what a heading says is checked like the sentence after it, and a bullet that is only a heading goes", () => {
+  assert.match(problems(edit((r) => { r.experience[0].bullets[0].heading = "9 Million Users"; })).join("\n"), /Numbers not in the cited facts: 9,/);
+  assert.match(problems(edit((r) => { r.experience[0].start = "Jun 2024, employee of the year"; })).join("\n"), /Dates that do not match/);
+  const t = R.tidy(edit((r) => { r.experience[0].bullets.push({ heading: "Praised by everyone", text: " ", fact_ids: [4] }); r.projects[0].bullets.push({ heading: "Won a prize", text: "", fact_ids: [8] }); }), facts, who);
+  assert.deepEqual([t.experience[0].bullets.length, t.projects[0].bullets.length], [2, 1]);
 });
 
 test("facts kept in Chinese: titles are translated, ranks, honours and dates are still checked", () => {

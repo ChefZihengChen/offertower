@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { companyWord, realCompany } from "@/components/company";
+import type { Refused } from "@/components/stage-text";
 import { CopyField } from "@/components/CopyField";
 import { FormQuestions } from "@/components/FormQuestions";
 import { JobDetail } from "@/components/JobDetail";
@@ -27,9 +29,14 @@ import { ApplyActions } from "./ApplyActions";
 import { AppliedAnyway, TailorCard } from "./TailorCard";
 import { STAGE } from "@/app/track/track-text";
 import type { Stage } from "@/lib/track-core";
+import { ToCheck } from "@/components/ToCheck";
 import { LiveRefresh } from "../LiveRefresh";
+import { LookTag } from "../LookTag";
 
 type Pack = { mode: string; resume: Resume; issues: Issue[]; answers: Answer[]; keywords: { jd: string; resume: string }[]; gaps: string[]; version: number; updated_at: string; form: Form | null };
+
+/** An answer the user has to read before using it (lib/types.ts Answer.check): yellow here, counted on "等待投递". */
+const toLook = (a: Answer) => !!a.check && !!a.value;
 
 // One job's own page (PRD F13-F15). Materials the user's AI wrote and the check passed: the resume with what each line
 // rests on, the PDF (blocked while any line fails the check), the form answers with copy buttons, and the ways to apply.
@@ -73,11 +80,16 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
   const blocked = !pack || pack.issues.length > 0;
   // the web address the pack was made from may be anything the user pasted: only a web link becomes a link
   const posting = j.url && /^https?:\/\//i.test(j.url) ? j.url : null;
-  const job = { cardId: id, jobKey: c.job_key, stage: c.stage, auto: c.auto, saved: c.decision === "saved" || c.stage === "idle" || !!c.saved_at, closed, company: j.company ?? "", title: j.title ?? "", posting };
+  const job = { cardId: id, jobKey: c.job_key, stage: c.stage, auto: c.auto, saved: c.decision === "saved" || c.stage === "idle" || !!c.saved_at, closed, company: realCompany(j.company), title: j.title ?? "", posting };
+  const answers = shown?.answers ?? pack?.answers ?? [];
+  // materials made before keywords were checked may name a word of the posting with nothing of the user's beside it
+  const keywords = (pack?.keywords ?? []).filter((k) => k.jd?.trim() && k.resume?.trim());
+  const look = written && !applied ? answers.filter(toLook).length + (form?.questions ?? []).filter((x) => x.value && x.hint?.code === "fallback").length : 0;
   const name = (
     <>
-      <p className="text-sm break-words text-slate-600">{j.company}{sample && <SampleTag locale={locale} className="ml-2" />}</p>
+      <p className="text-sm break-words text-slate-600">{companyWord(t, j.company)}{sample && <SampleTag locale={locale} className="ml-2" />}</p>
       <h1 className="text-xl font-semibold break-words">{j.title}</h1>
+      {look > 0 && <p className="mt-1"><LookTag locale={locale} cardId={id} n={look} /></p>}
     </>
   );
   const back = applied ? { href: "/track", text: t("投递跟进", "Applications") } : c.stage === "saved" || c.stage === "idle" ? { href: "/saved", text: t("收藏夹", "Saved jobs") } : !c.stage ? { href: "/today", text: t("今天的岗位", "Today") } : { href: "/apply", text: t("等待投递", "Ready to apply") };
@@ -125,12 +137,12 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
         )}
         <ResumePreview resume={pack.resume} header={header} facts={facts} locale={locale} />
         <ResumeEditor locale={locale} cardId={id} resume={pack.resume} />
-        {(pack.keywords.length > 0 || pack.gaps.length > 0) && (
+        {(keywords.length > 0 || pack.gaps.length > 0) && (
           <div className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
-            {pack.keywords.length > 0 && (
-              <div>
+            {keywords.length > 0 && (
+              <div data-keywords>
                 <p className="font-medium">{t("JD 要求 → 你的经历", "Posting asks → your words")}</p>
-                <ul className="mt-1 space-y-0.5 text-slate-700">{pack.keywords.map((k, i) => <li key={i}>{k.jd} → {k.resume}</li>)}</ul>
+                <ul className="mt-1 space-y-0.5 text-slate-700">{keywords.map((k, i) => <li key={i}>{k.jd} → {k.resume}</li>)}</ul>
               </div>
             )}
             {pack.gaps.length > 0 && (
@@ -142,22 +154,25 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
           </div>
         )}
       </div>
-      <div className="min-w-0">
+      <div id="answers" className="min-w-0 scroll-mt-20">
         {form && (
           <FormQuestions form={form} cardId={id} locale={locale} pdfReady={!blocked && !noHeader} visa={p?.visa_status ?? null}>
             {written && draft && draft.state !== "done" && <AnswersNote id={id} state={draft.state} error={draft.error} locale={locale} />}
           </FormQuestions>
         )}
-        <details open={!form} className={form ? "mt-5" : ""}>
+        {/* folded away when there is a form, unless one of them has to be looked at */}
+        <details data-common open={!form || answers.some(toLook)} className={form ? "mt-5" : ""}>
           <summary className={form ? "cursor-pointer text-sm text-slate-600" : "list-none font-semibold"}>
             {form ? t("常用答案（表上没有的也可能用到）", "Common answers") : t("申请表答案", "Form answers")}
           </summary>
           {!form && <p className="text-xs text-slate-500">{t("每一项点「复制」就进剪贴板。", "Tap Copy on any line.")}</p>}
           <div className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200 px-3">
-            {(shown?.answers ?? pack.answers).map((a) => (
-              <CopyField key={`${a.key}-${a.value}`} label={pick(locale, a.label)} value={a.value} note={a.note ? pick(locale, a.note) : undefined}
-                locale={locale} cardId={id} field={a.key} multiline={a.key.startsWith("why_")} />
-            ))}
+            {answers.map((a) => {
+              const look = toLook(a), note = a.note ? pick(locale, a.note) : undefined;
+              const field = <CopyField key={`${a.key}-${a.value}`} label={pick(locale, a.label)} value={a.value} note={look ? undefined : note}
+                locale={locale} cardId={id} field={a.key} multiline={a.key.startsWith("why_")} />;
+              return look ? <ToCheck key={`${a.key}-${a.value}`} kind="ai" why={note ?? t("请核对。", "Please check.")}>{field}</ToCheck> : field;
+            })}
           </div>
         </details>
       </div>
@@ -183,7 +198,7 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
       )}
       {written ? materials : (
         <>
-          {!applied && <TailorCard locale={locale} job={job} quota={quota} ai={ai.tool?.name ?? null} sample={sample} problems={Array.isArray(refused?.last_error) ? (refused.last_error as Issue[]).slice(0, 5) : []} />}
+          {!applied && <TailorCard locale={locale} job={job} quota={quota} ai={ai.tool?.name ?? null} sample={sample} problems={Array.isArray(refused?.last_error) ? (refused.last_error as Refused[]) : []} />}
           {pack && (
             <details className="mt-6 rounded-lg border border-slate-200 p-4" data-untailored open={applied}>
               <summary className={`cursor-pointer rounded-sm text-sm text-slate-600 ${focusRing}`}>{t("先用没定制的版本", "Use the version that is not tailored")}</summary>

@@ -77,6 +77,8 @@ export function hintNote(t: T, h: Hint | undefined, visa?: string | null): strin
     case "review":
       return t(`AI 按你的事实答的。「${h?.zh ?? ""}」你的事实里没有，说的若是公司就不用管。`,
                `Answered by AI from your facts. "${h?.en ?? ""}" is not in your facts: nothing to do if it is about the company.`);
+    case "fallback":   // the AI did not get it right, so it is the user's own words (lib/form.ts SAFE_NOTE words it)
+      return t(h.zh ?? "", h.en ?? "") || undefined;
     case "undeclared":
       return t("这是 AI 较早写的答案，没有标明题目类型：请先核对再用。", "Written by your AI earlier, without saying what the question is about: check it before you use it.");
     case "salary":

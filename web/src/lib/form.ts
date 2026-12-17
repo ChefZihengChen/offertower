@@ -3,6 +3,7 @@
 // The browser extension fills the form from this list; the apply page shows it as the copy-by-question fallback.
 // Ported from the personal pipeline (apply/form_fields.py). No imports but types, so a plain Node test can load it.
 import type { Profile } from "./types";
+import { asideIn, askedInForeign, foreignIn, IN_ENGLISH, NO_ASIDE } from "./resume-text.mjs";
 import type { VoluntaryAnswers } from "./voluntary";
 
 export type Ats = "greenhouse" | "ashby" | "lever";
@@ -1207,7 +1208,9 @@ export function applyModel(qs: Question[], answers: { id: string; answer: string
 // in Adobe Illustrator", "using Seurat, Scanpy and scikit-learn", numbers no fact holds). One that fails is not
 // offered as an answer: the question goes to the user, with the draft shown for them to correct.
 
-export type Draft = { id: string; answer: string; fact_ids: number[]; problem?: { zh: string; en: string; ask?: true }; flags?: string[]; about?: string };
+export type Draft = { id: string; answer: string; fact_ids: number[]; problem?: { zh: string; en: string; ask?: true }; flags?: string[]; about?: string; fallback?: true };
+/** Said of an answer the AI could not get through the review, so that it was put together from the facts (Draft.fallback). */
+export const SAFE_NOTE = { zh: "AI 两次都没写好，这里先用你的经历原话拼成，提交前请看一眼。", en: "Your AI did not get this one right in two tries, so it is put together from your own words for now. Look it over before you submit." };
 /** What the user's AI says each question is about. Only "work" may carry an answer; the rest are the user's. */
 export const ABOUT = ["work", "personal", "legal", "sign", "unsure"] as const;
 /** The words of a kept answer the user should look over (technical, audience, scope words their facts do not have). */
@@ -1257,9 +1260,32 @@ function factWords(f: CheckFact, tools: CheckTools) {
   return [f.content.statement, f.content.quote, f.content.org, f.content.role, ...(f.content.numbers ?? []), f.content.start, f.content.end, tools.english?.(f)].filter(Boolean).join(" ");
 }
 
+/** Who the job is with, and its posting. */
+export type Employer = { company?: string | null; posting?: string | null };
+const OF_USER = /\b(?:I|[Mm]e|[Mm]y|[Mm]ine|[Mm]yself|[Ww]e|[Uu]s|[Oo]urs?)\b/, USER_COMES_IN = /[,;–—]\s*(?:and |so |but )?(?=(?:I|[Mm]y|[Ww]e|[Oo]ur)\b)/;
+/** The places the posting names that a sentence repeats of the company alone ("Cobalt Transit runs shuttles in the Pacific Northwest"):
+ *  no claim about the user. Only what stands before the user comes in (", and I ..."), only after a word of place, and only a
+ *  statement with the company as its subject. A tool or product of the company's is not let through by this. */
+function placesOfEmployer(sentence: string, { company, posting }: Employer, tools: CheckTools): string[] {
+  const name = (company ?? "").trim();
+  if (!name || !posting) return [];
+  // "I am interested in <company> because it ...": what follows is again the company's
+  const wish = /^(?:I['’]m|I am) (?:interested in|applying to) /.exec(sentence)?.[0] ?? "", because = `${name} because it`;
+  const head = (wish && sentence.slice(wish.length).startsWith(because) ? name + sentence.slice(wish.length + because.length) : sentence).split(USER_COMES_IN)[0].trim();
+  if (OF_USER.test(head) || !head.startsWith(name) || !/^ [a-z]+s\b/.test(head.slice(name.length))) return [];
+  return [...head.slice(name.length).matchAll(/\b(?:in|across|throughout|around) (?:the )?([A-Z][a-z]+(?: [A-Z][a-z]+)*)/g)].map((m) => m[1])
+    .filter((p) => new RegExp(`\\b${p}\\b`).test(posting) && !tools.skillsIn?.(p).length).flatMap((p) => p.split(" "));
+}
+
 /** What one written answer says that its facts do not, in the resume check's own words; null when it holds.
  *  around: text the answer may also draw names from (the question, the company, the job title, the user's header). */
-export function answerProblem(answer: string, factIds: number[], facts: CheckFact[], tools: CheckTools, around = ""): { zh: string; en: string; ask?: true } | null {
+export function answerProblem(answer: string, factIds: number[], facts: CheckFact[], tools: CheckTools, around = "", question = "", employer: Employer = {}): { zh: string; en: string; ask?: true } | null {
+  // first the language: the rules below read English. A name on file that has no English may stand; a question asked in another
+  // language may be answered in it.
+  const foreign = askedInForeign(question) ? [] : foreignIn(answer, facts.map((f) => f.content.org ?? ""));
+  if (foreign.length) return IN_ENGLISH(foreign);
+  const aside = asideIn(answer);
+  if (aside) return NO_ASIDE(aside);
   const byId = new Map(facts.map((f) => [f.id, f]));
   const unknown = factIds.filter((id) => !byId.has(id));
   if (unknown.length) return { zh: `引用了不存在的事实 ${unknown.join("、")}`, en: `Cites facts that do not exist: ${unknown.join(", ")}` };
@@ -1273,14 +1299,19 @@ export function answerProblem(answer: string, factIds: number[], facts: CheckFac
   const all = lc(facts.map((f) => factWords(f, tools)).join("\n") + "\n" + around);
   // tools and names: anywhere in the user's facts (as the resume's skills line is checked), or in the question itself
   const have = new Set((tools.skillsIn?.(all) ?? []).map(lc));
+  // data analysis is what a data analyst does: a user who held that title need not have written the word for the work as well
+  const analyst = facts.some((f) => f.kind === "experience" && /\bdata analyst\b/i.test(f.content.role ?? ""));
+  if (analyst) have.add("data analysis");
   const names = new Set<string>((tools.skillsIn?.(answer) ?? []).filter((n) => !have.has(lc(n))));
   const sentences = answer.split(/(?<=[.!?:;])\s+|\n+/);
   for (const s of sentences) {
     const words = s.match(/[A-Za-z][A-Za-z0-9+#'’.&/-]*[A-Za-z0-9+#]|[A-Za-z]/g) ?? [];
+    const places = placesOfEmployer(s, employer, tools), elsewhere = s.split(USER_COMES_IN).slice(1).join(" ");
     words.forEach((w, i) => {
+      if (places.includes(w) && !new RegExp(`\\b${w}\\b`).test(elsewhere)) return;
       const inner = /[a-z][A-Z]|[A-Z]{2}|\d/.test(w);                    // PyTorch, SQL, GPT4: a name wherever it stands
       if (!/^[A-Z]/.test(w) || (i === 0 && !inner)) return;
-      if (!PLAIN.has(lc(w).replace(/[’']s$/, ""))) names.add(w.replace(/[’']s$/, ""));
+      if (!PLAIN.has(lc(w).replace(/’/g, "'").replace(/'s$/, ""))) names.add(w.replace(/[’']s$/, ""));
     });
   }
   const missing = [...names].filter((n) => !all.includes(lc(n)));
@@ -1292,7 +1323,7 @@ export function answerProblem(answer: string, factIds: number[], facts: CheckFac
   // a skill the user's facts name only in their education (a course), not in what they did: the product owner's ruling
   // is to ask before it is claimed, in an answer as in the skills line
   const outside = lc(facts.filter((f) => f.kind !== "education").map((f) => factWords(f, tools)).join("\n") + "\n" + around);
-  const outsideSkills = new Set((tools.skillsIn?.(outside) ?? []).map(lc));
+  const outsideSkills = new Set([...(tools.skillsIn?.(outside) ?? []).map(lc), ...(analyst ? ["data analysis"] : [])]);
   // a sentence that says it was a course ("I studied Machine Learning", "my Statistics coursework") claims no more
   const COURSE = /\b(course|courses|coursework|class|classes|studied|studying|major|minor|degree|curriculum)\b/i;
   const course = [...new Set(sentences.filter((x) => !COURSE.test(x)).flatMap((x) => tools.skillsIn?.(x) ?? []))]
@@ -1316,7 +1347,7 @@ export function givenAnswers(raw: unknown): { id: string; answer: string; fact_i
   return raw.filter((a): a is Record<string, unknown> => !!a && typeof a === "object" && typeof (a as { id?: unknown }).id === "string")
     .map((a) => ({ ...a, id: a.id as string, answer: typeof a.answer === "string" ? a.answer : "" }) as { id: string; answer: string; fact_ids?: number[]; about?: unknown });
 }
-export function checkDrafts(qs: Question[], answers: { id: string; answer: string; fact_ids?: number[]; about?: unknown }[], facts: CheckFact[], tools: CheckTools, around = "", strict = false): Draft[] {
+export function checkDrafts(qs: Question[], answers: { id: string; answer: string; fact_ids?: number[]; about?: unknown }[], facts: CheckFact[], tools: CheckTools, around = "", strict = false, employer: Employer = {}): Draft[] {
   const byId = new Map(qs.map((x) => [x.id, x]));
   const seen = new Map<string, number>();
   for (const a of answers) if (byId.has(a.id)) seen.set(a.id, (seen.get(a.id) ?? 0) + 1);
@@ -1344,7 +1375,7 @@ export function checkDrafts(qs: Question[], answers: { id: string; answer: strin
     if (d.answer && (x.kind === "consent" || (x.kind !== "ai" && ["authorized", "sponsor", "voluntary", "secret"].includes(x.source))))
       return { ...d, problem: { zh: "这一题（同意条款、签名、工作许可、担保或自愿自我认同）只能你自己回答，AI 不能代答", en: "This question (an agreement, a signature, work authorization, sponsorship or self-identification) is the user's own to answer: your AI may not answer it" } };
     if (!d.answer || x.options.length) return d;
-    const problem = answerProblem(d.answer, d.fact_ids, facts, tools, `${x.label} ${x.description} ${around}`);
+    const problem = answerProblem(d.answer, d.fact_ids, facts, tools, `${x.label} ${x.description} ${around}`, x.label, employer);
     if (problem) return { ...d, problem };
     const flags = answerFlagsOf(d.answer, d.fact_ids, facts, tools);
     return flags.length ? { ...d, flags } : d;
@@ -1361,7 +1392,7 @@ export function applyDrafts(qs: Question[], drafts: Draft[], state: "running" | 
     if (d?.answer && d.problem) return { ...x, kind: "user" as const, value: "", draft: d.answer, hint: { code: "unbacked", ...d.problem } };
     if (d && !d.answer && d.about && d.about !== "work") return { ...x, kind: x.required ? "user" as const : "skip" as const, value: "", hint: { code: "ai_declared" } };
     const filled = d?.answer ? applyModel([x], [{ id: x.id, answer: d.answer }])[0] : null;
-    if (filled?.kind === "ai") return { ...filled, fact_ids: d!.fact_ids, ...(d!.flags?.length ? { hint: { code: "review", zh: d!.flags.join("、"), en: d!.flags.join(", ") } } : !d!.about ? { hint: { code: "undeclared" } } : {}) };
+    if (filled?.kind === "ai") return { ...filled, fact_ids: d!.fact_ids, ...(d!.fallback && !x.options.length ? { hint: { code: "fallback", ...SAFE_NOTE } } : d!.flags?.length ? { hint: { code: "review", zh: d!.flags.join("、"), en: d!.flags.join(", ") } } : !d!.about ? { hint: { code: "undeclared" } } : {}) };
     if (state === "running") return x;
     const hint = state === "failed" ? { code: "ai_failed" } : state === "none" ? { code: "ai_none" } : undefined;
     return { ...x, kind: x.required ? "user" as const : "skip" as const, value: "", ...(hint ? { hint } : {}) };

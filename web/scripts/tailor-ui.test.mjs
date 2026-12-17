@@ -491,6 +491,75 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
     } finally { await ctx.close(); }
   });
 
+  await t.test("answers that fell back to the user's own words: a tag on the row, yellow with the reason on the job's page", async () => {
+    // the reviewer refuses "this role fits" and the form's written answer twice: both end as a fact word for word
+    s.script({ writer: ["extra"], fixer: ["same"], lines: { answer: "I gladly take on this kind of work." }, refuse: ["This role fits", "gladly"] });
+    const made = await post("/api/cards", { job_key: JOBS[8].job_key, action: "tailor", force: true }), id = made.cardId;
+    assert.equal(made.status, 200, JSON.stringify(made));
+    await reach(id, "ready");
+    for (const [lang, tag, why, old] of [["zh", "有 2 条答案要先看一眼", "AI 两次都没写好，这里先用你的经历原话拼成，提交前请看一眼。", /AI 按你的事实答的|AI 写的，请核对/],
+      ["en", "2 answers to look over first", "Your AI did not get this one right in two tries, so it is put together from your own words for now. Look it over before you submit.", /Answered by AI from your facts|Written by your AI/]]) {
+      const { ctx, page, errors } = await open({ lang });
+      try {
+        await page.goto(`${base}/apply`);
+        assert.equal(await ready(page, id).locator("[data-look]").innerText(), tag);
+        assert.equal(await ready(page, ids[A]).locator("[data-look]").count(), 0, "only where there is something to look at");
+        await shot(page, `apply-look-${lang}`);
+        await ready(page, id).locator("[data-look]").click();
+        await page.waitForURL(`${base}/apply/${id}#answers`);
+        assert.equal(await page.locator("h1 ~ p [data-look]").innerText(), tag);
+        // in the form's list, and among the common answers, which are open for it; the answer the reviewer let pass is not marked
+        const marked = page.locator('#answers [data-check="ai"]');
+        assert.equal(await marked.count(), 2);
+        for (const box of await marked.all()) {
+          await box.getByText(why).waitFor();
+          assert.equal(await box.getByText(why).count(), 1, "said once");
+          assert.doesNotMatch(await box.innerText(), old);
+          assert.ok((await box.locator("textarea").inputValue()).length > 10);
+        }
+        assert.match(await marked.first().innerText(), /Describe a piece of analysis work you did\./);
+        assert.equal(await page.locator("[data-common] [data-check]").count(), 1);
+        await shot(page, `job-look-${lang}`);
+        await page.setViewportSize({ width: 375, height: 800 });
+        for (const p of ["/apply", `/apply/${id}`]) { await page.goto(`${base}${p}`); await page.locator("[data-look]").first().waitFor(); await fits(page, `${lang} ${p}`); await shot(page, `${p === "/apply" ? "apply" : "job"}-look-${lang}-375`); }
+        assert.deepEqual(errors, []);
+      } finally { await ctx.close(); }
+    }
+  });
+
+  await t.test("the user's own wording in Chinese: saved all the same, with a hint under that line only, in both languages", async () => {
+    const id = ids[A];
+    const { ctx, page, errors } = await open();
+    try {
+      await page.goto(`${base}/apply/${id}`);
+      const editor = page.locator("[data-resume-editor]"), hints = editor.locator("[data-language-hint]");
+      assert.equal(await editor.getAttribute("open"), null);
+      assert.equal(await hints.count(), 0);
+      await editor.locator("summary").click();
+      const line = editor.locator("textarea").first(), old = await line.inputValue();
+      const save = async (words) => {
+        await line.fill(words);
+        const [r] = await Promise.all([page.waitForResponse((x) => x.url().endsWith(`/api/cards/${id}/resume`)), press(editor, /保存并检查|Save and check/).click()]);
+        assert.equal(r.status(), 200);   // not refused; the page loads again when nothing else is wrong, so its body is not read
+      };
+      await save(`${old} 每周一次`);
+      await hints.first().waitFor();
+      for (const [lang, says] of [["zh", "这一行有中文，简历和申请表一般要用英文"], ["en", "This line has Chinese in it. Resumes and application forms are usually in English."]]) {
+        await ctx.addCookies([{ name: "lang", value: lang, url: base }]);
+        await page.goto(`${base}/apply/${id}`);
+        // kept, and seen without opening anything
+        await hints.first().waitFor();
+        assert.deepEqual(await hints.allInnerTexts(), [says]);
+        assert.ok((await line.inputValue()).includes("每周一次"), "what the user wrote is kept");
+        assert.equal(await line.getAttribute("aria-describedby"), await hints.first().getAttribute("id"));
+        await shot(page, `own-words-${lang}`);
+      }
+      await save(old);
+      await hints.first().waitFor({ state: "detached" });
+      assert.deepEqual(errors, []);
+    } finally { await ctx.close(); }
+  });
+
   await t.test("我已投 and 移除, each with its undo", async () => {
     s.script({});
     const { ctx, page } = await open();
@@ -528,6 +597,48 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
         assert.deepEqual(errors, [], lang);
       } finally { await ctx.close(); }
     }
+  });
+
+  await t.test("the profile: 去回答 opens the F-1 question, opened sections stay so, and only the resume is printed", async () => {
+    assert.equal((await post("/api/profile", { visa_status: "f1_student", f1_work: null })).status, 200);
+    assert.equal((await post("/api/resume")).status, 200);
+    const { ctx, page, errors } = await open();
+    const isOpen = (id) => page.locator(`details#${id}`).evaluate((d) => d.open);
+    try {
+      await page.goto(`${base}/profile`);
+      const f1 = page.locator("[data-f1-work]"), section = page.locator("details[data-section]").filter({ has: page.locator("#f1-work") });
+      await f1.waitFor();
+      await section.locator("> summary").click();   // closed by the user: the link opens it again, each time it is pressed
+      for (let i = 0; i < 2; i++) {
+        await until(async () => !(await f1.isVisible()), "the section is closed");
+        await page.locator('[data-f1-work-notice] a[href="#f1-work"]').click();
+        await f1.waitFor({ state: "visible" });
+        await until(() => page.evaluate(() => !!document.activeElement?.closest("#f1-work")), "the keyboard is on the question");
+        if (!i) await section.locator("> summary").click();
+      }
+      // what the user opened is open the next time, what was closed is closed
+      for (const id of ["goal", "facts"]) if (await isOpen(id)) await page.locator(`details#${id} > summary`).click();
+      await page.locator("details#goal > summary").click();
+      assert.deepEqual([await isOpen("goal"), await isOpen("facts")], [true, false]);
+      await page.reload();
+      await page.locator("details#goal[open]").waitFor();
+      assert.equal(await isOpen("facts"), false);
+      await page.locator("details#goal > summary").click();
+      await page.reload();
+      await page.locator("details#goal:not([open])").waitFor();
+      // on paper: the resume, even while its section is closed, and nothing else of the page
+      if (await isOpen("resume")) await page.locator("details#resume > summary").click();
+      await page.emulateMedia({ media: "print" });
+      await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+      await page.locator("details#resume[open]").waitFor();
+      const paper = await page.locator("body").innerText();
+      assert.match(paper, /EXPERIENCE|Experience/);
+      for (const words of ["我的档案", "每天的目标", "求职条件", "去回答", "等待投递", "下载", "打印"]) assert.equal(paper.includes(words), false, words);
+      assert.equal(await page.locator("header, summary, button").evaluateAll((x) => x.filter((e) => e.checkVisibility() && !e.closest("nextjs-portal")).length), 0, "no bar, title or button");
+      await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+      assert.equal(await isOpen("resume"), false, "closed again afterwards");
+      assert.deepEqual(errors, []);
+    } finally { await ctx.close(); await post("/api/profile", { f1_work: "approved" }); }
   });
 
   await t.test("nothing left this computer but the reads of the invented jobs' forms", () => {

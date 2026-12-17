@@ -84,6 +84,9 @@ Reading your old resume, recording your experience and writing resumes need AI. 
 you already use on this computer, on your existing subscription, so the app needs no API key. **Keep the web app
 running** (`npm run dev` from Part 1) the whole time.
 
+No AI tool on this computer yet? Install [Claude Code](https://code.claude.com/docs/en/quickstart) or
+[Codex](https://developers.openai.com/codex/cli) and sign in with your subscription.
+
 There are two ways to put your AI to work:
 
 - **In a chat** (Claude Code, Codex or Antigravity). You open the tool in this folder and talk to it. It talks to the

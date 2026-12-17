@@ -3,11 +3,15 @@
 //
 // <folder>/scenario.json: { writer, fixer, reviewer: [what to do on the 1st, 2nd ... call; the last one repeats],
 //                           source: what the first event says about who pays (absent: "none"; null: the field is missing),
-//                           login: what `codex login status` prints }
+//                           login: what `codex login status` prints,
+//                           refuse: words the reviewer refuses a line for, unless the facts it was given with the line have them,
+//                           lines: what the writer ("extra") adds to its draft: { bullet, heading, publication, english, keyword, gap, title,
+//                           location, degreeEnd, answer, choice, cite: the fact the added lines cite } }
 // <folder>/calls.jsonl: one line per call, with everything the app gave it: the test reads it.
 // What it can do: ok, invent (a number no fact has), employer (a job the user never had), notjson, more (a reviewer that
 // refuses the first line), hold (wait until <folder>/go is there), escape (hold, from outside the process group), tool
-// (reach for a tool), exec (Codex: its own switched-off "exec"), quota, signed_out, noinit.
+// (reach for a tool), exec (Codex: its own switched-off "exec"), quota, signed_out, noinit, broken (it fails with no reason the
+// app knows), extra (the draft with scenario.lines in it), same (the fixer: the draft back as it was; scenario.same: so after "hold" too).
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -62,6 +66,7 @@ if (role === "login") {
 
 function draft() {
   const task = data.task ?? data;
+  if (data.your_draft?.resume && (what === "same" || scenario.same)) return data.your_draft;
   if (data.your_draft?.resume && what === "ok") {
     // put right what was named: here, take what it invented out again
     const d = structuredClone(data.your_draft);
@@ -77,9 +82,19 @@ function draft() {
   for (const g of resume.experience) for (const b of g.bullets) b.heading = "Reporting work";
   if (what === "invent") first.bullets[0].text += " Saved $2.4M a year.";
   if (what === "employer") resume.experience.push({ org: "Globex Corporation", title: "Senior Analyst", location: null, start: "Jan 2023", end: "Dec 2023", bullets: [{ heading: "", text: "Owned the pricing model.", fact_ids: [some.id] }] });
-  return { resume, keywords: [], gaps: ["a note"], why_company: { answer: `I want to do this kind of work. ${some.content.statement}`, fact_ids: [some.id] },
+  const x = what === "extra" ? scenario.lines ?? {} : {};
+  const cite = x.cite ?? some.id;
+  if (x.bullet) first.bullets.push({ heading: "More", text: x.bullet, fact_ids: [cite] });
+  if (x.heading) first.bullets.push({ heading: x.heading, text: "", fact_ids: [some.id] });
+  if (x.publication) resume.publications = [{ text: x.publication, fact_ids: [cite] }];
+  if (x.title) first.title = x.title;
+  if (x.location) first.location = x.location;
+  if (x.degreeEnd) resume.education[0].end = x.degreeEnd;
+  const about = (q) => (q.options?.length ? x.choice : x.answer);
+  return { resume, keywords: x.keyword ? [x.keyword] : [], gaps: [x.gap ?? "a note"], why_company: { answer: x.why ?? `I want to do this kind of work. ${some.content.statement}`, fact_ids: [some.id] },   // x.why: in Chinese, or with an aside in it
     why_role: { answer: `This role fits what I did. ${some.content.statement}`, fact_ids: [some.id] },
-    answers: (task.questions ?? []).map((x) => ({ id: x.id, answer: "", fact_ids: [], about: "unsure" })), english: [],
+    answers: (task.questions ?? []).map((q) => (about(q) ? { id: q.id, answer: about(q), fact_ids: x.uncited ? [] : [cite], about: "work" } : { id: q.id, answer: "", fact_ids: [], about: "unsure" })),
+    english: x.english ? [{ id: cite, en: x.english }] : [],
     // a writer that says its own work is fine: the app must not take its word
     review: [{ where: "all", text: "everything", verdict: "ok", why: "the writer says so itself" }] };
 }
@@ -109,8 +124,10 @@ if (what === "tool") {
 if (what === "exec") say({ type: "item.completed", item: { type: "tool_call", tool: "exec", status: "failed" } });
 if (what === "quota") broke("You've hit your usage limit. Your limit resets at 3pm.");
 if (what === "signed_out") broke("Not logged in. Please run /login");
+if (what === "broken") broke("stream disconnected");
 
 if (role === "reviewer") {
-  answer(JSON.stringify({ review: data.lines.map((l) => ({ n: l.n, verdict: what === "more" && l.n === 0 ? "more" : "ok", why: what === "more" && l.n === 0 ? "names more than the fact" : "says only the fact" })) }));
+  const bad = (l) => (what === "more" && l.n === 0) || (scenario.refuse ?? []).some((w) => l.text.includes(w) && !JSON.stringify(l.facts).includes(w));
+  answer(JSON.stringify({ review: data.lines.map((l) => ({ n: l.n, verdict: bad(l) ? "more" : "ok", why: bad(l) ? "names more than the fact" : "says only the fact" })) }));
 } else answer(what === "notjson" ? "I am sorry, here is some prose." : `Here it is:\n\`\`\`json\n${JSON.stringify(draft())}\n\`\`\``);
 if (late) fs.writeFileSync(at("late-done"), "1");

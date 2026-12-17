@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { hintNote, hintText } from "@/app/apply/prep-text";
 import { CopyField } from "@/components/CopyField";
+import { ToCheck } from "@/components/ToCheck";
 import { mineCount, type Form, type Question } from "@/lib/form";
 import { tFor, type Locale } from "@/lib/i18n";
 
@@ -96,21 +97,19 @@ function Row({ x, cardId, locale, pdfReady, visa }: { x: Question; cardId: numbe
   const marked = !!x.check && !!x.value, fromProfile = x.check === "legal" || x.check === "voluntary";
   // a marked answer of the AI says so in yellow below: the plain remark would only repeat it
   const note = marked && !fromProfile && x.hint?.code !== "review" ? undefined
-    : x.source === "ai" && x.hint?.code !== "review" ? t("AI 按你的事实答的，提交前看一眼", "Answered by AI from your facts: check before you submit") : hintNote(t, x.hint, visa);
+    : x.source === "ai" && x.hint?.code !== "review" && x.hint?.code !== "fallback" ? t("AI 按你的事实答的，提交前看一眼", "Answered by AI from your facts: check before you submit") : hintNote(t, x.hint, visa);
   const field = <CopyField label={x.label + (x.required ? " *" : "")} value={x.value} note={note} locale={locale} cardId={cardId} field={x.source || x.id}
     multiline={x.type === "textarea" || x.value.length > 120} />;
   if (!marked) return field;
   // answered for the user, from the profile or by the AI: a yellow edge and a sentence, every time, to be checked
   return (
-    <div data-check={x.check} className="-mx-3 border-l-4 border-l-amber-500 pr-3 pl-2">
-      {field}
-      <p className="-mt-1 pb-2.5 text-xs text-amber-800">
-        {x.check === "legal" ? t("按你的档案填的，请核对。", "Filled from your profile, please check.")
-          : x.check === "voluntary" ? t("自愿题，按你的档案填的，请核对。", "Voluntary, filled from your profile, please check.")
-          : x.options.length > 0 || x.type === "checkbox" ? t("AI 代选的，请核对。", "Chosen by your AI, please check.")
-          : t("AI 写的，请核对。", "Written by your AI, please check.")}
-        {fromProfile && <>{" "}<Link href="/profile#form-answers" className="underline">{t("在档案里改 →", "Change in profile →")}</Link></>}
-      </p>
-    </div>
+    <ToCheck kind={x.check!} why={<>
+      {x.check === "legal" ? t("按你的档案填的，请核对。", "Filled from your profile, please check.")
+        : x.check === "voluntary" ? t("自愿题，按你的档案填的，请核对。", "Voluntary, filled from your profile, please check.")
+        : x.hint?.code === "fallback" ? hintNote(t, x.hint)
+        : x.options.length > 0 || x.type === "checkbox" ? t("AI 代选的，请核对。", "Chosen by your AI, please check.")
+        : t("AI 写的，请核对。", "Written by your AI, please check.")}
+      {fromProfile && <>{" "}<Link href="/profile#form-answers" className="underline">{t("在档案里改 →", "Change in profile →")}</Link></>}
+    </>}>{field}</ToCheck>
   );
 }

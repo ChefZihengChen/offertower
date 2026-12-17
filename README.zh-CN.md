@@ -62,6 +62,8 @@ npm run dev
 
 读旧简历、整理经历、写简历这些需要 AI 的事，交给你电脑上已经在用的 AI 编程工具。它用你已有的订阅，网页不需要 API Key。**网页要一直开着**（第一部分的 `npm run dev`）。
 
+电脑上还没有 AI 工具的话，先装 [Claude Code](https://code.claude.com/docs/en/quickstart) 或 [Codex](https://developers.openai.com/codex/cli) 中的一个，用你的订阅账号登录。
+
 让 AI 干活有两种方式：
 
 - **在对话里**（Claude Code、Codex、Antigravity 都行）：在这个文件夹里打开它，跟它说话。它只通过仓库根目录的一个小命令 `node oj.mjs` 跟网页打交道。建档和底稿简历用这种方式。

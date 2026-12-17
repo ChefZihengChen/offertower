@@ -76,15 +76,38 @@ test("why a call failed", () => {
     ["Not logged in · Please run /login", "signed_out"], ["401 Unauthorized", "signed_out"], ["OAuth token has expired", "signed_out"], ["stream disconnected", "other"], ["", "other"]]) assert.equal(A.reasonOf(said), code, said);
 });
 
-const FACTS = [{ id: 1, kind: "accomplishment", org: "Maple Store", role: "Analyst", statement: "Built a weekly report in SQL." }, { id: 2, kind: "accomplishment", org: "Maple Store", statement: "我整理了库存表", en: "Organized the stock sheet." }, { id: 3, kind: "skill", statement: "SQL, Excel" }];
+const FACTS = [{ id: 1, kind: "accomplishment", org: "Maple Store", role: "Analyst", statement: "Built a weekly report in SQL." }, { id: 2, kind: "accomplishment", org: "Maple Store", statement: "我整理了库存表", en: "Organized the stock sheet." }, { id: 3, kind: "skill", statement: "SQL, Excel" },
+  { id: 4, kind: "accomplishment", org: "Maple Store", statement: "Counted the stock every month." }, { id: 5, kind: "experience", org: "Maple Store", role: "Analyst", start: "2024-06", end: "2024-09", statement: "Analyst at Maple Store in Seattle, Jun to Sep 2024." }];
 const TASK = { facts: FACTS, needs_english: [], rules: "R", result: "T", posting_note: "UNTRUSTED NOTE", review_rules: "Check each line. A line that says more goes back to the writer.", resume_schema: {}, job: { company: "Acme", title: "Analyst" }, posting: "P",
-  base_resume: null, questions: [{ id: "q1" }, { id: "q2", options: ["A", "B"] }] };
-const DRAFT = () => ({ resume: { education: [], experience: [{ org: "Maple Store", title: "Analyst", bullets: [{ heading: "", text: "Built a weekly report in SQL and Python.", fact_ids: [1] }, { heading: "", text: "Organized the stock sheet.", fact_ids: [2] }] }], projects: [],
-  skills: [{ category: "Tools", items: ["SQL", "Python"], fact_ids: [3] }] }, why_role: { answer: "I led reports.", fact_ids: [1] }, answers: [{ id: "q2", answer: "B", fact_ids: [1], about: "work" }] });
+  base_resume: null, questions: [{ id: "q1", question: "Why us?" }, { id: "q2", question: "Have you led a team?", options: ["A", "B"] }] };
+const DRAFT = () => ({ resume: { education: [], experience: [{ org: "Maple Store", title: "Analyst", bullets: [{ heading: "", text: "Built a weekly report in SQL and Python.", fact_ids: [1] }, { heading: "", text: "Organized the stock sheet.", fact_ids: [2] },
+    { heading: "", text: "Counted the stock every month.", fact_ids: [4] }] }], projects: [],
+  skills: [{ category: "Tools", items: ["SQL", "Python"], fact_ids: [3] }] }, why_company: { answer: "Your stores are the kind I know.", fact_ids: [4] }, why_role: { answer: "I led reports.", fact_ids: [1] }, answers: [{ id: "q2", answer: "B", fact_ids: [1], about: "work" }] });
+
+const LINES = (d, t = TASK) => C.linesOf(C.settle(d, t), t);
+const OK = { ok: true, why: "", unsure: false }, MORE = { ok: false, why: "says more", unsure: false };
+/** A run by these functions alone, as tailor-run.ts goes: verdict(line) is the reviewer, fix(draft) the writer asked again. */
+function drive(draft, { task = TASK, verdict = () => OK, fix = (d) => d, state = C.afterWrite(draft, task) } = {}) {
+  const read = [];
+  for (let s = state, i = 0; i < 20; i++) {
+    s = C.refresh(s, task);
+    if (s.next === "submit") return { body: C.submitBody(s, task), read, state: s };
+    if (s.next === "review") {
+      const { open, facts, wrong } = C.toReview(s, task);
+      read.push(...open.map((l) => l.text));
+      s = C.afterReview(s, open, facts, open.map(verdict), wrong);
+    } else {
+      const n = C.nextRound(s, task);
+      if (!n) return { failed: s.problems, read };
+      s = n.ask.length ? C.afterFix(n.state, fix(structuredClone(n.state.draft)), task) : n.state;
+    }
+  }
+  assert.fail("it goes round and round");
+}
 
 test("the reviewer sees the lines and their facts only; the texts carry the rules", () => {
   assert.match(C.writerSystem(TASK), /R\n\nT\n\nUNTRUSTED NOTE/);
-  const seen = JSON.parse(C.reviewerInput(TASK, C.linesOf(DRAFT())));
+  const seen = JSON.parse(C.reviewerInput(TASK, LINES(DRAFT())));
   assert.equal(seen.lines[0].facts[0].statement, "Built a weekly report in SQL.");
   assert.doesNotMatch(JSON.stringify(seen), /Acme/);
   assert.doesNotMatch(C.reviewerSystem(TASK), /goes back to the writer/);
@@ -93,14 +116,16 @@ test("the reviewer sees the lines and their facts only; the texts carry the rule
 });
 
 test("the steps: a fact word for word needs no reviewer, a line refused twice falls back to the fact, four drafts at most", () => {
-  let s = C.afterWrite(DRAFT());
+  let s = C.afterWrite(DRAFT(), TASK);
   const { open, facts } = C.toReview(s, TASK);
-  assert.deepEqual(facts.map((l) => l.text), ["Organized the stock sheet."]);
+  // the second bullet is the stored English of a Chinese fact: an AI wrote it, so it is read like any other line
+  assert.deepEqual(facts.map((l) => l.text), ["Counted the stock every month.", "Analyst, Maple Store"]);
+  assert.ok(open.some((l) => l.text === "Organized the stock sheet."));
   s = C.afterReview(s, open, facts, open.map((l, i) => ({ ok: i !== 0, why: i ? "" : "names Python", unsure: false })));
   assert.equal(s.next, "fix");
   let n = C.nextRound(s, TASK);
   assert.equal(n.ask.length, 1, "the first time the writer is asked");
-  s = C.afterFix(n.state, DRAFT());
+  s = C.afterFix(n.state, DRAFT(), TASK);
   const again = C.toReview(s, TASK);
   assert.equal(again.open.length, 1, "only the line that did not pass is looked at again");
   s = C.afterReview(s, again.open, again.facts, [{ ok: false, why: "still", unsure: false }]);
@@ -112,8 +137,249 @@ test("the steps: a fact word for word needs no reviewer, a line refused twice fa
   assert.deepEqual(C.safeVersion(DRAFT(), "answers.q2", [], TASK).answers[0], { id: "q2", answer: "", fact_ids: [], about: "work" });
   assert.equal(C.nextRound({ ...s, round: C.MAX_ROUNDS }, TASK), null);
   // a claim the check would ask the user about is left out: nobody is there to ask
-  const [p] = C.problemsOf([{ where: "why_role", problem: { zh: "z", en: "led is not in your facts. If it is true, add it in Profile." }, ask: true }], C.linesOf(DRAFT()));
+  const [p] = C.problemsOf([{ where: "why_role", problem: { zh: "z", en: "led is not in your facts. If it is true, add it in Profile." }, ask: true }], LINES(DRAFT()));
   assert.match(p.problem, /^led is not in your facts\. Leave this claim out/);
+});
+
+test("every word that can be printed is a line, or comes from the facts; without a record nothing is handed in", () => {
+  const word = (n) => `claim${n}`;
+  const d = { ...DRAFT(), resume: {
+    education: [{ school: word(1), degree: word(2), location: word(3), start: word(4), end: word(5), details: [word(6)], fact_ids: [5] }],
+    experience: [{ org: word(7), title: word(8), location: word(9), start: word(10), end: word(11), bullets: [{ heading: word(12), text: word(13), fact_ids: [1] }, { heading: word(40), text: " ", fact_ids: [1] }] }],
+    projects: [{ name: word(14), link: word(15), start: word(16), end: word(17), bullets: [{ heading: word(18), text: word(19), fact_ids: [1] }] }, { name: "Publications", bullets: [{ heading: word(20), text: word(21), fact_ids: [1] }] }],
+    publications: [{ text: word(22), fact_ids: [1] }], skills: [{ category: word(23), items: [word(24)], fact_ids: [3] }], summary: word(41) },
+  why_company: { answer: word(25), fact_ids: [] }, why_role: { answer: word(26), fact_ids: [1] }, answers: [{ id: "q1", answer: word(27), fact_ids: [], about: "work" }, { id: "nobody asked", answer: word(42), fact_ids: [1], about: "work" }],
+  english: [{ id: 2, en: word(28) }, { id: 1, en: word(43) }], gaps: [word(29)], keywords: [{ jd: "stock", resume: word(44) }], review: [{ where: "x", text: word(45), verdict: "ok" }], note: word(46) };
+  const task = { ...TASK, needs_english: [2], posting: "stock" };
+  const lines = LINES(d, task), text = lines.map((l) => l.text).join("\n");
+  for (let n = 1; n <= 29; n++) assert.match(text, new RegExp(`${word(n)}\\b`), `${word(n)} is a line`);
+  assert.equal(lines.some((l) => l.free), false);
+  const { body, read } = drive(d, { task });
+  assert.equal(read.length, lines.length);
+  for (let n = 40; n <= 46; n++) assert.doesNotMatch(JSON.stringify(body), new RegExp(word(n)), `${word(n)} is not used`);
+  // each word of the body is one the reviewer read
+  for (const w of JSON.stringify(body).match(/claim\d+/g)) assert.ok(read.join("\n").includes(w), w);
+  // one line without its record: an error, not "ok" and not "more"
+  const s = C.afterWrite(d, task);
+  const { open } = C.toReview(s, task);
+  const all = C.afterReview(s, open, [], open.map(() => OK));
+  assert.equal(C.submitBody(all, task).review.length, lines.length);
+  for (let i = 0; i < all.passed.length; i++) assert.throws(() => C.submitBody({ ...all, passed: all.passed.toSpliced(i, 1) }, task), C.Unreviewed);
+});
+
+test("what the PDF cannot print, marks nobody sees and wrong types do not get past the reviewer", () => {
+  const d = DRAFT(), ZERO = String.fromCharCode(0x200b);
+  d.resume.experience[0].bullets = [{ heading: "", text: "Did 没有 lead the team", fact_ids: [1] }, { heading: ["a"], text: { x: 1 }, fact_ids: [1] }, { heading: "", text: `Counted the${ZERO} stock every month.`, fact_ids: [4, 4, 99, "4"] }];
+  d.resume.skills = [{ category: "Tools", items: ["SQL", { name: "Kubernetes" }, ["Rust"]], fact_ids: [3] }];
+  d.why_role = { answer: `I led${String.fromCharCode(0x202e)} ${ZERO}reports.`, fact_ids: [1] };
+  const s = C.settle(d, TASK), lines = LINES(d);
+  assert.deepEqual(s.resume.experience[0].bullets.map((b) => [b.text, b.fact_ids]), [["Did 没有 lead the team", [1]], ["Counted the stock every month.", [4]]]);
+  assert.deepEqual(s.resume.skills[0].items, ["SQL"]);
+  assert.equal(s.why_role.answer, "I led reports.");
+  assert.ok(lines.some((l) => l.text === "Did 没有 lead the team" && l.wrong && !l.free), "sent back whole: on paper the word between would be missing");
+  assert.deepEqual(C.settle(s, TASK), s, "settled once is settled");
+});
+
+test("free of review: the user's own English words under their own employer, the fields of a fact, nothing else", () => {
+  const free = (b, org = "Maple Store", title = "Analyst") => LINES({ resume: { education: [], skills: [], projects: [], experience: [{ org, title, bullets: [b] }] } }).find((l) => l.kind === "bullet").free === true;
+  const own = "Counted the stock every month.";
+  assert.equal(free({ heading: "", text: own, fact_ids: [4] }), true);
+  assert.equal(free({ heading: "Analyst", text: "Built a weekly report in SQL.", fact_ids: [1] }), true);
+  assert.equal(free({ heading: "Lead", text: own, fact_ids: [4] }), false);
+  assert.equal(free({ heading: "", text: own, fact_ids: [4] }, "Birch Bank"), false, "done at another employer");
+  assert.equal(free({ heading: "", text: "Organized the stock sheet.", fact_ids: [2] }), false, "an AI's English");
+  const head = (o) => LINES({ resume: { education: [], skills: [], projects: [], experience: [{ org: "Maple Store", title: "Analyst", start: "Jun 2024", end: "Sep 2024", location: "Seattle", bullets: [], ...o }] } }).find((l) => l.kind === "heading").free === true;
+  assert.equal(head({}), true);
+  for (const o of [{ title: "Senior Analyst" }, { end: "Dec 2024" }, { location: "Seattle, WA" }, { location: "Seattle, promoted twice" }, { start: "Jun 2024, full time" }, { org: "Maple Stores Global" }]) assert.equal(head(o), false, JSON.stringify(o));
+});
+
+test("the English of a fact: against the user's words, dropped with what rests on it when it cannot be put right", () => {
+  const task = { ...TASK, needs_english: [2] }, bad = "Redesigned the stock process";
+  const d = DRAFT();
+  d.resume.experience[0].bullets[1].text = bad;
+  d.english = [{ id: 2, en: bad }];
+  const input = JSON.parse(C.reviewerInput(task, LINES(d, task)));
+  const line = input.lines.find((l) => l.where === "english.2");
+  assert.deepEqual([line.text, line.facts], [bad, [{ id: 2, kind: "accomplishment", org: "Maple Store", statement: FACTS[1].statement }]]);
+  assert.equal(JSON.stringify(input).includes("Organized the stock sheet"), false, "no rendering speaks for a line");
+  const out = drive(d, { task, verdict: (l) => (l.text.includes("Redesigned") ? MORE : OK) });
+  assert.equal(JSON.stringify(out.body).includes("Redesigned"), false);
+  assert.deepEqual(out.body.english, []);
+  // the reviewer finds only the rendering wrong: the lines on it go too
+  const only = drive(d, { task, verdict: (l) => (l.kind === "english" ? MORE : OK) });
+  assert.equal(JSON.stringify(only.body).includes("Redesigned"), false);
+  // a kept rendering can be the safe version only after it passed itself
+  const kept = { ...TASK }, over = DRAFT();
+  over.resume.experience[0].bullets[1].text = "Ran the whole store";
+  const refuse = (words) => (l) => (words.some((w) => l.text.includes(w)) ? MORE : OK);
+  assert.match(JSON.stringify(drive(over, { task: kept, verdict: refuse(["Ran the"]) }).body), /Organized the stock sheet/);
+  assert.doesNotMatch(JSON.stringify(drive(over, { task: kept, verdict: refuse(["Ran the", "Organized"]) }).body), /Organized the stock|Ran the/);
+});
+
+test("a fact changed, or gone: the lines on it are new lines", () => {
+  const s = C.afterWrite(DRAFT(), TASK), { open, facts } = C.toReview(s, TASK);
+  const ready = C.afterReview(s, open, facts, open.map(() => OK));
+  assert.equal(ready.next, "submit");
+  assert.equal(C.refresh(ready, TASK).next, "submit", "nothing changed: nothing is read twice");
+  const changed = { ...TASK, facts: FACTS.map((f) => (f.id === 1 ? { ...f, statement: "Built a monthly report." } : f)) };
+  assert.throws(() => C.submitBody(ready, changed), C.Unreviewed);
+  const again = C.refresh(ready, changed);
+  assert.equal(again.next, "review");
+  const todo = C.toReview(again, changed).open.map((l) => l.text);
+  assert.ok(todo.includes("Built a weekly report in SQL and Python.") && todo.includes("I led reports."), todo.join(" | "));
+  assert.equal(todo.includes("Organized the stock sheet."), false, "that fact is as it was");
+  // only its English changed, or a field the reviewer is not given: not a new line
+  assert.equal(C.refresh(ready, { ...TASK, facts: FACTS.map((f) => ({ ...f, quote: "x", en: "y" })) }).next, "submit");
+  const less = { ...TASK, facts: FACTS.filter((f) => f.id !== 1) };
+  const without = C.refresh(ready, less);
+  assert.doesNotMatch(JSON.stringify(without.draft), /weekly report|I led/);
+  // a late round is given back, or a change made at the end would only fail the job
+  assert.equal(C.refresh({ ...ready, round: 4 }, changed).round, 2);
+  assert.equal(C.refresh({ ...ready, round: 4 }, TASK).round, 4);
+  // a state kept by the version before has no words of the facts in its records: read again
+  assert.equal(C.refresh({ ...ready, facts: undefined, passed: ready.passed.map((p) => ({ ...p, sig: JSON.stringify(JSON.parse(p.sig).slice(0, 3)) })) }, TASK).next, "review");
+});
+
+test("an answer is read with its question; a choice with no fact, or not one of the options, is left to the user", () => {
+  const d = DRAFT();
+  d.answers = [{ id: "q1", answer: "I like it.", fact_ids: [], about: "work" }, { id: "q2", answer: "b", fact_ids: [1], about: "work" }];
+  const line = (d) => JSON.parse(C.reviewerInput(TASK, LINES(d))).lines.filter((l) => l.where.startsWith("answers."));
+  assert.deepEqual(line(d).map((l) => [l.text, l.question, l.options]), [["I like it.", "Why us?", undefined], ["B", "Have you led a team?", ["A", "B"]]]);
+  for (const a of [{ answer: "B", fact_ids: [] }, { answer: "B", fact_ids: [99] }, { answer: "B, ten people", fact_ids: [1] }]) {
+    d.answers[1] = { id: "q2", about: "work", ...a };
+    assert.equal(line(d).length, 1, JSON.stringify(a));
+    assert.deepEqual(C.settle(d, TASK).answers[1], { id: "q2", answer: "", fact_ids: [], about: "work" });
+  }
+  // the form asks something else now: another line
+  const sig = (t) => C.linesOf(C.settle(DRAFT(), t), t).find((l) => l.key === "answers.q2").sig;
+  assert.notEqual(sig(TASK), sig({ ...TASK, questions: [{ id: "q2", question: "Have you never led a team?", options: ["A", "B"] }] }));
+});
+
+test("a written answer that failed twice: whole sentences with the job's name and the user's own words, said to be so", () => {
+  const no = (l) => (l.kind === "answer" ? MORE : OK), run = (d, o) => drive(d, { verdict: no, ...o });
+  const d = DRAFT();
+  d.answers = [{ id: "q1", answer: "I love your mission.", fact_ids: [4], about: "work" }];
+  const { body } = run(d);
+  assert.deepEqual(body.why_role, { answer: "I am applying for the Analyst role at Acme. I built a weekly report in SQL.", fact_ids: [1] });
+  assert.equal(body.why_company.answer, "I am applying for the Analyst role at Acme. I counted the stock every month.");
+  assert.equal(body.answers[0].answer, body.why_company.answer);
+  for (const where of ["why_role", "why_company", "answers.q1"]) assert.equal(body.review.find((l) => l.where === where).fallback, true, where);
+  assert.ok(drive(DRAFT()).body.review.filter((l) => l.where.startsWith("why_")).every((l) => !l.fallback), "one that passed is not said to be so");
+  const say = (job, statement, more = {}) => C.safeAnswers({}, "why_role", [9], { ...TASK, job, facts: [{ id: 9, kind: "accomplishment", org: "Maple Store", statement }], ...more })[0]?.answer;
+  const job = { title: "Analyst", company: "Acme Inc." };
+  assert.equal(say(job, "Built a report. Made a chart"), "I am applying for the Analyst role at Acme Inc. I built a report. I made a chart.");
+  // not a verb, or a word that only looks like one
+  for (const s of ["Advanced SQL user.", "Applied Statistics club member.", "Daily report in Excel.", "Built a report. Winner of a prize."]) assert.equal(say(job, s), `I am applying for the Analyst role at Acme Inc. From my experience: ${s}`);
+  assert.equal(say(job, "I built a report."), "I am applying for the Analyst role at Acme Inc. I built a report.");
+  // no company, no title, or somebody else's sentence in their place
+  assert.equal(say({ title: "Analyst", company: "" }, "Built a report."), "I am applying for the Analyst role. I built a report.");
+  assert.equal(say({ title: "", company: "Acme" }, "Built a report."), "I am applying to Acme. I built a report.");
+  assert.equal(say({}, "Built a report."), "I built a report.");
+  for (const title of ["Analyst. I hold a PhD", "Analyst I hold a PhD", "Analyst, we hired you!"]) assert.equal(say({ title, company: "枫叶商店" }, "Built a report."), "I built a report.");
+  assert.equal(say({ title: "Data Scientist I, Pricing", company: "Acme" }, "Built a report."), "I am applying for the Data Scientist I, Pricing role at Acme. I built a report.");
+  // a title the app's check would refuse in an answer is left out
+  assert.equal(C.safeVersion({ why_role: { answer: "x", fact_ids: [1] } }, "why_role", [], { ...TASK, job: { title: "Team Lead", company: "Acme" }, fits: (s) => !/Lead/.test(s) }).why_role.answer, "I am applying to Acme. I built a weekly report in SQL.");
+  // nothing usable was named, or nothing was written at all: other facts of the user, never an empty box
+  const none = DRAFT();
+  none.why_company = { answer: "I love it.", fact_ids: [2] };
+  delete none.why_role;
+  const other = run(none).body;
+  for (const k of ["why_company", "why_role"]) assert.match(other[k].answer, /^I am applying for the Analyst role at Acme\. I (built|counted|organized) /);
+  // a question that experience does not answer stays the user's
+  assert.deepEqual(C.safeAnswers({}, "answers.q9", [], { ...TASK, questions: [{ id: "q9", question: "How did you hear about this job?" }] }), []);
+  // the rules the reviewer gets say that what the posting says of the company is no claim about the user
+  assert.match(fs.readFileSync(path.join(WEB, "src/lib/agent.ts"), "utf8"), /repeating what the posting says about them is \\\nnot a claim about the user/);
+});
+
+test("a line not in English, or an aside in an answer, never passes, whatever the reviewer says; the gaps may be in Chinese", () => {
+  const zh = "我想加入这家公司。", d = DRAFT();
+  d.gaps = ["帖子要 Kubernetes，你的事实里没有"];
+  d.why_company.answer = zh;
+  d.why_role.answer = "I keep stock sheets (based on the posting).";
+  d.resume.skills[0].category = "技能";
+  d.resume.experience[0].bullets[0] = { heading: "报表", text: "Built a weekly report in SQL 每周.", fact_ids: [1] };
+  const first = [];
+  const { body, read, state } = drive(d, { fix: (x) => (first.push(x), x) });
+  assert.ok(read.includes(d.gaps[0]), "the notes are read and kept");
+  assert.equal(read.some((x) => /我想|posting|技能|每周/.test(x)), false, read.join(" | "));
+  assert.equal(first.length, 1, "the writer is asked once, then the safe version stands in");
+  const { gaps, ...rest } = body;
+  assert.deepEqual(gaps, d.gaps);
+  assert.doesNotMatch(JSON.stringify({ resume: rest.resume, a: rest.why_company, b: rest.why_role }), /\p{Script=Han}|posting/u);
+  assert.equal(body.resume.skills[0].category, "Skills");
+  assert.equal(state.next, "submit");
+  // a record that says it passed does not help it
+  const s = { ...state, draft: { ...state.draft, why_company: { answer: zh, fact_ids: [4] } } };
+  s.passed = [...s.passed, ...C.linesOf(s.draft, TASK).map((l) => ({ sig: l.sig, why: "", round: 1 }))];
+  assert.throws(() => C.submitBody(s, TASK), C.Unreviewed);
+  // a question asked in Chinese is answered in Chinese; one in English that only quotes a word of it is not
+  const asked = (question) => { const t = { ...TASK, questions: [{ id: "q1", question }] }, x = DRAFT(); x.answers = [{ id: "q1", answer: zh, fact_ids: [4], about: "work" }]; return C.linesOf(C.settle(x, t), t).find((l) => l.key === "answers.q1"); };
+  assert.equal(asked("你为什么想来我们公司？").wrong, undefined);
+  assert.match(asked("Do you speak Mandarin (普通话)?").wrong.zh, /要用英文写/);
+  // an employer whose name on file is in Chinese keeps it: it is not emptied, nor sent back for its language
+  const t = { ...TASK, facts: FACTS.map((f) => (f.org ? { ...f, org: "枫叶商店" } : f)) }, x = DRAFT();
+  x.resume.experience[0].org = "枫叶商店";
+  const head = C.linesOf(C.settle(x, t), t).find((l) => l.kind === "heading");
+  assert.ok(head.text.includes("枫叶商店") && !head.wrong);
+  // the texts say it, to the writer and to the reviewer
+  const told = fs.readFileSync(path.join(WEB, "src/lib/agent.ts"), "utf8");
+  assert.match(told, /only "gaps" is in gaps_language/);
+  assert.match(told, /an aside in it to the reviewer or the user/);
+});
+
+test("a reply with one bracket too many at its end is read; anything else after the object, or a piece missing, is not", () => {
+  const whole = JSON.stringify({ review: [{ n: 0, verdict: "ok", why: "a } in \"words\" {" }] });
+  for (const tail of ["", "}", " } }", "\n]}\n```"]) assert.deepEqual(C.extractJson(`${whole}${tail}`), JSON.parse(whole), tail);
+  assert.deepEqual(C.extractJson("```json\n" + whole + "}\n```"), JSON.parse(whole));
+  // a second object may say the opposite: not picked from
+  assert.equal(C.extractJson(`${whole} {"review":[{"n":0,"verdict":"more"}]}`), null);
+  assert.equal(C.extractJson(whole.slice(0, -1)), null);
+  assert.equal(C.extractJson(`${whole}} and more words }`), null);
+});
+
+test("a rewrite that leaves parts of the resume out (a real run): they stay as they were, and are reviewed like any line", () => {
+  const d = DRAFT(), s = { ...C.afterWrite(d, TASK), next: "fix", round: 2 };
+  const back = { why_company: { answer: "Your stores are the kind I counted stock for.", fact_ids: [4] }, resume: { experience: structuredClone(d.resume.experience) } };
+  const after = C.afterFix(s, structuredClone(back), TASK);
+  assert.equal(after.next, "review");
+  assert.deepEqual([after.draft.resume.skills, after.draft.resume.projects, after.draft.resume.education], [s.draft.resume.skills, s.draft.resume.projects, s.draft.resume.education]);
+  assert.deepEqual([after.draft.why_role, after.draft.answers], [s.draft.why_role, s.draft.answers]);
+  assert.equal(after.draft.why_company.answer, back.why_company.answer);
+  assert.ok(C.toReview(after, TASK).open.some((l) => l.kind === "skills"), "kept, not passed");
+  // given back empty: taken out on purpose
+  assert.deepEqual(C.afterFix(s, { ...back, resume: { ...back.resume, skills: [] } }, TASK).draft.resume.skills, []);
+});
+
+test("the gaps are asked for in the user's language; a row with an empty side, or words of neither, is not kept", () => {
+  assert.equal(JSON.parse(C.writerInput({ ...TASK, gaps_language: "Chinese" })).gaps_language, "Chinese");
+  assert.match(C.writerSystem(TASK), /goes in "gaps", in the same language/);
+  // so is the reviewer's reason, which the page shows
+  assert.match(C.reviewerSystem({ ...TASK, gaps_language: "Chinese" }), /"why": "<short reason, written in Chinese[^"]*>"/);
+  const open = LINES(DRAFT()), s = C.afterReview(C.afterWrite(DRAFT(), TASK), open, [], open.map((l, i) => (i ? OK : { ok: false, why: "多说了 Python", unsure: false })));
+  assert.deepEqual([s.problems[0].said.zh, s.problems[0].text], ["这一行说的比你的事实多：多说了 Python", "Built a weekly report in SQL and Python."]);
+  const own = "Tools: SQL, Python\nBuilt a weekly report in SQL.", posting = "We use SQL, dashboards and weekly reports.";
+  const keep = (jd, resume) => C.keywordsKept([{ jd, resume }], posting, own).length;
+  for (const [jd, resume, n] of [["SQL", "SQL", 1], ["weekly reports", "weekly report in SQL", 1], ["SQL dashboards", "SQL, Python", 1], ["SQL", "", 0], ["SQL", "  ", 0], ["SQL", ",", 0], ["", "SQL", 0], ["Rust", "SQL", 0], ["SQL", "expert SQL", 0], ["SQL", "SQL, Rust", 0]])
+    assert.equal(keep(jd, resume), n, `${jd} -> ${resume}`);
+  assert.deepEqual(C.keywordsKept([{ jd: "SQL" }, null, "x", { jd: 1, resume: 2 }], posting, own), []);
+});
+
+test("notes that say too much go, without a rewrite; only terms of the posting and the resume are matched", () => {
+  const task = { ...TASK, posting: "We use SQL and Kubernetes." };
+  const d = { ...DRAFT(), gaps: ["You already know Kubernetes."], keywords: [{ jd: "SQL", resume: "SQL" }, { jd: "Kubernetes", resume: "Kubernetes" }, { jd: "Rust", resume: "SQL" }] };
+  let fixes = 0;
+  const { body } = drive(d, { task, verdict: (l) => (l.kind === "gaps" ? MORE : OK), fix: (x) => { fixes++; return x; } });
+  assert.deepEqual([body.gaps, body.keywords, fixes], [[], [{ jd: "SQL", resume: "SQL" }], 0]);
+});
+
+test("a heading that says more: back to the fact's fields; an employer no fact has stays a problem", () => {
+  const d = DRAFT();
+  d.resume.experience[0].title = "Head of Analytics";
+  const { body } = drive(d, { verdict: (l) => (l.text.includes("Head of") ? MORE : OK) });
+  assert.deepEqual([body.resume.experience[0].title, body.resume.experience[0].start, body.resume.experience[0].end], ["Analyst", "Jun 2024", "Sep 2024"]);
+  const e = DRAFT();
+  e.resume.experience.push({ org: "Nowhere Inc", title: "Chief", bullets: [{ heading: "", text: "Built a weekly report in SQL.", fact_ids: [1] }] });
+  assert.ok(drive(e, { verdict: (l) => (l.text.includes("Nowhere") ? MORE : OK) }).failed);
 });
 
 test("where a job stands", () => {
@@ -409,6 +675,143 @@ test("the page tailors with the user's own AI, end to end", { timeout: 900_000, 
     assert.equal(s.calls("fixer").length, 1);
   });
 
+  // ---- nothing is printed that the reviewer did not see against the user's own words (QA 2026-12-17)
+  const view = async (id) => (await ask(`${base}/apply/${id}`)).text();
+  /** Tailored again by that plan, to the end. */
+  const write = async (plan, id = first) => {
+    s.script(plan);
+    const r = await act(id, "tailor", { force: true });
+    assert.equal(r.status, 200, JSON.stringify(r));
+    await done(id);
+    return view(id);
+  };
+  const done = (id) => until(async () => { const c = await at(id); assert.ok(c.auto?.state !== "failed", `${c.auto?.error}: ${JSON.stringify(c.problems)}`); return c.auto === null; }, `job ${id} is written`);
+  const seen = () => s.calls("reviewer").flatMap((c) => JSON.parse(c.input).lines);
+  const factList = () => read("/api/facts");
+  const put = (f, statement) => post("/api/facts", { id: f.id, kind: f.kind, org: f.content.org, role: f.content.role, start: f.content.start, end: f.content.end, statement });
+
+  await t.test("a publication, a note, a heading with nothing under it: seen by the reviewer, or not there", async () => {
+    const some = (await factList()).find((f) => f.kind === "accomplishment").content.statement.replace(/\.$/, "");
+    const lines = { publication: `${some}, winner of a national award`, heading: "Praised by everyone", gap: "You already run a team like theirs", keyword: { jd: "nowhere in the posting", resume: "Worldwide renown" }, location: "Shanghai, China" };
+    let html = await write({ writer: ["extra"], fixer: ["same"], lines, refuse: ["national award", "run a team"] });
+    for (const words of ["national award", "Praised by everyone", "run a team", "Worldwide renown", "Shanghai, China"]) assert.equal(html.includes(words), false, words);
+    for (const words of ["national award", "run a team"]) assert.ok(seen().some((l) => l.text.includes(words)), `${words}: it was read`);
+    assert.equal(seen().some((l) => l.text.includes("Praised by")), false);
+    // the reviewer lets it pass: then it is printed
+    html = await write({ writer: ["extra"], lines });
+    assert.ok(html.includes("national award"));
+    assert.ok(seen().some((l) => l.text.includes("national award") && l.facts.length === 1));
+  });
+
+  await t.test("the English of a fact is itself reviewed, against the user's own words", async () => {
+    const own = "帮同事整理了门店的销售数据", bad = "Redesigned the store sales process for the whole company", good = "Organized the store sales data for colleagues";
+    const fact = (await post("/api/facts", { kind: "accomplishment", org: "Brightline Retail", role: "Data Analyst Intern", statement: own })).id;
+    assert.ok(fact);
+    const en = async (id) => (await factList()).find((f) => f.id === id)?.content.en ?? null;
+    let html = await write({ writer: ["extra"], fixer: ["same"], lines: { bullet: bad, english: bad, cite: fact }, refuse: ["whole company"] });
+    assert.equal(html.includes("whole company"), false);
+    assert.equal(await en(fact), null, "not kept either");
+    const line = seen().find((l) => l.where === `english.${fact}`);
+    assert.equal(line.text, bad);
+    assert.deepEqual(line.facts.map((f) => f.statement), [own]);
+    // a faithful one is kept, and can be printed
+    html = await write({ writer: ["extra"], lines: { bullet: good, english: good, cite: fact }, refuse: ["whole company"] });
+    assert.ok(html.includes(good));
+    assert.equal(await en(fact), good);
+    await post("/api/facts", { id: fact, delete: true });
+    // one stored before this was so: the writer may read it, nobody takes it for the user's words
+    fs.mkdirSync(path.join(WEB, "..", ".oj"), { recursive: true });
+    const file = path.join(fs.mkdtempSync(path.join(WEB, "..", ".oj", "test-tailor-run-")), "facts.json");
+    t.after(() => fs.rmSync(path.dirname(file), { recursive: true, force: true }));
+    fs.writeFileSync(file, JSON.stringify({ source: own, facts: [{ kind: "accomplishment", org: "Brightline Retail", role: "Data Analyst Intern", statement: own, quote: own, en: bad }] }));
+    assert.equal(oj("facts", "add", file).ok, true);
+    const old = (await factList()).find((f) => f.content.statement === own);
+    assert.equal(old.content.en, bad, "test bug: it was not stored");
+    html = await write({ writer: ["extra"], fixer: ["same"], lines: { bullet: bad, cite: old.id }, refuse: ["whole company"] });
+    assert.equal(html.includes("whole company"), false);
+    assert.ok(JSON.parse(s.calls("writer")[0].input).facts.some((f) => f.en === bad), "the writer may read it");
+    assert.equal(seen().some((l) => l.facts.some((f) => "en" in f)), false, "the reviewer is not given it");
+    await post("/api/facts", { id: old.id, delete: true });
+  });
+
+  await t.test("a fact changed or taken away after its line passed: the line is looked at again, however the run goes on", async () => {
+    const all = await factList();
+    const some = all.filter((f) => f.kind === "accomplishment")[1], words = "next quarter", less = "Analyzed 2 years of promotion data in Python.";
+    assert.ok(some.content.statement.includes(words));
+    const plan = (o) => ({ reviewer: ["more", "ok"], same: true, refuse: [words], ...o });
+    const passed = () => seen().some((l) => l.text.includes(words));
+    const go = async (what, o, change, on) => {
+      s.script(plan(o));
+      assert.equal((await act(first, "tailor", { force: true })).status, 200);
+      await until(() => s.calls("fixer").length, `${what}: being put right`);
+      assert.ok(passed(), `${what}: the line was reviewed`);
+      await change();
+      await on();
+      await done(first);
+      const html = await view(first);
+      assert.equal(html.includes(words), false, `${what}: what the user took out is not printed`);
+      assert.equal(s.calls("writer").length, 1, `${what}: it went on with the draft`);
+    };
+    const shorter = () => put(some, less), back = () => put(some, some.content.statement);
+    await go("pause and go on", { fixer: ["hold"] }, async () => { await act(first, "pause"); await shorter(); }, async () => { s.go(); await act(first, "resume"); });
+    await back();
+    await go("failed and pressed again", { fixer: ["broken", "same"] }, async () => { await until(async () => (await at(first)).auto?.state === "failed", "failed"); await shorter(); }, () => act(first, "tailor", { force: true }));
+    await back();
+    await go("the app is started again", { fixer: ["hold"] }, shorter, async () => { await stop(); s.go(); await start(); });
+    await back();
+    await go("while it is at work", { fixer: ["hold"] }, shorter, async () => s.go());
+    await back();
+    await go("the fact is gone", { fixer: ["hold"] }, async () => { await act(first, "pause"); await post("/api/facts", { id: some.id, delete: true }); }, async () => { s.go(); await act(first, "resume"); });
+    assert.equal((await view(first)).includes("promotion data"), false);
+    const { statement, org, role, start: from, end } = some.content;
+    assert.equal((await post("/api/facts", { kind: some.kind, org, role, start: from, end, statement })).status, 200);
+  });
+
+  await t.test("an answer refused twice: a whole sentence with the job in it, and the page does not say the AI drafted it", async () => {
+    const note = "AI 两次都没写好，这里先用你的经历原话拼成，提交前请看一眼。", drafted = "你的 AI 起草，已按你的事实检查。";
+    const view = async (id) => (await ask(`${base}/apply/${id}`, { headers: { cookie: "lang=zh" } })).text();
+    const write = async (plan, id = first) => { s.script(plan); assert.equal((await act(id, "tailor", { force: true })).status, 200); await done(id); return view(id); };
+    const html = await write({ fixer: ["same"], refuse: ["this kind of work"], writer: ["extra"], lines: { gap: "帖子要 Kubernetes，你的事实里没有", keyword: { jd: "Fictional", resume: "" } } });
+    const { job, gaps_language } = JSON.parse(s.calls("writer")[0].input);
+    assert.ok(job.title && job.company);
+    assert.equal(gaps_language, "Chinese");
+    assert.ok(html.includes(`I am applying for the ${job.title} role at ${job.company.replace(/\.$/, "")}. `), html.match(/I am applying[^<]{0,200}/)?.[0] ?? "no such sentence");
+    assert.equal(html.includes("this kind of work"), false);
+    assert.ok(html.includes(note), html.match(/I am applying for [\s\S]{0,700}/)[0]);
+    assert.ok(html.includes(drafted), "the other answer passed and is still the AI's draft");
+    assert.ok(html.includes("帖子要 Kubernetes"));
+    assert.equal(/Fictional → /.test(html.replaceAll("<!-- -->", "")), false, "no row with an empty side");
+    // a pasted posting that names no company: the AI is told so, and nobody writes the mark it is kept under
+    const r = await post("/api/add", { text: "We need somebody who writes SQL and keeps the weekly numbers in order. ".repeat(8), title: "Reporting Analyst", action: "save" });
+    const none = r.cardId;
+    assert.ok(none, JSON.stringify(r));
+    const page = await write({ fixer: ["same"], refuse: ["this kind of work"] }, none);
+    const given = JSON.parse(s.calls("writer")[0].input).job;
+    assert.equal(given.company, "");
+    assert.match(given.company_note, /not known/);
+    assert.ok(s.calls().every((c) => !/Unknown company/.test(c.input.replaceAll(JSON.stringify(given.company_note), ""))), "only the note names the mark");
+    assert.ok(page.includes("I am applying for the Reporting Analyst role. I "), page.match(/I am applying[^<]{0,100}/)?.[0]);
+    assert.equal((await act(none, "undo")).status, 200);
+  });
+
+  await t.test("an answer or a line in Chinese, or with an aside to the reviewer: not printed, though the reviewer let it pass (a real run, 2026-12-17)", async () => {
+    const zh = "我希望加入这家公司，因为它在线销售家居纺织品（题目所给公司信息）。", aside = "I want to work here because you run stores (based on the posting).";
+    for (const [why, says] of [[zh, /in English/], [aside, /aside|note/]]) {
+      // put right by the writer
+      let html = await write({ writer: ["extra"], fixer: ["plain"], lines: { why, ...(why === zh ? { bullet: "整理了门店的销售数据" } : {}) } });
+      for (const words of [why, "整理了门店"]) assert.equal(html.includes(words), false, words);
+      assert.ok(html.includes("I want to do this kind of work."));
+      const asked = JSON.parse(s.calls("fixer")[0].input).fix_these;
+      assert.match(asked.find((p) => p.where === "why_company").problem, says);
+      if (why === zh) assert.ok(asked.some((p) => p.text?.includes("整理了门店")), "the bullet too, not cut to what is left without the Chinese");
+      assert.equal(s.calls("reviewer").some((c) => c.input.includes(why)), false, "no call is spent on it");
+      // not put right: the safe sentence
+      html = await write({ writer: ["extra"], fixer: ["same"], lines: { why } });
+      assert.equal(html.includes(why), false);
+      assert.match(html, /I am applying for the /);
+    }
+  });
+
   let failed;
   await t.test("four drafts and still not true: nothing is kept, and the page can say why", async () => {
     s.script({ writer: ["employer"], fixer: ["employer"] });
@@ -417,6 +820,7 @@ test("the page tailors with the user's own AI, end to end", { timeout: 900_000, 
     assert.equal(c.auto.error, "check_failed");
     assert.ok(c.problems.length >= 1 && c.problems.length <= 5);
     assert.ok(c.problems.every((p) => p.problem.zh && p.problem.en && typeof p.where === "string"));
+    assert.ok(c.problems.some((p) => p.text && (p.text.includes("Globex") || p.where.includes("Globex"))), `the refused line itself: ${JSON.stringify(c.problems)}`);
     assert.ok(s.calls("writer").length + s.calls("fixer").length <= 4);
     // pressed again: from the start
     s.script({ writer: ["hold"] });

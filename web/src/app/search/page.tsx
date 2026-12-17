@@ -2,6 +2,7 @@ import Link from "next/link";
 import { SampleTag } from "@/components/TailorAll";
 import { JobButtons } from "@/components/JobButtons";
 import { LiveQuota } from "@/components/LiveQuota";
+import { costLine } from "@/components/stage-text";
 import { btn } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { stagesFor } from "@/lib/cards";
@@ -16,6 +17,7 @@ import { placeText, STATE_NAMES, stateLabel } from "@/lib/place";
 import { isRegion, REGIONS, regionCitiesFirst, regionLabel } from "@/lib/place-region-core.mjs";
 import { placeSuggestions } from "@/lib/place-search-core.mjs";
 import { quotaOf } from "@/lib/quota";
+import { aiTools } from "@/lib/tailor-run";
 import { Dots, Place } from "@/components/Place";
 import { PlaceBox } from "./PlaceBox";
 import { SearchForm } from "./SearchForm";
@@ -70,7 +72,7 @@ const PAGE = 30;
 
 export default async function Search({ searchParams }: PageProps<"/search">) {
   const user = await requireUser();
-  const quota = await quotaOf(user.id);
+  const [quota, ai] = await Promise.all([quotaOf(user.id), aiTools(user.id)]);
   const { locale, t } = await getT();
   const sp = await searchParams;
   const one = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
@@ -151,7 +153,8 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
         </div>
       ) : (
         <>
-          <ul className="mt-4 divide-y divide-slate-200 rounded-lg border border-slate-200">
+          {rows.some((j) => j.ats !== "sample") && <p data-cost className="mt-4 text-sm text-slate-600">{costLine(t, ai.tool?.name ?? null)}</p>}
+          <ul className="mt-3 divide-y divide-slate-200 rounded-lg border border-slate-200">
             {rows.slice(0, PAGE).map((j) => (
               // In a narrow window the job stands on top, then the badge, then the two buttons, half the width each.
               // From 640 px up it is one line again.

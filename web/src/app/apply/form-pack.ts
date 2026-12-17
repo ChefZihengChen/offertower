@@ -4,7 +4,7 @@ import { cardView, jobOf, type CardRow } from "@/lib/cards";
 import { json, one, q } from "@/lib/db";
 import { getFacts, getProfile } from "@/lib/feed";
 import { applyDrafts, askList, checkDrafts, classify, countryIn, eduOf, isConsentQuestion, jobPlaces, knownOf, legalPreview, payText, rawOf, salaryFor, withCheck, yearsOf,
-  type Ctx, type Draft, type Form, type Known, type Pay, type Question } from "@/lib/form";
+  type Ctx, type Draft, type Employer, type Form, type Known, type Pay, type Question } from "@/lib/form";
 import { DEGREE } from "@/lib/labels";
 import { canonicalCity, cityKnown } from "@/lib/place-core.mjs";
 import { mayWork } from "@/lib/work-auth";
@@ -192,10 +192,10 @@ export async function openQuestions(userId: string, cardId: number, stored: Form
 /** Answers written by the user's own AI, checked exactly like the model's (checkDrafts). Kept only when none says
  *  more than the facts; returns the checked drafts either way. */
 export async function agentDrafts(userId: string, cardId: number, stored: Form | null, answers: { id: string; answer: string; fact_ids?: number[]; about?: unknown }[], save: boolean,
-                                  unsure?: Set<string>) {
+                                  unsure?: Set<string>, employer?: Employer) {
   const x = stored ? await inputs(userId, cardId) : null;
   if (!stored || !x) return [] as Draft[];
-  const checked = checkDrafts(classify(stored.questions.map(rawOf), x.known, x.ctx), answers, x.facts, { numbersIn: numbersClaimed, skillsIn, claims: answerClaims, asks: answerAsks, flags: answerFlags }, x.around, true);
+  const checked = checkDrafts(classify(stored.questions.map(rawOf), x.known, x.ctx), answers, x.facts, { numbersIn: numbersClaimed, skillsIn, claims: answerClaims, asks: answerAsks, flags: answerFlags }, x.around, true, employer);
   // words the hard rules cannot place are shown only where the user's reviewer agent was itself unsure (unsure given)
   const drafts = unsure ? checked.map((d) => (d.flags?.length && !unsure.has(d.id) ? { ...d, flags: undefined } : d)) : checked;
   if (save && !drafts.some((d) => d.problem)) {

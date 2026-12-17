@@ -2,7 +2,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { canSave, whyNotMade } from "@/components/stage-text";
+import { companyWord } from "@/components/company";
+import { StepLink } from "@/components/StepLink";
+import { canSave, costLine, whyNotMade } from "@/components/stage-text";
 import { TailorButton } from "@/components/TailorButton";
 import { SampleTag } from "@/components/TailorAll";
 import { toast } from "@/components/Toast";
@@ -12,7 +14,9 @@ import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
 import type { Quota } from "@/lib/types";
 
-export type SavedJob = Job & { cardId: number; facts: string; url: string | null; href: string; sample: boolean };
+export type SavedJob = Job & { cardId: number; facts: string; url: string | null; href: string; sample: boolean;
+  /** the user's AI began it in a chat and did not finish */
+  stopped: boolean };
 
 /** The saved jobs, with "tailor them all". A row stays where it is after "tailor" (it says how that is going) and goes only
  *  when it is taken out, with Undo at the bottom of the window. none: what stands here when the last one is gone. */
@@ -51,14 +55,14 @@ export function SavedList({ locale, jobs, quota: quota0, ai, none }: { locale: L
         )}
         {can.length > 1 && (
           <p id="tailor-all-cost" className="w-full text-sm text-slate-600">
-            {t(`会用你的 ${ai ?? "AI 工具"} 额度，同时做 2 个，一份一般一两分钟。随时能暂停。`, `Uses your ${ai ?? "AI"} plan: two at a time, usually a minute or two each. You can pause any time.`)}{" "}
+            {costLine(t, ai)}{t("同时做 2 个。", " Two at a time.")}{" "}
             {total > quota.limit && <span data-past-goal className="text-amber-800">{t(`做完会超过你今天的目标（${quota.limit} 份）。`, `This goes past today's goal (${quota.limit}).`)}</span>}
           </p>
         )}
         {err && (
           <div role="alert" className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 text-sm text-rose-700">
             <span>{why?.text ?? errorText(locale, err)}</span>
-            {why?.next.map((n) => n !== "retry" && <Link key={n.href} href={n.href} className={btn.secondarySm}>{n.text}</Link>)}
+            {why?.next.map((n) => n !== "retry" && <StepLink key={n.href} to={n} look={btn.secondarySm} />)}
           </div>
         )}
       </div>
@@ -84,9 +88,10 @@ function SavedRow({ locale, job, quota, ai, alone }: { locale: Locale; job: Save
   return (
     <li data-saved-row={job.cardId} className={`flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:gap-4 sm:py-3 ${closed ? "bg-slate-50" : ""}`}>
       <Link href={job.href} className={`block min-w-0 rounded-sm sm:flex-1 ${focusRing}`}>
-        <p className="font-medium break-words">{job.company}{job.sample && <SampleTag locale={locale} className="ml-2" />}</p>
+        <p className="font-medium break-words">{companyWord(t, job.company)}{job.sample && <SampleTag locale={locale} className="ml-2" />}</p>
         <p className="text-sm break-words text-slate-700">{job.title}</p>
         {job.facts && <p className="mt-0.5 text-sm break-words text-slate-600">{job.facts}</p>}
+        {job.stopped && s.stage === "idle" && <p data-chat-stopped className="mt-1 text-sm text-amber-800">{t("对话里的 AI 没写完，可以接着在对话里说，或点【定制材料】。", "Your AI did not finish this in the chat. Go on in the chat, or press \"Tailor materials\".")}</p>}
       </Link>
       {s.dialog}
       <div className="flex flex-col gap-x-4 gap-y-2 sm:shrink-0 sm:flex-row-reverse sm:items-center">

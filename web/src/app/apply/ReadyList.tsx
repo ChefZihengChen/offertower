@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { companyWord } from "@/components/company";
 import { toast } from "@/components/Toast";
 import { btn, focusRing, link, tag } from "@/components/ui";
 import { atNow, press, useJob, useLive, type Job } from "@/components/useStages";
@@ -10,6 +11,7 @@ import type { Quota } from "@/lib/types";
 import { ApplyButtons, ApplyStop } from "./AutoApply";
 import { tellMark } from "./batch-store";
 import { ByTag } from "./ByTag";
+import { LookTag } from "./LookTag";
 import { RetailorLine } from "./RetailorLine";
 import { ListRow } from "./StartArea";
 import { canFill, useAutoApply, type ApplyJob } from "./useAutoApply";
@@ -21,6 +23,8 @@ export type ReadyJob = Job & ApplyJob & { cardId: number;
   opened: string | null;
   /** the profile changed after these materials were written */
   stale: boolean;
+  /** how many answers the user should read before the form is filled */
+  look: number;
   /** there are finished materials (a job that closed before they were has none) */
   written: boolean };
 
@@ -93,10 +97,11 @@ function ReadyRow({ locale, job, quota, ai, fresh, shown, show }: { locale: Loca
       {s.dialog}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
         <div className="min-w-0 sm:flex-1">
-          <p className="break-words"><Link href={`/apply/${job.cardId}`} className={`rounded-sm hover:underline ${focusRing}`}><b className="font-medium">{job.company}</b> <span className="text-sm text-slate-700 max-sm:block sm:ml-1">{job.title}</span></Link></p>
+          <p className="break-words"><Link href={`/apply/${job.cardId}`} className={`rounded-sm hover:underline ${focusRing}`}><b className="font-medium">{companyWord(t, job.company)}</b> <span className="text-sm text-slate-700 max-sm:block sm:ml-1">{job.title}</span></Link></p>
           <p className="mt-1 flex flex-wrap items-center gap-2 empty:hidden">
             {fresh && !closed && <span data-fresh className={tag.good}>{t("刚写好", "Just finished")}</span>}
             {!closed && <ByTag by={job.by} sample={job.sample} auth={job.auth} locale={locale} />}
+            {!closed && <LookTag locale={locale} cardId={job.cardId} n={job.look} job={about} />}
           </p>
         </div>
         <ApplyButtons locale={locale} a={closed ? { ...a, job: { ...job, closed: true } } : a} />

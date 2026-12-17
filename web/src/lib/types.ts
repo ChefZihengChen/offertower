@@ -154,7 +154,8 @@ export type Resume = {
 };
 /** ask: the line may be true but the facts do not say it; the user is asked (and adds it as a fact) before it stays. */
 export type Issue = { where: string; problem: { zh: string; en: string }; ask?: true };
-export type Answer = { key: string; label: { zh: string; en: string }; value: string; note?: { zh: string; en: string } };
+/** check: the user should look at it before using it (the page marks it in yellow); note says why. */
+export type Answer = { key: string; label: { zh: string; en: string }; value: string; note?: { zh: string; en: string }; check?: boolean };
 
 /** Today's application quota. limit: places a day; used: how many are taken; left: what the user can still want now
  *  (so "left > 0" means a want will go through). */

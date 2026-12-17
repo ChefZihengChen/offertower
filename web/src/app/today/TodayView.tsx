@@ -8,7 +8,9 @@ import { useAddGuard } from "@/components/AddGuard";
 import { JobButtonsView } from "@/components/JobButtons";
 import { GoalNote, QuotaLine } from "@/components/Quota";
 import { StageLine } from "@/components/StageLine";
-import { whyNotMade, type NextStep } from "@/components/stage-text";
+import { StepLink } from "@/components/StepLink";
+import { companyWord, realCompany } from "@/components/company";
+import { costLine, whyNotMade, type NextStep } from "@/components/stage-text";
 import { SampleBanner, SampleTag } from "@/components/TailorAll";
 import { btn, focusRing, tag } from "@/components/ui";
 import { placed, press, useJob, useLive, useLiveQuota, type Job } from "@/components/useStages";
@@ -40,7 +42,7 @@ const track = (body: unknown) => { void send("/api/events", body); };
 
 const matchedOf = (c: CardRow) => ((c.score_parts as { matched_skills?: string[] } | null)?.matched_skills ?? []);
 const insufficientOf = (c: CardRow) => !!(c.score_parts as { insufficient?: boolean } | null)?.insufficient;
-const companyOf = (c: CardRow) => c.job?.company ?? c.custom?.company ?? "";
+const companyOf = (c: CardRow) => realCompany(c.job?.company ?? c.custom?.company);
 const titleOf = (c: CardRow) => c.job?.title ?? c.custom?.title ?? "";
 const nameOf = (c: CardRow) => companyOf(c) || titleOf(c);
 const isSample = (c: CardRow) => c.job?.ats === "sample";
@@ -201,7 +203,7 @@ export function TodayView({ locale, initial, decided: decided0, initialView, loc
     <div role="alert" className="rounded-md border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900 shadow-md">
       <p>{fail.text}</p>
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
-        {fail.links?.map((x) => <Link key={x.href} href={x.href} className={btn.secondarySm}>{x.text}</Link>)}
+        {fail.links?.map((x) => <StepLink key={x.href} to={x} look={btn.secondarySm} />)}
         {fail.retry && <button type="button" onClick={() => { const again = fail.retry!; setFail(null); again(); }} className={btn.secondarySm}>{t("再试一次", "Try again")}</button>}
         <button type="button" onClick={() => setFail(null)} className={`min-h-10 sm:min-h-8 ${btn.text}`}>{t("知道了", "Dismiss")}</button>
       </div>
@@ -228,6 +230,7 @@ export function TodayView({ locale, initial, decided: decided0, initialView, loc
         </div>
         <StageLine locale={locale} rows={rows} ai={ai} className="sm:ml-auto" />
       </div>
+      {left.some((c) => !isSample(c)) && <p data-cost className="mb-3 text-sm text-slate-600">{costLine(t, ai)}</p>}
 
       <GoalNote locale={locale} quota={quota} className="mb-3" />
       {hasSample && <SampleBanner locale={locale} auto={!!refresh?.auto} status={refresh?.status ?? null} code={refresh?.code ?? null} />}
@@ -268,7 +271,7 @@ function DecidedRow({ locale, card: c, quota, onUnskip }: { locale: Locale; card
   const passed = c.decision === "skip";
   return (
     <li className="flex flex-col gap-2 px-4 py-2.5 text-sm sm:flex-row sm:items-center sm:gap-4">
-      <span className="min-w-0 flex-1 break-words">{isSample(c) && <SampleTag locale={locale} className="mr-1.5" />}<b className="font-medium">{companyOf(c)}</b> · {titleOf(c)}</span>
+      <span className="min-w-0 flex-1 break-words">{isSample(c) && <SampleTag locale={locale} className="mr-1.5" />}<b className="font-medium">{companyWord(t, companyOf(c))}</b> · {titleOf(c)}</span>
       {passed ? (
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className={tag.neutral}>{t("不合适", "Not a fit")}</span>
@@ -545,7 +548,7 @@ function ListRow({ locale, card: c, quota, targets, open, onOpen, onSkip }: { lo
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             {c.score != null && <span className="text-lg font-semibold text-blue-700">{c.score}</span>}
             {insufficientOf(c) && <span className="text-xs text-slate-500">{t("匹配分：信息不足", "Match: not enough info")}</span>}
-            <span className="font-medium">{companyOf(c)}</span>
+            <span className="font-medium">{companyWord(t, companyOf(c))}</span>
             {isSample(c) && <SampleTag locale={locale} />}
             <span className="text-slate-800">{titleOf(c)}</span>
           </div>

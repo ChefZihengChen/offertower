@@ -2,8 +2,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { companyWord, realCompany } from "@/components/company";
 import { JobButtons } from "@/components/JobButtons";
-import { canSave, whyNotMade } from "@/components/stage-text";
+import { StepLink } from "@/components/StepLink";
+import { canSave, whyNotMade, type NextStep } from "@/components/stage-text";
 import { box as boxes, btn, field, link as linkCls } from "@/components/ui";
 import { placed, useLiveQuota } from "@/components/useStages";
 import { tFor, type Locale } from "@/lib/i18n";
@@ -12,7 +14,7 @@ import type { Quota } from "@/lib/types";
 import { guessPosting, normalizeLink, wrongSign } from "./posting";
 
 // what went wrong, and whether doing the same again can help (then the message comes with a retry button)
-type Problem = { text: string; retry: boolean; links?: { href: string; text: string }[]; save?: boolean };
+type Problem = { text: string; retry: boolean; links?: Exclude<NextStep, "retry">[]; save?: boolean };
 type Known = { company: string; title: string };
 type Action = "tailor" | "save";
 /** The job, when the user has it already: where it stands. */
@@ -75,8 +77,8 @@ export function AddForm({ locale, quota: quota0 }: { locale: Locale; quota: Quot
     if (!j) return;
     setMine(j.cardId ? { cardId: j.cardId, stage: j.stage ?? null, auto: j.auto ?? null } : null);
     if (j.kind === "need_text") { setBox("paste"); setKnown(null); setUnread(true); return; }
-    if (j.kind === "known" && j.job) { setKnown({ company: j.job.company, title: j.job.title }); setBox("read"); return; }
-    if (j.custom) { setKnown(null); setUnread(false); setTouched({ company: !!j.custom.company, title: !!j.custom.title }); setF({ company: j.custom.company ?? "", title: j.custom.title ?? "", text: j.custom.jd_text, location: j.custom.location ?? "" }); setBox("read"); return; }
+    if (j.kind === "known" && j.job) { setKnown({ company: realCompany(j.job.company), title: j.job.title }); setBox("read"); return; }
+    if (j.custom) { const company = realCompany(j.custom.company); setKnown(null); setUnread(false); setTouched({ company: !!company, title: !!j.custom.title }); setF({ company, title: j.custom.title ?? "", text: j.custom.jd_text, location: j.custom.location ?? "" }); setBox("read"); return; }
     setErr(problem(500, null));
   }
   /** Step 2 (or the only step for pasted text): add the job with what the user sees in the box. The box closes, the link is
@@ -87,7 +89,7 @@ export function AddForm({ locale, quota: quota0 }: { locale: Locale; quota: Quot
     const j = await send(action, { ...(known ? { url: u } : { url: u, ...f }), action });
     if (!j) return;
     if (!j.cardId) { setErr(problem(500, null)); return; }
-    const name = known ?? { company: f.company, title: f.title };
+    const name = known ?? { company: realCompany(f.company.trim()), title: f.title };
     const row: Added = { ...name, cardId: j.cardId, stage: j.stage ?? null, auto: j.auto ?? null, how: j.already ? "had" : action };
     placed({ cardId: row.cardId }, row);
     setAdded((a) => [row, ...a.filter((x) => x.cardId !== row.cardId)].slice(0, 8));
@@ -103,6 +105,7 @@ export function AddForm({ locale, quota: quota0 }: { locale: Locale; quota: Quot
     setF({ ...f, text: v, ...(g && !touched.company ? { company: g.company } : {}), ...(g && !touched.title && v.trim().length >= 200 ? { title: g.title } : {}) });
   };
   const n = f.text.trim().length;
+  const noCompany = n >= 200 && !f.company.trim();   // the text is there and no name came out of it: asked for, never required
   const sign = box === "read" ? wrongSign(f.text) : null;
   // further on than saved: the box says where it stands instead of offering to start it again
   const onIt = box === "read" && mine && !canSave(mine.stage, false) ? mine : null;
@@ -131,7 +134,7 @@ export function AddForm({ locale, quota: quota0 }: { locale: Locale; quota: Quot
       {box === "read" && known && (
         <div className="space-y-3 rounded-lg border border-slate-200 p-4">
           <p className="text-sm text-slate-600">{t("这个岗位已在岗位库里：", "This job is already in our pool:")}</p>
-          <p className="font-medium break-words">{known.company} · {known.title}</p>
+          <p className="font-medium break-words">{companyWord(t, known.company)} · {known.title}</p>
           {buttons}
         </div>
       )}
@@ -140,8 +143,12 @@ export function AddForm({ locale, quota: quota0 }: { locale: Locale; quota: Quot
           {box === "read" && <p className="text-sm text-slate-600">{t("读到下面这些。请核对公司、职位和正文，不对就直接改。来源：", "This is what was read. Check the company, title and text, and edit anything that is wrong. Source: ")}<a href={link()} target="_blank" rel="noreferrer" className="break-all underline">{link()}</a></p>}
           {sign && <p className="text-sm text-amber-800" role="status">{t("读到的内容可能不是一个具体岗位（比如已下架或是列表页），请核对下面的正文再继续。", "What was read may not be one specific job (for example it was taken down, or it is a listing page). Check the text below before you go on.")}{sign.quote && <span className="mt-1 block text-xs">{t("触发的句子：", "Triggered by: ")}“{sign.quote}”</span>}</p>}
           <div className="grid gap-3 sm:grid-cols-2">
-            <input placeholder={t("公司（选填）", "Company (optional)")} aria-label={t("公司", "Company")} value={f.company} onChange={(e) => edit("company", e.target.value)} className={field} />
-            <input placeholder={t("职位（选填）", "Job title (optional)")} aria-label={t("职位", "Job title")} value={f.title} onChange={(e) => edit("title", e.target.value)} className={field} />
+            <div>
+              <input placeholder={noCompany ? t("公司名", "Company name") : t("公司（选填）", "Company (optional)")} aria-label={t("公司", "Company")} aria-describedby={noCompany ? "no-company" : undefined} value={f.company} onChange={(e) => edit("company", e.target.value)}
+                className={noCompany ? field.replace("border-slate-300 bg-white", "border-amber-500 bg-amber-50").replace("placeholder:text-slate-500", "placeholder:text-slate-600") : field} />
+              {noCompany && <p id="no-company" data-no-company className="mt-1 text-sm text-amber-800">{t("没认出公司名，请填一下：写「为什么想加入」要用到。不知道也可以先空着。", "No company name was found. Please fill it in: the answer to \"Why this company?\" needs it. If you don't know it, leave it empty.")}</p>}
+            </div>
+            <div><input placeholder={t("职位（选填）", "Job title (optional)")} aria-label={t("职位", "Job title")} value={f.title} onChange={(e) => edit("title", e.target.value)} className={field} /></div>
           </div>
           <textarea rows={box === "read" ? 14 : 10} placeholder={t("JD 全文", "The full posting")} aria-label={t("JD 全文", "The full posting")} value={f.text} onChange={(e) => editText(e.target.value)} className={field} />
           {n < 200 && <p className="text-xs text-slate-500">{t(`至少 200 个字符（现在 ${n}）`, `At least 200 characters needed (now ${n})`)}</p>}
@@ -152,7 +159,7 @@ export function AddForm({ locale, quota: quota0 }: { locale: Locale; quota: Quot
         <div className={boxes.error} role="alert">
           <p>{err.text}</p>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 empty:hidden">
-            {err.links?.map((x) => <Link key={x.href} href={x.href} className={btn.secondarySm}>{x.text}</Link>)}
+            {err.links?.map((x) => <StepLink key={x.href} to={x} look={btn.secondarySm} />)}
             {err.retry && <button type="button" onClick={() => void (last === "read" ? read() : add(last))} disabled={!!busy} className={btn.secondarySm}>{t("再试一次", "Try again")}</button>}
             {err.save && !inSaved && last === "tailor" && <button type="button" onClick={() => void add("save")} disabled={!!busy} className={`min-h-10 sm:min-h-8 ${btn.text}`}>{t("先收藏", "Save it for now")}</button>}
           </div>
@@ -164,7 +171,7 @@ export function AddForm({ locale, quota: quota0 }: { locale: Locale; quota: Quot
             <li key={`${a.cardId}:${a.how}`} className="px-4 py-3 text-sm">
               <p role="status" className="break-words text-slate-800">
                 {a.how === "tailor" ? t("加好了：", "Added: ") : a.how === "save" ? t("已收藏：", "Saved: ") : t("这个你已经加过了：", "You already had this one: ")}
-                <b className="font-medium">{[a.company, a.title].filter(Boolean).join(" · ") || t("这个岗位", "this job")}</b>
+                <b className="font-medium">{[companyWord(t, a.company), a.title].filter(Boolean).join(" · ")}</b>
               </p>
               <div className="mt-2">
                 {/* where to go on follows the job: undone here, it is nowhere to be followed */}

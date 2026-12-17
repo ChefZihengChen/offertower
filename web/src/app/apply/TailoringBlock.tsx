@@ -1,8 +1,10 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
-import { stageWord, stepWord, whyNotMade } from "@/components/stage-text";
+import { useEffect, useState, type ReactNode } from "react";
+import { companyWord } from "@/components/company";
+import { StepLink } from "@/components/StepLink";
+import { addWhat, canAdd, costLine, quoteOf, reasonWord, stageWord, stepWord, whereWord, whyNotMade, type Refused } from "@/components/stage-text";
 import { toast } from "@/components/Toast";
 import { box, btn, focusRing, link, tag } from "@/components/ui";
 import { atNow, poll, useJob, useLive, type Job } from "@/components/useStages";
@@ -93,8 +95,8 @@ export function TailoringBlock({ locale, jobs, quota, tool, found }: { locale: L
             {other && <button type="button" data-switch onClick={() => void run("switch")} disabled={!!busy} aria-busy={busy === "switch"} className={btn.secondarySm}>{t(`换成 ${other.name} 继续`, `Go on with ${other.name}`)}</button>}
           </div>
         </div>
-      ) : going.length > 0 && <p className="mt-1 text-sm text-slate-600">{t(`用你的 ${tool?.name ?? "AI 工具"} 额度，一份一般一两分钟。可以先去看别的岗位。`, `Uses your ${tool?.name ?? "AI"} plan, usually a minute or two each. Feel free to look at other jobs.`)}</p>}
-      {err && <p role="alert" className="mt-2 text-sm text-rose-700">{no?.text ?? errorText(locale, err)}{no?.next.map((n) => n !== "retry" && <Link key={n.href} href={n.href} className={`ml-2 ${link}`}>{n.text}</Link>)}</p>}
+      ) : going.length > 0 && <p className="mt-1 text-sm text-slate-600">{costLine(t, tool?.name ?? null)}{t("可以先去看别的岗位。", " Feel free to look at other jobs.")}</p>}
+      {err && <p role="alert" className="mt-2 text-sm text-rose-700">{no?.text ?? errorText(locale, err)}{no?.next.map((n) => n !== "retry" && <span key={n.href} className="ml-2"><StepLink to={n} /></span>)}</p>}
       <ul className="mt-3 divide-y divide-slate-200 rounded-lg border border-slate-200">
         {flat.map(row)}
         {folded.length > 0 && (
@@ -110,6 +112,20 @@ export function TailoringBlock({ locale, jobs, quota, tool, found }: { locale: L
   );
 }
 
+/** What the last draft was refused for, asked once for each time the job failed on the check (`when`; null: it did not). */
+function useProblems(cardId: number, when: string | null): Refused[] {
+  const [got, setGot] = useState<{ when: string; list: Refused[] } | null>(null);
+  useEffect(() => {
+    if (!when) return;
+    let off = false;
+    fetch(`/api/cards/${cardId}`).then((r) => (r.ok ? r.json() : null)).then((j: { problems?: Refused[] } | null) => {
+      if (!off && Array.isArray(j?.problems)) setGot({ when, list: j.problems });
+    }).catch(() => { /* the sentence without the detail stands; the job's own page has it too */ });
+    return () => { off = true; };
+  }, [cardId, when]);
+  return got && got.when === when ? got.list : [];
+}
+
 /** at: when the server last answered (ms), so that "taking longer than usual" needs no clock of its own. */
 function MakingRow({ locale, job, quota, ai, at, blockSays }: { locale: Locale; job: MakingJob; quota: Quota; ai: string | null; at: number; blockSays: boolean }) {
   const t = tFor(locale);
@@ -117,6 +133,7 @@ function MakingRow({ locale, job, quota, ai, at, blockSays }: { locale: Locale; 
   const name = job.company || job.title, about = [job.company, job.title].filter(Boolean).join(" · ");
   const { stage, auto } = s;
   const named = (w: string) => t(`${w}：${about}`, `${w}: ${about}`);
+  const problems = useProblems(job.cardId, stage === "failed" && auto?.error === "check_failed" ? auto.since ?? "failed" : null);
 
   async function undo() {
     const to = await s.undo();
@@ -131,12 +148,23 @@ function MakingRow({ locale, job, quota, ai, at, blockSays }: { locale: Locale; 
   let says: ReactNode, acts: ReactNode, more: ReactNode = null;
   if (stage === "ready") says = <span className="text-emerald-800">{t("✓ 写好了，在下面", "✓ Done, in the list below")}</span>;
   else if (stage === "failed") {
-    const why = whyNotMade(t, auto?.error, { ai, posting: job.posting }) ?? whyNotMade(t, "other")!;
+    const first = problems[0], add = !first || canAdd(problems);
+    const why = whyNotMade(t, auto?.error, { ai, posting: job.posting, whole: !add }) ?? whyNotMade(t, "other")!;
     says = <span className={tag.bad}>{stageWord(t, stage, auto)}</span>;
-    more = <p className="mt-1 text-slate-700">{why.text}</p>;
-    acts = <>{why.next.map((n, i) => n === "retry" ? <span key="retry" className="contents">{i ? <button type="button" onClick={() => void s.tailor()} aria-label={named(t("再试一次", "Try again"))} className={`min-h-10 text-sm whitespace-nowrap sm:min-h-8 ${btn.text}`}>{t("再试一次", "Try again")}</button> : button(t("再试一次", "Try again"), () => void s.tailor())}</span>
-      : n.away ? <a key={n.href} href={n.href} target="_blank" rel="noreferrer" className={btn.secondarySm}>{n.text}</a>
-      : <Link key={n.href} href={n.href} className={`inline-flex min-h-10 items-center text-sm sm:min-h-8 ${link}`}>{n.text}</Link>)}{undoIt}</>;
+    more = (
+      <>
+        <p className="mt-1 text-slate-700">{why.text}</p>
+        {first && (
+          <p data-problem className="mt-1 break-words text-slate-900"><b className="font-medium">{whereWord(t, first.where)}</b>{t("：", ": ")}{reasonWord(t, first.problem)}
+            {problems.length > 1 && <>{" "}<Link href={`/apply/${job.cardId}`} className={link}>{t("还有别处，看全部 →", "There is more, see all →")}</Link></>}
+            {first.text && <span data-said className="block text-slate-600">{quoteOf(t, first, true)}</span>}</p>
+        )}
+        {first && add && <p data-add-what className="mt-1 text-slate-600">{addWhat(t)}</p>}
+      </>
+    );
+    // adding experience does not help a resume that was too long, or could not be read
+    acts = <>{why.next.filter((n) => n === "retry" || add || n.href !== "/profile#facts").map((n, i) => n === "retry" ? <span key="retry" className="contents">{i ? <button type="button" onClick={() => void s.tailor()} aria-label={named(t("再试一次", "Try again"))} className={`min-h-10 text-sm whitespace-nowrap sm:min-h-8 ${btn.text}`}>{t("再试一次", "Try again")}</button> : button(t("再试一次", "Try again"), () => void s.tailor())}</span>
+      : <StepLink key={n.href} to={n} look={n.away ? btn.secondarySm : `inline-flex min-h-10 items-center text-sm sm:min-h-8 ${link}`} />)}{undoIt}</>;
   } else if (stage === "paused") {
     says = <><span className={tag.neutral}>{t("已暂停", "Paused")}</span>{auto?.step && !blockSays && <span className="text-slate-600">{t(`停在：${stepWord(t, auto.step)}`, `Stopped at: ${stepWord(t, auto.step)}`)}</span>}</>;
     acts = <>{button(t("继续", "Resume"), () => void s.resume())}{undoIt}</>;
@@ -152,10 +180,10 @@ function MakingRow({ locale, job, quota, ai, at, blockSays }: { locale: Locale; 
     <li id={stage === "ready" ? undefined : `job-${job.cardId}`} data-making-row={job.cardId} data-stage={stage ?? ""} className="flex scroll-mt-20 flex-col gap-2 px-4 py-3 text-sm sm:flex-row sm:items-center sm:gap-4">
       {s.dialog}
       <div className="min-w-0 sm:flex-1">
-        <p className="break-words"><Link href={`/apply/${job.cardId}`} className={`rounded-sm hover:underline ${focusRing}`}><b className="text-base font-medium">{job.company}</b> <span className="text-slate-700 max-sm:block sm:ml-1">{job.title}</span></Link></p>
+        <p className="break-words"><Link href={`/apply/${job.cardId}`} className={`rounded-sm hover:underline ${focusRing}`}><b className="text-base font-medium">{companyWord(t, job.company)}</b> <span className="text-slate-700 max-sm:block sm:ml-1">{job.title}</span></Link></p>
         <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">{says}</p>
         {more}
-        {s.refused && <p role="alert" className="mt-1 text-rose-700">{whyNotMade(t, s.refused)?.text ?? errorText(locale, s.refused)}</p>}
+        {s.refused && <p role="alert" className="mt-1 text-rose-700">{whyNotMade(t, s.refused)?.text ?? errorText(locale, s.refused)}{whyNotMade(t, s.refused)?.next.map((n) => n !== "retry" && <span key={n.href} className="ml-2"><StepLink to={n} /></span>)}</p>}
       </div>
       {acts && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 sm:shrink-0">{acts}</div>}
     </li>

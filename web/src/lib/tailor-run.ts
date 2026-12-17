@@ -2,11 +2,11 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import { prepare } from "@/app/apply/form-pack";
-import { isSampleCard, NOT_SAMPLE, taskGet, taskSubmit } from "./agent";
+import { answerFits, isSampleCard, NOT_SAMPLE, taskFacts, taskGet, taskSubmit } from "./agent";
 import { askAi, callLimit, chooseTool, detectTools, isAiTool, jobLimit, onStop, stopTask, type FoundTool } from "./ai-cli";
 import { cardView, claimPrep, PREP_COLS, savedList, type CardRow } from "./cards";
 import { DEV_DIR, json, one, q } from "./db";
-import { getProfile } from "./feed";
+import { getFacts, getProfile } from "./feed";
 import { quotaOf, QuotaFull } from "./quota";
 import * as C from "./tailor-run-core";
 import type { CustomJob } from "./types";
@@ -248,7 +248,7 @@ async function fail(t: Task, f: Failed) {
               where id = $1 and status = 'open' and auto_state = 'running' and auto_run = $2 returning user_id)
            update tasks w set auto_state = $3, auto_error = $4, auto_at = now(), auto_run = w.auto_run + 1
              from me where $6::boolean and w.user_id = me.user_id and w.status = 'open' and w.auto_state = 'queued'`,
-    [t.id, t.run, C.PAUSES.includes(f.code) ? "paused" : "failed", f.code, f.problems.length ? json(f.problems.map((p) => ({ where: p.where, problem: p.said }))) : null, C.STOPS_QUEUE.includes(f.code)]);
+    [t.id, t.run, C.PAUSES.includes(f.code) ? "paused" : "failed", f.code, f.problems.length ? json(f.problems.map((p) => ({ where: p.where, ...(p.text ? { text: p.text.slice(0, 600) } : {}), problem: p.said }))) : null, C.STOPS_QUEUE.includes(f.code)]);
 }
 
 /** The job's own form has been read and its starting pack made (want() starts that); made here when it is missing or failed. */
@@ -280,33 +280,39 @@ async function work(t: Task, signal: AbortSignal, ask: (system: string, input: s
     if (got.body.code === "task_closed" || got.body.code === "no_task") throw new Stopped();
     throw new Failed(got.body.code === "no_facts" ? "no_facts" : "no_pack");
   }
-  const task = got.body as unknown as C.TailorTask;
+  let task = got.body as unknown as C.TailorTask;
   const step = { review: "review", submit: "review", fix: "fix" } as const;
 
   if (!s) {
     await keep(t, { step: "write" });
-    s = C.afterWrite(C.extractJson(await ask(C.writerSystem(task), C.writerInput(task))));
+    s = C.afterWrite(C.extractJson(await ask(C.writerSystem(task), C.writerInput(task))), task);
     await keep(t, { step: step[s.next], state: s });
   }
   for (;;) {
+    // the facts as they are now: the user may have changed one since the last step, and a line that passed before that does
+    // not count any more (C.refresh). Handing in comes right after this look.
+    const facts = await getFacts(t.user_id);
+    if (!facts.length) throw new Failed("no_facts");
+    task = { ...task, ...(taskFacts(facts) as Pick<C.TailorTask, "facts" | "needs_english">), fits: answerFits(facts, task.job, task.posting) };
+    s = C.refresh(s, task);
     if (s.next === "review") {
-      const { open, facts } = C.toReview(s, task);
+      const { open, facts: own, wrong } = C.toReview(s, task);
       await keep(t, { step: "review" });
       let verdicts: ReturnType<typeof C.readReview> = open.length ? null : [];
       for (let i = 0; i < 2 && !verdicts; i++) verdicts = C.readReview(C.extractJson(await ask(C.reviewerSystem(task), C.reviewerInput(task, open))), open.length);
       if (!verdicts) throw new Failed("other");   // twice without a verdict on every line: an unreviewed draft is not handed in
-      s = C.afterReview(s, open, facts, verdicts);
+      s = C.afterReview(s, open, own, verdicts, wrong);
       await keep(t, { step: step[s.next], state: s });
     } else if (s.next === "submit") {
-      const r = await keep(t, { result: C.submitBody(s) });
+      const r = await keep(t, { result: C.submitBody(s, task) });   // a line without a review throws: nothing is handed in, the run ends as "other"
       if (r.ok) return;
-      s = { ...s, next: "fix", problems: C.problemsOf(r.issues, C.linesOf(s.draft)) };
+      s = { ...s, next: "fix", problems: C.problemsOf(r.issues, C.linesOf(s.draft, task)) };
       await keep(t, { step: "fix", state: s });
     } else {
       const next = C.nextRound(s, task);
       if (!next) throw new Failed("check_failed", s.problems);
       await keep(t, { step: "fix" });
-      s = next.ask.length ? C.afterFix(next.state, C.extractJson(await ask(C.writerSystem(task), C.fixInput(task, next.state.draft, next.ask)))) : next.state;
+      s = next.ask.length ? C.afterFix(next.state, C.extractJson(await ask(C.writerSystem(task), C.fixInput(task, next.state.draft, next.ask))), task) : next.state;
       await keep(t, { step: step[s.next], state: s });
     }
   }

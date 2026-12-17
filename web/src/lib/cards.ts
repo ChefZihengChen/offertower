@@ -78,7 +78,7 @@ export async function decidedToday(userId: string, feedId: number) {
   return views("c.user_id = $1 and c.feed_id = $2 and c.decision <> 'pending'", [userId, feedId], "c.decided_at desc nulls last");
 }
 
-/** The one order of the to-apply queue, the list, "Start applying" and `oj.mjs tasks`: the job the user wanted first comes first. */
+/** The one order of the to-apply queue, the list, the forms opened together ("Open the first 5 at once") and `oj.mjs tasks`: the job the user wanted first comes first. */
 export const TO_APPLY_ORDER = "c.decided_at asc nulls last, c.id asc";
 
 export async function toApply(userId: string) {

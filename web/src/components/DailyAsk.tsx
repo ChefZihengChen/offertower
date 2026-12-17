@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { shortDate, without } from "@/app/track/track-text";
+import { companyWord } from "@/components/company";
 import { btn, focusRing, link } from "@/components/ui";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
@@ -98,7 +99,7 @@ export function DailyAsk({ locale, ask: fromServer }: { locale: Locale; ask: Ask
           const on = shortDate(c.clicked_on, ask.day);
           return (
             <li key={c.id} data-ask-row={c.id} data-said={s ?? ""} className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 ${s === "no" ? "bg-slate-50 text-slate-400" : ""}`}>
-              <span className="min-w-0 flex-1 basis-56 break-words"><b className="font-medium">{c.company}</b> · {c.title}</span>
+              <span className="min-w-0 flex-1 basis-56 break-words"><b className="font-medium">{companyWord(t, c.company)}</b> · {c.title}</span>
               {s === "yes" ? (
                 <span role="status" className="text-emerald-800">{t(`记为 ${on} 投的`, `Marked applied on ${on}`)} · <button type="button" disabled={busy !== null} onClick={() => undo(c)} className={btn.text}>{t("撤销", "Undo")}</button></span>
               ) : s === "no" ? (

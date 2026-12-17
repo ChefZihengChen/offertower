@@ -1,7 +1,8 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { whyNotMade } from "@/components/stage-text";
+import { StepLink } from "@/components/StepLink";
+import { installLinks, noTool, whyNotMade } from "@/components/stage-text";
 import { btn } from "@/components/ui";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
@@ -27,7 +28,8 @@ export function AiTool({ locale, tool, found }: { locale: Locale; tool: Tool | n
   const note = <p role={msg?.ok === false ? "alert" : "status"} className={`mt-2 min-h-5 text-sm ${msg?.ok === false ? "text-rose-700" : "text-emerald-700"}`}>{msg?.text ?? ""}</p>;
   if (!found.length) return (
     <div data-ai-none>
-      <p className="max-w-3xl text-sm text-slate-700">{t("这台电脑上没找到 Claude Code 或 Codex。装好其中一个并登录，再回来找一次。", "Claude Code or Codex was not found on this computer. Install one, sign in, then look again.")}</p>
+      <p className="max-w-3xl text-sm text-slate-700">{noTool(t, { zh: "再回来找一次", en: "look again" })}</p>
+      <p className="mt-1 flex flex-wrap gap-x-4">{installLinks(t).map((x) => <StepLink key={x.href} to={x} />)}</p>
       <button type="button" onClick={() => look(() => router.refresh())} disabled={looking} aria-busy={looking} className={`mt-3 ${btn.secondary}`}>{looking ? t("正在找…", "Looking…") : t("再找一次", "Look again")}</button>
       {note}
     </div>

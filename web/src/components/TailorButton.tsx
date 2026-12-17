@@ -1,11 +1,11 @@
 "use client";
-import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText } from "@/lib/labels";
 import type { Auto, Stage } from "@/lib/queue";
 import { whyNotMade, type Why } from "./stage-text";
 import { StageTag } from "./StageTag";
+import { StepLink } from "./StepLink";
 import { btn, link } from "./ui";
 
 /** True once `on` has lasted a moment, so that a quick answer does not make the button's words flicker. */
@@ -59,8 +59,7 @@ export function TailorButton({ locale, stage, auto, cardId, sample = false, made
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         {why.next.map((n, i) => n === "retry"
           ? i ? <span key="retry">{small(t("再试一次", "Try again"), onTailor)}</span> : <button key="retry" type="button" aria-label={named(t("再试一次", "Try again"))} aria-busy={busy} onClick={press(onTailor)} className={btn.secondarySm}>{t("再试一次", "Try again")}</button>
-          : n.away ? <a key={n.href} href={n.href} target="_blank" rel="noreferrer" className={i ? second : btn.secondarySm}>{n.text}</a>
-          : <Link key={n.href} href={n.href} className={i ? second : btn.secondarySm}>{n.text}</Link>)}
+          : <StepLink key={n.href} to={n} look={i ? second : btn.secondarySm} />)}
         {rest}
       </div>
     </div>
@@ -86,7 +85,7 @@ export function TailorButton({ locale, stage, auto, cardId, sample = false, made
     body = (
       <div className="flex flex-col items-start gap-1.5">
         <StageTag locale={locale} stage={stage} auto={auto} />
-        {told(whyNotMade(t, auto?.error, { ai, posting }) ?? whyNotMade(t, "other")!, undo)}
+        {told(whyNotMade(t, auto?.error, { ai, posting, page: cardId ? `/apply/${cardId}` : null }) ?? whyNotMade(t, "other")!, undo)}
       </div>
     );
   } else if (stage === "ready" || stage === "applied" || stage === "closed") body = <StageTag locale={locale} stage={stage} auto={auto} cardId={cardId} />;

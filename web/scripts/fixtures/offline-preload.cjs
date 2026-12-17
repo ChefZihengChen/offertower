@@ -20,6 +20,9 @@ const FORM = {
   location_questions: [], compliance: [], demographic_questions: null, data_compliance: [],
 };
 
+// board "co8" also asks something no fixed rule answers: the user's AI writes it
+const OPEN = { ...FORM, questions: [...FORM.questions, { label: "Describe a piece of analysis work you did.", required: true, fields: [{ name: "question_9", type: "textarea" }] }] };
+
 globalThis.fetch = async function offlineFetch(input, init) {
   const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
   if (url.hostname === "127.0.0.1" || url.hostname === "localhost") return real(input, init);
@@ -27,6 +30,6 @@ globalThis.fetch = async function offlineFetch(input, init) {
   if (log) fs.appendFileSync(log, `${method} ${url.href}\n`);
   // board "unreadable": a form that cannot be read (the 404 a closed or moved posting gives)
   if (url.hostname === "boards-api.greenhouse.io" && /\/v1\/boards\/(?!unreadable\/)[^/]+\/jobs\/\d+$/.test(url.pathname))
-    return new Response(JSON.stringify(FORM), { status: 200, headers: { "content-type": "application/json" } });
+    return new Response(JSON.stringify(url.pathname.includes("/boards/co8/") ? OPEN : FORM), { status: 200, headers: { "content-type": "application/json" } });
   return new Response("not found (offline test)", { status: 404 });
 };

@@ -1,0 +1,13 @@
+export function printable(s: string | null | undefined): string;
+export function asPrinted(s: unknown): string;
+export function foreignIn(text: unknown, names?: string[]): string[];
+export function askedInForeign(question: string | null | undefined): boolean;
+export function asideIn(text: unknown): string | null;
+export function IN_ENGLISH(words: string[]): { zh: string; en: string };
+export function NO_ASIDE(aside: string): { zh: string; en: string };
+export const PUBS: RegExp;
+export function citation(heading: string | null | undefined, text: string | null | undefined): string;
+export const MONTHS: string[];
+export function usDate(d: string | null | undefined): string | null;
+export const NOT_YET: RegExp;
+export function endAsTold(end: string | null | undefined, statement: string | null | undefined): string | null;

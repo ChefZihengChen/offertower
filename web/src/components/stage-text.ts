@@ -1,5 +1,6 @@
 import type { T } from "@/lib/i18n";
 import type { Auto, Stage } from "@/lib/queue";
+import type { Issue } from "@/lib/types";
 
 // The words for where a job stands and for why its materials were not made: one place, so the job lists, the job's own
 // page, the saved list and "等待投递" say the same thing. Nothing is drawn here (StageTag, TailorButton, SaveButton do that).
@@ -36,26 +37,75 @@ export function stepWord(t: T, step: Auto["step"]): string {
 export const aiStart = (t: T) => t("只有你点【定制材料】时，网页才启动你电脑上的 Claude Code 或 Codex 来写，用你自己的订阅额度，随时能暂停。它拿到你的经历和岗位描述，拿不到简历抬头里的姓名、邮箱和电话，也不能读文件、上网或跑命令。",
   "The page starts the Claude Code or Codex on your computer only when you press \"Tailor materials\", on your own plan, and you can pause it any time. It gets your experience and the posting, not the name, email or phone in your resume header, and cannot read files, go online or run commands.");
 
-/** retry: the same button again. Links: where the user can do something about it. */
-export type NextStep = "retry" | { href: string; text: string; away?: true };
+/** What "定制材料" uses, how long it takes, and that it can be stopped: one sentence, the same on every page. ai: the tool's
+ *  name, null when none was found. */
+export const costLine = (t: T, ai: string | null) => t(`【定制材料】用你的 ${ai ?? "Claude Code 或 Codex"} 额度，一份一般一两分钟，随时能暂停。`,
+  `"Tailor materials" uses your ${ai ?? "Claude Code or Codex"} plan, usually a minute or two each. You can pause any time.`);
+
+/** No tool was found: what to do, and the way for someone whose only tool the page cannot start. again: how to go on here. */
+export const noTool = (t: T, again: { zh: string; en: string }) => t(
+  `这台电脑上没找到 Claude Code 或 Codex。装好其中一个并登录，${again.zh}。只用 Antigravity 的话，网页启动不了它：在 Antigravity 里打开这个项目文件夹，说「今天帮我投 3 个」就行。`,
+  `Claude Code or Codex was not found on this computer. Install one, sign in, then ${again.en}. If you only use Antigravity, the page cannot start it: open this project folder in Antigravity and say "apply to 3 jobs today".`);
+
+/** The two tools' own install pages: written here only (and in the two READMEs). */
+export const installLinks = (t: T): Exclude<NextStep, "retry">[] => [
+  { href: "https://code.claude.com/docs/en/quickstart", text: t("安装 Claude Code ↗", "Install Claude Code ↗"), away: true, quiet: true },
+  { href: "https://developers.openai.com/codex/cli", text: t("安装 Codex ↗", "Install Codex ↗"), away: true, quiet: true },
+];
+
+// ---- what the check refused (Issue: the line's name as the check gives it, and the reason)
+
+/** The line as the user knows it: the check names an answer or a translation by a code. */
+export function whereWord(t: T, where: string): string {
+  if (!where || where === "resume") return t("整份简历", "The whole resume");
+  if (where === "why_company") return t("「为什么想加入这家公司」的答案", "The answer to \"Why this company?\"");
+  if (where === "why_role") return t("「为什么想做这个岗位」的答案", "The answer to \"Why this role?\"");
+  if (where.startsWith("answers.")) return t("申请表上一道题的答案", "An answer on the application form");
+  const en = /^english\.(\d+)$/.exec(where);
+  if (en) return t(`事实 #${en[1]} 的英文写法`, `The English of fact #${en[1]}`);
+  return where.replace(/ · $/, "");
+}
+/** The reason without the advice the check puts after it: that is written for whoever edits the resume. */
+export function reasonWord(t: T, p: Issue["problem"]): string {
+  const s = t(p.zh.replace(/(。(如果属实，请到「我的档案」|这句可能属实，但你还没说过)|，请写短一些。)[\s\S]*$/, ""), p.en.replace(/(\. (If it is true, add it|It may be true but you have not said it)|: write it shorter\.)[\s\S]*$/, "")).trim();
+  return /[。.!！?？]$/.test(s) ? s : s + t("。", ".");
+}
+/** What the check refused, with the line itself when it was kept (older failures have none). */
+export type Refused = Issue & { text?: string };
+/** The refused line itself, for under the reason; "" when it was not kept. short: for a row, where a long line is cut. */
+export function quoteOf(t: T, p: Refused, short = false): string {
+  const s = (p.text ?? "").replace(/\s+/g, " ").trim();
+  if (!s) return "";
+  const x = short && s.length > 140 ? `${s.slice(0, 139).trimEnd()}…` : s;
+  return t(`原句：「${x}」`, `It said: “${x}”`);
+}
+/** Something the user could add to their experience; false when the reason is about the resume as a whole (too long, not readable). */
+export const canAdd = (list: Issue[]) => list.some((p) => !!p.where && p.where !== "resume");
+export const addWhat = (t: T) => t("如果是真的，去补一条写清这一点的经历，再试一次；不是真的，直接再试一次。", "If it is true, add a line to your experience that says so, then try again. If it is not, just try again.");
+
+/** retry: the same button again. Links: where the user can do something about it. away: someone else's site, in a new tab.
+ *  quiet: a plain link, never a button (components/StepLink.tsx draws them). */
+export type NextStep = "retry" | { href: string; text: string; away?: true; quiet?: true };
 export type Why = { text: string; next: NextStep[] };
 
 /** Why the materials were not made (the codes of lib/tailor-run-core.ts), in one sentence, and what to do, the first one
- *  first. ai: the tool's name ("Claude Code"). posting: the posting's address, when there is one. Null for a code that is not
+ *  first. ai: the tool's name ("Claude Code"). posting: the posting's address, when there is one.
+ *  page: the job's own page, for a place that has no room for the list of what did not pass. whole: it was refused as a
+ *  whole (too long, not readable), not for a line that says too much. Null for a code that is not
  *  about tailoring (no connection, too many jobs ...): the caller has a sentence for those (lib/labels.ts errorText). */
-export function whyNotMade(t: T, code: string | null | undefined, o: { ai?: string | null; posting?: string | null } = {}): Why | null {
+export function whyNotMade(t: T, code: string | null | undefined, o: { ai?: string | null; posting?: string | null; page?: string | null; whole?: boolean } = {}): Why | null {
   const x = o.ai || t("你的 AI 工具", "your AI tool");
   const cap = x.charAt(0).toUpperCase() + x.slice(1), zh = o.ai ? `${o.ai} ` : "你的 AI 工具";   // a space only after a name in English letters
   const post: NextStep[] = o.posting ? [{ href: o.posting, text: t("看招聘帖 ↗", "View the posting ↗"), away: true }] : [];
   switch (code) {
-    case "no_tool": return { text: t("这台电脑上没找到 Claude Code 或 Codex。装好其中一个并登录，再点一次。", "Claude Code or Codex was not found on this computer. Install one, sign in, then press again."), next: ["retry"] };
+    case "no_tool": return { text: noTool(t, { zh: "再点一次", en: "press again" }), next: ["retry", ...installLinks(t)] };
     case "no_facts": return { text: t("档案里还没有经历，写不出简历。", "Your profile has no experience yet, so there is nothing to write from."), next: [{ href: "/onboarding", text: t("去补经历", "Add my experience") }] };
     case "signed_out": return { text: t(`${zh}没登录，已经全部暂停。打开它登录一下，再继续。`, `${cap} is signed out, so everything is paused. Open it, sign in, then resume.`), next: [] };
     case "not_subscription": return { text: t(`${zh}现在用的不是订阅账号，已经全部暂停。用订阅账号登录后再继续。`, `${cap} is not signed in with a subscription, so everything is paused. Sign in with your subscription, then continue.`), next: [] };
     case "quota": return { text: t(`${zh}的订阅额度用完了，已经全部暂停。额度恢复后再继续，写到一半的不会丢。`, `${o.ai ? `Your ${o.ai} plan` : "Your AI plan"} has run out, so everything is paused. Resume when it resets; unfinished work is kept.`), next: [] };
     case "timeout": return { text: t("这一份太久没写完，已经停了。", "This one took too long and was stopped."), next: ["retry"] };
     case "lock": return { text: t("AI 想做写材料以外的事，已经拦下。这份招聘帖里可能夹着写给 AI 的话。", "The AI tried to do something other than writing and was stopped. The posting may contain text aimed at AI."), next: [...post, "retry"] };
-    case "check_failed": return { text: t("改了 4 轮，还有内容对不上你的经历，没有采用。", "After 4 rounds some lines still did not match your experience, so it was not used."), next: ["retry", { href: "/profile#facts", text: t("去补经历", "Add experience") }] };
+    case "check_failed": return { text: o.whole ? t("改了 4 轮还是不能用，没有采用。", "After 4 rounds it still could not be used.") : t("改了 4 轮，还有内容对不上你的经历，没有采用。", "After 4 rounds some lines still did not match your experience, so it was not used."), next: ["retry", o.page ? { href: o.page, text: t("看是哪几处", "See which ones") } : { href: "/profile#facts", text: t("去补经历", "Add experience") }] };
     case "no_pack": return { text: t("没读到这个岗位的内容，所以没开始写。", "The job's details could not be read, so writing did not start."), next: ["retry"] };
     case "other": return { text: t("这次没做成，你的资料没有受影响。", "That did not work. Your information is not affected."), next: ["retry"] };
     default: return null;

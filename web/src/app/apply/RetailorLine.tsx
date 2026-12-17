@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import { StepLink } from "@/components/StepLink";
 import { stepWord, whyNotMade } from "@/components/stage-text";
 import { btn, link } from "@/components/ui";
 import type { JobState } from "@/components/useStages";
@@ -23,7 +23,7 @@ export function RetailorLine({ locale, s, stale, ai, about, posting, below = fal
   );
   const refused = s.refused && (whyNotMade(t, s.refused, { ai, posting }) ?? { text: errorText(locale, s.refused), next: [] });
   if (refused) return frame(refused.text, <>
-    {refused.next.map((n) => n !== "retry" && <Link key={n.href} href={n.href} className={`inline-flex min-h-10 items-center sm:min-h-8 ${link}`}>{n.text}</Link>)}
+    {refused.next.map((n) => n !== "retry" && <StepLink key={n.href} to={n} look={`inline-flex min-h-10 items-center sm:min-h-8 ${link}`} />)}
     {act(t("再试一次", "Try again"), () => void s.tailor())}</>, "text-rose-700");
   if (auto?.state === "queued" || auto?.state === "running")
     return frame(auto.state === "queued" ? t(`排队重新定制，${kept}。`, `In line to be tailored again; ${kept}.`)

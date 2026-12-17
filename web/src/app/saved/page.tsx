@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { realCompany } from "@/components/company";
 import { btn, empty, link, page } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { jobOf, savedList } from "@/lib/cards";
@@ -17,7 +18,9 @@ export default async function Saved() {
   const jobs: SavedJob[] = list.map((c) => {
     const j = jobOf(c);
     const facts = c.job ? [pay(locale, c.job.salary_min, c.job.salary_max, c.job.salary_period), placeText(c.job, locale)] : [c.custom?.location];
-    return { cardId: c.id, jobKey: c.job_key, stage: c.stage, auto: c.auto, saved: true, closed: j.closed, made: c.ai === "review", company: j.company ?? "", title: j.title ?? "",
+    return { cardId: c.id, jobKey: c.job_key, stage: c.stage, auto: c.auto, saved: true, closed: j.closed, made: c.ai === "review", company: realCompany(j.company), title: j.title ?? "",
+      // the AI in a chat read it and then nothing more was heard for a while (lib/queue.ts STALL_MINUTES)
+      stopped: c.stage === "idle" && c.stalled,
       facts: facts.filter(Boolean).join(" · "), url: j.url && /^https?:\/\//i.test(j.url) ? j.url : null, href: c.job_key ? `/jobs/${encodeURIComponent(c.job_key)}` : `/apply/${c.id}`, sample: c.job?.ats === "sample" };
   });
   // the newest first; the ones that closed sink to the end

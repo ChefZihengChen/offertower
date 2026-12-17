@@ -249,6 +249,17 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   }
   assert.equal(r.code, 2, r.text);
   assert.ok(r.out.issues.some((i) => i.where === "why_role"), r.text);
+  // handed in from a chat: the same rule on the language and on asides as for the page's own run
+  for (const [where, draft, says] of [
+    ["why_company", { ...answer, why_company: { answer: "我希望加入贵公司，做每周的销售报表。", fact_ids: [dash] } }, /Not in English/],
+    ["why_role", { ...answer, why_role: { answer: "I built a weekly sales dashboard in Tableau and SQL (based on the posting).", fact_ids: [dash] } }, /aside/],
+    ["数据工具", { ...answer, resume: { ...honest, skills: honest.skills.map((g, i) => (i ? g : { ...g, category: "数据工具" })) } }, /Not in English/],
+  ]) {
+    r = oj(["task", "submit", String(tailorId), write("tailor-lang.json", draft)], env);
+    assert.equal(r.code, 2, r.text);
+    const issue = r.out.issues.find((i) => i.where === where);
+    assert.match(typeof issue?.problem === "string" ? issue.problem : issue?.problem.en ?? "", says, r.text);
+  }
   // before the AI tailors it, the job's resume is the base resume, not the facts as written
   assert.match(await (await get(`${base}/apply/${cardId}`)).text(), /Weekly Reporting/);
   r = oj(["task", "submit", String(tailorId), write("tailor.json", answer)], env);
@@ -327,7 +338,7 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
     const { cardId: cid } = await res.json();
     for (let i = 0; i < 60; i++) {           // the pack is made in the background
       const html = await (await get(`${base}/apply/${cid}`, { headers: { cookie: "lang=en" } })).text();
-      if (/Hand it to your AI/.test(html)) return html;
+      if (/Your AI writes this one: press “Tailor materials”/.test(html)) return html;
       await new Promise((ok) => setTimeout(ok, 1000));
     }
     throw new Error("no pack");

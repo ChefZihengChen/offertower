@@ -61,13 +61,14 @@ test("retention: closed jobs lose their text after 3 days and go after 14, unles
   await job("old", "closed", 20);
   await job("old_skipped", "closed", 20); await card("old_skipped", "skip", null);
   await job("dropped", "dropped", null);
+  await job("saved", "closed", 20); await card("saved", "saved", null);
 
   const r = (await pg.query(`select public.jobs_retention() as r`)).rows[0].r;
   assert.deepEqual(r, { stripped: 4, deleted: 1 });   // "old" is emptied first, then deleted
   const rows = Object.fromEntries((await pg.query(`select job_key, jd_text is not null as text, jd_hash is not null as hash, parsed is not null as parsed from jobs`)).rows.map((x) => [x.job_key, x]));
   const full = (k) => rows[k]?.text && rows[k]?.hash && rows[k]?.parsed;
   const bare = (k) => rows[k] && !rows[k].text && !rows[k].hash && !rows[k].parsed;
-  for (const k of ["open", "closed2", "wanted", "pending_live", "pending_today", "dropped"]) assert.ok(full(k), `${k} keeps everything`);
+  for (const k of ["open", "closed2", "wanted", "pending_live", "pending_today", "dropped", "saved"]) assert.ok(full(k), `${k} keeps everything`);
   for (const k of ["closed3", "pending_expired", "old_skipped"]) assert.ok(bare(k), `${k} is emptied`);
   assert.equal(rows.old, undefined, "closed for 20 days with no card: deleted");
   assert.deepEqual((await pg.query(`select public.jobs_retention() as r`)).rows[0].r, { stripped: 0, deleted: 0 }, "a second call changes nothing");

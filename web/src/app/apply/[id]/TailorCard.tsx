@@ -1,16 +1,16 @@
 "use client";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { SaveButton } from "@/components/SaveButton";
 import { StageTag } from "@/components/StageTag";
-import { whyNotMade } from "@/components/stage-text";
+import { StepLink } from "@/components/StepLink";
+import { addWhat, canAdd, costLine, quoteOf, reasonWord, whereWord, whyNotMade, type Refused } from "@/components/stage-text";
 import { toast } from "@/components/Toast";
-import { btn, link } from "@/components/ui";
+import { btn } from "@/components/ui";
 import { press, useJob, type Job } from "@/components/useStages";
-import { pick, tFor, type Locale } from "@/lib/i18n";
+import { tFor, type Locale } from "@/lib/i18n";
 import { errorText } from "@/lib/labels";
-import type { Issue, Quota } from "@/lib/types";
+import type { Quota } from "@/lib/types";
 import { tellMark } from "../batch-store";
 
 const STEPS = ["prepare", "write", "review", "fix"] as const;
@@ -20,7 +20,7 @@ const STEPS = ["prepare", "write", "review", "fix"] as const;
 export function TailorCard({ locale, job, quota, ai, sample, problems }: {
   locale: Locale; job: Job & { cardId: number; posting: string | null }; quota: Quota; ai: string | null; sample: boolean;
   /** what the last draft was refused for, when that is why it was not finished */
-  problems: Issue[];
+  problems: Refused[];
 }) {
   const t = tFor(locale);
   const router = useRouter();
@@ -61,31 +61,36 @@ export function TailorCard({ locale, job, quota, ai, sample, problems }: {
     acts = <>{stage === "paused" ? <button type="button" onClick={() => void s.resume()} aria-busy={s.busy} className={btn.primary}>{t("继续", "Resume")}</button>
       : auto && <button type="button" onClick={() => void s.pause()} aria-busy={s.busy} className={btn.secondary}>{t("暂停", "Pause")}</button>}{undo}</>;
   } else if (stage === "failed") {
-    const why = whyNotMade(t, auto?.error, { ai, posting: job.posting }) ?? whyNotMade(t, "other")!;
+    // adding experience does not help a resume that was too long, or could not be read
+    const listed = auto?.error === "check_failed" && problems.length > 0, add = !listed || canAdd(problems);
+    const why = whyNotMade(t, auto?.error, { ai, posting: job.posting, whole: !add }) ?? whyNotMade(t, "other")!;
     title = <StageTag locale={locale} stage={stage} auto={auto} plain />;
     body = (
       <>
         <p className="mx-auto mt-2 max-w-xl text-sm text-slate-700">{why.text}</p>
-        {auto?.error === "check_failed" && problems.length > 0 && (
-          <ul data-problems className="mx-auto mt-2 w-fit max-w-xl list-disc space-y-1 pl-5 text-left text-sm text-slate-700">
-            {problems.map((x, i) => <li key={i} className="break-words">{x.where && <><b className="font-medium">{x.where}</b>{t("：", ": ")}</>}{pick(locale, x.problem)}</li>)}
-          </ul>
+        {listed && (
+          <>
+            <ul data-problems className="mx-auto mt-2 w-fit max-w-xl list-disc space-y-1 pl-5 text-left text-sm text-slate-900">
+              {problems.map((x, i) => <li key={i} className="break-words"><b className="font-medium">{whereWord(t, x.where)}</b>{t("：", ": ")}{reasonWord(t, x.problem)}{x.text && <span data-said className="block text-slate-600">{quoteOf(t, x)}</span>}</li>)}
+            </ul>
+            {add && <p data-add-what className="mx-auto mt-2 max-w-xl text-sm text-slate-600">{addWhat(t)}</p>}
+          </>
         )}
       </>
     );
-    acts = <>{why.next.map((n, i) => n === "retry" ? <button key="retry" type="button" onClick={() => void s.tailor()} aria-busy={s.busy} className={i ? btn.secondary : btn.primary}>{t("再试一次", "Try again")}</button>
-      : n.away ? <a key={n.href} href={n.href} target="_blank" rel="noreferrer" className={btn.secondary}>{n.text}</a> : <Link key={n.href} href={n.href} className={btn.secondary}>{n.text}</Link>)}{undo}</>;
+    acts = <>{why.next.filter((n) => n === "retry" || add || n.href !== "/profile#facts").map((n, i) => n === "retry" ? <button key="retry" type="button" onClick={() => void s.tailor()} aria-busy={s.busy} className={i ? btn.secondary : btn.primary}>{t("再试一次", "Try again")}</button>
+      : <StepLink key={n.href} to={n} look={btn.secondary} />)}{undo}</>;
   } else {
     const why = s.refused ? whyNotMade(t, s.refused, { ai, posting: job.posting }) : null;
     title = t("还没定制", "Not tailored yet");
     body = sample ? <p className="mt-2 text-sm text-slate-600">{t("这是样例岗位，只用来熟悉操作，不会生成简历。", "This is a sample job, only for practice: no resume is made for it.")}</p>
-      : <p className="mt-2 text-sm text-slate-600">{t(`会用你的 ${ai ?? "AI 工具"} 额度，一般一两分钟。`, `Uses your ${ai ?? "AI"} plan, usually a minute or two.`)}</p>;
+      : <p className="mt-2 text-sm text-slate-600">{costLine(t, ai)}</p>;
     acts = <>
       {!sample && <button type="button" data-tailor disabled={s.busy} aria-busy={s.busy} onClick={() => void s.tailor()} className={btn.primary}>{t("定制材料", "Tailor materials")}</button>}
       <SaveButton locale={locale} saved={s.saved} busy={s.busy} size="md" onToggle={() => void (s.saved ? s.unsave() : s.save())} />
       {s.refused && (
         <div role="alert" className="flex w-full flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm text-rose-700"><span>{why?.text ?? errorText(locale, s.refused)}</span>
-          {why?.next.map((n) => n !== "retry" && <Link key={n.href} href={n.href} className={link}>{n.text}</Link>)}</div>
+          {why?.next.map((n) => n !== "retry" && <StepLink key={n.href} to={n} />)}</div>
       )}
     </>;
   }
