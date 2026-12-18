@@ -18,7 +18,6 @@ export default async function TrackPage() {
   const { locale, t } = await getT();
   const clock = await clockOf(user.id);
   const [o, ask, n, mailState] = await Promise.all([trackOverview(user.id), track.askToday(user.id, clock), track.navCount(user.id), mail.state()]);
-  const asking = !ask.closed && ask.cards.length > 0;
   const stageAt = Object.fromEntries(o.items.map((i) => [i.id, i.stage_at]));
   return (
     <div className="mx-auto max-w-5xl px-4 py-5">
@@ -31,7 +30,7 @@ export default async function TrackPage() {
         "Every job you applied to is here. When you hear back, change its status; when a date you set is close, this page reminds you.")}</p>
       {/* the page's clock is read once per request (a server component draws it once) */}
       {/* eslint-disable-next-line react-hooks/purity */}
-      <MailAuto locale={locale} initial={mailState} now={Date.now()} applied={o.counts.all} compact={asking} pending={o.proposals.length} />
+      <MailAuto locale={locale} initial={mailState} now={Date.now()} applied={o.counts.all} pending={o.proposals.length} />
       <DailyAsk locale={locale} ask={ask} />
       <Proposals locale={locale} proposals={o.proposals} today={o.today} stageAt={stageAt} tz={clock.tz} />
       <TrackList locale={locale} items={o.items} counts={o.counts} today={o.today} tz={clock.tz} empty={

@@ -748,6 +748,32 @@ test("round 14: every way a check does not complete is one line in the AI record
   await resumeAll();
 });
 
+test("round 16: both ways in go through the guard: stopped = nothing starts (scope all / mail) for the first sync, the job switch-on and a later sync; a manual sync is one start and one end in the log", async () => {
+  const w = world();
+  w.claude.set({ mode: "ok", answer: answerFor(), tokens: 9 });
+  await G.stop("user");
+  assert.deepEqual(await w.mail.sync({ tool: "claude" }), { ok: false, code: "ai_stopped", scope: "all" });
+  assert.deepEqual(await w.mail.schedule({ on: true, tool: "claude" }), { ok: false, code: "ai_stopped", scope: "all" });
+  assert.equal(fs.existsSync(w.P.dir), false, "nothing made");
+  await resumeAll();
+  const from = await lastSeq();
+  assert.deepEqual(await w.mail.sync({ tool: "claude" }), { ok: true, started: true });
+  await w.idle();
+  const st = await w.mail.state();
+  assert.deepEqual([st.connected, st.schedule, st.lastRun.trigger, fs.existsSync(w.P.plist)], [true, false, "manual", false]);
+  const rows = await mailRows(from);
+  assert.deepEqual([rows.filter((r) => r.event === "begin").length, rows.filter((r) => r.event === "end").length], [1, 1], "one start, one end");
+  // connected: only the mail kind stopped
+  await G.stop("user", { kind: "mail" });
+  assert.deepEqual(await w.mail.sync({}), { ok: false, code: "ai_stopped", scope: "mail" });
+  assert.deepEqual(await w.mail.schedule({ on: true }), { ok: false, code: "ai_stopped", scope: "mail" });
+  assert.equal(fs.existsSync(w.P.plist), false);
+  // turning the job off and disconnecting still work
+  assert.deepEqual(await w.mail.schedule({ on: false }), { ok: true, started: false });
+  await resumeAll();
+  assert.deepEqual(await w.mail.disconnect(), { ok: true });
+});
+
 test("round 14: pressing 'check now' several times at once starts one check, which runs the AI tool once (aiRuns 1)", async () => {
   const { w } = await enabled();
   w.claude.set({ mode: "ok", answer: answerFor(), tokens: 3 });

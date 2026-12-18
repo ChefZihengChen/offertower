@@ -767,3 +767,245 @@ test("round 6, item 7: turning off says so when the job or the folder could not 
   } finally { fs.chmodSync(locked, 0o700); }
   assert.deepEqual(await w.mail.disable(), { ok: true });
 });
+
+// ---------------------------------------------------------------------------------------------- round 16: two switches, not one
+
+const afterDays = (w) => {
+  const m = /after:(\d{4})\/(\d{2})\/(\d{2})/.exec(w.claude.read("args.json")[1]);
+  return Math.round((Date.now() - new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime()) / 86400000);
+};
+const bootstraps = (w) => w.lc.calls().filter((x) => x[0] === "bootstrap").length;
+
+test("round 16: manual sync connects without the daily job: tool is required, the first sync reads 30 days, no job file, no launchctl load", async () => {
+  await cards();
+  const w = world();
+  w.claude.set({ mode: "ok", answer: { emails: [] } });
+  assert.deepEqual(await w.mail.sync({}), { ok: false, code: "no_tool" }, "not connected: the tool must be given");
+  assert.equal(fs.existsSync(w.P.dir), false);
+  assert.deepEqual(await w.mail.sync({ tool: "claude" }), { ok: true, started: true });
+  assert.deepEqual(await w.mail.sync({ tool: "claude" }), { ok: true, started: false }, "a second press while the first sync goes starts nothing");
+  const mid = await w.mail.state();
+  assert.deepEqual([mid.enabling, mid.enablingSchedule, mid.connected], [true, false, false]);
+  await w.idle();
+  const s = await w.mail.state();
+  assert.deepEqual([s.connected, s.schedule, s.enabled, s.enabling, s.enableFailed, s.tool], [true, false, false, false, null, "claude"]);
+  assert.equal(s.lastRun.ok, true);
+  assert.equal(s.lastRun.trigger, "manual", "the log can tell a manual sync from the daily one");
+  assert.equal(fs.existsSync(w.P.plist), false, "no job file");
+  assert.equal(bootstraps(w), 0, "the job was never loaded");
+  assert.ok(Math.abs(afterDays(w) - 30) <= 1, "the first sync reads 30 days back");
+  assert.equal(typeof w.status().lastSuccessAt, "number");
+  assert.equal(fs.existsSync(w.P.file("connected.json")), true);
+  await w.mail.disconnect();
+});
+
+test("round 16: a first manual sync that does not work leaves nothing and says why", async () => {
+  await cards();
+  const w = world();
+  w.claude.set({ mode: "signed_out" });
+  assert.equal((await w.mail.sync({ tool: "claude" })).ok, true);
+  await w.idle();
+  const s = await w.mail.state();
+  assert.deepEqual([s.connected, s.schedule, s.enableFailed], [false, false, { reason: "signed_out", tool: "claude" }]);
+  assert.deepEqual([fs.existsSync(w.P.dir), fs.existsSync(w.P.plist)], [false, false]);
+  // a good try clears the reason
+  w.claude.set({ mode: "ok", answer: { emails: [] } });
+  await w.mail.sync({ tool: "claude" });
+  await w.idle();
+  assert.deepEqual([(await w.mail.state()).connected, (await w.mail.state()).enableFailed], [true, null]);
+  await w.mail.disconnect();
+});
+
+test("round 16: connected: sync is one check from the last good one (a day more), manual and daily share the same last-good time; presses at once start one", async () => {
+  await cards();
+  const w = world();
+  w.claude.set({ mode: "ok", answer: { emails: [] } });
+  await w.mail.sync({ tool: "claude" });
+  await w.idle();
+  const first = w.status().lastSuccessAt;
+  w.claude.reset();
+  const rs = await Promise.all([w.mail.sync({}), w.mail.sync({}), w.mail.sync({})]);
+  assert.equal(rs.filter((r) => r.started).length, 1, JSON.stringify(rs));
+  await w.idle();
+  assert.ok(afterDays(w) <= 2, "from the last good sync (a day before it), not 30 days");
+  const second = w.status().lastSuccessAt;
+  assert.ok(second > first, "the last good time moved on");
+  // the daily job's run goes on from the same time (the runner reads the one status.json)
+  await w.mail.schedule({ on: true });
+  assert.equal(w.status().lastSuccessAt, second);
+  w.claude.reset();
+  assert.equal((await w.mail.retry({}, "schedule")).ok, true);
+  await w.idle();
+  assert.ok(afterDays(w) <= 2);
+  assert.ok(w.status().lastSuccessAt > second);
+  await w.mail.disconnect();
+});
+
+test("round 16: the daily job has its own switch: on installs only the job, off takes only the job out, the connection and the record stay, manual sync still works", async () => {
+  await cards();
+  const w = world();
+  w.claude.set({ mode: "ok", answer: { emails: [] } });
+  await w.mail.sync({ tool: "claude" });
+  await w.idle();
+  assert.deepEqual(await w.mail.schedule({ on: "yes" }), { ok: false, code: "bad_request" });
+  assert.deepEqual(await w.mail.schedule({ on: true, time: "25:00" }), { ok: false, code: "bad_time" });
+  assert.deepEqual(await w.mail.schedule({ on: true, time: "06:45" }), { ok: true, started: false });
+  let s = await w.mail.state();
+  assert.deepEqual([s.connected, s.schedule, s.enabled, s.time, fs.existsSync(w.P.plist), bootstraps(w)], [true, true, true, "06:45", true, 1]);
+  assert.deepEqual(await w.mail.schedule({ on: true }), { ok: true, started: false }, "already on: nothing again");
+  assert.equal(bootstraps(w), 1);
+  const runId = s.lastRun.runId;
+  assert.deepEqual(await w.mail.schedule({ on: false }), { ok: true, started: false });
+  s = await w.mail.state();
+  assert.deepEqual([s.connected, s.schedule, s.enabled, fs.existsSync(w.P.plist), fs.existsSync(w.P.dir), s.lastRun.runId, s.tool], [true, false, false, false, true, runId, "claude"]);
+  assert.ok(w.lc.calls().some((x) => x[0] === "bootout"), "the job was taken out");
+  assert.deepEqual(await w.mail.schedule({ on: false }), { ok: true, started: false }, "already off: nothing");
+  // manual sync works with the job off
+  w.claude.reset();
+  assert.deepEqual(await w.mail.sync({}), { ok: true, started: true });
+  await w.idle();
+  assert.equal((await w.mail.state()).lastRun.trigger, "manual");
+  assert.equal((await w.mail.state()).lastRun.runId === runId, false);
+  // the time can be changed with the job off (it waits), and on again uses it
+  assert.deepEqual(await w.mail.settings({ time: "09:15" }), { ok: true });
+  assert.equal(bootstraps(w), 1, "no job loaded for a time change while off");
+  assert.deepEqual(await w.mail.schedule({ on: true }), { ok: true, started: false });
+  assert.deepEqual([(await w.mail.state()).time, (await w.mail.state()).schedule], ["09:15", true]);
+  // the job cannot be loaded: not on, nothing half-installed, still connected
+  await w.mail.schedule({ on: false });
+  w.lc.failOn(["bootstrap"]);
+  assert.deepEqual(await w.mail.schedule({ on: true }), { ok: false, code: "launchctl" });
+  w.lc.failOn([]);
+  assert.deepEqual([(await w.mail.state()).connected, (await w.mail.state()).schedule, fs.existsSync(w.P.plist)], [true, false, false]);
+  // the job cannot be taken out: reported, still on
+  await w.mail.schedule({ on: true });
+  w.lc.failOn(["bootout"]);
+  assert.deepEqual(await w.mail.schedule({ on: false }), { ok: false, code: "launchctl" });
+  assert.equal((await w.mail.state()).schedule, true);
+  w.lc.failOn([]);
+  await w.mail.disconnect();
+});
+
+test("round 16: turning the daily job on before connecting: the first sync runs first (trigger enable), the job is installed only when it works", async () => {
+  await cards();
+  const w = world();
+  w.claude.set({ mode: "ok", answer: { emails: [] } });
+  assert.deepEqual(await w.mail.schedule({ on: true, tool: "claude", time: "07:10" }), { ok: true, started: true });
+  const mid = await w.mail.state();
+  assert.deepEqual([mid.enabling, mid.enablingSchedule, mid.connected, mid.schedule, bootstraps(w)], [true, true, false, false, 0]);
+  await w.idle();
+  const s = await w.mail.state();
+  assert.deepEqual([s.connected, s.schedule, s.time, s.lastRun.trigger, bootstraps(w)], [true, true, "07:10", "enable", 1]);
+  await w.mail.disconnect();
+  // a first sync that fails: no job, nothing left
+  w.claude.set({ mode: "quota" });
+  await w.mail.schedule({ on: true, tool: "claude" });
+  await w.idle();
+  const f = await w.mail.state();
+  assert.deepEqual([f.connected, f.schedule, f.enableFailed?.reason, fs.existsSync(w.P.dir), fs.existsSync(w.P.plist)], [false, false, "quota", false, false]);
+  // switched on, then off, while the first sync goes: connected without the job
+  w.claude.set({ mode: "ok", answer: { emails: [] } });
+  await w.mail.sync({ tool: "claude" });
+  await w.mail.schedule({ on: true });
+  assert.equal((await w.mail.state()).enablingSchedule, true);
+  await w.mail.schedule({ on: false });
+  assert.equal((await w.mail.state()).enablingSchedule, false);
+  await w.idle();
+  const g = await w.mail.state();
+  assert.deepEqual([g.connected, g.schedule, bootstraps(w)], [true, false, 1]);
+  await w.mail.disconnect();
+});
+
+test("round 16: an old install (job + config, no marker) is connected and on; turning the job off keeps it connected; disconnect removes everything", async () => {
+  await cards();
+  const w = world();
+  w.claude.set({ mode: "ok", answer: { emails: [] } });
+  await w.mail.enable({});
+  await w.idle();
+  fs.rmSync(w.P.file("connected.json"), { force: true });   // as before this switch existed
+  let s = await w.mail.state();
+  assert.deepEqual([s.connected, s.schedule, s.enabled], [true, true, true]);
+  await w.mail.open({});
+  assert.equal(fs.existsSync(w.P.dir), true, "opening the page does not wipe it");
+  await w.mail.schedule({ on: false });
+  s = await w.mail.state();
+  assert.deepEqual([s.connected, s.schedule], [true, false]);
+  await w.mail.open({});
+  assert.deepEqual([(await w.mail.state()).connected, fs.existsSync(w.P.dir)], [true, true]);
+  assert.deepEqual(await w.mail.disconnect(), { ok: true });
+  s = await w.mail.state();
+  assert.deepEqual([s.connected, s.schedule, fs.existsSync(w.P.dir), fs.existsSync(w.P.plist)], [false, false, false, false]);
+  assert.deepEqual(await w.mail.schedule({ on: false }), { ok: true, started: false });
+});
+
+test("round 16: only the daily job brings the make-up run, the failure pop-up and the 30-day pause; a failed manual sync is no pop-up", async () => {
+  await cards();
+  const w = world();
+  w.claude.set({ mode: "ok", answer: { emails: [] } });
+  await w.mail.sync({ tool: "claude" });
+  await w.idle();
+  // job off: a day later, opening the page makes nothing up
+  w.nowMs = Date.now() + 2 * 86400000;
+  w.today = "2026-12-18";
+  const before = w.status().runId;
+  await w.mail.open({ touch: true });
+  await w.idle();
+  assert.equal(w.status().runId, before, "no make-up run without the daily job");
+  // a failed manual sync: the line on the page, no pop-up (job off, and job on)
+  w.claude.set({ mode: "signed_out" });
+  await w.mail.sync({});
+  await w.idle();
+  let s = await w.mail.state();
+  assert.deepEqual([s.lastRun.ok, s.lastRun.reason, s.showFailDialog], [false, "signed_out", false]);
+  await w.mail.schedule({ on: true });
+  w.today = "2026-12-19";
+  await w.mail.sync({});
+  await w.idle();
+  s = await w.mail.state();
+  assert.deepEqual([s.schedule, s.lastRun.ok, s.lastRun.trigger, s.showFailDialog], [true, false, "manual", false]);
+  // a failed daily run (job on) is the pop-up, as before
+  w.today = "2026-12-20";
+  await w.mail.retry({}, "schedule");
+  await w.idle();
+  assert.deepEqual([(await w.mail.state()).lastRun.trigger, (await w.mail.state()).showFailDialog], ["schedule", true]);
+  // job on: the make-up run is made, as before
+  w.claude.set({ mode: "ok", answer: { emails: [] } });
+  w.nowMs = Date.now() + 5 * 86400000;
+  const b2 = w.status().runId;
+  await w.mail.open({ touch: true });
+  await w.idle();
+  assert.notEqual(w.status().runId, b2, "with the daily job on, the missed run is made up");
+  await w.mail.disconnect();
+});
+
+test("round 16: the 30-day pause belongs to the daily runs: a manual sync (the page is open) is not paused", async () => {
+  await cards();
+  const w = world();
+  w.claude.set({ mode: "ok", answer: { emails: [] } });
+  await w.mail.sync({ tool: "claude" });
+  await w.idle();
+  const jf = w.P.file("jobs.json");
+  const old = JSON.parse(fs.readFileSync(jf, "utf8"));
+  fs.writeFileSync(jf, JSON.stringify({ ...old, openedAt: Date.now() - 40 * 86400000 }));
+  await w.mail.sync({});
+  await w.idle();
+  assert.deepEqual([(await w.mail.state()).lastRun.paused, (await w.mail.state()).lastRun.ok], [false, true]);
+  assert.ok(Date.now() - JSON.parse(fs.readFileSync(jf, "utf8")).openedAt < 60000, "pressing the button counts as opening the page");
+  await w.mail.disconnect();
+});
+
+test("round 16: the old calls map to the new ones: retry never connects, enable = job on (connects first), disable = disconnect", async () => {
+  await cards();
+  const w = world();
+  w.claude.set({ mode: "ok", answer: { emails: [] } });
+  // old `retry` never connects
+  assert.deepEqual(await w.mail.retry({ tool: "claude" }), { ok: false, code: "not_enabled", reason: "off" });
+  assert.equal(fs.existsSync(w.P.dir), false);
+  // old `enable` = job on (connects first)
+  await w.mail.enable({});
+  await w.idle();
+  const s = await w.mail.state();
+  assert.deepEqual([s.connected, s.schedule], [true, true]);
+  assert.deepEqual(await w.mail.disable(), { ok: true });
+  assert.deepEqual([(await w.mail.state()).connected, fs.existsSync(w.P.dir)], [false, false]);
+});

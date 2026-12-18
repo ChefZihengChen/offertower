@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { btn } from "@/components/ui";
 import { tFor, type Locale } from "@/lib/i18n";
 
-// "不想每天自动看？也可以随时让 AI 看一次" (was "让你的 AI 帮你看邮件（可选）") (docs/specs/投递跟进_设计.md section 6): the page works without it. The mailbox is connected in
+// "不用「同步邮件」？也可以在对话里让你的 AI 看一次" (was "让你的 AI 帮你看邮件（可选）") (docs/specs/投递跟进_设计.md section 6): the page works without it. The mailbox is connected in
 // the user's own AI tool, never here; this project keeps no access to it (DEC-007). Opens by itself for /track#email
 // (the link on the profile page).
 export function EmailHelp({ locale }: { locale: Locale }) {
@@ -22,7 +22,7 @@ export function EmailHelp({ locale }: { locale: Locale }) {
   }
   return (
     <details ref={ref} id="email" data-email-help className="mt-8 scroll-mt-20 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm text-slate-700">
-      <summary className="cursor-pointer py-2 font-medium text-slate-800">{t("不想每天自动看？也可以随时让 AI 看一次", "Rather not every day? Ask your AI to check once, any time")}</summary>
+      <summary className="cursor-pointer py-2 font-medium text-slate-800">{t("不用「同步邮件」？也可以在对话里让你的 AI 看一次", "Rather not use Sync email? Ask your AI to check, from a chat")}</summary>
       <p className="mt-1">{t("不接邮箱也能用这一页，自己改状态就行。想让 AI 看一次的话：", "This page works without email: change statuses yourself. To have your AI check once:")}</p>
       <ol className="mt-1.5 list-decimal space-y-1.5 pl-5">
         <li>{t("在你用的 AI 工具（Claude Code、Codex 或 Antigravity）里接上你的邮箱，比如 Gmail。这一步在 AI 工具自己的设置里做（有的叫「连接器」），不在这个网页里。不是每个工具都支持。",

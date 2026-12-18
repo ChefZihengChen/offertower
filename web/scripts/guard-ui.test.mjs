@@ -268,14 +268,15 @@ test("the record and the stop button claim only what is guarded today; the full 
   assert.match(src("components/guard-flags.ts"), /MAIL_GUARDED = true/);
   const now = [X.logIntro(zh), X.logEmpty(zh), X.profileLogLine(zh, { total: 4, blocked: 1 }), X.profileLogLine(zh, null), X.stoppedRest(zh), X.stopTitle(zh, 0)];
   const nowEn = [X.logIntro(en), X.logEmpty(en), X.profileLogLine(en, { total: 4, blocked: 1 }), X.stoppedRest(en), X.stopTitle(en, 0)];
-  for (const s of now) { assert.doesNotMatch(s, /每件事|所有 AI 都|任何新的事/, s); assert.match(s, /看邮件/, s); }
-  for (const s of nowEn) { assert.doesNotMatch(s, /Everything AI|Every AI|all AI can|starts nothing new/i, s); assert.match(s, /email/i, s); assert.equal(X.hasCjk(s), false, s); }
+  // email sync (by hand and the background check, Zane 2026-12-17) is named "同步邮件"; no sentence calls it "every day" any more
+  for (const s of now) { assert.doesNotMatch(s, /每件事|所有 AI 都|任何新的事|每天自动看邮件|自动看邮件/, s); assert.match(s, /同步邮件/, s); }
+  for (const s of nowEn) { assert.doesNotMatch(s, /Everything AI|Every AI|all AI can|starts nothing new|daily email check/i, s); assert.match(s, /email/i, s); assert.equal(X.hasCjk(s), false, s); }
   assert.match(X.logIntro(zh), /对话里让 AI 做的事/);
-  assert.match(X.logIntro(zh), /每天自动看邮件/);
+  assert.match(X.logIntro(zh), /同步邮件（你点的和后台定时看的）/);
   assert.match(X.logIntro(zh), /交给插件填表/);
   assert.match(X.logIntro(zh), /后台写材料和插件一格一格填表还没记进来/, "says what is not logged yet");
   assert.match(X.logIntro(zh), /记录改不动，被动过会看得出来/);
-  assert.equal(X.profileLogLine(zh, { total: 4, blocked: 1 }), "你的 AI 在对话里做的事、每天自动看邮件和交给插件的岗位都有记录。最近 7 天 4 件，拦下 1 次。");
+  assert.equal(X.profileLogLine(zh, { total: 4, blocked: 1 }), "你的 AI 在对话里做的事、同步邮件和交给插件的岗位都有记录。最近 7 天 4 件，拦下 1 次。");
   assert.equal(X.logChipShown("writing"), false, "no 'Writing' filter while nothing can be under it");
   assert.equal(X.logChipShown("mail"), true, "the email check is logged: its filter shows");
   assert.equal(X.logChipShown("mail", false, false), false);
@@ -475,7 +476,7 @@ test("the API guide says first that it can't be used yet, and offers nothing to 
   assert.match(p, /「每天看邮件」也还没上线，那是以后的事。/);   // kept for before the email check was connected
   // now it is (MAIL_GUARDED): that line is not shown, and the page says the email check is the one AI it starts, plan only
   assert.match(p, /const mailLive = MAIL_GUARDED;/);
-  assert.match(p, /自己启动的 AI 只有「每天自动看邮件」，它只走订阅、不走 API/);
+  assert.match(p, /自己启动的 AI 只有「同步邮件」（你点的同步和后台定时看），它只走订阅、不走 API/);
   assert.match(src("app/help/api/CopyCode.tsx"), /\{canCopy && </);
 });
 

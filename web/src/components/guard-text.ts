@@ -144,7 +144,7 @@ export function stopTitle(t: T, running: number, list = RUNNING_LIST_MOUNTED): s
       // the list is not on the page yet: no pointer to it
       : t(`点一下，正在做的 ${running} 件和以后的都停下，直到你点恢复。`, `Stops the ${running} running now and anything new, until you resume AI.`)
     : MAIL_GUARDED
-      ? t("现在没有 AI 在做事。点了以后，在你点恢复之前，你的 AI 改不了这里的东西，不会自动看邮件，插件也拿不到岗位去填表。", "No AI is running now. After you press this, until you resume AI, your AI can't change anything here, your email isn't checked, and the extension gets no job to fill in.")
+      ? t("现在没有 AI 在做事。点了以后，在你点恢复之前，你的 AI 改不了这里的东西，不会同步邮件，插件也拿不到岗位去填表。", "No AI is running now. After you press this, until you resume AI, your AI can't change anything here, your email isn't synced, and the extension gets no job to fill in.")
       : t("现在没有 AI 在做事。点了以后，在你点恢复之前，你的 AI 改不了这里的东西，插件也拿不到岗位去填表。", "No AI is running now. After you press this, until you resume AI, your AI can't change anything here and the extension gets no job to fill in.");
 }
 
@@ -159,8 +159,8 @@ export const stoppedRest = (t: T, full = BACKGROUND_AI_GUARDED) => full
   ? t("点「恢复 AI」之前，不会再写材料、看邮件、填表或改你的资料。",
       "Until you press \"Resume AI\", nothing is written, no email is read, no form is filled and nothing in your profile changes.")
   : MAIL_GUARDED
-    ? t("点「恢复 AI」之前，你的 AI 在对话里改不了你的资料、交不了简历，不会自动看邮件，插件也拿不到岗位资料去填表。",
-      "Until you press \"Resume AI\", your AI can't change your profile or hand in a resume from a chat, your email isn't checked, and the extension gets no job to fill in.")
+    ? t("点「恢复 AI」之前，你的 AI 在对话里改不了你的资料、交不了简历，不会同步邮件，插件也拿不到岗位资料去填表。",
+      "Until you press \"Resume AI\", your AI can't change your profile or hand in a resume from a chat, your email isn't synced, and the extension gets no job to fill in.")
     : t("点「恢复 AI」之前，你的 AI 在对话里改不了你的资料、交不了简历，插件也拿不到岗位资料去填表。",
       "Until you press \"Resume AI\", your AI can't change your profile or hand in a resume from a chat, and the extension gets no job to fill in.");
 
@@ -192,21 +192,21 @@ export const logIntro = (t: T, full = BACKGROUND_AI_GUARDED, mail = MAIL_GUARDED
   ? t("AI 做过的每件事都记在这里：写材料、看邮件、填表，还有你的 AI 在对话里改的东西。只记做了什么，不记写出来的内容。记录改不动，被动过会看得出来。",
       "Everything AI did is listed here: writing materials, checking email, filling forms, and what your AI changed from a chat. Only what was done is kept, not what was written. The record can't be edited, and any tampering shows.")
   : mail
-    ? t("这里记的是三样：你在对话里让 AI 做的事（读你的资料、改档案和经历、交简历、加岗位、更新投递进度）、每天自动看邮件、把岗位资料交给插件填表。后台写材料和插件一格一格填表还没记进来。只记做了什么，不记写出来的内容。记录改不动，被动过会看得出来。",
-      "Three things are listed here: what your AI did from a chat (reading your information, changing your profile and facts, handing in a resume, adding a job, updating an application's progress), the daily email check, and each job handed to the extension to fill in. Writing materials in the background and the extension's field-by-field filling aren't listed yet. Only what was done is kept, not what was written. The record can't be edited, and any tampering shows.")
+    ? t("这里记的是三样：你在对话里让 AI 做的事（读你的资料、改档案和经历、交简历、加岗位、更新投递进度）、同步邮件（你点的和后台定时看的）、把岗位资料交给插件填表。后台写材料和插件一格一格填表还没记进来。只记做了什么，不记写出来的内容。记录改不动，被动过会看得出来。",
+      "Three things are listed here: what your AI did from a chat (reading your information, changing your profile and facts, handing in a resume, adding a job, updating an application's progress), email sync (by hand and the background check), and each job handed to the extension to fill in. Writing materials in the background and the extension's field-by-field filling aren't listed yet. Only what was done is kept, not what was written. The record can't be edited, and any tampering shows.")
     : t("这里记的是：你在对话里让 AI 做的事（读你的资料、改档案和经历、交简历、加岗位、更新投递进度），和把岗位资料交给插件填表。只记做了什么，不记写出来的内容。记录改不动，被动过会看得出来。",
       "Listed here: what your AI did from a chat (reading your information, changing your profile and facts, handing in a resume, adding a job, updating an application's progress), and each job handed to the extension to fill in. Only what was done is kept, not what was written. The record can't be edited, and any tampering shows.");
 export const logEmpty = (t: T, full = BACKGROUND_AI_GUARDED, mail = MAIL_GUARDED) => full
   ? t("AI 做的每件事都会记在这里：写材料、看邮件、填表，还有你的 AI 在对话里改的东西。", "Everything AI does shows up here: writing materials, checking email, filling forms, and what your AI changes from a chat.")
   : mail
-    ? t("你在对话里让 AI 读资料、改档案、交简历、加岗位、更新投递进度，每天自动看邮件，或把岗位交给插件填表，都会记在这里。",
-      "When your AI reads your information, changes your profile, hands in a resume, adds a job or updates an application from a chat, when the daily email check runs, or when a job is handed to the extension, it shows up here.")
+    ? t("你在对话里让 AI 读资料、改档案、交简历、加岗位、更新投递进度，同步邮件，或把岗位交给插件填表，都会记在这里。",
+      "When your AI reads your information, changes your profile, hands in a resume, adds a job or updates an application from a chat, when your email is synced, or when a job is handed to the extension, it shows up here.")
     : t("你在对话里让 AI 读资料、改档案、交简历、加岗位、更新投递进度，或把岗位交给插件填表，都会记在这里。",
       "When your AI reads your information, changes your profile, hands in a resume, adds a job or updates an application from a chat, or a job is handed to the extension, it shows up here.");
 /** The line in Profile → Data. `log` is null when the count could not be read. */
 export function profileLogLine(t: T, log: { total: number; blocked: number } | null, full = BACKGROUND_AI_GUARDED, mail = MAIL_GUARDED): string {
   const head = full ? t("AI 做过的每件事都有记录。", "Every AI action is recorded.")
-    : mail ? t("你的 AI 在对话里做的事、每天自动看邮件和交给插件的岗位都有记录。", "What your AI does from a chat, the daily email check, and each job handed to the extension are recorded.")
+    : mail ? t("你的 AI 在对话里做的事、同步邮件和交给插件的岗位都有记录。", "What your AI does from a chat, email sync, and each job handed to the extension are recorded.")
     : t("你的 AI 在对话里做的事和交给插件的岗位都有记录。", "What your AI does from a chat, and each job handed to the extension, is recorded.");
   return log ? `${head}${t(`最近 7 天 ${log.total} 件，拦下 ${log.blocked} 次。`, ` Last 7 days: ${log.total} actions, ${log.blocked} blocked.`)}` : head;
 }
@@ -240,7 +240,7 @@ export const chatPausedNote = (t: T) => t("停下后它还能和你聊天，改�
 
 /** The email check's row: it is never stopped from the list, only this run is ended. */
 export const mailSkipNote = (t: T) => t("跳过只结束这一次，下次照常看。", "Skipping ends only this run; the next check runs as usual.");
-export const mailSkipDone = (t: T) => t("已跳过这次看邮件。下次照常看。", "This email check was skipped. The next one runs as usual.");
+export const mailSkipDone = (t: T) => t("已跳过这次同步，什么都没改。", "This sync was skipped; nothing changed.");
 
 /** One line for work "stop all AI" cut short: what it was, and when. */
 export function cutText(t: T, c: Cut, time: string): { name: string; step: string } {

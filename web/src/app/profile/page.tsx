@@ -10,6 +10,7 @@ import { apiSwitchLive } from "@/components/guard-flags";
 import { profileLogLine } from "@/components/guard-text";
 import { link } from "@/components/ui";
 import { guard } from "@/lib/guard";
+import { MailSync } from "../settings/MailSync";
 import { ApplyStyle, Conditions, DailyGoal, Facts, Header } from "./ProfileForms";
 
 /** Things AI did in the last 7 days, and how many of them were a blocked attempt to send personal information out. */
@@ -55,14 +56,15 @@ export default async function Profile() {
         <h2 className="mb-3 font-semibold">{t("你想怎么投", "How you want to apply")}</h2>
         <ApplyStyle locale={locale} value={p!.onboarding?.apply_style ?? null} />
       </section>
-      <section id="email-alerts">
-        {/* the earlier "tell me when it's built / no / later" choice stays saved (profiles.onboarding.email_alerts); it is not shown any more */}
+      <section id="email-alerts" className="scroll-mt-20">
+        {/* the earlier "tell me when it's built / no / later" choice stays saved (profiles.onboarding.email_alerts); it is not shown any more.
+            The block below moves to the settings page as it is (it depends on nothing here). */}
         <h2 className="mb-1 font-semibold">{t("邮件跟踪", "Email tracking")}</h2>
-        <p className="text-sm text-slate-600" data-email-tracking>
-          {t("可以开启「每天自动看邮件」：你的 AI 每天去 Gmail 看投过的岗位有没有回音，测评、面试、拒信自动记好。在「投递跟进」页最上面开启或关掉。",
-            "Turn on the daily email check: every day your AI looks in Gmail for replies about jobs you applied to, and records tests, interviews and rejections. Turn it on or off at the top of Applications.")}{" "}
-          <Link href="/track#mail" className="text-blue-700 underline">{t("去「投递跟进」→", "Go to Applications →")}</Link>
+        <p className="mb-3 text-sm text-slate-600" data-email-tracking>
+          {t("同步时，你的 AI 去 Gmail 看投过的岗位有没有回音，测评、面试、拒信自动记好。可以随时手动同步，也可以打开后台定时看。",
+            "When you sync, your AI looks in Gmail for replies about jobs you applied to and records tests, interviews and rejections. Sync by hand any time, or turn on the background check.")}
         </p>
+        <MailSync locale={locale} />
       </section>
       <section id="header">
         <h2 className="mb-1 font-semibold">{t("简历抬头", "Resume header")}</h2>

@@ -33,8 +33,8 @@ export default async function ApiHelp() {
           {!live && <>
             <p className="font-semibold">{t("现在还不能用 API，开关还没放开，先不用照下面做。", "API billing can't be used yet: the switch is not open, so don't follow the steps below for now.")}</p>
             <p className="mt-1">{mailLive
-              ? t("这个网页现在自己启动的 AI 只有「每天自动看邮件」，它只走订阅、不走 API，所以「我的档案」里没有这个开关，你的 AI 工具照旧走订阅。下面是开关放开以后要看的说明，命令先不要运行。",
-                "The only AI this app starts by itself today is the daily email check, and it runs on your plan only, never the API. So there is no switch in Profile, and your AI tool keeps using your plan. Below is the guide for when the switch opens; don't run its commands now.")
+              ? t("这个网页现在自己启动的 AI 只有「同步邮件」（你点的同步和后台定时看），它只走订阅、不走 API，所以「我的档案」里没有这个开关，你的 AI 工具照旧走订阅。下面是开关放开以后要看的说明，命令先不要运行。",
+                "The only AI this app starts by itself today is email sync (the syncs you press and the background check), and it runs on your plan only, never the API. So there is no switch in Profile, and your AI tool keeps using your plan. Below is the guide for when the switch opens; don't run its commands now.")
               : t("这个网页现在还不会自己启动 AI，所以「我的档案」里没有这个开关，你的 AI 工具照旧走订阅。下面是开关放开以后要看的说明，命令先不要运行。",
                 "This app does not start an AI by itself yet, so there is no switch in Profile, and your AI tool keeps using your plan. Below is the guide for when the switch opens; don't run its commands now.")}</p>
           </>}

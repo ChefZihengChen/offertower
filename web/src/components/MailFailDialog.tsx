@@ -4,9 +4,9 @@ import { useEffect, useId, useRef, useState } from "react";
 import { btn } from "@/components/ui";
 import { tFor, type Locale } from "@/lib/i18n";
 import { send } from "@/lib/labels";
-import { dialogTitle, failText, offAlreadyText, retryToast, toolName, type MailState } from "./mail-text";
+import { dialogTitle, failText, offAlreadyText, retryToast, scheduleOf, toolName, type MailState } from "./mail-text";
 
-// The daily email check did not run (docs/specs/每天自动看邮件_设计.md section 4): on the first page the user opens that day,
+// The daily background email check did not run (only while it is switched on) (docs/specs/每天自动看邮件_设计.md section 4): on the first page the user opens that day,
 // once, one reason and what to do, with "Try again". Not while the first-use notice is still open (skip): it waits for the next
 // page. The reason also stays on the line at the top of Applications.
 
@@ -64,7 +64,8 @@ export function MailFailDialog({ locale, skip }: { locale: Locale; skip: boolean
       ? fetch("/api/mail").then((r) => (r.ok ? (r.json() as Promise<MailState>) : null)).catch(() => null)
       : opening;
     got.then((st) => {
-      if (!live || shown.current || !st?.showFailDialog || !st.lastRun) return;
+      // only about the daily background check: a sync pressed by hand says its result next to its button
+      if (!live || shown.current || !st?.showFailDialog || !st.lastRun || !scheduleOf(st)) return;
       shown.current = true;
       back.current = document.activeElement;
       setShownAt(Date.now());
@@ -106,11 +107,12 @@ export function MailFailDialog({ locale, skip }: { locale: Locale; skip: boolean
   }
   async function retry() {
     setBusy(true);
-    const r = await send("/api/mail/retry", {});
+    // one sync, the same as "Sync email"
+    const r = await send("/api/mail/sync", {});
     setBusy(false);
     close();
-    setToast(r.ok ? retryToast(t) : r.data?.reason === "off" ? offAlreadyText(t) : t("没开始，网络不通或出了点问题。去「投递跟进」最上面再点一次「再试一次」。",
-      "It didn't start: no connection or something went wrong. Press Try again at the top of Applications."));
+    setToast(r.ok ? retryToast(t) : r.data?.reason === "off" ? offAlreadyText(t) : t("没开始，网络不通或出了点问题。去「投递跟进」点一次「同步邮件」。",
+      "It didn't start: no connection or something went wrong. Press Sync email on Applications."));
     window.dispatchEvent(new Event(MAIL_CHANGED));
   }
 

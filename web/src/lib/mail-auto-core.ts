@@ -150,7 +150,16 @@ export type LastRun = Omit<RunStatus, "reported"> & { changed: { card: number; c
 
 export type MailState = {
   supported: boolean; tools: DetectedTool[]; recommended: MailTool | null;
-  enabled: boolean; enabling: boolean; enableFailed: { reason: FailCode; tool: MailTool } | null;
+  /** Connected: the AI tool is chosen, its read-only lock was checked and the first sync worked (the runner folder is there). Manual sync needs only this. */
+  connected: boolean;
+  /** The daily job is installed (it has its own switch). Only this makes the make-up run, the 30-day pause and the failure pop-up apply. */
+  schedule: boolean;
+  /** Old name of `schedule` (kept for one round). */
+  enabled: boolean;
+  /** The first sync (the connecting) is going; `enablingSchedule`: the daily job will be installed when it works. */
+  enabling: boolean; enablingSchedule: boolean;
+  /** The connecting failed (the first sync): nothing was left on the computer. Cleared by the next try. */
+  enableFailed: { reason: FailCode; tool: MailTool } | null;
   tool: MailTool | null; time: string; running: boolean; lastRun: LastRun | null; showFailDialog: boolean;
   /** the run that is going now: when it started and what started it ("schedule", "catchup", "retry", "manual", "enable") */
   thisRun: { startedAt: number; trigger: string } | null;
@@ -164,7 +173,7 @@ export type MailState = {
 };
 
 type GuardRun = { id: string; epoch: number; runnerId?: string; ended?: boolean };
-type Mem = { gen: number; enabling: { tool: MailTool } | null; fail: { reason: FailCode; tool: MailTool } | null; busy: Promise<void> | null; importing: Promise<unknown> | null; stopped?: boolean; starting?: boolean; thisRun: { startedAt: number; trigger: string } | null;
+type Mem = { gen: number; enabling: { tool: MailTool; schedule: boolean; time: string } | null; fail: { reason: FailCode; tool: MailTool } | null; busy: Promise<void> | null; importing: Promise<unknown> | null; stopped?: boolean; starting?: boolean; thisRun: { startedAt: number; trigger: string } | null;
   /** the guard's run for the check this app started (its log start is written before the runner is launched) */
   guardRun?: GuardRun | null; refused?: "ai_stopped" | "log_failed" | null };
 type G = { __mail?: Mem };
@@ -205,7 +214,11 @@ export function mailWith(deps: MailDeps) {
   const guard = () => realGuard(env);
   const configOf = () => readJson<Config>(P.file("config.json"));
   // the folders are chosen at run time (and swapped in tests): not part of the build's file tracing
-  const isEnabled = () => fs.existsSync(/* turbopackIgnore: true */ P.plist) && !!configOf();
+  // the daily job's own switch: its plist is there
+  const isScheduled = () => fs.existsSync(/* turbopackIgnore: true */ P.plist) && !!configOf();
+  // connected: the first sync worked. The marker is written then; a folder from before this switch existed (job installed) counts as connected too.
+  const isConnected = () => !!configOf() && (fs.existsSync(/* turbopackIgnore: true */ P.plist) || fs.existsSync(/* turbopackIgnore: true */ P.file("connected.json")));
+  const markConnected = () => { try { writeFileAtomic(P.file("connected.json"), JSON.stringify({ version: 1, at: now() })); } catch { /* the folder is gone */ } };
   // Not async-blocking: the page polls this. No lock file = no `ps`; with one, a single `ps` (start time and command line together), asynchronously.
   const lockInfo = async () => {
     const l = readJson<R.RunLock>(P.file("run.lock"));
@@ -705,11 +718,13 @@ export function mailWith(deps: MailDeps) {
     const tools = detectTools(env, platform);
     let guarded = false;
     try { guard(); } catch { guarded = true; }   // a test run never reads the real folder
-    const enabled = mac() && !guarded && isEnabled() && !mem.enabling;
-    const cfg = enabled || mem.enabling ? configOf() : null;
-    const lastRun = enabled ? await lastRunOf(userId) : null;
+    const connected = mac() && !guarded && isConnected() && !mem.enabling;
+    const schedule = connected && isScheduled();
+    const cfg = connected || mem.enabling ? configOf() : null;
+    const lastRun = connected ? await lastRunOf(userId) : null;
     let showFailDialog = false;
-    if (enabled && lastRun && !lastRun.ok && !lastRun.paused && !lastRun.stopped) {
+    // the pop-up belongs to the daily job: a failed manual sync is told to that request (and shows in lastRun), never as a pop-up
+    if (schedule && lastRun && lastRun.trigger !== "manual" && !lastRun.ok && !lastRun.paused && !lastRun.stopped) {
       const { today } = await deps.clock(userId);
       showFailDialog = !(await deps.db.one(
         "select 1 as k from events where user_id = $1 and kind = 'mail_fail_dialog' and (data->>'day' = $2 or data->>'run' = $3) limit 1", [userId, today, lastRun.runId]));
@@ -718,7 +733,7 @@ export function mailWith(deps: MailDeps) {
     const lock = await lockInfo();
     const rec = prefs && tools.find((t) => t.id === prefs.tool)?.found ? prefs.tool : recommend(tools);
     return {
-      supported: mac(), tools, recommended: rec, enabled, enabling: !!mem.enabling, enableFailed: mem.fail,
+      supported: mac(), tools, recommended: rec, connected, schedule, enabled: schedule, enabling: !!mem.enabling, enablingSchedule: !!mem.enabling?.schedule, enableFailed: mem.fail,
       tool: cfg?.tool ?? mem.enabling?.tool ?? null, time: cfg?.time ?? prefs?.time ?? DEFAULT_TIME, running: !!mem.busy || !!lock, lastRun, showFailDialog,
       thisRun: lock ? { startedAt: lock.at, trigger: lock.trigger ?? "schedule" } : mem.thisRun, prefs,
       caughtUp: lastRun && lastRun.trigger === "catchup" && lastRun.ok && !lastRun.paused ? (lastRun.why === "paused" ? "paused" : "missed") : null,
@@ -728,26 +743,27 @@ export function mailWith(deps: MailDeps) {
 
   // ---------------------------------------------------------------------------------------------- turning on and off
 
-  type Fail = { ok: false; code: "unsupported" | "no_tool" | "bad_time" | "test_guard" | "not_enabled" | "launchctl" | "ai_stopped"; reason?: "off"; scope?: "all" | "mail" };
+  type Fail = { ok: false; code: "unsupported" | "no_tool" | "bad_time" | "bad_request" | "test_guard" | "not_enabled" | "launchctl" | "ai_stopped"; reason?: "off"; scope?: "all" | "mail" };
 
-  /** Turn it on: write the files, run once now, and only when that run works install the daily job. Returns at once;
-   *  the first run takes a minute or two (state() says "enabling"). A failed first run leaves nothing behind. */
-  async function enable(o: { tool?: unknown; time?: unknown }): Promise<{ ok: true; started: boolean } | Fail> {
+  /** Connect: write the files, check the read-only lock and run once now (the first sync, 30 days back). With `schedule` the daily job is installed
+   *  when that run works; without it no job is installed (a manual sync). Returns at once; the first run takes a minute or two (state() says
+   *  "enabling"). A failed first run leaves nothing behind. `strict`: the tool must be given (manual sync); otherwise the saved or recommended one is used. */
+  async function connect(o: { tool?: unknown; time?: unknown; schedule: boolean; strict?: boolean }, trigger: string): Promise<{ ok: true; started: boolean } | Fail> {
     if (!mac()) return { ok: false, code: "unsupported" };
     try { guard(); } catch { return { ok: false, code: "test_guard" }; }
-    if (mem.enabling || isEnabled()) return { ok: true, started: false };
+    if (mem.enabling || isConnected()) return { ok: true, started: false };
     { const sc = aiStopped(); if (sc) return { ok: false, code: "ai_stopped", scope: sc }; }   // stopped: nothing is made, nothing is started (scope: all AI, or only the mail check)
     const tools = detectTools(env, platform);
     const userId = await deps.userId();
     // what was chosen last time is the default (the time and tool survive turning it off)
     const prefs = await readPrefs(userId);
-    const id = (o.tool ?? (prefs && tools.find((x) => x.id === prefs.tool)?.found ? prefs.tool : recommend(tools))) as MailTool | null;
+    const id = (o.tool ?? (o.strict ? null : prefs && tools.find((x) => x.id === prefs.tool)?.found ? prefs.tool : recommend(tools))) as MailTool | null;
     const t = tools.find((x) => x.id === id);
     if (!t || !t.supported || !t.found || !t.path) return { ok: false, code: "no_tool" };
     const time = parseTime(o.time ?? prefs?.time ?? DEFAULT_TIME);
     if (!time) return { ok: false, code: "bad_time" };
     const gen = ++mem.gen;
-    mem.enabling = { tool: t.id };
+    mem.enabling = { tool: t.id, schedule: o.schedule, time: time.text };
     mem.fail = null;
     mem.stopped = false;
     const lang = await langOf(userId);
@@ -762,15 +778,20 @@ export function mailWith(deps: MailDeps) {
         // a folder made now has no copy of the stop marker yet (the guard writes into folders that exist): the current one goes in before anything runs
         syncStopCopy();
         await writeJobs(userId, now());
-        const s = await runner("enable", userId);
+        const s = await runner(trigger, userId);
         if (gen !== mem.gen) return;   // turned off while the first run was going
         // stopped by the user: it was never turned on, nothing is left, and no reason is shown
         if (mem.stopped || s?.stopped || mem.refused === "ai_stopped" || (aiStopped() && !s?.ok)) return await wipe(false);
         if (mem.refused === "log_failed") return await fail("other");
         if (!s || !s.ok) return await fail(s?.reason ?? "other");
-        if (!(await install(time))) return await fail("other");
+        markConnected();   // the first sync worked: connected (with or without the daily job)
+        // the daily job is installed only when it is asked for (it may have been switched on, or off, while the first sync went)
+        const want = mem.enabling?.schedule ?? o.schedule;
+        const when = parseTime(mem.enabling?.time ?? time.text) ?? time;
+        if (want && !(await install(when))) return await fail("other");
         if (gen !== mem.gen) { await wipe(false); return; }
-        await savePrefs(userId, { time: time.text, tool: t.id });
+        if (want && when.text !== time.text) writeConfig({ ...(configOf() ?? {}) as Config, time: when.text });
+        await savePrefs(userId, { time: when.text, tool: t.id });
       } catch {
         await fail("other");
       } finally {
@@ -780,17 +801,69 @@ export function mailWith(deps: MailDeps) {
     return { ok: true, started: true };
   }
 
-  /** The time of day and / or the tool: saved at once (the job is rewritten and loaded again). */
+  /** Old way to turn the daily job on (kept): the same as `schedule({ on: true })`. */
+  async function enable(o: { tool?: unknown; time?: unknown }): Promise<{ ok: true; started: boolean } | Fail> {
+    return schedule({ on: true, tool: o.tool, time: o.time });
+  }
+
+  /** Manual sync: "sync now". Not connected yet: `tool` is required; the runner is written, the read-only lock is checked and the first sync
+   *  (30 days back) runs, with NO daily job; a failure leaves nothing behind (state().enableFailed says why). Connected: one check now
+   *  (from the last good sync, one day more, repeats are told apart by memory). Presses at once start one check; AI stopped: 409 ai_stopped. */
+  async function sync(o: { tool?: unknown } = {}): Promise<{ ok: true; started: boolean } | Fail> {
+    if (!mac()) return { ok: false, code: "unsupported" };
+    try { guard(); } catch { return { ok: false, code: "test_guard" }; }
+    if (mem.enabling) return { ok: true, started: false };
+    if (!isConnected()) return connect({ tool: o.tool, schedule: false, strict: true }, "manual");
+    return check("manual");
+  }
+
+  /** The daily job's own switch. on: install the job (not connected yet: the first sync runs first, the job is installed when it works).
+   *  off: only the job is taken out; the connection, the record and manual sync stay. `tool` only matters when it is not connected yet. */
+  async function schedule(o: { on?: unknown; tool?: unknown; time?: unknown }): Promise<{ ok: true; started: boolean } | Fail> {
+    if (typeof o.on !== "boolean") return { ok: false, code: "bad_request" };
+    if (!mac()) return { ok: false, code: "unsupported" };
+    try { guard(); } catch { return { ok: false, code: "test_guard" }; }
+    if (!o.on) {
+      // the first sync is going: the job is simply not going to be installed after it
+      if (mem.enabling) { mem.enabling.schedule = false; return { ok: true, started: false }; }
+      if (!isScheduled()) return { ok: true, started: false };
+      markConnected();   // a folder from before the marker existed: it stays connected without the job
+      return (await uninstall()) ? { ok: true, started: false } : { ok: false, code: "launchctl" };
+    }
+    const time = o.time === undefined ? null : parseTime(o.time);
+    if (o.time !== undefined && !time) return { ok: false, code: "bad_time" };
+    if (mem.enabling) {
+      mem.enabling.schedule = true;
+      if (time) mem.enabling.time = time.text;
+      return { ok: true, started: false };
+    }
+    if (isScheduled()) {
+      if (time) { const r = await settings({ time: o.time }); if (!r.ok) return r; }
+      return { ok: true, started: false };
+    }
+    const cfg = configOf();
+    if (!cfg || !isConnected()) return connect({ tool: o.tool, time: o.time, schedule: true }, "enable");
+    { const sc = aiStopped(); if (sc) return { ok: false, code: "ai_stopped", scope: sc }; }   // turning the job on is refused while AI is stopped, as before
+    const prefs = await readPrefs(await deps.userId());
+    const when = time ?? parseTime(cfg.time) ?? parseTime(prefs?.time ?? DEFAULT_TIME) ?? parseTime(DEFAULT_TIME)!;
+    markConnected();
+    writeConfig({ ...cfg, time: when.text });
+    if (!(await install(when))) { await uninstall(); return { ok: false, code: "launchctl" }; }
+    await savePrefs(await deps.userId(), { time: when.text, tool: cfg.tool });
+    return { ok: true, started: false };
+  }
+
+  /** The time of day and / or the tool: saved at once (the job, when it is on, is rewritten and loaded again; when it is off the time waits). */
   async function settings(o: { time?: unknown; tool?: unknown }): Promise<{ ok: true } | Fail> {
     if (!mac()) return { ok: false, code: "unsupported" };
     try { guard(); } catch { return { ok: false, code: "test_guard" }; }
     const cfg = configOf();
-    if (!cfg || !isEnabled()) return { ok: false, code: "not_enabled" };
+    if (!cfg || !isConnected()) return { ok: false, code: "not_enabled" };
     if (o.time !== undefined) {
       const time = parseTime(o.time);
       if (!time) return { ok: false, code: "bad_time" };
       writeConfig({ ...cfg, time: time.text });
-      if (!(await install(time))) return { ok: false, code: "launchctl" };
+      if (isScheduled() && !(await install(time))) return { ok: false, code: "launchctl" };
     }
     if (o.tool !== undefined && o.tool !== cfg.tool) {
       const t = detectTools(env, platform).find((x) => x.id === o.tool);
@@ -802,8 +875,9 @@ export function mailWith(deps: MailDeps) {
     return { ok: true };
   }
 
-  /** Turn it off: the job is taken out, a run that is going is stopped, the folder is deleted. Nothing stays. */
-  async function disable(): Promise<{ ok: true } | { ok: false; code: "launchctl" | "folder" }> {
+  /** Disconnect (all the way off): a run that is going is stopped, the daily job is taken out, the runner folder is deleted. Nothing stays.
+   *  (`disable` is the old name.) Turning only the daily job off is `schedule({ on: false })`. */
+  async function disconnect(): Promise<{ ok: true } | { ok: false; code: "launchctl" | "folder" }> {
     mem.gen++;
     mem.enabling = null;
     mem.fail = null;
@@ -812,15 +886,20 @@ export function mailWith(deps: MailDeps) {
     try { return await wipe(); } catch { return { ok: false, code: "folder" }; }
   }
 
-  /** "Try again" / "check now": find the program again, write the runner and its lock again, run. Not turned on yet: the same as turning it on. */
+  /** Old "check now" / "try again" (kept): a check when connected; not connected: 409 not_enabled (it never connects: another tab may have just disconnected). */
   async function retry(o: { tool?: unknown; time?: unknown } = {}, trigger = "retry"): Promise<{ ok: true; started: boolean } | Fail> {
-    void o;   // the tool and time are the saved ones here; only enable takes new ones
+    void o;   // the tool and time are the saved ones here
     if (!mac()) return { ok: false, code: "unsupported" };
     try { guard(); } catch { return { ok: false, code: "test_guard" }; }
+    if (!configOf() || !isConnected()) return mem.enabling ? { ok: true, started: false } : { ok: false, code: "not_enabled", reason: "off" };
+    return check(trigger);
+  }
+
+  /** One check now, when connected: find the program again, write the runner and its lock again, run. `manual`: the page is open, so the
+   *  30-day pause does not apply to it. The same `lastSuccessAt` (status.json) is the start of the range for manual and daily runs. */
+  async function check(trigger: string): Promise<{ ok: true; started: boolean } | Fail> {
     const cfg = configOf();
-    // Not on: it is NOT turned on here. Another tab may have just turned it off, and "check now" must not undo that. (The first turning on, and
-    // "try again" after it failed, go through enable.)
-    if (!cfg || !isEnabled()) return mem.enabling ? { ok: true, started: false } : { ok: false, code: "not_enabled", reason: "off" };
+    if (!cfg || !isConnected()) return mem.enabling ? { ok: true, started: false } : { ok: false, code: "not_enabled", reason: "off" };
     { const sc = aiStopped(); if (sc) return { ok: false, code: "ai_stopped", scope: sc }; }   // stopped: "check now" starts nothing (turning it off, the time and taking back still work)
     // Several presses at once: the first claims the start (before any wait), the others find it claimed. (Checking `isRunning` alone let three presses
     // each start a check: the lock and the busy mark only exist a moment later.)
@@ -835,7 +914,7 @@ export function mailWith(deps: MailDeps) {
       writeConfig({ ...cfg, bin: t.path, lang: await langOf(userId), notify: env.OJ_MAIL_NOTIFY ?? null,
         ...(env.OJ_MAIL_TIMEOUT_MS ? { timeoutMs: Number(env.OJ_MAIL_TIMEOUT_MS) } : {}) });
       syncStopCopy();
-      await writeJobs(userId);
+      await writeJobs(userId, trigger === "manual" ? now() : undefined);
       background(runner(trigger, userId));
       return { ok: true, started: true };
     } finally { mem.starting = false; }
@@ -858,9 +937,9 @@ export function mailWith(deps: MailDeps) {
       try {
         guard();
         const userId = await deps.userId();
-        if (!mem.enabling && !isEnabled() && fs.existsSync(P.dir) && !(await isRunning())) await wipe();   // a first run that never finished
+        if (!mem.enabling && !isConnected() && fs.existsSync(P.dir) && !(await isRunning())) await wipe();   // a first run that never finished
         const cfg = configOf();
-        if (cfg && isEnabled() && !mem.enabling) {
+        if (cfg && isConnected() && !mem.enabling) {
           await refreshRunner();
           syncStopCopy();   // the page is open: the two copies of the stop marker are brought to agree again
           await importInbox(userId);
@@ -870,7 +949,8 @@ export function mailWith(deps: MailDeps) {
           // a make-up run that was due while AI was stopped is not made up after the resume: it waits for the next time (or the user's own "check now")
           const held = readJson<{ at?: number }>(P.file("catchup-held.json"));
           // not run today yet; or the runs were paused (no page opened for 30 days) and the user is here again
-          const missed = !(typeof held?.at === "number" && held.at >= sched) && (!status || status.startedAt < sched || (!!status.paused && !!o.touch));
+          // the make-up run belongs to the daily job: with the job off (manual sync only) nothing is made up
+          const missed = isScheduled() && !(typeof held?.at === "number" && held.at >= sched) && (!status || status.startedAt < sched || (!!status.paused && !!o.touch));
           if (missed && now() >= sched + CATCH_UP_AFTER_MS && aiStopped()) {
             try { writeFileAtomic(P.file("catchup-held.json"), JSON.stringify({ at: sched })); } catch { /* the folder is gone */ }
           } else if (missed && now() >= sched + CATCH_UP_AFTER_MS && !mem.starting && !(await isRunning())) {
@@ -947,5 +1027,5 @@ export function mailWith(deps: MailDeps) {
     } catch { /* the page's own answer stands */ }
   }
 
-  return { state, enable, settings, disable, retry, open, dialogShown, importInbox, stop, undoRun, undoDelegate, afterUndo, paths: P, isRunning, waitIdle: async () => { await mem.busy; await mem.importing; } };
+  return { state, sync, schedule, disconnect, enable, settings, disable: disconnect, retry, open, dialogShown, importInbox, stop, undoRun, undoDelegate, afterUndo, paths: P, isRunning, waitIdle: async () => { await mem.busy; await mem.importing; } };
 }

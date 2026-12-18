@@ -1,6 +1,7 @@
-// What the daily email check says (docs/specs/每天自动看邮件_设计.md section 5): the box, the one line, the settings, the six
-// reasons a run did not work, the pop-up. Imports nothing but types, so the client components use it and a plain Node test can
-// load it (scripts/track-ui.test.mjs). Every sentence is written in both languages here.
+// What email sync says (docs/specs/每天自动看邮件_设计.md section 5, changed by Zane 2026-12-17: a "Sync email" button, and the
+// daily check as its own switch in the settings): the button and its line on Applications, the settings block, the reasons a sync
+// did not work, the pop-up. Imports nothing but types, so the client components use it and a plain Node test can load it
+// (scripts/track-ui.test.mjs). Every sentence is written in both languages here.
 import type { T } from "@/lib/i18n";
 import type { DetectedTool, LastRun as CoreRun, MailState as CoreState } from "@/lib/mail-auto-core";
 
@@ -12,8 +13,18 @@ export type LastRun = CoreRun & { updated?: number; undone?: number; toPick?: nu
 /** The last run was skipped by the user (not cut by "Stop all AI"): the answer says so with `skipped` or the reason "skipped". */
 export const skippedRun = (r: LastRun) => r.skipped === true || (r.reason as string | null) === "skipped";
 /** caughtUp: why the last run was a catch-up ("missed": the computer was off at the time; "paused": the page was not opened
- *  for a long while). A plain true from an older answer means one of the two. */
-export type MailState = Omit<CoreState, "lastRun" | "caughtUp"> & { lastRun: LastRun | null; caughtUp: boolean | "missed" | "paused" | null };
+ *  for a long while). A plain true from an older answer means one of the two.
+ *  connected: a tool was picked and its first sync worked; schedule: the daily background check is on. Optional until the
+ *  answer carries them: before that, "enabled" meant both. */
+export type MailState = Omit<CoreState, "lastRun" | "caughtUp"> & { lastRun: LastRun | null; caughtUp: boolean | "missed" | "paused" | null; connected?: boolean; schedule?: boolean };
+export const connectedOf = (s: Pick<MailState, "enabled"> & { connected?: boolean }) => s.connected ?? s.enabled;
+export const scheduleOf = (s: Pick<MailState, "enabled"> & { schedule?: boolean }) => s.schedule ?? s.enabled;
+
+/**
+ * Where the daily switch is. The settings page (/settings) is being built on another branch; until it is here, the block sits in
+ * "Profile" under "Email tracking". The day the block moves, change these three and every pointer to it follows.
+ */
+export const SETTINGS_PLACE = { href: "/profile#email-alerts", zh: "我的档案", en: "Profile" } as const;
 
 /** What a run did, from the fields there are (the older answer has only updates and changed). */
 export function runCounts(r: LastRun) {
@@ -30,7 +41,6 @@ export function clockText(time: string): string {
   const m = /^(\d{1,2}):(\d{2})$/.exec(time.trim());
   return m ? `${Number(m[1])}:${m[2]}` : time;
 }
-const morning = (time: string) => Number(/^(\d{1,2})/.exec(time)?.[1] ?? 7) < 12;
 
 /** The tools that can be used now: supported (Claude Code, Codex) and found on this computer. Antigravity is never offered yet. */
 export const usableTools = (tools: DetectedTool[]) => tools.filter((x) => x.supported && x.found);
@@ -50,63 +60,93 @@ export function whenText(t: T, ms: number, nowMs: number): string {
   const md = `${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`;
   return `${d.getFullYear() === n.getFullYear() ? md : `${d.getFullYear()}/${md}`} ${hm}`;
 }
+/** How long ago: "刚刚", "5 分钟前", "2 小时前", "3 天前". */
+export function agoText(t: T, ms: number, nowMs: number): string {
+  const min = Math.max(0, Math.floor((nowMs - ms) / 60000));
+  if (min < 1) return t("刚刚", "just now");
+  if (min < 60) return t(`${min} 分钟前`, `${min} ${min === 1 ? "minute" : "minutes"} ago`);
+  const h = Math.floor(min / 60);
+  if (h < 24) return t(`${h} 小时前`, `${h} ${h === 1 ? "hour" : "hours"} ago`);
+  const d = Math.floor(h / 24);
+  return t(`${d} 天前`, `${d} ${d === 1 ? "day" : "days"} ago`);
+}
+/** The next daily check: today at that time if it is still ahead, else tomorrow. */
+export function nextRunText(t: T, time: string, nowMs: number): string {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(time.trim());
+  const n = new Date(nowMs);
+  const at = new Date(n.getFullYear(), n.getMonth(), n.getDate(), Number(m?.[1] ?? 7), Number(m?.[2] ?? 0)).getTime();
+  return at > nowMs ? t(`今天 ${clockText(time)}`, `today ${clockText(time)}`) : t(`明天 ${clockText(time)}`, `tomorrow ${clockText(time)}`);
+}
 
-// ------------------------------------------------------------------------------------------------ the box (not on yet)
+// ------------------------------------------------------------------------------------------------ the sync button (both places)
 
-export const boxTitle = (t: T) => t("每天自动看邮件", "Check my email every day");
-export const boxText = (t: T, time: string, tool: string) => morning(time)
-  ? t(`每天早上 ${clockText(time)}，你的 ${tool} 去 Gmail 看投过的岗位有没有回音，状态自动改好。`,
-    `Every morning at ${clockText(time)}, your ${tool} checks Gmail for replies about jobs you applied to and updates their status.`)
-  : t(`每天 ${clockText(time)}，你的 ${tool} 去 Gmail 看投过的岗位有没有回音，状态自动改好。`,
-    `Every day at ${clockText(time)}, your ${tool} checks Gmail for replies about jobs you applied to and updates their status.`);
+export const syncLabel = (t: T) => t("同步邮件", "Sync email");
+export const syncNowLabel = (t: T) => t("立即同步", "Sync now");
+export const syncingLabel = (t: T) => t("正在同步…", "Syncing…");
+/** The small words next to either button: the same action, the same words. Before the first sync, what the first one reads. */
+export const syncHint = (t: T, connected = true) => connected
+  ? t("只查上次同步到现在的邮件", "Only checks email since the last sync")
+  : t("第一次会查最近 30 天的邮件", "The first sync checks the last 30 days");
+
+// ------------------------------------------------------------------------------------------------ connecting (the first sync)
+
+export const connectTitle = (t: T) => t("先连上你的邮箱", "Connect your email first");
+export const connectText = (t: T, tool: string) => t(`同步时，你的 ${tool} 去 Gmail 看投过的岗位有没有回音，状态自动改好。`,
+  `When you sync, your ${tool} checks Gmail for replies about jobs you applied to and updates their status.`);
 export const privacyText = (t: T) => t("邮件内容会经过你的 AI 服务商；它只能看，不能发、删、改你的邮件。用的是你自己的订阅额度。",
   "Your email passes through your AI provider. It can only read: it can't send, delete or change anything. It uses your own AI plan.");
+export const costText = (t: T) => t("第一次查最近 30 天的邮件，用的额度多一些；以后每次只查上次同步到现在的。",
+  "The first sync reads the last 30 days and uses more of your plan; after that, each sync reads only what came since the last one.");
+export const startSyncLabel = (t: T) => t("开始同步", "Start sync");
+export const startScheduleLabel = (t: T) => t("同步一次并打开", "Sync once and turn on");
 export const noJobsText = (t: T) => t("投了岗位后才会去看。", "It starts once you have applied somewhere.");
 export const usingText = (t: T, tool: string) => t(`用 ${tool}`, `Using ${tool}`);
-export const enablingText = (t: T) => t("正在看最近 30 天的邮件…", "Reading the last 30 days of email…");
+export const enablingText = (t: T) => t("正在查最近 30 天的邮件…", "Reading the last 30 days of email…");
 export const enablingHint = (t: T) => t("一般一两分钟，好了这里会自动更新，你可以先去别的页面。", "Usually a minute or two. This updates by itself; feel free to go elsewhere.");
 /**
- * The first run worked. Only what was read and changed: the emails to pick are said by the line above it (lastText), which follows
+ * The first sync worked. Only what was read and changed: the emails to pick are said by the line above it (lastText), which follows
  * every pick, so the two never disagree. picks: the run brought emails to pick (then it is not "no news");
- * noJobs: nothing applied yet, so nothing was read ("Done." only).
+ * noJobs: nothing applied yet, so nothing was read ("Connected." only).
  */
 export function firstDoneText(t: T, read: number, k: number, picks = false, noJobs = false) {
-  if (noJobs) return t("开好了。", "Done.");
+  if (noJobs) return t("连上了。", "Connected.");
   const zh = [`看了 ${read} 封`], en = [`Read ${read} ${read === 1 ? "email" : "emails"}`];
   if (k > 0) { zh.push(`改了 ${k} 个岗位`); en.push(`updated ${k} ${k === 1 ? "job" : "jobs"}`); }
   else if (!picks) { zh.push("暂时没有新进展"); en.push("no news yet"); }
-  return t(`开好了。${zh.join("，")}。`, `Done. ${en.join(", ")}.`);
+  return t(`连上了。${zh.join("，")}。`, `Connected. ${en.join(", ")}.`);
 }
-export const noToolText = (t: T) => t("这台电脑上没找到 Claude Code 或 Codex。装好其中一个并登录，回到这页就能开启。",
-  "No Claude Code or Codex found on this computer. Install one and sign in, then turn this on here.");
-export const notMacText = (t: T) => t("每天自动看邮件目前只支持 Mac。", "Daily email check works on Mac only for now.");
-/** Turning it on was refused before it started (not a run that failed). */
+export const noToolText = (t: T) => t("这台电脑上没找到 Claude Code 或 Codex。装好其中一个并登录，回到这页就能同步邮件。",
+  "No Claude Code or Codex found on this computer. Install one and sign in, then sync your email here.");
+export const notMacText = (t: T) => t("同步邮件目前只支持 Mac。", "Email sync works on Mac only for now.");
+/** A sync (or the switch) refused before it started (not a run that failed). */
 export const enableRefusedText = (t: T, code: string) => code === "network"
   ? t("网络不通，请检查网络后再试一次。", "No connection. Check your network and try again.")
-  : t("没开成，你的资料没受影响。请再试一次。", "It didn't turn on. Your data is fine. Please try again.");
+  : t("没开始，你的资料没受影响。请再试一次。", "It didn't start. Your data is fine. Please try again.");
 
-// ------------------------------------------------------------------------------------------------ the one line (on)
+// ------------------------------------------------------------------------------------------------ the line on Applications
 
-export const headText = (t: T, time: string) => t(`每天 ${clockText(time)} 自动看邮件`, `Email check daily at ${clockText(time)}`);
-export const runningText = (t: T) => t("正在看邮件…", "Checking email…");
+export const runningText = (t: T) => t("正在同步邮件…", "Syncing email…");
+/** Under the line: where the daily switch is (only a pointer: it is switched there, not here). */
+export const scheduleWhereText = (t: T, sched: boolean, time: string) => sched
+  ? t(`后台每天 ${clockText(time)} 自动同步，在「${SETTINGS_PLACE.zh}」里改 →`, `Background sync daily at ${clockText(time)}; change it in ${SETTINGS_PLACE.en} →`)
+  : t(`每天自动同步在「${SETTINGS_PLACE.zh}」里开 →`, `Daily sync can be turned on in ${SETTINGS_PLACE.en} →`);
 
-/** What the last run did. text: the words; list: the jobs it still has changed follow, each a link to its row; pick: how many
- *  emails it left for the user to pick (the page adds pickText after, a link to the box). applied: the jobs the user applied to. */
 /**
  * The line about the last run, in parts: text, then the companies changed (list), then after ("，你选好了 1 封"), then the link
- * "，2 封要你选一下" (pick). Example: 上次：今天 7:02，看了 3 封，改了 1 个：Quillstone，你选好了 1 封，1 封要你选一下.
+ * "，2 封要你选一下" (pick). Example: 上次同步：今天 7:02，看了 3 封，改了 1 个：Quillstone，你选好了 1 封，1 封要你选一下.
+ * applied: the jobs the user applied to.
  */
 export function lastText(t: T, r: LastRun, nowMs: number, applied = 1): { text: string; list: boolean; after: string; pick: number; old: number } {
   const when = whenText(t, r.finishedAt || r.startedAt, nowMs);
   const plain = (text: string) => ({ text, list: false, after: "", pick: 0, old: 0 });
   // skipped (here or in "What AI is doing") or cut by "Stop all AI": not a failure, and nothing of it was kept
   if (r.stopped) return plain(skippedRun(r)
-    ? t(`上次：${when}，你跳过了这一次，什么都没改`, `Last: ${when}, you skipped this one; nothing changed`)
-    : t(`上次：${when}，这次中途停了，什么都没改`, `Last: ${when}, stopped partway; nothing changed`));
-  if (r.paused) return plain(t("好久没打开这个网页，先暂停了；下次打开时会补看", "Paused: this page wasn't opened for a long time. It checks again when you open it"));
+    ? t(`上次同步：${when}，你跳过了这一次，什么都没改`, `Last sync: ${when}, you skipped this one; nothing changed`)
+    : t(`上次同步：${when}，这次中途停了，什么都没改`, `Last sync: ${when}, stopped partway; nothing changed`));
+  if (r.paused) return plain(t("好久没打开这个网页，后台定时看先停了；下次打开时会补看", "The background check held off: this page wasn't opened for a long time. It checks again when you open it"));
   if (r.noJobs || applied === 0) return plain(noJobsText(t));
   const { updated, undone, toPick, picked, toPickRun } = runCounts(r);
-  const base = t(`上次：${when}，看了 ${r.read} 封`, `Last: ${when}, ${r.read} read`);
+  const base = t(`上次同步：${when}，看了 ${r.read} 封`, `Last sync: ${when}, ${r.read} read`);
   const list = r.changed.length > 0;
   const after = picked > 0 ? t(`，你选好了 ${picked} 封`, `, you picked ${picked}`) : "";
   // the emails to pick are all of them (the same number as the tab's badge and the box below); old: those from earlier runs
@@ -126,42 +166,44 @@ export function pickText(t: T, n: number, old = 0): string {
   if (old > 0) return t(`，${n} 封要你选一下（${old} 封是之前的）`, `, ${n} ${n === 1 ? "needs" : "need"} you to pick (${old} from before)`);
   return t(`，${n} 封要你选一下`, `, ${n} ${n === 1 ? "needs" : "need"} you to pick`);
 }
-/** The last run was a catch-up, and why. */
+/** The last run was a catch-up of the daily check, and why (only while the daily check is on). */
 export const caughtUpText = (t: T, why: boolean | "missed" | "paused" | null) => why === "missed"
   ? t("到点时电脑没开，刚补看了一次。", "The computer was off at the time, so it just checked now.")
   : why === "paused" ? t("好久没来，刚补看了一次。", "You were away a while, so it just checked again.")
   : t("到点时没看成（电脑没开，或好久没打开这个网页），刚补看了一次。", "It missed its time (the computer was off, or you were away a while), so it just checked again.");
 /** The tool was changed after a run that did not work: that reason is about the old tool. */
-export const switchedText = (t: T, tool: string, time: string) => t(`已换成 ${tool}，明天 ${clockText(time)} 会看。`, `Switched to ${tool}. It checks tomorrow at ${clockText(time)}.`);
+export const switchedText = (t: T, tool: string, time: string, sched = true) => sched
+  ? t(`已换成 ${tool}，明天 ${clockText(time)} 会看。`, `Switched to ${tool}. It checks tomorrow at ${clockText(time)}.`)
+  : t(`已换成 ${tool}，下次同步会用它。`, `Switched to ${tool}. The next sync uses it.`);
 export const alreadyDoneText = (t: T) => t("这封已经选过了。", "This one was already picked.");
-export const offAlreadyText = (t: T) => t("已经关掉了。要再看，请先开启。", "It's already off. To check, turn it on first.");
+export const offAlreadyText = (t: T) => t("邮箱已经断开了，再同步一次会重新连上。", "Your email was already disconnected; syncing again connects it again.");
 export const twiceText = (t: T) => t("上次多看了一遍，用了两次额度。", "The last check ran twice, so it used your plan twice.");
-/** "Skip this run" here: the same words as the same button in "What AI is doing" (guard-text mailSkipDone), plus that nothing changed. */
-export const stoppedToast = (t: T) => t("已跳过这次看邮件，什么都没改。下次照常看。", "This email check was skipped; nothing changed. The next one runs as usual.");
-/** "Turn on" / "Check now" turned away because AI is stopped; scope (the 409's) says by which stop. The email check's own stop
- *  can only be made by the user's AI for now (no button on the page), so these words only say where to resume. */
+/** "Skip this run" here: the same words as the same button in "What AI is doing", plus that nothing changed. */
+export const stoppedToast = (t: T) => t("已跳过这次同步，什么都没改。", "This sync was skipped; nothing changed.");
+/** A sync turned away because AI is stopped; scope (the 409's) says by which stop. The email check's own stop can only be made
+ *  by the user's AI for now (no button on the page), so these words only say where to resume. */
 export function stoppedRefusedText(t: T, scope: "all" | "mail" | null | undefined): string {
   return scope === "mail"
-    ? t("停下的只是看邮件，所以这次没开始。要接着看，点页顶说看邮件停下了的那一行里的「恢复」。", "Only the email check is stopped, so nothing started. To go on, press \"Resume\" on the line about the email check at the top.")
-    : t("AI 停着，这次没开始。", "AI is stopped, so nothing started.");
+    ? t("停下的只是看邮件，所以这次没同步。要接着同步，点页顶说看邮件停下了的那一行里的「恢复」。", "Only the email check is stopped, so nothing was synced. To go on, press \"Resume\" on the line about the email check at the top.")
+    : t("AI 停着，这次没同步。", "AI is stopped, so nothing was synced.");
 }
 /**
  * AI is stopped ("all": the whole stop, resumed by "Resume AI" at the top; "mail": the email check's own stop, resumed on its
- * line at the top). on: it was turned on, so it is just not checking; off: it can't be turned on now. A resume does not make
- * up a check that was missed.
+ * line at the top). connected: email is connected, so it just can't sync now; else it can't be connected now. sched: the daily
+ * check is on (it is held too, and a check missed while stopped is not made up).
  */
-export function aiStoppedText(t: T, which: "all" | "mail", on: boolean): string {
+export function aiStoppedText(t: T, which: "all" | "mail", connected: boolean, sched = false): string {
   const where = which === "all"
     ? t("点页顶的「恢复 AI」", "press \"Resume AI\" at the top")
     : t("点页顶说看邮件停下了的那一行里的「恢复」", "press \"Resume\" on the line about the email check at the top");
   const what = which === "all" ? t("AI 停着", "AI is stopped") : t("看邮件单独停着", "The email check is stopped");
-  return on
-    ? t(`${what}，所以没在看邮件。要接着看，${where}。恢复后不会补看停着时错过的那次，想马上看可以在「设置」里点「现在看一次」。`,
-      `${what}, so your email isn't being checked. To go on, ${where}. A check missed while stopped isn't made up; to check right away, use "Check now" in Settings.`)
-    : t(`${what}，现在开不了。先${where}，再回来开启。`, `${what}, so this can't be turned on now. First ${where}, then come back.`);
+  if (!connected) return t(`${what}，现在连不上邮箱。先${where}，再回来同步。`, `${what}, so email can't be connected now. First ${where}, then come back and sync.`);
+  return sched
+    ? t(`${what}，所以现在同步不了，后台定时看也停着。要接着同步，${where}。恢复后不会补看停着时错过的那次；想马上看，恢复后再同步一次。`,
+      `${what}, so email can't be synced now and the background check is held too. To go on, ${where}. A check missed while stopped isn't made up; to check right away, sync once after resuming.`)
+    : t(`${what}，所以现在同步不了。要接着同步，${where}。`, `${what}, so email can't be synced now. To go on, ${where}.`);
 }
-export const offToast = (t: T) => t("已关掉，不会再看你的邮件。", "Turned off. Your email won't be read again.");
-export const retryToast = (t: T) => t("正在重新看，一般一两分钟，好了在「投递跟进」看结果。", "Checking again. Usually a minute or two; see Applications for the result.");
+export const retryToast = (t: T) => t("正在重新同步，一般一两分钟，好了在「投递跟进」看结果。", "Syncing again. Usually a minute or two; see Applications for the result.");
 /** kept: emails of that run still waiting for the user to pick (undo does not touch them). */
 export function undoRunToast(t: T, undone: number, skipped: number, kept = 0): string {
   const a = undone > 0 ? t(`已改回 ${undone} 个`, `${undone} changed back`) : t("没有能改回的", "Nothing to change back");
@@ -170,47 +212,86 @@ export function undoRunToast(t: T, undone: number, skipped: number, kept = 0): s
   return `${a}${b}${c}${t("。", ".")}`;
 }
 
+// ------------------------------------------------------------------------------------------------ the settings block
+
+export const scheduleLabel = (t: T) => t("后台定时看邮件", "Check email in the background");
+export const scheduleOnText = (t: T, time: string, tool: string, next: string) =>
+  t(`开着：每天 ${clockText(time)} 用 ${tool} 同步一次，下次是${next}。`, `On: syncs daily at ${clockText(time)} with ${tool}. Next: ${next}.`);
+/** The switch was turned on before email was connected: the first sync is going, the daily check comes once it works. */
+export const schedulePendingText = (t: T, time: string) =>
+  t(`第一次同步好了就会打开，之后每天 ${clockText(time)} 同步一次。`, `It turns on once the first sync works; then it syncs daily at ${clockText(time)}.`);
+export const scheduleOffText = (t: T) => t("关着：不会自己看邮件。想看时点「立即同步」。", "Off: your email isn't checked on its own. Press Sync now when you want to check.");
+export const scheduleOnToast = (t: T, time: string) => t(`已打开后台定时看，每天 ${clockText(time)} 同步一次。`, `Background check on: it syncs daily at ${clockText(time)}.`);
+export const scheduleOffToast = (t: T) => t("已关掉后台定时看。手动同步照常能用。", "Background check off. You can still sync by hand.");
+export const lastSyncLine = (t: T, r: LastRun | null, nowMs: number) => r
+  ? t(`上次同步：${whenText(t, r.finishedAt || r.startedAt, nowMs)}`, `Last sync: ${whenText(t, r.finishedAt || r.startedAt, nowMs)}`)
+  : t("上次同步：还没同步过", "Last sync: not yet");
+export const goTrackText = (t: T) => t("去投递跟进看结果 →", "See results in Applications →");
+export const disconnectLabel = (t: T) => t("断开邮箱", "Disconnect email");
+export const disconnectText = (t: T) => t("断开后：后台定时看会关掉，正在进行的同步会停下，这台电脑上为同步存的设置会删掉。投递状态、邮件改过的记录和 AI 记录都留着。以后想再同步，重新连上就行。",
+  "Disconnecting turns off the background check, stops a sync that is going, and deletes what this computer keeps for syncing. Your application statuses, the changes made from email and the AI record all stay. To sync again later, just connect again.");
+export const offToast = (t: T) => t("已断开，不会再看你的邮件。投递状态和 AI 记录都留着。", "Disconnected. Your email won't be read again. Your application statuses and the AI record stay.");
+
+/**
+ * The one-line summary of the settings item (the settings page shows it next to "Email tracking"): kind, the last sync time
+ * (null when none worked yet) and the words. not_connected is amber and opens the item by itself.
+ */
+export function mailSummary(t: T, s: Pick<MailState, "supported" | "tools" | "enabled" | "lastRun"> & { connected?: boolean; schedule?: boolean } | null, nowMs: number):
+  { kind: "on" | "off" | "not_connected" | "unsupported"; lastAt: number | null; text: string; attention: boolean } {
+  if (!s) return { kind: "off", lastAt: null, text: t("后台定时看：没开", "Background check: off"), attention: false };
+  if (!s.supported) return { kind: "unsupported", lastAt: null, text: notMacText(t), attention: false };
+  const r = s.lastRun;
+  const lastAt = r && r.ok ? r.finishedAt || r.startedAt : null;
+  if (!connectedOf(s)) return { kind: "not_connected", lastAt, text: t("! 还没连邮箱", "! Email not connected"), attention: true };
+  if (!scheduleOf(s)) return { kind: "off", lastAt, text: t("后台定时看：没开", "Background check: off"), attention: false };
+  const when = lastAt ? t(`上次同步 ${agoText(t, lastAt, nowMs)}`, `last synced ${agoText(t, lastAt, nowMs)}`) : t("还没同步过", "not synced yet");
+  return { kind: "on", lastAt, text: t(`后台定时看：开着 · ${when}`, `Background check: on · ${when}`), attention: false };
+}
+
 // ------------------------------------------------------------------------------------------------ why a run did not work
 
-/** One sentence each (the pop-up, the red line, the box after a first run that did not work), ending in what to do.
- *  first: the first run, so it is not on yet (no "tomorrow as usual", no "turn it off and on"). */
-export function failText(t: T, reason: string | null | undefined, tool: string, time: string, first = false): string {
+/** One sentence each (the pop-up, the red line, the box after a first sync that did not work), ending in what to do.
+ *  first: the first sync, so email is not connected yet (no "tomorrow as usual"). sched: the daily check is on. */
+export function failText(t: T, reason: string | null | undefined, tool: string, time: string, first = false, sched = true): string {
   if (first && reason === "quota")
-    return t(`${tool} 的额度用完了，所以还没开启。额度恢复后回来点「再试一次」。`, `Your ${tool} plan has run out for now, so this isn't on yet. Press Try again once it's back.`);
+    return t(`${tool} 的额度用完了，所以还没连上。额度恢复后回来点「再试一次」。`, `Your ${tool} plan has run out for now, so email isn't connected yet. Press Try again once it's back.`);
   if (first && !["signed_out", "no_gmail", "lock", "timeout", "api_login"].includes(reason ?? ""))
-    return t("没看成，原因不明，所以还没开启。点「再试一次」。", "It didn't run, for an unknown reason, so this isn't on yet. Press Try again.");
+    return t("没同步成，原因不明，所以还没连上。点「再试一次」。", "It didn't sync, for an unknown reason, so email isn't connected yet. Press Try again.");
   switch (reason as FailReason) {
     case "signed_out": return t(`${tool} 退出登录了。打开它登录一次，再点「再试一次」。`, `${tool} is signed out. Open it, sign in, then press Try again.`);
     case "no_gmail": return t(`${tool} 里还没接上 Gmail，或者断开了。在 ${tool} 的设置里把 Gmail 连上，再点「再试一次」。`,
       `Gmail isn't connected in ${tool}. Connect Gmail in ${tool}'s settings, then press Try again.`);
     case "lock": return t("为了安全这次没有读信：只能看邮件的限制没生效。点「再试一次」会重新设好。",
       "For safety, no email was read: the read-only limit wasn't in place. Try again sets it up again.");
-    case "quota": return t(`${tool} 的额度用完了。不用管，明天 ${clockText(time)} 会照常看；额度恢复后也可以点「再试一次」。`,
-      `Your ${tool} plan has run out for now. Nothing to do: it checks again tomorrow at ${clockText(time)}, or press Try again once it's back.`);
+    case "quota": return sched
+      ? t(`${tool} 的额度用完了。不用管，明天 ${clockText(time)} 会照常看；额度恢复后也可以点「再试一次」。`,
+        `Your ${tool} plan has run out for now. Nothing to do: it checks again tomorrow at ${clockText(time)}, or press Try again once it's back.`)
+      : t(`${tool} 的额度用完了。额度恢复后点「再试一次」。`, `Your ${tool} plan has run out for now. Press Try again once it's back.`);
     case "timeout": return t("看了 10 分钟还没看完，先停了。点「再试一次」。", "It stopped after 10 minutes. Press Try again.");
     // the tool is signed in to pay per use, not the subscription: that has no Gmail, so nothing was read (subscription only).
-    // The words say it in plain terms and what to do.
     case "api_login": return t(`你的 ${tool} 现在是按用量付费的方式登录的，不是订阅，这样连不上 Gmail，所以这次没看。在 ${tool} 里退出，再用订阅账号登录就行。`,
       `Your ${tool} is signed in to pay per use, not with your subscription, so it can't reach Gmail and this check didn't run. In ${tool}, sign out and sign in again with your subscription account.`);
-    default: return t("没看成，原因不明。你的资料没受影响。点「再试一次」；还不行就关掉再开一次。",
-      "It didn't run, for an unknown reason. Your data is fine. Press Try again; if that fails, turn it off and on.");
+    default: return t(`没同步成，原因不明。你的资料没受影响。点「再试一次」；还不行就在「${SETTINGS_PLACE.zh}」里断开邮箱，再同步一次。`,
+      `It didn't sync, for an unknown reason. Your data is fine. Press Try again; if that fails, disconnect email in ${SETTINGS_PLACE.en} and sync again.`);
   }
 }
 /** The red line's start: when the run that did not work was. */
-export const failedWhen = (t: T, ms: number, nowMs: number) => t(`${whenText(t, ms, nowMs)} 没看成：`, `Didn't run ${whenText(t, ms, nowMs)}: `);
+export const failedWhen = (t: T, ms: number, nowMs: number) => t(`${whenText(t, ms, nowMs)} 没同步成：`, `Didn't sync ${whenText(t, ms, nowMs)}: `);
+/** The pop-up's title (only for the daily check). */
 export function dialogTitle(t: T, ms: number, nowMs: number): string {
   const today = new Date(ms).toDateString() === new Date(nowMs).toDateString();
-  if (today) return morning(`${new Date(ms).getHours()}:00`) ? t("今天早上没看成邮件", "This morning's email check didn't run") : t("今天没看成邮件", "Today's email check didn't run");
+  const morning = new Date(ms).getHours() < 12;
+  if (today) return morning ? t("今天早上没看成邮件", "This morning's email check didn't run") : t("今天没看成邮件", "Today's email check didn't run");
   const w = whenText(t, ms, nowMs).split(" ")[0];
   return t(`${w} 没看成邮件`, `The email check ${/^\d/.test(w) ? `on ${w}` : w} didn't run`);
 }
 
-/** Which of the states the area is in (one at a time; the design's A to F). */
+/** Which of the states the area is in (one at a time). "off": not connected yet (a tool is there to connect). */
 export type View = "not_mac" | "no_tool" | "off" | "enabling" | "running" | "failed" | "switched" | "on";
-export function viewOf(s: Pick<MailState, "supported" | "tools" | "enabled" | "enabling" | "running" | "lastRun" | "tool">): View {
+export function viewOf(s: Pick<MailState, "supported" | "tools" | "enabled" | "enabling" | "running" | "lastRun" | "tool"> & { connected?: boolean }): View {
   if (!s.supported) return "not_mac";
   if (s.enabling) return "enabling";
-  if (!s.enabled) return usableTools(s.tools).length ? "off" : "no_tool";
+  if (!connectedOf(s)) return usableTools(s.tools).length ? "off" : "no_tool";
   if (s.running) return "running";
   const r = s.lastRun;
   // a run that did not work, with the tool in use now; after a change of tool its reason no longer applies
