@@ -8,7 +8,7 @@ import { codeOf, scheduleMail, scopeOf, syncMail, tellMail, useMailState } from 
 import {
   aiStoppedText, clockText, connectedOf, disconnectLabel, disconnectText, enableRefusedText, enablingText, failedWhen, failText, firstDoneText,
   goTrackText, lastSyncLine, nextRunText, noToolText, notMacText, offAlreadyText, offToast, runCounts, runningText, scheduleLabel, scheduleOf,
-  scheduleOffText, scheduleOffToast, scheduleOnText, scheduleOnToast, schedulePendingText, scheduleStoppedText, stoppedRefusedText, stoppedToast, syncHint, syncingLabel, syncNowLabel,
+  scheduleOffText, scheduleOffToast, scheduleOnText, scheduleOnToast, schedulePendingText, scheduleStoppedText, stoppedRefusedText, stoppedToast, syncHint, syncingLabel, syncLabel,
   firstStoppedToast,
   toolName, twiceText, usableTools, viewOf,
 } from "@/components/mail-text";
@@ -16,7 +16,7 @@ import { tFor, type Locale } from "@/lib/i18n";
 import { send } from "@/lib/labels";
 
 // "Email tracking" in the settings (docs/specs/岗位库和设置页_设计.md section 4, Zane 2026-12-17), top to bottom: the switch
-// "Check email in the background" (off until the user turns it on), "Last sync: time", "Sync now" with "Only checks email since
+// "Check email in the background" (off until the user turns it on), "Last sync: time", "Sync email" (the same button as on Applications) with "Only checks email since
 // the last sync", "See results in Applications →", and at the bottom "Disconnect email". Everything it needs it reads itself
 // (/api/mail), so the block can sit anywhere: today in Profile, later on the settings page. The one-line summary for the settings
 // list is mailSummary in components/mail-text.ts.
@@ -194,7 +194,7 @@ export function MailSync({ locale }: { locale: Locale }) {
         {connected && view === "failed" && r && <span className="text-rose-700"> {t("·", "·")} {failedWhen(t, r.startedAt, nowMs)}{failText(t, r.reason, toolName(s.tools, r.tool || s.tool), s.time, false, sched)}</span>}
       </p>
 
-      {/* 3. one sync now: the same action and the same small words as "Sync email" on Applications */}
+      {/* 3. one sync, at once: the same button, and the same small words as "Sync email" on Applications */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {going ? (
           <>
@@ -206,7 +206,7 @@ export function MailSync({ locale }: { locale: Locale }) {
         ) : (
           <>
             <button type="button" onClick={() => (connected ? sync() : setConnecting("sync"))} disabled={busy !== "" || !!panel} aria-busy={busy === "sync"} className={btn.secondarySm} data-mail-sync-now>
-              {busy === "sync" ? t("正在开始…", "Starting…") : view === "failed" ? t("再试一次", "Try again") : syncNowLabel(t)}</button>
+              {busy === "sync" ? t("正在开始…", "Starting…") : view === "failed" ? t("再试一次", "Try again") : syncLabel(t)}</button>
             <span className="text-xs text-slate-600">{syncHint(t, connected)}</span>
           </>
         )}

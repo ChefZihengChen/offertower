@@ -607,6 +607,36 @@ test("round 11: a check reported afterwards shows when it really ran (`ranAt`, `
   assert.ok((await G.listRuns({})).items.filter((i) => i.who !== "mail").every((i) => i.ranAt === null && i.ranEndAt === null));
 });
 
+test("round 17: the AI record says what started each check: `trigger` is manual / schedule / catchup / enable (first sync); an old line, or a word that is not one of the five, says null; the note stays code", async () => {
+  const from = await lastSeq();
+  const { w } = await enabled();   // the first sync of turning the job on: enable
+  w.claude.set({ mode: "ok", answer: answerFor(), tokens: 4 });
+  assert.deepEqual(await w.mail.sync({}), { ok: true, started: true });   // the button
+  await w.idle();
+  assert.equal(await w.schedule().done, 0);   // the daily job, this app closed
+  await sleep(1200);
+  await w.mail.open({});
+  await w.idle();
+  assert.deepEqual(await w.mail.retry({}, "catchup"), { ok: true, started: true });
+  await w.idle();
+  // an old-format line and one with a word that is not allowed
+  const old = await G.begin({ actor: "mail", action: "mail_check", kind: "mail" });
+  await G.end(old.runId, { status: "ok", note: "no_jobs" });
+  const bad = await G.begin({ actor: "mail", action: "mail_check", kind: "mail" });
+  await G.end(bad.runId, { status: "ok", note: "trigger=evil" });
+  const items = (await G.listRuns({ who: "mail" })).items;
+  assert.deepEqual(items.filter((i) => i.seq > from).map((i) => i.trigger).filter(Boolean).sort(), ["catchup", "enable", "manual", "schedule"]);
+  assert.equal(items.find((i) => i.id === old.runId).trigger, null);
+  assert.equal(items.find((i) => i.id === bad.runId).trigger, null);
+  assert.ok(items.every((i) => i.trigger === null || ["manual", "schedule", "catchup", "enable", "retry"].includes(i.trigger)));
+  assert.ok(items.filter((i) => i.trigger).every((i) => !String(i.why ?? "").includes("trigger=")), "not shown as a reason");
+  const ends = (await mailRows(from)).filter((r) => r.event === "end" && /trigger=(manual|schedule|catchup|enable)/.test(r.note ?? ""));
+  assert.equal(ends.length, 4);
+  assert.ok(ends.every((r) => (r.note ?? "").length <= 80 && /^ran=\d+-\d+,trigger=[a-z]+/.test(r.note)), ends.map((r) => r.note).join(" | "));
+  assert.ok((await G.listRuns({})).items.filter((i) => i.who !== "mail").every((i) => i.trigger === null));
+  assert.equal((await G.verify()).ok, true, "the hash chain still holds");
+});
+
 /** The page open in a browser asks `open` again and again (every few seconds) while a check is at work: the injected tests above never did. */
 async function pollOpen(w, until_) {
   let n = 0;

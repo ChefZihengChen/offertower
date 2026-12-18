@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { chip, box, empty, link, page, btn } from "@/components/ui";
 import {
-  actionText, billingText, clearsText, clock, failKind, goneJob, isLeakBlock, listJobName, logChipShown, logEmpty, logIntro, metaText, reasonDetail, rowResult, tokensText, undoStateText, verifyText, blockedKindText, type LogItem, type T, type VerifyAnswer,
+  actionText, billingText, clearsText, clock, failKind, goneJob, isLeakBlock, listJobName, logChipShown, logEmpty, logIntro, metaText, reasonDetail, rowResult, tokensText, toolLabel, triggerDetail, undoStateText, verifyText, blockedKindText, type LogItem, type T, type VerifyAnswer,
 } from "@/components/guard-text";
 import { ensureProfile, requireUser } from "@/lib/auth";
 import { cardView, jobOf } from "@/lib/cards";
@@ -53,9 +53,11 @@ function Details({ t, i, when, logged }: { t: T; i: LogItem; when: string; logge
       {/* a line written down afterwards: the time it really ran first, then when it went into the record */}
       <dt className="text-slate-600">{logged ? t("运行时间", "Ran at") : t("时间", "Time")}</dt><dd>{when}</dd>
       {logged && <><dt className="text-slate-600">{t("记下时间", "Recorded at")}</dt><dd data-log-recorded>{logged}{t("（跑完后补记的）", " (written down after it ran)")}</dd></>}
+      {/* an email sync line: who started it (you, the background check, a make-up run…); older lines don't say, so no row */}
+      {triggerDetail(t, i.trigger) && <><dt className="text-slate-600">{t("谁发起的", "Started by")}</dt><dd data-log-trigger={i.trigger}>{triggerDetail(t, i.trigger)}</dd></>}
       <dt className="text-slate-600">{t("结果", "Result")}</dt><dd>{rowResult(t, i)}</dd>
       {reasonDetail(t, i) && <><dt className="text-slate-600">{t("原因", "Why")}</dt><dd>{reasonDetail(t, i)}</dd></>}
-      {i.tool && <><dt className="text-slate-600">{t("用的工具", "Tool")}</dt><dd className="break-words">{i.tool === "oj" ? t("你的 AI 通过 oj.mjs", "Your AI, through oj.mjs") : i.tool}</dd></>}
+      {i.tool && <><dt className="text-slate-600">{t("用的工具", "Tool")}</dt><dd className="break-words">{i.tool === "oj" ? t("你的 AI 通过 oj.mjs", "Your AI, through oj.mjs") : toolLabel(i.tool)}</dd></>}
       {i.domain && <><dt className="text-slate-600">{t("连到哪里", "Connected to")}</dt><dd className="break-words">{i.domain}</dd></>}
       {i.tokens !== null && <><dt className="text-slate-600">{t("用量", "Usage")}</dt><dd>{tokensText(t, i.tokens)}{billingText(t, i.billing) ? ` · ${billingText(t, i.billing)}` : ""}</dd></>}
       {i.result === "blocked" && isLeakBlock(i) && <>

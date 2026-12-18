@@ -247,7 +247,7 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, pending }: { 
         )}
       </p>
       {view === "enabling" && <p className="mt-1 text-slate-600">{enablingHint(t)}</p>}
-      {/* the same small words as next to "Sync now" in the settings; the daily switch is only pointed to */}
+      {/* the same small words as next to "Sync email" in the settings; the daily switch is only pointed to */}
       <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-slate-600" data-mail-hint>
         <span>{syncHint(t, connected)}</span>{sep}
         <Link href={SETTINGS_PLACE.href} className={link} data-mail-schedule-link>{scheduleWhereText(t, connected && sched, s.time)}</Link>

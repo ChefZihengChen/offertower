@@ -172,6 +172,7 @@ export type MailState = {
   aiStopped: "all" | "mail" | null;
 };
 
+const TRIGGERS = new Set(["manual", "schedule", "catchup", "enable", "retry"]);
 type GuardRun = { id: string; epoch: number; runnerId?: string; ended?: boolean };
 type Mem = { gen: number; enabling: { tool: MailTool; schedule: boolean; time: string } | null; fail: { reason: FailCode; tool: MailTool } | null; busy: Promise<void> | null; importing: Promise<unknown> | null; stopped?: boolean; starting?: boolean; thisRun: { startedAt: number; trigger: string } | null;
   /** the guard's run for the check this app started (its log start is written before the runner is launched) */
@@ -485,7 +486,9 @@ export function mailWith(deps: MailDeps) {
     const ran = m && Number.isFinite(m.at) && m.at > 1e9 && Number.isFinite(m.end ?? m.at) ? `ran=${Math.trunc(m.at)}-${Math.trunc(m.end ?? m.at)}` : "";
     // the model last, as `model=<code>`: the log is cut at 80 characters, and a cut model name does less harm than a cut reason
     const model = m?.model && /^[a-z0-9][a-z0-9._:-]{0,23}$/.test(m.model) ? `model=${m.model}` : "";
-    return [ran, note, model].filter(Boolean).join(",") || undefined;
+    // what started it, as `trigger=<word>` straight after the time (only the five known words): the AI record tells a press of the button from the daily job
+    const trigger = m?.trigger && TRIGGERS.has(m.trigger) ? `trigger=${m.trigger}` : "";
+    return [ran, trigger, note, model].filter(Boolean).join(",") || undefined;
   };
 
   /** The stop numbers a result was made under still stand: the whole stop's and the mail kind's, both as they were when the run began. */

@@ -42,6 +42,8 @@ export type LogItem = {
   ranAt?: string | null;
   /** the same line: when that run ended, ISO; null or absent otherwise */
   ranEndAt?: string | null;
+  /** an email sync line: what started it ("manual", "schedule", "catchup", "enable", "retry"); null on older lines and other actors */
+  trigger?: string | null;
 };
 /** One write's footprint (lib/guard README, "Log page data"). */
 export type Detail = { tables: { table: string; added: number; changed: number; removed: number; columns?: string[] }[]; jobIds: number[] };
@@ -586,10 +588,35 @@ export function blockedKindText(t: T, k: string): string {
   }
 }
 
-/** The second line: who · tool · usage · which plan. Chat AI usage is not known to the page, so it says nothing about it. */
-export function metaText(t: T, it: Pick<LogItem, "who" | "tool" | "tokens" | "billing">): string {
-  const tool = it.tool && it.tool !== "oj" ? it.tool : "";
-  return [whoText(t, it.who), tool, it.who === "chat_ai" ? "" : tokensText(t, it.tokens), billingText(t, it.billing)].filter(Boolean).join(" · ");
+/** A tool as the user knows it: the email sync's codes ("claude", "codex") by their names; any other name as it is. */
+export const toolLabel = (tool: string) => tool === "claude" ? "Claude Code" : tool === "codex" ? "Codex" : tool;
+/** An email sync line's starter, short, for the second line ("同步邮件 · 你点的 · …"); "" when the line does not say (older lines). */
+export function triggerTag(t: T, trigger: string | null | undefined): string {
+  switch (trigger) {
+    case "manual": return t("你点的", "by you");
+    case "schedule": return t("后台定时", "background check");
+    case "catchup": return t("后台定时补的", "background check, made up");
+    case "enable": return t("打开定时时的第一次", "first sync of the background check");
+    case "retry": return t("你点的再试一次", "you pressed Try again");
+    default: return "";
+  }
+}
+/** The same, in full, for the "Started by" row of the opened line; "" when the line does not say. */
+export function triggerDetail(t: T, trigger: string | null | undefined): string {
+  switch (trigger) {
+    case "manual": return t("你点了「同步邮件」", "You pressed Sync email");
+    case "schedule": return t("后台定时看，每天到点自己开始", "The background check, at its daily time");
+    case "catchup": return t("后台定时看：到点时电脑没开，或好久没打开网页，打开网页后补的", "The background check, made up once you opened the page (the computer was off at its time, or you were away a while)");
+    case "enable": return t("你打开「后台定时看邮件」时，先做的第一次同步", "The first sync, done when you turned on Check email in the background");
+    case "retry": return t("你点了「再试一次」", "You pressed Try again");
+    default: return "";
+  }
+}
+
+/** The second line: who · what started it (email sync) · tool · usage · which plan. Chat AI usage is not known to the page, so it says nothing about it. */
+export function metaText(t: T, it: Pick<LogItem, "who" | "tool" | "tokens" | "billing"> & { trigger?: string | null }): string {
+  const tool = it.tool && it.tool !== "oj" ? toolLabel(it.tool) : "";
+  return [whoText(t, it.who), triggerTag(t, it.trigger), tool, it.who === "chat_ai" ? "" : tokensText(t, it.tokens), billingText(t, it.billing)].filter(Boolean).join(" · ");
 }
 
 /** What sits at the right of a line when there is no button. */

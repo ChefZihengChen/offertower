@@ -247,7 +247,8 @@ test("the daily email check: which state the area shows, and what each line says
 
   // the two buttons are one action with the same small words
   assert.equal(M.syncLabel(zh), "同步邮件");
-  assert.equal(M.syncNowLabel(zh), "立即同步");
+  assert.equal(M.syncLabel(en), "Sync email");
+  assert.equal(M.syncNowLabel, undefined, "one name for the button on both pages (Zane 2026-12-17)");
   assert.equal(M.syncHint(zh), "只查上次同步到现在的邮件");
   assert.equal(M.syncHint(en), "Only checks email since the last sync");
   assert.equal(M.syncHint(zh, false), "第一次会查最近 30 天的邮件");
@@ -259,7 +260,8 @@ test("the daily email check: which state the area shows, and what each line says
   // the settings block: the switch's state, the last sync, the next one
   assert.equal(M.scheduleLabel(zh), "后台定时看邮件");
   assert.equal(M.scheduleOnText(zh, "07:00", "Codex", "明天 7:00"), "开着：每天 7:00 用 Codex 同步一次，下次是明天 7:00。");
-  assert.equal(M.scheduleOffText(zh), "关着：不会自己同步。想同步时点「立即同步」。");
+  assert.equal(M.scheduleOffText(zh), "关着：不会自己同步。想同步时点「同步邮件」。");
+  assert.equal(M.scheduleOffText(en), "Off: email isn't synced on its own. Press Sync email when you want to sync.");
   assert.equal(M.nextRunText(zh, "07:00", now), "明天 7:00");
   assert.equal(M.nextRunText(en, "19:00", now), "today 19:00");
   assert.equal(M.lastSyncLine(zh, null, now), "上次同步：还没同步过");
@@ -312,6 +314,14 @@ test("the email area: stop, undo and turn off are there; polling only while a ch
   const src = fs.readFileSync(path.join(import.meta.dirname, "../src/components/MailAuto.tsx"), "utf8");
   const hook = fs.readFileSync(path.join(import.meta.dirname, "../src/components/useMailState.ts"), "utf8");
   const settings = fs.readFileSync(path.join(import.meta.dirname, "../src/app/settings/MailSync.tsx"), "utf8");
+  // the sync button has one name on every page: "同步邮件" / "Sync email"; the old settings name is nowhere in the pages' code
+  // (the pages and their parts; app/api holds no words the user reads)
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? (e.name === "api" ? [] : walk(path.join(d, e.name))) : /\.tsx?$/.test(e.name) ? [path.join(d, e.name)] : []);
+  for (const f of [...walk(path.join(import.meta.dirname, "../src/app")), ...walk(path.join(import.meta.dirname, "../src/components"))]) {
+    const text = fs.readFileSync(f, "utf8");
+    assert.doesNotMatch(text, /立即同步|Sync now/i, path.basename(f));
+  }
+  assert.match(settings, /: syncLabel\(t\)\}<\/button>/, "the settings button is the same syncLabel as on Applications");
   const connect = fs.readFileSync(path.join(import.meta.dirname, "../src/components/MailConnect.tsx"), "utf8");
   // Applications: sync, skip, undo; never the daily switch nor disconnect (they are in the settings block)
   for (const k of ["/api/mail/stop", "/api/mail/undo-run"]) assert.ok(src.includes(k), k);
@@ -545,5 +555,7 @@ test("the pages show the applied jobs, the stage, the way to /track, in both lan
   assert.match(page, /data-mail-sync-settings/);
   assert.doesNotMatch(page, /在「投递跟进」页最上面开启或关掉/);
   assert.doesNotMatch(page, /name="email_alerts"/);
+  assert.doesNotMatch(page, /立即同步/);
+  assert.doesNotMatch(await html("/profile", "en"), /Sync now/i);
   await html("/today", "en");
 });

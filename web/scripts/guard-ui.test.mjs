@@ -31,6 +31,30 @@ test("one line of the record: what happened, to which job; the chat AI's usage i
   assert.equal(X.actionText(en, { ...base, action: "tailor" }, job), "Wrote materials for Quillstone Software · Product Analyst");
   assert.equal(X.metaText(zh, { who: "background_ai", tool: "Claude Code", tokens: 28140, billing: "subscription" }), "后台写材料 · Claude Code · 2.8 万 token · 走订阅");
   assert.equal(X.metaText(zh, { who: "chat_ai", tool: "oj", tokens: 500, billing: "subscription" }), "对话里的 AI · 走订阅");
+  // an email sync line says who started it (Zane 2026-12-17): pressed by you, the background check, a make-up run, the first
+  // sync of turning it on, "Try again"; an older line without it says nothing about it
+  const mailRow = (trigger) => ({ who: "mail", tool: "claude", tokens: null, billing: "subscription", trigger });
+  assert.equal(X.metaText(zh, mailRow("manual")), "同步邮件 · 你点的 · Claude Code · 走订阅");
+  assert.equal(X.metaText(zh, mailRow("schedule")), "同步邮件 · 后台定时 · Claude Code · 走订阅");
+  assert.equal(X.metaText(zh, mailRow("catchup")), "同步邮件 · 后台定时补的 · Claude Code · 走订阅");
+  assert.equal(X.metaText(zh, mailRow("enable")), "同步邮件 · 打开定时时的第一次 · Claude Code · 走订阅");
+  assert.equal(X.metaText(zh, mailRow("retry")), "同步邮件 · 你点的再试一次 · Claude Code · 走订阅");
+  assert.equal(X.metaText(zh, mailRow(null)), "同步邮件 · Claude Code · 走订阅");
+  assert.equal(X.metaText(zh, mailRow("something_new")), "同步邮件 · Claude Code · 走订阅");
+  assert.equal(X.metaText(en, mailRow("manual")), "Email sync · by you · Claude Code · On your plan");
+  assert.equal(X.metaText(en, { ...mailRow("schedule"), tool: "codex" }), "Email sync · background check · Codex · On your plan");
+  assert.equal(X.triggerDetail(zh, "manual"), "你点了「同步邮件」");
+  assert.equal(X.triggerDetail(zh, "schedule"), "后台定时看，每天到点自己开始");
+  assert.equal(X.triggerDetail(zh, "catchup"), "后台定时看：到点时电脑没开，或好久没打开网页，打开网页后补的");
+  assert.equal(X.triggerDetail(zh, "enable"), "你打开「后台定时看邮件」时，先做的第一次同步");
+  assert.equal(X.triggerDetail(zh, "retry"), "你点了「再试一次」");
+  assert.equal(X.triggerDetail(zh, null), "");
+  for (const k of ["manual", "schedule", "catchup", "enable", "retry"]) {
+    for (const s of [X.triggerTag(en, k), X.triggerDetail(en, k)]) { assert.ok(s, k); assert.equal(X.hasCjk(s), false, s); }
+  }
+  // the opened line has a "Started by" row only when the line says
+  const logPage = src("app/ai-log/page.tsx");
+  assert.match(logPage, /\{triggerDetail\(t, i\.trigger\) && <><dt className="text-slate-600">\{t\("谁发起的", "Started by"\)\}<\/dt>/);
   assert.equal(X.actionText(zh, { who: "chat_ai", action: "x", result: "blocked", blockedKind: "email", domain: "notes.example" }, ""), "拦下了：对话里的 AI 想把你的邮箱发到 notes.example");
   assert.equal(X.undoStateText(zh, { undo: "no", undoWhy: null, result: "blocked", action: "hook" }), "没有发出去");
   assert.equal(X.undoStateText(en, { undo: "done", undoWhy: null, result: "ok", action: "tailor" }), "Taken back");

@@ -902,7 +902,10 @@ export function createGuard(deps: Deps) {
        *  row's note; null when the row does not say. `at` stays the moment the row was written (the hash chain needs it). */
       ranAt: string | null; ranEndAt: string | null;
       /** the model a check used, as its code (`model=<code>` in the row's note); null when the row does not say */
-      model: string | null };
+      model: string | null;
+      /** what started a check: "manual" (the user pressed sync), "schedule" (the daily job), "catchup" (a make-up run), "enable" (the first sync of turning the
+       *  daily job on), "retry" (the old "try again"); from `trigger=<word>` in the row's note; null when the row does not say (older rows, other actors) */
+      trigger: string | null };
     const byRun = new Map<string, Item>();
     const items: Item[] = [];
     for (const r of [...rows].reverse()) {
@@ -911,9 +914,11 @@ export function createGuard(deps: Deps) {
       const iso = (ms: string | undefined) => { const d = ms ? new Date(Number(ms)) : null; return d && Number.isFinite(d.getTime()) ? d.toISOString() : null; };
       // `model=<code>` in a note: the model a check used (its code, not shown as a reason)
       const model = /(?:^|,)model=([a-z0-9][a-z0-9._:-]{0,23})(?=,|$)/.exec(r.note ?? "");
-      const noteWhy = (r.note ?? "").replace(/(?:^|,)ran=\d+-\d+(?=,|$)/, "").replace(/(?:^|,)model=[a-z0-9._:-]*$/, "").replace(/^,/, "");
+      // `trigger=<word>`: only these five words count; anything else reads as "not said"
+      const trig = /(?:^|,)trigger=(manual|schedule|catchup|enable|retry)(?=,|$)/.exec(r.note ?? "");
+      const noteWhy = (r.note ?? "").replace(/(?:^|,)ran=\d+-\d+(?=,|$)/, "").replace(/(?:^|,)trigger=[a-z]*(?=,|$)/, "").replace(/(?:^|,)model=[a-z0-9._:-]*$/, "").replace(/^,/, "");
       const base = { at: r.at, seq: r.seq, who: r.actor, action: r.action, jobId: jobOf(r.subject), tokens: r.tokens, billing: r.billing, domain: r.host, tool: r.tool,
-        ranAt: iso(ran?.[1]), ranEndAt: iso(ran?.[2]), model: model?.[1] ?? null };
+        ranAt: iso(ran?.[1]), ranEndAt: iso(ran?.[2]), model: model?.[1] ?? null, trigger: trig?.[1] ?? null };
       if (r.run_id && (r.event === "undo" || r.event === "undo_cancel")) {
         // a take-back (or a change of mind) is its own line; the run id on it says which run it is about
         const rn = /(?:^|,)restored=(\d+)/.exec(r.note ?? ""), wn = /(?:^|,)why=([a-z_]+)/.exec(r.note ?? "");
@@ -925,7 +930,7 @@ export function createGuard(deps: Deps) {
         // `why` says why a run did not complete; a check that did not look at the mailbox at all (no jobs to look for, paused for a month away) is `ok`
         // (nothing failed) and still says so: `no_jobs` / `paused`
         if (r.event === "end" && noteWhy && r.status && (r.status !== "ok" || noteWhy === "no_jobs" || noteWhy === "paused")) it.why = noteWhy;
-        if (r.event === "end") { it.ranAt = base.ranAt ?? it.ranAt; it.ranEndAt = base.ranEndAt ?? it.ranEndAt; it.model = base.model ?? it.model; }
+        if (r.event === "end") { it.ranAt = base.ranAt ?? it.ranAt; it.ranEndAt = base.ranEndAt ?? it.ranEndAt; it.model = base.model ?? it.model; it.trigger = base.trigger ?? it.trigger; }
         if (r.event === "end") { it.result = r.status ?? "ok"; it.tokens = r.tokens ?? it.tokens; it.billing = r.billing ?? it.billing; it.domain = r.host ?? it.domain; }
         if (r.event === "commit") {
           const u = undoBy.get(r.seq);

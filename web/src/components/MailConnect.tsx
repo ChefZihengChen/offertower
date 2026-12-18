@@ -6,7 +6,7 @@ import {
   connectText, connectTitle, costText, failText, privacyText, startScheduleLabel, startSyncLabel, toolName, usableTools, usingText, type MailState,
 } from "./mail-text";
 
-// "Connect your email first": shown before the first sync, by "Sync email" on Applications, by "Sync now" or the daily switch in
+// "Connect your email first": shown before the first sync, by "Sync email" on Applications, by "Sync email" or the daily switch in
 // the settings. What happens, that it only reads, what it costs, which tool; then one press starts it. Nothing starts before.
 
 /** mode: "sync" (a first sync only) or "schedule" (the first sync, then the daily check). failed: the last try failed with this

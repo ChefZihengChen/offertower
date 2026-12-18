@@ -58,7 +58,7 @@ export function useMailState(initial: MailState | null, onChange?: (before: Mail
 export const tellMail = () => window.dispatchEvent(new Event(MAIL_CHANGED));
 
 /**
- * "Sync email" / "Sync now": one sync from the last one to now. Not connected yet: the tool picked is sent, and this is the
+ * "Sync email" (Applications and the settings): one sync from the last one to now. Not connected yet: the tool picked is sent, and this is the
  * first sync (no daily check is set up). connected: only to send no tool once connected (the answer ignores it then).
  */
 export function syncMail(connected: boolean, tool?: string | null): Promise<Reply<{ started: boolean }>> {

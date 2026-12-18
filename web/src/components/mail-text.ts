@@ -80,8 +80,8 @@ export function nextRunText(t: T, time: string, nowMs: number): string {
 
 // ------------------------------------------------------------------------------------------------ the sync button (both places)
 
+/** One name for the button on both pages (Applications and the settings), and in every sentence that names it. */
 export const syncLabel = (t: T) => t("同步邮件", "Sync email");
-export const syncNowLabel = (t: T) => t("立即同步", "Sync now");
 export const syncingLabel = (t: T) => t("正在同步…", "Syncing…");
 /** The small words next to either button: the same action, the same words. Before the first sync, what the first one reads. */
 export const syncHint = (t: T, connected = true) => connected
@@ -204,7 +204,7 @@ export function stoppedRefusedText(t: T, scope: "all" | "mail" | null | undefine
 }
 /**
  * AI is stopped ("all": the whole stop, resumed by "Resume AI" at the top; "mail": the email check's own stop, resumed on its
- * line at the top). connected: email is connected, so it just can't sync now; else it can't be connected now. sched: the daily
+ * line at the top). connected: email is connected, so it just can't sync for the moment; else it can't be connected now. sched: the daily
  * check is on (it is held too, and a check missed while stopped is not made up).
  */
 export function aiStoppedText(t: T, which: "all" | "mail", connected: boolean, sched = false): string {
@@ -234,7 +234,7 @@ export const scheduleOnText = (t: T, time: string, tool: string, next: string) =
 export const schedulePendingText = (t: T, time: string) =>
   t(`第一次同步好了就会打开，之后每天 ${clockText(time)} 同步一次。同步完之前开关按不了；不想开了，点下面的「停下」。`,
     `It turns on once the first sync works; then it syncs daily at ${clockText(time)}. The switch can't be pressed until then; to cancel, press "Stop" below.`);
-export const scheduleOffText = (t: T) => t("关着：不会自己同步。想同步时点「立即同步」。", "Off: email isn't synced on its own. Press Sync now when you want to sync.");
+export const scheduleOffText = (t: T) => t("关着：不会自己同步。想同步时点「同步邮件」。", "Off: email isn't synced on its own. Press Sync email when you want to sync.");
 export const scheduleOnToast = (t: T, time: string) => t(`已打开后台定时看，每天 ${clockText(time)} 同步一次。`, `Background check on: it syncs daily at ${clockText(time)}.`);
 /** stopped: AI (or email sync alone) is stopped, so syncing by hand does not work either until it is resumed. */
 export const scheduleOffToast = (t: T, stopped: "all" | "mail" | null = null) => stopped
