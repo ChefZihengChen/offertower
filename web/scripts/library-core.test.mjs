@@ -167,20 +167,58 @@ test("a page: jobs a-b of the total, the last page short, one past the end is th
   const beyond = C.pageOf(list, new Set(), 9);
   assert.deepEqual([beyond.page, beyond.from, beyond.to, beyond.more], [2, 61, 65, false]);
   assert.deepEqual(C.pageOf(list, new Set(), 0, 10).items.length, 10);
-  assert.deepEqual(C.pageOf(many(30), new Set(), 0), { items: many(30), total: 30, page: 0, from: 1, to: 30, more: false });
-  assert.deepEqual(C.pageOf([], new Set(), 3), { items: [], total: 0, page: 0, from: 0, to: 0, more: false });
+  assert.deepEqual(C.pageOf(many(30), new Set(), 0), { items: many(30), total: 30, page: 0, from: 1, to: 30, more: false, blank: false });
+  assert.deepEqual(C.pageOf([], new Set(), 3), { items: [], total: 0, page: 0, from: 0, to: 0, more: false, blank: false });
 });
 
-test("jobs the user turned down leave the list at once: the others keep their order, and come back in place", () => {
+test("jobs the user turned down leave their page, the others keep their pages, and come back in place", () => {
   const list = many(70);
-  const all = [0, 1, 2].flatMap((p) => C.pageOf(list, new Set(), p).items.map((x) => x.key));
+  const keysOf = (hidden, pages = [0, 1, 2]) => pages.flatMap((p) => C.pageOf(list, hidden, p).items.map((x) => x.key));
+  const all = keysOf(new Set());
   assert.equal(all.length, 70);
   const hidden = new Set(["k3", "k31", "k69"]);
-  const some = [0, 1, 2].flatMap((p) => C.pageOf(list, hidden, p).items.map((x) => x.key));
-  assert.deepEqual(some, all.filter((k) => !hidden.has(k)));
+  assert.deepEqual(keysOf(hidden), all.filter((k) => !hidden.has(k)));
   assert.equal(C.pageOf(list, hidden, 0).total, 67);
+  assert.deepEqual([0, 1, 2].map((p) => C.pageOf(list, hidden, p).items.length), [29, 29, 9], "pages are cut first, the hidden ones leave their page");
   // undo: the same order as before
-  assert.deepEqual([0, 1, 2].flatMap((p) => C.pageOf(list, new Set(), p).items.map((x) => x.key)), all);
+  assert.deepEqual(keysOf(new Set()), all);
+});
+
+test("one snapshot, no rereading: turn one down on page 1, read page 2 only: the first 60 jobs are covered once each", () => {
+  const list = many(70);
+  const page1 = C.pageOf(list, new Set(), 0).items.map((x) => x.key);       // read before the click
+  const turned = new Set(["k7"]);
+  const page2 = C.pageOf(list, turned, 1);                                     // read after, page 1 is not read again
+  assert.equal(page2.items[0].key, "k30", "job 31 is on page 2");
+  const seen = [...page1, ...page2.items.map((x) => x.key)].filter((k) => !turned.has(k));
+  assert.deepEqual(seen, list.slice(0, 60).map((x) => x.key).filter((k) => !turned.has(k)));
+  assert.equal(new Set(seen).size, seen.length);
+  assert.deepEqual([page2.from, page2.to, page2.total], [30, 59, 69]);
+  // the other way: one turned down on page 2, page 1 read after: nothing repeats
+  const back = [...C.pageOf(list, new Set(["k33"]), 0).items, ...C.pageOf(list, new Set(["k33"]), 1).items].map((x) => x.key);
+  assert.equal(new Set(back).size, back.length);
+  assert.equal(back.length, 59);
+  // a job put back (hidden set shrinks) while page 2 is on screen: it returns to its own page, no repeat
+  const after = [...C.pageOf(list, new Set(), 0).items, ...page2.items].map((x) => x.key);
+  assert.equal(new Set(after).size, after.length);
+});
+
+test("pages by the full order: the page count, the last page, a page that is all turned down, a list with nothing", () => {
+  const list = many(70);
+  const first30 = new Set(list.slice(0, 30).map((x) => x.key));
+  const blank = C.pageOf(list, first30, 0);
+  assert.deepEqual([blank.items.length, blank.total, blank.from, blank.to, blank.more, blank.blank, blank.page], [0, 40, 0, 0, true, true, 0]);
+  const next = C.pageOf(list, first30, 1);
+  assert.deepEqual([next.from, next.to, next.blank], [1, 30, false]);
+  // the last page is the last of the full order, even when it is all turned down
+  const tail = new Set(list.slice(60).map((x) => x.key));
+  const lastPage = C.pageOf(list, tail, 9);
+  assert.deepEqual([lastPage.page, lastPage.items.length, lastPage.more, lastPage.blank, lastPage.total], [2, 0, false, true, 60]);
+  const prev = C.pageOf(list, tail, 1);
+  assert.deepEqual([prev.from, prev.to, prev.more], [31, 60, true], "more: a later page exists though it turns out blank");
+  // everything turned down: no list, not "blank"
+  const none = C.pageOf(list, new Set(list.map((x) => x.key)), 0);
+  assert.deepEqual([none.total, none.blank, none.items.length], [0, false, 0]);
 });
 
 // ---------------------------------------------------------------- the snapshot

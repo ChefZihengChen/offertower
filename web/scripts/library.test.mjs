@@ -157,9 +157,11 @@ test("while the user pages the order holds: 'not for me' takes the job out and m
   const b = await libraryPage({ userId: A, page: 1, now: NOW });
   assert.equal(a.snapshot.id, p0.snapshot.id, "still the snapshot of this browse");
   assert.equal(a.total, p0.total - 1);
+  assert.equal(a.rows.length, 29, "a page is cut from the full order, then the turned-down job leaves it");
+  assert.equal(b.rows.length, 30);
+  assert.deepEqual([a.from, a.to, b.from, b.to], [1, 29, 30, 59], "the ranges follow each other among the jobs now in the list");
   const shown = [...keys(a.rows), ...keys(b.rows)];
-  assert.deepEqual(shown.slice(0, 59), original.filter((k) => k !== turned.job_key), "the others did not move");
-  assert.equal(shown.length, 60, "the list is filled up from the next page");
+  assert.deepEqual(shown, original.filter((k) => k !== turned.job_key), "the others did not move");
   // the scores shown are still the ones of the snapshot's feedback
   const same = a.rows.find((r) => r.job_key === p0.rows[0].job_key);
   assert.equal(same.score, p0.rows[0].score);
@@ -176,6 +178,77 @@ test("while the user pages the order holds: 'not for me' takes the job out and m
   assert.equal(freshAll.some((r) => r.company === turned.company), false, "a company turned down is not in the list");
   const sameFn = freshAll.find((r) => r.function === turned.function);
   assert.ok(sameFn.score_parts.penalty >= 10, "the direction reason counts in the score");
+  await sql("delete from cards where user_id = $1", [A]);
+  forgetLibrary();
+});
+
+const skipCard = (k) => sql("insert into cards (user_id, job_key, source, decision, skip_reasons, decided_at) values ($1, $2, 'search', 'skip', '{}', now()) on conflict do nothing", [A, k]);
+
+test("a page keeps its jobs in one snapshot: turn one down on page 1, go to page 2 without reading page 1 again, nothing lost or shown twice", async () => {
+  forgetLibrary();
+  await sql("delete from cards where user_id = $1", [A]);
+  const full = (await everything(A, {}, { fresh: true }));
+  const order = keys(full.rows);
+  const p0 = await libraryPage({ userId: A, now: NOW, fresh: true });
+  assert.deepEqual(keys(p0.rows), order.slice(0, 30));
+  const turned = p0.rows[7].job_key;
+  await skipCard(turned);                                  // the browser greys the row; page 1 is not read again
+  const p1 = await libraryPage({ userId: A, page: 1, snapshot: p0.snapshot.id, now: NOW });
+  assert.equal(p1.snapshot.id, p0.snapshot.id);
+  assert.deepEqual(keys(p1.rows), order.slice(30, 60), "job 31 is on page 2, where it was");
+  assert.deepEqual([...keys(p0.rows), ...keys(p1.rows)].filter((k) => k !== turned), order.slice(0, 60).filter((k) => k !== turned), "the first 60 without the one turned down, once each");
+  assert.deepEqual([p1.from, p1.to, p1.total, p1.page], [30, 59, p0.total - 1, 1]);
+  // put it back (a job on page 2 turned down instead: page 1 read again keeps all 30, page 2 loses one, no repeat)
+  await sql("delete from cards where user_id = $1", [A]);
+  const onTwo = p1.rows[3].job_key;
+  await skipCard(onTwo);
+  const q0 = await libraryPage({ userId: A, snapshot: p0.snapshot.id, now: NOW });
+  const q1 = await libraryPage({ userId: A, page: 1, snapshot: p0.snapshot.id, now: NOW });
+  assert.deepEqual(keys(q0.rows), order.slice(0, 30));
+  assert.deepEqual(keys(q1.rows), order.slice(30, 60).filter((k) => k !== onTwo));
+  assert.deepEqual([q1.from, q1.to], [31, 59]);
+  // undo of the first one while page 2 is shown: put back, no job twice
+  await skipCard(turned);
+  const r1 = await libraryPage({ userId: A, page: 1, snapshot: p0.snapshot.id, now: NOW });
+  await sql("delete from cards where user_id = $1 and job_key = $2", [A, turned]);
+  const r0 = await libraryPage({ userId: A, snapshot: p0.snapshot.id, now: NOW });
+  const both = [...keys(r0.rows), ...keys(r1.rows)];
+  assert.equal(new Set(both).size, both.length, "no job twice after a put back");
+  assert.deepEqual(both.filter((k) => k !== onTwo), order.slice(0, 60).filter((k) => k !== onTwo));
+  // the whole page turned down: page 1 is empty but there are more pages, and the list is not empty
+  await sql("delete from cards where user_id = $1", [A]);
+  for (const r of p0.rows) await skipCard(r.job_key);
+  const e0 = await libraryPage({ userId: A, snapshot: p0.snapshot.id, now: NOW });
+  assert.deepEqual([e0.rows.length, e0.blank, e0.more, e0.from, e0.to, e0.total], [0, true, true, 0, 0, p0.total - 30]);
+  const e1 = await libraryPage({ userId: A, page: 1, snapshot: p0.snapshot.id, now: NOW });
+  assert.deepEqual([keys(e1.rows), e1.from, e1.to, e1.blank], [order.slice(30, 60), 1, 30, false]);
+  // the last page: the page count is the full order's, the last page's `to` is the total
+  const pages = Math.ceil(order.length / 30);
+  const last = await libraryPage({ userId: A, page: 9999, snapshot: p0.snapshot.id, now: NOW });
+  assert.deepEqual([last.page, last.more, last.to, last.total], [pages - 1, false, order.length - 30, order.length - 30]);
+  // nothing in the list at all is not "blank"
+  assert.equal((await libraryPage({ userId: A, filters: { q: "zzzznothing" }, now: NOW, fresh: true })).blank, false);
+  await sql("delete from cards where user_id = $1", [A]);
+  forgetLibrary();
+});
+
+test("todo: a job saved while the user pages stays where it was in this snapshot; pages do not shift", async () => {
+  forgetLibrary();
+  await sql("delete from cards where user_id = $1", [A]);
+  const t0 = await libraryPage({ userId: A, filters: { todo: true }, now: NOW, fresh: true });
+  const t1 = await libraryPage({ userId: A, filters: { todo: true }, page: 1, snapshot: t0.snapshot.id, now: NOW });
+  const saved = t0.rows[4].job_key;
+  await sql("insert into cards (user_id, job_key, source, decision) values ($1, $2, 'search', 'saved')", [A, saved]);
+  const t0b = await libraryPage({ userId: A, filters: { todo: true }, snapshot: t0.snapshot.id, now: NOW });
+  const t1b = await libraryPage({ userId: A, filters: { todo: true }, page: 1, snapshot: t0.snapshot.id, now: NOW });
+  assert.deepEqual([keys(t0b.rows), keys(t1b.rows)], [keys(t0.rows), keys(t1.rows)], "the handled row stays in place, nothing shifts");
+  assert.equal(t0b.rows.find((r) => r.job_key === saved).decision, "saved");
+  // a 'not for me' one does leave, and the pages around it hold
+  const gone = t0.rows[9].job_key;
+  await skipCard(gone);
+  const t1c = await libraryPage({ userId: A, filters: { todo: true }, page: 1, snapshot: t0.snapshot.id, now: NOW });
+  assert.deepEqual(keys(t1c.rows), keys(t1.rows));
+  assert.equal((await libraryPage({ userId: A, filters: { todo: true }, snapshot: t0.snapshot.id, now: NOW })).rows.length, 29);
   await sql("delete from cards where user_id = $1", [A]);
   forgetLibrary();
 });

@@ -130,18 +130,32 @@ export const listedAt = (j: { posted?: string | null; first_seen?: string | null
 
 // ---------------------------------------------------------------- paging
 
-export type Paged<T> = { items: T[]; total: number; page: number; from: number; to: number; more: boolean };
+export type Paged<T> = {
+  items: T[]; total: number; page: number; from: number; to: number; more: boolean;
+  /** This page is empty only because every job on it is "not for me" now (the list itself is not empty, and `more` or an
+   *  earlier page may still have jobs): the page says "nothing left on this page", not "nothing found". */
+  blank: boolean;
+};
 
-/** One page of the ordered list without the jobs in `hidden` (a job the user just said "not for me" to: it leaves the
- *  list, the others keep their places). `page` past the end is the last page. from/to are 1-based, "jobs a-b"; both
- *  0 when the list is empty. */
+/** One page of the ordered list. The page is cut from the FULL order (the snapshot's), so a job keeps its page for as
+ *  long as the snapshot lives; only then are the jobs in `hidden` (a job the user said "not for me" to) taken out of
+ *  that page, so a page may hold fewer than `size` jobs. Nothing is lost or shown twice when jobs are turned down or put
+ *  back while the user pages. `page` past the end is the last page.
+ *  The numbers:
+ *    pages  = ceil(order.length / size), by the full order (so the last page is right);
+ *    total  = jobs in the list now, hidden ones not counted;
+ *    from/to = 1-based "jobs a-b" among the jobs now in the list: from = (jobs in the list before this page) + 1,
+ *              to = from + items.length - 1. The ranges of the pages follow each other with no gap, and the last
+ *              page's `to` is `total` (when no later page was cut short). Both 0 when this page is empty.
+ *  `more` = a later page exists (it may turn out blank). */
 export function pageOf<T extends { key: string }>(order: T[], hidden: ReadonlySet<string>, page: number, size = PAGE_SIZE): Paged<T> {
-  const visible = hidden.size ? order.filter((e) => !hidden.has(e.key)) : order;
-  const total = visible.length;
-  const last = Math.max(0, Math.ceil(total / size) - 1);
+  const last = Math.max(0, Math.ceil(order.length / size) - 1);
   const at = Math.min(Math.max(0, Math.floor(page) || 0), last);
-  const items = visible.slice(at * size, at * size + size);
-  return { items, total, page: at, from: items.length ? at * size + 1 : 0, to: items.length ? at * size + items.length : 0, more: at < last };
+  const cut = (xs: T[]) => (hidden.size ? xs.filter((e) => !hidden.has(e.key)) : xs);
+  const items = cut(order.slice(at * size, at * size + size));
+  const total = hidden.size ? cut(order).length : order.length;
+  const before = at ? cut(order.slice(0, at * size)).length : 0;
+  return { items, total, page: at, from: items.length ? before + 1 : 0, to: items.length ? before + items.length : 0, more: at < last, blank: !items.length && total > 0 };
 }
 
 // ---------------------------------------------------------------- the snapshot
