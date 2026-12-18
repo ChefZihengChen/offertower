@@ -48,6 +48,7 @@ export type LibraryResult = {
   more: boolean;                   // there is a next page
   from: number;                    // "jobs from-to", 1-based among the jobs now in the list (library-core pageOf); 0 when this page is empty
   to: number;
+  pages: number;                   // pages of the snapshot's full order (view "skipped": of its own list); at least 1
   blank: boolean;                  // this page is empty only because all its jobs are "not for me" now: say "nothing left on this page", not "none found"
   page: number;                    // the page shown (0-based): the last one when the address named one past the end
   snapshot: { id: string; builtAt: number; cached: boolean };   // id "" in view "skipped" (it has no snapshot)
@@ -287,7 +288,7 @@ export async function libraryPage(o: {
     snap.elsewhere ??= elsewhereCount(o.userId, f, p, me.seeker.seeking);
     elsewhere = await snap.elsewhere;
   }
-  return { rows, total: pg.total, more: pg.more, from: pg.from, to: pg.to, blank: pg.blank, page: pg.page,
+  return { rows, total: pg.total, more: pg.more, from: pg.from, to: pg.to, blank: pg.blank, pages: pg.pages, page: pg.page,
     snapshot: { id: snap.id, builtAt: snap.builtAt, cached }, insufficient: snap.insufficient, skippedTotal, elsewhere, view };
 }
 
@@ -311,6 +312,6 @@ async function skippedPage(userId: string, p: MatchProfile | null, me: Me, now: 
       reason: s.reason, insufficient, decision, cardId: card_id, prep, applied_at, skip_reasons: skip_reasons ?? [], decided_at: decided_at ?? null };
   });
   const from = rows.length ? at * size + 1 : 0;
-  return { rows, total, more: at < last, from, to: rows.length ? at * size + rows.length : 0, blank: false, page: at,
+  return { rows, total, more: at < last, from, to: rows.length ? at * size + rows.length : 0, blank: false, pages: last + 1, page: at,
     snapshot: { id: "", builtAt: 0, cached: false }, insufficient, skippedTotal: total, elsewhere: null, view: "skipped" };
 }

@@ -132,6 +132,8 @@ export const listedAt = (j: { posted?: string | null; first_seen?: string | null
 
 export type Paged<T> = {
   items: T[]; total: number; page: number; from: number; to: number; more: boolean;
+  /** Pages of the full order (hidden jobs not taken out): at least 1. */
+  pages: number;
   /** This page is empty only because every job on it is "not for me" now (the list itself is not empty, and `more` or an
    *  earlier page may still have jobs): the page says "nothing left on this page", not "nothing found". */
   blank: boolean;
@@ -155,7 +157,7 @@ export function pageOf<T extends { key: string }>(order: T[], hidden: ReadonlySe
   const items = cut(order.slice(at * size, at * size + size));
   const total = hidden.size ? cut(order).length : order.length;
   const before = at ? cut(order.slice(0, at * size)).length : 0;
-  return { items, total, page: at, from: items.length ? before + 1 : 0, to: items.length ? before + items.length : 0, more: at < last, blank: !items.length && total > 0 };
+  return { items, total, page: at, from: items.length ? before + 1 : 0, to: items.length ? before + items.length : 0, more: at < last, pages: last + 1, blank: !items.length && total > 0 };
 }
 
 // ---------------------------------------------------------------- the snapshot

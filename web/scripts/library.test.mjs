@@ -225,6 +225,7 @@ test("a page keeps its jobs in one snapshot: turn one down on page 1, go to page
   // the last page: the page count is the full order's, the last page's `to` is the total
   const pages = Math.ceil(order.length / 30);
   const last = await libraryPage({ userId: A, page: 9999, snapshot: p0.snapshot.id, now: NOW });
+  assert.equal(last.pages, pages, "pages by the full order, not the visible count");
   assert.deepEqual([last.page, last.more, last.to, last.total], [pages - 1, false, order.length - 30, order.length - 30]);
   // nothing in the list at all is not "blank"
   assert.equal((await libraryPage({ userId: A, filters: { q: "zzzznothing" }, now: NOW, fresh: true })).blank, false);

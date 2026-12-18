@@ -167,8 +167,8 @@ test("a page: jobs a-b of the total, the last page short, one past the end is th
   const beyond = C.pageOf(list, new Set(), 9);
   assert.deepEqual([beyond.page, beyond.from, beyond.to, beyond.more], [2, 61, 65, false]);
   assert.deepEqual(C.pageOf(list, new Set(), 0, 10).items.length, 10);
-  assert.deepEqual(C.pageOf(many(30), new Set(), 0), { items: many(30), total: 30, page: 0, from: 1, to: 30, more: false, blank: false });
-  assert.deepEqual(C.pageOf([], new Set(), 3), { items: [], total: 0, page: 0, from: 0, to: 0, more: false, blank: false });
+  assert.deepEqual(C.pageOf(many(30), new Set(), 0), { items: many(30), total: 30, page: 0, from: 1, to: 30, more: false, pages: 1, blank: false });
+  assert.deepEqual(C.pageOf([], new Set(), 3), { items: [], total: 0, page: 0, from: 0, to: 0, more: false, pages: 1, blank: false });
 });
 
 test("jobs the user turned down leave their page, the others keep their pages, and come back in place", () => {
@@ -213,6 +213,7 @@ test("pages by the full order: the page count, the last page, a page that is all
   // the last page is the last of the full order, even when it is all turned down
   const tail = new Set(list.slice(60).map((x) => x.key));
   const lastPage = C.pageOf(list, tail, 9);
+  assert.deepEqual([lastPage.pages, C.pageOf(list, first30, 0).pages, C.pageOf([], new Set(), 0).pages, C.pageOf(many(30), new Set(), 0).pages], [3, 3, 1, 1], "pages follow the full order");
   assert.deepEqual([lastPage.page, lastPage.items.length, lastPage.more, lastPage.blank, lastPage.total], [2, 0, false, true, 60]);
   const prev = C.pageOf(list, tail, 1);
   assert.deepEqual([prev.from, prev.to, prev.more], [31, 60, true], "more: a later page exists though it turns out blank");
