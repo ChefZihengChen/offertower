@@ -71,7 +71,7 @@ export default async function Profile() {
       <Sections cookie={PROFILE_OPEN}>
         <SectionList>
           <Section {...at("conditions")} title={t("求职条件", "What you look for")} summary={conditions} missing={lacks && t(`还差：${lacks}`, `Still needed: ${lacks}`)}>
-            <p className={about}>{t("岗位库默认只放符合这些条件的岗位。改了马上生效。", "The job library shows only jobs that fit these by default. Changes apply at once.")}</p>
+            <p className={about}>{t("岗位库默认只放符合这些条件的岗位。改完按下面的【保存】，马上生效；不按保存就离开，改动不会留下。", "The job library shows only jobs that fit these by default. Press \"Save\" below when you change them and the library uses them at once; leave without saving and the changes are not kept.")}</p>
             <Conditions locale={locale} profile={p} />
           </Section>
           <Section {...at("header")} title={t("简历抬头", "Resume header")} summary={[h.name, h.email].filter(Boolean).join(" · ")} missing={header}>

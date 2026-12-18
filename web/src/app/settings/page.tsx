@@ -52,6 +52,14 @@ export default async function Settings() {
   const at = (id: string) => ({ id, open: open.includes(id), heading: "h3" as const });
   const auth = applyAuth(p.onboarding), legal = legalFillOf(p);
   const answers = VOLUNTARY_KEYS.length + [legal.authorized, legal.sponsor].filter(Boolean).length;
+  // the two questions every form asks that the user has not answered yet (a blank left on purpose, because the status
+  // means the user answers it on the form, is an answer): said in amber, and the section starts open
+  const sep = t("、", ", ");
+  const unanswered = [
+    !p.visa_status && t("你现在的身份", "your current status"),
+    p.visa_status === "f1_student" && !f1Work(p.onboarding) && t("CPT 或 OPT 批没批", "whether your CPT or OPT is approved"),
+    p.needs_sponsor == null && t("要不要公司担保", "whether you need sponsorship"),
+  ].filter(Boolean).join(sep);
   const read = !!p.onboarding?.notice_read_at;
   const about = "mb-3 max-w-3xl text-sm text-slate-600";
   return (
@@ -60,7 +68,7 @@ export default async function Settings() {
         <h1 className="text-xl font-semibold">{t("设置", "Settings")}</h1>
         <span className="ml-auto"><OpenAll locale={locale} cookie={SETTINGS_OPEN} /></span>
       </div>
-      <p className="mb-5 max-w-3xl text-sm text-slate-600">{t("和简历内容无关的选项都在这里。改了马上生效。", "Everything that isn't about your resume's content. Changes apply at once.")}</p>
+      <p className="mb-5 max-w-3xl text-sm text-slate-600">{t("和简历内容无关的选项都在这里。这一页没有【保存】按钮：每一项选好就存下，马上生效。", "Everything that isn't about your resume's content. There is no Save button on this page: each choice is kept as soon as you make it.")}</p>
       <Sections cookie={SETTINGS_OPEN}>
         <SectionGroup title={t("投递", "Applying")}>
           <Section {...at("apply-auth")} title={t("投递授权", "What you let it do")} summary={APPLY_AUTH[auth][locale]}>
@@ -70,7 +78,8 @@ export default async function Settings() {
             <ApplyAuthForm locale={locale} value={auth} chosen={applyAuthChosen(p.onboarding)} />
           </Section>
           {/* the summary says how many, never the answers themselves: they are nobody else's to read over the shoulder */}
-          <Section {...at("form-answers")} title={t("申请表固定答案", "Standard form answers")} summary={t(`${answers} 题已设好`, `${answers} set`)}>
+          <Section {...at("form-answers")} title={t("申请表固定答案", "Standard form answers")} summary={t(`${answers} 题已设好`, `${answers} set`)}
+            missing={unanswered && t(`还差：${unanswered}`, `Still needed: ${unanswered}`)}>
             <p className={about}>{t("很多申请表都会问这几题。在这里定一次，以后每张表都按它准备答案，并且每次都标黄，让你提交前核对。选项对不上时不会硬选，会留空给你。",
               "Many application forms ask these. Set them once: every form's answers are prepared from them and marked in yellow for you to check before you submit. When no option matches, the question is left blank for you.")}</p>
             <StandardAnswers locale={locale} legal={legal} visa={p.visa_status ?? null} f1Work={f1Work(p.onboarding)} needsSponsor={p.needs_sponsor ?? null} voluntary={voluntaryOf(p.onboarding)} />

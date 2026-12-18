@@ -9,8 +9,8 @@ import { useJob, type Job, type JobState } from "./useStages";
 
 /** "☆ 收藏" and "定制材料" side by side, drawn from a job's state (useJob). In a narrow window each takes half the width;
  *  once there is a sentence to read, or only one of them is left, it is one column. */
-export function JobButtonsView({ locale, job, s, sample = false, size = "sm", tone = "primary", className = "" }: {
-  locale: Locale; job: Job; s: JobState; sample?: boolean; size?: "sm" | "md"; tone?: "primary" | "secondary"; className?: string;
+export function JobButtonsView({ locale, job, s, sample = false, size = "sm", tone = "primary", className = "", appliedOn = "" }: {
+  locale: Locale; job: Job; s: JobState; sample?: boolean; size?: "sm" | "md"; tone?: "primary" | "secondary"; className?: string; appliedOn?: string;
 }) {
   const about = [job.company, job.title].filter(Boolean).join(" · ");
   const save = canSave(s.stage, s.saved);
@@ -19,7 +19,7 @@ export function JobButtonsView({ locale, job, s, sample = false, size = "sm", to
     <div data-job-buttons className={`${two ? "grid grid-cols-2" : "flex flex-col"} items-start gap-2 sm:flex sm:flex-row sm:items-start ${className}`}>
       {save && <SaveButton locale={locale} saved={s.saved} busy={s.busy} size={size} about={about} className={two ? "w-full sm:w-auto" : ""} onToggle={() => void (s.saved ? s.unsave() : s.save())} />}
       {/* a closed job that is still saved keeps its star; the word "closed" stands where the other button was */}
-      <TailorButton locale={locale} stage={s.stage} auto={s.auto} cardId={s.cardId} sample={sample && (!s.stage || save)} made={job.made} busy={s.busy} starting={s.starting} refused={s.refused} about={about} size={size} tone={tone}
+      <TailorButton locale={locale} stage={s.stage} auto={s.auto} cardId={s.cardId} sample={sample && (!s.stage || save)} made={job.made} busy={s.busy} starting={s.starting} refused={s.refused} about={about} size={size} tone={tone} appliedOn={appliedOn}
         className={two ? "w-full sm:w-auto" : ""} onTailor={() => void s.tailor()} onPause={() => void s.pause()} onResume={() => void s.resume()} onUndo={() => void s.undo()} />
     </div>
   );

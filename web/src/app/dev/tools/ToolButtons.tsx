@@ -15,12 +15,12 @@ export function ToolButtons({ locale }: { locale: Locale }) {
       what: t("五个必答项和一个虚构学生的经历（数据分析硕士，F-1），建档马上完成。", "The five answers and a made-up student's facts; onboarding is done at once.") },
     { a: "new_feed", label: t("给岗位库的岗位建一批卡片（测试用）", "Make a batch of cards for library jobs (testing)"),
       what: t("扔掉还没处理的旧卡片，按档案挑一批岗位各建一张卡片，方便测试流程。岗位库本身不靠它；已经选过的留着。", "Drops undecided cards and makes cards for a batch of jobs that fit the profile, so a test can walk the flow. The library does not need it. Decided ones stay.") },
-    { a: "clear_cards", label: t("清空卡片和推送", "Clear cards and feeds"),
-      what: t("所有卡片、收藏、等待投递的岗位、推送都删掉，今天的份数回到 0；档案和经历不动。", "Deletes every card, saved job, ready job and feed; today's count goes back to 0. The profile stays."),
-      confirm: t("删掉你所有的卡片和推送？", "Delete all your cards and feeds?") },
+    { a: "clear_cards", label: t("清空卡片", "Clear cards"),
+      what: t("所有卡片、收藏、等待投递的岗位（连同旧的每日岗位记录）都删掉，今天的份数回到 0；档案和经历不动。", "Deletes every card, saved job and ready job (and the old daily lists); today's count goes back to 0. The profile stays."),
+      confirm: t("删掉你所有的卡片？", "Delete all your cards?") },
     { a: "restart", label: t("回到刚注册", "Start over as a new account"),
-      what: t("档案、经历、卡片、推送全清，重新走建档。", "Clears the profile, facts, cards and feeds; onboarding starts again."),
-      confirm: t("把档案清回刚安装的样子（经历、卡片、推送都删掉）？", "Reset to a fresh install (experience, cards and feeds are deleted)?") },
+      what: t("档案、经历、卡片全清（连同旧的每日岗位记录），重新走建档。", "Clears the profile, facts and cards (and the old daily lists); onboarding starts again."),
+      confirm: t("把档案清回刚安装的样子（经历、卡片都删掉）？", "Reset to a fresh install (experience and cards are deleted)?") },
   ];
   async function run(a: Action, confirmText?: string) {
     if (confirmText && !window.confirm(confirmText)) return;

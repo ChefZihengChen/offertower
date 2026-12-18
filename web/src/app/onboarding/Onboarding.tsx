@@ -110,7 +110,7 @@ export function Onboarding({ locale, profile, email, factCount: count, plan }: {
       <aside className="space-y-4 text-sm">
         {step === 3 && <div className="max-lg:hidden"><InterviewProgress locale={locale} plan={plan} /></div>}
         <div className="rounded-lg border border-slate-200 p-4 max-lg:hidden">
-          <p className="font-medium">{t("开始推送前要填的", "Needed before the feed starts")}</p>
+          <p className="font-medium">{t("岗位库按你的条件排，要先填这些", "Needed before the job library sorts for you")}</p>
           <ul className="mt-2 space-y-1">
             {REQUIRED.map((r) => (
               <li key={r.key} className={missing.some((m) => m.key === r.key) ? "text-slate-500" : "text-emerald-700"}>
@@ -126,7 +126,7 @@ export function Onboarding({ locale, profile, email, factCount: count, plan }: {
           {count > 0 && <p className="mt-2 text-slate-500">{t("用这些事实写成的底稿简历在「我的档案」的「简历」里。", "The base resume written from them is under Resume in your profile.")} <Link href="/profile#resume"className="underline">{t("看简历", "Open it")}</Link></p>}
         </div>
         {ready ? toToday : (
-          <p className="text-slate-500 max-lg:hidden">{t(`还差：${missing.map((m) => m.zh).join("、")}。填完就开始推送。`, `Still needed: ${missing.map((m) => m.en).join(", ")}. The feed starts once they are done.`)}</p>
+          <p className="text-slate-500 max-lg:hidden">{t(`还差：${missing.map((m) => m.zh).join("、")}。填完后岗位库才会按你的条件排。`, `Still needed: ${missing.map((m) => m.en).join(", ")}. Once they're in, the job library sorts by what you look for.`)}</p>
         )}
       </aside>
     </div>
@@ -216,7 +216,7 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
             </button>
           ))}
         </div>
-        <p className="mt-1 text-xs text-slate-500">{t("不确定就选「需要」：我们会去掉写明不担保和只招公民的岗位，有 H-1B 记录或写明欢迎 OPT/CPT 的排在前面，没查到担保记录的排在后面。选「不需要」就不按担保筛选。", "Not sure? Choose Yes: jobs that say no or are citizens-only are left out, jobs with H-1B records or that welcome OPT/CPT come first, and jobs with no record come last. With No, sponsorship does not filter anything.")}</p>
+        <p className="mt-1 text-xs text-slate-500">{t("不确定就选「需要」：岗位库会去掉写明不担保和只招公民的岗位，有 H-1B 记录或写明欢迎 OPT/CPT 的排在前面，没查到担保记录的排在后面。选「不需要」就不按担保筛选。", "Not sure? Choose Yes: jobs that say no or are citizens-only are left out, jobs with H-1B records or that welcome OPT/CPT come first, and jobs with no record come last. With No, sponsorship does not filter anything.")}</p>
         {f.needs_sponsor === true && (
           <label className="mt-2 flex items-start gap-2 text-sm text-slate-700">
             <input type="checkbox" className="mt-0.5" checked={f.show_no_sponsor} onChange={(e) => setF({ ...f, show_no_sponsor: e.target.checked })} />
@@ -263,7 +263,7 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
         </div>
         <p className="mt-1 text-xs text-slate-500">
           {chosen === null && f.grad_date && t("已按你的毕业时间先选了一项，不对可以改。", "Chosen from your graduation date; change it if it is wrong. ")}
-          {t("我们只推你选的这一类。实习只推在你毕业之前开始的；全职只推应届和入门级，不推要求的工作年限比你多的。", "Only the kind you choose is shown. Internships must start before you graduate; full-time jobs are new-graduate and entry-level ones, not ones that ask for more experience than you have.")}
+          {t("岗位库默认只放你选的这一类。实习只放在你毕业之前开始的；全职只放应届和入门级，不放要求的工作年限比你多的。","Only the kind you choose is shown. Internships must start before you graduate; full-time jobs are new-graduate and entry-level ones, not ones that ask for more experience than you have.")}
         </p>
       </div>
       <div>
@@ -285,7 +285,7 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
           <input aria-label={t("专业（用英文写）", "Major")} placeholder={t("专业（用英文写）", "Major")} value={f.major} onChange={(e) => setF({ ...f, major: e.target.value })} maxLength={120} className="min-w-0 rounded-md border border-slate-300 px-3 py-2" />
         </div>
         <p className="mt-1 text-xs text-slate-500">{t(
-          "岗位写明只招某个学位或点名专业时，用它来判断适不适合你（比如只招博士生的实习不会推给硕士生）。你的 AI 读完旧简历后，会根据你的事实帮你填好。",
+          "岗位写明只招某个学位或点名专业时，用它来判断适不适合你（比如只招博士生的实习，硕士生的岗位库里默认不放）。你的 AI 读完旧简历后，会根据你的事实帮你填好。",
           "Used when a posting is for one degree only or names majors (an internship for PhD students is not shown to a master's student, for example). Your AI fills it in from your facts once it has read your old resume.")}</p>
       </fieldset>
       <label className="block">
@@ -295,7 +295,9 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
         </select>
         <span className="mt-1 block text-xs text-slate-500">
           {proposeZone && t("已按这台设备选好，不对可以改。", "Chosen from this device; change it if it is wrong. ")}
-          {t("回答申请表里关于时区和地点的问题时用它。以后只有你自己在这里或「我的档案」里改，它才会变。", "Used to answer time zone and location questions on application forms. Afterwards it changes only when you change it here or in your profile.")}
+          {compact
+            ? t("回答申请表里关于时区和地点的问题时用它。只有你自己在这里改了，它才会变。", "Used to answer time zone and location questions on application forms. It changes only when you change it here.")
+            : t("回答申请表里关于时区和地点的问题时用它。以后只有你自己在这里或「我的档案」里改，它才会变。", "Used to answer time zone and location questions on application forms. Afterwards it changes only when you change it here or in your profile.")}
         </span>
       </label>
       <Failed text={err} />

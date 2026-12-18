@@ -24,7 +24,7 @@ export default async function Tools() {
   const rows: [string, string][] = [
     [t("建档", "Onboarding"), p?.onboarded_at ? t("已完成", "done") : t("没完成", "not done")],
     [t("事实", "Facts"), String(s?.facts ?? 0)],
-    [t(`今天（${day}）的推送`, `Today's feed (${day})`), s?.feed == null ? t("还没出", "not made yet") : t(`${s.feed} 个`, `${s.feed} jobs`)],
+    [t(`旧的每日岗位记录（${day}）`, `Old daily list (${day})`), s?.feed == null ? t("没有", "none") : t(`${s.feed} 个`, `${s.feed} jobs`)],
     [t("卡片 / 定制过材料", "Cards / sent to tailoring"), `${s?.cards ?? 0} / ${s?.wanted ?? 0}`],
     [t("今天已投", "Applied today"), t(`${quota.applied} 份`, `${quota.applied}`)],
   ];

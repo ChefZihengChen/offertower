@@ -77,9 +77,37 @@ function place(job: Job, locale: Locale) {
 /** The place text already says remote: the workplace label beside it would say it twice. */
 const placeHasRemote = (job: Job, locale: Locale) => job.workplace === "remote" && place(job, locale).includes(locale === "zh" ? "远程" : "Remote");
 
-export function JobDetail({ job, custom, score, reason, matched, locale, compact, insufficient }: {
+/** How a match score is made, part by part (lib/match.ts score: direction 30, skills 30, level 20, place 10, major 10, less
+ *  what the user's "not a fit" reasons and the posting's age take off). Only the parts the row was given are listed. */
+export type ScoreParts = { role?: number; skills?: number; level?: number; place?: number; major?: number; penalty?: number; age?: number };
+
+function HowScored({ parts, locale }: { parts: ScoreParts; locale: Locale }) {
+  const t = tFor(locale);
+  const plus: [string, number | undefined, number][] = [
+    [t("方向", "Direction"), parts.role, 30], [t("技能", "Skills"), parts.skills, 30], [t("级别", "Level"), parts.level, 20],
+    [t("地点", "Place"), parts.place, 10], [t("专业", "Major"), parts.major, 10],
+  ];
+  const shown = plus.filter(([, v]) => typeof v === "number");
+  if (!shown.length) return null;
+  return (
+    <section data-how-scored>
+      <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{t("匹配分怎么来的", "How the score is made")}</h4>
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-700">
+        {shown.map(([k, v, max]) => <li key={k}>{k} <b className="font-medium">{v}</b><span className="text-slate-500">/{max}</span></li>)}
+        {!!parts.penalty && <li>{t("你点过的「不合适」理由", "Your \"not a fit\" reasons")} <b className="font-medium">−{parts.penalty}</b></li>}
+        {!!parts.age && <li>{t("发布得久", "Posted a while ago")} <b className="font-medium">−{parts.age}</b></li>}
+      </ul>
+      <p className="mt-1 text-xs text-slate-500">{t("估算，只用来排顺序。", "An estimate, used only for the order.")}</p>
+    </section>
+  );
+}
+
+/** inRow: drawn under the job's own row in the job library, which already shows the score, pay, place, age, reason, company,
+ *  title and sponsorship tag: only what the row does not show is drawn (function, level, experience, degree, skills, the
+ *  sponsorship evidence, how the score is made, the posting's link). */
+export function JobDetail({ job, custom, score, reason, matched, locale, compact, insufficient, inRow = false, parts }: {
   job: Job | null; custom?: (CustomJob & CustomPay) | null; score?: number | null; reason?: { zh: string; en: string } | null;
-  matched?: string[]; locale: Locale; compact?: boolean; insufficient?: boolean;
+  matched?: string[]; locale: Locale; compact?: boolean; insufficient?: boolean; inRow?: boolean; parts?: ScoreParts | null;
 }) {
   const t = tFor(locale);
   if (!job && custom) {
@@ -105,6 +133,7 @@ export function JobDetail({ job, custom, score, reason, matched, locale, compact
   const exp = job.exp_min != null ? (job.exp_max ? `${Number(job.exp_min)}–${Number(job.exp_max)}` : `${Number(job.exp_min)}+`) + t(" 年", " yrs") : "";
   return (
     <div className="space-y-3">
+      {!inRow && <>
       {/* score, salary, reason, age: the first screen */}
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         {insufficient && (
@@ -133,6 +162,7 @@ export function JobDetail({ job, custom, score, reason, matched, locale, compact
         )}
         {job.status !== "open" && <span className="rounded bg-slate-200 px-1.5 py-0.5 text-xs text-slate-600">{t("已下架", "Closed")}</span>}
       </div>
+      </>}
       {!compact && (
         <>
           <section>
@@ -160,6 +190,7 @@ export function JobDetail({ job, custom, score, reason, matched, locale, compact
               <Row label={t("截止日期", "Deadline")}>{job.deadline}</Row>
             </dl>
           </section>
+          {inRow && parts && !insufficient && <HowScored parts={parts} locale={locale} />}
           {/* the link comes from the hiring system or the pipeline's file: only a web address is shown */}
           {/^https?:\/\//i.test(job.url ?? "") && <a href={job.url} target="_blank" rel="noreferrer" className="inline-block text-sm text-blue-700 underline">{t("看原帖", "View the posting")}</a>}
         </>

@@ -9,7 +9,7 @@ import { PlaceBox } from "./PlaceBox";
 import { SearchForm } from "./SearchForm";
 
 /** What "my conditions" are, in words, for the default of each filter. null: the user has no profile (every default is "any"). */
-export type Mine = { places: string; dirs: string; sponsor: boolean } | null;
+export type Mine = { places: string; dirs: string; sponsor: boolean; noSponsorToo?: boolean } | null;
 /** One condition that is not at its default: its words and the address without it (the small labels of a narrow window). */
 export type Change = { key: string; text: string; href: string };
 
@@ -35,8 +35,14 @@ export function Filters({ locale, filters, sort, place, mine, changes, clear }: 
     const qs = libraryQs({ filters: f, sort, page: 0, view: "list", snap: "" });
     go(qs ? `/library?${qs}` : "/library");
   }
+  // Esc folds the panel away and puts the keyboard back on "筛选". In the place box Esc first closes its suggestions, then
+  // clears what is typed (PlaceBox takes those presses itself, with preventDefault); the next Esc folds the panel.
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === "Escape" && open && !(e.target as HTMLElement).closest("[role=combobox]")) { setOpen(false); toggle.current?.focus(); }
+    if (e.key !== "Escape" || !open || e.defaultPrevented) return;
+    e.preventDefault();
+    setOpen(false);
+    toggle.current?.focus();
+    window.requestAnimationFrame(() => { if (document.activeElement !== toggle.current) toggle.current?.focus(); });
   };
 
   const ring = (on: boolean) => (on ? "border-2 border-blue-600" : "border border-slate-300");
@@ -56,12 +62,13 @@ export function Filters({ locale, filters, sort, place, mine, changes, clear }: 
           <label htmlFor={`${id}-q`} className={`${label} max-sm:sr-only`}>{t("职位关键词", "Job title")}</label>
           <input id={`${id}-q`} name="q" defaultValue={filters.q} enterKeyHint="search" placeholder={t("例如 数据分析、software intern", "e.g. data analyst, software intern")} className={box(!!filters.q)} />
         </div>
-        <button className={`${btn.primary} order-2 sm:order-5 sm:w-full md:w-auto`}>{t("搜索", "Search")}</button>
-        <button ref={toggle} type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls={`${id}-fold`}
+        {/* The order in the page is the order of the keyboard: keyword, company, place, "搜索", then the three lists. Where they
+            stand on the screen is set by `order`: in a narrow window "搜索" sits beside the keyword and "筛选" opens the rest. */}
+        <button ref={toggle} type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls={`${id}-fold ${id}-lists`}
           className={`${btn.secondary} order-3 sm:hidden`}>
           {open ? t("收起筛选", "Hide filters") : n ? t(`筛选（已改 ${n} 项）`, `Filters (${n} changed)`) : t("筛选", "Filters")}<span aria-hidden>{open ? " ▴" : " ▾"}</span>
         </button>
-        {/* the folded part starts here for a narrow window: company, place, then the three lists */}
+        {/* the folded part starts here for a narrow window: company and place, then (after "搜索") the three lists */}
         <div id={`${id}-fold`} className={`order-4 flex w-full flex-wrap items-end gap-2 sm:contents ${fold}`}>
           <div className="w-full sm:order-3 sm:min-w-0 sm:flex-1 md:w-48 md:flex-none lg:w-52">
             <label htmlFor={`${id}-co`} className={label}>{t("公司", "Company")}</label>
@@ -74,11 +81,18 @@ export function Filters({ locale, filters, sort, place, mine, changes, clear }: 
             <PlaceBox key={`${place.value}|${place.label}`} id={`${id}-place`} name="place" value={place.value} label={place.label} locale={locale} changed={!!filters.place} className="w-full"
               placeholder={mine?.places ? t(`我的地点：${mine.places}`, `My places: ${mine.places}`) : t("城市、州或远程", "City, state or remote")} />
           </div>
+        </div>
+        <button className={`${btn.primary} order-2 sm:order-5 sm:w-full md:w-auto`}>{t("搜索", "Search")}</button>
+        <div id={`${id}-lists`} className={`order-5 flex w-full flex-wrap items-end gap-2 sm:contents ${fold}`}>
           <div className="flex w-full flex-wrap items-center gap-2 sm:order-6 sm:mt-1">
+            {/* "my setting" is what the profile says: without "also show jobs that say no", it leaves out the same jobs as "ok",
+                so "ok" is not offered a second time under another name */}
             <select name="sponsor" aria-label={t("担保", "Sponsorship")} defaultValue={filters.sponsor} onChange={(e) => send(e.currentTarget.form)} className={sel(!!filters.sponsor)}>
-              <option value="">{sponsorMine ? t("担保：排除写明不担保的（我的条件）", "Sponsorship: hide jobs that say no (my setting)") : t("担保：不限", "Sponsorship: any")}</option>
+              <option value="">{!sponsorMine ? t("担保：不限", "Sponsorship: any")
+                : mine?.noSponsorToo ? t("担保：只去掉限公民的（我的条件）", "Sponsorship: hide citizens-only (my setting)")
+                : t("担保：去掉写明不担保和限公民的（我的条件）", "Sponsorship: hide no-sponsor and citizens-only (my setting)")}</option>
               {sponsorMine && <option value="any">{t("担保：不限", "Sponsorship: any")}</option>}
-              <option value="ok">{t("担保：排除不担保和限公民的", "Sponsorship: hide no-sponsor and citizens-only")}</option>
+              {(!sponsorMine || mine?.noSponsorToo || filters.sponsor === "ok") && <option value="ok">{t("担保：去掉写明不担保和限公民的", "Sponsorship: hide no-sponsor and citizens-only")}</option>}
               <option value="opt">{t("担保：JD 写明欢迎 OPT/CPT", "Sponsorship: welcomes OPT/CPT")}</option>
               {SPONSOR_ORDER.map((k) => <option key={k} value={k}>{t("担保：", "Sponsorship: ")}{SPONSOR[k][locale]}</option>)}
             </select>

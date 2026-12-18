@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { JobButtonsView } from "@/components/JobButtons";
-import { JobDetail } from "@/components/JobDetail";
+import { JobDetail, type ScoreParts } from "@/components/JobDetail";
 import { Place } from "@/components/Place";
 import { SponsorTag } from "@/components/SponsorTag";
 import { companyWord, realCompany } from "@/components/company";
@@ -23,9 +23,11 @@ import { TodoOnly } from "./TodoOnly";
 
 /** A row of the library as the page draws it: the job, the user's card (where it stands now), and two things the server
  *  worked out so the browser does not count days itself: how old it is, and whether it came into the library in the last 3 days. */
-export type Row = LibraryRow & { stage: Stage | null; auto: Auto | null; saved: boolean; age: string; isNew: boolean };
-/** "Not a fit" said on this page: the row stays where it was as a dashed grey bar until the next page or search. */
-type Bar = { cardId: number | null; reasons: string[]; err: string; undoing: boolean };
+export type Row = LibraryRow & { stage: Stage | null; auto: Auto | null; saved: boolean; age: string; isNew: boolean; appliedOn: string };
+/** "Not a fit" said on this page: the row stays where it was as a dashed grey bar until the next page or search.
+ *  height: the row's own height when it was pressed, so the bar takes the same room and nothing under it moves up.
+ *  wasSaved: it was in the saved list, which it leaves with this (said on the bar; Undo puts it back). */
+type Bar = { cardId: number | null; reasons: string[]; err: string; undoing: boolean; height: number; wasSaved: boolean };
 type Fail = { text: string; retry?: () => void };
 
 const without = <T,>(o: Record<string, T>, key: string) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key));
@@ -38,9 +40,9 @@ const preferFor = (j: Row, targets: string[]) => targets.find((s) => (s === "rem
 // Each row: the match score, company and title, pay, place, age and sponsorship, why it is offered, "详情" that opens in
 // place, and the same buttons as everywhere ("收藏", "定制材料", what they turn into). A row never moves or leaves while the
 // user is on this page: "不合适" turns it into a dashed bar with the reasons and Undo, until the next page or search.
-export function LibraryList({ locale, query, rows, total, from, to, pages, insufficient, skippedTotal, quota, ai, targets }: {
+export function LibraryList({ locale, query, rows: given, total, from, to, pages, insufficient, skippedTotal, quota, ai, targets, reasons = true }: {
   locale: Locale; query: LibraryQuery; rows: Row[]; total: number; from: number; to: number; pages: number; insufficient: boolean; skippedTotal: number;
-  quota: Quota; ai: string | null; targets: string[];
+  quota: Quota; ai: string | null; targets: string[]; reasons?: boolean;
 }) {
   const t = tFor(locale);
   const { go, pending } = useLibraryNav();
@@ -49,6 +51,15 @@ export function LibraryList({ locale, query, rows, total, from, to, pages, insuf
   const [bars, setBars] = useState<Record<string, Bar>>({});
   const [fail, setFail] = useState<Fail | null>(null);
   const skipping = useRef<Record<string, Promise<number | null>>>({});
+  // The rows as they were first drawn, in that order, each with its newest data. When the page is drawn again by the server
+  // while the user is on it (an answer to "这个你投了吗"), a job just marked "not a fit" is no longer in the server's page; its
+  // bar must still stand where the row was, so nothing under it moves.
+  const [first] = useState(given);
+  const rows = first.map((r) => given.find((g) => g.job_key === r.job_key) ?? r);
+  // "看不合适的（N）": the number from when the page was drawn, plus what was marked here since (a bar that is undone, or
+  // whose press did not go through, is gone from `bars`)
+  const [skippedAtFirst] = useState(skippedTotal);
+  const skippedNow = skippedAtFirst + Object.keys(bars).length;
 
   // after a move to another page: the keyboard and the eye on the list head (it reads "第 31–60 个，…")
   useLayoutEffect(() => {
@@ -58,16 +69,30 @@ export function LibraryList({ locale, query, rows, total, from, to, pages, insuf
   }, []);
 
   const byMatch = query.sort === "match" && !insufficient;
+  // a page whose jobs were all marked "not a fit" (the list itself is not empty): said as such, with the pages under it
+  const blank = rows.length === 0 && total > 0;
   const headText = pending ? t("正在读…", "Loading…")
-    : total === 0 ? "" : byMatch ? t(`第 ${from}–${to} 个，匹配度从高到低`, `${from}–${to}, best match first`) : t(`第 ${from}–${to} 个，最新发布在前`, `${from}–${to}, newest first`);
+    : blank ? t("这一页的岗位都已标为不合适", "Every job on this page is marked not a fit")
+    : total === 0 || !from ? "" : byMatch ? t(`第 ${from}–${to} 个，匹配度从高到低`, `${from}–${to}, best match first`) : t(`第 ${from}–${to} 个，最新发布在前`, `${from}–${to}, newest first`);
   const sortTo = (sort: "match" | "new") => `/library?${libraryQs(query, { sort })}`;
   const skippedHref = `/library?${libraryQs(query, { view: "skipped" })}`;
-  const focusOn = (sel: string) => window.requestAnimationFrame(() => document.querySelector<HTMLElement>(sel)?.focus());
+  // the keyboard goes to a button that is drawn by the change just asked for (Undo on the bar, 不合适 on the row again): it is
+  // focused once the list is drawn with it, whenever that is
+  const focusWanted = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const el = focusWanted.current ? document.querySelector<HTMLElement>(focusWanted.current) : null;
+    if (el) { el.focus(); focusWanted.current = null; }
+  });
+  const focusOn = (sel: string) => {
+    focusWanted.current = sel;
+    window.requestAnimationFrame(() => { const el = focusWanted.current === sel ? document.querySelector<HTMLElement>(sel) : null; if (el) { el.focus(); focusWanted.current = null; } });
+  };
 
-  async function skip(r: Row) {
+  async function skip(r: Row, wasSaved: boolean) {
     setFail(null);
     const key = r.job_key;
-    setBars((b) => ({ ...b, [key]: { cardId: null, reasons: [], err: "", undoing: false } }));
+    const height = document.querySelector<HTMLElement>(`[data-job-row="${CSS.escape(key)}"]`)?.getBoundingClientRect().height ?? 0;
+    setBars((b) => ({ ...b, [key]: { cardId: null, reasons: [], err: "", undoing: false, height, wasSaved } }));
     announce(t(`已标为不合适：${nameOf(r)}`, `Marked not a fit: ${nameOf(r)}`));
     focusOn(`[data-undo="${CSS.escape(key)}"]`);
     const sent = press({ jobKey: key }, "skip", { view: "library" });
@@ -80,7 +105,7 @@ export function LibraryList({ locale, query, rows, total, from, to, pages, insuf
     }
     // not saved: the row comes back as it was, and the page says why
     setBars((b) => without(b, key));
-    setFail({ text: `${t("「不合适」没有保存，岗位放回来了。", "\"Not a fit\" was not saved, so the job is back.")} ${errorText(locale, res.code)}`, retry: () => void skip(r) });
+    setFail({ text: `${t("「不合适」没有保存，岗位放回来了。", "\"Not a fit\" was not saved, so the job is back.")} ${errorText(locale, res.code)}`, retry: () => void skip(r, wasSaved) });
   }
   async function unskip(r: Row) {
     const key = r.job_key;
@@ -110,9 +135,9 @@ export function LibraryList({ locale, query, rows, total, from, to, pages, insuf
     <section aria-labelledby="list-head" className="mt-5">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <p id="list-head" ref={head} tabIndex={-1} role="status" className={`text-sm text-slate-600 scroll-mt-4 md:scroll-mt-20 rounded-sm ${focusRing}`}>{headText}</p>
-        {skippedTotal > 0 && (
+        {skippedNow > 0 && (
           <a href={skippedHref} onClick={(e) => { e.preventDefault(); go(skippedHref); }} className={`inline-flex min-h-10 items-center text-sm sm:min-h-8 ${btn.text}`} data-skipped-link>
-            {t(`看不合适的（${skippedTotal}）`, `Not a fit (${skippedTotal})`)}
+            {t(`看不合适的（${skippedNow}）`, `Not a fit (${skippedNow})`)}
           </a>
         )}
         <TodoOnly locale={locale} query={query} />
@@ -140,25 +165,32 @@ export function LibraryList({ locale, query, rows, total, from, to, pages, insuf
       )}
 
       <Waiting>
-        <ul className="mt-3 space-y-3" data-library-list>
-          {rows.map((r) => (
-            <LibraryRowView key={r.job_key} locale={locale} row={r} quota={quota} targets={targets} back={libraryQs(query)}
-              open={open.has(r.job_key)} onOpen={() => setOpen((o) => { const n = new Set(o); if (n.has(r.job_key)) n.delete(r.job_key); else n.add(r.job_key); return n; })}
-              bar={bars[r.job_key] ?? null} onSkip={() => void skip(r)} onUndo={() => void unskip(r)} onReason={(k) => void reason(r, k)} />
-          ))}
-        </ul>
+        {blank ? (
+          <p className="mt-3 rounded-lg border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-600" data-page-blank>
+            {t("这一页的岗位你都标成了不合适。翻到别的页看看；想放回哪一个，去「看不合适的」。", "You marked every job on this page not a fit. Try another page; to put one back, open \"Not a fit\".")}
+          </p>
+        ) : (
+          <ul className="mt-3 space-y-3" data-library-list>
+            {rows.map((r) => (
+              <LibraryRowView key={r.job_key} locale={locale} row={r} quota={quota} targets={targets} back={libraryQs(query)} reasons={reasons}
+                open={open.has(r.job_key)} onOpen={() => setOpen((o) => { const n = new Set(o); if (n.has(r.job_key)) n.delete(r.job_key); else n.add(r.job_key); return n; })}
+                bar={bars[r.job_key] ?? null} onSkip={(wasSaved) => void skip(r, wasSaved)} onUndo={() => void unskip(r)} onReason={(k) => void reason(r, k)} />
+            ))}
+          </ul>
+        )}
         <Pager locale={locale} query={query} pages={pages} />
       </Waiting>
     </section>
   );
 }
 
-function LibraryRowView({ locale, row: r, quota, targets, back, open, onOpen, bar, onSkip, onUndo, onReason }: {
-  locale: Locale; row: Row; quota: Quota; targets: string[]; back: string; open: boolean; onOpen: () => void;
-  bar: Bar | null; onSkip: () => void; onUndo: () => void; onReason: (k: string) => void;
+function LibraryRowView({ locale, row: r, quota, targets, back, reasons, open, onOpen, bar, onSkip, onUndo, onReason }: {
+  locale: Locale; row: Row; quota: Quota; targets: string[]; back: string; reasons: boolean; open: boolean; onOpen: () => void;
+  bar: Bar | null; onSkip: (wasSaved: boolean) => void; onUndo: () => void; onReason: (k: string) => void;
 }) {
   const t = tFor(locale);
   const id = useId();
+  const toggle = useRef<HTMLButtonElement>(null);
   const sample = r.ats === "sample";
   const company = realCompany(r.company);
   const job: Job = { cardId: r.cardId, jobKey: r.job_key, stage: r.stage, auto: r.auto, saved: r.saved, company, title: r.title ?? "" };
@@ -171,11 +203,12 @@ function LibraryRowView({ locale, row: r, quota, targets, back, open, onOpen, ba
   }, [s.stage, r, t]);
 
   if (bar) return (
-    <li data-job-row={r.job_key} data-skipped-bar className="rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-3">
+    <li data-job-row={r.job_key} data-skipped-bar style={bar.height ? { minHeight: `${bar.height}px` } : undefined} className="rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <p className="min-w-0 flex-1 text-sm text-slate-900">
           <span className={`${tag.neutral} mr-2`}>{t("已标为不合适", "Marked not a fit")}</span>
           <span className="font-medium">{companyWord(t, company)}</span> · {r.title}
+          {bar.wasSaved && <span className="text-slate-600" data-left-saved>{t("。也从收藏夹里拿掉了，撤销就回去。", ". Also taken out of Saved; Undo puts it back.")}</span>}
         </p>
         <button type="button" data-undo={r.job_key} onClick={onUndo} disabled={bar.undoing} aria-busy={bar.undoing} aria-label={t(`撤销：${aboutOf(r)}`, `Undo: ${aboutOf(r)}`)} className={btn.secondarySm}>{t("撤销", "Undo")}</button>
       </div>
@@ -212,7 +245,7 @@ function LibraryRowView({ locale, row: r, quota, targets, back, open, onOpen, ba
               ) : <p className="text-xs leading-tight text-slate-500">{t("信息不足", "Not enough info")}</p>}
             </div>
           )}
-          <button type="button" aria-expanded={open} aria-controls={detail} onClick={onOpen} className={`min-w-0 flex-1 rounded-sm text-left ${focusRing}`}>
+          <button ref={toggle} type="button" data-details={r.job_key} aria-expanded={open} aria-controls={detail} onClick={onOpen} className={`min-w-0 flex-1 rounded-sm text-left ${focusRing}`}>
             <span className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1">
               <span className="font-semibold text-slate-900">{companyWord(t, company)}</span>
               <span aria-hidden className="text-slate-400">·</span>
@@ -225,24 +258,27 @@ function LibraryRowView({ locale, row: r, quota, targets, back, open, onOpen, ba
               {r.age && <span className="before:mr-2 before:text-slate-400 before:content-['·']">{r.age}</span>}
               <SponsorTag job={r} locale={locale} />
             </span>
-            {r.reason && pick(locale, r.reason) && <span className="mt-1.5 block text-sm text-blue-800">{pick(locale, r.reason)}</span>}
+            {/* no profile yet: there is nothing of the user's to say why ("符合你的求职条件" would not be true) */}
+            {reasons && r.reason && pick(locale, r.reason) && <span className="mt-1.5 block text-sm text-blue-800">{pick(locale, r.reason)}</span>}
             <span className="mt-1 inline-block text-sm text-blue-700 underline underline-offset-2">{open ? t("收起 ▴", "Less ▴") : t("详情 ▾", "Details ▾")}</span>
           </button>
         </div>
         <div className="flex shrink-0 flex-col gap-1 sm:max-w-sm sm:items-end">
-          <JobButtonsView locale={locale} job={job} s={s} sample={sample} className="sm:justify-end" />
+          <JobButtonsView locale={locale} job={job} s={s} sample={sample} className="sm:justify-end" appliedOn={r.appliedOn} />
+          {s.stage === "ready" && <p className="text-sm text-slate-600 sm:text-right" data-ready-note>{t("材料写好了，去检查后投递", "Materials are done: check them, then apply")}</p>}
           {undecided && (
-            <button type="button" data-skip={r.job_key} onClick={onSkip} aria-label={t(`不合适：${aboutOf(r)}`, `Not a fit: ${aboutOf(r)}`)}
+            <button type="button" data-skip={r.job_key} onClick={() => onSkip(s.saved)} aria-label={t(`不合适：${aboutOf(r)}`, `Not a fit: ${aboutOf(r)}`)}
               className={`min-h-10 self-start whitespace-nowrap text-sm sm:min-h-8 sm:self-end ${btn.text}`}>{t("不合适", "Not a fit")}</button>
           )}
         </div>
       </div>
       {open && (
         <div id={detail} className="border-t border-slate-100 bg-slate-50 p-4 sm:pl-[4.75rem]">
-          <JobDetail job={r} score={r.insufficient ? null : r.score} reason={r.reason} matched={matched} locale={locale} insufficient={r.insufficient} />
+          <JobDetail job={r} inRow matched={matched} locale={locale} insufficient={r.insufficient || r.score == null} parts={sample ? null : (r.score_parts as ScoreParts)} />
           <p className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
             <Link href={ownPage} className={`inline-flex min-h-10 items-center sm:min-h-0 ${btn.text}`}>{t("在单独的页面打开", "Open on its own page")}</Link>
-            <button type="button" onClick={onOpen} className={`min-h-10 sm:min-h-0 ${btn.text}`}>{t("收起", "Less")}</button>
+            {/* the button goes away with the details: the keyboard goes back to the row's own "详情" */}
+            <button type="button" data-less={r.job_key} onClick={() => { onOpen(); window.requestAnimationFrame(() => toggle.current?.focus()); }} className={`min-h-10 sm:min-h-0 ${btn.text}`}>{t("收起", "Less")}</button>
           </p>
         </div>
       )}

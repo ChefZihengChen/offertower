@@ -16,8 +16,8 @@ import { btn, link } from "./ui";
  *  about: company and job, for screen readers. posting: the posting's address. onSave: "save it for now"
  *  after a refusal; only where no SaveButton stands beside this one. made: finished materials are there already, so the
  *  press only puts the job back on the list. */
-export function TailorButton({ locale, stage, auto, cardId, sample = false, made = false, busy = false, starting = false, refused = null, ai = null, about = "", posting = null, size = "sm", tone = "primary", className = "", onTailor, onPause, onResume, onUndo, onSave }: {
-  locale: Locale; stage: Stage | null; auto: Auto | null; cardId?: number | null; sample?: boolean; made?: boolean; busy?: boolean; starting?: boolean; refused?: string | null;
+export function TailorButton({ locale, stage, auto, cardId, sample = false, made = false, busy = false, starting = false, refused = null, ai = null, about = "", posting = null, size = "sm", tone = "primary", className = "", appliedOn = "", onTailor, onPause, onResume, onUndo, onSave }: {
+  locale: Locale; stage: Stage | null; auto: Auto | null; cardId?: number | null; sample?: boolean; made?: boolean; busy?: boolean; starting?: boolean; refused?: string | null; appliedOn?: string;
   ai?: string | null; about?: string; posting?: string | null; size?: "sm" | "md"; tone?: "primary" | "secondary"; className?: string;
   onTailor: () => void; onPause: () => void; onResume: () => void; onUndo: () => void; onSave?: () => void;
 }) {
@@ -78,7 +78,7 @@ export function TailorButton({ locale, stage, auto, cardId, sample = false, made
         {told(whyNotMade(t, auto?.error, { ai, posting, page: cardId ? `/apply/${cardId}` : null }) ?? whyNotMade(t, "other")!, undo)}
       </div>
     );
-  } else if (stage === "ready" || stage === "applied" || stage === "closed") body = <StageTag locale={locale} stage={stage} auto={auto} cardId={cardId} />;
+  } else if (stage === "ready" || stage === "applied" || stage === "closed") body = <StageTag locale={locale} stage={stage} auto={auto} cardId={cardId} on={appliedOn} />;
   else {
     const why = refused ? whyNotMade(t, refused, { ai, posting }) : null;
     const look = size === "md" ? (tone === "primary" ? btn.primary : btn.secondary) : tone === "primary" ? btn.primarySm : btn.secondarySm;

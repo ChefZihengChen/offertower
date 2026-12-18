@@ -361,10 +361,19 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
       await page.goto(`${base}/library`);
       const before = await order();
       assert.ok(before.includes(key), "the job is in the list");
+      const skippedLink = () => page.locator("[data-skipped-link]").allInnerTexts();
+      const linkBefore = await skippedLink();
+      const tall = await job(page, X).evaluate((e) => e.getBoundingClientRect().height);
+      const nextTop = () => page.evaluate((k) => { const r = document.querySelector(`[data-job-row="${k}"]`)?.nextElementSibling; return r ? r.getBoundingClientRect().top + window.scrollY : null; }, key);
+      const under = await nextTop();
       await page.locator(`[data-skip="${key}"]`).click();
       await page.locator(`[data-undo="${key}"]`).waitFor();
       assert.deepEqual(await order(), before, "the row is in its place, as a bar");
       assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-undo")), key, "the keyboard is on Undo");
+      assert.ok(await page.locator("[data-skipped-bar]").evaluate((e) => e.getBoundingClientRect().height) >= tall - 0.5, "the bar is as tall as the row was");
+      if (under !== null) assert.ok(Math.abs((await nextTop()) - under) < 1, "the row under it does not move up");
+      // the list head counts it at once, and counts it back on Undo
+      await until(async () => (await skippedLink()).some((x) => /看不合适的（\d+）/.test(x) && Number(x.match(/（(\d+)）/)[1]) === Number((linkBefore[0] ?? "（0）").match(/（(\d+)）/)[1]) + 1), "看不合适的 +1", 5000);
       await page.locator("[data-skipped-bar]").getByRole("button", { name: "方向不对" }).click();
       await page.locator('[data-skipped-bar] [aria-pressed="true"]').waitFor();
       await page.waitForTimeout(500);
@@ -373,6 +382,7 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
       await page.locator(`[data-skip="${key}"]`).waitFor();
       assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-skip")), key, "and back on 不合适");
       assert.deepEqual(await order(), before);
+      assert.deepEqual(await skippedLink(), linkBefore, "看不合适的 is back to what it was");
       // marked for good: gone the next time, and in 看不合适的, from where it goes back
       await page.locator(`[data-skip="${key}"]`).click();
       await page.locator(`[data-undo="${key}"]`).waitFor();
@@ -390,6 +400,54 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
       await job(page, X).waitFor();
       assert.deepEqual(errors, []);
     } finally { await ctx.close(); }
+  });
+
+  await t.test("the job library by keyboard: keyword, company, place, 搜索; 收起 and Esc give the keyboard back; a narrow bar keeps its row's room", async () => {
+    const active = (page) => page.evaluate(() => { const e = document.activeElement; return e ? (e.getAttribute("name") || e.getAttribute("role") || e.dataset.less || e.dataset.details || e.textContent?.trim() || e.tagName) : null; });
+    {
+      const { ctx, page, errors } = await open({ width: 1280 });
+      try {
+        await page.goto(`${base}/library`);
+        await page.locator('input[name="q"]').focus();
+        const seen = [];
+        for (let i = 0; i < 3; i++) { await page.keyboard.press("Tab"); seen.push(await active(page)); }
+        assert.deepEqual(seen, ["company", "combobox", "搜索"], "keyword → company → place → search");
+        // 收起 at the bottom of the details: the keyboard goes back to the row's own button
+        const key = await page.locator("[data-details]").first().getAttribute("data-details");
+        await page.locator(`[data-details="${key}"]`).click();
+        await page.locator(`[data-less="${key}"]`).focus();
+        await page.keyboard.press("Enter");
+        await page.locator(`[data-less="${key}"]`).waitFor({ state: "detached" });
+        await until(async () => (await active(page)) === key, "the keyboard on the row's details button", 5000);
+        assert.deepEqual(errors, []);
+      } finally { await ctx.close(); }
+    }
+    {
+      const { ctx, page, errors } = await open({ width: 360 });
+      try {
+        await page.goto(`${base}/library`);
+        const toggle = page.getByRole("button", { name: /^筛选/ });
+        await toggle.click();
+        await page.locator('input[name="company"]').focus();
+        await page.keyboard.press("Escape");
+        await until(() => page.evaluate(() => document.activeElement?.getAttribute("aria-expanded") === "false" && /筛选/.test(document.activeElement.textContent ?? "")), "Esc: the keyboard on 筛选", 5000);
+        assert.equal(await page.locator('input[name="company"]').isVisible(), false, "the panel is folded away");
+        // 不合适 in a narrow window: the bar takes the row's room, nothing under it moves up
+        const row = page.locator("[data-job-row]:has([data-skip])").first();
+        const key = await row.getAttribute("data-job-row");
+        const tall = await row.evaluate((e) => e.getBoundingClientRect().height);
+        const nextTop = () => page.evaluate((k) => { const r = document.querySelector(`[data-job-row="${k}"]`)?.nextElementSibling; return r ? r.getBoundingClientRect().top + window.scrollY : null; }, key);
+        const under = await nextTop();
+        await page.locator(`[data-skip="${key}"]`).click();
+        await page.locator(`[data-undo="${key}"]`).waitFor();
+        assert.ok(await page.locator(`[data-job-row="${key}"]`).evaluate((e) => e.getBoundingClientRect().height) >= tall - 0.5, "360: as tall as the row");
+        if (under !== null) assert.ok((await nextTop()) >= under - 0.5, "360: the row under it does not move up");
+        await fits(page, "360 with a bar");
+        await page.locator(`[data-undo="${key}"]`).click();
+        await page.locator(`[data-skip="${key}"]`).waitFor();
+        assert.deepEqual(errors, []);
+      } finally { await ctx.close(); }
+    }
   });
 
   await t.test("a pasted posting: 定制材料 from the add page", async () => {

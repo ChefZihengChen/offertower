@@ -65,7 +65,9 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
   // a new visit: the list is kept, and the address gets its id, so paging, back and reload keep the same order
   if (result && query.view === "list" && !query.snap && result.snapshot.id) {
     await logEvent(user.id, sp.from === "email" ? "open_email" : "open_library", { data: { total: result.total } });
-    redirect(`/library?${libraryQs(query, { snap: result.snapshot.id })}`);
+    // `from` (the daily email's link, by way of /today) stays in the address; the visit was counted above, once, and a
+    // reload of the address with the list's id is not a new visit
+    redirect(`/library?${libraryQs(query, { snap: result.snapshot.id })}${sp.from === "email" ? "&from=email" : ""}`);
   }
 
   const [quota, ai, all, ask, refresh] = await Promise.all([quotaOf(user.id), aiTools(user.id), liveCards(user.id),
@@ -78,10 +80,11 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
     places: (p?.target_places ?? []).includes("anywhere") ? "" : short((p?.target_places ?? []).map((x) => (x === "remote" ? t("远程", "Remote") : x)), 4),
     dirs: short((p?.target_roles ?? []).map((x) => lab(locale, FUNCTION, x)).filter(Boolean), 2),
     sponsor: p?.needs_sponsor === true,
+    noSponsorToo: p?.show_no_sponsor === true,
   } : null;
 
   // what is not at its default: the blue frames, "清除全部", the small labels of a narrow window, and the count's words
-  const sponsorWord = (v: string) => v === "any" ? t("不限", "any") : v === "ok" ? t("排除不担保和限公民的", "no no-sponsor or citizens-only") : v === "opt" ? t("JD 写明欢迎 OPT/CPT", "welcomes OPT/CPT") : SPONSOR[v]?.[locale] ?? v;
+  const sponsorWord = (v: string) => v === "any" ? t("不限", "any") : v === "ok" ? t("去掉写明不担保和限公民的", "hide no-sponsor and citizens-only") : v === "opt" ? t("JD 写明欢迎 OPT/CPT", "welcomes OPT/CPT") : SPONSOR[v]?.[locale] ?? v;
   const words: Record<(typeof FILTER_KEYS)[number], (v: string) => string> = {
     q: (v) => t(`职位：${v}`, `Title: ${v}`),
     company: (v) => t(`公司：${v}`, `Company: ${v}`),
@@ -100,14 +103,27 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
   const total = result?.total ?? 0;
   const skippedView = query.view === "skipped";
   const count = !result || skippedView ? "" : changed ? t(`找到 ${n(total)} 个`, `${n(total)} found`) : onboarded ? t(`${n(total)} 个符合你的求职条件`, `${n(total)} fit what you look for`) : t(`最新的 ${n(total)} 个岗位`, `${n(total)} newest jobs`);
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // the pages follow the list's full order (a page keeps its jobs; one marked "not a fit" only leaves its page), so the jobs
+  // left are not the measure: at least this page, and one more when the server says there is one
+  const fullPages = (result as (LibraryResult & { pages?: number }) | null)?.pages;
+  const pages = fullPages ?? Math.max(1, Math.ceil(total / PAGE_SIZE), result ? result.page + 1 + (result.more ? 1 : 0) : 1);
+  // the day a job was applied to, in this computer's own calendar: "已投 · 12月15日"
+  const thisYear = new Date().getFullYear();
+  const appliedOn = (at: string | null) => {
+    // the database's text ("2026-12-15 10:04:05.123+00") as a time JavaScript reads
+    const d = at ? new Date(at.replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00")) : null;
+    if (!d || Number.isNaN(d.getTime())) return "";
+    const year = d.getFullYear() !== thisYear;
+    return locale === "zh" ? `${year ? `${d.getFullYear()}年` : ""}${d.getMonth() + 1}月${d.getDate()}日`
+      : d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(year ? { year: "numeric" } : {}) });
+  };
 
   // the rows: where each stands for the user, how old, and "new" (came into the library in the last 3 days)
   const stages = result ? await stagesFor(user.id, result.rows.map((r) => r.job_key)) : {};
   const rows: Row[] = (result?.rows ?? []).map((r) => {
     const at = stages[r.job_key];
     return { ...r, stage: at?.stage ?? null, auto: at?.auto ?? null, saved: !!at?.saved, cardId: at?.cardId ?? r.cardId,
-      age: daysAgo(locale, r.posted || r.first_seen), isNew: r.ats !== "sample" && cameLately(r.first_seen) };
+      age: daysAgo(locale, r.posted || r.first_seen), isNew: r.ats !== "sample" && cameLately(r.first_seen), appliedOn: appliedOn(r.applied_at) };
   });
   const samples = rows.length > 0 && rows.every((r) => r.ats === "sample");
   const resort = qsOf({ page: 0, snap: "" });
@@ -203,7 +219,7 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
             {notes}
             {nothing ? <Waiting>{nothing}</Waiting> : result && (
               <LibraryList key={`${result.snapshot.id}:${result.page}`} locale={locale} query={{ ...query, page: result.page }} rows={rows} total={total} from={result.from} to={result.to} pages={pages}
-                insufficient={result.insufficient} skippedTotal={result.skippedTotal} quota={quota} ai={ai.tool?.name ?? null} targets={p?.target_places ?? []} />
+                insufficient={result.insufficient} skippedTotal={result.skippedTotal} quota={quota} ai={ai.tool?.name ?? null} targets={p?.target_places ?? []} reasons={onboarded} />
             )}
             {nothing && result && f.todo && <div className="mt-4 flex justify-center"><TodoOnly locale={locale} query={query} /></div>}
             {nothing && result && result.skippedTotal > 0 && (

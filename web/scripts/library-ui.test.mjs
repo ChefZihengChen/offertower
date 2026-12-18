@@ -39,6 +39,12 @@ test("the words of the old pages appear nowhere in the pages (the test tools and
     for (const w of ["每日目标", "今天的岗位", "搜岗位", "滑卡片"]) assert.equal(text.includes(w), false, `${rel}: ${w}`);
     assert.doesNotMatch(text, /目标 ?\$?\{?[\w.]*\}? ?份/, `${rel}: a daily goal`);
   }
+  // nothing is "pushed" to the user any more (no daily feed): the library is there to look at. The test tools count too:
+  // no exception is kept for them
+  for (const [rel, text] of [...files("app", [path.join("app", "api")]), ...files("components")]) {
+    assert.equal(text.includes("推送"), false, `${rel}: 推送`);
+    assert.doesNotMatch(text, /[Tt]he feed (?:starts|is)/, `${rel}: the feed`);
+  }
   // the swipe deck, its preview and its shortcut help are gone, and so is the count of what is left of a day
   for (const gone of ["app/today/TodayView.tsx", "app/today/Preview.tsx", "components/LiveQuota.tsx", "app/profile/ProfileSections.tsx"]) assert.equal(fs.existsSync(path.join(SRC, gone)), false, gone);
 });
@@ -94,6 +100,16 @@ test("the library, its old addresses and the settings page, on a server", { time
     const to = await goes("/search?q=analyst&company=Fictional&place=any&sponsor=ok&fn=data_analytics&level=all&sort=new&p=1");
     assert.equal(to.pathname, "/library");
     assert.deepEqual(Object.fromEntries(to.searchParams), { q: "analyst", company: "Fictional", place: "any", sponsor: "ok", fn: "data_analytics", level: "all", sort: "new", p: "1" });
+    // the old search page's empty place, sponsorship and direction meant "any"; in the library an empty one is "the profile's",
+    // so an old bookmark is sent on with "any" for what it left empty or out. The level stays empty (the same meaning on both)
+    const old = await goes("/search?q=analyst&place=&sponsor=");
+    assert.deepEqual(Object.fromEntries(old.searchParams), { q: "analyst", place: "any", sponsor: "any", fn: "any" });
+    assert.deepEqual(Object.fromEntries((await goes("/search")).searchParams), { place: "any", sponsor: "any", fn: "any" });
+    // from the email: `from` is still in the address once the library has its list's id
+    const mail = new URL((await ask(`${base}/today?from=email`)).url);
+    assert.equal(mail.pathname, "/library");
+    assert.equal(mail.searchParams.get("from"), "email");
+    assert.match(mail.searchParams.get("s") ?? "", /^[a-z0-9]{6,24}$/);
     // the library itself, opened anew, works out its list once and goes to the address with the list's id
     const at = await goes("/library?q=analyst");
     assert.equal(at.searchParams.get("q"), "analyst");
@@ -150,6 +166,35 @@ test("the library, its old addresses and the settings page, on a server", { time
     assert.equal((await post("/api/cards", { job_key: key, action: "unskip" })).status, 200);
     assert.doesNotMatch((await html("/library?view=skipped")).text, /data-skipped-row=/);
     assert.ok(rowsOf((await html("/library?place=any&level=all")).text).some((x) => x.key === key), "back in the list");
+  });
+
+  await t.test("担保: the user's own condition is offered once, not again under another name", async () => {
+    const text = (await html("/library")).text;
+    const select = text.match(/<select name="sponsor"[\s\S]*?<\/select>/)?.[0] ?? "";
+    assert.match(select, /（我的条件）/);
+    assert.doesNotMatch(select, /value="ok"/, "the profile hides no-sponsor and citizens-only jobs: the same as \"ok\"");
+    assert.equal((select.match(/去掉写明不担保和限公民的/g) ?? []).length, 1);
+  });
+
+  await t.test("a page whose jobs were all marked not a fit says so, with the pages under it; the numbers are the server's", async () => {
+    const first = await html("/library?place=any&level=all");
+    const s = new URL(first.url).searchParams.get("s");
+    const at = `/library?place=any&level=all&p=1&s=${s}`;
+    const keys = rowsOf((await html(at)).text).map((r) => r.key);
+    assert.ok(keys.length > 0);
+    try {
+      for (const key of keys) assert.equal((await post("/api/cards", { job_key: key, action: "skip" })).status, 200);
+      const blank = (await html(at)).text;
+      assert.match(blank, /data-page-blank/);
+      assert.match(blank, /这一页的岗位都已标为不合适/);
+      assert.match(blank, /data-pager/);
+      assert.doesNotMatch(blank, /data-no-match|data-default-empty|data-library-empty/, "not \"nothing found\"");
+      assert.match(blank, new RegExp(`看不合适的（${keys.length}）`));
+      // the first page is untouched and counts as it did
+      assert.match((await html(`/library?place=any&level=all&s=${s}`)).text, /第 1–30 个/);
+    } finally {
+      for (const key of keys) await post("/api/cards", { job_key: key, action: "unskip" });
+    }
   });
 
   await t.test("the settings page holds every item; the profile keeps its four", async () => {
