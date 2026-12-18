@@ -22,7 +22,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 60   # about 1600 tests, many in a real browser: 25 minutes stopped being enough
     env:
       PLAYWRIGHT_VERSION: 1.66.0
     steps:

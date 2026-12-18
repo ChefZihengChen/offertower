@@ -39,7 +39,9 @@ async function peek(): Promise<Awaited<ReturnType<typeof peekExtra>> | null> {
   if (!extraBase()) {
     try { await (seams.preflight ?? preflight)("public-data", EXTRA_BASE + "/", { headers: { "User-Agent": EXTRA_UA } }); } catch { return null; }
   }
-  return peekExtra({ dir: extraDir(), sourcesFile: sourcesFile(), base: extraBase() });
+  // the same test clock as the download (extra-read-main.mjs): a fixed OJ_EXTRA_NOW, else the real time
+  const now = Number(process.env.OJ_EXTRA_NOW) > 0 ? Number(process.env.OJ_EXTRA_NOW) : undefined;
+  return peekExtra({ dir: extraDir(), sourcesFile: sourcesFile(), base: extraBase(), now });
 }
 
 /** Is there a Python? Asked for real (once, kept for ten minutes) when nothing has ever shown that there is one. */
