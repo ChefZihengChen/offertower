@@ -10,6 +10,7 @@ import { SampleBanner, SampleTag, TailorAll } from "@/components/TailorAll";
 import { pick, tFor, type Locale } from "@/lib/i18n";
 import { errorText, pay, send, SKIP_REASONS, sponsorKey, type SponsorJob } from "@/lib/labels";
 import { Place } from "@/components/Place";
+import { SayPick } from "@/components/SayPick";
 import type { CardView, Quota } from "@/lib/types";
 import { cardKey } from "./card-keys";
 
@@ -34,7 +35,9 @@ const track = (body: unknown) => { void send("/api/events", body); };
 const matchedOf = (c: CardView) => ((c.score_parts as { matched_skills?: string[] } | null)?.matched_skills ?? []);
 const insufficientOf = (c: CardView) => !!(c.score_parts as { insufficient?: boolean } | null)?.insufficient;
 
-export function TodayView({ locale, initial, decided: decided0, initialView, local, fedToday, quota: quota0, waiting: waiting0, refresh, targets = [] }: {
+export function TodayView({ locale, initial, decided: decided0, initialView, local, fedToday, quota: quota0, waiting: waiting0, refresh, targets = [], canPick = false }: {
+  /** the job table holds real jobs, so the user's AI has something to pick from */
+  canPick?: boolean;
   refresh?: { auto: boolean; status: string | null; code?: string | null }; locale: Locale; initial: CardView[]; decided: CardView[]; initialView: View; local: boolean; fedToday: number; quota: Quota; waiting: number;
   /** the user's target places (profile), so a job's place lists the one they want first */
   targets?: string[];
@@ -196,6 +199,8 @@ export function TodayView({ locale, initial, decided: decided0, initialView, loc
       <GoalNote locale={locale} quota={quota} className="mb-3" />
       {hasSample && <SampleBanner locale={locale} auto={!!refresh?.auto} status={refresh?.status ?? null} code={refresh?.code ?? null} />}
       {settling === 0 && waiting > 0 && <div className="mb-4"><TailorAll locale={locale} count={waiting} today /></div>}
+      {/* one sentence to copy at a time: not while the box above asks for another one */}
+      {canPick && settling === 0 && waiting === 0 && <SayPick locale={locale} n={quota.limit - quota.applied - quota.queued} line />}
       {dialog}
 
       {notice && !swiping && <div className="sticky top-24 z-10 mb-3 md:top-16">{notice}</div>}

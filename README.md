@@ -25,8 +25,8 @@ limits, your data, deleting it, troubleshooting)
 - Checks every line against your facts: a number, employer, title, date or skill you never stated is rejected.
 - Ranks jobs by whether you need sponsorship, your status, your target roles and your locations, and marks each
   employer's past H-1B filing record and what the posting says about sponsorship.
-- A browser extension fills the tailored resume and answers into the company's application form, and marks in red
-  the questions you must answer yourself.
+- A browser extension fills the tailored resume and answers into the company's application form, and marks in yellow
+  what to check and in red what you must answer yourself.
 - The interface is in English and Chinese: it follows your browser, and the `EN` / `中文` button at the top right
   switches it.
 
@@ -167,9 +167,13 @@ yourself.
 1. When you want new jobs, say **refresh jobs** (once a day is enough). Open **Today** in the app, swipe through or scan the list, and mark the jobs you **Want**.
 2. After you pick, the page shows one sentence, **tailor all my jobs**: copy it to your AI. It tailors every job you
    want and hands each one to the app to check; the page updates itself.
-3. Go to **To apply** at the top and press **Start applying**: for each job press **Apply** (the extension fills the
-   form), check it, press Submit yourself, then **Submitted, next**.
-4. For a job you found elsewhere, use **Add a job** at the top to paste its link or the full posting, or paste the
+3. Rather not pick yourself? Tell your AI **apply to 5 jobs today** (1 to 30). It shows you a list and asks once, then
+   writes the resumes and answers; this uses some of your AI plan.
+4. Go to **To apply** at the top and press **Start applying**. With the extension, up to 5 forms open at once and each
+   is filled when you switch to it. Without it, you go one job at a time and copy the answers from the page. Check what
+   is yellow, answer what is red, and click Submit yourself. To keep the extension from filling forms, choose **Prepare
+   materials only** under **What you let us do** on the Profile page; only you can change this, not your AI.
+5. For a job you found elsewhere, use **Add a job** at the top to paste its link or the full posting, or paste the
    posting to your AI and ask for the application materials.
 
 ## Cost

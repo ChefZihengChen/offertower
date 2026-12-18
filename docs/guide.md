@@ -27,13 +27,29 @@ describes what the code does today.
    app asks before adding one more; you can tell it not to ask again today.
 4. Send your AI the sentence the page shows, "tailor all my jobs". It tailors the resume to each posting, writes the
    written answers of the form, and hands each job to the app, which checks it. The pages update themselves.
-5. Check the resume and answers, and download the PDF. With the extension, press "Apply" and the company's form opens
-   filled in; without it, press "Apply" (the plain link) and copy the answers one by one with the Copy buttons.
-6. You press Submit yourself. Then press "Applied" in the app (the extension records it for you when it sees the
-   success page).
+   Rather not pick yourself? Tell your AI "apply to 5 jobs today" (1 to 30). It shows you a list and asks once, then
+   writes the resumes and answers; this uses some of your AI plan.
+5. On "To apply", check the resume and answers and press "Start applying". With the extension, up to 5 forms open at
+   once and each is filled when you switch to it; without it, you go one job at a time and copy the answers with the
+   Copy buttons. Filling in a form uploads your resume first; some hiring systems receive that file before you click
+   Submit.
+6. Check what is yellow (filled from your profile, or chosen by your AI) and answer what is red. Signatures, dates,
+   agreements, captchas and sign-ins are left to you as well.
+7. You press Submit yourself. Then mark the job as applied in the app (the extension records it for you when it sees
+   the success page). You can undo a wrong mark.
+
+To keep the extension from filling forms, choose "Prepare materials only" under "What you let us do" on the Profile
+page: the app then hands it nothing. Only you can change this, not your AI.
 
 For a job you found elsewhere, use "Add a job" at the top: public links on Greenhouse, Lever and Ashby are read
 directly; when another site cannot be read, paste the whole posting. LinkedIn links are never read: always paste.
+
+## Updating to a new version
+
+1. Stop the app (`Ctrl+C`), run `git pull` in the project folder, then `npm install` and `npm run dev`.
+2. If you added the extension, open `chrome://extensions` and press the reload button on Open JobHunt; the version
+   should read 0.4.0 or newer.
+3. Refresh any Open JobHunt page that is already open.
 
 ## How the sponsorship and OPT tags are decided
 
@@ -60,6 +76,15 @@ The postings are read by rules (regular expressions) on your computer, for free.
 
 If you said you need sponsorship, "Today" leaves out jobs tagged "Posting says no sponsorship" and "Citizens or
 clearance only", and puts jobs with no record after the others.
+
+## The "authorized to work in the US" question for F-1 students
+If your status in the profile is "F-1 student", the profile asks one more thing: has your CPT or OPT been approved?
+Choose Approved, Not yet or Not sure. Only "Approved" lets the app answer Yes to "Are you legally authorized to work in
+the US?" on application forms. With Not yet, Not sure, or no answer, that question is left blank and marked red for
+you to answer yourself; the app never fills a No for you. CPT is approved by your school; OPT counts only once USCIS
+has approved it and the start date on your EAD has come. If you are not sure, choose Not sure and ask your school's
+international student office. This is not legal advice. Your AI can read this answer but cannot set it. Changing your
+status to anything other than "F-1 student" clears it.
 
 ## Limits on accuracy
 
@@ -173,6 +198,6 @@ To start over instead, do steps 1 and 2, then run `npm run dev` again.
 | `python3: command not found`, or Windows opens the Store | Install Python 3.9 or newer from python.org. On Windows, use `py pipeline/run.py`. |
 | `node oj.mjs jobs import` says `no_file` | No fetch yet. Run `python3 pipeline/run.py --limit 300` first. |
 | The AI's resume keeps being refused (`check_failed`) | It wrote something your facts do not say. If it is true, add the fact in your profile and let it try again; if not, it must change the wording. |
-| "Want" is greyed out: "Today's limit is used up" | At most 10 wants a day; the count starts again tomorrow. |
+| "Want" asks whether to add one more | You reached your daily goal (10 unless you change it on the Profile page). Go on if you want to, or tell it not to ask again today. |
 | "Download PDF" does not work | The resume header has no name or email, or the resume runs over one page. Follow the note on the page. |
 | The extension does nothing | Check it is on in `chrome://extensions` and reload the application page. It works in desktop Chrome on Greenhouse, Ashby and Lever forms (Workday only when its experimental option is on, see `extension/README.md`). |

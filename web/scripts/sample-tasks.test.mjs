@@ -14,7 +14,8 @@ const OJ = path.join(WEB, "..", "oj.mjs");
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), "oj-sample-"));
 process.on("exit", () => fs.rmSync(DATA, { recursive: true, force: true }));
 const freePort = () => new Promise((ok) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); });
-const get = async (url, init = {}) => { for (let i = 0; ; i++) { try { return await fetch(url, init); } catch (e) { if (i >= 4) throw e; await new Promise((ok) => setTimeout(ok, 1500)); } } };
+// connection: close = a new connection for every request: spawnSync (node oj.mjs) blocks this process for longer than the server keeps an idle one (ECONNRESET)
+const get = async (url, init = {}) => { for (let i = 0; ; i++) { try { return await fetch(url, { ...init, headers: { connection: "close", ...(init.headers ?? {}) } }); } catch (e) { if (i >= 4) throw e; await new Promise((ok) => setTimeout(ok, 1500)); } } };
 
 test("a sample card in the waiting count: never", () => {
   const card = (id, ats) => ({ id, prep: "ready", ai: "waiting", job: { status: "open", ats } });

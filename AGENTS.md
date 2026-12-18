@@ -17,7 +17,7 @@ app stores everything, picks jobs, prints the PDF, and checks every result you h
   the sandbox, or to turn on network access for this workspace, then run doctor again.
 - Skills (step-by-step): `.agents/skills/oj-start` (first use: facts, profile, base resume), `.agents/skills/oj-tailor`
   (a resume and answers for one job), `.agents/skills/oj-today` (today's jobs), `.agents/skills/oj-refresh` (fetch new jobs on this computer and load them), `.agents/skills/oj-track` (record how applied jobs are going; read recruiting email when the user has a mail connector, and hand in suggestions the user confirms on the page). When the user says "开始" / "start",
-  follow oj-start. When they say "把要投的都改好" / "tailor all my jobs", "改简历 #12" (12 is the job number: `task get card:12`), or paste a job posting, follow oj-tailor. When they say "刷新岗位" / "refresh jobs", follow oj-refresh. When they say "看看邮件里投递有什么进展" / "我拿到面试了" / "update my applications", follow oj-track.
+  follow oj-start. When they say "把要投的都改好" / "tailor all my jobs", "改简历 #12" (12 is the job number: `task get card:12`), or paste a job posting, follow oj-tailor. When they say "刷新岗位" / "refresh jobs", follow oj-refresh. When they say "看看邮件里投递有什么进展" / "我拿到面试了" / "update my applications", follow oj-track. When they say "今天帮我投 N 个" / "帮我投几个" / "apply to N jobs today", follow `.agents/skills/oj-apply` (you pick, they agree once, you tailor each; they click Submit themselves).
 
 ## Rules that are never relaxed
 

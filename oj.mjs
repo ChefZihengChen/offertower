@@ -11,6 +11,9 @@
 //   node oj.mjs profile get | set <file>  read / change the profile (JSON object of fields). `get` says only whether name,
 //                                         email, phone, links, status and sponsorship are filled in; `profile get --reveal`
 //                                         gives the values (use it only when the user asked you to check them; it is logged)
+//                                         profile get shows apply_auth (how far the user allows: "fill" or "materials") read-only; profile set
+//                                         with apply_auth or apply_style is refused (code user_only): only the user changes it, on the web page
+//                                         profile get lists in ask_user what only the user can answer on the web page (key and link), read-only the same way
 //   node oj.mjs facts get | add <file>    read the facts (each has an id) / add facts ({ source, facts })
 //   node oj.mjs interview next            what the profile still needs, experience by experience
 //   node oj.mjs tasks                     every open task (each has "id" and "card", the job's number on the web page)
@@ -24,6 +27,14 @@
 //                                         An email suggestion waits for the user to confirm on the web page; the AI cannot confirm
 //   node oj.mjs jobs add <file>           add a job the user pasted in the chat ({ company, title, url?, location?, jd_text })
 //   node oj.mjs jobs import [file]        load the jobs pipeline/run.py found (default pipeline/out/jobs.v1.jsonl.gz)
+//   node oj.mjs jobs pick <n>             the best n jobs (1-30) the extension can fill ("jobs"), the better ones that need the
+//                                         user's own account ("needs_you"), the day's goal and what is left. Marks nothing as wanted;
+//                                         if today's job list is not made yet it is made now, as opening the Today page does
+//   node oj.mjs want <id...> [--force]    mark jobs the user agreed to as "want" (ids from jobs pick: card:<n> or job:<key>, at most 30);
+//                                         a task to tailor each is made. At the day's goal it refuses: --force only when the user
+//                                         said in the chat that they want more than the goal
+//   node oj.mjs unwant <card:n...>        take the mark back (the page's Undo) and close the task; a job already applied to stays
+//   There is no command that submits an application: the user clicks Submit. Record "applied" only with track submit.
 //
 // Add --json for the raw answer. Exit codes: 0 done, 2 needs you or the user (the reasons are printed), 1 error.
 import fs from "node:fs";
@@ -37,7 +48,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEV = process.env.OJ_DATA_DIR ? path.resolve(process.env.OJ_DATA_DIR) : path.join(HERE, "web", ".devdata");
 const args = process.argv.slice(2);
 const asJson = args.includes("--json");
-const pos = args.filter((a) => a !== "--json");
+const force = args.includes("--force");
+const pos = args.filter((a) => a !== "--json" && a !== "--force");
 
 const HELP = `usage: node oj.mjs <command>
   doctor
@@ -51,6 +63,9 @@ const HELP = `usage: node oj.mjs <command>
   track submit <file>
   jobs add <file>
   jobs import [file]
+  jobs pick <n>
+  want <card:n|job:key>... [--force]
+  unwant <card:n>...
 add --json for the raw answer`;
 
 const NOT_RUNNING = {
@@ -167,7 +182,13 @@ async function call(method, route, body, timeout = 150_000) {
   // the app's answer says which kind of stop it is (`scope`); an older answer without it is read from the marker
   if (res.status === 422 && data.code === "ai_stopped") out(stopBody(data.scope ?? stoppedLevel() ?? "all"), 2);
   if (res.status === 422 && data.code === "card_stopped") out(CARD_STOPPED, 2);
-  if (res.ok && typeof data.see === "string" && data.see.startsWith("/")) data.open = where() + data.see;
+  // (also on a user_only refusal: its `see` is the page where the user makes the choice themselves)
+  if ((res.ok || data.code === "user_only") && typeof data.see === "string" && data.see.startsWith("/")) data.open = where() + data.see;
+  // where the user changes how far the app and the AI may go (only the user can)
+  if (res.ok && route === "profile" && data.profile && data.profile.apply_auth !== undefined) data.apply_auth_url = where() + "/profile#apply-auth";
+  // profile.ask_user: questions only the user can answer on the web page (today: an F-1 student's "is your CPT or OPT approved?"); the full link is where they do it
+  if (res.ok && route === "profile" && data.profile && Array.isArray(data.profile.ask_user))
+    for (const it of data.profile.ask_user) if (it && typeof it.url === "string" && it.url.startsWith("/")) it.open = where() + it.url;
   if (res.status === 403 && data.code === "no_token")
     out({ ok: false, code: "no_token", message: "The app refused the token. Restart it (npm run dev) and try again." }, 1);
   if (res.ok && route === "jobs/import" && !asJson) {
@@ -220,6 +241,20 @@ switch (cmd === "stop" ? "stop" : `${cmd ?? ""} ${sub ?? ""}`.trim()) {
     if (cmd === "task" && sub === "get") await call("GET", `task/${id(a)}`);
     else if (cmd === "task" && sub === "submit") await call("POST", `task/${id(a)}`, readJson(b));
     else if (cmd === "jobs" && sub === "add") await call("POST", "jobs/add", readJson(a));
+    else if (cmd === "jobs" && sub === "pick") {
+      if (!/^\d{1,2}$/.test(a ?? "") || Number(a) < 1 || Number(a) > 30)
+        out({ ok: false, code: "bad_n", message: "Give a whole number from 1 to 30: node oj.mjs jobs pick 5" }, 2);
+      await call("GET", `jobs/pick/${Number(a)}`);
+    }
+    else if (cmd === "want" || cmd === "unwant") {
+      // ids only (card:<n>, job:<key>): nothing here reads a file, and the shapes are checked again by the app
+      const ids = pos.slice(1);
+      const okId = cmd === "want" ? (v) => /^card:\d{1,12}$/i.test(v) || /^job:[A-Za-z0-9._:/-]{3,300}$/.test(v) : (v) => /^card:\d{1,12}$/i.test(v);
+      if (!ids.length || ids.length > 30 || !ids.every(okId))
+        out({ ok: false, code: "bad_ids", message: cmd === "want" ? "Give 1 to 30 ids: card:<n> or job:<job_key>, as jobs pick shows them." : "Give 1 to 30 ids: card:<n>." }, 2);
+      if (cmd === "unwant" && force) out({ ok: false, code: "bad_args", message: "unwant has no --force." }, 2);
+      await call("POST", cmd, cmd === "want" ? { ids, force } : { ids });
+    }
     else if (cmd === "jobs" && sub === "import") {
       // only a path relative to this folder goes to the app; the app reads the file itself
       const file = path.relative(HERE, path.resolve(a ?? path.join(HERE, "pipeline", "out", "jobs.v1.jsonl.gz")));

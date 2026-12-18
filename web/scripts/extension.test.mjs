@@ -18,6 +18,8 @@ function load() {
       set: async (o) => { Object.assign(store, structuredClone(o)); },
       remove: async (ks) => { for (const k of ks) delete store[k]; },
     } },
+    // the background also listens to tabs (for a batch); these tests open none
+    tabs: { onRemoved: { addListener() {} }, onActivated: { addListener() {} }, onUpdated: { addListener() {} } },
     runtime: { onMessage: { addListener: (f) => { listener = f; } }, getManifest: () => ({ version: "test" }) },
   };
   const fetch = async (url, init) => { posted.push({ url, body: JSON.parse(init.body) }); return { ok: true }; };

@@ -1,6 +1,6 @@
 import type { Hint } from "@/lib/form";
 import type { T } from "@/lib/i18n";
-import { VISA } from "@/lib/labels";
+import { f1WorkAsk, VISA } from "@/lib/labels";
 
 // What the page says when a pack failed. The card keeps a short code (lib/tailor.ts failCode; "timeout" also for a
 // run that never reported back, lib/cards.ts); the error itself stays in the server log. Imports nothing from the
@@ -66,6 +66,8 @@ export function hintText(t: T, h: Hint | undefined): string | null {
       return t("这一题问的是美国以外的工作许可，你的档案只写了美国的情况：请自己回答。", "This asks about working outside the United States, and your profile only covers the United States: answer it yourself.");
     case "limits":
       return t("这一题问的是「没有限制、没有期限」的工作许可，按你档案里的签证身份不能确定，请自己回答。", "This asks about working with no restrictions or end date, which the visa status in your profile does not settle: answer it yourself.");
+    case "f1_work":
+      return t(f1WorkAsk(h.data, "zh"), f1WorkAsk(h.data, "en"));   // worded by what the student said: data is "not_yet", "unsure" or ""
     case "legal":
       return t("这是法律身份方面的问题，档案里的信息不足以确定答案：请自己如实回答。", "A legal question your profile does not settle: answer it yourself, truthfully.");
     case "unbacked":
@@ -74,6 +76,10 @@ export function hintText(t: T, h: Hint | undefined): string | null {
       return t("AI 这次没写出这一题，请自己答，或点上面的「再写一次」。", "The AI did not answer this one this time: answer it yourself, or press \"Write them again\" above.");
     case "ai_none":
       return t("这一题档案和事实都定不了，请自己答。", "Neither your profile nor your facts settle this one: answer it yourself.");
+    case "someone_else":
+      return t("没能确定这是在问你本人，请自己填。", "Not sure this asks about you, so please fill it in yourself.");
+    case "ai_declared":
+      return t("AI 判断这一题问的不是工作内容（身份、法律、签名或拿不准），所以没有代答，请自己答。", "Your AI judged this is not about the work itself (identity, legal, signature, or unsure), so it left it for you: answer it yourself.");
     default:
       return null;
   }
@@ -89,6 +95,8 @@ export function hintNote(t: T, h: Hint | undefined, visa?: string | null): strin
     case "review":
       return t(`AI 按你的事实答的。「${h?.zh ?? ""}」你的事实里没有，说的若是公司就不用管。`,
                `Answered by AI from your facts. "${h?.en ?? ""}" is not in your facts: nothing to do if it is about the company.`);
+    case "undeclared":
+      return t("这是 AI 较早写的答案，没有标明题目类型：请先核对再用。", "Written by your AI earlier, without saying what the question is about: check it before you use it.");
     case "salary":
       return t(`原帖写的是 ${d[0]}，这里取四分之一分位再取整；想改就改。`, `Posted: ${d[0]}. This is the first quartile, rounded; change it if you like.`);
     case "country":

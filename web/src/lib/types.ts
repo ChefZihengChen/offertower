@@ -20,14 +20,16 @@ export type Profile = {
   resume_header: ResumeHeader;
   // interview: where the onboarding interview is (lib/interview.ts); base_refresh: when the base resume was last rewritten for it
   onboarding: { path?: "resume" | "chat"; stage?: string; done?: boolean; base_auto?: boolean; lang?: "zh" | "en"; interview?: InterviewState; base_refresh?: string;
-    apply_style?: ApplyStyle;            // how the user wants to apply; empty = not chosen, treated as "fast"
+    apply_auth?: string;                 // how far the user lets us go: "fill" or "materials" (read it only through lib/apply-auth.ts applyAuth)
+    apply_style?: string;                // the older choice (fast, careful, hands_off): no longer written, still read by applyAuth when apply_auth is not set
+    f1_work?: string;                    // F-1 students only (DEC-016): "approved", "not_yet" or "unsure" for "is your CPT or OPT approved?" (read it through lib/work-auth.ts)
     email_alerts?: EmailAlerts;          // email tracking later; empty = not asked
     notice_read_at?: string;             // ISO time the user acknowledged the first-use notice (set once)
-    daily_limit_chosen?: boolean };      // the user (or their AI) has set the daily goal at least once
+    voluntary_answers?: Record<string, string>;   // fixed answers to voluntary form questions (lib/voluntary.ts): never shown to the user's AI
+    daily_limit_chosen?: boolean };    // the user (or their AI) has set the daily goal at least once
   onboarded_at: string | null;
 };
 
-export type ApplyStyle = "hands_off" | "fast" | "careful";
 export type EmailAlerts = "yes" | "no" | "later";
 
 export type ResumeHeader = { name?: string; email?: string; phone?: string; linkedin?: string; location?: string; website?: string };
@@ -121,7 +123,9 @@ export type CustomJob = {
 };
 
 /** A card joined with its job (or its pasted job), as the pages show it. */
-export type CardView = Card & { job: Job | null };
+export type CardView = Card & { job: Job | null;
+  /** How the job is applied to (lib/apply-by.ts): "extension" fills the form, "account" needs the user to sign up first. Set by lib/cards.ts. */
+  apply_by?: "extension" | "account" | "other" };
 
 export type Fact = {
   id: number;

@@ -39,7 +39,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
     ...(devToolsOn() ? [{ href: "/dev/tools", label: t("测试", "Test") }] : []),
   ];
   return (
-    <html lang={locale === "en" ? "en" : "zh-CN"} className="h-full antialiased">
+    // suppressHydrationWarning: only for this element's own attributes. The browser extension (extension/site.js, at document_start) sets data-jh-ext on <html> before React
+    // hydrates, so the server's <html> and the browser's differ by that one attribute; without this, dev mode shows a red "Issue" badge to everyone who has the extension.
+    <html lang={locale === "en" ? "en" : "zh-CN"} className="h-full antialiased" suppressHydrationWarning>
       <body className="flex min-h-full flex-col bg-white text-slate-900">
         <LocaleProvider locale={locale}>
           {/* fixed at the top from 768px; in a narrow window the two-row header scrolls away with the page */}

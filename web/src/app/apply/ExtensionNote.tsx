@@ -10,6 +10,10 @@ import { tFor, type Locale } from "@/lib/i18n";
 export function useExtensionPresent() {
   return useSyncExternalStore(watch, () => !!document.documentElement.dataset.jhExt, () => false);
 }
+/** The extension's version (it says whether a batch can be opened), or null when it is not on this page. */
+export function useExtensionVersion() {
+  return useSyncExternalStore(watch, () => document.documentElement.dataset.jhExt || null, () => null);
+}
 function watch(changed: () => void) {
   const o = new MutationObserver(changed);
   o.observe(document.documentElement, { attributes: true, attributeFilter: ["data-jh-ext"] });

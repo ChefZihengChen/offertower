@@ -58,12 +58,12 @@ Next.js 网页，只在 `127.0.0.1` 上监听。没有登录：能打开它的�
 `web/src/app/api/agent/[...cmd]`，由 `web/src/lib/agent.ts` 处理。
 
 - 网页启动时，`web/src/instrumentation.ts` 把一个随机令牌和网页地址写进 `web/.devdata/`（`web/src/lib/agent-token.ts`）。`oj.mjs` 读这两样，所以网页换了端口它也找得到；电脑上别的程序没有这个令牌就用不了 agent 接口。
-- 命令：`doctor`、`profile get|set`、`facts get|add`、`interview next`、`tasks`、`task get|submit`。加 `--json` 看原始结果。退出码 0 = 完成，2 = 要 AI 或用户处理（`check_failed`、缺答案），1 = 出错。
+- 命令：`doctor`、`profile get|set`、`facts get|add`、`interview next`、`tasks`、`task get|submit`、`applied list`、`track submit`、`jobs add|import|pick`、`want`、`unwant`。没有任何命令能替用户提交申请。加 `--json` 看原始结果。退出码 0 = 完成，2 = 要 AI 或用户处理（`check_failed`、缺答案），1 = 出错。
 - 活儿以**待办**（task）的形式流转。有了事实，网页自动建一个 `base` 待办；用户在岗位上点"交给你的 AI"，网页建一个 `tailor` 待办。AI 用 `task get <id>` 拿到带编号的事实、写法规则和 JSON 结构，再用 `task submit <id> <file>` 交回一个 JSON 文件。
 
 ### 技能（`.agents/skills/`）
 
-给用户 AI 的分步说明：`oj-start`（第一次：事实、档案、底稿简历）、`oj-tailor`（一个岗位的简历和答案）、`oj-today`（今天的岗位）。`AGENTS.md` 和 `CLAUDE.md` 是总说明。Codex 和 Antigravity 读 `.agents/skills/`；Claude Code 读 `.claude/skills/` 里的副本，由 `node tools/sync-skills.mjs` 生成。有测试检查两边一致、每个文件小于 24,000 字节。
+给用户 AI 的分步说明：`oj-start`（第一次：事实、档案、底稿简历）、`oj-tailor`（一个岗位的简历和答案）、`oj-today`（今天的岗位）、`oj-apply`（今天帮我投 N 个）、`oj-refresh`（刷新岗位）、`oj-track`（投递跟进）。`AGENTS.md` 和 `CLAUDE.md` 是总说明。Codex 和 Antigravity 读 `.agents/skills/`；Claude Code 读 `.claude/skills/` 里的副本，由 `node tools/sync-skills.mjs` 生成。有测试检查两边一致、每个文件小于 24,000 字节。
 
 `.claude/settings.json` 让 Claude Code 免确认运行 `node oj.mjs`，并禁止它改 `web/`、`db/`、`shared/`、`oj.mjs`、读 `web/.devdata/`。`.codex/rules/oj.rules` 在项目被信任后为 Codex 做同样的事。
 
@@ -75,7 +75,7 @@ Next.js 网页，只在 `127.0.0.1` 上监听。没有登录：能打开它的�
 
 ### 浏览器插件（`extension/`）
 
-Chrome 插件，支持 Greenhouse、Ashby、Lever 的申请表。从网页的申请页出发，它打开公司的申请表，上传定制简历 PDF，填入申请包里的答案，用红框标出只有用户能答的题。它从不点提交、不勾同意条款、不答自愿填写的身份题。它用只对这一张卡片有效的签名令牌访问 `/api/ext`（`web/src/lib/ext-token.ts`），不用网站的 cookie。
+Chrome 插件，支持 Greenhouse、Ashby、Lever 的申请表。从网页的申请页出发，它打开公司的申请表，上传定制简历 PDF，填入申请包里的答案，一次最多打开 5 份。工作许可、担保和自愿题按用户档案里的固定答案填并标黄，AI 写的和代选的每一题也标黄；只有用户能答的题标红。AI 交答案时要说明每题属于哪类（`about`），只有工作内容类（`work`）的答案会保留，个人、签名、工作许可类一律交回给用户。插件每次填表前先问网页（`POST /api/ext/allowed`）用户是否仍允许填表，问不到就不填。认不准的工作许可和担保问法一律留空。它从不点提交，不勾同意条款，不签名，不碰验证码。用户授权"只生成材料"时，网页什么都不交给插件。它用只对这一张卡片有效的签名令牌访问 `/api/ext`（`web/src/lib/ext-token.ts`），不用网站的 cookie。
 
 ## 数据存在哪
 

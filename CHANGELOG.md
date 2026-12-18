@@ -24,6 +24,13 @@ writing and the app checking every line against your facts.
   key is needed or used: the app never calls an AI service itself.
   写作交给你自己的 AI（Claude Code、Codex 或 Antigravity，用你已有的订阅），通过 `node oj.mjs` 和
   `.agents/skills/` 里的技能。不需要、也不使用 API Key：网页自己从不调用 AI 服务。
+- "Apply to N jobs today": your AI suggests a list, asks once, then writes the resumes and answers (`oj-apply`).
+  "Start applying" opens up to 5 forms at once for the extension to fill; you check them and click Submit yourself.
+  On the Profile page you choose whether the extension may fill forms or the app only prepares materials. Extension
+  0.4.0: reload it in `chrome://extensions` if you already added it.
+  对 AI 说"今天帮我投 N 个"：它先列名单问你一次，再写简历和答案（`oj-apply`）。"开始投"一次最多打开 5 份申请表给
+  插件填，你核对后自己点提交。在"我的档案"里选插件能不能替你填表，还是只生成材料。插件升到 0.4.0，装过的要在
+  `chrome://extensions` 里重新加载。
 - The fact check: every resume line and written answer must rest on your facts; made-up employers, titles, dates,
   numbers, skills or results are sent back.
   按事实检查：简历每一行、每段文字题答案都要有事实依据；编出来的雇主、职位、日期、数字、技能、结果会被退回。
