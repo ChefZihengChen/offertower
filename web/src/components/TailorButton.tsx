@@ -68,7 +68,7 @@ export function TailorButton({ locale, stage, auto, cardId, sample = false, made
           {stage === "paused" ? small(t("继续", "Resume"), onResume) : auto && small(t("暂停", "Pause"), onPause)}
           {undo}
         </div>
-        {why && <p data-why className="text-sm text-slate-600 sm:max-w-xs">{why.text}</p>}
+        {why && <p data-why className="text-sm text-slate-600 sm:max-w-xs">{why.text}{why.next.map((n) => n !== "retry" && <span key={n.href}> <StepLink to={n} /></span>)}</p>}
       </>
     );
   } else if (stage === "failed") {

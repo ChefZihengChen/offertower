@@ -292,7 +292,8 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
 
   // the user changes the wording by hand: the same check runs, and an unbacked claim blocks the PDF until it goes
   const g = honest.experience.findIndex((x) => x.bullets.length);
-  const edit = (text) => page(`/api/cards/${cardId}/resume`, { method: "POST", body: JSON.stringify({ edits: [{ group: "experience", g, b: 0, heading: "Dashboard", text }] }) });
+  // the user's own edit, on the page (the address refuses any other caller: scripts/guard-bypass.test.mjs)
+  const edit = async (text) => page(`/api/cards/${cardId}/resume`, { method: "POST", headers: await pageHeaders(base), body: JSON.stringify({ edits: [{ group: "experience", g, b: 0, heading: "Dashboard", text }] }) });
   let e = await (await edit("Built a weekly sales dashboard that saved $3M a year.")).json();
   assert.ok(e.issues.length > 0, "a hand edit with an invented number is flagged");
   assert.notEqual((await get(`${base}/api/cards/${cardId}/pdf`)).status, 200, "and the PDF waits");

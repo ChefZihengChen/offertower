@@ -2,18 +2,20 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { aiLogLink, fillStopped } from "@/components/stage-text";
 import { btn, link } from "@/components/ui";
 import type { ApplyAuth } from "@/lib/apply-auth";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
-import { allSent, canBatch, isSent, nextOf, planOf, rowActions, rowText, stuckText, unsureText, type BatchItem, type ReadyJob, type RowAction } from "./batch-core";
+import { allSent, canBatch, isSent, nextOf, planOf, rowActions, rowText, stuckText, unsureText, type BatchItem, type FillStop, type ReadyJob, type RowAction } from "./batch-core";
 import { askAllowed, askExt, getPacks, tell, tellMark, useBackCheck, useBatch, useBatchLink, useWarmUp } from "./batch-store";
 import { useExtensionVersion } from "./ExtensionNote";
 
 export type JobName = { company: string; title: string; applied: boolean };
 /** left: the jobs that were not handed over, each shown with its company and the way to its own page
- *  about: the note is about what the user allows (not any more, or it could not be confirmed) */
-type Note = { tone: "bad" | "ok"; about?: "denied" | "unsure";text: string; link?: { href: string; text: string }; left?: { id: number; name: string }[] };
+ *  about: the note is about what the user allows (not any more, or it could not be confirmed), or about AI being stopped: it goes
+ *  when the app says filling is allowed again */
+type Note = { tone: "bad" | "ok"; about?: "denied" | "unsure" | "stopped"; text: string; link?: { href: string; text: string }; left?: { id: number; name: string }[] };
 
 const BTN = btn.primary;
 const SMALL = btn.secondarySm;
@@ -61,7 +63,8 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
     setBusy(false);
     // each form that was opened counts as "opened the application", so tomorrow's question can ask about it
     const clicks = Promise.all(opened.map((id) => send(`/api/cards/${id}`, { action: "apply_click" })));
-    if (refused === "fill_not_allowed") setNote(deniedNote());
+    if (got.stopped) setNote(stoppedNote(got.stopped));
+    else if (refused === "fill_not_allowed") setNote(deniedNote());
     else if (refused) setNote(headerNote());
     else if (!opened.length) setNote({ tone: "bad", text: t("没能交给插件。请再点一次，或者", "Could not hand over to the extension. Try again, or"), link: { href: oneByOne, text: t("一份一份来 →", "go one at a time →") } });
     else if (opened.length < ids.length) {
@@ -73,6 +76,8 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
     router.refresh();
   }
   const deniedNote = (): Note => ({ tone: "bad", about: "denied", text: errorText(locale, "fill_not_allowed"), link: { href: "/profile#apply-auth", text: t("改授权 →", "Change it →") } });
+  // AI is stopped (everything, all form filling, a job): which, and where to resume, in the stop's own words; not "could not confirm"
+  const stoppedNote = (s: FillStop): Note => ({ tone: "bad", about: "stopped", text: fillStopped(t, s).text, link: aiLogLink(t) });
   // the user comes back to this page: what they allow may have changed elsewhere
   useBackCheck(!!version, (x) => {
     if (x === "yes") setNote((n) => (n?.about ? null : n));
@@ -90,6 +95,7 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
       asking.current = false;
       if (may === "no") { setNote(deniedNote()); return router.refresh(); }
       if (may === "unsure") return setNote({ tone: "bad", about: "unsure", text: unsureText(t) });
+      if (typeof may === "object") return setNote(stoppedNote(may));
       setNote(null);
       const r = await askExt("batch-focus", { card_id: i.card_id });
       if (!r?.ok) setNote({ tone: "bad", text: t("没能切过去，请再点一次。", "Could not switch to it. Please try again.") });

@@ -19,7 +19,8 @@ export const metadata: Metadata = { title: "AI" };
 // user's time zone; filters in the address; "Take back" on each line that can be, "Take back all of today" with a list
 // first; the check of the record on top. The log holds codes only, never content: the job's name is looked up here.
 
-// "Writing" (background) and "Email" stay hidden until those go through the guard: nothing could be under them yet
+// "Writing" (background) and "Email" are each shown only once it goes through the guard (guard-flags.ts): before, nothing could be under it
+const SHOWN = logChipsShown();
 const CHIPS = ([
   { id: "", who: undefined },
   { id: "writing", who: "background_ai" },
@@ -27,7 +28,7 @@ const CHIPS = ([
   { id: "forms", who: "extension" },
   { id: "chat", who: "chat_ai" },
   { id: "stops", who: undefined },
-] as const).filter((c) => logChipsShown() || (c.id !== "writing" && c.id !== "mail"));
+] as const).filter((c) => (c.id !== "writing" || SHOWN.writing) && (c.id !== "mail" || SHOWN.mail));
 const DAYS = [1, 7, 30, 3650] as const;
 
 const chipText = (t: T, id: string) => ({ "": t("全部", "All"), writing: t("写材料", "Writing"), mail: t("看邮件", "Email"), forms: t("填表", "Forms"), chat: t("对话里的 AI", "AI in chat"), stops: t("停下和拦下", "Stopped & blocked") }[id] ?? id);
@@ -129,9 +130,16 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
     names.set(id, c ? listJobName(t, jobOf(c), id) : goneJob(t, id));
   }
   const nameOf = (i: LogItem) => (i.jobId ? names.get(i.jobId) ?? goneJob(t, i.jobId) : "");
+  // a line that is still running: the step it is at now (writing, checking), which the guard keeps in memory and never logs
+  const steps = new Map<string, string>();
+  if ([...items, ...todayCan].some((i) => i.result === "running")) {
+    const now = await guard.status().catch(() => null);
+    for (const r of now?.running ?? []) if (r.step) steps.set(r.runId, r.step);
+  }
+  const stepOf = (i: LogItem) => (i.result === "running" ? steps.get(i.id) ?? null : null);
   const lineOf = (i: LogItem) => {
     const tg = targetOf(i);
-    return actionText(t, i, nameOf(i), tg ? actionText(t, tg, nameOf(tg)) : "");
+    return actionText(t, { ...i, step: stepOf(i) }, nameOf(i), tg ? actionText(t, tg, nameOf(tg)) : "");
   };
 
   // the popup's lines, each with its time; lines that would still read the same are numbered in the order they happened

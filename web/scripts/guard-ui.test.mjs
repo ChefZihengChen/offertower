@@ -166,8 +166,8 @@ test("stop and resume lines say what they covered, without repeating who did it"
 
 test("after a resume, what still waits is said; cut-short work can be closed and has no continue button yet", () => {
   assert.equal(X.resumedText(zh, 0, 0), "已恢复 AI。");
-  assert.equal(X.resumedText(zh, 1, 2), "已恢复 AI。你单独停下的 1 件还停着。停下时有 2 件做到一半被中断，不会自己接着做。在页顶的清单里看。");
-  assert.equal(X.resumedText(en, 1, 1), "AI is resumed. The one you stopped on its own stays stopped. One thing cut short by the stop will not carry on by itself. See the list at the top of the page.");
+  assert.match(X.resumedText(zh, 1, 2), /^已恢复 AI。你单独停下的 1 件还停着，.*停下时有 2 件做到一半被中断，不会自己接着做，/);
+  assert.match(X.resumedText(en, 1, 1), /^AI is resumed\. The one you stopped on its own stays stopped: .* One thing cut short by the stop will not carry on by itself: /);
   assert.equal(X.cutText(zh, { kind: "tailor", card: 3, at: "x", company: "Brightline Retail", title: "Data Analyst" }, "14:30").name, "Brightline Retail · Data Analyst");
   assert.equal(X.cutText(zh, { kind: "tailor", card: 3, at: "x" }, "14:30").step, "写材料做到一半，停下所有 AI 时中断了（14:30）");
   assert.equal(X.countText(zh, 0, 0, false, 2), "2 件中断");
@@ -197,25 +197,50 @@ test("the daily number has its own request; a lost backup offers a new one", () 
   assert.match(src("components/guard-client.ts"), /\/api\/guard\/backup/);
 });
 
-test("the record and the stop button claim only what is guarded today; the full wording waits behind a switch", () => {
-  assert.match(src("components/guard-flags.ts"), /BACKGROUND_AI_GUARDED = false/);
-  const now = [X.logIntro(zh), X.logEmpty(zh), X.profileLogLine(zh, { total: 4, blocked: 1 }), X.profileLogLine(zh, null), X.stoppedRest(zh), X.stopTitle(zh, 0)];
-  const nowEn = [X.logIntro(en), X.logEmpty(en), X.profileLogLine(en, { total: 4, blocked: 1 }), X.stoppedRest(en), X.stopTitle(en, 0)];
-  for (const s of now) assert.doesNotMatch(s, /每件事|看邮件|写材料|任何新的事/, s);
-  for (const s of nowEn) { assert.doesNotMatch(s, /Everything AI|Every AI|email|writing materials|starts nothing new/i, s); assert.equal(X.hasCjk(s), false, s); }
+test("the record and the stop button claim what is guarded today: background writing yes, the email check not yet (a switch each)", () => {
+  const flags = src("components/guard-flags.ts");
+  assert.match(flags, /export const TAILOR_GUARDED = true;/, "\"Tailor materials\" goes through the guard (lib/tailor-run.ts)");
+  assert.match(flags, /export const MAIL_GUARDED = false;/, "the email check is not started by this app yet");
+  assert.doesNotMatch(flags, /BACKGROUND_AI_GUARDED/, "one switch for both said too little of one or too much of the other");
+  assert.match(src("lib/tailor-run.ts"), /guard\.begin\(\{ actor: "background_ai", action: "tailor"/);
+  const five = [X.logIntro, X.logEmpty, X.stoppedRest, (t, on) => X.profileLogLine(t, null, on), (t, on) => X.profileLogLine(t, { total: 4, blocked: 1 }, on)];
+  // as the switches stand: writing is named, the email check is not
+  for (const f of five) {
+    assert.match(f(zh), /写材料|写的材料/, f(zh));
+    assert.doesNotMatch(f(zh), /每件事|看邮件|任何新的事/, f(zh));
+    assert.match(f(en), /materials/i, f(en));
+    assert.doesNotMatch(f(en), /Everything AI|Every AI|email|starts nothing new/i, f(en));
+  }
+  assert.doesNotMatch(X.stopTitle(zh, 0), /看邮件/);
   assert.match(X.logIntro(zh), /对话里让 AI 做的事/);
   assert.match(X.logIntro(zh), /交给插件填表/);
   assert.match(X.logIntro(zh), /记录改不动，被动过会看得出来/);
-  assert.equal(X.profileLogLine(zh, { total: 4, blocked: 1 }), "你的 AI 在对话里做的事和交给插件的岗位都有记录。最近 7 天 4 件，拦下 1 次。");
-  assert.equal(X.logChipsShown(), false, "no 'Writing' / 'Email' filters while nothing can be under them");
-  // once connected, flipping the switch gives the longer wording, already written
-  assert.match(X.logIntro(zh, true), /写材料、看邮件、填表/);
-  assert.match(X.stoppedRest(zh, true), /看邮件/);
-  assert.equal(X.logChipsShown(true), true);
-  for (const s of [X.logIntro(en, true), X.logEmpty(en, true), X.profileLogLine(en, null, true), X.stoppedRest(en, true)]) assert.equal(X.hasCjk(s), false, s);
-  // the pages take the words from here, not their own copies
+  assert.equal(X.profileLogLine(zh, { total: 4, blocked: 1 }), "这个网页启动 AI 写的材料、你的 AI 在对话里做的事和交给插件的岗位都有记录。最近 7 天 4 件，拦下 1 次。");
+  assert.equal(X.stoppedRest(zh), "点「恢复 AI」之前，不会再写材料，你的 AI 在对话里改不了你的资料、交不了简历，插件也拿不到岗位资料去填表。");
+  assert.deepEqual(X.logChipsShown(), { writing: true, mail: false }, "the 'Writing' filter is there, 'Email' is not while nothing can be under it");
+  // each switch alone, both, none: every place follows its own switch, in both languages
+  const none = { tailor: false, mail: false }, mail = { tailor: false, mail: true }, tailor = { tailor: true, mail: false }, both = { tailor: true, mail: true };
+  for (const f of five) {
+    assert.doesNotMatch(f(zh, none), /写材料|写的材料|看邮件/, f(zh, none));
+    assert.doesNotMatch(f(en, none), /materials|email/i, f(en, none));
+    assert.match(f(zh, mail), /看邮件/); assert.doesNotMatch(f(zh, mail), /写材料|写的材料/, f(zh, mail));
+    assert.match(f(en, mail), /email/i); assert.doesNotMatch(f(en, mail), /materials/i, f(en, mail));
+    assert.equal(f(zh, tailor), f(zh)); assert.equal(f(en, tailor), f(en));
+    // both: each is named, or the sentence says "everything"
+    assert.match(f(zh, both), /写材料|每件事/); assert.match(f(zh, both), /看邮件|每件事/);
+    assert.match(f(en, both), /materials|written|Every AI/i); assert.match(f(en, both), /email|Every AI/i);
+    for (const on of [none, mail, tailor, both]) assert.equal(X.hasCjk(f(en, on)), false, f(en, on));
+  }
+  assert.equal(X.profileLogLine(zh, { total: 4, blocked: 1 }, none), "你的 AI 在对话里做的事和交给插件的岗位都有记录。最近 7 天 4 件，拦下 1 次。");
+  assert.match(X.logIntro(zh, both), /写材料、看邮件、填表/);
+  assert.equal(X.profileLogLine(zh, null, both), "AI 做过的每件事都有记录。");
+  assert.deepEqual([X.logChipsShown(none), X.logChipsShown(mail), X.logChipsShown(both)], [{ writing: false, mail: false }, { writing: false, mail: true }, { writing: true, mail: true }]);
+  // the pages take the words from here, not their own copies; the record's filters and the API guide's note follow the same two switches
   const pages = [src("app/ai-log/page.tsx"), src("app/profile/page.tsx")].join("\n");
   assert.doesNotMatch(pages, /每件事|Everything AI|Every AI/);
+  assert.match(src("app/ai-log/page.tsx"), /\(c\.id !== "writing" \|\| SHOWN\.writing\) && \(c\.id !== "mail" \|\| SHOWN\.mail\)/);
+  assert.match(src("app/help/api/page.tsx"), /const mailLive = MAIL_GUARDED;/);
+  assert.doesNotMatch(src("app/help/api/page.tsx"), /TAILOR_GUARDED/, "whether the page starts an AI by itself is the API switch's own question there (apiSwitchLive)");
 });
 
 test("after a take-back and its Undo, every answer gets its own sentence; 'put back' only when something was", () => {
@@ -409,4 +434,89 @@ test("tokens come from one function only", () => {
   const hits = files.filter((f) => src(f).includes("/api/guard/token"));
   assert.deepEqual(hits, ["components/guard-client.ts"]);
   assert.equal((src("components/guard-client.ts").match(/\/api\/guard\/token/g) ?? []).length, 1);
+});
+
+test("a command the hook turned away is said as what it was: only a line that held personal information speaks of personal information (user test, 2026-12-17)", () => {
+  // the hook's reasons (tools/ai-guard-hook.mjs queue): app_web, files_unreadable, data_and_network, stopped, personal_info (with what was found)
+  const row = (why, more = {}) => ({ who: "chat_ai", action: "hook", result: "blocked", blockedKind: null, domain: null, why, ...more });
+  // this app's own web addresses called from a command: nothing of the user's was going anywhere
+  assert.equal(X.actionText(zh, row("app_web"), ""), "拦下了：对话里的 AI 想用命令直接操作本应用的网页");
+  assert.equal(X.actionText(en, row("app_web"), ""), "Blocked: the AI in your chat tried to use this app's web pages straight from a command");
+  assert.match(X.reasonDetail(zh, row("app_web")), /node oj\.mjs/);
+  assert.match(X.reasonDetail(zh, row("app_web")), /你的资料没有被发到别处/);
+  assert.equal(X.actionText(zh, row("files_unreadable"), ""), "拦下了：对话里的 AI 的一条命令点名的文件读不了，没法检查");
+  assert.equal(X.actionText(zh, row("data_and_network"), ""), "拦下了：对话里的 AI 的一条命令既读你的资料又要联网");
+  assert.match(X.actionText(zh, row("stopped"), ""), /被停下拦住/);
+  for (const why of ["app_web", "files_unreadable", "data_and_network", "stopped"]) {
+    assert.equal(X.isLeakBlock(row(why)), false, why);
+    for (const t of [zh, en]) {
+      const all = [X.actionText(t, row(why), ""), X.rowResult(t, row(why)), X.reasonDetail(t, row(why)), X.undoStateText(t, { undo: "no", undoWhy: null, ...row(why) })];
+      for (const s of all) assert.doesNotMatch(s, /app_web|files_unreadable|data_and_network|undefined/, s);
+      // "your personal information was going elsewhere" is not said of these (the third one reads the user's data, and says so in its own words)
+      for (const s of all) assert.doesNotMatch(s, /想把你的|tried to send your|要发出去的内容里有|What was going out contained|没有发出去|Not sent/, s);
+      if (t === en) for (const s of all) assert.equal(X.hasCjk(s), false, s);
+      assert.ok(X.reasonDetail(t, row(why)), `${why}: the details say why`);
+    }
+    assert.equal(X.failKind(row(why)), why === "stopped" ? "stopped" : "refused");
+  }
+  // a line that did hold personal information reads as before, and so does one from before the hook gave its reasons
+  assert.equal(X.isLeakBlock(row("personal_info", { blockedKind: "email" })), true);
+  assert.equal(X.actionText(zh, row("personal_info", { blockedKind: "email" }), ""), "拦下了：对话里的 AI 想把你的邮箱发到别处");
+  assert.equal(X.isLeakBlock(row(undefined)), true);
+  assert.equal(X.isLeakBlock({ action: "outbound", blockedKind: null, why: "app_web" }), true, "the app's own outgoing requests are not the hook's");
+  // the page's box "what was going out contained your ..." is drawn for those lines only, from the whole line (its reason too)
+  assert.match(src("app/ai-log/page.tsx"), /\{i\.result === "blocked" && isLeakBlock\(i\) && <>/);
+  assert.match(src("components/guard-text.ts"), /isLeakBlock\(\{ action: it\.action, blockedKind: it\.blockedKind \?\? null, why: it\.why \}\)/);
+});
+
+test("the record's lines for the page's own writing: still at it says so and what step; every command of the chat AI has words of its own", () => {
+  const job = "Quillstone Software · Product Analyst";
+  const run = (o) => ({ who: "background_ai", action: "tailor", result: "running", blockedKind: null, domain: null, ...o });
+  // while it runs (QA and the user test, 2026-12-17: the title already said "wrote materials")
+  assert.equal(X.actionText(zh, run({ step: "正在对照你的经历检查" }), job), `正在给 ${job} 写材料 · 正在对照你的经历检查`);
+  assert.equal(X.actionText(en, run({ step: "Checking against your experience" }), job), `Writing materials for ${job} · Checking against your experience`);
+  assert.equal(X.actionText(zh, run({}), job), `正在给 ${job} 写材料`);
+  assert.equal(X.actionText(zh, run({}), ""), "正在写材料");
+  assert.equal(X.actionText(en, run({ step: "正在写简历和答案" }), job), `Writing materials for ${job}`, "a step in the other language is left out on an English page");
+  assert.equal(X.actionText(zh, run({ result: "ok" }), job), `给 ${job} 写了材料`, "done: as before");
+  // the page looks the step up where the guard keeps it (in memory, by the run), and gives it to the line
+  const log = src("app/ai-log/page.tsx");
+  assert.match(log, /guard\.status\(\)/);
+  assert.match(log, /step: stepOf\(i\)/);
+  // every action the chat AI's commands are logged under reads as a sentence, done and turned away (jobs_want was shown as it is)
+  const listed = [...src("lib/guard/agent-commands.ts").matchAll(/^  "(?:GET|POST) [^"]+": \{ action: "([a-z_]+)"/gm)].map((m) => m[1]);
+  assert.ok(listed.length >= 15, "the commands were found");
+  const actions = [...new Set([...listed, "profile_reveal", "jobs_add", "jobs_import"])].filter((a) => a !== "refused");
+  assert.ok(actions.includes("jobs_want") && actions.includes("jobs_unwant") && actions.includes("jobs_pick"));
+  for (const action of actions) for (const t of [zh, en]) for (const j of ["", job]) {
+    const done = X.actionText(t, { who: "chat_ai", action, result: "ok", blockedKind: null, domain: null }, j);
+    const no = X.actionText(t, { who: "chat_ai", action, result: "refused", blockedKind: null, domain: null, why: "stopped" }, j);
+    for (const s of [done, no]) { assert.doesNotMatch(s, /[a-z]+_[a-z]+/, `${action}: ${s}`); assert.notEqual(s.replace(`：${j}`, "").replace(`: ${j}`, ""), action, action); if (t === en) assert.equal(X.hasCjk(s.replace(j, "")), false, s); }
+    assert.doesNotMatch(no, /做一件事|do something/, `${action}: what it wanted to do is named`);
+  }
+  assert.equal(X.actionText(zh, { who: "chat_ai", action: "jobs_want", result: "ok", blockedKind: null, domain: null }, job), `把岗位标成要投：${job}`);
+  assert.equal(X.actionText(zh, { who: "chat_ai", action: "jobs_unwant", result: "ok", blockedKind: null, domain: null }, job), `取消了一个要投的岗位：${job}`);
+  assert.equal(X.actionText(zh, { who: "chat_ai", action: "jobs_pick", result: "ok", blockedKind: null, domain: null }, ""), "挑了今天要投的岗位");
+});
+
+test("after \"Resume AI\": what still waits is pointed to where it is now, and the API block follows the switch at once", () => {
+  // the header's list is not on the pages yet (components/AiStop.tsx is not mounted): the yellow lines under the bar and the AI activity page are
+  assert.equal(X.resumedText(zh, 1, 2), "已恢复 AI。你单独停下的 1 件还停着，在页面上方的黄条里点「恢复」。停下时有 2 件做到一半被中断，不会自己接着做，在「AI 记录」里能看到是哪几件。");
+  assert.equal(X.resumedText(en, 1, 1), "AI is resumed. The one you stopped on its own stays stopped: press \"Resume\" in the yellow bar at the top of the page. One thing cut short by the stop will not carry on by itself: AI activity shows which.");
+  assert.doesNotMatch(X.resumedText(zh, 2, 2) + X.resumedText(en, 2, 2), /页顶的清单|list at the top/);
+  assert.match(src("app/template.tsx"), /<GuardBanner \/>/, "the yellow bar is on every page");
+  const drawn = (src("app/layout.tsx") + src("app/template.tsx")).split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join("\n");
+  assert.doesNotMatch(drawn, /<AiStop\b/, "when the header gets its list, these sentences change with it");
+  // turning API billing on or off, or changing the day's number: the profile's own line (drawn on the server) is drawn again, and the
+  // state is asked anew after the change, not answered by a question that was already on its way
+  const b = src("components/ApiBilling.tsx");
+  assert.match(b, /const router = useRouter\(\);/);
+  assert.equal((b.match(/router\.refresh\(\)/g) ?? []).length, 3, "turned off, turned on, the day's number");
+  assert.match(src("components/useGuardState.ts"), /inFlight\.then\(/, "a refresh asked while one is under way asks once more after it");
+  // what the ceiling is, tool by tool: said before turning it on and where it is on
+  for (const f of ["components/ApiDialog.tsx", "components/ApiBilling.tsx"]) assert.match(src(f), /\{apiCeilingText\(t\)\}/, f);
+  assert.equal(X.apiCeilingText(zh), "Claude Code：每次调用最多花 $0.50（写一份材料要调用几次；按它自己的估算，可能略超）。Codex：没有单次上限，只受这里设的每天份数限制。");
+  assert.equal(X.apiCeilingText(en), "Claude Code: at most $0.50 for each call (one set of materials takes several calls; by its own estimate, so it can go slightly over). Codex: no ceiling for a call, only the number a day set here.");
+  assert.match(src("lib/guard/ai-launch.ts"), /\["--max-budget-usd", "0\.5"\]/, "the number said is the number set");
+  assert.match(src("lib/guard/ai-launch.ts"), /codexBillingArgs = \(apiAllowed: boolean\): string\[\] => \(apiAllowed \? \[\] :/, "Codex gets no ceiling of its own");
 });

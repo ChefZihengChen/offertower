@@ -52,11 +52,28 @@ export const noTool = (t: T, again: { zh: string; en: string }) => t(
   `Claude Code or Codex was not found on this computer. Install one, sign in, then ${again.en}. If you only use Antigravity, the page cannot start it: open this project folder in Antigravity and say "apply to 3 jobs today".`);
 
 /** The two tools' own install pages: written here only (and in the two READMEs). */
-/** Where the user lets AI work again after a stop (only they can, on the page): the red bar at the top for "stop all AI"; the list
- *  behind the count next to it for a stop of all writing or of one job (components/StoppedBar.tsx, AiStop.tsx, AiRunning.tsx). */
-const resumeAt = (t: T, level: string) => level === "all" ? t("在页顶的红条上点「恢复 AI」", "press \"Resume AI\" in the bar at the top of the page")
-  : level === "kind" ? t("点页顶的「…件已停下」打开清单，在「写材料」那一组点「全部恢复」", "open the list at the top of the page (\"… stopped\") and press \"Resume all\" under \"Writing\"")
-    : t("点页顶的「…件已停下」打开清单，给这个岗位点「恢复」", "open the list at the top of the page (\"… stopped\") and press \"Resume\" for this job");
+/** Where the user lets AI work again after a stop (only they can, on the page), as the pages are today (components/GuardBanner.tsx, on
+ *  every page above its content): the red bar for "stop all AI"; under it a yellow line for each kind that is stopped, with "Resume";
+ *  and one yellow line for the jobs stopped one by one, which opens their list ("Show which"). The header's own list
+ *  (components/AiStop.tsx) is not on the pages yet: when it is, say so here. */
+const resumeAt = (t: T, level: string, kind: "tailor" | "fill" = "tailor") => level === "all" ? t("点页面上方红条里的「恢复 AI」", "press \"Resume AI\" in the red bar at the top of the page")
+  : level === "kind" ? t(`点页面上方黄条里${kind === "fill" ? "填表" : "写材料"}那一行的「恢复」`, `press "Resume" on the ${kind === "fill" ? "form filling" : "writing"} line of the yellow bar at the top of the page`)
+    : t("点页面上方黄条里的「看是哪几个」，再给这个岗位点「恢复」", "press \"Show which\" in the yellow bar at the top of the page, then \"Resume\" for this job");
+/** The AI activity page: when it was stopped, by whom, and what it cut off. */
+export const aiLogLink = (t: T): Exclude<NextStep, "retry"> => ({ href: "/ai-log", text: t("看 AI 记录 →", "See AI activity →"), quiet: true });
+
+/** all: "stop all AI". kind: all form filling. job: this job. any: the app said "stopped" and the page could not read which. */
+export type FillStop = { level: "all" | "kind" | "job" | "any"; by: "web" | "ai" | "unreadable" };
+/** "自动申请" (or a form opened for the extension) while AI is stopped: the app handed nothing to the extension (lib/guard extStopped:
+ *  ai_stopped for everything or all form filling, card_stopped for this job). Which stop, in the stop's own words (the ones the top of
+ *  the page says), and where to resume. Never "could not confirm what you allow": the permission was not the reason. */
+export function fillStopped(t: T, s: FillStop): Why {
+  const lead = s.level === "all" ? stoppedLead(t, s.by, "") : s.level === "kind" ? kindStoppedText(t, "fill", s.by === "ai" ? "ai" : "web", "")
+    : s.level === "job" ? t("这个岗位的 AI 已停下。", "AI for this job is stopped.") : t("AI 已停下。", "AI is stopped.");
+  const where = s.level === "any" ? t("点页面上方红条或黄条里的「恢复」", "press \"Resume\" in the red or yellow bar at the top of the page") : resumeAt(t, s.level, "fill");
+  return { text: `${lead}${t(`所以没有把资料交给插件，申请表没打开。要自动申请：先${where}，再点一次。`,
+    ` So nothing was handed to the extension and the form was not opened. To have it filled: first ${where}, then press again.`)}`, next: [aiLogLink(t)] };
+}
 
 export const installLinks = (t: T): Exclude<NextStep, "retry">[] => [
   { href: "https://code.claude.com/docs/en/quickstart", text: t("安装 Claude Code ↗", "Install Claude Code ↗"), away: true, quiet: true },
@@ -124,7 +141,7 @@ export function whyNotMade(t: T, code: string | null | undefined, o: { ai?: stri
     case "stopped_all": case "stopped_kind": case "stopped_job": {
       const level = code.slice(8);
       const lead = level === "all" ? stoppedLead(t, "web", "") : level === "kind" ? kindStoppedText(t, "tailor", "web", "") : t("这个岗位的 AI 已停下。", "AI for this job is stopped.");
-      return { text: `${lead}${t(`所以没有开始。先${resumeAt(t, level)}，再点一次。`, ` So nothing was started. First ${resumeAt(t, level)}, then press again.`)}`, next: [] };
+      return { text: `${lead}${t(`所以没有开始。先${resumeAt(t, level)}，再点一次。`, ` So nothing was started. First ${resumeAt(t, level)}, then press again.`)}`, next: [aiLogLink(t)] };
     }
     // paused by a stop: which one, and whose. It stays paused after AI is resumed: nothing goes on by itself, the user presses Resume here
     case "cut_all": case "cut_all_ai": case "cut_kind": case "cut_kind_ai": case "cut_job": case "cut_job_ai": {
@@ -132,7 +149,7 @@ export function whyNotMade(t: T, code: string | null | undefined, o: { ai?: stri
       const who = ai ? t("你的 AI 按你的话", "your AI, as you asked,") : t("你", "you");
       const what = level === "all" ? t("停下了所有 AI", "stopped all AI") : level === "kind" ? t("停下了所有写材料", "stopped all writing") : t("停下了这个岗位的 AI", "stopped AI for this job");
       return { text: t(`${who}${what}，这一份也跟着停了。要接着写：先${resumeAt(t, level)}（已经恢复了就跳过这步），再回这里点【继续】。写到一半的不会丢，也不会自己接着写。`,
-        `This one stopped when ${who} ${what}. To go on: first ${resumeAt(t, level)} (skip this if it is resumed already), then press Resume here. Unfinished work is kept, and nothing goes on by itself.`), next: [] };
+        `This one stopped when ${who} ${what}. To go on: first ${resumeAt(t, level)} (skip this if it is resumed already), then press Resume here. Unfinished work is kept, and nothing goes on by itself.`), next: [aiLogLink(t)] };
     }
     case "timeout": return { text: t("这一份太久没写完，已经停了。", "This one took too long and was stopped."), next: ["retry"] };
     case "lock": return { text: t("AI 想做写材料以外的事，已经拦下。这份招聘帖里可能夹着写给 AI 的话。", "The AI tried to do something other than writing and was stopped. The posting may contain text aimed at AI."), next: [...post, "retry"] };

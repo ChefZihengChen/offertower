@@ -481,6 +481,9 @@ export function createGuard(deps: Deps) {
     cards: [["stage", "stage_at", "applied_at", "unapplied", "apply_clicked"], ["next_step", "due_on"], ["decision", "decided_at", "skip_reasons"]],
     tasks: [["status", "done_at"]],
     card_updates: [["status", "decided_at", "undone_at"]],
+    // a resume and what says whose it is and what it was made from: when the user has changed a line since (resume, issues, version), "how it
+    // was made" stays with it too, or the page would call "not tailored, the base resume" what the PDF prints from the AI's lines
+    packs: [["resume", "mode", "version", "issues", "keywords", "gaps", "made_from"]],
   };
   const groupOf = (t: WatchedTable, c: string) => (GROUPS[t] ?? []).findIndex((g) => g.includes(c));
   /** `ok`: the columns that can go back one by one; a group goes back only when all its columns (of those the write changed) can. */
@@ -1038,6 +1041,15 @@ export function createGuard(deps: Deps) {
         // background AI processes an app that was killed (kill -9, a crash) left behind: ended, and said in the log
         const swept = procs.sweep();
         if (swept.killed) await exclusive(() => appendLog({ event: "orphan_cleanup", actor: "system", action: "orphan_cleanup", status: "ok", note: `killed=${swept.killed}`, epoch: stopState().epoch }));
+        // ...and the runs it left: begun, never ended. Each gets its end now ("stopped", app_closed), or the record would say "still
+        // running" for ever. This process has begun none yet (begin waits for this), so every run without an end is an earlier app's.
+        const left = await q<{ run_id: string; actor: Actor; action: string; subject: string | null; tool: string | null }>(
+          `select b.run_id, b.actor, b.action, b.subject, b.tool from ai_log b
+            where b.event = 'begin' and b.run_id is not null and not exists (select 1 from ai_log e where e.run_id = b.run_id and e.event = 'end') order by b.seq`);
+        for (const r of left) {
+          if (runs.has(r.run_id)) continue;
+          await exclusive(() => appendLog({ event: "end", run_id: r.run_id, actor: r.actor, action: r.action, subject: r.subject, tool: r.tool, status: "stopped", note: "app_closed", epoch: stopState().epoch }));
+        }
         try {
           const cuts = (await q<{ i: unknown }>("select interrupted as i from ai_settings where id"))[0]?.i;
           interrupted = Array.isArray(cuts) ? cuts.filter((c): c is Cut => !!c && (c.kind === null || KINDS.includes(c.kind)) && (c.card === null || Number.isSafeInteger(c.card)) && typeof c.at === "string") : [];

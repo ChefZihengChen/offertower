@@ -17,7 +17,7 @@ import { JobClosed, remove, restore, save, undo, unsave, want } from "@/lib/want
 // long instead of the host's short default (P0-5). A pack cut off anyway shows as failed after 10 minutes (lib/cards.ts).
 export const maxDuration = 300;
 
-const PAGE_ONLY = ["tailor", "resume", "save", "unsave"];
+const PAGE_ONLY = ["tailor", "resume", "save", "unsave", "retry", "answers"];
 const STATE = `c.id::int, c.decision, c.skip_reasons, ${PREP_COLS}, c.apply_clicked::text, c.applied_at::text`;
 
 // What a user does to one card: tailor (the page starts the user's own AI, lib/tailor-run.ts) / pause / resume / undo it,
@@ -34,7 +34,8 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
   const card = await one<{ id: number; decision: string; prep: string; prep_error: string | null }>(
     `select c.id::int, c.decision, ${PREP_COLS} from cards c where c.id = $1 and c.user_id = $2`, [id, u.id]);
   if (!card) return NextResponse.json({ error: "not found" }, { status: 404 });
-  // starting the user's AI, letting it go on, and the saved list are the user's own presses on the page (lib/guard pageOnly)
+  // starting the user's AI, letting it go on, the saved list, and writing the pack or the form's answers again (in place of what is
+  // there) are the user's own presses on the page (lib/guard pageOnly)
   if (PAGE_ONLY.includes(body.action ?? "")) { const no = pageOnly(req); if (no) return no; }
   const view = typeof body.view === "string" ? body.view.slice(0, 40) : null;
   const state = async () => {

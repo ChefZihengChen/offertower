@@ -1,3 +1,4 @@
+import type { FillStop } from "@/components/stage-text";
 import type { ApplyAuth } from "@/lib/apply-auth";
 import type { T } from "@/lib/i18n";
 
@@ -101,6 +102,22 @@ export function rowActions(i: BatchItem, applied = false): RowAction[] {
     case "closed": return ["reopen", "mark"];
     default: return [];
   }
+}
+
+/** The app's 403 when AI is stopped (lib/guard extStopped: `ai_stopped` for everything or all form filling, `card_stopped` for one
+ *  job): nothing was handed over, and it is not about the user's permission. Which stop it was is read from the guard's state
+ *  (/api/guard/state); "any" when that could not be read. null: the answer is not a stop. */
+export type { FillStop };
+type StopState = { stopped?: boolean; stoppedBy?: string | null; stoppedItems?: { kind: string | null; card: number | null; by?: string }[] } | null | undefined;
+export function fillStopOf(body: unknown, state: StopState): FillStop | null {
+  const b = (body && typeof body === "object" ? body : {}) as { error?: unknown; card_id?: unknown };
+  if (b.error !== "ai_stopped" && b.error !== "card_stopped") return null;
+  const by = (x: unknown) => (x === "ai" ? "ai" : "web");
+  const items = state?.stoppedItems ?? [];
+  if (b.error === "card_stopped") return { level: "job", by: by(items.find((i) => i.card === Number(b.card_id))?.by) };
+  if (state?.stopped) return { level: "all", by: state.stoppedBy === "unreadable" ? "unreadable" : by(state.stoppedBy) };
+  const k = items.find((i) => i.kind === "fill" && i.card == null);
+  return k ? { level: "kind", by: by(k.by) } : { level: "any", by: "web" };
 }
 
 /** Said instead of opening a form when the app could not say whether filling is still allowed. */

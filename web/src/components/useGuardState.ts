@@ -13,7 +13,13 @@ let inFlight: Promise<void> | null = null;
 
 function emit() { for (const l of listeners) l(); }
 
+/** Ask now. A question already on its way may have been answered before the change the caller just made (the three-second
+ *  one, sent a moment before a click): then one more is asked after it, so what the caller waits for is never older than its call. */
 export function refreshGuard(): Promise<void> {
+  if (inFlight) return inFlight.then(ask);
+  return ask();
+}
+function ask(): Promise<void> {
   inFlight ??= (async () => {
     try {
       const r = await fetch("/api/guard/state", { cache: "no-store" });

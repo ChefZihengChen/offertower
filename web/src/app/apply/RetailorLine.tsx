@@ -31,7 +31,7 @@ export function RetailorLine({ locale, s, stale, fits, ai, about, posting, below
     return frame(auto.state === "queued" ? t(`排队重新定制，${kept}。`, `In line to be tailored again; ${kept}.`)
       : t(`正在重新定制${auto.step ? `（${stepWord(t, auto.step)}）` : ""}，${kept}。`, `Tailoring again${auto.step ? ` (${stepWord(t, auto.step)})` : ""}; ${kept}.`),
       <>{act(t("暂停", "Pause"), () => void s.pause())}{undo}</>);
-  if (auto?.state === "paused") return frame(`${whyNotMade(t, auto.error, { ai })?.text ?? t("重新定制已暂停。", "Tailoring again is paused.")}${below ? t("下面还是上一版。", " The earlier version is still below.") : t("这里还是上一版。", " This is still the earlier version.")}`, <>{act(t("继续", "Resume"), () => void s.resume())}{undo}</>);
+  if (auto?.state === "paused") return frame(`${whyNotMade(t, auto.error, { ai })?.text ?? t("重新定制已暂停。", "Tailoring again is paused.")}${below ? t("下面还是上一版。", " The earlier version is still below.") : t("这里还是上一版。", " This is still the earlier version.")}`, <>{act(t("继续", "Resume"), () => void s.resume())}{undo}{whyNotMade(t, auto.error, { ai })?.next.map((n) => n !== "retry" && <StepLink key={n.href} to={n} look={`inline-flex min-h-10 items-center sm:min-h-8 ${link}`} />)}</>);
   if (auto?.state === "failed") {
     const why = whyNotMade(t, auto.error, { ai, posting }) ?? whyNotMade(t, "other")!;
     return frame(t(`这次没做成：${why.text}${below ? "下面" : "这里"}还是上一版。`, `That did not work: ${why.text} ${below ? "The earlier version is still below." : "This is still the earlier version."}`),

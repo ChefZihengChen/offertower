@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useSyncExternalStore } from "react";
-import { readState, NO_BATCH, type Batch, type BatchReply } from "./batch-core";
+import { fillStopOf, readState, NO_BATCH, type Batch, type BatchReply, type FillStop } from "./batch-core";
 
 // The page's side of a batch: one copy of the state the extension last told us, shared by everything on the page that
 // shows it (the card, the list's rows, a job's own buttons). The state lives in the extension; nothing is saved here.
@@ -32,7 +32,7 @@ export function tellMark(cardId: number, applied: boolean) {
  *  first request leaves and the same for all, so the extension can refuse packs asked for before the user took the
  *  permission back. refused: the server's reason when nothing may be handed over at all; a job that only failed by
  *  itself is missing from packs. */
-export async function getPacks(ids: number[]): Promise<{ packs: Record<string, unknown>[]; refused: "" | "fill_not_allowed" | "header_missing" }> {
+export async function getPacks(ids: number[]): Promise<{ packs: Record<string, unknown>[]; refused: "" | "fill_not_allowed" | "header_missing"; stopped?: FillStop }> {
   const issued_at = Date.now();
   const packs: Record<string, unknown>[] = [];
   for (const id of ids) {
@@ -43,13 +43,26 @@ export async function getPacks(ids: number[]): Promise<{ packs: Record<string, u
       else if (j?.error === "fill_not_allowed" || j?.error === "header_missing") {
         if (j.error === "fill_not_allowed") tell("revoke");
         return { packs, refused: j.error };
+      } else if (j?.error === "ai_stopped") {
+        // all AI, or all form filling, is stopped: no job of the batch would get through (one stopped job alone is just left out)
+        return { packs: [], refused: "", stopped: (await whichStop(j)) ?? undefined };
       }
     } catch { /* this one is not handed over */ }
   }
   return { packs, refused: "" };
 }
 
-export type Allowed = "yes" | "no" | "unsure";
+/** The app answered "AI is stopped" (403 ai_stopped, or card_stopped for one job): which stop, read from the guard's state. null: the
+ *  answer is something else. The state is asked only then, so an ordinary click asks nothing more. */
+async function whichStop(body: unknown): Promise<FillStop | null> {
+  if (!fillStopOf(body, null)) return null;
+  const state = await fetch("/api/guard/state", { cache: "no-store", signal: AbortSignal.timeout(2000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  return fillStopOf(body, state);
+}
+
+/** A FillStop instead of a word: AI is stopped, so the app did not get as far as the permission. Nothing is cleared in the extension by
+ *  that (it asks the app itself and stops what it holds). */
+export type Allowed = "yes" | "no" | "unsure" | FillStop;
 /** Does the user still allow filling? They may have changed it in another tab, or in another browser, where this extension
  *  cannot hear it. It asks for the pack of no job (0): the server looks at the permission before anything else (403), then
  *  finds no such job (404), so this is quick, makes no PDF and records nothing. "no" makes the extension drop the packs
@@ -60,6 +73,7 @@ export async function askAllowed(ms = 3000): Promise<Allowed> {
     const r = await fetch("/api/cards/0/handoff", { signal: AbortSignal.timeout(ms) });
     const j = await r.json().catch(() => null);
     if (j?.error === "fill_not_allowed") { tell("revoke"); return "no"; }
+    if (r.status === 403) { const s = await whichStop(j); if (s) return s; }
     return r.ok || r.status === 404 ? "yes" : "unsure";
   } catch {
     return "unsure";
@@ -95,7 +109,8 @@ export function useBackCheck(on: boolean, answered: (x: "yes" | "no") => void) {
       asking = true;
       const x = await askOnce();
       asking = false;
-      if (x === "unsure") return;
+      // no answer about the permission (AI is stopped, or the app did not say): the page stays as it is
+      if (x !== "yes" && x !== "no") return;
       said(x);
       router.refresh();
     };
@@ -106,7 +121,7 @@ export function useBackCheck(on: boolean, answered: (x: "yes" | "no") => void) {
 }
 
 /** unsure: the server did not say whether filling is still allowed. failed: it is allowed, but the pack did not get there. */
-export type HandedOver = "ready" | "failed" | "not_allowed" | "unsure";
+export type HandedOver = "ready" | "failed" | "not_allowed" | "unsure" | FillStop;
 /** Hand one job's pack to the extension and wait for its word. The server and the extension each refuse when the user
  *  no longer allows filling ("not_allowed"). The permission may have been taken back where this extension could not hear
  *  it (another browser), so a refusal by the server is passed on: the extension then drops the packs it still holds.
@@ -120,6 +135,8 @@ export async function handOver(id: number, by: number): Promise<HandedOver> {
     const r = await fetch(`/api/cards/${id}/handoff`, { signal: AbortSignal.timeout(Math.max(0, Math.min(3000, by - issued_at - 500))) });
     const payload = await r.json().catch(() => null);
     if (payload?.error === "fill_not_allowed") { tell("revoke"); return "not_allowed"; }
+    // AI is stopped (everything, all form filling, or this job): said as that, not as "could not confirm"
+    if (r.status === 403) { const s = await whichStop(payload); if (s) return s; }
     // the server looks at the permission first: "no form" and "no name in the header" are said only when it is given
     if (r.status === 404 || r.status === 409) return "failed";
     if (!r.ok || !payload) return "unsure";

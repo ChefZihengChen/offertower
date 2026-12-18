@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { starting } from "@/components/stage-text";
+import { aiLogLink, fillStopped, starting } from "@/components/stage-text";
 import { StageTag } from "@/components/StageTag";
 import { toast } from "@/components/Toast";
 import { btn, link as linkLook } from "@/components/ui";
@@ -52,6 +52,8 @@ export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = f
   async function switchTo() {
     const may = await askAllowed();
     if (may === "unsure") return setNote(unsureText(t));
+    // AI is stopped: which stop and where to resume, not "could not confirm what you allow"
+    if (typeof may === "object") return setNote(<>{fillStopped(t, may).text} <Link href={aiLogLink(t).href} className={linkLook}>{aiLogLink(t).text}</Link></>);
     if (may === "no") {
       setNote(<>{errorText(locale, "fill_not_allowed")} <Link href="/profile#apply-auth" className={linkLook}>{t("改授权 →", "Change it →")}</Link></>);
       return router.refresh();

@@ -290,8 +290,7 @@ async function runOne(t: Task) {
   const began = Date.now();
   let calls = 0, end: { status: string; note?: string } = { status: "ok" };
   // ended by the guard: by a stop (which one, and whose), or for who pays (the user turned billing by use off while it paid)
-  type Cut = { level: C.StopLevel; by: "web" | "ai" } | "billing" | null;
-  let cut = null as Cut;
+  let cut = null as C.Cut;
   try {
     const { tool } = await toolOf(t.user_id);
     if (!tool) throw new Failed("no_tool");
@@ -317,7 +316,11 @@ async function runOne(t: Task) {
     await work(t, stop.signal, ask);
     note(t.card_id, `done, ${calls} calls, ${Math.round((Date.now() - began) / 1000)} s`);
   } catch (e) {
-    const s = cut as Cut;   // (set from the guard's own call, which the compiler does not follow)
+    // (set from the guard's own call, which the compiler does not follow.) A stop that reached this run another way counts the same: the
+    // marker file written without the app being told (`node oj.mjs stop` when the app did not answer) is seen first by a write the guard
+    // refuses, or by pauseStopped; neither goes through the guard's ending of the run. So: ended while a stop covers this job = that stop
+    // (the rule, and its test: tailor-run-core.ts stopThatEnded).
+    const s = C.stopThatEnded(cut as C.Cut, e instanceof Stopped || stop.signal.aborted, stopOf(t.card_id));
     // the guard's word on who pays ended it: said by the call itself (not_subscription, api_cap), or the switch was turned off under it
     const f = e instanceof Failed && !(s === "billing" && e.code === "other") ? e : new Failed(s === "billing" ? "not_subscription" : "other");
     if (guard.isClosing()) {

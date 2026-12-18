@@ -38,6 +38,13 @@ export type StopLevel = "all" | "kind" | "job";
 /** Why a job is paused when a stop did it (tasks.auto_error): which stop, and whether the user's AI pressed it for them. */
 export const CUT_CODES = ["cut_all", "cut_all_ai", "cut_kind", "cut_kind_ai", "cut_job", "cut_job_ai"] as const;
 export const cutCode = (level: StopLevel, by: "web" | "ai") => `cut_${level}${by === "ai" ? "_ai" : ""}` as (typeof CUT_CODES)[number];
+/** What ended a run early, as the guard named it: a stop (which one, and whose), or who pays ("billing"). null: neither. */
+export type Cut = { level: StopLevel; by: "web" | "ai" } | "billing" | null;
+/** The stop that ended a run. The guard's own word comes first (cut). When the run was ended another way (gone: its write was refused,
+ *  or it was aborted) while a stop covers its job, it is that stop: the marker file can be written without the app being told
+ *  (`node oj.mjs stop` when the app does not answer), and then a refused write or the queue's own pausing may be first, before the guard
+ *  ends the run. Without this the record read "you paused it at the job". No stop covering the job: the user's own Pause, Undo, Not a fit. */
+export const stopThatEnded = (cut: Cut, gone: boolean, covering: { level: StopLevel; by: "web" | "ai" } | null): Cut => cut ?? (gone ? covering : null);
 /** The answer to "Tailor materials" or "Continue" pressed while AI is stopped: nothing was started. */
 export type StoppedCode = "stopped_all" | "stopped_kind" | "stopped_job";
 export const stoppedCode = (level: StopLevel) => `stopped_${level}` as StoppedCode;

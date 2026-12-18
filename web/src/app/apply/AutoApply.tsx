@@ -1,6 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, type ReactNode } from "react";
+import { fillStopped } from "@/components/stage-text";
+import { StepLink } from "@/components/StepLink";
 import { btn, focusRing, link } from "@/components/ui";
 import { tFor, type Locale } from "@/lib/i18n";
 import { InstallSteps } from "./ExtensionNote";
@@ -77,6 +79,12 @@ export function ApplyStop({ locale, a, here = false, onRemove, className = "" }:
       <button type="button" onClick={stop?.again} className={btn.primarySm}>{t("再试一次", "Try again")}</button>, self),
     unsure: () => line(t("没能确认你的授权，所以先没打开。", "Could not confirm what you allow, so it was not opened."),
       <button type="button" onClick={stop?.again} className={btn.primarySm}>{t("再试一次", "Try again")}</button>, null),
+    // AI is stopped (everything, all form filling, or this job): the stop's own sentence and where to resume; the bar is on this page
+    stopped: () => {
+      const why = fillStopped(t, stop?.halt ?? { level: "any", by: "web" });
+      return line(why.text, <button type="button" onClick={stop?.again} className={btn.primarySm}>{t("恢复好了，再试一次", "Resumed it, try again")}</button>,
+        <>{why.next.map((n) => n !== "retry" && <StepLink key={n.href} to={n} look={small} />)}{self}</>);
+    },
   }[code]();
   return (
     <div ref={box} role="group" aria-label={t("为什么没打开申请表", "Why the form did not open")} data-stop={code} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); shut(); } }}

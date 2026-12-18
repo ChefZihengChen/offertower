@@ -95,6 +95,7 @@ export function TailoringBlock({ locale, jobs, quota, tool, found }: { locale: L
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {allOn(btn.primarySm)}
             {other && <button type="button" data-switch onClick={() => void run("switch")} disabled={!!busy} aria-busy={busy === "switch"} className={btn.secondarySm}>{t(`换成 ${other.name} 继续`, `Go on with ${other.name}`)}</button>}
+            {why.next.map((n) => n !== "retry" && <StepLink key={n.href} to={n} />)}
           </div>
         </div>
       ) : going.length > 0 && <p className="mt-1 text-sm text-slate-600">{costLine(t, tool?.name ?? null)}{t("可以先去看别的岗位。", " Feel free to look at other jobs.")}</p>}

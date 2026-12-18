@@ -15,6 +15,7 @@ import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { createGuard } from "../src/lib/guard/core.ts";
+import { writeStop } from "../src/lib/guard/stopfile.mjs";
 import { pageTailorSpec } from "../src/lib/guard/undo-specs.ts";
 import * as C from "../src/lib/tailor-run-core.ts";
 import { stage, temp } from "./fixtures/ai-stage.mjs";
@@ -48,7 +49,10 @@ async function world() {
   const one = async (sql, p = []) => (await db.q(sql, p))[0];
   await pg.query("insert into auth.users (id, email) values ($1, 'b@demo.local')", [U]);
   await pg.query("insert into profiles (user_id) values ($1) on conflict (user_id) do nothing", [U]);
-  const g = createGuard({ db, dir: temp("oj-tailor-guard-core-"), mailDirs: [], appendOnlyFlag: false });
+  const dir = temp("oj-tailor-guard-core-");
+  /** The guard of the app as it is started (again): the same database and data folder, nothing of the last one's memory. */
+  const again = () => createGuard({ db, dir, mailDirs: [], appendOnlyFlag: false });
+  const g = again();
   const sql = keepSql();
   /** A job the user pressed "Tailor materials" for: its starting pack (the app's own), a fact told in Chinese, the task the page's run holds. */
   const job = async (company) => {
@@ -69,8 +73,85 @@ async function world() {
     card: await one("select decision, applied_at, stage from cards where id = $1", [j.card]),
   });
   const task = (j) => one("select status, auto_state, auto_run from tasks where id = $1", [j.task]);
-  return { g, db, one, job, begin, handIn, rows, task, close: () => pg.close() };
+  return { g, again, dir, db, one, job, begin, handIn, rows, task, close: () => pg.close() };
 }
+
+test("the app was killed while it wrote (kill -9, a crash): the next start gives the run it left its end, and the record stops saying it is still running", async () => {
+  const w = await world();
+  try {
+    const j = await w.job("Left behind"), k = await w.job("Finished"), chat = await w.g.begin({ actor: "chat_ai", action: "profile_set", subject: null, tool: "oj" });
+    const left = await w.begin(j.card), ended = await w.begin(k.card);
+    await w.g.end(ended.runId, { status: "ok" });
+    const line = async (g, id) => (await g.listRuns({ days: 3650 })).items.find((i) => i.id === id);
+    assert.equal((await line(w.g, left.runId)).result, "running", "while the app that began it is there");
+    // the next start: nothing of the last app's memory
+    const next = w.again();
+    await next.ready();
+    for (const run of [left, chat]) assert.deepEqual([(await line(next, run.runId)).result, (await line(next, run.runId)).why], ["stopped", "app_closed"]);
+    assert.equal((await line(next, ended.runId)).result, "ok", "a run that had its end is left as it was");
+    const ends = () => w.db.q("select run_id, actor, action, subject, tool, status, note from ai_log where event = 'end' and run_id = $1", [left.runId]);
+    assert.deepEqual(await ends(), [{ run_id: left.runId, actor: "background_ai", action: "tailor", subject: `card:${j.card}`, tool: "claude", status: "stopped", note: "app_closed" }]);
+    // a run of its own, begun since, is not ended by anything of this; and the start after that adds nothing for the old one
+    const mine = await (async () => { const b = await next.begin({ actor: "background_ai", action: "tailor", subject: `card:${j.card}`, tool: "claude", kind: "tailor", card: j.card }); return b; })();
+    assert.ok(mine.ok);
+    await next.end(mine.runId, { status: "ok" });
+    const third = w.again();
+    await third.ready();
+    assert.equal((await ends()).length, 1, "once");
+    assert.equal((await line(third, mine.runId)).result, "ok");
+    // what the run that was cut off hands in afterwards is not written (its app is gone; the new one does not know it)
+    assert.equal((await next.commit(left.runId, left.epoch, () => w.one("update packs set mode = 'agent' where card_id = $1 returning id", [j.card]), { watch: [] })).ok, false);
+    assert.equal((await third.verify()).ok, true, "the record's chain holds");
+    // said in words on the AI activity page
+    const G = await import("../src/components/guard-text.ts");
+    assert.match(G.actionText((z) => z, { action: "tailor", who: "background_ai", result: "stopped", why: "app_closed" }, "Maple Tools · Analyst"), /Open JobHunt 关掉了，没写完/);
+  } finally { await w.close(); }
+});
+
+test("which stop ended a run: the one the guard named, or, ended another way while a stop covers the job (the marker file alone), that stop; the user's own pause stays the user's (user test, 2026-12-17)", () => {
+  const byAi = { level: "all", by: "ai" }, kind = { level: "kind", by: "web" };
+  // the marker was written without the app being told: a write the guard refused, or the queue pausing it, ended the run before the guard did
+  assert.deepEqual(C.stopThatEnded(null, true, byAi), byAi, "logged as that stop, not as \"you paused it at the job\"");
+  assert.deepEqual(C.stopThatEnded(null, true, { level: "job", by: "web" }), { level: "job", by: "web" });
+  // the guard's own word comes first; who pays is not a stop
+  assert.deepEqual(C.stopThatEnded(kind, true, byAi), kind);
+  assert.equal(C.stopThatEnded("billing", true, byAi), "billing");
+  // no stop covers the job: Pause, Undo, Not a fit at the job
+  assert.equal(C.stopThatEnded(null, true, null), null);
+  // a run that failed by itself is a failure, stopped or not
+  assert.equal(C.stopThatEnded(null, false, byAi), null);
+  assert.match(fs.readFileSync(path.join(WEB, "src/lib/tailor-run.ts"), "utf8"), /const s = C\.stopThatEnded\(cut as C\.Cut, e instanceof Stopped \|\| stop\.signal\.aborted, stopOf\(t\.card_id\)\);/);
+});
+
+test("a command the hook turned away for calling this app's own web address: from the hook's line to the record's sentence, nothing about personal information (user test, 2026-12-17)", async () => {
+  const w = await world();
+  try {
+    // the lines as tools/ai-guard-hook.mjs `queue` writes them (kinds is always there, empty unless personal information was found)
+    const at = new Date().toISOString();
+    fs.writeFileSync(path.join(w.dir, "ai-denied.queue"), [{ at, tool: "Bash", why: "app_web", kinds: [] }, { at, tool: "Bash", why: "data_and_network", kinds: [] }, { at, tool: "Bash", why: "files_unreadable", kinds: [] },
+      { at, tool: "WebFetch", why: "personal_info", kinds: ["email"] }].map((o) => JSON.stringify(o)).join("\n") + "\n");
+    const g = w.again();
+    await g.ready();
+    const G = await import("../src/components/guard-text.ts"), zh = (z) => z, en = (_z, e) => e;
+    const rows = (await g.listRuns({ days: 3650 })).items.filter((i) => i.action === "hook").sort((a, b) => a.seq - b.seq);
+    assert.equal(rows.length, 4);
+    assert.deepEqual(rows.map((r) => [r.result, r.blockedKind]), [["blocked", null], ["blocked", null], ["blocked", null], ["blocked", "email"]]);
+    const said = rows.map((r) => [G.actionText(zh, r, ""), G.actionText(en, r, ""), G.rowResult(zh, r), G.reasonDetail(zh, r), G.undoStateText(zh, r), G.isLeakBlock(r)]);
+    assert.equal(said[0][0], "拦下了：对话里的 AI 想用命令直接操作本应用的网页");
+    assert.equal(said[0][1], "Blocked: the AI in your chat tried to use this app's web pages straight from a command");
+    assert.equal(said[1][0], "拦下了：对话里的 AI 的一条命令既读你的资料又要联网");
+    assert.equal(said[2][0], "拦下了：对话里的 AI 的一条命令点名的文件读不了，没法检查");
+    for (const s of said.slice(0, 3)) {
+      assert.equal(s[5], false);
+      assert.doesNotMatch(s.slice(0, 5).join(" "), /想把你的|tried to send your|要发出去的内容里有|没有发出去|app_web|data_and_network|files_unreadable|found=/, s.join(" | "));
+      assert.ok(s[3], "why, in a sentence");
+    }
+    // the one that did hold personal information still says so
+    assert.equal(said[3][5], true);
+    assert.equal(said[3][0], "拦下了：对话里的 AI 想把你的邮箱发到别处");
+    assert.equal(said[3][4], "没有发出去");
+  } finally { await w.close(); }
+});
 
 test("a result that comes in after a stop is not written: everything, all writing, that job; nor after AI was resumed", async () => {
   const w = await world();
@@ -134,6 +215,11 @@ test("taking a tailoring back: the pack, the answers and the English of the fact
     const now = await w.rows(b);
     assert.deepEqual(now.pack.resume, { mine: "my own words" }, "the user's words stay");
     assert.deepEqual([now.fact, now.answers], [start.fact, start.answers], "what they did not touch goes back");
+    // ...and what says whose resume that is stays with it (user test, 2026-12-17: the page said "not tailored yet, the base resume" over a
+    // PDF that printed the AI's lines with the user's changes): the resume, how it was made, what it was made from, its version and its notes
+    // go back together or not at all
+    assert.deepEqual([now.pack.mode, now.pack.made_from, now.pack.version], ["agent", "digest", start.pack.version + 2], "the page and the PDF speak of the same resume");
+    assert.equal(part.partial.filter((p) => p.table === "packs").length, 1, "one place, said once");
     // 3. tailored a second time: taking the second back leaves the first
     const c = await w.job("Twice");
     run = await w.begin(c.card);
@@ -158,8 +244,14 @@ test("taking a tailoring back: the pack, the answers and the English of the fact
 test("what the pages say: paused by a stop (whose, which, how to go on), pressed while stopped (where to resume), the lines of the AI log", async () => {
   const S = await import("../src/components/stage-text.ts"), G = await import("../src/components/guard-text.ts");
   const zh = (z) => z, en = (_z, e) => e, han = /\p{Script=Han}/u, raw = /ended_here|app_closed|check_failed|not_subscription|api_cap|cut_|stopped_|\btailor(?:_cancel)?\b|undefined|null/;
-  const where = { all: [/所有 AI/, /红条上点「恢复 AI」/, /all AI/, /"Resume AI" in the bar/], kind: [/所有写材料/, /「写材料」那一组点「全部恢复」/, /all writing/, /"Resume all" under "Writing"/],
-    job: [/这个岗位的 AI/, /给这个岗位点「恢复」/, /AI for this job/, /"Resume" for this job/] };
+  // where to resume is where it is on the pages today (user test, 2026-12-17: three sentences pointed at a list in the header that is not
+  // there): the red bar, the yellow bar's line for writing, the yellow bar's "Show which"; and the AI activity page is one press away
+  const where = { all: [/所有 AI/, /点页面上方红条里的「恢复 AI」/, /all AI/, /"Resume AI" in the red bar at the top of the page/],
+    kind: [/所有写材料/, /点页面上方黄条里写材料那一行的「恢复」/, /all writing/, /"Resume" on the writing line of the yellow bar at the top of the page/],
+    job: [/这个岗位的 AI/, /点页面上方黄条里的「看是哪几个」，再给这个岗位点「恢复」/, /AI for this job/, /"Show which" in the yellow bar at the top of the page, then "Resume" for this job/] };
+  const banner = fs.readFileSync(path.join(WEB, "src/components/GuardBanner.tsx"), "utf8") + fs.readFileSync(path.join(WEB, "src/components/guard-text.ts"), "utf8");
+  for (const said of ["看是哪几个", "Show which"]) assert.ok(banner.includes(said), `the yellow bar says "${said}"`);
+  const toLog = (t) => [{ href: "/ai-log", text: t("看 AI 记录 →", "See AI activity →"), quiet: true }];
   for (const code of C.CUT_CODES) {
     const z = S.whyNotMade(zh, code).text, e = S.whyNotMade(en, code).text, ai = code.endsWith("_ai"), [what, at, whatEn, atEn] = where[code.split("_")[1]];
     assert.match(z, ai ? /^你的 AI 按你的话停下了/ : /^你停下了/, code);
@@ -168,7 +260,9 @@ test("what the pages say: paused by a stop (whose, which, how to go on), pressed
     for (const re of [whatEn, atEn, /then press Resume here/, /Unfinished work is kept/, /nothing goes on by itself/]) assert.match(e, re, code);
     assert.doesNotMatch(e, han, code);
     for (const s of [z, e]) assert.doesNotMatch(s, raw, code);
-    assert.deepEqual(S.whyNotMade(zh, code).next, [], "no button of its own: Resume is on the job");
+    for (const s of [z, e]) assert.doesNotMatch(s, /页顶的「|清单|全部恢复|the list at the top|Resume all/, code);
+    assert.deepEqual(S.whyNotMade(zh, code).next, toLog(zh), "no button of its own (Resume is on the job), and the way to the AI activity page");
+    assert.deepEqual(S.whyNotMade(en, code).next, toLog(en));
   }
   for (const level of ["all", "kind", "job"]) {
     const z = S.whyNotMade(zh, C.stoppedCode(level)).text, e = S.whyNotMade(en, C.stoppedCode(level)).text, [, at, , atEn] = where[level];
@@ -176,7 +270,37 @@ test("what the pages say: paused by a stop (whose, which, how to go on), pressed
     for (const re of [/stopped\. So nothing was started\. First /, atEn, /then press again\.$/]) assert.match(e, re, level);
     assert.doesNotMatch(e, han, level);
     for (const s of [z, e]) assert.doesNotMatch(s, raw, level);
+    for (const s of [z, e]) assert.doesNotMatch(s, /页顶的「|清单|全部恢复|the list at the top|Resume all/, level);
+    assert.deepEqual(S.whyNotMade(zh, C.stoppedCode(level)).next, toLog(zh));
   }
+  // "自动申请" while AI is stopped (user test, 2026-12-17: it said "could not confirm what you allow"): which stop it is, in the stop's own
+  // words, and where to resume. The app's answer is read, and the guard's state says which stop.
+  const B = await import("../src/app/apply/batch-core.ts");
+  assert.deepEqual(B.fillStopOf({ error: "ai_stopped" }, { stopped: true, stoppedBy: "web", stoppedItems: [] }), { level: "all", by: "web" });
+  assert.deepEqual(B.fillStopOf({ error: "ai_stopped" }, { stopped: true, stoppedBy: "ai" }), { level: "all", by: "ai" });
+  assert.deepEqual(B.fillStopOf({ error: "ai_stopped" }, { stopped: false, stoppedItems: [{ kind: "tailor", card: null, by: "web" }, { kind: "fill", card: null, by: "ai" }] }), { level: "kind", by: "ai" });
+  assert.deepEqual(B.fillStopOf({ error: "card_stopped", card_id: 7 }, { stopped: false, stoppedItems: [{ kind: null, card: 7, by: "web" }] }), { level: "job", by: "web" });
+  assert.deepEqual(B.fillStopOf({ error: "ai_stopped" }, null), { level: "any", by: "web" }, "the state could not be read: still said as a stop");
+  for (const other of [null, {}, { error: "fill_not_allowed" }, { error: "header_missing" }, "ai_stopped"]) assert.equal(B.fillStopOf(other, { stopped: true }), null);
+  const lead = { all: G.stoppedLead, kind: (t, by) => G.kindStoppedText(t, "fill", by, "") };
+  for (const [s, at, atEn] of [[{ level: "all", by: "web" }, /点页面上方红条里的「恢复 AI」/, /"Resume AI" in the red bar/], [{ level: "all", by: "ai" }, /红条里的「恢复 AI」/, /red bar/],
+    [{ level: "kind", by: "web" }, /黄条里填表那一行的「恢复」/, /"Resume" on the form filling line of the yellow bar/], [{ level: "kind", by: "ai" }, /填表那一行/, /form filling line/],
+    [{ level: "job", by: "web" }, /「看是哪几个」，再给这个岗位点「恢复」/, /"Show which".*"Resume" for this job/], [{ level: "any", by: "web" }, /红条或黄条里的「恢复」/, /red or yellow bar/]]) {
+    const z = S.fillStopped(zh, s), e = S.fillStopped(en, s);
+    assert.match(z.text, at, s.level); assert.match(e.text, atEn, s.level);
+    assert.match(z.text, /所以没有把资料交给插件，申请表没打开。要自动申请：先.*，再点一次。$/); assert.match(e.text, /nothing was handed to the extension and the form was not opened\. To have it filled: first .*, then press again\.$/);
+    if (lead[s.level]) { assert.ok(z.text.startsWith(lead[s.level](zh, s.by, "")), `the stop's own sentence: ${z.text}`); assert.ok(e.text.startsWith(lead[s.level](en, s.by, "")), e.text); }
+    for (const x of [z.text, e.text]) { assert.doesNotMatch(x, /授权|what you allow|confirm/, "not about the permission"); assert.doesNotMatch(x, raw); }
+    assert.doesNotMatch(e.text, han);
+    assert.deepEqual(z.next, toLog(zh));
+  }
+  const apply = (f) => fs.readFileSync(path.join(WEB, "src/app/apply", f), "utf8");
+  assert.match(apply("batch-store.ts"), /if \(r\.status === 403\) \{ const s = await whichStop\(j\); if \(s\) return s; \}/, "asked whether filling is allowed: a stop is told apart");
+  assert.match(apply("batch-store.ts"), /if \(r\.status === 403\) \{ const s = await whichStop\(payload\); if \(s\) return s; \}/, "handing over: a stop is told apart");
+  assert.match(apply("useAutoApply.ts"), /if \(typeof x === "object"\) return say\("stopped", \(\) => void start\(\), x\);/);
+  assert.match(apply("AutoApply.tsx"), /stopped: \(\) => \{\n\s+const why = fillStopped\(t, stop\?\.halt \?\? /);
+  assert.match(apply("StartArea.tsx"), /if \(typeof may === "object"\) return setNote\(stoppedNote\(may\)\);/);
+  assert.match(apply("[id]/ApplyActions.tsx"), /if \(typeof may === "object"\) return setNote\(<>\{fillStopped\(t, may\)\.text\}/);
   // the day's number of materials paid by use
   assert.match(S.whyNotMade(zh, "api_cap").text, /到上限了，已经全部暂停/);
   assert.equal(S.whyNotMade(en, "api_cap").next[0].href, "/profile#billing");
@@ -213,7 +337,9 @@ test("the page's own AI under the master switch, end to end", { timeout: 900_000
     // a group of its own: the app can then be taken away without a word (kill -9), as a closed window or a crash does
     server = spawn(process.execPath, [path.join(WEB, "node_modules", "next", "dist", "bin", "next"), "dev", "-H", "127.0.0.1", "--port", String(port)], { cwd: WEB, detached: true, stdio: ["ignore", out, out],
       env: { ...process.env, OJ_DATA_DIR: DATA, OJ_AUTO_REFRESH: "0", OJ_DEV_TOOLS: "1", OJ_SAMPLE_TASKS: "1", OJ_NEXT_DIST: ".next-test-tailor-guard", PORT: String(port), OJ_AI_CLAUDE: s.at("claude"), OJ_AI_CODEX: s.at("codex"),
-        ANTHROPIC_API_KEY: "made-up", OPENAI_API_KEY: "made-up", ...env } });
+        ANTHROPIC_API_KEY: "made-up", OPENAI_API_KEY: "made-up",
+        // what would send the tool to another service or make it pay another way: the app's own environment may hold them, an AI it starts never does
+        ANTHROPIC_BASE_URL: "http://127.0.0.1:9/v1", OPENAI_BASE_URL: "http://127.0.0.1:9/v1", ANTHROPIC_AUTH_TOKEN: "made-up", CLAUDE_CODE_USE_BEDROCK: "1", CLAUDE_CODE_USE_VERTEX: "1", ...env } });
     const mine = server;
     gone = new Promise((ok) => mine.once("exit", ok));
     await until(() => fetch(`${base}/api/guard/state`, { headers: { connection: "close" } }).then((r) => r.ok, () => false), "the server", 150_000);
@@ -264,6 +390,9 @@ test("the page's own AI under the master switch, end to end", { timeout: 900_000
     assert.equal(more.length, 0, "still one line");
     assert.deepEqual([line.who, line.result, line.tool, line.billing, line.undo], ["background_ai", "ok", "claude", "subscription", "can"]);
     assert.deepEqual((await state()).running, []);
+    // what the app's own environment holds of another service or another way to pay did not reach any of the programs it started
+    assert.ok(s.calls().length >= 2);
+    for (const c of s.calls()) assert.deepEqual(Object.keys(c.env).filter((k) => /^(?:ANTHROPIC|OPENAI)_|^CLAUDE_CODE_USE_|BASE_URL|AUTH_TOKEN/i.test(k)), [], c.role);
   });
 
   await t.test("what only the user does, on the page: a program that calls the page's addresses is refused, and nothing starts", async () => {
@@ -274,7 +403,10 @@ test("the page's own AI under the master switch, end to end", { timeout: 900_000
       for (const [p, body] of [["/api/cards", { job_key: key, action: "tailor", force: true }], ["/api/cards", { job_key: key, action: "save" }], [`/api/cards/${done}`, { action: "tailor", force: true }], [`/api/cards/${done}`, { action: "resume" }],
         [`/api/cards/${done}`, { action: "save" }], [`/api/cards/${done}`, { action: "unsave" }], ["/api/cards/tailor-all", { force: true }], ["/api/cards/tailoring", { action: "resume_all" }],
         ["/api/add", { text: "Analyst at Maple Tools. We need an analyst who writes SQL. ".repeat(12), company: "Maple Tools", title: "Analyst", action: "tailor" }],
-        ["/api/facts", { kind: "skill", statement: "Kubernetes, Rust" }], [`/api/cards/${done}/confirm`, { confirm: "x" }], ["/api/resume/confirm", { confirm: "x" }]]) {
+        ["/api/facts", { kind: "skill", statement: "Kubernetes, Rust" }], [`/api/cards/${done}/confirm`, { confirm: "x" }], ["/api/resume/confirm", { confirm: "x" }],
+        // a resume line written over (the other door to "still right": QA, 2026-12-17), the base resume and the pack made again, the form's answers written again
+        [`/api/cards/${done}/resume`, { edits: [{ group: "experience", g: 0, b: 0, heading: "Reporting", text: "Led and built the reporting of the whole company." }] }], ["/api/resume", {}],
+        [`/api/cards/${done}`, { action: "retry" }], [`/api/cards/${done}`, { action: "answers" }]]) {
         const r = await send(p, body, h);
         assert.deepEqual([r.status, r.error], [403, "web_page_only"], `${who}: ${p} ${JSON.stringify(body).slice(0, 60)}`);
       }
@@ -426,6 +558,27 @@ test("the page's own AI under the master switch, end to end", { timeout: 900_000
     await ended(y, "ok");
   });
 
+  await t.test("stopped by the marker file alone, the app not told (user test, 2026-12-17): the tailoring it cut off is logged as stopped, not as paused by the user at the job", async () => {
+    const before = (await lines(y)).length;
+    s.script({ reviewer: ["hold", "ok"] });
+    await act(y, "tailor", { force: true });
+    await until(() => s.calls("reviewer")[0], "the review");
+    // the marker is written (as `node oj.mjs stop` does when the app does not answer) and the AI answers in the same moment: what it brings
+    // is refused at the write, before the guard's own look at the file (four times a second) ends the run
+    writeStop(DATA, true, { by: "ai" });
+    s.go();
+    await until(async () => (await at(y)).auto?.state === "paused", "paused");
+    assert.equal((await at(y)).auto.error, "cut_all_ai", "paused by that stop, and whose it was");
+    const l = await until(async () => { const now = await lines(y), all = now.slice(0, now.length - before); return all[0] && all[0].result !== "running" ? all[0] : null; }, "the end is logged");
+    assert.deepEqual([l.result, l.why], ["stopped", "stopped"], "the record says a stop ended it (\"ended_here\" would read: you paused it at the job)");
+    assert.equal(s.calls("fixer").length, 0, "nothing went on");
+    assert.equal((await letAiWork()).status, 200);
+    s.script({});
+    assert.equal((await act(y, "resume")).status, 200);
+    await idle(y);
+    await ended(y, "ok");
+  });
+
   await t.test("not stopped: the app started again goes on by itself with what it was writing, once", async () => {
     s.script({ reviewer: ["hold", "ok"] });
     await act(y, "tailor", { force: true });
@@ -436,6 +589,10 @@ test("the page's own AI under the master switch, end to end", { timeout: 900_000
     await idle(y);
     assert.deepEqual([s.calls("writer").length, s.calls("reviewer").length], [1, 2], "the draft was kept; the review was asked once more, by one run");
     await ended(y, "ok");
+    // the run the killed app left has its end now (lib/guard ready): no line of this job says "still running"
+    const after = await lines(y);
+    assert.ok(after.some((i) => i.result === "stopped" && i.why === "app_closed"), JSON.stringify(after.map((i) => [i.result, i.why])));
+    assert.equal(after.some((i) => i.result === "running"), false);
     // closed the ordinary way (Ctrl+C, kill): the guard ends the programs as it does for a stop, but this is no stop and no word on who
     // pays. The job is not paused and nothing is refused; the next start goes on with it, and the log does not call it anything else
     const before = (await lines(y)).length;
@@ -449,7 +606,7 @@ test("the page's own AI under the master switch, end to end", { timeout: 900_000
     await idle(y);
     assert.deepEqual([s.calls("writer").length, s.calls("reviewer").length], [1, 2], "closed with Ctrl+C: the same");
     await ended(y, "ok");
-    const since = (await lines(y)).slice(0, -before);
+    const all = await lines(y), since = all.slice(0, all.length - before);
     assert.deepEqual(since.filter((i) => !(i.result === "ok" || (i.result === "stopped" && i.why === "app_closed") || i.result === "running")).map((i) => [i.result, i.why]), []);
   });
 

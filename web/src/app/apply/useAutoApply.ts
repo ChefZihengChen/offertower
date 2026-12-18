@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { ApplyAuth } from "@/lib/apply-auth";
-import { canBatch } from "./batch-core";
+import { canBatch, type FillStop } from "./batch-core";
 import { askAllowed, handOver, useBackCheck } from "./batch-store";
 import { useExtensionVersion } from "./ExtensionNote";
 
@@ -30,7 +30,7 @@ export type ApplyJob = {
 
 /** Why the form did not open, in the order it is looked at: what cannot be helped first, so that nobody installs an
  *  extension for a site it does not fill. */
-export type Stop = "closed" | "account" | "cannot" | "issues" | "materials" | "no_ext" | "old_ext" | "header" | "failed" | "unsure";
+export type Stop = "closed" | "account" | "cannot" | "issues" | "materials" | "no_ext" | "old_ext" | "header" | "failed" | "unsure" | "stopped";
 
 /** The form is one the extension fills, and it may: then "自动申请" is the main button, otherwise "打开链接" is. */
 export const canFill = (j: ApplyJob) => j.by === "extension" && !!j.form && j.auth === "fill" && !j.closed && !j.sample;
@@ -40,18 +40,19 @@ export function useAutoApply(job: ApplyJob, shown: boolean, show: (id: number | 
   const router = useRouter();
   const version = useExtensionVersion();
   const [opening, setOpening] = useState(false);
-  const [why, setWhy] = useState<{ stop: Stop; again?: () => void } | null>(null);
+  /** halt: with "stopped", which stop of AI it was (everything, all form filling, this job) */
+  const [why, setWhy] = useState<{ stop: Stop; again?: () => void; halt?: FillStop } | null>(null);
   const stop = shown ? why : null;
-  const say = (s: Stop, again?: () => void) => { setWhy({ stop: s, again }); show(job.id); };
+  const say = (s: Stop, again?: () => void, halt?: FillStop) => { setWhy({ stop: s, again, halt }); show(job.id); };
   const close = () => show(null);
   const open = (href: string) => {
     show(null);
     void act(job.id, "apply_click");
     window.open(href, "_blank", "noopener,noreferrer");
   };
-  // The user comes back while the page says that filling is not allowed, or that it could not be confirmed: asked again, and
-  // the sentence goes when it is allowed. Nothing is handed over by that.
-  const aboutAuth = stop?.stop === "materials" || stop?.stop === "unsure";
+  // The user comes back while the page says that filling is not allowed, that it could not be confirmed, or that AI is stopped: asked
+  // again, and the sentence goes when it is allowed. Nothing is handed over by that.
+  const aboutAuth = stop?.stop === "materials" || stop?.stop === "unsure" || stop?.stop === "stopped";
   useBackCheck(aboutAuth, (x) => {
     if (x !== "yes" || !aboutAuth) return;   // the answer may come when another sentence is open
     if (document.querySelector("[data-stop]")?.contains(document.activeElement)) document.querySelector<HTMLElement>(`[data-auto="${job.id}"]`)?.focus();
@@ -74,6 +75,8 @@ export function useAutoApply(job: ApplyJob, shown: boolean, show: (id: number | 
       setOpening(true);
       const may = await askAllowed(1500);
       setOpening(false);
+      // AI is stopped: the app did not get as far as the permission, so that is what is said
+      if (typeof may === "object") return say("stopped", () => void start(), may);
       if (may !== "yes") return say("materials");
       router.refresh();
     }
@@ -85,6 +88,8 @@ export function useAutoApply(job: ApplyJob, shown: boolean, show: (id: number | 
     setOpening(false);
     if (x === "ready") return open(job.form);
     if (x === "not_allowed") { router.refresh(); return say("materials"); }
+    // AI is stopped (lib/guard): nothing was handed over. Said as that, with where to resume, never as "could not confirm what you allow"
+    if (typeof x === "object") return say("stopped", () => void start(), x);
     say(x === "failed" ? "failed" : "unsure", () => void start());
   }
   /** "打开申请页" for a site that wants an account first. With the Workday trial the extension can fill pages of such a site,
@@ -98,6 +103,7 @@ export function useAutoApply(job: ApplyJob, shown: boolean, show: (id: number | 
       setOpening(false);
       if (x === "unsure") return say("unsure", () => void openAccount());
     }
+    // AI stopped: nothing was handed over, and the page opens for the user to fill in by hand, as where the extension cannot
     open(href);
   }
   /** "打开链接": an ordinary link. With the extension here, the app is asked first whether filling is still allowed: if the
@@ -114,6 +120,7 @@ export function useAutoApply(job: ApplyJob, shown: boolean, show: (id: number | 
     const x = await askAllowed();
     setOpening(false);
     if (x === "unsure") return say("unsure", () => void checkedLink());
+    // AI stopped: the link still opens (the user fills in by hand; the extension asks the app itself and fills nothing while stopped)
     open(job.posting);
   }
   return { job, opening, stop, start, openAccount, openLink, close };

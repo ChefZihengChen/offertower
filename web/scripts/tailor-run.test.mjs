@@ -17,6 +17,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import * as A from "../src/lib/ai-cli.ts";
 import * as C from "../src/lib/tailor-run-core.ts";
+import { aiEnv } from "../src/lib/guard/ai-launch.ts";
 import { applySig, stageCounts, stageOf } from "../src/lib/queue.ts";
 import { plainResume } from "../src/lib/resume.ts";
 import { stage, temp } from "./fixtures/ai-stage.mjs";
@@ -96,6 +97,27 @@ test("the variables passed on: what the sign-in and the network need, no key, no
   // the list is the shared guard's (lib/guard/ai-launch.ts aiEnv): a value shaped like a key goes, under whatever name
   const shaped = `http://u:${"sk-"}${"a".repeat(24)}@127.0.0.1:1`;
   assert.deepEqual(Object.keys(A.minimalEnv({ PATH: "/usr/bin", HTTPS_PROXY: shaped, HOME: "/h" }, "/opt/x/claude")).sort(), ["HOME", "PATH"]);
+});
+
+test("never in the AI's environment: another address for the tool's service, a token of its own, another company's cloud (whatever else is passed on, and whoever pays)", () => {
+  // each would send what the user's AI reads (the profile, the facts, the posting) somewhere the user did not sign in to, or pay another way
+  const NEVER = ["ANTHROPIC_BASE_URL", "OPENAI_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"];
+  const proxy = { HTTPS_PROXY: "http://127.0.0.1:1", HOME: "/h", PATH: "/usr/bin" };
+  for (const value of ["1", "true", "https://example.org/v1", "plain-words"]) for (const spell of [(k) => k, (k) => k.toLowerCase()]) {
+    const given = Object.fromEntries(NEVER.map((k) => [spell(k), value]));
+    for (const tool of ["/opt/x/claude", "/opt/x/codex"]) {
+      const got = A.minimalEnv({ ...proxy, ...given }, tool);
+      assert.deepEqual(Object.keys(got).sort(), ["HOME", "HTTPS_PROXY", "PATH"], `${tool} ${value}`);
+      for (const k of NEVER) assert.equal(Object.keys(got).some((x) => x.toUpperCase() === k), false, k);
+    }
+    assert.deepEqual(Object.keys(aiEnv({ ...proxy, ...given })).sort(), ["HOME", "HTTPS_PROXY", "PATH"], "the shared list itself");
+  }
+  // the list of what is passed on names none of them, and no pattern lets a whole family through
+  const list = fs.readFileSync(path.join(WEB, "src", "lib", "guard", "ai-launch.ts"), "utf8").match(/const ENV_ALLOW = new Set\(\[([\s\S]*?)\]\);/)[1];
+  for (const k of NEVER) assert.equal(list.includes(`"${k}"`), false, k);
+  assert.doesNotMatch(list, /ANTHROPIC|OPENAI|BEDROCK|VERTEX|BASE_URL|TOKEN/);
+  // and the words of the command do not carry them either, with billing by use allowed or not
+  for (const allowed of [false, true]) for (const tool of ["claude", "codex"]) assert.doesNotMatch(JSON.stringify(A.commandFor(tool, "You tailor.", true, allowed)), /base[_-]?url|bedrock|vertex|auth[_-]?token/i, `${tool} ${allowed}`);
 });
 
 test("a test run that names no program finds none", () => {

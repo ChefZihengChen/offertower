@@ -126,14 +126,45 @@ test("the page's own AI (\"Tailor materials\"): started only for a run the guard
 test("what only the user does, on the page: those addresses answer 403 to anything else (a command of the user's AI, a script)", () => {
   const route = (r) => fs.readFileSync(path.join(SRC, "app", r), "utf8");
   // the whole address
-  for (const r of ["api/cards/[id]/confirm/route.ts", "api/resume/confirm/route.ts", "api/facts/route.ts", "api/cards/tailor-all/route.ts"])
+  // (api/cards/[id]/resume: the user's own wording of a resume line, which also answers "is this line still right"; api/resume: the base
+  // resume made again from the facts. Both were open in the first round: QA wrote a line through the first without the page)
+  for (const r of ["api/cards/[id]/confirm/route.ts", "api/resume/confirm/route.ts", "api/facts/route.ts", "api/cards/tailor-all/route.ts", "api/cards/[id]/resume/route.ts", "api/resume/route.ts"])
     assert.match(route(r), /export async function POST\(req: Request[^)]*\) \{\n(?:\s*\/\/[^\n]*\n)*\s*const no = pageOnly\(req\);[^\n]*\n\s*if \(no\) return no;/, `${r}: before anything is read`);
-  // some of its actions: starting the AI, letting it go on, the saved list (pausing is open to anybody: stopping is never refused)
-  assert.match(route("api/cards/[id]/route.ts"), /const PAGE_ONLY = \["tailor", "resume", "save", "unsave"\];/);
+  // some of its actions: starting the AI, letting it go on, the saved list, the pack made again from the facts and the form's answers
+  // written again (pausing is open to anybody: stopping is never refused)
+  assert.match(route("api/cards/[id]/route.ts"), /const PAGE_ONLY = \["tailor", "resume", "save", "unsave", "retry", "answers"\];/);
   assert.match(route("api/cards/[id]/route.ts"), /if \(PAGE_ONLY\.includes\(body\.action \?\? ""\)\) \{ const no = pageOnly\(req\); if \(no\) return no; \}/);
   assert.match(route("api/cards/route.ts"), /if \(b\?\.action !== undefined\) \{ const no = pageOnly\(req\); if \(no\) return no; \}/);
   assert.match(route("api/add/route.ts"), /if \(!b\.preview\) \{ const no = pageOnly\(req\); if \(no\) return no; \}/);
   assert.match(route("api/cards/tailoring/route.ts"), /pause_all"\) return [^\n]*\n[^\n]*resume_all[^\n]*\n\s*const no = pageOnly\(req\);/);
+});
+
+test("every address of the app that takes a POST is one of: the user's on the page, the AI's door, the guard's or the extension's own, or named here as still open", () => {
+  // A new address fails here until somebody says which it is. "open": answers any caller on this computer; what each does is beside it.
+  // The ones marked (waits) change what the user decided or wrote and wait for the guard line to say how they are closed.
+  const OPEN = {
+    "api/ai/route.ts": "which AI tool the page starts (waits)",
+    "api/profile/route.ts": "the profile (waits)",
+    "api/lang/route.ts": "the page's language",
+    "api/events/route.ts": "what was pressed, for the user's own counts on this computer",
+    "api/feed/route.ts": "today's jobs picked again",
+    "api/tasks/route.ts": "\"hand it to your AI\": a task for the chat AI (waits)",
+    "api/track/ask/route.ts": "\"did you apply?\" answered (waits, with applied)",
+    "api/track/cards/[id]/route.ts": "an application's progress and notes (waits, with applied)",
+    "api/track/updates/[id]/route.ts": "an update from the email check accepted or not (waits, with applied)",
+    "api/dev/tools/route.ts": "developer tools, off unless OJ_DEV_TOOLS=1",
+  };
+  const OWN = /^api\/(?:agent|guard|ext)\//;   // x-oj-token and the guard's commands; the guard's own checks; the extension's token
+  const all = fs.readdirSync(path.join(SRC, "app", "api"), { recursive: true }).map((f) => `api/${String(f).split(path.sep).join("/")}`).filter((f) => f.endsWith("/route.ts"));
+  const posts = all.filter((f) => /export async function (?:POST|PUT|PATCH|DELETE)\b/.test(fs.readFileSync(path.join(SRC, "app", f), "utf8")));
+  assert.ok(posts.length >= 20, "the addresses were found");
+  const unknown = posts.filter((f) => !OWN.test(f) && !(f in OPEN) && !/\bpageOnly\(req\)/.test(fs.readFileSync(path.join(SRC, "app", f), "utf8")));
+  assert.deepEqual(unknown, [], "neither the user's on the page (pageOnly) nor named as open");
+  assert.deepEqual(Object.keys(OPEN).filter((f) => !posts.includes(f)), [], "named as open, but gone");
+  // of the job's own address, what is still open besides stopping (pause, undo): the marks the chat AI can set through its own door too
+  const card = fs.readFileSync(path.join(SRC, "app", "api/cards/[id]/route.ts"), "utf8");
+  const actions = [...card.matchAll(/^\s{4}case "([a-z_]+)":/gm)].map((m) => m[1]), closed = JSON.parse(card.match(/const PAGE_ONLY = (\[[^\]]+\]);/)[1]);
+  assert.deepEqual(actions.filter((a) => !closed.includes(a)).sort(), ["applied", "apply_click", "pause", "reasons", "remove", "restore", "skip", "unapplied", "undo", "want"]);
 });
 
 test("every agent command is in the guard's list and the other way round", () => {

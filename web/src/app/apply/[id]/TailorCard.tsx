@@ -59,7 +59,8 @@ export function TailorCard({ locale, job, quota, ai, sample, problems }: {
       </>
     );
     acts = <>{stage === "paused" ? <button type="button" onClick={() => void s.resume()} aria-busy={s.busy} className={btn.primary}>{t("继续", "Resume")}</button>
-      : auto && <button type="button" onClick={() => void s.pause()} aria-busy={s.busy} className={btn.secondary}>{t("暂停", "Pause")}</button>}{undo}</>;
+      : auto && <button type="button" onClick={() => void s.pause()} aria-busy={s.busy} className={btn.secondary}>{t("暂停", "Pause")}</button>}{undo}
+      {stage === "paused" && whyNotMade(t, auto?.error, { ai })?.next.map((n) => n !== "retry" && <StepLink key={n.href} to={n} />)}</>;
   } else if (stage === "failed") {
     // adding experience does not help a resume that was too long, or could not be read
     const listed = auto?.error === "check_failed" && problems.length > 0, add = !listed || canAdd(problems);

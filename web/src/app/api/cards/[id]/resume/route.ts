@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getUser } from "@/lib/auth";
-import { refuseKeys } from "@/lib/guard";
+import { pageOnly, refuseKeys } from "@/lib/guard";
 import { json, one, q } from "@/lib/db";
 import { STALE_PACK, touched } from "@/lib/cards";
 import { factsOnFile, getProfile, stamp } from "@/lib/feed";
@@ -12,7 +12,12 @@ import type { Issue, Resume } from "@/lib/types";
 // The user's own changes to the wording of a tailored resume (the bullets' headings and sentences). Saved, then put
 // through the same check as every resume the AI writes (lib/resume.ts check, one page): what the facts do not back
 // is listed on the page and blocks the PDF until it is fixed, exactly as for a resume from the AI.
+// Writing a line here is also how the user answers "look at this line again" (the words they save are held to the facts as they are now):
+// like "Still right" (confirm/route.ts) it is theirs alone, on the page. The user's AI hands a resume in through `node oj.mjs`, where
+// it is logged and can be taken back.
 export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]/resume">) {
+  const no = pageOnly(req);
+  if (no) return no;
   const u = await getUser();
   const id = Number((await ctx.params).id);
   const b = (await req.json().catch(() => null)) as { edits?: unknown } | null;
