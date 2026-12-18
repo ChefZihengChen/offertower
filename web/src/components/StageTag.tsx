@@ -8,8 +8,10 @@ const LOOK: Partial<Record<Stage, string>> = { paused: tag.neutral, ready: tag.g
 
 /** Where a job stands, as a label. Ready and applied lead to the job's row on its page; plain: never a link (on that page
  *  itself). Nothing for a job that is only saved, or not decided: its buttons say it. */
-export function StageTag({ locale, stage, auto, cardId, plain = false }: { locale: Locale; stage: Stage | null; auto: Auto | null; cardId?: number | null; plain?: boolean }) {
-  const word = stageWord(tFor(locale), stage, auto);
+export function StageTag({ locale, stage, auto, cardId, plain = false, on = "" }: { locale: Locale; stage: Stage | null; auto: Auto | null; cardId?: number | null; plain?: boolean; on?: string }) {
+  // on: the day it was applied to, said after "已投" ("已投 · 12月15日")
+  const said = stageWord(tFor(locale), stage, auto);
+  const word = said && stage === "applied" && on ? `${said} · ${on}` : said;
   if (!word || !stage) return null;
   const look = stage === "tailoring" ? (auto?.state === "queued" ? tag.neutral : tag.info) : LOOK[stage] ?? tag.neutral;
   const href = plain || !cardId ? null : stage === "ready" ? `/apply#job-${cardId}` : stage === "applied" ? `/track#job-${cardId}` : null;

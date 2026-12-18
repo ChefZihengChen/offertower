@@ -1,15 +1,15 @@
 "use client";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { shortDate } from "@/app/track/track-text";
 import { FillDialog } from "@/components/FillDialog";
 import { FillProgress, OffConfirm, sendExtra, useFill, useTurnOff, type FillState, type Offer } from "@/components/FillParts";
 import { fillText, generalStopNote, okAtShown } from "@/components/fill-text";
+import { btn } from "@/components/ui";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText } from "@/lib/labels";
 import { EXTRA_DONE_NOTE_MS, extraLine, refreshNote, refreshText, swappedText } from "@/lib/refresh-core.mjs";
-import { dialogOpen } from "./card-keys";
+import { dialogOpen } from "./dialog-open";
 import { useGuardState } from "@/components/useGuardState";
 import { nextOffer, pickingUp, resumeDue, stoppedNow, visitDue, type OfferSlot } from "./visit-due";
 
@@ -26,12 +26,14 @@ const QUIET_MS = 1_000;
 
 type Said = { kind: "skipped" } | { kind: "off"; removed: number } | { kind: "offline" } | { kind: "note"; noPython: boolean };
 
-// The place under the title of Today: one small line saying when the job library was last updated, or the progress of the
+// The place under the title of the job library: one small line saying when the job library was last updated, or the progress of the
 // big-company jobs while they are being added, or how that ended; one thing at a time (docs/specs/大公司岗位_自动补设计.md).
 // It also opens the daily pop-up: on opening the page it asks the program whether there is something to download ("visit"),
-// and the pop-up waits for the first-use notice, any other dialog, and a user who is dragging or typing. When an update that
-// was running has ended, the page's data is read again, so new jobs show without a reload.
-export function RefreshNote({ locale, initial }: { locale: Locale; initial: FillState }) {
+// and the pop-up waits for the first-use notice, any other dialog, and a user who is dragging or typing.
+// When an update that was running has ended, the list is NOT drawn again by itself (the library is ordered by score, and rows
+// would jump while the user reads): a green line says so, with a button that orders the list again from page 1 (resort: the
+// library's address with no snapshot). The words of the update itself belong to the big-company line.
+export function RefreshNote({ locale, initial, resort }: { locale: Locale; initial: FillState; resort: string }) {
   const t = tFor(locale);
   const router = useRouter();
   const [offer, setOffer] = useState<OfferSlot<Offer> | null>(null);   // the pop-up: waiting for its moment, or open
@@ -56,12 +58,20 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
   useEffect(() => { if (focus) here.current?.focus(); }, [focus]);
   const toLine = () => setFocus((n) => n + 1);
 
-  // an update ended: read the page's data again
+  // an update ended: say so, and let the user choose when the list is ordered again (n: how many jobs came in, null when not known)
+  const [updated, setUpdated] = useState<{ n: number | null } | null>(null);
   const was = useRef(initial.running);
   useEffect(() => {
-    if (was.current && !s.running) router.refresh();
+    // the list is not drawn again by itself: only the green line below says so (a failed or offline run changed nothing)
+    if (was.current && !s.running && s.status !== "failed" && s.status !== "offline" && s.status !== "no_python") setUpdated({ n: s.imported ?? null });
     was.current = s.running;
-  }, [s.running, router]);
+  }, [s.running, s.status, s.imported]);
+  // a big-company update that ended well while this page was open
+  const [wasFinished, setWasFinished] = useState(finished);
+  if (finished !== wasFinished) {
+    setWasFinished(finished);
+    if (finished) setUpdated({ n: x.last_added ?? x.added ?? null });
+  }
 
   // ---------------------------------------------------------------- the first look of the day
   const visited = useRef<{ day: string; at: number; why: string; again: number | null }>({ day: "", at: 0, why: "", again: null });
@@ -202,6 +212,15 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
         )}
       </section>
     );
+  } else if (updated) {
+    line = (
+      <p data-refresh-done className={`${TONE.green} flex flex-wrap items-center gap-x-3 gap-y-2`} role="status">
+        <span>{updated.n != null && updated.n > 0
+          ? t(`岗位库更新好了，新进来 ${updated.n.toLocaleString("en-US")} 个。列表先不动，免得你看到一半顺序变了。`, `The job library is updated: ${updated.n.toLocaleString("en-US")} new job${updated.n === 1 ? "" : "s"}. The list stays as it is so nothing moves while you read.`)
+          : t("岗位库更新好了。列表先不动，免得你看到一半顺序变了。", "The job library is updated. The list stays as it is so nothing moves while you read.")}</span>
+        <button type="button" onClick={() => { setUpdated(null); router.push(resort); }} className={btn.secondarySm}>{t("按新的岗位库重排", "Re-sort with the new jobs")}</button>
+      </p>
+    );
   } else if (said?.kind === "off" && x.choice === "off") {
     line = wrap("plain", <>{fillText.turnedOff(t, said.removed)}{said.removed === 0 && link(fillText.undo(t), () => start({ choice: "on" }))}</>, { "data-extra-line": said.removed ? "R5" : "R4" });
   } else if (said?.kind === "skipped" && generalStopNote(x)) {
@@ -215,7 +234,7 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
   } else if (big && !big.append) {
     line = wrap(big.tone === "gray" ? "plain" : big.tone, (
       <>
-        {big.text}{big.search && <>{" "}<Link href="/search" className="font-medium underline">{fillText.search(t)}</Link></>}
+        {big.text}
         {big.action === "retry" && link(fillText.retry(t), () => start({ retry: true }))}
         {big.action === "continue" && <> · {link(fillText.resume(t), () => start({ continue: true }))}</>}
       </>

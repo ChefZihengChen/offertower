@@ -55,7 +55,7 @@ export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = f
     // AI is stopped: which stop and where to resume, not "could not confirm what you allow"
     if (typeof may === "object") return setNote(<>{fillStopped(t, may).text} <Link href={aiLogLink(t).href} className={linkLook}>{aiLogLink(t).text}</Link></>);
     if (may === "no") {
-      setNote(<>{errorText(locale, "fill_not_allowed")} <Link href="/profile#apply-auth" className={linkLook}>{t("改授权 →", "Change it →")}</Link></>);
+      setNote(<>{errorText(locale, "fill_not_allowed")} <Link href="/settings#apply-auth" className={linkLook}>{t("改授权 →", "Change it →")}</Link></>);
       return router.refresh();
     }
     const r = await askExt("batch-focus", { card_id: id });

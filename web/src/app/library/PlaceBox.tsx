@@ -7,10 +7,10 @@ import { PAGE_SHOWN_AGAIN } from "./SearchForm";
 
 // The search page's place box (docs/specs/地点联想_设计.md): type a city, a state or "remote", in Chinese or English,
 // and pick from what the job pool has. The value sent is in a hidden input: the picked suggestion's value ("Chicago, IL",
-// "CA", "remote"), or the typed text when nothing was picked, which the page reads (search/page.tsx resolvePlace).
+// "CA", "remote"), or the typed text when nothing was picked, which the page reads (library/place.ts resolvePlace).
 // A combobox in the ARIA sense: arrows move, Enter picks, Escape closes then clears.
 // label: states are English in both languages ("New Jersey (NJ)"); hint: the Chinese name, a small grey note, Chinese interface only.
-type Item = { value: string; label: string; kind: "city" | "state" | "region" | "remote"; count?: number; hint?: string };
+type Item = { value: string; label: string; kind: "city" | "state" | "region" | "remote" | "any"; count?: number; hint?: string };
 
 // When /api/places cannot be reached: states, the Bay Area and "remote" from the local list, without counts.
 function offline(text: string, locale: Locale): Item[] {
@@ -31,7 +31,11 @@ function offline(text: string, locale: Locale): Item[] {
   return out.slice(0, 8);
 }
 
-export function PlaceBox({ name, value: initValue, label: initLabel, locale }: { name: string; value: string; label: string; locale: Locale }) {
+/** placeholder: what an empty box means (the library: "my places: CA, WA"); changed: the box is not at its default (a thicker
+ *  blue frame); id: for a visible label. The first suggestion is always "anywhere" (value "any"). */
+export function PlaceBox({ name, value: initValue, label: initLabel, locale, placeholder, changed = false, id: inputId, className = "w-full sm:w-56" }: {
+  name: string; value: string; label: string; locale: Locale; placeholder?: string; changed?: boolean; id?: string; className?: string;
+}) {
   const t = tFor(locale);
   const id = useId();
   const listId = `${id}-list`;
@@ -72,7 +76,8 @@ export function PlaceBox({ name, value: initValue, label: initLabel, locale }: {
   const pick = (it: Item) => { setText(it.label); setValue(it.value); setOpen(false); setActive(-1); setItems(null); };
   const clear = () => { setText(""); setValue(""); setItems(null); setActive(-1); load(""); input.current?.focus(); };
 
-  const list = items ?? [];
+  const anywhere: Item = { value: "any", label: t("不限地点", "Anywhere"), kind: "any" };
+  const list = items === null ? [] : [anywhere, ...items];
   const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
@@ -98,10 +103,11 @@ export function PlaceBox({ name, value: initValue, label: initLabel, locale }: {
   const noJobsState = typedState?.label;
 
   return (
-    <div className="relative w-full sm:w-56">
+    <div className={`relative ${className}`}>
       <input type="hidden" name={name} value={value} />
       <input
         ref={input}
+        id={inputId}
         type="text"
         role="combobox"
         aria-label={t("地点", "Place")}
@@ -111,7 +117,7 @@ export function PlaceBox({ name, value: initValue, label: initLabel, locale }: {
         aria-activedescendant={open && active >= 0 ? `${id}-o${active}` : undefined}
         autoComplete="off"
         spellCheck={false}
-        placeholder={t("城市、州或远程", "City, state or remote")}
+        placeholder={placeholder ?? t("城市、州或远程", "City, state or remote")}
         value={text}
         onChange={(e) => { setText(e.target.value); setValue(e.target.value.trim()); setOpen(true); load(e.target.value); }}
         onFocus={show}
@@ -119,7 +125,7 @@ export function PlaceBox({ name, value: initValue, label: initLabel, locale }: {
         onBlur={() => { setOpen(false); setActive(-1); }}
         onKeyDown={onKey}
         // h-full: the search row stretches this box's wrapper to the height of the boxes next to it, and the input follows
-        className={`h-full min-h-10 w-full rounded-md border border-slate-300 bg-white py-2 pl-3 text-sm placeholder:text-slate-500 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-blue-600 ${text ? "pr-10" : "pr-3"}`}
+        className={`h-full min-h-10 w-full rounded-md bg-white py-2 pl-3 text-sm ${changed ? "border-2 border-blue-600" : "border border-slate-300"} placeholder:text-slate-500 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-blue-600 ${text ? "pr-10" : "pr-3"}`}
       />
       {text && (
         <button type="button" aria-label={t("清空地点", "Clear place")} onMouseDown={(e) => e.preventDefault()} onClick={clear}
@@ -129,7 +135,7 @@ export function PlaceBox({ name, value: initValue, label: initLabel, locale }: {
       )}
       {open && (
         <div className="absolute left-0 right-0 top-full z-20 sm:right-auto sm:w-96 mt-1 overflow-hidden rounded-md border border-slate-200 bg-white shadow-lg">
-          {empty && <p className="px-3 pt-2 pb-1 text-xs text-slate-500">{t("打城市或州名，中英文都行；也可以打「远程」。", "Type a city or state, or “remote”.")}{list.length > 0 && t(" 岗位最多的城市：", " Cities with the most jobs:")}</p>}
+          {empty && <p className="px-3 pt-2 pb-1 text-xs text-slate-500">{t("打城市或州名，中英文都行；也可以打「远程」。", "Type a city or state, or “remote”.")}{!!items?.length && t(" 岗位最多的城市：", " Cities with the most jobs:")}</p>}
           <ul id={listId} role="listbox" aria-label={t("地点建议", "Place suggestions")}>
             {list.map((it, i) => (
               <li key={`${it.kind}:${it.value}`} id={`${id}-o${i}`} role="option" aria-selected={i === active}
@@ -140,7 +146,7 @@ export function PlaceBox({ name, value: initValue, label: initLabel, locale }: {
               </li>
             ))}
           </ul>
-          {!empty && items !== null && list.length === 0 && (
+          {!empty && items !== null && items.length === 0 && (
             <p className="px-3 py-2 text-sm text-slate-500" role="status">{noJobsState
               ? t(`${noJobsState} 现在没有岗位。`, `No jobs in ${noJobsState} right now.`)
               : t("岗位库里没有这个地点的岗位。试试州名，或换个写法。", "No jobs in that place. Try the state, or another spelling.")}</p>

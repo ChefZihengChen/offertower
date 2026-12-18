@@ -32,7 +32,7 @@ export function ApplyAuthForm({ locale, value, chosen }: { locale: Locale; value
   const rows = [["does", t("会做", "Does")], ["doesNot", t("不会做", "Does not")], ["uses", t("用到的个人信息", "Personal details used")]] as const;
   return (
     <fieldset className="min-w-0 rounded-lg border border-slate-200 p-4" data-apply-auth={shown}>
-      <legend className="sr-only">{t("投递授权", "What you let us do")}</legend>
+      <legend className="sr-only">{t("投递授权", "What you let it do")}</legend>
       <div className="space-y-3">
         {LEVELS.map((k) => (
           <label key={k} className="flex cursor-pointer items-start gap-2.5 text-sm">
@@ -85,7 +85,7 @@ export function ApplyAuthAsk({ locale, value, chosen }: { locale: Locale; value:
           </label>
         ))}
       </div>
-      {saidSomething ? note : <p className="mt-2 min-h-5 text-xs text-slate-500">{t("以后在「我的档案」里随时能改。", "Change it any time in Profile.")}</p>}
+      {saidSomething ? note : <p className="mt-2 min-h-5 text-xs text-slate-500">{t("以后在「设置」里随时能改。", "Change it any time in Settings.")}</p>}
     </fieldset>
   );
 }

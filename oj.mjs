@@ -36,12 +36,11 @@
 //                                         An email suggestion waits for the user to confirm on the web page; the AI cannot confirm
 //   node oj.mjs jobs add <file>           add a job the user pasted in the chat ({ company, title, url?, location?, jd_text })
 //   node oj.mjs jobs import [file]        load the jobs pipeline/run.py found (default pipeline/out/jobs.v1.jsonl.gz)
-//   node oj.mjs jobs pick <n>             the best n jobs (1-30) the extension can fill ("jobs"), the better ones that need the
-//                                         user's own account ("needs_you"), the day's goal and what is left. Marks nothing as wanted;
-//                                         if today's job list is not made yet it is made now, as opening the Today page does
-//   node oj.mjs want <id...> [--force]    mark jobs the user agreed to as "want" (ids from jobs pick: card:<n> or job:<key>, at most 30);
-//                                         a task to tailor each is made. At the day's goal it refuses: --force only when the user
-//                                         said in the chat that they want more than the goal
+//   node oj.mjs jobs pick <n>             the best n jobs (1-30) of the job library the extension can fill ("jobs"), the better ones that
+//                                         need the user's own account ("needs_you"), and how many were sent today. n is what the
+//                                         user said. Marks nothing as wanted
+//   node oj.mjs want <id...>              mark jobs the user agreed to as "want" (ids from jobs pick: card:<n> or job:<key>, at most 30);
+//                                         a task to tailor each is made
 //   node oj.mjs unwant <card:n...>        take the mark back (the page's Undo) and close the task; a job already applied to stays
 //   There is no command that submits an application: the user clicks Submit. Record "applied" only with track submit.
 //
@@ -57,8 +56,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEV = process.env.OJ_DATA_DIR ? path.resolve(process.env.OJ_DATA_DIR) : path.join(HERE, "web", ".devdata");
 const args = process.argv.slice(2);
 const asJson = args.includes("--json");
-const force = args.includes("--force");
-const pos = args.filter((a) => a !== "--json" && a !== "--force");
+const pos = args.filter((a) => a !== "--json" && a !== "--force");   // --force meant "past the day's goal": there is no goal now, an old one is ignored
 
 const HELP = `usage: node oj.mjs <command>
   doctor
@@ -74,7 +72,7 @@ const HELP = `usage: node oj.mjs <command>
   jobs add <file>
   jobs import [file]
   jobs pick <n>
-  want <card:n|job:key>... [--force]
+  want <card:n|job:key>...
   unwant <card:n>...
 add --json for the raw answer`;
 
@@ -195,7 +193,7 @@ async function call(method, route, body, timeout = 150_000) {
   // (also on a user_only refusal: its `see` is the page where the user makes the choice themselves)
   if ((res.ok || data.code === "user_only") && typeof data.see === "string" && data.see.startsWith("/")) data.open = where() + data.see;
   // where the user changes how far the app and the AI may go (only the user can)
-  if (res.ok && route === "profile" && data.profile && data.profile.apply_auth !== undefined) data.apply_auth_url = where() + "/profile#apply-auth";
+  if (res.ok && route === "profile" && data.profile && data.profile.apply_auth !== undefined) data.apply_auth_url = where() + "/settings#apply-auth";
   // profile.ask_user: questions only the user can answer on the web page (today: an F-1 student's "is your CPT or OPT approved?"); the full link is where they do it
   if (res.ok && route === "profile" && data.profile && Array.isArray(data.profile.ask_user))
     for (const it of data.profile.ask_user) if (it && typeof it.url === "string" && it.url.startsWith("/")) it.open = where() + it.url;
@@ -203,8 +201,8 @@ async function call(method, route, body, timeout = 150_000) {
     out({ ok: false, code: "no_token", message: "The app refused the token. Restart it (npm run dev) and try again." }, 1);
   if (res.ok && route === "jobs/import" && !asJson) {
     const n = (k) => Number(data[k] ?? 0).toLocaleString("en-US");
-    process.stdout.write(`导入完成：新增 ${n("imported")} 个岗位，更新 ${n("updated")} 个（其中已关闭 ${n("closed")} 个），清掉样例 ${n("samples_removed")} 个。打开 ${data.open ?? "/today"} 看。\n`);
-    process.stdout.write(`Imported: ${n("imported")} new jobs, ${n("updated")} updated (${n("closed")} closed), ${n("samples_removed")} sample jobs removed. Open ${data.open ?? "/today"}.\n`);
+    process.stdout.write(`导入完成：新增 ${n("imported")} 个岗位，更新 ${n("updated")} 个（其中已关闭 ${n("closed")} 个），清掉样例 ${n("samples_removed")} 个。打开 ${data.open ?? "/library"} 看。\n`);
+    process.stdout.write(`Imported: ${n("imported")} new jobs, ${n("updated")} updated (${n("closed")} closed), ${n("samples_removed")} sample jobs removed. Open ${data.open ?? "/library"}.\n`);
     process.exit(0);
   }
   out(data, res.ok ? 0 : res.status === 422 || res.status === 404 ? 2 : 1);
@@ -266,8 +264,7 @@ switch (cmd === "stop" ? "stop" : `${cmd ?? ""} ${sub ?? ""}`.trim()) {
       const okId = cmd === "want" ? (v) => /^card:\d{1,12}$/i.test(v) || /^job:[A-Za-z0-9._:/-]{3,300}$/.test(v) : (v) => /^card:\d{1,12}$/i.test(v);
       if (!ids.length || ids.length > 30 || !ids.every(okId))
         out({ ok: false, code: "bad_ids", message: cmd === "want" ? "Give 1 to 30 ids: card:<n> or job:<job_key>, as jobs pick shows them." : "Give 1 to 30 ids: card:<n>." }, 2);
-      if (cmd === "unwant" && force) out({ ok: false, code: "bad_args", message: "unwant has no --force." }, 2);
-      await call("POST", cmd, cmd === "want" ? { ids, force } : { ids });
+      await call("POST", cmd, { ids });
     }
     else if (cmd === "jobs" && sub === "import") {
       // only a path relative to this folder goes to the app; the app reads the file itself

@@ -43,9 +43,9 @@ export function Onboarding({ locale, profile, email, factCount: count, plan }: {
   // While there are no facts yet, going to the jobs is the second choice, not the main one: without facts no resume
   // can be written for a job they want.
   const toToday = step === 3 && count === 0 ? (
-    <Link href="/today" className="block rounded-md border border-slate-300 px-4 py-2 text-center text-slate-700 hover:bg-slate-50">{t("以后再补经历，先看今天的岗位", "Do this later and see today's jobs first")}</Link>
+    <Link href="/library" className="block rounded-md border border-slate-300 px-4 py-2 text-center text-slate-700 hover:bg-slate-50">{t("以后再补经历，先看岗位库", "Do this later and see the job library first")}</Link>
   ) : (
-    <Link href="/today" className="block rounded-md bg-blue-700 px-4 py-2 text-center text-white hover:bg-blue-800">{t("去看今天的岗位", "See today's jobs")}</Link>
+    <Link href="/library" className="block rounded-md bg-blue-700 px-4 py-2 text-center text-white hover:bg-blue-800">{t("去岗位库", "Go to the job library")}</Link>
   );
 
   return (
@@ -88,12 +88,12 @@ export function Onboarding({ locale, profile, email, factCount: count, plan }: {
             <div>
               <h1 className="text-xl font-semibold">{t("讲讲你的经历", "Tell us your experience")}</h1>
               <p className="mt-1 text-sm text-slate-600">{t(
-                "简历只能用你讲过的经历来写，所以要先把它们记下来：你的 AI 会读你的旧简历（或者从头问你），一段经历一段经历地问清背景、你自己具体做了什么、怎么做的、结果怎样。答得越具体，简历越好写。这一步可以晚点再做：今天的岗位已经可以看了。",
-                "Resumes are written only from the experience you give us, so it has to be recorded first: your own AI reads your old resume (or asks you from scratch), one experience at a time, on the setting, what you did yourself, how you did it and what came of it. The more specific your answers, the better the resume. You may also do this later: today's jobs are already there to see.")}</p>
+                "简历只能用你讲过的经历来写，所以要先把它们记下来：你的 AI 会读你的旧简历（或者从头问你），一段经历一段经历地问清背景、你自己具体做了什么、怎么做的、结果怎样。答得越具体，简历越好写。这一步可以晚点再做：岗位库已经可以看了。",
+                "Resumes are written only from the experience you describe, so it has to be recorded first: your own AI reads your old resume (or asks you from scratch), one experience at a time, on the setting, what you did yourself, how you did it and what came of it. The more specific your answers, the better the resume. You may also do this later: the job library is already there to see.")}</p>
               <p className="mt-1 text-sm text-slate-600">{t(
-                `每讲清一件事，就记成一条「事实」（现在有 ${count} 条）。简历只用这些事实来写，不会替你编。不用一次讲完：随时可以去看今天的岗位，回来从停下的地方接着聊。`,
-                `Each thing you describe is recorded as a fact (${count} so far). Resumes are written only from these facts and nothing is made up for you. You do not have to finish in one go: see today's jobs at any time and pick it up where you stopped.`)}</p>
-              <p className="mt-2 text-sm lg:hidden"><Link href="/today" className="font-medium text-blue-700 underline">{t("去看今天的岗位", "See today's jobs")} →</Link></p>
+                `每讲清一件事，就记成一条「事实」（现在有 ${count} 条）。简历只用这些事实来写，不会替你编。不用一次讲完：随时可以去看岗位库，回来从停下的地方接着聊。`,
+                `Each thing you describe is recorded as a fact (${count} so far). Resumes are written only from these facts and nothing is made up for you. You do not have to finish in one go: look at the job library at any time and pick it up where you stopped.`)}</p>
+              <p className="mt-2 text-sm lg:hidden"><Link href="/library" className="font-medium text-blue-700 underline">{t("去岗位库", "Go to the job library")} →</Link></p>
             </div>
             <HandToAi locale={locale} phrase={t("开始", "start")}
               why={t("读旧简历、把经历问清楚、写第一份底稿简历，都由你自己的 AI 来做（Claude Code、Codex 或 Antigravity，用你已有的订阅，不用另外付费）。做完后刷新这一页，进度会显示在这一页上。",
@@ -110,7 +110,7 @@ export function Onboarding({ locale, profile, email, factCount: count, plan }: {
       <aside className="space-y-4 text-sm">
         {step === 3 && <div className="max-lg:hidden"><InterviewProgress locale={locale} plan={plan} /></div>}
         <div className="rounded-lg border border-slate-200 p-4 max-lg:hidden">
-          <p className="font-medium">{t("开始推送前要填的", "Needed before the feed starts")}</p>
+          <p className="font-medium">{ready ? t("岗位库已经按你的条件排了", "The job library now sorts by your conditions") : t("岗位库按你的条件排，要先填这些", "Needed before the job library sorts for you")}</p>
           <ul className="mt-2 space-y-1">
             {REQUIRED.map((r) => (
               <li key={r.key} className={missing.some((m) => m.key === r.key) ? "text-slate-500" : "text-emerald-700"}>
@@ -126,7 +126,7 @@ export function Onboarding({ locale, profile, email, factCount: count, plan }: {
           {count > 0 && <p className="mt-2 text-slate-500">{t("用这些事实写成的底稿简历在「我的档案」的「简历」里。", "The base resume written from them is under Resume in your profile.")} <Link href="/profile#resume"className="underline">{t("看简历", "Open it")}</Link></p>}
         </div>
         {ready ? toToday : (
-          <p className="text-slate-500 max-lg:hidden">{t(`还差：${missing.map((m) => m.zh).join("、")}。填完就开始推送。`, `Still needed: ${missing.map((m) => m.en).join(", ")}. The feed starts once they are done.`)}</p>
+          <p className="text-slate-500 max-lg:hidden">{t(`还差：${missing.map((m) => m.zh).join("、")}。填完后岗位库才会按你的条件排。`, `Still needed: ${missing.map((m) => m.en).join(", ")}. Once they're in, the job library sorts by what you look for.`)}</p>
         )}
       </aside>
     </div>
@@ -178,9 +178,6 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
   const [picked, setPicked] = useState<string | null>(null);
   const tz = picked ?? (proposeZone ? device : null) ?? p.timezone;
   const zones = useMemo(() => (device ? timeZones(tz) : [...new Set([...US_ZONES, tz])]), [device, tz]);
-  // question 7 (onboarding only): jobs per day, the saved goal or 10; the profile page has its own block for it
-  const [limit, setLimit] = useState(String(p.daily_limit ?? 10));
-  const limitOk = /^\d{1,2}$/.test(limit) && Number(limit) >= 1 && Number(limit) <= 50;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const miss = missingBasics({ ...f, grad_date: f.grad_date || null, visa_status: f.visa_status || null });
@@ -190,24 +187,22 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
     setErr("");
     // The language the user is reading now goes with the answers, so emails and AI text come in it.
     const f1Sent = f.visa_status === "f1_student" && f1 ? f1 : null;
-    const r = await send<{ timezone?: string }>("/api/profile", { ...f, f1_work: f1Sent, seeking, locale, ...(picked !== null || proposeZone ? { timezone: tz } : {}),
-      ...(compact ? {} : { daily_limit: Number(limit) }) });
+    const r = await send<{ timezone?: string }>("/api/profile", { ...f, f1_work: f1Sent, seeking, locale, ...(picked !== null || proposeZone ? { timezone: tz } : {}) });
     setBusy(false);
     if (!r.ok) return setErr(errorText(locale, r.code));
     setPicked(null);
     setChosen(seeking);
     onSaved({ ...p, ...f, seeking, school: f.school || null, degree: f.degree || null, major: f.major || null,
       grad_date: f.grad_date ? `${f.grad_date}-01` : null, visa_status: f.visa_status || null, locale, timezone: r.data.timezone ?? tz,
-      onboarding: { ...p.onboarding, ...(compact ? {} : { daily_limit_chosen: true }), f1_work: f1Sent ?? undefined },
-      ...(compact ? {} : { daily_limit: Number(limit) }) });
+      onboarding: { ...p.onboarding, f1_work: f1Sent ?? undefined } });
   }
   const label = "mb-1.5 block text-sm font-medium";
   return (
     <form onSubmit={save} className="space-y-6">
       {!compact && (
         <div>
-          <h1 className="text-xl font-semibold">{t("先回答七个问题", "Seven questions first")}</h1>
-          <p className="mt-1 text-sm text-slate-600">{t("我们按这些回答每天给你挑岗位。大约 1 分钟，之后随时能改。", "We pick your jobs each day from these answers. It takes about a minute and you can change them at any time.")}{" "}
+          <h1 className="text-xl font-semibold">{t("先回答六个问题", "Six questions first")}</h1>
+          <p className="mt-1 text-sm text-slate-600">{t("岗位库按这些回答筛选和排序。大约 1 分钟，之后随时能改。", "The job library filters and sorts by these answers. It takes about a minute and you can change them any time.")}{" "}
             <NoticeLink className="text-blue-700 underline" /></p>
         </div>
       )}
@@ -221,7 +216,7 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
             </button>
           ))}
         </div>
-        <p className="mt-1 text-xs text-slate-500">{t("不确定就选「需要」：我们会去掉写明不担保和只招公民的岗位，有 H-1B 记录或写明欢迎 OPT/CPT 的排在前面，没查到担保记录的排在后面。选「不需要」就不按担保筛选。", "Not sure? Choose Yes: jobs that say no or are citizens-only are left out, jobs with H-1B records or that welcome OPT/CPT come first, and jobs with no record come last. With No, sponsorship does not filter anything.")}</p>
+        <p className="mt-1 text-xs text-slate-500">{t("不确定就选「需要」：岗位库会去掉写明不担保和只招公民的岗位，有 H-1B 记录或写明欢迎 OPT/CPT 的排在前面，没查到担保记录的排在后面。选「不需要」就不按担保筛选。", "Not sure? Choose Yes: jobs that say no or are citizens-only are left out, jobs with H-1B records or that welcome OPT/CPT come first, and jobs with no record come last. With No, sponsorship does not filter anything.")}</p>
         {f.needs_sponsor === true && (
           <label className="mt-2 flex items-start gap-2 text-sm text-slate-700">
             <input type="checkbox" className="mt-0.5" checked={f.show_no_sponsor} onChange={(e) => setF({ ...f, show_no_sponsor: e.target.checked })} />
@@ -268,7 +263,7 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
         </div>
         <p className="mt-1 text-xs text-slate-500">
           {chosen === null && f.grad_date && t("已按你的毕业时间先选了一项，不对可以改。", "Chosen from your graduation date; change it if it is wrong. ")}
-          {t("我们只推你选的这一类。实习只推在你毕业之前开始的；全职只推应届和入门级，不推要求的工作年限比你多的。", "Only the kind you choose is shown. Internships must start before you graduate; full-time jobs are new-graduate and entry-level ones, not ones that ask for more experience than you have.")}
+          {t("岗位库默认只放你选的这一类。实习只放在你毕业之前开始的；全职只放应届和入门级，不放要求的工作年限比你多的。","Only the kind you choose is shown. Internships must start before you graduate; full-time jobs are new-graduate and entry-level ones, not ones that ask for more experience than you have.")}
         </p>
       </div>
       <div>
@@ -279,28 +274,6 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
         <span className={label}>{t("6. 想去的地方（可多选）", "6. Places you want (pick any)")}</span>
         <Chips options={PLACES} value={f.target_places} onChange={(v) => setF({ ...f, target_places: v })} locale={locale} />
       </div>
-      {!compact && (
-        <div>
-          <span className={label} id="q-daily-limit">{t("7. 每天投几份？", "7. How many jobs a day do you want to apply to?")}</span>
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-labelledby="q-daily-limit">
-            {[3, 5, 10, 20].map((n) => (
-              <button type="button" key={n} aria-pressed={Number(limit) === n} onClick={() => setLimit(String(n))}
-                className={`rounded-md border px-4 py-1.5 text-sm ${Number(limit) === n ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300"}`}>
-                {n}{n === 10 && <span className="ml-1 text-xs opacity-80">{t("默认", "default")}</span>}
-              </button>
-            ))}
-            <label className="flex items-center gap-1.5 text-sm text-slate-600">{t("或", "or")}
-              <input type="number" inputMode="numeric" min={1} max={50} value={limit} onChange={(e) => setLimit(e.target.value)} aria-invalid={!limitOk || undefined}
-                aria-label={t("每天投几份（1 到 50）", "Jobs per day (1 to 50)")} className={`w-20 rounded-md border px-2 py-1.5 ${limitOk ? "border-slate-300" : "border-rose-500"}`} />
-              {t("份（1–50）", "(1–50)")}
-            </label>
-          </div>
-          {!limitOk && <p role="alert" className="mt-1 text-sm text-rose-700">{errorText(locale, "bad_daily_limit")}</p>}
-          <p className="mt-1 text-xs text-slate-500">{t(
-            "我们每天按这个数给你挑岗位。每一份定制简历，你的 AI 大约要写两轮，所以数字越大，用掉的订阅额度越多，一天 20 份可能会碰到额度上限。拿不准就选 10，以后在「我的档案」里随时能改。",
-            "We pick this many jobs for you each day. Your AI writes each tailored resume in about two rounds, so the bigger the number, the more of your plan it uses; 20 a day may hit your plan's limit. If unsure, choose 10; you can change it on your profile at any time.")}</p>
-        </div>
-      )}
       <fieldset>
         <legend className={label}>{t("学校、学位和专业（可以先空着）", "School, degree and major (optional)")}</legend>
         <div className="grid gap-3 sm:grid-cols-3">
@@ -312,7 +285,7 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
           <input aria-label={t("专业（用英文写）", "Major")} placeholder={t("专业（用英文写）", "Major")} value={f.major} onChange={(e) => setF({ ...f, major: e.target.value })} maxLength={120} className="min-w-0 rounded-md border border-slate-300 px-3 py-2" />
         </div>
         <p className="mt-1 text-xs text-slate-500">{t(
-          "岗位写明只招某个学位或点名专业时，用它来判断适不适合你（比如只招博士生的实习不会推给硕士生）。你的 AI 读完旧简历后，会根据你的事实帮你填好。",
+          "岗位写明只招某个学位或点名专业时，用它来判断适不适合你（比如只招博士生的实习，硕士生的岗位库里默认不放）。你的 AI 读完旧简历后，会根据你的事实帮你填好。",
           "Used when a posting is for one degree only or names majors (an internship for PhD students is not shown to a master's student, for example). Your AI fills it in from your facts once it has read your old resume.")}</p>
       </fieldset>
       <label className="block">
@@ -322,11 +295,13 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
         </select>
         <span className="mt-1 block text-xs text-slate-500">
           {proposeZone && t("已按这台设备选好，不对可以改。", "Chosen from this device; change it if it is wrong. ")}
-          {t("回答申请表里关于时区和地点的问题时用它。以后只有你自己在这里或「我的档案」里改，它才会变。", "Used to answer time zone and location questions on application forms. Afterwards it changes only when you change it here or in your profile.")}
+          {compact
+            ? t("回答申请表里关于时区和地点的问题时用它。只有你自己在这里改了，它才会变。", "Used to answer time zone and location questions on application forms. It changes only when you change it here.")
+            : t("回答申请表里关于时区和地点的问题时用它。以后只有你自己在这里或「我的档案」里改，它才会变。", "Used to answer time zone and location questions on application forms. Afterwards it changes only when you change it here or in your profile.")}
         </span>
       </label>
       <Failed text={err} />
-      <button disabled={busy || miss.length > 0 || (!compact && !limitOk)} className="rounded-md bg-blue-700 px-5 py-2 text-white disabled:opacity-40">
+      <button disabled={busy || miss.length > 0} className="rounded-md bg-blue-700 px-5 py-2 text-white disabled:opacity-40">
         {busy ? t("正在保存…", "Saving…") : err ? t("再试一次", "Try again") : compact ? t("保存", "Save") : t("保存，下一步", "Save and continue")}
       </button>
       {miss.length > 0 && <p className="!mt-2 text-sm text-slate-500">{t(`还没答：${miss.map((m) => m.zh).join("、")}`, `Not answered yet: ${miss.map((m) => m.en).join(", ")}`)}</p>}
@@ -408,8 +383,8 @@ function WhatNext({ locale, complete }: { locale: Locale; complete: boolean }) {
           <Link href="/profile#resume"className="font-medium underline">{t("看我的简历", "Open my resume")}</Link>
         </li>
         <li>
-          {t("每天按你的条件挑一批新岗位，放在「今天的岗位」。", "Each day a new set of jobs picked for your answers is on Today.")}{" "}
-          <Link href="/today" className="font-medium underline">{t("去看今天的岗位", "See today's jobs")}</Link>
+          {t("岗位库按你的条件，把最对口的排在最前面。", "The job library puts the jobs that fit you best first.")}{" "}
+          <Link href="/library" className="font-medium underline">{t("去岗位库", "Go to the job library")}</Link>
         </li>
         <li>{t("看到合适的岗位，点【定制材料】：你的 AI 按这个岗位改写简历、备好申请表的答案，写好后出现在「等待投递」。你检查之后自己提交。还没想好的先点【收藏】。", "Press \"Tailor materials\" on a job you like: your AI tailors your resume to it and prepares the form answers, and the job shows up in Ready to apply. You check them and submit yourself. Not sure yet? Press \"Save\".")}</li>
       </ol>

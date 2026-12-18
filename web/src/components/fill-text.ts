@@ -56,7 +56,7 @@ export const fillText = {
   retry: (t: T) => t("现在再试", "Try now"),
   resume: (t: T) => t("继续更新", "Continue updating"),
   undo: (t: T) => t("撤销", "Undo"),
-  search: (t: T) => t("去搜岗位 →", "Search →"),
+  search: (t: T) => t("去岗位库看 →", "See the library →"),
   from: (t: T, first: boolean, lastMb: number | null = null) => t("来自 Stapply · ", "From Stapply · ") + sizeText(t, first, lastMb),
   steps: (t: T) => [t("下载", "Download"), t("整理", "Sort"), t("放进岗位库", "Add to library")],
   done: (t: T) => t("（完成）", " (done)"),
@@ -65,8 +65,8 @@ export const fillText = {
   // what the buttons and the first look answer
   skipped: (t: T) => stoppedToday(t),
   turnedOff: (t: T, removed: number) => removed > 0
-    ? t(`以后不要大公司岗位了，移除了 ${num(removed)} 个岗位。想要的时候，去「我的档案」打开。`, `Big-company jobs are off. ${num(removed)} job${removed === 1 ? "" : "s"} removed. You can turn them back on in your profile.`)
-    : t("以后不要大公司岗位了。想要的时候，去「我的档案」打开。", "Big-company jobs are off. You can turn them back on in your profile."),
+    ? t(`以后不要大公司岗位了，移除了 ${num(removed)} 个岗位。想要的时候，去「设置」打开。`, `Big-company jobs are off. ${num(removed)} job${removed === 1 ? "" : "s"} removed. You can turn them back on in Settings.`)
+    : t("以后不要大公司岗位了。想要的时候，去「设置」打开。", "Big-company jobs are off. You can turn them back on in Settings."),
   offline: (t: T) => t("没连上大公司岗位的来源。", "Could not reach the source of the big-company jobs."),
   notStarted: (t: T) => t("没能开始，过一会儿再试。", "It could not start. Try again in a moment."),
   noPython: (t: T) => t("没找到 Python，现在下载了也用不上。装好 Python 3 后重启网页。", "Python was not found, so the data can't be used yet. Install Python 3 and restart the web app."),
@@ -75,7 +75,6 @@ export const fillText = {
   offTitle: (t: T) => t("以后不要大公司岗位了？", "No more big-company jobs?"),
   offRemove: (t: T, n: number) => t(`岗位库里的 ${num(n)} 个大公司岗位会移除。`, `${jobs(n)} will be removed from your library.`),
   offKeep: (t: T, n: number) => t(`你收藏过、定制过材料、已投或标了不合适的 ${num(n)} 个会留下，做好的简历也在。`, `The ${num(n)} you saved, had materials made for, applied to or marked Not a fit stay${n === 1 ? "s" : ""}, with the resumes already made.`),
-  offToday: (t: T, n: number) => t(`其中 ${num(n)} 个在「今天的岗位」里，你还没选，今天的推荐会变少。`, `${num(n)} of them ${n === 1 ? "is" : "are"} in Today and not decided yet, so today's picks get shorter.`),
   offStop: (t: T) => t("正在更新的也会停下。", "What is being updated now stops too."),
   offAgain: (t: T) => t("数字刚才变了，请再确认一次。", "The numbers just changed. Please confirm again."),
   offYes: (t: T) => t("关掉并移除", "Turn off and remove"),

@@ -1,6 +1,6 @@
 // What the pages say about the big-company jobs (on by default, can be turned off) (docs/specs/大公司岗位_设计.md), on a real server of its own (own port,
-// data folder and build folder), in Chinese and English: no question box on Today, the lines about how it went, the switch on the
-// profile, the source of a job and "check the company site", no made-up posting date, and the answer to a LinkedIn link.
+// data folder and build folder), in Chinese and English: no question box on the job library, the lines about how it went, the switch in
+// Settings, the source of a job and "check the company site", no made-up posting date, and the answer to a LinkedIn link.
 // Nothing is fetched: the switch is only set in this test's own database, and the last refresh is "just now". Every company
 // and person here is invented.
 import test from "node:test";
@@ -51,7 +51,7 @@ test("the big-company jobs on the pages, in both languages", { timeout: 300_000 
   const ASK = /data-big-ask|data-fill-dialog|data-fill-bar/;   // the pop-up and the bar come from the open page, never with the HTML of an idle one
 
   await start();
-  assert.doesNotMatch(await html("/today", "zh"), ASK, "no profile yet: not asked");
+  assert.doesNotMatch(await html("/library", "zh"), ASK, "no profile yet: not asked");
 
   let want = 0;
   await inDb(async (q) => {
@@ -71,11 +71,11 @@ test("the big-company jobs on the pages, in both languages", { timeout: 300_000 
   });
 
   // opening the page decides on the pop-up (POST /api/refresh/extra { visit }); the HTML has neither it nor a question
-  let page = await html("/today", "zh");
+  let page = await html("/library", "zh");
   assert.doesNotMatch(page, ASK);
-  assert.doesNotMatch(await html("/today", "en"), ASK);
-  // never asked counts as on: the profile page shows the switch as on
-  assert.match(await html("/profile", "zh"), /data-big-companies="on"/);
+  assert.doesNotMatch(await html("/library", "en"), ASK);
+  // never asked counts as on: Settings shows the switch as on
+  assert.match(await html("/settings", "zh"), /data-big-companies="on"/);
 
   // a job's source, the reminder, and no posting date where the posting has none
   page = await html("/jobs/x%3Afresh", "zh");
@@ -86,7 +86,7 @@ test("the big-company jobs on the pages, in both languages", { timeout: 300_000 
   page = await html("/jobs/x%3Aown", "zh");
   assert.doesNotMatch(page, /data-job-source/, "a job the program read itself says nothing");
   assert.match(page, /[56] 天前发布/);   // counted from UTC midnight: 6 in a US evening
-  page = await html("/search?q=engineer&level=all", "en");
+  page = await html("/library?q=engineer&level=all&place=any&sponsor=any&fn=any", "en");
   assert.match(page, /Undated Engineer/);
   assert.equal((page.match(/Posted \d+ days? ago/g) ?? []).length >= 2, true);
   assert.match(await html(`/apply/${want}`, "en"), /data-source-check[\s\S]*Check it is still on the company site before you apply\./);
@@ -111,28 +111,30 @@ test("the big-company jobs on the pages, in both languages", { timeout: 300_000 
 
   // "did you apply?" goes first: one question at a time
   await inDb((q) => q("update cards set apply_clicked = now() - interval '1 day' where id = $1", [want]));
-  page = await html("/today", "zh");
+  page = await html("/library", "zh");
   assert.match(page, /data-daily-ask/);
   assert.doesNotMatch(page, ASK);
 
   // on, just brought in: the line says so with a way to search; the profile shows the numbers; not asked again
   await inDb((q) => q("update refresh_state set extra_choice = 'on', extra_ok_at = now(), extra_first_done_at = now(), extra_first_added = 2, extra_data_at = now(), last_success_at = now()"));
-  page = await html("/today", "zh");
-  assert.match(page, /data-extra-line="R1"[\s\S]*新增 2 个岗位[\s\S]*去搜岗位 →/);
+  page = await html("/library", "zh");
+  assert.match(page, /data-extra-line="R1"[\s\S]*新增 2 个岗位/);   // already in the library: no link to it
   assert.doesNotMatch(page, ASK);
-  assert.match(await html("/profile", "en"), /On · 2 jobs in your library, data from/);
+  assert.match(await html("/settings", "en"), /On · 2 jobs in your library, data from/);
+  // the summary of the folded block is the real state, not a placeholder
+  assert.match(await html("/settings", "en"), /data-big-summary[^>]*>On · 2 jobs/);
 
-  assert.match(await html("/profile", "zh"), /每天第一次打开「今天的岗位」时，自动加进[\s\S]*每天更新前弹窗告诉我/);
+  assert.match(await html("/settings", "zh"), /每天第一次打开「岗位库」时，自动加进[\s\S]*每天更新前弹窗告诉我/);
 
   // a later read that failed: its own line with a way to try again; stopped for today: said, with a way back
   await inDb((q) => q("update refresh_state set extra_problem = 'failed', extra_first_done_at = now() - interval '2 days', last_success_at = now()"));
-  assert.match(await html("/today", "en"), /data-extra-line="R6"[\s\S]*Big-company jobs did not download\.[\s\S]*Try now/);
+  assert.match(await html("/library", "en"), /data-extra-line="R6"[\s\S]*Big-company jobs did not download\.[\s\S]*Try now/);
   await inDb((q) => q("update refresh_state set extra_skip_until = now() + interval '3 hours', last_success_at = now()"));
-  assert.match(await html("/today", "zh"), /data-extra-line="R3"[\s\S]*今天先不更新大公司岗位[\s\S]*继续更新/);
+  assert.match(await html("/library", "zh"), /data-extra-line="R3"[\s\S]*今天先不更新大公司岗位[\s\S]*继续更新/);
 
-  // off: the kept job says it is no longer updated, and Today does not ask again
+  // off: the kept job says it is no longer updated, and the library does not ask again
   await inDb((q) => q("update refresh_state set extra_choice = 'off', extra_problem = null, last_success_at = now()"));
   assert.match(await html("/jobs/x%3Afresh", "zh"), /data-job-source="off"[\s\S]*大公司岗位已关掉，这条不再更新。/);
-  assert.doesNotMatch(await html("/today", "zh"), ASK);
+  assert.doesNotMatch(await html("/library", "zh"), ASK);
   assert.match(await html("/privacy", "en"), /Where jobs come from[\s\S]*Stapply/);
 });

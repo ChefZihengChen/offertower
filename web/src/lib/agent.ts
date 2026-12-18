@@ -19,7 +19,6 @@ import { FUNCTION, PLACES, SEEKING, VISA } from "./labels";
 import { saveSourcedFacts, type NewFact } from "./onboard";
 import { fitOnePage, fitsOnePage } from "./pdf";
 import { MAX_FACTS, missingRequired } from "./required";
-import { DAILY_LIMIT } from "./quota";
 import { answerAsks, answerClaims, answerFlags, asStored, asWritten, changesSince, check, filledIn, moment, needsEnglish, numbersClaimed, numbersIn, numbersSaid, oldDateIn, RESUME_RULES, RESUME_SCHEMA, startingResume, tidy } from "./resume";
 import { foreignIn, IN_ENGLISH } from "./resume-text.mjs";
 import { keywordsKept } from "./tailor-run-core";
@@ -50,7 +49,7 @@ export const needs = (code: string, body: Record<string, unknown> = {}): Out => 
 // ---------------------------------------------------------------------------- profile, facts, interview
 
 const PROFILE_COLS = ["display_name", "needs_sponsor", "visa_status", "school", "degree", "major", "grad_date", "seeking",
-  "target_roles", "target_places", "locale", "timezone", "resume_header", "daily_limit"] as const;
+  "target_roles", "target_places", "locale", "timezone", "resume_header"] as const;
 
 /** `reveal`: the name, email, phone, links, status and sponsorship answers as they are (`profile get --reveal`); without it
  *  only whether each is filled in (lib/guard/fields.ts). */
@@ -60,20 +59,19 @@ export async function profileGet(userId: string, reveal = false): Promise<Out> {
   const onb = p?.onboarding ?? {};
   return ok({
     profile: profileForAi({
-      ...Object.fromEntries(PROFILE_COLS.map((k) => [k, k === "grad_date" && r[k] ? String(r[k]).slice(0, 7) : k === "daily_limit" ? r[k] ?? DAILY_LIMIT : r[k] ?? null])),
+      ...Object.fromEntries(PROFILE_COLS.map((k) => [k, k === "grad_date" && r[k] ? String(r[k]).slice(0, 7) : r[k] ?? null])),
       // ask_user: what only the user can answer, on the web page. It never names the status: an F-1 student who has not said whether the CPT or OPT
       // is approved gets { key: "f1_work", url }, everyone else an empty list. The answer itself (f1_work, read-only) is given only with `--reveal`,
       // because a value other than null would tell the F-1 status (DEC-016).
       ask_user: f1WorkMissing(r.visa_status as string | null, onb) ? [{ key: "f1_work", url: "/profile#f1-work" }] : [],
       ...(reveal ? { f1_work: f1Work(onb) } : {}),
-      apply_auth: applyAuth(onb), apply_auth_chosen: applyAuthChosen(onb), email_alerts: onb.email_alerts ?? null, daily_limit_chosen: onb.daily_limit_chosen === true,
+      apply_auth: applyAuth(onb), apply_auth_chosen: applyAuthChosen(onb), email_alerts: onb.email_alerts ?? null,
     }, reveal),
     missing: p ? missingRequired(p).map((m) => ({ key: m.key, zh: m.zh, en: m.en })) : [],
     onboarded: !!p?.onboarded_at,
     allowed: {
       visa_status: Object.keys(VISA), target_roles: Object.keys(FUNCTION), target_places: Object.keys(PLACES), seeking: Object.keys(SEEKING),
       degree: ["bachelor", "master", "phd", "other"], grad_date: "YYYY-MM", locale: ["zh", "en"],
-      daily_limit: "integer 1-50: how many jobs the user wants to apply to per day (default 10); ask the user",
       email_alerts: ["yes", "no", "later"],
       resume_header: "{ name (Latin letters), email, phone?, linkedin?, location?, website? }",
     },
@@ -82,9 +80,9 @@ export async function profileGet(userId: string, reveal = false): Promise<Out> {
     // "materials" = you only prepare materials and the user fills the form. Only the user changes it, on the web page.
     // an F-1 student's work authorization answer rests on this: only "approved" lets the forms say Yes; null, "not_yet" and "unsure" leave the question to the user
     ask_user_note: "profile.ask_user lists what only the user can answer on the web page. When it holds { key: \"f1_work\" }, ask the user in a message of its own to open the link and choose it themselves (it is about their CPT or OPT being approved); never answer it for them, never guess, never use --reveal for it, and give no legal advice (for doubts: the school's international student office).",
-    apply_auth_note: "apply_auth is read-only for you: the user sets it on the profile page. You never submit an application, whatever it says.",
+    apply_auth_note: "apply_auth is read-only for you: the user sets it on the settings page. You never submit an application, whatever it says.",
     // the voluntary form answers (gender, race ...) are never shown to the AI and it cannot change them
-    voluntary_note: "Voluntary form questions (gender, race, veteran, disability ...) are answered by the user on the web page, in the profile. You cannot read or change them: do not ask for them.",
+    voluntary_note: "Voluntary form questions (gender, race, veteran, disability ...) are answered by the user on the web page, in settings. You cannot read or change them: do not ask for them.",
   });
 }
 
@@ -661,6 +659,6 @@ export async function doctor(userId: string): Promise<Out> {
     : missing.length ? { zh: `补齐档案（${missing.join(", ")}）：逐个问用户，再运行 node oj.mjs profile set <file>。`,
                          en: `Complete the profile (${missing.join(", ")}): ask the user, then node oj.mjs profile set <file>.`, command: "node oj.mjs profile set <file>" }
     : open.length ? { zh: `有 ${open.length} 个待办：运行 node oj.mjs tasks。`, en: `${open.length} task(s) waiting: node oj.mjs tasks.`, command: "node oj.mjs tasks" }
-    : { zh: "都好了。用户在网页的“今天的岗位”里点「定制材料」，网页就会用用户自己的 AI 写好；也可以直接对你说要投哪些岗位。", en: "All set. The user presses “Tailor materials” on Today and the page writes them with the user's own AI; or they tell you which jobs to apply to.", command: null };
+    : { zh: "都好了。用户在网页的“岗位库”里点「定制材料」，网页就会用用户自己的 AI 写好；也可以直接对你说要投哪些岗位。", en: "All set. The user presses “Tailor materials” in the job library and the page writes them with the user's own AI; or they tell you which jobs to apply to.", command: null };
   return ok({ web: "running", facts: facts.length, missing, onboarded: !!p?.onboarded_at, base_resume: base, tasks: open, next });
 }

@@ -30,10 +30,6 @@ import type { SearchGroup } from "./vocab";
 
 export const MIN_SCORE = 45;
 export const PER_DAY = 10;
-export const PER_DAY_MAX = 30;
-/** How many picks a day: follows the user's daily goal, 1.5 times it (some are passed on), at least PER_DAY, at most PER_DAY_MAX. */
-export const feedSize = (dailyLimit?: number | null) =>
-  typeof dailyLimit === "number" && dailyLimit > 0 ? Math.min(PER_DAY_MAX, Math.max(PER_DAY, Math.ceil(dailyLimit * 1.5))) : PER_DAY;
 const PER_COMPANY = 2;
 
 // Plain column names only (a cast is fine): lib/cards.ts and lib/add.ts build their own selects from this list.
@@ -225,10 +221,11 @@ export async function candidates(p: MatchProfile, me: Me, today = new Date(), li
 
 const listEn = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
-export function score(job: MatchJob, p: MatchProfile, me: Me, fb: Feedback, today = new Date()): Scored {
-  // every candidate is in a direction the user chose; when that is only the job's second function it counts for less
+export function score(job: MatchJob, p: MatchProfile, me: Me, fb: Feedback, today = new Date(), opts: { inDirection?: boolean } = {}): Scored {
+  // every candidate is in a direction the user chose; when that is only the job's second function it counts for less.
+  // The job library also holds jobs outside the user's directions (opts.inDirection === false): they get no direction points.
   const targets = p.target_roles ?? [];
-  const role = !targets.length ? 15 : job.function && targets.includes(job.function) ? 30 : 12;
+  const role = !targets.length ? 15 : job.function && targets.includes(job.function) ? 30 : opts.inDirection === false ? 0 : 12;
 
   // skills, 0-30: how much of what the posting lists the user has (required skills count double the preferred ones),
   // and how many that is: one skill out of one is not worth as much as four out of five
@@ -296,7 +293,7 @@ export function score(job: MatchJob, p: MatchProfile, me: Me, fb: Feedback, toda
   };
 }
 
-/** The day's picks: scored, filtered at MIN_SCORE, ordered, capped per company and at perDay (feedSize). A posting older than
+/** The day's picks: scored, filtered at MIN_SCORE, ordered, capped per company and at perDay. A posting older than
  *  STALE_DAYS comes after every fresher one, and only when at least FEED_TOP fresher ones are ahead of it: with fewer,
  *  the feed is shorter instead of putting an old posting at the top. */
 export function pickFeed(scored: Scored[], today = new Date(), perDay = PER_DAY) {

@@ -4,7 +4,6 @@ import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, type Reply } from "@/lib/labels";
 import type { Auto, Stage } from "@/lib/queue";
 import type { Quota } from "@/lib/types";
-import { useAddGuard } from "./AddGuard";
 import { sendKept } from "./keep";
 import { stageWord, whyNotMade } from "./stage-text";
 import { announce, toast } from "./Toast";
@@ -125,10 +124,9 @@ export type Job = JobRef & At & {
 };
 
 /** Everything the buttons of one job need. `view`: which page, for the app's own record of what was used. */
-export function useJob(job: Job, o: { locale: Locale; quota: Quota; view?: string }) {
+export function useJob(job: Job, o: { locale: Locale; quota?: Quota; view?: string }) {
   const { locale, view } = o;
   const t = tFor(locale);
-  const { guard, dialog } = useAddGuard(locale);
   const [doing, setDoing] = useState<"tailor" | "quick" | null>(null);
   const busy = !!doing, setBusy = (on: boolean) => setDoing(on ? "tailor" : null);
   const [refused, setRefused] = useState<string | null>(null);
@@ -164,22 +162,10 @@ export function useJob(job: Job, o: { locale: Locale; quota: Quota; view?: strin
       if (!r.ok) setRefused(r.code);
       return r.ok;
     }
-    let force = false;
-    // the day's goal is asked about for a job that is not counted yet; a retry, or writing it again, counted already
-    if (!at.stage || at.stage === "saved") {
-      const g = await guard(o.quota);
-      if (!g) return false;
-      force = g.force;
-    }
+    // no daily limit: one press starts it (the cost is said beside the button, not asked at a count)
     setFromSaved(saved);
     setBusy(true);
-    let r = await press(ref, "tailor", { ...extra, ...(force ? { force } : {}) });
-    if (!r.ok && r.status === 429) {   // full since the page was drawn (another tab): asked now
-      setBusy(false);
-      if (!(await guard((r.data?.quota as Quota | undefined) ?? { ...o.quota, queued: o.quota.limit }))) return false;
-      setBusy(true);
-      r = await press(ref, "tailor", { ...extra, force: true });
-    }
+    const r = await press(ref, "tailor", extra);
     setBusy(false);
     if (r.ok) return true;
     if (r.code === "job_closed") setShut(true);
@@ -209,6 +195,6 @@ export function useJob(job: Job, o: { locale: Locale; quota: Quota; view?: strin
   const undo = async () => (await quick("undo", at.stage === "ready" ? { stage: "ready", auto: null } : { stage: fromSaved ? "saved" : null, auto: null })) ? { stage: look(ref)?.stage ?? null } : null;
   const save = () => quick("save", { stage: "saved", auto: null });
   const unsave = () => quick("unsave", { stage: null, auto: null });
-  return { stage, auto: at.auto, saved, closed, cardId, busy, starting: doing === "tailor", refused, dialog, tailor, pause, resume, undo, save, unsave };
+  return { stage, auto: at.auto, saved, closed, cardId, busy, starting: doing === "tailor", refused, tailor, pause, resume, undo, save, unsave };
 }
 export type JobState = ReturnType<typeof useJob>;

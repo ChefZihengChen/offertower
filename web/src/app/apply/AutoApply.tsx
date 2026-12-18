@@ -17,6 +17,9 @@ export function ApplyButtons({ locale, a, size = "sm", here = false }: { locale:
   const main = size === "md" ? btn.primary : btn.primarySm, other = size === "md" ? btn.secondary : btn.secondarySm;
   const fill = canFill(job);
   if (job.closed) return <span data-closed className="text-sm text-slate-600">{t("已下架", "Closed")}</span>;
+  // "只生成材料": the extension fills nothing, so the second button is not "自动申请": it is the way to do it by hand. Pressed, it
+  // goes the same way as before (useAutoApply start): the page says what was chosen, with the link to change it and the posting.
+  const byHand = job.auth !== "fill" && !job.sample;
   return (
     <div className="grid grid-cols-2 items-center gap-2 sm:flex">
       {job.posting ? (
@@ -27,8 +30,8 @@ export function ApplyButtons({ locale, a, size = "sm", here = false }: { locale:
           <Link href={`/apply/${job.id}`} className={main}>{t("看材料", "See materials")}</Link>
         </span>
       )}
-      <button type="button" data-auto={job.id} onClick={() => void a.start()} aria-busy={a.opening} aria-expanded={!!a.stop} aria-label={t(`自动申请：${name}`, `Auto-fill application: ${name}`)}
-        className={`${fill ? main : other} whitespace-nowrap max-sm:px-1 ${a.opening ? "opacity-60" : ""}`}>{a.opening ? t("正在打开…", "Opening…") : t("自动申请", "Auto-fill application")}</button>
+      <button type="button" data-auto={job.id} onClick={() => void a.start()} aria-busy={a.opening} aria-expanded={!!a.stop} aria-label={byHand ? t(`自己填：${name}`, `Fill it in myself: ${name}`) : t(`自动申请：${name}`, `Auto-fill application: ${name}`)}
+        className={`${fill ? main : other} whitespace-nowrap max-sm:px-1 ${a.opening ? "opacity-60" : ""}`}>{a.opening ? t("正在打开…", "Opening…") : byHand ? t("自己填", "Fill it in myself") : t("自动申请", "Auto-fill application")}</button>
     </div>
   );
 }
@@ -64,7 +67,7 @@ export function ApplyStop({ locale, a, here = false, onRemove, className = "" }:
     issues: () => line(t("简历里有几处要先核对或改好，再填表。", "Some lines of the resume have to be checked or fixed first. Then fill in the form."),
       <Link href={`/apply/${job.id}#issues`} onClick={here ? close : undefined} className={btn.primarySm}>{t("去看 →", "See them →")}</Link>, post(t("打开链接", "Open link"), small)),
     materials: () => line(t("你选的是「只生成材料」，所以插件不填表。", "You chose \"materials only\", so the extension does not fill in forms."),
-      <Link href="/profile#apply-auth" className={btn.primarySm}>{t("改授权 →", "Change it →")}</Link>, self),
+      <Link href="/settings#apply-auth" className={btn.primarySm}>{t("改授权 →", "Change it →")}</Link>, self),
     no_ext: () => line(t("还没装浏览器插件，没法自动填。装一次就行，约 1 分钟。", "The browser extension is not installed, so the form cannot be filled for you. You add it once; it takes about a minute."),
       // the extension lives in Chrome on a computer: a narrow window is offered the way that works there
       <><button type="button" onClick={refresh} className={`${btn.primarySm} max-lg:hidden`}>{t("装好了，刷新", "Added it, refresh")}</button><span className="lg:hidden">{post(t("打开链接 ↗", "Open link ↗"), btn.primarySm)}</span></>,

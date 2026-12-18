@@ -119,11 +119,13 @@ function Row({ x, id, cardId, locale, pdfReady, visa }: { x: Question; id?: stri
   return (
     <ToCheck id={id} kind={x.check!} why={<>
       {x.check === "legal" ? t("按你的档案填的，请核对。", "Filled from your profile, please check.")
-        : x.check === "voluntary" ? t("自愿题，按你的档案填的，请核对。", "Voluntary, filled from your profile, please check.")
+        : x.check === "voluntary" ? t("自愿题，按你设的固定答案填的，请核对。", "Voluntary, filled from your standard answers, please check.")
         : x.hint?.code === "fallback" ? hintNote(t, x.hint)
         : x.options.length > 0 || x.type === "checkbox" ? t("AI 代选的，请核对。", "Chosen by your AI, please check.")
         : t("AI 写的，请核对。", "Written by your AI, please check.")}
-      {fromProfile && <>{" "}<Link href="/profile#form-answers" className="underline">{t("在档案里改 →", "Change in profile →")}</Link></>}
+      {fromProfile && <>{" "}{x.check === "legal"
+        ? <Link href="/profile#conditions" className="underline">{t("在档案里改 →", "Change in your profile →")}</Link>
+        : <Link href="/settings#form-answers" className="underline">{t("在设置里改 →", "Change in Settings →")}</Link>}</>}
       {kept}
     </>}>{field}</ToCheck>
   );

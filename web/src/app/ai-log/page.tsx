@@ -1,4 +1,3 @@
-import type { Metadata } from "next";
 import Link from "next/link";
 import { chip, box, empty, link, page, btn } from "@/components/ui";
 import {
@@ -9,11 +8,12 @@ import { cardView, jobOf } from "@/lib/cards";
 import { getFacts, getProfile } from "@/lib/feed";
 import { guard } from "@/lib/guard";
 import { getT } from "@/lib/locale";
+import { titled } from "@/lib/page-title";
 import { UndoButton, UndoToday } from "./UndoActions";
 import { RestartBackup } from "./RestartBackup";
 import { StopAllButton } from "@/components/AiStop";
 
-export const metadata: Metadata = { title: "AI" };
+export const generateMetadata = () => titled("AI 记录", "AI activity");
 
 // "AI 记录" (docs/specs/AI底线_设计.md section 2): every AI action, one line each, newest first, grouped by day in the
 // user's time zone; filters in the address; "Take back" on each line that can be, "Take back all of today" with a list
@@ -212,7 +212,7 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
         : <div className={`mt-6 ${empty.frame}`}>
             <p className={empty.title}>{t("还没有 AI 记录", "No AI activity yet")}</p>
             <p className={empty.text}>{logEmpty(t)}</p>
-            <Link href="/today" className={`mt-4 ${btn.primary}`}>{t("去今天的岗位", "Go to Today")}</Link>
+            <Link href="/library" className={`mt-4 ${btn.primary}`}>{t("去岗位库", "Go to the job library")}</Link>
           </div>)}
 
       {groups.map((g) => (
@@ -247,7 +247,7 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
                       {i.undo === "can"
                         ? <UndoButton runId={i.id} line={line} />
                         : right && (i.action === "api_on" || i.action === "api_off"
-                          ? <Link href="/profile#billing" className={`text-sm ${link}`}>{right}</Link>
+                          ? <Link href="/settings#billing" className={`text-sm ${link}`}>{right}</Link>
                           : <span className={`text-sm ${i.result === "blocked" ? "text-emerald-700" : "text-slate-600"}`}>{right}</span>)}
                     </div>
                   </div>

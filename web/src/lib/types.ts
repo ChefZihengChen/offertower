@@ -15,8 +15,6 @@ export type Profile = {
   target_places: string[];
   locale: "zh" | "en";
   timezone: string;
-  pref_view: "list" | "swipe" | null;
-  daily_limit?: number | null;      // jobs the user wants to apply to a day; null = the default (lib/quota.ts)
   resume_header: ResumeHeader;
   // interview: where the onboarding interview is (lib/interview.ts); base_refresh: when the base resume was last rewritten for it
   onboarding: { path?: "resume" | "chat"; stage?: string; done?: boolean; base_auto?: boolean; lang?: "zh" | "en"; interview?: InterviewState; base_refresh?: string;
@@ -26,8 +24,7 @@ export type Profile = {
     email_alerts?: EmailAlerts;          // email tracking later; empty = not asked
     notice_read_at?: string;             // ISO time the user acknowledged the first-use notice (set once)
     voluntary_answers?: Record<string, string>;   // fixed answers to voluntary form questions (lib/voluntary.ts): never shown to the user's AI
-    ai_tool?: string;                    // the AI tool the user picked for "Tailor" ("claude" or "codex"): lib/tailor-run.ts falls back to one that is there
-    daily_limit_chosen?: boolean };    // the user (or their AI) has set the daily goal at least once
+    ai_tool?: string };                  // the AI tool the user picked for "Tailor" ("claude" or "codex"): lib/tailor-run.ts falls back to one that is there
   onboarded_at: string | null;
 };
 
@@ -180,7 +177,6 @@ export type Issue = { where: string; problem: { zh: string; en: string }; ask?: 
  *  (not kept before 12/17). held, agreed: like Resume held. now, confirm: worked out when it is read, like Issue. */
 export type Answer = { key: string; label: { zh: string; en: string }; value: string; note?: { zh: string; en: string }; check?: boolean; fact_ids?: number[]; held?: Told[]; agreed?: Agreed; now?: string[]; confirm?: string };
 
-/** Today's application quota. limit: places a day; used: how many are taken; left: what the user can still want now
- *  (so "left > 0" means a want will go through). */
-export type Quota = { limit: number; used: number; left: number; applied: number; queued: number; scope: string; day: string };
-// limit is also the user's goal for a day. applied: wanted jobs applied to today; queued: wanted and not applied yet.
+/** What the pages say about today. There is no daily limit or goal (DEC-017). applied: jobs marked as applied today;
+ *  queued: wanted and not applied yet. */
+export type Quota = { applied: number; queued: number };

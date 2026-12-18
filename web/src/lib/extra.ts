@@ -209,7 +209,7 @@ export async function userTz(): Promise<string> {
   return p?.timezone ?? "UTC";
 }
 
-/** Switch on from the profile page: the choice is saved (a "not today" and "don't ask" are cleared); the caller starts the download. */
+/** Switch on from Settings: the choice is saved (a "not today" and "don't ask" are cleared); the caller starts the download. */
 export async function turnOn() {
   const st = await readState();
   // never asked counts as on: nothing is reset (data that waits for the library, what was added ...), only "not today" is lifted

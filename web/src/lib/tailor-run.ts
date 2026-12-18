@@ -9,7 +9,6 @@ import { DEV_DIR, json, one, q } from "./db";
 import { getFacts, getProfile } from "./feed";
 import { guard } from "./guard";
 import { pageTailorSpec } from "./guard/undo-specs";
-import { quotaOf, QuotaFull } from "./quota";
 import { moment } from "./resume";
 import * as C from "./tailor-run-core";
 import type { CustomJob } from "./types";
@@ -111,8 +110,8 @@ export async function cardFor(userId: string, o: { cardId?: number; jobKey?: str
 
 /** "Tailor materials": mark the job and put it in line. By card number a job that is ready is tailored again; by job or link
  *  (the user may not know they have it) a job already on its way, paused, ready or applied to is only reported ("already").
- *  Throws QuotaFull when the day's goal is reached and `force` was not said. */
-export async function tailor(userId: string, source: "feed" | "search" | "paste", o: { cardId?: number; jobKey?: string; custom?: CustomJob }, view?: string | null, force = false): Promise<TailorReply> {
+ *  There is no daily limit: nothing is refused for how many were started today. */
+export async function tailor(userId: string, source: "feed" | "search" | "paste", o: { cardId?: number; jobKey?: string; custom?: CustomJob }, view?: string | null): Promise<TailorReply> {
   const c = await cardFor(userId, o);
   if (c) {
     const same = c.stage === "applied" || c.stage === "tailoring" || (!o.cardId && (c.stage === "paused" || c.stage === "ready"))
@@ -131,7 +130,7 @@ export async function tailor(userId: string, source: "feed" | "search" | "paste"
   }
   const why = await blocked(userId, c?.id ?? null);
   if (why) return { error: why, ...(c ? { cardId: c.id } : {}) };
-  const id = await want(userId, source, c ? { cardId: c.id } : o, view, force);
+  const id = await want(userId, source, c ? { cardId: c.id } : o, view);
   if (id === null) return { error: "not_found" };
   // the user's own press: a take-back of the AI that added this job does not delete it under the run (lib/cards.ts)
   await touched(userId, id);
@@ -153,18 +152,16 @@ async function enqueue(userId: string, cardId: number) {
 }
 
 /** Every job of the saved list that can be tailored goes in line, in the order the list shows. */
-export async function tailorAll(userId: string, force = false): Promise<{ queued: number } | { error: "no_facts" | "no_tool" | C.StoppedCode }> {
+export async function tailorAll(userId: string): Promise<{ queued: number } | { error: "no_facts" | "no_tool" | C.StoppedCode }> {
   const list = (await savedList(userId)).filter((c) => (c.stage === "saved" || c.stage === "idle") && (c.job?.ats !== "sample" || process.env.OJ_SAMPLE_TASKS === "1"));
   if (!list.length) return { queued: 0 };
   // (a job stopped on its own is passed over below: the others go on)
   const why = await blocked(userId, null) ?? (list.every((c) => stopOf(c.id)) ? C.stoppedCode("job") : null);
   if (why) return { error: why };
-  const quota = await quotaOf(userId);
-  // one question for all of them: the ones marked already hold their place in the day
-  if (!force && quota.used + list.filter((c) => c.decision === "saved").length > quota.limit) throw new QuotaFull(quota);
+  // (the page already told the user how many and asked once: the cost is shown before this is called)
   let queued = 0;
   for (const c of list) {
-    const r = await tailor(userId, "feed", { cardId: c.id }, "saved", true).catch(() => null);   // closed a moment ago: the others go on
+    const r = await tailor(userId, "feed", { cardId: c.id }, "saved").catch(() => null);   // closed a moment ago: the others go on
     if (r && !("error" in r) && !r.already) queued++;
   }
   return { queued };

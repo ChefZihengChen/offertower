@@ -9,7 +9,7 @@ import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
 
 // "这几个投了吗？" once a day (docs/specs/投递跟进_设计.md section 4): the jobs whose application page the user opened before
-// today and never marked applied. The same box on Today, Ready to apply and Applications; answered or closed on one of them,
+// today and never marked applied. The same box on the job library, Ready to apply and Applications; answered or closed on one of them,
 // it is gone from all three for the day (api/track/ask). "Applied" dates the job the day the page was opened.
 
 export type AskCard = { id: number; company: string; title: string; clicked_on: string };

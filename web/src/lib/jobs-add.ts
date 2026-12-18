@@ -19,10 +19,10 @@ export async function jobsAdd(userId: string, body: Record<string, unknown>): Pr
   const guess = guessPosting(text);
   const company = cleanCompany(str(body.company).slice(0, 120)) || cleanCompany(guess.company) || UNKNOWN_COMPANY;
   const title = str(body.title).slice(0, 160) || guess.title;
-  // a job the user applies to by hand: no sponsorship lookup, no refusal at the goal (it still counts toward today)
+  // a job the user applies to by hand: no sponsorship lookup
   const custom = { company, title, url: url || null, location, jd_text: text, sponsor_status: null, sponsor_detail: null, ...payFields(payIn(text)) };
   try {
-    const card = await wantJob(userId, "paste", { custom }, true);
+    const card = await wantJob(userId, "paste", { custom });
     return { status: 200, body: { ok: true, card, see: `/apply/${card}`, next: `node oj.mjs task get card:${card}` } };
   } catch (e) {
     if (e instanceof JobClosed) return bad("job_closed", "This job has closed.");

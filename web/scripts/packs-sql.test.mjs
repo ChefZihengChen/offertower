@@ -1,4 +1,4 @@
-// The daily limit in the database (db/parts/30_packs.sql): want_card and release_card on a fresh
+// want_card and release_card (db/parts/30_packs.sql; there is no daily limit any more) on a fresh
 // embedded Postgres, the same one the local demo runs on. Also proves every SQL file can be applied twice.
 // What this cannot show: two calls at the same moment (one connection here). There the functions rely on the lock
 // they take on the user's profile row. Run with `npm test`.
@@ -28,7 +28,7 @@ const own = async (user = U) => (await one(
 const job = (key, status = "open", text = "We need an analyst.") => pg.query(
   `insert into jobs (job_key, group_key, company, title, url, ats, status, first_seen, jd_text)
    values ($1, $1, 'Acme', 'Analyst', 'https://example.com/' || $1, 'greenhouse', $2, current_date, $3)`, [key, status, text]);
-/** A clean user with a limit of 2 a day. */
+/** A clean user (daily_limit 2 is old data now: nothing reads it). */
 async function reset() {
   await pg.exec("delete from cards; delete from jobs; delete from profiles; delete from auth.users;");
   for (const [id, mail] of [[U, "a@demo.local"], [OTHER, "b@demo.local"]]) {
@@ -47,46 +47,32 @@ test("every SQL file applies, and applies again", async () => {
   assert.deepEqual(fns.map((r) => r.proname), ["card_counts", "release_card", "want_card"]);
 });
 
-test("the day's places, then full", async () => {
-  await reset();
+test("there is no daily limit: every want goes through, whatever daily_limit says in old data", async () => {
+  await reset();   // the profiles still carry daily_limit = 2 (old data), and it is not read
   const a = await want({ job: "j1" });
   assert.deepEqual({ outcome: a.outcome, start_prep: a.start_prep }, { outcome: "ok", start_prep: true });
   assert.equal((await card(a.card_id)).prep, "running");
-  // the same job again: the same card, nothing counted twice, no second pack
+  // the same job again: the same card, no second pack
   const again = await want({ job: "j1" });
   assert.deepEqual({ outcome: again.outcome, card_id: again.card_id, start_prep: again.start_prep }, { outcome: "already", card_id: a.card_id, start_prep: false });
-  assert.equal((await want({ job: "j2" })).outcome, "ok");
-  assert.equal((await want({ job: "j3" })).outcome, "full");
-  assert.equal((await one("select count(*)::int as n from cards where user_id = $1", [U])).n, 2, "a refused want leaves no card");
-  assert.equal(await own(), 2);
+  for (const k of ["j2", "j3", "j4", "j5"]) assert.equal((await want({ job: k })).outcome, "ok", k);
+  assert.equal((await one("select count(*)::int as n from cards where user_id = $1", [U])).n, 5);
+  assert.equal(await own(), 5);
+  assert.deepEqual((await rows("select pronargs::int as n from pg_proc where proname = 'want_card'")).map((r) => r.n), [6], "no force argument, and no older version beside it");
 });
 
-test("undo gives the place back, once", async () => {
+test("undo puts the card back to undecided, once, and the count follows", async () => {
   await reset();
   const [a] = [await want({ job: "j1" }), await want({ job: "j2" })];
-  assert.equal((await want({ job: "j3" })).outcome, "full");
-  assert.equal((await release(a.card_id)).refunded, 1);
+  assert.equal((await release(a.card_id)).outcome, "ok");
   assert.deepEqual({ ...(await card(a.card_id)), decided_at: null }, { decision: "pending", prep: "running", prep_error: null, decided_at: null });
-  assert.equal((await release(a.card_id)).refunded, 0, "undo twice: nothing more comes back");
+  assert.equal((await release(a.card_id)).outcome, "ok", "undo twice: still undecided, nothing breaks");
   assert.equal(await own(), 1);
   assert.equal((await want({ job: "j3" })).outcome, "ok");
-  assert.equal((await want({ job: "j4" })).outcome, "full");
+  assert.equal((await want({ job: "j4" })).outcome, "ok");
 });
 
-test("yesterday does not count", async () => {
-  await reset();
-  const a = await want({ job: "j1" });
-  await want({ job: "j2" });
-  assert.equal((await want({ job: "j3" })).outcome, "full");
-  await pg.query("update cards set decided_at = now() - interval '2 days' where id = $1", [a.card_id]);
-  assert.equal((await want({ job: "j3" })).outcome, "ok");
-  assert.equal((await want({ job: "j4" })).outcome, "full");
-  // undoing a card from another day frees nothing for today
-  assert.equal((await release(a.card_id)).refunded, 0);
-  assert.equal((await want({ job: "j4" })).outcome, "full");
-});
-
-test("a closed job is refused and uses no place", async () => {
+test("a closed job is refused and makes no card", async () => {
   await reset();
   await job("gone", "closed", null);
   await job("shut", "closed", "The text is still here.");
@@ -102,10 +88,9 @@ test("a closed job is refused and uses no place", async () => {
   // the job closes between the want and the pack: makePack gives the place back and the card says why
   const a = await want({ job: "j1" });
   assert.equal(await own(), 2);
-  assert.equal((await want({ job: "j2" })).outcome, "full");
-  assert.equal((await release(a.card_id, true)).refunded, 1);
+  assert.equal((await release(a.card_id, true)).outcome, "ok");
   assert.deepEqual({ ...(await card(a.card_id)), decided_at: null }, { decision: "want", prep: "failed", prep_error: "job_closed", decided_at: null });
-  assert.equal(await own(), 1);
+  assert.equal(await own(), 1, "a card whose job closed is not counted as waiting");
   assert.equal((await want({ job: "j2" })).outcome, "ok");
 });
 

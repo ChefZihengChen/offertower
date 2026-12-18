@@ -9,9 +9,8 @@ import test from "node:test";
 import { tFor } from "../src/lib/i18n.ts";
 import { isLinkedInUrl, fetchHtml, UA } from "../src/lib/page-read.ts";
 import { isOwnPage } from "../src/lib/same-origin.ts";
-import { cardKey } from "../src/app/today/card-keys.ts";
 import { advance, endedWhole, fillText, percentOf, position, stepPercents, generalStopNote, holdRest, isRest, okAtShown, sizeText, slowText, stepText, uncounted } from "../src/components/fill-text.ts";
-import { nextOffer, pickingUp, resumeDue, stoppedNow, visitDue } from "../src/app/today/visit-due.ts";
+import { nextOffer, pickingUp, resumeDue, stoppedNow, visitDue } from "../src/app/library/visit-due.ts";
 import { extraBackoffMs, extraLine, extraOutcome, extraRetryPatch, refreshOnce, runExtraReader, shouldRefresh } from "../src/lib/refresh-core.mjs";
 
 const NOW = Date.UTC(2026, 11, 15, 12);
@@ -299,7 +298,7 @@ test("the rest words stay while the run is drawn, also when the program says it 
   assert.equal(visitDue({ ...v, why: "need" }, 5, "d", false, false), false, "and only once");
 });
 
-test("'not today' is one sentence everywhere (Today after the button, Today after a reload, the profile page)", async () => {
+test("'not today' is one sentence everywhere (the job library after the button, after a reload, and Settings)", async () => {
   const { fillText } = await import("../src/components/fill-text.ts");
   assert.equal(fillText.skipped(t), STOPPED);
   assert.equal(line({ skipped_today: true }).text, STOPPED);
@@ -358,28 +357,9 @@ test("the status line: what has the floor first: the samples swap, a problem wit
   assert.equal(line({ ever_ok: true, problem: "failed" }, { note: { problem: null, running: true } }), null, "the usual 'updating' line comes before an old problem");
 });
 
-test("the swipe deck's keys do nothing while any dialog is open, whatever has the focus", () => {
-  const page = (dialog) => ({ querySelector: (q) => (dialog && q === '[role="dialog"]' ? {} : null) });
-  const el = (field) => ({ closest: () => (field ? {} : null) });
-  const key = (k, o = {}) => cardKey({ key: k, target: "target" in o ? o.target : el(o.field) }, o.undo ?? true, page(o.dialog));
-  assert.deepEqual(["ArrowRight", "ArrowLeft", "z", "Backspace", "x"].map((k) => key(k)), ["want", "skip", "undo", "undo", null]);
-  for (const k of ["ArrowRight", "ArrowLeft", "z", "Backspace"]) {
-    assert.equal(key(k, { dialog: true }), null, `${k} with a dialog open`);
-    assert.equal(key(k, { dialog: true, target: null }), null, `${k} with a dialog open and the focus nowhere`);
-    assert.equal(key(k, { field: true }), null, `${k} while typing`);
-  }
-  assert.equal(key("z", { undo: false }), null);
-  // t starts "Tailor materials" for the card on top, under the same rules; with Ctrl, Cmd or Alt held a key is the browser's own
-  assert.deepEqual(["t", "T", "Z"].map((k) => key(k)), ["tailor", "tailor", "undo"]);
-  assert.deepEqual([key("t", { dialog: true }), key("t", { field: true })], [null, null]);
-  for (const held of ["ctrlKey", "metaKey", "altKey"]) for (const k of ["ArrowRight", "ArrowLeft", "t", "z", "Backspace"])
-    assert.equal(cardKey({ key: k, target: el(false), [held]: true }, true, page(false)), null, `${k} with ${held}`);
-  // the deck has no other way in, and every dialog of the app carries the role the check looks for
+test("every dialog of the app carries the role the keyboard checks look for (the swipe deck and its keys are gone, DEC-017)", () => {
   const src = path.join(import.meta.dirname, "..", "src");
-  const deck = fs.readFileSync(path.join(src, "app", "today", "TodayView.tsx"), "utf8");
-  assert.match(deck, /cardKey\(e, canUndo\)/);
-  assert.doesNotMatch(deck, /e\.key ===/);
-  for (const f of ["FillDialog", "FirstUseNotice", "AddGuard"]) assert.match(fs.readFileSync(path.join(src, "components", `${f}.tsx`), "utf8"), /role="dialog"/, f);
+  for (const f of ["FillDialog", "FirstUseNotice"]) assert.match(fs.readFileSync(path.join(src, "components", `${f}.tsx`), "utf8"), /role="dialog"/, f);
 });
 
 test("the three-part bar: real counts only, never back within a fill, a new run starts over", () => {
@@ -597,7 +577,7 @@ test("an update stopped while it RAN, all AI let go on the same page: the page n
   assert.equal(pickingUp(x0, false, "no_python"), false, "a reason it will not go on: no promise");
   assert.equal(pickingUp({ ...x0, phase: "downloading" }, false, "running"), false, "the bar is shown then");
   // the page uses them
-  const src = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "app", "today", "RefreshNote.tsx"), "utf8");
+  const src = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "app", "library", "RefreshNote.tsx"), "utf8");
   assert.match(src, /stoppedNow\(!!s\.extra\.ai_stopped, guardS\?\.stopped\)/);
   assert.match(src, /resumeDue\(wasStopped\.current, stoppedEff,[^)]*\)\) \{ void look\(\); void visit\(true\); \}/);
   assert.ok(src.indexOf("pickingUp(x, stoppedEff, lastWhy)") > 0 && src.indexOf("pickingUp(x, stoppedEff, lastWhy)") < src.indexOf("refreshText(note, t), big?.text"), "the 'picking up' line comes before the generic 'updated' line");

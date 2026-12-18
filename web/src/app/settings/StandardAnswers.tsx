@@ -35,8 +35,8 @@ export function StandardAnswers({ locale, legal, visa, f1Work, needsSponsor, vol
             </div>
           ))}
         </dl>
-        <p className="mt-2 text-xs text-slate-500">{t("换个问法，答案可能反过来，我们按题目的意思答；拿不准的题会留给你。", "The right answer can flip with the wording, so we go by what the question asks; unclear ones are left to you.")}</p>
-        <p className="mt-1 text-xs text-slate-500">{t("这两项来自上面的「求职条件」。", "These come from \"What you look for\" above.")} <a href="#conditions" className="text-blue-700 underline">{t("去改 ↑", "Change ↑")}</a></p>
+        <p className="mt-2 text-xs text-slate-500">{t("换个问法，答案可能反过来，所以按题目的意思答；拿不准的题会留给你。", "The right answer can flip with the wording, so each one is answered by what the question asks; unclear ones are left to you.")}</p>
+        <p className="mt-1 text-xs text-slate-500">{t("这两项来自「我的档案」里的「求职条件」。", "These come from \"What you look for\" in your profile.")} <a href="/profile#conditions" className="text-blue-700 underline">{t("去改 →", "Change →")}</a></p>
       </div>
       <div className="border-t border-slate-200 p-4">
         <h3 className="text-sm font-medium">{t("自愿回答的题", "Voluntary questions")}</h3>

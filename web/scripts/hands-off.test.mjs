@@ -10,6 +10,7 @@ import path from "node:path";
 import test from "node:test";
 import zlib from "node:zlib";
 import { plainResume } from "../src/lib/resume.ts";
+import { pageHeaders } from "./fixtures/page.mjs";
 
 const WEB = path.join(import.meta.dirname, "..");
 const OJ = path.join(WEB, "..", "oj.mjs");
@@ -100,7 +101,7 @@ test("jobs pick, want and unwant, and the voluntary answers the AI cannot see", 
   assert.equal(r.out.code, "no_real_jobs", "only the made-up samples");
   assert.equal(r.out.next.skill, "oj-refresh");
   // a sample job is never wanted
-  const sample = (await (await get(`${base}/search?q=analyst`)).text()).match(/\/jobs\/(sample%3A[^"?&]+)(?:\?[^"]*)?"/);
+  const sample = (await (await get(`${base}/library?q=analyst&place=any&sponsor=any&fn=any`)).text()).match(/data-job-key="(sample:[^"]+)"/);
   assert.ok(sample, "a sample job");
   r = oj("want", `job:${decodeURIComponent(sample[1])}`);
   assert.equal(r.out.results[0].result, "sample", r.text);
@@ -130,10 +131,9 @@ test("jobs pick, want and unwant, and the voluntary answers the AI cannot see", 
   assert.ok(first.needs_you.length >= 1 && first.needs_you.length <= 5, "the Workday jobs score higher: listed apart");
   assert.ok(first.needs_you.every((x) => x.apply_by === "account" && x.score >= scores[scores.length - 1]));
   assert.equal(first.apply_auth, "fill");
-  assert.equal(first.goal, 10);
+  assert.ok(!("goal" in first) && !("left" in first), "there is no daily goal to count down (DEC-017)");
   assert.equal(first.applied_today, 0);
   assert.equal(first.queued, 0);
-  assert.equal(first.left, 10);
   assert.match(first.untrusted, /someone else/, "the posting's words are data");
   const all = JSON.stringify(first);
   for (const never of ["Closed Door", "Seniorly", "Citizens First", "Plain Text", "sample:"]) assert.ok(!all.includes(never), `${never} is never offered`);
@@ -142,11 +142,11 @@ test("jobs pick, want and unwant, and the voluntary answers the AI cannot see", 
   assert.equal(oj("tasks").out.tasks.filter((x) => x.kind === "tailor").length, 0, "pick made no task");
   assert.equal(oj("jobs", "pick", "3").out.queued, 0);
 
-  // more than today's cards hold: the rest come from the library by the same rules, no duplicates
+  // the jobs come from the job library, in its order (best match first), no duplicates
   r = oj("jobs", "pick", "16");
   assert.equal(r.code, 0, r.text);
   assert.equal(r.out.jobs.length, 16, "14 Greenhouse + Lever + Ashby");
-  assert.ok(r.out.jobs.some((x) => x.id.startsWith("job:")), "some from the library");
+  assert.ok(r.out.jobs.every((x) => x.id.startsWith("job:")), "no card yet: all are jobs of the library");
   assert.equal(new Set(r.out.jobs.map((x) => x.id)).size, 16);
   assert.equal(new Set(r.out.jobs.map((x) => x.url)).size, 16);
   const s16 = r.out.jobs.map((x) => x.score);
@@ -182,28 +182,24 @@ test("jobs pick, want and unwant, and the voluntary answers the AI cannot see", 
   const asked = oj("jobs", "pick", "5").out;
   assert.equal(asked.queued, 2);
   assert.ok(!asked.jobs.some((x) => wantUrls.includes(x.url)), "wanted jobs are not offered again");
-  assert.equal(asked.left, 8);
+  assert.ok(!("left" in asked));
 
-  // the day's goal: 3. Two are wanted; the third fits, the fourth is refused without --force
-  assert.equal((await page("/api/dev/tools", { action: "limit_3" })).status, 200);
+  // no daily goal: two are wanted, three more go through at once (how many is what the user said), nothing is refused
   const more = oj("jobs", "pick", "4").out.jobs.map((x) => x.id);
-  // room for one: the first is marked, the others are not, and the answer says which is which
   r = oj("want", more[0], more[1], more[2]);
-  assert.equal(r.code, 2, r.text);
-  assert.equal(r.out.code, "quota_full");
-  assert.deepEqual(r.out.results.map((x) => x.result), ["ok", "full", "full"]);
-  assert.deepEqual(r.out.marked, [more[0]]);
-  assert.deepEqual(r.out.not_marked, [more[1], more[2]]);
-  assert.match(r.out.message, /Marked: /);
-  assert.match(r.out.message, /--force/);
-  assert.doesNotMatch(r.out.message, /these were not marked/);
-  assert.equal(oj("jobs", "pick", "4").out.queued, 3, "refused ones were not marked");
-  r = oj("want", more[1], "--force");
+  assert.equal(r.code, 0, r.text);
+  assert.deepEqual(r.out.results.map((x) => x.result), ["ok", "ok", "ok"]);
+  assert.deepEqual(r.out.marked, [more[0], more[1], more[2]]);
+  assert.deepEqual(r.out.not_marked, []);
+  assert.equal(oj("jobs", "pick", "4").out.queued, 5);
+  assert.equal(oj("tasks").out.tasks.filter((x) => x.kind === "tailor").length, 5);
+  // an old --force means nothing now and is not an error
+  r = oj("want", more[3], "--force");
   assert.equal(r.code, 0, r.text);
   assert.equal(r.out.results[0].result, "ok");
-  assert.equal(oj("tasks").out.tasks.filter((x) => x.kind === "tailor").length, 4);
+  assert.equal(oj("tasks").out.tasks.filter((x) => x.kind === "tailor").length, 6);
 
-  // unwant: gives the place back and closes the task; one already applied stays
+  // unwant: closes the task; one already applied stays
   const got = oj("want", more[1]).out.results[0].card;
   r = oj("unwant", `card:${got}`);
   assert.equal(r.code, 0, r.text);
@@ -217,13 +213,30 @@ test("jobs pick, want and unwant, and the voluntary answers the AI cannot see", 
   assert.equal(oj("unwant", `card:${keep}`).out.results[0].result, "applied");
   assert.equal(oj("want", `card:${keep}`).out.results[0].result, "applied", "an applied job is not wanted again");
 
-  // a job the user passed on is not wanted by the AI; a closed job is refused
-  const pass = oj("jobs", "pick", "1").out.jobs[0].id;
-  if (pass.startsWith("card:")) {
-    assert.equal((await card(pass.slice(5), "skip")).status, 200);
-    assert.equal(oj("want", pass).out.results[0].result, "skipped");
-    assert.ok(!oj("jobs", "pick", "30").out.jobs.some((x) => x.id === pass), "and it is not offered");
-  }
+  // "not for me" on a library job that has no card yet (POST /api/cards, job_key): the card is made, the AI does not want it and is
+  // not offered it; "put it back" (unskip) offers it again. Only the page can do either (a script gets 403)
+  const pass = oj("jobs", "pick", "30").out.jobs.find((x) => x.id.startsWith("job:"))?.id;
+  assert.match(pass ?? "", /^job:/, "a library job with no card yet");
+  const passKey = pass.slice(4);
+  assert.equal((await get(`${base}/api/cards`, { method: "POST", body: JSON.stringify({ job_key: passKey, action: "skip" }), headers: { "content-type": "application/json" } })).status, 403, "not from a script");
+  const upage = async (p, body) => get(`${base}${p}`, { method: "POST", body: JSON.stringify(body), headers: { ...(await pageHeaders(base)), "content-type": "application/json" } });
+  const skipped = await (await upage("/api/cards", { job_key: passKey, action: "skip", reasons: ["location", "bogus", "location"] })).json();
+  assert.ok(skipped.cardId && skipped.decision === "skip", JSON.stringify(skipped));
+  assert.deepEqual(skipped.reasons, ["location"], "known reasons only, once each");
+  assert.equal(oj("want", pass).out.results[0].result, "skipped");
+  assert.equal(oj("want", `card:${skipped.cardId}`).out.results[0].result, "skipped");
+  assert.ok(!oj("jobs", "pick", "30").out.jobs.some((x) => x.id === pass || x.id === `card:${skipped.cardId}`), "and it is not offered");
+  assert.equal((await upage("/api/cards", { job_key: "nope:nothing", action: "skip" })).status, 404, "no such job");
+  const putBack = await (await upage("/api/cards", { job_key: passKey, action: "unskip" })).json();
+  assert.equal(putBack.cardId, skipped.cardId);
+  assert.equal((await upage("/api/cards", { job_key: passKey, action: "unskip" })).status, 409, "it was not turned down any more");
+  assert.ok(oj("jobs", "pick", "30").out.jobs.some((x) => x.id === `card:${skipped.cardId}`), "put back: offered again, now as its card");
+  // a job being tailored that is turned down: the AI stops and the task closes
+  const live = oj("want", more[3]).out.results[0].card;
+  assert.ok(oj("tasks").out.tasks.some((x) => x.card === live));
+  assert.equal((await upage("/api/cards", { job_key: more[3].slice(4), action: "skip" })).status, 200);
+  assert.ok(!oj("tasks").out.tasks.some((x) => x.card === live), "turned down: its task closed");
+  assert.equal((await upage("/api/cards", { job_key: more[3].slice(4), action: "unskip" })).status, 200);
   assert.equal(oj("want", "job:greenhouse:closedco:400").out.results[0].result, "closed");
   assert.equal(oj("want", "job:greenhouse:nothere:1").out.results[0].result, "not_found");
 
@@ -274,7 +287,7 @@ test("jobs pick, want and unwant, and the voluntary answers the AI cannot see", 
     const body = await x.json();
     assert.equal(body.code, "fill_not_allowed");
     assert.equal(body.error, "fill_not_allowed");
-    assert.match(body.profile_url, /^http:\/\/127\.0\.0\.1:\d+\/profile#apply-auth$/);
+    assert.match(body.profile_url, /^http:\/\/127\.0\.0\.1:\d+\/settings#apply-auth$/);
     assert.deepEqual(Object.keys(body).sort(), ["code", "error", "message", "profile_url", "zh"]);
     assert.doesNotMatch(JSON.stringify(body), /lin\.zhou|Lin Zhou|555|token|"pdf"|questions/i, "no personal detail, answer or resume");
   }
@@ -335,7 +348,7 @@ test("jobs pick, want and unwant, and the voluntary answers the AI cannot see", 
   r = oj("profile", "set", draft("vol.json", { voluntary_answers: { gender: "male" } }));
   assert.equal(r.code, 2, "the AI may not set them");
   assert.equal(r.out.code, "user_only", "with the reason, not a bare bad_request");
-  assert.match(r.out.url, /^http:\/\/127\.0\.0\.1:\d+\/profile#form-answers$/);
+  assert.match(r.out.url, /^http:\/\/127\.0\.0\.1:\d+\/settings#form-answers$/);
   assert.match(r.out.zh, /只能用户自己/);
   assert.ok(!r.text.includes("male"));
   const seen = [oj("profile", "get"), oj("doctor"), oj("tasks"), oj("facts", "get"), oj("jobs", "pick", "5"), oj("applied", "list"), oj("interview", "next")];

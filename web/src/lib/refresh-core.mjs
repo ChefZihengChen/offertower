@@ -272,12 +272,12 @@ export function sampleBannerText(s, t) {
   return head + t("正在后台自动准备真实岗位，第一次大约需要 15–20 分钟，好了会自动出现，不用做别的。", "Real jobs are being prepared in the background. The first time takes about 15-20 minutes, and they show up on their own; there is nothing else to do.");
 }
 
-/** How many real cards replaced today's sample cards in the last half hour (0: nothing to say). */
+/** How many real jobs replaced the sample cards in the last half hour (0: nothing to say). */
 export function swappedCount(s, now) {
   return s.swappedAt != null && now - s.swappedAt < SWAP_NOTE_MS && (s.swapped ?? 0) > 0 ? s.swapped : 0;
 }
 
-export const swappedText = (n, t) => t(`真实岗位已准备好：今天的样例岗位已换成 ${n} 个真实岗位`, `Real jobs are ready: today's sample jobs were replaced by ${n} real job${n === 1 ? "" : "s"}`);
+export const swappedText = (n, t) => t(`真实岗位已准备好：岗位库里的样例岗位已换成 ${n} 个真实岗位`, `Real jobs are ready: the sample jobs in the job library were replaced by ${n} real job${n === 1 ? "" : "s"}`);
 
 // ---------------------------------------------------------------- the line about the extra jobs (design 大公司岗位_自动补设计 3.2)
 
@@ -294,7 +294,7 @@ export const EXTRA_DONE_NOTE_MS = 30 * 60_000;
  * Order: being added now; samples just swapped; a problem with the whole library (same cause, not repeated here); stopped for
  * today; just done; an update running now; a problem with the extra jobs only.
  */
-/** The one sentence for "not today" (Today, after a reload, and the profile page say the same). */
+/** The one sentence for "not today" (the job library, after a reload, and Settings say the same). */
 export const stoppedToday = (t) => t("今天先不更新大公司岗位，明天打开网页时再更新。已经在岗位库里的不动。", "Not updating big-company jobs today; it starts again when you open the app tomorrow. Jobs already in your library stay.");
 
 /** The one sentence for "stop all AI" while the big-company update was running or would run. */
@@ -344,7 +344,7 @@ export function extraLine(s, t, date = (d) => d) {
     const last = x.last_added !== undefined ? x.last_added : x.added;   // (the program's own count of that import, kept past midnight)
     const n = (last !== 0 && recent(x.first_done_at) && (x.ok_at == null || x.first_done_at >= x.ok_at) ? x.first_added : last) ?? 0;
     const N = n.toLocaleString("en-US");
-    if (n > 0) return line("R1", "green", t(`岗位库更新好了，新增 ${N} 个岗位。现在就能搜到，对口的从下一批推荐开始出现。`, `Your job library is updated: ${N} job${n === 1 ? "" : "s"} added. Search them now; the ones that fit you start showing in your next daily picks.`), { search: true });
+    if (n > 0) return line("R1", "green", t(`岗位库更新好了，新增 ${N} 个岗位。现在就能在岗位库里搜到，对口的会排在前面。`, `Your job library is updated: ${N} job${n === 1 ? "" : "s"} added. Search them now; the ones that fit you rank near the top.`), { search: true });
     return line("R2", "gray", t("岗位库更新好了，这次没有新增。", "Your job library is up to date; none added this time."));
   }
   if (s.note?.running) return null;

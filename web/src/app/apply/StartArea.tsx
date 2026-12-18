@@ -75,7 +75,7 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
     await clicks;
     router.refresh();
   }
-  const deniedNote = (): Note => ({ tone: "bad", about: "denied", text: errorText(locale, "fill_not_allowed"), link: { href: "/profile#apply-auth", text: t("改授权 →", "Change it →") } });
+  const deniedNote = (): Note => ({ tone: "bad", about: "denied", text: errorText(locale, "fill_not_allowed"), link: { href: "/settings#apply-auth", text: t("改授权 →", "Change it →") } });
   // AI is stopped (everything, all form filling, a job): which, and where to resume, in the stop's own words; not "could not confirm"
   const stoppedNote = (s: FillStop): Note => ({ tone: "bad", about: "stopped", text: fillStopped(t, s).text, link: aiLogLink(t) });
   // the user comes back to this page: what they allow may have changed elsewhere
@@ -202,7 +202,9 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
               <Link href={oneByOne} data-one-by-one className={`inline-flex min-h-10 items-center text-sm sm:min-h-8 ${link}`}>{t("一份一份来", "One at a time")}</Link>
             </div>
           )}
-          <p className="w-full text-sm text-slate-600">{t("【自动申请】由插件填表、附上定制简历，Submit 你自己点。", "\"Auto-fill application\" fills the form and attaches your tailored resume. You click Submit.")}</p>
+          {auth === "fill"
+            ? <p className="w-full text-sm text-slate-600">{t("【自动申请】由插件填表、附上定制简历，Submit 你自己点。", "\"Auto-fill application\" fills the form and attaches your tailored resume. You click Submit.")}</p>
+            : <p data-materials-only className="w-full text-sm text-slate-600">{t("没有自动申请：打开链接，照着材料页的简历和答案自己填，Submit 你自己点。想让插件代填，去「设置」里改投递授权。", "No auto-fill: open the link and fill the form in yourself from the resume and answers. You click Submit. To let the extension fill forms, change what you allow in Settings.")}</p>}
         </div>
       )}
       {open ? card : said}

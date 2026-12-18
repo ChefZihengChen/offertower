@@ -34,7 +34,7 @@ export async function jobsImport(body: Record<string, unknown>, onProgress?: (n:
     if (sw.removed > 0 && sw.added > 0) await writeState({ swapped: sw.added, swappedAt: Date.now() }).catch(() => {});
     // an import the refresh did not start (node oj.mjs jobs import): data that waited for the library may be in it now
     if (!internal) await manualImported(r).catch((e) => console.error("[open-jobhunt] could not note the extra jobs", e));
-    return { status: 200, body: { ok: true, ...r, file: path.relative(ROOT, files.jobs), see: "/today" } };
+    return { status: 200, body: { ok: true, ...r, file: path.relative(ROOT, files.jobs), see: "/library" } };
   } catch (e) {
     console.error("[open-jobhunt] job import failed", e);
     return { status: 422, body: { ok: false, code: "bad_file", message: e instanceof Error ? e.message : "The file could not be read." } };

@@ -1,15 +1,17 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { shortDate } from "@/app/track/track-text";
 import { AllCompanies, FillProgress, knownNames, OffConfirm, PRIMARY, SECOND, sendExtra, useFill, useTurnOff, type FillState } from "@/components/FillParts";
 import { fillText } from "@/components/fill-text";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText } from "@/lib/labels";
 import { extraLine } from "@/lib/refresh-core.mjs";
+import { publishBig } from "./big-summary";
 
-// "大公司岗位" on the profile (docs/specs/大公司岗位_自动补设计.md section 6): on or off, the daily pop-up, and the same progress as on
-// Today. Turning it off says first what goes and what stays, with the numbers of that moment, and takes a second press.
+// "大公司岗位" in Settings (docs/specs/大公司岗位_自动补设计.md section 6): on or off, the daily pop-up, and the same progress as in
+// the job library. Turning it off says first what goes and what stays, with the numbers of that moment, and takes a second press.
+// What it says about itself is also what the section's one-line summary says (big-summary.tsx), at the same moment.
 export function BigCompanies({ locale, initial, onboarded }: { locale: Locale; initial: FillState; onboarded: boolean }) {
   const t = tFor(locale);
   const router = useRouter();
@@ -18,6 +20,7 @@ export function BigCompanies({ locale, initial, onboarded }: { locale: Locale; i
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const x = s.extra;
   const on = x.choice === "on";
+  useEffect(() => { publishBig({ on, n: x.counts.in_library }); }, [on, x.counts.in_library]);
   async function act(body: Parameters<typeof sendExtra>[0]) {
     setBusy(true);
     setMsg(null);
@@ -55,10 +58,10 @@ export function BigCompanies({ locale, initial, onboarded }: { locale: Locale; i
             {!on ? t("现在没开", "Off")
               : x.ever_ok || n > 0 ? t(`开着 · 岗位库里有 ${n.toLocaleString("en-US")} 个`, `On · ${n.toLocaleString("en-US")} job${n === 1 ? "" : "s"} in your library`) + (x.data_date ? t(`，数据日期 ${date(x.data_date)}`, `, data from ${date(x.data_date)}`) : "")
               : bar || x.skipped_today ? t("开着", "On")
-              : t("开着 · 打开「今天的岗位」时开始更新", "On · starts when you open Today")}
+              : t("开着 · 打开「岗位库」时开始更新", "On · starts when you open the job library")}
           </p>
           <p className="text-slate-600">
-            {t(`每天第一次打开「今天的岗位」时，自动加进${names.length ? ` ${names.join("、")} 等` : "大"}公司的岗位。`, `Adds jobs from ${names.length ? `${names.join(", ")} and others` : "big companies"} the first time you open Today each day. `)}
+            {t(`每天第一次打开「岗位库」时，自动加进${names.length ? ` ${names.join("、")} 等` : "大"}公司的岗位。`, `Adds jobs from ${names.length ? `${names.join(", ")} and others` : "big companies"} the first time you open the job library each day. `)}
             {t("数据来自 Stapply，别人整理好的公开岗位数据，可能比官网慢。", "The data comes from Stapply, a public job dataset put together by someone else. It can lag behind company sites. ")}
             {t("第一次约 200 MB，以后有更新时再下载，通常更少。", "The first download is about 200 MB; later ones come only when the data is updated and are usually smaller.")}
           </p>

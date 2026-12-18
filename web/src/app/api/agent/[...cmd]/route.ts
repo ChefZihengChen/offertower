@@ -16,7 +16,7 @@ import { saveProfile } from "@/lib/profile-save";
 //   GET  prefs/list
 //   POST facts/edit | facts/remove | prefs/add | prefs/edit | prefs/remove | prefs/reset
 //   POST profile | facts | task/<id> | task/card/<job number> | jobs/import | jobs/add | track/submit (a JSON list, or { items }) | stop
-//        | want ({ ids, force? }) | unwant ({ ids })   (there is no command that submits an application)
+//        | want ({ ids }) | unwant ({ ids })   (there is no command that submits an application)
 export const maxDuration = 600;
 
 const noTask = (card: number | null): Out => ({ status: 404, body: { ok: false, code: "no_task", message: `Job ${card} has no open task: the user has not chosen it for tailoring (it may only be saved), or its resume is already done (the user presses "Tailor again" on the page to ask again). Run \`node oj.mjs tasks\`.` } });
@@ -118,9 +118,9 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
       case "POST profile": {
         // how far the AI may go (apply_auth, and the older apply_style) is the user's alone: refuse the whole request, write nothing
         if ("apply_auth" in body! || "apply_style" in body!)
-          return NextResponse.json({ ok: false, code: "user_only", see: "/profile#apply-auth", url: `${localOrigin(req)}/profile#apply-auth`, nothing_saved: true,
-            message: "Only the user can change how far apps and AIs may go when applying. Nothing was saved (the rest of this request too). Ask the user to open the profile page (the link in `open`) and choose it there, then send the other fields again without apply_auth or apply_style.",
-            zh: "这一项只能用户自己在网页「我的档案」里改。这次提交的内容一项也没有保存；请用户打开 open 里的链接自己选，你再把其他字段去掉这一项后重新提交。" }, { status: 422 });
+          return NextResponse.json({ ok: false, code: "user_only", see: "/settings#apply-auth", url: `${localOrigin(req)}/settings#apply-auth`, nothing_saved: true,
+            message: "Only the user can change how far apps and AIs may go when applying. Nothing was saved (the rest of this request too). Ask the user to open the settings page (the link in `open`) and choose it there, then send the other fields again without apply_auth or apply_style.",
+            zh: "这一项只能用户自己在网页「设置」里改。这次提交的内容一项也没有保存；请用户打开 open 里的链接自己选，你再把其他字段去掉这一项后重新提交。" }, { status: 422 });
         // whether an F-1 student's CPT or OPT is approved is a fact only the user can state (DEC-016): refuse, write nothing
         if ("f1_work" in body!)
           return NextResponse.json({ ok: false, code: "user_only", see: "/profile#f1-work", url: `${localOrigin(req)}/profile#f1-work`, nothing_saved: true,
@@ -128,9 +128,9 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
             zh: "CPT 或 OPT 批没批下来，只能用户本人在网页「我的档案」里答。这次提交的内容一项也没有保存；请用户打开 open 里的链接自己选，你再把其他字段去掉 f1_work 后重新提交。" }, { status: 422 });
         // the answers to the form's self-identification questions are the user's alone too: refuse with the reason, write nothing
         if ("voluntary_answers" in body!)
-          return NextResponse.json({ ok: false, code: "user_only", see: "/profile#form-answers", url: `${localOrigin(req)}/profile#form-answers`, nothing_saved: true,
-            message: "Only the user can set the answers to the application forms' self-identification questions, and you cannot read them. Nothing was saved (the rest of this request too). Ask the user to open the profile page (the link in `open`) and answer there, then send the other fields again without this one.",
-            zh: "这些题（性别、种族、退伍、残障等）的答案只能用户自己在网页「我的档案」里设。这次提交的内容一项也没有保存；请用户打开 open 里的链接自己填，你再把其他字段去掉这一项后重新提交。" }, { status: 422 });
+          return NextResponse.json({ ok: false, code: "user_only", see: "/settings#form-answers", url: `${localOrigin(req)}/settings#form-answers`, nothing_saved: true,
+            message: "Only the user can set the answers to the application forms' self-identification questions, and you cannot read them. Nothing was saved (the rest of this request too). Ask the user to open the settings page (the link in `open`) and answer there, then send the other fields again without this one.",
+            zh: "这些题（性别、种族、退伍、残障等）的答案只能用户自己在网页「设置」里设。这次提交的内容一项也没有保存；请用户打开 open 里的链接自己填，你再把其他字段去掉这一项后重新提交。" }, { status: 422 });
         out = await runCommand(key, c, async () => {
           const r = await saveProfile(u.id, body!, { fromAgent: true });
           const b = (await r.json()) as Record<string, unknown>;

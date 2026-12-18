@@ -40,14 +40,14 @@
 Next.js 网页，只在 `127.0.0.1` 上监听。没有登录：能打开它的人就是用户，而只有这台电脑能打开。`web/src/proxy.ts`
 再关两道门：别的网站页面发来的修改请求一律拒绝；只接受本机的主机名（防 DNS 重绑定）。
 
-主要页面："今天的岗位"（`/today`）、"收藏夹"（`/saved`）、"等待投递"（`/apply`，正在定制的岗位和写好的申请包）、"投递跟进"（`/track`）、"贴链接"（`/add`）、"搜岗位"（`/search`）、"我的档案"（`/profile`，底稿简历是其中一块，`/resume` 会转到那里）、"数据说明"（`/privacy`）。每句给用户看的文字都有中英两版（`t("中文", "English")`，`web/src/lib/i18n.ts`）。
+主要页面："岗位库"（`/library`，所有适合你的岗位，匹配度从高到低，每页 30 个，能搜能筛；`/today` 和 `/search` 会转到这里）、"收藏夹"（`/saved`）、"等待投递"（`/apply`，正在定制的岗位和写好的申请包）、"投递跟进"（`/track`）、"贴链接"（`/add`）、"我的档案"（`/profile`，简历用什么写成；底稿简历是其中一块，`/resume` 会转到那里）、"设置"（`/settings`，其余的选项：投递授权、申请表固定答案、AI 工具、AI 怎么付费、大公司岗位、邮件跟踪、语言）、"数据说明"（`/privacy`）。每句给用户看的文字都有中英两版（`t("中文", "English")`，`web/src/lib/i18n.ts`）。
 
 `web/src/lib/` 里值得先看的文件：
 
 | 文件 | 做什么 |
 | --- | --- |
 | `db.ts` | 访问数据库的唯一入口。 |
-| `match.ts`、`feed.ts`、`labels.ts` | 给谁看哪些岗位、为什么。只用规则，不调 AI。每天最多 10 张卡片。 |
+| `match.ts`、`library.ts`、`library-core.ts`、`labels.ts` | 给谁看哪些岗位、什么顺序、为什么。只用规则，不调 AI。岗位库放所有适合的岗位，每次打开算一遍分，每页 30 个；没有每日限额。 |
 | `sponsor.ts` | 用户贴进来的岗位的担保标签（规则和 pipeline 一样）。 |
 | `agent.ts` | 给用户 AI 的接口（见下）。 |
 | `resume.ts` | 简历的写法规则、JSON 结构，和按事实做的**检查**。 |
@@ -81,7 +81,7 @@ Next.js 网页，只在 `127.0.0.1` 上监听。没有登录：能打开它的�
 
 ### 技能（`.agents/skills/`）
 
-给用户 AI 的分步说明：`oj-start`（第一次：事实、档案、底稿简历）、`oj-tailor`（一个岗位的简历和答案）、`oj-today`（今天的岗位）、`oj-apply`（今天帮我投 N 个）、`oj-refresh`（刷新岗位）、`oj-track`（投递跟进）。`AGENTS.md` 和 `CLAUDE.md` 是总说明。Codex 和 Antigravity 读 `.agents/skills/`；Claude Code 读 `.claude/skills/` 里的副本，由 `node tools/sync-skills.mjs` 生成。有测试检查两边一致、每个文件小于 24,000 字节。
+给用户 AI 的分步说明：`oj-start`（第一次：事实、档案、底稿简历）、`oj-tailor`（一个岗位的简历和答案）、`oj-today`（看岗位库）、`oj-apply`（帮我投 N 个）、`oj-refresh`（刷新岗位）、`oj-track`（投递跟进）。`AGENTS.md` 和 `CLAUDE.md` 是总说明。Codex 和 Antigravity 读 `.agents/skills/`；Claude Code 读 `.claude/skills/` 里的副本，由 `node tools/sync-skills.mjs` 生成。有测试检查两边一致、每个文件小于 24,000 字节。
 
 `.claude/settings.json` 让 Claude Code 免确认运行 `node oj.mjs`，并禁止它改 `web/`、`db/`、`shared/`、`oj.mjs`、读 `web/.devdata/`。`.codex/rules/oj.rules` 在项目被信任后为 Codex 做同样的事。
 

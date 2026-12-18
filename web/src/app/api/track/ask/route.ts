@@ -4,7 +4,7 @@ import { getUser } from "@/lib/auth";
 import { logEvent } from "@/lib/events";
 import { clockOf, track } from "@/lib/track";
 
-// "Did you apply to these?" once a day (the box on Today, to-apply and /track).
+// "Did you apply to these?" once a day (the box on the job library, to-apply and /track).
 //   GET                                      -> { day, closed, cards: [{ id, company, title, clicked_on }], more }
 //   POST { action: "answer", card, applied } one answer: true = applied (dated the day the apply page was opened), false = not applied
 //   POST { action: "none" }                  "none of them": all still asked count as not applied, and the box closes for today
