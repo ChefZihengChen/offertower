@@ -90,8 +90,8 @@ two or three sentences", and it adds that to the list. The page marks what your 
   the rules that keep the AI from making things up. They cannot be changed, and they win when the two disagree.
 - The lists apply to materials written from then on. Finished materials do not change by themselves; to rewrite one,
   press "Tailor again" on it.
-- To add experience, papers, certificates and other facts, go to "Profile". If no kind fits, pick "Publications" or
-  give it a name of your own.
+- To add experience, papers, certificates and other facts, go to "Profile". Papers go under "Publications"; if no kind
+  fits, give it a name of your own.
 
 ## Updating to a new version
 
