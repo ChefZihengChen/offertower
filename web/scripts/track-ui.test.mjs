@@ -155,7 +155,7 @@ test("the pages show the applied jobs, the stage, the way to /track, in both lan
     await pg.close();
   }
   await start();
-  for (const p of ["/today", "/apply", "/track"]) {
+  for (const p of ["/library", "/apply", "/track"]) {
     assert.match(await html(p, "zh"), /data-daily-ask[^>]*>[\s\S]*这个你投了吗？[\s\S]*Brightwater Labs/, `the daily question on ${p}`);
     assert.match(await html(p, "en"), /Did you apply to this one\?/, `the daily question on ${p} (en)`);
   }
@@ -198,9 +198,9 @@ test("the pages show the applied jobs, the stage, the way to /track, in both lan
   page = await html(`/apply/${b}`, "en");
   assert.match(page, /Now: Rejected/);
   assert.match(page, /Change it in Applications/);
-  // the profile explains email tracking and links to it; the old three choices are gone
-  page = await html("/profile", "zh");
+  // the settings page explains email tracking and links to it; the old three choices are gone
+  page = await html("/settings", "zh");
   assert.match(page, /怎么做见「投递跟进」页底部/);
   assert.doesNotMatch(page, /name="email_alerts"/);
-  await html("/today", "en");
+  await html("/library", "en");
 });

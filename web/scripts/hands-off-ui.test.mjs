@@ -228,11 +228,11 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
   assert.equal(imported.status, 0, imported.stdout + imported.stderr);
 
   // nothing to apply to yet: the way to pick one's own, then the sentence for the user's AI, with what is left of the day's goal
-  assert.match(await html("/apply"), /data-apply-empty[\s\S]*点【定制材料】[\s\S]*href="\/today"[\s\S]*data-say-pick[\s\S]*今天帮我投 10 个/);
-  assert.match(await html("/apply", "en"), /Press (?:&quot;|")Tailor materials[\s\S]*apply to 10 jobs today/);
-  // on today's page the buttons of each job are the way (design §4): no sentence to copy to a chat
-  const day = await html("/today");
-  assert.match(day, /data-job-row="\d+"[\s\S]*data-tailor="?[\s\S]*?定制材料/);
+  assert.match(await html("/apply"), /data-apply-empty[\s\S]*点【定制材料】[\s\S]*href="\/library"[\s\S]*data-say-pick[\s\S]*今天帮我投 3 个/);
+  assert.match(await html("/apply", "en"), /Press (?:&quot;|")Tailor materials[\s\S]*apply to 3 jobs today/);
+  // in the job library the buttons of each job are the way (design §4): no sentence to copy to a chat
+  const day = await html("/library?place=any&sponsor=any&fn=any");
+  assert.match(day, /data-job-row="[^"]+"[\s\S]*data-tailor="?[\s\S]*?定制材料/);
   assert.doesNotMatch(day, /data-say-pick|今天帮我投/);
 
   // ready jobs, written straight into this test's database: "want" on the page would read the company's real form
@@ -255,8 +255,10 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
   await start();
 
   await t.test("not chosen yet: form filling, and the pages say so", async () => {
-    const p = await html("/profile");
-    assert.match(p, /id="apply-auth"/);
+    // DEC-017: "what you let it do" and the standard answers live on the settings page; the F-1 question stays in the profile
+    const s = await html("/settings");
+    const p = s + await html("/profile");
+    assert.match(s, /id="apply-auth"/);
     assert.match(p, /id="apply-style"/, "an old link still lands there");
     assert.match(p, /生成材料并填表[\s\S]{0,120}还没选，先按这个/);
     assert.match(p, /两档都由你自己点 Submit/);
@@ -264,10 +266,10 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     assert.match(p, /id="form-answers"[\s\S]*data-voluntary="gender"/);
     assert.equal((p.match(/data-voluntary="/g) ?? []).length, 5);
     assert.match(p, /自愿回答的题除外/);
-    const e = await html("/profile", "en");
-    for (const x of ["What you let us do", "Standard form answers", "Prefer not to say", "With either one, you click Submit yourself."]) assert.ok(e.includes(x), x);
+    const e = await html("/settings", "en") + await html("/profile", "en");
+    for (const x of ["What you let it do", "Standard form answers", "Prefer not to say", "With either one, you click Submit yourself."]) assert.ok(e.includes(x), x);
     const o = await html("/onboarding");
-    assert.match(o, /生成材料并填表<\/span><span[^>]*>（还没选，先按这个）<\/span>[\s\S]*以后在「我的档案」里随时能改。/, "beside the level in force, as on the profile");
+    assert.match(o, /生成材料并填表<\/span><span[^>]*>（还没选，先按这个）<\/span>[\s\S]*以后在「设置」里随时能改。/, "beside the level in force, as in the settings");
     assert.match(await html("/onboarding", "en"), /Prepare materials and fill forms<\/span><span[^>]*>\(not chosen yet; used for now\)/);
     // DEC-016: the sample student is on F-1 and has not said the CPT or OPT is approved, so the answer is blank, with the reason, and the profile asks
     assert.match(p, /你是 F-1 在读，还没确认 CPT 或 OPT 已批，请自己答这一题/);
@@ -296,8 +298,8 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     const rowOf = (h, kind) => h.match(new RegExp(`<div data-check="${kind}"[\\s\\S]*?(?:请核对。|please check\\.)[\\s\\S]*?</p>`))?.[0] ?? "";
     const ai = rowOf(p, "ai");
     assert.match(ai, /Which team interests you most\?[\s\S]*Retail Analytics[\s\S]*AI 代选的，请核对。/);
-    assert.doesNotMatch(ai, /在档案里改|profile#form-answers|提交前看一眼/);
-    assert.match(rowOf(p, "legal"), /按你的档案填的，请核对。[\s\S]*在档案里改 →/);
+    assert.doesNotMatch(ai, /在档案里改|在设置里改|#form-answers|提交前看一眼/);
+    assert.match(rowOf(p, "legal"), /按你的档案填的，请核对。[\s\S]*href="\/profile#conditions"[^>]*>在档案里改 →/);
     assert.match(p, /这题必填，但选项里没有和你档案对得上的，请你自己选。/);
     // what the AI wrote, not chose: says so, and once only
     const written = (h) => h.match(/<div data-check="ai"(?:(?!<div data-check)[\s\S])*?Why are you interested(?:(?!<div data-check)[\s\S])*?(?:请核对。|please check\.)[\s\S]*?<\/p>/)?.[0] ?? "";
@@ -503,9 +505,9 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     await page.waitForTimeout(2500);
     assert.equal((await sent(page, "batch-get")).length, quiet, "no batch: it stops asking");
 
-    // the profile: taking form filling back tells the extension at once
+    // the settings page: taking form filling back tells the extension at once
     await page.setViewportSize({ width: 1200, height: 900 });
-    await page.goto(`${base}/profile`);
+    await page.goto(`${base}/settings`);
     // the section starts closed, its title already says what is allowed; opened by the user, it stays open (the reloads below)
     assert.equal(await page.locator("#apply-auth").evaluate((d) => d.open), false);
     assert.match(await page.locator("#apply-auth > summary").innerText(), /投递授权[\s\S]*生成材料并填表/);
@@ -535,7 +537,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     // materials only, with the extension there: no batch, no hand-over; the reason, with the way to change it, once it is asked for
     await page.goto(`${base}/apply`);
     await page.locator(`[data-auto="${ids[1]}"]`).click();
-    await page.locator('[data-stop="materials"] a[href="/profile#apply-auth"]').waitFor();
+    await page.locator('[data-stop="materials"] a[href="/settings#apply-auth"]').waitFor();
     assert.match(await page.locator("[data-stop]").innerText(), /你选的是「只生成材料」，所以插件不填表。[\s\S]*改授权 →[\s\S]*打开链接，自己填/);
     assert.equal(await page.locator("[data-start-batch]").count(), 0);
     assert.equal((await sent(page, "handoff")).length, 0);
@@ -550,7 +552,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     await page.setViewportSize({ width: 375, height: 800 });
     await fits(page, "a job");
     await shot(page, "job-materials-zh-375");
-    for (const [p, name] of [["/profile", "profile"], ["/onboarding", "onboarding"], ["/apply", "apply-materials"]]) {
+    for (const [p, name] of [["/profile", "profile"], ["/settings", "settings"], ["/library", "library"], ["/onboarding", "onboarding"], ["/apply", "apply-materials"]]) {
       await page.goto(`${base}${p}`);
       await fits(page, p);
       await shot(page, `${name}-zh-375`);
@@ -569,14 +571,14 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
       await q.locator("[data-start-batch]:enabled").waitFor();
       await allow("materials");
       await q.locator("[data-start-batch]").click();
-      await q.locator('[data-batch-note] a[href="/profile#apply-auth"]').waitFor();
+      await q.locator('[data-batch-note] a[href="/settings#apply-auth"]').waitFor();
       assert.match(await q.locator("[data-batch-note]").innerText(), /你的授权是「只生成材料」/);
       assert.equal((await sent(q, "batch-start")).length, 0);
       await tb.test("taken back while a batch was asked for: said once on the list, with one link", async () => {
         await q.locator("[data-start-batch]").waitFor({ state: "detached" });   // the list has been drawn again under the new choice
         assert.equal(await q.locator("[data-one-by-one]").count(), 1, "one at a time is still there");
         assert.equal((await q.locator("main, body").first().innerText()).split("你的授权是「只生成材料」").length - 1, 1);
-        assert.equal(await q.locator('a[href="/profile#apply-auth"]').count(), 1);
+        assert.equal(await q.locator('a[href="/settings#apply-auth"]').count(), 1);
         await shot(q, "apply-revoked-once-zh");
       });
       await allow("fill");
@@ -612,7 +614,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
         await auto(q).click();
         await stopped(q, "materials");
         assert.match(await q.locator("[data-stop]").innerText(), /你选的是「只生成材料」[\s\S]*改授权 →/);
-        assert.equal(await q.locator('a[href="/profile#apply-auth"]').count(), 1);
+        assert.equal(await q.locator('a[href="/settings#apply-auth"]').count(), 1);
         assert.equal((await sent(q, "handoff")).length, 1, "and nothing more was handed over");
         assert.equal(c.pages().length, 1, "no form was opened");
         await shot(q, `job-taken-back-${how}-zh`);
@@ -696,7 +698,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
           await stopped(q, "materials");
           const text = await q.locator("main, body").first().innerText();
           assert.equal(text.split("你选的是「只生成材料」").length - 1, 1, "the reason, once");
-          assert.equal(await q.locator('a[href="/profile#apply-auth"]').count(), 1);
+          assert.equal(await q.locator('a[href="/settings#apply-auth"]').count(), 1);
           assert.match(text, /打开链接，自己填/);
           await (await opens(c, q.locator("[data-stop]").getByText("打开链接，自己填"))).close();
           await (await opens(c, posting(q))).close();
@@ -718,7 +720,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
         await auto(q).click();
         await stopped(q, "materials");
         assert.match(await q.locator("[data-stop]").innerText(), /你选的是「只生成材料」，所以插件不填表。[\s\S]*改授权 →[\s\S]*打开链接，自己填/);
-        assert.equal(await q.evaluate(() => document.activeElement.getAttribute("href")), "/profile#apply-auth", "the keyboard stands on the way on");
+        assert.equal(await q.evaluate(() => document.activeElement.getAttribute("href")), "/settings#apply-auth", "the keyboard stands on the way on");
         await q.keyboard.press("Escape");
         await q.locator("[data-stop]").waitFor({ state: "detached" });
         assert.equal(await auto(q).evaluate((b) => b === document.activeElement), true, "and goes back to the button");
@@ -984,7 +986,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
           assert.equal(await formStillGetsPack(said, list[1]), true, "before: it holds the packs");
           await allow("materials");
           await q.locator(at(list)).click();
-          await q.locator('[data-batch-note] a[href="/profile#apply-auth"]').waitFor({ timeout: 6000 });
+          await q.locator('[data-batch-note] a[href="/settings#apply-auth"]').waitFor({ timeout: 6000 });
           await q.locator("[data-start-batch]").waitFor({ state: "detached", timeout: 6000 });   // the list has been drawn again under the new choice
           assert.equal(await q.locator(`[data-ready-row="${list[0]}"]`).count(), 1, "the batch's jobs are back in it");
           assert.equal((await sent(q, "batch-focus")).length, 0);
@@ -1100,7 +1102,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
         await q.unroute("**/api/cards/*/handoff");
         await allow("materials");
         await go.click();
-        await q.locator('[role="alert"] a[href="/profile#apply-auth"]').waitFor({ timeout: 6000 });
+        await q.locator('[role="alert"] a[href="/settings#apply-auth"]').waitFor({ timeout: 6000 });
         await drawnFor(q, "materials");
         assert.equal(await times(q, DENIED), 1);
         assert.equal((await sent(q, "batch-focus")).length, 0);
@@ -1125,7 +1127,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
       for (const p of packs) assert.ok(Number.isInteger(p.issued_at) && p.issued_at >= clicked && p.issued_at <= asked[0], `batch: ${clicked} <= ${p.issued_at} <= ${asked[0]}`);
       if (refuse) {
         const said = q.locator("[data-batch-note]");
-        await said.locator('a[href="/profile#apply-auth"]').waitFor();
+        await said.locator('a[href="/settings#apply-auth"]').waitFor();
         assert.match(await said.innerText(), /你的授权是「只生成材料」/);
         assert.doesNotMatch(await said.innerText(), /没能交给|没交成/);
       }
@@ -1140,7 +1142,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
       const one = (await sent(q, "handoff"))[0].payload;
       assert.ok(Number.isInteger(one.issued_at) && one.issued_at >= pressed && one.issued_at <= asked[0], `one job: ${pressed} <= ${one.issued_at} <= ${asked[0]}`);
       if (refuse) {
-        await q.locator('[data-stop="materials"] a[href="/profile#apply-auth"]').waitFor();
+        await q.locator('[data-stop="materials"] a[href="/settings#apply-auth"]').waitFor();
         assert.equal(await q.getByText("没能交给插件").count(), 0);
         assert.equal(c.pages().length, 1, "refused by the extension: no form opens");
         await shot(q, "job-revoked-zh");
@@ -1202,7 +1204,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
       assert.equal((await sent(q, "handoff")).length, 0);
       assert.equal(c.pages().length, 1);
       await shot(q, "job-account-en");
-      for (const [p, name] of [["/profile", "profile"], ["/onboarding", "onboarding"], ["/apply", "apply-start"], ["/today", "today"], ["/privacy", "privacy"]]) {
+      for (const [p, name] of [["/profile", "profile"], ["/onboarding", "onboarding"], ["/apply", "apply-start"], ["/library", "library"], ["/settings", "settings"], ["/privacy", "privacy"]]) {
         await q.goto(`${base}${p}`);
         await q.waitForTimeout(400);
         await shot(q, `${name}-en`);

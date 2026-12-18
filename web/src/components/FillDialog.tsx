@@ -60,7 +60,7 @@ export function FillDialog({ locale, offer, companies, held, now, lost, off, bus
             <div className="overflow-y-auto px-5 pt-5">
               <h2 id={title} className="text-lg font-semibold leading-snug text-slate-900">{result ? fillText.ended(t) : rest > 0 ? fillText.titleRest(t) : fillText.title(t)}</h2>
               {result ? (
-                <p className="mt-3" role="status" data-fill-result>{result.text}{result.search && <>{" "}<Link href="/search" className="font-medium underline">{fillText.search(t)}</Link></>}</p>
+                <p className="mt-3" role="status" data-fill-result>{result.text}{result.search && <>{" "}<Link href="/library" className="font-medium underline">{fillText.search(t)}</Link></>}</p>
               ) : (
                 <>
                   <dl className="mt-3 space-y-1.5">

@@ -23,7 +23,7 @@ const g = globalThis as unknown as {
 };
 
 /** What the page and /api/refresh/status show. */
-export async function refreshView(): Promise<{ running: boolean; auto: boolean; lastSuccessAt: number | null; status: string | null; now: number; code: string | null; swapped: number; note: RefreshNote | null; extra: ExtraView }> {
+export async function refreshView(): Promise<{ running: boolean; auto: boolean; lastSuccessAt: number | null; status: string | null; now: number; code: string | null; swapped: number; imported: number; note: RefreshNote | null; extra: ExtraView }> {
   const s = await readState();
   const running = !!g.__refreshRunning;
   const now = Date.now();
@@ -31,7 +31,7 @@ export async function refreshView(): Promise<{ running: boolean; auto: boolean; 
   const swapped = swappedCount(s, now);
   gx.__extraWatchAt = now;   // a page is looking: a download that stopped may start again by itself (at most twice a day)
   void autoRetry().catch(() => {});
-  return { running, auto, lastSuccessAt: s.lastSuccessAt, status: s.status, now, code: s.errorCode, swapped,
+  return { running, auto, lastSuccessAt: s.lastSuccessAt, status: s.status, now, code: s.errorCode, swapped, imported: s.imported,
     note: refreshNote({ running, lastSuccessAt: s.lastSuccessAt, status: s.status, code: s.errorCode }, now),
     extra: await extraView(s, { running, auto, now, swapped, aiStopped: await aiStopped().catch(() => false) }) };
 }
@@ -99,13 +99,13 @@ export type ExtraActionAnswer = { counts?: Awaited<ReturnType<typeof liveCounts>
 
 /**
  * POST /api/refresh/extra (the web page only). One of:
- *   { visit: true }       Today was opened: is there something to download? -> { visit: { show: "modal" | "bar" | "none", why, offer } }
+ *   { visit: true }       the job library was opened: is there something to download? -> { visit: { show: "modal" | "bar" | "none", why, offer } }
  *   { shown: true }       the pop-up is on the screen: the download starts (only the first tab of the day) -> { started, reason? }
  *   { skipToday: true }   "not today": stop, until the end of the user's day
  *   { continue: true }    "continue" after not today -> { started }
  *   { quiet: true|false } "no pop-up each day" on / off
  *   { counts: true }      what "never again" would remove and keep, counted now (also in the middle of a download) -> { counts }
- *   { choice: "on" }      the profile page switch: starts at once, no pop-up
+ *   { choice: "on" }      the Settings switch: starts at once, no pop-up
  *   { choice: "off", confirm: true, seen?: n }  never again (seen: how many the page said would go; much more than that: asked again): the jobs go. Without confirm, and with jobs that would go: nothing happens,
  *                         { ok: false, error: "confirm_needed", counts } (409); with nothing to remove it switches off at once
  *   { retry: true }       "try now"

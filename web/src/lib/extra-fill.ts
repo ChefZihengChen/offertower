@@ -11,7 +11,7 @@ import type { ExtraProgress } from "./refresh-core.mjs";
 import { EXTRA_BASE, EXTRA_UA, peekExtra, sourcesSha, stagedInfo, swapStaged } from "./extra-read.mjs";
 import { preflight } from "./guard/outbound.ts";
 
-// The big-company jobs fill themselves in (default on), but only while the user is looking: the Today page asks `visit`
+// The big-company jobs fill themselves in (default on), but only while the user is looking: the job library asks `visit`
 // (is there something to download?), shows a pop-up if so and tells `shown`; only then does the download start. Nothing
 // else starts a download: not the hourly look, not the first update after the profile is made. The rules and the words
 // are in docs/specs/大公司岗位_自动补设计.md. Everything here is for the web page (POST /api/refresh/extra); the AI's door
@@ -200,7 +200,7 @@ export async function shown(): Promise<{ ok: boolean; started: boolean; reason?:
   return { ok: true, started: startFill("shown") };
 }
 
-/** Start from a page that is open and where the user just chose to: the profile page switch, "continue", "try now". With the reason when it did not start ("no_python", "off", ...). */
+/** Start from a page that is open and where the user just chose to: the Settings switch, "continue", "try now". With the reason when it did not start ("no_python", "off", ...). */
 export async function startNowWhy(why: string): Promise<{ started: boolean; reason?: string }> {
   g.__extraWatchAt = Date.now();
   const gt = await gate(true);

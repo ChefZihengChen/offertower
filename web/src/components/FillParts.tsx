@@ -5,8 +5,8 @@ import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
 import type { ExtraView } from "@/lib/refresh-core.mjs";
 
-// The big-company fill on the pages (docs/specs/大公司岗位_自动补设计.md): what Today (app/today/RefreshNote.tsx, components/FillDialog.tsx)
-// and the profile (app/profile/BigCompanies.tsx) share. The words are in components/fill-text.ts.
+// The big-company fill on the pages (docs/specs/大公司岗位_自动补设计.md): what the job library (app/library/RefreshNote.tsx, components/FillDialog.tsx)
+// and Settings (app/settings/BigCompanies.tsx) share. The words are in components/fill-text.ts.
 
 /** The well-known names, as people say them, and as the company list writes them. Only those on the list are shown. */
 const KNOWN: [string, string][] = [["NVIDIA", "NVIDIA"], ["Amazon", "Amazon.com"], ["Google", "Google"], ["Apple", "Apple"], ["Meta", "Meta Platforms"], ["Tesla", "Tesla"], ["TikTok", "TikTok"]];
@@ -37,7 +37,9 @@ type Body = { visit: true } | { shown: true } | { skipToday: true } | { continue
   | { choice: "on" } | { choice: "off"; confirm?: true; seen?: number };
 export const sendExtra = (body: Body) => send<FillReply>("/api/refresh/extra", body);
 
-export type FillState = { running: boolean; auto?: boolean; lastSuccessAt: number | null; status: string | null; code?: string | null; swapped?: number; now: number; extra: ExtraView };
+export type FillState = { running: boolean; auto?: boolean; lastSuccessAt: number | null; status: string | null; code?: string | null; swapped?: number; now: number; extra: ExtraView;
+  /** how many jobs the last import added to the library (new ones only); the library page says it when an update has ended */
+  imported?: number };
 const POLL_FAST = 2_000, POLL_SLOW = 30_000;
 
 /** The state of the page, asked again every 2 seconds while jobs are being added (30 otherwise), never while the tab is hidden, at once
@@ -174,7 +176,7 @@ export function OffConfirm({ locale, off, children, titleId }: { locale: Locale;
     <div data-off-confirm>
       <h3 id={titleId} ref={title} tabIndex={-1} className="font-semibold text-slate-900 focus:outline-none">{fillText.offTitle(t)}</h3>
       {off.again && <p className="mt-1 text-amber-800" role="alert">{fillText.offAgain(t)}</p>}
-      <p className="mt-1">{fillText.offRemove(t, c.will_remove)}{c.will_remove_undecided > 0 && t("", " ")}{c.will_remove_undecided > 0 && fillText.offToday(t, c.will_remove_undecided)}</p>
+      <p className="mt-1">{fillText.offRemove(t, c.will_remove)}</p>
       {c.will_keep > 0 && <p className="mt-1">{fillText.offKeep(t, c.will_keep)}</p>}
       {c.filling && <p className="mt-1">{fillText.offStop(t)}</p>}
       {children}

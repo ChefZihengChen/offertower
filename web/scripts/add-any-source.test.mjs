@@ -97,12 +97,12 @@ test("hostile pages are read in linear time", () => {
   }
 });
 
-test("the add path does no screening: no sponsorship lookup, no goal refusal, no preview step", () => {
+test("the add path does no screening: no sponsorship lookup, no daily goal, no preview step", () => {
   const read = (f) => fs.readFileSync(fileURLToPath(new URL(f, import.meta.url)), "utf8");
   for (const f of ["../src/app/api/add/route.ts", "../src/lib/jobs-add.ts", "../src/app/add/AddForm.tsx"]) {
     const src = read(f);
     assert.doesNotMatch(src, /sponsorFor|useAddGuard|查担保记录/, f);
   }
-  assert.match(read("../src/app/api/add/route.ts"), /const force = true/);
+  assert.doesNotMatch(read("../src/app/api/add/route.ts"), /force/, "there is no daily goal to go past (DEC-017)");
   assert.match(read("../src/app/api/add/route.ts"), /sponsor_status: null/);
 });

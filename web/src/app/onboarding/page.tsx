@@ -2,8 +2,10 @@ import { ensureProfile, requireUser } from "@/lib/auth";
 import { getFacts, getProfile } from "@/lib/feed";
 import { plan, planView } from "@/lib/interview";
 import { getT } from "@/lib/locale";
+import { titled } from "@/lib/page-title";
 import { Onboarding } from "./Onboarding";
 
+export const generateMetadata = () => titled("建档", "Set up your profile");
 export default async function OnboardingPage() {
   const user = await requireUser();
   await ensureProfile(user.id);

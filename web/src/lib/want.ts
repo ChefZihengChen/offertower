@@ -6,7 +6,6 @@ import { closeTailorTask, ensureTailorTask } from "./agent";
 import { cardView } from "./cards";
 import { json, one, q } from "./db";
 import { logEvent } from "./events";
-import { quotaOf, QuotaFull } from "./quota";
 import type { CustomJob } from "./types";
 
 /** Thrown when the job has closed (from a search or a link), or its text is gone: no pack can be made for it. */
@@ -14,27 +13,22 @@ export class JobClosed extends Error {
   constructor() { super("job_closed"); }
 }
 
-type Outcome = { outcome: "ok" | "already" | "full" | "closed" | "not_found"; card_id?: number | null; start_prep?: boolean };
+type Outcome = { outcome: "ok" | "already" | "closed" | "not_found"; card_id?: number | null; start_prep?: boolean };
 
 /** The same posting pasted twice is one card: what identifies it is its text, whatever the spacing or capitals. */
 export const customHash = (c: CustomJob) =>
   crypto.createHash("sha256").update(c.jd_text.toLowerCase().replace(/\s+/g, " ").trim()).digest("hex");
 
-/** The one place a card becomes "want". The check of today's limit and the write are one database call (want_card,
- *  db/parts/30_packs.sql), so two requests at the same moment cannot both take the last place. Starts the pack when
- *  this call is the one that set it running. Returns the card id, or null when there is no such card or job; throws
- *  QuotaFull or JobClosed. */
-export async function want(userId: string, source: "feed" | "search" | "paste", o: { cardId?: number; jobKey?: string; custom?: CustomJob }, view?: string | null, force = false) {
+/** The one place a card becomes "want" (want_card, db/parts/30_packs.sql: the find-or-make and the write are one database call).
+ *  There is no daily limit. Starts the pack when this call is the one that set it running. Returns the card id, or null when
+ *  there is no such card or job; throws JobClosed. */
+export async function want(userId: string, source: "feed" | "search" | "paste", o: { cardId?: number; jobKey?: string; custom?: CustomJob }, view?: string | null) {
   const row = await one<{ r: Outcome }>(
-    "select want_card($1::uuid, $2::bigint, $3::text, $4::jsonb, $5::text, $6::text, $7::boolean) as r",
-    [userId, o.cardId ?? null, o.jobKey ?? null, o.custom ? json(o.custom) : null, o.custom ? customHash(o.custom) : null, source, force]);
+    "select want_card($1::uuid, $2::bigint, $3::text, $4::jsonb, $5::text, $6::text) as r",
+    [userId, o.cardId ?? null, o.jobKey ?? null, o.custom ? json(o.custom) : null, o.custom ? customHash(o.custom) : null, source]);
   const r = row?.r;
   if (!r || r.outcome === "not_found") return null;
   if (r.outcome === "closed") throw new JobClosed();
-  if (r.outcome === "full") {
-    await logEvent(userId, "quota_full", { cardId: r.card_id ?? null, view, data: { source: o.cardId ? "card" : source } });
-    throw new QuotaFull(await quotaOf(userId));
-  }
   const id = Number(r.card_id);
   // the pack and, beside it, the answers to the form's open questions (app/apply/form-pack.ts)
   if (r.start_prep) after(() => prepare(userId, id));
@@ -103,8 +97,7 @@ export async function remove(userId: string, cardId: number, view?: string | nul
   return !!r;
 }
 
-/** Put a removed job with materials that passed the check back on the list. No run starts, and the day's goal is not asked
- *  about: it was counted when it was first sent. False when there are no such materials. */
+/** Put a removed job with materials that passed the check back on the list. No run starts. False when there are no such materials. */
 export async function restore(userId: string, cardId: number, view?: string | null) {
   const r = await one(`update cards c set decision = 'want', decided_at = coalesce(c.decided_at, now())
     where c.id = $1 and c.user_id = $2 and c.applied_at is null and exists (select 1 from packs p where p.card_id = c.id and p.mode = 'agent') returning c.id`, [cardId, userId]);
@@ -113,9 +106,49 @@ export async function restore(userId: string, cardId: number, view?: string | nu
 }
 
 /** A job the user wants from a search or a pasted link: a card already decided "want", with its pack started.
- *  A job already wanted keeps its card and its place in the day it was wanted. */
-export async function wantJob(userId: string, source: "search" | "paste", o: { jobKey?: string; custom?: CustomJob }, force = false) {
-  const id = await want(userId, source, o, null, force);
+ *  A job already wanted keeps its card. */
+export async function wantJob(userId: string, source: "search" | "paste", o: { jobKey?: string; custom?: CustomJob }) {
+  const id = await want(userId, source, o, null);
   if (id === null) throw new Error("job not found");
   return id;
+}
+
+/** "Not for me", by card or by job (a library job that has no card yet gets one, undecided jobs of the library are only jobs).
+ *  The AI working on it stops first; a job the user wanted gives back its mark. The reasons (SKIP_REASONS keys) are kept as given.
+ *  Refused for a job already applied to. Returns the card id, or an error word. The library page keeps the row where it was
+ *  (lib/library.ts reads the card live; the order of the list is not touched); a list opened fresh does not have it. */
+export async function skip(userId: string, o: { cardId?: number; jobKey?: string }, reasons: string[] = [], view?: string | null): Promise<{ cardId: number } | { error: "not_found" | "applied" }> {
+  const c = o.cardId !== undefined
+    ? await one<{ id: number; decision: string; applied_at: string | null }>("select id::int, decision, applied_at::text from cards where id = $1 and user_id = $2", [o.cardId, userId])
+    : await one<{ id: number; decision: string; applied_at: string | null }>("select id::int, decision, applied_at::text from cards where job_key = $1 and user_id = $2", [o.jobKey ?? "", userId]);
+  let id: number;
+  if (c) {
+    if (c.applied_at) return { error: "applied" };
+    await closeTailorTask(userId, c.id);   // first: the AI working on it stops, and nothing it brings is kept
+    if (c.decision === "want") await q("select release_card($1::uuid, $2::bigint, false)", [userId, c.id]);
+    await q("update cards set decision = 'skip', decided_at = now(), skip_reasons = $3::text[] where id = $1 and user_id = $2", [c.id, userId, reasons]);
+    id = c.id;
+  } else {
+    if (!o.jobKey || !(await one("select 1 as k from jobs where job_key = $1", [o.jobKey]))) return { error: "not_found" };
+    // "on conflict": a card made at this very moment (a double press) is turned down too
+    id = (await one<{ id: number }>(`insert into cards (user_id, job_key, source, decision, decided_at, skip_reasons) values ($1, $2, 'search', 'skip', now(), $3::text[])
+      on conflict (user_id, job_key) do update set decision = 'skip', decided_at = now(), skip_reasons = excluded.skip_reasons
+      returning id::int`, [userId, o.jobKey, reasons]))!.id;
+  }
+  await logEvent(userId, "swipe", { cardId: id, view, data: { dir: "skip" } });
+  return { cardId: id };
+}
+
+/** "Put it back into the library": a job turned down is undecided again (the saved list when it was saved before), and the reasons
+ *  given for it no longer count. False when it was not turned down. */
+export async function unskip(userId: string, o: { cardId?: number; jobKey?: string }, view?: string | null): Promise<{ cardId: number } | { error: "not_found" | "not_skipped" }> {
+  const c = o.cardId !== undefined
+    ? await one<{ id: number; decision: string }>("select id::int, decision from cards where id = $1 and user_id = $2", [o.cardId, userId])
+    : await one<{ id: number; decision: string }>("select id::int, decision from cards where job_key = $1 and user_id = $2", [o.jobKey ?? "", userId]);
+  if (!c) return { error: "not_found" };
+  const done = await one(`update cards set decision = case when saved_at is not null then 'saved' else 'pending' end, decided_at = null, skip_reasons = '{}'
+    where id = $1 and user_id = $2 and decision = 'skip' and applied_at is null returning id`, [c.id, userId]);
+  if (!done) return { error: "not_skipped" };
+  await logEvent(userId, "unskip", { cardId: c.id, view });
+  return { cardId: c.id };
 }

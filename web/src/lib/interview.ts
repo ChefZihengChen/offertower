@@ -256,7 +256,7 @@ experience that has not come up yet. An experience named here becomes an item an
 working with engineers, reading data; for data roles: SQL, modeling, dashboards, experiments; for design: research, \
 prototypes, shipped screens; and so on). Ask openly whether they have done it and where. "No" is a complete answer: \
 never coax, never suggest they count something that is not it.
-4. Wrap-up, when everything is done: say in two sentences what is on file and that they can look at today's jobs now \
+4. Wrap-up, when everything is done: say in two sentences what is on file and that they can look at the job library now \
 and come back at any time to add more. Ask nothing.
 
 The checklist of an item (the points named in <interview_state>)
@@ -340,7 +340,7 @@ export const IMPORT_REPLY_RULE = `- reply: written in interface_language of <pro
 how many facts you read from the resume. Then one or two sentences saying that a resume leaves out most of what \
 happened (how things were done, what came of them), so you will now go through their experiences one at a time, a few \
 questions each, starting with the most recent; that it takes about 20 minutes; and that they can stop at any time and \
-look at today's jobs. Then exactly one question about the most recent experience on the resume: what that team or \
+look at the job library. Then exactly one question about the most recent experience on the resume: what that team or \
 organization does and what they were responsible for there, or, when the resume already says both, how they did the \
 most substantial thing listed under it. Name the experience in the question.
 - stage: experience (education when the resume has no experience and no project).`;
@@ -376,7 +376,7 @@ export const KIND_LABEL: Record<ItemKind, Two> = {
   experience: { zh: "经历", en: "Experience" }, project: { zh: "项目", en: "Project" }, education: { zh: "教育", en: "Education" },
 };
 export const SECTION_LABEL: Record<Section, Two> = {
-  education: { zh: "教育经历", en: "Education" }, skills: { zh: "技能", en: "Skills" }, extras: { zh: "奖项与其他", en: "Awards and more" }, target_check: { zh: "对照目标岗位查漏", en: "Target-role check" },
+  education: { zh: "教育经历", en: "Education" }, skills: { zh: "技能", en: "Skills" }, extras: { zh: "奖项与其他", en: "Awards and more" }, target_check: { zh: "对照你想找的岗位查漏", en: "Gaps against the jobs you look for" },
 };
 /** Answers the user can give with one press. Plain messages: nothing in them can become a fact. */
 export const QUICK: { key: string; zh: string; en: string; when: "item" | "always" }[] = [

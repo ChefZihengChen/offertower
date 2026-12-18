@@ -32,14 +32,13 @@ export function SavedList({ locale, jobs, quota: quota0, ai, none }: { locale: L
   const now = (j: SavedJob) => atNow(live, j).stage;
   const still = jobs.filter((j) => { const s = now(j); return s === "saved" || s === "idle" || (s === "closed" && j.saved); });
   const can = still.filter((j) => !j.sample && !j.closed && now(j) !== "closed");
-  const total = quota.applied + quota.queued + can.length;
 
   async function all() {
     if (busy) return;
     setBusy(true);
     setErr(null);
-    // how many, what it uses and whether it goes past the goal stand beside the button: it is not asked again
-    const r = await sendKept<{ queued: number }>("/api/cards/tailor-all", { force: true });
+    // how many and what it uses stand beside the button: it is not asked again
+    const r = await sendKept<{ queued: number }>("/api/cards/tailor-all", {});
     if (!r.ok) { setBusy(false); setErr(r.code); return; }
     if (r.data.queued !== can.length) toast({ text: t(`开始了 ${r.data.queued} 个。`, `${r.data.queued} started.`) });
     router.push("/apply");
@@ -56,8 +55,7 @@ export function SavedList({ locale, jobs, quota: quota0, ai, none }: { locale: L
         )}
         {can.length > 1 && (
           <p id="tailor-all-cost" className="w-full text-sm text-slate-600">
-            {costLine(t, ai)}{t("同时做 2 个。", " Two at a time.")}{" "}
-            {total > quota.limit && <span data-past-goal className="text-amber-800">{t(`做完会超过你今天的目标（${quota.limit} 份）。`, `This goes past today's goal (${quota.limit}).`)}</span>}
+            {costLine(t, ai)}{t("同时做 2 个。", " Two at a time.")}
           </p>
         )}
         {err && (
@@ -94,7 +92,6 @@ function SavedRow({ locale, job, quota, ai, alone }: { locale: Locale; job: Save
         {job.facts && <p className="mt-0.5 text-sm break-words text-slate-600">{job.facts}</p>}
         {job.stopped && s.stage === "idle" && <p data-chat-stopped className="mt-1 text-sm text-amber-800">{t("对话里的 AI 没写完，可以接着在对话里说，或点【定制材料】。", "Your AI did not finish this in the chat. Go on in the chat, or press \"Tailor materials\".")}</p>}
       </Link>
-      {s.dialog}
       <div className="flex flex-col gap-x-4 gap-y-2 sm:shrink-0 sm:flex-row-reverse sm:items-center">
         <div className={`${idle && !closed && !s.refused && job.url ? "grid grid-cols-2" : "flex flex-col"} gap-2 sm:flex sm:flex-row sm:items-start`}>
           {job.url && !closed && <a href={job.url} target="_blank" rel="noreferrer" aria-label={t(`打开链接：${name}`, `Open link: ${name}`)} className={`${btn.secondarySm} whitespace-nowrap`}>{t("打开链接 ↗", "Open link ↗")}</a>}

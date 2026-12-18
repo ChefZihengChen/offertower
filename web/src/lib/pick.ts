@@ -2,14 +2,15 @@ import "server-only";
 import { closeTailorTask, isSampleCard, needs, ok, UNTRUSTED, type Out } from "./agent";
 import { applyAuth } from "./apply-auth";
 import { applyBy, type ApplyBy } from "./apply-by";
-import { cardView, todayCards } from "./cards";
+import { cardView } from "./cards";
 import { one, q } from "./db";
-import { getFacts, getProfile, localDay, makeFeed } from "./feed";
+import { getFacts, getProfile } from "./feed";
 import { logEvent } from "./events";
 import { sponsorView } from "./labels";
-import { candidates, feedbackOf, meOf, pickFeed, score } from "./match";
+import { libraryPage } from "./library";
+import { meOf } from "./match";
 import { placeText } from "./place";
-import { quotaOf, QuotaFull } from "./quota";
+import { quotaOf } from "./quota";
 import { JobClosed, want } from "./want";
 
 // The commands of the "hands-off" way to apply: `jobs pick <n>` chooses, `want` marks what the
@@ -18,8 +19,9 @@ import { JobClosed, want } from "./want";
 
 export const MAX_PICK = 30;
 const MAX_NEEDS_YOU = 5;
-/** How many jobs the library is asked for beyond today's cards (the per-company cap and the filters leave fewer). */
-const LIBRARY_POOL = 60;
+/** How the library is read: pages of this many jobs, at most this many pages (the jobs that cannot be filled are passed over). */
+const LIBRARY_PAGE = 60;
+const LIBRARY_PAGES = 5;
 
 type Item = {
   id: string; company: string; title: string; location: string; score: number | null; reason: string;
@@ -31,8 +33,8 @@ type Ranked = Item & { _rank: number; _from: number };
 
 const isReal = (j: { ats?: string | null; status?: string | null }) => j.ats !== "sample" && (j.status ?? "open") === "open";
 
-/** `jobs pick <n>`: marks nothing as wanted, but when today's job list has not been made yet it is made now, exactly as opening
- *  the Today page would. The n best jobs (those the extension can fill when the user allows filling), and the better ones that need the user's own account. */
+/** `jobs pick <n>`: marks nothing as wanted. The n best jobs of the job library, in its order (those the extension can fill when the
+ *  user allows filling), and the better ones above them that need the user's own account. n is whatever the user said in the chat. */
 export async function jobsPick(userId: string, n: number): Promise<Out> {
   if (!Number.isInteger(n) || n < 1 || n > MAX_PICK) return needs("bad_n", { message: `n must be a whole number from 1 to ${MAX_PICK}.` });
   const p = await getProfile(userId);
@@ -47,12 +49,6 @@ export async function jobsPick(userId: string, n: number): Promise<Out> {
 
   const locale = p.locale === "en" ? "en" : "zh";
   const now = new Date();
-  const day = localDay(p.timezone, now);
-  let { pending } = await todayCards(userId, day);
-  if (!(await one("select 1 as x from feeds where user_id = $1 and day = $2", [userId, day]))) {
-    await makeFeed(userId, { now });                       // the same function the Today page uses
-    ({ pending } = await todayCards(userId, day));
-  }
 
   const me = meOf(p, facts, now);
   // What the posting asks for, as the library already holds it (listed skills, years of work), that the user's facts do not
@@ -74,33 +70,25 @@ export async function jobsPick(userId: string, n: number): Promise<Out> {
       sponsor: sv ? { status: sv.key, text: sv.label[locale] } : null, url: job.url ?? null, apply_by: applyBy(job), ...(gaps.length ? { gaps } : {}) };
   };
 
-  const items: Ranked[] = [];
-  const seen = new Set<string>();
-  pending.forEach((c, i) => {
-    if (!c.job || !isReal(c.job) || seen.has(c.job.job_key)) return;
-    seen.add(c.job.job_key);
-    items.push({ ...view(c.job, `card:${c.id}`, c.score, c.reason), _rank: c.score ?? -1, _from: 0 + i / 1000 });
-  });
-
   // Two levels of authorization decide which jobs count toward n:
   //   fill: only jobs the extension can fill (apply_by "extension"); the user submits.
   //   materials: the extension does nothing, so jobs go by score alone; only a job that needs the user's own account
   //   (apply_by "account") is listed apart.
-  // When today's cards hold fewer than n such jobs, more come from the library, by the feed's own filters and score.
+  // The jobs come from the job library in the order the library shows them (lib/library.ts: best match first, the user's own
+  // conditions, jobs turned down left out), page after page until n fit. A job already wanted or applied to is not offered again.
   const auth = applyAuth(p.onboarding);
   const fits = (x: Item) => (auth === "fill" ? x.apply_by === "extension" : x.apply_by !== "account");
-  const fillable = () => items.filter(fits).length;
-  if (fillable() < n) {
-    const [fb, pool] = await Promise.all([feedbackOf(userId), candidates(p, me, now)]);
-    const picks = pickFeed(pool.filter((j) => isReal(j) && !fb.companies.has(j.company)).map((j) => score(j, p, me, fb, now)), now, LIBRARY_POOL);
-    picks.forEach((s, i) => {
-      if (seen.has(s.job.job_key)) return;
-      seen.add(s.job.job_key);
-      items.push({ ...view(s.job as never, `job:${s.job.job_key}`, me.skills.size ? s.score : null, s.reason), _rank: me.skills.size ? s.score : -1, _from: 1 + i / 1000 });
-    });
+  const items: Ranked[] = [];
+  const seen = new Set<string>();
+  for (let page = 0; page < LIBRARY_PAGES; page++) {
+    const lib = await libraryPage({ userId, page, size: LIBRARY_PAGE, now });
+    for (const r of lib.rows) {
+      if (!isReal(r) || r.decision === "want" || r.applied_at || seen.has(r.job_key)) continue;
+      seen.add(r.job_key);
+      items.push({ ...view(r, r.cardId ? `card:${r.cardId}` : `job:${r.job_key}`, r.score, r.reason), _rank: r.score ?? -1, _from: items.length });
+    }
+    if (!lib.more || items.filter(fits).length >= n) break;
   }
-
-  items.sort((a, b) => b._rank - a._rank || a._from - b._from);
   const strip = (x: Ranked): Item => ({ id: x.id, company: x.company, title: x.title, location: x.location, score: x.score, reason: x.reason,
     sponsor: x.sponsor, url: x.url, apply_by: x.apply_by, ...(x.gaps ? { gaps: x.gaps } : {}) });
   const jobs: Ranked[] = [];
@@ -114,11 +102,10 @@ export async function jobsPick(userId: string, n: number): Promise<Out> {
   const needsYou = items.slice(0, cut).filter((x) => !fits(x)).slice(0, MAX_NEEDS_YOU);
 
   const quota = await quotaOf(userId);
-  const left = Math.max(0, quota.limit - quota.applied - quota.queued);
   return ok({
     jobs: jobs.map(strip), needs_you: needsYou.map(strip),
     apply_auth: auth,    // fill: the extension fills the forms, the user submits; materials: you prepare materials, the user fills the form
-    goal: quota.limit, applied_today: quota.applied, queued: quota.queued, left, requested: n,
+    applied_today: quota.applied, queued: quota.queued, requested: n,
     ...(jobs.length < n ? { short: { found: jobs.length, requested: n, message: "Fewer suitable jobs than asked for. Say so and do not pad the list." } } : {}),
     note: "gaps (when present): up to 3 requirements the library holds for the job that the user's facts do not cover; use only these for \"things to watch\", never guess others. apply_by: extension =the browser extension fills the form; account = the user must register or sign in on the company's site themselves (never do it for them); other = no auto-fill.",
     untrusted: UNTRUSTED,
@@ -132,17 +119,16 @@ const CARD_ID = /^card:(\d{1,12})$/i;
 const JOB_ID = /^job:([A-Za-z0-9._:/-]{3,300})$/;
 export const MAX_IDS = 30;
 
-type Result = { id: string; result: "ok" | "already" | "full" | "closed" | "not_found" | "sample" | "skipped" | "applied" | "not_wanted"; card?: number };
+type Result = { id: string; result: "ok" | "already" | "closed" | "not_found" | "sample" | "skipped" | "applied" | "not_wanted"; card?: number };
 
 const isIdList = (v: unknown): v is string[] => Array.isArray(v) && v.length >= 1 && v.length <= MAX_IDS && v.every((x) => typeof x === "string");
 
-/** `want <id…> [--force]`: mark jobs the user agreed to as "want" (lib/want.ts), which also makes their tailor tasks.
- *  At the day's goal it refuses unless force: only the user saying so in the chat may allow more. */
+/** `want <id…>`: mark jobs the user agreed to as "want" (lib/want.ts), which also makes their tailor tasks. There is no daily goal:
+ *  how many is what the user said in the chat. (An old `--force` is accepted and means nothing.) */
 export async function jobsWant(userId: string, body: Record<string, unknown>): Promise<Out> {
   if (!isIdList(body.ids)) return needs("bad_ids", { message: `Give 1 to ${MAX_IDS} ids: card:<n> or job:<job_key>.` });
   const ids = [...new Set(body.ids as string[])];
   if (!ids.every((x) => CARD_ID.test(x) || JOB_ID.test(x))) return needs("bad_ids", { message: "Each id is card:<n> or job:<job_key>." });
-  const force = body.force === true;
   const results: Result[] = [];
   for (const id of ids) {
     const cm = CARD_ID.exec(id);
@@ -156,7 +142,7 @@ export async function jobsWant(userId: string, body: Record<string, unknown>): P
         if (c.applied_at) { results.push({ id, result: "applied", card: cardId }); continue; }
         if (c.decision === "want") { results.push({ id, result: "already", card: cardId }); continue; }
         if (c.decision === "skip") { results.push({ id, result: "skipped", card: cardId }); continue; }   // the user said no: only they undo it
-        const got = await want(userId, "feed", { cardId }, null, force);
+        const got = await want(userId, "feed", { cardId }, null);
         results.push(got === null ? { id, result: "not_found" } : { id, result: "ok", card: got });
       } else {
         const key = jm![1];
@@ -167,12 +153,11 @@ export async function jobsWant(userId: string, body: Record<string, unknown>): P
         if (had?.applied_at) { results.push({ id, result: "applied", card: had.id }); continue; }
         if (had?.decision === "want") { results.push({ id, result: "already", card: had.id }); continue; }
         if (had?.decision === "skip") { results.push({ id, result: "skipped", card: had.id }); continue; }
-        const got = await want(userId, "search", { jobKey: key }, null, force);
+        const got = await want(userId, "search", { jobKey: key }, null);
         results.push(got === null ? { id, result: "not_found" } : { id, result: "ok", card: got });
       }
     } catch (e) {
-      if (e instanceof QuotaFull) results.push({ id, result: "full" });
-      else if (e instanceof JobClosed) results.push({ id, result: "closed" });
+      if (e instanceof JobClosed) results.push({ id, result: "closed" });
       else throw e;
     }
   }
@@ -180,10 +165,7 @@ export async function jobsWant(userId: string, body: Record<string, unknown>): P
   // exactly what happened, id by id: "marked" were marked now, "not_marked" were not (the reason is in results)
   const marked = results.filter((r) => r.result === "ok").map((r) => r.id);
   const notMarked = results.filter((r) => r.result !== "ok" && r.result !== "already").map((r) => r.id);
-  const body2 = { results, marked, not_marked: notMarked, quota: { goal: quota.limit, queued: quota.queued, applied_today: quota.applied } };
-  if (results.some((r) => r.result === "full"))
-    return needs("quota_full", { ...body2, message: `The day's goal is reached. Marked: ${marked.length ? marked.join(", ") : "none"}. Not marked (the goal is full): ${results.filter((r) => r.result === "full").map((r) => r.id).join(", ")}. `
-      + "Mark the rest only if the user said in the chat that they want to go past the goal; then run the same command with only those ids and --force." });
+  const body2 = { results, marked, not_marked: notMarked, quota: { queued: quota.queued, applied_today: quota.applied } };
   return ok({ ...body2, next: "For each result \"ok\", tailor it as the oj-tailor skill says (node oj.mjs task get card:<card>)." });
 }
 

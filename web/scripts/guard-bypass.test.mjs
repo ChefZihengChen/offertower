@@ -135,7 +135,7 @@ test("what only the user does, on the page: those addresses answer 403 to anythi
     assert.match(route(r), /export async function POST\(req: Request[^)]*\) \{\n(?:\s*\/\/[^\n]*\n)*\s*const no = pageOnly\(req\);[^\n]*\n\s*if \(no\) return no;/, `${r}: before anything is read`);
   // some of its actions: starting the AI, letting it go on, the saved list, the pack made again from the facts and the form's answers
   // written again (pausing is open to anybody: stopping is never refused)
-  assert.match(route("api/cards/[id]/route.ts"), /const PAGE_ONLY = \["tailor", "resume", "save", "unsave", "retry", "answers"\];/);
+  assert.match(route("api/cards/[id]/route.ts"), /const PAGE_ONLY = \["tailor", "resume", "save", "unsave", "retry", "answers", "unskip"\];/);
   assert.match(route("api/cards/[id]/route.ts"), /if \(PAGE_ONLY\.includes\(body\.action \?\? ""\)\) \{ const no = pageOnly\(req\); if \(no\) return no; \}/);
   assert.match(route("api/cards/route.ts"), /if \(b\?\.action !== undefined\) \{ const no = pageOnly\(req\); if \(no\) return no; \}/);
   assert.match(route("api/add/route.ts"), /if \(!b\.preview\) \{ const no = pageOnly\(req\); if \(no\) return no; \}/);
@@ -152,7 +152,7 @@ test("every address of the app that takes a POST is one of: the user's on the pa
     "api/profile/route.ts": "the profile (waits)",
     "api/lang/route.ts": "the page's language",
     "api/events/route.ts": "what was pressed, for the user's own counts on this computer",
-    "api/feed/route.ts": "today's jobs picked again",
+    "api/feed/route.ts": "retired: answers 410, changes nothing",
     "api/tasks/route.ts": "\"hand it to your AI\": a task for the chat AI (waits)",
     "api/track/ask/route.ts": "\"did you apply?\" answered (waits, with applied)",
     "api/track/cards/[id]/route.ts": "an application's progress and notes (waits, with applied)",

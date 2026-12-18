@@ -1,5 +1,5 @@
--- The daily limit, pasted jobs without duplicates, and packs for closed jobs. Applied after schema.sql; safe to run
--- again.
+-- Wanting a card in one step, pasted jobs without duplicates, and packs for closed jobs (there was a daily limit here once:
+-- DEC-017 took it away). Applied after schema.sql; safe to run again.
 --
 -- Everything here that checks and then writes is one function. Each of them locks the user's profile row first: the
 -- user's wants and undos run one after another, and no two of them can deadlock. "Today" is the database session's
@@ -24,22 +24,22 @@ $$;
 -- "Want" a card, atomically: the count of the day's places and the decision are one step.
 --   p_card: an existing card (the feed). Otherwise p_job_key (search, a pasted link to a job we have) or
 --   p_custom + p_custom_hash (a pasted posting): the card is found or made.
--- Returns {"outcome": ok | already | full | closed | not_found, "card_id", "start_prep"}; start_prep says the caller
+-- Returns {"outcome": ok | already | closed | not_found, "card_id", "start_prep"}; start_prep says the caller
 -- must start the pack (this call set prep to running).
--- p_force: the user was asked "add this one too?" at their own goal and said yes: the day's count does not stop it.
+-- There is no daily limit any more (profiles.daily_limit stays in old data and is not read). The old 6 and 7 argument
+-- versions are dropped so that a call with six arguments is never ambiguous.
+drop function if exists public.want_card(uuid, bigint, text, jsonb, text, text, boolean);
 drop function if exists public.want_card(uuid, bigint, text, jsonb, text, text);
-create or replace function public.want_card(p_user uuid, p_card bigint, p_job_key text, p_custom jsonb, p_custom_hash text, p_source text, p_force boolean default false)
+create or replace function public.want_card(p_user uuid, p_card bigint, p_job_key text, p_custom jsonb, p_custom_hash text, p_source text)
 returns jsonb language plpgsql set search_path = public as $$
 declare
-  prof   record;
   c      record;
   j      record;
   jkey   text;
-  own    int;
   begin_prep boolean;
   new_id bigint;
 begin
-  select coalesce(p.daily_limit, 10) as lim into prof from profiles p where p.user_id = p_user for update;
+  perform 1 from profiles p where p.user_id = p_user for update;
   if not found then return jsonb_build_object('outcome', 'not_found'); end if;
 
   if p_card is not null then
@@ -64,13 +64,6 @@ begin
     if not j.has_text or (p_card is null and j.status <> 'open') then
       return jsonb_build_object('outcome', 'closed', 'card_id', c.id);
     end if;
-  end if;
-
-  select count(*) into own from cards k
-   where k.user_id = p_user and card_counts(k.decision, k.prep, k.prep_error) and k.decided_at is not null
-     and k.decided_at::date = current_date;
-  if own >= prof.lim and not coalesce(p_force, false) then
-    return jsonb_build_object('outcome', 'full', 'card_id', c.id);
   end if;
 
   if c.id is not null then
@@ -153,26 +146,21 @@ end $$;
 -- Give a card's place back. p_closed = false: the user undid the decision (the card is pending again, or back in the saved
 -- list when it came from there; decided_at is then empty, which tells "put back" from "just saved").
 -- p_closed = true: the job has closed and its text is gone, so no pack can be made (the card stays wanted and says so).
--- "refunded" is 1 when the card held one of today's places.
+-- (There was a "refunded" count of the day's places: no daily limit any more, so it is gone.)
 create or replace function public.release_card(p_user uuid, p_card bigint, p_closed boolean)
 returns jsonb language plpgsql set search_path = public as $$
 declare
   c      record;
-  refund int := 0;
 begin
   perform 1 from profiles p where p.user_id = p_user for update;
   if not found then return jsonb_build_object('outcome', 'not_found'); end if;
   select * into c from cards k where k.id = p_card and k.user_id = p_user for update;
   if not found then return jsonb_build_object('outcome', 'not_found'); end if;
 
-  if card_counts(c.decision, c.prep, c.prep_error) and c.decided_at is not null and c.decided_at::date = current_date then
-    refund := 1;
-  end if;
-
   if p_closed then
     update cards set prep = 'failed', prep_error = 'job_closed', prep_done = now() where id = c.id;
   else
     update cards set decision = case when c.saved_at is not null then 'saved' else 'pending' end, decided_at = null, skip_reasons = '{}' where id = c.id;
   end if;
-  return jsonb_build_object('outcome', 'ok', 'card_id', c.id, 'refunded', refund);
+  return jsonb_build_object('outcome', 'ok', 'card_id', c.id);
 end $$;

@@ -44,10 +44,10 @@ test("CLAUDE.md points to AGENTS.md, and every oj command the skills use exists"
 test("oj-apply keeps its promises: ask once, never submit, never touch accounts or voluntary answers", () => {
   const text = fs.readFileSync(path.join(ROOT, ".agents", "skills", "oj-apply", "SKILL.md"), "utf8");
   for (const must of [/用户没说"好"之前，一个岗位也不标想投/, /绝不替用户提交申请/, /绝不替用户注册或登录/, /不碰验证码/, /你看不到、不问、不记/,
-    /只有用户在对话里明确说要超过，才[^。]*`--force`/, /只有用户亲口说投了，才记/, /不编造的底线都不变/, /不给签证或法律意见/, /node oj\.mjs jobs pick N/, /node oj\.mjs want /,
+    /没有每日限额[^\n]*`--force`/, /只有用户亲口说投了，才记/, /不编造的底线都不变/, /不给签证或法律意见/, /node oj\.mjs jobs pick N/, /node oj\.mjs want /,
     /照 `oj-tailor` 做/]) assert.match(text, must);
   // it works to the user's authorization, which only the user can change; no labels for kinds of people anywhere in the skills
-  for (const must of [/apply_auth/, /`materials`/, /`fill`/, /user_only/, /profile#apply-auth/, /不提插件/]) assert.match(text, must);
+  for (const must of [/apply_auth/, /`materials`/, /`fill`/, /user_only/, /settings#apply-auth/, /不提插件/]) assert.match(text, must);
   for (const s of SKILLS) assert.doesNotMatch(fs.readFileSync(path.join(ROOT, ".agents", "skills", s, "SKILL.md"), "utf8"), /海投效率党|谨慎用户|甩手党|apply_style/, s);
   // no command that submits an application, and no made-up quota number
   assert.doesNotMatch(text, /node oj\.mjs (submit|apply)\b/);

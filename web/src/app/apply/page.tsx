@@ -2,9 +2,10 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { applied, jobOf, savedList, STALE_PACK, toApply, type CardRow } from "@/lib/cards";
 import { getT } from "@/lib/locale";
+import { titled } from "@/lib/page-title";
 import { quotaOf } from "@/lib/quota";
 import { realCompany } from "@/components/company";
-import { GoalNote, QuotaLine } from "@/components/Quota";
+import { AppliedToday } from "@/components/Quota";
 import { box, btn, empty, focusRing, link, page } from "@/components/ui";
 import { applySig } from "@/lib/queue";
 import { LiveRefresh } from "./LiveRefresh";
@@ -38,6 +39,7 @@ const doneText = (t: (zh: string, en: string) => string, skipped: number, making
 const hasRealJobs = async () => !!(await one("select 1 as k from jobs where status = 'open' and ats <> 'sample' limit 1"));
 const webLink = (u: string | null | undefined) => (u && /^https?:\/\//i.test(u) ? u : null);
 
+export const generateMetadata = () => titled("等待投递", "Ready to apply");
 export default async function ApplyList({ searchParams }: PageProps<"/apply">) {
   const user = await requireUser();
   const { locale, t } = await getT();
@@ -71,16 +73,15 @@ export default async function ApplyList({ searchParams }: PageProps<"/apply">) {
     return [c.id, { company: realCompany(j.company) || j.title || "", title: j.title ?? "", applied: !!c.applied_at }];
   }));
   const nothing = making.length === 0 && ready.length === 0;
-  // the sentence for the user's AI: only with a finished profile, real jobs to pick from and room left in the day's goal
-  const pickN = nothing && p?.onboarded_at && (await hasRealJobs()) ? Math.max(0, quota.limit - quota.applied - quota.queued) : 0;
+  // the sentence for the user's AI: only with a finished profile and real jobs to pick from; the number is only an example, the user says their own
+  const pickN = nothing && p?.onboarded_at && (await hasRealJobs()) ? 3 : 0;
   return (
     <div className={page.work}>
       <LiveRefresh sig={applySig(list, done.length)} />
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <h1 className="text-xl font-semibold">{t("等待投递", "Ready to apply")}</h1>
-        <QuotaLine locale={locale} quota={quota} className="text-sm sm:ml-auto" />
+        <AppliedToday locale={locale} quota={quota} className="text-sm sm:ml-auto" />
       </div>
-      <GoalNote locale={locale} quota={quota} className="mt-1" />
       <div className="mt-4"><DailyAsk locale={locale} ask={ask} /></div>
       {finished && <p data-queue-done className={`mt-4 ${box.success}`} role="status">{doneText(t, open.length, making.length)} {t("投了的都在「投递跟进」里。", "Everything you sent is in Applications.")}</p>}
       <TailoringBlock locale={locale} jobs={making} quota={quota} tool={ai.tool} found={ai.found} />
@@ -96,8 +97,8 @@ export default async function ApplyList({ searchParams }: PageProps<"/apply">) {
           <p className={empty.text}>{t("看到合适的岗位，点【定制材料】。写好后会出现在这里。", "Press \"Tailor materials\" on a job you like; it shows up here when done.")}</p>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm">
             {saved.length > 0 ? <Link href="/saved" className={btn.primary}>{t(`去收藏夹（${saved.length} 个）`, `Go to Saved jobs (${saved.length})`)}</Link>
-              : <Link href="/today" className={btn.primary}>{t("去今天的岗位", "Go to today's jobs")}</Link>}
-            <Link href="/search" className={link}>{t("搜岗位", "Search")}</Link>
+              : <Link href="/library" className={btn.primary}>{t("去岗位库", "Go to the job library")}</Link>}
+            {saved.length > 0 && <Link href="/library" className={link}>{t("去岗位库", "Go to the job library")}</Link>}
             <Link href="/add" className={link}>{t("贴链接", "Add a job")}</Link>
           </div>
           <SayPick locale={locale} n={pickN} />

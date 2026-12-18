@@ -100,7 +100,6 @@ function ReadyRow({ locale, job, quota, ai, fresh, shown, show }: { locale: Loca
   const named = (w: string) => t(`${w}：${about}`, `${w}: ${about}`);
   return (
     <div data-ready-row={job.cardId} className={`px-4 py-3 ${closed ? "bg-slate-50" : ""}`}>
-      {s.dialog}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
         <div className="min-w-0 sm:flex-1">
           <p className="break-words"><Link href={`/apply/${job.cardId}`} className={`rounded-sm hover:underline ${focusRing}`}><b className="font-medium">{companyWord(t, job.company)}</b> <span className="text-sm text-slate-700 max-sm:block sm:ml-1">{job.title}</span></Link></p>

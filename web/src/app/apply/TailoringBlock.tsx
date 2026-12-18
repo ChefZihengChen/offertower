@@ -182,7 +182,6 @@ function MakingRow({ locale, job, quota, ai, at, blockSays }: { locale: Locale; 
   } else return null;
   return (
     <li id={stage === "ready" ? undefined : `job-${job.cardId}`} data-making-row={job.cardId} data-stage={stage ?? ""} className="flex scroll-mt-20 flex-col gap-2 px-4 py-3 text-sm sm:flex-row sm:items-center sm:gap-4">
-      {s.dialog}
       <div className="min-w-0 sm:flex-1">
         <p className="break-words"><Link href={`/apply/${job.cardId}`} className={`rounded-sm hover:underline ${focusRing}`}><b className="text-base font-medium">{companyWord(t, job.company)}</b> <span className="text-slate-700 max-sm:block sm:ml-1">{job.title}</span></Link></p>
         <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">{says}</p>

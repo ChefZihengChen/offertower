@@ -67,16 +67,6 @@ export function runPosition(cards: Q[], current: number, run: number[]) {
   return { i: run.length + 1, k: run.length + 1 + rest };
 }
 
-/** Applied plus in line has reached the user's goal: the next "want" asks first. */
-export const overGoal = (q: { applied: number; queued: number; limit: number }) => q.applied + q.queued >= q.limit;
-
-/** Where this browser keeps "don't ask again today": per user (so per data folder) and per local day, never shared. */
-export const silenceKey = (q: { scope: string; day: string }) => `oj-add-ok:${q.scope}:${q.day}`;
-
-/** What a "want" does at this count: go ahead, or ask first. `silenced`: the user ticked "don't ask again today" for this key. */
-export const wantAction = (q: { applied: number; queued: number; limit: number }, silenced: boolean): "go" | "go_forced" | "ask" =>
-  !overGoal(q) ? "go" : silenced ? "go_forced" : "ask";
-
 /** How many wanted jobs still wait for the user's AI, counted the one way everywhere (the list, Today, the status poll). */
 export const waitingCount = (cards: Q[]) => cards.filter(waitsForAi).length;
 

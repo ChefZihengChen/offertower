@@ -3,6 +3,7 @@ import { DailyAsk } from "@/components/DailyAsk";
 import { btn, empty } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { getT } from "@/lib/locale";
+import { titled } from "@/lib/page-title";
 import { clockOf, track, trackOverview } from "@/lib/track";
 import { EmailHelp, TrackRefresh } from "./EmailHelp";
 import { Proposals } from "./Proposals";
@@ -10,6 +11,7 @@ import { TrackList } from "./TrackList";
 
 // "投递跟进" (docs/specs/投递跟进.md, design: docs/specs/投递跟进_设计.md): every job the user applied to, its stage, what
 // needs their eye today, and the suggestions their own AI made from their email, which only the user confirms.
+export const generateMetadata = () => titled("投递跟进", "Applications");
 export default async function TrackPage() {
   const user = await requireUser();
   const { locale, t } = await getT();

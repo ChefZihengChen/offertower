@@ -107,7 +107,7 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
       {look > 0 && <p className="mt-1"><LookTag locale={locale} cardId={id} n={look} here /></p>}
     </>
   );
-  const back = applied ? { href: "/track", text: t("投递跟进", "Applications") } : c.stage === "saved" || c.stage === "idle" ? { href: "/saved", text: t("收藏夹", "Saved jobs") } : !c.stage ? { href: "/today", text: t("今天的岗位", "Today") } : { href: "/apply", text: t("等待投递", "Ready to apply") };
+  const back = applied ? { href: "/track", text: t("投递跟进", "Applications") } : c.stage === "saved" || c.stage === "idle" ? { href: "/saved", text: t("收藏夹", "Saved jobs") } : !c.stage ? { href: "/library", text: t("岗位库", "Job library") } : { href: "/apply", text: t("等待投递", "Ready to apply") };
 
   const materials = pack && (
     <div className="mt-5 grid gap-6 lg:grid-cols-[1fr_380px]">

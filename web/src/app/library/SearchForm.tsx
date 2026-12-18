@@ -1,7 +1,7 @@
 "use client";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type FormHTMLAttributes } from "react";
 
-// The search form is a plain GET form: sending it loads a new page. When the user comes back with the browser's back or
+// The job library's search form (Filters.tsx sends it as a move within the page; without script it is a plain GET form). When the user comes back with the browser's back or
 // forward button, the browser may show the old page as it was left (its page cache) or put the typed values back into the
 // fields (form restoration), so the fields would show what was typed before leaving while the address and the list are the
 // ones of the old search. Here the fields go back to what the address says (the defaults the server wrote) every time the
@@ -14,7 +14,7 @@ const fromHistory = () => {
   return nav?.type === "back_forward";
 };
 
-export function SearchForm({ className, children }: { className?: string; children: ReactNode }) {
+export function SearchForm(props: FormHTMLAttributes<HTMLFormElement>) {
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => {
     const back = (e: PageTransitionEvent) => {
@@ -28,5 +28,5 @@ export function SearchForm({ className, children }: { className?: string; childr
     if (fromHistory()) { form.current?.reset(); window.dispatchEvent(new Event(PAGE_SHOWN_AGAIN)); }
     return () => window.removeEventListener("pageshow", back);
   }, []);
-  return <form ref={form} autoComplete="off" className={className}>{children}</form>;
+  return <form ref={form} autoComplete="off" {...props} />;
 }

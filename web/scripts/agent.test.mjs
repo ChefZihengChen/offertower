@@ -221,7 +221,7 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   assert.equal(r.code, 2, "a finished task takes nothing more");
 
   // a tailored resume: the user wants a job and hands it to their AI on the page
-  const job = (await (await get(`${base}/search?q=analyst`)).text()).match(/\/jobs\/(sample%3A[^"?&]+)(?:\?[^"]*)?"/);
+  const job = (await (await get(`${base}/library?q=analyst&place=any&sponsor=any&fn=any`)).text()).match(/data-job-key="(sample:[^"]+)"/);
   assert.ok(job, "a sample job to want");
   const want = await page("/api/cards", { method: "POST", body: JSON.stringify({ job_key: decodeURIComponent(job[1]) }) });
   assert.equal(want.status, 200);
@@ -276,7 +276,7 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   // for neither language gets English, one that asks for Chinese gets Chinese
   const visible = (html) => html.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<style[\s\S]*?<\/style>/g, "")
     .replace(/<[^>]+>/g, " ").replace(/中文|切换到中文/g, "");
-  for (const p of ["/today", "/apply", `/apply/${cardId}`, "/resume", "/add", "/search?q=analyst", "/profile", "/privacy", "/onboarding", "/no-such-page"]) {
+  for (const p of ["/today", "/library", "/library?view=skipped", "/apply", `/apply/${cardId}`, "/resume", "/add", "/search?q=analyst", "/profile", "/settings", "/privacy", "/onboarding", "/no-such-page"]) {
     const text = visible(await (await get(`${base}${p}`, { headers: { cookie: "lang=en" } })).text());
     assert.doesNotMatch(text, /[\u4e00-\u9fff]/, `${p} in English: ${text.match(/.{0,40}[\u4e00-\u9fff].{0,40}/)?.[0]}`);
   }
@@ -333,7 +333,7 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   assert.equal(r.out.facts.find((f) => f.id === zhId).en, "Knows a little Python.");
 
   // the base fits the facts: a new job starts from it and the page has nothing to explain
-  const jobs = [...(await (await get(`${base}/search?q=analyst&level=all`)).text()).matchAll(/\/jobs\/(sample%3A[^"?&]+)(?:\?[^"]*)?"/g)].map((m) => decodeURIComponent(m[1]));
+  const jobs = [...(await (await get(`${base}/library?q=analyst&place=any&sponsor=any&fn=any&level=all`)).text()).matchAll(/data-job-key="(sample:[^"]+)"/g)].map((m) => decodeURIComponent(m[1]));
   const wantJob = async (key) => {
     const res = await page("/api/cards", { method: "POST", body: JSON.stringify({ job_key: key }) });
     assert.equal(res.status, 200, await res.clone().text());

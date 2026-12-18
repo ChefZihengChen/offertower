@@ -41,7 +41,7 @@ test("the extension's mark on <html> before hydration gives no hydration error a
     const mark = () => { if (document.documentElement) { document.documentElement.dataset.jhExt = "0.0.0-test"; return true; } return false; };
     if (!mark()) new MutationObserver((_m, o) => { if (mark()) o.disconnect(); }).observe(document, { childList: true });
   });
-  for (const p of ["/privacy", "/today"]) {
+  for (const p of ["/privacy", "/library", "/settings"]) {
     await page.goto(base + p, { waitUntil: "load" });
     await page.waitForTimeout(6000);   // hydration and the dev overlay need a moment
     assert.equal(await page.evaluate(() => document.documentElement.dataset.jhExt), "0.0.0-test", `${p}: the mark is on <html>`);
