@@ -10,6 +10,10 @@
 alter table public.cards add column if not exists custom_hash text;
 create unique index if not exists cards_user_custom on public.cards(user_id, custom_hash) where custom_hash is not null;
 
+-- decision = 'saved': the user put the job in their saved list. It holds no place in the day's limit and never expires.
+-- saved_at stays when a saved job is sent to be tailored, so taking that back puts it in the saved list again.
+alter table public.cards add column if not exists saved_at timestamptz;
+
 -- Does this card hold a place in its day's limit? Not when its job turned out to be closed (that place was given back).
 drop function if exists public.card_counts(text, boolean, text, text);
 create or replace function public.card_counts(decision text, prep text, prep_error text)
@@ -95,7 +99,59 @@ begin
   return jsonb_build_object('outcome', 'ok', 'card_id', new_id, 'start_prep', true);
 end $$;
 
--- Give a card's place back. p_closed = false: the user undid the decision (the card is pending again).
+-- Put a job in the saved list, in one step; the card is found or made as in want_card. Nothing is prepared and no place of
+-- the day is used. A job the user already sent to be tailored, or applied to, stays what it is ("already").
+-- Returns {"outcome": ok | already | closed | not_found, "card_id"}.
+create or replace function public.save_card(p_user uuid, p_card bigint, p_job_key text, p_custom jsonb, p_custom_hash text, p_source text)
+returns jsonb language plpgsql set search_path = public as $$
+declare
+  c      record;
+  j      record;
+  jkey   text;
+  new_id bigint;
+begin
+  perform 1 from profiles p where p.user_id = p_user for update;
+  if not found then return jsonb_build_object('outcome', 'not_found'); end if;
+  if p_card is not null then
+    select * into c from cards k where k.id = p_card and k.user_id = p_user for update;
+    if not found then return jsonb_build_object('outcome', 'not_found'); end if;
+  elsif p_job_key is not null then
+    select * into c from cards k where k.user_id = p_user and k.job_key = p_job_key for update;
+  elsif p_custom is not null and p_custom_hash is not null then
+    select * into c from cards k where k.user_id = p_user and k.custom_hash = p_custom_hash for update;
+  else
+    return jsonb_build_object('outcome', 'not_found');
+  end if;
+  if c.id is not null and (c.decision in ('want', 'saved') or c.applied_at is not null) then
+    return jsonb_build_object('outcome', 'already', 'card_id', c.id);
+  end if;
+
+  jkey := coalesce(c.job_key, p_job_key);
+  if jkey is not null then
+    select jb.status into j from jobs jb where jb.job_key = jkey;
+    if not found then return jsonb_build_object('outcome', 'not_found'); end if;
+    if j.status <> 'open' then return jsonb_build_object('outcome', 'closed', 'card_id', c.id); end if;
+  end if;
+
+  if c.id is not null then
+    update cards set decision = 'saved', saved_at = now(), decided_at = now(), skip_reasons = '{}' where id = c.id;
+    return jsonb_build_object('outcome', 'ok', 'card_id', c.id);
+  end if;
+  if p_job_key is not null then
+    insert into cards (user_id, job_key, source, decision, saved_at, decided_at)
+    values (p_user, p_job_key, p_source, 'saved', now(), now())
+    on conflict (user_id, job_key) do update set decision = 'saved', saved_at = now(), decided_at = now(), skip_reasons = '{}'
+    returning id into new_id;
+  else
+    insert into cards (user_id, custom, custom_hash, source, decision, saved_at, decided_at)
+    values (p_user, p_custom, p_custom_hash, p_source, 'saved', now(), now())
+    returning id into new_id;
+  end if;
+  return jsonb_build_object('outcome', 'ok', 'card_id', new_id);
+end $$;
+
+-- Give a card's place back. p_closed = false: the user undid the decision (the card is pending again, or back in the saved
+-- list when it came from there; decided_at is then empty, which tells "put back" from "just saved").
 -- p_closed = true: the job has closed and its text is gone, so no pack can be made (the card stays wanted and says so).
 -- "refunded" is 1 when the card held one of today's places.
 create or replace function public.release_card(p_user uuid, p_card bigint, p_closed boolean)
@@ -116,7 +172,7 @@ begin
   if p_closed then
     update cards set prep = 'failed', prep_error = 'job_closed', prep_done = now() where id = c.id;
   else
-    update cards set decision = 'pending', decided_at = null, skip_reasons = '{}' where id = c.id;
+    update cards set decision = case when c.saved_at is not null then 'saved' else 'pending' end, decided_at = null, skip_reasons = '{}' where id = c.id;
   end if;
   return jsonb_build_object('outcome', 'ok', 'card_id', c.id, 'refunded', refund);
 end $$;

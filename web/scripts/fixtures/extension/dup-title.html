@@ -1,0 +1,14 @@
+<!doctype html>
+<!-- A made-up form where two questions have the very same title (two sections of one form), for Greenhouse and Lever: the
+     extension must not guess which one a question of the pack means. Ids on the page are not the pack's. -->
+<html><body>
+<form id="application-form" onsubmit="window.__submitted = true; return false">
+  <div class="field-wrapper"><label for="first_name">First Name*</label><input id="first_name" type="text"></div>
+  <h3>Your Background</h3>
+  <div class="field-wrapper"><label for="dup_a">Notice period</label><input id="dup_a" type="text"></div>
+  <h3>Canada applicants</h3>
+  <div class="field-wrapper"><label for="dup_b">Notice period</label><input id="dup_b" type="text"></div>
+  <div class="field-wrapper"><label for="only_one">Favourite tool</label><input id="only_one" type="text"></div>
+  <button type="submit">Submit application</button>
+</form>
+</body></html>

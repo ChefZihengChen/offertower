@@ -14,6 +14,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import * as R from "../src/lib/resume.ts";
+import { pageHeaders } from "./fixtures/page.mjs";
 
 const WEB = path.join(import.meta.dirname, "..");
 const OJ = path.join(WEB, "..", "oj.mjs");
@@ -36,9 +37,10 @@ function oj(...args) {
 }
 /** The AI writes its draft to a .json file, as the skills say. */
 const draft = (name, v) => { const f = path.join(WORK, name); fs.writeFileSync(f, JSON.stringify(v, null, 2)); return f; };
+// connection: close: spawnSync (oj) stops this process for a while, and a connection kept from before it may be closed by then
 async function get(url, init = {}) {
   for (let i = 0; ; i++) {
-    try { return await fetch(url, init); } catch (e) { if (i >= 4) throw e; await sleep(1500); }
+    try { return await fetch(url, { ...init, headers: { connection: "close", ...(init.headers ?? {}) } }); } catch (e) { if (i >= 4) throw e; await sleep(1500); }
   }
 }
 
@@ -61,7 +63,7 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   });
   t.after(() => server.kill("SIGTERM"));
   for (let i = 0; i < 150; i++) {
-    if (await fetch(`${base}/privacy`).then((r) => r.ok, () => false)) break;
+    if (await fetch(`${base}/privacy`, { headers: { connection: "close" } }).then((r) => r.ok, () => false)) break;
     await sleep(1000);
   }
   ENV = { OJ_URL: base };
@@ -126,45 +128,65 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   assert.equal(oj("profile", "set", draft("goal.json", { daily_limit: 10 })).code, 0);
   // onboarding answers: how to apply, email tracking, the goal having been chosen, the first-use notice
   let pr = oj("profile", "get").out.profile;
-  assert.equal(pr.apply_style, null, "not chosen yet");
+  assert.equal(pr.apply_auth, "fill", "not chosen yet: fill forms, no submit");
+  assert.equal(pr.apply_auth_chosen, false);
+  assert.ok(!("apply_style" in pr), "the old three-way choice is gone from what the AI sees");
   assert.equal(pr.email_alerts, null);
   assert.equal(pr.daily_limit_chosen, true, "setting the goal marks it chosen");
-  assert.equal(oj("profile", "get").out.allowed.apply_style.join(), "hands_off,fast,careful");
-  assert.equal(oj("profile", "set", draft("style.json", { apply_style: "careful", email_alerts: "later" })).code, 0);
+  assert.ok(!("apply_style" in oj("profile", "get").out.allowed) && !("apply_auth" in oj("profile", "get").out.allowed), "nothing about apply_auth is for the AI to set");
+  assert.match(oj("profile", "get").out.apply_auth_url, /\/profile#apply-auth$/);
+  assert.equal(oj("profile", "set", draft("style.json", { email_alerts: "later" })).code, 0);
   pr = oj("profile", "get").out.profile;
-  assert.equal(pr.apply_style, "careful");
   assert.equal(pr.email_alerts, "later");
   assert.equal(pr.daily_limit, 10, "the goal is untouched");
-  r = oj("profile", "set", draft("style.json", { apply_style: "reckless" }));
-  assert.equal(r.code, 2); assert.equal(r.out.code, "bad_apply_style");
+  // the user's AI cannot change how far it may go, and a request that tries changes nothing at all (whatever else is in it)
+  for (const bad of [{ apply_auth: "materials" }, { apply_auth: "fill" }, { apply_auth: "submit" }, { apply_style: "careful" }, { apply_style: "fast", email_alerts: "no", daily_limit: 7 }]) {
+    r = oj("profile", "set", draft("style.json", bad));
+    assert.equal(r.code, 2, JSON.stringify(bad));
+    assert.equal(r.out.code, "user_only");
+    assert.match(r.out.url, /\/profile#apply-auth$/);
+  }
+  assert.equal(oj("profile", "get").out.profile.email_alerts, "later", "a refused request wrote nothing");
+  assert.equal(oj("profile", "get").out.profile.daily_limit, 10);
+  assert.equal(oj("profile", "get").out.profile.apply_auth_chosen, false);
   r = oj("profile", "set", draft("style.json", { email_alerts: "maybe" }));
   assert.equal(r.code, 2); assert.equal(r.out.code, "bad_email_alerts");
-  assert.equal(oj("profile", "get").out.profile.apply_style, "careful", "a refused value changes nothing");
+  assert.equal(oj("profile", "get").out.profile.email_alerts, "later", "a refused value changes nothing");
   // the user's AI cannot acknowledge the notice; the page can, once
   r = oj("profile", "set", draft("notice.json", { notice_read: true }));
   assert.equal(r.code, 2, "the AI may not set notice_read");
   assert.ok(!("notice_read_at" in oj("profile", "get").out.profile));
   const web = (b) => page("/api/profile", { method: "POST", body: JSON.stringify(b) });
   assert.equal((await web({ notice_read: false })).status, 400);
-  assert.equal((await web({ apply_style: "nope" })).status, 400);
-  assert.equal((await web({ apply_style: "fast" })).status, 200);
-  assert.equal(oj("profile", "get").out.profile.apply_style, "fast");
+  for (const bad of ["nope", "submit", "", null, "FILL", ["fill"]]) {
+    const x = await web({ apply_auth: bad });
+    assert.equal(x.status, 400, JSON.stringify(bad));
+    assert.equal((await x.json()).error, "bad_apply_auth");
+  }
+  assert.equal((await web({ apply_style: "fast" })).status, 400, "the old choice is no longer written");
+  assert.equal(oj("profile", "get").out.profile.apply_auth_chosen, false, "refused values save nothing");
+  assert.equal((await web({ apply_auth: "materials" })).status, 200);
+  assert.equal(oj("profile", "get").out.profile.apply_auth, "materials");
+  assert.equal(oj("profile", "get").out.profile.apply_auth_chosen, true);
+  assert.equal((await web({ apply_auth: "fill" })).status, 200);
+  assert.equal(oj("profile", "get").out.profile.apply_auth, "fill");
   // two fields that both write onboarding in one request (one assignment, not two)
   assert.equal((await web({ locale: "en", daily_limit: 12 })).status, 200);
   assert.equal((await web({ locale: "en", onboarding_path: "resume" })).status, 200);
-  const combo = await web({ notice_read: true, apply_style: "hands_off" });
+  const combo = await web({ notice_read: true, apply_auth: "materials" });
   assert.equal(combo.status, 200);
-  assert.equal((await combo.json()).apply_style, "hands_off");
+  assert.equal((await combo.json()).apply_auth, "materials");
   assert.equal(oj("profile", "get").out.profile.daily_limit, 12);
-  r = oj("profile", "set", draft("combo.json", { locale: "en", daily_limit: 10, apply_style: "fast" }));
+  r = oj("profile", "set", draft("combo.json", { locale: "en", daily_limit: 10, email_alerts: "later" }));
   assert.equal(r.code, 0, r.text);
-  assert.equal(oj("profile", "get").out.profile.apply_style, "fast");
+  assert.equal(oj("profile", "get").out.profile.apply_auth, "materials", "the AI's save left the authorization alone");
+  assert.equal((await web({ apply_auth: "fill" })).status, 200);
   const n1 = await (await web({ notice_read: true })).json();
   assert.match(n1.notice_read_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
   await sleep(1100);
   const n2 = await (await web({ notice_read: true })).json();
   assert.equal(n2.notice_read_at, n1.notice_read_at, "set once: a second click keeps the first time");
-  assert.equal(n2.apply_style, "fast"); assert.equal(n2.email_alerts, "later"); assert.equal(n2.daily_limit_chosen, true);
+  assert.equal(n2.apply_auth, "fill"); assert.equal(n2.email_alerts, "later"); assert.equal(n2.daily_limit_chosen, true);
   r = oj("doctor");
   assert.deepEqual(r.out.missing, [], r.text);
   assert.match(r.out.next.command ?? "", /tasks/, "with facts and a profile, doctor points at the base resume task");
@@ -261,7 +283,7 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
 
   // "Regenerate" on a job whose AI pack passed asks the AI again but keeps that pack: the job stays ready, also when the
   // new hand-in is refused (until a new version passes, the earlier one stays)
-  assert.equal((await page(`/api/cards/${cardId}`, { method: "POST", body: JSON.stringify({ action: "retry" }) })).status, 200);
+  assert.equal((await page(`/api/cards/${cardId}`, { method: "POST", headers: await pageHeaders(base), body: JSON.stringify({ action: "retry" }) })).status, 200);
   await sleep(1500);
   assert.equal((await state())[2], "review", "Regenerate did not drop the passed pack");
   assert.ok(oj("tasks").out.tasks.some((x) => x.card === cardId), "the AI is asked again");
@@ -299,7 +321,7 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   assert.equal(q.queued, 1);
   await page(`/api/cards/${cardId}`, { method: "POST", body: JSON.stringify({ action: "applied" }) });
   const q2 = (await (await get(`${base}/apply`)).text());
-  assert.match(q2, /今天已投 1 份 · 排队 0 份（目标 10 份）|1 applied today · 0 in line \(goal 10\)/);
+  assert.match(q2, /今天已投 1 份 · 还没投 0 份（目标 10 份）|1 applied today · 0 not sent yet \(goal 10\)/);
 
   // the test tools are off unless OJ_DEV_TOOLS=1
   assert.equal((await get(`${base}/dev/tools`)).status, 404);

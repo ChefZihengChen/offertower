@@ -28,9 +28,9 @@ export default async function TrackPage() {
       <Proposals locale={locale} proposals={o.proposals} today={o.today} />
       <TrackList locale={locale} items={o.items} counts={o.counts} today={o.today} tz={clock.tz} empty={
         <div className={`mt-5 ${empty.frame} text-slate-600`} data-track-empty>
-          <p className="mx-auto max-w-xl">{t("还没有投过的岗位。在「要投的」里投完一份点「已提交，下一个」，或者勾「我已申请」，岗位就会出现在这里。装了浏览器插件的话，提交成功后会自动记。",
-            "Nothing applied yet. After you apply, press \"Submitted, next\" or tick \"Applied\" in To apply and the job shows up here. With the browser extension it is recorded for you once you submit.")}</p>
-          <Link href="/apply" className={`mt-4 ${btn.primary}`}>{t("去要投的", "Go to To apply")}</Link>
+          <p className="mx-auto max-w-xl">{t("还没有投过的岗位。在「等待投递」里投完一份，点那一行的【我已投】，岗位就会出现在这里。装了浏览器插件的话，提交成功后会自动记。",
+            "Nothing applied yet. After you apply, press \"I applied\" on the job in Ready to apply and it shows up here. With the browser extension it is recorded for you once you submit.")}</p>
+          <Link href="/apply" className={`mt-4 ${btn.primary}`}>{t("去等待投递", "Go to Ready to apply")}</Link>
         </div>
       } />
       <EmailHelp locale={locale} />

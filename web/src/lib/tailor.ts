@@ -1,12 +1,14 @@
 import "server-only";
-import { cardView } from "./cards";
+import { baseToStartFrom } from "./base";
+import { cardView, packInputs } from "./cards";
 import { json, one, q } from "./db";
 import { logEvent } from "./events";
 import { getFacts, getProfile } from "./feed";
 import { applyModel, classify, knownOf, readForm, type Form } from "./form";
-import { DEGREE, VISA } from "./labels";
+import { DEGREE, f1WorkAsk, VISA } from "./labels";
+import { f1Work, mayWork } from "./work-auth";
 import { fitOnePage, fitsOnePage } from "./pdf";
-import { check, startingResume, tidy } from "./resume";
+import { asWritten, check, moment, startingResume, tidy } from "./resume";
 import { skillsIn } from "./vocab";
 import type { Answer, Issue, Profile, Resume } from "./types";
 
@@ -32,7 +34,7 @@ const PERIOD = { hour: { zh: "时薪", en: "per hour" }, week: { zh: "周薪", e
 
 function fixedAnswers(p: Profile, job: { salary_min?: string | null; salary_max?: string | null; salary_period?: string | null }): Answer[] {
   const h = p.resume_header ?? {};
-  const authorized = ["f1_student", "f1_opt", "f1_stem_opt", "h1b", "h4_ead", "green_card", "citizen"].includes(p.visa_status ?? "");
+  const authorized = mayWork(p.visa_status, p.onboarding);   // an F-1 student only once the user says the CPT or OPT is approved (DEC-016)
   const out: Answer[] = [
     { key: "name", label: { zh: "姓名", en: "Full name" }, value: h.name ?? p.display_name ?? "" },
     { key: "email", label: { zh: "邮箱", en: "Email" }, value: h.email ?? "" },
@@ -45,9 +47,13 @@ function fixedAnswers(p: Profile, job: { salary_min?: string | null; salary_max?
     { key: "grad", label: { zh: "毕业时间", en: "Graduation date" }, value: month(p.grad_date) },
     { key: "authorized", label: { zh: "现在能合法在美国工作吗", en: "Are you legally authorized to work in the US?" },
       value: authorized ? "Yes" : "",
-      note: p.visa_status?.startsWith("f1")
-        ? { zh: `你是 ${VISA[p.visa_status]?.zh}：F-1 学生在 CPT 或 OPT 期间可以合法工作，这一题通常答 Yes；有疑问以学校 DSO 的意见为准。`, en: "On F-1, CPT or OPT lets you work, so this is usually Yes. Ask your school's DSO if unsure." }
-        : undefined },
+      note: p.visa_status === "f1_student"
+        ? (authorized
+          ? { zh: "你说你的 CPT 或 OPT 已经批下来了，所以填 Yes；拿不准请问学校的国际学生办公室。", en: "You said your CPT or OPT is approved, so this is Yes. If unsure, ask your school's international student office." }
+          : { zh: f1WorkAsk(f1Work(p.onboarding), "zh"), en: f1WorkAsk(f1Work(p.onboarding), "en") })
+        : p.visa_status?.startsWith("f1")
+          ? { zh: `你是 ${VISA[p.visa_status]?.zh}：这一题按你的身份填；拿不准请问学校的国际学生办公室。`, en: "This follows your status. If unsure, ask your school's international student office." }
+          : undefined },
     { key: "sponsor", label: { zh: "现在或将来需要签证担保吗", en: "Will you now or in the future require visa sponsorship?" },
       value: p.needs_sponsor === true ? "Yes" : p.needs_sponsor === false ? "No" : "",
       note: { zh: "按你建档时的回答。如实回答，不要为了过筛选改答案。", en: "From your answer in onboarding. Answer truthfully." } },
@@ -73,6 +79,7 @@ function failCode(e: unknown) {
  *  card; never throws. */
 export async function makePack(userId: string, cardId: number) {
   try {
+    const from = await packInputs(userId), read = moment();
     const [c, p, all] = await Promise.all([cardView(userId, cardId), getProfile(userId), getFacts(userId)]);
     if (!c || !p) throw new Error("card or profile not found");
     const facts = all;
@@ -85,7 +92,7 @@ export async function makePack(userId: string, cardId: number) {
       return;
     }
     if (!facts.length) throw new Error("no_facts");
-    const base = await one<{ content: Resume & { mode?: string } }>("select content from base_resumes where user_id = $1 order by version desc limit 1", [userId]);
+    const base = await baseToStartFrom(userId);
     const fixed = fixedAnswers(p, c.job ?? {});
     const val = (k: string) => fixed.find((a) => a.key === k)?.value ?? "";
     // the form itself, question by question; a form that cannot be read leaves the general answers only
@@ -101,7 +108,7 @@ export async function makePack(userId: string, cardId: number) {
 
     // Not tailored yet: start from the base resume the user already has (or the facts as written), so the user hands
     // their own AI a good draft; the AI's tailored resume comes in through lib/agent.ts and is checked like this one.
-    let resume: Resume = startingResume(base?.content, facts, p);
+    let resume: Resume = startingResume(base, facts, p);
     const keywords: { jd: string; resume: string }[] = [], gaps: string[] = [];
     if (form) form = { ...form, questions: applyModel(form.questions, []) };
     // what cannot be tied to the user's words and can simply go (a location, a link) goes; the rest is checked
@@ -115,19 +122,19 @@ export async function makePack(userId: string, cardId: number) {
         issues.push({ where: "", problem: { zh: "这份简历超过了一页。点「重新生成」再做一份；还是超的话，到「我的档案」里把经历写短一些。",
                                             en: "This resume is longer than one page. Make it again; if it is still too long, shorten your facts in your profile." } });
     }
-    const handed = { zh: "这一题由你的 AI 来写：照这一页「交给你的 AI」框里说的做，写好后会出现在这里。", en: "Your AI writes this one: follow the “Hand it to your AI” box on this page; the answer will appear here when it is done." };
+    const handed = { zh: "这一题由你的 AI 来写：点【定制材料】（已经写过的岗位点【重新定制】），写好后会出现在这里。", en: "Your AI writes this one: press “Tailor materials” (“Tailor again” if this job was tailored before); the answer will appear here when it is done." };
     const answers = [
       ...fixed,
       { key: "why_company", label: { zh: "为什么想加入这家公司", en: "Why do you want to work here?" }, value: "", note: handed },
       { key: "why_role", label: { zh: "为什么适合这个岗位", en: "Why are you a good fit?" }, value: "", note: handed },
     ];
-    await q(`insert into packs (card_id, user_id, mode, resume, issues, answers, keywords, gaps, form)
-             values ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb)
+    await q(`insert into packs (card_id, user_id, mode, resume, issues, answers, keywords, gaps, form, made_from)
+             values ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10)
              on conflict (card_id) do update set version = packs.version + 1, mode = excluded.mode, resume = excluded.resume,
                issues = excluded.issues, answers = excluded.answers, keywords = excluded.keywords, gaps = excluded.gaps,
-               form = excluded.form, updated_at = now()
+               form = excluded.form, made_from = excluded.made_from, updated_at = now()
                where packs.mode <> 'agent'`,   // never replace a pack the user's AI handed in and that passed
-      [cardId, userId, "no_ai", json(resume), json(issues), json(answers), json(keywords), json(gaps), form ? json(form) : null]);
+      [cardId, userId, "no_ai", json(asWritten(resume, read)), json(issues), json(answers), json(keywords), json(gaps), form ? json(form) : null, from]);
     await q("update cards set prep = 'ready', prep_error = null, prep_done = now() where id = $1 and user_id = $2", [cardId, userId]);
   } catch (e) {
     const code = failCode(e);

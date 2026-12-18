@@ -17,13 +17,34 @@ writing and the app checking every line against your facts.
 - Local web app on 127.0.0.1 with no account and no server; data in an embedded database in `web/.devdata/`.
   本机网页，只在 127.0.0.1 上打开，没有账号、没有服务器；资料存在 `web/.devdata/` 的嵌入式数据库里。
 - Facts from your old resume, each traced to your own words; a one-page base resume; a tailored resume and form
-  answers for each job you want; PDF download.
-  从旧简历整理事实，每条都能追溯到你的原话；一页底稿简历；每个想投的岗位一份定制简历和申请表答案；可下载 PDF。
-- Your own AI does the writing: Claude Code, Codex or Antigravity, on the plan you already have, through
-  `node oj.mjs` and the skills in `.agents/skills/` (`oj-start`, `oj-tailor`, `oj-today`). No API
-  key is needed or used: the app never calls an AI service itself.
-  写作交给你自己的 AI（Claude Code、Codex 或 Antigravity，用你已有的订阅），通过 `node oj.mjs` 和
-  `.agents/skills/` 里的技能。不需要、也不使用 API Key：网页自己从不调用 AI 服务。
+  answers for each job you pick; PDF download.
+  从旧简历整理事实，每条都能追溯到你的原话；一页底稿简历；你选的每个岗位一份定制简历和申请表答案；可下载 PDF。
+- Your own AI does the writing, on the plan you already have: in a chat with Claude Code, Codex or Antigravity, through
+  `node oj.mjs` and the skills in `.agents/skills/` (`oj-start`, `oj-tailor`, `oj-today`), or started by the page (next
+  item). No API key is needed or used, and the app connects to no AI service.
+  写作交给你自己的 AI，用你已有的订阅：可以在 Claude Code、Codex 或 Antigravity 的对话里做（通过 `node oj.mjs` 和
+  `.agents/skills/` 里的技能），也可以由网页启动（见下一条）。不需要、也不使用 API Key，网页不连任何 AI 的服务。
+- **Tailor materials**: one press on Today, Search or Add a job, and the app starts the Claude Code or Codex on your
+  computer in the background. It writes the resume and answers, reviews them, and the same fact check decides what is
+  kept. Two jobs at a time. Pause, resume or undo whenever you like; after a restart, unfinished jobs go on and paused
+  ones stay paused. The tool is started without any tools of its own: it cannot read files, go online or run commands.
+  It gets the posting, the form's questions, your facts and your base resume, not the name, email or phone in your
+  resume header.
+  【定制材料】：在"今天的岗位""搜岗位""贴链接"点一下，网页就在后台启动你电脑上的 Claude Code 或 Codex，写好简历和答案、
+  审一遍，再过同样的事实检查才留下。同时做 2 份。随时能暂停、继续、撤销；重启后没做完的接着做，暂停的还是暂停。启动的 AI
+  没有任何工具，不能读文件、上网或跑命令。它收到岗位原文、申请表的题、你的事实和底稿简历，不含简历抬头里的姓名、邮箱、电话。
+- **Saved**: keep jobs you have not decided on; saving uses none of your plan, and "Tailor all" does the whole list.
+  **收藏夹**：还没想好的先收藏，不花额度；可以"全部定制"。
+- **Ready to apply** replaces the to-apply list: finished jobs, each with "Open link" and "Auto-fill application"; up to 5
+  forms open at once for the extension to fill. You check them and click Submit yourself. The base resume is now a section
+  of the Profile page.
+  **等待投递**取代了原来的待投列表：写好的岗位都在这里，每个有【打开链接】和【自动申请】，一次最多打开 5 份申请表给插件填，
+  你核对后自己点 Submit。底稿简历现在是"我的档案"里的一块。
+- "Apply to N jobs today": your AI suggests a list, asks once, then writes the resumes and answers (`oj-apply`). On the
+  Profile page you choose whether the extension may fill forms or the app only prepares materials. Extension 0.4.0: reload
+  it in `chrome://extensions` if you already added it.
+  对 AI 说"今天帮我投 N 个"：它先列名单问你一次，再写简历和答案（`oj-apply`）。在"我的档案"里选插件能不能替你填表，还是
+  只生成材料。插件升到 0.4.0，装过的要在 `chrome://extensions` 里重新加载。
 - The fact check: every resume line and written answer must rest on your facts; made-up employers, titles, dates,
   numbers, skills or results are sent back.
   按事实检查：简历每一行、每段文字题答案都要有事实依据；编出来的雇主、职位、日期、数字、技能、结果会被退回。

@@ -41,13 +41,13 @@ function layout(r: Resume, h: ResumeHeader, size: number, f: Fonts) {
     push([{ text: title.toUpperCase(), x: M, font: f.bold, size: size + 0.5, rule: true }], lh + 5);
   };
   const bullet = (heading: string, text: string) => {
-    const head = `${clean(heading)}: `;
+    const head = clean(heading) ? `${clean(heading)}: ` : "";   // a bullet without a heading starts with its sentence
     const indent = M + 10;
     const width = W - M - indent;
     const first = wrap(head + clean(text), f.reg, size, width);
     first.forEach((ln, i) => {
       const ops: Line = i === 0 ? [{ text: "•", x: M + 2, font: f.reg, size }] : [];
-      if (i === 0 && ln.startsWith(head.trim())) {
+      if (i === 0 && head && ln.startsWith(head.trim())) {
         ops.push({ text: head, x: indent, font: f.bold, size });
         ops.push({ text: ln.slice(head.length), x: indent + f.bold.widthOfTextAtSize(head, size), font: f.reg, size });
       } else ops.push({ text: ln, x: indent, font: f.reg, size });

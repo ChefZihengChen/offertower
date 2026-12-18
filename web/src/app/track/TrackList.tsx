@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { companyWord, realCompany } from "@/components/company";
 import { SampleTag } from "@/components/TailorAll";
 import { btn, chip, field, focusRing } from "@/components/ui";
 import { tFor, type Locale, type T } from "@/lib/i18n";
@@ -21,7 +22,7 @@ type Toast = { text: string; undo?: () => void };
 type Picked = { stage: Stage; base: Stage };
 
 /** "Company · Job title", for the labels a screen reader reads (a job added by hand may have no company). */
-const jobName = (t: T, i: { company: string; title: string }) => [i.company || t("没写公司", "no company"), i.title].filter(Boolean).join(" · ");
+const jobName = (t: T, i: { company: string; title: string }) => [companyWord(t, i.company), i.title].filter(Boolean).join(" · ");
 const netText = (t: T) => t("网络不通，请检查网络后再试一次。", "No connection. Check your network and try again.");
 
 /** empty: what the page shows when nothing is applied. It is drawn here, not by the page, so that the note at the bottom
@@ -119,13 +120,13 @@ export function TrackList({ locale, items, counts, today, tz, empty }: {
     const r = await send(`/api/track/cards/${i.id}`, { action: "unapply" });
     if (!r.ok) { say({ text: r.code === "network" ? netText(t) : t("没存上，请再试一次。", "Not saved. Please try again.") }); return false; }
     toggle(i.id, false);
-    say({ text: t(`已把「${i.company}」放回「要投的」。`, `${i.company} is back in To apply.`), undo: () => reapply(i) });
+    say({ text: t(`已把「${realCompany(i.company) || i.title}」放回「等待投递」。`, `${realCompany(i.company) || i.title} is back in Ready to apply.`), undo: () => reapply(i) });
     router.refresh();
     return true;
   }
   async function reapply(i: TrackItem) {
     const r = await send(`/api/track/cards/${i.id}`, { action: "reapply" });
-    say({ text: r.ok ? t(`已恢复「${i.company || t("没写公司", "no company")}」，状态和日期都和撤回前一样。`, `${i.company || "The job"} is back, with the same status and dates as before.`)
+    say({ text: r.ok ? t(`已恢复「${realCompany(i.company) || i.title}」，状态和日期都和撤回前一样。`, `${realCompany(i.company) || i.title} is back, with the same status and dates as before.`)
       : r.code === "network" ? netText(t) : t("没存上，请再试一次。", "Not saved. Please try again.") });
     router.refresh();
   }
@@ -152,7 +153,7 @@ export function TrackList({ locale, items, counts, today, tz, empty }: {
                 <button type="button" onClick={() => jumpTo(i.id)} aria-label={`${jobName(t, i)}${t("：", ": ")}${reminderText(t, i, today)}`}
                   className={`group flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-amber-100 ${focusRing}`}>
                   <span className="min-w-0 flex-1 break-words">
-                    <b className="font-medium underline decoration-amber-400 underline-offset-2 group-hover:decoration-amber-800">{i.company || t("（没写公司）", "(no company)")}</b> · {i.title}{t("：", ": ")}{reminderText(t, i, today)}
+                    <b className="font-medium underline decoration-amber-400 underline-offset-2 group-hover:decoration-amber-800">{companyWord(t, i.company)}</b> · {i.title}{t("：", ": ")}{reminderText(t, i, today)}
                   </span>
                   <span aria-hidden className="shrink-0 text-amber-800">›</span>
                 </button>
@@ -230,13 +231,13 @@ function Row({ locale, item: i, today, tz, open, onToggle, focusDate, onFocused,
       <div className="px-4 py-3 sm:flex sm:items-center sm:gap-4">
         <button type="button" onClick={onToggle} aria-expanded={open} className="block min-w-0 text-left sm:flex-1">
           <span className="block font-medium break-words">
-            {i.company}
+            {companyWord(t, i.company)}
             {i.ats === "sample" && <SampleTag locale={locale} className="ml-2" />}
           </span>
           <span className="block text-sm break-words text-slate-700">{i.title}</span>
         </button>
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:mt-0 sm:shrink-0">
-          {i.same_company > 1 && (
+          {i.same_company > 1 && realCompany(i.company) && (
             <button type="button" onClick={onCompany} className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600 hover:bg-slate-200">
               {t(`这家投了 ${i.same_company} 个`, `${i.same_company} at this company`)}
             </button>
@@ -351,11 +352,11 @@ function Details({ locale, item: i, today, tz, focusDate, onFocused, onUnapply, 
       </div>
       {asking && (
         <div role="group" aria-label={t("确认撤回", "Confirm")} className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-950" data-unapply-confirm>
-          <p>{t("放回「要投的」？它会从投递跟进里拿掉，现在的状态、日期和提醒都会清空。",
-            "Move it back to To apply? It leaves Applications, and its status, date and reminders are cleared.")}</p>
+          <p>{t("放回「等待投递」？它会从投递跟进里拿掉，现在的状态、日期和提醒都会清空。",
+            "Move it back to Ready to apply? It leaves Applications, and its status, date and reminders are cleared.")}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" disabled={busy} onClick={async () => { setBusy(true); const ok = await onUnapply(); setBusy(false); if (ok) setAsking(false); }}
-              className={btn.primarySm}>{t("放回「要投的」", "Move back")}</button>
+              className={btn.primarySm}>{t("放回「等待投递」", "Move back")}</button>
             <button type="button" disabled={busy} onClick={() => setAsking(false)}
               className={btn.secondarySm}>{t("算了，我投了", "Keep it, I applied")}</button>
           </div>

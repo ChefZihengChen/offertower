@@ -1,0 +1,141 @@
+import type { FillStop } from "@/components/stage-text";
+import type { ApplyAuth } from "@/lib/apply-auth";
+import type { T } from "@/lib/i18n";
+
+// A batch: "Open 3 at once" opens up to five application forms together and the extension fills them. This file is the
+// part with no page in it, so it can be tested alone: who gets a batch, what the extension's messages mean, what each row
+// says and offers. The messages are the extension's (extension/site.js, extension/background.js). Nothing here, or in
+// the pages that use it, submits an application.
+
+export const MAX_BATCH = 5;
+/** The first extension version that can open a batch. */
+export const BATCH_VERSION = "0.4.0";
+
+/** data-jh-ext (the extension's version) says whether it can open a batch. */
+export function canBatch(version: string | null | undefined): boolean {
+  const m = /^(\d+)\.(\d+)(?:\.(\d+))?/.exec(version ?? "");
+  if (!m) return false;
+  const got = [m[1], m[2], m[3] ?? "0"].map(Number), need = BATCH_VERSION.split(".").map(Number);
+  for (let i = 0; i < 3; i++) if (got[i] !== need[i]) return got[i] > need[i];
+  return true;
+}
+
+const STATES = ["waiting", "filling", "on_focus", "filled", "no_form", "timeout", "closed", "submitted"] as const;
+export type ItemState = (typeof STATES)[number];
+/** marked: "submitted" because the user said so on the app's page, not because the extension saw it. */
+export type BatchItem = { card_id: number; state: ItemState; filled: number; left: number; check: number; captcha: boolean; marked: boolean };
+export type Batch = { active: boolean; items: BatchItem[] };
+export type BatchReply = { for: string; ok: boolean; batch: Batch; rejected: { card_id: number | null; reason: string }[] };
+
+export const NO_BATCH: Batch = { active: false, items: [] };
+const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.round(v)) : 0);
+
+/** The extension's "batch-state" message, or null when this is something else. A row we cannot read is left out. */
+export function readState(data: unknown): BatchReply | null {
+  const m = data as Record<string, unknown> | null;
+  if (!m || typeof m !== "object" || m.source !== "jh-ext" || m.type !== "batch-state") return null;
+  const items = (Array.isArray(m.items) ? m.items : []).flatMap((x): BatchItem[] => {
+    const i = x as Record<string, unknown> | null;
+    if (!i || !Number.isInteger(i.card_id) || !(STATES as readonly unknown[]).includes(i.state)) return [];
+    return [{ card_id: i.card_id as number, state: i.state as ItemState, filled: count(i.filled), left: count(i.left), check: count(i.check), captcha: i.captcha === true, marked: i.marked === true }];
+  });
+  const rejected = (Array.isArray(m.rejected) ? m.rejected : []).map((x) => {
+    const r = x as Record<string, unknown> | null;
+    return { card_id: Number.isInteger(r?.card_id) ? (r!.card_id as number) : null, reason: String(r?.reason ?? "") };
+  });
+  return { for: String(m.for ?? ""), ok: m.ok === true, batch: { active: m.active === true && items.length > 0, items }, rejected };
+}
+
+export type ReadyJob = { id: number; by?: "extension" | "account" | "other" };
+/** Which way the list of finished jobs offers: "Open 3 at once" (a batch), or "One at a time".
+ *  one:    the way without a batch, one job's page after another (materials only, no extension, an old one, or nothing it can fill)
+ *  header: a batch is possible, but the resume header has no usable name or email, so nothing can be filled
+ *  batch:  open these (at most five, in the list's order); total is how many it could fill, self how many are the user's to fill */
+export type Plan = { mode: "none" } | { mode: "one"; old: boolean } | { mode: "header" } | { mode: "batch"; ids: number[]; total: number; self: number };
+export function planOf(o: { auth: ApplyAuth; version: string | null; noHeader: boolean; ready: ReadyJob[] }): Plan {
+  if (!o.ready.length) return { mode: "none" };
+  if (o.auth !== "fill" || !o.version) return { mode: "one", old: false };
+  const can = o.ready.filter((j) => j.by === "extension");
+  if (!can.length) return { mode: "one", old: false };
+  if (!canBatch(o.version)) return { mode: "one", old: true };
+  if (o.noHeader) return { mode: "header" };
+  return { mode: "batch", ids: can.slice(0, MAX_BATCH).map((j) => j.id), total: can.length, self: o.ready.length - can.length };
+}
+
+/** Sent, whether the extension saw it or the user said so. applied: the app's own record. */
+export const isSent = (i: BatchItem, applied: boolean) => i.state === "submitted" || applied;
+/** The extension could not fill this form, or its tab is gone: the job's own page is where to do it by hand. */
+export const byHand = (i: BatchItem) => i.state === "no_form" || i.state === "timeout" || i.state === "closed";
+
+/** What a row says. "Filled" and its numbers only after the extension reported them. */
+export function rowText(t: T, i: BatchItem, applied = false): string {
+  if (i.state === "submitted" && !i.marked) return t("✓ 已提交", "✓ Submitted");
+  if (applied || i.marked) return t("已标为已投", "Marked as applied");
+  switch (i.state) {
+    case "waiting": return t("等着打开", "Waiting to open");
+    case "filling": return t("正在填…", "Filling in…");
+    case "on_focus": return t("切过去就会填", "Fills when you switch to it");
+    case "filled":
+      if (!i.filled) return t("没填上，请切过去看看", "Nothing was filled in, please take a look");
+      if (i.left && i.captcha) return t(`填好了，${i.left} 项要你处理，还有验证码要你本人完成`, `Filled, ${i.left} need you, and the CAPTCHA is yours to do`);
+      if (i.captcha) return t("填好了，验证码要你本人完成", "Filled, the CAPTCHA is yours to do");
+      if (i.left) return t(`填好了，${i.left} 项要你处理`, `Filled, ${i.left} need you`);
+      return t("填好了，等你核对和提交", "Filled, ready for you to check and submit");
+    case "no_form": return t("没找到申请表，岗位可能关了", "No form found, the job may have closed");
+    case "submitted": return "";   // said above
+    case "timeout": return t("没填完，请切过去看看", "Not finished, please take a look");
+    case "closed": return t("标签页关了，还没提交", "Tab closed, not submitted");
+  }
+}
+
+/** focus: switch to the tab. look: the same, worded for a form that went wrong. reopen: the tab was closed. self: the
+ *  job's own page, to copy the answers. mark: the user says it was sent. undo: take that back. */
+export type RowAction = "focus" | "look" | "reopen" | "self" | "mark" | "undo";
+export function rowActions(i: BatchItem, applied = false): RowAction[] {
+  if (i.state === "submitted" && !i.marked) return [];
+  if (applied || i.marked) return ["undo"];
+  switch (i.state) {
+    case "waiting": return [];
+    case "filling": case "on_focus": return ["focus", "mark"];
+    case "filled": return [i.filled ? "focus" : "look", "mark"];
+    case "no_form": case "timeout": return ["look", "self", "mark"];
+    case "closed": return ["reopen", "mark"];
+    default: return [];
+  }
+}
+
+/** The app's 403 when AI is stopped (lib/guard extStopped: `ai_stopped` for everything or all form filling, `card_stopped` for one
+ *  job): nothing was handed over, and it is not about the user's permission. Which stop it was is read from the guard's state
+ *  (/api/guard/state); "any" when that could not be read. null: the answer is not a stop. */
+export type { FillStop };
+type StopState = { stopped?: boolean; stoppedBy?: string | null; stoppedItems?: { kind: string | null; card: number | null; by?: string }[] } | null | undefined;
+export function fillStopOf(body: unknown, state: StopState): FillStop | null {
+  const b = (body && typeof body === "object" ? body : {}) as { error?: unknown; card_id?: unknown };
+  if (b.error !== "ai_stopped" && b.error !== "card_stopped") return null;
+  const by = (x: unknown) => (x === "ai" ? "ai" : "web");
+  const items = state?.stoppedItems ?? [];
+  if (b.error === "card_stopped") return { level: "job", by: by(items.find((i) => i.card === Number(b.card_id))?.by) };
+  if (state?.stopped) return { level: "all", by: state.stoppedBy === "unreadable" ? "unreadable" : by(state.stoppedBy) };
+  const k = items.find((i) => i.kind === "fill" && i.card == null);
+  return k ? { level: "kind", by: by(k.by) } : { level: "any", by: "web" };
+}
+
+/** Said instead of opening a form when the app could not say whether filling is still allowed. */
+export const unsureText = (t: T) => t("没能确认你的授权，所以先不打开申请表。请刷新这一页再试。", "Could not confirm what you allow, so the form was not opened. Reload this page and try again.");
+
+/** The row "Continue" goes to: the first one not sent that can still be filled, one that is open before one that waits.
+ *  Never a page without a form, a form that got stuck or a closed tab: their own rows say what to do. */
+export function nextOf(items: BatchItem[], applied: (id: number) => boolean): BatchItem | null {
+  const can = items.filter((i) => !isSent(i, applied(i.card_id)) && !byHand(i));
+  return can.find((i) => i.state !== "waiting") ?? can[0] ?? null;
+}
+/** Nothing to continue with, but not all sent: what is left, and what the user can do about it (the rows have the buttons). */
+export function stuckText(t: T, items: BatchItem[], applied: (id: number) => boolean): string {
+  const left = items.filter((i) => !isSent(i, applied(i.card_id))), n = left.length;
+  const all = (s: ItemState) => left.every((i) => i.state === s);
+  if (all("no_form")) return t(`剩下 ${n} 份没找到申请表，点「自己填」可以自己填，也可以移走。`, `${n} left without a form: use "Fill it in yourself" to do it by hand or remove it.`);
+  if (all("timeout")) return t(`剩下 ${n} 份插件没填完，点「自己填」按准备好的答案填。`, `${n} left that the extension did not finish: use "Fill it in yourself" and the prepared answers.`);
+  if (all("closed")) return t(`剩下 ${n} 份的标签页关了，还要投就点「重新打开」。`, `${n} left with the tab closed: press "Reopen" if you still want to apply.`);
+  return t(`剩下 ${n} 份没法直接继续，在各自那一行选「自己填」或「重新打开」。`, `${n} left that cannot simply continue: choose "Fill it in yourself" or "Reopen" in each row.`);
+}
+export const allSent = (items: BatchItem[], applied: (id: number) => boolean) => items.length > 0 && items.every((i) => isSent(i, applied(i.card_id)));

@@ -16,6 +16,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import * as R from "../src/lib/resume.ts";
+import { pageHeaders } from "./fixtures/page.mjs";
 
 const WEB = path.join(import.meta.dirname, "..");
 const OJ = path.join(WEB, "..", "oj.mjs");
@@ -34,7 +35,8 @@ function oj(args, env = {}) {
 /** A fetch that tries again when the dev server drops the connection while it compiles a page for the first time. */
 async function get(url, init = {}) {
   for (let i = 0; ; i++) {
-    try { return await fetch(url, init); } catch (e) { if (i >= 4) throw e; await new Promise((ok) => setTimeout(ok, 1500)); }
+    // connection: close = a new connection for every request: spawnSync (node oj.mjs) blocks this process for longer than the server keeps an idle one (ECONNRESET)
+    try { return await fetch(url, { ...init, headers: { connection: "close", ...(init.headers ?? {}) } }); } catch (e) { if (i >= 4) throw e; await new Promise((ok) => setTimeout(ok, 1500)); }
   }
 }
 const write = (name, v) => { const f = path.join(DATA, name); fs.writeFileSync(f, JSON.stringify(v)); return f; };
@@ -120,10 +122,11 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   assert.match(token, /^[0-9a-f]{64}$/);
 
   // refused: no token, a wrong one, a web page (even with the right token)
-  assert.equal((await fetch(`${base}/api/agent/doctor`)).status, 403);
-  assert.equal((await fetch(`${base}/api/agent/doctor`, { headers: { "x-oj-token": "b".repeat(64) } })).status, 403);
-  assert.equal((await fetch(`${base}/api/agent/doctor`, { headers: { "x-oj-token": token, origin: base } })).status, 403);
-  assert.equal((await fetch(`${base}/api/agent/doctor`, { headers: { "x-oj-token": token, "sec-fetch-site": "same-origin" } })).status, 403);
+  // (connection: close in every fetch here: a new connection each time, as spawnSync blocks this process past the server's idle limit)
+  assert.equal((await fetch(`${base}/api/agent/doctor`, { headers: { connection: "close" } })).status, 403);
+  assert.equal((await fetch(`${base}/api/agent/doctor`, { headers: { connection: "close", "x-oj-token": "b".repeat(64) } })).status, 403);
+  assert.equal((await fetch(`${base}/api/agent/doctor`, { headers: { connection: "close", "x-oj-token": token, origin: base } })).status, 403);
+  assert.equal((await fetch(`${base}/api/agent/doctor`, { headers: { connection: "close", "x-oj-token": token, "sec-fetch-site": "same-origin" } })).status, 403);
   // and a host name that is not this computer's (DNS rebinding) never reaches it
   const rebound = await new Promise((ok, no) => http.get({ host: "127.0.0.1", port, path: "/api/agent/doctor",
     headers: { "x-oj-token": token, host: "evil.example.com" } }, (res) => { res.resume(); ok(res.statusCode); }).on("error", no));
@@ -131,14 +134,14 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
 
   // another website open in the same browser cannot change anything (src/proxy.ts): another origin, another port on
   // this computer, a sandboxed frame ("null"), or a cross-site request without Origin is refused; the page itself is not
-  const lang = (h) => fetch(`${base}/api/lang`, { method: "POST", headers: { "content-type": "application/json", ...h }, body: JSON.stringify({ lang: "en" }) });
+  const lang = (h) => fetch(`${base}/api/lang`, { method: "POST", headers: { connection: "close", "content-type": "application/json", ...h }, body: JSON.stringify({ lang: "en" }) });
   assert.equal((await lang({ origin: "https://evil.example.com" })).status, 403);
   assert.equal((await lang({ origin: "http://127.0.0.1:1" })).status, 403);
   assert.equal((await lang({ origin: "null" })).status, 403);
   assert.equal((await lang({ "sec-fetch-site": "cross-site" })).status, 403);
   assert.equal((await lang({ origin: base })).status, 200);
   // the extension's routes check their own signed token instead: a forged one gets 401, never a write
-  assert.equal((await fetch(`${base}/api/ext/applied`, { method: "POST", headers: { origin: "https://evil.example.com" }, body: JSON.stringify({ token: "x.y" }) })).status, 401);
+  assert.equal((await fetch(`${base}/api/ext/applied`, { method: "POST", headers: { connection: "close", origin: "https://evil.example.com" }, body: JSON.stringify({ token: "x.y" }) })).status, 401);
 
   // the data folder (database with the user's resumes, secret, token) is readable only by this computer's user
   if (process.platform !== "win32") assert.equal(fs.statSync(DATA).mode & 0o777, 0o700);
@@ -247,6 +250,17 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   }
   assert.equal(r.code, 2, r.text);
   assert.ok(r.out.issues.some((i) => i.where === "why_role"), r.text);
+  // handed in from a chat: the same rule on the language and on asides as for the page's own run
+  for (const [where, draft, says] of [
+    ["why_company", { ...answer, why_company: { answer: "我希望加入贵公司，做每周的销售报表。", fact_ids: [dash] } }, /Not in English/],
+    ["why_role", { ...answer, why_role: { answer: "I built a weekly sales dashboard in Tableau and SQL (based on the posting).", fact_ids: [dash] } }, /aside/],
+    ["数据工具", { ...answer, resume: { ...honest, skills: honest.skills.map((g, i) => (i ? g : { ...g, category: "数据工具" })) } }, /Not in English/],
+  ]) {
+    r = oj(["task", "submit", String(tailorId), write("tailor-lang.json", draft)], env);
+    assert.equal(r.code, 2, r.text);
+    const issue = r.out.issues.find((i) => i.where === where);
+    assert.match(typeof issue?.problem === "string" ? issue.problem : issue?.problem.en ?? "", says, r.text);
+  }
   // before the AI tailors it, the job's resume is the base resume, not the facts as written
   assert.match(await (await get(`${base}/apply/${cardId}`)).text(), /Weekly Reporting/);
   r = oj(["task", "submit", String(tailorId), write("tailor.json", answer)], env);
@@ -278,7 +292,8 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
 
   // the user changes the wording by hand: the same check runs, and an unbacked claim blocks the PDF until it goes
   const g = honest.experience.findIndex((x) => x.bullets.length);
-  const edit = (text) => page(`/api/cards/${cardId}/resume`, { method: "POST", body: JSON.stringify({ edits: [{ group: "experience", g, b: 0, heading: "Dashboard", text }] }) });
+  // the user's own edit, on the page (the address refuses any other caller: scripts/guard-bypass.test.mjs)
+  const edit = async (text) => page(`/api/cards/${cardId}/resume`, { method: "POST", headers: await pageHeaders(base), body: JSON.stringify({ edits: [{ group: "experience", g, b: 0, heading: "Dashboard", text }] }) });
   let e = await (await edit("Built a weekly sales dashboard that saved $3M a year.")).json();
   assert.ok(e.issues.length > 0, "a hand edit with an invented number is flagged");
   assert.notEqual((await get(`${base}/api/cards/${cardId}/pdf`)).status, 200, "and the PDF waits");
@@ -325,7 +340,7 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
     const { cardId: cid } = await res.json();
     for (let i = 0; i < 60; i++) {           // the pack is made in the background
       const html = await (await get(`${base}/apply/${cid}`, { headers: { cookie: "lang=en" } })).text();
-      if (/Hand it to your AI/.test(html)) return html;
+      if (/Your AI writes this one: press “Tailor materials”/.test(html)) return html;
       await new Promise((ok) => setTimeout(ok, 1000));
     }
     throw new Error("no pack");
@@ -334,7 +349,9 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   assert.ok(k2 && k3, "two more sample jobs");
   assert.doesNotMatch(await wantJob(k2), /data-testid="stale-base"/);
   // a fact the base cites goes: the next job starts from the facts as written, and its page says why and what to do
-  assert.equal((await page("/api/facts", { method: "POST", body: JSON.stringify({ id: dash, delete: true }) })).status, 200);
+  // (the user's own change, on the page: the address asks for the cookie a page the browser opened was handed, lib/guard pageOnly)
+  assert.equal((await page("/api/facts", { method: "POST", body: JSON.stringify({ id: dash, delete: true }) })).status, 403, "a program that calls the page's address is refused");
+  assert.equal((await page("/api/facts", { method: "POST", headers: await pageHeaders(base), body: JSON.stringify({ id: dash, delete: true }) })).status, 200);
   const stale = await wantJob(k3);
   assert.match(stale, /data-testid="stale-base"/);
   assert.match(stale, /your facts changed after the base was written/);

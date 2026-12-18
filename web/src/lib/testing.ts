@@ -1,4 +1,5 @@
 import "server-only";
+import { stopEverything } from "./ai-cli";
 import { q } from "./db";
 import { fillSampleProfile } from "./demo";
 import { getProfile, localDay, makeFeed } from "./feed";
@@ -27,6 +28,7 @@ export async function runTest(userId: string, action: TestAction): Promise<strin
     }
     case "clear_cards":
       // every card and feed of this account: today's count goes back to 0 and seen jobs can come back
+      stopEverything();
       await q("delete from cards where user_id = $1", [userId]);
       await q("delete from feeds where user_id = $1", [userId]);
       return "cleared";
@@ -38,6 +40,7 @@ export async function runTest(userId: string, action: TestAction): Promise<strin
       return "limit default";
     case "restart":
       // back to a new account: no answers, facts, cards or feeds; onboarding starts again
+      stopEverything();
       for (const t of ["cards", "feeds", "facts", "base_resumes", "onboarding_turns"]) await q(`delete from ${t} where user_id = $1`, [userId]);
       await q(`update profiles set display_name = null, needs_sponsor = null, show_no_sponsor = false, visa_status = null, school = null, degree = null, major = null,
                 grad_date = null, target_roles = '{}', target_places = '{}', pref_view = null, resume_header = '{}'::jsonb,

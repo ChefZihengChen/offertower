@@ -5,15 +5,18 @@ import { actionOf, bodyForLevel, cardOfSubject, cardStoppedBody, COMMANDS, runCo
 import { guard, parseScope, refuseKeys } from "@/lib/guard";
 import { jobsAdd } from "@/lib/jobs-add";
 import { jobsImport } from "@/lib/jobs-import";
+import { localOrigin } from "@/lib/local-origin";
+import { jobsPick, jobsUnwant, jobsWant } from "@/lib/pick";
 import { saveProfile } from "@/lib/profile-save";
 
 // The commands of `node oj.mjs` (lib/agent.ts says who may call and how results are checked; lib/guard/agent-commands.ts
 // lists every command and runs it through the guard: stopped means refused, every command is logged, every write can be taken back).
-//   GET  doctor | profile (?reveal=1) | facts | interview | tasks | task/<id> | task/card/<job number> | applied/list
+//   GET  doctor | profile (?reveal=1) | facts | interview | tasks | task/<id> | task/card/<job number> | applied/list | jobs/pick/<n>
 //   POST profile | facts | task/<id> | task/card/<job number> | jobs/import | jobs/add | track/submit (a JSON list, or { items }) | stop
+//        | want ({ ids, force? }) | unwant ({ ids })   (there is no command that submits an application)
 export const maxDuration = 600;
 
-const noTask = (card: number | null): Out => ({ status: 404, body: { ok: false, code: "no_task", message: `Job ${card} has no open task: it is not in the user's to-apply list, or its resume is already done (the user presses Regenerate on the page to ask again). Run \`node oj.mjs tasks\`.` } });
+const noTask = (card: number | null): Out => ({ status: 404, body: { ok: false, code: "no_task", message: `Job ${card} has no open task: the user has not chosen it for tailoring (it may only be saved), or its resume is already done (the user presses "Tailor again" on the page to ask again). Run \`node oj.mjs tasks\`.` } });
 
 async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post: boolean): Promise<Response> {
   agentToken();
@@ -83,6 +86,10 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
       case "GET task": if (id || cardNo) out = await runCommand(key, c, async () => { const t = await taskOf(); return t ? taskGet(u.id, t) : noTask(cardNo); }); break;
       case "POST facts": out = await runCommand(key, c, () => factsAdd(u.id, body!)); break;
       case "POST task": if (id || cardNo) out = await runCommand(key, c, async () => { const t = await taskOf(); return t ? taskSubmit(u.id, t, body!) : noTask(cardNo); }); break;
+      // hands-off applying: pick the day's jobs, mark them wanted, take a mark back (each is logged; the two writes can be taken back)
+      case "GET jobs +": if (cmd.length === 3 && cmd[1] === "pick" && /^\d{1,2}$/.test(cmd[2])) out = await runCommand(key, c, () => jobsPick(u.id, Number(cmd[2]))); break;
+      case "POST want": out = await runCommand(key, c, () => jobsWant(u.id, body!)); break;
+      case "POST unwant": out = await runCommand(key, c, () => jobsUnwant(u.id, body!)); break;
       case "POST jobs +": {
         if (cmd.length !== 2) break;
         if (cmd[1] === "add") { out = await runCommand(key, c, () => jobsAdd(u.id, body!)); break; }
@@ -102,6 +109,21 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
         return { ...r, body: { ...r.body, refused: cards.map((card) => ({ card, code: "card_stopped" })) } };
       }); break;
       case "POST profile": {
+        // how far the AI may go (apply_auth, and the older apply_style) is the user's alone: refuse the whole request, write nothing
+        if ("apply_auth" in body! || "apply_style" in body!)
+          return NextResponse.json({ ok: false, code: "user_only", see: "/profile#apply-auth", url: `${localOrigin(req)}/profile#apply-auth`, nothing_saved: true,
+            message: "Only the user can change how far apps and AIs may go when applying. Nothing was saved (the rest of this request too). Ask the user to open the profile page (the link in `open`) and choose it there, then send the other fields again without apply_auth or apply_style.",
+            zh: "这一项只能用户自己在网页「我的档案」里改。这次提交的内容一项也没有保存；请用户打开 open 里的链接自己选，你再把其他字段去掉这一项后重新提交。" }, { status: 422 });
+        // whether an F-1 student's CPT or OPT is approved is a fact only the user can state (DEC-016): refuse, write nothing
+        if ("f1_work" in body!)
+          return NextResponse.json({ ok: false, code: "user_only", see: "/profile#f1-work", url: `${localOrigin(req)}/profile#f1-work`, nothing_saved: true,
+            message: "Only the user can say whether their CPT or OPT has been approved: ask them, and they answer on the profile page (the link in `open`). Nothing was saved (the rest of this request too). Send the other fields again without f1_work.",
+            zh: "CPT 或 OPT 批没批下来，只能用户本人在网页「我的档案」里答。这次提交的内容一项也没有保存；请用户打开 open 里的链接自己选，你再把其他字段去掉 f1_work 后重新提交。" }, { status: 422 });
+        // the answers to the form's self-identification questions are the user's alone too: refuse with the reason, write nothing
+        if ("voluntary_answers" in body!)
+          return NextResponse.json({ ok: false, code: "user_only", see: "/profile#form-answers", url: `${localOrigin(req)}/profile#form-answers`, nothing_saved: true,
+            message: "Only the user can set the answers to the application forms' self-identification questions, and you cannot read them. Nothing was saved (the rest of this request too). Ask the user to open the profile page (the link in `open`) and answer there, then send the other fields again without this one.",
+            zh: "这些题（性别、种族、退伍、残障等）的答案只能用户自己在网页「我的档案」里设。这次提交的内容一项也没有保存；请用户打开 open 里的链接自己填，你再把其他字段去掉这一项后重新提交。" }, { status: 422 });
         out = await runCommand(key, c, async () => {
           const r = await saveProfile(u.id, body!, { fromAgent: true });
           const b = (await r.json()) as Record<string, unknown>;

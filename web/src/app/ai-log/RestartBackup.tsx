@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useLocale } from "@/components/LocaleProvider";
-import { showToast } from "@/components/Toast";
+import { toast } from "@/components/Toast";
 import { btn } from "@/components/ui";
 import { restartBackup } from "@/components/guard-client";
 import { backupButton, backupDone, backupFailed, backupNote } from "@/components/guard-text";
@@ -22,7 +22,7 @@ export function RestartBackup() {
     setBusy(false);
     // 409 not_missing: someone (another tab) already made it; the page shows the check again either way
     if (!r.ok && r.status !== 409) { setFailed(true); return; }
-    showToast({ text: r.ok && r.data ? backupDone(t, r.data.rows) : t("备份已经在了。", "The backup is already there.") });
+    toast({ text: r.ok && r.data ? backupDone(t, r.data.rows) : t("备份已经在了。", "The backup is already there.") });
     router.refresh();
   }
 

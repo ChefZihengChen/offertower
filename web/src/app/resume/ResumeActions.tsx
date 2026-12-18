@@ -48,14 +48,14 @@ export function ResumeActions({ locale, place, canPrint = true }: { locale: Loca
     );
   }
   return (
-    <div className="ml-auto flex max-w-full flex-col items-end gap-2">
-      <div className="flex flex-wrap items-center justify-end gap-2">
+    <div className="flex w-full flex-col gap-2 sm:ml-auto sm:w-auto sm:items-end">
+      <div className="flex flex-wrap gap-2 max-sm:*:flex-1 sm:justify-end">
         <button type="button" onClick={make} disabled={busy} aria-busy={busy} className={btn.secondary}>
           {busy ? busyText : err ? t("再试一次", "Try again") : t("按最新档案重新生成", "Rebuild from my facts")}
         </button>
         {canPrint && <button type="button" onClick={() => window.print()} className={btn.primary}>{t("打印 / 存为 PDF", "Print / save as PDF")}</button>}
       </div>
-      {err && <p role="alert" className="max-w-md text-right text-sm text-rose-700">{err}</p>}
+      {err && <p role="alert" className="max-w-md text-sm text-rose-700 sm:text-right">{err}</p>}
     </div>
   );
 }

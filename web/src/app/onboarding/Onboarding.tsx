@@ -5,12 +5,21 @@ import { NoticeLink } from "@/components/FirstUseNotice";
 import { HandToAi } from "@/components/HandToAi";
 import { tFor, type Locale } from "@/lib/i18n";
 import type { PlanView } from "@/lib/interview";
-import { APPLY_STYLE, defaultSeeking, DEGREE, errorText, FUNCTION, PLACES, SEEKING, send, VISA, zoneName, type Seeking } from "@/lib/labels";
+import { applyAuth, applyAuthChosen } from "@/lib/apply-auth";
+import { ApplyAuthAsk } from "@/components/ApplyAuthChoice";
+import { defaultSeeking, DEGREE, errorText, FUNCTION, PLACES, SEEKING, send, VISA, zoneName, type Seeking } from "@/lib/labels";
 import { headerProblem, headerReady, missingBasics, missingRequired, REQUIRED, timeZones, US_ZONES } from "@/lib/required";
 import type { Profile, ResumeHeader } from "@/lib/types";
+import { f1Work } from "@/lib/work-auth";
 import { InterviewProgress } from "./InterviewPanel";
 
 type Step = 1 | 2 | 3;
+// the three answers to "has your CPT or OPT been approved?" (lib/work-auth.ts); only "approved" lets the forms say Yes to "authorized to work"
+const F1_WORK_OPTIONS = [
+  { v: "approved", zh: "已批", en: "Approved" },
+  { v: "not_yet", zh: "还没批", en: "Not yet" },
+  { v: "unsure", zh: "不确定", en: "Not sure" },
+] as const;
 /** The profile with the answer to "internship, full-time or both" (profiles.seeking, db/parts/70_match.sql). */
 export type Asked = Profile & { seeking?: Seeking | null };
 
@@ -89,15 +98,10 @@ export function Onboarding({ locale, profile, email, factCount: count, plan }: {
             <HandToAi locale={locale} phrase={t("开始", "start")}
               why={t("读旧简历、把经历问清楚、写第一份底稿简历，都由你自己的 AI 来做（Claude Code、Codex 或 Antigravity，用你已有的订阅，不用另外付费）。做完后刷新这一页，进度会显示在这一页上。",
                      "Reading your old resume, asking about your experience and writing your first base resume are done by your own AI (Claude Code, Codex or Antigravity, on the plan you already have, at no extra cost). Refresh this page when it is done and the progress shows on this page.")} />
+            {/* asked here, where the user waits for the AI; never by the AI, and nothing waits for the answer */}
+            <ApplyAuthAsk locale={locale} value={applyAuth(profile.onboarding)} chosen={applyAuthChosen(profile.onboarding)} />
             <div className="lg:hidden"><InterviewProgress locale={locale} plan={plan} compact /></div>
             {!!profile.onboarding?.done && count > 0 && <WhatNext locale={locale} complete={plan.complete} />}
-            {/* the AI asks this once the base resume is written; what was chosen is shown here and changed on the profile */}
-            {profile.onboarding?.apply_style && APPLY_STYLE[profile.onboarding.apply_style] && (
-              <p className="text-sm text-slate-600" data-apply-style>
-                {t("你的方式：", "How you apply: ")}<b className="text-slate-900">{APPLY_STYLE[profile.onboarding.apply_style][locale]}</b>{" "}
-                <Link href="/profile#apply-style" className="underline">{t("（在我的档案里改）", "(change it on your profile)")}</Link>
-              </p>
-            )}
           </div>
         )}
       </div>
@@ -119,7 +123,7 @@ export function Onboarding({ locale, profile, email, factCount: count, plan }: {
           <p><span className="text-2xl font-semibold">{count}</span> {t("条事实", "facts")}</p>
           <p className="mt-1 text-slate-500">{t("简历只能用这些事实。可以在「我的档案」里看、改、删。", "Resumes may use only these. See, edit or delete them in your profile.")}</p>
           <Link href="/profile" className="mt-2 inline-block text-xs underline">{t("我的档案", "Profile")}</Link>
-          {count > 0 && <p className="mt-2 text-slate-500">{t("用这些事实写成的底稿简历在导航栏的「简历」里。", "The base resume written from them is under Resume in the navigation.")} <Link href="/resume" className="underline">{t("看简历", "Open it")}</Link></p>}
+          {count > 0 && <p className="mt-2 text-slate-500">{t("用这些事实写成的底稿简历在「我的档案」的「简历」里。", "The base resume written from them is under Resume in your profile.")} <Link href="/profile#resume"className="underline">{t("看简历", "Open it")}</Link></p>}
         </div>
         {ready ? toToday : (
           <p className="text-slate-500 max-lg:hidden">{t(`还差：${missing.map((m) => m.zh).join("、")}。填完就开始推送。`, `Still needed: ${missing.map((m) => m.en).join(", ")}. The feed starts once they are done.`)}</p>
@@ -164,6 +168,8 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
     needs_sponsor: p.needs_sponsor, show_no_sponsor: p.show_no_sponsor === true, visa_status: p.visa_status ?? "", grad_date: p.grad_date?.slice(0, 7) ?? "",
     target_roles: p.target_roles ?? [], target_places: p.target_places ?? [], school: p.school ?? "", degree: p.degree ?? "", major: p.major ?? "",
   });
+  // DEC-016: only for "F-1 student": is the CPT or OPT approved? ("" = not answered; any other status voids the answer)
+  const [f1, setF1] = useState<string>(f1Work(p.onboarding) ?? "");
   // Internship, full-time or both. Until the user picks, the answer follows the graduation date typed above it
   // (lib/labels.ts defaultSeeking); what is shown when the form is saved is what is stored.
   const [chosen, setChosen] = useState<Seeking | null>(p.seeking ?? null);
@@ -183,7 +189,8 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
     setBusy(true);
     setErr("");
     // The language the user is reading now goes with the answers, so emails and AI text come in it.
-    const r = await send<{ timezone?: string }>("/api/profile", { ...f, seeking, locale, ...(picked !== null || proposeZone ? { timezone: tz } : {}),
+    const f1Sent = f.visa_status === "f1_student" && f1 ? f1 : null;
+    const r = await send<{ timezone?: string }>("/api/profile", { ...f, f1_work: f1Sent, seeking, locale, ...(picked !== null || proposeZone ? { timezone: tz } : {}),
       ...(compact ? {} : { daily_limit: Number(limit) }) });
     setBusy(false);
     if (!r.ok) return setErr(errorText(locale, r.code));
@@ -191,7 +198,8 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
     setChosen(seeking);
     onSaved({ ...p, ...f, seeking, school: f.school || null, degree: f.degree || null, major: f.major || null,
       grad_date: f.grad_date ? `${f.grad_date}-01` : null, visa_status: f.visa_status || null, locale, timezone: r.data.timezone ?? tz,
-      ...(compact ? {} : { daily_limit: Number(limit), onboarding: { ...p.onboarding, daily_limit_chosen: true } }) });
+      onboarding: { ...p.onboarding, ...(compact ? {} : { daily_limit_chosen: true }), f1_work: f1Sent ?? undefined },
+      ...(compact ? {} : { daily_limit: Number(limit) }) });
   }
   const label = "mb-1.5 block text-sm font-medium";
   return (
@@ -228,6 +236,21 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
             {Object.entries(VISA).map(([k, v]) => <option key={k} value={k}>{v[locale]}</option>)}
           </select>
         </label>
+        {f.visa_status === "f1_student" && (
+          <div id="f1-work" data-f1-work className="scroll-mt-28 sm:col-span-2 md:scroll-mt-20">
+            <span className={label} id="q-f1-work">{t("你的 CPT 或 OPT 已经批下来了吗？", "Has your CPT or OPT been approved?")}</span>
+            <div className="flex flex-wrap gap-2" role="group" aria-labelledby="q-f1-work">
+              {F1_WORK_OPTIONS.map((o) => (
+                <button type="button" key={o.v} aria-pressed={f1 === o.v} onClick={() => setF1(o.v)}
+                  className={`rounded-md border px-4 py-1.5 text-sm ${f1 === o.v ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300"}`}>
+                  {o[locale]}
+                </button>
+              ))}
+            </div>
+            <p className="mt-1 text-xs text-slate-500">{t("CPT 由学校批，OPT 要等 USCIS 批下来、到 EAD 上的开始日期才算。拿不准就选不确定，并问学校的国际学生办公室。", "CPT is approved by your school; OPT counts only once USCIS has approved it and the start date on your EAD has come. If you are not sure, choose Not sure and ask your school's international student office.")}</p>
+            {!f1 && <p data-f1-missing className="mt-1 text-xs text-amber-700">{t("没答之前，申请表上「现在能合法在美国工作吗」会留给你自己填。", "Until you answer, the form question \"legally authorized to work\" is left for you to fill in.")}</p>}
+          </div>
+        )}
         <label><span className={label}>{t("3. 毕业时间（预计的或已经毕业的年月）", "3. Graduation (expected or past, year and month)")}</span>
           <input type="month" value={f.grad_date} onChange={(e) => setF({ ...f, grad_date: e.target.value })} placeholder="2027-05" pattern="\d{4}-\d{2}"
             className="w-full rounded-md border border-slate-300 bg-white px-3 py-2" />
@@ -258,7 +281,7 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
       </div>
       {!compact && (
         <div>
-          <span className={label} id="q-daily-limit">{t("7. 每天想投几份？", "7. How many jobs a day do you want to apply to?")}</span>
+          <span className={label} id="q-daily-limit">{t("7. 每天投几份？", "7. How many jobs a day do you want to apply to?")}</span>
           <div className="flex flex-wrap items-center gap-2" role="group" aria-labelledby="q-daily-limit">
             {[3, 5, 10, 20].map((n) => (
               <button type="button" key={n} aria-pressed={Number(limit) === n} onClick={() => setLimit(String(n))}
@@ -268,7 +291,7 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
             ))}
             <label className="flex items-center gap-1.5 text-sm text-slate-600">{t("或", "or")}
               <input type="number" inputMode="numeric" min={1} max={50} value={limit} onChange={(e) => setLimit(e.target.value)} aria-invalid={!limitOk || undefined}
-                aria-label={t("每天想投几份（1 到 50）", "Jobs per day (1 to 50)")} className={`w-20 rounded-md border px-2 py-1.5 ${limitOk ? "border-slate-300" : "border-rose-500"}`} />
+                aria-label={t("每天投几份（1 到 50）", "Jobs per day (1 to 50)")} className={`w-20 rounded-md border px-2 py-1.5 ${limitOk ? "border-slate-300" : "border-rose-500"}`} />
               {t("份（1–50）", "(1–50)")}
             </label>
           </div>
@@ -381,14 +404,14 @@ function WhatNext({ locale, complete }: { locale: Locale; complete: boolean }) {
         : t("先到这儿，已经讲的都保存了。接下来是这样：", "Paused here. Everything so far is saved. What happens now:")}</p>
       <ol className="mt-1.5 list-decimal space-y-1.5 pl-5">
         <li>
-          {t("你的底稿简历在导航栏的「简历」里：它只用刚才记下的事实写成，在那一页可以重新生成、存成 PDF。", "Your base resume is under Resume in the navigation. It is written only from the facts just recorded; on that page you can rebuild it and save it as a PDF.")}{" "}
-          <Link href="/resume" className="font-medium underline">{t("看我的简历", "Open my resume")}</Link>
+          {t("你的底稿简历在「我的档案」的「简历」里：它只用刚才记下的事实写成，在那里可以重新生成、存成 PDF。", "Your base resume is under Resume in your profile. It is written only from the facts just recorded; there you can rebuild it and save it as a PDF.")}{" "}
+          <Link href="/profile#resume"className="font-medium underline">{t("看我的简历", "Open my resume")}</Link>
         </li>
         <li>
           {t("每天按你的条件挑一批新岗位，放在「今天的岗位」。", "Each day a new set of jobs picked for your answers is on Today.")}{" "}
           <Link href="/today" className="font-medium underline">{t("去看今天的岗位", "See today's jobs")}</Link>
         </li>
-        <li>{t("看到想投的岗位就点「想投」：我们按这个岗位改写简历、备好申请表的答案，你检查之后自己去公司网站提交。", "Press Want on a job you like: we tailor your resume to it and prepare the answers for its application form. You check them and submit on the company's site yourself.")}</li>
+        <li>{t("看到合适的岗位，点【定制材料】：你的 AI 按这个岗位改写简历、备好申请表的答案，写好后出现在「等待投递」。你检查之后自己提交。还没想好的先点【收藏】。", "Press \"Tailor materials\" on a job you like: your AI tailors your resume to it and prepares the form answers, and the job shows up in Ready to apply. You check them and submit yourself. Not sure yet? Press \"Save\".")}</li>
       </ol>
       <p className="mt-1.5">{complete
         ? t("还想补充经历，随时接着跟你的 AI 说，或者到「我的档案」里加。", "To add more experience, tell your AI at any time or add it in your profile.")

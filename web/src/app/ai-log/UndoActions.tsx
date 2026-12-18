@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { useLocale } from "@/components/LocaleProvider";
-import { showToast } from "@/components/Toast";
+import { toast } from "@/components/Toast";
 import { box, btn } from "@/components/ui";
 import { undoCancel, undoRun, type UndoAnswer } from "@/components/guard-client";
 import { cancelResultText, changeMindBusy, changeMindLabel, keptParts, undoResultText, type T } from "@/components/guard-text";
@@ -26,8 +26,8 @@ export function UndoButton({ runId, line }: { runId: string; line: string }) {
     // the answer goes in the note at the bottom: after the refresh this line may have no button any more, and with it
     // any words next to the button
     // "try again" only when the request itself failed; an answer that nothing could change is final
-    if (!s.good) { if (!r.ok) setFailed(s.text); showToast({ text: s.text, alert: true, ms: 15_000 }); if (r.status !== 0) router.refresh(); return; }
-    showToast(afterUndo(t, s.text, runId, () => router.refresh()));
+    if (!s.good) { if (!r.ok) setFailed(s.text); toast({ text: s.text, alert: true, ms: 15_000 }); if (r.status !== 0) router.refresh(); return; }
+    toast(afterUndo(t, s.text, runId, () => router.refresh()));
     router.refresh();
   }
   return (
@@ -40,19 +40,20 @@ export function UndoButton({ runId, line }: { runId: string; line: string }) {
   );
 }
 
-/** The note after a take-back, with "不撤了 / Put it back" that waits for the answer and then says what really happened. */
+/** The note after a take-back, with "不撤了 / Put it back" that waits for the answer and then says what really happened. Twelve seconds and
+ *  not longer: that is how long it can be put back (lib/guard/core.ts UNDO_WINDOW_MS). */
 function afterUndo(t: T, text: string, runId: string, refresh: () => void) {
   return {
-    text, alert: true,
-    action: {
-      label: changeMindLabel(t), busyLabel: changeMindBusy(t),
+    text, alert: true, ms: 12_000,
+    actions: [{
+      text: changeMindLabel(t), busy: changeMindBusy(t),
       run: async () => {
         const s = cancelResultText(t, await undoCancel(runId));
         // a result stays long enough to read; one that says nothing came back stays longer
-        showToast({ text: s.text, alert: true, ms: s.good ? 10_000 : 15_000 });
+        toast({ text: s.text, alert: true, ms: s.good ? 10_000 : 15_000 });
         refresh();
       },
-    },
+    }],
   };
 }
 
@@ -87,7 +88,7 @@ export function UndoToday({ lines, clears = "" }: { lines: string[]; clears?: st
     const s = undoResultText(t, r, "");
     if (!s.good) { setFailed(s.text); router.refresh(); return; }
     setOpen(false);
-    showToast(afterUndo(t, s.text, "today", () => router.refresh()));
+    toast(afterUndo(t, s.text, "today", () => router.refresh()));
     router.refresh();
   }
 

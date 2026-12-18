@@ -1,6 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { companyWord } from "@/components/company";
 import { tFor, type Locale } from "@/lib/i18n";
 import { send } from "@/lib/labels";
 import type { Proposal } from "@/lib/track-core";
@@ -72,7 +73,7 @@ export function Proposals({ locale, proposals, today }: { locale: Locale; propos
             <li key={p.id} data-proposal={p.id} className="rounded-md border border-slate-200 bg-white p-3">
               {p.card ? (
                 <>
-                  <p className="font-medium break-words">{p.card.company} · {p.card.title}</p>
+                  <p className="font-medium break-words">{companyWord(t, p.card.company)} · {p.card.title}</p>
                   <p className="mt-0.5">{stageName(t, p.card.stage)} → <b>{to}</b></p>
                 </>
               ) : (
@@ -103,7 +104,7 @@ export function Proposals({ locale, proposals, today }: { locale: Locale; propos
                     {p.candidates.map((c) => (
                       <label key={c.id} className="flex items-center gap-2">
                         <input type="radio" name={`pick-${p.id}`} checked={pick[p.id] === c.id} onChange={() => setPick((x) => ({ ...x, [p.id]: c.id }))} />
-                        <span className="break-words">{companies.length === 1 ? c.title : `${c.company} · ${c.title}`}</span>
+                        <span className="break-words">{companies.length === 1 ? c.title : `${companyWord(t, c.company)} · ${c.title}`}</span>
                       </label>
                     ))}
                   </div>

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { apiSwitchLive, BACKGROUND_AI_GUARDED } from "@/components/guard-flags";
+import { apiSwitchLive, MAIL_GUARDED } from "@/components/guard-flags";
 import { box, link, page } from "@/components/ui";
 import { apiDoc } from "@/lib/guard";
 import { getT } from "@/lib/locale";
@@ -14,7 +14,7 @@ export default async function ApiHelp() {
   const { locale, t } = await getT();
   const doc = apiDoc(locale === "en" ? "en" : "zh");
   const live = apiSwitchLive();
-  const mailLive = BACKGROUND_AI_GUARDED;              // the daily email check goes through the guard (guard-flags.ts)
+  const mailLive = MAIL_GUARDED;           // the daily email check goes through the guard (guard-flags.ts)
   if (!doc) return (
     <div className={page.read}>
       <h1 className="text-xl font-semibold">{t("用 API 付费之前", "Before paying by API")}</h1>
