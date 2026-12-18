@@ -392,36 +392,44 @@ test("'done' and 'N added' come only from a full read; jobs kept from an earlier
   assert.equal((await S.readState()).extraFails, 0);
 });
 
-test("search: a company comes first only when what was typed IS its name (legal ending and .com do not count; a few short names are known); a common word changes nothing", async () => {
+test("search company box: the company whose name IS what was typed (legal ending and .com do not count; a few short names are known), then names that contain it as whole words, then, only if none, names that begin with it; none is no job", async () => {
   await pg.exec("delete from cards; delete from jobs");
   const probe = fixtureJobs(TODAY)[0];
   const day = (n) => new Date(TODAY.getTime() - n * 86400000).toISOString().slice(0, 10);
   const names = [["Metal Works", 1], ["Metallurgy Inc", 2], ["Googleplex Tools", 3], ["Acme", 4], ["Data Systems Corp", 5], ["Health Data Inc", 6], ["Applied Materials", 7],
-    ["Apple Inc.", 8], ["Amazon.com", 9], ["Bank of America Corporation", 10], ["Cisco Systems", 11], ["Meta Platforms", 20], ["Google LLC", 30], ["Citi", 31]];
+    ["Apple Inc.", 8], ["Amazon.com", 9], ["Bank of America Corporation", 10], ["Cisco Systems", 11], ["Meta Platforms", 20], ["Google LLC", 30], ["Citi", 31],
+    ["Amazon Robotics", 0], ["Metabase", 0]];
   await insertJobs(rows, names.map(([c, n], i) => ({ ...probe, job_key: `greenhouse:x${i}:${i}`, group_key: `${c.toLowerCase()}|r${i}`, job_keys: [`greenhouse:x${i}:${i}`], company: c,
     title: "Data Analyst", posted: day(n), first_seen: day(n), source: null, source_date: null })));
   const [A] = fixtureProfiles(TODAY);
   M.forgetCompanies();
-  const page = async (kw) => { const q = M.searchQuery({ userId: A.profile.user_id, kw, place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 }, await M.companyRank(kw)); return (await rows(q.sql, q.params)).map((r) => r.company); };
-  const oldOrder = names.map(([c]) => c);                                  // newest first: what search always did
-  for (const [kw, first] of [["meta", "Meta Platforms"], ["google", "Google LLC"], ["Apple", "Apple Inc."], ["amazon", "Amazon.com"], ["cisco", "Cisco Systems"],
-    ["bank of america", "Bank of America Corporation"], ["  GOOGLE  ", "Google LLC"]]) {
-    const got = await page(kw);
-    assert.equal(got[0], first, kw);
-    assert.deepEqual(got.slice(1), oldOrder.filter((c) => c !== first && got.includes(c)), `${kw}: the rest in the old order`);
-  }
-  // a common word: nothing is put first, the order is the old one
-  for (const kw of ["data", "health", "analyst", "applied", "bank", "met"]) {
-    const got = await page(kw);
-    assert.deepEqual(got, oldOrder.filter((c) => got.includes(c)), `${kw}: the old order`);
-  }
-  const none = M.searchQuery({ userId: A.profile.user_id, kw: "", place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 }, await M.companyRank(""));
-  assert.ok(!/hit\.first|as first\b/.test(none.sql), "no keyword: the query is the one it was");
-  // a plain word (no open job's company has that name): the very text the query always had, with no ranking in it
-  const plainQ = async (kw) => M.searchQuery({ userId: A.profile.user_id, kw, place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 }, await M.companyRank(kw));
-  for (const kw of ["data", "analyst", "health", "met", "nonesuch"]) assert.deepEqual(await M.companyRank(kw), [], kw);
-  assert.equal((await plainQ("data")).sql, M.searchQuery({ userId: A.profile.user_id, kw: "data", place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 }).sql);
-  assert.ok(/as first\b/.test((await plainQ("meta")).sql));
+  const plainQ = async (company, kw = "") => M.searchQuery({ userId: A.profile.user_id, kw, company, place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 }, await M.companyMatch(company));
+  const page = async (company, kw = "") => { const q = await plainQ(company, kw); return (await rows(q.sql, q.params)).map((r) => r.company); };
+  // a. the name itself (or what it is short for), whatever the capitals, spaces, ".com" and "Inc"; nothing else when there is such a company
+  for (const [typed, want] of [["meta", ["Meta Platforms"]], ["google", ["Google LLC"]], ["Apple", ["Apple Inc."]], ["cisco", ["Cisco Systems"]],
+    ["bank of america", ["Bank of America Corporation"]], ["  GOOGLE  ", ["Google LLC"]], ["Google Inc", ["Google LLC"]], ["amazon.com", ["Amazon.com", "Amazon Robotics"]], ["facebook", ["Meta Platforms"]]])
+    assert.deepEqual(await page(typed), want, typed);
+  // b. whole words in a row come after the exact name, though they are newer; "meta" is not "Metabase"
+  assert.deepEqual(await page("amazon"), ["Amazon.com", "Amazon Robotics"], "the exact name first, the newer company that only contains it after");
+  assert.deepEqual(await page("data"), ["Data Systems Corp", "Health Data Inc"], "whole words anywhere in the name, newest first");
+  assert.ok(!(await page("meta")).includes("Metabase"));
+  // c. the beginning of a name only when a and b found nothing
+  assert.deepEqual(await page("goog"), ["Googleplex Tools", "Google LLC"], "a beginning, newest first");
+  assert.deepEqual(await page("met"), ["Metabase", "Metal Works", "Metallurgy Inc", "Meta Platforms"], "met: nothing is named so; the names that begin with it, newest first");
+  // d. no company at all is no job, not every job
+  assert.deepEqual(await page("nonesuch"), []);
+  assert.ok(/ and false\b/.test((await plainQ("nonesuch")).sql));
+  // not filled: only punctuation or spaces is the plain query (every job)
+  assert.ok((await page("  -- ")).length > 10);
+  assert.ok(!/ and false\b/.test((await plainQ("  -- ")).sql));
+  // the title box does not look at the company at all, and both boxes together must both hold
+  assert.deepEqual(await page("", "google"), [], "a company name is not a word of a title");
+  assert.deepEqual(await page("google", "analyst"), ["Google LLC"]);
+  assert.deepEqual(await page("google", "nonesuch"), []);
+  // every company found is a first one (or there is no company box): no ranking in the query
+  assert.ok(!/as first\b/.test((await plainQ("google")).sql));
+  assert.ok(!/as first\b/.test((await plainQ("", "data")).sql));
+  assert.ok(/as first\b/.test((await plainQ("amazon")).sql));
   // a short name finds its company though the short name is not a word of the company's name
   await insertJobs(rows, [{ ...probe, job_key: "greenhouse:hpe:1", group_key: "hpe|r", job_keys: ["greenhouse:hpe:1"], company: "Hewlett Packard Enterprise", title: "Cloud Engineer", posted: day(1), first_seen: day(1), source: null, source_date: null },
     { ...probe, job_key: "greenhouse:fb:1", group_key: "fb|r", job_keys: ["greenhouse:fb:1"], company: "Meta Platforms", title: "Cloud Engineer", posted: day(1), first_seen: day(1), source: null, source_date: null }]);
@@ -433,8 +441,21 @@ test("search: a company comes first only when what was typed IS its name (legal 
   for (const [c, k] of [["Amazon.com", "amazon"], ["Google LLC", "google"], ["Apple Inc.", "apple"], ["Bank of America Corporation", "bank of america"], ["Dana-Farber Cancer Institute", "dana farber cancer institute"],
     ["Texas A&M University", "texas a m university"], ["Ford Motor Company", "ford motor"], ["Co", "co"], ["Snap, Inc.", "snap"], ["Nestlé S.A.", "nestlé s a"]])
     assert.equal(CN.companyKey(c), k, c);
-  assert.deepEqual(await M.companyRank("Google"), ["Google LLC"], "the names are the ones the jobs have");
-  assert.deepEqual(CN.typedCompanyKeys("Meta"), ["meta", "meta platforms"]);
+  assert.deepEqual((await M.companyMatch("Google")).all, ["Google LLC"], "the names are the ones the jobs have");
+  assert.deepEqual(CN.typedCompanyKeys("Meta").slice(0, 2), ["meta", "meta platforms"], "the word itself, then what it is short for");
+  // every name of a company finds all its other names, from either side
+  const same = (...names) => { for (const a of names) { const got = CN.typedCompanyKeys(a); for (const b of names) assert.ok(got.includes(CN.companyKey(b)), `${a} finds ${b}`); } };
+  same("tiktok", "TikTok", "ByteDance");
+  for (const zh of ["字节跳动", "字节", "抖音"]) same(zh, "TikTok", "ByteDance");
+  same("aws", "Amazon Web Services");
+  assert.ok(CN.typedCompanyKeys("Amazon Web Services").includes("amazon"));
+  same("citi", "Citigroup");
+  same("hpe", "Hewlett Packard Enterprise");
+  same("bofa", "Bank of America");
+  same("pwc", "PricewaterhouseCoopers");
+  for (const [zh, en] of [["谷歌", "Google"], ["亚马逊", "Amazon.com"], ["脸书", "Meta Platforms"], ["微软", "Microsoft"], ["苹果", "Apple"], ["英伟达", "NVIDIA"], ["特斯拉", "Tesla"],
+    ["奈飞", "Netflix"], ["美国银行", "Bank of America"], ["摩根大通", "JPMorgan Chase"], ["摩根士丹利", "Morgan Stanley"], ["高盛", "Goldman Sachs"], ["花旗", "Citigroup"],
+    ["德勤", "Deloitte"], ["普华永道", "PwC"], ["安永", "EY"], ["毕马威", "KPMG"], ["麦肯锡", "McKinsey & Company"]]) same(zh, en);
   assert.deepEqual(CN.typedCompanyKeys("  !! "), []);
 });
 
@@ -444,7 +465,7 @@ test("the list of company names behind search is renewed by an import and by swi
   await choice("on");
   globalThis.__matchExec = async (s) => void (await pg.exec(s));
   M.forgetCompanies();
-  assert.deepEqual(await M.companyRank("google"), [], "nothing yet; this look is kept");
+  assert.deepEqual((await M.companyMatch("google")).all, [], "nothing yet; this look is kept");
   assert.ok(globalThis.__companyCache, "kept on globalThis, where every route of the web app sees it");
   // an import through the program's own door (the one the background update and `oj.mjs jobs import` use)
   const root = path.resolve(import.meta.dirname, "..", "..");
@@ -455,12 +476,12 @@ test("the list of company names behind search is renewed by an import and by swi
     const r = await jobsImport({ file: path.relative(root, path.join(tmpDir, "jobs.v1.jsonl.gz")) });
     assert.equal(r.body.ok, true, JSON.stringify(r.body));
   } finally { fs.rmSync(tmpDir, { recursive: true, force: true }); }
-  assert.deepEqual(await M.companyRank("google"), ["Google LLC"], "searched once before the import, found at once after it");
-  const q = M.searchQuery({ userId: UID, kw: "google", place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 }, await M.companyRank("google"));
+  assert.deepEqual((await M.companyMatch("google")).all, ["Google LLC"], "searched once before the import, found at once after it");
+  const q = M.searchQuery({ userId: UID, kw: "", company: "google", place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 }, await M.companyMatch("google"));
   assert.equal((await rows(q.sql, q.params))[0]?.company, "Google LLC");
   // switching off removes them, and the search forgets them at once
   await X.turnOff();
-  assert.deepEqual(await M.companyRank("google"), []);
-  assert.deepEqual((await M.companyRank("aws")), []);
+  assert.deepEqual((await M.companyMatch("google")).all, []);
+  assert.deepEqual((await M.companyMatch("aws")).all, []);
   assert.deepEqual(M.typedCompanyKeys?.("aws") ?? (await import("../src/lib/company-names.ts")).typedCompanyKeys("aws"), ["aws", "amazon web services", "amazon"]);
 });

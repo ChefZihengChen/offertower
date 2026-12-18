@@ -174,14 +174,15 @@ const SEARCH_LEVEL_SQL: Record<string, string> = {
   full_time: "j.employment_type = 'full_time'",
 };
 
-/** One group of a search (lib/vocab.ts searchPlan) as a condition on "j". `arg` adds a parameter, returns its "$n". */
+/** One group of a search (lib/vocab.ts searchPlan) as a condition on "j": the job's title (never its company: the company
+ *  has its own box, companyMatch below), or its function or level when the word stands for one. `arg` adds a parameter, returns its "$n". */
 export function searchGroupSql(g: SearchGroup, arg: (v: unknown) => string) {
   if (g.literal) {
     const n = arg(`%${(g.terms[0] ?? "").replace(/[%_\\]/g, "")}%`);
-    return `(j.title ilike ${n} or j.company ilike ${n})`;
+    return `(j.title ilike ${n})`;
   }
   const pattern = arg(wordsPattern(g.terms));
-  const any = [`j.title ~* ${pattern}`, `j.company ~* ${pattern}`];
+  const any = [`j.title ~* ${pattern}`];
   if (g.fn) any.push(`j.function = ${arg(g.fn)}`);
   if (g.level && SEARCH_LEVEL_SQL[g.level]) any.push(SEARCH_LEVEL_SQL[g.level]);
   return `(${any.join(" or ")})`;
@@ -323,39 +324,71 @@ export const JOB_COLS_J = JOB_COLS.split(",").map((c) => c.trim())
 
 // kept on globalThis like the other state of this program: each route of the web app may load its own copy of this file, and an
 // import or a switch-off in one must be seen by a search in another
-const gc = globalThis as unknown as { __companyCache?: { at: number; byKey: Map<string, string[]> } | null };
+const gc = globalThis as unknown as { __companyCache?: { at: number; byKey: Map<string, string[]>; count: Map<string, number> } | null };
 /** For tests and after an import: forget the list of company names below. */
 export function forgetCompanies() { gc.__companyCache = null; }
 
+/** The companies a company box text stands for, as open jobs spell them ("Google LLC"): `first` are those whose name IS the text
+ *  (or what it is short for), `all` is `first` and then the rest that count. `label` is the one of `first` with the most
+ *  jobs, spelled as the jobs spell it (empty when `first` is): what a hint calls the company. Only companies with an open job
+ *  in the United States (IN_US_SQL, as the search itself) are in any of them. */
+export type CompanyMatch = { all: string[]; first: string[]; label: string };
+
 /**
- * The company names, as open jobs spell them ("Google LLC"), that what was typed is the name of (lib/company-names.ts): what
- * searchQuery puts first. Empty for nearly every search (a plain word is not a company), and then the query is the plain one,
- * with no ranking at all. The list of the names of open jobs is kept for a minute: about 7,000 names, one cheap read; the query
- * itself then only compares text for equality.
+ * What the company box finds (lib/company-names.ts writes both sides the same way: lower case, no ".com", no Inc/LLC):
+ *  a. the companies whose name is the text, or what it is short for (tiktok: TikTok, ByteDance): `first`;
+ *  b. the companies whose name has the text as whole words in a row ("amazon" finds "Amazon Robotics"; "meta" does not find
+ *     "Metabase"), after those;
+ *  c. only when there is no a and no b: the companies whose name begins with the text ("goog" finds Google).
+ * Nothing found is an empty `all`: the search then finds no job (the caller must not drop the condition). Text with no letter or
+ * digit in it is "not filled" and is the same empty answer: the caller reads that with companyKey. The list of the names of open
+ * jobs is kept for a minute: about 7,000 names, one cheap read; the query then only compares text for equality.
  */
-export async function companyRank(kw: string): Promise<string[]> {
-  const want = typedCompanyKeys(kw);
-  if (!want.length) return [];
+export async function companyMatch(text: string): Promise<CompanyMatch> {
+  const key = companyKey(text);
+  if (!key) return { all: [], first: [], label: "" };
   if (!gc.__companyCache || Date.now() - gc.__companyCache.at > 60_000) {
-    const r = await q<{ company: string }>("select distinct company from jobs where status = 'open'");
+    const r = await q<{ company: string; n: number }>(`select j.company, count(*)::int as n from jobs j where j.status = 'open' and ${IN_US_SQL} group by j.company`);
     const byKey = new Map<string, string[]>();
-    for (const x of r) { const k = companyKey(x.company); byKey.set(k, [...(byKey.get(k) ?? []), x.company]); }
-    gc.__companyCache = { at: Date.now(), byKey };
+    const count = new Map<string, number>();
+    for (const x of r) { const k = companyKey(x.company); byKey.set(k, [...(byKey.get(k) ?? []), x.company]); count.set(x.company, x.n); }
+    gc.__companyCache = { at: Date.now(), byKey, count };
   }
-  return want.flatMap((k) => gc.__companyCache!.byKey.get(k) ?? []);
+  const byKey = gc.__companyCache.byKey;
+  const named = typedCompanyKeys(text);
+  const first = [...new Set(named.flatMap((k) => byKey.get(k) ?? []))];
+  const keep = new Set(first);
+  const pick = (test: (k: string) => boolean) => {
+    const out: string[] = [];
+    for (const [k, names] of byKey) if (k && !named.includes(k) && test(k)) for (const n of names) if (!keep.has(n)) { keep.add(n); out.push(n); }
+    return out;
+  };
+  const words = ` ${key} `;
+  let rest = pick((k) => ` ${k} `.includes(words));
+  if (!first.length && !rest.length) rest = pick((k) => k.startsWith(key));
+  const count = gc.__companyCache.count;
+  const label = first.reduce((best, n) => ((count.get(n) ?? 0) > (count.get(best) ?? 0) ? n : best), first[0] ?? "");
+  return { all: [...first, ...rest], first, label };
 }
 
-/** The search page's query (app/search/page.tsx): open US jobs matching the keyword and filters, newest first, one
- *  page of `size` (plus one, to know there is a next page), with the user's own decision on each. */
-export function searchQuery(o: { userId: string; kw: string; place: string; sponsor: string; fn: string; level: string; page: number; size: number }, names: string[] = []) {
+/** The search page's query (app/search/page.tsx): open US jobs matching the keyword (the title only) and the company (its name
+ *  only) and filters, newest first, one page of `size` (plus one, to know there is a next page), with the user's own decision on
+ *  each. `company` is the text of the company box and `co` what companyMatch made of it: a company text with letters or digits
+ *  and no `co` (or an empty one) finds no job. */
+export function searchQuery(o: { userId: string; kw: string; company?: string; place: string; sponsor: string; fn: string; level: string; page: number; size: number }, co?: CompanyMatch) {
   const where = ["j.status = 'open'", IN_US_SQL];
   const params: unknown[] = [o.userId];
   const arg = (v: unknown) => `$${params.push(v)}`;
   const add = (sql: string, v: unknown) => { const n = arg(v); where.push(sql.replaceAll("$?", n)); };
-  const plan = searchPlan(o.kw).map((g) => searchGroupSql(g, arg));
-  // a short name ("hpe", "facebook") is not a word in the company's name: it finds the company as well (the same as searching its name)
-  if (names.length && typedCompanyKeys(o.kw).length > 1 && plan.length) where.push(`(${plan.join(" and ")} or j.company = any(${arg(names)}::text[]))`);
-  else where.push(...plan);
+  where.push(...searchPlan(o.kw).map((g) => searchGroupSql(g, arg)));
+  // the company box: only the names companyMatch found, by exact spelling; none found is no job (never "no condition")
+  let names: string[] = [];
+  if (companyKey(o.company ?? "")) {
+    if (co?.all.length) {
+      where.push(`j.company = any(${arg(co.all)}::text[])`);
+      if (co.first.length < co.all.length) names = co.first;   // when every name is a first one there is nothing to put after
+    } else where.push("false");
+  }
   if (o.place === "remote") where.push("j.workplace = 'remote'");
   // a region ("bay-area"): the one condition the place box counts with (place-region-core.mjs)
   else if (isRegion(o.place)) where.push(regionWhere(o.place, "j", arg));
@@ -374,10 +407,11 @@ export function searchQuery(o: { userId: string; kw: string; place: string; spon
   // The page of job keys first (narrow rows, the newest-first index), then the columns and the user's own decision
   // for those 31 rows only: joining cards before the limit made the planner loop over every matching job (37,000
   // open jobs took 300 ms a page; scripts/perf.test.mjs keeps it in check).
-  // A job whose company IS what was typed (Meta, Google, Bank of America, or a short name such as "meta" for Meta Platforms; the
-  // legal ending and ".com" do not count: lib/company-names.ts) comes first. `names` is empty for a plain word ("data", "health"):
-  // the query is then the plain one, newest first, with nothing about companies in it. With names, the company's jobs and the
-  // others are each read newest first, only as many as the page needs (so the date index still stops early), then put together.
+  // With a company box, a job whose company IS what was typed (Meta, Google, or a short name such as "facebook" for Meta Platforms;
+  // the legal ending and ".com" do not count: lib/company-names.ts) comes before the companies that only contain it ("Amazon
+  // Robotics" for "amazon"). `names` is empty without a company box, and when every company found is such a first one: the query is
+  // then the plain one, newest first. With names, the two kinds are each read newest first, only as many as the page needs (so the
+  // date index still stops early), then put together.
   const wanted = o.size + 1 + o.page * o.size;
   const branch = (first: 0 | 1, n: string) => `(select j.job_key, ${SORT_DATE_SQL} as at, ${first} as first from jobs j
                          where ${where.join(" and ")} and ${first ? "not " : ""}(j.company = any(${n}::text[])) order by ${SORT_DATE_SQL} desc, j.job_key limit ${wanted})`;

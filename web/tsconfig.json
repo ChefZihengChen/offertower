@@ -51,7 +51,9 @@
     ".next-test-guard/types/**/*.ts",
     ".next-test-guard/dev/types/**/*.ts",
     ".next-test-undo-flow/types/**/*.ts",
-    ".next-test-undo-flow/dev/types/**/*.ts"
+    ".next-test-undo-flow/dev/types/**/*.ts",
+    ".next-test-co/types/**/*.ts",
+    ".next-test-co/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

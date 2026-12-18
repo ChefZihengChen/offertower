@@ -83,6 +83,9 @@ const SEARCHES = {
   "keyword": { kw: "analyst" },
   "two words": { kw: "data analyst" },
   "no hit": { kw: "zzqxv" },
+  "company by its name": { company: "Fictional Company 12" },
+  "company by its beginning": { company: "fictional comp", page: 3 },
+  "company and title": { company: "fictional comp", kw: "analyst" },
   "sponsorship ok": { sponsor: "ok" },
   "OPT welcome": { sponsor: "opt" },
   "one state": { place: "NY" },
@@ -92,9 +95,9 @@ const SEARCHES = {
 };
 for (const [name, o] of Object.entries(SEARCHES)) {
   test(`search, ${name}: one page fast, no loop over every match`, async () => {
-    const names = await M.companyRank(o.kw ?? "");
-    assert.deepEqual(names, [], "a plain word is not a company: the plain query, no ranking in it");
-    const { sql, params } = M.searchQuery({ userId: uid, kw: "", place: "", sponsor: "", fn: "", level: "", page: 0, size: 30, ...o }, names);
+    const co = await M.companyMatch(o.company ?? "");
+    assert.ok(!co.first.length || co.first.length === co.all.length, "no company on top of another here: the plain query, no ranking in it");
+    const { sql, params } = M.searchQuery({ userId: uid, kw: "", company: "", place: "", sponsor: "", fn: "", level: "", page: 0, size: 30, ...o }, co);
     assert.ok(!/as first\b/.test(sql));
     const { ms, out } = await timed(sql, params);
     console.log(`PERF search ${name}: ${ms} ms`);
@@ -108,27 +111,26 @@ for (const [name, o] of Object.entries(SEARCHES)) {
   });
 }
 
-test("search for a company's name: found first, in well under 100 ms; the list of names is read once", async () => {
+test("search by a company's name: only its jobs, in well under 100 ms; the list of names is read once", async () => {
   M.forgetCompanies();
   const t0 = Date.now();
-  const names = await M.companyRank("Fictional Company 12");
+  const co = await M.companyMatch("Fictional Company 12");
   const rankMs = Date.now() - t0;
-  assert.deepEqual(names, ["Fictional Company 12"]);
+  assert.deepEqual(co.all, ["Fictional Company 12"]);
   const again = Date.now();
-  await M.companyRank("fictional company 13");
+  await M.companyMatch("fictional company 13");
   assert.ok(Date.now() - again < 20, "the second look uses the kept list");
-  const { sql, params } = M.searchQuery({ userId: uid, kw: "Fictional Company 12", place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 }, names);
+  const { sql, params } = M.searchQuery({ userId: uid, kw: "", company: "Fictional Company 12", place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 }, co);
   const { ms, out } = await timed(sql, params);
   console.log(`PERF company search: ${ms} ms (+ ${rankMs} ms for the list of names, once a minute)`);
-  const mine = out.filter((r) => r.company === "Fictional Company 12").length;
-  assert.ok(mine > 0 && out.slice(0, mine).every((r) => r.company === "Fictional Company 12"), "the company's jobs come first");
+  assert.ok(out.length > 0 && out.every((r) => r.company === "Fictional Company 12"), "only the company's jobs");
   assert.ok(ms < 100, `company search ${ms} ms`);
   assert.ok(rankMs < 500, `reading the names took ${rankMs} ms`);
   // a short name: the jobs of the company it stands for
   await rows("update jobs set company = 'Meta Platforms' where job_key in (select job_key from jobs where company = 'Fictional Company 20')");
   M.forgetCompanies();
-  const meta = await M.companyRank("facebook");
-  const q2 = M.searchQuery({ userId: uid, kw: "facebook", place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 }, meta);
+  const meta = await M.companyMatch("facebook");
+  const q2 = M.searchQuery({ userId: uid, kw: "", company: "facebook", place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 }, meta);
   const r2 = await timed(q2.sql, q2.params);
   assert.ok(r2.out.length > 0 && r2.out.every((r) => r.company === "Meta Platforms"), "facebook finds Meta Platforms");
   assert.ok(r2.ms < 100, `short-name search ${r2.ms} ms`);

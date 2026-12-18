@@ -218,7 +218,7 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   assert.equal(r.code, 2, "a finished task takes nothing more");
 
   // a tailored resume: the user wants a job and hands it to their AI on the page
-  const job = (await (await get(`${base}/search?q=analyst`)).text()).match(/\/jobs\/(sample%3A[^"?&]+)"/);
+  const job = (await (await get(`${base}/search?q=analyst`)).text()).match(/\/jobs\/(sample%3A[^"?&]+)(?:\?[^"]*)?"/);
   assert.ok(job, "a sample job to want");
   const want = await page("/api/cards", { method: "POST", body: JSON.stringify({ job_key: decodeURIComponent(job[1]) }) });
   assert.equal(want.status, 200);
@@ -318,7 +318,7 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   assert.equal(r.out.facts.find((f) => f.id === zhId).en, "Knows a little Python.");
 
   // the base fits the facts: a new job starts from it and the page has nothing to explain
-  const jobs = [...(await (await get(`${base}/search?q=analyst&level=all`)).text()).matchAll(/\/jobs\/(sample%3A[^"?&]+)"/g)].map((m) => decodeURIComponent(m[1]));
+  const jobs = [...(await (await get(`${base}/search?q=analyst&level=all`)).text()).matchAll(/\/jobs\/(sample%3A[^"?&]+)(?:\?[^"]*)?"/g)].map((m) => decodeURIComponent(m[1]));
   const wantJob = async (key) => {
     const res = await page("/api/cards", { method: "POST", body: JSON.stringify({ job_key: key }) });
     assert.equal(res.status, 200, await res.clone().text());
