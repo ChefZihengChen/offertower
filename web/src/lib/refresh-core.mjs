@@ -327,6 +327,8 @@ export function extraLine(s, t, date = (d) => d) {
       ? t("今天先不更新了。正在把手上的收尾，很快就好。请先别关运行网页的那个窗口，收尾完就停。", "Not updating any more today. Wrapping up what is under way, which will be done very soon. Please leave the window that runs the web app open. It stops by itself when that is done.")
       : t("今天先不更新了。正在把手上的收尾，大约还要几分钟。请先别关运行网页的那个窗口，收尾完就停。", "Not updating any more today. Wrapping up what is under way, which takes a few more minutes. Please leave the window that runs the web app open. It stops by itself when that is done."), { action: "continue" });
   }
+  // "stop all AI" was let go, but the update of today has not begun again: nothing is said (not "updated": it is not)
+  if (x.cut_short && !x.ai_stopped && !x.skipped_today) return null;
   const recent = (ms) => ms != null && s.now - ms < EXTRA_DONE_NOTE_MS;
   // "not today" came when everything was in already (nothing waits, no company missing): it is shown as done, not as stopped
   const whole = !x.problem && !x.pending && x.ever_ok && (recent(x.ok_at) || recent(x.first_done_at));

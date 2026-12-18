@@ -42,6 +42,7 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
   const open = !!offer?.open;
   const offerRef = useRef(offer);
   const fillingRef = useRef(false);
+  const aiStoppedRef = useRef(false);
   const confirmingRef = useRef(false);
   const { s, held, filling, ended, rest, finished, heard, look, lost } = useFill(initial, { fast: open });
   const x = s.extra;
@@ -89,7 +90,7 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
     // the page stayed open over midnight, or the first-use notice was in the way and is closed now
     const h = window.setInterval(() => {
       const v = visited.current;
-      if (visitDue(v, Date.now(), dayOf(Date.now()), dialogOpen(), fillingRef.current)) void visit();
+      if (visitDue(v, Date.now(), dayOf(Date.now()), dialogOpen(), fillingRef.current, aiStoppedRef.current)) void visit();
     }, 3_000);
     return () => { document.removeEventListener("visibilitychange", again); window.clearTimeout(first); window.clearInterval(h); };
   }, [visit]);
@@ -153,7 +154,7 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
   // ---------------------------------------------------------------- what is shown
   // "stop all AI": no pop-up for it (it would cover the button that lets the AI go on); the line on the page says it
   if (x.ai_stopped && (offer || began)) { setOffer(null); setBegan(false); }   // (state set while drawing, guarded: React draws again at once)
-  useEffect(() => { offerRef.current = offer; confirmingRef.current = !!off.counts; fillingRef.current = filling; });
+  useEffect(() => { offerRef.current = offer; confirmingRef.current = !!off.counts; fillingRef.current = filling; aiStoppedRef.current = !!x.ai_stopped; });
   const note = refreshNote(s, s.now);
   const swapped = s.swapped ?? 0;
   const date = (d: string) => shortDate(d, dayOf(s.now));

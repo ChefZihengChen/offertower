@@ -62,7 +62,7 @@ const reset = async (patch = {}) => {
 };
 
 // the fake pipeline process and import
-let runs = 0, imports = 0, runMs = 0, importNew = 4, killed = 0;
+let runs = 0, imports = 0, runMs = 0, importNew = 4, killed = 0, writeHold = 0;
 const fakeSpawn = () => {
   runs++;
   const c = new EventEmitter();
@@ -73,6 +73,7 @@ const fakeSpawn = () => {
     '@@oj-progress {"part": "filter", "done": 500, "total": 1100}', '@@oj-progress {"part": "filter", "done": 1100, "total": 1100}', '@@oj-progress {"part": "write"}'];
   void (async () => {
     for (const l of lines) { await sleep(runMs / lines.length); if (dead) return; c.stdout.emit("data", l + "\n"); }
+    if (writeHold) await sleep(writeHold);   // (run.py is writing its two files)
     if (!dead) { dead = true; c.emit("close", 0); }
   })();
   return c;
@@ -1177,4 +1178,25 @@ test("'stop all AI' at the last step: what has begun to be put in is finished an
   const src = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "app", "today", "RefreshNote.tsx"), "utf8");
   assert.match(src, /if \(x\.ai_stopped && \(offer \|\| began\)\) \{ setOffer\(null\); setBegan\(false\); \}/, "the pop-up is closed while all AI is stopped");
   assert.match(src, /const bar = filling && !x\.skipped_today && !x\.ai_stopped/, "no progress bar for a stop");
+});
+
+test("'stop all AI' while run.py writes its files: it is not killed (a cut between its two files), and nothing is imported after it", async () => {
+  await idle();
+  const s5 = await server({ files: { workday: parquet(f.workday), amazon: parquet(f.amazon) }, generatedAt: iso(NOW - 600e3) });
+  process.env.OJ_EXTRA_BASE = s5.base;
+  try {
+    await reset({ extraPendingAt: Date.now() - 1000, extraPromptDay: today(), extraBusyDay: today() });
+    runMs = 300; writeHold = 1500; runs = 0; imports = 0; killed = 0;
+    g.__extraClaim = null; g.__extraPeek = null;
+    assert.equal((await F.visit()).why, "resumed");
+    await until(() => g.__extraProgress?.part === "write");
+    await guard.stop("user");
+    await sleep(800);                                               // (the watcher looks every 200 ms: it had its chances)
+    assert.equal(killed, 0, "not ended while it writes");
+    await idle();
+    assert.equal(imports, 0, "the check right before the import: stopped, nothing is put in");
+    const st = await S.readState();
+    assert.deepEqual([st.extraProblem, st.extraDueAt, st.status, st.errorCode ?? null, st.extraBusyDay], [null, null, "ok", null, today()]);
+    assert.equal(st.extraPendingAt != null, true, "the data still waits for the library");
+  } finally { writeHold = 0; runMs = 60; await guard.resume().catch(() => {}); await s5.close(); }
 });

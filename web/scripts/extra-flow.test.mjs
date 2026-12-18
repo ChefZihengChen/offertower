@@ -557,3 +557,16 @@ test("a read that worked but the refresh did not: the wait grows each time, and 
   assert.equal(extraRetryPatch({ extraChoice: "on", extraDueAt: NOW + 4 * H, extraFails: 3 }, NOW), null, "a wait planned already stays");
   assert.equal(extraRetryPatch({ extraChoice: "off", extraDueAt: null, extraFails: 0 }, NOW), null);
 });
+
+test("same page, all AI let go again: the page asks once more (visitDue) and says nothing of 'updated' until the update begins", async () => {
+  const { extraLine } = await import("../src/lib/refresh-core.mjs");
+  const v = { day: "d", at: 1, why: "ai_stopped", again: null };
+  assert.equal(visitDue(v, 5, "d", false, false, true), false, "still stopped: no request");
+  assert.equal(visitDue(v, 5, "d", false, false, false), true, "let go: ask again");
+  assert.equal(visitDue({ ...v, why: "need" }, 5, "d", false, false, false), false);
+  const t = (zh, en) => en;
+  const x = { choice: "on", asked: true, phase: null, ever_ok: true, first_done_at: 1, first_added: 3, added: 0, last_added: 0, pending: false, retry_due: false, skipped_today: false,
+    retries_today: 0, progress: null, problem: null, source_date: null, ok_at: 1000, ai_stopped: false, cut_short: true };
+  assert.equal(extraLine({ note: null, swapped: 0, now: 2000, extra: x }, t), null, "cut short and not stopped: not 'updated'");
+  assert.match(extraLine({ note: null, swapped: 0, now: 2000, extra: { ...x, cut_short: false } }, t).text, /up to date|updated/, "a proper end still says so");
+});
