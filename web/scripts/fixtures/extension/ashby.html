@@ -1,15 +1,79 @@
 <!doctype html>
-<!-- A made-up Ashby application form: system fields by id, a yes/no question drawn as two buttons, a long answer, and a
-     consent checkbox the questions did not list (the user's to decide). -->
+<!-- A made-up Ashby application form, drawn the way the real ones are built (all names, companies and ids invented):
+     - a Yes / No question is two buttons with NO type (so .type is "submit"), plus a hidden checkbox (tabindex -1, no width)
+       named after the question's id;
+     - a text question has id = name = data-field-path = the question's id; system fields are _systemfield_*;
+     - a single choice is radios named FORM_QUESTION, a multiple choice is checkboxes named by the option's text,
+       both without data-field-path;
+     - two sections can hold a question with the very same title;
+     - one visible checkbox the questions did not list (consent): the user's to decide.
+     window.__picked[id] says which button of which question was pressed; window.__submitted that the form was sent. -->
 <html><body>
+<style>
+  .hidden-box{position:absolute;width:0;height:0;opacity:0;margin:0;padding:0}
+  .ashby-application-form-section-header-title{font-size:20px}
+</style>
+<script>
+  window.__picked = {};
+  function pick(btn, id) { event.preventDefault(); btn.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", "false")); btn.setAttribute("aria-pressed", "true"); window.__picked[id] = btn.dataset.option; }
+</script>
 <form class="ashby-application-form" onsubmit="window.__submitted = true; return false">
-  <div class="ashby-application-form-field-entry"><label for="_systemfield_name">Name</label><input id="_systemfield_name" type="text"></div>
-  <div class="ashby-application-form-field-entry"><label for="_systemfield_email">Email</label><input id="_systemfield_email" type="email"></div>
-  <div class="ashby-application-form-field-entry"><label for="_systemfield_resume">Resume</label><input id="_systemfield_resume" type="file"></div>
-  <div class="ashby-application-form-field-entry"><label>Are you currently located in the United States?</label>
-    <div><button type="button" onclick="this.setAttribute('aria-pressed','true'); window.__yes = this.innerText">Yes</button>
-         <button type="button" onclick="this.setAttribute('aria-pressed','true'); window.__yes = this.innerText">No</button></div></div>
-  <div class="ashby-application-form-field-entry"><label for="q_why">Why do you want to work here?</label><textarea id="q_why"></textarea></div>
+  <div class="ashby-application-form-section-container">
+    <div class="_fieldEntry_x ashby-application-form-field-entry" data-field-path="_systemfield_name" data-field-entry-id="f7d2_name"><label for="_systemfield_name">Name</label><input id="_systemfield_name" name="_systemfield_name" type="text"></div>
+    <div class="_fieldEntry_x ashby-application-form-field-entry" data-field-path="_systemfield_email" data-field-entry-id="f7d2_email"><label for="_systemfield_email">Email</label><input id="_systemfield_email" name="_systemfield_email" type="email"></div>
+    <div class="_fieldEntry_x ashby-application-form-field-entry" data-field-path="_systemfield_resume" data-field-entry-id="f7d2_resume"><label for="_systemfield_resume">Resume</label><input id="_systemfield_resume" type="file"></div>
+  </div>
+
+  <div class="ashby-application-form-section-container">
+    <h2 class="ashby-application-form-section-header-title">Your Background</h2>
+    <div class="_fieldEntry_x ashby-application-form-field-entry" data-field-path="2b9c1d3e-0001-4a00-8a00-0000000000a1" data-field-entry-id="f7d2_2b9c1d3e-0001-4a00-8a00-0000000000a1">
+      <label class="_required_x ashby-application-form-question-title" for="2b9c1d3e-0001-4a00-8a00-0000000000a1">Are you legally authorized to work in the United States?</label>
+      <div class="_container_x _yesno_x ashby-application-form-input-yesno">
+        <button class="_option_x ashby-application-form-input-yesno-option" aria-pressed="false" data-option="yes" onclick="pick(this, 'auth')">Yes</button>
+        <button class="_option_x ashby-application-form-input-yesno-option" aria-pressed="false" data-option="no" onclick="pick(this, 'auth')">No</button>
+        <input type="checkbox" class="hidden-box" tabindex="-1" name="2b9c1d3e-0001-4a00-8a00-0000000000a1">
+      </div>
+    </div>
+    <div class="_fieldEntry_x ashby-application-form-field-entry" data-field-path="2b9c1d3e-0002-4a00-8a00-0000000000a2" data-field-entry-id="f7d2_2b9c1d3e-0002-4a00-8a00-0000000000a2">
+      <label class="_required_x ashby-application-form-question-title" for="2b9c1d3e-0002-4a00-8a00-0000000000a2">Will you now or in the future require sponsorship for employment visa status to work in this location?</label>
+      <div class="_container_x _yesno_x ashby-application-form-input-yesno">
+        <button class="_option_x ashby-application-form-input-yesno-option" aria-pressed="false" data-option="yes" onclick="pick(this, 'sponsor_us')">Yes</button>
+        <button class="_option_x ashby-application-form-input-yesno-option" aria-pressed="false" data-option="no" onclick="pick(this, 'sponsor_us')">No</button>
+        <input type="checkbox" class="hidden-box" tabindex="-1" name="2b9c1d3e-0002-4a00-8a00-0000000000a2">
+      </div>
+    </div>
+    <div class="_fieldEntry_x ashby-application-form-field-entry" data-field-path="2b9c1d3e-0003-4a00-8a00-0000000000a3" data-field-entry-id="f7d2_2b9c1d3e-0003-4a00-8a00-0000000000a3">
+      <label for="2b9c1d3e-0003-4a00-8a00-0000000000a3">Why do you want to work here?</label>
+      <textarea id="2b9c1d3e-0003-4a00-8a00-0000000000a3" name="2b9c1d3e-0003-4a00-8a00-0000000000a3"></textarea>
+    </div>
+    <fieldset class="ashby-application-form-field-entry">
+      <legend>How did you hear about us?</legend>
+      <label><input type="radio" name="f7d2_2b9c1d3e-0004-4a00-8a00-0000000000a4" id="f7d2_2b9c1d3e-0004-4a00-8a00-0000000000a4-labeled-radio-0" value="Friend"> Friend</label>
+      <label><input type="radio" name="f7d2_2b9c1d3e-0004-4a00-8a00-0000000000a4" id="f7d2_2b9c1d3e-0004-4a00-8a00-0000000000a4-labeled-radio-1" value="Website"> Website</label>
+    </fieldset>
+  </div>
+
+  <div class="ashby-application-form-section-container">
+    <h2 class="ashby-application-form-section-header-title">Canada applicants</h2>
+    <div class="_fieldEntry_x ashby-application-form-field-entry" data-field-path="2b9c1d3e-0005-4a00-8a00-0000000000b5" data-field-entry-id="f7d2_2b9c1d3e-0005-4a00-8a00-0000000000b5">
+      <label class="_required_x ashby-application-form-question-title" for="2b9c1d3e-0005-4a00-8a00-0000000000b5">Will you now or in the future require sponsorship for employment visa status to work in this location?</label>
+      <div class="_container_x _yesno_x ashby-application-form-input-yesno">
+        <button class="_option_x ashby-application-form-input-yesno-option" aria-pressed="false" data-option="yes" onclick="pick(this, 'sponsor_ca')">Yes</button>
+        <button class="_option_x ashby-application-form-input-yesno-option" aria-pressed="false" data-option="no" onclick="pick(this, 'sponsor_ca')">No</button>
+        <input type="checkbox" class="hidden-box" tabindex="-1" name="2b9c1d3e-0005-4a00-8a00-0000000000b5">
+      </div>
+    </div>
+  </div>
+
+  <div class="ashby-application-form-section-container">
+    <h2 class="ashby-application-form-section-header-title">Diversity Survey</h2>
+    <fieldset class="ashby-application-form-field-entry">
+      <legend>Which ethnicity(ies) do you identify with?</legend>
+      <label><input type="checkbox" name="White" id="f7d2_2b9c1d3e-0006-4a00-8a00-0000000000c6-labeled-checkbox-0"> White</label>
+      <label><input type="checkbox" name="Asian" id="f7d2_2b9c1d3e-0006-4a00-8a00-0000000000c6-labeled-checkbox-1"> Asian</label>
+    </fieldset>
+  </div>
+
   <div class="ashby-application-form-field-entry"><label><input type="checkbox" name="sms"> I consent to receive text messages about my application</label></div>
   <button type="submit">Submit Application</button>
 </form>

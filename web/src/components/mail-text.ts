@@ -21,10 +21,10 @@ export const connectedOf = (s: Pick<MailState, "enabled"> & { connected?: boolea
 export const scheduleOf = (s: Pick<MailState, "enabled"> & { schedule?: boolean }) => s.schedule ?? s.enabled;
 
 /**
- * Where the daily switch is. The settings page (/settings) is being built on another branch; until it is here, the block sits in
- * "Profile" under "Email tracking". The day the block moves, change these three and every pointer to it follows.
+ * Where the background switch is: "Settings", section "Email tracking" (the address opens that section). If the block moves,
+ * change these three and every pointer to it follows. (/profile#email-alerts still lands here: profile/MovedHash.tsx.)
  */
-export const SETTINGS_PLACE = { href: "/profile#email-alerts", zh: "我的档案", en: "Profile" } as const;
+export const SETTINGS_PLACE = { href: "/settings#email-alerts", zh: "设置", en: "Settings" } as const;
 
 /** What a run did, from the fields there are (the older answer has only updates and changed). */
 export function runCounts(r: LastRun) {

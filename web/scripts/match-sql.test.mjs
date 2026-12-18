@@ -231,9 +231,10 @@ test("search: a Chinese keyword finds what the English one finds", async () => {
   assert.ok(!fin.has(k("fin-intl-tax")), "\"International\" is not \"intern\"");
   assert.ok(!fin.has(k("fin-entry")), "a full-time job is not an internship");
   assert.ok(!fin.has(k("fin-intern-london")), "outside the United States");
-  // a word the list does not know stays as typed: a company name, or Chinese that finds nothing
-  assert.ok((await search("Harborline")).every((j) => j.company === "Harborline Bank"));
-  assert.ok((await search("Harborline 实习")).some((j) => j.job_key === k("fin-intern")));
+  // a word the list does not know stays as typed, and is looked for in the title only: a company name finds nothing here
+  assert.deepEqual(await search("Harborline"), [], "the title box does not look at the company");
+  assert.deepEqual(await search("Harborline 实习"), []);
+  assert.ok((await search("Analyst 实习")).some((j) => j.job_key === k("fin-analyst-intern")), "a word of the title, with an internship");
   assert.deepEqual(await search("火星探险"), []);
 });
 
@@ -280,15 +281,9 @@ test("the search word list: every function it names exists, and both languages r
   assert.equal(V.majorMatch("Mechanical Engineering", "Business Analytics"), null);
 });
 
-test("the day's feed size follows the daily goal: 10 at least, 1.5 times the goal, 30 at most", () => {
-  assert.equal(M.feedSize(undefined), 10);
-  assert.equal(M.feedSize(null), 10);
-  assert.equal(M.feedSize(3), 10);
-  assert.equal(M.feedSize(10), 15);
-  assert.equal(M.feedSize(20), 30);
-  assert.equal(M.feedSize(50), 30);
+test("the day's feed (no longer a page of its own) is 10 picks, whatever the profile holds", () => {
+  assert.equal(M.PER_DAY, 10);
   const many = Array.from({ length: 60 }, (_, i) => ({ job: { company: `Co ${i}`, job_key: `k${i}`, posted_at: null, first_seen: TODAY.toISOString() }, base: 90, score: 90 - i / 10, tier: 0, stale: false }));
   assert.equal(M.pickFeed(many, TODAY).length, 10, "the default");
-  assert.equal(M.pickFeed(many, TODAY, M.feedSize(20)).length, 30);
-  assert.equal(M.pickFeed(many, TODAY, M.feedSize(3)).length, 10);
+  assert.equal(M.pickFeed(many, TODAY, 30).length, 30, "a bigger size is still honoured");
 });

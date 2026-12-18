@@ -1,27 +1,26 @@
-import type { Metadata } from "next";
 import Link from "next/link";
 import { chip, box, empty, link, page, btn } from "@/components/ui";
 import {
-  actionText, billingText, clearsText, clock, failKind, goneJob, isLeakBlock, listJobName, logChipShown, logEmpty, logIntro, metaText, reasonDetail, rowResult, tokensText, toolLabel, triggerDetail, undoStateText, verifyText, blockedKindText, type LogItem, type T, type VerifyAnswer,
+  actionText, billingText, clearsText, clock, failKind, goneJob, isLeakBlock, listJobName, logChipsShown, logEmpty, logIntro, metaText, reasonDetail, rowResult, tokensText, toolLabel, triggerDetail, undoStateText, verifyText, blockedKindText, type LogItem, type T, type VerifyAnswer,
 } from "@/components/guard-text";
 import { ensureProfile, requireUser } from "@/lib/auth";
 import { cardView, jobOf } from "@/lib/cards";
 import { getFacts, getProfile } from "@/lib/feed";
 import { guard } from "@/lib/guard";
 import { getT } from "@/lib/locale";
-import { ToastHost } from "@/components/Toast";
+import { titled } from "@/lib/page-title";
 import { UndoButton, UndoToday } from "./UndoActions";
 import { RestartBackup } from "./RestartBackup";
 import { StopAllButton } from "@/components/AiStop";
 
-export const metadata: Metadata = { title: "AI" };
+export const generateMetadata = () => titled("AI 记录", "AI activity");
 
 // "AI 记录" (docs/specs/AI底线_设计.md section 2): every AI action, one line each, newest first, grouped by day in the
 // user's time zone; filters in the address; "Take back" on each line that can be, "Take back all of today" with a list
 // first; the check of the record on top. The log holds codes only, never content: the job's name is looked up here.
 
-// "Writing" (background) stays hidden until it goes through the guard (nothing could be under it yet); "Email" shows: the daily
-// email check is logged (guard-flags.ts MAIL_GUARDED)
+// "Writing" (background) and "Email sync" are each shown only once it goes through the guard (guard-flags.ts): before, nothing could be under it
+const SHOWN = logChipsShown();
 const CHIPS = ([
   { id: "", who: undefined },
   { id: "writing", who: "background_ai" },
@@ -29,7 +28,7 @@ const CHIPS = ([
   { id: "forms", who: "extension" },
   { id: "chat", who: "chat_ai" },
   { id: "stops", who: undefined },
-] as const).filter((c) => logChipShown(c.id));
+] as const).filter((c) => (c.id !== "writing" || SHOWN.writing) && (c.id !== "mail" || SHOWN.mail));
 const DAYS = [1, 7, 30, 3650] as const;
 
 const chipText = (t: T, id: string) => ({ "": t("全部", "All"), writing: t("写材料", "Writing"), mail: t("同步邮件", "Email sync"), forms: t("填表", "Forms"), chat: t("对话里的 AI", "AI in chat"), stops: t("停下和拦下", "Stopped & blocked") }[id] ?? id);
@@ -135,9 +134,16 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
     names.set(id, c ? listJobName(t, jobOf(c), id) : goneJob(t, id));
   }
   const nameOf = (i: LogItem) => (i.jobId ? names.get(i.jobId) ?? goneJob(t, i.jobId) : "");
+  // a line that is still running: the step it is at now (writing, checking), which the guard keeps in memory and never logs
+  const steps = new Map<string, string>();
+  if ([...items, ...todayCan].some((i) => i.result === "running")) {
+    const now = await guard.status().catch(() => null);
+    for (const r of now?.running ?? []) if (r.step) steps.set(r.runId, r.step);
+  }
+  const stepOf = (i: LogItem) => (i.result === "running" ? steps.get(i.id) ?? null : null);
   const lineOf = (i: LogItem) => {
     const tg = targetOf(i);
-    return actionText(t, i, nameOf(i), tg ? actionText(t, tg, nameOf(tg)) : "");
+    return actionText(t, { ...i, step: stepOf(i) }, nameOf(i), tg ? actionText(t, tg, nameOf(tg)) : "");
   };
 
   // the popup's lines, each with its time; lines that would still read the same are numbered in the order they happened
@@ -210,7 +216,7 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
         : <div className={`mt-6 ${empty.frame}`}>
             <p className={empty.title}>{t("还没有 AI 记录", "No AI activity yet")}</p>
             <p className={empty.text}>{logEmpty(t)}</p>
-            <Link href="/today" className={`mt-4 ${btn.primary}`}>{t("去今天的岗位", "Go to Today")}</Link>
+            <Link href="/library" className={`mt-4 ${btn.primary}`}>{t("去岗位库", "Go to the job library")}</Link>
           </div>)}
 
       {groups.map((g) => (
@@ -249,7 +255,7 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
                       {i.undo === "can"
                         ? <UndoButton runId={i.id} line={line} />
                         : right && (i.action === "api_on" || i.action === "api_off"
-                          ? <Link href="/profile#billing" className={`text-sm ${link}`}>{right}</Link>
+                          ? <Link href="/settings#billing" className={`text-sm ${link}`}>{right}</Link>
                           : <span className={`text-sm ${i.result === "blocked" ? "text-emerald-700" : "text-slate-600"}`}>{right}</span>)}
                     </div>
                   </div>
@@ -266,7 +272,6 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
           {total > pageNo * pageSize && <Link href={href({ page: pageNo + 1 })} className={btn.secondary}>{t("再看 50 条", "Show 50 more")}</Link>}
         </nav>
       ) : null}
-      <ToastHost />
     </div>
   );
 }

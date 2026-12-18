@@ -3,7 +3,7 @@
 // scripts/guard-ui.test.mjs can read every sentence in both languages without a browser.
 // No imports from the app (only the flag file next to it): the tests load this file with plain Node.
 
-import { BACKGROUND_AI_GUARDED, MAIL_GUARDED, RUNNING_LIST_MOUNTED } from "./guard-flags.ts";
+import { COVERED, RUNNING_LIST_MOUNTED, type Covered } from "./guard-flags.ts";
 
 export type T = (zh: string, en: string) => string;
 
@@ -97,7 +97,8 @@ export function kindTitle(t: T, k: Kind | null): string {
 
 /** "Quillstone Software · Product Analyst", or "岗位 #12" when the name is not known. */
 export function jobName(t: T, job: { company?: string | null; title?: string | null } | null | undefined, id: number | null): string {
-  const c = job?.company?.trim(), ti = job?.title?.trim();
+  // a pasted posting with no company is kept as a mark (app/add/posting.ts UNKNOWN_COMPANY), which is not a name and is never shown
+  const c = job?.company?.trim() === "Unknown company" ? "" : job?.company?.trim(), ti = job?.title?.trim();
   if (c || ti) return [c, ti].filter(Boolean).join(" · ");
   if (id === null) return "";
   return t(`岗位 #${id}`, `Job #${id}`);
@@ -145,7 +146,7 @@ export function stopTitle(t: T, running: number, list = RUNNING_LIST_MOUNTED): s
         `Stops the ${running} running now and anything new, until you resume AI. To stop just one, use "${running} running" on the left.`)
       // the list is not on the page yet: no pointer to it
       : t(`点一下，正在做的 ${running} 件和以后的都停下，直到你点恢复。`, `Stops the ${running} running now and anything new, until you resume AI.`)
-    : MAIL_GUARDED
+    : COVERED.mail
       ? t("现在没有 AI 在做事。点了以后，在你点恢复之前，你的 AI 改不了这里的东西，不会同步邮件，插件也拿不到岗位去填表。", "No AI is running now. After you press this, until you resume AI, your AI can't change anything here, your email isn't synced, and the extension gets no job to fill in.")
       : t("现在没有 AI 在做事。点了以后，在你点恢复之前，你的 AI 改不了这里的东西，插件也拿不到岗位去填表。", "No AI is running now. After you press this, until you resume AI, your AI can't change anything here and the extension gets no job to fill in.");
 }
@@ -157,14 +158,16 @@ export function stoppedLead(t: T, by: GuardState["stoppedBy"], time: string): st
   if (by === "unreadable") return t(`为了安全，AI 已全部停下：停下的记号读不懂了${at}。点「恢复 AI」会重新写好。`, `For safety, all AI is stopped: the stop marker could not be read${at}. Press "Resume AI" to reset it.`);
   return t(`AI 已全部停下${at}。`, `All AI is stopped${at}.`);
 }
-export const stoppedRest = (t: T, full = BACKGROUND_AI_GUARDED) => full
-  ? t("点「恢复 AI」之前，不会再写材料、同步邮件、填表或改你的资料。",
-      "Until you press \"Resume AI\", nothing is written, your email isn't synced, no form is filled and nothing in your profile changes.")
-  : MAIL_GUARDED
-    ? t("点「恢复 AI」之前，你的 AI 在对话里改不了你的资料、交不了简历，不会同步邮件，插件也拿不到岗位资料去填表。",
-      "Until you press \"Resume AI\", your AI can't change your profile or hand in a resume from a chat, your email isn't synced, and the extension gets no job to fill in.")
-    : t("点「恢复 AI」之前，你的 AI 在对话里改不了你的资料、交不了简历，插件也拿不到岗位资料去填表。",
-      "Until you press \"Resume AI\", your AI can't change your profile or hand in a resume from a chat, and the extension gets no job to fill in.");
+/** What the app starts by itself and the guard covers (guard-flags.ts: a switch each), as the words put in front of what is always
+ *  covered. Both: the sentence for everything, written whole. (Email: the words of its pages, 同步 / sync.) */
+const own = (on: Covered, tailor: [string, string], mail: [string, string]) => [on.tailor ? tailor : null, on.mail ? mail : null].filter((x): x is [string, string] => !!x);
+export const stoppedRest = (t: T, on: Covered = COVERED) => {
+  if (on.tailor && on.mail) return t("点「恢复 AI」之前，不会再写材料、同步邮件、填表或改你的资料。",
+    "Until you press \"Resume AI\", nothing is written, your email isn't synced, no form is filled and nothing in your profile changes.");
+  const more = own(on, ["不会再写材料，", "no materials are written, "], ["不会同步邮件，", "your email isn't synced, "]);
+  return t(`点「恢复 AI」之前，${more.map((m) => m[0]).join("")}你的 AI 在对话里改不了你的资料、交不了简历，插件也拿不到岗位资料去填表。`,
+    `Until you press "Resume AI", ${more.map((m) => m[1]).join("")}your AI can't change your profile or hand in a resume from a chat, and the extension gets no job to fill in.`);
+};
 
 /** The bar for one stopped kind ("所有写材料已停下"), for the top of every page. */
 export function kindStoppedText(t: T, k: Kind | null, by: "web" | "ai", time: string): string {
@@ -185,36 +188,30 @@ export const jobsStoppedText = (t: T, n: number) => t(`${n} 个岗位的 AI 已�
 
 // ------------------------------------------------------------------------------------------------ what the record covers
 
-/**
- * The AI record's opening sentence: only what is really logged today. full (guard-flags.ts BACKGROUND_AI_GUARDED): everything,
- * background writing and form filling too. mail (MAIL_GUARDED): the daily email check is logged, next to the chat and the
- * extension; writing materials and the extension's filling field by field are not yet, and the page says so.
- */
-export const logIntro = (t: T, full = BACKGROUND_AI_GUARDED, mail = MAIL_GUARDED) => full
-  ? t("AI 做过的每件事都记在这里：写材料、同步邮件、填表，还有你的 AI 在对话里改的东西。只记做了什么，不记写出来的内容。记录改不动，被动过会看得出来。",
-      "Everything AI did is listed here: writing materials, syncing email, filling forms, and what your AI changed from a chat. Only what was done is kept, not what was written. The record can't be edited, and any tampering shows.")
-  : mail
-    ? t("这里记的是三样：你在对话里让 AI 做的事（读你的资料、改档案和经历、交简历、加岗位、更新投递进度）、同步邮件（你点的和后台定时看的）、把岗位资料交给插件填表。后台写材料和插件一格一格填表还没记进来。只记做了什么，不记写出来的内容。记录改不动，被动过会看得出来。",
-      "Three things are listed here: what your AI did from a chat (reading your information, changing your profile and facts, handing in a resume, adding a job, updating an application's progress), email sync (by hand and the background check), and each job handed to the extension to fill in. Writing materials in the background and the extension's field-by-field filling aren't listed yet. Only what was done is kept, not what was written. The record can't be edited, and any tampering shows.")
-    : t("这里记的是：你在对话里让 AI 做的事（读你的资料、改档案和经历、交简历、加岗位、更新投递进度），和把岗位资料交给插件填表。只记做了什么，不记写出来的内容。记录改不动，被动过会看得出来。",
-      "Listed here: what your AI did from a chat (reading your information, changing your profile and facts, handing in a resume, adding a job, updating an application's progress), and each job handed to the extension to fill in. Only what was done is kept, not what was written. The record can't be edited, and any tampering shows.");
-export const logEmpty = (t: T, full = BACKGROUND_AI_GUARDED, mail = MAIL_GUARDED) => full
-  ? t("AI 做的每件事都会记在这里：写材料、同步邮件、填表，还有你的 AI 在对话里改的东西。", "Everything AI does shows up here: writing materials, syncing email, filling forms, and what your AI changes from a chat.")
-  : mail
-    ? t("你在对话里让 AI 读资料、改档案、交简历、加岗位、更新投递进度，同步邮件，或把岗位交给插件填表，都会记在这里。",
-      "When your AI reads your information, changes your profile, hands in a resume, adds a job or updates an application from a chat, when your email is synced, or when a job is handed to the extension, it shows up here.")
-    : t("你在对话里让 AI 读资料、改档案、交简历、加岗位、更新投递进度，或把岗位交给插件填表，都会记在这里。",
-      "When your AI reads your information, changes your profile, hands in a resume, adds a job or updates an application from a chat, or a job is handed to the extension, it shows up here.");
+/** The AI record's opening sentence: only what is really logged today (guard-flags.ts TAILOR_GUARDED, MAIL_GUARDED). */
+export const logIntro = (t: T, on: Covered = COVERED) => {
+  const rest = t("只记做了什么，不记写出来的内容。记录改不动，被动过会看得出来。", "Only what was done is kept, not what was written. The record can't be edited, and any tampering shows.");
+  if (on.tailor && on.mail) return `${t("AI 做过的每件事都记在这里：写材料、同步邮件（你点的和后台定时看的）、填表，还有你的 AI 在对话里改的东西。", "Everything AI did is listed here: writing materials, email sync (by hand and the background check), filling forms, and what your AI changed from a chat.")}${t("", " ")}${rest}`;
+  const more = own(on, ["这个网页启动 AI 写的材料、", "the materials this app had your AI write, "], ["同步邮件（你点的和后台定时看的）、", "email sync (by hand and the background check), "]);
+  return `${t(`这里记的是：${more.map((m) => m[0]).join("")}你在对话里让 AI 做的事（读你的资料、改档案和经历、交简历、加岗位、更新投递进度），和把岗位资料交给插件填表。`,
+    `Listed here: ${more.map((m) => m[1]).join("")}what your AI did from a chat (reading your information, changing your profile and facts, handing in a resume, adding a job, updating an application's progress), and each job handed to the extension to fill in.`)}${t("", " ")}${rest}`;
+};
+export const logEmpty = (t: T, on: Covered = COVERED) => {
+  if (on.tailor && on.mail) return t("AI 做的每件事都会记在这里：写材料、同步邮件、填表，还有你的 AI 在对话里改的东西。", "Everything AI does shows up here: writing materials, syncing email, filling forms, and what your AI changes from a chat.");
+  const more = own(on, ["这个网页启动 AI 写材料，", "this app has your AI write materials, when "], ["同步邮件，", "your email is synced, when "]);
+  return t(`${more.map((m) => m[0]).join("")}你在对话里让 AI 读资料、改档案、交简历、加岗位、更新投递进度，或把岗位交给插件填表，都会记在这里。`,
+    `When ${more.map((m) => m[1]).join("")}your AI reads your information, changes your profile, hands in a resume, adds a job or updates an application from a chat, or a job is handed to the extension, it shows up here.`);
+};
 /** The line in Profile → Data. `log` is null when the count could not be read. */
-export function profileLogLine(t: T, log: { total: number; blocked: number } | null, full = BACKGROUND_AI_GUARDED, mail = MAIL_GUARDED): string {
-  const head = full ? t("AI 做过的每件事都有记录。", "Every AI action is recorded.")
-    : mail ? t("你的 AI 在对话里做的事、同步邮件和交给插件的岗位都有记录。", "What your AI does from a chat, email sync, and each job handed to the extension are recorded.")
-    : t("你的 AI 在对话里做的事和交给插件的岗位都有记录。", "What your AI does from a chat, and each job handed to the extension, is recorded.");
+export function profileLogLine(t: T, log: { total: number; blocked: number } | null, on: Covered = COVERED): string {
+  const more = own(on, ["这个网页启动 AI 写的材料、", "The materials this app has your AI write, "], ["同步邮件、", "email sync, "]);
+  const en = `${more.map((m) => m[1]).join("")}what your AI does from a chat, and each job handed to the extension, ${more.length ? "are" : "is"} recorded.`;
+  const head = on.tailor && on.mail ? t("AI 做过的每件事都有记录。", "Every AI action is recorded.")
+    : t(`${more.map((m) => m[0]).join("")}你的 AI 在对话里做的事和交给插件的岗位都有记录。`, en[0].toUpperCase() + en.slice(1));
   return log ? `${head}${t(`最近 7 天 ${log.total} 件，拦下 ${log.blocked} 次。`, ` Last 7 days: ${log.total} actions, ${log.blocked} blocked.`)}` : head;
 }
-/** Whether the record shows a filter chip: "Writing" only once background writing is logged; "Email" once the email check is. */
-export const logChipShown = (id: string, full = BACKGROUND_AI_GUARDED, mail = MAIL_GUARDED) =>
-  id === "writing" ? full : id === "mail" ? full || mail : true;
+/** The record's filter chips for background writing and the email check: each only when something can be under it. */
+export const logChipsShown = (on: Covered = COVERED) => ({ writing: on.tailor, mail: on.mail });
 
 /** The second line of a row in the list: how far it got, or why it is stopped. */
 export function runningStep(t: T, k: Kind | null): string {
@@ -255,13 +252,12 @@ export function cutText(t: T, c: Cut, time: string): { name: string; step: strin
 export const cutTitle = (t: T, n: number) => t(`停下时中断的 ${n} 件`, `${things(n, "thing", "things")} cut short by the stop`);
 export const cutNote = (t: T) => t("这些没做完，也不会自己接着做。要重做，到那个岗位重新开始；看过了就关掉。", "These did not finish and will not carry on by themselves. To redo one, start it again on that job; close the ones you have seen.");
 /** After "Resume AI": what still waits. */
-export function resumedText(t: T, paused: number, cut: number, list = RUNNING_LIST_MOUNTED): string {
-  const p = paused ? t(`你单独停下的 ${paused} 件还停着。`, paused === 1 ? " The one you stopped on its own stays stopped." : ` The ${paused} you stopped on their own stay stopped.`) : "";
-  const c = cut ? t(`停下时有 ${cut} 件做到一半被中断，不会自己接着做。`, cut === 1 ? " One thing cut short by the stop will not carry on by itself." : ` ${cut} things cut short by the stop will not carry on by themselves.`) : "";
-  // without the list on the page, the single stops are the lines at the top of each page (GuardBanner), each with its Resume
-  const where = list ? (p || c ? t("在页顶的清单里看。", " See the list at the top of the page.") : "")
-    : p ? t("要接着做哪件，在页面最上面那几行里点「恢复」。", " To go on with one, press \"Resume\" on its line at the top of the page.") : "";
-  return `${t("已恢复 AI。", "AI is resumed.")}${p}${c}${where}`;
+export function resumedText(t: T, paused: number, cut: number): string {
+  // where each is found today: the single stops in the yellow lines under the bar (GuardBanner, on every page), what was cut short on the
+  // AI activity page. (The header's own list, AiStop, is not on the pages yet; when it is, both are there.)
+  const p = paused ? `${t(`你单独停下的 ${paused} 件还停着`, paused === 1 ? " The one you stopped on its own stays stopped" : ` The ${paused} you stopped on their own stay stopped`)}${t("，在页面上方的黄条里点「恢复」。", ": press \"Resume\" in the yellow bar at the top of the page.")}` : "";
+  const c = cut ? `${t(`停下时有 ${cut} 件做到一半被中断，不会自己接着做`, cut === 1 ? " One thing cut short by the stop will not carry on by itself" : ` ${cut} things cut short by the stop will not carry on by themselves`)}${t("，在「AI 记录」里能看到是哪几件。", ": AI activity shows which.")}` : "";
+  return `${t("已恢复 AI。", "AI is resumed.")}${p}${c}`;
 }
 
 // ------------------------------------------------------------------------------------------------ the AI activity page
@@ -304,7 +300,6 @@ export function fieldName(t: T, col: string): string {
     case "seeking": return t("找实习还是全职", "internship or full-time");
     case "target_roles": return t("想做的方向", "directions you want");
     case "target_places": return t("想去的地方", "places you want");
-    case "daily_limit": return t("每天想投几份", "jobs per day");
     case "timezone": return t("你的时区", "time zone");
     case "locale": return t("网页语言", "page language");
     case "pref_view": return t("看岗位的方式", "how jobs are shown");
@@ -377,6 +372,10 @@ const added = (d: Detail | null | undefined, table: string) => d?.tables.find((x
 function wantText(t: T, action: string): string {
   switch (action) {
     case "jobs_add": return t("加一个岗位", "add a job");
+    case "jobs_pick": return t("从岗位库挑要投的岗位", "pick jobs to apply to from the job library");
+    case "jobs_want": return t("把岗位标成要投", "mark a job to apply to");
+    case "jobs_unwant": return t("取消一个要投的岗位", "take a job off the to-apply list");
+    case "hook": return t("运行一条命令", "run a command");
     case "facts_add": return t("在档案里加经历", "add facts to your profile");
     case "profile_set": return t("改你的档案", "change your profile");
     case "track_submit": return t("更新投递进度", "update an application status");
@@ -407,17 +406,26 @@ function wantText(t: T, action: string): string {
 }
 /** Actions whose "denied" lines are about something held back on its way out. */
 export const LEAK_ACTIONS = ["outbound", "hook"] as const;
-/** A line about personal information that was held back on its way out (as opposed to a command a stop turned away). */
-export const isLeakBlock = (it: Pick<LogItem, "action" | "blockedKind">) => !!it.blockedKind || (LEAK_ACTIONS as readonly string[]).includes(it.action);
+/** The hook's reasons that are not "personal information was in what went out" (tools/ai-guard-hook.mjs `queue`): this app's own web
+ *  addresses called from a command, files the command names that could not be read, one command that both reads the user's data and goes
+ *  on the network, and a command turned away because AI is stopped. Each has words of its own; none is said to be a leak. */
+const HOOK_OTHER: Record<string, Reason> = { app_web: "app_web", files_unreadable: "files", data_and_network: "data_net", stopped: "stopped" };
+/** A line about personal information that was held back on its way out (as opposed to a command turned away for another reason).
+ *  A hook line with no reason at all is an older one, from before the hook said why: read as before. */
+export const isLeakBlock = (it: Pick<LogItem, "action" | "blockedKind"> & { why?: string | null }) =>
+  !!it.blockedKind || ((LEAK_ACTIONS as readonly string[]).includes(it.action) && !(it.action === "hook" && (it.why ?? "").split(",")[0] in HOOK_OTHER));
 /** How a line that did not get done ended: "refused" (the app said no), "stopped" (stopped by the user), "error", or null. */
 export function failKind(it: Pick<LogItem, "action" | "result" | "blockedKind"> & { why?: string | null }): "refused" | "stopped" | "error" | null {
   const r = failReason(it);
   if (!r) return null;
-  return r === "stopped" || r === "skipped" ? "stopped" : r === "error" || r === "log" || r === "mail_fail" ? "error" : "refused";
+  return r === "stopped" || r === "by_user" || r === "closed" || r === "skipped" ? "stopped" : r === "error" || r === "log" || r === "mail_fail" ? "error" : "refused";
 }
-// mail_login: the email check's tool is signed in to pay per use, not the subscription; mail_fail: an email check that did not
-// run for one of its own reasons (the codes of mail-text.ts failText); skipped: the user skipped that check
-type Reason = "stopped" | "check" | "key" | "log" | "api_cap" | "api_off" | "api_old" | "error" | "refused" | "mail_login" | "mail_fail" | "skipped";
+/** by_user: a tailoring the user ended at the job itself (its own buttons there, or "Not a fit"), not with the stop button.
+ *  closed: the app was closed while it was being written.
+ *  mail_login: the email sync's tool is signed in to pay per use, not the subscription; mail_fail: an email sync that did not
+ *  work for one of its own reasons (the codes of mail-text.ts failText); skipped: the user skipped that sync. */
+type Reason = "stopped" | "by_user" | "closed" | "check" | "key" | "log" | "api_cap" | "api_off" | "api_old" | "error" | "refused" | "app_web" | "files" | "data_net"
+  | "mail_login" | "mail_fail" | "skipped";
 /** The email check's own reasons a run did not work (mail-runner FAIL_CODES), plus "failed" / "no_record" when it said none. */
 const MAIL_FAILS = ["signed_out", "no_gmail", "lock", "quota", "timeout", "other", "failed", "no_record"];
 const isMailRow = (it: { action: string; who?: string }) => it.action === "mail_check" || it.action === "mail" || it.who === "mail";
@@ -447,12 +455,15 @@ export function failReason(it: Pick<LogItem, "action" | "result" | "blockedKind"
   if (it.action === "undo" || it.action === "undo_cancel") return null;
   if (!["refused", "stopped", "killed", "blocked", "error", "failed"].includes(it.result)) return null;
   const code = (it.why ?? "").split(",")[0];
-  // the email check: a pay-per-use login, a skip, or one of its own reasons (never "API billing not allowed")
+  if (it.action === "hook" && code in HOOK_OTHER) return HOOK_OTHER[code];
+  // the email sync: a pay-per-use login, a skip, or one of its own reasons (never "API billing not allowed")
   if (code === "mail_api_login" || (code === "api_login" && isMailRow(it))) return "mail_login";
   if (code === "skipped" && isMailRow(it)) return "skipped";
   if (isMailRow(it) && MAIL_FAILS.includes(code)) return "mail_fail";
   switch (code) {
     case "stopped": case "card_stopped": return "stopped";
+    case "ended_here": return "by_user";   // lib/tailor-run.ts runOne
+    case "app_closed": return "closed";
     case "check_failed": return "check";
     case "key_shaped": case "looks_like_key": return "key";
     case "log_failed": return "log";
@@ -468,8 +479,6 @@ export function failReason(it: Pick<LogItem, "action" | "result" | "blockedKind"
   return "refused";
 }
 
-/** One line: what happened, to which job. `job` is the job's name ("" when the line is not about a job);
- *  `target` the line of the run a take-back or "不撤了" is about. */
 /** An email check that ran (result ok) but read no email: "no_jobs" (no job marked as applied yet) or "paused" (the page was not
  *  opened for a long while). Its line never says "checked"; the words mean what Applications says (mail-text.ts noJobsText, lastText). */
 export function mailIdle(it: { action: string; who?: string; result: string; why?: string | null }): "no_jobs" | "paused" | null {
@@ -477,7 +486,9 @@ export function mailIdle(it: { action: string; who?: string; result: string; why
   const code = (it.why ?? "").split(",")[0];
   return code === "no_jobs" || code === "paused" ? code : null;
 }
-export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" | "blockedKind" | "domain"> & { scope?: LogItem["scope"]; detail?: Detail | null; why?: string | null; restored?: number | null }, job: string, target = ""): string {
+/** One line: what happened, to which job. `job` is the job's name ("" when the line is not about a job);
+ *  `target` the line of the run a take-back or "不撤了" is about. */
+export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" | "blockedKind" | "domain"> & { scope?: LogItem["scope"]; detail?: Detail | null; why?: string | null; restored?: number | null; step?: string | null }, job: string, target = ""): string {
   const on = (zh: string, en: string) => (job ? t(`${zh}：${job}`, `${en}: ${job}`) : t(zh, en));
   const idle = mailIdle(it);
   if (idle === "no_jobs") return t("这次没同步：还没有标过「已投」的岗位", "Not synced: no job is marked as applied yet");
@@ -493,7 +504,13 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
       case "skipped": return t("跳过了这一次同步邮件", "Skipped this email sync");
       case "mail_fail": return t("这次同步邮件没成", "This email sync didn't work");
       case "mail_login": return say("登录的不是订阅，没让它同步", "it wasn't signed in with your subscription, so it didn't sync");
+      // a command of the chat AI that the hook turned away, as what it was (these lines are always the chat AI's)
+      case "app_web": return t("拦下了：对话里的 AI 想用命令直接操作本应用的网页", "Blocked: the AI in your chat tried to use this app's web pages straight from a command");
+      case "files": return t("拦下了：对话里的 AI 的一条命令点名的文件读不了，没法检查", "Blocked: a command of the AI in your chat named files that could not be read, so it could not be checked");
+      case "data_net": return t("拦下了：对话里的 AI 的一条命令既读你的资料又要联网", "Blocked: one command of the AI in your chat both read your data and went on the network");
       case "stopped": return say("被停下拦住", "AI was stopped");
+      case "by_user": return say("你在岗位那里停下或撤销了，没写完", "you stopped it or took it back at the job before it finished");
+      case "closed": return say("Open JobHunt 关掉了，没写完", "Open JobHunt was closed before it finished");
       case "check": return say("没通过检查", "it did not pass the check");
       case "key": return say("里面有像 Key 的内容，没让它做", "it held something shaped like a key, so it was not allowed");
       case "log": return say("记录写不进去，所以没做", "the record could not be written, so it was not done");
@@ -529,9 +546,22 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
       return f.length ? t(`${head}，并填了${listNames(t, f)}`, `${head}, and filled in ${listNames(t, f)}`) : head;
     }
     case "task_submit": return job ? t(`给 ${job} 写了材料`, `Wrote materials for ${job}`) : t("交了写好的内容", "Handed in what it wrote");
-    case "tailor": return job ? t(`给 ${job} 写了材料`, `Wrote materials for ${job}`) : t("写了材料", "Wrote materials");
+    case "tailor": {
+      if (it.result !== "running") return job ? t(`给 ${job} 写了材料`, `Wrote materials for ${job}`) : t("写了材料", "Wrote materials");
+      // still at it: said so, with the step the run is at when the page was drawn (the guard keeps it in memory; it comes in the
+      // language the run started in, so an English page leaves a Chinese one out, as runStep does)
+      const step = it.step?.trim(), shown = step && !(t("zh", "en") === "en" && hasCjk(step)) ? ` · ${step}` : "";
+      return `${job ? t(`正在给 ${job} 写材料`, `Writing materials for ${job}`) : t("正在写材料", "Writing materials")}${shown}`;
+    }
+    // the user's own "Undo" of a tailoring, on the job's row (the line of the run it ended says "stopped")
+    case "tailor_cancel": return on("撤销了这次定制材料", "Took back this tailoring");
     case "jobs_add": return on("加了一个岗位", "Added a job");
+    // hands-off applying (lib/pick.ts): the day's jobs picked, one marked to apply to, a mark taken off
+    case "jobs_pick": return t("从岗位库挑了要投的岗位", "Picked jobs to apply to from the job library");
+    case "jobs_want": return on("把岗位标成要投", "Marked a job to apply to");
+    case "jobs_unwant": return on("取消了一个要投的岗位", "Took a job off the to-apply list");
     case "jobs_import": return t("导入了岗位库", "Loaded the job library");
+    case "jobs": return on("加了岗位", "Added jobs");
     case "track_submit": {
       const n = it.detail?.jobIds.length ?? 0;
       return n > 1 ? t(`更新了 ${n} 个岗位的投递进度`, `Updated the application status of ${n} jobs`) : on("更新了投递进度", "Updated an application status");
@@ -567,9 +597,11 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
     case "mail_skip": return t("跳过了一次同步邮件", "Skipped one email sync");
     case "orphan_cleanup": return t("上次没关干净的 AI 程序，这次启动时关掉了", "AI programs left from last time were ended at start-up");
     case "outbound": return t("往外发了一次请求", "Sent one request out");
+    case "extra_update": return t("更新了大公司岗位库（只读公开数据，没有发出任何个人信息）", "Updated the big-company job library (public data only; no personal information was sent)");
     case "stop_file": return t("停下的记号被改过，已改回停下", "The stop marker was reset, so it was put back to stopped");
     case "log_file": case "file_flag": return t("记录的备份文件做了一次检查", "The record's backup file was checked");
-    default: return job ? t(`${it.action}：${job}`, `${it.action}: ${job}`) : it.action;
+    // an action with no words of its own yet: never its code as it is (scripts/guard-ui.test.mjs names every command's action)
+    default: return on("做了一件事", "Did something");
   }
 }
 
@@ -620,12 +652,12 @@ export function metaText(t: T, it: Pick<LogItem, "who" | "tool" | "tokens" | "bi
 }
 
 /** What sits at the right of a line when there is no button. */
-export function undoStateText(t: T, it: Pick<LogItem, "undo" | "undoWhy" | "result" | "action"> & { blockedKind?: string | null }): string {
-  if (it.result === "blocked" && isLeakBlock({ action: it.action, blockedKind: it.blockedKind ?? null })) return t("没有发出去", "Not sent");
+export function undoStateText(t: T, it: Pick<LogItem, "undo" | "undoWhy" | "result" | "action"> & { blockedKind?: string | null; why?: string | null }): string {
+  if (it.result === "blocked" && isLeakBlock({ action: it.action, blockedKind: it.blockedKind ?? null, why: it.why })) return t("没有发出去", "Not sent");
   if (it.undo === "done") return t("已撤回", "Taken back");
   // the reasons are not on the line (you changed it, or it may not be AI's): said in the note at the take-back
   if (it.undo === "partial") return t("撤回了一部分 · 有几处保持原样", "Partly taken back · some places stay as they are");
-  if (it.action === "api_on" || it.action === "api_off") return t("到「我的档案」改 →", "Change it in Profile →");
+  if (it.action === "api_on" || it.action === "api_off") return t("到「设置」改 →", "Change it in Settings →");
   if (it.result === "submitted") return t("已经交给公司，撤不回", "Already sent to the company; can't be taken back");
   return "";
 }
@@ -665,6 +697,8 @@ export function rowResult(t: T, it: Pick<LogItem, "action" | "result" | "blocked
     case "mail_fail": return t("没同步成", "Didn't sync");
     case "mail_login": return t("没让它同步", "Not synced");
     case "stopped": return t("被停下拦住", "Stopped");
+    case "by_user": return t("你停下或撤销了，没写完", "Stopped or taken back by you, not finished");
+    case "closed": return t("网页关掉了，没写完", "The app was closed, not finished");
     case "check": return t("没通过检查", "Did not pass the check");
     case "log": return t("记录写不进去，没做", "Not recorded, so not done");
     case "error": return t("出错没做成", "Went wrong, not done");
@@ -683,6 +717,15 @@ export function reasonDetail(t: T, it: Pick<LogItem, "action" | "result" | "bloc
     case null: return "";
     case "skipped": case "mail_fail": case "mail_login": return mailWhyText(t, code, it.tool);
     case "stopped": return code === "card_stopped" ? t("当时这个岗位的 AI 是停下的。", "AI for this job was stopped at the time.") : t("当时 AI 是停下的。", "AI was stopped at the time.");
+    case "app_web": return t("这个网页的地址是给你在浏览器里用的；你的 AI 要做事得走 node oj.mjs，那样每一步都有记录、能撤回。这次什么都没做成，你的资料没有被发到别处。",
+      "This app's web addresses are for you, in the browser; your AI works through node oj.mjs, where every step is recorded and can be taken back. Nothing was done this time, and none of your information went anywhere.");
+    case "files": return t("这条命令点名的文件读不了，或者太多太大，没法确认里面没有访问本应用、也没有往外发你的资料，所以没让它运行。",
+      "The files this command named could not be read, or were too many or too large, so it could not be checked for requests to this app or for your information going out. It was not run.");
+    case "data_net": return t("同一条命令里既读了你的资料（档案、经历或数据文件夹里的文件），又要联网。个人信息只用来申请岗位，所以没让它运行。",
+      "One command both read your data (your profile, your facts, or files in the data folder) and went on the network. Your personal information is used only to apply for jobs, so it was not run.");
+    case "closed": return t("写到一半时 Open JobHunt 被关掉了（在终端按了 Ctrl+C，或关了终端）。写到一半的不会丢：再打开后会从那里接着写，除非那时 AI 是停下的。", "Open JobHunt was closed while this was being written (Ctrl+C in the terminal, or the terminal was closed). Unfinished work is kept: when the app is opened again it goes on from there, unless AI is stopped then.");
+    // the job's own buttons are not named here: these screens keep to one pair of words (scripts/guard-ui.test.mjs)
+    case "by_user": return t("这次定制是你在岗位那里停下、撤销或标了不合适的，就停在那里。写到一半的不会丢；要接着写，回到那个岗位再点一次。", "You stopped it, took it back or marked the job not a fit, and this tailoring ended there. Unfinished work is kept; to go on, open the job and press its button again.");
     case "check": return t("Open JobHunt 在这台电脑上检查你的 AI 交来的内容，这次没通过，所以没存。", "Open JobHunt checks on this computer what your AI hands in; this did not pass, so it was not saved.");
     case "key": return t("交来的内容里有一段像 Key（密钥）的文字，为了安全没存。", "What was handed in held text shaped like a key (a secret), so it was not saved.");
     case "log": return t("这一步没能写进记录；记不下来的事不做。", "This step could not be written to the record, and what can't be recorded is not done.");
@@ -880,6 +923,12 @@ export function apiBadgeText(t: T, a: ApiState | null | undefined): string | nul
   if (a.lastBilling === "subscription") return t("已允许用 API · 现在走订阅", "API allowed · using your plan");
   return t("已允许用 API", "API billing allowed");
 }
+
+/** What holds the spending down besides the day's number, tool by tool, as it is set when the tool is started (lib/guard/ai-launch.ts:
+ *  Claude Code gets a ceiling for each call, Codex has no such setting). Said before the switch is turned on and where it is on. */
+export const apiCeilingText = (t: T) => t(
+  "Claude Code：每次调用最多花 $0.50（写一份材料要调用几次；按它自己的估算，可能略超）。Codex：没有单次上限，只受这里设的每天份数限制。",
+  "Claude Code: at most $0.50 for each call (one set of materials takes several calls; by its own estimate, so it can go slightly over). Codex: no ceiling for a call, only the number a day set here.");
 
 /** The summary on the right of the profile section. */
 export function apiSummary(t: T, a: ApiState | null | undefined): string {

@@ -8,6 +8,9 @@
 // - jobs by job_key: a new key is inserted, a known one updated; job_key never changes. Closed jobs are written too,
 //   so a card still opens. Jobs in the table that the file no longer lists are left alone (the pipeline marks them
 //   closed itself and keeps them in the file for 14 days).
+// - rows with source = "stapply" (the public data from outside) are written unless refresh_state.extra_choice is 'off' (never
+//   asked counts as on) or the user said "not today" (extra_skip_until is still ahead); it is looked at again for every batch,
+//   so a switch turned off, or a "not today", while an import runs stops them at the next batch.
 // - once real jobs are in, the fictional sample jobs go, except those a card points at.
 import fs from "node:fs";
 import path from "node:path";
@@ -26,8 +29,10 @@ export const MAX_LINE = 2_000_000;
  * onBad it stops the read. A byte order mark at the start is ignored; bytes that are not UTF-8 become U+FFFD. A file
  * that is not gzip, or that ends half way (a copy cut short), stops the read with a sentence that says so.
  */
-export async function* streamJsonl(file, { onBad = null } = {}) {
-  const input = fs.createReadStream(file).pipe(zlib.createGunzip());
+export async function* streamJsonl(file, { onBad = null, onBytes = null } = {}) {
+  const raw = fs.createReadStream(file);
+  if (onBytes) { let n = 0; raw.on("data", (c) => { n += c.length; onBytes(n); }); }   // bytes of the file read so far (the compressed size)
+  const input = raw.pipe(zlib.createGunzip());
   input.setEncoding("utf8");
   let rest = "", n = 0, dropping = false;
   const bad = (reason) => {
@@ -138,8 +143,8 @@ const lastByKey = (rows, key) => [...new Map(rows.map((r) => [r[key], r])).value
  * Import a jobs file (and its employers file). `db` has query(sql, params) -> rows and exec(sql).
  * Returns { imported, updated, closed, skipped, employers, samples_removed }.
  */
-export async function importJobs(db, { jobs: jobsFile, employers: employersFile }, { sampleDir = null } = {}) {
-  const out = { imported: 0, updated: 0, closed: 0, skipped: 0, employers: 0, samples_removed: 0, bad_lines: 0, bad_examples: [] };
+export async function importJobs(db, { jobs: jobsFile, employers: employersFile }, { sampleDir = null, onProgress = null } = {}) {
+  const out = { extra_new: 0, extra_skipped: 0, extra_date: null, imported: 0, updated: 0, closed: 0, skipped: 0, employers: 0, samples_removed: 0, bad_lines: 0, bad_examples: [] };
   // a damaged line is skipped and counted; the first few are named so the user can look
   const onBad = ({ line, reason }) => { out.bad_lines++; if (out.bad_examples.length < 5) out.bad_examples.push({ line, reason }); };
   // employers first: jobs point at them
@@ -175,8 +180,23 @@ export async function importJobs(db, { jobs: jobsFile, employers: employersFile 
   const heldBefore = new Map((await db.query("select group_key, job_key from public.jobs where ats <> 'sample'"))
     .map((r) => [r.group_key, r.job_key]));
   const writtenNow = new Map();
+  const extraOn = async () => {
+    try {
+      const r = await db.query("select extra_choice, extra_skip_until > now() as skipped from public.refresh_state where id = 1");
+      return r[0]?.extra_choice !== "off" && r[0]?.skipped !== true;
+    } catch { return false; }
+  };
+  let allowExtra = await extraOn();
   let batch = [];
   const flush = async () => {
+    allowExtra = await extraOn();
+    if (!allowExtra) {
+      const n = batch.length;
+      batch = batch.filter((j) => j.source !== "stapply");
+      out.skipped += n - batch.length;
+      out.extra_skipped += n - batch.length;
+      if (!batch.length) return;
+    }
     const rows = lastByKey(batch.map((j) => {
       const old = heldBefore.get(j.group_key);
       if (!old || old === j.job_key || writtenNow.has(j.group_key)) return j;
@@ -186,22 +206,32 @@ export async function importJobs(db, { jobs: jobsFile, employers: employersFile 
     const keep = rows.filter((j) => (groups.has(j.group_key) ? false : (groups.add(j.group_key), true)));
     for (const j of keep) if (!writtenNow.has(j.group_key)) writtenNow.set(j.group_key, j.job_key);
     const r = await upsert(db, "jobs", "job_key", keep, have, sameGroupOtherKey);
+    out.extra_new += keep.filter((j) => j.source === "stapply" && !heldBefore.has(j.group_key)).length;
     out.imported += r.inserted;
     out.updated += r.updated;
     out.skipped += batch.length - r.inserted - r.updated;
     out.closed += keep.filter((j) => j.status === "closed").length;
     batch = [];
   };
-  for await (const raw of streamJsonl(jobsFile, { onBad })) {
+  const size = onProgress ? fs.statSync(jobsFile).size : 0;
+  let lastNote = 0;
+  const onBytes = onProgress ? (n) => { const t = Date.now(); if (t - lastNote > 300) { lastNote = t; onProgress({ part: "import", done: Math.min(n, size), total: size }); } } : null;
+  for await (const raw of streamJsonl(jobsFile, { onBad, onBytes })) {
     const j = noNul(raw);
     const ok = typeof j?.job_key === "string" && j.job_key && typeof j.group_key === "string" && j.group_key
       && typeof j.company === "string" && typeof j.title === "string" && typeof j.url === "string" && typeof j.ats === "string"
       && typeof j.first_seen === "string";
     if (!ok || j.ats === "sample") { out.skipped++; continue; }
+    const source = j.source === "stapply" ? "stapply" : null;
+    // the newest date of the outside data this file carries (rows left out count too: the file has it)
+    if (source && typeof j.source_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(j.source_date) && (!out.extra_date || j.source_date > out.extra_date)) out.extra_date = j.source_date;
+    if (source && !allowExtra) { out.skipped++; out.extra_skipped++; continue; }
     // the cities of the board's location text, and their states added to the job's own
     const where = placesForJob(j.board_location, Array.isArray(j.states) ? j.states : []);
     batch.push({
       ...j,
+      source,
+      source_date: source && typeof j.source_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(j.source_date) ? j.source_date : null,
       cities: where.cities,
       states: where.states,
       employer_id: known.has(j.employer_id) ? j.employer_id : null,
@@ -230,6 +260,7 @@ export async function importJobs(db, { jobs: jobsFile, employers: employersFile 
   }
   // fresh statistics after a bulk load: without them the planner guesses a few hundred rows for tens of thousands and
   // picks nested loops that make search pages take seconds
+  onProgress?.({ part: "index", done: null, total: null });
   await db.exec("analyze public.jobs; analyze public.employers");
   return out;
 }

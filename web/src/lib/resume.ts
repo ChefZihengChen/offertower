@@ -1,9 +1,16 @@
 // What the base resume and every tailored resume share: the rules the model writes by, the JSON shape, the check
 // that blocks invented content (PRD "不编造"), and the resume the local demo builds without a model.
-// No imports but types, so a plain Node test can load it (scripts/resume.test.mjs).
+// No imports but types and two plain .mjs files, so a plain Node test can load it (scripts/resume.test.mjs).
+import { asCorrected as corrected, changesSince as changes, leftBehind as left } from "./corrected.mjs";
+import { placeAsTold, placesBeyond, workplaceOf } from "./place-told.mjs";
+import { citation, degreeAhead, endAsTold, foreignIn, HELD, IN_ENGLISH, jobEndAhead, jobEndOpen, MONTHS, NOT_YET, printable, PUBS, usDate } from "./resume-text.mjs";
 import type { Bullet, Fact, Issue, Profile, Resume, ResumeHeader } from "./types";
 
+export { printable, usDate };
+
 export const RESUME_RULES = `Hard rules
+- The resume is in English, every field of it, whatever language the facts or the user are in. Only an employer, school or \
+project whose name in org has no English keeps that name.
 - Use only the facts. Every bullet, education entry and skill group lists the ids of the facts it rests on. Never add \
 a number, tool, title, date, employer or result that is not in the cited facts. If a fact gives no result, describe \
 the work itself and stop: no outcome, purpose or benefit the fact does not state ("to improve efficiency", \
@@ -15,10 +22,14 @@ spelled as given. Do not expand an abbreviation, translate a name again or swap 
 - The heading of a role, project or education entry (employer or school, title or degree, dates) comes from the facts \
 about that employer, project or school, unchanged in meaning: never raise a title ("Senior", "Lead", "Manager"), never \
 add an honour or a GPA. Location: the city the facts state for that entry ("East Lansing, MI"), otherwise null; when \
-the facts state where a school or employer is, print it. Project link: a link the facts state, otherwise null. \
+the facts state where a school or employer is, print it. A place is never more exact than the user wrote it, in a \
+heading or in a sentence: "Seattle" stays "Seattle", not "Seattle, WA" ("Chicago" for "Chicago, IL" is fine). Project \
+link: a link the facts state, otherwise null. \
 Education details: only honours, GPA or coursework the facts state, otherwise an empty list.
 - Dates exactly as precise as the facts give them: "Sep 2025" when the month is stated, "2025" when only the year is, \
 "Spring 2026" when the user said a term. Never add a month the user did not give. A current role ends "Present".
+- What is not finished yet stays so: when the facts say a degree or a date is "expected", "anticipated", a candidate's, \
+预计 or 在读, the resume says it too ("Expected May 2027"), never as if it were done. Never add "Expected" yourself.
 - The title is printed exactly as role gives it: no other word for it, however close.
 - Verbs no stronger than the fact. Leading the user's own piece of work ("Led", "Spearheaded", "Owned") is fine; \
 leading people (a team, interns, "N analysts"), "mentored", "taught", "founded" and "independently" only when the \
@@ -35,6 +46,9 @@ fact behind it ("Collaborated with cross-functional teams"), is left out.
 - One to four bullets per role, strongest first, only as many as the facts support: one good bullet beats three thin \
 ones. The whole resume must fit one US Letter page (about 14 to 18 bullets in all). Leave out weak or repeated \
 material rather than crowding the page.
+- A bullet stands under the employer its facts name (org): that it was done there is part of what it says. Work done at \
+another employer never stands there; a fact that names no employer goes under Projects, or is left out, unless the user's \
+words say where it was.
 - Each piece of work appears once. A project done inside a job or a research lab goes under that role, or under \
 Projects, never both; two facts about the same project make one entry.
 - Do not write visa status, age, photo, nationality, or language test scores; the user's US degree already shows \
@@ -48,10 +62,6 @@ or left out; never listed as if it were a strength. Human languages with the lev
 out yet ("Under review"); text is the citation in one line (the user's place among the authors if given, title, \
 venue), exactly as the facts state it. It is printed as a Publications section. A publication listed there is not \
 repeated as a bullet elsewhere. No such entry when the facts hold none.`;
-
-/** The name of the projects entry that carries the publications (the schema is as large as the API accepts, so they
- *  travel as a project and tidy() moves them to resume.publications). */
-const PUBS = /^\s*(selected\s+)?publications?(\s*(and|&)\s*(posters|patents|presentations))?\s*$/i;
 
 const NS = { type: ["string", "null"] };
 const IDS = { type: "array", items: { type: "integer" } };
@@ -77,15 +87,10 @@ export const RESUME_SCHEMA = {
 };
 
 export function factList(facts: Fact[]) {
-  return facts.map((f) => `[${f.id}] (${f.kind}) ${JSON.stringify({ ...f.content, quote: undefined })}`).join("\n");
+  return facts.map((f) => `[${f.id}] (${f.kind}) ${JSON.stringify({ ...f.content, quote: undefined, quote_before: undefined, was: undefined, gone_dates: undefined, dates_told: undefined })}`).join("\n");
 }
 
 // ------------------------------------------------------------------------------------------------ the header
-
-/** What the PDF's standard fonts can draw (WinAnsi: Latin-1 plus curly quotes, dashes and the bullet); the rest is
- *  dropped, so a name written only in Chinese characters prints as nothing. */
-export const printable = (s: string | null | undefined) =>
-  (s ?? "").replace(/[^\x20-\x7e\xa0-\xff–—‘’“”•]/g, "").replace(/\s+/g, " ").trim();
 
 /** Why this header cannot go on a resume: no name in Latin letters, or no email (P0-3). Null when it can. A resume
  *  is never downloaded, printed or handed to the extension while this says otherwise. */
@@ -416,7 +421,6 @@ const wordsOf = (s: string) => (norm(s).match(/[a-z][a-z0-9+#]*/g) ?? []).filter
 /** A word counts as backed when the text has it, or its stem ("analytics" and "analyst", "intern" and "internship"). */
 const backed = (w: string, text: string) => text.includes(w.length > 5 ? w.slice(0, Math.max(5, w.length - 4)) : w);
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const PRESENT = /\b(present|current|currently|now|ongoing|today)\b|至今|现在|目前|在读|在职/i;
 const pad = (m: string | number) => String(m).padStart(2, "0");
 
@@ -439,7 +443,7 @@ export function datesIn(s: string | null | undefined): Set<string> {
 }
 
 type Who = Pick<Profile, "school" | "degree" | "major" | "grad_date" | "resume_header">;
-type Pool = { facts: Fact[]; text: string; latin: boolean; dates: Set<string>; present: boolean; numbers: Set<string> };
+type Pool = { facts: Fact[]; text: string; latin: boolean; dates: Set<string>; present: boolean; numbers: Set<string>; gone?: Set<string> };
 
 const near = (a: string, b: string) => a.length >= 4 && b.length >= 4 && (a.includes(b) || b.includes(a));
 
@@ -454,16 +458,30 @@ function poolOf(ids: number[], facts: Fact[], extra = "", name = ""): Pool {
   // not a school's own facts: "Lakeview University Career Center" is not dated by the degree at "Lakeview University"
   const mine = facts.filter((f) => ids.includes(f.id) || orgs.has(orgKey(f)) || (!!n && f.kind !== "education" && near(orgKey(f), n)));
   const text = `${mine.map(factText).join("\n")}\n${norm(extra)}`;
-  const dates = new Set<string>();
-  for (const f of mine) for (const s of [f.content.start, f.content.end, f.content.statement, f.content.quote]) for (const d of datesIn(s)) dates.add(d);
-  return {
-    // dates and numbers rest on the user's own words (and the dates recorded with them), never on a rendering
-    facts: mine, text, latin: mine.every(comparable) && (mine.length > 0 || !NOT_LATIN.test(extra)), dates,
-    present: mine.some((f) => PRESENT.test(`${f.content.end ?? ""} ${f.content.statement} ${f.content.quote ?? ""}`) || (!!f.content.start && !f.content.end)),
-    numbers: new Set(mine.flatMap(numbersOf)),
-  };
+  // dates (headed, below) and numbers rest on the user's own words and the dates recorded with them, never on a rendering
+  return { facts: mine, text, latin: mine.every(comparable) && (mine.length > 0 || !NOT_LATIN.test(extra)), dates: new Set(), present: false, numbers: new Set(mine.flatMap(numbersOf)) };
 }
 
+/** A title as it is compared: case, spacing and punctuation may differ, the words may not. */
+const titleKey = (s: string | null | undefined) => norm(s).replace(/&/g, " and ").replace(/[^\p{L}\p{N}+#]+/gu, " ").trim();
+/** A heading's dates rest on the facts of that position (job, project, degree) alone: what was done there may be dated otherwise, and another
+ *  position at the same place has its own. Only when those give no date at all do the others about the place count, and never one
+ *  that the user put right (gone_dates). */
+function headed(p: Pool, kind: string, name: string, title: string): Pool {
+  const n = norm(name).trim(), closer = (from: Fact[], is: (f: Fact) => boolean) => { const some = from.filter(is); return some.length ? some : from; };
+  let own = closer(p.facts.filter((f) => f.kind === kind), (f) => orgKey(f) === n);
+  own = closer(closer(own, (f) => near(orgKey(f), n) || orgKey(f) === n), kind === "education"
+    ? (f) => levelsIn(norm(`${f.content.role ?? ""} ${f.content.statement}`)).some((l) => levelsIn(norm(title)).includes(l))
+    : (f) => [f.content.role, f.content.role_orig].some((r) => !!r && titleKey(r) === titleKey(title)));
+  const gone = new Set(own.flatMap((f) => f.content.gone_dates ?? []));
+  const of = (f: Fact) => [f.content.start, f.content.end, f.content.statement, f.content.quote].flatMap((s) => [...datesIn(s)]).filter((d) => !gone.has(d) && !(f.content.gone_dates ?? []).includes(d));
+  const now = (f: Fact) => !(f.content.gone_dates ?? []).includes("present") && (PRESENT.test(`${f.content.end ?? ""} ${f.content.statement} ${f.content.quote ?? ""}`) || (!!f.content.start && !f.content.end));
+  const dates = new Set(own.flatMap(of));
+  return dates.size || own.some(now) || gone.size ? { ...p, dates, present: own.some(now), gone } : { ...p, dates: new Set(p.facts.flatMap(of)), present: p.facts.some(now), gone };
+}
+
+// all that may stand in a date field
+const DATE_WORDS = /\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|spring|summer|fall|autumn|winter|expected|anticipated|projected|est|estimated|graduation|graduating|class of|term|semester|early|mid|late|since|from|to|until|through|present|current|currently|now|ongoing|today|in progress|candidate)\b|\d+|至今|现在|目前|在读|在职|预计|[年月日春夏秋冬季]/g;
 const SEASONS: [RegExp, RegExp][] = [
   [/\bspring\b/i, /spring|春/], [/\bsummer\b/i, /summer|夏|暑/], [/\b(fall|autumn)\b/i, /\bfall\b|autumn|秋/], [/\bwinter\b/i, /winter|冬|寒假/],
 ];
@@ -473,6 +491,7 @@ const SEASONS: [RegExp, RegExp][] = [
  *  user's word; "Present" needs a fact that is ongoing. */
 function dateBacked(d: string | null, p: Pool) {
   if (!d || !d.trim()) return true;
+  if (norm(d).replace(DATE_WORDS, " ").replace(/[\s.,/()~'’:–—-]/g, "")) return false;   // something else than a date is written there
   const named = [...datesIn(d)];
   if (!named.length) return PRESENT.test(d) ? p.present : false;
   return named.every((x) => p.dates.has(x)) && SEASONS.every(([said, proof]) => !said.test(d) || proof.test(p.text));
@@ -480,8 +499,8 @@ function dateBacked(d: string | null, p: Pool) {
 /** The same date without what the facts do not give: "Jun 2021" becomes "2021" when they state only the year. */
 function dateTrimmed(d: string | null, p: Pool) {
   if (dateBacked(d, p) || !d) return d;
-  const years = [...datesIn(d)].filter((x) => x.length === 4);
-  return years.length === 1 && p.dates.has(years[0]) ? years[0] : d;
+  const years = [...datesIn(d)].filter((x) => x.length === 4), marked = NOT_YET.exec(d)?.[0];
+  return years.length === 1 && p.dates.has(years[0]) ? (marked ? `${marked} ${years[0]}` : years[0]) : d;
 }
 function datesTrimmed<T extends { start: string | null; end: string | null }>(e: T, p: Pool): T {
   const start = dateTrimmed(e.start, p), end = dateTrimmed(e.end, p);
@@ -490,17 +509,19 @@ function datesTrimmed<T extends { start: string | null; end: string | null }>(e:
   return once === e.start && end === e.end ? e : { ...e, start: once, end };
 }
 
-const US_STATES = new Set("AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC".split(" "));
-/** "East Lansing, MI" when the heading facts of a school or an employer say where it is, in those words. */
-function placeStated(facts: Fact[], kind: string) {
-  for (const f of facts.filter((x) => x.kind === kind)) {
-    for (const s of [f.content.statement, f.content.en ?? ""]) {
-      for (const m of s.matchAll(/\b((?:[A-Z][A-Za-z.'-]+ ){0,2}[A-Z][A-Za-z.'-]+),\s?([A-Z]{2})\b/g)) {
-        if (US_STATES.has(m[2]) && !/\b(University|College|Institute|School|Inc|Lab|Center|Department)\b/.test(m[1])) return `${m[1]}, ${m[2]}`;
-      }
-    }
-  }
-  return null;
+/** "East Lansing, MI" when the heading facts of a school or an employer call that the place of it, in the user's own words. A place
+ *  they only mention ("serving clients in Boston, MA") is not it; nor is one of two. */
+function placeStated(facts: Fact[], kind: string, title: string) {
+  const own = facts.filter((x) => x.kind === kind), same = own.filter((f) => norm(f.content.role).trim() === norm(title).trim());
+  const places = new Set((same.length ? same : own).map((f) => workplaceOf(f.content.statement, [f.content.org, f.content.org_orig, f.section, f.content.role, f.content.role_orig])).filter(Boolean));
+  return places.size === 1 ? [...places][0] : null;
+}
+/** The user's own words (never the English rendering) that may say where a school, an employer or a project is: its own
+ *  facts, and any other that names it. */
+function placeWords(p: Pool, facts: Fact[], name: string, more = "") {
+  const n = norm(name).trim();
+  const raw = (f: Fact) => [f.content.statement, f.content.quote, f.content.org, f.content.role, f.content.org_orig, f.content.role_orig, f.section].filter(Boolean).join(" \n ");
+  return [...facts.filter((f) => p.facts.includes(f) || (n.length >= 4 && norm(raw(f)).includes(n))).map(raw), more].join(" \n ");
 }
 
 // Words that raise a title, and words that claim an honour. Each needs the same claim in the facts behind the line,
@@ -586,43 +607,94 @@ const EDU_WORDS = new Set(["master", "masters", "bachelor", "bachelors", "scienc
   "expected", "major", "minor", "concentration", "relevant", "coursework", "courses", "course", "including", "focus", "gpa", "graduation"]);
 
 const quote = (xs: string[]) => xs.map((x) => `"${x}"`).join(", ");
-const cityOf = (loc: string) => norm(loc).split(",")[0].trim();
 const bareLink = (s: string) => norm(s).replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/+$/, "").trim();
 
-/** Is this location stated by the user? In any fact, or (for a school) in the profile. */
-function placeBacked(loc: string | null, text: string) {
-  const city = loc ? cityOf(loc) : "";
-  return !city || text.includes(city) || (/remote/.test(city) && /remote|远程/.test(text));
+/** What the user said of one degree: that it is still to come (and their word for it), or that they are studying now. Of
+ *  two degrees at one school only the one printed counts. null: it cannot be told from the words (one sentence tells both, or a
+ *  word that may be about something else); then neither way of writing it is refused here, and the reviewer judges. */
+function degreeTold(e: Resume["education"][number], p: Pool): { word: string | null; now: boolean } | null {
+  const edu = p.facts.filter((f) => f.kind === "education");
+  const cited = edu.filter((f) => e.fact_ids.includes(f.id));
+  const level = levelsIn(norm(e.degree));
+  const of = (s: string) => levelsIn(norm(s)).some((l) => level.includes(l));
+  let mine = cited.length ? cited : edu;
+  if (mine.length > 1 && mine.some((f) => of(`${f.content.role ?? ""} ${f.content.statement}`))) mine = mine.filter((f) => of(`${f.content.role ?? ""} ${f.content.statement}`));
+  const ahead = mine.map((f) => degreeAhead(f.content.statement, f.content.role, f.content.end));
+  if (ahead.some((x) => x.unsure)) return null;
+  return { word: ahead.find((x) => x.word)?.word ?? null, now: mine.some((f) => PRESENT.test(`${f.content.end ?? ""} ${f.content.statement}`) || (!!f.content.start && !f.content.end)) };
+}
+
+/** The word of a degree's printed lines that says it is still to come. */
+const markedAhead = (e: Resume["education"][number]) => NOT_YET.exec([e.start, e.end].filter(Boolean).join(" "))?.[0] ?? [e.degree, ...e.details.filter((d) => datesIn(d).size)].map((s) => degreeAhead(s).word).find(Boolean);
+
+const CORRECTED = { numbersSaid, datesIn, claims: [VERBS, PEOPLE, RANKS, AUDIENCE, TECH, OFTEN, SCOPE, QUALIFIED, INDEPENDENT, RESULTS, HONOURS, HONOURS_EDU, PROMOTED] };
+/** The facts on file as everything that prints, checks or shows them has to have them: what the user corrected counts nowhere any more
+ *  (lib/corrected.mjs). lib/feed.ts getFacts does it; nothing reads the table past it. */
+export const asCorrected = (facts: Fact[]) => corrected(facts, CORRECTED);
+/** Does the fact's own sentence still have a date that the user has put right in its boxes (or in another fact about the position)? */
+export const oldDateIn = (f: Fact) => (f.content.gone_dates ?? []).some((d) => datesIn(f.content.statement).has(d));
+/** What has to be kept beside the other facts when one is deleted. */
+export const leftBehind = (fact: Fact, all: Fact[], at: string) => left(fact, all, at, CORRECTED);
+/** What the user did to the facts on file since something was written from them. */
+export const changesSince = (onFile: Fact[], at: string, read?: string | null) => changes(onFile, at, CORRECTED, read);
+/** This moment, the way content.was has it: asked before the facts are read, and kept with what is written from them (Resume read). */
+export const moment = () => new Date().toISOString().replace("Z", "000Z");
+/** A resume as an AI handed it in, with only what is an AI's to write, and when the facts for it were read. */
+export const asWritten = ({ education, experience, projects, skills, publications }: Resume, read: string): Resume => ({ education, experience, projects, skills, ...(publications ? { publications } : {}), read });
+
+/** A resume as read from the database: one kept by an earlier version may lack a field (a bullet without "heading"), which every
+ *  page, the PDF and the check count on. Nothing is written in: what is missing is empty. */
+export function asStored<T extends Resume>(r: T): T {
+  const list = <X>(v: X[] | null | undefined): X[] => (Array.isArray(v) ? v : []);
+  const bullets = (v: Bullet[] | null | undefined): Bullet[] => list(v).map((b) => ({ ...b, heading: b.heading ?? "", text: b.text ?? "", fact_ids: list(b.fact_ids) }));
+  return { ...r,
+    education: list(r.education).map((e) => ({ ...e, school: e.school ?? "", degree: e.degree ?? "", details: list(e.details), fact_ids: list(e.fact_ids) })),
+    experience: list(r.experience).map((e) => ({ ...e, org: e.org ?? "", title: e.title ?? "", bullets: bullets(e.bullets) })),
+    projects: list(r.projects).map((p) => ({ ...p, name: p.name ?? "", bullets: bullets(p.bullets) })),
+    skills: list(r.skills).map((s) => ({ ...s, category: s.category ?? "", items: list(s.items), fact_ids: list(s.fact_ids) })),
+    ...(r.publications ? { publications: list(r.publications).map((p) => ({ ...p, text: p.text ?? "", fact_ids: list(p.fact_ids) })) } : {}) };
+}
+
+/** A resume as read from the database and as it is shown, printed, checked and handed on: a degree written before the app asked for it
+ *  gets the "Expected" the user said of it, when their words are certain (degreeAhead). Their word put back, not a new one. */
+export function asKept<T extends Resume>(r: T, facts: Fact[], who?: Who | null): T {
+  const kept = asStored(r);
+  return { ...kept, education: kept.education.map((e) => {
+    const printed = [e.degree, e.start, e.end, ...e.details].filter(Boolean).join(" ");
+    if (!datesIn(e.end).size || markedAhead(e) || PRESENT.test(e.end!) || HELD.test(printed) || !degreeTold(e, eduPool(e, facts, who))?.word) return e;
+    return { ...e, end: `Expected ${e.end!.trim()}` };
+  }) };
 }
 
 /** Drop what cannot be tied to the user's own words and can simply be left out: a location or a project link the
  *  facts do not state (the model knows where a well-known school is; the user did not say it). Everything else that
- *  is not backed stays, and check() blocks it. */
+ *  is not backed stays, and check() blocks it.
+ *  IT RUNS AFTER THE REVIEW TOO, so it only takes words away; nothing is written in that nobody has read (filledIn does that,
+ *  before the review). */
 export function tidy(resume: Resume, facts: Fact[], who?: Who | null): Resume {
   const all = facts.map(factText).join("\n");
-  const home = `${all}\n${norm(who?.resume_header?.location)}`;
+  const place = (loc: string | null, words: string) => (loc ? placeAsTold(loc, words).kept : null);
   const links = `${all}\n${bareLink(who?.resume_header?.website ?? "")}\n${bareLink(who?.resume_header?.linkedin ?? "")}`;
   const book = skillBook(facts);
   const twice = new Set(repeated(resume));
   // Also brought back to what the user said, where that is one clear step: a month they did not give becomes the
-  // year they did; a city their own words state is printed; a skill keeps the level they gave it; a project already
-  // told under a role is not told again; the publications get their own section.
-  const pubs = resume.projects.filter((p) => PUBS.test(p.name)).flatMap((p) => p.bullets.map((b) => {
-    const text = b.text.trim(), tag = b.heading.trim();
-    return { text: !tag || norm(text).includes(norm(tag)) ? text : `${text.replace(/[.。]$/, "")} (${tag})`, fact_ids: b.fact_ids };
-  }));
+  // year they did; a city stands without the state they did not write; a skill loses the level they did not give
+  // it; a project already told under a role is not told again; the publications get their own section; a bullet that is
+  // only a heading goes.
+  const told = (b: Bullet) => b.text.trim() !== "";
+  const pubs = resume.projects.filter((p) => PUBS.test(p.name)).flatMap((p) => p.bullets.filter(told).map((b) => ({ text: citation(b.heading, b.text), fact_ids: b.fact_ids })));
   const out: Resume = {
     ...resume,
     education: resume.education.map((e) => {
       const p = eduPool(e, facts, who);
-      return datesTrimmed({ ...e, location: e.location && placeBacked(e.location, home) ? e.location : placeStated(p.facts, "education") }, p);
+      return datesTrimmed({ ...e, location: place(e.location, placeWords(p, facts, e.school, who?.resume_header?.location ?? "")) }, p);
     }),
     experience: resume.experience.map((e) => {
       const p = rolePool(e, facts);
-      return datesTrimmed({ ...e, location: e.location && placeBacked(e.location, all) ? e.location : placeStated(p.facts, "experience") }, p);
+      return datesTrimmed({ ...e, location: place(e.location, placeWords(p, facts, e.org)), bullets: e.bullets.filter(told) }, p);
     }),
     projects: resume.projects.filter((p, i) => !PUBS.test(p.name) && !twice.has(i))
-      .map((p) => datesTrimmed(!p.link || links.includes(bareLink(p.link)) ? p : { ...p, link: null }, projPool(p, facts))),
+      .map((p) => datesTrimmed({ ...p, link: !p.link || links.includes(bareLink(p.link)) ? p.link : null, bullets: p.bullets.filter(told) }, projPool(p, facts))),
     skills: resume.skills.map((g) => ({ ...g, items: [...new Set(g.items.map((it) => skillTidied(it, book)))] })),
   };
   const publications = [...(resume.publications ?? []), ...pubs];
@@ -630,13 +702,31 @@ export function tidy(resume: Resume, facts: Fact[], who?: Who | null): Resume {
   return out;
 }
 
+/** The resume with what the user said and the writer left out: where an employer or a school is, when their own words call that
+ *  its place; "(basic)" behind a skill they called so. ONLY BEFORE A REVIEW (or where no AI writes): these are new words. */
+export function filledIn(resume: Resume, facts: Fact[], who?: Who | null): Resume {
+  const book = skillBook(facts);
+  const place = (loc: string | null, words: string, p: Pool, kind: string, title: string) => (loc && placeAsTold(loc, words).kept ? loc : placeStated(p.facts, kind, title) ?? loc);
+  return {
+    ...resume,
+    education: resume.education.map((e) => { const p = eduPool(e, facts, who); return { ...e, location: place(e.location, placeWords(p, facts, e.school, who?.resume_header?.location ?? ""), p, "education", e.degree) }; }),
+    experience: resume.experience.map((e) => { const p = rolePool(e, facts); return { ...e, location: place(e.location, placeWords(p, facts, e.org), p, "experience", e.title) }; }),
+    skills: resume.skills.map((g) => ({ ...g, items: [...new Set(g.items.map((it) => {
+      const { outer, inner } = skillParts(it, book);
+      return book.named(outer) && book.hedged(outer) && !innerParts(inner).some((s) => WEAK.test(norm(s))) ? `${outer} (basic)` : it;
+    }))] })),
+  };
+}
+
 const eduPool = (e: Resume["education"][number], facts: Fact[], who?: Who | null) => {
-  const p = poolOf(e.fact_ids, facts, `${who?.school ?? ""} ${who?.major ?? ""}`);
-  if (who?.grad_date) for (const d of datesIn(who.grad_date)) p.dates.add(d);
+  const p = headed(poolOf(e.fact_ids, facts, `${who?.school ?? ""} ${who?.major ?? ""}`), "education", e.school, e.degree);
+  if (who?.grad_date && ownSchool(e, who)) for (const d of datesIn(who.grad_date)) if (!p.gone?.has(d)) p.dates.add(d);
   return p;
 };
-const rolePool = (e: Resume["experience"][number], facts: Fact[]) => poolOf([...(e.fact_ids ?? []), ...e.bullets.flatMap((b) => b.fact_ids)], facts, "", e.org);
-const projPool = (pr: Resume["projects"][number], facts: Fact[]) => poolOf([...(pr.fact_ids ?? []), ...pr.bullets.flatMap((b) => b.fact_ids)], facts, "", pr.name);
+/** The profile's graduation date is of the school in the profile, not of an earlier one. */
+const ownSchool = (e: Resume["education"][number], who: Who) => !who.school?.trim() || wordsOf(e.school).every((w) => backed(w, norm(who.school)));
+const rolePool = (e: Resume["experience"][number], facts: Fact[]) => headed(poolOf([...(e.fact_ids ?? []), ...e.bullets.flatMap((b) => b.fact_ids)], facts, "", e.org), "experience", e.org, e.title);
+const projPool = (pr: Resume["projects"][number], facts: Fact[]) => headed(poolOf([...(pr.fact_ids ?? []), ...pr.bullets.flatMap((b) => b.fact_ids)], facts, "", pr.name), "project", pr.name, "");
 
 /** The projects (by position) that tell again what the resume already tells: every fact they cite is cited by a
  *  role or an earlier project, or an earlier project has the same name. */
@@ -657,13 +747,12 @@ function repeated(resume: Resume): number[] {
 
 type Book = ReturnType<typeof skillBook>;
 /** One skill as the user's words allow it: "Process Capability (Cpk)" when they said only Cpk is "Cpk"; a level they
- *  did not give goes; a skill they called basic says so. A name the facts do not have at all is left for check(). */
+ *  did not give goes. A name the facts do not have at all is left for check(). */
 function skillTidied(item: string, book: Book) {
   const { outer, inner } = skillParts(item, book);
   const parts = innerParts(inner);
   if (!book.named(outer)) return parts.length === 1 && !book.isLevel(norm(inner)) && book.named(inner) ? inner : item;
   const keep = parts.filter((s) => book.partOk(s, outer));
-  if (book.hedged(outer) && !keep.some((s) => WEAK.test(norm(s)))) return `${outer} (basic)`;
   return keep.length === parts.length ? item : keep.length ? `${outer} (${keep.join(", ")})` : outer;
 }
 
@@ -671,7 +760,7 @@ function skillTidied(item: string, book: Book) {
  *  every employer and skill must be in the facts; and every heading line printed (title, school, degree, dates,
  *  location, project name and link, education details) must be backed by the facts it cites (M4, P1-8). */
 /** Tools and skills a line names (lib/vocab.ts skillsIn), passed in so this file imports nothing. */
-export type CheckOptions = { skillsIn?: (s: string) => string[] };
+export type CheckOptions = { skillsIn?: (s: string) => string[]; /** what an AI handed in: every printed field must be in English */ english?: boolean; /** YYYY-MM-DD; the tests set it */ today?: string };
 // vocabulary names that are also everyday English or a kind of work rather than a tool: a bullet may say
 // "operations team", "user interviews" or "data analysis" without claiming a tool
 const NOT_A_TOOL = new Set(["r", "go", "rust", "swift", "spring", "sketch", "notion", "confluence", "amplitude", "operations",
@@ -686,6 +775,21 @@ const NOT_A_TOOL = new Set(["r", "go", "rust", "swift", "spring", "sketch", "not
 const AS_A_NAME: Record<string, RegExp> = { Excel: /\bExcel\b/, R: /(?<![\w'’&])R(?![\w'’&])/, Go: /\b(Go|Golang)\b(?!-)/, Rust: /\bRust\b/,
   Swift: /\bSwift\b/, Spring: /\bSpring( Boot)?\b(?!\s*(19|20)\d\d)/, Sketch: /\bSketch\b/, Notion: /\bNotion\b/, Confluence: /\bConfluence\b/,
   Amplitude: /\bAmplitude\b/, CRM: /\bCRM\b/ };
+
+/** The printed fields that are not in English (the PDF cannot even draw them: they would be missing on paper). An employer, school
+ *  or project that has no English name on file keeps the one it has. Refused in what an AI hands in; for the user's own edits
+ *  it is a hint, not an issue that blocks. */
+export function notEnglish(resume: Resume, facts: Fact[]): Issue[] {
+  const names = facts.map((f) => f.content.org ?? "");
+  const said = (where: string, ...fields: (string | null | undefined)[]): Issue[] => { const w = foreignIn(fields.filter(Boolean).join(" \n "), names); return w.length ? [{ where, problem: IN_ENGLISH(w) }] : []; };
+  return [
+    ...resume.education.flatMap((e) => said(e.school, e.school, e.degree, e.location, e.start, e.end, ...(e.details ?? []))),
+    ...resume.experience.flatMap((e) => [...said(`${e.org} · ${e.title}`, e.org, e.title, e.location, e.start, e.end), ...e.bullets.flatMap((b) => said(`${e.org} · ${b.heading}`, b.heading, b.text))]),
+    ...resume.projects.flatMap((p) => [...said(p.name, p.name, p.start, p.end, p.link), ...p.bullets.flatMap((b) => said(`${p.name} · ${b.heading}`, b.heading, b.text))]),
+    ...resume.skills.flatMap((g) => said(g.category, g.category, ...g.items)),
+    ...(resume.publications ?? []).flatMap((p) => said(`Publications · ${p.text.slice(0, 60)}`, p.text)),
+  ];
+}
 
 export function check(resume: Resume, facts: Fact[], who?: Who | null, opts: CheckOptions = {}): Issue[] {
   const byId = new Map(facts.map((f) => [f.id, f]));
@@ -714,7 +818,29 @@ export function check(resume: Resume, facts: Fact[], who?: Who | null, opts: Che
     const bad = [e.start, e.end].filter((d): d is string => !dateBacked(d, p));
     if (bad.length) add(where, `日期 ${bad.join("、")} 和你说过的对不上`, `Dates that do not match your facts: ${bad.join(", ")}`);
   };
+  // a place may say less than the user wrote, never more
+  const place = (where: string, loc: string | null, words: string) => {
+    if (!loc?.trim()) return;
+    const { kept, extra } = placeAsTold(loc, words);
+    if (!kept) { if (strict) add(where, `地点 ${loc} 在你的事实里找不到`, `The location ${loc} is not in your facts`); }
+    else if (extra.length) add(where, `地点「${loc}」比你写的更具体：「${extra.join("、")}」你没写过，写成「${kept}」就行`, `The location "${loc}" is more exact than your facts: you did not write "${extra.join(", ")}", so write "${kept}"`);
+  };
+  const placesIn = (where: string, said: string, words: string) => {
+    for (const x of placesBeyond(said, words)) add(where, `「${x.text}」里的「${x.state}」你没写过，只写「${x.city}」就行`, `"${x.text}" is more exact than your facts: you did not write "${x.state}", so write only "${x.city}"`);
+  };
+  /** A role's or a project's date the user told as expected keeps that, and no other date says it. */
+  const toCome = (where: string, e: { start: string | null; end: string | null }, p: Pool, kind: string) => {
+    const own = p.facts.filter((f) => f.kind === kind), told = own.map((f) => jobEndAhead(f.content.statement));
+    const printed = [e.start, e.end].filter(Boolean).join(" – ");
+    const dates = datesIn(printed);
+    // the date they called expected is the end on file, month and all: another date in the sentence says nothing of it
+    const isEnd = (f: Fact, said: string | null) => { const end = [...datesIn(f.content.end)].sort((a, b) => b.length - a.length)[0]; return !!said && !!end && dates.has(end) && datesIn(said).has(end); };
+    if (own.some((f, i) => isEnd(f, told[i])) && !NOT_YET.test(printed) && !PRESENT.test(printed))
+      add(where, `你说这个日期是预计的，简历上的「${printed}」要写明（例如「Expected」）`, `You gave this date as expected, so "${printed}" must say so ("Expected")`);
+    if (!told.some(Boolean) && !own.some((f) => jobEndOpen(f.content.statement)) && NOT_YET.test(printed)) add(where, `你没说过这个日期是预计的，去掉「${NOT_YET.exec(printed)![0]}」`, `You did not say this date is expected: take out "${NOT_YET.exec(printed)![0]}"`);
+  };
 
+  if (opts.english) issues.push(...notEnglish(resume, facts));
   const bullets: [string, Bullet][] = [
     ...resume.experience.flatMap((e) => e.bullets.map((b) => [`${e.org} · ${b.heading}`, b] as [string, Bullet])),
     ...resume.projects.flatMap((p) => p.bullets.map((b) => [`${p.name} · ${b.heading}`, b] as [string, Bullet])),
@@ -728,10 +854,17 @@ export function check(resume: Resume, facts: Fact[], who?: Who | null, opts: Che
     }
     // numbers against the user's own words only: a rendering cannot bring a number in
     const known = new Set(cited.flatMap(numbersOf));
-    const extra = numbersClaimed(b.text).filter((n) => !known.has(n) && !/^(19|20)\d\d$/.test(n));
-    if (extra.length) add(where, `数字 ${extra.join("、")} 在引用的事实里找不到`, `Numbers not in the cited facts: ${extra.join(", ")}`);
-    const text = cited.map(factText).join("\n");
     const line = `${b.heading} ${b.text}`;
+    // the heading is printed too: a course number the cited facts name ("ACC 101") is theirs
+    const extra = [...new Set([...numbersClaimed(b.heading ?? ""), ...numbersClaimed(b.text)])].filter((n) => !known.has(n) && !/^(19|20)\d\d$/.test(n));
+    if (extra.length) add(where, `数字 ${extra.join("、")} 在引用的事实里找不到`, `Numbers not in the cited facts: ${extra.join(", ")}`);
+    const mine = poolOf(b.fact_ids, facts);
+    placesIn(where, line, placeWords(mine, facts, ""));
+    // a date the user put right, also when a sentence of theirs still has the old one
+    const old = new Set(mine.facts.flatMap((f) => f.content.gone_dates ?? [])), stands = (d: string) => cited.some((f) => !f.content.gone_dates?.includes(d) && [f.content.statement, f.content.start, f.content.end].some((s) => datesIn(s).has(d)));
+    const past = [...datesIn(line)].filter((d) => old.has(d) && !stands(d));
+    if (past.length) add(where, `日期 ${past.join("、")} 你已经改过了`, `You have corrected this date since: ${past.join(", ")}`);
+    const text = cited.map(factText).join("\n");
     const claims = [...unbackedClaims(line, text, [HONOURS]), ...unbackedClaims(b.text, text, [VERBS, PEOPLE]),
       ...unbackedClaims(line, text, [AUDIENCE, TECH, SCOPE, QUALIFIED, OFTEN])];
     // a tool named in the line must be one the cited facts name: "Python (pandas)" for a Python script is an invention
@@ -744,11 +877,20 @@ export function check(resume: Resume, facts: Fact[], who?: Who | null, opts: Che
     if (asks.length) ask(where, `${quote(asks)} 在引用的事实里找不到`, `Not in the cited facts: ${quote(asks)}`);
   }
 
+  // the employers on file, as the facts spell them (a project done on the job is filed under its own name, not under one of these)
+  const employers = new Set(facts.filter((f) => f.kind === "experience").map(orgKey).filter(Boolean));
   for (const e of resume.experience) {
     if (norm(e.org).trim() && !orgBacked(e.org, facts)) add(e.org, "这个雇主名在你的事实里找不到", "This employer is not in your facts");
+    // What was done at one employer does not stand under another. A fact that names no employer is not refused here (the profile and
+    // `facts add` both take one without it, and it may well be of this job): the reviewer is told where it stands and judges.
+    for (const b of e.bullets) {
+      const other = b.fact_ids.map((id) => byId.get(id)).find((f) => !!f && (f.kind === "accomplishment" || f.kind === "experience") && employers.has(orgKey(f)) && !near(orgKey(f), norm(e.org).trim()) && orgKey(f) !== norm(e.org).trim() && !orgBacked(e.org, [f]));
+      if (other) add(`${e.org} · ${b.heading}`, `这一条说的是你在「${other.content.org ?? other.section}」做的事，不能写在「${e.org}」名下：挪到「${other.content.org ?? other.section}」下面，或者放进项目。这一条是「${b.text.slice(0, 60)}」`,
+        `This is what you did at "${other.content.org ?? other.section}", so it cannot stand under "${e.org}": move it to its own employer or to a project. The line: "${b.text.slice(0, 60)}"`);
+    }
     const where = `${e.org} · ${e.title}`;
     unknownIds(where, e.fact_ids ?? []);
-    const p = poolOf([...(e.fact_ids ?? []), ...e.bullets.flatMap((b) => b.fact_ids)], facts, "", e.org);
+    const p = rolePool(e, facts);
     if (!p.facts.length) {
       if (!e.bullets.length) add(where, "没有对应你说过的任何一条事实", "Rests on none of your facts");
       continue;
@@ -764,21 +906,19 @@ export function check(resume: Resume, facts: Fact[], who?: Who | null, opts: Che
     if (missing.length) add(where, `职位名里的 ${missing.join("、")} 在这段经历的事实里找不到`, `Title words not in the facts of this role: ${missing.join(", ")}`);
     // the title as the user gave it: case, spacing and punctuation may differ, the words may not ("Analyst Intern"
     // for "Data Analyst Intern" is a different title). A user who wants another title changes it in their facts.
-    const titleKey = (s: string | null | undefined) => norm(s).replace(/&/g, " and ").replace(/[^\p{L}\p{N}+#]+/gu, " ").trim();
     // a title the user gave in another script is compared word by word above (through its English rendering)
     const given0 = p.facts.filter((f) => f.kind === "experience").flatMap((f) => [f.content.role, f.content.role_orig]).filter((s): s is string => !!s && !!titleKey(s) && !NOT_LATIN.test(s));
     if (given0.length && !ranks.length && !dropped.length && !missing.length && !given0.map(titleKey).includes(titleKey(e.title)))
       add(where, `职位要照你给的写，你给的是「${given0[0]}」`, `Titles are printed as you gave them ("${given0[0]}"); to use another title, change it in your facts`);
     dates(where, e, p);
-    if (strict && !placeBacked(e.location, allNorm)) add(where, `地点 ${e.location} 在你的事实里找不到`, `The location ${e.location} is not in your facts`);
+    toCome(where, e, p, "experience");
+    place(where, e.location, placeWords(p, facts, e.org));
   }
 
   for (const e of resume.education) {
     const where = e.school;
     unknownIds(where, e.fact_ids);
-    const mine = `${who?.school ?? ""} ${who?.major ?? ""}`;
-    const p = poolOf(e.fact_ids, facts, mine);
-    if (who?.grad_date) for (const d of datesIn(who.grad_date)) p.dates.add(d);
+    const p = eduPool(e, facts, who);
     const text = `${e.degree} ${e.details.join(" ")}`;
     if (!p.facts.length && !(who?.school && wordsOf(e.school).every((w) => backed(w, norm(who.school))))) {
       add(where, "没有对应你说过的任何一条事实", "Rests on none of your facts");
@@ -804,7 +944,20 @@ export function check(resume: Resume, facts: Fact[], who?: Who | null, opts: Che
     const extra = e.details.flatMap(numbersClaimed).filter((n) => !p.numbers.has(n) && !/^(19|20)\d\d$/.test(n));
     if (extra.length) add(where, `数字 ${extra.join("、")} 在引用的事实里找不到`, `Numbers not in the cited facts: ${extra.join(", ")}`);
     dates(where, e, p);
-    if (strict && !placeBacked(e.location, `${allNorm}\n${norm(who?.resume_header?.location)}`)) add(where, `地点 ${e.location} 在你的事实里找不到`, `The location ${e.location} is not in your facts`);
+    const words = placeWords(p, facts, e.school, who?.resume_header?.location ?? "");
+    place(where, e.location, words);
+    placesIn(where, e.details.join(". "), words);
+    // a degree still to come is not printed as one already held, nor the other way round
+    const told = degreeTold(e, p);
+    const printed = [e.degree, e.start, e.end, ...e.details].filter(Boolean).join(" ");
+    const marked = markedAhead(e);
+    // the graduation date the user filled in on the profile, when it is still ahead, says the same
+    const ahead = !!who?.grad_date && ownSchool(e, who) && who.grad_date.slice(0, 10) > (opts.today ?? new Date().toISOString().slice(0, 10))
+      && [...datesIn(e.end)].some((d) => d.length === 7 && datesIn(who.grad_date).has(d));
+    if (told?.word && ((!marked && !PRESENT.test(e.end ?? "")) || HELD.test(printed)))
+      add(where, `你说这个学位还没拿到（你的原话里有「${told.word}」），简历上要保留这个意思，例如「Expected ${[...datesIn(e.end)].some((d) => d.length === 7) ? e.end!.trim() : "May 2027"}」，不能写得像已经毕业。已经毕业的话，先到「我的档案」里改这条事实`,
+        `You said this degree is still to come ("${told.word}"), so the resume must say so too (for example "Expected May 2027"), not as if it were finished. If you have graduated, change that fact first`);
+    if (told && !told.word && !told.now && marked && !ahead) add(where, `你没说过这个学位还没拿到，去掉「${marked}」`, `You did not say this degree is still to come: take out "${marked}"`);
   }
 
   const twice = repeated(resume);
@@ -814,7 +967,7 @@ export function check(resume: Resume, facts: Fact[], who?: Who | null, opts: Che
   for (const pr of resume.projects) {
     const where = pr.name;
     unknownIds(where, pr.fact_ids ?? []);
-    const p = poolOf([...(pr.fact_ids ?? []), ...pr.bullets.flatMap((b) => b.fact_ids)], facts, "", pr.name);
+    const p = projPool(pr, facts);
     if (!p.facts.length) {
       if (!pr.bullets.length) add(where, "没有对应你说过的任何一条事实", "Rests on none of your facts");
       continue;
@@ -823,6 +976,7 @@ export function check(resume: Resume, facts: Fact[], who?: Who | null, opts: Che
     const missing = p.latin ? words.filter((w) => !backed(w, p.text)) : [];
     if (missing.length * 2 > words.length) add(where, `项目名里的 ${missing.join("、")} 在这个项目的事实里找不到`, `Project name words not in the facts of this project: ${missing.join(", ")}`);
     dates(where, pr, p);
+    toCome(where, pr, p, "project");
     const links = `${allNorm}\n${bareLink(who?.resume_header?.website ?? "")}\n${bareLink(who?.resume_header?.linkedin ?? "")}`;
     if (strict && pr.link && !links.includes(bareLink(pr.link))) add(where, `链接 ${pr.link} 在你的事实里找不到`, `The link ${pr.link} is not in your facts`);
   }
@@ -915,12 +1069,81 @@ export function cleanStrings<T>(v: T, found: string[] = []): T {
   return v;
 }
 
-/** "2025-09" -> "Sep 2025", "present" -> "Present"; anything else as given. */
-export function usDate(d: string | null | undefined) {
-  if (!d) return null;
-  if (/^(present|now|current)$/i.test(d.trim())) return "Present";
-  const m = /^(\d{4})-(\d{2})/.exec(d);
-  return m && Number(m[2]) >= 1 && Number(m[2]) <= 12 ? `${MONTHS[Number(m[2]) - 1]} ${m[1]}` : d;
+/** A resume that was kept. at: when it was written (the time of the last hand-in, not of a wording changed by hand), like Fact.updated_at. */
+export type Kept = { mode: string; resume: Resume; issues: Issue[] | null; stale: boolean; at: string };
+
+/** A line of a resume and what it rests on. key: components/bullets.ts bulletRows (a heading: "experience-0"). wheres: the names the check
+ *  gives it. heads: titles, names and lists, parts: sentences; text: all of it. ids: the facts it cites, for a heading the ones of its own
+ *  kind about the place. rests: those and the ones named with it; null: what it rested on cannot be told any more. under: the employer a
+ *  bullet stands under. */
+type Line = { key: string; wheres: string[]; heads: string[]; parts: string[]; text: string; ids: number[]; rests: (number | null)[]; under?: string };
+export function linesOf(r: Resume, facts: Fact[]): Line[] {
+  const out: Line[] = [];
+  const add = (key: string, wheres: string[], heads: (string | null)[], parts: string[], ids: number[], rests: (number | null)[] = ids, under?: string) =>
+    out.push({ key, wheres, heads: heads.filter((x) => x !== null), parts, text: [...heads, ...parts].filter(Boolean).join("\n"), ids, rests: rests.length ? rests : [null], ...(under ? { under } : {}) });
+  const heading = (key: string, wheres: string[], heads: (string | null)[], kind: string, n: string, cited: number[]) => {
+    const own = facts.filter((f) => f.kind === kind && (orgKey(f) === norm(n).trim() || near(orgKey(f), norm(n).trim()))).map((f) => f.id);
+    add(key, wheres, heads, [], own.length ? own : cited, kind === "project" ? cited : [...cited, ...(own.length ? own : [null])]);
+  };
+  const bullets = (key: string, n: string, list: Bullet[]) => list.forEach((b, i) => add(`${key}-${i}`, [`${n} · ${b.heading}`], [b.heading], [b.text], b.fact_ids, b.fact_ids, key.startsWith("experience") ? n : undefined));
+  r.experience.forEach((e, i) => { heading(`experience-${i}`, [`${e.org} · ${e.title}`, e.org], [e.org, e.title, e.location], "experience", e.org, e.fact_ids ?? []); bullets(`experience-${i}`, e.org, e.bullets); });
+  r.projects.forEach((p, i) => { heading(`projects-${i}`, [p.name], [p.name], "project", p.name, p.fact_ids ?? p.bullets.flatMap((b) => b.fact_ids)); bullets(`projects-${i}`, p.name, p.bullets); });
+  r.education.forEach((e, i) => heading(`education-${i}`, [e.school], [e.school, e.degree, e.location, ...e.details], "education", e.school, e.fact_ids));
+  r.skills.forEach((g, i) => add(`skills-${i}`, [g.category], g.items, [], g.fact_ids));
+  (r.publications ?? []).forEach((p, i) => add(`publications-${i}`, [`Publications · ${p.text.slice(0, 60)}`], [], [p.text], p.fact_ids));
+  return out;
+}
+
+/** Said of a line, or an answer, that rests on a fact which says something else now. */
+export const LOOK_AGAIN = { zh: "这条经历你改过，看看这句还对不对", en: "You changed this experience: check whether this line is still right" };
+
+/** What does not hold in a resume that was kept, against the facts on file now (lib/feed.ts factsOnFile). One that was found right when it was
+ *  written stays so line by line: only a line that rests on a fact the user really changed or took away since can stop matching. When the
+ *  fact says something else now and does not say all of the line, the line is to be looked at by the user, whatever its words are (lib/corrected.mjs
+ *  changesSince). A fact added changes nothing that is there, and neither does a check that was made stricter in the meantime. What the
+ *  app only laid out (no_ai) nobody has reviewed: all of it is checked each time. */
+export function issuesNow(kept: Kept, onFile: Fact[], who?: Who | null, opts: { skillsIn?: (s: string) => string[] } = {}): Issue[] {
+  const then = kept.issues ?? [], whole = then.filter((x) => !x.where), found = new Set(then.map((x) => x.where));
+  const ids = new Set(onFile.map((f) => f.id)), now = asCorrected(onFile), r = asKept(kept.resume, now, who), lines = linesOf(r, now);
+  const agent = kept.mode === "agent", held = new Map((r.held ?? []).map((h) => [h.text, h.facts]));
+  if (agent && !kept.stale && whole.length === then.length && !held.size && !lines.some((l) => l.rests.some((id) => id !== null && !ids.has(id)))) return then;
+  const since = changesSince(onFile, kept.at, r.read), key = (x: Issue) => `${x.where}\n${x.problem.en}`;
+  const all = check(r, now, who, opts);
+  // what is wrong also without the facts added since: for a line that rests on a changed one, whatever is said of it now
+  const without = since.older.length === now.length ? all : check(r, since.older, who, opts), stays = new Set(without.flatMap((x) => [x.where, key(x)]));
+  const before = agent ? new Set(check(r, since.then, who, opts).map(key)) : new Set<string>();
+  const touched = (where: string) => {
+    const here = lines.filter((l) => l.wheres.includes(where));
+    return found.has(where) || !here.length || here.some((l) => l.rests.some((id) => id === null || since.touched(id, held.get(l.text))));
+  };
+  const wrong = all.filter((x) => (touched(x.where) ? stays.has(x.where) : stays.has(key(x)) && !before.has(key(x))));
+  const looks = lines.flatMap((l) => { const look = since.review(l.parts, l.ids, held.get(l.text), { heads: l.heads, under: l.under }); return look ? [{ l, look }] : []; });
+  // what the check refuses is not the user's to call right: such a line is changed, or written again
+  return [...wrong.map((x) => { const at = looks.find(({ l }) => l.wheres.includes(x.where)); return at ? { ...x, now: at.look.now } : x; }),
+    ...looks.filter(({ l }) => !wrong.some((x) => l.wheres.includes(x.where))).map(({ l, look }): Issue => ({ where: l.wheres[0], problem: LOOK_AGAIN, now: look.now, confirm: `${l.key}:${look.mark}`, line: l.key, said: l.text.replace(/\n/g, l.parts.length ? ": " : ", ") })),
+    ...whole];
+}
+
+/** The resume with these lines (Line text) held to what their facts say now; what is kept of lines that are not there any more goes. */
+export function heldTo(r: Resume, onFile: Fact[], texts: string[]): Resume {
+  const lines = linesOf(r, asCorrected(onFile)), since = changesSince(onFile, moment());
+  const held = lines.flatMap((l) => { const h = texts.includes(l.text) ? { text: l.text, facts: since.told(l.ids) } : r.held?.find((x) => x.text === l.text); return h ? [h] : []; });
+  return { ...r, held };
+}
+/** The user calls a line still right, by the mark it has in issuesNow (Issue confirm). null: no line has that mark (any more). */
+export function stillRight(kept: Kept, onFile: Fact[], who: Who | null | undefined, opts: { skillsIn?: (s: string) => string[] }, confirm: string): Resume | null {
+  const x = issuesNow(kept, onFile, who, opts).find((i) => !!i.confirm && i.confirm === confirm);
+  const r = asStored(kept.resume), l = x && linesOf(r, asCorrected(onFile)).find((y) => y.key === x.line);
+  if (!l) return null;
+  const was = r.held?.find((h) => h.text === l.text)?.facts ?? null, next = heldTo(r, onFile, [l.text]);
+  return { ...next, held: next.held!.map((h) => (h.text === l.text ? { ...h, by: confirm, was } : h)) };
+}
+/** The marks of the lines the user called right. */
+export const agreedTo = (r: Resume) => (r.held ?? []).flatMap((h) => (h.by ? [h.by] : []));
+/** The user takes that back: what was kept of the line before it counts again. null: it is not there (any more). */
+export function takenBack(r: Resume, by: string): Resume | null {
+  if (!by || !agreedTo(r).includes(by)) return null;
+  return { ...r, held: r.held!.flatMap((h) => (h.by !== by ? [h] : h.was ? [{ text: h.text, facts: h.was }] : [])) };
 }
 
 /** What the app makes without the user's AI: the facts as written, grouped the way a resume is. Never shown as AI output. */
@@ -928,19 +1151,12 @@ export function usDate(d: string | null | undefined) {
  *  that a later fact change made wrong is never carried into a job: the plain resume is used instead. */
 export function startingResume(base: (Resume & { mode?: string }) | null | undefined, facts: Fact[], who?: Who | null): Resume {
   const b = writtenBase(base, facts, who);
-  return b && !b.problems.length ? b.resume : plainResume(facts);
-}
-
-/** Why a job did not start from the base resume: null when there is no base written by the user's AI or the app's
- *  model (nothing to explain), [] when the base still fits the facts, else the lines that no longer do. The job page
- *  shows them, so the user knows which fact changed and that their AI should write the base again. */
-export function baseProblems(base: (Resume & { mode?: string }) | null | undefined, facts: Fact[], who?: Who | null): Issue[] | null {
-  return writtenBase(base, facts, who)?.problems ?? null;
+  return b && !b.problems.length ? b.resume : filledIn(plainResume(facts), facts, who);
 }
 
 function writtenBase(base: (Resume & { mode?: string }) | null | undefined, facts: Fact[], who?: Who | null) {
   if (!base || (base.mode !== "agent" && base.mode !== "ai")) return null;
-  const { education, experience, projects, skills, publications } = structuredClone(base);
+  const { education, experience, projects, skills, publications } = asKept(structuredClone(base), facts, who);
   const resume = tidy({ education, experience, projects, skills, ...(publications ? { publications } : {}) }, facts, who);
   return { resume, problems: check(resume, facts, who) };
 }
@@ -955,7 +1171,7 @@ export function plainResume(facts: Fact[]): Resume {
   const bullet = (f: Fact): Bullet => ({ heading: (f.content.role || f.kind).slice(0, 40), text: f.content.statement, fact_ids: [f.id] });
   return {
     education: edu.map((f) => ({ school: f.content.org ?? f.section ?? "", degree: f.content.role ?? "", location: null,
-      start: usDate(f.content.start), end: usDate(f.content.end), details: [], fact_ids: [f.id] })),
+      start: usDate(f.content.start), end: endAsTold(f.content.end, f.content.statement, f.content.role) ?? (degreeAhead(f.content.statement, f.content.role).word ? "Present" : null), details: [], fact_ids: [f.id] })),
     experience: exp.map((f) => ({
       org: f.content.org ?? f.section ?? "", title: f.content.role ?? "", location: null, start: usDate(f.content.start), end: usDate(f.content.end),
       fact_ids: [f.id],

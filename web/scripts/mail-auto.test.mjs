@@ -970,7 +970,11 @@ test("round 16: only the daily job brings the make-up run, the failure pop-up an
   assert.deepEqual([(await w.mail.state()).lastRun.trigger, (await w.mail.state()).showFailDialog], ["schedule", true]);
   // job on: the make-up run is made, as before
   w.claude.set({ mode: "ok", answer: { emails: [] } });
-  w.nowMs = Date.now() + 5 * 86400000;
+  // five days on, eleven minutes after the daily time (whatever time of day the test runs at)
+  const at = new Date();
+  const [hh, mm] = (await w.mail.state()).time.split(":").map(Number);
+  at.setHours(hh, mm, 0, 0);
+  w.nowMs = at.getTime() + 5 * 86400000 + 11 * 60000;
   const b2 = w.status().runId;
   await w.mail.open({ touch: true });
   await w.idle();

@@ -637,6 +637,70 @@ test("round 17: the AI record says what started each check: `trigger` is manual 
   assert.equal((await G.verify()).ok, true, "the hash chain still holds");
 });
 
+/** The app is closed and started again: a new guard on the same database and folder (its start-up sweep runs), and the mail code with none of the old memory. */
+async function restarted(w) {
+  const G2 = createGuard({ db: gdb, dir: DATA, mailDirs: MAILS, appendOnlyFlag: false, undoVia: { mail_run: (u, arg) => VIA.mail.undoDelegate(u, arg) } });
+  await G2.ready();
+  delete globalThis[`__mail_${w.P.label}`];
+  const mail2 = M.mailWith({ db, sub: db.sub, track: K, userId: async () => U, clock: async () => ({ today: w.today, tz: "UTC" }), env: w.env, platform: "darwin", runnerDir: SRC, guard: G2, dataDir: DATA });
+  return { G2, mail2 };
+}
+/** A check the app began in the log (its start is written, its runner launched) and was closed during. */
+async function leftBegun(w) {
+  // begun by an app of its own (its memory is gone with it), not by the guard the other tests share
+  const old = createGuard({ db: gdb, dir: DATA, mailDirs: MAILS, appendOnlyFlag: false });
+  const b = await old.begin({ actor: "mail", action: "mail_check", tool: "claude", kind: "mail" });
+  fs.writeFileSync(w.P.file("guardrun.json"), JSON.stringify({ id: b.runId, at: Date.now() }));
+  return b.runId;
+}
+const linesOf = async (runId) => (await db.q("select event, status, note from ai_log where run_id = $1 order by seq", [runId]));
+
+test("round 18: the app closed during a check: after the start there is ONE line for it in the AI record, with the runner's real result; the start-up sweep leaves a mail check alone", async () => {
+  const { c, w } = await enabled();
+  w.claude.set({ mode: "ok", answer: answerFor(upd(c.j1)), tokens: 6 });
+  const from = await lastSeq();
+  const id = await leftBegun(w);
+  assert.equal(await w.schedule().done, 0);   // the runner finished while the app was closed: its result file waits
+  assert.equal(w.inbox().length, 1);
+  const { G2, mail2 } = await restarted(w);
+  assert.deepEqual((await linesOf(id)).map((r) => r.event), ["begin"], "the sweep did not end it");
+  await mail2.open({});
+  await mail2.waitIdle();
+  const rows = await linesOf(id);
+  assert.deepEqual(rows.map((r) => r.event).filter((e) => e !== "commit"), ["begin", "end"], "one start, one end");
+  const end = rows.find((r) => r.event === "end");
+  assert.match(end.note, /trigger=schedule/);
+  assert.notEqual(end.note, "app_closed");
+  assert.equal(w.inbox().length, 0, "the result was taken in under that same start");
+  assert.equal((await mailRows(from)).filter((r) => r.event === "end").length, 1, "no second line for the same check");
+  assert.equal((await G2.listRuns({ who: "mail" })).items.filter((i) => i.id === id).length, 1);
+  await mail2.open({});
+  assert.equal((await mailRows(from)).filter((r) => r.event === "end").length, 1, "and the next open adds nothing");
+});
+
+test("round 18: the app closed during a check that left no result file, or none at all: one end each (the runner's real result, or stopped / app_closed)", async () => {
+  const { w } = await enabled();
+  w.claude.set({ mode: "ok", answer: { emails: [] }, tokens: 2 });
+  const from = await lastSeq();
+  const a = await leftBegun(w);
+  assert.equal(await w.schedule().done, 0);
+  const r1 = await restarted(w);
+  await r1.mail2.open({});
+  await r1.mail2.waitIdle();
+  const ra = await linesOf(a);
+  assert.deepEqual(ra.map((r) => [r.event, r.status]), [["begin", "started"], ["end", "ok"]]);
+  assert.match(ra[1].note, /^ran=\d+-\d+,trigger=schedule/);
+  // the runner never ran at all
+  const b = await leftBegun(w);
+  const r2 = await restarted(w);
+  await r2.mail2.open({});
+  assert.deepEqual((await linesOf(b)).map((r) => [r.event, r.status, r.note ?? null]), [["begin", "started", null], ["end", "stopped", "app_closed"]]);
+  // the runner's record of the first one is not logged a second time
+  await r2.mail2.open({});
+  assert.equal((await mailRows(from)).filter((r) => r.event === "end").length, 2, JSON.stringify((await mailRows(from)).map((r) => [r.event, r.note])));
+  assert.equal((await r2.G2.verify()).ok, true);
+});
+
 /** The page open in a browser asks `open` again and again (every few seconds) while a check is at work: the injected tests above never did. */
 async function pollOpen(w, until_) {
   let n = 0;

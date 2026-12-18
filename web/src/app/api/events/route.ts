@@ -7,7 +7,7 @@ import { logEvent, MAX_EVENT_DATA } from "@/lib/events";
 // only about a card of their own, and only a small note (security review H2: this route used to accept anything from
 // anyone, which let a stranger fill the table and bend the metrics).
 
-const KINDS = new Set(["open_card", "view_switch", "copy", "download", "open_today", "open_email", "expand", "quota_block"]);
+const KINDS = new Set(["open_card", "view_switch", "copy", "download", "open_today", "open_email", "expand"]);
 const VIEWS = new Set(["list", "swipe"]);
 const MAX_BODY = 4096;
 

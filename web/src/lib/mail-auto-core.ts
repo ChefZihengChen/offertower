@@ -22,7 +22,7 @@ import type { Clock, Db, trackWith } from "./track-core";
 type Track = ReturnType<typeof trackWith>;
 /** What this file asks of the shared guard layer (lib/guard): the stop marker, a run in the log, the processes to kill, the write that is logged and can
  *  be taken back, the billing the tool reports, and the take-back itself. The real one is `guard` from lib/guard; tests hand in one on their own database. */
-export type MailGuard = Pick<Guard, "stopState" | "check" | "begin" | "end" | "note" | "child" | "commit" | "billingSeen" | "undoOne">;
+export type MailGuard = Pick<Guard, "stopState" | "check" | "begin" | "end" | "note" | "child" | "commit" | "billingSeen" | "undoOne" | "adopt">;
 export type Env = Record<string, string | undefined>;
 export const DEFAULT_TIME = "07:00";
 /** A run that is more than this late is run when the web page opens. */
@@ -355,6 +355,8 @@ export function mailWith(deps: MailDeps) {
       const b = await G.begin({ actor: "mail", action: "mail_check", tool: cfg?.tool ?? null, kind: "mail" });
       if (!b.ok) { mem.refused = b.code === "stopped" ? "ai_stopped" : "log_failed"; return null; }
       gr = { id: b.runId, epoch: b.epoch };
+      // written down at once: when the app is closed during this check, the next start finds its log start here and gives it its one end (settleLeft)
+      try { writeFileAtomic(P.file("guardrun.json"), JSON.stringify({ id: b.runId, at: now() })); } catch { /* no folder: nothing to find later */ }
     }
     syncStopCopy();
     const startedAt = now();
@@ -659,6 +661,28 @@ export function mailWith(deps: MailDeps) {
     }
     return false;
   }
+  /** A check this app began in the log and was closed during (the log has its start, no end). A check is ONE line in the AI record: the startup sweep of
+   *  lib/guard leaves the actor "mail" alone, and it is finished here, from the runner's own record: with its real result (a result file still to be
+   *  taken in goes in under this same start), or "stopped / app_closed" when the runner left nothing. */
+  async function settleLeft(): Promise<void> {
+    if (!G) return;
+    const link = readJson<{ id?: unknown; at?: unknown }>(P.file("guardrun.json"));
+    if (!link || typeof link.id !== "string" || !/^[\w-]{1,60}$/.test(link.id) || typeof link.at !== "number") return;
+    if (mem.guardRun?.id === link.id || mem.thisRun || (await lockInfo())) return;   // this app's own check, or one that is going
+    const a = await G.adopt(link.id, "mail");
+    if (!a.ok) { if (a.code === "ended" || a.code === "unknown_run") { try { fs.rmSync(P.file("guardrun.json"), { force: true }); } catch { /* gone */ } } return; }
+    const done = loggedIds();
+    // the run of the runner's record that this start launched: the first one that began after it and is not in the log yet
+    const m = [...readManifest().values()].filter((x) => x.at >= (link.at as number) - 5000 && !done.has(x.id)).sort((x, y) => x.at - y.at)[0];
+    const gr: GuardRun = { id: link.id, epoch: a.epoch, runnerId: m?.id };
+    if (m && fs.existsSync(/* turbopackIgnore: true */ path.join(P.inbox, `${m.id}.json`))) { mem.guardRun = gr; return; }   // its result is taken in under this start, which ends it
+    if (m) {
+      const rec: Manifest = m.end ? m : { ...m, end: m.at, result: "failed", reason: "interrupted", tokens: null, billing: null };
+      await endRun(link.id, rec, {});
+      markLogged(m.id);
+    } else await endRun(link.id, undefined, { status: "stopped", note: "app_closed" });
+    try { fs.rmSync(P.file("guardrun.json"), { force: true }); } catch { /* gone */ }
+  }
   /** Every finished run of the runner's record that is not in the log yet, once each (also those with no news, which have no result file). */
   async function backfill(manifest: Map<string, Manifest>, o: { force?: boolean } = {}) {
     if (!G) return;
@@ -940,6 +964,7 @@ export function mailWith(deps: MailDeps) {
       try {
         guard();
         const userId = await deps.userId();
+        await settleLeft();   // a check the app was closed during: its one end in the log
         if (!mem.enabling && !isConnected() && fs.existsSync(P.dir) && !(await isRunning())) await wipe();   // a first run that never finished
         const cfg = configOf();
         if (cfg && isConnected() && !mem.enabling) {

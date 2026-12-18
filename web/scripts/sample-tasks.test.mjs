@@ -14,7 +14,8 @@ const OJ = path.join(WEB, "..", "oj.mjs");
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), "oj-sample-"));
 process.on("exit", () => fs.rmSync(DATA, { recursive: true, force: true }));
 const freePort = () => new Promise((ok) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); });
-const get = async (url, init = {}) => { for (let i = 0; ; i++) { try { return await fetch(url, init); } catch (e) { if (i >= 4) throw e; await new Promise((ok) => setTimeout(ok, 1500)); } } };
+// connection: close = a new connection for every request: spawnSync (node oj.mjs) blocks this process for longer than the server keeps an idle one (ECONNRESET)
+const get = async (url, init = {}) => { for (let i = 0; ; i++) { try { return await fetch(url, { ...init, headers: { connection: "close", ...(init.headers ?? {}) } }); } catch (e) { if (i >= 4) throw e; await new Promise((ok) => setTimeout(ok, 1500)); } } };
 
 test("a sample card in the waiting count: never", () => {
   const card = (id, ats) => ({ id, prep: "ready", ai: "waiting", job: { status: "open", ats } });
@@ -40,7 +41,7 @@ test("wanting a sample job makes no tailor task; /api/tasks answers sample_job",
     return { code: r.status, out };
   };
   assert.equal((await page("/api/dev/tools", { method: "POST", body: JSON.stringify({ action: "sample_profile" }) })).status, 200);
-  const job = (await (await get(`${base}/search?q=analyst`)).text()).match(/\/jobs\/(sample%3A[^"?&]+)"/);
+  const job = (await (await get(`${base}/library?q=analyst&place=any&sponsor=any&fn=any`)).text()).match(/data-job-key="(sample:[^"]+)"/);
   assert.ok(job, "a sample job to want");
   const want = await page("/api/cards", { method: "POST", body: JSON.stringify({ job_key: decodeURIComponent(job[1]) }) });
   assert.equal(want.status, 200);

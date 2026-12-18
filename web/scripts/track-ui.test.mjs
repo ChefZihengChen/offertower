@@ -253,10 +253,10 @@ test("the daily email check: which state the area shows, and what each line says
   assert.equal(M.syncHint(en), "Only checks email since the last sync");
   assert.equal(M.syncHint(zh, false), "第一次会查最近 30 天的邮件");
   // Applications only points to the daily switch (its place is one constant, moved with the block)
-  assert.equal(M.SETTINGS_PLACE.href, "/profile#email-alerts");
-  assert.equal(M.scheduleWhereText(zh, false, "07:00"), "每天自动同步在「我的档案」里开 →");
-  assert.equal(M.scheduleWhereText(zh, true, "07:30"), "后台每天 7:30 自动同步，在「我的档案」里改 →");
-  assert.equal(M.scheduleWhereText(en, false, "07:00"), "Daily sync can be turned on in Profile →");
+  assert.equal(M.SETTINGS_PLACE.href, "/settings#email-alerts");
+  assert.equal(M.scheduleWhereText(zh, false, "07:00"), "每天自动同步在「设置」里开 →");
+  assert.equal(M.scheduleWhereText(zh, true, "07:30"), "后台每天 7:30 自动同步，在「设置」里改 →");
+  assert.equal(M.scheduleWhereText(en, false, "07:00"), "Daily sync can be turned on in Settings →");
   // the settings block: the switch's state, the last sync, the next one
   assert.equal(M.scheduleLabel(zh), "后台定时看邮件");
   assert.equal(M.scheduleOnText(zh, "07:00", "Codex", "明天 7:00"), "开着：每天 7:00 用 Codex 同步一次，下次是明天 7:00。");
@@ -302,7 +302,7 @@ test("the daily email check: which state the area shows, and what each line says
     assert.match(M.failText(en, reason, "Codex", "07:00"), /Try again|tomorrow/, String(reason));
   }
   assert.equal(M.failText(zh, "signed_out", "Claude Code", "07:00"), "Claude Code 退出登录了。打开它登录一次，再点「再试一次」。");
-  assert.equal(M.failText(zh, "other", "Codex", "07:00"), "没同步成，原因不明。你的资料没受影响。点「再试一次」；还不行就在「我的档案」里断开邮箱，再同步一次。");
+  assert.equal(M.failText(zh, "other", "Codex", "07:00"), "没同步成，原因不明。你的资料没受影响。点「再试一次」；还不行就在「设置」里断开邮箱，再同步一次。");
   assert.doesNotMatch(M.failText(zh, "no_gmail", "Codex", "07:00"), /Antigravity/);
   assert.equal(M.dialogTitle(zh, at(16, 7, 0), now), "今天早上没同步成");
   assert.equal(M.dialogTitle(en, at(15, 7, 0), now), "The sync yesterday didn't work");
@@ -355,9 +355,16 @@ test("the email area: stop, undo and turn off are there; polling only while a ch
   assert.match(popup, /send\("\/api\/mail\/sync", \{\}\)/);
   assert.match(hook, /if \(!going\) return;[\s\S]*setInterval/);
   assert.match(hook, /clearInterval/);
-  // the profile shows the block (until the settings page takes it)
+  // the settings page holds the block in its "Email tracking" section, with the line beside the title read on the server
+  // (not connected: in amber, the section open); the profile has no copy, and its old address lands on the settings page
+  const setPage = fs.readFileSync(path.join(import.meta.dirname, "../src/app/settings/page.tsx"), "utf8");
+  assert.match(setPage, /<Section \{\.\.\.at\("email-alerts"\)\}[^>]*summary=\{mailNow\.summary\} missing=\{mailNow\.missing\}>[\s\S]*?<MailSync locale=\{locale\} \/>/);
   const prof = fs.readFileSync(path.join(import.meta.dirname, "../src/app/profile/page.tsx"), "utf8");
-  assert.match(prof, /<section id="email-alerts"[\s\S]*?<MailSync locale=\{locale\} \/>/);
+  assert.doesNotMatch(prof, /MailSync/);
+  assert.match(fs.readFileSync(path.join(import.meta.dirname, "../src/app/profile/MovedHash.tsx"), "utf8"), /"email-alerts"/);
+  const sum = fs.readFileSync(path.join(import.meta.dirname, "../src/app/settings/mail-summary.ts"), "utf8");
+  assert.match(sum, /m\.attention \? \{ summary: "", missing: m\.text\.replace\(\/\^! \/, ""\) \}/, "the section adds its own '! '");
+  assert.match(settings, /if \(before && before !== lineKey\) router\.refresh\(\)/, "the line beside the title follows the block");
   const dlg = fs.readFileSync(path.join(import.meta.dirname, "../src/components/MailFailDialog.tsx"), "utf8");
   assert.equal((dlg.match(/fetch\("\/api\/mail\/open"/g) ?? []).length, 1, "one place calls open");
   assert.match(dlg, /if \(opened && Date\.now\(\) - opened\.at <= maxAgeMs\) return/, "shared, not called again");
@@ -415,7 +422,7 @@ test("the email area: stop, undo and turn off are there; polling only while a ch
   // the AI record: a line written down afterwards shows when it really ran
   const logPage = fs.readFileSync(path.join(import.meta.dirname, "../src/app/ai-log/page.tsx"), "utf8");
   assert.match(logPage, /const time = clock\(locale, ran \?\? i\.at, tz\);/);
-  assert.match(logPage, /filter\(\(c\) => logChipShown\(c\.id\)\)/);
+  assert.match(logPage, /\(c\.id !== "mail" \|\| SHOWN\.mail\)/);
   // the pop-up that came up as the page opened gives the focus to the page's title when closed
   assert.match(dlg, /querySelector<HTMLElement>\("main h1"\)/);
 });
@@ -496,7 +503,7 @@ test("the pages show the applied jobs, the stage, the way to /track, in both lan
     await pg.close();
   }
   await start();
-  for (const p of ["/today", "/apply", "/track"]) {
+  for (const p of ["/library", "/apply", "/track"]) {
     assert.match(await html(p, "zh"), /data-daily-ask[^>]*>[\s\S]*这个你投了吗？[\s\S]*Brightwater Labs/, `the daily question on ${p}`);
     assert.match(await html(p, "en"), /Did you apply to this one\?/, `the daily question on ${p} (en)`);
   }
@@ -549,13 +556,18 @@ test("the pages show the applied jobs, the stage, the way to /track, in both lan
   page = await html(`/apply/${b}`, "en");
   assert.match(page, /Now: Rejected/);
   assert.match(page, /Change it in Applications/);
-  // the profile holds the email block (sync, the daily switch; it reads its own state once open); the old three choices are gone
-  page = await html("/profile", "zh");
+  // the settings page holds the email block (sync, the background switch; it reads its own state once open); the line beside
+  // the title says email is not connected yet (this account never connected); the old three choices are gone
+  page = await html("/settings", "zh");
   assert.match(page, /可以随时手动同步，也可以打开后台定时看/);
   assert.match(page, /data-mail-sync-settings/);
-  assert.doesNotMatch(page, /在「投递跟进」页最上面开启或关掉/);
+  assert.match(page, /<details[^>]*id="email-alerts"[^>]*open=""[\s\S]*?<span aria-hidden="true">! <\/span>还没连邮箱/);
+  assert.doesNotMatch(page, /! ! /);
+  assert.doesNotMatch(page, /怎么做见「投递跟进」页底部|在「投递跟进」页最上面开启或关掉/);
   assert.doesNotMatch(page, /name="email_alerts"/);
   assert.doesNotMatch(page, /立即同步/);
-  assert.doesNotMatch(await html("/profile", "en"), /Sync now/i);
-  await html("/today", "en");
+  assert.doesNotMatch(await html("/settings", "en"), /Sync now/i);
+  // the profile no longer holds it
+  assert.doesNotMatch(await html("/profile", "zh"), /data-mail-sync-settings/);
+  await html("/library", "en");
 });

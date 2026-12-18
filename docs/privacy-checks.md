@@ -62,3 +62,8 @@ your `.privacy-patterns.local` and the open-jobhunt identity check) and gitleaks
 
 Use `example.com` / `example.edu` / `.local` emails, `555` phone numbers and `linkedin.com/in/sample`. A line that
 must hold something else can end with the comment `privacy-scan: allow`.
+
+Tests and screenshots never use a real AI: set `OJ_AI_CLAUDE` / `OJ_AI_CODEX` to a stand-in
+(`web/scripts/fixtures/fake-ai.mjs`), and `OJ_DATA_DIR` to a temporary folder.
+测试和截图都不用真的 AI：把 `OJ_AI_CLAUDE` / `OJ_AI_CODEX` 指到替身程序（`web/scripts/fixtures/fake-ai.mjs`），
+`OJ_DATA_DIR` 指到临时文件夹。

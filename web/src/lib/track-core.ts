@@ -269,7 +269,9 @@ export function trackWith({ q, one }: Db) {
     const c = await one<{ applied_at: string | null }>("select applied_at::text from cards where id = $1 and user_id = $2", [cardId, userId]);
     if (!c) return null;
     if (c.applied_at) return { changed: false };
+    // a job applied to straight from the saved list becomes a wanted one of today
     await q(`update cards set applied_at = case when $3 then coalesce(apply_clicked, now()) else now() end, apply_clicked = coalesce(apply_clicked, now()),
+                              decision = case when decision = 'saved' then 'want' else decision end, decided_at = case when decision = 'saved' then now() else decided_at end,
                               stage = 'applied', stage_at = case when $3 then coalesce(apply_clicked, now()) else now() end, ask_dismissed_at = null, unapplied = null
               where id = $1 and user_id = $2`, [cardId, userId, fromClick]);
     await q(`insert into card_updates (card_id, user_id, from_stage, to_stage, source, status, decided_at) values ($1, $2, null, 'applied', $3, 'confirmed', now())`, [cardId, userId, source]);

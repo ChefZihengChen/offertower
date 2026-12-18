@@ -1,8 +1,11 @@
+import Link from "next/link";
+import { aiStart } from "@/components/stage-text";
 import { getT } from "@/lib/locale";
+import { titled } from "@/lib/page-title";
 
 // What happens to the user's data in the local app. Keep it in step with the code: src/lib/db.ts (where data is
 // kept), src/lib/agent.ts (what the user's own AI reads and hands back).
-export const metadata = { title: "Your data" };
+export const generateMetadata = () => titled("数据说明", "Your data");
 
 function S({ h, children }: { h: string; children: React.ReactNode }) {
   return (
@@ -27,6 +30,17 @@ export default async function Privacy() {
           "The app itself sends none of your data out. Work that needs AI (reading an old resume, recording your experience, writing the base and tailored resumes, writing form answers) is handed to your own AI:")}</p>
         <p>{t("交给你自己的 AI（Claude Code、Codex 或 Antigravity，用你已有的订阅）：它在你电脑上通过 node oj.mjs 读你的档案和岗位原文，这些内容会按那个工具自己的条款发给它的 AI 服务。网页只收它交回来、并且按你的事实检查通过的结果。",
           "Your own AI (Claude Code, Codex or Antigravity, on the plan you already have): it reads your profile and the job posting on this computer through node oj.mjs, and that content goes to its AI service under that tool's own terms. The app only keeps what it hands back and what passes the check against your facts.")}</p>
+        <p>{aiStart(t)}</p>
+        <p>{t("授权了填表时，网页会把这一份申请要用的资料交给你浏览器里的插件：姓名、邮箱、电话、所在地、链接、简历和每题的答案。插件把它们填进那家公司的申请表。有些招聘系统在你点 Submit 之前就会收到简历文件。只授权生成材料时，什么都不交给插件。自愿题的答案只在这台电脑的网页和插件之间走，不给你的 AI。",
+          "When you allow form filling, the page hands the extension in your browser what that application needs: name, email, phone, location, links, resume and answers. The extension puts them into that company's form. Some hiring systems receive the resume file before you click Submit. If you allow materials only, nothing is handed to the extension. Your voluntary answers pass only between this page and the extension, never to your AI.")}{" "}
+          <Link href="/settings#apply-auth" className="underline">{t("改投递授权", "Change what you let it do")}</Link></p>
+      </S>
+
+      <S h={t("岗位从哪里来", "Where jobs come from")}>
+        <p>{t("大部分岗位由你的电脑直接从公司的公开招聘页读取。NVIDIA、Amazon、Google 等大公司的岗位来自 Stapply 的公开数据：每天第一次打开「岗位库」时，网页先看一个很小的清单文件，有新数据才弹窗告诉你并开始下载，第一次约 200 MB，以后通常更少；勾了「以后自动更新，不用每天弹」之后没有弹窗，打开时直接开始下载。没开网页时不会自己开始。和打开任何网站一样，Stapply 能看到你的网络地址（IP）；你的档案和简历不会发出去，岗位只在你的电脑上筛选，本项目不再转发。可以当天停，也可以在「设置」里长期关掉。",
+          "Your computer reads most jobs straight from companies' public job pages. Jobs from big companies such as NVIDIA, Amazon and Google come from Stapply's public data: the first time you open the job library each day, the app looks at a small list file, and if there is new data a pop-up says so and the download starts, about 200 MB the first time and usually less later. Once you tick \"without this pop-up\", it starts right away when you open the job library. No download starts while no page is open. As with any website, Stapply can see your network (IP) address; your profile and resume are never sent, the jobs are filtered on your computer only, and this project does not pass them on. You can stop it for the day, or turn it off in Settings.")}</p>
+        <p>{t("Stapply 对 Workday、Meta、Tesla 用了模拟浏览器的工具来绕过网站的机器人验证。我们自己的程序不这样做：只下载 Stapply 已经公开的文件；自己读招聘页时遇到机器人验证就跳过，不绕过。",
+          "Stapply uses browser-simulating tools on Workday, Meta and Tesla to get past those sites' bot checks. This program does not do that: it only downloads the files Stapply already published, and when it meets a bot check while reading a job board itself, it skips the board.")}</p>
       </S>
 
       <S h={t("担保数据", "Sponsorship data")}>

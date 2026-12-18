@@ -51,11 +51,11 @@ end $$;
 
 -- ---------------------------------------------------------------- retention: closed jobs stop taking space
 -- Called at the end of every daily run (POST /rest/v1/rpc/jobs_retention with the secret key).
---   1. closed for strip_days or more, and no card that is wanted or still waiting in a feed: the text, the parse
+--   1. closed for strip_days or more, and no card that is wanted, saved or still waiting in a feed: the text, the parse
 --      and jd_hash are emptied. The empty jd_hash is the signal: if the job comes back, the daily run reads and
 --      parses it again (pipeline/common.py job_done) instead of reopening a row without a JD.
 --   2. closed for delete_days or more and no card at all: the row is deleted.
---   3. closed with a wanted card: everything stays (the user may regenerate the materials).
+--   3. closed with a wanted or saved card: everything stays (the user may regenerate the materials).
 -- A waiting card is live on the same test the site uses (web/src/lib/cards.ts: expires_on is null or not passed).
 -- Rows the pipeline dropped and later closed already have no text and no jd_hash; rule 2 removes them.
 create or replace function public.jobs_retention(strip_days int default 3, delete_days int default 14)
@@ -66,7 +66,7 @@ begin
    where j.status = 'closed' and j.closed_on <= current_date - strip_days
      and (j.jd_hash is not null or j.jd_text is not null or j.parsed is not null)
      and not exists (select 1 from cards c where c.job_key = j.job_key
-       and (c.decision = 'want'
+       and (c.decision in ('want', 'saved')
             or (c.decision = 'pending' and coalesce(c.expires_on, current_date) >= current_date)));
   get diagnostics s = row_count;
   delete from jobs j

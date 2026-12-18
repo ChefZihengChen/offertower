@@ -12,11 +12,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { indexIsUsable, INDEX_FILE, scan, type PiiIndex } from "./pii-core.mjs";
 
-export type Purpose = "ats-form" | "posting-api" | "page-read";
+export type Purpose = "ats-form" | "posting-api" | "page-read" | "public-data";
 
 const HOSTS: Record<Exclude<Purpose, "page-read">, string[]> = {
   "ats-form": ["boards-api.greenhouse.io", "job-boards.greenhouse.io", "boards.greenhouse.io", "jobs.ashbyhq.com", "jobs.lever.co"],
   "posting-api": ["boards-api.greenhouse.io", "api.lever.co", "api.ashbyhq.com"],
+  // the optional big-company jobs: public job data, GET only, nothing of the user's in it (lib/extra-read.mjs, run in a child process)
+  "public-data": ["storage.stapply.ai"],
 };
 const PAGE_HEADERS = new Set(["user-agent", "accept", "accept-language"]);
 
@@ -47,6 +49,7 @@ export function checkOutbound(purpose: Purpose, input: string | URL, init: Reque
   const host = u.hostname.toLowerCase();
   const method = (init.method ?? "GET").toUpperCase();
   const hasBody = init.body !== undefined && init.body !== null;
+  if (purpose === "public-data" && (method !== "GET" || hasBody)) throw new OutboundBlocked(method !== "GET" ? "not_get" : "body_not_allowed");
   if (purpose === "page-read") {
     if (method !== "GET") throw new OutboundBlocked("not_get");
     if (hasBody) throw new OutboundBlocked("body_not_allowed");
@@ -60,7 +63,9 @@ export function checkOutbound(purpose: Purpose, input: string | URL, init: Reque
   return u;
 }
 
-export async function outbound(purpose: Purpose, input: string | URL, init: RequestInit = {}): Promise<Response> {
+/** The check of `outbound` without the request: for a request that another process makes (the big-company download runs in
+ *  a child process that cannot load this file on Node 20). Same refusal, same log row. Throws OutboundBlocked. */
+export async function preflight(purpose: Purpose, input: string | URL, init: RequestInit = {}): Promise<URL> {
   let u: URL;
   try { u = checkOutbound(purpose, input, init); } catch (e) {
     if (e instanceof OutboundBlocked) {
@@ -72,5 +77,9 @@ export async function outbound(purpose: Purpose, input: string | URL, init: Requ
     }
     throw e;
   }
-  return fetch(u, init);
+  return u;
+}
+
+export async function outbound(purpose: Purpose, input: string | URL, init: RequestInit = {}): Promise<Response> {
+  return fetch(await preflight(purpose, input, init), init);
 }

@@ -1,13 +1,14 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useRef, useState } from "react";
 import { tFor } from "@/lib/i18n";
 import { ApiDialog } from "./ApiDialog";
 import { useLocale } from "./LocaleProvider";
-import { Toast, toastKey, type ToastMsg } from "./Toast";
+import { toast } from "./Toast";
 import { box, field, focusRing, link } from "./ui";
 import { setApiBilling, setApiCap } from "./guard-client";
-import { apiSummary, CAP_OPTIONS, lastRunText } from "./guard-text";
+import { apiCeilingText, apiSummary, CAP_OPTIONS, lastRunText } from "./guard-text";
 import { refreshGuard, useGuardState } from "./useGuardState";
 
 // "AI 怎么付费" in the profile (docs/specs/AI底线_设计.md 3.2): one switch, off by default; turning it on goes through
@@ -17,13 +18,13 @@ import { refreshGuard, useGuardState } from "./useGuardState";
 
 export function ApiBilling({ live }: { live: boolean }) {
   const t = tFor(useLocale());
+  // the section's own summary line (app/profile/page.tsx) is drawn on the server: after a change here it is drawn again
+  const router = useRouter();
   const s = useGuardState();
   const a = s?.api;
   const [dialog, setDialog] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [toast, setToast] = useState<ToastMsg | null>(null);
-  const done = useCallback(() => setToast(null), [setToast]);
   const sw = useRef<HTMLButtonElement>(null);
   const on = !!a?.allowed;
   const close = useCallback(() => { setDialog(false); requestAnimationFrame(() => sw.current?.focus()); }, []);
@@ -32,9 +33,10 @@ export function ApiBilling({ live }: { live: boolean }) {
     setBusy(true); setErr(null);
     const r = await setApiBilling({ on: false });
     await refreshGuard();
+    router.refresh();
     setBusy(false);
     if (!r.ok) { setErr(t("没关成，开关还开着。再点一次。", "Not turned off; it's still on. Press again.")); return; }
-    setToast({ key: toastKey(), text: t("已改回只用订阅。正在用 API 写的已经停下。", "Back to your plan only. Anything running on the API has stopped.") });
+    toast({ text: t("已改回只用订阅。正在用 API 写的已经停下。", "Back to your plan only. Anything running on the API has stopped.") });
   }
   async function changeCap(cap: number) {
     if (!a) return;
@@ -42,8 +44,9 @@ export function ApiBilling({ live }: { live: boolean }) {
     // only the day's number changes: no new yes, no token (POST /api/guard/api/cap)
     const r = await setApiCap(cap);
     await refreshGuard();
+    router.refresh();
     setErr(r.ok ? null : t("没存上，再选一次。", "Not saved; choose again."));
-    if (r.ok) setToast({ key: toastKey(), text: t(`已保存：每天最多 ${cap} 份。`, `Saved: at most ${cap} a day.`) });
+    if (r.ok) toast({ text: t(`已保存：每天最多 ${cap} 份。`, `Saved: at most ${cap} a day.`) });
   }
 
   const showSwitch = live || on || !!a?.consentOld;
@@ -83,6 +86,7 @@ export function ApiBilling({ live }: { live: boolean }) {
             </select>
             <span>{t(`份 · 今天用了 ${a.usedToday} 份`, `· ${a.usedToday} used today`)}</span>
           </p>
+          <p className="text-slate-600" data-api-ceiling>{apiCeilingText(t)}</p>
           {a.consentedAt && <p className="text-slate-600">{t(`${a.consentedAt.slice(0, 10)} 同意的说明（版本 ${a.consentVersion}）`, `Guide agreed on ${a.consentedAt.slice(0, 10)} (version ${a.consentVersion})`)}</p>}
           {lastRunText(t, a.lastBilling) && <p className="text-slate-600">{lastRunText(t, a.lastBilling)}</p>}
           <p className="text-slate-600">{t("关掉后马上改回只用订阅，正在用 API 写的会停下。", "Turning this off goes back to your plan at once; anything running on the API stops.")}</p>
@@ -92,9 +96,8 @@ export function ApiBilling({ live }: { live: boolean }) {
       <p className="mt-2 text-sm"><Link href="/help/api" className={link}>{t("用 API 付费要注意什么 →", "What to know before paying by API →")}</Link></p>
       {dialog && a && (
         <ApiDialog docVersion={a.docVersion} cap0={a.cap} updated={a.consentOld} onClose={close}
-          onDone={(cap) => { close(); setToast({ key: toastKey(), text: t(`已允许用 API，每天最多 ${cap} 份。`, `API billing allowed, ${cap} a day at most.`) }); }} />
+          onDone={(cap) => { close(); router.refresh(); toast({ text: t(`已允许用 API，每天最多 ${cap} 份。`, `API billing allowed, ${cap} a day at most.`) }); }} />
       )}
-      <Toast msg={toast} onDone={done} />
     </div>
   );
 }

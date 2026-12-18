@@ -16,7 +16,8 @@ test("profile answers by fixed rules", () => {
   assert.equal(kindOf(row("Will you now or in the future require visa sponsorship?", { type: "select", options: ["Yes", "No"] })).value, "Yes");
   // the question asked the other way round
   assert.equal(kindOf(row("Are you able to work in the US without requiring sponsorship?", { type: "select", options: ["Yes", "No"] })).value, "No");
-  assert.equal(kindOf(row("Do you require sponsorship?", { type: "select", options: ["Yes, I will require sponsorship", "No, I will not"] })).value, "Yes, I will require sponsorship");
+  // an option with words after Yes / No is a third meaning: the user chooses
+  assert.equal(kindOf(row("Do you require sponsorship?", { type: "select", options: ["Yes, I will require sponsorship", "No, I will not"] })).value, "");
 });
 
 test("what goes to the model, to the user, or nowhere", () => {
@@ -46,7 +47,8 @@ test("sponsorship and work authorization never go to the model", () => {
     row("Are you a U.S. citizen or permanent resident?", { type: "select", options: ["Yes", "No"] }),
     row("Are you on OPT or CPT?", { type: "select", options: ["OPT", "CPT", "Neither"] }),
     row("Please describe your immigration status", { type: "textarea" }),
-    row("Question 7", { id: "work_authorization_details", type: "textarea" }),
+    // (round 6: the id no longer takes part in the meaning: this box says it in its title)
+    row("Details of your work authorization", { id: "question_7", type: "textarea" }),
     row("Do you need an employment visa?", { type: "select", options: ["Yes", "No"], required: false }),
   ];
   for (const r of legal) {
@@ -66,7 +68,7 @@ test("sponsorship and work authorization never go to the model", () => {
 });
 
 test("the model's answers: options must match, empty goes to the user", () => {
-  const qs = F.classify([row("Are you over 18?", { id: "a", type: "select", options: ["Yes", "No"] }), row("Favourite tool?", { id: "b" }),
+  const qs = F.classify([row("Are you comfortable in an open-plan office?", { id: "a", type: "select", options: ["Yes", "No"] }), row("Favourite tool?", { id: "b" }),
     row("Languages", { id: "c", type: "multi", options: ["English", "Mandarin", "Spanish"] }), row("Pick one", { id: "d", type: "select", options: ["Red", "Blue"] })], known);
   const out = F.applyModel(qs, [{ id: "a", answer: "yes" }, { id: "b", answer: "" }, { id: "c", answer: "Mandarin; English; Klingon" }, { id: "d", answer: "Green" }]);
   assert.deepEqual(out.map((x) => [x.kind, x.value]), [["ai", "Yes"], ["user", ""], ["ai", "Mandarin; English"], ["user", ""]]);
@@ -82,17 +84,12 @@ const as = (visa, needs = true) => F.knownOf(profile(visa, needs),
 const got = (r, k, ctx) => F.classify([r], k, ctx)[0];
 const mine = (x) => x.kind === "user" && x.value === "";
 
-test("P0-4 sponsorship options that name visas or countries are chosen by rule, or left to the user", () => {
+test("P0-4 sponsorship options that name visas or countries are the user's: no list of visas is picked from, and no \"No\" among several Yes", () => {
   const gitlab = row("Will you now or in the future require sponsorship?", { type: "select",
     options: ["Yes, Netherlands Highly Skilled Migrant Visa", "Yes, F-1 Visa OPT (USA)", "Yes, H-1B (USA)", "No"] });
-  for (const v of ["f1_student", "f1_opt", "f1_stem_opt"]) assert.equal(got(gitlab, as(v), { country: "US" }).value, "Yes, F-1 Visa OPT (USA)", v);
-  assert.equal(got(gitlab, as("h1b"), { country: "US" }).value, "Yes, H-1B (USA)");
-  assert.equal(got(gitlab, as("f1_opt", false), { country: "US" }).value, "No");
-  // the option itself says USA, so it is right even when the job's country is not known
-  assert.equal(got(gitlab, as("f1_opt")).value, "Yes, F-1 Visa OPT (USA)");
-  // no option is this user's own: theirs to answer, never the first "Yes, ..."
-  assert.ok(mine(got(gitlab, as("h4_ead"), { country: "US" })));
-  assert.ok(mine(got(gitlab, as("other"), { country: "US" })));
+  for (const v of ["f1_student", "f1_opt", "f1_stem_opt", "h1b", "h4_ead", "other"]) assert.ok(mine(got(gitlab, as(v), { country: "US" })), v);
+  assert.ok(mine(got(gitlab, as("f1_opt", false), { country: "US" })));
+  assert.ok(mine(got(gitlab, as("f1_opt"))));
   assert.ok(mine(got(gitlab, as(null), { country: "US" })));
   const two = row("Do you need sponsorship?", { type: "select", options: ["Yes, for an H-1B transfer", "Yes, I will need a new visa", "No"] });
   assert.ok(mine(got(two, as("f1_opt"), { country: "US" })));
@@ -247,10 +244,9 @@ test("real form: GitLab's sponsorship options and country questions", () => {
   const options = ["No", "Yes, Netherlands Highly Skilled Migrant Visa", "Yes, Ireland Highly Skilled Worker Visa", "Yes, EU Blue Card",
     "Yes, USMCA Professional (TN) Visa (USA)", "Yes, F-1 Visa OPT (USA)", "Yes, but not one of the visas listed here"];
   const ask = row("Will you now or in the future require sponsorship for a visa to remain in your current location?", { type: "select", options });
-  const x = got(ask, as("f1_student"), { country: "US" });
-  assert.deepEqual([x.kind, x.value, x.hint?.code], ["profile", "Yes, F-1 Visa OPT (USA)", "visa_pick"]);
-  assert.equal(got(ask, as("f1_opt", false), { country: "US" }).value, "No");
-  assert.ok(mine(got(ask, as("h1b"), { country: "US" })), "no H-1B option: the user chooses");
+  // a list of visas is never picked from, for anyone (the user chooses)
+  for (const v of ["f1_student", "h1b"]) assert.ok(mine(got(ask, as(v), { country: "US" })), v);
+  assert.ok(mine(got(ask, as("f1_opt", false), { country: "US" })));
   assert.ok(mine(got(ask, as("f1_opt"), { country: "Canada" })));
   // the country the user lives in: only from a resume header whose city is in a US state
   const countries = ["Canada", "United Kingdom", "United States", "United States Minor Outlying Islands"];

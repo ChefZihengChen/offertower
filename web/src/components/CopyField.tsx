@@ -1,13 +1,16 @@
 "use client";
 import { useState } from "react";
 import { tFor, type Locale } from "@/lib/i18n";
+import { useTyped } from "./still-right-store";
 
-// One answer, copied with one click (PRD F14). Long answers can be edited before copying.
-export function CopyField({ label, value: v0, note, locale, cardId, field, multiline }: {
-  label: string; value: string; note?: string; locale: Locale; cardId: number; field: string; multiline?: boolean;
+// One answer, copied with one click (PRD F14). Long answers can be edited before copying. line: what 【这句还对】 calls this answer
+// (still-right-store.ts), which is about the answer as it was and not about other words in the box.
+export function CopyField({ label, value: v0, note, locale, cardId, field, multiline, line }: {
+  label: string; value: string; note?: string; locale: Locale; cardId: number; field: string; multiline?: boolean; line?: string;
 }) {
   const t = tFor(locale);
   const [value, setValue] = useState(v0);
+  useTyped(line && `/api/cards/${cardId}/confirm`, line && value !== v0 ? line : "");
   const [done, setDone] = useState(false);
   async function copy() {
     try {

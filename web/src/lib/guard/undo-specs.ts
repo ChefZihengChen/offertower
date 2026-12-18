@@ -23,7 +23,24 @@ export function trackCards(body: Record<string, unknown>): number[] {
   return [...ids].slice(0, 200);
 }
 
-export function undoSpecs(one: One): Record<"POST profile" | "POST facts" | "POST task" | "POST jobs +" | "POST track +", UndoFn> {
+/** The card numbers `want` / `unwant` name (card:<n>), whole numbers only; `job:<key>` ids name no card yet (the new card is "an id above the highest one before"). */
+export function wantCards(body: Record<string, unknown>): number[] {
+  const ids = Array.isArray(body.ids) ? body.ids : [];
+  const out = new Set<number>();
+  for (const v of ids) { const m = typeof v === "string" ? /^card:(\d{1,12})$/.exec(v) : null; if (m && Number.isSafeInteger(Number(m[1])) && Number(m[1]) > 0) out.add(Number(m[1])); }
+  return [...out].slice(0, 200);
+}
+
+/** What the page's own tailoring of one job (lib/tailor-run.ts) writes when its result passes the check: that job's pack (the resume, the
+ *  answers, made_from and the marks kept in them), its form answers, the job's row, and the English of the user's facts. The job is named
+ *  by its number. Not its task: where the page's run stands is the app's bookkeeping, and taking the materials back must not hand the
+ *  job to an AI again by itself (the user presses "Tailor materials" for that). */
+export const pageTailorSpec = (userId: string, cardId: number): Omit<UndoSpec<unknown>, "status"> => ({
+  watch: [mine("packs", "card_id = $1 and user_id = $2", [cardId, userId]), mine("cards", "id = $1 and user_id = $2", [cardId, userId]),
+    mine("form_drafts", "card_id = $1 and user_id = $2", [cardId, userId]), mine("facts", "user_id = $1", [userId])],
+  user: userId, card: cardId, label: "materials" });
+
+export function undoSpecs(one: One): Record<"POST profile" | "POST facts" | "POST task" | "POST jobs +" | "POST track +" | "POST want" | "POST unwant", UndoFn> {
   const maxId = async (table: string, userId: string) => Number((await one<{ m: number }>(`select coalesce(max(id), 0)::int as m from ${table} where user_id = $1`, [userId]))?.m ?? 0);
   return {
     "POST profile": async (u) => ({ watch: [mine("profiles", "user_id = $1", [u])], user: u, label: "profile" }),
@@ -44,6 +61,19 @@ export function undoSpecs(one: One): Record<"POST profile" | "POST facts" | "POS
     "POST jobs +": async (u, _b, c) => {
       if (c.cmd[1] !== "add") return { watch: [], user: u };   // the library import changes jobs, not the user's own data: logged, nothing to take back
       return { watch: [mine("cards", "user_id = $1 and id > $2", [u, await maxId("cards", u)]), mine("tasks", "user_id = $1 and id > $2", [u, await maxId("tasks", u)])], user: u, label: "job_added" };
+    },
+    // `want`: the cards it names by number, and the card a `job:<key>` makes (an id above the highest before), with the tailor task and prep it starts
+    "POST want": async (u, b) => {
+      const ids = wantCards(b);
+      const cardMax = await maxId("cards", u), taskMax = await maxId("tasks", u);
+      return { watch: [mine("cards", "user_id = $1 and (id = any($2::bigint[]) or id > $3)", [u, ids, cardMax]),
+        mine("tasks", "user_id = $1 and (card_id = any($2::bigint[]) or id > $3)", [u, ids, taskMax]),
+        mine("packs", "card_id = any($1::bigint[])", [ids]), mine("form_drafts", "card_id = any($1::bigint[])", [ids])], user: u, label: "want" };
+    },
+    // `unwant`: the cards it names and their tailor tasks
+    "POST unwant": async (u, b) => {
+      const ids = wantCards(b);
+      return { watch: [mine("cards", "user_id = $1 and id = any($2::bigint[])", [u, ids]), mine("tasks", "user_id = $1 and card_id = any($2::bigint[])", [u, ids])], user: u, label: "unwant" };
     },
     // the jobs the command names, by number (a number does not change); never "the jobs that are applied", which the command itself changes
     "POST track +": async (u, b) => {

@@ -1,4 +1,5 @@
 import "server-only";
+import { stopEverything } from "./ai-cli";
 import { q } from "./db";
 import { fillSampleProfile } from "./demo";
 import { getProfile, localDay, makeFeed } from "./feed";
@@ -6,7 +7,7 @@ import { getProfile, localDay, makeFeed } from "./feed";
 // Test tools (/dev/tools): try the whole loop in minutes instead of waiting for tomorrow's feed. Every action touches
 // only the local user's own rows.
 
-export type TestAction = "sample_profile" | "new_feed" | "clear_cards" | "limit_3" | "limit_default" | "restart";
+export type TestAction = "sample_profile" | "new_feed" | "clear_cards" | "restart";
 
 export async function runTest(userId: string, action: TestAction): Promise<string> {
   switch (action) {
@@ -27,21 +28,17 @@ export async function runTest(userId: string, action: TestAction): Promise<strin
     }
     case "clear_cards":
       // every card and feed of this account: today's count goes back to 0 and seen jobs can come back
+      stopEverything();
       await q("delete from cards where user_id = $1", [userId]);
       await q("delete from feeds where user_id = $1", [userId]);
       return "cleared";
-    case "limit_3":
-      await q("update profiles set daily_limit = 3 where user_id = $1", [userId]);
-      return "limit 3";
-    case "limit_default":
-      await q("update profiles set daily_limit = null where user_id = $1", [userId]);
-      return "limit default";
     case "restart":
       // back to a new account: no answers, facts, cards or feeds; onboarding starts again
+      stopEverything();
       for (const t of ["cards", "feeds", "facts", "base_resumes", "onboarding_turns"]) await q(`delete from ${t} where user_id = $1`, [userId]);
       await q(`update profiles set display_name = null, needs_sponsor = null, show_no_sponsor = false, visa_status = null, school = null, degree = null, major = null,
-                grad_date = null, target_roles = '{}', target_places = '{}', pref_view = null, resume_header = '{}'::jsonb,
-                onboarding = '{}'::jsonb, onboarded_at = null, daily_limit = null, updated_at = now() where user_id = $1`, [userId]);
+                grad_date = null, target_roles = '{}', target_places = '{}', resume_header = '{}'::jsonb,
+                onboarding = '{}'::jsonb, onboarded_at = null, updated_at = now() where user_id = $1`, [userId]);
       return "restarted";
   }
 }

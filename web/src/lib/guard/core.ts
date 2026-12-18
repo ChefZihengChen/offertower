@@ -39,7 +39,8 @@ export const WATCHED = {
                                 "rank", "score", "score_parts", "reason", "expires_on", "custom_hash", "feed_id",   // the picker's own numbers
                                 "user_touched_at"] },   // the user's mark (read on its own by the take-back: lib/guard/core.ts, `touched`)
   card_updates: { pk: ["id"], ignore: [] },
-  tasks: { pk: ["id"], ignore: ["tries", "last_error", "fetched_at"] },
+  // auto_*: where the page's own run of a task stands (lib/tailor-run.ts): the app's bookkeeping, not a decision of anybody's
+  tasks: { pk: ["id"], ignore: ["tries", "last_error", "fetched_at", "auto_state", "auto_step", "auto_error", "auto_at", "auto_draft", "auto_run"] },
   form_drafts: { pk: ["card_id"], ignore: ["state", "error", "cost_usd", "started_at", "done_at"] },   // the form drafting runs in the background
 } as const;
 export type WatchedTable = keyof typeof WATCHED;
@@ -58,7 +59,9 @@ type Op = { table: WatchedTable; pk: Row; kind: "insert" | "update" | "delete"; 
 export type { StopKind };
 /** `kind` (what sort of AI action) and `card` (which job, a card number) decide which single stops apply to the run;
  *  without `kind` it follows the actor (chat_ai chat, background_ai tailor, extension fill, mail mail). */
-export type BeginIn = { actor: Actor; action: string; subject?: string | null; tool?: string | null; billing?: Billing; kind?: StopKind; card?: number | null;
+export type BeginIn = { actor: Actor; action: string; subject?: string | null; tool?: string | null; billing?: Billing;
+  /** `null`: not any kind of AI action (the big-company update): only the whole stop covers it, never a stop of one kind, and "stop all" does not list it as cut-short AI work. */
+  kind?: StopKind | null; card?: number | null;
   /** what the run is doing now, for the page's "running" line (a short word or two; memory only, never logged) */
   step?: string };
 export type Refusal = "stopped" | "log_failed" | "not_subscription" | "api_cap" | "api_consent_old" | "mail_api_login";
@@ -75,7 +78,7 @@ const sha = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
 /** A log field: lower-case letters, digits and . _ : = , - only, so no sentence (and no name or address) fits in it. */
 export const code = (s: unknown, max = 80) => String(s ?? "").toLowerCase().replace(/[^a-z0-9_.:=,-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, max) || null;
 
-type RunInfo = { actor: Actor; action: string; subject: string | null; tool: string | null; epoch: number; billing: Billing; started: number; kind: StopKind; card: number | null; sig: string; step: string | null };
+type RunInfo = { actor: Actor; action: string; subject: string | null; tool: string | null; epoch: number; billing: Billing; started: number; kind: StopKind | null; card: number | null; sig: string; step: string | null };
 type ChildLike = { pid?: number; kill?: (signal?: NodeJS.Signals | number) => boolean; once?: (event: string, cb: () => void) => unknown };
 
 export type Deps = {
@@ -112,6 +115,7 @@ export function createGuard(deps: Deps) {
   const stickyItems = new Map<string, StopItem>();   // single stops seen as stopped: they stay so until the user resumes them on the page
   let watcher: NodeJS.Timeout | null = null;
   let exitHooked = false;
+  let closing = false;   // the app is being closed: what is ended from here on was not stopped by anyone
   const procs = procRegistry(dir);
   const stepText = (s: unknown) => (typeof s === "string" ? s.replace(/[^\p{L}\p{N} ._:/-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60) || null : null);
   /** What "stop all AI" cut short, kept over a resume until that work is started again or the user dismisses it (ai_settings.interrupted). */
@@ -125,7 +129,7 @@ export function createGuard(deps: Deps) {
   function cutShort(rs: RunInfo[]) {
     const list = [...interrupted];
     for (const r of rs) {
-      if (r.kind === "chat" || list.some((c) => c.kind === r.kind && c.card === r.card)) continue;
+      if (r.kind === "chat" || r.kind === null || list.some((c) => c.kind === r.kind && c.card === r.card)) continue;
       list.push({ kind: r.kind, card: r.card, at: now().toISOString() });
     }
     if (list.length !== interrupted.length) void setInterrupted(list.slice(-200));
@@ -165,6 +169,11 @@ export function createGuard(deps: Deps) {
   const check = (kind: StopKind | null, card: number | null, issuedAt?: number) => scopeCheck(stopState(), kind, card, issuedAt);
   const anyStopped = (st: StopState) => st.stopped || (st.items ?? []).some((i) => i.stopped);
 
+  /** Called after every stop made through the app (the marker is written and the processes are ended by then), one for each name:
+   *  a module loaded twice by the dev server replaces its own. Never for a resume: nothing starts again by itself. */
+  const stopHooks = new Map<string, () => unknown>();
+  const onStop = (name: string, fn: () => unknown) => { stopHooks.set(name, fn); };
+
   type Scope = { kind?: StopKind | null; card?: number | null };
   const isScope = (s?: Scope): boolean => !!s &&((s.kind ?? null) !== null || (s.card ?? null) !== null);
 
@@ -188,7 +197,9 @@ export function createGuard(deps: Deps) {
     killStopped();                                                                                  // then the processes (only those the stop covers)
     // the answer does not wait for a long write that holds the log: the row is added as soon as it can be (two seconds at most are waited)
     const logged = exclusive(async () => { try { await appendLog({ event: "stop", actor: by, action: "stop", subject, status: "ok", note: noteText, epoch }); } catch { /* stopped all the same */ } });
-    await Promise.race([logged, new Promise((ok) => setTimeout(ok, 2000).unref())]);
+    // code that keeps work in line is told (lib/tailor-run.ts marks what the stop covers as paused, so the page says so at once and nothing starts later)
+    const told = Promise.all([...stopHooks.values()].map(async (fn) => { try { await fn(); } catch { /* stopped all the same */ } }));
+    await Promise.race([Promise.all([logged, told]), new Promise((ok) => setTimeout(ok, 2000).unref())]);
     return stopState();
   }
 
@@ -326,7 +337,7 @@ export function createGuard(deps: Deps) {
   async function begin(p: BeginIn): Promise<Begun> {
     await ready();
     const st = stopState();
-    const kind = p.kind ?? kindOfActor(p.actor), card = p.card ?? cardOf(p.subject);
+    const kind = p.kind === undefined ? kindOfActor(p.actor) : p.kind, card = p.card ?? cardOf(p.subject);
     const sc = scopeCheck(st, kind, card);
     if (sc.stopped) { await denyOnce(p, st.epoch, sc.code === "card_stopped" ? "card_stopped" : "stopped"); return { ok: false, code: "stopped", scope: sc.code ?? "ai_stopped", level: sc.level ?? "all" }; }
     if (p.billing === "api") {
@@ -358,6 +369,23 @@ export function createGuard(deps: Deps) {
       void syncFile();
       return true;
     } catch { return false; }
+  }
+
+  /** Take up again a run an earlier start of the app began and never ended, when whoever began it can still finish it (the daily email check: its
+   *  runner went on or left a result file, which is read after a restart). Only a run of this actor, with a begin and no end, that this process does not
+   *  hold; the stop that is in force still applies. Not the startup sweep's (it leaves the actor "mail" to its owner). */
+  async function adopt(runId: string, actor: Actor): Promise<{ ok: true; epoch: number } | { ok: false; code: "live" | "unknown_run" | "stopped" | "ended" }> {
+    await ready();
+    if (runs.has(runId)) return { ok: false, code: "live" };
+    const b = (await q<{ action: string; subject: string | null; tool: string | null; actor: Actor; ended: boolean }>(
+      `select b.action, b.subject, b.tool, b.actor, exists (select 1 from ai_log e where e.run_id = b.run_id and e.event = 'end') as ended
+         from ai_log b where b.run_id = $1 and b.event = 'begin' limit 1`, [runId]))[0];
+    if (!b || b.actor !== actor) return { ok: false, code: "unknown_run" };
+    if (b.ended) return { ok: false, code: "ended" };
+    const st = stopState(), kind = kindOfActor(actor), sc = scopeCheck(st, kind, null);
+    if (sc.stopped) return { ok: false, code: "stopped" };
+    runs.set(runId, { actor, action: b.action, subject: b.subject, tool: b.tool, epoch: st.epoch, billing: "unknown", started: Date.now(), kind, card: null, sig: sc.sig, step: null });
+    return { ok: true, epoch: st.epoch };
   }
 
   /** A single log row that is not part of a run (the plug-in's handoff, a refusal). false when it could not be written. */
@@ -483,6 +511,9 @@ export function createGuard(deps: Deps) {
     cards: [["stage", "stage_at", "applied_at", "unapplied", "apply_clicked"], ["next_step", "due_on"], ["decision", "decided_at", "skip_reasons"]],
     tasks: [["status", "done_at"]],
     card_updates: [["status", "decided_at", "undone_at"]],
+    // a resume and what says whose it is and what it was made from: when the user has changed a line since (resume, issues, version), "how it
+    // was made" stays with it too, or the page would call "not tailored, the base resume" what the PDF prints from the AI's lines
+    packs: [["resume", "mode", "version", "issues", "keywords", "gaps", "made_from"]],
   };
   const groupOf = (t: WatchedTable, c: string) => (GROUPS[t] ?? []).findIndex((g) => g.includes(c));
   /** `ok`: the columns that can go back one by one; a group goes back only when all its columns (of those the write changed) can. */
@@ -651,6 +682,10 @@ export function createGuard(deps: Deps) {
               const digests = op.new_digest as Record<string, string>;
               const back = Object.keys(op.old ?? {}).filter((c) => /^[a-z_][a-z0-9_]*$/.test(c) && c in cur);
               let ok = adjustGroups(t, back, back.filter((c) => colDigest(cur[c]) === digests[c]));
+              // a task goes back to "open" only while its job has no newer open one (a job has one open task: the user asked for it again since)
+              if (t === "tasks" && op.old?.status === "open" && cur.status !== "open" && ok.includes("status")
+                && (await q("select 1 from tasks where user_id = $1 and kind = $2 and coalesce(card_id, 0) = coalesce($3::bigint, 0) and status = 'open' and id <> $4 limit 1", [cur.user_id, cur.kind, cur.card_id ?? null, cur.id])).length)
+                ok = ok.filter((c) => !GROUPS.tasks![0].includes(c));
               // the same job's progress, its history and its task are one: when one of them is held back, the others of this record are too
               const heldBack = keep.has(op);
               const progress = t === "cards" ? GROUPS.cards![0] : t === "tasks" ? GROUPS.tasks![0] : [];
@@ -780,7 +815,7 @@ export function createGuard(deps: Deps) {
       class Preview extends Error {}
       try { await exclusive(() => db.tx(async () => { await each(true); throw new Preview(); })); } catch (e) { if (!(e instanceof Preview)) throw e; } finally { void syncFile(); }
     } else await each(false);
-    const running = [...runs.entries()].filter(([id]) => runId === "today" || id === runId).map(([id, r]) => ({ runId: id, who: r.actor, label: r.action, jobId: jobOf(r.subject) }));
+    const running = [...runs.entries()].filter(([id, r]) => r.kind !== null && (runId === "today" || id === runId)).map(([id, r]) => ({ runId: id, who: r.actor, label: r.action, jobId: jobOf(r.subject) }));
     return { done: restored, records: done.length, items, partial, kept, refused, running, preview: o.preview === true };
   }
 
@@ -1100,6 +1135,15 @@ export function createGuard(deps: Deps) {
         // background AI processes an app that was killed (kill -9, a crash) left behind: ended, and said in the log
         const swept = procs.sweep();
         if (swept.killed) await exclusive(() => appendLog({ event: "orphan_cleanup", actor: "system", action: "orphan_cleanup", status: "ok", note: `killed=${swept.killed}`, epoch: stopState().epoch }));
+        // ...and the runs it left: begun, never ended. Each gets its end now ("stopped", app_closed), or the record would say "still
+        // running" for ever. This process has begun none yet (begin waits for this), so every run without an end is an earlier app's.
+        const left = await q<{ run_id: string; actor: Actor; action: string; subject: string | null; tool: string | null }>(
+          `select b.run_id, b.actor, b.action, b.subject, b.tool from ai_log b
+            where b.event = 'begin' and b.run_id is not null and b.actor <> 'mail' and not exists (select 1 from ai_log e where e.run_id = b.run_id and e.event = 'end') order by b.seq`);
+        for (const r of left) {
+          if (runs.has(r.run_id)) continue;
+          await exclusive(() => appendLog({ event: "end", run_id: r.run_id, actor: r.actor, action: r.action, subject: r.subject, tool: r.tool, status: "stopped", note: "app_closed", epoch: stopState().epoch }));
+        }
         try {
           const cuts = (await q<{ i: unknown }>("select interrupted as i from ai_settings where id"))[0]?.i;
           interrupted = Array.isArray(cuts) ? cuts.filter((c): c is Cut => !!c && (c.kind === null || KINDS.includes(c.kind)) && (c.card === null || Number.isSafeInteger(c.card)) && typeof c.at === "string") : [];
@@ -1185,7 +1229,7 @@ export function createGuard(deps: Deps) {
     children.add(c);
     // closing the app (Ctrl+C, kill, closed terminal, a normal exit) takes the processes with it; kill -9 cannot be caught:
     // the written-down list (procs.ts) is how the next start ends what was left
-    if (!exitHooked) { exitHooked = true; killOnClose(() => { for (const x of children) killChild(x); procs.removeMine(); }); }
+    if (!exitHooked) { exitHooked = true; killOnClose(() => { closing = true; for (const x of children) killChild(x); procs.removeMine(); }); }
     procs.add(proc.pid, c.group);
     proc.once?.("exit", () => { children.delete(c); procs.remove(proc.pid); });
     killStopped();
@@ -1237,7 +1281,7 @@ export function createGuard(deps: Deps) {
     const nm = (card: number | null) => ({ company: (card && names.get(card)?.company) || null, title: (card && names.get(card)?.title) || null });
     // the shape docs/specs/AI底线_设计.md G1 asks for. Company and title are looked up now and are not in the log.
     return { stopped: st.stopped, stoppedAt: st.stopped ? st.at || null : null, stoppedBy: st.stopped ? (st.broken ? "unreadable" : st.by === "ai" ? "ai" : "web") : null,
-      running: [...runs.entries()].map(([id, r]) => ({ runId: id, who: r.actor, label: r.action, jobId: jobOf(r.subject), kind: r.kind, card: r.card, ...nm(r.card), step: r.step })),
+      running: [...runs.entries()].filter(([, r]) => r.kind !== null).map(([id, r]) => ({ runId: id, who: r.actor, label: r.action, jobId: jobOf(r.subject), kind: r.kind, card: r.card, ...nm(r.card), step: r.step })),
       stoppedItems: items.map((i) => ({ kind: i.kind, card: i.card, at: i.at || null, by: i.by === "ai" ? "ai" : "web", ...nm(i.card) })),
       /** what "stop all AI" cut short, kept until it is started again or dismissed (POST /api/guard/interrupted) */
       interrupted: interrupted.map((c) => ({ kind: c.kind, card: c.card, at: c.at, ...nm(c.card) })),
@@ -1287,7 +1331,13 @@ export function createGuard(deps: Deps) {
   }
   function cutNone(c: { runId: string; proc: ChildLike; group: boolean }) { killChild(c); children.delete(c); }
 
-  return { progress, setDailyCap, skipMail, dismissInterrupted, purgeUndo, restartBackup, refusedCall, stopState, check, stop, resume, begin, end, note, commit, child, killAll, billingSeen, setApi, settings, status, undoOne, undoRun, undoCancel, listRuns, verify, syncFile, ready, fingerprint, drainQueue,
+  /** May a run be paid by API now: the user turned it on, and agreed to this version of the notice. */
+  const apiAllowed = async () => apiOn(await settings());
+  /** True once the app is being closed (Ctrl+C, kill, a closed terminal): a run whose process is ended then was not stopped and not
+   *  refused; whoever started it leaves it as it is, so that the next start can go on with it. */
+  const isClosing = () => closing;
+
+  return { adopt, onStop, apiAllowed, isClosing, progress, setDailyCap, skipMail, dismissInterrupted, purgeUndo, restartBackup, refusedCall, stopState, check, stop, resume, begin, end, note, commit, child, killAll, billingSeen, setApi, settings, status, undoOne, undoRun, undoCancel, listRuns, verify, syncFile, ready, fingerprint, drainQueue,
     openRuns: () => runs.size, childCount: () => children.size };
 }
 

@@ -14,10 +14,10 @@ export default async function NotFound() {
         {t("这个地址可能写错了，或者这个页面已经不在了。你的档案、岗位和简历不受影响。",
            "The address may be mistyped, or the page may no longer exist. Your profile, jobs and resumes are not affected.")}
       </p>
-      {/* the home page opens today's jobs, so the second way out goes somewhere else */}
+      {/* the home page opens the job library, so the second way out goes somewhere else */}
       <div className="mt-6 flex flex-wrap items-center gap-2">
-        <Link href="/today" className={btn.primary}>{t("去今天的岗位", "Go to today's jobs")}</Link>
-        <Link href="/apply" className={btn.secondary}>{t("看要投的", "See jobs to apply")}</Link>
+        <Link href="/library" className={btn.primary}>{t("去岗位库", "Go to the job library")}</Link>
+        <Link href="/apply" className={btn.secondary}>{t("去等待投递", "Go to Ready to apply")}</Link>
       </div>
     </div>
   );

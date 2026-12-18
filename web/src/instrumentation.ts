@@ -10,4 +10,6 @@ export async function register() {
   (await import("./lib/refresh")).startAutoRefresh();
   // the daily email check takes in what its last runs left (lib/mail-auto.ts); OJ_MAIL_AUTO=0 turns it off
   (await import("./lib/mail-auto")).startMailAuto();
+  // materials the user asked for before the app was closed are gone on with (lib/tailor-run.ts); paused ones are not
+  (await import("./lib/tailor-run")).resumeAfterStart();
 }

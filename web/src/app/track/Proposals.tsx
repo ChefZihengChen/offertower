@@ -1,6 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { companyWord } from "@/components/company";
 import { MAIL_CHANGED } from "@/components/MailFailDialog";
 import { box, btn } from "@/components/ui";
 import { tFor, type Locale } from "@/lib/i18n";
@@ -97,6 +98,8 @@ export function Proposals({ locale, proposals, today, stageAt, tz }: { locale: L
           }
           const companies = [...new Set(p.candidates.map((c) => c.company.toLowerCase()))];
           let question: string;
+          // a job saved with no company name: "No company given", never the stored mark (components/company.ts)
+          const cn = p.card ? companyWord(t, p.card.company) : "";
           if (!p.card)
             question = companies.length === 1
               ? t(`${p.candidates[0].company} 的邮件像是${kind}，这家你投了 ${p.candidates.length} 个，是哪一个？`,
@@ -105,13 +108,13 @@ export function Proposals({ locale, proposals, today, stageAt, tz }: { locale: L
                 `An email looks like ${kind}, but its sender isn't among the companies you applied to (maybe a recruiter or a parent company). Which job?`);
           else if (p.user_changed) {
             const mine = stageAt[p.card.id] ? shortDate(dayOf(stageAt[p.card.id], tz), today) : "";
-            question = t(`${p.card.company}：你${mine ? ` ${mine} ` : ""}自己改成了「${stageName(t, p.card.stage)}」，${edate ? `${edate} 的` : ""}邮件看着像${kind}。`,
-              `${p.card.company}: you set it to ${stageName(t, p.card.stage)}${mine ? ` on ${mine}` : ""}; the email${edate ? ` of ${edate}` : ""} looks like ${kind}.`);
+            question = t(`${cn}：你${mine ? ` ${mine} ` : ""}自己改成了「${stageName(t, p.card.stage)}」，${edate ? `${edate} 的` : ""}邮件看着像${kind}。`,
+              `${cn}: you set it to ${stageName(t, p.card.stage)}${mine ? ` on ${mine}` : ""}; the email${edate ? ` of ${edate}` : ""} looks like ${kind}.`);
           } else if (p.regress)
-            question = t(`${p.card.company}：现在是「${stageName(t, p.card.stage)}」，${edate ? `${edate} 的` : ""}邮件看着像${kind}，改了会往回退。`,
-              `${p.card.company}: it is at ${stageName(t, p.card.stage)} now; the email${edate ? ` of ${edate}` : ""} looks like ${kind}, which would move it back.`);
+            question = t(`${cn}：现在是「${stageName(t, p.card.stage)}」，${edate ? `${edate} 的` : ""}邮件看着像${kind}，改了会往回退。`,
+              `${cn}: it is at ${stageName(t, p.card.stage)} now; the email${edate ? ` of ${edate}` : ""} looks like ${kind}, which would move it back.`);
           else
-            question = t(`${p.card.company} · ${p.card.title}：${stageName(t, p.card.stage)} → ${to}`, `${p.card.company} · ${p.card.title}: ${stageName(t, p.card.stage)} → ${to}`);
+            question = t(`${cn} · ${p.card.title}：${stageName(t, p.card.stage)} → ${to}`, `${cn} · ${p.card.title}: ${stageName(t, p.card.stage)} → ${to}`);
           return (
             <li key={p.id} data-proposal={p.id} className="rounded-md border border-amber-200 bg-white p-3 text-slate-800">
               <p className="break-words">{question}</p>
@@ -148,7 +151,7 @@ export function Proposals({ locale, proposals, today, stageAt, tz }: { locale: L
                   <>
                     {p.candidates.map((c) => (
                       <button key={c.id} type="button" disabled={busy !== null} onClick={() => answer(p, c.id)} className={`${btn.secondarySm} max-w-full break-words`}>
-                        {companies.length === 1 ? c.title : `${c.company} · ${c.title}`}</button>
+                        {companies.length === 1 ? c.title : `${companyWord(t, c.company)} · ${c.title}`}</button>
                     ))}
                     <button type="button" disabled={busy !== null} onClick={() => answer(p, null)} className={btn.secondarySm}>{t("都不是", "None of these")}</button>
                   </>

@@ -38,6 +38,10 @@ export const COMMANDS: Record<string, Spec> = {
   "POST task": { action: "task_submit", kind: "write", undo: UNDO["POST task"] },
   "POST jobs +": { action: "jobs", kind: "write", undo: UNDO["POST jobs +"] },
   "POST track +": { action: "track_submit", kind: "write", undo: UNDO["POST track +"] },
+  // hands-off applying: the AI picks the day's jobs, marks them wanted (the day's goal applies) and takes a mark back
+  "GET jobs +": { action: "jobs_pick", kind: "read" },
+  "POST want": { action: "jobs_want", kind: "write", undo: UNDO["POST want"] },
+  "POST unwant": { action: "jobs_unwant", kind: "write", undo: UNDO["POST unwant"] },
 };
 
 export const actionOf = (spec: Spec, key: string, cmd: string[], reveal: boolean) =>
@@ -97,5 +101,5 @@ export async function subjectOf(cmd: string[], userId: string, taskNo: number | 
     const r = await one<{ card_id: number | null }>("select card_id::int from tasks where id = $1 and user_id = $2", [taskNo, userId]);
     return r?.card_id ? `card:${r.card_id}` : `task:${taskNo}`;
   }
-  return ["profile", "facts", "tasks", "track", "jobs", "applied", "interview"].includes(cmd[0]) ? cmd[0] : null;
+  return ["profile", "facts", "tasks", "track", "jobs", "applied", "interview", "want", "unwant"].includes(cmd[0]) ? cmd[0] : null;
 }

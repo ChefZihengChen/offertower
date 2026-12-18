@@ -1,7 +1,8 @@
 import "server-only";
 import { json, one, q } from "./db";
-import { candidates, feedbackOf, feedSize, meOf, pickFeed, score } from "./match";
+import { candidates, feedbackOf, meOf, PER_DAY, pickFeed, score } from "./match";
 import type { MatchProfile } from "./match";
+import { asCorrected } from "./resume";
 import type { Fact } from "./types";
 import { replaceSampleCards } from "./feed-sample-core.mjs";
 
@@ -35,13 +36,21 @@ export function localDay(timezone: string | null | undefined, now = new Date()) 
 export async function getProfile(userId: string) {
   // seeking: what the user is looking for (db/parts/70_match.sql); null until they answer
   return one<MatchProfile>(`select user_id::text, display_name, needs_sponsor, show_no_sponsor, visa_status, school, degree, major, grad_date::text,
-    target_roles, target_places, seeking, locale, timezone, pref_view, resume_header, onboarding, onboarded_at::text, daily_limit
+    target_roles, target_places, seeking, locale, timezone, resume_header, onboarding, onboarded_at::text
     from profiles where user_id = $1`, [userId]);
 }
 
-export async function getFacts(userId: string) {
-  return q<Fact>("select id::int, kind, section, content, source_turn::int, confirmed from facts where user_id = $1 order by id", [userId]);
-}
+/** A moment the way content.was has it (app/api/facts), to be compared with the ones of the facts. */
+export const stamp = (col: string) => `to_char(${col} at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+/** The facts as they are on file (app/api/facts changes them). For a few days an edit moved the quote to quote_before on file: it is the
+ *  quote again here, and asCorrected takes out of it what the user corrected, beside the other facts read from it too. */
+const FACTS_ON_FILE = `select id::int, kind, section, source_turn::int, confirmed,
+    to_char(created_at at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as created_at, to_char(updated_at at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as updated_at,
+    case when content ? 'quote_before' then (content - 'quote_before') || jsonb_build_object('quote', coalesce(content->'quote', content->'quote_before')) else content end as content
+  from facts where user_id = $1 order by id`;
+export const factsOnFile = (userId: string) => q<Fact>(FACTS_ON_FILE, [userId]);
+/** The facts as everything that prints, checks or shows them has to have them: what the user corrected counts nowhere any more. */
+export const getFacts = async (userId: string) => asCorrected(await factsOnFile(userId));
 
 export type FeedResult = { feedId: number | null; n: number; day: string; existed: boolean; skipped?: string };
 
@@ -60,7 +69,7 @@ export async function makeFeed(userId: string, opts: { now?: Date } = {}): Promi
   const skills = me.skills;
   const [fb, pool] = await Promise.all([feedbackOf(userId), candidates(p, me, now)]);
   const scored = pool.filter((j) => !fb.companies.has(j.company)).map((j) => score(j, p, me, fb, now));
-  const picks = pickFeed(scored, now, feedSize(p.daily_limit));
+  const picks = pickFeed(scored, now, PER_DAY);
 
   const expires = localDay(p.timezone, new Date(now.getTime() + KEEP_DAYS * 86400000));
   const rows = picks.map((s, i) => ({
@@ -103,7 +112,7 @@ export async function replaceSampleFeeds(opts: { now?: Date } = {}): Promise<{ r
       if (!p) continue;
       const day = localDay(p.timezone, now);
       const r = await replaceSampleCards({ query: (sql, params) => q(sql, params) }, {
-        userId: u.user_id, day, size: feedSize(p.daily_limit),
+        userId: u.user_id, day, size: PER_DAY,
         expires: localDay(p.timezone, new Date(now.getTime() + KEEP_DAYS * 86400000)),
         pickFn: async (need) => {
           const me = meOf(p, await getFacts(u.user_id), now);

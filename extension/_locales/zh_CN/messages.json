@@ -12,10 +12,22 @@
     "message": "收起"
   },
   "noForm": {
-    "message": "没在这一页找到申请表。如果表在另一页，打开后这里会接着填。"
+    "message": "没在这一页找到申请表。可能要先点页面上的 Apply，也可能岗位已经关了。"
   },
   "filling": {
-    "message": "正在帮你填表…"
+    "message": "正在帮你填表…几秒就好。"
+  },
+  "typing": {
+    "message": "你在打字，我先等一下…你停手几秒后我会接着填，也可以先点别处"
+  },
+  "preN": {
+    "message": "表上原有 $1 项，请核对"
+  },
+  "preRow": {
+    "message": "表上：$1 · 你的档案：$2"
+  },
+  "preForm": {
+    "message": "表上：$1"
   },
   "tagNeed": {
     "message": "需要你自己答"
@@ -27,10 +39,13 @@
     "message": "请手动上传简历"
   },
   "tagVoluntary": {
-    "message": "自愿填写，由你决定"
+    "message": "没有对应的选项，可以不填"
   },
   "tagVoluntaryReq": {
-    "message": "必填，怎么答由你决定"
+    "message": "必填，要你自己答"
+  },
+  "tagSign": {
+    "message": "签名和日期请你本人填"
   },
   "tagConsent": {
     "message": "条款，读后自己决定"
@@ -45,10 +60,7 @@
     "message": "。"
   },
   "leftN": {
-    "message": "还有 $1 项要你处理："
-  },
-  "leftYours": {
-    "message": "剩下的由你决定："
+    "message": "要你处理 $1 项"
   },
   "checkThenSubmit": {
     "message": "检查一遍，然后点页面上的 Submit 提交。提交成功后，这里会自动记为「已申请」。"
@@ -76,5 +88,119 @@
   },
   "optSaved": {
     "message": "已保存。"
+  },
+  "tagWdVoluntary": {
+    "message": "自愿填写，由你决定"
+  },
+  "checkN": {
+    "message": "已替你选好的 $1 项，提交前请核对"
+  },
+  "tagAiText": {
+    "message": "AI 写的"
+  },
+  "labelAiText": {
+    "message": "AI 写的，请核对"
+  },
+  "tagAi": {
+    "message": "AI 代选"
+  },
+  "labelAi": {
+    "message": "AI 代选的，请核对"
+  },
+  "yoursN": {
+    "message": "由你决定 $1 项"
+  },
+  "labelNeed": {
+    "message": "要你处理"
+  },
+  "labelCheck": {
+    "message": "按你的档案填的，请核对"
+  },
+  "labelYours": {
+    "message": "由你决定"
+  },
+  "fixProfile": {
+    "message": "答案不对？这张表直接在页面上改；以后的表到「我的档案」改 ↗"
+  },
+  "batchPos": {
+    "message": "第 $1 / $2 份"
+  },
+  "nextNamed": {
+    "message": "下一份：$1 →"
+  },
+  "skipToNext": {
+    "message": "先不投这份，去下一份 →"
+  },
+  "batchEnd": {
+    "message": "这批看完了。"
+  },
+  "batchLeft": {
+    "message": "还有 $1 份没提交，标签页还开着。"
+  },
+  "backToList": {
+    "message": "回到「要投的」→"
+  },
+  "captchaLabel": {
+    "message": "验证码"
+  },
+  "captchaTag": {
+    "message": "要你本人完成"
+  },
+  "captchaNote": {
+    "message": "这一页有验证码，请你本人完成。插件不会点它。"
+  },
+  "wdAccount": {
+    "message": "这家公司要先有账号才能申请。请你本人注册或登录，插件不代办，也不会读你的密码。"
+  },
+  "wdManual": {
+    "message": "这家的表请你自己填，答案在 Open JobHunt 的申请页上可以复制。"
+  },
+  "partlyFilled": {
+    "message": "这张表只填了一部分。"
+  },
+  "revoked": {
+    "message": "授权已改，插件不再填这张表。投了的话，回网页勾「我已申请」。"
+  },
+  "notConfirmed": {
+    "message": "没能确认授权，这张表先没填。请确认 Open JobHunt 开着，再点重试。"
+  },
+  "tickedWord": {
+    "message": "已勾选"
+  },
+  "unTickedWord": {
+    "message": "未勾选"
+  },
+  "tagMine": {
+    "message": "你改过"
+  },
+  "tagF1Work": {
+    "message": "你是 F-1 在读，还没确认 CPT 或 OPT 已批，请自己答这一题；也可以去档案页回答"
+  },
+  "keyLost": {
+    "message": "插件在填搜索框时你按的键没能补回去，请检查刚才打的字"
+  },
+  "tagPrefilled": {
+    "message": "表上已有答案，请核对"
+  },
+  "labelPrefilled": {
+    "message": "已有答案，请核对"
+  },
+  "mineN": {
+    "message": "你改过 $1 项"
+  },
+  "tagLegal": {
+    "message": "这是法律身份方面的问题，档案里的信息不足以确定答案：请自己如实回答。"
+  },
+  "tagSomeoneElse": {
+    "message": "没能确定这是在问你本人，请自己填。"
+  },
+  "notConfirmedStopped": {
+    "message": "没能确认授权。请确认 Open JobHunt 开着，再点重试。"
+  },
+  "resumeAttached": {
+    "message": "简历已经附上，不想投的话请你自己在表单里移除。"
+  },
+  "retry": {
+    "message": "重试"
   }
 }

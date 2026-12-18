@@ -9,7 +9,7 @@ import path from "node:path";
 
 const ROOT = path.join(import.meta.dirname, "..", "..");
 const LIMIT = 24000;
-const SKILLS = ["oj-start", "oj-tailor", "oj-today", "oj-refresh"];
+const SKILLS = ["oj-start", "oj-tailor", "oj-today", "oj-refresh", "oj-apply"];
 
 test(".claude/skills is the same as .agents/skills", () => {
   const r = spawnSync(process.execPath, [path.join(ROOT, "tools", "sync-skills.mjs"), "--check"], { encoding: "utf8" });
@@ -39,6 +39,22 @@ test("CLAUDE.md points to AGENTS.md, and every oj command the skills use exists"
     for (const m of fs.readFileSync(path.join(ROOT, ".agents", "skills", s, "SKILL.md"), "utf8").matchAll(/node oj\.mjs ([a-z]+(?: (?:get|set|add|next|submit))?)/g)) used.add(m[1]);
   }
   for (const c of used) assert.ok(oj.includes(`"${c}"`) || oj.includes(`sub === "${c.split(" ")[1]}"`), `oj.mjs knows "${c}"`);
+});
+
+test("oj-apply keeps its promises: ask once, never submit, never touch accounts or voluntary answers", () => {
+  const text = fs.readFileSync(path.join(ROOT, ".agents", "skills", "oj-apply", "SKILL.md"), "utf8");
+  for (const must of [/用户没说"好"之前，一个岗位也不标想投/, /绝不替用户提交申请/, /绝不替用户注册或登录/, /不碰验证码/, /你看不到、不问、不记/,
+    /没有每日限额[^\n]*`--force`/, /只有用户亲口说投了，才记/, /不编造的底线都不变/, /不给签证或法律意见/, /node oj\.mjs jobs pick N/, /node oj\.mjs want /,
+    /照 `oj-tailor` 做/]) assert.match(text, must);
+  // it works to the user's authorization, which only the user can change; no labels for kinds of people anywhere in the skills
+  for (const must of [/apply_auth/, /`materials`/, /`fill`/, /user_only/, /settings#apply-auth/, /不提插件/]) assert.match(text, must);
+  for (const s of SKILLS) assert.doesNotMatch(fs.readFileSync(path.join(ROOT, ".agents", "skills", s, "SKILL.md"), "utf8"), /海投效率党|谨慎用户|甩手党|apply_style/, s);
+  // no command that submits an application, and no made-up quota number
+  assert.doesNotMatch(text, /node oj\.mjs (submit|apply)\b/);
+  assert.doesNotMatch(text, /\d+\s*%|额度[^。\n]{0,6}\d+/);
+  // the start page and the other skills point to it
+  assert.match(fs.readFileSync(path.join(ROOT, "AGENTS.md"), "utf8"), /oj-apply/);
+  assert.match(fs.readFileSync(path.join(ROOT, ".agents", "skills", "oj-today", "SKILL.md"), "utf8"), /oj-apply/);
 });
 
 test("the permission files allow node oj.mjs and keep the app's code off limits", () => {

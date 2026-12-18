@@ -4,9 +4,11 @@ import path from "node:path";
 import { one } from "./db";
 import { jobsImport } from "./jobs-import";
 import { readState, writeState } from "./refresh-state";
+import { aiStopped, extraHooks, extraView, g as gx, liveCounts, retryNow, turnOff, turnOn } from "./extra";
+import { autoRetry, continueFill, setQuiet, shown, skipToday, startNowWhy, visit, type VisitAnswer } from "./extra-fill";
 import {
   CHECK_EVERY_MS, refreshNote, refreshOnce, shouldRefresh, swappedCount,
-  type RefreshNote,
+  type ExtraView, type RefreshNote,
 } from "./refresh-core.mjs";
 
 // The job library refreshes itself in the background while the web app runs (started from instrumentation.ts): 15 seconds
@@ -21,12 +23,17 @@ const g = globalThis as unknown as {
 };
 
 /** What the page and /api/refresh/status show. */
-export async function refreshView(): Promise<{ running: boolean; auto: boolean; lastSuccessAt: number | null; status: string | null; now: number; code: string | null; swapped: number; note: RefreshNote | null }> {
+export async function refreshView(): Promise<{ running: boolean; auto: boolean; lastSuccessAt: number | null; status: string | null; now: number; code: string | null; swapped: number; imported: number; note: RefreshNote | null; extra: ExtraView }> {
   const s = await readState();
   const running = !!g.__refreshRunning;
   const now = Date.now();
-  return { running, auto: process.env.OJ_AUTO_REFRESH !== "0", lastSuccessAt: s.lastSuccessAt, status: s.status, now, code: s.errorCode, swapped: swappedCount(s, now),
-    note: refreshNote({ running, lastSuccessAt: s.lastSuccessAt, status: s.status, code: s.errorCode }, now) };
+  const auto = process.env.OJ_AUTO_REFRESH !== "0";
+  const swapped = swappedCount(s, now);
+  gx.__extraWatchAt = now;   // a page is looking: a download that stopped may start again by itself (at most twice a day)
+  void autoRetry().catch(() => {});
+  return { running, auto, lastSuccessAt: s.lastSuccessAt, status: s.status, now, code: s.errorCode, swapped, imported: s.imported,
+    note: refreshNote({ running, lastSuccessAt: s.lastSuccessAt, status: s.status, code: s.errorCode }, now),
+    extra: await extraView(s, { running, auto, now, swapped, aiStopped: await aiStopped().catch(() => false) }) };
 }
 
 async function check(soon = false) {
@@ -39,6 +46,7 @@ async function check(soon = false) {
     g.__refreshChecked = true;
     const s = await readState();
     const onboarded = !!(await one("select 1 as x from public.profiles where onboarded_at is not null limit 1"));
+    // (the big-company download is not started here any more: only a page that is open starts it, lib/extra-fill.ts)
     const d = shouldRefresh({
       now: Date.now(), onboarded, lastSuccessAt: s.lastSuccessAt, running: false, env: process.env,
       status: s.status, lastStartedAt: s.lastStartedAt, firstCheck,
@@ -48,10 +56,11 @@ async function check(soon = false) {
     const r = await refreshOnce({
       now: Date.now, spawn, platform: process.platform, cwd: ROOT, env: process.env,
       state: { set: writeState },
+      extra: extraHooks(),
       importJobs: async () => {
-        const out = await jobsImport({});
+        const out = await jobsImport({}, undefined, true);
         if (!out.body.ok) throw Object.assign(new Error(String(out.body.message ?? "import failed")), { code: String(out.body.code ?? "failed") });
-        return { imported: Number(out.body.imported ?? 0), closed: Number(out.body.closed ?? 0) };
+        return { imported: Number(out.body.imported ?? 0), closed: Number(out.body.closed ?? 0), extra_new: Number(out.body.extra_new ?? 0), extra_skipped: Number(out.body.extra_skipped ?? 0) };
       },
     });
     ended = r.status;
@@ -83,4 +92,70 @@ export function startAutoRefresh() {
   first.unref();
   g.__refreshTimer = setInterval(() => void check(), CHECK_EVERY_MS);
   g.__refreshTimer.unref();
+}
+
+export type ExtraActionBody = { counts?: unknown; confirm?: unknown; seen?: unknown; visit?: unknown; shown?: unknown; skipToday?: unknown; continue?: unknown; quiet?: unknown; choice?: unknown; retry?: unknown };
+export type ExtraActionAnswer = { counts?: Awaited<ReturnType<typeof liveCounts>> & { filling: boolean }; ok: boolean; removed?: number; kept?: number; extra: ExtraView; error?: string; visit?: VisitAnswer; started?: boolean; reason?: string };
+
+/**
+ * POST /api/refresh/extra (the web page only). One of:
+ *   { visit: true }       the job library was opened: is there something to download? -> { visit: { show: "modal" | "bar" | "none", why, offer } }
+ *   { shown: true }       the pop-up is on the screen: the download starts (only the first tab of the day) -> { started, reason? }
+ *   { skipToday: true }   "not today": stop, until the end of the user's day
+ *   { continue: true }    "continue" after not today -> { started }
+ *   { quiet: true|false } "no pop-up each day" on / off
+ *   { counts: true }      what "never again" would remove and keep, counted now (also in the middle of a download) -> { counts }
+ *   { choice: "on" }      the Settings switch: starts at once, no pop-up
+ *   { choice: "off", confirm: true, seen?: n }  never again (seen: how many the page said would go; much more than that: asked again): the jobs go. Without confirm, and with jobs that would go: nothing happens,
+ *                         { ok: false, error: "confirm_needed", counts } (409); with nothing to remove it switches off at once
+ *   { retry: true }       "try now"
+ */
+export async function extraAction(body: ExtraActionBody): Promise<ExtraActionAnswer> {
+  const view = async () => (await refreshView()).extra;
+  if (body.visit === true) {
+    const v = await visit();
+    return { ok: true, visit: v, extra: await view() };
+  }
+  if (body.shown === true) {
+    const r = await shown();
+    return { ok: r.ok, started: r.started, ...(r.reason ? { reason: r.reason } : {}), extra: await view() };
+  }
+  if (body.skipToday === true) {
+    await skipToday();
+    return { ok: true, extra: await view() };
+  }
+  if (body.continue === true) {
+    const r = await continueFill();
+    return { ok: true, started: r.started, ...(r.reason ? { reason: r.reason } : {}), extra: await view() };
+  }
+  if (typeof body.quiet === "boolean") {
+    await setQuiet(body.quiet);
+    return { ok: true, extra: await view() };
+  }
+  if (body.choice === "on") {
+    await turnOn();
+    const r = await startNowWhy("profile");
+    return { ok: true, started: r.started, ...(r.reason ? { reason: r.reason } : {}), extra: await view() };
+  }
+  if (body.counts === true) {
+    return { ok: true, counts: { ...(await liveCounts()), filling: !!gx.__extraJob }, extra: await view() };
+  }
+  if (body.choice === "off") {
+    // Without a yes, and with jobs that would go: ask. With a yes: ask again only if many more would go than the page showed
+    // (`seen`: the number it showed): more than 50 and more than 10% over.
+    const c = await liveCounts();
+    const seen = typeof body.seen === "number" && isFinite(body.seen) ? body.seen : null;
+    const more = seen != null && c.will_remove - seen > 50 && c.will_remove - seen > seen * 0.1;
+    if ((body.confirm !== true && c.will_remove > 0) || (body.confirm === true && more)) {
+      return { ok: false, error: "confirm_needed", counts: { ...c, filling: !!gx.__extraJob }, extra: await view() };
+    }
+    const r = await turnOff();
+    return { ok: true, removed: r.removed, kept: r.kept, extra: await view() };
+  }
+  if (body.retry === true) {
+    const ok = await retryNow();
+    const r = ok ? await startNowWhy("retry") : { started: false, reason: undefined };
+    return { ok, started: r.started, ...(r.reason ? { reason: r.reason } : {}), extra: await view(), ...(ok ? {} : { error: "not_on" }) };
+  }
+  return { ok: false, extra: await view(), error: "bad_request" };
 }

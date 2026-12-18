@@ -1,11 +1,11 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { createPortal } from "react-dom";
 import { tFor } from "@/lib/i18n";
 import { STOP_BUTTON_ID, STOPPED_MSG_ID } from "./AiStop";
 import { useLocale } from "./LocaleProvider";
-import { Toast, toastKey, type ToastMsg } from "./Toast";
+import { toast } from "./Toast";
 import { resumeAi } from "./guard-client";
 import { clock, resumedText, stoppedLead, stoppedRest } from "./guard-text";
 import { refreshGuard, useGuardState } from "./useGuardState";
@@ -20,8 +20,6 @@ export function StoppedBar() {
   const s = useGuardState();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [toast, setToast] = useState<ToastMsg | null>(null);
-  const done = useCallback(() => setToast(null), []);
 
   async function resume() {
     setBusy(true); setFailed(false);
@@ -29,15 +27,14 @@ export function StoppedBar() {
     await refreshGuard();
     setBusy(false);
     if (!r.ok) { setFailed(true); return; }
-    // what still waits: single pauses (they stay) and work the stop cut short (listed until closed; "continue these" comes
-    // with the background writing, so there is no button for it yet)
-    setToast({ key: toastKey(), text: resumedText(t, s?.stoppedItems?.length ?? 0, s?.interrupted?.length ?? 0) });
+    // what still waits: single pauses (they stay) and work the stop cut short (listed until closed; the writing among it has 【继续】 under
+    // "Tailoring" on the apply page)
+    toast({ text: resumedText(t, s?.stoppedItems?.length ?? 0, s?.interrupted?.length ?? 0) });
     // back to a "Stop all AI" button: the header's once it is there, else the one on this page (the AI activity page has one)
     requestAnimationFrame(() => (document.getElementById(STOP_BUTTON_ID) ?? document.querySelector<HTMLElement>("[data-ai-stop-all]"))?.focus());
   }
 
-  const toastEl = <Toast msg={toast} onDone={done} />;
-  if (!s?.stopped) return toastEl;
+  if (!s?.stopped) return null;
   const time = clock(locale, s.stoppedAt);
   const resumeBtn = (full: boolean) => (
     <button type="button" onClick={resume} disabled={busy} aria-busy={busy || undefined} title={t("只能在这里恢复，你的 AI 恢复不了。", "Only you can resume AI, here; your AI can't.")} data-resume-all
@@ -65,7 +62,6 @@ export function StoppedBar() {
           <span className="min-w-0 flex-1" role={failed ? "alert" : undefined}>{failed ? t("没恢复成，再点一次", "Not resumed; press again") : t("AI 已停下", "AI stopped")}</span>
           <button type="button" onClick={resume} disabled={busy} className="inline-flex min-h-10 items-center rounded-sm font-medium underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-white">{t("恢复 AI", "Resume AI")}</button>
         </div>, document.body)}
-      {toastEl}
     </>
   );
 }

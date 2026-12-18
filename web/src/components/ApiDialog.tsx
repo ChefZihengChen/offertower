@@ -4,7 +4,7 @@ import { tFor } from "@/lib/i18n";
 import { useLocale } from "./LocaleProvider";
 import { btn, field, focusRing, link } from "./ui";
 import { setApiBilling } from "./guard-client";
-import { CAP_OPTIONS, canTurnOnApi } from "./guard-text";
+import { apiCeilingText, CAP_OPTIONS, canTurnOnApi } from "./guard-text";
 import { refreshGuard } from "./useGuardState";
 
 // The one-screen window before API billing is allowed (docs/specs/AI底线_设计.md 3.3): it costs extra, keep the key
@@ -70,6 +70,7 @@ export function ApiDialog({ docVersion, cap0, updated, onClose, onDone }: {
         <select id="oj-api-cap" value={cap} onChange={(e) => setCap(Number(e.target.value))} className={`mt-1 max-w-32 ${field}`}>
           {CAP_OPTIONS.map((n) => <option key={n} value={n}>{n}</option>)}
         </select>
+        <p className="mt-2 text-sm text-slate-600" data-api-ceiling>{apiCeilingText(t)}</p>
         <label className="mt-3 flex min-h-10 items-center gap-2 text-sm text-slate-800">
           <input type="checkbox" checked={ackBudget} onChange={(e) => setAckBudget(e.target.checked)} className="h-4 w-4" data-ack-budget />
           {t("我已在平台上设好花钱上限", "I have set a spending limit on the platform")}

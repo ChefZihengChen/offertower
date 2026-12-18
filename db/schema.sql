@@ -105,9 +105,16 @@ alter table public.jobs add column if not exists function_also text[] not null d
 -- jobs stored before the column existed keep their second function (from the parse blob), once
 update public.jobs set function_also = array(select jsonb_array_elements_text(parsed->'function_also'))
  where function_also = '{}' and jsonb_typeof(parsed->'function_also') = 'array' and jsonb_array_length(parsed->'function_also') > 0;
+-- where the job came from: null = read by this program itself, 'stapply' = the public data Stapply publishes (optional,
+-- the user switches it on); source_date = the date of that data.
+alter table public.jobs add column if not exists source text;
+alter table public.jobs add column if not exists source_date date;
+create index if not exists jobs_source on public.jobs(source) where source is not null;
 create index if not exists jobs_open      on public.jobs(status, first_seen desc);
 -- search and the job lists show open jobs newest first: walk this index and stop at the page, not sort them all
 create index if not exists jobs_open_recent on public.jobs((coalesce(posted, first_seen)) desc, job_key) where status = 'open';
+-- the same list for the search page when the date of a job from outside data is unknown: those come after every dated one
+create index if not exists jobs_open_sorted on public.jobs((case when source is not null and posted is null then date '0001-01-01' else coalesce(posted, first_seen) end) desc, job_key) where status = 'open';
 create index if not exists jobs_function  on public.jobs(function) where status = 'open';
 create index if not exists jobs_sponsor   on public.jobs(sponsor_status) where status = 'open';
 create index if not exists jobs_employer  on public.jobs(employer_id);
@@ -204,7 +211,7 @@ create table if not exists public.cards (
   score         integer,          -- 0-100, estimated; null when the profile lacks what it needs
   score_parts   jsonb,            -- {"role": 30, "skills": 12, ...} and the matched terms the reason is built from
   reason        jsonb,            -- {"zh": "...", "en": "..."}
-  decision      text not null default 'pending',  -- pending | want | skip
+  decision      text not null default 'pending',  -- pending | saved | want | skip
   skip_reasons  text[] not null default '{}',     -- direction | location | too_senior | sponsorship | company
   decided_at    timestamptz,
   prep          text not null default 'none',     -- none | running | ready | failed

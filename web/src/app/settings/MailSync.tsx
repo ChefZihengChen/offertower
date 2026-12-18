@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MailConnect } from "@/components/MailConnect";
 import { btn, field, focusRing, link } from "@/components/ui";
@@ -7,7 +8,7 @@ import { refreshGuard, useGuardState } from "@/components/useGuardState";
 import { codeOf, scheduleMail, scopeOf, syncMail, tellMail, useMailState } from "@/components/useMailState";
 import {
   aiStoppedText, clockText, connectedOf, disconnectLabel, disconnectText, enableRefusedText, enablingText, failedWhen, failText, firstDoneText,
-  goTrackText, lastSyncLine, nextRunText, noToolText, notMacText, offAlreadyText, offToast, runCounts, runningText, scheduleLabel, scheduleOf,
+  goTrackText, lastSyncLine, mailSummary, nextRunText, noToolText, notMacText, offAlreadyText, offToast, runCounts, runningText, scheduleLabel, scheduleOf,
   scheduleOffText, scheduleOffToast, scheduleOnText, scheduleOnToast, schedulePendingText, scheduleStoppedText, stoppedRefusedText, stoppedToast, syncHint, syncingLabel, syncLabel,
   firstStoppedToast,
   toolName, twiceText, usableTools, viewOf,
@@ -18,8 +19,8 @@ import { send } from "@/lib/labels";
 // "Email tracking" in the settings (docs/specs/岗位库和设置页_设计.md section 4, Zane 2026-12-17), top to bottom: the switch
 // "Check email in the background" (off until the user turns it on), "Last sync: time", "Sync email" (the same button as on Applications) with "Only checks email since
 // the last sync", "See results in Applications →", and at the bottom "Disconnect email". Everything it needs it reads itself
-// (/api/mail), so the block can sit anywhere: today in Profile, later on the settings page. The one-line summary for the settings
-// list is mailSummary in components/mail-text.ts.
+// (/api/mail). The one-line summary beside the section's title is mailSummary in components/mail-text.ts (read on the server
+// by mail-summary.ts).
 
 export function MailSync({ locale }: { locale: Locale }) {
   const t = useMemo(() => tFor(locale), [locale]);
@@ -41,12 +42,19 @@ export function MailSync({ locale }: { locale: Locale }) {
   const stoppedNow: "all" | "mail" | null = g
     ? (g.stopped ? "all" : g.stoppedItems?.some((i) => i.kind === "mail" && i.card === null) ? "mail" : null)
     : (s?.aiStopped ?? null);
-  // /profile#email-alerts (the pointer on Applications): the block, in view
+  // /settings#email-alerts (the pointer on Applications) is opened and brought into view by the page's sections (Sections.tsx).
+  // The line beside the title is drawn by the server (mail-summary.ts): when what it says changes here (connected, the switch,
+  // a new sync), the page draws it again.
+  const router = useRouter();
+  const line = s ? mailSummary(t, s, nowMs) : null;
+  const lineKey = line ? `${line.kind}:${line.lastAt ?? ""}` : "";
+  const lastKey = useRef("");
   useEffect(() => {
-    if (location.hash !== "#email-alerts") return;
-    const h = window.setTimeout(() => area.current?.scrollIntoView({ block: "start" }), 0);
-    return () => window.clearTimeout(h);
-  }, []);
+    if (!lineKey) return;
+    const before = lastKey.current;
+    lastKey.current = lineKey;
+    if (before && before !== lineKey) router.refresh();
+  }, [lineKey, router]);
 
   if (!s) return <p className="text-sm text-slate-600" data-mail-sync-settings="loading">{t("正在读取…", "Loading…")}</p>;
   const view = viewOf(s);

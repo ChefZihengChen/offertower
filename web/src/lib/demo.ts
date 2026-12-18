@@ -1,7 +1,7 @@
 import "server-only";
 import { json, one, q } from "./db";
 
-// A made-up sample student (every name below is invented), so the feed, the swipe deck, the pack and the PDF can be
+// A made-up sample student (every name below is invented), so the job library, the pack and the PDF can be
 // tried without going through onboarding: the test tools (/dev/tools, lib/testing.ts) fill the local profile with it.
 
 const FACTS: { kind: string; org: string | null; role: string | null; start: string | null; end: string | null; statement: string; numbers?: string[] }[] = [

@@ -1,5 +1,6 @@
 import "server-only";
-import { q } from "./db";
+import { companyKey, typedCompanyKeys } from "./company-names";
+import { one, q } from "./db";
 import {
   ageDays, agePenalty, CLEARANCE_CLOSED, experienceYears, FEED_TOP, FUNCTION, isStale, levelOf, levelPoints, levelReason,
   OPT_TAG, optWelcome, PAY_FLOOR, PLACES, seekingOf, sponsorTier, sponsorView, STARTER_LEVELS, TITLE_INTERN, TITLE_STAFF_OK, TITLE_STARTER,
@@ -29,17 +30,17 @@ import type { SearchGroup } from "./vocab";
 
 export const MIN_SCORE = 45;
 export const PER_DAY = 10;
-export const PER_DAY_MAX = 30;
-/** How many picks a day: follows the user's daily goal, 1.5 times it (some are passed on), at least PER_DAY, at most PER_DAY_MAX. */
-export const feedSize = (dailyLimit?: number | null) =>
-  typeof dailyLimit === "number" && dailyLimit > 0 ? Math.min(PER_DAY_MAX, Math.max(PER_DAY, Math.ceil(dailyLimit * 1.5))) : PER_DAY;
 const PER_COMPANY = 2;
 
 // Plain column names only (a cast is fine): lib/cards.ts and lib/add.ts build their own selects from this list.
 export const JOB_COLS = `job_key, company, title, url, ats, board_location, status, first_seen::text, posted::text, parse_source,
   summary, function, seniority, employment_type, workplace, states, cities, exp_min::text, exp_max::text, degree_min, majors, skills,
   skills_preferred, languages, salary_min::text, salary_max::text, salary_period, start_date, grad_window, deadline,
-  sponsor_status, sponsor_quote, sponsor_detail, employer_id, clearance, citizenship_only`;
+  sponsor_status, sponsor_quote, sponsor_detail, employer_id, clearance, citizenship_only, source, source_date::text`;
+
+/** The date a job is listed under: when it was posted, else when we first saw it. A job from outside data (source = 'stapply') with no
+ *  posting date has none: it must not look new just because the data was downloaded today, so it sorts after every dated job. */
+export const SORT_DATE_SQL = `(case when j.source is not null and j.posted is null then date '0001-01-01' else coalesce(j.posted, j.first_seen) end)`;
 
 /** A job row as read with JOB_COLS: the two columns lib/types.ts does not list yet. */
 export type MatchJob = Job & { cities?: string[]; clearance?: string | null; citizenship_only?: boolean | null };
@@ -118,7 +119,7 @@ export const TITLE_OVER_SQL = `(j.title !~* ${pgRe(TITLE_INTERN)}
        or (j.title ~* ${pgRe(TITLE_WEAK)} and j.title !~* ${pgRe(TITLE_STARTER)})))`;
 
 /** No starter level stated and the lowest pay at the floor or above, in any of the four pay units. */
-const PAY_OVER_SQL = `(coalesce(j.employment_type, '') <> 'internship'
+export const PAY_OVER_SQL = `(coalesce(j.employment_type, '') <> 'internship'
   and coalesce(j.seniority, 'unclear') not in (${sqlList(STARTER_LEVELS)})
   and (${Object.entries(PAY_FLOOR).map(([period, floor]) => `(j.salary_period = '${period.replace(/[^a-z]/g, "")}' and j.salary_min >= ${Number(floor)})`).join(" or ")}))`;
 
@@ -169,28 +170,35 @@ const SEARCH_LEVEL_SQL: Record<string, string> = {
   full_time: "j.employment_type = 'full_time'",
 };
 
-/** One group of a search (lib/vocab.ts searchPlan) as a condition on "j". `arg` adds a parameter, returns its "$n". */
+/** One group of a search (lib/vocab.ts searchPlan) as a condition on "j": the job's title (never its company: the company
+ *  has its own box, companyMatch below), or its function or level when the word stands for one. `arg` adds a parameter, returns its "$n". */
 export function searchGroupSql(g: SearchGroup, arg: (v: unknown) => string) {
   if (g.literal) {
     const n = arg(`%${(g.terms[0] ?? "").replace(/[%_\\]/g, "")}%`);
-    return `(j.title ilike ${n} or j.company ilike ${n})`;
+    return `(j.title ilike ${n})`;
   }
   const pattern = arg(wordsPattern(g.terms));
-  const any = [`j.title ~* ${pattern}`, `j.company ~* ${pattern}`];
+  const any = [`j.title ~* ${pattern}`];
   if (g.fn) any.push(`j.function = ${arg(g.fn)}`);
   if (g.level && SEARCH_LEVEL_SQL[g.level]) any.push(SEARCH_LEVEL_SQL[g.level]);
   return `(${any.join(" or ")})`;
 }
 
-/** Open jobs that pass the hard filters for this user, newest first (at most `limit` read from the table). */
-export async function candidates(p: MatchProfile, me: Me, today = new Date(), limit = 4000): Promise<MatchJob[]> {
+/** Open jobs that pass the hard filters for this user, newest first (at most `limit` read from the table). Jobs from outside data
+ *  (the optional big-company jobs) are read apart, up to `extraLimit`: a first download adds thousands of jobs seen "today",
+ *  and in one list sorted by first_seen they would push every job the program read itself out of the first `limit`. With
+ *  none of them in the table the same rows are read, in the same order, as before this feature (the own-jobs query is the old one
+ *  plus `source is null`, which every row satisfies then; only one cheap look at the table is added). */
+export async function candidates(p: MatchProfile, me: Me, today = new Date(), limit = 4000, extraLimit = 2000): Promise<MatchJob[]> {
   const places = p.target_places ?? [];
   const anywhere = !places.length || places.includes("anywhere");
   const remote = places.includes("remote");
   const states = places.filter((s) => s.length === 2);
-  const rows = await q<MatchJob>(
+  const params = [p.user_id, p.needs_sponsor === true, p.target_roles ?? [], anywhere, states, remote, p.degree === "phd", me.seeker.seeking, p.show_no_sponsor === true];
+  const read = (own: boolean, n: number) => q<MatchJob>(
     `select ${JOB_COLS} from jobs j
       where j.status = 'open'
+        and ${own ? "j.source is null" : "j.source is not null"}
         and j.jd_text is not null and btrim(j.jd_text) <> ''
         and ${IN_US_SQL}
         and ($8::text = 'both' or ($8::text = 'internship') = (coalesce(j.employment_type, '') = 'internship'))
@@ -202,18 +210,22 @@ export async function candidates(p: MatchProfile, me: Me, today = new Date(), li
         and ($2::boolean is not true or (not ${CITIZENS_SQL} and ($9::boolean or coalesce(j.sponsor_status, '') <> 'jd_no')))
         and (cardinality($3::text[]) = 0 or j.function = any($3::text[]) or j.function_also && $3::text[])
         and ($4::boolean or j.states && $5::text[] or ($6::boolean and j.workplace = 'remote'))
-      order by j.first_seen desc
-      limit ${Number(limit)}`,
-    [p.user_id, p.needs_sponsor === true, p.target_roles ?? [], anywhere, states, remote, p.degree === "phd", me.seeker.seeking, p.show_no_sponsor === true]);
+      order by ${own ? "j.first_seen desc" : `${SORT_DATE_SQL} desc, j.job_key`}
+      limit ${Number(n)}`, params);
+  const rows = await read(true, limit);
+  // no job from outside data in the table (the usual case): nothing more to read
+  const any = await one("select 1 as x from jobs where source is not null limit 1");
+  if (any) rows.push(...(await read(false, extraLimit)));
   return rows.filter((j) => !whyNot(j, me.seeker, today));
 }
 
 const listEn = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
-export function score(job: MatchJob, p: MatchProfile, me: Me, fb: Feedback, today = new Date()): Scored {
-  // every candidate is in a direction the user chose; when that is only the job's second function it counts for less
+export function score(job: MatchJob, p: MatchProfile, me: Me, fb: Feedback, today = new Date(), opts: { inDirection?: boolean } = {}): Scored {
+  // every candidate is in a direction the user chose; when that is only the job's second function it counts for less.
+  // The job library also holds jobs outside the user's directions (opts.inDirection === false): they get no direction points.
   const targets = p.target_roles ?? [];
-  const role = !targets.length ? 15 : job.function && targets.includes(job.function) ? 30 : 12;
+  const role = !targets.length ? 15 : job.function && targets.includes(job.function) ? 30 : opts.inDirection === false ? 0 : 12;
 
   // skills, 0-30: how much of what the posting lists the user has (required skills count double the preferred ones),
   // and how many that is: one skill out of one is not worth as much as four out of five
@@ -281,7 +293,7 @@ export function score(job: MatchJob, p: MatchProfile, me: Me, fb: Feedback, toda
   };
 }
 
-/** The day's picks: scored, filtered at MIN_SCORE, ordered, capped per company and at perDay (feedSize). A posting older than
+/** The day's picks: scored, filtered at MIN_SCORE, ordered, capped per company and at perDay. A posting older than
  *  STALE_DAYS comes after every fresher one, and only when at least FEED_TOP fresher ones are ahead of it: with fewer,
  *  the feed is shorter instead of putting an old posting at the top. */
 export function pickFeed(scored: Scored[], today = new Date(), perDay = PER_DAY) {
@@ -307,14 +319,73 @@ export function pickFeed(scored: Scored[], today = new Date(), perDay = PER_DAY)
 export const JOB_COLS_J = JOB_COLS.split(",").map((c) => c.trim())
   .map((c) => (c === "sponsor_status" ? `${SPONSOR_KEY_SQL} as sponsor_status` : `j.${c}`)).join(", ");
 
-/** The search page's query (app/search/page.tsx): open US jobs matching the keyword and filters, newest first, one
- *  page of `size` (plus one, to know there is a next page), with the user's own decision on each. */
-export function searchQuery(o: { userId: string; kw: string; place: string; sponsor: string; fn: string; level: string; page: number; size: number }) {
+// kept on globalThis like the other state of this program: each route of the web app may load its own copy of this file, and an
+// import or a switch-off in one must be seen by a search in another
+const gc = globalThis as unknown as { __companyCache?: { at: number; byKey: Map<string, string[]>; count: Map<string, number> } | null };
+/** For tests and after an import: forget the list of company names below. */
+export function forgetCompanies() { gc.__companyCache = null; }
+
+/** The companies a company box text stands for, as open jobs spell them ("Google LLC"): `first` are those whose name IS the text
+ *  (or what it is short for), `all` is `first` and then the rest that count. `label` is the one of `first` with the most
+ *  jobs, spelled as the jobs spell it (empty when `first` is): what a hint calls the company. Only companies with an open job
+ *  in the United States (IN_US_SQL, as the search itself) are in any of them. */
+export type CompanyMatch = { all: string[]; first: string[]; label: string };
+
+/**
+ * What the company box finds (lib/company-names.ts writes both sides the same way: lower case, no ".com", no Inc/LLC):
+ *  a. the companies whose name is the text, or what it is short for (tiktok: TikTok, ByteDance): `first`;
+ *  b. the companies whose name has the text as whole words in a row ("amazon" finds "Amazon Robotics"; "meta" does not find
+ *     "Metabase"), after those;
+ *  c. only when there is no a and no b: the companies whose name begins with the text ("goog" finds Google).
+ * Nothing found is an empty `all`: the search then finds no job (the caller must not drop the condition). Text with no letter or
+ * digit in it is "not filled" and is the same empty answer: the caller reads that with companyKey. The list of the names of open
+ * jobs is kept for a minute: about 7,000 names, one cheap read; the query then only compares text for equality.
+ */
+export async function companyMatch(text: string): Promise<CompanyMatch> {
+  const key = companyKey(text);
+  if (!key) return { all: [], first: [], label: "" };
+  if (!gc.__companyCache || Date.now() - gc.__companyCache.at > 60_000) {
+    const r = await q<{ company: string; n: number }>(`select j.company, count(*)::int as n from jobs j where j.status = 'open' and ${IN_US_SQL} group by j.company`);
+    const byKey = new Map<string, string[]>();
+    const count = new Map<string, number>();
+    for (const x of r) { const k = companyKey(x.company); byKey.set(k, [...(byKey.get(k) ?? []), x.company]); count.set(x.company, x.n); }
+    gc.__companyCache = { at: Date.now(), byKey, count };
+  }
+  const byKey = gc.__companyCache.byKey;
+  const named = typedCompanyKeys(text);
+  const first = [...new Set(named.flatMap((k) => byKey.get(k) ?? []))];
+  const keep = new Set(first);
+  const pick = (test: (k: string) => boolean) => {
+    const out: string[] = [];
+    for (const [k, names] of byKey) if (k && !named.includes(k) && test(k)) for (const n of names) if (!keep.has(n)) { keep.add(n); out.push(n); }
+    return out;
+  };
+  const words = ` ${key} `;
+  let rest = pick((k) => ` ${k} `.includes(words));
+  if (!first.length && !rest.length) rest = pick((k) => k.startsWith(key));
+  const count = gc.__companyCache.count;
+  const label = first.reduce((best, n) => ((count.get(n) ?? 0) > (count.get(best) ?? 0) ? n : best), first[0] ?? "");
+  return { all: [...first, ...rest], first, label };
+}
+
+/** The search page's query (app/search/page.tsx): open US jobs matching the keyword (the title only) and the company (its name
+ *  only) and filters, newest first, one page of `size` (plus one, to know there is a next page), with the user's own decision on
+ *  each. `company` is the text of the company box and `co` what companyMatch made of it: a company text with letters or digits
+ *  and no `co` (or an empty one) finds no job. */
+export function searchQuery(o: { userId: string; kw: string; company?: string; place: string; sponsor: string; fn: string; level: string; page: number; size: number }, co?: CompanyMatch) {
   const where = ["j.status = 'open'", IN_US_SQL];
   const params: unknown[] = [o.userId];
   const arg = (v: unknown) => `$${params.push(v)}`;
   const add = (sql: string, v: unknown) => { const n = arg(v); where.push(sql.replaceAll("$?", n)); };
-  for (const g of searchPlan(o.kw)) where.push(searchGroupSql(g, arg));
+  where.push(...searchPlan(o.kw).map((g) => searchGroupSql(g, arg)));
+  // the company box: only the names companyMatch found, by exact spelling; none found is no job (never "no condition")
+  let names: string[] = [];
+  if (companyKey(o.company ?? "")) {
+    if (co?.all.length) {
+      where.push(`j.company = any(${arg(co.all)}::text[])`);
+      if (co.first.length < co.all.length) names = co.first;   // when every name is a first one there is nothing to put after
+    } else where.push("false");
+  }
   if (o.place === "remote") where.push("j.workplace = 'remote'");
   // a region ("bay-area"): the one condition the place box counts with (place-region-core.mjs)
   else if (isRegion(o.place)) where.push(regionWhere(o.place, "j", arg));
@@ -333,12 +404,27 @@ export function searchQuery(o: { userId: string; kw: string; place: string; spon
   // The page of job keys first (narrow rows, the newest-first index), then the columns and the user's own decision
   // for those 31 rows only: joining cards before the limit made the planner loop over every matching job (37,000
   // open jobs took 300 ms a page; scripts/perf.test.mjs keeps it in check).
+  // With a company box, a job whose company IS what was typed (Meta, Google, or a short name such as "facebook" for Meta Platforms;
+  // the legal ending and ".com" do not count: lib/company-names.ts) comes before the companies that only contain it ("Amazon
+  // Robotics" for "amazon"). `names` is empty without a company box, and when every company found is such a first one: the query is
+  // then the plain one, newest first. With names, the two kinds are each read newest first, only as many as the page needs (so the
+  // date index still stops early), then put together.
+  const wanted = o.size + 1 + o.page * o.size;
+  const branch = (first: 0 | 1, n: string) => `(select j.job_key, ${SORT_DATE_SQL} as at, ${first} as first from jobs j
+                         where ${where.join(" and ")} and ${first ? "not " : ""}(j.company = any(${n}::text[])) order by ${SORT_DATE_SQL} desc, j.job_key limit ${wanted})`;
+  let page: string;
+  if (names.length) {
+    const n = arg(names);
+    page = `select * from (${branch(0, n)} union all ${branch(1, n)}) u order by first, at desc, job_key limit ${o.size + 1} offset ${o.page * o.size}`;
+  } else {
+    page = `select j.job_key, ${SORT_DATE_SQL} as at from jobs j
+                         where ${where.join(" and ")} order by ${SORT_DATE_SQL} desc, j.job_key
+                         limit ${o.size + 1} offset ${o.page * o.size}`;
+  }
   const sql = `select ${JOB_COLS_J}, c.decision as mine
-                   from (select j.job_key, coalesce(j.posted, j.first_seen) as at from jobs j
-                         where ${where.join(" and ")} order by coalesce(j.posted, j.first_seen) desc, j.job_key
-                         limit ${o.size + 1} offset ${o.page * o.size}) hit
+                   from (${page}) hit
                    join jobs j on j.job_key = hit.job_key
                    left join cards c on c.user_id = $1 and c.job_key = j.job_key
-                   order by hit.at desc, hit.job_key`;
+                   order by ${names.length ? "hit.first, " : ""}hit.at desc, hit.job_key`;
   return { sql, params };
 }

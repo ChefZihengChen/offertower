@@ -1,11 +1,13 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useId, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { LangToggle } from "@/components/LangToggle";
 import { useLocale } from "@/components/LocaleProvider";
+import { useDialog } from "@/components/useDialog";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
+import { aiStart } from "./stage-text";
 
 // "开始前，30 秒看懂它怎么工作": what runs where, who does the reading and writing, why the AI asks to run
 // `node oj.mjs`, where the data goes, what the extension does and does not do. On first use (no
@@ -29,9 +31,10 @@ function Points({ locale }: { locale: Locale }) {
     [t("你的资料会经过你的 AI 工具", "Your information passes through your AI tool"),
       t("AI 读档案时，内容按那个工具自己的条款发给它的服务商。除此之外，不发到任何地方。",
         "When your AI reads your profile, the content goes to that tool's provider under the tool's own terms. Apart from that, it is sent nowhere.")],
+    [t("点【定制材料】会发生什么", "What “Tailor materials” does"), aiStart(t)],
     [t("Chrome 插件（可选）", "Chrome extension (optional)"),
-      t("在常见的招聘网站申请表上（Greenhouse、Ashby、Lever，很多公司用它们收简历）替你填好姓名、简历和答案。它不会替你点“提交”。只有你本人能答的题（比如工作许可）会标红留给你。遇到验证码、要先注册账号的网站，它不会绕过。",
-        "On the application forms of common hiring sites (Greenhouse, Ashby and Lever, which many companies use to collect applications) it fills in your name, resume and answers for you. It never presses Submit for you. Questions only you can answer (such as work authorization) are marked in red and left to you. It does not get around captchas or sites that make you create an account first.")],
+      t("在常见的招聘网站申请表上（Greenhouse、Ashby、Lever，很多公司用它们收简历）替你填好姓名、简历和答案。它不会替你点“提交”。按你的档案填的工作许可、担保等题，和 AI 替你选的、写的答案，都标黄请你核对；只有你能答的题标红留给你。遇到验证码、要先注册账号的网站，它不会绕过。",
+        "On the application forms of common hiring sites (Greenhouse, Ashby and Lever, which many companies use to collect applications) it fills in your name, resume and answers for you. It never presses Submit for you. Answers filled from your profile, such as work authorization and sponsorship, and answers your AI chose or wrote are marked in yellow for you to check; questions only you can answer are marked in red. It does not get around captchas or sites that make you create an account first.")],
   ];
   return (
     <ul className="mt-3 space-y-3 text-sm leading-relaxed text-slate-700">
@@ -45,8 +48,6 @@ function Points({ locale }: { locale: Locale }) {
   );
 }
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
 /** The dialog itself. firstUse: only the "I've read this" button closes it (no X, no Esc, no click outside). */
 function NoticeDialog({ locale, firstUse, onClose }: { locale: Locale; firstUse: boolean; onClose: () => void }) {
   const t = tFor(locale);
@@ -56,47 +57,7 @@ function NoticeDialog({ locale, firstUse, onClose }: { locale: Locale; firstUse:
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
-  // Focus goes into the dialog and stays there (Tab wraps, a click on the dimmed page does not take it out), the page
-  // behind does not scroll, and focus returns to where it was afterwards. Listened to on the whole document, so a Tab
-  // or an Esc pressed while focus is somewhere else still lands here.
-  const closeRef = useRef(onClose);
-  useEffect(() => { closeRef.current = onClose; });
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const focusIn = () => box.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
-    focusIn();
-    function onKey(e: KeyboardEvent) {
-      const el = box.current;
-      if (!el) return;
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!firstUse) closeRef.current();
-        return;
-      }
-      if (e.key !== "Tab") return;
-      const items = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)];
-      const at = document.activeElement;
-      if (!items.length) return e.preventDefault();
-      const first = items[0], last = items[items.length - 1];
-      if (!el.contains(at)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
-      else if (e.shiftKey && at === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
-    }
-    function onFocus(e: FocusEvent) {
-      if (box.current && e.target instanceof Node && !box.current.contains(e.target)) focusIn();
-    }
-    document.addEventListener("keydown", onKey, true);
-    document.addEventListener("focusin", onFocus);
-    return () => {
-      document.removeEventListener("keydown", onKey, true);
-      document.removeEventListener("focusin", onFocus);
-      document.body.style.overflow = overflow;
-      before?.focus?.();
-    };
-  }, [firstUse]);
+  useDialog(box, () => { if (!firstUse) onClose(); });
 
   async function read() {
     setBusy(true);
@@ -126,7 +87,7 @@ function NoticeDialog({ locale, firstUse, onClose }: { locale: Locale; firstUse:
         </div>
         <div className="overflow-y-auto px-5 pb-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300" tabIndex={0} role="region" aria-label={t("说明内容", "What it says")}>
           <Points locale={locale} />
-          <p className="mt-3 text-xs text-slate-500">{t("以后想再看，点「我的档案」或建档第 1 步里的「它怎么工作」。", "To read this again, press “How it works” on your profile or in step 1 of onboarding.")}</p>
+          <p className="mt-3 text-xs text-slate-500">{t("以后想再看：「设置」里的「第一次用的说明」，或建档第 1 步里的「它怎么工作」。", "To read this again: “First-use notes” in Settings, or “How it works” in step 1 of onboarding.")}</p>
         </div>
         <div className="space-y-2 border-t border-slate-100 px-5 py-3">
           {err && <p role="alert" className="rounded-md bg-rose-50 p-2 text-sm text-rose-800">{err}</p>}
