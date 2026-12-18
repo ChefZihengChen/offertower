@@ -207,7 +207,7 @@ function notify(config, text) {
 // ---------------------------------------------------------------------------------------------------- the run
 
 // what "stop" needs to put right: this run's status, the inbox file it wrote, the status it had before
-const run = { status: null, prev: null, inboxFile: null, stopping: false, finished: false, startedAt: 0, tokens: 0, billing: null, model: null, stamp: null };
+const run = { status: null, prev: null, inboxFile: null, stopping: false, finished: false, startedAt: 0, tokens: 0, billing: null, model: null, stamp: null, stopKind: null };
 const CONFIG = readJson(at("config.json")) ?? {};
 
 // ---------------------------------------------------------------------------------------------------- the stop marker
@@ -243,7 +243,8 @@ function stopNow() {
   if (stopSeen) return true;
   const st = stopState();
   const skipped = !!SF && (SF.skipSince(DIR, run.startedAt) || (typeof CONFIG.dataDir === "string" && !!CONFIG.dataDir && SF.skipSince(CONFIG.dataDir, run.startedAt)));
-  if (!SF || skipped || SF.scopeCheck(st, "mail", null).stopped) stopSeen = true;
+  const marked = !!SF && SF.scopeCheck(st, "mail", null).stopped;
+  if (!SF || skipped || marked) { stopSeen = true; run.stopKind = marked ? "stopped" : "skipped"; }   // what was seen stays what it was, whatever the marker does later
   return stopSeen;
 }
 /** The numbers of the stops this run began under (the whole stop's, and the mail kind's): written into the inbox file, and the web app throws the
@@ -263,7 +264,7 @@ function manifest(obj) {
 function manifestEnd(status) {
   const result = status.stopped ? "stopped" : status.ok ? (status.paused ? "paused" : status.noJobs ? "no_jobs" : "ok") : "failed";
   manifest({ e: "end", id: status.runId, at: status.finishedAt, result, reason: status.reason ?? null, tool: status.tool, trigger: status.trigger,
-    tokens: run.tokens > 0 ? run.tokens : null, billing: run.billing, model: run.model, ...(status.stopped ? { skipped: status.skipped === true } : {}) });
+    tokens: run.tokens > 0 ? run.tokens : null, billing: run.billing, model: run.model, ...(status.stopped ? { skipped: status.skipped === true, ...(status.closed === true ? { closed: true } : {}) } : {}) });
 }
 
 /** Stopped by the user (SIGTERM): the tool and what it started are killed, nothing of this run is kept, the status says "stopped"
@@ -277,10 +278,23 @@ function stop() {
   if (run.inboxFile) { try { fs.unlinkSync(run.inboxFile); } catch { /* not written */ } }
   if (run.status) {
     const prev = run.prev ?? {};
-    // skipped: only this check was ended ("skip this run"); not skipped: AI was stopped (the whole stop's or the mail kind's marker is on)
-    let skipped = false;
-    try { const st = stopState(); skipped = !!SF && !SF.scopeCheck(st, "mail", null).stopped; } catch { skipped = false; }
-    Object.assign(run.status, { ok: false, stopped: true, skipped, reason: null, paused: false, noJobs: false, read: 0, updates: 0, dropped: 0, repeated: 0,
+    // Why it ends, told by what was really seen: "stopped" = AI was stopped (the whole stop's or the mail kind's marker is on); "skipped" = the user
+    // ended only this check (the skip marker covers it, or the web page's own "stop this check" left its note); "closed" = a signal and none of those:
+    // the web app was closed (Ctrl+C, a closed terminal) and took the check with it. Nobody chose that, and it is not a skip.
+    let kind = run.stopKind ?? null;
+    if (!kind) {
+      try {
+        const st = stopState();
+        if (SF && SF.scopeCheck(st, "mail", null).stopped) kind = "stopped";
+        else if (SF && (SF.skipSince(DIR, run.startedAt) || (typeof CONFIG.dataDir === "string" && !!CONFIG.dataDir && SF.skipSince(CONFIG.dataDir, run.startedAt)))) kind = "skipped";
+      } catch { /* unreadable: not told */ }
+    }
+    if (!kind) {
+      const w = readJson(at("user-stop.json"));
+      kind = w && typeof w.at === "number" && w.at >= run.startedAt - 1000 && Date.now() - w.at < 120000 ? "skipped" : "closed";
+    }
+    const skipped = kind === "skipped", closed = kind === "closed";
+    Object.assign(run.status, { ok: false, stopped: true, skipped, ...(closed ? { closed: true } : {}), reason: null, paused: false, noJobs: false, read: 0, updates: 0, dropped: 0, repeated: 0,
       finishedAt: Date.now(), lastSuccessAt: typeof prev.lastSuccessAt === "number" ? prev.lastSuccessAt : null, reported: Array.isArray(prev.reported) ? prev.reported : [] });
     try { writeJson(at("status.json"), run.status); } catch { /* the folder is gone */ }
     manifestEnd(run.status);

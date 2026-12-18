@@ -9,9 +9,16 @@ export type { DetectedTool };
 export type FailReason = "signed_out" | "no_gmail" | "lock" | "quota" | "timeout" | "api_login" | "other";
 /** The last run as the page reads it. updated: how many jobs it changed by itself (does not drop when one is undone); undone: how
  *  many of those were taken back; toPick: emails it left for the user to pick. Optional: older answers do not carry them. */
-export type LastRun = CoreRun & { updated?: number; undone?: number; toPick?: number; picked?: number; toPickRun?: number; skipped?: boolean };
-/** The last run was skipped by the user (not cut by "Stop all AI"): the answer says so with `skipped` or the reason "skipped". */
-export const skippedRun = (r: LastRun) => r.skipped === true || (r.reason as string | null) === "skipped";
+export type LastRun = CoreRun & { updated?: number; undone?: number; toPick?: number; picked?: number; toPickRun?: number; skipped?: boolean; closed?: boolean };
+/** The last run was skipped by the user (not cut by "Stop all AI"): the answer says so with `skipped` or the reason "skipped".
+ *  A run cut short because the app was closed is never a skip (`closed`, below). */
+export const skippedRun = (r: LastRun) => r.closed !== true && (r.skipped === true || (r.reason as string | null) === "skipped");
+/** The app was closed (Ctrl+C, the terminal closed) while this run was going: not the user's skip, not a failure. Only when the
+ *  answer says so (`closed: true`); an older answer without it keeps the words it had. */
+export const closedRun = (r: LastRun) => r.closed === true;
+/** What a sync cut short by closing the app means, the same on Applications, in the settings and in the AI record (guard-text.ts). */
+export const closedRunText = (t: T) => t("同步到一半时 Open JobHunt 被关掉了，这次没同步完，什么都没改；下次同步会补上",
+  "Open JobHunt was closed partway through, so this sync didn't finish and nothing changed; the next sync catches up");
 /** caughtUp: why the last run was a catch-up ("missed": the computer was off at the time; "paused": the page was not opened
  *  for a long while). A plain true from an older answer means one of the two.
  *  connected: a tool was picked and its first sync worked; schedule: the daily background check is on. Optional until the
@@ -139,6 +146,8 @@ export const scheduleWhereText = (t: T, sched: boolean, time: string) => sched
 export function lastText(t: T, r: LastRun, nowMs: number, applied = 1): { text: string; list: boolean; after: string; pick: number; old: number } {
   const when = whenText(t, r.finishedAt || r.startedAt, nowMs);
   const plain = (text: string) => ({ text, list: false, after: "", pick: 0, old: 0 });
+  // the app was closed during it: not a failure and not a skip
+  if (closedRun(r)) return plain(t(`上次同步：${when}，${closedRunText(t)}`, `Last sync: ${when}. ${closedRunText(t)}`));
   // skipped (here or in "What AI is doing") or cut by "Stop all AI": not a failure, and nothing of it was kept
   if (r.stopped) return plain(skippedRun(r)
     ? t(`上次同步：${when}，你跳过了这一次，什么都没改`, `Last sync: ${when}, you skipped this one; nothing changed`)
@@ -241,11 +250,16 @@ export const scheduleOffToast = (t: T, stopped: "all" | "mail" | null = null) =>
   ? t(`已关掉后台定时看。${stopWhat(t, stopped)}，手动同步也要等恢复后才能用。`, `Background check off. ${stopWhat(t, stopped)}, so syncing by hand waits until it's resumed too.`)
   : t("已关掉后台定时看。手动同步照常能用。", "Background check off. You can still sync by hand.");
 /** connected false: not connected now (never, or disconnected: the answer can't tell, so it says neither). */
-export const lastSyncLine = (t: T, r: LastRun | null, nowMs: number, connected = true) => !connected
-  ? t("现在没连着邮箱。", "Email isn't connected now.")
-  : r
-    ? t(`上次同步：${whenText(t, r.finishedAt || r.startedAt, nowMs)}`, `Last sync: ${whenText(t, r.finishedAt || r.startedAt, nowMs)}`)
-    : t("上次同步：还没同步过", "Last sync: not yet");
+/** When the last sync was (by hand or in the background): one source for "上次同步" in the settings block and beside its title. */
+export const lastSyncAt = (r: LastRun | null | undefined): number | null => (r ? r.finishedAt || r.startedAt || null : null);
+export const lastSyncLine = (t: T, r: LastRun | null, nowMs: number, connected = true) => {
+  if (!connected) return t("现在没连着邮箱。", "Email isn't connected now.");
+  const at = lastSyncAt(r);
+  if (!r || at === null) return t("上次同步：还没同步过", "Last sync: not yet");
+  return closedRun(r)
+    ? t(`上次同步：${whenText(t, at, nowMs)}，${closedRunText(t)}。`, `Last sync: ${whenText(t, at, nowMs)}. ${closedRunText(t)}.`)
+    : t(`上次同步：${whenText(t, at, nowMs)}`, `Last sync: ${whenText(t, at, nowMs)}`);
+};
 export const goTrackText = (t: T) => t("去投递跟进看结果 →", "See results in Applications →");
 export const disconnectLabel = (t: T) => t("断开邮箱", "Disconnect email");
 export const disconnectText = (t: T, tool: string) => t(`断开后：后台定时看会关掉，正在进行的同步会停下，这台电脑上为同步存的设置会删掉。投递状态、邮件改过的记录和 AI 记录都留着。以后想再同步，重新连上就行。${tool} 里接的 Gmail 不会跟着断开；要断，去 ${tool} 里断。`,
@@ -260,8 +274,9 @@ export function mailSummary(t: T, s: Pick<MailState, "supported" | "tools" | "en
   { kind: "on" | "off" | "not_connected" | "unsupported"; lastAt: number | null; text: string; attention: boolean } {
   if (!s) return { kind: "off", lastAt: null, text: t("后台定时看：没开", "Background check: off"), attention: false };
   if (!s.supported) return { kind: "unsupported", lastAt: null, text: notMacText(t), attention: false };
-  const r = s.lastRun;
-  const lastAt = r && r.ok ? r.finishedAt || r.startedAt : null;
+  // the same time as "上次同步：…" in the block below (lastSyncLine), by hand or in the background; email is connected only after a
+  // sync worked, so "not synced yet" is said only when there is no sync at all
+  const lastAt = lastSyncAt(s.lastRun);
   if (!connectedOf(s)) return { kind: "not_connected", lastAt, text: t("! 还没连邮箱", "! Email not connected"), attention: true };
   if (!scheduleOf(s)) return { kind: "off", lastAt, text: t("后台定时看：没开", "Background check: off"), attention: false };
   const when = lastAt ? t(`上次同步 ${agoText(t, lastAt, nowMs)}`, `last synced ${agoText(t, lastAt, nowMs)}`) : t("还没同步过", "not synced yet");
@@ -315,6 +330,7 @@ export function viewOf(s: Pick<MailState, "supported" | "tools" | "enabled" | "e
   if (s.running) return "running";
   const r = s.lastRun;
   // a run that did not work, with the tool in use now; after a change of tool its reason no longer applies
-  if (r && !r.ok && !r.stopped && !r.paused) return r.tool && s.tool && r.tool !== s.tool ? "switched" : "failed";
+  // (a run cut short by closing the app is not one: no red line, no "Try again")
+  if (r && !r.ok && !r.stopped && !r.paused && !closedRun(r)) return r.tool && s.tool && r.tool !== s.tool ? "switched" : "failed";
   return "on";
 }

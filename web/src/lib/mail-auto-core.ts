@@ -136,7 +136,7 @@ export type RunStatus = {
   runId: string; trigger: string; tool: string; startedAt: number; finishedAt: number; ok: boolean; reason: FailCode | null; paused: boolean; noJobs: boolean;
   read: number; updates: number; dropped: number; lastSuccessAt: number | null;
   /** the user stopped it: not a failure, nothing of the run was kept */
-  stopped?: boolean; /** with `stopped`: true = only this check was skipped; false = AI was stopped (the whole stop's or the mail kind's) */ skipped?: boolean; repeated?: number; reported?: { k: string; d?: string; due?: string | null; c?: number[]; at: number }[];
+  stopped?: boolean; /** with `stopped`: true = only this check was skipped; false = AI was stopped (the whole stop's or the mail kind's) */ skipped?: boolean; /** with `stopped`: true = the web app was closed while it ran (not a skip, not a stop of AI); `skipped` is false then */ closed?: boolean; repeated?: number; reported?: { k: string; d?: string; due?: string | null; c?: number[]; at: number }[];
   /** a make-up run: why it was started ("missed": the time passed while the computer was off, "paused": the checks had paused for 30 days) */
   why?: "missed" | "paused";
   /** how many times the AI tool was run: 1, or 2 when the first answer was unreadable or incomplete */
@@ -189,7 +189,7 @@ export type MailDeps = {
 };
 
 /** A line of runs.jsonl (the runner's own record of its runs, see run.mjs) folded into one run. */
-type Manifest = { id: string; at: number; end?: number; tool: string; trigger: string; result?: "ok" | "paused" | "no_jobs" | "stopped" | "failed"; reason?: string | null; tokens?: number | null; billing?: "subscription" | "api" | "unknown" | null; model?: string | null; skipped?: boolean };
+type Manifest = { id: string; at: number; end?: number; tool: string; trigger: string; result?: "ok" | "paused" | "no_jobs" | "stopped" | "failed"; reason?: string | null; tokens?: number | null; billing?: "subscription" | "api" | "unknown" | null; model?: string | null; skipped?: boolean; closed?: boolean };
 const asBilling = (v: unknown): "subscription" | "api" | "unknown" | null => (v === "subscription" || v === "api" || v === "unknown" ? v : null);
 
 export function mailWith(deps: MailDeps) {
@@ -319,6 +319,8 @@ export function mailWith(deps: MailDeps) {
   async function stopRunning(waitBusy: boolean) {
     const l = await lockInfo();
     if (l) {
+      // the user ends this check from the page ("stop this check", turning it all off): the runner is told so, because a signal alone reads as "the app was closed"
+      try { writeFileAtomic(P.file("user-stop.json"), JSON.stringify({ at: now() })); } catch { /* the folder is gone */ }
       // lockInfo proved the pid is the run (start time, command line). A signal goes to nothing else, ever.
       try { process.kill(l.pid, "SIGTERM"); } catch { /* gone */ }   // the runner ends the tool's group and writes "stopped"
       for (let i = 0; i < 30 && alive(l.pid); i++) await new Promise((r) => setTimeout(r, 100));
@@ -390,6 +392,8 @@ export function mailWith(deps: MailDeps) {
             if (runnerId) markLogged(runnerId);
           } catch { /* the log cannot be written: the run has no end row; the guard says so */ }
         }
+        // the check is over and has its end: the note that finds a check the app was closed during is no longer needed
+        if (gr && readJson<{ id?: unknown }>(P.file("guardrun.json"))?.id === gr.id) { try { fs.rmSync(P.file("guardrun.json"), { force: true }); } catch { /* gone */ } }
         resolve(readJson<RunStatus>(P.file("status.json")));
       });
     });
@@ -449,7 +453,7 @@ export function mailWith(deps: MailDeps) {
         Object.assign(m, { end: typeof o.at === "number" ? o.at : m.at, tool: String(o.tool ?? m.tool), trigger: String(o.trigger ?? m.trigger),
           result: r === "ok" || r === "paused" || r === "no_jobs" || r === "stopped" || r === "failed" ? r : "failed", reason: typeof o.reason === "string" ? o.reason : null,
           tokens: Number.isSafeInteger(o.tokens) && (o.tokens as number) >= 0 ? (o.tokens as number) : null, billing: asBilling(o.billing),
-          skipped: typeof o.skipped === "boolean" ? o.skipped : undefined,
+          skipped: typeof o.skipped === "boolean" ? o.skipped : undefined, closed: o.closed === true ? true : undefined,
           model: typeof o.model === "string" && /^[a-z0-9][a-z0-9._:-]{0,23}$/.test(o.model) ? o.model : null });
       }
       out.set(o.id, m);
@@ -465,7 +469,7 @@ export function mailWith(deps: MailDeps) {
   // The reason code of a run that did not complete, for the AI log page (`why`): a failure's own code (api_login, signed_out, no_gmail, quota, timeout,
   // lock, other), `skipped` for a run the user skipped (told apart from `stopped`: all AI was stopped), paused, no_jobs.
   const noteOf = (m?: Manifest) => (!m?.result ? "no_record" : m.result === "failed" ? logCode(m.reason) ?? "failed" : m.result === "paused" || m.result === "no_jobs" ? m.result
-    : m.result === "stopped" ? (m.skipped ?? !aiStopped() ? "skipped" : "stopped") : undefined);
+    : m.result === "stopped" ? (m.closed ? "app_closed" : (m.skipped ?? !aiStopped()) ? "skipped" : "stopped") : undefined);
 
   /** The end of a run in the log: with the tool's token count and the billing it reported. A login that is not the subscription is also written as a
    *  refusal (the run was ended at once and nothing of it was kept). Only codes and numbers: no company, no job, no email. */

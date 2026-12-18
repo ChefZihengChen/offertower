@@ -198,6 +198,20 @@ test("the record says why an email check did not run, as Applications does: neve
     assert.doesNotMatch(X.reasonDetail(zh, r) + X.actionText(zh, r, "") + X.rowResult(zh, r), /允许|API/);
     assert.equal(X.actionText(zh, r, ""), "想同步邮件，登录的不是订阅，没让它同步");
   }
+  // the app was closed during the sync (Ctrl+C, the terminal closed): said so, the words of a tailoring closed midway; never
+  // "you skipped", never a failure
+  const shut = row("app_closed", "claude", "stopped");
+  assert.equal(X.actionText(zh, shut, ""), "同步邮件到一半，Open JobHunt 关掉了，没同步完");
+  assert.equal(X.actionText(en, shut, ""), "Email sync cut short: Open JobHunt was closed before it finished");
+  assert.equal(X.rowResult(zh, shut), "网页关掉了，没同步完");
+  assert.equal(X.rowResult(en, shut), "The app was closed, not finished");
+  assert.equal(X.reasonDetail(zh, shut), "同步到一半时 Open JobHunt 被关掉了（在终端按了 Ctrl+C，或关了终端）。这次没同步完，什么都没改；下次同步会补上。");
+  assert.equal(X.reasonDetail(en, shut), "Open JobHunt was closed partway through this sync (Ctrl+C in the terminal, or the terminal was closed). It didn't finish and nothing was changed; the next sync catches up.");
+  assert.equal(X.failKind(shut), "stopped");
+  for (const lang of [zh, en]) assert.doesNotMatch(X.actionText(lang, shut, "") + X.rowResult(lang, shut) + X.reasonDetail(lang, shut), /跳过|skipped|没同步成|didn't work|再试一次|Try again/i);
+  // the tailoring's own closed line keeps its words; a skip is still a skip
+  assert.equal(X.rowResult(zh, { action: "tailor", who: "background_ai", result: "stopped", blockedKind: null, why: "app_closed" }), "网页关掉了，没写完");
+  assert.equal(X.rowResult(zh, row("skipped", "claude", "stopped")), "你跳过了");
   // each of its own reasons: the meaning of mail-text.ts failText, not "no finer reason"
   const want = {
     signed_out: "Claude Code 退出登录了，所以这次没同步。打开它登录一次就行。",

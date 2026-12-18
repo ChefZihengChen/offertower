@@ -139,6 +139,21 @@ test("the daily email check: which state the area shows, and what each line says
   // skipped by the user: said so, the same as the AI record (either way the answer may say it)
   assert.equal(M.lastText(zh, { ...r, stopped: true, skipped: true }, now).text, "上次同步：今天 7:02，你跳过了这一次，什么都没改");
   assert.equal(M.lastText(en, { ...r, stopped: true, reason: "skipped" }, now).text, "Last sync: today 7:02, you skipped this one; nothing changed");
+  // the app was closed during it (Ctrl+C, the terminal closed): never "you skipped", never a failure with "Try again"
+  const shut = { ...r, ok: false, closed: true, skipped: false };
+  assert.equal(M.lastText(zh, shut, now).text, "上次同步：今天 7:02，同步到一半时 Open JobHunt 被关掉了，这次没同步完，什么都没改；下次同步会补上");
+  assert.equal(M.lastText(en, shut, now).text, "Last sync: today 7:02. Open JobHunt was closed partway through, so this sync didn't finish and nothing changed; the next sync catches up");
+  assert.equal(M.lastText(zh, { ...shut, stopped: true, reason: "skipped" }, now).text, M.lastText(zh, shut, now).text, "closed wins over an old skip reason");
+  assert.equal(M.skippedRun({ ...shut, stopped: true, skipped: true }), false);
+  for (const lang of [zh, en]) assert.doesNotMatch(M.lastText(lang, shut, now).text, /跳过|skipped|再试一次|Try again/i);
+  for (const s of [{ ...shut }, { ...shut, stopped: true }]) {
+    assert.equal(M.viewOf({ supported: true, tools: [], enabled: true, enabling: false, running: false, tool: "claude", lastRun: s }), "on", "not the red line");
+  }
+  assert.equal(M.lastSyncLine(zh, shut, now), "上次同步：今天 7:02，同步到一半时 Open JobHunt 被关掉了，这次没同步完，什么都没改；下次同步会补上。");
+  assert.equal(M.lastSyncLine(en, shut, now), "Last sync: today 7:02. Open JobHunt was closed partway through, so this sync didn't finish and nothing changed; the next sync catches up.");
+  // without the field (an older answer): the words as they were
+  assert.equal(M.lastText(zh, { ...r, stopped: true, skipped: true, closed: undefined }, now).text, "上次同步：今天 7:02，你跳过了这一次，什么都没改");
+  assert.equal(M.lastSyncLine(zh, { ...r, ok: false, stopped: true }, now), "上次同步：今天 7:02");
   // the newer fields: how many it changed (does not drop on undo), how many were undone, how many wait to be picked
   assert.deepEqual(M.lastText(zh, { ...r, updated: 3, undone: 1, toPick: 2 }, now), { text: "上次同步：今天 7:02，看了 12 封，改了 3 个，撤销了 1 个：", list: true, after: "", pick: 2, old: 0 });
   assert.equal(M.lastText(en, { ...r, changed: [], updated: 2, undone: 2 }, now).text, "Last sync: today 7:02, 12 read, 2 updated, 2 undone");
@@ -284,6 +299,17 @@ test("the daily email check: which state the area shows, and what each line says
   assert.deepEqual(M.mailSummary(zh, base, now), { kind: "not_connected", lastAt: null, text: "! 还没连邮箱", attention: true });
   assert.equal(M.mailSummary(en, base, now).text, "! Email not connected");
   assert.equal(M.mailSummary(zh, { ...sOn, lastRun: null }, now).text, "后台定时看：开着 · 还没同步过");
+  // the time beside the title and "上次同步：…" in the block are one time (user test round 9: "还没同步过" beside "上次同步：今天 1:37"),
+  // whatever the last sync was (by hand, not ok, cut short)
+  for (const lr of [run({ finishedAt: at(16, 7, 30) }), run({ ok: false, reason: "quota", finishedAt: at(16, 7, 30) }), run({ ok: false, stopped: true, finishedAt: at(16, 7, 30), trigger: "manual" }), run({ ok: false, finishedAt: 0, startedAt: at(16, 7, 30) })]) {
+    const sm = M.mailSummary(zh, { ...sOn, lastRun: lr }, now);
+    assert.equal(sm.lastAt, at(16, 7, 30));
+    assert.equal(sm.lastAt, M.lastSyncAt(lr));
+    assert.equal(sm.text, "后台定时看：开着 · 上次同步 2 小时前");
+    assert.match(M.lastSyncLine(zh, lr, now), /^上次同步：今天 7:30/);
+  }
+  assert.equal(M.lastSyncAt(null), null);
+  assert.match(fs.readFileSync(path.join(import.meta.dirname, "../src/app/settings/MailSync.tsx"), "utf8"), /lastSyncLine\(t, connected \? r : null/);
   // the older answer (no connected / schedule): "enabled" meant both
   assert.equal(M.mailSummary(zh, { ...base, enabled: true, lastRun: null }, now).kind, "on");
   assert.equal(M.agoText(zh, now - 30_000, now), "刚刚");
@@ -314,6 +340,15 @@ test("the email area: stop, undo and turn off are there; polling only while a ch
   const src = fs.readFileSync(path.join(import.meta.dirname, "../src/components/MailAuto.tsx"), "utf8");
   const hook = fs.readFileSync(path.join(import.meta.dirname, "../src/components/useMailState.ts"), "utf8");
   const settings = fs.readFileSync(path.join(import.meta.dirname, "../src/app/settings/MailSync.tsx"), "utf8");
+  // the line at the top follows a pick in the box below and a question that closed by itself (user test round 9): the box tells
+  // this place after every answer, the list's count asks again, and of reads on their way at once only the newest is taken
+  const box = fs.readFileSync(path.join(import.meta.dirname, "../src/app/track/Proposals.tsx"), "utf8");
+  assert.match(box, /setAnswered\(\(o\) => \(\{ \.\.\.o, \[p\.id\]: \{ p, card \} \}\)\);\s*router\.refresh\(\);\s*tellMail\(\);/, "after a pick");
+  assert.match(src, /if \(pending === pendingWas\.current\) return;\s*pendingWas\.current = pending;\s*void reload\(\);/, "when the questions' number changed");
+  assert.match(hook, /const n = \+\+asked\.current;/);
+  assert.match(hook, /if \(n === asked\.current\) take\(st\);/);
+  assert.match(hook, /fetch\("\/api\/mail", \{ cache: "no-store" \}\)/);
+  assert.match(hook, /else if \(asked\.current === 0\) take\(st\);/, "the opening's answer never lands over a newer read");
   // the sync button has one name on every page: "同步邮件" / "Sync email"; the old settings name is nowhere in the pages' code
   // (the pages and their parts; app/api holds no words the user reads)
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? (e.name === "api" ? [] : walk(path.join(d, e.name))) : /\.tsx?$/.test(e.name) ? [path.join(d, e.name)] : []);

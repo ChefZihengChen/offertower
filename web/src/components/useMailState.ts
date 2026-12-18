@@ -26,18 +26,26 @@ export function useMailState(initial: MailState | null, onChange?: (before: Mail
     setNow(Date.now());
     changed.current?.(before, n);
   }, []);
+  // Several reads can be on their way at once (a pick below tells this place, and the list's new count asks again too): only the
+  // newest one is taken, so an answer read before the pick can never land last and bring back "1 封要你选一下". Never from the
+  // browser's cache.
+  const asked = useRef(0);
   const reload = useCallback(async () => {
+    const n = ++asked.current;
     try {
-      const r = await fetch("/api/mail");
-      if (r.ok) take((await r.json()) as MailState);
+      const r = await fetch("/api/mail", { cache: "no-store" });
+      if (!r.ok) return;
+      const st = (await r.json()) as MailState;
+      if (n === asked.current) take(st);
     } catch { /* offline for a moment: the next tick asks again */ }
   }, [take]);
 
-  // the page was opened: once per load of the site (shared with the pop-up); a page reached later reads the state afresh
+  // the page was opened: once per load of the site (shared with the pop-up); a page reached later reads the state afresh. The
+  // answer of the opening is taken only when no read was asked for since.
   useEffect(() => {
     let live = true;
     const o = openMail(10 * 60 * 1000);
-    o.p.then((st) => { if (live) { if (o.reused || !st) void reload(); else take(st); } });
+    o.p.then((st) => { if (live) { if (o.reused || !st) void reload(); else if (asked.current === 0) take(st); } });
     const again = () => { void reload(); };
     window.addEventListener(MAIL_CHANGED, again);
     return () => { live = false; window.removeEventListener(MAIL_CHANGED, again); };

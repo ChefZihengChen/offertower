@@ -418,14 +418,15 @@ export const isLeakBlock = (it: Pick<LogItem, "action" | "blockedKind"> & { why?
 export function failKind(it: Pick<LogItem, "action" | "result" | "blockedKind"> & { why?: string | null }): "refused" | "stopped" | "error" | null {
   const r = failReason(it);
   if (!r) return null;
-  return r === "stopped" || r === "by_user" || r === "closed" || r === "skipped" ? "stopped" : r === "error" || r === "log" || r === "mail_fail" ? "error" : "refused";
+  return r === "stopped" || r === "by_user" || r === "closed" || r === "mail_closed" || r === "skipped" ? "stopped" : r === "error" || r === "log" || r === "mail_fail" ? "error" : "refused";
 }
 /** by_user: a tailoring the user ended at the job itself (its own buttons there, or "Not a fit"), not with the stop button.
  *  closed: the app was closed while it was being written.
  *  mail_login: the email sync's tool is signed in to pay per use, not the subscription; mail_fail: an email sync that did not
- *  work for one of its own reasons (the codes of mail-text.ts failText); skipped: the user skipped that sync. */
+ *  work for one of its own reasons (the codes of mail-text.ts failText); skipped: the user skipped that sync; mail_closed: the app
+ *  was closed (Ctrl+C, the terminal closed) during that sync: not the user's skip, not a failure (mail-text.ts closedRunText). */
 type Reason = "stopped" | "by_user" | "closed" | "check" | "key" | "log" | "api_cap" | "api_off" | "api_old" | "error" | "refused" | "app_web" | "files" | "data_net"
-  | "mail_login" | "mail_fail" | "skipped";
+  | "mail_login" | "mail_fail" | "skipped" | "mail_closed";
 /** The email check's own reasons a run did not work (mail-runner FAIL_CODES), plus "failed" / "no_record" when it said none. */
 const MAIL_FAILS = ["signed_out", "no_gmail", "lock", "quota", "timeout", "other", "failed", "no_record"];
 const isMailRow = (it: { action: string; who?: string }) => it.action === "mail_check" || it.action === "mail" || it.who === "mail";
@@ -459,6 +460,7 @@ export function failReason(it: Pick<LogItem, "action" | "result" | "blockedKind"
   // the email sync: a pay-per-use login, a skip, or one of its own reasons (never "API billing not allowed")
   if (code === "mail_api_login" || (code === "api_login" && isMailRow(it))) return "mail_login";
   if (code === "skipped" && isMailRow(it)) return "skipped";
+  if (code === "app_closed" && isMailRow(it)) return "mail_closed";
   if (isMailRow(it) && MAIL_FAILS.includes(code)) return "mail_fail";
   switch (code) {
     case "stopped": case "card_stopped": return "stopped";
@@ -502,6 +504,8 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
     const say = (zh: string, en: string) => t(`想${w}，${zh}${zj}`, `Tried to ${w}, but ${en}${ej}`);
     switch (fail) {
       case "skipped": return t("跳过了这一次同步邮件", "Skipped this email sync");
+      // the same words as the tailoring line closed midway ("Open JobHunt 关掉了，没写完"), said of a sync
+      case "mail_closed": return t("同步邮件到一半，Open JobHunt 关掉了，没同步完", "Email sync cut short: Open JobHunt was closed before it finished");
       case "mail_fail": return t("这次同步邮件没成", "This email sync didn't work");
       case "mail_login": return say("登录的不是订阅，没让它同步", "it wasn't signed in with your subscription, so it didn't sync");
       // a command of the chat AI that the hook turned away, as what it was (these lines are always the chat AI's)
@@ -694,6 +698,7 @@ export function rowResult(t: T, it: Pick<LogItem, "action" | "result" | "blocked
   switch (failReason(it)) {
     case null: return resultText(t, it.result);
     case "skipped": return t("你跳过了", "You skipped it");
+    case "mail_closed": return t("网页关掉了，没同步完", "The app was closed, not finished");
     case "mail_fail": return t("没同步成", "Didn't sync");
     case "mail_login": return t("没让它同步", "Not synced");
     case "stopped": return t("被停下拦住", "Stopped");
@@ -716,6 +721,8 @@ export function reasonDetail(t: T, it: Pick<LogItem, "action" | "result" | "bloc
   switch (failReason(it)) {
     case null: return "";
     case "skipped": case "mail_fail": case "mail_login": return mailWhyText(t, code, it.tool);
+    case "mail_closed": return t("同步到一半时 Open JobHunt 被关掉了（在终端按了 Ctrl+C，或关了终端）。这次没同步完，什么都没改；下次同步会补上。",
+      "Open JobHunt was closed partway through this sync (Ctrl+C in the terminal, or the terminal was closed). It didn't finish and nothing was changed; the next sync catches up.");
     case "stopped": return code === "card_stopped" ? t("当时这个岗位的 AI 是停下的。", "AI for this job was stopped at the time.") : t("当时 AI 是停下的。", "AI was stopped at the time.");
     case "app_web": return t("这个网页的地址是给你在浏览器里用的；你的 AI 要做事得走 node oj.mjs，那样每一步都有记录、能撤回。这次什么都没做成，你的资料没有被发到别处。",
       "This app's web addresses are for you, in the browser; your AI works through node oj.mjs, where every step is recorded and can be taken back. Nothing was done this time, and none of your information went anywhere.");

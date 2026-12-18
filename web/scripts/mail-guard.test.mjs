@@ -637,6 +637,50 @@ test("round 17: the AI record says what started each check: `trigger` is manual 
   assert.equal((await G.verify()).ok, true, "the hash chain still holds");
 });
 
+/** A check at work under the app's own process; `end` ends it somehow; the one line it leaves in the AI record and what the page is told. */
+async function endedBy(w, end, trigger = "manual") {
+  w.claude.set({ mode: "slow" }); w.claude.reset();
+  const from = await lastSeq();
+  assert.equal((await (trigger === "manual" ? w.mail.sync({}) : w.mail.retry({}, trigger))).started, true);
+  await until(() => w.claude.read("grandchild.pid"));
+  await sleep(1100);
+  await end();
+  await w.idle();
+  const item = (await G.listRuns({ who: "mail" })).items.filter((i) => i.seq > from);
+  assert.equal(item.length, 1, "one line");
+  const st = w.status(), last = (await w.mail.state()).lastRun;
+  return { item: item[0], st, last, tokensKept: st.lastSuccessAt };
+}
+
+test("round 19: the web app closed during a check (a bare SIGTERM) is `app_closed`, not `skipped`; a skip marker is `skipped`, a stop marker is `stopped`; the page's own stop is `skipped`", async () => {
+  const { w } = await enabled();
+  const good = w.status().lastSuccessAt;
+  const term = () => { const l = JSON.parse(fs.readFileSync(w.P.file("run.lock"), "utf8")); process.kill(l.pid, "SIGTERM"); };
+  // closed: nobody chose it
+  const a = await endedBy(w, term);
+  assert.deepEqual([a.item.result, a.item.why], ["stopped", "app_closed"]);
+  assert.deepEqual([a.st.stopped, a.st.skipped, a.st.closed, a.last.closed, a.last.skipped, a.last.stopped], [true, false, true, true, false, true]);
+  assert.equal(a.st.lastSuccessAt, good, "the last good time did not move: the next check reads it again");
+  assert.equal(JSON.parse(fs.readFileSync(w.P.file("runs.jsonl"), "utf8").trim().split("\n").at(-1)).closed, true, "the runner's record says closed");
+  assert.equal(fs.existsSync(w.P.file("guardrun.json")), false, "the note for finding a check the app was closed during is removed once it has its end");
+  // a daily (or make-up) check that the closing took: no "did not sync" pop-up, no notice
+  const notices = w.notify.calls().length;
+  const e = await endedBy(w, term, "schedule");
+  assert.deepEqual([e.item.why, e.last.trigger, e.last.closed], ["app_closed", "schedule", true]);
+  assert.equal((await w.mail.state()).showFailDialog, false, "being closed is not a failure to sync");
+  assert.equal(w.notify.calls().length, notices, "no notice either");
+  // skipped: the user pressed `skip this run` (the marker covers this check)
+  const b = await endedBy(w, () => G.skipMail());
+  assert.deepEqual([b.item.result, b.item.why, b.st.skipped, b.st.closed ?? false], ["stopped", "skipped", true, false]);
+  // stopped: AI was stopped
+  const c = await endedBy(w, () => G.stop());
+  assert.deepEqual([c.item.result, c.item.why, c.st.skipped, c.st.closed ?? false], ["stopped", "stopped", false, false]);
+  await resumeAll();
+  // the page's own "stop this check": a signal the app sent itself and said so
+  const d = await endedBy(w, () => w.mail.stop());
+  assert.deepEqual([d.item.result, d.item.why, d.st.skipped, d.st.closed ?? false], ["stopped", "skipped", true, false]);
+});
+
 /** The app is closed and started again: a new guard on the same database and folder (its start-up sweep runs), and the mail code with none of the old memory. */
 async function restarted(w) {
   const G2 = createGuard({ db: gdb, dir: DATA, mailDirs: MAILS, appendOnlyFlag: false, undoVia: { mail_run: (u, arg) => VIA.mail.undoDelegate(u, arg) } });
@@ -699,6 +743,34 @@ test("round 18: the app closed during a check that left no result file, or none 
   await r2.mail2.open({});
   assert.equal((await mailRows(from)).filter((r) => r.event === "end").length, 2, JSON.stringify((await mailRows(from)).map((r) => [r.event, r.note])));
   assert.equal((await r2.G2.verify()).ok, true);
+});
+
+test("round 19: the app and its check closed together (SIGTERM, no marker): after the start the one line says `app_closed`; a check left over from before a stop is ended too, it does not stay `running` until the resume", async () => {
+  const { w } = await enabled();
+  w.claude.set({ mode: "slow" }); w.claude.reset();
+  const from = await lastSeq();
+  const id = await leftBegun(w);
+  const r = w.schedule();
+  await until(() => w.claude.read("grandchild.pid"));
+  await sleep(1100);
+  process.kill(JSON.parse(fs.readFileSync(w.P.file("run.lock"), "utf8")).pid, "SIGTERM");
+  assert.equal(await r.done, 0);
+  const r1 = await restarted(w);
+  await r1.mail2.open({});
+  const rows = await linesOf(id);
+  assert.deepEqual(rows.map((x) => [x.event, x.status]), [["begin", "started"], ["end", "stopped"]]);
+  assert.match(rows[1].note, /app_closed/);
+  assert.equal((await mailRows(from)).filter((x) => x.event === "end").length, 1, "one line");
+  // left over from before a stop: while AI is stopped nothing is taken up (adopt says "stopped"); after the resume it gets its one end
+  const b = await leftBegun(w);
+  await G.stop();
+  const r2 = await restarted(w);
+  await r2.mail2.open({});
+  assert.deepEqual((await linesOf(b)).map((x) => x.event), ["begin"], "nothing is written for it while AI is stopped");
+  await r2.G2.resume();   // the resume goes through the guard of the app that is running
+  await r2.mail2.open({});
+  assert.deepEqual((await linesOf(b)).map((x) => x.event), ["begin", "end"], "one end after the resume");
+  await resumeAll();   // the other tests' guard as well
 });
 
 /** The page open in a browser asks `open` again and again (every few seconds) while a check is at work: the injected tests above never did. */
