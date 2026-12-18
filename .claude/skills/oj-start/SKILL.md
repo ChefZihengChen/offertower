@@ -72,7 +72,7 @@ description: Open JobHunt 第一次使用：体检、读用户的旧简历建好
 ## 5. 底稿简历
 
 1. `node oj.mjs tasks --json`，找 `kind` 为 `base` 的待办（有事实后网页会自动建）。
-2. `node oj.mjs task get <id> --json`。里面有 `facts`（每条带 id）、`rules`（写法的硬规则，照做）、`resume_schema`（JSON 结构）、`result`（交什么）。
+2. `node oj.mjs task get <id> --json`。里面有 `facts`（每条带 id）、`rules`（写法的硬规则，照做）、`writing.resume`（用户的简历写法清单，照做；和 `rules` 冲突时照 `rules`）、`resume_schema`（JSON 结构）、`result`（交什么）。
 3. 写 `.oj/resume.json`：`{ "resume": {...}, "gaps": [...] }`。每条 bullet、每段教育、每组技能都在 `fact_ids` 里写它依据的事实 id。公司、学校、职位、日期照事实抄，日期精度和事实一样。按用户的第一方向排，最相关的在前，一页。
 4. 交给另一个审查 Agent 审（做法同 `oj-tailor` 第 6 步，规则在 `review_rules`）：它只拿规则、草稿和事实，逐条对照。打回的行你改写再交它审；同一行两次不过就降级成只写事实原有的内容，不留空、不让用户写。independently、没说过的结果数字、只在课程里的技能这三类，可以攒成一条是/否或填数字的快速确认问用户。全部 `ok` 后把结果写进 `.oj/resume.json` 的 `review`。
    然后 `node oj.mjs task submit <id> .oj/resume.json --json`。`review_missing` 或 `review_pending` 时回到这一步；`check_failed` 时自己改措辞重交，不让用户代写。

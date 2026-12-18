@@ -303,6 +303,7 @@ export function fieldName(t: T, col: string): string {
 export function tableName(t: T, table: string): string {
   switch (table) {
     case "profiles": return t("档案", "profile");
+    case "writing_prefs": return t("写法要求", "writing lists");
     case "facts": return t("经历", "experience");
     case "onboarding_turns": return t("建档对话", "onboarding conversation");
     case "base_resumes": return t("底稿简历", "base resume");
@@ -334,6 +335,7 @@ export function placeName(t: T, table: string, column?: string | null): string {
   switch (table) {
     case "card_updates": return t("投递进度", "the application status");
     case "facts": return t("一条经历", "a fact");
+    case "writing_prefs": return t("一条写法要求", "a writing item");
     case "packs": return t("写好的简历和答案", "the written resume and answers");
     case "form_drafts": return t("申请表草稿", "the form draft");
     case "tasks": return t("写材料的任务", "the writing task");
@@ -365,6 +367,13 @@ function wantText(t: T, action: string): string {
     case "jobs_unwant": return t("取消一个要投的岗位", "take a job off the to-apply list");
     case "hook": return t("运行一条命令", "run a command");
     case "facts_add": return t("在档案里加经历", "add facts to your profile");
+    case "facts_edit": return t("改档案里的一条经历", "change a fact in your profile");
+    case "facts_remove": return t("删档案里的经历", "delete facts from your profile");
+    case "prefs_list": return t("看你的写法要求", "look at your writing lists");
+    case "prefs_add": return t("加一条写法要求", "add a writing item");
+    case "prefs_edit": return t("改一条写法要求", "change a writing item");
+    case "prefs_remove": return t("删一条写法要求", "delete a writing item");
+    case "prefs_reset": return t("把写法要求恢复成默认", "restore the writing list to the defaults");
     case "profile_set": return t("改你的档案", "change your profile");
     case "track_submit": return t("更新投递进度", "update an application status");
     case "task_submit": case "tailor": return t("写材料", "write materials");
@@ -383,7 +392,8 @@ function wantText(t: T, action: string): string {
     // a command a stop turned away before the app ran it: only the command's first word is known
     case "jobs": return t("加岗位或导入岗位库", "add or load jobs");
     case "profile": return t("读或改你的档案", "read or change your profile");
-    case "facts": return t("读或加经历", "read or add facts");
+    case "facts": return t("读、加、改或删经历", "read, add, change or delete facts");
+    case "prefs": return t("看或改你的写法要求", "look at or change your writing lists");
     case "task": return t("取或交写材料的任务", "take or hand in a writing task");
     case "track": return t("更新投递进度", "update an application status");
     case "tasks": return t("看要做的任务", "look at the open tasks");
@@ -491,6 +501,14 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
       const head = n ? t(`在档案里加了 ${n} 条经历`, `Added ${things(n, "fact", "facts")} to your profile`) : t("在档案里加了经历", "Added facts to your profile");
       return f.length ? t(`${head}，并填了${listNames(t, f)}`, `${head}, and filled in ${listNames(t, f)}`) : head;
     }
+    // the lists of how things are written (lib/writing.ts): the action only, never the words
+    case "facts_edit": return on("改了一条经历", "Changed a fact");
+    case "facts_remove": return on("删了经历", "Deleted facts");
+    case "prefs_list": return t("看了你的写法要求", "Looked at your writing lists");
+    case "prefs_add": return on("加了一条写法要求", "Added a writing item");
+    case "prefs_edit": return on("改了一条写法要求", "Changed a writing item");
+    case "prefs_remove": return on("删了一条写法要求", "Deleted a writing item");
+    case "prefs_reset": return on("把写法要求恢复成了默认", "Restored a writing list to the defaults");
     case "task_submit": return job ? t(`给 ${job} 写了材料`, `Wrote materials for ${job}`) : t("交了写好的内容", "Handed in what it wrote");
     case "tailor": {
       if (it.result !== "running") return job ? t(`给 ${job} 写了材料`, `Wrote materials for ${job}`) : t("写了材料", "Wrote materials");

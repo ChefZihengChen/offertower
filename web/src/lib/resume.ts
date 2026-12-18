@@ -39,12 +39,9 @@ says they taught.
 automated ETL pipeline"; no "model", "API", "real-time" the facts do not say. No audience raised ("senior \
 leadership", "executives" for "the operations team"), no scope raised ("company-wide", "every store"), no "+" or \
 "over" on a number. Saying less or saying it more vaguely is fine ("store leadership" for "3 store managers").
-- Bullets: a short bold heading of two to four words, then one sentence that starts with a plain past-tense verb \
-(present tense for a current role) and says what was done, with what, and the result when the fact gives one. No \
-first person, no buzzwords, and no filler: a bullet that only restates the title, or that would stand without any \
-fact behind it ("Collaborated with cross-functional teams"), is left out.
-- One to four bullets per role, strongest first, only as many as the facts support: one good bullet beats three thin \
-ones. The whole resume must fit one US Letter page (about 14 to 18 bullets in all). Leave out weak or repeated \
+- How a bullet is written, how many bullets a role has and in what order, which experience gets more room, and how the \
+skills are grouped and named, are in the user's writing list ("writing.resume").
+- The whole resume must fit one US Letter page (about 14 to 18 bullets in all). Leave out weak or repeated \
 material rather than crowding the page.
 - A bullet stands under the employer its facts name (org): that it was done there is part of what it says. Work done at \
 another employer never stands there; a fact that names no employer goes under Projects, or is left out, unless the user's \
@@ -53,15 +50,19 @@ words say where it was.
 Projects, never both; two facts about the same project make one entry.
 - Do not write visa status, age, photo, nationality, or language test scores; the user's US degree already shows \
 their English.
-- Skills: three to five groups with short recruiter-facing names ("Data & Analytics", "Tools", "Languages"), items \
-capitalised, only tools and methods that appear in the facts, named as the facts name them. Keep the level the user \
+- Skills: only tools and methods that appear in the facts, named as the facts name them. Keep the level the user \
 gave: what they called basic, beginner, "some" or "a little" (会一点, 了解, 入门) is printed with it, "SQL (basic)", \
 or left out; never listed as if it were a strength. Human languages with the level stated: "Chinese (native)".
 - Publications: when the facts hold papers, posters or patents, add one last entry to projects named exactly \
 "Publications" (start, end and link null) with one bullet for each: heading is the year, or the status when it is not \
 out yet ("Under review"); text is the citation in one line (the user's place among the authors if given, title, \
 venue), exactly as the facts state it. It is printed as a Publications section. A publication listed there is not \
-repeated as a bullet elsewhere. No such entry when the facts hold none.`;
+repeated as a bullet elsewhere. No such entry when the facts hold none.
+- The user's writing list: task get also gives "writing": { "resume": [...], "answers": [...] }, the user's own list of how they \
+want the resume and the written answers written, one sentence each (their own words where they changed one). Follow it for HOW \
+to write only: wording, detail, order, length, what to leave out. It never lets any line say more than the facts it cites, never \
+changes a title, date or number, never raises a verb, and never breaks the one page. Where an item of it clashes with any rule \
+above, the rule above wins and you leave that item out.`;
 
 const NS = { type: ["string", "null"] };
 const IDS = { type: "array", items: { type: "integer" } };
@@ -1168,6 +1169,7 @@ export function plainResume(facts: Fact[]): Resume {
   const proj = facts.filter((f) => f.kind === "project");
   const skills = facts.filter((f) => f.kind === "skill");
   const langs = facts.filter((f) => f.kind === "language");
+  const papers = facts.filter((f) => f.kind === "publication");   // papers, posters, patents: the Publications section, one line each, as the user said it
   const bullet = (f: Fact): Bullet => ({ heading: (f.content.role || f.kind).slice(0, 40), text: f.content.statement, fact_ids: [f.id] });
   return {
     education: edu.map((f) => ({ school: f.content.org ?? f.section ?? "", degree: f.content.role ?? "", location: null,
@@ -1183,5 +1185,6 @@ export function plainResume(facts: Fact[]): Resume {
       ...(skills.length ? [{ category: "Skills", items: skills.map((f) => f.content.statement.replace(/^skills?:\s*/i, "")), fact_ids: skills.map((f) => f.id) }] : []),
       ...(langs.length ? [{ category: "Languages", items: langs.map((f) => f.content.statement), fact_ids: langs.map((f) => f.id) }] : []),
     ],
+    ...(papers.length ? { publications: papers.map((f) => ({ text: f.content.statement, fact_ids: [f.id] })) } : {}),
   };
 }
