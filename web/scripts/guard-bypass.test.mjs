@@ -35,6 +35,9 @@ const ALLOWED = {
   "src/lib/page-read.ts": ["http"],                            // only net.isIP, to refuse private addresses; the request itself goes through outbound
   "src/lib/refresh.ts": ["process"],                            // runs the job pipeline (pipeline/run.py): downloads jobs, sends nothing of the user's
   "src/lib/refresh-core.mjs": ["process"],
+  "src/lib/extra-read.mjs": ["fetch"],                          // the big-company reader, in a child process (Node 20 cannot load outbound.ts there): the parent checks the host first (preflight, "public-data"), registers the process with the guard, one host, no redirect, GET only
+  "src/lib/extra-fill.ts": ["process"],                         // asks `python --version` (no network); the reader itself is started by extra.ts
+  "src/lib/extra.ts": ["process"],                              // starts the reader as a child process; extra-fill.ts registers it with the guard (stop ends it)
   "src/lib/labels.ts": ["fetch"],                               // browser code: the page's own calls to this app
 };
 
@@ -137,6 +140,8 @@ test("what only the user does, on the page: those addresses answer 403 to anythi
   assert.match(route("api/cards/route.ts"), /if \(b\?\.action !== undefined\) \{ const no = pageOnly\(req\); if \(no\) return no; \}/);
   assert.match(route("api/add/route.ts"), /if \(!b\.preview\) \{ const no = pageOnly\(req\); if \(no\) return no; \}/);
   assert.match(route("api/cards/tailoring/route.ts"), /pause_all"\) return [^\n]*\n[^\n]*resume_all[^\n]*\n\s*const no = pageOnly\(req\);/);
+  // the big-company switch (on, off with the jobs it removes, "not today"): the user's own choice. Its Origin check stays, and the page's cookie is asked for too, before the body is read
+  assert.match(route("api/refresh/extra/route.ts"), /export async function POST\(req: Request\) \{\n\s*if \(!isOwnPage\(req\)\) return [^\n]*\n\s*const no = pageOnly\(req\);\n\s*if \(no\) return no;\n\s*const b = /);
 });
 
 test("every address of the app that takes a POST is one of: the user's on the page, the AI's door, the guard's or the extension's own, or named here as still open", () => {
@@ -192,4 +197,22 @@ test("every route that saves text refuses what is shaped like a credential", () 
   // the routes that take text from the user or from the user's AI
   const need = ["api/add/route.ts", "api/facts/route.ts", "api/profile/route.ts", "api/cards/[id]/resume/route.ts", "api/track/cards/[id]/route.ts", "api/agent/[...cmd]/route.ts"];
   for (const r of need) assert.match(fs.readFileSync(path.join(SRC, "app", r), "utf8"), /refuseKeys\(/, r);
+});
+
+test("the big-company reader: its one network call is the default of fetchFn in makeNet, and every place that starts it or asks the source goes through preflight", () => {
+  const reader = fs.readFileSync(path.join(SRC, "lib/extra-read.mjs"), "utf8");
+  assert.equal([...reader.matchAll(/globalThis\s*\.\s*fetch|\bglobal\.fetch|\bundici\b|\baxios\b/g)].length, 1, "one place names the real fetch: the default of fetchFn");
+  assert.match(reader, /fetchFn = globalThis\.fetch/);
+  assert.equal([...reader.matchAll(/(?<![\w.])fetch\s*\(/g)].length, 0, "no other direct call");
+  const fill = fs.readFileSync(path.join(SRC, "lib/extra-fill.ts"), "utf8");
+  assert.equal([...fill.matchAll(/(?<![\w.])peekExtra\(/g)].length, 1, "the list file is asked for in one place (peek), which goes through preflight");
+  assert.match(fill, /async function peek\(\)[\s\S]{0,400}preflight\)\("public-data"/);
+  assert.match(fill, /readOnce\([\s\S]{0,40}/);
+  // nothing else may import the reader's network functions
+  for (const f of files(SRC)) {
+    if (!/\.(ts|tsx|mjs)$/.test(f)) continue;
+    const name = path.relative(WEB, f).split(path.sep).join("/");
+    if (["src/lib/extra-fill.ts", "src/lib/extra.ts", "src/lib/extra-read.mjs", "src/lib/extra-read-main.mjs"].includes(name)) continue;
+    assert.ok(!/(?:peekExtra|readExtra|makeNet)\b/.test(fs.readFileSync(f, "utf8")), `${name} reaches the source without going through extra-fill.ts`);
+  }
 });

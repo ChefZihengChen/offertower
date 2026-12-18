@@ -1,0 +1,337 @@
+{
+ "max_age_days": 3,
+ "new_within_days": 30,
+ "skip_title": "\\b(senior|sr|staff|principal|lead|leader|manager|mgr|director|head|vp|vice president|chief|architect|distinguished|fellow|partner|executive|supervisor|superintendent|attorney|counsel|physician|surgeon|professor|iii|iv|ii|l[4-9]|level [2-9]|driver|cdl|cashier|retail|store|barista|cook|chef|server|bartender|host|hostess|dishwasher|janitor|custodian|housekeep\\w*|cleaner|security officer|guard|delivery|courier|mover|installer|mechanic|laborer|labourer|forklift|picker|packer|warehouse|stocker|crew member|caregiver|cna|hha|home health aide|nurse aide|nursing assistant|medical assistant|caretaker|receptionist|front desk|valet|porter|groundskeeper|landscap\\w*|painter|plumber|electrician|welder|carpenter|hvac|roofer|technician|tech|cosmetologist|stylist|nanny|tutor|lifeguard|dental assistant|phlebotomist|pharmacy technician|veterinary assistant|kennel|groomer|seasonal|part[- ]time|per diem|prn|lpn|rn|registered nurse|nurse|therapist|veterinarian|optometr\\w*|pharmacist|dentist|hygienist|personal trainer|team member|sales associate|cookie crew)\\b",
+ "companies": [
+  {
+   "name": "Applied Materials",
+   "source": "workday",
+   "board": "workday:amat/wd1/External",
+   "host": "amat.wd1.myworkdayjobs.com",
+   "site": "External"
+  },
+  {
+   "name": "Amgen",
+   "source": "workday",
+   "board": "workday:amgen/wd1/Careers",
+   "host": "amgen.wd1.myworkdayjobs.com",
+   "site": "Careers"
+  },
+  {
+   "name": "Analog Devices",
+   "source": "workday",
+   "board": "workday:analogdevices/wd1/External",
+   "host": "analogdevices.wd1.myworkdayjobs.com",
+   "site": "External"
+  },
+  {
+   "name": "Barclays",
+   "source": "workday",
+   "board": "workday:barclays/wd3/External_Career_Site_Barclays",
+   "host": "barclays.wd3.myworkdayjobs.com",
+   "site": "External_Career_Site_Barclays"
+  },
+  {
+   "name": "BlackRock",
+   "source": "workday",
+   "board": "workday:blackrock/wd1/BlackRock_Professional",
+   "host": "blackrock.wd1.myworkdayjobs.com",
+   "site": "BlackRock_Professional"
+  },
+  {
+   "name": "Broadcom",
+   "source": "workday",
+   "board": "workday:broadcom/wd1/External_Career",
+   "host": "broadcom.wd1.myworkdayjobs.com",
+   "site": "External_Career"
+  },
+  {
+   "name": "Cadence Design Systems",
+   "source": "workday",
+   "board": "workday:cadence/wd1/External_Careers",
+   "host": "cadence.wd1.myworkdayjobs.com",
+   "site": "External_Careers"
+  },
+  {
+   "name": "Cleveland Clinic",
+   "source": "workday",
+   "board": "workday:ccf/wd1/ClevelandClinicCareers",
+   "host": "ccf.wd1.myworkdayjobs.com",
+   "site": "ClevelandClinicCareers"
+  },
+  {
+   "name": "Cisco Systems",
+   "source": "workday",
+   "board": "workday:cisco/wd5/Cisco_Careers",
+   "host": "cisco.wd5.myworkdayjobs.com",
+   "site": "Cisco_Careers"
+  },
+  {
+   "name": "Citi",
+   "source": "workday",
+   "board": "workday:citi/wd5/2",
+   "host": "citi.wd5.myworkdayjobs.com",
+   "site": "2"
+  },
+  {
+   "name": "Carnegie Mellon University",
+   "source": "workday",
+   "board": "workday:cmu/wd115/CMU",
+   "host": "cmu.wd115.myworkdayjobs.com",
+   "site": "CMU"
+  },
+  {
+   "name": "Concentrix",
+   "source": "workday",
+   "board": "workday:cnx/wd1/external_global",
+   "host": "cnx.wd1.myworkdayjobs.com",
+   "site": "external_global"
+  },
+  {
+   "name": "CVS Health",
+   "source": "workday",
+   "board": "workday:cvshealth/wd1/CVS_Health_Careers",
+   "host": "cvshealth.wd1.myworkdayjobs.com",
+   "site": "CVS_Health_Careers"
+  },
+  {
+   "name": "Dana-Farber Cancer Institute",
+   "source": "workday",
+   "board": "workday:danafarber/wd5/dana-farber",
+   "host": "danafarber.wd5.myworkdayjobs.com",
+   "site": "dana-farber"
+  },
+  {
+   "name": "DXC Technology",
+   "source": "workday",
+   "board": "workday:dxctechnology/wd1/DXCJobs",
+   "host": "dxctechnology.wd1.myworkdayjobs.com",
+   "site": "DXCJobs"
+  },
+  {
+   "name": "Bank of America",
+   "source": "workday",
+   "board": "workday:ghr/wd1/lateral-us",
+   "host": "ghr.wd1.myworkdayjobs.com",
+   "site": "lateral-us"
+  },
+  {
+   "name": "Hitachi",
+   "source": "workday",
+   "board": "workday:hitachi/wd1/hitachi",
+   "host": "hitachi.wd1.myworkdayjobs.com",
+   "site": "hitachi"
+  },
+  {
+   "name": "Hewlett Packard Enterprise",
+   "source": "workday",
+   "board": "workday:hpe/wd5/Jobsathpe",
+   "host": "hpe.wd5.myworkdayjobs.com",
+   "site": "Jobsathpe"
+  },
+  {
+   "name": "Intel",
+   "source": "workday",
+   "board": "workday:intel/wd1/External",
+   "host": "intel.wd1.myworkdayjobs.com",
+   "site": "External"
+  },
+  {
+   "name": "Mass General Brigham",
+   "source": "workday",
+   "board": "workday:massgeneralbrigham/wd1/MGBExternal",
+   "host": "massgeneralbrigham.wd1.myworkdayjobs.com",
+   "site": "MGBExternal"
+  },
+  {
+   "name": "Mastercard",
+   "source": "workday",
+   "board": "workday:mastercard/wd1/CorporateCareers",
+   "host": "mastercard.wd1.myworkdayjobs.com",
+   "site": "CorporateCareers"
+  },
+  {
+   "name": "Micron Technology",
+   "source": "workday",
+   "board": "workday:micron/wd1/External",
+   "host": "micron.wd1.myworkdayjobs.com",
+   "site": "External"
+  },
+  {
+   "name": "Morgan Stanley",
+   "source": "workday",
+   "board": "workday:ms/wd5/External",
+   "host": "ms.wd5.myworkdayjobs.com",
+   "site": "External"
+  },
+  {
+   "name": "Nordstrom",
+   "source": "workday",
+   "board": "workday:nordstrom/wd501/nordstrom_careers",
+   "host": "nordstrom.wd501.myworkdayjobs.com",
+   "site": "nordstrom_careers"
+  },
+  {
+   "name": "NVIDIA",
+   "source": "workday",
+   "board": "workday:nvidia/wd5/NVIDIAExternalCareerSite",
+   "host": "nvidia.wd5.myworkdayjobs.com",
+   "site": "NVIDIAExternalCareerSite"
+  },
+  {
+   "name": "Ohio State University",
+   "source": "workday",
+   "board": "workday:osu/wd1/OSUCareers",
+   "host": "osu.wd1.myworkdayjobs.com",
+   "site": "OSUCareers"
+  },
+  {
+   "name": "PayPal",
+   "source": "workday",
+   "board": "workday:paypal/wd1/jobs",
+   "host": "paypal.wd1.myworkdayjobs.com",
+   "site": "jobs"
+  },
+  {
+   "name": "Penn State University",
+   "source": "workday",
+   "board": "workday:psu/wd1/PSU_Staff",
+   "host": "psu.wd1.myworkdayjobs.com",
+   "site": "PSU_Staff"
+  },
+  {
+   "name": "PwC",
+   "source": "workday",
+   "board": "workday:pwc/wd3/US_Experienced_Careers",
+   "host": "pwc.wd3.myworkdayjobs.com",
+   "site": "US_Experienced_Careers"
+  },
+  {
+   "name": "Red Hat",
+   "source": "workday",
+   "board": "workday:redhat/wd5/jobs",
+   "host": "redhat.wd5.myworkdayjobs.com",
+   "site": "jobs"
+  },
+  {
+   "name": "University of Rochester",
+   "source": "workday",
+   "board": "workday:rochester/wd5/UR_Staff",
+   "host": "rochester.wd5.myworkdayjobs.com",
+   "site": "UR_Staff"
+  },
+  {
+   "name": "Snap",
+   "source": "workday",
+   "board": "workday:snapchat/wd1/snap",
+   "host": "snapchat.wd1.myworkdayjobs.com",
+   "site": "snap"
+  },
+  {
+   "name": "Synechron",
+   "source": "workday",
+   "board": "workday:synechron/wd1/SynechronCareers",
+   "host": "synechron.wd1.myworkdayjobs.com",
+   "site": "SynechronCareers"
+  },
+  {
+   "name": "Texas A&M University",
+   "source": "workday",
+   "board": "workday:tamus/wd1/TAMU_External",
+   "host": "tamus.wd1.myworkdayjobs.com",
+   "site": "TAMU_External"
+  },
+  {
+   "name": "Thermo Fisher Scientific",
+   "source": "workday",
+   "board": "workday:thermofisher/wd5/ThermoFisherCareers",
+   "host": "thermofisher.wd5.myworkdayjobs.com",
+   "site": "ThermoFisherCareers"
+  },
+  {
+   "name": "University of Chicago",
+   "source": "workday",
+   "board": "workday:uchicago/wd5/External",
+   "host": "uchicago.wd5.myworkdayjobs.com",
+   "site": "External"
+  },
+  {
+   "name": "University of Miami",
+   "source": "workday",
+   "board": "workday:umiami/wd1/UMCareerStaff",
+   "host": "umiami.wd1.myworkdayjobs.com",
+   "site": "UMCareerStaff"
+  },
+  {
+   "name": "University of Pennsylvania",
+   "source": "workday",
+   "board": "workday:upenn/wd1/careers-at-penn",
+   "host": "upenn.wd1.myworkdayjobs.com",
+   "site": "careers-at-penn"
+  },
+  {
+   "name": "University of Southern California",
+   "source": "workday",
+   "board": "workday:usc/wd5/ExternalUSCCareers",
+   "host": "usc.wd5.myworkdayjobs.com",
+   "site": "ExternalUSCCareers"
+  },
+  {
+   "name": "University of Texas at Austin",
+   "source": "workday",
+   "board": "workday:utaustin/wd1/UTstaff",
+   "host": "utaustin.wd1.myworkdayjobs.com",
+   "site": "UTstaff"
+  },
+  {
+   "name": "University of Washington",
+   "source": "workday",
+   "board": "workday:uw/wd5/UWHires",
+   "host": "uw.wd5.myworkdayjobs.com",
+   "site": "UWHires"
+  },
+  {
+   "name": "Washington University in St. Louis",
+   "source": "workday",
+   "board": "workday:wustl/wd1/External",
+   "host": "wustl.wd1.myworkdayjobs.com",
+   "site": "External"
+  },
+  {
+   "name": "Amazon.com",
+   "source": "amazon",
+   "board": "amazon:amazon",
+   "host": "www.amazon.jobs"
+  },
+  {
+   "name": "Google",
+   "source": "google",
+   "board": "google:google",
+   "host": "www.google.com"
+  },
+  {
+   "name": "Apple",
+   "source": "apple",
+   "board": "apple:apple",
+   "host": "jobs.apple.com"
+  },
+  {
+   "name": "Meta Platforms",
+   "source": "meta",
+   "board": "meta:meta",
+   "host": "www.metacareers.com"
+  },
+  {
+   "name": "Tesla",
+   "source": "tesla",
+   "board": "tesla:tesla",
+   "host": "www.tesla.com"
+  },
+  {
+   "name": "TikTok",
+   "source": "tiktok",
+   "board": "tiktok:tiktok",
+   "host": "lifeattiktok.com"
+  }
+ ]
+}

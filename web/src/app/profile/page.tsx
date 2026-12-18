@@ -20,7 +20,7 @@ import { Conditions, Facts, Header } from "./ProfileForms";
 
 // "我的档案": what resumes are made from. What the user looks for, the resume header, every fact (see, edit, delete, add) and
 // the base resume. Each section shows in one line what is in it; one that lacks something required starts open. Everything
-// else (what the user allows, form answers, the AI, email, data) is under "设置" (/settings); old addresses go there (MovedHash).
+// else (what the user allows, form answers, the AI, email, big-company jobs, data) is under "设置" (/settings); old addresses go there (MovedHash).
 export default async function Profile() {
   const user = await requireUser();
   await ensureProfile(user.id);

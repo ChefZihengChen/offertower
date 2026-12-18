@@ -2,7 +2,7 @@ import "server-only";
 import { agentToken, refusedBy } from "./agent-token";
 import { stopTask } from "./ai-cli";
 import { applyAuth, applyAuthChosen } from "./apply-auth";
-import { f1Work } from "./work-auth";
+import { f1Work, f1WorkMissing } from "./work-auth";
 import { UNKNOWN_COMPANY } from "@/app/add/posting";
 import { onlyFields, profileForAi, TASK_GET_FIELDS } from "./guard/fields";
 import { agentDrafts, openQuestions } from "@/app/apply/form-pack";
@@ -57,7 +57,11 @@ export async function profileGet(userId: string, reveal = false): Promise<Out> {
   return ok({
     profile: profileForAi({
       ...Object.fromEntries(PROFILE_COLS.map((k) => [k, k === "grad_date" && r[k] ? String(r[k]).slice(0, 7) : r[k] ?? null])),
-      f1_work: f1Work(onb),   // F-1 students only: "approved" | "not_yet" | "unsure" | null (not answered). Read-only for you (DEC-016).
+      // ask_user: what only the user can answer, on the web page. It never names the status: an F-1 student who has not said whether the CPT or OPT
+      // is approved gets { key: "f1_work", url }, everyone else an empty list. The answer itself (f1_work, read-only) is given only with `--reveal`,
+      // because a value other than null would tell the F-1 status (DEC-016).
+      ask_user: f1WorkMissing(r.visa_status as string | null, onb) ? [{ key: "f1_work", url: "/profile#f1-work" }] : [],
+      ...(reveal ? { f1_work: f1Work(onb) } : {}),
       apply_auth: applyAuth(onb), apply_auth_chosen: applyAuthChosen(onb), email_alerts: onb.email_alerts ?? null,
     }, reveal),
     missing: p ? missingRequired(p).map((m) => ({ key: m.key, zh: m.zh, en: m.en })) : [],
@@ -72,10 +76,10 @@ export async function profileGet(userId: string, reveal = false): Promise<Out> {
     // apply_auth is how far the user lets the app and you go: "fill" = the extension fills forms and the user clicks Submit;
     // "materials" = you only prepare materials and the user fills the form. Only the user changes it, on the web page.
     // an F-1 student's work authorization answer rests on this: only "approved" lets the forms say Yes; null, "not_yet" and "unsure" leave the question to the user
-    f1_work_note: "f1_work is read-only for you: when visa_status is f1_student and f1_work is null, ask the user whether their CPT or OPT has been approved and point them to the profile page (/profile#f1-work); never answer it for them and never guess. No legal advice: for doubts, the school's international student office.",
+    ask_user_note: "profile.ask_user lists what only the user can answer on the web page. When it holds { key: \"f1_work\" }, ask the user in a message of its own to open the link and choose it themselves (it is about their CPT or OPT being approved); never answer it for them, never guess, never use --reveal for it, and give no legal advice (for doubts: the school's international student office).",
     apply_auth_note: "apply_auth is read-only for you: the user sets it on the settings page. You never submit an application, whatever it says.",
     // the voluntary form answers (gender, race ...) are never shown to the AI and it cannot change them
-    voluntary_note: "Voluntary form questions (gender, race, veteran, disability ...) are answered by the user on the web page, in the profile. You cannot read or change them: do not ask for them.",
+    voluntary_note: "Voluntary form questions (gender, race, veteran, disability ...) are answered by the user on the web page, in settings. You cannot read or change them: do not ask for them.",
   });
 }
 

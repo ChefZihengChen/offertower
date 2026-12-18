@@ -1,9 +1,10 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useId, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { LangToggle } from "@/components/LangToggle";
 import { useLocale } from "@/components/LocaleProvider";
+import { useDialog } from "@/components/useDialog";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
 import { aiStart } from "./stage-text";
@@ -47,8 +48,6 @@ function Points({ locale }: { locale: Locale }) {
   );
 }
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
 /** The dialog itself. firstUse: only the "I've read this" button closes it (no X, no Esc, no click outside). */
 function NoticeDialog({ locale, firstUse, onClose }: { locale: Locale; firstUse: boolean; onClose: () => void }) {
   const t = tFor(locale);
@@ -58,47 +57,7 @@ function NoticeDialog({ locale, firstUse, onClose }: { locale: Locale; firstUse:
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
-  // Focus goes into the dialog and stays there (Tab wraps, a click on the dimmed page does not take it out), the page
-  // behind does not scroll, and focus returns to where it was afterwards. Listened to on the whole document, so a Tab
-  // or an Esc pressed while focus is somewhere else still lands here.
-  const closeRef = useRef(onClose);
-  useEffect(() => { closeRef.current = onClose; });
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const focusIn = () => box.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
-    focusIn();
-    function onKey(e: KeyboardEvent) {
-      const el = box.current;
-      if (!el) return;
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!firstUse) closeRef.current();
-        return;
-      }
-      if (e.key !== "Tab") return;
-      const items = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)];
-      const at = document.activeElement;
-      if (!items.length) return e.preventDefault();
-      const first = items[0], last = items[items.length - 1];
-      if (!el.contains(at)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
-      else if (e.shiftKey && at === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
-    }
-    function onFocus(e: FocusEvent) {
-      if (box.current && e.target instanceof Node && !box.current.contains(e.target)) focusIn();
-    }
-    document.addEventListener("keydown", onKey, true);
-    document.addEventListener("focusin", onFocus);
-    return () => {
-      document.removeEventListener("keydown", onKey, true);
-      document.removeEventListener("focusin", onFocus);
-      document.body.style.overflow = overflow;
-      before?.focus?.();
-    };
-  }, [firstUse]);
+  useDialog(box, () => { if (!firstUse) onClose(); });
 
   async function read() {
     setBusy(true);

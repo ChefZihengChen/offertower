@@ -11,6 +11,7 @@ import { libraryQs, readLibraryQuery } from "@/lib/library-core";
 import { getT } from "@/lib/locale";
 import { JOB_COLS_J } from "@/lib/match";
 import { quotaOf } from "@/lib/quota";
+import { readState } from "@/lib/refresh-state";
 import { aiTools } from "@/lib/tailor-run";
 import type { Job } from "@/lib/types";
 
@@ -30,11 +31,12 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
   const library = qs ? `/library?${qs}` : "/library";
   // "定制材料" stands there: what it uses is said under it
   const offered = !closed && j.ats !== "sample" && canSave(at?.stage ?? null, !!at?.saved);
+  const sourceOff = !!j.source && (await readState()).extraChoice === "off";
   return (
     <div className="mx-auto max-w-3xl px-4 py-5">
       <Link href={library} className={`text-sm ${link}`}>← {t("岗位库", "Job library")}</Link>
       <div className="mt-3 rounded-lg border border-slate-200 p-5">
-        <JobDetail job={j} locale={locale} />
+        <JobDetail job={j} locale={locale} sourceOff={sourceOff} />
         <div className="mt-4 border-t border-slate-100 pt-4">
           {/* a closed job is never offered: the posting is gone or about to be, and a pack for it would be wasted */}
           <JobButtons locale={locale} quota={await quotaOf(user.id)} sample={j.ats === "sample"} size="md"
@@ -42,7 +44,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
             after={<Link href="/apply" className={`inline-flex min-h-10 items-center text-sm sm:min-h-8 ${link}`}>{t("看进度 →", "See progress →")}</Link>} />
           {offered && <p data-cost className="mt-3 text-sm text-slate-600">{costLine(t, ai.tool?.name ?? null)}</p>}
           {closed && at?.stage !== "applied" && (
-            <p className="mt-2 text-sm text-slate-600">{t("这个岗位已经下架，不能再定制材料。", "This job has closed, so materials can no longer be tailored for it.")} <Link href="/library" className={link}>{t("去岗位库看别的", "See other jobs in the library")}</Link></p>
+            <p className="mt-2 text-sm text-slate-600">{t("这个岗位已经下架，不能再定制材料。", "This job has closed, so materials can no longer be tailored for it.")} <Link href={library} className={link} data-closed-search>{t("去岗位库看别的", "See other jobs in the library")}</Link></p>
           )}
         </div>
       </div>

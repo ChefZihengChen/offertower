@@ -26,7 +26,7 @@ export type Question = {
 };
 export type Form = { ats: Ats; board: string; job_id: string; apply_url: string; questions: Question[]; read_at: string };
 
-const UA = { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36" };
+const UA = { "User-Agent": "open-jobhunt/1.0 (+https://github.com; reads one public application form the user chose)" };
 
 export function parseJobKey(key: string): { ats: Ats; board: string; id: string } | null {
   const m = /^(greenhouse|ashby|lever):([^:]+):(.+)$/.exec(key);

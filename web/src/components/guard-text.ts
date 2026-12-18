@@ -540,6 +540,7 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
     case "mail_skip": return t("跳过了一次看邮件", "Skipped one email check");
     case "orphan_cleanup": return t("上次没关干净的 AI 程序，这次启动时关掉了", "AI programs left from last time were ended at start-up");
     case "outbound": return t("往外发了一次请求", "Sent one request out");
+    case "extra_update": return t("更新了大公司岗位库（只读公开数据，没有发出任何个人信息）", "Updated the big-company job library (public data only; no personal information was sent)");
     case "stop_file": return t("停下的记号被改过，已改回停下", "The stop marker was reset, so it was put back to stopped");
     case "log_file": case "file_flag": return t("记录的备份文件做了一次检查", "The record's backup file was checked");
     // an action with no words of its own yet: never its code as it is (scripts/guard-ui.test.mjs names every command's action)

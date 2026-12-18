@@ -562,6 +562,72 @@ def test_smartrecruiters_shares_one_429_budget_per_board():
         boards._sleep, common.get_json = old
 
 
+def _progress_lines(out):
+    return [json.loads(l.split(" ", 1)[1]) for l in out.splitlines() if l.startswith("@@oj-progress ")]
+
+
+def _rows_without_updated_at():
+    return [dict(r, updated_at=None) for r in rows().values()]
+
+
+def test_progress_lines_only_with_oj_progress_and_the_output_does_not_change():
+    BOARDS["lumenfield"] = [gh_job(i, f"Data Analyst {i}x", "Chicago, IL") for i in range(1, 1101)]
+    BOARDS["quillstone"] = [gh_job(10000, "Software Engineer, New Grad", "Austin, TX")]
+    old = os.environ.pop("OJ_PROGRESS", None)
+    jf = TMP / "out" / "jobs.v1.jsonl.gz"
+    before = jf.read_bytes()
+    try:
+        code, quiet = runit()
+        jf.write_bytes(before)          # the same last output for every run: only the switch differs
+        assert code == 0 and "@@oj-progress" not in quiet
+        plain = _rows_without_updated_at()
+        os.environ["OJ_PROGRESS"] = "1"
+        code, loud = runit()
+        jf.write_bytes(before)
+        assert code == 0
+        with_progress = _rows_without_updated_at()
+        os.environ["OJ_PROGRESS"] = "0"
+        code, off = runit()
+        assert "@@oj-progress" not in off
+    finally:
+        os.environ.pop("OJ_PROGRESS", None)
+        if old is not None:
+            os.environ["OJ_PROGRESS"] = old
+    assert plain == with_progress, "the output is the same with and without progress lines"
+    # the lines other than progress read the same (the time in "(0s)" may differ)
+    strip = lambda s: [l for l in s.splitlines() if not l.startswith("@@oj-progress ") and not l.startswith(("rate limited", "wrote "))]
+    assert strip(loud) == strip(quiet), (strip(loud), strip(quiet))
+    p = _progress_lines(loud)
+    assert [x["part"] for x in p if x["part"] in ("merge", "write")] == ["merge", "write"]
+    order = [x["part"] for x in p]
+    assert order == sorted(order, key=["boards", "merge", "filter", "write"].index), order
+    for part in ("boards", "filter"):
+        seq = [(x["done"], x["total"]) for x in p if x["part"] == part]
+        assert seq[0][0] == 0 and seq[-1][0] == seq[-1][1], (part, seq)
+        assert [d for d, _ in seq] == sorted(d for d, _ in seq) and len({d for d, _ in seq}) == len(seq)
+    assert [(x["done"], x["total"]) for x in p if x["part"] == "boards"] == [(0, 2), (1, 2), (2, 2)]
+    flt = [x["done"] for x in p if x["part"] == "filter"]
+    assert flt == [0, 500, 1000, 1101], flt
+    assert all("done" not in x for x in p if x["part"] in ("merge", "write"))
+    BOARDS["lumenfield"] = [gh_job(1, "Data Analyst", "Chicago, IL")]
+
+
+def test_boards_progress_every_100_and_each_of_the_last_few():
+    got = []
+    real = boards.read_one
+    boards.read_one = lambda b, fresh_hours=20, now=None: (None, "failed")
+    try:
+        bl = [{"name": f"Fictional {i}", "ats": "greenhouse", "slug": f"f{i}"} for i in range(250)]
+        boards.read_all(bl, workers=3, log=lambda *a, **k: None, progress=lambda d, t: got.append((d, t)))
+    finally:
+        boards.read_one = real
+    done = [d for d, _ in got]
+    assert done[0] == 0 and done[-1] == 250 and all(t == 250 for _, t in got)
+    assert done == sorted(done) and len(set(done)) == len(done)
+    assert {100, 200} <= set(done) and set(range(231, 251)) <= set(done)
+    assert len(done) < 50, "not one line per board"
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

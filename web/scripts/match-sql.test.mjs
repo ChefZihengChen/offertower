@@ -231,9 +231,10 @@ test("search: a Chinese keyword finds what the English one finds", async () => {
   assert.ok(!fin.has(k("fin-intl-tax")), "\"International\" is not \"intern\"");
   assert.ok(!fin.has(k("fin-entry")), "a full-time job is not an internship");
   assert.ok(!fin.has(k("fin-intern-london")), "outside the United States");
-  // a word the list does not know stays as typed: a company name, or Chinese that finds nothing
-  assert.ok((await search("Harborline")).every((j) => j.company === "Harborline Bank"));
-  assert.ok((await search("Harborline 实习")).some((j) => j.job_key === k("fin-intern")));
+  // a word the list does not know stays as typed, and is looked for in the title only: a company name finds nothing here
+  assert.deepEqual(await search("Harborline"), [], "the title box does not look at the company");
+  assert.deepEqual(await search("Harborline 实习"), []);
+  assert.ok((await search("Analyst 实习")).some((j) => j.job_key === k("fin-analyst-intern")), "a word of the title, with an internship");
   assert.deepEqual(await search("火星探险"), []);
 });
 

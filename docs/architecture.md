@@ -131,6 +131,10 @@ reads each posting with rules, marks the employer's
 H-1B filing record, and writes `pipeline/out/jobs.v1.jsonl.gz`. `node oj.mjs jobs import` loads it into the app. The
 `oj-refresh` skill runs both steps when the user says "refresh jobs".
 
+Big-company jobs (NVIDIA, Amazon, Google and others whose career pages the pipeline cannot read) come from the public data
+that Stapply publishes. The app reads it on the user's own computer, keeps what fits, and downloads only after the daily
+pop-up has been shown. It is on by default and can be turned off on the profile page.
+
 ### Browser extension (`extension/`)
 
 A Chrome extension for Greenhouse, Ashby and Lever application forms. From **Auto-fill application** in the app, it
