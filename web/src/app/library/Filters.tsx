@@ -1,5 +1,5 @@
 "use client";
-import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { btn, focusRing } from "@/components/ui";
 import { tFor, type Locale } from "@/lib/i18n";
 import { FUNCTION, SPONSOR, SPONSOR_ORDER } from "@/lib/labels";
@@ -7,6 +7,8 @@ import { libraryQs, type LibraryFilters, type LibrarySort } from "@/lib/library-
 import { useLibraryNav } from "./LibraryNav";
 import { PlaceBox } from "./PlaceBox";
 import { SearchForm } from "./SearchForm";
+
+const KEPT = "oj-library-filters";
 
 /** What "my conditions" are, in words, for the default of each filter. null: the user has no profile (every default is "any"). */
 export type Mine = { places: string; dirs: string; sponsor: boolean; noSponsorToo?: boolean } | null;
@@ -27,8 +29,23 @@ export function Filters({ locale, filters, sort, place, mine, changes, clear }: 
   const [open, setOpen] = useState(false);
   const n = changes.length;
 
-  function send(form: HTMLFormElement | null) {
+  // The list is read again for every change, and this form is drawn again with it (it is keyed by the conditions). A change of one of
+  // the three lists must not fold the panel away or take the keyboard off the list that was changed: both are remembered for the
+  // next drawing, which restores them (only when they were written a moment ago).
+  useEffect(() => {
+    let kept: { at: number; open: boolean; focus: string } | null = null;
+    try { kept = JSON.parse(sessionStorage.getItem(KEPT) ?? "null"); sessionStorage.removeItem(KEPT); } catch { kept = null; }
+    if (!kept || Date.now() - kept.at > 10_000) return;
+    const k = kept;
+    window.requestAnimationFrame(() => {
+      if (k.open) setOpen(true);
+      window.requestAnimationFrame(() => { if (k.focus) document.querySelector<HTMLElement>(`form[role="search"] select[name="${k.focus}"]`)?.focus(); });
+    });
+  }, []);
+
+  function send(form: HTMLFormElement | null, list?: string) {
     if (!form) return;
+    if (list) { try { sessionStorage.setItem(KEPT, JSON.stringify({ at: Date.now(), open, focus: list })); } catch { /* the panel just folds, as before */ } }
     const d = new FormData(form);
     const v = (k: string) => String(d.get(k) ?? "");
     const f: LibraryFilters = { q: v("q").trim(), company: v("company").trim(), place: v("place").trim(), sponsor: v("sponsor"), fn: v("fn"), level: v("level") === "all" ? "all" : "", todo: filters.todo };
@@ -72,7 +89,7 @@ export function Filters({ locale, filters, sort, place, mine, changes, clear }: 
         <div id={`${id}-fold`} className={`order-4 flex w-full flex-wrap items-end gap-2 sm:contents ${fold}`}>
           <div className="w-full sm:order-3 sm:min-w-0 sm:flex-1 md:w-48 md:flex-none lg:w-52">
             <label htmlFor={`${id}-co`} className={label}>{t("公司", "Company")}</label>
-            {/* company-search line: its notes about the company box ("没认出这个公司名", "只看 X 的岗位") go under the filters, in Notes */}
+            {/* the notes about the company box ("没认出这个公司名", "只看 X 的岗位") stand under the filters (page.tsx) */}
             <input id={`${id}-co`} name="company" defaultValue={filters.company} enterKeyHint="search" placeholder={t("例如 Northwind", "e.g. Northwind")} className={box(!!filters.company)} />
           </div>
           <div className="w-full sm:order-4 sm:min-w-0 sm:flex-1 md:w-56 md:flex-none lg:w-64">
@@ -87,7 +104,7 @@ export function Filters({ locale, filters, sort, place, mine, changes, clear }: 
           <div className="flex w-full flex-wrap items-center gap-2 sm:order-6 sm:mt-1">
             {/* "my setting" is what the profile says: without "also show jobs that say no", it leaves out the same jobs as "ok",
                 so "ok" is not offered a second time under another name */}
-            <select name="sponsor" aria-label={t("担保", "Sponsorship")} defaultValue={filters.sponsor} onChange={(e) => send(e.currentTarget.form)} className={sel(!!filters.sponsor)}>
+            <select name="sponsor" aria-label={t("担保", "Sponsorship")} defaultValue={filters.sponsor} onChange={(e) => send(e.currentTarget.form, "sponsor")} className={sel(!!filters.sponsor)}>
               <option value="">{!sponsorMine ? t("担保：不限", "Sponsorship: any")
                 : mine?.noSponsorToo ? t("担保：只去掉限公民的（我的条件）", "Sponsorship: hide citizens-only (my setting)")
                 : t("担保：去掉写明不担保和限公民的（我的条件）", "Sponsorship: hide no-sponsor and citizens-only (my setting)")}</option>
@@ -96,12 +113,12 @@ export function Filters({ locale, filters, sort, place, mine, changes, clear }: 
               <option value="opt">{t("担保：JD 写明欢迎 OPT/CPT", "Sponsorship: welcomes OPT/CPT")}</option>
               {SPONSOR_ORDER.map((k) => <option key={k} value={k}>{t("担保：", "Sponsorship: ")}{SPONSOR[k][locale]}</option>)}
             </select>
-            <select name="fn" aria-label={t("方向", "Direction")} defaultValue={filters.fn} onChange={(e) => send(e.currentTarget.form)} className={sel(!!filters.fn)}>
+            <select name="fn" aria-label={t("方向", "Direction")} defaultValue={filters.fn} onChange={(e) => send(e.currentTarget.form, "fn")} className={sel(!!filters.fn)}>
               <option value="">{mine?.dirs ? t(`方向：我的方向（${mine.dirs}）`, `Direction: mine (${mine.dirs})`) : t("方向：不限", "Direction: any")}</option>
               {mine?.dirs && <option value="any">{t("方向：不限", "Direction: any")}</option>}
               {Object.entries(FUNCTION).filter(([k]) => k !== "other").map(([k, v]) => <option key={k} value={k}>{t("方向：", "Direction: ")}{v[locale]}</option>)}
             </select>
-            <select name="level" aria-label={t("级别", "Level")} defaultValue={filters.level} onChange={(e) => send(e.currentTarget.form)} className={sel(!!filters.level)}>
+            <select name="level" aria-label={t("级别", "Level")} defaultValue={filters.level} onChange={(e) => send(e.currentTarget.form, "level")} className={sel(!!filters.level)}>
               <option value="">{mine ? t("级别：实习和新人岗", "Level: intern and entry") : t("级别：所有级别", "Level: all levels")}</option>
               {mine && <option value="all">{t("级别：所有级别", "Level: all levels")}</option>}
             </select>

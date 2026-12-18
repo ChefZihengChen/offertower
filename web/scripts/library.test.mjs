@@ -385,8 +385,11 @@ test("the company box finds the jobs of that company, the whole pool for a searc
   assert.ok(rows.every((r) => r.company.toLowerCase().includes(company.toLowerCase())));
   const none = await libraryPage({ userId: A, filters: { company: "Nonexistent Holdings" }, now: NOW });
   assert.deepEqual([none.total, none.rows.length], [0, 0]);
-  // "%" and "_" typed in the box are letters, not wildcards
-  assert.equal((await libraryPage({ userId: A, filters: { company: "%" }, now: NOW })).total, 0);
+  // "%" and "_" typed in the box are letters, not wildcards; text with no letter or digit is no name at all: searched as if empty
+  // (the page says so), never as a wildcard that is a company
+  const plain = (await libraryPage({ userId: A, filters: {}, now: NOW })).total;
+  assert.equal((await libraryPage({ userId: A, filters: { company: "%" }, now: NOW })).total, plain);
+  assert.equal((await libraryPage({ userId: A, filters: { company: "a%b_c" }, now: NOW })).total, 0);
 });
 
 test("each of the four conditions is decided alone: untouched = the profile's, 'any' = lifted, a value = replaces; a word only adds a layer", async () => {
@@ -542,4 +545,45 @@ test("filterWhere hands over its conditions and values: every $n has a value and
 test("a place the page could not read finds no job (never every job)", async () => {
   const r = await libraryPage({ userId: A, filters: { place: "Nowhereville" }, now: NOW });
   assert.equal(r.total, 0);
+});
+
+test("jobs from an outside source (source set) are in the list with the score score() gives, in the right place, searchable and filterable", async () => {
+  const before = (await everything(A)).rows;
+  // make some of the user's own listed jobs outside-source ones: one with no posting date, one with a recent one, one found by name
+  const pick = [before[0], before[5], before[40]].map((r) => r.job_key);
+  await sql("update jobs set source = 'stapply', source_date = '2026-12-10', posted = null, updated_at = now() where job_key = $1", [pick[0]]);
+  await sql("update jobs set source = 'stapply', source_date = '2026-12-10', posted = '2026-12-09', updated_at = now() where job_key = $1", [pick[1]]);
+  await sql("update jobs set source = 'stapply', source_date = '2026-12-10', updated_at = now() where job_key = $1", [pick[2]]);
+  try {
+    const p = await profileOf(A);
+    const facts = await sql("select kind, content from facts where user_id = $1", [A]);
+    const me = M.meOf(p, facts, NOW);
+    const cands = await M.candidates(p, me, NOW, 100000);
+    const byKey = new Map(cands.map((j) => [j.job_key, j]));
+    const { rows, last } = await everything(A, {}, { fresh: true });
+    sameSet(keys(rows), keys(cands), "the same jobs as the rules find, outside-source ones included");
+    for (const k of pick) assert.ok(keys(rows).includes(k), `${k} is listed`);
+    for (const r of rows) {
+      const s = M.score(byKey.get(r.job_key), p, me, NO_FB, NOW);
+      assert.equal(r.score, s.score, `${r.job_key} score`);
+    }
+    // the job with no posting date is listed under the oldest date: it is not "new", and it comes after equal scores
+    assert.equal(C.listedAt(rows.find((r) => r.job_key === pick[0])), "0001-01-01");
+    for (let i = 1; i < rows.length; i++) {
+      const a = rows[i - 1], b = rows[i];
+      const at = (x) => C.listedAt(x);
+      assert.ok(a.score > b.score || (a.score === b.score && (at(a) > at(b) || (at(a) === at(b) && a.job_key < b.job_key))), `order at ${i}: ${a.job_key} then ${b.job_key}`);
+    }
+    assert.equal(last.total, rows.length);
+    // searched by its title and by its company, and filtered by its direction
+    const one = rows.find((r) => r.job_key === pick[1]);
+    const byTitle = (await everything(A, { ...C.NO_LIMITS, q: one.title })).rows;
+    assert.ok(keys(byTitle).includes(pick[1]), "found by title");
+    const byCompany = (await everything(A, { ...C.NO_LIMITS, company: one.company })).rows;
+    assert.ok(keys(byCompany).includes(pick[1]) && byCompany.every((r) => r.company.toLowerCase().includes(one.company.toLowerCase().split(/\s+/)[0])), "found by company");
+    if (one.function) assert.ok(keys((await everything(A, { ...C.NO_LIMITS, fn: one.function })).rows).includes(pick[1]), "found by direction");
+  } finally {
+    for (const k of pick) await sql("update jobs set source = null, source_date = null, updated_at = now() where job_key = $1", [k]);
+    forgetLibrary(A);
+  }
 });

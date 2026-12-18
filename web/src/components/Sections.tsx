@@ -26,6 +26,13 @@ function remember(cookie: string, id: string, open: boolean) {
  *  first answer. An empty mark inside a section (an old name) stands for the section itself. */
 function show(id: string) {
   const at = id ? document.getElementById(id) : null;
+  // an address that means a whole group (/settings#group-applying): every section of the group opens, and the group's title is
+  // brought into view
+  if (at?.hasAttribute("data-section-group")) {
+    for (const x of at.querySelectorAll<HTMLDetailsElement>(SECTION)) x.open = true;
+    at.scrollIntoView({ block: "start" });
+    return;
+  }
   const d = at?.closest<HTMLDetailsElement>(SECTION);
   if (!at || !d) return;
   d.open = true;
@@ -78,9 +85,9 @@ export function SectionList({ children }: { children: ReactNode }) {
 }
 
 /** A small grey heading over a few sections (the settings page). It only groups them: it cannot be clicked. */
-export function SectionGroup({ title, children }: { title: string; children: ReactNode }) {
+export function SectionGroup({ id, title, children }: { id?: string; title: string; children: ReactNode }) {
   return (
-    <section className="mt-6 first:mt-0" aria-label={title}>
+    <section id={id} data-section-group={id ? "" : undefined} className="mt-6 scroll-mt-4 first:mt-0 md:scroll-mt-20" aria-label={title}>
       <h2 className="mb-1.5 text-[13px] font-semibold text-slate-600">{title}</h2>
       <SectionList>{children}</SectionList>
     </section>

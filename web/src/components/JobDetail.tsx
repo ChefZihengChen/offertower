@@ -79,7 +79,7 @@ function place(job: Job, locale: Locale) {
 const placeHasRemote = (job: Job, locale: Locale) => job.workplace === "remote" && place(job, locale).includes(locale === "zh" ? "远程" : "Remote");
 
 /** How a match score is made, part by part (lib/match.ts score: direction 30, skills 30, level 20, place 10, major 10, less
- *  what the user's "not a fit" reasons and the posting's age take off). Only the parts the row was given are listed. */
+ *  what the user's earlier "not a fit" marks on similar jobs, with or without a reason, and the posting's age take off). Only the parts the row was given are listed. */
 export type ScoreParts = { role?: number; skills?: number; level?: number; place?: number; major?: number; penalty?: number; age?: number };
 
 function HowScored({ parts, locale }: { parts: ScoreParts; locale: Locale }) {
@@ -95,7 +95,7 @@ function HowScored({ parts, locale }: { parts: ScoreParts; locale: Locale }) {
       <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{t("匹配分怎么来的", "How the score is made")}</h4>
       <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-700">
         {shown.map(([k, v, max]) => <li key={k}>{k} <b className="font-medium">{v}</b><span className="text-slate-500">/{max}</span></li>)}
-        {!!parts.penalty && <li>{t("你点过的「不合适」理由", "Your \"not a fit\" reasons")} <b className="font-medium">−{parts.penalty}</b></li>}
+        {!!parts.penalty && <li>{t("你标过相似的岗位不合适", "You marked similar jobs not a fit")} <b className="font-medium">−{parts.penalty}</b></li>}
         {!!parts.age && <li>{t("发布得久", "Posted a while ago")} <b className="font-medium">−{parts.age}</b></li>}
       </ul>
       <p className="mt-1 text-xs text-slate-500">{t("估算，只用来排顺序。", "An estimate, used only for the order.")}</p>

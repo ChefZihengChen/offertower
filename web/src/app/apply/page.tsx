@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { applied, jobOf, savedList, STALE_PACK, toApply, type CardRow } from "@/lib/cards";
 import { getT } from "@/lib/locale";
+import { titled } from "@/lib/page-title";
 import { quotaOf } from "@/lib/quota";
 import { realCompany } from "@/components/company";
 import { AppliedToday } from "@/components/Quota";
@@ -38,6 +39,7 @@ const doneText = (t: (zh: string, en: string) => string, skipped: number, making
 const hasRealJobs = async () => !!(await one("select 1 as k from jobs where status = 'open' and ats <> 'sample' limit 1"));
 const webLink = (u: string | null | undefined) => (u && /^https?:\/\//i.test(u) ? u : null);
 
+export const generateMetadata = () => titled("等待投递", "Ready to apply");
 export default async function ApplyList({ searchParams }: PageProps<"/apply">) {
   const user = await requireUser();
   const { locale, t } = await getT();

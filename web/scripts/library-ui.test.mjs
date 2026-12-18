@@ -186,7 +186,7 @@ test("the library, its old addresses and the settings page, on a server", { time
       for (const key of keys) assert.equal((await post("/api/cards", { job_key: key, action: "skip" })).status, 200);
       const blank = (await html(at)).text;
       assert.match(blank, /data-page-blank/);
-      assert.match(blank, /这一页的岗位都已标为不合适/);
+      assert.match(blank, /这一页的岗位，要么你都标成了不合适，要么已经下架了/);
       assert.match(blank, /data-pager/);
       assert.doesNotMatch(blank, /data-no-match|data-default-empty|data-library-empty/, "not \"nothing found\"");
       assert.match(blank, new RegExp(`看不合适的（${keys.length}）`));

@@ -110,7 +110,7 @@ export function Onboarding({ locale, profile, email, factCount: count, plan }: {
       <aside className="space-y-4 text-sm">
         {step === 3 && <div className="max-lg:hidden"><InterviewProgress locale={locale} plan={plan} /></div>}
         <div className="rounded-lg border border-slate-200 p-4 max-lg:hidden">
-          <p className="font-medium">{t("岗位库按你的条件排，要先填这些", "Needed before the job library sorts for you")}</p>
+          <p className="font-medium">{ready ? t("岗位库已经按你的条件排了", "The job library now sorts by your conditions") : t("岗位库按你的条件排，要先填这些", "Needed before the job library sorts for you")}</p>
           <ul className="mt-2 space-y-1">
             {REQUIRED.map((r) => (
               <li key={r.key} className={missing.some((m) => m.key === r.key) ? "text-slate-500" : "text-emerald-700"}>

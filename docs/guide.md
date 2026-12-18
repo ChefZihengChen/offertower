@@ -146,16 +146,16 @@ status to anything other than "F-1 student" clears it.
 Some big companies cannot be read by this program. They are added from the public job data that Stapply collects and
 publishes. No Stapply account or key is needed.
 
-- **When**: once your profile is set up and the first real jobs are in, the first time you open "Today" each day. The app looks
+- **When**: once your profile is set up and the first real jobs are in, the first time you open the job library each day. The app looks
   at a small list file. If there is something new, a pop-up says so and the download starts; if not, you see nothing. No
   download starts while no page is open. Telling your AI "refresh jobs" does not download it, and neither does the app when
   automatic updates are off (`OJ_AUTO_REFRESH=0`).
-- **The pop-up**: "Continue in the background" (Esc or a click outside does the same) leaves a small progress bar on Today. "Not
+- **The pop-up**: "Continue in the background" (Esc or a click outside does the same) leaves a small progress bar at the top of the job library. "Not
   updating today" stops until tomorrow. "No more big-company jobs" stops for good. Tick "Update automatically from now on, without this pop-up" to see only the small bar from then
-  on; your profile brings the pop-up back.
+  on; Settings brings the pop-up back.
 - **How long**: about 200 MB the first time, usually less later. The download takes a few minutes; then the jobs are sorted and
   added to your library, which takes a few more. The page shows which of the three steps it is at. Leave the terminal window
-  that runs the app open. When it is done you can search the jobs right away, and they start showing in your next daily picks.
+  that runs the app open. When it is done you can search the jobs right away; a green line in the library says how many came in, and a button sorts the list again.
 - **Which jobs**: 48 companies; press "See all companies" for the list. US jobs only, and the first time only those posted in
   the last 30 days or with no date.
 - **What is different**:

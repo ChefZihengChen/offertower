@@ -5,12 +5,14 @@ import { requireUser } from "@/lib/auth";
 import { jobOf, savedList } from "@/lib/cards";
 import { pay } from "@/lib/labels";
 import { getT } from "@/lib/locale";
+import { titled } from "@/lib/page-title";
 import { placeText } from "@/lib/place";
 import { quotaOf } from "@/lib/quota";
 import { aiTools } from "@/lib/tailor-run";
 import { SavedList, type SavedJob } from "./SavedList";
 
 // "收藏夹": jobs kept for later. Keeping one uses nothing; "定制材料" on it, or "全部定制", starts the user's own AI.
+export const generateMetadata = () => titled("收藏夹", "Saved jobs");
 export default async function Saved() {
   const user = await requireUser();
   const { locale, t } = await getT();

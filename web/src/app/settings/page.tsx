@@ -1,10 +1,11 @@
-import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { ensureProfile, requireUser } from "@/lib/auth";
 import { getProfile } from "@/lib/feed";
 import { APPLY_AUTH } from "@/lib/labels";
 import { getT } from "@/lib/locale";
+import { titled } from "@/lib/page-title";
+import { refreshView } from "@/lib/refresh";
 import { applyAuth, applyAuthChosen } from "@/lib/apply-auth";
 import { f1Work } from "@/lib/work-auth";
 import { legalFillOf } from "@/app/apply/form-pack";
@@ -20,12 +21,13 @@ import { SETTINGS_OPEN, readOpen } from "@/components/open-sections";
 import { OpenAll, Section, SectionGroup, Sections } from "@/components/Sections";
 import { btn, link, page } from "@/components/ui";
 import { AiTool } from "./AiTool";
-import { BigCompanies, bigCompaniesSummary } from "./BigCompanies";
+import { BigCompanies } from "./BigCompanies";
+import { BigSummary } from "./big-summary";
 import { Language } from "./Language";
 import { MailSync, mailSummary } from "./MailSync";
 import { StandardAnswers } from "./StandardAnswers";
 
-export const metadata: Metadata = { title: "Settings" };
+export const generateMetadata = () => titled("设置", "Settings");
 
 /** Things AI did in the last 7 days, and how many of them were a blocked attempt to send personal information out. */
 async function weekOfLog() {
@@ -46,7 +48,7 @@ export default async function Settings() {
   const user = await requireUser();
   await ensureProfile(user.id);
   const { locale, t } = await getT();
-  const [p0, jar, ai, log, state] = await Promise.all([getProfile(user.id), cookies(), aiTools(user.id), weekOfLog().catch(() => null), guard.status().catch(() => null)]);
+  const [p0, jar, ai, log, state, refresh] = await Promise.all([getProfile(user.id), cookies(), aiTools(user.id), weekOfLog().catch(() => null), guard.status().catch(() => null), refreshView()]);
   const p = p0!;
   const open = readOpen(jar.get(SETTINGS_OPEN)?.value);
   const at = (id: string) => ({ id, open: open.includes(id), heading: "h3" as const });
@@ -68,9 +70,9 @@ export default async function Settings() {
         <h1 className="text-xl font-semibold">{t("设置", "Settings")}</h1>
         <span className="ml-auto"><OpenAll locale={locale} cookie={SETTINGS_OPEN} /></span>
       </div>
-      <p className="mb-5 max-w-3xl text-sm text-slate-600">{t("和简历内容无关的选项都在这里。这一页没有【保存】按钮：每一项选好就存下，马上生效。", "Everything that isn't about your resume's content. There is no Save button on this page: each choice is kept as soon as you make it.")}</p>
+      <p className="mb-5 max-w-3xl text-sm text-slate-600">{t("材料怎么写、怎么投、用哪个 AI，都在这里；你的经历和联系方式在「我的档案」。这一页没有【保存】按钮：每一项选好就存下，马上生效。打开 API 付费、关掉大公司岗位这类会花钱或会移除岗位的，会先请你确认一次。", "How your materials are written, how you apply, which AI does it. Your experience and contact details are in Profile. There is no Save button on this page: each choice is kept as soon as you make it. The ones that cost money or remove jobs (paying for the API, turning off big-company jobs) ask you to confirm first.")}</p>
       <Sections cookie={SETTINGS_OPEN}>
-        <SectionGroup title={t("投递", "Applying")}>
+        <SectionGroup id="group-applying" title={t("投递", "Applying")}>
           <Section {...at("apply-auth")} title={t("投递授权", "What you let it do")} summary={APPLY_AUTH[auth][locale]}>
             {/* the earlier name of this place: old links still land here */}
             <span id="apply-style" />
@@ -85,23 +87,23 @@ export default async function Settings() {
             <StandardAnswers locale={locale} legal={legal} visa={p.visa_status ?? null} f1Work={f1Work(p.onboarding)} needsSponsor={p.needs_sponsor ?? null} voluntary={voluntaryOf(p.onboarding)} />
           </Section>
         </SectionGroup>
-        <SectionGroup title={t("AI 和岗位更新", "AI and job updates")}>
+        <SectionGroup id="group-ai" title={t("AI 和岗位更新", "AI and job updates")}>
           <Section {...at("ai")} title={t("定制材料用的 AI", "AI for tailoring")} summary={ai.tool?.name ?? ""} missing={ai.tool ? "" : t("没找到", "Not found")}>
             <AiTool locale={locale} tool={ai.tool} found={ai.found} />
           </Section>
           <Section {...at("billing")} title={t("AI 怎么付费", "How AI is paid for")} summary={state?.api.allowed ? t("允许用 API（另外收费）", "API allowed (costs extra)") : t("只用订阅", "Your plan only")}>
             <ApiBilling live={apiSwitchLive()} />
           </Section>
-          {/* a stand-in until the big-company line is merged: one file to replace (BigCompanies.tsx) */}
-          <Section {...at("big-companies")} title={t("大公司岗位", "Big-company jobs")} summary={bigCompaniesSummary(t)}>
-            <BigCompanies t={t} />
+          {/* the summary follows the section's own answers at once (big-summary.tsx) */}
+          <Section {...at("big-companies")} title={t("大公司岗位", "Big-company jobs")} summary={<BigSummary locale={locale} initial={{ on: refresh.extra.choice === "on", n: refresh.extra.counts.in_library }} />}>
+            <BigCompanies locale={locale} onboarded={!!p.onboarded_at} initial={refresh} />
           </Section>
           {/* a stand-in until the email line is merged: one file to replace (MailSync.tsx) */}
           <Section {...at("email-alerts")} title={t("邮件跟踪", "Email tracking")} summary={mailSummary(t)}>
             <MailSync t={t} />
           </Section>
         </SectionGroup>
-        <SectionGroup title={t("其他", "Other")}>
+        <SectionGroup id="group-other" title={t("其他", "Other")}>
           <Section {...at("language")} title={t("语言", "Language")} summary={locale === "zh" ? "中文" : "English"}>
             <Language locale={locale} />
           </Section>

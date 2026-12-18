@@ -5,6 +5,7 @@ import { baseKept, latestBase } from "@/lib/base";
 import { factsOnFile, getProfile } from "@/lib/feed";
 import { FUNCTION, lab, PLACES } from "@/lib/labels";
 import { getT } from "@/lib/locale";
+import { titled } from "@/lib/page-title";
 import { BASICS, MAX_FACTS, missingRequired } from "@/lib/required";
 import { asCorrected, headerProblem, issuesNow, oldDateIn } from "@/lib/resume";
 import { skillsIn } from "@/lib/vocab";
@@ -21,6 +22,7 @@ import { Conditions, Facts, Header } from "./ProfileForms";
 // "我的档案": what resumes are made from. What the user looks for, the resume header, every fact (see, edit, delete, add) and
 // the base resume. Each section shows in one line what is in it; one that lacks something required starts open. Everything
 // else (what the user allows, form answers, the AI, email, big-company jobs, data) is under "设置" (/settings); old addresses go there (MovedHash).
+export const generateMetadata = () => titled("我的档案", "Profile");
 export default async function Profile() {
   const user = await requireUser();
   await ensureProfile(user.id);

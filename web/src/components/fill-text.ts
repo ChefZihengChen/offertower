@@ -65,8 +65,8 @@ export const fillText = {
   // what the buttons and the first look answer
   skipped: (t: T) => stoppedToday(t),
   turnedOff: (t: T, removed: number) => removed > 0
-    ? t(`以后不要大公司岗位了，移除了 ${num(removed)} 个岗位。想要的时候，去「我的档案」打开。`, `Big-company jobs are off. ${num(removed)} job${removed === 1 ? "" : "s"} removed. You can turn them back on in your profile.`)
-    : t("以后不要大公司岗位了。想要的时候，去「我的档案」打开。", "Big-company jobs are off. You can turn them back on in your profile."),
+    ? t(`以后不要大公司岗位了，移除了 ${num(removed)} 个岗位。想要的时候，去「设置」打开。`, `Big-company jobs are off. ${num(removed)} job${removed === 1 ? "" : "s"} removed. You can turn them back on in Settings.`)
+    : t("以后不要大公司岗位了。想要的时候，去「设置」打开。", "Big-company jobs are off. You can turn them back on in Settings."),
   offline: (t: T) => t("没连上大公司岗位的来源。", "Could not reach the source of the big-company jobs."),
   notStarted: (t: T) => t("没能开始，过一会儿再试。", "It could not start. Try again in a moment."),
   noPython: (t: T) => t("没找到 Python，现在下载了也用不上。装好 Python 3 后重启网页。", "Python was not found, so the data can't be used yet. Install Python 3 and restart the web app."),

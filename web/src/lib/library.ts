@@ -2,10 +2,11 @@ import "server-only";
 import { one, q } from "./db";
 import { getFacts } from "./feed";
 import { whyNot } from "./labels";
+import { companyKey } from "./company-names";
 import {
-  CITIZENS_SQL, IN_US_SQL, JOB_COLS_J, meOf, OVER_LEVEL_SQL, searchGroupSql, SPONSOR_KEY_SQL, TITLE_OVER_SQL, score, feedbackOf,
+  CITIZENS_SQL, companyMatch, IN_US_SQL, JOB_COLS_J, meOf, OVER_LEVEL_SQL, searchGroupSql, SPONSOR_KEY_SQL, TITLE_OVER_SQL, score, feedbackOf,
 } from "./match";
-import type { Feedback, MatchJob, MatchProfile, Me } from "./match";
+import type { CompanyMatch, Feedback, MatchJob, MatchProfile, Me } from "./match";
 import { isRegion, regionWhere } from "./place-region-core.mjs";
 import { readPlaceText } from "./place-input-core.mjs";
 import { searchPlan } from "./vocab";
@@ -65,24 +66,21 @@ export type LibraryResult = {
  *  parameter is left unused (Postgres cannot type one). */
 export type SqlWhere = { where: string[]; params: unknown[] };
 
-// after company-search merges: lib/match.ts searchQuery is split there into `searchWhere(o, co): SqlWhere` (the `where`
-// array and the values it binds, no userId in them: the page select adds the cards join itself) and the page select. Then:
-//   - the keyword, company, place and sponsor and fn filters below (the parts that read a value of `f`) are replaced by one
-//     call `searchWhere({ kw, company, place, sponsor, fn, level }, await companyMatch(company))`, its `where` and `params` are
-//     the start of this one (the profile's own conditions, below, are added after it with the same `arg`);
-//   - `SORT_DATE_SQL` replaces `coalesce(j.posted, j.first_seen)` wherever a date is read, and `listedAt` follows it.
-// Until then this is a minimal local copy of the same rules, built from the same exported pieces of match.ts.
+// This is the same set of rules as the old search page's query (lib/match.ts searchQuery, kept as the oracle of
+// scripts/library.test.mjs), built from the same exported pieces of match.ts. `co` is what companyMatch made of the company box
+// text (the caller reads it once per page; it is only needed when the company box is filled).
 //
 // `p` is null for a user with no profile: then nothing of "the profile's" applies (all four are lifted).
-export function filterWhere(f: LibraryFilters, p: MatchProfile | null, seeking: string): SqlWhere {
+export function filterWhere(f: LibraryFilters, p: MatchProfile | null, seeking: string, co?: CompanyMatch): SqlWhere {
   const where = ["j.status = 'open'", IN_US_SQL];
   const params: unknown[] = [];
   const arg = (v: unknown) => `$${params.push(v)}`;
 
   // search words and company: a layer on top, they lift nothing
   for (const g of searchPlan(f.q)) where.push(searchGroupSql(g, arg));
-  // after company-search merges: `j.company = any(${arg(co.all)}::text[])` from companyMatch(f.company); none found is "false"
-  if (f.company) where.push(`j.company ilike ${arg(`%${f.company.replace(/[%_\\]/g, "\\$&")}%`)}`);
+  // the company box: only the names companyMatch found, by exact spelling; none found is no job (never "no condition"). A text with
+  // no letter or digit in it ("%", "-") counts as not filled.
+  if (companyKey(f.company)) where.push(co?.all.length ? `j.company = any(${arg(co.all)}::text[])` : "false");
 
   // place: "any" none; a value the user chose; else the profile's
   const read = readPlaceText(f.place);
@@ -152,10 +150,10 @@ type Narrow = MatchJob & { in_dir: boolean };
 const notHandled = (u: string) => `not exists (select 1 from cards c where c.user_id = ${u}::uuid and c.job_key = j.job_key
     and (c.decision in ('saved', 'want', 'skip') or c.prep <> 'none' or c.applied_at is not null))`;
 
-async function build(userId: string, f: LibraryFilters, sort: LibrarySort, p: MatchProfile | null, me: Me, today: Date, id: string, key: string): Promise<Snapshot> {
+async function build(userId: string, f: LibraryFilters, sort: LibrarySort, p: MatchProfile | null, me: Me, today: Date, id: string, key: string, co?: CompanyMatch): Promise<Snapshot> {
   const prof = p ?? NO_PROFILE;
   const fb = await feedbackOf(userId);
-  const { where, params } = filterWhere(f, p, me.seeker.seeking);
+  const { where, params } = filterWhere(f, p, me.seeker.seeking, co);
   if (f.todo) where.push(notHandled(`$${params.push(userId)}`));
   const targets = prof.target_roles ?? [];
   const t = `$${params.push(targets)}`;
@@ -164,7 +162,7 @@ async function build(userId: string, f: LibraryFilters, sort: LibrarySort, p: Ma
   const rules = !f.level && !!p;
   const cols = `j.job_key, j.function, j.skills, j.skills_preferred, j.employment_type, j.seniority, j.exp_min, j.states, j.workplace, j.majors,
     j.sponsor_status, jsonb_build_object('match', j.sponsor_detail->'match') as sponsor_detail, j.clearance, j.citizenship_only,
-    j.posted::text as posted, j.first_seen::text as first_seen, ${inDir} as in_dir, j.company
+    j.posted::text as posted, j.first_seen::text as first_seen, j.source, ${inDir} as in_dir, j.company
     ${rules ? ", j.title, j.start_date, j.grad_window, j.degree_min, j.salary_min, j.salary_period" : ""}`;
   const [{ j }] = await q<{ j: string }>(
     `select coalesce(json_agg(r), '[]'::json)::text as j from (select ${cols} from jobs j where ${where.join(" and ")}) r`, params);
@@ -173,9 +171,11 @@ async function build(userId: string, f: LibraryFilters, sort: LibrarySort, p: Ma
   // "not this company": a company the user turned down is not in their list, unless they typed a company name
   if (!f.company && fb.companies.size) jobs = jobs.filter((x) => !fb.companies.has(x.company));
   const insufficient = !p || me.skills.size === 0;
+  // the company box: the companies whose name IS the text come first, when others only contain it (companyMatch)
+  const lead = co && co.first.length > 0 && co.first.length < co.all.length ? new Set(co.first) : null;
   const order = orderEntries(jobs.map((x): Entry => {
     const s = score(x, prof, me, fb, today, { inDirection: x.in_dir });
-    return { key: x.job_key, score: insufficient ? null : s.score, at: listedAt(x), inDir: x.in_dir };
+    return { key: x.job_key, score: insufficient ? null : s.score, at: listedAt(x), inDir: x.in_dir, ...(lead?.has(x.company) ? { lead: true } : {}) };
   }), sort, insufficient);
   return { id, builtAt: Date.now(), order, p: prof, me, fb, today, insufficient, key };
 }
@@ -206,8 +206,8 @@ async function skippedCount(userId: string) {
 type Read = MatchJob & { function_also?: string[]; card_id: number | null; decision: string | null; prep: string | null; applied_at: string | null; skip_reasons?: string[]; decided_at?: string | null };
 
 /** How many jobs the same search word and company find with all four conditions lifted, not counting the ones turned down. */
-async function elsewhereCount(userId: string, f: LibraryFilters, p: MatchProfile | null, seeking: string) {
-  const { where, params } = filterWhere({ ...f, ...NO_LIMITS }, p, seeking);
+async function elsewhereCount(userId: string, f: LibraryFilters, p: MatchProfile | null, seeking: string, co?: CompanyMatch) {
+  const { where, params } = filterWhere({ ...f, ...NO_LIMITS }, p, seeking, co);
   const u = `$${params.push(userId)}`;
   if (f.todo) where.push(notHandled(u));
   const r = await one<{ n: number }>(
@@ -233,6 +233,9 @@ export async function libraryPage(o: {
   fresh?: boolean; snapshot?: string; now?: Date;
 }): Promise<LibraryResult> {
   const f: LibraryFilters = { ...NO_FILTERS, ...o.filters };
+  // a company text with no letter or digit in it ("%", "-") is not filled in: searched as if empty
+  if (!companyKey(f.company)) f.company = "";
+  const co = f.company ? await companyMatch(f.company) : undefined;
   const sort = o.sort ?? "match", size = o.size ?? PAGE_SIZE, now = o.now ?? new Date(), view = o.view ?? "list";
   const p = (await one<MatchProfile>(`select ${PROFILE_COLS} from profiles where user_id = $1`, [o.userId])) ?? null;
   // the facts as everything that shows or checks them reads them (lib/feed.ts getFacts)
@@ -255,7 +258,7 @@ export async function libraryPage(o: {
   if (!held) {
     // the promise is kept, so two requests at once for the same list build it once; a failed build is not kept
     const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    held = build(o.userId, f, sort, p, me, now, id, key);
+    held = build(o.userId, f, sort, p, me, now, id, key, co);
     cache.set(o.userId, key, held, Date.now(), id);
     held.catch(() => cache.drop(o.userId));
   }
@@ -285,7 +288,7 @@ export async function libraryPage(o: {
   // "outside your conditions there are N": only when the list is empty or the user searched, and a condition is still on
   let elsewhere: number | null = null;
   if ((pg.total === 0 || f.q || f.company) && isLimited(f) && p) {
-    snap.elsewhere ??= elsewhereCount(o.userId, f, p, me.seeker.seeking);
+    snap.elsewhere ??= elsewhereCount(o.userId, f, p, me.seeker.seeking, co);
     elsewhere = await snap.elsewhere;
   }
   return { rows, total: pg.total, more: pg.more, from: pg.from, to: pg.to, blank: pg.blank, pages: pg.pages, page: pg.page,

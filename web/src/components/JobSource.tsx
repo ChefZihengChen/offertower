@@ -4,7 +4,7 @@ import type { Job } from "@/lib/types";
 
 // What a page says about a job that came from outside data (the big-company jobs (on by default, can be turned off), docs/specs/大公司岗位_设计.md
 // section 6): where it came from, how old that data is, and "check the company site first". Jobs the program read
-// itself have no source and show nothing here. A plain component: used in the swipe deck and on server pages alike.
+// itself have no source and show nothing here. A plain component: used in the job library's rows and on server pages alike.
 
 type Sourced = Pick<Job, "source" | "source_date" | "url" | "status">;
 

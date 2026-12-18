@@ -133,7 +133,7 @@ H-1B filing record, and writes `pipeline/out/jobs.v1.jsonl.gz`. `node oj.mjs job
 
 Big-company jobs (NVIDIA, Amazon, Google and others whose career pages the pipeline cannot read) come from the public data
 that Stapply publishes. The app reads it on the user's own computer, keeps what fits, and downloads only after the daily
-pop-up has been shown. It is on by default and can be turned off on the profile page.
+pop-up has been shown. It is on by default and can be turned off in Settings.
 
 ### Browser extension (`extension/`)
 

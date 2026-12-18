@@ -376,7 +376,7 @@ export const KIND_LABEL: Record<ItemKind, Two> = {
   experience: { zh: "经历", en: "Experience" }, project: { zh: "项目", en: "Project" }, education: { zh: "教育", en: "Education" },
 };
 export const SECTION_LABEL: Record<Section, Two> = {
-  education: { zh: "教育经历", en: "Education" }, skills: { zh: "技能", en: "Skills" }, extras: { zh: "奖项与其他", en: "Awards and more" }, target_check: { zh: "对照目标岗位查漏", en: "Target-role check" },
+  education: { zh: "教育经历", en: "Education" }, skills: { zh: "技能", en: "Skills" }, extras: { zh: "奖项与其他", en: "Awards and more" }, target_check: { zh: "对照想投的岗位查漏", en: "Gaps against the jobs you want" },
 };
 /** Answers the user can give with one press. Plain messages: nothing in them can become a fact. */
 export const QUICK: { key: string; zh: string; en: string; when: "item" | "always" }[] = [

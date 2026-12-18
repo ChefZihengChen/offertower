@@ -114,7 +114,7 @@ function ReadyRow({ locale, job, quota, ai, fresh, shown, show }: { locale: Loca
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-x-5 max-sm:justify-between">
         {/* a job without a link has "see materials" as its main button already (ApplyButtons) */}
-        {job.written && (closed || !!job.posting || canFill(job)) && <Link href={`/apply/${job.cardId}`} aria-label={named(t("看材料", "See materials"))} className={`${small} ${link}`}>{t("看材料", "See materials")}</Link>}
+        {job.written && (closed || (!!job.posting && (job.auth === "fill" || !!job.sample)) || canFill(job)) && <Link href={`/apply/${job.cardId}`} aria-label={named(t("看材料", "See materials"))} className={`${small} ${link}`}>{t("看材料", "See materials")}</Link>}
         {!closed && <button type="button" data-applied onClick={() => void applied()} disabled={busy} aria-label={named(t("我已投", "I applied"))} className={`${small} ${btn.text}`}>{t("我已投", "I applied")}</button>}
         <button type="button" data-remove onClick={() => void remove()} disabled={busy} aria-label={named(t("移除", "Remove"))} className={`${small} ${btn.text}`}>{t("移除", "Remove")}</button>
         {job.opened && <span className="text-sm text-slate-500 sm:ml-auto">{t(`${job.opened} 打开过`, `Opened ${job.opened}`)}</span>}

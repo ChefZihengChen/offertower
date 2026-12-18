@@ -1,9 +1,9 @@
-import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { DailyAsk } from "@/components/DailyAsk";
 import { AppliedToday } from "@/components/Quota";
 import { StageLine } from "@/components/StageLine";
+import { listedOn } from "@/components/JobSource";
 import { SampleBanner } from "@/components/TailorAll";
 import { box, btn, empty, link, page } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
@@ -13,9 +13,12 @@ import { getProfile } from "@/lib/feed";
 import { daysAgo, FUNCTION, lab, SPONSOR } from "@/lib/labels";
 import { libraryPage, type LibraryResult } from "@/lib/library";
 import { libraryQs, NO_FILTERS, NO_LIMITS, PAGE_SIZE, readLibraryQuery, type LibraryFilters } from "@/lib/library-core";
+import { companyKey } from "@/lib/company-names";
 import { getT } from "@/lib/locale";
+import { companyMatch } from "@/lib/match";
 import { placeParam } from "@/lib/place-input-core.mjs";
 import { stateLabel } from "@/lib/place";
+import { titled } from "@/lib/page-title";
 import { quotaOf } from "@/lib/quota";
 import { refreshView } from "@/lib/refresh";
 import { aiTools } from "@/lib/tailor-run";
@@ -28,7 +31,7 @@ import { RefreshNote } from "./RefreshNote";
 import { Skipped } from "./Skipped";
 import { TodoOnly } from "./TodoOnly";
 
-export const metadata: Metadata = { title: "Jobs" };
+export const generateMetadata = () => titled("岗位库", "Jobs");
 
 /** The job came into the library in the last 3 days (its first_seen): the blue "新" mark. */
 function cameLately(firstSeen: string | null | undefined, days = 3) {
@@ -52,6 +55,11 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
 
   // the typed place is read here ("chicago" is "Chicago, IL"); an empty condition is the profile's, or anything without a profile
   const where = await resolvePlace(f.place, locale);
+  // the company box: text with no letter or digit in it is not a name (searched as if empty, and a line says so); a company with
+  // jobs is looked up by its names; a job box holding a company's name ("tiktok") offers that company's own jobs
+  const companyJunk = !!f.company && !companyKey(f.company);
+  const co = f.company && !companyJunk ? await companyMatch(f.company) : null;
+  const hintName = !f.company || companyJunk ? (f.q ? (await companyMatch(f.q)).label : "") : "";
   const asked: LibraryFilters = { ...f, place: where.value };
   const effective: LibraryFilters = onboarded ? asked
     : { ...asked, place: asked.place || NO_LIMITS.place, sponsor: asked.sponsor || NO_LIMITS.sponsor, fn: asked.fn || NO_LIMITS.fn, level: asked.level || NO_LIMITS.level };
@@ -103,10 +111,8 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
   const total = result?.total ?? 0;
   const skippedView = query.view === "skipped";
   const count = !result || skippedView ? "" : changed ? t(`找到 ${n(total)} 个`, `${n(total)} found`) : onboarded ? t(`${n(total)} 个符合你的求职条件`, `${n(total)} fit what you look for`) : t(`最新的 ${n(total)} 个岗位`, `${n(total)} newest jobs`);
-  // the pages follow the list's full order (a page keeps its jobs; one marked "not a fit" only leaves its page), so the jobs
-  // left are not the measure: at least this page, and one more when the server says there is one
-  const fullPages = (result as (LibraryResult & { pages?: number }) | null)?.pages;
-  const pages = fullPages ?? Math.max(1, Math.ceil(total / PAGE_SIZE), result ? result.page + 1 + (result.more ? 1 : 0) : 1);
+  // the pages follow the list's full order (a page keeps its jobs; one marked "not a fit" only leaves its page): the server counts them
+  const pages = result?.pages ?? 1;
   // the day a job was applied to, in this computer's own calendar: "已投 · 12月15日"
   const thisYear = new Date().getFullYear();
   const appliedOn = (at: string | null) => {
@@ -123,7 +129,9 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
   const rows: Row[] = (result?.rows ?? []).map((r) => {
     const at = stages[r.job_key];
     return { ...r, stage: at?.stage ?? null, auto: at?.auto ?? null, saved: !!at?.saved, cardId: at?.cardId ?? r.cardId,
-      age: daysAgo(locale, r.posted || r.first_seen), isNew: r.ats !== "sample" && cameLately(r.first_seen), appliedOn: appliedOn(r.applied_at) };
+      // a job from outside data may have no posting date: then it has no age, and it is never "new" (the day it was first seen is
+      // only the day the data was downloaded)
+      age: daysAgo(locale, listedOn(r)), isNew: r.ats !== "sample" && !r.source && cameLately(r.first_seen), appliedOn: appliedOn(r.applied_at) };
   });
   const samples = rows.length > 0 && rows.every((r) => r.ats === "sample");
   const resort = qsOf({ page: 0, snap: "" });
@@ -131,7 +139,16 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
   // ---- what stands under the filters when there is no list
   const notes = (
     <>
-      {/* company-search line: its notes about the company box go here, one line each, before the place notes */}
+      {/* the notes about the company box, one line each, before the place notes */}
+      {companyJunk && (
+        <p className="mt-3 text-sm text-amber-800" role="status" data-company-note>{t(`没认出「${f.company}」这个公司名，已按公司不限搜索。`, `Didn't recognize “${f.company}” as a company name, so any company is shown.`)}</p>
+      )}
+      {hintName && (
+        <p className="mt-3 text-sm text-slate-600" role="status" data-company-hint>
+          {t(`想找「${hintName}」这家公司自己的岗位？`, `Looking for jobs at the company ${hintName} itself?`)}{" "}
+          <Link className="underline" href={qsOf({ filters: { q: "", company: hintName } })}>{t(`只看 ${hintName} 的岗位`, `Show only ${hintName} jobs`)}</Link>
+        </p>
+      )}
       {where.note === "guessed" && <p className="mt-3 text-sm text-slate-600" role="status" data-place-note>{t(`按「${where.label}」搜的。`, `Searched ${where.label}.`)}</p>}
       {(where.note === "nocity" || where.note === "nojobs") && where.state && (
         <p className="mt-3 text-sm text-amber-800" role="status" data-place-note>
@@ -167,7 +184,9 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
     <div className={`mt-5 ${empty.frame}`} data-no-match>
       <p className={empty.title}>{t("没找到符合这些条件的岗位", "No jobs match these filters")}</p>
       <p className={empty.text}>
-        {t("试试放宽一个条件。", "Try loosening one of them.")}
+        {co && !co.all.length
+          ? <span data-no-company>{t(`岗位库里现在没有「${f.company}」这家公司的美国岗位。`, `There are no US jobs at a company called “${f.company}” in the job library right now.`)}</span>
+          : t("试试放宽一个条件。", "Try loosening one of them.")}{" "}
         {!!result.elsewhere && <span data-elsewhere>{t(`不限地点、担保、方向和级别的话，有 ${n(result.elsewhere)} 个。`, ` With any place, sponsorship, direction and level, there are ${n(result.elsewhere)}.`)}</span>}
       </p>
       <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm">

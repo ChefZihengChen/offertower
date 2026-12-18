@@ -5,8 +5,8 @@ import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
 import type { ExtraView } from "@/lib/refresh-core.mjs";
 
-// The big-company fill on the pages (docs/specs/大公司岗位_自动补设计.md): what Today (app/today/RefreshNote.tsx, components/FillDialog.tsx)
-// and the profile (app/profile/BigCompanies.tsx) share. The words are in components/fill-text.ts.
+// The big-company fill on the pages (docs/specs/大公司岗位_自动补设计.md): what the job library (app/library/RefreshNote.tsx, components/FillDialog.tsx)
+// and Settings (app/settings/BigCompanies.tsx) share. The words are in components/fill-text.ts.
 
 /** The well-known names, as people say them, and as the company list writes them. Only those on the list are shown. */
 const KNOWN: [string, string][] = [["NVIDIA", "NVIDIA"], ["Amazon", "Amazon.com"], ["Google", "Google"], ["Apple", "Apple"], ["Meta", "Meta Platforms"], ["Tesla", "Tesla"], ["TikTok", "TikTok"]];

@@ -91,7 +91,8 @@ export function kindTitle(t: T, k: Kind | null): string {
 
 /** "Quillstone Software · Product Analyst", or "岗位 #12" when the name is not known. */
 export function jobName(t: T, job: { company?: string | null; title?: string | null } | null | undefined, id: number | null): string {
-  const c = job?.company?.trim(), ti = job?.title?.trim();
+  // a pasted posting with no company is kept as a mark (app/add/posting.ts UNKNOWN_COMPANY), which is not a name and is never shown
+  const c = job?.company?.trim() === "Unknown company" ? "" : job?.company?.trim(), ti = job?.title?.trim();
   if (c || ti) return [c, ti].filter(Boolean).join(" · ");
   if (id === null) return "";
   return t(`岗位 #${id}`, `Job #${id}`);

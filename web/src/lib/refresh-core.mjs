@@ -294,7 +294,7 @@ export const EXTRA_DONE_NOTE_MS = 30 * 60_000;
  * Order: being added now; samples just swapped; a problem with the whole library (same cause, not repeated here); stopped for
  * today; just done; an update running now; a problem with the extra jobs only.
  */
-/** The one sentence for "not today" (Today, after a reload, and the profile page say the same). */
+/** The one sentence for "not today" (the job library, after a reload, and Settings say the same). */
 export const stoppedToday = (t) => t("今天先不更新大公司岗位，明天打开网页时再更新。已经在岗位库里的不动。", "Not updating big-company jobs today; it starts again when you open the app tomorrow. Jobs already in your library stay.");
 
 /** The one sentence for "stop all AI" while the big-company update was running or would run. */

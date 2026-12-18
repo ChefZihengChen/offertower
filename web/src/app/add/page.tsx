@@ -1,11 +1,13 @@
 import { requireUser } from "@/lib/auth";
 import { costLine } from "@/components/stage-text";
 import { getT } from "@/lib/locale";
+import { titled } from "@/lib/page-title";
 import { quotaOf } from "@/lib/quota";
 import { aiTools } from "@/lib/tailor-run";
 import { AddForm } from "./AddForm";
 
 // "贴链接": a job from anywhere, by its link or its whole text. No counts beside the title (there is no daily goal, DEC-017).
+export const generateMetadata = () => titled("贴链接", "Add a job");
 export default async function Add() {
   const user = await requireUser();
   const { locale, t } = await getT();

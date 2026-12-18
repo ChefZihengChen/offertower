@@ -69,10 +69,11 @@ export function LibraryList({ locale, query, rows: given, total, from, to, pages
   }, []);
 
   const byMatch = query.sort === "match" && !insufficient;
-  // a page whose jobs were all marked "not a fit" (the list itself is not empty): said as such, with the pages under it
+  // a page with no job left (the list itself is not empty): its jobs were marked "not a fit", or closed since the list was made;
+  // said so that both are true, with the pages under it
   const blank = rows.length === 0 && total > 0;
   const headText = pending ? t("正在读…", "Loading…")
-    : blank ? t("这一页的岗位都已标为不合适", "Every job on this page is marked not a fit")
+    : blank ? t("这一页没有岗位了", "No jobs are left on this page")
     : total === 0 || !from ? "" : byMatch ? t(`第 ${from}–${to} 个，匹配度从高到低`, `${from}–${to}, best match first`) : t(`第 ${from}–${to} 个，最新发布在前`, `${from}–${to}, newest first`);
   const sortTo = (sort: "match" | "new") => `/library?${libraryQs(query, { sort })}`;
   const skippedHref = `/library?${libraryQs(query, { view: "skipped" })}`;
@@ -167,7 +168,7 @@ export function LibraryList({ locale, query, rows: given, total, from, to, pages
       <Waiting>
         {blank ? (
           <p className="mt-3 rounded-lg border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-600" data-page-blank>
-            {t("这一页的岗位你都标成了不合适。翻到别的页看看；想放回哪一个，去「看不合适的」。", "You marked every job on this page not a fit. Try another page; to put one back, open \"Not a fit\".")}
+            {t("这一页的岗位，要么你都标成了不合适，要么已经下架了。翻到别的页看看；想放回哪一个，去「看不合适的」。", "The jobs on this page were all marked not a fit by you, or have closed since the list was made. Try another page; to put one back, open \"Not a fit\".")}
           </p>
         ) : (
           <ul className="mt-3 space-y-3" data-library-list>

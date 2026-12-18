@@ -1175,7 +1175,7 @@ test("'stop all AI' at the last step: what has begun to be put in is finished an
   assert.deepEqual([closing.id, /will finish/.test(closing.text), closing.action], ["R10w", true, null]);
   const sorting = extraLine({ note: null, swapped: 0, now: Date.now(), extra: { ...base, phase: "merging", progress: { step: "sort", part: "filter", done: 1, total: 2, unit: "jobs" } } }, t);
   assert.equal(sorting.id, "R10");
-  const src = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "app", "today", "RefreshNote.tsx"), "utf8");
+  const src = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "app", "library", "RefreshNote.tsx"), "utf8");
   assert.match(src, /if \(x\.ai_stopped && \(offer \|\| began\)\) \{ setOffer\(null\); setBegan\(false\); \}/, "the pop-up is closed while all AI is stopped");
   assert.match(src, /const bar = filling && !x\.skipped_today && !x\.ai_stopped/, "no progress bar for a stop");
 });

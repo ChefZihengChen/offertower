@@ -202,7 +202,10 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
               <Link href={oneByOne} data-one-by-one className={`inline-flex min-h-10 items-center text-sm sm:min-h-8 ${link}`}>{t("一份一份来", "One at a time")}</Link>
             </div>
           )}
-          <p className="w-full text-sm text-slate-600">{t("【自动申请】由插件填表、附上定制简历，Submit 你自己点。", "\"Auto-fill application\" fills the form and attaches your tailored resume. You click Submit.")}</p>
+          {auth === "fill"
+            ? <p className="w-full text-sm text-slate-600">{t("【自动申请】由插件填表、附上定制简历，Submit 你自己点。", "\"Auto-fill application\" fills the form and attaches your tailored resume. You click Submit.")}</p>
+            : <p data-materials-only className="w-full text-sm text-slate-600">{t("你选的是「只生成材料」：打开链接，照着材料页的简历和答案自己填。想让插件代填，", "You chose \"materials only\": open the link and fill the form in yourself from the resume and answers. To let the extension fill forms, ")}
+                <Link href="/settings#apply-auth" className="underline">{t("到设置里改授权 →", "change it in Settings →")}</Link></p>}
         </div>
       )}
       {open ? card : said}

@@ -1,4 +1,3 @@
-import type { Metadata } from "next";
 import Link from "next/link";
 import { chip, box, empty, link, page, btn } from "@/components/ui";
 import {
@@ -9,11 +8,12 @@ import { cardView, jobOf } from "@/lib/cards";
 import { getFacts, getProfile } from "@/lib/feed";
 import { guard } from "@/lib/guard";
 import { getT } from "@/lib/locale";
+import { titled } from "@/lib/page-title";
 import { UndoButton, UndoToday } from "./UndoActions";
 import { RestartBackup } from "./RestartBackup";
 import { StopAllButton } from "@/components/AiStop";
 
-export const metadata: Metadata = { title: "AI" };
+export const generateMetadata = () => titled("AI 记录", "AI activity");
 
 // "AI 记录" (docs/specs/AI底线_设计.md section 2): every AI action, one line each, newest first, grouped by day in the
 // user's time zone; filters in the address; "Take back" on each line that can be, "Take back all of today" with a list

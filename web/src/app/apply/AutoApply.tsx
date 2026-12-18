@@ -17,6 +17,18 @@ export function ApplyButtons({ locale, a, size = "sm", here = false }: { locale:
   const main = size === "md" ? btn.primary : btn.primarySm, other = size === "md" ? btn.secondary : btn.secondarySm;
   const fill = canFill(job);
   if (job.closed) return <span data-closed className="text-sm text-slate-600">{t("已下架", "Closed")}</span>;
+  // "只生成材料": the extension fills nothing, so there is no 【自动申请】 to press. The way on is the one that was behind it:
+  // the posting, opened by hand, and the materials with their answers to copy from.
+  if (job.auth !== "fill" && !job.sample) {
+    return (
+      <div className="grid grid-cols-2 items-center gap-2 sm:flex">
+        {job.posting
+          ? <a data-posting href={job.posting} target="_blank" rel="noreferrer" onClick={a.openLink} onAuxClick={a.openLink} aria-label={t(`打开链接，自己填：${name}`, `Open link and fill it in yourself: ${name}`)} className={`${main} whitespace-nowrap`}>{t("打开链接，自己填 ↗", "Open link, fill it in ↗")}</a>
+          : <span data-no-link className="text-sm text-slate-600">{t("没有链接", "No link")}</span>}
+        {!here && <Link data-self-fill href={`/apply/${job.id}`} aria-label={t(`看材料和答案：${name}`, `See materials and answers: ${name}`)} className={`${other} whitespace-nowrap`}>{t("看材料和答案", "See materials and answers")}</Link>}
+      </div>
+    );
+  }
   return (
     <div className="grid grid-cols-2 items-center gap-2 sm:flex">
       {job.posting ? (

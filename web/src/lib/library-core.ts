@@ -49,7 +49,8 @@ const text = (s: string, max: number) => s.replace(/[\u0000-\u001f\u007f]/g, " "
 const SPONSORS = new Set(["any", "ok", "opt", ...SPONSOR_ORDER]);
 
 /** What the address says, with everything outside its set of values put back to the default. `p` is 0-based, as the
- *  old search page's was, so old links keep working (an old link's empty `sponsor=&fn=` means "the profile's"). */
+ *  old search page's was, so old links keep working (/search turns an old link's empty `sponsor=&fn=` into "any" before it comes
+ *  here, so it keeps showing what it showed; an empty value in a library address means "my setting"). */
 export function readLibraryQuery(raw: Raw): LibraryQuery {
   const sponsor = first(raw, "sponsor"), fn = first(raw, "fn"), level = first(raw, "level"), sort = first(raw, "sort");
   const place = text(first(raw, "place"), LIMITS.place);
@@ -113,20 +114,27 @@ export type Entry = {
   score: number | null;           // null when the profile has no skills: the match cannot be told
   at: string;                     // the date the job is listed under, YYYY-MM-DD (posted, else first seen)
   inDir: boolean;                 // the job is in a direction the user chose (or the user chose none)
+  /** The company box was filled and this job's company IS what was typed (or what it is short for: "facebook" is Meta Platforms),
+   *  while others only contain it ("Amazon Robotics" for "amazon"): such jobs come before the others, in the same order among themselves. */
+  lead?: boolean;
 };
 
 const byNew = (a: Entry, b: Entry) => (a.at < b.at ? 1 : a.at > b.at ? -1 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 // score high to low, then the newer posting, then the key; the sponsorship tier no longer comes first
 const byMatch = (a: Entry, b: Entry) => (b.score ?? 0) - (a.score ?? 0) || byNew(a, b);
+const leadFirst = (by: (a: Entry, b: Entry) => number) => (a: Entry, b: Entry) => Number(!!b.lead) - Number(!!a.lead) || by(a, b);
 
 /** The entries in the order the library shows them. `insufficient` (no skills on file, or no profile, so no score):
- *  newest first, whatever the sort asked for. */
+ *  newest first, whatever the sort asked for. A company the user typed comes before the companies that only contain it. */
 export function orderEntries(entries: Entry[], sort: LibrarySort, insufficient: boolean) {
-  return [...entries].sort(sort === "new" || insufficient ? byNew : byMatch);
+  return [...entries].sort(leadFirst(sort === "new" || insufficient ? byNew : byMatch));
 }
 
-/** The job's own date for ordering: posted, else first seen. */
-export const listedAt = (j: { posted?: string | null; first_seen?: string | null }) => String(j.posted ?? j.first_seen ?? "").slice(0, 10);
+/** The job's own date for ordering: posted, else first seen. A job from outside data (the big-company jobs) with no posting date has
+ *  none: the day it was first seen is only the day the data was downloaded, so it is listed after every dated job
+ *  (lib/match.ts SORT_DATE_SQL says the same in SQL). */
+export const listedAt = (j: { posted?: string | null; first_seen?: string | null; source?: string | null }) =>
+  j.source && !j.posted ? "0001-01-01" : String(j.posted ?? j.first_seen ?? "").slice(0, 10);
 
 // ---------------------------------------------------------------- paging
 

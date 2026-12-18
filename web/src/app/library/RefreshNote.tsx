@@ -67,9 +67,11 @@ export function RefreshNote({ locale, initial, resort }: { locale: Locale; initi
     was.current = s.running;
   }, [s.running, s.status, s.imported]);
   // a big-company update that ended well while this page was open
-  useEffect(() => {
+  const [wasFinished, setWasFinished] = useState(finished);
+  if (finished !== wasFinished) {
+    setWasFinished(finished);
     if (finished) setUpdated({ n: x.last_added ?? x.added ?? null });
-  }, [finished, x.last_added, x.added]);
+  }
 
   // ---------------------------------------------------------------- the first look of the day
   const visited = useRef<{ day: string; at: number; why: string; again: number | null }>({ day: "", at: 0, why: "", again: null });
