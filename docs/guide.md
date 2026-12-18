@@ -33,7 +33,7 @@ describes what the code does today.
    success page).
 
 For a job you found elsewhere, use "Add a job" at the top: public links on Greenhouse, Lever and Ashby are read
-directly; for other sites, paste the whole posting.
+directly; when another site cannot be read, paste the whole posting. LinkedIn links are never read: always paste.
 
 ## How the sponsorship and OPT tags are decided
 
@@ -69,8 +69,9 @@ clearance only", and puts jobs with no record after the others.
   approvals does not mean this job sponsors.
 - **Company names often do not match.** Companies often file under another legal name, so "no record" does not mean
   "does not sponsor".
-- **Three job systems only.** Only the public boards of 6,700+ companies on Greenhouse, Lever and Ashby are read.
-  Companies on Workday and other systems are not in the list; add their jobs with "Add a job", or add a company's
+- **Three job systems by default.** Only the public boards of 6,700+ companies on Greenhouse, Lever and Ashby are read.
+  Companies on Workday and other systems are not in the list. Some big ones, such as NVIDIA, Amazon and Google, are
+  added from public data (next section); for the rest, use "Add a job", or add a company's
   Workday or SmartRecruiters board to `pipeline/boards.json` yourself (`pipeline/README.md` says how).
 - **Filters can be wrong.** Senior roles are judged by the title, degree and years by the posting's text: a job that
   fits you can be left out, and one that does not can stay.
@@ -78,6 +79,39 @@ clearance only", and puts jobs with no record after the others.
   facts, so what a posting asks for and you do not have goes into the "gaps", never into the resume.
 - **This is not legal advice.** Ask your school's international student office (DSO) or an immigration lawyer about
   status and sponsorship.
+
+## Big-company jobs (on by default, you can turn this off)
+
+Some big companies cannot be read by this program. They are added from the public job data that Stapply collects and
+publishes. No Stapply account or key is needed.
+
+- **When**: once your profile is set up and the first real jobs are in, the first time you open "Today" each day. The app looks
+  at a small list file. If there is something new, a pop-up says so and the download starts; if not, you see nothing. No
+  download starts while no page is open. Telling your AI "refresh jobs" does not download it, and neither does the app when
+  automatic updates are off (`OJ_AUTO_REFRESH=0`).
+- **The pop-up**: "Continue in the background" (Esc or a click outside does the same) leaves a small progress bar on Today. "Not
+  updating today" stops until tomorrow. "No more big-company jobs" stops for good. Tick "Update automatically from now on, without this pop-up" to see only the small bar from then
+  on; your profile brings the pop-up back.
+- **How long**: about 200 MB the first time, usually less later. The download takes a few minutes; then the jobs are sorted and
+  added to your library, which takes a few more. The page shows which of the three steps it is at. Leave the terminal window
+  that runs the app open. When it is done you can search the jobs right away, and they start showing in your next daily picks.
+- **Which jobs**: 48 companies; press "See all companies" for the list. US jobs only, and the first time only those posted in
+  the last 30 days or with no date.
+- **What is different**:
+  - This data can lag behind the company's site. The job's details say "From Stapply's public data" with the date of the
+    data; check on the company site that the job is still there before you apply. When a posting has no date, the page does
+    not say how long ago it was posted.
+  - You can read these jobs and tailor a resume to them, but you fill in most of the application forms yourself. For Workday,
+    first turn on the experimental option in the extension's settings; it fills basic fields only. The extension does not
+    support the companies' own sites, such as Amazon and Google.
+- **Your information**: your profile and resume are never sent. The jobs are filtered on your computer only, and this project
+  does not pass them on.
+- **How Stapply collects it**: it uses browser-simulating tools on Workday, Meta and Tesla to get past those sites' bot
+  checks. This program does not do that: it only downloads the files Stapply already published, and when it meets a bot
+  check while reading a job board itself, it skips the board.
+- **Turning it off**: press "No more big-company jobs" in the pop-up, or "Turn off" under "Big-company jobs" on your profile. The page first
+  says how many jobs go and how many stay, and a second press does it; with nothing to remove it is off at once. Jobs you
+  marked Want, Applied or Not a fit stay but are no longer updated. Turning it back on downloads the data again.
 
 ## Where your data is
 
@@ -131,6 +165,7 @@ To start over instead, do steps 1 and 2, then run `npm run dev` again.
 | What you see | Why, and what to do |
 |---|---|
 | The AI says `web_not_running` | The app is not running: run `npm run dev` in the project folder and keep it open. If it is running, see the Codex sandbox note above. |
+| You want the new version, or the page says "Please update Open JobHunt" | Stop the app (`Ctrl+C` in its terminal), then run `git pull`, `npm install` and `npm run dev` in the project folder, in that order. |
 | `npm install` prints yellow `npm warn` lines | Fine. Only `npm error` means it failed. |
 | The terminal says `Port 3000 is in use ... using 3001` | The app moved to another port. Open the address after `Local:`; your AI finds it on its own. |
 | The fetch ends with `boards read 0/...` and says it could not reach the job boards | This computer (or your AI tool's sandbox) has no internet: offline, a proxy or VPN, or the Codex sandbox. Nothing was written; do not import. Run it again once you are online. |

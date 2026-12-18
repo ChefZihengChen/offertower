@@ -4,6 +4,7 @@ import { CopyField } from "@/components/CopyField";
 import { FormQuestions } from "@/components/FormQuestions";
 import { HandToAi } from "@/components/HandToAi";
 import { JobDetail } from "@/components/JobDetail";
+import { SourceCheck } from "@/components/JobSource";
 import { ResumeEditor } from "@/components/ResumeEditor";
 import { ResumePreview } from "@/components/ResumePreview";
 import { requireUser } from "@/lib/auth";
@@ -16,6 +17,7 @@ import { getFacts, getProfile } from "@/lib/feed";
 import { applyUrl, type Form } from "@/lib/form";
 import { pick } from "@/lib/i18n";
 import { getT } from "@/lib/locale";
+import { readState } from "@/lib/refresh-state";
 import { baseProblems, headerProblem } from "@/lib/resume";
 import type { Answer, Issue, Resume } from "@/lib/types";
 import { ExtensionNote } from "../ExtensionNote";
@@ -73,6 +75,7 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
   const gone = c.prep === "failed" && isClosed(c.prep_error);
   // the web address the pack was made from may be anything the user pasted: only a web link becomes a link
   const applyHref = form ? applyUrl(form.ats, form.board, form.job_id) : j.url && /^https?:\/\//i.test(j.url) ? j.url : null;
+  const sourceOff = !!c.job?.source && (await readState()).extraChoice === "off";
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-5">
@@ -92,6 +95,7 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
         <ApplyActions id={id} url={applyHref} closed={j.closed || gone} gone={gone} applied={!!c.applied_at} locale={locale} run={run} queued={!c.applied_at && c.prep === "ready"} inRun={inRun} aiReady={c.ai === "review"}
           hasForm={(!!form || isWorkdayKey(c.job?.job_key)) && c.prep === "ready" && !noHeader && draft?.state !== "running"} canRetry={c.prep !== "running" && !gone} />
       </div>
+      {c.job && !c.applied_at && !j.closed && !gone && <SourceCheck job={c.job} locale={locale} />}
       {tracked && (
         <p data-track-stage className="mt-2 text-sm text-slate-600">
           <span className={`rounded px-1.5 py-0.5 ${STAGE[tracked.stage].tone}`}>{t(`现在：${STAGE[tracked.stage].zh}`, `Now: ${STAGE[tracked.stage].en}`)}</span>
@@ -200,7 +204,7 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
 
       <details className="mt-8 rounded-lg border border-slate-200 p-4">
         <summary className="cursor-pointer text-sm text-slate-600">{t("岗位信息", "About the job")}</summary>
-        <div className="mt-3"><JobDetail job={c.job} custom={c.custom} score={c.score} reason={c.reason} locale={locale} /></div>
+        <div className="mt-3"><JobDetail job={c.job} custom={c.custom} score={c.score} reason={c.reason} locale={locale} applied={!!c.applied_at} sourceOff={sourceOff} /></div>
       </details>
     </div>
   );

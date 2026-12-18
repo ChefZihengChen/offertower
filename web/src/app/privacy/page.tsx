@@ -29,6 +29,13 @@ export default async function Privacy() {
           "Your own AI (Claude Code, Codex or Antigravity, on the plan you already have): it reads your profile and the job posting on this computer through node oj.mjs, and that content goes to its AI service under that tool's own terms. The app only keeps what it hands back and what passes the check against your facts.")}</p>
       </S>
 
+      <S h={t("岗位从哪里来", "Where jobs come from")}>
+        <p>{t("大部分岗位由你的电脑直接从公司的公开招聘页读取。NVIDIA、Amazon、Google 等大公司的岗位来自 Stapply 的公开数据：每天第一次打开「今天的岗位」时，网页先看一个很小的清单文件，有新数据才弹窗告诉你并开始下载，第一次约 200 MB，以后通常更少；勾了「以后自动更新，不用每天弹」之后没有弹窗，打开时直接开始下载。没开网页时不会自己开始。和打开任何网站一样，Stapply 能看到你的网络地址（IP）；你的档案和简历不会发出去，岗位只在你的电脑上筛选，本项目不再转发。可以当天停，也可以在「我的档案」里长期关掉。",
+          "Your computer reads most jobs straight from companies' public job pages. Jobs from big companies such as NVIDIA, Amazon and Google come from Stapply's public data: the first time you open Today each day, the app looks at a small list file, and if there is new data a pop-up says so and the download starts, about 200 MB the first time and usually less later. Once you tick \"without this pop-up\", it starts right away when you open Today. No download starts while no page is open. As with any website, Stapply can see your network (IP) address; your profile and resume are never sent, the jobs are filtered on your computer only, and this project does not pass them on. You can stop it for the day, or turn it off in your profile.")}</p>
+        <p>{t("Stapply 对 Workday、Meta、Tesla 用了模拟浏览器的工具来绕过网站的机器人验证。我们自己的程序不这样做：只下载 Stapply 已经公开的文件；自己读招聘页时遇到机器人验证就跳过，不绕过。",
+          "Stapply uses browser-simulating tools on Workday, Meta and Tesla to get past those sites' bot checks. This program does not do that: it only downloads the files Stapply already published, and when it meets a bot check while reading a job board itself, it skips the board.")}</p>
+      </S>
+
       <S h={t("担保数据", "Sponsorship data")}>
         <p>{t("岗位上的 H-1B 担保记录来自 USCIS 和美国劳工部的公开数据，只代表公司过去的申报情况，不代表某个岗位一定担保。本项目不提供移民法律建议。",
           "The H-1B sponsorship records on jobs come from public USCIS and US Department of Labor data. They show past filings only and do not promise that a job sponsors. This project does not give immigration legal advice.")}</p>

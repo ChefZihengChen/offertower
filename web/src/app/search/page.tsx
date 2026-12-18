@@ -6,13 +6,14 @@ import { q } from "@/lib/db";
 import { getT } from "@/lib/locale";
 import { daysAgo, EMPLOYMENT, FUNCTION, lab, pay, SENIORITY, SPONSOR, SPONSOR_ORDER } from "@/lib/labels";
 import type { Locale } from "@/lib/i18n";
-import { IN_US_SQL, searchQuery, type MatchJob } from "@/lib/match";
+import { companyRank, IN_US_SQL, searchQuery, type MatchJob } from "@/lib/match";
 import { cityKnown } from "@/lib/place-core.mjs";
 import { placeParam, readPlaceText } from "@/lib/place-input-core.mjs";
 import { placeText, STATE_NAMES, stateLabel } from "@/lib/place";
 import { isRegion, REGIONS, regionCitiesFirst, regionLabel } from "@/lib/place-region-core.mjs";
 import { placeSuggestions } from "@/lib/place-search-core.mjs";
 import { quotaOf } from "@/lib/quota";
+import { listedOn } from "@/components/JobSource";
 import { Dots, Place } from "@/components/Place";
 import { PlaceBox } from "./PlaceBox";
 import { SearchForm } from "./SearchForm";
@@ -80,13 +81,14 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
 
   let rows: (MatchJob & { mine: string | null })[] = [];
   if (searched) {
-    const { sql, params } = searchQuery({ userId: user.id, kw, place, sponsor, fn, level, page, size: PAGE });
+    const names = await companyRank(kw);
+    const { sql, params } = searchQuery({ userId: user.id, kw, place, sponsor, fn, level, page, size: PAGE }, names);
     rows = await q(sql, params);
   }
   // nothing at the default level (intern and entry): how many there are at every level, with the same other filters
   let allLevels = 0;
   if (searched && rows.length === 0 && page === 0 && level !== "all") {
-    const { sql, params } = searchQuery({ userId: user.id, kw, place, sponsor, fn, level: "all", page: 0, size: 5000 });
+    const { sql, params } = searchQuery({ userId: user.id, kw, place, sponsor, fn, level: "all", page: 0, size: 5000 }, await companyRank(kw));
     allLevels = (await q(sql, params)).length;
   }
   const more = rows.length > PAGE;
@@ -160,7 +162,7 @@ export default async function Search({ searchParams }: PageProps<"/search">) {
                     <Dots parts={[lab(locale, j.employment_type === "internship" ? EMPLOYMENT : SENIORITY, j.employment_type === "internship" ? "internship" : j.seniority === "unclear" ? null : j.seniority),
                       lab(locale, FUNCTION, j.function), pay(locale, j.salary_min, j.salary_max, j.salary_period),
                       placeText(j, locale) && <Place job={j} locale={locale} prefer={place} preferCities={isRegion(place) ? regionCitiesFirst(place, j.cities).filter((c) => REGIONS[place].cities.includes(c)) : undefined} />,
-                      daysAgo(locale, j.posted || j.first_seen)]} />
+                      daysAgo(locale, listedOn(j))]} />
                   </p>
                 </Link>
                 <div className="flex items-center justify-between gap-3 sm:shrink-0 sm:justify-end">

@@ -4,7 +4,9 @@ import { getFacts, getProfile } from "@/lib/feed";
 import { getT } from "@/lib/locale";
 import { MAX_FACTS, missingRequired } from "@/lib/required";
 import { quotaOf } from "@/lib/quota";
+import { refreshView } from "@/lib/refresh";
 import { NoticeLink } from "@/components/FirstUseNotice";
+import { BigCompanies } from "./BigCompanies";
 import { ApiBilling } from "@/components/ApiBilling";
 import { apiSwitchLive } from "@/components/guard-flags";
 import { profileLogLine } from "@/components/guard-text";
@@ -29,7 +31,7 @@ export default async function Profile() {
   const user = await requireUser();
   await ensureProfile(user.id);
   const { locale, t } = await getT();
-  const [p, facts, quota] = await Promise.all([getProfile(user.id), getFacts(user.id), quotaOf(user.id)]);
+  const [p, facts, quota, refresh] = await Promise.all([getProfile(user.id), getFacts(user.id), quotaOf(user.id), refreshView()]);
   const missing = missingRequired(p!);
   // the AI activity line under "Your data": how many things AI did in 7 days and how many were blocked (codes only, nothing personal)
   const log = await weekOfLog().catch(() => null);
@@ -54,6 +56,10 @@ export default async function Profile() {
       <section id="apply-style">
         <h2 className="mb-3 font-semibold">{t("你想怎么投", "How you want to apply")}</h2>
         <ApplyStyle locale={locale} value={p!.onboarding?.apply_style ?? null} />
+      </section>
+      <section id="big-companies">
+        <h2 className="mb-3 font-semibold">{t("大公司岗位", "Big-company jobs")}</h2>
+        <BigCompanies locale={locale} onboarded={!!p!.onboarded_at} initial={refresh} />
       </section>
       <section id="email-alerts">
         {/* the earlier "tell me when it's built / no / later" choice stays saved (profiles.onboarding.email_alerts); it is not shown any more */}

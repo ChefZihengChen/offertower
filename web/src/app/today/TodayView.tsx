@@ -11,6 +11,7 @@ import { pick, tFor, type Locale } from "@/lib/i18n";
 import { errorText, pay, send, SKIP_REASONS, sponsorKey, type SponsorJob } from "@/lib/labels";
 import { Place } from "@/components/Place";
 import type { CardView, Quota } from "@/lib/types";
+import { cardKey } from "./card-keys";
 
 // The first of the user's target places (states, or "remote") this job is in: shown first in the job's place.
 const preferFor = (j: { states?: string[] | null; workplace?: string | null }, targets: string[]) =>
@@ -173,7 +174,7 @@ export function TodayView({ locale, initial, decided: decided0, initialView, loc
 
   return (
     <div>
-      <p className="-mt-3 mb-3 text-sm text-slate-500 sm:mb-4">
+      <p className="mb-3 text-sm text-slate-500 sm:mb-4">
         <span className="max-sm:hidden">{t(`今天推了 ${fedToday} 个，已处理 ${decided.length} 个，想投 ${wanted} 个`, `${fedToday} today, ${decided.length} decided, ${wanted} wanted`)}</span>
         {/* a phone has room for one line above the cards: the count that matters there is what is left */}
         <span className="sm:hidden">{t(`已处理 ${decided.length}/${fedToday}`, `${decided.length} of ${fedToday} decided`)}</span>
@@ -298,10 +299,10 @@ function SwipeDeck({ locale, cards, onDecide, onUndo, canUndo, sheet, notice }: 
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.closest("input,textarea,select")) return;
-      if (e.key === "ArrowRight") commit(1);
-      else if (e.key === "ArrowLeft") commit(-1);
-      else if ((e.key === "z" || e.key === "Backspace") && canUndo) onUndo();
+      const what = cardKey(e, canUndo);   // nothing while a dialog is open
+      if (what === "want") commit(1);
+      else if (what === "skip") commit(-1);
+      else if (what === "undo") onUndo();
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);

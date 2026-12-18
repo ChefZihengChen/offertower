@@ -46,6 +46,8 @@
     ".next-test-track-ui/dev/types/**/*.ts",
     ".next-test-sample/types/**/*.ts",
     ".next-test-sample/dev/types/**/*.ts",
+    ".next-test-x/types/**/*.ts",
+    ".next-test-x/dev/types/**/*.ts",
     ".next-test-guard/types/**/*.ts",
     ".next-test-guard/dev/types/**/*.ts",
     ".next-test-undo-flow/types/**/*.ts",
