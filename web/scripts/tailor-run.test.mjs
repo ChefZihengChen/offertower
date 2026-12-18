@@ -700,10 +700,10 @@ test("an older database: wanted jobs nobody tailored move to the saved list, onc
 test("the saved list: no place in the day, back to it after tailoring is taken back, never cleaned up", async () => {
   const { pg, one, fn } = await database();
   const save = (o) => fn("save_card", U, o.card ?? null, o.job ?? null, o.custom ? JSON.stringify(o.custom) : null, o.hash ?? null, "search");
-  const want = (card, force = false) => fn("want_card", U, card, null, null, null, "feed", force);
+  const want = (card) => fn("want_card", U, card, null, null, null, "feed");
   const a = await save({ job: "j1" });
   assert.equal(a.outcome, "ok");
-  for (const j of ["j2", "j3", "j4"]) assert.equal((await save({ job: j })).outcome, "ok", "more than the day's goal of 2");
+  for (const j of ["j2", "j3", "j4"]) assert.equal((await save({ job: j })).outcome, "ok", "saving has no count");
   assert.equal((await save({ custom: { company: "Acme", title: "T", jd_text: "x" }, hash: "h" })).outcome, "ok");
   assert.equal((await save({ job: "j1" })).outcome, "already");
   const used = async () => (await one("select count(*)::int as n from cards c where card_counts(c.decision, c.prep, c.prep_error) and c.decided_at::date = current_date")).n;
@@ -1529,13 +1529,12 @@ test("the page tailors with the user's own AI, end to end", { timeout: 900_000, 
 
   // three jobs of the saved list, used by the next tests
   const three = [];
-  await t.test("all of the saved list: asked once past the goal; two at a time, the third waits", async () => {
+  await t.test("all of the saved list: no daily goal to ask about; two at a time, the third waits", async () => {
     s.script({ writer: ["hold"] });
     for (let i = 0; i < 3; i++) three.push((await add(next(), "save")).cardId);
-    await post("/api/dev/tools", { action: "limit_3" });
-    const full = await post("/api/cards/tailor-all");
-    assert.deepEqual([full.status, full.error, full.quota.limit], [429, "quota_full", 3]);
-    assert.deepEqual([(await post("/api/cards/tailor-all", { force: true })).queued, (await read("/api/apply/status")).tailoring], [3, 3]);
+    const all = await post("/api/cards/tailor-all");
+    assert.deepEqual([all.status, all.error, all.quota], [200, undefined, undefined], "never 429 / quota_full");
+    assert.deepEqual([all.queued, (await read("/api/apply/status")).tailoring], [3, 3]);
     await until(() => s.calls("writer").length === 2, "two");
     await sleep(1500);
     assert.equal(s.calls("writer").length, 2);

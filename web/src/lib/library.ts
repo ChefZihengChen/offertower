@@ -10,7 +10,7 @@ import { isRegion, regionWhere } from "./place-region-core.mjs";
 import { readPlaceText } from "./place-input-core.mjs";
 import { searchPlan } from "./vocab";
 import {
-  isLimited, listedAt, NO_FILTERS, NO_LIMITS, orderEntries, pageOf, PAGE_SIZE, SnapshotCache, snapshotKey, withDirection,
+  isLimited, listedAt, NO_FILTERS, NO_LIMITS, orderEntries, pageOf, PAGE_SIZE, SnapshotCache, snapshotKey,
 } from "./library-core";
 import type { Entry, LibraryFilters, LibrarySort, LibraryViewName } from "./library-core";
 
@@ -21,8 +21,8 @@ import type { Entry, LibraryFilters, LibrarySort, LibraryViewName } from "./libr
 //   1. ONE query reads the jobs that fit, as narrow rows (only the columns scoring reads, the sponsor record cut to the
 //      one field scoring uses, the posting text never), packed by Postgres into one JSON text: the embedded database
 //      pays for every row and column it hands over one by one, and one text is read about a third quicker.
-//   2. match.ts score() is run on all of them (about 0.1 s for 37,000), the direction part corrected (library-core
-//      withDirection), then ordered. That is the snapshot: keys, scores and dates only, a few MB.
+//   2. match.ts score() is run on all of them (about 0.1 s for 37,000; a job outside the user's directions gets no direction
+//      points: score's `inDirection` option), then ordered. That is the snapshot: keys, scores and dates only, a few MB.
 //   3. A page is cut from the snapshot, and only its 30 jobs are read in full and scored again with the very same
 //      function, which also gives their reasons. Turning a page therefore costs one small query.
 // The score in the snapshot and the score on the page come from one function on the same job, one with a cut-down row:
@@ -166,7 +166,7 @@ async function build(userId: string, f: LibraryFilters, sort: LibrarySort, p: Ma
   if (!f.company && fb.companies.size) jobs = jobs.filter((x) => !fb.companies.has(x.company));
   const insufficient = !p || me.skills.size === 0;
   const order = orderEntries(jobs.map((x): Entry => {
-    const s = withDirection(score(x, prof, me, fb, today), x.in_dir);
+    const s = score(x, prof, me, fb, today, { inDirection: x.in_dir });
     return { key: x.job_key, score: insufficient ? null : s.score, at: listedAt(x), inDir: x.in_dir };
   }), sort, insufficient);
   return { id, builtAt: Date.now(), order, p: prof, me, fb, today, insufficient, key };
@@ -268,7 +268,7 @@ export async function libraryPage(o: {
     const r = byKey.get(e.key);
     if (!r) continue;                              // taken off the list since the snapshot
     const { card_id, decision, prep, applied_at, ...job } = r;
-    const s = withDirection(score(job, snap.p, snap.me, snap.fb, snap.today), e.inDir);
+    const s = score(job, snap.p, snap.me, snap.fb, snap.today, { inDirection: e.inDir });
     rows.push({ ...job, score: snap.insufficient ? null : s.score, score_parts: snap.insufficient ? { ...s.parts, insufficient: true } : s.parts,
       reason: s.reason, insufficient: snap.insufficient, decision, cardId: card_id, prep, applied_at, skip_reasons: [], decided_at: null });
   }
@@ -298,7 +298,7 @@ async function skippedPage(userId: string, p: MatchProfile | null, me: Me, now: 
   const rows: LibraryRow[] = read.map((r) => {
     const { card_id, decision, prep, applied_at, skip_reasons, decided_at, function_also, ...job } = r;
     const inDir = !targets.length || (!!job.function && targets.includes(job.function)) || (function_also ?? []).some((x) => targets.includes(x));
-    const s = withDirection(score(job, prof, me, fb, now), inDir);
+    const s = score(job, prof, me, fb, now, { inDirection: inDir });
     return { ...job, score: insufficient ? null : s.score, score_parts: insufficient ? { ...s.parts, insufficient: true } : s.parts,
       reason: s.reason, insufficient, decision, cardId: card_id, prep, applied_at, skip_reasons: skip_reasons ?? [], decided_at: decided_at ?? null };
   });

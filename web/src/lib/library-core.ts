@@ -1,5 +1,4 @@
 import { FUNCTION, SPONSOR_ORDER } from "./labels";
-import type { Scored } from "./match";
 
 // The job library, the pure part (no database, no clock unless one is passed): what the address says, the order, the
 // snapshot that keeps the order still while the user pages, and the page arithmetic. lib/library.ts does the reading.
@@ -125,26 +124,6 @@ export function orderEntries(entries: Entry[], sort: LibrarySort, insufficient: 
 
 /** The job's own date for ordering: posted, else first seen. */
 export const listedAt = (j: { posted?: string | null; first_seen?: string | null }) => String(j.posted ?? j.first_seen ?? "").slice(0, 10);
-
-/**
- * The direction part of the score of a job that is NOT in a direction the user chose.
- *
- * lib/match.ts score() gives such a job 12 of the 30 direction points, because for the daily feed every candidate was
- * already in a direction (a second function counts for 12). In the library a job outside the directions is listed too
- * (a search, "no limit"), and there the points are 0. match.ts must not change in this round, so this rebuilds the
- * number from the parts score() returns, with exactly its formula (match.ts, "const base = Math.round(...)").
- *
- * WHEN match.ts CAN BE CHANGED, in lib/match.ts:
- *   score(job, p, me, fb, today = new Date(), opts: { inDirection?: boolean } = {})
- *   const role = !targets.length ? 15 : job.function && targets.includes(job.function) ? 30 : opts.inDirection === false ? 0 : 12;
- * then library.ts passes { inDirection } and this function goes away (its test in scripts/library-core.test.mjs says so).
- */
-export function withDirection(s: Scored, inDirection: boolean): Scored {
-  if (inDirection || s.parts.role === 0 || s.parts.role === 30 || s.parts.role === 15) return s;
-  const p = { ...s.parts, role: 0 };
-  const base = Math.round(Math.max(0, Math.min(100, p.role + p.skills + p.level + p.place + p.major - p.penalty)));
-  return { ...s, base, score: Math.max(0, base - p.age), parts: p };
-}
 
 // ---------------------------------------------------------------- paging
 

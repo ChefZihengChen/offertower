@@ -9,7 +9,6 @@ import { BASICS, MAX_FACTS, missingRequired } from "@/lib/required";
 import { asCorrected, headerProblem, issuesNow, oldDateIn } from "@/lib/resume";
 import { skillsIn } from "@/lib/vocab";
 import type { Resume } from "@/lib/types";
-import { quotaOf } from "@/lib/quota";
 import { NoticeLink } from "@/components/FirstUseNotice";
 import { box, btn, link, page } from "@/components/ui";
 import { applyAuth, applyAuthChosen } from "@/lib/apply-auth";
@@ -26,7 +25,7 @@ import { aiTools } from "@/lib/tailor-run";
 import { AiTool } from "./AiTool";
 import { BaseResume } from "./BaseResume";
 import { OPEN_COOKIE, readOpen } from "./open-sections";
-import { Conditions, DailyGoal, Facts, Header } from "./ProfileForms";
+import { Conditions, Facts, Header } from "./ProfileForms";
 import { OpenAll, ProfileSection, ProfileSections } from "./ProfileSections";
 import { StandardAnswers } from "./StandardAnswers";
 
@@ -49,7 +48,7 @@ export default async function Profile() {
   await ensureProfile(user.id);
   const { locale, t } = await getT();
   // log, the AI activity line under "Your data": how many things AI did in 7 days and how many were blocked (codes only, nothing personal)
-  const [p0, onFile, quota, base, jar, ai, log, state] = await Promise.all([getProfile(user.id), factsOnFile(user.id), quotaOf(user.id), latestBase(user.id), cookies(), aiTools(user.id),
+  const [p0, onFile, base, jar, ai, log, state] = await Promise.all([getProfile(user.id), factsOnFile(user.id), latestBase(user.id), cookies(), aiTools(user.id),
     weekOfLog().catch(() => null), guard.status().catch(() => null)]);
   const p = p0!, facts = asCorrected(onFile);
   const check = (resume: Resume) => (base ? issuesNow({ ...baseKept(base), resume }, onFile, p, { skillsIn }) : []);
@@ -112,9 +111,6 @@ export default async function Profile() {
         <ProfileSection {...at("resume")} prints title={t("简历", "Resume")} summary={!base ? t("还没有", "None yet")
           : [t(`第 ${base.version} 版`, `Version ${base.version}`), made, base.content.mode === "agent" ? t("你的 AI 写的", "written by your AI") : t("按原句排的", "your facts as written"), base.stale && (check(base.content).length ? t("档案改过了，要更新", "your profile changed: update it") : t("档案改过了，这份还能用", "your profile changed, this one can still be used"))].filter(Boolean).join(" · ")}>
           <BaseResume locale={locale} base={base} profile={p} facts={facts} check={check} />
-        </ProfileSection>
-        <ProfileSection {...at("goal")} title={t("每天的目标", "Daily goal")} summary={t(`每天 ${quota.limit} 份`, `${quota.limit} a day`)}>
-          <DailyGoal locale={locale} limit={quota.limit} />
         </ProfileSection>
         <ProfileSection {...at("apply-auth")} title={t("投递授权", "What you let us do")} summary={APPLY_AUTH[auth][locale]}>
           {/* the earlier name of this place: old links still land here */}

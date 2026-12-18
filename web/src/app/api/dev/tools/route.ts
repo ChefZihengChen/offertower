@@ -4,7 +4,7 @@ import { devToolsOn } from "@/lib/dev-tools";
 import { runTest, type TestAction } from "@/lib/testing";
 
 // The test tools' buttons (lib/testing.ts).
-const ACTIONS = new Set<TestAction>(["sample_profile", "new_feed", "clear_cards", "limit_3", "limit_default", "restart"]);
+const ACTIONS = new Set<TestAction>(["sample_profile", "new_feed", "clear_cards", "restart"]);
 
 export async function POST(req: Request) {
   if (!devToolsOn()) return NextResponse.json({ error: "not found" }, { status: 404 });

@@ -71,7 +71,7 @@ export default async function Today({ searchParams }: PageProps<"/today">) {
           locale={locale}
           initial={pending}
           decided={decided}
-          initialView={p.pref_view ?? (device === "mobile" ? "swipe" : "list")}
+          initialView={device === "mobile" ? "swipe" : "list"}
           fedToday={today?.n ?? 0}
           quota={quota}
           rows={all.map((c) => ({ stage: c.stage, auto: c.auto }))}

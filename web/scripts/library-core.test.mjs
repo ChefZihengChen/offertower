@@ -103,8 +103,8 @@ test("a job outside the user's directions: 0 direction points, and the rest of t
   const me = M.meOf(p, [{ kind: "project", content: { statement: "SQL and Python" } }], TODAY);
   const j = job();
   const s = M.score(j, p, me, NO_FB, TODAY);
-  assert.equal(s.parts.role, 12, "score() still gives an outsider 12: this is what withDirection corrects");
-  const out = C.withDirection(s, false);
+  assert.equal(s.parts.role, 12, "without the option score() still gives such a job 12 (the daily feed's candidates are all in a direction)");
+  const out = M.score(j, p, me, NO_FB, TODAY, { inDirection: false });
   assert.equal(out.parts.role, 0);
   assert.equal(out.base, s.base - 12);
   assert.equal(out.score, s.score - 12);
@@ -118,22 +118,21 @@ test("a job in a direction, or a user who chose none, keeps the score match.ts g
   const p = profile(["data_analytics"]);
   const first = M.score(job({ function: "data_analytics" }), p, me(p), NO_FB, TODAY);
   assert.equal(first.parts.role, 30);
-  assert.equal(C.withDirection(first, true), first);
+  assert.deepEqual(M.score(job({ function: "data_analytics" }), p, me(p), NO_FB, TODAY, { inDirection: false }), first, "its own function: 30 either way");
   // the job's second function: in the direction (the SQL says so), 12 as before
   const second = M.score(job(), p, me(p), NO_FB, TODAY);
-  assert.equal(C.withDirection(second, true), second);
+  assert.deepEqual(M.score(job(), p, me(p), NO_FB, TODAY, { inDirection: true }), second);
   const none = profile([]);
   const free = M.score(job(), none, me(none), NO_FB, TODAY);
   assert.equal(free.parts.role, 15);
-  assert.equal(C.withDirection(free, true), free);
+  assert.deepEqual(M.score(job(), none, me(none), NO_FB, TODAY, { inDirection: false }), free, "no direction chosen: 15 whatever the option says");
 });
 
 test("the score never goes below 0 or above 100 and the age points still come off", () => {
   const p = profile(["data_analytics"]);
   const me = M.meOf(p, [], TODAY);
   const fb = { ...NO_FB, functions: new Map([["marketing", 30]]) };
-  const s = M.score(job({ posted: "2026-04-01", first_seen: "2026-04-01" }), p, me, fb, TODAY);
-  const out = C.withDirection(s, false);
+  const out = M.score(job({ posted: "2026-04-01", first_seen: "2026-04-01" }), p, me, fb, TODAY, { inDirection: false });
   assert.ok(out.score >= 0 && out.base >= 0 && out.base <= 100);
   assert.equal(out.score, Math.max(0, out.base - out.parts.age));
 });

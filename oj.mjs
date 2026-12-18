@@ -27,12 +27,11 @@
 //                                         An email suggestion waits for the user to confirm on the web page; the AI cannot confirm
 //   node oj.mjs jobs add <file>           add a job the user pasted in the chat ({ company, title, url?, location?, jd_text })
 //   node oj.mjs jobs import [file]        load the jobs pipeline/run.py found (default pipeline/out/jobs.v1.jsonl.gz)
-//   node oj.mjs jobs pick <n>             the best n jobs (1-30) the extension can fill ("jobs"), the better ones that need the
-//                                         user's own account ("needs_you"), the day's goal and what is left. Marks nothing as wanted;
-//                                         if today's job list is not made yet it is made now, as opening the Today page does
-//   node oj.mjs want <id...> [--force]    mark jobs the user agreed to as "want" (ids from jobs pick: card:<n> or job:<key>, at most 30);
-//                                         a task to tailor each is made. At the day's goal it refuses: --force only when the user
-//                                         said in the chat that they want more than the goal
+//   node oj.mjs jobs pick <n>             the best n jobs (1-30) of the job library the extension can fill ("jobs"), the better ones that
+//                                         need the user's own account ("needs_you"), and how many were sent today. n is what the
+//                                         user said. Marks nothing as wanted
+//   node oj.mjs want <id...>              mark jobs the user agreed to as "want" (ids from jobs pick: card:<n> or job:<key>, at most 30);
+//                                         a task to tailor each is made
 //   node oj.mjs unwant <card:n...>        take the mark back (the page's Undo) and close the task; a job already applied to stays
 //   There is no command that submits an application: the user clicks Submit. Record "applied" only with track submit.
 //
@@ -48,8 +47,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEV = process.env.OJ_DATA_DIR ? path.resolve(process.env.OJ_DATA_DIR) : path.join(HERE, "web", ".devdata");
 const args = process.argv.slice(2);
 const asJson = args.includes("--json");
-const force = args.includes("--force");
-const pos = args.filter((a) => a !== "--json" && a !== "--force");
+const pos = args.filter((a) => a !== "--json" && a !== "--force");   // --force meant "past the day's goal": there is no goal now, an old one is ignored
 
 const HELP = `usage: node oj.mjs <command>
   doctor
@@ -64,7 +62,7 @@ const HELP = `usage: node oj.mjs <command>
   jobs add <file>
   jobs import [file]
   jobs pick <n>
-  want <card:n|job:key>... [--force]
+  want <card:n|job:key>...
   unwant <card:n>...
 add --json for the raw answer`;
 
@@ -251,8 +249,7 @@ switch (cmd === "stop" ? "stop" : `${cmd ?? ""} ${sub ?? ""}`.trim()) {
       const okId = cmd === "want" ? (v) => /^card:\d{1,12}$/i.test(v) || /^job:[A-Za-z0-9._:/-]{3,300}$/.test(v) : (v) => /^card:\d{1,12}$/i.test(v);
       if (!ids.length || ids.length > 30 || !ids.every(okId))
         out({ ok: false, code: "bad_ids", message: cmd === "want" ? "Give 1 to 30 ids: card:<n> or job:<job_key>, as jobs pick shows them." : "Give 1 to 30 ids: card:<n>." }, 2);
-      if (cmd === "unwant" && force) out({ ok: false, code: "bad_args", message: "unwant has no --force." }, 2);
-      await call("POST", cmd, cmd === "want" ? { ids, force } : { ids });
+      await call("POST", cmd, { ids });
     }
     else if (cmd === "jobs" && sub === "import") {
       // only a path relative to this folder goes to the app; the app reads the file itself

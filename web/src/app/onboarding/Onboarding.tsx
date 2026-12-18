@@ -178,9 +178,6 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
   const [picked, setPicked] = useState<string | null>(null);
   const tz = picked ?? (proposeZone ? device : null) ?? p.timezone;
   const zones = useMemo(() => (device ? timeZones(tz) : [...new Set([...US_ZONES, tz])]), [device, tz]);
-  // question 7 (onboarding only): jobs per day, the saved goal or 10; the profile page has its own block for it
-  const [limit, setLimit] = useState(String(p.daily_limit ?? 10));
-  const limitOk = /^\d{1,2}$/.test(limit) && Number(limit) >= 1 && Number(limit) <= 50;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const miss = missingBasics({ ...f, grad_date: f.grad_date || null, visa_status: f.visa_status || null });
@@ -190,16 +187,14 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
     setErr("");
     // The language the user is reading now goes with the answers, so emails and AI text come in it.
     const f1Sent = f.visa_status === "f1_student" && f1 ? f1 : null;
-    const r = await send<{ timezone?: string }>("/api/profile", { ...f, f1_work: f1Sent, seeking, locale, ...(picked !== null || proposeZone ? { timezone: tz } : {}),
-      ...(compact ? {} : { daily_limit: Number(limit) }) });
+    const r = await send<{ timezone?: string }>("/api/profile", { ...f, f1_work: f1Sent, seeking, locale, ...(picked !== null || proposeZone ? { timezone: tz } : {}) });
     setBusy(false);
     if (!r.ok) return setErr(errorText(locale, r.code));
     setPicked(null);
     setChosen(seeking);
     onSaved({ ...p, ...f, seeking, school: f.school || null, degree: f.degree || null, major: f.major || null,
       grad_date: f.grad_date ? `${f.grad_date}-01` : null, visa_status: f.visa_status || null, locale, timezone: r.data.timezone ?? tz,
-      onboarding: { ...p.onboarding, ...(compact ? {} : { daily_limit_chosen: true }), f1_work: f1Sent ?? undefined },
-      ...(compact ? {} : { daily_limit: Number(limit) }) });
+      onboarding: { ...p.onboarding, f1_work: f1Sent ?? undefined } });
   }
   const label = "mb-1.5 block text-sm font-medium";
   return (
@@ -279,28 +274,6 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
         <span className={label}>{t("6. 想去的地方（可多选）", "6. Places you want (pick any)")}</span>
         <Chips options={PLACES} value={f.target_places} onChange={(v) => setF({ ...f, target_places: v })} locale={locale} />
       </div>
-      {!compact && (
-        <div>
-          <span className={label} id="q-daily-limit">{t("7. 每天投几份？", "7. How many jobs a day do you want to apply to?")}</span>
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-labelledby="q-daily-limit">
-            {[3, 5, 10, 20].map((n) => (
-              <button type="button" key={n} aria-pressed={Number(limit) === n} onClick={() => setLimit(String(n))}
-                className={`rounded-md border px-4 py-1.5 text-sm ${Number(limit) === n ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300"}`}>
-                {n}{n === 10 && <span className="ml-1 text-xs opacity-80">{t("默认", "default")}</span>}
-              </button>
-            ))}
-            <label className="flex items-center gap-1.5 text-sm text-slate-600">{t("或", "or")}
-              <input type="number" inputMode="numeric" min={1} max={50} value={limit} onChange={(e) => setLimit(e.target.value)} aria-invalid={!limitOk || undefined}
-                aria-label={t("每天投几份（1 到 50）", "Jobs per day (1 to 50)")} className={`w-20 rounded-md border px-2 py-1.5 ${limitOk ? "border-slate-300" : "border-rose-500"}`} />
-              {t("份（1–50）", "(1–50)")}
-            </label>
-          </div>
-          {!limitOk && <p role="alert" className="mt-1 text-sm text-rose-700">{errorText(locale, "bad_daily_limit")}</p>}
-          <p className="mt-1 text-xs text-slate-500">{t(
-            "我们每天按这个数给你挑岗位。每一份定制简历，你的 AI 大约要写两轮，所以数字越大，用掉的订阅额度越多，一天 20 份可能会碰到额度上限。拿不准就选 10，以后在「我的档案」里随时能改。",
-            "We pick this many jobs for you each day. Your AI writes each tailored resume in about two rounds, so the bigger the number, the more of your plan it uses; 20 a day may hit your plan's limit. If unsure, choose 10; you can change it on your profile at any time.")}</p>
-        </div>
-      )}
       <fieldset>
         <legend className={label}>{t("学校、学位和专业（可以先空着）", "School, degree and major (optional)")}</legend>
         <div className="grid gap-3 sm:grid-cols-3">
@@ -326,7 +299,7 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
         </span>
       </label>
       <Failed text={err} />
-      <button disabled={busy || miss.length > 0 || (!compact && !limitOk)} className="rounded-md bg-blue-700 px-5 py-2 text-white disabled:opacity-40">
+      <button disabled={busy || miss.length > 0} className="rounded-md bg-blue-700 px-5 py-2 text-white disabled:opacity-40">
         {busy ? t("正在保存…", "Saving…") : err ? t("再试一次", "Try again") : compact ? t("保存", "Save") : t("保存，下一步", "Save and continue")}
       </button>
       {miss.length > 0 && <p className="!mt-2 text-sm text-slate-500">{t(`还没答：${miss.map((m) => m.zh).join("、")}`, `Not answered yet: ${miss.map((m) => m.en).join(", ")}`)}</p>}

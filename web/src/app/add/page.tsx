@@ -19,7 +19,6 @@ export default async function Add() {
       <p className="mt-1 text-sm text-slate-600">{t("在别处看到的岗位，贴任意网站的链接或 JD 全文。先读出来让你核对，再点【定制材料】写简历和申请表答案，或者先收藏。投递由你自己提交。",
         "Found a job anywhere? Paste a link from any site or the full posting. It is read out for you to check; then press \"Tailor materials\" for a resume and form answers, or save it for later. You submit the application yourself.")}</p>
       <p data-cost className="mt-2 text-sm text-slate-600">{costLine(t, ai.tool?.name ?? null)}</p>
-      <LiveQuota locale={locale} quota={quota} note className="mt-2" />
       <AddForm locale={locale} quota={quota} />
     </div>
   );

@@ -12,8 +12,8 @@ import { f1Work, isF1Work } from "@/lib/work-auth";
 const bad = (error: string) => NextResponse.json({ error }, { status: 400 });
 
 // Changes to the profile, from the profile page (api/profile) and from the user's own AI (api/agent): the required
-// answers, school and major, the resume header, the time zone, the interface language, the view preference. When the
-// required answers and the resume header are complete, onboarded_at is set and the daily feed starts. A value that
+// answers, school and major, the resume header, the time zone, the interface language. When the
+// required answers and the resume header are complete, onboarded_at is set (the job library then sorts by the profile). A value that
 // cannot be used is refused with a fixed code and nothing is saved; it is never stored "as close as we could".
 export const EMAIL_ALERTS = ["yes", "no", "later"] as const;
 
@@ -54,13 +54,9 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
     if (b.seeking !== null && !(typeof b.seeking === "string" && b.seeking in SEEKING)) return bad("bad_request");
     put("seeking", b.seeking);
   }
-  if ("daily_limit" in b) {
-    // how many jobs the user wants to apply to a day (the counter and the "past your goal" question use it)
-    const n = b.daily_limit;
-    if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 50) return bad("bad_daily_limit");
-    put("daily_limit", n);
-    onb.daily_limit_chosen = true;
-  }
+  // There is no daily goal any more (DEC-017): a value sent for it (an old skill, an old page) is left out, and the answer says so.
+  // profiles.daily_limit stays in old data and is never read or written.
+  const ignored = ["daily_limit", "pref_view"].filter((k) => k in b);
   // How far the app and the user's AI may go when applying: only the user, on the web page, sets it. The older
   // apply_style (fast, careful, hands_off) is no longer written; one already stored is read by applyAuth() until the user saves this.
   if ("apply_style" in b) return bad("bad_apply_style");
@@ -86,7 +82,6 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
     // set once: the first acknowledgement stays
     noticeRead = true;
   }
-  if ("pref_view" in b) put("pref_view", b.pref_view === "list" || b.pref_view === "swipe" ? b.pref_view : null);
   if ("locale" in b) {
     // the language the user is reading the product in: emails and AI text follow it
     if (b.locale !== "zh" && b.locale !== "en") return bad("bad_request");
@@ -137,5 +132,6 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
   if (!missing.length && was[0]?.was_not) checkSoon();
   return NextResponse.json({ ok: true, missing: missing.map((m) => m.key), onboarded: !missing.length, timezone: p.timezone, locale: p.locale,
     apply_auth: applyAuth(p.onboarding), f1_work: f1Work(p.onboarding), email_alerts: p.onboarding?.email_alerts ?? null,
-    notice_read_at: p.onboarding?.notice_read_at ?? null, daily_limit_chosen: p.onboarding?.daily_limit_chosen === true });
+    notice_read_at: p.onboarding?.notice_read_at ?? null,
+    ...(ignored.length ? { ignored, ignored_note: "There is no daily goal or list view any more: these were not saved." } : {}) });
 }

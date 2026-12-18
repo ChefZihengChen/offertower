@@ -333,10 +333,9 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
       assert.equal(s.calls().length, 0, "keeping a job starts nothing");
       assert.equal(await page.locator("[data-past-goal]").count(), 0);
       await shot(page, "saved-zh");
-      // the goal of the day is lower than that: said beside the button, not asked a second time
-      assert.equal((await post("/api/dev/tools", { action: "limit_3" })).status, 200);
+      // how many and what it uses are said beside the button, not asked a second time; there is no daily goal to go past
       await page.reload();
-      assert.match(await page.locator("[data-past-goal]").innerText(), /做完会超过你今天的目标（3 份）/);
+      assert.equal(await page.locator("[data-past-goal]").count(), 0);
       assert.equal(await page.locator("[data-tailor-all]").innerText(), "全部定制（2 个）");
       await page.locator("[data-tailor-all]").click();
       await page.waitForURL(`${base}/apply`);
@@ -356,23 +355,14 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
     } finally { await ctx.close(); }
   });
 
-  await t.test("past the day's goal: asked first; 'not now' starts nothing", async () => {
+  await t.test("no daily goal: the third (and every later) press starts at once, nothing is asked", async () => {
     s.script({});
     const { ctx, page } = await open();
     try {
       await page.goto(`${base}/today`);
       await press(job(page, B), /^定制材料/).click();
-      const q = page.locator("[data-add-confirm]");
-      await q.waitFor();
-      assert.match(await q.innerText(), /今天已投和还没投的一共 3 份，到了你定的每日目标（3 份）。还要定制这一个吗？/);
-      await q.getByRole("button", { name: "算了" }).click();
-      await page.waitForTimeout(500);
-      assert.equal(await at(ids[B]), null);
-      assert.equal(s.calls().length, 0);
-      await press(job(page, B), /^定制材料/).click();
-      await q.getByRole("button", { name: "继续定制" }).click();
       await reach(ids[B], "ready");
-      assert.equal((await post("/api/dev/tools", { action: "limit_default" })).status, 200);
+      assert.equal(await page.locator("[data-add-confirm]").count(), 0);
     } finally { await ctx.close(); }
   });
 

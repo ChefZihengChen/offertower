@@ -16,7 +16,6 @@ import { FUNCTION, PLACES, SEEKING, VISA } from "./labels";
 import { saveSourcedFacts, type NewFact } from "./onboard";
 import { fitOnePage, fitsOnePage } from "./pdf";
 import { MAX_FACTS, missingRequired } from "./required";
-import { DAILY_LIMIT } from "./quota";
 import { answerAsks, answerClaims, answerFlags, asStored, asWritten, changesSince, check, filledIn, moment, needsEnglish, numbersClaimed, numbersIn, numbersSaid, oldDateIn, RESUME_RULES, RESUME_SCHEMA, startingResume, tidy } from "./resume";
 import { foreignIn, IN_ENGLISH } from "./resume-text.mjs";
 import { keywordsKept } from "./tailor-run-core";
@@ -47,7 +46,7 @@ export const needs = (code: string, body: Record<string, unknown> = {}): Out => 
 // ---------------------------------------------------------------------------- profile, facts, interview
 
 const PROFILE_COLS = ["display_name", "needs_sponsor", "visa_status", "school", "degree", "major", "grad_date", "seeking",
-  "target_roles", "target_places", "locale", "timezone", "resume_header", "daily_limit"] as const;
+  "target_roles", "target_places", "locale", "timezone", "resume_header"] as const;
 
 /** `reveal`: the name, email, phone, links, status and sponsorship answers as they are (`profile get --reveal`); without it
  *  only whether each is filled in (lib/guard/fields.ts). */
@@ -57,16 +56,15 @@ export async function profileGet(userId: string, reveal = false): Promise<Out> {
   const onb = p?.onboarding ?? {};
   return ok({
     profile: profileForAi({
-      ...Object.fromEntries(PROFILE_COLS.map((k) => [k, k === "grad_date" && r[k] ? String(r[k]).slice(0, 7) : k === "daily_limit" ? r[k] ?? DAILY_LIMIT : r[k] ?? null])),
+      ...Object.fromEntries(PROFILE_COLS.map((k) => [k, k === "grad_date" && r[k] ? String(r[k]).slice(0, 7) : r[k] ?? null])),
       f1_work: f1Work(onb),   // F-1 students only: "approved" | "not_yet" | "unsure" | null (not answered). Read-only for you (DEC-016).
-      apply_auth: applyAuth(onb), apply_auth_chosen: applyAuthChosen(onb), email_alerts: onb.email_alerts ?? null, daily_limit_chosen: onb.daily_limit_chosen === true,
+      apply_auth: applyAuth(onb), apply_auth_chosen: applyAuthChosen(onb), email_alerts: onb.email_alerts ?? null,
     }, reveal),
     missing: p ? missingRequired(p).map((m) => ({ key: m.key, zh: m.zh, en: m.en })) : [],
     onboarded: !!p?.onboarded_at,
     allowed: {
       visa_status: Object.keys(VISA), target_roles: Object.keys(FUNCTION), target_places: Object.keys(PLACES), seeking: Object.keys(SEEKING),
       degree: ["bachelor", "master", "phd", "other"], grad_date: "YYYY-MM", locale: ["zh", "en"],
-      daily_limit: "integer 1-50: how many jobs the user wants to apply to per day (default 10); ask the user",
       email_alerts: ["yes", "no", "later"],
       resume_header: "{ name (Latin letters), email, phone?, linkedin?, location?, website? }",
     },

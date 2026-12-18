@@ -1,5 +1,5 @@
 // The fast-batch queue (docs/specs/2026-12-14-海投党提速.md): the states a job goes through, the next job to apply to, the
-// day's counter and the ask at the goal, and the database's "force" (want_card). The end-to-end part (the task made by
+// polling signature, and want_card (no daily limit). The end-to-end part (the task made by
 // "want", numbering, polling signature, dev tools off) is in agent-flow.test.mjs. Everyone here is invented.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -47,9 +47,8 @@ test("the next ready job skips the ones already seen and the ones that wait for 
   assert.deepEqual(Q.parseRun("1,x,3,-2"), [1, 3]);
 });
 
-test("the goal: applied plus in line decides when 'want' asks first; the polling signature follows the states", () => {
-  assert.equal(Q.overGoal({ applied: 3, queued: 6, limit: 10 }), false);
-  assert.equal(Q.overGoal({ applied: 3, queued: 7, limit: 10 }), true);
+test("there is no daily goal in the queue; the polling signature follows the states", () => {
+  for (const gone of ["overGoal", "wantAction", "silenceKey"]) assert.equal(gone in Q, false, `${gone} is gone (DEC-017)`);
   const a = Q.applySig([{ id: 1, prep: "ready", ai: "waiting" }], 0), b = Q.applySig([{ id: 1, prep: "ready", ai: "working" }], 0);
   assert.notEqual(a, b);
   assert.notEqual(Q.applySig([{ id: 1, prep: "ready", ai: "working", stalled: true }], 0), b);
@@ -61,7 +60,7 @@ test("the test tools are off unless OJ_DEV_TOOLS=1", () => {
   assert.equal(devToolsOn({ OJ_DEV_TOOLS: "1" }), true);
 });
 
-test("want_card: past the day's count it says full, unless the user was asked and said yes (force)", async () => {
+test("want_card: there is no daily limit: a profile with daily_limit 1 (old data) still wants every job", async () => {
   const SQL = path.join(import.meta.dirname, "..", "..", "db");
   const files = ["local_auth.sql", "schema.sql", ...fs.readdirSync(path.join(SQL, "parts")).filter((n) => n.endsWith(".sql")).sort().map((n) => path.join("parts", n))];
   const pg = await PGlite.create({ extensions: { pg_trgm } });
@@ -71,24 +70,14 @@ test("want_card: past the day's count it says full, unless the user was asked an
   await pg.query("insert into profiles (user_id, daily_limit) values ($1, 1) on conflict (user_id) do update set daily_limit = 1", [U]);
   for (const k of ["j1", "j2"]) await pg.query(`insert into jobs (job_key, group_key, company, title, url, ats, status, first_seen, jd_text)
     values ($1, $1, 'Acme', 'Analyst', 'https://example.com/' || $1, 'greenhouse', 'open', current_date, 'We need an analyst.')`, [k]);
-  const want = async (job, force) => (await pg.query("select want_card($1::uuid, null, $2, null, null, 'search', $3) as r", [U, job, force])).rows[0].r;
-  assert.equal((await want("j1", false)).outcome, "ok");
-  assert.equal((await want("j2", false)).outcome, "full");
-  assert.equal((await want("j2", true)).outcome, "ok", "force: the user said 'add it'");
+  const want = async (job) => (await pg.query("select want_card($1::uuid, null, $2, null, null, 'search') as r", [U, job])).rows[0].r;
+  assert.equal((await want("j1")).outcome, "ok");
+  assert.equal((await want("j2")).outcome, "ok", "the column is old data and is not read");
+  assert.equal((await want("j2")).outcome, "already");
+  const fns = (await pg.query("select pronargs from pg_proc where proname = 'want_card'")).rows;
+  assert.deepEqual(fns.map((r) => Number(r.pronargs)), [6], "one want_card, without a force argument");
   const cols = (await pg.query("select column_name from information_schema.columns where table_name = 'tasks' and column_name = 'fetched_at'")).rows;
   assert.equal(cols.length, 1);
-});
-
-test("the ask at the goal: decided from the real count; 'don't ask again today' is kept per user and per day", () => {
-  const q = (o) => ({ applied: 2, queued: 9, limit: 3, scope: "user-a", day: "2026-12-14", ...o });
-  assert.equal(Q.wantAction(q({ applied: 0, queued: 2 }), false), "go");
-  assert.equal(Q.wantAction(q({ applied: 1, queued: 2 }), false), "ask", "at the goal: ask");
-  assert.equal(Q.wantAction(q(), false), "ask", "far past the goal (11 of 3): still asks, never silently adds");
-  assert.equal(Q.wantAction(q(), true), "go_forced", "ticked 'not today': goes ahead, with force");
-  // another data folder (another user id) or another day never shares the flag
-  const keys = new Set([Q.silenceKey(q()), Q.silenceKey(q({ scope: "user-b" })), Q.silenceKey(q({ day: "2026-12-15" }))]);
-  assert.equal(keys.size, 3);
-  assert.ok(Q.silenceKey(q()).includes("user-a") && Q.silenceKey(q()).includes("2026-12-14"));
 });
 
 test("one waiting count everywhere: all wanted, not applied, no passed AI pack (pasted jobs too)", () => {

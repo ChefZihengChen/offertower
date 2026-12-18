@@ -26,7 +26,7 @@ export default async function Tools() {
     [t("事实", "Facts"), String(s?.facts ?? 0)],
     [t(`今天（${day}）的推送`, `Today's feed (${day})`), s?.feed == null ? t("还没出", "not made yet") : t(`${s.feed} 个`, `${s.feed} jobs`)],
     [t("卡片 / 定制过材料", "Cards / sent to tailoring"), `${s?.cards ?? 0} / ${s?.wanted ?? 0}`],
-    [t("今天的份数", "Today's limit"), t(`用了 ${quota.used}，上限 ${quota.limit}`, `${quota.used} used of ${quota.limit}`)],
+    [t("今天已投", "Applied today"), t(`${quota.applied} 份`, `${quota.applied}`)],
   ];
   return (
     <div className="mx-auto max-w-3xl px-4 py-5">

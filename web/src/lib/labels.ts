@@ -590,7 +590,6 @@ export const ERRORS: Record<string, L> = {
   web_page_only: { zh: "没做成：这一步只能在这个网页上点。请刷新页面，再点一次。", en: "Not done: this only works from this page. Reload the page and press again." },
   bad_request: { zh: "提交的内容不完整。请刷新页面后再试一次。", en: "What was sent is incomplete. Please reload the page and try again." },
   bad_timezone: { zh: "这个时区我们不认识。请从列表里选一个。", en: "We do not recognise this time zone. Please pick one from the list." },
-  bad_daily_limit: { zh: "每天投几份要填 1 到 50 之间的整数。", en: "Jobs per day must be a whole number from 1 to 50." },
   bad_apply_style: { zh: "投递授权没存上，请重新选一次。", en: "Your choice was not saved. Please pick again." },
   bad_f1_work: { zh: "CPT 或 OPT 这一题没存上，请重新选一次。", en: "Your CPT or OPT answer was not saved. Please pick again." },
   bad_apply_auth: { zh: "投递授权没存上，请重新选一次。", en: "Your choice was not saved. Please pick again." },

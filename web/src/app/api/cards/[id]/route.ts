@@ -8,28 +8,28 @@ import type { Form } from "@/lib/form";
 import { logEvent } from "@/lib/events";
 import { guard, pageOnly } from "@/lib/guard";
 import { SKIP_REASONS } from "@/lib/labels";
-import { quotaOf, QuotaFull } from "@/lib/quota";
+import { quotaOf } from "@/lib/quota";
 import { pause, resume, tailor } from "@/lib/tailor-run";
 import { track } from "@/lib/track";
-import { JobClosed, remove, restore, save, undo, unsave, want } from "@/lib/want";
+import { JobClosed, remove, restore, save, skip, undo, unsave, unskip, want } from "@/lib/want";
 
 // "want" and "retry" start a pack after the answer is sent; it may take a few minutes, so the request may live that
 // long instead of the host's short default (P0-5). A pack cut off anyway shows as failed after 10 minutes (lib/cards.ts).
 export const maxDuration = 300;
 
-const PAGE_ONLY = ["tailor", "resume", "save", "unsave", "retry", "answers"];
+const PAGE_ONLY = ["tailor", "resume", "save", "unsave", "retry", "answers", "unskip"];
 const STATE = `c.id::int, c.decision, c.skip_reasons, ${PREP_COLS}, c.apply_clicked::text, c.applied_at::text`;
 
 // What a user does to one card: tailor (the page starts the user's own AI, lib/tailor-run.ts) / pause / resume / undo it,
 // save / unsave, remove a ready job from the list / restore it, skip (with optional reasons), click through to apply, tick
 // applied, retry a failed pack, write the form's open answers again. "want" marks a job without starting anything (the AI in
-// a chat uses the same). Marking a job starts its pack in the background and is refused with 429 past today's limit.
-// Every answer carries stage and auto (lib/queue.ts) and the day's quota, so the page can show where the job stands.
+// a chat uses the same). Marking a job starts its pack in the background; there is no daily limit. "unskip" puts a job turned
+// down back into the library. Every answer carries stage and auto (lib/queue.ts) and the day's numbers, so the page can show where the job stands.
 // Every statement names the user as well as the card.
 export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
   const u = await getUser();
   const id = Number((await ctx.params).id);
-  const body = ((await req.json().catch(() => null)) ?? {}) as { action?: string; reasons?: unknown; view?: unknown; force?: unknown };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { action?: string; reasons?: unknown; view?: unknown };
   if (!Number.isInteger(id)) return NextResponse.json({ error: "not found" }, { status: 404 });
   const card = await one<{ id: number; decision: string; prep: string; prep_error: string | null }>(
     `select c.id::int, c.decision, ${PREP_COLS} from cards c where c.id = $1 and c.user_id = $2`, [id, u.id]);
@@ -49,11 +49,10 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
   switch (body.action) {
     case "tailor":
       try {
-        const r = await tailor(u.id, "feed", { cardId: id }, view, body.force === true);
+        const r = await tailor(u.id, "feed", { cardId: id }, view);
         if ("error" in r) return r.error === "not_found" ? NextResponse.json({ error: "not found" }, { status: 404 }) : conflict(r.error);
         if (r.already) return NextResponse.json({ ...(await state()), already: true });
       } catch (e) {
-        if (e instanceof QuotaFull) return NextResponse.json({ error: "quota_full", quota: e.quota }, { status: 429 });
         if (e instanceof JobClosed) return conflict("job_closed");
         throw e;
       }
@@ -84,22 +83,25 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
       if (!(await restore(u.id, id, view))) return conflict("not_ready");
       break;
     case "want":
-      // one database call checks the day's count, uses an extra when the day's own places are gone, and writes
       try {
-        await want(u.id, "feed", { cardId: id }, view, body.force === true);
+        await want(u.id, "feed", { cardId: id }, view);
       } catch (e) {
-        if (e instanceof QuotaFull) return NextResponse.json({ error: "quota_full", quota: e.quota }, { status: 429 });
         if (e instanceof JobClosed) return NextResponse.json({ ...(await state()), error: "job_closed" }, { status: 409 });
         throw e;
       }
       break;
-    case "skip":
-      await closeTailorTask(u.id, id);   // first: the AI working on it stops, and nothing it brings is kept
-      // a card the user wanted gives its place (or its extra) back before it is skipped
-      if (card.decision === "want") await q("select release_card($1::uuid, $2::bigint, false)", [u.id, id]);
-      await q("update cards set decision = 'skip', decided_at = now() where id = $1 and user_id = $2", [id, u.id]);
-      await logEvent(u.id, "swipe", { cardId: id, view, data: { dir: "skip" } });
+    case "skip": {
+      // lib/want.ts skip: the AI working on it stops first, a card the user wanted gives its mark back; not for a job applied to
+      const r = await skip(u.id, { cardId: id }, [], view);
+      if ("error" in r) return conflict(r.error);
       break;
+    }
+    case "unskip": {
+      // "put it back into the library" (the library's "not a fit" list)
+      const r = await unskip(u.id, { cardId: id }, view);
+      if ("error" in r) return conflict(r.error);
+      break;
+    }
     case "reasons": {
       const reasons = (Array.isArray(body.reasons) ? body.reasons : []).filter((r): r is string => typeof r === "string" && r in SKIP_REASONS);
       await q("update cards set skip_reasons = $3::text[] where id = $1 and user_id = $2 and decision = 'skip'", [id, u.id, reasons]);

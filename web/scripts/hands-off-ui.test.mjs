@@ -228,8 +228,8 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
   assert.equal(imported.status, 0, imported.stdout + imported.stderr);
 
   // nothing to apply to yet: the way to pick one's own, then the sentence for the user's AI, with what is left of the day's goal
-  assert.match(await html("/apply"), /data-apply-empty[\s\S]*点【定制材料】[\s\S]*href="\/today"[\s\S]*data-say-pick[\s\S]*今天帮我投 10 个/);
-  assert.match(await html("/apply", "en"), /Press (?:&quot;|")Tailor materials[\s\S]*apply to 10 jobs today/);
+  assert.match(await html("/apply"), /data-apply-empty[\s\S]*点【定制材料】[\s\S]*href="\/today"[\s\S]*data-say-pick[\s\S]*今天帮我投 3 个/);
+  assert.match(await html("/apply", "en"), /Press (?:&quot;|")Tailor materials[\s\S]*apply to 3 jobs today/);
   // on today's page the buttons of each job are the way (design §4): no sentence to copy to a chat
   const day = await html("/today");
   assert.match(day, /data-job-row="\d+"[\s\S]*data-tailor="?[\s\S]*?定制材料/);

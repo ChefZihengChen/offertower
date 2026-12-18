@@ -115,39 +115,34 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   };
   r = oj("profile", "set", draft("profile.json", profile));
   assert.equal(r.code, 0, r.text);
-  // the daily goal: a whole number from 1 to 50, refused otherwise; 10 until the user says
-  assert.equal(oj("profile", "get").out.profile.daily_limit, 10);
-  assert.equal(oj("profile", "set", draft("goal.json", { daily_limit: 5 })).code, 0);
-  assert.equal(oj("profile", "get").out.profile.daily_limit, 5);
-  for (const bad of [0, 51, 2.5, "7", null]) {
-    r = oj("profile", "set", draft("goal.json", { daily_limit: bad }));
-    assert.equal(r.code, 2, `daily_limit ${JSON.stringify(bad)} is refused`);
-    assert.equal(r.out.code, "bad_daily_limit");
+  // there is no daily goal (DEC-017): the profile does not show one, and a value sent for it is left out, said so, and not saved
+  assert.ok(!("daily_limit" in oj("profile", "get").out.profile) && !("daily_limit" in oj("profile", "get").out.allowed));
+  for (const sent of [5, 0, 51, "7", null]) {
+    r = oj("profile", "set", draft("goal.json", { daily_limit: sent }));
+    assert.equal(r.code, 0, `daily_limit ${JSON.stringify(sent)} is not an error, it is ignored`);
+    assert.deepEqual(r.out.ignored, ["daily_limit"]);
   }
-  assert.equal(oj("profile", "get").out.profile.daily_limit, 5, "a refused value changes nothing");
-  assert.equal(oj("profile", "set", draft("goal.json", { daily_limit: 10 })).code, 0);
-  // onboarding answers: how to apply, email tracking, the goal having been chosen, the first-use notice
+  assert.ok(!("daily_limit" in oj("profile", "get").out.profile), "nothing was saved");
+  // onboarding answers: how to apply, email tracking, the first-use notice
   let pr = oj("profile", "get").out.profile;
   assert.equal(pr.apply_auth, "fill", "not chosen yet: fill forms, no submit");
   assert.equal(pr.apply_auth_chosen, false);
   assert.ok(!("apply_style" in pr), "the old three-way choice is gone from what the AI sees");
   assert.equal(pr.email_alerts, null);
-  assert.equal(pr.daily_limit_chosen, true, "setting the goal marks it chosen");
+  assert.ok(!("daily_limit_chosen" in pr), "no goal to have chosen");
   assert.ok(!("apply_style" in oj("profile", "get").out.allowed) && !("apply_auth" in oj("profile", "get").out.allowed), "nothing about apply_auth is for the AI to set");
   assert.match(oj("profile", "get").out.apply_auth_url, /\/profile#apply-auth$/);
   assert.equal(oj("profile", "set", draft("style.json", { email_alerts: "later" })).code, 0);
   pr = oj("profile", "get").out.profile;
   assert.equal(pr.email_alerts, "later");
-  assert.equal(pr.daily_limit, 10, "the goal is untouched");
   // the user's AI cannot change how far it may go, and a request that tries changes nothing at all (whatever else is in it)
-  for (const bad of [{ apply_auth: "materials" }, { apply_auth: "fill" }, { apply_auth: "submit" }, { apply_style: "careful" }, { apply_style: "fast", email_alerts: "no", daily_limit: 7 }]) {
+  for (const bad of [{ apply_auth: "materials" }, { apply_auth: "fill" }, { apply_auth: "submit" }, { apply_style: "careful" }, { apply_style: "fast", email_alerts: "no" }]) {
     r = oj("profile", "set", draft("style.json", bad));
     assert.equal(r.code, 2, JSON.stringify(bad));
     assert.equal(r.out.code, "user_only");
     assert.match(r.out.url, /\/profile#apply-auth$/);
   }
   assert.equal(oj("profile", "get").out.profile.email_alerts, "later", "a refused request wrote nothing");
-  assert.equal(oj("profile", "get").out.profile.daily_limit, 10);
   assert.equal(oj("profile", "get").out.profile.apply_auth_chosen, false);
   r = oj("profile", "set", draft("style.json", { email_alerts: "maybe" }));
   assert.equal(r.code, 2); assert.equal(r.out.code, "bad_email_alerts");
@@ -171,13 +166,11 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   assert.equal((await web({ apply_auth: "fill" })).status, 200);
   assert.equal(oj("profile", "get").out.profile.apply_auth, "fill");
   // two fields that both write onboarding in one request (one assignment, not two)
-  assert.equal((await web({ locale: "en", daily_limit: 12 })).status, 200);
   assert.equal((await web({ locale: "en", onboarding_path: "resume" })).status, 200);
   const combo = await web({ notice_read: true, apply_auth: "materials" });
   assert.equal(combo.status, 200);
   assert.equal((await combo.json()).apply_auth, "materials");
-  assert.equal(oj("profile", "get").out.profile.daily_limit, 12);
-  r = oj("profile", "set", draft("combo.json", { locale: "en", daily_limit: 10, email_alerts: "later" }));
+  r = oj("profile", "set", draft("combo.json", { locale: "en", email_alerts: "later" }));
   assert.equal(r.code, 0, r.text);
   assert.equal(oj("profile", "get").out.profile.apply_auth, "materials", "the AI's save left the authorization alone");
   assert.equal((await web({ apply_auth: "fill" })).status, 200);
@@ -186,7 +179,7 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   await sleep(1100);
   const n2 = await (await web({ notice_read: true })).json();
   assert.equal(n2.notice_read_at, n1.notice_read_at, "set once: a second click keeps the first time");
-  assert.equal(n2.apply_auth, "fill"); assert.equal(n2.email_alerts, "later"); assert.equal(n2.daily_limit_chosen, true);
+  assert.equal(n2.apply_auth, "fill"); assert.equal(n2.email_alerts, "later"); assert.ok(!("daily_limit_chosen" in n2));
   r = oj("doctor");
   assert.deepEqual(r.out.missing, [], r.text);
   assert.match(r.out.next.command ?? "", /tasks/, "with facts and a profile, doctor points at the base resume task");
@@ -321,7 +314,8 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   assert.equal(q.queued, 1);
   await page(`/api/cards/${cardId}`, { method: "POST", body: JSON.stringify({ action: "applied" }) });
   const q2 = (await (await get(`${base}/apply`)).text());
-  assert.match(q2, /今天已投 1 份 · 还没投 0 份（目标 10 份）|1 applied today · 0 not sent yet \(goal 10\)/);
+  assert.match(q2, /今天已投 1 份 · 还没投 0 份|1 applied today · 0 not sent yet/);
+  assert.doesNotMatch(q2, /目标|goal 10/, "no daily goal on the page");
 
   // the test tools are off unless OJ_DEV_TOOLS=1
   assert.equal((await get(`${base}/dev/tools`)).status, 404);

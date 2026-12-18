@@ -412,7 +412,7 @@ test("a skill the user corrected away no longer counts, and the snapshot changes
   assert.equal(before.insufficient, false);
   await sql(`update facts set content = $2::jsonb, confirmed = true where user_id = $1`, [u,
     JSON.stringify({ statement: "Built dashboards", quote: "Built dashboards in SQL and Tableau for a club.", role: "Analyst",
-      was: { statement: "Built dashboards in SQL and Tableau" } })]);
+      was: [{ statement: "Built dashboards in SQL and Tableau", org: null, role: "Analyst", start: null, end: null, at: "2026-01-01T00:00:00Z" }] })]);
   const after = await libraryPage({ userId: u, now: NOW });
   assert.equal(after.snapshot.cached, false, "the skills changed: a new snapshot");
   assert.equal(after.insufficient, true, "SQL and Tableau are gone, and their sentence with them");

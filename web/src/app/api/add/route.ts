@@ -13,8 +13,7 @@ export const maxDuration = 300;
 
 // A pasted link or JD (PRD F16), for a job the user applies to by hand: an open job in the table becomes a card; any
 // other link is read by the server (lib/page-read.ts); if it cannot be read, the JD text is pasted. Only the text is
-// required (company and title are guessed when left out). No screening: no sponsorship lookup, no refusal at the daily
-// goal (it still counts toward today's number). The pay range a posting states is kept with it. The same posting pasted
+// required (company and title are guessed when left out). No screening: no sponsorship lookup. The pay range a posting states is kept with it. The same posting pasted
 // twice is one card. Every failure is answered with a short code the form turns into a sentence.
 // action "tailor" (the default): the page starts the user's own AI for it; "save": it only goes to the saved list. A job the
 // user has already is reported with where it stands, and nothing is started twice.
@@ -38,7 +37,6 @@ async function add(req: Request) {
   if (!b.preview) { const no = pageOnly(req); if (no) return no; }
   const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   const url = str(b.url).slice(0, 600);
-  const force = true;   // a job applied to by hand is never refused at the goal; it still counts
   const text = str(b.text).slice(0, JD_MAX);
   type What = { jobKey: string } | { custom: CustomJob };
   /** The job, when the user has it already: the form says where it stands before anything is pressed. */
@@ -53,7 +51,7 @@ async function add(req: Request) {
       const c = await cardView(u.id, cardId);
       return NextResponse.json({ kind, cardId, stage: c?.stage ?? null, auto: c?.auto ?? null });
     }
-    const r = await tailor(u.id, "paste", o, null, force);
+    const r = await tailor(u.id, "paste", o, null);
     if ("error" in r) return NextResponse.json({ kind, error: r.error, ...(await mine(o)) }, { status: r.error === "not_found" ? 404 : 409 });
     const c = await cardView(u.id, r.cardId);
     return NextResponse.json({ kind, cardId: r.cardId, stage: c?.stage ?? null, auto: c?.auto ?? null, ...(r.already ? { already: true } : {}) });

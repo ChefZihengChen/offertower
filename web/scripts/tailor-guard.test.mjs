@@ -373,7 +373,6 @@ test("the page's own AI under the master switch, end to end", { timeout: 900_000
   assert.ok(keys.length >= 8, `${keys.length} sample jobs`);
   const next = () => keys.shift();
   assert.equal((await post("/api/dev/tools", { action: "sample_profile" })).status, 200);
-  await post("/api/dev/tools", { action: "limit_3" });
 
   let done;   // a job with finished materials, tailored again in the tests below
   await t.test("one tailoring is one line in the AI log, from its begin to its end; while it runs the list says what it is doing", async () => {

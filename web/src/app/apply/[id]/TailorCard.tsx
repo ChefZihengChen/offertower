@@ -97,7 +97,6 @@ export function TailorCard({ locale, job, quota, ai, sample, problems }: {
   }
   return (
     <div data-tailor-card={stage ?? "none"} className="mt-4 rounded-lg border border-slate-200 px-4 py-6 text-center">
-      {s.dialog}
       <h2 className="text-base font-semibold">{title}</h2>
       {body}
       {(acts || post) && <div className="mt-4 flex flex-wrap items-center justify-center gap-3">{acts}{stage !== "closed" && post}</div>}

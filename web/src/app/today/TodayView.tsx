@@ -4,9 +4,8 @@ import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SponsorTag } from "@/app/search/SponsorTag";
 import { JobDetail } from "@/components/JobDetail";
-import { useAddGuard } from "@/components/AddGuard";
 import { JobButtonsView } from "@/components/JobButtons";
-import { GoalNote, QuotaLine } from "@/components/Quota";
+import { QuotaLine } from "@/components/Quota";
 import { StageLine } from "@/components/StageLine";
 import { StepLink } from "@/components/StepLink";
 import { companyWord, realCompany } from "@/components/company";
@@ -69,7 +68,6 @@ export function TodayView({ locale, initial, decided: decided0, initialView, loc
   const [adding, setAdding] = useState(false);   // the deck waits for the answer to "tailor"
   const quota = useLiveQuota(quota0);
   const live = useLive();
-  const { guard, dialog } = useAddGuard(locale);
   const closeReasons = useCallback(() => setReasonFor(null), []);
 
   const stageOf = (c: CardRow) => live.rows.find((r) => r.id === c.id)?.stage ?? null;
@@ -149,19 +147,8 @@ export function TodayView({ locale, initial, decided: decided0, initialView, loc
     if (adding) return;
     setFail(null);
     const again = c.ai === "review";   // its materials are finished already: only put back on the list
-    let force = false;
-    if (!again) {
-      const g = await guard(quota);
-      if (!g) { track({ kind: "quota_block", cardId: c.id, view }); return; }
-      force = g.force;
-    }
     setAdding(true);
-    let r = await press({ cardId: c.id }, again ? "restore" : "tailor", { view, ...(force ? { force } : {}) });
-    if (!r.ok && r.status === 429) {   // full since the page was drawn (another tab): asked now
-      const g = await guard((r.data?.quota as Quota | undefined) ?? { ...quota, queued: quota.limit });
-      if (!g) { setAdding(false); return; }
-      r = await press({ cardId: c.id }, "tailor", { view, force: true });
-    }
+    const r = await press({ cardId: c.id }, again ? "restore" : "tailor", { view });
     setAdding(false);
     if (r.ok) { setReasonFor(null); did({ card: c, did: "tailor" }); return; }
     if (r.code === "job_closed") return gone(c);
@@ -232,9 +219,7 @@ export function TodayView({ locale, initial, decided: decided0, initialView, loc
       </div>
       {left.some((c) => !isSample(c)) && <p data-cost className="mb-3 text-sm text-slate-600">{costLine(t, ai)}</p>}
 
-      <GoalNote locale={locale} quota={quota} className="mb-3" />
       {hasSample && <SampleBanner locale={locale} auto={!!refresh?.auto} status={refresh?.status ?? null} code={refresh?.code ?? null} />}
-      {dialog}
 
       {notice && !swiping && <div className="sticky top-2 z-10 mb-3 md:top-16">{notice}</div>}
 

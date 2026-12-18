@@ -4,7 +4,7 @@ import { applied, jobOf, savedList, STALE_PACK, toApply, type CardRow } from "@/
 import { getT } from "@/lib/locale";
 import { quotaOf } from "@/lib/quota";
 import { realCompany } from "@/components/company";
-import { GoalNote, QuotaLine } from "@/components/Quota";
+import { QuotaLine } from "@/components/Quota";
 import { box, btn, empty, focusRing, link, page } from "@/components/ui";
 import { applySig } from "@/lib/queue";
 import { LiveRefresh } from "./LiveRefresh";
@@ -71,8 +71,8 @@ export default async function ApplyList({ searchParams }: PageProps<"/apply">) {
     return [c.id, { company: realCompany(j.company) || j.title || "", title: j.title ?? "", applied: !!c.applied_at }];
   }));
   const nothing = making.length === 0 && ready.length === 0;
-  // the sentence for the user's AI: only with a finished profile, real jobs to pick from and room left in the day's goal
-  const pickN = nothing && p?.onboarded_at && (await hasRealJobs()) ? Math.max(0, quota.limit - quota.applied - quota.queued) : 0;
+  // the sentence for the user's AI: only with a finished profile and real jobs to pick from; the number is only an example, the user says their own
+  const pickN = nothing && p?.onboarded_at && (await hasRealJobs()) ? 3 : 0;
   return (
     <div className={page.work}>
       <LiveRefresh sig={applySig(list, done.length)} />
@@ -80,7 +80,6 @@ export default async function ApplyList({ searchParams }: PageProps<"/apply">) {
         <h1 className="text-xl font-semibold">{t("等待投递", "Ready to apply")}</h1>
         <QuotaLine locale={locale} quota={quota} className="text-sm sm:ml-auto" />
       </div>
-      <GoalNote locale={locale} quota={quota} className="mt-1" />
       <div className="mt-4"><DailyAsk locale={locale} ask={ask} /></div>
       {finished && <p data-queue-done className={`mt-4 ${box.success}`} role="status">{doneText(t, open.length, making.length)} {t("投了的都在「投递跟进」里。", "Everything you sent is in Applications.")}</p>}
       <TailoringBlock locale={locale} jobs={making} quota={quota} tool={ai.tool} found={ai.found} />

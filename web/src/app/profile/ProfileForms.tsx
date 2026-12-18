@@ -21,47 +21,6 @@ export function Conditions({ locale, profile }: { locale: Locale; profile: Asked
   );
 }
 
-/** "Jobs per day": the user's own goal (profiles.daily_limit). 3, 5, 10 or 20, or any number from 1 to 50. */
-export function DailyGoal({ locale, limit }: { locale: Locale; limit: number }) {
-  const t = tFor(locale);
-  const router = useRouter();
-  const [v, setV] = useState(String(limit));
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  async function save(next: string) {
-    setV(next);
-    const n = Number(next);
-    if (!/^\d{1,2}$/.test(next) || n < 1 || n > 50) { setMsg({ ok: false, text: errorText(locale, "bad_daily_limit") }); return; }
-    setBusy(true);
-    setMsg(null);
-    const r = await send("/api/profile", { daily_limit: n });
-    setBusy(false);
-    if (!r.ok) return setMsg({ ok: false, text: errorText(locale, r.code) });
-    setMsg({ ok: true, text: t("已保存。", "Saved.") });
-    router.refresh();
-    window.setTimeout(() => setMsg(null), 4000);
-  }
-  return (
-    <div className="rounded-lg border border-slate-200 p-4" data-daily-goal>
-      <label className="flex flex-wrap items-center gap-3 text-sm">
-        <span className="font-medium">{t("每天投几份", "Jobs per day")}</span>
-        <div className="flex gap-1.5">
-          {[3, 5, 10, 20].map((n) => (
-            <button key={n} type="button" disabled={busy} aria-pressed={Number(v) === n} onClick={() => save(String(n))}
-              className={`rounded-md border px-3 py-1 ${Number(v) === n ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300"}`}>{n}</button>
-          ))}
-        </div>
-        <input type="number" min={1} max={50} value={v} disabled={busy} aria-label={t("每天投几份", "Jobs per day")}
-          onChange={(e) => setV(e.target.value)} onBlur={(e) => { if (e.target.value !== String(limit)) void save(e.target.value); }}
-          className="w-20 rounded-md border border-slate-300 px-2 py-1" />
-      </label>
-      <p className="mt-1.5 text-xs text-slate-500">{t("今天已投的和还没投的加起来到了这个数，再点【定制材料】会先问你一声，不会拦着你。收藏不算。默认 10。", "Once the jobs applied to today and the ones not sent yet reach this number, pressing \"Tailor materials\" asks you first; nothing is blocked. Saved jobs do not count. Default 10.")}</p>
-      <p className="mt-1 text-xs text-slate-500">{t("每一份定制简历，你的 AI 大约要写两轮，所以数字越大，用掉的订阅额度越多，一天 20 份可能会碰到额度上限。", "Your AI writes each tailored resume in about two rounds, so the bigger the number, the more of your plan it uses; 20 a day may hit your plan's limit.")}</p>
-      <p role={msg?.ok === false ? "alert" : "status"} className={`mt-2 min-h-5 text-sm ${msg?.ok === false ? "text-rose-700" : "text-emerald-700"}`}>{msg?.text ?? ""}</p>
-    </div>
-  );
-}
-
 export function Header({ locale, header, email }: { locale: Locale; header: ResumeHeader; email?: string }) {
   const router = useRouter();
   const [saved, setSaved] = useState(false);
