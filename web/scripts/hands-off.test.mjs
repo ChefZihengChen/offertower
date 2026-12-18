@@ -99,7 +99,7 @@ test("jobs pick, want and unwant, and the voluntary answers the AI cannot see", 
   assert.equal(r.out.code, "no_real_jobs", "only the made-up samples");
   assert.equal(r.out.next.skill, "oj-refresh");
   // a sample job is never wanted
-  const sample = (await (await get(`${base}/search?q=analyst`)).text()).match(/\/jobs\/(sample%3A[^"?&]+)"/);
+  const sample = (await (await get(`${base}/search?q=analyst`)).text()).match(/\/jobs\/(sample%3A[^"?&]+)(?:\?[^"]*)?"/);
   assert.ok(sample, "a sample job");
   r = oj("want", `job:${decodeURIComponent(sample[1])}`);
   assert.equal(r.out.results[0].result, "sample", r.text);
