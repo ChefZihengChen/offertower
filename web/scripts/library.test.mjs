@@ -111,6 +111,38 @@ test("the user's card is on the row; a saved or applied job stays, one turned do
   await sql("update jobs set status = 'open', updated_at = now() where job_key = $1", [closed]);
 });
 
+test("todo: saved, tailored, applied and 'not for me' jobs are out of the list; the total is right and paging is stable", async () => {
+  const all = (await everything(A)).rows;
+  const [saved, tailored, applied, skip, opened] = [all[2].job_key, all[7].job_key, all[12].job_key, all[17].job_key, all[22].job_key];
+  await sql("insert into cards (user_id, job_key, source, decision) values ($1, $2, 'search', 'saved')", [A, saved]);
+  await sql("insert into cards (user_id, job_key, source, decision, prep) values ($1, $2, 'search', 'pending', 'ready')", [A, tailored]);
+  await sql("insert into cards (user_id, job_key, source, decision, applied_at) values ($1, $2, 'search', 'pending', now())", [A, applied]);
+  await sql("insert into cards (user_id, job_key, source, decision, skip_reasons, decided_at) values ($1, $2, 'search', 'skip', '{}', now())", [A, skip]);
+  await sql("insert into cards (user_id, job_key, source, decision) values ($1, $2, 'search', 'pending')", [A, opened]);
+  await sql("insert into cards (user_id, job_key, source, decision) values ($1, $2, 'search', 'saved')", [D, all[30].job_key]);   // another user's card changes nothing here
+  const todo = await everything(A, { todo: true }, { fresh: true });
+  const got = new Set(keys(todo.rows));
+  for (const k of [saved, tailored, applied, skip]) assert.equal(got.has(k), false, `${k} is handled`);
+  assert.equal(got.has(opened), true, "a card that was only opened is not handled");
+  assert.equal(got.has(all[30].job_key), true, "another user's card is not mine");
+  assert.equal(todo.last.total, all.length - 4 , "the total counts the same jobs the pages hold");
+  assert.equal(todo.rows.length, todo.last.total);
+  assert.equal(new Set(keys(todo.rows)).size, todo.rows.length, "no job twice");
+  // the order is the library's own order (worked out again now: a "not for me" moves scores) with those jobs taken out
+  const base = (await everything(A, {}, { fresh: true })).rows;
+  assert.deepEqual(keys(todo.rows), keys(base).filter((k) => ![saved, tailored, applied].includes(k)));
+  // paging holds the same list: page by page with the first one's snapshot
+  const p0 = await libraryPage({ userId: A, filters: { todo: true }, now: NOW, fresh: true });
+  const p1 = await libraryPage({ userId: A, filters: { todo: true }, page: 1, snapshot: p0.snapshot.id, now: NOW });
+  assert.equal(p1.snapshot.id, p0.snapshot.id);
+  assert.deepEqual(keys(p0.rows).concat(keys(p1.rows)), keys(todo.rows.slice(0, 60)));
+  // it is a filter of its own: it changes the snapshot
+  const plain = await libraryPage({ userId: A, now: NOW });
+  assert.notEqual(plain.snapshot.id, p0.snapshot.id);
+  assert.equal(plain.total, all.length - 1, "off: only the 'not for me' one is out");
+  await sql("delete from cards where user_id in ($1, $2)", [A, D]);
+});
+
 test("while the user pages the order holds: 'not for me' takes the job out and moves nothing else; undo puts it back; a fresh list counts the reasons", async () => {
   forgetLibrary();
   const p0 = await libraryPage({ userId: A, now: NOW, fresh: true });

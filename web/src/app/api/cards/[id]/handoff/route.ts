@@ -30,9 +30,9 @@ export async function GET(req: Request, ctx: RouteContext<"/api/cards/[id]/hando
   // (no answers, no personal details, no resume file). Checked here, before any of it is read; hiding the button is not the check.
   const p = await getProfile(u.id);
   if (applyAuth(p?.onboarding) !== "fill")
-    return Response.json({ error: "fill_not_allowed", code: "fill_not_allowed", profile_url: `${localOrigin(req)}/profile#apply-auth`,
-      message: "You chose to fill application forms yourself, so the extension gets nothing. Change it on the profile page if you want the extension to fill forms.",
-      zh: "你选的是自己填申请表，所以插件拿不到任何内容。想让插件填表，请到「我的档案」里改。" }, { status: 403, headers: { "Cache-Control": "no-store" } });
+    return Response.json({ error: "fill_not_allowed", code: "fill_not_allowed", profile_url: `${localOrigin(req)}/settings#apply-auth`,
+      message: "You chose to fill application forms yourself, so the extension gets nothing. Change it on the settings page if you want the extension to fill forms.",
+      zh: "你选的是自己填申请表，所以插件拿不到任何内容。想让插件填表，请到「设置」里改。" }, { status: 403, headers: { "Cache-Control": "no-store" } });
   const pack = await one<{ mode: string; resume: Resume; issues: Issue[]; stale: boolean; at: string; form: Form | null; job_key: string | null; company: string | null; title: string | null; url: string | null }>(
     `select p.mode, p.resume, p.issues, (${STALE_PACK}) as stale, ${stamp("p.updated_at")} as at, p.form, c.job_key, j.company, j.title, j.url
        from packs p join cards c on c.id = p.card_id left join jobs j on j.job_key = c.job_key
@@ -66,8 +66,8 @@ export async function GET(req: Request, ctx: RouteContext<"/api/cards/[id]/hando
     // the country the job is in: "US", another country's name as the posting writes it, or "" when it names none we know
     country: got?.country ?? "",
     company: pack.company, title: pack.title, token: extToken(id, u.id), next_url: `${origin}/apply/next?from=${id}`,
-    // where the extension's panel sends the user to change the fixed answers it filled (the profile page's section)
-    profile_url: `${origin}/profile#form-answers`,
+    // where the extension's panel sends the user to change the fixed answers it filled (the settings page's section)
+    profile_url: `${origin}/settings#form-answers`,
     pdf, file_name: `${who}_Resume${co ? "_" + co : ""}.pdf`,
     questions: form ? forExtension(form.questions, settled) : [],
     ...(workday && p ? { profile: workdayProfile(p, header, mayWork(p.visa_status, p.onboarding), freeToWork(p.visa_status)) } : {}),

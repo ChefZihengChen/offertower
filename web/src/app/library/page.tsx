@@ -26,6 +26,7 @@ import { LibraryNav, Waiting } from "./LibraryNav";
 import { resolvePlace } from "./place";
 import { RefreshNote } from "./RefreshNote";
 import { Skipped } from "./Skipped";
+import { TodoOnly } from "./TodoOnly";
 
 export const metadata: Metadata = { title: "Jobs" };
 
@@ -91,6 +92,7 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
   };
   const qsOf = (change: Parameters<typeof libraryQs>[1]) => { const s = libraryQs(query, change); return s ? `/library?${s}` : "/library"; };
   const changes: Change[] = FILTER_KEYS.filter((k) => f[k]).map((k) => ({ key: k, text: words[k](f[k]), href: qsOf({ filters: { [k]: "" } }) }));
+  if (f.todo) changes.push({ key: "todo", text: t("只看还没处理的", "Only jobs I haven't handled"), href: qsOf({ filters: { todo: false } }) });
   const changed = changes.length > 0;
   const clear = qsOf({ filters: NO_FILTERS });
 
@@ -203,6 +205,7 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
               <LibraryList key={`${result.snapshot.id}:${result.page}`} locale={locale} query={{ ...query, page: result.page }} rows={rows} total={total} from={result.from} to={result.to} pages={pages}
                 insufficient={result.insufficient} skippedTotal={result.skippedTotal} quota={quota} ai={ai.tool?.name ?? null} targets={p?.target_places ?? []} />
             )}
+            {nothing && result && f.todo && <div className="mt-4 flex justify-center"><TodoOnly locale={locale} query={query} /></div>}
             {nothing && result && result.skippedTotal > 0 && (
               <p className="mt-4 text-center text-sm"><Link href={qsOf({ view: "skipped" })} className={link}>{t(`看不合适的（${result.skippedTotal}）`, `Not a fit (${result.skippedTotal})`)}</Link></p>
             )}

@@ -152,9 +152,9 @@ export function sampleBannerText(s, t) {
   return head + t("正在后台自动准备真实岗位，第一次大约需要 15–20 分钟，好了会自动出现，不用做别的。", "Real jobs are being prepared in the background. The first time takes about 15-20 minutes, and they show up on their own; there is nothing else to do.");
 }
 
-/** How many real cards replaced today's sample cards in the last half hour (0: nothing to say). */
+/** How many real jobs replaced the sample cards in the last half hour (0: nothing to say). */
 export function swappedCount(s, now) {
   return s.swappedAt != null && now - s.swappedAt < SWAP_NOTE_MS && (s.swapped ?? 0) > 0 ? s.swapped : 0;
 }
 
-export const swappedText = (n, t) => t(`真实岗位已准备好：今天的样例岗位已换成 ${n} 个真实岗位`, `Real jobs are ready: today's sample jobs were replaced by ${n} real job${n === 1 ? "" : "s"}`);
+export const swappedText = (n, t) => t(`真实岗位已准备好：岗位库里的样例岗位已换成 ${n} 个真实岗位`, `Real jobs are ready: the sample jobs in the job library were replaced by ${n} real job${n === 1 ? "" : "s"}`);

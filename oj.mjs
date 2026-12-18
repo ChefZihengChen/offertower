@@ -183,15 +183,15 @@ async function call(method, route, body, timeout = 150_000) {
   // (also on a user_only refusal: its `see` is the page where the user makes the choice themselves)
   if ((res.ok || data.code === "user_only") && typeof data.see === "string" && data.see.startsWith("/")) data.open = where() + data.see;
   // where the user changes how far the app and the AI may go (only the user can)
-  if (res.ok && route === "profile" && data.profile && data.profile.apply_auth !== undefined) data.apply_auth_url = where() + "/profile#apply-auth";
+  if (res.ok && route === "profile" && data.profile && data.profile.apply_auth !== undefined) data.apply_auth_url = where() + "/settings#apply-auth";
   // an F-1 student's "is your CPT or OPT approved?" is the user's alone to answer (read-only here); the link is where they do it
   if (res.ok && route === "profile" && data.profile && data.profile.f1_work !== undefined) data.f1_work_url = where() + "/profile#f1-work";
   if (res.status === 403 && data.code === "no_token")
     out({ ok: false, code: "no_token", message: "The app refused the token. Restart it (npm run dev) and try again." }, 1);
   if (res.ok && route === "jobs/import" && !asJson) {
     const n = (k) => Number(data[k] ?? 0).toLocaleString("en-US");
-    process.stdout.write(`导入完成：新增 ${n("imported")} 个岗位，更新 ${n("updated")} 个（其中已关闭 ${n("closed")} 个），清掉样例 ${n("samples_removed")} 个。打开 ${data.open ?? "/today"} 看。\n`);
-    process.stdout.write(`Imported: ${n("imported")} new jobs, ${n("updated")} updated (${n("closed")} closed), ${n("samples_removed")} sample jobs removed. Open ${data.open ?? "/today"}.\n`);
+    process.stdout.write(`导入完成：新增 ${n("imported")} 个岗位，更新 ${n("updated")} 个（其中已关闭 ${n("closed")} 个），清掉样例 ${n("samples_removed")} 个。打开 ${data.open ?? "/library"} 看。\n`);
+    process.stdout.write(`Imported: ${n("imported")} new jobs, ${n("updated")} updated (${n("closed")} closed), ${n("samples_removed")} sample jobs removed. Open ${data.open ?? "/library"}.\n`);
     process.exit(0);
   }
   out(data, res.ok ? 0 : res.status === 422 || res.status === 404 ? 2 : 1);

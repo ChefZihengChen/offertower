@@ -102,7 +102,7 @@ async function run({ query = "", questions = QS, locale = "en", extra = {}, revo
         if (m.type === "recheck") return cb(window.__q.recheck.length ? window.__q.recheck.shift() : { ok: true });
         cb(m.type === "get" ? structuredClone(pack) : m.type === "last" ? null : m.type === "batch-info" ? (window.__gone && pack.__info2 ? pack.__info2 : pack.__info) : m.type === "batch-next" ? (pack.__nextReply || { ok: true }) : { ok: true }); if (m.type === "batch-next") window.__gone = true; } };
     Object.defineProperty(window, "chrome", { value: { runtime, i18n }, configurable: true });
-  }, [{ key: KEY, pdf: PDF, file_name: "Resume.pdf", profile_url: "http://127.0.0.1:3450/profile#form-answers", questions, ...extra }, LOCALES[locale]]);
+  }, [{ key: KEY, pdf: PDF, file_name: "Resume.pdf", profile_url: "http://127.0.0.1:3450/settings#form-answers", questions, ...extra }, LOCALES[locale]]);
   await page.goto(url);
   const before = await page.evaluate(() => document.body.querySelectorAll("*").length);
   // a job that has been taken down: the page has no application form
@@ -198,7 +198,7 @@ test("the panel is grouped red, yellow, grey; yellow shows what the page really 
   assert.ok(at("legally authorized") < at("Gender"));
   assert.match(text, /Wrong answer\? Change it on this page/);
   const link = await page.evaluate(() => [...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.querySelector("a.p")?.href);
-  assert.equal(link, "http://127.0.0.1:3450/profile#form-answers");
+  assert.equal(link, "http://127.0.0.1:3450/settings#form-answers");
   await page.close();
   // a profile address that is not the local app's is never made a link
   for (const bad of ["https://evil.example.com/profile", "javascript:alert(1)", "http://127.0.0.1.evil.example.com:3450/p"]) {
@@ -1415,7 +1415,7 @@ function background({ hidden = false } = {}) {
 const APP = "http://127.0.0.1:3450/apply";
 const APP_TAB = { id: 7, windowId: 1 };
 const pk = (n, over = {}) => ({ key: `greenhouse:acme${n}:10${n}`, card_id: n, token: `tok${n}`, company: `Acme ${n}`, apply_url: `https://job-boards.greenhouse.io/acme${n}/jobs/10${n}`,
-  pdf: "JVBERi0=", questions: [{ id: "email", value: "alex@example.com" }], next_url: "http://127.0.0.1:3450/apply/next?from=" + n, profile_url: "http://127.0.0.1:3450/profile#form-answers", ...over });
+  pdf: "JVBERi0=", questions: [{ id: "email", value: "alex@example.com" }], next_url: "http://127.0.0.1:3450/apply/next?from=" + n, profile_url: "http://127.0.0.1:3450/settings#form-answers", ...over });
 const start = (x, packs) => x.send({ type: "batch-start", packs }, APP, APP_TAB);
 const at = (n) => `https://job-boards.greenhouse.io/acme${n}/jobs/10${n}`;
 const stateOf = async (x) => (await x.send({ type: "batch-get" }, APP, APP_TAB)).items.map((i) => i.state);
@@ -2055,7 +2055,7 @@ const skipReal = real ? false : "Chromium with the extension loaded (and openssl
 
 const realPacks = (site, n, ok = false) => Array.from({ length: n }, (_, i) => ({ key: `greenhouse:acme${i + 1}:10${i + 1}`, card_id: i + 1, token: "tok" + i, company: "Acme " + (i + 1),
   apply_url: `https://job-boards.greenhouse.io/acme${i + 1}/jobs/10${i + 1}${ok ? "?success=1" : ""}`, pdf: PDF, file_name: "Resume.pdf",
-  questions: QS.filter((q) => !["q_odd", "hispanic", "orientation", "consent"].includes(q.id)), next_url: `${site}/apply/next?from=${i + 1}`, profile_url: `${site}/profile#form-answers` }));
+  questions: QS.filter((q) => !["q_odd", "hispanic", "orientation", "consent"].includes(q.id)), next_url: `${site}/apply/next?from=${i + 1}`, profile_url: `${site}/settings#form-answers` }));
 
 /** What a filled form shows, read from the page. */
 const FORM_STATE = () => ({

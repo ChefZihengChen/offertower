@@ -19,6 +19,7 @@ import type { Auto, Stage } from "@/lib/queue";
 import type { Quota } from "@/lib/types";
 import { takeHead, useLibraryNav, Waiting } from "./LibraryNav";
 import { Pager } from "./Pager";
+import { TodoOnly } from "./TodoOnly";
 
 /** A row of the library as the page draws it: the job, the user's card (where it stands now), and two things the server
  *  worked out so the browser does not count days itself: how old it is, and whether it came into the library in the last 3 days. */
@@ -114,6 +115,7 @@ export function LibraryList({ locale, query, rows, total, from, to, pages, insuf
             {t(`看不合适的（${skippedTotal}）`, `Not a fit (${skippedTotal})`)}
           </a>
         )}
+        <TodoOnly locale={locale} query={query} />
         {total > 0 && (
           <label className="flex items-center gap-2 text-sm text-slate-600 max-sm:w-full sm:ml-auto">
             <span className="shrink-0">{t("排序", "Sort")}</span>

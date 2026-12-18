@@ -20,7 +20,7 @@ test("an empty address is the default list; every value outside its set goes bac
   assert.equal(q("p=7").page, 7);
   assert.equal(q("p=99999999").page, C.MAX_PAGE);
   const ok = q("q=data+analyst&company=Acme&place=NY&sponsor=opt&fn=data_analytics&level=all&view=skipped&sort=new&p=2&s=k3j9x0ab");
-  assert.deepEqual(ok, { filters: { q: "data analyst", company: "Acme", place: "NY", sponsor: "opt", fn: "data_analytics", level: "all" }, sort: "new", page: 2, view: "skipped", snap: "k3j9x0ab" });
+  assert.deepEqual(ok, { filters: { q: "data analyst", company: "Acme", place: "NY", sponsor: "opt", fn: "data_analytics", level: "all", todo: false }, sort: "new", page: 2, view: "skipped", snap: "k3j9x0ab" });
   // "any" lifts one condition
   assert.deepEqual(q("place=any&sponsor=any&fn=any&level=all").filters, { ...C.NO_FILTERS, ...C.NO_LIMITS });
   assert.equal(q("place=ANY").filters.place, "any");
@@ -52,6 +52,22 @@ test("the address written back is the same query, with defaults left out and one
   }
   // fixed order: the same query is the same address, whatever order it came in
   assert.equal(C.libraryQs(q("s=abcdef12&p=2&sort=new&q=a&place=NY")), "q=a&place=NY&sort=new&p=2&s=abcdef12");
+});
+
+test("todo=1 (only jobs not handled yet) is read, written back, drops the snapshot when changed, and is part of the snapshot key", () => {
+  assert.equal(q("").filters.todo, false);
+  assert.equal(q("todo=1").filters.todo, true);
+  assert.equal(q("todo=0").filters.todo, false);
+  assert.equal(q("todo=yes").filters.todo, false);
+  assert.equal(C.libraryQs(q("todo=1&q=a&p=2&s=abcdef12")), "q=a&todo=1&p=2&s=abcdef12");
+  assert.deepEqual(q(C.libraryQs(q("todo=1&sort=new"))), q("todo=1&sort=new"));
+  const cur = q("q=a&p=4&s=abcdef12");
+  assert.equal(C.libraryQs(cur, { filters: { todo: true } }), "q=a&todo=1");
+  assert.equal(C.libraryQs(q("todo=1&q=a&p=4&s=abcdef12"), { filters: { todo: false } }), "q=a");
+  assert.equal(C.libraryQs(q("todo=1&p=4&s=abcdef12"), { page: 5 }), "todo=1&p=5&s=abcdef12");
+  assert.equal(C.libraryQs(q("todo=1"), { filters: C.NO_FILTERS }), "");
+  const parts = (todo) => ({ userId: "u", filters: { ...C.NO_FILTERS, todo }, sort: "match", profile: null, skills: [], years: 0, library: "1/x", day: "2026-12-12" });
+  assert.notEqual(C.snapshotKey(parts(true)), C.snapshotKey(parts(false)));
 });
 
 test("a change of filter, sort or view goes back to the first page and forgets the snapshot; a change of page keeps both", () => {

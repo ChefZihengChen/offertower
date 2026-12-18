@@ -15,7 +15,7 @@ import { aiEnv, claudeBillingArgs, claudeInitBilling, codexBillingArgs, codexLog
 /** The run a call belongs to, as the shared guard knows it (lib/guard; lib/tailor-run.ts hands it in). Nothing is started without one.
  *  child: every program started is handed over at once, so that a stop ends it and a crash of the app leaves a note of it.
  *  billing: who pays, as the tool itself says; an answer that is not ok ends the call and nothing it said is taken.
- *  apiAllowed: the user turned on billing by use on the profile page. Off for everybody who did not: then only a subscription passes. */
+ *  apiAllowed: the user turned on billing by use on the settings page. Off for everybody who did not: then only a subscription passes. */
 export type AiGuard = { apiAllowed: boolean; child: (proc: ChildProcess) => void;
   billing: (seen: BillingSeen) => Promise<{ ok: true } | { ok: false; code: "not_subscription" | "api_cap" | "api_consent_old" | "mail_api_login" }> };
 

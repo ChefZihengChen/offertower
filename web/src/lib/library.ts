@@ -145,10 +145,16 @@ const NO_PROFILE = { user_id: "", needs_sponsor: null, degree: null, major: null
 
 type Narrow = MatchJob & { in_dir: boolean };
 
+/** "Only jobs I haven't handled" (filter `todo`): no card of the user's is saved, being tailored or ready, applied to, or marked
+ *  "not for me". `u` is the SQL for the user id (a bound parameter). A card the user only opened (pending, no materials) does not count. */
+const notHandled = (u: string) => `not exists (select 1 from cards c where c.user_id = ${u}::uuid and c.job_key = j.job_key
+    and (c.decision in ('saved', 'want', 'skip') or c.prep <> 'none' or c.applied_at is not null))`;
+
 async function build(userId: string, f: LibraryFilters, sort: LibrarySort, p: MatchProfile | null, me: Me, today: Date, id: string, key: string): Promise<Snapshot> {
   const prof = p ?? NO_PROFILE;
   const fb = await feedbackOf(userId);
   const { where, params } = filterWhere(f, p, me.seeker.seeking);
+  if (f.todo) where.push(notHandled(`$${params.push(userId)}`));
   const targets = prof.target_roles ?? [];
   const t = `$${params.push(targets)}`;
   const inDir = `(cardinality(${t}::text[]) = 0 or j.function = any(${t}::text[]) or j.function_also && ${t}::text[])`;
@@ -201,6 +207,7 @@ type Read = MatchJob & { function_also?: string[]; card_id: number | null; decis
 async function elsewhereCount(userId: string, f: LibraryFilters, p: MatchProfile | null, seeking: string) {
   const { where, params } = filterWhere({ ...f, ...NO_LIMITS }, p, seeking);
   const u = `$${params.push(userId)}`;
+  if (f.todo) where.push(notHandled(u));
   const r = await one<{ n: number }>(
     `select count(*)::int as n from jobs j where ${where.join(" and ")}
         and not exists (select 1 from cards c where c.user_id = ${u}::uuid and c.job_key = j.job_key and c.decision = 'skip')`, params);

@@ -24,13 +24,13 @@ writing and the app checking every line against your facts.
   item). No API key is needed or used, and the app connects to no AI service.
   写作交给你自己的 AI，用你已有的订阅：可以在 Claude Code、Codex 或 Antigravity 的对话里做（通过 `node oj.mjs` 和
   `.agents/skills/` 里的技能），也可以由网页启动（见下一条）。不需要、也不使用 API Key，网页不连任何 AI 的服务。
-- **Tailor materials**: one press on Today, Search or Add a job, and the app starts the Claude Code or Codex on your
+- **Tailor materials**: one press in the job library or on Add a job, and the app starts the Claude Code or Codex on your
   computer in the background. It writes the resume and answers, reviews them, and the same fact check decides what is
   kept. Two jobs at a time. Pause, resume or undo whenever you like; after a restart, unfinished jobs go on and paused
   ones stay paused. The tool is started without any tools of its own: it cannot read files, go online or run commands.
   It gets the posting, the form's questions, your facts and your base resume, not the name, email or phone in your
   resume header.
-  【定制材料】：在"今天的岗位""搜岗位""贴链接"点一下，网页就在后台启动你电脑上的 Claude Code 或 Codex，写好简历和答案、
+  【定制材料】：在"岗位库""贴链接"点一下，网页就在后台启动你电脑上的 Claude Code 或 Codex，写好简历和答案、
   审一遍，再过同样的事实检查才留下。同时做 2 份。随时能暂停、继续、撤销；重启后没做完的接着做，暂停的还是暂停。启动的 AI
   没有任何工具，不能读文件、上网或跑命令。它收到岗位原文、申请表的题、你的事实和底稿简历，不含简历抬头里的姓名、邮箱、电话。
 - **Saved**: keep jobs you have not decided on; saving uses none of your plan, and "Tailor all" does the whole list.
@@ -40,19 +40,29 @@ writing and the app checking every line against your facts.
   of the Profile page.
   **等待投递**取代了原来的待投列表：写好的岗位都在这里，每个有【打开链接】和【自动申请】，一次最多打开 5 份申请表给插件填，
   你核对后自己点 Submit。底稿简历现在是"我的档案"里的一块。
-- "Apply to N jobs today": your AI suggests a list, asks once, then writes the resumes and answers (`oj-apply`). On the
-  Profile page you choose whether the extension may fill forms or the app only prepares materials. Extension 0.4.0: reload
+- "Apply to N jobs": your AI suggests a list, asks once, then writes the resumes and answers (`oj-apply`). On the
+  Settings page you choose whether the extension may fill forms or the app only prepares materials. Extension 0.4.0: reload
   it in `chrome://extensions` if you already added it.
-  对 AI 说"今天帮我投 N 个"：它先列名单问你一次，再写简历和答案（`oj-apply`）。在"我的档案"里选插件能不能替你填表，还是
+  对 AI 说"帮我投 N 个"：它先列名单问你一次，再写简历和答案（`oj-apply`）。在"设置"里选插件能不能替你填表，还是
   只生成材料。插件升到 0.4.0，装过的要在 `chrome://extensions` 里重新加载。
 - The fact check: every resume line and written answer must rest on your facts; made-up employers, titles, dates,
   numbers, skills or results are sent back.
   按事实检查：简历每一行、每段文字题答案都要有事实依据；编出来的雇主、职位、日期、数字、技能、结果会被退回。
-- Daily list of up to 10 jobs ranked against your profile (sponsorship need, status, roles, places), with each
-  employer's past H-1B filing record. Ships with 50 fictional sample jobs. Add a job by pasting a link (Greenhouse,
-  Lever, Ashby) or the posting.
-  每天按档案（要不要担保、身份、方向、地点）挑最多 10 个岗位，显示雇主过去的 H-1B 申报记录。附带 50 个虚构样例岗位。
-  可以贴链接（Greenhouse、Lever、Ashby）或 JD 全文添加岗位。
+- The **job library** (page "Jobs", `/library`) replaces the daily list and the search page: every open job that fits
+  your profile (sponsorship need, status, roles, places), best match first, 30 to a page, with each employer's past
+  H-1B filing record. Search by title or company; filter by place, sponsorship, direction and level; "Only jobs I
+  haven't handled" hides the ones you saved, tailored, applied to or marked "Not a fit" (`todo=1` in the address).
+  There is no daily limit and no daily goal. Ships with 50 fictional sample jobs. Add a job by pasting a link
+  (Greenhouse, Lever, Ashby) or the posting.
+  **岗位库**（"岗位库"页，`/library`）取代了每日列表和搜岗位：所有适合你档案（要不要担保、身份、方向、地点）的在招岗位，
+  匹配度从高到低，每页 30 个，显示雇主过去的 H-1B 申报记录。可以搜职位和公司，按地点、担保、方向、级别筛；勾上
+  "只看还没处理的"，收藏过、定制过、投过、标了不合适的岗位就不再出现（地址里是 `todo=1`）。没有每日限额，也没有每日目标。
+  附带 50 个虚构样例岗位。可以贴链接（Greenhouse、Lever、Ashby）或 JD 全文添加岗位。
+- A **Settings** page holds every choice that is not about what the resume says: what the AI and extension may do,
+  standard form answers, the AI tool, billing, big-company jobs, email tracking and language. Old `/profile#…` links to
+  these still land on the right place; the app's own links and the AI's answers point to `/settings` directly.
+  **设置**页放所有和简历内容无关的选项：投递授权、申请表固定答案、AI 工具、AI 怎么付费、大公司岗位、邮件跟踪、语言。
+  旧的 `/profile#…` 链接仍会跳到对的位置；网页自己的链接和 AI 收到的网址直接指向 `/settings`。
 - Chinese and English interface. Without a saved choice, it follows the browser's language (English unless Chinese
   comes first). (#10)
   中英双语界面。没手动选过时跟随浏览器语言（中文排在前面才显示中文，否则英文）。(#10)

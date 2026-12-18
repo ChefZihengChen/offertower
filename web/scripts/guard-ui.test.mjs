@@ -496,7 +496,7 @@ test("the record's lines for the page's own writing: still at it says so and wha
   }
   assert.equal(X.actionText(zh, { who: "chat_ai", action: "jobs_want", result: "ok", blockedKind: null, domain: null }, job), `把岗位标成要投：${job}`);
   assert.equal(X.actionText(zh, { who: "chat_ai", action: "jobs_unwant", result: "ok", blockedKind: null, domain: null }, job), `取消了一个要投的岗位：${job}`);
-  assert.equal(X.actionText(zh, { who: "chat_ai", action: "jobs_pick", result: "ok", blockedKind: null, domain: null }, ""), "挑了今天要投的岗位");
+  assert.equal(X.actionText(zh, { who: "chat_ai", action: "jobs_pick", result: "ok", blockedKind: null, domain: null }, ""), "从岗位库挑了要投的岗位");
 });
 
 test("after \"Resume AI\": what still waits is pointed to where it is now, and the API block follows the switch at once", () => {

@@ -27,6 +27,7 @@ export type LibraryFilters = {
   sponsor: string;          // "" | "any" | "ok" | "opt" | a key of SPONSOR_ORDER
   fn: string;               // "" | "any" | a key of FUNCTION
   level: "" | "all";        // "" = the profile's kind of job and level, "all" = no limit
+  todo: boolean;            // only jobs the user has not handled: not saved, not tailored, not applied to, not marked "not for me" (address: todo=1)
 };
 export type LibraryQuery = {
   filters: LibraryFilters; sort: LibrarySort; page: number;   // page is 0-based
@@ -34,7 +35,7 @@ export type LibraryQuery = {
   snap: string;             // the id of the snapshot this page belongs to ("" = the user just arrived)
 };
 
-export const NO_FILTERS: LibraryFilters = { q: "", company: "", place: "", sponsor: "", fn: "", level: "" };
+export const NO_FILTERS: LibraryFilters = { q: "", company: "", place: "", sponsor: "", fn: "", level: "", todo: false };
 /** The four conditions all lifted: the whole pool. */
 export const NO_LIMITS = { place: "any", sponsor: "any", fn: "any", level: "all" } as const;
 
@@ -61,6 +62,7 @@ export function readLibraryQuery(raw: Raw): LibraryQuery {
       sponsor: SPONSORS.has(sponsor) ? sponsor : "",
       fn: fn === "any" || Object.hasOwn(FUNCTION, fn) ? fn : "",
       level: level === "all" ? "all" : "",
+      todo: first(raw, "todo") === "1",
     },
     sort: sort === "new" ? "new" : "match",
     page: Number.isInteger(p) && p > 0 ? Math.min(p, MAX_PAGE) : 0,
@@ -95,6 +97,7 @@ export function libraryQs(query: LibraryQuery, change: { filters?: Partial<Libra
   const snap = change.snap ?? (moved ? "" : query.snap);
   const sp = new URLSearchParams();
   for (const k of ["q", "company", "place", "sponsor", "fn", "level"] as const) if (filters[k]) sp.set(k, filters[k]);
+  if (filters.todo) sp.set("todo", "1");
   if (sort !== "match") sp.set("sort", sort);
   if (view === "skipped") sp.set("view", "skipped");
   if (page > 0) sp.set("p", String(page));
@@ -169,7 +172,7 @@ export type SnapshotKeyParts = {
 /** A text that is the same exactly when two keys are the same. */
 export function snapshotKey(k: SnapshotKeyParts) {
   const f = k.filters;
-  return JSON.stringify([k.userId, [f.q, f.company, f.place, f.sponsor, f.fn, f.level], k.sort, k.profile, [...k.skills].sort(), k.years, k.library, k.day]);
+  return JSON.stringify([k.userId, [f.q, f.company, f.place, f.sponsor, f.fn, f.level, f.todo], k.sort, k.profile, [...k.skills].sort(), k.years, k.library, k.day]);
 }
 
 type Held<T> = { userId: string; value: T; used: number; tag: string };

@@ -131,7 +131,7 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   assert.equal(pr.email_alerts, null);
   assert.ok(!("daily_limit_chosen" in pr), "no goal to have chosen");
   assert.ok(!("apply_style" in oj("profile", "get").out.allowed) && !("apply_auth" in oj("profile", "get").out.allowed), "nothing about apply_auth is for the AI to set");
-  assert.match(oj("profile", "get").out.apply_auth_url, /\/profile#apply-auth$/);
+  assert.match(oj("profile", "get").out.apply_auth_url, /\/settings#apply-auth$/);
   assert.equal(oj("profile", "set", draft("style.json", { email_alerts: "later" })).code, 0);
   pr = oj("profile", "get").out.profile;
   assert.equal(pr.email_alerts, "later");
@@ -140,7 +140,7 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
     r = oj("profile", "set", draft("style.json", bad));
     assert.equal(r.code, 2, JSON.stringify(bad));
     assert.equal(r.out.code, "user_only");
-    assert.match(r.out.url, /\/profile#apply-auth$/);
+    assert.match(r.out.url, /\/settings#apply-auth$/);
   }
   assert.equal(oj("profile", "get").out.profile.email_alerts, "later", "a refused request wrote nothing");
   assert.equal(oj("profile", "get").out.profile.apply_auth_chosen, false);

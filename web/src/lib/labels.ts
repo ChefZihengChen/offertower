@@ -593,7 +593,7 @@ export const ERRORS: Record<string, L> = {
   bad_apply_style: { zh: "投递授权没存上，请重新选一次。", en: "Your choice was not saved. Please pick again." },
   bad_f1_work: { zh: "CPT 或 OPT 这一题没存上，请重新选一次。", en: "Your CPT or OPT answer was not saved. Please pick again." },
   bad_apply_auth: { zh: "投递授权没存上，请重新选一次。", en: "Your choice was not saved. Please pick again." },
-  fill_not_allowed: { zh: "你的授权是「只生成材料」，插件不会填表。想让插件填，请到「我的档案」里改投递授权。", en: "You allow materials only, so the extension does not fill forms. Change what you allow in Profile." },
+  fill_not_allowed: { zh: "你的授权是「只生成材料」，插件不会填表。想让插件填，请到「设置」里改投递授权。", en: "You allow materials only, so the extension does not fill forms. Change what you allow in Settings." },
   bad_voluntary: { zh: "自愿题的答案没存上，请重新选一次。", en: "Your answer was not saved. Please pick again." },
   user_only: { zh: "这一项只能你自己在网页上改。", en: "Only you can change this, on the web page." },
   bad_email_alerts: { zh: "邮件跟踪只能选「做好后告诉我」「不用」或「以后再说」。", en: "Email tracking must be one of: tell me when it is ready, no, or decide later." },

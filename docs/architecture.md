@@ -44,9 +44,12 @@ A Next.js app that only listens on `127.0.0.1`. There is no sign-in: whoever can
 computer can reach it. `web/src/proxy.ts` closes two more doors: requests that change something from another
 website's page are refused, and only local host names are accepted (against DNS rebinding).
 
-Main pages: **Today** (`/today`, the daily list), **Saved** (`/saved`), **Ready to apply** (`/apply`, jobs being
-tailored and finished packs), **Applications** (`/track`), **Add a job** (`/add`), **Search** (`/search`), **Profile**
-(`/profile`, with the base resume as a section; `/resume` leads there), **Your data** (`/privacy`). Every user-facing string has Chinese and English (`t("中文", "English")`,
+Main pages: **Jobs** (`/library`, the job library: every open job that fits the user, best match first, 30 to a
+page, with search and filters; `/today` and `/search` lead there), **Saved** (`/saved`), **Ready to apply** (`/apply`,
+jobs being tailored and finished packs), **Applications** (`/track`), **Add a job** (`/add`), **Profile**
+(`/profile`, what the resume is made from, with the base resume as a section; `/resume` leads there), **Settings**
+(`/settings`, everything else: what the AI and extension may do, standard form answers, the AI tool, billing, big-company
+jobs, email, language), **Your data** (`/privacy`). Every user-facing string has Chinese and English (`t("中文", "English")`,
 `web/src/lib/i18n.ts`).
 
 Useful files in `web/src/lib/`:
@@ -54,7 +57,7 @@ Useful files in `web/src/lib/`:
 | File | What it does |
 | --- | --- |
 | `db.ts` | The one door to the database. |
-| `match.ts`, `feed.ts`, `labels.ts` | Which jobs to show and why. Rules only, no AI. Up to 10 cards a day. |
+| `match.ts`, `library.ts`, `library-core.ts`, `labels.ts` | Which jobs to show, in what order, and why. Rules only, no AI. The library holds every job that fits, scored once per visit and paged 30 at a time; there is no daily limit. |
 | `sponsor.ts` | Sponsorship labels for a pasted job (same rules as the pipeline). |
 | `agent.ts` | The interface for the user's AI (see below). |
 | `resume.ts` | Resume rules, JSON shape, and **the check** against the user's facts. |
@@ -108,7 +111,7 @@ The same tasks, the same rules and the same checks as in a chat; only who carrie
 ### Skills (`.agents/skills/`)
 
 Step-by-step instructions the user's AI follows: `oj-start` (first run: facts, profile, base resume), `oj-tailor`
-(one job's resume and answers), `oj-today` (today's jobs), `oj-apply` ("apply to N jobs today"), `oj-refresh` (fetch
+(one job's resume and answers), `oj-today` (look through the job library), `oj-apply` ("apply to N jobs"), `oj-refresh` (fetch
 new jobs), `oj-track` (follow up on applications). `AGENTS.md` and `CLAUDE.md` are the top-level
 instructions. Codex and Antigravity read `.agents/skills/`; Claude Code reads the copy in `.claude/skills/`, made by
 `node tools/sync-skills.mjs`. A test checks the copy matches and each file stays under 24,000 bytes.

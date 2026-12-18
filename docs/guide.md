@@ -18,20 +18,20 @@ describes what the code does today.
    import` to load them into the app. The first import of real jobs removes the fictional sample jobs (samples you
    saved stay).
 
-**Every day after that (10 to 20 minutes)**
+**Whenever you look for jobs (10 to 20 minutes)**
 
 1. Refresh jobs: tell your AI "refresh jobs"; once a day is enough. Boards read in the last 20 hours are skipped, so a
    second run is quick.
-2. Open "Today": at most 10 jobs a day, at most 2 from one company. Each says why it was picked for you (role, place,
-   skills, sponsorship record and so on). Swipe the cards or use the list. A job you have not decided on stays 7 days.
+2. Open "Jobs" (the job library). It holds every open job that fits what you look for (your roles, places, kind of
+   job and sponsorship answer), best match first, 30 to a page. There is no daily limit and no daily goal. Each job
+   says why it fits (role, place, skills, sponsorship record and so on). Type a job title or a company to search, or
+   change the place, sponsorship, direction or level to look wider than your profile. "Only jobs I haven't handled"
+   hides the ones you already saved, tailored, applied to or marked "Not a fit".
 3. For each job, press one of three:
    - "Tailor materials": you want to apply. Your AI starts writing at once (see the next section).
    - "Save": not sure yet. The job goes to "Saved" and uses none of your plan. Come back later and tailor one, or press
      "Tailor all".
-   - "Not a fit": it leaves the list.
-
-   Past your daily goal (10 unless you change it) the app asks before tailoring one more; you can tell it not to ask
-   again today. Saved jobs do not count toward the goal.
+   - "Not a fit": it leaves the list. "Not a fit (N)" at the top of the list shows them again, and you can undo.
 4. Finished jobs show up in "Ready to apply". "See materials" shows the resume and the answers. Each job has two ways to
    go on:
    - "Open link" opens the posting, and you fill in the form yourself, with the Copy buttons next to the answers.
@@ -46,7 +46,7 @@ describes what the code does today.
 7. You press Submit yourself. Then press "I applied" in the app (the extension records it for you when it sees the
    success page). You can undo a wrong mark. The job moves to "Applications".
 
-To keep the extension from filling forms, choose "Prepare materials only" under "What you let us do" on the Profile
+To keep the extension from filling forms, choose "Prepare materials only" under "What you let it do" on the Settings
 page: the app then hands it nothing. Only you can change this, not your AI.
 
 For a job you found elsewhere, use "Add a job" at the top: public links on Greenhouse, Lever and Ashby are read
@@ -56,7 +56,7 @@ directly; for other sites, paste the whole posting. Then press "Tailor materials
 
 - The app starts the Claude Code or Codex on your computer, in the background, on your own plan. You do not need to
   open it. If neither is found, the page says so and the job stays where it was. If you have both, pick one on the
-  Profile page, under "AI for tailoring".
+  Settings page, under "AI for tailoring".
 - The AI gets text and gives back text. In these runs it cannot read files, go online or run commands. If it tries, it
   is stopped and nothing is kept.
 - It writes a draft, a second call to the AI reviews the draft against your facts without seeing how it was written,
@@ -105,12 +105,12 @@ Each job gets one sponsorship tag, decided in this order (the first that applies
    - **No sponsorship record found**: the company is not in the public data.
 5. **Posting welcomes OPT/CPT** is a separate tag: one sentence of the posting names OPT, CPT or F-1 and says such
    students are welcome, eligible or accepted. It means you can start on OPT or CPT, not that the company will sponsor an
-   H-1B later. Search can show only jobs with this tag.
+   H-1B later. In the job library, the sponsorship filter can show only jobs with this tag.
 
 The postings are read by rules (regular expressions) on your computer, for free.
 
-If you said you need sponsorship, "Today" leaves out jobs tagged "Posting says no sponsorship" and "Citizens or
-clearance only", and puts jobs with no record after the others.
+If you said you need sponsorship, the job library leaves out jobs tagged "Posting says no sponsorship" and "Citizens or
+clearance only". You can lift this with the sponsorship filter above the list.
 
 ## The "authorized to work in the US" question for F-1 students
 If your status in the profile is "F-1 student", the profile asks one more thing: has your CPT or OPT been approved?
@@ -216,6 +216,6 @@ To start over instead, do steps 1 and 2, then run `npm run dev` again.
 | Everything is paused and you did not press "Pause" | Your plan ran out, or your AI tool is signed out or not signed in with a subscription. The page says which. Fix it, then press "Resume". |
 | A job says "Not finished" | The page gives the reason. If lines did not match your facts, add what is missing on the Profile page and try again. |
 | The AI in a chat says a job is `in_progress` | The page is tailoring it. Let it finish, or press "Pause" on the page and ask again. |
-| "Tailor materials" asks whether to add one more | You reached your daily goal (10 unless you change it on the Profile page). Go on if you want to, or tell it not to ask again today. |
+| The job library looks short, or a job you expected is missing | The library only shows jobs that fit what you look for. Change the place, sponsorship, direction or level above the list to look wider, or "Clear all" to go back to your own conditions. |
 | "Download PDF" does not work | The resume header has no name or email, or the resume runs over one page. Follow the note on the page. |
 | The extension does nothing | Check it is on in `chrome://extensions` and reload the application page. It works in desktop Chrome on Greenhouse, Ashby and Lever forms (Workday only when its experimental option is on, see `extension/README.md`). |

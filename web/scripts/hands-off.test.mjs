@@ -287,7 +287,7 @@ test("jobs pick, want and unwant, and the voluntary answers the AI cannot see", 
     const body = await x.json();
     assert.equal(body.code, "fill_not_allowed");
     assert.equal(body.error, "fill_not_allowed");
-    assert.match(body.profile_url, /^http:\/\/127\.0\.0\.1:\d+\/profile#apply-auth$/);
+    assert.match(body.profile_url, /^http:\/\/127\.0\.0\.1:\d+\/settings#apply-auth$/);
     assert.deepEqual(Object.keys(body).sort(), ["code", "error", "message", "profile_url", "zh"]);
     assert.doesNotMatch(JSON.stringify(body), /lin\.zhou|Lin Zhou|555|token|"pdf"|questions/i, "no personal detail, answer or resume");
   }
@@ -348,7 +348,7 @@ test("jobs pick, want and unwant, and the voluntary answers the AI cannot see", 
   r = oj("profile", "set", draft("vol.json", { voluntary_answers: { gender: "male" } }));
   assert.equal(r.code, 2, "the AI may not set them");
   assert.equal(r.out.code, "user_only", "with the reason, not a bare bad_request");
-  assert.match(r.out.url, /^http:\/\/127\.0\.0\.1:\d+\/profile#form-answers$/);
+  assert.match(r.out.url, /^http:\/\/127\.0\.0\.1:\d+\/settings#form-answers$/);
   assert.match(r.out.zh, /只能用户自己/);
   assert.ok(!r.text.includes("male"));
   const seen = [oj("profile", "get"), oj("doctor"), oj("tasks"), oj("facts", "get"), oj("jobs", "pick", "5"), oj("applied", "list"), oj("interview", "next")];

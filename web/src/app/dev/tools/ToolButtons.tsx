@@ -13,8 +13,8 @@ export function ToolButtons({ locale }: { locale: Locale }) {
   const tools: { a: Action; label: string; what: string; confirm?: string }[] = [
     { a: "sample_profile", label: t("一键填好测试档案", "Fill a test profile"),
       what: t("五个必答项和一个虚构学生的经历（数据分析硕士，F-1），建档马上完成。", "The five answers and a made-up student's facts; onboarding is done at once.") },
-    { a: "new_feed", label: t("马上重出今天的岗位", "Make today's jobs again"),
-      what: t("扔掉今天还没处理的卡片，立刻按档案再挑一批。已经选过的留着。", "Drops today's undecided cards and picks a new batch now. Decided ones stay.") },
+    { a: "new_feed", label: t("给岗位库的岗位建一批卡片（测试用）", "Make a batch of cards for library jobs (testing)"),
+      what: t("扔掉还没处理的旧卡片，按档案挑一批岗位各建一张卡片，方便测试流程。岗位库本身不靠它；已经选过的留着。", "Drops undecided cards and makes cards for a batch of jobs that fit the profile, so a test can walk the flow. The library does not need it. Decided ones stay.") },
     { a: "clear_cards", label: t("清空卡片和推送", "Clear cards and feeds"),
       what: t("所有卡片、收藏、等待投递的岗位、推送都删掉，今天的份数回到 0；档案和经历不动。", "Deletes every card, saved job, ready job and feed; today's count goes back to 0. The profile stays."),
       confirm: t("删掉你所有的卡片和推送？", "Delete all your cards and feeds?") },
@@ -34,7 +34,7 @@ export function ToolButtons({ locale }: { locale: Locale }) {
       not_onboarded: t("还没建档：先点「一键填好测试档案」。", "Not onboarded: fill a test profile first."),
     };
     const res = String(j.result ?? j.error ?? r.status);
-    setMsg(res.startsWith("fed ") ? t(`今天的岗位重出了：${res.slice(4)} 个。`, `Today's jobs made again: ${res.slice(4)}.`) : (done[res] ?? res));
+    setMsg(res.startsWith("fed ") ? t(`建好了 ${res.slice(4)} 张卡片。`, `Made ${res.slice(4)} cards.`) : (done[res] ?? res));
     router.refresh();
   }
   return (

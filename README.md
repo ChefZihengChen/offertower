@@ -22,8 +22,9 @@ limits, your data, deleting it, troubleshooting)
 - Writes a one-page base resume. Press **Tailor materials** on a job and your own AI writes a resume for that posting,
   along with the written questions on the application form.
 - Checks every line against your facts: a number, employer, title, date or skill you never stated is rejected.
-- Ranks jobs by whether you need sponsorship, your status, your target roles and your locations, and marks each
-  employer's past H-1B filing record and what the posting says about sponsorship.
+- Keeps a **job library**: every open job that fits you, best match first, 30 to a page, with search and filters. It
+  uses whether you need sponsorship, your status, your target roles and your locations, and marks each employer's past
+  H-1B filing record and what the posting says about sponsorship.
 - A browser extension fills the tailored resume and answers into the company's application form, and marks in yellow
   what to check and in red what you must answer yourself.
 - The interface is in English and Chinese: it follows your browser, and the `EN` / `中文` button at the top right
@@ -33,9 +34,9 @@ limits, your data, deleting it, troubleshooting)
 
 The person and the jobs below are fictional (sample data).
 
-| Today's jobs | A job, with its sponsorship record |
+| The job library | A job, with its sponsorship record |
 | --- | --- |
-| ![Today's jobs, ranked against the profile](docs/images/today.en.png) | ![Job details with the H-1B filing record](docs/images/job.en.png) |
+| ![The job library, ranked against the profile](docs/images/today.en.png) | ![Job details with the H-1B filing record](docs/images/job.en.png) |
 | **Base resume, checked against your facts** | **Finished materials, ready to apply** |
 | ![Base resume marked as checked against the facts](docs/images/resume.en.png) | ![Jobs being tailored, and finished ones with Open link and Auto-fill application](docs/images/ready.en.png) |
 
@@ -69,7 +70,7 @@ When the terminal shows `Local: http://127.0.0.1:3000`, open that address in you
 the app; there is no sign-in page. Keep this terminal window open: closing it stops the app. Use a second terminal for
 the next steps.
 
-- **Today** first shows **50 fictional sample jobs** (the companies are made up and every link points to
+- **Jobs** (the job library) first shows **50 fictional sample jobs** (the companies are made up and every link points to
   `example.com`), so you can learn how it works.
 - The app only listens on 127.0.0.1, this computer's own address. No other computer can reach it.
 - To stop it, press `Ctrl+C` in the terminal. To erase all your data, stop it and delete both the `web/.devdata/` and
@@ -95,7 +96,7 @@ There are two ways to put your AI to work:
 - **From the page** (Claude Code or Codex). You press **Tailor materials** on a job, and the app starts that tool on
   your computer in the background. The tool gets text and gives back text: in these runs it cannot read files, go
   online or run commands. The page looks for the `claude` or `codex` command, or the Codex inside the ChatGPT desktop
-  app on a Mac. It must be signed in with your subscription. If both are there, choose one on the **Profile** page
+  app on a Mac. It must be signed in with your subscription. If both are there, choose one on the **Settings** page
   under **AI for tailoring**.
 
 Either way, the app checks every resume and answer against your facts: anything with a number, employer, title, date
@@ -144,7 +145,7 @@ You can talk to your AI in English or Chinese.
 2. Say **start**, then as above. Antigravity reads the steps in `.agents/skills/`.
 3. In the default Auto mode, commands like `node oj.mjs` run directly. If it stops to ask for permission, allow it.
 4. The page cannot start Antigravity, so **Tailor materials** needs Claude Code or Codex. With Antigravity alone, do
-   the tailoring in the chat: say **apply to 5 jobs today**, or paste a posting and ask for the application materials.
+   the tailoring in the chat: say **apply to 5 jobs**, or paste a posting and ask for the application materials.
 
 ### Get real jobs
 
@@ -179,8 +180,9 @@ press Submit yourself.
 
 ### Day to day
 
-1. When you want new jobs, say **refresh jobs** to your AI (once a day is enough). Open **Today** in the app and swipe
-   through or scan the list.
+1. When you want new jobs, say **refresh jobs** to your AI (once a day is enough). Open **Jobs** in the app: every job
+   that fits you, best match first. Search it, filter it, or tick **Only jobs I haven't handled**. There is no daily
+   limit.
 2. Press **Tailor materials** on a job you want to apply to. Your AI writes the resume and answers in the background,
    usually in a minute or two, two jobs at a time, on your own plan. You can pause, resume or undo at any time.
 3. Not sure yet? Press **Save**. The job goes to **Saved** and uses none of your plan. **Tailor all** there does every
@@ -190,10 +192,10 @@ press Submit yourself.
    Check what is yellow, answer what is red, and click Submit yourself.
 5. For a job you found elsewhere, use **Add a job** at the top: paste its link or the full posting, then press **Tailor
    materials**.
-6. Rather do it in a chat? Tell your AI **apply to 5 jobs today** (1 to 30): it shows you a list, asks once, then writes
+6. Rather do it in a chat? Tell your AI **apply to 5 jobs** (1 to 30): it shows you a list, asks once, then writes
    the materials. Or paste a posting and ask for the application materials.
 
-To keep the extension from filling forms, choose **Prepare materials only** under **What you let us do** on the Profile
+To keep the extension from filling forms, choose **Prepare materials only** under **What you let it do** on the Settings
 page. Only you can change this, not your AI.
 
 ## Cost

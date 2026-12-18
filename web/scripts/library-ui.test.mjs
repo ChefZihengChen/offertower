@@ -119,6 +119,21 @@ test("the library, its old addresses and the settings page, on a server", { time
     assert.match((await html("/library?place=any&level=all&sort=new")).text, /最新发布在前/);
   });
 
+  await t.test("只看还没处理的: a box in the list head; ticked, the address says todo=1 and the list leaves out what is handled", async () => {
+    const off = await html("/library?place=any&level=all");
+    assert.match(off.text, /data-todo-only/);
+    assert.match(off.text, /只看还没处理的/);
+    assert.doesNotMatch(off.text.match(/<label[^>]*data-todo-only[\s\S]*?<\/label>/)?.[0] ?? "", /checked/);
+    const key = rowsOf(off.text)[0].key;
+    assert.equal((await post("/api/cards", { job_key: key, action: "save" })).status, 200);
+    const on = await html("/library?place=any&level=all&todo=1");
+    assert.match(on.text.match(/<label[^>]*data-todo-only[\s\S]*?<\/label>/)?.[0] ?? "", /checked/);
+    assert.equal(rowsOf(on.text).some((r) => r.key === key), false, "a saved job is not in the todo list");
+    assert.equal(rowsOf((await html("/library?place=any&level=all")).text).some((r) => r.key === key), true, "off: it is");
+    assert.equal(new URL(on.url).searchParams.get("todo"), "1", "the address keeps todo=1 after the list's id is added");
+    assert.match(on.text, /Only jobs I haven't handled|只看还没处理的/);
+  });
+
   await t.test("不合适: listed under 看不合适的 and put back from there", async () => {
     const page = await html("/library?place=any&level=all");
     const key = rowsOf(page.text)[2].key;

@@ -287,7 +287,6 @@ export function fieldName(t: T, col: string): string {
     case "seeking": return t("找实习还是全职", "internship or full-time");
     case "target_roles": return t("想做的方向", "directions you want");
     case "target_places": return t("想去的地方", "places you want");
-    case "daily_limit": return t("每天想投几份", "jobs per day");
     case "timezone": return t("你的时区", "time zone");
     case "locale": return t("网页语言", "page language");
     case "pref_view": return t("看岗位的方式", "how jobs are shown");
@@ -360,7 +359,7 @@ const added = (d: Detail | null | undefined, table: string) => d?.tables.find((x
 function wantText(t: T, action: string): string {
   switch (action) {
     case "jobs_add": return t("加一个岗位", "add a job");
-    case "jobs_pick": return t("挑今天要投的岗位", "pick today's jobs to apply to");
+    case "jobs_pick": return t("从岗位库挑要投的岗位", "pick jobs to apply to from the job library");
     case "jobs_want": return t("把岗位标成要投", "mark a job to apply to");
     case "jobs_unwant": return t("取消一个要投的岗位", "take a job off the to-apply list");
     case "hook": return t("运行一条命令", "run a command");
@@ -503,7 +502,7 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
     case "tailor_cancel": return on("撤销了这次定制材料", "Took back this tailoring");
     case "jobs_add": return on("加了一个岗位", "Added a job");
     // hands-off applying (lib/pick.ts): the day's jobs picked, one marked to apply to, a mark taken off
-    case "jobs_pick": return t("挑了今天要投的岗位", "Picked today's jobs to apply to");
+    case "jobs_pick": return t("从岗位库挑了要投的岗位", "Picked jobs to apply to from the job library");
     case "jobs_want": return on("把岗位标成要投", "Marked a job to apply to");
     case "jobs_unwant": return on("取消了一个要投的岗位", "Took a job off the to-apply list");
     case "jobs_import": return t("导入了岗位库", "Loaded the job library");
@@ -575,7 +574,7 @@ export function undoStateText(t: T, it: Pick<LogItem, "undo" | "undoWhy" | "resu
   if (it.undo === "done") return t("已撤回", "Taken back");
   // the reasons are not on the line (you changed it, or it may not be AI's): said in the note at the take-back
   if (it.undo === "partial") return t("撤回了一部分 · 有几处保持原样", "Partly taken back · some places stay as they are");
-  if (it.action === "api_on" || it.action === "api_off") return t("到「我的档案」改 →", "Change it in Profile →");
+  if (it.action === "api_on" || it.action === "api_off") return t("到「设置」改 →", "Change it in Settings →");
   if (it.result === "submitted") return t("已经交给公司，撤不回", "Already sent to the company; can't be taken back");
   return "";
 }

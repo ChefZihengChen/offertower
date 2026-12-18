@@ -30,7 +30,7 @@ export async function jobsImport(body: Record<string, unknown>): Promise<{ statu
     // real jobs are in: today's undecided sample cards give way to real ones (cards the user acted on stay)
     const sw = await replaceSampleFeeds();
     if (sw.removed > 0 && sw.added > 0) await writeState({ swapped: sw.added, swappedAt: Date.now() }).catch(() => {});
-    return { status: 200, body: { ok: true, ...r, file: path.relative(ROOT, files.jobs), see: "/today" } };
+    return { status: 200, body: { ok: true, ...r, file: path.relative(ROOT, files.jobs), see: "/library" } };
   } catch (e) {
     console.error("[open-jobhunt] job import failed", e);
     return { status: 422, body: { ok: false, code: "bad_file", message: e instanceof Error ? e.message : "The file could not be read." } };

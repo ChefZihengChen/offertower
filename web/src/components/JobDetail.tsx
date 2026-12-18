@@ -1,5 +1,5 @@
 // Everything a card shows, top to bottom (PRD F10: "从匹配分开始都要展示，顺序以后定"). A plain component: used inside
-// the swipe deck (client) and on server pages alike. The order and look here are a first cut; presentation comes later.
+// the job library's rows (client) and on server pages alike. The order and look here are a first cut; presentation comes later.
 import { cleanCompany, payFields, payIn, payLine, type CustomPay } from "@/app/add/posting";
 import { companyWord } from "@/components/company";
 import { SampleTag } from "@/components/TailorAll";

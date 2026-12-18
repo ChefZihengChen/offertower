@@ -31,7 +31,7 @@ export function Filters({ locale, filters, sort, place, mine, changes, clear }: 
     if (!form) return;
     const d = new FormData(form);
     const v = (k: string) => String(d.get(k) ?? "");
-    const f: LibraryFilters = { q: v("q").trim(), company: v("company").trim(), place: v("place").trim(), sponsor: v("sponsor"), fn: v("fn"), level: v("level") === "all" ? "all" : "" };
+    const f: LibraryFilters = { q: v("q").trim(), company: v("company").trim(), place: v("place").trim(), sponsor: v("sponsor"), fn: v("fn"), level: v("level") === "all" ? "all" : "", todo: filters.todo };
     const qs = libraryQs({ filters: f, sort, page: 0, view: "list", snap: "" });
     go(qs ? `/library?${qs}` : "/library");
   }

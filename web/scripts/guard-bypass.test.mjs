@@ -147,7 +147,7 @@ test("every address of the app that takes a POST is one of: the user's on the pa
     "api/profile/route.ts": "the profile (waits)",
     "api/lang/route.ts": "the page's language",
     "api/events/route.ts": "what was pressed, for the user's own counts on this computer",
-    "api/feed/route.ts": "today's jobs picked again",
+    "api/feed/route.ts": "retired: answers 410, changes nothing",
     "api/tasks/route.ts": "\"hand it to your AI\": a task for the chat AI (waits)",
     "api/track/ask/route.ts": "\"did you apply?\" answered (waits, with applied)",
     "api/track/cards/[id]/route.ts": "an application's progress and notes (waits, with applied)",
