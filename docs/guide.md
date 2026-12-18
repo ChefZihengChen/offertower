@@ -80,6 +80,19 @@ press "Tailor materials" or "Save".
 
 A job the page is working on is left alone by the AI in the chat. To do it in the chat, press "Pause" on the page first.
 
+## Changing how your materials are written
+
+The resume and the short answers each follow a short writing list, under "Writing" on the Settings page. Click an item
+to change it; you can also add, delete, or go back to the defaults. Or tell your AI, for example "keep why company to
+two or three sentences", and it adds that to the list. The page marks what your AI added.
+
+- The lists only say how to write: how much, in what order, how long, what to keep. The grey box under each list holds
+  the rules that keep the AI from making things up. They cannot be changed, and they win when the two disagree.
+- The lists apply to materials written from then on. Finished materials do not change by themselves; to rewrite one,
+  press "Tailor again" on it.
+- To add experience, papers, certificates and other facts, go to "Profile". If no kind fits, pick "Publications" or
+  give it a name of your own.
+
 ## Updating to a new version
 
 1. Stop the app (`Ctrl+C`), run `git pull` in the project folder, then `npm install` and `npm run dev`.
