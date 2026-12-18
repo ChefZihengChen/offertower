@@ -118,7 +118,7 @@ test("the big-company jobs on the pages, in both languages", { timeout: 300_000 
   // on, just brought in: the line says so with a way to search; the profile shows the numbers; not asked again
   await inDb((q) => q("update refresh_state set extra_choice = 'on', extra_ok_at = now(), extra_first_done_at = now(), extra_first_added = 2, extra_data_at = now(), last_success_at = now()"));
   page = await html("/library", "zh");
-  assert.match(page, /data-extra-line="R1"[\s\S]*新增 2 个岗位[\s\S]*去岗位库看 →/);
+  assert.match(page, /data-extra-line="R1"[\s\S]*新增 2 个岗位/);   // already in the library: no link to it
   assert.doesNotMatch(page, ASK);
   assert.match(await html("/settings", "en"), /On · 2 jobs in your library, data from/);
   // the summary of the folded block is the real state, not a placeholder
