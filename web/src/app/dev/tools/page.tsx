@@ -25,7 +25,7 @@ export default async function Tools() {
     [t("建档", "Onboarding"), p?.onboarded_at ? t("已完成", "done") : t("没完成", "not done")],
     [t("事实", "Facts"), String(s?.facts ?? 0)],
     [t(`今天（${day}）的推送`, `Today's feed (${day})`), s?.feed == null ? t("还没出", "not made yet") : t(`${s.feed} 个`, `${s.feed} jobs`)],
-    [t("卡片 / 想投", "Cards / wanted"), `${s?.cards ?? 0} / ${s?.wanted ?? 0}`],
+    [t("卡片 / 定制过材料", "Cards / sent to tailoring"), `${s?.cards ?? 0} / ${s?.wanted ?? 0}`],
     [t("今天的份数", "Today's limit"), t(`用了 ${quota.used}，上限 ${quota.limit}`, `${quota.used} used of ${quota.limit}`)],
   ];
   return (
@@ -41,7 +41,7 @@ export default async function Tools() {
       <ToolButtons locale={locale} />
       <div className="mt-6 flex flex-wrap gap-4 text-sm">
         <Link href="/today" className="text-blue-700 underline">{t("去今天的岗位", "Go to today's jobs")}</Link>
-        <Link href="/apply" className="text-blue-700 underline">{t("去要投的", "Go to the to-apply list")}</Link>
+        <Link href="/apply" className="text-blue-700 underline">{t("去等待投递", "Go to Ready to apply")}</Link>
       </div>
     </div>
   );

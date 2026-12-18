@@ -231,6 +231,9 @@ test("the stop check is a few milliseconds, also with the file read from disk ea
 test("the chain, the file and the database are compared; the first wrong row is named; a file only behind is not tampering", async () => {
   const dir = mk();
   const gv = createGuard({ db, dir, appendOnlyFlag: false });
+  // a guard's start gives the runs an earlier one left without an end their end row (as after kill -9; the tests above share this
+  // database and left some): counted from after that
+  await gv.ready();
   const before = (await rows("select count(*)::int as n from ai_log"))[0].n;
   for (let i = 0; i < 3; i++) { const b = await gv.begin({ actor: "chat_ai", action: "doctor" }); await gv.end(b.runId); }
   await gv.syncFile();

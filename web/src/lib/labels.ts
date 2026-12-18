@@ -589,9 +589,11 @@ export const ERRORS: Record<string, L> = {
   failed: { zh: "我们这边出了点问题，刚才的操作没有完成。请再试一次；如果一直不行，过几分钟再来。", en: "Something went wrong on our side and this did not go through. Please try again; if it keeps failing, come back in a few minutes." },
   network: { zh: "网络连不上，刚才的操作没有保存。请检查网络后再试一次。", en: "The network could not be reached, so this was not saved. Please check your connection and try again." },
   signin: { zh: "请求被拒绝了，请刷新页面再试。", en: "The request was refused. Refresh the page and try again." },
+  // what only the user does on this page (lib/guard pageOnly): the page was open from before the app was last updated, or its cookie is gone
+  web_page_only: { zh: "没做成：这一步只能在这个网页上点。请刷新页面，再点一次。", en: "Not done: this only works from this page. Reload the page and press again." },
   bad_request: { zh: "提交的内容不完整。请刷新页面后再试一次。", en: "What was sent is incomplete. Please reload the page and try again." },
   bad_timezone: { zh: "这个时区我们不认识。请从列表里选一个。", en: "We do not recognise this time zone. Please pick one from the list." },
-  bad_daily_limit: { zh: "每天想投几份要填 1 到 50 之间的整数。", en: "Jobs per day must be a whole number from 1 to 50." },
+  bad_daily_limit: { zh: "每天投几份要填 1 到 50 之间的整数。", en: "Jobs per day must be a whole number from 1 to 50." },
   bad_apply_style: { zh: "投递授权没存上，请重新选一次。", en: "Your choice was not saved. Please pick again." },
   bad_f1_work: { zh: "CPT 或 OPT 这一题没存上，请重新选一次。", en: "Your CPT or OPT answer was not saved. Please pick again." },
   bad_apply_auth: { zh: "投递授权没存上，请重新选一次。", en: "Your choice was not saved. Please pick again." },
@@ -609,18 +611,29 @@ export const ERRORS: Record<string, L> = {
   not_found: { zh: "这一条已经不在了。请刷新页面看最新的内容。", en: "This item no longer exists. Please reload the page to see the current list." },
   empty: { zh: "内容太短了。请多写一点再提交。", en: "This is too short. Please write a little more and submit again." },
   no_facts: { zh: "档案里还没有事实，写不出简历。请先让你的 AI 帮你建档（说“开始”），或在「我的档案」里加几条经历。", en: "Your profile has no facts yet, so a resume cannot be written. Ask your AI to help you start (say “start”), or add a few facts in your profile." },
+  no_tool: { zh: "这台电脑上没找到 Claude Code 或 Codex。装好其中一个并登录，再点一次。", en: "Claude Code or Codex was not found on this computer. Install one, sign in, then press again." },
+  sample_job: { zh: "这是样例岗位，不能定制。", en: "This is a sample job, so it cannot be tailored." },
+  not_ready: { zh: "这个岗位还没有写好的材料。", en: "There are no finished materials for this job yet." },
+  not_wanted: { zh: "这个岗位已经不在「等待投递」里了。请刷新页面看最新的内容。", en: "This job is no longer in Ready to apply. Please reload the page to see the current list." },
+  busy: { zh: "这个岗位正在准备，请稍等一会儿。", en: "This job is being prepared. Please wait a moment." },
 };
 export const errorText = (locale: Locale, code: string | null | undefined) => (ERRORS[code ?? ""] ?? ERRORS.failed)[locale];
 
 export type Reply<T> = { ok: true; data: T } | { ok: false; status: number; code: string; data: Record<string, unknown> | null };
 
+/** Added to a request so that it still arrives when the page is reloaded or left right after the press. The browser takes
+ *  at most 64 KB this way: a longer body (a pasted posting) goes out the plain way. */
+export const keepalive = (body: string) => new Blob([body]).size < 60_000;
+
 /** POST JSON (or a form) from a page and always come back with an answer: a fetch that throws, a status that is not
- *  2xx and a body that is not JSON all become { ok: false, code }, so no caller can fail silently or show raw text. */
-export async function send<T = Record<string, unknown>>(url: string, body?: unknown, method = "POST"): Promise<Reply<T>> {
+ *  2xx and a body that is not JSON all become { ok: false, code }, so no caller can fail silently or show raw text.
+ *  keep: for a press that must not be lost when the page is left before the answer (components/keep.ts). */
+export async function send<T = Record<string, unknown>>(url: string, body?: unknown, method = "POST", keep = false): Promise<Reply<T>> {
   let r: Response;
   try {
-    r = await fetch(url, body instanceof FormData ? { method, body }
-      : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
+    const text = body instanceof FormData ? null : JSON.stringify(body ?? {});
+    r = await fetch(url, text === null ? { method, body: body as FormData }
+      : { method, headers: { "Content-Type": "application/json" }, body: text, ...(keep && keepalive(text) ? { keepalive: true } : {}) });
   } catch {
     return { ok: false, status: 0, code: "network", data: null };
   }

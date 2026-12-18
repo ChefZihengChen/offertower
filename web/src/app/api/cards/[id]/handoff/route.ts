@@ -3,14 +3,16 @@ import { applyAuth } from "@/lib/apply-auth";
 import { localOrigin } from "@/lib/local-origin";
 import { getUser } from "@/lib/auth";
 import { one } from "@/lib/db";
+import { STALE_PACK } from "@/lib/cards";
 import { logEvent } from "@/lib/events";
 import { extToken } from "@/lib/ext-token";
-import { getProfile } from "@/lib/feed";
+import { factsOnFile, getProfile, stamp } from "@/lib/feed";
 import { gateForExtension, noteHandoff } from "@/lib/guard";
 import { applyUrl, type Form } from "@/lib/form";
 import { resumeDoc } from "@/lib/pdf";
-import { headerProblem } from "@/lib/resume";
+import { asCorrected, asKept, headerProblem, issuesNow } from "@/lib/resume";
 import type { Issue, Resume } from "@/lib/types";
+import { skillsIn } from "@/lib/vocab";
 import { isWorkdayKey, workdayProfile, workdayUrl } from "@/lib/workday-pack";
 import { freeToWork, mayWork } from "@/lib/work-auth";
 
@@ -31,8 +33,8 @@ export async function GET(req: Request, ctx: RouteContext<"/api/cards/[id]/hando
     return Response.json({ error: "fill_not_allowed", code: "fill_not_allowed", profile_url: `${localOrigin(req)}/profile#apply-auth`,
       message: "You chose to fill application forms yourself, so the extension gets nothing. Change it on the profile page if you want the extension to fill forms.",
       zh: "你选的是自己填申请表，所以插件拿不到任何内容。想让插件填表，请到「我的档案」里改。" }, { status: 403, headers: { "Cache-Control": "no-store" } });
-  const pack = await one<{ resume: Resume; issues: Issue[]; form: Form | null; job_key: string | null; company: string | null; title: string | null; url: string | null }>(
-    `select p.resume, p.issues, p.form, c.job_key, j.company, j.title, j.url
+  const pack = await one<{ mode: string; resume: Resume; issues: Issue[]; stale: boolean; at: string; form: Form | null; job_key: string | null; company: string | null; title: string | null; url: string | null }>(
+    `select p.mode, p.resume, p.issues, (${STALE_PACK}) as stale, ${stamp("p.updated_at")} as at, p.form, c.job_key, j.company, j.title, j.url
        from packs p join cards c on c.id = p.card_id left join jobs j on j.job_key = c.job_key
       where p.card_id = $1 and p.user_id = $2 and c.user_id = $2`, [id, u.id]);
   // a Workday job (experimental): the form cannot be read here, so the pack carries no questions, only the profile
@@ -49,7 +51,8 @@ export async function GET(req: Request, ctx: RouteContext<"/api/cards/[id]/hando
   const form = got?.form ?? pack.form;
   // settled: the questions were just re-worked under today's rules and profile; otherwise the stored list is sent with its profile answers taken off
   const settled = !!got?.reworked;
-  const doc = pack.issues.length ? null : await resumeDoc(pack.resume, header);
+  const onFile = await factsOnFile(u.id);
+  const doc = issuesNow(pack, onFile, p, { skillsIn }).length ? null : await resumeDoc(asKept(pack.resume, asCorrected(onFile), p), header);
   const pdf = doc && doc.pages === 1 ? Buffer.from(doc.bytes).toString("base64") : null;
   const who = (header.name || "Resume").replace(/[^A-Za-z0-9]+/g, "");
   const co = (pack.company ?? "").replace(/[^A-Za-z0-9]+/g, "");

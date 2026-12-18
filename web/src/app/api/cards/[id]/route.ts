@@ -2,24 +2,29 @@ import { after, NextResponse } from "next/server";
 import { closeTailorTask, ensureTailorTask } from "@/lib/agent";
 import { claimDraft, draftAnswers, prepare } from "@/app/apply/form-pack";
 import { getUser } from "@/lib/auth";
-import { claimPrep, PREP_COLS, touched } from "@/lib/cards";
+import { cardView, claimPrep, PREP_COLS, touched } from "@/lib/cards";
 import { one, q } from "@/lib/db";
 import type { Form } from "@/lib/form";
 import { logEvent } from "@/lib/events";
+import { guard, pageOnly } from "@/lib/guard";
 import { SKIP_REASONS } from "@/lib/labels";
 import { quotaOf, QuotaFull } from "@/lib/quota";
+import { pause, resume, tailor } from "@/lib/tailor-run";
 import { track } from "@/lib/track";
-import { JobClosed, want } from "@/lib/want";
+import { JobClosed, remove, restore, save, undo, unsave, want } from "@/lib/want";
 
 // "want" and "retry" start a pack after the answer is sent; it may take a few minutes, so the request may live that
 // long instead of the host's short default (P0-5). A pack cut off anyway shows as failed after 10 minutes (lib/cards.ts).
 export const maxDuration = 300;
 
+const PAGE_ONLY = ["tailor", "resume", "save", "unsave", "retry", "answers"];
 const STATE = `c.id::int, c.decision, c.skip_reasons, ${PREP_COLS}, c.apply_clicked::text, c.applied_at::text`;
 
-// What a user does to one card: want / skip (with optional reasons) / undo, click through to apply, tick applied,
-// retry a failed pack, write the form's open answers again. Wanting starts the pack in the background and is refused with 429 past today's limit.
-// Every answer carries the day's quota so the page can show what is left.
+// What a user does to one card: tailor (the page starts the user's own AI, lib/tailor-run.ts) / pause / resume / undo it,
+// save / unsave, remove a ready job from the list / restore it, skip (with optional reasons), click through to apply, tick
+// applied, retry a failed pack, write the form's open answers again. "want" marks a job without starting anything (the AI in
+// a chat uses the same). Marking a job starts its pack in the background and is refused with 429 past today's limit.
+// Every answer carries stage and auto (lib/queue.ts) and the day's quota, so the page can show where the job stands.
 // Every statement names the user as well as the card.
 export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
   const u = await getUser();
@@ -29,10 +34,55 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
   const card = await one<{ id: number; decision: string; prep: string; prep_error: string | null }>(
     `select c.id::int, c.decision, ${PREP_COLS} from cards c where c.id = $1 and c.user_id = $2`, [id, u.id]);
   if (!card) return NextResponse.json({ error: "not found" }, { status: 404 });
+  // starting the user's AI, letting it go on, the saved list, and writing the pack or the form's answers again (in place of what is
+  // there) are the user's own presses on the page (lib/guard pageOnly)
+  if (PAGE_ONLY.includes(body.action ?? "")) { const no = pageOnly(req); if (no) return no; }
   const view = typeof body.view === "string" ? body.view.slice(0, 40) : null;
-  const state = async () => ({ ...(await one<Record<string, unknown>>(`select ${STATE} from cards c where c.id = $1 and c.user_id = $2`, [id, u.id])), quota: await quotaOf(u.id) });
+  const state = async () => {
+    const [row, at, quota] = await Promise.all([
+      one<Record<string, unknown>>(`select ${STATE} from cards c where c.id = $1 and c.user_id = $2`, [id, u.id]), cardView(u.id, id), quotaOf(u.id)]);
+    return { ...row, stage: at?.stage ?? null, auto: at?.auto ?? null, quota };
+  };
+  /** The action does not fit where the job stands: nothing changed, and the answer says where it stands. */
+  const conflict = async (error: string) => NextResponse.json({ ...(await state()), error }, { status: 409 });
 
   switch (body.action) {
+    case "tailor":
+      try {
+        const r = await tailor(u.id, "feed", { cardId: id }, view, body.force === true);
+        if ("error" in r) return r.error === "not_found" ? NextResponse.json({ error: "not found" }, { status: 404 }) : conflict(r.error);
+        if (r.already) return NextResponse.json({ ...(await state()), already: true });
+      } catch (e) {
+        if (e instanceof QuotaFull) return NextResponse.json({ error: "quota_full", quota: e.quota }, { status: 429 });
+        if (e instanceof JobClosed) return conflict("job_closed");
+        throw e;
+      }
+      break;
+    case "pause":
+      await pause(u.id, id);
+      break;
+    case "resume": {
+      const r = await resume(u.id, id);
+      if ("error" in r) return conflict(r.error);
+      break;
+    }
+    case "save":
+      try {
+        await save(u.id, "feed", { cardId: id }, view);
+      } catch (e) {
+        if (e instanceof JobClosed) return conflict("job_closed");
+        throw e;
+      }
+      break;
+    case "unsave":
+      await unsave(u.id, id, view);
+      break;
+    case "remove":
+      if (!(await remove(u.id, id, view))) return conflict("not_wanted");
+      break;
+    case "restore":
+      if (!(await restore(u.id, id, view))) return conflict("not_ready");
+      break;
     case "want":
       // one database call checks the day's count, uses an extra when the day's own places are gone, and writes
       try {
@@ -44,10 +94,10 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
       }
       break;
     case "skip":
+      await closeTailorTask(u.id, id);   // first: the AI working on it stops, and nothing it brings is kept
       // a card the user wanted gives its place (or its extra) back before it is skipped
       if (card.decision === "want") await q("select release_card($1::uuid, $2::bigint, false)", [u.id, id]);
       await q("update cards set decision = 'skip', decided_at = now() where id = $1 and user_id = $2", [id, u.id]);
-      await closeTailorTask(u.id, id);
       await logEvent(u.id, "swipe", { cardId: id, view, data: { dir: "skip" } });
       break;
     case "reasons": {
@@ -56,12 +106,14 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
       await logEvent(u.id, "skip_reasons", { cardId: id, view, data: { reasons } });
       break;
     }
-    case "undo":
-      // back to pending; the place in today's limit, or the extra the card used, is given back in the same step
-      await q("select release_card($1::uuid, $2::bigint, false)", [u.id, id]);
-      await closeTailorTask(u.id, id);
-      await logEvent(u.id, "undo", { cardId: id, view });
+    case "undo": {
+      // back to the saved list or to undecided; the place in today's limit is given back in the same step (lib/want.ts)
+      const run = (await cardView(u.id, id))?.auto;
+      await undo(u.id, id, view);
+      // the user took a tailoring back here: said in the AI log too (the job's number only), next to the line of the run it ended
+      if (run) void guard.note({ event: "tailor_cancel", actor: "user", action: "tailor_cancel", subject: `card:${id}`, note: run.state });
       break;
+    }
     case "retry":
       // only for a card the user wants, and never while a run that may still be alive is in progress (P1-10)
       if (card.decision !== "want") return NextResponse.json({ ...(await state()), error: "not_wanted" }, { status: 409 });
@@ -94,8 +146,8 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
       await logEvent(u.id, "apply_click", { cardId: id });
       break;
     case "applied":
-      await track.markApplied(u.id, id, "user");
       await closeTailorTask(u.id, id);
+      await track.markApplied(u.id, id, "user");
       await logEvent(u.id, "applied", { cardId: id });
       break;
     case "unapplied":
@@ -113,9 +165,14 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/cards/[id]">) {
   const id = Number((await ctx.params).id);
   if (!Number.isInteger(id)) return NextResponse.json({ error: "not found" }, { status: 404 });
   // answers: the state of the run that writes the form's open answers; one that never reported back counts as failed
-  const c = await one(`select c.id::int, c.decision, ${PREP_COLS},
+  const c = await one<Record<string, unknown>>(`select c.id::int, c.decision, ${PREP_COLS},
       (select case when d.state = 'running' and d.started_at < now() - interval '6 minutes' then 'failed' else d.state end
          from form_drafts d where d.card_id = c.id and d.user_id = c.user_id) as answers
     from cards c where c.id = $1 and c.user_id = $2`, [id, u.id]);
-  return c ? NextResponse.json(c) : NextResponse.json({ error: "not found" }, { status: 404 });
+  if (!c) return NextResponse.json({ error: "not found" }, { status: 404 });
+  const at = await cardView(u.id, id);
+  // what the last draft was refused for, when that is why the run ended
+  const refused = at?.auto?.error === "check_failed"
+    ? (await one<{ last_error: unknown }>("select last_error from tasks where user_id = $1 and card_id = $2 and kind = 'tailor' and status = 'open'", [u.id, id]))?.last_error : null;
+  return NextResponse.json({ ...c, stage: at?.stage ?? null, auto: at?.auto ?? null, ...(Array.isArray(refused) ? { problems: refused.slice(0, 5) } : {}) });
 }

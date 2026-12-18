@@ -123,7 +123,7 @@ export function Onboarding({ locale, profile, email, factCount: count, plan }: {
           <p><span className="text-2xl font-semibold">{count}</span> {t("条事实", "facts")}</p>
           <p className="mt-1 text-slate-500">{t("简历只能用这些事实。可以在「我的档案」里看、改、删。", "Resumes may use only these. See, edit or delete them in your profile.")}</p>
           <Link href="/profile" className="mt-2 inline-block text-xs underline">{t("我的档案", "Profile")}</Link>
-          {count > 0 && <p className="mt-2 text-slate-500">{t("用这些事实写成的底稿简历在导航栏的「简历」里。", "The base resume written from them is under Resume in the navigation.")} <Link href="/resume" className="underline">{t("看简历", "Open it")}</Link></p>}
+          {count > 0 && <p className="mt-2 text-slate-500">{t("用这些事实写成的底稿简历在「我的档案」的「简历」里。", "The base resume written from them is under Resume in your profile.")} <Link href="/profile#resume"className="underline">{t("看简历", "Open it")}</Link></p>}
         </div>
         {ready ? toToday : (
           <p className="text-slate-500 max-lg:hidden">{t(`还差：${missing.map((m) => m.zh).join("、")}。填完就开始推送。`, `Still needed: ${missing.map((m) => m.en).join(", ")}. The feed starts once they are done.`)}</p>
@@ -281,7 +281,7 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
       </div>
       {!compact && (
         <div>
-          <span className={label} id="q-daily-limit">{t("7. 每天想投几份？", "7. How many jobs a day do you want to apply to?")}</span>
+          <span className={label} id="q-daily-limit">{t("7. 每天投几份？", "7. How many jobs a day do you want to apply to?")}</span>
           <div className="flex flex-wrap items-center gap-2" role="group" aria-labelledby="q-daily-limit">
             {[3, 5, 10, 20].map((n) => (
               <button type="button" key={n} aria-pressed={Number(limit) === n} onClick={() => setLimit(String(n))}
@@ -291,7 +291,7 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
             ))}
             <label className="flex items-center gap-1.5 text-sm text-slate-600">{t("或", "or")}
               <input type="number" inputMode="numeric" min={1} max={50} value={limit} onChange={(e) => setLimit(e.target.value)} aria-invalid={!limitOk || undefined}
-                aria-label={t("每天想投几份（1 到 50）", "Jobs per day (1 to 50)")} className={`w-20 rounded-md border px-2 py-1.5 ${limitOk ? "border-slate-300" : "border-rose-500"}`} />
+                aria-label={t("每天投几份（1 到 50）", "Jobs per day (1 to 50)")} className={`w-20 rounded-md border px-2 py-1.5 ${limitOk ? "border-slate-300" : "border-rose-500"}`} />
               {t("份（1–50）", "(1–50)")}
             </label>
           </div>
@@ -404,14 +404,14 @@ function WhatNext({ locale, complete }: { locale: Locale; complete: boolean }) {
         : t("先到这儿，已经讲的都保存了。接下来是这样：", "Paused here. Everything so far is saved. What happens now:")}</p>
       <ol className="mt-1.5 list-decimal space-y-1.5 pl-5">
         <li>
-          {t("你的底稿简历在导航栏的「简历」里：它只用刚才记下的事实写成，在那一页可以重新生成、存成 PDF。", "Your base resume is under Resume in the navigation. It is written only from the facts just recorded; on that page you can rebuild it and save it as a PDF.")}{" "}
-          <Link href="/resume" className="font-medium underline">{t("看我的简历", "Open my resume")}</Link>
+          {t("你的底稿简历在「我的档案」的「简历」里：它只用刚才记下的事实写成，在那里可以重新生成、存成 PDF。", "Your base resume is under Resume in your profile. It is written only from the facts just recorded; there you can rebuild it and save it as a PDF.")}{" "}
+          <Link href="/profile#resume"className="font-medium underline">{t("看我的简历", "Open my resume")}</Link>
         </li>
         <li>
           {t("每天按你的条件挑一批新岗位，放在「今天的岗位」。", "Each day a new set of jobs picked for your answers is on Today.")}{" "}
           <Link href="/today" className="font-medium underline">{t("去看今天的岗位", "See today's jobs")}</Link>
         </li>
-        <li>{t("看到想投的岗位就点「想投」：我们按这个岗位改写简历、备好申请表的答案，你检查之后自己去公司网站提交。", "Press Want on a job you like: we tailor your resume to it and prepare the answers for its application form. You check them and submit on the company's site yourself.")}</li>
+        <li>{t("看到合适的岗位，点【定制材料】：你的 AI 按这个岗位改写简历、备好申请表的答案，写好后出现在「等待投递」。你检查之后自己提交。还没想好的先点【收藏】。", "Press \"Tailor materials\" on a job you like: your AI tailors your resume to it and prepares the form answers, and the job shows up in Ready to apply. You check them and submit yourself. Not sure yet? Press \"Save\".")}</li>
       </ol>
       <p className="mt-1.5">{complete
         ? t("还想补充经历，随时接着跟你的 AI 说，或者到「我的档案」里加。", "To add more experience, tell your AI at any time or add it in your profile.")

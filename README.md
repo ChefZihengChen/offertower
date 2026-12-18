@@ -20,8 +20,8 @@ limits, your data, deleting it, troubleshooting)
 ### What it does
 
 - Turns your old resume and what you tell it into individual **facts**, each one traced back to your own words.
-- Writes a one-page base resume, then tailors it to each job posting, along with the written questions on the
-  application form.
+- Writes a one-page base resume. Press **Tailor materials** on a job and your own AI writes a resume for that posting,
+  along with the written questions on the application form.
 - Checks every line against your facts: a number, employer, title, date or skill you never stated is rejected.
 - Ranks jobs by whether you need sponsorship, your status, your target roles and your locations, and marks each
   employer's past H-1B filing record and what the posting says about sponsorship.
@@ -37,8 +37,8 @@ The person and the jobs below are fictional (sample data).
 | Today's jobs | A job, with its sponsorship record |
 | --- | --- |
 | ![Today's jobs, ranked against the profile](docs/images/today.en.png) | ![Job details with the H-1B filing record](docs/images/job.en.png) |
-| **Base resume, checked against your facts** | **Hand a job to your AI** |
-| ![Base resume marked as checked against the facts](docs/images/resume.en.png) | ![The phrase to give your AI for tailoring](docs/images/hand-to-ai.en.png) |
+| **Base resume, checked against your facts** | **Finished materials, ready to apply** |
+| ![Base resume marked as checked against the facts](docs/images/resume.en.png) | ![Jobs being tailored, and finished ones with Open link and Auto-fill application](docs/images/ready.en.png) |
 
 ---
 
@@ -85,9 +85,22 @@ Reading your old resume, recording your experience and writing resumes need AI. 
 you already use on this computer, on your existing subscription, so the app needs no API key. **Keep the web app
 running** (`npm run dev` from Part 1) the whole time.
 
-The AI talks to the app only through one small command in the repository root, `node oj.mjs`. The app checks every
-resume and answer it hands back against your facts: anything with a number, employer, title, date or tool you never
-stated is sent back for a rewrite and never shows up on the page.
+No AI tool on this computer yet? Install [Claude Code](https://code.claude.com/docs/en/quickstart) or
+[Codex](https://developers.openai.com/codex/cli) and sign in with your subscription.
+
+There are two ways to put your AI to work:
+
+- **In a chat** (Claude Code, Codex or Antigravity). You open the tool in this folder and talk to it. It talks to the
+  app only through one small command in the repository root, `node oj.mjs`. Your profile and base resume are made this
+  way.
+- **From the page** (Claude Code or Codex). You press **Tailor materials** on a job, and the app starts that tool on
+  your computer in the background. The tool gets text and gives back text: in these runs it cannot read files, go
+  online or run commands. The page looks for the `claude` or `codex` command, or the Codex inside the ChatGPT desktop
+  app on a Mac. It must be signed in with your subscription. If both are there, choose one on the **Profile** page
+  under **AI for tailoring**.
+
+Either way, the app checks every resume and answer against your facts: anything with a number, employer, title, date
+or tool you never stated is sent back for a rewrite and never shows up on the page.
 
 To check the connection yourself first: with the app running, open a second terminal in the project folder and run
 
@@ -109,7 +122,7 @@ You can talk to your AI in English or Chinese.
 3. Say **start**. Give it your old resume (paste the text or give the file path), and answer the few questions only
    you can answer: whether you need sponsorship, your status, the roles and places you are looking for, and your
    graduation date.
-4. A few minutes later, the base resume that passed the check is on the **Resume** page.
+4. A few minutes later, the base resume that passed the check is on the **Profile** page, under **Resume**.
 
 ### Codex
 
@@ -131,6 +144,8 @@ You can talk to your AI in English or Chinese.
 1. Start a new conversation in Antigravity and choose **New Project → Add Folder**, then pick this project folder.
 2. Say **start**, then as above. Antigravity reads the steps in `.agents/skills/`.
 3. In the default Auto mode, commands like `node oj.mjs` run directly. If it stops to ask for permission, allow it.
+4. The page cannot start Antigravity, so **Tailor materials** needs Claude Code or Codex. With Antigravity alone, do
+   the tailoring in the chat: say **apply to 5 jobs today**, or paste a posting and ask for the application materials.
 
 ### Get real jobs
 
@@ -153,35 +168,44 @@ node oj.mjs jobs import
 - `--limit 300` reads 300 job boards first, which takes a few minutes. Without it, it reads all of them: about ten
   minutes the first time, depending on your connection. If it stops half way, run it again and it carries on; later
   runs are much faster.
-- After the first import of real jobs, the fictional sample jobs are removed (the ones you already marked **Want** stay).
+- After the first import of real jobs, the fictional sample jobs are removed (the ones you saved stay). Sample jobs are
+  for practice: no materials are made for them.
 - It costs nothing: postings are read by rules on your computer. See `pipeline/README.md`.
 
 ### Add the browser extension (optional, 1 minute)
 
 Load the `extension` folder in desktop Chrome as [`extension/README.md`](extension/README.md) describes. Then press
-**Apply** on an application page: the company's form opens already filled in, you check it, and you press Submit
-yourself.
+**Auto-fill application** on a finished job: the company's form opens, the extension fills it in, you check it, and you
+press Submit yourself.
 
 ### Day to day
 
-1. When you want new jobs, say **refresh jobs** (once a day is enough). Open **Today** in the app, swipe through or scan the list, and mark the jobs you **Want**.
-2. After you pick, the page shows one sentence, **tailor all my jobs**: copy it to your AI. It tailors every job you
-   want and hands each one to the app to check; the page updates itself.
-3. Rather not pick yourself? Tell your AI **apply to 5 jobs today** (1 to 30). It shows you a list and asks once, then
-   writes the resumes and answers; this uses some of your AI plan.
-4. Go to **To apply** at the top and press **Start applying**. With the extension, up to 5 forms open at once and each
-   is filled when you switch to it. Without it, you go one job at a time and copy the answers from the page. Check what
-   is yellow, answer what is red, and click Submit yourself. To keep the extension from filling forms, choose **Prepare
-   materials only** under **What you let us do** on the Profile page; only you can change this, not your AI.
-5. For a job you found elsewhere, use **Add a job** at the top to paste its link or the full posting, or paste the
-   posting to your AI and ask for the application materials.
+1. When you want new jobs, say **refresh jobs** to your AI (once a day is enough). Open **Today** in the app and swipe
+   through or scan the list.
+2. Press **Tailor materials** on a job you want to apply to. Your AI writes the resume and answers in the background,
+   usually in a minute or two, two jobs at a time, on your own plan. You can pause, resume or undo at any time.
+3. Not sure yet? Press **Save**. The job goes to **Saved** and uses none of your plan. **Tailor all** there does every
+   saved job.
+4. Finished jobs are in **Ready to apply**. **Open link** opens the posting. **Auto-fill application** opens the form and
+   the extension fills it in; **Open N at once** does up to 5. Without the extension, copy the answers from the page.
+   Check what is yellow, answer what is red, and click Submit yourself.
+5. For a job you found elsewhere, use **Add a job** at the top: paste its link or the full posting, then press **Tailor
+   materials**.
+6. Rather do it in a chat? Tell your AI **apply to 5 jobs today** (1 to 30): it shows you a list, asks once, then writes
+   the materials. Or paste a posting and ask for the application materials.
+
+To keep the extension from filling forms, choose **Prepare materials only** under **What you let us do** on the Profile
+page. Only you can change this, not your AI.
 
 ## Cost
 
 - The app itself is free and calls no paid service.
 - The AI work uses the Claude (Claude Code) or ChatGPT (Codex) plan you already have, or your Antigravity quota, under
   that tool's own rules.
-- No API key is needed or used anywhere. The app never calls an AI service itself.
+- Every **Tailor materials** uses some of that plan. **Save** uses none. If your plan runs out, the app pauses
+  everything and keeps what is half written; press **Resume** when the plan is back.
+- No API key is needed or used anywhere. The app does not connect to any AI service: it starts your own tool, and stops
+  if that tool is not signed in with a subscription.
 
 ## Data and privacy
 
@@ -189,8 +213,11 @@ yourself.
   never committed to Git.
 - Before your AI hands work to the app, it writes its drafts (which contain your old resume's text) to the `.oj/`
   folder in the project. That folder is never committed to Git either.
-- When you hand work to your AI, it reads your profile and the job posting, and that content is handled under that AI
-  tool's own terms.
+- When you press **Tailor materials**, your AI tool gets the posting, the form's written questions, your facts and your
+  base resume, and sends them to its own provider under that tool's terms. The name, email and phone in your resume
+  header are not included, nor are your visa answers. Your facts go as written, so leave contact details out of them.
+- In a chat, your AI can read your whole profile, including the resume header, but not your voluntary answers (gender,
+  race and the like). That is handled under the tool's own terms too.
 - The app's **Your data** page (`/privacy`) has the full explanation.
 - Found a privacy or security problem? Please report it privately, as described in [SECURITY.md](SECURITY.md).
 

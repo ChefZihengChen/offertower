@@ -44,18 +44,18 @@ export function DailyGoal({ locale, limit }: { locale: Locale; limit: number }) 
   return (
     <div className="rounded-lg border border-slate-200 p-4" data-daily-goal>
       <label className="flex flex-wrap items-center gap-3 text-sm">
-        <span className="font-medium">{t("每天想投几份", "Jobs per day")}</span>
+        <span className="font-medium">{t("每天投几份", "Jobs per day")}</span>
         <div className="flex gap-1.5">
           {[3, 5, 10, 20].map((n) => (
             <button key={n} type="button" disabled={busy} aria-pressed={Number(v) === n} onClick={() => save(String(n))}
               className={`rounded-md border px-3 py-1 ${Number(v) === n ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300"}`}>{n}</button>
           ))}
         </div>
-        <input type="number" min={1} max={50} value={v} disabled={busy} aria-label={t("每天想投几份", "Jobs per day")}
+        <input type="number" min={1} max={50} value={v} disabled={busy} aria-label={t("每天投几份", "Jobs per day")}
           onChange={(e) => setV(e.target.value)} onBlur={(e) => { if (e.target.value !== String(limit)) void save(e.target.value); }}
           className="w-20 rounded-md border border-slate-300 px-2 py-1" />
       </label>
-      <p className="mt-1.5 text-xs text-slate-500">{t("今天投完加排队到这个数，再想加一个时会先问你一声，不会拦着你。默认 10。", "Once the jobs you applied to today and the ones in line reach this number, we check with you before adding more; nothing is blocked. Default 10.")}</p>
+      <p className="mt-1.5 text-xs text-slate-500">{t("今天已投的和还没投的加起来到了这个数，再点【定制材料】会先问你一声，不会拦着你。收藏不算。默认 10。", "Once the jobs applied to today and the ones not sent yet reach this number, pressing \"Tailor materials\" asks you first; nothing is blocked. Saved jobs do not count. Default 10.")}</p>
       <p className="mt-1 text-xs text-slate-500">{t("每一份定制简历，你的 AI 大约要写两轮，所以数字越大，用掉的订阅额度越多，一天 20 份可能会碰到额度上限。", "Your AI writes each tailored resume in about two rounds, so the bigger the number, the more of your plan it uses; 20 a day may hit your plan's limit.")}</p>
       <p role={msg?.ok === false ? "alert" : "status"} className={`mt-2 min-h-5 text-sm ${msg?.ok === false ? "text-rose-700" : "text-emerald-700"}`}>{msg?.text ?? ""}</p>
     </div>
@@ -81,12 +81,16 @@ const KIND_LABEL: Record<string, { zh: string; en: string }> = {
 };
 
 type Draft = { id?: number; kind: string; org: string; role: string; start: string; end: string; statement: string };
+/** The dates on file: another fact about the same position may have the ones that count (lib/types.ts dates_told). */
+const datesOf = (f: Fact) => f.content.dates_told ?? { start: f.content.start, end: f.content.end };
 const draftOf = (f?: Fact): Draft => ({
   id: f?.id, kind: f?.kind ?? "accomplishment", org: f?.content.org ?? "", role: f?.content.role ?? "",
-  start: f?.content.start ?? "", end: f?.content.end ?? "", statement: f?.content.statement ?? "",
+  start: (f && datesOf(f).start) ?? "", end: (f && datesOf(f).end) ?? "", statement: f?.content.statement ?? "",
 });
+const range = (c: { start?: string | null; end?: string | null }) => [c.start, c.end].filter(Boolean).join(" – ");
 
-export function Facts({ locale, facts }: { locale: Locale; facts: Fact[] }) {
+/** oldDates: the facts whose own sentence still has a date the user has put right since (lib/resume.ts oldDateIn). */
+export function Facts({ locale, facts, oldDates }: { locale: Locale; facts: Fact[]; oldDates: number[] }) {
   const t = tFor(locale);
   const router = useRouter();
   const [editing, setEditing] = useState<Draft | null>(null);
@@ -128,9 +132,17 @@ export function Facts({ locale, facts }: { locale: Locale; facts: Fact[] }) {
                   <span className="w-8 shrink-0 text-xs text-slate-500">#{f.id}</span>
                   <div className="min-w-0 flex-1">
                     <p>{f.content.statement}</p>
-                    {(f.content.org || f.content.start) && <p className="text-xs text-slate-500">{[f.content.org, f.content.role, [f.content.start, f.content.end].filter(Boolean).join(" – ")].filter(Boolean).join(" · ")}</p>}
-                    {f.content.quote && f.content.quote !== f.content.statement && (
+                    {(f.content.org || datesOf(f).start) && <p className="text-xs text-slate-500">{[f.content.org, f.content.role, range(datesOf(f))].filter(Boolean).join(" · ")}</p>}
+                    {f.content.dates_told && (
+                      <p data-dates-told className="text-xs text-amber-800">{t(`日期和你最后改的 #${f.content.dates_told.by} 不一样，简历按 #${f.content.dates_told.by} 的写：${range(f.content)}。`,
+                        `These dates differ from #${f.content.dates_told.by}, which you changed last. Resumes use the ones in #${f.content.dates_told.by}: ${range(f.content)}.`)}</p>
+                    )}
+                    {oldDates.includes(f.id) && <p data-old-date className="text-xs text-amber-800">{t("这句话里还写着改之前的日期，简历不会用它。点「改」把这句也改一下。", "This sentence still has the earlier date; resumes do not use it. Press Edit to change it here too.")}</p>}
+                    {f.content.quote && !f.content.quote_before && f.content.quote !== f.content.statement && (
                       <details className="text-xs text-slate-500"><summary className="cursor-pointer">{t("原文出处", "Source")}</summary><p className="mt-1 whitespace-pre-wrap rounded bg-slate-50 p-2">{f.content.quote}</p></details>
+                    )}
+                    {f.content.quote_before && f.content.quote_before !== f.content.statement && (
+                      <details data-quote-before className="text-xs text-slate-500"><summary className="cursor-pointer">{t("原文出处（这是改之前的原文）", "Source (the text before you changed it)")}</summary><p className="mt-1 whitespace-pre-wrap rounded bg-slate-50 p-2">{f.content.quote_before}</p></details>
                     )}
                   </div>
                   {f.confirmed && <span className="shrink-0 text-xs text-emerald-700">{t("已确认", "Confirmed")}</span>}

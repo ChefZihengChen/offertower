@@ -16,6 +16,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import * as R from "../src/lib/resume.ts";
+import { pageHeaders } from "./fixtures/page.mjs";
 
 const WEB = path.join(import.meta.dirname, "..");
 const OJ = path.join(WEB, "..", "oj.mjs");
@@ -249,6 +250,17 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   }
   assert.equal(r.code, 2, r.text);
   assert.ok(r.out.issues.some((i) => i.where === "why_role"), r.text);
+  // handed in from a chat: the same rule on the language and on asides as for the page's own run
+  for (const [where, draft, says] of [
+    ["why_company", { ...answer, why_company: { answer: "我希望加入贵公司，做每周的销售报表。", fact_ids: [dash] } }, /Not in English/],
+    ["why_role", { ...answer, why_role: { answer: "I built a weekly sales dashboard in Tableau and SQL (based on the posting).", fact_ids: [dash] } }, /aside/],
+    ["数据工具", { ...answer, resume: { ...honest, skills: honest.skills.map((g, i) => (i ? g : { ...g, category: "数据工具" })) } }, /Not in English/],
+  ]) {
+    r = oj(["task", "submit", String(tailorId), write("tailor-lang.json", draft)], env);
+    assert.equal(r.code, 2, r.text);
+    const issue = r.out.issues.find((i) => i.where === where);
+    assert.match(typeof issue?.problem === "string" ? issue.problem : issue?.problem.en ?? "", says, r.text);
+  }
   // before the AI tailors it, the job's resume is the base resume, not the facts as written
   assert.match(await (await get(`${base}/apply/${cardId}`)).text(), /Weekly Reporting/);
   r = oj(["task", "submit", String(tailorId), write("tailor.json", answer)], env);
@@ -280,7 +292,8 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
 
   // the user changes the wording by hand: the same check runs, and an unbacked claim blocks the PDF until it goes
   const g = honest.experience.findIndex((x) => x.bullets.length);
-  const edit = (text) => page(`/api/cards/${cardId}/resume`, { method: "POST", body: JSON.stringify({ edits: [{ group: "experience", g, b: 0, heading: "Dashboard", text }] }) });
+  // the user's own edit, on the page (the address refuses any other caller: scripts/guard-bypass.test.mjs)
+  const edit = async (text) => page(`/api/cards/${cardId}/resume`, { method: "POST", headers: await pageHeaders(base), body: JSON.stringify({ edits: [{ group: "experience", g, b: 0, heading: "Dashboard", text }] }) });
   let e = await (await edit("Built a weekly sales dashboard that saved $3M a year.")).json();
   assert.ok(e.issues.length > 0, "a hand edit with an invented number is flagged");
   assert.notEqual((await get(`${base}/api/cards/${cardId}/pdf`)).status, 200, "and the PDF waits");
@@ -327,7 +340,7 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
     const { cardId: cid } = await res.json();
     for (let i = 0; i < 60; i++) {           // the pack is made in the background
       const html = await (await get(`${base}/apply/${cid}`, { headers: { cookie: "lang=en" } })).text();
-      if (/Hand it to your AI/.test(html)) return html;
+      if (/Your AI writes this one: press “Tailor materials”/.test(html)) return html;
       await new Promise((ok) => setTimeout(ok, 1000));
     }
     throw new Error("no pack");
@@ -336,7 +349,9 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   assert.ok(k2 && k3, "two more sample jobs");
   assert.doesNotMatch(await wantJob(k2), /data-testid="stale-base"/);
   // a fact the base cites goes: the next job starts from the facts as written, and its page says why and what to do
-  assert.equal((await page("/api/facts", { method: "POST", body: JSON.stringify({ id: dash, delete: true }) })).status, 200);
+  // (the user's own change, on the page: the address asks for the cookie a page the browser opened was handed, lib/guard pageOnly)
+  assert.equal((await page("/api/facts", { method: "POST", body: JSON.stringify({ id: dash, delete: true }) })).status, 403, "a program that calls the page's address is refused");
+  assert.equal((await page("/api/facts", { method: "POST", headers: await pageHeaders(base), body: JSON.stringify({ id: dash, delete: true }) })).status, 200);
   const stale = await wantJob(k3);
   assert.match(stale, /data-testid="stale-base"/);
   assert.match(stale, /your facts changed after the base was written/);

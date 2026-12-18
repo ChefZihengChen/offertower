@@ -26,6 +26,7 @@ export type Profile = {
     email_alerts?: EmailAlerts;          // email tracking later; empty = not asked
     notice_read_at?: string;             // ISO time the user acknowledged the first-use notice (set once)
     voluntary_answers?: Record<string, string>;   // fixed answers to voluntary form questions (lib/voluntary.ts): never shown to the user's AI
+    ai_tool?: string;                    // the AI tool the user picked for "Tailor" ("claude" or "codex"): lib/tailor-run.ts falls back to one that is there
     daily_limit_chosen?: boolean };    // the user (or their AI) has set the daily goal at least once
   onboarded_at: string | null;
 };
@@ -101,7 +102,9 @@ export type Card = {
   score: number | null;
   score_parts: Record<string, unknown> | null;
   reason: { zh: string; en: string } | null;
-  decision: "pending" | "want" | "skip";
+  decision: "pending" | "saved" | "want" | "skip";
+  /** When the user put it in the saved list; stays while the job is being tailored, so taking that back returns it there. */
+  saved_at?: string | null;
   skip_reasons: string[];
   prep: "none" | "running" | "ready" | "failed";
   prep_error: string | null;
@@ -134,12 +137,20 @@ export type Fact = {
   // statement and quote: the user's own words, in the user's language (what /profile shows). en: the same statement
   // in plain English, written by the model that extracted the fact or, for older facts, just before a resume is
   // built; cleared when the user edits the fact. org and role: the form a US resume prints; org_orig and role_orig:
-  // the user's own spelling when it differs (a Chinese name, an abbreviation).
+  // the user's own spelling when it differs (a Chinese name, an abbreviation). was: what the fact said before each correction
+  // of the user's (api/facts), on file only. The four after it are worked out from that whenever facts are read (lib/corrected.mjs):
+  // quote is then without what was corrected, quote_before is the whole of it (for /profile; no AI is shown it), gone_dates back no
+  // heading, dates_told are the dates on file when another fact's (by) count.
   content: { statement: string; org?: string | null; role?: string | null; start?: string | null; end?: string | null; numbers?: string[]; quote?: string | null;
-             en?: string | null; org_orig?: string | null; role_orig?: string | null };
+             en?: string | null; org_orig?: string | null; role_orig?: string | null; was?: Was[];
+             quote_before?: string | null; gone_dates?: string[]; dates_told?: { start: string | null; end: string | null; by: number } };
   source_turn: number | null;
   confirmed: boolean;
+  created_at?: string;
+  updated_at?: string;
 };
+/** What a fact said before the user changed it; deleted: what another fact said, read from the same words, that the user took away. */
+export type Was = { statement: string; org?: string | null; role?: string | null; start?: string | null; end?: string | null; org_orig?: string | null; role_orig?: string | null; quote?: string | null; at?: string; deleted?: boolean };
 
 export type Bullet = { heading: string; text: string; fact_ids: number[] };
 // fact_ids on a role or a project: the facts its heading line (employer, title, dates, name) rests on. Optional
@@ -151,10 +162,22 @@ export type Resume = {
   skills: { category: string; items: string[]; fact_ids: number[] }[];
   // papers, posters and patents, one citation a line; only when the facts have any (resumes before 12/11 have none)
   publications?: { text: string; fact_ids: number[] }[];
+  // written by the app only, never taken from an AI (lib/resume.ts asWritten). read: when the facts it was written from were read, like
+  // content.was at. held: the lines the user called right, or wrote, after that, each with what its facts said at that moment
+  read?: string;
+  // by: the mark the user called it right by (Issue confirm), was: what had been kept before that, for taking it back
+  held?: ({ text: string; facts: Told[] } & Partial<Agreed>)[];
 };
-/** ask: the line may be true but the facts do not say it; the user is asked (and adds it as a fact) before it stays. */
-export type Issue = { where: string; problem: { zh: string; en: string }; ask?: true };
-export type Answer = { key: string; label: { zh: string; en: string }; value: string; note?: { zh: string; en: string } };
+/** What a fact said at a moment that counts for a line; without a statement: it was gone by then. */
+export type Told = { id: number; statement?: string | null; org?: string | null; role?: string | null; start?: string | null; end?: string | null; org_orig?: string | null; role_orig?: string | null };
+export type Agreed = { by: string; was: Told[] | null };
+/** ask: the line may be true but the facts do not say it; the user is asked (and adds it as a fact) before it stays.
+ *  now: the user changed a fact under this line, and this is what it says now. confirm: nothing else is wrong with it, so the user may call
+ *  it still right by this mark; line, said: which line it is (components/bullets.ts key), and its words. */
+export type Issue = { where: string; problem: { zh: string; en: string }; ask?: true; now?: string[]; confirm?: string; line?: string; said?: string };
+/** check: the user should look at it before using it (the page marks it in yellow); note says why. fact_ids: what a written one rests on
+ *  (not kept before 12/17). held, agreed: like Resume held. now, confirm: worked out when it is read, like Issue. */
+export type Answer = { key: string; label: { zh: string; en: string }; value: string; note?: { zh: string; en: string }; check?: boolean; fact_ids?: number[]; held?: Told[]; agreed?: Agreed; now?: string[]; confirm?: string };
 
 /** Today's application quota. limit: places a day; used: how many are taken; left: what the user can still want now
  *  (so "left > 0" means a want will go through). */

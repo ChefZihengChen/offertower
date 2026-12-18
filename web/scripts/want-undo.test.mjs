@@ -73,7 +73,10 @@ async function waitForPack(s, card) {
 }
 const lastRun = async (s, action) => (await (await fetch(`${s.base}/api/guard/log?days=3650`)).json()).items.find((i) => i.action === action);
 /** The columns that tell what the user sees of a job (the take-back puts these back; timestamps the app keeps on its own rows are compared whole as well). */
-const pick = (r) => ({ cards: r.cards, tasks: r.tasks, packs: r.packs, form_drafts: r.form_drafts });
+// A task's auto_run is the number of the page's own tailoring run. It only ever goes up (unwant ends the run, so a late result of
+// it is refused), and the guard's log leaves it alone on purpose (lib/guard/core.ts, `ignore`): taking unwant back puts back what
+// the user had, never an old run number.
+const pick = (r) => ({ cards: r.cards, tasks: r.tasks.map(({ auto_run, ...t }) => (void auto_run, t)), packs: r.packs, form_drafts: r.form_drafts });
 
 test("profile get without --reveal: no status, ask_user exact; want and unwant can be taken back", { timeout: 900_000 }, async () => {
   let s = await startServer();

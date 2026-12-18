@@ -1,7 +1,8 @@
+import type { FillStop } from "@/components/stage-text";
 import type { ApplyAuth } from "@/lib/apply-auth";
 import type { T } from "@/lib/i18n";
 
-// A batch: "Start applying" opens up to five application forms at once and the extension fills them. This file is the
+// A batch: "Open 3 at once" opens up to five application forms together and the extension fills them. This file is the
 // part with no page in it, so it can be tested alone: who gets a batch, what the extension's messages mean, what each row
 // says and offers. The messages are the extension's (extension/site.js, extension/background.js). Nothing here, or in
 // the pages that use it, submits an application.
@@ -46,7 +47,7 @@ export function readState(data: unknown): BatchReply | null {
 }
 
 export type ReadyJob = { id: number; by?: "extension" | "account" | "other" };
-/** What "Start applying" does.
+/** Which way the list of finished jobs offers: "Open 3 at once" (a batch), or "One at a time".
  *  one:    the way without a batch, one job's page after another (materials only, no extension, an old one, or nothing it can fill)
  *  header: a batch is possible, but the resume header has no usable name or email, so nothing can be filled
  *  batch:  open these (at most five, in the list's order); total is how many it could fill, self how many are the user's to fill */
@@ -103,6 +104,22 @@ export function rowActions(i: BatchItem, applied = false): RowAction[] {
   }
 }
 
+/** The app's 403 when AI is stopped (lib/guard extStopped: `ai_stopped` for everything or all form filling, `card_stopped` for one
+ *  job): nothing was handed over, and it is not about the user's permission. Which stop it was is read from the guard's state
+ *  (/api/guard/state); "any" when that could not be read. null: the answer is not a stop. */
+export type { FillStop };
+type StopState = { stopped?: boolean; stoppedBy?: string | null; stoppedItems?: { kind: string | null; card: number | null; by?: string }[] } | null | undefined;
+export function fillStopOf(body: unknown, state: StopState): FillStop | null {
+  const b = (body && typeof body === "object" ? body : {}) as { error?: unknown; card_id?: unknown };
+  if (b.error !== "ai_stopped" && b.error !== "card_stopped") return null;
+  const by = (x: unknown) => (x === "ai" ? "ai" : "web");
+  const items = state?.stoppedItems ?? [];
+  if (b.error === "card_stopped") return { level: "job", by: by(items.find((i) => i.card === Number(b.card_id))?.by) };
+  if (state?.stopped) return { level: "all", by: state.stoppedBy === "unreadable" ? "unreadable" : by(state.stoppedBy) };
+  const k = items.find((i) => i.kind === "fill" && i.card == null);
+  return k ? { level: "kind", by: by(k.by) } : { level: "any", by: "web" };
+}
+
 /** Said instead of opening a form when the app could not say whether filling is still allowed. */
 export const unsureText = (t: T) => t("没能确认你的授权，所以先不打开申请表。请刷新这一页再试。", "Could not confirm what you allow, so the form was not opened. Reload this page and try again.");
 
@@ -118,7 +135,7 @@ export function stuckText(t: T, items: BatchItem[], applied: (id: number) => boo
   const all = (s: ItemState) => left.every((i) => i.state === s);
   if (all("no_form")) return t(`剩下 ${n} 份没找到申请表，点「自己填」可以自己填，也可以移走。`, `${n} left without a form: use "Fill it in yourself" to do it by hand or remove it.`);
   if (all("timeout")) return t(`剩下 ${n} 份插件没填完，点「自己填」按准备好的答案填。`, `${n} left that the extension did not finish: use "Fill it in yourself" and the prepared answers.`);
-  if (all("closed")) return t(`剩下 ${n} 份的标签页关了，还想投就点「重新打开」。`, `${n} left with the tab closed: press "Reopen" if you still want to apply.`);
+  if (all("closed")) return t(`剩下 ${n} 份的标签页关了，还要投就点「重新打开」。`, `${n} left with the tab closed: press "Reopen" if you still want to apply.`);
   return t(`剩下 ${n} 份没法直接继续，在各自那一行选「自己填」或「重新打开」。`, `${n} left that cannot simply continue: choose "Fill it in yourself" or "Reopen" in each row.`);
 }
 export const allSent = (items: BatchItem[], applied: (id: number) => boolean) => items.length > 0 && items.every((i) => isSent(i, applied(i.card_id)));

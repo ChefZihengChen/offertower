@@ -7,6 +7,7 @@ import { useLocale } from "@/components/LocaleProvider";
 import { useDialog } from "@/components/useDialog";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
+import { aiStart } from "./stage-text";
 
 // "开始前，30 秒看懂它怎么工作": what runs where, who does the reading and writing, why the AI asks to run
 // `node oj.mjs`, where the data goes, what the extension does and does not do. On first use (no
@@ -30,6 +31,7 @@ function Points({ locale }: { locale: Locale }) {
     [t("你的资料会经过你的 AI 工具", "Your information passes through your AI tool"),
       t("AI 读档案时，内容按那个工具自己的条款发给它的服务商。除此之外，不发到任何地方。",
         "When your AI reads your profile, the content goes to that tool's provider under the tool's own terms. Apart from that, it is sent nowhere.")],
+    [t("点【定制材料】会发生什么", "What “Tailor materials” does"), aiStart(t)],
     [t("Chrome 插件（可选）", "Chrome extension (optional)"),
       t("在常见的招聘网站申请表上（Greenhouse、Ashby、Lever，很多公司用它们收简历）替你填好姓名、简历和答案。它不会替你点“提交”。按你的档案填的工作许可、担保等题，和 AI 替你选的、写的答案，都标黄请你核对；只有你能答的题标红留给你。遇到验证码、要先注册账号的网站，它不会绕过。",
         "On the application forms of common hiring sites (Greenhouse, Ashby and Lever, which many companies use to collect applications) it fills in your name, resume and answers for you. It never presses Submit for you. Answers filled from your profile, such as work authorization and sponsorship, and answers your AI chose or wrote are marked in yellow for you to check; questions only you can answer are marked in red. It does not get around captchas or sites that make you create an account first.")],

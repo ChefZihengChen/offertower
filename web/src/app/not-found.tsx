@@ -17,7 +17,7 @@ export default async function NotFound() {
       {/* the home page opens today's jobs, so the second way out goes somewhere else */}
       <div className="mt-6 flex flex-wrap items-center gap-2">
         <Link href="/today" className={btn.primary}>{t("去今天的岗位", "Go to today's jobs")}</Link>
-        <Link href="/apply" className={btn.secondary}>{t("看要投的", "See jobs to apply")}</Link>
+        <Link href="/apply" className={btn.secondary}>{t("去等待投递", "Go to Ready to apply")}</Link>
       </div>
     </div>
   );

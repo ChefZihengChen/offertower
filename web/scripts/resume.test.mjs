@@ -33,7 +33,7 @@ const tailored = () => ({
     { school: "Eastbridge University", degree: "B.A. in Economics", location: null, start: "Sep 2021", end: "Jun 2025", details: [], fact_ids: [2] },
   ],
   experience: [
-    { org: "Brightline Retail", title: "Data Analyst Intern", location: "Shanghai, China", start: "Jun 2024", end: "Sep 2024", bullets: [
+    { org: "Brightline Retail", title: "Data Analyst Intern", location: "Shanghai", start: "Jun 2024", end: "Sep 2024", bullets: [
       { heading: "Sales Reporting", text: "Built a weekly Tableau and SQL sales dashboard that 6 regional managers used to review store performance.", fact_ids: [4] },
       { heading: "Promotion Analysis", text: "Analyzed 2 years of promotion data in Python, identifying 3 money-losing discount types the team dropped the next quarter.", fact_ids: [5] },
     ] },
@@ -52,7 +52,7 @@ const tailored = () => ({
     { category: "Languages", items: ["Mandarin (Native)", "English (Fluent)"], fact_ids: [10] },
   ],
 });
-const problems = (r, f = facts, w = who) => R.check(r, f, w).map((i) => `${i.where}: ${i.problem.en}`);
+const problems = (r, f = facts, w = who) => R.check(r, f, w, { today: "2026-12-17" }).map((i) => `${i.where}: ${i.problem.en}`);
 const edit = (fn) => { const r = tailored(); fn(r); return r; };
 
 test("a normal tailored resume from the sample profile passes", () => {
@@ -155,10 +155,148 @@ test("tidy drops a location or link the user never gave, and nothing else", () =
   assert.equal(t.experience[1].title, "Senior Research Assistant", "an invented title is never silently repaired");
   assert.equal(problems(t).length, 1);
   // a place and a link the user did state stay
-  const kept = R.tidy(edit((x) => { x.experience[0].location = "Shanghai, China"; x.projects[0].link = "https://www.linkedin.com/in/sample/"; }), facts, who);
-  assert.equal(kept.experience[0].location, "Shanghai, China");
+  const kept = R.tidy(edit((x) => { x.experience[0].location = "Shanghai"; x.projects[0].link = "https://www.linkedin.com/in/sample/"; }), facts, who);
+  assert.equal(kept.experience[0].location, "Shanghai");
   assert.equal(kept.projects[0].link, "https://www.linkedin.com/in/sample/");
   assert.deepEqual(problems(kept), []);
+});
+
+test("a place is printed no more exactly than the user wrote it, a degree still to come stays so (found in a real run, 2026-12-17)", () => {
+  const told = (id, more, quote = more.statement) => facts.map((f) => (f.id === id ? { ...f, content: { ...f.content, ...more, quote } } : f));
+  // the country the user did not write is refused, and the app's own clean-up prints the city alone
+  const abroad = edit((x) => { x.experience[0].location = "Shanghai, China"; });
+  assert.match(problems(abroad).join("\n"), /"Shanghai, China" is more exact than your facts: you did not write "China", so write "Shanghai"/);
+  assert.equal(R.tidy(abroad, facts, who).experience[0].location, "Shanghai");
+  // the profile's own city backs the school, not a role; "Boston" in the header does not make another city's state
+  const boston = told(3, { statement: "Data Analyst Intern at Brightline Retail in Boston, Jun to Sep 2024." });
+  assert.match(problems(edit((x) => { x.experience[0].location = "Boston, MA"; }), boston).join("\n"), /you did not write "MA"/);
+  assert.deepEqual(problems(edit((x) => { x.experience[0].location = null; }), boston), []);
+  // a short form the user wrote is the city with its state
+  const nyc = told(3, { statement: "Data Analyst Intern at Brightline Retail in NYC, Jun to Sep 2024." });
+  for (const place of ["New York, NY", "New York", "NYC"]) assert.deepEqual(problems(edit((x) => { x.experience[0].location = place; }), nyc), [], place);
+  // an English rendering never makes a place: only the user's own words do
+  const rendered = told(3, { en: "Data Analyst Intern at Brightline Retail in Shanghai, WA, Jun to Sep 2024." }, "x");
+  assert.equal(R.tidy(edit((x) => { x.experience[0].location = null; }), rendered, who).experience[0].location, null);
+  assert.match(problems(edit((x) => { x.experience[0].location = "Shanghai, WA"; }), rendered).join("\n"), /you did not write "WA"/);
+
+  // expected: both ways of losing it, and the month the user did not give brought back to the year, still as expected
+  const exp = told(1, { statement: "M.S. in Business Analytics at Lakeview University, expected 2027.", start: null, end: "2027" });
+  const none = { ...who, grad_date: null };
+  const end = (d) => edit((x) => { x.education[0].start = null; x.education[0].end = d; });
+  assert.match(problems(end("2027"), exp, none).join("\n"), /still to come \("expected"\)/);
+  assert.match(R.check(end("2027"), exp, none)[0].problem.zh, /还没拿到.*expected.*Expected/);
+  assert.equal(R.tidy(end("Expected May 2027"), exp, none).education[0].end, "Expected 2027");
+  assert.deepEqual(problems(R.tidy(end("Expected May 2027"), exp, none), exp, none), []);
+  assert.deepEqual(problems(R.plainResume(exp), exp, none), [], "the facts as written say it too");
+  // not said by the user: "Expected" goes, unless the graduation date they filled in is still ahead
+  const on = end("Expected May 2027");
+  assert.deepEqual(problems(on), []);
+  assert.match(R.check(on, facts, who, { today: "2027-06-01" }).map((i) => i.problem.en).join("\n"), /take out "Expected"/);
+  assert.match(problems(on, facts, none).join("\n"), /take out "Expected"/);
+  // of two degrees at one school, only the one still to come
+  const two = [...told(1, { statement: "M.S. in Business Analytics at Lakeview University, expected May 2027.", start: null }),
+    { ...facts[1], id: 20, section: "Lakeview University", content: { ...facts[1].content, org: "Lakeview University", statement: "B.A. in Economics at Lakeview University, Sep 2021 to Jun 2025.", quote: "x" } }];
+  const both = edit((x) => { x.education[0].start = null; x.education[0].end = "Expected May 2027"; x.education[1] = { ...x.education[1], school: "Lakeview University", fact_ids: [20] }; });
+  assert.deepEqual(problems(both, two), []);
+  // a role's end date the user gave as expected
+  const going = told(3, { statement: "Data Analyst Intern at Brightline Retail in Shanghai, June to September 2024 (expected)." });
+  assert.match(problems(tailored(), going).join("\n"), /gave this date as expected/);
+  assert.deepEqual(problems(edit((x) => { x.experience[0].end = "Expected Sep 2024"; }), going), []);
+  assert.match(problems(edit((x) => { x.experience[0].end = "Expected Sep 2024"; })).join("\n"), /did not say this date is expected/);
+});
+
+test("after the review the clean-up only takes words away; what it fills in, it fills in before, and only a place of work (QA 2026-12-17)", () => {
+  const told = (statement) => facts.map((f) => (f.id === 3 ? { ...f, content: { ...f.content, statement, quote: statement } } : f));
+  const blank = edit((x) => { x.experience[0].location = null; });
+  for (const [statement, place] of [
+    ["Data Analyst Intern at Brightline Retail, serving clients in Boston, MA, Jun to Sep 2024.", null],
+    ["Data Analyst Intern at Brightline Retail, Jun to Sep 2024. Visited a supplier in Columbus, OH.", null],
+    ["Data Analyst Intern at Brightline Retail in Boston, MA, Jun to Sep 2024.", "Boston, MA"],
+    ["Data Analyst Intern at Brightline Retail (Boston, MA), Jun to Sep 2024, serving clients in Columbus, OH.", "Boston, MA"],
+  ]) {
+    assert.equal(R.tidy(blank, told(statement), who).experience[0].location, null, statement);
+    assert.equal(R.filledIn(blank, told(statement), who).experience[0].location, place, statement);
+  }
+  // every word of what tidy gives back was in what it was given
+  const words = (r) => new Set(JSON.stringify(r).match(/[\p{L}\p{N}]+/gu));
+  for (const r of [tailored(), blank, edit((x) => { x.education[0].end = "Expected May 2027"; x.experience[0].location = "Shanghai, China"; x.skills[0].items = ["Python (expert)"]; })]) {
+    const had = words(r);
+    assert.deepEqual([...words(R.tidy(r, facts, who))].filter((w) => !had.has(w)), []);
+  }
+});
+
+test("a finished degree is not called expected, whatever else the sentence says; one that cannot be told is left to the reviewer (QA 2026-12-17)", () => {
+  const none = { ...who, grad_date: null };
+  const told = (statement, end) => facts.map((f) => (f.id === 2 ? { ...f, content: { ...f.content, statement, quote: statement, start: null, end } } : f));
+  const printed = (d) => edit((x) => { x.education[1].start = null; x.education[1].end = d; });
+  for (const s of ["B.A. in Economics at Eastbridge University, graduated May 2020, one year earlier than expected.", "B.A. in Economics at Eastbridge University, conferred May 2020. Thesis on projected revenue of small shops.",
+    "B.A. in Economics at Eastbridge University, May 2020; candidate experience project for the career center.", "在 Eastbridge University 读完经济学本科（B.A. in Economics），2020年5月毕业，比预期提前一年"]) {
+    const f = told(s, "2020-05");
+    assert.equal(R.plainResume(f).education[1].end, "May 2020", s);
+    assert.deepEqual(problems(printed("May 2020"), f, none), [], s);
+    assert.match(problems(printed("Expected May 2020"), f, none).join("\n"), /take out "Expected"/, s);
+  }
+  const ahead = told("B.A. in Economics at Eastbridge University, expected May 2027.", "2027-05");
+  assert.equal(R.plainResume(ahead).education[1].end, "Expected May 2027");
+  assert.match(problems(printed("May 2027"), ahead, none).join("\n"), /still to come/);
+  // the user called a date in the past expected: the date alone is no reason to take their word out
+  const past = told("B.A. in Economics at Eastbridge University, expected May 2020.", "2020-05");
+  assert.equal(R.plainResume(past).education[1].end, "Expected May 2020");
+  assert.deepEqual(problems(printed("Expected May 2020"), past, none), []);
+});
+
+test("what was done at one employer does not stand under another; a project or a fact without an employer is not taken for one (QA 2026-12-17)", () => {
+  const moved = edit((r) => { r.experience[1].bullets.push(r.experience[0].bullets.pop()); });
+  const got = problems(moved).join("\n");
+  assert.match(got, /^Lakeview University Career Center · Promotion Analysis: This is what you did at "Brightline Retail", so it cannot stand under "Lakeview University Career Center"/m);
+  assert.deepEqual(problems(edit((r) => { r.projects.push({ name: "Promotion Analysis", start: null, end: null, link: null, bullets: [r.experience[0].bullets.pop()] }); })), []);
+  // no employer on the fact: not refused here, the reviewer reads it (tailor-run.test.mjs)
+  const bare = facts.map((f) => (f.id === 5 ? { ...f, section: null, content: { ...f.content, org: null } } : f));
+  assert.deepEqual(problems(tailored(), bare), []);
+});
+
+test("a bullet without a heading prints its sentence, with no colon before it", async () => {
+  const text = async (r) => {
+    const { bytes } = await P.resumeDoc(r, header);
+    const { PDFDocument, PDFRawStream, decodePDFRawStream } = await import("pdf-lib");
+    const doc = await PDFDocument.load(bytes);
+    return doc.context.enumerateIndirectObjects().filter(([, o]) => o instanceof PDFRawStream)
+      .map(([, o]) => Buffer.from(decodePDFRawStream(o).decode()).toString("latin1"))
+      .join("\n").replace(/<([0-9A-F]+)> Tj/g, (_, h) => `(${Buffer.from(h, "hex").toString("latin1")})`);
+  };
+  const bare = await text(edit((r) => { r.experience[0].bullets[0].heading = " "; }));
+  assert.match(bare, /\(Built a weekly Tableau/);
+  assert.doesNotMatch(bare, /\(\s*:\s/);
+  assert.match(await text(tailored()), /\(Sales Reporting: \)/);
+});
+
+test("a resume kept by an earlier version, without a heading or other fields, is read, checked and printed", async () => {
+  const old = tailored();
+  for (const g of [...old.experience, ...old.projects]) { delete g.fact_ids; for (const b of g.bullets) delete b.heading; }
+  for (const e of old.education) delete e.details;
+  const r = R.asStored(old);
+  assert.equal(r.experience[0].bullets[0].heading, "");
+  assert.deepEqual(problems(R.tidy(r, facts, who)), []);
+  assert.equal((await P.resumeDoc(r, header)).pages, 1);
+  // a line that is refused is named without the word "undefined"
+  r.experience[0].bullets[0].text += " Saved 35%.";
+  assert.match(problems(r).join("\n"), /^Brightline Retail · : Numbers/m);
+  // the starting point of a job too
+  assert.doesNotMatch(JSON.stringify(R.startingResume({ ...old, mode: "agent" }, facts, who)), /undefined/);
+  assert.deepEqual(R.asStored({ experience: null }), { education: [], experience: [], projects: [], skills: [] });
+  // a complete one is not changed
+  assert.deepEqual(R.asStored(tailored()), tailored());
+  // the PDF itself, given one as it is on file
+  const bare = tailored();
+  delete bare.experience[0].bullets[0].heading;
+  assert.equal((await P.resumeDoc(bare, header)).pages, 1);
+});
+
+test("what a heading says is checked like the sentence after it, and a bullet that is only a heading goes", () => {
+  assert.match(problems(edit((r) => { r.experience[0].bullets[0].heading = "9 Million Users"; })).join("\n"), /Numbers not in the cited facts: 9,/);
+  assert.match(problems(edit((r) => { r.experience[0].start = "Jun 2024, employee of the year"; })).join("\n"), /Dates that do not match/);
+  const t = R.tidy(edit((r) => { r.experience[0].bullets.push({ heading: "Praised by everyone", text: " ", fact_ids: [4] }); r.projects[0].bullets.push({ heading: "Won a prize", text: "", fact_ids: [8] }); }), facts, who);
+  assert.deepEqual([t.experience[0].bullets.length, t.projects[0].bullets.length], [2, 1]);
 });
 
 test("facts kept in Chinese: titles are translated, ranks, honours and dates are still checked", () => {
@@ -178,10 +316,18 @@ test("facts kept in Chinese: titles are translated, ranks, honours and dates are
     skills: [{ category: "Tools", items: ["Tableau", "SQL"], fact_ids: [3] }],
   });
   const whoZh = { ...who, resume_header: { ...header, location: "" } };
-  // Shanghai is written 上海 in the facts: tidy drops the city rather than block the resume
+  // Shanghai is written 上海 in the facts: the city stands in English, the country they did not write goes; another city goes too
   const base = R.tidy(r(), zh, whoZh);
-  assert.equal(base.experience[0].location, null);
+  assert.equal(base.experience[0].location, "Shanghai");
   assert.deepEqual(problems(base, zh, whoZh), []);
+  const moved = r();
+  moved.experience[0].location = "New York, NY";
+  assert.equal(R.tidy(moved, zh, whoZh).experience[0].location, null);
+  const seattle = structuredClone(zh);
+  seattle[1].content.statement = seattle[1].content.quote = "2024年6月到9月在 Brightline Retail（西雅图，华盛顿州）做数据分析实习生";
+  moved.experience[0].location = "Seattle, WA";
+  assert.equal(R.tidy(moved, seattle, whoZh).experience[0].location, "Seattle, WA");
+  assert.deepEqual(problems(R.tidy(moved, seattle, whoZh), seattle, whoZh), []);
   const bad = R.tidy(r(), zh, whoZh);
   bad.experience[0].title = "Senior Data Analyst";
   bad.experience[0].start = "Jan 2024";
@@ -293,12 +439,11 @@ test("a job's resume starts from the base resume, while the base still passes th
 });
 
 test("why a job did not start from the base: the lines that no longer fit, or nothing to say", () => {
-  assert.equal(R.baseProblems(null, facts, who), null);
-  assert.equal(R.baseProblems({ ...R.plainResume(facts), mode: "no_ai" }, facts, who), null);
-  assert.deepEqual(R.baseProblems({ ...tailored(), mode: "agent" }, facts, who), []);
+  const kept = (on) => R.issuesNow({ mode: "agent", resume: tailored(), issues: [], stale: true, at: "2026-12-12T00:00:00.000000Z" }, on, who);
+  assert.deepEqual(kept(facts), []);
   // fact 4 (the sales dashboard) went after the base was written: its bullet is named, in both languages
   const left = facts.filter((f) => f.id !== 4);
-  const why = R.baseProblems({ ...tailored(), mode: "agent" }, left, who);
+  const why = kept(left);
   assert.ok(why.length > 0);
   assert.ok(why.every((i) => i.problem.zh && i.problem.en));
   assert.ok(why.some((i) => /Brightline Retail/.test(i.where)), JSON.stringify(why));

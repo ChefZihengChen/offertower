@@ -2,26 +2,8 @@ import type { Hint } from "@/lib/form";
 import type { T } from "@/lib/i18n";
 import { f1WorkAsk, VISA } from "@/lib/labels";
 
-// What the page says when a pack failed. The card keeps a short code (lib/tailor.ts failCode; "timeout" also for a
-// run that never reported back, lib/cards.ts); the error itself stays in the server log. Imports nothing from the
-// server, so the client components use it too.
-
-/** The job closed and its text is gone: no pack can ever be made, so there is no retry. */
-export const isClosed = (code: string | null | undefined) => code === "job_closed";
-
-export function prepErrorText(t: T, code: string | null | undefined): string {
-  switch (code) {
-    case "job_closed":
-      return t("这个岗位已经下架，材料没有生成，也不占你今天的名额。", "This job has closed, so nothing was prepared. It does not count toward today's limit.");
-    case "no_facts":
-      return t("档案里还没有经历，所以写不出简历。先去建档，或在「我的档案」里加几条经历，再点「重试」。",
-               "Your profile has no experience yet, so there is nothing to write a resume from. Finish onboarding or add a few facts in your profile, then retry.");
-    case "timeout":
-      return t("这次生成花的时间太长，中途停了。点「重试」再来一次，一般一两分钟就好。", "Preparing this took too long and was stopped. Retry; it usually takes a minute or two.");
-    default:
-      return t("材料没能生成，这次没有成功。点「重试」再来一次；如果还是不行，请过几分钟再试。", "The materials could not be prepared this time. Retry; if it fails again, try in a few minutes.");
-  }
-}
+// What a job's own page says about its form answers. Why a tailoring was not finished is in components/stage-text.ts.
+// Imports nothing from the server, so the client components use it too.
 
 /** What the page says when the answers to a form's open questions could not be written (form_drafts.error, set by
  *  app/apply/form-pack.ts). The resume is not affected, and writing the answers again never uses an application. */
@@ -71,6 +53,8 @@ export function hintText(t: T, h: Hint | undefined): string | null {
     case "legal":
       return t("这是法律身份方面的问题，档案里的信息不足以确定答案：请自己如实回答。", "A legal question your profile does not settle: answer it yourself, truthfully.");
     case "unbacked":
+      // a fact under it was changed since: the user may call it still right (components/StillRight.tsx)
+      if (h.confirm) return t(`${h.zh}。核对之前插件不会填它；不对就改成真实的说法再用，或点【重新定制】。`, `${h.en}. Until then the extension does not fill it in; if it is not, correct it before you use it, or press "Tailor again".`);
       return t(`AI 写了一份草稿，但其中有你的事实里找不到的内容（${h.zh ?? ""}）。请改成真实的说法后再用：`, `The AI wrote a draft, but it says something your facts do not (${h.en ?? ""}). Correct it before you use it:`);
     case "ai_failed":
       return t("AI 这次没写出这一题，请自己答，或点上面的「再写一次」。", "The AI did not answer this one this time: answer it yourself, or press \"Write them again\" above.");
@@ -95,6 +79,8 @@ export function hintNote(t: T, h: Hint | undefined, visa?: string | null): strin
     case "review":
       return t(`AI 按你的事实答的。「${h?.zh ?? ""}」你的事实里没有，说的若是公司就不用管。`,
                `Answered by AI from your facts. "${h?.en ?? ""}" is not in your facts: nothing to do if it is about the company.`);
+    case "fallback":   // the AI did not get it right, so it is the user's own words (lib/form.ts SAFE_NOTE words it)
+      return t(h.zh ?? "", h.en ?? "") || undefined;
     case "undeclared":
       return t("这是 AI 较早写的答案，没有标明题目类型：请先核对再用。", "Written by your AI earlier, without saying what the question is about: check it before you use it.");
     case "salary":
