@@ -74,7 +74,7 @@ export const fillText = {
   // "turn this off?"
   offTitle: (t: T) => t("以后不要大公司岗位了？", "No more big-company jobs?"),
   offRemove: (t: T, n: number) => t(`岗位库里的 ${num(n)} 个大公司岗位会移除。`, `${jobs(n)} will be removed from your library.`),
-  offKeep: (t: T, n: number) => t(`你标过想投、已投或不合适的 ${num(n)} 个会留下，做好的简历也在。`, `The ${num(n)} you marked Want, Applied or Not a fit stay${n === 1 ? "s" : ""}, with the resumes already made.`),
+  offKeep: (t: T, n: number) => t(`你收藏过、定制过材料、已投或标了不合适的 ${num(n)} 个会留下，做好的简历也在。`, `The ${num(n)} you saved, had materials made for, applied to or marked Not a fit stay${n === 1 ? "s" : ""}, with the resumes already made.`),
   offToday: (t: T, n: number) => t(`其中 ${num(n)} 个在「今天的岗位」里，你还没选，今天的推荐会变少。`, `${num(n)} of them ${n === 1 ? "is" : "are"} in Today and not decided yet, so today's picks get shorter.`),
   offStop: (t: T) => t("正在更新的也会停下。", "What is being updated now stops too."),
   offAgain: (t: T) => t("数字刚才变了，请再确认一次。", "The numbers just changed. Please confirm again."),

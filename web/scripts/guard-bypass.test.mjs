@@ -140,6 +140,8 @@ test("what only the user does, on the page: those addresses answer 403 to anythi
   assert.match(route("api/cards/route.ts"), /if \(b\?\.action !== undefined\) \{ const no = pageOnly\(req\); if \(no\) return no; \}/);
   assert.match(route("api/add/route.ts"), /if \(!b\.preview\) \{ const no = pageOnly\(req\); if \(no\) return no; \}/);
   assert.match(route("api/cards/tailoring/route.ts"), /pause_all"\) return [^\n]*\n[^\n]*resume_all[^\n]*\n\s*const no = pageOnly\(req\);/);
+  // the big-company switch (on, off with the jobs it removes, "not today"): the user's own choice. Its Origin check stays, and the page's cookie is asked for too, before the body is read
+  assert.match(route("api/refresh/extra/route.ts"), /export async function POST\(req: Request\) \{\n\s*if \(!isOwnPage\(req\)\) return [^\n]*\n\s*const no = pageOnly\(req\);\n\s*if \(no\) return no;\n\s*const b = /);
 });
 
 test("every address of the app that takes a POST is one of: the user's on the page, the AI's door, the guard's or the extension's own, or named here as still open", () => {

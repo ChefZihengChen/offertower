@@ -369,6 +369,11 @@ test("the swipe deck's keys do nothing while any dialog is open, whatever has th
     assert.equal(key(k, { field: true }), null, `${k} while typing`);
   }
   assert.equal(key("z", { undo: false }), null);
+  // t starts "Tailor materials" for the card on top, under the same rules; with Ctrl, Cmd or Alt held a key is the browser's own
+  assert.deepEqual(["t", "T", "Z"].map((k) => key(k)), ["tailor", "tailor", "undo"]);
+  assert.deepEqual([key("t", { dialog: true }), key("t", { field: true })], [null, null]);
+  for (const held of ["ctrlKey", "metaKey", "altKey"]) for (const k of ["ArrowRight", "ArrowLeft", "t", "z", "Backspace"])
+    assert.equal(cardKey({ key: k, target: el(false), [held]: true }, true, page(false)), null, `${k} with ${held}`);
   // the deck has no other way in, and every dialog of the app carries the role the check looks for
   const src = path.join(import.meta.dirname, "..", "src");
   const deck = fs.readFileSync(path.join(src, "app", "today", "TodayView.tsx"), "utf8");

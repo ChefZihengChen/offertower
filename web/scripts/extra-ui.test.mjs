@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
+import { pageHeaders } from "./fixtures/page.mjs";
 
 const WEB = path.join(import.meta.dirname, "..");
 const freePort = () => new Promise((ok) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); });
@@ -94,6 +95,18 @@ test("the big-company jobs on the pages, in both languages", { timeout: 300_000 
   for (const url of ["https://www.linkedin.com/jobs/view/1", "https://lnkd.in/abc"]) {
     const r = await fetch(`${base}/api/add`, { method: "POST", headers: { origin: base, "content-type": "application/json" }, body: JSON.stringify({ url, preview: true }) });
     assert.deepEqual(await r.json(), { kind: "need_text", why: "linkedin" });
+  }
+
+  // the switch is the user's, on the page: this host as the Origin is not enough without the cookie a page load hands out
+  {
+    const ask = (headers) => fetch(`${base}/api/refresh/extra`, { method: "POST", headers, body: JSON.stringify({ counts: true }) });
+    let r = await ask({ origin: base, "content-type": "application/json" });
+    assert.deepEqual([r.status, (await r.json()).error], [403, "web_page_only"]);
+    r = await ask({ "content-type": "application/json" });
+    assert.equal(r.status, 403, "no Origin (a command-line call)");
+    r = await ask(await pageHeaders(base));
+    assert.equal(r.status, 200);
+    assert.equal(typeof (await r.json()).counts.in_library, "number");
   }
 
   // "did you apply?" goes first: one question at a time

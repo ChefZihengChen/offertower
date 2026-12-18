@@ -815,7 +815,7 @@ test("the page tailors with the user's own AI, end to end", { timeout: 900_000, 
 
   await start();
   const html = await (await ask(`${base}/search?q=a&level=all`)).text();
-  const keys = [...new Set([...html.matchAll(/\/jobs\/(sample%3A[^"?&]+)"/g)].map((m) => decodeURIComponent(m[1])))];
+  const keys = [...new Set([...html.matchAll(/\/jobs\/(sample%3A[^"?&]+)(?:\?[^"]*)?"/g)].map((m) => decodeURIComponent(m[1])))];
   assert.ok(keys.length >= 8, `${keys.length} sample jobs`);
   const next = () => keys.shift();
 

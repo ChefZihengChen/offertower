@@ -55,7 +55,10 @@ test("the database of the version before the feature is upgraded twice without l
   const c4 = await card(keys[3], { rank: 4, decision: "want", applied: new Date().toISOString(), prep: "ready" });
   // the old version's own start-up had already set the stage of an applied card (90_track.sql does it on every start)
   await rows("update cards set stage = 'applied', stage_at = applied_at where applied_at is not null");
-  await rows(`insert into packs (card_id, user_id, mode, resume) values ($1, $2, 'ai', '{"sections": []}')`, [c2, UID]);
+  // the wanted job has a resume the user's AI made (mode 'agent'). One change to old rows is meant, once: a wanted job nobody
+  // tailored goes to the saved list (db/parts/80_tasks.sql, "untailored_want_to_saved"); tailor-run.test.mjs holds that one.
+  // Everything else, this job included, must come through as it was.
+  await rows(`insert into packs (card_id, user_id, mode, resume) values ($1, $2, 'agent', '{"sections": []}')`, [c2, UID]);
   await rows(`insert into events (user_id, card_id, kind, data) values ($1, $2, 'applied', '{"x": 1}')`, [UID, c4]);
   await rows(`insert into tasks (user_id, kind, card_id) values ($1, 'tailor', $2)`, [UID, c2]);
   await rows(`insert into card_updates (card_id, user_id, to_stage, source, status) values ($1, $2, 'applied', 'user', 'confirmed')`, [c4, UID]);
