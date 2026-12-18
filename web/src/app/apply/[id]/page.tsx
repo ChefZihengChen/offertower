@@ -6,6 +6,7 @@ import { agreedLines, markIssues, WRONG_FIRST } from "@/components/bullets";
 import { CopyField } from "@/components/CopyField";
 import { FormQuestions, toLook, toLookAt } from "@/components/FormQuestions";
 import { JobDetail } from "@/components/JobDetail";
+import { SourceCheck } from "@/components/JobSource";
 import { ResumeEditor } from "@/components/ResumeEditor";
 import { ResumePreview } from "@/components/ResumePreview";
 import { box, btn, focusRing, link, page } from "@/components/ui";
@@ -20,6 +21,7 @@ import { applyUrl, type Form } from "@/lib/form";
 import { pick } from "@/lib/i18n";
 import { getT } from "@/lib/locale";
 import { quotaOf } from "@/lib/quota";
+import { readState } from "@/lib/refresh-state";
 import { baseKept, latestBase } from "@/lib/base";
 import { asCorrected, asKept, headerProblem, issuesNow } from "@/lib/resume";
 import { skillsIn } from "@/lib/vocab";
@@ -87,6 +89,8 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
   const fits = !blocked && !shown?.outdated;
   // the web address the pack was made from may be anything the user pasted: only a web link becomes a link
   const posting = j.url && /^https?:\/\//i.test(j.url) ? j.url : null;
+  // a job from outside data (the big-company jobs) that the user has since switched off: it is not updated any more (JobSource.tsx)
+  const sourceOff = !!c.job?.source && (await readState()).extraChoice === "off";
   const job = { cardId: id, jobKey: c.job_key, stage: c.stage, auto: c.auto, saved: c.decision === "saved" || c.stage === "idle" || !!c.saved_at, closed, company: realCompany(j.company), title: j.title ?? "", posting };
   const answers = shown?.answers ?? pack?.answers ?? [];
   // materials made before keywords were checked may name a word of the posting with nothing of the user's beside it
@@ -211,6 +215,8 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
         <ApplyActions key={c.stage === "ready" ? "ready" : "other"} locale={locale} quota={quota} ai={ai.tool?.name ?? null} run={run} inRun={inRun} applied={applied} stale={c.stale} fits={fits}
           job={{ ...job, id, made: true, form: form ? applyUrl(form.ats, form.board, form.job_id) : null, by: c.apply_by ?? "other", auth: applyAuth(p?.onboarding), sample, issues: issues.length > 0, noHeader: !!noHeader }}>{name}</ApplyActions>
       ) : name}
+      {/* a job from outside data: "check the company site first", before materials are written for it or the form is opened */}
+      {c.job && !applied && !closed && <SourceCheck job={c.job} locale={locale} />}
       {tracked && (
         <p data-track-stage className="mt-2 text-sm text-slate-600">
           <span className={`rounded px-1.5 py-0.5 ${STAGE[tracked.stage].tone}`}>{t(`现在：${STAGE[tracked.stage].zh}`, `Now: ${STAGE[tracked.stage].en}`)}</span>
@@ -234,7 +240,7 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
 
       <details className="mt-8 rounded-lg border border-slate-200 p-4" open={!written && !applied}>
         <summary className={`cursor-pointer rounded-sm text-sm text-slate-600 ${focusRing}`}>{t("岗位信息", "About the job")}</summary>
-        <div className="mt-3"><JobDetail job={c.job} custom={c.custom} score={c.score} reason={c.reason} locale={locale} /></div>
+        <div className="mt-3"><JobDetail job={c.job} custom={c.custom} score={c.score} reason={c.reason} locale={locale} applied={applied} sourceOff={sourceOff} /></div>
       </details>
     </div>
   );

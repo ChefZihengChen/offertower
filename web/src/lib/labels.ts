@@ -560,7 +560,10 @@ export function experienceYears(facts: { kind: string; content: { role?: string 
  *  always an evergreen requisition or one nobody took down (the QA run saw 844 and 2,651 days). */
 export const STALE_DAYS = 120;
 export const FEED_TOP = 3;
-export function ageDays(j: { posted?: string | null; first_seen?: string | null }, today = new Date()) {
+/** A job from outside data with no posting date is not "new": the date we first saw it is only the day the data was downloaded.
+ *  It counts as STALE_DAYS old, so it takes the age points of an old posting without ever being called stale, and comes after dated ones. */
+export function ageDays(j: { posted?: string | null; first_seen?: string | null; source?: string | null }, today = new Date()) {
+  if (j.source && !asDate(j.posted)) return STALE_DAYS;
   const d = asDate(j.posted) ?? asDate(j.first_seen);
   return d ? Math.max(0, Math.floor((today.getTime() - d.getTime()) / DAY)) : 0;
 }

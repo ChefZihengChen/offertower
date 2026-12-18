@@ -13,7 +13,7 @@
 //                                         gives the values (use it only when the user asked you to check them; it is logged)
 //                                         profile get shows apply_auth (how far the user allows: "fill" or "materials") read-only; profile set
 //                                         with apply_auth or apply_style is refused (code user_only): only the user changes it, on the web page
-//                                         profile get also shows f1_work (F-1 students: is the CPT or OPT approved?), read-only the same way
+//                                         profile get lists in ask_user what only the user can answer on the web page (key and link), read-only the same way
 //   node oj.mjs facts get | add <file>    read the facts (each has an id) / add facts ({ source, facts })
 //   node oj.mjs interview next            what the profile still needs, experience by experience
 //   node oj.mjs tasks                     every open task (each has "id" and "card", the job's number on the web page)
@@ -186,8 +186,9 @@ async function call(method, route, body, timeout = 150_000) {
   if ((res.ok || data.code === "user_only") && typeof data.see === "string" && data.see.startsWith("/")) data.open = where() + data.see;
   // where the user changes how far the app and the AI may go (only the user can)
   if (res.ok && route === "profile" && data.profile && data.profile.apply_auth !== undefined) data.apply_auth_url = where() + "/profile#apply-auth";
-  // an F-1 student's "is your CPT or OPT approved?" is the user's alone to answer (read-only here); the link is where they do it
-  if (res.ok && route === "profile" && data.profile && data.profile.f1_work !== undefined) data.f1_work_url = where() + "/profile#f1-work";
+  // profile.ask_user: questions only the user can answer on the web page (today: an F-1 student's "is your CPT or OPT approved?"); the full link is where they do it
+  if (res.ok && route === "profile" && data.profile && Array.isArray(data.profile.ask_user))
+    for (const it of data.profile.ask_user) if (it && typeof it.url === "string" && it.url.startsWith("/")) it.open = where() + it.url;
   if (res.status === 403 && data.code === "no_token")
     out({ ok: false, code: "no_token", message: "The app refused the token. Restart it (npm run dev) and try again." }, 1);
   if (res.ok && route === "jobs/import" && !asJson) {

@@ -65,6 +65,10 @@ test("outbound: hosts are fixed per purpose; a page read is GET only with no bod
   ok("ats-form", "https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobPosting", { method: "POST", body: JSON.stringify({ variables: { jobPostingId: "x" } }), headers: { "Content-Type": "application/json" } });
   ok("posting-api", "https://api.lever.co/v0/postings/acme/1");
   ok("page-read", "https://careers.example.org/jobs/1", { headers: { "User-Agent": "x", Accept: "text/html" } });
+  ok("public-data", "https://storage.stapply.ai/", { headers: { "User-Agent": "x" } });
+  no("public-data", "https://evil.example.net/x", undefined, "host_not_allowed");
+  no("public-data", "https://storage.stapply.ai/x", { method: "POST" }, "not_get");
+  no("public-data", "https://storage.stapply.ai/x", { body: "a=1" }, "body_not_allowed");
   no("ats-form", "https://evil.example.net/x", undefined, "host_not_allowed");
   no("posting-api", "https://jobs.lever.co/x", undefined, "host_not_allowed");
   no("ats-form", "http://jobs.lever.co/x", undefined, "bad_url");

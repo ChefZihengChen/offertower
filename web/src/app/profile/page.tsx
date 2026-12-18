@@ -10,6 +10,7 @@ import { asCorrected, headerProblem, issuesNow, oldDateIn } from "@/lib/resume";
 import { skillsIn } from "@/lib/vocab";
 import type { Resume } from "@/lib/types";
 import { quotaOf } from "@/lib/quota";
+import { refreshView } from "@/lib/refresh";
 import { NoticeLink } from "@/components/FirstUseNotice";
 import { box, btn, link, page } from "@/components/ui";
 import { applyAuth, applyAuthChosen } from "@/lib/apply-auth";
@@ -18,6 +19,7 @@ import { legalFillOf } from "@/app/apply/form-pack";
 import { ApplyAuthForm } from "@/components/ApplyAuthChoice";
 import { VOLUNTARY_KEYS, voluntaryOf } from "@/lib/voluntary";
 import { aiStart } from "@/components/stage-text";
+import { BigCompanies } from "./BigCompanies";
 import { ApiBilling } from "@/components/ApiBilling";
 import { apiSwitchLive } from "@/components/guard-flags";
 import { profileLogLine } from "@/components/guard-text";
@@ -49,8 +51,9 @@ export default async function Profile() {
   await ensureProfile(user.id);
   const { locale, t } = await getT();
   // log, the AI activity line under "Your data": how many things AI did in 7 days and how many were blocked (codes only, nothing personal)
-  const [p0, onFile, quota, base, jar, ai, log, state] = await Promise.all([getProfile(user.id), factsOnFile(user.id), quotaOf(user.id), latestBase(user.id), cookies(), aiTools(user.id),
-    weekOfLog().catch(() => null), guard.status().catch(() => null)]);
+  // refresh: the big-company jobs (on or off, how far the day's download is)
+  const [p0, onFile, quota, base, jar, ai, log, state, refresh] = await Promise.all([getProfile(user.id), factsOnFile(user.id), quotaOf(user.id), latestBase(user.id), cookies(), aiTools(user.id),
+    weekOfLog().catch(() => null), guard.status().catch(() => null), refreshView()]);
   const p = p0!, facts = asCorrected(onFile);
   const check = (resume: Resume) => (base ? issuesNow({ ...baseKept(base), resume }, onFile, p, { skillsIn }) : []);
   const open = readOpen(jar.get(OPEN_COOKIE)?.value);
@@ -127,6 +130,10 @@ export default async function Profile() {
           <p className={about}>{t("很多申请表都会问这几题。在这里定一次，以后每张表都按它准备答案，并且每次都标黄，让你提交前核对。选项对不上时不会硬选，会留空给你。",
             "Many application forms ask these. Set them once: every form's answers are prepared from them and marked in yellow for you to check before you submit. When no option matches, the question is left blank for you.")}</p>
           <StandardAnswers locale={locale} legal={legal} visa={p.visa_status ?? null} f1Work={f1Work(p.onboarding)} needsSponsor={p.needs_sponsor ?? null} voluntary={voluntaryOf(p.onboarding)} />
+        </ProfileSection>
+        {/* the big-company jobs (outside data): on or off, the day's download; the block itself says the numbers */}
+        <ProfileSection {...at("big-companies")} title={t("大公司岗位", "Big-company jobs")} summary={refresh.extra.choice === "on" ? t("开着", "On") : t("现在没开", "Off")}>
+          <BigCompanies locale={locale} onboarded={!!p.onboarded_at} initial={refresh} />
         </ProfileSection>
         <ProfileSection {...at("ai")} title={t("定制材料用的 AI", "AI for tailoring")} summary={ai.tool?.name ?? ""} missing={ai.tool ? "" : t("没找到", "Not found")}>
           <AiTool locale={locale} tool={ai.tool} found={ai.found} />

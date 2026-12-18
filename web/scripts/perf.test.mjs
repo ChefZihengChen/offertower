@@ -58,9 +58,14 @@ await rows(`insert into cards (user_id, job_key, source, decision)
 
 async function timed(sql, params) {
   await rows(sql, params);                               // the first run warms the cache, as a page the user reopens
-  const t = Date.now();
-  const out = await rows(sql, params);
-  return { ms: Date.now() - t, out };
+  // the quickest of three: one stall of a busy machine must not fail a test that is about the query's shape
+  let ms = Infinity, out = [];
+  for (let i = 0; i < 3; i++) {
+    const t = Date.now();
+    out = await rows(sql, params);
+    ms = Math.min(ms, Date.now() - t);
+  }
+  return { ms, out };
 }
 const plan = async (sql, params) => (await rows("explain analyze " + sql, params)).map((r) => r["QUERY PLAN"]).join("\n");
 
@@ -78,6 +83,9 @@ const SEARCHES = {
   "keyword": { kw: "analyst" },
   "two words": { kw: "data analyst" },
   "no hit": { kw: "zzqxv" },
+  "company by its name": { company: "Fictional Company 12" },
+  "company by its beginning": { company: "fictional comp", page: 3 },
+  "company and title": { company: "fictional comp", kw: "analyst" },
   "sponsorship ok": { sponsor: "ok" },
   "OPT welcome": { sponsor: "opt" },
   "one state": { place: "NY" },
@@ -87,17 +95,46 @@ const SEARCHES = {
 };
 for (const [name, o] of Object.entries(SEARCHES)) {
   test(`search, ${name}: one page fast, no loop over every match`, async () => {
-    const { sql, params } = M.searchQuery({ userId: uid, kw: "", place: "", sponsor: "", fn: "", level: "", page: 0, size: 30, ...o });
+    const co = await M.companyMatch(o.company ?? "");
+    assert.ok(!co.first.length || co.first.length === co.all.length, "no company on top of another here: the plain query, no ranking in it");
+    const { sql, params } = M.searchQuery({ userId: uid, kw: "", company: "", place: "", sponsor: "", fn: "", level: "", page: 0, size: 30, ...o }, co);
+    assert.ok(!/as first\b/.test(sql));
     const { ms, out } = await timed(sql, params);
+    console.log(`PERF search ${name}: ${ms} ms`);
     assert.ok(out.length <= 31);
     if (name !== "no hit") assert.ok(out.length > 0, `${name}: nothing found`);
-    assert.ok(ms < 1500, `${name}: ${ms} ms`);
+    assert.ok(ms < 150, `${name}: ${ms} ms`);
     const p = await plan(sql, params);
     // the slow shape: the user's cards joined to every matching job before the limit
     const removed = Number(/Rows Removed by Join Filter: (\d+)/.exec(p)?.[1] ?? 0);
     assert.ok(removed < 5000, `${name}: the cards join ran over ${removed} rows\n${p}`);
   });
 }
+
+test("search by a company's name: only its jobs, in well under 100 ms; the list of names is read once", async () => {
+  M.forgetCompanies();
+  const t0 = Date.now();
+  const co = await M.companyMatch("Fictional Company 12");
+  const rankMs = Date.now() - t0;
+  assert.deepEqual(co.all, ["Fictional Company 12"]);
+  const again = Date.now();
+  await M.companyMatch("fictional company 13");
+  assert.ok(Date.now() - again < 20, "the second look uses the kept list");
+  const { sql, params } = M.searchQuery({ userId: uid, kw: "", company: "Fictional Company 12", place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 }, co);
+  const { ms, out } = await timed(sql, params);
+  console.log(`PERF company search: ${ms} ms (+ ${rankMs} ms for the list of names, once a minute)`);
+  assert.ok(out.length > 0 && out.every((r) => r.company === "Fictional Company 12"), "only the company's jobs");
+  assert.ok(ms < 100, `company search ${ms} ms`);
+  assert.ok(rankMs < 500, `reading the names took ${rankMs} ms`);
+  // a short name: the jobs of the company it stands for
+  await rows("update jobs set company = 'Meta Platforms' where job_key in (select job_key from jobs where company = 'Fictional Company 20')");
+  M.forgetCompanies();
+  const meta = await M.companyMatch("facebook");
+  const q2 = M.searchQuery({ userId: uid, kw: "", company: "facebook", place: "", sponsor: "", fn: "", level: "all", page: 0, size: 30 }, meta);
+  const r2 = await timed(q2.sql, q2.params);
+  assert.ok(r2.out.length > 0 && r2.out.every((r) => r.company === "Meta Platforms"), "facebook finds Meta Platforms");
+  assert.ok(r2.ms < 100, `short-name search ${r2.ms} ms`);
+});
 
 test("a search page shows the user's own decision and pages do not overlap", async () => {
   const q = (page) => M.searchQuery({ userId: uid, kw: "", place: "", sponsor: "", fn: "", level: "all", page, size: 30 });
