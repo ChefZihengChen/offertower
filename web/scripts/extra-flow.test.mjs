@@ -11,7 +11,7 @@ import { isLinkedInUrl, fetchHtml, UA } from "../src/lib/page-read.ts";
 import { isOwnPage } from "../src/lib/same-origin.ts";
 import { cardKey } from "../src/app/today/card-keys.ts";
 import { advance, endedWhole, fillText, percentOf, position, stepPercents, generalStopNote, holdRest, isRest, okAtShown, sizeText, slowText, stepText, uncounted } from "../src/components/fill-text.ts";
-import { nextOffer, visitDue } from "../src/app/today/visit-due.ts";
+import { nextOffer, pickingUp, resumeDue, stoppedNow, visitDue } from "../src/app/today/visit-due.ts";
 import { extraBackoffMs, extraLine, extraOutcome, extraRetryPatch, refreshOnce, runExtraReader, shouldRefresh } from "../src/lib/refresh-core.mjs";
 
 const NOW = Date.UTC(2026, 11, 15, 12);
@@ -569,4 +569,31 @@ test("same page, all AI let go again: the page asks once more (visitDue) and say
     retries_today: 0, progress: null, problem: null, source_date: null, ok_at: 1000, ai_stopped: false, cut_short: true };
   assert.equal(extraLine({ note: null, swapped: 0, now: 2000, extra: x }, t), null, "cut short and not stopped: not 'updated'");
   assert.match(extraLine({ note: null, swapped: 0, now: 2000, extra: { ...x, cut_short: false } }, t).text, /up to date|updated/, "a proper end still says so");
+});
+
+test("an update stopped while it RAN, all AI let go on the same page: the page notices within the guard's three seconds, asks at once, and never says 'updated' in between", () => {
+  // what the page knows, moment by moment: the update's own poll (slow) and the guard's state (every three seconds)
+  const x0 = { choice: "on", skipped_today: false, phase: null, cut_short: true, pending: true };
+  // the stop: the guard's state says so before the slow poll does
+  assert.equal(stoppedNow(false, true), true, "the red bar's state decides, so the R10 line comes at once");
+  assert.equal(stoppedNow(true, null), true, "before the guard has answered: the update's own state");
+  // the resume: the guard says "not stopped", the slow poll still says stopped (the old view)
+  assert.equal(stoppedNow(true, false), false);
+  assert.equal(resumeDue(true, stoppedNow(true, false), x0), true, "cut short while it ran: ask again at once (the last look's why was not ai_stopped)");
+  assert.equal(resumeDue(true, false, { cut_short: false, pending: true }), true, "stopped while sorting: data waits for the library");
+  assert.equal(resumeDue(true, false, { cut_short: false, pending: false }), false, "nothing was cut: nothing to ask");
+  assert.equal(resumeDue(false, false, x0), false, "not a resume");
+  assert.equal(resumeDue(true, true, x0), false, "still stopped");
+  // in between the page says 'picking up', not the generic 'updated just now'
+  assert.equal(pickingUp(x0, false, "resumed"), true);
+  assert.equal(pickingUp(x0, false, null), true, "before the first answer (a reload): the same");
+  assert.equal(pickingUp(x0, true, null), false, "stopped: the stop line says it");
+  assert.equal(pickingUp({ ...x0, cut_short: false }, false, "need"), false, "nothing cut: the usual line");
+  assert.equal(pickingUp(x0, false, "no_python"), false, "a reason it will not go on: no promise");
+  assert.equal(pickingUp({ ...x0, phase: "downloading" }, false, "running"), false, "the bar is shown then");
+  // the page uses them
+  const src = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "app", "today", "RefreshNote.tsx"), "utf8");
+  assert.match(src, /stoppedNow\(!!s\.extra\.ai_stopped, guardS\?\.stopped\)/);
+  assert.match(src, /resumeDue\(wasStopped\.current, stoppedEff,[^)]*\)\) \{ void look\(\); void visit\(true\); \}/);
+  assert.ok(src.indexOf("pickingUp(x, stoppedEff, lastWhy)") > 0 && src.indexOf("pickingUp(x, stoppedEff, lastWhy)") < src.indexOf("refreshText(note, t), big?.text"), "the 'picking up' line comes before the generic 'updated' line");
 });

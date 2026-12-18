@@ -10,7 +10,8 @@ import { tFor, type Locale } from "@/lib/i18n";
 import { errorText } from "@/lib/labels";
 import { EXTRA_DONE_NOTE_MS, extraLine, refreshNote, refreshText, swappedText } from "@/lib/refresh-core.mjs";
 import { dialogOpen } from "./card-keys";
-import { nextOffer, visitDue, type OfferSlot } from "./visit-due";
+import { useGuardState } from "@/components/useGuardState";
+import { nextOffer, pickingUp, resumeDue, stoppedNow, visitDue, type OfferSlot } from "./visit-due";
 
 const TONE = {
   blue: "mb-3 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900",
@@ -45,7 +46,11 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
   const aiStoppedRef = useRef(false);
   const confirmingRef = useRef(false);
   const { s, held, filling, ended, rest, finished, heard, look, lost } = useFill(initial, { fast: open });
-  const x = s.extra;
+  const guardS = useGuardState();
+  // "stop all AI" as the page's red bar knows it (every three seconds), not only as the slow update poll does: said and let go at once
+  const stoppedEff = stoppedNow(!!s.extra.ai_stopped, guardS?.stopped);
+  const x = stoppedEff === !!s.extra.ai_stopped ? s.extra : { ...s.extra, ai_stopped: stoppedEff };
+  const [lastWhy, setLastWhy] = useState<string | null>(null);
   const here = useRef<HTMLDivElement>(null);
   const [focus, setFocus] = useState(0);
   useEffect(() => { if (focus) here.current?.focus(); }, [focus]);
@@ -60,16 +65,17 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
 
   // ---------------------------------------------------------------- the first look of the day
   const visited = useRef<{ day: string; at: number; why: string; again: number | null }>({ day: "", at: 0, why: "", again: null });
-  const visit = useCallback(async () => {
+  const visit = useCallback(async (force = false) => {
     if (document.hidden) return;
     const v = visited.current;
-    if (Date.now() - v.at < 5_000) return;
+    if (!force && Date.now() - v.at < 5_000) return;
     v.at = Date.now();
     v.day = dayOf(v.at);
     const r = await sendExtra({ visit: true });
     if (!r.ok) { v.day = ""; return; }
     const got = r.data.visit;
     v.why = got?.why ?? "";
+    setLastWhy(v.why);
     v.again = got?.again_at ?? null;
     heard(r.data.extra);
     if (got?.show === "modal" && got.offer) {
@@ -84,7 +90,7 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
     setStale(got?.why === "stale" ? got.offer?.data_date ?? null : undefined);
   }, [heard]);
   useEffect(() => {
-    const first = window.setTimeout(visit, 0);
+    const first = window.setTimeout(() => void visit(), 0);
     const again = () => { if (!document.hidden) void visit(); };   // looked at again: perhaps a new day, or the first real jobs are in
     document.addEventListener("visibilitychange", again);
     // the page stayed open over midnight, or the first-use notice was in the way and is closed now
@@ -94,6 +100,13 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
     }, 3_000);
     return () => { document.removeEventListener("visibilitychange", again); window.clearTimeout(first); window.clearInterval(h); };
   }, [visit]);
+
+  // all AI let go on this same page, with today's update cut short (stopped while it ran, or while data waited): look at once and go on
+  const wasStopped = useRef(!!initial.extra.ai_stopped);
+  useEffect(() => {
+    if (resumeDue(wasStopped.current, stoppedEff, { cut_short: x.cut_short, pending: x.pending })) { void look(); void visit(true); }
+    wasStopped.current = stoppedEff;
+  }, [stoppedEff, x.cut_short, x.pending, look, visit]);
 
   // the pop-up waits for its moment
   const waiting = !!offer && !offer.open;
@@ -207,6 +220,8 @@ export function RefreshNote({ locale, initial }: { locale: Locale; initial: Fill
         {big.action === "continue" && <> · {link(fillText.resume(t), () => start({ continue: true }))}</>}
       </>
     ), { "data-extra-line": big.id });
+  } else if (pickingUp(x, stoppedEff, lastWhy)) {
+    line = wrap("blue", fillText.pickingUp(t), { "data-extra-line": "R11" });
   } else {
     const text = [refreshText(note, t), big?.text].filter(Boolean).join(" · ");
     const loud = !!note && (note.running || !!note.problem);

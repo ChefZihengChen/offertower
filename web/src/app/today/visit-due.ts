@@ -35,3 +35,18 @@ export function nextOffer<O>(cur: OfferSlot<O> | null, offer: O, now: number, ag
   if (confirming) return { slot: cur, reset: false, retrySoon: true };
   return { slot, reset: true, retrySoon: false };
 }
+
+/** Is "stop all AI" on? The guard's own state (asked every three seconds, the page's red bar) when it has answered, else what the
+ *  update's last state said. */
+export const stoppedNow = (inView: boolean, guardStopped: boolean | null | undefined): boolean => (guardStopped == null ? inView : guardStopped);
+
+/** All AI was let go on this same page: if today's update was cut short (or data waits for the library), look at once and go on. */
+export function resumeDue(wasStopped: boolean, isStopped: boolean, x: { cut_short?: boolean; pending?: boolean }): boolean {
+  return wasStopped && !isStopped && (!!x.cut_short || !!x.pending);
+}
+
+/** Today's update was cut short and nothing stops it now: it is about to go on, so the page says so (and not "updated just now"),
+ *  until the program's answer shows the bar. Not when the last look found a reason it will not go on (no Python, off for today ...). */
+export function pickingUp(x: { choice: string; cut_short?: boolean; skipped_today: boolean; phase: unknown }, stopped: boolean, lastWhy: string | null): boolean {
+  return x.choice === "on" && !!x.cut_short && !stopped && !x.skipped_today && x.phase == null && (lastWhy == null || ["ai_stopped", "resumed", "running", "quiet", "need"].includes(lastWhy));
+}

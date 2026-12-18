@@ -61,6 +61,7 @@ export const fillText = {
   steps: (t: T) => [t("下载", "Download"), t("整理", "Sort"), t("放进岗位库", "Add to library")],
   done: (t: T) => t("（完成）", " (done)"),
   allDone: (t: T) => t("全部完成", "All done"),
+  pickingUp: (t: T) => t("正在接着更新…", "Picking up the update…"),
   // what the buttons and the first look answer
   skipped: (t: T) => stoppedToday(t),
   turnedOff: (t: T, removed: number) => removed > 0
