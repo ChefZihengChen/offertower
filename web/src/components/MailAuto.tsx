@@ -9,7 +9,7 @@ import { MailConnect } from "./MailConnect";
 import { refreshGuard, useGuardState } from "./useGuardState";
 import { codeOf, scopeOf, syncMail, tellMail, useMailState } from "./useMailState";
 import {
-  aiStoppedText, caughtUpText, connectedOf, enableRefusedText, enablingHint, enablingText, failedWhen, failText, firstDoneText, lastText, noJobsText,
+  aiStoppedText, caughtUpText, connectedOf, enableRefusedText, enablingHint, enablingText, failedWhen, failText, firstDoneText, firstStoppedToast, lastText, noJobsText,
   noToolText, notMacText, offAlreadyText, pickText, runCounts, runningText, scheduleOf, scheduleWhereText, SETTINGS_PLACE, stoppedRefusedText,
   stoppedToast, switchedText, syncHint, syncingLabel, syncLabel, toolName, undoRunToast, viewOf, type MailState,
 } from "./mail-text";
@@ -122,7 +122,8 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, pending }: { 
     focusArea();
     if (!r.ok) { say(r.code === "network" ? netText(t) : t("没停下来，请再点一次。", "It didn't stop. Press it again.")); return; }
     // stopped false: it had already finished; its result is shown, not "nothing changed"
-    if (r.data.stopped !== false) { setDone(""); say(stoppedToast(t)); }
+    // the first sync's button says "Stop" and so does its message; a later sync's says "Skip this run"
+    if (r.data.stopped !== false) { setDone(""); say(view === "enabling" ? firstStoppedToast(t, (s as { enablingSchedule?: boolean }).enablingSchedule === true) : stoppedToast(t)); }
     // the same run is the "Email check" line in "What AI is doing": it goes from there at once too
     void refreshGuard();
     await reload();

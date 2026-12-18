@@ -8,7 +8,8 @@ import { codeOf, scheduleMail, scopeOf, syncMail, tellMail, useMailState } from 
 import {
   aiStoppedText, clockText, connectedOf, disconnectLabel, disconnectText, enableRefusedText, enablingText, failedWhen, failText, firstDoneText,
   goTrackText, lastSyncLine, nextRunText, noToolText, notMacText, offAlreadyText, offToast, runCounts, runningText, scheduleLabel, scheduleOf,
-  scheduleOffText, scheduleOffToast, scheduleOnText, scheduleOnToast, schedulePendingText, stoppedRefusedText, stoppedToast, syncHint, syncingLabel, syncNowLabel,
+  scheduleOffText, scheduleOffToast, scheduleOnText, scheduleOnToast, schedulePendingText, scheduleStoppedText, stoppedRefusedText, stoppedToast, syncHint, syncingLabel, syncNowLabel,
+  firstStoppedToast,
   toolName, twiceText, usableTools, viewOf,
 } from "@/components/mail-text";
 import { tFor, type Locale } from "@/lib/i18n";
@@ -69,9 +70,16 @@ export function MailSync({ locale }: { locale: Locale }) {
     );
 
   /** A press turned away: why, in place (it stays until the next press). */
-  async function refused(rr: Parameters<typeof codeOf>[0]) {
+  // switchOn: the press was the daily switch being turned on (a stop says the switch can't be turned on now, not "not synced")
+  async function refused(rr: Parameters<typeof codeOf>[0], switchOn = false) {
     const code = codeOf(rr);
-    if (code === "ai_stopped") { await refreshGuard(); await reload(); setMsg({ text: stoppedRefusedText(t, scopeOf(rr) ?? stoppedNow), bad: true }); return; }
+    if (code === "ai_stopped") {
+      await refreshGuard();
+      await reload();
+      if (switchOn) setConnecting("");
+      setMsg({ text: switchOn ? scheduleStoppedText(t, scopeOf(rr) ?? stoppedNow) : stoppedRefusedText(t, scopeOf(rr) ?? stoppedNow), bad: true });
+      return;
+    }
     if (code === "off" || code === "not_enabled") { setMsg({ text: offAlreadyText(t), bad: true }); await reload(); return; }
     if (code === "no_tool" || code === "unsupported") { await reload(); return; }
     setMsg({ text: enableRefusedText(t, code), bad: true });
@@ -95,10 +103,10 @@ export function MailSync({ locale }: { locale: Locale }) {
     setBusy("");
     if (!rr.ok) {
       if (!on && rr.code !== "network" && codeOf(rr) !== "ai_stopped") { setMsg({ text: t("没关掉，还开着。请再点一次。", "It didn't turn off; it's still on. Press it again."), bad: true }); await reload(); return; }
-      await refused(rr);
+      await refused(rr, on);
       return;
     }
-    if (connected) setMsg({ text: on ? scheduleOnToast(t, s!.time) : scheduleOffToast(t) });
+    if (connected) setMsg({ text: on ? scheduleOnToast(t, s!.time) : scheduleOffToast(t, stoppedNow) });
     tellMail();
     await reload();
   }
@@ -107,7 +115,8 @@ export function MailSync({ locale }: { locale: Locale }) {
     const rr = await send<{ stopped: boolean }>("/api/mail/stop");
     setBusy("");
     if (!rr.ok) { setMsg({ text: t("没停下来，请再点一次。", "It didn't stop. Press it again."), bad: true }); return; }
-    if (rr.data.stopped !== false) setMsg({ text: stoppedToast(t) });
+    // the first sync's button says "Stop" and so does its message; a later sync's says "Skip this run"
+    if (rr.data.stopped !== false) setMsg({ text: view === "enabling" ? firstStoppedToast(t, pendingOn) : stoppedToast(t) });
     void refreshGuard();
     tellMail();
     await reload();
@@ -127,6 +136,8 @@ export function MailSync({ locale }: { locale: Locale }) {
     setSaved("");
     const rr = await send("/api/mail/settings", body);
     if (!rr.ok) { setSaved("failed"); return; }
+    // an earlier message ("turned on, daily at 7:00") would now say the old time or tool: the line above says the new one
+    setMsg(null);
     setSaved("ok");
     window.setTimeout(() => setSaved((x) => (x === "failed" ? x : "")), 2000);
     await reload();
@@ -179,7 +190,7 @@ export function MailSync({ locale }: { locale: Locale }) {
 
       {/* 2. the last sync */}
       <p data-mail-last-sync>
-        {lastSyncLine(t, connected ? r : null, nowMs)}
+        {lastSyncLine(t, connected ? r : null, nowMs, connected || going)}
         {connected && view === "failed" && r && <span className="text-rose-700"> {t("·", "·")} {failedWhen(t, r.startedAt, nowMs)}{failText(t, r.reason, toolName(s.tools, r.tool || s.tool), s.time, false, sched)}</span>}
       </p>
 
@@ -190,7 +201,7 @@ export function MailSync({ locale }: { locale: Locale }) {
             <button type="button" disabled aria-busy="true" className={btn.secondarySm} data-mail-sync-now>{syncingLabel(t)}</button>
             <span role="status">{view === "enabling" ? enablingText(t) : runningText(t)}</span>
             <button type="button" onClick={stop} disabled={busy === "stop"} aria-busy={busy === "stop"} className={btn.secondarySm} data-mail-stop>
-              {busy === "stop" ? t("正在跳过…", "Skipping…") : view === "enabling" ? t("停下", "Stop") : t("跳过这次", "Skip this run")}</button>
+              {view === "enabling" ? (busy === "stop" ? t("正在停…", "Stopping…") : t("停下", "Stop")) : busy === "stop" ? t("正在跳过…", "Skipping…") : t("跳过这次", "Skip this run")}</button>
           </>
         ) : (
           <>
@@ -216,7 +227,7 @@ export function MailSync({ locale }: { locale: Locale }) {
         <div className="border-t border-slate-200 pt-3" data-mail-disconnect>
           {confirmOff ? (
             <div className="space-y-2">
-              <p className="max-w-2xl">{disconnectText(t)}</p>
+              <p className="max-w-2xl">{disconnectText(t, toolName(s.tools, r?.tool || s.tool))}</p>
               <p className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <button type="button" onClick={() => setConfirmOff(false)} disabled={busy === "off"} className={btn.secondarySm}>{t("算了", "Cancel")}</button>
                 <button type="button" onClick={disconnect} disabled={busy === "off"} aria-busy={busy === "off"} className={btn.danger} data-mail-off>

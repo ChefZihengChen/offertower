@@ -32,7 +32,7 @@ const CHIPS = ([
 ] as const).filter((c) => logChipShown(c.id));
 const DAYS = [1, 7, 30, 3650] as const;
 
-const chipText = (t: T, id: string) => ({ "": t("全部", "All"), writing: t("写材料", "Writing"), mail: t("看邮件", "Email"), forms: t("填表", "Forms"), chat: t("对话里的 AI", "AI in chat"), stops: t("停下和拦下", "Stopped & blocked") }[id] ?? id);
+const chipText = (t: T, id: string) => ({ "": t("全部", "All"), writing: t("写材料", "Writing"), mail: t("同步邮件", "Email sync"), forms: t("填表", "Forms"), chat: t("对话里的 AI", "AI in chat"), stops: t("停下和拦下", "Stopped & blocked") }[id] ?? id);
 const dayText = (t: T, d: number) => (d === 1 ? t("今天", "Today") : d === 7 ? t("最近 7 天", "Last 7 days") : d === 30 ? t("最近 30 天", "Last 30 days") : t("全部", "All time"));
 // the same rows whose line says 停下 / 恢复, 拦下了, 没让它做 or 被停下拦住 (not 出错没做成: that is not a stop)
 const isStopLike = (i: LogItem) => i.action === "stop" || i.action === "resume" || i.result === "blocked" || failKind(i) === "refused" || failKind(i) === "stopped";

@@ -38,7 +38,7 @@ export default async function ApiHelp() {
               : t("这个网页现在还不会自己启动 AI，所以「我的档案」里没有这个开关，你的 AI 工具照旧走订阅。下面是开关放开以后要看的说明，命令先不要运行。",
                 "This app does not start an AI by itself yet, so there is no switch in Profile, and your AI tool keeps using your plan. Below is the guide for when the switch opens; don't run its commands now.")}</p>
           </>}
-          {!mailLive && <p className={live ? "" : "mt-1"}>{t("说明里提到的「每天看邮件」也还没上线，那是以后的事。", "The daily email check the guide mentions is not here yet either; that part is for later.")}</p>}
+          {!mailLive && <p className={live ? "" : "mt-1"}>{t("说明里提到的「同步邮件」也还没上线，那是以后的事。", "Email sync, which the guide mentions, is not here yet either; that part is for later.")}</p>}
         </div>
       )}
       <Markdown text={doc.markdown} copyLabel={t("复制", "Copy")} copiedLabel={t("已复制", "Copied")} copy={live} />

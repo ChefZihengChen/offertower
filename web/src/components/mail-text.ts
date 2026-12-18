@@ -143,7 +143,7 @@ export function lastText(t: T, r: LastRun, nowMs: number, applied = 1): { text: 
   if (r.stopped) return plain(skippedRun(r)
     ? t(`上次同步：${when}，你跳过了这一次，什么都没改`, `Last sync: ${when}, you skipped this one; nothing changed`)
     : t(`上次同步：${when}，这次中途停了，什么都没改`, `Last sync: ${when}, stopped partway; nothing changed`));
-  if (r.paused) return plain(t("好久没打开这个网页，后台定时看先停了；下次打开时会补看", "The background check held off: this page wasn't opened for a long time. It checks again when you open it"));
+  if (r.paused) return plain(t("好久没打开这个网页，后台定时看先停了；下次打开时会补同步", "The background check held off: this page wasn't opened for a long time. It syncs again when you open it"));
   if (r.noJobs || applied === 0) return plain(noJobsText(t));
   const { updated, undone, toPick, picked, toPickRun } = runCounts(r);
   const base = t(`上次同步：${when}，看了 ${r.read} 封`, `Last sync: ${when}, ${r.read} read`);
@@ -168,24 +168,39 @@ export function pickText(t: T, n: number, old = 0): string {
 }
 /** The last run was a catch-up of the daily check, and why (only while the daily check is on). */
 export const caughtUpText = (t: T, why: boolean | "missed" | "paused" | null) => why === "missed"
-  ? t("到点时电脑没开，刚补看了一次。", "The computer was off at the time, so it just checked now.")
-  : why === "paused" ? t("好久没来，刚补看了一次。", "You were away a while, so it just checked again.")
-  : t("到点时没看成（电脑没开，或好久没打开这个网页），刚补看了一次。", "It missed its time (the computer was off, or you were away a while), so it just checked again.");
+  ? t("到点时电脑没开，刚补同步了一次。", "The computer was off at the time, so it just synced now.")
+  : why === "paused" ? t("好久没来，刚补同步了一次。", "You were away a while, so it just synced again.")
+  : t("到点时没同步成（电脑没开，或好久没打开这个网页），刚补同步了一次。", "It missed its time (the computer was off, or you were away a while), so it just synced again.");
 /** The tool was changed after a run that did not work: that reason is about the old tool. */
 export const switchedText = (t: T, tool: string, time: string, sched = true) => sched
-  ? t(`已换成 ${tool}，明天 ${clockText(time)} 会看。`, `Switched to ${tool}. It checks tomorrow at ${clockText(time)}.`)
+  ? t(`已换成 ${tool}，明天 ${clockText(time)} 会用它同步。`, `Switched to ${tool}. It syncs with it tomorrow at ${clockText(time)}.`)
   : t(`已换成 ${tool}，下次同步会用它。`, `Switched to ${tool}. The next sync uses it.`);
 export const alreadyDoneText = (t: T) => t("这封已经选过了。", "This one was already picked.");
 export const offAlreadyText = (t: T) => t("邮箱已经断开了，再同步一次会重新连上。", "Your email was already disconnected; syncing again connects it again.");
 export const twiceText = (t: T) => t("上次多看了一遍，用了两次额度。", "The last check ran twice, so it used your plan twice.");
 /** "Skip this run" here: the same words as the same button in "What AI is doing", plus that nothing changed. */
 export const stoppedToast = (t: T) => t("已跳过这次同步，什么都没改。", "This sync was skipped; nothing changed.");
+/** "Stop" on the first sync (email not connected yet): it ends the connecting, and the switch it may turn on (sched). */
+export const firstStoppedToast = (t: T, sched = false) => sched
+  ? t("已停下：邮箱没连上，后台定时看也没打开。什么都没改。", "Stopped: email isn't connected and the background check didn't turn on. Nothing changed.")
+  : t("已停下：邮箱没连上，什么都没改。", "Stopped: email isn't connected. Nothing changed.");
+/** Where the stop that holds email sync is taken off: "Resume AI", or the email sync line's own "Resume" (both at the top). */
+const resumeWhere = (t: T, which: "all" | "mail") => which === "all"
+  ? t("点页顶的「恢复 AI」", "press \"Resume AI\" at the top")
+  : t("点页顶说同步邮件停下了的那一行里的「恢复」", "press \"Resume\" on the line about email sync at the top");
+const stopWhat = (t: T, which: "all" | "mail") => which === "all" ? t("AI 停着", "AI is stopped") : t("同步邮件单独停着", "Email sync is stopped");
+/** Turning the daily switch on, turned away by a stop (the 409's scope): it can't be turned on now, and what to do first. */
+export function scheduleStoppedText(t: T, scope: "all" | "mail" | null | undefined): string {
+  const w = scope === "mail" ? "mail" : "all";
+  return t(`${stopWhat(t, w)}，后台定时看现在打不开。先${resumeWhere(t, w)}，再回来打开。`,
+    `${stopWhat(t, w)}, so the background check can't be turned on now. First ${resumeWhere(t, w)}, then come back and turn it on.`);
+}
 /** A sync turned away because AI is stopped; scope (the 409's) says by which stop. The email check's own stop can only be made
  *  by the user's AI for now (no button on the page), so these words only say where to resume. */
 export function stoppedRefusedText(t: T, scope: "all" | "mail" | null | undefined): string {
   return scope === "mail"
-    ? t("停下的只是看邮件，所以这次没同步。要接着同步，点页顶说看邮件停下了的那一行里的「恢复」。", "Only the email check is stopped, so nothing was synced. To go on, press \"Resume\" on the line about the email check at the top.")
-    : t("AI 停着，这次没同步。", "AI is stopped, so nothing was synced.");
+    ? t(`停下的只是同步邮件，所以这次没同步。要接着同步，${resumeWhere(t, "mail")}。`, `Only email sync is stopped, so nothing was synced. To go on, ${resumeWhere(t, "mail")}.`)
+    : t(`AI 停着，这次没同步。要同步，先${resumeWhere(t, "all")}。`, `AI is stopped, so nothing was synced. To sync, first ${resumeWhere(t, "all")}.`);
 }
 /**
  * AI is stopped ("all": the whole stop, resumed by "Resume AI" at the top; "mail": the email check's own stop, resumed on its
@@ -193,14 +208,12 @@ export function stoppedRefusedText(t: T, scope: "all" | "mail" | null | undefine
  * check is on (it is held too, and a check missed while stopped is not made up).
  */
 export function aiStoppedText(t: T, which: "all" | "mail", connected: boolean, sched = false): string {
-  const where = which === "all"
-    ? t("点页顶的「恢复 AI」", "press \"Resume AI\" at the top")
-    : t("点页顶说看邮件停下了的那一行里的「恢复」", "press \"Resume\" on the line about the email check at the top");
-  const what = which === "all" ? t("AI 停着", "AI is stopped") : t("看邮件单独停着", "The email check is stopped");
+  const where = resumeWhere(t, which);
+  const what = stopWhat(t, which);
   if (!connected) return t(`${what}，现在连不上邮箱。先${where}，再回来同步。`, `${what}, so email can't be connected now. First ${where}, then come back and sync.`);
   return sched
-    ? t(`${what}，所以现在同步不了，后台定时看也停着。要接着同步，${where}。恢复后不会补看停着时错过的那次；想马上看，恢复后再同步一次。`,
-      `${what}, so email can't be synced now and the background check is held too. To go on, ${where}. A check missed while stopped isn't made up; to check right away, sync once after resuming.`)
+    ? t(`${what}，所以现在同步不了，后台定时看也停着。要接着同步，${where}。恢复后不会补上停着时错过的那次；想马上同步，恢复后再点一次同步。`,
+      `${what}, so email can't be synced now and the background check is held too. To go on, ${where}. A sync missed while stopped isn't made up; to sync right away, sync once after resuming.`)
     : t(`${what}，所以现在同步不了。要接着同步，${where}。`, `${what}, so email can't be synced now. To go on, ${where}.`);
 }
 export const retryToast = (t: T) => t("正在重新同步，一般一两分钟，好了在「投递跟进」看结果。", "Syncing again. Usually a minute or two; see Applications for the result.");
@@ -219,17 +232,24 @@ export const scheduleOnText = (t: T, time: string, tool: string, next: string) =
   t(`开着：每天 ${clockText(time)} 用 ${tool} 同步一次，下次是${next}。`, `On: syncs daily at ${clockText(time)} with ${tool}. Next: ${next}.`);
 /** The switch was turned on before email was connected: the first sync is going, the daily check comes once it works. */
 export const schedulePendingText = (t: T, time: string) =>
-  t(`第一次同步好了就会打开，之后每天 ${clockText(time)} 同步一次。`, `It turns on once the first sync works; then it syncs daily at ${clockText(time)}.`);
-export const scheduleOffText = (t: T) => t("关着：不会自己看邮件。想看时点「立即同步」。", "Off: your email isn't checked on its own. Press Sync now when you want to check.");
+  t(`第一次同步好了就会打开，之后每天 ${clockText(time)} 同步一次。同步完之前开关按不了；不想开了，点下面的「停下」。`,
+    `It turns on once the first sync works; then it syncs daily at ${clockText(time)}. The switch can't be pressed until then; to cancel, press "Stop" below.`);
+export const scheduleOffText = (t: T) => t("关着：不会自己同步。想同步时点「立即同步」。", "Off: email isn't synced on its own. Press Sync now when you want to sync.");
 export const scheduleOnToast = (t: T, time: string) => t(`已打开后台定时看，每天 ${clockText(time)} 同步一次。`, `Background check on: it syncs daily at ${clockText(time)}.`);
-export const scheduleOffToast = (t: T) => t("已关掉后台定时看。手动同步照常能用。", "Background check off. You can still sync by hand.");
-export const lastSyncLine = (t: T, r: LastRun | null, nowMs: number) => r
-  ? t(`上次同步：${whenText(t, r.finishedAt || r.startedAt, nowMs)}`, `Last sync: ${whenText(t, r.finishedAt || r.startedAt, nowMs)}`)
-  : t("上次同步：还没同步过", "Last sync: not yet");
+/** stopped: AI (or email sync alone) is stopped, so syncing by hand does not work either until it is resumed. */
+export const scheduleOffToast = (t: T, stopped: "all" | "mail" | null = null) => stopped
+  ? t(`已关掉后台定时看。${stopWhat(t, stopped)}，手动同步也要等恢复后才能用。`, `Background check off. ${stopWhat(t, stopped)}, so syncing by hand waits until it's resumed too.`)
+  : t("已关掉后台定时看。手动同步照常能用。", "Background check off. You can still sync by hand.");
+/** connected false: not connected now (never, or disconnected: the answer can't tell, so it says neither). */
+export const lastSyncLine = (t: T, r: LastRun | null, nowMs: number, connected = true) => !connected
+  ? t("现在没连着邮箱。", "Email isn't connected now.")
+  : r
+    ? t(`上次同步：${whenText(t, r.finishedAt || r.startedAt, nowMs)}`, `Last sync: ${whenText(t, r.finishedAt || r.startedAt, nowMs)}`)
+    : t("上次同步：还没同步过", "Last sync: not yet");
 export const goTrackText = (t: T) => t("去投递跟进看结果 →", "See results in Applications →");
 export const disconnectLabel = (t: T) => t("断开邮箱", "Disconnect email");
-export const disconnectText = (t: T) => t("断开后：后台定时看会关掉，正在进行的同步会停下，这台电脑上为同步存的设置会删掉。投递状态、邮件改过的记录和 AI 记录都留着。以后想再同步，重新连上就行。",
-  "Disconnecting turns off the background check, stops a sync that is going, and deletes what this computer keeps for syncing. Your application statuses, the changes made from email and the AI record all stay. To sync again later, just connect again.");
+export const disconnectText = (t: T, tool: string) => t(`断开后：后台定时看会关掉，正在进行的同步会停下，这台电脑上为同步存的设置会删掉。投递状态、邮件改过的记录和 AI 记录都留着。以后想再同步，重新连上就行。${tool} 里接的 Gmail 不会跟着断开；要断，去 ${tool} 里断。`,
+  `Disconnecting turns off the background check, stops a sync that is going, and deletes what this computer keeps for syncing. Your application statuses, the changes made from email and the AI record all stay. To sync again later, just connect again. Gmail stays connected in ${tool}; to disconnect it there, do it in ${tool}.`);
 export const offToast = (t: T) => t("已断开，不会再看你的邮件。投递状态和 AI 记录都留着。", "Disconnected. Your email won't be read again. Your application statuses and the AI record stay.");
 
 /**
@@ -264,13 +284,13 @@ export function failText(t: T, reason: string | null | undefined, tool: string, 
     case "lock": return t("为了安全这次没有读信：只能看邮件的限制没生效。点「再试一次」会重新设好。",
       "For safety, no email was read: the read-only limit wasn't in place. Try again sets it up again.");
     case "quota": return sched
-      ? t(`${tool} 的额度用完了。不用管，明天 ${clockText(time)} 会照常看；额度恢复后也可以点「再试一次」。`,
-        `Your ${tool} plan has run out for now. Nothing to do: it checks again tomorrow at ${clockText(time)}, or press Try again once it's back.`)
+      ? t(`${tool} 的额度用完了。不用管，明天 ${clockText(time)} 会照常同步；额度恢复后也可以点「再试一次」。`,
+        `Your ${tool} plan has run out for now. Nothing to do: it syncs again tomorrow at ${clockText(time)}, or press Try again once it's back.`)
       : t(`${tool} 的额度用完了。额度恢复后点「再试一次」。`, `Your ${tool} plan has run out for now. Press Try again once it's back.`);
-    case "timeout": return t("看了 10 分钟还没看完，先停了。点「再试一次」。", "It stopped after 10 minutes. Press Try again.");
+    case "timeout": return t("同步了 10 分钟还没完，先停了。点「再试一次」。", "It stopped after 10 minutes. Press Try again.");
     // the tool is signed in to pay per use, not the subscription: that has no Gmail, so nothing was read (subscription only).
-    case "api_login": return t(`你的 ${tool} 现在是按用量付费的方式登录的，不是订阅，这样连不上 Gmail，所以这次没看。在 ${tool} 里退出，再用订阅账号登录就行。`,
-      `Your ${tool} is signed in to pay per use, not with your subscription, so it can't reach Gmail and this check didn't run. In ${tool}, sign out and sign in again with your subscription account.`);
+    case "api_login": return t(`你的 ${tool} 现在是按用量付费的方式登录的，不是订阅，这样连不上 Gmail，所以这次没同步。在 ${tool} 里退出，再用订阅账号登录就行。`,
+      `Your ${tool} is signed in to pay per use, not with your subscription, so it can't reach Gmail and this sync didn't work. In ${tool}, sign out and sign in again with your subscription account.`);
     default: return t(`没同步成，原因不明。你的资料没受影响。点「再试一次」；还不行就在「${SETTINGS_PLACE.zh}」里断开邮箱，再同步一次。`,
       `It didn't sync, for an unknown reason. Your data is fine. Press Try again; if that fails, disconnect email in ${SETTINGS_PLACE.en} and sync again.`);
   }
@@ -281,9 +301,9 @@ export const failedWhen = (t: T, ms: number, nowMs: number) => t(`${whenText(t, 
 export function dialogTitle(t: T, ms: number, nowMs: number): string {
   const today = new Date(ms).toDateString() === new Date(nowMs).toDateString();
   const morning = new Date(ms).getHours() < 12;
-  if (today) return morning ? t("今天早上没看成邮件", "This morning's email check didn't run") : t("今天没看成邮件", "Today's email check didn't run");
+  if (today) return morning ? t("今天早上没同步成", "This morning's sync didn't work") : t("今天没同步成", "Today's sync didn't work");
   const w = whenText(t, ms, nowMs).split(" ")[0];
-  return t(`${w} 没看成邮件`, `The email check ${/^\d/.test(w) ? `on ${w}` : w} didn't run`);
+  return t(`${w} 没同步成`, `The sync ${/^\d/.test(w) ? `on ${w}` : w} didn't work`);
 }
 
 /** Which of the states the area is in (one at a time). "off": not connected yet (a tool is there to connect). */

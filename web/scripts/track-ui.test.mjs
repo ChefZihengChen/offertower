@@ -162,14 +162,14 @@ test("the daily email check: which state the area shows, and what each line says
   assert.equal(M.undoRunToast(zh, 1, 0, 2), "已改回 1 个，还有 2 封要你选，没动。");
   assert.equal(M.undoRunToast(en, 1, 1, 1), "1 changed back; 1 changed again since, left as is; 1 still need you to pick, left as is.");
   // a catch-up says why
-  assert.equal(M.caughtUpText(zh, "missed"), "到点时电脑没开，刚补看了一次。");
-  assert.equal(M.caughtUpText(zh, "paused"), "好久没来，刚补看了一次。");
-  assert.equal(M.caughtUpText(en, "paused"), "You were away a while, so it just checked again.");
+  assert.equal(M.caughtUpText(zh, "missed"), "到点时电脑没开，刚补同步了一次。");
+  assert.equal(M.caughtUpText(zh, "paused"), "好久没来，刚补同步了一次。");
+  assert.equal(M.caughtUpText(en, "paused"), "You were away a while, so it just synced again.");
   // the tool was changed after a run that did not work: that reason is no longer shown
   assert.equal(M.viewOf({ ...base, enabled: true, tool: "codex", lastRun: run({ ok: false, reason: "signed_out", tool: "claude" }) }), "switched");
   assert.equal(M.viewOf({ ...base, enabled: true, tool: "claude", lastRun: run({ ok: false, reason: "signed_out", tool: "claude" }) }), "failed");
-  assert.equal(M.switchedText(zh, "Codex", "07:30"), "已换成 Codex，明天 7:30 会看。");
-  assert.equal(M.switchedText(en, "Codex", "07:30"), "Switched to Codex. It checks tomorrow at 7:30.");
+  assert.equal(M.switchedText(zh, "Codex", "07:30"), "已换成 Codex，明天 7:30 会用它同步。");
+  assert.equal(M.switchedText(en, "Codex", "07:30"), "Switched to Codex. It syncs with it tomorrow at 7:30.");
   // the daily check is off: no "tomorrow"
   assert.equal(M.switchedText(zh, "Codex", "07:30", false), "已换成 Codex，下次同步会用它。");
   // the first sync did not work: email is not connected, so no "tomorrow as usual"
@@ -208,19 +208,36 @@ test("the daily email check: which state the area shows, and what each line says
   assert.equal(M.stoppedToast(zh), "已跳过这次同步，什么都没改。");
   assert.equal(M.stoppedToast(en), "This sync was skipped; nothing changed.");
   // AI stopped: where to resume; with the daily check on, that a missed check is not made up
-  assert.equal(M.aiStoppedText(zh, "all", true, true), "AI 停着，所以现在同步不了，后台定时看也停着。要接着同步，点页顶的「恢复 AI」。恢复后不会补看停着时错过的那次；想马上看，恢复后再同步一次。");
+  assert.equal(M.aiStoppedText(zh, "all", true, true), "AI 停着，所以现在同步不了，后台定时看也停着。要接着同步，点页顶的「恢复 AI」。恢复后不会补上停着时错过的那次；想马上同步，恢复后再点一次同步。");
   assert.equal(M.aiStoppedText(zh, "all", true), "AI 停着，所以现在同步不了。要接着同步，点页顶的「恢复 AI」。");
-  assert.equal(M.aiStoppedText(zh, "mail", true), "看邮件单独停着，所以现在同步不了。要接着同步，点页顶说看邮件停下了的那一行里的「恢复」。");
-  // refused because stopped: which stop (the 409's scope); only the email check stopped says where to resume it
-  assert.equal(M.stoppedRefusedText(zh, "mail"), "停下的只是看邮件，所以这次没同步。要接着同步，点页顶说看邮件停下了的那一行里的「恢复」。");
-  assert.equal(M.stoppedRefusedText(en, "mail"), "Only the email check is stopped, so nothing was synced. To go on, press \"Resume\" on the line about the email check at the top.");
-  assert.equal(M.stoppedRefusedText(zh, "all"), "AI 停着，这次没同步。");
-  assert.equal(M.stoppedRefusedText(zh, undefined), "AI 停着，这次没同步。");
-  // the page has no button to stop only the email check: no sentence offers one
-  for (const s of [M.aiStoppedText(zh, "mail", true), M.aiStoppedText(zh, "mail", false), M.stoppedRefusedText(zh, "mail")]) assert.doesNotMatch(s, /「停下|只停看邮件|在这里停|单独停下看邮件/, s);
+  assert.equal(M.aiStoppedText(zh, "mail", true), "同步邮件单独停着，所以现在同步不了。要接着同步，点页顶说同步邮件停下了的那一行里的「恢复」。");
+  // refused because stopped: which stop (the 409's scope), and where to resume it
+  assert.equal(M.stoppedRefusedText(zh, "mail"), "停下的只是同步邮件，所以这次没同步。要接着同步，点页顶说同步邮件停下了的那一行里的「恢复」。");
+  assert.equal(M.stoppedRefusedText(en, "mail"), "Only email sync is stopped, so nothing was synced. To go on, press \"Resume\" on the line about email sync at the top.");
+  assert.equal(M.stoppedRefusedText(zh, "all"), "AI 停着，这次没同步。要同步，先点页顶的「恢复 AI」。");
+  assert.equal(M.stoppedRefusedText(zh, undefined), "AI 停着，这次没同步。要同步，先点页顶的「恢复 AI」。");
+  // the daily switch turned on while stopped: it says the switch can't be turned on now and what to do first, not "not synced"
+  assert.equal(M.scheduleStoppedText(zh, "all"), "AI 停着，后台定时看现在打不开。先点页顶的「恢复 AI」，再回来打开。");
+  assert.equal(M.scheduleStoppedText(zh, "mail"), "同步邮件单独停着，后台定时看现在打不开。先点页顶说同步邮件停下了的那一行里的「恢复」，再回来打开。");
+  assert.equal(M.scheduleStoppedText(en, null), "AI is stopped, so the background check can't be turned on now. First press \"Resume AI\" at the top, then come back and turn it on.");
+  // turned off while stopped: syncing by hand doesn't work either until resumed
+  assert.equal(M.scheduleOffToast(zh), "已关掉后台定时看。手动同步照常能用。");
+  assert.equal(M.scheduleOffToast(zh, "all"), "已关掉后台定时看。AI 停着，手动同步也要等恢复后才能用。");
+  assert.equal(M.scheduleOffToast(en, "mail"), "Background check off. Email sync is stopped, so syncing by hand waits until it's resumed too.");
+  // the first sync's "Stop": the same word in its message (not "skipped")
+  assert.equal(M.firstStoppedToast(zh), "已停下：邮箱没连上，什么都没改。");
+  assert.equal(M.firstStoppedToast(zh, true), "已停下：邮箱没连上，后台定时看也没打开。什么都没改。");
+  assert.equal(M.firstStoppedToast(en, true), "Stopped: email isn't connected and the background check didn't turn on. Nothing changed.");
+  // the page has no button to stop only email sync: no sentence offers one
+  for (const s of [M.aiStoppedText(zh, "mail", true), M.aiStoppedText(zh, "mail", false), M.stoppedRefusedText(zh, "mail"), M.scheduleStoppedText(zh, "mail")]) assert.doesNotMatch(s, /「停下|只停看邮件|在这里停|单独停下/, s);
   assert.equal(M.aiStoppedText(zh, "all", false), "AI 停着，现在连不上邮箱。先点页顶的「恢复 AI」，再回来同步。");
-  assert.equal(M.aiStoppedText(en, "all", true, true), "AI is stopped, so email can't be synced now and the background check is held too. To go on, press \"Resume AI\" at the top. A check missed while stopped isn't made up; to check right away, sync once after resuming.");
-  assert.equal(M.aiStoppedText(en, "mail", false), "The email check is stopped, so email can't be connected now. First press \"Resume\" on the line about the email check at the top, then come back and sync.");
+  assert.equal(M.aiStoppedText(en, "all", true, true), "AI is stopped, so email can't be synced now and the background check is held too. To go on, press \"Resume AI\" at the top. A sync missed while stopped isn't made up; to sync right away, sync once after resuming.");
+  assert.equal(M.aiStoppedText(en, "mail", false), "Email sync is stopped, so email can't be connected now. First press \"Resume\" on the line about email sync at the top, then come back and sync.");
+  // the words of email sync say 同步, not 看 (the switch's own name and the read-only limit keep theirs)
+  const syncWords = [M.caughtUpText(zh, "missed"), M.caughtUpText(zh, "paused"), M.caughtUpText(zh, true), M.switchedText(zh, "Codex", "07:00"),
+    M.failText(zh, "quota", "Codex", "07:00"), M.failText(zh, "timeout", "Codex", "07:00"), M.failText(zh, "api_login", "Codex", "07:00"),
+    M.dialogTitle(zh, at(16, 7, 0), now), M.dialogTitle(zh, at(16, 15, 0), now), M.dialogTitle(zh, at(14, 7, 0), now), M.scheduleOffText(zh)];
+  for (const s of syncWords) assert.doesNotMatch(s, /没看|会看|照常看|补看|看成|看了 10/, s);
   // the old way of saying it (turn on / turn off at the top of Applications, "Check now") is gone from every sentence
   const said = [M.aiStoppedText(zh, "all", true, true), M.aiStoppedText(zh, "mail", false), M.offAlreadyText(zh), M.stoppedToast(zh), M.failText(zh, null, "Codex", "07:00"),
     M.scheduleWhereText(zh, false, "07:00"), M.scheduleWhereText(zh, true, "07:00"), M.scheduleOffText(zh), M.noToolText(zh), M.enableRefusedText(zh, "x")];
@@ -242,12 +259,20 @@ test("the daily email check: which state the area shows, and what each line says
   // the settings block: the switch's state, the last sync, the next one
   assert.equal(M.scheduleLabel(zh), "后台定时看邮件");
   assert.equal(M.scheduleOnText(zh, "07:00", "Codex", "明天 7:00"), "开着：每天 7:00 用 Codex 同步一次，下次是明天 7:00。");
-  assert.equal(M.scheduleOffText(zh), "关着：不会自己看邮件。想看时点「立即同步」。");
+  assert.equal(M.scheduleOffText(zh), "关着：不会自己同步。想同步时点「立即同步」。");
   assert.equal(M.nextRunText(zh, "07:00", now), "明天 7:00");
   assert.equal(M.nextRunText(en, "19:00", now), "today 19:00");
   assert.equal(M.lastSyncLine(zh, null, now), "上次同步：还没同步过");
   assert.equal(M.lastSyncLine(zh, r, now), "上次同步：今天 7:02");
-  assert.match(M.disconnectText(zh), /投递状态、邮件改过的记录和 AI 记录都留着/);
+  // not connected (never, or just disconnected; the answer can't tell): never "not synced yet"
+  assert.equal(M.lastSyncLine(zh, null, now, false), "现在没连着邮箱。");
+  assert.equal(M.lastSyncLine(en, null, now, false), "Email isn't connected now.");
+  assert.match(M.disconnectText(zh, "Codex"), /投递状态、邮件改过的记录和 AI 记录都留着/);
+  // the Gmail connection inside the AI tool is not this app's to cut: where to do it
+  assert.match(M.disconnectText(zh, "Codex"), /Codex 里接的 Gmail 不会跟着断开；要断，去 Codex 里断。$/);
+  assert.match(M.disconnectText(en, "Claude Code"), /Gmail stays connected in Claude Code; to disconnect it there, do it in Claude Code\.$/);
+  // the switch turned on before connecting: why it is grey, and how to cancel
+  assert.equal(M.schedulePendingText(zh, "07:00"), "第一次同步好了就会打开，之后每天 7:00 同步一次。同步完之前开关按不了；不想开了，点下面的「停下」。");
   assert.equal(M.offToast(zh), "已断开，不会再看你的邮件。投递状态和 AI 记录都留着。");
   // the summary for the settings list: three states, the last sync time
   const sOn = { ...base, connected: true, schedule: true, lastRun: run({ finishedAt: at(16, 7, 30) }) };
@@ -266,8 +291,8 @@ test("the daily email check: which state the area shows, and what each line says
   assert.equal(M.viewOf({ ...base, connected: true, schedule: false, lastRun: run() }), "on");
   assert.equal(M.viewOf({ ...base, enabled: true, connected: false }), "off", "the new field wins over the old one");
   // signed in to pay per use, not the subscription: what to do, in both languages
-  assert.equal(M.failText(zh, "api_login", "Claude Code", "07:00"), "你的 Claude Code 现在是按用量付费的方式登录的，不是订阅，这样连不上 Gmail，所以这次没看。在 Claude Code 里退出，再用订阅账号登录就行。");
-  assert.equal(M.failText(en, "api_login", "Claude Code", "07:00", true), "Your Claude Code is signed in to pay per use, not with your subscription, so it can't reach Gmail and this check didn't run. In Claude Code, sign out and sign in again with your subscription account.");
+  assert.equal(M.failText(zh, "api_login", "Claude Code", "07:00"), "你的 Claude Code 现在是按用量付费的方式登录的，不是订阅，这样连不上 Gmail，所以这次没同步。在 Claude Code 里退出，再用订阅账号登录就行。");
+  assert.equal(M.failText(en, "api_login", "Claude Code", "07:00", true), "Your Claude Code is signed in to pay per use, not with your subscription, so it can't reach Gmail and this sync didn't work. In Claude Code, sign out and sign in again with your subscription account.");
   assert.equal(M.twiceText(zh), "上次多看了一遍，用了两次额度。");
   // the six reasons each end in what to do, in both languages
   for (const reason of ["signed_out", "no_gmail", "lock", "quota", "timeout", "other", null]) {
@@ -277,8 +302,8 @@ test("the daily email check: which state the area shows, and what each line says
   assert.equal(M.failText(zh, "signed_out", "Claude Code", "07:00"), "Claude Code 退出登录了。打开它登录一次，再点「再试一次」。");
   assert.equal(M.failText(zh, "other", "Codex", "07:00"), "没同步成，原因不明。你的资料没受影响。点「再试一次」；还不行就在「我的档案」里断开邮箱，再同步一次。");
   assert.doesNotMatch(M.failText(zh, "no_gmail", "Codex", "07:00"), /Antigravity/);
-  assert.equal(M.dialogTitle(zh, at(16, 7, 0), now), "今天早上没看成邮件");
-  assert.equal(M.dialogTitle(en, at(15, 7, 0), now), "The email check yesterday didn't run");
+  assert.equal(M.dialogTitle(zh, at(16, 7, 0), now), "今天早上没同步成");
+  assert.equal(M.dialogTitle(en, at(15, 7, 0), now), "The sync yesterday didn't work");
   assert.equal(M.failedWhen(zh, at(16, 7, 0), now), "今天 7:00 没同步成：");
   assert.equal(M.failedWhen(en, at(16, 7, 0), now), "Didn't sync today 7:00: ");
 });
@@ -296,7 +321,16 @@ test("the email area: stop, undo and turn off are there; polling only while a ch
   assert.match(src, /<span>\{syncHint\(t, connected\)\}<\/span>/, "the same small words as in the settings");
   // the settings block: the switch alone, sync now with the same words, disconnect after one more press; it reads its own state
   for (const k of ["/api/mail/stop", "/api/mail/disconnect", "/api/mail/settings"]) assert.ok(settings.includes(k), k);
-  assert.equal(M.schedulePendingText(zh, "07:00"), "第一次同步好了就会打开，之后每天 7:00 同步一次。");
+  // settings: a stop turns the switch's "on" away with its own words; a time or tool change clears the old message; the
+  // disconnect words name the tool; "not connected" is said as such
+  assert.match(settings, /switchOn \? scheduleStoppedText\(t, scopeOf\(rr\) \?\? stoppedNow\)/);
+  assert.match(settings, /await refused\(rr, on\)/);
+  assert.match(settings, /scheduleOffToast\(t, stoppedNow\)/);
+  assert.match(settings, /if \(!rr\.ok\) \{ setSaved\("failed"\); return; \}\s*\/\/[^\n]*\n\s*setMsg\(null\);/);
+  assert.match(settings, /disconnectText\(t, toolName\(/);
+  assert.match(settings, /lastSyncLine\(t, connected \? r : null, nowMs, connected \|\| going\)/);
+  assert.match(settings, /view === "enabling" \? firstStoppedToast\(t, pendingOn\) : stoppedToast\(t\)/);
+  assert.match(src, /view === "enabling" \? firstStoppedToast\(/);
   assert.match(settings, /role="switch" aria-checked=\{sched \|\| pendingOn\}/);
   assert.match(settings, /scheduleMail\(on, tool\)/);
   assert.match(settings, /syncMail\(connected, connected \? null : tool\)/);
