@@ -96,7 +96,8 @@ test("the writing lists and fact changes: page and AI, the guard around the AI",
   assert.equal(oj(["facts", "edit", draft("e2.json", { id: b.id, start: "2025-08" })]).out.code, "no_source");
   assert.equal(oj(["facts", "edit", draft("e3.json", { source: "x", id: b.id, statement: "Data Analyst Intern at Quillstone Software, 5 reports" })]).out.code, "not_said", "a number the user never said");
   assert.equal(oj(["facts", "edit", draft("e4.json", { source: "x", id: b.id, start: "July" })]).out.code, "bad_date");
-  assert.equal(oj(["facts", "edit", draft("e5.json", { source: "x", id: 99999, start: "2025-08" })]).out.code, "no_fact");
+  const nofact = oj(["facts", "edit", draft("e5.json", { source: "x", id: 99999, start: "2025-08" })]);
+  assert.deepEqual([nofact.out.code, nofact.code], ["no_fact", 2], "a fact that is not there: exit 2 (the AI can fix it), not an error");
   const cert = again.find((f) => f.content.statement === "Example Cert");
   const moved = oj(["facts", "edit", draft("e6.json", { source: "that certificate is a publication", id: cert.id, kind: "publication" })]);
   assert.equal(moved.code, 0, moved.text);

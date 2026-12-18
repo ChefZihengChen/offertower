@@ -81,6 +81,8 @@ export function cleanText(v: unknown): { ok: true; text: string } | { ok: false;
   if (chars(text) > MAX_TEXT) return { ok: false, code: "too_long", length: chars(text) };
   return { ok: true, text };
 }
+/** `said` that looks like a key is refused with the whole change (nothing is stored), the same as `text`. */
+export const saidIsKey = (v: unknown) => looksLikeKey(flat(v));
 const cleanSaid = (v: unknown) => { const s = flat(v); return s && !looksLikeKey(s) ? Array.from(s).slice(0, MAX_SAID).join("") : null; };
 
 // ---------------------------------------------------------------------------------------------------- the store
@@ -155,6 +157,7 @@ export function writingStore(db: Db) {
   async function add(userId: string, area: Area, text: unknown, by: Who, said?: unknown): Promise<{ ok: true; item: Item } | Fail> {
     const c = cleanText(text);
     if (!c.ok) return fail(c.code, { length: c.length });
+    if (saidIsKey(said)) return fail("key_shaped");
     const { rows, items } = await state(userId, area);
     if (items.length >= MAX_ITEMS) return fail("list_full", { max: MAX_ITEMS });
     const pos = Math.max(99, ...rows.map((r) => r.pos)) + 1;
@@ -175,6 +178,7 @@ export function writingStore(db: Db) {
     if (now.version !== v) return fail("changed", { current: now });
     const c = cleanText(text);
     if (!c.ok) return fail(c.code, { length: c.length });
+    if (saidIsKey(said)) return fail("key_shaped");
     if (c.text === now.text) return { ok: true, item: now, unchanged: true };
     let got: { id: number }[];
     if (entry.row) got = await db.q(`update writing_prefs set text = $3, said = $4, by = $5, version = version + 1, updated_at = now() where id = $1 and user_id = $2 and version = $6 and not removed returning id::int`,
@@ -197,6 +201,7 @@ export function writingStore(db: Db) {
     if (entry.removed) return fail("gone", { removed_at: entry.row?.updated_at ?? null, by: entry.row?.by });
     const now = shown(entry, hit.n!);
     if (now.version !== v) return fail("changed", { current: now });
+    if (saidIsKey(said)) return fail("key_shaped");
     let got: { version: number }[];
     if (entry.row) got = await db.q(`update writing_prefs set removed = true, said = $3, by = $4, version = version + 1, updated_at = now() where id = $1 and user_id = $2 and version = $5 and not removed returning version::int`, [entry.row.id, userId, cleanSaid(said), by, v]);
     else got = await db.q(`insert into writing_prefs (user_id, area, key, pos, text, removed, said, by) values ($1, $2, $3, $4, null, true, $5, $6) on conflict do nothing returning version::int`, [userId, area, entry.def!.key, entry.pos, cleanSaid(said), by]);

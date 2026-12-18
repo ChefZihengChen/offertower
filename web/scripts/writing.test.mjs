@@ -119,8 +119,15 @@ test("limits: empty, over 200 characters, 30 items, and anything shaped like a k
   assert.deepEqual([long.code, long.length], ["too_long", 201]);
   assert.ok((await store.add(U, "resume", "字".repeat(200), "user")).ok, "200 characters of Chinese is fine: characters are counted, not bytes");
   assert.equal((await store.add(U, "resume", "use sk-ant-" + "a1B2c3D4".repeat(4), "user")).code, "key_shaped");
-  assert.equal((await store.add(U, "answers", "ok", "user", "key sk-ant-" + "a1B2c3D4".repeat(4))).ok, true, "a key in `said` is dropped, the item is kept");
-  assert.equal((await store.list(U, "answers")).items.at(-1).said, null);
+  const keyed = "key sk-ant-" + "a1B2c3D4".repeat(4);
+  const before = (await store.list(U, "answers")).count;
+  assert.equal((await store.add(U, "answers", "ok", "ai", keyed)).code, "key_shaped", "a key in `said`: the whole change is refused");
+  assert.equal((await store.list(U, "answers")).count, before, "nothing was saved");
+  assert.equal((await store.edit(U, "answers", { id: "a1" }, "changed words", 0, "ai", keyed)).code, "key_shaped");
+  assert.equal((await store.remove(U, "answers", { id: "a1" }, 0, "ai", keyed)).code, "key_shaped");
+  const kept = await store.list(U, "answers");
+  assert.equal(kept.count, before);
+  assert.equal(kept.changed, false, "edit and remove stored nothing");
   await reset();
   for (let i = 0; i < MAX_ITEMS - DEFAULTS.resume.length; i++) assert.ok((await store.add(U, "resume", `Item ${i}`, "user")).ok);
   const full = await store.add(U, "resume", "one too many", "user");

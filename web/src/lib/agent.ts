@@ -104,7 +104,7 @@ export async function factsEdit(userId: string, body: Record<string, unknown>): 
   const id = Number.isInteger(body.id) && (body.id as number) > 0 ? (body.id as number) : null;
   if (!id) return needs("no_id", { message: "Send `id`: the fact's number from `facts get`." });
   const fact = (await factsOnFile(userId)).find((f) => f.id === id);
-  if (!fact) return { status: 404, body: { ok: false, code: "no_fact", message: `There is no fact ${id}. Run \`node oj.mjs facts get\`.` } };
+  if (!fact) return needs("no_fact", { message: `There is no fact ${id}. Run \`node oj.mjs facts get\`.` });
   const c = fact.content, has = (k: string) => k in body;
   const given = (k: "org" | "role") => (has(k) ? (body[k] === null ? "" : str(body[k], 120)) : c[k] ?? "");
   const day = (k: "start" | "end") => { if (!has(k)) return c[k] ?? ""; if (body[k] === null) return ""; const v = str(body[k], 20); return v && DATE.test(v) ? v : undefined; };
