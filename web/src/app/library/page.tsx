@@ -1,0 +1,214 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { DailyAsk } from "@/components/DailyAsk";
+import { AppliedToday } from "@/components/Quota";
+import { StageLine } from "@/components/StageLine";
+import { SampleBanner } from "@/components/TailorAll";
+import { box, btn, empty, link, page } from "@/components/ui";
+import { requireUser } from "@/lib/auth";
+import { liveCards, stagesFor } from "@/lib/cards";
+import { logEvent } from "@/lib/events";
+import { getProfile } from "@/lib/feed";
+import { daysAgo, FUNCTION, lab, SPONSOR } from "@/lib/labels";
+import { libraryPage, type LibraryResult } from "@/lib/library";
+import { libraryQs, NO_FILTERS, NO_LIMITS, PAGE_SIZE, readLibraryQuery, type LibraryFilters } from "@/lib/library-core";
+import { getT } from "@/lib/locale";
+import { placeParam } from "@/lib/place-input-core.mjs";
+import { stateLabel } from "@/lib/place";
+import { quotaOf } from "@/lib/quota";
+import { refreshView } from "@/lib/refresh";
+import { aiTools } from "@/lib/tailor-run";
+import { clockOf, track } from "@/lib/track";
+import { Filters, type Change, type Mine } from "./Filters";
+import { LibraryList, type Row } from "./LibraryList";
+import { LibraryNav, Waiting } from "./LibraryNav";
+import { resolvePlace } from "./place";
+import { RefreshNote } from "./RefreshNote";
+import { Skipped } from "./Skipped";
+
+export const metadata: Metadata = { title: "Jobs" };
+
+/** The job came into the library in the last 3 days (its first_seen): the blue "新" mark. */
+function cameLately(firstSeen: string | null | undefined, days = 3) {
+  const seen = firstSeen ? Date.parse(`${String(firstSeen).slice(0, 10)}T00:00:00Z`) : NaN;
+  return Number.isFinite(seen) && Date.now() - seen <= days * 86_400_000;
+}
+const FILTER_KEYS = ["q", "company", "place", "sponsor", "fn", "level"] as const;
+
+// "岗位库" (DEC-017, docs/specs/岗位库和设置页_设计.md): every open job that fits the user's conditions, best match first, one
+// page of 30 at a time, with the search and the six conditions on top. Replaces the day's page and the search page (/today and
+// /search lead here). The order is kept while the user pages (lib/library-core.ts libraryQs): an address without `s` is a new
+// visit, the list is worked out once and the page goes to the same address with the list's id.
+export default async function Library({ searchParams }: PageProps<"/library">) {
+  const user = await requireUser();
+  const { locale, t } = await getT();
+  const sp = await searchParams;
+  const query = readLibraryQuery(sp);
+  const f = query.filters;
+  const p = await getProfile(user.id);
+  const onboarded = !!p?.onboarded_at;
+
+  // the typed place is read here ("chicago" is "Chicago, IL"); an empty condition is the profile's, or anything without a profile
+  const where = await resolvePlace(f.place, locale);
+  const asked: LibraryFilters = { ...f, place: where.value };
+  const effective: LibraryFilters = onboarded ? asked
+    : { ...asked, place: asked.place || NO_LIMITS.place, sponsor: asked.sponsor || NO_LIMITS.sponsor, fn: asked.fn || NO_LIMITS.fn, level: asked.level || NO_LIMITS.level };
+
+  let result: LibraryResult | null = null;
+  try {
+    result = await libraryPage({ userId: user.id, filters: effective, sort: query.sort, page: query.page, view: query.view, fresh: !query.snap, snapshot: query.snap || undefined });
+  } catch (e) {
+    console.error("the job library could not be read", e);
+  }
+  // a new visit: the list is kept, and the address gets its id, so paging, back and reload keep the same order
+  if (result && query.view === "list" && !query.snap && result.snapshot.id) {
+    await logEvent(user.id, sp.from === "email" ? "open_email" : "open_library", { data: { total: result.total } });
+    redirect(`/library?${libraryQs(query, { snap: result.snapshot.id })}`);
+  }
+
+  const [quota, ai, all, ask, refresh] = await Promise.all([quotaOf(user.id), aiTools(user.id), liveCards(user.id),
+    // "did you apply to these?": asked here first, the page a returning user opens (docs/specs/投递跟进_设计.md section 4)
+    clockOf(user.id).then((c) => track.askToday(user.id, c)).catch(() => null), refreshView()]);
+  const asking = !!ask && !ask.closed && ask.cards.length > 0;
+  const sep = t("、", ", ");
+  const short = (xs: string[], n: number) => xs.slice(0, n).join(sep) + (xs.length > n ? t(" 等", " and more") : "");
+  const mine: Mine = onboarded ? {
+    places: (p?.target_places ?? []).includes("anywhere") ? "" : short((p?.target_places ?? []).map((x) => (x === "remote" ? t("远程", "Remote") : x)), 4),
+    dirs: short((p?.target_roles ?? []).map((x) => lab(locale, FUNCTION, x)).filter(Boolean), 2),
+    sponsor: p?.needs_sponsor === true,
+  } : null;
+
+  // what is not at its default: the blue frames, "清除全部", the small labels of a narrow window, and the count's words
+  const sponsorWord = (v: string) => v === "any" ? t("不限", "any") : v === "ok" ? t("排除不担保和限公民的", "no no-sponsor or citizens-only") : v === "opt" ? t("JD 写明欢迎 OPT/CPT", "welcomes OPT/CPT") : SPONSOR[v]?.[locale] ?? v;
+  const words: Record<(typeof FILTER_KEYS)[number], (v: string) => string> = {
+    q: (v) => t(`职位：${v}`, `Title: ${v}`),
+    company: (v) => t(`公司：${v}`, `Company: ${v}`),
+    place: () => t(`地点：${where.label || f.place}`, `Place: ${where.label || f.place}`),
+    sponsor: (v) => t(`担保：${sponsorWord(v)}`, `Sponsorship: ${sponsorWord(v)}`),
+    fn: (v) => t(`方向：${v === "any" ? "不限" : lab(locale, FUNCTION, v)}`, `Direction: ${v === "any" ? "any" : lab(locale, FUNCTION, v)}`),
+    level: () => t("级别：所有级别", "Level: all levels"),
+  };
+  const qsOf = (change: Parameters<typeof libraryQs>[1]) => { const s = libraryQs(query, change); return s ? `/library?${s}` : "/library"; };
+  const changes: Change[] = FILTER_KEYS.filter((k) => f[k]).map((k) => ({ key: k, text: words[k](f[k]), href: qsOf({ filters: { [k]: "" } }) }));
+  const changed = changes.length > 0;
+  const clear = qsOf({ filters: NO_FILTERS });
+
+  const n = (x: number) => x.toLocaleString("en-US");
+  const total = result?.total ?? 0;
+  const skippedView = query.view === "skipped";
+  const count = !result || skippedView ? "" : changed ? t(`找到 ${n(total)} 个`, `${n(total)} found`) : onboarded ? t(`${n(total)} 个符合你的求职条件`, `${n(total)} fit what you look for`) : t(`最新的 ${n(total)} 个岗位`, `${n(total)} newest jobs`);
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  // the rows: where each stands for the user, how old, and "new" (came into the library in the last 3 days)
+  const stages = result ? await stagesFor(user.id, result.rows.map((r) => r.job_key)) : {};
+  const rows: Row[] = (result?.rows ?? []).map((r) => {
+    const at = stages[r.job_key];
+    return { ...r, stage: at?.stage ?? null, auto: at?.auto ?? null, saved: !!at?.saved, cardId: at?.cardId ?? r.cardId,
+      age: daysAgo(locale, r.posted || r.first_seen), isNew: r.ats !== "sample" && cameLately(r.first_seen) };
+  });
+  const samples = rows.length > 0 && rows.every((r) => r.ats === "sample");
+  const resort = qsOf({ page: 0, snap: "" });
+
+  // ---- what stands under the filters when there is no list
+  const notes = (
+    <>
+      {/* company-search line: its notes about the company box go here, one line each, before the place notes */}
+      {where.note === "guessed" && <p className="mt-3 text-sm text-slate-600" role="status" data-place-note>{t(`按「${where.label}」搜的。`, `Searched ${where.label}.`)}</p>}
+      {(where.note === "nocity" || where.note === "nojobs") && where.state && (
+        <p className="mt-3 text-sm text-amber-800" role="status" data-place-note>
+          {where.note === "nojobs" ? t(`${where.label} 现在没有岗位。`, `No jobs in ${where.label} right now.`) : t(`没有「${where.label}」这个城市的岗位，检查一下拼写。`, `No jobs in “${where.label}”: check the spelling.`)}{" "}
+          <Link className="underline" href={qsOf({ filters: { place: placeParam(where.state) } })}>{t(`搜整个 ${stateLabel(where.state)}`, `Search all of ${stateLabel(where.state)}`)}</Link>
+        </p>
+      )}
+      {where.note === "unknown" && <p className="mt-3 text-sm text-amber-800" role="status" data-place-note>{t("没认出这个地点，已按地点不限搜索。", "Didn't recognize that place, so any place is shown.")}</p>}
+    </>
+  );
+  const libraryEmpty = !!result && !skippedView && total === 0 && !changed && (!onboarded || result.elsewhere === 0);
+  const nothing = !result ? (
+    <div role="alert" className={`mt-5 ${box.error}`} data-library-failed>
+      <p>{t("没能读出岗位列表。你的收藏和材料都还在，没有受影响。一般是网页刚重启，过几秒再试就好。", "The job list could not be read. Your saved jobs and materials are all still there. This usually means the page just restarted; try again in a few seconds.")}</p>
+      <a href={qsOf({})} className={`mt-3 ${btn.secondarySm}`}>{t("再试一次", "Try again")}</a>
+    </div>
+  ) : skippedView || total > 0 ? null : libraryEmpty ? (
+    <div className={`mt-5 ${empty.frame}`} data-library-empty>
+      <p className={empty.title}>{t("岗位库还是空的", "The job library is empty")}</p>
+      <p className={empty.text}>{t("打开「大公司岗位」或者跟你的 AI 说「刷新岗位」，抓到后会出现在这里。", "Turn on big-company jobs, or tell your AI \"refresh jobs\"; new jobs show up here.")}</p>
+      <Link href="/settings#big-companies" className={`mt-4 ${btn.primary}`}>{t("去打开大公司岗位", "Turn on big-company jobs")}</Link>
+    </div>
+  ) : !changed ? (
+    <div className={`mt-5 ${empty.frame}`} data-default-empty>
+      <p className={empty.title}>{t("按你的求职条件，现在没有对口的岗位", "Nothing fits what you look for right now")}</p>
+      <p className={empty.text}>{t("不会拿不合适的来凑数。可以放宽方向或地点，或者先看看不按条件的全部岗位。", "The list is never padded. Widen your directions or places, or look at every job without your conditions.")}</p>
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm">
+        <Link href="/profile#conditions" className={btn.primary}>{t("改求职条件", "Edit what you look for")}</Link>
+        <Link href={qsOf({ filters: NO_LIMITS })} className={link}>{t("看全部岗位（不按条件）", "See all jobs (ignore my conditions)")}</Link>
+      </div>
+    </div>
+  ) : (
+    <div className={`mt-5 ${empty.frame}`} data-no-match>
+      <p className={empty.title}>{t("没找到符合这些条件的岗位", "No jobs match these filters")}</p>
+      <p className={empty.text}>
+        {t("试试放宽一个条件。", "Try loosening one of them.")}
+        {!!result.elsewhere && <span data-elsewhere>{t(`不限地点、担保、方向和级别的话，有 ${n(result.elsewhere)} 个。`, ` With any place, sponsorship, direction and level, there are ${n(result.elsewhere)}.`)}</span>}
+      </p>
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm">
+        <Link href={clear} className={btn.primary}>{mine ? t("清除全部，回到我的条件", "Clear all, back to my settings") : t("清除全部", "Clear all")}</Link>
+        {!!result.elsewhere && <Link href={qsOf({ filters: NO_LIMITS })} className={link}>{t("看这些", "Show them")}</Link>}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className={page.work}>
+      <LibraryNav>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h1 className="text-xl font-semibold">{skippedView ? t("不合适的岗位", "Jobs marked not a fit") : t("岗位库", "Job library")}</h1>
+          {count && <span className="text-sm text-slate-500" role="status" data-library-count>{count}</span>}
+          {!skippedView && (
+            <span className="flex w-full flex-wrap items-center gap-x-2 text-sm sm:ml-auto sm:w-auto">
+              <AppliedToday locale={locale} quota={quota} />
+              <StageLine locale={locale} rows={all.map((c) => ({ stage: c.stage, auto: c.auto }))} ai={ai.tool?.name ?? null} className="before:mr-2 before:text-slate-400 before:no-underline before:content-['·']" />
+            </span>
+          )}
+        </div>
+        {skippedView ? (
+          result && <Skipped key={`${query.page}`} locale={locale} query={query} pages={Math.max(1, Math.ceil(result.skippedTotal / PAGE_SIZE))} back={qsOf({ view: "list" })}
+            rows={result.rows.map((r) => ({ key: r.job_key, company: r.company ?? "", title: r.title ?? "", reasons: r.skip_reasons }))} />
+        ) : (
+          <>
+            <div className="mt-2"><RefreshNote locale={locale} initial={refresh} resort={resort} /></div>
+            <DailyAsk locale={locale} ask={ask} />
+            {!onboarded ? (
+              asking ? <p className="mb-2 text-sm text-slate-600" data-no-profile>{t("这些是最新的岗位，还没按你排。", "These are the newest jobs, not sorted for you yet.")} <Link href="/onboarding" className={link}>{t("开始建档", "Set up your profile")}</Link></p>
+                : (
+                  <div className={`mb-2 ${box.info}`} data-no-profile>
+                    <p>{samples ? t("这些是虚构的样例岗位，按最新排，还没按你排。", "These are made-up sample jobs, newest first, not sorted for you yet. ")
+                      : t("这些是最新的岗位，还没按你排。", "These are the newest jobs, not sorted for you yet. ")}
+                    {t("建好档案后，岗位库只放符合你条件的岗位，最对口的排最前。经历和简历交给你自己的 AI。", "Once your profile is set up, the library shows only jobs that fit you, best match first. Your own AI does the experience and the resume.")}</p>
+                    <Link href="/onboarding" className={`mt-3 ${btn.primary}`}>{t("开始建档", "Set up your profile")}</Link>
+                  </div>
+                )
+            ) : result?.insufficient ? (
+              <p className="mb-2 text-sm text-amber-800" data-no-skills>
+                {t("档案里还没有技能和经历，算不出匹配分，先按最新发布排。补好后会自动按匹配度排。", "Your profile has no skills or experience yet, so there are no match scores; newest first for now. Once they're added, the list sorts by match.")}{" "}
+                <Link href="/onboarding" className={link}>{t("去补经历", "Add my experience")}</Link>
+              </p>
+            ) : samples && !asking ? <SampleBanner locale={locale} auto={refresh.auto} status={refresh.status} code={refresh.code} /> : null}
+            {/* keyed by the address's conditions, so after back/forward the whole form shows what the address says */}
+            <Filters key={JSON.stringify([f, query.sort])} locale={locale} filters={f} sort={query.sort} mine={mine} changes={changes} clear={clear}
+              place={{ value: !f.place ? "" : where.note === "unknown" ? where.label : where.value === "any" ? "any" : placeParam(where.value), label: where.label }} />
+            {notes}
+            {nothing ? <Waiting>{nothing}</Waiting> : result && (
+              <LibraryList key={`${result.snapshot.id}:${result.page}`} locale={locale} query={{ ...query, page: result.page }} rows={rows} total={total} from={result.from} to={result.to} pages={pages}
+                insufficient={result.insufficient} skippedTotal={result.skippedTotal} quota={quota} ai={ai.tool?.name ?? null} targets={p?.target_places ?? []} />
+            )}
+            {nothing && result && result.skippedTotal > 0 && (
+              <p className="mt-4 text-center text-sm"><Link href={qsOf({ view: "skipped" })} className={link}>{t(`看不合适的（${result.skippedTotal}）`, `Not a fit (${result.skippedTotal})`)}</Link></p>
+            )}
+          </>
+        )}
+      </LibraryNav>
+    </div>
+  );
+}

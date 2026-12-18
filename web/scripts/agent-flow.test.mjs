@@ -212,8 +212,9 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   assert.equal(oj("doctor").out.base_resume?.mode, "agent");
 
   // the user wants a job on the page and hands it to their AI
-  const html = await (await get(`${base}/search?q=analyst`)).text();
-  const job = html.match(/\/jobs\/(sample%3A[^"?&]+)"/);
+  // the old search address leads to the job library with the same search
+  const html = await (await get(`${base}/search?q=analyst&place=any&sponsor=any&fn=any`)).text();
+  const job = html.match(/data-job-key="(sample:[^"]+)"/);
   assert.ok(job, "a sample job to want");
   const want = await page("/api/cards", { method: "POST", body: JSON.stringify({ job_key: decodeURIComponent(job[1]) }) });
   assert.equal(want.status, 200);
@@ -314,7 +315,8 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   assert.equal(q.queued, 1);
   await page(`/api/cards/${cardId}`, { method: "POST", body: JSON.stringify({ action: "applied" }) });
   const q2 = (await (await get(`${base}/apply`)).text());
-  assert.match(q2, /今天已投 1 份 · 还没投 0 份|1 applied today · 0 not sent yet/);
+  assert.match(q2, /今天已投 1 份|1 applied today/);
+  assert.doesNotMatch(q2, /还没投 \d+ 份|not sent yet/, "the counter says only what was applied (DEC-017)");
   assert.doesNotMatch(q2, /目标|goal 10/, "no daily goal on the page");
 
   // the test tools are off unless OJ_DEV_TOOLS=1

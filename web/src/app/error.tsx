@@ -27,7 +27,7 @@ export default function PageError({ error, retry }: { error: Error & { digest?: 
           {t("再试一次", "Try again")}
         </button>
         {/* a full page load on purpose: it also clears whatever state the failed page left behind */}
-        <a href="/today" className={btn.secondary}>{t("回到今天的岗位", "Go to today's jobs")}</a>
+        <a href="/library" className={btn.secondary}>{t("回到岗位库", "Go to the job library")}</a>
       </div>
       {error.digest && (
         <p className="mt-8 text-xs text-slate-500">{t(`想报告这个问题：到本项目的 GitHub 页面提一个 Issue，附上这个编号：${error.digest}`, `To report this, open an issue on this project's GitHub page and include this reference: ${error.digest}`)}</p>

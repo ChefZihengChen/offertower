@@ -814,8 +814,8 @@ test("the page tailors with the user's own AI, end to end", { timeout: 900_000, 
   const oj = (...args) => JSON.parse(spawnSync(process.execPath, [OJ, ...args, "--json"], { env: { ...process.env, OJ_DATA_DIR: DATA, OJ_URL: base }, encoding: "utf8", timeout: 60_000 }).stdout);
 
   await start();
-  const html = await (await ask(`${base}/search?q=a&level=all`)).text();
-  const keys = [...new Set([...html.matchAll(/\/jobs\/(sample%3A[^"?&]+)"/g)].map((m) => decodeURIComponent(m[1])))];
+  const html = await (await ask(`${base}/library?q=a&place=any&sponsor=any&fn=any&level=all`)).text();
+  const keys = [...new Set([...html.matchAll(/data-job-key="(sample:[^"]+)"/g)].map((m) => decodeURIComponent(m[1])))];
   assert.ok(keys.length >= 8, `${keys.length} sample jobs`);
   const next = () => keys.shift();
 
@@ -1101,7 +1101,7 @@ test("the page tailors with the user's own AI, end to end", { timeout: 900_000, 
     const zh = async (p) => plain(await (await ask(`${base}${p}`, { headers: { cookie: "lang=zh" } })).text());
     const pdf = async (id) => { const r = await ask(`${base}/api/cards/${id}/pdf`, { headers: { cookie: "lang=zh" } }); return { status: r.status, text: r.status === 200 ? pdfText(Buffer.from(await r.arrayBuffer())) : await r.text() }; };
     const untailored = async () => { const id = (await add(next(), undefined, { force: true })).cardId; assert.ok(id); await until(async () => /data-untailored/.test(await zh(`/apply/${id}`)), "its first version"); return id; };
-    const section = (h) => h.slice(h.indexOf("data-base-"), h.indexOf('id="goal"'));
+    const section = (h) => h.slice(h.indexOf("data-base-"), h.indexOf("data-moved-note"));
     const before = await zh("/profile");
     assert.ok(before.includes("已按你的事实检查通过") && !before.includes("data-base-stale") && before.includes("打印 / 存为 PDF"));
     const early = await untailored();

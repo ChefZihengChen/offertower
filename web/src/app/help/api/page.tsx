@@ -26,20 +26,20 @@ export default async function ApiHelp() {
       <h1 className="text-xl font-semibold">{titleOf(doc.markdown)}</h1>
       <p className="mt-1 text-sm text-slate-600" data-doc-version>
         {t(`说明版本：${doc.version}`, `Guide version: ${doc.version}`)}
-        {live && <> · <Link href="/profile#billing" className={link}>{t("在「我的档案」打开 →", "Turn it on in Profile →")}</Link></>}
+        {live && <> · <Link href="/settings#billing" className={link}>{t("在「设置」打开 →", "Turn it on in Settings →")}</Link></>}
       </p>
       {(!live || !mailLive) && (
         <div className={`mt-3 max-w-2xl ${box.attention}`} data-api-not-yet>
           {!live && <>
             <p className="font-semibold">{t("现在还不能用 API，开关还没放开，先不用照下面做。", "API billing can't be used yet: the switch is not open, so don't follow the steps below for now.")}</p>
-            <p className="mt-1">{t("这个网页现在还不会自己启动 AI，所以「我的档案」里没有这个开关，你的 AI 工具照旧走订阅。下面是开关放开以后要看的说明，命令先不要运行。",
-              "This app does not start an AI by itself yet, so there is no switch in Profile, and your AI tool keeps using your plan. Below is the guide for when the switch opens; don't run its commands now.")}</p>
+            <p className="mt-1">{t("这个网页现在还不会自己启动 AI，所以「设置」里没有这个开关，你的 AI 工具照旧走订阅。下面是开关放开以后要看的说明，命令先不要运行。",
+              "This app does not start an AI by itself yet, so there is no switch in Settings, and your AI tool keeps using your plan. Below is the guide for when the switch opens; don't run its commands now.")}</p>
           </>}
           {!mailLive && <p className={live ? "" : "mt-1"}>{t("说明里提到的「每天看邮件」也还没上线，那是以后的事。", "The daily email check the guide mentions is not here yet either; that part is for later.")}</p>}
         </div>
       )}
       <Markdown text={doc.markdown} copyLabel={t("复制", "Copy")} copiedLabel={t("已复制", "Copied")} copy={live} />
-      <p className="mt-8 text-sm"><Link href="/profile#billing" className={link}>{t("回到我的档案 →", "Back to Profile →")}</Link></p>
+      <p className="mt-8 text-sm"><Link href="/settings#billing" className={link}>{t("回到设置 →", "Back to Settings →")}</Link></p>
     </div>
   );
 }

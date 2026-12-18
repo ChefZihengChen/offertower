@@ -134,8 +134,8 @@ export function whyNotMade(t: T, code: string | null | undefined, o: { ai?: stri
     case "signed_out": return { text: t(`${zh}没登录，已经全部暂停。打开它登录一下，再继续。`, `${cap} is signed out, so everything is paused. Open it, sign in, then resume.`), next: [] };
     case "not_subscription": return { text: t(`${zh}现在用的不是订阅账号，已经全部暂停。用订阅账号登录后再继续。`, `${cap} is not signed in with a subscription, so everything is paused. Sign in with your subscription, then continue.`), next: [] };
     case "quota": return { text: t(`${zh}的订阅额度用完了，已经全部暂停。额度恢复后再继续，写到一半的不会丢。`, `${o.ai ? `Your ${o.ai} plan` : "Your AI plan"} has run out, so everything is paused. Resume when it resets; unfinished work is kept.`), next: [] };
-    case "api_cap": return { text: t("今天用 API 付费的份数到上限了，已经全部暂停。明天再继续，或到「我的档案」改上限。", "Today's number of materials paid by API is used up, so everything is paused. Resume tomorrow, or raise the number in Profile."),
-      next: [{ href: "/profile#billing", text: t("去看上限", "See the limit") }] };
+    case "api_cap": return { text: t("今天用 API 付费的份数到上限了，已经全部暂停。明天再继续，或到「设置」改上限。", "Today's number of materials paid by API is used up, so everything is paused. Resume tomorrow, or raise the number in Settings."),
+      next: [{ href: "/settings#billing", text: t("去看上限", "See the limit") }] };
     // "Tailor materials" or "Resume" pressed while AI is stopped (lib/guard): nothing was started. The first sentence is the one the top of
     // the page says (guard-text.ts), then where to let AI work again: only the user can, there.
     case "stopped_all": case "stopped_kind": case "stopped_job": {

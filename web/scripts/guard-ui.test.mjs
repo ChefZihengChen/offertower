@@ -236,7 +236,7 @@ test("the record and the stop button claim what is guarded today: background wri
   assert.equal(X.profileLogLine(zh, null, both), "AI 做过的每件事都有记录。");
   assert.deepEqual([X.logChipsShown(none), X.logChipsShown(mail), X.logChipsShown(both)], [{ writing: false, mail: false }, { writing: false, mail: true }, { writing: true, mail: true }]);
   // the pages take the words from here, not their own copies; the record's filters and the API guide's note follow the same two switches
-  const pages = [src("app/ai-log/page.tsx"), src("app/profile/page.tsx")].join("\n");
+  const pages = [src("app/ai-log/page.tsx"), src("app/profile/page.tsx"), src("app/settings/page.tsx")].join("\n");
   assert.doesNotMatch(pages, /每件事|Everything AI|Every AI/);
   assert.match(src("app/ai-log/page.tsx"), /\(c\.id !== "writing" \|\| SHOWN\.writing\) && \(c\.id !== "mail" \|\| SHOWN\.mail\)/);
   assert.match(src("app/help/api/page.tsx"), /const mailLive = MAIL_GUARDED;/);

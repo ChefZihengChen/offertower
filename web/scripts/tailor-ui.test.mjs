@@ -1,4 +1,4 @@
-// "Tailor materials" in a browser, from a job on today's page to the form that opens: the buttons, what they turn into, the
+// "Tailor materials" in a browser, from a job in the job library to the form that opens: the buttons, what they turn into, the
 // saved list, "open link" and "auto-fill application". A server of its own with its own data folder; a stand-in for the AI
 // (fixtures/fake-ai.mjs) and one for the browser extension (fixtures/pretend-extension.mjs); a request to a hiring site is
 // answered by fixtures/offline-preload.cjs. Every job and person here is invented. Needs Playwright.
@@ -104,17 +104,18 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
   await t.test("a sample job: it says so, can be kept, and is never written for", async () => {
     const { ctx, page } = await open();
     try {
-      await page.goto(`${base}/today`);
+      await page.goto(`${base}/library`);
       const rows = page.locator("[data-job-row]");
       await rows.first().waitFor();
       const n = await rows.count();
       assert.equal(await page.locator('[data-tailor-state="sample"]').count(), n, "all of them are samples here");
       assert.equal(await page.locator("[data-tailor]").count(), 0, "no button that would be refused");
+      assert.equal(await page.locator("[data-skip]").count(), 0, "a sample is not marked not a fit either");
       assert.match(await rows.first().innerText(), /样例，不定制/);
-      const id = Number(await rows.first().getAttribute("data-job-row"));
+      const key = await rows.first().getAttribute("data-job-row");
       await rows.first().locator("[data-save]").click();
       await rows.first().getByText("已收藏").waitFor();
-      await reach(id, "saved");
+      const id = await until(async () => (await cards()).find((c) => c.job_key === key && c.stage === "saved")?.id, "saved");
       await shot(page, "today-sample-zh");
       await page.goto(`${base}/saved`);
       await page.locator(`[data-saved-row="${id}"]`).getByText("样例，不定制").waitFor();
@@ -123,16 +124,8 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
       await page.getByText("这是样例岗位，只用来熟悉操作，不会生成简历。").waitFor();
       assert.equal(await page.locator("[data-tailor], [data-auto]").count(), 0);
       await shot(page, "sample-zh");
-      // the deck: no button in the middle, and the T key does nothing
-      await page.goto(`${base}/today`);
-      await page.getByRole("button", { name: "滑卡片" }).click();
-      await page.locator('[data-deck-buttons] [data-stage="sample"]').waitFor();
-      await page.keyboard.press("t");
-      await page.waitForTimeout(800);
-      assert.equal(await page.locator("[data-deck-last]").count(), 0);
       assert.equal((await status()).tailoring, 0);
       assert.equal(s.calls().length, 0, "no AI was started");
-      await page.getByRole("button", { name: "列表", exact: true }).click();
       await until(async () => (await post(`/api/cards/${id}`, { action: "unsave" })).status === 200, "taken out again");
     } finally { await ctx.close(); }
   });
@@ -143,12 +136,13 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
   assert.equal(imported.status, 0, imported.stdout + imported.stderr);
   assert.equal((await post("/api/dev/tools", { action: "new_feed" })).status, 200);
   {
-    const html = await (await ask(`${base}/today`)).text();
-    for (const [, id, rest] of html.matchAll(/data-job-row="(\d+)"([\s\S]*?)(?=data-job-row="|$)/g)) {
+    // the job library lists the jobs of the new feed with their cards
+    const html = await (await ask(`${base}/library`)).text();
+    for (const [, id, rest] of html.matchAll(/data-card="(\d+)"([\s\S]*?)(?=data-card="|$)/g)) {
       const c = NAMES.filter((n) => rest.includes(n)).sort((a, b) => rest.indexOf(a) - rest.indexOf(b))[0];   // the last row has the rest of the page behind it
       if (c) ids[c] = Number(id);
     }
-    for (const n of NAMES.slice(0, 8)) assert.ok(ids[n], `today's page holds ${n}: ${JSON.stringify(ids)}`);
+    for (const n of NAMES.slice(0, 8)) assert.ok(ids[n], `the job library holds ${n}: ${JSON.stringify(ids)}`);
   }
   const A = NAMES[0], B = NAMES[1], C = NAMES[2], D = NAMES[3], E = NAMES[4], LAST = NAMES.at(-1);
 
@@ -156,7 +150,7 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
     s.away();
     const { ctx, page } = await open();
     try {
-      await page.goto(`${base}/today`);
+      await page.goto(`${base}/library`);
       const row = job(page, A);
       await press(row, /^定制材料/).click();
       await row.getByRole("alert").waitFor();
@@ -168,13 +162,7 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
       await page.setViewportSize({ width: 375, height: 800 });
       await fits(page, "no tool");
       await page.setViewportSize({ width: 1200, height: 900 });
-      // the same in the deck
-      await page.getByRole("button", { name: "滑卡片" }).click();
-      await page.locator("[data-deck-buttons] [data-tailor]").click();
-      await page.getByText("这台电脑上没找到 Claude Code 或 Codex。").waitFor();
-      assert.equal(await page.locator("[data-deck-last]").count(), 0, "the card stays");
-      await page.getByRole("button", { name: "列表", exact: true }).click();
-      await page.goto(`${base}/profile#ai`);
+      await page.goto(`${base}/settings#ai`);
       await page.locator("#ai [data-ai-none]").waitFor();
       assert.match(await page.locator("#ai > summary").innerText(), /没找到/);
       await page.locator("#ai").getByRole("button", { name: "再找一次" }).click();
@@ -183,7 +171,7 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
       s.back();
       await page.locator("#ai").getByRole("button", { name: "再找一次" }).click();
       await page.locator('[data-ai-tool="claude"]').waitFor();
-      await shot(page, "profile-ai-zh");
+      await shot(page, "settings-ai-zh");
       assert.equal(s.calls().length, 0);
     } finally { if (!fs.existsSync(s.at("claude"))) s.back(); await ctx.close(); }
   });
@@ -192,7 +180,7 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
     s.script({ writer: ["hold"] });
     const { ctx, page, errors } = await open();
     try {
-      await page.goto(`${base}/today`);
+      await page.goto(`${base}/library`);
       const row = job(page, A), order = await page.locator("[data-job-row]").evaluateAll((x) => x.map((e) => e.dataset.jobRow));
       await press(row, /^定制材料/).click();
       await row.locator('[data-tailor-state="tailoring"]').waitFor();
@@ -233,11 +221,9 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
       assert.equal(await page.locator("[data-posting]").count(), 1);
       assert.equal(await page.locator("[data-auto]").count(), 1);
       assert.equal(await page.locator("[data-tailor-card]").count(), 0);
-      // opened again, today's page has it under what was decided today, with where it stands
-      await page.goto(`${base}/today`);
-      const done = page.locator("details").filter({ hasText: "今天已处理的" });
-      await done.locator("summary").click();
-      await done.locator("li").filter({ hasText: A }).locator('[data-tailor-state="ready"]').waitFor();
+      // opened again, the job library keeps it in its place, with where it stands
+      await page.goto(`${base}/library`);
+      await job(page, A).locator('[data-tailor-state="ready"]').waitFor();
       assert.deepEqual(errors, []);
     } finally { await ctx.close(); }
   });
@@ -246,7 +232,7 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
     s.script({ writer: ["hold"] });
     const { ctx, page } = await open();
     try {
-      await page.goto(`${base}/today`);
+      await page.goto(`${base}/library`);
       await press(job(page, B), /^定制材料/).click();
       await press(job(page, C), /^定制材料/).click();
       await until(() => s.calls("writer").length === 2, "both are being written");
@@ -280,7 +266,7 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
       await reach(ids[B], "saved");
       await press(making(page, ids[C]), /^撤销/).click();
       await making(page, ids[C]).waitFor({ state: "detached" });
-      await page.goto(`${base}/today`);
+      await page.goto(`${base}/library`);
       assert.equal(await press(job(page, C), /^定制材料/).count(), 1, "it can be asked for again");
       assert.equal(s.calls("reviewer").length, 0, "nothing of it was used");
     } finally { await ctx.close(); }
@@ -290,7 +276,7 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
     s.script({ writer: ["quota"] });
     const { ctx, page } = await open();
     try {
-      await page.goto(`${base}/today`);
+      await page.goto(`${base}/library`);
       await press(job(page, C), /^定制材料/).click();
       await page.locator("[data-stage-line]").getByText("额度用完，1 个停下了").waitFor();
       await page.goto(`${base}/apply`);
@@ -308,7 +294,7 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
     s.script({ writer: ["hold"] });
     const { ctx, page } = await open();
     try {
-      await page.goto(`${base}/today`);
+      await page.goto(`${base}/library`);
       for (const x of [D, E]) {
         await job(page, x).locator("[data-save]").click();
         await job(page, x).locator('[data-save][aria-pressed="true"]').waitFor();
@@ -359,40 +345,50 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
     s.script({});
     const { ctx, page } = await open();
     try {
-      await page.goto(`${base}/today`);
+      await page.goto(`${base}/library`);
       await press(job(page, B), /^定制材料/).click();
       await reach(ids[B], "ready");
       assert.equal(await page.locator("[data-add-confirm]").count(), 0);
     } finally { await ctx.close(); }
   });
 
-  await t.test("the deck: → saves, T tailors, ← is not a fit, Z takes each back", async () => {
-    s.script({ writer: ["hold"] });
-    const { ctx, page } = await open();
+  await t.test("不合适 in the job library: the row stays where it was, Undo puts it back, 看不合适的 can put it back too", async () => {
+    s.script({});
+    const { ctx, page, errors } = await open();
+    const order = () => page.locator("[data-job-row]").evaluateAll((x) => x.map((e) => e.dataset.jobRow));
+    const X = NAMES[7], key = JOBS[7].job_key;
     try {
-      await page.goto(`${base}/today`);
-      await page.getByRole("button", { name: "滑卡片" }).click();
-      const card = page.locator("[data-deck-card]"), last = page.locator("[data-deck-last]");
-      const top = async () => { const x = await card.innerText(); return ids[NAMES.find((n) => x.includes(n))]; };
-      await card.waitFor();
-      const id = await top();
-      for (const [key, stage, said] of [["ArrowRight", "saved", /已收藏/], ["t", "tailoring", /正在定制/]]) {
-        await page.keyboard.press(key);
-        await last.getByText(said).waitFor();
-        await reach(id, stage);
-        assert.notEqual(await top(), id, "the next one is on top");
-        await page.keyboard.press("z");
-        await until(async () => (await top()) === id, "back on top");
-        await until(async () => (await at(id)) === null, "and undecided");
-      }
-      await page.keyboard.press("ArrowLeft");
-      await page.locator("[data-reason-sheet]").waitFor();
-      assert.notEqual(await top(), id);
-      await page.keyboard.press("z");
-      await until(async () => (await top()) === id, "back on top");
-      await shot(page, "deck-zh");
-      await page.getByRole("button", { name: "列表", exact: true }).click();
-      await page.locator(`[data-job-row="${id}"]`).waitFor();
+      await page.goto(`${base}/library`);
+      const before = await order();
+      assert.ok(before.includes(key), "the job is in the list");
+      await page.locator(`[data-skip="${key}"]`).click();
+      await page.locator(`[data-undo="${key}"]`).waitFor();
+      assert.deepEqual(await order(), before, "the row is in its place, as a bar");
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-undo")), key, "the keyboard is on Undo");
+      await page.locator("[data-skipped-bar]").getByRole("button", { name: "方向不对" }).click();
+      await page.locator('[data-skipped-bar] [aria-pressed="true"]').waitFor();
+      await page.waitForTimeout(500);
+      await shot(page, "library-skipped-bar-zh");
+      await page.locator(`[data-undo="${key}"]`).click();
+      await page.locator(`[data-skip="${key}"]`).waitFor();
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-skip")), key, "and back on 不合适");
+      assert.deepEqual(await order(), before);
+      // marked for good: gone the next time, and in 看不合适的, from where it goes back
+      await page.locator(`[data-skip="${key}"]`).click();
+      await page.locator(`[data-undo="${key}"]`).waitFor();
+      await page.waitForTimeout(800);
+      await page.goto(`${base}/library`);
+      await page.locator("[data-job-row]").first().waitFor();
+      assert.equal(await job(page, X).count(), 0, "not in the list");
+      await page.getByRole("link", { name: /看不合适的/ }).click();
+      await page.waitForURL(/view=skipped/);
+      const row = page.locator("[data-skipped-row]").filter({ hasText: X });
+      await row.waitFor();
+      await row.getByRole("button", { name: /放回岗位库/ }).click();
+      await row.waitFor({ state: "detached" });
+      await page.goto(`${base}/library`);
+      await job(page, X).waitFor();
+      assert.deepEqual(errors, []);
     } finally { await ctx.close(); }
   });
 
@@ -809,13 +805,13 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
     for (const lang of ["zh", "en"]) {
       const { ctx, page, errors } = await open({ lang });
       try {
-        for (const p of ["/today", "/search", "/add", "/saved", "/apply", `/apply/${ids[A]}`, `/apply/${ids[E]}`, `/jobs/${key}`, "/track", "/profile", "/onboarding", "/privacy"]) {
+        for (const p of ["/library", "/library?view=skipped", "/settings", "/add", "/saved", "/apply", `/apply/${ids[A]}`, `/apply/${ids[E]}`, `/jobs/${key}`, "/track", "/profile", "/onboarding", "/privacy"]) {
           await page.goto(`${base}${p}`);
           const text = (await page.locator("body").innerText()) + (await page.locator("[aria-label], [title]").evaluateAll((x) => x.map((e) => `${e.getAttribute("aria-label")} ${e.title}`).join(" ")));
           assert.doesNotMatch(text, lang === "zh" ? /想投|(?<!要不)要投的/ : /\bto-apply\b|my list|I want (?:this|it)|\bWant\b/, `${lang} ${p}`);
         }
         await page.setViewportSize({ width: 375, height: 800 });
-        for (const p of ["/today", "/saved", "/apply", `/apply/${ids[A]}`]) { await page.goto(`${base}${p}`); await fits(page, `${lang} ${p}`); await shot(page, `${p.slice(1).replace("/", "-")}-${lang}-375`); }
+        for (const p of ["/library", "/settings", "/saved", "/apply", `/apply/${ids[A]}`]) { await page.goto(`${base}${p}`); await fits(page, `${lang} ${p}`); await shot(page, `${p.slice(1).replace("/", "-")}-${lang}-375`); }
         await page.setViewportSize({ width: 1200, height: 900 });
         await page.goto(`${base}/resume`);
         await page.waitForURL(`${base}/profile#resume`);
@@ -843,15 +839,21 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
         if (!i) await section.locator("> summary").click();
       }
       // what the user opened is open the next time, what was closed is closed
-      for (const id of ["goal", "facts"]) if (await isOpen(id)) await page.locator(`details#${id} > summary`).click();
-      await page.locator("details#goal > summary").click();
-      assert.deepEqual([await isOpen("goal"), await isOpen("facts")], [true, false]);
+      for (const id of ["header", "facts"]) if (await isOpen(id)) await page.locator(`details#${id} > summary`).click();
+      await page.locator("details#header > summary").click();
+      assert.deepEqual([await isOpen("header"), await isOpen("facts")], [true, false]);
       await page.reload();
-      await page.locator("details#goal[open]").waitFor();
+      await page.locator("details#header[open]").waitFor();
       assert.equal(await isOpen("facts"), false);
-      await page.locator("details#goal > summary").click();
+      await page.locator("details#header > summary").click();
       await page.reload();
-      await page.locator("details#goal:not([open])").waitFor();
+      await page.locator("details#header:not([open])").waitFor();
+      // the settings page remembers its own: what is open there does not open anything here
+      await page.goto(`${base}/settings`);
+      if (!(await page.locator("details#language").evaluate((d) => d.open))) await page.locator("details#language > summary").click();
+      await page.goto(`${base}/settings`);
+      await page.locator("details#language[open]").waitFor();
+      await page.goto(`${base}/profile`);
       // on paper: the resume, even while its section is closed, and nothing else of the page
       if (await isOpen("resume")) await page.locator("details#resume > summary").click();
       await page.emulateMedia({ media: "print" });

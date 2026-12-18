@@ -40,7 +40,7 @@ export default async function Tools() {
       </dl>
       <ToolButtons locale={locale} />
       <div className="mt-6 flex flex-wrap gap-4 text-sm">
-        <Link href="/today" className="text-blue-700 underline">{t("去今天的岗位", "Go to today's jobs")}</Link>
+        <Link href="/library" className="text-blue-700 underline">{t("去岗位库", "Go to the job library")}</Link>
         <Link href="/apply" className="text-blue-700 underline">{t("去等待投递", "Go to Ready to apply")}</Link>
       </div>
     </div>

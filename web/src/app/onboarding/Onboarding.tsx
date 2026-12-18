@@ -43,9 +43,9 @@ export function Onboarding({ locale, profile, email, factCount: count, plan }: {
   // While there are no facts yet, going to the jobs is the second choice, not the main one: without facts no resume
   // can be written for a job they want.
   const toToday = step === 3 && count === 0 ? (
-    <Link href="/today" className="block rounded-md border border-slate-300 px-4 py-2 text-center text-slate-700 hover:bg-slate-50">{t("以后再补经历，先看今天的岗位", "Do this later and see today's jobs first")}</Link>
+    <Link href="/library" className="block rounded-md border border-slate-300 px-4 py-2 text-center text-slate-700 hover:bg-slate-50">{t("以后再补经历，先看岗位库", "Do this later and see the job library first")}</Link>
   ) : (
-    <Link href="/today" className="block rounded-md bg-blue-700 px-4 py-2 text-center text-white hover:bg-blue-800">{t("去看今天的岗位", "See today's jobs")}</Link>
+    <Link href="/library" className="block rounded-md bg-blue-700 px-4 py-2 text-center text-white hover:bg-blue-800">{t("去岗位库", "Go to the job library")}</Link>
   );
 
   return (
@@ -88,12 +88,12 @@ export function Onboarding({ locale, profile, email, factCount: count, plan }: {
             <div>
               <h1 className="text-xl font-semibold">{t("讲讲你的经历", "Tell us your experience")}</h1>
               <p className="mt-1 text-sm text-slate-600">{t(
-                "简历只能用你讲过的经历来写，所以要先把它们记下来：你的 AI 会读你的旧简历（或者从头问你），一段经历一段经历地问清背景、你自己具体做了什么、怎么做的、结果怎样。答得越具体，简历越好写。这一步可以晚点再做：今天的岗位已经可以看了。",
-                "Resumes are written only from the experience you give us, so it has to be recorded first: your own AI reads your old resume (or asks you from scratch), one experience at a time, on the setting, what you did yourself, how you did it and what came of it. The more specific your answers, the better the resume. You may also do this later: today's jobs are already there to see.")}</p>
+                "简历只能用你讲过的经历来写，所以要先把它们记下来：你的 AI 会读你的旧简历（或者从头问你），一段经历一段经历地问清背景、你自己具体做了什么、怎么做的、结果怎样。答得越具体，简历越好写。这一步可以晚点再做：岗位库已经可以看了。",
+                "Resumes are written only from the experience you describe, so it has to be recorded first: your own AI reads your old resume (or asks you from scratch), one experience at a time, on the setting, what you did yourself, how you did it and what came of it. The more specific your answers, the better the resume. You may also do this later: the job library is already there to see.")}</p>
               <p className="mt-1 text-sm text-slate-600">{t(
-                `每讲清一件事，就记成一条「事实」（现在有 ${count} 条）。简历只用这些事实来写，不会替你编。不用一次讲完：随时可以去看今天的岗位，回来从停下的地方接着聊。`,
-                `Each thing you describe is recorded as a fact (${count} so far). Resumes are written only from these facts and nothing is made up for you. You do not have to finish in one go: see today's jobs at any time and pick it up where you stopped.`)}</p>
-              <p className="mt-2 text-sm lg:hidden"><Link href="/today" className="font-medium text-blue-700 underline">{t("去看今天的岗位", "See today's jobs")} →</Link></p>
+                `每讲清一件事，就记成一条「事实」（现在有 ${count} 条）。简历只用这些事实来写，不会替你编。不用一次讲完：随时可以去看岗位库，回来从停下的地方接着聊。`,
+                `Each thing you describe is recorded as a fact (${count} so far). Resumes are written only from these facts and nothing is made up for you. You do not have to finish in one go: look at the job library at any time and pick it up where you stopped.`)}</p>
+              <p className="mt-2 text-sm lg:hidden"><Link href="/library" className="font-medium text-blue-700 underline">{t("去岗位库", "Go to the job library")} →</Link></p>
             </div>
             <HandToAi locale={locale} phrase={t("开始", "start")}
               why={t("读旧简历、把经历问清楚、写第一份底稿简历，都由你自己的 AI 来做（Claude Code、Codex 或 Antigravity，用你已有的订阅，不用另外付费）。做完后刷新这一页，进度会显示在这一页上。",
@@ -201,8 +201,8 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
     <form onSubmit={save} className="space-y-6">
       {!compact && (
         <div>
-          <h1 className="text-xl font-semibold">{t("先回答七个问题", "Seven questions first")}</h1>
-          <p className="mt-1 text-sm text-slate-600">{t("我们按这些回答每天给你挑岗位。大约 1 分钟，之后随时能改。", "We pick your jobs each day from these answers. It takes about a minute and you can change them at any time.")}{" "}
+          <h1 className="text-xl font-semibold">{t("先回答六个问题", "Six questions first")}</h1>
+          <p className="mt-1 text-sm text-slate-600">{t("岗位库按这些回答筛选和排序。大约 1 分钟，之后随时能改。", "The job library filters and sorts by these answers. It takes about a minute and you can change them any time.")}{" "}
             <NoticeLink className="text-blue-700 underline" /></p>
         </div>
       )}
@@ -381,8 +381,8 @@ function WhatNext({ locale, complete }: { locale: Locale; complete: boolean }) {
           <Link href="/profile#resume"className="font-medium underline">{t("看我的简历", "Open my resume")}</Link>
         </li>
         <li>
-          {t("每天按你的条件挑一批新岗位，放在「今天的岗位」。", "Each day a new set of jobs picked for your answers is on Today.")}{" "}
-          <Link href="/today" className="font-medium underline">{t("去看今天的岗位", "See today's jobs")}</Link>
+          {t("岗位库按你的条件，把最对口的排在最前面。", "The job library puts the jobs that fit you best first.")}{" "}
+          <Link href="/library" className="font-medium underline">{t("去岗位库", "Go to the job library")}</Link>
         </li>
         <li>{t("看到合适的岗位，点【定制材料】：你的 AI 按这个岗位改写简历、备好申请表的答案，写好后出现在「等待投递」。你检查之后自己提交。还没想好的先点【收藏】。", "Press \"Tailor materials\" on a job you like: your AI tailors your resume to it and prepares the form answers, and the job shows up in Ready to apply. You check them and submit yourself. Not sure yet? Press \"Save\".")}</li>
       </ol>

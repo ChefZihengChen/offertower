@@ -32,7 +32,7 @@ export default async function Privacy() {
         <p>{aiStart(t)}</p>
         <p>{t("授权了填表时，网页会把这一份申请要用的资料交给你浏览器里的插件：姓名、邮箱、电话、所在地、链接、简历和每题的答案。插件把它们填进那家公司的申请表。有些招聘系统在你点 Submit 之前就会收到简历文件。只授权生成材料时，什么都不交给插件。自愿题的答案只在这台电脑的网页和插件之间走，不给你的 AI。",
           "When you allow form filling, the page hands the extension in your browser what that application needs: name, email, phone, location, links, resume and answers. The extension puts them into that company's form. Some hiring systems receive the resume file before you click Submit. If you allow materials only, nothing is handed to the extension. Your voluntary answers pass only between this page and the extension, never to your AI.")}{" "}
-          <Link href="/profile#apply-auth" className="underline">{t("改投递授权", "Change what you let us do")}</Link></p>
+          <Link href="/settings#apply-auth" className="underline">{t("改投递授权", "Change what you let it do")}</Link></p>
       </S>
 
       <S h={t("担保数据", "Sponsorship data")}>

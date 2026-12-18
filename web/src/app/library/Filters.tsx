@@ -1,0 +1,114 @@
+"use client";
+import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { btn, focusRing } from "@/components/ui";
+import { tFor, type Locale } from "@/lib/i18n";
+import { FUNCTION, SPONSOR, SPONSOR_ORDER } from "@/lib/labels";
+import { libraryQs, type LibraryFilters, type LibrarySort } from "@/lib/library-core";
+import { useLibraryNav } from "./LibraryNav";
+import { PlaceBox } from "./PlaceBox";
+import { SearchForm } from "./SearchForm";
+
+/** What "my conditions" are, in words, for the default of each filter. null: the user has no profile (every default is "any"). */
+export type Mine = { places: string; dirs: string; sponsor: boolean } | null;
+/** One condition that is not at its default: its words and the address without it (the small labels of a narrow window). */
+export type Change = { key: string; text: string; href: string };
+
+// The six conditions of the job library (设计 2.5): three boxes to type in (they count when searched: Enter or "搜索"), three
+// lists (they count as soon as one is picked). Their default is the user's own conditions, said in the list or the box, so
+// it is clear why the list has the jobs it has. A condition that is not at its default has a thicker blue frame. Narrower
+// than 640px only the keyword and "搜索" stand on the page; the rest folds into "筛选", with the changed ones as small labels.
+export function Filters({ locale, filters, sort, place, mine, changes, clear }: {
+  locale: Locale; filters: LibraryFilters; sort: LibrarySort; place: { value: string; label: string }; mine: Mine; changes: Change[]; clear: string;
+}) {
+  const t = tFor(locale);
+  const id = useId();
+  const { go } = useLibraryNav();
+  const toggle = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const n = changes.length;
+
+  function send(form: HTMLFormElement | null) {
+    if (!form) return;
+    const d = new FormData(form);
+    const v = (k: string) => String(d.get(k) ?? "");
+    const f: LibraryFilters = { q: v("q").trim(), company: v("company").trim(), place: v("place").trim(), sponsor: v("sponsor"), fn: v("fn"), level: v("level") === "all" ? "all" : "" };
+    const qs = libraryQs({ filters: f, sort, page: 0, view: "list", snap: "" });
+    go(qs ? `/library?${qs}` : "/library");
+  }
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape" && open && !(e.target as HTMLElement).closest("[role=combobox]")) { setOpen(false); toggle.current?.focus(); }
+  };
+
+  const ring = (on: boolean) => (on ? "border-2 border-blue-600" : "border border-slate-300");
+  const box = (on: boolean) => `block min-h-10 w-full rounded-md bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-blue-600 ${ring(on)}`;
+  const sel = (on: boolean) => `min-h-10 w-full rounded-md bg-white px-2 py-2 text-sm text-slate-900 sm:w-auto sm:max-w-full ${ring(on)} ${focusRing}`;
+  const label = "mb-1 block text-sm font-medium text-slate-700";
+  // the folded part: always shown from 640px; narrower only while "筛选" is open
+  const fold = open ? "" : "max-sm:hidden";
+  const sponsorMine = !!mine?.sponsor;
+
+  return (
+    <SearchForm role="search" aria-label={t("搜索和筛选岗位", "Search and filter jobs")} action="/library" method="get" onKeyDown={onKey} className="mt-4"
+      onSubmit={(e: FormEvent<HTMLFormElement>) => { e.preventDefault(); send(e.currentTarget); }}>
+      {sort !== "match" && <input type="hidden" name="sort" value={sort} />}
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="order-1 min-w-0 flex-1 basis-48 sm:basis-full md:basis-0 md:flex-[1.6]">
+          <label htmlFor={`${id}-q`} className={`${label} max-sm:sr-only`}>{t("职位关键词", "Job title")}</label>
+          <input id={`${id}-q`} name="q" defaultValue={filters.q} enterKeyHint="search" placeholder={t("例如 数据分析、software intern", "e.g. data analyst, software intern")} className={box(!!filters.q)} />
+        </div>
+        <button className={`${btn.primary} order-2 sm:order-5 sm:w-full md:w-auto`}>{t("搜索", "Search")}</button>
+        <button ref={toggle} type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls={`${id}-fold`}
+          className={`${btn.secondary} order-3 sm:hidden`}>
+          {open ? t("收起筛选", "Hide filters") : n ? t(`筛选（已改 ${n} 项）`, `Filters (${n} changed)`) : t("筛选", "Filters")}<span aria-hidden>{open ? " ▴" : " ▾"}</span>
+        </button>
+        {/* the folded part starts here for a narrow window: company, place, then the three lists */}
+        <div id={`${id}-fold`} className={`order-4 flex w-full flex-wrap items-end gap-2 sm:contents ${fold}`}>
+          <div className="w-full sm:order-3 sm:min-w-0 sm:flex-1 md:w-48 md:flex-none lg:w-52">
+            <label htmlFor={`${id}-co`} className={label}>{t("公司", "Company")}</label>
+            {/* company-search line: its notes about the company box ("没认出这个公司名", "只看 X 的岗位") go under the filters, in Notes */}
+            <input id={`${id}-co`} name="company" defaultValue={filters.company} enterKeyHint="search" placeholder={t("例如 Northwind", "e.g. Northwind")} className={box(!!filters.company)} />
+          </div>
+          <div className="w-full sm:order-4 sm:min-w-0 sm:flex-1 md:w-56 md:flex-none lg:w-64">
+            <label htmlFor={`${id}-place`} className={label}>{t("地点", "Place")}</label>
+            {/* keyed by what was searched, so the box shows the place of this page after every search */}
+            <PlaceBox key={`${place.value}|${place.label}`} id={`${id}-place`} name="place" value={place.value} label={place.label} locale={locale} changed={!!filters.place} className="w-full"
+              placeholder={mine?.places ? t(`我的地点：${mine.places}`, `My places: ${mine.places}`) : t("城市、州或远程", "City, state or remote")} />
+          </div>
+          <div className="flex w-full flex-wrap items-center gap-2 sm:order-6 sm:mt-1">
+            <select name="sponsor" aria-label={t("担保", "Sponsorship")} defaultValue={filters.sponsor} onChange={(e) => send(e.currentTarget.form)} className={sel(!!filters.sponsor)}>
+              <option value="">{sponsorMine ? t("担保：排除写明不担保的（我的条件）", "Sponsorship: hide jobs that say no (my setting)") : t("担保：不限", "Sponsorship: any")}</option>
+              {sponsorMine && <option value="any">{t("担保：不限", "Sponsorship: any")}</option>}
+              <option value="ok">{t("担保：排除不担保和限公民的", "Sponsorship: hide no-sponsor and citizens-only")}</option>
+              <option value="opt">{t("担保：JD 写明欢迎 OPT/CPT", "Sponsorship: welcomes OPT/CPT")}</option>
+              {SPONSOR_ORDER.map((k) => <option key={k} value={k}>{t("担保：", "Sponsorship: ")}{SPONSOR[k][locale]}</option>)}
+            </select>
+            <select name="fn" aria-label={t("方向", "Direction")} defaultValue={filters.fn} onChange={(e) => send(e.currentTarget.form)} className={sel(!!filters.fn)}>
+              <option value="">{mine?.dirs ? t(`方向：我的方向（${mine.dirs}）`, `Direction: mine (${mine.dirs})`) : t("方向：不限", "Direction: any")}</option>
+              {mine?.dirs && <option value="any">{t("方向：不限", "Direction: any")}</option>}
+              {Object.entries(FUNCTION).filter(([k]) => k !== "other").map(([k, v]) => <option key={k} value={k}>{t("方向：", "Direction: ")}{v[locale]}</option>)}
+            </select>
+            <select name="level" aria-label={t("级别", "Level")} defaultValue={filters.level} onChange={(e) => send(e.currentTarget.form)} className={sel(!!filters.level)}>
+              <option value="">{mine ? t("级别：实习和新人岗", "Level: intern and entry") : t("级别：所有级别", "Level: all levels")}</option>
+              {mine && <option value="all">{t("级别：所有级别", "Level: all levels")}</option>}
+            </select>
+            {n > 0 && <a href={clear} onClick={(e) => { e.preventDefault(); go(clear); }} className={`inline-flex min-h-10 items-center text-sm sm:min-h-8 ${btn.text}`}>
+              {mine ? t("清除全部，回到我的条件", "Clear all, back to my settings") : t("清除全部", "Clear all")}</a>}
+          </div>
+        </div>
+      </div>
+      {/* narrow and folded: what is changed, as small labels that each take one condition away */}
+      {!open && n > 0 && (
+        <ul className="mt-2 flex flex-wrap gap-1.5 sm:hidden" data-changed-filters>
+          {changes.map((c) => (
+            <li key={c.key}>
+              <a href={c.href} onClick={(e) => { e.preventDefault(); go(c.href); }} aria-label={t(`去掉这个条件：${c.text}`, `Remove this filter: ${c.text}`)}
+                className={`inline-flex min-h-10 items-center gap-1 rounded-full border border-blue-300 bg-blue-50 px-3 text-sm text-blue-900 ${focusRing}`}>
+                {c.text}<span aria-hidden>×</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </SearchForm>
+  );
+}

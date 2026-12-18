@@ -4,7 +4,7 @@ import { applied, jobOf, savedList, STALE_PACK, toApply, type CardRow } from "@/
 import { getT } from "@/lib/locale";
 import { quotaOf } from "@/lib/quota";
 import { realCompany } from "@/components/company";
-import { QuotaLine } from "@/components/Quota";
+import { AppliedToday } from "@/components/Quota";
 import { box, btn, empty, focusRing, link, page } from "@/components/ui";
 import { applySig } from "@/lib/queue";
 import { LiveRefresh } from "./LiveRefresh";
@@ -78,7 +78,7 @@ export default async function ApplyList({ searchParams }: PageProps<"/apply">) {
       <LiveRefresh sig={applySig(list, done.length)} />
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <h1 className="text-xl font-semibold">{t("等待投递", "Ready to apply")}</h1>
-        <QuotaLine locale={locale} quota={quota} className="text-sm sm:ml-auto" />
+        <AppliedToday locale={locale} quota={quota} className="text-sm sm:ml-auto" />
       </div>
       <div className="mt-4"><DailyAsk locale={locale} ask={ask} /></div>
       {finished && <p data-queue-done className={`mt-4 ${box.success}`} role="status">{doneText(t, open.length, making.length)} {t("投了的都在「投递跟进」里。", "Everything you sent is in Applications.")}</p>}
@@ -95,8 +95,8 @@ export default async function ApplyList({ searchParams }: PageProps<"/apply">) {
           <p className={empty.text}>{t("看到合适的岗位，点【定制材料】。写好后会出现在这里。", "Press \"Tailor materials\" on a job you like; it shows up here when done.")}</p>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm">
             {saved.length > 0 ? <Link href="/saved" className={btn.primary}>{t(`去收藏夹（${saved.length} 个）`, `Go to Saved jobs (${saved.length})`)}</Link>
-              : <Link href="/today" className={btn.primary}>{t("去今天的岗位", "Go to today's jobs")}</Link>}
-            <Link href="/search" className={link}>{t("搜岗位", "Search")}</Link>
+              : <Link href="/library" className={btn.primary}>{t("去岗位库", "Go to the job library")}</Link>}
+            {saved.length > 0 && <Link href="/library" className={link}>{t("去岗位库", "Go to the job library")}</Link>}
             <Link href="/add" className={link}>{t("贴链接", "Add a job")}</Link>
           </div>
           <SayPick locale={locale} n={pickN} />

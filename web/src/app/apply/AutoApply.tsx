@@ -64,7 +64,7 @@ export function ApplyStop({ locale, a, here = false, onRemove, className = "" }:
     issues: () => line(t("简历里有几处要先核对或改好，再填表。", "Some lines of the resume have to be checked or fixed first. Then fill in the form."),
       <Link href={`/apply/${job.id}#issues`} onClick={here ? close : undefined} className={btn.primarySm}>{t("去看 →", "See them →")}</Link>, post(t("打开链接", "Open link"), small)),
     materials: () => line(t("你选的是「只生成材料」，所以插件不填表。", "You chose \"materials only\", so the extension does not fill in forms."),
-      <Link href="/profile#apply-auth" className={btn.primarySm}>{t("改授权 →", "Change it →")}</Link>, self),
+      <Link href="/settings#apply-auth" className={btn.primarySm}>{t("改授权 →", "Change it →")}</Link>, self),
     no_ext: () => line(t("还没装浏览器插件，没法自动填。装一次就行，约 1 分钟。", "The browser extension is not installed, so the form cannot be filled for you. You add it once; it takes about a minute."),
       // the extension lives in Chrome on a computer: a narrow window is offered the way that works there
       <><button type="button" onClick={refresh} className={`${btn.primarySm} max-lg:hidden`}>{t("装好了，刷新", "Added it, refresh")}</button><span className="lg:hidden">{post(t("打开链接 ↗", "Open link ↗"), btn.primarySm)}</span></>,

@@ -75,7 +75,7 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
     await clicks;
     router.refresh();
   }
-  const deniedNote = (): Note => ({ tone: "bad", about: "denied", text: errorText(locale, "fill_not_allowed"), link: { href: "/profile#apply-auth", text: t("改授权 →", "Change it →") } });
+  const deniedNote = (): Note => ({ tone: "bad", about: "denied", text: errorText(locale, "fill_not_allowed"), link: { href: "/settings#apply-auth", text: t("改授权 →", "Change it →") } });
   // AI is stopped (everything, all form filling, a job): which, and where to resume, in the stop's own words; not "could not confirm"
   const stoppedNote = (s: FillStop): Note => ({ tone: "bad", about: "stopped", text: fillStopped(t, s).text, link: aiLogLink(t) });
   // the user comes back to this page: what they allow may have changed elsewhere

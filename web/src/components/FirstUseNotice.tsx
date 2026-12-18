@@ -128,7 +128,7 @@ function NoticeDialog({ locale, firstUse, onClose }: { locale: Locale; firstUse:
         </div>
         <div className="overflow-y-auto px-5 pb-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300" tabIndex={0} role="region" aria-label={t("说明内容", "What it says")}>
           <Points locale={locale} />
-          <p className="mt-3 text-xs text-slate-500">{t("以后想再看，点「我的档案」或建档第 1 步里的「它怎么工作」。", "To read this again, press “How it works” on your profile or in step 1 of onboarding.")}</p>
+          <p className="mt-3 text-xs text-slate-500">{t("以后想再看：「设置」里的「第一次用的说明」，或建档第 1 步里的「它怎么工作」。", "To read this again: “First-use notes” in Settings, or “How it works” in step 1 of onboarding.")}</p>
         </div>
         <div className="space-y-2 border-t border-slate-100 px-5 py-3">
           {err && <p role="alert" className="rounded-md bg-rose-50 p-2 text-sm text-rose-800">{err}</p>}

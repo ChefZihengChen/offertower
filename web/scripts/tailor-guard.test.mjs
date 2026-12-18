@@ -303,7 +303,7 @@ test("what the pages say: paused by a stop (whose, which, how to go on), pressed
   assert.match(apply("[id]/ApplyActions.tsx"), /if \(typeof may === "object"\) return setNote\(<>\{fillStopped\(t, may\)\.text\}/);
   // the day's number of materials paid by use
   assert.match(S.whyNotMade(zh, "api_cap").text, /到上限了，已经全部暂停/);
-  assert.equal(S.whyNotMade(en, "api_cap").next[0].href, "/profile#billing");
+  assert.equal(S.whyNotMade(en, "api_cap").next[0].href, "/settings#billing");
   // the AI log: one sentence for each way a tailoring ends, and for the user's own Undo; never a code
   const line = (t, result, why, action = "tailor") => G.actionText(t, { action, who: action === "tailor" ? "background_ai" : "user", result, why }, "Maple Tools · Analyst");
   for (const [result, why, z, e] of [["ok", undefined, /^给 Maple Tools · Analyst 写了材料$/, /^Wrote materials for Maple Tools · Analyst$/], ["stopped", "stopped", /想写材料，被停下拦住/, /AI was stopped/], ["stopped", "card_stopped", /被停下拦住/, /AI was stopped/],
@@ -368,8 +368,8 @@ test("the page's own AI under the master switch, end to end", { timeout: 900_000
   const letAiWork = async (scope = {}) => { const { token } = await (await ask(`${base}/api/guard/token`, { headers: user ??= await pageHeaders(base) })).json(); return post("/api/guard/resume", { ...scope, token }); };
 
   await start();
-  const html = await (await ask(`${base}/search?q=a&level=all`)).text();
-  const keys = [...new Set([...html.matchAll(/\/jobs\/(sample%3A[^"?&]+)"/g)].map((m) => decodeURIComponent(m[1])))];
+  const html = await (await ask(`${base}/library?q=a&place=any&sponsor=any&fn=any&level=all`)).text();
+  const keys = [...new Set([...html.matchAll(/data-job-key="(sample:[^"]+)"/g)].map((m) => decodeURIComponent(m[1])))];
   assert.ok(keys.length >= 8, `${keys.length} sample jobs`);
   const next = () => keys.shift();
   assert.equal((await post("/api/dev/tools", { action: "sample_profile" })).status, 200);

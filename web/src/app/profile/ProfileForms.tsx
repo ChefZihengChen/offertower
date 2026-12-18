@@ -16,7 +16,7 @@ export function Conditions({ locale, profile }: { locale: Locale; profile: Asked
   return (
     <div className="rounded-lg border border-slate-200 p-4">
       <Basics locale={locale} p={profile} compact onSaved={() => { setSaved(true); router.refresh(); window.setTimeout(() => setSaved(false), 4000); }} />
-      {saved && <p role="status" className="mt-2 text-sm text-emerald-700">{tFor(locale)("已保存，明天的推送按新条件挑。", "Saved. Tomorrow's jobs use these.")}</p>}
+      {saved && <p role="status" className="mt-2 text-sm text-emerald-700">{tFor(locale)("已保存，岗位库马上按新条件排。", "Saved. The job library uses them at once.")}</p>}
     </div>
   );
 }
