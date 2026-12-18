@@ -58,7 +58,9 @@ type Op = { table: WatchedTable; pk: Row; kind: "insert" | "update" | "delete"; 
 export type { StopKind };
 /** `kind` (what sort of AI action) and `card` (which job, a card number) decide which single stops apply to the run;
  *  without `kind` it follows the actor (chat_ai chat, background_ai tailor, extension fill, mail mail). */
-export type BeginIn = { actor: Actor; action: string; subject?: string | null; tool?: string | null; billing?: Billing; kind?: StopKind; card?: number | null;
+export type BeginIn = { actor: Actor; action: string; subject?: string | null; tool?: string | null; billing?: Billing;
+  /** `null`: not any kind of AI action (the big-company update): only the whole stop covers it, never a stop of one kind, and "stop all" does not list it as cut-short AI work. */
+  kind?: StopKind | null; card?: number | null;
   /** what the run is doing now, for the page's "running" line (a short word or two; memory only, never logged) */
   step?: string };
 export type Refusal = "stopped" | "log_failed" | "not_subscription" | "api_cap" | "api_consent_old" | "mail_api_login";
@@ -75,7 +77,7 @@ const sha = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
 /** A log field: lower-case letters, digits and . _ : = , - only, so no sentence (and no name or address) fits in it. */
 export const code = (s: unknown, max = 80) => String(s ?? "").toLowerCase().replace(/[^a-z0-9_.:=,-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, max) || null;
 
-type RunInfo = { actor: Actor; action: string; subject: string | null; tool: string | null; epoch: number; billing: Billing; started: number; kind: StopKind; card: number | null; sig: string; step: string | null };
+type RunInfo = { actor: Actor; action: string; subject: string | null; tool: string | null; epoch: number; billing: Billing; started: number; kind: StopKind | null; card: number | null; sig: string; step: string | null };
 type ChildLike = { pid?: number; kill?: (signal?: NodeJS.Signals | number) => boolean; once?: (event: string, cb: () => void) => unknown };
 
 export type Deps = {
@@ -117,7 +119,7 @@ export function createGuard(deps: Deps) {
   function cutShort(rs: RunInfo[]) {
     const list = [...interrupted];
     for (const r of rs) {
-      if (r.kind === "chat" || list.some((c) => c.kind === r.kind && c.card === r.card)) continue;
+      if (r.kind === "chat" || r.kind === null || list.some((c) => c.kind === r.kind && c.card === r.card)) continue;
       list.push({ kind: r.kind, card: r.card, at: now().toISOString() });
     }
     if (list.length !== interrupted.length) void setInterrupted(list.slice(-200));
@@ -318,7 +320,7 @@ export function createGuard(deps: Deps) {
   async function begin(p: BeginIn): Promise<Begun> {
     await ready();
     const st = stopState();
-    const kind = p.kind ?? kindOfActor(p.actor), card = p.card ?? cardOf(p.subject);
+    const kind = p.kind === undefined ? kindOfActor(p.actor) : p.kind, card = p.card ?? cardOf(p.subject);
     const sc = scopeCheck(st, kind, card);
     if (sc.stopped) { await denyOnce(p, st.epoch, sc.code === "card_stopped" ? "card_stopped" : "stopped"); return { ok: false, code: "stopped", scope: sc.code ?? "ai_stopped", level: sc.level ?? "all" }; }
     if (p.billing === "api") {
@@ -725,7 +727,7 @@ export function createGuard(deps: Deps) {
       class Preview extends Error {}
       try { await exclusive(() => db.tx(async () => { await each(true); throw new Preview(); })); } catch (e) { if (!(e instanceof Preview)) throw e; } finally { void syncFile(); }
     } else await each(false);
-    const running = [...runs.entries()].filter(([id]) => runId === "today" || id === runId).map(([id, r]) => ({ runId: id, who: r.actor, label: r.action, jobId: jobOf(r.subject) }));
+    const running = [...runs.entries()].filter(([id, r]) => r.kind !== null && (runId === "today" || id === runId)).map(([id, r]) => ({ runId: id, who: r.actor, label: r.action, jobId: jobOf(r.subject) }));
     return { done: restored, records: done.length, items, partial, kept, refused, running, preview: o.preview === true };
   }
 
@@ -1162,7 +1164,7 @@ export function createGuard(deps: Deps) {
     const nm = (card: number | null) => ({ company: (card && names.get(card)?.company) || null, title: (card && names.get(card)?.title) || null });
     // the shape docs/specs/AI底线_设计.md G1 asks for. Company and title are looked up now and are not in the log.
     return { stopped: st.stopped, stoppedAt: st.stopped ? st.at || null : null, stoppedBy: st.stopped ? (st.broken ? "unreadable" : st.by === "ai" ? "ai" : "web") : null,
-      running: [...runs.entries()].map(([id, r]) => ({ runId: id, who: r.actor, label: r.action, jobId: jobOf(r.subject), kind: r.kind, card: r.card, ...nm(r.card), step: r.step })),
+      running: [...runs.entries()].filter(([, r]) => r.kind !== null).map(([id, r]) => ({ runId: id, who: r.actor, label: r.action, jobId: jobOf(r.subject), kind: r.kind, card: r.card, ...nm(r.card), step: r.step })),
       stoppedItems: items.map((i) => ({ kind: i.kind, card: i.card, at: i.at || null, by: i.by === "ai" ? "ai" : "web", ...nm(i.card) })),
       /** what "stop all AI" cut short, kept until it is started again or dismissed (POST /api/guard/interrupted) */
       interrupted: interrupted.map((c) => ({ kind: c.kind, card: c.card, at: c.at, ...nm(c.card) })),

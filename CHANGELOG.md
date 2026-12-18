@@ -54,6 +54,29 @@ writing and the app checking every line against your facts.
   `pipeline/`（只用 Python 标准库）在你电脑上读几千家公司在 Greenhouse、Ashby、Lever 的公开招聘页，留下对在美留学生
   和应届生有用的岗位，标出担保信号；`node oj.mjs jobs import` 导入；`oj-refresh` 技能把两步一起跑。JD 用规则读，
   不调用任何 AI 服务。
+- Big-company jobs (on by default): companies the pipeline cannot read itself, such as NVIDIA, Amazon and Google, are added
+  from the public job data Stapply publishes. The first time you open Today each day, and only if there is something new to
+  download, the app says so and then downloads (about 200 MB the first time, usually less after); nothing is downloaded before
+  that, and "Not updating today" or "No more big-company jobs" stops it. The profile page turns it on or off. Each job shows its source and the date
+  of the data. LinkedIn links are no longer requested: the app asks for the posting.
+  大公司岗位（默认开启）：抓取程序自己读不到的公司，比如 NVIDIA、Amazon、Google，用 Stapply 公开的岗位数据加进来。每天第一次打开
+  今天页、且有新数据可下时，网页先说明再下载（第一次约 200 MB，之后通常更少）；说明出现之前不会下载，"今天先不更新"和"以后不要大公司岗位"
+  随时可停。档案页随时开关；每个岗位写明来源和数据日期。LinkedIn 链接不再去读，直接请你贴 JD。
+  If only part of the companies came in, the page says so (they can be searched now, the rest is tried again) and keeps "Try now";
+  a later try that cannot reach the source does not take that back. The download shows the megabytes so far while it reads the
+  lists, "Not updating today" while the last steps run says it is wrapping up, a page left open over midnight asks again when the new day
+  starts, and the pop-up gives the size of the last whole update (a range when none has been measured), not a fixed promise.
+  只更新了一部分公司时，页面会说"先更新了一部分、现在能搜到、剩下的会再试"并保留"现在再试"，之后某次连不上来源也不会把这句改掉；
+  读岗位列表时就显示已下载多少 MB；收尾阶段按"今天先不更新"会说明正在收尾、先别关运行网页的窗口；页面开过午夜，新的一天会再问一次；
+  弹窗写上次更新实际下载的大小（没量过就写一个范围），不当成保证。
+- Search: the job title and the company are two boxes. The job box looks at titles only; the company box looks at company
+  names only (the company named exactly, or by a short name such as "facebook", first; then names that contain it as whole
+  words; the start of a name only when nothing else fits). Searching "tiktok" as a title no longer fills the list with
+  other companies' TikTok posts as if they were TikTok's own, and a hint offers the company's own jobs.
+  搜索：职位和公司分成两个框。职位框只看标题；公司框只看公司名（名字就是输入内容、或 "facebook" 这样的常用简称的排最前，
+  其次是名字里完整包含它的，都没有时才按名字开头找）。职位框里搜 "tiktok" 不会再把别家公司的 TikTok 运营岗位当成 TikTok 自己的岗位，
+  还会提示「只看这家公司的岗位」。From a job's page, "← Search" goes back to the same search and page.
+  从岗位详情点「← 搜岗位」会回到刚才的搜索条件和同一页。
 - "Posting welcomes OPT/CPT" tag and clearer sponsorship ordering for users who need sponsorship.
   新增"JD 欢迎 OPT/CPT"标签；需要担保的用户看到的岗位排序更清楚。
 - Chrome extension that fills Greenhouse, Ashby and Lever application forms from your application pack and marks

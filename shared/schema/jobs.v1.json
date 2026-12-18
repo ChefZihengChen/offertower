@@ -79,6 +79,25 @@
       ],
       "format": "date"
     },
+    "source": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "stapply",
+        null
+      ],
+      "description": "null: read by this program itself; stapply: from the public data Stapply publishes (a second, optional source the user switches on)"
+    },
+    "source_date": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date",
+      "description": "the date of the outside data this row came from (its generated_at); null when source is null"
+    },
     "jd_text": {
       "type": "string",
       "description": "the posting as plain text, at most 16,000 characters"

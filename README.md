@@ -9,8 +9,9 @@ from them. The app checks every line against your facts before it keeps anything
 account and no server: your data stays on your computer.
 
 > **Status: early version.** Real jobs come from the public boards of 6,700+ companies on Greenhouse, Lever and Ashby,
-> fetched by your own computer (`pipeline/`, no account or key). A new install shows **fictional sample jobs** until the
-> first fetch. A browser extension (`extension/`) fills the application forms on those three systems. Open JobHunt
+> fetched by your own computer (`pipeline/`, no account or key). Big companies such as NVIDIA, Amazon and Google are
+> added from a [public data source](#data-sources); you can turn this off. A new install shows **fictional sample jobs**
+> until the first fetch. A browser extension (`extension/`) fills the application forms on those three systems. Open JobHunt
 > never submits an application for you: you press Submit yourself.
 
 **User guide**: [English](docs/guide.md) · [中文](docs/guide.zh-CN.md) (a typical week, how the tags are decided,
@@ -197,12 +198,29 @@ yourself.
 
 - Real jobs: the public job boards of each company on Greenhouse, Lever and Ashby, read directly by your computer
   (`pipeline/boards.json` is the list of boards).
+- Big-company jobs (**on by default, you can turn this off**): some large companies this program cannot read itself, such as
+  NVIDIA, Amazon and Google, are added from the public job data that [Stapply](https://stapply.ai) collects and publishes (the
+  list is `pipeline/extra_sources.json`). No Stapply account or key is needed. Each of these jobs shows its source and the
+  date of the data; check the company's own site before you apply.
+  - When: once your profile is set up and the first real jobs are in, the first time you open "Today" each day. The app looks
+    at a small list file; if there is something new, a pop-up says so and the download starts, with its progress. You can let
+    it go on in the background, stop it for the day, or turn it off. Once you tick "Update automatically from now on, without this pop-up", it starts right
+    away when you open Today. No download starts while no page is open. Telling your AI "refresh jobs" does not download it, and neither does the app when automatic updates are off (`OJ_AUTO_REFRESH=0`).
+  - How much: about 200 MB the first time. Later ones are usually smaller, depending on what changed.
+  - How Stapply collects it: it uses browser-simulating tools on Workday, Meta and Tesla to get past those sites' bot
+    checks. **This program does not do that**: it only downloads the files Stapply already published, and when it meets a
+    bot check while reading a job board itself, it skips the board.
+  - How to turn it off: press "No more big-company jobs" in the pop-up, or "Turn off" under "Big-company jobs" on your
+    profile page. The jobs are removed, except those you marked Want, Applied or Not a fit, and later updates do not bring
+    them back.
+  - Privacy: your profile and resume are never sent. The jobs are filtered on your computer only, and this project does not
+    pass them on.
 - Sponsorship records: the public USCIS H-1B Employer Data Hub, FY2021–FY2023 (`pipeline/README.md` says how to add a
   newer year). They show that an employer sponsored before, not that this job will.
 - The sample jobs and sample employers are **fictional**. They live in `shared/sample/`, in the format described in
   `shared/schema/` (job data format v1).
-- Jobs you add yourself: the app reads public job links on Greenhouse, Lever and Ashby directly. For other sites,
-  paste the full posting.
+- Jobs you add yourself: the app reads public job links on Greenhouse, Lever and Ashby directly. When another
+  site cannot be read, paste the full posting. LinkedIn links are never read: paste the posting.
 - Sponsorship records show past filings only. They do not promise that a job sponsors, and this project does not give
   immigration or legal advice. For questions about your status, ask your school's international student office.
 

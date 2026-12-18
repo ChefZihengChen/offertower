@@ -4,12 +4,14 @@ import { getFacts, getProfile } from "@/lib/feed";
 import { getT } from "@/lib/locale";
 import { MAX_FACTS, missingRequired } from "@/lib/required";
 import { quotaOf } from "@/lib/quota";
+import { refreshView } from "@/lib/refresh";
 import { NoticeLink } from "@/components/FirstUseNotice";
 import { applyAuth, applyAuthChosen } from "@/lib/apply-auth";
 import { f1Work, f1WorkMissing } from "@/lib/work-auth";
 import { legalFillOf } from "@/app/apply/form-pack";
 import { ApplyAuthForm } from "@/components/ApplyAuthChoice";
 import { voluntaryOf } from "@/lib/voluntary";
+import { BigCompanies } from "./BigCompanies";
 import { ApiBilling } from "@/components/ApiBilling";
 import { apiSwitchLive } from "@/components/guard-flags";
 import { profileLogLine } from "@/components/guard-text";
@@ -35,7 +37,7 @@ export default async function Profile() {
   const user = await requireUser();
   await ensureProfile(user.id);
   const { locale, t } = await getT();
-  const [p, facts, quota] = await Promise.all([getProfile(user.id), getFacts(user.id), quotaOf(user.id)]);
+  const [p, facts, quota, refresh] = await Promise.all([getProfile(user.id), getFacts(user.id), quotaOf(user.id), refreshView()]);
   const missing = missingRequired(p!);
   // the AI activity line under "Your data": how many things AI did in 7 days and how many were blocked (codes only, nothing personal)
   const log = await weekOfLog().catch(() => null);
@@ -75,6 +77,10 @@ export default async function Profile() {
         <p className="mb-3 text-sm text-slate-500">{t("很多申请表都会问这几题。在这里定一次，以后每张表都按它准备答案，并且每次都标黄，让你提交前核对。选项对不上时不会硬选，会留空给你。",
           "Many application forms ask these. Set them once: every form's answers are prepared from them and marked in yellow for you to check before you submit. When no option matches, the question is left blank for you.")}</p>
         <StandardAnswers locale={locale} legal={legalFillOf(p!)} visa={p!.visa_status ?? null} f1Work={f1Work(p!.onboarding)} needsSponsor={p!.needs_sponsor ?? null} voluntary={voluntaryOf(p!.onboarding)} />
+      </section>
+      <section id="big-companies">
+        <h2 className="mb-3 font-semibold">{t("大公司岗位", "Big-company jobs")}</h2>
+        <BigCompanies locale={locale} onboarded={!!p!.onboarded_at} initial={refresh} />
       </section>
       <section id="email-alerts">
         {/* the earlier "tell me when it's built / no / later" choice stays saved (profiles.onboarding.email_alerts); it is not shown any more */}

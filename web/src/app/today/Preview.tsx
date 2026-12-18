@@ -5,8 +5,9 @@ import { SampleBanner, SampleTag } from "@/components/TailorAll";
 import { q } from "@/lib/db";
 import type { Locale } from "@/lib/i18n";
 import { daysAgo, EMPLOYMENT, FUNCTION, lab, pay, SENIORITY } from "@/lib/labels";
-import { IN_US_SQL, JOB_COLS_J, type MatchJob } from "@/lib/match";
+import { IN_US_SQL, JOB_COLS_J, SORT_DATE_SQL, type MatchJob } from "@/lib/match";
 import { placeText } from "@/lib/place";
+import { listedOn } from "@/components/JobSource";
 import { Dots, Place } from "@/components/Place";
 
 // Before a profile exists there is nothing to match against, so /today shows the newest open jobs as they are and
@@ -14,7 +15,7 @@ import { Dots, Place } from "@/components/Place";
 export async function Preview({ locale, t, auto = false }: { locale: Locale; t: (zh: string, en: string) => string; auto?: boolean }) {
   const rows = await q<MatchJob & { ats: string }>(
     `select ${JOB_COLS_J}, j.ats from jobs j where j.status = 'open' and ${IN_US_SQL}
-      order by coalesce(j.posted, j.first_seen) desc, j.job_key limit 12`);
+      order by ${SORT_DATE_SQL} desc, j.job_key limit 12`);
   const sample = rows.length > 0 && rows.every((j) => j.ats === "sample");
   return (
     <div>
@@ -44,7 +45,7 @@ export async function Preview({ locale, t, auto = false }: { locale: Locale; t: 
                   <Dots parts={[lab(locale, j.employment_type === "internship" ? EMPLOYMENT : SENIORITY, j.employment_type === "internship" ? "internship" : j.seniority === "unclear" ? null : j.seniority),
                     lab(locale, FUNCTION, j.function), pay(locale, j.salary_min, j.salary_max, j.salary_period),
                     placeText(j, locale) && <Place job={j} locale={locale} />,
-                    daysAgo(locale, j.posted || j.first_seen)]} />
+                    daysAgo(locale, listedOn(j))]} />
                 </p>
               </Link>
               <SponsorTag job={j} locale={locale} className="min-w-0 sm:max-w-[16rem]" />

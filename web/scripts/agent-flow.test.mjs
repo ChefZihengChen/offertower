@@ -219,7 +219,7 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
 
   // the user wants a job on the page and hands it to their AI
   const html = await (await get(`${base}/search?q=analyst`)).text();
-  const job = html.match(/\/jobs\/(sample%3A[^"?&]+)"/);
+  const job = html.match(/\/jobs\/(sample%3A[^"?&]+)(?:\?[^"]*)?"/);
   assert.ok(job, "a sample job to want");
   const want = await page("/api/cards", { method: "POST", body: JSON.stringify({ job_key: decodeURIComponent(job[1]) }) });
   assert.equal(want.status, 200);
