@@ -408,7 +408,7 @@ export function WritingList({ locale, area, initial, locked, lockedTitle, locked
       </p>
       <p className={`mt-1 ${about}`}>
         {t("也可以跟你的 AI 说，比如：", "You can also tell your AI, for example: ")}
-        <span className="font-mono text-slate-800">{area === "resume" ? t("以后技能里 SQL 放第一个", "from now on, put SQL first in my skills") : t("以后 why company 两三句就够", "from now on, keep \"why this company\" to two or three sentences")}</span>
+        <span className="text-slate-800">{area === "resume" ? t("「以后技能里 SQL 放第一个」", "\"From now on, put SQL first in my skills\"") : t("「以后 why company 两三句就够」", "\"From now on, keep 'why this company' to two or three sentences\"")}</span>
       </p>
       <p className={`mt-1 ${about}`}>
         {t("这里只管怎么写。要加经历、论文、证书，", "This is only about how things are written. To add experience, papers or certificates, ")}

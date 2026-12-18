@@ -112,6 +112,9 @@ test("the writing lists and fact changes: page and AI, the guard around the AI",
   assert.deepEqual([l.out.resume.count, l.out.answers.count, l.out.ready], [7, 3, 0]);
   assert.ok(l.out.locked.resume.length >= 5 && l.out.locked.answers.length >= 5);
   assert.deepEqual(l.out.answers.items.map((i) => [i.n, i.id, i.version]), [[1, "a1", 0], [2, "a2", 0], [3, "a3", 0]]);
+  for (const it of [...l.out.resume.items, ...l.out.answers.items]) {
+    assert.ok(it.is_default && typeof it.zh === "string" && typeof it.en === "string" && it.en !== it.text, `${it.id}: a default carries zh and en`);
+  }
   // no words of the user, no change
   let r = oj(["prefs", "add", draft("p1.json", { area: "answers", text: "Two or three sentences each" })]);
   assert.deepEqual([r.code, r.out.code], [2, "said_required"]);

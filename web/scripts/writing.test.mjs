@@ -32,8 +32,8 @@ test("the default items: each at most 200 characters in every language, one plac
   }
   assert.deepEqual(DEFAULTS.resume.map((d) => d.key), ["r1", "r2", "r3", "r4", "r5", "r6", "r7"]);
   assert.deepEqual(DEFAULTS.answers.map((d) => d.key), ["a1", "a2", "a3"]);
-  // what the page shows in English is what the writing AI is given
-  for (const x of [...DEFAULTS.resume, ...DEFAULTS.answers]) assert.equal(x.en, x.ai);
+  // what the page shows in English is a reworded sentence for the user, not the writing AI's text (checked in the next test)
+  for (const x of [...DEFAULTS.resume, ...DEFAULTS.answers]) assert.ok(x.ai && x.en);
   assert.ok(LOCKED.some((l) => l.for === "answers") && LOCKED.some((l) => l.for === "resume") && LOCKED.some((l) => l.for === "both"));
 });
 
@@ -42,6 +42,18 @@ test("the rules keep what cannot change and no longer hold the moved sentences; 
   for (const kept of ["fit one US Letter page", "Keep the level the user", "never raise a title", "Verbs no stronger than the fact", "No tool, library or technical term", "Do not write visa status"]) assert.ok(RESUME_RULES.includes(kept), kept);
   assert.match(RESUME_RULES, /the rule above wins/);
   assert.match(RESUME_RULES, /writing\.resume/);
+});
+
+test("the English shown to the user is not the writer's text: no internal names, American spelling, a full sentence, within the limit", () => {
+  const all = [...DEFAULTS.resume, ...DEFAULTS.answers];
+  assert.equal(all.length, 10);
+  for (const x of all) {
+    assert.notEqual(x.en, x.ai, x.key);
+    assert.ok(!x.en.includes("_"), `${x.key}: no internal name`);
+    assert.ok(!/capitalised/i.test(x.en), `${x.key}: American spelling`);
+    assert.ok(/\.$/.test(x.en), `${x.key}: ends with a period`);
+    assert.ok(Array.from(x.en).length <= MAX_TEXT, `${x.key}: at most ${MAX_TEXT} characters`);
+  }
 });
 
 test("list: the defaults, in order, untouched (version 0, no author), then the rows of the user's own", async () => {

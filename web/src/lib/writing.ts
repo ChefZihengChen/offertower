@@ -14,9 +14,9 @@ export const MAX_TEXT = 200;
 export const MAX_ITEMS = 30;
 export const MAX_SAID = 600;
 
-/** ai: the English the writing AI gets (the original sentence of the rules). zh, en: what the page shows (en is the same sentence as ai). */
+/** ai: the English the writing AI gets (the original sentence of the rules). zh, en: what the page shows (en is a user-facing rewording, second person, US spelling). */
 export type Def = { key: string; ai: string; zh: string; en: string };
-const d = (key: string, ai: string, zh: string): Def => ({ key, ai, zh, en: ai });
+const d = (key: string, ai: string, zh: string, en: string): Def => ({ key, ai, zh, en });
 
 // Each `ai` is a sentence of the old rules, moved here without rewording (a sentence that was longer than MAX_TEXT is cut where it
 // had a comma or "and", and only the join words changed). Where it came from:
@@ -27,25 +27,35 @@ const d = (key: string, ai: string, zh: string): Def => ({ key, ai, zh, en: ai }
 export const DEFAULTS: Record<Area, Def[]> = {
   resume: [
     d("r1", "Bullets: a short bold heading of two to four words, then one sentence that starts with a plain past-tense verb (present tense for a current role)",
-      "每条经历先写两到四个词的小标题，再写一句话，句子用简单的过去式动词开头（现在还在做的经历用现在时）。"),
+      "每条经历先写两到四个词的小标题，再写一句话，句子用简单的过去式动词开头（现在还在做的经历用现在时）。",
+      "Start each bullet with a bold heading of two to four words, then one sentence that opens with a plain past-tense verb (present tense for a current role)."),
     d("r2", "The sentence says what was done, with what, and the result when the fact gives one.",
-      "这句话说做了什么、用什么做的、结果怎样（事实里有结果才写结果）。"),
+      "这句话说做了什么、用什么做的、结果怎样（事实里有结果才写结果）。",
+      "In that sentence, say what you did, what you used, and the result (only when your facts give one)."),
     d("r3", "No first person, no buzzwords, and no filler: a bullet that only restates the title, or that would stand without any fact behind it (\"Collaborated with cross-functional teams\"), is left out.",
-      "不用第一人称，不用时髦空词，不写空话：只是把职位名重说一遍、或者放在谁身上都成立的句子（比如 \"Collaborated with cross-functional teams\"）不写。"),
+      "不用第一人称，不用时髦空词，不写空话：只是把职位名重说一遍、或者放在谁身上都成立的句子（比如 \"Collaborated with cross-functional teams\"）不写。",
+      "Don't use first person, buzzwords or filler. Leave out a bullet that just restates the job title or could be true of anyone (\"Collaborated with cross-functional teams\")."),
     d("r4", "One to four bullets per role, strongest first, only as many as the facts support: one good bullet beats three thin ones.",
-      "每段经历写一到四条，最强的放最前，事实撑得住几条写几条；一条扎实的胜过三条单薄的。"),
+      "每段经历写一到四条，最强的放最前，事实撑得住几条写几条；一条扎实的胜过三条单薄的。",
+      "Write one to four bullets per role, strongest first, as many as your facts support. One solid bullet beats three thin ones."),
     d("r5", "Write more about the experience closest to the job and less about the rest; within one role, keep bullets of the same kind together, the most relevant first.",
-      "和岗位最相关的经历多写，其余少写；同一段经历里，同类的事放在一起，最相关的在前。"),
+      "和岗位最相关的经历多写，其余少写；同一段经历里，同类的事放在一起，最相关的在前。",
+      "Write more about the experience closest to the job and less about the rest. Within one role, group bullets of the same kind, most relevant first."),
     d("r6", "Skills: three to five groups with short recruiter-facing names (\"Data & Analytics\", \"Tools\", \"Languages\"), items capitalised. Put the skills that matter for the job first.",
-      "技能分三到五组，组名用招聘方看得懂的简短说法（比如 \"Data & Analytics\"、\"Tools\"、\"Languages\"），每项首字母大写；和岗位相关的放前面。"),
-    d("r7", "Use American spelling.", "用美式拼写（比如 analyze，不写 analyse）。"),
+      "技能分三到五组，组名用招聘方看得懂的简短说法（比如 \"Data & Analytics\"、\"Tools\"、\"Languages\"），每项首字母大写；和岗位相关的放前面。",
+      "Split skills into three to five groups with short names a recruiter understands (\"Data & Analytics\", \"Tools\", \"Languages\"), and capitalize each item. Put the skills that matter for the job first."),
+    d("r7", "Use American spelling.", "用美式拼写（比如 analyze，不写 analyse）。",
+      "Use American spelling (for example \"analyze\", not \"analyse\")."),
   ],
   answers: [
-    d("a1", "why_company and why_role: write one paragraph each.", "why company 和 why role 各写一段话。"),
+    d("a1", "why_company and why_role: write one paragraph each.", "why company 和 why role 各写一段话。",
+      "Write one paragraph each for \"Why this company\" and \"Why this role\"."),
     d("a2", "Say only which of the user's experience matches what this job and this company do; do not praise the company and use no filler.",
-      "只说你的哪段经历和这个岗位、这家公司做的事对得上；不夸公司，不说空话。"),
+      "只说你的哪段经历和这个岗位、这家公司做的事对得上；不夸公司，不说空话。",
+      "Say only which of your experience matches what this job and this company do. Don't praise the company, and don't use filler."),
     d("a3", "Answer the form's questions from the closest facts; answer every one that can be answered rather than leaving it to the user.",
-      "申请表上的题，用最接近的事实来答；能答的都答上，不空着留给你。"),
+      "申请表上的题，用最接近的事实来答；能答的都答上，不空着留给你。",
+      "Answer the form's questions from your closest facts. Answer every one that can be answered instead of leaving it for you."),
   ],
 };
 

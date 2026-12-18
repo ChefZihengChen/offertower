@@ -17,7 +17,7 @@ const area = (v: unknown): Area | null => (AREAS as readonly unknown[]).includes
 async function ready(userId: string): Promise<number> {
   return Number((await one<{ n: number }>("select count(*)::int as n from packs p join cards c on c.id = p.card_id where p.user_id = $1 and p.mode = 'agent' and c.applied_at is null", [userId]))?.n ?? 0);
 }
-const view = (i: Item) => ({ n: i.n, id: i.id, text: i.text, is_default: i.is_default, by: i.by, at: i.at, version: i.version, ...(i.said ? { said: i.said } : {}) });
+const view = (i: Item) => ({ n: i.n, id: i.id, text: i.text, is_default: i.is_default, ...(i.is_default && i.zh && i.en ? { zh: i.zh, en: i.en } : {}), by: i.by, at: i.at, version: i.version, ...(i.said ? { said: i.said } : {}) });
 const bad = (f: Fail): Out => needs(f.code, { ...f, ...(f.current ? { current: view(f.current) } : {}) });
 
 export async function prefsList(userId: string): Promise<Out> {
