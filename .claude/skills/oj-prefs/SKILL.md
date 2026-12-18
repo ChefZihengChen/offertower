@@ -63,4 +63,5 @@ description: 看、改、加、删 Open JobHunt 的写法清单（简历写法�
 - **加**：按 `oj-start` 第 2 步 `facts add`，`source` 是用户这句话。论文、海报、专利用 `"kind": "publication"`。不属于任何类别的（证书、志愿者……），用 `"kind": "other"` 加 `"category": "证书"`（用户的叫法，20 字以内）；`facts get` 的 `categories` 是他起过的名字，同一类用同一个名字。
 - **改**：先 `node oj.mjs facts get --json` 找到那条的 `id`。写 `.oj/fact.json`：`{ "source": "用户原话", "id": 12, "start": "2025-06" }`（只写要改的字段：`statement`、`org`、`role`、`start`、`end`、`kind`、`category`）。`node oj.mjs facts edit .oj/fact.json --json`。
 - **删**：`{ "source": "用户原话", "ids": [12] }`，`node oj.mjs facts remove .oj/fact.json --json`。删之前把要删的那几条念给用户听，他说的是"那段经历"这种模糊说法时先确认是哪一条。
+- 退出码 2 时看 `code`：`no_source`（补上用户原话）、`not_said`（新内容里有用户这句话没说过的数字，照他说的改）、`bad_date`（日期写成 `YYYY`、`YYYY-MM` 或 `present`）、`bad_kind`（类别不对，见 `facts get` 的 `kinds`）、`category_too_long`（类别名超过 20 字）。`no_fact`：没有这条，重新 `facts get` 找对 `id`。
 - 只改用户说的那几个字，不顺手改别的，不替他补没说过的细节。告诉用户改了什么，网页「我的档案」里也能看到。
