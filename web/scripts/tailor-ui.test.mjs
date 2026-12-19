@@ -753,9 +753,6 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
       await page.reload();
       const button = common.getByRole("button", { name: "这句还对：为什么想加入这家公司" }), lines = page.locator("[data-resume-editor] textarea"), issues = page.locator("#issues");
       await button.waitFor();
-      // let the page settle after the reload (it also tells the email check it was opened): a box filled while the page
-      // still redraws can have the old words put back around what was typed
-      await page.waitForLoadState("networkidle");
       const first = await lines.nth(0).inputValue(), typed = `${await lines.nth(2).inputValue()} (typed)`;
       // the answer's own box
       await box.fill(`${answer} (mine)`);
