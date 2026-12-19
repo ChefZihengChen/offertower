@@ -2264,7 +2264,10 @@ let native = null;
 /** The command line of the Chromium this part starts. */
 const nativeArgs = (tmp, fakePort, startUrl) => ["--remote-debugging-port=0", `--user-data-dir=${tmp}/profile`, "--no-first-run", "--no-default-browser-check",
   "--headless=new", ...SAFE, "--disable-features=DisableLoadExtensionCommandLineSwitch", HOST_RULES(fakePort), "--ignore-certificate-errors",
-  `--disable-extensions-except=${EXT_DIR}`, `--load-extension=${EXT_DIR}`, startUrl];
+  `--disable-extensions-except=${EXT_DIR}`, `--load-extension=${EXT_DIR}`,
+  // on Linux (CI) a Chromium started by hand cannot make its sandbox (Ubuntu does not let it): Playwright's own starts turn it
+  // off the same way. This browser only ever reaches the two local servers (HOST_RULES).
+  ...(process.platform === "linux" ? ["--no-sandbox"] : []), startUrl];
 test("browser flags: no window, a temporary profile folder, no system keychain, on every start", () => {
   const args = nativeArgs(path.join(os.tmpdir(), "oj-native-x"), 3470, "http://127.0.0.1:3450/apply");
   for (const need of ["--headless=new", "--use-mock-keychain", "--password-store=basic"]) assert.ok(args.includes(need), need);
@@ -2298,7 +2301,7 @@ async function startNative() {
   });
   return { proc, dev, targets, evalIn, ...s, close: () => { stop(); s.stop(); } };
 }
-try { native = browser && process.env.OJ_NO_REAL_EXT !== "1" ? await startNative() : null; } catch { native = null; }
+try { native = browser && process.env.OJ_NO_REAL_EXT !== "1" ? await startNative() : null; } catch (e) { native = null; console.error("[test] the Chromium of its own did not start:", e.message); }
 test.after(() => native?.close());
 const skipNative = native ? false : "A Chromium of its own (and openssl) is not available";
 test("a Chromium of its own: forms behind the first one wait unfilled while hidden, and each fills in seconds once it is shown", { skip: skipNative }, async (t) => {
