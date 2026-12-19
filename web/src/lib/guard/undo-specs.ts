@@ -40,7 +40,7 @@ export const pageTailorSpec = (userId: string, cardId: number): Omit<UndoSpec<un
     mine("form_drafts", "card_id = $1 and user_id = $2", [cardId, userId]), mine("facts", "user_id = $1", [userId])],
   user: userId, card: cardId, label: "materials" });
 
-export function undoSpecs(one: One): Record<"POST profile" | "POST facts" | "POST task" | "POST jobs +" | "POST track +" | "POST want" | "POST unwant", UndoFn> {
+export function undoSpecs(one: One): Record<"POST profile" | "POST facts" | "POST facts +" | "POST prefs +" | "POST task" | "POST jobs +" | "POST track +" | "POST want" | "POST unwant", UndoFn> {
   const maxId = async (table: string, userId: string) => Number((await one<{ m: number }>(`select coalesce(max(id), 0)::int as m from ${table} where user_id = $1`, [userId]))?.m ?? 0);
   return {
     "POST profile": async (u) => ({ watch: [mine("profiles", "user_id = $1", [u])], user: u, label: "profile" }),
@@ -48,6 +48,10 @@ export function undoSpecs(one: One): Record<"POST profile" | "POST facts" | "POS
       const turn = await maxId("onboarding_turns", u);
       return { watch: [mine("facts", "user_id = $1", [u]), mine("onboarding_turns", "user_id = $1 and id > $2", [u, turn]), mine("profiles", "user_id = $1", [u])], user: u, label: "facts" };
     },
+    // `facts edit` / `facts remove`: the user's facts (an edit also clears the English written for the old words, which is in the fact row)
+    "POST facts +": async (u) => ({ watch: [mine("facts", "user_id = $1", [u])], user: u, label: "facts" }),
+    // `prefs add | edit | remove | reset`: the user's writing lists, whole (a row is named by the user, never by what the command changes)
+    "POST prefs +": async (u) => ({ watch: [mine("writing_prefs", "user_id = $1", [u])], user: u, label: "prefs" }),
     "POST task": async (u, _b, c) => {
       const id = Number(c.cmd[1] === "card" ? undefined : c.cmd[1]);
       // by job number the task may not exist yet (it is made inside the command, after the run began): it is the job's tailor task

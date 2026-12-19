@@ -35,6 +35,10 @@ export const COMMANDS: Record<string, Spec> = {
   // what each write watches is in undo-specs.ts (apart from this file so that a plain test can run it)
   "POST profile": { action: "profile_set", kind: "write", undo: UNDO["POST profile"] },
   "POST facts": { action: "facts_add", kind: "write", undo: UNDO["POST facts"] },
+  "POST facts +": { action: "facts_edit", kind: "write", undo: UNDO["POST facts +"] },   // `facts edit` | `facts remove`: the action is facts_edit / facts_remove (actionOf)
+  // how resumes and written answers are written (lib/writing.ts): reading the lists holds the user's own words (private_read); each change keeps the user's words (`said`) and is one that can be taken back
+  "GET prefs +": { action: "prefs_list", kind: "private_read" },
+  "POST prefs +": { action: "prefs_edit", kind: "write", undo: UNDO["POST prefs +"] },   // `prefs add` | `edit` | `remove` | `reset`: prefs_add, prefs_edit, prefs_remove, prefs_reset (actionOf)
   "POST task": { action: "task_submit", kind: "write", undo: UNDO["POST task"] },
   "POST jobs +": { action: "jobs", kind: "write", undo: UNDO["POST jobs +"] },
   "POST track +": { action: "track_submit", kind: "write", undo: UNDO["POST track +"] },
@@ -45,7 +49,9 @@ export const COMMANDS: Record<string, Spec> = {
 };
 
 export const actionOf = (spec: Spec, key: string, cmd: string[], reveal: boolean) =>
-  key === "GET profile" && reveal ? "profile_reveal" : key === "POST jobs +" ? `jobs_${cmd[1] === "add" ? "add" : "import"}` : spec.action;
+  key === "GET profile" && reveal ? "profile_reveal" : key === "POST jobs +" ? `jobs_${cmd[1] === "add" ? "add" : "import"}`
+  : key === "POST prefs +" ? `prefs_${["add", "edit", "remove", "reset"].includes(cmd[1]) ? cmd[1] : "edit"}`
+  : key === "POST facts +" ? `facts_${cmd[1] === "remove" ? "remove" : "edit"}` : spec.action;
 
 // The words are in stop-texts.mjs, shared with `node oj.mjs` and the hook: everything stopped, only the chat AI stopped, one job stopped.
 export const stoppedBody = stopBody("all");
@@ -101,5 +107,5 @@ export async function subjectOf(cmd: string[], userId: string, taskNo: number | 
     const r = await one<{ card_id: number | null }>("select card_id::int from tasks where id = $1 and user_id = $2", [taskNo, userId]);
     return r?.card_id ? `card:${r.card_id}` : `task:${taskNo}`;
   }
-  return ["profile", "facts", "tasks", "track", "jobs", "applied", "interview", "want", "unwant"].includes(cmd[0]) ? cmd[0] : null;
+  return ["profile", "facts", "prefs", "tasks", "track", "jobs", "applied", "interview", "want", "unwant"].includes(cmd[0]) ? cmd[0] : null;
 }

@@ -35,11 +35,11 @@ limits, your data, deleting it, troubleshooting)
 
 The person and the jobs below are fictional (sample data).
 
-| The job library | A job, with its sponsorship record |
+| The job library | A job: sponsorship and how it is scored |
 | --- | --- |
-| ![The job library, ranked against the profile](docs/images/today.en.png) | ![Job details with the H-1B filing record](docs/images/job.en.png) |
+| ![The job library, ranked against the profile](docs/images/library.en.png) | ![Job details: what the posting says about sponsorship, and how the match score is made](docs/images/job.en.png) |
 | **Base resume, checked against your facts** | **Finished materials, ready to apply** |
-| ![Base resume marked as checked against the facts](docs/images/resume.en.png) | ![Jobs being tailored, and finished ones with Open link and Auto-fill application](docs/images/ready.en.png) |
+| ![Base resume marked as checked against the facts](docs/images/resume.en.png) | ![Finished jobs, each with Open link](docs/images/ready.en.png) |
 
 ---
 
