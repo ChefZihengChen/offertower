@@ -17,8 +17,11 @@
   if (globalThis.__jhWorkday) return;
   globalThis.__jhWorkday = true;
   const J = globalThis.__jh;
-  const T = (k, ...subs) => { try { return chrome.i18n.getMessage(k, subs.map(String)) || k; } catch (e) { return k; } };
-  const send = (m) => new Promise((res) => { try { chrome.runtime.sendMessage(m, (r) => res(chrome.runtime.lastError ? null : r)); } catch (e) { res(null); } });
+  // A stop has a reason (see ats.js): only this job's AI ("card"), all AI ("ai"), or the permission was taken away (no scope).
+  let why = "revoked";
+  const scoped = (m) => { if (m && m.scope === "card") why = "cardPaused"; else if (m && m.scope === "ai") why = "aiStopped"; };
+  const T = (k, ...subs) => { try { return chrome.i18n.getMessage(k === "revoked" ? why : k, subs.map(String)) || k; } catch (e) { return k; } };
+  const send = (m) => new Promise((res) => { try { chrome.runtime.sendMessage(m, (r) => { if (r && r.blocked === "revoked") scoped(r); res(chrome.runtime.lastError ? null : r); }); } catch (e) { res(null); } });
   const beta = await new Promise((res) => { try { chrome.storage.local.get("workdayBeta", (v) => res(!!(v && v.workdayBeta))); } catch (e) { res(false); } });
 
   // https://acme.wd5.myworkdayjobs.com/[en-US/]AcmeCareers/job/<place>/<slug>/apply/... -> workday:acme/wd5/AcmeCareers:<slug>,
@@ -39,7 +42,7 @@
   let pack = null, panel = null;
   // (listened for from the start: a "revoked" that arrives while the pack is being asked for is not missed)
   let told = false;
-  try { chrome.runtime.onMessage.addListener((m) => { if (m && m.type === "revoked") told = true; }); } catch (e) { /* no messages from the background */ }
+  try { chrome.runtime.onMessage.addListener((m) => { if (m && m.type === "revoked") { scoped(m); told = true; } }); } catch (e) { /* no messages from the background */ }
   // The boxes the person has acted in (a real key press or click; a click on a dropdown's list outside every box counts for the box
   // acted in before it), from the start on: a box that holds an answer the fill did not put there is theirs when they acted in it
   // (listed under "changed by you"), and the page's own saved answers (no action of theirs) are left as they are.
@@ -80,6 +83,7 @@
   try {
     chrome.runtime.onMessage.addListener((m) => {
       if (!m || m.type !== "revoked" || stopped) return;
+      scoped(m);
       stopped = true;
       drop();
       panel.freeze([T("revoked"), note()].filter(Boolean).join(" "));

@@ -161,6 +161,12 @@
   "revoked": {
     "message": "You changed what you allow, so the extension no longer fills this form. If you submit it, tick Applied in Open JobHunt."
   },
+  "cardPaused": {
+    "message": "AI is stopped for this job, so the extension no longer fills this form. What is already filled stays on the page; nothing was submitted. If you submit it, tick Applied in Open JobHunt."
+  },
+  "aiStopped": {
+    "message": "All AI is stopped, so the extension no longer fills this form. What is already filled stays on the page; nothing was submitted. If you submit it, tick Applied in Open JobHunt."
+  },
   "notConfirmed": {
     "message": "Could not confirm what you allow, so this form was not filled. Check that Open JobHunt is running, then try again."
   },

@@ -15,8 +15,12 @@
   const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost):\d{2,5}\//;
   // Words shown to the user: extension/_locales/<language>/messages.json, in the browser's own language (English when
   // it is neither English nor Chinese). T("filledN", 3) -> "Filled 3 fields" / "已填好 3 项".
-  const T = (k, ...subs) => { try { return chrome.i18n.getMessage(k, subs.map(String)) || k; } catch (e) { return k; } };
-  const send = (m) => new Promise((res) => { try { chrome.runtime.sendMessage(m, (r) => res(chrome.runtime.lastError ? null : r)); } catch (e) { res(null); } });
+  // A stop has a reason: only this job's AI ("card"), all AI ("ai"), or the permission was taken away (no scope: "revoked").
+  // The background says which one with { scope } on its answer or on the "revoked" message; T("revoked") then gives that reason's words.
+  let why = "revoked";
+  const scoped = (m) => { if (m && m.scope === "card") why = "cardPaused"; else if (m && m.scope === "ai") why = "aiStopped"; };
+  const T = (k, ...subs) => { try { return chrome.i18n.getMessage(k === "revoked" ? why : k, subs.map(String)) || k; } catch (e) { return k; } };
+  const send = (m) => new Promise((res) => { try { chrome.runtime.sendMessage(m, (r) => { if (r && r.blocked === "revoked") scoped(r); res(chrome.runtime.lastError ? null : r); }); } catch (e) { res(null); } });
 
   const BOX = ".ashby-application-form-field-entry, [class*='fieldEntry'], .application-question, .field-wrapper, fieldset, li";
   const container = (el) => (el ? el.closest(BOX) || el.parentElement : null);
@@ -141,7 +145,7 @@
   // nothing is filled, the panel has a Retry button).
   // (the "revoked" notice is listened for from the start: one that arrives while the pack is being asked for is not missed)
   let told = false;
-  try { chrome.runtime.onMessage.addListener((m) => { if (m && m.type === "revoked") told = true; }); } catch (e) { /* no messages from the background */ }
+  try { chrome.runtime.onMessage.addListener((m) => { if (m && m.type === "revoked") { scoped(m); told = true; } }); } catch (e) { /* no messages from the background */ }
   let pack = null, early = null;      // early: the panel shown before there is a pack
   if (key) for (;;) {
     let r = null;
@@ -204,6 +208,7 @@
   try {
     chrome.runtime.onMessage.addListener((m) => {
       if (!m || m.type !== "revoked" || stopped) return;
+      scoped(m);
       halt();
     });
   } catch (e) { /* no messages from the background: nothing to stop */ }
