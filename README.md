@@ -35,7 +35,7 @@ limits, your data, deleting it, troubleshooting)
 
 The person and the jobs below are fictional (sample data).
 
-| The job library | A job, with its sponsorship record |
+| The job library | A job: sponsorship and how it is scored |
 | --- | --- |
 | ![The job library, ranked against the profile](docs/images/library.en.png) | ![Job details: what the posting says about sponsorship, and how the match score is made](docs/images/job.en.png) |
 | **Base resume, checked against your facts** | **Finished materials, ready to apply** |
