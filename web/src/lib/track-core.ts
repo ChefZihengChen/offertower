@@ -5,6 +5,13 @@
 // DEC-007: a suggestion keeps one sentence of conclusion and the email's subject line. Never an email body, a sender
 // address or any mailbox access: the checks below refuse text that carries an email address, and the columns are short.
 
+import crypto from "node:crypto";
+
+/** The id the mail tool gave an email: 8 to 64 letters, digits, "-" and "_". Anything else counts as no id (the entry is taken all the same). */
+export const EMAIL_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+/** The fingerprint of an email id (sha256, first 32 hex characters) or null. The id itself is never kept. Same as the runner's. */
+export const emailKeyOf = (id: unknown): string | null => (typeof id === "string" && EMAIL_ID_RE.test(id) ? crypto.createHash("sha256").update(id).digest("hex").slice(0, 32) : null);
+
 export const STAGES = ["applied", "assessment", "interview", "offer", "rejected", "dropped"] as const;
 export type Stage = (typeof STAGES)[number];
 export const SOURCES = ["user", "ai_email", "ai_chat", "extension", "daily_ask"] as const;
@@ -64,23 +71,60 @@ const tidyText = (s: string) => s.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g,
 export type Problem = { index: number; where: string; problem: string; zh: string };
 
 export type JobLine = { id: number; company: string; title: string; ats: string | null; stage: Stage };
+/** The change an email made by itself (DEC-013), kept in view this many days, or until the user changes the stage. */
+export const MAIL_CHANGE_DAYS = 7;
+export type MailChange = { id: number; from: Stage | null; to: Stage; subject: string | null; date: string | null; unsure: boolean; summary: string | null; at: string };
 export type TrackItem = JobLine & {
   url: string | null; applied_at: string; stage_at: string; note: string | null; next_step: string | null; due_on: string | null;
-  snooze_until: string | null; same_company: number; pending: number; reminder: Reminder;
+  snooze_until: string | null; same_company: number; pending: number; reminder: Reminder; mail_change: MailChange | null;
 };
 export type Proposal = {
   id: number; source: Source; to_stage: Stage; summary: string | null; email_subject: string | null; email_date: string | null; due_on: string | null;
   created_at: string; card: JobLine | null; candidates: JobLine[]; regress: boolean;
+  /** the user set the stage themselves after the email's day: the email did not overwrite it */
+  user_changed: boolean; unsure: boolean;
+  /** why the user is asked, when it is a second reading of an email already on record: "reread_stage" (the same email now reads as another step the
+   *  next day; `why_stage` = the step it was last read as) or "reread_job" (the same email now names other jobs); null for any other question */
+  why: "reread_stage" | "reread_job" | null; why_stage: Stage | null;
+  /** for "reread_job": the job the same email was matched to before (company and title, looked up when asked); null otherwise or when it is gone */
+  why_job: { id: number; company: string; title: string } | null;
 };
 export type HistoryLine = {
   id: number; from_stage: Stage | null; to_stage: Stage; source: Source; status: UpdateStatus; summary: string | null;
-  email_subject: string | null; email_date: string | null; created_at: string; undone: boolean;
+  email_subject: string | null; email_date: string | null; created_at: string; undone: boolean; auto: boolean; unsure: boolean;
 };
 
 const LINE = `c.id::int as id, coalesce(j.company, c.custom->>'company', '') as company, coalesce(j.title, c.custom->>'title', '') as title,
   j.ats as ats, coalesce(c.stage, 'applied') as stage`;
 const FROM = `from cards c left join jobs j on j.job_key = c.job_key`;
 const clean = (s: string) => s.replace(/\s+-\s+(Website|LinkedIn|Indeed|Careers?)\b.*$/i, "").trim();
+/** A subject made the same for comparing (the same rule as the mail runner's): lower case, no "Re:" / "Fwd:" in front, no punctuation, dash or space. */
+export function normSubject(s: string | null | undefined): string {
+  let t = String(s ?? "").toLowerCase().trim();
+  for (let i = 0; i < 5; i++) { const n = t.replace(/^\s*(?:re|fwd?|aw|sv)\s*[:：]\s*/u, ""); if (n === t) break; t = n; }
+  return t.replace(/[^\p{L}\p{N}]+/gu, "");
+}
+const dayAfter = (ymd: string) => new Date(Date.parse(`${ymd}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+/** The application number inside a job's link or key, when it is plain to see (Workday "_R12345" / "R-10442", "JR2201", "REQ-123", Greenhouse
+ *  "?gh_jid=123" / "/jobs/123", iCIMS "/jobs/123/"). "" when nothing is obvious: never a guess. */
+export function applicationId(url: string | null | undefined, jobKey: string | null | undefined): string {
+  const text = [url, jobKey].filter((x): x is string => typeof x === "string" && !!x);
+  for (const t of text) {
+    let path = t;
+    try { const u = new URL(t); path = decodeURIComponent(u.pathname); const gh = u.searchParams.get("gh_jid"); if (gh && /^\d{3,12}$/.test(gh)) return gh; } catch { /* a key, not a link */ }
+    const wd = path.match(/_((?:JR|R|REQ|P)[-_]?\d{3,10})(?:[^A-Za-z0-9]|$)/);   // Workday: .../Data-Analyst_R-10442 or _JR2201
+    if (wd) return wd[1].replace(/_/g, "-");
+    const req = path.match(/(?:^|[^A-Za-z0-9])((?:JR|REQ|R)[-_]?\d{3,10})(?:[^A-Za-z0-9]|$)/);   // REQ-123, R-10442, JR2201 on their own
+    if (req) return req[1].replace(/_/g, "-");
+  }
+  for (const t of text) {
+    let path = t;
+    try { path = new URL(t).pathname; } catch { /* a key */ }
+    const num = path.match(/\/(?:jobs?|job|postings?|positions?|requisitions?|careers?)\/(\d{4,12})(?:[/?#]|$)/i) ?? t.match(/^(?:greenhouse|icims|lever):[^:]*:(\d{4,12})$/i);
+    if (num) return num[1];
+  }
+  return "";
+}
 const lineOf = (r: JobLine): JobLine => ({ ...r, company: clean(r.company) });
 
 export function trackWith({ q, one }: Db) {
@@ -91,7 +135,7 @@ export function trackWith({ q, one }: Db) {
 
   /** Jobs the user applied to, with reminders; sorted: reminders first, then the newest change. */
   async function appliedList(userId: string, { today, tz }: Clock): Promise<TrackItem[]> {
-    const rows = await q<Omit<TrackItem, "reminder" | "same_company"> & { quiet_days: number; due_in: number | null }>(
+    const rows = await q<Omit<TrackItem, "reminder" | "same_company" | "mail_change"> & { quiet_days: number; due_in: number | null }>(
       `select ${LINE}, coalesce(j.url, c.custom->>'url') as url, c.applied_at::text, coalesce(c.stage_at, c.applied_at)::text as stage_at,
               c.note, c.next_step, c.due_on::text, c.snooze_until::text,
               ($2::date - (coalesce(c.stage_at, c.applied_at) at time zone $3)::date)::int as quiet_days,
@@ -100,15 +144,42 @@ export function trackWith({ q, one }: Db) {
          ${FROM} where c.user_id = $1 and c.applied_at is not null`, [userId, today, tz]);
     const per = new Map<string, number>();
     for (const r of rows) { const k = clean(r.company).toLowerCase(); per.set(k, (per.get(k) ?? 0) + 1); }
+    const changes = await mailChanges(userId, rows.map((r) => r.id));
     const items = rows.map(({ quiet_days, due_in, ...r }): TrackItem => ({
       ...r, company: clean(r.company), same_company: per.get(clean(r.company).toLowerCase()) ?? 1,
       reminder: reminderOf({ stage: r.stage, quietDays: quiet_days, snoozeUntil: r.snooze_until, dueIn: due_in }, today),
+      mail_change: changes.get(r.id) ?? null,
     }));
     const rank = (i: TrackItem) => (i.reminder ? (i.reminder.kind === "quiet" ? 1 : 0) : 2);
     return items.sort((a, b) => rank(a) - rank(b)
       || (a.reminder && b.reminder && a.reminder.kind !== "quiet" && b.reminder.kind !== "quiet" ? (a.due_on ?? "").localeCompare(b.due_on ?? "") : 0)
       || (a.reminder?.kind === "quiet" && b.reminder?.kind === "quiet" ? b.reminder.days - a.reminder.days : 0)
       || b.stage_at.localeCompare(a.stage_at) || b.id - a.id);
+  }
+
+  /** The change an email made by itself in the last MAIL_CHANGE_DAYS days, per job: only while it is still the job's latest change
+   *  (the user changing the stage afterwards, or undoing it, takes it away). */
+  async function mailChanges(userId: string, cardIds: number[]): Promise<Map<number, MailChange>> {
+    const out = new Map<number, MailChange>();
+    if (!cardIds.length) return out;
+    const rows = await q<{ card_id: number; id: number; from_stage: Stage | null; to_stage: Stage; email_subject: string | null; email_date: string | null; unsure: boolean;
+      summary: string | null; created_at: string; recent: boolean; auto: boolean; source: Source }>(
+      `select distinct on (u.card_id) u.card_id::int, u.id::int, u.from_stage, u.to_stage, u.email_subject, u.email_date::text, u.unsure, u.summary, u.created_at::text,
+              (u.created_at > now() - make_interval(days => $3)) as recent, u.auto, u.source
+         from card_updates u where u.user_id = $1 and u.card_id = any($2::bigint[]) and u.status = 'confirmed' and u.undone_at is null and u.from_stage is not null
+        order by u.card_id, u.id desc`, [userId, cardIds, MAIL_CHANGE_DAYS]);
+    for (const r of rows)
+      if (r.auto && r.source === "ai_email" && r.recent)
+        out.set(r.card_id, { id: r.id, from: r.from_stage, to: r.to_stage, subject: r.email_subject, date: r.email_date, unsure: r.unsure, summary: r.summary, at: r.created_at });
+    return out;
+  }
+
+  /** Did the user (or the user's words in the chat) change this job's stage after the day of the email? Then the email does not overwrite it. */
+  async function userChangedAfter(userId: string, cardId: number, emailDate: string | null, tz: string) {
+    if (!emailDate) return false;
+    return !!(await one(
+      `select 1 as k from card_updates where user_id = $1 and card_id = $2 and status = 'confirmed' and undone_at is null and from_stage is not null and not auto
+          and (coalesce(decided_at, created_at) at time zone $4)::date > $3::date limit 1`, [userId, cardId, emailDate, tz]));
   }
 
   /** Counts for the filter buttons. remind: jobs with a reminder; active: not rejected or dropped. */
@@ -118,24 +189,36 @@ export function trackWith({ q, one }: Db) {
   }
 
   /** The suggestions waiting for the user. A suggestion that says what the job already is, is left out. */
-  async function proposals(userId: string): Promise<Proposal[]> {
-    const rows = await q<Omit<Proposal, "card" | "candidates" | "regress"> & { card_id: number | null; cand: number[] }>(
+  async function proposals(userId: string, tz = "UTC"): Promise<Proposal[]> {
+    const rows = await q<Omit<Proposal, "card" | "candidates" | "regress" | "user_changed" | "why_job"> & { card_id: number | null; cand: number[]; was_card: number | null }>(
       `select u.id::int, u.source, u.to_stage, u.summary, u.email_subject, u.email_date::text, u.due_on::text, u.created_at::text, u.card_id::int,
-              u.candidates::int[] as cand
+              u.candidates::int[] as cand, u.unsure, u.why, u.why_stage,
+              case when u.why = 'reread_job' and u.email_key is not null then
+                coalesce(
+                  (select p.card_id::int from card_updates p where p.user_id = u.user_id and p.email_key = u.email_key and p.id <> u.id and p.source = 'ai_email'
+                      and p.card_id is not null order by p.id desc limit 1),
+                  (select s.card_id::int from email_seen s where s.user_id = u.user_id and s.email_key = u.email_key
+                      and s.card_id is distinct from u.card_id and not (s.card_id = any(coalesce(u.candidates, '{}'))) order by s.at desc limit 1)) end as was_card
          from card_updates u where u.user_id = $1 and u.status = 'proposed' order by u.id`, [userId]);
     if (!rows.length) return [];
-    const ids = [...new Set(rows.flatMap((r) => [...(r.card_id ? [r.card_id] : []), ...r.cand]))];
+    const ids = [...new Set(rows.flatMap((r) => [...(r.card_id ? [r.card_id] : []), ...r.cand, ...(r.was_card ? [r.was_card] : [])]))];
     const lines = new Map((await q<JobLine>(`select ${LINE} ${FROM} where c.user_id = $1 and c.applied_at is not null and c.id = any($2::bigint[])`, [userId, ids]))
       .map((l) => [l.id, lineOf(l)]));
     const out: Proposal[] = [];
-    for (const { card_id, cand, ...r } of rows) {
+    for (const { card_id, cand, was_card, ...r } of rows) {
+      // the job the same email was matched to before (looked up now, for the page to say; not kept anywhere else)
+      const wl = was_card ? lines.get(was_card) : undefined;
+      const why_job = wl ? { id: wl.id, company: wl.company, title: wl.title } : null;
       if (card_id) {
         const card = lines.get(card_id);
         if (!card || card.stage === r.to_stage) continue;
-        out.push({ ...r, card, candidates: [], regress: isRegress(card.stage, r.to_stage) });
+        const user_changed = r.source === "ai_email" && (await userChangedAfter(userId, card_id, r.email_date, tz));
+        out.push({ ...r, card, candidates: [], regress: isRegress(card.stage, r.to_stage), user_changed, why_job });
       } else {
         const candidates = cand.map((i) => lines.get(i)).filter((l): l is JobLine => !!l && l.stage !== "dropped");
-        if (candidates.length) out.push({ ...r, card: null, candidates, regress: false });
+        // a question whose jobs are ALL at that step already has nothing left to ask: it is not shown or counted (the row stays; if one of those jobs
+        // goes back to another step, the question is there again with its choices)
+        if (candidates.length && !candidates.every((l) => l.stage === r.to_stage)) out.push({ ...r, card: null, candidates, regress: false, user_changed: false, why_job });
       }
     }
     return out;
@@ -147,7 +230,8 @@ export function trackWith({ q, one }: Db) {
         (select count(*)::int from card_updates u left join cards c on c.id = u.card_id
           where u.user_id = $1 and u.status = 'proposed'
             and ((u.card_id is not null and c.applied_at is not null and u.to_stage <> coalesce(c.stage, 'applied'))
-              or (u.card_id is null and exists (select 1 from cards x where x.id = any(u.candidates) and x.user_id = u.user_id and x.applied_at is not null and coalesce(x.stage, 'applied') <> 'dropped')))) +
+              or (u.card_id is null and exists (select 1 from cards x where x.id = any(u.candidates) and x.user_id = u.user_id and x.applied_at is not null
+                    and coalesce(x.stage, 'applied') <> 'dropped' and coalesce(x.stage, 'applied') <> u.to_stage)))) +
         (select count(*)::int from cards c where c.user_id = $1 and c.applied_at is not null and c.stage in ('assessment', 'interview', 'offer')
             and c.due_on is not null and c.due_on <= ${today} + ${DUE_SOON_DAYS}) as n`;
     try {
@@ -159,7 +243,7 @@ export function trackWith({ q, one }: Db) {
 
   async function history(userId: string, cardId: number): Promise<HistoryLine[]> {
     return q<HistoryLine>(
-      `select id::int, from_stage, to_stage, source, status, summary, email_subject, email_date::text, created_at::text, (undone_at is not null) as undone
+      `select id::int, from_stage, to_stage, source, status, summary, email_subject, email_date::text, created_at::text, (undone_at is not null) as undone, auto, unsure
          from card_updates where user_id = $1 and card_id = $2 and status <> 'dismissed' order by id`, [userId, cardId]);
   }
 
@@ -246,15 +330,19 @@ export function trackWith({ q, one }: Db) {
   }
 
   /** Take back one change (code: moved_on = the job has changed again since, first = it was the first record: use unapply). */
-  async function undoUpdate(userId: string, updateId: number): Promise<{ ok: true } | { ok: false; code: string }> {
+  async function undoUpdate(userId: string, updateId: number): Promise<{ ok: true; reopened?: true } | { ok: false; code: string }> {
     const u = await one<{ id: number; card_id: number | null; from_stage: Stage | null; from_stage_at: string | null; to_stage: Stage; source: Source; status: UpdateStatus; due_on: string | null; undone: boolean;
-      from_next_step: string | null; from_due_on: string | null; from_saved: boolean }>(
-      "select id::int, card_id::int, from_stage, from_stage_at::text, to_stage, source, status, due_on::text, (undone_at is not null) as undone, from_next_step, from_due_on::text, from_saved from card_updates where id = $1 and user_id = $2", [updateId, userId]);
+      from_next_step: string | null; from_due_on: string | null; from_saved: boolean; auto: boolean; unsure: boolean; summary: string | null; email_subject: string | null; email_date: string | null;
+      candidates: number[]; run_id: string | null; email_key: string | null; why: string | null; why_stage: string | null }>(
+      `select id::int, card_id::int, from_stage, from_stage_at::text, to_stage, source, status, due_on::text, (undone_at is not null) as undone, from_next_step, from_due_on::text, from_saved,
+              auto, unsure, summary, email_subject, email_date::text, candidates::int[] as candidates, run_id, email_key, why, why_stage
+         from card_updates where id = $1 and user_id = $2`, [updateId, userId]);
     if (!u) return { ok: false, code: "not_found" };
     if (u.status === "proposed" || u.undone) return { ok: true };
     if (u.status === "dismissed") {
+      // "not this one / change nothing" taken back: the question is waiting again, with its candidates, subject, day and sentence as they were
       await q("update card_updates set status = 'proposed', decided_at = null where id = $1", [updateId]);
-      return { ok: true };
+      return { ok: true, reopened: true };
     }
     if (!u.card_id) return { ok: false, code: "not_found" };
     if (!u.from_stage) return { ok: false, code: "first" };
@@ -266,9 +354,17 @@ export function trackWith({ q, one }: Db) {
                               due_on = case when $6 then $8::date when due_on = $5::date then null else due_on end
               where id = $1 and user_id = $2`,
       [u.card_id, userId, u.from_stage, u.from_stage_at, u.due_on, u.from_saved, u.from_next_step, u.from_due_on]);
-    // an email suggestion goes back to waiting for the user's answer; the other changes stay in the record, struck out
-    if (u.source === "ai_email") await q("update card_updates set status = 'proposed', decided_at = null where id = $1", [updateId]);
-    else await q("update card_updates set undone_at = now() where id = $1", [updateId]);
+    // the change stays in the record, struck out. An email change does not go back to waiting for an answer, and that email is
+    // never imported again (submit looks for a record of it in any state)
+    await q("update card_updates set undone_at = now() where id = $1", [updateId]);
+    // A choice the user made on "pick one" (a company's job, or "make it rejected") goes back to waiting: the same question again, as a new
+    // row (the taken-back choice stays in the history). An email change made by itself does not: that email is never read again.
+    if (u.source === "ai_email" && !u.auto) {
+      await q(`insert into card_updates (card_id, user_id, to_stage, source, status, summary, email_subject, email_date, due_on, candidates, unsure, run_id, email_key, why, why_stage)
+               values ($1, $2, $3, 'ai_email', 'proposed', $4, $5, $6::date, $7::date, $8::bigint[], $9, $10, $11, $12, $13)`,
+        [u.candidates.length ? null : u.card_id, userId, u.to_stage, u.summary, u.email_subject, u.email_date, u.due_on, u.candidates, u.unsure, u.run_id, u.email_key, u.why, u.why_stage]);
+      return { ok: true, reopened: true };
+    }
     return { ok: true };
   }
 
@@ -281,9 +377,10 @@ export function trackWith({ q, one }: Db) {
 
   /** "Yes, that is right" on a suggestion. cardId: which job, when the suggestion was unsure (must be one of its candidates). */
   async function confirmUpdate(userId: string, updateId: number, cardId?: number): Promise<{ ok: true; changed: boolean; card: number } | { ok: false; code: string }> {
-    const u = await one<{ card_id: number | null; to_stage: Stage; due_on: string | null; candidates: number[] }>(
-      "select card_id::int, to_stage, due_on::text, candidates::int[] as candidates from card_updates where id = $1 and user_id = $2 and status = 'proposed'", [updateId, userId]);
+    const u = await one<{ card_id: number | null; to_stage: Stage; due_on: string | null; candidates: number[]; status: UpdateStatus }>(
+      "select card_id::int, to_stage, due_on::text, candidates::int[] as candidates, status from card_updates where id = $1 and user_id = $2", [updateId, userId]);
     if (!u) return { ok: false, code: "not_found" };
+    if (u.status !== "proposed") return { ok: false, code: "already_done" };   // answered before (here or in another tab)
     const target = u.card_id ?? (cardId && u.candidates.includes(cardId) ? cardId : null);
     if (!target) return { ok: false, code: "pick_card" };
     const prev = await mine(userId, target);
@@ -297,8 +394,10 @@ export function trackWith({ q, one }: Db) {
   }
 
   /** "No, that is wrong": nothing changes. */
-  async function dismissUpdate(userId: string, updateId: number) {
-    return !!(await one("update card_updates set status = 'dismissed', decided_at = now() where id = $1 and user_id = $2 and status = 'proposed' returning id", [updateId, userId]));
+  async function dismissUpdate(userId: string, updateId: number): Promise<boolean | "already_done"> {
+    if (await one("update card_updates set status = 'dismissed', decided_at = now() where id = $1 and user_id = $2 and status = 'proposed' returning id", [updateId, userId])) return true;
+    // it exists but is not waiting any more: answered before, here or in another tab
+    return (await one("select 1 as k from card_updates where id = $1 and user_id = $2", [updateId, userId])) ? "already_done" : false;
   }
 
   // ------------------------------------------------------------------------------------------------ the daily question
@@ -362,12 +461,15 @@ export function trackWith({ q, one }: Db) {
 
   /** `node oj.mjs applied list`: what the AI needs to match an email to a job. */
   async function appliedForAi(userId: string) {
-    const rows = await q<{ card: number; company: string; title: string; ats: string | null; applied_on: string; stage: Stage; due_on: string | null }>(
+    const rows = await q<{ card: number; company: string; title: string; ats: string | null; applied_on: string; stage: Stage; due_on: string | null; url: string | null; job_key: string | null }>(
       `select c.id::int as card, coalesce(j.company, c.custom->>'company', '') as company, coalesce(j.title, c.custom->>'title', '') as title, j.ats,
-              c.applied_at::date::text as applied_on, coalesce(c.stage, 'applied') as stage, c.due_on::text
+              c.applied_at::date::text as applied_on, coalesce(c.stage, 'applied') as stage, c.due_on::text, j.url, c.job_key
          ${FROM} where c.user_id = $1 and c.applied_at is not null order by c.applied_at desc, c.id desc`, [userId]);
-    return rows.map((r) => ({ ...r, company: clean(r.company), ats: r.ats ?? "other" }));
+    // application_id: the number read from the job's link or key when it is plain to see, "" when not (the AI matches an email's number to it)
+    return rows.map(({ url, job_key, ...r }) => ({ ...r, company: clean(r.company), ats: r.ats ?? "other", application_id: applicationId(url, job_key) }));
   }
+  /** The same list for the mail runner's jobs.json. */
+  const appliedForMail = appliedForAi;
 
   /** `applied list` also gives "opened_not_applied": jobs the user wanted and opened the apply page of (the date is the day, in the user's
    *  time zone) but did not mark applied. The AI asks about them once; a "yes" goes in as track submit { card, to_stage: "applied", source: "ai_chat" }. */
@@ -388,9 +490,29 @@ export function trackWith({ q, one }: Db) {
           and (c.applied_at at time zone $2)::date = (now() at time zone $2)::date`, [userId, tz]))?.n ?? 0;
   }
 
-  /** `node oj.mjs track submit`: check every item first; one bad item refuses all (nothing is kept). Email suggestions wait for the
-   *  user (proposed); what the user said in the chat is recorded at once (confirmed) and can be undone on the page. */
-  async function submit(userId: string, raw: unknown, { today }: Clock) {
+  /** One email suggestion for one job (DEC-013): the change is made at once and recorded (confirmed, auto), with "unsure" when the AI
+   *  was not sure. It only waits for the user (proposed) when it cannot be made safely: the user set the stage themselves after the
+   *  email's day, or it moves the job backwards (also out of "rejected" / "dropped"). The same email (job, stage, subject, day) is
+   *  never taken twice, whatever happened to it. A date alone on the stage the job already has is set too. */
+  async function applyEmail(userId: string, card: number, v: { to: Stage; summary: string; subject: string | null; date: string | null; due: string | null; sure: boolean; key?: string | null }, tz: string, runId: string | null) {
+    const cur = await mine(userId, card);
+    if (!cur) return "skip" as const;
+    if (v.to === cur.stage && !(v.due && v.due !== cur.due_on)) return "same_stage" as const;
+    const dueOnly = v.to === cur.stage;
+    if (!dueOnly && (isRegress(cur.stage, v.to) || (await userChangedAfter(userId, card, v.date, tz)))) return "propose" as const;
+    if (dueOnly) await q("update cards set due_on = $3::date where id = $1 and user_id = $2", [card, userId, v.due]);
+    else await q("update cards set stage = $3, stage_at = now(), snooze_until = null, next_step = null, due_on = $4::date where id = $1 and user_id = $2", [card, userId, v.to, v.due]);
+    await q(`insert into card_updates (card_id, user_id, from_stage, from_stage_at, to_stage, source, status, summary, email_subject, email_date, due_on, decided_at, from_next_step, from_due_on, from_saved, unsure, auto, run_id, email_key)
+             values ($1, $2, $3, $4::timestamptz, $5, 'ai_email', 'confirmed', $6, $7, $8::date, $9::date, now(), $10, $11::date, true, $12, true, $13, $14)`,
+      [card, userId, cur.stage, cur.stage_at, v.to, v.summary, v.subject, v.date, v.due, cur.next_step, cur.due_on, !v.sure, runId, v.key ?? null]);
+    return "auto" as const;
+  }
+
+  /** `node oj.mjs track submit`: check every item first; one bad item refuses all (nothing is kept). An email suggestion that names one
+   *  job is made at once (see applyEmail); one that cannot tell which job waits for the user (proposed). What the user said in the
+   *  chat is recorded at once (confirmed). Everything can be undone on the page. */
+  async function submit(userId: string, raw: unknown, { today, tz = "UTC" }: Clock, opts: { runId?: string | null; keys?: boolean } = {}) {
+    const runId = typeof opts.runId === "string" && /^[\w-]{1,60}$/.test(opts.runId) ? opts.runId : null;
     const list = Array.isArray(raw) ? raw : [];
     const problems: Problem[] = [];
     const bad = (index: number, where: string, problem: string, zh: string) => { problems.push({ index, where, problem, zh }); };
@@ -409,7 +531,18 @@ export function trackWith({ q, one }: Db) {
     // a job the user gave up on ("dropped") is not a candidate for an unsure suggestion
     const open = new Set(found.filter((r) => r.stage !== "dropped").map((r) => r.id));
 
-    type Ok = { card: number | null; to: Stage; source: "ai_email" | "ai_chat"; summary: string; subject: string | null; date: string | null; due: string | null; cands: number[] };
+    type Ok = { card: number | null; to: Stage; source: "ai_email" | "ai_chat"; summary: string; subject: string | null; date: string | null; due: string | null; cands: number[]; sure: boolean; key: string | null };
+    // the same email id on entries with different subjects: the AI copied it wrongly, none of them has an id then. (One email giving news
+    // for several jobs is one entry for each, with the same subject: normal.)
+    const subjectsOfId = new Map<string, Set<string>>();
+    for (const it of list) if (it && typeof it === "object") {
+      const o = it as Record<string, unknown>;
+      if (emailKeyOf(o.email_id)) {
+        const s = subjectsOfId.get(o.email_id as string) ?? new Set<string>();
+        s.add(normSubject(typeof o.email_subject === "string" ? o.email_subject : ""));
+        subjectsOfId.set(o.email_id as string, s);
+      }
+    }
     const good: { i: number; v: Ok }[] = [];
     list.forEach((it, i) => {
       if (!it || typeof it !== "object" || Array.isArray(it)) return bad(i, "item", "Each item must be an object.", "每一条要是一个对象。");
@@ -443,8 +576,9 @@ export function trackWith({ q, one }: Db) {
         const v = o[k];
         if (v === undefined || v === null) continue;
         if (!isDate(v)) bad(i, k, `${k} must be a date like 2026-12-14.`, `${k === "email_date" ? "邮件日期" : "日期"}要是 2026-12-14 这样的日期。`);
-        else if (k === "email_date" && v > today) bad(i, k, "email_date is in the future.", "邮件日期在未来，不可能。");
+        else if (k === "email_date" && v > dayAfter(today)) bad(i, k, "email_date is in the future.", "邮件日期在未来，不可能。");
       }
+      if (o.sure !== undefined && typeof o.sure !== "boolean") bad(i, "sure", "sure must be true or false.", "拿不拿得准（sure）要是 true 或 false。");
       const cands = Array.isArray(o.candidates) ? o.candidates : [];
       if (o.candidates !== undefined && !Array.isArray(o.candidates)) bad(i, "candidates", "candidates must be a list of job numbers.", "候选岗位要是岗位编号的列表。");
       const card = o.card;
@@ -458,12 +592,17 @@ export function trackWith({ q, one }: Db) {
         // fine: see "opened_not_applied" in applied list
       } else if (!Number.isSafeInteger(card) || !owned.has(card as number)) bad(i, "card", "card must be the number of a job the user applied to (node oj.mjs applied list).", "岗位编号要是用户投过的岗位的编号（node oj.mjs applied list）。");
       if (problems.length === before)
-        good.push({ i, v: { card: cands.length ? null : (card as number), to: to as Stage, source: o.source as Ok["source"], summary: summary ?? "", subject, date: (o.email_date as string) ?? null, due: (o.due_on as string) ?? null, cands: cands as number[] } });
+        good.push({ i, v: { card: cands.length ? null : (card as number), to: to as Stage, source: o.source as Ok["source"], summary: summary ?? "", subject, date: typeof o.email_date === "string" ? (o.email_date > today ? today : o.email_date) : null, due: (o.due_on as string) ?? null, cands: cands as number[], sure: o.sure !== false,
+          // the fingerprint: from the id (a bad id or none = no fingerprint, the entry is taken all the same); the runner hands one in itself (opts.keys)
+          key: o.source !== "ai_email" ? null : emailKeyOf(o.email_id) && (subjectsOfId.get(o.email_id as string)?.size ?? 0) <= 1 ? emailKeyOf(o.email_id)
+            : opts.keys && typeof o.email_key === "string" && /^[0-9a-f]{32}$/.test(o.email_key) ? o.email_key : null } });
     });
     if (problems.length) return { ok: false as const, problems };
 
     const skipped: { index: number; reason: "same_stage" | "duplicate" }[] = [];
-    let proposed = 0, recorded = 0;
+    let proposed = 0, recorded = 0, auto = 0;
+    let proposedPick = 0;   // of `proposed`: the ones that name several jobs (the page: the job names and "none of these"); the rest name one job and ask "change it / keep it"
+    const autoCards: number[] = [];   // jobs an email just changed by itself
     const applied: number[] = [];   // jobs the user's chat words just marked applied: the caller closes their tailor tasks
     for (const { i, v } of good) {
       if (v.card !== null) {
@@ -473,26 +612,157 @@ export function trackWith({ q, one }: Db) {
           if (r?.changed) { recorded++; applied.push(v.card); } else skipped.push({ index: i, reason: "same_stage" });
           continue;
         }
-        if (cur?.stage === v.to) { skipped.push({ index: i, reason: "same_stage" }); continue; }
+        if (cur?.stage === v.to && v.source === "ai_chat") { skipped.push({ index: i, reason: "same_stage" }); continue; }
       }
       if (v.source === "ai_chat") {
         const r = await setStage(userId, v.card!, v.to, { source: "ai_chat", summary: v.summary || null, dueOn: v.due });
         if (r?.changed) recorded++; else skipped.push({ index: i, reason: "same_stage" });
         continue;
       }
-      const same = await one(
-        `select 1 as k from card_updates where user_id = $1 and status = 'proposed' and to_stage = $2 and card_id is not distinct from $3::bigint and candidates = $4::bigint[] limit 1`,
-        [userId, v.to, v.card, [...v.cands].sort((a, b) => a - b)]);
-      if (same) { skipped.push({ index: i, reason: "duplicate" }); continue; }
+      const cands = [...v.cands].sort((a, b) => a - b);
+      // First: is this the same letter as one on record? Same = the subject is the same (no case, punctuation, dashes, spaces, "Re:"),
+      // the day is at most one apart (a time zone, or the answer of an earlier day), the same stage, and the jobs overlap (the record's job
+      // and candidates together share one with this letter's job and candidates; the AI may name them differently on the next read).
+      // Then, in this order: (1) a question still waiting: a repeat, no new question, nothing changed (a new date goes onto that question);
+      // (2) taken back or turned down by the user: a repeat for good; (3) a change that took effect: the record's job decides, not what the
+      // AI says now; a new date on a job still in that stage sets the date only, otherwise a repeat; (4) none: a new letter.
+      // When both the record and this letter have the email's fingerprint, that alone says whether it is the same letter (subject, day and step
+      // are not looked at: the AI may read the step differently). When one side has none, the judgement above is used.
+      const mine_ = [...(v.card !== null ? [v.card] : []), ...cands];
+      // With both fingerprints equal, the days decide whether the AI took a thread's id for the email's: two days or more apart = another email;
+      // the same day or this one a day earlier = the same email read again; this one a day later = the same email when the step is the same
+      // (a changed date is news), but a different step on a record that took effect or was turned down is a question for the user (not
+      // swallowed, not made by itself). The same fingerprint on no job of the record, from an earlier check, is a question too.
+      type Rec = { id: number; to_stage: Stage; email_date: string | null; email_subject: string | null; due_on: string | null; status: UpdateStatus; undone: boolean; card_id: number | null; candidates: number[]; run_id: string | null; email_key: string | null };
+      const recRows = await q<Rec>(
+        `select id::int, to_stage, email_date::text, email_subject, due_on::text, status, (undone_at is not null) as undone, card_id::int, candidates::int[] as candidates, run_id, email_key
+           from card_updates where user_id = $1 and source = 'ai_email'
+            and (((card_id = any($3::bigint[]) or candidates && $3::bigint[])
+                  and (($4::text is not null and email_key = $4::text) or ((email_key is null or $4::text is null) and email_date between $2::date - 1 and $2::date + 1)))
+                 or ($4::text is not null and email_key = $4::text))
+          order by id`,
+        [userId, v.date, mine_, v.key]);
+      // What was read before without leaving a record (the job was in that step already, the entry was skipped): which job this fingerprint was matched to,
+      // as records of status "seen" (not shown anywhere). They take part in the same judgement as the records above.
+      const seenRows = v.key ? await q<{ card_id: number; to_stage: Stage; email_date: string | null; run_id: string | null }>(
+        "select card_id::int, to_stage, email_date::text, run_id from email_seen where user_id = $1 and email_key = $2", [userId, v.key]) : [];
+      const rows: Rec[] = [...recRows, ...seenRows.map((s) => ({ id: -1, to_stage: s.to_stage, email_date: s.email_date, email_subject: null, due_on: null, status: "seen" as unknown as UpdateStatus,
+        undone: false, card_id: s.card_id, candidates: [] as number[], run_id: s.run_id, email_key: v.key }))];
+      const key = normSubject(v.subject);
+      const revoked = (m: { status: UpdateStatus; undone: boolean }) => m.undone || m.status === "dismissed";
+      const keyed = (m: Rec) => !!v.key && !!m.email_key;
+      const overlaps = (m: Rec) => (m.card_id !== null && mine_.includes(m.card_id)) || m.candidates.some((x) => mine_.includes(x));
+      const dayNo = (s: string | null) => (s ? Math.round(Date.parse(`${s}T00:00:00Z`) / 86400000) : 0);
+      const diff = (m: Rec) => dayNo(v.date) - dayNo(m.email_date);   // > 0: this letter is the later one
+      const waiting = (m: Rec) => m.status === "proposed" && !m.undone;
+      const sameLetter = (m: Rec) => {
+        if (!overlaps(m)) return false;
+        if (!keyed(m)) return normSubject(m.email_subject) === key && m.to_stage === v.to;
+        if (m.email_key !== v.key || Math.abs(diff(m)) > 1) return false;
+        return diff(m) <= 0 || m.to_stage === v.to || waiting(m);
+      };
+      // a letter turned down or taken back, on the very same day, is the same letter whatever step the AI reads in it this time (no fingerprints)
+      const sameDayRevoked = (m: Rec) => overlaps(m) && !keyed(m) && revoked(m) && normSubject(m.email_subject) === key && m.email_date === v.date;
+      const alike = rows.filter(sameLetter);
+      const pending = alike.filter(waiting);
+      // a later reading of the same email moving the date (same step, a day later): the record's date changes; otherwise only a missing date is added
+      const moved = (m: Rec) => keyed(m) && diff(m) === 1 && m.to_stage === v.to && !!m.due_on && !!v.due && m.due_on !== v.due;
+      if (pending.length) {
+        const last = pending[pending.length - 1];
+        // a fingerprinted letter has one date: only a date the record lacks is added (same step); without it a different date is news for the record
+        const fill = keyed(last) ? (!pending.some((m) => m.due_on) && last.to_stage === v.to) || moved(last) : last.due_on !== v.due;
+        if (v.due && fill) await q("update card_updates set due_on = $2::date where id = $1", [last.id, v.due]);
+        skipped.push({ index: i, reason: "duplicate" }); continue;
+      }
+      if (alike.some(revoked) || rows.some(sameDayRevoked)) { skipped.push({ index: i, reason: "duplicate" }); continue; }
+      const live = alike.filter((m) => m.status === "confirmed" && !m.undone && m.card_id !== null);
+      if (live.length) {
+        const rec = [...live].reverse().find((m) => m.card_id === v.card) ?? live[live.length - 1];   // the newest record of that job
+        const cur = await mine(userId, rec.card_id!);
+        // only a date the record does not have (or a later reading moved), on a job that is still in that stage, is news; the date is set on the record's job
+        const news = keyed(rec) ? (!live.some((m) => m.due_on) && rec.to_stage === v.to) || moved(rec) : !live.some((m) => m.due_on === v.due);
+        if (v.due && news && cur?.stage === rec.to_stage && cur.stage === v.to) {
+          const r = await applyEmail(userId, rec.card_id!, v, tz, runId);
+          if (r === "auto") { auto++; autoCards.push(rec.card_id!); continue; }
+        }
+        skipped.push({ index: i, reason: "duplicate" }); continue;
+      }
+      // read before, on this job, with no record (it changed nothing): the same letter again changes nothing now either
+      if (alike.some((m) => (m.status as string) === "seen" && !(runId && m.run_id === runId))) { skipped.push({ index: i, reason: "duplicate" }); continue; }
+      // no record is "the same email" here. A later reading with another step of a record that took effect or was turned down, or the same
+      // fingerprint on other jobs than the record's (from an earlier check): the user is asked, nothing is changed by itself.
+      const lateRec = [...rows].reverse().find((m) => overlaps(m) && keyed(m) && m.email_key === v.key && diff(m) === 1 && m.to_stage !== v.to);
+      const late = !!lateRec;
+      const otherJobs = rows.some((m) => !overlaps(m) && keyed(m) && m.email_key === v.key && Math.abs(diff(m)) <= 1 && !(runId && m.run_id === runId));
+      const askUser = late || otherJobs;
+      // why the user is asked, for the page to say: the same email read as another step the next day (and the step it was read as before), or as other jobs
+      const why = late ? "reread_stage" : otherJobs ? "reread_job" : null;
+      if (v.card !== null && !askUser) {
+        const r = await applyEmail(userId, v.card, v, tz, runId);
+        if (r === "auto") { auto++; autoCards.push(v.card); continue; }
+        if (r === "same_stage" || r === "skip") { skipped.push({ index: i, reason: "same_stage" }); continue; }
+      }
       const prev = v.card !== null ? await mine(userId, v.card) : null;
-      await q(`insert into card_updates (card_id, user_id, from_stage, from_stage_at, to_stage, source, status, summary, email_subject, email_date, due_on, candidates)
-               values ($1, $2, $3, $4::timestamptz, $5, 'ai_email', 'proposed', $6, $7, $8::date, $9::date, $10::bigint[])`,
-        [v.card, userId, prev?.stage ?? null, prev?.stage_at ?? null, v.to, v.summary, v.subject, v.date, v.due, [...v.cands].sort((a, b) => a - b)]);
+      await q(`insert into card_updates (card_id, user_id, from_stage, from_stage_at, to_stage, source, status, summary, email_subject, email_date, due_on, candidates, unsure, run_id, email_key, why, why_stage)
+               values ($1, $2, $3, $4::timestamptz, $5, 'ai_email', 'proposed', $6, $7, $8::date, $9::date, $10::bigint[], $11, $12, $13, $14, $15)`,
+        [v.card, userId, prev?.stage ?? null, prev?.stage_at ?? null, v.to, v.summary, v.subject, v.date, v.due, cands, !v.sure, runId, v.key, why, lateRec?.to_stage ?? null]);
       proposed++;
+      if (v.card === null) proposedPick++;
     }
-    return { ok: true as const, proposed, recorded, skipped, applied };
+    // every email that was read and matched to a job is remembered by its fingerprint, whatever came of it (a change, a question, nothing): see email_seen
+    // (a repeat of something already on record needs no second note: that record, or an earlier note, knows the fingerprint)
+    const seen = good.filter(({ i, v }) => v.source === "ai_email" && v.key && !skipped.some((s) => s.index === i && s.reason === "duplicate"));
+    if (seen.length) {
+      await q("delete from email_seen where at < now() - interval '60 days'");
+      for (const { v } of seen) for (const job of new Set([...(v.card !== null ? [v.card] : []), ...v.cands])) await noteSeen(userId, v.key as string, job, v.to, v.date, runId);
+    }
+    return { ok: true as const, proposed, proposedPick, proposedConfirm: proposed - proposedPick, recorded, auto, autoCards, skipped, applied };
   }
 
-  return { appliedList, countsOf, proposals, navCount, history, setStage, markApplied, unapply, reapply, editCard, snooze, undoUpdate, undoLast, confirmUpdate, dismissUpdate,
-    askToday, askClose, askAnswer, askNone, askUndoNo, askUndoYes, appliedForAi, openedNotApplied, appliedToday, submit };
+  /** Remember that the email with this fingerprint was matched to this job (and read as this step), also when it changed nothing. Only a job of the user's. */
+  async function noteSeen(userId: string, key: string, card: number, to: Stage, date: string | null, runId: string | null) {
+    if (!/^[0-9a-f]{32}$/.test(key) || !Number.isSafeInteger(card)) return;
+    await q(`insert into email_seen (user_id, email_key, card_id, to_stage, email_date, run_id)
+             select $1, $2, c.id, $4, $5::date, $6 from cards c where c.id = $3 and c.user_id = $1 on conflict do nothing`, [userId, key, card, to, date, runId]);
+  }
+
+  /** How many changes of one run of the daily email check can still be taken back (the job is still where the email put it). */
+  async function undoableInRun(userId: string, runId: string) {
+    return (await one<{ n: number }>(
+      `select count(*)::int as n from card_updates u join cards c on c.id = u.card_id
+        where u.user_id = $1 and u.run_id = $2 and u.status = 'confirmed' and u.auto and u.undone_at is null and coalesce(c.stage, 'applied') = u.to_stage`, [userId, runId]))?.n ?? 0;
+  }
+
+  /** Take back everything one run of the daily email check changed by itself. A job that changed again since is left as it is (skipped).
+   *  What the run left for the user to choose stays as it is (kept = how many are still waiting): they are the user's to answer. That email
+   *  is not taken again either way. */
+  async function undoRun(userId: string, runId: string) {
+    const rows = await q<{ id: number }>(
+      "select id::int from card_updates where user_id = $1 and run_id = $2 and undone_at is null and source = 'ai_email' and status = 'confirmed' and auto order by id desc", [userId, runId]);
+    let undone = 0, skipped = 0;
+    for (const r of rows) {
+      const res = await undoUpdate(userId, r.id);
+      if (res.ok) undone++; else skipped++;
+    }
+    return { ok: true as const, undone, skipped, kept: await toPickInRun(userId, runId) };
+  }
+  /** How many questions of one run the user has answered (a job picked, or "not any of them"). One taken back waits again: not counted. */
+  async function pickedInRun(userId: string, runId: string) {
+    return (await one<{ n: number }>(
+      `select count(*)::int as n from card_updates where user_id = $1 and run_id = $2 and source = 'ai_email' and undone_at is null
+          and (status = 'dismissed' or (status = 'confirmed' and not auto))`, [userId, runId]))?.n ?? 0;
+  }
+  /** How many questions of one run still wait for the user's pick. */
+  async function toPickInRun(userId: string, runId: string) {
+    // the same questions the page shows and counts: one whose jobs are all at that step already is not one
+    return (await one<{ n: number }>(
+      `select count(*)::int as n from card_updates u left join cards c on c.id = u.card_id
+        where u.user_id = $1 and u.run_id = $2 and u.source = 'ai_email' and u.status = 'proposed'
+          and ((u.card_id is not null and c.applied_at is not null and u.to_stage <> coalesce(c.stage, 'applied'))
+            or (u.card_id is null and exists (select 1 from cards x where x.id = any(u.candidates) and x.user_id = u.user_id and x.applied_at is not null
+                  and coalesce(x.stage, 'applied') <> 'dropped' and coalesce(x.stage, 'applied') <> u.to_stage)))`, [userId, runId]))?.n ?? 0;
+  }
+
+  return { appliedList, countsOf, proposals, navCount, history, setStage, noteSeen, undoableInRun, undoRun, toPickInRun, pickedInRun, markApplied, unapply, reapply, editCard, snooze, undoUpdate, undoLast, confirmUpdate, dismissUpdate,
+    askToday, askClose, askAnswer, askNone, askUndoNo, askUndoYes, appliedForAi, appliedForMail, openedNotApplied, appliedToday, submit };
 }

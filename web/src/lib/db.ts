@@ -87,6 +87,26 @@ export async function tx<T>(fn: () => Promise<T>): Promise<T> {
   return (await backend()).transaction(() => fn());
 }
 
+/** A piece of work inside a transaction that can be taken back on its own: when `fn` throws, what it wrote is undone and the error goes on; the
+ *  transaction around it stays alive. (A plain `savepoint` sent through q() does not work here: q() runs each statement under a savepoint of its
+ *  own, and releasing or rolling back to ours removes that one, so q() itself then fails.) Outside a transaction it just runs `fn`. */
+export async function sub<T>(fn: () => Promise<T>): Promise<T> {
+  const s = scope.getStore();
+  if (!s?.open) return fn();
+  const name = `oj_sub_${++subCount}`;
+  await s.tx.exec(`savepoint ${name}`);
+  try {
+    const v = await fn();
+    await s.tx.exec(`release savepoint ${name}`);
+    return v;
+  } catch (e) {
+    await s.tx.exec(`rollback to savepoint ${name}`);
+    await s.tx.exec(`release savepoint ${name}`);
+    throw e;
+  }
+}
+let subCount = 0;
+
 /** The first row, or null. */
 export async function one<T = Row>(sql: string, params: unknown[] = []): Promise<T | null> {
   return (await q<T>(sql, params))[0] ?? null;

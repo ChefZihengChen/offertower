@@ -44,5 +44,36 @@ create table if not exists public.card_updates (
 alter table public.card_updates add column if not exists from_next_step text;
 alter table public.card_updates add column if not exists from_due_on date;
 alter table public.card_updates add column if not exists from_saved boolean not null default false;
+-- unsure: the AI marked an email change as "could be read another way" (it is made anyway; the page shows a small mark)
+-- auto: an email change made by itself (DEC-013), not one the user confirmed on the page
+alter table public.card_updates add column if not exists unsure boolean not null default false;
+alter table public.card_updates add column if not exists auto boolean not null default false;
+-- run_id: which run of the daily email check made it (its id is in status.json): "undo this run" takes back all of them
+alter table public.card_updates add column if not exists run_id text check (length(run_id) <= 60);
+create index if not exists card_updates_run on public.card_updates(run_id) where run_id is not null;
+-- email_key: a fingerprint (sha256, first 32 hex characters) of the mail tool's id of the email it rests on, null when there was none. It tells
+-- two emails with the same subject and day apart, and lets a re-read of the same email be recognised. The id itself is never kept.
+alter table public.card_updates add column if not exists email_key text check (email_key is null or email_key ~ '^[0-9a-f]{32}$');
+create index if not exists card_updates_email_key on public.card_updates(email_key) where email_key is not null;
+-- why: why a question exists when it is a second reading of an email already on record: "reread_stage" (the same email now reads as another step on
+-- the next day; why_stage = the step it was last read as) or "reread_job" (the same email now names other jobs). Null for every other question.
+alter table public.card_updates add column if not exists why text check (why is null or why in ('reread_stage', 'reread_job'));
+alter table public.card_updates add column if not exists why_stage text check (why_stage is null or why_stage in ('applied', 'assessment', 'interview', 'offer', 'rejected', 'dropped'));
 create index if not exists card_updates_card on public.card_updates(card_id, id);
 create index if not exists card_updates_user_status on public.card_updates(user_id, status);
+
+-- email_seen: which job an email (by its fingerprint) was matched to when it was read, also when that changed nothing (the job was in that step
+-- already, the entry was skipped as a repeat). So the same email read again on another day and matched to ANOTHER job (or read as another step) is
+-- asked about and not applied by itself. Only the fingerprint (32 hex characters, never the email's id), the job, the step and the email's day; no
+-- subject, no text. Goes with the job (cascade); rows older than 60 days are removed when new ones are written. Safe to run again.
+create table if not exists public.email_seen (
+  user_id    uuid not null references auth.users(id) on delete cascade,
+  email_key  text not null check (email_key ~ '^[0-9a-f]{32}$'),
+  card_id    bigint not null references public.cards(id) on delete cascade,
+  to_stage   text not null check (to_stage in ('applied', 'assessment', 'interview', 'offer', 'rejected', 'dropped')),
+  email_date date,
+  run_id     text check (run_id is null or length(run_id) <= 60),
+  at         timestamptz not null default now(),
+  primary key (user_id, email_key, card_id, to_stage)
+);
+create index if not exists email_seen_at on public.email_seen(at);
