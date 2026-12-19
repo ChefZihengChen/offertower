@@ -23,6 +23,8 @@ export type ApiState = {
 export type GuardState = {
   stopped: boolean; stoppedAt: string | null; stoppedBy: "web" | "ai" | "unreadable" | null;
   running: Running[]; stoppedItems?: StoppedItem[]; interrupted?: Cut[]; api: ApiState;
+  /** the zone times are said in: the profile's, or this computer's (the AI activity page uses the same rule) */
+  timeZone?: string;
 };
 /** One line of /api/guard/log. */
 export type LogItem = {

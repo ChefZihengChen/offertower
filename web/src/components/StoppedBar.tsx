@@ -35,7 +35,7 @@ export function StoppedBar() {
   }
 
   if (!s?.stopped) return null;
-  const time = clock(locale, s.stoppedAt);
+  const time = clock(locale, s.stoppedAt, s.timeZone);
   const resumeBtn = (full: boolean) => (
     <button type="button" onClick={resume} disabled={busy} aria-busy={busy || undefined} title={t("只能在这里恢复，你的 AI 恢复不了。", "Only you can resume AI, here; your AI can't.")} data-resume-all
       className={`inline-flex min-h-10 items-center justify-center rounded-md bg-white px-3 text-sm font-medium text-slate-900 hover:bg-rose-50 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:min-h-8 ${full ? "w-full sm:w-auto" : ""}`}>

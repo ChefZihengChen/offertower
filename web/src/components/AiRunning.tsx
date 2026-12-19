@@ -32,7 +32,7 @@ export function groupsOf(t: T, locale: "zh" | "en", s: GuardState): Group[] {
   for (const i of items) {
     if (i.card === null && i.kind && i.kind !== "chat") continue;        // a whole kind: said on the group's title
     const k = i.kind;
-    rows.push({ key: `s:${i.kind}:${i.card}`, kind: k, card: i.card, name: k === "chat" || i.card === null ? kindTitle(t, k) : listJobName(t, i, i.card), step: pausedStep(t, i, clock(locale, i.at)),
+    rows.push({ key: `s:${i.kind}:${i.card}`, kind: k, card: i.card, name: k === "chat" || i.card === null ? kindTitle(t, k) : listJobName(t, i, i.card), step: pausedStep(t, i, clock(locale, i.at, s.timeZone)),
       paused: true, scope: { kind: i.kind, card: i.card }, note: k === "chat" ? chatPausedNote(t) : undefined });
   }
   return ORDER.map((k) => ({ kind: k, rows: rows.filter((r) => r.kind === k), pausedAll: !!k && groupPaused.has(k) })).filter((g) => g.rows.length || g.pausedAll);
@@ -165,7 +165,7 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
             {err?.startsWith("cut:all:") && <p className="mt-1 text-rose-700" role="alert">{errText(err)}</p>}
             <ul className="mt-1 divide-y divide-slate-100">
               {cuts.map((c) => {
-                const key = `cut:${c.kind}:${c.card}`, l = cutText(t, c, clock(locale, c.at));
+                const key = `cut:${c.kind}:${c.card}`, l = cutText(t, c, clock(locale, c.at, state.timeZone));
                 return (
                   <li key={key} className="flex flex-col gap-2 py-2 sm:flex-row sm:items-start" data-cut-row>
                     <div className="min-w-0 flex-1">

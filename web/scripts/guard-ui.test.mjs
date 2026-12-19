@@ -541,3 +541,16 @@ test("after \"Resume AI\": what still waits is pointed to where it is now, and t
   assert.match(src("lib/guard/ai-launch.ts"), /\["--max-budget-usd", "0\.5"\]/, "the number said is the number set");
   assert.match(src("lib/guard/ai-launch.ts"), /codexBillingArgs = \(apiAllowed: boolean\): string\[\] => \(apiAllowed \? \[\] :/, "Codex gets no ceiling of its own");
 });
+
+test("the bars at the top and the AI activity page say a time in the same zone: the profile's, or this computer's (user report, 2026-12-19: an hour apart)", () => {
+  assert.match(src("app/api/guard/state/route.ts"), /timeZone = await getUser\(\)\.then\(\(u\) => getProfile\(u\.id\)\)\.then\(\(p\) => safeZone\(p\?\.timezone\)\)/);
+  assert.match(src("app/ai-log/page.tsx"), /const tz = safeZone\(/);
+  assert.doesNotMatch(src("app/ai-log/page.tsx"), /America\/New_York/, "no zone of its own when the profile has none");
+  for (const f of ["components/StoppedBar.tsx", "components/GuardBanner.tsx", "components/AiRunning.tsx"]) {
+    const calls = src(f).match(/clock\(locale, [^)]*\)/g) ?? [];
+    assert.ok(calls.length > 0, f);
+    for (const c of calls) assert.match(c, /\.timeZone\)$/, `${f}: ${c}`);
+  }
+  assert.equal(X.clock("en", "2026-12-19T20:00:00Z", "America/Chicago"), "2:00 PM");
+  assert.equal(X.clock("en", "2026-12-19T20:00:00Z", "America/New_York"), "3:00 PM");
+});

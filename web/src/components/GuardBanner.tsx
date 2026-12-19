@@ -56,7 +56,7 @@ function ItemsBar() {
         {kinds.map((i) => (
           <div key={key(i)} className="flex flex-col gap-2 py-2 sm:flex-row sm:items-center sm:gap-4" data-stopped-kind={i.kind ?? "all"}>
             <div className="min-w-0 flex-1">
-              <p className="break-words"><span aria-hidden>■ </span>{kindStoppedText(t, i.kind, i.by, clock(locale, i.at))}</p>
+              <p className="break-words"><span aria-hidden>■ </span>{kindStoppedText(t, i.kind, i.by, clock(locale, i.at, s.timeZone))}</p>
               {failed(i)}
             </div>
             {resumeBtn(i, kindTitle(t, i.kind))}
@@ -79,7 +79,7 @@ function ItemsBar() {
                     <li key={key(i)} className="flex flex-col gap-2 py-2 sm:flex-row sm:items-center sm:gap-4" data-stopped-job={i.card ?? ""}>
                       <div className="min-w-0 flex-1">
                         <p className="break-words font-medium">{i.card !== null && name !== goneJob(t, i.card) ? <Link href={`/apply/${i.card}`} className={link}>{name}</Link> : name}</p>
-                        <p className="text-amber-900">{pausedStep(t, i, clock(locale, i.at))}</p>
+                        <p className="text-amber-900">{pausedStep(t, i, clock(locale, i.at, s.timeZone))}</p>
                         {failed(i)}
                       </div>
                       {resumeBtn(i, name)}

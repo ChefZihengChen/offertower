@@ -5,7 +5,7 @@ import {
 } from "@/components/guard-text";
 import { ensureProfile, requireUser } from "@/lib/auth";
 import { cardView, jobOf } from "@/lib/cards";
-import { getFacts, getProfile } from "@/lib/feed";
+import { getFacts, getProfile, safeZone } from "@/lib/feed";
 import { guard } from "@/lib/guard";
 import { getT } from "@/lib/locale";
 import { titled } from "@/lib/page-title";
@@ -78,7 +78,8 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
   const undoable = one("undoable") === "1";
   const job = Number(one("job")) > 0 ? Math.floor(Number(one("job"))) : undefined;
   const pageNo = Number(one("page")) > 1 ? Math.floor(Number(one("page"))) : 1;
-  const tz = (await getProfile(user.id))?.timezone || "America/New_York";
+  // the profile's time zone, or this computer's: the same rule as the bars at the top (/api/guard/state timeZone)
+  const tz = safeZone((await getProfile(user.id))?.timezone);
   const now = new Date();
   const today = dayKey(now.toISOString(), tz), yesterday = dayKey(new Date(now.getTime() - 86400_000).toISOString(), tz);
 
