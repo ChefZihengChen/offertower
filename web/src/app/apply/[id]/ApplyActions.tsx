@@ -2,10 +2,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { aiLogLink, fillStopped, starting } from "@/components/stage-text";
+import { stopAi } from "@/components/guard-client";
+import { aiLogLink, fillStopped, pausedFillText, starting } from "@/components/stage-text";
 import { StageTag } from "@/components/StageTag";
 import { toast } from "@/components/Toast";
 import { btn, link as linkLook } from "@/components/ui";
+import { refreshGuard } from "@/components/useGuardState";
 import { press, useJob, type Job } from "@/components/useStages";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText } from "@/lib/labels";
@@ -65,6 +67,15 @@ export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = f
     const r = await askExt("batch-focus", { card_id: id });
     setNote(r?.ok ? null : t("没能切过去，请再点一次。", "Could not switch to it. Please try again."));
   }
+  /** Pause only this job's form filling (anyone may: no token). The batch row turns "stopped" when the extension reports it. */
+  async function pauseFill() {
+    setBusy(true);
+    setNote(null);
+    const r = await stopAi({ kind: "fill", card: id });
+    void refreshGuard();
+    setBusy(false);
+    setNote(r.ok ? <>{pausedFillText(t, name)} <Link href={aiLogLink(t).href} className={linkLook}>{aiLogLink(t).text}</Link></> : t("没暂停成，请再点一次。", "Could not pause it. Please try again."));
+  }
   /** One action on the job; what went wrong is said in a sentence, never shown as the error itself. */
   async function run(action: string) {
     setBusy(true);
@@ -92,6 +103,8 @@ export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = f
           <div data-in-batch className="flex flex-wrap items-center gap-2 text-sm text-slate-700">
             {t("这份已经在另一个标签页打开了。", "This form is already open in another tab.")}
             <button type="button" onClick={() => void switchTo()} className={btn.primary}>{t("切过去 →", "Switch to it →")}</button>
+            {/* stop only this form: the extension freezes it, the other tabs of the batch go on */}
+            <button type="button" data-pause-fill disabled={busy} onClick={() => void pauseFill()} aria-label={`${t("暂停", "Pause")}: ${name}`} className={btn.secondary}>{t("暂停", "Pause")}</button>
           </div>
         ) : hand ? (
           <div data-by-hand={hand} className="flex flex-col items-start gap-2 sm:max-w-md">

@@ -76,6 +76,12 @@ export function fillStopped(t: T, s: FillStop): Why {
     ` So nothing was handed to the extension and the form was not opened. To have it filled: first ${where}, then press again.`)}`, next: [aiLogLink(t)] };
 }
 
+/** The user paused the filling of one job's form (the row's or the materials page's "暂停"). The words for coming back are the ones
+ *  of `resumeAt` / the yellow bar: one pair, 暂停 / 继续, for one job. */
+export const pausedFillText = (t: T, who: string) => t(
+  `已暂停「${who}」的填表。已填的留在那张表上，没有提交，其他的表照填。要接着填：点页面上方黄条里的「看是哪几个」，给它点「继续」，再到「看材料」点「自动申请」。`,
+  `Paused form filling for ${who}. What was filled stays on that form, nothing is submitted, and the other forms go on. To go on: press "Show which" in the yellow bar at the top of the page, "Resume" for it, then "Auto-fill application" under "See materials".`);
+
 export const installLinks = (t: T): Exclude<NextStep, "retry">[] => [
   { href: "https://code.claude.com/docs/en/quickstart", text: t("安装 Claude Code ↗", "Install Claude Code ↗"), away: true, quiet: true },
   { href: "https://developers.openai.com/codex/cli", text: t("安装 Codex ↗", "Install Codex ↗"), away: true, quiet: true },

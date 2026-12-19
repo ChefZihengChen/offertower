@@ -2,8 +2,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { aiLogLink, fillStopped } from "@/components/stage-text";
+import { stopAi } from "@/components/guard-client";
+import { aiLogLink, fillStopped, pausedFillText } from "@/components/stage-text";
 import { btn, link } from "@/components/ui";
+import { refreshGuard } from "@/components/useGuardState";
 import type { ApplyAuth } from "@/lib/apply-auth";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
@@ -99,6 +101,16 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
       setNote(null);
       const r = await askExt("batch-focus", { card_id: i.card_id });
       if (!r?.ok) setNote({ tone: "bad", text: t("没能切过去，请再点一次。", "Could not switch to it. Please try again.") });
+    } else if (a === "pause") {
+      // only this job's form filling (anyone may pause: no token); the extension freezes this one form within a second, and the
+      // row then reads "stopped" like any row whose AI was stopped
+      setBusy(true);
+      setNote(null);
+      const r = await stopAi({ kind: "fill", card: i.card_id });
+      void refreshGuard();
+      setBusy(false);
+      setNote(r.ok ? { tone: "ok", text: pausedFillText(t, names[i.card_id]?.company ?? `#${i.card_id}`), link: aiLogLink(t) }
+        : { tone: "bad", text: t("没暂停成，请再点一次。", "Could not pause it. Please try again.") });
     } else if (a === "mark" || a === "undo") {
       setNote(null);
       setBusy(true);
@@ -137,7 +149,7 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
     const next = nextOf(items, isApplied);
     const nameOf = (id: number) => names[id]?.company ?? `#${id}`;
     const words: Record<RowAction, string> = { focus: t("切过去", "Switch to it"), look: t("切过去看看", "Take a look"), reopen: t("重新打开", "Reopen"),
-      self: t("自己填 →", "Fill it in yourself →"), job: t("看材料 →", "See materials →"), mark: t("标为已投", "Mark as applied"), undo: t("撤销", "Undo") };
+      self: t("自己填 →", "Fill it in yourself →"), job: t("看材料 →", "See materials →"), mark: t("标为已投", "Mark as applied"), undo: t("撤销", "Undo"), pause: t("暂停", "Pause") };
     card = (
       <section data-batch aria-label={t("这一批", "This batch")} className="mt-3 rounded-lg border border-blue-200 bg-blue-50/50">
         <h2 className="px-4 pt-3 text-sm font-semibold" aria-live="polite">{t(`这一批：已提交 ${sent} / ${k}`, `This batch: ${sent} of ${k} submitted`)}</h2>

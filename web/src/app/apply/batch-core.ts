@@ -99,14 +99,16 @@ export function rowText(t: T, i: BatchItem, applied = false): string {
 /** focus: switch to the tab. look: the same, worded for a form that went wrong. reopen: the tab was closed. self: the
  *  job's own page, to copy the answers. job: the job's own page, for a job whose AI was stopped: its answers, and "自动申请",
  *  which hands it over again once the user resumed it. mark: the user says it was sent. undo: take that back. */
-export type RowAction = "focus" | "look" | "reopen" | "self" | "job" | "mark" | "undo";
+export type RowAction = "focus" | "look" | "reopen" | "self" | "job" | "mark" | "undo" | "pause";
 export function rowActions(i: BatchItem, applied = false): RowAction[] {
   if (i.state === "submitted" && !i.marked) return [];
   if (applied || i.marked) return ["undo"];
   switch (i.state) {
-    case "waiting": return [];
-    case "filling": case "on_focus": return ["focus", "mark"];
-    case "filled": return [i.filled ? "focus" : "look", "mark"];
+    // "pause": stop only this job's form filling (guard scope { kind: "fill", card }): the extension freezes this one form, the rest of
+    // the batch goes on (docs/specs/AI底线_设计.md 1.6.2)
+    case "waiting": return ["pause"];
+    case "filling": case "on_focus": return ["focus", "pause", "mark"];
+    case "filled": return [i.filled ? "focus" : "look", "pause", "mark"];
     case "no_form": case "timeout": return ["look", "self", "mark"];
     case "closed": return ["reopen", "mark"];
     // no "switch to it" or "reopen": the extension holds no pack for it any more, so the tab would not be filled (and one that was

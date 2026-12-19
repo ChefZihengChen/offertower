@@ -75,14 +75,15 @@ test("only the extension's own messages are read, and only rows that make sense"
 
 test("each state has its words and its buttons, and Filled is said only for a form that was filled", () => {
   const rows = [
-    [item({ state: "waiting" }), "等着打开", "Waiting to open", []],
-    [item({ state: "filling" }), "正在填…", "Filling in…", ["focus", "mark"]],
-    [item({ state: "on_focus" }), "切过去就会填", "Fills when you switch to it", ["focus", "mark"]],
-    [item({ left: 2 }), "填好了，2 项要你处理", "Filled, 2 need you", ["focus", "mark"]],
-    [item(), "填好了，等你核对和提交", "Filled, ready for you to check and submit", ["focus", "mark"]],
-    [item({ captcha: true }), "填好了，验证码要你本人完成", "Filled, the CAPTCHA is yours to do", ["focus", "mark"]],
-    [item({ captcha: true, left: 1 }), "填好了，1 项要你处理，还有验证码要你本人完成", "Filled, 1 need you, and the CAPTCHA is yours to do", ["focus", "mark"]],
-    [item({ filled: 0 }), "没填上，请切过去看看", "Nothing was filled in, please take a look", ["look", "mark"]],
+    // "pause": only this job's form filling (until the form is sent, or the extension holds nothing for it any more)
+    [item({ state: "waiting" }), "等着打开", "Waiting to open", ["pause"]],
+    [item({ state: "filling" }), "正在填…", "Filling in…", ["focus", "pause", "mark"]],
+    [item({ state: "on_focus" }), "切过去就会填", "Fills when you switch to it", ["focus", "pause", "mark"]],
+    [item({ left: 2 }), "填好了，2 项要你处理", "Filled, 2 need you", ["focus", "pause", "mark"]],
+    [item(), "填好了，等你核对和提交", "Filled, ready for you to check and submit", ["focus", "pause", "mark"]],
+    [item({ captcha: true }), "填好了，验证码要你本人完成", "Filled, the CAPTCHA is yours to do", ["focus", "pause", "mark"]],
+    [item({ captcha: true, left: 1 }), "填好了，1 项要你处理，还有验证码要你本人完成", "Filled, 1 need you, and the CAPTCHA is yours to do", ["focus", "pause", "mark"]],
+    [item({ filled: 0 }), "没填上，请切过去看看", "Nothing was filled in, please take a look", ["look", "pause", "mark"]],
     [item({ state: "no_form" }), "没找到申请表，岗位可能关了", "No form found, the job may have closed", ["look", "self", "mark"]],
     [item({ state: "timeout" }), "没填完，请切过去看看", "Not finished, please take a look", ["look", "self", "mark"]],
     [item({ state: "closed" }), "标签页关了，还没提交", "Tab closed, not submitted", ["reopen", "mark"]],
@@ -1151,7 +1152,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
       const { q, c, list } = await openBatch();
       try {
         await q.goto(`${base}/apply/${list[0]}`);
-        const go = q.locator("[data-in-batch] button");
+        const go = q.locator("[data-in-batch] button:not([data-pause-fill])");
         await go.waitFor();
         await q.route("**/api/cards/*/handoff", silent["no connection"]);
         await go.click();
