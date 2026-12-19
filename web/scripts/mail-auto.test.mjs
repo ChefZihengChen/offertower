@@ -25,7 +25,8 @@ const K = T.trackWith(db);
 const U = "00000000-0000-4000-8000-0000000000b1";
 await pg.query("insert into auth.users (id, email) values ($1, 'b@demo.local') on conflict do nothing", [U]);
 
-const upd = (card, o = {}) => ({ card, to_stage: "interview", source: "ai_email", summary: "They invite you to a phone call.", email_subject: "Next steps", email_date: new Date(Date.now() - 86400000).toISOString().slice(0, 10), due_on: null, sure: true, ...o });
+const upd = (card, o = {}) => ({ card, to_stage: "interview", source: "ai_email", summary: "They invite you to a phone call.", email_subject: "Next steps", email_date: "2026-12-16",   // the test clock's first day, not the real one (a date after the test's today is refused)
+  due_on: null, sure: true, ...o });
 // what the AI says (one entry per email, in the answer's shape); every job here is at its own company, so the program finds the job by itself
 const answerFor = (...updates) => ({ emails: [
   { email_subject: "SEEN-ONLY-SUBJECT-88", email_date: upd(0).email_date, what: "nothing", cards: [], job_words: "", summary: "", due_on: null, quote: "", sure: false },

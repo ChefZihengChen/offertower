@@ -62,7 +62,8 @@ const gdb = { q: async (sql, p) => { if (LOG.fail && /insert into ai_log/i.test(
 const G = createGuard({ db: gdb, dir: DATA, mailDirs: MAILS, appendOnlyFlag: false, undoVia: { mail_run: (u, arg) => VIA.mail.undoDelegate(u, arg) } });
 await G.ready();
 
-const day = (n = -1) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+// email dates follow the test clock (today is "2026-12-16" here), not the real one: day(-1) is that day, never in its future
+const day = (n = -1) => new Date(Date.UTC(2026, 11, 17) + n * 86400000).toISOString().slice(0, 10);
 const upd = (card, o = {}) => ({ card, to_stage: "interview", source: "ai_email", summary: "They invite you to a phone call.", email_subject: "Next steps", email_date: day(-1), due_on: null, sure: true, ...o });
 const answerFor = (...updates) => ({ emails: [
   { email_subject: "SEEN-ONLY-SUBJECT-88", email_date: day(-1), what: "nothing", cards: [], job_words: "", summary: "", due_on: null, quote: "", sure: false },
