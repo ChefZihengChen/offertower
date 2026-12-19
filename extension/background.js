@@ -397,6 +397,15 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         await prune();
         await chrome.storage.session.set({ ["job:" + p.key]: keep(p, site) });
         await allowedAgain([p.key]);
+        // A job whose row in the batch was "stopped" (only its AI was stopped) and that the user has now handed over again: the
+        // new form tab fills from the start, so the row is "filling" again. The old tab is not the row's any more; the new
+        // tab's first report ("batch-progress") says which tab it is. (Same lock as the revoke check above.)
+        const b = await loadBatch(), it = b && itemOf(b, p.key);
+        if (it && it.state === "stopped" && same(b, sender)) {
+          Object.assign(it, { state: "filling", tabId: null, deadline: Date.now() + FILL_MS, filled: 0, left: 0, check: 0, captcha: false, marked: false });
+          await saveBatch(b);
+          await push(b);
+        }
         return { ok: true, key: p.key };
       }));
     }

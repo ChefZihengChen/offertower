@@ -51,7 +51,7 @@ function background() {
   };
   vm.runInNewContext(read("background.js"), { chrome, fetch, URL, Date, console, structuredClone, Promise, setTimeout, clearTimeout, AbortController });
   const send = (m, url, tab) => new Promise((ok) => { listener(m, { url, tab }, (v) => ok(v === undefined ? v : JSON.parse(JSON.stringify(v)))); });
-  return { send, store, pushed, app };
+  return { send, store, pushed, app, tabs };
 }
 const APP = "http://127.0.0.1:3450/apply";
 const APP_TAB = { id: 7, windowId: 1 };
@@ -182,6 +182,29 @@ test("after the user resumes the job and the app hands it over again, a form tha
   assert.deepEqual(await get(x, 1), { blocked: "revoked", scope: "card" }, "no pack comes back by itself");
   await x.send({ type: "handoff", payload: { ...pk(1), token: "tok1c" } }, APP, APP_TAB);   // the user's click on the page hands it over again
   assert.equal((await get(x, 1)).token, "tok1c");
+});
+
+test("a stopped row in the batch: the user's hand-over again makes it 'filling' in the new tab, and its reports move the row to filled; other rows are not touched", async () => {
+  const x = await twoForms();
+  x.app.answer = (t) => (t === "tok1" ? { code: "card_stopped", card_id: 1 } : "yes");
+  await recheck(x, 1);
+  assert.deepEqual(await states(x), [[1, "stopped"], [2, "on_focus"]]);
+  x.app.answer = () => "yes";
+  x.pushed.length = 0;
+  assert.deepEqual(await x.send({ type: "handoff", payload: { ...pk(1), token: "tok1c" } }, APP, APP_TAB), { ok: true, key: KEY(1) });
+  assert.deepEqual(await states(x), [[1, "filling"], [2, "on_focus"]]);
+  assert.ok(x.pushed.some((p) => p.id === APP_TAB.id && p.m.type === "batch-state-push" && p.m.items.some((i) => i.card_id === 1 && i.state === "filling")), "the app's page is told");
+  // the new tab (a new number) asks, reports progress and then reports it is filled
+  const NEW = { id: 150, windowId: 1 };
+  x.tabs.set(150, { ...NEW, url: at(1), active: true });     // the tab the page opened
+  assert.equal((await x.send({ type: "get", key: KEY(1) }, at(1), NEW)).token, "tok1c");
+  await x.send({ type: "batch-progress", key: KEY(1), state: "filling" }, at(1), NEW);
+  assert.equal(x.store.batch.items[0].tabId, 150, "the new tab is the row's tab");
+  assert.deepEqual(await x.send({ type: "filled", key: KEY(1), data: { filled: 5 } }, at(1), NEW), { ok: true });
+  assert.deepEqual(await states(x), [[1, "filled"], [2, "on_focus"]]);
+  // a hand-over of a row that is not stopped changes nothing
+  await x.send({ type: "handoff", payload: { ...pk(2), token: "tok2b" } }, APP, APP_TAB);
+  assert.deepEqual(await states(x), [[1, "filled"], [2, "on_focus"]]);
 });
 
 // ---- 2. the page side ------------------------------------------------------------------------------------------------
