@@ -9,7 +9,7 @@ import { educationOf, notLatin } from "./resume";
 // required answers (sponsorship, status, graduation, directions, places) come from the form on the page, not from here.
 
 export type NewFact = { kind: string; org: string | null; role: string | null; start: string | null; end: string | null; statement: string; numbers: string[]; quote: string | null;
-                 en?: string | null; org_orig?: string | null; role_orig?: string | null };
+                 en?: string | null; org_orig?: string | null; role_orig?: string | null; category?: string | null };
 
 /** A new fact as it is stored: no English rendering of what is already English, no "original" that is the same. */
 function stored(f: NewFact): NewFact {

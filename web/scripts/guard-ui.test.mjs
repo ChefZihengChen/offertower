@@ -31,6 +31,30 @@ test("one line of the record: what happened, to which job; the chat AI's usage i
   assert.equal(X.actionText(en, { ...base, action: "tailor" }, job), "Wrote materials for Quillstone Software · Product Analyst");
   assert.equal(X.metaText(zh, { who: "background_ai", tool: "Claude Code", tokens: 28140, billing: "subscription" }), "后台写材料 · Claude Code · 2.8 万 token · 走订阅");
   assert.equal(X.metaText(zh, { who: "chat_ai", tool: "oj", tokens: 500, billing: "subscription" }), "对话里的 AI · 走订阅");
+  // an email sync line says who started it (Zane 2026-12-17): pressed by you, the background check, a make-up run, the first
+  // sync of turning it on, "Try again"; an older line without it says nothing about it
+  const mailRow = (trigger) => ({ who: "mail", tool: "claude", tokens: null, billing: "subscription", trigger });
+  assert.equal(X.metaText(zh, mailRow("manual")), "同步邮件 · 你点的 · Claude Code · 走订阅");
+  assert.equal(X.metaText(zh, mailRow("schedule")), "同步邮件 · 后台定时 · Claude Code · 走订阅");
+  assert.equal(X.metaText(zh, mailRow("catchup")), "同步邮件 · 后台定时补的 · Claude Code · 走订阅");
+  assert.equal(X.metaText(zh, mailRow("enable")), "同步邮件 · 打开定时时的第一次 · Claude Code · 走订阅");
+  assert.equal(X.metaText(zh, mailRow("retry")), "同步邮件 · 你点的再试一次 · Claude Code · 走订阅");
+  assert.equal(X.metaText(zh, mailRow(null)), "同步邮件 · Claude Code · 走订阅");
+  assert.equal(X.metaText(zh, mailRow("something_new")), "同步邮件 · Claude Code · 走订阅");
+  assert.equal(X.metaText(en, mailRow("manual")), "Email sync · by you · Claude Code · On your plan");
+  assert.equal(X.metaText(en, { ...mailRow("schedule"), tool: "codex" }), "Email sync · background check · Codex · On your plan");
+  assert.equal(X.triggerDetail(zh, "manual"), "你点了「同步邮件」");
+  assert.equal(X.triggerDetail(zh, "schedule"), "后台定时看，每天到点自己开始");
+  assert.equal(X.triggerDetail(zh, "catchup"), "后台定时看：到点时电脑没开，或好久没打开网页，打开网页后补的");
+  assert.equal(X.triggerDetail(zh, "enable"), "你打开「后台定时看邮件」时，先做的第一次同步");
+  assert.equal(X.triggerDetail(zh, "retry"), "你点了「再试一次」");
+  assert.equal(X.triggerDetail(zh, null), "");
+  for (const k of ["manual", "schedule", "catchup", "enable", "retry"]) {
+    for (const s of [X.triggerTag(en, k), X.triggerDetail(en, k)]) { assert.ok(s, k); assert.equal(X.hasCjk(s), false, s); }
+  }
+  // the opened line has a "Started by" row only when the line says
+  const logPage = src("app/ai-log/page.tsx");
+  assert.match(logPage, /\{triggerDetail\(t, i\.trigger\) && <><dt className="text-slate-600">\{t\("谁发起的", "Started by"\)\}<\/dt>/);
   assert.equal(X.actionText(zh, { who: "chat_ai", action: "x", result: "blocked", blockedKind: "email", domain: "notes.example" }, ""), "拦下了：对话里的 AI 想把你的邮箱发到 notes.example");
   assert.equal(X.undoStateText(zh, { undo: "no", undoWhy: null, result: "blocked", action: "hook" }), "没有发出去");
   assert.equal(X.undoStateText(en, { undo: "done", undoWhy: null, result: "ok", action: "tailor" }), "Taken back");
@@ -164,10 +188,97 @@ test("stop and resume lines say what they covered, without repeating who did it"
   for (const a of ["stop", "resume", "api_on", "api_off", "undo", "undo_cancel"]) assert.doesNotMatch(line(zh, a, null), /^你/, `${a}: the line below already says 你`);
 });
 
+test("the record says why an email check did not run, as Applications does: never 'API billing not allowed'", () => {
+  const row = (why, tool = "codex", result = "failed") => ({ action: "mail_check", who: "mail", result, blockedKind: null, why, tool });
+  // a pay-per-use login: the email check runs on the subscription only (not "allow API billing")
+  for (const why of ["mail_api_login", "api_login"]) {
+    const r = row(why, "codex", "refused");
+    assert.equal(X.reasonDetail(zh, r), "Codex 是按用量付费的方式登录的，不是订阅；同步邮件只走订阅，这样连不上 Gmail，所以这次没同步。在 Codex 里退出，再用订阅账号登录就行。");
+    assert.equal(X.reasonDetail(en, r), "Codex is signed in to pay per use, not with your subscription. Email sync runs on your subscription only and can't reach Gmail this way, so it didn't sync. In Codex, sign out and sign in again with your subscription account.");
+    assert.doesNotMatch(X.reasonDetail(zh, r) + X.actionText(zh, r, "") + X.rowResult(zh, r), /允许|API/);
+    assert.equal(X.actionText(zh, r, ""), "想同步邮件，登录的不是订阅，没让它同步");
+  }
+  // the app was closed during the sync (Ctrl+C, the terminal closed): said so, the words of a tailoring closed midway; never
+  // "you skipped", never a failure
+  const shut = row("app_closed", "claude", "stopped");
+  assert.equal(X.actionText(zh, shut, ""), "同步邮件到一半，Open JobHunt 关掉了，没同步完");
+  assert.equal(X.actionText(en, shut, ""), "Email sync cut short: Open JobHunt was closed before it finished");
+  assert.equal(X.rowResult(zh, shut), "网页关掉了，没同步完");
+  assert.equal(X.rowResult(en, shut), "The app was closed, not finished");
+  assert.equal(X.reasonDetail(zh, shut), "同步到一半时 Open JobHunt 被关掉了（在终端按了 Ctrl+C，或关了终端）。这次没同步完，什么都没改；下次同步会补上。");
+  assert.equal(X.reasonDetail(en, shut), "Open JobHunt was closed partway through this sync (Ctrl+C in the terminal, or the terminal was closed). It didn't finish and nothing was changed; the next sync catches up.");
+  assert.equal(X.failKind(shut), "stopped");
+  for (const lang of [zh, en]) assert.doesNotMatch(X.actionText(lang, shut, "") + X.rowResult(lang, shut) + X.reasonDetail(lang, shut), /跳过|skipped|没同步成|didn't work|再试一次|Try again/i);
+  // the tailoring's own closed line keeps its words; a skip is still a skip
+  assert.equal(X.rowResult(zh, { action: "tailor", who: "background_ai", result: "stopped", blockedKind: null, why: "app_closed" }), "网页关掉了，没写完");
+  assert.equal(X.rowResult(zh, row("skipped", "claude", "stopped")), "你跳过了");
+  // each of its own reasons: the meaning of mail-text.ts failText, not "no finer reason"
+  const want = {
+    signed_out: "Claude Code 退出登录了，所以这次没同步。打开它登录一次就行。",
+    no_gmail: "Claude Code 里没接上 Gmail，或者断开了，所以这次没同步。在 Claude Code 的设置里把 Gmail 连上就行。",
+    lock: "为了安全这次没有读信：只能看邮件的限制没生效。",
+    quota: "Claude Code 的额度用完了，所以这次没同步。额度恢复后会照常同步。",
+    timeout: "同步了 10 分钟还没完，先停了。",
+    other: "没同步成，原因不明。你的资料没受影响。",
+  };
+  for (const [why, text] of Object.entries(want)) {
+    const r = row(why, "claude");
+    assert.equal(X.reasonDetail(zh, r), text, why);
+    assert.equal(X.rowResult(zh, r), "没同步成");
+    assert.equal(X.actionText(zh, r, ""), "这次同步邮件没成");
+    assert.equal(X.hasCjk(X.reasonDetail(en, r)), false);
+    assert.doesNotMatch(X.reasonDetail(zh, r), /没有更细的原因/);
+  }
+  // skipped by the user: not "AI was stopped"
+  const s = row("skipped", "codex", "stopped");
+  assert.equal(X.reasonDetail(zh, s), "你跳过了这一次。下次照常同步。");
+  assert.equal(X.rowResult(zh, s), "你跳过了");
+  assert.equal(X.actionText(en, s, ""), "Skipped this email sync");
+  assert.doesNotMatch(X.reasonDetail(zh, s), /AI 是停下的/);
+  // a sync that ran but read nothing (no job applied yet, or paused): never "synced" / "done", the meaning of Applications
+  const idle = (why) => row(why, "claude", "ok");
+  assert.equal(X.actionText(zh, idle("no_jobs"), ""), "这次没同步：还没有标过「已投」的岗位");
+  assert.equal(X.rowResult(zh, idle("no_jobs")), "没同步，还没有投的岗位");
+  assert.equal(X.reasonDetail(zh, idle("no_jobs")), "还没有标过「已投」的岗位，所以这次没同步，没读邮件。投了岗位后才会同步。");
+  assert.equal(X.actionText(en, idle("no_jobs"), ""), "Not synced: no job is marked as applied yet");
+  assert.equal(X.rowResult(en, idle("no_jobs")), "Not synced: nothing applied yet");
+  assert.equal(X.reasonDetail(en, idle("no_jobs")), "No job is marked as applied yet, so it didn't sync and no email was read. It starts once you have applied somewhere.");
+  assert.equal(X.actionText(zh, idle("paused"), ""), "这次没同步：好久没打开这个网页");
+  assert.equal(X.rowResult(zh, idle("paused")), "没同步，好久没打开网页");
+  assert.equal(X.reasonDetail(zh, idle("paused")), "好久没打开这个网页，这次就没同步，没读邮件；下次打开网页时会补上。");
+  assert.equal(X.actionText(en, idle("paused"), ""), "Not synced: this page wasn't opened for a long time");
+  assert.equal(X.rowResult(en, idle("paused")), "Not synced: page not opened for a while");
+  assert.equal(X.reasonDetail(en, idle("paused")), "This page wasn't opened for a long time, so it didn't sync and no email was read. It syncs when you open the page.");
+  for (const why of ["no_jobs", "paused"]) {
+    for (const s of [X.actionText(zh, idle(why), ""), X.rowResult(zh, idle(why))]) assert.doesNotMatch(s, /同步了|看了|做完了/, s);
+    for (const s of [X.actionText(en, idle(why), ""), X.rowResult(en, idle(why))]) assert.doesNotMatch(s, /Synced your|Checked|Done/, s);
+  }
+  // a sync that did read says so; the record has no field for who started it (by hand or the daily check), so it doesn't say
+  assert.equal(X.actionText(zh, row(null, "claude", "ok"), ""), "同步了邮件");
+  assert.equal(X.actionText(en, row(null, "claude", "ok"), ""), "Synced your email");
+  assert.equal(X.reasonDetail(zh, row(null, "claude", "ok")), "");
+  // other lines keep their own words
+  assert.equal(X.reasonDetail(zh, { action: "task_submit", who: "chat_ai", result: "refused", blockedKind: null, why: "not_subscription" }), "你没有允许用 API 付费。");
+  assert.match(X.kindStoppedText(zh, "mail", "ai", ""), /^你的 AI 按你的话停下了同步邮件/);
+  // the record uses the words of the pages: 同步, never 看邮件 / 看了邮件 / 没看成 (the read-only limit keeps "只能看邮件")
+  const lines = [X.whoText(zh, "mail"), X.kindTitle(zh, "mail"), X.kindStoppedText(zh, "mail", "web", ""), X.mailSkipNote(zh), X.stoppedRest(zh),
+    X.stoppedRest(zh, { tailor: false, mail: true }), X.logIntro(zh), X.logEmpty(zh), X.logIntro(zh, { tailor: false, mail: true }), X.logEmpty(zh, { tailor: false, mail: true }), X.actionText(zh, { action: "mail_skip", who: "mail", result: "ok", blockedKind: null }, "")];
+  for (const s of lines) assert.doesNotMatch(s, /看邮件|看了邮件|没看成|照常看|补看/, s);
+  assert.doesNotMatch(src("app/ai-log/page.tsx"), /t\("看邮件"/);
+});
+
 test("after a resume, what still waits is said; cut-short work can be closed and has no continue button yet", () => {
   assert.equal(X.resumedText(zh, 0, 0), "已恢复 AI。");
   assert.match(X.resumedText(zh, 1, 2), /^已恢复 AI。你单独停下的 1 件还停着，.*停下时有 2 件做到一半被中断，不会自己接着做，/);
   assert.match(X.resumedText(en, 1, 1), /^AI is resumed\. The one you stopped on its own stays stopped: .* One thing cut short by the stop will not carry on by itself: /);
+  // the list ("N 件在做") is not on the pages yet (app/template.tsx has only the stopped lines): nothing points to it
+  assert.match(src("components/guard-flags.ts"), /RUNNING_LIST_MOUNTED = false/);
+  assert.doesNotMatch(src("app/template.tsx") + src("app/layout.tsx"), /import \{[^}]*\bAiStop\b/);
+  assert.equal(X.stopTitle(zh, 3), "点一下，正在做的 3 件和以后的都停下，直到你点恢复。");
+  for (const s of [X.resumedText(zh, 1, 2), X.resumedText(zh, 0, 2), X.stopTitle(zh, 3), X.stopTitle(zh, 0)]) assert.doesNotMatch(s, /清单|件在做/, s);
+  for (const s of [X.resumedText(en, 1, 2), X.stopTitle(en, 3), X.stopTitle(en, 0)]) assert.doesNotMatch(s, /the list|running" on the left/, s);
+  // once the list is mounted, the pointer to it comes back
+  assert.match(X.stopTitle(zh, 3, true), /只停一件：点左边的「3 件在做」。/);
   assert.equal(X.cutText(zh, { kind: "tailor", card: 3, at: "x", company: "Brightline Retail", title: "Data Analyst" }, "14:30").name, "Brightline Retail · Data Analyst");
   assert.equal(X.cutText(zh, { kind: "tailor", card: 3, at: "x" }, "14:30").step, "写材料做到一半，停下所有 AI 时中断了（14:30）");
   assert.equal(X.countText(zh, 0, 0, false, 2), "2 件中断");
@@ -182,7 +293,7 @@ test("the email check is skipped, never paused, and only while it runs", () => {
   const list = src("components/AiRunning.tsx");
   assert.match(list, /if \(k === "mail"\) \{ rows\.push\(.*scope: null, skip: true \}\); continue; \}/, "a running mail row: skip, no pause");
   assert.doesNotMatch(list.replace(/if \(k === "mail"\)[^\n]*/, ""), /skip: true/, "only the running mail row has the skip button");
-  assert.match(X.mailSkipNote(zh), /只结束这一次，下次照常看/);
+  assert.match(X.mailSkipNote(zh), /只结束这一次，下次照常同步/);
   assert.match(src("components/guard-client.ts"), /\/api\/guard\/mail-skip/);
 });
 
@@ -197,43 +308,49 @@ test("the daily number has its own request; a lost backup offers a new one", () 
   assert.match(src("components/guard-client.ts"), /\/api\/guard\/backup/);
 });
 
-test("the record and the stop button claim what is guarded today: background writing yes, the email check not yet (a switch each)", () => {
+test("the record and the stop button claim what is guarded today: background writing and email sync (a switch each)", () => {
   const flags = src("components/guard-flags.ts");
   assert.match(flags, /export const TAILOR_GUARDED = true;/, "\"Tailor materials\" goes through the guard (lib/tailor-run.ts)");
-  assert.match(flags, /export const MAIL_GUARDED = false;/, "the email check is not started by this app yet");
+  assert.match(flags, /export const MAIL_GUARDED = true;/, "email sync goes through the guard (lib/mail-auto-core.ts)");
   assert.doesNotMatch(flags, /BACKGROUND_AI_GUARDED/, "one switch for both said too little of one or too much of the other");
   assert.match(src("lib/tailor-run.ts"), /guard\.begin\(\{ actor: "background_ai", action: "tailor"/);
+  assert.match(src("lib/mail-auto-core.ts"), /G\.begin\(\{ actor: "mail", action: "mail_check"/);
   const five = [X.logIntro, X.logEmpty, X.stoppedRest, (t, on) => X.profileLogLine(t, null, on), (t, on) => X.profileLogLine(t, { total: 4, blocked: 1 }, on)];
-  // as the switches stand: writing is named, the email check is not
+  // as the switches stand (both): each is named or the sentence says "everything"; email is named the way its pages do (同步)
   for (const f of five) {
-    assert.match(f(zh), /写材料|写的材料/, f(zh));
-    assert.doesNotMatch(f(zh), /每件事|看邮件|任何新的事/, f(zh));
-    assert.match(f(en), /materials/i, f(en));
-    assert.doesNotMatch(f(en), /Everything AI|Every AI|email|starts nothing new/i, f(en));
+    assert.match(f(zh), /写材料|写的材料|每件事/, f(zh));
+    assert.match(f(zh), /同步邮件|每件事/, f(zh));
+    assert.doesNotMatch(f(zh), /看邮件|每天自动/, f(zh));
+    assert.match(f(en), /materials|written|Every AI/i, f(en));
+    assert.match(f(en), /email|Every AI/i, f(en));
+    assert.doesNotMatch(f(en), /daily email check/i, f(en));
   }
+  assert.match(X.stopTitle(zh, 0), /同步邮件/);
   assert.doesNotMatch(X.stopTitle(zh, 0), /看邮件/);
-  assert.match(X.logIntro(zh), /对话里让 AI 做的事/);
-  assert.match(X.logIntro(zh), /交给插件填表/);
+  assert.match(X.logIntro(zh), /同步邮件（你点的和后台定时看的）/);
   assert.match(X.logIntro(zh), /记录改不动，被动过会看得出来/);
-  assert.equal(X.profileLogLine(zh, { total: 4, blocked: 1 }), "这个网页启动 AI 写的材料、你的 AI 在对话里做的事和交给插件的岗位都有记录。最近 7 天 4 件，拦下 1 次。");
-  assert.equal(X.stoppedRest(zh), "点「恢复 AI」之前，不会再写材料，你的 AI 在对话里改不了你的资料、交不了简历，插件也拿不到岗位资料去填表。");
-  assert.deepEqual(X.logChipsShown(), { writing: true, mail: false }, "the 'Writing' filter is there, 'Email' is not while nothing can be under it");
+  assert.equal(X.profileLogLine(zh, { total: 4, blocked: 1 }), "AI 做过的每件事都有记录。最近 7 天 4 件，拦下 1 次。");
+  assert.equal(X.stoppedRest(zh), "点「恢复 AI」之前，不会再写材料、同步邮件、填表或改你的资料。");
+  assert.deepEqual(X.logChipsShown(), { writing: true, mail: true }, "both filters: something can be under each");
   // each switch alone, both, none: every place follows its own switch, in both languages
   const none = { tailor: false, mail: false }, mail = { tailor: false, mail: true }, tailor = { tailor: true, mail: false }, both = { tailor: true, mail: true };
   for (const f of five) {
-    assert.doesNotMatch(f(zh, none), /写材料|写的材料|看邮件/, f(zh, none));
+    assert.doesNotMatch(f(zh, none), /写材料|写的材料|同步邮件|看邮件/, f(zh, none));
     assert.doesNotMatch(f(en, none), /materials|email/i, f(en, none));
-    assert.match(f(zh, mail), /看邮件/); assert.doesNotMatch(f(zh, mail), /写材料|写的材料/, f(zh, mail));
+    assert.match(f(zh, mail), /同步邮件/); assert.doesNotMatch(f(zh, mail), /写材料|写的材料|看邮件/, f(zh, mail));
     assert.match(f(en, mail), /email/i); assert.doesNotMatch(f(en, mail), /materials/i, f(en, mail));
-    assert.equal(f(zh, tailor), f(zh)); assert.equal(f(en, tailor), f(en));
+    assert.doesNotMatch(f(zh, tailor), /同步邮件|看邮件/, f(zh, tailor));
+    assert.equal(f(zh, both), f(zh)); assert.equal(f(en, both), f(en));
     // both: each is named, or the sentence says "everything"
-    assert.match(f(zh, both), /写材料|每件事/); assert.match(f(zh, both), /看邮件|每件事/);
+    assert.match(f(zh, both), /写材料|每件事/); assert.match(f(zh, both), /同步邮件|每件事/);
     assert.match(f(en, both), /materials|written|Every AI/i); assert.match(f(en, both), /email|Every AI/i);
     for (const on of [none, mail, tailor, both]) assert.equal(X.hasCjk(f(en, on)), false, f(en, on));
   }
   assert.equal(X.profileLogLine(zh, { total: 4, blocked: 1 }, none), "你的 AI 在对话里做的事和交给插件的岗位都有记录。最近 7 天 4 件，拦下 1 次。");
-  assert.match(X.logIntro(zh, both), /写材料、看邮件、填表/);
+  assert.match(X.logIntro(zh, both), /写材料、同步邮件（你点的和后台定时看的）、填表/);
   assert.equal(X.profileLogLine(zh, null, both), "AI 做过的每件事都有记录。");
+  assert.equal(X.profileLogLine(zh, null, mail), "同步邮件、你的 AI 在对话里做的事和交给插件的岗位都有记录。");
+  assert.equal(X.stoppedRest(zh, mail), "点「恢复 AI」之前，不会同步邮件，你的 AI 在对话里改不了你的资料、交不了简历，插件也拿不到岗位资料去填表。");
   assert.deepEqual([X.logChipsShown(none), X.logChipsShown(mail), X.logChipsShown(both)], [{ writing: false, mail: false }, { writing: false, mail: true }, { writing: true, mail: true }]);
   // the pages take the words from here, not their own copies; the record's filters and the API guide's note follow the same two switches
   const pages = [src("app/ai-log/page.tsx"), src("app/profile/page.tsx"), src("app/settings/page.tsx")].join("\n");
@@ -446,7 +563,12 @@ test("the API guide says first that it can't be used yet, and offers nothing to 
   const p = src("app/help/api/page.tsx");
   assert.match(p, /现在还不能用 API，开关还没放开，先不用照下面做。/);
   assert.match(p, /copy=\{live\}/);
-  assert.match(p, /「每天看邮件」也还没上线，那是以后的事。/);
+  assert.match(p, /「同步邮件」也还没上线，那是以后的事。/);   // kept for before the email check was connected
+  // now it is (MAIL_GUARDED): that line is not shown, and the page names what it starts by itself, plan only (it does start
+  // some: "never starts an AI by itself" would be untrue)
+  assert.match(p, /const mailLive = MAIL_GUARDED;/);
+  assert.match(p, /这个网页自己启动的 AI（写材料、同步邮件）现在只走订阅/);
+  assert.doesNotMatch(p, /还不会自己启动 AI|does not start an AI by itself/);
   assert.match(src("app/help/api/CopyCode.tsx"), /\{canCopy && </);
 });
 

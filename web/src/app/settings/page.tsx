@@ -24,10 +24,18 @@ import { AiTool } from "./AiTool";
 import { BigCompanies } from "./BigCompanies";
 import { BigSummary } from "./big-summary";
 import { Language } from "./Language";
-import { MailSync, mailSummary } from "./MailSync";
+import { MailSync } from "./MailSync";
+import { mailLine } from "./mail-summary";
 import { StandardAnswers } from "./StandardAnswers";
+import { LOCKED_INTRO, LOCKED_TITLE, lockedFor, MAX_TEXT } from "@/lib/writing";
+import { writing } from "@/lib/writing-server";
+import { WritingList } from "./WritingList";
+import { WritingSummary } from "./writing-summary";
 
 export const generateMetadata = () => titled("设置", "Settings");
+
+/** The moment the page is drawn: the writing lists say "今天 14:05" from it, the same on the server and in the browser. */
+const readNow = async () => Date.now();
 
 /** Things AI did in the last 7 days, and how many of them were a blocked attempt to send personal information out. */
 async function weekOfLog() {
@@ -50,6 +58,7 @@ export default async function Settings() {
   const { locale, t } = await getT();
   const [p0, jar, ai, log, state, refresh] = await Promise.all([getProfile(user.id), cookies(), aiTools(user.id), weekOfLog().catch(() => null), guard.status().catch(() => null), refreshView()]);
   const p = p0!;
+  const mailNow = await mailLine(t);
   const open = readOpen(jar.get(SETTINGS_OPEN)?.value);
   const at = (id: string) => ({ id, open: open.includes(id), heading: "h3" as const });
   const auth = applyAuth(p.onboarding), legal = legalFillOf(p);
@@ -64,6 +73,10 @@ export default async function Settings() {
   ].filter(Boolean).join(sep);
   const read = !!p.onboarding?.notice_read_at;
   const about = "mb-3 max-w-3xl text-sm text-slate-600";
+  // how resumes and written answers are written (WritingList.tsx); the summary beside each title follows the list (writing-summary.tsx)
+  const [wResume, wAnswers] = await Promise.all([writing.list(user.id, "resume", p.timezone), writing.list(user.id, "answers", p.timezone)]);
+  const wNow = (l: typeof wResume) => ({ count: l.count, changed: l.changed, aiToday: l.ai_today.added + l.ai_today.changed + l.ai_today.removed > 0 });
+  const wAt = await readNow();
   return (
     <div className={page.work}>
       <div className="mb-1 flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -87,6 +100,14 @@ export default async function Settings() {
             <StandardAnswers locale={locale} legal={legal} visa={p.visa_status ?? null} f1Work={f1Work(p.onboarding)} needsSponsor={p.needs_sponsor ?? null} voluntary={voluntaryOf(p.onboarding)} />
           </Section>
         </SectionGroup>
+        <SectionGroup id="writing" title={t("写法", "Writing")}>
+          <Section {...at("resume-style")} title={t("简历写法", "How resumes are written")} summary={<WritingSummary locale={locale} area="resume" initial={wNow(wResume)} />}>
+            <WritingList locale={locale} area="resume" initial={wResume} locked={lockedFor("resume")} lockedTitle={LOCKED_TITLE} lockedIntro={LOCKED_INTRO} maxText={MAX_TEXT} tz={p.timezone ?? null} now={wAt} />
+          </Section>
+          <Section {...at("answer-style")} title={t("简答题写法", "How answers are written")} summary={<WritingSummary locale={locale} area="answers" initial={wNow(wAnswers)} />}>
+            <WritingList locale={locale} area="answers" initial={wAnswers} locked={lockedFor("answers")} lockedTitle={LOCKED_TITLE} lockedIntro={LOCKED_INTRO} maxText={MAX_TEXT} tz={p.timezone ?? null} now={wAt} />
+          </Section>
+        </SectionGroup>
         <SectionGroup id="group-ai" title={t("AI 和岗位更新", "AI and job updates")}>
           <Section {...at("ai")} title={t("定制材料用的 AI", "AI for tailoring")} summary={ai.tool?.name ?? ""} missing={ai.tool ? "" : t("没找到", "Not found")}>
             <AiTool locale={locale} tool={ai.tool} found={ai.found} />
@@ -98,9 +119,12 @@ export default async function Settings() {
           <Section {...at("big-companies")} title={t("大公司岗位", "Big-company jobs")} summary={<BigSummary locale={locale} initial={{ on: refresh.extra.choice === "on", n: refresh.extra.counts.in_library }} />}>
             <BigCompanies locale={locale} onboarded={!!p.onboarded_at} initial={refresh} />
           </Section>
-          {/* a stand-in until the email line is merged: one file to replace (MailSync.tsx) */}
-          <Section {...at("email-alerts")} title={t("邮件跟踪", "Email tracking")} summary={mailSummary(t)}>
-            <MailSync t={t} />
+          {/* email sync (MailSync.tsx: the background switch, the last sync, "Sync email", disconnect); the line beside the title
+              comes from the server (mail-summary.ts): not connected is said in amber and opens the section */}
+          <Section {...at("email-alerts")} title={t("邮件跟踪", "Email tracking")} summary={mailNow.summary} missing={mailNow.missing}>
+            <p className={about} data-email-tracking>{t("同步时，你的 AI 去 Gmail 看投过的岗位有没有回音，测评、面试、拒信自动记好。可以随时手动同步，也可以打开后台定时看。",
+              "When you sync, your AI looks in Gmail for replies about jobs you applied to and records tests, interviews and rejections. Sync by hand any time, or turn on the background check.")}</p>
+            <MailSync locale={locale} />
           </Section>
         </SectionGroup>
         <SectionGroup id="group-other" title={t("其他", "Other")}>

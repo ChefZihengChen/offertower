@@ -56,7 +56,9 @@ export type FactView = { id: number; kind: string; statement?: string; en?: stri
   org_orig?: string | null; role_orig?: string | null } & Record<string, unknown>;
 /** The parts of taskGet's answer used here. */
 export type TailorTask = {
-  facts: FactView[]; needs_english: number[]; rules: string; resume_schema: unknown; job: { company?: string | null; title?: string | null; url?: string | null };
+  facts: FactView[]; needs_english: number[]; rules: string; resume_schema: unknown;
+  /** the user's own list of how things are written (lib/writing.ts): for the writer only, in what it reads (stdin); the reviewer never gets it */
+  writing?: { resume: string[]; answers: string[] }; job: { company?: string | null; title?: string | null; url?: string | null };
   posting: string; posting_note: string; base_resume: unknown; questions: { id: string; question?: string; options?: string[] }[]; review_rules: string; result: string;
   /** the language the user reads: the gaps and the reviewer's reasons are written in it, and nothing else */
   gaps_language?: string;
@@ -114,9 +116,11 @@ export function extractJson(text: string): Record<string, unknown> | null {
 export const writerSystem = (t: TailorTask) =>
   "You tailor a one-page US resume and the written answers of an application form to one job. You have no tools: everything you need is in the message, "
   + "and your whole reply is one JSON object, nothing before or after it. Leave out \"review\": someone else reviews.\n\n"
-  + `${t.rules}\n\n${t.result}\n\n${t.posting_note} What you have to tell the user goes in "gaps", in the same language as the other gaps.`;
+  + `${t.rules}\n\n${t.result}\n\n${t.posting_note} What you have to tell the user goes in "gaps", in the same language as the other gaps.\n\n`
+  + "The message has \"writing\": the user's own list of how the resume and the written answers are written. Write by it; where it clashes with the rules above, the rules win.";
 
-const taskInput = (t: TailorTask) => ({ gaps_language: t.gaps_language, job: t.job, posting: t.posting, facts: t.facts, needs_english: t.needs_english, base_resume: t.base_resume, questions: t.questions, resume_schema: t.resume_schema });
+// writing: the user's list is the writer's alone, and it goes in the message (stdin), not in the system text, which on Claude Code is on the command line
+const taskInput = (t: TailorTask) => ({ gaps_language: t.gaps_language, job: t.job, posting: t.posting, facts: t.facts, needs_english: t.needs_english, base_resume: t.base_resume, questions: t.questions, resume_schema: t.resume_schema, writing: t.writing });
 
 export const writerInput = (t: TailorTask) => JSON.stringify(taskInput(t));
 

@@ -15,6 +15,15 @@
 //                                         with apply_auth or apply_style is refused (code user_only): only the user changes it, on the web page
 //                                         profile get lists in ask_user what only the user can answer on the web page (key and link), read-only the same way
 //   node oj.mjs facts get | add <file>    read the facts (each has an id) / add facts ({ source, facts })
+//   node oj.mjs facts edit <file>         put one fact right on what the user said: { source (their words), id, and any of statement, org, role, start, end, kind, category }.
+//                                         kind may be "publication" (a paper, poster or patent) or "other" with a `category` of the user's own (at most 20 characters); `facts get` lists `categories`
+//   node oj.mjs facts remove <file>       delete facts the user asked to have deleted: { source (their words), ids: [fact numbers] }
+//   node oj.mjs prefs list                the user's two lists of how things are written: "resume" and "answers" (each item: n, id, text, version, who changed it),
+//                                         what cannot be changed (`locked`), and `ready`: how many finished materials were written before (tell the user they can press "Tailor again")
+//   node oj.mjs prefs add <file>          { area: "resume"|"answers", text (at most 200 characters), said (the user's own words, required) }
+//   node oj.mjs prefs edit <file>         { area, n or id, text, version (from prefs list), said }; 422 changed (with the item as it is now) when it changed since you read it
+//   node oj.mjs prefs remove <file>       { area, n or id, version, said }
+//   node oj.mjs prefs reset <file>        { area, said }: that list back to the defaults. Each of these can be taken back in the AI log on the web page
 //   node oj.mjs interview next            what the profile still needs, experience by experience
 //   node oj.mjs tasks                     every open task (each has "id" and "card", the job's number on the web page)
 //   node oj.mjs task get <id>             everything one task needs; <id> is a task id, or card:<n> for job #n on the page
@@ -53,7 +62,8 @@ const HELP = `usage: node oj.mjs <command>
   doctor
   stop [card:n] [--only tailor|fill|mail|chat]
   profile get [--reveal] | profile set <file>
-  facts get | facts add <file>
+  facts get | facts add <file> | facts edit <file> | facts remove <file>
+  prefs list | prefs add <file> | prefs edit <file> | prefs remove <file> | prefs reset <file>
   interview next
   tasks
   task get <id|card:n> | task submit <id|card:n> <file>
@@ -231,6 +241,10 @@ switch (cmd === "stop" ? "stop" : `${cmd ?? ""} ${sub ?? ""}`.trim()) {
   case "profile set": await call("POST", "profile", readJson(a)); break;
   case "facts get": await call("GET", "facts"); break;
   case "facts add": await call("POST", "facts", readJson(a)); break;
+  case "facts edit": await call("POST", "facts/edit", readJson(a)); break;
+  case "facts remove": await call("POST", "facts/remove", readJson(a)); break;
+  case "prefs list": await call("GET", "prefs/list"); break;
+  case "prefs add": case "prefs edit": case "prefs remove": case "prefs reset": await call("POST", `prefs/${sub}`, readJson(a)); break;
   case "interview next": await call("GET", "interview"); break;
   case "tasks": await call("GET", "tasks"); break;
   case "applied list": await call("GET", "applied/list"); break;

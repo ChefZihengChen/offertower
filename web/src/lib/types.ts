@@ -139,6 +139,7 @@ export type Fact = {
   // quote is then without what was corrected, quote_before is the whole of it (for /profile; no AI is shown it), gone_dates back no
   // heading, dates_told are the dates on file when another fact's (by) count.
   content: { statement: string; org?: string | null; role?: string | null; start?: string | null; end?: string | null; numbers?: string[]; quote?: string | null;
+             /** the user's own name for a kind of fact (kind "other"): "Certificates"; lib/fact-kinds.ts */ category?: string | null;
              en?: string | null; org_orig?: string | null; role_orig?: string | null; was?: Was[];
              quote_before?: string | null; gone_dates?: string[]; dates_told?: { start: string | null; end: string | null; by: number } };
   source_turn: number | null;

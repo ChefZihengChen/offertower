@@ -6,6 +6,7 @@ import { useLocale } from "./LocaleProvider";
 import { btn, focusRing, link } from "./ui";
 import { dismissInterrupted, resumeAi, skipMail, stopAi, type Scope } from "./guard-client";
 import { refreshGuard } from "./useGuardState";
+import { MAIL_CHANGED } from "./MailFailDialog";
 import { tFor } from "@/lib/i18n";
 import { chatPausedNote, clock, cutNote, goneJob, cutText, cutTitle, kindOf, kindTitle, listJobName, mailSkipDone, mailSkipNote, pausedStep, runStep, type GuardState, type Kind, type T } from "./guard-text";
 
@@ -94,6 +95,8 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
     await refreshGuard();
     setBusy(null);
     if (!r.ok) setErr(key + ":s"); else setNotice(mailSkipDone(t));
+    // the same run is the line at the top of Applications ("Skip this run" there): it reads again at once
+    window.dispatchEvent(new Event(MAIL_CHANGED));
   }
   async function dismiss(key: string, scope: Scope | "all") {
     setBusy(key); setErr(null);
