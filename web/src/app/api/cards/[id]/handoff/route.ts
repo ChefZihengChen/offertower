@@ -23,7 +23,8 @@ export async function GET(req: Request, ctx: RouteContext<"/api/cards/[id]/hando
   const id = Number((await ctx.params).id);
   // stopped: nothing goes to the extension; a plain 403 (the extension reads only 403 as "stopped"). The guard's stop is checked first,
   // then the user's own authorization below.
-  const blocked = gateForExtension(Number.isInteger(id) ? `card:${id}` : null);
+  // (card 0 is the page's own question "may the extension fill?", and ?warm=1 the warm-up at page load: answered, not logged)
+  const blocked = gateForExtension(Number.isInteger(id) ? `card:${id}` : null, { quiet: new URL(req.url).searchParams.has("warm") });
   if (blocked) return blocked;
   const u = await getUser();
   // The user chose that the app only prepares materials ("materials"): nothing the extension could fill leaves the server

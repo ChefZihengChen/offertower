@@ -18,3 +18,9 @@ test("ext/allowed and the hand-over both ask the guard first, then the user's au
   }
   assert.match(read("ext", "allowed", "route.ts"), /gateForExtension\(`card:\$\{t\.cardId\}`, \{ token: body\?\.token \}\)/, "the card and the token's age are given to the gate");
 });
+
+test("the page's own question (card 0) and the warm-up at page load are answered while AI is stopped but never written to the AI log (user report: one line more at every refresh)", () => {
+  const gate = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "lib", "guard", "index.ts"), "utf8");
+  assert.match(gate, /if \(r && !o\.quiet && card !== 0\) \{/, "the log line needs a real job and a request that is not the warm-up");
+  assert.match(read("cards", "[id]", "handoff", "route.ts"), /gateForExtension\([^\n]*quiet: new URL\(req\.url\)\.searchParams\.has\("warm"\)/);
+});
