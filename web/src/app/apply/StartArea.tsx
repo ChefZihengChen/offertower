@@ -137,7 +137,7 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
     const next = nextOf(items, isApplied);
     const nameOf = (id: number) => names[id]?.company ?? `#${id}`;
     const words: Record<RowAction, string> = { focus: t("切过去", "Switch to it"), look: t("切过去看看", "Take a look"), reopen: t("重新打开", "Reopen"),
-      self: t("自己填 →", "Fill it in yourself →"), mark: t("标为已投", "Mark as applied"), undo: t("撤销", "Undo") };
+      self: t("自己填 →", "Fill it in yourself →"), job: t("看材料 →", "See materials →"), mark: t("标为已投", "Mark as applied"), undo: t("撤销", "Undo") };
     card = (
       <section data-batch aria-label={t("这一批", "This batch")} className="mt-3 rounded-lg border border-blue-200 bg-blue-50/50">
         <h2 className="px-4 pt-3 text-sm font-semibold" aria-live="polite">{t(`这一批：已提交 ${sent} / ${k}`, `This batch: ${sent} of ${k} submitted`)}</h2>
@@ -145,7 +145,7 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
           {items.map((i) => {
             const applied = isApplied(i.card_id);
             const ok = isSent(i, applied);
-            const bad = !ok && (i.state === "no_form" || i.state === "timeout" || i.state === "closed" || (i.state === "filled" && !i.filled));
+            const bad = !ok && (i.state === "no_form" || i.state === "timeout" || i.state === "closed" || i.state === "stopped" || (i.state === "filled" && !i.filled));
             return (
               <li key={i.card_id} data-batch-row={i.card_id} data-state={i.state} className="px-4 py-2.5 sm:flex sm:items-center sm:gap-4">
                 <div className="min-w-0 sm:flex-1">
@@ -154,8 +154,8 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:mt-0 sm:max-w-[60%] sm:justify-end">
                   <span data-batch-text className={`text-sm ${ok ? "text-emerald-700" : bad ? "text-amber-800" : "text-slate-700"}`}>{bad && <span aria-hidden>! </span>}{rowText(t, i, applied)}</span>
-                  {rowActions(i, applied).map((a) => a === "self"
-                    ? <Link key={a} href={`/apply/${i.card_id}`} className={`inline-flex min-h-10 items-center text-sm sm:min-h-8 ${link}`}>{words[a]}</Link>
+                  {rowActions(i, applied).map((a) => a === "self" || a === "job"
+                    ? <Link key={a} href={`/apply/${i.card_id}`} data-act={a} aria-label={`${words[a]}${t("：", ": ")}${nameOf(i.card_id)}`} className={`inline-flex min-h-10 items-center text-sm sm:min-h-8 ${link}`}>{words[a]}</Link>
                     : <button key={a} type="button" data-act={a} disabled={busy} onClick={() => act(a, i)} aria-label={`${words[a]}${t("：", ": ")}${nameOf(i.card_id)}`}
                         className={a === "mark" || a === "undo" ? `min-h-10 text-sm sm:min-h-8 ${btn.text}` : SMALL}>{words[a]}</button>)}
                 </div>

@@ -20,7 +20,9 @@ export function canBatch(version: string | null | undefined): boolean {
   return true;
 }
 
-const STATES = ["waiting", "filling", "on_focus", "filled", "no_form", "timeout", "closed", "submitted"] as const;
+/** stopped: the app said only this job's AI is stopped (403 card_stopped). The extension dropped its pack and froze its form (what was
+ *  filled stays there, nothing is submitted); the rest of the batch goes on. It stays "stopped" until the job is handed over again. */
+const STATES = ["waiting", "filling", "on_focus", "filled", "no_form", "timeout", "closed", "submitted", "stopped"] as const;
 export type ItemState = (typeof STATES)[number];
 /** marked: "submitted" because the user said so on the app's page, not because the extension saw it. */
 export type BatchItem = { card_id: number; state: ItemState; filled: number; left: number; check: number; captcha: boolean; marked: boolean };
@@ -66,6 +68,9 @@ export function planOf(o: { auth: ApplyAuth; version: string | null; noHeader: b
 export const isSent = (i: BatchItem, applied: boolean) => i.state === "submitted" || applied;
 /** The extension could not fill this form, or its tab is gone: the job's own page is where to do it by hand. */
 export const byHand = (i: BatchItem) => i.state === "no_form" || i.state === "timeout" || i.state === "closed";
+/** This job's AI was stopped while its form was open. Not "by hand" on the job's page: there "自动申请" stays, because once the user
+ *  resumes the job it hands a new pack over (switching to the old tab would not: the extension no longer holds this job). */
+export const isStopped = (i: BatchItem) => i.state === "stopped";
 
 /** What a row says. "Filled" and its numbers only after the extension reported them. */
 export function rowText(t: T, i: BatchItem, applied = false): string {
@@ -85,12 +90,16 @@ export function rowText(t: T, i: BatchItem, applied = false): string {
     case "submitted": return "";   // said above
     case "timeout": return t("没填完，请切过去看看", "Not finished, please take a look");
     case "closed": return t("标签页关了，还没提交", "Tab closed, not submitted");
+    // past tense: still true after the user resumed the job (the row stays until the job is handed over again)
+    case "stopped": return i.filled ? t(`这个岗位的 AI 停下了，已填的 ${i.filled} 项留在表上，没有提交`, `AI for this job was stopped: the ${i.filled} filled in stay on the form, not submitted`)
+      : t("这个岗位的 AI 停下了，这张表没有提交", "AI for this job was stopped, the form was not submitted");
   }
 }
 
 /** focus: switch to the tab. look: the same, worded for a form that went wrong. reopen: the tab was closed. self: the
- *  job's own page, to copy the answers. mark: the user says it was sent. undo: take that back. */
-export type RowAction = "focus" | "look" | "reopen" | "self" | "mark" | "undo";
+ *  job's own page, to copy the answers. job: the job's own page, for a job whose AI was stopped: its answers, and "自动申请",
+ *  which hands it over again once the user resumed it. mark: the user says it was sent. undo: take that back. */
+export type RowAction = "focus" | "look" | "reopen" | "self" | "job" | "mark" | "undo";
 export function rowActions(i: BatchItem, applied = false): RowAction[] {
   if (i.state === "submitted" && !i.marked) return [];
   if (applied || i.marked) return ["undo"];
@@ -100,6 +109,9 @@ export function rowActions(i: BatchItem, applied = false): RowAction[] {
     case "filled": return [i.filled ? "focus" : "look", "mark"];
     case "no_form": case "timeout": return ["look", "self", "mark"];
     case "closed": return ["reopen", "mark"];
+    // no "switch to it" or "reopen": the extension holds no pack for it any more, so the tab would not be filled (and one that was
+    // closed would be opened empty and called "filling"). Going on is from the job's own page.
+    case "stopped": return ["job", "mark"];
     default: return [];
   }
 }
@@ -124,9 +136,9 @@ export function fillStopOf(body: unknown, state: StopState): FillStop | null {
 export const unsureText = (t: T) => t("没能确认你的授权，所以先不打开申请表。请刷新这一页再试。", "Could not confirm what you allow, so the form was not opened. Reload this page and try again.");
 
 /** The row "Continue" goes to: the first one not sent that can still be filled, one that is open before one that waits.
- *  Never a page without a form, a form that got stuck or a closed tab: their own rows say what to do. */
+ *  Never a page without a form, a form that got stuck, a closed tab or a job whose AI was stopped: their own rows say what to do. */
 export function nextOf(items: BatchItem[], applied: (id: number) => boolean): BatchItem | null {
-  const can = items.filter((i) => !isSent(i, applied(i.card_id)) && !byHand(i));
+  const can = items.filter((i) => !isSent(i, applied(i.card_id)) && !byHand(i) && !isStopped(i));
   return can.find((i) => i.state !== "waiting") ?? can[0] ?? null;
 }
 /** Nothing to continue with, but not all sent: what is left, and what the user can do about it (the rows have the buttons). */
@@ -136,6 +148,14 @@ export function stuckText(t: T, items: BatchItem[], applied: (id: number) => boo
   if (all("no_form")) return t(`剩下 ${n} 份没找到申请表，点「自己填」可以自己填，也可以移走。`, `${n} left without a form: use "Fill it in yourself" to do it by hand or remove it.`);
   if (all("timeout")) return t(`剩下 ${n} 份插件没填完，点「自己填」按准备好的答案填。`, `${n} left that the extension did not finish: use "Fill it in yourself" and the prepared answers.`);
   if (all("closed")) return t(`剩下 ${n} 份的标签页关了，还要投就点「重新打开」。`, `${n} left with the tab closed: press "Reopen" if you still want to apply.`);
+  // where to resume: the words of components/stage-text.ts (resumeAt, one job)
+  if (all("stopped")) {
+    const it = n === 1 ? "it" : "them";
+    return t(`剩下 ${n} 份的 AI 停下了。要插件重新填：先点页面上方黄条里的「看是哪几个」，给${n === 1 ? "这个岗位" : "它们"}点「恢复」（已经恢复了就跳过这步），再点「看材料」，在那一页点「自动申请」（会开新标签页从头填）。也可以照材料页的答案自己填。`,
+      `${n} left whose AI was stopped. To have the extension fill ${it} again: press "Show which" in the yellow bar at the top of the page and "Resume" for ${n === 1 ? "the job" : "each job"} (skip this if resumed already), then "See materials" and "Auto-fill application" there (it opens a new tab and starts over). Or fill ${it} in yourself with the answers there.`);
+  }
+  if (left.some((i) => i.state === "stopped")) return t(`剩下 ${n} 份没法直接继续，按各自那一行的按钮来。AI 停下的那份，恢复后在「看材料」里重新点「自动申请」。`,
+    `${n} left that cannot simply continue: use the buttons in each row. For a job whose AI was stopped, resume it, then press "Auto-fill application" again under "See materials".`);
   return t(`剩下 ${n} 份没法直接继续，在各自那一行选「自己填」或「重新打开」。`, `${n} left that cannot simply continue: choose "Fill it in yourself" or "Reopen" in each row.`);
 }
 export const allSent = (items: BatchItem[], applied: (id: number) => boolean) => items.length > 0 && items.every((i) => isSent(i, applied(i.card_id)));

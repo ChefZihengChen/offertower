@@ -128,6 +128,43 @@ test("where Continue goes, and when the batch is done", () => {
   assert.equal(B.allSent([], () => true), false);
 });
 
+// The app said only this job's AI is stopped (card_stopped): the extension froze that one form and calls its row "stopped".
+test("a job whose AI was stopped stays in the batch, says so, and is never where Continue goes", () => {
+  const ok = { source: "jh-ext", type: "batch-state", for: "push", ok: true, active: true, rejected: [] };
+  const got = B.readState({ ...ok, items: [item({ card_id: 1, state: "stopped", filled: 9 }), item({ card_id: 2 })] });
+  assert.deepEqual(got.batch.items.map((i) => [i.card_id, i.state, i.filled]), [[1, "stopped", 9], [2, "filled", 12]], "the row is not dropped");
+  assert.equal(got.batch.active, true);
+
+  const stopped = item({ state: "stopped", filled: 9 });
+  assert.equal(B.rowText(zh, stopped), "这个岗位的 AI 停下了，已填的 9 项留在表上，没有提交");
+  assert.equal(B.rowText(en, stopped), "AI for this job was stopped: the 9 filled in stay on the form, not submitted");
+  assert.equal(B.rowText(zh, item({ state: "stopped", filled: 0 })), "这个岗位的 AI 停下了，这张表没有提交");
+  assert.equal(B.rowText(en, item({ state: "stopped", filled: 0 })), "AI for this job was stopped, the form was not submitted");
+  for (const t of [zh, en]) assert.doesNotMatch(B.rowText(t, stopped), /填好了|Filled,|✓/, "never called filled or sent");
+  // no switching or reopening (the extension holds nothing for it, the tab would not be filled): the job's page, or "mark as applied"
+  assert.deepEqual(B.rowActions(stopped), ["job", "mark"]);
+  for (const a of ["focus", "look", "reopen"]) assert.ok(!B.rowActions(stopped).includes(a), a);
+  // the user marked it applied (they sent it by hand): marked, with undo, like any other row
+  assert.equal(B.rowText(zh, stopped, true), "已标为已投");
+  assert.deepEqual(B.rowActions(stopped, true), ["undo"]);
+
+  assert.equal(B.isSent(stopped, false), false, "not counted as submitted");
+  assert.equal(B.isStopped(stopped), true);
+  assert.equal(B.byHand(stopped), false, "the job's page keeps Auto-fill for it, for after it is resumed");
+  const none = () => false;
+  assert.equal(B.nextOf([stopped], none), null);
+  assert.equal(B.nextOf([item({ card_id: 1, state: "stopped" }), item({ card_id: 2, state: "waiting" })], none).card_id, 2, "passed over, the rest goes on");
+  assert.equal(B.nextOf([item({ card_id: 1, state: "stopped" }), item({ card_id: 2, state: "filled" })], none).card_id, 2);
+  assert.equal(B.allSent([stopped, item({ card_id: 2, state: "submitted" })], none), false);
+  assert.equal(B.allSent([stopped], (id) => id === 1), true, "marked applied: the batch can be done");
+
+  assert.match(B.stuckText(zh, [stopped], none), /^剩下 1 份的 AI 停下了。.*「看是哪几个」.*给这个岗位点「恢复」.*「看材料」.*「自动申请」/);
+  assert.match(B.stuckText(zh, [stopped, item({ card_id: 2, state: "stopped" })], none), /^剩下 2 份的 AI 停下了。.*给它们点「恢复」/);
+  assert.match(B.stuckText(en, [stopped], none), /^1 left whose AI was stopped\. .*"Show which".*"Resume" for the job.*"Auto-fill application"/);
+  assert.match(B.stuckText(zh, [stopped, item({ card_id: 2, state: "closed" })], none), /^剩下 2 份没法直接继续.*AI 停下的那份/);
+  assert.match(B.stuckText(zh, [stopped, item({ card_id: 2, state: "closed" })], (id) => id === 1), /^剩下 1 份的标签页关了/, "a stopped one marked applied is not left");
+});
+
 test("the profile page has one name in English, the one in the navigation", () => {
   const src = path.join(import.meta.dirname, "..", "src");
   for (const dir of ["app", "components"]) for (const f of fs.readdirSync(path.join(src, dir), { recursive: true }).filter((x) => x.endsWith(".tsx")))
@@ -420,10 +457,31 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     assert.equal((await sent(page, "handoff")).length, 0, "not handed over a second time");
     await shot(page, "job-in-batch-zh");
 
+    // only this job's AI was stopped (card_stopped): its row stays and says so, offers its page, never a switch to its frozen tab
+    await page.goto(`${base}/apply`);
+    await page.locator("[data-batch]").waitFor();
+    await page.evaluate((id) => window.__push({ [id]: { state: "stopped", filled: 9 } }), ids[2]);
+    await row(2).getByText("这个岗位的 AI 停下了，已填的 9 项留在表上，没有提交").waitFor();
+    assert.equal(await row(2).locator('[data-act="focus"], [data-act="look"], [data-act="reopen"]').count(), 0);
+    assert.equal(await row(2).locator('[data-act="job"]').getAttribute("href"), `/apply/${ids[2]}`);
+    assert.equal(await row(2).locator('[data-act="mark"]').count(), 1);
+    assert.match(await page.locator("[data-batch] h2").innerText(), /已提交 1 \/ 5/, "not counted as submitted");
+    assert.equal(await page.locator("[data-batch-continue]").count(), 1, "the rest goes on");
+    await shot(page, "apply-batch-stopped-zh");
+    // its own page: "自动申请" stays (for after the job is resumed), with what happened to the open form; nothing is handed over by itself
+    await page.goto(`${base}/apply/${ids[2]}`);
+    await page.locator("[data-batch-stopped]").waitFor();
+    assert.equal(await page.locator("[data-in-batch], [data-by-hand]").count(), 0);
+    assert.equal(await page.locator("[data-auto]").count(), 1);
+    assert.match(await page.locator("[data-batch-stopped]").innerText(), /已填的 9 项留在原来的标签页，没有提交。[\s\S]*「恢复」[\s\S]*「自动申请」/);
+    assert.equal((await sent(page, "handoff")).length, 0, "not handed over by itself");
+    await shot(page, "job-stopped-zh");
+
     // English, on a phone
     await ctx.addCookies([{ name: "lang", value: "en", url: base }]);
     await page.goto(`${base}/apply`);
     await page.locator("[data-batch]").waitFor();
+    assert.match(await row(2).innerText(), /AI for this job was stopped: the 9 filled in stay on the form, not submitted[\s\S]*See materials →/);
     await shot(page, "apply-batch-en");
     await page.setViewportSize({ width: 375, height: 800 });
     await fits(page, "the batch");

@@ -11,7 +11,7 @@ import { tFor, type Locale } from "@/lib/i18n";
 import { errorText } from "@/lib/labels";
 import type { Quota } from "@/lib/types";
 import { ApplyButtons, ApplyStop } from "../AutoApply";
-import { byHand, canBatch, unsureText } from "../batch-core";
+import { byHand, canBatch, isStopped, unsureText } from "../batch-core";
 import { askAllowed, askExt, tell, tellMark, useBackCheck, useBatch, useBatchLink, useWarmUp } from "../batch-store";
 import { ByTag } from "../ByTag";
 import { useExtensionVersion } from "../ExtensionNote";
@@ -39,7 +39,11 @@ export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = f
   useWarmUp();
   useBatchLink(on);
   const { batch } = useBatch();
-  const row = on && batch.active && !applied ? batch.items.find((i) => i.card_id === id && i.state !== "submitted") : undefined;
+  const mine = on && batch.active && !applied ? batch.items.find((i) => i.card_id === id && i.state !== "submitted") : undefined;
+  // this job's AI was stopped while its form was open: the extension holds nothing for it any more, so the page acts as for a job
+  // outside the batch ("自动申请" hands it over again once the user resumed it), and says what happened to the open form
+  const stoppedRow = mine && isStopped(mine) ? mine : undefined;
+  const row = stoppedRow ? undefined : mine;
   // a form the extension could not fill, or whose tab is gone, is done by hand from here, never sent back to that tab
   const hand = row && byHand(row) ? row.state : null;
   const inBatch = !!row && !hand;
@@ -99,6 +103,14 @@ export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = f
         ) : applied ? job.posting && <a data-posting href={job.posting} target="_blank" rel="noreferrer" className={btn.secondary}>{t("打开链接 ↗", "Open link ↗")}</a>
           : <ApplyButtons locale={locale} a={a} size="md" here />}
       </div>
+      {stoppedRow && (
+        <p data-batch-stopped className="mt-2 text-sm text-amber-800">
+          {stoppedRow.filled ? t(`这份表填到一半时，这个岗位的 AI 停下了：已填的 ${stoppedRow.filled} 项留在原来的标签页，没有提交。`, `AI for this job was stopped while its form was being filled: the ${stoppedRow.filled} filled in stay in that tab, not submitted.`)
+            : t("这份表填到一半时，这个岗位的 AI 停下了，原来的标签页没有提交。", "AI for this job was stopped while its form was open. That tab was not submitted.")}
+          {t("可以在那一页照下面的答案自己填完；要插件重新填，先点页面上方黄条里的「看是哪几个」，给这个岗位点「恢复」（已经恢复了就跳过这步），再点「自动申请」，会开新标签页从头填。",
+            " You can finish it there yourself with the answers below. To have the extension fill it again: press \"Show which\" in the yellow bar at the top of the page and \"Resume\" for this job (skip this if resumed already), then \"Auto-fill application\". It opens a new tab and starts over.")}
+        </p>
+      )}
       <ApplyStop locale={locale} a={a} here onRemove={() => void remove()} className="mt-3" />
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
         {(applied || !job.closed) && <StageTag locale={locale} stage={applied ? "applied" : s.stage} auto={null} plain />}
