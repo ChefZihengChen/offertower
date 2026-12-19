@@ -241,9 +241,9 @@ export const cutTitle = (t: T, n: number) => t(`停下时中断的 ${n} 件`, `$
 export const cutNote = (t: T) => t("这些没做完，也不会自己接着做。要重做，到那个岗位重新开始；看过了就关掉。", "These did not finish and will not carry on by themselves. To redo one, start it again on that job; close the ones you have seen.");
 /** After "Resume AI": what still waits. */
 export function resumedText(t: T, paused: number, cut: number): string {
-  // where each is found today: the single stops in the yellow lines under the bar (GuardBanner, on every page), what was cut short on the
-  // AI activity page. (The header's own list, AiStop, is not on the pages yet; when it is, both are there.)
-  const p = paused ? `${t(`你单独停下的 ${paused} 件还停着`, paused === 1 ? " The one you stopped on its own stays stopped" : ` The ${paused} you stopped on their own stay stopped`)}${t("，在页面上方的黄条里点「恢复」。", ": press \"Resume\" in the yellow bar at the top of the page.")}` : "";
+  // where each is found: the single stops in the yellow lines under the header (GuardBanner, on every page) and in the header's own list
+  // ("1 件已停下 ▾", AiStop, at the top right); what was cut short on the AI activity page and in that same list
+  const p = paused ? `${t(`你单独停下的 ${paused} 件还停着`, paused === 1 ? " The one you stopped on its own stays stopped" : ` The ${paused} you stopped on their own stay stopped`)}${t("，在页面上方的黄条里，或右上的清单里点「恢复」。", ": press \"Resume\" in the yellow bar at the top of the page, or in the list at the top right.")}` : "";
   const c = cut ? `${t(`停下时有 ${cut} 件做到一半被中断，不会自己接着做`, cut === 1 ? " One thing cut short by the stop will not carry on by itself" : ` ${cut} things cut short by the stop will not carry on by themselves`)}${t("，在「AI 记录」里能看到是哪几件。", ": AI activity shows which.")}` : "";
   return `${t("已恢复 AI。", "AI is resumed.")}${p}${c}`;
 }

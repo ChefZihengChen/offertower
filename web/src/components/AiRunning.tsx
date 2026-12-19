@@ -181,7 +181,7 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
           </section>
         )}
         <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-200 pt-3 text-slate-600">
-          <span>{t("想全部停下：点页顶的「停下所有 AI」。", "To stop everything, press \"Stop all AI\" at the top.")}</span>
+          <span>{t("想全部停下：点右上的「停下所有 AI」。", "To stop everything, press \"Stop all AI\" at the top right.")}</span>
           <Link href="/ai-log" className={`inline-flex min-h-10 items-center sm:min-h-0 ${link}`} onClick={onClose}>{t("看 AI 记录 →", "See AI activity →")}</Link>
         </p>
       </div>

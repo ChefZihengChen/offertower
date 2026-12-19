@@ -52,10 +52,11 @@ export const noTool = (t: T, again: { zh: string; en: string }) => t(
   `Claude Code or Codex was not found on this computer. Install one, sign in, then ${again.en}. If you only use Antigravity, the page cannot start it: open this project folder in Antigravity and say "apply to 3 jobs today".`);
 
 /** The two tools' own install pages: written here only (and in the two READMEs). */
-/** Where the user lets AI work again after a stop (only they can, on the page), as the pages are today (components/GuardBanner.tsx, on
- *  every page above its content): the red bar for "stop all AI"; under it a yellow line for each kind that is stopped, with "Resume";
- *  and one yellow line for the jobs stopped one by one, which opens their list ("Show which"). The header's own list
- *  (components/AiStop.tsx) is not on the pages yet: when it is, say so here. */
+/** Where the user lets AI work again after a stop (only they can, on the page), on every page (app/layout.tsx): the red bar at the
+ *  bottom of the header for "stop all AI"; right under the header a yellow line for each kind that is stopped, with "Resume"; and one
+ *  yellow line for the jobs stopped one by one, which opens their list ("Show which"). The header's list ("N 件已停下 ▾",
+ *  components/AiStop.tsx) has the same Resume too; these sentences send the user to the yellow bar, which says in words what is stopped
+ *  (the list is shut until opened, and in a narrow window its button only says "3 件 ▾"). */
 const resumeAt = (t: T, level: string, kind: "tailor" | "fill" = "tailor") => level === "all" ? t("点页面上方红条里的「恢复 AI」", "press \"Resume AI\" in the red bar at the top of the page")
   : level === "kind" ? t(`点页面上方黄条里${kind === "fill" ? "填表" : "写材料"}那一行的「恢复」`, `press "Resume" on the ${kind === "fill" ? "form filling" : "writing"} line of the yellow bar at the top of the page`)
     : t("点页面上方黄条里的「看是哪几个」，再给这个岗位点「恢复」", "press \"Show which\" in the yellow bar at the top of the page, then \"Resume\" for this job");

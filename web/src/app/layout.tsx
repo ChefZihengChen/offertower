@@ -1,10 +1,13 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
+import { AiStop } from "@/components/AiStop";
 import { FirstUseNotice } from "@/components/FirstUseNotice";
 import { Footer } from "@/components/Footer";
+import { GuardBanner } from "@/components/GuardBanner";
 import { LangToggle } from "@/components/LangToggle";
 import { LocaleProvider } from "@/components/LocaleProvider";
 import { NavLinks, NavLinksNarrow, type NavItem } from "@/components/NavLinks";
+import { StoppedBar, StoppedSpacer } from "@/components/StoppedBar";
 import { Toaster } from "@/components/Toast";
 import { focusRing } from "@/components/ui";
 import { getUser } from "@/lib/auth";
@@ -53,13 +56,25 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2 lg:gap-4">
               <Link href="/library" className={`flex shrink-0 items-center gap-1.5 rounded-sm font-semibold tracking-tight ${focusRing}`}>Open JobHunt</Link>
               <NavLinks items={nav} label={t("主导航", "Main")} />
-              <div className="ml-auto flex shrink-0 items-center gap-3"><LangToggle /></div>
+              {/* the right side (docs/specs/AI底线_设计.md 1.2): "2 件在做 ▾" ┃ [■ 停下所有 AI], then the language, on every page and
+                  at every width. Below 1024px the links go to a second row to leave it room. */}
+              {/* min-w-0: when the row is full, the count's words wrap (AiStop); the button and the language never do */}
+              <div className="ml-auto flex min-w-0 items-center gap-3">
+                <AiStop />
+                <div className="shrink-0"><LangToggle /></div>
+              </div>
             </div>
-            {/* the narrow window's second row: the links wrap onto a second line instead of scrolling sideways */}
+            {/* below 1024px: the second row; the links wrap onto a further line instead of scrolling sideways */}
             <NavLinksNarrow items={nav} label={t("主导航", "Main")} />
+            {/* all AI stopped: the red bar with "恢复 AI", part of the header so it stays at the top with it from 768px */}
+            <StoppedBar />
           </header>
+          {/* one kind or single jobs stopped: a yellow line each under the header, with "恢复" (nothing when nothing is stopped) */}
+          <GuardBanner />
           <main className="flex-1">{children}</main>
           <Footer locale={locale} />
+          {/* room for the thin red bar a narrow window keeps at the bottom while all AI is stopped */}
+          <StoppedSpacer />
           <Toaster locale={locale} />
           {firstUse && <FirstUseNotice />}
         </LocaleProvider>

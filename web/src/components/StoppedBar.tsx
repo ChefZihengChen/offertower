@@ -10,9 +10,9 @@ import { resumeAi } from "./guard-client";
 import { clock, resumedText, stoppedLead, stoppedRest } from "./guard-text";
 import { refreshGuard, useGuardState } from "./useGuardState";
 
-// The red bar while all AI is stopped (docs/specs/AI底线_设计.md 1.2, 1.3), with "Resume AI". For now it sits at the top of
-// every page's content (GuardBanner, from app/template.tsx); once the header carries it, it goes inside <header>. A thin
-// bar also stays at the bottom of a narrow window, where the top scrolls away.
+// The red bar while all AI is stopped (docs/specs/AI底线_设计.md 1.2, 1.3), with "Resume AI". It is the last part of the
+// header on every page (app/layout.tsx), so from 768px it stays at the top with it. A thin bar also stays at the bottom
+// of a narrow window, where the header scrolls away.
 
 export function StoppedBar() {
   const locale = useLocale();
@@ -30,8 +30,8 @@ export function StoppedBar() {
     // what still waits: single pauses (they stay) and work the stop cut short (listed until closed; the writing among it has 【继续】 under
     // "Tailoring" on the apply page)
     toast({ text: resumedText(t, s?.stoppedItems?.length ?? 0, s?.interrupted?.length ?? 0) });
-    // back to a "Stop all AI" button: the header's once it is there, else the one on this page (the AI activity page has one)
-    requestAnimationFrame(() => (document.getElementById(STOP_BUTTON_ID) ?? document.querySelector<HTMLElement>("[data-ai-stop-all]"))?.focus());
+    // back to the header's "Stop all AI": pressing Enter twice at most stops again, the safe way round
+    requestAnimationFrame(() => document.getElementById(STOP_BUTTON_ID)?.focus());
   }
 
   if (!s?.stopped) return null;

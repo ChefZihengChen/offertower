@@ -407,18 +407,39 @@ test("a line not done says why, from its code; an unknown code gets general word
   assert.match(src("app/ai-log/UndoActions.tsx"), /keptParts\(t, preview, "list"\)/);
 });
 
-test("what is stopped, and its Resume, is at the top of every page; the record page can stop everything", () => {
-  const tpl = src("app/template.tsx");
-  assert.match(tpl, /<GuardBanner \/>\s*\{children\}/, "before every page's content");
-  assert.match(tpl, /layout\.tsx/, "says how to move it to the header later");
+test("every page's header has the one \"Stop all AI\"; what is stopped, and its Resume, is right under it", () => {
+  // drawn code only: comments may name the parts
+  const drawn = (f) => src(f).split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*|\{\/\*)/.test(l)).join("\n");
+  const layout = drawn("app/layout.tsx");
+  const header = layout.split("<header")[1].split("</header>")[0];
+  // the header's right side: the count and the stop button, then the language (docs/specs/AI底线_设计.md 1.2)
+  assert.match(header, /<AiStop \/>\s*<div className="shrink-0"><LangToggle \/><\/div>/);
+  // the red bar is part of the header (it stays at the top with it from 768px); the yellow lines come right after it, before the page
+  assert.match(header, /<StoppedBar \/>/);
+  assert.match(layout, /<\/header>\s*<GuardBanner \/>\s*<main/);
+  assert.match(layout, /<Footer [^>]*\/>\s*<StoppedSpacer \/>/, "room for the narrow window's bottom bar after the footer");
+  // exactly one of each on a page: nothing else draws them (template.tsx only passes the page through)
+  const pages = ["app/template.tsx", "app/ai-log/page.tsx", "components/GuardBanner.tsx"].map(drawn).join("\n");
+  assert.doesNotMatch(pages, /<(AiStop|StoppedBar|StoppedSpacer|StopAllButton)\b/);
+  assert.equal((layout.match(/<AiStop \/>/g) ?? []).length, 1);
+  assert.equal((layout.match(/<StoppedBar \/>/g) ?? []).length, 1);
+  assert.doesNotMatch(src("components/AiStop.tsx"), /StopAllButton/, "no second stop button anywhere to mount");
+  const stopButtons = [...src("components/AiStop.tsx").matchAll(/data-ai-stop-all/g)].length;
+  assert.equal(stopButtons, 1, "one stop-all button in the component");
+  // below 1024px the links go to the second row to leave the button room; the button is in the first row at every width
+  const nav = src("components/NavLinks.tsx");
+  assert.match(nav, /hidden items-center[^"]*\blg:flex\b/);
+  assert.match(nav, /\blg:hidden\b/);
+  const stopBtn = src("components/AiStop.tsx").split("<button id={STOP_BUTTON_ID}")[1].split(">")[0];
+  assert.doesNotMatch(stopBtn, /\bhidden\b/, "the stop button is never hidden by width");
+  // the stop button works while nothing runs, and a resume puts the focus back on it
+  assert.match(src("components/AiStop.tsx"), /\{!s\?\.stopped && \(\s*<button id=\{STOP_BUTTON_ID\}/, "there whenever AI is not all stopped, whether or not anything runs");
+  assert.match(src("components/StoppedBar.tsx"), /getElementById\(STOP_BUTTON_ID\)\?\.focus\(\)/);
   const banner = src("components/GuardBanner.tsx");
-  assert.match(banner, /<StoppedBar \/>/);
   assert.match(banner, /data-resume-item/);
   assert.match(banner, /aria-expanded=\{open\}/, "single jobs: one line that opens the list");
   assert.match(banner, /if \(!items\.length\) return null;/, "nothing stopped: no room taken");
   assert.match(src("components/StoppedBar.tsx"), /data-resume-all/);
-  assert.match(src("app/ai-log/page.tsx"), /<StopAllButton \/>/);
-  assert.doesNotMatch(src("components/AiStop.tsx").split("export function StopAllButton")[1].split("export function AiStop")[0], /running\s*[>=]=?\s*0\s*&&/, "it works while nothing runs");
 });
 
 test("the API guide says first that it can't be used yet, and offers nothing to copy", () => {
@@ -500,13 +521,13 @@ test("the record's lines for the page's own writing: still at it says so and wha
 });
 
 test("after \"Resume AI\": what still waits is pointed to where it is now, and the API block follows the switch at once", () => {
-  // the header's list is not on the pages yet (components/AiStop.tsx is not mounted): the yellow lines under the bar and the AI activity page are
-  assert.equal(X.resumedText(zh, 1, 2), "已恢复 AI。你单独停下的 1 件还停着，在页面上方的黄条里点「恢复」。停下时有 2 件做到一半被中断，不会自己接着做，在「AI 记录」里能看到是哪几件。");
-  assert.equal(X.resumedText(en, 1, 1), "AI is resumed. The one you stopped on its own stays stopped: press \"Resume\" in the yellow bar at the top of the page. One thing cut short by the stop will not carry on by itself: AI activity shows which.");
-  assert.doesNotMatch(X.resumedText(zh, 2, 2) + X.resumedText(en, 2, 2), /页顶的清单|list at the top/);
-  assert.match(src("app/template.tsx"), /<GuardBanner \/>/, "the yellow bar is on every page");
-  const drawn = (src("app/layout.tsx") + src("app/template.tsx")).split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join("\n");
-  assert.doesNotMatch(drawn, /<AiStop\b/, "when the header gets its list, these sentences change with it");
+  // the header's list is on every page now (components/AiStop.tsx, in app/layout.tsx): the single stops are in the yellow lines under the
+  // header and in that list, both said
+  assert.equal(X.resumedText(zh, 1, 2), "已恢复 AI。你单独停下的 1 件还停着，在页面上方的黄条里，或右上的清单里点「恢复」。停下时有 2 件做到一半被中断，不会自己接着做，在「AI 记录」里能看到是哪几件。");
+  assert.equal(X.resumedText(en, 1, 1), "AI is resumed. The one you stopped on its own stays stopped: press \"Resume\" in the yellow bar at the top of the page, or in the list at the top right. One thing cut short by the stop will not carry on by itself: AI activity shows which.");
+  const drawn = src("app/layout.tsx").split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*|\{\/\*)/.test(l)).join("\n");
+  assert.match(drawn, /<GuardBanner \/>/, "the yellow bar is on every page");
+  assert.match(drawn, /<AiStop \/>/, "the list the sentence names is on every page");
   // turning API billing on or off, or changing the day's number: the profile's own line (drawn on the server) is drawn again, and the
   // state is asked anew after the change, not answered by a question that was already on its way
   const b = src("components/ApiBilling.tsx");

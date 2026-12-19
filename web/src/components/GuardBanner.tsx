@@ -3,30 +3,22 @@ import Link from "next/link";
 import { useState } from "react";
 import { tFor } from "@/lib/i18n";
 import { useLocale } from "./LocaleProvider";
-import { StoppedBar, StoppedSpacer } from "./StoppedBar";
 import { btn, link } from "./ui";
 import { resumeAi, type Scope } from "./guard-client";
 import { clock, goneJob, jobsStoppedText, kindStoppedText, kindTitle, listJobName, pausedStep, type StoppedItem } from "./guard-text";
 import { refreshGuard, useGuardState } from "./useGuardState";
 
-// What is stopped, at the top of every page's content, with the way to resume it right there (app/template.tsx puts it
-// on every page). The user's AI tells the user "press Resume at the top of the web page": this is where they find it.
-//   - all AI stopped: the red bar, "Resume AI" (StoppedBar)
+// What is stopped short of everything, right under the header on every page (app/layout.tsx), with the way to resume
+// it right there. The user's AI tells the user "press Resume at the top of the web page": this is where they find it.
+//   - all AI stopped: not here; the red bar inside the header says it, with "Resume AI" (StoppedBar)
 //   - one kind stopped (all writing, all form filling, the AI in the chat): one line each, "Resume"
 //   - single jobs stopped: one line ("AI is stopped for 2 jobs") that opens the list, "Resume" on each
-// Nothing stopped: nothing here, no room taken.
-// When the header carries the stop button and the red bar (layout.tsx), drop <GuardBanner /> from app/template.tsx and
-// put <StoppedBar /> in the header as planned; the kind and job lines can stay here or move into the header's list.
+// Nothing stopped: nothing here, no room taken. The same items are also in the header's list ("1 件已停下 ▾", AiStop),
+// with the same "Resume": one state, two ways to it.
 
 export function GuardBanner() {
-  return (
-    <>
-      <StoppedBar />
-      <ItemsBar />
-    </>
-  );
+  return <ItemsBar />;
 }
-export { StoppedSpacer };
 
 function ItemsBar() {
   const locale = useLocale();

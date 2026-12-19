@@ -11,7 +11,6 @@ import { getT } from "@/lib/locale";
 import { titled } from "@/lib/page-title";
 import { UndoButton, UndoToday } from "./UndoActions";
 import { RestartBackup } from "./RestartBackup";
-import { StopAllButton } from "@/components/AiStop";
 
 export const generateMetadata = () => titled("AI 记录", "AI activity");
 
@@ -177,8 +176,7 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
       <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
         <h1 className="text-xl font-semibold">{t("AI 记录", "AI activity")}</h1>
         <div className="flex w-full flex-col gap-2 sm:ml-auto sm:w-auto sm:flex-row sm:items-start">
-          {/* until the header carries it: the one button that stops everything, here where the record is */}
-          <StopAllButton />
+          {/* "Stop all AI" is in the header, as on every page: not a second one here (docs/specs/AI底线_设计.md 2.2) */}
           {/* each with its time: two updates of the same job read the same otherwise */}
           {todayAny && <UndoToday lines={popupLines} clears={clears} />}
         </div>

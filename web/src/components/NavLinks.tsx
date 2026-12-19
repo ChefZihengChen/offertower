@@ -7,9 +7,10 @@ import { focusRing } from "./ui";
  *  also: other address beginnings that belong to this item (a job's own page, /jobs/…, is part of Search). */
 export type NavItem = { href: string; label: string; n?: number; title?: string; also?: string[] };
 
-// The site's navigation (设计规范 2.3): one row from 768px; below that a second row whose links wrap instead of
-// scrolling sideways. The page you are on is marked for the eye (bold, a blue bar) and for a screen reader (aria-current).
-// From 768 to 1023px the links are a little closer together, so that eight English ones (with "Test") still fit on one line.
+// The site's navigation (设计规范 2.3): in the header's row from 1024px; below that a second row whose links wrap instead
+// of scrolling sideways. From 768 to 1023px it was one row too, until "停下所有 AI" took its room in the header
+// (docs/specs/AI底线_设计.md 1.2, 9-1). The page you are on is marked for the eye (bold, a blue bar) and for a screen
+// reader (aria-current).
 function useHere() {
   const path = usePathname() ?? "";
   return (item: NavItem) => [item.href, ...(item.also ?? [])].some((h) => path === h || path.startsWith(`${h}/`));
@@ -27,12 +28,12 @@ function Count({ item }: { item: NavItem }) {
 export function NavLinks({ items, label }: { items: NavItem[]; label: string }) {
   const here = useHere();
   return (
-    <nav aria-label={label} className="hidden items-center gap-0.5 text-sm md:flex lg:gap-1">
+    <nav aria-label={label} className="hidden items-center gap-0.5 text-sm lg:flex xl:gap-1">
       {items.map((n) => {
         const on = here(n);
         return (
           <Link key={n.href} href={n.href} aria-current={on ? "page" : undefined}
-            className={`inline-flex items-center whitespace-nowrap rounded-sm border-b-2 px-1.5 py-1.5 lg:px-2 ${focusRing} ${on ? "border-blue-700 font-semibold text-slate-900" : "border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900"}`}>
+            className={`inline-flex items-center whitespace-nowrap rounded-sm border-b-2 px-1.5 py-1.5 xl:px-2 ${focusRing} ${on ? "border-blue-700 font-semibold text-slate-900" : "border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900"}`}>
             {n.label}<Count item={n} />
           </Link>
         );
@@ -44,7 +45,7 @@ export function NavLinks({ items, label }: { items: NavItem[]; label: string }) 
 export function NavLinksNarrow({ items, label }: { items: NavItem[]; label: string }) {
   const here = useHere();
   return (
-    <nav aria-label={label} className="flex flex-wrap gap-x-1 border-t border-slate-100 px-2 py-1 text-sm md:hidden">
+    <nav aria-label={label} className="flex flex-wrap gap-x-1 border-t border-slate-100 px-2 py-1 text-sm lg:hidden">
       {items.map((n) => {
         const on = here(n);
         return (
