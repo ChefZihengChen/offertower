@@ -4,6 +4,7 @@ import { FirstUseNotice } from "@/components/FirstUseNotice";
 import { Footer } from "@/components/Footer";
 import { LangToggle } from "@/components/LangToggle";
 import { LocaleProvider } from "@/components/LocaleProvider";
+import { MailFailDialog } from "@/components/MailFailDialog";
 import { NavLinks, NavLinksNarrow, type NavItem } from "@/components/NavLinks";
 import { Toaster } from "@/components/Toast";
 import { focusRing } from "@/components/ui";
@@ -33,7 +34,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
     // "Saved" here, "Saved jobs" on the page: eight English names have to fit on one line from 768px
     { href: "/saved", label: t("收藏夹", "Saved") },
     { href: "/apply", label: t("等待投递", "Ready to apply") },
-    { href: "/track", label: t("投递跟进", "Applications"), n: trackN, title: t(`${trackN} 件事等你看：日期快到的，或待你确认的`, `${trackN} need you: a date coming up, or something to confirm`) },
+    // an email to pick for, not "to confirm": a clear email changes the job at once (DEC-013), only an unclear one waits
+    { href: "/track", label: t("投递跟进", "Applications"), n: trackN, title: t(`${trackN} 件事等你看：日期快到的，或要你选一下的邮件`, `${trackN} need you: a date coming up, or an email to pick for`) },
     { href: "/add", label: t("贴链接", "Add a job") },
     // the base resume is a section of it (/resume only leads there)
     { href: "/profile", label: t("我的档案", "Profile") },
@@ -62,6 +64,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           <Footer locale={locale} />
           <Toaster locale={locale} />
           {firstUse && <FirstUseNotice />}
+          {/* the daily email check did not run: once a day, on any page; never on top of the first-use notice (it waits for the next page) */}
+          <MailFailDialog locale={locale} skip={firstUse} />
         </LocaleProvider>
       </body>
     </html>

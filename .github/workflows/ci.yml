@@ -25,7 +25,7 @@ jobs:
     # (node --test --test-shard splits the test files); the checks that run once (tools tests, the extension
     # browser check, Python, type check, lint) run in the first one only
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60   # the first part also runs the extension tests again, the type check and lint
     strategy:
       fail-fast: false
       matrix:

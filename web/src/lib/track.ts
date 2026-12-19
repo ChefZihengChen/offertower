@@ -19,6 +19,6 @@ export async function clockOf(userId: string): Promise<Clock> {
 /** Everything the /track page shows, in one call. */
 export async function trackOverview(userId: string) {
   const clock = await clockOf(userId);
-  const [items, proposals] = await Promise.all([track.appliedList(userId, clock), track.proposals(userId)]);
+  const [items, proposals] = await Promise.all([track.appliedList(userId, clock), track.proposals(userId, clock.tz)]);
   return { today: clock.today, items, counts: track.countsOf(items), proposals };
 }
