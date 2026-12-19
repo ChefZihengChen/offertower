@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { chip, box, empty, link, page, btn } from "@/components/ui";
 import {
-  actionText, billingText, clearsText, clock, failKind, goneJob, isLeakBlock, listJobName, logChipsShown, logEmpty, logIntro, metaText, reasonDetail, rowResult, tokensText, undoStateText, verifyText, blockedKindText, type LogItem, type T, type VerifyAnswer,
+  actionText, billingText, clearsText, clock, failKind, goneJob, isLeakBlock, listJobName, logChipsShown, logEmpty, logIntro, metaText, reasonDetail, rowResult, tokensText, toolLabel, triggerDetail, undoStateText, verifyText, blockedKindText, type LogItem, type T, type VerifyAnswer,
 } from "@/components/guard-text";
 import { ensureProfile, requireUser } from "@/lib/auth";
 import { cardView, jobOf } from "@/lib/cards";
@@ -19,7 +19,7 @@ export const generateMetadata = () => titled("AI 记录", "AI activity");
 // user's time zone; filters in the address; "Take back" on each line that can be, "Take back all of today" with a list
 // first; the check of the record on top. The log holds codes only, never content: the job's name is looked up here.
 
-// "Writing" (background) and "Email" are each shown only once it goes through the guard (guard-flags.ts): before, nothing could be under it
+// "Writing" (background) and "Email sync" are each shown only once it goes through the guard (guard-flags.ts): before, nothing could be under it
 const SHOWN = logChipsShown();
 const CHIPS = ([
   { id: "", who: undefined },
@@ -31,7 +31,7 @@ const CHIPS = ([
 ] as const).filter((c) => (c.id !== "writing" || SHOWN.writing) && (c.id !== "mail" || SHOWN.mail));
 const DAYS = [1, 7, 30, 3650] as const;
 
-const chipText = (t: T, id: string) => ({ "": t("全部", "All"), writing: t("写材料", "Writing"), mail: t("看邮件", "Email"), forms: t("填表", "Forms"), chat: t("对话里的 AI", "AI in chat"), stops: t("停下和拦下", "Stopped & blocked") }[id] ?? id);
+const chipText = (t: T, id: string) => ({ "": t("全部", "All"), writing: t("写材料", "Writing"), mail: t("同步邮件", "Email sync"), forms: t("填表", "Forms"), chat: t("对话里的 AI", "AI in chat"), stops: t("停下和拦下", "Stopped & blocked") }[id] ?? id);
 const dayText = (t: T, d: number) => (d === 1 ? t("今天", "Today") : d === 7 ? t("最近 7 天", "Last 7 days") : d === 30 ? t("最近 30 天", "Last 30 days") : t("全部", "All time"));
 // the same rows whose line says 停下 / 恢复, 拦下了, 没让它做 or 被停下拦住 (not 出错没做成: that is not a stop)
 const isStopLike = (i: LogItem) => i.action === "stop" || i.action === "resume" || i.result === "blocked" || failKind(i) === "refused" || failKind(i) === "stopped";
@@ -46,13 +46,17 @@ function dayLabel(t: T, locale: "zh" | "en", key: string, today: string, yesterd
   return new Date(`${key}T12:00:00Z`).toLocaleDateString(locale === "en" ? "en-US" : "zh-CN", { month: "long", day: "numeric", weekday: "short", timeZone: "UTC" });
 }
 
-function Details({ t, i, when }: { t: T; i: LogItem; when: string }) {
+function Details({ t, i, when, logged }: { t: T; i: LogItem; when: string; logged?: string }) {
   return (
     <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-md bg-slate-50 p-3 text-slate-700">
-      <dt className="text-slate-600">{t("时间", "Time")}</dt><dd>{when}</dd>
+      {/* a line written down afterwards: the time it really ran first, then when it went into the record */}
+      <dt className="text-slate-600">{logged ? t("运行时间", "Ran at") : t("时间", "Time")}</dt><dd>{when}</dd>
+      {logged && <><dt className="text-slate-600">{t("记下时间", "Recorded at")}</dt><dd data-log-recorded>{logged}{t("（跑完后补记的）", " (written down after it ran)")}</dd></>}
+      {/* an email sync line: who started it (you, the background check, a make-up run…); older lines don't say, so no row */}
+      {triggerDetail(t, i.trigger) && <><dt className="text-slate-600">{t("谁发起的", "Started by")}</dt><dd data-log-trigger={i.trigger}>{triggerDetail(t, i.trigger)}</dd></>}
       <dt className="text-slate-600">{t("结果", "Result")}</dt><dd>{rowResult(t, i)}</dd>
       {reasonDetail(t, i) && <><dt className="text-slate-600">{t("原因", "Why")}</dt><dd>{reasonDetail(t, i)}</dd></>}
-      {i.tool && <><dt className="text-slate-600">{t("用的工具", "Tool")}</dt><dd className="break-words">{i.tool === "oj" ? t("你的 AI 通过 oj.mjs", "Your AI, through oj.mjs") : i.tool}</dd></>}
+      {i.tool && <><dt className="text-slate-600">{t("用的工具", "Tool")}</dt><dd className="break-words">{i.tool === "oj" ? t("你的 AI 通过 oj.mjs", "Your AI, through oj.mjs") : toolLabel(i.tool)}</dd></>}
       {i.domain && <><dt className="text-slate-600">{t("连到哪里", "Connected to")}</dt><dd className="break-words">{i.domain}</dd></>}
       {i.tokens !== null && <><dt className="text-slate-600">{t("用量", "Usage")}</dt><dd>{tokensText(t, i.tokens)}{billingText(t, i.billing) ? ` · ${billingText(t, i.billing)}` : ""}</dd></>}
       {i.result === "blocked" && isLeakBlock(i) && <>
@@ -143,7 +147,7 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
   };
 
   // the popup's lines, each with its time; lines that would still read the same are numbered in the order they happened
-  const timed = todayCan.map((i) => ({ i, line: lineOf(i), at: clock(locale, i.at, tz) }));
+  const timed = todayCan.map((i) => ({ i, line: lineOf(i), at: clock(locale, i.ranAt && !Number.isNaN(Date.parse(i.ranAt)) ? i.ranAt : i.at, tz) }));
   const popupLines = timed.map(({ i, line, at }) => {
     const twins = timed.filter((o) => o.line === line && o.at === at).map((o) => o.i).sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0) || a.at.localeCompare(b.at));
     if (twins.length < 2) return `${at} · ${line}`;
@@ -224,13 +228,17 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
               const meta = metaText(t, i);
               const right = undoStateText(t, i);
               const bad = verify?.firstBad && !verify.backupMissing && i.seq === verify.firstBad.id;
+              // the time shown is when it really ran (ranAt, for a line written down afterwards), else when it was recorded
+              const ran = i.ranAt && !Number.isNaN(Date.parse(i.ranAt)) ? i.ranAt : null;
+              const time = clock(locale, ran ?? i.at, tz);
+              const end = ran && i.ranEndAt && !Number.isNaN(Date.parse(i.ranEndAt)) ? clock(locale, i.ranEndAt, tz) : "";
               return (
                 <li key={i.id} id={i.seq ? `seq-${i.seq}` : undefined} className={`scroll-mt-24 px-4 py-3 ${bad ? "border-l-4 border-rose-600" : ""}`} data-log-row={i.id}>
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-4">
-                    <p className="hidden shrink-0 text-sm text-slate-600 tabular-nums sm:block sm:w-16">{clock(locale, i.at, tz)}</p>
+                    <p className="hidden shrink-0 text-sm text-slate-600 tabular-nums sm:block sm:w-16" data-log-time>{time}</p>
                     <div className="min-w-0 flex-1">
                       <p className="break-words text-sm text-slate-900">
-                        <span className="text-slate-600 tabular-nums sm:hidden">{clock(locale, i.at, tz)} · </span>
+                        <span className="text-slate-600 tabular-nums sm:hidden">{time} · </span>
                         {bad && <span className="mr-2 inline-flex items-center rounded bg-rose-50 px-1.5 py-0.5 text-xs font-medium text-rose-800">{t("从这里开始对不上", "Mismatch starts here")}</span>}
                         {i.action === "stop" && !i.jobId && !i.scope?.kind && <span aria-hidden>■ </span>}{line}
                       </p>
@@ -240,7 +248,7 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
                           {meta && <span className="break-words">{meta}</span>}
                           <span className="text-blue-700 underline underline-offset-2">{t("详情", "Details")}<span aria-hidden className="group-open:hidden"> ▸</span><span aria-hidden className="hidden group-open:inline"> ▾</span></span>
                         </summary>
-                        <Details t={t} i={i} when={`${g.key} ${clock(locale, i.at, tz)}`} />
+                        <Details t={t} i={i} when={`${ran ? dayKey(ran, tz) : g.key} ${time}${end && end !== time ? `–${end}` : ""}`} logged={ran && clock(locale, i.at, tz) !== time ? `${g.key} ${clock(locale, i.at, tz)}` : undefined} />
                       </details>
                     </div>
                     <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 empty:hidden sm:justify-end">

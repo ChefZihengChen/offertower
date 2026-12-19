@@ -784,7 +784,7 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
     const asked = [];
     let go = () => {};
     const slow = new Promise((ok) => { go = ok; });
-    await ctx.addInitScript(() => { const f = window.fetch; window.__kept = []; window.fetch = (u, o) => { if (o?.method === "POST") window.__kept.push([String(u), !!o.keepalive]); return f(u, o); }; });
+    await ctx.addInitScript(() => { const f = window.fetch; window.__kept = []; window.fetch = (u, o) => { if (o?.method === "POST" && /\/api\/cards/.test(String(u))) window.__kept.push([String(u), !!o.keepalive]); return f(u, o); }; });   // only the card calls: every page also tells /api/mail/open it was opened
     await page.route(/\/api\/cards(\/\d+)?$/, async (r) => { if (r.request().method() !== "POST") return r.continue(); asked.push(r.request().postDataJSON().action); await slow; await r.abort(); });
     try {
       await page.goto(`${base}/jobs/${encodeURIComponent(JOBS[6].job_key)}`);

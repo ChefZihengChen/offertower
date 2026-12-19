@@ -24,6 +24,7 @@ import { foreignIn, IN_ENGLISH } from "./resume-text.mjs";
 import { keywordsKept } from "./tailor-run-core";
 import type { Answer, Fact, Issue, Resume } from "./types";
 import { clockOf, track } from "./track";
+import { submitNote } from "./submit-note";
 import { skillsIn } from "./vocab";
 
 // The door for the user's own AI (Claude Code, Codex, Antigravity), used through `node oj.mjs` at the top of the
@@ -634,12 +635,9 @@ export async function trackSubmit(userId: string, body: Record<string, unknown>)
   const r = await track.submit(userId, body.items, await clockOf(userId));
   if (r.ok) for (const id of r.applied) await closeTailorTask(userId, id);   // applied now: the AI is not asked to tailor it any more
   if (!r.ok) return needs("check_failed", { issues: r.problems, message: "Refused: nothing was kept. Fix the items listed (never invent a status) and submit again.", zh: "没有保存任何内容。按列出的问题改好再交。" });
-  return ok({ proposed: r.proposed, recorded: r.recorded, skipped: r.skipped, see: "/track",
-    note: r.proposed
-      ? { zh: "邮件建议已放到网页的“待你确认”，等用户点“对”才会生效。", en: "The email suggestions wait on the web page under \"waiting for you\": they count only when the user clicks yes." }
-      : r.recorded ? { zh: "已记录。", en: "Recorded." }
-      : r.skipped.every((x) => x.reason === "same_stage") ? { zh: "和现在的状态一样，没有改动。", en: "Same as the current stage: nothing was changed." }
-      : { zh: "没有新的改动（已有同样的建议在等用户确认）。", en: "Nothing new: the same suggestion is already waiting for the user." } });
+  // a suggestion that names one job took effect at once (undoable on /track); one that cannot tell which job waits for the user: each is said as it is
+  const auto = r.auto, autoCards = r.autoCards;
+  return ok({ proposed: r.proposed, proposed_pick: r.proposedPick, proposed_confirm: r.proposedConfirm, recorded: r.recorded, auto, auto_cards: autoCards, skipped: r.skipped, see: "/track", note: submitNote(r) });
 }
 
 // ---------------------------------------------------------------------------- doctor

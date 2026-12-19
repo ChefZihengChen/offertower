@@ -113,40 +113,93 @@ test("reminders: 14 quiet days unless snoozed, dates within 7 days or past; the 
 
 const good = (c, o = {}) => ({ card: c, to_stage: "interview", source: "ai_email", summary: "They invite you to a phone interview.", email_subject: "Interview invitation", email_date: day(-1), ...o });
 
-test("a suggestion from an email is checked, kept as 'proposed', and only the user can confirm it", async () => {
+test("DEC-013: an email that names one job changes it at once (with a mark when unsure); the same email is never taken twice, even after undo", async () => {
+  const c = await reset();
+  for (const id of [c.j1, c.j2, c.j3]) await K.markApplied(U, id, "user");
+  const r = await K.submit(U, [good(c.j1, { due_on: day(5) }), good(c.j2, { to_stage: "rejected", summary: "They decided not to go on.", sure: false })], clock());
+  assert.deepEqual({ ok: r.ok, proposed: r.proposed, recorded: r.recorded, auto: r.auto, autoCards: r.autoCards }, { ok: true, proposed: 0, recorded: 0, auto: 2, autoCards: [c.j1, c.j2] });
+  assert.deepEqual(await db.one("select stage, due_on::text from cards where id = $1", [c.j1]), { stage: "interview", due_on: day(5) });
+  assert.equal(await stageOf(c.j2), "rejected");
+  assert.deepEqual(await db.q("select card_id::int as card, status, auto, unsure from card_updates where source = 'ai_email' order by id"),
+    [{ card: c.j1, status: "confirmed", auto: true, unsure: false }, { card: c.j2, status: "confirmed", auto: true, unsure: true }]);
+  assert.equal(await K.navCount(U), 1, "only the close date counts; nothing waits");
+  // what the page shows: the change the email made, for seven days
+  const item = (await K.appliedList(U, clock())).find((i) => i.id === c.j2);
+  assert.deepEqual([item.mail_change.from, item.mail_change.to, item.mail_change.subject, item.mail_change.unsure], ["applied", "rejected", "Interview invitation", true]);
+  // the same email again is not taken twice; one that says what the job already is is dropped
+  const again = await K.submit(U, [good(c.j1, { due_on: day(5) }), good(c.j3, { to_stage: "applied" })], clock());
+  assert.deepEqual(again.skipped.map((s) => s.reason), ["duplicate", "same_stage"]);
+  // undo: the job is as it was, the change does not go back to waiting, and that email is never taken again
+  const h = (await K.history(U, c.j1)).at(-1);
+  assert.deepEqual(await K.undoUpdate(U, h.id), { ok: true });
+  assert.deepEqual(await db.one("select stage, due_on from cards where id = $1", [c.j1]), { stage: "applied", due_on: null });
+  assert.deepEqual(await db.one("select status, undone_at is not null as undone from card_updates where id = $1", [h.id]), { status: "confirmed", undone: true });
+  assert.equal((await K.proposals(U)).length, 0);
+  assert.equal((await K.appliedList(U, clock())).find((i) => i.id === c.j1).mail_change, null);
+  assert.deepEqual((await K.submit(U, [good(c.j1, { due_on: day(5) })], clock())).skipped.map((s) => s.reason), ["duplicate"]);
+  assert.equal(await stageOf(c.j1), "applied");
+  // the user changes the stage afterwards: the mark goes away
+  await K.setStage(U, c.j2, "dropped");
+  assert.equal((await K.appliedList(U, clock())).find((i) => i.id === c.j2).mail_change, null);
+});
+
+test("DEC-013: a change that moves a job backwards, or over what the user set after the email's day, waits for the user", async () => {
+  const c = await reset();
+  for (const id of [c.j1, c.j2, c.j3]) await K.markApplied(U, id, "user");
+  // out of "rejected" and back from "offer": backwards
+  await K.setStage(U, c.j1, "rejected");
+  await K.setStage(U, c.j3, "offer");
+  const r = await K.submit(U, [good(c.j1), good(c.j3, { to_stage: "assessment", email_subject: "A test" })], clock());
+  assert.deepEqual([r.proposed, r.auto], [2, 0]);
+  assert.equal(await stageOf(c.j1), "rejected");
+  assert.equal(await K.navCount(U), 2);
+  const p = (await K.proposals(U)).find((x) => x.card.id === c.j1);
+  assert.deepEqual([p.source, p.to_stage, p.card.stage, p.regress, p.user_changed], ["ai_email", "interview", "rejected", true, true], "the user set 'rejected' today, after the email's day");
+  assert.equal(await K.dismissUpdate(OTHER, p.id), false, "another user cannot answer it");
+  // the user says yes: it is changed, and can be undone (and does not wait again)
+  assert.deepEqual(await K.confirmUpdate(U, p.id), { ok: true, changed: true, card: c.j1 });
+  assert.equal(await stageOf(c.j1), "interview");
+  assert.deepEqual(await K.undoUpdate(U, p.id), { ok: true, reopened: true });
+  assert.equal(await stageOf(c.j1), "rejected");
+  assert.equal((await K.proposals(U)).length, 2, "the question waits again (the user's own answer, taken back)");
+  // "no": nothing changes; the same email does not come back; undo of the "no" brings the question back
+  const q = (await K.proposals(U)).find((x) => x.card.id === c.j3);
+  assert.equal(await K.dismissUpdate(U, q.id), true);
+  assert.equal(await stageOf(c.j3), "offer");
+  assert.equal((await K.proposals(U)).length, 1, "only the reopened question of the first job is left");
+  assert.deepEqual((await K.submit(U, [good(c.j3, { to_stage: "assessment", email_subject: "A test" })], clock())).skipped.map((s) => s.reason), ["duplicate"]);
+  assert.deepEqual(await K.undoUpdate(U, q.id), { ok: true, reopened: true });
+  assert.equal((await K.proposals(U)).length, 2);
+  // answering a question that was already answered (another tab): refused with its own reason, nothing changes twice
+  assert.deepEqual(await K.confirmUpdate(U, p.id), { ok: false, code: "already_done" });
+  const dead = await db.one("select id::int from card_updates where status = 'dismissed' or undone_at is not null order by id limit 1");
+  assert.equal(await K.dismissUpdate(U, dead.id), "already_done");
+  assert.equal(await K.dismissUpdate(U, 999999), false, "no such question");
+  assert.equal((await K.proposals(U)).length, 2);
+  // the user set the stage themselves after the day of the email: the email does not overwrite it (an older email, an older day)
+  await K.setStage(U, c.j2, "assessment");
+  const old = await K.submit(U, [good(c.j2, { to_stage: "offer", email_date: day(-3), email_subject: "Old news" })], clock());
+  assert.deepEqual([old.proposed, old.auto], [1, 0]);
+  assert.equal(await stageOf(c.j2), "assessment");
+  assert.equal((await K.proposals(U)).find((x) => x.card.id === c.j2).user_changed, true);
+  // the job moves to the stage some other way: the suggestion disappears by itself
+  await K.setStage(U, c.j2, "offer");
+  assert.equal((await K.proposals(U)).filter((x) => x.card.id === c.j2).length, 0);
+});
+
+test("DEC-013: the same stage with a new date sets the date (and can be undone); the same stage without one changes nothing", async () => {
   const c = await reset();
   await K.markApplied(U, c.j1, "user");
-  await K.markApplied(U, c.j2, "user");
-  await K.markApplied(U, c.j3, "user");
-  const r = await K.submit(U, [good(c.j1, { due_on: day(5) }), good(c.j2, { to_stage: "rejected", summary: "They decided not to go on." })], clock());
-  assert.deepEqual({ ok: r.ok, proposed: r.proposed, recorded: r.recorded }, { ok: true, proposed: 2, recorded: 0 });
-  assert.equal(await stageOf(c.j1), "applied", "a suggestion changes nothing by itself");
-  assert.equal(await K.navCount(U), 2);
-  // the same suggestion again is not stored twice; one that says what the job already is is dropped
-  const again = await K.submit(U, [good(c.j1), good(c.j3, { to_stage: "applied" })], clock());
-  assert.deepEqual(again.skipped.map((s) => s.reason), ["duplicate", "same_stage"]);
-  const list = await K.proposals(U);
-  assert.equal(list.length, 2);
-  const p = list.find((x) => x.card.id === c.j1);
-  assert.deepEqual([p.source, p.to_stage, p.card.stage, p.regress, p.due_on], ["ai_email", "interview", "applied", false, day(5)]);
-  assert.equal(await K.dismissUpdate(OTHER, p.id), false, "another user cannot answer it");
-  assert.deepEqual(await K.confirmUpdate(U, p.id), { ok: true, changed: true, card: c.j1 });
-  assert.deepEqual(await db.one("select stage, due_on::text from cards where id = $1", [c.j1]), { stage: "interview", due_on: day(5) });
-  assert.equal((await K.proposals(U)).length, 1);
-  assert.deepEqual(await K.undoUpdate(U, p.id), { ok: true }, "undo a confirmed suggestion");
-  assert.deepEqual(await db.one("select stage, due_on from cards where id = $1", [c.j1]), { stage: "applied", due_on: null });
-  assert.equal((await K.proposals(U)).length, 2, "it waits for the user's answer again");
-  // "no": nothing changes; undo brings it back
-  const q = (await K.proposals(U)).find((x) => x.card.id === c.j2);
-  assert.equal(await K.dismissUpdate(U, q.id), true);
-  assert.equal(await stageOf(c.j2), "applied");
-  assert.equal((await K.proposals(U)).length, 1);
-  await K.undoUpdate(U, q.id);
-  assert.equal((await K.proposals(U)).length, 2);
-  // the job moves to the stage some other way: the suggestion disappears by itself
-  await K.setStage(U, c.j1, "interview");
-  assert.equal((await K.proposals(U)).length, 1);
-  assert.equal(await K.navCount(U), 1, "the suggestion still waiting (j1's due date went away with the undo)");
+  await K.setStage(U, c.j1, "assessment");
+  await K.editCard(U, c.j1, { next_step: "Do the test" });
+  const r = await K.submit(U, [good(c.j1, { to_stage: "assessment", due_on: day(4), email_subject: "Reminder: your test" })], clock());
+  assert.deepEqual([r.auto, r.proposed], [1, 0]);
+  assert.deepEqual(await db.one("select stage, due_on::text, next_step from cards where id = $1", [c.j1]), { stage: "assessment", due_on: day(4), next_step: "Do the test" });
+  assert.equal((await K.submit(U, [good(c.j1, { to_stage: "assessment", email_subject: "Another reminder" })], clock())).skipped[0].reason, "same_stage");
+  assert.equal((await K.submit(U, [good(c.j1, { to_stage: "assessment", due_on: day(4), email_subject: "Third" })], clock())).skipped[0].reason, "same_stage", "the same date again");
+  const h = (await K.history(U, c.j1)).at(-1);
+  assert.deepEqual(await K.undoUpdate(U, h.id), { ok: true });
+  assert.deepEqual(await db.one("select stage, due_on, next_step from cards where id = $1", [c.j1]), { stage: "assessment", due_on: null, next_step: "Do the test" });
 });
 
 test("an unsure suggestion lists the candidates and needs the user to pick one of them", async () => {
@@ -193,8 +246,9 @@ test("what the user says in the chat is recorded at once and can be undone; the 
   assert.deepEqual([h.source, h.status], ["ai_chat", "confirmed"]);
   assert.deepEqual(await K.undoLast(U, c.j1), { ok: true });
   assert.equal(await stageOf(c.j1), "applied");
-  // the exported surface has no function that confirms for the AI, and an email suggestion is never stored confirmed
-  await K.submit(U, [good(c.j1)], clock());
+  // the exported surface has no function that confirms for the AI; an email that cannot tell which job is stored as 'proposed' (DEC-013: one that names a job is made at once)
+  await K.markApplied(U, c.j2, "user");
+  await K.submit(U, [{ candidates: [c.j1, c.j2], to_stage: "assessment", source: "ai_email", summary: "A test.", email_subject: "Test", email_date: day(-1) }], clock());
   assert.deepEqual(await db.q("select status, source from card_updates where source = 'ai_email'"), [{ status: "proposed", source: "ai_email" }]);
   // the user said it in the chat but gave no job: refused
   const noJob = await K.submit(U, [{ candidates: [c.j1, c.j2], to_stage: "offer", source: "ai_chat" }], clock());
@@ -294,7 +348,7 @@ test("the extension and the daily question record 'applied' once; the AI's list 
   assert.equal(await K.markApplied(OTHER, c.j1, "extension"), null, "not this user's job");
   assert.deepEqual((await db.q("select source, to_stage from card_updates")), [{ source: "extension", to_stage: "applied" }]);
   const [row] = await K.appliedForAi(U);
-  assert.deepEqual(Object.keys(row).sort(), ["applied_on", "ats", "card", "company", "due_on", "stage", "title"]);
+  assert.deepEqual(Object.keys(row).sort(), ["application_id", "applied_on", "ats", "card", "company", "due_on", "stage", "title"]);
   assert.deepEqual([row.card, row.company, row.ats, row.stage], [c.j1, "Lumenfield Analytics", "greenhouse", "applied"]);
 });
 
@@ -424,10 +478,9 @@ test("undo puts back the next step and the date the job had before the change", 
   assert.deepEqual(await db.one("select next_step, due_on from cards where id = $1", [c.j1]), { next_step: null, due_on: null }, "the change cleared them");
   assert.deepEqual(await K.undoUpdate(U, r.id), { ok: true });
   assert.deepEqual(await db.one("select stage, next_step, due_on::text from cards where id = $1", [c.j1]), { stage: "applied", next_step: "Do the test", due_on: "2026-12-22" });
-  // an email suggestion that brought its own date: confirmed, then taken back
+  // an email change that brought its own date (made at once), then taken back
   await K.submit(U, [good(c.j1, { due_on: "2026-12-30" })], clock());
-  const p = (await K.proposals(U))[0];
-  assert.deepEqual(await K.confirmUpdate(U, p.id), { ok: true, changed: true, card: c.j1 });
+  const p = (await K.history(U, c.j1)).at(-1);
   assert.equal((await db.one("select due_on::text from cards where id = $1", [c.j1])).due_on, "2026-12-30");
   assert.deepEqual(await K.undoUpdate(U, p.id), { ok: true });
   assert.deepEqual(await db.one("select next_step, due_on::text from cards where id = $1", [c.j1]), { next_step: "Do the test", due_on: "2026-12-22" });

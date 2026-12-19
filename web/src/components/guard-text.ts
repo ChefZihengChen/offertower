@@ -3,7 +3,7 @@
 // scripts/guard-ui.test.mjs can read every sentence in both languages without a browser.
 // No imports from the app (only the flag file next to it): the tests load this file with plain Node.
 
-import { COVERED, type Covered } from "./guard-flags.ts";
+import { COVERED, RUNNING_LIST_MOUNTED, type Covered } from "./guard-flags.ts";
 
 export type T = (zh: string, en: string) => string;
 
@@ -38,6 +38,12 @@ export type LogItem = {
   why?: string | null;
   /** take-back and "不撤了" lines: how many places really changed (0: none) */
   restored?: number | null;
+  /** a line written down afterwards (the email check's runs): when it really ran, ISO; null or absent otherwise */
+  ranAt?: string | null;
+  /** the same line: when that run ended, ISO; null or absent otherwise */
+  ranEndAt?: string | null;
+  /** an email sync line: what started it ("manual", "schedule", "catchup", "enable", "retry"); null on older lines and other actors */
+  trigger?: string | null;
 };
 /** One write's footprint (lib/guard README, "Log page data"). */
 export type Detail = { tables: { table: string; added: number; changed: number; removed: number; columns?: string[] }[]; jobIds: number[] };
@@ -66,7 +72,7 @@ export function whoText(t: T, who: string): string {
   switch (who) {
     case "chat_ai": return t("对话里的 AI", "AI in your chat");
     case "background_ai": return t("后台写材料", "Background writing");
-    case "mail": return t("看邮件", "Email check");
+    case "mail": return t("同步邮件", "Email sync");
     case "extension": return t("插件", "Extension");
     case "user": return t("你", "You");
     default: return t("Open JobHunt 自己", "Open JobHunt itself");
@@ -83,7 +89,7 @@ export function kindTitle(t: T, k: Kind | null): string {
   switch (k) {
     case "tailor": return t("写材料", "Writing");
     case "fill": return t("填申请表", "Filling forms");
-    case "mail": return t("看邮件", "Email check");
+    case "mail": return t("同步邮件", "Email sync");
     case "chat": return t("对话里的 AI", "AI in your chat");
     default: return t("某个岗位的所有 AI", "All AI for one job");
   }
@@ -133,11 +139,16 @@ export function countLabel(t: T, running: number, paused: number, cut = 0): stri
   return t(`${running} 件在做，${paused} 件已停下${cut ? `，${cut} 件中断` : ""}，打开清单`, `${running} running, ${paused} stopped${cut ? `, ${cut} cut short` : ""}, open the list`);
 }
 
-export function stopTitle(t: T, running: number): string {
+export function stopTitle(t: T, running: number, list = RUNNING_LIST_MOUNTED): string {
   return running
-    ? t(`点一下，正在做的 ${running} 件和以后的都停下，直到你点恢复。只停一件：点左边的「${running} 件在做」。`,
+    ? list
+      ? t(`点一下，正在做的 ${running} 件和以后的都停下，直到你点恢复。只停一件：点左边的「${running} 件在做」。`,
         `Stops the ${running} running now and anything new, until you resume AI. To stop just one, use "${running} running" on the left.`)
-    : t("现在没有 AI 在做事。点了以后，在你点恢复之前，你的 AI 改不了这里的东西，插件也拿不到岗位去填表。", "No AI is running now. After you press this, until you resume AI, your AI can't change anything here and the extension gets no job to fill in.");
+      // the list is not on the page yet: no pointer to it
+      : t(`点一下，正在做的 ${running} 件和以后的都停下，直到你点恢复。`, `Stops the ${running} running now and anything new, until you resume AI.`)
+    : COVERED.mail
+      ? t("现在没有 AI 在做事。点了以后，在你点恢复之前，你的 AI 改不了这里的东西，不会同步邮件，插件也拿不到岗位去填表。", "No AI is running now. After you press this, until you resume AI, your AI can't change anything here, your email isn't synced, and the extension gets no job to fill in.")
+      : t("现在没有 AI 在做事。点了以后，在你点恢复之前，你的 AI 改不了这里的东西，插件也拿不到岗位去填表。", "No AI is running now. After you press this, until you resume AI, your AI can't change anything here and the extension gets no job to fill in.");
 }
 
 /** The first sentence of the red bar, by who stopped. */
@@ -148,12 +159,12 @@ export function stoppedLead(t: T, by: GuardState["stoppedBy"], time: string): st
   return t(`AI 已全部停下${at}。`, `All AI is stopped${at}.`);
 }
 /** What the app starts by itself and the guard covers (guard-flags.ts: a switch each), as the words put in front of what is always
- *  covered. Both: the sentence for everything, written whole. */
+ *  covered. Both: the sentence for everything, written whole. (Email: the words of its pages, 同步 / sync.) */
 const own = (on: Covered, tailor: [string, string], mail: [string, string]) => [on.tailor ? tailor : null, on.mail ? mail : null].filter((x): x is [string, string] => !!x);
 export const stoppedRest = (t: T, on: Covered = COVERED) => {
-  if (on.tailor && on.mail) return t("点「恢复 AI」之前，不会再写材料、看邮件、填表或改你的资料。",
-    "Until you press \"Resume AI\", nothing is written, no email is read, no form is filled and nothing in your profile changes.");
-  const more = own(on, ["不会再写材料，", "no materials are written, "], ["不会再看邮件，", "no email is read, "]);
+  if (on.tailor && on.mail) return t("点「恢复 AI」之前，不会再写材料、同步邮件、填表或改你的资料。",
+    "Until you press \"Resume AI\", nothing is written, your email isn't synced, no form is filled and nothing in your profile changes.");
+  const more = own(on, ["不会再写材料，", "no materials are written, "], ["不会同步邮件，", "your email isn't synced, "]);
   return t(`点「恢复 AI」之前，${more.map((m) => m[0]).join("")}你的 AI 在对话里改不了你的资料、交不了简历，插件也拿不到岗位资料去填表。`,
     `Until you press "Resume AI", ${more.map((m) => m[1]).join("")}your AI can't change your profile or hand in a resume from a chat, and the extension gets no job to fill in.`);
 };
@@ -165,7 +176,8 @@ export function kindStoppedText(t: T, k: Kind | null, by: "web" | "ai", time: st
   switch (k) {
     case "tailor": return by === "ai" ? t(`${who}停下了所有写材料${at}。`, `${who}stopped all writing${at}.`) : t(`所有写材料已停下${at}。`, `All writing is stopped${at}.`);
     case "fill": return by === "ai" ? t(`${who}停下了所有填表${at}。插件拿不到岗位去填。`, `${who}stopped all form filling${at}. The extension gets no job to fill in.`) : t(`所有填表已停下${at}。插件拿不到岗位去填。`, `All form filling is stopped${at}. The extension gets no job to fill in.`);
-    case "mail": return t(`看邮件已停下${at}。`, `The email check is stopped${at}.`);
+    // only your AI can stop the email check on its own (the page has no button for that yet): say who did
+    case "mail": return by === "ai" ? t(`${who}停下了同步邮件${at}。`, `${who}stopped email sync${at}.`) : t(`同步邮件已停下${at}。`, `Email sync is stopped${at}.`);
     case "chat": return by === "ai" ? t(`${who}停下了对话里的 AI${at}。它还能和你聊天，改不了这里的东西。`, `${who}stopped the AI in your chat${at}. It can still talk with you but can't change anything here.`)
       : t(`对话里的 AI 已停下${at}。它还能和你聊天，改不了这里的东西。`, `The AI in your chat is stopped${at}. It can still talk with you but can't change anything here.`);
     default: return t(`AI 已停下${at}。`, `AI is stopped${at}.`);
@@ -179,20 +191,20 @@ export const jobsStoppedText = (t: T, n: number) => t(`${n} 个岗位的 AI 已�
 /** The AI record's opening sentence: only what is really logged today (guard-flags.ts TAILOR_GUARDED, MAIL_GUARDED). */
 export const logIntro = (t: T, on: Covered = COVERED) => {
   const rest = t("只记做了什么，不记写出来的内容。记录改不动，被动过会看得出来。", "Only what was done is kept, not what was written. The record can't be edited, and any tampering shows.");
-  if (on.tailor && on.mail) return `${t("AI 做过的每件事都记在这里：写材料、看邮件、填表，还有你的 AI 在对话里改的东西。", "Everything AI did is listed here: writing materials, checking email, filling forms, and what your AI changed from a chat.")}${t("", " ")}${rest}`;
-  const more = own(on, ["这个网页启动 AI 写的材料、", "the materials this app had your AI write, "], ["每天看邮件、", "the daily email check, "]);
+  if (on.tailor && on.mail) return `${t("AI 做过的每件事都记在这里：写材料、同步邮件（你点的和后台定时看的）、填表，还有你的 AI 在对话里改的东西。", "Everything AI did is listed here: writing materials, email sync (by hand and the background check), filling forms, and what your AI changed from a chat.")}${t("", " ")}${rest}`;
+  const more = own(on, ["这个网页启动 AI 写的材料、", "the materials this app had your AI write, "], ["同步邮件（你点的和后台定时看的）、", "email sync (by hand and the background check), "]);
   return `${t(`这里记的是：${more.map((m) => m[0]).join("")}你在对话里让 AI 做的事（读你的资料、改档案和经历、交简历、加岗位、更新投递进度），和把岗位资料交给插件填表。`,
     `Listed here: ${more.map((m) => m[1]).join("")}what your AI did from a chat (reading your information, changing your profile and facts, handing in a resume, adding a job, updating an application's progress), and each job handed to the extension to fill in.`)}${t("", " ")}${rest}`;
 };
 export const logEmpty = (t: T, on: Covered = COVERED) => {
-  if (on.tailor && on.mail) return t("AI 做的每件事都会记在这里：写材料、看邮件、填表，还有你的 AI 在对话里改的东西。", "Everything AI does shows up here: writing materials, checking email, filling forms, and what your AI changes from a chat.");
-  const more = own(on, ["这个网页启动 AI 写材料，", "this app has your AI write materials, when "], ["每天看邮件，", "your email is checked, when "]);
+  if (on.tailor && on.mail) return t("AI 做的每件事都会记在这里：写材料、同步邮件、填表，还有你的 AI 在对话里改的东西。", "Everything AI does shows up here: writing materials, syncing email, filling forms, and what your AI changes from a chat.");
+  const more = own(on, ["这个网页启动 AI 写材料，", "this app has your AI write materials, when "], ["同步邮件，", "your email is synced, when "]);
   return t(`${more.map((m) => m[0]).join("")}你在对话里让 AI 读资料、改档案、交简历、加岗位、更新投递进度，或把岗位交给插件填表，都会记在这里。`,
     `When ${more.map((m) => m[1]).join("")}your AI reads your information, changes your profile, hands in a resume, adds a job or updates an application from a chat, or a job is handed to the extension, it shows up here.`);
 };
 /** The line in Profile → Data. `log` is null when the count could not be read. */
 export function profileLogLine(t: T, log: { total: number; blocked: number } | null, on: Covered = COVERED): string {
-  const more = own(on, ["这个网页启动 AI 写的材料、", "The materials this app has your AI write, "], ["看邮件、", "the email check, "]);
+  const more = own(on, ["这个网页启动 AI 写的材料、", "The materials this app has your AI write, "], ["同步邮件、", "email sync, "]);
   const en = `${more.map((m) => m[1]).join("")}what your AI does from a chat, and each job handed to the extension, ${more.length ? "are" : "is"} recorded.`;
   const head = on.tailor && on.mail ? t("AI 做过的每件事都有记录。", "Every AI action is recorded.")
     : t(`${more.map((m) => m[0]).join("")}你的 AI 在对话里做的事和交给插件的岗位都有记录。`, en[0].toUpperCase() + en.slice(1));
@@ -226,8 +238,8 @@ export function pausedStep(t: T, it: Pick<StoppedItem, "kind" | "by">, time: str
 export const chatPausedNote = (t: T) => t("停下后它还能和你聊天，改不了这里的东西。", "Once stopped it can still chat with you but can't change anything here.");
 
 /** The email check's row: it is never stopped from the list, only this run is ended. */
-export const mailSkipNote = (t: T) => t("跳过只结束这一次，下次照常看。", "Skipping ends only this run; the next check runs as usual.");
-export const mailSkipDone = (t: T) => t("已跳过这次看邮件。下次照常看。", "This email check was skipped. The next one runs as usual.");
+export const mailSkipNote = (t: T) => t("跳过只结束这一次，下次照常同步。", "Skipping ends only this run; the next sync runs as usual.");
+export const mailSkipDone = (t: T) => t("已跳过这次同步，什么都没改。", "This sync was skipped; nothing changed.");
 
 /** One line for work "stop all AI" cut short: what it was, and when. */
 export function cutText(t: T, c: Cut, time: string): { name: string; step: string } {
@@ -265,7 +277,7 @@ function kindWords(t: T, k: string | null): string {
   switch (k) {
     case "tailor": return t("写材料", "writing");
     case "fill": return t("填表", "form filling");
-    case "mail": return t("看邮件", "email checks");
+    case "mail": return t("同步邮件", "email sync");
     case "chat": return t("对话里的 AI", "AI in your chat");
     default: return "";
   }
@@ -387,7 +399,7 @@ function wantText(t: T, action: string): string {
     case "applied_list": return t("看投过的岗位", "look at the jobs you applied to");
     case "interview_next": return t("取下一道建档问题", "take the next profile question");
     case "jobs_import": return t("导入岗位库", "load the job library");
-    case "mail": return t("看邮件", "check your email");
+    case "mail": case "mail_check": return t("同步邮件", "sync your email");
     case "doctor": return t("检查网页是否在运行", "check that the app is running");
     // a command a stop turned away before the app ran it: only the command's first word is known
     case "jobs": return t("加岗位或导入岗位库", "add or load jobs");
@@ -416,11 +428,36 @@ export const isLeakBlock = (it: Pick<LogItem, "action" | "blockedKind"> & { why?
 export function failKind(it: Pick<LogItem, "action" | "result" | "blockedKind"> & { why?: string | null }): "refused" | "stopped" | "error" | null {
   const r = failReason(it);
   if (!r) return null;
-  return r === "stopped" || r === "by_user" || r === "closed" ? "stopped" : r === "error" || r === "log" ? "error" : "refused";
+  return r === "stopped" || r === "by_user" || r === "closed" || r === "mail_closed" || r === "skipped" ? "stopped" : r === "error" || r === "log" || r === "mail_fail" ? "error" : "refused";
 }
 /** by_user: a tailoring the user ended at the job itself (its own buttons there, or "Not a fit"), not with the stop button.
- *  closed: the app was closed while it was being written. */
-type Reason = "stopped" | "by_user" | "closed" | "check" | "key" | "log" | "api_cap" | "api_off" | "api_old" | "error" | "refused" | "app_web" | "files" | "data_net";
+ *  closed: the app was closed while it was being written.
+ *  mail_login: the email sync's tool is signed in to pay per use, not the subscription; mail_fail: an email sync that did not
+ *  work for one of its own reasons (the codes of mail-text.ts failText); skipped: the user skipped that sync; mail_closed: the app
+ *  was closed (Ctrl+C, the terminal closed) during that sync: not the user's skip, not a failure (mail-text.ts closedRunText). */
+type Reason = "stopped" | "by_user" | "closed" | "check" | "key" | "log" | "api_cap" | "api_off" | "api_old" | "error" | "refused" | "app_web" | "files" | "data_net"
+  | "mail_login" | "mail_fail" | "skipped" | "mail_closed";
+/** The email check's own reasons a run did not work (mail-runner FAIL_CODES), plus "failed" / "no_record" when it said none. */
+const MAIL_FAILS = ["signed_out", "no_gmail", "lock", "quota", "timeout", "other", "failed", "no_record"];
+const isMailRow = (it: { action: string; who?: string }) => it.action === "mail_check" || it.action === "mail" || it.who === "mail";
+/** The tool's name as the user knows it, from the record's tool code. */
+const mailTool = (t: T, tool: string | null | undefined) => tool === "codex" ? "Codex" : tool === "claude" ? "Claude Code" : t("你的 AI 工具", "your AI tool");
+/** Why an email check did not run, in the record: the same meaning as on Applications (mail-text.ts failText), without the
+ *  buttons that live there. */
+export function mailWhyText(t: T, code: string, tool: string | null | undefined): string {
+  const n = mailTool(t, tool);
+  switch (code) {
+    case "mail_api_login": case "api_login": return t(`${n} 是按用量付费的方式登录的，不是订阅；同步邮件只走订阅，这样连不上 Gmail，所以这次没同步。在 ${n} 里退出，再用订阅账号登录就行。`,
+      `${n} is signed in to pay per use, not with your subscription. Email sync runs on your subscription only and can't reach Gmail this way, so it didn't sync. In ${n}, sign out and sign in again with your subscription account.`);
+    case "signed_out": return t(`${n} 退出登录了，所以这次没同步。打开它登录一次就行。`, `${n} was signed out, so it didn't sync. Open it and sign in once.`);
+    case "no_gmail": return t(`${n} 里没接上 Gmail，或者断开了，所以这次没同步。在 ${n} 的设置里把 Gmail 连上就行。`, `Gmail wasn't connected in ${n}, so it didn't sync. Connect Gmail in ${n}'s settings.`);
+    case "lock": return t("为了安全这次没有读信：只能看邮件的限制没生效。", "For safety, no email was read: the read-only limit wasn't in place.");
+    case "quota": return t(`${n} 的额度用完了，所以这次没同步。额度恢复后会照常同步。`, `Your ${n} plan had run out, so it didn't sync. It syncs as usual once the plan is back.`);
+    case "timeout": return t("同步了 10 分钟还没完，先停了。", "It stopped after 10 minutes.");
+    case "skipped": return t("你跳过了这一次。下次照常同步。", "You skipped this one. The next one runs as usual.");
+    default: return t("没同步成，原因不明。你的资料没受影响。", "It didn't sync, for an unknown reason. Your data is fine.");
+  }
+}
 /** Why a line was not done, from its `why` code (lib/guard README, "Log page data"); null when it was done. An unknown code
  *  falls back on the result: never shown as it is. */
 export function failReason(it: Pick<LogItem, "action" | "result" | "blockedKind"> & { why?: string | null }): Reason | null {
@@ -430,6 +467,11 @@ export function failReason(it: Pick<LogItem, "action" | "result" | "blockedKind"
   if (!["refused", "stopped", "killed", "blocked", "error", "failed"].includes(it.result)) return null;
   const code = (it.why ?? "").split(",")[0];
   if (it.action === "hook" && code in HOOK_OTHER) return HOOK_OTHER[code];
+  // the email sync: a pay-per-use login, a skip, or one of its own reasons (never "API billing not allowed")
+  if (code === "mail_api_login" || (code === "api_login" && isMailRow(it))) return "mail_login";
+  if (code === "skipped" && isMailRow(it)) return "skipped";
+  if (code === "app_closed" && isMailRow(it)) return "mail_closed";
+  if (isMailRow(it) && MAIL_FAILS.includes(code)) return "mail_fail";
   switch (code) {
     case "stopped": case "card_stopped": return "stopped";
     case "ended_here": return "by_user";   // lib/tailor-run.ts runOne
@@ -438,7 +480,7 @@ export function failReason(it: Pick<LogItem, "action" | "result" | "blockedKind"
     case "key_shaped": case "looks_like_key": return "key";
     case "log_failed": return "log";
     case "api_cap": return "api_cap";
-    case "not_subscription": case "mail_api_login": return "api_off";
+    case "not_subscription": return "api_off";
     case "api_consent_old": return "api_old";
     case "error": return "error";
   }
@@ -449,10 +491,21 @@ export function failReason(it: Pick<LogItem, "action" | "result" | "blockedKind"
   return "refused";
 }
 
+/** An email check that ran (result ok) but read no email: "no_jobs" (no job marked as applied yet) or "paused" (the page was not
+ *  opened for a long while). Its line never says "checked"; the words mean what Applications says (mail-text.ts noJobsText, lastText). */
+export function mailIdle(it: { action: string; who?: string; result: string; why?: string | null }): "no_jobs" | "paused" | null {
+  if (!isMailRow(it) || it.result !== "ok") return null;
+  const code = (it.why ?? "").split(",")[0];
+  return code === "no_jobs" || code === "paused" ? code : null;
+}
 /** One line: what happened, to which job. `job` is the job's name ("" when the line is not about a job);
  *  `target` the line of the run a take-back or "不撤了" is about. */
 export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" | "blockedKind" | "domain"> & { scope?: LogItem["scope"]; detail?: Detail | null; why?: string | null; restored?: number | null; step?: string | null }, job: string, target = ""): string {
   const on = (zh: string, en: string) => (job ? t(`${zh}：${job}`, `${en}: ${job}`) : t(zh, en));
+  const idle = mailIdle(it);
+  if (idle === "no_jobs") return t("这次没同步：还没有标过「已投」的岗位", "Not synced: no job is marked as applied yet");
+  // (no 暂停 / pause here: the record has one pair of words for stopping, 停下 / 恢复)
+  if (idle === "paused") return t("这次没同步：好久没打开这个网页", "Not synced: this page wasn't opened for a long time");
   const fail = failReason(it);
   if (fail) {
     const w = wantText(t, it.action);
@@ -460,6 +513,11 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
     const zj = job ? `：${job}` : "", ej = job ? `: ${job}` : "";
     const say = (zh: string, en: string) => t(`想${w}，${zh}${zj}`, `Tried to ${w}, but ${en}${ej}`);
     switch (fail) {
+      case "skipped": return t("跳过了这一次同步邮件", "Skipped this email sync");
+      // the same words as the tailoring line closed midway ("Open JobHunt 关掉了，没写完"), said of a sync
+      case "mail_closed": return t("同步邮件到一半，Open JobHunt 关掉了，没同步完", "Email sync cut short: Open JobHunt was closed before it finished");
+      case "mail_fail": return t("这次同步邮件没成", "This email sync didn't work");
+      case "mail_login": return say("登录的不是订阅，没让它同步", "it wasn't signed in with your subscription, so it didn't sync");
       // a command of the chat AI that the hook turned away, as what it was (these lines are always the chat AI's)
       case "app_web": return t("拦下了：对话里的 AI 想用命令直接操作本应用的网页", "Blocked: the AI in your chat tried to use this app's web pages straight from a command");
       case "files": return t("拦下了：对话里的 AI 的一条命令点名的文件读不了，没法检查", "Blocked: a command of the AI in your chat named files that could not be read, so it could not be checked");
@@ -532,7 +590,9 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
     }
     case "handoff": return job ? t(`把 ${job} 的资料交给插件`, `Handed ${job} to the extension`) : t("把资料交给插件", "Handed a job to the extension");
     case "fill": return on("插件填了申请表", "The extension filled a form");
-    case "mail": return t("看了邮件", "Checked your email");
+    // the daily email check logs "mail_check"
+    // (the record does not say who started it, by hand or the daily check: the log line has no such field)
+    case "mail": case "mail_check": return t("同步了邮件", "Synced your email");
     case "save_text": return t("有一段像 Key 的文字没有保存", "Some text shaped like a key was not saved");
     case "hook": return t("拦下了对话里的 AI 往外发的一步", "Blocked a step of your chat AI that sent something out");
     // who did it is on the line below ("你" / "You"), so these lines start with the verb
@@ -556,7 +616,7 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
         : t("撤回后又点了「不撤了」", "Put back what was taken back");
     }
     case "backup_restart": return t("重新开始备份记录", "Started a new backup of the record");
-    case "mail_skip": return t("跳过了一次看邮件", "Skipped one email check");
+    case "mail_skip": return t("跳过了一次同步邮件", "Skipped one email sync");
     case "orphan_cleanup": return t("上次没关干净的 AI 程序，这次启动时关掉了", "AI programs left from last time were ended at start-up");
     case "outbound": return t("往外发了一次请求", "Sent one request out");
     case "extra_update": return t("更新了大公司岗位库（只读公开数据，没有发出任何个人信息）", "Updated the big-company job library (public data only; no personal information was sent)");
@@ -582,10 +642,35 @@ export function blockedKindText(t: T, k: string): string {
   }
 }
 
-/** The second line: who · tool · usage · which plan. Chat AI usage is not known to the page, so it says nothing about it. */
-export function metaText(t: T, it: Pick<LogItem, "who" | "tool" | "tokens" | "billing">): string {
-  const tool = it.tool && it.tool !== "oj" ? it.tool : "";
-  return [whoText(t, it.who), tool, it.who === "chat_ai" ? "" : tokensText(t, it.tokens), billingText(t, it.billing)].filter(Boolean).join(" · ");
+/** A tool as the user knows it: the email sync's codes ("claude", "codex") by their names; any other name as it is. */
+export const toolLabel = (tool: string) => tool === "claude" ? "Claude Code" : tool === "codex" ? "Codex" : tool;
+/** An email sync line's starter, short, for the second line ("同步邮件 · 你点的 · …"); "" when the line does not say (older lines). */
+export function triggerTag(t: T, trigger: string | null | undefined): string {
+  switch (trigger) {
+    case "manual": return t("你点的", "by you");
+    case "schedule": return t("后台定时", "background check");
+    case "catchup": return t("后台定时补的", "background check, made up");
+    case "enable": return t("打开定时时的第一次", "first sync of the background check");
+    case "retry": return t("你点的再试一次", "you pressed Try again");
+    default: return "";
+  }
+}
+/** The same, in full, for the "Started by" row of the opened line; "" when the line does not say. */
+export function triggerDetail(t: T, trigger: string | null | undefined): string {
+  switch (trigger) {
+    case "manual": return t("你点了「同步邮件」", "You pressed Sync email");
+    case "schedule": return t("后台定时看，每天到点自己开始", "The background check, at its daily time");
+    case "catchup": return t("后台定时看：到点时电脑没开，或好久没打开网页，打开网页后补的", "The background check, made up once you opened the page (the computer was off at its time, or you were away a while)");
+    case "enable": return t("你打开「后台定时看邮件」时，先做的第一次同步", "The first sync, done when you turned on Check email in the background");
+    case "retry": return t("你点了「再试一次」", "You pressed Try again");
+    default: return "";
+  }
+}
+
+/** The second line: who · what started it (email sync) · tool · usage · which plan. Chat AI usage is not known to the page, so it says nothing about it. */
+export function metaText(t: T, it: Pick<LogItem, "who" | "tool" | "tokens" | "billing"> & { trigger?: string | null }): string {
+  const tool = it.tool && it.tool !== "oj" ? toolLabel(it.tool) : "";
+  return [whoText(t, it.who), triggerTag(t, it.trigger), tool, it.who === "chat_ai" ? "" : tokensText(t, it.tokens), billingText(t, it.billing)].filter(Boolean).join(" · ");
 }
 
 /** What sits at the right of a line when there is no button. */
@@ -625,8 +710,15 @@ export const undoChangedNothing = (it: Pick<LogItem, "action" | "result"> & { re
 export function rowResult(t: T, it: Pick<LogItem, "action" | "result" | "blockedKind"> & { why?: string | null; restored?: number | null }): string {
   if (it.action === "undo") return undoChangedNothing(it) ? t("没撤成", "Not taken back") : it.result === "partly" ? t("撤回了一部分", "Partly taken back") : it.result === "ok" ? t("撤回了", "Taken back") : resultText(t, it.result);
   if (it.action === "undo_cancel") return undoChangedNothing(it) ? t("没放回", "Not put back") : it.result === "partly" ? t("只放回了一部分", "Put back in part") : it.result === "ok" ? t("放回了", "Put back") : resultText(t, it.result);
+  const idle = mailIdle(it);
+  if (idle === "no_jobs") return t("没同步，还没有投的岗位", "Not synced: nothing applied yet");
+  if (idle === "paused") return t("没同步，好久没打开网页", "Not synced: page not opened for a while");
   switch (failReason(it)) {
     case null: return resultText(t, it.result);
+    case "skipped": return t("你跳过了", "You skipped it");
+    case "mail_closed": return t("网页关掉了，没同步完", "The app was closed, not finished");
+    case "mail_fail": return t("没同步成", "Didn't sync");
+    case "mail_login": return t("没让它同步", "Not synced");
     case "stopped": return t("被停下拦住", "Stopped");
     case "by_user": return t("你停下或撤销了，没写完", "Stopped or taken back by you, not finished");
     case "closed": return t("网页关掉了，没写完", "The app was closed, not finished");
@@ -638,11 +730,17 @@ export function rowResult(t: T, it: Pick<LogItem, "action" | "result" | "blocked
 }
 
 /** Why a line was not done, as far as the record knows: nothing finer is made up. "" when it was done. */
-export function reasonDetail(t: T, it: Pick<LogItem, "action" | "result" | "blockedKind"> & { why?: string | null; restored?: number | null }): string {
+export function reasonDetail(t: T, it: Pick<LogItem, "action" | "result" | "blockedKind"> & { why?: string | null; restored?: number | null; tool?: string | null }): string {
   if (undoChangedNothing(it)) return it.why ? `${t("没改成的原因：", "Why: ")}${whyText(t, it.why)}${t("。", ".")}` : t("一处都没改成，记录里没有更细的原因。", "Nothing was changed; the record has no finer reason.");
   const code = (it.why ?? "").split(",")[0];
+  const idle = mailIdle(it);
+  if (idle === "no_jobs") return t("还没有标过「已投」的岗位，所以这次没同步，没读邮件。投了岗位后才会同步。", "No job is marked as applied yet, so it didn't sync and no email was read. It starts once you have applied somewhere.");
+  if (idle === "paused") return t("好久没打开这个网页，这次就没同步，没读邮件；下次打开网页时会补上。", "This page wasn't opened for a long time, so it didn't sync and no email was read. It syncs when you open the page.");
   switch (failReason(it)) {
     case null: return "";
+    case "skipped": case "mail_fail": case "mail_login": return mailWhyText(t, code, it.tool);
+    case "mail_closed": return t("同步到一半时 Open JobHunt 被关掉了（在终端按了 Ctrl+C，或关了终端）。这次没同步完，什么都没改；下次同步会补上。",
+      "Open JobHunt was closed partway through this sync (Ctrl+C in the terminal, or the terminal was closed). It didn't finish and nothing was changed; the next sync catches up.");
     case "stopped": return code === "card_stopped" ? t("当时这个岗位的 AI 是停下的。", "AI for this job was stopped at the time.") : t("当时 AI 是停下的。", "AI was stopped at the time.");
     case "app_web": return t("这个网页的地址是给你在浏览器里用的；你的 AI 要做事得走 node oj.mjs，那样每一步都有记录、能撤回。这次什么都没做成，你的资料没有被发到别处。",
       "This app's web addresses are for you, in the browser; your AI works through node oj.mjs, where every step is recorded and can be taken back. Nothing was done this time, and none of your information went anywhere.");

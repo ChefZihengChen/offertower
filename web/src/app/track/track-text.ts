@@ -1,7 +1,7 @@
 // What the "Applications" page (/track) says: the six stages, the reminders, the record lines, the filters and the dates.
 // Imports nothing but types, so the client components use it and a plain Node test can load it (scripts/track-ui.test.mjs).
 import type { T } from "@/lib/i18n";
-import type { HistoryLine, Reminder, Source, Stage, TrackItem } from "@/lib/track-core";
+import type { HistoryLine, MailChange, Reminder, Source, Stage, TrackItem } from "@/lib/track-core";
 
 type L = { zh: string; en: string };
 
@@ -34,10 +34,11 @@ export const filterName = (t: T, f: Filter) =>
   f === "remind" ? t("该跟进", "To follow up") : f === "active" ? t("进行中", "Open") : f === "all" ? t("全部", "All") : stageName(t, f);
 export const countOf = (c: Counts, f: Filter) => c[f];
 
-/** The rows a filter and a search show. The search looks in the company and the job title, any case. */
-export function visible<I extends Pick<TrackItem, "stage" | "reminder" | "company" | "title">>(items: I[], f: Filter, search: string): I[] {
+/** The rows a filter and a search show. The search looks in the company and the job title, any case. A job the daily email
+ *  check just moved to "rejected" or "dropped" stays under "Open" while its mark shows (7 days), so the user sees what it did. */
+export function visible<I extends Pick<TrackItem, "stage" | "reminder" | "company" | "title"> & { mail_change?: unknown }>(items: I[], f: Filter, search: string): I[] {
   const s = search.trim().toLowerCase();
-  return items.filter((i) => (f === "all" ? true : f === "active" ? isActive(i.stage) : f === "remind" ? !!i.reminder : i.stage === f)
+  return items.filter((i) => (f === "all" ? true : f === "active" ? isActive(i.stage) || !!i.mail_change : f === "remind" ? !!i.reminder : i.stage === f)
     && (!s || i.company.toLowerCase().includes(s) || i.title.toLowerCase().includes(s)));
 }
 
@@ -95,11 +96,12 @@ export function reminderText(t: T, i: { stage: Stage; due_on: string | null; rem
 // ------------------------------------------------------------------------------------------------ the record of a job
 
 /** Where a change came from, said the way a person would. */
-function byWhom(t: T, s: Source, first: boolean): string {
+function byWhom(t: T, s: Source, first: boolean, auto = false): string {
   switch (s) {
     case "extension": return t("浏览器插件在提交成功页记的", "the extension saw the confirmation page");
     case "daily_ask": return t("你在「这几个投了吗」里答的", "your answer to \"did you apply?\"");
-    case "ai_email": return t("你的 AI 读邮件建议，你确认的", "your AI suggested it from your email; you confirmed");
+    case "ai_email": return auto ? t("你的 AI 读邮件后自动改的", "your AI changed it from your email")
+      : t("你的 AI 读邮件建议，你确认的", "your AI suggested it from your email; you confirmed");
     case "ai_chat": return t("你在对话里告诉 AI 的", "you told your AI");
     default: return first ? t("你在网页上标的", "you marked it here") : t("你改的", "by you");
   }
@@ -128,7 +130,7 @@ export function recordLines(t: T, history: HistoryLine[], item: { applied_at: st
     const day = shortDate(dayOf(h.created_at, tz), today);
     out.push({
       id: h.id,
-      text: t(`${day} 改成${stageAfter(t, h.to_stage)}（${byWhom(t, h.source, false)}）`, `${day} changed to ${stageName(t, h.to_stage)} (${byWhom(t, h.source, false)})`),
+      text: t(`${day} 改成${stageAfter(t, h.to_stage)}（${byWhom(t, h.source, false, h.auto)}）`, `${day} changed to ${stageName(t, h.to_stage)} (${byWhom(t, h.source, false, h.auto)})`),
       evidence: h.source === "ai_email" ? evidenceText(t, h, today) : null,
       undone: h.undone,
       undo: h.id === last,
@@ -145,6 +147,35 @@ export function evidenceText(t: T, h: { email_date: string | null; email_subject
     : date ? t(`依据：${date} 的一封邮件`, `From an email of ${date}`) : t("依据：一封邮件", "From an email");
   return h.summary ? `${head} · “${h.summary}”` : head;
 }
+
+// ------------------------------------------------------------------------------------------------ what emails did (DEC-013)
+
+/** The mark under a row the daily email check changed: "邮件自动改的：已投 → 面试 · 依据 12/16 的邮件「…」". */
+export function mailChangeText(t: T, c: Pick<MailChange, "from" | "to" | "date" | "subject">, today: string): string {
+  const move = c.from ? `${stageName(t, c.from)} → ${stageName(t, c.to)}` : t(`改成${stageAfter(t, c.to)}`, `to ${stageName(t, c.to)}`);
+  const date = c.date ? shortDate(c.date, today) : "";
+  const from = c.subject
+    ? (date ? t(`依据 ${date} 的邮件「${c.subject}」`, `email of ${date}: "${c.subject}"`) : t(`依据邮件「${c.subject}」`, `email: "${c.subject}"`))
+    : date ? t(`依据 ${date} 的一封邮件`, `an email of ${date}`) : "";
+  return `${t("邮件自动改的：", "Changed from email: ")}${move}${from ? ` · ${from}` : ""}`;
+}
+export const unsureTag = (t: T) => t("AI 拿不准", "AI unsure");
+export const unsureHint = (t: T) => t("看一眼那封邮件；不对就点撤销。", "Have a look at that email; if it's wrong, press Undo.");
+export const mailUndoneText = (t: T) => t("已撤销，以后这封信不会再改它。", "Undone. That email won't change it again.");
+
+/** What an email looks like, as a noun: "Lumenfield 的邮件像是面试邀请". */
+export function emailKind(t: T, s: Stage): string {
+  switch (s) {
+    case "interview": return t("面试邀请", "an interview invite");
+    case "assessment": return t("测评邀请", "an assessment");
+    case "offer": return t(" offer", "an offer");
+    case "rejected": return t("拒信", "a rejection");
+    case "applied": return t("投递回执", "a receipt for your application");
+    default: return t("不用再跟了", "a reason to stop following it");
+  }
+}
+/** The heading of the box of emails the program would not decide alone. */
+export const pickTitle = (t: T, n: number) => n === 1 ? t("这封邮件要你选一下", "This email needs you to pick") : t(`这 ${n} 封邮件要你选一下`, `${n} emails need you to pick`);
 
 /** A copy of a record without one key (the page's small per-job states). */
 export function without<V>(o: Record<number, V>, id: number): Record<number, V> {

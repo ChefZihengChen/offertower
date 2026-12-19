@@ -24,7 +24,8 @@ import { AiTool } from "./AiTool";
 import { BigCompanies } from "./BigCompanies";
 import { BigSummary } from "./big-summary";
 import { Language } from "./Language";
-import { MailSync, mailSummary } from "./MailSync";
+import { MailSync } from "./MailSync";
+import { mailLine } from "./mail-summary";
 import { StandardAnswers } from "./StandardAnswers";
 import { LOCKED_INTRO, LOCKED_TITLE, lockedFor, MAX_TEXT } from "@/lib/writing";
 import { writing } from "@/lib/writing-server";
@@ -57,6 +58,7 @@ export default async function Settings() {
   const { locale, t } = await getT();
   const [p0, jar, ai, log, state, refresh] = await Promise.all([getProfile(user.id), cookies(), aiTools(user.id), weekOfLog().catch(() => null), guard.status().catch(() => null), refreshView()]);
   const p = p0!;
+  const mailNow = await mailLine(t);
   const open = readOpen(jar.get(SETTINGS_OPEN)?.value);
   const at = (id: string) => ({ id, open: open.includes(id), heading: "h3" as const });
   const auth = applyAuth(p.onboarding), legal = legalFillOf(p);
@@ -117,9 +119,12 @@ export default async function Settings() {
           <Section {...at("big-companies")} title={t("大公司岗位", "Big-company jobs")} summary={<BigSummary locale={locale} initial={{ on: refresh.extra.choice === "on", n: refresh.extra.counts.in_library }} />}>
             <BigCompanies locale={locale} onboarded={!!p.onboarded_at} initial={refresh} />
           </Section>
-          {/* a stand-in until the email line is merged: one file to replace (MailSync.tsx) */}
-          <Section {...at("email-alerts")} title={t("邮件跟踪", "Email tracking")} summary={mailSummary(t)}>
-            <MailSync t={t} />
+          {/* email sync (MailSync.tsx: the background switch, the last sync, "Sync email", disconnect); the line beside the title
+              comes from the server (mail-summary.ts): not connected is said in amber and opens the section */}
+          <Section {...at("email-alerts")} title={t("邮件跟踪", "Email tracking")} summary={mailNow.summary} missing={mailNow.missing}>
+            <p className={about} data-email-tracking>{t("同步时，你的 AI 去 Gmail 看投过的岗位有没有回音，测评、面试、拒信自动记好。可以随时手动同步，也可以打开后台定时看。",
+              "When you sync, your AI looks in Gmail for replies about jobs you applied to and records tests, interviews and rejections. Sync by hand any time, or turn on the background check.")}</p>
+            <MailSync locale={locale} />
           </Section>
         </SectionGroup>
         <SectionGroup id="group-other" title={t("其他", "Other")}>

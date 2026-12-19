@@ -93,7 +93,15 @@ export type Deps = {
   appendOnlyFlag?: boolean | ((file: string) => Promise<string>);
   /** the version line of docs/api-billing.md (index.ts reads it from the file); defaults to API_DOC_VERSION */
   docVersion?: () => string;
+  /** Writes that are taken back by the code that made them, not by putting old column values back (the daily email check: an email taken
+   *  back must stay a record that it was taken back, or it would be read and applied again). The key is the start of the record's label
+   *  (`mail_run:<id>`); the function takes it back the way that code does and says how many places it took back and how many it left
+   *  because the user had changed them since. A key in VIA_KEYS with no function here is never taken back by the generic path. */
+  undoVia?: Record<string, (userId: string | null, arg: string) => Promise<{ undone: number; skipped: number }>>;
 };
+
+/** Labels (the part before the colon) whose records are taken back through `Deps.undoVia` only. */
+export const VIA_KEYS = ["mail_run"] as const;
 
 export function createGuard(deps: Deps) {
   const { db, dir } = deps;
@@ -364,10 +372,30 @@ export function createGuard(deps: Deps) {
     } catch { return false; }
   }
 
+  /** Take up again a run an earlier start of the app began and never ended, when whoever began it can still finish it (the daily email check: its
+   *  runner went on or left a result file, which is read after a restart). Only a run of this actor, with a begin and no end, that this process does not
+   *  hold; the stop that is in force still applies. Not the startup sweep's (it leaves the actor "mail" to its owner). */
+  async function adopt(runId: string, actor: Actor): Promise<{ ok: true; epoch: number } | { ok: false; code: "live" | "unknown_run" | "stopped" | "ended" }> {
+    await ready();
+    if (runs.has(runId)) return { ok: false, code: "live" };
+    const b = (await q<{ action: string; subject: string | null; tool: string | null; actor: Actor; ended: boolean }>(
+      `select b.action, b.subject, b.tool, b.actor, exists (select 1 from ai_log e where e.run_id = b.run_id and e.event = 'end') as ended
+         from ai_log b where b.run_id = $1 and b.event = 'begin' limit 1`, [runId]))[0];
+    if (!b || b.actor !== actor) return { ok: false, code: "unknown_run" };
+    if (b.ended) return { ok: false, code: "ended" };
+    const st = stopState(), kind = kindOfActor(actor), sc = scopeCheck(st, kind, null);
+    if (sc.stopped) return { ok: false, code: "stopped" };
+    runs.set(runId, { actor, action: b.action, subject: b.subject, tool: b.tool, epoch: st.epoch, billing: "unknown", started: Date.now(), kind, card: null, sig: sc.sig, step: null });
+    return { ok: true, epoch: st.epoch };
+  }
+
   /** A single log row that is not part of a run (the plug-in's handoff, a refusal). false when it could not be written. */
-  async function note(e: { event: string; actor: Actor; action: string; subject?: string | null; status?: string; host?: string | null; note?: string; content?: unknown }): Promise<boolean> {
+  async function note(e: { event: string; actor: Actor; action: string; subject?: string | null; status?: string; host?: string | null; note?: string; content?: unknown;
+    /** a past run reported afterwards (the daily email check run while the page was closed): its tool, billing and token count, as codes and numbers */
+    tool?: string | null; billing?: Billing; tokens?: number | null }): Promise<boolean> {
     try {
       await exclusive(() => appendLog({ event: e.event, actor: e.actor, action: e.action, subject: e.subject ?? null, status: e.status ?? "ok", host: e.host ?? null, note: e.note,
+        tool: e.tool ?? null, billing: e.billing ?? null, tokens: e.tokens ?? null,
         digest: e.content === undefined ? null : fingerprint(e.content), epoch: stopState().epoch }));
       void syncFile();
       return true;
@@ -593,6 +621,8 @@ export function createGuard(deps: Deps) {
           if (!rec) return { ok: false as const, code: "not_found" as const };
           if (rec.undone_at) return { ok: false as const, code: "already_undone" as const };
           if (rec.card_id && (await q("select 1 from cards where id = $1 and applied_at is not null", [rec.card_id])).length) return { ok: false as const, code: "already_applied" as const };
+          const viaKey = (rec.label ?? "").split(":")[0];
+          if ((VIA_KEYS as readonly string[]).includes(viaKey)) return await viaUndo(rec, viaKey, dry, o.batch);
           let later: Op[] | undefined;
           // One pass over the record's rows. `apply` false: only decide (nothing is written; a row that would be deleted is counted as gone, so that what was
           // built on it by this record does not block it). `keep`: rows the same job's other changes hold back (see `bundle`).
@@ -620,6 +650,16 @@ export function createGuard(deps: Deps) {
                 skipped.push({ table: t, reason: "has_later_work", blockedBy: ["cards"] });
               else if (rowDigest(t, cur) !== op.new_digest) { skipped.push({ table: t, reason: "changed_since" }); if (t === "card_updates") members.push({ card: Number(cur.card_id), op, ok: false }); }
               else if (!(await madeByRun(op))) skipped.push({ table: t, reason: "not_made_by_run" });   // not this run's row: never deleted
+              else if (t === "card_updates" && cur.source === "ai_email" && cur.auto === true && cur.status === "confirmed" && cur.undone_at == null) {
+                // An email's change that took effect is not deleted: it stays on record as taken back (undone_at), the way the tracking page does it,
+                // so that the same email read again later does not change the job again. The way back (change of mind) clears the mark.
+                if (apply) {
+                  const v = (await q<{ v: unknown }>(`update public.${t} set undone_at = now() where ${pkWhere(t, op.pk)} returning to_jsonb(${t}) -> 'undone_at' as v`, pkParams(t, op.pk)))[0]?.v;
+                  redo.push({ table: t, pk: op.pk, kind: "set", cols: { undone_at: null }, expect: { undone_at: colDigest(v) } });
+                }
+                restored += 1;
+                members.push({ card: Number(cur.card_id), op, ok: true });
+              }
               else {
                 // what the delete would take with it: what the app made by itself and nobody touched goes along, anything else built on this row keeps it
                 const w = await weighDelete(t, cur, gone);
@@ -713,6 +753,38 @@ export function createGuard(deps: Deps) {
     };
     // `nested`: already inside the lock and a transaction (the preview of several records, which is done for real and then rolled back)
     return o.nested ? body() : exclusive(body).finally(() => void syncFile());
+  }
+
+  /** A record whose label names a taker-back in `Deps.undoVia` (the daily email check): that code takes the write back (what the user
+   *  changed since stays, what the run left for the user to choose is not touched, an email taken back is never applied again). What it
+   *  changed is watched the usual way, so that the 12 seconds of changing one's mind put it back. Nothing to take back at all
+   *  (done on the tracking page already) marks the record as done, so the log page shows it the same everywhere. Inside undoOne's transaction. */
+  async function viaUndo(rec: { user_id: string | null; log_seq: number; label: string | null; run_id: string | null; summary: Summary | null; ops: Op[]; card_id: number | null },
+    key: string, dry: boolean, batch?: string) {
+    const fn = deps.undoVia?.[key];
+    const arg = (rec.label ?? "").slice(key.length + 1);
+    const undoId = (await q<{ id: number }>("select id::int from ai_undo where log_seq = $1", [rec.log_seq]))[0]?.id;
+    if (!fn || !arg || !rec.user_id || !undoId) return { ok: false as const, code: "not_found" as const };
+    const summary = rec.summary ?? summarize(rec.ops, null);
+    if (dry) return { ok: true as const, restored: 0, skipped: [] as Skip[], runId: rec.run_id, summary };
+    const watch: Watch[] = [{ table: "cards", where: "user_id = $1", params: [rec.user_id] }, { table: "card_updates", where: "user_id = $1", params: [rec.user_id] }];
+    const before = await snapshot(watch);
+    const r = await fn(rec.user_id, arg);
+    const ops = diff(before, await snapshot(watch));
+    // the way back (change of mind): what the taker-back changed, as it was before and as it is now, in the shape undoCancel reads
+    const redo: Redo[] = ops.map((p): Redo => p.kind === "insert" ? { table: p.table, pk: p.pk, kind: "remove", expect: p.new_digest as string }
+      : p.kind === "update" ? { table: p.table, pk: p.pk, kind: "set", cols: p.old, expect: p.new_digest as Record<string, string> }
+      : { table: p.table, pk: p.pk, kind: "reinsert", row: p.old });
+    redo.reverse();
+    const skipped: Skip[] = Array.from({ length: Math.max(0, r.skipped) }, () => ({ table: "cards", column: "stage", reason: "changed_since" as const }));
+    const restored = Math.max(0, r.undone);
+    const why = mainWhy(skipped.map((s) => s.reason));
+    let e: Entry;
+    try { e = await appendLog({ event: "undo", run_id: rec.run_id, actor: "user", action: "undo", subject: null, status: !skipped.length ? "ok" : restored === 0 ? "failed" : "partly",
+      note: `restored=${restored},skipped=${skipped.length}${why ? `,why=${why}` : ""},of=${rec.log_seq}`, epoch: stopState().epoch }); } catch { throw new LogFailed(); }
+    // like any take-back: marked as taken back when something went back, or when there was nothing left to take back; not when everything was kept
+    if (restored > 0 || !skipped.length) await q("update ai_undo set undone_at = now(), undone_log_seq = $2, result = $3::jsonb where id = $1", [undoId, e.seq, JSON.stringify({ restored, skipped, redo, batch: batch ?? null })]);
+    return { ok: true as const, restored, skipped, runId: rec.run_id, summary };
   }
 
   /** How long the user may change their mind after a take-back. The log only grows: changing the mind is one more row. */
@@ -861,11 +933,28 @@ export function createGuard(deps: Deps) {
       /** on take-back and change-of-mind lines: how many places really went back (0 = none); `why` is then the main reason for what did not */
       restored?: number;
       /** on take-back and change-of-mind rows: the run they are about */
-      targetRun?: string };
+      targetRun?: string;
+      /** when a check that was reported afterwards (the daily email check run while the page was closed) really began and ended (ISO), from `ran=<ms>-<ms>` in the
+       *  row's note; null when the row does not say. `at` stays the moment the row was written (the hash chain needs it). */
+      ranAt: string | null; ranEndAt: string | null;
+      /** the model a check used, as its code (`model=<code>` in the row's note); null when the row does not say */
+      model: string | null;
+      /** what started a check: "manual" (the user pressed sync), "schedule" (the daily job), "catchup" (a make-up run), "enable" (the first sync of turning the
+       *  daily job on), "retry" (the old "try again"); from `trigger=<word>` in the row's note; null when the row does not say (older rows, other actors) */
+      trigger: string | null };
     const byRun = new Map<string, Item>();
     const items: Item[] = [];
     for (const r of [...rows].reverse()) {
-      const base = { at: r.at, seq: r.seq, who: r.actor, action: r.action, jobId: jobOf(r.subject), tokens: r.tokens, billing: r.billing, domain: r.host, tool: r.tool };
+      // `ran=<start ms>-<end ms>` in a note: when a check reported afterwards really ran (the note's other words are the reason, as before)
+      const ran = /(?:^|,)ran=(\d{10,14})-(\d{10,14})(?=,|$)/.exec(r.note ?? "");
+      const iso = (ms: string | undefined) => { const d = ms ? new Date(Number(ms)) : null; return d && Number.isFinite(d.getTime()) ? d.toISOString() : null; };
+      // `model=<code>` in a note: the model a check used (its code, not shown as a reason)
+      const model = /(?:^|,)model=([a-z0-9][a-z0-9._:-]{0,23})(?=,|$)/.exec(r.note ?? "");
+      // `trigger=<word>`: only these five words count; anything else reads as "not said"
+      const trig = /(?:^|,)trigger=(manual|schedule|catchup|enable|retry)(?=,|$)/.exec(r.note ?? "");
+      const noteWhy = (r.note ?? "").replace(/(?:^|,)ran=\d+-\d+(?=,|$)/, "").replace(/(?:^|,)trigger=[a-z]*(?=,|$)/, "").replace(/(?:^|,)model=[a-z0-9._:-]*$/, "").replace(/^,/, "");
+      const base = { at: r.at, seq: r.seq, who: r.actor, action: r.action, jobId: jobOf(r.subject), tokens: r.tokens, billing: r.billing, domain: r.host, tool: r.tool,
+        ranAt: iso(ran?.[1]), ranEndAt: iso(ran?.[2]), model: model?.[1] ?? null, trigger: trig?.[1] ?? null };
       if (r.run_id && (r.event === "undo" || r.event === "undo_cancel")) {
         // a take-back (or a change of mind) is its own line; the run id on it says which run it is about
         const rn = /(?:^|,)restored=(\d+)/.exec(r.note ?? ""), wn = /(?:^|,)why=([a-z_]+)/.exec(r.note ?? "");
@@ -874,7 +963,10 @@ export function createGuard(deps: Deps) {
       } else if (r.run_id) {
         let it = byRun.get(r.run_id);
         if (!it) { it = { ...base, id: r.run_id, result: "running", undo: "no", undoWhy: "no_changes", blockedKind: null }; byRun.set(r.run_id, it); items.push(it); }
-        if (r.event === "end" && r.note && r.status && r.status !== "ok") it.why = r.note;
+        // `why` says why a run did not complete; a check that did not look at the mailbox at all (no jobs to look for, paused for a month away) is `ok`
+        // (nothing failed) and still says so: `no_jobs` / `paused`
+        if (r.event === "end" && noteWhy && r.status && (r.status !== "ok" || noteWhy === "no_jobs" || noteWhy === "paused")) it.why = noteWhy;
+        if (r.event === "end") { it.ranAt = base.ranAt ?? it.ranAt; it.ranEndAt = base.ranEndAt ?? it.ranEndAt; it.model = base.model ?? it.model; it.trigger = base.trigger ?? it.trigger; }
         if (r.event === "end") { it.result = r.status ?? "ok"; it.tokens = r.tokens ?? it.tokens; it.billing = r.billing ?? it.billing; it.domain = r.host ?? it.domain; }
         if (r.event === "commit") {
           const u = undoBy.get(r.seq);
@@ -1048,7 +1140,7 @@ export function createGuard(deps: Deps) {
         // running" for ever. This process has begun none yet (begin waits for this), so every run without an end is an earlier app's.
         const left = await q<{ run_id: string; actor: Actor; action: string; subject: string | null; tool: string | null }>(
           `select b.run_id, b.actor, b.action, b.subject, b.tool from ai_log b
-            where b.event = 'begin' and b.run_id is not null and not exists (select 1 from ai_log e where e.run_id = b.run_id and e.event = 'end') order by b.seq`);
+            where b.event = 'begin' and b.run_id is not null and b.actor <> 'mail' and not exists (select 1 from ai_log e where e.run_id = b.run_id and e.event = 'end') order by b.seq`);
         for (const r of left) {
           if (runs.has(r.run_id)) continue;
           await exclusive(() => appendLog({ event: "end", run_id: r.run_id, actor: r.actor, action: r.action, subject: r.subject, tool: r.tool, status: "stopped", note: "app_closed", epoch: stopState().epoch }));
@@ -1246,7 +1338,7 @@ export function createGuard(deps: Deps) {
    *  refused; whoever started it leaves it as it is, so that the next start can go on with it. */
   const isClosing = () => closing;
 
-  return { onStop, apiAllowed, isClosing, progress, setDailyCap, skipMail, dismissInterrupted, purgeUndo, restartBackup, refusedCall, stopState, check, stop, resume, begin, end, note, commit, child, killAll, billingSeen, setApi, settings, status, undoOne, undoRun, undoCancel, listRuns, verify, syncFile, ready, fingerprint, drainQueue,
+  return { adopt, onStop, apiAllowed, isClosing, progress, setDailyCap, skipMail, dismissInterrupted, purgeUndo, restartBackup, refusedCall, stopState, check, stop, resume, begin, end, note, commit, child, killAll, billingSeen, setApi, settings, status, undoOne, undoRun, undoCancel, listRuns, verify, syncFile, ready, fingerprint, drainQueue,
     openRuns: () => runs.size, childCount: () => children.size };
 }
 
