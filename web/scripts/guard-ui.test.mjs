@@ -271,14 +271,13 @@ test("after a resume, what still waits is said; cut-short work can be closed and
   assert.equal(X.resumedText(zh, 0, 0), "已恢复 AI。");
   assert.match(X.resumedText(zh, 1, 2), /^已恢复 AI。你单独停下的 1 件还停着，.*停下时有 2 件做到一半被中断，不会自己接着做，/);
   assert.match(X.resumedText(en, 1, 1), /^AI is resumed\. The one you stopped on its own stays stopped: .* One thing cut short by the stop will not carry on by itself: /);
-  // the list ("N 件在做") is not on the pages yet (app/template.tsx has only the stopped lines): nothing points to it
-  assert.match(src("components/guard-flags.ts"), /RUNNING_LIST_MOUNTED = false/);
-  assert.doesNotMatch(src("app/template.tsx") + src("app/layout.tsx"), /import \{[^}]*\bAiStop\b/);
-  assert.equal(X.stopTitle(zh, 3), "点一下，正在做的 3 件和以后的都停下，直到你点恢复。");
-  for (const s of [X.resumedText(zh, 1, 2), X.resumedText(zh, 0, 2), X.stopTitle(zh, 3), X.stopTitle(zh, 0)]) assert.doesNotMatch(s, /清单|件在做/, s);
-  for (const s of [X.resumedText(en, 1, 2), X.stopTitle(en, 3), X.stopTitle(en, 0)]) assert.doesNotMatch(s, /the list|running" on the left/, s);
-  // once the list is mounted, the pointer to it comes back
-  assert.match(X.stopTitle(zh, 3, true), /只停一件：点左边的「3 件在做」。/);
+  // the list ("N 件在做") is in every page's header (app/layout.tsx): the button's title points to it
+  assert.match(src("components/guard-flags.ts"), /RUNNING_LIST_MOUNTED = true/);
+  assert.match(src("app/layout.tsx"), /import \{[^}]*\bAiStop\b/);
+  assert.match(X.stopTitle(zh, 3), /只停一件：点左边的「3 件在做」。/);
+  assert.equal(X.stopTitle(zh, 3, false), "点一下，正在做的 3 件和以后的都停下，直到你点恢复。");
+  for (const s of [X.stopTitle(zh, 3, false), X.stopTitle(zh, 0, false)]) assert.doesNotMatch(s, /清单|件在做/, s);
+  for (const s of [X.stopTitle(en, 3, false), X.stopTitle(en, 0, false)]) assert.doesNotMatch(s, /the list|running" on the left/, s);
   assert.equal(X.cutText(zh, { kind: "tailor", card: 3, at: "x", company: "Brightline Retail", title: "Data Analyst" }, "14:30").name, "Brightline Retail · Data Analyst");
   assert.equal(X.cutText(zh, { kind: "tailor", card: 3, at: "x" }, "14:30").step, "写材料做到一半，停下所有 AI 时中断了（14:30）");
   assert.equal(X.countText(zh, 0, 0, false, 2), "2 件中断");
