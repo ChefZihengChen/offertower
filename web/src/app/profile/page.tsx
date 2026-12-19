@@ -85,6 +85,8 @@ export default async function Profile() {
           <Section {...at("facts")} title={t("事实（你讲过的经历）", "Facts (the experience you described)")} summary={t(`${facts.length} 条`, facts.length === 1 ? "1 fact" : `${facts.length} facts`)}
             missing={facts.length ? "" : t("还没有", "None yet")}>
             <p className={about}>{t(`简历只能用这些事实，最多 ${MAX_FACTS} 条。改过或手动加的会标成「已确认」；改完后下一次生成的简历用新的。`, `Resumes may use only these, at most ${MAX_FACTS}. Facts you edit or add are marked confirmed; the next resume uses them.`)}</p>
+            {/* how resumes are written is not kept here: it is in Settings (docs/specs/写法要求_设计.md section 4) */}
+            <p data-writing-link className={`-mt-1 ${about}`}><Link href="/settings#resume-style" className={link}>{t("想让简历怎么写（详略、先后、哪段多写），去设置 › 简历写法 →", "To shape how resumes are written (detail, order, what gets more room), go to Settings › How resumes are written →")}</Link></p>
             <Facts locale={locale} facts={facts} oldDates={facts.filter(oldDateIn).map((f) => f.id)} />
           </Section>
           <Section {...at("resume")} prints title={t("简历", "Resume")} summary={!base ? t("还没有", "None yet")

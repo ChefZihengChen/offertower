@@ -27,8 +27,15 @@ import { Language } from "./Language";
 import { MailSync } from "./MailSync";
 import { mailLine } from "./mail-summary";
 import { StandardAnswers } from "./StandardAnswers";
+import { LOCKED_INTRO, LOCKED_TITLE, lockedFor, MAX_TEXT } from "@/lib/writing";
+import { writing } from "@/lib/writing-server";
+import { WritingList } from "./WritingList";
+import { WritingSummary } from "./writing-summary";
 
 export const generateMetadata = () => titled("设置", "Settings");
+
+/** The moment the page is drawn: the writing lists say "今天 14:05" from it, the same on the server and in the browser. */
+const readNow = async () => Date.now();
 
 /** Things AI did in the last 7 days, and how many of them were a blocked attempt to send personal information out. */
 async function weekOfLog() {
@@ -66,6 +73,10 @@ export default async function Settings() {
   ].filter(Boolean).join(sep);
   const read = !!p.onboarding?.notice_read_at;
   const about = "mb-3 max-w-3xl text-sm text-slate-600";
+  // how resumes and written answers are written (WritingList.tsx); the summary beside each title follows the list (writing-summary.tsx)
+  const [wResume, wAnswers] = await Promise.all([writing.list(user.id, "resume", p.timezone), writing.list(user.id, "answers", p.timezone)]);
+  const wNow = (l: typeof wResume) => ({ count: l.count, changed: l.changed, aiToday: l.ai_today.added + l.ai_today.changed + l.ai_today.removed > 0 });
+  const wAt = await readNow();
   return (
     <div className={page.work}>
       <div className="mb-1 flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -87,6 +98,14 @@ export default async function Settings() {
             <p className={about}>{t("很多申请表都会问这几题。在这里定一次，以后每张表都按它准备答案，并且每次都标黄，让你提交前核对。选项对不上时不会硬选，会留空给你。",
               "Many application forms ask these. Set them once: every form's answers are prepared from them and marked in yellow for you to check before you submit. When no option matches, the question is left blank for you.")}</p>
             <StandardAnswers locale={locale} legal={legal} visa={p.visa_status ?? null} f1Work={f1Work(p.onboarding)} needsSponsor={p.needs_sponsor ?? null} voluntary={voluntaryOf(p.onboarding)} />
+          </Section>
+        </SectionGroup>
+        <SectionGroup id="writing" title={t("写法", "Writing")}>
+          <Section {...at("resume-style")} title={t("简历写法", "How resumes are written")} summary={<WritingSummary locale={locale} area="resume" initial={wNow(wResume)} />}>
+            <WritingList locale={locale} area="resume" initial={wResume} locked={lockedFor("resume")} lockedTitle={LOCKED_TITLE} lockedIntro={LOCKED_INTRO} maxText={MAX_TEXT} tz={p.timezone ?? null} now={wAt} />
+          </Section>
+          <Section {...at("answer-style")} title={t("简答题写法", "How answers are written")} summary={<WritingSummary locale={locale} area="answers" initial={wNow(wAnswers)} />}>
+            <WritingList locale={locale} area="answers" initial={wAnswers} locked={lockedFor("answers")} lockedTitle={LOCKED_TITLE} lockedIntro={LOCKED_INTRO} maxText={MAX_TEXT} tz={p.timezone ?? null} now={wAt} />
           </Section>
         </SectionGroup>
         <SectionGroup id="group-ai" title={t("AI 和岗位更新", "AI and job updates")}>

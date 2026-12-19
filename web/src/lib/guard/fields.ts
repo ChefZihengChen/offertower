@@ -24,7 +24,7 @@ export function profileForAi(profile: Obj, reveal: boolean): Obj {
 }
 
 /** What `task get` may hold, at the top level. */
-export const TASK_GET_FIELDS = ["ok", "task", "facts", "needs_english", "target_roles", "gaps_language", "rules", "resume_schema", "submit", "review_rules", "result",
+export const TASK_GET_FIELDS = ["ok", "task", "facts", "needs_english", "target_roles", "gaps_language", "rules", "writing", "resume_schema", "submit", "review_rules", "result",
   "job", "posting", "posting_note", "base_resume", "questions"] as const;
 
 export function onlyFields(o: Obj, allowed: readonly string[]): Obj {

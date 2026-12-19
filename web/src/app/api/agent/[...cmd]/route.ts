@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { agentToken, appliedList, doctor, factsAdd, factsGet, interviewNext, profileGet, refused, taskGet, taskIdForCard, tasksList, taskSubmit, trackSubmit, type Out } from "@/lib/agent";
+import { agentToken, appliedList, doctor, factsAdd, factsEdit, factsGet, factsRemove, interviewNext, profileGet, refused, taskGet, taskIdForCard, tasksList, taskSubmit, trackSubmit, type Out } from "@/lib/agent";
 import { getUser } from "@/lib/auth";
 import { actionOf, bodyForLevel, cardOfSubject, cardStoppedBody, COMMANDS, runCommand, subjectOf } from "@/lib/guard/agent-commands";
 import { guard, parseScope, refuseKeys } from "@/lib/guard";
@@ -7,11 +7,14 @@ import { jobsAdd } from "@/lib/jobs-add";
 import { jobsImport } from "@/lib/jobs-import";
 import { localOrigin } from "@/lib/local-origin";
 import { jobsPick, jobsUnwant, jobsWant } from "@/lib/pick";
+import { prefsList, prefsWrite } from "@/lib/prefs";
 import { saveProfile } from "@/lib/profile-save";
 
 // The commands of `node oj.mjs` (lib/agent.ts says who may call and how results are checked; lib/guard/agent-commands.ts
 // lists every command and runs it through the guard: stopped means refused, every command is logged, every write can be taken back).
 //   GET  doctor | profile (?reveal=1) | facts | interview | tasks | task/<id> | task/card/<job number> | applied/list | jobs/pick/<n>
+//   GET  prefs/list
+//   POST facts/edit | facts/remove | prefs/add | prefs/edit | prefs/remove | prefs/reset
 //   POST profile | facts | task/<id> | task/card/<job number> | jobs/import | jobs/add | track/submit (a JSON list, or { items }) | stop
 //        | want ({ ids }) | unwant ({ ids })   (there is no command that submits an application)
 export const maxDuration = 600;
@@ -85,6 +88,10 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
       case "GET applied +": if (cmd.length === 2 && cmd[1] === "list") out = await runCommand(key, c, () => appliedList(u.id)); break;
       case "GET task": if (id || cardNo) out = await runCommand(key, c, async () => { const t = await taskOf(); return t ? taskGet(u.id, t) : noTask(cardNo); }); break;
       case "POST facts": out = await runCommand(key, c, () => factsAdd(u.id, body!)); break;
+      // the user's facts put right or taken away, on what they said (the same change as on the page); the writing lists (lib/writing.ts)
+      case "POST facts +": if (cmd.length === 2 && (cmd[1] === "edit" || cmd[1] === "remove")) out = await runCommand(key, c, () => (cmd[1] === "edit" ? factsEdit : factsRemove)(u.id, body!)); break;
+      case "GET prefs +": if (cmd.length === 2 && cmd[1] === "list") out = await runCommand(key, c, () => prefsList(u.id)); break;
+      case "POST prefs +": if (cmd.length === 2 && ["add", "edit", "remove", "reset"].includes(cmd[1])) out = await runCommand(key, c, () => prefsWrite(u.id, cmd[1], body!)); break;
       case "POST task": if (id || cardNo) out = await runCommand(key, c, async () => { const t = await taskOf(); return t ? taskSubmit(u.id, t, body!) : noTask(cardNo); }); break;
       // hands-off applying: pick the day's jobs, mark them wanted, take a mark back (each is logged; the two writes can be taken back)
       case "GET jobs +": if (cmd.length === 3 && cmd[1] === "pick" && /^\d{1,2}$/.test(cmd[2])) out = await runCommand(key, c, () => jobsPick(u.id, Number(cmd[2]))); break;
