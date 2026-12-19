@@ -21,11 +21,11 @@
 
 下面的人和岗位都是虚构的（样例数据）。
 
-| 岗位库 | 岗位详情和担保记录 |
+| 岗位库 | 岗位详情：担保情况和匹配分 |
 | --- | --- |
-| ![按档案排好的岗位库](docs/images/today.zh.png) | ![带 H-1B 申报记录的岗位详情](docs/images/job.zh.png) |
+| ![按档案排好的岗位库](docs/images/library.zh.png) | ![岗位详情：JD 里写的担保情况，和匹配分怎么来的](docs/images/job.zh.png) |
 | **底稿简历，已按事实检查** | **材料写好，等待投递** |
-| ![标着已按事实检查通过的底稿简历](docs/images/resume.zh.png) | ![正在定制的岗位，和写好后带"打开链接""自动申请"的岗位](docs/images/ready.zh.png) |
+| ![标着已按事实检查通过的底稿简历](docs/images/resume.zh.png) | ![写好材料的岗位，每个都有"打开链接"](docs/images/ready.zh.png) |
 
 ---
 
