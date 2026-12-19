@@ -596,7 +596,9 @@ test("the pages show the applied jobs, the stage, the way to /track, in both lan
   page = await html("/settings", "zh");
   assert.match(page, /可以随时手动同步，也可以打开后台定时看/);
   assert.match(page, /data-mail-sync-settings/);
-  assert.match(page, /<details[^>]*id="email-alerts"[^>]*open=""[\s\S]*?<span aria-hidden="true">! <\/span>还没连邮箱/);
+  // email sync is for the Mac only: elsewhere (CI runs on Linux) the line says so instead, and the item is not opened by itself
+  if (process.platform === "darwin") assert.match(page, /<details[^>]*id="email-alerts"[^>]*open=""[\s\S]*?<span aria-hidden="true">! <\/span>还没连邮箱/);
+  else assert.match(page, /id="email-alerts"[\s\S]*?同步邮件目前只支持 Mac。/);
   assert.doesNotMatch(page, /! ! /);
   assert.doesNotMatch(page, /怎么做见「投递跟进」页底部|在「投递跟进」页最上面开启或关掉/);
   assert.doesNotMatch(page, /name="email_alerts"/);
