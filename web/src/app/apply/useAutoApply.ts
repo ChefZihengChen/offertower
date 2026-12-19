@@ -1,6 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
+import { refreshGuard, useGuardState } from "@/components/useGuardState";
 import type { ApplyAuth } from "@/lib/apply-auth";
 import { canBatch, type FillStop } from "./batch-core";
 import { askAllowed, handOver, useBackCheck } from "./batch-store";
@@ -58,6 +59,13 @@ export function useAutoApply(job: ApplyJob, shown: boolean, show: (id: number | 
     if (document.querySelector("[data-stop]")?.contains(document.activeElement)) document.querySelector<HTMLElement>(`[data-auto="${job.id}"]`)?.focus();
     close();
   });
+  // The sentence "AI is stopped" goes by itself once nothing that covers this job's form filling is stopped any more (the user pressed
+  // "Resume AI" or "Resume" in the bar or the list: the page hears it from the guard's state every few seconds), not only when they come back.
+  const g = useGuardState();
+  const stillStopped = !g || g.stopped || (g.stoppedItems ?? []).some((i) => (i.card === null ? i.kind === "fill" : i.card === job.id && (i.kind === "fill" || i.kind === null)));
+  const sayingStop = stop?.stop === "stopped";
+  const closeStop = useEffectEvent(close);
+  useEffect(() => { if (sayingStop && !stillStopped) closeStop(); }, [sayingStop, stillStopped]);
   /** Chrome lets a page open a tab for about 5 seconds after a click: everything before that is over in 4.5. */
   const inTime = () => Date.now() + 4500;
 
@@ -76,7 +84,7 @@ export function useAutoApply(job: ApplyJob, shown: boolean, show: (id: number | 
       const may = await askAllowed(1500);
       setOpening(false);
       // AI is stopped: the app did not get as far as the permission, so that is what is said
-      if (typeof may === "object") return say("stopped", () => void start(), may);
+      if (typeof may === "object") { await refreshGuard(); return say("stopped", () => void start(), may); }
       if (may !== "yes") return say("materials");
       router.refresh();
     }
@@ -89,7 +97,7 @@ export function useAutoApply(job: ApplyJob, shown: boolean, show: (id: number | 
     if (x === "ready") return open(job.form);
     if (x === "not_allowed") { router.refresh(); return say("materials"); }
     // AI is stopped (lib/guard): nothing was handed over. Said as that, with where to resume, never as "could not confirm what you allow"
-    if (typeof x === "object") return say("stopped", () => void start(), x);
+    if (typeof x === "object") { await refreshGuard(); return say("stopped", () => void start(), x); }
     say(x === "failed" ? "failed" : "unsure", () => void start());
   }
   /** "打开申请页" for a site that wants an account first. With the Workday trial the extension can fill pages of such a site,

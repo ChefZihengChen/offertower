@@ -6,7 +6,7 @@ import { answerFits, isSampleCard, NOT_SAMPLE, readyForReview, taskFacts, taskGe
 import { askAi, callLimit, chooseTool, detectTools, isAiTool, jobLimit, onStop, stopTask, type FoundTool } from "./ai-cli";
 import { cardView, claimPrep, packInputs, PREP_COLS, savedList, touched, type CardRow } from "./cards";
 import { DEV_DIR, json, one, q } from "./db";
-import { getFacts, getProfile } from "./feed";
+import { getFacts, getProfile, stamp } from "./feed";
 import { guard } from "./guard";
 import { pageTailorSpec } from "./guard/undo-specs";
 import { moment } from "./resume";
@@ -173,6 +173,16 @@ export async function pause(userId: string, cardId: number | null): Promise<numb
     where user_id = $1 and kind = 'tailor' and status = 'open' and auto_state in ('queued', 'running') and ($2::bigint is null or card_id = $2::bigint) returning id::int`, [userId, cardId]);
   for (const t of rows) stopTask(t.id);
   return rows.length;
+}
+
+/** Every job whose writing is paused, whoever paused it (the row's "Pause", a stop of the guard, a used-up plan): the one state the
+ *  header's list and the page's rows both show (docs/specs/AI底线.md 4.1: a single pause is the tailoring's own pause, not a second
+ *  state). `error` is the reason code the row reads (null: the user's own pause); `step` where it stopped. Names are looked up now. */
+export async function pausedWriting(userId: string): Promise<{ card: number; at: string | null; error: string | null; step: string | null; company: string | null; title: string | null }[]> {
+  return q(`select t.card_id::int as card, ${stamp("t.auto_at")} as at, t.auto_error as error, t.auto_step as step,
+              coalesce(j.company, c.custom->>'company') as company, coalesce(j.title, c.custom->>'title') as title
+         from tasks t join cards c on c.id = t.card_id left join jobs j on j.job_key = c.job_key
+        where t.user_id = $1 and t.kind = 'tailor' and t.status = 'open' and t.auto_state = 'paused' order by t.auto_at, t.id`, [userId]);
 }
 
 /** Go on from where it was stopped: the user's press, never the app's own doing. While AI is stopped (everything, all writing, or

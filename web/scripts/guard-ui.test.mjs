@@ -75,27 +75,33 @@ test("the record's check says only what it can: never that the log cannot be del
   assert.match(all, /记录改不动，被动过会看得出来/);
 });
 
-test("one pair of words for stopping, everywhere: 停下 / 恢复, Stop / Resume", () => {
-  assert.equal(X.countText(zh, 2, 1), "2 件在做 · 1 件已停下");
+test("two pairs of words, never mixed: 停下所有 AI / 恢复 AI for the master switch, 暂停 / 继续 for one thing (Zane's design 1.6)", () => {
+  assert.equal(X.countText(zh, 2, 1), "2 件在做 · 1 件已暂停");
   assert.equal(X.countText(en, 2, 0), "2 running");
-  assert.equal(X.countText(zh, 0, 4), "4 件已停下");
-  assert.equal(X.countText(zh, 2, 1, true), "3 件");
-  assert.equal(X.pausedStep(zh, { kind: "tailor", by: "web" }, "14:20"), "写材料已停下 · 你停下的（14:20）");
-  assert.equal(X.pausedStep(zh, { kind: "fill", by: "web" }, ""), "填表已停下 · 你停下的");
+  assert.equal(X.countText(en, 0, 2), "2 paused");
+  assert.equal(X.countText(zh, 0, 4), "4 件已暂停");
+  assert.equal(X.countText(zh, 0, 0, false, 1), "1 件没做完");
+  assert.equal(X.countText(zh, 2, 1, true), "AI 3", "the narrow window says what the number counts, short enough for 375");
+  assert.equal(X.countText(en, 2, 1, true), "AI 3");
+  assert.equal(X.pausedStep(zh, { kind: "tailor", by: "web" }, "14:20"), "写材料已暂停 · 你暂停的（14:20）");
+  assert.equal(X.pausedStep(zh, { kind: "fill", by: "web" }, ""), "填表已暂停 · 你暂停的");
   assert.equal(X.stoppedLead(zh, "web", "14:32"), "AI 已全部停下（14:32）。");
   assert.match(X.stoppedLead(en, "ai", "2:32 PM"), /as you asked/);
-  assert.equal(X.kindStoppedText(zh, "tailor", "web", "14:20"), "所有写材料已停下（14:20）。");
-  assert.equal(X.jobsStoppedText(en, 1), "AI is stopped for 1 job.");
-  assert.equal(X.jobsStoppedText(en, 2), "AI is stopped for 2 jobs.");
-  // no 暂停 / 继续 / Pause / "Turn ... back on" left on these screens (code names like `paused` aside)
-  const screens = ["components/AiRunning.tsx", "components/AiStop.tsx", "components/StoppedBar.tsx", "components/GuardBanner.tsx", "components/guard-text.ts", "app/ai-log/UndoActions.tsx", "app/ai-log/page.tsx"];
-  for (const f of screens) {
+  assert.equal(X.kindStoppedText(zh, "tailor", "web", "14:20"), "所有写材料已暂停（14:20）。");
+  assert.equal(X.jobsStoppedText(en, 1), "AI is paused for 1 job.");
+  assert.equal(X.jobsStoppedText(en, 2), "AI is paused for 2 jobs.");
+  assert.equal(X.jobsStoppedText(zh, 2), "2 个岗位的 AI 已暂停。");
+  // on the header's list, the yellow bar and the red bar: a single thing is never "恢复" / "停下" (only "恢复 AI" and "停下所有 AI" are), the master is never 继续
+  for (const f of ["components/AiRunning.tsx", "components/AiStop.tsx", "components/GuardBanner.tsx"]) {
     const words = [...src(f).matchAll(/t\(\s*[`"]([^`"]*)[`"]\s*,\s*[`"]([^`"]*)[`"]/g)].map((m) => `${m[1]} | ${m[2]}`.replace(/\$\{[^}]*\}/g, "")).join("\n");
-    assert.doesNotMatch(words, /暂停|继续|\bPause|\bpause|back on/, f);
+    assert.doesNotMatch(words, /恢复(?! AI)|「停下」|全部停下|\bStop\b(?! all AI)|Stop all\b(?! AI)|Resume all AI/, f);
   }
-  assert.match(src("components/AiRunning.tsx"), /t\("停下", "Stop"\)/);
-  assert.match(src("components/AiRunning.tsx"), /t\("恢复", "Resume"\)/);
+  assert.match(src("components/AiRunning.tsx"), /t\("暂停", "Pause"\)/);
+  assert.match(src("components/AiRunning.tsx"), /t\("继续", "Resume"\)/);
+  assert.match(src("components/AiRunning.tsx"), /t\("全部暂停", "Pause all"\)/);
+  assert.match(src("components/AiRunning.tsx"), /t\("全部继续", "Resume all"\)/);
   assert.match(src("components/AiStop.tsx"), /停下所有 AI/);
+  assert.match(src("components/StoppedBar.tsx"), /t\("恢复 AI", "Resume AI"\)/);
   // the count and the stop button are two controls with a line between them, not one
   const stop = src("components/AiStop.tsx");
   assert.match(stop, /data-ai-count/);
@@ -181,10 +187,11 @@ test("stop and resume lines say what they covered, without repeating who did it"
   assert.equal(line(zh, "stop", null), "停下了所有 AI");
   assert.equal(line(zh, "stop", { kind: null, card: null }), "停下了所有 AI");
   assert.equal(line(zh, "resume", null), "恢复了 AI");
-  assert.equal(line(zh, "stop", { kind: "tailor", card: null }), "停下了所有写材料");
-  assert.equal(line(zh, "stop", { kind: null, card: 7 }, job), `停下了 ${job} 的所有 AI`);
-  assert.equal(line(zh, "resume", { kind: "fill", card: 7 }, job), `恢复了 ${job} 的填表`);
-  assert.equal(line(en, "stop", { kind: "fill", card: 7 }, job), `Stopped form filling for ${job}`);
+  // one kind or one job is 暂停 / 继续; only "all AI" is 停下 / 恢复
+  assert.equal(line(zh, "stop", { kind: "tailor", card: null }), "暂停了所有写材料");
+  assert.equal(line(zh, "stop", { kind: null, card: 7 }, job), `暂停了 ${job} 的所有 AI`);
+  assert.equal(line(zh, "resume", { kind: "fill", card: 7 }, job), `继续了 ${job} 的填表`);
+  assert.equal(line(en, "stop", { kind: "fill", card: 7 }, job), `Paused form filling for ${job}`);
   for (const a of ["stop", "resume", "api_on", "api_off", "undo", "undo_cancel"]) assert.doesNotMatch(line(zh, a, null), /^你/, `${a}: the line below already says 你`);
 });
 
@@ -259,7 +266,7 @@ test("the record says why an email check did not run, as Applications does: neve
   assert.equal(X.reasonDetail(zh, row(null, "claude", "ok")), "");
   // other lines keep their own words
   assert.equal(X.reasonDetail(zh, { action: "task_submit", who: "chat_ai", result: "refused", blockedKind: null, why: "not_subscription" }), "你没有允许用 API 付费。");
-  assert.match(X.kindStoppedText(zh, "mail", "ai", ""), /^你的 AI 按你的话停下了同步邮件/);
+  assert.match(X.kindStoppedText(zh, "mail", "ai", ""), /^你的 AI 按你的话暂停了同步邮件/);
   // the record uses the words of the pages: 同步, never 看邮件 / 看了邮件 / 没看成 (the read-only limit keeps "只能看邮件")
   const lines = [X.whoText(zh, "mail"), X.kindTitle(zh, "mail"), X.kindStoppedText(zh, "mail", "web", ""), X.mailSkipNote(zh), X.stoppedRest(zh),
     X.stoppedRest(zh, { tailor: false, mail: true }), X.logIntro(zh), X.logEmpty(zh), X.logIntro(zh, { tailor: false, mail: true }), X.logEmpty(zh, { tailor: false, mail: true }), X.actionText(zh, { action: "mail_skip", who: "mail", result: "ok", blockedKind: null }, "")];
@@ -267,25 +274,35 @@ test("the record says why an email check did not run, as Applications does: neve
   assert.doesNotMatch(src("app/ai-log/page.tsx"), /t\("看邮件"/);
 });
 
-test("after a resume, what still waits is said; cut-short work can be closed and has no continue button yet", () => {
+test("after a resume, what still waits is said, and where it goes on; cut-off work (never writing) can be closed and has no continue button", () => {
   assert.equal(X.resumedText(zh, 0, 0), "已恢复 AI。");
-  assert.match(X.resumedText(zh, 1, 2), /^已恢复 AI。你单独停下的 1 件还停着，.*停下时有 2 件做到一半被中断，不会自己接着做，/);
-  assert.match(X.resumedText(en, 1, 1), /^AI is resumed\. The one you stopped on its own stays stopped: .* One thing cut short by the stop will not carry on by itself: /);
+  assert.match(X.resumedText(zh, 1, 2), /^已恢复 AI。你之前单独暂停的 1 件不动，要接着做就点它的「继续」.*停下时还有 2 件没做完，不会自己接着做，/);
+  assert.match(X.resumedText(en, 1, 1), /^AI is resumed\. The 1 you paused on its own stays paused; press its "Resume".* 1 thing was unfinished when it stopped and will not carry on by itself: /);
+  // writing paused by the stop keeps its draft: said so, and where it goes on (the row's own Resume, or the one button of the note)
+  const w = X.resumedText(zh, 0, 0, 3);
+  assert.match(w, /^已恢复 AI。停下所有 AI 时在写的 3 份材料还暂停着，写到一半的不会丢。到「等待投递」页那一份的「继续」接着写，或点下面的「继续这 3 份」。$/);
+  assert.match(X.resumedText(en, 0, 0, 1), /1 set of materials .* is still paused, and what was half written is kept\. Press "Resume" on it under "Tailoring" on the Apply page/);
+  assert.doesNotMatch(w, /中断|重新开始|做到一半被/, "writing is not 'cut short': it is paused with its draft");
+  assert.equal(X.pausedCount({ stoppedItems: [{ kind: "tailor", card: 5, at: null, by: "web" }], tailorPaused: [{ card: 5, at: null, error: null, step: null }, { card: 6, at: null, error: "cut_all", step: "write" }] }), 2, "a job in both is one thing");
   // the list ("N 件在做") is in every page's header (app/layout.tsx): the button's title points to it
   assert.match(src("components/guard-flags.ts"), /RUNNING_LIST_MOUNTED = true/);
   assert.match(src("app/layout.tsx"), /import \{[^}]*\bAiStop\b/);
-  assert.match(X.stopTitle(zh, 3), /只停一件：点左边的「3 件在做」。/);
-  assert.equal(X.stopTitle(zh, 3, false), "点一下，正在做的 3 件和以后的都停下，直到你点恢复。");
+  assert.match(X.stopTitle(zh, 3), /只暂停一件：点左边的「3 件在做」。/);
+  assert.equal(X.stopTitle(zh, 3, false), "点一下，正在做的 3 件和以后的都停下，直到你点「恢复 AI」。");
   for (const s of [X.stopTitle(zh, 3, false), X.stopTitle(zh, 0, false)]) assert.doesNotMatch(s, /清单|件在做/, s);
   for (const s of [X.stopTitle(en, 3, false), X.stopTitle(en, 0, false)]) assert.doesNotMatch(s, /the list|running" on the left/, s);
   assert.equal(X.cutText(zh, { kind: "tailor", card: 3, at: "x", company: "Brightline Retail", title: "Data Analyst" }, "14:30").name, "Brightline Retail · Data Analyst");
-  assert.equal(X.cutText(zh, { kind: "tailor", card: 3, at: "x" }, "14:30").step, "写材料做到一半，停下所有 AI 时中断了（14:30）");
-  assert.equal(X.countText(zh, 0, 0, false, 2), "2 件中断");
+  assert.equal(X.cutText(zh, { kind: "tailor", card: 3, at: "x" }, "14:30").step, "写材料没做完，停下所有 AI 时被打断了（14:30）");
+  assert.equal(X.countText(zh, 0, 0, false, 2), "2 件没做完");
   const list = src("components/AiRunning.tsx");
   assert.match(list, /dismissInterrupted/);
   assert.match(list, /data-cut-close/);
-  assert.doesNotMatch(list, /继续这/, "no 'continue these' until the background writing is wired");
+  assert.doesNotMatch(list, /继续这/, "the list has Resume per row and per group; 'continue these N' is the one button of the note after Resume AI");
   assert.match(src("components/StoppedBar.tsx"), /resumedText/);
+  assert.match(src("components/StoppedBar.tsx"), /继续这 \$\{n\} 份/);
+  // the cut-off section never says writing "will not carry on": writing is paused with its draft kept (tailorPaused), and the state route leaves it out of `interrupted`
+  assert.match(src("app/api/guard/state/route.ts"), /filter\(\(c\) => c\.kind !== "tailor"\)/);
+  assert.doesNotMatch(X.cutNote(zh), /写材料/);
 });
 
 test("the email check is skipped, never paused, and only while it runs", () => {
@@ -554,7 +571,7 @@ test("every page's header has the one \"Stop all AI\"; what is stopped, and its 
   const banner = src("components/GuardBanner.tsx");
   assert.match(banner, /data-resume-item/);
   assert.match(banner, /aria-expanded=\{open\}/, "single jobs: one line that opens the list");
-  assert.match(banner, /if \(!items\.length\) return null;/, "nothing stopped: no room taken");
+  assert.match(banner, /if \(!items\.length && !onward\.length\) return null;/, "nothing paused and nothing to say: no room taken");
   assert.match(src("components/StoppedBar.tsx"), /data-resume-all/);
 });
 
@@ -644,8 +661,8 @@ test("the record's lines for the page's own writing: still at it says so and wha
 test("after \"Resume AI\": what still waits is pointed to where it is now, and the API block follows the switch at once", () => {
   // the header's list is on every page now (components/AiStop.tsx, in app/layout.tsx): the single stops are in the yellow lines under the
   // header and in that list, both said
-  assert.equal(X.resumedText(zh, 1, 2), "已恢复 AI。你单独停下的 1 件还停着，在页面上方的黄条里，或右上的清单里点「恢复」。停下时有 2 件做到一半被中断，不会自己接着做，在「AI 记录」里能看到是哪几件。");
-  assert.equal(X.resumedText(en, 1, 1), "AI is resumed. The one you stopped on its own stays stopped: press \"Resume\" in the yellow bar at the top of the page, or in the list at the top right. One thing cut short by the stop will not carry on by itself: AI activity shows which.");
+  assert.equal(X.resumedText(zh, 1, 2), "已恢复 AI。你之前单独暂停的 1 件不动，要接着做就点它的「继续」（页面上方的黄条里，或右上的清单里）。停下时还有 2 件没做完，不会自己接着做，在右上的清单里能看到是哪几件。");
+  assert.equal(X.resumedText(en, 1, 1), "AI is resumed. The 1 you paused on its own stays paused; press its \"Resume\" (in the yellow bar at the top of the page, or in the list at the top right). 1 thing was unfinished when it stopped and will not carry on by itself: the list at the top right shows which.");
   const drawn = src("app/layout.tsx").split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*|\{\/\*)/.test(l)).join("\n");
   assert.match(drawn, /<GuardBanner \/>/, "the yellow bar is on every page");
   assert.match(drawn, /<AiStop \/>/, "the list the sentence names is on every page");

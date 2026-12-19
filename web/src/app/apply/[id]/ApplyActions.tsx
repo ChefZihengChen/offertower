@@ -118,9 +118,9 @@ export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = f
       </div>
       {stoppedRow && (
         <p data-batch-stopped className="mt-2 text-sm text-amber-800">
-          {stoppedRow.filled ? t(`这份表填到一半时，这个岗位的 AI 停下了：已填的 ${stoppedRow.filled} 项留在原来的标签页，没有提交。`, `AI for this job was stopped while its form was being filled: the ${stoppedRow.filled} filled in stay in that tab, not submitted.`)
-            : t("这份表填到一半时，这个岗位的 AI 停下了，原来的标签页没有提交。", "AI for this job was stopped while its form was open. That tab was not submitted.")}
-          {t("可以在那一页照下面的答案自己填完；要插件重新填，先点页面上方黄条里的「看是哪几个」，给这个岗位点「恢复」（已经恢复了就跳过这步），再点「自动申请」，会开新标签页从头填。",
+          {stoppedRow.filled ? t(`这份表填到一半时，这个岗位的填表暂停了：已填的 ${stoppedRow.filled} 项留在原来的标签页，没有提交。`, `Form filling for this job was paused while its form was being filled: the ${stoppedRow.filled} filled in stay in that tab, not submitted.`)
+            : t("这份表填到一半时，这个岗位的填表暂停了，原来的标签页没有提交。", "Form filling for this job was paused while its form was open. That tab was not submitted.")}
+          {t("可以在那一页照下面的答案自己填完；要插件重新填，先点页面上方黄条里的「看是哪几个」，给这个岗位点「继续」（已经继续了就跳过这步），再点「自动申请」，会开新标签页从头填。",
             " You can finish it there yourself with the answers below. To have the extension fill it again: press \"Show which\" in the yellow bar at the top of the page and \"Resume\" for this job (skip this if resumed already), then \"Auto-fill application\". It opens a new tab and starts over.")}
         </p>
       )}

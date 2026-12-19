@@ -247,17 +247,23 @@ test("what the pages say: paused by a stop (whose, which, how to go on), pressed
   // where to resume is where it is on the pages today (user test, 2026-12-17: three sentences pointed at a list in the header that is not
   // there): the red bar, the yellow bar's line for writing, the yellow bar's "Show which"; and the AI activity page is one press away
   const where = { all: [/所有 AI/, /点页面上方红条里的「恢复 AI」/, /all AI/, /"Resume AI" in the red bar at the top of the page/],
-    kind: [/所有写材料/, /点页面上方黄条里写材料那一行的「恢复」/, /all writing/, /"Resume" on the writing line of the yellow bar at the top of the page/],
-    job: [/这个岗位的 AI/, /点页面上方黄条里的「看是哪几个」，再给这个岗位点「恢复」/, /AI for this job/, /"Show which" in the yellow bar at the top of the page, then "Resume" for this job/] };
+    kind: [/所有写材料/, /点页面上方黄条里写材料那一行的「继续」/, /all writing/, /"Resume" on the writing line of the yellow bar at the top of the page/],
+    job: [/这个岗位的 AI/, /点页面上方黄条里的「看是哪几个」，再给这个岗位点「继续」/, /AI for this job/, /"Show which" in the yellow bar at the top of the page, then "Resume" for this job/] };
   const banner = fs.readFileSync(path.join(WEB, "src/components/GuardBanner.tsx"), "utf8") + fs.readFileSync(path.join(WEB, "src/components/guard-text.ts"), "utf8");
   for (const said of ["看是哪几个", "Show which"]) assert.ok(banner.includes(said), `the yellow bar says "${said}"`);
   const toLog = (t) => [{ href: "/ai-log", text: t("看 AI 记录 →", "See AI activity →"), quiet: true }];
   for (const code of C.CUT_CODES) {
     const z = S.whyNotMade(zh, code).text, e = S.whyNotMade(en, code).text, ai = code.endsWith("_ai"), [what, at, whatEn, atEn] = where[code.split("_")[1]];
-    assert.match(z, ai ? /^你的 AI 按你的话停下了/ : /^你停下了/, code);
-    assert.match(e, ai ? /when your AI, as you asked, stopped/ : /when you stopped/, code);
-    for (const re of [what, at, /再回这里点【继续】/, /写到一半的不会丢/, /不会自己接着写/]) assert.match(z, re, code);
-    for (const re of [whatEn, atEn, /then press Resume here/, /Unfinished work is kept/, /nothing goes on by itself/]) assert.match(e, re, code);
+    // "stop all AI" is 停下 (and its resume only lets AI work: each job is then continued here); one kind or one job is 暂停, and its 继续
+    // in the yellow bar goes on writing at once (api/guard/resume)
+    const all = code.startsWith("cut_all");
+    assert.match(z, ai ? (all ? /^你的 AI 按你的话停下了/ : /^你的 AI 按你的话暂停了/) : (all ? /^你停下了/ : /^你暂停了/), code);
+    assert.match(e, ai ? (all ? /when your AI, as you asked, stopped/ : /when your AI, as you asked, paused/) : (all ? /when you stopped/ : /when you paused/), code);
+    for (const re of [what, at, all ? /再回这里点「继续」/ : /这里就会接着写/, /写到一半的不会丢/, /不会自己接着写/, /^[^，]+，这份也跟着暂停了/]) assert.match(z, re, code);
+    for (const re of [whatEn, atEn, all ? /then press Resume here/ : /and it goes on writing here/, /Unfinished work is kept/, /nothing goes on by itself/]) assert.match(e, re, code);
+    // two or more in line behind the same stop: said once for all of them
+    assert.match(S.whyNotMade(zh, code, { count: 3 }).text, /，这 3 份也跟着暂停了/, code);
+    assert.match(S.whyNotMade(en, code, { count: 3 }).text, /^These 3 were paused when/, code);
     assert.doesNotMatch(e, han, code);
     for (const s of [z, e]) assert.doesNotMatch(s, raw, code);
     for (const s of [z, e]) assert.doesNotMatch(s, /页顶的「|清单|全部恢复|the list at the top|Resume all/, code);
@@ -266,8 +272,8 @@ test("what the pages say: paused by a stop (whose, which, how to go on), pressed
   }
   for (const level of ["all", "kind", "job"]) {
     const z = S.whyNotMade(zh, C.stoppedCode(level)).text, e = S.whyNotMade(en, C.stoppedCode(level)).text, [, at, , atEn] = where[level];
-    for (const re of [/已(全部)?停下。所以没有开始。/, at, /再点一次。$/]) assert.match(z, re, level);
-    for (const re of [/stopped\. So nothing was started\. First /, atEn, /then press again\.$/]) assert.match(e, re, level);
+    for (const re of [/已(全部)?(停下|暂停)。所以没有开始。/, at, /再点一次。$/]) assert.match(z, re, level);
+    for (const re of [/(stopped|paused)\. So nothing was started\. First /, atEn, /then press again\.$/]) assert.match(e, re, level);
     assert.doesNotMatch(e, han, level);
     for (const s of [z, e]) assert.doesNotMatch(s, raw, level);
     for (const s of [z, e]) assert.doesNotMatch(s, /页顶的「|清单|全部恢复|the list at the top|Resume all/, level);
@@ -284,8 +290,8 @@ test("what the pages say: paused by a stop (whose, which, how to go on), pressed
   for (const other of [null, {}, { error: "fill_not_allowed" }, { error: "header_missing" }, "ai_stopped"]) assert.equal(B.fillStopOf(other, { stopped: true }), null);
   const lead = { all: G.stoppedLead, kind: (t, by) => G.kindStoppedText(t, "fill", by, "") };
   for (const [s, at, atEn] of [[{ level: "all", by: "web" }, /点页面上方红条里的「恢复 AI」/, /"Resume AI" in the red bar/], [{ level: "all", by: "ai" }, /红条里的「恢复 AI」/, /red bar/],
-    [{ level: "kind", by: "web" }, /黄条里填表那一行的「恢复」/, /"Resume" on the form filling line of the yellow bar/], [{ level: "kind", by: "ai" }, /填表那一行/, /form filling line/],
-    [{ level: "job", by: "web" }, /「看是哪几个」，再给这个岗位点「恢复」/, /"Show which".*"Resume" for this job/], [{ level: "any", by: "web" }, /红条或黄条里的「恢复」/, /red or yellow bar/]]) {
+    [{ level: "kind", by: "web" }, /黄条里填表那一行的「继续」/, /"Resume" on the form filling line of the yellow bar/], [{ level: "kind", by: "ai" }, /填表那一行/, /form filling line/],
+    [{ level: "job", by: "web" }, /「看是哪几个」，再给这个岗位点「继续」/, /"Show which".*"Resume" for this job/], [{ level: "any", by: "web" }, /红条里的「恢复 AI」，或黄条里的「继续」/, /red bar, or "Resume" in the yellow bar/]]) {
     const z = S.fillStopped(zh, s), e = S.fillStopped(en, s);
     assert.match(z.text, at, s.level); assert.match(e.text, atEn, s.level);
     assert.match(z.text, /所以没有把资料交给插件，申请表没打开。要自动申请：先.*，再点一次。$/); assert.match(e.text, /nothing was handed to the extension and the form was not opened\. To have it filled: first .*, then press again\.$/);
@@ -297,7 +303,7 @@ test("what the pages say: paused by a stop (whose, which, how to go on), pressed
   const apply = (f) => fs.readFileSync(path.join(WEB, "src/app/apply", f), "utf8");
   assert.match(apply("batch-store.ts"), /if \(r\.status === 403\) \{ const s = await whichStop\(j\); if \(s\) return s; \}/, "asked whether filling is allowed: a stop is told apart");
   assert.match(apply("batch-store.ts"), /if \(r\.status === 403\) \{ const s = await whichStop\(payload\); if \(s\) return s; \}/, "handing over: a stop is told apart");
-  assert.match(apply("useAutoApply.ts"), /if \(typeof x === "object"\) return say\("stopped", \(\) => void start\(\), x\);/);
+  assert.match(apply("useAutoApply.ts"), /if \(typeof x === "object"\) \{ await refreshGuard\(\); return say\("stopped", \(\) => void start\(\), x\); \}/);
   assert.match(apply("AutoApply.tsx"), /stopped: \(\) => \{\n\s+const why = fillStopped\(t, stop\?\.halt \?\? /);
   assert.match(apply("StartArea.tsx"), /if \(typeof may === "object"\) return setNote\(stoppedNote\(may\)\);/);
   assert.match(apply("[id]/ApplyActions.tsx"), /if \(typeof may === "object"\) return setNote\(<>\{fillStopped\(t, may\)\.text\}/);
@@ -307,15 +313,15 @@ test("what the pages say: paused by a stop (whose, which, how to go on), pressed
   // the AI log: one sentence for each way a tailoring ends, and for the user's own Undo; never a code
   const line = (t, result, why, action = "tailor") => G.actionText(t, { action, who: action === "tailor" ? "background_ai" : "user", result, why }, "Maple Tools · Analyst");
   for (const [result, why, z, e] of [["ok", undefined, /^给 Maple Tools · Analyst 写了材料$/, /^Wrote materials for Maple Tools · Analyst$/], ["stopped", "stopped", /想写材料，被停下拦住/, /AI was stopped/], ["stopped", "card_stopped", /被停下拦住/, /AI was stopped/],
-    ["stopped", "ended_here", /你在岗位那里停下或撤销了，没写完/, /you stopped it or took it back at the job/], ["stopped", "app_closed", /Open JobHunt 关掉了，没写完/, /Open JobHunt was closed before it finished/], ["refused", "check_failed", /没通过检查/, /did not pass the check/], ["refused", "not_subscription", /没有允许用 API/, /API billing is not allowed/],
+    ["stopped", "ended_here", /你在岗位那里暂停或撤销了，没写完/, /you paused it or took it back at the job/], ["stopped", "app_closed", /Open JobHunt 关掉了，没写完/, /Open JobHunt was closed before it finished/], ["refused", "check_failed", /没通过检查/, /did not pass the check/], ["refused", "not_subscription", /没有允许用 API/, /API billing is not allowed/],
     ["refused", "api_cap", /今天用 API 的份数到了/, /today's number on the API/], ["error", "timeout", /出错没做成/, /went wrong/], ["error", "quota", /出错没做成/, /went wrong/]]) {
     assert.match(line(zh, result, why), z, `${result} ${why}`);
     assert.match(line(en, result, why), e, `${result} ${why}`);
     assert.doesNotMatch(line(en, result, why), han);
     for (const t of [zh, en]) { assert.doesNotMatch(line(t, result, why).replace("Maple Tools · Analyst", ""), raw); assert.ok(G.rowResult(t, { action: "tailor", result, why })); assert.doesNotMatch(G.reasonDetail(t, { action: "tailor", result, why }), raw); }
   }
-  // the AI log keeps to its one pair of words (停下 / 恢复; scripts/guard-ui.test.mjs): the job's own buttons are not named there
-  assert.match(G.reasonDetail(zh, { action: "tailor", result: "stopped", why: "ended_here" }), /你在岗位那里停下、撤销或标了不合适.*写到一半的不会丢/);
+  // the AI log says what the user did at the job (暂停 / 撤销); the one place where to go on is named: the job's own "继续"
+  assert.match(G.reasonDetail(zh, { action: "tailor", result: "stopped", why: "ended_here" }), /你在岗位那里暂停、撤销或标了不合适.*写到一半的不会丢.*点「继续」/);
   assert.match(G.reasonDetail(en, { action: "tailor", result: "stopped", why: "ended_here" }), /Unfinished work is kept/);
   assert.equal(G.failKind({ action: "tailor", result: "stopped", why: "ended_here" }), "stopped");
   assert.equal(line(zh, "ok", undefined, "tailor_cancel"), "撤销了这次定制材料：Maple Tools · Analyst");
@@ -435,7 +441,10 @@ test("the page's own AI under the master switch, end to end", { timeout: 900_000
     await until(() => held.every((c) => !alive(c.pid) && !alive(c.grandchild)), "the programs and what they started are gone", 5000);
     const st = await state();
     assert.deepEqual([st.stopped, st.stoppedBy, st.running], [true, "web", []]);
-    assert.deepEqual((st.interrupted ?? []).map((c) => c.card).sort(), [x, y].sort(), "the guard's list of what was cut short: the two that were being written");
+    // writing is paused with its draft kept, so it is listed as paused (tailorPaused, with why), never as "cut short": that list would say it
+    // does not go on, and it does (the job's "继续"); what the list says is one state, the tailoring's own
+    assert.deepEqual((st.interrupted ?? []).filter((c) => c.kind === "tailor"), [], "writing is not in the cut-short list");
+    assert.deepEqual((st.tailorPaused ?? []).map((c) => [c.card, c.error]).sort((a, b) => a[0] - b[0]), [x, y, z].sort((a, b) => a - b).map((c) => [c, "cut_all"]), "the three are listed as paused by the stop");
     for (const c of [x, y]) assert.equal((await ended(c, "stopped")).why, "stopped");
     assert.equal((await lines(z)).length, 0, "the one in line never began");
   });
@@ -496,11 +505,12 @@ test("the page's own AI under the master switch, end to end", { timeout: 900_000
     assert.deepEqual([p.stage, p.auto.state, p.auto.error], ["ready", "paused", "cut_kind"], "the materials it had stay ready; the new run is paused");
     assert.deepEqual([(await act(x, "resume")).error, (await act(y, "tailor", { force: true })).error], ["stopped_kind", "stopped_kind"]);
     assert.equal((await state()).stopped, false, "not everything: only writing");
-    assert.equal((await letAiWork({ kind: "tailor" })).status, 200);
-    await sleep(1500);
-    assert.equal(s.calls().length, 1, "nothing by itself");
+    assert.equal(s.calls().length, 1, "nothing while it is paused");
     s.script({});
-    assert.equal((await act(x, "resume")).status, 200);
+    // resuming all writing is the same press as "Resume" on the job's row (one state, docs/specs/AI底线.md 4.1): the writing goes on from where it stopped
+    const back = await letAiWork({ kind: "tailor" });
+    assert.equal(back.status, 200);
+    assert.ok(back.writing, "the answer says the writing went on");
     await idle(x);
     await ended(x, "ok");
   });
@@ -523,8 +533,6 @@ test("the page's own AI under the master switch, end to end", { timeout: 900_000
     await idle(y);
     await ended(y, "ok");
     await until(() => fs.existsSync(s.at("late-done")) || !alive(Number(fs.readFileSync(s.at("late-pid"), "utf8"))), "it answered or left", 10_000);
-    assert.equal((await letAiWork({ card: x })).status, 200);
-    await sleep(1500);
     assert.deepEqual([(await at(x)).auto.state, (await at(x)).auto.error], ["paused", "cut_job"]);
     assert.equal(s.calls("reviewer").length, 1, "only the other job was reviewed: what the stopped one's program said went nowhere");
     assert.equal((await lines(x)).filter((l) => l.result === "ok").length, 2, "and no run of the stopped job finished after the two before it");
@@ -533,6 +541,10 @@ test("the page's own AI under the master switch, end to end", { timeout: 900_000
     assert.deepEqual([u.stage, u.auto], ["ready", null]);
     const cancel = await until(async () => (await lines(x, "tailor_cancel"))[0], "the user's undo is logged");
     assert.deepEqual([cancel.who, cancel.result], ["user", "ok"]);
+    // lifting the job's pause (its "继续" in the list) with nothing left paused starts nothing
+    assert.equal((await letAiWork({ card: x })).status, 200);
+    await sleep(1000);
+    assert.equal((await at(x)).auto, null, "nothing was started by it");
   });
 
   await t.test("stopped by the user's AI (node oj.mjs stop) with the app closed without a word; started again: what it left is ended, nothing goes on, and it says the AI stopped it", async () => {

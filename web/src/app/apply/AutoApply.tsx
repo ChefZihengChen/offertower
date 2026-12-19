@@ -85,7 +85,7 @@ export function ApplyStop({ locale, a, here = false, onRemove, className = "" }:
     // AI is stopped (everything, all form filling, or this job): the stop's own sentence and where to resume; the bar is on this page
     stopped: () => {
       const why = fillStopped(t, stop?.halt ?? { level: "any", by: "web" });
-      return line(why.text, <button type="button" onClick={stop?.again} className={btn.primarySm}>{t("恢复好了，再试一次", "Resumed it, try again")}</button>,
+      return line(why.text, <button type="button" onClick={stop?.again} className={btn.primarySm}>{stop?.halt?.level === "all" ? t("恢复好了，再试一次", "AI is back on, try again") : t("继续好了，再试一次", "Resumed it, try again")}</button>,
         <>{why.next.map((n) => n !== "retry" && <StepLink key={n.href} to={n} look={small} />)}{self}</>);
     },
   }[code]();

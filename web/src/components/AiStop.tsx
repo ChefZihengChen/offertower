@@ -5,7 +5,7 @@ import { AiRunning } from "./AiRunning";
 import { useLocale } from "./LocaleProvider";
 import { btn, focusRing } from "./ui";
 import { stopAi } from "./guard-client";
-import { countLabel, countText, stopTitle } from "./guard-text";
+import { countLabel, countText, pausedCount, stopTitle } from "./guard-text";
 import { refreshGuard, useGuardState } from "./useGuardState";
 
 // The header's right side on every page (app/layout.tsx; docs/specs/AI底线_设计.md 1.2, 1.3, 1.6): "2 件在做 ▾" (opens
@@ -29,7 +29,7 @@ export function AiStop() {
   const back = useCallback(() => countBtn.current?.focus(), []);
 
   const running = s?.running.length ?? 0;
-  const paused = s?.stoppedItems?.length ?? 0;
+  const paused = pausedCount(s);
   const cut = s?.interrupted?.length ?? 0;
   const showCount = running + paused + cut > 0;
 
@@ -48,7 +48,7 @@ export function AiStop() {
       {showCount && (
         <>
           <button ref={countBtn} type="button" data-ai-count aria-expanded={open} aria-label={countLabel(t, running, paused, cut)} onClick={() => setOpen((o) => !o)}
-            className={`inline-flex min-h-10 items-center gap-1 rounded-md px-2 text-sm text-slate-700 hover:bg-slate-100 sm:min-h-8 ${focusRing}`}>
+            className={`inline-flex min-h-10 items-center gap-1 rounded-md px-1.5 text-sm sm:px-2 text-slate-700 hover:bg-slate-100 sm:min-h-8 ${focusRing}`}>
             {/* the words from 640px, the short "3 件" below. Where the links share the row (from 1024px), long words ("2 running
                 · 1 stopped · 1 cut short") wrap onto a second line at their spaces instead of pushing the row wider than the window */}
             <span className="hidden break-keep text-left leading-tight sm:inline" aria-hidden>{countText(t, running, paused, false, cut)}</span>

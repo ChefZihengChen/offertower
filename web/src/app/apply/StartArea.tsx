@@ -1,9 +1,9 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { stopAi } from "@/components/guard-client";
-import { aiLogLink, fillStopped, pausedFillText } from "@/components/stage-text";
+import { aiLogLink, batchCutText, fillStopped, pausedFillText } from "@/components/stage-text";
 import { btn, link } from "@/components/ui";
 import { refreshGuard } from "@/components/useGuardState";
 import type { ApplyAuth } from "@/lib/apply-auth";
@@ -141,6 +141,21 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
   // a job taken off the list meanwhile is out of the card too (the extension does not know it was removed)
   const items = batch.items.filter((i) => names[i.card_id]);
   const open = on && batch.active && items.length > 0;
+  // "Stop all AI" while a batch is open: the extension drops its packs and the card would vanish with them. What was not sent is said where
+  // the card was (the forms stay open in their tabs, nothing was submitted, the extension fills nothing more).
+  const [cutBatch, setCutBatch] = useState<{ id: number; name: string }[]>([]);
+  const mem = useRef<{ id: number; name: string }[]>([]);
+  const unsent = useEffectEvent(() => items.filter((i) => !isSent(i, isApplied(i.card_id))).map((i) => ({ id: i.card_id, name: names[i.card_id]?.company ?? `#${i.card_id}` })));
+  const openKey = open ? items.map((i) => `${i.card_id}:${i.state}`).join() : "";
+  if (open && cutBatch.length) setCutBatch([]);   // a new batch is open: the old note is done
+  useEffect(() => {
+    if (openKey) { mem.current = unsent(); return; }
+    if (!mem.current.length) return;
+    // the card went: was it "Stop all AI" (said only when the guard says so, asked now: its three-second look may be older than the stop)
+    const was = mem.current;
+    mem.current = [];
+    void fetch("/api/guard/state", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((s: { stopped?: boolean } | null) => { if (s?.stopped) setCutBatch(was); }).catch(() => {});
+  }, [openKey]);
   let card: React.ReactNode = null;
   if (open) {
     const k = items.length;
@@ -218,6 +233,15 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
             ? <p className="w-full text-sm text-slate-600">{t("【自动申请】由插件填表、附上定制简历，Submit 你自己点。", "\"Auto-fill application\" fills the form and attaches your tailored resume. You click Submit.")}</p>
             : <p data-materials-only className="w-full text-sm text-slate-600">{t("没有自动申请：打开链接，照着材料页的简历和答案自己填，Submit 你自己点。想让插件代填，去「设置」里改投递授权。", "No auto-fill: open the link and fill the form in yourself from the resume and answers. You click Submit. To let the extension fill forms, change what you allow in Settings.")}</p>}
         </div>
+      )}
+      {!open && cutBatch.length > 0 && (
+        <section data-batch-cut aria-label={t("这一批被打断了", "This batch was cut off")} role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          <p>{batchCutText(t, cutBatch.length)}</p>
+          <ul className="mt-2 space-y-1">
+            {cutBatch.map((x) => <li key={x.id} className="break-words"><b className="font-medium">{x.name}</b>{" "}<Link href={`/apply/${x.id}`} className={link}>{t("看材料 →", "See materials →")}</Link></li>)}
+          </ul>
+          <button type="button" onClick={() => setCutBatch([])} className={`mt-2 min-h-10 text-sm sm:min-h-8 ${btn.text}`}>{t("知道了", "Got it")}</button>
+        </section>
       )}
       {open ? card : said}
     </>

@@ -20,7 +20,7 @@ export function canBatch(version: string | null | undefined): boolean {
   return true;
 }
 
-/** stopped: the app said only this job's AI is stopped (403 card_stopped). The extension dropped its pack and froze its form (what was
+/** stopped: the app said only this job's AI is paused (403 card_stopped). The extension dropped its pack and froze its form (what was
  *  filled stays there, nothing is submitted); the rest of the batch goes on. It stays "stopped" until the job is handed over again. */
 const STATES = ["waiting", "filling", "on_focus", "filled", "no_form", "timeout", "closed", "submitted", "stopped"] as const;
 export type ItemState = (typeof STATES)[number];
@@ -91,8 +91,8 @@ export function rowText(t: T, i: BatchItem, applied = false): string {
     case "timeout": return t("没填完，请切过去看看", "Not finished, please take a look");
     case "closed": return t("标签页关了，还没提交", "Tab closed, not submitted");
     // past tense: still true after the user resumed the job (the row stays until the job is handed over again)
-    case "stopped": return i.filled ? t(`这个岗位的 AI 停下了，已填的 ${i.filled} 项留在表上，没有提交`, `AI for this job was stopped: the ${i.filled} filled in stay on the form, not submitted`)
-      : t("这个岗位的 AI 停下了，这张表没有提交", "AI for this job was stopped, the form was not submitted");
+    case "stopped": return i.filled ? t(`这个岗位的填表已暂停，已填的 ${i.filled} 项留在表上，没有提交`, `Form filling for this job was paused: the ${i.filled} filled in stay on the form, not submitted`)
+      : t("这个岗位的填表已暂停，这张表没有提交", "Form filling for this job was paused, the form was not submitted");
   }
 }
 
@@ -153,11 +153,11 @@ export function stuckText(t: T, items: BatchItem[], applied: (id: number) => boo
   // where to resume: the words of components/stage-text.ts (resumeAt, one job)
   if (all("stopped")) {
     const it = n === 1 ? "it" : "them";
-    return t(`剩下 ${n} 份的 AI 停下了。要插件重新填：先点页面上方黄条里的「看是哪几个」，给${n === 1 ? "这个岗位" : "它们"}点「恢复」（已经恢复了就跳过这步），再点「看材料」，在那一页点「自动申请」（会开新标签页从头填）。也可以照材料页的答案自己填。`,
-      `${n} left whose AI was stopped. To have the extension fill ${it} again: press "Show which" in the yellow bar at the top of the page and "Resume" for ${n === 1 ? "the job" : "each job"} (skip this if resumed already), then "See materials" and "Auto-fill application" there (it opens a new tab and starts over). Or fill ${it} in yourself with the answers there.`);
+    return t(`剩下 ${n} 份的填表暂停了。要插件重新填：先点页面上方黄条里的「看是哪几个」，给${n === 1 ? "这个岗位" : "它们"}点「继续」（已经继续了就跳过这步），再点「看材料」，在那一页点「自动申请」（会开新标签页从头填）。也可以照材料页的答案自己填。`,
+      `${n} left whose form filling was paused. To have the extension fill ${it} again: press "Show which" in the yellow bar at the top of the page and "Resume" for ${n === 1 ? "the job" : "each job"} (skip this if resumed already), then "See materials" and "Auto-fill application" there (it opens a new tab and starts over). Or fill ${it} in yourself with the answers there.`);
   }
-  if (left.some((i) => i.state === "stopped")) return t(`剩下 ${n} 份没法直接继续，按各自那一行的按钮来。AI 停下的那份，恢复后在「看材料」里重新点「自动申请」。`,
-    `${n} left that cannot simply continue: use the buttons in each row. For a job whose AI was stopped, resume it, then press "Auto-fill application" again under "See materials".`);
+  if (left.some((i) => i.state === "stopped")) return t(`剩下 ${n} 份没法直接继续，按各自那一行的按钮来。填表暂停的那份，点「继续」后在「看材料」里重新点「自动申请」。`,
+    `${n} left that cannot simply continue: use the buttons in each row. For a job whose form filling was paused, press "Resume" for it, then "Auto-fill application" again under "See materials".`);
   return t(`剩下 ${n} 份没法直接继续，在各自那一行选「自己填」或「重新打开」。`, `${n} left that cannot simply continue: choose "Fill it in yourself" or "Reopen" in each row.`);
 }
 export const allSent = (items: BatchItem[], applied: (id: number) => boolean) => items.length > 0 && items.every((i) => isSent(i, applied(i.card_id)));
