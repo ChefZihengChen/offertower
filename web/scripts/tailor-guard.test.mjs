@@ -301,7 +301,7 @@ test("what the pages say: paused by a stop (whose, which, how to go on), pressed
     assert.deepEqual(z.next, toLog(zh));
   }
   const apply = (f) => fs.readFileSync(path.join(WEB, "src/app/apply", f), "utf8");
-  assert.match(apply("batch-store.ts"), /if \(r\.status === 403\) \{ const s = await whichStop\(j\); if \(s\) return s; \}/, "asked whether filling is allowed: a stop is told apart");
+  assert.match(apply("batch-store.ts"), /if \(r\.status === 403\) \{ const s = await whichStop\(j, Math\.min\(2000, end - Date\.now\(\)\)\); if \(s\) return s; \}/, "asked whether filling is allowed: a stop is told apart (in the time left)");
   assert.match(apply("batch-store.ts"), /if \(r\.status === 403\) \{ const s = await whichStop\(payload\); if \(s\) return s; \}/, "handing over: a stop is told apart");
   assert.match(apply("useAutoApply.ts"), /if \(typeof x === "object"\) \{ await refreshGuard\(\); return say\("stopped", \(\) => void start\(\), x\); \}/);
   assert.match(apply("AutoApply.tsx"), /stopped: \(\) => \{\n\s+const why = fillStopped\(t, stop\?\.halt \?\? /);
