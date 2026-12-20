@@ -12,7 +12,9 @@ import { focusRing } from "./ui";
 // action is done, unless that showed another note. `alert`: read out at once by a screen reader (results, failures).
 
 export type ToastAction = { text: string } & ({ href: string } | { run: () => void | Promise<void>; busy?: string });
-type Note = { text: string; bad?: boolean; alert?: boolean; ms?: number; actions?: ToastAction[] };
+type Note = { text: string; bad?: boolean; alert?: boolean; ms?: number; actions?: ToastAction[];
+  /** stays until the user closes it (or it is replaced): for a note whose button is the way on, so that the button does not vanish unread */
+  keep?: boolean };
 
 let note: Note | null = null;
 let heard = "";
@@ -40,7 +42,7 @@ export function Toaster({ locale }: { locale: Locale }) {
   const [running, setRunning] = useState<{ note: Note; action: string } | null>(null);
   const busy = !!x && running?.note === x;
   useEffect(() => {
-    if (!x || (held && !x.ms) || busy) return;
+    if (!x || x.keep || (held && !x.ms) || busy) return;
     const h = window.setTimeout(() => { if (note === x) toast(null); }, x.ms ?? (x.actions?.length ? 12_000 : 8_000));
     return () => window.clearTimeout(h);
   }, [x, held, busy]);

@@ -225,20 +225,20 @@ test("the daily email check: which state the area shows, and what each line says
   // AI stopped: where to resume; with the daily check on, that a missed check is not made up
   assert.equal(M.aiStoppedText(zh, "all", true, true), "AI 停着，所以现在同步不了，后台定时看也停着。要接着同步，点页顶的「恢复 AI」。恢复后不会补上停着时错过的那次；想马上同步，恢复后再点一次同步。");
   assert.equal(M.aiStoppedText(zh, "all", true), "AI 停着，所以现在同步不了。要接着同步，点页顶的「恢复 AI」。");
-  assert.equal(M.aiStoppedText(zh, "mail", true), "同步邮件单独停着，所以现在同步不了。要接着同步，点页顶说同步邮件停下了的那一行里的「恢复」。");
+  assert.equal(M.aiStoppedText(zh, "mail", true), "同步邮件单独暂停着，所以现在同步不了。要接着同步，点页顶说同步邮件暂停了的那一行里的「继续」。");
   // refused because stopped: which stop (the 409's scope), and where to resume it
-  assert.equal(M.stoppedRefusedText(zh, "mail"), "停下的只是同步邮件，所以这次没同步。要接着同步，点页顶说同步邮件停下了的那一行里的「恢复」。");
-  assert.equal(M.stoppedRefusedText(en, "mail"), "Only email sync is stopped, so nothing was synced. To go on, press \"Resume\" on the line about email sync at the top.");
+  assert.equal(M.stoppedRefusedText(zh, "mail"), "暂停的只是同步邮件，所以这次没同步。要接着同步，点页顶说同步邮件暂停了的那一行里的「继续」。");
+  assert.equal(M.stoppedRefusedText(en, "mail"), "Only email sync is paused, so nothing was synced. To go on, press \"Resume\" on the line about email sync at the top.");
   assert.equal(M.stoppedRefusedText(zh, "all"), "AI 停着，这次没同步。要同步，先点页顶的「恢复 AI」。");
   assert.equal(M.stoppedRefusedText(zh, undefined), "AI 停着，这次没同步。要同步，先点页顶的「恢复 AI」。");
   // the daily switch turned on while stopped: it says the switch can't be turned on now and what to do first, not "not synced"
   assert.equal(M.scheduleStoppedText(zh, "all"), "AI 停着，后台定时看现在打不开。先点页顶的「恢复 AI」，再回来打开。");
-  assert.equal(M.scheduleStoppedText(zh, "mail"), "同步邮件单独停着，后台定时看现在打不开。先点页顶说同步邮件停下了的那一行里的「恢复」，再回来打开。");
+  assert.equal(M.scheduleStoppedText(zh, "mail"), "同步邮件单独暂停着，后台定时看现在打不开。先点页顶说同步邮件暂停了的那一行里的「继续」，再回来打开。");
   assert.equal(M.scheduleStoppedText(en, null), "AI is stopped, so the background check can't be turned on now. First press \"Resume AI\" at the top, then come back and turn it on.");
   // turned off while stopped: syncing by hand doesn't work either until resumed
   assert.equal(M.scheduleOffToast(zh), "已关掉后台定时看。手动同步照常能用。");
   assert.equal(M.scheduleOffToast(zh, "all"), "已关掉后台定时看。AI 停着，手动同步也要等恢复后才能用。");
-  assert.equal(M.scheduleOffToast(en, "mail"), "Background check off. Email sync is stopped, so syncing by hand waits until it's resumed too.");
+  assert.equal(M.scheduleOffToast(en, "mail"), "Background check off. Email sync is paused, so syncing by hand waits until it's resumed too.");
   // the first sync's "Stop": the same word in its message (not "skipped")
   assert.equal(M.firstStoppedToast(zh), "已停下：邮箱没连上，什么都没改。");
   assert.equal(M.firstStoppedToast(zh, true), "已停下：邮箱没连上，后台定时看也没打开。什么都没改。");
@@ -247,7 +247,7 @@ test("the daily email check: which state the area shows, and what each line says
   for (const s of [M.aiStoppedText(zh, "mail", true), M.aiStoppedText(zh, "mail", false), M.stoppedRefusedText(zh, "mail"), M.scheduleStoppedText(zh, "mail")]) assert.doesNotMatch(s, /「停下|只停看邮件|在这里停|单独停下/, s);
   assert.equal(M.aiStoppedText(zh, "all", false), "AI 停着，现在连不上邮箱。先点页顶的「恢复 AI」，再回来同步。");
   assert.equal(M.aiStoppedText(en, "all", true, true), "AI is stopped, so email can't be synced now and the background check is held too. To go on, press \"Resume AI\" at the top. A sync missed while stopped isn't made up; to sync right away, sync once after resuming.");
-  assert.equal(M.aiStoppedText(en, "mail", false), "Email sync is stopped, so email can't be connected now. First press \"Resume\" on the line about email sync at the top, then come back and sync.");
+  assert.equal(M.aiStoppedText(en, "mail", false), "Email sync is paused, so email can't be connected now. First press \"Resume\" on the line about email sync at the top, then come back and sync.");
   // the words of email sync say 同步, not 看 (the switch's own name and the read-only limit keep theirs)
   const syncWords = [M.caughtUpText(zh, "missed"), M.caughtUpText(zh, "paused"), M.caughtUpText(zh, true), M.switchedText(zh, "Codex", "07:00"),
     M.failText(zh, "quota", "Codex", "07:00"), M.failText(zh, "timeout", "Codex", "07:00"), M.failText(zh, "api_login", "Codex", "07:00"),
@@ -456,7 +456,7 @@ test("the email area: stop, undo and turn off are there; polling only while a ch
   assert.match(props, /t\(`这封信上次对上的是 \$\{name\}，这次对上的不一样。`, `Last time this email matched \$\{name\}; this time it matched a different job\.`\)/);
   // the AI record: a line written down afterwards shows when it really ran
   const logPage = fs.readFileSync(path.join(import.meta.dirname, "../src/app/ai-log/page.tsx"), "utf8");
-  assert.match(logPage, /const time = clock\(locale, ran \?\? i\.at, tz\);/);
+  assert.match(logPage, /const time = clock\(locale, ran \?\? i\.at, LOCAL_ZONE\);/);
   assert.match(logPage, /\(c\.id !== "mail" \|\| SHOWN\.mail\)/);
   // the pop-up that came up as the page opened gives the focus to the page's title when closed
   assert.match(dlg, /querySelector<HTMLElement>\("main h1"\)/);

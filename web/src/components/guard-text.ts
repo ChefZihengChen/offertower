@@ -14,7 +14,9 @@ export type Who = "chat_ai" | "background_ai" | "mail" | "extension" | "user" | 
 export type Running = { runId: string; who: string; label: string; jobId: number | null; kind?: Kind | null; card?: number | null; company?: string | null; title?: string | null; step?: string | null };
 /** One single stop (a kind, one job, or one kind for one job). */
 export type StoppedItem = { kind: Kind | null; card: number | null; at: string | null; by: "web" | "ai"; company?: string | null; title?: string | null };
-/** Work that "stop all AI" cut short; kept over a resume until it is started again or the user closes it. */
+/** A job whose writing is paused (lib/tailor-run.ts pausedWriting). */
+export type PausedWriting = { card: number; at: string | null; error: string | null; step: string | null; company?: string | null; title?: string | null };
+/** Work that "stop all AI" cut short (not writing: that is paused with its draft kept); kept over a resume until it is started again or the user closes it. */
 export type Cut = { kind: Kind | null; card: number | null; at: string; company?: string | null; title?: string | null };
 export type ApiState = {
   allowed: boolean; cap: number; usedToday: number; lastBilling: string | null; consentVersion: string | null;
@@ -23,6 +25,11 @@ export type ApiState = {
 export type GuardState = {
   stopped: boolean; stoppedAt: string | null; stoppedBy: "web" | "ai" | "unreadable" | null;
   running: Running[]; stoppedItems?: StoppedItem[]; interrupted?: Cut[]; api: ApiState;
+  /** every job whose writing is paused (the page's own Pause, a stop, a used-up plan): the tailoring's state, the same one the rows
+   *  under "Tailoring" show. `error` is the reason code (null: the user paused it), `step` where it stopped */
+  tailorPaused?: PausedWriting[];
+  /** the zone times are said in: this computer's (the AI activity page uses the same) */
+  timeZone?: string;
 };
 /** One line of /api/guard/log. */
 export type LogItem = {
@@ -121,34 +128,45 @@ export function clock(locale: "zh" | "en", iso: string | null | undefined, timeZ
 
 // ------------------------------------------------------------------------------------------------ the header: stop button, count, list
 
-// One pair of words everywhere, for everything, a kind and one item alike (and the same in what the AI is told,
-// lib/guard/stop-texts.mjs): 停下 / 恢复, Stop / Resume. The state is 已停下 / stopped.
+// Two pairs of words, never mixed (docs/specs/AI底线_设计.md 1.6; the same in what the AI is told, lib/guard/stop-texts.mjs):
+//   the master switch   停下所有 AI / 恢复 AI   (Stop all AI / Resume AI), the state "AI 已全部停下"
+//   one thing, a kind   暂停 / 继续, 全部暂停 / 全部继续   (Pause / Resume, Pause all / Resume all), the state "已暂停" / "paused"
+// (a job's row under "Tailoring" and the header's list are the same state and use the same words; email has only 跳过这次.)
 
 /** "1 thing" / "2 things": English needs the plural, Chinese does not. */
 export const things = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** The words on the button that opens the list: "2 件在做 · 1 件已停下 ▾"; `short` for a narrow window ("3 件 ▾"). */
+/** How many things are paused one by one: the guard's own single stops, and the jobs whose writing is paused (`tailorPaused`: the page's
+ *  own pause, a stop's, a used-up plan). A job in both is one thing. */
+export function pausedCount(s: Pick<GuardState, "stoppedItems" | "tailorPaused"> | null | undefined): number {
+  const items = s?.stoppedItems ?? [];
+  return items.length + (s?.tailorPaused ?? []).filter((p) => !items.some((i) => i.kind === "tailor" && i.card === p.card)).length;
+}
+
+/** The words on the button that opens the list: "2 件在做 · 1 件已暂停 ▾"; `short` for a narrow window ("3 件 ▾"). */
 export function countText(t: T, running: number, paused: number, short = false, cut = 0): string {
-  if (short) { const n = running + paused + cut; return t(`${n} 件`, `${n}`); }
-  const parts = [running ? t(`${running} 件在做`, `${running} running`) : "", paused ? t(`${paused} 件已停下`, `${paused} stopped`) : "",
-    cut ? t(`${cut} 件中断`, `${cut} cut short`) : ""].filter(Boolean);
+  // narrow window: "AI 3" says what the number counts (no room for more at 375: the stop button and the language switch share the row);
+  // when some are paused, " ‖1" (amber, see AiStop; the screen reader hears the full words) says so, so that "AI 3" is not read as "3 running"
+  if (short) return `AI ${running + paused + cut}${paused ? ` ‖${paused}` : ""}`;
+  const parts = [running ? t(`${running} 件在做`, `${running} running`) : "", paused ? t(`${paused} 件已暂停`, `${paused} paused`) : "",
+    cut ? t(`${cut} 件没做完`, `${cut} unfinished`) : ""].filter(Boolean);
   return parts.join(" · ");
 }
 /** What a screen reader hears for that button. */
 export function countLabel(t: T, running: number, paused: number, cut = 0): string {
-  return t(`${running} 件在做，${paused} 件已停下${cut ? `，${cut} 件中断` : ""}，打开清单`, `${running} running, ${paused} stopped${cut ? `, ${cut} cut short` : ""}, open the list`);
+  return t(`AI 在做的事：${running} 件在做，${paused} 件已暂停${cut ? `，${cut} 件没做完` : ""}，打开清单`, `What AI is doing: ${running} running, ${paused} paused${cut ? `, ${cut} unfinished` : ""}, open the list`);
 }
 
 export function stopTitle(t: T, running: number, list = RUNNING_LIST_MOUNTED): string {
   return running
     ? list
-      ? t(`点一下，正在做的 ${running} 件和以后的都停下，直到你点恢复。只停一件：点左边的「${running} 件在做」。`,
-        `Stops the ${running} running now and anything new, until you resume AI. To stop just one, use "${running} running" on the left.`)
+      ? t(`点一下，正在做的 ${running} 件和以后的都停下，直到你点「恢复 AI」。只暂停一件：点左边的「${running} 件在做」。`,
+        `Stops the ${running} running now and anything new, until you press "Resume AI". To pause just one, use "${running} running" on the left.`)
       // the list is not on the page yet: no pointer to it
-      : t(`点一下，正在做的 ${running} 件和以后的都停下，直到你点恢复。`, `Stops the ${running} running now and anything new, until you resume AI.`)
+      : t(`点一下，正在做的 ${running} 件和以后的都停下，直到你点「恢复 AI」。`, `Stops the ${running} running now and anything new, until you press "Resume AI".`)
     : COVERED.mail
-      ? t("现在没有 AI 在做事。点了以后，在你点恢复之前，你的 AI 改不了这里的东西，不会同步邮件，插件也拿不到岗位去填表。", "No AI is running now. After you press this, until you resume AI, your AI can't change anything here, your email isn't synced, and the extension gets no job to fill in.")
-      : t("现在没有 AI 在做事。点了以后，在你点恢复之前，你的 AI 改不了这里的东西，插件也拿不到岗位去填表。", "No AI is running now. After you press this, until you resume AI, your AI can't change anything here and the extension gets no job to fill in.");
+      ? t("现在没有 AI 在做事。点了以后，在你点「恢复 AI」之前，你的 AI 改不了这里的东西，不会同步邮件，插件也拿不到岗位去填表。", "No AI is running now. After you press this, until you press \"Resume AI\", your AI can't change anything here, your email isn't synced, and the extension gets no job to fill in.")
+      : t("现在没有 AI 在做事。点了以后，在你点「恢复 AI」之前，你的 AI 改不了这里的东西，插件也拿不到岗位去填表。", "No AI is running now. After you press this, until you press \"Resume AI\", your AI can't change anything here and the extension gets no job to fill in.");
 }
 
 /** The first sentence of the red bar, by who stopped. */
@@ -169,22 +187,22 @@ export const stoppedRest = (t: T, on: Covered = COVERED) => {
     `Until you press "Resume AI", ${more.map((m) => m[1]).join("")}your AI can't change your profile or hand in a resume from a chat, and the extension gets no job to fill in.`);
 };
 
-/** The bar for one stopped kind ("所有写材料已停下"), for the top of every page. */
+/** The bar for one paused kind ("所有写材料已暂停"), for the top of every page. */
 export function kindStoppedText(t: T, k: Kind | null, by: "web" | "ai", time: string): string {
   const at = time ? t(`（${time}）`, ` (${time})`) : "";
   const who = by === "ai" ? t("你的 AI 按你的话", "Your AI, as you asked, ") : "";
   switch (k) {
-    case "tailor": return by === "ai" ? t(`${who}停下了所有写材料${at}。`, `${who}stopped all writing${at}.`) : t(`所有写材料已停下${at}。`, `All writing is stopped${at}.`);
-    case "fill": return by === "ai" ? t(`${who}停下了所有填表${at}。插件拿不到岗位去填。`, `${who}stopped all form filling${at}. The extension gets no job to fill in.`) : t(`所有填表已停下${at}。插件拿不到岗位去填。`, `All form filling is stopped${at}. The extension gets no job to fill in.`);
-    // only your AI can stop the email check on its own (the page has no button for that yet): say who did
-    case "mail": return by === "ai" ? t(`${who}停下了同步邮件${at}。`, `${who}stopped email sync${at}.`) : t(`同步邮件已停下${at}。`, `Email sync is stopped${at}.`);
-    case "chat": return by === "ai" ? t(`${who}停下了对话里的 AI${at}。它还能和你聊天，改不了这里的东西。`, `${who}stopped the AI in your chat${at}. It can still talk with you but can't change anything here.`)
-      : t(`对话里的 AI 已停下${at}。它还能和你聊天，改不了这里的东西。`, `The AI in your chat is stopped${at}. It can still talk with you but can't change anything here.`);
-    default: return t(`AI 已停下${at}。`, `AI is stopped${at}.`);
+    case "tailor": return by === "ai" ? t(`${who}暂停了所有写材料${at}。`, `${who}paused all writing${at}.`) : t(`所有写材料已暂停${at}。`, `All writing is paused${at}.`);
+    case "fill": return by === "ai" ? t(`${who}暂停了所有填表${at}。插件拿不到岗位去填。`, `${who}paused all form filling${at}. The extension gets no job to fill in.`) : t(`所有填表已暂停${at}。插件拿不到岗位去填。`, `All form filling is paused${at}. The extension gets no job to fill in.`);
+    // only your AI can pause the email check on its own (the page has no button for that yet): say who did
+    case "mail": return by === "ai" ? t(`${who}暂停了同步邮件${at}。`, `${who}paused email sync${at}.`) : t(`同步邮件已暂停${at}。`, `Email sync is paused${at}.`);
+    case "chat": return by === "ai" ? t(`${who}暂停了对话里的 AI${at}。它还能和你聊天，改不了这里的东西。`, `${who}paused the AI in your chat${at}. It can still talk with you but can't change anything here.`)
+      : t(`对话里的 AI 已暂停${at}。它还能和你聊天，改不了这里的东西。`, `The AI in your chat is paused${at}. It can still talk with you but can't change anything here.`);
+    default: return t(`AI 已暂停${at}。`, `AI is paused${at}.`);
   }
 }
-/** The one line for jobs stopped one by one: "2 个岗位的 AI 已停下". */
-export const jobsStoppedText = (t: T, n: number) => t(`${n} 个岗位的 AI 已停下。`, `AI is stopped for ${things(n, "job", "jobs")}.`);
+/** The one line for jobs paused one by one: "2 个岗位的 AI 已暂停". */
+export const jobsStoppedText = (t: T, n: number) => t(`${n} 个岗位的 AI 已暂停。`, `AI is paused for ${things(n, "job", "jobs")}.`);
 
 // ------------------------------------------------------------------------------------------------ what the record covers
 
@@ -231,33 +249,62 @@ export function runStep(t: T, r: Pick<Running, "step">, k: Kind | null): string 
   return runningStep(t, k);
 }
 export function pausedStep(t: T, it: Pick<StoppedItem, "kind" | "by">, time: string): string {
-  const head = it.kind === "fill" ? t("填表已停下", "Filling stopped") : it.kind === "tailor" ? t("写材料已停下", "Writing stopped") : t("已停下", "Stopped");
-  const by = it.by === "ai" ? t("你的 AI 按你的话停下的", "by your AI, as you asked") : t("你停下的", "by you");
+  const head = it.kind === "fill" ? t("填表已暂停", "Filling paused") : it.kind === "tailor" ? t("写材料已暂停", "Writing paused") : t("已暂停", "Paused");
+  const by = it.by === "ai" ? t("你的 AI 按你的话暂停的", "by your AI, as you asked") : t("你暂停的", "by you");
   return `${head} · ${by}${time ? t(`（${time}）`, ` (${time})`) : ""}`;
 }
-export const chatPausedNote = (t: T) => t("停下后它还能和你聊天，改不了这里的东西。", "Once stopped it can still chat with you but can't change anything here.");
+/** A job whose writing is paused, as one line of the list: why (by the code the row reads: lib/tailor-run-core.ts) and where it stopped.
+ *  The same state as the job's own "已暂停" row under "Tailoring", so the same reasons. */
+export function pausedWriteStep(t: T, p: Pick<PausedWriting, "error" | "step">, time: string, stepWord: (s: string) => string): string {
+  const at = time ? t(`（${time}）`, ` (${time})`) : "";
+  const e = p.error ?? "";
+  const why = e.startsWith("cut_all") ? t("停下所有 AI 时暂停的", "paused when all AI was stopped") : e.startsWith("cut_kind") ? t("写材料已全部暂停", "all writing is paused")
+    : e.startsWith("cut_job") ? t("这个岗位的 AI 暂停了", "AI for this job is paused") : e === "quota" ? t("额度用完", "plan used up")
+    : e === "signed_out" ? t("AI 工具没登录", "AI tool signed out") : e === "not_subscription" ? t("AI 工具不是订阅账号", "AI tool is not on a subscription") : e === "api_cap" ? t("今天 API 的份数用完", "today's API limit used up")
+    : t("你暂停的", "paused by you");
+  const where = p.step ? t(` · 停在：${stepWord(p.step)}`, ` · Stopped at: ${stepWord(p.step)}`) : "";
+  return `${t("已暂停", "Paused")} · ${why}${at}${where}`;
+}
+export const chatPausedNote = (t: T) => t("暂停后它还能和你聊天，改不了这里的东西。", "Once paused it can still chat with you but can't change anything here.");
+
+/** A job's form filling was resumed (yellow bar, list): that lets the extension be handed the job again, but the form that was open stays
+ *  as it was (the extension dropped its pack when the pause came), so the way on is "自动申请" on the job's page, which opens it afresh. */
+export const onwardFillText = (t: T, who: string) => t(`已继续「${who}」的填表。原来那张表不会自己接着填：到「看材料」点「自动申请」，会开新标签页从头填。`,
+  `Resumed form filling for ${who}. The form that was open does not go on by itself: open "See materials" and press "Auto-fill application", which opens a new tab and starts over.`);
 
 /** The email check's row: it is never stopped from the list, only this run is ended. */
 export const mailSkipNote = (t: T) => t("跳过只结束这一次，下次照常同步。", "Skipping ends only this run; the next sync runs as usual.");
 export const mailSkipDone = (t: T) => t("已跳过这次同步，什么都没改。", "This sync was skipped; nothing changed.");
 
-/** One line for work "stop all AI" cut short: what it was, and when. */
+/** One line for work "stop all AI" cut short (never writing: that is paused with its draft kept, see `pausedWriteStep`): what it was, and when. */
 export function cutText(t: T, c: Cut, time: string): { name: string; step: string } {
   const name = c.card !== null ? listJobName(t, c, c.card) : kindTitle(t, c.kind);
   const what = c.card !== null && c.kind ? kindTitle(t, c.kind) : "";
   const at = time ? t(`（${time}）`, ` (${time})`) : "";
-  return { name, step: what ? t(`${what}做到一半，停下所有 AI 时中断了${at}`, `${what} was cut short when all AI was stopped${at}`) : t(`停下所有 AI 时中断了${at}`, `Cut short when all AI was stopped${at}`) };
+  return { name, step: what ? t(`${what}没做完，停下所有 AI 时被打断了${at}`, `${what} did not finish: it was cut off when all AI was stopped${at}`) : t(`停下所有 AI 时被打断了${at}`, `Cut off when all AI was stopped${at}`) };
 }
-/** The heading over those lines, and the sentence under it. */
-export const cutTitle = (t: T, n: number) => t(`停下时中断的 ${n} 件`, `${things(n, "thing", "things")} cut short by the stop`);
-export const cutNote = (t: T) => t("这些没做完，也不会自己接着做。要重做，到那个岗位重新开始；看过了就关掉。", "These did not finish and will not carry on by themselves. To redo one, start it again on that job; close the ones you have seen.");
-/** After "Resume AI": what still waits. */
-export function resumedText(t: T, paused: number, cut: number): string {
-  // where each is found today: the single stops in the yellow lines under the bar (GuardBanner, on every page), what was cut short on the
-  // AI activity page. (The header's own list, AiStop, is not on the pages yet; when it is, both are there.)
-  const p = paused ? `${t(`你单独停下的 ${paused} 件还停着`, paused === 1 ? " The one you stopped on its own stays stopped" : ` The ${paused} you stopped on their own stay stopped`)}${t("，在页面上方的黄条里点「恢复」。", ": press \"Resume\" in the yellow bar at the top of the page.")}` : "";
-  const c = cut ? `${t(`停下时有 ${cut} 件做到一半被中断，不会自己接着做`, cut === 1 ? " One thing cut short by the stop will not carry on by itself" : ` ${cut} things cut short by the stop will not carry on by themselves`)}${t("，在「AI 记录」里能看到是哪几件。", ": AI activity shows which.")}` : "";
-  return `${t("已恢复 AI。", "AI is resumed.")}${p}${c}`;
+/** The heading over those lines, and the sentence under it. The things in it do not go on by themselves and keep no draft: a form
+ *  that was being filled is filled again from the start with "自动申请" on the job's page. (Writing is not here: it is paused with its draft kept.) */
+export const cutTitle = (t: T, n: number) => t(`停下所有 AI 时没做完的 ${n} 件`, `${things(n, "thing", "things")} unfinished when all AI was stopped`);
+export const cutNote = (t: T) => t("这些不会自己接着做。填了一半的表，到那个岗位点「看材料」，再点「自动申请」从头填（已填的留在原来的页面上，没有提交）；看过了就关掉。",
+  "These do not carry on by themselves. For a form that was half filled, open that job (\"See materials\") and press \"Auto-fill application\" to fill it again from the start (what was filled stays on the old page, nothing was submitted). Close the ones you have seen.");
+/** After "Resume AI": what still waits and where it goes on. writing: jobs whose writing the stop paused (draft kept: "Resume" on their
+ *  row, or the one button this message carries); paused: what the user paused on its own (not touched); cut: what this stop cut off
+ *  (not writing); forms: how many of those are application forms that were being filled. */
+export function resumedText(t: T, paused: number, cut: number, writing = 0, forms = 0): string {
+  // (the page and block names are the real ones: "Ready to apply" (等待投递) and, in it, "Tailoring" (材料定制中))
+  const w = writing ? `${t(`停下所有 AI 时在写的 ${writing} 份材料还暂停着，写到一半的不会丢。到「等待投递」页「材料定制中」里${writing === 1 ? "那一份" : "每一份"}的「继续」接着写，或点下面的「继续这 ${writing} 份」。`,
+    writing === 1 ? " The 1 set of materials being written when all AI was stopped is still paused, and what was half written is kept. Press \"Resume\" on it in \"Tailoring\" on the Ready to apply page, or the button below."
+      : ` The ${writing} sets of materials being written when all AI was stopped are still paused, and what was half written is kept. Press \"Resume\" on each in \"Tailoring\" on the Ready to apply page, or the button below.`)}` : "";
+  // where each is found: the single pauses in the yellow lines under the header (GuardBanner, on every page) and in the header's own list
+  // ("1 件已暂停 ▾", AiStop, at the top right); what was cut off on the AI activity page and in that same list
+  const p = paused ? `${t(`你之前单独暂停的 ${paused} 件不动，要接着做就点它的「继续」`, paused === 1 ? " The 1 you paused on its own stays paused; press its \"Resume\"" : ` The ${paused} you paused on their own stay paused; press \"Resume\" on the ones you want`)}${t("（页面上方的黄条里，或右上的清单里）。", " (in the yellow bar at the top of the page, or in the list at the top right).")}` : "";
+  const c = cut ? `${t(`停下时还有 ${cut} 件没做完，不会自己接着做`, cut === 1 ? " 1 thing was unfinished when it stopped and will not carry on by itself" : ` ${cut} things were unfinished when it stopped and will not carry on by themselves`)}${t("，在右上的清单里能看到是哪几件。", ": the list at the top right shows which.")}` : "";
+  // forms that were open: they are not filled again by themselves either; where to start them over
+  const f = forms ? t(`其中 ${forms} 份是填了一半的申请表（已填的留在原来的标签页，没有提交）：到那个岗位点「看材料」，再点「自动申请」从头填。`,
+    forms === 1 ? " Of these, 1 is an application form that was half filled (what was filled stays in its old tab, nothing was submitted): open that job (\"See materials\") and press \"Auto-fill application\" to fill it again from the start."
+      : ` Of these, ${forms} are application forms that were half filled (what was filled stays in their old tabs, nothing was submitted): open each job (\"See materials\") and press \"Auto-fill application\" to fill it again from the start.`) : "";
+  return `${t("已恢复 AI。", "AI is resumed.")}${w}${p}${c}${f}`;
 }
 
 // ------------------------------------------------------------------------------------------------ the AI activity page
@@ -267,7 +314,8 @@ export function stopLine(t: T, action: string, scope: LogItem["scope"], job: str
   const k = scope?.kind ?? null, card = scope?.card ?? null;
   const stop = action === "stop";
   if (!k && card === null && !job) return stop ? t("停下了所有 AI", "Stopped all AI") : t("恢复了 AI", "Resumed AI");
-  const verb = stop ? t("停下了", "Stopped") : t("恢复了", "Resumed");
+  // one kind or one job: 暂停 / 继续 (only "all AI" is 停下 / 恢复)
+  const verb = stop ? t("暂停了", "Paused") : t("继续了", "Resumed");
   const w = kindWords(t, k);
   if (job && w) return t(`${verb} ${job} 的${w}`, `${verb} ${w} for ${job}`);
   if (job) return t(`${verb} ${job} 的所有 AI`, `${verb} all AI for ${job}`);
@@ -428,14 +476,14 @@ export const isLeakBlock = (it: Pick<LogItem, "action" | "blockedKind"> & { why?
 export function failKind(it: Pick<LogItem, "action" | "result" | "blockedKind"> & { why?: string | null }): "refused" | "stopped" | "error" | null {
   const r = failReason(it);
   if (!r) return null;
-  return r === "stopped" || r === "by_user" || r === "closed" || r === "mail_closed" || r === "skipped" ? "stopped" : r === "error" || r === "log" || r === "mail_fail" ? "error" : "refused";
+  return r === "stopped" || r === "job_stopped" || r === "cut_all" || r === "cut_kind" || r === "cut_job" || r === "by_user" || r === "closed" || r === "mail_closed" || r === "skipped" ? "stopped" : r === "error" || r === "log" || r === "mail_fail" ? "error" : "refused";
 }
 /** by_user: a tailoring the user ended at the job itself (its own buttons there, or "Not a fit"), not with the stop button.
  *  closed: the app was closed while it was being written.
  *  mail_login: the email sync's tool is signed in to pay per use, not the subscription; mail_fail: an email sync that did not
  *  work for one of its own reasons (the codes of mail-text.ts failText); skipped: the user skipped that sync; mail_closed: the app
  *  was closed (Ctrl+C, the terminal closed) during that sync: not the user's skip, not a failure (mail-text.ts closedRunText). */
-type Reason = "stopped" | "by_user" | "closed" | "check" | "key" | "log" | "api_cap" | "api_off" | "api_old" | "error" | "refused" | "app_web" | "files" | "data_net"
+type Reason = "stopped" | "job_stopped" | "cut_all" | "cut_kind" | "cut_job" | "by_user" | "closed" | "check" | "key" | "log" | "api_cap" | "api_off" | "api_old" | "error" | "refused" | "app_web" | "files" | "data_net"
   | "mail_login" | "mail_fail" | "skipped" | "mail_closed";
 /** The email check's own reasons a run did not work (mail-runner FAIL_CODES), plus "failed" / "no_record" when it said none. */
 const MAIL_FAILS = ["signed_out", "no_gmail", "lock", "quota", "timeout", "other", "failed", "no_record"];
@@ -473,7 +521,10 @@ export function failReason(it: Pick<LogItem, "action" | "result" | "blockedKind"
   if (code === "app_closed" && isMailRow(it)) return "mail_closed";
   if (isMailRow(it) && MAIL_FAILS.includes(code)) return "mail_fail";
   switch (code) {
-    case "stopped": case "card_stopped": return "stopped";
+    case "stopped": return "stopped";
+    // one job paused: said as that (not "AI was stopped"). cut_*: the run was going when the stop came (lib/tailor-run.ts runOne)
+    case "card_stopped": return "job_stopped";
+    case "cut_all": case "cut_kind": case "cut_job": return code;
     case "ended_here": return "by_user";   // lib/tailor-run.ts runOne
     case "app_closed": return "closed";
     case "check_failed": return "check";
@@ -523,7 +574,14 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
       case "files": return t("拦下了：对话里的 AI 的一条命令点名的文件读不了，没法检查", "Blocked: a command of the AI in your chat named files that could not be read, so it could not be checked");
       case "data_net": return t("拦下了：对话里的 AI 的一条命令既读你的资料又要联网", "Blocked: one command of the AI in your chat both read your data and went on the network");
       case "stopped": return say("被停下拦住", "AI was stopped");
-      case "by_user": return say("你在岗位那里停下或撤销了，没写完", "you stopped it or took it back at the job before it finished");
+      // one job paused (the extension turned away, or a writing that was not started): said as that
+      case "job_stopped": return say("这个岗位暂停了，没让它做", "this job was paused, so it was not allowed");
+      // it was running when the stop came: cut off, with the stop's own words
+      case "cut_all": return say("被你停下所有 AI 打断，没写完", "it was cut off when all AI was stopped");
+      case "cut_kind": return say("被你暂停所有写材料打断，没写完", "it was cut off when all writing was paused");
+      case "cut_job": return say("被你暂停这个岗位打断，没写完", "it was cut off when this job was paused");
+      // (the Pause of the list, of the page's block and of the job's own row all end up here: no "at the job")
+      case "by_user": return say("你暂停或撤销了，没写完", "you paused it or took it back before it finished");
       case "closed": return say("Open JobHunt 关掉了，没写完", "Open JobHunt was closed before it finished");
       case "check": return say("没通过检查", "it did not pass the check");
       case "key": return say("里面有像 Key 的内容，没让它做", "it held something shaped like a key, so it was not allowed");
@@ -720,7 +778,11 @@ export function rowResult(t: T, it: Pick<LogItem, "action" | "result" | "blocked
     case "mail_fail": return t("没同步成", "Didn't sync");
     case "mail_login": return t("没让它同步", "Not synced");
     case "stopped": return t("被停下拦住", "Stopped");
-    case "by_user": return t("你停下或撤销了，没写完", "Stopped or taken back by you, not finished");
+    case "job_stopped": return t("这个岗位暂停了", "This job was paused");
+    case "cut_all": return t("被停下所有 AI 打断", "Cut off by stopping all AI");
+    case "cut_kind": return t("被暂停所有写材料打断", "Cut off by pausing all writing");
+    case "cut_job": return t("被暂停这个岗位打断", "Cut off by pausing this job");
+    case "by_user": return t("你暂停或撤销了，没写完", "Paused or taken back by you, not finished");
     case "closed": return t("网页关掉了，没写完", "The app was closed, not finished");
     case "check": return t("没通过检查", "Did not pass the check");
     case "log": return t("记录写不进去，没做", "Not recorded, so not done");
@@ -741,7 +803,12 @@ export function reasonDetail(t: T, it: Pick<LogItem, "action" | "result" | "bloc
     case "skipped": case "mail_fail": case "mail_login": return mailWhyText(t, code, it.tool);
     case "mail_closed": return t("同步到一半时 Open JobHunt 被关掉了（在终端按了 Ctrl+C，或关了终端）。这次没同步完，什么都没改；下次同步会补上。",
       "Open JobHunt was closed partway through this sync (Ctrl+C in the terminal, or the terminal was closed). It didn't finish and nothing was changed; the next sync catches up.");
-    case "stopped": return code === "card_stopped" ? t("当时这个岗位的 AI 是停下的。", "AI for this job was stopped at the time.") : t("当时 AI 是停下的。", "AI was stopped at the time.");
+    case "stopped": return t("当时 AI 是停下的。", "AI was stopped at the time.");
+    case "job_stopped": return t("当时这个岗位的 AI 是暂停的。", "AI for this job was paused at the time.");
+    // the run had begun: the stop reached it while it was working (not a stop that was already there)
+    case "cut_all": return t("这次做到一半时，你点了「停下所有 AI」，就停在那里。写到一半的不会丢；点「恢复 AI」后，到那个岗位点「继续」接着写。", "You stopped all AI while this was being done, and it ended there. Unfinished work is kept: after \"Resume AI\", press \"Resume\" on that job to go on.");
+    case "cut_kind": return t("这次做到一半时，所有写材料被暂停了，就停在那里。写到一半的不会丢；点页面上方黄条里写材料那一行的「继续」后，再到那个岗位点「继续」接着写。", "All writing was paused while this was being done, and it ended there. Unfinished work is kept: press \"Resume\" on the writing line of the yellow bar at the top of the page, then \"Resume\" on that job to go on.");
+    case "cut_job": return t("这次做到一半时，这个岗位的 AI 暂停了，就停在那里。写到一半的不会丢；点页面上方黄条里的「看是哪几个」，给这个岗位点「继续」接着写。", "AI for this job was paused while this was being done, and it ended there. Unfinished work is kept: press \"Show which\" in the yellow bar at the top of the page, then \"Resume\" for this job to go on.");
     case "app_web": return t("这个网页的地址是给你在浏览器里用的；你的 AI 要做事得走 node oj.mjs，那样每一步都有记录、能撤回。这次什么都没做成，你的资料没有被发到别处。",
       "This app's web addresses are for you, in the browser; your AI works through node oj.mjs, where every step is recorded and can be taken back. Nothing was done this time, and none of your information went anywhere.");
     case "files": return t("这条命令点名的文件读不了，或者太多太大，没法确认里面没有访问本应用、也没有往外发你的资料，所以没让它运行。",
@@ -750,7 +817,7 @@ export function reasonDetail(t: T, it: Pick<LogItem, "action" | "result" | "bloc
       "One command both read your data (your profile, your facts, or files in the data folder) and went on the network. Your personal information is used only to apply for jobs, so it was not run.");
     case "closed": return t("写到一半时 Open JobHunt 被关掉了（在终端按了 Ctrl+C，或关了终端）。写到一半的不会丢：再打开后会从那里接着写，除非那时 AI 是停下的。", "Open JobHunt was closed while this was being written (Ctrl+C in the terminal, or the terminal was closed). Unfinished work is kept: when the app is opened again it goes on from there, unless AI is stopped then.");
     // the job's own buttons are not named here: these screens keep to one pair of words (scripts/guard-ui.test.mjs)
-    case "by_user": return t("这次定制是你在岗位那里停下、撤销或标了不合适的，就停在那里。写到一半的不会丢；要接着写，回到那个岗位再点一次。", "You stopped it, took it back or marked the job not a fit, and this tailoring ended there. Unfinished work is kept; to go on, open the job and press its button again.");
+    case "by_user": return t("这次定制是你暂停、撤销或标了不合适的（在清单、材料定制那一栏或岗位那里），就停在那里。写到一半的不会丢；暂停的，回到那个岗位点「继续」就接着写，其他的回到那个岗位再点一次。", "You paused it, took it back or marked the job not a fit (in the list, in the Tailoring block or at the job), and this tailoring ended there. Unfinished work is kept; if you paused it, press \"Resume\" on that job to go on, otherwise open the job and press its button again.");
     case "check": return t("Open JobHunt 在这台电脑上检查你的 AI 交来的内容，这次没通过，所以没存。", "Open JobHunt checks on this computer what your AI hands in; this did not pass, so it was not saved.");
     case "key": return t("交来的内容里有一段像 Key（密钥）的文字，为了安全没存。", "What was handed in held text shaped like a key (a secret), so it was not saved.");
     case "log": return t("这一步没能写进记录；记不下来的事不做。", "This step could not be written to the record, and what can't be recorded is not done.");

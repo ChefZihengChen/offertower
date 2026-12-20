@@ -5,16 +5,24 @@ import { createPortal } from "react-dom";
 import { useLocale } from "./LocaleProvider";
 import { btn, focusRing, link } from "./ui";
 import { dismissInterrupted, resumeAi, skipMail, stopAi, type Scope } from "./guard-client";
+import { sendKept } from "./keep";
+import { stepWord, whyNotMade } from "./stage-text";
 import { refreshGuard } from "./useGuardState";
+import { poll, press } from "./useStages";
 import { MAIL_CHANGED } from "./MailFailDialog";
 import { tFor } from "@/lib/i18n";
-import { chatPausedNote, clock, cutNote, goneJob, cutText, cutTitle, kindOf, kindTitle, listJobName, mailSkipDone, mailSkipNote, pausedStep, runStep, type GuardState, type Kind, type T } from "./guard-text";
+import type { Auto } from "@/lib/queue";
+import { chatPausedNote, clock, cutNote, goneJob, cutText, cutTitle, kindOf, kindTitle, listJobName, mailSkipDone, mailSkipNote, pausedStep, pausedWriteStep, runStep, type GuardState, type Kind, type T } from "./guard-text";
 
 // "AI 在做的事" (docs/specs/AI底线_设计.md 1.6.1): what runs now and what the user paused, one line each, with Pause or
-// Resume on the right. A pause is the same state as the job's own Pause button: there is one state, not two.
+// Resume on the right. A pause of writing is the same state as the job's own Pause button on the Apply page (the tailoring's
+// `paused`: docs/specs/AI底线.md 4.1): there is one state, not two. So the writing rows come from the tailoring (`tailorPaused`) and
+// their buttons are the rows' own buttons (press pause / resume); the guard's single stops (the user's AI stopped one job or all
+// writing with `oj.mjs stop`) are listed too, and their Resume also goes on with the writing (api/guard/resume).
 // A floating panel under the count from 640px; a sheet from the bottom in a narrow window.
 
-type Row = { key: string; kind: Kind | null; card: number | null; name: string; step: string; paused: boolean; scope: Scope | null; note?: string; skip?: boolean };
+/** writing: a job whose writing is paused (the tailoring's own state); not a stop of the guard's, so it is resumed like the page's row. */
+type Row = { key: string; kind: Kind | null; card: number | null; name: string; step: string; paused: boolean; scope: Scope | null; note?: string; skip?: boolean; writing?: boolean };
 type Group = { kind: Kind | null; rows: Row[]; pausedAll: boolean };
 const ORDER: (Kind | null)[] = ["tailor", "fill", "mail", "chat", null];
 
@@ -33,8 +41,16 @@ export function groupsOf(t: T, locale: "zh" | "en", s: GuardState): Group[] {
   for (const i of items) {
     if (i.card === null && i.kind && i.kind !== "chat") continue;        // a whole kind: said on the group's title
     const k = i.kind;
-    rows.push({ key: `s:${i.kind}:${i.card}`, kind: k, card: i.card, name: k === "chat" || i.card === null ? kindTitle(t, k) : listJobName(t, i, i.card), step: pausedStep(t, i, clock(locale, i.at)),
+    rows.push({ key: `s:${i.kind}:${i.card}`, kind: k, card: i.card, name: k === "chat" || i.card === null ? kindTitle(t, k) : listJobName(t, i, i.card), step: pausedStep(t, i, clock(locale, i.at, s.timeZone)),
       paused: true, scope: { kind: i.kind, card: i.card }, note: k === "chat" ? chatPausedNote(t) : undefined });
+  }
+  // writing paused by the page's own Pause, by a stop of all AI or by a used-up plan: the same state the rows under "Tailoring" show. A job the
+  // guard also lists (stopped alone with `oj.mjs stop`) is listed once, from the guard's item (its Resume goes on with the writing).
+  const word = (x: string) => stepWord(t, x as Auto["step"]);
+  for (const p of s.tailorPaused ?? []) {
+    if (items.some((i) => i.kind === "tailor" && i.card === p.card)) continue;
+    rows.push({ key: `w:${p.card}`, kind: "tailor", card: p.card, name: listJobName(t, p, p.card), step: pausedWriteStep(t, p, clock(locale, p.at, s.timeZone), word),
+      paused: true, scope: { kind: "tailor", card: p.card }, writing: true });
   }
   return ORDER.map((k) => ({ kind: k, rows: rows.filter((r) => r.kind === k), pausedAll: !!k && groupPaused.has(k) })).filter((g) => g.rows.length || g.pausedAll);
 }
@@ -46,6 +62,7 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
   const title = useRef<HTMLHeadingElement>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [errCode, setErrCode] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const groups = groupsOf(t, locale, state);
 
@@ -58,7 +75,9 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
       if (!p) return;
       if (!a || window.innerWidth < 640) { p.style.top = ""; p.style.right = ""; return; }
       const r = a.getBoundingClientRect();
-      p.style.top = `${Math.round(r.bottom + 8)}px`;
+      // while all AI is stopped the red bar sits right under the header, with "Resume AI" at its right end: the panel opens below it, not over it
+      const bar = document.querySelector<HTMLElement>("[data-stopped-bar]")?.getBoundingClientRect();
+      p.style.top = `${Math.round(Math.max(r.bottom, bar && bar.bottom > 0 ? bar.bottom : 0) + 8)}px`;
       p.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
     };
     place();
@@ -82,12 +101,29 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
     return () => { document.removeEventListener("keydown", key); document.removeEventListener("mousedown", out); };
   }, [onClose, returnTo]);
 
-  async function act(key: string, scope: Scope, pause: boolean) {
+  /** Pause or resume one thing. Writing goes through the tailoring's own press (the same one as the job's row: one state); the rest, and a
+   *  stop the guard holds, through the guard (its resume also goes on with the writing: api/guard/resume). */
+  async function act(key: string, scope: Scope, pause: boolean, writing = false) {
     setBusy(key); setErr(null);
-    const r = pause ? await stopAi(scope) : await resumeAi(scope);
-    await refreshGuard();
+    let ok: boolean, code = "";
+    if (scope.kind === "tailor" && scope.card && (pause || writing)) {
+      const r = await press({ cardId: scope.card }, pause ? "pause" : "resume");
+      ok = r.ok; code = r.ok ? "" : r.code;
+    } else if (scope.kind === "tailor" && !scope.card && !pause && writing) {
+      const r = await sendKept("/api/cards/tailoring", { action: "resume_all" });
+      ok = r.ok; code = r.ok ? "" : r.code;
+    } else if (scope.kind === "tailor" && !scope.card && pause) {
+      const r = await sendKept("/api/cards/tailoring", { action: "pause_all" });
+      ok = r.ok; code = r.ok ? "" : r.code;
+    } else {
+      const r = pause ? await stopAi(scope) : await resumeAi(scope);
+      ok = r.ok;
+      const w = (r.data as { writing?: { error?: string } } | null)?.writing;
+      if (ok && w && "error" in w && w.error) { ok = false; code = w.error; }
+    }
+    await Promise.all([refreshGuard(), poll()]);
     setBusy(null);
-    if (!r.ok) setErr(key + (pause ? ":p" : ":r"));
+    if (!ok) { setErr(key + (pause ? ":p" : ":r")); setErrCode(code); }
   }
   async function skip(key: string) {
     setBusy(key); setErr(null); setNotice(null);
@@ -106,8 +142,10 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
     if (!r.ok) setErr(key + ":d");
     else title.current?.focus();          // the line (and its button) is gone: keep the focus inside the list
   }
-  const errText = (e: string) => e.endsWith(":p") ? t("没停下，再点一次。", "Not stopped; press again.") : e.endsWith(":s") ? t("没跳过成，再点一次。", "Not skipped; press again.")
-    : e.endsWith(":d") ? t("没关掉，再点一次。", "Not closed; press again.") : t("没恢复成，再点一次。", "Not resumed; press again.");
+  const errText = (e: string) => e.endsWith(":p") ? t("没暂停成，再点一次。", "Not paused; press again.") : e.endsWith(":s") ? t("没跳过成，再点一次。", "Not skipped; press again.")
+    : e.endsWith(":d") ? t("没关掉，再点一次。", "Not closed; press again.")
+    // writing could not go on (no AI tool found, no experience yet...): the same words as the row's
+    : whyNotMade(t, errCode)?.text ?? t("没继续成，再点一次。", "Not resumed; press again.");
   const cuts = state.interrupted ?? [];
 
   return createPortal(
@@ -122,9 +160,11 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
             className={`ml-auto inline-flex h-10 w-10 items-center justify-center rounded-md text-lg text-slate-600 hover:bg-slate-100 sm:h-8 sm:w-8 ${focusRing}`}>×</button>
         </div>
         {state.stopped && (
-          <p className="mt-2 text-sm text-amber-900">{t("所有 AI 已停下。恢复 AI 后，下面单独停下的还停着，要接着做哪件就恢复哪件。", "All AI is stopped. After you resume AI, the ones below stay stopped; resume the ones you want.")}</p>
+          <p className="mt-2 text-sm text-amber-900">{groups.length
+          ? t("所有 AI 已停下。点「恢复 AI」后，下面暂停的还暂停着，要接着做哪件就点它的「继续」。", "All AI is stopped. After you press \"Resume AI\", the ones below stay paused; press \"Resume\" on the ones you want to go on.")
+          : t("所有 AI 已停下。点「恢复 AI」后就能再做事了。", "All AI is stopped. Press \"Resume AI\" and it can work again.")}</p>
         )}
-        {!groups.length && !cuts.length && <p className="mt-2 text-slate-600">{t("现在没有 AI 在做事，也没有停下的。", "No AI is running and nothing is stopped.")}</p>}
+        {!groups.length && !cuts.length && !state.stopped && <p className="mt-2 text-slate-600">{t("现在没有 AI 在做事，也没有暂停的。", "No AI is running and nothing is paused.")}</p>}
         {notice && <p className="mt-2 text-slate-700" role="status">{notice}</p>}
         {groups.map((g) => {
           const running = g.rows.filter((r) => !r.paused && r.scope).length;
@@ -133,10 +173,12 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
             <section key={gkey} className="mt-3 border-t border-slate-200 pt-3 first-of-type:border-t-0 first-of-type:pt-0" data-ai-group={g.kind ?? "job"}>
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="font-medium text-slate-800">{kindTitle(t, g.kind)}</h3>
-                {g.pausedAll && <span className="text-amber-800">{t("已全部停下", "All stopped")}</span>}
+                {g.pausedAll && <span className="text-amber-800">{t("已全部暂停", "All paused")}</span>}
                 {g.kind && g.kind !== "mail" && g.kind !== "chat" && (g.pausedAll
-                  ? !state.stopped && <button type="button" disabled={busy === gkey} onClick={() => act(gkey, { kind: g.kind }, false)} className={`ml-auto ${btn.secondarySm}`}>{busy === gkey ? t("正在恢复…", "Resuming…") : t("全部恢复", "Resume all")}</button>
-                  : running >= 2 && <button type="button" disabled={busy === gkey} onClick={() => act(gkey, { kind: g.kind }, true)} className={`ml-auto ${btn.secondarySm}`}>{busy === gkey ? t("正在停下…", "Stopping…") : t("全部停下", "Stop all")}</button>)}
+                  ? !state.stopped && <button type="button" disabled={busy === gkey} onClick={() => act(gkey, { kind: g.kind }, false)} className={`ml-auto ${btn.secondarySm}`}>{busy === gkey ? t("正在继续…", "Resuming…") : t("全部继续", "Resume all")}</button>
+                  : running >= 2 ? <button type="button" disabled={busy === gkey} onClick={() => act(gkey, { kind: g.kind }, true)} className={`ml-auto ${btn.secondarySm}`}>{busy === gkey ? t("正在暂停…", "Pausing…") : t("全部暂停", "Pause all")}</button>
+                  // several jobs whose writing is paused: the same "Resume all" as at the top of the Tailoring block
+                  : g.kind === "tailor" && !state.stopped && g.rows.filter((r) => r.writing).length >= 2 && <button type="button" disabled={busy === gkey} onClick={() => act(gkey, { kind: "tailor" }, false, true)} className={`ml-auto ${btn.secondarySm}`}>{busy === gkey ? t("正在继续…", "Resuming…") : t("全部继续", "Resume all")}</button>)}
               </div>
               {err?.startsWith(gkey + ":") && <p className="mt-1 text-rose-700" role="alert">{errText(err)}</p>}
               <ul className="mt-1 divide-y divide-slate-100">
@@ -150,8 +192,8 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
                     </div>
                     {r.skip && <button type="button" disabled={busy === r.key} aria-label={`${t("跳过这次", "Skip this run")}: ${r.name}`} onClick={() => skip(r.key)} className={`w-full sm:w-auto ${btn.secondarySm}`} data-mail-skip>{busy === r.key ? t("正在跳过…", "Skipping…") : t("跳过这次", "Skip this run")}</button>}
                     {r.scope && (r.paused
-                      ? !state.stopped && <button type="button" disabled={busy === r.key} aria-label={`${t("恢复", "Resume")}: ${r.name}`} onClick={() => act(r.key, r.scope!, false)} className={`w-full sm:w-auto ${btn.secondarySm}`}>{busy === r.key ? t("正在恢复…", "Resuming…") : t("恢复", "Resume")}</button>
-                      : <button type="button" disabled={busy === r.key} aria-label={`${t("停下", "Stop")}: ${r.name}`} onClick={() => act(r.key, r.scope!, true)} className={`w-full sm:w-auto ${btn.secondarySm}`}>{busy === r.key ? t("正在停下…", "Stopping…") : t("停下", "Stop")}</button>)}
+                      ? !state.stopped && <button type="button" disabled={busy === r.key} aria-label={`${t("继续", "Resume")}: ${r.name}`} onClick={() => act(r.key, r.scope!, false, r.writing)} className={`w-full sm:w-auto ${btn.secondarySm}`}>{busy === r.key ? t("正在继续…", "Resuming…") : t("继续", "Resume")}</button>
+                      : <button type="button" disabled={busy === r.key} aria-label={`${t("暂停", "Pause")}: ${r.name}`} onClick={() => act(r.key, r.scope!, true)} className={`w-full sm:w-auto ${btn.secondarySm}`}>{busy === r.key ? t("正在暂停…", "Pausing…") : t("暂停", "Pause")}</button>)}
                   </li>
                 ))}
               </ul>
@@ -168,7 +210,7 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
             {err?.startsWith("cut:all:") && <p className="mt-1 text-rose-700" role="alert">{errText(err)}</p>}
             <ul className="mt-1 divide-y divide-slate-100">
               {cuts.map((c) => {
-                const key = `cut:${c.kind}:${c.card}`, l = cutText(t, c, clock(locale, c.at));
+                const key = `cut:${c.kind}:${c.card}`, l = cutText(t, c, clock(locale, c.at, state.timeZone));
                 return (
                   <li key={key} className="flex flex-col gap-2 py-2 sm:flex-row sm:items-start" data-cut-row>
                     <div className="min-w-0 flex-1">
@@ -184,7 +226,9 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
           </section>
         )}
         <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-200 pt-3 text-slate-600">
-          <span>{t("想全部停下：点页顶的「停下所有 AI」。", "To stop everything, press \"Stop all AI\" at the top.")}</span>
+          {/* while all AI is stopped that button is not on the page: the way back is said instead */}
+          <span>{state.stopped ? t("想让 AI 接着做：点页面上方红条里的「恢复 AI」。", "To let AI work again, press \"Resume AI\" in the red bar at the top of the page.")
+            : t("想停下所有 AI：点右上的「停下所有 AI」。", "To stop all AI, press \"Stop all AI\" at the top right.")}</span>
           <Link href="/ai-log" className={`inline-flex min-h-10 items-center sm:min-h-0 ${link}`} onClick={onClose}>{t("看 AI 记录 →", "See AI activity →")}</Link>
         </p>
       </div>

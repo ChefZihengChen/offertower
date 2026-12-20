@@ -5,13 +5,12 @@ import {
 } from "@/components/guard-text";
 import { ensureProfile, requireUser } from "@/lib/auth";
 import { cardView, jobOf } from "@/lib/cards";
-import { getFacts, getProfile } from "@/lib/feed";
+import { getFacts, getProfile, LOCAL_ZONE, safeZone } from "@/lib/feed";
 import { guard } from "@/lib/guard";
 import { getT } from "@/lib/locale";
 import { titled } from "@/lib/page-title";
 import { UndoButton, UndoToday } from "./UndoActions";
 import { RestartBackup } from "./RestartBackup";
-import { StopAllButton } from "@/components/AiStop";
 
 export const generateMetadata = () => titled("AI 记录", "AI activity");
 
@@ -83,7 +82,10 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
   const undoable = one("undoable") === "1";
   const job = Number(one("job")) > 0 ? Math.floor(Number(one("job"))) : undefined;
   const pageNo = Number(one("page")) > 1 ? Math.floor(Number(one("page"))) : 1;
-  const tz = (await getProfile(user.id))?.timezone || "America/New_York";
+  // The profile's time zone only decides which day a line belongs to ("today", "take back today's"); a time of day is always
+  // written in this computer's zone (LOCAL_ZONE), as in the bars at the top (/api/guard/state timeZone): the profile's zone
+  // always has a value (profiles.timezone is not null) and the user cannot see or change it.
+  const tz = safeZone((await getProfile(user.id))?.timezone);
   const now = new Date();
   const today = dayKey(now.toISOString(), tz), yesterday = dayKey(new Date(now.getTime() - 86400_000).toISOString(), tz);
 
@@ -147,7 +149,7 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
   };
 
   // the popup's lines, each with its time; lines that would still read the same are numbered in the order they happened
-  const timed = todayCan.map((i) => ({ i, line: lineOf(i), at: clock(locale, i.ranAt && !Number.isNaN(Date.parse(i.ranAt)) ? i.ranAt : i.at, tz) }));
+  const timed = todayCan.map((i) => ({ i, line: lineOf(i), at: clock(locale, i.ranAt && !Number.isNaN(Date.parse(i.ranAt)) ? i.ranAt : i.at, LOCAL_ZONE) }));
   const popupLines = timed.map(({ i, line, at }) => {
     const twins = timed.filter((o) => o.line === line && o.at === at).map((o) => o.i).sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0) || a.at.localeCompare(b.at));
     if (twins.length < 2) return `${at} · ${line}`;
@@ -170,7 +172,7 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
     return s ? `/ai-log?${s}` : "/ai-log";
   };
   const chipCls = (on: boolean) => `${chip} ${on ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`;
-  const v = verifyText(t, verify, verify?.firstBad?.at ? `${dayKey(verify.firstBad.at, tz)} ${clock(locale, verify.firstBad.at, tz)}` : undefined);
+  const v = verifyText(t, verify, verify?.firstBad?.at ? `${dayKey(verify.firstBad.at, LOCAL_ZONE)} ${clock(locale, verify.firstBad.at, LOCAL_ZONE)}` : undefined);
 
   // group by day
   const groups: { key: string; rows: LogItem[] }[] = [];
@@ -181,8 +183,7 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
       <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
         <h1 className="text-xl font-semibold">{t("AI 记录", "AI activity")}</h1>
         <div className="flex w-full flex-col gap-2 sm:ml-auto sm:w-auto sm:flex-row sm:items-start">
-          {/* until the header carries it: the one button that stops everything, here where the record is */}
-          <StopAllButton />
+          {/* "Stop all AI" is in the header, as on every page: not a second one here (docs/specs/AI底线_设计.md 2.2) */}
           {/* each with its time: two updates of the same job read the same otherwise */}
           {todayAny && <UndoToday lines={popupLines} clears={clears} />}
         </div>
@@ -230,8 +231,8 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
               const bad = verify?.firstBad && !verify.backupMissing && i.seq === verify.firstBad.id;
               // the time shown is when it really ran (ranAt, for a line written down afterwards), else when it was recorded
               const ran = i.ranAt && !Number.isNaN(Date.parse(i.ranAt)) ? i.ranAt : null;
-              const time = clock(locale, ran ?? i.at, tz);
-              const end = ran && i.ranEndAt && !Number.isNaN(Date.parse(i.ranEndAt)) ? clock(locale, i.ranEndAt, tz) : "";
+              const time = clock(locale, ran ?? i.at, LOCAL_ZONE);
+              const end = ran && i.ranEndAt && !Number.isNaN(Date.parse(i.ranEndAt)) ? clock(locale, i.ranEndAt, LOCAL_ZONE) : "";
               return (
                 <li key={i.id} id={i.seq ? `seq-${i.seq}` : undefined} className={`scroll-mt-24 px-4 py-3 ${bad ? "border-l-4 border-rose-600" : ""}`} data-log-row={i.id}>
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-4">
@@ -248,7 +249,7 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
                           {meta && <span className="break-words">{meta}</span>}
                           <span className="text-blue-700 underline underline-offset-2">{t("详情", "Details")}<span aria-hidden className="group-open:hidden"> ▸</span><span aria-hidden className="hidden group-open:inline"> ▾</span></span>
                         </summary>
-                        <Details t={t} i={i} when={`${ran ? dayKey(ran, tz) : g.key} ${time}${end && end !== time ? `–${end}` : ""}`} logged={ran && clock(locale, i.at, tz) !== time ? `${g.key} ${clock(locale, i.at, tz)}` : undefined} />
+                        <Details t={t} i={i} when={`${ran ? dayKey(ran, LOCAL_ZONE) : dayKey(i.at, LOCAL_ZONE)} ${time}${end && end !== time ? `–${end}` : ""}`} logged={ran && clock(locale, i.at, LOCAL_ZONE) !== time ? `${dayKey(i.at, LOCAL_ZONE)} ${clock(locale, i.at, LOCAL_ZONE)}` : undefined} />
                       </details>
                     </div>
                     <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 empty:hidden sm:justify-end">

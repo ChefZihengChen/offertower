@@ -2,20 +2,24 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { aiLogLink, fillStopped } from "@/components/stage-text";
+import { dismissInterrupted, resumeAi, stopAi } from "@/components/guard-client";
+import { onwardFillText } from "@/components/guard-text";
+import { aiLogLink, batchCutText, fillStopped, pausedFillText } from "@/components/stage-text";
 import { btn, link } from "@/components/ui";
+import { refreshGuard, useGuardState } from "@/components/useGuardState";
 import type { ApplyAuth } from "@/lib/apply-auth";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
-import { allSent, canBatch, isSent, nextOf, planOf, rowActions, rowText, stuckText, unsureText, type BatchItem, type FillStop, type ReadyJob, type RowAction } from "./batch-core";
+import { allSent, canBatch, isSent, nextOf, planOf, rowActions, rowText, stuckText, unsureText, withPause, type BatchItem, type FillStop, type ReadyJob, type RowAction } from "./batch-core";
 import { askAllowed, askExt, getPacks, tell, tellMark, useBackCheck, useBatch, useBatchLink, useWarmUp } from "./batch-store";
 import { useExtensionVersion } from "./ExtensionNote";
 
 export type JobName = { company: string; title: string; applied: boolean };
 /** left: the jobs that were not handed over, each shown with its company and the way to its own page
  *  about: the note is about what the user allows (not any more, or it could not be confirmed), or about AI being stopped: it goes
- *  when the app says filling is allowed again */
-type Note = { tone: "bad" | "ok"; about?: "denied" | "unsure" | "stopped"; text: string; link?: { href: string; text: string }; left?: { id: number; name: string }[] };
+ *  when the app says filling is allowed again. "paused" / "resumed" (with card): the one job's pause, or its resume, said by the row: only the
+ *  latest is shown, and "paused" goes when the guard no longer holds that job paused */
+type Note = { tone: "bad" | "ok"; about?: "denied" | "unsure" | "stopped" | "paused" | "resumed"; card?: number; text: string; link?: { href: string; text: string }; left?: { id: number; name: string }[] };
 
 const BTN = btn.primary;
 const SMALL = btn.secondarySm;
@@ -38,6 +42,14 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<Note | null>(null);
   const asking = useRef(false);   // one question at a time, without greying the buttons for a moment on every click
+  // the guard's own word on which jobs' form filling is paused (the rows follow it, whoever paused or resumed: this page, the yellow bar,
+  // another tab, the user's AI); null until it has answered once
+  const guard = useGuardState();
+  const pausedIds = new Set((guard?.stoppedItems ?? []).filter((x) => x.kind === "fill" && x.card !== null).map((x) => x.card as number));
+  const pausedOf = (id: number): boolean | null => (guard ? pausedIds.has(id) : null);
+  // a pause said earlier is not said any more once that job is not paused: one note at a time, the latest
+  if (note?.about === "paused" && guard && !pausedIds.has(note.card ?? -1)) setNote(null);
+  if (note?.about === "resumed" && pausedIds.has(note.card ?? -1)) setNote(null);   // paused again since
   const inBatch = new Set(batch.active ? batch.items.map((i) => i.card_id) : []);
   const plan = planOf({ auth, version, noHeader, ready: ready.filter((j) => !inBatch.has(j.id)) });
   const isApplied = (id: number) => names[id]?.applied ?? false;
@@ -99,6 +111,25 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
       setNote(null);
       const r = await askExt("batch-focus", { card_id: i.card_id });
       if (!r?.ok) setNote({ tone: "bad", text: t("没能切过去，请再点一次。", "Could not switch to it. Please try again.") });
+    } else if (a === "pause") {
+      // only this job's form filling (anyone may pause: no token); the extension freezes this one form within a second, and the
+      // row then reads "stopped" like any row whose AI was stopped
+      setBusy(true);
+      setNote(null);
+      const r = await stopAi({ kind: "fill", card: i.card_id });
+      await refreshGuard();   // (the row follows the guard: it must have heard before the note is said)
+      setBusy(false);
+      setNote(r.ok ? { tone: "ok", about: "paused", card: i.card_id, text: pausedFillText(t, names[i.card_id]?.company ?? `#${i.card_id}`), link: aiLogLink(t) }
+        : { tone: "bad", text: t("没暂停成，请再点一次。", "Could not pause it. Please try again.") });
+    } else if (a === "resume") {
+      // lets this job's form filling go on (the same resume as the yellow bar's); the form that was open does not go on by itself
+      setBusy(true);
+      setNote(null);
+      const r = await resumeAi({ kind: "fill", card: i.card_id });
+      await refreshGuard();
+      setBusy(false);
+      setNote(r.ok ? { tone: "ok", about: "resumed", card: i.card_id, text: onwardFillText(t, names[i.card_id]?.company ?? `#${i.card_id}`), link: { href: `/apply/${i.card_id}`, text: t("看材料 →", "See materials →") } }
+        : { tone: "bad", text: t("没继续成，请再点一次。", "Not resumed. Please try again.") });
     } else if (a === "mark" || a === "undo") {
       setNote(null);
       setBusy(true);
@@ -127,8 +158,21 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
     </div>
   );
   // a job taken off the list meanwhile is out of the card too (the extension does not know it was removed)
-  const items = batch.items.filter((i) => names[i.card_id]);
+  // (a form whose job the guard holds paused reads "stopped" at once, whatever the extension last said)
+  const items = batch.items.filter((i) => names[i.card_id]).map((i) => withPause(i, pausedIds.has(i.card_id)));
   const open = on && batch.active && items.length > 0;
+  // "Stop all AI" while forms were open: the extension drops its packs and the batch card vanishes with them. The guard keeps what was cut
+  // off (interrupted, kind "fill", the job's card: it survives a reload, and a resume) until the form is handed over again or the user closes
+  // the line. It is said where the card was, and the same lines are in the header's list. Not for a job that is in an open batch again.
+  const inOpen = new Set(open ? items.map((i) => i.card_id) : []);
+  const cutForms = (guard?.interrupted ?? []).filter((c) => c.kind === "fill" && c.card !== null && !inOpen.has(c.card));
+  const [closing, setClosing] = useState(false);
+  async function closeCut() {
+    setClosing(true);
+    await Promise.all(cutForms.map((c) => dismissInterrupted({ kind: "fill", card: c.card })));
+    await refreshGuard();
+    setClosing(false);
+  }
   let card: React.ReactNode = null;
   if (open) {
     const k = items.length;
@@ -137,7 +181,7 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
     const next = nextOf(items, isApplied);
     const nameOf = (id: number) => names[id]?.company ?? `#${id}`;
     const words: Record<RowAction, string> = { focus: t("切过去", "Switch to it"), look: t("切过去看看", "Take a look"), reopen: t("重新打开", "Reopen"),
-      self: t("自己填 →", "Fill it in yourself →"), mark: t("标为已投", "Mark as applied"), undo: t("撤销", "Undo") };
+      self: t("自己填 →", "Fill it in yourself →"), job: t("看材料 →", "See materials →"), mark: t("标为已投", "Mark as applied"), undo: t("撤销", "Undo"), pause: t("暂停", "Pause"), resume: t("继续", "Resume") };
     card = (
       <section data-batch aria-label={t("这一批", "This batch")} className="mt-3 rounded-lg border border-blue-200 bg-blue-50/50">
         <h2 className="px-4 pt-3 text-sm font-semibold" aria-live="polite">{t(`这一批：已提交 ${sent} / ${k}`, `This batch: ${sent} of ${k} submitted`)}</h2>
@@ -145,7 +189,7 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
           {items.map((i) => {
             const applied = isApplied(i.card_id);
             const ok = isSent(i, applied);
-            const bad = !ok && (i.state === "no_form" || i.state === "timeout" || i.state === "closed" || (i.state === "filled" && !i.filled));
+            const bad = !ok && (i.state === "no_form" || i.state === "timeout" || i.state === "closed" || i.state === "stopped" || (i.state === "filled" && !i.filled));
             return (
               <li key={i.card_id} data-batch-row={i.card_id} data-state={i.state} className="px-4 py-2.5 sm:flex sm:items-center sm:gap-4">
                 <div className="min-w-0 sm:flex-1">
@@ -153,9 +197,9 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
                   {names[i.card_id] && <p className="text-sm break-words text-slate-600 sm:truncate">{names[i.card_id].title}</p>}
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:mt-0 sm:max-w-[60%] sm:justify-end">
-                  <span data-batch-text className={`text-sm ${ok ? "text-emerald-700" : bad ? "text-amber-800" : "text-slate-700"}`}>{bad && <span aria-hidden>! </span>}{rowText(t, i, applied)}</span>
-                  {rowActions(i, applied).map((a) => a === "self"
-                    ? <Link key={a} href={`/apply/${i.card_id}`} className={`inline-flex min-h-10 items-center text-sm sm:min-h-8 ${link}`}>{words[a]}</Link>
+                  <span data-batch-text className={`text-sm ${ok ? "text-emerald-700" : bad ? "text-amber-800" : "text-slate-700"}`}>{bad && <span aria-hidden>! </span>}{rowText(t, i, applied, pausedOf(i.card_id))}</span>
+                  {rowActions(i, applied, pausedIds.has(i.card_id)).map((a) => a === "self" || a === "job"
+                    ? <Link key={a} href={`/apply/${i.card_id}`} data-act={a} aria-label={`${words[a]}${t("：", ": ")}${nameOf(i.card_id)}`} className={`inline-flex min-h-10 items-center text-sm sm:min-h-8 ${link}`}>{words[a]}</Link>
                     : <button key={a} type="button" data-act={a} disabled={busy} onClick={() => act(a, i)} aria-label={`${words[a]}${t("：", ": ")}${nameOf(i.card_id)}`}
                         className={a === "mark" || a === "undo" ? `min-h-10 text-sm sm:min-h-8 ${btn.text}` : SMALL}>{words[a]}</button>)}
                 </div>
@@ -173,9 +217,9 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
               {plan.mode === "batch" && <button type="button" data-batch-more disabled={busy} onClick={() => start(plan.ids)} className={BTN}>{busy ? t("正在交给插件…", "Handing over…") : t(`再开 ${plan.ids.length} 份 →`, `Open ${plan.ids.length} more →`)}</button>}
             </>
           ) : next ? (
-            <button type="button" data-batch-continue onClick={() => act("focus", next)} className={BTN}>{t(`继续：${nameOf(next.card_id)} →`, `Continue: ${nameOf(next.card_id)} →`)}</button>
+            <button type="button" data-batch-continue onClick={() => act("focus", next)} className={BTN}>{t(`下一份：${nameOf(next.card_id)} →`, `Next: ${nameOf(next.card_id)} →`)}</button>
           ) : (
-            <p className="w-full text-sm text-slate-700" role="status">{stuckText(t, items, isApplied)}</p>
+            <p className="w-full text-sm text-slate-700" role="status">{stuckText(t, items, isApplied, pausedOf)}</p>
           )}
           {/* nothing left to continue with: ending the batch is the main button */}
           <button type="button" data-batch-end onClick={end} className={done || next ? `min-h-10 text-sm sm:min-h-8 ${btn.text}` : BTN}>{done ? t("收起", "Close") : t("结束这一批", "End this batch")}</button>
@@ -206,6 +250,15 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
             ? <p className="w-full text-sm text-slate-600">{t("【自动申请】由插件填表、附上定制简历，Submit 你自己点。", "\"Auto-fill application\" fills the form and attaches your tailored resume. You click Submit.")}</p>
             : <p data-materials-only className="w-full text-sm text-slate-600">{t("没有自动申请：打开链接，照着材料页的简历和答案自己填，Submit 你自己点。想让插件代填，去「设置」里改投递授权。", "No auto-fill: open the link and fill the form in yourself from the resume and answers. You click Submit. To let the extension fill forms, change what you allow in Settings.")}</p>}
         </div>
+      )}
+      {cutForms.length > 0 && (
+        <section data-batch-cut aria-label={t("被打断的申请表", "Forms that were cut off")} role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          <p>{batchCutText(t, cutForms.length, !!guard?.stopped)}</p>
+          <ul className="mt-2 space-y-1">
+            {cutForms.map((c) => <li key={c.card} className="break-words"><b className="font-medium">{names[c.card as number]?.company ?? c.company ?? `#${c.card}`}</b>{" "}<Link href={`/apply/${c.card}`} className={link}>{t("看材料 →", "See materials →")}</Link></li>)}
+          </ul>
+          <button type="button" data-cut-got-it disabled={closing} onClick={() => void closeCut()} className={`mt-2 min-h-10 text-sm sm:min-h-8 ${btn.text}`}>{t("知道了", "Got it")}</button>
+        </section>
       )}
       {open ? card : said}
     </>

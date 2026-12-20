@@ -196,8 +196,8 @@ export const firstStoppedToast = (t: T, sched = false) => sched
 /** Where the stop that holds email sync is taken off: "Resume AI", or the email sync line's own "Resume" (both at the top). */
 const resumeWhere = (t: T, which: "all" | "mail") => which === "all"
   ? t("点页顶的「恢复 AI」", "press \"Resume AI\" at the top")
-  : t("点页顶说同步邮件停下了的那一行里的「恢复」", "press \"Resume\" on the line about email sync at the top");
-const stopWhat = (t: T, which: "all" | "mail") => which === "all" ? t("AI 停着", "AI is stopped") : t("同步邮件单独停着", "Email sync is stopped");
+  : t("点页顶说同步邮件暂停了的那一行里的「继续」", "press \"Resume\" on the line about email sync at the top");
+const stopWhat = (t: T, which: "all" | "mail") => which === "all" ? t("AI 停着", "AI is stopped") : t("同步邮件单独暂停着", "Email sync is paused");
 /** Turning the daily switch on, turned away by a stop (the 409's scope): it can't be turned on now, and what to do first. */
 export function scheduleStoppedText(t: T, scope: "all" | "mail" | null | undefined): string {
   const w = scope === "mail" ? "mail" : "all";
@@ -208,7 +208,7 @@ export function scheduleStoppedText(t: T, scope: "all" | "mail" | null | undefin
  *  by the user's AI for now (no button on the page), so these words only say where to resume. */
 export function stoppedRefusedText(t: T, scope: "all" | "mail" | null | undefined): string {
   return scope === "mail"
-    ? t(`停下的只是同步邮件，所以这次没同步。要接着同步，${resumeWhere(t, "mail")}。`, `Only email sync is stopped, so nothing was synced. To go on, ${resumeWhere(t, "mail")}.`)
+    ? t(`暂停的只是同步邮件，所以这次没同步。要接着同步，${resumeWhere(t, "mail")}。`, `Only email sync is paused, so nothing was synced. To go on, ${resumeWhere(t, "mail")}.`)
     : t(`AI 停着，这次没同步。要同步，先${resumeWhere(t, "all")}。`, `AI is stopped, so nothing was synced. To sync, first ${resumeWhere(t, "all")}.`);
 }
 /**

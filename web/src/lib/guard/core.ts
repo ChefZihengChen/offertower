@@ -138,6 +138,30 @@ export function createGuard(deps: Deps) {
   async function dismissInterrupted(o: { kind?: StopKind | null; card?: number | null } | null = null) {
     await setInterrupted(o ? interrupted.filter((c) => !(c.kind === (o.kind ?? null) && c.card === (o.card ?? null))) : []);
   }
+  /** Forms handed to the extension a short while ago (card -> when, ms). A form is not a run, so "stop all AI" cannot see it in `runs`: this is how
+   *  it knows which forms were open (filled or being filled) when it came. In memory only: after a restart the extension holds nothing either. */
+  const OPEN_FORM_MS = 45 * 60_000;
+  const handedAt = new Map<number, number>();
+  /** A card's pack went to the extension: that form is open now, and it is "started again" (no longer cut short). */
+  function handedOver(card: number) {
+    if (!Number.isSafeInteger(card) || card <= 0) return;
+    handedAt.set(card, Date.now());
+    if (handedAt.size > 200) for (const [k, at] of handedAt) if (at < Date.now() - OPEN_FORM_MS) handedAt.delete(k);
+    if (interrupted.some((c) => c.kind === "fill" && c.card === card)) void setInterrupted(interrupted.filter((c) => !(c.kind === "fill" && c.card === card)));
+  }
+  /** The whole stop ended the forms that were open: each is listed (kind fill, its card) as cut short, unless it was sent (marked applied). */
+  async function cutForms() {
+    const cutoff = Date.now() - OPEN_FORM_MS;
+    const cards = [...handedAt].filter(([, at]) => at >= cutoff).map(([c]) => c);
+    handedAt.clear();
+    if (!cards.length) return;
+    try {
+      const open = (await q<{ id: number }>("select id::int as id from cards where id = any($1::bigint[]) and applied_at is null", [cards])).map((r) => r.id);
+      const list = [...interrupted];
+      for (const card of open) if (!list.some((c) => c.kind === "fill" && c.card === card)) list.push({ kind: "fill", card, at: now().toISOString() });
+      if (list.length !== interrupted.length) await setInterrupted(list.slice(-200));
+    } catch { /* the forms are still stopped; only the note about them is missing */ }
+  }
   let readyP: Promise<void> | null = null;
   let flagState = "not_tried";
   let fileLast = -1;
@@ -181,10 +205,13 @@ export function createGuard(deps: Deps) {
   async function stop(by: Actor = "user", o: { markerAlready?: boolean; kind?: StopKind | null; card?: number | null } = {}): Promise<StopState> {
     // the marker first; `node oj.mjs stop` has written it already when it then tells the app
     const cur = stopState();
-    let st: StopState, epoch: number, subject: string | null = null, noteText: string | undefined;
+    let st: StopState, epoch: number, subject: string | null = null, noteText: string | undefined, wholeStop = false;
     if (isScope(o)) {
       const sc = { kind: o.kind ?? null, card: o.card ?? null };
       const there = cur.items?.find((i) => i.kind === sc.kind && i.card === sc.card);
+      // already paused (another tab, a second press): nothing new happened, so nothing is written to the record a second time. A stop
+      // that `node oj.mjs stop` wrote itself (markerAlready) is still recorded: it is the first the app hears of.
+      if (!o.markerAlready && there?.stopped) return cur;
       st = o.markerAlready && there?.stopped ? cur : writeItem(dir, sc, true, { mirrors: mirrors(), now: now(), by: by === "chat_ai" ? "ai" : "web" });
       dropCache();
       const it = stopState().items?.find((i) => i.kind === sc.kind && i.card === sc.card);
@@ -194,8 +221,10 @@ export function createGuard(deps: Deps) {
       dropCache();
       sticky = st; epoch = st.epoch;
       cutShort([...runs.values()]);                                                                 // what the whole stop ends: listed in status().interrupted
+      wholeStop = true;
     }
     killStopped();                                                                                  // then the processes (only those the stop covers)
+    if (wholeStop) await cutForms();                                                                // and the forms the extension had open (it drops its packs by itself)
     // the answer does not wait for a long write that holds the log: the row is added as soon as it can be (two seconds at most are waited)
     const logged = exclusive(async () => { try { await appendLog({ event: "stop", actor: by, action: "stop", subject, status: "ok", note: noteText, epoch }); } catch { /* stopped all the same */ } });
     // code that keeps work in line is told (lib/tailor-run.ts marks what the stop covers as paused, so the page says so at once and nothing starts later)
@@ -968,6 +997,13 @@ export function createGuard(deps: Deps) {
         if (r.event === "end" && noteWhy && r.status && (r.status !== "ok" || noteWhy === "no_jobs" || noteWhy === "paused")) it.why = noteWhy;
         if (r.event === "end") { it.ranAt = base.ranAt ?? it.ranAt; it.ranEndAt = base.ranEndAt ?? it.ranEndAt; it.model = base.model ?? it.model; it.trigger = base.trigger ?? it.trigger; }
         if (r.event === "end") { it.result = r.status ?? "ok"; it.tokens = r.tokens ?? it.tokens; it.billing = r.billing ?? it.billing; it.domain = r.host ?? it.domain; }
+        // a run a stop cut off while it was running (cut_all / cut_kind / cut_job): the line is about the moment it was cut, so it takes the
+        // end's time and place in the list (after the "stopped all AI" line it belongs to), not the time it began
+        if (r.event === "end" && r.status === "stopped" && /^cut_(?:all|kind|job)$/.test(noteWhy)) {
+          const k = items.indexOf(it);
+          if (k >= 0) { items.splice(k, 1); items.push(it); }
+          it.at = r.at;
+        }
         if (r.event === "commit") {
           const u = undoBy.get(r.seq);
           if (u?.summary) {
@@ -1338,7 +1374,7 @@ export function createGuard(deps: Deps) {
    *  refused; whoever started it leaves it as it is, so that the next start can go on with it. */
   const isClosing = () => closing;
 
-  return { adopt, onStop, apiAllowed, isClosing, progress, setDailyCap, skipMail, dismissInterrupted, purgeUndo, restartBackup, refusedCall, stopState, check, stop, resume, begin, end, note, commit, child, killAll, billingSeen, setApi, settings, status, undoOne, undoRun, undoCancel, listRuns, verify, syncFile, ready, fingerprint, drainQueue,
+  return { adopt, onStop, apiAllowed, isClosing, progress, setDailyCap, skipMail, dismissInterrupted, handedOver, purgeUndo, restartBackup, refusedCall, stopState, check, stop, resume, begin, end, note, commit, child, killAll, billingSeen, setApi, settings, status, undoOne, undoRun, undoCancel, listRuns, verify, syncFile, ready, fingerprint, drainQueue,
     openRuns: () => runs.size, childCount: () => children.size };
 }
 

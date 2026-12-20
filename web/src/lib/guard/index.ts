@@ -116,20 +116,27 @@ export function extTokenIssuedAt(token: unknown): number | undefined {
 /** Called by the extension routes (api/ext/allowed on the hands-off branch; api/cards/[id]/handoff here) before they answer.
  *  Returns the 403 to send, or null. The first refusal of each stop is written to the log (the questions the extension
  *  asks every 300 ms are not: only that first one). */
-export function gateForExtension(subject: string | null = null, o: { token?: unknown } = {}): Response | null {
+export function gateForExtension(subject: string | null = null, o: { token?: unknown; quiet?: boolean } = {}): Response | null {
   const m = /^card:(\d{1,12})$/.exec(subject ?? "");
   const card = m ? Number(m[1]) : null;
   const r = extStopped(card, extTokenIssuedAt(o.token));
-  if (r) {
+  // quiet: the page asking "may the extension fill?" (card 0, or the warm-up when a page opens) is not a form to fill: it is answered,
+  // never written down (the AI log would grow by a line at every page load while AI is stopped)
+  if (r && !o.quiet && card !== 0) {
     // once per stop, not per question
     const st = guard.stopState();
     const mark = `${st.epoch}|${(st.items ?? []).map((i) => `${i.kind}:${i.card}:${i.epoch}`).join(",")}|${subject}`;
-    if (g.__guardExtNoted !== mark) { g.__guardExtNoted = mark; void guard.note({ event: "denied", actor: "extension", action: "fill", subject, status: "refused", note: "stopped" }); }
+    // (card_stopped: this job alone is paused; the record then says so, not "AI was stopped")
+    const why = guard.check("fill", card, extTokenIssuedAt(o.token)).code === "card_stopped" ? "card_stopped" : "stopped";
+    if (g.__guardExtNoted !== mark) { g.__guardExtNoted = mark; void guard.note({ event: "denied", actor: "extension", action: "fill", subject, status: "refused", note: why }); }
   }
   return r;
 }
 /** One log row for a card handed to the extension. */
-export const noteHandoff = (cardId: number) => void guard.note({ event: "handoff", actor: "extension", action: "handoff", subject: `card:${cardId}` });
+export const noteHandoff = (cardId: number) => {
+  guard.handedOver(cardId);   // that form is open now: "stop all AI" lists it as cut short if it comes before the form is sent
+  void guard.note({ event: "handoff", actor: "extension", action: "handoff", subject: `card:${cardId}` });
+};
 
 /** 422 for a body that holds something shaped like a credential (the text is not repeated). */
 export function keyRefusal(): Response {

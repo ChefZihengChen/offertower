@@ -3,30 +3,23 @@ import Link from "next/link";
 import { useState } from "react";
 import { tFor } from "@/lib/i18n";
 import { useLocale } from "./LocaleProvider";
-import { StoppedBar, StoppedSpacer } from "./StoppedBar";
 import { btn, link } from "./ui";
 import { resumeAi, type Scope } from "./guard-client";
-import { clock, goneJob, jobsStoppedText, kindStoppedText, kindTitle, listJobName, pausedStep, type StoppedItem } from "./guard-text";
+import { clock, goneJob, jobsStoppedText, kindStoppedText, kindTitle, listJobName, onwardFillText, pausedStep, type StoppedItem } from "./guard-text";
 import { refreshGuard, useGuardState } from "./useGuardState";
+import { poll } from "./useStages";
 
-// What is stopped, at the top of every page's content, with the way to resume it right there (app/template.tsx puts it
-// on every page). The user's AI tells the user "press Resume at the top of the web page": this is where they find it.
-//   - all AI stopped: the red bar, "Resume AI" (StoppedBar)
+// What is stopped short of everything, right under the header on every page (app/layout.tsx), with the way to resume
+// it right there. The user's AI tells the user "press Resume at the top of the web page": this is where they find it.
+//   - all AI stopped: not here; the red bar inside the header says it, with "Resume AI" (StoppedBar)
 //   - one kind stopped (all writing, all form filling, the AI in the chat): one line each, "Resume"
 //   - single jobs stopped: one line ("AI is stopped for 2 jobs") that opens the list, "Resume" on each
-// Nothing stopped: nothing here, no room taken.
-// When the header carries the stop button and the red bar (layout.tsx), drop <GuardBanner /> from app/template.tsx and
-// put <StoppedBar /> in the header as planned; the kind and job lines can stay here or move into the header's list.
+// Nothing stopped: nothing here, no room taken. The same items are also in the header's list ("1 件已停下 ▾", AiStop),
+// with the same "Resume": one state, two ways to it.
 
 export function GuardBanner() {
-  return (
-    <>
-      <StoppedBar />
-      <ItemsBar />
-    </>
-  );
+  return <ItemsBar />;
 }
-export { StoppedSpacer };
 
 function ItemsBar() {
   const locale = useLocale();
@@ -35,36 +28,52 @@ function ItemsBar() {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  // a job's form filling was resumed from here: the form that was open stays as it was, so the way on is said where the user looks
+  const [onward, setOnward] = useState<{ card: number; name: string }[]>([]);
   if (!s || s.stopped) return null;                     // the red bar says it all while everything is stopped
   const items = s.stoppedItems ?? [];
   const kinds = items.filter((i) => i.card === null);
   const jobs = items.filter((i) => i.card !== null);
-  if (!items.length) return null;
+  // a job paused again since it was resumed here: "resumed" is old news (one thing at a time, the latest)
+  if (onward.some((o) => items.some((i) => i.kind === "fill" && i.card === o.card))) setOnward((x) => x.filter((o) => !items.some((i) => i.kind === "fill" && i.card === o.card)));
+  if (!items.length && !onward.length) return null;
 
   const key = (i: StoppedItem) => `${i.kind}:${i.card}`;
   async function resume(i: StoppedItem) {
     const k = key(i);
     setBusy(k); setErr(null);
     const r = await resumeAi({ kind: i.kind, card: i.card } as Scope);
-    await refreshGuard();
+    await Promise.all([refreshGuard(), poll()]);   // (resuming writing goes on with it: the Tailoring rows read it)
     setBusy(null);
     if (!r.ok) setErr(k);
+    else if (i.kind === "fill" && i.card !== null) setOnward((o) => [...o.filter((x) => x.card !== i.card), { card: i.card!, name: listJobName(t, i, i.card) }]);
   }
   const resumeBtn = (i: StoppedItem, name: string) => (
     <button type="button" onClick={() => resume(i)} disabled={busy === key(i)} aria-busy={busy === key(i) || undefined}
-      aria-label={`${t("恢复", "Resume")}: ${name}`} className={`w-full shrink-0 sm:w-auto ${btn.secondarySm}`} data-resume-item={key(i)}>
-      {busy === key(i) ? t("正在恢复…", "Resuming…") : t("恢复", "Resume")}
+      aria-label={`${t("继续", "Resume")}: ${name}`} className={`w-full shrink-0 sm:w-auto ${btn.secondarySm}`} data-resume-item={key(i)}>
+      {busy === key(i) ? t("正在继续…", "Resuming…") : t("继续", "Resume")}
     </button>
   );
-  const failed = (i: StoppedItem) => err === key(i) && <p role="alert" className="text-rose-700">{t("没恢复成，再点一次。", "Not resumed; press again.")}</p>;
+  const failed = (i: StoppedItem) => err === key(i) && <p role="alert" className="text-rose-700">{t("没继续成，再点一次。", "Not resumed; press again.")}</p>;
 
   return (
-    <div className="border-b border-amber-200 bg-amber-50 text-sm text-amber-950 print:hidden" role="region" aria-label={t("停下的 AI", "Stopped AI")} data-stopped-items>
+    <div className="border-b border-amber-200 bg-amber-50 text-sm text-amber-950 print:hidden" role="region" aria-label={t("暂停的 AI", "Paused AI")} data-stopped-items>
+      {onward.length > 0 && (
+        <div className="mx-auto max-w-6xl px-4 py-2" data-resumed-fill role="status">
+          {onward.map((o) => (
+            <p key={o.card} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span>{onwardFillText(t, o.name)}</span>
+              <Link href={`/apply/${o.card}`} className={`inline-flex min-h-10 items-center sm:min-h-0 ${link}`}>{t("看材料 →", "See materials →")}</Link>
+              <button type="button" onClick={() => setOnward((x) => x.filter((y) => y.card !== o.card))} className={`inline-flex min-h-10 items-center sm:min-h-0 ${link}`}>{t("知道了", "Got it")}</button>
+            </p>
+          ))}
+        </div>
+      )}
       <div className="mx-auto max-w-6xl divide-y divide-amber-200 px-4">
         {kinds.map((i) => (
           <div key={key(i)} className="flex flex-col gap-2 py-2 sm:flex-row sm:items-center sm:gap-4" data-stopped-kind={i.kind ?? "all"}>
             <div className="min-w-0 flex-1">
-              <p className="break-words"><span aria-hidden>■ </span>{kindStoppedText(t, i.kind, i.by, clock(locale, i.at))}</p>
+              <p className="break-words"><span aria-hidden>■ </span>{kindStoppedText(t, i.kind, i.by, clock(locale, i.at, s.timeZone))}</p>
               {failed(i)}
             </div>
             {resumeBtn(i, kindTitle(t, i.kind))}
@@ -87,7 +96,7 @@ function ItemsBar() {
                     <li key={key(i)} className="flex flex-col gap-2 py-2 sm:flex-row sm:items-center sm:gap-4" data-stopped-job={i.card ?? ""}>
                       <div className="min-w-0 flex-1">
                         <p className="break-words font-medium">{i.card !== null && name !== goneJob(t, i.card) ? <Link href={`/apply/${i.card}`} className={link}>{name}</Link> : name}</p>
-                        <p className="text-amber-900">{pausedStep(t, i, clock(locale, i.at))}</p>
+                        <p className="text-amber-900">{pausedStep(t, i, clock(locale, i.at, s.timeZone))}</p>
                         {failed(i)}
                       </div>
                       {resumeBtn(i, name)}

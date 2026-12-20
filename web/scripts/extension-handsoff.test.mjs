@@ -354,8 +354,8 @@ test("many questions: the list scrolls by itself, the reminder and the way to th
 });
 
 // ---- the user took the fill permission away ----------------------------------------------------------------------------
-const REVOKED = { en: "You changed what you allow, so the extension no longer fills this form. If you submit it, tick Applied in Open JobHunt.",
-  zh_CN: "授权已改，插件不再填这张表。投了的话，回网页勾「我已申请」。" };
+const REVOKED = { en: "You changed what you allow, so the extension no longer fills this form. If you submit it, press \"I applied\" in Open JobHunt.",
+  zh_CN: "授权已改，插件不再填这张表。投了的话，回网页点「我已投」。" };
 const PARTLY = { en: "This form is only partly filled in.", zh_CN: "这张表只填了一部分。" };
 test("revoked while a form is being filled: it stops at once, reports nothing, and the panel says so", { skip }, async () => {
   for (const locale of ["en", "zh_CN"]) {
@@ -388,7 +388,7 @@ test("revoked after the form was filled: a success page is not recorded as appli
   await page.waitForTimeout(3000);
   const types = (await page.evaluate(() => window.__sent)).map((m) => m.type);
   assert.equal(types.includes("applied"), false, "the application is not recorded by the extension any more");
-  assert.match(await panel(page), /tick Applied in Open JobHunt/);
+  assert.match(await panel(page), /press "I applied" in Open JobHunt/);
   await page.close();
 });
 

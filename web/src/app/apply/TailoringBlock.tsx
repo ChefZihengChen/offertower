@@ -76,7 +76,7 @@ export function TailoringBlock({ locale, jobs, quota, tool, found }: { locale: L
   const folded = shown.length > SHOWN ? shown.filter((x, i) => i >= SHOWN && x.at.stage === "tailoring" && x.at.auto?.state === "queued") : [];
   const flat = shown.filter((x) => !folded.includes(x));
   const row = (x: (typeof shown)[number]) => <MakingRow key={x.r.cardId} locale={locale} job={x.r} quota={quota} ai={tool?.name ?? null} at={live.at} blockSays={!!stop && x.at.auto?.error === stop} />;
-  const why = stop ? whyNotMade(t, stop, { ai: tool?.name }) : null;
+  const why = stop ? whyNotMade(t, stop, { ai: tool?.name, count: paused.filter((x) => x.at.auto?.error === stop).length }) : null;
   const no = err ? whyNotMade(t, err, { ai: tool?.name }) : null;
   return (
     <section data-making aria-labelledby="making-title" className="mt-6">

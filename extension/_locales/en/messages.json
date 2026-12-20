@@ -72,7 +72,7 @@
     "message": "Next →"
   },
   "notRecorded": {
-    "message": "It looks submitted, but it could not be recorded. In the Open JobHunt app, tick \"Applied\" on this application."
+    "message": "It looks submitted, but it could not be recorded. In the Open JobHunt app, press \"I applied\" on this application."
   },
   "wdBeta": {
     "message": "Workday (experimental)"
@@ -159,7 +159,13 @@
     "message": "This form is only partly filled in."
   },
   "revoked": {
-    "message": "You changed what you allow, so the extension no longer fills this form. If you submit it, tick Applied in Open JobHunt."
+    "message": "You changed what you allow, so the extension no longer fills this form. If you submit it, press \"I applied\" in Open JobHunt."
+  },
+  "cardPaused": {
+    "message": "This job is paused, so the extension no longer fills this form. What is already filled stays on the page; nothing was submitted. To go on, press \"Resume\" on this job in Open JobHunt. If you submit it, press \"I applied\" there."
+  },
+  "aiStopped": {
+    "message": "All AI is stopped, so the extension no longer fills this form. What is already filled stays on the page; nothing was submitted. If you submit it, press \"I applied\" in Open JobHunt."
   },
   "notConfirmed": {
     "message": "Could not confirm what you allow, so this form was not filled. Check that Open JobHunt is running, then try again."

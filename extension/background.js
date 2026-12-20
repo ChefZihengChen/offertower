@@ -8,7 +8,8 @@
 // is kept in session storage, not in this worker's memory: the browser stops the worker whenever it is idle, and what
 // moves the batch on is the events that wake it (a message from a form's page, a tab closing or switching, the app
 // asking with "batch-get"). "revoke" (the user no longer allows filling) clears every pack and the batch and tells the
-// open forms to stop. Nothing here opens a page other than a Greenhouse, Ashby or Lever application, and nothing
+// open forms to stop. When the app says only ONE job's AI is stopped ("card_stopped"), only that job's pack goes and only its
+// form stops (its row in the batch becomes "stopped"); "ai_stopped", or any other 403, is a full revoke. Nothing here opens a page other than a Greenhouse, Ashby or Lever application, and nothing
 // clicks anything.
 const TTL = 6 * 3600 * 1000;
 const ATS = /^https:\/\/(job-boards\.greenhouse\.io|boards\.greenhouse\.io|jobs\.ashbyhq\.com|jobs\.lever\.co|[a-z0-9-]+\.wd\d+\.myworkdayjobs\.com)\//;
@@ -98,7 +99,15 @@ async function allowed(pack) {
       }),
       new Promise((_, no) => { timer = setTimeout(() => { if (ctl) ctl.abort(); no(new Error("timeout")); }, ASK_MS); }),
     ]);
-    if (r.status === 403) return "no";
+    if (r.status === 403) {
+      // The app says why (see web/src/lib/guard): "card_stopped" (only this job's AI is stopped) or "ai_stopped" (all AI, or the
+      // whole "fill forms" kind). Anything else, no body, or a card number that is not this pack's: the old way, everything goes.
+      let body = null;
+      try { body = await Promise.race([r.json(), new Promise((_, no) => setTimeout(() => no(new Error("timeout")), ASK_MS))]); } catch (e) { body = null; }
+      if (body && body.code === "ai_stopped") return "ai";
+      if (body && body.code === "card_stopped" && Number.isInteger(body.card_id) && (!Number.isInteger(pack.card_id) || pack.card_id === body.card_id)) return "card";
+      return "no";
+    }
     if (r.status !== 200) return "unknown";
     const body = await Promise.race([r.json(), new Promise((_, no) => setTimeout(() => no(new Error("timeout")), ASK_MS))]);
     return body && body.ok === true ? "yes" : "unknown";
@@ -121,7 +130,8 @@ async function admit(key) {
   if (!pack) return { no: null };
   const n0 = s0.revokeN || 0;
   const a = await allowed(pack);
-  if (a === "no") { await revoke(); return { no: { blocked: "revoked" } }; }
+  if (a === "no" || a === "ai") return { no: await revoke(a === "ai" ? "ai" : null).then(() => ({ blocked: "revoked", ...(a === "ai" ? { scope: "ai" } : {}) })) };
+  if (a === "card") return { no: await stopCard(key, pack.token, n0) };
   if (a !== "yes") return { no: { blocked: "unconfirmed" } };
   return locked(async () => {
     const s1 = await chrome.storage.session.get([k, "revokeN", "batch"]);
@@ -140,10 +150,11 @@ async function recheck(key) {
   const k = "job:" + key;
   const s0 = await chrome.storage.session.get([k, "revokeN"]);
   const pack = s0[k] && Date.now() - s0[k].at < TTL ? s0[k] : null;
-  if (!pack) return { blocked: "revoked" };                      // no pack any more: whatever took it, this form must stop
+  if (!pack) return (await stoppedReply(key)) || { blocked: "revoked" };   // no pack any more: whatever took it, this form must stop
   const n0 = s0.revokeN || 0;
   const a = await allowed(pack);
-  if (a === "no") { await revoke(); return { blocked: "revoked" }; }
+  if (a === "no" || a === "ai") { await revoke(a === "ai" ? "ai" : null); return { blocked: "revoked", ...(a === "ai" ? { scope: "ai" } : {}) }; }
+  if (a === "card") return stopCard(key, pack.token, n0);
   if (a !== "yes") return { blocked: "unconfirmed" };
   return locked(async () => {
     const s1 = await chrome.storage.session.get([k, "revokeN"]);
@@ -190,7 +201,7 @@ async function openItem(b, it, active) {
 /** Change what is not right any more: tabs that are gone, forms that took too long. Then open the next form(s). */
 async function settle(b) {
   for (const it of b.items) {
-    if (it.tabId != null && !["closed", "submitted"].includes(it.state)) {
+    if (it.tabId != null && !["closed", "submitted", "stopped"].includes(it.state)) {
       try { await chrome.tabs.get(it.tabId); } catch (e) { it.state = "closed"; }
     }
     if (it.state === "filling" && it.deadline && Date.now() > it.deadline) it.state = "timeout";
@@ -219,7 +230,7 @@ function withBatch(fn) {
 }
 
 const itemOf = (b, key) => b.items.find((i) => i.key === key);
-const nextOf = (b, it) => b.items.slice(b.items.indexOf(it) + 1).find((i) => i.state !== "submitted") || null;
+const nextOf = (b, it) => b.items.slice(b.items.indexOf(it) + 1).find((i) => i.state !== "submitted" && i.state !== "stopped") || null;
 
 /** Show a form's tab; one that was closed (or never opened) is opened again, in front. */
 async function focusItem(b, it) {
@@ -270,13 +281,15 @@ async function batchStart(m, sender) {
 }
 
 /** Remember a tab that was given a pack, so that "revoke" can tell it (this worker has no other way to find the open forms). */
-function noteTab(tab) {
+function noteTab(tab, key) {
   if (!tab || tab.id == null) return Promise.resolve();
   return locked(async () => {
-    const seen = (await chrome.storage.session.get("formtabs")).formtabs || {};
-    for (const id of Object.keys(seen)) if (Date.now() - seen[id] > TTL) delete seen[id];
+    const s = await chrome.storage.session.get(["formtabs", "formkeys"]);
+    const seen = s.formtabs || {}, keys = s.formkeys || {};
+    for (const id of Object.keys(seen)) if (Date.now() - seen[id] > TTL) { delete seen[id]; delete keys[id]; }
     seen[tab.id] = Date.now();
-    await chrome.storage.session.set({ formtabs: seen });
+    if (typeof key === "string") keys[tab.id] = { key, at: Date.now() };      // which job's form this tab is: a stop of one job tells only its tabs
+    await chrome.storage.session.set({ formtabs: seen, formkeys: keys });
   });
 }
 
@@ -291,7 +304,7 @@ async function beforeRevoke(p) {
 
 /** The user no longer allows filling: every pack not yet used goes, the batch ends (so no tab is opened any more), and
  *  the forms that are open are told to stop. No tab is closed. */
-function revoke() {
+function revoke(scope) {
   return locked(async () => {
     // (revokeN counts revokes: two in the same millisecond are still two, which "admit" must be able to tell)
     const n = (await chrome.storage.session.get("revokeN")).revokeN || 0;
@@ -304,30 +317,67 @@ function revoke() {
     const gone = Object.fromEntries(Object.keys(all).filter((k) => k.startsWith("job:")).map((k) => [k.slice(4), Date.now()]));
     const old = Object.fromEntries(Object.entries(all.revokedForms || {}).filter(([, t]) => Date.now() - t < TTL));
     await chrome.storage.session.set({ revokedForms: { ...old, ...gone } });
-    await chrome.storage.session.remove([...Object.keys(all).filter((k) => k.startsWith("job:")), "batch", "last", "formtabs"]);
-    for (const id of ids) { try { await chrome.tabs.sendMessage(id, { type: "revoked" }); } catch (e) { /* that tab is gone */ } }
+    // why each form stopped: "ai" (all AI stopped) is told to the form; a stop of one job ("card") that this revoke overtakes is dropped
+    const why = Object.fromEntries(Object.entries(all.whyForms || {}).filter(([k, v]) => v && Date.now() - v.t < TTL && !(k in gone)));
+    if (scope === "ai") for (const k of Object.keys(gone)) why[k] = { scope: "ai", t: Date.now() };
+    await chrome.storage.session.set({ whyForms: why });
+    await chrome.storage.session.remove([...Object.keys(all).filter((k) => k.startsWith("job:")), "batch", "last", "formtabs", "formkeys"]);
+    for (const id of ids) { try { await chrome.tabs.sendMessage(id, scope === "ai" ? { type: "revoked", scope: "ai" } : { type: "revoked" }); } catch (e) { /* that tab is gone */ } }
     return { ok: true, items: [], active: false };
   });
 }
 
-/** Did this job have a pack that a revoke took away (and no new pack since)? */
-async function wasRevoked(key) {
-  const t = ((await chrome.storage.session.get("revokedForms")).revokedForms || {})[key];
-  return typeof t === "number" && Date.now() - t < TTL;
+/** Only one job's AI is stopped (the app said "card_stopped"): that job's pack goes, its form is told to stop, its row in the batch
+ *  becomes "stopped". Every other pack, the rest of the batch and every other open form stay as they are. It is judged inside the
+ *  lock, when the app's answer is in: the pack that goes is only the very pack that was asked about (same token); a full revoke
+ *  meanwhile (revokeN changed) has already taken everything, and a new pack that took the old one's place was not asked about.
+ *  Gives the reply for the form that asked. */
+function stopCard(key, token, n0) {
+  return locked(async () => {
+    const k = "job:" + key;
+    const s = await chrome.storage.session.get([k, "revokeN", "batch", "formkeys", "whyForms", "last"]);
+    if ((s.revokeN || 0) !== n0) return { blocked: "revoked" };
+    if (!s[k] || s[k].token !== token) return { blocked: "unconfirmed" };
+    const why = Object.fromEntries(Object.entries(s.whyForms || {}).filter(([, v]) => v && Date.now() - v.t < TTL));
+    why[key] = { scope: "card", t: Date.now() };
+    await chrome.storage.session.set({ whyForms: why });
+    await chrome.storage.session.remove(k);
+    if (s.last && s.last.key === key) await chrome.storage.session.remove("last");
+    const ids = new Set(Object.entries(s.formkeys || {}).filter(([, v]) => v && v.key === key).map(([id]) => Number(id)));
+    const b = s.batch || null, it = b && b.items.find((i) => i.key === key);
+    if (it) {
+      if (it.tabId != null) ids.add(it.tabId);
+      if (it.state !== "submitted") { it.state = "stopped"; it.deadline = 0; }
+      await saveBatch(b);
+      await push(b);
+    }
+    for (const id of ids) { try { await chrome.tabs.sendMessage(id, { type: "revoked", scope: "card" }); } catch (e) { /* that tab is gone */ } }
+    return { blocked: "revoked", scope: "card" };
+  });
 }
-/** A new pack for these keys: they are no longer "revoked". (call inside the lock) */
+
+/** What a form that has no pack is told: its job's AI was stopped on its own ("card"), all AI was ("ai"), or a plain revoke
+ *  took the pack. null: nothing is known about this job. */
+async function stoppedReply(key) {
+  const s = await chrome.storage.session.get(["revokedForms", "whyForms"]);
+  const fresh = (t) => typeof t === "number" && Date.now() - t < TTL;
+  const w = (s.whyForms || {})[key];
+  if (w && fresh(w.t) && (w.scope === "card" || w.scope === "ai")) return { blocked: "revoked", scope: w.scope };
+  return fresh((s.revokedForms || {})[key]) ? { blocked: "revoked" } : null;
+}
+/** A new pack for these keys: they are no longer "revoked" or "stopped". (call inside the lock) */
 async function allowedAgain(keys) {
-  const r = (await chrome.storage.session.get("revokedForms")).revokedForms;
-  if (!r || !keys.some((k) => k in r)) return;
-  for (const k of keys) delete r[k];
-  await chrome.storage.session.set({ revokedForms: r });
+  const s = await chrome.storage.session.get(["revokedForms", "whyForms"]);
+  const r = s.revokedForms, w = s.whyForms;
+  if (r && keys.some((k) => k in r)) { for (const k of keys) delete r[k]; await chrome.storage.session.set({ revokedForms: r }); }
+  if (w && keys.some((k) => k in w)) { for (const k of keys) delete w[k]; await chrome.storage.session.set({ whyForms: w }); }
 }
 
 // A tab that was one of the batch's closes: that form is "closed" (not submitted), and the next one may open.
 chrome.tabs.onRemoved.addListener((tabId) => {
   withBatch((b) => {
     const it = b.items.find((i) => i.tabId === tabId);
-    if (it && it.state !== "submitted") it.state = "closed";
+    if (it && it.state !== "submitted" && it.state !== "stopped") it.state = "closed";
   }).catch(() => {});
 });
 // Things that happen in the browser wake this worker: a chance to notice a form that took too long.
@@ -347,6 +397,15 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         await prune();
         await chrome.storage.session.set({ ["job:" + p.key]: keep(p, site) });
         await allowedAgain([p.key]);
+        // A job whose row in the batch was "stopped" (only its AI was stopped) and that the user has now handed over again: the
+        // new form tab fills from the start, so the row is "filling" again. The old tab is not the row's any more; the new
+        // tab's first report ("batch-progress") says which tab it is. (Same lock as the revoke check above.)
+        const b = await loadBatch(), it = b && itemOf(b, p.key);
+        if (it && it.state === "stopped" && same(b, sender)) {
+          Object.assign(it, { state: "filling", tabId: null, deadline: Date.now() + FILL_MS, filled: 0, left: 0, check: 0, captcha: false, marked: false });
+          await saveBatch(b);
+          await push(b);
+        }
         return { ok: true, key: p.key };
       }));
     }
@@ -403,8 +462,8 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     if (!asked) return reply(m.type === "get" || m.type === "confirm" || m.type === "recheck" ? null : { ok: false });
 
     if (m.type === "get") {
-      if (!(await getPack(m.key))) return reply((await wasRevoked(m.key)) ? { blocked: "revoked" } : null);
-      await noteTab(sender.tab);       // before asking: a revoke while the app answers has to reach this tab too
+      if (!(await getPack(m.key))) return reply(await stoppedReply(m.key));
+      await noteTab(sender.tab, m.key);       // before asking: a revoke while the app answers has to reach this tab too
       const got = await admit(m.key);
       if (got.no !== undefined) return reply(got.no);
       const { pack, batch: b } = got;
@@ -413,13 +472,13 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       return reply(it ? { ...pack, batch: { defer: it.state === "on_focus" } } : pack);
     }
     if (m.type === "recheck") {
-      if (!(await getPack(m.key))) return reply((await wasRevoked(m.key)) ? { blocked: "revoked" } : null);
+      if (!(await getPack(m.key))) return reply(await stoppedReply(m.key));
       return reply(await recheck(m.key));
     }
     // a form that waited behind another tab asks again when it is shown (the permission may have changed meanwhile)
     if (m.type === "confirm") {
       const got = await admit(m.key);
-      if (got.no === null && (await wasRevoked(m.key))) return reply({ blocked: "revoked" });
+      if (got.no === null) { const w = await stoppedReply(m.key); if (w) return reply(w); }
       return reply(got.no !== undefined ? got.no : { ok: true });
     }
     if (m.type === "batch-info") {
@@ -427,7 +486,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       if (!it) return reply(null);
       const nx = nextOf(b, it);
       return reply({ pos: b.items.indexOf(it) + 1, total: b.items.length, next: nx ? { company: nx.company } : null,
-        left: b.items.filter((i) => i !== it && i.state !== "submitted").length, back: b.site + "/apply" });
+        left: b.items.filter((i) => i !== it && i.state !== "submitted" && i.state !== "stopped").length, back: b.site + "/apply" });
     }
     if (m.type === "batch-next") {
       let ok = false;

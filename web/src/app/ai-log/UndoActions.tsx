@@ -119,7 +119,7 @@ export function UndoToday({ lines, clears = "" }: { lines: string[]; clears?: st
                   <p className="mt-2 font-medium">{t("不会动", "Stays as is")}</p>
                   <ul className="mt-1 list-disc space-y-0.5 pl-5">
                     {keptParts(t, preview, "list").map((s) => <li key={s}>{s}</li>)}
-                    {preview.running.length > 0 && <li>{t(`正在做的 ${preview.running.length} 件：它们还没写进来。要停，点这一页上方的「停下所有 AI」`, `${preview.running.length} still running: nothing of theirs is in yet. To stop ${preview.running.length === 1 ? "it" : "them"}, press "Stop all AI" near the top of this page`)}</li>}
+                    {preview.running.length > 0 && <li>{t(`正在做的 ${preview.running.length} 件：它们还没写进来。要停，点右上的「停下所有 AI」`, `${preview.running.length} still running: nothing of theirs is in yet. To stop ${preview.running.length === 1 ? "it" : "them"}, press "Stop all AI" at the top right`)}</li>}
                   </ul>
                 </>
               )}

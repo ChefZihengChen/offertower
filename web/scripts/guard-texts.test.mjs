@@ -43,11 +43,13 @@ test("the three texts say what was stopped and which button, in both languages; 
   assert.deepEqual([all.code, kind.code, job.code], ["ai_stopped", "ai_stopped", "card_stopped"]);
   assert.deepEqual([all.scope, kind.scope, job.scope], ["all", "kind", "job"]);
   assert.match(all.zh, /所有 AI 已停下/); assert.match(all.zh, /网页页顶点「恢复 AI」/); assert.match(all.message, /press "Resume AI" at the top/);
-  assert.match(kind.zh, /只停了「和你对话的 AI」这一类/); assert.match(kind.zh, /其他部分照常/); assert.doesNotMatch(kind.zh, /写材料|填表|看邮件/); assert.match(kind.zh, /页顶那一行点「恢复」/);
+  assert.match(kind.zh, /只暂停了「和你对话的 AI」这一类/); assert.match(kind.zh, /其他部分照常/); assert.doesNotMatch(kind.zh, /写材料|填表|看邮件/); assert.match(kind.zh, /页顶那一行点「继续」/);
   assert.match(kind.message, /Only one kind of AI/); assert.match(kind.message, /Everything else goes on as usual/); assert.doesNotMatch(kind.message, /materials|forms|mail/); assert.match(kind.message, /press "Resume" on that line/);
-  assert.match(job.zh, /看是哪几个」展开）给这个岗位点「恢复」/); assert.match(job.message, /press "Resume" for this job.*"Show which"/);
+  assert.match(job.zh, /看是哪几个」展开）给这个岗位点「继续」/); assert.match(job.message, /press "Resume" for this job.*"Show which"/);
   for (const b of [kind, job]) { assert.doesNotMatch(b.zh, /恢复 AI/); assert.doesNotMatch(b.message, /Resume AI/); assert.doesNotMatch(b.message, /All AI is stopped/); }
-  for (const b of [all, kind, job]) { assert.doesNotMatch(b.zh, /暂停|继续了|点「继续」/); assert.doesNotMatch(b.message, /Turn AI back on|Pause/); }
+  // two pairs of words, never mixed: the master switch is 停下 / 恢复 AI, one thing is 暂停 / 继续
+  assert.doesNotMatch(all.zh, /暂停|点「继续」/); assert.doesNotMatch(all.message, /Turn AI back on|Pause/);
+  for (const b of [kind, job]) { assert.doesNotMatch(b.zh, /点「恢复」|已停下|停下了/); assert.doesNotMatch(b.message, /Turn AI back on/); }
 });
 
 test("the buttons these texts name really exist in the page's words (components/guard-text.ts, GuardBanner, StoppedBar)", () => {
@@ -56,7 +58,7 @@ test("the buttons these texts name really exist in the page's words (components/
   const texts = ["all", "kind", "job"].map((l) => stopBody(l));
   const zhButtons = new Set(texts.flatMap((b) => [...b.zh.matchAll(/点「([^」]+)」/g)].map((m) => m[1])));
   const enButtons = new Set(texts.flatMap((b) => [...b.message.matchAll(/press \\?"([^"\\]+)\\?"/g)].map((m) => m[1])));
-  assert.deepEqual([...zhButtons].sort(), ["恢复", "恢复 AI", "看是哪几个"]);
+  assert.deepEqual([...zhButtons].sort(), ["恢复 AI", "看是哪几个", "继续"]);
   assert.deepEqual([...enButtons].sort(), ["Resume", "Resume AI"]);
   for (const b of zhButtons) assert.ok(words.includes(`"${b}"`) || words.includes(`"${b} ▾"`), `button ${b} is in the page`);
   for (const b of [...enButtons, "Show which"]) assert.ok(words.includes(`"${b}"`) || words.includes(`"${b} ▾"`), `button ${b} is in the page`);

@@ -25,8 +25,6 @@ export const MAIL_GUARDED = true;
 export type Covered = { tailor: boolean; mail: boolean };
 export const COVERED: Covered = { tailor: TAILOR_GUARDED, mail: MAIL_GUARDED };
 
-// Whether "What AI is doing" (AiStop: the "N running" count and its list) is on the pages. Not yet: app/template.tsx shows only
-// GuardBanner (the stopped lines with their "Resume"), and "Stop all AI" is a button on the AI activity page (StopAllButton).
-// Until the header has AiStop no sentence may send the user to its list (guard-text.ts: stopTitle); flip to true in the change
-// that puts <AiStop /> in the header.
-export const RUNNING_LIST_MOUNTED = false;
+// Whether "What AI is doing" (AiStop: the "N running" count and its list) is on the pages. It is: app/layout.tsx puts <AiStop />
+// in every page's header, so the sentences may send the user to its list (guard-text.ts: stopTitle).
+export const RUNNING_LIST_MOUNTED = true;
