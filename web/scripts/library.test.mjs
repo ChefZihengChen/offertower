@@ -56,7 +56,8 @@ test("the default list is the set candidates() finds for the user, with the scor
     for (let i = 1; i < rows.length; i++) {
       const a = rows[i - 1], b = rows[i];
       const at = (x) => C.listedAt(x);
-      assert.ok(a.score > b.score || (a.score === b.score && (at(a) > at(b) || (at(a) === at(b) && a.job_key < b.job_key))), `order at ${i}: ${a.score}/${at(a)}/${a.job_key} then ${b.score}/${at(b)}/${b.job_key}`);
+      const old = (x) => Number(C.isOldPosting(x.posted, NOW));   // a posting over 30 days old goes after the others
+      assert.ok(old(a) < old(b) || (old(a) === old(b) && (a.score > b.score || (a.score === b.score && (at(a) > at(b) || (at(a) === at(b) && a.job_key < b.job_key))))), `order at ${i}: ${a.score}/${at(a)}/${a.job_key} then ${b.score}/${at(b)}/${b.job_key}`);
     }
     assert.ok(new Set(rows.map((r) => r.score)).size > 3, "the scores tell jobs apart");
   }
@@ -572,7 +573,8 @@ test("jobs from an outside source (source set) are in the list with the score sc
     for (let i = 1; i < rows.length; i++) {
       const a = rows[i - 1], b = rows[i];
       const at = (x) => C.listedAt(x);
-      assert.ok(a.score > b.score || (a.score === b.score && (at(a) > at(b) || (at(a) === at(b) && a.job_key < b.job_key))), `order at ${i}: ${a.job_key} then ${b.job_key}`);
+      const old = (x) => Number(C.isOldPosting(x.posted, NOW));
+      assert.ok(old(a) < old(b) || (old(a) === old(b) && (a.score > b.score || (a.score === b.score && (at(a) > at(b) || (at(a) === at(b) && a.job_key < b.job_key))))), `order at ${i}: ${a.job_key} then ${b.job_key}`);
     }
     assert.equal(last.total, rows.length);
     // searched by its title and by its company, and filtered by its direction

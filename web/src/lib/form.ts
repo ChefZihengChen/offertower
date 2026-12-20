@@ -889,6 +889,7 @@ function isDefinitionNote(note: string): boolean {
   }
   const m = /^(?:for (?:the )?purposes? of this question,?\s*)?(.{3,150}?)\s+(?:means|includes?|refers to)\s+(.+)$/i.exec(t);
   if (!m) return false;
+  const head = words(m[1]).length;
   const body = [...words(m[1]), ...words(m[2])];
   const okWord = (w: string) => DEF_WORDS.has(w) || /^\d+$/.test(w) || /^[a-z]-?\d{1,3}[a-z]?$/.test(w);
   // a list of kinds that leaves H-1B out narrows the question (CPT, a green card application, O-1 or E-3 only): the truthful answer is the user's.
@@ -901,7 +902,13 @@ function isDefinitionNote(note: string): boolean {
     if (body[j] === "visa" || body[j] === "visas") j++;
     if (/^(?:petitions?|status)$/.test(body[j] ?? "")) j++;
     const next = body[j];
-    return next === undefined || /^(?:and|or|a|an|the|etc|e\.g|tn|opt|cpt|green|stem)$|^[a-z]-?\d/.test(next);
+    // and what comes before H-1B (past "a", "an", "the", "and", "or") is the start of the list, "means" / "includes" / "refers to",
+    // or the end of another kind of visa: not "of" / "pending" / "long-delayed" / "adjustment" ("an extension of H-1B status" narrows H-1B)
+    let b = i - 1;
+    while (b >= 0 && /^(?:a|an|the|and|or)$/.test(body[b])) b--;
+    const prev = b < head ? undefined : body[b];   // the words before "means" are the thing defined, not a word before H-1B
+    const startOk = prev === undefined || /^(?:means|includes?|including|to|tn|opt|cpt|stem|card|cards|visas?|petitions?|status|applications?|etc|e\.g|ead)$|^[a-z]-?\d/.test(prev) && !/^h-?1b$/.test(prev);
+    return startOk && (next === undefined || /^(?:and|or|a|an|the|etc|e\.g|tn|opt|cpt|green|stem)$|^[a-z]-?\d/.test(next));
   });
   return body.length > 0 && body.every(okWord) && at.length > 0 && plain;
 }

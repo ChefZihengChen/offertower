@@ -374,7 +374,8 @@ test("a note that only widens what sponsorship means keeps a Yes and leaves a No
     { ...known, sponsor, authorized: "Yes" }, { country: "US", company: "Acme" })[0];
   assert.equal(q("Yes", "").value, "Yes");
   // the usual wording, with "/" between kinds, and "including" lists that name H-1B
-  for (const note of ["For purposes of this question, 'sponsorship' means an H-1B petition, O-1, TN, E-3, or OPT/STEM OPT extension.", "Sponsorship includes H-1B, O-1 and green card petitions."]) {
+  for (const note of ["For purposes of this question, 'sponsorship' means an H-1B petition, O-1, TN, E-3, or OPT/STEM OPT extension.", "Sponsorship includes H-1B, O-1 and green card petitions.",
+    "Sponsorship means H-1B and an extension.", "Sponsorship means an H-1B petition or extension.", "Sponsorship means an O-1 visa petition, an H-1B visa petition, TN status."]) {
     assert.equal(q("Yes", note).value, "Yes", note);
     assert.equal(q("Yes", note).hint?.code, "wide_note", note);
     assert.equal(q("No", note).kind, "user", note);
@@ -397,6 +398,9 @@ test("a note that only widens what sponsorship means keeps a Yes and leaves a No
     "Sponsorship means CPT.", "Sponsorship refers to a green card application.", "Sponsorship means an I-140 or I-485 application that have been pending 365 days or longer.",
     "Sponsorship means an H-1B extension.", "Sponsorship means an H-1B status extension.", "Sponsorship means H-1B portability.",
     "Sponsorship means an H-1B petition that have been pending 365 days or longer.", "Sponsorship means H-1B status adjustment.",
+    // a word in front of H-1B narrows it just like one behind it
+    "Sponsorship means an extension of H-1B status.", "Sponsorship means portability of an H-1B petition.", "Sponsorship means pending H-1B petitions.",
+    "Sponsorship means long-delayed H-1B petitions.", "Sponsorship means adjustment of H-1B status.",
     "Sponsorship means an O-1 or E-3 petition.","For purposes of this question, sponsorship means TN or E-3 status.", "Sponsorship means H-1B1 status."])
     for (const s of ["Yes", "No"]) assert.equal(q(s, note).kind, "user", `${s}: ${note}`);
 });

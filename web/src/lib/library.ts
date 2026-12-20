@@ -11,7 +11,7 @@ import { isRegion, regionWhere } from "./place-region-core.mjs";
 import { readPlaceText } from "./place-input-core.mjs";
 import { searchPlan } from "./vocab";
 import {
-  isLimited, listedAt, NO_FILTERS, NO_LIMITS, orderEntries, pageOf, PAGE_SIZE, SnapshotCache, snapshotKey,
+  isLimited, isOldPosting, listedAt, NO_FILTERS, NO_LIMITS, orderEntries, pageOf, PAGE_SIZE, SnapshotCache, snapshotKey,
 } from "./library-core";
 import type { Entry, LibraryFilters, LibrarySort, LibraryViewName } from "./library-core";
 
@@ -161,7 +161,7 @@ async function build(userId: string, f: LibraryFilters, sort: LibrarySort, p: Ma
   // the columns the calendar and level rules read, only when those rules apply
   const rules = !f.level && !!p;
   const cols = `j.job_key, j.function, j.skills, j.skills_preferred, j.employment_type, j.seniority, j.exp_min, j.states, j.workplace, j.majors,
-    j.sponsor_status, jsonb_build_object('match', j.sponsor_detail->'match') as sponsor_detail, j.clearance, j.citizenship_only,
+    j.sponsor_status, jsonb_build_object('match', j.sponsor_detail->'match') as sponsor_detail, j.clearance, j.citizenship_only, j.ugrad_only,
     j.posted::text as posted, j.first_seen::text as first_seen, j.source, ${inDir} as in_dir, j.company
     ${rules ? ", j.title, j.start_date, j.grad_window, j.degree_min, j.salary_min, j.salary_period" : ""}`;
   const [{ j }] = await q<{ j: string }>(
@@ -175,7 +175,7 @@ async function build(userId: string, f: LibraryFilters, sort: LibrarySort, p: Ma
   const lead = co && co.first.length > 0 && co.first.length < co.all.length ? new Set(co.first) : null;
   const order = orderEntries(jobs.map((x): Entry => {
     const s = score(x, prof, me, fb, today, { inDirection: x.in_dir });
-    return { key: x.job_key, score: insufficient ? null : s.score, at: listedAt(x), inDir: x.in_dir, ...(lead?.has(x.company) ? { lead: true } : {}) };
+    return { key: x.job_key, score: insufficient ? null : s.score, at: listedAt(x), inDir: x.in_dir, ...(isOldPosting(x.posted, today) ? { old: true } : {}), ...(lead?.has(x.company) ? { lead: true } : {}) };
   }), sort, insufficient);
   return { id, builtAt: Date.now(), order, p: prof, me, fb, today, insufficient, key };
 }
