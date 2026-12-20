@@ -52,8 +52,8 @@ export function AiStop() {
             {/* the words from 640px, the short "3 件" below. Where the links share the row (from 1024px), long words ("2 running
                 · 1 stopped · 1 cut short") wrap onto a second line at their spaces instead of pushing the row wider than the window */}
             <span className="hidden break-keep text-left leading-tight sm:inline" aria-hidden>{countText(t, running, paused, false, cut)}</span>
-            {/* narrow window: "AI 3 ‖1" (1 paused; the screen reader hears the words) and amber while something is paused, so that it is not read as "3 running" */}
-            <span className={`whitespace-nowrap sm:hidden ${paused ? "font-medium text-amber-800" : ""}`} aria-hidden data-ai-count-short>{countText(t, running, paused, true, cut)}</span>
+            {/* narrow window: "3 在做·1 暂停" / "3 running·1 paused" (each part shortened, never added up; the screen reader hears the full words), amber while something is paused */}
+            <span className={`text-left leading-tight sm:hidden ${paused ? "font-medium text-amber-800" : ""}`} aria-hidden data-ai-count-short>{countText(t, running, paused, true, cut)}</span>
             <span aria-hidden className={paused && !running ? "text-amber-800" : ""}>{open ? "▴" : "▾"}</span>
           </button>
           {!s?.stopped && <span aria-hidden className="mx-1 h-6 w-px bg-slate-200 min-[400px]:mx-2 sm:mx-3" />}

@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { tFor } from "@/lib/i18n";
 import { STOP_BUTTON_ID, STOPPED_MSG_ID } from "./AiStop";
@@ -15,12 +15,16 @@ import { press } from "./useStages";
 // header on every page (app/layout.tsx), so from 768px it stays at the top with it. A thin bar also stays at the bottom
 // of a narrow window, where the header scrolls away.
 
+const noSubscribe = () => () => {};
+
 export function StoppedBar() {
   const locale = useLocale();
   const t = tFor(locale);
   const s = useGuardState();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  // the bottom strip goes onto <body>, which the server has not got: it is drawn once the page is in the browser (the red bar above it is in the server's page)
+  const inBrowser = useSyncExternalStore(noSubscribe, () => true, () => false);
 
   async function resume() {
     setBusy(true); setFailed(false);
@@ -68,11 +72,11 @@ export function StoppedBar() {
         {failed && <p role="alert" className="mx-auto max-w-6xl px-4 pb-2 text-sm">{t("没恢复成，再点一次。", "Not resumed; press again.")}</p>}
       </div>
       {/* below 768px: a thin bar that stays at the bottom (on <body>: the header's blur would hold a fixed bar inside it) */}
-      {createPortal(
+      {inBrowser && createPortal(
         <div className="fixed inset-x-0 bottom-0 z-30 flex min-h-10 items-center gap-3 bg-rose-700 px-4 text-sm text-white md:hidden print:hidden" data-stopped-strip>
           {/* the red bar scrolls away with the header here, so a failed resume is said on this bar too */}
           <span className="min-w-0 flex-1" role={failed ? "alert" : undefined}>{failed ? t("没恢复成，再点一次", "Not resumed; press again") : t("AI 已停下", "AI stopped")}</span>
-          <button type="button" onClick={resume} disabled={busy} className="inline-flex min-h-10 items-center rounded-sm font-medium underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-white">{t("恢复 AI", "Resume AI")}</button>
+          <button type="button" onClick={resume} disabled={busy} aria-busy={busy || undefined} className="inline-flex min-h-10 items-center rounded-sm font-medium underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-white disabled:opacity-60">{busy ? t("正在恢复…", "Resuming…") : t("恢复 AI", "Resume AI")}</button>
         </div>, document.body)}
     </>
   );

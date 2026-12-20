@@ -1,5 +1,5 @@
 "use client";
-import { useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useSyncExternalStore } from "react";
 import type { GuardState } from "./guard-text";
 
 // One question to /api/guard/state for the whole page, about every three seconds while anything on the page listens
@@ -45,12 +45,16 @@ function subscribe(l: () => void) {
   };
 }
 
-const snap = () => state;
-const serverSnap = () => null;
+/** What the server read when it drew the page (app/layout.tsx, GuardSeed): the state until the first answer of the page's own
+ *  question is there. Without it the first frame has no red bar although all AI is stopped, and it comes about 200 ms later. */
+export const GuardSeedContext = createContext<GuardState | null>(null);
 
-/** The guard's state, or null before the first answer (and on the server). */
+/** The guard's state: what the page was drawn with before the first answer, then the newest answer (null when there is neither). */
 export function useGuardState(): GuardState | null {
-  return useSyncExternalStore(subscribe, snap, serverSnap);
+  const seed = useContext(GuardSeedContext);
+  const server = useCallback(() => seed, [seed]);
+  const client = useCallback(() => state ?? seed, [seed]);
+  return useSyncExternalStore(subscribe, client, server);
 }
 /** True when the last question got no answer (the app not reachable). */
 export const guardUnreachable = () => failed;

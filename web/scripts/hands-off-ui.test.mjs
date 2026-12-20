@@ -404,8 +404,8 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     const e = await html("/settings", "en") + await html("/profile", "en");
     for (const x of ["What you let it do", "Standard form answers", "Prefer not to say", "With either one, you click Submit yourself."]) assert.ok(e.includes(x), x);
     const o = await html("/onboarding");
-    assert.match(o, /生成材料并填表<\/span><span[^>]*>（还没选，先按这个）<\/span>[\s\S]*以后在「设置」里随时能改。/, "beside the level in force, as in the settings");
-    assert.match(await html("/onboarding", "en"), /Prepare materials and fill forms<\/span><span[^>]*>\(not chosen yet; used for now\)/);
+    assert.match(o, /生成材料并填表<\/span>\s*<span[^>]*>（还没选，先按这个）<\/span>[\s\S]*以后在「设置」里随时能改。/, "beside the level in force, as in the settings");
+    assert.match(await html("/onboarding", "en"), /Prepare materials and fill forms<\/span>\s*<span[^>]*>\(not chosen yet; used for now\)/);
     // DEC-016: the sample student is on F-1 and has not said the CPT or OPT is approved, so the answer is blank, with the reason, and the profile asks
     assert.match(p, /你是 F-1 在读，还没确认 CPT 或 OPT 已批，请自己答这一题/);
     assert.match(p, /data-f1-work-notice/);
@@ -1221,6 +1221,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     // an open batch, when the permission was taken back in another browser or cannot be confirmed. The question is the
     // hand-over address for no job (0): the server looks at the permission first, then finds no such job
     assert.equal((await ask(`${base}/api/cards/0/handoff`)).status, 404, "allowed");
+    assert.equal((await ask(`${base}/api/cards/0/handoff?warm=1`)).status, 204, "the page's warm-up is not an error in the console");
     await allow("materials");
     assert.equal((await ask(`${base}/api/cards/0/handoff`)).status, 403, "not allowed");
     const UNSURE = "没能确认你的授权，所以先不打开申请表。请刷新这一页再试。", DENIED = "你的授权是「只生成材料」";
@@ -1410,14 +1411,14 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
       } finally { await letGo(q); await c.close(); }
     });
     // the narrow header: "AI 3" alone does not say whether something is paused (user test, 2026-12-19)
-    for (const [width, lang] of [[375, "zh"], [390, "zh"], [375, "en"], [390, "en"]]) await tb.test(`the narrow header (${width}, ${lang}) shows that something is paused, and keeps the stop button and the language switch`, async () => {
+    for (const [width, lang] of [[360, "zh"], [375, "zh"], [390, "zh"], [360, "en"], [375, "en"], [390, "en"]]) await tb.test(`the narrow header (${width}, ${lang}) shows that something is paused, and keeps the stop button and the language switch`, async () => {
       const { q, c, list } = await openBatch({ width, lang });
       try {
         assert.equal((await post("/api/guard/stop", { kind: "fill", card: list[1] })).status, 200);
         const count = q.locator("[data-ai-count-short]");
         await count.waitFor();
-        await q.waitForFunction(() => document.querySelector("[data-ai-count-short]")?.textContent?.includes("‖"));
-        assert.match(await count.innerText(), /^AI \d+ ‖1$/);
+        await q.waitForFunction(() => /暂停|paused/.test(document.querySelector("[data-ai-count-short]")?.textContent ?? ""));
+        assert.match(await count.innerText(), lang === "zh" ? /^(\d+ 在做·)?1 暂停$/ : /^(\d+ running·)?1 paused$/);
         assert.match(await q.locator("[data-ai-count]").getAttribute("aria-label"), lang === "zh" ? /1 件已暂停/ : /1 paused/, "and the full words are read out");
         assert.equal(await count.evaluate((e) => e.classList.contains("text-amber-800")), true, "and in the colour of a pause");
         // nothing is pushed out of the row: the count, the stop button and the language switch are all inside the window and do not overlap
@@ -1432,7 +1433,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
         await q.keyboard.press("Escape");
         await q.locator("[data-stopped-jobs-toggle]").click();
         await q.locator(`[data-resume-item="fill:${list[1]}"]`).click();
-        await q.waitForFunction(() => !document.querySelector("[data-ai-count-short]")?.textContent?.includes("·"));
+        await q.waitForFunction(() => !/暂停|paused/.test(document.querySelector("[data-ai-count-short]")?.textContent ?? ""));
       } finally { await letGo(q); await c.close(); }
     });
     await tb.test("a job whose form is open in the batch: Switch to it asks first too", async () => {

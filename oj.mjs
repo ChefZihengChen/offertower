@@ -76,6 +76,10 @@ const HELP = `usage: node oj.mjs <command>
   unwant <card:n>...
 add --json for the raw answer`;
 
+// `--help` / `-h` anywhere (or the word `help`): only the usage text, and nothing else runs. `node oj.mjs stop --help` must never stop anything,
+// and no other command may read a file, write something or call the app because help was asked for.
+if (args.includes("--help") || args.includes("-h") || args[0] === "help") { process.stdout.write(HELP + "\n"); process.exit(0); }
+
 const NOT_RUNNING = {
   ok: false, code: "web_not_running",
   message: "The Open JobHunt web app is not running. In a terminal, in this folder, run: npm run dev  (then try again).",

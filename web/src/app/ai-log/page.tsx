@@ -128,14 +128,20 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
   const targetOf = (i: LogItem) => (i.targetRun ? runs.get(i.targetRun) : undefined);
 
   // the jobs' names (the log has only their numbers)
-  const ids = [...new Set([...items, ...todayCan, ...items.map(targetOf)].map((i) => i?.jobId).filter((x): x is number => !!x)), ...(job ? [job] : [])];
+  // (a mark-to-apply command can name several jobs at once: all of them, not only the first)
+  const several = (i: LogItem | undefined) => (i && /^jobs_(?:un)?want$/.test(i.action) && (i.detail?.jobIds.length ?? 0) > 1 ? i.detail!.jobIds : []);
+  const ids = [...new Set([...items, ...todayCan, ...items.map(targetOf)].flatMap((i) => [i?.jobId, ...several(i)]).filter((x): x is number => !!x)), ...(job ? [job] : [])];
   const names = new Map<number, string>();
   for (const id of ids) {
     const c = await cardView(user.id, id).catch(() => null);
     // the same words as the list at the top: a job with no name left is a removed one
     names.set(id, c ? listJobName(t, jobOf(c), id) : goneJob(t, id));
   }
-  const nameOf = (i: LogItem) => (i.jobId ? names.get(i.jobId) ?? goneJob(t, i.jobId) : "");
+  const nameOf = (i: LogItem) => {
+    const many = several(i);
+    if (many.length) return many.map((id) => names.get(id) ?? goneJob(t, id)).join(t("、", ", "));
+    return i.jobId ? names.get(i.jobId) ?? goneJob(t, i.jobId) : "";
+  };
   // a line that is still running: the step it is at now (writing, checking), which the guard keeps in memory and never logs
   const steps = new Map<string, string>();
   if ([...items, ...todayCan].some((i) => i.result === "running")) {

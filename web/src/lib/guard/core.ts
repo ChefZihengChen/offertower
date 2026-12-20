@@ -24,6 +24,8 @@ export type Actor = "chat_ai" | "background_ai" | "mail" | "extension" | "user" 
 export const API_DOC_VERSION = "2026-12-16";
 export const LOG_FILE = "ai-log.jsonl";
 export const DENIED_QUEUE = "ai-denied.queue";
+/** How long "stop all AI" waits for the database when it looks for the forms that were open (ms). */
+const CUT_FORMS_MS = 1500;
 
 // The tables an AI write can be put back in, and what in them is not the AI's doing (counters, stamps a trigger sets):
 // those columns are left out of the comparison and are never put back.
@@ -223,12 +225,16 @@ export function createGuard(deps: Deps) {
       cutShort([...runs.values()]);                                                                 // what the whole stop ends: listed in status().interrupted
       wholeStop = true;
     }
-    killStopped();                                                                                  // then the processes (only those the stop covers)
-    if (wholeStop) await cutForms();                                                                // and the forms the extension had open (it drops its packs by itself)
-    // the answer does not wait for a long write that holds the log: the row is added as soon as it can be (two seconds at most are waited)
+    // The "stop" line is queued BEFORE the processes are ended: what the stop cuts off writes its own "end" line when it dies, and that line
+    // must come after the stop's in the record (the log keeps the order things happened in). The answer does not wait for a long write that
+    // holds the log: the row is added as soon as it can be (two seconds at most are waited)
     const logged = exclusive(async () => { try { await appendLog({ event: "stop", actor: by, action: "stop", subject, status: "ok", note: noteText, epoch }); } catch { /* stopped all the same */ } });
+    killStopped();                                                                                  // then the processes (only those the stop covers)
+    // and the forms the extension had open (it drops its packs by itself). It asks the database, so it gets a short time only: when it
+    // does not answer, the stop is recorded and returned all the same (only the note "forms cut short" is missing)
     // code that keeps work in line is told (lib/tailor-run.ts marks what the stop covers as paused, so the page says so at once and nothing starts later)
     const told = Promise.all([...stopHooks.values()].map(async (fn) => { try { await fn(); } catch { /* stopped all the same */ } }));
+    if (wholeStop) await Promise.race([cutForms().catch(() => {}), new Promise((ok) => setTimeout(ok, CUT_FORMS_MS).unref())]);
     await Promise.race([Promise.all([logged, told]), new Promise((ok) => setTimeout(ok, 2000).unref())]);
     return stopState();
   }

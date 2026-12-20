@@ -193,6 +193,8 @@ test("the guard through a real server", { timeout: 400_000 }, async (t) => {
   assert.equal(oj(["stop", "card:x"], env).code, 2);
   assert.equal((await web("/api/guard/stop", { method: "POST", body: JSON.stringify({ kind: "fill" }) })).status, 200);
   for (const id of [77, 79, 80]) { const x = await handoff(id); assert.equal(x.status, 403); assert.deepEqual(await x.json(), { error: "ai_stopped", code: "ai_stopped" }, `job ${id}`); }
+  // the page's warm-up (card 0) is answered 204 even while the fills are stopped: no 403 in the browser's console
+  assert.equal((await fetch(`${base}/api/cards/0/handoff?warm=1`)).status, 204);
   assert.equal(oj(["tasks"], env).code, 0, "a fill stop does not stop the chat AI");
   // resume: not without the page's headers and a one-time token; lifting the whole stop leaves the single ones
   assert.equal((await fetch(`${base}/api/guard/resume`, { method: "POST", headers: { "x-oj-token": token, "content-type": "application/json" }, body: JSON.stringify({ card: 77, token: await fresh() }) })).status, 403);

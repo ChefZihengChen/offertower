@@ -87,9 +87,23 @@ test("Settings › writing lists and the profile's new kinds of facts", { timeou
   await A.locator('textarea[data-editor="a3"]').press("Enter");
   assert.match(await A.locator('[data-writing-item="a3"] [role=alert]').innerText(), /超过 200 字，没存。删掉 15 个字/);
   assert.equal(await A.locator('[data-writing-item="a3"] [data-count]').innerText(), "215 / 200");
+  // Esc with words typed does not throw them away at once: it asks, the words stay; typing goes on and the question goes; a second Esc discards
+  await A.locator('textarea[data-editor="a3"]').press("Escape");
+  await A.locator('[data-writing-item="a3"] [data-discard]').waitFor();
+  assert.equal(await A.locator('textarea[data-editor="a3"]').count(), 1, "still open");
+  assert.equal((await A.locator('textarea[data-editor="a3"]').inputValue()).length, 215, "with what was typed");
+  await A.locator('textarea[data-editor="a3"]').pressSequentially("字");
+  assert.equal(await A.locator('[data-writing-item="a3"] [data-discard]').count(), 0, "typing goes on: the question is gone");
+  await A.locator('textarea[data-editor="a3"]').press("Escape");
+  await A.locator('[data-writing-item="a3"] [data-discard]').waitFor();
   await A.locator('textarea[data-editor="a3"]').press("Escape");
   assert.equal(await A.locator('textarea[data-editor="a3"]').count(), 0);
   assert.equal((await api("answers")).items.find((i) => i.id === "a3").is_default, true);
+  // nothing changed: Esc closes at once, as before
+  await A.locator('[data-text="a3"]').click();
+  await A.locator('textarea[data-editor="a3"]').press("Escape");
+  assert.equal(await A.locator('textarea[data-editor="a3"]').count(), 0);
+  assert.equal(await A.locator('[data-writing-item="a3"] [data-discard]').count(), 0);
 
   // delete: a bar in its place with Undo (keyboard on it), the numbers stay; Undo puts it back where it was
   const before = (await api("answers")).items.map((i) => i.id);
@@ -209,5 +223,10 @@ test("Settings › writing lists and the profile's new kinds of facts", { timeou
   await page.locator('[data-fact-group="own:志愿者"]').waitFor();
   // a publication has one date: no end box
   await page.locator('[data-fact-group="publication"]').getByRole("button", { name: "改" }).click();
-  assert.deepEqual(await page.locator("#facts form input").evaluateAll((els) => els.map((e) => e.placeholder)), ["期刊或会议", "论文题目", "发表时间 YYYY-MM"]);
+  assert.deepEqual(await page.locator("#facts form input").evaluateAll((els) => els.map((e) => e.placeholder)), ["期刊或会议", "论文题目", "YYYY-MM"]);
+  // every box has a label the user can see (not only a placeholder that goes away once typed in)
+  assert.match(await page.locator("#facts form").innerText(), /期刊或会议[\s\S]*论文题目[\s\S]*发表时间/);
+  // and so does the main box, the sentence of the fact itself: its label is on the page, filled or not
+  assert.match(await page.locator("#facts form").innerText(), /事实（一句话）/);
+  assert.equal(await page.locator("#facts form").getByLabel("事实（一句话）").count(), 1);
 });

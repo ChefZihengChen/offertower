@@ -181,9 +181,9 @@ test("the sample banner: with automatic refresh on it does not send the user to 
   const en = tFor("en");
   const on = { auto: true, status: null, onboarded: true };
   assert.doesNotMatch(sampleBannerText(on, zh), /刷新岗位/);
-  assert.match(sampleBannerText(on, zh), /15–20 分钟/);
+  assert.match(sampleBannerText(on, zh), /约 15 分钟|大约需要 15 分钟/);
   assert.doesNotMatch(sampleBannerText(on, en), /refresh jobs/);
-  assert.match(sampleBannerText(on, en), /15-20 minutes/);
+  assert.match(sampleBannerText(on, en), /about 15 minutes/);
   assert.doesNotMatch(sampleBannerText({ ...on, status: "ok" }, zh), /刷新岗位/);
   assert.match(sampleBannerText({ ...on, onboarded: false }, zh), /建好档案/);
   assert.doesNotMatch(sampleBannerText({ ...on, onboarded: false }, zh), /刷新岗位/);

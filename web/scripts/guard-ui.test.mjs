@@ -81,13 +81,19 @@ test("two pairs of words, never mixed: 停下所有 AI / 恢复 AI for the maste
   assert.equal(X.countText(en, 0, 2), "2 paused");
   assert.equal(X.countText(zh, 0, 4), "4 件已暂停");
   assert.equal(X.countText(zh, 0, 0, false, 1), "1 件没做完");
-  assert.equal(X.countText(zh, 2, 0, true), "AI 2", "the narrow window says what the number counts, short enough for 375");
-  assert.equal(X.countText(en, 2, 0, true), "AI 2");
-  // with something paused it says so (not read as "3 running"); cut-off work is counted in the number only
-  assert.equal(X.countText(zh, 2, 1, true), "AI 3 ‖1");
-  assert.equal(X.countText(en, 2, 1, true), "AI 3 ‖1");
-  assert.equal(X.countText(zh, 0, 0, true, 2), "AI 2");
-  assert.equal(X.pausedStep(zh, { kind: "tailor", by: "web" }, "14:20"), "写材料已暂停 · 你暂停的（14:20）");
+  // the narrow window (fits at 360): each part in a few words, never added up into one number that could be read as "3 running"
+  assert.equal(X.countText(zh, 2, 0, true), "2 在做");
+  assert.equal(X.countText(en, 2, 0, true), "2 running");
+  assert.equal(X.countText(zh, 2, 1, true), "2 在做·1 暂停");
+  assert.equal(X.countText(en, 2, 1, true), "2 running·1 paused");
+  assert.equal(X.countText(zh, 0, 3, true), "3 暂停");
+  assert.equal(X.countText(zh, 0, 0, true, 2), "2 没做完");
+  assert.equal(X.countText(en, 0, 0, true, 2), "2 unfinished");
+  assert.doesNotMatch(X.countText(zh, 2, 1, true), /‖|AI/, "no symbol to decode");
+  // the time a pause shows is said to be the time it was paused
+  assert.equal(X.pausedStep(zh, { kind: "tailor", by: "web" }, "14:20"), "写材料已暂停 · 你暂停的（14:20 暂停）");
+  assert.equal(X.pausedStep(en, { kind: "fill", by: "web" }, "2:20 PM"), "Filling paused · by you (paused at 2:20 PM)");
+  assert.match(X.pausedWriteStep(zh, { error: null, step: null }, "14:20", (s) => s), /已暂停 · 你暂停的（14:20 暂停）/);
   assert.equal(X.pausedStep(zh, { kind: "fill", by: "web" }, ""), "填表已暂停 · 你暂停的");
   assert.equal(X.stoppedLead(zh, "web", "14:32"), "AI 已全部停下（14:32）。");
   assert.match(X.stoppedLead(en, "ai", "2:32 PM"), /as you asked/);
@@ -294,6 +300,18 @@ test("after a resume, what still waits is said, and where it goes on; cut-off wo
   assert.doesNotMatch(X.resumedText(zh, 0, 2, 0, 0), /申请表/, "no forms: no sentence about them");
   assert.doesNotMatch(w, /中断|重新开始|做到一半被/, "writing is not 'cut short': it is paused with its draft");
   assert.equal(X.pausedCount({ stoppedItems: [{ kind: "tailor", card: 5, at: null, by: "web" }], tailorPaused: [{ card: 5, at: null, error: null, step: null }, { card: 6, at: null, error: "cut_all", step: "write" }] }), 2, "a job in both is one thing");
+  {
+    // the header's "N paused" and the yellow bar's "AI is paused for N jobs" are the same list: one kind stop + 2 single stops + 1 writing paused on the page
+    const s = { stoppedItems: [{ kind: "mail", card: null, at: null, by: "web" }, { kind: "fill", card: 7, at: null, by: "web" }, { kind: "tailor", card: 8, at: null, by: "web" }],
+      tailorPaused: [{ card: 8, at: null, error: null, step: null }, { card: 9, at: "2026-12-20T10:00:00Z", error: null, step: "write", company: "Cobalt Transit", title: "Analyst" }] };
+    assert.deepEqual(X.pausedJobs(s).map((j) => [j.card, !!j.writing]), [[7, false], [8, false], [9, true]]);
+    assert.equal(X.pausedCount(s), 1 + X.pausedJobs(s).length, "kinds + jobs, one function");
+    assert.equal(X.pausedCount(s), 4);
+    assert.equal(X.pausedCount(null), 0);
+    const banner = src("components/GuardBanner.tsx");
+    assert.match(banner, /const jobs = pausedJobs\(s\)/, "the yellow bar counts the jobs the header counts");
+    assert.match(banner, /press\(\{ cardId: i\.card \}, "resume"\)/, "a job whose writing is paused is resumed the way the tailoring rows do");
+  }
   // the list ("N 件在做") is in every page's header (app/layout.tsx): the button's title points to it
   assert.match(src("components/guard-flags.ts"), /RUNNING_LIST_MOUNTED = true/);
   assert.match(src("app/layout.tsx"), /import \{[^}]*\bAiStop\b/);
@@ -311,7 +329,7 @@ test("after a resume, what still waits is said, and where it goes on; cut-off wo
   assert.match(src("components/StoppedBar.tsx"), /resumedText/);
   assert.match(src("components/StoppedBar.tsx"), /继续这 \$\{n\} 份/);
   // the cut-off section never says writing "will not carry on": writing is paused with its draft kept (tailorPaused), and the state route leaves it out of `interrupted`
-  assert.match(src("app/api/guard/state/route.ts"), /filter\(\(c\) => c\.kind !== "tailor"\)/);
+  assert.match(src("lib/guard-state.ts"), /filter\(\(c\) => c\.kind !== "tailor"\)/);
   assert.doesNotMatch(X.cutNote(zh), /写材料/);
 });
 
@@ -678,7 +696,15 @@ test("the record's lines for the page's own writing: still at it says so and wha
   }
   assert.equal(X.actionText(zh, { who: "chat_ai", action: "jobs_want", result: "ok", blockedKind: null, domain: null }, job), `把岗位标成要投：${job}`);
   assert.equal(X.actionText(zh, { who: "chat_ai", action: "jobs_unwant", result: "ok", blockedKind: null, domain: null }, job), `取消了一个要投的岗位：${job}`);
-  assert.equal(X.actionText(zh, { who: "chat_ai", action: "jobs_pick", result: "ok", blockedKind: null, domain: null }, ""), "从岗位库挑了要投的岗位");
+  // one command that marks two jobs says how many and names both
+  const two = { tables: [{ table: "cards", added: 0, changed: 2 }], jobIds: [4, 5] };
+  assert.equal(X.actionText(en, { who: "chat_ai", action: "jobs_want", result: "ok", blockedKind: null, domain: null, detail: two }, "Alpha · Analyst, Beta · Engineer"),
+    "Marked 2 jobs to apply to: Alpha · Analyst, Beta · Engineer");
+  assert.equal(X.actionText(zh, { who: "chat_ai", action: "jobs_unwant", result: "ok", blockedKind: null, domain: null, detail: two }, "A、B"), "取消了 2 个要投的岗位：A、B");
+  assert.equal(X.actionText(zh, { who: "chat_ai", action: "jobs_pick", result: "ok", blockedKind: null, domain: null }, ""), "看了岗位库里推荐的岗位");
+  // the onboarding list's kind label: half-width brackets with a space in English ("Course project (Project)"), full-width only in Chinese
+  assert.match(src("app/onboarding/InterviewPanel.tsx"), /locale === "zh" \? `（\$\{KIND_LABEL\[i\.kind\]\.zh\}）` : ` \(\$\{KIND_LABEL\[i\.kind\]\.en\}\)`/);
+  assert.match(src("app/ai-log/page.tsx"), /jobs_\(\?:un\)\?want/, "a want command that marked several jobs names all of them");
 });
 
 test("after \"Resume AI\": what still waits is pointed to where it is now, and the API block follows the switch at once", () => {
@@ -704,8 +730,8 @@ test("after \"Resume AI\": what still waits is pointed to where it is now, and t
 });
 
 test("the bars at the top and the AI activity page say a time of day in this computer's zone (user report, 2026-12-19: an hour apart; profiles.timezone is not null and the user cannot see it, so it is not the one they live in)", () => {
-  assert.match(src("app/api/guard/state/route.ts"), /timeZone: LOCAL_ZONE/);
-  assert.doesNotMatch(src("app/api/guard/state/route.ts"), /getProfile|safeZone/, "the profile's zone is not read for the clock");
+  assert.match(src("lib/guard-state.ts"), /timeZone: LOCAL_ZONE/);
+  assert.doesNotMatch(src("lib/guard-state.ts"), /getProfile|safeZone/, "the profile's zone is not read for the clock");
   const log = src("app/ai-log/page.tsx");
   // "today" and "take back today's" go by the profile's zone as before; every clock() is this computer's
   assert.match(log, /const tz = safeZone\(/);

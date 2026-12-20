@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getUser } from "@/lib/auth";
 import { pageOnly, refuseKeys } from "@/lib/guard";
-import { getProfile } from "@/lib/feed";
+import { LOCAL_ZONE } from "@/lib/feed";
 import { AREAS, LOCKED_INTRO, LOCKED_TITLE, lockedFor, MAX_ITEMS, MAX_TEXT, type Area } from "@/lib/writing";
 import { writing } from "@/lib/writing-server";
 
@@ -21,7 +21,7 @@ export async function GET(req: Request) {
   const u = await getUser();
   const want = new URL(req.url).searchParams.get("area");
   const areas = (AREAS as readonly string[]).includes(want ?? "") ? [want as Area] : [...AREAS];
-  const tz = (await getProfile(u.id))?.timezone;
+  const tz = LOCAL_ZONE;   // clock times are this computer's, as on the AI log page (not the profile's zone)
   const lists = await Promise.all(areas.map(async (a) => ({ ...(await writing.list(u.id, a, tz)), locked: lockedFor(a) })));
   return NextResponse.json({ lists, locked_intro: LOCKED_INTRO, locked_title: LOCKED_TITLE, max_text: MAX_TEXT, max_items: MAX_ITEMS });
 }

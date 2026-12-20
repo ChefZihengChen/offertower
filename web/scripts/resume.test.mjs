@@ -398,6 +398,23 @@ test("a resume needs a name in Latin letters and an email before it leaves the s
   assert.equal(Buffer.from(doc.bytes.slice(0, 5)).toString(), "%PDF-");
 });
 
+test("a raised number is quoted whole in the refusal: 'over 50', not 'over 5'", () => {
+  assert.deepEqual(R.answerClaims("I briefed over 50 executives every week.", "briefed executives"), ["over 50"]);
+  assert.deepEqual(R.answerClaims("Handled more than $1.2M in budget", "x"), ["more than $1.2m"]);
+  assert.deepEqual(R.answerClaims("Cleaned over 40,000 records.", "x"), ["over 40,000"]);
+});
+
+test("PDF: text after a bold heading starts where the heading is drawn to end (no kerning in drawText, so none in the width)", async () => {
+  const { PDFDocument, StandardFonts } = await import("pdf-lib");
+  const doc = await PDFDocument.create();
+  const bold = await doc.embedFont(StandardFonts.TimesRomanBold);
+  const head = "Review Text Classifiers: ";
+  // pdf-lib's own width is kerned and so shorter than what is drawn: that gap was the missing space ("Classifiers:Train")
+  assert.ok(bold.widthOfTextAtSize(head, 10) < P.widthOf(bold, head, 10));
+  assert.equal(P.widthOf(bold, "", 10), 0);
+  assert.equal(P.widthOf(bold, " ", 10), bold.widthOfTextAtSize(" ", 10));
+});
+
 test("one page: a resume that runs over is trimmed bullet by bullet, or reported", async () => {
   assert.equal(await P.fitsOnePage(tailored(), header), true);
   const line = (i) => ({ heading: "Sales Reporting", text: `Built a weekly sales dashboard in Tableau and SQL that 6 regional managers used to review store performance, week ${"after week ".repeat(6)}(${i}).`, fact_ids: [4] });

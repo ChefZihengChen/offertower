@@ -275,7 +275,9 @@ export function score(job: MatchJob, p: MatchProfile, me: Me, fb: Feedback, toda
   }
   if (role === 30 && job.function && FUNCTION[job.function]) {
     zh.push(`是你选的${FUNCTION[job.function].zh}方向`);
-    en.push(`In ${FUNCTION[job.function].en.toLowerCase()}, a direction you chose`);
+    // the name in the middle of a sentence: "Software engineering" -> "software engineering", but ML and HR stay as they are
+    const inSentence = FUNCTION[job.function].en.split(" ").map((w) => (/^[A-Z]{2,}$/.test(w) ? w : w.toLowerCase())).join(" ");
+    en.push(`In ${inSentence}, a direction you chose`);
   }
   const lvl = levelReason(job, real);
   if (lvl) { zh.push(lvl.zh); en.push(lvl.en); }

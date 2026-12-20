@@ -356,6 +356,94 @@ test("P2 company names lose the posting channel the board was named for", () => 
   assert.equal(P.cleanCompany("Lakeview University - Campus"), "Lakeview University");
 });
 
+test("school questions worded as 'currently working toward', 'major(s)/minor(s)' and 'anticipated graduation term' come from the profile", () => {
+  assert.equal(kindOf(row("What is your major(s)/minor(s)?")).value, "Business Analytics");
+  assert.equal(kindOf(row("What degree are you currently working toward?")).value, "Master's");
+  assert.equal(kindOf(row("When is your anticipated graduation term?")).value, "May 2027");
+  // a minor alone is not in the profile: not guessed from the major
+  assert.notEqual(kindOf(row("What is your minor?")).kind, "profile");
+  // a question about someone else's school is still not the user's
+  assert.notEqual(kindOf(row("What degree is your manager working toward?")).kind, "profile");
+});
+
+// a sponsorship question with a note that only says what "sponsorship" covers (a public Greenhouse form's own words)
+const DEFINING = "<p>For purposes of this question &ldquo;sponsorship or support for an immigration-related employment benefit&rdquo; means &ldquo;an H-1B visa petition, an O-1 visa petition, an E-3 visa petition, F-1 OPT STEM application, TN status and &lsquo;job flexibility benefits&rsquo; (also known as I-140 portability or Adjustment of Status portability) for long-delayed adjustment of status applications that have been pending for 180 days or longer.&rdquo;&nbsp;</p>\n<p>(Please ask us if you are uncertain whether you may need immigration sponsorship or desire clarification.)</p>";
+test("a note that only widens what sponsorship means keeps a Yes and leaves a No to the user", () => {
+  const label = "Will you now or in the future require “sponsorship or support for an immigration-related employment benefit\"?";
+  const q = (sponsor, description) => F.classify([row(label, { type: "select", options: ["Yes", "No"], description })],
+    { ...known, sponsor, authorized: "Yes" }, { country: "US", company: "Acme" })[0];
+  assert.equal(q("Yes", "").value, "Yes");
+  // the usual wording, with "/" between kinds, and "including" lists that name H-1B
+  for (const note of ["For purposes of this question, 'sponsorship' means an H-1B petition, O-1, TN, E-3, or OPT/STEM OPT extension.", "Sponsorship includes H-1B, O-1 and green card petitions."]) {
+    assert.equal(q("Yes", note).value, "Yes", note);
+    assert.equal(q("Yes", note).hint?.code, "wide_note", note);
+    assert.equal(q("No", note).kind, "user", note);
+  }
+  const yes = q("Yes", DEFINING);
+  assert.equal(yes.kind, "profile");
+  assert.equal(yes.value, "Yes");
+  assert.equal(yes.hint?.code, "wide_note");
+  // a wider meaning could turn a No into a Yes: the user answers
+  const no = q("No", DEFINING);
+  assert.equal(no.kind, "user");
+  assert.equal(no.value, "");
+  // a note that asks something else stays the user's, with either answer
+  for (const note of ["If you are willing to pay for your own visa, select Yes.", "Sponsorship means a visa petition. Would your spouse need sponsorship too?",
+    "For purposes of this question sponsorship means an H-1B visa petition. Select Yes only if your employer pays the cost.",
+    "Sponsorship means an H-1B petition for your dependents.", "Sponsorship means an H-1B petition for your children.", "Sponsorship includes visa petitions for a husband or wife.",
+    "Sponsorship means a visa petition for members of your household.", "Sponsorship means a green card petition only (not H-1B).",
+    "Sponsorship means OPT STEM extension paperwork only.", "Sponsorship means an H-1B transfer from your current employer.",
+    // a list of kinds without H-1B narrows the question: the user answers
+    "Sponsorship means CPT.", "Sponsorship refers to a green card application.", "Sponsorship means an I-140 or I-485 application that have been pending 365 days or longer.",
+    "Sponsorship means an H-1B extension.", "Sponsorship means an H-1B status extension.", "Sponsorship means H-1B portability.",
+    "Sponsorship means an H-1B petition that have been pending 365 days or longer.", "Sponsorship means H-1B status adjustment.",
+    "Sponsorship means an O-1 or E-3 petition.","For purposes of this question, sponsorship means TN or E-3 status.", "Sponsorship means H-1B1 status."])
+    for (const s of ["Yes", "No"]) assert.equal(q(s, note).kind, "user", `${s}: ${note}`);
+});
+
+test("a question that points at the one above is sent with the real one above it", () => {
+  const heard = row("How did you hear about this job?", { type: "select", options: ["Job board", "LinkedIn", "Other"], id: "heard" });
+  const grad = row("Expected graduation date", { id: "grad" });
+  const other = row("If you selected 'Other' for the question above, please tell us where", { type: "textarea", required: false, id: "other_src" });
+  const qs = F.classify([grad, heard, other], known);
+  // the box above is the "how did you hear" one, filled with a source that is not Other: nothing to ask the model
+  assert.equal(qs[1].value, "Job board");
+  assert.equal(qs[2].kind, "skip");
+  assert.equal(F.askList(qs).length, 0);
+  // the box above is still empty: the model gets the true question above and sees "not filled in", never the graduation date
+  const open = F.classify([grad, row("Where did you see this job?", { type: "select", options: ["LinkedIn", "Referral"], id: "src", required: false }), other], known);
+  const sent = F.askList(open).find((x) => x.id === "other_src");
+  assert.ok(sent);
+  assert.match(sent.question, /question above it in the form is "Where did you see this job\?"/);
+  assert.match(sent.question, /not filled in/);
+  assert.doesNotMatch(sent.question, /graduation/i);
+  // only "selected Other" is the Other question: "answered Yes to ... any other question above" is not, and a required one is never dropped
+  const explain = row("If you answered Yes to this or any other question above, please explain.", { type: "textarea", required: false, id: "why" });
+  assert.equal(F.classify([heard, explain], known)[1].kind, "ai");
+  assert.equal(F.classify([heard, row("If you chose other countries, list them", { type: "textarea", required: false })], known)[1].kind, "ai");
+  assert.equal(F.classify([heard, row("If you selected Other, please say where", { type: "textarea", required: false })], known)[1].kind, "skip");
+  assert.equal(F.classify([heard, row("If you selected Other for any question, explain", { type: "textarea", required: false })], known)[1].kind, "ai");
+  const must = row("If you selected 'Other' for the question above, please tell us where", { type: "textarea", required: true, id: "must" });
+  assert.equal(F.classify([heard, must], known)[1].kind, "ai");
+  assert.match(F.askList(F.classify([heard, must], known)).find((x) => x.id === "must").question, /question above it in the form is "How did you hear/);
+});
+
+test("degree wordings pick the same degree of a list, never another", () => {
+  for (const [v, opts, want] of [["Master's", ["Bachelors", "Masters", "PhD"], "Masters"], ["Masters", ["Bachelor's", "Master's"], "Master's"], ["Master's", ["MA", "Master's Degree"], "Master's Degree"],
+    ["M.S.", ["MA", "MS"], "MS"], ["MS", ["M.S.", "MA"], "M.S."], ["Bachelor's", ["Bachelors", "Masters"], "Bachelors"], ["B.A.", ["BS", "BA"], "BA"],
+    ["B.S.", ["Bachelor's degree", "BS"], "BS"], ["Bachelor's", ["Bachelor's Degree"], "Bachelor's Degree"], ["Master’s", ["Masters"], "Masters"]])
+    assert.equal(F.pickOption(opts, v), want, `${v} in ${opts}`);
+  // another degree is not picked for it, and a general "Master's" is not turned into a particular one
+  assert.equal(F.pickOption(["Bachelors", "PhD"], "Master's"), "");
+  assert.equal(F.pickOption(["MA", "MS"], "M.S."), "MS");
+  assert.equal(F.pickOption(["MA", "MSc", "MEng"], "M.S."), "");
+  assert.equal(F.pickOption(["BS", "BE"], "B.A."), "");
+  assert.equal(F.pickOption(["BA", "BE"], "BS"), "");
+  assert.equal(F.pickOption(["MA", "MS"], "Master's"), "");
+  assert.equal(F.pickOption(["BA", "BS", "BE"], "Bachelor's"), "");
+  assert.equal(kindOf(row("Highest degree", { type: "select", options: ["Bachelors", "Masters", "PhD"] })).value, "Masters");
+});
+
 test("job keys and form links", () => {
   assert.deepEqual(F.parseJobKey("ashby:flosports:18bad3c7"), { ats: "ashby", board: "flosports", id: "18bad3c7" });
   assert.equal(F.parseJobKey("workday:x:1"), null);
