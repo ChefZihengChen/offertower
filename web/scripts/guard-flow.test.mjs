@@ -158,6 +158,18 @@ test("the guard through a real server", { timeout: 400_000 }, async (t) => {
   assert.equal((await web("/api/guard/stop", { method: "POST", body: JSON.stringify({ card: 77 }) })).status, 200);
   assert.equal((await state()).stopped, false);
   assert.deepEqual(await items(), ["null:77"]);
+  // pausing what is paused is not written to the log a second time (another tab, a second press)
+  const logOf = async () => (await (await web("/api/guard/log?days=1")).json()).items;
+  const stopRows = async (card) => (await logOf()).filter((i) => i.action === "stop" && i.scope?.card === card).length;
+  assert.equal(await stopRows(77), 1);
+  assert.equal((await web("/api/guard/stop", { method: "POST", body: JSON.stringify({ card: 77 }) })).status, 200);
+  assert.equal(await stopRows(77), 1, "a second pause of the same job: no second line");
+  // the first refused question about a real job is written down, with ?warm as without (only card 0 is quiet), and says the job is paused
+  assert.equal((await fetch(`${base}/api/cards/77/handoff?warm=1`)).status, 403);
+  for (let i = 0; i < 40 && !(await logOf()).some((x) => x.action === "fill" && x.jobId === 77); i++) await new Promise((ok) => setTimeout(ok, 250));
+  const denied = (await logOf()).filter((x) => x.action === "fill" && x.jobId === 77);
+  assert.equal(denied.length, 1);
+  assert.equal(denied[0].why, "card_stopped", "this job was paused, not 'AI was stopped'");
   hs = await handoff(77);
   assert.equal(hs.status, 403);
   assert.equal(hs.headers.get("cache-control"), "no-store");

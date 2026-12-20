@@ -312,8 +312,11 @@ test("what the pages say: paused by a stop (whose, which, how to go on), pressed
   assert.equal(S.whyNotMade(en, "api_cap").next[0].href, "/settings#billing");
   // the AI log: one sentence for each way a tailoring ends, and for the user's own Undo; never a code
   const line = (t, result, why, action = "tailor") => G.actionText(t, { action, who: action === "tailor" ? "background_ai" : "user", result, why }, "Maple Tools · Analyst");
-  for (const [result, why, z, e] of [["ok", undefined, /^给 Maple Tools · Analyst 写了材料$/, /^Wrote materials for Maple Tools · Analyst$/], ["stopped", "stopped", /想写材料，被停下拦住/, /AI was stopped/], ["stopped", "card_stopped", /被停下拦住/, /AI was stopped/],
-    ["stopped", "ended_here", /你在岗位那里暂停或撤销了，没写完/, /you paused it or took it back at the job/], ["stopped", "app_closed", /Open JobHunt 关掉了，没写完/, /Open JobHunt was closed before it finished/], ["refused", "check_failed", /没通过检查/, /did not pass the check/], ["refused", "not_subscription", /没有允许用 API/, /API billing is not allowed/],
+  for (const [result, why, z, e] of [["ok", undefined, /^给 Maple Tools · Analyst 写了材料$/, /^Wrote materials for Maple Tools · Analyst$/], ["stopped", "stopped", /想写材料，被停下拦住/, /AI was stopped/], ["stopped", "card_stopped", /这个岗位暂停了，没让它做/, /this job was paused/],
+    // the run was going when the stop came: said as cut off (not "AI was stopped at the time"), by which stop
+    ["stopped", "cut_all", /被你停下所有 AI 打断，没写完/, /cut off when all AI was stopped/], ["stopped", "cut_kind", /被你暂停所有写材料打断/, /cut off when all writing was paused/], ["stopped", "cut_job", /被你暂停这个岗位打断/, /cut off when this job was paused/],
+    // (the list's "Pause all", the block's and the job's own all end here: it is not said to be "at the job")
+    ["stopped", "ended_here", /你暂停或撤销了，没写完/, /you paused it or took it back before it finished/], ["stopped", "app_closed", /Open JobHunt 关掉了，没写完/, /Open JobHunt was closed before it finished/], ["refused", "check_failed", /没通过检查/, /did not pass the check/], ["refused", "not_subscription", /没有允许用 API/, /API billing is not allowed/],
     ["refused", "api_cap", /今天用 API 的份数到了/, /today's number on the API/], ["error", "timeout", /出错没做成/, /went wrong/], ["error", "quota", /出错没做成/, /went wrong/]]) {
     assert.match(line(zh, result, why), z, `${result} ${why}`);
     assert.match(line(en, result, why), e, `${result} ${why}`);
@@ -321,7 +324,7 @@ test("what the pages say: paused by a stop (whose, which, how to go on), pressed
     for (const t of [zh, en]) { assert.doesNotMatch(line(t, result, why).replace("Maple Tools · Analyst", ""), raw); assert.ok(G.rowResult(t, { action: "tailor", result, why })); assert.doesNotMatch(G.reasonDetail(t, { action: "tailor", result, why }), raw); }
   }
   // the AI log says what the user did at the job (暂停 / 撤销); the one place where to go on is named: the job's own "继续"
-  assert.match(G.reasonDetail(zh, { action: "tailor", result: "stopped", why: "ended_here" }), /你在岗位那里暂停、撤销或标了不合适.*写到一半的不会丢.*点「继续」/);
+  assert.match(G.reasonDetail(zh, { action: "tailor", result: "stopped", why: "ended_here" }), /你暂停、撤销或标了不合适.*写到一半的不会丢.*点「继续」/);
   assert.match(G.reasonDetail(en, { action: "tailor", result: "stopped", why: "ended_here" }), /Unfinished work is kept/);
   assert.equal(G.failKind({ action: "tailor", result: "stopped", why: "ended_here" }), "stopped");
   assert.equal(line(zh, "ok", undefined, "tailor_cancel"), "撤销了这次定制材料：Maple Tools · Analyst");
@@ -369,6 +372,8 @@ test("the page's own AI under the master switch, end to end", { timeout: 900_000
   const state = () => read("/api/guard/state");
   const logged = async () => (await read("/api/guard/log?days=3650")).items;
   const lines = async (card, action = "tailor") => (await logged()).filter((i) => i.action === action && i.jobId === card);
+  /** The newest line that says all AI was stopped. */
+  const stopRow = async () => (await logged()).find((i) => i.action === "stop" && !i.scope?.kind && !i.scope?.card);
   /** The newest line of that job's tailoring, once it says how the run ended (the end is logged a moment after the last write). */
   const ended = (card, result) => until(async () => { const l = await lines(card); return l[0]?.result === result ? l[0] : null; }, `the run of job ${card} is logged as ${result}`);
   const letAiWork = async (scope = {}) => { const { token } = await (await ask(`${base}/api/guard/token`, { headers: user ??= await pageHeaders(base) })).json(); return post("/api/guard/resume", { ...scope, token }); };
@@ -445,7 +450,7 @@ test("the page's own AI under the master switch, end to end", { timeout: 900_000
     // does not go on, and it does (the job's "继续"); what the list says is one state, the tailoring's own
     assert.deepEqual((st.interrupted ?? []).filter((c) => c.kind === "tailor"), [], "writing is not in the cut-short list");
     assert.deepEqual((st.tailorPaused ?? []).map((c) => [c.card, c.error]).sort((a, b) => a[0] - b[0]), [x, y, z].sort((a, b) => a - b).map((c) => [c, "cut_all"]), "the three are listed as paused by the stop");
-    for (const c of [x, y]) assert.equal((await ended(c, "stopped")).why, "stopped");
+    for (const c of [x, y]) assert.equal((await ended(c, "stopped")).why, "cut_all", "cut off while it was going: said so, not 'AI was stopped at the time'");
     assert.equal((await lines(z)).length, 0, "the one in line never began");
   });
 
@@ -527,7 +532,7 @@ test("the page's own AI under the master switch, end to end", { timeout: 900_000
     assert.equal(alive(other.pid), true, "the other job's program is still there");
     assert.equal((await at(y)).auto.state, "running");
     assert.deepEqual([(await act(x, "resume")).error, (await act(x, "tailor", { force: true })).error], ["stopped_job", "stopped_job"]);
-    assert.equal((await ended(x, "stopped")).why, "card_stopped");
+    assert.equal((await ended(x, "stopped")).why, "cut_job");
     // the one that got away answers now, and the other finishes: nothing of the stopped job's answer is kept, also after it is resumed
     s.go();
     await idle(y);
@@ -581,7 +586,9 @@ test("the page's own AI under the master switch, end to end", { timeout: 900_000
     await until(async () => (await at(y)).auto?.state === "paused", "paused");
     assert.equal((await at(y)).auto.error, "cut_all_ai", "paused by that stop, and whose it was");
     const l = await until(async () => { const now = await lines(y), all = now.slice(0, now.length - before); return all[0] && all[0].result !== "running" ? all[0] : null; }, "the end is logged");
-    assert.deepEqual([l.result, l.why], ["stopped", "stopped"], "the record says a stop ended it (\"ended_here\" would read: you paused it at the job)");
+    assert.deepEqual([l.result, l.why], ["stopped", "cut_all"], "the record says the stop of all AI cut it off while it was going (\"ended_here\" would read: you paused it)");
+    // and its line is at the moment it was cut, not the moment it began (the list read "17:34 tried to write, AI was stopped" under "17:35 stopped all AI")
+    assert.ok(Date.parse(l.at) >= Date.parse((await stopRow()).at), "not before the stop that cut it");
     assert.equal(s.calls("fixer").length, 0, "nothing went on");
     assert.equal((await letAiWork()).status, 200);
     s.script({});

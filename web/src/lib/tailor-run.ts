@@ -340,7 +340,8 @@ async function runOne(t: Task) {
       // It stays paused when AI is resumed: only the user's "Continue" goes on.
       await one(`update tasks set auto_state = 'paused', auto_error = $3, auto_at = now(), auto_run = auto_run + 1
         where id = $1 and status = 'open' and auto_state = 'running' and auto_run = $2 returning id`, [t.id, t.run, C.cutCode(s.level, s.by)]).catch(() => null);
-      end = { status: "stopped", note: s.level === "job" ? "card_stopped" : "stopped" };
+      // (cut_<level>: it was running when the stop came; the AI log then says it was cut off, at this moment, not "AI was stopped at the time")
+      end = { status: "stopped", note: s.level === "job" ? "cut_job" : s.level === "kind" ? "cut_kind" : "cut_all" };
       note(t.card_id, `stopped, ${calls} calls`);
     } else if (s !== "billing" && (e instanceof Stopped || stop.signal.aborted)) {
       // the user here (pause, undo, not a fit), or the task is another run's by now: whoever did it wrote the task's state

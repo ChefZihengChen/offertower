@@ -81,8 +81,12 @@ test("two pairs of words, never mixed: 停下所有 AI / 恢复 AI for the maste
   assert.equal(X.countText(en, 0, 2), "2 paused");
   assert.equal(X.countText(zh, 0, 4), "4 件已暂停");
   assert.equal(X.countText(zh, 0, 0, false, 1), "1 件没做完");
-  assert.equal(X.countText(zh, 2, 1, true), "AI 3", "the narrow window says what the number counts, short enough for 375");
-  assert.equal(X.countText(en, 2, 1, true), "AI 3");
+  assert.equal(X.countText(zh, 2, 0, true), "AI 2", "the narrow window says what the number counts, short enough for 375");
+  assert.equal(X.countText(en, 2, 0, true), "AI 2");
+  // with something paused it says so (not read as "3 running"); cut-off work is counted in the number only
+  assert.equal(X.countText(zh, 2, 1, true), "AI 3 ‖1");
+  assert.equal(X.countText(en, 2, 1, true), "AI 3 ‖1");
+  assert.equal(X.countText(zh, 0, 0, true, 2), "AI 2");
   assert.equal(X.pausedStep(zh, { kind: "tailor", by: "web" }, "14:20"), "写材料已暂停 · 你暂停的（14:20）");
   assert.equal(X.pausedStep(zh, { kind: "fill", by: "web" }, ""), "填表已暂停 · 你暂停的");
   assert.equal(X.stoppedLead(zh, "web", "14:32"), "AI 已全部停下（14:32）。");
@@ -280,8 +284,14 @@ test("after a resume, what still waits is said, and where it goes on; cut-off wo
   assert.match(X.resumedText(en, 1, 1), /^AI is resumed\. The 1 you paused on its own stays paused; press its "Resume".* 1 thing was unfinished when it stopped and will not carry on by itself: /);
   // writing paused by the stop keeps its draft: said so, and where it goes on (the row's own Resume, or the one button of the note)
   const w = X.resumedText(zh, 0, 0, 3);
-  assert.match(w, /^已恢复 AI。停下所有 AI 时在写的 3 份材料还暂停着，写到一半的不会丢。到「等待投递」页那一份的「继续」接着写，或点下面的「继续这 3 份」。$/);
-  assert.match(X.resumedText(en, 0, 0, 1), /1 set of materials .* is still paused, and what was half written is kept\. Press "Resume" on it under "Tailoring" on the Apply page/);
+  assert.match(w, /^已恢复 AI。停下所有 AI 时在写的 3 份材料还暂停着，写到一半的不会丢。到「等待投递」页「材料定制中」里每一份的「继续」接着写，或点下面的「继续这 3 份」。$/, "3 sets: each one's");
+  assert.match(X.resumedText(zh, 0, 0, 1), /「材料定制中」里那一份的「继续」/, "one set: that one");
+  assert.match(X.resumedText(en, 0, 0, 1), /1 set of materials .* is still paused, and what was half written is kept\. Press "Resume" on it in "Tailoring" on the Ready to apply page/);
+  assert.match(X.resumedText(en, 0, 0, 2), /Press "Resume" on each in "Tailoring" on the Ready to apply page/);
+  // forms that were open when all AI was stopped: where to start them over
+  assert.match(X.resumedText(zh, 0, 2, 0, 2), /停下时还有 2 件没做完.*其中 2 份是填了一半的申请表.*「看材料」.*「自动申请」从头填/);
+  assert.match(X.resumedText(en, 0, 1, 0, 1), /Of these, 1 is an application form that was half filled.*"Auto-fill application"/);
+  assert.doesNotMatch(X.resumedText(zh, 0, 2, 0, 0), /申请表/, "no forms: no sentence about them");
   assert.doesNotMatch(w, /中断|重新开始|做到一半被/, "writing is not 'cut short': it is paused with its draft");
   assert.equal(X.pausedCount({ stoppedItems: [{ kind: "tailor", card: 5, at: null, by: "web" }], tailorPaused: [{ card: 5, at: null, error: null, step: null }, { card: 6, at: null, error: "cut_all", step: "write" }] }), 2, "a job in both is one thing");
   // the list ("N 件在做") is in every page's header (app/layout.tsx): the button's title points to it
@@ -417,7 +427,7 @@ test("after a take-back and its Undo, every answer gets its own sentence; 'put b
   assert.match(toast, /disabled=\{busy\}/);
   assert.match(toast, /role=\{x\.alert \? "alert" : undefined\}/);
   assert.match(toast, /aria-live="polite" className="pointer-events-none fixed/);
-  assert.match(toast, /if \(!x \|\| \(held && !x\.ms\) \|\| busy\) return;/, "the note stays while its action runs");
+  assert.match(toast, /if \(!x \|\| x\.keep \|\| \(held && !x\.ms\) \|\| busy\) return;/, "the note stays while its action runs, and for ever when it is asked to (keep)");
   assert.match(src("components/guard-client.ts"), /failed\?: boolean/);
 });
 
@@ -513,7 +523,20 @@ test("a line not done says why, from its code; an unknown code gets general word
   const job = "Lakeside Outfitters · Data Analyst";
   const row = (o) => ({ who: "chat_ai", blockedKind: null, domain: null, ...o });
   const zhs = (o, j = "") => X.actionText(zh, row(o), j);
-  assert.equal(zhs({ action: "track_submit", result: "refused", why: "card_stopped" }, job), `想更新投递进度，被停下拦住：${job}`);
+  // one job paused is said as that, not as "AI was stopped"
+  assert.equal(zhs({ action: "track_submit", result: "refused", why: "card_stopped" }, job), `想更新投递进度，这个岗位暂停了，没让它做：${job}`);
+  assert.equal(X.actionText(en, row({ action: "fill", result: "refused", why: "card_stopped" }), job), `Tried to fill a form, but this job was paused, so it was not allowed: ${job}`);
+  assert.equal(X.rowResult(zh, { action: "fill", result: "refused", why: "card_stopped" }), "这个岗位暂停了");
+  assert.equal(X.reasonDetail(zh, { action: "fill", result: "refused", why: "card_stopped" }), "当时这个岗位的 AI 是暂停的。");
+  // a writing the stop cut off while it was going: its own words, not "AI was stopped at the time"
+  assert.equal(zhs({ action: "tailor", result: "stopped", why: "cut_all" }, job), `想写材料，被你停下所有 AI 打断，没写完：${job}`);
+  assert.equal(X.actionText(en, row({ action: "tailor", result: "stopped", why: "cut_all" }), job), `Tried to write materials, but it was cut off when all AI was stopped: ${job}`);
+  assert.equal(X.rowResult(zh, { action: "tailor", result: "stopped", why: "cut_job" }), "被暂停这个岗位打断");
+  assert.match(X.reasonDetail(zh, { action: "tailor", result: "stopped", why: "cut_all" }), /做到一半时，你点了「停下所有 AI」/);
+  assert.doesNotMatch(X.reasonDetail(zh, { action: "tailor", result: "stopped", why: "cut_all" }), /当时 AI 是停下的/);
+  for (const why of ["cut_all", "cut_kind", "cut_job", "card_stopped"]) assert.equal(X.failKind(row({ action: "tailor", result: "stopped", why })), "stopped", why);
+  // the list's Pause all, the block's and the job's own end the same way: no "at the job"
+  assert.equal(zhs({ action: "tailor", result: "stopped", why: "ended_here" }, job), `想写材料，你暂停或撤销了，没写完：${job}`);
   assert.equal(zhs({ action: "jobs_add", result: "blocked", why: "stopped" }), "想加一个岗位，被停下拦住");
   assert.equal(zhs({ action: "jobs_add", result: "refused", why: "check_failed" }), "想加一个岗位，没通过检查");
   assert.equal(zhs({ action: "profile_set", result: "refused", why: "key_shaped" }), "想改你的档案，里面有像 Key 的内容，没让它做");
