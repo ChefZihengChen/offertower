@@ -588,7 +588,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     await page.goto(`${base}/apply`);
     await page.locator("[data-batch]").waitFor();
     // until the page has read the pause state the row uses the past tense ("was paused"), true either way: wait for it
-    await row(2).getByText(/^Resumed, but/).waitFor();
+    await row(2).getByText(/Resumed, but/).waitFor();
     assert.match(await row(2).innerText(), /Resumed, but this form does not go on by itself \(the 9 filled in stay on the old form, not submitted\)[\s\S]*See materials →/);
     await shot(page, "apply-batch-en");
     await page.setViewportSize({ width: 375, height: 800 });
