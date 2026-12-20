@@ -7,15 +7,16 @@ import { jobsAdd } from "@/lib/jobs-add";
 import { jobsImport } from "@/lib/jobs-import";
 import { localOrigin } from "@/lib/local-origin";
 import { jobsPick, jobsUnwant, jobsWant } from "@/lib/pick";
+import { answersList, answersWrite } from "@/lib/answers-cmd";
 import { prefsList, prefsWrite } from "@/lib/prefs";
 import { saveProfile } from "@/lib/profile-save";
 
 // The commands of `node oj.mjs` (lib/agent.ts says who may call and how results are checked; lib/guard/agent-commands.ts
 // lists every command and runs it through the guard: stopped means refused, every command is logged, every write can be taken back).
 //   GET  doctor | profile (?reveal=1) | facts | interview | tasks | task/<id> | task/card/<job number> | applied/list | jobs/pick/<n>
-//   GET  prefs/list
+//   GET  prefs/list | answers/list
 //   POST interview/skip ({ item })
-//   POST facts/edit | facts/remove | prefs/add | prefs/edit | prefs/remove | prefs/reset
+//   POST facts/edit | facts/remove | prefs/add | prefs/edit | prefs/remove | prefs/reset | answers/set | answers/remove
 //   POST profile | facts | task/<id> | task/card/<job number> | jobs/import | jobs/add | track/submit (a JSON list, or { items }) | stop
 //        | want ({ ids }) | unwant ({ ids })   (there is no command that submits an application)
 export const maxDuration = 600;
@@ -95,6 +96,9 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
       case "POST facts +": if (cmd.length === 2 && (cmd[1] === "edit" || cmd[1] === "remove")) out = await runCommand(key, c, () => (cmd[1] === "edit" ? factsEdit : factsRemove)(u.id, body!)); break;
       case "GET prefs +": if (cmd.length === 2 && cmd[1] === "list") out = await runCommand(key, c, () => prefsList(u.id)); break;
       case "POST prefs +": if (cmd.length === 2 && ["add", "edit", "remove", "reset"].includes(cmd[1])) out = await runCommand(key, c, () => prefsWrite(u.id, cmd[1], body!)); break;
+      // the user's saved answers to the common form questions (lib/answers.ts): reading is private, each change keeps the user's words and can be taken back
+      case "GET answers +": if (cmd.length === 2 && cmd[1] === "list") out = await runCommand(key, c, () => answersList(u.id)); break;
+      case "POST answers +": if (cmd.length === 2 && (cmd[1] === "set" || cmd[1] === "remove")) out = await runCommand(key, c, () => answersWrite(u.id, cmd[1], body!)); break;
       case "POST task": if (id || cardNo) out = await runCommand(key, c, async () => { const t = await taskOf(); return t ? taskSubmit(u.id, t, body!) : noTask(cardNo); }); break;
       // hands-off applying: pick the day's jobs, mark them wanted, take a mark back (each is logged; the two writes can be taken back)
       case "GET jobs +": if (cmd.length === 3 && cmd[1] === "pick" && /^\d{1,2}$/.test(cmd[2])) out = await runCommand(key, c, () => jobsPick(u.id, Number(cmd[2]))); break;

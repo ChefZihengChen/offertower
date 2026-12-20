@@ -40,7 +40,7 @@ export const pageTailorSpec = (userId: string, cardId: number): Omit<UndoSpec<un
     mine("form_drafts", "card_id = $1 and user_id = $2", [cardId, userId]), mine("facts", "user_id = $1", [userId])],
   user: userId, card: cardId, label: "materials" });
 
-export function undoSpecs(one: One): Record<"POST profile" | "POST interview +" | "POST facts" | "POST facts +" | "POST prefs +" | "POST task" | "POST jobs +" | "POST track +" | "POST want" | "POST unwant", UndoFn> {
+export function undoSpecs(one: One): Record<"POST profile" | "POST interview +" | "POST facts" | "POST facts +" | "POST prefs +" | "POST answers +" | "POST task" | "POST jobs +" | "POST track +" | "POST want" | "POST unwant", UndoFn> {
   const maxId = async (table: string, userId: string) => Number((await one<{ m: number }>(`select coalesce(max(id), 0)::int as m from ${table} where user_id = $1`, [userId]))?.m ?? 0);
   return {
     "POST profile": async (u) => ({ watch: [mine("profiles", "user_id = $1", [u])], user: u, label: "profile" }),
@@ -54,6 +54,8 @@ export function undoSpecs(one: One): Record<"POST profile" | "POST interview +" 
     "POST facts +": async (u) => ({ watch: [mine("facts", "user_id = $1", [u])], user: u, label: "facts" }),
     // `prefs add | edit | remove | reset`: the user's writing lists, whole (a row is named by the user, never by what the command changes)
     "POST prefs +": async (u) => ({ watch: [mine("writing_prefs", "user_id = $1", [u])], user: u, label: "prefs" }),
+    // `answers set | remove`: the user's saved answers, whole (a row is named by the user, never by what the command changes)
+    "POST answers +": async (u) => ({ watch: [mine("answer_memory", "user_id = $1", [u])], user: u, label: "answers" }),
     "POST task": async (u, _b, c) => {
       const id = Number(c.cmd[1] === "card" ? undefined : c.cmd[1]);
       // by job number the task may not exist yet (it is made inside the command, after the run began): it is the job's tailor task

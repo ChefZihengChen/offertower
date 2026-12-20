@@ -40,6 +40,9 @@ export const COMMANDS: Record<string, Spec> = {
   // how resumes and written answers are written (lib/writing.ts): reading the lists holds the user's own words (private_read); each change keeps the user's words (`said`) and is one that can be taken back
   "GET prefs +": { action: "prefs_list", kind: "private_read" },
   "POST prefs +": { action: "prefs_edit", kind: "write", undo: UNDO["POST prefs +"] },   // `prefs add` | `edit` | `remove` | `reset`: prefs_add, prefs_edit, prefs_remove, prefs_reset (actionOf)
+  // the user's saved answers to the common form questions (lib/answers.ts): the same way as the writing lists; the log keeps the action and the kind of question, never the answer
+  "GET answers +": { action: "answers_list", kind: "private_read" },
+  "POST answers +": { action: "answers_set", kind: "write", undo: UNDO["POST answers +"] },   // `answers set` | `remove`: answers_set, answers_remove (actionOf)
   "POST task": { action: "task_submit", kind: "write", undo: UNDO["POST task"] },
   "POST jobs +": { action: "jobs", kind: "write", undo: UNDO["POST jobs +"] },
   "POST track +": { action: "track_submit", kind: "write", undo: UNDO["POST track +"] },
@@ -52,6 +55,7 @@ export const COMMANDS: Record<string, Spec> = {
 export const actionOf = (spec: Spec, key: string, cmd: string[], reveal: boolean) =>
   key === "GET profile" && reveal ? "profile_reveal" : key === "POST jobs +" ? `jobs_${cmd[1] === "add" ? "add" : "import"}`
   : key === "POST prefs +" ? `prefs_${["add", "edit", "remove", "reset"].includes(cmd[1]) ? cmd[1] : "edit"}`
+  : key === "POST answers +" ? `answers_${cmd[1] === "remove" ? "remove" : "set"}`
   : key === "POST facts +" ? `facts_${cmd[1] === "remove" ? "remove" : "edit"}` : spec.action;
 
 // The words are in stop-texts.mjs, shared with `node oj.mjs` and the hook: everything stopped, only the chat AI stopped, one job stopped.
@@ -117,5 +121,7 @@ export async function subjectOf(cmd: string[], userId: string, taskNo: number | 
     if (item === "target_check") return "skip_target";
     if (/^(?:education|skills|extras)$/.test(item)) return `skip_${item}`;
   }
-  return ["profile", "facts", "prefs", "tasks", "track", "jobs", "applied", "interview", "want", "unwant"].includes(cmd[0]) ? cmd[0] : null;
+  // `answers set|remove`: which kind of question (a key from lib/answers.ts, letters and underscores), never the answer
+  if (cmd[0] === "answers" && (cmd[1] === "set" || cmd[1] === "remove")) { const k = typeof body?.key === "string" && /^[a-z][a-z_]{1,30}$/.test(body.key) ? body.key : ""; return k ? `answers:${k}` : "answers"; }
+  return ["profile", "facts", "prefs", "answers", "tasks", "track", "jobs", "applied", "interview", "want", "unwant"].includes(cmd[0]) ? cmd[0] : null;
 }

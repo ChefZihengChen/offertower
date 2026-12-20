@@ -107,7 +107,7 @@ function Row({ x, id, cardId, locale, pdfReady, visa }: { x: Question; id?: stri
       </div>
     );
   // legal and voluntary rest on the profile and are changed there; anything else marked is the AI's answer
-  const marked = !!x.check && !!x.value, fromProfile = x.check === "legal" || x.check === "voluntary";
+  const marked = !!x.check && !!x.value, fromProfile = x.check === "legal" || x.check === "voluntary" || x.check === "memory";
   // a marked answer of the AI says so in yellow below: the plain remark would only repeat it
   const note = marked && !fromProfile && x.hint?.code !== "review" ? undefined
     : x.source === "ai" && x.hint?.code !== "review" && x.hint?.code !== "fallback" ? t("AI 按你的事实答的，提交前看一眼", "Answered by AI from your facts: check before you submit") : hintNote(t, x.hint, visa);
@@ -120,12 +120,17 @@ function Row({ x, id, cardId, locale, pdfReady, visa }: { x: Question; id?: stri
     <ToCheck id={id} kind={x.check!} why={<>
       {x.check === "legal" ? t("按你的档案填的，请核对。", "Filled from your profile, please check.")
         : x.check === "voluntary" ? t("自愿题，按你设的固定答案填的，请核对。", "Voluntary, filled from your standard answers, please check.")
+        : x.check === "memory" ? (x.hint?.data === "work_location" ? t("按你档案里的目标地点填的，请核对。", "Filled from the target places in your profile, please check.")
+          : t("按你以前的回答填的，请核对。", "Filled from your earlier answer, please check."))
         : x.hint?.code === "fallback" ? hintNote(t, x.hint)
         : x.options.length > 0 || x.type === "checkbox" ? t("AI 代选的，请核对。", "Chosen by your AI, please check.")
         : t("AI 写的，请核对。", "Written by your AI, please check.")}
       {fromProfile && <>{" "}{x.check === "legal"
         ? <Link href="/profile#conditions" className="underline">{t("在档案里改 →", "Change in your profile →")}</Link>
-        : <Link href="/settings#form-answers" className="underline">{t("在设置里改 →", "Change in Settings →")}</Link>}</>}
+        : x.check === "memory"
+          ? x.hint?.data === "work_location" ? <Link href="/profile" className="underline">{t("在档案里改 →", "Change in your profile →")}</Link>
+            : <Link href="/settings#your-answers" className="underline">{t("在设置里改 →", "Change in Settings →")}</Link>
+          : <Link href="/settings#form-answers" className="underline">{t("在设置里改 →", "Change in Settings →")}</Link>}</>}
       {kept}
     </>}>{field}</ToCheck>
   );

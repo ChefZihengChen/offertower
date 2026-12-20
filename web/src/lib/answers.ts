@@ -1,0 +1,343 @@
+// The user's own answers to the questions every application form asks again (docs/specs/申请表答案记忆.md, phase one): expected salary,
+// earliest start, willing to relocate, travel, nights and weekends, back to school after an internship, full-time or part-time, on-site or
+// remote, a driver's license, a car, references. A fixed list of kinds (CATS): the app knows each by the WHOLE sentence of the question
+// (recognizeAnswer: a question it is not sure of is not taken for one of these), and the user (on the page) or their AI (node oj.mjs answers ...,
+// only the user's own words) says the answer once.
+//
+// Never in here: sponsorship, work authorization, who the user is, a criminal record, relatives, a non-compete, a signature, the voluntary
+// questions (NEVER). They have their own answers in the profile, or are the user's to answer on every form; an old answer could mean the opposite.
+//
+// What is stored is only what the user changed: a kind with no row is answered by the app's default way (CATS[].fallback). A deleted answer is
+// kept (removed) so that "undo" puts it back. No imports but two plain files, so a plain Node test can load it; the database is handed in.
+import { looksLikeKey } from "./guard/key-shape.ts";
+import { untag } from "./interview.ts";
+
+export type Who = "user" | "ai";
+export type Kind = "yesno" | "text" | "salary" | "places";
+type L = { zh: string; en: string };
+export type Cat = { key: string; kind: Kind; name: L; sample: string; fallback: L;
+  /** the answer goes stale: it carries a day after which the user is asked again (EXPIRES_DAYS) */
+  stale?: true;
+  /** the answer is the profile's (target places), not stored here */
+  profile?: true;
+  /** only a question for people who look for an internship (the skill asks it of them only) */
+  interns?: true };
+
+export const EXPIRES_DAYS = 90;
+export const MAX_ANSWER = 200;
+export const MAX_SAID = 600;
+
+const OPEN: L = { zh: "没存答案：先交给你的 AI 按你的经历答，答不了就留给你自己填。", en: "Nothing saved: your AI answers from your experience if it can; otherwise it is left for you." };
+export const CATS: Cat[] = [
+  { key: "salary", kind: "salary", name: { zh: "期望薪资", en: "Expected salary" }, sample: "Desired salary",
+    fallback: { zh: "按原帖薪资范围的四分之一分位取整填；原帖没写范围，就留给你自己填。", en: "The first quartile of the posted pay range, rounded; left for you when the posting gives no range." } },
+  { key: "start_date", kind: "text", stale: true, name: { zh: "最早到岗时间", en: "Earliest start date" }, sample: "What is your earliest start date?", fallback: OPEN },
+  { key: "relocate", kind: "yesno", name: { zh: "是否愿意搬家", en: "Willing to relocate" }, sample: "Are you willing to relocate?", fallback: OPEN },
+  { key: "travel", kind: "yesno", name: { zh: "是否接受出差", en: "Willing to travel" }, sample: "Are you willing to travel?", fallback: OPEN },
+  { key: "night_weekend", kind: "yesno", name: { zh: "是否接受夜班、周末", en: "Nights and weekends" }, sample: "Are you able to work nights and weekends?", fallback: OPEN },
+  { key: "return_school", kind: "yesno", stale: true, interns: true, name: { zh: "实习结束后是否返校", en: "Back to school after the internship" }, sample: "Will you be returning to school after this internship?", fallback: OPEN },
+  { key: "full_time", kind: "yesno", name: { zh: "能否全职", en: "Available full-time" }, sample: "Are you available to work full-time?", fallback: OPEN },
+  { key: "part_time", kind: "yesno", name: { zh: "能否兼职", en: "Available part-time" }, sample: "Are you available to work part-time?", fallback: OPEN },
+  { key: "onsite", kind: "yesno", name: { zh: "是否接受到办公室上班", en: "Willing to work on-site" }, sample: "Are you willing to work on-site?", fallback: OPEN },
+  { key: "remote", kind: "yesno", name: { zh: "是否接受远程", en: "Open to remote work" }, sample: "Are you open to remote work?", fallback: OPEN },
+  { key: "work_location", kind: "places", profile: true, name: { zh: "期望工作地点", en: "Preferred work location" }, sample: "Preferred work location",
+    fallback: { zh: "用「我的档案」里的目标地点；那里没选，就先交给你的 AI，答不了就留给你自己填。", en: "Taken from the target places in your profile; if none are chosen, your AI answers if it can, otherwise it is left for you." } },
+  { key: "driver_license", kind: "yesno", name: { zh: "有没有驾照", en: "Has a driver's license" }, sample: "Do you have a valid driver's license?", fallback: OPEN },
+  { key: "own_car", kind: "yesno", name: { zh: "有没有车", en: "Has a car" }, sample: "Do you have reliable transportation?", fallback: OPEN },
+  { key: "references", kind: "text", name: { zh: "推荐人", en: "References" }, sample: "References", fallback: OPEN },
+];
+export const catOf = (key: unknown): Cat | undefined => (typeof key === "string" ? CATS.find((c) => c.key === key) : undefined);
+
+/** Kinds of question that are never kept here, and why. Only shown to the user and used to turn a command away with a clear reason. */
+export const NEVER: { key: string; name: L }[] = [
+  { key: "sponsorship", name: { zh: "是否需要担保", en: "Sponsorship" } },
+  { key: "work_authorization", name: { zh: "工作许可、身份、国籍", en: "Work authorization, status, citizenship" } },
+  { key: "criminal", name: { zh: "犯罪记录", en: "Criminal record" } },
+  { key: "relatives", name: { zh: "亲属、利益冲突", en: "Relatives, conflicts of interest" } },
+  { key: "non_compete", name: { zh: "竞业、保密协议", en: "Non-compete and similar agreements" } },
+  { key: "signature", name: { zh: "签名、同意条款", en: "Signatures and agreements" } },
+  { key: "voluntary", name: { zh: "自愿填写的题（性别、种族、退伍、残障）", en: "Voluntary self-identification" } },
+];
+export const NEVER_NOTE: L = { zh: "这些不会被记住：它们在档案里有自己的答案，或者每次都要你本人答。", en: "These are never remembered: they have their own answers in your profile, or you answer them yourself each time." };
+const isNever = (key: unknown) => typeof key === "string" && (NEVER.some((n) => n.key === key) || /sponsor|author|visa|citizen|criminal|convict|relative|compete|signature|voluntary|gender|race|veteran|disab/.test(key));
+
+// ---------------------------------------------------------------------------------------------------- salary
+
+/** The user's choice about the expected salary: "default" (what the app does without being told: the first quartile of the posted range, nothing when
+ *  there is none), "fixed" (their own number or range, per year or per hour, US dollars), "self" (always left to them). */
+export type SalaryData = { mode: "default" | "fixed" | "self"; min?: number; max?: number; period?: "year" | "hour" };
+const usd = (n: number) => `$${n.toLocaleString("en-US")}`;
+export function salaryText(d: SalaryData): string {
+  if (d.mode === "default") return "default";
+  if (d.mode === "self") return "self";
+  const ends = [...new Set([d.min, d.max].filter((n): n is number => typeof n === "number"))];
+  return ends.map(usd).join("–") + (d.period === "hour" ? " per hour" : " per year");
+}
+
+const whole = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && /^\d{1,9}(?:\.\d{1,2})?$/.test(v.replace(/[,$\s]/g, "")) ? Number(v.replace(/[,$\s]/g, "")) : null);
+export function cleanSalary(input: Record<string, unknown>): { ok: true; data: SalaryData } | { ok: false; code: "bad_value"; why: string } {
+  const mode = input.mode;
+  if (mode === "default" || mode === "self") return { ok: true, data: { mode } };
+  if (mode !== "fixed") return { ok: false, code: "bad_value", why: "mode must be \"default\", \"fixed\" or \"self\"." };
+  const period = input.period === "hour" ? "hour" : input.period === "year" ? "year" : null;
+  if (!period) return { ok: false, code: "bad_value", why: "period must be \"year\" or \"hour\"." };
+  const min = input.min == null || input.min === "" ? null : whole(input.min), max = input.max == null || input.max === "" ? null : whole(input.max);
+  if ((input.min != null && input.min !== "" && min == null) || (input.max != null && input.max !== "" && max == null)) return { ok: false, code: "bad_value", why: "min and max are plain numbers." };
+  const lo = min ?? max, hi = max ?? min;
+  if (lo == null || hi == null || lo <= 0) return { ok: false, code: "bad_value", why: "Give a number (min, max, or both)." };
+  if (hi < lo) return { ok: false, code: "bad_value", why: "max is less than min." };
+  // a yearly figure under 1,000 or an hourly one over 1,000 was most likely typed wrong: the same line the posted ranges are held to (lib/form.ts salaryFor)
+  if (period === "year" ? hi < 1000 || hi > 5_000_000 : hi > 1000) return { ok: false, code: "bad_value", why: period === "year" ? "A yearly figure is between 1,000 and 5,000,000." : "An hourly figure is at most 1,000." };
+  return { ok: true, data: { mode: "fixed", period, ...(lo === hi ? { min: lo } : { min: lo, max: hi }) } };
+}
+
+/** The user's salary answer in one box of a form, or why the question stays theirs. "label" is the question (it may ask for the other period or for
+ *  a pay that is not the expected one). */
+export function salaryFill(label: string, type: string, d: SalaryData): { value: string } | { code: "memory_salary_current" | "memory_salary_period" | "memory_salary_box" } {
+  if (/\b(?:current|currently|previous|prior|past|last|present|existing|most recent|earlier|starting)\b/i.test(label)) return { code: "memory_salary_current" };
+  const asks = /\bhour(ly)?\b/i.test(label) ? "hour" : /annual|per year|yearly|\bbase salary\b|per annum/i.test(label) ? "year" : null;
+  const period = d.period ?? "year";
+  if (asks && asks !== period) return { code: "memory_salary_period" };
+  const lo = d.min ?? d.max, hi = d.max ?? d.min;
+  if (lo == null || hi == null) return { code: "memory_salary_box" };
+  // a number box takes one figure of digits; a yearly one is safe there (the form's label carries the unit)
+  if (type === "number" && (lo !== hi || period !== "year")) return { code: "memory_salary_box" };
+  if (period === "year") return { value: lo === hi ? `${lo}` : `${lo}-${hi}` };
+  return { value: lo === hi ? `${usd(lo)} per hour` : `${usd(lo)}–${usd(hi)} per hour` };
+}
+
+// ---------------------------------------------------------------------------------------------------- what to remember, as the form reads it
+
+/** One answer as classify() (lib/form.ts) reads it. expired: its day has passed, so it is not filled in. */
+export type Mem = { answer: string; data: SalaryData | null; expired: boolean };
+export type Memory = Record<string, Mem>;
+
+/** A Yes/No answer in the words of the form's list or box. */
+export const yesNo = (v: unknown): "Yes" | "No" | null => {
+  const s = typeof v === "string" ? v.trim().toLowerCase().replace(/[.!]+$/, "") : "";
+  return /^(?:yes|y|true|是)$/.test(s) ? "Yes" : /^(?:no|n|false|否)$/.test(s) ? "No" : null;
+};
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+/** A day as YYYY-MM-DD when the answer is exactly a day ("2027-06-01", "June 1, 2027", "6/1/2027"), else null: a date box takes only that. */
+export function isoDay(v: string): string | null {
+  const s = v.trim().replace(/\s+/g, " ");
+  let y: number, m: number, d: number;
+  let x = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);
+  if (x) { y = +x[1]; m = +x[2]; d = +x[3]; }
+  else if ((x = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s))) { m = +x[1]; d = +x[2]; y = +x[3]; }
+  else if ((x = /^([A-Za-z]{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})$/.exec(s))) { m = MONTHS.indexOf(x[1].slice(0, 3).toLowerCase()) + 1; d = +x[2]; y = +x[3]; }
+  else return null;
+  if (m < 1 || m > 12 || d < 1 || d > 31 || y < 2000 || y > 2100) return null;
+  const t = new Date(Date.UTC(y, m - 1, d));
+  if (t.getUTCMonth() !== m - 1) return null;
+  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+// ---------------------------------------------------------------------------------------------------- which question is which
+
+/** The label as one plain sentence: lower case, no punctuation, contractions spelled out, one sentence only; null when it holds more (a second
+ *  sentence, a bracket that says anything but "optional" or "yes/no", a new line). */
+export function sentenceOf(label: string): string | null {
+  let s = label.replace(/[‘’`´]/g, "'").replace(/ /g, " ").trim();
+  if (!s || /\n/.test(s)) return null;
+  s = s.replace(/\*+\s*$/, "").replace(/\(([^)]*)\)/g, (m, inner: string) => (/^\s*(?:optional|required|yes\s*\/\s*no|y\s*\/\s*n|select one|choose one)\s*$/i.test(inner) ? " " : m));
+  if (/[()[\]]/.test(s)) return null;
+  if (/[?!.]\s*\S/.test(s.replace(/[?!.\s]+$/, ""))) return null;
+  s = s.toLowerCase().replace(/won't/g, "will not").replace(/can't/g, "cannot").replace(/n't\b/g, " not").replace(/\bi'm\b/g, "i am").replace(/\byou're\b/g, "you are")
+    .replace(/\bwhat's\b/g, "what is").replace(/\bwhen's\b/g, "when is").replace(/'/g, "").replace(/\band\s*\/\s*or\b/g, "and").replace(/[^a-z0-9%$]+/g, " ").replace(/\s+/g, " ").trim();
+  return s.replace(/^(?:please|kindly) /, "").replace(/ please$/, "") || null;
+}
+
+const WILL = "(?:willing|open|able|prepared|ready|happy|comfortable|available|ok|okay)";
+const THIS = "(?:this|the|a|our) (?:role|position|job|opportunity|internship|work)";
+const COND = "(?: (?:for " + THIS + "|if (?:required|needed|necessary|offered " + THIS + ")|as needed|as required|when needed))?";
+const SH = "(?:nights?|evenings?|weekends?|holidays?|overnights?|night shifts?|evening shifts?|weekend shifts?|shifts?)";
+const SHIFTS = `${SH}(?: (?:and |or )?${SH})*`;
+const AFTER = "(?: (?:after|following|at the end of) (?:this|the|your) (?:internship|summer|co op|coop|program|term|work term))?(?: in (?:the )?(?:fall|spring|autumn|winter|summer|next (?:semester|term|year)))?";
+const DURING = "(?: (?:during|over|for) (?:the |this |your )?(?:internship|summer|term|program))?";
+const QUAL = "(?:earliest|earliest possible|earliest available|earliest potential|desired|preferred|available|anticipated|expected|potential|ideal|proposed)";
+const A_CAR = "(?:reliable |personal |own )*(?:car|vehicle|transportation|means of transportation)";
+
+const SENTENCES: [string, string[]][] = [
+  ["relocate", [`(?:are you|would you be|will you be) ${WILL} to (?:relocate|move)${COND}`, `(?:are you|would you be) open to (?:relocation|relocating)${COND}`,
+    `(?:would you|will you|do you) (?:consider|be willing to|plan to) (?:relocate|relocating|relocation)${COND}`, `(?:would you|will you) relocate${COND}`]],
+  ["travel", [`(?:are you|would you be|will you be) ${WILL} to travel(?: (?:for work|for business|occasionally))?${COND}`, `(?:can|could|will|would) you travel(?: (?:for work|for business))?${COND}`]],
+  ["night_weekend", [`(?:are you|would you be|will you be) ${WILL} to work (?:on |during |the )?${SHIFTS}${COND}`, `(?:can|could) you work (?:on |during |the )?${SHIFTS}${COND}`]],
+  ["return_school", [`(?:will you be|are you|do you plan to be|are you planning to be) (?:returning|going back) to (?:school|university|college|your studies)${AFTER}`,
+    `(?:do you plan to|are you planning to|do you intend to|will you) (?:return|go back) to (?:school|university|college)${AFTER}`]],
+  ["full_time", [`(?:are you|would you be) ${WILL} (?:to work|for|to take|to accept|to start) (?:a )?full time(?: (?:hours|work|employment|position|role|job|basis|schedule))?${DURING}`,
+    "(?:are you|would you be) (?:looking for|seeking|interested in) (?:a )?full time (?:employment|work|position|role|job)", `(?:can|could) you work full time${DURING}`]],
+  ["part_time", [`(?:are you|would you be) ${WILL} (?:to work|for|to take|to accept|to start) (?:a )?part time(?: (?:hours|work|employment|position|role|job|basis|schedule))?${DURING}`,
+    "(?:are you|would you be) (?:looking for|seeking|interested in) (?:a )?part time (?:employment|work|position|role|job)", `(?:can|could) you work part time${DURING}`]],
+  ["onsite", [`(?:are you|would you be) ${WILL} to (?:work|be) (?:on site|onsite|in office|in the office|in person|from the office|at the office|at our office|hybrid)(?: (?:full time|as needed|as required))?`,
+    "(?:are you|would you be) open to (?:a |an )?(?:hybrid|on site|onsite|in office|in person)(?: work)?(?: (?:schedule|arrangement|setup|model|environment|role|position))?",
+    `(?:are you|would you be) ${WILL} to (?:come|commute) (?:in )?to (?:the|our) office`]],
+  ["remote", [`(?:are you|would you be) ${WILL} to work (?:remotely|from home|remote)`, "(?:are you|would you be) open to (?:a |an )?(?:fully |full time )?remote(?: work| role| position| opportunity| arrangement| job)?"]],
+  ["driver_license", ["do you (?:have|hold|possess) (?:a |an )?(?:valid |current |active )*(?:(?:usa |us |state )*(?:drivers|driving|driver) licen[sc]e|licen[sc]ed driver)", "are you (?:a )?(?:licensed|valid) driver"]],
+  ["own_car", [`do you (?:own|have) (?:a |an |your own |access to (?:a |an )?)?${A_CAR}(?: to (?:get to|commute to) (?:work|the office))?`]],
+  ["start_date", [`(?:what is )?(?:your )?${QUAL} (?:start date|starting date)`, "(?:when|what date) (?:can|could|would|will) you (?:be available to |be able to )?(?:start|begin|join)(?: work| working)?",
+    "(?:when|what date) are you available(?: to start| to begin| to join)?", "(?:how soon|how quickly) (?:can|could) you (?:start|join|begin)", "(?:date available|availability to start|date you can start|date you are available to start)"]],
+  ["work_location", ["(?:where|in which (?:city|cities|location|locations|area|areas|state|states)) (?:would you (?:like|prefer|want) to work|do you (?:want|prefer|wish) to work|are you (?:looking|hoping) to work)",
+    "(?:what is |what are )?(?:your )?(?:preferred|desired|ideal|target) (?:work |job |office )?(?:locations?|cit(?:y|ies)|areas?)"]],
+  ["references", ["(?:your )?(?:professional )?references?", "(?:please )?(?:list|provide|include|share) (?:your |two |three |2 |3 )?(?:professional )?references?", "list of (?:professional )?references"]],
+];
+const RECOGNIZE = SENTENCES.map(([key, list]) => [key, list.map((s) => new RegExp(`^(?:${s})$`))] as const);
+// words that make a question one of the kinds that are never kept (a defense in depth: no sentence above holds these)
+const NOT_HERE = /\b(?:sponsor\w*|visa|authori[sz]\w*|citizen\w*|convict\w*|criminal|felony|relatives?|compete|signature|veteran|disabilit\w*|gender|race|ethnic\w*)\b/;
+
+/** Which of the kinds the question is, by its whole sentence; null when it is not one for certain (it then goes on as before). plain: the note
+ *  under the question is empty or one of the plain ones (a note may change what is asked: "Select Yes if ..."). */
+export function recognizeAnswer(label: string, plain = true): string | null {
+  if (!plain) return null;
+  const s = sentenceOf(label);
+  if (!s || NOT_HERE.test(s)) return null;
+  for (const [key, list] of RECOGNIZE) if (list.some((re) => re.test(s))) return key;
+  return null;
+}
+
+// ---------------------------------------------------------------------------------------------------- the words
+
+/** A line as it is stored: no prompt tags, one line, single spaces. */
+export const flat = (s: unknown) => (typeof s === "string" ? untag(s).replace(/\s+/g, " ").trim() : "");
+const chars = (s: string) => Array.from(s).length;
+export const saidIsKey = (v: unknown) => looksLikeKey(flat(v));
+const cleanSaid = (v: unknown) => { const s = flat(v); return s && !looksLikeKey(s) ? Array.from(s).slice(0, MAX_SAID).join("") : null; };
+
+export type Code = "unknown_key" | "never_stored" | "from_profile" | "bad_value" | "empty" | "too_long" | "key_shaped" | "version_required" | "changed" | "gone" | "not_found";
+export type Item = { key: string; kind: Kind; name: L; sample: string; fallback: L; stale: boolean; profile: boolean; interns: boolean;
+  set: boolean; answer: string | null; data: SalaryData | null; expires_on: string | null; expired: boolean;
+  by: Who | null; at: string | null; version: number; said: string | null };
+export type Fail = { ok: false; code: Code; message: string; why?: string; current?: Item; length?: number };
+const MESSAGES: Record<Code, string> = {
+  unknown_key: "There is no such kind of question. See `answers list` for the keys.",
+  never_stored: "Answers to that kind of question are never kept (sponsorship, work authorization, who the user is, a criminal record, relatives, a non-compete, signatures, voluntary questions). Nothing was saved.",
+  from_profile: "This one comes from the target places in the profile, not from here. Change them with `profile set`. Nothing was saved.",
+  bad_value: "That is not a value this question takes. Nothing was saved.",
+  empty: "The answer is empty. Nothing was saved.",
+  too_long: `An answer is at most ${MAX_ANSWER} characters. Nothing was saved: shorten it.`,
+  key_shaped: "The text looks like a password or access key. Keys are never stored here. Nothing was saved.",
+  version_required: "Send the item's `version` as `answers list` gave it.",
+  changed: "This answer was changed by someone else since you read it (see current). Nothing was saved: read it again, then change it.",
+  gone: "This answer was deleted since you read it. Nothing was saved.",
+  not_found: "There is no such answer to restore.",
+};
+const fail = (code: Code, more: Partial<Fail> = {}): Fail => ({ ok: false, code, message: MESSAGES[code], ...more });
+
+type Row = { id: number; key: string; answer: string | null; data: SalaryData | null; expires_on: string | null; removed: boolean; said: string | null; by: Who; version: number; created_at: string; updated_at: string };
+export type Db = { q: <T>(sql: string, params?: unknown[]) => Promise<T[]> };
+const COLS = `id::int, key, answer, data, to_char(expires_on, 'YYYY-MM-DD') as expires_on, removed, said, by, version,
+  to_char(created_at at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as created_at, to_char(updated_at at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as updated_at`;
+export const dayIn = (tz: string | null | undefined, d: Date) => { try { return new Intl.DateTimeFormat("en-CA", { timeZone: tz || "UTC", year: "numeric", month: "2-digit", day: "2-digit" }).format(d); } catch { return d.toISOString().slice(0, 10); } };
+const plusDays = (day: string, n: number) => { const t = new Date(`${day}T00:00:00Z`); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+
+const shown = (cat: Cat, r: Row | undefined, today: string): Item => {
+  const live = !!r && !r.removed && (r.answer != null || r.data != null);
+  return { key: cat.key, kind: cat.kind, name: cat.name, sample: cat.sample, fallback: cat.fallback, stale: !!cat.stale, profile: !!cat.profile, interns: !!cat.interns,
+    set: live, answer: live ? r!.answer : null, data: live ? r!.data : null, expires_on: live ? r!.expires_on : null, expired: live && !!r!.expires_on && r!.expires_on < today,
+    by: r?.by ?? null, at: r?.updated_at ?? null, version: r?.version ?? 0, said: r?.said ?? null };
+};
+
+/** The value of one answer as it is stored, or why it cannot be. */
+function clean(cat: Cat, input: Record<string, unknown>): { ok: true; answer: string; data: SalaryData | null } | Fail {
+  if (cat.kind === "salary") {
+    const s = cleanSalary(input);
+    return s.ok ? { ok: true, answer: salaryText(s.data), data: s.data } : fail("bad_value", { why: s.why });
+  }
+  if (cat.kind === "yesno") {
+    const a = yesNo(input.answer);
+    return a ? { ok: true, answer: a, data: null } : fail("bad_value", { why: "This question takes \"Yes\" or \"No\"." });
+  }
+  const text = flat(input.answer);
+  if (!text) return fail("empty");
+  if (looksLikeKey(text)) return fail("key_shaped");
+  if (chars(text) > MAX_ANSWER) return fail("too_long", { length: chars(text) });
+  return { ok: true, answer: text, data: null };
+}
+
+export function answerStore(db: Db) {
+  const rows = (userId: string) => db.q<Row>(`select ${COLS} from answer_memory where user_id = $1 order by id`, [userId]);
+  const view = (rs: Row[], today: string) => CATS.map((c) => shown(c, rs.find((r) => r.key === c.key), today));
+
+  /** Every kind, in order: the user's answer when there is one, else just what the app does without one. */
+  async function list(userId: string, tz?: string | null) {
+    const today = dayIn(tz, new Date()), rs = await rows(userId);
+    const items = view(rs, today);
+    const mine = rs.filter((r) => r.by === "ai" && dayIn(tz, new Date(r.updated_at)) === today);
+    return { items, count: items.filter((i) => i.set).length, ai_today: { changed: mine.filter((r) => !r.removed).length, removed: mine.filter((r) => r.removed).length } };
+  }
+
+  /** What the form rules read: only live answers, each with whether its day has passed. */
+  async function forForm(userId: string, tz?: string | null): Promise<Memory> {
+    const today = dayIn(tz, new Date());
+    const out: Memory = {};
+    for (const r of await rows(userId)) if (!r.removed && (r.answer != null || r.data != null)) out[r.key] = { answer: r.answer ?? "", data: r.data, expired: !!r.expires_on && r.expires_on < today };
+    return out;
+  }
+
+  const versionOf = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 ? (v as number) : null);
+
+  /** Say the answer to one kind of question. input: { answer } (Yes/No or words), or for the salary { mode, min, max, period }; expires_on: a day,
+   *  or "none" for no end (a kind that goes stale gets EXPIRES_DAYS from today when nothing is said). version: the one `list` gave (0 or left out for a kind never set). */
+  async function set(userId: string, key: unknown, input: Record<string, unknown>, version: unknown, by: Who, said?: unknown, tz?: string | null): Promise<{ ok: true; item: Item; unchanged?: true } | Fail> {
+    const cat = catOf(key);
+    if (!cat) return isNever(key) ? fail("never_stored") : fail("unknown_key");
+    if (cat.profile) return fail("from_profile");
+    if (saidIsKey(said)) return fail("key_shaped");
+    const c = clean(cat, input);
+    if (!c.ok) return c;
+    const today = dayIn(tz, new Date());
+    const ex = input.expires_on;
+    let expires: string | null;
+    if (ex === "none" || ex === null) expires = null;
+    else if (typeof ex === "string" && ex) { expires = isoDay(ex); if (!expires || expires < today) return fail("bad_value", { why: "expires_on is a day from today on (YYYY-MM-DD), or \"none\"." }); }
+    else expires = cat.stale ? plusDays(today, EXPIRES_DAYS) : null;
+    const rs = await rows(userId), row = rs.find((r) => r.key === cat.key);
+    const v = versionOf(version);
+    if (row && v === null) return fail("version_required", { current: shown(cat, row, today) });
+    if (row && v !== row.version) return fail("changed", { current: shown(cat, row, today) });
+    if (!row && v !== null && v !== 0) return fail("changed");
+    if (row && !row.removed && row.answer === c.answer && JSON.stringify(row.data) === JSON.stringify(c.data) && row.expires_on === expires) return { ok: true, item: shown(cat, row, today), unchanged: true };
+    const data = c.data ? JSON.stringify(c.data) : null;
+    let got: { id: number }[];
+    if (row) got = await db.q(`update answer_memory set answer = $3, data = $4::jsonb, expires_on = $5, removed = false, said = $6, by = $7, version = version + 1, updated_at = now()
+      where id = $1 and user_id = $2 and version = $8 returning id::int`, [row.id, userId, c.answer, data, expires, cleanSaid(said), by, row.version]);
+    else got = await db.q(`insert into answer_memory (user_id, key, answer, data, expires_on, said, by) values ($1, $2, $3, $4::jsonb, $5, $6, $7) on conflict do nothing returning id::int`,
+      [userId, cat.key, c.answer, data, expires, cleanSaid(said), by]);
+    const next = await rows(userId);
+    if (!got.length) return fail("changed", { current: shown(cat, next.find((r) => r.key === cat.key), today) });
+    return { ok: true, item: shown(cat, next.find((r) => r.key === cat.key), today) };
+  }
+
+  /** Delete an answer: the kind goes back to the default way. The row is kept (removed): restore() puts it back. Answers `removed.version`, which restore needs. */
+  async function remove(userId: string, key: unknown, version: unknown, by: Who, said?: unknown, tz?: string | null): Promise<{ ok: true; removed: { key: string; version: number }; unchanged?: true } | Fail> {
+    const cat = catOf(key);
+    if (!cat) return isNever(key) ? fail("never_stored") : fail("unknown_key");
+    if (saidIsKey(said)) return fail("key_shaped");
+    const today = dayIn(tz, new Date()), row = (await rows(userId)).find((r) => r.key === cat.key);
+    if (!row || row.removed) return fail("gone");
+    const v = versionOf(version);
+    if (v === null) return fail("version_required", { current: shown(cat, row, today) });
+    if (v !== row.version) return fail("changed", { current: shown(cat, row, today) });
+    const got = await db.q<{ version: number }>(`update answer_memory set removed = true, said = $3, by = $4, version = version + 1, updated_at = now() where id = $1 and user_id = $2 and version = $5 and not removed returning version::int`,
+      [row.id, userId, cleanSaid(said), by, row.version]);
+    if (!got.length) return fail("changed", { current: shown(cat, (await rows(userId)).find((r) => r.key === cat.key), today) });
+    return { ok: true, removed: { key: cat.key, version: got[0].version } };
+  }
+
+  /** Undo a delete (the page's "undo"): the answer is back as it was. `version` is the one remove() answered. */
+  async function restore(userId: string, key: unknown, version: unknown, by: Who = "user", tz?: string | null): Promise<{ ok: true; item: Item } | Fail> {
+    const cat = catOf(key);
+    if (!cat) return fail("unknown_key");
+    const today = dayIn(tz, new Date()), row = (await rows(userId)).find((r) => r.key === cat.key);
+    if (!row) return fail("not_found");
+    const v = versionOf(version);
+    if (v === null) return fail("version_required");
+    if (!row.removed || row.version !== v) return fail("changed", { current: shown(cat, row, today) });
+    const got = await db.q(`update answer_memory set removed = false, by = $3, version = version + 1, updated_at = now() where id = $1 and user_id = $2 and version = $4 and removed returning id::int`, [row.id, userId, by, row.version]);
+    if (!got.length) return fail("changed");
+    return { ok: true, item: shown(cat, (await rows(userId)).find((r) => r.key === cat.key), today) };
+  }
+
+  return { list, forForm, set, remove, restore };
+}
+export type AnswerStore = ReturnType<typeof answerStore>;

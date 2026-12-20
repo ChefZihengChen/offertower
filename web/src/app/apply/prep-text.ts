@@ -42,6 +42,19 @@ export function hintText(t: T, h: Hint | undefined): string | null {
     case "salary_fit":
       return t(`原帖的薪资范围是 ${d[0]}，但它要求 ${d[1]} 年以上工作经验，你档案里是 ${d[2]} 年，所以没有替你定数字，请自己决定。`,
                `The posted range is ${d[0]}, but the posting asks for ${d[1]}+ years of work and your profile shows ${d[2]}, so no number was picked for you: decide it yourself.`);
+    // the user's own saved answers (lib/answers.ts): why one was not filled in
+    case "salary_self":
+      return t("你设了期望薪资总是自己填，所以这一题留给你。（可在「设置 → 你的答案」改）", "You chose to always fill in the expected salary yourself, so this one is left for you. (Change it in Settings → Your answers.)");
+    case "memory_expired":
+      return t("你以前回答过这类题，但答案过期了，所以没有填：请自己答，或到「设置 → 你的答案」重新确认。", "You answered this kind of question before, but the answer has expired, so it was not filled in: answer it yourself, or confirm it again in Settings → Your answers.");
+    case "memory_option":
+      return t("你以前回答过这类题，但这里的选项里没有和它完全对得上的，所以没有替你选，请自己答。", "You answered this kind of question before, but no option here matches it exactly, so none was chosen for you: answer it yourself.");
+    case "memory_salary_current":
+      return t("这一题问的像是现在或以前的薪资，不是期望薪资，所以没有填你存的数字，请自己填。", "This looks like it asks about a current or past salary, not the expected one, so your saved figure was not used: fill it in yourself.");
+    case "memory_salary_period":
+      return t("你存的薪资单位（年薪或时薪）和这一题要的不一样，没有替你换算，请自己填。", "The unit of your saved salary (per year or per hour) is not the one this question asks for, and nothing was converted: fill it in yourself.");
+    case "memory_salary_box":
+      return t("这个框只能填一个数字，而你存的是一个区间（或时薪），所以没有填，请自己定。", "This box takes one number, and what you saved is a range (or an hourly figure), so it was not filled in: decide it yourself.");
     case "visa_option":
       return t("选项里没有一项和你档案里的签证身份完全对得上，请自己选。", "No option matches the visa status in your profile exactly: choose it yourself.");
     case "elsewhere":

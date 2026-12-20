@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { ensureProfile, requireUser } from "@/lib/auth";
 import { getProfile, LOCAL_ZONE } from "@/lib/feed";
-import { APPLY_AUTH } from "@/lib/labels";
+import { APPLY_AUTH, PLACES } from "@/lib/labels";
 import { getT } from "@/lib/locale";
 import { titled } from "@/lib/page-title";
 import { refreshView } from "@/lib/refresh";
@@ -20,7 +20,10 @@ import { profileLogLine } from "@/components/guard-text";
 import { SETTINGS_OPEN, readOpen } from "@/components/open-sections";
 import { OpenAll, Section, SectionGroup, Sections } from "@/components/Sections";
 import { btn, link, page } from "@/components/ui";
+import { NEVER, NEVER_NOTE } from "@/lib/answers";
+import { answers as savedAnswers } from "@/lib/answers-server";
 import { AiTool } from "./AiTool";
+import { AnswersList } from "./AnswersList";
 import { BigCompanies } from "./BigCompanies";
 import { BigSummary } from "./big-summary";
 import { Language } from "./Language";
@@ -77,6 +80,9 @@ export default async function Settings() {
   const [wResume, wAnswers] = await Promise.all([writing.list(user.id, "resume", LOCAL_ZONE), writing.list(user.id, "answers", LOCAL_ZONE)]);
   const wNow = (l: typeof wResume) => ({ count: l.count, changed: l.changed, aiToday: l.ai_today.added + l.ai_today.changed + l.ai_today.removed > 0 });
   const wAt = await readNow();
+  // the user's saved answers to the common form questions (AnswersList.tsx); the preferred work location is the profile's target places, not stored twice
+  const saved = await savedAnswers.list(user.id, LOCAL_ZONE);
+  const placesText = (p.target_places ?? []).includes("anywhere") ? "" : (p.target_places ?? []).map((x) => PLACES[x]?.[locale] ?? "").filter(Boolean).join(locale === "zh" ? "、" : "; ");
   return (
     <div className={page.work}>
       <div className="mb-1 flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -98,6 +104,13 @@ export default async function Settings() {
             <p className={about}>{t("很多申请表都会问这几题。在这里定一次，以后每张表都按它准备答案，并且每次都标黄，让你提交前核对。选项对不上时不会硬选，会留空给你。",
               "Many application forms ask these. Set them once: every form's answers are prepared from them and marked in yellow for you to check before you submit. When no option matches, the question is left blank for you.")}</p>
             <StandardAnswers locale={locale} legal={legal} visa={p.visa_status ?? null} f1Work={f1Work(p.onboarding)} needsSponsor={p.needs_sponsor ?? null} voluntary={voluntaryOf(p.onboarding)} />
+          </Section>
+          {/* the common questions every form asks again (expected salary, earliest start, relocating ...): saved once, used on every form; the summary says how many */}
+          <Section {...at("your-answers")} title={t("你的答案", "Your answers")} summary={t(`${saved.count} 题已答`, `${saved.count} answered`)}
+            missing={saved.items.some((i) => i.expired) ? t("有答案过期了，要再确认", "An answer has expired: confirm it again") : ""}>
+            <p className={about}>{t("申请表常问的几类题（期望薪资、最早到岗、愿不愿意搬家……）。答一次，以后每张表都按它准备答案，并且每次都标黄，让你提交前核对；已经准备好的材料也会跟着变。没答过的题照「现在的默认做法」。你的 AI 也能在聊天里照你的原话帮你存，这里都看得到、改得了。",
+              "The questions forms keep asking (expected salary, earliest start, willing to relocate ...). Answer once: every form's answers are prepared from it and marked in yellow for you to check, and materials already made follow it. A question you have not answered keeps the default way shown. Your AI can also save one in a chat from your own words; you can see and change it here.")}</p>
+            <AnswersList locale={locale} initial={saved} places={placesText} never={NEVER} neverNote={NEVER_NOTE} />
           </Section>
         </SectionGroup>
         <SectionGroup id="writing" title={t("写法", "Writing")}>

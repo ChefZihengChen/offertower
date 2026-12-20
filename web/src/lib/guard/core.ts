@@ -44,6 +44,7 @@ export const WATCHED = {
   // auto_*: where the page's own run of a task stands (lib/tailor-run.ts): the app's bookkeeping, not a decision of anybody's
   tasks: { pk: ["id"], ignore: ["tries", "last_error", "fetched_at", "auto_state", "auto_step", "auto_error", "auto_at", "auto_draft", "auto_run"] },
   form_drafts: { pk: ["card_id"], ignore: ["state", "error", "cost_usd", "started_at", "done_at"] },   // the form drafting runs in the background
+  answer_memory: { pk: ["id"], ignore: [] },   // the user's saved answers to the common form questions (lib/answers.ts): every column is somebody's decision
   writing_prefs: { pk: ["id"], ignore: [] },   // the user's lists of how things are written (lib/writing.ts): every column is somebody's decision (updated_at too: "today" counts from it)
 } as const;
 export type WatchedTable = keyof typeof WATCHED;

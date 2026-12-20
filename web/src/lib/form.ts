@@ -6,6 +6,7 @@ import { outbound } from "./guard/outbound.ts";
 import type { Agreed, Profile, Told } from "./types";
 import { asideIn, askedInForeign, foreignIn, IN_ENGLISH, NO_ASIDE } from "./resume-text.mjs";
 import type { VoluntaryAnswers } from "./voluntary";
+import { isoDay, recognizeAnswer, salaryFill, yesNo, type Memory } from "./answers.ts";
 
 export type Ats = "greenhouse" | "ashby" | "lever";
 export type QType = "text" | "textarea" | "select" | "multi" | "file" | "checkbox" | "location" | "date" | "number" | "education";
@@ -18,7 +19,7 @@ export type Question = {
   kind: QKind; value: string; source: string;
   /** "legal" (work authorization or sponsorship) or "voluntary" (a self-identification answer): filled from the profile, so
    *  the page and the extension mark it for the user to check. Set by withCheck, only on a question that has a value. */
-  check?: "legal" | "voluntary" | "ai";
+  check?: "legal" | "voluntary" | "ai" | "memory";
   /** hint: why the question is the user's, or what a pre-filled answer rests on. draft: a written answer that failed
    *  the fact check, shown for the user to correct and never filled in. fact_ids: what a written answer cites. agreed: the mark the
    *  user called it still right by. */
@@ -180,6 +181,9 @@ export type Known = {
   /** The user's fixed answers to voluntary self-identification questions (lib/voluntary.ts). Left out, those questions
    *  stay the user's: the stored pack never holds these answers, they are put in when the page is read. */
   voluntary?: VoluntaryAnswers;
+  /** The user's own saved answers to the common questions (lib/answers.ts), read when the page is read and never kept in the stored pack. Left out, those
+   *  questions go on as before. */
+  memory?: Memory;
 };
 
 export function knownOf(p: Profile, extra: { degree: string; grad: string; authorized: string; sponsor: string; salary: string }): Known {
@@ -1136,13 +1140,15 @@ function voluntaryQuestion(r: Raw, vol: VoluntaryAnswers | undefined, q: (kind: 
 
 /** Mark the questions filled from the profile that the user must check: work authorization and sponsorship ("legal"), and
  *  the voluntary answers ("voluntary"). Only a question with a value; the page and the extension show it in yellow. */
-export function withCheck<T extends Pick<Question, "kind" | "source" | "value"> & Partial<Pick<Question, "type" | "options">>>(qs: T[]): (T & { check?: "legal" | "voluntary" | "ai" })[] {
+export function withCheck<T extends Pick<Question, "kind" | "source" | "value"> & Partial<Pick<Question, "type" | "options">>>(qs: T[]): (T & { check?: "legal" | "voluntary" | "ai" | "memory" })[] {
   return qs.map((x) => {
     // Safety net for any answer the AI gave to a question that has a list of options, whatever the field type (and any checkbox):
     // shown for the user to verify, since the rules may have missed that it was an agreement or a personal question.
     // Written text with no list is checked against the facts instead.
     if (x.kind === "ai" && x.value) return { ...x, check: "ai" as const };
     if (x.kind !== "profile" || !x.value) return x;
+    // an answer the user gave once and the app reuses (lib/answers.ts): always marked, "filled from what you answered before, please check"
+    if (x.source === "memory") return { ...x, check: "memory" as const };
     return x.source === "authorized" || x.source === "sponsor" ? { ...x, check: "legal" as const } : x.source === "voluntary" ? { ...x, check: "voluntary" as const } : x;
   });
 }
@@ -1153,6 +1159,25 @@ export function withCheck<T extends Pick<Question, "kind" | "source" | "value"> 
 export function legalPreview(k: Known): { authorized: string; sponsor: string } {
   const ask = (label: string) => legalAnswer(label, "", k, { country: "US" })?.v ?? "";
   return { authorized: ask("Are you legally authorized to work in the United States?"), sponsor: ask("Will you now or in the future require visa sponsorship?") };
+}
+
+/** A question that is, by its whole sentence, one of the common ones the user answered once (lib/answers.ts): their answer (a list of options only when exactly
+ *  one says it), or why it stays theirs (the answer's day has passed, or no option says it). null: not one of those, or nothing was saved for it, so the question
+ *  goes on as before. Never reached by a legal, consent or self-identification question: classify answers those first. */
+function memoryQuestion(r: Raw, k: Known, q: (kind: QKind, value?: string, source?: string, hint?: Hint) => Question, mine: (source: string, hint: Hint) => Question): Question | null {
+  if (!k.memory || !["text", "textarea", "select", "date"].includes(r.type)) return null;
+  const key = recognizeAnswer(r.label, plainNote(r.description));
+  const m = key ? k.memory[key] : undefined;
+  if (!key || !m) return null;
+  if (r.type === "date" && key !== "start_date") return null;
+  if (key === "references" && r.options.length) return null;
+  if (m.expired) return mine("memory", { code: "memory_expired", data: key });
+  let v = m.answer;
+  if (r.type === "date") v = isoDay(v) ?? "";
+  else if (r.options.length) v = pickOption(r.options, v);
+  // yes or no for a text box: the word itself
+  else if (yesNo(v)) v = yesNo(v)!;
+  return v ? q("profile", v, "memory", { code: "memory", data: key }) : mine("memory", { code: "memory_option", data: key });
 }
 
 /** Fixed rules first; what they leave to the model is kind "ai" with an empty value. */
@@ -1212,6 +1237,12 @@ export function classify(rows: Raw[], k0: Known, c: Ctx = {}): Question[] {
       if (o) return q("profile", o, "country", { code: "country", data: k.location });
     }
 
+    // one of the common questions the user answered once (lib/answers.ts): their answer, not the AI's and not checked against the facts
+    {
+      const m = memoryQuestion(r, k, q, mine);
+      if (m) return m;
+    }
+
     {
       const hit = RULES.find(([re]) => re.test(r.label) || (isSys(r.id, r.label) && re.test(r.id)));
       const core = ownCore(r.label);
@@ -1229,6 +1260,14 @@ export function classify(rows: Raw[], k0: Known, c: Ctx = {}): Question[] {
         return mine(field, { code: "someone_else" });
       }
       if (field === "salary") {
+        // the user's own choice about the expected salary (lib/answers.ts): always theirs to fill, or their own figure; "default" is the rule below
+        const m = k.memory?.salary?.data;
+        if (m?.mode === "self") return mine("salary", { code: "salary_self" });
+        if (m?.mode === "fixed") {
+          if (r.options.length) return mine("salary", { code: "memory_option", data: "salary" });
+          const f = salaryFill(r.label, r.type, m);
+          return "value" in f ? q("profile", f.value, "memory", { code: "memory", data: "salary" }) : mine("salary", { code: f.code });
+        }
         const s = salaryFor(r.label, r.type, c);
         return s.value ? q("profile", s.value, field, s.hint) : mine(field, s.hint);
       }
