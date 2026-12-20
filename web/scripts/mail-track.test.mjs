@@ -700,3 +700,32 @@ test("night2-d: Undo after 'I applied' on a SAVED job puts the decision and its 
   assert.equal(await K.undoMark(U, c.b), true);
   assert.deepEqual(await row(c.b), wb);
 });
+
+test("night2-d round 3: 'Undo Applied' on a SAVED job that moved on since (so it falls back to 'did not apply') and 'I did not apply' keep it saved, never wanted; applied again it is wanted", async () => {
+  const c = await pair();
+  const row = (id) => db.one("select decision, decided_at::text as d, applied_at is not null as applied from cards where id = $1", [id]);
+  const tasks = async (id) => (await db.q("select 1 from tasks where card_id = $1 and kind = 'tailor' and status = 'open'", [id])).length;
+  await pg.query("update cards set applied_at = null, stage = null, stage_at = null, apply_clicked = null, unapplied = null, decision = 'saved', decided_at = '2026-01-02T03:04:05Z' where id = $1", [c.a]);
+  await db.q("delete from card_updates where card_id = $1", [c.a]);
+  const saved = await row(c.a);
+  // a later change on record: the undo falls back to unapply, which must not leave the job wanted
+  await K.markApplied(U, c.a, "user");
+  await K.setStage(U, c.a, "interview", {});
+  assert.equal(await K.undoMark(U, c.a), true);
+  assert.deepEqual([(await row(c.a)).decision, (await row(c.a)).d, (await row(c.a)).applied], [saved.decision, saved.d, false]);
+  assert.equal(await tasks(c.a), 0, "no tailor task for a saved job");
+  // "I did not apply after all" (the Applications page): the same
+  await pg.query("update cards set unapplied = null where id = $1", [c.a]);
+  await K.markApplied(U, c.a, "user");
+  assert.equal(await K.unapply(U, c.a), true);
+  assert.equal((await row(c.a)).decision, "saved");
+  // and taken back ("I did apply"): it is the wanted one that marking makes
+  assert.deepEqual(await K.reapply(U, c.a), { changed: true });
+  assert.deepEqual([(await row(c.a)).decision, (await row(c.a)).applied], ["want", true]);
+  // a job that was wanted before stays wanted through unapply
+  await pg.query("update cards set applied_at = null, stage = null, stage_at = null, apply_clicked = null, unapplied = null, decision = 'want' where id = $1", [c.b]);
+  await db.q("delete from card_updates where card_id = $1", [c.b]);
+  await K.markApplied(U, c.b, "user");
+  await K.unapply(U, c.b);
+  assert.equal((await row(c.b)).decision, "want");
+});

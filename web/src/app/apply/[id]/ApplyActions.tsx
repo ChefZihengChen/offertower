@@ -6,7 +6,7 @@ import { resumeAi, stopAi } from "@/components/guard-client";
 import { onwardFillText } from "@/components/guard-text";
 import { aiLogLink, fillStopped, starting } from "@/components/stage-text";
 import { StageTag } from "@/components/StageTag";
-import { toast } from "@/components/Toast";
+import { announce, toast } from "@/components/Toast";
 import { btn, link as linkLook } from "@/components/ui";
 import { refreshGuard, useGuardState } from "@/components/useGuardState";
 import { press, useJob, type Job } from "@/components/useStages";
@@ -111,10 +111,12 @@ export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = f
   async function run(action: string) {
     setBusy(true);
     setNote(null);
-    const r = await press({ cardId: id }, action);
+    // "Undo Applied" is the same undo as the note's (the job is as it was before the mark: a saved job stays saved, no AI task is opened)
+    const r = await press({ cardId: id }, action === "unapplied" ? "undo_applied" : action);
     setBusy(false);
     if (!r.ok) setNote(errorText(locale, r.code));
     else if (action === "applied" || action === "unapplied") tellMark(id, action === "applied");   // saved: tell the extension's batch
+    if (r.ok && action === "unapplied") { toast(null); announce(t(`${name}：已撤销「已投」`, `${name}: "Applied" undone`)); }   // the "marked as applied" note and what a screen reader heard are over
     if (r.ok && (action === "applied" || action === "unapplied")) setSentAt(applied);   // the buttons stay off until the page shows the new state
     if (r.ok && action === "applied") toastApplied(t, locale, { name, cardId: id, after: () => router.refresh() });   // 5 seconds, Undo puts it all back
     router.refresh();

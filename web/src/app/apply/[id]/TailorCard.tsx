@@ -5,7 +5,7 @@ import { SaveButton } from "@/components/SaveButton";
 import { StageTag } from "@/components/StageTag";
 import { StepLink } from "@/components/StepLink";
 import { addWhat, canAdd, costLine, quoteOf, reasonWord, starting, whereWord, whyNotMade, type Refused } from "@/components/stage-text";
-import { toast } from "@/components/Toast";
+import { announce, toast } from "@/components/Toast";
 import { btn } from "@/components/ui";
 import { press, useJob, type Job } from "@/components/useStages";
 import { tFor, type Locale } from "@/lib/i18n";
@@ -119,9 +119,11 @@ export function AppliedAnyway({ locale, id, applied, name }: { locale: Locale; i
   if (sentAt !== null && applied !== sentAt) setSentAt(null);   // the page showed the new state: the button is free again (for the Undo, or the next press)
   async function run() {
     setBusy(true);
-    const r = await press({ cardId: id }, applied ? "unapplied" : "applied");
+    // "Undo Applied" is the note's own undo (the job is as it was before the mark: a saved job stays saved, no AI task is opened)
+    const r = await press({ cardId: id }, applied ? "undo_applied" : "applied");
     setBusy(false);
     if (!r.ok) return toast({ bad: true, text: errorText(locale, r.code) });
+    if (applied) { toast(null); announce(t(`${name}：已撤销「已投」`, `${name}: "Applied" undone`)); }
     setSentAt(applied);
     tellMark(id, !applied);
     if (!applied) toastApplied(t, locale, { name, cardId: id, after: () => router.refresh() });   // 5 seconds, Undo puts it all back

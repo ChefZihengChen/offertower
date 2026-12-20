@@ -58,9 +58,12 @@ test("4. every 'I applied' button shows the 5-second Undo, and the server's undo
   walk("app"); walk("components");
   const known = new Set(["app/apply/ReadyList.tsx", "app/apply/[id]/ApplyActions.tsx", "app/apply/[id]/TailorCard.tsx", "app/apply/StartArea.tsx"]);
   for (const p of sends) assert.ok(known.has(p), `${p} sends "applied": it must give the Undo too`);
+  // the job page's own "Undo Applied" buttons are the note's undo (undo_applied): a saved job stays saved, no AI task is opened
+  assert.match(read("app/apply/[id]/ApplyActions.tsx"), /action === "unapplied" \? "undo_applied" : action/);
+  assert.match(read("app/apply/[id]/TailorCard.tsx"), /applied \? "undo_applied" : "applied"/);
   // the Ready list keeps the row in place (buttons off) for the length of the Undo, so a double click cannot mark the next row that moved up
   const ready = read("app/apply/ReadyList.tsx");
-  assert.match(ready, /hold\(job\.cardId, true\);[\s\S]*await send\("applied"\)/, "the row is held before the request goes");
+  assert.match(ready, /hold\(job, true\);[\s\S]*await send\("applied"\)/, "the row is held before the request goes");
   assert.match(ready, /APPLIED_UNDO_MS \+ 300/);
   assert.match(ready, /data-applied onClick=\{\(\) => void applied\(\)\} disabled=\{busy \|\| held\}/);
   assert.match(ready, /data-ready-held/);

@@ -52,11 +52,15 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
   // values the app does not know are left out, and said (the user's AI otherwise believes they were saved)
   const unknownValues: Record<string, string[]> = {};
   for (const [k, known] of [["target_roles", FUNCTION], ["target_places", PLACES]] as const) {
-    const bad = (Array.isArray(b[k]) ? b[k] as unknown[] : []).filter((r) => !(typeof r === "string" && Object.hasOwn(known, r))).map((r) => String(r).slice(0, 40));
-    if (bad.length) unknownValues[k] = bad;
+    const given = Array.isArray(b[k]) ? b[k] as unknown[] : [];
+    const unknown = given.filter((r) => !(typeof r === "string" && Object.hasOwn(known, r))).map((r) => String(r).slice(0, 40));
+    if (unknown.length) unknownValues[k] = unknown;
+    // the user's AI handed in only values the app does not know: the answer already there is not emptied (an empty list still clears it)
+    if (opts.fromAgent && given.length && unknown.length === given.length)
+      return NextResponse.json({ error: "bad_values", field: k, not_known: unknown, valid: Object.keys(known) }, { status: 400 });
   }
-  if ("target_roles" in b) put("target_roles", (Array.isArray(b.target_roles) ? b.target_roles : []).filter((r) => typeof r === "string" && r in FUNCTION), "::text[]");
-  if ("target_places" in b) put("target_places", (Array.isArray(b.target_places) ? b.target_places : []).filter((r) => typeof r === "string" && r in PLACES), "::text[]");
+  if ("target_roles" in b) put("target_roles", (Array.isArray(b.target_roles) ? b.target_roles : []).filter((r) => typeof r === "string" && Object.hasOwn(FUNCTION, r)), "::text[]");
+  if ("target_places" in b) put("target_places", (Array.isArray(b.target_places) ? b.target_places : []).filter((r) => typeof r === "string" && Object.hasOwn(PLACES, r)), "::text[]");
   for (const k of ["school", "major", "display_name"]) if (k in b) put(k, str(b[k]));
   if ("degree" in b) put("degree", ["bachelor", "master", "phd", "other"].includes(String(b.degree)) ? b.degree : null);
   if ("seeking" in b) {

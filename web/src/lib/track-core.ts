@@ -303,7 +303,17 @@ export function trackWith({ q, one }: Db) {
                                                         'due_on', due_on, 'snooze_until', snooze_until),
               applied_at = null, apply_clicked = null, stage = null, stage_at = null, due_on = null, snooze_until = null, ask_dismissed_at = now()
         where id = $1 and user_id = $2 and applied_at is not null returning id::int`, [cardId, userId]);
-    return !!r;
+    if (!r) return false;
+    // a job that was saved before "I applied" (which made it a wanted one) goes back to saved: "not applied after all" must not leave it wanted
+    // (a wanted job gets a tailor task, and the page says the AI is on it). Only while it is still the wanted one that mark made.
+    // (the latest mark of this job only: an older one must not change what a later mark of a wanted job left)
+    const mark = await one<{ id: number; from_decision: string | null; from_decided_at: string | null }>(
+      `select id::int, from_decision, from_decided_at::text from card_updates
+        where card_id = $1 and user_id = $2 and from_stage is null and to_stage = 'applied' and status = 'confirmed' and undone_at is null order by id desc limit 1`, [cardId, userId]);
+    if (mark?.from_decision) {
+      await q(`update cards set decision = $3, decided_at = $4::timestamptz where id = $1 and user_id = $2 and decision = 'want'`, [cardId, userId, mark.from_decision, mark.from_decided_at]);
+    }
+    return true;
   }
 
   /** The 5-second "Undo" after "I applied" (Zane, 2026-12-20, night-run question 4): the job is as it was before the click. Not "I did not apply
@@ -334,7 +344,11 @@ export function trackWith({ q, one }: Db) {
               stage = coalesce(unapplied->>'stage', 'applied'), stage_at = (unapplied->>'stage_at')::timestamptz,
               due_on = (unapplied->>'due_on')::date, snooze_until = (unapplied->>'snooze_until')::date, ask_dismissed_at = null, unapplied = null
         where id = $1 and user_id = $2 and applied_at is null and unapplied is not null returning id::int`, [cardId, userId]);
-    if (r) return { changed: true };
+    if (r) {
+      // applied again: a job that went back to saved (see unapply) is a wanted one again, as marking it applied makes it
+      await q("update cards set decision = 'want', decided_at = now() where id = $1 and user_id = $2 and decision = 'saved'", [cardId, userId]);
+      return { changed: true };
+    }
     return markApplied(userId, cardId, "user");
   }
 

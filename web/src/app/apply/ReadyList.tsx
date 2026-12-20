@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { companyWord } from "@/components/company";
 import { toast } from "@/components/Toast";
@@ -44,26 +45,29 @@ export function ReadyList({ locale, jobs, quota, ai }: { locale: Locale; jobs: R
   const [why, setWhy] = useState<number | null>(null);   // the one row whose explanation is open
   // rows just marked "I applied": they stay where they are, with their buttons off, until the 5-second Undo is over, so the next row does not
   // jump under the pointer (a double click would mark it too)
-  const [held, setHeld] = useState<number[]>([]);
-  const hold = (id: number, on: boolean) => setHeld((h) => (on ? (h.includes(id) ? h : [...h, id]) : h.filter((x) => x !== id)));
+  // (the whole row is kept, not only its number: the page draws the list again from the server, and a job that is applied to is no longer in it)
+  const [held, setHeld] = useState<ReadyJob[]>([]);
+  const hold = (job: ReadyJob, on: boolean) => setHeld((h) => (on ? (h.some((x) => x.cardId === job.cardId) ? h : [...h, job]) : h.filter((x) => x.cardId !== job.cardId)));
   if (seen !== jobs) {
     setSeen(jobs);
     const add = jobs.filter((j) => !order.includes(j.cardId)).map((j) => j.cardId);
     if (add.length) { setOrder([...order, ...add]); setFresh([...fresh, ...add]); }
   }
   const at = (j: ReadyJob) => { const i = order.indexOf(j.cardId); return i < 0 ? order.length : i; };
-  const rows = [...jobs].sort((a, b) => Number(a.closed) - Number(b.closed) || at(a) - at(b));
+  // a held row that the server's list no longer has goes back in, at the place it had
+  const rows = [...jobs, ...held.filter((h) => !jobs.some((j) => j.cardId === h.cardId))].sort((a, b) => Number(a.closed) - Number(b.closed) || at(a) - at(b));
   if (!held.length && !rows.some((j) => { const s = atNow(live, j).stage; return s === "ready" || s === "closed"; })) return null;
   return (
     <ul data-ready className="mt-3 divide-y divide-slate-200 rounded-lg border border-slate-200 empty:hidden">
-      {rows.map((j) => <ListRow key={j.cardId} id={j.cardId}><ReadyRow locale={locale} job={j} quota={quota} ai={ai} fresh={fresh.includes(j.cardId)} shown={why === j.cardId} show={setWhy} held={held.includes(j.cardId)} hold={hold} /></ListRow>)}
+      {rows.map((j) => <ListRow key={j.cardId} id={j.cardId}><ReadyRow locale={locale} job={j} quota={quota} ai={ai} fresh={fresh.includes(j.cardId)} shown={why === j.cardId} show={setWhy} held={held.some((h) => h.cardId === j.cardId)} hold={hold} /></ListRow>)}
     </ul>
   );
 }
 
 function ReadyRow({ locale, job, quota, ai, fresh, shown, show, held, hold }: { locale: Locale; job: ReadyJob; quota: Quota; ai: string | null; fresh: boolean; shown: boolean; show: (id: number | null) => void;
-  held: boolean; hold: (id: number, on: boolean) => void }) {
+  held: boolean; hold: (job: ReadyJob, on: boolean) => void }) {
   const t = tFor(locale);
+  const router = useRouter();
   const s = useJob(job, { locale, quota, view: "apply" });
   const a = useAutoApply(job, shown, show);
   const [busy, setBusy] = useState(false);
@@ -88,11 +92,11 @@ function ReadyRow({ locale, job, quota, ai, fresh, shown, show, held, hold }: { 
   async function applied() {
     if (held) return;
     mine.current = true;
-    hold(job.cardId, true);   // this row stays (buttons off) while the Undo is there
-    if (!(await send("applied"))) { mine.current = false; hold(job.cardId, false); return; }
+    hold(job, true);   // this row stays (buttons off) while the Undo is there
+    if (!(await send("applied"))) { mine.current = false; hold(job, false); return; }
     tellMark(job.cardId, true);   // saved: the extension's batch says the same
-    window.setTimeout(() => hold(job.cardId, false), APPLIED_UNDO_MS + 300);   // the Undo is over: the row goes
-    toastApplied(t, locale, { name, cardId: job.cardId, after: () => { mine.current = false; hold(job.cardId, false); } });   // 5 seconds, Undo puts it all back
+    window.setTimeout(() => hold(job, false), APPLIED_UNDO_MS + 300);   // the Undo is over: the row goes
+    toastApplied(t, locale, { name, cardId: job.cardId, after: () => { mine.current = false; hold(job, false); router.refresh(); } });   // (the list is drawn again: the job is back in it)   // 5 seconds, Undo puts it all back
   }
   async function remove() {
     show(null);
