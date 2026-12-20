@@ -59,7 +59,11 @@ export function freshReason(reason) {
   };
   const out = { ...reason };
   if ("zh" in out) out.zh = fix(out.zh, "；", "在", 1);
-  if ("en" in out) out.en = fix(out.en, "; ", "In ", 0);
+  if ("en" in out) {
+    out.en = fix(out.en, "; ", "In ", 0);
+    // reasons stored before the acronyms kept their capitals: "In data science / ml, a direction you chose"
+    if (typeof out.en === "string") out.en = out.en.replace(/data science \/ ml(?=, a direction you chose)/g, "data science / ML").replace(/people \/ hr(?=, a direction you chose)/g, "people / HR");
+  }
   return out;
 }
 

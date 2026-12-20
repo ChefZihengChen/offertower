@@ -4,6 +4,7 @@ import { AiStop } from "@/components/AiStop";
 import { FirstUseNotice } from "@/components/FirstUseNotice";
 import { Footer } from "@/components/Footer";
 import { GuardBanner } from "@/components/GuardBanner";
+import { GuardSeed } from "@/components/GuardSeed";
 import { LangToggle } from "@/components/LangToggle";
 import { LocaleProvider } from "@/components/LocaleProvider";
 import { MailFailDialog } from "@/components/MailFailDialog";
@@ -14,6 +15,7 @@ import { focusRing } from "@/components/ui";
 import { getUser } from "@/lib/auth";
 import { devToolsOn } from "@/lib/dev-tools";
 import { getProfile } from "@/lib/feed";
+import { guardStateNow } from "@/lib/guard-state";
 import { getT } from "@/lib/locale";
 import { track } from "@/lib/track";
 import "./globals.css";
@@ -31,6 +33,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const firstUse = await getUser().then((u) => getProfile(u.id)).then((p) => !!p && !p.onboarding?.notice_read_at).catch(() => false);
   // the small number after "Applications": suggestions to confirm plus dates close or past (not the 14 quiet days)
   const trackN = await getUser().then((u) => track.navCount(u.id)).catch(() => 0);
+  // all AI stopped: the red bar is in the page the server sends (not after the first question of the page), so there is no
+  // first frame with "Stop all AI" and no red bar. When it cannot be read, the page asks for itself as before.
+  const guardSeed = await guardStateNow().catch(() => null);
   const nav: NavItem[] = [
     // "Jobs" here, "Job library" on the page; a job's own page (/jobs/…) is opened from the library and leads back to it
     { href: "/library", label: t("岗位库", "Jobs"), also: ["/jobs"] },
@@ -53,6 +58,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
     <html lang={locale === "en" ? "en" : "zh-CN"} className="h-full antialiased" suppressHydrationWarning>
       <body className="flex min-h-full flex-col bg-white text-slate-900">
         <LocaleProvider locale={locale}>
+          <GuardSeed state={guardSeed}>
           {/* fixed at the top from 768px; in a narrow window the two-row header scrolls away with the page */}
           <header className="z-20 border-b border-slate-200 bg-white/95 backdrop-blur md:sticky md:top-0 print:hidden">
             <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2 lg:gap-4">
@@ -81,6 +87,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           {firstUse && <FirstUseNotice />}
           {/* the daily email check did not run: once a day, on any page; never on top of the first-use notice (it waits for the next page) */}
           <MailFailDialog locale={locale} skip={firstUse} />
+          </GuardSeed>
         </LocaleProvider>
       </body>
     </html>

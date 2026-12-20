@@ -311,7 +311,7 @@ test("after a resume, what still waits is said, and where it goes on; cut-off wo
   assert.match(src("components/StoppedBar.tsx"), /resumedText/);
   assert.match(src("components/StoppedBar.tsx"), /继续这 \$\{n\} 份/);
   // the cut-off section never says writing "will not carry on": writing is paused with its draft kept (tailorPaused), and the state route leaves it out of `interrupted`
-  assert.match(src("app/api/guard/state/route.ts"), /filter\(\(c\) => c\.kind !== "tailor"\)/);
+  assert.match(src("lib/guard-state.ts"), /filter\(\(c\) => c\.kind !== "tailor"\)/);
   assert.doesNotMatch(X.cutNote(zh), /写材料/);
 });
 
@@ -704,8 +704,8 @@ test("after \"Resume AI\": what still waits is pointed to where it is now, and t
 });
 
 test("the bars at the top and the AI activity page say a time of day in this computer's zone (user report, 2026-12-19: an hour apart; profiles.timezone is not null and the user cannot see it, so it is not the one they live in)", () => {
-  assert.match(src("app/api/guard/state/route.ts"), /timeZone: LOCAL_ZONE/);
-  assert.doesNotMatch(src("app/api/guard/state/route.ts"), /getProfile|safeZone/, "the profile's zone is not read for the clock");
+  assert.match(src("lib/guard-state.ts"), /timeZone: LOCAL_ZONE/);
+  assert.doesNotMatch(src("lib/guard-state.ts"), /getProfile|safeZone/, "the profile's zone is not read for the clock");
   const log = src("app/ai-log/page.tsx");
   // "today" and "take back today's" go by the profile's zone as before; every clock() is this computer's
   assert.match(log, /const tz = safeZone\(/);
