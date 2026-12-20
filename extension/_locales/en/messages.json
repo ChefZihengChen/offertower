@@ -120,7 +120,7 @@
     "message": "Your choice"
   },
   "fixProfile": {
-    "message": "Wrong answer? Change it on this page; for later forms, change it in Profile ↗"
+    "message": "Wrong answer? Change it on this page; for later forms, change it in Settings › Standard form answers ↗"
   },
   "batchPos": {
     "message": "$1 of $2"
@@ -156,7 +156,7 @@
     "message": "This company needs an account first. Please sign up or sign in yourself; the extension does not do it for you and never reads your password."
   },
   "wdManual": {
-    "message": "Please fill in this form yourself; your answers are on the Open JobHunt page, ready to copy."
+    "message": "Please fill in this form yourself; your answers are with your materials in Open JobHunt (\"See materials and answers\"), ready to copy."
   },
   "partlyFilled": {
     "message": "This form is only partly filled in."
@@ -219,7 +219,7 @@
     "message": "Language"
   },
   "optLangNow": {
-    "message": "The extension uses the same language as your Open JobHunt app, now: $1."
+    "message": "The extension uses the same language as your Open JobHunt app. Now: $1."
   },
   "optLangUnknown": {
     "message": "You have not opened the Open JobHunt app yet, so this follows your browser's language for now: $1."

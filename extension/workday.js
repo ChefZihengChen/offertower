@@ -25,7 +25,7 @@
   let LANG = "en";
   const T = (k, ...subs) => I.T(k === "revoked" ? why : k, ...subs);
   const send = (m) => new Promise((res) => { try { chrome.runtime.sendMessage(m, (r) => { if (r && r.blocked === "revoked") scoped(r); res(chrome.runtime.lastError ? null : r); }); } catch (e) { res(null); } });
-  const beta = await new Promise((res) => { try { chrome.storage.local.get("workdayBeta", (v) => res(!(v && v.workdayBeta === false))); } catch (e) { res(true); } });
+  const beta = await new Promise((res) => { try { chrome.storage.local.get("workdayBeta", (v) => res(!(chrome.runtime && chrome.runtime.lastError) && !(v && v.workdayBeta === false))); } catch (e) { res(false); } });   // (storage cannot be read: off, the user may have switched it off)
 
   // https://acme.wd5.myworkdayjobs.com/[en-US/]AcmeCareers/job/<place>/<slug>/apply/... -> workday:acme/wd5/AcmeCareers:<slug>,
   // the job_key the pipeline wrote (pipeline/boards.py)

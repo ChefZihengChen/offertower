@@ -248,7 +248,7 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
     const next = nextOf(items, isApplied);
     const nameOf = (id: number) => names[id]?.company ?? `#${id}`;
     const words: Record<RowAction, string> = { focus: t("切过去", "Switch to it"), look: t("切过去看看", "Take a look"), reopen: t("重新打开", "Reopen"),
-      self: t("自己填 →", "Fill it in yourself →"), job: t("看材料 →", "See materials →"), mark: t("标为已投", "Mark as applied"), undo: t("撤销", "Undo"), pause: t("暂停", "Pause"), resume: t("继续", "Resume") };
+      self: t("自己填 →", "Fill it in yourself →"), job: t("看材料 →", "See materials →"), mark: t("我已投", "I applied"), undo: t("撤销", "Undo"), pause: t("暂停", "Pause"), resume: t("继续", "Resume") };
     card = (
       <section data-batch aria-label={t("这一批", "This batch")} className="mt-3 rounded-lg border border-blue-200 bg-blue-50/50">
         <h2 className="px-4 pt-3 text-sm font-semibold" aria-live="polite">{t(`这一批：已提交 ${sent} / ${whole}`, `This batch: ${sent} of ${whole} submitted`)}</h2>

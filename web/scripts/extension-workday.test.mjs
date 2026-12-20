@@ -87,7 +87,7 @@ test("switched off by the user (workdayBeta = false): nothing is filled, the pan
   await page.waitForTimeout(800);
   assert.deepEqual((await page.evaluate(() => window.__sent)).map((m) => m.type), ["get"], "it only asks whether the app handed this job over");
   assert.equal(await val(page, "legalNameSection_firstName"), "");
-  assert.match(await panelText(page), /Please fill in this form yourself; your answers are on the Open JobHunt page/);
+  assert.match(await panelText(page), /Please fill in this form yourself; your answers are with your materials in Open JobHunt \("See materials and answers"\), ready to copy\./);
   assert.doesNotMatch(await panelText(page), /Workday \(beta\)/);
   await page.close();
 });
