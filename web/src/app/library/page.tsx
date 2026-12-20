@@ -128,7 +128,7 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
   const stages = result ? await stagesFor(user.id, result.rows.map((r) => r.job_key)) : {};
   const rows: Row[] = (result?.rows ?? []).map((r) => {
     const at = stages[r.job_key];
-    return { ...r, stage: at?.stage ?? null, auto: at?.auto ?? null, saved: !!at?.saved, cardId: at?.cardId ?? r.cardId,
+    return { ...r, stage: at?.stage ?? null, auto: at?.auto ?? null, chat: !!at?.chat, saved: !!at?.saved, cardId: at?.cardId ?? r.cardId,
       // a job from outside data may have no posting date: then it has no age, and it is never "new" (the day it was first seen is
       // only the day the data was downloaded)
       age: daysAgo(locale, listedOn(r)), isNew: r.ats !== "sample" && !r.source && cameLately(r.first_seen), appliedOn: appliedOn(r.applied_at) };

@@ -182,3 +182,45 @@ test("our prompt tags are taken out of anything a person wrote, and a fact stays
   assert.doesNotMatch(text, /<\/?known_facts|<\/?system/i);
   assert.equal(text.split("\n").length, 1);
 });
+
+test("'nothing more on this one' closes one item or section, adds no fact, and the plan moves on", () => {
+  const before = I.plan(FACTS, { inventory: true });
+  assert.equal(before.current, "e1");
+  // by id (the AI) or by key (the page)
+  for (const what of ["e1", "E1", before.items[0].key]) {
+    const r = I.skipInterview({ inventory: true }, before, what);
+    assert.equal(r.ok, true, what);
+    assert.equal(r.already, false);
+    assert.deepEqual(r.state.items[before.items[0].key], { done: true, skipped: true });
+    const after = I.plan(FACTS, r.state);
+    assert.equal(after.items[0].status, "done");
+    assert.equal(after.current, "e2", "the next one is now the one asked about");
+    assert.equal(after.items.length, before.items.length, "no item added or removed");
+  }
+  // the questions already asked and the points covered are kept
+  const kept = I.skipInterview({ inventory: true, items: { [before.items[0].key]: { asked: 3, covered: ["context"] } } }, before, "e1");
+  assert.deepEqual(kept.state.items[before.items[0].key], { asked: 3, covered: ["context"], done: true, skipped: true });
+  // again: nothing changes
+  const once = I.skipInterview({ inventory: true }, before, "e1");
+  const twice = I.skipInterview(once.state, I.plan(FACTS, once.state), "e1");
+  assert.equal(twice.already, true);
+  assert.equal(twice.state, once.state);
+  // one by one to the end: the experiences, then the sections, then the wrap-up
+  let state = { inventory: true };
+  for (let n = 0; n < 20; n++) {
+    const p = I.plan(FACTS, state);
+    if (p.complete) break;
+    const next = p.next === "item" ? p.current : p.next;
+    const r = I.skipInterview(state, p, next);
+    assert.equal(r.ok, true, next);
+    state = r.state;
+  }
+  const end = I.plan(FACTS, state);
+  assert.equal(end.complete, true);
+  assert.ok(end.items.every((i) => i.status === "done"));
+  // an id that is not there says what is open
+  const bad = I.skipInterview({ inventory: true }, before, "e99");
+  assert.equal(bad.ok, false);
+  assert.ok(bad.known.includes("e1") && bad.known.includes("skills"));
+  assert.equal(I.skipInterview({}, before, "").ok, false);
+});

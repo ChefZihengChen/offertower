@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { companyWord } from "@/components/company";
 import { toast } from "@/components/Toast";
@@ -9,6 +10,7 @@ import { tFor, type Locale } from "@/lib/i18n";
 import { errorText } from "@/lib/labels";
 import type { Quota } from "@/lib/types";
 import { ApplyButtons, ApplyStop } from "./AutoApply";
+import { APPLIED_UNDO_MS, toastApplied } from "./applied-undo";
 import { tellMark } from "./batch-store";
 import { ByTag } from "./ByTag";
 import { LookTag, WrongTag } from "./LookTag";
@@ -41,26 +43,36 @@ export function ReadyList({ locale, jobs, quota, ai }: { locale: Locale; jobs: R
   const [order, setOrder] = useState(() => jobs.map((j) => j.cardId));
   const [fresh, setFresh] = useState<number[]>([]);
   const [why, setWhy] = useState<number | null>(null);   // the one row whose explanation is open
+  // rows just marked "I applied": they stay where they are, with their buttons off, until the 5-second Undo is over, so the next row does not
+  // jump under the pointer (a double click would mark it too)
+  // (the whole row is kept, not only its number: the page draws the list again from the server, and a job that is applied to is no longer in it)
+  const [held, setHeld] = useState<ReadyJob[]>([]);
+  const hold = (job: ReadyJob, on: boolean) => setHeld((h) => (on ? (h.some((x) => x.cardId === job.cardId) ? h : [...h, job]) : h.filter((x) => x.cardId !== job.cardId)));
   if (seen !== jobs) {
     setSeen(jobs);
     const add = jobs.filter((j) => !order.includes(j.cardId)).map((j) => j.cardId);
     if (add.length) { setOrder([...order, ...add]); setFresh([...fresh, ...add]); }
   }
   const at = (j: ReadyJob) => { const i = order.indexOf(j.cardId); return i < 0 ? order.length : i; };
-  const rows = [...jobs].sort((a, b) => Number(a.closed) - Number(b.closed) || at(a) - at(b));
-  if (!rows.some((j) => { const s = atNow(live, j).stage; return s === "ready" || s === "closed"; })) return null;
+  // a held row that the server's list no longer has goes back in, at the place it had
+  const rows = [...jobs, ...held.filter((h) => !jobs.some((j) => j.cardId === h.cardId))].sort((a, b) => Number(a.closed) - Number(b.closed) || at(a) - at(b));
+  if (!held.length && !rows.some((j) => { const s = atNow(live, j).stage; return s === "ready" || s === "closed"; })) return null;
   return (
     <ul data-ready className="mt-3 divide-y divide-slate-200 rounded-lg border border-slate-200 empty:hidden">
-      {rows.map((j) => <ListRow key={j.cardId} id={j.cardId}><ReadyRow locale={locale} job={j} quota={quota} ai={ai} fresh={fresh.includes(j.cardId)} shown={why === j.cardId} show={setWhy} /></ListRow>)}
+      {rows.map((j) => <ListRow key={j.cardId} id={j.cardId}><ReadyRow locale={locale} job={j} quota={quota} ai={ai} fresh={fresh.includes(j.cardId)} shown={why === j.cardId} show={setWhy} held={held.some((h) => h.cardId === j.cardId)} hold={hold} /></ListRow>)}
     </ul>
   );
 }
 
-function ReadyRow({ locale, job, quota, ai, fresh, shown, show }: { locale: Locale; job: ReadyJob; quota: Quota; ai: string | null; fresh: boolean; shown: boolean; show: (id: number | null) => void }) {
+function ReadyRow({ locale, job, quota, ai, fresh, shown, show, held, hold }: { locale: Locale; job: ReadyJob; quota: Quota; ai: string | null; fresh: boolean; shown: boolean; show: (id: number | null) => void;
+  held: boolean; hold: (job: ReadyJob, on: boolean) => void }) {
   const t = tFor(locale);
+  const router = useRouter();
   const s = useJob(job, { locale, quota, view: "apply" });
   const a = useAutoApply(job, shown, show);
   const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const [frozen, setFrozen] = useState(0);
   const name = job.company || job.title, about = [job.company, job.title].filter(Boolean).join(" · ");
   const ref = { cardId: job.cardId };
 
@@ -80,12 +92,14 @@ function ReadyRow({ locale, job, quota, ai, fresh, shown, show }: { locale: Loca
     return r.ok;
   }
   async function applied() {
+    if (held) return;
     mine.current = true;
-    if (!(await send("applied"))) { mine.current = false; return; }
+    setFrozen(box.current?.offsetHeight ?? 0);   // the height it has now: the held row keeps it
+    hold(job, true);   // this row stays (buttons off) while the Undo is there
+    if (!(await send("applied"))) { mine.current = false; hold(job, false); return; }
     tellMark(job.cardId, true);   // saved: the extension's batch says the same
-    toast({ text: t(`「${name}」记为已投`, `${name} marked as applied`), actions: [
-      { text: t("撤销", "Undo"), run: async () => { if (await send("unapplied")) tellMark(job.cardId, false); mine.current = false; } },
-      { text: t("去投递跟进 →", "See Applications →"), href: `/track#job-${job.cardId}` }] });
+    window.setTimeout(() => hold(job, false), APPLIED_UNDO_MS + 300);   // the Undo is over: the row goes
+    toastApplied(t, locale, { name, cardId: job.cardId, after: () => { mine.current = false; hold(job, false); router.refresh(); } });   // (the list is drawn again: the job is back in it)   // 5 seconds, Undo puts it all back
   }
   async function remove() {
     show(null);
@@ -94,12 +108,15 @@ function ReadyRow({ locale, job, quota, ai, fresh, shown, show }: { locale: Loca
     toast({ text: t(`已移除「${name}」`, `${name} removed`), actions: job.written ? [{ text: t("撤销", "Undo"), run: () => void send("restore") }] : undefined });
   }
 
-  if (s.stage !== "ready" && s.stage !== "closed") return null;
+  // just marked as applied: the row stays exactly as it was (same content, same height), greyed, every link and button off, "Applied" in
+  // place of "I applied", until the Undo is over: nothing under it moves, so a second press cannot land on the next job
+  if (s.stage !== "ready" && s.stage !== "closed" && !held) return null;
   const closed = s.stage === "closed";
   const small = `inline-flex min-h-10 items-center whitespace-nowrap text-sm sm:min-h-8`;
   const named = (w: string) => t(`${w}：${about}`, `${w}: ${about}`);
   return (
-    <div data-ready-row={job.cardId} className={`px-4 py-3 ${closed ? "bg-slate-50" : ""}`}>
+    <div ref={box} data-ready-row={job.cardId} {...(held ? { "data-ready-held": "true", "aria-disabled": true, inert: true } : {})} style={held && frozen ? { minHeight: frozen } : undefined}
+      className={`px-4 py-3 ${closed ? "bg-slate-50" : ""} ${held ? "pointer-events-none opacity-60" : ""}`}>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
         <div className="min-w-0 sm:flex-1">
           <p className="break-words"><Link href={`/apply/${job.cardId}`} className={`rounded-sm hover:underline ${focusRing}`}><b className="font-medium">{companyWord(t, job.company)}</b> <span className="text-sm text-slate-700 max-sm:block sm:ml-1">{job.title}</span></Link></p>
@@ -115,7 +132,7 @@ function ReadyRow({ locale, job, quota, ai, fresh, shown, show }: { locale: Loca
       <div className="mt-1 flex flex-wrap items-center gap-x-5 max-sm:justify-between">
         {/* a job without a link has "see materials" as its main button already (ApplyButtons) */}
         {job.written && (closed || !!job.posting || canFill(job)) && <Link href={`/apply/${job.cardId}`} aria-label={named(t("看材料", "See materials"))} className={`${small} ${link}`}>{t("看材料", "See materials")}</Link>}
-        {!closed && <button type="button" data-applied onClick={() => void applied()} disabled={busy} aria-label={named(t("我已投", "I applied"))} className={`${small} ${btn.text}`}>{t("我已投", "I applied")}</button>}
+        {!closed && <button type="button" data-applied onClick={() => void applied()} disabled={busy || held} aria-label={named(held ? t("已投", "Applied") : t("我已投", "I applied"))} className={`${small} ${btn.text}`}>{held ? t("已投", "Applied") : t("我已投", "I applied")}</button>}
         <button type="button" data-remove onClick={() => void remove()} disabled={busy} aria-label={named(t("移除", "Remove"))} className={`${small} ${btn.text}`}>{t("移除", "Remove")}</button>
         {job.opened && <span className="text-sm text-slate-500 sm:ml-auto">{t(`${job.opened} 打开过`, `Opened ${job.opened}`)}</span>}
       </div>

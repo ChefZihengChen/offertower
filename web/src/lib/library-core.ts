@@ -117,11 +117,22 @@ export type Entry = {
   /** The company box was filled and this job's company IS what was typed (or what it is short for: "facebook" is Meta Platforms),
    *  while others only contain it ("Amazon Robotics" for "amazon"): such jobs come before the others, in the same order among themselves. */
   lead?: boolean;
+  /** Posted more than OLD_DAYS days ago (a job with no posting date is never old): after the others in the match order. The score itself is not changed. */
+  old?: boolean;
 };
+
+/** A posting older than this many days goes after the newer ones when the list is ordered by match. */
+export const OLD_DAYS = 30;
+/** True when `posted` (YYYY-MM-DD...) is more than OLD_DAYS days before `today`; false with no or an unreadable date. */
+export function isOldPosting(posted: string | null | undefined, today: Date): boolean {
+  const t = posted ? Date.parse(String(posted).slice(0, 10)) : NaN;
+  return Number.isFinite(t) && today.getTime() - t > OLD_DAYS * 86400000;
+}
 
 const byNew = (a: Entry, b: Entry) => (a.at < b.at ? 1 : a.at > b.at ? -1 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 // score high to low, then the newer posting, then the key; the sponsorship tier no longer comes first
-const byMatch = (a: Entry, b: Entry) => (b.score ?? 0) - (a.score ?? 0) || byNew(a, b);
+// a posting older than 30 days goes after the newer ones (only in this order; "newest first" already puts it last)
+const byMatch = (a: Entry, b: Entry) => Number(!!a.old) - Number(!!b.old) || (b.score ?? 0) - (a.score ?? 0) || byNew(a, b);
 const leadFirst = (by: (a: Entry, b: Entry) => number) => (a: Entry, b: Entry) => Number(!!b.lead) - Number(!!a.lead) || by(a, b);
 
 /** The entries in the order the library shows them. `insufficient` (no skills on file, or no profile, so no score):

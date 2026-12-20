@@ -16,10 +16,12 @@ import { btn, link } from "./ui";
  *  about: company and job, for screen readers. posting: the posting's address. onSave: "save it for now"
  *  after a refusal; only where no SaveButton stands beside this one. made: finished materials are there already, so the
  *  press only puts the job back on the list. */
-export function TailorButton({ locale, stage, auto, cardId, sample = false, made = false, busy = false, starting = false, refused = null, ai = null, about = "", posting = null, size = "sm", tone = "primary", className = "", appliedOn = "", onTailor, onPause, onResume, onUndo, onSave }: {
+export function TailorButton({ locale, stage, auto, cardId, sample = false, made = false, busy = false, starting = false, refused = null, ai = null, about = "", posting = null, size = "sm", tone = "primary", className = "", appliedOn = "", chat = false, chatPaused = false, onTailor, onPause, onResume, onUndo, onSave, onTakeOver }: {
   locale: Locale; stage: Stage | null; auto: Auto | null; cardId?: number | null; sample?: boolean; made?: boolean; busy?: boolean; starting?: boolean; refused?: string | null; appliedOn?: string;
   ai?: string | null; about?: string; posting?: string | null; size?: "sm" | "md"; tone?: "primary" | "secondary"; className?: string;
-  onTailor: () => void; onPause: () => void; onResume: () => void; onUndo: () => void; onSave?: () => void;
+  /** the user's AI in a chat has this job and has not handed it back (chatPaused: and it is paused): the words say so and "Tailor materials" is "Do it from the web page" (onTakeOver) */
+  chat?: boolean; chatPaused?: boolean;
+  onTailor: () => void; onPause: () => void; onResume: () => void; onUndo: () => void; onSave?: () => void; onTakeOver?: () => void;
 }) {
   const t = tFor(locale);
   const root = useRef<HTMLDivElement>(null);
@@ -56,8 +58,20 @@ export function TailorButton({ locale, stage, auto, cardId, sample = false, made
   );
 
   let body: React.ReactNode;
+  const takeOver = chat && onTakeOver ? small(t("改由网页来做", "Do it from the web page"), onTakeOver) : null;
   if (sample) body = <span data-stage="sample" className="text-sm text-slate-600">{t("样例，不定制", "Sample, not tailored")}</span>;
-  else if (stage === "tailoring" || stage === "paused") {
+  else if (chat && onTakeOver && stage === "idle") {
+    // handed to the AI in a chat, nothing back yet: it is not "Not tailored yet", and a second run here would write the same thing twice,
+    // so the way on is one press that cancels the chat's task and lets the page do it (lib/tailor-run.ts takeOver)
+    const look = size === "md" ? btn.secondary : btn.secondarySm;
+    body = (
+      <div className="flex flex-col items-start gap-1.5">
+        <span data-chat-state={chatPaused ? "paused" : "doing"} className="text-sm font-medium text-slate-800">{chatPaused ? t("已暂停", "Paused") : t("你的 AI 在做", "Your AI is on it")}</span>
+        <button type="button" data-takeover disabled={busy} aria-busy={busy} aria-label={named(t("改由网页来做", "Do it from the web page"))} onClick={press(onTakeOver)} className={`${look} whitespace-nowrap ${className}`}>{busy ? startWord(t) : t("改由网页来做", "Do it from the web page")}</button>
+        <p className="max-w-xs text-xs text-slate-600">{t("点了以后，对话里那一份作废，由网页后台来写，不会两边都写。", "After this, the one in the chat is cancelled and the page writes it in the background, so it is not written twice.")}</p>
+      </div>
+    );
+  } else if (stage === "tailoring" || stage === "paused") {
     // paused by the user: nothing to explain. Paused because the whole line stopped (plan used up, signed out): say so
     const why = stage === "paused" ? whyNotMade(t, auto?.error, { ai, posting }) : null;
     body = (
@@ -66,6 +80,7 @@ export function TailorButton({ locale, stage, auto, cardId, sample = false, made
           <StageTag locale={locale} stage={stage} auto={auto} />
           {/* one the user's AI does in a chat cannot be paused from here: only taken back */}
           {stage === "paused" ? small(t("继续", "Resume"), onResume) : auto && small(t("暂停", "Pause"), onPause)}
+          {stage === "tailoring" && !auto && takeOver}
           {undo}
         </div>
         {why && <p data-why className="text-sm text-slate-600 sm:max-w-xs">{why.text}{why.next.map((n) => n !== "retry" && <span key={n.href}> <StepLink to={n} /></span>)}</p>}

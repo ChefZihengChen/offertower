@@ -29,6 +29,7 @@ export const COMMANDS: Record<string, Spec> = {
   "GET profile": { action: "profile_get", kind: "private_read" },   // `--reveal` makes it "profile_reveal"
   "GET facts": { action: "facts_get", kind: "private_read" },
   "GET interview": { action: "interview_next", kind: "read" },
+  "POST interview +": { action: "interview_skip", kind: "write", undo: UNDO["POST interview +"] },   // `interview skip`
   "GET tasks": { action: "tasks_list", kind: "read" },
   "GET applied +": { action: "applied_list", kind: "private_read" },
   "GET task": { action: "task_get", kind: "private_read" },
@@ -106,6 +107,15 @@ export async function subjectOf(cmd: string[], userId: string, taskNo: number | 
   if (cmd[0] === "task" && taskNo) {
     const r = await one<{ card_id: number | null }>("select card_id::int from tasks where id = $1 and user_id = $2", [taskNo, userId]);
     return r?.card_id ? `card:${r.card_id}` : `task:${taskNo}`;
+  }
+  // `interview skip <id>`: which part of the interview (a plan id or section name: a code, never what the user said) is written on the record
+  if (cmd[0] === "interview" && cmd[1] === "skip") {
+    const item = String(typeof body?.item === "string" ? body.item : cmd[2] ?? "").trim().toLowerCase();
+    // (the record's subject is letters, then an optional `:number`: e1 is `skip_e:1`, a section is `skip_skills`; core.ts partOf reads it back)
+    const m = /^([epd])(\d{1,3})$/.exec(item);
+    if (m) return `skip_${m[1]}:${m[2]}`;
+    if (item === "target_check") return "skip_target";
+    if (/^(?:education|skills|extras)$/.test(item)) return `skip_${item}`;
   }
   return ["profile", "facts", "prefs", "tasks", "track", "jobs", "applied", "interview", "want", "unwant"].includes(cmd[0]) ? cmd[0] : null;
 }

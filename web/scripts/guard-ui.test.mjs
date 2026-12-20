@@ -29,6 +29,12 @@ test("one line of the record: what happened, to which job; the chat AI's usage i
   const base = { who: "background_ai", result: "ok", blockedKind: null, domain: null };
   assert.equal(X.actionText(zh, { ...base, action: "tailor" }, job), "给 Quillstone Software · Product Analyst 写了材料");
   assert.equal(X.actionText(en, { ...base, action: "tailor" }, job), "Wrote materials for Quillstone Software · Product Analyst");
+  // an interview skip says which part (a code like e1, never the user's words)
+  const sk = { who: "chat_ai", result: "ok", blockedKind: null, domain: null, action: "interview_skip" };
+  assert.equal(X.actionText(zh, { ...sk, part: "e1" }, ""), "把建档里的第 1 段经历标成了「没更多可讲」");
+  assert.equal(X.actionText(en, { ...sk, part: "p2" }, ""), "Marked project 2 of the profile interview as having nothing more to say");
+  assert.equal(X.actionText(zh, { ...sk, part: "skills" }, ""), "把建档里的技能这一块标成了「没更多可讲」");
+  assert.equal(X.actionText(zh, { ...sk }, ""), "把建档里的一段经历标成了「没更多可讲」");
   assert.equal(X.metaText(zh, { who: "background_ai", tool: "Claude Code", tokens: 28140, billing: "subscription" }), "后台写材料 · Claude Code · 2.8 万 token · 走订阅");
   assert.equal(X.metaText(zh, { who: "chat_ai", tool: "oj", tokens: 500, billing: "subscription" }), "对话里的 AI · 走订阅");
   // an email sync line says who started it (Zane 2026-12-17): pressed by you, the background check, a make-up run, the first
@@ -455,7 +461,7 @@ test("each record line says what exactly: the job, how many facts, which fields;
   const facts = { tables: [{ table: "facts", added: 4, changed: 0, removed: 0 }, { table: "profiles", added: 0, changed: 1, removed: 0, columns: ["degree", "major", "school"] }], jobIds: [] };
   const prof = { tables: [{ table: "profiles", added: 0, changed: 1, removed: 0, columns: ["grad_date", "needs_sponsor", "onboarded_at", "resume_header", "target_places", "target_roles", "visa_status"] }], jobIds: [] };
   assert.equal(X.actionText(zh, row({ action: "jobs_add" }), job), `加了一个岗位：${job}`);
-  assert.equal(X.actionText(zh, row({ action: "facts_add", detail: facts }), ""), "在档案里加了 4 条经历，并填了学位、专业、学校");
+  assert.equal(X.actionText(zh, row({ action: "facts_add", detail: facts }), ""), "在档案里加了 4 条内容，并填了学位、专业、学校");
   assert.equal(X.actionText(en, row({ action: "facts_add", detail: facts }), ""), "Added 4 facts to your profile, and filled in degree, major, school");
   // field codes in the profile page's words; a stamp is not named; more than three: the first three and the count
   assert.equal(X.actionText(zh, row({ action: "profile_set", detail: prof }), ""), "改了你的档案：毕业时间、要不要工作签证担保、简历抬头等 6 项");
@@ -475,7 +481,7 @@ test("each record line says what exactly: the job, how many facts, which fields;
   assert.match(page, /failKind\(i\) === "refused" \|\| failKind\(i\) === "stopped"/, "the stops filter is the same as the titles");
   // take-back and change-of-mind lines name what they are about
   assert.equal(X.actionText(zh, row({ action: "undo", who: "user" }), "", `加了一个岗位：${job}`), `撤回了「加了一个岗位：${job}」`);
-  assert.equal(X.actionText(zh, row({ action: "undo_cancel", who: "user" }), "", "在档案里加了 4 条经历"), "点了「不撤了」，放回了「在档案里加了 4 条经历」");
+  assert.equal(X.actionText(zh, row({ action: "undo_cancel", who: "user" }), "", "在档案里加了 4 条内容"), "点了「不撤了」，放回了「在档案里加了 4 条内容」");
   assert.match(page, /targetRun/);
   // the popup warns above the red button when a profile set up today would be emptied
   assert.equal(X.clearsText(zh, { profile: true, facts: true }), "这会把今天建的档案也清空：档案和经历都会变回空的，要重新建档。");

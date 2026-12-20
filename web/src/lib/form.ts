@@ -889,6 +889,7 @@ function isDefinitionNote(note: string): boolean {
   }
   const m = /^(?:for (?:the )?purposes? of this question,?\s*)?(.{3,150}?)\s+(?:means|includes?|refers to)\s+(.+)$/i.exec(t);
   if (!m) return false;
+  const head = words(m[1]).length;
   const body = [...words(m[1]), ...words(m[2])];
   const okWord = (w: string) => DEF_WORDS.has(w) || /^\d+$/.test(w) || /^[a-z]-?\d{1,3}[a-z]?$/.test(w);
   // a list of kinds that leaves H-1B out narrows the question (CPT, a green card application, O-1 or E-3 only): the truthful answer is the user's.
@@ -901,7 +902,13 @@ function isDefinitionNote(note: string): boolean {
     if (body[j] === "visa" || body[j] === "visas") j++;
     if (/^(?:petitions?|status)$/.test(body[j] ?? "")) j++;
     const next = body[j];
-    return next === undefined || /^(?:and|or|a|an|the|etc|e\.g|tn|opt|cpt|green|stem)$|^[a-z]-?\d/.test(next);
+    // and what comes before H-1B (past "a", "an", "the", "and", "or") is the start of the list, "means" / "includes" / "refers to",
+    // or the end of another kind of visa: not "of" / "pending" / "long-delayed" / "adjustment" ("an extension of H-1B status" narrows H-1B)
+    let b = i - 1;
+    while (b >= 0 && /^(?:a|an|the|and|or)$/.test(body[b])) b--;
+    const prev = b < head ? undefined : body[b];   // the words before "means" are the thing defined, not a word before H-1B
+    const startOk = prev === undefined || /^(?:means|includes?|including|to|tn|opt|cpt|stem|card|cards|visas?|petitions?|status|applications?|etc|e\.g|ead)$|^[a-z]-?\d/.test(prev) && !/^h-?1b$/.test(prev);
+    return startOk && (next === undefined || /^(?:and|or|a|an|the|etc|e\.g|tn|opt|cpt|green|stem)$|^[a-z]-?\d/.test(next));
   });
   return body.length > 0 && body.every(okWord) && at.length > 0 && plain;
 }
@@ -1295,6 +1302,7 @@ export function applyModel(qs: Question[], answers: { id: string; answer: string
 // offered as an answer: the question goes to the user, with the draft shown for them to correct.
 
 export type Draft = { id: string; answer: string; fact_ids: number[]; problem?: { zh: string; en: string; ask?: true; now?: string[]; confirm?: string }; flags?: string[]; about?: string; fallback?: true;
+  /** the AI (or the page's own run) said, in so many words, that this one is the user's to answer ("leave_to_user": true, with an empty answer): shown to the user in red */ leave?: true;
   /** what its facts said when the user last called it still right (lib/types.ts Told); problem.now and confirm: like Issue, worked out when it is read */ held?: Told[]; agreed?: Agreed };
 /** Said of an answer the AI could not get through the review, so that it was put together from the facts (Draft.fallback). */
 export const SAFE_NOTE = { zh: "AI 两次都没写好，这里先用你的经历原话拼成，提交前请看一眼。", en: "Your AI did not get this one right in two tries, so it is put together from your own words for now. Look it over before you submit." };
@@ -1345,6 +1353,43 @@ const degreeSaid = (w: string, cited: string) => cited.includes(w) || !!SAID_AS[
 
 function factWords(f: CheckFact, tools: CheckTools) {
   return [f.content.statement, f.content.quote, f.content.org, f.content.role, ...(f.content.numbers ?? []), f.content.start, f.content.end, tools.english?.(f)].filter(Boolean).join(" ");
+}
+
+// ---------------------------------------------------------------- degree names
+// "Master's degree", "Master of Science" and "M.S." are one degree written three ways, so an answer may use any of them when the user's
+// facts have that degree in any of them. Only degrees are let through like this, and the kind stays: M.S. is not M.A. or an MBA, B.E. is
+// not B.S., "Master of Science" is not "Master of Arts". A bare "Master's degree" needs a master's of any kind. A PhD is not here (it needs
+// the facts' own word, by the names check). The facts only: the question or the job's own words ("MBA preferred") back nothing.
+// (a dotted abbreviation must not have a letter or dot before it: "9 a.m. in" is not "m. in")
+// Only whole degree abbreviations count (M.S., M.Sc., M.Eng., M.A., MBA / M.B.A.; B.S., B.Sc., B.E., B.Eng., B.A., B.Tech): "M. Lee" or
+// "B. Lee" (a person) is not a degree.
+const MASTER_ANY = /\bmasters?\b|(?<![\w.])m\.(?:s|a|sc|eng)\b|(?<![\w.])m\.b\.a\b|\bm\.?sc\b|\bm\.?eng\b|\bmba\b|\bms\b(?= (?:in|degree)\b)|硕士|研究生/;
+const BACHELOR_ANY = /\bbachelors?\b|(?<![\w.])b\.(?:s|a|e|sc|eng|tech)\b|\bb\.?sc\b|\bb\.?eng\b|\bb\.?tech\b|\bba\b(?= (?:in|degree)\b)|\bbs\b(?= (?:in|degree)\b)|本科|学士/;
+const SCI_M = /(?<![\w.])m\.\s?s\b|\bm\.?sc\b|\bms\b(?= (?:in|degree)\b)|\bmasters?(?:['’]s)? of science\b/;
+const ARTS_M = /(?<![\w.])m\.\s?a\b|\bmasters?(?:['’]s)? of arts\b/;
+const MBA = /\bmba\b|\bmasters?(?:['’]s)? of business administration\b/;
+const SCI_B = /(?<![\w.])b\.\s?s\b|\bb\.?sc\b|\bbs\b(?= (?:in|degree)\b)|\bbachelors?(?:['’]s)? of science\b/;
+const ARTS_B = /(?<![\w.])b\.\s?a\b|\bbachelors?(?:['’]s)? of arts\b/;
+const ENG_B = /(?<![\w.])b\.\s?e\b|\bb\.?eng\b|\bbachelors?(?:['’]s)? of engineering\b/;
+const NAMED_DEGREES: [RegExp, RegExp][] = [
+  [/(?<![\w.])M\.\s?S\.?(?![A-Za-z])|\bMSc\b|\bMS(?= (?:in|degree)\b)/g, SCI_M], [/(?<![\w.])M\.\s?A\.?(?![A-Za-z])/g, ARTS_M], [/\bMBA\b/g, MBA],
+  [/(?<![\w.])B\.\s?S\.?(?![A-Za-z])|\bBSc\b|\bBS(?= (?:in|degree)\b)/g, SCI_B], [/(?<![\w.])B\.\s?A\.?(?![A-Za-z])/g, ARTS_B], [/(?<![\w.])B\.\s?E\.?(?![A-Za-z])|\bBEng\b/g, ENG_B],
+];
+const WORD_RE = /[A-Za-z][A-Za-z0-9+#'’.&/-]*[A-Za-z0-9+#]|[A-Za-z]/g;
+/** The degrees an answer names that the facts (lower case) do not have, and the words of those mentions (which the names check leaves alone). */
+export function degreeClaims(answer: string, facts: string): { bad: string[]; words: Set<string> } {
+  const bad: string[] = [], words = new Set<string>();
+  const take = (span: string, ok: boolean) => { for (const w of span.match(WORD_RE) ?? []) words.add(w); if (!ok) bad.push(span.replace(/\s+/g, " ").trim()); };
+  for (const m of answer.matchAll(/\b(Master|Masters|Bachelor|Bachelors)(?:['’]s)?\b(?: of ((?:[A-Z][a-z]+)(?: (?:and )?[A-Z][a-z]+)*))?/g)) {
+    const master = m[1].startsWith("Master"), field = (m[2] ?? "").toLowerCase();
+    const fieldRe = !field ? null : master ? ({ science: SCI_M, arts: ARTS_M, "business administration": MBA } as Record<string, RegExp>)[field] : ({ science: SCI_B, arts: ARTS_B, engineering: ENG_B } as Record<string, RegExp>)[field];
+    // a field of its own ("of Public Policy"): the facts must say that very degree
+    const ok = !field ? (master ? MASTER_ANY : BACHELOR_ANY).test(facts)
+      : fieldRe ? fieldRe.test(facts) : new RegExp(`\\b${m[1].toLowerCase().slice(0, 6)}\\w*(?:['’]s)? of ${field}\\b`).test(facts);
+    take(m[0], ok);
+  }
+  for (const [find, need] of NAMED_DEGREES) for (const m of answer.matchAll(find)) take(m[0].replace(/\.$/, ""), need.test(facts));
+  return { bad, words };
 }
 
 const ANALYST = /^(?:(?!(?:to|for|of|with|under|the|supporting|assisting)\b)[\w.&/-]+,?\s+){0,4}data analyst(?:\s+(?:intern(?:ship)?|co-?op|trainee|[ivx]+|\d))*\s*(?:$|[,(/–—-])/i;
@@ -1405,19 +1450,21 @@ export function answerProblem(answer: string, factIds: number[], facts: CheckFac
   const analyst = facts.some((f) => f.kind === "experience" && ANALYST.test((f.content.role ?? "").trim()));
   if (analyst) have.add("data analysis");
   const names = new Set<string>((tools.skillsIn?.(answer) ?? []).filter((n) => !have.has(lc(n))));
+  // degrees: "Master's degree" for "M.S." is the same degree; its own check, then these words are not names
+  const degrees = degreeClaims(answer, lc(facts.map((f) => factWords(f, tools)).join("\n")));
   const sentences = answer.split(/(?<=[.!?:;])\s+|\n+/);
   const orgs = facts.map((f) => (f.content.org ?? "").trim()).filter((o) => o && o !== (employer.company ?? "").trim());
   sentences.forEach((s, n) => {
     const words = s.match(/[A-Za-z][A-Za-z0-9+#'’.&/-]*[A-Za-z0-9+#]|[A-Za-z]/g) ?? [];
     const places = placesOfEmployer(s, sentences[n + 1] ?? "", employer, tools, orgs);
     words.forEach((w, i) => {
-      if (places.includes(w)) return;
+      if (places.includes(w) || degrees.words.has(w)) return;
       const inner = /[a-z][A-Z]|[A-Z]{2}|\d/.test(w);                    // PyTorch, SQL, GPT4: a name wherever it stands
       if (!/^[A-Z]/.test(w) || (i === 0 && !inner)) return;
       if (!PLAIN.has(lc(w).replace(/’/g, "'").replace(/'s$/, ""))) names.add(w.replace(/[’']s$/, ""));
     });
   });
-  const missing = [...names].filter((n) => !all.includes(lc(n)));
+  const missing = [...[...names].filter((n) => !all.includes(lc(n))), ...degrees.bad];
   if (missing.length) return { zh: `「${missing.join("」「")}」在你的事实里找不到`, en: `Not in your facts: ${missing.join(", ")}` };
   const strong = [...new Set((answer.match(DEGREE_WORDS) ?? []).map(lc))].filter((w) => !degreeSaid(w, lc(citedText)));
   if (strong.length) return { zh: `「${strong.join("」「")}」这样的说法在引用的事实里找不到`, en: `The cited facts do not say: ${strong.join(", ")}` };
@@ -1445,12 +1492,19 @@ export function answerProblem(answer: string, factIds: number[], facts: CheckFac
  *  so that one id handed in twice is seen as twice even when one of the two is broken. */
 // zero-width marks, line and paragraph separators, direction overrides and isolates, byte-order mark (built from code points so no invisible character sits in the source)
 const BIDI = new RegExp("[" + [[0x200b, 0x200f], [0x2028, 0x202e], [0x2066, 0x2069], [0xfeff, 0xfeff]].map(([a, b]) => String.fromCharCode(a) + "-" + String.fromCharCode(b)).join("") + "]", "g");
-export function givenAnswers(raw: unknown): { id: string; answer: string; fact_ids?: number[]; about?: unknown }[] {
+export function givenAnswers(raw: unknown): { id: string; answer: string; fact_ids?: number[]; about?: unknown; leave_to_user?: unknown }[] {
   if (!Array.isArray(raw)) return [];
   return raw.filter((a): a is Record<string, unknown> => !!a && typeof a === "object" && typeof (a as { id?: unknown }).id === "string")
-    .map((a) => ({ ...a, id: a.id as string, answer: typeof a.answer === "string" ? a.answer : "" }) as { id: string; answer: string; fact_ids?: number[]; about?: unknown });
+    .map((a) => ({ ...a, id: a.id as string, answer: typeof a.answer === "string" ? a.answer : "" }) as { id: string; answer: string; fact_ids?: number[]; about?: unknown; leave_to_user?: unknown });
 }
-export function checkDrafts(qs: Question[], answers: { id: string; answer: string; fact_ids?: number[]; about?: unknown }[], facts: CheckFact[], tools: CheckTools, around = "", strict = false, employer: Employer = {}): Draft[] {
+/** The questions handed to the AI (`questions` of task get) that the result does not deal with: no entry, or an empty answer that is neither
+ *  marked "leave_to_user": true nor declared not about the work (personal, legal, sign, unsure: those are the user's by rule). Every question
+ *  the AI was given is answered, or left to the user in so many words; none is simply left empty. */
+export function missingAnswers<Q extends { id: string }>(asked: Q[], drafts: Draft[]): Q[] {
+  const by = new Map(drafts.map((d) => [d.id, d]));
+  return asked.filter((q) => { const d = by.get(q.id); return !d || !(d.answer || d.leave || (d.about && d.about !== "work")); });
+}
+export function checkDrafts(qs: Question[], answers: { id: string; answer: string; fact_ids?: number[]; about?: unknown; leave_to_user?: unknown }[], facts: CheckFact[], tools: CheckTools, around = "", strict = false, employer: Employer = {}): Draft[] {
   const byId = new Map(qs.map((x) => [x.id, x]));
   const seen = new Map<string, number>();
   for (const a of answers) if (byId.has(a.id)) seen.set(a.id, (seen.get(a.id) ?? 0) + 1);
@@ -1462,6 +1516,7 @@ export function checkDrafts(qs: Question[], answers: { id: string; answer: strin
     const ids: unknown = a.fact_ids;
     const idsOk = ids === undefined || ids === null || (Array.isArray(ids) && ids.every((n) => Number.isInteger(n)));
     const d: Draft = { id: a.id, answer: tidyAnswer(a.answer), fact_ids: idsOk && Array.isArray(ids) ? ids as number[] : [] };
+    if (a.leave_to_user === true && !d.answer) d.leave = true;
     // one question answered twice: the whole submit is refused (which of the two is meant cannot be told)
     if ((seen.get(a.id) ?? 0) > 1)
       return { ...d, answer: "", problem: { zh: `同一道题的答案交了不止一次（重复的 id）：每题只交一条。题目：${qt}`, en: `This question was answered more than once (the same id twice): hand in one answer per question. Question: ${qt}` } };
@@ -1493,6 +1548,8 @@ export function applyDrafts(qs: Question[], drafts: Draft[], state: "running" | 
     if (x.kind !== "ai") return x;
     const d = byId.get(x.id);
     if (d?.answer && d.problem) return { ...x, kind: "user" as const, value: "", draft: d.answer, hint: { code: "unbacked", ...d.problem } };
+    // said in so many words to be the user's own to answer (even a question that is not required: it is shown, so that it is not forgotten)
+    if (d?.leave && !d.answer) return { ...x, kind: "user" as const, value: "", hint: { code: "ai_left" } };
     if (d && !d.answer && d.about && d.about !== "work") return { ...x, kind: x.required ? "user" as const : "skip" as const, value: "", hint: { code: "ai_declared" } };
     const filled = d?.answer ? applyModel([x], [{ id: x.id, answer: d.answer }])[0] : null;
     if (filled?.kind === "ai") return { ...filled, fact_ids: d!.fact_ids, ...(d!.agreed ? { agreed: d!.agreed.by } : {}), ...(d!.fallback && !x.options.length ? { hint: { code: "fallback", ...SAFE_NOTE } } : d!.flags?.length ? { hint: { code: "review", zh: d!.flags.join("、"), en: d!.flags.join(", ") } } : !d!.about ? { hint: { code: "undeclared" } } : {}) };

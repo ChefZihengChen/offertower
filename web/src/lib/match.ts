@@ -36,14 +36,17 @@ const PER_COMPANY = 2;
 export const JOB_COLS = `job_key, company, title, url, ats, board_location, status, first_seen::text, posted::text, parse_source,
   summary, function, seniority, employment_type, workplace, states, cities, exp_min::text, exp_max::text, degree_min, majors, skills,
   skills_preferred, languages, salary_min::text, salary_max::text, salary_period, start_date, grad_window, deadline,
-  sponsor_status, sponsor_quote, sponsor_detail, employer_id, clearance, citizenship_only, source, source_date::text`;
+  sponsor_status, sponsor_quote, sponsor_detail, employer_id, clearance, citizenship_only, ugrad_only, source, source_date::text`;
 
 /** The date a job is listed under: when it was posted, else when we first saw it. A job from outside data (source = 'stapply') with no
  *  posting date has none: it must not look new just because the data was downloaded today, so it sorts after every dated job. */
 export const SORT_DATE_SQL = `(case when j.source is not null and j.posted is null then date '0001-01-01' else coalesce(j.posted, j.first_seen) end)`;
 
 /** A job row as read with JOB_COLS: the two columns lib/types.ts does not list yet. */
-export type MatchJob = Job & { cities?: string[]; clearance?: string | null; citizenship_only?: boolean | null };
+export type MatchJob = Job & { cities?: string[]; clearance?: string | null; citizenship_only?: boolean | null; ugrad_only?: boolean | null };
+
+/** Points off a job whose text says it is only for undergraduates, for a master's or PhD student (db/parts/97_degree_only.sql). */
+export const UGRAD_ONLY_PENALTY = 30;
 /** The profile with the answer to "what are you looking for" (db/parts/70_match.sql). */
 export type MatchProfile = Profile & { seeking?: Seeking | null };
 
@@ -262,6 +265,10 @@ export function score(job: MatchJob, p: MatchProfile, me: Me, fb: Feedback, toda
   if (fb.tooSenior && (sen === "junior" || Number(job.exp_min ?? 0) >= 1)) penalty += fb.tooSenior;
   if (fb.sponsorUnclear && ["history_old", "no_record", "possible_match"].includes(view?.key ?? "no_record")) penalty += fb.sponsorUnclear;
 
+  // the posting says it is only for undergraduates and the user is studying for a master's or a PhD
+  const ugradOnly = !!job.ugrad_only && (me.seeker.degree === "master" || me.seeker.degree === "phd");
+  if (ugradOnly) penalty += UGRAD_ONLY_PENALTY;
+
   const days = ageDays(job, today);
   const age = agePenalty(days);
   const base = Math.round(Math.max(0, Math.min(100, role + skillPts + level + place + major - penalty)));
@@ -285,6 +292,11 @@ export function score(job: MatchJob, p: MatchProfile, me: Me, fb: Feedback, toda
   else if (job.workplace === "remote" && !(job.states ?? []).length) { zh.push("岗位写的是远程"); en.push("Listed as remote"); }
   else if (remoteFit) { zh.push(`岗位写的是远程，地点列的是 ${job.states.join(" / ")}`); en.push(`Listed as remote, with ${job.states.join(" / ")} as its location`); }
   if (exact) { zh.push(`岗位点名的专业里有 ${exact}`); en.push(`Names ${exact} among its majors`); }
+  if (ugradOnly) {
+    const zhDeg = me.seeker.degree === "phd" ? "博士" : "硕士", enDeg = me.seeker.degree === "phd" ? "PhD" : "master's";
+    zh.push(`岗位原文写明只招本科生，你读的是${zhDeg}，所以降了分`);
+    en.push(`The posting says it is for undergraduates only and you are studying for a ${enDeg}, so it scores lower`);
+  }
   if (p.needs_sponsor && view?.positive) { zh.push(view.label.zh); en.push(view.label.en); }
   if (p.needs_sponsor && optWelcome(job)) { zh.push(OPT_TAG.zh); en.push(OPT_TAG.en); }
 

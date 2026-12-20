@@ -1,4 +1,6 @@
 "use client";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { tFor, type Locale } from "@/lib/i18n";
 import { CHECKLIST, DIM_LABEL, KIND_LABEL, MAX_QUESTIONS, SECTION_LABEL, SECTIONS, type PlanView } from "@/lib/interview";
 
@@ -11,6 +13,32 @@ const mark = { done: "✓", current: "●", todo: "○" } as const;
 // In the Chinese interface an experience is named the way the user named it (美团), not by the English a US resume prints.
 const orgOf = (locale: Locale, i: PlanView["items"][number]) => (locale === "zh" && i.own?.org) || i.org;
 const roleOf = (locale: Locale, i: PlanView["items"][number]) => (locale === "zh" && i.own?.role) || i.role;
+
+/** "Nothing more on this one, next": closes the experience that is being asked about (no fact is added). The user's AI does the same with `interview skip`. */
+function SkipButton({ locale, itemKey }: { locale: Locale; itemKey: string }) {
+  const t = tFor(locale);
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  async function skip() {
+    setBusy(true);
+    setFailed(false);
+    try {
+      const r = await fetch("/api/interview/skip", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ item: itemKey }) });
+      if (!r.ok) setFailed(true);
+      else router.refresh();
+    } catch { setFailed(true); }
+    setBusy(false);
+  }
+  return (
+    <div className="ml-5 mt-1">
+      <button type="button" data-skip-item onClick={skip} disabled={busy} className="rounded text-xs text-slate-600 underline hover:text-slate-900 disabled:opacity-50">
+        {t("这段没更多了，下一段", "Nothing more on this one, next")}
+      </button>
+      {failed && <span role="alert" className="ml-2 text-xs text-rose-700">{t("没成功，再点一次", "That did not work, try again")}</span>}
+    </div>
+  );
+}
 
 function Items({ locale, plan }: { locale: Locale; plan: PlanView }) {
   const t = tFor(locale);
@@ -41,6 +69,7 @@ function Items({ locale, plan }: { locale: Locale; plan: PlanView }) {
                 ))}
               </div>
             )}
+            {i.status === "current" && <SkipButton locale={locale} itemKey={i.key} />}
           </li>
         ))}
       </ul>
@@ -62,7 +91,12 @@ export function progressLine(locale: Locale, plan: PlanView): string {
   const cur = plan.items.find((i) => i.id === plan.current);
   if (plan.complete) return t("访谈完成", "Interview complete");
   if (!plan.inventory || !all) return t("第一步：盘点经历", "Step one: the inventory");
-  if (cur) return t(`第 ${done + 1} 段，共 ${all} 段 · ${orgOf(locale, cur)}`, `Experience ${done + 1} of ${all} · ${cur.org}`);
+  // named by the item's own number, as the AI activity page and `interview next` do (e3 is "experience 3"), then how many are done
+  if (cur) {
+    const n = /^[epd](\d+)$/.exec(cur.id)?.[1] ?? String(done + 1);
+    const what = cur.kind === "project" ? t(`第 ${n} 个项目`, `Project ${n}`) : cur.kind === "education" ? t(`第 ${n} 段教育`, `Education ${n}`) : t(`第 ${n} 段经历`, `Experience ${n}`);
+    return `${what} · ${orgOf(locale, cur)}${t(`（已完成 ${done}/${all}）`, ` (${done} of ${all} done)`)}`;
+  }
   const s = SECTIONS.find((x) => !plan.sections[x]);
   return t(`${all} 段经历已问完 · ${s ? SECTION_LABEL[s].zh : ""}`, `${all} experiences done · ${s ? SECTION_LABEL[s].en : ""}`);
 }
@@ -83,8 +117,8 @@ export function InterviewProgress({ locale, plan, compact }: { locale: Locale; p
       <p className="mt-1 text-xs text-slate-500">{progressLine(locale, plan)}</p>
       <Items locale={locale} plan={plan} />
       <p className="mt-3 text-xs text-slate-500">{t(
-        `每段经历最多问 ${MAX_QUESTIONS.experience} 个问题，讲清楚了会提前进入下一段。`,
-        `Each experience gets at most ${MAX_QUESTIONS.experience} questions, and fewer once it is clear.`)}</p>
+        `工作经历最多问 ${MAX_QUESTIONS.experience} 个问题，项目最多 ${MAX_QUESTIONS.project} 个，教育最多 ${MAX_QUESTIONS.education} 个；讲清楚了会提前进入下一段。`,
+        `A work experience gets at most ${MAX_QUESTIONS.experience} questions, a project ${MAX_QUESTIONS.project} and an education ${MAX_QUESTIONS.education}, and fewer once it is clear.`)}</p>
     </div>
   );
 }

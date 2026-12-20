@@ -1,12 +1,14 @@
 "use client";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { tFor, type Locale } from "@/lib/i18n";
-import { errorText, type Reply } from "@/lib/labels";
+import { replyErrorText, type Reply } from "@/lib/labels";
 import type { Auto, Stage } from "@/lib/queue";
 import type { Quota } from "@/lib/types";
+import { pausedJobs } from "./guard-text";
 import { sendKept } from "./keep";
 import { stageWord, whyNotMade } from "./stage-text";
 import { announce, toast } from "./Toast";
+import { useGuardState } from "./useGuardState";
 
 // Where every job on the page stands right now, for all pages: one question to the server every few seconds for the whole
 // page (api/apply/status), however many jobs it shows, and one way to press "定制材料", "暂停", "继续", "撤销" and "收藏".
@@ -16,7 +18,8 @@ const EVERY = 4000;
 
 /** A job by its card, or by its key when the user has no card for it yet. */
 export type JobRef = { cardId?: number | null; jobKey?: string | null };
-export type At = { stage: Stage | null; auto: Auto | null };
+/** chat: the job was handed to the user's AI in a chat and nothing came back yet (lib/queue.ts handedToChat) */
+export type At = { stage: Stage | null; auto: Auto | null; chat?: boolean };
 export type Row = At & { id: number | null; job_key: string | null };
 export type Live = {
   /** the server has answered since this page opened; before that the page shows what it was drawn with */
@@ -84,11 +87,11 @@ const look = (o: JobRef) => live.rows.find((r) => isIt(r, o)) ?? (live.known ? G
 
 function put(o: JobRef, at: At, quota: Quota | null = null) {
   const was = live.rows.find((r) => isIt(r, o));
-  const row: Row = { id: o.cardId ?? was?.id ?? null, job_key: o.jobKey ?? was?.job_key ?? null, stage: at.stage, auto: at.auto };
+  const row: Row = { id: o.cardId ?? was?.id ?? null, job_key: o.jobKey ?? was?.job_key ?? null, stage: at.stage, auto: at.auto, chat: at.chat ?? false };
   set({ ...live, quota: quota ?? live.quota, rows: was ? live.rows.map((r) => (r === was ? row : r)) : [...live.rows, row] });
 }
 
-type Answer = { id?: number; cardId?: number; stage?: Stage | null; auto?: Auto | null; quota?: Quota; already?: boolean };
+type Answer = { id?: number; cardId?: number; stage?: Stage | null; auto?: Auto | null; chat?: boolean; quota?: Quota; already?: boolean };
 /** One press. Whatever the answer, the page then shows where the server says the job stands. It counts even when the page is
  *  left before the answer is there. */
 export async function press(o: JobRef, action: string, more: Record<string, unknown> = {}): Promise<Reply<Answer>> {
@@ -96,7 +99,7 @@ export async function press(o: JobRef, action: string, more: Record<string, unkn
   const r = o.cardId ? await sendKept<Answer>(`/api/cards/${o.cardId}`, { action, ...more }) : await sendKept<Answer>("/api/cards", { job_key: o.jobKey, action, ...more });
   epoch++;
   const d = r.data as Answer | null;
-  if (d && "stage" in d) put({ ...o, cardId: d.cardId ?? d.id ?? o.cardId }, { stage: d.stage ?? null, auto: d.auto ?? null }, d.quota ?? null);
+  if (d && "stage" in d) put({ ...o, cardId: d.cardId ?? d.id ?? o.cardId }, { stage: d.stage ?? null, auto: d.auto ?? null, chat: d.chat ?? false }, d.quota ?? null);
   else if (d?.quota) set({ ...live, quota: d.quota });
   if (r.ok) void poll();
   return r;
@@ -186,7 +189,19 @@ export function useJob(job: Job, o: { locale: Locale; quota?: Quota; view?: stri
     if (r.ok) return true;
     if (!r.data || !("stage" in r.data)) put(ref, was);
     if (r.code === "job_closed") { setShut(true); return false; }
-    toast({ bad: true, text: whyNotMade(t, r.code)?.text ?? errorText(locale, r.code) });
+    toast({ bad: true, text: whyNotMade(t, r.code)?.text ?? replyErrorText(locale, r) });
+    return false;
+  }
+  /** "改由网页来做": the chat AI's task is void and the page's own run does it. True when it went through. */
+  async function takeOver(): Promise<boolean> {
+    if (busy) return false;
+    setRefused(null);
+    setDoing("quick");
+    const r = await press(ref, "takeover", extra);
+    setDoing(null);
+    if (r.ok) return true;
+    // (a 409 brings the job's newer state with it: the page already shows it)
+    toast({ bad: true, text: whyNotMade(t, r.code)?.text ?? replyErrorText(locale, r) });
     return false;
   }
   const pause = () => quick("pause", { stage: at.stage === "ready" ? "ready" : "paused", auto: at.auto && { ...at.auto, state: "paused", error: null } });
@@ -195,6 +210,10 @@ export function useJob(job: Job, o: { locale: Locale; quota?: Quota; view?: stri
   const undo = async () => (await quick("undo", at.stage === "ready" ? { stage: "ready", auto: null } : { stage: fromSaved ? "saved" : null, auto: null })) ? { stage: look(ref)?.stage ?? null } : null;
   const save = () => quick("save", { stage: "saved", auto: null });
   const unsave = () => quick("unsave", { stage: null, auto: null });
-  return { stage, auto: at.auto, saved, closed, cardId, busy, starting: doing === "tailor", refused, tailor, pause, resume, undo, save, unsave };
+  // The chat's AI has this job and has not handed it back: "your AI is on it" (or "paused" when the guard holds it), and "do it from the page" in place of "Tailor materials"
+  const guard = useGuardState();
+  const chat = !!(at.chat ?? job.chat) && !at.auto && (stage === "idle" || stage === "tailoring") && !closed;
+  const chatPaused = chat && !!cardId && pausedJobs(guard).some((p) => p.card === cardId);
+  return { stage, auto: at.auto, saved, closed, cardId, busy, starting: doing === "tailor", refused, chat, chatPaused, tailor, takeOver, pause, resume, undo, save, unsave };
 }
 export type JobState = ReturnType<typeof useJob>;

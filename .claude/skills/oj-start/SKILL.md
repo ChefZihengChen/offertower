@@ -75,7 +75,7 @@ description: Open JobHunt 第一次使用：体检、读用户的旧简历建好
 
 ## 3. 补档案
 
-运行 `node oj.mjs profile get --json`，看 `missing`。缺的合成一条消息一次问完，答案写成 JSON 交 `node oj.mjs profile set .oj/profile.json --json`。
+运行 `node oj.mjs profile get --json`，看 `missing`。缺的合成一条消息一次问完，答案写成 JSON 交 `node oj.mjs profile set .oj/profile.json --json`。`target_roles`、`target_places` 必须是列表；只有用户明确说要清空时，才交空列表并在同一个文件里加 `"clear": true`。
 
 `profile get` 默认不给你姓名、邮箱、电话、链接、身份和担保的具体值，只告诉你填了没有（`private_filled`）；你不需要它们，缺什么照常问用户。只有用户明确让你读出这些值时才加 `--reveal`。这些信息只用于申请岗位，不要写进搜索词、网页请求或任何发往外面的内容。网页上用户点了「停下所有 AI」后，所有命令返回 `ai_stopped`（退出码 2）：不要重试，告诉用户要继续得在网页上点「恢复 AI」，你没有办法替他恢复。用户让你停时可以运行 `node oj.mjs stop`。
 
@@ -90,7 +90,7 @@ description: Open JobHunt 第一次使用：体检、读用户的旧简历建好
 
 ## 4. 把经历问深一点（必做，三四个问题以内）
 
-运行 `node oj.mjs interview next --json`。`plan` 里没做完的经历（缺结果、缺做法），一次只问一个问题，例如"这个看板后来谁在用？有数字吗？"。用户答了，就把他这句话当 `source`，照第 2 步加事实。用户说不知道就跳到下一个，不追问数字怎么来的。三四个问题以内收手；用户说"够了"或"直接写吧"就停。`plan` 里每段都已经有结果和做法，就不用问。
+运行 `node oj.mjs interview next --json`。`plan` 里没做完的经历（缺结果、缺做法），一次只问一个问题，例如"这个看板后来谁在用？有数字吗？"。用户答了，就把他这句话当 `source`，照第 2 步加事实。用户说不知道、没有更多、"这段没什么可说的"，就**登记**再跳到下一段：`node oj.mjs interview skip <id> --json`（`<id>` 是 `plan` 里这一段的编号，如 `e1`、`p1`、`d1`；也可以是区块名 `skills`、`extras`、`target_check`、`education`）。不登记的话 `plan` 会一直停在这一段，网页建档页永远显示"第 1 段"。登记不会新增任何事实，只是把这一段标成问完。不追问数字怎么来的。三四个问题以内收手；用户说"够了"或"直接写吧"就停。`plan` 里每段都已经有结果和做法，就不用问。
 
 ## 5. 底稿简历
 

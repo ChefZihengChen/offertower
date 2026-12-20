@@ -23,7 +23,7 @@ import { TodoOnly } from "./TodoOnly";
 
 /** A row of the library as the page draws it: the job, the user's card (where it stands now), and two things the server
  *  worked out so the browser does not count days itself: how old it is, and whether it came into the library in the last 3 days. */
-export type Row = LibraryRow & { stage: Stage | null; auto: Auto | null; saved: boolean; age: string; isNew: boolean; appliedOn: string };
+export type Row = LibraryRow & { stage: Stage | null; auto: Auto | null; chat?: boolean; saved: boolean; age: string; isNew: boolean; appliedOn: string };
 /** "Not a fit" said on this page: the row stays where it was as a dashed grey bar until the next page or search.
  *  height: the row's own height when it was pressed, so the bar takes the same room and nothing under it moves up.
  *  wasSaved: it was in the saved list, which it leaves with this (said on the bar; Undo puts it back). */
@@ -194,7 +194,7 @@ function LibraryRowView({ locale, row: r, quota, targets, back, reasons, open, o
   const toggle = useRef<HTMLButtonElement>(null);
   const sample = r.ats === "sample";
   const company = realCompany(r.company);
-  const job: Job = { cardId: r.cardId, jobKey: r.job_key, stage: r.stage, auto: r.auto, saved: r.saved, company, title: r.title ?? "" };
+  const job: Job = { cardId: r.cardId, jobKey: r.job_key, stage: r.stage, auto: r.auto, chat: r.chat, saved: r.saved, company, title: r.title ?? "" };
   const s = useJob(job, { locale, quota, view: "library" });
   // materials finished while the user is on this page: said once at the bottom of the window
   const was = useRef(s.stage);

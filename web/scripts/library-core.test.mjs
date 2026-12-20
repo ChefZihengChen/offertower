@@ -94,6 +94,21 @@ test("order: score high to low, then the newer posting, then the key; sponsorshi
   assert.deepEqual(list.map((x) => x.key), ["c", "b", "a", "d", "z"]);
 });
 
+test("a posting older than 30 days goes after the newer ones in the match order; a job with no date is not old", () => {
+  const today = new Date("2026-12-20T12:00:00Z");
+  assert.equal(C.isOldPosting("2026-11-20", today), true);    // 30 days + half a day
+  assert.equal(C.isOldPosting("2026-11-21", today), false);
+  assert.equal(C.isOldPosting("2026-10-01T00:00:00Z", today), true);
+  assert.equal(C.isOldPosting(null, today), false);
+  assert.equal(C.isOldPosting("", today), false);
+  assert.equal(C.isOldPosting("not a date", today), false);
+  const list = [{ ...e("old", 95, "2026-10-01"), old: true }, e("mid", 60, "2026-12-10"), e("low", 20, "2026-12-15"), e("nodate", 70, "0001-01-01")];
+  assert.deepEqual(C.orderEntries(list, "match", false).map((x) => x.key), ["nodate", "mid", "low", "old"]);
+  // the score is not touched, and the "newest first" sort is by date as before
+  assert.equal(list[0].score, 95);
+  assert.deepEqual(C.orderEntries(list, "new", false).map((x) => x.key), ["low", "mid", "old", "nodate"]);
+});
+
 test("no skills on file: no score to order by, newest first even when the best match is asked for", () => {
   const list = [e("a", null, "2026-11-01"), e("b", null, "2026-12-01"), e("c", null, "2026-12-01")];
   assert.deepEqual(C.orderEntries(list, "match", true).map((x) => x.key), ["b", "c", "a"]);

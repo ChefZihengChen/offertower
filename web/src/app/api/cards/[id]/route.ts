@@ -9,7 +9,7 @@ import { logEvent } from "@/lib/events";
 import { guard, pageOnly } from "@/lib/guard";
 import { SKIP_REASONS } from "@/lib/labels";
 import { quotaOf } from "@/lib/quota";
-import { pause, resume, tailor } from "@/lib/tailor-run";
+import { pause, resume, tailor, takeOver } from "@/lib/tailor-run";
 import { track } from "@/lib/track";
 import { JobClosed, remove, restore, save, skip, undo, unsave, unskip, want } from "@/lib/want";
 
@@ -17,7 +17,7 @@ import { JobClosed, remove, restore, save, skip, undo, unsave, unskip, want } fr
 // long instead of the host's short default (P0-5). A pack cut off anyway shows as failed after 10 minutes (lib/cards.ts).
 export const maxDuration = 300;
 
-const PAGE_ONLY = ["tailor", "resume", "save", "unsave", "retry", "answers", "unskip"];
+const PAGE_ONLY = ["tailor", "takeover", "undo_applied", "resume", "save", "unsave", "retry", "answers", "unskip"];
 const STATE = `c.id::int, c.decision, c.skip_reasons, ${PREP_COLS}, c.apply_clicked::text, c.applied_at::text`;
 
 // What a user does to one card: tailor (the page starts the user's own AI, lib/tailor-run.ts) / pause / resume / undo it,
@@ -41,7 +41,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
   const state = async () => {
     const [row, at, quota] = await Promise.all([
       one<Record<string, unknown>>(`select ${STATE} from cards c where c.id = $1 and c.user_id = $2`, [id, u.id]), cardView(u.id, id), quotaOf(u.id)]);
-    return { ...row, stage: at?.stage ?? null, auto: at?.auto ?? null, quota };
+    return { ...row, stage: at?.stage ?? null, auto: at?.auto ?? null, chat: at?.chat ?? false, quota };
   };
   /** The action does not fit where the job stands: nothing changed, and the answer says where it stands. */
   const conflict = async (error: string) => NextResponse.json({ ...(await state()), error }, { status: 409 });
@@ -52,6 +52,15 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
         const r = await tailor(u.id, "feed", { cardId: id }, view);
         if ("error" in r) return r.error === "not_found" ? NextResponse.json({ error: "not found" }, { status: 404 }) : conflict(r.error);
         if (r.already) return NextResponse.json({ ...(await state()), already: true });
+      } catch (e) {
+        if (e instanceof JobClosed) return conflict("job_closed");
+        throw e;
+      }
+      break;
+    case "takeover":   // "改由网页来做": the chat AI's task is void, the page's own run does it (lib/tailor-run.ts takeOver)
+      try {
+        const r = await takeOver(u.id, id);
+        if ("error" in r) return r.error === "not_found" ? NextResponse.json({ error: "not found" }, { status: 404 }) : conflict(r.error);
       } catch (e) {
         if (e instanceof JobClosed) return conflict("job_closed");
         throw e;
@@ -151,6 +160,10 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]">) {
       await closeTailorTask(u.id, id);
       await track.markApplied(u.id, id, "user");
       await logEvent(u.id, "applied", { cardId: id });
+      break;
+    case "undo_applied":   // the 5-second Undo right after "I applied": everything goes back as it was (track.undoMark)
+      await track.undoMark(u.id, id);
+      await ensureTailorTask(u.id, id);
       break;
     case "unapplied":
       await track.unapply(u.id, id);

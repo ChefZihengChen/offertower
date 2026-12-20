@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { agentToken, appliedList, doctor, factsAdd, factsEdit, factsGet, factsRemove, interviewNext, profileGet, refused, taskGet, taskIdForCard, tasksList, taskSubmit, trackSubmit, type Out } from "@/lib/agent";
+import { agentToken, appliedList, doctor, factsAdd, factsEdit, factsGet, factsRemove, interviewNext, interviewSkip, profileGet, refused, taskGet, taskIdForCard, tasksList, taskSubmit, trackSubmit, type Out } from "@/lib/agent";
 import { getUser } from "@/lib/auth";
 import { actionOf, bodyForLevel, cardOfSubject, cardStoppedBody, COMMANDS, runCommand, subjectOf } from "@/lib/guard/agent-commands";
 import { guard, parseScope, refuseKeys } from "@/lib/guard";
@@ -14,6 +14,7 @@ import { saveProfile } from "@/lib/profile-save";
 // lists every command and runs it through the guard: stopped means refused, every command is logged, every write can be taken back).
 //   GET  doctor | profile (?reveal=1) | facts | interview | tasks | task/<id> | task/card/<job number> | applied/list | jobs/pick/<n>
 //   GET  prefs/list
+//   POST interview/skip ({ item })
 //   POST facts/edit | facts/remove | prefs/add | prefs/edit | prefs/remove | prefs/reset
 //   POST profile | facts | task/<id> | task/card/<job number> | jobs/import | jobs/add | track/submit (a JSON list, or { items }) | stop
 //        | want ({ ids }) | unwant ({ ids })   (there is no command that submits an application)
@@ -84,6 +85,8 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
       case "GET profile": out = await runCommand(key, c, () => profileGet(u.id, reveal)); break;
       case "GET facts": out = await runCommand(key, c, () => factsGet(u.id)); break;
       case "GET interview": out = await runCommand(key, c, () => interviewNext(u.id)); break;
+      // the user has nothing more to say about one experience (or section): it is closed, no fact is added; logged, and it can be taken back
+      case "POST interview +": if (cmd.length === 2 && cmd[1] === "skip") out = await runCommand(key, c, () => interviewSkip(u.id, body!)); break;
       case "GET tasks": out = await runCommand(key, c, () => tasksList(u.id)); break;
       case "GET applied +": if (cmd.length === 2 && cmd[1] === "list") out = await runCommand(key, c, () => appliedList(u.id)); break;
       case "GET task": if (id || cardNo) out = await runCommand(key, c, async () => { const t = await taskOf(); return t ? taskGet(u.id, t) : noTask(cardNo); }); break;
@@ -135,7 +138,14 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
           return r.ok ? { status: 200, body: { ...Object.fromEntries(Object.entries(b).filter(([k]) => k !== "f1_work")), ok: true } } : { status: 422, body: { ok: false,
             // the AI action log keeps this code: it must not name the CPT/OPT answer (a refusal of it would say what the status is), so that one is a plain "bad_value"
             code: b.error === "bad_f1_work" ? "bad_value" : b.error,
-            message: b.error === "bad_f1_work" ? "Nothing was saved. That value cannot be saved: send what the user said as approved, not_yet or unsure (or null to clear it), and only while their status is F-1." : "Nothing was saved." } };
+            message: b.error === "bad_f1_work" ? "Nothing was saved. That value cannot be saved: send what the user said as approved, not_yet or unsure (or null to clear it), and only while their status is F-1."
+              : b.error === "bad_visa_status" ? `Nothing was saved. visa_status is not one the app knows. Use one of: ${(b.valid as string[]).join(", ")} (F-1 is f1_student), or null to clear it.` : "Nothing was saved.",
+            ...(b.error === "bad_visa_status" ? { valid: b.valid } : {}),
+            ...(b.error === "bad_values" ? { field: b.field, not_known: b.not_known, valid: b.valid, nothing_saved: true,
+              reason: b.reason ?? "all_unknown",
+              message: b.reason === "not_a_list" ? `Nothing was saved. ${String(b.field)} must be a list (JSON array) of values from \`valid\`, not a single value; what is already there was left as it is.`
+                : b.reason === "empty_list" ? `Nothing was saved. An empty list would erase the user's answer for ${String(b.field)}. If the user really asked to clear it, send "clear": true together with the empty list; otherwise leave the field out.`
+                : `Nothing was saved. None of the values given for ${String(b.field)} is one the app knows, so what is already there was left as it is. Use values from the list in \`valid\` (an empty list needs "clear": true).` } : {}) } };
         });
         break;
       }

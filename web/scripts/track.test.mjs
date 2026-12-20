@@ -116,6 +116,7 @@ const good = (c, o = {}) => ({ card: c, to_stage: "interview", source: "ai_email
 test("DEC-013: an email that names one job changes it at once (with a mark when unsure); the same email is never taken twice, even after undo", async () => {
   const c = await reset();
   for (const id of [c.j1, c.j2, c.j3]) await K.markApplied(U, id, "user");
+  await db.q("update cards set applied_at = now() - interval '10 days'");   // (an email older than the application is asked about: see the test at the end)
   const r = await K.submit(U, [good(c.j1, { due_on: day(5) }), good(c.j2, { to_stage: "rejected", summary: "They decided not to go on.", sure: false })], clock());
   assert.deepEqual({ ok: r.ok, proposed: r.proposed, recorded: r.recorded, auto: r.auto, autoCards: r.autoCards }, { ok: true, proposed: 0, recorded: 0, auto: 2, autoCards: [c.j1, c.j2] });
   assert.deepEqual(await db.one("select stage, due_on::text from cards where id = $1", [c.j1]), { stage: "interview", due_on: day(5) });
@@ -190,6 +191,7 @@ test("DEC-013: a change that moves a job backwards, or over what the user set af
 test("DEC-013: the same stage with a new date sets the date (and can be undone); the same stage without one changes nothing", async () => {
   const c = await reset();
   await K.markApplied(U, c.j1, "user");
+  await db.q("update cards set applied_at = now() - interval '10 days'");
   await K.setStage(U, c.j1, "assessment");
   await K.editCard(U, c.j1, { next_step: "Do the test" });
   const r = await K.submit(U, [good(c.j1, { to_stage: "assessment", due_on: day(4), email_subject: "Reminder: your test" })], clock());
@@ -473,6 +475,7 @@ test("unapply also forgets the click on apply; the navigation number ignores uns
 test("undo puts back the next step and the date the job had before the change", async () => {
   const c = await reset();
   await K.markApplied(U, c.j1, "user");
+  await db.q("update cards set applied_at = now() - interval '10 days'");
   await K.editCard(U, c.j1, { next_step: "Do the test", due_on: "2026-12-22" });
   const r = await K.setStage(U, c.j1, "interview");
   assert.deepEqual(await db.one("select next_step, due_on from cards where id = $1", [c.j1]), { next_step: null, due_on: null }, "the change cleared them");

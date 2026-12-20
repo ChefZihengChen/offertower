@@ -153,7 +153,8 @@ export function TrackList({ locale, items, counts, today, tz, empty }: {
     const r = await send(`/api/track/cards/${i.id}`, { action: "unapply" });
     if (!r.ok) { say({ text: r.code === "network" ? netText(t) : t("没存上，请再试一次。", "Not saved. Please try again.") }); return false; }
     toggle(i.id, false);
-    say({ text: t(`已把「${realCompany(i.company) || i.title}」放回「等待投递」。`, `${realCompany(i.company) || i.title} is back in Ready to apply.`), undo: () => reapply(i) });
+    say({ text: i.back_to === "saved" ? t(`已把「${realCompany(i.company) || i.title}」放回「收藏夹」。`, `${realCompany(i.company) || i.title} is back in Saved jobs.`)
+      : t(`已把「${realCompany(i.company) || i.title}」放回「等待投递」。`, `${realCompany(i.company) || i.title} is back in Ready to apply.`), undo: () => reapply(i) });
     router.refresh();
     return true;
   }
@@ -400,11 +401,12 @@ function Details({ locale, item: i, today, tz, focusDate, onFocused, onUnapply, 
       </div>
       {asking && (
         <div role="group" aria-label={t("确认撤回", "Confirm")} className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-950" data-unapply-confirm>
-          <p>{t("放回「等待投递」？它会从投递跟进里拿掉，现在的状态、日期和提醒都会清空。",
-            "Move it back to Ready to apply? It leaves Applications, and its status, date and reminders are cleared.")}</p>
+          <p>{i.back_to === "saved"
+            ? t("放回「收藏夹」？它会从投递跟进里拿掉，现在的状态、日期和提醒都会清空。", "Move it back to Saved jobs? It leaves Applications, and its status, date and reminders are cleared.")
+            : t("放回「等待投递」？它会从投递跟进里拿掉，现在的状态、日期和提醒都会清空。", "Move it back to Ready to apply? It leaves Applications, and its status, date and reminders are cleared.")}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" disabled={busy} onClick={async () => { setBusy(true); const ok = await onUnapply(); setBusy(false); if (ok) setAsking(false); }}
-              className={btn.primarySm}>{t("放回「等待投递」", "Move back")}</button>
+              className={btn.primarySm}>{i.back_to === "saved" ? t("放回「收藏夹」", "Move back") : t("放回「等待投递」", "Move back")}</button>
             <button type="button" disabled={busy} onClick={() => setAsking(false)}
               className={btn.secondarySm}>{t("算了，我投了", "Keep it, I applied")}</button>
           </div>

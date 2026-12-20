@@ -607,6 +607,11 @@ export const ERRORS: Record<string, L> = {
   header_not_latin: { zh: "电话、LinkedIn、城市和网站请用英文字母和数字填写（例如 Boston, MA）。中文字印不到英文简历上。", en: "Please write the phone, LinkedIn, city and website in Latin letters and digits (for example Boston, MA). Other characters cannot be printed on the resume." },
   // 200 = MAX_FACTS in lib/required.ts (not imported: this file must stay free of run-time imports)
   facts_full: { zh: "档案里最多存 200 条事实，已经满了。请先在「我的档案」里删掉或合并几条，再添加新的。", en: "A profile holds at most 200 facts and yours is full. Please delete or merge a few in your profile before adding more." },
+  // "do it from the web page" when the chat's task is not there any more: the AI handed the materials in, or the job moved on (the page is drawn again from the answer)
+  not_chat: { zh: "你的 AI 刚交了材料，不用改由网页来做了。", en: "Your AI just handed in the materials, so there is no need to do it from the web page." },
+  // any other 409 the page does not have words for: the state changed under it, the page shows the newer one
+  conflict: { zh: "这个岗位的状态刚刚变了，页面已经更新成最新的，请看一眼再决定。", en: "This job's state just changed. The page now shows the latest; please have a look and decide again." },
+  already_done: { zh: "你的 AI 刚交了材料，不用改由网页来做了。", en: "Your AI just handed in the materials, so there is no need to do it from the web page." },
   job_closed: { zh: "这个岗位刚刚下架了，不能再准备申请材料，也不占今天的名额。", en: "This job has just closed, so materials can no longer be prepared for it. It does not count against today's limit." },
   not_found: { zh: "这一条已经不在了。请刷新页面看最新的内容。", en: "This item no longer exists. Please reload the page to see the current list." },
   empty: { zh: "内容太短了。请多写一点再提交。", en: "This is too short. Please write a little more and submit again." },
@@ -618,6 +623,8 @@ export const ERRORS: Record<string, L> = {
   busy: { zh: "这个岗位正在准备，请稍等一会儿。", en: "This job is being prepared. Please wait a moment." },
 };
 export const errorText = (locale: Locale, code: string | null | undefined) => (ERRORS[code ?? ""] ?? ERRORS.failed)[locale];
+/** Like errorText for a reply: a 409 with a code that has no words of its own (the job's state changed under the page) is not "something went wrong". */
+export const replyErrorText = (locale: Locale, r: { status: number; code: string | null | undefined }) => errorText(locale, r.status === 409 && !((r.code ?? "") in ERRORS) ? "conflict" : r.code);
 
 export type Reply<T> = { ok: true; data: T } | { ok: false; status: number; code: string; data: Record<string, unknown> | null };
 

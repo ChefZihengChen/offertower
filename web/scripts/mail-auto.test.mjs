@@ -40,6 +40,7 @@ async function cards() {
     await pg.query(`insert into jobs (job_key, group_key, company, title, url, ats, status, first_seen, jd_text) values ($1, $1, $2, $3, 'https://example.com/' || $1, 'greenhouse', 'open', current_date, 'x')`, [k, co, ti]);
     out[k] = (await db.one("insert into cards (user_id, job_key, source, decision) values ($1, $2, 'search', 'want') returning id::int", [U, k])).id;
     await K.markApplied(U, out[k], "user");
+    await pg.query("update cards set applied_at = now() - interval '12 days' where id = $1", [out[k]]);   // an email older than the application is asked about
   }
   return out;
 }
@@ -568,6 +569,7 @@ test("the jobs file has the application number read from the job's link when it 
   for (const k of ["w1", "w2"]) {
     const id = (await db.one("insert into cards (user_id, job_key, source, decision) values ($1, $2, 'search', 'want') returning id::int", [U, k])).id;
     await K.markApplied(U, id, "user");
+    await pg.query("update cards set applied_at = now() - interval '12 days' where id = $1", [id]);
   }
   const w = world();
   await w.mail.open({ touch: true }).catch(() => {});

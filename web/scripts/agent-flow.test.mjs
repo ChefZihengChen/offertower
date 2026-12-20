@@ -13,6 +13,8 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import * as R from "../src/lib/resume.ts";
 import { pageHeaders } from "./fixtures/page.mjs";
 
@@ -263,7 +265,8 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
     gaps: [],
     why_company: { answer: "I want to keep turning messy order data into reports people use, like the Python script I built that cleaned 40,000 order records each week.", fact_ids: [script] },
     why_role: { answer: "I built a Python script that cleaned 40,000 order records each week and a Tableau dashboard for 3 store managers.", fact_ids: [script, dash] },
-    answers: (r.out.questions ?? []).map((q) => ({ id: q.id, answer: "", fact_ids: [] })),
+    // an empty answer is handed in as the user's own to answer, in so many words (leave_to_user); a bare empty one is refused below
+    answers: (r.out.questions ?? []).map((q) => ({ id: q.id, answer: "", fact_ids: [], leave_to_user: true })),
     review: [{ where: "all", text: "every line", verdict: "ok", why: "each says only its facts" }],
   };
   const spoilt = { ...honest, why_role: { answer: "I led a team of 8 analysts and cut costs by $2M.", fact_ids: [dash] } };
@@ -302,6 +305,56 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   assert.equal(r.out.code, "check_failed", r.text);
   assert.equal((await state())[2], "review", "a refused retry leaves the earlier passed version in place");
   assert.match(await (await get(`${base}/apply/${cardId}`)).text(), /40,000 order records/);
+
+  // A form with a written question (the sample job has none): every question given to the AI is answered or left to the user in so many words.
+  // The app is stopped for a moment so that the form can be put into the job's pack, then started again on the same data.
+  const exited = new Promise((ok) => server.once("exit", ok));
+  server.kill("SIGTERM");
+  await exited;
+  {
+    const pg = await PGlite.create(path.join(DATA, "pg"), { extensions: { pg_trgm } });
+    const form = { ats: "greenhouse", board: "demo", job_id: "1", apply_url: "https://boards.example.com/form", read_at: new Date().toISOString(),
+      questions: [{ id: "q1", label: "Tell us about a project you are proud of", type: "textarea", required: true, options: [], section: "", kind: "ai", value: "", source: "ai" },
+        { id: "q2", label: "Anything else you want us to know?", type: "textarea", required: false, options: [], section: "", kind: "ai", value: "", source: "ai" }] };
+    await pg.query("update packs set form = $2::jsonb where card_id = $1", [cardId, JSON.stringify(form)]);
+    await pg.close();
+  }
+  const again = spawn(process.execPath, [path.join(WEB, "node_modules", "next", "dist", "bin", "next"), "dev", "-H", "127.0.0.1", "--port", String(port)], {
+    cwd: WEB, env: { ...process.env, OJ_DATA_DIR: DATA, OJ_AUTO_REFRESH: "0", OJ_SAMPLE_TASKS: "1", OJ_NEXT_DIST: ".next-test-flow", PORT: String(port) }, stdio: "ignore" });
+  t.after(() => again.kill("SIGTERM"));
+  for (let i = 0; i < 150; i++) {
+    if (await fetch(`${base}/privacy`, { headers: { connection: "close" } }).then((x) => x.ok, () => false)) break;
+    await sleep(1000);
+  }
+  r = oj("task", "get", `card:${cardId}`);
+  assert.equal(r.code, 0, r.text);
+  assert.deepEqual(r.out.questions.map((x) => x.id), ["q1", "q2"], "the AI is given both questions");
+  assert.match(r.out.result, /leave_to_user/, "the result description says how to leave one to the user");
+  const body = (answers) => draft("result.json", { ...honest, answers });
+  const lacks = (answers, ids, what) => {
+    const x = oj("task", "submit", `card:${cardId}`, body(answers));
+    assert.equal(x.code, 2, `${what}: ${x.text}`);
+    assert.equal(x.out.code, "missing_answers", what);
+    assert.deepEqual(x.out.missing.map((m) => m.id).sort(), ids, what);
+  };
+  lacks([], ["q1", "q2"], "no entry at all");
+  lacks([{ id: "q1", answer: "", fact_ids: [] }, { id: "q2", answer: "", fact_ids: [] }], ["q1", "q2"], "empty, without the mark");
+  lacks([{ id: "q1", answer: "", fact_ids: [], about: "work" }, { id: "q2", answer: "", fact_ids: [], leave_to_user: true }], ["q1"], "empty about the work, without the mark");
+  lacks([{ id: "q2", answer: "", fact_ids: [], leave_to_user: true }], ["q1"], "one missing");
+  assert.equal((await state())[2], "review", "a hand-in turned away for missing answers keeps the earlier passed version");
+  // one written, one left to the user, in so many words: kept, and the page shows the second in red for the user
+  r = oj("task", "submit", `card:${cardId}`, body([{ id: "q1", answer: "I built a Python script that cleaned 40,000 order records each week.", fact_ids: [script], about: "work" },
+    { id: "q2", answer: "", fact_ids: [], leave_to_user: true }]));
+  assert.equal(r.code, 0, r.text);
+  const applyPage = await (await get(`${base}/apply/${cardId}`)).text();
+  assert.match(applyPage, /Anything else you want us to know\?/);
+  assert.match(applyPage, /left this one for you|留给你自己答/, "the question the AI left is shown to the user");
+  // a question not about the work, declared so, needs no mark
+  assert.equal((await page(`/api/cards/${cardId}`, { method: "POST", headers: await pageHeaders(base), body: JSON.stringify({ action: "retry" }) })).status, 200);
+  await sleep(1500);
+  assert.equal(oj("task", "get", `card:${cardId}`).code, 0, "the AI is asked again");
+  r = oj("task", "submit", `card:${cardId}`, body([{ id: "q1", answer: "", fact_ids: [], about: "personal" }, { id: "q2", answer: "", fact_ids: [], about: "unsure" }]));
+  assert.equal(r.code, 0, r.text);
 
   // the PDF prints
   const pdf = await get(`${base}/api/cards/${cardId}/pdf`);

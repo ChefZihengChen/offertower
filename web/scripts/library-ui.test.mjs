@@ -89,7 +89,14 @@ test("the library, its old addresses and the settings page, on a server", { time
   assert.equal((await post("/api/dev/tools", { action: "sample_profile" })).status, 200);
   assert.equal((await post("/api/profile", { notice_read: true })).status, 200);
   const lib = path.join(WORK, "jobs.v1.jsonl.gz");
-  fs.writeFileSync(lib, zlib.gzipSync(pool(240, new Date()).map((j) => JSON.stringify(j)).join("\n") + "\n"));
+  const jobs = pool(240, new Date());
+  fs.writeFileSync(lib, zlib.gzipSync(jobs.map((j) => JSON.stringify(j)).join("\n") + "\n"));
+  // a posting more than 30 days old goes after the newer ones in the match order (DEC-021); each group is by score, high to low
+  const oldKeys = new Set(jobs.filter((j) => j.posted && Date.now() - Date.parse(j.posted) > 30 * 86400000).map((j) => j.job_key));
+  const notAfter = (a, b) => {
+    const [x, y] = [Number(oldKeys.has(a.key)), Number(oldKeys.has(b.key))];
+    return x < y || (x === y && a.score >= b.score);
+  };
   const imported = spawnSync(process.execPath, [path.join(WEB, "..", "oj.mjs"), "jobs", "import", lib, "--json"], { env: { ...process.env, OJ_DATA_DIR: DATA, OJ_URL: base }, encoding: "utf8" });
   assert.equal(imported.status, 0, imported.stdout + imported.stderr);
 
@@ -124,11 +131,11 @@ test("the library, its old addresses and the settings page, on a server", { time
     const one = rowsOf(first.text);
     assert.equal(one.length, 30);
     assert.ok(one.every((r) => Number.isFinite(r.score)), "every row has its score");
-    for (let i = 1; i < one.length; i++) assert.ok(one[i - 1].score >= one[i].score, `page 1, row ${i}`);
+    for (let i = 1; i < one.length; i++) assert.ok(notAfter(one[i - 1], one[i]), `page 1, row ${i}`);
     const two = rowsOf((await html(`/library?place=any&level=all&p=1&s=${s}`)).text);
     assert.ok(two.length > 0);
     assert.equal(two.filter((r) => one.some((o) => o.key === r.key)).length, 0, "no job twice");
-    assert.ok(two[0].score <= one.at(-1).score, "page 2 goes on where page 1 ended");
+    assert.ok(notAfter(one.at(-1), two[0]), "page 2 goes on where page 1 ended");
     const again = rowsOf((await html(`/library?place=any&level=all&s=${s}`)).text);
     assert.deepEqual(again.map((r) => r.key), one.map((r) => r.key), "back on page 1: the same order");
     // the newest first, when asked

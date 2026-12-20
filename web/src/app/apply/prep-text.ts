@@ -62,6 +62,8 @@ export function hintText(t: T, h: Hint | undefined): string | null {
       return t("这一题档案和事实都定不了，请自己答。", "Neither your profile nor your facts settle this one: answer it yourself.");
     case "someone_else":
       return t("没能确定这是在问你本人，请自己填。", "Not sure this asks about you, so please fill it in yourself.");
+    case "ai_left":
+      return t("AI 没有代答这一题，留给你自己答（它拿不准，或这题只有你知道答案）。", "Your AI left this one for you to answer (it is not sure, or only you know the answer).");
     case "ai_declared":
       return t("AI 判断这一题问的不是工作内容（身份、法律、签名或拿不准），所以没有代答，请自己答。", "Your AI judged this is not about the work itself (identity, legal, signature, or unsure), so it left it for you: answer it yourself.");
     default:

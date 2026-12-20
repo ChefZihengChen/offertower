@@ -322,6 +322,72 @@ test("QA section 3: a written answer may only say what the facts it cites say", 
   assert.equal(F.forModel(qs).length, 0);
 });
 
+test("a degree written in full or in short is the same degree; a different kind of degree is not", () => {
+  const fact = (id, kind, statement, org = null, role = null) => ({ id, kind, content: { statement, quote: statement, org, role } });
+  const tools = { numbersIn: () => [], skillsIn: () => [] };
+  const say = (answer, ...statements) => F.answerProblem(answer, [1], statements.map((s, i) => fact(i + 1, "education", s, "Fictional State University", "Student")), tools, "Why us?");
+  // the same degree in other words passes
+  for (const [answer, have] of [
+    ["I am finishing a Master's degree in Data Science.", "M.S. in Data Science"],
+    ["I am finishing a Master of Science in Data Science.", "M.S. in Data Science"],
+    ["I earned an M.S. in Data Science.", "Master of Science in Data Science"],
+    ["I earned a Master's degree.", "M.A. in History"],                               // a bare "Master's degree": any master's
+    ["I hold a Bachelor's degree in Computer Science.", "B.S. in Computer Science"],
+    ["I hold a Bachelor of Science in Computer Science.", "B.S. in Computer Science"],
+    ["I hold a B.S. in Computer Science.", "Bachelor of Science in Computer Science"],
+    ["I hold a Bachelor's degree.", "B.E. in Electronics"], ["I hold a B.E. in Electronics.", "Bachelor of Engineering in Electronics"],
+    ["I hold a B.A. in Economics.", "Bachelor of Arts in Economics"], ["I hold an MBA.", "MBA, Fictional School of Business"],
+  ]) assert.equal(say(answer, have), null, `${answer} | ${have}`);
+  // another kind, or a degree the facts do not have
+  for (const [answer, have, word] of [
+    ["I am finishing an MBA.", "M.S. in Data Science", "MBA"],
+    ["I am finishing a Master of Arts in Data Science.", "M.S. in Data Science", "Master of Arts"],
+    ["I earned an M.A. in Data Science.", "M.S. in Data Science", "M\\.A"],
+    ["I hold a B.S. in Electronics.", "B.E. in Electronics", "B\\.S"],
+    ["I hold a Bachelor of Science in Electronics.", "B.E. in Electronics", "Bachelor of Science"],
+    ["I hold a B.E. in Electronics.", "B.S. in Electronics", "B\\.E"],
+    ["I earned a Ph.D. in Data Science.", "M.S. in Data Science", "Ph\\.D"],
+    ["I am a PhD candidate.", "M.S. in Data Science", "PhD"],
+    ["I earned a Master's degree.", "B.S. in Data Science", "Master"],               // no master's in the facts at all
+    ["I am finishing a Master of Science in Data Science.", "Master's degree in Data Science", "Master of Science"],   // the facts do not say which kind
+    ["I earned a Master of Public Policy.", "M.S. in Data Science", "Master of Public Policy"],
+  ]) assert.match(say(answer, have)?.en ?? "(passed)", new RegExp(`Not in your facts: .*${word}`), `${answer} | ${have}`);
+  // a person's initial is not a degree: "M. Lee" / "B. Lee" in a fact back no "Master's degree" or "Bachelor's degree"
+  for (const [answer, have, word] of [
+    ["I earned a Master's degree.", "Worked with M. Lee on a dashboard", "Master"],
+    ["I hold a Bachelor's degree.", "Mentored by B. Lee in the lab", "Bachelor"],
+  ]) assert.match(say(answer, have)?.en ?? "(passed)", new RegExp(`Not in your facts: .*${word}`), `${answer} | ${have}`);
+  assert.equal(say("I hold a Bachelor's degree.", "B.Tech in Civil Engineering"), null);
+  assert.equal(say("I earned a Master's degree.", "M.B.A., Fictional School of Business"), null);
+  // the question or the job (the "around" text) does not back a degree
+  assert.match(F.answerProblem("I earned an MBA.", [1], [fact(1, "education", "M.S. in Data Science")], tools, "MBA preferred")?.en ?? "", /MBA/);
+  // other words are not loosened: a name still has to be in the facts
+  assert.match(say("I studied at Harvard for my Master's degree.", "M.S. in Data Science").en, /Harvard/);
+});
+
+test("every question given to the AI is answered or left to the user in so many words; one left is shown to the user", () => {
+  const tools = { numbersIn: R.numbersIn, skillsIn: () => [] };
+  const qs = F.classify([row("Why us?", { id: "w", type: "textarea" }), row("Tools you use", { id: "t" }), row("Anything else?", { id: "e", required: false })], known);
+  const asked = F.askList(qs);
+  assert.deepEqual(asked.map((x) => x.id), ["w", "t", "e"]);
+  const check = (answers) => F.checkDrafts(qs, F.givenAnswers(answers), FACTS, tools);
+  const lacking = (answers) => F.missingAnswers(asked, check(answers)).map((x) => x.id);
+  // no entry, an empty one, an empty one about the work, an entry for another question: lacking
+  assert.deepEqual(lacking([]), ["w", "t", "e"]);
+  assert.deepEqual(lacking([{ id: "w", answer: "", fact_ids: [] }, { id: "t", answer: "  ", fact_ids: [] }, { id: "e", answer: "", fact_ids: [], about: "work" }]), ["w", "t", "e"]);
+  assert.deepEqual(lacking([{ id: "w", answer: "", leave_to_user: "yes" }, { id: "nobody asked", answer: "x", fact_ids: [4], about: "work" }]), ["w", "t", "e"], "only true counts");
+  // answered, or left in so many words, or declared not about the work
+  assert.deepEqual(lacking([{ id: "w", answer: "I built a weekly sales dashboard in Tableau.", fact_ids: [4], about: "work" }, { id: "t", answer: "", fact_ids: [], leave_to_user: true },
+    { id: "e", answer: "", fact_ids: [], about: "personal" }]), []);
+  assert.deepEqual(lacking([{ id: "w", answer: "", leave_to_user: true }, { id: "t", answer: "", leave_to_user: true }]), ["e"], "an optional question is no exception");
+  // a mark with an answer beside it does not leave anything: the answer is what counts (and is checked)
+  const both = check([{ id: "w", answer: "I built a weekly sales dashboard in Tableau.", fact_ids: [4], about: "work", leave_to_user: true }]);
+  assert.equal(both[0].leave, undefined);
+  // the page: a left question is the user's, even when it is optional, with its own hint; the others are as before
+  const left = F.applyDrafts(qs, check([{ id: "w", answer: "", leave_to_user: true }, { id: "e", answer: "", leave_to_user: true }]), "done");
+  assert.deepEqual(left.map((x) => [x.id, x.kind, x.hint?.code]), [["w", "user", "ai_left"], ["t", "user", undefined], ["e", "user", "ai_left"]]);
+});
+
 const P = await import("../src/app/add/posting.ts");
 test("P1-9 the pay range of a pasted posting: range, period and currency", () => {
   const pay = (s) => P.payIn(s);
@@ -374,7 +440,8 @@ test("a note that only widens what sponsorship means keeps a Yes and leaves a No
     { ...known, sponsor, authorized: "Yes" }, { country: "US", company: "Acme" })[0];
   assert.equal(q("Yes", "").value, "Yes");
   // the usual wording, with "/" between kinds, and "including" lists that name H-1B
-  for (const note of ["For purposes of this question, 'sponsorship' means an H-1B petition, O-1, TN, E-3, or OPT/STEM OPT extension.", "Sponsorship includes H-1B, O-1 and green card petitions."]) {
+  for (const note of ["For purposes of this question, 'sponsorship' means an H-1B petition, O-1, TN, E-3, or OPT/STEM OPT extension.", "Sponsorship includes H-1B, O-1 and green card petitions.",
+    "Sponsorship means H-1B and an extension.", "Sponsorship means an H-1B petition or extension.", "Sponsorship means an O-1 visa petition, an H-1B visa petition, TN status."]) {
     assert.equal(q("Yes", note).value, "Yes", note);
     assert.equal(q("Yes", note).hint?.code, "wide_note", note);
     assert.equal(q("No", note).kind, "user", note);
@@ -397,6 +464,9 @@ test("a note that only widens what sponsorship means keeps a Yes and leaves a No
     "Sponsorship means CPT.", "Sponsorship refers to a green card application.", "Sponsorship means an I-140 or I-485 application that have been pending 365 days or longer.",
     "Sponsorship means an H-1B extension.", "Sponsorship means an H-1B status extension.", "Sponsorship means H-1B portability.",
     "Sponsorship means an H-1B petition that have been pending 365 days or longer.", "Sponsorship means H-1B status adjustment.",
+    // a word in front of H-1B narrows it just like one behind it
+    "Sponsorship means an extension of H-1B status.", "Sponsorship means portability of an H-1B petition.", "Sponsorship means pending H-1B petitions.",
+    "Sponsorship means long-delayed H-1B petitions.", "Sponsorship means adjustment of H-1B status.",
     "Sponsorship means an O-1 or E-3 petition.","For purposes of this question, sponsorship means TN or E-3 status.", "Sponsorship means H-1B1 status."])
     for (const s of ["Yes", "No"]) assert.equal(q(s, note).kind, "user", `${s}: ${note}`);
 });

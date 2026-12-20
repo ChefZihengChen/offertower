@@ -105,12 +105,14 @@ test("marking applied and undoing it tell the extension, only after the save", (
   assert.match(store, /"batch-mark"/);
   assert.match(store, /tell\("batch-mark", \{ card_id: cardId, applied \}\)/);
   const row = read("StartArea.tsx");
-  assert.match(row, /if \(!r\.ok\) setNote\([^\n]*\n\s*else tellMark\(i\.card_id, a === "mark"\)/, "the batch row: only after r.ok");
+  assert.match(row, /if \(!r\.ok\) setNote\([^\n]*\n\s*else \{\n\s*tellMark\(i\.card_id, a === "mark"\)/, "the batch row: only after r.ok");
   const one = read("[id]/ApplyActions.tsx");
   assert.match(one, /if \(!r\.ok\) setNote\([^\n]*\n\s*else if \(action === "applied" \|\| action === "unapplied"\) tellMark\(id, action === "applied"\)/, "a job's own page: only after r.ok");
   const list = read("ReadyList.tsx");
   assert.match(list, /if \(!\(await send\("applied"\)\)\) \{[^}]*return; \}\n\s*tellMark\(job\.cardId, true\)/, "a row of the list: only after the save");
-  assert.match(list, /if \(await send\("unapplied"\)\) tellMark\(job\.cardId, false\)/, "and the same for taking it back");
+  // taking it back is the 5-second Undo (app/apply/applied-undo.ts): the extension is told only when the server said yes
+  assert.match(list, /toastApplied\(/);
+  assert.match(read("applied-undo.ts"), /if \(!r\.ok\) \{[\s\S]*?return; \}\s*tellMark\(o\.cardId, false\)/, "and the same for taking it back");
 });
 
 test("only the extension's own messages are read, and only rows that make sense", () => {

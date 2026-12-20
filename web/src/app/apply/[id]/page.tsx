@@ -91,7 +91,7 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
   const posting = j.url && /^https?:\/\//i.test(j.url) ? j.url : null;
   // a job from outside data (the big-company jobs) that the user has since switched off: it is not updated any more (JobSource.tsx)
   const sourceOff = !!c.job?.source && (await readState()).extraChoice === "off";
-  const job = { cardId: id, jobKey: c.job_key, stage: c.stage, auto: c.auto, saved: c.decision === "saved" || c.stage === "idle" || !!c.saved_at, closed, company: realCompany(j.company), title: j.title ?? "", posting };
+  const job = { cardId: id, jobKey: c.job_key, stage: c.stage, auto: c.auto, chat: c.chat, saved: c.decision === "saved" || c.stage === "idle" || !!c.saved_at, closed, company: realCompany(j.company), title: j.title ?? "", posting };
   const answers = shown?.answers ?? pack?.answers ?? [];
   // materials made before keywords were checked may name a word of the posting with nothing of the user's beside it
   const keywords = (pack?.keywords ?? []).filter((k) => k.jd?.trim() && k.resume?.trim());
@@ -230,7 +230,7 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
             <details className="mt-6 rounded-lg border border-slate-200 p-4" data-untailored open={applied}>
               <summary className={`cursor-pointer rounded-sm text-sm text-slate-600 ${focusRing}`}>{t("先用没定制的版本", "Use the version that is not tailored")}</summary>
               {(applied || c.decision === "want" || c.decision === "saved") && (
-                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600">{!applied && t("自己去官网投了这一版？", "Sent this version on the company's site?")} <AppliedAnyway locale={locale} id={id} applied={applied} /></div>
+                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600">{!applied && t("自己去官网投了这一版？", "Sent this version on the company's site?")} <AppliedAnyway locale={locale} id={id} applied={applied} name={job.company || job.title} /></div>
               )}
               {materials}
             </details>

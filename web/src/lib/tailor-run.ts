@@ -2,7 +2,7 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import { prepare } from "@/app/apply/form-pack";
-import { answerFits, isSampleCard, NOT_SAMPLE, readyForReview, taskFacts, taskGet, taskSubmit } from "./agent";
+import { answerFits, closeTailorTask, isSampleCard, NOT_SAMPLE, readyForReview, taskFacts, taskGet, taskSubmit } from "./agent";
 import { askAi, callLimit, chooseTool, detectTools, isAiTool, jobLimit, onStop, stopTask, type FoundTool } from "./ai-cli";
 import { cardView, claimPrep, packInputs, PREP_COLS, savedList, touched, type CardRow } from "./cards";
 import { DEV_DIR, json, one, q } from "./db";
@@ -137,6 +137,23 @@ export async function tailor(userId: string, source: "feed" | "search" | "paste"
   await enqueue(userId, id);
   pump();
   return { cardId: id, already: false };
+}
+
+/**
+ * "改由网页来做" (night-run question 11, Zane 2026-12-20): a job the user's AI in a chat was given (`oj.mjs want`, or a `task get` that was not
+ * handed back) is done by the page's own run instead. The chat's task is cancelled first, so a hand-in for it that comes later is refused
+ * (task_closed) and nothing is written from two sides; then the job is put in line like any "Tailor materials". Refused as it is, with
+ * the chat's task untouched, when the page could not start the work anyway (no tool, no facts, a stop).
+ */
+export async function takeOver(userId: string, cardId: number): Promise<TailorReply | { error: "not_chat" | "already_done"; cardId: number }> {
+  const c = await cardView(userId, cardId);
+  if (!c) return { error: "not_found" };
+  if (!c.chat) return { error: "not_chat", cardId };
+  const why = await blocked(userId, cardId);
+  if (why) return { error: why, cardId };
+  // nothing open to close: the chat's AI handed the materials in (or the task was closed) a moment ago, so there is nothing to redo
+  if ((await closeTailorTask(userId, cardId)) === 0) return { error: "already_done", cardId };
+  return tailor(userId, "feed", { cardId }, "takeover");
 }
 
 /** In line, in one statement. Nothing happens to a job that is already in line or running, nor to one that is not wanted any more. */

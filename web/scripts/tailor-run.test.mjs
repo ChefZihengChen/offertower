@@ -372,8 +372,22 @@ test("an answer is read with its question; a choice with no fact, or not one of 
   for (const a of [{ answer: "B", fact_ids: [] }, { answer: "B", fact_ids: [99] }, { answer: "B, ten people", fact_ids: [1] }]) {
     d.answers[1] = { id: "q2", about: "work", ...a };
     assert.equal(line(d).length, 1, JSON.stringify(a));
-    assert.deepEqual(C.settle(d, TASK).answers[1], { id: "q2", answer: "", fact_ids: [], about: "work" });
+    // emptied: said in so many words to be the user's (the submit refuses an empty answer that does not say so)
+    assert.deepEqual(C.settle(d, TASK).answers[1], { id: "q2", answer: "", fact_ids: [], leave_to_user: true, about: "work" });
   }
+  // a question the model gave no entry for is handed in as the user's too, never left out
+  const none = DRAFT();
+  none.answers = [{ id: "q1", answer: "I like it.", fact_ids: [], about: "work" }];
+  assert.deepEqual(C.settle(none, TASK).answers.map((a) => [a.id, a.answer, a.leave_to_user]), [["q1", "I like it.", undefined], ["q2", "", true]]);
+  assert.deepEqual(C.settle(C.settle(none, TASK), TASK).answers, C.settle(none, TASK).answers, "settled twice is the same");
+  // a question the model declared not about the work (personal, legal, sign, unsure) stays as it was: emptied, with no leave_to_user (the page shows it as
+  // "skip", not in red); the user's own-words kind (about work, or no about) is still marked
+  for (const about of ["personal", "legal", "sign", "unsure"]) {
+    const dd = DRAFT(); dd.answers = [{ id: "q1", answer: "Prefer not to say", fact_ids: [], about }, { id: "q2", answer: "B", fact_ids: [1], about: "work" }];
+    assert.deepEqual(C.settle(dd, TASK).answers[0], { id: "q1", answer: "", fact_ids: [], about }, about);
+  }
+  { const dd = DRAFT(); dd.answers = [{ id: "q1", answer: "", fact_ids: [] }, { id: "q2", answer: "B", fact_ids: [1], about: "work" }];
+    assert.deepEqual(C.settle(dd, TASK).answers[0], { id: "q1", answer: "", fact_ids: [], leave_to_user: true }); }
   // the form asks something else now: another line
   const sig = (t) => C.linesOf(C.settle(DRAFT(), t), t).find((l) => l.key === "answers.q2").sig;
   assert.notEqual(sig(TASK), sig({ ...TASK, questions: [{ id: "q2", question: "Have you never led a team?", options: ["A", "B"] }] }));

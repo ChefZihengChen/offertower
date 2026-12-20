@@ -31,7 +31,11 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
 
   if ("needs_sponsor" in b) put("needs_sponsor", typeof b.needs_sponsor === "boolean" ? b.needs_sponsor : null);
   if ("show_no_sponsor" in b) put("show_no_sponsor", b.show_no_sponsor === true);
-  if ("visa_status" in b) put("visa_status", typeof b.visa_status === "string" && b.visa_status in VISA ? b.visa_status : null);
+  // the user's AI hands in a status the app does not know ("F-1"): refused with the ones it knows, never saved as "not answered" while the answer says ok
+  // (the page only sends the keys it offers, or null to clear)
+  if (opts.fromAgent && "visa_status" in b && b.visa_status !== null && b.visa_status !== "" && !(typeof b.visa_status === "string" && Object.hasOwn(VISA, b.visa_status)))
+    return NextResponse.json({ error: "bad_visa_status", valid: Object.keys(VISA) }, { status: 400 });
+  if ("visa_status" in b) put("visa_status", typeof b.visa_status === "string" && Object.hasOwn(VISA, b.visa_status) ? b.visa_status : null);
   // DEC-016: the answer to "is your CPT or OPT approved?" belongs to the F-1 student status: any other status voids it
   let dropF1Work = "visa_status" in b && b.visa_status !== "f1_student";
   if ("f1_work" in b) {
@@ -45,13 +49,29 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
     }
   }
   if ("grad_date" in b) put("grad_date", typeof b.grad_date === "string" && /^\d{4}-\d{2}$/.test(b.grad_date) ? `${b.grad_date}-01` : null, "::date");
-  if ("target_roles" in b) put("target_roles", (Array.isArray(b.target_roles) ? b.target_roles : []).filter((r) => typeof r === "string" && r in FUNCTION), "::text[]");
-  if ("target_places" in b) put("target_places", (Array.isArray(b.target_places) ? b.target_places : []).filter((r) => typeof r === "string" && r in PLACES), "::text[]");
+  // values the app does not know are left out, and said (the user's AI otherwise believes they were saved)
+  const unknownValues: Record<string, string[]> = {};
+  for (const [k, known] of [["target_roles", FUNCTION], ["target_places", PLACES]] as const) {
+    // the user's AI: a list is needed (not a string), and an empty one would wipe the user's direction, so it must say `clear: true` (the app's own page needs neither)
+    if (opts.fromAgent && Object.hasOwn(b, k)) {
+      if (!Array.isArray(b[k])) return NextResponse.json({ error: "bad_values", field: k, not_known: [String(b[k]).slice(0, 40)], valid: Object.keys(known), reason: "not_a_list" }, { status: 400 });
+      if (!(b[k] as unknown[]).length && b.clear !== true && !(Array.isArray(b.clear) && b.clear.includes(k)))
+        return NextResponse.json({ error: "bad_values", field: k, not_known: [], valid: Object.keys(known), reason: "empty_list" }, { status: 400 });
+    }
+    const given = Array.isArray(b[k]) ? b[k] as unknown[] : [];
+    const unknown = given.filter((r) => !(typeof r === "string" && Object.hasOwn(known, r))).map((r) => String(r).slice(0, 40));
+    if (unknown.length) unknownValues[k] = unknown;
+    // the user's AI handed in only values the app does not know: the answer already there is not emptied (an empty list still clears it)
+    if (opts.fromAgent && given.length && unknown.length === given.length)
+      return NextResponse.json({ error: "bad_values", field: k, not_known: unknown, valid: Object.keys(known) }, { status: 400 });
+  }
+  if ("target_roles" in b) put("target_roles", (Array.isArray(b.target_roles) ? b.target_roles : []).filter((r) => typeof r === "string" && Object.hasOwn(FUNCTION, r)), "::text[]");
+  if ("target_places" in b) put("target_places", (Array.isArray(b.target_places) ? b.target_places : []).filter((r) => typeof r === "string" && Object.hasOwn(PLACES, r)), "::text[]");
   for (const k of ["school", "major", "display_name"]) if (k in b) put(k, str(b[k]));
   if ("degree" in b) put("degree", ["bachelor", "master", "phd", "other"].includes(String(b.degree)) ? b.degree : null);
   if ("seeking" in b) {
     // internship, full-time or both (profiles.seeking); null goes back to the answer worked out from the graduation date
-    if (b.seeking !== null && !(typeof b.seeking === "string" && b.seeking in SEEKING)) return bad("bad_request");
+    if (b.seeking !== null && !(typeof b.seeking === "string" && Object.hasOwn(SEEKING, b.seeking))) return bad("bad_request");
     put("seeking", b.seeking);
   }
   // There is no daily goal any more (DEC-017): a value sent for it (an old skill, an old page) is left out, and the answer says so.
@@ -141,5 +161,6 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
     fetch_jobs: p.onboarding?.fetch_jobs ?? null,
     apply_auth: applyAuth(p.onboarding), f1_work: f1Work(p.onboarding), email_alerts: p.onboarding?.email_alerts ?? null,
     notice_read_at: p.onboarding?.notice_read_at ?? null,
+    ...(Object.keys(unknownValues).length ? { not_saved_values: unknownValues, not_saved_note: "These values are not ones the app knows, so they were left out; the rest was saved. Use the lists in `profile get` (allowed)." } : {}),
     ...(ignored.length ? { ignored, ignored_note: "There is no daily goal or list view any more: these were not saved." } : {}) });
 }

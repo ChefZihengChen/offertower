@@ -166,6 +166,39 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   const facts = r.out.facts.map(({ id, kind, confirmed, ...content }) => ({ id, kind, section: content.org ?? null, source_turn: null, confirmed, content }));
   assert.ok(facts.length >= 8);
 
+  // the interview: an experience the user has nothing more to say about is closed with `interview skip`, so the plan moves on (no fact is added)
+  r = oj(["interview", "next"], env);
+  assert.equal(r.code, 0, r.text);
+  const open = r.out.plan.items.filter((i) => i.status !== "done");
+  assert.ok(open.length >= 2, "the sample profile has several experiences to ask about");
+  assert.equal(r.out.plan.current, open[0].id);
+  assert.match(r.out.how, /interview skip/);
+  r = oj(["interview", "skip", open[0].id], env);
+  assert.equal(r.code, 0, r.text);
+  assert.equal(r.out.skipped, open[0].id);
+  assert.equal(r.out.already, false);
+  assert.equal(r.out.plan.items.find((i) => i.key === open[0].key).status, "done");
+  assert.equal(r.out.plan.current, r.out.plan.items.find((i) => i.status !== "done")?.id, "the plan moved on to the next one");
+  assert.equal(oj(["facts", "get"], env).out.count, facts.length, "closing an experience adds no fact");
+  r = oj(["interview", "skip", open[0].id], env);
+  assert.equal(r.out.already, true);
+  r = oj(["interview", "skip", "e999"], env);
+  assert.equal(r.code, 2);
+  assert.equal(r.out.code, "unknown_item");
+  r = oj(["interview", "skip", "not-an-id"], env);
+  assert.equal(r.code, 2);
+  assert.equal(r.out.code, "unknown_item", "a wrong id says the id is wrong and which are open, not 'say which one'");
+  assert.match(r.out.zh, /^编号不对，可用的有：/);
+  r = oj(["interview", "skip"], env);
+  assert.equal(r.out.code, "bad_item", "no id at all: say which one");
+  // the page's own button (the user's hand): by the item's key
+  const second = oj(["interview", "next"], env).out.plan.items.find((i) => i.status === "current");
+  assert.equal((await page("/api/interview/skip", { method: "POST", body: JSON.stringify({ item: second.key }) })).status, 403, "only the page: not a call without the page's cookie");
+  const press = await page("/api/interview/skip", { method: "POST", headers: await pageHeaders(base), body: JSON.stringify({ item: second.key }) });
+  assert.equal(press.status, 200);
+  assert.equal(oj(["interview", "next"], env).out.plan.items.find((i) => i.key === second.key).status, "done");
+  assert.equal((await page("/api/interview/skip", { method: "POST", headers: await pageHeaders(base), body: JSON.stringify({ item: "nothing:here" }) })).status, 422);
+
   // the base resume task
   r = oj(["tasks"], env);
   const baseTask = r.out.tasks.find((x) => x.kind === "base");
@@ -288,6 +321,41 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   assert.match(await (await get(`${base}/today`, { headers: { "accept-language": "en-US,en;q=0.9" } })).text(), /<html lang="zh-CN"/);
   assert.match(await (await get(`${base}/today`, { headers: { "accept-language": "zh-CN", cookie: "lang=en" } })).text(), /<html lang="en"/);
   r = oj(["profile", "set", write("locale.json", { locale: "en" })], env);
+  // a status the app does not know ("F-1") is refused with the ones it knows, not answered ok while nothing is kept
+  r = oj(["profile", "set", write("visa.json", { visa_status: "F-1" })], env);
+  assert.equal(r.code, 2, r.text);
+  assert.equal(r.out.code, "bad_visa_status");
+  assert.ok(r.out.valid.includes("f1_student"));
+  // a role the app does not know is left out and said, not silently dropped under "ok"
+  const roles = oj(["profile", "get"], env).out.allowed.target_roles;
+  r = oj(["profile", "set", write("roles.json", { target_roles: [roles[0], "not_a_role_zz"] })], env);
+  assert.equal(r.code, 0, r.text);
+  assert.deepEqual(r.out.not_saved_values, { target_roles: ["not_a_role_zz"] }, "the known one is saved, the unknown one is said");
+  // only unknown values: refused, and the answer already there is not emptied
+  r = oj(["profile", "set", write("roles2.json", { target_roles: ["not_a_role_zz"] })], env);
+  assert.equal(r.code, 2, r.text);
+  assert.equal(r.out.code, "bad_values");
+  assert.deepEqual(r.out.not_known, ["not_a_role_zz"]);
+  assert.ok(r.out.valid.includes(roles[0]));
+  assert.deepEqual(oj(["profile", "get"], env).out.profile.target_roles, [roles[0]], "still the one that was saved");
+  r = oj(["profile", "set", write("places.json", { target_places: ["nowhere_zz"] })], env);
+  assert.equal(r.out.code, "bad_values");
+  // an empty list or a single string would wipe the user's direction: refused, unless the AI says "clear": true on purpose
+  r = oj(["profile", "set", write("roles3.json", { target_roles: [] })], env);
+  assert.equal(r.code, 2, r.text);
+  assert.equal(r.out.code, "bad_values");
+  assert.equal(r.out.reason, "empty_list");
+  r = oj(["profile", "set", write("roles4.json", { target_roles: roles[0] })], env);
+  assert.equal(r.out.code, "bad_values");
+  assert.equal(r.out.reason, "not_a_list");
+  r = oj(["profile", "set", write("places2.json", { target_places: [] })], env);
+  assert.equal(r.out.reason, "empty_list");
+  assert.deepEqual(oj(["profile", "get"], env).out.profile.target_roles, [roles[0]], "still the one that was saved");
+  r = oj(["profile", "set", write("roles5.json", { target_roles: [], clear: true })], env);
+  assert.equal(r.code, 0, r.text);
+  assert.deepEqual(oj(["profile", "get"], env).out.profile.target_roles, [], "cleared on purpose");
+  r = oj(["profile", "set", write("roles6.json", { target_roles: [roles[0]] })], env);
+  assert.equal(r.code, 0, r.text);
   assert.match(await (await get(`${base}/today`, { headers: { "accept-language": "zh-CN,zh;q=0.9" } })).text(), /<html lang="en"/);
 
   // the user changes the wording by hand: the same check runs, and an unbacked claim blocks the PDF until it goes

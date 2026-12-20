@@ -10,5 +10,5 @@ export async function GET() {
   const u = await getUser();
   const [list, done, live] = await Promise.all([toApply(u.id), applied(u.id), liveCards(u.id)]);
   return NextResponse.json({ sig: applySig(list, done.length), waiting: waitingCount(list), ...stageCounts(live),
-    cards: live.map((c) => ({ id: c.id, job_key: c.job_key, stage: c.stage, auto: c.auto })) });
+    cards: live.map((c) => ({ id: c.id, job_key: c.job_key, stage: c.stage, auto: c.auto, chat: c.chat })) });
 }
