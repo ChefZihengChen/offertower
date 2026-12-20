@@ -1354,6 +1354,41 @@ function factWords(f: CheckFact, tools: CheckTools) {
   return [f.content.statement, f.content.quote, f.content.org, f.content.role, ...(f.content.numbers ?? []), f.content.start, f.content.end, tools.english?.(f)].filter(Boolean).join(" ");
 }
 
+// ---------------------------------------------------------------- degree names
+// "Master's degree", "Master of Science" and "M.S." are one degree written three ways, so an answer may use any of them when the user's
+// facts have that degree in any of them. Only degrees are let through like this, and the kind stays: M.S. is not M.A. or an MBA, B.E. is
+// not B.S., "Master of Science" is not "Master of Arts". A bare "Master's degree" needs a master's of any kind. A PhD is not here (it needs
+// the facts' own word, by the names check). The facts only: the question or the job's own words ("MBA preferred") back nothing.
+// (a dotted abbreviation must not have a letter or dot before it: "9 a.m. in" is not "m. in")
+const MASTER_ANY = /\bmasters?\b|(?<![\w.])m\.\s?[a-z]{1,4}\b|\bm\.?sc\b|\bm\.?eng\b|\bmba\b|\bms\b(?= (?:in|degree)\b)|硕士|研究生/;
+const BACHELOR_ANY = /\bbachelors?\b|(?<![\w.])b\.\s?[a-z]{1,4}\b|\bb\.?sc\b|\bb\.?eng\b|\bbs\b(?= (?:in|degree)\b)|本科|学士/;
+const SCI_M = /(?<![\w.])m\.\s?s\b|\bm\.?sc\b|\bms\b(?= (?:in|degree)\b)|\bmasters?(?:['’]s)? of science\b/;
+const ARTS_M = /(?<![\w.])m\.\s?a\b|\bmasters?(?:['’]s)? of arts\b/;
+const MBA = /\bmba\b|\bmasters?(?:['’]s)? of business administration\b/;
+const SCI_B = /(?<![\w.])b\.\s?s\b|\bb\.?sc\b|\bbs\b(?= (?:in|degree)\b)|\bbachelors?(?:['’]s)? of science\b/;
+const ARTS_B = /(?<![\w.])b\.\s?a\b|\bbachelors?(?:['’]s)? of arts\b/;
+const ENG_B = /(?<![\w.])b\.\s?e\b|\bb\.?eng\b|\bbachelors?(?:['’]s)? of engineering\b/;
+const NAMED_DEGREES: [RegExp, RegExp][] = [
+  [/(?<![\w.])M\.\s?S\.?(?![A-Za-z])|\bMSc\b|\bMS(?= (?:in|degree)\b)/g, SCI_M], [/(?<![\w.])M\.\s?A\.?(?![A-Za-z])/g, ARTS_M], [/\bMBA\b/g, MBA],
+  [/(?<![\w.])B\.\s?S\.?(?![A-Za-z])|\bBSc\b|\bBS(?= (?:in|degree)\b)/g, SCI_B], [/(?<![\w.])B\.\s?A\.?(?![A-Za-z])/g, ARTS_B], [/(?<![\w.])B\.\s?E\.?(?![A-Za-z])|\bBEng\b/g, ENG_B],
+];
+const WORD_RE = /[A-Za-z][A-Za-z0-9+#'’.&/-]*[A-Za-z0-9+#]|[A-Za-z]/g;
+/** The degrees an answer names that the facts (lower case) do not have, and the words of those mentions (which the names check leaves alone). */
+export function degreeClaims(answer: string, facts: string): { bad: string[]; words: Set<string> } {
+  const bad: string[] = [], words = new Set<string>();
+  const take = (span: string, ok: boolean) => { for (const w of span.match(WORD_RE) ?? []) words.add(w); if (!ok) bad.push(span.replace(/\s+/g, " ").trim()); };
+  for (const m of answer.matchAll(/\b(Master|Masters|Bachelor|Bachelors)(?:['’]s)?\b(?: of ((?:[A-Z][a-z]+)(?: (?:and )?[A-Z][a-z]+)*))?/g)) {
+    const master = m[1].startsWith("Master"), field = (m[2] ?? "").toLowerCase();
+    const fieldRe = !field ? null : master ? ({ science: SCI_M, arts: ARTS_M, "business administration": MBA } as Record<string, RegExp>)[field] : ({ science: SCI_B, arts: ARTS_B, engineering: ENG_B } as Record<string, RegExp>)[field];
+    // a field of its own ("of Public Policy"): the facts must say that very degree
+    const ok = !field ? (master ? MASTER_ANY : BACHELOR_ANY).test(facts)
+      : fieldRe ? fieldRe.test(facts) : new RegExp(`\\b${m[1].toLowerCase().slice(0, 6)}\\w*(?:['’]s)? of ${field}\\b`).test(facts);
+    take(m[0], ok);
+  }
+  for (const [find, need] of NAMED_DEGREES) for (const m of answer.matchAll(find)) take(m[0].replace(/\.$/, ""), need.test(facts));
+  return { bad, words };
+}
+
 const ANALYST = /^(?:(?!(?:to|for|of|with|under|the|supporting|assisting)\b)[\w.&/-]+,?\s+){0,4}data analyst(?:\s+(?:intern(?:ship)?|co-?op|trainee|[ivx]+|\d))*\s*(?:$|[,(/–—-])/i;
 /** Who the job is with, and its posting. */
 export type Employer = { company?: string | null; posting?: string | null };
@@ -1412,19 +1447,21 @@ export function answerProblem(answer: string, factIds: number[], facts: CheckFac
   const analyst = facts.some((f) => f.kind === "experience" && ANALYST.test((f.content.role ?? "").trim()));
   if (analyst) have.add("data analysis");
   const names = new Set<string>((tools.skillsIn?.(answer) ?? []).filter((n) => !have.has(lc(n))));
+  // degrees: "Master's degree" for "M.S." is the same degree; its own check, then these words are not names
+  const degrees = degreeClaims(answer, lc(facts.map((f) => factWords(f, tools)).join("\n")));
   const sentences = answer.split(/(?<=[.!?:;])\s+|\n+/);
   const orgs = facts.map((f) => (f.content.org ?? "").trim()).filter((o) => o && o !== (employer.company ?? "").trim());
   sentences.forEach((s, n) => {
     const words = s.match(/[A-Za-z][A-Za-z0-9+#'’.&/-]*[A-Za-z0-9+#]|[A-Za-z]/g) ?? [];
     const places = placesOfEmployer(s, sentences[n + 1] ?? "", employer, tools, orgs);
     words.forEach((w, i) => {
-      if (places.includes(w)) return;
+      if (places.includes(w) || degrees.words.has(w)) return;
       const inner = /[a-z][A-Z]|[A-Z]{2}|\d/.test(w);                    // PyTorch, SQL, GPT4: a name wherever it stands
       if (!/^[A-Z]/.test(w) || (i === 0 && !inner)) return;
       if (!PLAIN.has(lc(w).replace(/’/g, "'").replace(/'s$/, ""))) names.add(w.replace(/[’']s$/, ""));
     });
   });
-  const missing = [...names].filter((n) => !all.includes(lc(n)));
+  const missing = [...[...names].filter((n) => !all.includes(lc(n))), ...degrees.bad];
   if (missing.length) return { zh: `「${missing.join("」「")}」在你的事实里找不到`, en: `Not in your facts: ${missing.join(", ")}` };
   const strong = [...new Set((answer.match(DEGREE_WORDS) ?? []).map(lc))].filter((w) => !degreeSaid(w, lc(citedText)));
   if (strong.length) return { zh: `「${strong.join("」「")}」这样的说法在引用的事实里找不到`, en: `The cited facts do not say: ${strong.join(", ")}` };

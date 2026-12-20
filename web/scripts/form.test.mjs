@@ -322,6 +322,42 @@ test("QA section 3: a written answer may only say what the facts it cites say", 
   assert.equal(F.forModel(qs).length, 0);
 });
 
+test("a degree written in full or in short is the same degree; a different kind of degree is not", () => {
+  const fact = (id, kind, statement, org = null, role = null) => ({ id, kind, content: { statement, quote: statement, org, role } });
+  const tools = { numbersIn: () => [], skillsIn: () => [] };
+  const say = (answer, ...statements) => F.answerProblem(answer, [1], statements.map((s, i) => fact(i + 1, "education", s, "Fictional State University", "Student")), tools, "Why us?");
+  // the same degree in other words passes
+  for (const [answer, have] of [
+    ["I am finishing a Master's degree in Data Science.", "M.S. in Data Science"],
+    ["I am finishing a Master of Science in Data Science.", "M.S. in Data Science"],
+    ["I earned an M.S. in Data Science.", "Master of Science in Data Science"],
+    ["I earned a Master's degree.", "M.A. in History"],                               // a bare "Master's degree": any master's
+    ["I hold a Bachelor's degree in Computer Science.", "B.S. in Computer Science"],
+    ["I hold a Bachelor of Science in Computer Science.", "B.S. in Computer Science"],
+    ["I hold a B.S. in Computer Science.", "Bachelor of Science in Computer Science"],
+    ["I hold a Bachelor's degree.", "B.E. in Electronics"], ["I hold a B.E. in Electronics.", "Bachelor of Engineering in Electronics"],
+    ["I hold a B.A. in Economics.", "Bachelor of Arts in Economics"], ["I hold an MBA.", "MBA, Fictional School of Business"],
+  ]) assert.equal(say(answer, have), null, `${answer} | ${have}`);
+  // another kind, or a degree the facts do not have
+  for (const [answer, have, word] of [
+    ["I am finishing an MBA.", "M.S. in Data Science", "MBA"],
+    ["I am finishing a Master of Arts in Data Science.", "M.S. in Data Science", "Master of Arts"],
+    ["I earned an M.A. in Data Science.", "M.S. in Data Science", "M\\.A"],
+    ["I hold a B.S. in Electronics.", "B.E. in Electronics", "B\\.S"],
+    ["I hold a Bachelor of Science in Electronics.", "B.E. in Electronics", "Bachelor of Science"],
+    ["I hold a B.E. in Electronics.", "B.S. in Electronics", "B\\.E"],
+    ["I earned a Ph.D. in Data Science.", "M.S. in Data Science", "Ph\\.D"],
+    ["I am a PhD candidate.", "M.S. in Data Science", "PhD"],
+    ["I earned a Master's degree.", "B.S. in Data Science", "Master"],               // no master's in the facts at all
+    ["I am finishing a Master of Science in Data Science.", "Master's degree in Data Science", "Master of Science"],   // the facts do not say which kind
+    ["I earned a Master of Public Policy.", "M.S. in Data Science", "Master of Public Policy"],
+  ]) assert.match(say(answer, have)?.en ?? "(passed)", new RegExp(`Not in your facts: .*${word}`), `${answer} | ${have}`);
+  // the question or the job (the "around" text) does not back a degree
+  assert.match(F.answerProblem("I earned an MBA.", [1], [fact(1, "education", "M.S. in Data Science")], tools, "MBA preferred")?.en ?? "", /MBA/);
+  // other words are not loosened: a name still has to be in the facts
+  assert.match(say("I studied at Harvard for my Master's degree.", "M.S. in Data Science").en, /Harvard/);
+});
+
 const P = await import("../src/app/add/posting.ts");
 test("P1-9 the pay range of a pasted posting: range, period and currency", () => {
   const pay = (s) => P.payIn(s);
