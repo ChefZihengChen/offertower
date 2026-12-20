@@ -91,6 +91,16 @@ export function cleanSalary(input: Record<string, unknown>): { ok: true; data: S
   return { ok: true, data: { mode: "fixed", period, ...(lo === hi ? { min: lo } : { min: lo, max: hi }) } };
 }
 
+/** A question about the pay the person has or had (current, present, previous, last, most recent salary or compensation): never filled by anything here,
+ *  not the posting's range and not the user's expected figure; it is the user's own answer. "Desired / expected salary" is not one. */
+const PAY_WORD = "(?:salary|salaries|pay|compensation|wages?|earnings|income|ctc|base)";
+const PAST_WORD = "(?:current|currently|present|previous|prior|past|last|latest|existing|most recent|recent|former|earlier)";
+export function isPastPay(label: string): boolean {
+  const s = label.toLowerCase();
+  if (/\b(?:desired|expected|expectation|target|requested|minimum|preferred)\b/.test(s) && !new RegExp(`\\b${PAST_WORD}\\b.{0,24}\\b${PAY_WORD}\\b`).test(s)) return false;
+  return new RegExp(`\\b${PAST_WORD}\\b[^.?]{0,24}\\b${PAY_WORD}\\b`).test(s) || new RegExp(`\\b${PAY_WORD}\\b[^.?]{0,30}\\b(?:at|in|from|with) (?:your |the )?(?:current|present|previous|last|most recent)\\b`).test(s);
+}
+
 /** The user's salary answer in one box of a form, or why the question stays theirs. "label" is the question (it may ask for the other period or for
  *  a pay that is not the expected one). */
 export function salaryFill(label: string, type: string, d: SalaryData): { value: string } | { code: "memory_salary_current" | "memory_salary_period" | "memory_salary_box" } {

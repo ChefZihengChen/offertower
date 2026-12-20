@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
-import { answerStore, catOf, CATS, cleanSalary, EXPIRES_DAYS, isoDay, NEVER, recognizeAnswer, salaryFill, salaryText, sentenceOf, yesNo } from "../src/lib/answers.ts";
+import { answerStore, catOf, CATS, cleanSalary, EXPIRES_DAYS, isoDay, isPastPay, NEVER, recognizeAnswer, salaryFill, salaryText, sentenceOf, yesNo } from "../src/lib/answers.ts";
 import { classify, forModel, withCheck } from "../src/lib/form.ts";
 
 const SQL = path.join(import.meta.dirname, "..", "..", "db");
@@ -105,6 +105,25 @@ test("the salary: default, a figure of the user's own, or always theirs; a figur
   const fixed = cleanSalary({ mode: "fixed", min: 120000, max: 130000, period: "year" }).data;
   assert.equal(salaryText(fixed), "$120,000–$130,000 per year");
   assert.equal(salaryText(cleanSalary({ mode: "fixed", min: 45, period: "hour" }).data), "$45 per hour");
+});
+
+test("a question about the pay the person has or had is never filled, whatever the salary choice; the desired one is as before", () => {
+  const past = ["Current salary", "Current compensation", "What is your current annual salary?", "Most recent salary", "Previous compensation", "Present base salary",
+    "Last salary", "What was your salary at your last job?", "Current pay (USD)", "Current Salary/Compensation", "Existing CTC", "What is your current hourly rate of pay?", "Current or most recent compensation"];
+  const fine = ["Desired salary", "Expected salary", "Desired compensation", "What are your salary expectations?", "Expected annual base salary", "Desired hourly pay", "Salary expectations (USD)", "Compensation expectations"];
+  for (const l of past) assert.equal(isPastPay(l), true, l);
+  for (const l of fine) assert.equal(isPastPay(l), false, l);
+  // not about pay at all
+  for (const l of ["Are you currently located in the United States?", "Current employer", "Current job title", "Your last day of work", "Present address"]) assert.equal(isPastPay(l), false, l);
+  const none = [undefined, { salary: { answer: "", data: { mode: "default" }, expired: false } }, { salary: { answer: "", data: { mode: "fixed", min: 125000, period: "year" }, expired: false } }, { salary: { answer: "", data: { mode: "self" }, expired: false } }];
+  const ctx = { pay: { min: 100000, max: 140000, period: "year", currency: "USD" }, country: "US" };
+  for (const l of past) for (const m of none) {
+    const x = classify([{ id: "p1", label: l, type: "text", required: true, options: [], section: "" }], { ...K, memory: m }, ctx)[0];
+    assert.deepEqual([l, x.kind, x.value], [l, "user", ""], "left to the person");
+  }
+  // the desired salary: the default still gives the posting's first quartile
+  const d = classify([{ id: "p2", label: "Desired salary", type: "text", required: true, options: [], section: "" }], { ...K }, ctx)[0];
+  assert.deepEqual([d.kind, d.value], ["profile", "110000"]);
 });
 
 test("the salary in a box: the unit must fit the question; a past or current pay is not the expected one; a number box takes one figure", () => {

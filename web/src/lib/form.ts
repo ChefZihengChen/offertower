@@ -6,7 +6,7 @@ import { outbound } from "./guard/outbound.ts";
 import type { Agreed, Profile, Told } from "./types";
 import { asideIn, askedInForeign, foreignIn, IN_ENGLISH, NO_ASIDE } from "./resume-text.mjs";
 import type { VoluntaryAnswers } from "./voluntary";
-import { isoDay, recognizeAnswer, salaryFill, yesNo, type Memory } from "./answers.ts";
+import { isoDay, isPastPay, recognizeAnswer, salaryFill, yesNo, type Memory } from "./answers.ts";
 
 export type Ats = "greenhouse" | "ashby" | "lever";
 export type QType = "text" | "textarea" | "select" | "multi" | "file" | "checkbox" | "location" | "date" | "number" | "education";
@@ -1236,6 +1236,10 @@ export function classify(rows: Raw[], k0: Known, c: Ctx = {}): Question[] {
       const o = r.options.length ? r.options.find((x) => US_OPTION.test(x.trim())) : "United States";
       if (o) return q("profile", o, "country", { code: "country", data: k.location });
     }
+
+    // the pay the person has or had now (current, previous, last salary or compensation): theirs to answer, whatever the salary choice is and
+    // whether or not the posting gives a range; neither the AI nor the posting's range answers it
+    if (["text", "textarea", "number", "select"].includes(r.type) && isPastPay(r.label)) return mine("salary", { code: "memory_salary_current" });
 
     // one of the common questions the user answered once (lib/answers.ts): their answer, not the AI's and not checked against the facts
     {

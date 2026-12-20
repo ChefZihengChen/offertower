@@ -48,6 +48,9 @@ export function FormQuestions({ form, cardId, locale, pdfReady, visa = null, chi
   );
 }
 
+/** Why a question was left to the user that rests on their saved answers (Settings, "你的答案"; app/apply/prep-text.ts words each one). */
+const MEMORY_HINTS = new Set(["salary_self", "memory_expired", "memory_option", "memory_salary_period", "memory_salary_box"]);
+
 /** Voluntary, required, and no option matches the profile: the user has to choose one. */
 const needsPick = (x: Question) => x.kind === "user" && x.required && x.hint?.code === "voluntary_option";
 
@@ -84,10 +87,14 @@ function Row({ x, id, cardId, locale, pdfReady, visa }: { x: Question; id?: stri
       : x.required && (noMatch || x.section === "EEO" || x.section === "Demographic") ? t("这题必填，要你自己答。", "Required: this one is yours to answer.")
       : voluntary ? t("自愿填写：答不答、怎么答由你决定，不影响申请", "Voluntary: whether and how to answer is up to you")
       : hintText(t, x.hint) ?? t("你的资料里没有这一项，需要你自己答", "Not in your profile: answer this yourself");
+    // left to the user because of one of their saved answers (expired, "always mine", no option fits it): a way to that answer in Settings
+    const saved = MEMORY_HINTS.has(x.hint?.code ?? "");
     return (
       <div id={id} className="scroll-mt-16 py-2.5">
         <p className="text-xs text-slate-500">{x.label}{req}</p>
-        <p className={`mt-0.5 text-sm ${voluntary || x.kind === "consent" ? "text-slate-600" : "text-rose-700"}`}>{tag}</p>
+        <p className={`mt-0.5 text-sm ${voluntary || x.kind === "consent" ? "text-slate-600" : "text-rose-700"}`}>{tag}
+          {saved && <>{" "}<Link href="/settings#your-answers" data-your-answers-link className="whitespace-nowrap text-blue-700 underline underline-offset-2">
+            {x.hint?.code === "memory_expired" ? t("去重新确认 →", "Confirm it again →") : t("看你存的答案 →", "See your saved answer →")}</Link></>}</p>
         {x.options.length > 0 && x.options.length <= 6 && x.kind === "user" && !voluntary && (
           <p className="mt-0.5 text-xs text-slate-500">{t("选项：", "Options: ")}{x.options.join(" / ")}</p>
         )}
@@ -128,8 +135,8 @@ function Row({ x, id, cardId, locale, pdfReady, visa }: { x: Question; id?: stri
       {fromProfile && <>{" "}{x.check === "legal"
         ? <Link href="/profile#conditions" className="underline">{t("在档案里改 →", "Change in your profile →")}</Link>
         : x.check === "memory"
-          ? x.hint?.data === "work_location" ? <Link href="/profile" className="underline">{t("在档案里改 →", "Change in your profile →")}</Link>
-            : <Link href="/settings#your-answers" className="underline">{t("在设置里改 →", "Change in Settings →")}</Link>
+          ? x.hint?.data === "work_location" ? <Link href="/profile#conditions" className="underline">{t("在档案里改 →", "Change in your profile →")}</Link>
+            : <Link href="/settings#your-answers" className="underline">{t("在「你的答案」里改 →", "Change in Your answers →")}</Link>
           : <Link href="/settings#form-answers" className="underline">{t("在设置里改 →", "Change in Settings →")}</Link>}</>}
       {kept}
     </>}>{field}</ToCheck>
