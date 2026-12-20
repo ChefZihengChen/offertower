@@ -41,10 +41,10 @@ writing and the app checking every line against your facts.
 - **Saved**: keep jobs you have not decided on; saving uses none of your plan, and "Tailor all" does the whole list.
   **收藏夹**：还没想好的先收藏，不花额度；可以"全部定制"。
 - **Ready to apply** replaces the to-apply list: finished jobs, each with "Open link" and "Auto-fill application"; "Start
-  auto-fill (N jobs)" lines up every finished job, with 5 forms open at a time for the extension to fill. You check
+  auto-fill (N jobs)" lines up every job the extension can fill, with 5 forms open at a time for the extension to fill. You check
   them and click Submit yourself. The base resume is now a section of the Profile page.
   **等待投递**取代了原来的待投列表：写好的岗位都在这里，每个有【打开链接】和【自动申请】，【开始自动申请（共 N 份）】
-  把写好的全部排上队，一次开 5 张表给插件填，你核对后自己点 Submit。底稿简历现在是"我的档案"里的一块。
+  把插件能填的全部排上队，一次开 5 张表给插件填，你核对后自己点 Submit。底稿简历现在是"我的档案"里的一块。
 - "Apply to N jobs": your AI suggests a list, asks once, then writes the resumes and answers (`oj-apply`). On the
   Settings page you choose whether the extension may fill forms or the app only prepares materials. Extension 0.5.0: reload
   it in `chrome://extensions` if you already added it.

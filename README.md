@@ -189,7 +189,7 @@ press Submit yourself.
 3. Not sure yet? Press **Save**. The job goes to **Saved** and uses none of your plan. **Tailor all** there does every
    saved job.
 4. Finished jobs are in **Ready to apply**. **Open link** opens the posting. **Auto-fill application** opens the form and
-   the extension fills it in; **Start auto-fill (N jobs)** lines up every finished job: 5 forms are open in the browser at a
+   the extension fills it in; **Start auto-fill (N jobs)** lines up every job it can fill: 5 forms are open in the browser at a
    time, and when you send or close one, the next opens by itself. Without the extension, copy the answers from the page.
    Check what is yellow, answer what is red, and click Submit yourself.
 5. For a job you found elsewhere, use **Add a job** at the top: paste its link or the full posting, then press **Tailor

@@ -44,9 +44,9 @@ test("with an extension that can queue, every job it can fill is lined up; an ol
   assert.deepEqual(plan({ version: "0.4.9" }), { mode: "batch", ids: [1, 2, 3, 4, 5], total: 12, self: 1 });
   assert.deepEqual(plan({ auth: "materials" }), { mode: "one", old: false });
   assert.deepEqual(plan({ noHeader: true }), { mode: "header" });
-  assert.deepEqual(B.startWords(en, 12, 12, true), { button: "Start auto-fill (12 jobs)", note: "Every finished job is lined up; 5 forms are open at a time, and when you send or close one, the next opens in a background tab." });
+  assert.deepEqual(B.startWords(en, 12, 12, true), { button: "Start auto-fill (12 jobs)", note: "Every job the extension can fill is lined up; 5 forms are open at a time, and when you send or close one, the next opens in a background tab." });
   assert.equal(B.startWords(zh, 12, 12, true).button, "开始自动申请（共 12 份）");
-  assert.equal(B.startWords(zh, 12, 12, true).note, "写好的全部排上队；浏览器里一次开 5 张表，你投完或关掉一张，下一张会在后台标签页打开。");
+  assert.equal(B.startWords(zh, 12, 12, true).note, "插件能填的全部排上队；浏览器里一次开 5 张表，你投完或关掉一张，下一张会在后台标签页打开。");
   assert.equal(B.startWords(zh, 12, 5, false).note, "想把剩下的也排上队：在 Chrome 打开 chrome://extensions，点 Open JobHunt 上的刷新按钮，再回来刷新这一页。");
   assert.equal(B.startWords(en, 12, 5, false).note, "To line up the rest too: open chrome://extensions in Chrome, press the reload button on Open JobHunt, then refresh this page.");
   assert.equal(B.liningText(zh, 3, 12), "正在排队：已交给插件 3 / 12 份，这几秒别关这一页");
@@ -498,7 +498,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
       await q.goto(`${base}/apply`);
       await q.locator("[data-start-batch]:enabled").waitFor();
       assert.equal(await q.locator("[data-start-batch]").innerText(), "开始自动申请（共 6 份）");
-      assert.equal(await q.locator("[data-start-note]").innerText(), "写好的全部排上队；浏览器里一次开 5 张表，你投完或关掉一张，下一张会在后台标签页打开。");
+      assert.equal(await q.locator("[data-start-note]").innerText(), "插件能填的全部排上队；浏览器里一次开 5 张表，你投完或关掉一张，下一张会在后台标签页打开。");
       await q.evaluate(() => { window.__cap = 5; });   // the extension has room for five
       await q.locator("[data-start-batch]").click();
       await q.locator("[data-batch-queued]").waitFor();

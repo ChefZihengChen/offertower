@@ -36,7 +36,7 @@ describes what the code does today.
    go on:
    - "Open link" opens the posting, and you fill in the form yourself, with the Copy buttons next to the answers.
    - "Auto-fill application" opens the company's form and the extension fills it in. "Start auto-fill (N jobs)" lines up
-     every finished job; 5 forms are open in the browser at a time, and when you send or close one, the next opens by
+     every job it can fill; 5 forms are open in the browser at a time, and when you send or close one, the next opens by
      itself. Each form is filled when you switch to it.
 
    Filling in a form uploads your resume first; some hiring systems receive that file before you click Submit.

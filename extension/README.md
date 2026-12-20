@@ -2,7 +2,7 @@
 
 在 Open JobHunt 的申请页点【自动申请】（或在「等待投递」点【开始自动申请】一次打开一批），公司的申请表打开时已经填好：插件把定制简历 PDF 传上去，把申请包里的答案填进表格，并用三种框标出来。**最后的 Submit 永远由你自己点。** 提交成功后，插件把这份申请记成"已申请"。
 
-Click Apply on an Open JobHunt apply page (or "Start auto-apply" on the Ready to apply list to open a batch) and the company's
+Click Apply on an Open JobHunt apply page (or "Start auto-fill (N jobs)" on the Ready to apply list to open a batch) and the company's
 form opens filled in: your tailored resume PDF uploaded, the pack's answers typed in, and everything marked in one of
 three ways. **You click Submit yourself, always.**
 
@@ -83,7 +83,7 @@ Ashby: a question is found by its id (`data-field-path` / `data-field-entry-id`,
 
 ### 一次开一批 / Opening a batch
 
-「等待投递」页点一下【开始自动申请】，网页把申请包交给插件（`batch-start`，之后还可以用 `batch-add` 追加），份数不限，同时最多开 5 张表：前 5 份标签页一起开，其余排队（`waiting`），其中一张投完、关掉、停掉、没有表或被标成已投后，下一张在后台自动打开。第一份在最前面，马上填；其余的在后台打开但先不填（`on_focus`），你切过去才填。包存在 `chrome.storage.session`（容量约 10 MB，一份包带一份 base64 简历约 0.1–0.3 MB，大约能排几十份）；存不下的那几份回 `rejected: too_many`，已存下的照常进行。原因：浏览器会把不在前台的标签页压得很慢，实测一份 40 来题的表在后台要 260 秒，在前台只要 10 秒。填超过 240 秒还没完的标成 `timeout`。面板里的「下一份」切到已经开好的标签页，不自动跳，也不替你关标签页；没有下一份时点它直接回到「要投的」。关掉某个标签页它就标为 closed，网页上能重新打开。批的状态存在 `chrome.storage.session`（浏览器会随时停掉插件的后台，所以不放内存），关浏览器就清空。
+「等待投递」页点一下【开始自动申请】，网页把申请包交给插件（`batch-start`，之后还可以用 `batch-add` 追加），份数不限，同时最多开 5 张表：前 5 份标签页一起开，其余排队（`waiting`），其中一张投完、关掉、停掉、没有表或被标成已投后，下一张在后台自动打开。第一份在最前面，马上填；其余的在后台打开但先不填（`on_focus`），你切过去才填。包存在 `chrome.storage.session`（容量约 10 MB，一份包带一份 base64 简历约 0.1–0.3 MB，大约能排几十份）；存不下的那几份回 `rejected: too_many`，已存下的照常进行。原因：浏览器会把不在前台的标签页压得很慢，实测一份 40 来题的表在后台要 260 秒，在前台只要 10 秒。填超过 240 秒还没完的标成 `timeout`。面板里的「下一份」切到已经开好的标签页，不自动跳，也不替你关标签页；没有下一份时点它直接回到「等待投递」。关掉某个标签页它就标为 closed，网页上能重新打开。批的状态存在 `chrome.storage.session`（浏览器会随时停掉插件的后台，所以不放内存），关浏览器就清空。
 The app hands over any number of packs (`batch-start`, and `batch-add` for more later), with at most 5 forms open at a time: the rest
 wait (`waiting`) and the next opens behind when one is submitted, closed, stopped, has no form or is marked applied. A pack that does
 not fit in session storage (about 10 MB; a pack with its base64 resume is roughly 0.1-0.3 MB) is rejected as `too_many`; the kept ones carry on.

@@ -104,7 +104,7 @@ export function planOf(o: { auth: ApplyAuth; version: string | null; noHeader: b
  *  Without: the first five only, and a hint that updating the extension lifts the limit (shown only when there are more than five). */
 export function startWords(t: T, total: number, ids: number, queue: boolean): { button: string; note: string } {
   if (queue) return { button: t(`开始自动申请（共 ${total} 份）`, `Start auto-fill (${total} job${total === 1 ? "" : "s"})`),
-    note: t("写好的全部排上队；浏览器里一次开 5 张表，你投完或关掉一张，下一张会在后台标签页打开。", "Every finished job is lined up; 5 forms are open at a time, and when you send or close one, the next opens in a background tab.") };
+    note: t("插件能填的全部排上队；浏览器里一次开 5 张表，你投完或关掉一张，下一张会在后台标签页打开。", "Every job the extension can fill is lined up; 5 forms are open at a time, and when you send or close one, the next opens in a background tab.") };
   return { button: total > ids ? t(`一次打开前 ${ids} 份（共 ${total} 份）`, `Open ${ids} of ${total} at once`) : t(`一次打开 ${ids} 份`, `Open ${ids} at once`),
     note: total > ids ? t("想把剩下的也排上队：在 Chrome 打开 chrome://extensions，点 Open JobHunt 上的刷新按钮，再回来刷新这一页。", "To line up the rest too: open chrome://extensions in Chrome, press the reload button on Open JobHunt, then refresh this page.") : "" };
 }

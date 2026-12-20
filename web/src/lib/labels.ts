@@ -384,7 +384,7 @@ export const APPLY_AUTH: Record<"materials" | "fill", L & { line: L; short: L; d
   fill: { zh: "生成材料并填表", en: "Prepare materials and fill forms",
     line: { zh: "除了写材料，插件还替你打开申请表、传简历、填答案。你核对后自己点 Submit。", en: "On top of the materials, the extension opens the form, uploads your resume and fills in the answers. You check it and click Submit." },
     short: { zh: "插件再替你填好表，你核对后自己点 Submit", en: "The extension also fills in the form; you check it and click Submit" },
-    does: { zh: "「只生成材料」的全部，加上在 Greenhouse、Ashby、Lever 的申请表上填写。写好的全部排队，一次开 5 张，投完一张开下一张", en: "Everything in \"Prepare materials only\", plus filling in forms on Greenhouse, Ashby and Lever: every finished job is lined up, 5 forms open at a time, the next opens when one is done" },
+    does: { zh: "「只生成材料」的全部，加上在 Greenhouse、Ashby、Lever 的申请表上填写。插件能填的全部排队，一次开 5 张，投完一张开下一张", en: "Everything in \"Prepare materials only\", plus filling in forms on Greenhouse, Ashby and Lever: every job it can fill is lined up, 5 forms open at a time, the next opens when one is done" },
     doesNot: { zh: "不点 Submit，不勾同意条款，不签名，不碰验证码，不注册账号", en: "Never clicks Submit, ticks an agreement, signs, touches a captcha or registers an account" },
     uses: { zh: "「只生成材料」的全部，加上交给插件并填进公司表里的：姓名、邮箱、电话、所在地、链接、简历 PDF、工作许可和担保、自愿题的答案。",
             en: "Everything in \"Prepare materials only\", plus what is handed to the extension and typed into the company's form: name, email, phone, location, links, resume PDF, work authorization and sponsorship, and your voluntary answers." } },
