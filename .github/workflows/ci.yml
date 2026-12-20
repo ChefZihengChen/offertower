@@ -1,29 +1,76 @@
-# Checks every push to main and every pull request:
-#   test      - install, unit tests (web + tools), type check, lint, and the Python pipeline tests, in three parts
-#   extension - the browser extension tests in headless Chromium
-#   privacy   - gitleaks (secrets in all history) + tools/privacy-scan.mjs (personal data, local files)
-# Optional repository secret OJ_PRIVACY_PATTERNS: your own names/places, one regex per line.
-# It is never printed; a hit only shows file and line.
+# GitHub's checks are a last check only: tools/merge-prs.sh runs every test on this computer before anything is merged.
+#   quick     - after each push to main (and by hand): unit tests without a browser (the browser tests skip themselves
+#               when Playwright is not installed), tools tests, Python pipeline tests, type check, lint. A few minutes.
+#   browser   - by hand only (Actions > CI > Run workflow, any branch): every unit test in headless Chromium, in three
+#               parts, and the browser extension tests in a fourth. About two hours of Actions minutes in all.
+# A change to only docs/ and the project's own text (README, CHANGELOG, CONTRIBUTING...) runs nothing here; the privacy scan (privacy.yml) still runs.
 name: CI
 
 on:
   push:
     branches: [main]
-  pull_request:
+    # only text for people: never AGENTS.md, CLAUDE.md, skills or anything under web/ or extension/ (tests read those)
+    paths-ignore:
+      - "docs/**"
+      - "README.md"
+      - "README.*.md"
+      - "CHANGELOG.md"
+      - "CONTRIBUTING.md"
+      - "CODE_OF_CONDUCT.md"
+      - "SECURITY.md"
+      - "LICENSE"
   workflow_dispatch:
+    inputs:
+      browser:
+        description: "Also run the browser and extension tests (about two hours of Actions minutes)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+# a newer run on the same branch stops the older one that has not finished: only the latest state is checked
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  quick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install
+        # the root postinstall runs `npm install` in web/, which may rewrite the lockfile; use `npm ci` instead
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --prefix web --no-audit --no-fund
+      - name: Unit tests without a browser
+        # Playwright is not installed here, so the tests that need a browser skip themselves
+        run: cd web && node --test --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/*.test.mjs
+      - name: Tools tests
+        run: node --test tools/*.test.mjs
+      - uses: actions/setup-python@v7
+        if: hashFiles('pipeline/test_*.py') != ''
+        with:
+          python-version: "3.12"
+      - name: Pipeline tests (Python, standard library only, no network)
+        if: hashFiles('pipeline/test_*.py') != ''
+        run: for t in pipeline/test_*.py; do echo "== $t"; python "$t"; done
+      - name: Type check
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+
   test:
-    # about 1600 tests, many in a real browser, take about an hour in one runner: three runners take a third each
-    # (node --test --test-shard splits the test files); the browser extension tests have their own job below;
-    # the checks that run once (tools tests, Python, type check, lint) run in the first part only
+    # by hand only. About 1600 tests, many in a real browser, take about an hour and a half in one runner: three runners
+    # take a third each (node --test --test-shard splits the test files); the extension tests have their own job below
+    if: github.event_name == 'workflow_dispatch' && inputs.browser
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -60,26 +107,11 @@ jobs:
           files=()
           for f in scripts/*.test.mjs; do case "$f" in scripts/extension-*) ;; *) files+=("$f") ;; esac; done
           node --test --test-concurrency=1 --test-shard=${{ matrix.shard }}/3 --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "${files[@]}"
-      - name: Tools tests
-        if: matrix.shard == 1
-        run: node --test tools/*.test.mjs
-      - uses: actions/setup-python@v7
-        if: matrix.shard == 1 && hashFiles('pipeline/test_*.py') != ''
-        with:
-          python-version: "3.12"
-      - name: Pipeline tests (Python, standard library only, no network)
-        if: matrix.shard == 1 && hashFiles('pipeline/test_*.py') != ''
-        run: for t in pipeline/test_*.py; do echo "== $t"; python "$t"; done
-      - name: Type check
-        if: matrix.shard == 1
-        run: npm run typecheck
-      - name: Lint
-        if: matrix.shard == 1
-        run: npm run lint
 
   extension:
-    # the browser extension tests, in headless Chromium, in a runner of their own (about half an hour);
+    # by hand only: the browser extension tests, in headless Chromium, in a runner of their own (about half an hour);
     # they skip themselves when no browser is found, and in CI that must not happen silently
+    if: github.event_name == 'workflow_dispatch' && inputs.browser
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -109,34 +141,3 @@ jobs:
           if [ ${#files[@]} -eq 0 ]; then echo "no extension tests on this branch"; exit 0; fi
           node --test --test-concurrency=1 --test-reporter=tap --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "${files[@]}" | tee "$RUNNER_TEMP/ext.tap"
           grep -q '^# skipped 0$' "$RUNNER_TEMP/ext.tap" || { echo "::error::extension tests were skipped (no browser?)"; exit 1; }
-
-  privacy:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      GITLEAKS_VERSION: 8.30.1
-      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          # On a pull request, scan the branch itself, not GitHub's temporary merge commit
-          # (that commit is never published, and its author line is whoever opened the PR).
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-      - name: Privacy scan (personal data, local files, commit identity)
-        env:
-          OJ_PRIVACY_PATTERNS: ${{ secrets.OJ_PRIVACY_PATTERNS }}
-          # every commit on the branch must be by this identity (or Dependabot / GitHub Actions)
-          OJ_REQUIRED_IDENTITY: "open-jobhunt <open-jobhunt@users.noreply.github.com>"
-        run: node tools/privacy-scan.mjs
-      - name: Install gitleaks
-        run: |
-          curl -sSfL -o /tmp/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-          echo "${GITLEAKS_SHA256}  /tmp/gitleaks.tgz" | sha256sum -c -
-          tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
-      - name: Secret scan (full history of this branch)
-        # only history reachable from the checked-out commit, not other branches of the repo
-        run: /tmp/gitleaks git --redact --no-banner --verbose --log-opts="--full-history HEAD" .
