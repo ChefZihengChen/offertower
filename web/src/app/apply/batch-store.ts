@@ -54,9 +54,9 @@ export async function getPacks(ids: number[]): Promise<{ packs: Record<string, u
 
 /** The app answered "AI is stopped" (403 ai_stopped, or card_stopped for one job): which stop, read from the guard's state. null: the
  *  answer is something else. The state is asked only then, so an ordinary click asks nothing more. */
-async function whichStop(body: unknown): Promise<FillStop | null> {
+async function whichStop(body: unknown, ms = 2000): Promise<FillStop | null> {
   if (!fillStopOf(body, null)) return null;
-  const state = await fetch("/api/guard/state", { cache: "no-store", signal: AbortSignal.timeout(2000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const state = await fetch("/api/guard/state", { cache: "no-store", signal: AbortSignal.timeout(Math.max(1, ms)) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   return fillStopOf(body, state);
 }
 
@@ -69,11 +69,14 @@ export type Allowed = "yes" | "no" | "unsure" | FillStop;
  *  it still holds. "unsure" (no answer in time, no connection, an error) clears nothing, because "revoke" also ends an
  *  open batch and stops every open form: the caller then just does not open anything. */
 export async function askAllowed(ms = 3000): Promise<Allowed> {
+  // ms is for the whole question, the second reading (which stop) included: a caller that opens a tab afterwards has only
+  // the few seconds Chrome allows after a click
+  const end = Date.now() + ms;
   try {
     const r = await fetch("/api/cards/0/handoff", { signal: AbortSignal.timeout(ms) });
     const j = await r.json().catch(() => null);
     if (j?.error === "fill_not_allowed") { tell("revoke"); return "no"; }
-    if (r.status === 403) { const s = await whichStop(j); if (s) return s; }
+    if (r.status === 403) { const s = await whichStop(j, Math.min(2000, end - Date.now())); if (s) return s; }
     return r.ok || r.status === 404 ? "yes" : "unsure";
   } catch {
     return "unsure";
