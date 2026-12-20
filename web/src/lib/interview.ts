@@ -26,7 +26,7 @@ export const SECTIONS = ["education", "skills", "extras", "target_check"] as con
 export type Section = (typeof SECTIONS)[number];
 export type Step = "inventory" | "item" | Section | "wrap_up";
 
-export type ItemState = { asked?: number; covered?: Dim[]; done?: boolean };
+export type ItemState = { asked?: number; covered?: Dim[]; done?: boolean; skipped?: boolean };   // skipped: closed because there was nothing more to say
 /** profiles.onboarding.interview. Items are kept by key (kind and name), so the state survives a new order. */
 export type InterviewState = {
   items?: Record<string, ItemState>;
@@ -201,6 +201,23 @@ export function applyTurn(state: InterviewState, before: Plan, out: TurnOut, aft
     if ((SECTIONS as readonly string[]).includes(out.about) || out.about === "wrap_up") inventory = true;
   }
   return { items, sections, inventory, focus, stopped: !!out.stop, turns: (state.turns ?? 0) + 1 };
+}
+
+/** What the user (or their AI, when the user says "nothing more on this one") can close without more questions: an item of the plan by its id (e1, p1, d1),
+ *  or a section by its name. Closing adds no fact: the item is only marked done (and skipped), what is on file stays as it is. */
+export type SkipResult = { ok: true; state: InterviewState; target: string; already: boolean } | { ok: false; known: string[] };
+export function skipInterview(state: InterviewState, p: Plan, what: string): SkipResult {
+  const key = String(what ?? "").trim().toLowerCase();
+  const it = p.items.find((i) => i.id === key || i.key === key);   // the web page sends the key (an id can move when facts change)
+  const sec = (SECTIONS as readonly string[]).includes(key) ? (key as Section) : null;
+  if (!it && !sec) return { ok: false, known: [...p.items.filter((i) => i.status !== "done").map((i) => i.id), ...SECTIONS.filter((s) => !p.sections[s])] };
+  if (it) {
+    const already = it.status === "done";
+    const st = state.items?.[it.key] ?? {};
+    return { ok: true, target: it.id, already, state: already ? state : { ...state, inventory: true, focus: null, items: { ...(state.items ?? {}), [it.key]: { ...st, done: true, skipped: true } } } };
+  }
+  const already = !!p.sections[sec!];
+  return { ok: true, target: sec!, already, state: already ? state : { ...state, inventory: true, focus: null, sections: { ...(state.sections ?? {}), [sec!]: true } } };
 }
 
 /** The stage kept with each turn (onboarding_turns.stage), from what the question was about. */

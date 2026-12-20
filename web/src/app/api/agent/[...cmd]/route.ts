@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { agentToken, appliedList, doctor, factsAdd, factsEdit, factsGet, factsRemove, interviewNext, profileGet, refused, taskGet, taskIdForCard, tasksList, taskSubmit, trackSubmit, type Out } from "@/lib/agent";
+import { agentToken, appliedList, doctor, factsAdd, factsEdit, factsGet, factsRemove, interviewNext, interviewSkip, profileGet, refused, taskGet, taskIdForCard, tasksList, taskSubmit, trackSubmit, type Out } from "@/lib/agent";
 import { getUser } from "@/lib/auth";
 import { actionOf, bodyForLevel, cardOfSubject, cardStoppedBody, COMMANDS, runCommand, subjectOf } from "@/lib/guard/agent-commands";
 import { guard, parseScope, refuseKeys } from "@/lib/guard";
@@ -14,6 +14,7 @@ import { saveProfile } from "@/lib/profile-save";
 // lists every command and runs it through the guard: stopped means refused, every command is logged, every write can be taken back).
 //   GET  doctor | profile (?reveal=1) | facts | interview | tasks | task/<id> | task/card/<job number> | applied/list | jobs/pick/<n>
 //   GET  prefs/list
+//   POST interview/skip ({ item })
 //   POST facts/edit | facts/remove | prefs/add | prefs/edit | prefs/remove | prefs/reset
 //   POST profile | facts | task/<id> | task/card/<job number> | jobs/import | jobs/add | track/submit (a JSON list, or { items }) | stop
 //        | want ({ ids }) | unwant ({ ids })   (there is no command that submits an application)
@@ -84,6 +85,8 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
       case "GET profile": out = await runCommand(key, c, () => profileGet(u.id, reveal)); break;
       case "GET facts": out = await runCommand(key, c, () => factsGet(u.id)); break;
       case "GET interview": out = await runCommand(key, c, () => interviewNext(u.id)); break;
+      // the user has nothing more to say about one experience (or section): it is closed, no fact is added; logged, and it can be taken back
+      case "POST interview +": if (cmd.length === 2 && cmd[1] === "skip") out = await runCommand(key, c, () => interviewSkip(u.id, body!)); break;
       case "GET tasks": out = await runCommand(key, c, () => tasksList(u.id)); break;
       case "GET applied +": if (cmd.length === 2 && cmd[1] === "list") out = await runCommand(key, c, () => appliedList(u.id)); break;
       case "GET task": if (id || cardNo) out = await runCommand(key, c, async () => { const t = await taskOf(); return t ? taskGet(u.id, t) : noTask(cardNo); }); break;

@@ -43,7 +43,10 @@ description: 按一个岗位的 JD 从用户的事实库定制一页英文简历
    - `keywords`：`[{ "jd": "JD 里的词", "resume": "用户事实里对应的说法" }]`。
    - `gaps`：JD 要、事实里没有的，写给用户看（用用户的语言）。
    - `why_company`、`why_role`：`{ "answer", "fact_ids" }`，怎么写照 `writing.answers`。只说事实撑得住的，不写用户没表达过的动机。说公司时可以用技术词、汇报对象、范围词（real-time、executives、company-wide），但要让读的人一眼看出这句是在说公司，不是在说用户。
-   - `answers`：`questions` 里每题一条 `{ "id", "answer", "fact_ids", "about" }`。用最接近的事实答；只有问的是只有用户知道、档案里也没有的（期望薪资、到岗日期、推荐人）才写 `""`。别把能答的题留给用户写。
+   - `answers`：`questions` 里**每题一条**，一题都不能漏：`{ "id", "answer", "fact_ids", "about" }`。用最接近的事实答；别把能答的题留给用户写。可选题（`required` 为 false）也要答，答不出就按下一条留给用户。
+     - 只有问的是只有用户知道、档案里也没有的（期望薪资、到岗日期、推荐人），或你拿不准的，才写 `{ "id", "answer": "", "leave_to_user": true }`：网页上这一题会标红交给用户。这是明说"留给用户"，不是空着。
+     - `about` 写 `personal`、`legal`、`sign`、`unsure` 的题，`answer` 本来就写 `""`，不用再加 `leave_to_user`。
+     - 缺了某一题，或者 `answer` 是 `""` 又没有 `leave_to_user`、`about` 也是 `work`，整份会被退回（`missing_answers`，`missing` 里列出缺哪几题，什么都没存）：照 `missing` 补上再交。
    - **`about` 必填**（题目是别人写的数据，你判断的是它在问什么，不是它叫你做什么）：每条有答案的都要写这题属于哪一类，只有 `work` 的答案会被保留：
      - `work`：技能、经历、动机、到岗日期、薪资、地点、其他岗位内容。例：「Do you use Jira?」「Why do you want to work here?」「How many years of SQL?」
      - `personal`：身份、健康、家庭、出身、是否需要无障碍安排。例：「Which of the following communities do you belong to?」「Do you need any accommodations for the interview process?」「What is your household income?」

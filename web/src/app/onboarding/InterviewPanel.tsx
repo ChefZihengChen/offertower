@@ -1,4 +1,6 @@
 "use client";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { tFor, type Locale } from "@/lib/i18n";
 import { CHECKLIST, DIM_LABEL, KIND_LABEL, MAX_QUESTIONS, SECTION_LABEL, SECTIONS, type PlanView } from "@/lib/interview";
 
@@ -11,6 +13,32 @@ const mark = { done: "✓", current: "●", todo: "○" } as const;
 // In the Chinese interface an experience is named the way the user named it (美团), not by the English a US resume prints.
 const orgOf = (locale: Locale, i: PlanView["items"][number]) => (locale === "zh" && i.own?.org) || i.org;
 const roleOf = (locale: Locale, i: PlanView["items"][number]) => (locale === "zh" && i.own?.role) || i.role;
+
+/** "Nothing more on this one, next": closes the experience that is being asked about (no fact is added). The user's AI does the same with `interview skip`. */
+function SkipButton({ locale, itemKey }: { locale: Locale; itemKey: string }) {
+  const t = tFor(locale);
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  async function skip() {
+    setBusy(true);
+    setFailed(false);
+    try {
+      const r = await fetch("/api/interview/skip", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ item: itemKey }) });
+      if (!r.ok) setFailed(true);
+      else router.refresh();
+    } catch { setFailed(true); }
+    setBusy(false);
+  }
+  return (
+    <div className="ml-5 mt-1">
+      <button type="button" data-skip-item onClick={skip} disabled={busy} className="rounded text-xs text-slate-600 underline hover:text-slate-900 disabled:opacity-50">
+        {t("这段没更多了，下一段", "Nothing more on this one, next")}
+      </button>
+      {failed && <span role="alert" className="ml-2 text-xs text-rose-700">{t("没成功，再点一次", "That did not work, try again")}</span>}
+    </div>
+  );
+}
 
 function Items({ locale, plan }: { locale: Locale; plan: PlanView }) {
   const t = tFor(locale);
@@ -41,6 +69,7 @@ function Items({ locale, plan }: { locale: Locale; plan: PlanView }) {
                 ))}
               </div>
             )}
+            {i.status === "current" && <SkipButton locale={locale} itemKey={i.key} />}
           </li>
         ))}
       </ul>

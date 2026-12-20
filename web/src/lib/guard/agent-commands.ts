@@ -29,6 +29,7 @@ export const COMMANDS: Record<string, Spec> = {
   "GET profile": { action: "profile_get", kind: "private_read" },   // `--reveal` makes it "profile_reveal"
   "GET facts": { action: "facts_get", kind: "private_read" },
   "GET interview": { action: "interview_next", kind: "read" },
+  "POST interview +": { action: "interview_skip", kind: "write", undo: UNDO["POST interview +"] },   // `interview skip`
   "GET tasks": { action: "tasks_list", kind: "read" },
   "GET applied +": { action: "applied_list", kind: "private_read" },
   "GET task": { action: "task_get", kind: "private_read" },

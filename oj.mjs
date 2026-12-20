@@ -25,6 +25,8 @@
 //   node oj.mjs prefs remove <file>       { area, n or id, version, said }
 //   node oj.mjs prefs reset <file>        { area, said }: that list back to the defaults. Each of these can be taken back in the AI log on the web page
 //   node oj.mjs interview next            what the profile still needs, experience by experience
+//   node oj.mjs interview skip <id>       the user has nothing more to say about one experience (or does not know): close it and go on to the next.
+//                                         <id> is the plan's id (e1, p1, d1) or a section (skills, extras, target_check, education). Adds no fact.
 //   node oj.mjs tasks                     every open task (each has "id" and "card", the job's number on the web page)
 //   node oj.mjs task get <id>             everything one task needs; <id> is a task id, or card:<n> for job #n on the page
 //   node oj.mjs task submit <id> <file>   hand in a result (same <id> forms); the app refuses what the facts do not back
@@ -64,7 +66,7 @@ const HELP = `usage: node oj.mjs <command>
   profile get [--reveal] | profile set <file>
   facts get | facts add <file> | facts edit <file> | facts remove <file>
   prefs list | prefs add <file> | prefs edit <file> | prefs remove <file> | prefs reset <file>
-  interview next
+  interview next | interview skip <e1|p1|d1|skills|extras|target_check|education>
   tasks
   task get <id|card:n> | task submit <id|card:n> <file>
   applied list
@@ -250,6 +252,11 @@ switch (cmd === "stop" ? "stop" : `${cmd ?? ""} ${sub ?? ""}`.trim()) {
   case "prefs list": await call("GET", "prefs/list"); break;
   case "prefs add": case "prefs edit": case "prefs remove": case "prefs reset": await call("POST", `prefs/${sub}`, readJson(a)); break;
   case "interview next": await call("GET", "interview"); break;
+  case "interview skip":
+    if (!/^(?:[epd]\d{1,3}|education|skills|extras|target_check)$/i.test(a ?? ""))
+      out({ ok: false, code: "bad_item", message: "Say which one: node oj.mjs interview skip e1 (the ids are in `interview next`; or a section: skills, extras, target_check, education).", zh: "要说明跳过哪一段：node oj.mjs interview skip e1（编号在 interview next 里）。" }, 2);
+    await call("POST", "interview/skip", { item: a });
+    break;
   case "tasks": await call("GET", "tasks"); break;
   case "applied list": await call("GET", "applied/list"); break;
   case "track submit": await call("POST", "track/submit", readJson(a)); break;

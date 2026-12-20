@@ -166,6 +166,36 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   const facts = r.out.facts.map(({ id, kind, confirmed, ...content }) => ({ id, kind, section: content.org ?? null, source_turn: null, confirmed, content }));
   assert.ok(facts.length >= 8);
 
+  // the interview: an experience the user has nothing more to say about is closed with `interview skip`, so the plan moves on (no fact is added)
+  r = oj(["interview", "next"], env);
+  assert.equal(r.code, 0, r.text);
+  const open = r.out.plan.items.filter((i) => i.status !== "done");
+  assert.ok(open.length >= 2, "the sample profile has several experiences to ask about");
+  assert.equal(r.out.plan.current, open[0].id);
+  assert.match(r.out.how, /interview skip/);
+  r = oj(["interview", "skip", open[0].id], env);
+  assert.equal(r.code, 0, r.text);
+  assert.equal(r.out.skipped, open[0].id);
+  assert.equal(r.out.already, false);
+  assert.equal(r.out.plan.items.find((i) => i.key === open[0].key).status, "done");
+  assert.equal(r.out.plan.current, r.out.plan.items.find((i) => i.status !== "done")?.id, "the plan moved on to the next one");
+  assert.equal(oj(["facts", "get"], env).out.count, facts.length, "closing an experience adds no fact");
+  r = oj(["interview", "skip", open[0].id], env);
+  assert.equal(r.out.already, true);
+  r = oj(["interview", "skip", "e999"], env);
+  assert.equal(r.code, 2);
+  assert.equal(r.out.code, "unknown_item");
+  r = oj(["interview", "skip", "not-an-id"], env);
+  assert.equal(r.code, 2);
+  assert.equal(r.out.code, "bad_item");
+  // the page's own button (the user's hand): by the item's key
+  const second = oj(["interview", "next"], env).out.plan.items.find((i) => i.status === "current");
+  assert.equal((await page("/api/interview/skip", { method: "POST", body: JSON.stringify({ item: second.key }) })).status, 403, "only the page: not a call without the page's cookie");
+  const press = await page("/api/interview/skip", { method: "POST", headers: await pageHeaders(base), body: JSON.stringify({ item: second.key }) });
+  assert.equal(press.status, 200);
+  assert.equal(oj(["interview", "next"], env).out.plan.items.find((i) => i.key === second.key).status, "done");
+  assert.equal((await page("/api/interview/skip", { method: "POST", headers: await pageHeaders(base), body: JSON.stringify({ item: "nothing:here" }) })).status, 422);
+
   // the base resume task
   r = oj(["tasks"], env);
   const baseTask = r.out.tasks.find((x) => x.kind === "base");

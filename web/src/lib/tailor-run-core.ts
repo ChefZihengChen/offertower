@@ -232,8 +232,11 @@ export function settle(d: DraftBody, t: TailorTask, gone = false): DraftBody {
       }
       // what is not about the work is the user's to answer, and the app drops it anyway
       const open = !x.answer || (q.options?.length && !x.fact_ids.length) || (typeof a.about === "string" && ["personal", "legal", "sign", "unsure"].includes(a.about));
-      return [{ id: q.id, ...(open ? { answer: "", fact_ids: [] } : x), ...(a.about !== undefined ? { about: a.about } : {}) }];
-    }),
+      // an answer left empty is the user's: said in so many words, as the user's own AI must (the submit refuses an empty one that does not)
+      return [{ id: q.id, ...(open ? { answer: "", fact_ids: [], leave_to_user: true } : x), ...(a.about !== undefined ? { about: a.about } : {}) }];
+    }).concat(
+      // a question the model gave no answer at all: the same, the user's (never silently missing)
+      t.questions.filter((q) => !list<Written & { id?: unknown }>(d.answers).some((a) => a.id === q.id)).map((q) => ({ id: q.id, answer: "", fact_ids: [] as number[], leave_to_user: true }))),
     english: renderings,
     gaps: (Array.isArray(d.gaps) ? d.gaps : []).map((g) => str(g).replace(UNSEEN, "").slice(0, 400).trim()).filter(Boolean).slice(0, 8),
     keywords: list(d.keywords).map((k) => ({ jd: str(k.jd).slice(0, 200), resume: str(k.resume).slice(0, 200) })).filter((k) => k.jd && k.resume).slice(0, 30),

@@ -463,6 +463,7 @@ function wantText(t: T, action: string): string {
     case "tasks_list": return t("看要做的任务", "look at the open tasks");
     case "applied_list": return t("看投过的岗位", "look at the jobs you applied to");
     case "interview_next": return t("取下一道建档问题", "take the next profile question");
+    case "interview_skip": return t("把建档里的一段经历标成「没更多可讲」", "mark a profile experience as having nothing more to say");
     case "jobs_import": return t("导入岗位库", "load the job library");
     case "mail": case "mail_check": return t("同步邮件", "sync your email");
     case "doctor": return t("检查网页是否在运行", "check that the app is running");
@@ -622,6 +623,7 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
     case "profile_reveal": return t("读了你的档案，包括联系方式", "Read your profile, including contact details");
     case "facts_get": return t("读了你的经历", "Read your facts");
     case "interview_next": return t("取了下一道建档问题", "Took the next profile question");
+    case "interview_skip": return on("把建档里的一段经历标成了「没更多可讲」", "Marked a profile experience as having nothing more to say");
     case "tasks_list": return t("看了要做的任务", "Looked at the open tasks");
     case "applied_list": return t("看了投过的岗位", "Looked at the jobs you applied to");
     case "task_get": return on("取了写材料的任务", "Took the writing task");

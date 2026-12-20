@@ -358,6 +358,29 @@ test("a degree written in full or in short is the same degree; a different kind 
   assert.match(say("I studied at Harvard for my Master's degree.", "M.S. in Data Science").en, /Harvard/);
 });
 
+test("every question given to the AI is answered or left to the user in so many words; one left is shown to the user", () => {
+  const tools = { numbersIn: R.numbersIn, skillsIn: () => [] };
+  const qs = F.classify([row("Why us?", { id: "w", type: "textarea" }), row("Tools you use", { id: "t" }), row("Anything else?", { id: "e", required: false })], known);
+  const asked = F.askList(qs);
+  assert.deepEqual(asked.map((x) => x.id), ["w", "t", "e"]);
+  const check = (answers) => F.checkDrafts(qs, F.givenAnswers(answers), FACTS, tools);
+  const lacking = (answers) => F.missingAnswers(asked, check(answers)).map((x) => x.id);
+  // no entry, an empty one, an empty one about the work, an entry for another question: lacking
+  assert.deepEqual(lacking([]), ["w", "t", "e"]);
+  assert.deepEqual(lacking([{ id: "w", answer: "", fact_ids: [] }, { id: "t", answer: "  ", fact_ids: [] }, { id: "e", answer: "", fact_ids: [], about: "work" }]), ["w", "t", "e"]);
+  assert.deepEqual(lacking([{ id: "w", answer: "", leave_to_user: "yes" }, { id: "nobody asked", answer: "x", fact_ids: [4], about: "work" }]), ["w", "t", "e"], "only true counts");
+  // answered, or left in so many words, or declared not about the work
+  assert.deepEqual(lacking([{ id: "w", answer: "I built a weekly sales dashboard in Tableau.", fact_ids: [4], about: "work" }, { id: "t", answer: "", fact_ids: [], leave_to_user: true },
+    { id: "e", answer: "", fact_ids: [], about: "personal" }]), []);
+  assert.deepEqual(lacking([{ id: "w", answer: "", leave_to_user: true }, { id: "t", answer: "", leave_to_user: true }]), ["e"], "an optional question is no exception");
+  // a mark with an answer beside it does not leave anything: the answer is what counts (and is checked)
+  const both = check([{ id: "w", answer: "I built a weekly sales dashboard in Tableau.", fact_ids: [4], about: "work", leave_to_user: true }]);
+  assert.equal(both[0].leave, undefined);
+  // the page: a left question is the user's, even when it is optional, with its own hint; the others are as before
+  const left = F.applyDrafts(qs, check([{ id: "w", answer: "", leave_to_user: true }, { id: "e", answer: "", leave_to_user: true }]), "done");
+  assert.deepEqual(left.map((x) => [x.id, x.kind, x.hint?.code]), [["w", "user", "ai_left"], ["t", "user", undefined], ["e", "user", "ai_left"]]);
+});
+
 const P = await import("../src/app/add/posting.ts");
 test("P1-9 the pay range of a pasted posting: range, period and currency", () => {
   const pay = (s) => P.payIn(s);

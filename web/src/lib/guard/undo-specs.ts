@@ -40,10 +40,12 @@ export const pageTailorSpec = (userId: string, cardId: number): Omit<UndoSpec<un
     mine("form_drafts", "card_id = $1 and user_id = $2", [cardId, userId]), mine("facts", "user_id = $1", [userId])],
   user: userId, card: cardId, label: "materials" });
 
-export function undoSpecs(one: One): Record<"POST profile" | "POST facts" | "POST facts +" | "POST prefs +" | "POST task" | "POST jobs +" | "POST track +" | "POST want" | "POST unwant", UndoFn> {
+export function undoSpecs(one: One): Record<"POST profile" | "POST interview +" | "POST facts" | "POST facts +" | "POST prefs +" | "POST task" | "POST jobs +" | "POST track +" | "POST want" | "POST unwant", UndoFn> {
   const maxId = async (table: string, userId: string) => Number((await one<{ m: number }>(`select coalesce(max(id), 0)::int as m from ${table} where user_id = $1`, [userId]))?.m ?? 0);
   return {
     "POST profile": async (u) => ({ watch: [mine("profiles", "user_id = $1", [u])], user: u, label: "profile" }),
+    // `interview skip`: where the interview stands is kept in the profile row
+    "POST interview +": async (u) => ({ watch: [mine("profiles", "user_id = $1", [u])], user: u, label: "profile" }),
     "POST facts": async (u) => {
       const turn = await maxId("onboarding_turns", u);
       return { watch: [mine("facts", "user_id = $1", [u]), mine("onboarding_turns", "user_id = $1 and id > $2", [u, turn]), mine("profiles", "user_id = $1", [u])], user: u, label: "facts" };
