@@ -77,7 +77,23 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
     await page.addStyleTag({ content: "nextjs-portal{display:none}" });
     await page.screenshot({ path: path.join(SHOTS, `t-${name}.png`), fullPage: true });
   };
-  const fits = async (page, where) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${where}: nothing sticks out on a phone`);
+  // after a change of size the page may still be laying itself out: it has 3 seconds, and when something does stick out,
+  // the message names the last element that reaches past the edge
+  const fits = async (page, where) => {
+    let wide = null;
+    for (const end = Date.now() + 3000; ;) {
+      wide = await page.evaluate(() => {
+        const w = window.innerWidth;
+        if (document.documentElement.scrollWidth <= w) return null;
+        const out = [...document.querySelectorAll("body *")].filter((e) => e.getBoundingClientRect().right > w + 1);
+        const e = out.at(-1);
+        return e ? `<${e.tagName.toLowerCase()} class="${String(e.className).slice(0, 80)}"> "${(e.textContent || "").trim().slice(0, 50)}"` : "?";
+      });
+      if (!wide || Date.now() > end) break;
+      await sleep(100);
+    }
+    assert.equal(wide, null, `${where}: nothing sticks out on a phone`);
+  };
   const sent = (page, type) => page.evaluate((x) => window.__sent.filter((m) => m.type === x), type);
   const job = (page, company) => page.locator("[data-job-row]").filter({ hasText: company });
   const ready = (page, id) => page.locator(`[data-ready-row="${id}"]`), making = (page, id) => page.locator(`[data-making-row="${id}"]`);
