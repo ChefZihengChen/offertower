@@ -1,7 +1,4 @@
-import { getUser } from "@/lib/auth";
-import { LOCAL_ZONE } from "@/lib/feed";
-import { guard } from "@/lib/guard";
-import { pausedWriting } from "@/lib/tailor-run";
+import { guardStateNow } from "@/lib/guard-state";
 
 // G1: what the page header, the red bar and the AI-activity page need, in one answer. Nothing personal: counts, times and
 // who is running what. The marker is read from a small file; the page asks about every three seconds.
@@ -17,8 +14,5 @@ import { pausedWriting } from "@/lib/tailor-run";
 //     timeZone }   the zone the bars say times in: this computer's, the same as the AI activity page (the profile's zone is not
 //                  shown anywhere and always has a value, so it would not be the one the user lives in)
 export async function GET() {
-  await guard.ready();
-  const st = await guard.status();
-  const tailorPaused = await getUser().then((u) => pausedWriting(u.id)).catch(() => []);
-  return Response.json({ ...st, interrupted: (st.interrupted ?? []).filter((c) => c.kind !== "tailor"), tailorPaused, timeZone: LOCAL_ZONE }, { headers: { "Cache-Control": "no-store" } });
+  return Response.json(await guardStateNow(), { headers: { "Cache-Control": "no-store" } });
 }

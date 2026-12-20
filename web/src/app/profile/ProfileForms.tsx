@@ -157,6 +157,8 @@ function FactForm({ locale, d: d0, own, busy, onSave, onCancel }: { locale: Loca
   const t = tFor(locale);
   const [d, setD] = useState(d0);
   const input = "rounded-md border border-slate-300 px-2 py-1.5 text-sm";
+  const labelBox = "flex min-w-0 flex-col gap-0.5";
+  const labelText = "text-xs text-slate-600";
   const paper = !d.naming && d.kind === "publication";
   // the dropdown's value: a fixed kind, a name of their own ("own:证书"), or "自己起一个名字…"
   const picked = d.naming ? NAME_OWN : d.kind === "other" && d.category ? `${OWN}${d.category}` : d.kind;
@@ -166,21 +168,39 @@ function FactForm({ locale, d: d0, own, busy, onSave, onCancel }: { locale: Loca
   return (
     <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); onSave(d); }}>
       <div className={`grid gap-2 ${paper ? "sm:grid-cols-4" : "sm:grid-cols-5"}`}>
-        <select value={picked} onChange={(e) => pick(e.target.value)} className={input} aria-label={t("类别", "Category")}>
-          {KINDS.filter((k) => k !== "other").map((k) => <option key={k} value={k}>{KIND_LABEL[k][locale]}</option>)}
-          {own.length > 0 && (
-            <optgroup label={t("你起的类别", "Your own")}>
-              {own.map((c) => <option key={c} value={`${OWN}${c}`}>{c}</option>)}
-            </optgroup>
-          )}
-          <option value="other">{KIND_LABEL.other[locale]}</option>
-          <option value={NAME_OWN}>{t("自己起一个名字…", "Name your own…")}</option>
-        </select>
-        <input placeholder={paper ? t("期刊或会议", "Journal or conference") : t("公司 / 学校 / 项目", "Organization")} value={d.org} onChange={(e) => setD({ ...d, org: e.target.value })} className={input} />
-        <input placeholder={paper ? t("论文题目", "Paper title") : t("职位 / 学位 / 名称", "Title")} value={d.role} onChange={(e) => setD({ ...d, role: e.target.value })} className={input} />
-        <input placeholder={paper ? t("发表时间 YYYY-MM", "Published YYYY-MM") : t("开始 YYYY-MM", "Start YYYY-MM")} value={d.start} onChange={(e) => setD({ ...d, start: e.target.value })} className={input} />
+        {/* each box has its words above it, so they stay when the box is filled (a placeholder is gone once there is a value) */}
+        <label className={labelBox}>
+          <span className={labelText}>{t("类别", "Category")}</span>
+          <select value={picked} onChange={(e) => pick(e.target.value)} className={input}>
+            {KINDS.filter((k) => k !== "other").map((k) => <option key={k} value={k}>{KIND_LABEL[k][locale]}</option>)}
+            {own.length > 0 && (
+              <optgroup label={t("你起的类别", "Your own")}>
+                {own.map((c) => <option key={c} value={`${OWN}${c}`}>{c}</option>)}
+              </optgroup>
+            )}
+            <option value="other">{KIND_LABEL.other[locale]}</option>
+            <option value={NAME_OWN}>{t("自己起一个名字…", "Name your own…")}</option>
+          </select>
+        </label>
+        <label className={labelBox}>
+          <span className={labelText}>{paper ? t("期刊或会议", "Journal or conference") : t("公司 / 学校 / 项目", "Organization")}</span>
+          <input placeholder={paper ? t("期刊或会议", "Journal or conference") : t("公司 / 学校 / 项目", "Organization")} value={d.org} onChange={(e) => setD({ ...d, org: e.target.value })} className={input} />
+        </label>
+        <label className={labelBox}>
+          <span className={labelText}>{paper ? t("论文题目", "Paper title") : t("职位 / 学位 / 名称", "Title")}</span>
+          <input placeholder={paper ? t("论文题目", "Paper title") : t("职位 / 学位 / 名称", "Title")} value={d.role} onChange={(e) => setD({ ...d, role: e.target.value })} className={input} />
+        </label>
+        <label className={labelBox}>
+          <span className={labelText}>{paper ? t("发表时间", "Published") : t("开始", "Start")}</span>
+          <input placeholder={paper ? t("YYYY-MM", "YYYY-MM") : t("YYYY-MM", "YYYY-MM")} value={d.start} onChange={(e) => setD({ ...d, start: e.target.value })} className={input} />
+        </label>
         {/* a paper has one date: no end (what is on file stays as it was) */}
-        {!paper && <input placeholder={t("结束 YYYY-MM / present", "End YYYY-MM / present")} value={d.end} onChange={(e) => setD({ ...d, end: e.target.value })} className={input} />}
+        {!paper && (
+          <label className={labelBox}>
+            <span className={labelText}>{t("结束", "End")}</span>
+            <input placeholder={t("YYYY-MM / present", "YYYY-MM / present")} value={d.end} onChange={(e) => setD({ ...d, end: e.target.value })} className={input} />
+          </label>
+        )}
       </div>
       {d.naming && (
         <div data-category-name className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">

@@ -86,8 +86,10 @@ export function Proposals({ locale, proposals, today, stageAt, tz }: { locale: L
           if (a) {
             const picked = a.card !== null ? (p.card ?? p.candidates.find((c) => c.id === a.card)) : null;
             // which email it was: the company leads the line
-            const company = p.card?.company ?? picked?.company ?? p.candidates[0]?.company ?? "";
-            const what = a.card === null ? t("没改", "left as is") : picked && !p.card ? t(`已把「${picked.title}」改成${toZh}`, `${picked.title} changed to ${to}`) : t(`已改成${toZh}`, `changed to ${to}`);
+            // "none of these" over jobs of several companies is not about one company: no name leads that line
+            const several = new Set(p.candidates.map((c) => c.company.toLowerCase())).size > 1;
+            const company = p.card?.company ?? picked?.company ?? (a.card === null && several ? "" : p.candidates[0]?.company ?? "");
+            const what = a.card === null ? t("都不是，没改任何岗位", "None of these; no job was changed") : picked && !p.card ? t(`已把「${picked.title}」改成${toZh}`, `${picked.title} changed to ${to}`) : t(`已改成${toZh}`, `changed to ${to}`);
             return (
               <li key={p.id} role="status" className="rounded-md border border-amber-200 bg-white px-3 py-2 text-slate-700" data-proposal-answered={p.id}>
                 {company ? t(`${company}：${what}`, `${company}: ${what}`) : what}
@@ -104,8 +106,12 @@ export function Proposals({ locale, proposals, today, stageAt, tz }: { locale: L
             question = companies.length === 1
               ? t(`${p.candidates[0].company} 的邮件像是${kind}，这家你投了 ${p.candidates.length} 个，是哪一个？`,
                 `${p.candidates[0].company} sent what looks like ${kind}. You applied to ${p.candidates.length} jobs there. Which one?`)
-              : t(`有一封邮件像是${kind}，但发信的公司不在你投过的岗位里（可能是猎头或母公司）。是哪一个？`,
-                `An email looks like ${kind}, but its sender isn't among the companies you applied to (maybe a recruiter or a parent company). Which job?`);
+              : p.candidates.length > 0
+                // the email names no company the user applied to, but some of their jobs may fit: those are the choices
+                ? t(`有一封邮件像是${kind}，但看不出是哪家公司的。下面这几个你投过的岗位里，哪一个是？`,
+                  `An email looks like ${kind}, but it doesn't say which company it is from. Which of these jobs you applied to is it about?`)
+                : t(`有一封邮件像是${kind}，但发信的公司不在你投过的岗位里（可能是猎头或母公司）。是哪一个？`,
+                  `An email looks like ${kind}, but its sender isn't among the companies you applied to (maybe a recruiter or a parent company). Which job?`);
           else if (p.user_changed) {
             const mine = stageAt[p.card.id] ? shortDate(dayOf(stageAt[p.card.id], tz), today) : "";
             question = t(`${cn}：你${mine ? ` ${mine} ` : ""}自己改成了「${stageName(t, p.card.stage)}」，${edate ? `${edate} 的` : ""}邮件看着像${kind}。`,

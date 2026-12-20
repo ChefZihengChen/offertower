@@ -48,7 +48,10 @@ export function TrackList({ locale, items, counts, today, tz, empty }: {
   const shown = visible(rows, filter, search);
   const remind = rows.filter((i) => i.reminder);
   // "Open" also shows the jobs an email just closed (rejected) while their mark is up: its count says so too
-  const shownCounts = { ...counts, active: counts.active + rows.filter((i) => !isActive(i.stage) && i.mail_change).length };
+  // The numbers are counted from the rows as shown, so a stage the user just picked moves its job between the numbers at once
+  // (the server's `counts` are the same numbers for the rows as drawn; `counts.remind` stays the server's: a reminder depends on dates it knows)
+  const byStage = Object.fromEntries(STAGE_LIST.map((s) => [s, rows.filter((i) => i.stage === s).length])) as Record<Stage, number>;
+  const shownCounts: Counts = { ...counts, ...byStage, all: rows.length, active: rows.filter((i) => isActive(i.stage) || i.mail_change).length };
 
   function say(x: Toast | null) {
     window.clearTimeout(toastTimer.current);

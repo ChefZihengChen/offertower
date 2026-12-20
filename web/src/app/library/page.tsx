@@ -184,7 +184,10 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
     <div className={`mt-5 ${empty.frame}`} data-no-match>
       <p className={empty.title}>{t("没找到符合这些条件的岗位", "No jobs match these filters")}</p>
       <p className={empty.text}>
-        {co && !co.all.length
+        {co && !co.all.length && refresh.extra.phase
+          // the big companies' jobs are still coming in: "none" would not be true yet
+          ? <span data-no-company-yet>{t(`大公司的岗位还在下载，下载完再搜「${f.company}」。`, `Big-company jobs are still downloading. Search “${f.company}” again when that is done.`)}</span>
+          : co && !co.all.length
           ? <span data-no-company>{t(`岗位库里现在没有「${f.company}」这家公司的美国岗位。`, `There are no US jobs at a company called “${f.company}” in the job library right now.`)}</span>
           : t("试试放宽一个条件。", "Try loosening one of them.")}{" "}
         {!!result.elsewhere && <span data-elsewhere>{t(`不限地点、担保、方向和级别的话，有 ${n(result.elsewhere)} 个。`, ` With any place, sponsorship, direction and level, there are ${n(result.elsewhere)}.`)}</span>}
