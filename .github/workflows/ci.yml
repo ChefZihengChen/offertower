@@ -1,7 +1,7 @@
 # Checks every push to main and every pull request:
-#   test     - install, unit tests (web + tools), type check, lint;
-#              the browser extension tests in headless Chromium and the Python pipeline tests, when those folders exist
-#   privacy  - gitleaks (secrets in all history) + tools/privacy-scan.mjs (personal data, local files)
+#   test      - install, unit tests (web + tools), type check, lint, and the Python pipeline tests, in three parts
+#   extension - the browser extension tests in headless Chromium
+#   privacy   - gitleaks (secrets in all history) + tools/privacy-scan.mjs (personal data, local files)
 # Optional repository secret OJ_PRIVACY_PATTERNS: your own names/places, one regex per line.
 # It is never printed; a hit only shows file and line.
 name: CI
@@ -22,10 +22,10 @@ concurrency:
 jobs:
   test:
     # about 1600 tests, many in a real browser, take about an hour in one runner: three runners take a third each
-    # (node --test --test-shard splits the test files); the checks that run once (tools tests, the extension
-    # browser check, Python, type check, lint) run in the first one only
+    # (node --test --test-shard splits the test files); the browser extension tests have their own job below;
+    # the checks that run once (tools tests, Python, type check, lint) run in the first part only
     runs-on: ubuntu-latest
-    timeout-minutes: 60   # the first part also runs the extension tests again, the type check and lint
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -53,19 +53,16 @@ jobs:
       - name: Unit tests (part ${{ matrix.shard }} of 3)
         # the same files as `npm test` in web/, split three ways; one file at a time: several browser tests at once on these
         # small machines starved each other and failed on timing
-        run: cd web && node --test --test-concurrency=1 --test-shard=${{ matrix.shard }}/3 --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/*.test.mjs
+        # (the extension-*.test.mjs files are left out here: the extension job runs them)
+        run: |
+          cd web
+          shopt -s nullglob
+          files=()
+          for f in scripts/*.test.mjs; do case "$f" in scripts/extension-*) ;; *) files+=("$f") ;; esac; done
+          node --test --test-concurrency=1 --test-shard=${{ matrix.shard }}/3 --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "${files[@]}"
       - name: Tools tests
         if: matrix.shard == 1
         run: node --test tools/*.test.mjs
-      - name: Extension tests really ran in the browser
-        if: matrix.shard == 1
-        # they skip themselves when no browser is found; in CI that must not happen silently
-        run: |
-          shopt -s nullglob
-          files=(web/scripts/extension-*.test.mjs)
-          if [ ${#files[@]} -eq 0 ]; then echo "no extension tests on this branch"; exit 0; fi
-          node --test --test-reporter=tap "${files[@]}" | tee "$RUNNER_TEMP/ext.tap"
-          grep -q '^# skipped 0$' "$RUNNER_TEMP/ext.tap" || { echo "::error::extension tests were skipped (no browser?)"; exit 1; }
       - uses: actions/setup-python@v7
         if: matrix.shard == 1 && hashFiles('pipeline/test_*.py') != ''
         with:
@@ -79,6 +76,39 @@ jobs:
       - name: Lint
         if: matrix.shard == 1
         run: npm run lint
+
+  extension:
+    # the browser extension tests, in headless Chromium, in a runner of their own (about half an hour);
+    # they skip themselves when no browser is found, and in CI that must not happen silently
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PLAYWRIGHT_VERSION: 1.66.0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --prefix web --no-audit --no-fund
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund --no-save playwright@${PLAYWRIGHT_VERSION}
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+          echo "NODE_PATH=$RUNNER_TEMP/pw/node_modules" >> "$GITHUB_ENV"
+      - name: Extension tests (and that they really ran in the browser)
+        run: |
+          set -o pipefail
+          shopt -s nullglob
+          cd web
+          files=(scripts/extension-*.test.mjs)
+          if [ ${#files[@]} -eq 0 ]; then echo "no extension tests on this branch"; exit 0; fi
+          node --test --test-concurrency=1 --test-reporter=tap --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "${files[@]}" | tee "$RUNNER_TEMP/ext.tap"
+          grep -q '^# skipped 0$' "$RUNNER_TEMP/ext.tap" || { echo "::error::extension tests were skipped (no browser?)"; exit 1; }
 
   privacy:
     runs-on: ubuntu-latest
