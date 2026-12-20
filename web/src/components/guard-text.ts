@@ -139,15 +139,30 @@ export const things = (n: number, one: string, many: string) => `${n} ${n === 1 
 /** How many things are paused one by one: the guard's own single stops, and the jobs whose writing is paused (`tailorPaused`: the page's
  *  own pause, a stop's, a used-up plan). A job in both is one thing. */
 export function pausedCount(s: Pick<GuardState, "stoppedItems" | "tailorPaused"> | null | undefined): number {
+  return (s?.stoppedItems ?? []).filter((i) => i.card === null).length + pausedJobs(s).length;
+}
+
+/** The jobs paused one by one, whoever paused them: a job the guard holds stopped (any kind) and a job whose writing is paused (the page's own
+ *  Pause, a stop's, a used-up plan). A job both lists is one thing. This is the ONE list behind every "N paused": the header's count
+ *  (`pausedCount`) and the yellow bar's "AI is paused for N jobs" both come from it, so they cannot differ. `writing` marks the second sort
+ *  (resumed through the tailoring's own Resume); `error` is its reason code. */
+export type PausedJob = StoppedItem & { card: number; writing?: boolean; error?: string | null; step?: string | null };
+export function pausedJobs(s: Pick<GuardState, "stoppedItems" | "tailorPaused"> | null | undefined): PausedJob[] {
   const items = s?.stoppedItems ?? [];
-  return items.length + (s?.tailorPaused ?? []).filter((p) => !items.some((i) => i.kind === "tailor" && i.card === p.card)).length;
+  const guard = items.filter((i): i is StoppedItem & { card: number } => i.card !== null);
+  const writing: PausedJob[] = (s?.tailorPaused ?? []).filter((p) => !items.some((i) => i.kind === "tailor" && i.card === p.card))
+    .map((p) => ({ kind: "tailor" as const, card: p.card, at: p.at, by: "web" as const, company: p.company, title: p.title, writing: true, error: p.error, step: p.step }));
+  return [...guard, ...writing];
 }
 
 /** The words on the button that opens the list: "2 件在做 · 1 件已暂停 ▾"; `short` for a narrow window ("3 件 ▾"). */
 export function countText(t: T, running: number, paused: number, short = false, cut = 0): string {
-  // narrow window: "AI 3" says what the number counts (no room for more at 375: the stop button and the language switch share the row);
-  // when some are paused, " ‖1" (amber, see AiStop; the screen reader hears the full words) says so, so that "AI 3" is not read as "3 running"
-  if (short) return `AI ${running + paused + cut}${paused ? ` ‖${paused}` : ""}`;
+  // narrow window (the stop button and the language switch share the row, down to 360): the same parts as the long words, each shortened,
+  // with a thin dot between: "3 在做·1 暂停" / "3 running·1 paused". Nothing is added up into one number, so it is never read as "3 running" when some are paused.
+  if (short) {
+    const bits = [running ? t(`${running} 在做`, `${running} running`) : "", paused ? t(`${paused} 暂停`, `${paused} paused`) : "", cut ? t(`${cut} 没做完`, `${cut} unfinished`) : ""].filter(Boolean);
+    return bits.join("·");
+  }
   const parts = [running ? t(`${running} 件在做`, `${running} running`) : "", paused ? t(`${paused} 件已暂停`, `${paused} paused`) : "",
     cut ? t(`${cut} 件没做完`, `${cut} unfinished`) : ""].filter(Boolean);
   return parts.join(" · ");
@@ -251,12 +266,14 @@ export function runStep(t: T, r: Pick<Running, "step">, k: Kind | null): string 
 export function pausedStep(t: T, it: Pick<StoppedItem, "kind" | "by">, time: string): string {
   const head = it.kind === "fill" ? t("填表已暂停", "Filling paused") : it.kind === "tailor" ? t("写材料已暂停", "Writing paused") : t("已暂停", "Paused");
   const by = it.by === "ai" ? t("你的 AI 按你的话暂停的", "by your AI, as you asked") : t("你暂停的", "by you");
-  return `${head} · ${by}${time ? t(`（${time}）`, ` (${time})`) : ""}`;
+  // the time is when it was PAUSED (said so: a bare time reads as "when it started")
+  return `${head} · ${by}${time ? t(`（${time} 暂停）`, ` (paused at ${time})`) : ""}`;
 }
 /** A job whose writing is paused, as one line of the list: why (by the code the row reads: lib/tailor-run-core.ts) and where it stopped.
  *  The same state as the job's own "已暂停" row under "Tailoring", so the same reasons. */
 export function pausedWriteStep(t: T, p: Pick<PausedWriting, "error" | "step">, time: string, stepWord: (s: string) => string): string {
-  const at = time ? t(`（${time}）`, ` (${time})`) : "";
+  // `time` is when it was paused (the app writes the stamp at every pause), and it is said so
+  const at = time ? t(`（${time} 暂停）`, ` (paused at ${time})`) : "";
   const e = p.error ?? "";
   const why = e.startsWith("cut_all") ? t("停下所有 AI 时暂停的", "paused when all AI was stopped") : e.startsWith("cut_kind") ? t("写材料已全部暂停", "all writing is paused")
     : e.startsWith("cut_job") ? t("这个岗位的 AI 暂停了", "AI for this job is paused") : e === "quota" ? t("额度用完", "plan used up")

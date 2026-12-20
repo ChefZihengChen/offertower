@@ -81,13 +81,19 @@ test("two pairs of words, never mixed: 停下所有 AI / 恢复 AI for the maste
   assert.equal(X.countText(en, 0, 2), "2 paused");
   assert.equal(X.countText(zh, 0, 4), "4 件已暂停");
   assert.equal(X.countText(zh, 0, 0, false, 1), "1 件没做完");
-  assert.equal(X.countText(zh, 2, 0, true), "AI 2", "the narrow window says what the number counts, short enough for 375");
-  assert.equal(X.countText(en, 2, 0, true), "AI 2");
-  // with something paused it says so (not read as "3 running"); cut-off work is counted in the number only
-  assert.equal(X.countText(zh, 2, 1, true), "AI 3 ‖1");
-  assert.equal(X.countText(en, 2, 1, true), "AI 3 ‖1");
-  assert.equal(X.countText(zh, 0, 0, true, 2), "AI 2");
-  assert.equal(X.pausedStep(zh, { kind: "tailor", by: "web" }, "14:20"), "写材料已暂停 · 你暂停的（14:20）");
+  // the narrow window (fits at 360): each part in a few words, never added up into one number that could be read as "3 running"
+  assert.equal(X.countText(zh, 2, 0, true), "2 在做");
+  assert.equal(X.countText(en, 2, 0, true), "2 running");
+  assert.equal(X.countText(zh, 2, 1, true), "2 在做·1 暂停");
+  assert.equal(X.countText(en, 2, 1, true), "2 running·1 paused");
+  assert.equal(X.countText(zh, 0, 3, true), "3 暂停");
+  assert.equal(X.countText(zh, 0, 0, true, 2), "2 没做完");
+  assert.equal(X.countText(en, 0, 0, true, 2), "2 unfinished");
+  assert.doesNotMatch(X.countText(zh, 2, 1, true), /‖|AI/, "no symbol to decode");
+  // the time a pause shows is said to be the time it was paused
+  assert.equal(X.pausedStep(zh, { kind: "tailor", by: "web" }, "14:20"), "写材料已暂停 · 你暂停的（14:20 暂停）");
+  assert.equal(X.pausedStep(en, { kind: "fill", by: "web" }, "2:20 PM"), "Filling paused · by you (paused at 2:20 PM)");
+  assert.match(X.pausedWriteStep(zh, { error: null, step: null }, "14:20", (s) => s), /已暂停 · 你暂停的（14:20 暂停）/);
   assert.equal(X.pausedStep(zh, { kind: "fill", by: "web" }, ""), "填表已暂停 · 你暂停的");
   assert.equal(X.stoppedLead(zh, "web", "14:32"), "AI 已全部停下（14:32）。");
   assert.match(X.stoppedLead(en, "ai", "2:32 PM"), /as you asked/);
@@ -294,6 +300,18 @@ test("after a resume, what still waits is said, and where it goes on; cut-off wo
   assert.doesNotMatch(X.resumedText(zh, 0, 2, 0, 0), /申请表/, "no forms: no sentence about them");
   assert.doesNotMatch(w, /中断|重新开始|做到一半被/, "writing is not 'cut short': it is paused with its draft");
   assert.equal(X.pausedCount({ stoppedItems: [{ kind: "tailor", card: 5, at: null, by: "web" }], tailorPaused: [{ card: 5, at: null, error: null, step: null }, { card: 6, at: null, error: "cut_all", step: "write" }] }), 2, "a job in both is one thing");
+  {
+    // the header's "N paused" and the yellow bar's "AI is paused for N jobs" are the same list: one kind stop + 2 single stops + 1 writing paused on the page
+    const s = { stoppedItems: [{ kind: "mail", card: null, at: null, by: "web" }, { kind: "fill", card: 7, at: null, by: "web" }, { kind: "tailor", card: 8, at: null, by: "web" }],
+      tailorPaused: [{ card: 8, at: null, error: null, step: null }, { card: 9, at: "2026-12-20T10:00:00Z", error: null, step: "write", company: "Cobalt Transit", title: "Analyst" }] };
+    assert.deepEqual(X.pausedJobs(s).map((j) => [j.card, !!j.writing]), [[7, false], [8, false], [9, true]]);
+    assert.equal(X.pausedCount(s), 1 + X.pausedJobs(s).length, "kinds + jobs, one function");
+    assert.equal(X.pausedCount(s), 4);
+    assert.equal(X.pausedCount(null), 0);
+    const banner = src("components/GuardBanner.tsx");
+    assert.match(banner, /const jobs = pausedJobs\(s\)/, "the yellow bar counts the jobs the header counts");
+    assert.match(banner, /press\(\{ cardId: i\.card \}, "resume"\)/, "a job whose writing is paused is resumed the way the tailoring rows do");
+  }
   // the list ("N 件在做") is in every page's header (app/layout.tsx): the button's title points to it
   assert.match(src("components/guard-flags.ts"), /RUNNING_LIST_MOUNTED = true/);
   assert.match(src("app/layout.tsx"), /import \{[^}]*\bAiStop\b/);

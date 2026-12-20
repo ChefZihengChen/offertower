@@ -14,7 +14,7 @@ import { tFor, type Locale } from "@/lib/i18n";
 import { errorText } from "@/lib/labels";
 import type { Quota } from "@/lib/types";
 import { ApplyButtons, ApplyStop } from "../AutoApply";
-import { byHand, canBatch, isStopped, unsureText, withPause } from "../batch-core";
+import { byHand, canBatch, fillStopOver, isStopped, resumeFirstText, unsureText, withPause } from "../batch-core";
 import { askAllowed, askExt, tell, tellMark, useBackCheck, useBatch, useBatchLink, useWarmUp } from "../batch-store";
 import { ByTag } from "../ByTag";
 import { useExtensionVersion } from "../ExtensionNote";
@@ -47,6 +47,9 @@ export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = f
   // the user's AI): the page follows it, and so do the batch row and the buttons
   const guard = useGuardState();
   const pausedHere = !applied && !!guard?.stoppedItems?.some((x) => x.kind === "fill" && x.card === id);
+  // all AI, or all form filling, is stopped: this job's own "Resume" would change nothing the user can see, so the page says where to resume first
+  const over = fillStopOver(guard);
+  const [resuming, setResuming] = useState(false);
   const found = on && batch.active && !applied ? batch.items.find((i) => i.card_id === id && i.state !== "submitted") : undefined;
   const mine = found ? withPause(found, pausedHere) : undefined;
   // this job's AI was stopped while its form was open: the extension holds nothing for it any more, so the page acts as for a job
@@ -87,11 +90,13 @@ export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = f
   /** Let this job's form filling go on (the guard's resume, as the yellow bar's). The form that was open does not go on by itself. */
   async function resumeFill() {
     setBusy(true);
+    setResuming(true);   // "Resuming…" at once: the answer can take a few seconds
     setNote(null);
     setNews(null);
     const r = await resumeAi({ kind: "fill", card: id });
     await refreshGuard();
     setBusy(false);
+    setResuming(false);
     if (r.ok) setNews(<>{onwardFillText(t, name)} <Link href={aiLogLink(t).href} className={linkLook}>{aiLogLink(t).text}</Link></>);
     else setNote(t("没继续成，请再点一次。", "Not resumed. Please try again."));
   }
@@ -145,7 +150,8 @@ export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = f
             {stoppedRow?.filled ? t(`已填的 ${stoppedRow.filled} 项留在原来的标签页，没有提交。`, `The ${stoppedRow.filled} filled in stay in that tab, not submitted. `) : ""}
             {t("要接着填：点「继续」，再点「自动申请」（会开新标签页从头填）。也可以照下面的答案自己填。", "To go on: press \"Resume\", then \"Auto-fill application\" (it opens a new tab and starts over). Or fill it in yourself with the answers below.")}
           </p>
-          <button type="button" data-resume-fill disabled={busy} onClick={() => void resumeFill()} aria-label={`${t("继续", "Resume")}: ${name}`} className={btn.secondary}>{t("继续", "Resume")}</button>
+          {over ? <p data-resume-first className="min-w-0 break-words font-medium">{resumeFirstText(t, over)}</p>
+            : <button type="button" data-resume-fill disabled={busy} aria-busy={resuming || undefined} onClick={() => void resumeFill()} aria-label={`${t("继续", "Resume")}: ${name}`} className={btn.secondary}>{resuming ? t("正在继续…", "Resuming…") : t("继续", "Resume")}</button>}
         </div>
       ) : stoppedRow && !news && (
         // the pause was taken off since (the yellow bar, the list, the batch row): the open form does not go on by itself

@@ -146,13 +146,23 @@ export const reviewerSystem = (t: TailorTask) =>
  *  wrote: an old one that says too much would speak for the new line that copies it. */
 const ownWords = (f: FactView) => Object.fromEntries((["id", "kind", "org", "role", "org_orig", "role_orig", "start", "end", "statement"] as const).flatMap((k) => (f[k] ? [[k, f[k]]] : [])));
 
+/** The two written answers every pack has, by the name taskSubmit uses, and the question each one replies to (the words of lib/tailor.ts).
+ *  The reviewer judges an answer "as the reply to its question": without this it read "I am a good fit because ..." with no question at all
+ *  and could not tell that fitting the job is what was asked. */
+export const PACK_QUESTIONS: Record<string, string> = {
+  why_company: "Why do you want to work at this company?",
+  why_role: "Why are you a good fit for this job?",
+};
+
 /** What the reviewer sees: each line and the facts it names; for an answer, the question it replies to. Not the posting, not
  *  the writer's reasons. */
 export const reviewerInput = (t: TailorTask, lines: Line[]) => {
   const byId = new Map(t.facts.map((f) => [f.id, f]));
   return JSON.stringify({ lines: lines.map((l, n) => {
     const q = l.kind === "answer" && l.key.startsWith("answers.") ? t.questions.find((x) => `answers.${x.id}` === l.key) : undefined;
-    return { n, where: l.where, text: l.text, ...(l.under ? { under: l.under } : {}), ...(q?.question ? { question: q.question.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").slice(0, 600) } : {}), ...(q?.options?.length ? { options: q.options } : {}),
+    // the two questions every pack has (why this company, why this job) are not in the form's list: they get the same words the page shows
+    const fixed = l.kind === "answer" ? PACK_QUESTIONS[l.key] : undefined;
+    return { n, where: l.where, text: l.text, ...(l.under ? { under: l.under } : {}), ...(q?.question ? { question: q.question.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").slice(0, 600) } : fixed ? { question: fixed } : {}), ...(q?.options?.length ? { options: q.options } : {}),
       facts: l.ids.map((i) => byId.get(i)).filter((f) => !!f).map(ownWords) };
   }) });
 };

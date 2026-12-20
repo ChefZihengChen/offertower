@@ -1409,14 +1409,14 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
       } finally { await letGo(q); await c.close(); }
     });
     // the narrow header: "AI 3" alone does not say whether something is paused (user test, 2026-12-19)
-    for (const [width, lang] of [[375, "zh"], [390, "zh"], [375, "en"], [390, "en"]]) await tb.test(`the narrow header (${width}, ${lang}) shows that something is paused, and keeps the stop button and the language switch`, async () => {
+    for (const [width, lang] of [[360, "zh"], [375, "zh"], [390, "zh"], [360, "en"], [375, "en"], [390, "en"]]) await tb.test(`the narrow header (${width}, ${lang}) shows that something is paused, and keeps the stop button and the language switch`, async () => {
       const { q, c, list } = await openBatch({ width, lang });
       try {
         assert.equal((await post("/api/guard/stop", { kind: "fill", card: list[1] })).status, 200);
         const count = q.locator("[data-ai-count-short]");
         await count.waitFor();
-        await q.waitForFunction(() => document.querySelector("[data-ai-count-short]")?.textContent?.includes("‖"));
-        assert.match(await count.innerText(), /^AI \d+ ‖1$/);
+        await q.waitForFunction(() => /暂停|paused/.test(document.querySelector("[data-ai-count-short]")?.textContent ?? ""));
+        assert.match(await count.innerText(), lang === "zh" ? /^(\d+ 在做·)?1 暂停$/ : /^(\d+ running·)?1 paused$/);
         assert.match(await q.locator("[data-ai-count]").getAttribute("aria-label"), lang === "zh" ? /1 件已暂停/ : /1 paused/, "and the full words are read out");
         assert.equal(await count.evaluate((e) => e.classList.contains("text-amber-800")), true, "and in the colour of a pause");
         // nothing is pushed out of the row: the count, the stop button and the language switch are all inside the window and do not overlap
@@ -1431,7 +1431,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
         await q.keyboard.press("Escape");
         await q.locator("[data-stopped-jobs-toggle]").click();
         await q.locator(`[data-resume-item="fill:${list[1]}"]`).click();
-        await q.waitForFunction(() => !document.querySelector("[data-ai-count-short]")?.textContent?.includes("·"));
+        await q.waitForFunction(() => !/暂停|paused/.test(document.querySelector("[data-ai-count-short]")?.textContent ?? ""));
       } finally { await letGo(q); await c.close(); }
     });
     await tb.test("a job whose form is open in the batch: Switch to it asks first too", async () => {

@@ -72,7 +72,7 @@ export function StoppedBar() {
         <div className="fixed inset-x-0 bottom-0 z-30 flex min-h-10 items-center gap-3 bg-rose-700 px-4 text-sm text-white md:hidden print:hidden" data-stopped-strip>
           {/* the red bar scrolls away with the header here, so a failed resume is said on this bar too */}
           <span className="min-w-0 flex-1" role={failed ? "alert" : undefined}>{failed ? t("没恢复成，再点一次", "Not resumed; press again") : t("AI 已停下", "AI stopped")}</span>
-          <button type="button" onClick={resume} disabled={busy} className="inline-flex min-h-10 items-center rounded-sm font-medium underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-white">{t("恢复 AI", "Resume AI")}</button>
+          <button type="button" onClick={resume} disabled={busy} aria-busy={busy || undefined} className="inline-flex min-h-10 items-center rounded-sm font-medium underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-white disabled:opacity-60">{busy ? t("正在恢复…", "Resuming…") : t("恢复 AI", "Resume AI")}</button>
         </div>, document.body)}
     </>
   );
