@@ -12,7 +12,7 @@ account and no server: your data stays on your computer.
 > Ashby, fetched by your own computer (`pipeline/`, no account or key). Big companies such as NVIDIA, Amazon and Google are
 > added from a [public data source](#data-sources); you can turn this off. A new install shows **fictional sample jobs**
 > until the first fetch. A browser extension (`extension/`) fills in application forms on Greenhouse, Lever and Ashby
-> (and basic fields on Workday, an experimental option that is off by default) with answers from your profile and from
+> (and the basic fields on Workday) with answers from your profile and from
 > your AI, marked for you to check. Open JobHunt never submits an application for you: you press Submit yourself.
 
 **User guide**: [English](docs/guide.md) · [中文](docs/guide.zh-CN.md) (a typical week, how the tags are decided,
