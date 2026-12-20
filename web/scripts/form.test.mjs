@@ -373,6 +373,12 @@ test("a note that only widens what sponsorship means keeps a Yes and leaves a No
   const q = (sponsor, description) => F.classify([row(label, { type: "select", options: ["Yes", "No"], description })],
     { ...known, sponsor, authorized: "Yes" }, { country: "US", company: "Acme" })[0];
   assert.equal(q("Yes", "").value, "Yes");
+  // the usual wording, with "/" between kinds, and "including" lists that name H-1B
+  for (const note of ["For purposes of this question, 'sponsorship' means an H-1B petition, O-1, TN, E-3, or OPT/STEM OPT extension.", "Sponsorship includes H-1B, O-1 and green card petitions."]) {
+    assert.equal(q("Yes", note).value, "Yes", note);
+    assert.equal(q("Yes", note).hint?.code, "wide_note", note);
+    assert.equal(q("No", note).kind, "user", note);
+  }
   const yes = q("Yes", DEFINING);
   assert.equal(yes.kind, "profile");
   assert.equal(yes.value, "Yes");
@@ -386,7 +392,10 @@ test("a note that only widens what sponsorship means keeps a Yes and leaves a No
     "For purposes of this question sponsorship means an H-1B visa petition. Select Yes only if your employer pays the cost.",
     "Sponsorship means an H-1B petition for your dependents.", "Sponsorship means an H-1B petition for your children.", "Sponsorship includes visa petitions for a husband or wife.",
     "Sponsorship means a visa petition for members of your household.", "Sponsorship means a green card petition only (not H-1B).",
-    "Sponsorship means OPT STEM extension paperwork only.", "Sponsorship means an H-1B transfer from your current employer."])
+    "Sponsorship means OPT STEM extension paperwork only.", "Sponsorship means an H-1B transfer from your current employer.",
+    // a list of kinds without H-1B narrows the question: the user answers
+    "Sponsorship means CPT.", "Sponsorship refers to a green card application.", "Sponsorship means an I-140 or I-485 application that have been pending 365 days or longer.",
+    "Sponsorship means an O-1 or E-3 petition.", "For purposes of this question, sponsorship means TN or E-3 status.", "Sponsorship means H-1B1 status."])
     for (const s of ["Yes", "No"]) assert.equal(q(s, note).kind, "user", `${s}: ${note}`);
 });
 
@@ -409,6 +418,8 @@ test("a question that points at the one above is sent with the real one above it
   // only "selected Other" is the Other question: "answered Yes to ... any other question above" is not, and a required one is never dropped
   const explain = row("If you answered Yes to this or any other question above, please explain.", { type: "textarea", required: false, id: "why" });
   assert.equal(F.classify([heard, explain], known)[1].kind, "ai");
+  assert.equal(F.classify([heard, row("If you chose other countries, list them", { type: "textarea", required: false })], known)[1].kind, "ai");
+  assert.equal(F.classify([heard, row("If you selected Other, please say where", { type: "textarea", required: false })], known)[1].kind, "skip");
   const must = row("If you selected 'Other' for the question above, please tell us where", { type: "textarea", required: true, id: "must" });
   assert.equal(F.classify([heard, must], known)[1].kind, "ai");
   assert.match(F.askList(F.classify([heard, must], known)).find((x) => x.id === "must").question, /question above it in the form is "How did you hear/);

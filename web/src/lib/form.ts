@@ -877,7 +877,7 @@ const DEF_WORDS = new Set(("a an the and or also known as such e.g e.g. i.e etc 
   "h-1b h1b h-1b1 o-1 o1 e-3 e3 f-1 f1 j-1 l-1 i-140 i-485 ead").split(" "));
 const ASK_WORDS = new Set(("please ask contact email us if you are uncertain unsure whether may might need require immigration visa sponsorship or and desire clarification " +
   "have any questions question about this the recruiter more information for").split(" "));
-const words = (s: string) => s.toLowerCase().replace(/[,;:()"'“”‘’\[\]]/g, " ").split(/\s+/).map((w) => w.replace(/^\.+|\.+$/g, "")).filter(Boolean);
+const words = (s: string) => s.toLowerCase().replace(/[,;:()"'“”‘’\[\]\/]/g, " ").split(/\s+/).map((w) => w.replace(/^\.+|\.+$/g, "")).filter(Boolean);
 function isDefinitionNote(note: string): boolean {
   let t = decodeLite(stripHtmlLite(note)).replace(/\s+/g, " ").trim();
   if (!t || /\?/.test(t) || t.length > 700) return false;
@@ -891,7 +891,9 @@ function isDefinitionNote(note: string): boolean {
   if (!m) return false;
   const body = [...words(m[1]), ...words(m[2])];
   const okWord = (w: string) => DEF_WORDS.has(w) || /^\d+$/.test(w) || /^[a-z]-?\d{1,3}[a-z]?$/.test(w);
-  return body.length > 0 && body.every(okWord) && body.some((w) => /^(?:visas?|petitions?|status|opt|stem|tn|green|cpt|applications?)$|^[a-z]-?\d/.test(w));
+  // a list of kinds that leaves H-1B out narrows the question (CPT, a green card application, O-1 or E-3 only): the truthful answer is the user's.
+  // Only a list that names H-1B itself (not H-1B1) can say "sponsorship" covers more than the question asks.
+  return body.length > 0 && body.every(okWord) && body.some((w) => /^h-?1b$/.test(w));
 }
 /** The answer to a legal question, v "" for "the user answers"; null when the question is not one of these. A note that only widens what
  *  "sponsorship" means can turn a No into a Yes but never a Yes into a No: the profile's Yes stands (with a note to look it over), a No is the user's. */
@@ -1233,7 +1235,7 @@ export function classify(rows: Raw[], k0: Known, c: Ctx = {}): Question[] {
   });
 }
 /** A question that is only for those who picked "Other" in the one before it. */
-const ONLY_IF_OTHER = /\b(?:if|when)\b[^.?]{0,40}\b(?:selected?|chose|choose|picked?)\s+["'“‘]?other\b/i;
+const ONLY_IF_OTHER = /\b(?:if|when)\b[^.?]{0,40}\b(?:selected?|chose|choose|picked?)\s+["'“‘]?other(?=["'”’.,;:)!]|\s*$|\s+(?:above|for|in|from|on|as|option)\b)/i;
 /** Words that point at the question before this one. */
 const POINTS_BACK = /\b(?:above|previous|preceding|prior)\b|上一题|上面/i;
 
