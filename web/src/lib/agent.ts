@@ -27,6 +27,7 @@ import type { Answer, Fact, Issue, Resume } from "./types";
 import { clockOf, track } from "./track";
 import { submitNote } from "./submit-note";
 import { skillsIn } from "./vocab";
+import { englishProblemWith } from "./english-check";
 
 // The door for the user's own AI (Claude Code, Codex, Antigravity), used through `node oj.mjs` at the top of the
 // repository (api/agent/[...cmd]). The AI reads the profile, the facts and the tasks the user handed it on the web
@@ -410,27 +411,9 @@ function shapeProblem(r: unknown): string | null {
 // the resume must not be able to make it say more than the user did (QA step 5). A rendering is refused when it holds
 // a number, a known skill or tool, or a capitalised name that the user's own words (statement, org, role) do not, or
 // when the user played their level down ("会一点", "了解") and the rendering does not.
-const HUMBLE = /会一点|了解|入门|基础|略懂|初级|一点点|学过|接触过/;
-const HUMBLE_EN = /\b(basic|basics|a little|beginner|some|familiar|introductory|elementary|limited)\b/i;
-const SMALL = new Set(["I", "A", "An", "The", "And", "Or", "Of", "In", "On", "At", "To", "For", "With", "By", "As", "From"]);
-
+// The rules live in english-check.ts (month and weekday names pass only when the user named the same one).
 export function englishProblem(f: Fact, en: string): string | null {
-  const c = f.content;
-  const own = [c.statement, c.org, c.role, c.org_orig, c.role_orig, ...(c.numbers ?? [])].filter(Boolean).join(" ");
-  const said = new Set(numbersSaid(own));
-  const extraNumber = numbersIn(en).find((n) => !said.has(n));
-  if (extraNumber) return `the number ${extraNumber} is not in the user's words`;
-  const skillsOwn = new Set(skillsIn(own));
-  const extraSkill = skillsIn(en).find((k) => !skillsOwn.has(k));
-  if (extraSkill) return `${extraSkill} is not in the user's words`;
-  const ownLow = own.toLowerCase();
-  const names = en.split(/(?<=[.!?;:])\s+/).flatMap((sentence) => sentence.split(/\s+/).slice(1))
-    .map((w) => w.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9+#]+$/g, ""))
-    .filter((w) => /^[A-Z][A-Za-z0-9+#.]*$/.test(w) && !SMALL.has(w));
-  const extraName = names.find((w) => !ownLow.includes(w.toLowerCase()));
-  if (extraName) return `"${extraName}" is not in the user's words (names, places and tools are kept as the user gave them)`;
-  if (HUMBLE.test(c.statement) && !HUMBLE_EN.test(en)) return "the user gave a modest level; keep it (for example \"basic\", \"a little\")";
-  return null;
+  return englishProblemWith(f, en, { numbersIn, numbersSaid, skillsIn });
 }
 
 /** The facts with the English renderings the AI wrote for those that need one: in memory only. They are stored only
