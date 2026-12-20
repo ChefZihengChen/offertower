@@ -1220,6 +1220,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     // an open batch, when the permission was taken back in another browser or cannot be confirmed. The question is the
     // hand-over address for no job (0): the server looks at the permission first, then finds no such job
     assert.equal((await ask(`${base}/api/cards/0/handoff`)).status, 404, "allowed");
+    assert.equal((await ask(`${base}/api/cards/0/handoff?warm=1`)).status, 204, "the page's warm-up is not an error in the console");
     await allow("materials");
     assert.equal((await ask(`${base}/api/cards/0/handoff`)).status, 403, "not allowed");
     const UNSURE = "没能确认你的授权，所以先不打开申请表。请刷新这一页再试。", DENIED = "你的授权是「只生成材料」";

@@ -434,13 +434,18 @@ const OWN: Partial<Record<keyof Known, Set<string>>> = {
     "what university do you attend", "which university do you attend", "what college do you attend", "which college do you attend", "school you attend", "university you attend", "college you attend"]),
   degree: new Set(["degree", "degree type", "degree level", "highest degree", "highest level of education", "highest education", "highest education level", "highest level of education completed",
     "highest education completed", "education level", "level of education", "highest degree earned", "highest degree obtained", "degree earned", "degree obtained", "current degree", "degree pursuing",
-    "degree sought", "degree you are pursuing", "what degree are you pursuing", "education", "highest degree completed", "highest level of education obtained"]),
+    "degree sought", "degree you are pursuing", "what degree are you pursuing", "what degree are you currently pursuing", "what degree are you currently working toward", "what degree are you currently working towards",
+    "what degree are you working toward", "what degree are you working towards", "degree you are currently working toward", "degree you are working toward", "degree you are currently pursuing",
+    "what degree are you seeking", "what degree are you currently seeking", "degree currently pursuing", "degree currently working toward", "education", "highest degree completed", "highest level of education obtained"]),
   major: new Set(["discipline", "major", "field of study", "area of study", "major field of study", "major or field of study", "major discipline", "college major", "degree major", "degree discipline",
-    "major field", "field of study major", "area of concentration", "concentration", "your major", "what are you majoring in", "what do you major in", "what did you major in", "what is your field of study", "what are you studying"]),
+    "major field", "field of study major", "area of concentration", "concentration", "your major", "what are you majoring in", "what do you major in", "what did you major in", "what is your field of study", "what are you studying",
+    "major minor", "majors minors", "major and minor", "majors and minors", "major or minor", "major or field of study minor", "field of study major minor", "major field of study minor"]),
   grad: new Set(["graduation date", "graduation year", "expected graduation date", "expected graduation", "expected graduation year", "anticipated graduation date", "anticipated graduation",
     "when do you graduate", "when will you graduate", "graduation month and year", "date of graduation", "expected date of graduation", "graduation date expected", "graduation month year",
     "graduation", "expected graduation month and year", "anticipated graduation year", "when do you expect to graduate", "when are you expected to graduate", "when are you graduating",
-    "when do you expect to graduate from your program"]),
+    "when do you expect to graduate from your program", "anticipated graduation term", "expected graduation term", "anticipated graduation semester", "expected graduation semester",
+    "when is your anticipated graduation term", "when is your expected graduation term", "when is your anticipated graduation date", "when is your expected graduation date", "when is your graduation date",
+    "when is your expected graduation", "when is your anticipated graduation", "anticipated graduation month and year", "anticipated graduation date month year", "expected graduation term year"]),
   gpa: new Set(["gpa", "cumulative gpa", "grade point average", "current gpa", "overall gpa", "college gpa", "university gpa", "undergraduate gpa", "cgpa"]),
 };
 const OWN_COUNTRY = new Set(["country", "country of residence", "country you live in", "country you currently live in", "what country do you live in", "which country do you live in",
@@ -685,6 +690,7 @@ function plainWords(label: string): string | null {
   if (/[?!.]\s*\S/.test(s.replace(/[?!.\s]+$/, ""))) return null;
   return s.replace(/\bh[- ]?1[- ]?b\b/gi, "h1b").toLowerCase().replace(/won't/g, "will not").replace(/can't/g, "cannot").replace(/n't\b/g, " not")
     .replace(/\bi'm\b/g, "i am").replace(/\byou're\b/g, "you are").replace(/\bi'll\b/g, "i will").replace(/\bi've\b/g, "i have").replace(/authoris/g, "authoriz")
+    .replace(/(^|\s)'(?=\S)|(?<=\S)'(?=[\s?!.,;:]|$)/g, "$1 ")   // single quotes around a quoted phrase ('sponsorship or support ...')
     .replace(/[?!.,;:"“”*\-–—/]/g, " ").replace(/\s+/g, " ").trim();
 }
 
@@ -701,12 +707,12 @@ const SIDE: RegExp[] = [
   /\b(?:in |for )?the (?:country|location) (?:where|in which) (?:this|the) (?:role|job|position) is (?:based|located)\b/g,
   /\b(?:in )?(?:this|that) (?:location|country)\b/g,
   /\b(?:in )?the country (?:in which|where) you are applying\b/g,
-  /\bfor (?:this|the|our) (?:company|organization|role|position|job|opportunity)\b/g,
+  /\bfor (?:this|the|our) (?:company|organization|role|position|job|opportunity)\b|(?<=\bsponsorship (?:to (?:work|be employed) )?)for us\b/g,
   /\b(?:(?:visa|h1b|immigration|employment|work|employer|employer provided|company|company provided|any|any form of|any kind of|our|current or future|current|future|the need for|a need for|need for|need of|requiring|needing) )+(?=sponsorship\b)/g,
   // the visa tails first ("for employment visa status" holds "for employment"), then the plain ones
   /\bfor (?:an? )?(?:employment |work )?visa(?: status)?(?: to (?:remain|stay|continue|work)(?: in your current location)?)?\b/g,
   /\bfor (?:work|employment) authorization\b/g,
-  /(?<=\bsponsorship) (?:to (?:continue )?(?:work|working|be employed|be hired)|for employment)\b/g,
+  /(?<=\bsponsorship) (?:(?:in order )?to (?:continue |remain |stay )?(?:work|working|be employed|be hired|employment|employed)|for employment)\b/g,
 ];
 // side phrases that ask for MORE than permission to work today: kept apart, the answer then follows the limits rules
 const LIMITS_SIDE = /\b(?:without (?:any )?(?:restrictions?|limitations?|time limits?)(?: or (?:any )?(?:time )?(?:restrictions?|limitations?|limits?))?|with no (?:time limits?|restrictions?|limitations?)|on an? (?:permanent|indefinite|unrestricted) basis|permanently|permanent(?= (?:work )?authorization)|indefinitely|unrestricted|for any usa employer|for any employer|with any employer)\b/g;
@@ -715,7 +721,7 @@ const CORES: [RegExp, Intent, boolean][] = [   // [sentence, meaning, is a yes-o
   [new RegExp(`^(?:are you|am i) ${WVA} to work$`), "authorized", true],
   [/^do you have (?:the )?(?:right to work|work authorization|authorization to work|permission to work)$/, "authorized", true],
   [new RegExp(`^(?:will|would|do) you ${NEED} (?:the company|this company|our company|the employer|us) to sponsor you(?: (?:for )?(?:an? )?(?:work visa|visa|employment visa|immigration[- ]related employment benefit|immigration benefit))?$`), "need_sponsor", true],
-  [new RegExp(`^(?:will|would|do) you ${NEED} sponsorship for an? (?:immigration[- ]related employment benefit|immigration benefit)$`), "need_sponsor", true],
+  [new RegExp(`^(?:will|would|do) you ${NEED} sponsorship(?: or support)? for an? (?:immigration[- ]related employment benefit|immigration benefit)$`), "need_sponsor", true],
   [new RegExp(`^i am ${WVA} to work$`), "authorized", false],
   [/^i have (?:the )?(?:right to work|work authorization|authorization to work)$/, "authorized", false],
   [new RegExp(`^(?:will|would|do|does) you ${NEED} sponsorship$`), "need_sponsor", true],

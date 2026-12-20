@@ -356,6 +356,16 @@ test("P2 company names lose the posting channel the board was named for", () => 
   assert.equal(P.cleanCompany("Lakeview University - Campus"), "Lakeview University");
 });
 
+test("school questions worded as 'currently working toward', 'major(s)/minor(s)' and 'anticipated graduation term' come from the profile", () => {
+  assert.equal(kindOf(row("What is your major(s)/minor(s)?")).value, "Business Analytics");
+  assert.equal(kindOf(row("What degree are you currently working toward?")).value, "Master's");
+  assert.equal(kindOf(row("When is your anticipated graduation term?")).value, "May 2027");
+  // a minor alone is not in the profile: not guessed from the major
+  assert.notEqual(kindOf(row("What is your minor?")).kind, "profile");
+  // a question about someone else's school is still not the user's
+  assert.notEqual(kindOf(row("What degree is your manager working toward?")).kind, "profile");
+});
+
 test("job keys and form links", () => {
   assert.deepEqual(F.parseJobKey("ashby:flosports:18bad3c7"), { ats: "ashby", board: "flosports", id: "18bad3c7" });
   assert.equal(F.parseJobKey("workday:x:1"), null);

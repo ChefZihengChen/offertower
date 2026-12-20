@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { ensureProfile, requireUser } from "@/lib/auth";
-import { getProfile } from "@/lib/feed";
+import { getProfile, LOCAL_ZONE } from "@/lib/feed";
 import { APPLY_AUTH } from "@/lib/labels";
 import { getT } from "@/lib/locale";
 import { titled } from "@/lib/page-title";
@@ -74,7 +74,7 @@ export default async function Settings() {
   const read = !!p.onboarding?.notice_read_at;
   const about = "mb-3 max-w-3xl text-sm text-slate-600";
   // how resumes and written answers are written (WritingList.tsx); the summary beside each title follows the list (writing-summary.tsx)
-  const [wResume, wAnswers] = await Promise.all([writing.list(user.id, "resume", p.timezone), writing.list(user.id, "answers", p.timezone)]);
+  const [wResume, wAnswers] = await Promise.all([writing.list(user.id, "resume", LOCAL_ZONE), writing.list(user.id, "answers", LOCAL_ZONE)]);
   const wNow = (l: typeof wResume) => ({ count: l.count, changed: l.changed, aiToday: l.ai_today.added + l.ai_today.changed + l.ai_today.removed > 0 });
   const wAt = await readNow();
   return (
@@ -102,10 +102,10 @@ export default async function Settings() {
         </SectionGroup>
         <SectionGroup id="writing" title={t("写法", "Writing")}>
           <Section {...at("resume-style")} title={t("简历写法", "How resumes are written")} summary={<WritingSummary locale={locale} area="resume" initial={wNow(wResume)} />}>
-            <WritingList locale={locale} area="resume" initial={wResume} locked={lockedFor("resume")} lockedTitle={LOCKED_TITLE} lockedIntro={LOCKED_INTRO} maxText={MAX_TEXT} tz={p.timezone ?? null} now={wAt} />
+            <WritingList locale={locale} area="resume" initial={wResume} locked={lockedFor("resume")} lockedTitle={LOCKED_TITLE} lockedIntro={LOCKED_INTRO} maxText={MAX_TEXT} tz={LOCAL_ZONE} now={wAt} />
           </Section>
           <Section {...at("answer-style")} title={t("简答题写法", "How answers are written")} summary={<WritingSummary locale={locale} area="answers" initial={wNow(wAnswers)} />}>
-            <WritingList locale={locale} area="answers" initial={wAnswers} locked={lockedFor("answers")} lockedTitle={LOCKED_TITLE} lockedIntro={LOCKED_INTRO} maxText={MAX_TEXT} tz={p.timezone ?? null} now={wAt} />
+            <WritingList locale={locale} area="answers" initial={wAnswers} locked={lockedFor("answers")} lockedTitle={LOCKED_TITLE} lockedIntro={LOCKED_INTRO} maxText={MAX_TEXT} tz={LOCAL_ZONE} now={wAt} />
           </Section>
         </SectionGroup>
         <SectionGroup id="group-ai" title={t("AI 和岗位更新", "AI and job updates")}>
