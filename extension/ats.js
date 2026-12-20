@@ -13,13 +13,16 @@
   const SUCCESS = /successfully submitted|application (?:has been |was )?(?:received|submitted)|thanks? (?:you )?for (?:applying|your application)|we(?:'ve| have) received your application|application submitted/i;
   // the "next one" link goes back to the Open JobHunt app on this computer, never anywhere else (nor javascript:)
   const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost):\d{2,5}\//;
-  // Words shown to the user: extension/_locales/<language>/messages.json, in the browser's own language (English when
-  // it is neither English nor Chinese). T("filledN", 3) -> "Filled 3 fields" / "已填好 3 项".
+  // Words shown to the user: extension/_locales/<language>/messages.json, in the language of the Open JobHunt page
+  // (see i18n.js: that page's language, else the browser's, else English). T("filledN", 3) -> "Filled 3 fields" / "已填好 3 项".
   // A stop has a reason: only this job's AI ("card"), all AI ("ai"), or the permission was taken away (no scope: "revoked").
   // The background says which one with { scope } on its answer or on the "revoked" message; T("revoked") then gives that reason's words.
   let why = "revoked";
   const scoped = (m) => { if (m && m.scope === "card") why = "cardPaused"; else if (m && m.scope === "ai") why = "aiStopped"; };
-  const T = (k, ...subs) => { try { return chrome.i18n.getMessage(k === "revoked" ? why : k, subs.map(String)) || k; } catch (e) { return k; } };
+  // (the language is the Open JobHunt page's, see i18n.js; LANG is the tag the panel carries, set once the words are loaded)
+  const I = globalThis.__jhI18n;
+  let LANG = "en";
+  const T = (k, ...subs) => I.T(k === "revoked" ? why : k, ...subs);
   const send = (m) => new Promise((res) => { try { chrome.runtime.sendMessage(m, (r) => { if (r && r.blocked === "revoked") scoped(r); res(chrome.runtime.lastError ? null : r); }); } catch (e) { res(null); } });
 
   const BOX = ".ashby-application-form-field-entry, [class*='fieldEntry'], .application-question, .field-wrapper, fieldset, li";
@@ -146,7 +149,8 @@
   // (the "revoked" notice is listened for from the start: one that arrives while the pack is being asked for is not missed)
   let told = false;
   try { chrome.runtime.onMessage.addListener((m) => { if (m && m.type === "revoked") { scoped(m); told = true; } }); } catch (e) { /* no messages from the background */ }
-  let pack = null, early = null;      // early: the panel shown before there is a pack
+  LANG = await I.load();
+  let pack = null, early = null;     // early: the panel shown before there is a pack
   if (key) for (;;) {
     let r = null;
     for (let i = 0; i < 10 && !r; i++) { r = await send({ type: "get", key }); if (!r) await J.sleep(600); }
@@ -755,7 +759,7 @@
       .ok{color:#047857;font-weight:600} a.n,button.n{all:unset;box-sizing:border-box;cursor:pointer;display:inline-block;margin-top:8px;background:#1d4ed8;color:#fff;font:inherit;text-decoration:none;padding:7px 14px;border-radius:8px}
       a.s{color:#1d4ed8;cursor:pointer;display:inline-block;margin-top:8px;font-size:13px} a.p{color:#1d4ed8}
       .min .b,.min .ft{display:none}
-    </style><div class="c"><div class="h"><span class="ti">Open JobHunt</span><button title="${esc(T("collapse"))}">–</button></div><div class="b"><p class="m">${esc(T("preparing"))}</p></div><div class="ft"></div></div>`;
+    </style><div class="c" lang="${LANG}"><div class="h"><span class="ti">Open JobHunt</span><button title="${esc(T("collapse"))}">–</button></div><div class="b"><p class="m">${esc(T("preparing"))}</p></div><div class="ft"></div></div>`;
     document.documentElement.appendChild(hostEl);
     // pages that render the whole document (Greenhouse) can drop nodes they did not make: put it back
     setInterval(() => { if (!hostEl.isConnected) (document.body || document.documentElement).appendChild(hostEl); }, 800);
@@ -795,14 +799,14 @@
       const f = x.box && x.box.querySelector("input, textarea, select, button");
       if (f) setTimeout(() => f.focus({ preventScroll: true }), 400);
     };
-    const row = (x) => `<li data-i="${x.i}"${x.rank === 0 || x.wide ? ' class="w"' : ""}><span class="d ${x.c}">${x.c === "r" ? "!" : x.kind === "prefilled" ? "?" : x.c === "y" ? "✓" : ""}</span><span class="l" title="${esc(x.label)}">${esc(x.label)}</span>${x.ai ? `<span class="ai">${esc(T(x.aiText ? "tagAiText" : "tagAi"))}</span>` : ""}<span class="t" title="${esc(x.tag)}">${esc(x.kind === "check" ? cut(x.tag) : x.tag)}</span></li>`;
+    const row = (x) => `<li data-i="${x.i}"${x.rank === 0 || x.wide ? ' class="w"' : ""}><span class="d ${x.c}">${x.c === "r" ? "!" : x.kind === "prefilled" ? "?" : x.c === "y" ? "✓" : ""}</span><span class="l"${x.kind === "captcha" ? "" : ' lang="en"'} title="${esc(x.label)}">${esc(x.label)}</span>${x.ai ? `<span class="ai">${esc(T(x.aiText ? "tagAiText" : "tagAi"))}</span>` : ""}<span class="t" title="${esc(I.plain(x.tag))}">${I.rich(x.kind === "check" ? I.en(cut(x.tag)) : x.tag, esc)}</span></li>`;
     function draw() {
       const rows = [];
       const add = (list) => list.map((x) => { const r = { ...x, i: rows.length }; rows.push(r); return r; });
-      const mineTag = (x) => { const v = J.shownMine(x.box || (x.f && (x.f.box || x.f.el)), T("tickedWord"), T("unTickedWord")) || (x.f && x.f.el && x.f.el.value) || ""; return v ? `${T("tagMine")}: ${cut(v)}` : T("tagMine"); };
+      const mineTag = (x) => { const v = J.shownMine(x.box || (x.f && (x.f.box || x.f.el)), T("tickedWord"), T("unTickedWord")) || (x.f && x.f.el && x.f.el.value) || ""; return v ? T("tagMineIs", v === T("tickedWord") || v === T("unTickedWord") ? cut(v) : I.en(cut(v))) : T("tagMine"); };
       // "On the form: X · Your profile: Y" (only the form's value when the profile has no answer for this question)
       const prefTag = (x) => { const v = J.shown(x.box || (x.f && (x.f.box || x.f.el))) || ""; const p = x.q && x.q.value != null ? String(x.q.value) : "";
-        return !v ? T("tagPrefilled") : p ? T("preRow", cut(v, 60), cut(p, 60)) : T("preForm", cut(v, 60)); };
+        return !v ? T("tagPrefilled") : p ? T("preRow", I.en(cut(v, 60)), I.en(cut(p, 60))) : T("preForm", I.en(cut(v, 60))); };
       const items = st.items.map((x) => ({ c: x.kind === "mine" ? "m" : J.colourOf(x.kind), kind: x.kind, label: x.q.label || "", wide: x.q.hint === "legal" || x.q.hint === "f1_work" || /sponsor|authori[sz]|\bvisa\b|work in the|legally/i.test(x.q.label || ""), box: x.box, ai: x.kind !== "mine" && x.q.check === "ai", aiText: x.q.check === "ai" && isText(x), rank: x.q.check === "legal" ? 0 : x.q.check === "ai" ? 1 : 2, tag: x.kind === "mine" ? mineTag(x) : x.kind === "prefilled" ? prefTag(x) : x.kind === "check" ? x.value || "" : x.kind === "consent" && J.isSignature(x.q.label || "") ? T("tagSign")
         // (the web page's own words for a question it could not tell is about the person; the pack names it with hint: "someone_else")
         : x.kind === "need" && x.q.hint === "someone_else" ? T("tagSomeoneElse") : x.kind === "need" && x.q.hint === "legal" ? T("tagLegal") : (x.kind === "need" || x.kind === "failed") && x.q.hint === "f1_work" ? T("tagF1Work") : TAG[x.kind] }));

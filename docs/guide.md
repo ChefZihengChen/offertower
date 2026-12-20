@@ -178,8 +178,8 @@ publishes. No Stapply account or key is needed.
   - This data can lag behind the company's site. The job's details say "From Stapply's public data" with the date of the
     data; check on the company site that the job is still there before you apply. When a posting has no date, the page does
     not say how long ago it was posted.
-  - You can read these jobs and tailor a resume to them, but you fill in most of the application forms yourself. For Workday,
-    first turn on the experimental option in the extension's settings; it fills basic fields only. The extension does not
+  - You can read these jobs and tailor a resume to them, but you fill in most of the application forms yourself. On Workday the
+    extension fills basic fields only (in beta, on by default; you can switch it off in the extension's settings). The extension does not
     support the companies' own sites, such as Amazon and Google.
 - **Your information**: your profile and resume are never sent. The jobs are filtered on your computer only, and this project
   does not pass them on.
@@ -270,4 +270,4 @@ To start over instead, do steps 1 and 2, then run `npm run dev` again.
 | The AI in a chat says a job is `in_progress` | The page is tailoring it. Let it finish, or press "Pause" on the page and ask again. |
 | The job library looks short, or a job you expected is missing | The library only shows jobs that fit what you look for. Change the place, sponsorship, direction or level above the list to look wider, or "Clear all" to go back to your own conditions. |
 | "Download PDF" does not work | The resume header has no name or email, or the resume runs over one page. Follow the note on the page. |
-| The extension does nothing | Check it is on in `chrome://extensions` and reload the application page. It works in desktop Chrome on Greenhouse, Ashby and Lever forms (Workday only when its experimental option is on, see `extension/README.md`). |
+| The extension does nothing | Check it is on in `chrome://extensions` and reload the application page. It works in desktop Chrome on Greenhouse, Ashby and Lever forms, and on Workday forms (basic fields only, in beta, on unless you switched it off in the extension's settings; see `extension/README.md`). |

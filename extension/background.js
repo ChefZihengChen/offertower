@@ -422,8 +422,19 @@ const sweepSoon = () => { withBatch(() => {}).catch(() => {}); };
 chrome.tabs.onActivated.addListener(sweepSoon);
 chrome.tabs.onUpdated.addListener((id, info) => { if (info.status === "complete") sweepSoon(); });
 
+// The words for the pages' scripts (i18n.js asks): _locales/<language>/messages.json, read here with the extension's own address.
+// The files are not web-accessible, so no website can tell the extension is installed by asking for them.
+let dictionaries = null;
+async function dictionary() {
+  if (dictionaries) return dictionaries;
+  const get = async (folder) => (await fetch(chrome.runtime.getURL(`_locales/${folder}/messages.json`))).json();
+  const [en, zh_CN] = await Promise.all([get("en"), get("zh_CN")]);
+  return (dictionaries = { en, zh_CN });
+}
+
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   (async () => {
+    if (m && m.type === "dict") return reply(await dictionary().catch(() => null));
     if (m.type === "handoff" && fromSite(sender)) {
       const p = m.payload;
       if (!p || typeof p.key !== "string" || typeof p.token !== "string") return reply({ ok: false });

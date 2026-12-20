@@ -12,7 +12,8 @@ import { createRequire } from "node:module";
 
 const ROOT = path.join(import.meta.dirname, "..", "..");
 const FIX = path.join(import.meta.dirname, "fixtures", "extension");
-const SCRIPTS = ["fill.js", "ats.js"].map((f) => fs.readFileSync(path.join(ROOT, "extension", f), "utf8"));
+import { i18nStub, DICT, langOf } from "./fixtures/i18n-stub.mjs";
+const SCRIPTS = ["i18n.js", "fill.js", "ats.js"].map((f) => fs.readFileSync(path.join(ROOT, "extension", f), "utf8"));
 
 let chromium = null;
 try { ({ chromium } = createRequire(import.meta.url)("playwright")); } catch { /* not installed */ }
@@ -48,6 +49,7 @@ async function run(url, fixture, pack, locale = "zh_CN", wait = true) {
     window.__rq = [...(p.__recheck || [])];
     Object.defineProperty(window, "chrome", { value: { runtime, i18n }, configurable: true });
   }, [pack, LOCALES[locale]]);
+  await page.addInitScript(i18nStub, { dict: DICT, lang: langOf(locale) });   // (the page's language, as site.js would have written it down)
   await page.goto(url);
   for (const s of SCRIPTS) await page.addScriptTag({ content: s });
   if (!wait) return { page };
@@ -277,8 +279,8 @@ test("Lever: fills inputs by name and a radio question; reports a missing resume
   assert.equal(report.resume, false);
   assert.equal(await page.evaluate(() => !!window.__submitted), false);
   const text = await panel(page);
-  assert.match(text, /Filled 5 fields\./);
-  assert.match(text, /2 need you/);
+  assert.match(text, /Fields filled: 5\./);
+  assert.match(text, /Needs you: 2/);
   assert.match(text, /Yours to answer/);
   assert.doesNotMatch(text, /[一-鿿]/, "nothing in Chinese for an English browser");
   await page.close();

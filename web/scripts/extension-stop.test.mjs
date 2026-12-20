@@ -12,6 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { createRequire } from "node:module";
+import { i18nStub, DICT, langOf } from "./fixtures/i18n-stub.mjs";
 
 const ROOT = path.join(import.meta.dirname, "..", "..");
 const FIX = path.join(import.meta.dirname, "fixtures", "extension");
@@ -234,13 +235,14 @@ async function formPage({ locale = "en", getReply = null, emit = null } = {}) {
     Object.defineProperty(window, "chrome", { value: { runtime, i18n }, configurable: true });
     if (emit) setTimeout(() => ls.forEach((f) => f(emit)), 400);
   }, [PAGE_KEY, LOCALES[locale], getReply, emit]);
+  await page.addInitScript(i18nStub, { dict: DICT, lang: langOf(locale) });
   await page.goto(PAGE);
-  for (const f of ["fill.js", "ats.js"]) await page.addScriptTag({ content: read(f) });
+  for (const f of ["i18n.js", "fill.js", "ats.js"]) await page.addScriptTag({ content: read(f) });
   return page;
 }
 const SAYS = {
   en: { card: /This job is paused/, ai: /All AI is stopped/, plain: /You changed what you allow/ },
-  zh_CN: { card: /这个岗位已暂停/, ai: /所有 AI 已停下/, plain: /授权已改/ },
+  zh_CN: { card: /这个岗位已暂停/, ai: /所有 AI 已停下/, plain: /你改了「投递授权」/ },
 };
 
 for (const locale of ["en", "zh_CN"]) {

@@ -8,11 +8,25 @@
 // it changes. Accepts messages only from this page itself.
 // data-jh-ext is the extension's version: the app tells from it whether a batch is supported (0.4.0 and later) and whether it may queue with "batch-add" (0.5.0 and later).
 document.documentElement.dataset.jhExt = chrome.runtime.getManifest().version;
+// The page's language (<html lang>: "zh-CN" or "en"), written down as ojLang for the words the extension shows (i18n.js). The app
+// changes the language without reloading the page, so the lang attribute is watched; the language is also written down whenever the
+// page hands something over, so a form opened from it speaks the page's language.
+let seenLang = null;
+const noteLang = () => {
+  const l = String((document.documentElement && document.documentElement.lang) || "").toLowerCase();
+  const lang = /^zh(?![a-z])/.test(l) ? "zh" : /^en(?![a-z])/.test(l) ? "en" : null;
+  if (!lang || lang === seenLang) return;
+  seenLang = lang;
+  try { chrome.storage.local.set({ ojLang: lang }); } catch (e) { /* the extension was reloaded: this page's script is stale */ }
+};
+noteLang();
+new MutationObserver(noteLang).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
 const say = (m) => window.postMessage({ source: "jh-ext", ...m }, location.origin);
 window.addEventListener("message", (e) => {
   if (e.source !== window || e.origin !== location.origin) return;
   const m = e.data;
   if (!m || m.source !== "jh-page" || typeof m.type !== "string") return;
+  if (m.type === "handoff" || m.type === "batch-start" || m.type === "batch-add") { seenLang = null; noteLang(); }
   if (m.type === "handoff" && m.payload) {
     chrome.runtime.sendMessage({ type: "handoff", payload: m.payload }, (res) => {
       const r = chrome.runtime.lastError ? null : res;

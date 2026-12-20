@@ -1,8 +1,8 @@
 // Workday (*.myworkdayjobs.com). The Open JobHunt app may have handed over a pack for this job; then:
 //   - always: a note in the panel. On the sign-in or sign-up page: "sign up or in yourself" (the extension never reads or
-//     writes a password box); on the form with the experiment off: "fill this form yourself, your answers are on the
+//     writes a password box); on the form when the user has switched filling off: "fill this form yourself, your answers are on the
 //     Open JobHunt page". Nothing is filled.
-//   - experimental, off unless the user turns it on (options page, stored as workdayBeta): fill the basic fields from the
+//   - experimental, ON unless the user switched it off on the options page (stored as workdayBeta: false; never stored = on): fill the basic fields from the
 //     pack. Workday's form comes in steps; the user signs in and clicks Next and Submit, and each step is filled when
 //     it appears:
 //       My Information   name, email, phone number, address line, city, postal code
@@ -20,9 +20,12 @@
   // A stop has a reason (see ats.js): only this job's AI ("card"), all AI ("ai"), or the permission was taken away (no scope).
   let why = "revoked";
   const scoped = (m) => { if (m && m.scope === "card") why = "cardPaused"; else if (m && m.scope === "ai") why = "aiStopped"; };
-  const T = (k, ...subs) => { try { return chrome.i18n.getMessage(k === "revoked" ? why : k, subs.map(String)) || k; } catch (e) { return k; } };
+  // The words are in the language of the Open JobHunt page (see i18n.js); LANG is the tag the panel carries, set once they are loaded.
+  const I = globalThis.__jhI18n;
+  let LANG = "en";
+  const T = (k, ...subs) => I.T(k === "revoked" ? why : k, ...subs);
   const send = (m) => new Promise((res) => { try { chrome.runtime.sendMessage(m, (r) => { if (r && r.blocked === "revoked") scoped(r); res(chrome.runtime.lastError ? null : r); }); } catch (e) { res(null); } });
-  const beta = await new Promise((res) => { try { chrome.storage.local.get("workdayBeta", (v) => res(!!(v && v.workdayBeta))); } catch (e) { res(false); } });
+  const beta = await new Promise((res) => { try { chrome.storage.local.get("workdayBeta", (v) => res(!(chrome.runtime && chrome.runtime.lastError) && !(v && v.workdayBeta === false))); } catch (e) { res(false); } });   // (storage cannot be read: off, the user may have switched it off)
 
   // https://acme.wd5.myworkdayjobs.com/[en-US/]AcmeCareers/job/<place>/<slug>/apply/... -> workday:acme/wd5/AcmeCareers:<slug>,
   // the job_key the pipeline wrote (pipeline/boards.py)
@@ -43,6 +46,7 @@
   // (listened for from the start: a "revoked" that arrives while the pack is being asked for is not missed)
   let told = false;
   try { chrome.runtime.onMessage.addListener((m) => { if (m && m.type === "revoked") { scoped(m); told = true; } }); } catch (e) { /* no messages from the background */ }
+  LANG = await I.load();
   // The boxes the person has acted in (a real key press or click; a click on a dropdown's list outside every box counts for the box
   // acted in before it), from the start on: a box that holds an answer the fill did not put there is theirs when they acted in it
   // (listed under "changed by you"), and the page's own saved answers (no action of theirs) are left as they are.
@@ -466,7 +470,7 @@
       border:1px solid #cbd5e1;border-radius:12px;box-shadow:0 8px 30px rgba(15,23,42,.18);padding:10px 12px}.h{font-weight:600;margin-bottom:4px}
       .x{font-size:12px;color:#b45309}ul{margin:6px 0;padding-left:16px}.f{font-size:12px;color:#475569}.g{margin:8px 0 2px;font-weight:600;font-size:13px}
       .v{color:#475569}</style>
-      <div class="c"><div class="h">Open JobHunt <span class="x"></span></div><div class="b"></div></div>`;
+      <div class="c" lang="${LANG}"><div class="h">Open JobHunt <span class="x"></span></div><div class="b"></div></div>`;
     document.documentElement.appendChild(host);
     const body = root.querySelector(".b");
     // The panel is in one state: "filling" | "paused" | "stopped". Every redraw looks at it first: while paused the Retry button and its
@@ -488,15 +492,16 @@
       show(n, items, c) {
         const rows = [...items];
         const of = (...kinds) => rows.filter(([, v]) => kinds.includes(v.kind));
-        const list = (r, f) => `<ul>${r.map(([l, v]) => `<li>${esc(l)}: ${esc(f(v))}</li>`).join("")}</ul>`;
+        // (the question's own words, and the form's values, are English text of the company's page: marked lang="en")
+        const list = (r, f) => `<ul>${r.map(([l, v]) => `<li>${I.rich(`${l === T("tagResume") ? l : I.en(l)}: ${f(v)}`, esc)}</li>`).join("")}</ul>`;
         const red = of("need", "failed"), yellow = of("check"), pre = of("prefilled"), grey = of("voluntary", "consent"), mine = of("mine");
         set(`<p>${esc(T("filledN", n))}${esc(T("sentenceEnd"))}</p>`
           + (red.length ? `<p class="g">${esc(T("leftN", red.length))}</p>${list(red, (v) => (v.kind === "failed" ? T("tagFailed") : v.legal ? T("tagLegal") : T("tagNeed")))}` : "")
           + captcha(c)
-          + (yellow.length ? `<p class="g">${esc(T("checkN", yellow.length))}</p>${list(yellow, (v) => v.value || "")}` : "")
-          + (pre.length ? `<p class="g">${esc(T("preN", pre.length))}</p>${list(pre, (v) => { const f = J.shown(v.box); return !f ? T("tagPrefilled") : v.profile ? T("preRow", f, v.profile) : T("preForm", f); })}` : "")
+          + (yellow.length ? `<p class="g">${esc(T("checkN", yellow.length))}</p>${list(yellow, (v) => I.en(v.value || ""))}` : "")
+          + (pre.length ? `<p class="g">${esc(T("preN", pre.length))}</p>${list(pre, (v) => { const f = J.shown(v.box); return !f ? T("tagPrefilled") : v.profile ? T("preRow", I.en(f), I.en(v.profile)) : T("preForm", I.en(f)); })}` : "")
           + (grey.length ? `<p class="g">${esc(T("yoursN", grey.length))}</p>${list(grey, (v) => (v.kind === "consent" ? T(v.sign ? "tagSign" : "tagConsent") : T("tagWdVoluntary")))}` : "")
-          + (mine.length ? `<p class="g">${esc(T("mineN", mine.length))}</p>${list(mine, (v) => { const now = J.shownMine(v.box, T("tickedWord"), T("unTickedWord")); return now ? `${T("tagMine")}: ${now}` : T("tagMine"); })}` : "")
+          + (mine.length ? `<p class="g">${esc(T("mineN", mine.length))}</p>${list(mine, (v) => { const now = J.shownMine(v.box, T("tickedWord"), T("unTickedWord")); return now ? T("tagMineIs", now === T("tickedWord") || now === T("unTickedWord") ? now : I.en(now)) : T("tagMine"); })}` : "")
           + `<p class="f">${esc(T("wdSteps"))}</p>`);
       },
     };

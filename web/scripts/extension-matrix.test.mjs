@@ -11,7 +11,8 @@ import path from "node:path";
 import { createRequire } from "node:module";
 
 const ROOT = path.join(import.meta.dirname, "..", "..");
-const SCRIPTS = ["fill.js", "ats.js"].map((f) => fs.readFileSync(path.join(ROOT, "extension", f), "utf8"));
+import { i18nStub, DICT } from "./fixtures/i18n-stub.mjs";
+const SCRIPTS = ["i18n.js", "fill.js", "ats.js"].map((f) => fs.readFileSync(path.join(ROOT, "extension", f), "utf8"));
 const MSG = JSON.parse(fs.readFileSync(path.join(ROOT, "extension", "_locales", "en", "messages.json"), "utf8"));
 
 let chromium = null;
@@ -91,6 +92,7 @@ async function open(sys, { pause = false, hold = false, block = false, late = fa
       } };
     Object.defineProperty(window, "chrome", { value: { runtime, i18n }, configurable: true });
   }, [pack ?? packFor(sys), MSG, pause, hold, block, late]);
+  await page.addInitScript(i18nStub, { dict: DICT, lang: "en" });
   await page.goto(url);
   if (!lateScript) await inject(page);
   return page;
@@ -104,7 +106,7 @@ const groups = (page) => page.evaluate(() => { const sh = [...document.querySele
   return out; });
 const mark = (page, sel) => page.evaluate((sel) => { const b = document.querySelector(sel); const x = b && (b.closest("[data-jh]") || b); return x ? { kind: x.getAttribute("data-jh"), label: x.getAttribute("data-jh-label") } : null; }, sel);
 const rows = (page) => page.evaluate(() => [...[...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.querySelectorAll("li")].map((li) => li.textContent.replace(/\s+/g, " ").trim()));
-const countOf = async (page) => Number(/Filled (\d+)/.exec(await shadow(page))[1]);
+const countOf = async (page) => Number(/Fields filled: (\d+)/.exec(await shadow(page))[1]);
 const hasRetry = (page) => page.evaluate(() => !![...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.querySelector("[data-retry]"));
 const waitRetry = (page) => page.waitForFunction(() => [...document.querySelectorAll("div")].some((d) => d.shadowRoot && d.shadowRoot.querySelector("[data-retry]")), null, { timeout: 15000 });
 const clickRetry = (page) => page.evaluate(() => [...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.querySelector("[data-retry]").click());
@@ -193,7 +195,7 @@ for (const sys of Object.keys(SYSTEMS)) {
         const r = (await rows(page)).filter((x) => x.includes(CONTROLS[id].label));
         assert.equal(r.length, 1, `listed once: ${r}`);
         assert.match(r[0], /On the form: .+ · Your profile: /);
-        assert.match(await shadow(page), /\d+ answers were already on the form, please check/);
+        assert.match(await shadow(page), /Already on the form, please check: \d+/);
         assert.doesNotMatch(r[0], /You changed this/);
         await page.close();
         return;
@@ -240,7 +242,7 @@ for (const sys of Object.keys(SYSTEMS)) for (const kind of Object.keys(TYPED)) {
   test(`typing ${sys} / ${kind}: the person's text lands whole in their box, no other box gets a stray letter, the panel says it waits, the form is filled in the end`, { skip, timeout: 120000 }, async () => {
     const page = await open(sys);
     let sawWaiting = false;
-    const poll = setInterval(() => { shadow(page).then((t) => { if (/You are typing, so I am waiting… I'll continue a few seconds after you stop, or click elsewhere/.test(t)) sawWaiting = true; }).catch(() => {}); }, 80);
+    const poll = setInterval(() => { shadow(page).then((t) => { if (/You are typing, so the extension waits\. It goes on a few seconds after you stop, or when you click elsewhere\./.test(t)) sawWaiting = true; }).catch(() => {}); }, 80);
     let typed;
     try { typed = await typeInto(page, kind); await filledMsg(page); } finally { clearInterval(poll); }
     assert.equal(await page.inputValue("#f11"), typed, "everything the person typed is in the box they were in");
@@ -332,7 +334,7 @@ for (const sys of Object.keys(SYSTEMS)) for (const ctl of ["sel", "cmb", "rad"])
       const r = await lgRows(page);
       assert.equal(r.length, 1, `listed once: ${r}`);
       assert.match(r[0], new RegExp(`On the form: ${txt} · Your profile: No$`), "the form's value and the profile's, in one row");
-      assert.match(await shadow(page), /1 answers were already on the form, please check/, "a group of its own");
+      assert.match(await shadow(page), /Already on the form, please check: 1/, "a group of its own");
       assert.doesNotMatch(r[0], /You changed this/);
       await page.close();
     });
@@ -442,7 +444,7 @@ for (const sys of Object.keys(SYSTEMS)) {
     const r = await lgRows(page);
     assert.equal(r.length, 1, `listed once: ${r}`);
     assert.doesNotMatch(r[0], /On the form:|You changed this/);
-    assert.doesNotMatch(await shadow(page), /answers were already on the form/);
+    assert.doesNotMatch(await shadow(page), /Already on the form, please check/);
     assert.equal(await page.evaluate(() => [...[...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.querySelectorAll("li")].find((l) => l.textContent.includes("Sponsorship")).querySelector(".d").className.includes("y")), true, "yellow");
     await page.close();
   });
@@ -456,11 +458,11 @@ for (const sys of Object.keys(SYSTEMS)) {
       const g = await groups(page);
       const where = g.filter((x) => x.rows.some((r) => r.text.includes("Sponsorship")));
       assert.equal(where.length, 1, `the row is in one group only: ${JSON.stringify(g)}`);
-      assert.match(where[0].head, /^1 answers were already on the form, please check$/);
+      assert.match(where[0].head, /^Already on the form, please check: 1$/);
       assert.equal(where[0].rows.filter((r) => r.text.includes("Sponsorship")).length, 1, "listed once");
       assert.match(where[0].rows.find((r) => r.text.includes("Sponsorship")).dot, /\by\b/, "yellow, not red");
       assert.equal(where[0].rows.find((r) => r.text.includes("Sponsorship")).sign, "?", "a sign of its own (not the tick of the chosen ones)");
-      assert.ok(!g.some((x) => /answered for you/.test(x.head) && x.rows.some((r) => /On the form/.test(r.text))), "the group of the extension's own choices does not list it");
+      assert.ok(!g.some((x) => /Answered for you/.test(x.head) && x.rows.some((r) => /On the form/.test(r.text))), "the group of the extension's own choices does not list it");
       assert.deepEqual(await mark(page, '[name="lg"], #lg, .select__control'), { kind: "check", label: "Already answered, please check" }, "yellow mark on the page, with the right word");
       await page.close();
     });
@@ -472,10 +474,10 @@ for (const sys of Object.keys(SYSTEMS)) {
       const g = await groups(page);
       const where = g.filter((x) => x.rows.some((r) => r.text.includes("Sponsorship")));
       assert.equal(where.length, 1, `the row is in one group only: ${JSON.stringify(g)}`);
-      assert.match(where[0].head, /answered for you, please check/);
+      assert.match(where[0].head, /Answered for you, check before you submit/);
       assert.match(where[0].rows.find((r) => r.text.includes("Sponsorship")).dot, /\by\b/);
       assert.equal(where[0].rows.find((r) => r.text.includes("Sponsorship")).sign, "✓", "the tick of the chosen ones");
-      assert.ok(!g.some((x) => /already on the form/.test(x.head)), "no group of 'already on the form'");
+      assert.ok(!g.some((x) => /Already on the form/.test(x.head)), "no group of 'already on the form'");
       assert.deepEqual(await mark(page, '[name="lg"], #lg, .select__control'), { kind: "check", label: "From your profile, please check" });
       await page.close();
     });

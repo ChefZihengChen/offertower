@@ -1,4 +1,4 @@
-// Experimental (the extension's Workday filling is off unless the user turns it on in its options): what the apply
+// Beta (the extension's Workday filling is on by default; the user can switch it off in its options): what the apply
 // page hands the extension for a job on Workday, where the app cannot read the form itself. No questions, only the
 // user's own data for the basic fields (extension/workday.js), from the profile and the resume header as they are now.
 import type { Profile, ResumeHeader } from "./types";

@@ -3,7 +3,7 @@
   "name": "__MSG_extName__",
   "default_locale": "en",
   "short_name": "Open JobHunt",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "__MSG_extDescription__",
   "permissions": [
     "storage"
@@ -34,6 +34,7 @@
         "https://jobs.lever.co/*"
       ],
       "js": [
+        "i18n.js",
         "fill.js",
         "ats.js"
       ],
@@ -45,6 +46,7 @@
         "https://*.myworkdayjobs.com/*"
       ],
       "js": [
+        "i18n.js",
         "fill.js",
         "workday.js"
       ],

@@ -14,7 +14,8 @@ import { createRequire } from "node:module";
 const ROOT = path.join(import.meta.dirname, "..", "..");
 const FIXTURE = fs.readFileSync(path.join(import.meta.dirname, "fixtures", "extension", "workday.html"), "utf8");
 const SIGNIN = fs.readFileSync(path.join(import.meta.dirname, "fixtures", "extension", "workday-signin.html"), "utf8");
-const SCRIPTS = ["fill.js", "workday.js"].map((f) => fs.readFileSync(path.join(ROOT, "extension", f), "utf8"));
+import { i18nStub, DICT } from "./fixtures/i18n-stub.mjs";
+const SCRIPTS = ["i18n.js", "fill.js", "workday.js"].map((f) => fs.readFileSync(path.join(ROOT, "extension", f), "utf8"));
 const MESSAGES = JSON.parse(fs.readFileSync(path.join(ROOT, "extension", "_locales", "en", "messages.json"), "utf8"));
 const URL_ = "https://quillhaven.wd5.myworkdayjobs.com/en-US/QuillhavenCareers/job/US-WA-Seattle/Data-Analyst_R1001/apply/applyManually";
 
@@ -53,11 +54,12 @@ async function open({ on = true, profile = PROFILE, html = FIXTURE, hasPack = tr
         if (m.type === "get" && window.__revokeDuringGet && window.__emit) window.__emit({ type: "revoked" }); const q = m.type === "get" ? window.__get : m.type === "confirm" ? window.__confirm : m.type === "recheck" ? window.__recheck : null;
         cb(q && q.length ? q.shift() : m.type === "get" ? structuredClone(pack) : { ok: true }); } };
     const i18n = { getMessage: (k, subs = []) => (messages[k] ? messages[k].message.replace(/\$(\d)/g, (_, i) => subs[i - 1] ?? "") : "") };
-    const storage = { local: { get: (k, cb) => cb(on ? { workdayBeta: true } : {}) } };
+    const storage = { local: { get: (k, cb) => cb(on === null ? {} : { workdayBeta: !!on }) } };   // (on: null = the setting was never stored)
     Object.defineProperty(window, "chrome", { value: { runtime, i18n, storage }, configurable: true });
     window.__nextByExtension = 0;
     document.addEventListener("click", (e) => { if (!e.isTrusted && e.target.closest?.('[data-automation-id="bottom-navigation-next-button"]')) window.__nextByExtension++; }, true);
   }, [hasPack ? { key: "x", profile, pdf: Buffer.from("%PDF-1.4\n%made-up\n").toString("base64"), file_name: "Alex_Resume.pdf" } : null, MESSAGES, on]);
+  await page.addInitScript(i18nStub, { dict: DICT, lang: "en" });
   if (pre) await page.addInitScript(pre);
   await page.goto(URL_);
   if (!lateScripts) await inject(page);
@@ -73,13 +75,20 @@ const wdMark = (page, id) => page.evaluate((id) => { const b = document.querySel
 const panelText = (page) => page.evaluate(() => [...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent.replace(/\s+/g, " ") ?? "");
 const next = async (page) => { await page.click('[data-automation-id="bottom-navigation-next-button"]'); };
 
-test("off unless the user turned it on: nothing is filled, the panel says to fill it yourself", { skip }, async () => {
+test("on by default: when the setting was never stored the basic fields are filled", { skip }, async () => {
+  const page = await open({ on: null });
+  await page.waitForFunction(() => document.querySelector('[data-automation-id="email"]').value === "alex@example.com", null, { timeout: 15000 });
+  assert.equal(await page.evaluate(() => window.__nextByExtension), 0, "it never clicks Next");
+  await page.close();
+});
+
+test("switched off by the user (workdayBeta = false): nothing is filled, the panel says to fill it yourself", { skip }, async () => {
   const page = await open({ on: false });
   await page.waitForTimeout(800);
   assert.deepEqual((await page.evaluate(() => window.__sent)).map((m) => m.type), ["get"], "it only asks whether the app handed this job over");
   assert.equal(await val(page, "legalNameSection_firstName"), "");
-  assert.match(await panelText(page), /Please fill in this form yourself; your answers are on the Open JobHunt page/);
-  assert.doesNotMatch(await panelText(page), /experimental/i);
+  assert.match(await panelText(page), /Please fill in this form yourself; your answers are with your materials in Open JobHunt \("See materials and answers"\), ready to copy\./);
+  assert.doesNotMatch(await panelText(page), /Workday \(beta\)/);
   await page.close();
 });
 
@@ -130,7 +139,7 @@ test("each step is filled when it opens; the user's own Yes is used, a missing a
   assert.equal(await page.evaluate(() => window.__nextByExtension), 0, "the extension never clicks Next");
   assert.equal(await page.evaluate(() => window.__step), 2);
   const panel = await page.evaluate(() => [...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? "");
-  assert.match(panel, /Workday \(experimental\)/);
+  assert.match(panel, /Workday \(beta\)/);
   assert.match(panel, /Yours to answer/);
   await page.close();
 });
@@ -188,7 +197,7 @@ test("the two answers filled from the profile are marked yellow and listed with 
   const style = await page.$eval('[data-automation-id="q-auth"]', (e) => { const c = getComputedStyle(e.closest("[data-jh]")); return [c.outlineStyle, c.outlineWidth, c.outlineColor].join(" "); });
   assert.equal(style, "double 4px rgb(180, 83, 9)");
   const text = await panelText(page);
-  assert.match(text, /3 answered for you, please check before you submit/);   // authorization, sponsorship, and "without sponsorship" (the opposite of the sponsorship answer)
+  assert.match(text, /Answered for you, check before you submit: 3/);   // authorization, sponsorship, and "without sponsorship" (the opposite of the sponsorship answer)
   assert.match(text, /Are you legally authorized to work in the United States\?: Yes/);
   assert.equal(await page.$eval('[data-automation-id="q-gender"]', (e) => e.closest("[data-jh]")?.getAttribute("data-jh")), "voluntary", "voluntary questions stay the user's on Workday");
   assert.equal(await page.evaluate(() => window.__password), 0);
@@ -229,7 +238,7 @@ test("a required question the extension leaves empty ('Are you at least 18 ...')
   assert.equal(await page.$eval('[data-automation-id="q-age"]', (e) => e.closest("[data-jh]")?.getAttribute("data-jh")), "need");
   assert.equal(await page.$eval('[data-automation-id="q-age"]', (e) => e.textContent), "Select One", "nothing is chosen for it");
   const text = await panelText(page);
-  assert.match(text, /need you[^]*Are you at least 18 years of age\?[^]*Yours to answer/);
+  assert.match(text, /Needs you: \d+[^]*Are you at least 18 years of age\?[^]*Yours to answer/);
   await page.close();
   // an optional text box nobody could fill (no address in the profile) is not marked red; a required one is
   const p2 = await open({ profile: { ...PROFILE, address1: "", phone: "" } });
@@ -257,7 +266,7 @@ test("the app is asked before the first step and before every later step; no, or
   assert.equal(await val(page, "legalNameSection_firstName"), "");
   await page.evaluate(() => [...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.querySelector("[data-retry]").click());
   await page.waitForFunction(() => document.querySelector('[data-automation-id="legalNameSection_firstName"]').value !== "");
-  await page.waitForFunction(() => [...document.querySelectorAll("div")].some((d) => d.shadowRoot && /Filled \d+/.test(d.shadowRoot.textContent) && !d.shadowRoot.querySelector("[data-retry]")));
+  await page.waitForFunction(() => [...document.querySelectorAll("div")].some((d) => d.shadowRoot && /Fields filled: \d+/.test(d.shadowRoot.textContent) && !d.shadowRoot.querySelector("[data-retry]")));
   // a later step: asked once when it appears; no answer -> not filled, Retry; it works -> filled
   await setQ(page, [], [{ blocked: "unconfirmed" }]);
   await next(page);
@@ -336,15 +345,15 @@ test("a box the person changes after the fill (the sponsorship Yes made No) is t
   await page.waitForFunction(() => document.querySelector('input[name="q-sp"][value="Yes"]')?.checked === true);
   await page.waitForTimeout(1200);
   assert.equal(await jhOf(page, 'input[name="q-sp"]'), "check");
-  const before = Number(/Filled (\d+)/.exec(await rowText(page))[1]);
+  const before = Number(/Fields filled: (\d+)/.exec(await rowText(page))[1]);
   assert.match(await rowText(page), /Will you now or in the future require sponsorship[^]*?Yes/);
   await page.click('input[name="q-sp"][value="No"]');        // a real click by the person
   await page.waitForFunction(() => [...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.textContent.includes("You changed this"), null, { timeout: 3000 });
   assert.equal(await jhOf(page, 'input[name="q-sp"]'), null, "our mark is gone");
   const t = await rowText(page);
-  assert.equal(Number(/Filled (\d+)/.exec(t)[1]), before - 1);
-  assert.match(t, /changed by you[^]*Will you now or in the future require sponsorship[^]*You changed this: No/);
-  assert.doesNotMatch(t.slice(t.indexOf("changed by you")), /Yes/);
+  assert.equal(Number(/Fields filled: (\d+)/.exec(t)[1]), before - 1);
+  assert.match(t, /Changed by you: \d+[^]*Will you now or in the future require sponsorship[^]*You changed this: No/);
+  assert.doesNotMatch(t.slice(t.indexOf("Changed by you")), /Yes/);
   await page.close();
 });
 
@@ -396,7 +405,7 @@ test("after a pause, a Workday box the person changed (one filled before the pau
   await page.waitForTimeout(600);
   assert.equal(await page.$eval('input[name="q-sp"][value="No"]', (e) => e.checked), true, "what the person chose is kept");
   const t = await rowText(page);
-  assert.match(t, /changed by you[^]*Will you now or in the future require sponsorship[^]*You changed this: No/);
+  assert.match(t, /Changed by you: \d+[^]*Will you now or in the future require sponsorship[^]*You changed this: No/);
   assert.equal(await jhOf(page, 'input[name="q-sp"]'), null);
   await page.close();
 });
@@ -518,14 +527,14 @@ const mxEdit = async (page, id) => {
   else await page.click('input[name="q-sp"][value="No"]');
 };
 const mxDone = {
-  1: (page) => page.waitForFunction(() => /Filled \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? "") && document.querySelector('[data-automation-id="email"]')?.value !== ""),
-  2: (page) => page.waitForFunction(() => document.querySelector('[data-automation-id="degree"]')?.textContent !== "Select One" && /Filled \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? "")),
-  3: (page) => page.waitForFunction(() => document.querySelector('[data-automation-id="q-auth"]')?.textContent !== "Select One" && document.querySelector('input[name="q-sp"]:checked') && /Filled \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? ""), null, { timeout: 15000 }),
+  1: (page) => page.waitForFunction(() => /Fields filled: \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? "") && document.querySelector('[data-automation-id="email"]')?.value !== ""),
+  2: (page) => page.waitForFunction(() => document.querySelector('[data-automation-id="degree"]')?.textContent !== "Select One" && /Fields filled: \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? "")),
+  3: (page) => page.waitForFunction(() => document.querySelector('[data-automation-id="q-auth"]')?.textContent !== "Select One" && document.querySelector('input[name="q-sp"]:checked') && /Fields filled: \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? ""), null, { timeout: 15000 }),
 };
 const mxRetry = (page) => page.waitForFunction(() => [...document.querySelectorAll("div")].some((d) => d.shadowRoot && d.shadowRoot.querySelector("[data-retry]")), null, { timeout: 15000 });
 const mxHasRetry = (page) => page.evaluate(() => !![...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.querySelector("[data-retry]"));
 const mxClick = (page) => page.evaluate(() => [...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.querySelector("[data-retry]").click());
-const mxCount = async (page) => Number(/Filled (\d+)/.exec(await panelText(page))[1]);
+const mxCount = async (page) => Number(/Fields filled: (\d+)/.exec(await panelText(page))[1]);
 /** Walk to the step; with a pause waiting at the step (confirm) or at the first field (recheck) when asked. */
 async function mxOpen(step, pause) {
   const pre = pause === "hold" ? "window.__hold=Date.now()+2500;" : pause === "first" ? "window.__recheck=[{blocked:'unconfirmed'}];" : pause === "arrive" ? `window.__confirm=[${step === 3 ? "{ok:true}," : ""}{blocked:'unconfirmed'}];` : "";
@@ -599,7 +608,7 @@ for (const id of Object.keys(MX)) for (const phase of ["after", "while", "paused
       assert.equal(await mxHolds(page, id), id === "rad" ? "No" : c.mine, "the answer on the form is still there");
       const t = await panelText(page);
       assert.match(t, new RegExp(`${c.label.slice(0, 30).replace(/[?*]/g, "")}[^]*On the form: [^]* · Your profile: `));
-      assert.match(t, /\d+ answers were already on the form, please check/);
+      assert.match(t, /Already on the form, please check: \d+/);
       assert.doesNotMatch(t, /You changed this/);
       await page.close();
       return;
@@ -658,7 +667,7 @@ for (const kind of ["keys90", "keys180", "paste", "ime"]) {
     const page = await open({ pre: "window.__hold=Date.now()+700;" });      // (the app is slow to say yes at first: the person is already typing when the fill starts)
     const post ='[data-automation-id="addressSection_postalCode"]';
     let saw = false;
-    const poll = setInterval(() => { panelText(page).then((t) => { if (/You are typing, so I am waiting… I'll continue a few seconds after you stop, or click elsewhere/.test(t)) saw = true; }).catch(() => {}); }, 80);
+    const poll = setInterval(() => { panelText(page).then((t) => { if (/You are typing, so the extension waits\. It goes on a few seconds after you stop, or when you click elsewhere\./.test(t)) saw = true; }).catch(() => {}); }, 80);
     let typed;
     try {
       await page.click(post);
@@ -674,7 +683,7 @@ for (const kind of ["keys90", "keys180", "paste", "ime"]) {
         await cdp.send("Input.insertText", { text: "你好吗" });
         typed = "你好吗";
       }
-      await page.waitForFunction(() => /Filled \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? "") && document.querySelector('[data-automation-id="addressSection_addressLine1"]')?.value !== "", null, { timeout: 20000 });
+      await page.waitForFunction(() => /Fields filled: \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? "") && document.querySelector('[data-automation-id="addressSection_addressLine1"]')?.value !== "", null, { timeout: 20000 });
     } finally { clearInterval(poll); }
     assert.equal(await val(page, "addressSection_postalCode"), typed, "everything the person typed is in the box they were in");
     assert.equal(await val(page, "legalNameSection_firstName"), "Alex");
@@ -708,7 +717,7 @@ async function wdStep3(page, kind = "list") {
   }, [WEXTRA, kind]);
 }
 for (const kind of Object.keys(WLEGAL)) for (const txt of WEXTRA) {
-  const done = (page) => page.waitForFunction(() => document.querySelector('[data-automation-id="q-auth"]')?.textContent !== "Select One" && document.querySelector('input[name="q-sp"]:checked') && /Filled \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? ""), null, { timeout: 15000 })
+  const done = (page) => page.waitForFunction(() => document.querySelector('[data-automation-id="q-auth"]')?.textContent !== "Select One" && document.querySelector('input[name="q-sp"]:checked') && /Fields filled: \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? ""), null, { timeout: 15000 })
     .catch(async (e) => { throw new Error(`${e.message}\npanel: ${await panelText(page)}\nauth: ${await page.$eval('[data-automation-id="q-auth"]', (b) => b.textContent)} sp: ${await page.evaluate(() => document.querySelector('input[name="q-sp"]:checked')?.value)}`); });
   const holds = (page) => page.evaluate((kind) => (kind === "list" ? document.querySelector('[data-automation-id="q-auth"]').textContent : document.querySelector('input[name="q-sp"]:checked')?.value), kind);
   test(`Workday legal ${kind} / the person chose "${txt}" before the pack came: kept, listed as "You changed this", never turned into the profile's answer`, { skip, timeout: 90000 }, async () => {
@@ -734,16 +743,16 @@ for (const kind of Object.keys(WLEGAL)) for (const txt of WEXTRA) {
     await done(page);
     assert.equal(await holds(page), txt);
     const t = await panelText(page);
-    assert.match(t, /1 answers were already on the form, please check/, t);
+    assert.match(t, /Already on the form, please check: 1/, t);
     // (the list still has Yes / No for the profile to settle; the radio has other answers too, so the profile has no answer for it: only the form's value)
     assert.ok(t.includes(kind === "list" ? `On the form: ${txt} · Your profile: Yes` : `On the form: ${txt}`), t);
-    if (kind === "rad") assert.ok(!/sponsorship[^]*Your profile/.test(t.split("1 answers were already")[1] || ""), t);
+    if (kind === "rad") assert.ok(!/sponsorship[^]*Your profile/.test(t.split("Already on the form, please check: 1")[1] || ""), t);
     assert.ok(!t.includes("You changed this"), t);
     const g = await wdGroups(page);
     const key = kind === "list" ? "legally authorized" : "will you now or in the future require sponsorship";      // (the fixture has another sponsorship question, "Do you require sponsorship?")
     const where = g.filter((x) => x.rows.some((r) => r.toLowerCase().includes(key)));
     assert.equal(where.length, 1, `the row is in one group only: ${JSON.stringify(g)}`);
-    assert.match(where[0].head, /^1 answers were already on the form, please check$/);
+    assert.match(where[0].head, /^Already on the form, please check: 1$/);
     assert.equal(where[0].rows.filter((r) => r.toLowerCase().includes(key)).length, 1, "listed once");
     assert.deepEqual(await wdMark(page, kind === "list" ? "q-auth" : "q-sp"), { kind: "check", label: "Already answered, please check" }, "yellow mark on the page");
     await page.close();
@@ -754,13 +763,13 @@ test("Workday legal: a question that already holds the very answer of the profil
   await wdStep3(page, "none");
   await page.evaluate(() => { document.querySelector('[data-automation-id="q-auth"]').textContent = "Yes"; });      // (the form already says Yes, before the extension is there)
   await inject(page);
-  await page.waitForFunction(() => /Filled \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? ""), null, { timeout: 20000 });
+  await page.waitForFunction(() => /Fields filled: \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? ""), null, { timeout: 20000 });
   const g = await wdGroups(page);
   const where = g.filter((x) => x.rows.some((r) => /legally authorized/.test(r)));
   assert.equal(where.length, 1, `the row is in one group only: ${JSON.stringify(g)}`);
-  assert.match(where[0].head, /answered for you, please check/);
+  assert.match(where[0].head, /Answered for you, check before you submit/);
   assert.equal(where[0].rows.filter((r) => /legally authorized/.test(r)).length, 1, "listed once");
-  assert.ok(!g.some((x) => /already on the form/.test(x.head)), "no group of 'already on the form'");
+  assert.ok(!g.some((x) => /Already on the form/.test(x.head)), "no group of 'already on the form'");
   assert.deepEqual(await wdMark(page, "q-auth"), { kind: "check", label: "From your profile, please check" }, "the yellow mark, with the 'from your profile' word");
   await page.close();
 });
@@ -772,7 +781,7 @@ for (const when of ["before", "after"]) {
     await page.waitForTimeout(300); await next(page); await page.waitForTimeout(300); await next(page);
     const pick = async () => { await page.click('[data-automation-id="q-gender"]'); await page.click('[role="option"]:text-is("Female")'); };
     if (when === "before") await pick();
-    await page.waitForFunction(() => /Filled \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? "") && document.querySelector('[data-automation-id="q-auth"]')?.textContent === "Yes", null, { timeout: 30000 });
+    await page.waitForFunction(() => /Fields filled: \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? "") && document.querySelector('[data-automation-id="q-auth"]')?.textContent === "Yes", null, { timeout: 30000 });
     if (when === "after") {
       await page.waitForFunction(() => document.querySelector('[data-automation-id="q-gender"]')?.closest("[data-jh]")?.getAttribute("data-jh") === "voluntary", null, { timeout: 15000 });
       assert.equal(await page.$eval('[data-automation-id="q-gender"]', (e) => e.closest("[data-jh]")?.getAttribute("data-jh")), "voluntary", "first listed as theirs to answer");
@@ -782,7 +791,7 @@ for (const when of ["before", "after"]) {
     const g = await wdGroups(page);
     const where = g.filter((x) => x.rows.some((r) => /^Gender/.test(r)));
     assert.equal(where.length, 1, `Gender in one group only: ${JSON.stringify(g)}`);
-    assert.match(where[0].head, /changed by you/);
+    assert.match(where[0].head, /Changed by you/);
     assert.ok(where[0].rows.some((r) => /^Gender: You changed this: Female$/.test(r)), JSON.stringify(where[0]));
     assert.equal(await page.$eval('[data-automation-id="q-gender"]', (e) => e.closest("[data-jh]")?.getAttribute("data-jh") ?? null), null, "no mark of ours on it");
     assert.equal(await page.$eval('[data-automation-id="q-gender"]', (e) => e.textContent), "Female");
@@ -794,9 +803,9 @@ test("Workday legal: a question already on the form with no profile answer shows
   await wdStep3(page, "none");
   await page.evaluate(() => { document.querySelector('input[name="q-sp"][value="Yes"]').checked = true; });
   await inject(page);
-  await page.waitForFunction(() => /Filled \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? ""), null, { timeout: 20000 });
+  await page.waitForFunction(() => /Fields filled: \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? ""), null, { timeout: 20000 });
   const t = await panelText(page);
-  assert.match(t, /1 answers were already on the form, please check[^]*require sponsorship[^]*: On the form: Yes/, t);
+  assert.match(t, /Already on the form, please check: 1[^]*require sponsorship[^]*: On the form: Yes/, t);
   assert.ok(!/Your profile/.test(t), t);
   await page.close();
 });
@@ -808,7 +817,7 @@ for (const [what, id, typed, listed] of [["phone number", "phone-number", "(555)
     const page = await open({ pre: "window.__getDelay=2500;" });
     const sel = `[data-automation-id="${id}"]`;
     await page.click(sel); await page.keyboard.type(typed);
-    await page.waitForFunction(() => /Filled \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? "") && document.querySelector('[data-automation-id="addressSection_addressLine1"]')?.value, null, { timeout: 30000 });
+    await page.waitForFunction(() => /Fields filled: \d+/.test([...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? "") && document.querySelector('[data-automation-id="addressSection_addressLine1"]')?.value, null, { timeout: 30000 });
     assert.equal(await val(page, id), typed, "what the person typed is as they left it");
     const t = await panelText(page);
     if (listed) assert.ok(t.includes(`You changed this: ${typed}`), t); else assert.ok(!t.includes("You changed this"), t);

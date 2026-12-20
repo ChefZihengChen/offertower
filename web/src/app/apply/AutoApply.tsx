@@ -59,7 +59,7 @@ export function ApplyStop({ locale, a, here = false, onRemove, className = "" }:
   const line = (text: string, main: ReactNode, rest: ReactNode, more: ReactNode = null) => ({ text, main, rest, more });
   const x = {
     closed: () => line(t("岗位已经下架，投不了了。", "This job has closed, so you can no longer apply."), onRemove && <button type="button" onClick={onRemove} className={btn.secondarySm}>{t("移除", "Remove")}</button>, see),
-    account: () => line(t("这家要先注册账号，插件不代办。注册登录后，照着材料页的答案填。", "This company wants an account first, and the extension does not make one for you. Sign up, sign in, then use the answers with your materials."),
+    account: () => line(t("这家要先注册账号，插件不代办。注册登录后：如果是 Workday 的表，插件会帮你填基础信息；其他内容照着材料页的答案填。", "This company wants an account first, and the extension does not make one for you. Once you are signed in: on a Workday form the extension fills in the basic fields; copy everything else from your materials."),
       (job.form ?? job.posting) ? <button type="button" onClick={() => void a.openAccount()} className={btn.primarySm}>{t("打开申请页 ↗", "Open the application page ↗")}</button> : null, see),
     cannot: () => line(job.posting ? t("插件填不了这家的表。材料页有每题的答案，复制过去就行。", "The extension cannot fill this company's form. The answers are with your materials: copy them over.")
       : t("这个岗位是贴文字加进来的，没有链接，插件打不开它的表。请自己打开那个网站，把材料页的答案复制过去。", "This job was added as text, without a link, so the extension cannot open its form. Open the site yourself and copy the answers from your materials."),
