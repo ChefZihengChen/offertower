@@ -765,7 +765,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     /** The page is drawn as for this choice: the blue button is the one that works. */
     const drawnFor = (q, auth) => q.locator(auth === "fill" ? "[data-auto].bg-blue-700" : "[data-posting].bg-blue-700").waitFor({ timeout: 6000 });
     const until = async (f) => { for (let i = 0; !f(); i++) { if (i >= 60) assert.fail(`not in 6 seconds: ${f}`); await sleep(100); } };
-    const opens = async (c, link, o) => { const [form] = await Promise.all([c.waitForEvent("page", { timeout: 6000 }), link.click(o)]); return form; };
+    const opens = async (c, link, o) => { const [form] = await Promise.all([c.waitForEvent("page", { timeout: 15000 }), link.click(o)]); return form; };   // 15 s: a busy CI machine once took longer than 6
     // OJ_UI_REPEAT=10 runs these ten times: they are about what is shown in the short time before an answer comes
     for (const how of Array.from({ length: Number(process.env.OJ_UI_REPEAT || 1) }, () => ["focus", "visibilitychange"]).flat()) await tb.test(`taken back in another tab, then this page comes back (${how})`, async () => {
       const { page: q, ctx: c } = await openJob("zh");

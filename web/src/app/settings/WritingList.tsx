@@ -262,6 +262,10 @@ export function WritingList({ locale, area, initial, locked, lockedTitle, locked
     const r = await send<{ removed: { id: string; version: number } }>("/api/writing", { action: "remove", area, id: item.id, version });
     setAsks((a) => { const { [item.id]: _x, ...rest } = a; void _x; return rest; });
     if (r.ok) {
+      // the item leaves the list together with its bar coming in: never both at once (that pushed the numbers below it down by one)
+      const next = { ...dataRef.current, items: dataRef.current.items.filter((i) => i.id !== item.id) };
+      dataRef.current = next;
+      setData(next);
       setBars((b) => [...b, { id: item.id, text: shown(item), version: r.data.removed.version, index, height, err: null, busy: false }]);
       focus(`[data-undo="${item.id}"]`);
       return load(false);
