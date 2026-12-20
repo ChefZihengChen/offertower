@@ -11,7 +11,8 @@ const REFUSED = /every board refused the automatic read|拒绝了自动读取/i;
 const TAIL_LINES = 8;
 const TAIL_CHARS = 1200;
 
-/** Should a refresh start now? lastSuccessAt is in ms, or null when there never was one. */
+/** Should a refresh start now? lastSuccessAt is in ms, or null when there never was one.
+ *  `onboarded` means "may fetch": the profile is complete, or the user already agreed to fetch right away (onboarding.fetch_jobs = "now"). */
 export function shouldRefresh({ now, onboarded, lastSuccessAt, running, env = {}, status = null, lastStartedAt = null, firstCheck = false, force = false }) {
   if (env.OJ_AUTO_REFRESH === "0") return { go: false, why: "switched_off" };
   if (running) return { go: false, why: "running" };

@@ -239,7 +239,7 @@ export function f1WorkAsk(f1: string | null | undefined, locale: "zh" | "en"): s
   if (f1 === "not_yet") return locale === "zh" ? "你说 CPT 或 OPT 还没批，这一题请自己答；有疑问问学校的国际学生办公室"
     : "You said your CPT or OPT is not approved yet, so please answer this one yourself. If unsure, ask your school's international student office.";
   if (f1 === "unsure") return F1_WORK_ASK[locale];
-  return locale === "zh" ? `${F1_WORK_ASK.zh}；可以在档案页回答` : `${F1_WORK_ASK.en}. You can answer it on the profile page.`;
+  return locale === "zh" ? `${F1_WORK_ASK.zh}；可以在档案页回答，或者告诉你的 AI` : `${F1_WORK_ASK.en}. You can answer it on the profile page, or tell your AI.`;
 }
 
 export const SKIP_REASONS: Record<string, L> = {
@@ -384,7 +384,7 @@ export const APPLY_AUTH: Record<"materials" | "fill", L & { line: L; short: L; d
   fill: { zh: "生成材料并填表", en: "Prepare materials and fill forms",
     line: { zh: "除了写材料，插件还替你打开申请表、传简历、填答案。你核对后自己点 Submit。", en: "On top of the materials, the extension opens the form, uploads your resume and fills in the answers. You check it and click Submit." },
     short: { zh: "插件再替你填好表，你核对后自己点 Submit", en: "The extension also fills in the form; you check it and click Submit" },
-    does: { zh: "「只生成材料」的全部，加上在 Greenhouse、Ashby、Lever 的申请表上填写，一次最多排 5 份", en: "Everything in \"Prepare materials only\", plus filling in forms on Greenhouse, Ashby and Lever, up to 5 in a queue" },
+    does: { zh: "「只生成材料」的全部，加上在 Greenhouse、Ashby、Lever 的申请表上填写。插件能填的全部排队，一次开 5 张，投完一张开下一张", en: "Everything in \"Prepare materials only\", plus filling in forms on Greenhouse, Ashby and Lever: every job it can fill is lined up, 5 forms open at a time, the next opens when one is done" },
     doesNot: { zh: "不点 Submit，不勾同意条款，不签名，不碰验证码，不注册账号", en: "Never clicks Submit, ticks an agreement, signs, touches a captcha or registers an account" },
     uses: { zh: "「只生成材料」的全部，加上交给插件并填进公司表里的：姓名、邮箱、电话、所在地、链接、简历 PDF、工作许可和担保、自愿题的答案。",
             en: "Everything in \"Prepare materials only\", plus what is handed to the extension and typed into the company's form: name, email, phone, location, links, resume PDF, work authorization and sponsorship, and your voluntary answers." } },
@@ -599,6 +599,7 @@ export const ERRORS: Record<string, L> = {
   fill_not_allowed: { zh: "你的授权是「只生成材料」，插件不会填表。想让插件填，请到「设置」里改投递授权。", en: "You allow materials only, so the extension does not fill forms. Change what you allow in Settings." },
   bad_voluntary: { zh: "自愿题的答案没存上，请重新选一次。", en: "Your answer was not saved. Please pick again." },
   user_only: { zh: "这一项只能你自己在网页上改。", en: "Only you can change this, on the web page." },
+  bad_fetch_jobs: { zh: "抓岗位只能选「现在就抓」或「建完档再抓」。", en: "Fetching jobs must be one of: now, or after the profile is set up." },
   bad_email_alerts: { zh: "邮件跟踪只能选「做好后告诉我」「不用」或「以后再说」。", en: "Email tracking must be one of: tell me when it is ready, no, or decide later." },
   name_required: { zh: "请填写姓名。", en: "Please enter your name." },
   name_not_latin: { zh: "请填写要印在英文简历上的姓名，用拼音或英文名（例如 Lin Zhou）。简历是英文的，中文字印不出来。", en: "Please enter your name as it should appear on an English resume, in Latin letters (for example Lin Zhou). Other characters cannot be printed on the resume." },

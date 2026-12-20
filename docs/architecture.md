@@ -138,7 +138,7 @@ pop-up has been shown. It is on by default and can be turned off in Settings.
 ### Browser extension (`extension/`)
 
 A Chrome extension for Greenhouse, Ashby and Lever application forms. From **Auto-fill application** in the app, it
-opens the company's form (up to 5 at once), uploads the tailored PDF and types in the pack's answers. Work authorization,
+opens the company's form (any number, queued: at most 5 open at a time, the next opens when one is sent or closed), uploads the tailored PDF and types in the pack's answers. Work authorization,
 sponsorship and voluntary questions are filled from the profile's fixed answers and marked in yellow, as is
 everything the AI wrote or chose; questions only the user can answer are red. The AI states what each question is about
 (`about`), and only answers about work (`work`) are kept: personal, signature and work permit questions go back to the

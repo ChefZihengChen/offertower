@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { dismissInterrupted, resumeAi, stopAi } from "@/components/guard-client";
 import { onwardFillText } from "@/components/guard-text";
 import { aiLogLink, batchCutText, fillStopped, pausedFillText } from "@/components/stage-text";
@@ -10,8 +10,8 @@ import { refreshGuard, useGuardState } from "@/components/useGuardState";
 import type { ApplyAuth } from "@/lib/apply-auth";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
-import { allSent, canBatch, isSent, nextOf, planOf, rowActions, rowText, stuckText, unsureText, withPause, type BatchItem, type FillStop, type ReadyJob, type RowAction } from "./batch-core";
-import { askAllowed, askExt, getPacks, tell, tellMark, useBackCheck, useBatch, useBatchLink, useWarmUp } from "./batch-store";
+import { allSent, canBatch, canQueue, cleanQueue, isSent, liningText, MAX_BATCH, nextOf, planOf, queuedText, roomKey, rowActions, rowText, startWords, stuckText, unsureText, withPause, type BatchItem, type FillStop, type ReadyJob, type RowAction } from "./batch-core";
+import { askAllowed, askExt, getPacks, getQueue, setQueue, tell, tellMark, useBackCheck, useBatch, useBatchLink, useQueue, useWarmUp } from "./batch-store";
 import { useExtensionVersion } from "./ExtensionNote";
 
 export type JobName = { company: string; title: string; applied: boolean };
@@ -25,7 +25,8 @@ const BTN = btn.primary;
 const SMALL = btn.secondarySm;
 
 /** The title of the finished jobs, with the two ways to go through several of them, and under it the batch that is open.
- *  With form filling allowed and an extension that can do it, "open 2 at once" opens up to five forms together; "one at a
+ *  With form filling allowed and an extension that can do it, "Start auto-fill" lines up every job and keeps up to five forms open (the
+ *  rest wait in a queue the page keeps, and are handed over as places free up); an older extension takes the first five only. "One at a
  *  time" goes from job page to job page and needs nothing. Submit is always the user's own click, on the company's page. */
 export function StartArea({ locale, auth, noHeader, ready, names }: {
   locale: Locale; auth: ApplyAuth; noHeader: boolean; ready: ReadyJob[];
@@ -57,6 +58,64 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
   // forms are not to be filled: whatever the extension may still hold from before is cleared
   const revoke = auth !== "fill" && !!version;
   useEffect(() => { if (revoke) tell("revoke"); }, [revoke]);
+  useEffect(() => { if (auth !== "fill") setQueue([]); }, [auth]);
+
+  const deniedNote = (): Note => ({ tone: "bad", about: "denied", text: errorText(locale, "fill_not_allowed"), link: { href: "/settings#apply-auth", text: t("改授权 →", "Change it →") } });
+  // AI is stopped (everything, all form filling, a job): which, and where to resume, in the stop's own words; not "could not confirm"
+  const stoppedNote = (s: FillStop): Note => ({ tone: "bad", about: "stopped", text: fillStopped(t, s).text, link: aiLogLink(t) });
+  const headerNote = (): Note => ({ tone: "bad", text: t("简历抬头还缺姓名或邮箱，插件没法填。", "Your resume header has no name or email yet, so forms cannot be filled."),
+    link: { href: "/profile#header", text: t("去填 →", "Fill it in →") } });
+
+  // Lining up: "Start auto-fill" hands the first five to the extension at once (batch-start), then every other job one by one (batch-add): the
+  // extension keeps them and opens five forms at a time by itself, so the page may be closed afterwards. A job the extension had no room for
+  // (it answers "too_many") waits in the queue (sessionStorage); it is tried again when something in the batch changes, while this page is open.
+  // The queue is cleared when the permission is taken back, when AI is stopped, or when the batch is over; a job marked applied or whose own AI is
+  // paused is skipped.
+  const queue = useQueue();
+  const handing = useRef(false);
+  const lastRoom = useRef("");
+  const [lining, setLining] = useState<{ total: number } | null>(null);   // jobs are still being handed over, one after another
+  type Lined = { added: number[]; failed: number[]; fatal: Note | null };
+  /** Hand these jobs to the open batch in order; each leaves the queue once the extension took it (or failed). Stops at "too_many": the rest stay queued. */
+  async function lineUp(ids: number[]): Promise<Lined> {
+    const out: Lined = { added: [], failed: [], fatal: null };
+    for (const id of ids) {
+      const got = await getPacks([id]);
+      if (got.stopped) { out.fatal = stoppedNote(got.stopped); break; }
+      if (got.refused) { out.fatal = got.refused === "fill_not_allowed" ? deniedNote() : headerNote(); break; }
+      const r = got.packs.length ? await askExt("batch-add", { packs: got.packs }, 10000) : null;
+      if (r?.rejected.some((x) => x.reason === "revoked")) { out.fatal = deniedNote(); break; }
+      if (r?.rejected.some((x) => x.reason === "too_many")) break;
+      (r?.ok && r.batch.items.some((i) => i.card_id === id) ? out.added : out.failed).push(id);
+      setQueue(getQueue().filter((x) => x !== id));
+    }
+    return out;
+  }
+  /** What to say and do after lineUp: a refusal ends the queue; jobs that could not be handed over are listed; the opened ones count as opened. */
+  async function lined(res: Lined) {
+    if (res.fatal) { setQueue([]); setNote(res.fatal); }
+    else if (res.failed.length) setNote({ tone: "bad", text: t(`下面这 ${res.failed.length} 份没交给插件，要你自己填：`, `${res.failed.length === 1 ? "This one" : `These ${res.failed.length}`} could not be handed to the extension, so please fill ${res.failed.length === 1 ? "it" : "them"} in yourself:`),
+      left: res.failed.map((id) => ({ id, name: names[id]?.company ?? `#${id}` })) });
+    await Promise.all(res.added.map((id) => send(`/api/cards/${id}`, { action: "apply_click" })));
+    router.refresh();
+  }
+  const refill = useEffectEvent(async () => {
+    if (!queue.length || handing.current || busy || !known) return;
+    const fillAll = guard?.stopped ? "all" : (guard?.stoppedItems ?? []).some((x) => x.card === null && (x.kind === "fill" || x.kind === null)) ? "kind" : null;
+    if (fillAll) { setQueue([]); return setNote(stoppedNote({ level: fillAll, by: guard?.stopped ? (guard.stoppedBy === "unreadable" ? "unreadable" : guard.stoppedBy === "ai" ? "ai" : "web") : "web" })); }
+    if (!on || !canQueue(version)) return;
+    if (!batch.active) { setQueue([]); return; }   // the batch was ended (or the extension forgot it): nothing is added to a batch that is not there
+    const { live, drop } = cleanQueue({ queue, items: batch.items, ready, applied: isApplied, paused: (id) => pausedIds.has(id) });
+    if (drop.length) setQueue(live);
+    // tried again only when something in the batch changed (a form sent, marked, closed ...), not on every look
+    const room = roomKey(batch.items, isApplied);
+    if (!live.length || room === lastRoom.current) return;
+    lastRoom.current = room;
+    handing.current = true;
+    try { await lined(await lineUp(live)); } finally { handing.current = false; }
+  });
+  // (a moment later, not inside the render's own effect: what refill says on the page is said on its own turn)
+  useEffect(() => { const h = window.setTimeout(() => void refill(), 0); return () => window.clearTimeout(h); }, [queue, batch, known, busy, guard, ready]);
   // the extension recorded an application: the list and the day's counter follow
   const submitted = batch.items.filter((i) => i.state === "submitted").length;
   useEffect(() => { if (submitted) router.refresh(); }, [submitted, router]);
@@ -64,14 +123,21 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
   const first = ready.find((j) => !inBatch.has(j.id)) ?? ready[0];
   const oneByOne = first ? `/apply/${first.id}?q=1` : "/apply";
 
-  async function start(ids: number[]) {
+  async function start(all: number[]) {
     setBusy(true);
     setNote(null);
+    // an extension that can queue gets the first five now (the forms open at once) and then all the others, one by one; an older one only ever gets what plan gave it
+    const queueRest = canQueue(version) ? all.slice(MAX_BATCH) : [];
+    const ids = queueRest.length ? all.slice(0, MAX_BATCH) : all;
+    lastRoom.current = "";
+    setQueue([]);
     const got = await getPacks(ids), packs = got.packs;
     let refused = got.refused;
     const r = !refused && packs.length ? await askExt("batch-start", { packs }, 10000) : null;
     if (r?.rejected.some((x) => x.reason === "revoked")) refused = "fill_not_allowed";
     const opened = r?.ok ? r.batch.items.map((i) => i.card_id) : [];
+    const more = opened.length > 0 && queueRest.length > 0 && !got.stopped && !refused;
+    if (more) { setQueue(queueRest); handing.current = true; setLining({ total: all.length }); }
     setBusy(false);
     // each form that was opened counts as "opened the application", so tomorrow's question can ask about it
     const clicks = Promise.all(opened.map((id) => send(`/api/cards/${id}`, { action: "apply_click" })));
@@ -85,18 +151,16 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
         left: left.map((id) => ({ id, name: names[id]?.company ?? `#${id}` })) });
     }
     await clicks;
+    if (more) {
+      try { await lined(await lineUp(queueRest)); } finally { handing.current = false; setLining(null); }
+    }
     router.refresh();
   }
-  const deniedNote = (): Note => ({ tone: "bad", about: "denied", text: errorText(locale, "fill_not_allowed"), link: { href: "/settings#apply-auth", text: t("改授权 →", "Change it →") } });
-  // AI is stopped (everything, all form filling, a job): which, and where to resume, in the stop's own words; not "could not confirm"
-  const stoppedNote = (s: FillStop): Note => ({ tone: "bad", about: "stopped", text: fillStopped(t, s).text, link: aiLogLink(t) });
   // the user comes back to this page: what they allow may have changed elsewhere
   useBackCheck(!!version, (x) => {
     if (x === "yes") setNote((n) => (n?.about ? null : n));
-    else if (auth === "fill") setNote(deniedNote());   // it was allowed when this page was drawn: say why the batch is gone
+    else if (auth === "fill") { setQueue([]); setNote(deniedNote()); }   // it was allowed when this page was drawn: say why the batch is gone
   });
-  const headerNote = (): Note => ({ tone: "bad", text: t("简历抬头还缺姓名或邮箱，插件没法填。", "Your resume header has no name or email yet, so forms cannot be filled."),
-    link: { href: "/profile#header", text: t("去填 →", "Fill it in →") } });
 
   async function act(a: RowAction, i: BatchItem) {
     if (a === "focus" || a === "look" || a === "reopen") {
@@ -141,6 +205,7 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
     }
   }
   async function end() {
+    setQueue([]);   // ending the batch ends the line of jobs waiting for it too
     const r = await askExt("batch-end");
     if (!r || r.batch.active) return setNote({ tone: "bad", text: t("没能结束这一批，请再点一次。", "The batch could not be ended. Please try again.") });
     setNote({ tone: "ok", text: t("已结束。打开的标签页不会关。", "Ended. Open tabs stay open.") });
@@ -177,14 +242,18 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
   if (open) {
     const k = items.length;
     const sent = items.filter((i) => isSent(i, isApplied(i.card_id))).length;
-    const done = allSent(items, isApplied);
+    const done = allSent(items, isApplied) && !queue.length && !lining;   // (jobs still being lined up or queued are the next ones: not done)
+    // the whole batch: what the extension holds plus what is still to be handed over (while handing over, the number the click started with: it does not jump)
+    const whole = lining ? Math.max(lining.total, k) : k + queue.length;
     const next = nextOf(items, isApplied);
     const nameOf = (id: number) => names[id]?.company ?? `#${id}`;
     const words: Record<RowAction, string> = { focus: t("切过去", "Switch to it"), look: t("切过去看看", "Take a look"), reopen: t("重新打开", "Reopen"),
       self: t("自己填 →", "Fill it in yourself →"), job: t("看材料 →", "See materials →"), mark: t("标为已投", "Mark as applied"), undo: t("撤销", "Undo"), pause: t("暂停", "Pause"), resume: t("继续", "Resume") };
     card = (
       <section data-batch aria-label={t("这一批", "This batch")} className="mt-3 rounded-lg border border-blue-200 bg-blue-50/50">
-        <h2 className="px-4 pt-3 text-sm font-semibold" aria-live="polite">{t(`这一批：已提交 ${sent} / ${k}`, `This batch: ${sent} of ${k} submitted`)}</h2>
+        <h2 className="px-4 pt-3 text-sm font-semibold" aria-live="polite">{t(`这一批：已提交 ${sent} / ${whole}`, `This batch: ${sent} of ${whole} submitted`)}</h2>
+        {lining ? <p data-batch-lining role="status" className="px-4 text-xs text-slate-600">{liningText(t, Math.min(k, lining.total), lining.total)}</p>
+          : queue.length > 0 && <p data-batch-queued className="px-4 text-xs text-slate-600">{queuedText(t, queue.length)}</p>}
         <ul className="mt-2 divide-y divide-blue-100 border-y border-blue-100 bg-white">
           {items.map((i) => {
             const applied = isApplied(i.card_id);
@@ -214,10 +283,12 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
                 {t(`这批 ${k} 份都投了。`, k === 1 ? "The one in this batch is sent." : `All ${k} in this batch are sent.`)}{" "}
                 <Link href="/track" className="underline">{t("之后的进展在「投递跟进」里 →", "Follow them in Applications →")}</Link>
               </p>
-              {plan.mode === "batch" && <button type="button" data-batch-more disabled={busy} onClick={() => start(plan.ids)} className={BTN}>{busy ? t("正在交给插件…", "Handing over…") : t(`再开 ${plan.ids.length} 份 →`, `Open ${plan.ids.length} more →`)}</button>}
+              {plan.mode === "batch" && <button type="button" data-batch-more disabled={busy} onClick={() => start(plan.ids)} className={BTN}>{busy ? t("正在交给插件…", "Handing over…") : t(`接着自动申请（共 ${plan.total} 份）→`, `Continue auto-fill (${plan.total} job${plan.total === 1 ? "" : "s"}) →`)}</button>}
             </>
           ) : next ? (
             <button type="button" data-batch-continue onClick={() => act("focus", next)} className={BTN}>{t(`下一份：${nameOf(next.card_id)} →`, `Next: ${nameOf(next.card_id)} →`)}</button>
+          ) : queue.length || lining ? (
+            <p className="w-full text-sm text-slate-700" role="status">{t("下一份马上自动打开。", "The next one opens by itself in a moment.")}</p>
           ) : (
             <p className="w-full text-sm text-slate-700" role="status">{stuckText(t, items, isApplied, pausedOf)}</p>
           )}
@@ -241,11 +312,13 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:ml-auto">
               {!open && plan.mode === "batch" && plan.total > 1 && (
                 <button type="button" data-start-batch disabled={busy || !known} aria-busy={busy} onClick={() => start(plan.ids)} className={btn.secondarySm}>{busy ? t("正在交给插件…", "Handing over…")
-                  : plan.total > plan.ids.length ? t(`一次打开前 ${plan.ids.length} 份（共 ${plan.total} 份）`, `Open ${plan.ids.length} of ${plan.total} at once`) : t(`一次打开 ${plan.ids.length} 份`, `Open ${plan.ids.length} at once`)}</button>
+                  : startWords(t, plan.total, plan.ids.length, canQueue(version)).button}</button>
               )}
               <Link href={oneByOne} data-one-by-one className={`inline-flex min-h-10 items-center text-sm sm:min-h-8 ${link}`}>{t("一份一份来", "One at a time")}</Link>
             </div>
           )}
+          {waits > 1 && !open && plan.mode === "batch" && plan.total > 1 && startWords(t, plan.total, plan.ids.length, canQueue(version)).note
+            && <p data-start-note className="w-full text-xs text-slate-600">{startWords(t, plan.total, plan.ids.length, canQueue(version)).note}</p>}
           {auth === "fill"
             ? <p className="w-full text-sm text-slate-600">{t("【自动申请】由插件填表、附上定制简历，Submit 你自己点。", "\"Auto-fill application\" fills the form and attaches your tailored resume. You click Submit.")}</p>
             : <p data-materials-only className="w-full text-sm text-slate-600">{t("没有自动申请：打开链接，照着材料页的简历和答案自己填，Submit 你自己点。想让插件代填，去「设置」里改投递授权。", "No auto-fill: open the link and fill the form in yourself from the resume and answers. You click Submit. To let the extension fill forms, change what you allow in Settings.")}</p>}

@@ -2,7 +2,8 @@
 // asks for it, and sends the result back to that app with the pack's token. Packs live in session storage: gone when
 // the browser closes. The app runs on this computer only, on any port: http://127.0.0.1:<port> or http://localhost:<port>.
 //
-// A batch: the apply list hands over up to 5 packs at once ("batch-start"). The first form opens in front and is filled
+// A batch: the apply list hands over any number of packs ("batch-start", and "batch-add" for more later). At most 5 forms are
+// open at a time; the rest wait and open as room is made. The first form opens in front and is filled
 // at once; the others open in the background and are filled when the user switches to them (state on_focus), because the
 // browser slows a tab that is not shown so much that a long form takes minutes there (see FILL_HIDDEN). The batch's state
 // is kept in session storage, not in this worker's memory: the browser stops the worker whenever it is idle, and what
@@ -16,7 +17,12 @@ const ATS = /^https:\/\/(job-boards\.greenhouse\.io|boards\.greenhouse\.io|jobs\
 // the pages a batch may open: the three systems' own https domains
 const BATCH_URL = /^https:\/\/(job-boards\.greenhouse\.io|boards\.greenhouse\.io|jobs\.ashbyhq\.com|jobs\.lever\.co)\//;
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost"]);
-const MAX_BATCH = 5;
+// No limit on how many forms a batch holds, but at most OPEN_AT_ONCE are open (and not finished) at a time: the rest wait, and
+// the next one opens in the background when one is submitted, closed, stopped, timed out, has no form, or is marked applied.
+// The only ceiling is the room in chrome.storage.session (each pack carries a base64 resume): a pack that does not fit is
+// rejected with "too_many" and the ones already kept carry on.
+const OPEN_AT_ONCE = 5;
+const OPEN_STATES = ["filling", "on_focus", "filled"];
 const FILL_MS = 240 * 1000;        // a form that has not finished by then is "timeout"
 // A tab that is not shown is slowed by the browser. true: its form is filled in the background all the same, one form at
 // a time (the next opens when one is filled or has timed out); false: the form is filled when the user switches to it
@@ -164,6 +170,10 @@ async function recheck(key) {
   });
 }
 
+/** A pack whose form is done keeps no resume and no answers (they are the bulk of its size): only what is needed to say "applied"
+ *  and to follow the app's next link. */
+const slim = (p, applied) => ({ key: p.key, card_id: p.card_id, token: p.token, site: p.site, next_url: p.next_url, profile_url: p.profile_url, at: p.at, applied });
+
 /** What goes into a pack kept for a page: the "next" and "profile" links must lead back to the app that handed it over. */
 function keep(p, site) {
   const back = (u) => (typeof u === "string" && u.startsWith(site + "/") ? u : null);
@@ -206,11 +216,15 @@ async function settle(b) {
     }
     if (it.state === "filling" && it.deadline && Date.now() > it.deadline) it.state = "timeout";
   }
+  // never more than OPEN_AT_ONCE forms open and not finished (filling, on_focus, filled); a waiting one opens when room is made
+  let open = b.items.filter((x) => OPEN_STATES.includes(x.state)).length;
   for (const it of b.items) {
     if (it.state !== "waiting") continue;
+    if (open >= OPEN_AT_ONCE) break;
     // one form at a time while a form is being filled in the background
     if (FILL_HIDDEN && b.items.some((x) => x.state === "filling")) break;
     await openItem(b, it, b.items.indexOf(it) === 0);
+    if (OPEN_STATES.includes(it.state)) open++;
   }
   return b;
 }
@@ -230,7 +244,7 @@ function withBatch(fn) {
 }
 
 const itemOf = (b, key) => b.items.find((i) => i.key === key);
-const nextOf = (b, it) => b.items.slice(b.items.indexOf(it) + 1).find((i) => i.state !== "submitted" && i.state !== "stopped") || null;
+const nextOf = (b, it) => b.items.slice(b.items.indexOf(it) + 1).find((i) => i.state !== "submitted" && i.state !== "stopped" && i.state !== "waiting") || null;   // (a queued form is not "next": it opens by itself)
 
 /** Show a form's tab; one that was closed (or never opened) is opened again, in front. */
 async function focusItem(b, it) {
@@ -248,36 +262,59 @@ async function focusItem(b, it) {
   return it.state !== "closed";
 }
 
-async function batchStart(m, sender) {
-  const site = new URL(sender.url).origin;
-  const list = Array.isArray(m.packs) ? m.packs : [];
+/** Check the packs of a "batch-start" / "batch-add" one by one and keep the good ones in session storage (one write per pack:
+ *  a pack that does not fit in the storage's quota is "too_many" and the rest carry on). `seen` holds the keys already in the
+ *  batch; a key in it (or twice in the list) is "duplicate". Gives { items, rejected }; the items are not yet in a batch. (call inside the lock) */
+async function intake(site, list, seen) {
   const items = [], rejected = [];
-  const seen = new Set();
   for (const p of list) {
     const id = p && Number.isInteger(p.card_id) ? p.card_id : null;
     const why = !p || typeof p !== "object" ? "bad_pack"
       : await beforeRevoke(p) ? "revoked"
-      : items.length >= MAX_BATCH ? "too_many"
       : typeof p.key !== "string" || typeof p.token !== "string" || id == null ? "bad_pack"
       : seen.has(p.key) ? "duplicate"
       // the page to open is the job's own application page on one of the three systems, and its address must be the one the key says
       : typeof p.apply_url !== "string" || !BATCH_URL.test(p.apply_url) || !keyFits(p.key, p.apply_url) ? "bad_url"
       : null;
     if (why) { rejected.push({ card_id: id, reason: why }); continue; }
+    // (storage is written before the key counts as taken: a pack that does not fit leaves no trace)
+    try { await chrome.storage.session.set({ ["job:" + p.key]: keep(p, site) }); }
+    catch (e) { rejected.push({ card_id: id, reason: "too_many" }); continue; }
     seen.add(p.key);
-    items.push({ key: p.key, card_id: id, company: String(p.company || "").slice(0, 80), url: p.apply_url, pack: p });
+    items.push({ key: p.key, card_id: id, company: String(p.company || "").slice(0, 80), url: p.apply_url });
   }
-  if (!items.length) return { ok: false, rejected, items: [], active: false };
+  if (items.length) await allowedAgain(items.map((it) => it.key));
+  return { items, rejected };
+}
+const waitingItem = (it) => ({ ...it, state: "waiting", tabId: null, winId: null, filled: 0, left: 0, check: 0, captcha: false, deadline: 0 });
+
+async function batchStart(m, sender) {
+  const site = new URL(sender.url).origin;
+  const list = Array.isArray(m.packs) ? m.packs : [];
   await prune();
-  const stored = {};
-  for (const it of items) { stored["job:" + it.key] = keep(it.pack, site); delete it.pack; }
-  await chrome.storage.session.set(stored);
-  await allowedAgain(items.map((it) => it.key));
-  const b = { site, siteTab: sender.tab ? sender.tab.id : null, items: items.map((it) => ({
-    ...it, state: "waiting", tabId: null, winId: null, filled: 0, left: 0, check: 0, captcha: false, deadline: 0 })) };
+  const { items, rejected } = await intake(site, list, new Set());
+  if (!items.length) return { ok: false, rejected, items: [], active: false };
+  const b = { site, siteTab: sender.tab ? sender.tab.id : null, items: items.map(waitingItem) };
   await settle(b);
   await saveBatch(b);
   return { ok: true, rejected, items: view(b), active: true };
+}
+
+/** "batch-add": more packs for the batch that is going on (same app origin); with none going on it is a "batch-start". Same
+ *  checks as "batch-start"; a key already in the batch is "duplicate". The new forms wait; settle() opens them as room is made. */
+async function batchAdd(m, sender) {
+  const b = await loadBatch();
+  if (!b || !same(b, sender)) return { ...(await batchStart(m, sender)), for: "start" };   // (the page is told it was a start)
+  const list = Array.isArray(m.packs) ? m.packs : [];
+  await prune();
+  const { items, rejected } = await intake(b.site, list, new Set(b.items.map((i) => i.key)));
+  if (sender.tab) b.siteTab = sender.tab.id;
+  const before = JSON.stringify(view(b));
+  b.items.push(...items.map(waitingItem));
+  await settle(b);
+  await saveBatch(b);
+  if (JSON.stringify(view(b)) !== before) await push(b);
+  return { ok: items.length > 0, rejected, items: view(b), active: true };
 }
 
 /** Remember a tab that was given a pack, so that "revoke" can tell it (this worker has no other way to find the open forms). */
@@ -412,10 +449,11 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
 
     // ---- the app's page asks about the batch. "batch-get" is also what moves a stalled batch on: the app's page asks now
     // and then while it is open, and every ask settles the batch (a form that took too long is "timeout", the next opens).
-    if (fromSite(sender) && ["batch-start", "batch-get", "batch-focus", "batch-end", "batch-mark", "revoke"].includes(m.type)) {
+    if (fromSite(sender) && ["batch-start", "batch-add", "batch-get", "batch-focus", "batch-end", "batch-mark", "revoke"].includes(m.type)) {
       try {
         if (m.type === "revoke") return reply(await revoke());
         if (m.type === "batch-start") return reply(await locked(() => batchStart(m, sender)));
+        if (m.type === "batch-add") return reply(await locked(() => batchAdd(m, sender)));
         const out = await locked(async () => {
           const b = await loadBatch();
           if (!b || !same(b, sender)) return { ok: true, items: [], active: false };
@@ -433,8 +471,14 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
             const it = Number.isInteger(m.card_id) ? b.items.find((i) => i.card_id === m.card_id) : null;
             if (!it || typeof m.applied !== "boolean") ok = false;
             // marked: this "submitted" is the user's mark, not something the extension saw (the page offers "undo" for it)
-            else if (m.applied && it.state !== "submitted") { it.prev = it.state; it.state = "submitted"; it.marked = true; }
-            else if (!m.applied && it.state === "submitted") { it.state = it.prev || "filled"; it.marked = false; delete it.prev; }
+            else if (m.applied && it.state !== "submitted") {
+              it.prev = it.state; it.state = "submitted"; it.marked = true;
+              await chrome.storage.session.remove("job:" + it.key);     // the pack goes: room for the queue
+              const { last } = await chrome.storage.session.get("last");
+              if (last && last.key === it.key) await chrome.storage.session.remove("last");
+            }
+            // taken back: the pack is gone, so the form cannot be filled from it again: "closed" (the app can hand it over again)
+            else if (!m.applied && it.state === "submitted") { it.state = it.marked ? "closed" : (it.prev || "filled"); it.marked = false; delete it.prev; }
           }
           await settle(b);
           await saveBatch(b);
@@ -485,8 +529,10 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       const b = await loadBatch(), it = b && itemOf(b, m.key);
       if (!it) return reply(null);
       const nx = nextOf(b, it);
+      const queued = b.items.filter((i) => i.state === "waiting").length;       // lined up, not open yet
       return reply({ pos: b.items.indexOf(it) + 1, total: b.items.length, next: nx ? { company: nx.company } : null,
-        left: b.items.filter((i) => i !== it && i.state !== "submitted" && i.state !== "stopped").length, back: b.site + "/apply" });
+        left: b.items.filter((i) => i !== it && i.state !== "submitted" && i.state !== "stopped" && i.state !== "waiting").length,
+        ...(queued ? { queued } : {}), back: b.site + "/apply" });
     }
     if (m.type === "batch-next") {
       let ok = false;
@@ -529,7 +575,8 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       const ok = await post(pack, "applied", { how: m.how });
       if (ok) {
         // the request took a while: the user may have revoked in the meantime, and then the pack must not come back
-        await locked(async () => { if (await getPack(m.key)) await chrome.storage.session.set({ ["job:" + m.key]: { ...pack, applied: true } }); });
+        // (what stays of the pack is only what a confirmation page needs; the resume and answers go, to make room for the queue)
+        await locked(async () => { if (await getPack(m.key)) await chrome.storage.session.set({ ["job:" + m.key]: slim(pack, true) }); });
         await done();
       }
       return reply({ ok, next: pack.next_url });

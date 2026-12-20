@@ -149,7 +149,7 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   let r = oj(["doctor"], env);
   assert.equal(r.code, 0, r.text);
   assert.equal(r.out.facts, 0);
-  assert.match(r.out.next.command, /facts add/);
+  assert.match(r.out.next.en, /fetch_jobs/, "first: ask whether to fetch jobs");
 
   // facts: only what the user's own text says
   const source = "I was a Data Analyst Intern at Brightline Retail in Shanghai, Jun to Sep 2024. I built a weekly sales dashboard in Tableau that 6 regional managers used.";

@@ -12,6 +12,7 @@ import { agentDrafts, openQuestions } from "@/app/apply/form-pack";
 import { baseInputs, keepBase, latestBase, STALE_BASE } from "./base";
 import { cardView, jobOf, packInputs } from "./cards";
 import { json, one, q } from "./db";
+import { readState } from "./refresh-state";
 import { factsOnFile, getFacts, getProfile, stamp } from "./feed";
 import { answerFlagsOf, answerProblem, givenAnswers, SAFE_NOTE, type Form } from "./form";
 import { planView, plan, stateText } from "./interview";
@@ -62,26 +63,26 @@ export async function profileGet(userId: string, reveal = false): Promise<Out> {
   return ok({
     profile: profileForAi({
       ...Object.fromEntries(PROFILE_COLS.map((k) => [k, k === "grad_date" && r[k] ? String(r[k]).slice(0, 7) : r[k] ?? null])),
-      // ask_user: what only the user can answer, on the web page. It never names the status: an F-1 student who has not said whether the CPT or OPT
-      // is approved gets { key: "f1_work", url }, everyone else an empty list. The answer itself (f1_work, read-only) is given only with `--reveal`,
+      // ask_user: what the user still has to answer (in the conversation, or on the web page). It never names the status: an F-1 student who has not said whether the CPT or OPT
+      // is approved gets { key: "f1_work", url }, everyone else an empty list. The answer itself (f1_work) is given only with `--reveal`,
       // because a value other than null would tell the F-1 status (DEC-016).
       ask_user: f1WorkMissing(r.visa_status as string | null, onb) ? [{ key: "f1_work", url: "/profile#f1-work" }] : [],
       ...(reveal ? { f1_work: f1Work(onb) } : {}),
-      apply_auth: applyAuth(onb), apply_auth_chosen: applyAuthChosen(onb), email_alerts: onb.email_alerts ?? null,
+      apply_auth: applyAuth(onb), apply_auth_chosen: applyAuthChosen(onb), email_alerts: onb.email_alerts ?? null, fetch_jobs: onb.fetch_jobs ?? null,
     }, reveal),
     missing: p ? missingRequired(p).map((m) => ({ key: m.key, zh: m.zh, en: m.en })) : [],
     onboarded: !!p?.onboarded_at,
     allowed: {
       visa_status: Object.keys(VISA), target_roles: Object.keys(FUNCTION), target_places: Object.keys(PLACES), seeking: Object.keys(SEEKING),
       degree: ["bachelor", "master", "phd", "other"], grad_date: "YYYY-MM", locale: ["zh", "en"],
-      email_alerts: ["yes", "no", "later"],
+      email_alerts: ["yes", "no", "later"], fetch_jobs: ["now", "later"], f1_work: ["approved", "not_yet", "unsure", null],
       resume_header: "{ name (Latin letters), email, phone?, linkedin?, location?, website? }",
     },
     rule: "needs_sponsor, visa_status, target_roles and target_places are the user's own answers: ask the user, never guess.",
     // apply_auth is how far the user lets the app and you go: "fill" = the extension fills forms and the user clicks Submit;
     // "materials" = you only prepare materials and the user fills the form. Only the user changes it, on the web page.
     // an F-1 student's work authorization answer rests on this: only "approved" lets the forms say Yes; null, "not_yet" and "unsure" leave the question to the user
-    ask_user_note: "profile.ask_user lists what only the user can answer on the web page. When it holds { key: \"f1_work\" }, ask the user in a message of its own to open the link and choose it themselves (it is about their CPT or OPT being approved); never answer it for them, never guess, never use --reveal for it, and give no legal advice (for doubts: the school's international student office).",
+    ask_user_note: "profile.ask_user lists what the user still has to answer. When it holds { key: \"f1_work\" }, ask the user in a message of its own whether their CPT or OPT has been approved, and hand in their own words with profile set f1_work (approved, not_yet or unsure). If they did not say, hand in nothing: never guess, never use --reveal for it, and give no legal advice (for doubts: the school's international student office). The user can also answer on the web page (the url). After saving it, tell the user in one sentence what was recorded (the answer as they said it); when it is approved, say that from now on the form question \"are you legally authorized to work\" is filled with Yes; and give them the link /profile#f1-work (the url above) in case they want to change it.",
     apply_auth_note: "apply_auth is read-only for you: the user sets it on the settings page. You never submit an application, whatever it says.",
     // the voluntary form answers (gender, race ...) are never shown to the AI and it cannot change them
     voluntary_note: "Voluntary form questions (gender, race, veteran, disability ...) are answered by the user on the web page, in settings. You cannot read or change them: do not ask for them.",
@@ -634,8 +635,13 @@ export async function doctor(userId: string): Promise<Out> {
     q<{ id: number; kind: string }>(`select t.id::int, t.kind from tasks t where t.user_id = $1 and t.status = 'open' and ${FOR_CHAT} order by t.id`, [userId]),
   ]);
   const missing = p ? missingRequired(p).map((m) => m.key) : [];
+  // fetching jobs is asked first, once: not answered yet (profile.fetch_jobs empty) and no refresh has ever worked
+  const fetchAsked = p?.onboarding?.fetch_jobs === "now" || p?.onboarding?.fetch_jobs === "later";
+  const fetchFirst = !fetchAsked && (await readState()).lastSuccessAt == null;
   const next =
-    !facts.length ? { zh: "建档：请用户给你旧简历（贴文字或给文件），或者口述经历；整理成事实后运行 node oj.mjs facts add <file>。",
+    fetchFirst ? { zh: "先问用户同不同意现在就在后台抓岗位（只读公开招聘页，不用 AI 额度，不发送个人资料）；答案交 node oj.mjs profile set <file>（fetch_jobs: \"now\" 或 \"later\"）。",
+                   en: "First ask the user whether to start fetching jobs in the background right now (it only reads public career pages, uses no AI quota and sends no personal data); hand in the answer with node oj.mjs profile set <file> (fetch_jobs: \"now\" or \"later\").", command: "node oj.mjs profile set <file>" }
+    : !facts.length ? { zh: "建档：请用户给你旧简历（贴文字或给文件），或者口述经历；整理成事实后运行 node oj.mjs facts add <file>。",
                       en: "Build the profile: ask the user for their old resume (text or file) or to tell you their experience; then node oj.mjs facts add <file>.", command: "node oj.mjs facts add <file>" }
     : missing.length ? { zh: `补齐档案（${missing.join(", ")}）：逐个问用户，再运行 node oj.mjs profile set <file>。`,
                          en: `Complete the profile (${missing.join(", ")}): ask the user, then node oj.mjs profile set <file>.`, command: "node oj.mjs profile set <file>" }

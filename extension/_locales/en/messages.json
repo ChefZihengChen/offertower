@@ -132,13 +132,16 @@
     "message": "Not now, go to the next one →"
   },
   "batchEnd": {
-    "message": "That is the whole batch."
+    "message": "All the open forms are done."
+  },
+  "batchQueued": {
+    "message": "$1 more are lined up and open as you finish these."
   },
   "batchLeft": {
     "message": "$1 not submitted yet; their tabs are still open."
   },
   "backToList": {
-    "message": "Back to To apply →"
+    "message": "Back to Ready to apply →"
   },
   "captchaLabel": {
     "message": "CAPTCHA"
@@ -180,7 +183,7 @@
     "message": "You changed this"
   },
   "tagF1Work": {
-    "message": "You are on F-1 and CPT or OPT approval is not confirmed. Please answer this yourself, or answer it on your profile page."
+    "message": "You are on F-1 and CPT or OPT approval is not confirmed. Please answer this yourself, or answer it on your profile page, or tell your AI."
   },
   "keyLost": {
     "message": "A key you pressed while a search box was being filled could not be put back: please check what you typed"

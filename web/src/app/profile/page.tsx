@@ -65,7 +65,7 @@ export default async function Profile() {
       )}
       {f1Open && (
         <p data-f1-work-notice className={`mb-4 ${box.attention} print:hidden`}>
-          {t("你选的是「F-1 在读」，还差一题：你的 CPT 或 OPT 已经批下来了吗？没答之前，申请表上「现在能合法在美国工作吗」会留给你自己填。", "You are set as an F-1 student and one question is open: has your CPT or OPT been approved? Until you answer, the form question \"legally authorized to work\" is left for you to fill in.")}{" "}
+          {t("你选的是「F-1 在读」，还差一题：你的 CPT 或 OPT 已经批下来了吗？没答之前，申请表上「现在能合法在美国工作吗」会留给你自己填。在这里选，或者直接告诉你的 AI 都行。", "You are set as an F-1 student and one question is open: has your CPT or OPT been approved? Until you answer, the form question \"legally authorized to work\" is left for you to fill in. Choose it here, or just tell your AI.")}{" "}
           {/* the question is part of "What you look for", on this page */}
           <a href="#f1-work" className="underline">{t("去回答", "Answer it")}</a>
         </p>

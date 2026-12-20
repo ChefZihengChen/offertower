@@ -95,7 +95,8 @@ test("the red reason follows what the student said: not yet, not sure, no answer
   assert.ok(lab.includes("你说 CPT 或 OPT 还没批，这一题请自己答；有疑问问学校的国际学生办公室"));
   assert.ok(lab.includes("You said your CPT or OPT is not approved yet, so please answer this one yourself."));
   assert.ok(lab.includes("；可以在档案页回答"));
-  assert.ok(lab.includes("You can answer it on the profile page."));
+  assert.ok(lab.includes("You can answer it on the profile page, or tell your AI."));
+  assert.ok(lab.includes("；可以在档案页回答，或者告诉你的 AI"));
   void L;
 });
 
@@ -142,11 +143,17 @@ test("the shared table of legal questions, F-1 student approved and not approved
   assert.ok(answeredApproved > 50);
 });
 
-test("the answer is read-only for the AI and cleared when the status changes (source check)", () => {
+test("the AI may write the answer (from the user's words), with the same checks as the page, and it is cleared when the status changes (source check)", () => {
   const save = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "lib", "profile-save.ts"), "utf8");
   assert.match(save, /f1_work/);
-  assert.match(save, /fromAgent[^\n]*\n?[^\n]*user_only|user_only[^\n]*f1_work|f1_work[\s\S]{0,400}user_only/);
+  const block = save.slice(save.indexOf('if ("f1_work" in b)'), save.indexOf('if ("grad_date" in b)'));
+  assert.doesNotMatch(block, /fromAgent|user_only/, "the AI is not turned away");
+  assert.match(block, /bad_f1_work/);
+  assert.match(block, /visa !== "f1_student"/);
   assert.match(save, /onboarding - 'f1_work'/);
+  // the others stay the user's alone
+  assert.match(save, /if \("apply_auth" in b\) \{\s*if \(opts\.fromAgent\) return bad\("user_only"\)/);
   const route = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "app", "api", "agent", "[...cmd]", "route.ts"), "utf8");
-  assert.match(route, /"f1_work" in body/);
+  assert.doesNotMatch(route, /"f1_work" in body/);
+  assert.match(route, /"voluntary_answers" in body/);
 });
