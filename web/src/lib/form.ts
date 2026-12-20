@@ -893,7 +893,17 @@ function isDefinitionNote(note: string): boolean {
   const okWord = (w: string) => DEF_WORDS.has(w) || /^\d+$/.test(w) || /^[a-z]-?\d{1,3}[a-z]?$/.test(w);
   // a list of kinds that leaves H-1B out narrows the question (CPT, a green card application, O-1 or E-3 only): the truthful answer is the user's.
   // Only a list that names H-1B itself (not H-1B1) can say "sponsorship" covers more than the question asks.
-  return body.length > 0 && body.every(okWord) && body.some((w) => /^h-?1b$/.test(w));
+  // and what follows H-1B is only "visa", "petition", "status", then the end or the next kind of the list: not "extension", "portability", "adjustment",
+  // "pending" ... (those narrow H-1B to one thing the user may not need)
+  const at = body.map((w, i) => (/^h-?1b$/.test(w) ? i : -1)).filter((i) => i >= 0);
+  const plain = at.every((i) => {
+    let j = i + 1;
+    if (body[j] === "visa" || body[j] === "visas") j++;
+    if (/^(?:petitions?|status)$/.test(body[j] ?? "")) j++;
+    const next = body[j];
+    return next === undefined || /^(?:and|or|a|an|the|etc|e\.g|tn|opt|cpt|green|stem)$|^[a-z]-?\d/.test(next);
+  });
+  return body.length > 0 && body.every(okWord) && at.length > 0 && plain;
 }
 /** The answer to a legal question, v "" for "the user answers"; null when the question is not one of these. A note that only widens what
  *  "sponsorship" means can turn a No into a Yes but never a Yes into a No: the profile's Yes stands (with a note to look it over), a No is the user's. */
@@ -1235,7 +1245,7 @@ export function classify(rows: Raw[], k0: Known, c: Ctx = {}): Question[] {
   });
 }
 /** A question that is only for those who picked "Other" in the one before it. */
-const ONLY_IF_OTHER = /\b(?:if|when)\b[^.?]{0,40}\b(?:selected?|chose|choose|picked?)\s+["'“‘]?other(?=["'”’.,;:)!]|\s*$|\s+(?:above|for|in|from|on|as|option)\b)/i;
+const ONLY_IF_OTHER = /\b(?:if|when)\b[^.?]{0,40}\b(?:selected?|chose|choose|picked?)\s+["'“‘]?other(?=["'”’.,;:)!]|\s*$|\s+(?:above|for(?!\s+(?:any|every|all|each)\b)|in|from|on|as|option)\b)/i;
 /** Words that point at the question before this one. */
 const POINTS_BACK = /\b(?:above|previous|preceding|prior)\b|上一题|上面/i;
 
