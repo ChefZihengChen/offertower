@@ -404,8 +404,8 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     const e = await html("/settings", "en") + await html("/profile", "en");
     for (const x of ["What you let it do", "Standard form answers", "Prefer not to say", "With either one, you click Submit yourself."]) assert.ok(e.includes(x), x);
     const o = await html("/onboarding");
-    assert.match(o, /生成材料并填表<\/span><span[^>]*>（还没选，先按这个）<\/span>[\s\S]*以后在「设置」里随时能改。/, "beside the level in force, as in the settings");
-    assert.match(await html("/onboarding", "en"), /Prepare materials and fill forms<\/span><span[^>]*>\(not chosen yet; used for now\)/);
+    assert.match(o, /生成材料并填表<\/span>\s*<span[^>]*>（还没选，先按这个）<\/span>[\s\S]*以后在「设置」里随时能改。/, "beside the level in force, as in the settings");
+    assert.match(await html("/onboarding", "en"), /Prepare materials and fill forms<\/span>\s*<span[^>]*>\(not chosen yet; used for now\)/);
     // DEC-016: the sample student is on F-1 and has not said the CPT or OPT is approved, so the answer is blank, with the reason, and the profile asks
     assert.match(p, /你是 F-1 在读，还没确认 CPT 或 OPT 已批，请自己答这一题/);
     assert.match(p, /data-f1-work-notice/);

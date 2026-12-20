@@ -382,6 +382,8 @@ export async function taskGet(userId: string, id: number, o: { byPage?: boolean 
   const jd = (c.job ? (await one<{ jd_text: string | null }>("select jd_text from jobs where job_key = $1", [c.job.job_key]))?.jd_text : c.custom?.jd_text)?.trim();
   if (!jd) return needs("job_closed", { message: "The posting has closed and its text is gone." });
   const pack = await one<{ form: Form | null }>("select form from packs where card_id = $1 and user_id = $2", [t.card_id, userId]);
+  // a preparation that failed (job closed, no facts, form not read) does not come back by waiting: the user retries on /apply
+  if (!pack && c.prep === "failed") return needs("prep_failed", { reason: c.prep_error ?? null, message: "The app could not prepare this job (see reason). Do not wait: ask the user to open it on /apply and press retry, then run `task get` again." });
   if (!pack) return needs("preparing", { retry_after_seconds: 10, message: "The app has not prepared this job yet (it reads the application form then). Open it on /apply or wait about 10 seconds, then run `task get` again." });
   const base = await latestBase(userId);
   const { asked } = await openQuestions(userId, t.card_id!, pack?.form ?? null);
