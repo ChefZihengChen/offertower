@@ -166,6 +166,51 @@ test("a job whose AI was stopped stays in the batch, says so, and is never where
   assert.match(B.stuckText(zh, [stopped, item({ card_id: 2, state: "closed" })], (id) => id === 1), /^剩下 1 份的标签页关了/, "a stopped one marked applied is not left");
 });
 
+// The guard's own word (stoppedItems: { kind: "fill", card }) rules the row: paused is paused whatever the extension last said, and the row
+// has Resume where it had Pause. Once the pause is off, the extension may still call its form stopped: that is said as what it is then.
+test("a row follows the guard: paused shows 'paused' and Resume, resumed says the form does not go on by itself", () => {
+  for (const state of ["waiting", "filling", "on_focus", "filled"]) {
+    const v = B.withPause(item({ state, filled: 9 }), true);
+    assert.equal(v.state, "stopped", `${state}: frozen all the same`);
+    assert.equal(B.withPause(item({ state }), false).state, state, `${state}: not paused, left alone`);
+  }
+  for (const state of ["submitted", "no_form", "timeout", "closed"]) assert.equal(B.withPause(item({ state }), true).state, state, `${state}: not touched`);
+  const v = B.withPause(item({ state: "filled", filled: 9 }), true);
+  assert.equal(B.rowText(zh, v, false, true), "已暂停：已填的 9 项留在表上，没有提交");
+  assert.equal(B.rowText(en, v, false, true), "Paused: the 9 filled in stay on the form, not submitted");
+  assert.equal(B.rowText(zh, B.withPause(item({ state: "waiting", filled: 0 }), true), false, true), "已暂停，这张表没有提交");
+  assert.deepEqual(B.rowActions(v, false, true), ["resume", "job", "mark"], "Resume where Pause was; the way to the job's page stays");
+  assert.ok(!B.rowActions(v, false, true).includes("pause"));
+  assert.deepEqual(B.rowActions(item({ state: "filled" }), false, false), ["focus", "pause", "mark"], "not paused: as before");
+  assert.deepEqual(B.rowActions(v, true, true), ["undo"], "marked applied: only the way back");
+  // resumed: the extension's word "stopped" stays until the job is handed over again
+  const stopped = item({ state: "stopped", filled: 9 });
+  assert.match(B.rowText(zh, stopped, false, false), /^填表已继续，但这张表不会自己接着填（已填的 9 项留在原来的表上，没有提交）：点「看材料」再点「自动申请」重新填$/);
+  assert.match(B.rowText(en, stopped, false, false), /^Resumed, but this form does not go on by itself \(the 9 filled in stay on the old form, not submitted\): open "See materials"/);
+  assert.doesNotMatch(B.rowText(zh, stopped, false, false), /已暂停/, "not 'paused' any more");
+  assert.deepEqual(B.rowActions(stopped, false, false), ["job", "mark"], "nothing to resume any more");
+  assert.equal(B.rowText(zh, stopped, false, null), "这个岗位的填表已暂停，已填的 9 项留在表上，没有提交", "not known: the words that are true either way");
+  // Next goes past a paused form
+  const none = () => false;
+  assert.equal(B.nextOf([B.withPause(item({ card_id: 1, state: "filled" }), true), item({ card_id: 2, state: "on_focus" })], none).card_id, 2);
+  assert.equal(B.nextOf([B.withPause(item({ card_id: 1, state: "filled" }), true)], none), null);
+  // what is left says where Resume is (the rows) while paused, and only the new start once resumed
+  const two = [item({ card_id: 1, state: "stopped" }), item({ card_id: 2, state: "stopped" })];
+  assert.match(B.stuckText(zh, two, none, () => true), /^剩下 2 份的填表暂停了。.*点各自那一行的「继续」.*「自动申请」/);
+  assert.match(B.stuckText(en, [two[0]], none, () => true), /^1 left whose form filling was paused\. .*press "Resume" on its row/);
+  assert.match(B.stuckText(zh, two, none, () => false), /^剩下 2 份的填表已继续，但这些表不会自己接着填。.*「看材料」.*「自动申请」/);
+  assert.match(B.stuckText(zh, two, none, () => null), /黄条里的「看是哪几个」/, "not known: the long way, as before");
+  assert.match(B.stuckText(zh, two, none), /黄条里的「看是哪几个」/);
+});
+
+test("the page words: no 'Continue' for two things, and the right names for where things are", () => {
+  const src = (f) => fs.readFileSync(path.join(import.meta.dirname, "..", "src", f), "utf8");
+  const row = src("app/apply/StartArea.tsx");
+  assert.match(row, /下一份：\$\{nameOf\(next\.card_id\)\} →/);
+  assert.doesNotMatch(row, /继续：\$\{|Continue: \$/, "'继续' is Resume's word");
+  assert.match(row, /resume: t\("继续", "Resume"\)/);
+});
+
 test("the profile page has one name in English, the one in the navigation", () => {
   const src = path.join(import.meta.dirname, "..", "src");
   for (const dir of ["app", "components"]) for (const f of fs.readdirSync(path.join(src, dir), { recursive: true }).filter((x) => x.endsWith(".tsx")))
@@ -462,36 +507,87 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     await page.goto(`${base}/apply`);
     await page.locator("[data-batch]").waitFor();
     // the row offers "暂停" while its form is waiting or being filled: pressed, it pauses only this job's form filling (nothing else)
-    const stopBodies = [];
-    await page.route("**/api/guard/stop", (r) => { stopBodies.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true, stopped: true } }); });
+    // (the real guard here: the page follows the guard's own word on what is paused, so nothing is pretended about it)
+    const stopRows = async (card) => (await (await ask(`${base}/api/guard/log?days=1`)).json()).items.filter((i) => i.action === "stop" && i.scope?.card === card).length;
     assert.equal(await row(2).locator('[data-act="pause"]').count(), 1, "a form being filled can be paused on its own");
+    assert.equal(await row(2).locator('[data-act="resume"]').count(), 0, "nothing to resume yet");
     await row(2).locator('[data-act="pause"]').click();
     await page.locator("[data-batch-note]").waitFor();
-    assert.deepEqual(stopBodies, [{ kind: "fill", card: ids[2] }]);
-    assert.match(await page.locator("[data-batch-note]").innerText(), /已暂停「.*」的填表。已填的留在那张表上，没有提交，其他的表照填。要接着填：.*「继续」.*「自动申请」/);
-    await page.unroute("**/api/guard/stop");
+    assert.match(await page.locator("[data-batch-note]").innerText(), /已暂停「.*」的填表。已填的留在那张表上，没有提交，其他的表照填。要接着填：点这一行的「继续」.*「自动申请」/);
+    // the row follows at once, whatever the extension has said (it has not been told yet): "paused", with "继续" in place of "暂停"
+    await row(2).locator('[data-act="resume"]').waitFor();
+    assert.equal(await row(2).locator('[data-act="pause"]').count(), 0, "paused: no second Pause to press");
+    assert.match(await row(2).locator("[data-batch-text]").innerText(), /^! 已暂停，这张表没有提交$/);   // ("! " marks a row that needs a look)
+    assert.equal(await stopRows(ids[2]), 1, "one line in the AI log");
+    // paused from somewhere else too (another tab, the user's AI): the same job again changes nothing and writes nothing more
+    assert.equal((await post("/api/guard/stop", { kind: "fill", card: ids[2] })).status, 200);
+    assert.equal(await stopRows(ids[2]), 1, "pausing what is paused is not logged a second time");
+    // the extension then reports what it did: its form is frozen
     await page.evaluate((id) => window.__push({ [id]: { state: "stopped", filled: 9 } }), ids[2]);
-    await row(2).getByText("这个岗位的填表已暂停，已填的 9 项留在表上，没有提交").waitFor();
-    assert.equal(await row(2).locator('[data-act="focus"], [data-act="look"], [data-act="reopen"]').count(), 0);
+    await row(2).getByText("已暂停：已填的 9 项留在表上，没有提交").waitFor();
+    assert.equal(await row(2).locator('[data-act="focus"], [data-act="look"], [data-act="reopen"], [data-act="pause"]').count(), 0);
     assert.equal(await row(2).locator('[data-act="job"]').getAttribute("href"), `/apply/${ids[2]}`);
     assert.equal(await row(2).locator('[data-act="mark"]').count(), 1);
     assert.match(await page.locator("[data-batch] h2").innerText(), /已提交 1 \/ 5/, "not counted as submitted");
     assert.equal(await page.locator("[data-batch-continue]").count(), 1, "the rest goes on");
+    assert.match(await page.locator("[data-batch-continue]").innerText(), /^下一份：/, "not 'Continue', that word is Resume's");
+    assert.doesNotMatch(await page.locator("[data-batch-continue]").innerText(), new RegExp(await row(2).locator("p").first().innerText()), "and never to the paused one");
     await shot(page, "apply-batch-stopped-zh");
-    // its own page: "自动申请" stays (for after the job is resumed), with what happened to the open form; nothing is handed over by itself
+    // its own page: paused, with its one way back; "自动申请" stays, nothing is handed over by itself
     await page.goto(`${base}/apply/${ids[2]}`);
-    await page.locator("[data-batch-stopped]").waitFor();
-    assert.equal(await page.locator("[data-in-batch], [data-by-hand]").count(), 0);
+    await page.locator("[data-fill-paused]").waitFor();
+    assert.equal(await page.locator("[data-in-batch], [data-by-hand], [data-pause-fill], [data-batch-stopped]").count(), 0, "no Pause to press again, no second note");
     assert.equal(await page.locator("[data-auto]").count(), 1);
-    assert.match(await page.locator("[data-batch-stopped]").innerText(), /已填的 9 项留在原来的标签页，没有提交。[\s\S]*「继续」[\s\S]*「自动申请」/);
+    assert.match(await page.locator("[data-fill-paused]").innerText(), /已暂停「.*」的填表。已填的 9 项留在原来的标签页，没有提交。要接着填：点「继续」，再点「自动申请」[\s\S]*继续$/);
     assert.equal((await sent(page, "handoff")).length, 0, "not handed over by itself");
     await shot(page, "job-stopped-zh");
+    // it can be resumed from here; the page then says where it goes on (and nothing else about the pause)
+    await page.locator("[data-resume-fill]").click();
+    await page.locator("[data-fill-news]").waitFor();
+    assert.equal(await page.locator("[data-fill-paused], [data-batch-stopped]").count(), 0, "one note at a time");
+    assert.match(await page.locator("[data-fill-news]").innerText(), /已继续「.*」的填表。原来那张表不会自己接着填/);
+    // another look later: the pause is off, the extension still calls its form stopped: said as what it is now
+    await page.goto(`${base}/apply/${ids[2]}`);
+    await page.locator("[data-batch-stopped]").waitFor();
+    assert.match(await page.locator("[data-batch-stopped]").innerText(), /已填的 9 项留在原来的标签页，没有提交。现在填表已经可以继续，但那张表不会自己接着填：点「自动申请」/);
+    assert.equal(await page.locator("[data-fill-paused]").count(), 0);
+    // back on the list: the row follows (resumed: "继续" is gone, nothing says "paused" any more)
+    await page.goto(`${base}/apply`);
+    await row(2).getByText(/填表已继续，但这张表不会自己接着填（已填的 9 项留在原来的表上，没有提交）/).waitFor();
+    assert.equal(await row(2).locator('[data-act="resume"], [data-act="pause"]').count(), 0);
+    // paused again from the row, and resumed from the row: the earlier note goes, only the latest is there, and each is logged once
+    await page.evaluate((id) => window.__push({ [id]: { state: "filled", filled: 9 } }), ids[2]);
+    await row(2).locator('[data-act="pause"]').click();
+    await row(2).locator('[data-act="resume"]').waitFor();
+    assert.equal(await page.locator("[data-batch-note]").count(), 1);
+    assert.match(await page.locator("[data-batch-note]").innerText(), /^已暂停「/);
+    assert.equal(await stopRows(ids[2]), 2, "a pause after a resume is a new one");
+    // (a filled form that was paused: its row is paused too, though the extension still says filled)
+    assert.match(await row(2).locator("[data-batch-text]").innerText(), /^! 已暂停：已填的 9 项/);
+    await row(2).locator('[data-act="resume"]').click();
+    await row(2).locator('[data-act="pause"]').waitFor();   // (the pretend extension still says "filled": the row reads as before the pause)
+    assert.equal(await row(2).locator('[data-act="resume"]').count(), 0);
+    await page.locator("[data-batch-note]").getByText(/^已继续「/).waitFor();
+    assert.equal(await page.locator("[data-batch-note]").count(), 1, "the pause note is gone, the resume note is there");
+    assert.doesNotMatch(await page.locator("[data-batch-note]").innerText(), /已暂停「/);
+    // a pause made elsewhere while the resume note is up takes that note away (the row says paused)
+    assert.equal((await post("/api/guard/stop", { kind: "fill", card: ids[2] })).status, 200);
+    await row(2).locator('[data-act="resume"]').waitFor();
+    assert.equal(await page.locator("[data-batch-note]").count(), 0, "the old 'resumed' is not said while it is paused again");
+    // and it is resumed from the yellow bar: the row follows, with no "paused" note left on the page
+    await page.locator("[data-stopped-jobs-toggle]").click();
+    await page.locator(`[data-resume-item="fill:${ids[2]}"]`).click();
+    await page.locator("[data-resumed-fill]").waitFor();
+    await row(2).locator('[data-act="pause"]').waitFor();
+    assert.equal(await row(2).locator('[data-act="resume"]').count(), 0);
+    assert.equal(await page.locator("[data-batch-note]").count(), 0);
+    await page.evaluate((id) => window.__push({ [id]: { state: "stopped", filled: 9 } }), ids[2]);
 
     // English, on a phone
     await ctx.addCookies([{ name: "lang", value: "en", url: base }]);
     await page.goto(`${base}/apply`);
     await page.locator("[data-batch]").waitFor();
-    assert.match(await row(2).innerText(), /Form filling for this job was paused: the 9 filled in stay on the form, not submitted[\s\S]*See materials →/);
+    assert.match(await row(2).innerText(), /Resumed, but this form does not go on by itself \(the 9 filled in stay on the old form, not submitted\)[\s\S]*See materials →/);
     await shot(page, "apply-batch-en");
     await page.setViewportSize({ width: 375, height: 800 });
     await fits(page, "the batch");
@@ -1045,6 +1141,13 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
       await x.page.locator(`[data-batch-row="${list[1]}"] [data-act="reopen"]`).waitFor();
       return { ...x, q: x.page, c: x.ctx, said, list };
     };
+    // (a failed check must not leave AI stopped, or a job paused, for the tests after it: the page lets everything go, as the user would)
+    const letGo = (q) => q.evaluate(async () => {
+      const resume = async (scope) => { const { token } = await (await fetch("/api/guard/token")).json(); await fetch("/api/guard/resume", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...scope, token }) }); };
+      const s = await (await fetch("/api/guard/state")).json();
+      if (s.stopped) await resume({});
+      for (const i of s.stoppedItems ?? []) await resume({ kind: i.kind, card: i.card });
+    }).catch(() => {});
     const silent = { "no answer": () => {}, "no connection": (r) => r.abort(), "a server error": (r) => r.fulfill({ status: 500, body: "x" }) };
     const buttons = { reopen: (l) => `[data-batch-row="${l[1]}"] [data-act="reopen"]`, focus: (l) => `[data-batch-row="${l[0]}"] [data-act="focus"]`, continue: () => "[data-batch-continue]" };
     for (const [name, at] of Object.entries(buttons)) {
@@ -1156,6 +1259,85 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
         assert.equal((await sent(q, "revoke")).length, 0);
         assert.equal((await sent(q, "handoff")).length, 0);
       } finally { await c.close(); }
+    });
+    // "Stop all AI" while forms are open (user test, 2026-12-19): the cut-off forms are told, in the header's list, in the red bar's resume note
+    // and where the batch was, and they are still told after a reload and a resume, until handed over again or closed
+    await tb.test("stop all AI with forms open: they are listed everywhere, kept over a reload and a resume, cleared by a new hand-over or 'Got it'", async () => {
+      const { q, c, list } = await openBatch({ width: 390 });
+      const interrupted = async () => (await (await ask(`${base}/api/guard/state`)).json()).interrupted;
+      try {
+        await q.locator("#oj-stop-all").click();
+        await q.locator("[data-stopped-bar]").waitFor();
+        // (the real extension drops what it holds by itself; this one is told)
+        await q.evaluate(() => window.postMessage({ source: "jh-page", type: "batch-end" }, location.origin));
+        await q.locator("[data-batch]").waitFor({ state: "detached" });
+        // (every form handed over in the last 45 minutes and not sent: the batch's, and any the earlier checks of this test handed over)
+        const open = (await interrupted()).filter((x) => x.kind === "fill").map((x) => x.card).sort((a, b) => a - b);
+        for (const id of list) assert.ok(open.includes(id), `the guard keeps the open form ${id}`);
+        const n = open.length;
+        // where the batch was: what happened, and where to go on (red bar first: AI is still stopped)
+        await q.locator("[data-batch-cut]").waitFor();
+        assert.match(await q.locator("[data-batch-cut]").innerText(), new RegExp(`停下所有 AI 时，有 ${n} 份申请表被打断了.*先点红条里的「恢复 AI」，再到各岗位的「看材料」点「自动申请」`));
+        assert.equal(await q.locator("[data-batch-cut] li").count(), n);
+        // the header's list has them too, and the count says so
+        assert.match(await q.locator("[data-ai-count]").getAttribute("aria-label"), new RegExp(`${n} 件没做完`));
+        await q.locator("[data-ai-count]").click();
+        await q.locator("[data-ai-running] [data-cut-row]").first().waitFor();
+        assert.equal(await q.locator("[data-ai-running] [data-cut-row]").count(), n);
+        assert.match(await q.locator("[data-ai-running]").innerText(), /填申请表没做完，停下所有 AI 时被打断了/);
+        assert.match(await q.locator("[data-ai-running]").innerText(), /想让 AI 接着做：点页面上方红条里的「恢复 AI」/, "the button 'Stop all AI' is not on the page: the way back is said instead");
+        assert.doesNotMatch(await q.locator("[data-ai-running]").innerText(), /想停下所有 AI/);
+        await q.keyboard.press("Escape");
+        // a reload: still there
+        await q.reload();
+        await q.locator("[data-batch-cut]").waitFor();
+        assert.equal(await q.locator("[data-batch-cut] li").count(), n);
+        // resume: the note says where the cut-off forms go on; it stays (it has no button, so it ends by itself, but the list keeps them)
+        await q.locator("[data-resume-all]").first().click();
+        await q.locator("[data-stopped-bar]").waitFor({ state: "detached" });
+        assert.match(await q.locator("[data-toast]").innerText(), new RegExp(`停下时还有 ${n} 件没做完.*其中 ${n} 份是填了一半的申请表.*「看材料」.*「自动申请」从头填`));
+        assert.doesNotMatch(await q.locator("[data-batch-cut]").innerText(), /红条/, "AI is resumed: no red bar to press any more");
+        assert.match(await q.locator("[data-batch-cut]").innerText(), /到各岗位的「看材料」点「自动申请」/);
+        await q.reload();
+        await q.locator("[data-batch-cut]").waitFor();
+        assert.equal(await q.locator("[data-batch-cut] li").count(), n, "kept over the resume and a reload");
+        // handed over again (the form is started again from its page): that one is no longer cut short
+        assert.equal((await ask(`${base}/api/cards/${list[0]}/handoff`)).status, 200);
+        assert.deepEqual((await interrupted()).map((x) => x.card).sort((a, b) => a - b), open.filter((id) => id !== list[0]));
+        await q.reload();
+        await q.locator("[data-batch-cut]").waitFor();
+        assert.equal(await q.locator("[data-batch-cut] li").count(), n - 1);
+        // closed by the user: all of them go
+        await q.locator("[data-cut-got-it]").click();
+        await q.locator("[data-batch-cut]").waitFor({ state: "detached" });
+        assert.deepEqual(await interrupted(), []);
+      } finally { await letGo(q); await c.close(); }
+    });
+    // the narrow header: "AI 3" alone does not say whether something is paused (user test, 2026-12-19)
+    for (const [width, lang] of [[375, "zh"], [390, "zh"], [375, "en"], [390, "en"]]) await tb.test(`the narrow header (${width}, ${lang}) shows that something is paused, and keeps the stop button and the language switch`, async () => {
+      const { q, c, list } = await openBatch({ width, lang });
+      try {
+        assert.equal((await post("/api/guard/stop", { kind: "fill", card: list[1] })).status, 200);
+        const count = q.locator("[data-ai-count-short]");
+        await count.waitFor();
+        await q.waitForFunction(() => document.querySelector("[data-ai-count-short]")?.textContent?.includes("‖"));
+        assert.match(await count.innerText(), /^AI \d+ ‖1$/);
+        assert.match(await q.locator("[data-ai-count]").getAttribute("aria-label"), lang === "zh" ? /1 件已暂停/ : /1 paused/, "and the full words are read out");
+        assert.equal(await count.evaluate((e) => e.classList.contains("text-amber-800")), true, "and in the colour of a pause");
+        // nothing is pushed out of the row: the count, the stop button and the language switch are all inside the window and do not overlap
+        const box = async (sel) => q.locator(sel).first().boundingBox();
+        const [b1, b2, b3] = [await box("[data-ai-count]"), await box("#oj-stop-all"), await box('button[aria-label="切换到中文"], button[aria-label="Switch to English"]')];
+        for (const b of [b1, b2, b3]) assert.ok(b && b.x >= 0 && b.x + b.width <= width, `inside the window at ${width}: ${JSON.stringify({ b1, b2, b3 })}`);
+        assert.ok(b1.x + b1.width <= b2.x + 1 && b2.x + b2.width <= b3.x + 1, "side by side, in that order");
+        await fits(q, "the header");
+        await shot(q, `header-paused-${lang}-${width}`);
+        await q.locator("[data-ai-count]").click();   // opens the list, where the pause can be resumed
+        assert.equal(await q.locator("[data-ai-running] [data-ai-row]").count() >= 1, true);
+        await q.keyboard.press("Escape");
+        await q.locator("[data-stopped-jobs-toggle]").click();
+        await q.locator(`[data-resume-item="fill:${list[1]}"]`).click();
+        await q.waitForFunction(() => !document.querySelector("[data-ai-count-short]")?.textContent?.includes("·"));
+      } finally { await letGo(q); await c.close(); }
     });
     await tb.test("a job whose form is open in the batch: Switch to it asks first too", async () => {
       const { q, c, list } = await openBatch();

@@ -78,15 +78,16 @@ export function fillStopped(t: T, s: FillStop): Why {
 
 /** The user paused the filling of one job's form (the row's or the materials page's "暂停"). The words for coming back are the ones
  *  of `resumeAt` / the yellow bar: one pair, 暂停 / 继续, for one job. */
-export const pausedFillText = (t: T, who: string) => t(
-  `已暂停「${who}」的填表。已填的留在那张表上，没有提交，其他的表照填。要接着填：点页面上方黄条里的「看是哪几个」，给它点「继续」，再到「看材料」点「自动申请」。`,
-  `Paused form filling for ${who}. What was filled stays on that form, nothing is submitted, and the other forms go on. To go on: press "Show which" in the yellow bar at the top of the page, "Resume" for it, then "Auto-fill application" under "See materials".`);
+export const pausedFillText = (t: T, who: string, here: "row" | "page" = "row") => t(
+  `已暂停「${who}」的填表。已填的留在那张表上，没有提交，其他的表照填。要接着填：点${here === "row" ? "这一行" : "这里"}的「继续」，再${here === "row" ? "到「看材料」" : ""}点「自动申请」（会开新标签页从头填）。`,
+  `Paused form filling for ${who}. What was filled stays on that form, nothing is submitted, and the other forms go on. To go on: press "Resume" ${here === "row" ? "on this row" : "here"}, then "Auto-fill application"${here === "row" ? " under \"See materials\"" : ""} (it opens a new tab and starts over).`);
 
-/** "Stop all AI" while a batch was open: the extension dropped everything it held (so the batch card is gone), and the forms stay open as
- *  they were. This is said where the card was, so that nobody thinks they went on. n: how many were not sent. */
-export const batchCutText = (t: T, n: number) => t(
-  `停下所有 AI 时，这一批里有 ${n} 份表被打断了：已填的留在各自的标签页上，没有提交，插件也不会再填。要接着做：先点红条里的「恢复 AI」，再到各岗位的「看材料」点「自动申请」（会开新标签页从头填），也可以照材料页的答案自己填。`,
-  `When all AI was stopped, ${n === 1 ? "1 form of this batch was" : `${n} forms of this batch were`} cut off: what was filled stays in ${n === 1 ? "its" : "their"} tab${n === 1 ? "" : "s"}, nothing was submitted, and the extension fills nothing more. To go on: press "Resume AI" in the red bar, then "Auto-fill application" under "See materials" for each job (it opens a new tab and starts over), or fill ${n === 1 ? "it" : "them"} in yourself with the answers there.`);
+/** "Stop all AI" while forms were open (a batch, or one form): the extension dropped everything it held (so the batch card is gone), and the
+ *  forms stay open as they were. This is said where the card was, and stays (the guard keeps them in `interrupted`) until the form is
+ *  handed over again or the user closes it, so that nobody thinks they went on. n: how many were not sent. stopped: AI is still stopped. */
+export const batchCutText = (t: T, n: number, stopped = true) => t(
+  `停下所有 AI 时，有 ${n} 份申请表被打断了：已填的留在各自的标签页上，没有提交，插件也不会再填。要接着做：${stopped ? "先点红条里的「恢复 AI」，再" : ""}到各岗位的「看材料」点「自动申请」（会开新标签页从头填），也可以照材料页的答案自己填。`,
+  `When all AI was stopped, ${n === 1 ? "1 application form was" : `${n} application forms were`} cut off: what was filled stays in ${n === 1 ? "its" : "their"} tab${n === 1 ? "" : "s"}, nothing was submitted, and the extension fills nothing more. To go on: ${stopped ? "press \"Resume AI\" in the red bar, then " : ""}press "Auto-fill application" under "See materials" for each job (it opens a new tab and starts over), or fill ${n === 1 ? "it" : "them"} in yourself with the answers there.`);
 
 export const installLinks = (t: T): Exclude<NextStep, "retry">[] => [
   { href: "https://code.claude.com/docs/en/quickstart", text: t("安装 Claude Code ↗", "Install Claude Code ↗"), away: true, quiet: true },

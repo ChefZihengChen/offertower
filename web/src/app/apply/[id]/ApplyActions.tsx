@@ -2,18 +2,19 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { stopAi } from "@/components/guard-client";
-import { aiLogLink, fillStopped, pausedFillText, starting } from "@/components/stage-text";
+import { resumeAi, stopAi } from "@/components/guard-client";
+import { onwardFillText } from "@/components/guard-text";
+import { aiLogLink, fillStopped, starting } from "@/components/stage-text";
 import { StageTag } from "@/components/StageTag";
 import { toast } from "@/components/Toast";
 import { btn, link as linkLook } from "@/components/ui";
-import { refreshGuard } from "@/components/useGuardState";
+import { refreshGuard, useGuardState } from "@/components/useGuardState";
 import { press, useJob, type Job } from "@/components/useStages";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText } from "@/lib/labels";
 import type { Quota } from "@/lib/types";
 import { ApplyButtons, ApplyStop } from "../AutoApply";
-import { byHand, canBatch, isStopped, unsureText } from "../batch-core";
+import { byHand, canBatch, isStopped, unsureText, withPause } from "../batch-core";
 import { askAllowed, askExt, tell, tellMark, useBackCheck, useBatch, useBatchLink, useWarmUp } from "../batch-store";
 import { ByTag } from "../ByTag";
 import { useExtensionVersion } from "../ExtensionNote";
@@ -33,6 +34,7 @@ export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = f
   const [why, setWhy] = useState<number | null>(null);
   const a = useAutoApply(job, why === id, setWhy);
   const [note, setNote] = useState<ReactNode>(null);
+  const [news, setNews] = useState<ReactNode>(null);   // what was just done (a resume), not a problem: one at a time with the note
   const [busy, setBusy] = useState(false);
 
   // the form may already be open in the batch the list opened (StartArea.tsx): then that tab is the way on
@@ -41,7 +43,12 @@ export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = f
   useWarmUp();
   useBatchLink(on);
   const { batch } = useBatch();
-  const mine = on && batch.active && !applied ? batch.items.find((i) => i.card_id === id && i.state !== "submitted") : undefined;
+  // the guard's own word on whether this job's form filling is paused right now (whoever paused it: this page, the batch row, another tab,
+  // the user's AI): the page follows it, and so do the batch row and the buttons
+  const guard = useGuardState();
+  const pausedHere = !applied && !!guard?.stoppedItems?.some((x) => x.kind === "fill" && x.card === id);
+  const found = on && batch.active && !applied ? batch.items.find((i) => i.card_id === id && i.state !== "submitted") : undefined;
+  const mine = found ? withPause(found, pausedHere) : undefined;
   // this job's AI was stopped while its form was open: the extension holds nothing for it any more, so the page acts as for a job
   // outside the batch ("自动申请" hands it over again once the user resumed it), and says what happened to the open form
   const stoppedRow = mine && isStopped(mine) ? mine : undefined;
@@ -71,11 +78,25 @@ export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = f
   async function pauseFill() {
     setBusy(true);
     setNote(null);
+    setNews(null);
     const r = await stopAi({ kind: "fill", card: id });
-    void refreshGuard();
+    await refreshGuard();   // (the page follows the guard: the paused block below says it, so no second note)
     setBusy(false);
-    setNote(r.ok ? <>{pausedFillText(t, name)} <Link href={aiLogLink(t).href} className={linkLook}>{aiLogLink(t).text}</Link></> : t("没暂停成，请再点一次。", "Could not pause it. Please try again."));
+    if (!r.ok) setNote(t("没暂停成，请再点一次。", "Could not pause it. Please try again."));
   }
+  /** Let this job's form filling go on (the guard's resume, as the yellow bar's). The form that was open does not go on by itself. */
+  async function resumeFill() {
+    setBusy(true);
+    setNote(null);
+    setNews(null);
+    const r = await resumeAi({ kind: "fill", card: id });
+    await refreshGuard();
+    setBusy(false);
+    if (r.ok) setNews(<>{onwardFillText(t, name)} <Link href={aiLogLink(t).href} className={linkLook}>{aiLogLink(t).text}</Link></>);
+    else setNote(t("没继续成，请再点一次。", "Not resumed. Please try again."));
+  }
+  // paused again from somewhere else: the earlier "resumed" is not said any more
+  if (news && pausedHere) setNews(null);
   /** One action on the job; what went wrong is said in a sentence, never shown as the error itself. */
   async function run(action: string) {
     setBusy(true);
@@ -116,14 +137,26 @@ export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = f
         ) : applied ? job.posting && <a data-posting href={job.posting} target="_blank" rel="noreferrer" className={btn.secondary}>{t("打开链接 ↗", "Open link ↗")}</a>
           : <ApplyButtons locale={locale} a={a} size="md" here />}
       </div>
-      {stoppedRow && (
+      {pausedHere ? (
+        // this job's form filling is paused (the guard says so): the one state, with its one way back; shown whether or not its form is in a batch
+        <div data-fill-paused className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-amber-800">
+          <p className="min-w-0 break-words">
+            {t(`已暂停「${name}」的填表。`, `Form filling for ${name} is paused. `)}
+            {stoppedRow?.filled ? t(`已填的 ${stoppedRow.filled} 项留在原来的标签页，没有提交。`, `The ${stoppedRow.filled} filled in stay in that tab, not submitted. `) : ""}
+            {t("要接着填：点「继续」，再点「自动申请」（会开新标签页从头填）。也可以照下面的答案自己填。", "To go on: press \"Resume\", then \"Auto-fill application\" (it opens a new tab and starts over). Or fill it in yourself with the answers below.")}
+          </p>
+          <button type="button" data-resume-fill disabled={busy} onClick={() => void resumeFill()} aria-label={`${t("继续", "Resume")}: ${name}`} className={btn.secondary}>{t("继续", "Resume")}</button>
+        </div>
+      ) : stoppedRow && !news && (
+        // the pause was taken off since (the yellow bar, the list, the batch row): the open form does not go on by itself
         <p data-batch-stopped className="mt-2 text-sm text-amber-800">
           {stoppedRow.filled ? t(`这份表填到一半时，这个岗位的填表暂停了：已填的 ${stoppedRow.filled} 项留在原来的标签页，没有提交。`, `Form filling for this job was paused while its form was being filled: the ${stoppedRow.filled} filled in stay in that tab, not submitted.`)
             : t("这份表填到一半时，这个岗位的填表暂停了，原来的标签页没有提交。", "Form filling for this job was paused while its form was open. That tab was not submitted.")}
-          {t("可以在那一页照下面的答案自己填完；要插件重新填，先点页面上方黄条里的「看是哪几个」，给这个岗位点「继续」（已经继续了就跳过这步），再点「自动申请」，会开新标签页从头填。",
-            " You can finish it there yourself with the answers below. To have the extension fill it again: press \"Show which\" in the yellow bar at the top of the page and \"Resume\" for this job (skip this if resumed already), then \"Auto-fill application\". It opens a new tab and starts over.")}
+          {t("现在填表已经可以继续，但那张表不会自己接着填：点「自动申请」会开新标签页从头填；也可以在那一页照下面的答案自己填完。",
+            " Form filling can go on now, but that form does not continue by itself: press \"Auto-fill application\" to open a new tab and start over, or finish it in that tab yourself with the answers below.")}
         </p>
       )}
+      {news && !pausedHere && <p data-fill-news role="status" className="mt-2 text-sm text-slate-600">{news}</p>}
       <ApplyStop locale={locale} a={a} here onRemove={() => void remove()} className="mt-3" />
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
         {(applied || !job.closed) && <StageTag locale={locale} stage={applied ? "applied" : s.stage} auto={null} plain />}

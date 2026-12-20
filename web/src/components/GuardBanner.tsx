@@ -34,6 +34,8 @@ function ItemsBar() {
   const items = s.stoppedItems ?? [];
   const kinds = items.filter((i) => i.card === null);
   const jobs = items.filter((i) => i.card !== null);
+  // a job paused again since it was resumed here: "resumed" is old news (one thing at a time, the latest)
+  if (onward.some((o) => items.some((i) => i.kind === "fill" && i.card === o.card))) setOnward((x) => x.filter((o) => !items.some((i) => i.kind === "fill" && i.card === o.card)));
   if (!items.length && !onward.length) return null;
 
   const key = (i: StoppedItem) => `${i.kind}:${i.card}`;

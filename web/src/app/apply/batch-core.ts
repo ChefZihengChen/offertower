@@ -72,8 +72,17 @@ export const byHand = (i: BatchItem) => i.state === "no_form" || i.state === "ti
  *  resumes the job it hands a new pack over (switching to the old tab would not: the extension no longer holds this job). */
 export const isStopped = (i: BatchItem) => i.state === "stopped";
 
-/** What a row says. "Filled" and its numbers only after the extension reported them. */
-export function rowText(t: T, i: BatchItem, applied = false): string {
+/** The guard says this job's form filling is paused (stoppedItems has { kind: "fill", card }): the row then reads "stopped" at once, whatever
+ *  the extension last said (a form already filled, or open in another tab, is frozen all the same). The extension's own word wins once it
+ *  says "stopped" itself; a form that was sent, or could not be filled, is left as it is. */
+const FREEZABLE: ItemState[] = ["waiting", "filling", "on_focus", "filled"];
+export const withPause = (i: BatchItem, paused: boolean): BatchItem => (paused && FREEZABLE.includes(i.state) ? { ...i, state: "stopped" } : i);
+
+/** What a row says. "Filled" and its numbers only after the extension reported them.
+ *  paused: whether the guard holds this job's form filling paused right now (true), has let it go (false), or is not known (null: the
+ *  past-tense words, which are true either way). A "stopped" row after the job was resumed is not "paused" any more: that form
+ *  does not go on by itself, and the way on is said. */
+export function rowText(t: T, i: BatchItem, applied = false, paused: boolean | null = null): string {
   if (i.state === "submitted" && !i.marked) return t("✓ 已提交", "✓ Submitted");
   if (applied || i.marked) return t("已标为已投", "Marked as applied");
   switch (i.state) {
@@ -91,16 +100,23 @@ export function rowText(t: T, i: BatchItem, applied = false): string {
     case "timeout": return t("没填完，请切过去看看", "Not finished, please take a look");
     case "closed": return t("标签页关了，还没提交", "Tab closed, not submitted");
     // past tense: still true after the user resumed the job (the row stays until the job is handed over again)
-    case "stopped": return i.filled ? t(`这个岗位的填表已暂停，已填的 ${i.filled} 项留在表上，没有提交`, `Form filling for this job was paused: the ${i.filled} filled in stay on the form, not submitted`)
-      : t("这个岗位的填表已暂停，这张表没有提交", "Form filling for this job was paused, the form was not submitted");
+    case "stopped":
+      if (paused === true) return i.filled ? t(`已暂停：已填的 ${i.filled} 项留在表上，没有提交`, `Paused: the ${i.filled} filled in stay on the form, not submitted`)
+        : t("已暂停，这张表没有提交", "Paused, the form was not submitted");
+      if (paused === false) return i.filled ? t(`填表已继续，但这张表不会自己接着填（已填的 ${i.filled} 项留在原来的表上，没有提交）：点「看材料」再点「自动申请」重新填`, `Resumed, but this form does not go on by itself (the ${i.filled} filled in stay on the old form, not submitted): open "See materials" and press "Auto-fill application" to start again`)
+        : t("填表已继续，但这张表不会自己接着填，也没有提交：点「看材料」再点「自动申请」重新填", "Resumed, but this form does not go on by itself and was not submitted: open \"See materials\" and press \"Auto-fill application\" to start again");
+      return i.filled ? t(`这个岗位的填表已暂停，已填的 ${i.filled} 项留在表上，没有提交`, `Form filling for this job was paused: the ${i.filled} filled in stay on the form, not submitted`)
+        : t("这个岗位的填表已暂停，这张表没有提交", "Form filling for this job was paused, the form was not submitted");
   }
 }
 
 /** focus: switch to the tab. look: the same, worded for a form that went wrong. reopen: the tab was closed. self: the
  *  job's own page, to copy the answers. job: the job's own page, for a job whose AI was stopped: its answers, and "自动申请",
- *  which hands it over again once the user resumed it. mark: the user says it was sent. undo: take that back. */
-export type RowAction = "focus" | "look" | "reopen" | "self" | "job" | "mark" | "undo" | "pause";
-export function rowActions(i: BatchItem, applied = false): RowAction[] {
+ *  which hands it over again once the user resumed it. mark: the user says it was sent. undo: take that back.
+ *  resume: let this job's form filling go on (the guard's resume: it takes the pause off; the form itself is started again from the job's page). */
+export type RowAction = "focus" | "look" | "reopen" | "self" | "job" | "mark" | "undo" | "pause" | "resume";
+/** paused: the guard holds this job's form filling paused right now (the row then offers "resume" where it offered "pause"). */
+export function rowActions(i: BatchItem, applied = false, paused = false): RowAction[] {
   if (i.state === "submitted" && !i.marked) return [];
   if (applied || i.marked) return ["undo"];
   switch (i.state) {
@@ -113,7 +129,7 @@ export function rowActions(i: BatchItem, applied = false): RowAction[] {
     case "closed": return ["reopen", "mark"];
     // no "switch to it" or "reopen": the extension holds no pack for it any more, so the tab would not be filled (and one that was
     // closed would be opened empty and called "filling"). Going on is from the job's own page.
-    case "stopped": return ["job", "mark"];
+    case "stopped": return paused ? ["resume", "job", "mark"] : ["job", "mark"];
     default: return [];
   }
 }
@@ -144,13 +160,25 @@ export function nextOf(items: BatchItem[], applied: (id: number) => boolean): Ba
   return can.find((i) => i.state !== "waiting") ?? can[0] ?? null;
 }
 /** Nothing to continue with, but not all sent: what is left, and what the user can do about it (the rows have the buttons). */
-export function stuckText(t: T, items: BatchItem[], applied: (id: number) => boolean): string {
+export function stuckText(t: T, items: BatchItem[], applied: (id: number) => boolean, paused?: (id: number) => boolean | null): string {
   const left = items.filter((i) => !isSent(i, applied(i.card_id))), n = left.length;
   const all = (s: ItemState) => left.every((i) => i.state === s);
   if (all("no_form")) return t(`剩下 ${n} 份没找到申请表，点「自己填」可以自己填，也可以移走。`, `${n} left without a form: use "Fill it in yourself" to do it by hand or remove it.`);
   if (all("timeout")) return t(`剩下 ${n} 份插件没填完，点「自己填」按准备好的答案填。`, `${n} left that the extension did not finish: use "Fill it in yourself" and the prepared answers.`);
   if (all("closed")) return t(`剩下 ${n} 份的标签页关了，还要投就点「重新打开」。`, `${n} left with the tab closed: press "Reopen" if you still want to apply.`);
   // where to resume: the words of components/stage-text.ts (resumeAt, one job)
+  if (all("stopped") && paused && left.every((i) => paused(i.card_id) === true)) {
+    // still paused, and known to be: the rows have "Resume"
+    const it = n === 1 ? "it" : "them";
+    return t(`剩下 ${n} 份的填表暂停了。要插件重新填：先点${n === 1 ? "那一行" : "各自那一行"}的「继续」，再点「看材料」，在那一页点「自动申请」（会开新标签页从头填）。也可以照材料页的答案自己填。`,
+      `${n} left whose form filling was paused. To have the extension fill ${it} again: press "Resume" on ${n === 1 ? "its row" : "each row"}, then "See materials" and "Auto-fill application" there (it opens a new tab and starts over). Or fill ${it} in yourself with the answers there.`);
+  }
+  if (all("stopped") && paused && left.every((i) => paused(i.card_id) === false)) {
+    // resumed already: only the new start is left
+    const it = n === 1 ? "it" : "them";
+    return t(`剩下 ${n} 份的填表已继续，但这些表不会自己接着填。要插件重新填：点各自那一行的「看材料」，在那一页点「自动申请」（会开新标签页从头填）。也可以照材料页的答案自己填。`,
+      `${n} left whose form filling was resumed, but ${n === 1 ? "this form does" : "these forms do"} not go on by themselves. To have the extension fill ${it} again: press "See materials" on ${n === 1 ? "its row" : "each row"} and "Auto-fill application" there (it opens a new tab and starts over). Or fill ${it} in yourself with the answers there.`);
+  }
   if (all("stopped")) {
     const it = n === 1 ? "it" : "them";
     return t(`剩下 ${n} 份的填表暂停了。要插件重新填：先点页面上方黄条里的「看是哪几个」，给${n === 1 ? "这个岗位" : "它们"}点「继续」（已经继续了就跳过这步），再点「看材料」，在那一页点「自动申请」（会开新标签页从头填）。也可以照材料页的答案自己填。`,
