@@ -722,6 +722,14 @@ test("night2-d round 3: 'Undo Applied' on a SAVED job that moved on since (so it
   // and taken back ("I did apply"): it is the wanted one that marking makes
   assert.deepEqual(await K.reapply(U, c.a), { changed: true });
   assert.deepEqual([(await row(c.a)).decision, (await row(c.a)).applied], ["want", true]);
+  // the user decides on it again themselves (saved -> marked -> not applied -> saved -> they press "want"), then applies again and says "I did not apply":
+  // it is theirs now, not put back to saved
+  await K.unapply(U, c.a);
+  assert.equal((await row(c.a)).decision, "saved");
+  await pg.query("update cards set decision = 'want', decided_at = now() + interval '1 minute' where id = $1", [c.a]);
+  assert.deepEqual(await K.reapply(U, c.a), { changed: true });
+  assert.equal(await K.unapply(U, c.a), true);
+  assert.equal((await row(c.a)).decision, "want", "the user's own 'want' stays");
   // a job that was wanted before stays wanted through unapply
   await pg.query("update cards set applied_at = null, stage = null, stage_at = null, apply_clicked = null, unapplied = null, decision = 'want' where id = $1", [c.b]);
   await db.q("delete from card_updates where card_id = $1", [c.b]);

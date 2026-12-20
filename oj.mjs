@@ -13,6 +13,8 @@
 //                                         gives the values (use it only when the user asked you to check them; it is logged)
 //                                         profile get shows apply_auth (how far the user allows: "fill" or "materials") read-only; profile set
 //                                         with apply_auth or apply_style is refused (code user_only): only the user changes it, on the web page
+//                                         profile set: target_roles / target_places must be lists of values from `valid`; an empty list is refused
+//                                         (code bad_values, reason empty_list) unless the same file says "clear": true (the user asked to clear it)
 //                                         profile get lists in ask_user what only the user can answer on the web page (key and link), read-only the same way
 //   node oj.mjs facts get | add <file>    read the facts (each has an id) / add facts ({ source, facts })
 //   node oj.mjs facts edit <file>         put one fact right on what the user said: { source (their words), id, and any of statement, org, role, start, end, kind, category }.

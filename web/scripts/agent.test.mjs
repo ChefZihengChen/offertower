@@ -340,6 +340,22 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   assert.deepEqual(oj(["profile", "get"], env).out.profile.target_roles, [roles[0]], "still the one that was saved");
   r = oj(["profile", "set", write("places.json", { target_places: ["nowhere_zz"] })], env);
   assert.equal(r.out.code, "bad_values");
+  // an empty list or a single string would wipe the user's direction: refused, unless the AI says "clear": true on purpose
+  r = oj(["profile", "set", write("roles3.json", { target_roles: [] })], env);
+  assert.equal(r.code, 2, r.text);
+  assert.equal(r.out.code, "bad_values");
+  assert.equal(r.out.reason, "empty_list");
+  r = oj(["profile", "set", write("roles4.json", { target_roles: roles[0] })], env);
+  assert.equal(r.out.code, "bad_values");
+  assert.equal(r.out.reason, "not_a_list");
+  r = oj(["profile", "set", write("places2.json", { target_places: [] })], env);
+  assert.equal(r.out.reason, "empty_list");
+  assert.deepEqual(oj(["profile", "get"], env).out.profile.target_roles, [roles[0]], "still the one that was saved");
+  r = oj(["profile", "set", write("roles5.json", { target_roles: [], clear: true })], env);
+  assert.equal(r.code, 0, r.text);
+  assert.deepEqual(oj(["profile", "get"], env).out.profile.target_roles, [], "cleared on purpose");
+  r = oj(["profile", "set", write("roles6.json", { target_roles: [roles[0]] })], env);
+  assert.equal(r.code, 0, r.text);
   assert.match(await (await get(`${base}/today`, { headers: { "accept-language": "zh-CN,zh;q=0.9" } })).text(), /<html lang="en"/);
 
   // the user changes the wording by hand: the same check runs, and an unbacked claim blocks the PDF until it goes

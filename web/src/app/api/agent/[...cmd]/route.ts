@@ -142,7 +142,10 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
               : b.error === "bad_visa_status" ? `Nothing was saved. visa_status is not one the app knows. Use one of: ${(b.valid as string[]).join(", ")} (F-1 is f1_student), or null to clear it.` : "Nothing was saved.",
             ...(b.error === "bad_visa_status" ? { valid: b.valid } : {}),
             ...(b.error === "bad_values" ? { field: b.field, not_known: b.not_known, valid: b.valid, nothing_saved: true,
-              message: `Nothing was saved. None of the values given for ${String(b.field)} is one the app knows, so what is already there was left as it is. Use values from the list in \`valid\` (or an empty list to clear it).` } : {}) } };
+              reason: b.reason ?? "all_unknown",
+              message: b.reason === "not_a_list" ? `Nothing was saved. ${String(b.field)} must be a list (JSON array) of values from \`valid\`, not a single value; what is already there was left as it is.`
+                : b.reason === "empty_list" ? `Nothing was saved. An empty list would erase the user's answer for ${String(b.field)}. If the user really asked to clear it, send "clear": true together with the empty list; otherwise leave the field out.`
+                : `Nothing was saved. None of the values given for ${String(b.field)} is one the app knows, so what is already there was left as it is. Use values from the list in \`valid\` (an empty list needs "clear": true).` } : {}) } };
         });
         break;
       }

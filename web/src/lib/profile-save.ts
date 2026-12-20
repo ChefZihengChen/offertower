@@ -52,6 +52,12 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
   // values the app does not know are left out, and said (the user's AI otherwise believes they were saved)
   const unknownValues: Record<string, string[]> = {};
   for (const [k, known] of [["target_roles", FUNCTION], ["target_places", PLACES]] as const) {
+    // the user's AI: a list is needed (not a string), and an empty one would wipe the user's direction, so it must say `clear: true` (the app's own page needs neither)
+    if (opts.fromAgent && Object.hasOwn(b, k)) {
+      if (!Array.isArray(b[k])) return NextResponse.json({ error: "bad_values", field: k, not_known: [String(b[k]).slice(0, 40)], valid: Object.keys(known), reason: "not_a_list" }, { status: 400 });
+      if (!(b[k] as unknown[]).length && b.clear !== true && !(Array.isArray(b.clear) && b.clear.includes(k)))
+        return NextResponse.json({ error: "bad_values", field: k, not_known: [], valid: Object.keys(known), reason: "empty_list" }, { status: 400 });
+    }
     const given = Array.isArray(b[k]) ? b[k] as unknown[] : [];
     const unknown = given.filter((r) => !(typeof r === "string" && Object.hasOwn(known, r))).map((r) => String(r).slice(0, 40));
     if (unknown.length) unknownValues[k] = unknown;
@@ -65,7 +71,7 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
   if ("degree" in b) put("degree", ["bachelor", "master", "phd", "other"].includes(String(b.degree)) ? b.degree : null);
   if ("seeking" in b) {
     // internship, full-time or both (profiles.seeking); null goes back to the answer worked out from the graduation date
-    if (b.seeking !== null && !(typeof b.seeking === "string" && b.seeking in SEEKING)) return bad("bad_request");
+    if (b.seeking !== null && !(typeof b.seeking === "string" && Object.hasOwn(SEEKING, b.seeking))) return bad("bad_request");
     put("seeking", b.seeking);
   }
   // There is no daily goal any more (DEC-017): a value sent for it (an old skill, an old page) is left out, and the answer says so.

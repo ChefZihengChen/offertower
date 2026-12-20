@@ -1,6 +1,7 @@
-// The "ready to apply" list after "I applied" (night-run round 3): the row stays where it is, said as applied with its buttons off, for the
-// 5 seconds of the Undo, so the next row does not move under the pointer and a second press cannot mark it too. A real server of its own
-// (its own data folder and build folder) and a real browser; the jobs are invented and written into this test's own database.
+// The "ready to apply" list after "I applied" (night-run rounds 3 and 4): the row stays exactly as it was (same content, same height), greyed,
+// with its links and buttons off, for the 5 seconds of the Undo, so the next row does not move under the pointer and a second press cannot
+// mark it too. A real server of its own (its own data folder and build folder) and a real browser, on a wide window and on a phone-wide one;
+// the jobs are invented and written into this test's own database.
 // Needs Playwright (NODE_PATH=~/.cache/open-jobhunt/playwright/node_modules); without it the browser part is skipped, which is not a pass.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -22,10 +23,11 @@ const freePort = () => new Promise((ok) => { const s = net.createServer(); s.lis
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const JOBS = [
   ["greenhouse:lumenfield:101", "Lumenfield Analytics", "Data Analyst, New Grad"], ["greenhouse:quillstone:102", "Quillstone Software", "Product Analyst"],
-  ["greenhouse:brightwater:105", "Brightwater Labs", "Junior Data Analyst"],
+  ["greenhouse:brightwater:105", "Brightwater Labs", "Junior Data Analyst"], ["greenhouse:lantern:106", "Lantern Cooperative", "Business Analyst"],
+  ["greenhouse:redmaple:107", "Red Maple Retail Group", "Merchandising Analyst"],
 ];
 
-test("after 'I applied' the row stays in place for the Undo; a second press at the same place does not mark the next row", { timeout: 600_000, skip: chromium ? false : "playwright is not installed" }, async (t) => {
+test("after 'I applied' the row stays as it was for the Undo (same height); a second press at the same place does not mark the next row", { timeout: 600_000, skip: chromium ? false : "playwright is not installed" }, async (t) => {
   const DATA = fs.mkdtempSync(path.join(os.tmpdir(), "oj-ready-hold-"));
   fs.mkdirSync(path.join(WEB, "..", ".oj"), { recursive: true });
   const WORK = fs.mkdtempSync(path.join(WEB, "..", ".oj", "test-ready-hold-"));
@@ -56,7 +58,7 @@ test("after 'I applied' the row stays in place for the Undo; a second press at t
   const imported = spawnSync(process.execPath, [path.join(WEB, "..", "oj.mjs"), "jobs", "import", lib, "--json"], { env: { ...process.env, OJ_DATA_DIR: DATA, OJ_URL: base }, encoding: "utf8" });
   assert.equal(imported.status, 0, imported.stdout + imported.stderr);
 
-  // three ready jobs, written straight into this test's database (the first one is the newest "want", so the list order is theirs)
+  // ready jobs, written straight into this test's database
   await stop();
   const ids = [];
   {
@@ -75,45 +77,62 @@ test("after 'I applied' the row stays in place for the Undo; a second press at t
   }
   await start();
 
+  // the jobs the app has as applied to (the AI door's list: card numbers)
+  const appliedCards = () => {
+    const r = spawnSync(process.execPath, [path.join(WEB, "..", "oj.mjs"), "applied", "list", "--json"], { env: { ...process.env, OJ_DATA_DIR: DATA, OJ_URL: base }, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    return JSON.parse(r.stdout).jobs.map((j) => Number(j.card)).sort((a, b) => a - b);
+  };
+
   const browser = await chromium.launch({ headless: true, args: ["--use-mock-keychain", "--password-store=basic", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"] });
   t.after(() => browser.close());
-  const ctx = await browser.newContext({ viewport: { width: 1200, height: 900 }, reducedMotion: "reduce" });
-  await ctx.addCookies([{ name: "lang", value: "zh", url: base }]);
-  await ctx.route((u) => u.hostname !== "127.0.0.1", (r) => r.abort());
-  const page = await ctx.newPage();
-  page.setDefaultTimeout(30_000);
-  const errors = [];
-  page.on("pageerror", (x) => errors.push(String(x)));
   // (the dev server compiles a route the first time it is asked: warm the one the press uses, with a harmless call, so that the timing below is the page's)
   assert.equal((await post(`/api/cards/${ids[0]}`, { action: "apply_click" })).status, 200);
-  await page.goto(`${base}/apply`);
-  await page.locator("[data-ready-row]").first().waitFor();
-  const order = () => page.locator("[data-ready-row]").evaluateAll((x) => x.map((e) => Number(e.dataset.readyRow)));
-  const before = await order();
-  assert.equal(before.length, 3, "three ready jobs");
-  const [first, second] = before;
-  const row = (id) => page.locator(`[data-ready-row="${id}"]`);
-  const box = await row(first).locator("[data-applied]").boundingBox();
 
-  await row(first).locator("[data-applied]").click();
-  await sleep(300);
-  // 300 ms later: the first row is still there, in the first place, said as applied; the second has not moved
-  assert.deepEqual(await order(), before, "the same three rows in the same order");
-  assert.equal(await row(first).locator("[data-applied]").count() === 0 || await row(first).locator("[data-applied]").isDisabled(), true, "its button is off at once");
-  await row(first).locator("[data-ready-held]").waitFor({ state: "attached", timeout: 3000 }).catch(() => {});
-  assert.equal(await page.locator(`[data-ready-row="${first}"][data-ready-held]`).count(), 1, "the first row is held in place");
-  assert.match(await row(first).innerText(), /已投/);
-  assert.equal(await row(second).locator("[data-applied]").isEnabled(), true, "the second row is untouched");
-  // a second press where the first row's button was: it lands on the held row, so nothing is marked
-  await sleep(250);
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  await sleep(600);
-  assert.deepEqual(await order(), before, "still the same rows");
-  assert.equal(await row(second).locator("[data-applied]").isEnabled(), true, "the second row was not marked by the second press");
-  assert.equal(await page.locator(`[data-ready-row="${second}"][data-ready-held]`).count(), 0);
-  // when the Undo is over the held row goes, and the others stay
-  await page.locator(`[data-ready-row="${first}"]`).waitFor({ state: "detached", timeout: 15_000 });
-  assert.deepEqual(await order(), before.slice(1));
-  assert.deepEqual(errors, []);
-  await ctx.close();
+  const alreadyApplied = [];
+  for (const width of [1200, 375]) {
+    const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+    await ctx.addCookies([{ name: "lang", value: "zh", url: base }]);
+    await ctx.route((u) => u.hostname !== "127.0.0.1", (r) => r.abort());
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(30_000);
+    const errors = [];
+    page.on("pageerror", (x) => errors.push(String(x)));
+    await page.goto(`${base}/apply`);
+    await page.locator("[data-ready-row]").first().waitFor();
+    const order = () => page.locator("[data-ready-row]").evaluateAll((x) => x.map((e) => Number(e.dataset.readyRow)));
+    const before = await order();
+    assert.equal(before.length, JOBS.length - alreadyApplied.length, `${width}: the jobs not applied to yet`);
+    const [first, second] = before;
+    const row = (id) => page.locator(`[data-ready-row="${id}"]`);
+    const top = async (id) => (await row(id).boundingBox());
+    const firstBox = await top(first), secondBox = await top(second);
+    const button = await row(first).locator("[data-applied]").boundingBox();
+
+    await row(first).locator("[data-applied]").click();
+    await sleep(300);
+    // 300 ms later: the first row is still there, in the first place, as tall as before, said as applied; the second has not moved at all
+    assert.deepEqual(await order(), before, `${width}: the same rows in the same order`);
+    assert.equal(await page.locator(`[data-ready-row="${first}"][data-ready-held]`).count(), 1, `${width}: the first row is held in place`);
+    assert.match(await row(first).innerText(), /已投/);
+    const firstNow = await top(first), secondNow = await top(second);
+    assert.ok(Math.abs(firstNow.height - firstBox.height) <= 2, `${width}: the held row is as tall as before (${firstBox.height} -> ${firstNow.height})`);
+    assert.ok(Math.abs(secondNow.y - secondBox.y) <= 2, `${width}: the second row did not move (${secondBox.y} -> ${secondNow.y})`);
+    assert.equal(await row(second).locator("[data-applied]").isEnabled(), true, `${width}: the second row is untouched`);
+    // a second press where the first row's button was, and one on the company name of the row now under the pointer's old place: nothing is marked, no other page opens
+    await sleep(250);
+    await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
+    await page.mouse.click(secondBox.x + 20, secondBox.y + 12);   // (the pointer is where the second row's first line was)
+    await sleep(600);
+    assert.match(page.url(), /\/apply\/?$/, `${width}: still on the list (no job page opened by a second press)`);
+    assert.deepEqual(await order(), before, `${width}: still the same rows`);
+    assert.equal(await page.locator(`[data-ready-row="${second}"][data-ready-held]`).count(), 0);
+    assert.deepEqual(appliedCards(), [...alreadyApplied, first].sort((a, b) => a - b), `${width}: only the first job is marked applied, the second is not`);
+    // when the Undo is over the held row goes, and the others stay
+    await page.locator(`[data-ready-row="${first}"]`).waitFor({ state: "detached", timeout: 15_000 });
+    assert.deepEqual(await order(), before.slice(1));
+    assert.deepEqual(errors, []);
+    alreadyApplied.push(first);
+    await ctx.close();
+  }
 });

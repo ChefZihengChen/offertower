@@ -77,6 +77,8 @@ export type MailChange = { id: number; from: Stage | null; to: Stage; subject: s
 export type TrackItem = JobLine & {
   url: string | null; applied_at: string; stage_at: string; note: string | null; next_step: string | null; due_on: string | null;
   snooze_until: string | null; same_company: number; pending: number; reminder: Reminder; mail_change: MailChange | null;
+  /** where "I did not apply" puts it: the saved list (it came from there and is still as the mark left it) or the to-apply list */
+  back_to: "saved" | "ready";
 };
 export type Proposal = {
   id: number; source: Source; to_stage: Stage; summary: string | null; email_subject: string | null; email_date: string | null; due_on: string | null;
@@ -142,7 +144,10 @@ export function trackWith({ q, one }: Db) {
               c.note, c.next_step, c.due_on::text, c.snooze_until::text,
               ($2::date - (coalesce(c.stage_at, c.applied_at) at time zone $3)::date)::int as quiet_days,
               (c.due_on - $2::date)::int as due_in,
-              (select count(*)::int from card_updates u where u.card_id = c.id and u.status = 'proposed' and u.to_stage <> coalesce(c.stage, 'applied')) as pending
+              (select count(*)::int from card_updates u where u.card_id = c.id and u.status = 'proposed' and u.to_stage <> coalesce(c.stage, 'applied')) as pending,
+              case when c.decision = 'want' and exists (select 1 from (select from_decision, to_decided_at from card_updates m where m.card_id = c.id and m.user_id = c.user_id
+                     and m.from_stage is null and m.to_stage = 'applied' and m.status = 'confirmed' and m.undone_at is null order by m.id desc limit 1) k
+                     where k.from_decision = 'saved' and (k.to_decided_at is null or k.to_decided_at = c.decided_at)) then 'saved' else 'ready' end as back_to
          ${FROM} where c.user_id = $1 and c.applied_at is not null`, [userId, today, tz]);
     const per = new Map<string, number>();
     for (const r of rows) { const k = clean(r.company).toLowerCase(); per.set(k, (per.get(k) ?? 0) + 1); }
@@ -282,15 +287,17 @@ export function trackWith({ q, one }: Db) {
     if (!c) return null;
     if (c.applied_at) return { changed: false };
     // a job applied to straight from the saved list becomes a wanted one of today
+    const stamp = new Date().toISOString();
     await q(`update cards set applied_at = case when $3 then coalesce(apply_clicked, now()) else now() end, apply_clicked = coalesce(apply_clicked, now()),
-                              decision = case when decision = 'saved' then 'want' else decision end, decided_at = case when decision = 'saved' then now() else decided_at end,
+                              decision = case when decision = 'saved' then 'want' else decision end, decided_at = case when decision = 'saved' then $4::timestamptz else decided_at end,
                               stage = 'applied', stage_at = case when $3 then coalesce(apply_clicked, now()) else now() end, ask_dismissed_at = null, unapplied = null
-              where id = $1 and user_id = $2`, [cardId, userId, fromClick]);
-    // from_decision / from_decided_at: only for a saved job (it became a wanted one just now), so the Undo can put it back
+              where id = $1 and user_id = $2`, [cardId, userId, fromClick, stamp]);
+    // from_decision / from_decided_at: only for a saved job (it became a wanted one just now), so the Undo can put it back; to_decided_at is the
+    // date this mark wrote, so that it is put back only while the job is still the one this mark made (not after the user decided again)
     const wasSaved = c.decision === "saved";
-    await q(`insert into card_updates (card_id, user_id, from_stage, to_stage, source, status, decided_at, from_decision, from_decided_at)
-             values ($1, $2, null, 'applied', $3, 'confirmed', now(), $4, $5::timestamptz)`,
-      [cardId, userId, source, wasSaved ? c.decision : null, wasSaved ? c.decided_at : null]);
+    await q(`insert into card_updates (card_id, user_id, from_stage, to_stage, source, status, decided_at, from_decision, from_decided_at, to_decided_at)
+             values ($1, $2, null, 'applied', $3, 'confirmed', now(), $4, $5::timestamptz, $6::timestamptz)`,
+      [cardId, userId, source, wasSaved ? c.decision : null, wasSaved ? c.decided_at : null, wasSaved ? stamp : null]);
     return { changed: true };
   }
 
@@ -307,11 +314,13 @@ export function trackWith({ q, one }: Db) {
     // a job that was saved before "I applied" (which made it a wanted one) goes back to saved: "not applied after all" must not leave it wanted
     // (a wanted job gets a tailor task, and the page says the AI is on it). Only while it is still the wanted one that mark made.
     // (the latest mark of this job only: an older one must not change what a later mark of a wanted job left)
-    const mark = await one<{ id: number; from_decision: string | null; from_decided_at: string | null }>(
-      `select id::int, from_decision, from_decided_at::text from card_updates
+    // ...and only while the card still has the date that mark wrote: a job the user decided on again since (and then marked applied again) is theirs now
+    const mark = await one<{ id: number; from_decision: string | null; from_decided_at: string | null; to_decided_at: string | null }>(
+      `select id::int, from_decision, from_decided_at::text, to_decided_at::text from card_updates
         where card_id = $1 and user_id = $2 and from_stage is null and to_stage = 'applied' and status = 'confirmed' and undone_at is null order by id desc limit 1`, [cardId, userId]);
     if (mark?.from_decision) {
-      await q(`update cards set decision = $3, decided_at = $4::timestamptz where id = $1 and user_id = $2 and decision = 'want'`, [cardId, userId, mark.from_decision, mark.from_decided_at]);
+      await q(`update cards set decision = $3, decided_at = $4::timestamptz where id = $1 and user_id = $2 and decision = 'want' and ($5::timestamptz is null or decided_at = $5::timestamptz)`,
+        [cardId, userId, mark.from_decision, mark.from_decided_at, mark.to_decided_at]);
     }
     return true;
   }
@@ -321,17 +330,17 @@ export function trackWith({ q, one }: Db) {
    *  "apply" that the mark itself made (the same moment as the date) is forgotten. Only while this click is still the latest change;
    *  otherwise (the job moved on, or it was marked some other way) it falls back to unapply. */
   async function undoMark(userId: string, cardId: number) {
-    const last = await one<{ id: number; source: Source; from_stage: Stage | null; from_decision: string | null; from_decided_at: string | null }>(
-      `select id::int, source, from_stage, from_decision, from_decided_at::text from card_updates
+    const last = await one<{ id: number; source: Source; from_stage: Stage | null; from_decision: string | null; from_decided_at: string | null; to_decided_at: string | null }>(
+      `select id::int, source, from_stage, from_decision, from_decided_at::text, to_decided_at::text from card_updates
         where card_id = $1 and user_id = $2 and status = 'confirmed' and undone_at is null order by id desc limit 1`, [cardId, userId]);
     if (!last || last.source !== "user" || last.from_stage !== null) return unapply(userId, cardId);
     const r = await one<{ id: number }>(
       `update cards set apply_clicked = case when apply_clicked = applied_at then null else apply_clicked end,
               applied_at = null, stage = null, stage_at = null, due_on = null, snooze_until = null, unapplied = null, ask_dismissed_at = null,
-              decision = case when $3::text = 'saved' and decision = 'want' then 'saved' else decision end,
-              decided_at = case when $3::text = 'saved' and decision = 'want' then $4::timestamptz else decided_at end
+              decision = case when $3::text = 'saved' and decision = 'want' and ($5::timestamptz is null or decided_at = $5::timestamptz) then 'saved' else decision end,
+              decided_at = case when $3::text = 'saved' and decision = 'want' and ($5::timestamptz is null or decided_at = $5::timestamptz) then $4::timestamptz else decided_at end
         where id = $1 and user_id = $2 and applied_at is not null and (stage is null or stage = 'applied') returning id::int`,
-      [cardId, userId, last.from_decision, last.from_decided_at]);
+      [cardId, userId, last.from_decision, last.from_decided_at, last.to_decided_at]);
     if (!r) return unapply(userId, cardId);
     await q("delete from card_updates where id = $1", [last.id]);
     return true;
@@ -346,7 +355,9 @@ export function trackWith({ q, one }: Db) {
         where id = $1 and user_id = $2 and applied_at is null and unapplied is not null returning id::int`, [cardId, userId]);
     if (r) {
       // applied again: a job that went back to saved (see unapply) is a wanted one again, as marking it applied makes it
-      await q("update cards set decision = 'want', decided_at = now() where id = $1 and user_id = $2 and decision = 'saved'", [cardId, userId]);
+      // (with the date the first mark wrote, so that "I did not apply" again finds it as that mark left it)
+      await q(`update cards set decision = 'want', decided_at = coalesce((select to_decided_at from card_updates where card_id = $1 and user_id = $2 and from_stage is null and to_stage = 'applied'
+                  and status = 'confirmed' and undone_at is null order by id desc limit 1), now()) where id = $1 and user_id = $2 and decision = 'saved'`, [cardId, userId]);
       return { changed: true };
     }
     return markApplied(userId, cardId, "user");

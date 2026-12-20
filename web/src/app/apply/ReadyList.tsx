@@ -71,6 +71,8 @@ function ReadyRow({ locale, job, quota, ai, fresh, shown, show, held, hold }: { 
   const s = useJob(job, { locale, quota, view: "apply" });
   const a = useAutoApply(job, shown, show);
   const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const [frozen, setFrozen] = useState(0);
   const name = job.company || job.title, about = [job.company, job.title].filter(Boolean).join(" · ");
   const ref = { cardId: job.cardId };
 
@@ -92,6 +94,7 @@ function ReadyRow({ locale, job, quota, ai, fresh, shown, show, held, hold }: { 
   async function applied() {
     if (held) return;
     mine.current = true;
+    setFrozen(box.current?.offsetHeight ?? 0);   // the height it has now: the held row keeps it
     hold(job, true);   // this row stays (buttons off) while the Undo is there
     if (!(await send("applied"))) { mine.current = false; hold(job, false); return; }
     tellMark(job.cardId, true);   // saved: the extension's batch says the same
@@ -105,18 +108,15 @@ function ReadyRow({ locale, job, quota, ai, fresh, shown, show, held, hold }: { 
     toast({ text: t(`已移除「${name}」`, `${name} removed`), actions: job.written ? [{ text: t("撤销", "Undo"), run: () => void send("restore") }] : undefined });
   }
 
-  // just marked as applied: the row stays in place, said as done, nothing to press
-  if (held && s.stage !== "ready" && s.stage !== "closed") return (
-    <div data-ready-row={job.cardId} data-ready-held className="px-4 py-3 text-slate-500">
-      <p className="break-words"><b className="font-medium">{companyWord(t, job.company)}</b> <span className="text-sm">{job.title}</span> <span className={tag.good}>{t("已投", "Applied")}</span></p>
-    </div>
-  );
-  if (s.stage !== "ready" && s.stage !== "closed") return null;
+  // just marked as applied: the row stays exactly as it was (same content, same height), greyed, every link and button off, "Applied" in
+  // place of "I applied", until the Undo is over: nothing under it moves, so a second press cannot land on the next job
+  if (s.stage !== "ready" && s.stage !== "closed" && !held) return null;
   const closed = s.stage === "closed";
   const small = `inline-flex min-h-10 items-center whitespace-nowrap text-sm sm:min-h-8`;
   const named = (w: string) => t(`${w}：${about}`, `${w}: ${about}`);
   return (
-    <div data-ready-row={job.cardId} className={`px-4 py-3 ${closed ? "bg-slate-50" : ""}`}>
+    <div ref={box} data-ready-row={job.cardId} {...(held ? { "data-ready-held": "true", "aria-disabled": true, inert: true } : {})} style={held && frozen ? { minHeight: frozen } : undefined}
+      className={`px-4 py-3 ${closed ? "bg-slate-50" : ""} ${held ? "pointer-events-none opacity-60" : ""}`}>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
         <div className="min-w-0 sm:flex-1">
           <p className="break-words"><Link href={`/apply/${job.cardId}`} className={`rounded-sm hover:underline ${focusRing}`}><b className="font-medium">{companyWord(t, job.company)}</b> <span className="text-sm text-slate-700 max-sm:block sm:ml-1">{job.title}</span></Link></p>
@@ -132,7 +132,7 @@ function ReadyRow({ locale, job, quota, ai, fresh, shown, show, held, hold }: { 
       <div className="mt-1 flex flex-wrap items-center gap-x-5 max-sm:justify-between">
         {/* a job without a link has "see materials" as its main button already (ApplyButtons) */}
         {job.written && (closed || !!job.posting || canFill(job)) && <Link href={`/apply/${job.cardId}`} aria-label={named(t("看材料", "See materials"))} className={`${small} ${link}`}>{t("看材料", "See materials")}</Link>}
-        {!closed && <button type="button" data-applied onClick={() => void applied()} disabled={busy || held} aria-label={named(t("我已投", "I applied"))} className={`${small} ${btn.text}`}>{t("我已投", "I applied")}</button>}
+        {!closed && <button type="button" data-applied onClick={() => void applied()} disabled={busy || held} aria-label={named(held ? t("已投", "Applied") : t("我已投", "I applied"))} className={`${small} ${btn.text}`}>{held ? t("已投", "Applied") : t("我已投", "I applied")}</button>}
         <button type="button" data-remove onClick={() => void remove()} disabled={busy} aria-label={named(t("移除", "Remove"))} className={`${small} ${btn.text}`}>{t("移除", "Remove")}</button>
         {job.opened && <span className="text-sm text-slate-500 sm:ml-auto">{t(`${job.opened} 打开过`, `Opened ${job.opened}`)}</span>}
       </div>

@@ -864,10 +864,15 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
       const r = ready(page, ids[C]);
       for (const [button, stage] of [["[data-applied]", "applied"], ["[data-remove]", null]]) {
         await r.locator(button).click();
-        await r.waitFor({ state: "detached" });
+        // "I applied": the row stays where it is for the 5 seconds of the undo (said as applied, nothing to press); "remove": the row goes at once
+        if (stage === "applied") await page.locator(`[data-ready-row="${ids[C]}"][data-ready-held]`).waitFor();
+        else await r.waitFor({ state: "detached" });
         await until(async () => (await at(ids[C])) === stage, `${button}: ${stage}`);
         await page.locator("[data-toast]").getByRole("button", { name: "撤销" }).click();
         await r.waitFor();
+        // back as a row that can be pressed, no longer held
+        await page.locator(`[data-ready-row="${ids[C]}"][data-ready-held]`).waitFor({ state: "detached" });
+        if (stage === "applied") assert.equal(await r.locator("[data-applied]").isEnabled(), true, "the button works again after the undo");
         await reach(ids[C], "ready");
       }
       assert.equal(s.calls().length, 0, "put back, not written again");
