@@ -5,11 +5,14 @@ This project is about personal data, so the repository checks itself before anyt
 
 ## What runs in CI / CI 跑什么
 
-On every pull request and every push to `main` (`.github/workflows/ci.yml`):
+`tools/merge-prs.sh` runs all of the checks below on your own computer before it merges anything. GitHub runs them
+again after each push to `main`, as a last check (not on every push to a pull request, to save Actions minutes);
+any branch can also be checked by hand under Actions > Run workflow.
 
-- **test**: `npm test` (web + tools), `npm run typecheck`, `npm run lint`, the browser extension tests in a real
-  headless Chromium (the job fails if they skip), and `pipeline/test_*.py`.
-- **privacy**:
+- **test** (`.github/workflows/ci.yml`, skipped when only docs, Markdown or pictures changed): `npm test` (web +
+  tools), `npm run typecheck`, `npm run lint`, the browser extension tests in a real headless Chromium (the job
+  fails if they skip), and `pipeline/test_*.py`.
+- **privacy** (`.github/workflows/privacy.yml`, after every push to `main`):
   - `node tools/privacy-scan.mjs` looks at every tracked file and every commit for real emails, phone numbers,
     home folder paths (`/Users/<name>`), LinkedIn profiles, this repository's own URL, API keys, private keys, and
     files that must never be committed (`.devdata/`, `.env`, `*.db`, resumes as PDF/Word, `CLAUDE.local.md`).
