@@ -32,6 +32,58 @@ test("which extension versions can open a batch", () => {
   for (const v of ["0.3.9", "0.3", "", null, undefined, "x"]) assert.ok(!B.canBatch(v), String(v));
 });
 
+test("which extension versions can take jobs into an open batch (the queue)", () => {
+  for (const v of ["0.5.0", "0.5", "0.5.1", "0.10.0", "1.0.0"]) assert.ok(B.canQueue(v), v);
+  for (const v of ["0.4.9", "0.4.0", "0.4", "0.3.9", "", null, undefined, "x"]) assert.ok(!B.canQueue(v), String(v));
+});
+
+test("with an extension that can queue, every job it can fill is lined up; an older one gets the first five; the words say so", () => {
+  const ready = Array.from({ length: 12 }, (_, n) => ({ id: n + 1, by: "extension" })).concat({ id: 20, by: "account" });
+  const plan = (o) => B.planOf({ auth: "fill", version: "0.5.0", noHeader: false, ready, ...o });
+  assert.deepEqual(plan(), { mode: "batch", ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], total: 12, self: 1 });
+  assert.deepEqual(plan({ version: "0.4.9" }), { mode: "batch", ids: [1, 2, 3, 4, 5], total: 12, self: 1 });
+  assert.deepEqual(plan({ auth: "materials" }), { mode: "one", old: false });
+  assert.deepEqual(plan({ noHeader: true }), { mode: "header" });
+  assert.deepEqual(B.startWords(en, 12, 12, true), { button: "Start auto-fill (12 jobs)", note: "Every finished job is lined up; 5 forms are open at a time, and when you send or close one, the next opens in a background tab." });
+  assert.equal(B.startWords(zh, 12, 12, true).button, "开始自动申请（共 12 份）");
+  assert.equal(B.startWords(zh, 12, 12, true).note, "写好的全部排上队；浏览器里一次开 5 张表，你投完或关掉一张，下一张会在后台标签页打开。");
+  assert.equal(B.startWords(zh, 12, 5, false).note, "想把剩下的也排上队：在 Chrome 打开 chrome://extensions，点 Open JobHunt 上的刷新按钮，再回来刷新这一页。");
+  assert.equal(B.startWords(en, 12, 5, false).note, "To line up the rest too: open chrome://extensions in Chrome, press the reload button on Open JobHunt, then refresh this page.");
+  assert.equal(B.liningText(zh, 3, 12), "正在排队：已交给插件 3 / 12 份，这几秒别关这一页");
+  assert.equal(B.liningText(en, 3, 12), "Lining up: 3 of 12 handed to the extension, keep this page open for a few seconds");
+  assert.equal(B.startWords(en, 2, 2, true).button, "Start auto-fill (2 jobs)");
+  assert.equal(B.startWords(zh, 12, 5, false).button, "一次打开前 5 份（共 12 份）", "an old extension: as before");
+  assert.equal(B.startWords(zh, 4, 4, false).button, "一次打开 4 份");
+  assert.equal(B.startWords(zh, 4, 4, false).note, "");
+  assert.equal(B.queuedText(zh, 7), "还有 7 份等前面投完再排上，这一页开着就会接着排");
+  assert.equal(B.queuedText(en, 7), "7 more wait until earlier ones are done; they are added while this page stays open");
+});
+
+test("the queue (jobs the extension had no room for): what drops out, when it is tried again, and how it is read back from sessionStorage", () => {
+  const ready = Array.from({ length: 12 }, (_, n) => ({ id: n + 1, by: "extension" }));
+  const no = () => false;
+  const run = (o) => B.cleanQueue({ queue: [6, 7, 8, 9, 10, 11, 12], items: [1, 2, 3, 4, 5].map((card_id) => item({ card_id, state: "filling" })), ready, applied: no, paused: no, ...o });
+  assert.deepEqual(run(), { live: [6, 7, 8, 9, 10, 11, 12], drop: [] });
+  // a job marked applied, a job whose own AI is paused, and one that is no longer a job to fill leave the queue without being handed over
+  assert.deepEqual(run({ items: [], applied: (id) => id === 6, paused: (id) => id === 7, ready: ready.filter((j) => j.id !== 8) }), { live: [9, 10, 11, 12], drop: [6, 7, 8] });
+  assert.deepEqual(run({ items: [item({ card_id: 6, state: "waiting" })] }).drop, [6], "already in the batch");
+  assert.deepEqual(run({ queue: [] }), { live: [], drop: [] });
+  // tried again only when something that may make room changed
+  const five = (state) => [1, 2, 3, 4, 5].map((card_id) => item({ card_id, state }));
+  const key = (items, applied = no) => B.roomKey(items, applied);
+  assert.equal(key(five("filling")), key(five("on_focus")), "a form being filled or switched to changes nothing");
+  assert.notEqual(key(five("filling")), key([item({ card_id: 1, state: "submitted" }), ...five("filling").slice(1)]), "one sent");
+  assert.notEqual(key(five("filling")), key(five("filling"), (id) => id === 2), "one marked applied");
+  assert.notEqual(key(five("filling")), key([item({ card_id: 1, state: "closed" }), ...five("filling").slice(1)]), "a closed tab");
+  assert.notEqual(key(five("filling")), key([item({ card_id: 1, state: "stopped" }), ...five("filling").slice(1)]), "a paused job");
+  assert.notEqual(key(five("filling")), key([...five("filling"), item({ card_id: 9, state: "waiting" })]), "a job added");
+  assert.equal(B.openCount([item({ state: "waiting" }), item({ card_id: 2, state: "on_focus" }), item({ card_id: 3, state: "submitted" }), item({ card_id: 4, state: "timeout" })], no), 2);
+  // the stored queue: only job numbers, once each, in order; anything else is ignored
+  assert.deepEqual(B.parseQueue("[6,7,7,8]"), [6, 7, 8]);
+  assert.deepEqual(B.parseQueue('[6,"7",null,-1,0,1.5,{"a":1},9]'), [6, 9]);
+  for (const bad of [null, undefined, "", "nope", "{}", '"x"', "7"]) assert.deepEqual(B.parseQueue(bad), [], String(bad));
+});
+
 test("what Start applying does, by what the user allows and what the extension can do", () => {
   const ready = [1, 2, 3, 4, 5, 6, 7].map((id) => ({ id, by: "extension" })).concat({ id: 8, by: "account" }, { id: 9, by: "other" });
   const plan = (o) => B.planOf({ auth: "fill", version: "0.4.0", noHeader: false, ready, ...o });
@@ -440,6 +492,48 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     const fits = async (page, where) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${where}: nothing sticks out on a phone`);
     const sent = (page, type) => page.evaluate((x) => window.__sent.filter((m) => m.type === x), type);
 
+    // an extension that can queue (0.5.0): all of them are handed over at once, the five that fit first; what it has no room for waits, and is added when a place is free
+    await tb.test("0.5.0: five first, the others one by one; the one with no room waits in the queue and goes in when one is sent", async () => {
+      const { page: q, ctx: c, errors: errs } = await open({ ext: "0.5.0" });
+      await q.goto(`${base}/apply`);
+      await q.locator("[data-start-batch]:enabled").waitFor();
+      assert.equal(await q.locator("[data-start-batch]").innerText(), "开始自动申请（共 6 份）");
+      assert.equal(await q.locator("[data-start-note]").innerText(), "写好的全部排上队；浏览器里一次开 5 张表，你投完或关掉一张，下一张会在后台标签页打开。");
+      await q.evaluate(() => { window.__cap = 5; });   // the extension has room for five
+      await q.locator("[data-start-batch]").click();
+      await q.locator("[data-batch-queued]").waitFor();
+      const starts = await sent(q, "batch-start");
+      assert.equal(starts.length, 1);
+      assert.equal(starts[0].payload.packs.length, 5, "the first five at once");
+      const adds = await sent(q, "batch-add");
+      assert.equal(adds.length >= 1 && adds[0].payload.packs.length, 1, "the others one at a time");
+      assert.equal(await q.locator("[data-batch-row]").count(), 5);
+      assert.equal(await q.locator("[data-batch-queued]").innerText(), "还有 1 份等前面投完再排上，这一页开着就会接着排");
+      assert.match(await q.locator("[data-batch] h2").innerText(), /已提交 0 \/ 6/, "the whole batch, not five");
+      assert.deepEqual(await q.evaluate(() => JSON.parse(sessionStorage.getItem("oj-apply-queue"))), [adds[0].payload.packs[0].card_id]);
+      // one is sent: there is room, so the waiting one goes in without a click
+      const ids = await q.locator("[data-batch-row]").evaluateAll((x) => x.map((e) => Number(e.dataset.batchRow)));
+      await q.evaluate((id) => window.__push({ [id]: { state: "submitted" } }), ids[0]);
+      await q.waitForFunction(() => document.querySelectorAll("[data-batch-row]").length === 6);
+      assert.equal(await q.locator("[data-batch-queued]").count(), 0);
+      assert.equal(await q.evaluate(() => sessionStorage.getItem("oj-apply-queue")), null, "the queue is empty");
+      assert.match(await q.locator("[data-batch] h2").innerText(), /已提交 1 \/ 6/);
+      assert.deepEqual(errs, []);
+      await c.close();
+    });
+    await tb.test("an extension before 0.5.0: the first five only, and the way to update it", async () => {
+      const { page: q, ctx: c } = await open({ ext: "0.4.0" });
+      await q.goto(`${base}/apply`);
+      await q.locator("[data-start-batch]:enabled").waitFor();
+      assert.equal(await q.locator("[data-start-batch]").innerText(), "一次打开前 5 份（共 6 份）");
+      assert.match(await q.locator("[data-start-note]").innerText(), /chrome:\/\/extensions.*Open JobHunt.*刷新按钮/);
+      await q.locator("[data-start-batch]").click();
+      await q.locator("[data-batch]").waitFor();
+      assert.equal((await sent(q, "batch-add")).length, 0, "no batch-add to an extension that does not know it");
+      assert.equal(await q.locator("[data-batch-row]").count(), 5);
+      await c.close();
+    });
+
     // the start button, then the batch
     const { page, errors, ctx } = await open();
     await page.goto(`${base}/apply`);
@@ -587,6 +681,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     await ctx.addCookies([{ name: "lang", value: "en", url: base }]);
     await page.goto(`${base}/apply`);
     await page.locator("[data-batch]").waitFor();
+    await row(2).getByText(/Resumed, but this form/).waitFor();   // (the guard's first answer comes a moment after the page is drawn)
     assert.match(await row(2).innerText(), /Resumed, but this form does not go on by itself \(the 9 filled in stay on the old form, not submitted\)[\s\S]*See materials →/);
     await shot(page, "apply-batch-en");
     await page.setViewportSize({ width: 375, height: 800 });
@@ -634,7 +729,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     const all = (patch) => page.evaluate(([x, p]) => window.__push(Object.fromEntries(x.map((i) => [i, p]))), [ids, patch]);
     await all({ state: "submitted" });
     await page.getByText("这批 4 份都投了。").waitFor();
-    assert.equal(await page.locator("[data-batch-more]").innerText(), "再开 1 份 →");
+    assert.equal(await page.locator("[data-batch-more]").innerText(), "接着自动申请（共 1 份）→");
     assert.equal(await page.locator("[data-batch-continue]").count(), 0);
     // only one without a form is left: no Continue to that dead page, the way on is in its row, and the main button ends the batch
     await page.evaluate((id) => window.__push({ [id]: { state: "no_form" } }), ids[1]);

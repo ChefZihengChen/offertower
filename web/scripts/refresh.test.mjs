@@ -25,6 +25,19 @@ test("when a refresh starts: profile made, never refreshed or older than 20 hour
   assert.equal(shouldRefresh({ ...base, env: { OJ_AUTO_REFRESH: "1" } }).go, true);
 });
 
+test("fetching may start before the profile is complete: the user agreed to it first (onboarding.fetch_jobs = now)", async () => {
+  // `onboarded` of shouldRefresh means "may fetch": a complete profile, or the user's yes given at the very start. With the yes and no
+  // refresh ever, it starts; without either it waits; the same 20-hour rule applies afterwards.
+  assert.deepEqual(shouldRefresh({ ...base, onboarded: true, lastSuccessAt: null }), { go: true, why: "never" });
+  assert.equal(shouldRefresh({ ...base, onboarded: false, lastSuccessAt: null }).go, false);
+  assert.equal(shouldRefresh({ ...base, onboarded: true, lastSuccessAt: NOW - H }).why, "fresh");
+  // the database side of that decision (lib/refresh.ts): either condition lets it fetch, and "later" does not
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("../src/lib/refresh.ts", import.meta.url), "utf8");
+  assert.match(src, /onboarded_at is not null or onboarding->>'fetch_jobs' = 'now'/);
+  assert.doesNotMatch(src, /fetch_jobs. (=|in) .?later/);
+});
+
 test("which Python is tried, in order", () => {
   assert.deepEqual(pythonCandidates("win32"), ["py", "python"]);
   assert.deepEqual(pythonCandidates("darwin"), ["python3"]);

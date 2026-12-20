@@ -1,8 +1,8 @@
 # 浏览器插件：一键填表 / Browser extension: form filler
 
-在 Open JobHunt 的申请页点"投递"（或在「要投的」点"开始投"一次打开一批），公司的申请表打开时已经填好：插件把定制简历 PDF 传上去，把申请包里的答案填进表格，并用三种框标出来。**最后的 Submit 永远由你自己点。** 提交成功后，插件把这份申请记成"已申请"。
+在 Open JobHunt 的申请页点【自动申请】（或在「等待投递」点【开始自动申请】一次打开一批），公司的申请表打开时已经填好：插件把定制简历 PDF 传上去，把申请包里的答案填进表格，并用三种框标出来。**最后的 Submit 永远由你自己点。** 提交成功后，插件把这份申请记成"已申请"。
 
-Click Apply on an Open JobHunt apply page (or "Start applying" on the To apply list to open a batch) and the company's
+Click Apply on an Open JobHunt apply page (or "Start auto-apply" on the Ready to apply list to open a batch) and the company's
 form opens filled in: your tailored resume PDF uploaded, the pack's answers typed in, and everything marked in one of
 three ways. **You click Submit yourself, always.**
 
@@ -83,10 +83,13 @@ Ashby: a question is found by its id (`data-field-path` / `data-field-entry-id`,
 
 ### 一次开一批 / Opening a batch
 
-「要投的」页点一下，网页把最多 5 份申请包交给插件（`batch-start`）：5 份标签页一起开：第一份在最前面，马上填；其余的在后台打开但先不填（`on_focus`），你切过去才填。原因：浏览器会把不在前台的标签页压得很慢，实测一份 40 来题的表在后台要 260 秒，在前台只要 10 秒。填超过 240 秒还没完的标成 `timeout`。面板里的「下一份」切到已经开好的标签页，不自动跳，也不替你关标签页；没有下一份时点它直接回到「要投的」。关掉某个标签页它就标为 closed，网页上能重新打开。批的状态存在 `chrome.storage.session`（浏览器会随时停掉插件的后台，所以不放内存），关浏览器就清空。
-The app hands over up to 5 packs (`batch-start`). All five tabs open at once: the first in front, filled at once; the others
+「等待投递」页点一下【开始自动申请】，网页把申请包交给插件（`batch-start`，之后还可以用 `batch-add` 追加），份数不限，同时最多开 5 张表：前 5 份标签页一起开，其余排队（`waiting`），其中一张投完、关掉、停掉、没有表或被标成已投后，下一张在后台自动打开。第一份在最前面，马上填；其余的在后台打开但先不填（`on_focus`），你切过去才填。包存在 `chrome.storage.session`（容量约 10 MB，一份包带一份 base64 简历约 0.1–0.3 MB，大约能排几十份）；存不下的那几份回 `rejected: too_many`，已存下的照常进行。原因：浏览器会把不在前台的标签页压得很慢，实测一份 40 来题的表在后台要 260 秒，在前台只要 10 秒。填超过 240 秒还没完的标成 `timeout`。面板里的「下一份」切到已经开好的标签页，不自动跳，也不替你关标签页；没有下一份时点它直接回到「要投的」。关掉某个标签页它就标为 closed，网页上能重新打开。批的状态存在 `chrome.storage.session`（浏览器会随时停掉插件的后台，所以不放内存），关浏览器就清空。
+The app hands over any number of packs (`batch-start`, and `batch-add` for more later), with at most 5 forms open at a time: the rest
+wait (`waiting`) and the next opens behind when one is submitted, closed, stopped, has no form or is marked applied. A pack that does
+not fit in session storage (about 10 MB; a pack with its base64 resume is roughly 0.1-0.3 MB) is rejected as `too_many`; the kept ones carry on.
+The first five tabs open at once: the first in front, filled at once; the others
 open behind and are not filled until you switch to them (`on_focus`), because the browser slows a tab that is not shown (measured:
-a ~40-field form took 260 s in the background, 10 s in front). A form still filling after 240 s is `timeout`. "Next" in the panel switches to a tab that is already open (with no next form it goes back to To apply); it never
+a ~40-field form took 260 s in the background, 10 s in front). A form still filling after 240 s is `timeout`. "Next" in the panel switches to a tab that is already open (with no next form it goes back to Ready to apply); it never
 jumps by itself or closes a tab. Closing a tab marks it `closed`; the app can reopen it. Batch state lives in
 `chrome.storage.session` (the browser stops the background worker whenever it likes). Only Greenhouse, Ashby and Lever
 https addresses are opened, and each must be the address its pack's key names. Without alarms permission, a form that never
@@ -97,7 +100,8 @@ loads is timed out the next time anything wakes the worker (a message, a tab swi
 | 网页发 / page to extension | 内容 / payload |
 |---|---|
 | `handoff` | 一份包 / one pack |
-| `batch-start` | `payload: { packs: [...] }`，最多 5 份，按顺序 / up to 5, in order |
+| `batch-start` | `payload: { packs: [...] }`，份数不限，按顺序，同时最多开 5 张 / any number, in order, 5 open at a time |
+| `batch-add` | 同上，追加到正在进行的批（0.5.0 起）；没有进行中的批就当 `batch-start`；已在批里的 key 回 `duplicate` / same, appended to the batch going on (0.5.0+); a `batch-start` when none is going on; a key already in the batch is `duplicate` |
 | `batch-get` | 取当前状态（网页刷新后用）/ read the state |
 | `batch-focus` | `payload: { card_id }`，切到那份，关了就重开 / switch to it, reopen if closed |
 | `batch-end` | 结束这一批，不关标签页 / end the batch; tabs stay open |
@@ -105,7 +109,7 @@ loads is timed out the next time anything wakes the worker (a message, a tab swi
 | `revoke` | 用户把授权改成只生成材料：清掉所有没用的包，结束这一批，开着的表停下并显示「授权已改，插件不再填这张表…」，不再自动记已申请；标签页不关。回 `batch-state`，`for: "revoke"`，`items` 为空 / the user no longer allows filling: every unused pack and the batch are cleared, open forms stop and say so, nothing is recorded as applied by the extension, no tab is closed |
 
 插件回 `{ source: "jh-ext", type: "batch-state", for, ok, items, active, rejected }`，`items` 每份 `{ card_id, state, filled, left, check, captcha }`；`state` 是 `waiting` / `filling` / `on_focus` / `filled` / `no_form` / `timeout` / `closed` / `submitted`。状态有变化时插件主动推（`for: "push"`）。网页从 `data-jh-ext`（插件版本号）判断支不支持一批：0.4.0 及以后。
-The page reads support for a batch from `data-jh-ext` (the extension's version, 0.4.0 or later).
+The page reads support for a batch from `data-jh-ext` (the extension's version, 0.4.0 or later; 0.5.0 or later for `batch-add`).
 
 每个 `batch-start` 的包和单个 `handoff` 的包可带 `issued_at`（毫秒时间戳，网页在用户要这份包时取）：早于最近一次 `revoke` 的包被拒（`handoff` 回 `{ok:false, reason:"revoked"}`，`batch-start` 的 `rejected` 里 `reason:"revoked"`），用户重新授权后新发的包正常；收到过 `revoke` 之后，没带 `issued_at` 的包也一律拒收，从没 revoke 过则照收；单份 `handoff` 被拒时 `handoff-ok` 带 `reason`。
 A pack issued before the latest `revoke` is refused (`handoff` answers `{ok:false, reason:"revoked"}`, a batch lists it in `rejected`); once a revoke has happened a pack with no `issued_at` is refused too, before any it is taken; `handoff-ok` carries `reason` when refused.

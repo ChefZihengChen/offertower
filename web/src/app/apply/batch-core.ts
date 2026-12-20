@@ -2,23 +2,58 @@ import type { FillStop } from "@/components/stage-text";
 import type { ApplyAuth } from "@/lib/apply-auth";
 import type { T } from "@/lib/i18n";
 
-// A batch: "Open 3 at once" opens up to five application forms together and the extension fills them. This file is the
-// part with no page in it, so it can be tested alone: who gets a batch, what the extension's messages mean, what each row
-// says and offers. The messages are the extension's (extension/site.js, extension/background.js). Nothing here, or in
-// the pages that use it, submits an application.
+// A batch: "Start auto-fill" lines up every job the extension can fill and the extension fills them, at most five forms open
+// at a time. This file is the part with no page in it, so it can be tested alone: who gets a batch, what the extension's
+// messages mean, what each row says and offers. The messages are the extension's (extension/site.js, extension/background.js).
+// Nothing here, or in the pages that use it, submits an application.
 
+/** How many forms are open at once (the extension's own limit). An extension without the queue (before QUEUE_VERSION) takes no more than this in all. */
 export const MAX_BATCH = 5;
 /** The first extension version that can open a batch. */
 export const BATCH_VERSION = "0.4.0";
+/** The first extension version that takes more jobs into a batch that is already open ("batch-add"): the page can line up any number of jobs. */
+export const QUEUE_VERSION = "0.5.0";
 
-/** data-jh-ext (the extension's version) says whether it can open a batch. */
-export function canBatch(version: string | null | undefined): boolean {
+const atLeast = (version: string | null | undefined, need: string): boolean => {
   const m = /^(\d+)\.(\d+)(?:\.(\d+))?/.exec(version ?? "");
   if (!m) return false;
-  const got = [m[1], m[2], m[3] ?? "0"].map(Number), need = BATCH_VERSION.split(".").map(Number);
-  for (let i = 0; i < 3; i++) if (got[i] !== need[i]) return got[i] > need[i];
+  const got = [m[1], m[2], m[3] ?? "0"].map(Number), want = need.split(".").map(Number);
+  for (let i = 0; i < 3; i++) if (got[i] !== want[i]) return got[i] > want[i];
   return true;
+};
+
+/** data-jh-ext (the extension's version) says whether it can open a batch. */
+export const canBatch = (version: string | null | undefined): boolean => atLeast(version, BATCH_VERSION);
+/** ... and whether it takes jobs into an open batch (batch-add), so that the number of jobs is not limited. */
+export const canQueue = (version: string | null | undefined): boolean => atLeast(version, QUEUE_VERSION);
+
+/** The forms that take one of the five places: not yet opened, being filled, waiting to be switched to, or filled and not sent. A sent form
+ *  (or one marked applied), a stuck one, a closed tab and a paused job leave their place free. */
+const OPEN_STATES: readonly ItemState[] = ["waiting", "filling", "on_focus", "filled"];
+export const openCount = (items: BatchItem[], applied: (id: number) => boolean): number =>
+  items.filter((i) => OPEN_STATES.includes(i.state) && !isSent(i, applied(i.card_id))).length;
+
+/** The queue (job numbers, in order) as kept in sessionStorage: anything else in there is ignored. */
+export function parseQueue(raw: string | null | undefined): number[] {
+  try {
+    const v: unknown = JSON.parse(raw ?? "[]");
+    return Array.isArray(v) ? [...new Set(v.filter((n): n is number => Number.isInteger(n) && n > 0))].slice(0, 2000) : [];
+  } catch { return []; }
 }
+
+/** The queue holds the jobs the extension had no room for yet (it answered "too_many"). Before they are tried again: which of them still count.
+ *  drop: leave the queue without being handed over (marked applied, the job's own AI paused, no longer a job the extension can fill, or already in the
+ *  batch). live: the rest, in the queue's order. */
+export function cleanQueue(o: { queue: number[]; items: BatchItem[]; ready: ReadyJob[]; applied: (id: number) => boolean; paused: (id: number) => boolean }): { live: number[]; drop: number[] } {
+  const inBatch = new Set(o.items.map((i) => i.card_id));
+  const fillable = new Set(o.ready.filter((j) => j.by === "extension").map((j) => j.id));
+  const drop = o.queue.filter((id) => inBatch.has(id) || o.applied(id) || o.paused(id) || !fillable.has(id));
+  return { live: o.queue.filter((id) => !drop.includes(id)), drop };
+}
+/** When the leftovers are tried again: when something in the batch changed in a way that may have made room (a form sent, marked, closed, stuck, paused, or
+ *  the number of jobs in it), not on every look. */
+export const roomKey = (items: BatchItem[], applied: (id: number) => boolean): string =>
+  `${items.length}:${items.filter((i) => isSent(i, applied(i.card_id)) || byHand(i) || isStopped(i)).length}`;
 
 /** stopped: the app said only this job's AI is paused (403 card_stopped). The extension dropped its pack and froze its form (what was
  *  filled stays there, nothing is submitted); the rest of the batch goes on. It stays "stopped" until the job is handed over again. */
@@ -52,7 +87,8 @@ export type ReadyJob = { id: number; by?: "extension" | "account" | "other" };
 /** Which way the list of finished jobs offers: "Open 3 at once" (a batch), or "One at a time".
  *  one:    the way without a batch, one job's page after another (materials only, no extension, an old one, or nothing it can fill)
  *  header: a batch is possible, but the resume header has no usable name or email, so nothing can be filled
- *  batch:  open these (at most five, in the list's order); total is how many it could fill, self how many are the user's to fill */
+ *  batch:  open these, in the list's order: all of them when the extension can queue (canQueue; the page hands over five and adds the rest as places free up),
+ *          otherwise the first five; total is how many it could fill, self how many are the user's to fill */
 export type Plan = { mode: "none" } | { mode: "one"; old: boolean } | { mode: "header" } | { mode: "batch"; ids: number[]; total: number; self: number };
 export function planOf(o: { auth: ApplyAuth; version: string | null; noHeader: boolean; ready: ReadyJob[] }): Plan {
   if (!o.ready.length) return { mode: "none" };
@@ -61,8 +97,21 @@ export function planOf(o: { auth: ApplyAuth; version: string | null; noHeader: b
   if (!can.length) return { mode: "one", old: false };
   if (!canBatch(o.version)) return { mode: "one", old: true };
   if (o.noHeader) return { mode: "header" };
-  return { mode: "batch", ids: can.slice(0, MAX_BATCH).map((j) => j.id), total: can.length, self: o.ready.length - can.length };
+  return { mode: "batch", ids: (canQueue(o.version) ? can : can.slice(0, MAX_BATCH)).map((j) => j.id), total: can.length, self: o.ready.length - can.length };
 }
+
+/** The words of the start button and of the line under it. With an extension that can queue: every job is lined up, five forms open at a time.
+ *  Without: the first five only, and a hint that updating the extension lifts the limit (shown only when there are more than five). */
+export function startWords(t: T, total: number, ids: number, queue: boolean): { button: string; note: string } {
+  if (queue) return { button: t(`开始自动申请（共 ${total} 份）`, `Start auto-fill (${total} job${total === 1 ? "" : "s"})`),
+    note: t("写好的全部排上队；浏览器里一次开 5 张表，你投完或关掉一张，下一张会在后台标签页打开。", "Every finished job is lined up; 5 forms are open at a time, and when you send or close one, the next opens in a background tab.") };
+  return { button: total > ids ? t(`一次打开前 ${ids} 份（共 ${total} 份）`, `Open ${ids} of ${total} at once`) : t(`一次打开 ${ids} 份`, `Open ${ids} at once`),
+    note: total > ids ? t("想把剩下的也排上队：在 Chrome 打开 chrome://extensions，点 Open JobHunt 上的刷新按钮，再回来刷新这一页。", "To line up the rest too: open chrome://extensions in Chrome, press the reload button on Open JobHunt, then refresh this page.") : "" };
+}
+/** Under the batch's title while the extension had no room for some jobs: they are added while the page stays open. */
+export const queuedText = (t: T, n: number): string => t(`还有 ${n} 份等前面投完再排上，这一页开着就会接着排`, `${n} more wait until earlier ones are done; they are added while this page stays open`);
+/** Under the batch's title while the jobs are still being handed to the extension, one after another. */
+export const liningText = (t: T, done: number, total: number): string => t(`正在排队：已交给插件 ${done} / ${total} 份，这几秒别关这一页`, `Lining up: ${done} of ${total} handed to the extension, keep this page open for a few seconds`);
 
 /** Sent, whether the extension saw it or the user said so. applied: the app's own record. */
 export const isSent = (i: BatchItem, applied: boolean) => i.state === "submitted" || applied;
