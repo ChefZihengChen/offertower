@@ -11,8 +11,9 @@ account and no server: your data stays on your computer.
 > **Status: early version.** Real jobs come from the public boards of 6,700+ companies, mostly on Greenhouse, Lever and
 > Ashby, fetched by your own computer (`pipeline/`, no account or key). Big companies such as NVIDIA, Amazon and Google are
 > added from a [public data source](#data-sources); you can turn this off. A new install shows **fictional sample jobs**
-> until the first fetch. A browser extension (`extension/`) fills in application forms on Greenhouse, Lever, Ashby and
-> Workday with answers you already approved. Open JobHunt never submits an application for you: you press Submit yourself.
+> until the first fetch. A browser extension (`extension/`) fills in application forms on Greenhouse, Lever and Ashby
+> (and basic fields on Workday, an experimental option that is off by default) with answers from your profile and from
+> your AI, marked for you to check. Open JobHunt never submits an application for you: you press Submit yourself.
 
 **User guide**: [English](docs/guide.md) · [中文](docs/guide.zh-CN.md) (a typical week, how the tags are decided,
 limits, your data, deleting it, troubleshooting)
@@ -286,10 +287,12 @@ More in the [user guide's troubleshooting](docs/guide.md#troubleshooting).
   Greenhouse, Lever, Ashby, SmartRecruiters, Workday, Stapply, or any employer whose jobs it shows. Their names are used
   only to say which sites the app works with, and they belong to their owners.
 - The browser extension is a tool for filling in forms by hand, faster. You choose the jobs and start applying yourself;
-  the extension types answers you already approved into the fields you would fill anyway, so you do not have to type
-  the same details again and again. That also makes long, repetitive forms easier for people who find
-  them hard to type out. It never clicks Submit, Next or an agreement, and never answers voluntary self-identification
-  questions: you check every field and send the form yourself.
+  the extension types answers from your profile and your AI's drafts into the fields you would fill anyway, so you do
+  not have to type the same details again and again. That also makes long, repetitive forms easier for people who find
+  them hard to type out. It never clicks Submit, Next or an agreement. Voluntary self-identification questions (gender,
+  race and the like) are filled only with the fixed answers you set in your profile (by default "Prefer not to say")
+  and are marked for you to check; on Workday they are always left to you. Filling a form uploads your resume first,
+  and some hiring systems receive it before you click Submit. You check every field and send the form yourself.
 - The app reads public job listings and fills in forms on your own computer, when you ask it to. You are responsible
   for using each site within its own terms of use.
 - You are responsible for what you submit. Your AI writes from the facts you gave and the app checks every line against
