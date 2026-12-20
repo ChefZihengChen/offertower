@@ -263,8 +263,8 @@ page. Only you can change this, not your AI.
   data folder, so it never touches your data).
 - Skills are edited in `.agents/skills/` only. Then run `node tools/sync-skills.mjs` to copy them to
   `.claude/skills/`.
-- Before a pull request, also run `npm run typecheck`, `npm run lint` and `npm run privacy`; CI runs them too, and
-  [docs/privacy-checks.md](docs/privacy-checks.md) explains them.
+- Before a pull request, also run `npm run typecheck`, `npm run lint` and `npm run privacy` (on a pull request GitHub runs
+  only the privacy scan); [docs/privacy-checks.md](docs/privacy-checks.md) explains them.
 - How the pieces fit together: [docs/architecture.md](docs/architecture.md).
 - To contribute, start with [CONTRIBUTING.md](CONTRIBUTING.md). Everyone taking part follows the
   [Code of Conduct](CODE_OF_CONDUCT.md).

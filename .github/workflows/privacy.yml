@@ -1,5 +1,6 @@
 # The privacy scan: gitleaks (secrets in all history) + tools/privacy-scan.mjs (personal data, local files, commit identity).
-# About a minute. Runs on every push to main, whatever changed; tools/merge-prs.sh runs the same scan before a merge.
+# About a minute. Runs on every pull request and every push to main, whatever changed (gitleaks may not be installed
+# on the computer that merges, so a secret in a pull request is caught here before it reaches main).
 # Optional repository secret OJ_PRIVACY_PATTERNS: your own names/places, one regex per line.
 # It is never printed; a hit only shows file and line.
 name: Privacy
@@ -7,6 +8,7 @@ name: Privacy
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -27,6 +29,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          # On a pull request, scan the branch itself, not GitHub's temporary merge commit
+          # (that commit is never published, and its author line is whoever opened the PR).
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v7
         with:
           node-version: 22

@@ -171,7 +171,7 @@ node oj.mjs jobs import
 - 代码：`web/`（Next.js 网页，`web/src/lib/agent.ts` 是给 AI 的接口）、`db/`（SQL）、`shared/`（数据格式和样例）、`oj.mjs`（AI 用的命令）、`pipeline/`（抓岗位，只用 Python 标准库）、`extension/`（Chrome 插件）。
 - 测试：`npm test`（包括一个端到端测试，会在别的端口另起一个网页，用临时数据文件夹，不碰你的资料）。
 - skill 只在 `.agents/skills/` 里改，改完运行 `node tools/sync-skills.mjs` 同步到 `.claude/skills/`。
-- 提 PR 之前，再跑一下 `npm run typecheck`、`npm run lint` 和 `npm run privacy`；CI 也会跑，说明见 [docs/privacy-checks.md](docs/privacy-checks.md)。
+- 提 PR 之前，再跑一下 `npm run typecheck`、`npm run lint` 和 `npm run privacy`（PR 上 GitHub 只跑隐私扫描），说明见 [docs/privacy-checks.md](docs/privacy-checks.md)。
 - 各部分怎么拼起来：[docs/architecture.zh-CN.md](docs/architecture.zh-CN.md)。
 - 想参与开发：先读 [CONTRIBUTING.md](CONTRIBUTING.md)。所有参与者都遵守[行为准则](CODE_OF_CONDUCT.md)。
 

@@ -1,25 +1,30 @@
-# The full tests, as a last check after something reaches main. They are not run on every push to a pull request:
-# tools/merge-prs.sh runs all of them on this computer before anything is merged, and a run here costs about
-# two hours of GitHub Actions minutes (four machines, half an hour each).
-#   test      - unit tests (web + tools), type check, lint, and the Python pipeline tests, in three parts
-#   extension - the browser extension tests in headless Chromium
-# A change to only text and pictures (docs, README, images) runs nothing here; the privacy scan (privacy.yml) still runs.
-# Run it by hand: Actions > CI > Run workflow (any branch).
+# GitHub's checks are a last check only: tools/merge-prs.sh runs every test on this computer before anything is merged.
+#   quick     - after each push to main (and by hand): unit tests without a browser (the browser tests skip themselves
+#               when Playwright is not installed), tools tests, Python pipeline tests, type check, lint. A few minutes.
+#   browser   - by hand only (Actions > CI > Run workflow, any branch): every unit test in headless Chromium, in three
+#               parts, and the browser extension tests in a fourth. About two hours of Actions minutes in all.
+# A change to only docs/ and the project's own text (README, CHANGELOG, CONTRIBUTING...) runs nothing here; the privacy scan (privacy.yml) still runs.
 name: CI
 
 on:
   push:
     branches: [main]
+    # only text for people: never AGENTS.md, CLAUDE.md, skills or anything under web/ or extension/ (tests read those)
     paths-ignore:
       - "docs/**"
-      - "**/*.md"
-      - "**/*.png"
-      - "**/*.jpg"
-      - "**/*.jpeg"
-      - "**/*.gif"
-      - "**/*.svg"
+      - "README.md"
+      - "README.*.md"
+      - "CHANGELOG.md"
+      - "CONTRIBUTING.md"
+      - "CODE_OF_CONDUCT.md"
+      - "SECURITY.md"
       - "LICENSE"
   workflow_dispatch:
+    inputs:
+      browser:
+        description: "Also run the browser and extension tests (about two hours of Actions minutes)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -30,10 +35,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  quick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install
+        # the root postinstall runs `npm install` in web/, which may rewrite the lockfile; use `npm ci` instead
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --prefix web --no-audit --no-fund
+      - name: Unit tests without a browser
+        # Playwright is not installed here, so the tests that need a browser skip themselves
+        run: cd web && node --test --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/*.test.mjs
+      - name: Tools tests
+        run: node --test tools/*.test.mjs
+      - uses: actions/setup-python@v7
+        if: hashFiles('pipeline/test_*.py') != ''
+        with:
+          python-version: "3.12"
+      - name: Pipeline tests (Python, standard library only, no network)
+        if: hashFiles('pipeline/test_*.py') != ''
+        run: for t in pipeline/test_*.py; do echo "== $t"; python "$t"; done
+      - name: Type check
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+
   test:
-    # about 1600 tests, many in a real browser, take about an hour in one runner: three runners take a third each
-    # (node --test --test-shard splits the test files); the browser extension tests have their own job below;
-    # the checks that run once (tools tests, Python, type check, lint) run in the first part only
+    # by hand only. About 1600 tests, many in a real browser, take about an hour and a half in one runner: three runners
+    # take a third each (node --test --test-shard splits the test files); the extension tests have their own job below
+    if: github.event_name == 'workflow_dispatch' && inputs.browser
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -70,26 +107,11 @@ jobs:
           files=()
           for f in scripts/*.test.mjs; do case "$f" in scripts/extension-*) ;; *) files+=("$f") ;; esac; done
           node --test --test-concurrency=1 --test-shard=${{ matrix.shard }}/3 --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "${files[@]}"
-      - name: Tools tests
-        if: matrix.shard == 1
-        run: node --test tools/*.test.mjs
-      - uses: actions/setup-python@v7
-        if: matrix.shard == 1 && hashFiles('pipeline/test_*.py') != ''
-        with:
-          python-version: "3.12"
-      - name: Pipeline tests (Python, standard library only, no network)
-        if: matrix.shard == 1 && hashFiles('pipeline/test_*.py') != ''
-        run: for t in pipeline/test_*.py; do echo "== $t"; python "$t"; done
-      - name: Type check
-        if: matrix.shard == 1
-        run: npm run typecheck
-      - name: Lint
-        if: matrix.shard == 1
-        run: npm run lint
 
   extension:
-    # the browser extension tests, in headless Chromium, in a runner of their own (about half an hour);
+    # by hand only: the browser extension tests, in headless Chromium, in a runner of their own (about half an hour);
     # they skip themselves when no browser is found, and in CI that must not happen silently
+    if: github.event_name == 'workflow_dispatch' && inputs.browser
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:

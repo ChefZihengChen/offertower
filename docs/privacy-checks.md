@@ -5,14 +5,15 @@ This project is about personal data, so the repository checks itself before anyt
 
 ## What runs in CI / CI 跑什么
 
-`tools/merge-prs.sh` runs all of the checks below on your own computer before it merges anything. GitHub runs them
-again after each push to `main`, as a last check (not on every push to a pull request, to save Actions minutes);
-any branch can also be checked by hand under Actions > Run workflow.
+`tools/merge-prs.sh` runs the same tests, type check, lint and privacy scan on your own computer before it merges
+anything (gitleaks only if it is installed, the browser tests only if Playwright is). GitHub runs the quick ones again
+after each push to `main`, as a last check, not on every push to a pull request, to save Actions minutes.
 
-- **test** (`.github/workflows/ci.yml`, skipped when only docs, Markdown or pictures changed): `npm test` (web +
-  tools), `npm run typecheck`, `npm run lint`, the browser extension tests in a real headless Chromium (the job
-  fails if they skip), and `pipeline/test_*.py`.
-- **privacy** (`.github/workflows/privacy.yml`, after every push to `main`):
+- **quick** (`.github/workflows/ci.yml`, skipped when only `docs/`, README, CHANGELOG or CONTRIBUTING changed): `npm test` (web +
+  tools) without a browser, `npm run typecheck`, `npm run lint`, and `pipeline/test_*.py`.
+- **browser** (same file, by hand only: Actions > CI > Run workflow, tick the box): every test in a real headless
+  Chromium, including the browser extension tests (the job fails if they skip). About two hours of Actions minutes.
+- **privacy** (`.github/workflows/privacy.yml`, on every pull request and every push to `main`, about a minute):
   - `node tools/privacy-scan.mjs` looks at every tracked file and every commit for real emails, phone numbers,
     home folder paths (`/Users/<name>`), LinkedIn profiles, this repository's own URL, API keys, private keys, and
     files that must never be committed (`.devdata/`, `.env`, `*.db`, resumes as PDF/Word, `CLAUDE.local.md`).
