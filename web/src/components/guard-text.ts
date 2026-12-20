@@ -439,7 +439,7 @@ const added = (d: Detail | null | undefined, table: string) => d?.tables.find((x
 function wantText(t: T, action: string): string {
   switch (action) {
     case "jobs_add": return t("加一个岗位", "add a job");
-    case "jobs_pick": return t("从岗位库挑要投的岗位", "pick jobs to apply to from the job library");
+    case "jobs_pick": return t("看岗位库里推荐的岗位", "look at the jobs the library recommends");
     case "jobs_want": return t("把岗位标成要投", "mark a job to apply to");
     case "jobs_unwant": return t("取消一个要投的岗位", "take a job off the to-apply list");
     case "hook": return t("运行一条命令", "run a command");
@@ -654,7 +654,8 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
     case "tailor_cancel": return on("撤销了这次定制材料", "Took back this tailoring");
     case "jobs_add": return on("加了一个岗位", "Added a job");
     // hands-off applying (lib/pick.ts): the day's jobs picked, one marked to apply to, a mark taken off
-    case "jobs_pick": return t("从岗位库挑了要投的岗位", "Picked jobs to apply to from the job library");
+    // jobs_pick only reads: it lists the recommended jobs and changes nothing
+    case "jobs_pick": return t("看了岗位库里推荐的岗位", "Looked at the jobs the library recommends");
     case "jobs_want": return on("把岗位标成要投", "Marked a job to apply to");
     case "jobs_unwant": return on("取消了一个要投的岗位", "Took a job off the to-apply list");
     case "jobs_import": return t("导入了岗位库", "Loaded the job library");
