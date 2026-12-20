@@ -204,8 +204,15 @@ export function WritingList({ locale, area, initial, locked, lockedTitle, locked
       ? await send<{ item: WritingItem }>("/api/writing", { action: "add", area, text })
       : await send<{ item: WritingItem }>("/api/writing", { action: "edit", area, id, text, version: d.version });
     if (r.ok) {
+      // a changed item shows its new words at once (with "Changed by you"), not the old ones until the list is read again
+      const item = r.data.item;
+      if (id !== NEW && item && dataRef.current.items.some((i) => i.id === id)) {
+        const next = { ...dataRef.current, items: dataRef.current.items.map((i) => (i.id === id ? item : i)) };
+        dataRef.current = next;
+        setData(next);
+      }
       drop(id);
-      flash(r.data.item?.id ?? id);
+      flash(item?.id ?? id);
       if (how !== "blur") focus(`[data-edit="${r.data.item?.id ?? id}"]`);
       return load(false);
     }
@@ -286,9 +293,10 @@ export function WritingList({ locale, area, initial, locked, lockedTitle, locked
     if (!r.ok) return setResetErr(t("没恢复：没连上网页。过几秒再点一次。", "Not restored: the app could not be reached. Try again in a few seconds."));
     putDrafts({});
     setBars([]); setAsks({}); setRowErr({});
+    // the list (and the count beside the title) is read first, so the Undo bar and the new count show together
+    await load(false);
     setReset({ defaults: r.data.defaults, added: r.data.dropped?.added ?? 0, changed: r.data.dropped?.changed ?? 0, undo: r.data.undo, err: null, busy: false });
     focus("[data-undo-reset]");
-    return load(false);
   }
   async function undoReset() {
     if (!reset) return;
