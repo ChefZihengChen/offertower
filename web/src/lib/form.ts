@@ -518,13 +518,11 @@ const RULES: [RegExp, keyof Known][] = [
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 /** Curly quotes and apostrophes as straight ones, so that no rule misses "Today’s Date". */
 const straighten = (s: string) => s.replace(/[‘’‚‛′]/g, "'").replace(/[“”„‟″]/g, '"');
-/** "master" or "bachelor" when s is only a way of writing that degree (Master's, Masters, MS, M.S., MSc, Bachelor's degree, BS, B.E. ...), else "".
- *  Only used to pick the same degree from a form's list; it changes no fact. */
-function degreeKey(s: string): string {
-  const t = norm(s).replace(/['’.]/g, "").replace(/\s+degree$/, "").replace(/^(?:a|an|the)\s+/, "");
-  if (/^(?:masters?|ms|msc|ma|meng)$/.test(t)) return "master";
-  if (/^(?:bachelors?|bs|bsc|ba|be|beng)$/.test(t)) return "bachelor";
-  return "";
+/** The letters of s only: no apostrophes, full stops, spaces or case, and without a closing word "degree". Two degrees are the same only when these
+ *  are the same (Master's = Masters = Master's Degree, M.S. = MS, B.A. = BA); MA, MS, BA, BS and BE are never taken for each other, and a general
+ *  "Master's" is never taken for a particular master's degree. Only used to pick from a form's list; it changes no fact. */
+function degreeLetters(s: string): string {
+  return norm(s).replace(/[‘’`´']/g, "").replace(/\.\s*/g, "").replace(/\s+degree$/, "").replace(/\s+/g, "");
 }
 /** Every option that says v, best kind of match first: the same words, then v followed by more ("Yes, I will"),
  *  then v somewhere inside. */
@@ -533,10 +531,8 @@ function optionsFor(options: string[], v: string): string[] {
   if (!options.length || !w) return [];
   const same = options.filter((o) => norm(o) === w);
   if (same.length) return [same[0]];
-  // the same words without apostrophes and full stops (Master's / Masters, B.S. / BS), and a degree under any of its usual spellings
-  const bare = (s: string) => norm(s).replace(/['’.]/g, "");
-  const dk = degreeKey(v);
-  const alike = options.filter((o) => bare(o) === bare(v) || (dk && degreeKey(o) === dk));
+  // the same letters without apostrophes, full stops, spaces and a closing "degree" (Master's / Masters, M.S. / MS)
+  const alike = options.filter((o) => degreeLetters(o) === degreeLetters(v));
   if (alike.length) return [alike[0]];
   const starts = options.filter((o) => /^[,. \-:;(]/.test(norm(o).slice(w.length)) && norm(o).startsWith(w));
   if (starts.length) return starts;
@@ -872,13 +868,30 @@ const decodeLite = (s: string) => s.replace(/&(?:ldquo|rdquo|quot);/g, '"').repl
 /** A note under a sponsorship question that only says what "sponsorship" covers ("For purposes of this question, 'sponsorship' means an H-1B petition,
  *  an O-1 ..."), with at most a "please ask us" line. It makes the question wider, never another question: no question mark, nothing about willingness,
  *  paying, other people, or what to answer. */
+// A whitelist, not a blacklist: every word of the note must be one of these (kinds of visa or application, list words, and the few words the
+// definition and the "please ask us" line need). A word that says for whom ("your", "children", "dependents"), from whom or where ("from",
+// "employer", "transfer"), or narrows ("only", "not", "except") is on no list, so that note is the user's.
+const DEF_WORDS = new Set(("a an the and or also known as such e.g e.g. i.e etc including include includes of for that have been pending days day longer long-delayed " +
+  "visa visas petition petitions application applications status statuses sponsorship support immigration immigration-related employment benefit benefits " +
+  "job flexibility adjustment portability extension stem opt cpt tn green card cards permanent residence resident residency work authorization permit permits " +
+  "h-1b h1b h-1b1 o-1 o1 e-3 e3 f-1 f1 j-1 l-1 i-140 i-485 ead").split(" "));
+const ASK_WORDS = new Set(("please ask contact email us if you are uncertain unsure whether may might need require immigration visa sponsorship or and desire clarification " +
+  "have any questions question about this the recruiter more information for").split(" "));
+const words = (s: string) => s.toLowerCase().replace(/[,;:()"'“”‘’\[\]]/g, " ").split(/\s+/).map((w) => w.replace(/^\.+|\.+$/g, "")).filter(Boolean);
 function isDefinitionNote(note: string): boolean {
-  const t = decodeLite(stripHtmlLite(note)).replace(/\s+/g, " ").trim()
-    .replace(/\(?\s*please (?:ask|contact|email|reach out to) (?:us|the recruiter|your recruiter)\b[^()]*\)?\.?\s*$/i, "").trim();
+  let t = decodeLite(stripHtmlLite(note)).replace(/\s+/g, " ").trim();
   if (!t || /\?/.test(t) || t.length > 700) return false;
-  if (!/^(?:for (?:the )?purposes? of (?:this|the) question,?\s*)?["']?[^"']{3,150}["']?\s+(?:means|includes?|refers to)\s/i.test(t)) return false;
-  if (!/\bvisa\b|\bpetition\b|\bh-?1b\b|\bopt\b|\bimmigration\b|\bstatus\b/i.test(t)) return false;
-  return !/\b(?:willing|pay|paid|cost|self[- ]fund|your own|spouse|family|parent|partner|employee|friend|relative|if you|whether you|you (?:must|should|need)|select|answer|choose|indicate|confirm)\b/i.test(t);
+  // the closing "please ask us ..." line: its own, smaller list of words
+  const ask = /\(?\s*please (?:ask|contact|email|reach out to) (?:us|the recruiter)\b[^()]*\)?\.?\s*$/i.exec(t);
+  if (ask) {
+    if (!words(ask[0]).every((w) => ASK_WORDS.has(w))) return false;
+    t = t.slice(0, ask.index).trim();
+  }
+  const m = /^(?:for (?:the )?purposes? of this question,?\s*)?(.{3,150}?)\s+(?:means|includes?|refers to)\s+(.+)$/i.exec(t);
+  if (!m) return false;
+  const body = [...words(m[1]), ...words(m[2])];
+  const okWord = (w: string) => DEF_WORDS.has(w) || /^\d+$/.test(w) || /^[a-z]-?\d{1,3}[a-z]?$/.test(w);
+  return body.length > 0 && body.every(okWord) && body.some((w) => /^(?:visas?|petitions?|status|opt|stem|tn|green|cpt|applications?)$|^[a-z]-?\d/.test(w));
 }
 /** The answer to a legal question, v "" for "the user answers"; null when the question is not one of these. A note that only widens what
  *  "sponsorship" means can turn a No into a Yes but never a Yes into a No: the profile's Yes stands (with a note to look it over), a No is the user's. */
@@ -1213,13 +1226,14 @@ export function classify(rows: Raw[], k0: Known, c: Ctx = {}): Question[] {
   });
   // "If you selected 'Other' for the question above ...": when the question above is filled with something that is not Other, there is nothing to say
   return out.map((x, i) => {
-    if (x.kind !== "ai" || !ONLY_IF_OTHER.test(`${x.label} ${stripHtmlLite(x.description ?? "")}`)) return x;
+    // (a required question is never dropped: it goes to the model with the question above it)
+    if (x.kind !== "ai" || x.required || !ONLY_IF_OTHER.test(`${x.label} ${stripHtmlLite(x.description ?? "")}`)) return x;
     const prev = out[i - 1];
     return prev && prev.value && !/\bother\b/i.test(prev.value) ? { ...x, kind: "skip" as const, value: "" } : x;
   });
 }
 /** A question that is only for those who picked "Other" in the one before it. */
-const ONLY_IF_OTHER = /\b(?:if|when)\b[^.?]{0,40}\b(?:select(?:ed)?|chose|choose|pick(?:ed)?|answer(?:ed)?|check(?:ed)?)\b[^.?]{0,30}\bother\b/i;
+const ONLY_IF_OTHER = /\b(?:if|when)\b[^.?]{0,40}\b(?:selected?|chose|choose|picked?)\s+["'“‘]?other\b/i;
 /** Words that point at the question before this one. */
 const POINTS_BACK = /\b(?:above|previous|preceding|prior)\b|上一题|上面/i;
 

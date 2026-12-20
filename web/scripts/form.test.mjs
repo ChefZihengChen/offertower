@@ -383,7 +383,10 @@ test("a note that only widens what sponsorship means keeps a Yes and leaves a No
   assert.equal(no.value, "");
   // a note that asks something else stays the user's, with either answer
   for (const note of ["If you are willing to pay for your own visa, select Yes.", "Sponsorship means a visa petition. Would your spouse need sponsorship too?",
-    "For purposes of this question sponsorship means an H-1B visa petition. Select Yes only if your employer pays the cost."])
+    "For purposes of this question sponsorship means an H-1B visa petition. Select Yes only if your employer pays the cost.",
+    "Sponsorship means an H-1B petition for your dependents.", "Sponsorship means an H-1B petition for your children.", "Sponsorship includes visa petitions for a husband or wife.",
+    "Sponsorship means a visa petition for members of your household.", "Sponsorship means a green card petition only (not H-1B).",
+    "Sponsorship means OPT STEM extension paperwork only.", "Sponsorship means an H-1B transfer from your current employer."])
     for (const s of ["Yes", "No"]) assert.equal(q(s, note).kind, "user", `${s}: ${note}`);
 });
 
@@ -403,15 +406,27 @@ test("a question that points at the one above is sent with the real one above it
   assert.match(sent.question, /question above it in the form is "Where did you see this job\?"/);
   assert.match(sent.question, /not filled in/);
   assert.doesNotMatch(sent.question, /graduation/i);
+  // only "selected Other" is the Other question: "answered Yes to ... any other question above" is not, and a required one is never dropped
+  const explain = row("If you answered Yes to this or any other question above, please explain.", { type: "textarea", required: false, id: "why" });
+  assert.equal(F.classify([heard, explain], known)[1].kind, "ai");
+  const must = row("If you selected 'Other' for the question above, please tell us where", { type: "textarea", required: true, id: "must" });
+  assert.equal(F.classify([heard, must], known)[1].kind, "ai");
+  assert.match(F.askList(F.classify([heard, must], known)).find((x) => x.id === "must").question, /question above it in the form is "How did you hear/);
 });
 
-test("degree wordings pick the same option of a list", () => {
-  for (const [v, opts, want] of [["Master's", ["Bachelors", "Masters", "PhD"], "Masters"], ["Masters", ["Bachelor's", "Master's"], "Master's"], ["MS", ["Bachelors", "Masters"], "Masters"],
-    ["M.S.", ["Bachelors", "Masters"], "Masters"], ["Bachelor's", ["Bachelors", "Masters"], "Bachelors"], ["B.S.", ["Bachelor's degree", "Master's degree"], "Bachelor's degree"],
-    ["B.E.", ["Bachelors", "Masters"], "Bachelors"], ["Master’s", ["Masters"], "Masters"]])
+test("degree wordings pick the same degree of a list, never another", () => {
+  for (const [v, opts, want] of [["Master's", ["Bachelors", "Masters", "PhD"], "Masters"], ["Masters", ["Bachelor's", "Master's"], "Master's"], ["Master's", ["MA", "Master's Degree"], "Master's Degree"],
+    ["M.S.", ["MA", "MS"], "MS"], ["MS", ["M.S.", "MA"], "M.S."], ["Bachelor's", ["Bachelors", "Masters"], "Bachelors"], ["B.A.", ["BS", "BA"], "BA"],
+    ["B.S.", ["Bachelor's degree", "BS"], "BS"], ["Bachelor's", ["Bachelor's Degree"], "Bachelor's Degree"], ["Master’s", ["Masters"], "Masters"]])
     assert.equal(F.pickOption(opts, v), want, `${v} in ${opts}`);
-  // another degree is not picked for it
+  // another degree is not picked for it, and a general "Master's" is not turned into a particular one
   assert.equal(F.pickOption(["Bachelors", "PhD"], "Master's"), "");
+  assert.equal(F.pickOption(["MA", "MS"], "M.S."), "MS");
+  assert.equal(F.pickOption(["MA", "MSc", "MEng"], "M.S."), "");
+  assert.equal(F.pickOption(["BS", "BE"], "B.A."), "");
+  assert.equal(F.pickOption(["BA", "BE"], "BS"), "");
+  assert.equal(F.pickOption(["MA", "MS"], "Master's"), "");
+  assert.equal(F.pickOption(["BA", "BS", "BE"], "Bachelor's"), "");
   assert.equal(kindOf(row("Highest degree", { type: "select", options: ["Bachelors", "Masters", "PhD"] })).value, "Masters");
 });
 
