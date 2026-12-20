@@ -6,7 +6,8 @@ This project is about personal data, so the repository checks itself before anyt
 ## What runs in CI / CI 跑什么
 
 `tools/merge-prs.sh` runs the same tests, type check, lint and privacy scan on your own computer before it merges
-anything (gitleaks only if it is installed, the browser tests only if Playwright is). GitHub runs the quick ones again
+anything, the browser tests included (it stops and prints the install command when Playwright with Chromium is
+missing, and fails when a browser test skips itself); gitleaks only if it is installed. GitHub runs the quick ones again
 after each push to `main`, as a last check, not on every push to a pull request, to save Actions minutes.
 
 - **quick** (`.github/workflows/ci.yml`, skipped when only `docs/`, README, CHANGELOG or CONTRIBUTING changed): `npm test` (web +

@@ -13,13 +13,21 @@
 # What it does, in a temporary folder (your working copy is not touched):
 #   1. starts from origin/main and fetches each PR's branch (refs/pull/N/head)
 #   2. merges them in the order given (stops at the first conflict: nothing is pushed)
-#   3. installs and runs: npm test, type check, lint, the Python pipeline tests, the privacy scan, gitleaks if installed
+#   3. installs and runs: npm test (with the browser tests: see below), type check, lint, the Python pipeline tests,
+#      the privacy scan, gitleaks if installed
 #   4. with --push: pushes main (a normal push; it fails instead of overwriting if main moved meanwhile)
 #
 # With merge commits (the default), GitHub marks each PR as merged once main is pushed. With --squash it does not:
 # close those PRs by hand. Needs git, node, npm, python3; gitleaks is optional (brew install gitleaks).
+#
+# The browser tests are part of every merge: GitHub does not run them on its own. They need Playwright with Chromium,
+# kept outside the repository (no lockfile changes). It is found through NODE_PATH if that already has it, otherwise in
+# OJ_PLAYWRIGHT_DIR (default ~/.cache/open-jobhunt/playwright). If it is not there the script stops before merging and
+# prints the one command that installs it. A browser test that skips itself anyway fails the run.
 
 set -euo pipefail
+
+PLAYWRIGHT_VERSION="1.66.0"   # the same as .github/workflows/ci.yml
 
 NAME="open-jobhunt"
 EMAIL="open-jobhunt@users.noreply.github.com"
@@ -35,7 +43,7 @@ while [ $# -gt 0 ]; do
     --resolve-from) RESOLVE="${1:-}"; shift || true; [ -n "$RESOLVE" ] || { echo "--resolve-from needs a branch" >&2; exit 1; } ;;
     --push) PUSH=1 ;;
     --squash) SQUASH=1 ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
     [0-9]*@[0-9a-f]*) PRS+=("$a") ;;
     *[!0-9]*|"") echo "not a PR number (or NUMBER@SHA): $a" >&2; exit 1 ;;
     *) PRS+=("$a") ;;
@@ -72,6 +80,19 @@ cleanup() {
   for r in $(git for-each-ref --format='%(refname)' refs/oj-merge/); do git update-ref -d "$r"; done
 }
 trap cleanup EXIT
+
+say "browser for the tests"
+PW_DIR="${OJ_PLAYWRIGHT_DIR:-$HOME/.cache/open-jobhunt/playwright}"
+if ! node -e 'require.resolve("playwright")' >/dev/null 2>&1; then
+  export NODE_PATH="$PW_DIR/node_modules${NODE_PATH:+:$NODE_PATH}"
+fi
+if ! node -e 'require("playwright").chromium.launch().then((b) => b.close())' >/dev/null 2>&1; then
+  echo "Playwright with Chromium was not found (looked in NODE_PATH and $PW_DIR). Nothing was merged." >&2
+  echo "Install it once (about 200 MB, outside the repository), then run again:" >&2
+  echo "  npm install --prefix \"$PW_DIR\" --no-save --no-audit --no-fund playwright@$PLAYWRIGHT_VERSION && \"$PW_DIR/node_modules/.bin/playwright\" install chromium" >&2
+  exit 2
+fi
+echo "Playwright: $(node -e 'console.log(require.resolve("playwright"))')"
 
 say "fetching main and PRs ${PRS[*]} from $REMOTE"
 git fetch --quiet "$REMOTE" main
@@ -123,7 +144,16 @@ npm ci --ignore-scripts --no-audit --no-fund
 npm ci --prefix web --no-audit --no-fund
 
 say "tests"
-npm test
+TEST_LOG="$(mktemp "${TMPDIR:-/tmp}/oj-merge-tests.XXXXXX")"
+npm test 2>&1 | tee "$TEST_LOG"
+# the browser tests skip themselves when they cannot start a browser; here that is a failure, not a pass
+if grep -iqE '#.*playwright.*not installed' "$TEST_LOG"; then
+  grep -iE '#.*playwright.*not installed' "$TEST_LOG" | head -5 >&2
+  rm -f "$TEST_LOG"
+  echo "Browser tests were skipped (no browser). Nothing was pushed." >&2
+  exit 1
+fi
+rm -f "$TEST_LOG"
 say "type check"
 npm run typecheck
 say "lint"
