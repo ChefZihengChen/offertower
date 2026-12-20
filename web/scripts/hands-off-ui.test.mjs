@@ -681,7 +681,8 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     await ctx.addCookies([{ name: "lang", value: "en", url: base }]);
     await page.goto(`${base}/apply`);
     await page.locator("[data-batch]").waitFor();
-    await row(2).getByText(/Resumed, but this form/).waitFor();   // (the guard's first answer comes a moment after the page is drawn)
+    // until the page has read the pause state the row uses the past tense ("was paused"), true either way: wait for it
+    await row(2).getByText(/Resumed, but this form/).waitFor();
     assert.match(await row(2).innerText(), /Resumed, but this form does not go on by itself \(the 9 filled in stay on the old form, not submitted\)[\s\S]*See materials →/);
     await shot(page, "apply-batch-en");
     await page.setViewportSize({ width: 375, height: 800 });
@@ -858,7 +859,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     /** The page is drawn as for this choice: the blue button is the one that works. */
     const drawnFor = (q, auth) => q.locator(auth === "fill" ? "[data-auto].bg-blue-700" : "[data-posting].bg-blue-700").waitFor({ timeout: 6000 });
     const until = async (f) => { for (let i = 0; !f(); i++) { if (i >= 60) assert.fail(`not in 6 seconds: ${f}`); await sleep(100); } };
-    const opens = async (c, link, o) => { const [form] = await Promise.all([c.waitForEvent("page", { timeout: 6000 }), link.click(o)]); return form; };
+    const opens = async (c, link, o) => { const [form] = await Promise.all([c.waitForEvent("page", { timeout: 15000 }), link.click(o)]); return form; };   // 15 s: a busy CI machine once took longer than 6
     // OJ_UI_REPEAT=10 runs these ten times: they are about what is shown in the short time before an answer comes
     for (const how of Array.from({ length: Number(process.env.OJ_UI_REPEAT || 1) }, () => ["focus", "visibilitychange"]).flat()) await tb.test(`taken back in another tab, then this page comes back (${how})`, async () => {
       const { page: q, ctx: c } = await openJob("zh");

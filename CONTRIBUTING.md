@@ -77,7 +77,8 @@ npm run lint        # ESLint
 npm run privacy     # scans for personal data, local paths and secrets
 ```
 
-CI runs the same checks on every pull request. [docs/privacy-checks.md](docs/privacy-checks.md) explains them, the
+Run them before you open a pull request: on a pull request GitHub runs only the privacy scan; the maintainer runs
+every check before merging, and GitHub runs the quick ones again on `main`. [docs/privacy-checks.md](docs/privacy-checks.md) explains them, the
 private patterns file you can keep for your own details, and the optional pre-commit hook (`npm run hooks`).
 
 - Commit as `open-jobhunt <open-jobhunt@users.noreply.github.com>` (author and committer). The project publishes

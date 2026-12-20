@@ -120,14 +120,15 @@ export function useAutoApply(job: ApplyJob, shown: boolean, show: (id: number | 
     if (e.type === "auxclick" && e.button !== 1) return;   // the middle button opens a tab too; the right one does not
     if (!version) return void act(job.id, "apply_click");
     e.preventDefault();
-    await checkedLink();
+    await checkedLink(inTime());
   }
-  async function checkedLink() {
+  /** by: the tab must be opened before then (Chrome blocks it later, without a word), so the question gets only what is left */
+  async function checkedLink(by = inTime()) {
     if (opening || !job.posting) return;
     setOpening(true);
-    const x = await askAllowed();
+    const x = await askAllowed(Math.max(500, by - Date.now()));
     setOpening(false);
-    if (x === "unsure") return say("unsure", () => void checkedLink());
+    if (x === "unsure") return say("unsure", () => void checkedLink(inTime()));
     // AI stopped: the link still opens (the user fills in by hand; the extension asks the app itself and fills nothing while stopped)
     open(job.posting);
   }
