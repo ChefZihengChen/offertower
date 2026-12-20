@@ -121,7 +121,6 @@ export async function subjectOf(cmd: string[], userId: string, taskNo: number | 
     if (item === "target_check") return "skip_target";
     if (/^(?:education|skills|extras)$/.test(item)) return `skip_${item}`;
   }
-  // `answers set|remove`: which kind of question (a key from lib/answers.ts, letters and underscores), never the answer
-  if (cmd[0] === "answers" && (cmd[1] === "set" || cmd[1] === "remove")) { const k = typeof body?.key === "string" && /^[a-z][a-z_]{1,30}$/.test(body.key) ? body.key : ""; return k ? `answers:${k}` : "answers"; }
+  // (`answers set|remove`: the log's subject is a short code, letters and one number at most: it says "answers", never which kind or what the answer was)
   return ["profile", "facts", "prefs", "answers", "tasks", "track", "jobs", "applied", "interview", "want", "unwant"].includes(cmd[0]) ? cmd[0] : null;
 }

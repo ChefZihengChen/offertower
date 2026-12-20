@@ -1166,7 +1166,7 @@ export function legalPreview(k: Known): { authorized: string; sponsor: string } 
  *  goes on as before. Never reached by a legal, consent or self-identification question: classify answers those first. */
 function memoryQuestion(r: Raw, k: Known, q: (kind: QKind, value?: string, source?: string, hint?: Hint) => Question, mine: (source: string, hint: Hint) => Question): Question | null {
   if (!k.memory || !["text", "textarea", "select", "date"].includes(r.type)) return null;
-  const key = recognizeAnswer(r.label, plainNote(r.description));
+  const key = recognizeAnswer(r.label, plainNote(r.description ?? ""));
   const m = key ? k.memory[key] : undefined;
   if (!key || !m) return null;
   if (r.type === "date" && key !== "start_date") return null;

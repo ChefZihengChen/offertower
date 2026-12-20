@@ -247,6 +247,9 @@ test("what is not settled stays the user's: no option says it, a date box withou
   assert.equal(ask(raw("q5", "Are you willing to relocate?"), undefined).kind, "ai", "no memory at all");
   // a note under the question that may change what is asked: not read as the common question
   assert.equal(ask(raw("q6", "Are you willing to relocate?", "select", ["Yes", "No"], { description: "Select Yes only if you accept the Berlin office." }), MEM).kind, "ai");
+  // an older stored form has no `description` at all: no crash, the question is read as one with no note
+  const bare = { id: "q8", label: "Are you willing to relocate?", type: "text", required: true, options: [], section: "" };
+  assert.equal(classify([bare], { ...K, memory: MEM })[0].value, "Yes");
   // a check box, a list to tick several from, a file: never
   for (const type of ["checkbox", "multi", "file", "location"]) assert.notEqual(ask(raw("q7", "Are you willing to relocate?", type, ["Yes"]), MEM).source, "memory", type);
 });

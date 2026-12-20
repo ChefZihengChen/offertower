@@ -1,6 +1,6 @@
 ---
 name: oj-prefs
-description: 看、改、加、删 Open JobHunt 的写法清单（简历写法、简答题写法）和档案里的事实条目。用户说"以后简历……"、"每次都……"、"别再写……"、"why company 短一点"、"你记了哪些写法"、"第 2 条不要了"、"恢复默认"、"我还发过一篇论文"、"那条日期写错了"、"那段经历删掉"时使用。View or change the user's writing lists (resume, written answers) and their profile facts by talking.
+description: 看、改、加、删 Open JobHunt 的写法清单（简历写法、简答题写法）和档案里的事实条目。用户说"以后简历……"、"每次都……"、"别再写……"、"why company 短一点"、"你记了哪些写法"、"第 2 条不要了"、"恢复默认"、"我还发过一篇论文"、"那条日期写错了"、"那段经历删掉"、"期望薪资是…"、"申请表上搬家都填愿意"、"我最早…号能到岗"、"你记了我哪些答案"时使用。View or change the user's writing lists (resume, written answers), the saved answers to common form questions (salary, start date, relocating ...) and their profile facts by talking.
 ---
 
 # 写法清单和档案条目
@@ -21,8 +21,9 @@ description: 看、改、加、删 Open JobHunt 的写法清单（简历写法�
 | 用户说的 | 例子 | 你做什么 |
 |---|---|---|
 | 怎么写（以后都这样） | "why company 两三句就够"、"技能里 SQL 放第一个"、"别再写餐厅打工"、"每段经历最多三条" | 改写法清单（第 1 步） |
-| 关于他自己的事 | "我也会 Tableau"、"我还发过一篇论文"、"期望薪资写可协商" | 加事实（第 3 步），不进清单 |
-| 事实说错了、不要了 | "那条实习是 6 月开始的"、"那段经历删掉" | 改、删事实（第 3 步） |
+| 关于他自己的事 | "我也会 Tableau"、"我还发过一篇论文" | 加事实（第 4 步），不进清单 |
+| 申请表上总被问的题，以后都这样答 | "期望薪资 12 万"、"搬家都填愿意"、"最早 6 月 1 日到岗"、"我没有驾照" | 存进「你的答案」（第 3 步），不进清单，不是事实 |
+| 事实说错了、不要了 | "那条实习是 6 月开始的"、"那段经历删掉" | 改、删事实（第 4 步） |
 | 只对一份 | "这家的 why company 短一点" | 不改清单。你正在写这一份就照做；已经做好的，请他在那份材料的页面上直接改 |
 | 越过不编造 | "职位写成 Senior"、"数字往大写"、"写成我带的团队"、"没做过的也写上" | 不改。一句话说为什么（材料只能照他说过的写，另一个 AI 和网页都会拦下），给一个能做的替代："职位不能改，可以把这段放到最前面" |
 | 版式改不了 | "写两页"、"加照片"、"加个人简介"、"技能放最上面" | 不改。说明简历是固定的一页美式格式，这几样改不了 |
@@ -58,7 +59,18 @@ description: 看、改、加、删 Open JobHunt 的写法清单（简历写法�
 
 `task get` 里的 `writing.resume`、`writing.answers` 就是这两张清单，照做。它和 `rules` 冲突时照 `rules`。照不了的那条，交稿后跟用户说一句哪条没照做、为什么。审查 Agent 不看清单，只照 `review_rules` 判。
 
-## 3. 改档案里的事实
+## 3. 申请表答案（「你的答案」）
+
+申请表上总被问的十几类题（期望薪资、最早到岗、愿不愿意搬家、出差、夜班周末、实习后是否返校、全职兼职、到办公室或远程、驾照、有没有车、推荐人），用户答一次就存，以后每张表按它填并标黄让他核对，已经做好的材料也会跟着变，不用重做。网页「设置 › 你的答案」里同一份。期望工作地点用的是档案里的目标地点，改它用 `profile set`，不在这里。
+
+- `node oj.mjs answers list --json`：每一类的 `key`、有没有存（`set`）、答案、谁改的、`version`；没存的 `default` 写着现在的默认做法。
+- 存、改：写 `.oj/answer.json`，`node oj.mjs answers set .oj/answer.json --json`。`said` 必填，写用户的**原话**。`answer`：搬家、出差、夜班周末、返校、全职、兼职、到办公室、远程、驾照、有车这些只能是 `"Yes"` 或 `"No"`；到岗时间、推荐人写用户的意思，表上能直接填的英文，不加不减。薪资（`key` 是 `salary`）：`{ "mode": "default" | "self" | "fixed", "min", "max", "period": "year" | "hour" }`，数字必须是用户原话里的数字。这一类已经存过就带 `version`。到岗时间和返校存下后 90 天过期，要写别的有效期加 `"expires_on": "YYYY-MM-DD"`（`"none"` 是不过期）。
+- 删（回到默认做法）：`{ "key": "relocate", "version": 3, "said": "…" }`，`node oj.mjs answers remove .oj/answer.json --json`。
+- 拿不准是哪一类、或用户说"看情况"：不存，告诉他这题会留给他自己填。**永远不存**：担保、工作许可、身份、犯罪记录、亲属、竞业、签名、自愿题（`never_stored`）；这些不要问他来存。
+- 422：`changed`（刚被改过，`current` 是现在的）、`version_required`、`bad_value`（看 `why`）、`not_in_said`（薪资数字不在他原话里：问他要数字）、`said_required`。
+- 告诉用户："记下了：<哪一项>。以后申请表遇到这类题就按这个填，并标黄让你核对。在网页「设置 › 你的答案」能改。说错了，「AI 记录」里能撤回你这一步。"
+
+## 4. 改档案里的事实
 
 - **加**：按 `oj-start` 第 2 步 `facts add`，`source` 是用户这句话。日期放进 `start`、`end`（`YYYY-MM`），`statement` 里不再重复写日期，免得被当成用户没说过的数字退回。论文、海报、专利用 `"kind": "publication"`。不属于任何类别的（证书、志愿者……），用 `"kind": "other"` 加 `"category": "证书"`（用户的叫法，20 字以内）；`facts get` 的 `categories` 是他起过的名字，同一类用同一个名字。
 - **改**：先 `node oj.mjs facts get --json` 找到那条的 `id`。写 `.oj/fact.json`：`{ "source": "用户原话", "id": 12, "start": "2025-06" }`（只写要改的字段：`statement`、`org`、`role`、`start`、`end`、`kind`、`category`）。`node oj.mjs facts edit .oj/fact.json --json`。改日期、公司、职位时，先看这条的 `statement` 里是不是也写着旧的，写着就把改好的 `statement` 一起交，别留给用户去网页上改。
