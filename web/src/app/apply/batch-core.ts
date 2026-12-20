@@ -165,7 +165,7 @@ export function rowText(t: T, i: BatchItem, applied = false, paused: boolean | n
  *  resume: let this job's form filling go on (the guard's resume: it takes the pause off; the form itself is started again from the job's page). */
 export type RowAction = "focus" | "look" | "reopen" | "self" | "job" | "mark" | "undo" | "pause" | "resume";
 /** paused: the guard holds this job's form filling paused right now (the row then offers "resume" where it offered "pause"). */
-export function rowActions(i: BatchItem, applied = false, paused = false): RowAction[] {
+export function rowActions(i: BatchItem, applied = false, paused = false, allStopped = false): RowAction[] {
   if (i.state === "submitted" && !i.marked) return [];
   if (applied || i.marked) return ["undo"];
   switch (i.state) {
@@ -178,9 +178,21 @@ export function rowActions(i: BatchItem, applied = false, paused = false): RowAc
     case "closed": return ["reopen", "mark"];
     // no "switch to it" or "reopen": the extension holds no pack for it any more, so the tab would not be filled (and one that was
     // closed would be opened empty and called "filling"). Going on is from the job's own page.
-    case "stopped": return paused ? ["resume", "job", "mark"] : ["job", "mark"];
+    // (while ALL AI is stopped there is no "resume" on the row: it would lift only this job's pause and change nothing the user can see.
+    // The red bar's "Resume AI" comes first: resumeFirstText says so on the row)
+    case "stopped": return paused && !allStopped ? ["resume", "job", "mark"] : ["job", "mark"];
     default: return [];
   }
+}
+/** Said on a paused row (and on the job's page) instead of "Resume" while all AI is stopped. */
+export const resumeFirstText = (t: T, level: "all" | "kind" = "all") => level === "all"
+  ? t("先点上面红条里的「恢复 AI」，才能继续这份。", "First press \"Resume AI\" in the red bar above; then this one can go on.")
+  : t("所有填表都暂停着：先点上面黄条里的「继续」，才能继续这份。", "All form filling is paused: first press \"Resume\" in the yellow bar above; then this one can go on.");
+/** Which stop sits over a single job's form filling: all AI, or all form filling; null when neither (then the job's own "resume" works). */
+export function fillStopOver(state: { stopped?: boolean; stoppedItems?: { kind: string | null; card: number | null; stopped?: boolean }[] } | null | undefined): "all" | "kind" | null {
+  if (!state) return null;
+  if (state.stopped) return "all";
+  return (state.stoppedItems ?? []).some((i) => i.card === null && i.kind === "fill") ? "kind" : null;
 }
 
 /** The app's 403 when AI is stopped (lib/guard extStopped: `ai_stopped` for everything or all form filling, `card_stopped` for one

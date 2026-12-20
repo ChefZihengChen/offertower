@@ -259,7 +259,7 @@ export function refreshText(note, t) {
 }
 
 /** The purple "these are samples" banner. s: { auto (the app refreshes by itself), status, onboarded }. With automatic
- *  refresh on it says real jobs are coming by themselves (first time about 15-20 minutes); it only sends the user to
+ *  refresh on it says real jobs are coming by themselves (first time about 15 minutes); it only sends the user to
  *  their AI when automatic refresh is off or the last try failed. t is the app's t("中文", "English"). */
 export function sampleBannerText(s, t) {
   const head = t("这些是虚构的样例岗位，用来熟悉操作，不能真的投。", "These are made-up sample jobs to practise with; you cannot apply to them. ");
@@ -269,8 +269,8 @@ export function sampleBannerText(s, t) {
   if (s.status === "offline") return head + t("上次自动准备没连上网，会再试；你也可以", "The last automatic try could not reach the internet and it will try again; you can also ") + ai.replace(/^Ask/, "ask");
   if (s.status === "failed" && s.code === "boards_refused") return head + t("招聘页拒绝了自动读取，稍后会自动再试；你也可以", "The job boards refused the automatic read and it will try again later; you can also ") + ai.replace(/^Ask/, "ask");
   if (s.status === "failed") return head + t("上次自动准备没成功，会再试；你也可以", "The last automatic try did not work and it will try again; you can also ") + ai.replace(/^Ask/, "ask");
-  if (!s.onboarded) return head + t("建好档案后，会自动在后台准备真实岗位，第一次大约需要 15–20 分钟，好了会自动出现。", "Once your profile is set up, real jobs are prepared in the background by themselves. The first time takes about 15-20 minutes, and they show up on their own.");
-  return head + t("正在后台自动准备真实岗位，第一次大约需要 15–20 分钟，好了会自动出现，不用做别的。", "Real jobs are being prepared in the background. The first time takes about 15-20 minutes, and they show up on their own; there is nothing else to do.");
+  if (!s.onboarded) return head + t("建好档案后，会自动在后台准备真实岗位，第一次大约需要 15 分钟，好了会自动出现。", "Once your profile is set up, real jobs are prepared in the background by themselves. The first time takes about 15 minutes, and they show up on their own.");
+  return head + t("正在后台自动准备真实岗位，第一次大约需要 15 分钟，好了会自动出现，不用做别的。", "Real jobs are being prepared in the background. The first time takes about 15 minutes, and they show up on their own; there is nothing else to do.");
 }
 
 /** How many real jobs replaced the sample cards in the last half hour (0: nothing to say). */

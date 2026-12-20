@@ -5,9 +5,11 @@ import { tFor } from "@/lib/i18n";
 import { useLocale } from "./LocaleProvider";
 import { btn, link } from "./ui";
 import { resumeAi, type Scope } from "./guard-client";
-import { clock, goneJob, jobsStoppedText, kindStoppedText, kindTitle, listJobName, onwardFillText, pausedStep, type StoppedItem } from "./guard-text";
+import { clock, goneJob, jobsStoppedText, kindStoppedText, kindTitle, listJobName, onwardFillText, pausedJobs, pausedStep, pausedWriteStep, type StoppedItem } from "./guard-text";
+import { stepWord } from "./stage-text";
+import type { Auto } from "@/lib/queue";
 import { refreshGuard, useGuardState } from "./useGuardState";
-import { poll } from "./useStages";
+import { poll, press } from "./useStages";
 
 // What is stopped short of everything, right under the header on every page (app/layout.tsx), with the way to resume
 // it right there. The user's AI tells the user "press Resume at the top of the web page": this is where they find it.
@@ -33,22 +35,25 @@ function ItemsBar() {
   if (!s || s.stopped) return null;                     // the red bar says it all while everything is stopped
   const items = s.stoppedItems ?? [];
   const kinds = items.filter((i) => i.card === null);
-  const jobs = items.filter((i) => i.card !== null);
+  // the same jobs the header counts as paused (guard-text pausedJobs): single stops of the guard AND jobs whose writing is paused, so that
+  // "AI is paused for N jobs" here and "N paused" in the header never disagree
+  const jobs = pausedJobs(s);
   // a job paused again since it was resumed here: "resumed" is old news (one thing at a time, the latest)
   if (onward.some((o) => items.some((i) => i.kind === "fill" && i.card === o.card))) setOnward((x) => x.filter((o) => !items.some((i) => i.kind === "fill" && i.card === o.card)));
   if (!items.length && !onward.length) return null;
 
   const key = (i: StoppedItem) => `${i.kind}:${i.card}`;
-  async function resume(i: StoppedItem) {
+  async function resume(i: StoppedItem & { writing?: boolean }) {
     const k = key(i);
     setBusy(k); setErr(null);
-    const r = await resumeAi({ kind: i.kind, card: i.card } as Scope);
+    // writing paused on the page (or by a stop) is the tailoring's own state: its own Resume, as the list in the header does
+    const r = i.writing && i.card !== null ? await press({ cardId: i.card }, "resume") : await resumeAi({ kind: i.kind, card: i.card } as Scope);
     await Promise.all([refreshGuard(), poll()]);   // (resuming writing goes on with it: the Tailoring rows read it)
     setBusy(null);
     if (!r.ok) setErr(k);
     else if (i.kind === "fill" && i.card !== null) setOnward((o) => [...o.filter((x) => x.card !== i.card), { card: i.card!, name: listJobName(t, i, i.card) }]);
   }
-  const resumeBtn = (i: StoppedItem, name: string) => (
+  const resumeBtn = (i: StoppedItem & { writing?: boolean }, name: string) => (
     <button type="button" onClick={() => resume(i)} disabled={busy === key(i)} aria-busy={busy === key(i) || undefined}
       aria-label={`${t("继续", "Resume")}: ${name}`} className={`w-full shrink-0 sm:w-auto ${btn.secondarySm}`} data-resume-item={key(i)}>
       {busy === key(i) ? t("正在继续…", "Resuming…") : t("继续", "Resume")}
@@ -96,7 +101,7 @@ function ItemsBar() {
                     <li key={key(i)} className="flex flex-col gap-2 py-2 sm:flex-row sm:items-center sm:gap-4" data-stopped-job={i.card ?? ""}>
                       <div className="min-w-0 flex-1">
                         <p className="break-words font-medium">{i.card !== null && name !== goneJob(t, i.card) ? <Link href={`/apply/${i.card}`} className={link}>{name}</Link> : name}</p>
-                        <p className="text-amber-900">{pausedStep(t, i, clock(locale, i.at, s.timeZone))}</p>
+                        <p className="text-amber-900">{i.writing ? pausedWriteStep(t, { error: i.error ?? null, step: i.step ?? null }, clock(locale, i.at, s.timeZone), (x) => stepWord(t, x as Auto["step"])) : pausedStep(t, i, clock(locale, i.at, s.timeZone))}</p>
                         {failed(i)}
                       </div>
                       {resumeBtn(i, name)}

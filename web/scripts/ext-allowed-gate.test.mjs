@@ -25,7 +25,10 @@ test("the page's own question (card 0) and the warm-up at page load are answered
   // only card 0 is quiet: any real job asked for (with ?warm or without) is a refused fill like any other and is written down (QA, 2026-12-19)
   const route = read("cards", "[id]", "handoff", "route.ts");
   assert.match(route, /gateForExtension\([^\n]*quiet: id === 0 \}/);
-  assert.doesNotMatch(route, /searchParams\.has\("warm"\)/, "?warm no longer makes a real job's refusal quiet");
+  // ?warm makes only card 0 quiet, and card 0's warm-up is answered 204 before the stop is even looked at (no 403 in the console while AI is stopped)
+  assert.match(route, /id === 0 && new URL\(req\.url\)\.searchParams\.has\("warm"\)\) return new Response\(null, \{ status: 204/);
+  assert.equal((route.match(/searchParams\.has\("warm"\)/g) ?? []).length, 1, "?warm no longer makes a real job's refusal quiet");
+  assert.ok(route.indexOf('searchParams.has("warm")') < route.indexOf("gateForExtension("), "the warm-up is answered before the stop is checked");
   // one job paused is said as that in the log (card_stopped), not "stopped"
   assert.match(gate, /card_stopped" : "stopped";[\s\S]*note: why \}/);
 });

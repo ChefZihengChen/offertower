@@ -10,7 +10,7 @@ import { refreshGuard, useGuardState } from "@/components/useGuardState";
 import type { ApplyAuth } from "@/lib/apply-auth";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
-import { allSent, canBatch, canQueue, cleanQueue, isSent, liningText, MAX_BATCH, nextOf, planOf, queuedText, roomKey, rowActions, rowText, startWords, stuckText, unsureText, withPause, type BatchItem, type FillStop, type ReadyJob, type RowAction } from "./batch-core";
+import { allSent, canBatch, canQueue, cleanQueue, fillStopOver, isSent, liningText, MAX_BATCH, nextOf, planOf, queuedText, resumeFirstText, roomKey, rowActions, rowText, startWords, stuckText, unsureText, withPause, type BatchItem, type FillStop, type ReadyJob, type RowAction } from "./batch-core";
 import { askAllowed, askExt, getPacks, getQueue, setQueue, tell, tellMark, useBackCheck, useBatch, useBatchLink, useQueue, useWarmUp } from "./batch-store";
 import { useExtensionVersion } from "./ExtensionNote";
 
@@ -41,6 +41,7 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
   useBatchLink(on);
   const { batch, known } = useBatch();
   const [busy, setBusy] = useState(false);
+  const [resuming, setResuming] = useState<number | null>(null);   // the row whose "Resume" was pressed: it says so at once ("Resuming…") until the app has answered
   const [note, setNote] = useState<Note | null>(null);
   const asking = useRef(false);   // one question at a time, without greying the buttons for a moment on every click
   // the guard's own word on which jobs' form filling is paused (the rows follow it, whoever paused or resumed: this page, the yellow bar,
@@ -48,6 +49,7 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
   const guard = useGuardState();
   const pausedIds = new Set((guard?.stoppedItems ?? []).filter((x) => x.kind === "fill" && x.card !== null).map((x) => x.card as number));
   const pausedOf = (id: number): boolean | null => (guard ? pausedIds.has(id) : null);
+  const over = fillStopOver(guard);   // all AI, or all form filling, is stopped: a single job's "Resume" would change nothing the user can see
   // a pause said earlier is not said any more once that job is not paused: one note at a time, the latest
   if (note?.about === "paused" && guard && !pausedIds.has(note.card ?? -1)) setNote(null);
   if (note?.about === "resumed" && pausedIds.has(note.card ?? -1)) setNote(null);   // paused again since
@@ -188,10 +190,12 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
     } else if (a === "resume") {
       // lets this job's form filling go on (the same resume as the yellow bar's); the form that was open does not go on by itself
       setBusy(true);
+      setResuming(i.card_id);
       setNote(null);
       const r = await resumeAi({ kind: "fill", card: i.card_id });
       await refreshGuard();
       setBusy(false);
+      setResuming(null);
       setNote(r.ok ? { tone: "ok", about: "resumed", card: i.card_id, text: onwardFillText(t, names[i.card_id]?.company ?? `#${i.card_id}`), link: { href: `/apply/${i.card_id}`, text: t("看材料 →", "See materials →") } }
         : { tone: "bad", text: t("没继续成，请再点一次。", "Not resumed. Please try again.") });
     } else if (a === "mark" || a === "undo") {
@@ -267,10 +271,11 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:mt-0 sm:max-w-[60%] sm:justify-end">
                   <span data-batch-text className={`text-sm ${ok ? "text-emerald-700" : bad ? "text-amber-800" : "text-slate-700"}`}>{bad && <span aria-hidden>! </span>}{rowText(t, i, applied, pausedOf(i.card_id))}</span>
-                  {rowActions(i, applied, pausedIds.has(i.card_id)).map((a) => a === "self" || a === "job"
+                  {over && pausedIds.has(i.card_id) && !applied && i.state === "stopped" && <span data-resume-first className="text-sm text-amber-800">{resumeFirstText(t, over)}</span>}
+                  {rowActions(i, applied, pausedIds.has(i.card_id), !!over).map((a) => a === "self" || a === "job"
                     ? <Link key={a} href={`/apply/${i.card_id}`} data-act={a} aria-label={`${words[a]}${t("：", ": ")}${nameOf(i.card_id)}`} className={`inline-flex min-h-10 items-center text-sm sm:min-h-8 ${link}`}>{words[a]}</Link>
-                    : <button key={a} type="button" data-act={a} disabled={busy} onClick={() => act(a, i)} aria-label={`${words[a]}${t("：", ": ")}${nameOf(i.card_id)}`}
-                        className={a === "mark" || a === "undo" ? `min-h-10 text-sm sm:min-h-8 ${btn.text}` : SMALL}>{words[a]}</button>)}
+                    : <button key={a} type="button" data-act={a} disabled={busy} aria-busy={(a === "resume" && resuming === i.card_id) || undefined} onClick={() => act(a, i)} aria-label={`${words[a]}${t("：", ": ")}${nameOf(i.card_id)}`}
+                        className={a === "mark" || a === "undo" ? `min-h-10 text-sm sm:min-h-8 ${btn.text}` : SMALL}>{a === "resume" && resuming === i.card_id ? t("正在继续…", "Resuming…") : words[a]}</button>)}
                 </div>
               </li>
             );

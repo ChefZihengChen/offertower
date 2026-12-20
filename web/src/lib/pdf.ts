@@ -19,13 +19,17 @@ type Op = { text: string; x: number; font: PDFFont; size: number; align?: "right
 type Line = Op[];
 type Fonts = { reg: PDFFont; bold: PDFFont; ital: PDFFont };
 
+/** The width of a text as it is drawn. pdf-lib's own widthOfTextAtSize subtracts kerning, but drawText does not kern, so the
+ *  text is wider than it says: a regular run placed after a bold heading ("Classifiers:" + "Train ...") then touched it. */
+export const widthOf = (font: PDFFont, text: string, size: number) => [...text].reduce((w, c) => w + font.widthOfTextAtSize(c, size), 0);
+
 function wrap(text: string, font: PDFFont, size: number, width: number) {
   const words = text.split(" ");
   const lines: string[] = [];
   let cur = "";
   for (const w of words) {
     const nx = cur ? `${cur} ${w}` : w;
-    if (font.widthOfTextAtSize(nx, size) <= width || !cur) cur = nx;
+    if (widthOf(font, nx, size) <= width || !cur) cur = nx;
     else { lines.push(cur); cur = w; }
   }
   if (cur) lines.push(cur);
@@ -49,7 +53,7 @@ function layout(r: Resume, h: ResumeHeader, size: number, f: Fonts) {
       const ops: Line = i === 0 ? [{ text: "•", x: M + 2, font: f.reg, size }] : [];
       if (i === 0 && head && ln.startsWith(head.trim())) {
         ops.push({ text: head, x: indent, font: f.bold, size });
-        ops.push({ text: ln.slice(head.length), x: indent + f.bold.widthOfTextAtSize(head, size), font: f.reg, size });
+        ops.push({ text: ln.slice(head.length), x: indent + widthOf(f.bold, head, size), font: f.reg, size });
       } else ops.push({ text: ln, x: indent, font: f.reg, size });
       push(ops);
     });
@@ -93,7 +97,7 @@ function layout(r: Resume, h: ResumeHeader, size: number, f: Fonts) {
     for (const s of r.skills) {
       const head = `${clean(s.category)}: `;
       wrap(head + clean(s.items.join(", ")), f.reg, size, W - 2 * M).forEach((ln, i) => {
-        if (i === 0) push([{ text: head, x: M, font: f.bold, size }, { text: ln.slice(head.length), x: M + f.bold.widthOfTextAtSize(head, size), font: f.reg, size }]);
+        if (i === 0) push([{ text: head, x: M, font: f.bold, size }, { text: ln.slice(head.length), x: M + widthOf(f.bold, head, size), font: f.reg, size }]);
         else push([{ text: ln, x: M, font: f.reg, size }]);
       });
     }
@@ -155,7 +159,7 @@ export async function resumeDoc(r: Resume, h: ResumeHeader) {
     if (y - l.gap < M) { page = doc.addPage([W, H]); y = H - M; }
     y -= l.gap;
     for (const o of l.ops) {
-      const w = o.font.widthOfTextAtSize(o.text, o.size);
+      const w = widthOf(o.font, o.text, o.size);
       const x = o.align === "right" ? o.x - w : o.align === "center" ? o.x - w / 2 : o.x;
       if (o.text) page.drawText(o.text, { x, y, size: o.size, font: o.font, color: rgb(0, 0, 0) });
       if (o.rule) page.drawLine({ start: { x: M, y: y - 2.5 }, end: { x: W - M, y: y - 2.5 }, thickness: 0.6, color: rgb(0, 0, 0) });

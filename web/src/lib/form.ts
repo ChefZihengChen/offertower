@@ -434,13 +434,18 @@ const OWN: Partial<Record<keyof Known, Set<string>>> = {
     "what university do you attend", "which university do you attend", "what college do you attend", "which college do you attend", "school you attend", "university you attend", "college you attend"]),
   degree: new Set(["degree", "degree type", "degree level", "highest degree", "highest level of education", "highest education", "highest education level", "highest level of education completed",
     "highest education completed", "education level", "level of education", "highest degree earned", "highest degree obtained", "degree earned", "degree obtained", "current degree", "degree pursuing",
-    "degree sought", "degree you are pursuing", "what degree are you pursuing", "education", "highest degree completed", "highest level of education obtained"]),
+    "degree sought", "degree you are pursuing", "what degree are you pursuing", "what degree are you currently pursuing", "what degree are you currently working toward", "what degree are you currently working towards",
+    "what degree are you working toward", "what degree are you working towards", "degree you are currently working toward", "degree you are working toward", "degree you are currently pursuing",
+    "what degree are you seeking", "what degree are you currently seeking", "degree currently pursuing", "degree currently working toward", "education", "highest degree completed", "highest level of education obtained"]),
   major: new Set(["discipline", "major", "field of study", "area of study", "major field of study", "major or field of study", "major discipline", "college major", "degree major", "degree discipline",
-    "major field", "field of study major", "area of concentration", "concentration", "your major", "what are you majoring in", "what do you major in", "what did you major in", "what is your field of study", "what are you studying"]),
+    "major field", "field of study major", "area of concentration", "concentration", "your major", "what are you majoring in", "what do you major in", "what did you major in", "what is your field of study", "what are you studying",
+    "major minor", "majors minors", "major and minor", "majors and minors", "major or minor", "major or field of study minor", "field of study major minor", "major field of study minor"]),
   grad: new Set(["graduation date", "graduation year", "expected graduation date", "expected graduation", "expected graduation year", "anticipated graduation date", "anticipated graduation",
     "when do you graduate", "when will you graduate", "graduation month and year", "date of graduation", "expected date of graduation", "graduation date expected", "graduation month year",
     "graduation", "expected graduation month and year", "anticipated graduation year", "when do you expect to graduate", "when are you expected to graduate", "when are you graduating",
-    "when do you expect to graduate from your program"]),
+    "when do you expect to graduate from your program", "anticipated graduation term", "expected graduation term", "anticipated graduation semester", "expected graduation semester",
+    "when is your anticipated graduation term", "when is your expected graduation term", "when is your anticipated graduation date", "when is your expected graduation date", "when is your graduation date",
+    "when is your expected graduation", "when is your anticipated graduation", "anticipated graduation month and year", "anticipated graduation date month year", "expected graduation term year"]),
   gpa: new Set(["gpa", "cumulative gpa", "grade point average", "current gpa", "overall gpa", "college gpa", "university gpa", "undergraduate gpa", "cgpa"]),
 };
 const OWN_COUNTRY = new Set(["country", "country of residence", "country you live in", "country you currently live in", "what country do you live in", "which country do you live in",
@@ -513,6 +518,12 @@ const RULES: [RegExp, keyof Known][] = [
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 /** Curly quotes and apostrophes as straight ones, so that no rule misses "Today’s Date". */
 const straighten = (s: string) => s.replace(/[‘’‚‛′]/g, "'").replace(/[“”„‟″]/g, '"');
+/** The letters of s only: no apostrophes, full stops, spaces or case, and without a closing word "degree". Two degrees are the same only when these
+ *  are the same (Master's = Masters = Master's Degree, M.S. = MS, B.A. = BA); MA, MS, BA, BS and BE are never taken for each other, and a general
+ *  "Master's" is never taken for a particular master's degree. Only used to pick from a form's list; it changes no fact. */
+function degreeLetters(s: string): string {
+  return norm(s).replace(/[‘’`´']/g, "").replace(/\.\s*/g, "").replace(/\s+degree$/, "").replace(/\s+/g, "");
+}
 /** Every option that says v, best kind of match first: the same words, then v followed by more ("Yes, I will"),
  *  then v somewhere inside. */
 function optionsFor(options: string[], v: string): string[] {
@@ -520,6 +531,9 @@ function optionsFor(options: string[], v: string): string[] {
   if (!options.length || !w) return [];
   const same = options.filter((o) => norm(o) === w);
   if (same.length) return [same[0]];
+  // the same letters without apostrophes, full stops, spaces and a closing "degree" (Master's / Masters, M.S. / MS)
+  const alike = options.filter((o) => degreeLetters(o) === degreeLetters(v));
+  if (alike.length) return [alike[0]];
   const starts = options.filter((o) => /^[,. \-:;(]/.test(norm(o).slice(w.length)) && norm(o).startsWith(w));
   if (starts.length) return starts;
   return w.length > 3 ? options.filter((o) => norm(o).includes(w)) : [];
@@ -685,6 +699,7 @@ function plainWords(label: string): string | null {
   if (/[?!.]\s*\S/.test(s.replace(/[?!.\s]+$/, ""))) return null;
   return s.replace(/\bh[- ]?1[- ]?b\b/gi, "h1b").toLowerCase().replace(/won't/g, "will not").replace(/can't/g, "cannot").replace(/n't\b/g, " not")
     .replace(/\bi'm\b/g, "i am").replace(/\byou're\b/g, "you are").replace(/\bi'll\b/g, "i will").replace(/\bi've\b/g, "i have").replace(/authoris/g, "authoriz")
+    .replace(/(^|\s)'(?=\S)|(?<=\S)'(?=[\s?!.,;:]|$)/g, "$1 ")   // single quotes around a quoted phrase ('sponsorship or support ...')
     .replace(/[?!.,;:"“”*\-–—/]/g, " ").replace(/\s+/g, " ").trim();
 }
 
@@ -701,12 +716,12 @@ const SIDE: RegExp[] = [
   /\b(?:in |for )?the (?:country|location) (?:where|in which) (?:this|the) (?:role|job|position) is (?:based|located)\b/g,
   /\b(?:in )?(?:this|that) (?:location|country)\b/g,
   /\b(?:in )?the country (?:in which|where) you are applying\b/g,
-  /\bfor (?:this|the|our) (?:company|organization|role|position|job|opportunity)\b/g,
+  /\bfor (?:this|the|our) (?:company|organization|role|position|job|opportunity)\b|(?<=\bsponsorship (?:to (?:work|be employed) )?)for us\b/g,
   /\b(?:(?:visa|h1b|immigration|employment|work|employer|employer provided|company|company provided|any|any form of|any kind of|our|current or future|current|future|the need for|a need for|need for|need of|requiring|needing) )+(?=sponsorship\b)/g,
   // the visa tails first ("for employment visa status" holds "for employment"), then the plain ones
   /\bfor (?:an? )?(?:employment |work )?visa(?: status)?(?: to (?:remain|stay|continue|work)(?: in your current location)?)?\b/g,
   /\bfor (?:work|employment) authorization\b/g,
-  /(?<=\bsponsorship) (?:to (?:continue )?(?:work|working|be employed|be hired)|for employment)\b/g,
+  /(?<=\bsponsorship) (?:(?:in order )?to (?:continue |remain |stay )?(?:work|working|be employed|be hired|employment|employed)|for employment)\b/g,
 ];
 // side phrases that ask for MORE than permission to work today: kept apart, the answer then follows the limits rules
 const LIMITS_SIDE = /\b(?:without (?:any )?(?:restrictions?|limitations?|time limits?)(?: or (?:any )?(?:time )?(?:restrictions?|limitations?|limits?))?|with no (?:time limits?|restrictions?|limitations?)|on an? (?:permanent|indefinite|unrestricted) basis|permanently|permanent(?= (?:work )?authorization)|indefinitely|unrestricted|for any usa employer|for any employer|with any employer)\b/g;
@@ -715,7 +730,7 @@ const CORES: [RegExp, Intent, boolean][] = [   // [sentence, meaning, is a yes-o
   [new RegExp(`^(?:are you|am i) ${WVA} to work$`), "authorized", true],
   [/^do you have (?:the )?(?:right to work|work authorization|authorization to work|permission to work)$/, "authorized", true],
   [new RegExp(`^(?:will|would|do) you ${NEED} (?:the company|this company|our company|the employer|us) to sponsor you(?: (?:for )?(?:an? )?(?:work visa|visa|employment visa|immigration[- ]related employment benefit|immigration benefit))?$`), "need_sponsor", true],
-  [new RegExp(`^(?:will|would|do) you ${NEED} sponsorship for an? (?:immigration[- ]related employment benefit|immigration benefit)$`), "need_sponsor", true],
+  [new RegExp(`^(?:will|would|do) you ${NEED} sponsorship(?: or support)? for an? (?:immigration[- ]related employment benefit|immigration benefit)$`), "need_sponsor", true],
   [new RegExp(`^i am ${WVA} to work$`), "authorized", false],
   [/^i have (?:the )?(?:right to work|work authorization|authorization to work)$/, "authorized", false],
   [new RegExp(`^(?:will|would|do|does) you ${NEED} sponsorship$`), "need_sponsor", true],
@@ -849,8 +864,59 @@ function plainSection(section: string): boolean {
   return PLAIN_SECTION.test(s.toLowerCase().replace(/[^a-z]+/g, " ").trim());
 }
 type Legal = { v: string; hint?: string; yn?: boolean; intent?: Intent } | null;
-/** The answer to a legal question, v "" for "the user answers"; null when the question is not one of these. */
+const decodeLite = (s: string) => s.replace(/&(?:ldquo|rdquo|quot);/g, '"').replace(/&(?:lsquo|rsquo|apos);|&#39;/g, "'").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
+/** A note under a sponsorship question that only says what "sponsorship" covers ("For purposes of this question, 'sponsorship' means an H-1B petition,
+ *  an O-1 ..."), with at most a "please ask us" line. It makes the question wider, never another question: no question mark, nothing about willingness,
+ *  paying, other people, or what to answer. */
+// A whitelist, not a blacklist: every word of the note must be one of these (kinds of visa or application, list words, and the few words the
+// definition and the "please ask us" line need). A word that says for whom ("your", "children", "dependents"), from whom or where ("from",
+// "employer", "transfer"), or narrows ("only", "not", "except") is on no list, so that note is the user's.
+const DEF_WORDS = new Set(("a an the and or also known as such e.g e.g. i.e etc including include includes of for that have been pending days day longer long-delayed " +
+  "visa visas petition petitions application applications status statuses sponsorship support immigration immigration-related employment benefit benefits " +
+  "job flexibility adjustment portability extension stem opt cpt tn green card cards permanent residence resident residency work authorization permit permits " +
+  "h-1b h1b h-1b1 o-1 o1 e-3 e3 f-1 f1 j-1 l-1 i-140 i-485 ead").split(" "));
+const ASK_WORDS = new Set(("please ask contact email us if you are uncertain unsure whether may might need require immigration visa sponsorship or and desire clarification " +
+  "have any questions question about this the recruiter more information for").split(" "));
+const words = (s: string) => s.toLowerCase().replace(/[,;:()"'“”‘’\[\]\/]/g, " ").split(/\s+/).map((w) => w.replace(/^\.+|\.+$/g, "")).filter(Boolean);
+function isDefinitionNote(note: string): boolean {
+  let t = decodeLite(stripHtmlLite(note)).replace(/\s+/g, " ").trim();
+  if (!t || /\?/.test(t) || t.length > 700) return false;
+  // the closing "please ask us ..." line: its own, smaller list of words
+  const ask = /\(?\s*please (?:ask|contact|email|reach out to) (?:us|the recruiter)\b[^()]*\)?\.?\s*$/i.exec(t);
+  if (ask) {
+    if (!words(ask[0]).every((w) => ASK_WORDS.has(w))) return false;
+    t = t.slice(0, ask.index).trim();
+  }
+  const m = /^(?:for (?:the )?purposes? of this question,?\s*)?(.{3,150}?)\s+(?:means|includes?|refers to)\s+(.+)$/i.exec(t);
+  if (!m) return false;
+  const body = [...words(m[1]), ...words(m[2])];
+  const okWord = (w: string) => DEF_WORDS.has(w) || /^\d+$/.test(w) || /^[a-z]-?\d{1,3}[a-z]?$/.test(w);
+  // a list of kinds that leaves H-1B out narrows the question (CPT, a green card application, O-1 or E-3 only): the truthful answer is the user's.
+  // Only a list that names H-1B itself (not H-1B1) can say "sponsorship" covers more than the question asks.
+  // and what follows H-1B is only "visa", "petition", "status", then the end or the next kind of the list: not "extension", "portability", "adjustment",
+  // "pending" ... (those narrow H-1B to one thing the user may not need)
+  const at = body.map((w, i) => (/^h-?1b$/.test(w) ? i : -1)).filter((i) => i >= 0);
+  const plain = at.every((i) => {
+    let j = i + 1;
+    if (body[j] === "visa" || body[j] === "visas") j++;
+    if (/^(?:petitions?|status)$/.test(body[j] ?? "")) j++;
+    const next = body[j];
+    return next === undefined || /^(?:and|or|a|an|the|etc|e\.g|tn|opt|cpt|green|stem)$|^[a-z]-?\d/.test(next);
+  });
+  return body.length > 0 && body.every(okWord) && at.length > 0 && plain;
+}
+/** The answer to a legal question, v "" for "the user answers"; null when the question is not one of these. A note that only widens what
+ *  "sponsorship" means can turn a No into a Yes but never a Yes into a No: the profile's Yes stands (with a note to look it over), a No is the user's. */
 function legalAnswer(label: string, id: string, k: Known, c: Ctx, description = "", section = ""): Legal {
+  const note = stripHtmlLite(description).replace(/\s+/g, " ").trim();
+  if (note && !PLAIN_NOTE.test(note) && isDefinitionNote(description)) {
+    const r = legalCore(label, id, k, c, "", section);
+    if (r && r.intent === "need_sponsor" && r.v.toLowerCase() === "yes") return { ...r, hint: "wide_note" };
+    return r ? { v: "" } : r;
+  }
+  return legalCore(label, id, k, c, description, section);
+}
+function legalCore(label: string, id: string, k: Known, c: Ctx, description = "", section = ""): Legal {
   void id;   // the id takes no part in what the words mean (a box called "O1" is not the O-1 visa)
   const text = label;
   if (!LEGAL.test(text) && !CLEARED.test(label)) return null;
@@ -1088,7 +1154,7 @@ export function classify(rows: Raw[], k0: Known, c: Ctx = {}): Question[] {
   // the profile's own fields first; what they leave empty comes from the education facts
   const k: Known = { ...k0, school: k0.school || e.school || "", degree: k0.degree || e.degree || "", major: k0.major || e.major || "",
     grad: k0.grad || e.grad || "", gpa: k0.gpa || e.gpa || "" };
-  return rows.map((r) => {
+  const out = rows.map((r) => {
     const key = r.label;
     const q = (kind: QKind, value = "", source = "", hint?: Hint): Question => ({ ...r, kind, value, source, ...(hint ? { hint } : {}) });
     const mine = (source: string, hint: Hint) => q(r.required ? "user" : "skip", "", source, hint);
@@ -1170,7 +1236,18 @@ export function classify(rows: Raw[], k0: Known, c: Ctx = {}): Question[] {
       return q("profile", v, field);
     }
   });
+  // "If you selected 'Other' for the question above ...": when the question above is filled with something that is not Other, there is nothing to say
+  return out.map((x, i) => {
+    // (a required question is never dropped: it goes to the model with the question above it)
+    if (x.kind !== "ai" || x.required || !ONLY_IF_OTHER.test(`${x.label} ${stripHtmlLite(x.description ?? "")}`)) return x;
+    const prev = out[i - 1];
+    return prev && prev.value && !/\bother\b/i.test(prev.value) ? { ...x, kind: "skip" as const, value: "" } : x;
+  });
 }
+/** A question that is only for those who picked "Other" in the one before it. */
+const ONLY_IF_OTHER = /\b(?:if|when)\b[^.?]{0,40}\b(?:selected?|chose|choose|picked?)\s+["'“‘]?other(?=["'”’.,;:)!]|\s*$|\s+(?:above|for(?!\s+(?:any|every|all|each)\b)|in|from|on|as|option)\b)/i;
+/** Words that point at the question before this one. */
+const POINTS_BACK = /\b(?:above|previous|preceding|prior)\b|上一题|上面/i;
 
 /** How many questions are the user's to answer: everything of kind "user" that is not an optional voluntary one (a required personal-information
  *  question counts). The apply page ("N in red") and the extension's panel use the same reading. */
@@ -1188,8 +1265,15 @@ export function forModel(qs: Question[]): { id: string; question: string; type: 
 
 /** The questions the model answers, as it reads them. */
 export function askList(qs: Question[]) {
-  return qs.filter((x) => x.kind === "ai").map((x) => ({ id: x.id, question: x.label + (x.description ? ` (${x.description.slice(0, 300)})` : ""),
-    type: x.type, required: x.required, ...(x.options.length ? { options: x.options.slice(0, 60) } : {}) }));
+  return qs.flatMap((x, i) => {
+    if (x.kind !== "ai") return [];
+    // a question that points at "the question above" is shown with the one that really comes before it in the form, and what stands in that box
+    const prev = qs[i - 1];
+    const back = prev && POINTS_BACK.test(`${x.label} ${stripHtmlLite(x.description ?? "")}`)
+      ? ` [The question above it in the form is "${prev.label.slice(0, 200)}"; its answer is ${prev.value ? `"${prev.value.slice(0, 200)}"` : "not filled in"}.]` : "";
+    return [{ id: x.id, question: x.label + (x.description ? ` (${x.description.slice(0, 300)})` : "") + back,
+      type: x.type, required: x.required, ...(x.options.length ? { options: x.options.slice(0, 60) } : {}) }];
+  });
 }
 
 /** Put the model's answers in; one that is not an allowed option, or empty, goes to the user. */

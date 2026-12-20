@@ -240,7 +240,14 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   assert.equal((await state())[2], "waiting", "nobody has read the task yet");
 
   // oj-tailor: read it by the job's number, start from the base resume
-  r = oj("task", "get", `card:${cardId}`);
+  // while the page still reads the job's form there are no questions to give: task get says "preparing" (exit 2) and is asked again
+  for (let i = 0; i < 90; i++) {
+    r = oj("task", "get", `card:${cardId}`);
+    if (r.out?.code !== "preparing") break;
+    assert.equal(r.code, 2, "preparing is a wait, not a task with no questions");
+    assert.equal((await state())[2], "waiting", "a task that was not given is not marked as read");
+    await sleep(1000);
+  }
   assert.equal(r.out.task.id, tailorTask.id, "card:<n> and the task id are the same task");
   assert.equal((await state())[2], "working", "task get: the page says the AI is working on it");
   assert.equal(r.code, 0, r.text);

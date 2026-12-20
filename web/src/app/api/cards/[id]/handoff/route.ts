@@ -21,6 +21,9 @@ import { freeToWork, mayWork } from "@/lib/work-auth";
 // with their cookie; the extension never calls this itself.
 export async function GET(req: Request, ctx: RouteContext<"/api/cards/[id]/handoff">) {
   const id = Number((await ctx.params).id);
+  // the warm-up at page load asks for no job and hands out nothing: it is answered with nothing at all times (even while the AI is stopped or
+  // the user fills forms themselves), so the browser's console never shows a 403 or 404 for it
+  if (id === 0 && new URL(req.url).searchParams.has("warm")) return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
   // stopped: nothing goes to the extension; a plain 403 (the extension reads only 403 as "stopped"). The guard's stop is checked first,
   // then the user's own authorization below.
   // (card 0 is the page's own question "may the extension fill?", and with ?warm=1 the warm-up at page load: answered, not logged. Only
