@@ -490,7 +490,7 @@ test("revoked: nothing more is filled on any step, and the panel says so for goo
   await page.waitForTimeout(1500);
   assert.equal(await val(page, "school"), "", "the next step is not filled");
   assert.equal(await btn(page, "degree"), "Select One");
-  assert.match(await panelText(page), /You changed what you allow, so the extension no longer fills this form\. If you submit it, tick Applied in Open JobHunt\./);
+  assert.match(await panelText(page), /You changed what you allow, so the extension no longer fills this form\. If you submit it, press "I applied" in Open JobHunt\./);
   assert.equal(await page.evaluate(() => window.__password), 0);
   await page.close();
 });

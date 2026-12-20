@@ -239,8 +239,8 @@ async function formPage({ locale = "en", getReply = null, emit = null } = {}) {
   return page;
 }
 const SAYS = {
-  en: { card: /AI is stopped for this job/, ai: /All AI is stopped/, plain: /You changed what you allow/ },
-  zh_CN: { card: /这个岗位的 AI 已停下/, ai: /所有 AI 已停下/, plain: /授权已改/ },
+  en: { card: /This job is paused/, ai: /All AI is stopped/, plain: /You changed what you allow/ },
+  zh_CN: { card: /这个岗位已暂停/, ai: /所有 AI 已停下/, plain: /授权已改/ },
 };
 
 for (const locale of ["en", "zh_CN"]) {
