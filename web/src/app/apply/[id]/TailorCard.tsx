@@ -11,6 +11,7 @@ import { press, useJob, type Job } from "@/components/useStages";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText } from "@/lib/labels";
 import type { Quota } from "@/lib/types";
+import { toastApplied } from "../applied-undo";
 import { tellMark } from "../batch-store";
 
 const STEPS = ["prepare", "write", "review", "fix"] as const;
@@ -59,7 +60,8 @@ export function TailorCard({ locale, job, quota, ai, sample, problems }: {
       </>
     );
     acts = <>{stage === "paused" ? <button type="button" onClick={() => void s.resume()} aria-busy={s.busy} className={btn.primary}>{t("继续", "Resume")}</button>
-      : auto && <button type="button" onClick={() => void s.pause()} aria-busy={s.busy} className={btn.secondary}>{t("暂停", "Pause")}</button>}{undo}
+      : auto ? <button type="button" onClick={() => void s.pause()} aria-busy={s.busy} className={btn.secondary}>{t("暂停", "Pause")}</button>
+      : s.chat && <button type="button" data-takeover disabled={s.busy} aria-busy={s.busy} onClick={() => void s.takeOver()} className={btn.secondary}>{t("改由网页来做", "Do it from the web page")}</button>}{undo}
       {stage === "paused" && whyNotMade(t, auto?.error, { ai })?.next.map((n) => n !== "retry" && <StepLink key={n.href} to={n} />)}</>;
   } else if (stage === "failed") {
     // adding experience does not help a resume that was too long, or could not be read
@@ -83,11 +85,14 @@ export function TailorCard({ locale, job, quota, ai, sample, problems }: {
       : <StepLink key={n.href} to={n} look={btn.secondary} />)}{undo}</>;
   } else {
     const why = s.refused ? whyNotMade(t, s.refused, { ai, posting: job.posting }) : null;
-    title = t("还没定制", "Not tailored yet");
+    // handed to the user's AI in a chat and not handed back: say so, and offer to do it from here instead (the chat's task is then void)
+    title = s.chat ? <span data-chat-state={s.chatPaused ? "paused" : "doing"}>{s.chatPaused ? t("已暂停", "Paused") : t("你的 AI 在做", "Your AI is on it")}</span> : t("还没定制", "Not tailored yet");
     body = sample ? <p className="mt-2 text-sm text-slate-600">{t("这是样例岗位，只用来熟悉操作，不会生成简历。", "This is a sample job, only for practice: no resume is made for it.")}</p>
+      : s.chat ? <p className="mt-2 text-sm text-slate-600">{t("这个岗位交给了你对话里的 AI。点【改由网页来做】后，对话里那一份作废，由网页后台来写，不会两边都写。", "This job was given to your AI in a chat. Press \"Do it from the web page\": the one in the chat is cancelled and the page writes it in the background, so it is not written twice.")}</p>
       : <p className="mt-2 text-sm text-slate-600">{costLine(t, ai)}</p>;
     acts = <>
-      {!sample && <button type="button" data-tailor disabled={s.busy} aria-busy={s.busy} onClick={() => void s.tailor()} className={btn.primary}>{s.starting ? starting(t) : t("定制材料", "Tailor materials")}</button>}
+      {!sample && s.chat && <button type="button" data-takeover disabled={s.busy} aria-busy={s.busy} onClick={() => void s.takeOver()} className={btn.primary}>{s.busy ? starting(t) : t("改由网页来做", "Do it from the web page")}</button>}
+      {!sample && !s.chat && <button type="button" data-tailor disabled={s.busy} aria-busy={s.busy} onClick={() => void s.tailor()} className={btn.primary}>{s.starting ? starting(t) : t("定制材料", "Tailor materials")}</button>}
       <SaveButton locale={locale} saved={s.saved} busy={s.busy} size="md" onToggle={() => void (s.saved ? s.unsave() : s.save())} />
       {s.refused && (
         <div role="alert" className="flex w-full flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm text-rose-700"><span>{why?.text ?? errorText(locale, s.refused)}</span>
@@ -105,7 +110,7 @@ export function TailorCard({ locale, job, quota, ai, sample, problems }: {
 }
 
 /** Sent with the version that was not tailored, or by hand on the company's site: the user can say so here too. */
-export function AppliedAnyway({ locale, id, applied }: { locale: Locale; id: number; applied: boolean }) {
+export function AppliedAnyway({ locale, id, applied, name }: { locale: Locale; id: number; applied: boolean; name: string }) {
   const t = tFor(locale);
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -115,6 +120,7 @@ export function AppliedAnyway({ locale, id, applied }: { locale: Locale; id: num
     setBusy(false);
     if (!r.ok) return toast({ bad: true, text: errorText(locale, r.code) });
     tellMark(id, !applied);
+    if (!applied) toastApplied(t, locale, { name, cardId: id, after: () => router.refresh() });   // 5 seconds, Undo puts it all back
     router.refresh();
   }
   return <button type="button" data-applied disabled={busy} onClick={() => void run()} className={`min-h-10 text-sm sm:min-h-8 ${btn.text}`}>{applied ? t("撤销「已投」", "Undo \"Applied\"") : t("我已投", "I applied")}</button>;

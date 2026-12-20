@@ -20,6 +20,7 @@ export function JobButtonsView({ locale, job, s, sample = false, size = "sm", to
       {save && <SaveButton locale={locale} saved={s.saved} busy={s.busy} size={size} about={about} className={two ? "w-full sm:w-auto" : ""} onToggle={() => void (s.saved ? s.unsave() : s.save())} />}
       {/* a closed job that is still saved keeps its star; the word "closed" stands where the other button was */}
       <TailorButton locale={locale} stage={s.stage} auto={s.auto} cardId={s.cardId} sample={sample && (!s.stage || save)} made={job.made} busy={s.busy} starting={s.starting} refused={s.refused} about={about} size={size} tone={tone} appliedOn={appliedOn}
+        chat={s.chat} chatPaused={s.chatPaused} onTakeOver={() => void s.takeOver()}
         className={two ? "w-full sm:w-auto" : ""} onTailor={() => void s.tailor()} onPause={() => void s.pause()} onResume={() => void s.resume()} onUndo={() => void s.undo()} />
     </div>
   );

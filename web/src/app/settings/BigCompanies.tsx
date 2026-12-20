@@ -58,10 +58,10 @@ export function BigCompanies({ locale, initial, onboarded }: { locale: Locale; i
             {!on ? t("现在没开", "Off")
               : x.ever_ok || n > 0 ? t(`开着 · 岗位库里有 ${n.toLocaleString("en-US")} 个`, `On · ${n.toLocaleString("en-US")} job${n === 1 ? "" : "s"} in your library`) + (x.data_date ? t(`，数据日期 ${date(x.data_date)}`, `, data from ${date(x.data_date)}`) : "")
               : bar || x.skipped_today ? t("开着", "On")
-              : t("开着 · 打开「岗位库」时开始更新", "On · starts when you open the job library")}
+              : t("开着 · 打开「岗位库」时先问你要不要更新", "On · asks before updating when you open the job library")}
           </p>
           <p className="text-slate-600">
-            {t(`每天第一次打开「岗位库」时，自动加进${names.length ? ` ${names.join("、")} 等` : "大"}公司的岗位。`, `Adds jobs from ${names.length ? `${names.join(", ")} and others` : "big companies"} the first time you open the job library each day. `)}
+            {t(`每天第一次打开「岗位库」时，有新数据会先问你要不要下载，你点「下载」才加进${names.length ? ` ${names.join("、")} 等` : "大"}公司的岗位（勾了下面的选项就不再问）。`, `The first time you open the job library each day, if there is new data it asks before downloading; jobs from ${names.length ? `${names.join(", ")} and others` : "big companies"} are added only after you press Download (tick the box below to skip the question). `)}
             {t("数据来自 Stapply，别人整理好的公开岗位数据，可能比官网慢。", "The data comes from Stapply, a public job dataset put together by someone else. It can lag behind company sites. ")}
             {t("第一次约 200 MB，以后有更新时再下载，通常更少。", "The first download is about 200 MB; later ones come only when the data is updated and are usually smaller.")}
           </p>

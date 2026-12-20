@@ -40,7 +40,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
         <div className="mt-4 border-t border-slate-100 pt-4">
           {/* a closed job is never offered: the posting is gone or about to be, and a pack for it would be wasted */}
           <JobButtons locale={locale} quota={await quotaOf(user.id)} sample={j.ats === "sample"} size="md"
-            job={{ jobKey: j.job_key, cardId: at?.cardId, stage: at?.stage ?? null, auto: at?.auto ?? null, saved: !!at?.saved, closed, company: j.company ?? "", title: j.title ?? "" }}
+            job={{ jobKey: j.job_key, cardId: at?.cardId, stage: at?.stage ?? null, auto: at?.auto ?? null, chat: !!at?.chat, saved: !!at?.saved, closed, company: j.company ?? "", title: j.title ?? "" }}
             after={<Link href="/apply" className={`inline-flex min-h-10 items-center text-sm sm:min-h-8 ${link}`}>{t("看进度 →", "See progress →")}</Link>} />
           {offered && <p data-cost className="mt-3 text-sm text-slate-600">{costLine(t, ai.tool?.name ?? null)}</p>}
           {closed && at?.stage !== "applied" && (

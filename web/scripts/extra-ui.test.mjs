@@ -124,7 +124,7 @@ test("the big-company jobs on the pages, in both languages", { timeout: 300_000 
   // the summary of the folded block is the real state, not a placeholder
   assert.match(await html("/settings", "en"), /data-big-summary[^>]*>On · 2 jobs/);
 
-  assert.match(await html("/settings", "zh"), /每天第一次打开「岗位库」时，自动加进[\s\S]*每天更新前弹窗告诉我/);
+  assert.match(await html("/settings", "zh"), /每天第一次打开「岗位库」时，有新数据会先问你要不要下载[\s\S]*每天更新前弹窗告诉我/);
 
   // a later read that failed: its own line with a way to try again; stopped for today: said, with a way back
   await inDb((q) => q("update refresh_state set extra_problem = 'failed', extra_first_done_at = now() - interval '2 days', last_success_at = now()"));

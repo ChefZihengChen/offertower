@@ -125,6 +125,11 @@ export function Proposals({ locale, proposals, today, stageAt, tz }: { locale: L
             <li key={p.id} data-proposal={p.id} className="rounded-md border border-amber-200 bg-white p-3 text-slate-800">
               <p className="break-words">{question}</p>
               {p.card && (p.user_changed || p.regress) && <p className="mt-0.5 break-words text-slate-600">{p.card.title}</p>}
+              {/* the email is older than the day the user applied: it may be about another application */}
+              {p.before_applied && (
+                <p className="mt-0.5 break-words text-slate-600" data-proposal-why="before_applied">{t("这封邮件比你投这个岗位还早，可能是别的投递，所以没有自动改，请你确认。",
+                  "This email is older than the day you applied to this job, so it may be about another application. It was not applied by itself; please confirm.")}</p>
+              )}
               {/* a second reading of an email already on record that came out different: say so, short */}
               {p.why === "reread_stage" && p.why_stage && (
                 <p className="mt-0.5 break-words text-slate-600" data-proposal-why="reread_stage">{t(`这封信上次读成「${stageName(t, p.why_stage)}」，这次读成「${toZh}」。`,

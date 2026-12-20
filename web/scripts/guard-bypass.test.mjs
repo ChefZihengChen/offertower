@@ -136,7 +136,7 @@ test("what only the user does, on the page: those addresses answer 403 to anythi
     assert.match(route(r), /export async function POST\(req: Request[^)]*\) \{\n(?:\s*\/\/[^\n]*\n)*\s*const no = pageOnly\(req\);[^\n]*\n\s*if \(no\) return no;/, `${r}: before anything is read`);
   // some of its actions: starting the AI, letting it go on, the saved list, the pack made again from the facts and the form's answers
   // written again (pausing is open to anybody: stopping is never refused)
-  assert.match(route("api/cards/[id]/route.ts"), /const PAGE_ONLY = \["tailor", "resume", "save", "unsave", "retry", "answers", "unskip"\];/);
+  assert.match(route("api/cards/[id]/route.ts"), /const PAGE_ONLY = \["tailor", "takeover", "undo_applied", "resume", "save", "unsave", "retry", "answers", "unskip"\];/);
   assert.match(route("api/cards/[id]/route.ts"), /if \(PAGE_ONLY\.includes\(body\.action \?\? ""\)\) \{ const no = pageOnly\(req\); if \(no\) return no; \}/);
   assert.match(route("api/cards/route.ts"), /if \(b\?\.action !== undefined\) \{ const no = pageOnly\(req\); if \(no\) return no; \}/);
   assert.match(route("api/add/route.ts"), /if \(!b\.preview\) \{ const no = pageOnly\(req\); if \(no\) return no; \}/);
