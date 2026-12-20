@@ -85,12 +85,12 @@ writing and the app checking every line against your facts.
   不调用任何 AI 服务。
 - Big-company jobs (on by default): companies the pipeline cannot read itself, such as NVIDIA, Amazon and Google, are added
   from the public job data Stapply publishes. The first time you open the job library each day, and only if there is something new to
-  download, the app says so and then downloads (about 200 MB the first time, usually less after); nothing is downloaded before
-  that, and "Not updating today" or "No more big-company jobs" stops it. Settings turns it on or off. Each job shows its source and the date
+  download, the app asks first (the size, why, and about how long) and downloads only when you press "Download" (about 200 MB the
+  first time, usually less after); ticking "update automatically" is your standing yes, and "Not today" or "No more big-company jobs" stops it. Settings turns it on or off. Each job shows its source and the date
   of the data. LinkedIn links are no longer requested: the app asks for the posting.
   大公司岗位（默认开启）：抓取程序自己读不到的公司，比如 NVIDIA、Amazon、Google，用 Stapply 公开的岗位数据加进来。每天第一次打开
-  岗位库、且有新数据可下时，网页先说明再下载（第一次约 200 MB，之后通常更少）；说明出现之前不会下载，"今天先不更新"和"以后不要大公司岗位"
-  随时可停。设置页随时开关；每个岗位写明来源和数据日期。LinkedIn 链接不再去读，直接请你贴 JD。
+  岗位库、且有新数据可下时，网页先问你（写明大小、用途和大约多久），你点「下载」才开始（第一次约 200 MB，之后通常更少）；勾了
+  "以后自动更新"就是你已同意，"今天先不"和"以后不要大公司岗位"随时可停。设置页随时开关；每个岗位写明来源和数据日期。LinkedIn 链接不再去读，直接请你贴 JD。
   If only part of the companies came in, the page says so (they can be searched now, the rest is tried again) and keeps "Try now";
   a later try that cannot reach the source does not take that back. The download shows the megabytes so far while it reads the
   lists, "Not updating today" while the last steps run says it is wrapping up, a page left open over midnight asks again when the new day

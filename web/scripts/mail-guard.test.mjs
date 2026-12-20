@@ -77,6 +77,7 @@ async function cards() {
     await pg.query(`insert into jobs (job_key, group_key, company, title, url, ats, status, first_seen, jd_text) values ($1, $1, $2, $3, 'https://example.com/' || $1, 'greenhouse', 'open', current_date, 'x')`, [k, co, ti]);
     out[k] = (await db.one("insert into cards (user_id, job_key, source, decision) values ($1, $2, 'search', 'want') returning id::int", [U, k])).id;
     await K.markApplied(U, out[k], "user");
+    await pg.query("update cards set applied_at = now() - interval '12 days' where id = $1", [out[k]]);   // an email older than the application is asked about
   }
   return out;
 }
@@ -874,13 +875,14 @@ test("round 12: a result file has two ends only: taken in (a suggestion that fai
   assert.deepEqual((await G.status()).running, []);
 });
 
-test("round 12: an email older than the day the user ticked `applied` is used all the same (the tick is often later than the real application)", async () => {
+test("round 12 (changed 2026-12-20, night-run question 5): an email older than the day the job was applied to is not applied by itself: it becomes a question", async () => {
   const { c, w } = await enabled();
   await pg.query("update cards set applied_at = now() where id = $1", [c.j1]);
   w.claude.set({ mode: "ok", answer: answerFor(upd(c.j1, { email_date: day(-9), email_subject: "Old invitation" })), tokens: 2 });
   await w.mail.retry({}); await w.idle();
-  assert.equal(await stage(c.j1), "interview", "taken in, though dated nine days before the tick");
-  assert.deepEqual(w.inbox(), []);
+  assert.equal(await stage(c.j1), "applied", "not changed by itself: dated nine days before the application");
+  const ps = await K.proposals(U, "UTC");
+  assert.deepEqual([ps.length, ps[0]?.before_applied, ps[0]?.card?.id], [1, true, c.j1], "the user is asked, and the page can say why");
 });
 
 test("round 14: every way a check does not complete is one line in the AI record with a reason code in `why`; a skipped run says `skipped`, not `stopped`", async () => {

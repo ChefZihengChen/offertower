@@ -27,6 +27,8 @@ async function cards(list) {
     await pg.query(`insert into jobs (job_key, group_key, company, title, url, ats, status, first_seen, jd_text) values ($1, $1, $2, $3, $4, 'greenhouse', 'open', current_date, 'x')`, [k, co, ti, url ?? `https://example.com/${k}`]);
     out[k] = (await db.one("insert into cards (user_id, job_key, source, decision) values ($1, $2, 'search', 'want') returning id::int", [U, k])).id;
     await K.markApplied(U, out[k], "user");
+    // applied ten days ago: an email older than the application is asked about, not applied (see the test at the end of this file)
+    await pg.query("update cards set applied_at = now() - interval '10 days' where id = $1", [out[k]]);
   }
   return out;
 }
@@ -623,4 +625,57 @@ test("round 15: the runner lists the fingerprinted emails it matched to one job,
   assert.deepEqual([a.updates.length, a.seen.length], [0, 1], "nothing changes, but the email is listed");
   assert.deepEqual(Object.keys(a.seen[0]).sort(), ["card", "email_date", "email_key", "to_stage"], "only the fingerprint, the job, the step and the day");
   assert.match(a.seen[0].email_key, /^[0-9a-f]{32}$/);
+});
+
+test("night-run question 5: an email older than the day the job was applied to is not applied by itself, it is a question that says why; same day, no email date or no applied date: as before", async () => {
+  const c = await pair();
+  await pg.query("update cards set applied_at = now() - interval '2 days' where id = $1", [c.a]);   // applied two days ago
+  // older than that day (dated 5 days ago): asked, nothing changed
+  let r = await K.submit(U, [mail(c.a, { email_date: day(-5) })], clock, { runId: "e1" });
+  assert.deepEqual([r.auto, r.proposed], [0, 1]);
+  assert.equal(await stageOf(c.a), "applied");
+  const ps = await K.proposals(U, "UTC");
+  assert.deepEqual([ps.length, ps[0].before_applied, ps[0].card.id], [1, true, c.a], "the page can say why");
+  // the user confirms: it is applied then (the question is theirs)
+  await K.confirmUpdate(U, ps[0].id);
+  assert.equal(await stageOf(c.a), "interview");
+  // the same day as the application, and later: by itself, as before
+  const c3 = await pair();
+  await pg.query("update cards set applied_at = now() - interval '2 days' where id = $1", [c3.a]);
+  r = await K.submit(U, [mail(c3.a, { email_date: day(-2), email_subject: "Same day" })], clock, { runId: "e2" });
+  assert.deepEqual([r.auto, r.proposed], [1, 0], "dated the day of the application");
+  assert.equal(await stageOf(c3.a), "interview");
+  assert.equal((await K.proposals(U, "UTC")).some((p) => p.before_applied), false);
+  // a question that names several jobs is not marked (it asks anyway, as before)
+  const c2 = await pair();
+  r = await K.submit(U, [cand([c2.a, c2.b], { email_date: day(-9) })], clock, { runId: "e3" });
+  assert.equal(r.proposed, 1);
+  assert.equal((await K.proposals(U, "UTC"))[0].before_applied, false);
+});
+
+test("night-run question 4: the 5-second Undo after 'I applied' puts the job back as it was: not applied, no record, the click on apply forgotten", async () => {
+  const c = await pair();
+  await pg.query("update cards set applied_at = null, stage = null, stage_at = null, apply_clicked = null where id = $1", [c.a]);
+  await db.q("delete from card_updates where card_id = $1", [c.a]);
+  await K.markApplied(U, c.a, "user");
+  assert.equal(await stageOf(c.a), "applied");
+  assert.equal(await K.undoMark(U, c.a), true);
+  assert.deepEqual(await db.one("select applied_at, apply_clicked, stage, stage_at, unapplied, ask_dismissed_at from cards where id = $1", [c.a]),
+    { applied_at: null, apply_clicked: null, stage: null, stage_at: null, unapplied: null, ask_dismissed_at: null });
+  assert.equal((await db.q("select 1 from card_updates where card_id = $1", [c.a])).length, 0, "the record of the click is gone");
+  assert.equal((await K.appliedList(U, clock)).some((i) => i.id === c.a), false, "not on the Applications board");
+  // a job the user had opened the apply page of keeps that click
+  await pg.query("update cards set apply_clicked = now() - interval '3 days' where id = $1", [c.b]);
+  await pg.query("update cards set applied_at = null, stage = null, stage_at = null where id = $1", [c.b]);
+  await db.q("delete from card_updates where card_id = $1", [c.b]);
+  await K.markApplied(U, c.b, "user");
+  assert.equal(await K.undoMark(U, c.b), true);
+  const b = await db.one("select applied_at, apply_clicked is not null as clicked from cards where id = $1", [c.b]);
+  assert.deepEqual([b.applied_at, b.clicked], [null, true]);
+  // the job moved on after the click (a later change is on record): it falls back to "I did not apply" and is not wiped
+  await K.markApplied(U, c.b, "user");
+  await K.setStage(U, c.b, "interview", {});
+  assert.equal(await K.undoMark(U, c.b), true);
+  assert.equal((await db.one("select applied_at from cards where id = $1", [c.b])).applied_at, null);
+  assert.deepEqual(await K.reapply(U, c.b), { changed: true }, "the old way back still works there");
 });

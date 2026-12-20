@@ -145,7 +145,10 @@ export function RefreshNote({ locale, initial, resort }: { locale: Locale; initi
   // ---------------------------------------------------------------- what the buttons do
   const close = () => { setOffer(null); setBegan(false); setErr(""); };
   async function shown() {
+    // (the key is still called "shown" on the wire; since DEC-020 it is sent when the user presses "Download", not when the pop-up is drawn)
+    setBusy(true);
     const r = await sendExtra({ shown: true });
+    setBusy(false);
     if (!r.ok) return setErr(errorText(locale, r.code));
     heard(r.data.extra);
     if (r.data.started) return setBegan(true);
@@ -254,7 +257,7 @@ export function RefreshNote({ locale, initial, resort }: { locale: Locale; initi
       </div>
       {open && x.choice === "on" && (
         <FillDialog locale={locale} offer={offer!.offer} companies={x.companies} held={held} now={s.now} lost={lost} off={off} busy={busy} err={err} result={over} quiet={x.quiet} rest={rest} finished={finished}
-          onShown={shown} onClose={close} onSkip={skip} onQuiet={quiet} onRetry={() => start({ retry: true })} />
+          began={began} onStart={shown} onClose={close} onSkip={skip} onQuiet={quiet} onRetry={() => start({ retry: true })} />
       )}
     </>
   );

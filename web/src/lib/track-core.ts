@@ -83,6 +83,8 @@ export type Proposal = {
   created_at: string; card: JobLine | null; candidates: JobLine[]; regress: boolean;
   /** the user set the stage themselves after the email's day: the email did not overwrite it */
   user_changed: boolean; unsure: boolean;
+  /** the email is older than the day the user applied to this job: it may belong to another application (the page says so) */
+  before_applied: boolean;
   /** why the user is asked, when it is a second reading of an email already on record: "reread_stage" (the same email now reads as another step the
    *  next day; `why_stage` = the step it was last read as) or "reread_job" (the same email now names other jobs); null for any other question */
   why: "reread_stage" | "reread_job" | null; why_stage: Stage | null;
@@ -182,6 +184,15 @@ export function trackWith({ q, one }: Db) {
           and (coalesce(decided_at, created_at) at time zone $4)::date > $3::date limit 1`, [userId, cardId, emailDate, tz]));
   }
 
+  /** Is the email older than the day the user applied to this job (night-run question 5, Zane 2026-12-20)? Then it most likely belongs to another
+   *  application (or another job of the same company): it is never put on this job by itself, the user is asked. No email date, or a job without
+   *  an applied date: false, as before. Same day is not older. */
+  async function emailBeforeApplied(userId: string, cardId: number, emailDate: string | null, tz: string) {
+    if (!emailDate) return false;
+    return !!(await one(
+      `select 1 as k from cards where id = $2 and user_id = $1 and applied_at is not null and $3::date < (applied_at at time zone $4)::date limit 1`, [userId, cardId, emailDate, tz]));
+  }
+
   /** Counts for the filter buttons. remind: jobs with a reminder; active: not rejected or dropped. */
   function countsOf(items: TrackItem[]) {
     const by = Object.fromEntries(STAGES.map((s) => [s, items.filter((i) => i.stage === s).length])) as Record<Stage, number>;
@@ -190,7 +201,7 @@ export function trackWith({ q, one }: Db) {
 
   /** The suggestions waiting for the user. A suggestion that says what the job already is, is left out. */
   async function proposals(userId: string, tz = "UTC"): Promise<Proposal[]> {
-    const rows = await q<Omit<Proposal, "card" | "candidates" | "regress" | "user_changed" | "why_job"> & { card_id: number | null; cand: number[]; was_card: number | null }>(
+    const rows = await q<Omit<Proposal, "card" | "candidates" | "regress" | "user_changed" | "before_applied" | "why_job"> & { card_id: number | null; cand: number[]; was_card: number | null }>(
       `select u.id::int, u.source, u.to_stage, u.summary, u.email_subject, u.email_date::text, u.due_on::text, u.created_at::text, u.card_id::int,
               u.candidates::int[] as cand, u.unsure, u.why, u.why_stage,
               case when u.why = 'reread_job' and u.email_key is not null then
@@ -213,12 +224,13 @@ export function trackWith({ q, one }: Db) {
         const card = lines.get(card_id);
         if (!card || card.stage === r.to_stage) continue;
         const user_changed = r.source === "ai_email" && (await userChangedAfter(userId, card_id, r.email_date, tz));
-        out.push({ ...r, card, candidates: [], regress: isRegress(card.stage, r.to_stage), user_changed, why_job });
+        const before_applied = r.source === "ai_email" && (await emailBeforeApplied(userId, card_id, r.email_date, tz));
+        out.push({ ...r, card, candidates: [], regress: isRegress(card.stage, r.to_stage), user_changed, before_applied, why_job });
       } else {
         const candidates = cand.map((i) => lines.get(i)).filter((l): l is JobLine => !!l && l.stage !== "dropped");
         // a question whose jobs are ALL at that step already has nothing left to ask: it is not shown or counted (the row stays; if one of those jobs
         // goes back to another step, the question is there again with its choices)
-        if (candidates.length && !candidates.every((l) => l.stage === r.to_stage)) out.push({ ...r, card: null, candidates, regress: false, user_changed: false, why_job });
+        if (candidates.length && !candidates.every((l) => l.stage === r.to_stage)) out.push({ ...r, card: null, candidates, regress: false, user_changed: false, before_applied: false, why_job });
       }
     }
     return out;
@@ -288,6 +300,24 @@ export function trackWith({ q, one }: Db) {
               applied_at = null, apply_clicked = null, stage = null, stage_at = null, due_on = null, snooze_until = null, ask_dismissed_at = now()
         where id = $1 and user_id = $2 and applied_at is not null returning id::int`, [cardId, userId]);
     return !!r;
+  }
+
+  /** The 5-second "Undo" after "I applied" (Zane, 2026-12-20, night-run question 4): the job is as it was before the click. Not "I did not apply
+   *  after all" (unapply keeps a snapshot and the record): nothing is kept, the record of this very click is deleted, and the click on
+   *  "apply" that the mark itself made (the same moment as the date) is forgotten. Only while this click is still the latest change;
+   *  otherwise (the job moved on, or it was marked some other way) it falls back to unapply. */
+  async function undoMark(userId: string, cardId: number) {
+    const last = await one<{ id: number; source: Source; from_stage: Stage | null }>(
+      `select id::int, source, from_stage from card_updates
+        where card_id = $1 and user_id = $2 and status = 'confirmed' and undone_at is null order by id desc limit 1`, [cardId, userId]);
+    if (!last || last.source !== "user" || last.from_stage !== null) return unapply(userId, cardId);
+    const r = await one<{ id: number }>(
+      `update cards set apply_clicked = case when apply_clicked = applied_at then null else apply_clicked end,
+              applied_at = null, stage = null, stage_at = null, due_on = null, snooze_until = null, unapplied = null, ask_dismissed_at = null
+        where id = $1 and user_id = $2 and applied_at is not null and (stage is null or stage = 'applied') returning id::int`, [cardId, userId]);
+    if (!r) return unapply(userId, cardId);
+    await q("delete from card_updates where id = $1", [last.id]);
+    return true;
   }
 
   /** Take back "I did not apply": applied again as it was (same day, stage, dates). A job with nothing kept is marked applied now. */
@@ -498,6 +528,7 @@ export function trackWith({ q, one }: Db) {
     const cur = await mine(userId, card);
     if (!cur) return "skip" as const;
     if (v.to === cur.stage && !(v.due && v.due !== cur.due_on)) return "same_stage" as const;
+    if (await emailBeforeApplied(userId, card, v.date, tz)) return "propose" as const;   // older than the application: ask, never change by itself
     const dueOnly = v.to === cur.stage;
     if (!dueOnly && (isRegress(cur.stage, v.to) || (await userChangedAfter(userId, card, v.date, tz)))) return "propose" as const;
     if (dueOnly) await q("update cards set due_on = $3::date where id = $1 and user_id = $2", [card, userId, v.due]);
@@ -763,6 +794,6 @@ export function trackWith({ q, one }: Db) {
                   and coalesce(x.stage, 'applied') <> 'dropped' and coalesce(x.stage, 'applied') <> u.to_stage)))`, [userId, runId]))?.n ?? 0;
   }
 
-  return { appliedList, countsOf, proposals, navCount, history, setStage, noteSeen, undoableInRun, undoRun, toPickInRun, pickedInRun, markApplied, unapply, reapply, editCard, snooze, undoUpdate, undoLast, confirmUpdate, dismissUpdate,
+  return { appliedList, countsOf, proposals, navCount, history, setStage, noteSeen, undoableInRun, undoRun, toPickInRun, pickedInRun, markApplied, unapply, undoMark, reapply, editCard, snooze, undoUpdate, undoLast, confirmUpdate, dismissUpdate,
     askToday, askClose, askAnswer, askNone, askUndoNo, askUndoYes, appliedForAi, appliedForMail, openedNotApplied, appliedToday, submit };
 }

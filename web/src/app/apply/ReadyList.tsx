@@ -9,6 +9,7 @@ import { tFor, type Locale } from "@/lib/i18n";
 import { errorText } from "@/lib/labels";
 import type { Quota } from "@/lib/types";
 import { ApplyButtons, ApplyStop } from "./AutoApply";
+import { toastApplied } from "./applied-undo";
 import { tellMark } from "./batch-store";
 import { ByTag } from "./ByTag";
 import { LookTag, WrongTag } from "./LookTag";
@@ -83,9 +84,7 @@ function ReadyRow({ locale, job, quota, ai, fresh, shown, show }: { locale: Loca
     mine.current = true;
     if (!(await send("applied"))) { mine.current = false; return; }
     tellMark(job.cardId, true);   // saved: the extension's batch says the same
-    toast({ text: t(`「${name}」记为已投`, `${name} marked as applied`), actions: [
-      { text: t("撤销", "Undo"), run: async () => { if (await send("unapplied")) tellMark(job.cardId, false); mine.current = false; } },
-      { text: t("去投递跟进 →", "See Applications →"), href: `/track#job-${job.cardId}` }] });
+    toastApplied(t, locale, { name, cardId: job.cardId, after: () => { mine.current = false; } });   // 5 seconds, Undo puts it all back
   }
   async function remove() {
     show(null);

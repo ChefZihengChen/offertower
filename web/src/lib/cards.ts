@@ -2,7 +2,7 @@ import "server-only";
 import { cleanCompany } from "@/app/add/posting";
 import { applyBy } from "./apply-by";
 import { one, q } from "./db";
-import { aiStateOf, stageOf, type AiState, type Auto, type Stage, type TaskInfo } from "./queue";
+import { aiStateOf, handedToChat, stageOf, type AiState, type Auto, type Stage, type TaskInfo } from "./queue";
 import { JOB_COLS } from "./match";
 import { freshReason } from "./place-text.mjs";
 import type { CardView, Job } from "./types";
@@ -33,13 +33,15 @@ export const STALE_PACK = `exists (select 1 from packs pk where pk.card_id = c.i
 export const packInputs = async (userId: string) => (await one<{ d: string | null }>("select pack_inputs($1::uuid) as d", [userId]))?.d ?? null;
 /** A card as the apply pages read it: stale says its pack was prepared before the profile last changed. Which lines of its resume
  *  do not hold is asked of lib/resume.ts issuesNow. stage and auto: lib/queue.ts. */
-export type CardRow = CardView & { stale: boolean; ai: AiState; stalled: boolean; refused: boolean; stage: Stage | null; auto: Auto | null };
+export type CardRow = CardView & { stale: boolean; ai: AiState; stalled: boolean; refused: boolean; stage: Stage | null; auto: Auto | null;
+  /** handed to the user's AI in a chat and not handed back yet (lib/queue.ts handedToChat) */
+  chat: boolean };
 
 const CARD_COLS = `c.id::int, c.job_key, c.custom, c.source, c.score, c.score_parts, c.reason, c.decision, c.saved_at::text, c.skip_reasons,
   ${PREP_COLS}, c.apply_clicked::text, c.applied_at::text, c.created_at::text, c.rank, c.feed_id::int, (${STALE_PACK}) as stale,
   (select pk.mode from packs pk where pk.card_id = c.id) as pack_mode,
   (select pk.form is null from packs pk where pk.card_id = c.id) as pack_no_form,
-  (select json_build_object('failed', t.last_error is not null, 'fetched', t.fetched_at is not null,
+  (select json_build_object('chat', t.auto_state is null, 'failed', t.last_error is not null, 'fetched', t.fetched_at is not null,
             'idle', coalesce(t.fetched_at < now() - interval '15 minutes', false),
             'auto', case when t.auto_state is null then null else json_build_object('state', t.auto_state, 'step', t.auto_step, 'error', t.auto_error, 'since', t.auto_at) end)
      from tasks t where t.card_id = c.id and t.kind = 'tailor' and t.status = 'open' limit 1) as task`;
@@ -66,7 +68,7 @@ async function views(where: string, params: unknown[], order: string): Promise<C
   // a pack that is made but holds no form (the form could not be read) is not one the extension can fill, whatever the system:
   // it would only fail when handed over. (A Workday job is "account" and has no form by design: it keeps that.)
   return rows.map(({ j, pack_mode, pack_no_form, task, ...c }) => ({ ...c, reason: freshReason(c.reason), job: j, apply_by: applyBy(j) === "extension" && pack_no_form ? "other" as const : applyBy(j), ...aiStateOf({ applied_at: c.applied_at, pack_mode, task }),
-    stage: stageOf({ ...c, job: j, pack_mode, task }), auto: task?.auto ?? null }));
+    stage: stageOf({ ...c, job: j, pack_mode, task }), auto: task?.auto ?? null, chat: handedToChat({ decision: c.decision, applied_at: c.applied_at, pack_mode, task }) }));
 }
 
 /** Undecided feed cards that have not expired, newest feed first; plus how many of today's are decided. */
@@ -111,10 +113,10 @@ export async function liveCards(userId: string) {
 }
 
 /** Where the jobs of a list (the search page) stand for this user, by job_key; a job without a card is not in it. */
-export async function stagesFor(userId: string, jobKeys: string[]): Promise<Record<string, { cardId: number; stage: Stage | null; auto: Auto | null; saved: boolean }>> {
+export async function stagesFor(userId: string, jobKeys: string[]): Promise<Record<string, { cardId: number; stage: Stage | null; auto: Auto | null; saved: boolean; chat: boolean }>> {
   if (!jobKeys.length) return {};
   const rows = await views("c.user_id = $1 and c.job_key = any($2::text[])", [userId, jobKeys], "c.id");
-  return Object.fromEntries(rows.map((c) => [c.job_key!, { cardId: c.id, stage: c.stage, auto: c.auto, saved: c.decision === "saved" || c.stage === "idle" }]));
+  return Object.fromEntries(rows.map((c) => [c.job_key!, { cardId: c.id, stage: c.stage, auto: c.auto, saved: c.decision === "saved" || c.stage === "idle", chat: c.chat }]));
 }
 
 export async function cardView(userId: string, id: number) {

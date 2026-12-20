@@ -13,6 +13,7 @@ import { press, useJob, type Job } from "@/components/useStages";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText } from "@/lib/labels";
 import type { Quota } from "@/lib/types";
+import { toastApplied } from "../applied-undo";
 import { ApplyButtons, ApplyStop } from "../AutoApply";
 import { byHand, canBatch, fillStopOver, isStopped, resumeFirstText, unsureText, withPause } from "../batch-core";
 import { askAllowed, askExt, tell, tellMark, useBackCheck, useBatch, useBatchLink, useWarmUp } from "../batch-store";
@@ -110,6 +111,7 @@ export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = f
     setBusy(false);
     if (!r.ok) setNote(errorText(locale, r.code));
     else if (action === "applied" || action === "unapplied") tellMark(id, action === "applied");   // saved: tell the extension's batch
+    if (r.ok && action === "applied") toastApplied(t, locale, { name, cardId: id, after: () => router.refresh() });   // 5 seconds, Undo puts it all back
     router.refresh();
     return r.ok;
   }

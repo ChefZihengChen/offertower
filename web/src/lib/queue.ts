@@ -13,7 +13,12 @@ export const STALL_MINUTES = 15;
  *  (quota, signed_out). since: ISO time it has been in this state. */
 export type Auto = { state: "queued" | "running" | "paused" | "failed"; step: "prepare" | "write" | "review" | "fix" | null; error: string | null; since: string | null };
 
-export type TaskInfo = { failed: boolean; fetched: boolean; idle: boolean; auto?: Auto | null } | null;
+export type TaskInfo = { failed: boolean; fetched: boolean; idle: boolean; auto?: Auto | null; chat?: boolean } | null;
+
+/** The job was handed to the user's AI in a chat (`oj.mjs want` or a `task get`) and that task is still open: the page's own run is not on it.
+ *  The pages say "your AI is on it" and offer "do it from the web page instead" (lib/tailor-run.ts takeOver). Materials that already passed are not "on it". */
+export const handedToChat = (c: { decision: string; applied_at: string | null; pack_mode: string | null; task: TaskInfo }): boolean =>
+  c.decision === "want" && !c.applied_at && c.pack_mode !== "agent" && !!c.task && !c.task.auto && c.task.chat !== false;
 
 /** Where a job stands, for every page (docs/specs/定制材料到自动申请.md):
  *    applied    the user applied             closed   the posting has closed

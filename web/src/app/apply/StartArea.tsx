@@ -10,6 +10,7 @@ import { refreshGuard, useGuardState } from "@/components/useGuardState";
 import type { ApplyAuth } from "@/lib/apply-auth";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
+import { toastApplied } from "./applied-undo";
 import { allSent, canBatch, canQueue, cleanQueue, fillStopOver, isSent, liningText, MAX_BATCH, nextOf, planOf, queuedText, resumeFirstText, roomKey, rowActions, rowText, startWords, stuckText, unsureText, withPause, type BatchItem, type FillStop, type ReadyJob, type RowAction } from "./batch-core";
 import { askAllowed, askExt, getPacks, getQueue, setQueue, tell, tellMark, useBackCheck, useBatch, useBatchLink, useQueue, useWarmUp } from "./batch-store";
 import { useExtensionVersion } from "./ExtensionNote";
@@ -204,7 +205,10 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
       const r = await send(`/api/cards/${i.card_id}`, { action: a === "mark" ? "applied" : "unapplied" });
       setBusy(false);
       if (!r.ok) setNote({ tone: "bad", text: errorText(locale, r.code) });
-      else tellMark(i.card_id, a === "mark");   // saved: now the extension's batch says the same
+      else {
+        tellMark(i.card_id, a === "mark");   // saved: now the extension's batch says the same
+        if (a === "mark") toastApplied(t, locale, { name: names[i.card_id]?.company || names[i.card_id]?.title || `#${i.card_id}`, cardId: i.card_id, after: () => router.refresh() });   // 5 seconds, Undo puts it all back
+      }
       router.refresh();
     }
   }

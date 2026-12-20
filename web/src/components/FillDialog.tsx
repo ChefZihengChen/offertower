@@ -11,35 +11,40 @@ import type { ExtraLine } from "@/lib/refresh-core.mjs";
 const GRACE_MS = 500;
 
 /**
- * The daily pop-up (docs/specs/大公司岗位_自动补设计.md): what is being added, from where, how big, the progress, and three ways on.
- * onShown is called once it has been drawn: only then does the download start. Esc, the dimmed page and the blue button are
- * all "continue in the background". result: how it ended, when it ended while this was open.
+ * The daily pop-up (docs/specs/大公司岗位_自动补设计.md, DEC-020): first it ASKS (what, why, how big, how long; "Download" is the
+ * focused button), and nothing is downloaded until that is pressed (onStart). After that it shows the progress and three ways on.
+ * In the question Esc and the dimmed page mean "not today"; while it runs they mean "continue in the background".
+ * result: how it ended, when it ended while this was open.
  */
-export function FillDialog({ locale, offer, companies, held, now, lost, off, busy, err, result, quiet, rest, finished, onShown, onClose, onSkip, onQuiet, onRetry }: {
+export function FillDialog({ locale, offer, companies, held, now, lost, off, busy, err, result, quiet, rest, finished, began, onStart, onClose, onSkip, onQuiet, onRetry }: {
   locale: Locale; offer: Offer; companies: string[]; held: Held | null; now: number; lost: boolean; off: TurnOff; busy: boolean; err: string;
-  result: Pick<ExtraLine, "text" | "search" | "action"> | null; quiet: boolean; rest: number; finished: boolean;
-  onShown: () => void; onClose: () => void; onSkip: () => void; onQuiet: (on: boolean) => void; onRetry: () => void;
+  result: Pick<ExtraLine, "text" | "search" | "action"> | null; quiet: boolean; rest: number; finished: boolean; began: boolean;
+  onStart: () => void; onClose: () => void; onSkip: () => void; onQuiet: (on: boolean) => void; onRetry: () => void;
 }) {
   const t = tFor(locale);
   const box = useRef<HTMLDivElement>(null);
   const title = useId();
   const [ready, setReady] = useState(false);   // the first half second is over
   const confirming = !!off.counts;
-  const leave = () => { if (!ready) return; if (!confirming) onClose(); else if (!off.busy) off.cancel(); };   // while the jobs are being removed it stays
+  const asking = !began && !result;   // nothing has been started: this is still the question
+  const leave = () => { if (!ready) return; if (confirming) { if (!off.busy) off.cancel(); } else if (asking) { if (!busy) onSkip(); } else onClose(); };   // while the jobs are being removed it stays
   useDialog(box, leave);
 
-  // drawn: two frames after it was put on the page. Told once, though React runs effects twice in development.
-  const told = useRef(false);
-  const shownRef = useRef(onShown);
-  useEffect(() => { shownRef.current = onShown; });
   useEffect(() => {
-    let b = 0;
-    const a = requestAnimationFrame(() => { b = requestAnimationFrame(() => { if (!told.current) { told.current = true; shownRef.current(); } }); });
     const h = window.setTimeout(() => setReady(true), GRACE_MS);
-    return () => { cancelAnimationFrame(a); cancelAnimationFrame(b); window.clearTimeout(h); };
+    return () => window.clearTimeout(h);
   }, []);
+  // Nothing to download (the data is already here and only waits to be sorted into the library): no traffic, so nothing to ask; it goes on.
+  const auto = useRef(false);
+  const startRef = useRef(onStart);
+  useEffect(() => { startRef.current = onStart; });
+  useEffect(() => {
+    if (!asking || offer.approx_mb !== 0 || auto.current) return;
+    auto.current = true;
+    startRef.current();
+  }, [asking, offer.approx_mb]);
   // the buttons of another view took the place of the focused one: the focus goes to the first of them
-  const view = confirming ? "off" : result ? "result" : "run";
+  const view = confirming ? "off" : result ? "result" : asking ? "ask" : "run";
   const was = useRef(view);
   useEffect(() => {
     if (was.current !== view && view !== "off") box.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
@@ -58,17 +63,19 @@ export function FillDialog({ locale, offer, companies, held, now, lost, off, bus
         {confirming ? <div className="overflow-y-auto p-5"><OffConfirm locale={locale} off={off} titleId={title} /></div> : (
           <>
             <div className="overflow-y-auto px-5 pt-5">
-              <h2 id={title} className="text-lg font-semibold leading-snug text-slate-900">{result ? fillText.ended(t) : rest > 0 ? fillText.titleRest(t) : fillText.title(t)}</h2>
+              <h2 id={title} className="text-lg font-semibold leading-snug text-slate-900">{result ? fillText.ended(t) : asking ? fillText.askTitle(t) : rest > 0 ? fillText.titleRest(t) : fillText.title(t)}</h2>
               {result ? (
                 <p className="mt-3" role="status" data-fill-result>{result.text}{result.search && <>{" "}<Link href="/library" className="font-medium underline">{fillText.search(t)}</Link></>}</p>
               ) : (
                 <>
+                  {asking && <p className="mt-2" data-fill-why>{fillText.askWhy(t)}</p>}
                   <dl className="mt-3 space-y-1.5">
                     {row(fillText.what(t), fillText.whatBody(t, knownNames(companies, 3)))}
                     {row(fillText.source(t), fillText.sourceBody(t))}
                     {row(fillText.size(t), offer.approx_mb === 0 ? fillText.sizePending(t) : sizeText(t, offer.first, offer.last_mb))}
+                    {asking && row(fillText.askTimeLabel(t), fillText.askTime(t))}
                   </dl>
-                  <div className="mt-4"><FillProgress locale={locale} held={held} now={now} lost={lost} rest={rest} finished={finished} /></div>
+                  {!asking && <div className="mt-4"><FillProgress locale={locale} held={held} now={now} lost={lost} rest={rest} finished={finished} /></div>}
                   <p className="mt-1.5 text-xs text-slate-600">{fillText.small(t)}</p>
                   <label className="mt-2 flex min-h-11 w-fit cursor-pointer items-center gap-2 sm:min-h-8">
                     <input type="checkbox" checked={quiet} onChange={(e) => onQuiet(e.target.checked)} className="h-4 w-4" />{fillText.quiet(t)}
@@ -83,6 +90,15 @@ export function FillDialog({ locale, offer, companies, held, now, lost, off, bus
                   <button type="button" data-autofocus onClick={onClose} className={`${PRIMARY} flex-1 sm:flex-none`}>{fillText.ok(t)}</button>
                   {result.action === "retry" && <button type="button" disabled={busy} onClick={onRetry} className={`${SECOND} flex-1 sm:flex-none`}>{fillText.retry(t)}</button>}
                 </div>
+              ) : asking ? (
+                <>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" data-autofocus disabled={busy || off.busy} onClick={when(onStart)} className={`${PRIMARY} w-full sm:w-auto`}>{fillText.askDownload(t)}</button>
+                    <button type="button" disabled={busy || off.busy} onClick={when(onSkip)} className={`${SECOND} flex-1 sm:flex-none`}>{fillText.askSkip(t)}</button>
+                    <button type="button" disabled={busy || off.busy} onClick={when(off.ask)} className={`${SECOND} flex-1 sm:flex-none`}>{fillText.off(t)}</button>
+                  </div>
+                  <p className="mt-2 text-xs text-slate-600">{fillText.askEscape(t)}</p>
+                </>
               ) : (
                 <>
                   <div className="flex flex-wrap gap-2">
