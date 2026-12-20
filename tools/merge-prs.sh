@@ -28,6 +28,9 @@
 set -euo pipefail
 
 PLAYWRIGHT_VERSION="1.66.0"   # the same as .github/workflows/ci.yml
+# a test that skips itself for want of a browser says so in its skip message; any of these in the test output fails the run
+# (tools/merge-prs.test.mjs checks that every such message in web/scripts matches)
+BROWSER_SKIP_RE='#.*(playwright.*not installed|chromium.*not available)'
 
 NAME="open-jobhunt"
 EMAIL="open-jobhunt@users.noreply.github.com"
@@ -73,7 +76,9 @@ ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/oj-merge.XXXXXX")"
 BRANCH="oj-merge-$$"
+TEST_LOG=""
 cleanup() {
+  [ -n "$TEST_LOG" ] && rm -f "$TEST_LOG"
   cd "$ROOT"
   git worktree remove --force "$WORK" >/dev/null 2>&1 || rm -rf "$WORK"
   git branch -D "$BRANCH" >/dev/null 2>&1 || true
@@ -144,16 +149,15 @@ npm ci --ignore-scripts --no-audit --no-fund
 npm ci --prefix web --no-audit --no-fund
 
 say "tests"
+unset OJ_NO_REAL_EXT   # it would skip the tests that load the real extension
 TEST_LOG="$(mktemp "${TMPDIR:-/tmp}/oj-merge-tests.XXXXXX")"
 npm test 2>&1 | tee "$TEST_LOG"
 # the browser tests skip themselves when they cannot start a browser; here that is a failure, not a pass
-if grep -iqE '#.*playwright.*not installed' "$TEST_LOG"; then
-  grep -iE '#.*playwright.*not installed' "$TEST_LOG" | head -5 >&2
-  rm -f "$TEST_LOG"
+if grep -iqE "$BROWSER_SKIP_RE" "$TEST_LOG"; then
+  grep -iE "$BROWSER_SKIP_RE" "$TEST_LOG" | head -5 >&2
   echo "Browser tests were skipped (no browser). Nothing was pushed." >&2
   exit 1
 fi
-rm -f "$TEST_LOG"
 say "type check"
 npm run typecheck
 say "lint"

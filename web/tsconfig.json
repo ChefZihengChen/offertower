@@ -61,7 +61,17 @@
     ".next-test-want-undo/types/**/*.ts",
     ".next-test-want-undo/dev/types/**/*.ts",
     ".next-test-co/types/**/*.ts",
-    ".next-test-co/dev/types/**/*.ts"
+    ".next-test-co/dev/types/**/*.ts",
+    ".next-test-libco/types/**/*.ts",
+    ".next-test-libco/dev/types/**/*.ts",
+    ".next-test-library-ui/types/**/*.ts",
+    ".next-test-library-ui/dev/types/**/*.ts",
+    ".next-test-tailor-guard/types/**/*.ts",
+    ".next-test-tailor-guard/dev/types/**/*.ts",
+    ".next-test-writing/types/**/*.ts",
+    ".next-test-writing/dev/types/**/*.ts",
+    ".next-test-tailor/types/**/*.ts",
+    ".next-test-tailor/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
