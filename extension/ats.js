@@ -851,7 +851,7 @@
           html = `<p class="m ok">${esc(T("recorded"))}</p>`;
           if (batch.next) tail = `<button class="n" data-next>${esc(T("nextNamed", batch.next.company || ""))}</button>`;
           else {
-            html += `<p class="m">${esc(T("batchEnd"))}${batch.left ? " " + esc(T("batchLeft", batch.left)) : ""}</p>`;
+            html += `<p class="m">${esc(T("batchEnd"))}${batch.left ? " " + esc(T("batchLeft", batch.left)) : ""}${batch.queued > 0 ? " " + esc(T("batchQueued", batch.queued)) : ""}</p>`;
             tail = LOCAL.test(String(batch.back || "")) ? `<a class="n" href="${esc(batch.back)}" target="_self">${esc(T("backToList"))}</a>` : "";
           }
         } else {

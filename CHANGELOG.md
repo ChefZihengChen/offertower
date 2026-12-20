@@ -19,6 +19,11 @@ writing and the app checking every line against your facts.
 - Facts from your old resume, each traced to your own words; a one-page base resume; a tailored resume and form
   answers for each job you pick; PDF download.
   从旧简历整理事实，每条都能追溯到你的原话；一页底稿简历；你选的每个岗位一份定制简历和申请表答案；可下载 PDF。
+- Getting started asks first whether to fetch jobs now; say yes and the job library fills in the background (no AI,
+  no plan used) while you answer the rest. Your AI then asks what has changed since your old resume and shows you the
+  base resume in the chat. An F-1 student can tell their AI whether their CPT or OPT is approved; it records exactly that.
+  建档先问要不要现在就抓岗位，同意后岗位库在后台建（不用 AI、不花额度），你同时回答其他问题。AI 会问旧简历之后有什么
+  新经历，底稿简历写好后直接在对话里给你看。F-1 在读的人可以直接告诉 AI CPT 或 OPT 批没批，它照你说的记下。
 - Your own AI does the writing, on the plan you already have: in a chat with Claude Code, Codex or Antigravity, through
   `node oj.mjs` and the skills in `.agents/skills/` (`oj-start`, `oj-tailor`, `oj-today`), or started by the page (next
   item). No API key is needed or used, and the app connects to no AI service.
@@ -35,16 +40,16 @@ writing and the app checking every line against your facts.
   没有任何工具，不能读文件、上网或跑命令。它收到岗位原文、申请表的题、你的事实和底稿简历，不含简历抬头里的姓名、邮箱、电话。
 - **Saved**: keep jobs you have not decided on; saving uses none of your plan, and "Tailor all" does the whole list.
   **收藏夹**：还没想好的先收藏，不花额度；可以"全部定制"。
-- **Ready to apply** replaces the to-apply list: finished jobs, each with "Open link" and "Auto-fill application"; up to 5
-  forms open at once for the extension to fill. You check them and click Submit yourself. The base resume is now a section
-  of the Profile page.
-  **等待投递**取代了原来的待投列表：写好的岗位都在这里，每个有【打开链接】和【自动申请】，一次最多打开 5 份申请表给插件填，
-  你核对后自己点 Submit。底稿简历现在是"我的档案"里的一块。
+- **Ready to apply** replaces the to-apply list: finished jobs, each with "Open link" and "Auto-fill application"; "Start
+  auto-fill (N jobs)" lines up every job the extension can fill, with 5 forms open at a time for the extension to fill. You check
+  them and click Submit yourself. The base resume is now a section of the Profile page.
+  **等待投递**取代了原来的待投列表：写好的岗位都在这里，每个有【打开链接】和【自动申请】，【开始自动申请（共 N 份）】
+  把插件能填的全部排上队，一次开 5 张表给插件填，你核对后自己点 Submit。底稿简历现在是"我的档案"里的一块。
 - "Apply to N jobs": your AI suggests a list, asks once, then writes the resumes and answers (`oj-apply`). On the
-  Settings page you choose whether the extension may fill forms or the app only prepares materials. Extension 0.4.0: reload
+  Settings page you choose whether the extension may fill forms or the app only prepares materials. Extension 0.5.0: reload
   it in `chrome://extensions` if you already added it.
   对 AI 说"帮我投 N 个"：它先列名单问你一次，再写简历和答案（`oj-apply`）。在"设置"里选插件能不能替你填表，还是
-  只生成材料。插件升到 0.4.0，装过的要在 `chrome://extensions` 里重新加载。
+  只生成材料。插件升到 0.5.0，装过的要在 `chrome://extensions` 里重新加载。
 - The fact check: every resume line and written answer must rest on your facts; made-up employers, titles, dates,
   numbers, skills or results are sent back.
   按事实检查：简历每一行、每段文字题答案都要有事实依据；编出来的雇主、职位、日期、数字、技能、结果会被退回。

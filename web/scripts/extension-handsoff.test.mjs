@@ -300,7 +300,7 @@ test("the last form in a batch (or the others are all done) has no form: the pan
   const last = { batch: { defer: false }, __info: { ...INFO, next: null, left: 0 } };
   const { page } = await run({ closedJob: true, extra: last });
   assert.match(await panel(page), /No application form on this page/);
-  assert.deepEqual(await OUT_LINK(page), { href: "http://127.0.0.1:3450/apply", text: "Back to To apply →", self: "_self" });
+  assert.deepEqual(await OUT_LINK(page), { href: "http://127.0.0.1:3450/apply", text: "Back to Ready to apply →", self: "_self" });
   assert.equal((await foot(page)).next, false);
   await page.close();
   // an address that is not this computer's is never a link
@@ -309,7 +309,7 @@ test("the last form in a batch (or the others are all done) has no form: the pan
   await away.page.close();
   // zh_CN
   const zh = await run({ closedJob: true, locale: "zh_CN", extra: last });
-  assert.match((await OUT_LINK(zh.page)).text, /回到「要投的」/);
+  assert.match((await OUT_LINK(zh.page)).text, /回到「等待投递」/);
   await zh.page.close();
 });
 
@@ -1189,7 +1189,7 @@ test("a question the app says is a legal-status one (hint code legal) says what 
 });
 
 test("a question the app says is the F-1 one (hint code f1_work) says so, in red; an unknown hint code is ignored like none", { skip }, async () => {
-  const WEB = { en: "You are on F-1 and CPT or OPT approval is not confirmed. Please answer this yourself, or answer it on your profile page.", zh_CN: "你是 F-1 在读，还没确认 CPT 或 OPT 已批，请自己答这一题；也可以去档案页回答" };
+  const WEB = { en: "You are on F-1 and CPT or OPT approval is not confirmed. Please answer this yourself, or answer it on your profile page, or tell your AI.", zh_CN: "你是 F-1 在读，还没确认 CPT 或 OPT 已批，请自己答这一题；也可以去档案页回答，或者告诉你的 AI" };
   for (const locale of ["en", "zh_CN"]) {
     const qs = QS.map((q) => (q.id === "q_why" ? { ...q, hint: "f1_work" } : q.id === "q_odd" ? { ...q, hint: "something_new" } : q));
     const { page } = await run({ questions: qs, locale });
@@ -1358,7 +1358,7 @@ test("a text or long answer written by the AI is yellow too, with its own words,
 /** background.js with a stand-in for Chrome: tabs that can be opened, found and closed, session storage, a clock.
  *  hidden: true runs the other way of filling (one form at a time, in the background), which the extension does not use
  *  now (FILL_HIDDEN is false) but keeps; its rules are tested all the same. */
-function background({ hidden = false } = {}) {
+function background({ hidden = false, quota = null } = {}) {
   const store = {}, tabs = new Map(), pushed = [], posted = [], clock = { t: 1_800_000_000_000 };
   let listener = null, nextId = 100;
   const removed = [], activated = [], updated = [];
@@ -1366,7 +1366,12 @@ function background({ hidden = false } = {}) {
     storage: { session: {
       // like Chrome's: null is everything, a list of names is those, one name is that one
       get: async (k) => (k === null ? { ...store } : Object.fromEntries([].concat(k).map((n) => [n, store[n]]))),
-      set: async (o) => { Object.assign(store, structuredClone(o)); },
+      // quota: room for that many packs ("job:..."); a write that does not fit throws and writes nothing, like Chrome's
+      set: async (o) => {
+        const fresh = Object.keys(o).filter((k) => k.startsWith("job:") && !(k in store)).length;
+        if (quota != null && Object.keys(store).filter((k) => k.startsWith("job:")).length + fresh > quota) throw new Error("QUOTA_BYTES quota exceeded");
+        Object.assign(store, structuredClone(o));
+      },
       remove: async (ks) => { for (const k of [].concat(ks)) delete store[k]; },
     } },
     tabs: {
@@ -1377,7 +1382,7 @@ function background({ hidden = false } = {}) {
       onRemoved: { addListener: (f) => removed.push(f) }, onActivated: { addListener: (f) => activated.push(f) }, onUpdated: { addListener: (f) => updated.push(f) },
     },
     windows: { update: async () => ({}) },
-    runtime: { onMessage: { addListener: (f) => { listener = f; } }, getManifest: () => ({ version: "0.4.0" }) },
+    runtime: { onMessage: { addListener: (f) => { listener = f; } }, getManifest: () => ({ version: "0.5.0" }) },
   };
   class FakeDate extends Date { static now() { return clock.t; } }
   // gate.hold: the app's answer to a post is held back until gate.release() (a request that is still on its way)
@@ -1393,8 +1398,8 @@ function background({ hidden = false } = {}) {
       if (allow.hold) { await new Promise((r) => { allow.release = () => { allow.release = null; r(); }; }); }
       if (m === "down") throw new TypeError("Failed to fetch");
       if (m === "hang") return new Promise(() => {});
-      const status = { yes: 200, no: 403, unauthorized: 401, missing: 404, error: 500, empty: 200 }[m];
-      return { ok: status >= 200 && status < 300, status, json: async () => (m === "yes" ? { ok: true } : m === "no" ? { error: "fill_not_allowed" } : {}) };
+      const status = { yes: 200, no: 403, card: 403, unauthorized: 401, missing: 404, error: 500, empty: 200 }[m];
+      return { ok: status >= 200 && status < 300, status, json: async () => (m === "yes" ? { ok: true } : m === "no" ? { error: "fill_not_allowed" } : m === "card" ? { code: "card_stopped", card_id: allow.cardId } : {}) };
     }
     posted.push({ url, body: JSON.parse(init.body) });
     if (gate.hold) await new Promise((r) => { gate.release = r; });
@@ -1421,12 +1426,12 @@ const at = (n) => `https://job-boards.greenhouse.io/acme${n}/jobs/10${n}`;
 const stateOf = async (x) => (await x.send({ type: "batch-get" }, APP, APP_TAB)).items.map((i) => i.state);
 const tabOfForm = (n) => 100 + n - 1;     // the stand-in numbers tabs from 100 in the order they open
 
-test("a batch: at most 5, in order; the first opens in front and fills, the others open behind and wait to be shown", async () => {
+test("a batch: no limit on the number, 5 open at a time, in order; the first opens in front and fills, the others open behind and wait to be shown", async () => {
   const x = background();
   const r = await start(x, [1, 2, 3, 4, 5, 6].map((n) => pk(n)));
   assert.equal(r.ok, true);
-  assert.deepEqual(r.rejected, [{ card_id: 6, reason: "too_many" }]);
-  assert.deepEqual(r.items.map((i) => [i.card_id, i.state]), [[1, "filling"], [2, "on_focus"], [3, "on_focus"], [4, "on_focus"], [5, "on_focus"]]);
+  assert.deepEqual(r.rejected, []);
+  assert.deepEqual(r.items.map((i) => [i.card_id, i.state]), [[1, "filling"], [2, "on_focus"], [3, "on_focus"], [4, "on_focus"], [5, "on_focus"], [6, "waiting"]]);
   assert.deepEqual(Object.keys(r.items[0]).sort(), ["captcha", "card_id", "check", "filled", "left", "marked", "state"], "no key, token, address or answer goes to the page");
   assert.deepEqual([...x.tabs.values()].map((t) => [t.url, t.active]), [1, 2, 3, 4, 5].map((n) => [at(n), n === 1]));
   // the form pages learn whether to fill now or when shown
@@ -1447,6 +1452,138 @@ test("a batch: at most 5, in order; the first opens in front and fills, the othe
   assert.equal((await x.send({ type: "batch-get" }, APP, APP_TAB)).items[1].captcha, true);
   await rep(2, { filled: 8, left: 2, check: 5, captcha: true });
   assert.equal((await stateOf(x))[1], "filled");
+});
+
+const keyOf = (n) => `greenhouse:acme${n}:10${n}`;
+const add = (x, packs) => x.send({ type: "batch-add", packs }, APP, APP_TAB);
+const urls = (x) => [...x.tabs.values()].map((t) => t.url);
+
+test("7 packs: only 5 forms open; when one is submitted, closed, stopped, has no form or is marked applied, the next opens behind", async () => {
+  const x = background();
+  const r = await start(x, [1, 2, 3, 4, 5, 6, 7].map((n) => pk(n)));
+  assert.deepEqual(r.rejected, []);
+  assert.deepEqual(r.items.map((i) => i.state), ["filling", "on_focus", "on_focus", "on_focus", "on_focus", "waiting", "waiting"]);
+  assert.deepEqual(urls(x), [1, 2, 3, 4, 5].map(at));
+  // a form that is only filled still holds its place
+  await x.send({ type: "filled", key: keyOf(1), data: { filled: 3 } }, at(1), { id: 100 });
+  assert.equal(x.tabs.size, 5);
+  // submitted: the sixth opens, behind
+  await x.send({ type: "applied", key: keyOf(1), how: "auto" }, at(1), { id: 100 });
+  assert.equal((await stateOf(x))[0], "submitted");
+  assert.deepEqual(urls(x), [1, 2, 3, 4, 5, 6].map(at));
+  assert.equal([...x.tabs.values()][5].active, false);
+  assert.deepEqual((await stateOf(x)).slice(5), ["on_focus", "waiting"]);
+  // closed: the seventh opens
+  await x.close(101);
+  assert.deepEqual(await stateOf(x), ["submitted", "closed", "on_focus", "on_focus", "on_focus", "on_focus", "on_focus"]);
+  assert.equal(x.tabs.size, 6, "(the submitted form's tab is still there, but it is not counted as open)");
+  // no more waiting: nothing else opens
+  await x.close(102);
+  assert.equal(x.tabs.size, 5);
+  // marked applied on the app's page frees a place too
+  const y = background();
+  await start(y, [1, 2, 3, 4, 5, 6].map((n) => pk(n)));
+  await y.send({ type: "batch-mark", card_id: 2, applied: true }, APP, APP_TAB);
+  assert.deepEqual((await stateOf(y)).slice(1, 2).concat((await stateOf(y))[5]), ["submitted", "on_focus"]);
+  // stopped (one job's AI) and no_form also free a place
+  const z = background();
+  await start(z, [1, 2, 3, 4, 5, 6, 7].map((n) => pk(n)));
+  await z.send({ type: "batch-progress", key: keyOf(2), state: "no_form" }, at(2), { id: 101 });
+  assert.equal((await stateOf(z))[5], "on_focus");
+  assert.equal(z.tabs.size, 6);
+});
+
+test("batch-add: more packs join the batch going on, wait their turn, and the checks are the same as batch-start", async () => {
+  const x = background();
+  await start(x, [1, 2, 3, 4, 5].map((n) => pk(n)));
+  const r = await add(x, [pk(6), pk(7), pk(3), pk(8, { apply_url: "https://evil.example.com/x" }), pk(6)]);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.rejected, [{ card_id: 3, reason: "duplicate" }, { card_id: 8, reason: "bad_url" }, { card_id: 6, reason: "duplicate" }]);
+  assert.deepEqual(r.items.map((i) => i.card_id), [1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(r.items.slice(5).map((i) => i.state), ["waiting", "waiting"]);
+  assert.equal(x.tabs.size, 5, "no room: nothing new is opened");
+  assert.ok(x.store["job:" + keyOf(6)] && x.store["job:" + keyOf(7)], "their packs are kept for the pages");
+  await x.close(100);
+  assert.equal((await stateOf(x))[5], "on_focus");
+  // room at once: an added pack opens straight away, behind
+  const y = background();
+  await start(y, [pk(1)]);
+  const r2 = await add(y, [pk(2)]);
+  assert.deepEqual(r2.items.map((i) => i.state), ["filling", "on_focus"]);
+  assert.equal([...y.tabs.values()][1].active, false);
+  // with no batch going on it is a batch-start; from another origin it is not the same batch
+  const z = background();
+  const r3 = await add(z, [pk(1), pk(2)]);
+  assert.deepEqual(r3.items.map((i) => i.state), ["filling", "on_focus"]);
+  assert.notEqual((await z.send({ type: "batch-add", packs: [pk(9)] }, "https://evil.example.com/", APP_TAB))?.ok, true);
+  // a stale pack (issued before a revoke) is refused
+  await z.send({ type: "revoke" }, APP, APP_TAB);
+  const r4 = await add(z, [pk(3, { issued_at: 1 })]);
+  assert.deepEqual(r4.rejected, [{ card_id: 3, reason: "revoked" }]);
+});
+
+test("a form that is submitted or marked applied gives up its resume and answers: room for the queue; the batch row stays", async () => {
+  const x = background({ quota: 5 });
+  const r = await start(x, [1, 2, 3, 4, 5, 6].map((n) => pk(n)));
+  assert.deepEqual(r.rejected, [{ card_id: 6, reason: "too_many" }], "full");
+  await x.send({ type: "applied", key: keyOf(1), how: "auto" }, at(1), { id: 100 });
+  const kept = x.store["job:" + keyOf(1)];
+  assert.deepEqual(Object.keys(kept).sort(), ["applied", "at", "card_id", "key", "next_url", "profile_url", "site", "token"], "no pdf, no answers");
+  assert.equal(kept.applied, true);
+  assert.equal((await x.send({ type: "applied", key: keyOf(1), how: "confirmation" }, at(1), { id: 100 })).ok, true, "a confirmation page still gets its answer");
+  // the stub still takes a place in the quota here (the test counts packs); marking form 2 removes one outright
+  await x.send({ type: "batch-mark", card_id: 2, applied: true }, APP, APP_TAB);
+  assert.ok(!x.store["job:" + keyOf(2)]);
+  const r2 = await add(x, [pk(6)]);
+  assert.deepEqual(r2.rejected, [], "it fits now");
+  assert.deepEqual(r2.items.map((i) => i.card_id), [1, 2, 3, 4, 5, 6]);
+  assert.equal(r2.items[1].state, "submitted", "the row stays for the page");
+  assert.equal((await stateOf(x))[5], "on_focus", "and the queue went on, room having been made");
+  // revoke still clears everything that is left
+  await x.send({ type: "revoke" }, APP, APP_TAB);
+  assert.ok(![...Object.keys(x.store)].some((k) => k.startsWith("job:")));
+});
+
+test("batch-info: a queued form is not 'next' and not 'left'; how many are lined up is told", async () => {
+  const x = background();
+  await start(x, [1, 2, 3, 4, 5, 6, 7].map((n) => pk(n)));
+  const info = await x.send({ type: "batch-info", key: keyOf(5) }, at(5), { id: tabOfForm(5) });
+  assert.deepEqual(info, { pos: 5, total: 7, next: null, left: 4, queued: 2, back: "http://127.0.0.1:3450/apply" });
+});
+
+test("revoke clears the queued forms too; stopping one job leaves the queue to go on", async () => {
+  const x = background();
+  await start(x, [1, 2, 3, 4, 5, 6, 7].map((n) => pk(n)));
+  await x.send({ type: "revoke" }, APP, APP_TAB);
+  assert.equal(x.store.batch, undefined);
+  assert.ok(![...Object.keys(x.store)].some((k) => k.startsWith("job:")), "no pack is left, queued ones included");
+  await x.close(100);
+  assert.equal(x.tabs.size, 4, "nothing opens after a revoke");
+  const y = background();
+  await start(y, [1, 2, 3, 4, 5, 6, 7].map((n) => pk(n)));
+  // the app says only job 2's AI is stopped: that row is "stopped", the queue goes on, the rest keep their packs
+  y.allow.mode = "card"; y.allow.cardId = 2;
+  assert.deepEqual(await y.send({ type: "get", key: keyOf(2) }, at(2), { id: 101 }), { blocked: "revoked", scope: "card" });
+  y.allow.mode = "yes";
+  assert.deepEqual(await stateOf(y), ["filling", "stopped", "on_focus", "on_focus", "on_focus", "on_focus", "waiting"], "the sixth opened; the seventh waits (the stopped form is not open)");
+  await y.close(100);
+  assert.equal((await stateOf(y))[6], "on_focus");
+  assert.ok(y.store["job:" + keyOf(7)] && y.store["job:" + keyOf(3)]);
+});
+
+test("a pack that does not fit in the session storage is rejected as too_many; the ones kept go on", async () => {
+  const x = background({ quota: 6 });
+  const r = await start(x, [1, 2, 3, 4, 5, 6, 7, 8].map((n) => pk(n)));
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.rejected, [{ card_id: 7, reason: "too_many" }, { card_id: 8, reason: "too_many" }]);
+  assert.deepEqual(r.items.map((i) => i.state), ["filling", "on_focus", "on_focus", "on_focus", "on_focus", "waiting"]);
+  assert.ok(!x.store["job:" + keyOf(7)], "a rejected pack leaves nothing behind");
+  const r2 = await add(x, [pk(9)]);
+  assert.deepEqual(r2.rejected, [{ card_id: 9, reason: "too_many" }]);
+  assert.equal(r2.ok, false);
+  assert.equal(r2.items.length, 6, "the batch itself is untouched");
+  const y = background({ quota: 0 });
+  assert.equal((await start(y, [pk(1)])).ok, false);
 });
 
 test("a form nobody switches to waits as long as it takes; it never times out", async () => {
@@ -1600,16 +1737,17 @@ test("batch-mark: marking a form applied on the web page counts it as submitted 
   // the app's page can tell that the user marked it (so it can offer "undo"), also after a reload (batch-get)
   assert.deepEqual(r.items.map((i) => i.marked), [false, true, false]);
   assert.deepEqual((await x.send({ type: "batch-get" }, APP, APP_TAB)).items.map((i) => i.marked), [false, true, false]);
-  // undo: back to what it was
+  assert.ok(!x.store["job:" + keyOf(2)], "a marked form's pack goes, to make room");
+  // undo: the pack is gone, so the row is 'closed' (the app can hand it over again), not a form that cannot be filled
   r = await mark(2, false);
   assert.deepEqual(r.items.map((i) => i.marked), [false, false, false]);
-  assert.deepEqual(r.items.map((i) => i.state), ["filling", "on_focus", "filled"]);
+  assert.deepEqual(r.items.map((i) => i.state), ["filling", "closed", "filled"]);
   assert.equal((await info(1)).left, 2);
-  // a filled form marked and unmarked is filled again; marking twice changes nothing more
+  // marking twice changes nothing more
   await mark(3, true); await mark(3, true);
   assert.equal((await stateOf(x))[2], "submitted");
   await mark(3, false);
-  assert.equal((await stateOf(x))[2], "filled");
+  assert.equal((await stateOf(x))[2], "closed");
   // the tab was closed while it was marked: undo gives 'closed', not a tab that is gone
   await mark(1, true);
   await x.close(tabOfForm(1));

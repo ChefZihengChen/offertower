@@ -95,10 +95,25 @@ test("profile get without --reveal: no status, ask_user exact; want and unwant c
   r = s.oj(["profile", "get", "--reveal"]);
   assert.equal(r.out.profile.visa_status, "f1_student");
   assert.equal(r.out.profile.f1_work, null);
-  // the AI cannot answer it
-  const put = s.oj(["profile", "set", write("f1.json", { f1_work: "approved" })]);
+  // the AI writes it from what the user said in the conversation; a value outside the three is refused and saves nothing
+  let put = s.oj(["profile", "set", write("f1.json", { f1_work: "maybe" })]);
   assert.equal(put.code, 2, put.text);
-  assert.equal(put.out.code, "user_only");
+  assert.equal(put.out.code, "bad_value");
+  assert.equal(s.oj(["profile", "get", "--reveal"]).out.profile.f1_work, null);
+  put = s.oj(["profile", "set", write("f1.json", { f1_work: "approved" })]);
+  assert.equal(put.code, 0, put.text);
+  // the answer to `profile set` does not give the value back (it would tell the F-1 status); only --reveal does
+  assert.ok(!("f1_work" in put.out), put.text);
+  assert.doesNotMatch(put.text, /approved/);
+  assert.equal(s.oj(["profile", "get", "--reveal"]).out.profile.f1_work, "approved");
+  // the AI action log names columns and counts, never the answer or its key
+  const logged = await (await s.web("/api/guard/log?days=3650")).text();
+  assert.match(logged, /profile_set/, "the write is in the log, and so is the refused one (with a plain reason)");
+  assert.match(logged, /"why":"bad_value"/);
+  assert.doesNotMatch(logged, /f1_work/);
+  assert.deepEqual(s.oj(["profile", "get"]).out.profile.ask_user, [], "answered: nothing left to ask");
+  assert.equal(s.oj(["profile", "set", write("f1.json", { f1_work: null })]).code, 0);
+  assert.equal(s.oj(["profile", "get", "--reveal"]).out.profile.f1_work, null);
 
   // answered (any of the three): nothing left to ask
   for (const v of ["unsure", "not_yet", "approved"]) {
@@ -111,6 +126,11 @@ test("profile get without --reveal: no status, ask_user exact; want and unwant c
   assert.deepEqual(r.out.profile.ask_user, []);
   assert.ok(!("visa_status" in r.out.profile));
   assert.equal(s.oj(["profile", "get", "--reveal"]).out.profile.f1_work, null, "another status voids the answer");
+  // the AI cannot write it for a student who is not on F-1
+  put = s.oj(["profile", "set", write("f1.json", { f1_work: "approved" })]);
+  assert.equal(put.code, 2, put.text);
+  assert.equal(put.out.code, "bad_value");
+  assert.equal(s.oj(["profile", "get", "--reveal"]).out.profile.f1_work, null);
   // back to F-1: asked again
   assert.equal((await s.web("/api/profile", { method: "POST", body: JSON.stringify({ visa_status: "f1_student" }) })).status, 200);
   assert.equal(s.oj(["profile", "get"]).out.profile.ask_user.length, 1);
