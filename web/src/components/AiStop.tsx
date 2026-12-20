@@ -52,15 +52,16 @@ export function AiStop() {
             {/* the words from 640px, the short "3 件" below. Where the links share the row (from 1024px), long words ("2 running
                 · 1 stopped · 1 cut short") wrap onto a second line at their spaces instead of pushing the row wider than the window */}
             <span className="hidden break-keep text-left leading-tight sm:inline" aria-hidden>{countText(t, running, paused, false, cut)}</span>
-            <span className="whitespace-nowrap sm:hidden" aria-hidden>{countText(t, running, paused, true, cut)}</span>
+            {/* narrow window: "AI 3 ‖1" (1 paused; the screen reader hears the words) and amber while something is paused, so that it is not read as "3 running" */}
+            <span className={`whitespace-nowrap sm:hidden ${paused ? "font-medium text-amber-800" : ""}`} aria-hidden data-ai-count-short>{countText(t, running, paused, true, cut)}</span>
             <span aria-hidden className={paused && !running ? "text-amber-800" : ""}>{open ? "▴" : "▾"}</span>
           </button>
-          {!s?.stopped && <span aria-hidden className="mx-2 h-6 w-px bg-slate-200 sm:mx-3" />}
+          {!s?.stopped && <span aria-hidden className="mx-1 h-6 w-px bg-slate-200 min-[400px]:mx-2 sm:mx-3" />}
         </>
       )}
       {!s?.stopped && (
         <button id={STOP_BUTTON_ID} type="button" onClick={stopAll} disabled={busy} aria-busy={busy || undefined} title={stopTitle(t, running)}
-          className={`${btn.secondarySm} whitespace-nowrap`} data-ai-stop-all>
+          className={`${btn.secondarySm} whitespace-nowrap max-[399px]:px-2`} data-ai-stop-all>
           <span aria-hidden className="inline-block h-2.5 w-2.5 bg-slate-700" />
           {busy ? t("正在停下…", "Stopping…") : t("停下所有 AI", "Stop all AI")}
         </button>

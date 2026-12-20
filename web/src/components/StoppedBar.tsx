@@ -29,7 +29,8 @@ export function StoppedBar() {
     const alone = Math.max(0, pausedCount(s) - cutByStop.length);
     // only what this stop cut off counts as cut off: older leftovers are in the list, not in this sentence
     const since = s?.stoppedAt ? Date.parse(s.stoppedAt) - 2000 : 0;
-    const cutNow = (s?.interrupted ?? []).filter((c) => Date.parse(c.at) >= since).length;
+    const cutList = (s?.interrupted ?? []).filter((c) => Date.parse(c.at) >= since);
+    const cutNow = cutList.length, formsNow = cutList.filter((c) => c.kind === "fill" && c.card !== null).length;
     const r = await resumeAi();
     await refreshGuard();
     setBusy(false);
@@ -37,7 +38,8 @@ export function StoppedBar() {
     // what still waits, and where it goes on: the writing paused by this stop has "继续" under "Tailoring" on the apply page and in the
     // list at the top right (and the button here); single pauses stay; what the stop cut off is listed until closed
     const n = cutByStop.length;
-    toast({ text: resumedText(t, alone, cutNow, n), ms: 20000,
+    // (with its "继续这 N 份" button it stays until the user closes it: a button that vanishes after twenty seconds is no way on; without one, as before)
+    toast({ text: resumedText(t, alone, cutNow, n, formsNow), ...(n ? { keep: true } : { ms: 20000 }),
       actions: n ? [{ text: t(`继续这 ${n} 份`, n === 1 ? "Resume this one" : `Resume these ${n}`), busy: t("正在继续…", "Resuming…"),
         run: async () => { await Promise.all(cutByStop.map((card) => press({ cardId: card }, "resume"))); await refreshGuard(); } }] : undefined });
     // back to the header's "Stop all AI": pressing Enter twice at most stops again, the safe way round

@@ -226,7 +226,9 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
           </section>
         )}
         <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-200 pt-3 text-slate-600">
-          <span>{t("想停下所有 AI：点右上的「停下所有 AI」。", "To stop all AI, press \"Stop all AI\" at the top right.")}</span>
+          {/* while all AI is stopped that button is not on the page: the way back is said instead */}
+          <span>{state.stopped ? t("想让 AI 接着做：点页面上方红条里的「恢复 AI」。", "To let AI work again, press \"Resume AI\" in the red bar at the top of the page.")
+            : t("想停下所有 AI：点右上的「停下所有 AI」。", "To stop all AI, press \"Stop all AI\" at the top right.")}</span>
           <Link href="/ai-log" className={`inline-flex min-h-10 items-center sm:min-h-0 ${link}`} onClick={onClose}>{t("看 AI 记录 →", "See AI activity →")}</Link>
         </p>
       </div>

@@ -61,7 +61,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
               {/* the right side (docs/specs/AI底线_设计.md 1.2): "2 件在做 ▾" ┃ [■ 停下所有 AI], then the language, on every page and
                   at every width. Below 1024px the links go to a second row to leave it room. */}
               {/* min-w-0: when the row is full, the count's words wrap (AiStop); the button and the language never do */}
-              <div className="ml-auto flex min-w-0 items-center gap-3">
+              <div className="ml-auto flex min-w-0 items-center gap-2 min-[400px]:gap-3">
                 <AiStop />
                 <div className="shrink-0"><LangToggle /></div>
               </div>
