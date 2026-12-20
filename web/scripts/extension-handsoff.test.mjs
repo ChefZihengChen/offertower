@@ -20,6 +20,7 @@ import http from "node:http";
 import https from "node:https";
 import { execFileSync, spawn } from "node:child_process";
 import { createRequire } from "node:module";
+import { i18nStub, DICT, langOf } from "./fixtures/i18n-stub.mjs";
 
 // (defined first: a test run on its own, picked by name, may reach them before the rest of the file has been read)
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -29,7 +30,7 @@ const until = async (fn, ms, what) => { const end = Date.now() + ms; for (;;) { 
 const ROOT = path.join(import.meta.dirname, "..", "..");
 const FIX = path.join(import.meta.dirname, "fixtures", "extension");
 const read = (f) => fs.readFileSync(path.join(ROOT, "extension", f), "utf8");
-const SCRIPTS = ["fill.js", "ats.js"].map(read);
+const SCRIPTS = ["i18n.js", "fill.js", "ats.js"].map(read);
 const LOCALES = Object.fromEntries(["en", "zh_CN"].map((l) => [l, JSON.parse(read(`_locales/${l}/messages.json`))]));
 const PDF = Buffer.from("%PDF-1.4\n%made-up\n").toString("base64");
 const NO_NET = "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1";
@@ -103,6 +104,7 @@ async function run({ query = "", questions = QS, locale = "en", extra = {}, revo
         cb(m.type === "get" ? structuredClone(pack) : m.type === "last" ? null : m.type === "batch-info" ? (window.__gone && pack.__info2 ? pack.__info2 : pack.__info) : m.type === "batch-next" ? (pack.__nextReply || { ok: true }) : { ok: true }); if (m.type === "batch-next") window.__gone = true; } };
     Object.defineProperty(window, "chrome", { value: { runtime, i18n }, configurable: true });
   }, [{ key: KEY, pdf: PDF, file_name: "Resume.pdf", profile_url: "http://127.0.0.1:3450/settings#form-answers", questions, ...extra }, LOCALES[locale]]);
+  await page.addInitScript(i18nStub, { dict: DICT, lang: langOf(locale) });   // (the page's language, as site.js would have written it down)
   await page.goto(url);
   const before = await page.evaluate(() => document.body.querySelectorAll("*").length);
   // a job that has been taken down: the page has no application form
@@ -186,9 +188,9 @@ test("the panel is grouped red, yellow, grey; yellow shows what the page really 
   const { page } = await run();
   const text = await panel(page);
   const at = (s) => { const i = text.indexOf(s); assert.ok(i >= 0, s); return i; };
-  assert.ok(at("3 need you") < at("5 answered for you, please check before you submit"));
-  assert.ok(at("5 answered for you") < at("2 for you to decide"));
-  assert.ok(at("Why do you want to work here?") < at("5 answered for you"));
+  assert.ok(at("Needs you: 3") < at("Answered for you, check before you submit: 5"));
+  assert.ok(at("Answered for you, check before you submit: 5") < at("Your choice: 2"));
+  assert.ok(at("Why do you want to work here?") < at("Answered for you, check before you submit: 5"));
   // the values are those on the page: a dropdown's shown value, the checked radio, the select's text
   for (const v of ["Yes", "Decline To Self Identify", "I don't wish to answer"]) at(v);
   assert.equal(await page.evaluate(() => document.querySelector("#q_auth").closest(".field-wrapper").querySelector(".select__single-value").textContent), "Yes");
@@ -213,7 +215,7 @@ test("Chinese browser: the words on the marks and in the panel", { skip }, async
   assert.equal((await style(page, "#q_auth", "::after")).content, '"按你的档案填的，请核对"');
   const text = await panel(page);
   assert.match(text, /要你处理 3 项/);
-  assert.match(text, /已替你选好的 5 项，提交前请核对/);
+  assert.match(text, /替你答好的 5 项，提交前请核对/);
   assert.match(text, /由你决定 2 项/);
   assert.doesNotMatch(text, /\b(?:checkN|yoursN|labelCheck)\b/);
   await page.close();
@@ -355,7 +357,7 @@ test("many questions: the list scrolls by itself, the reminder and the way to th
 
 // ---- the user took the fill permission away ----------------------------------------------------------------------------
 const REVOKED = { en: "You changed what you allow, so the extension no longer fills this form. If you submit it, press \"I applied\" in Open JobHunt.",
-  zh_CN: "授权已改，插件不再填这张表。投了的话，回网页点「我已投」。" };
+  zh_CN: "你改了「投递授权」，插件不再填这张表。如果你提交了，回网页点「我已投」。" };
 const PARTLY = { en: "This form is only partly filled in.", zh_CN: "这张表只填了一部分。" };
 test("revoked while a form is being filled: it stops at once, reports nothing, and the panel says so", { skip }, async () => {
   for (const locale of ["en", "zh_CN"]) {
@@ -383,7 +385,7 @@ test("revoked after the form was filled: a success page is not recorded as appli
   await page.evaluate(() => window.__emit({ type: "revoked" }));
   assert.ok((await panel(page)).includes(REVOKED.en));
   assert.equal((await panel(page)).includes(PARTLY.en), false, "the form was filled in full: no 'only partly'");
-  assert.doesNotMatch(await panel(page), /Filled \d+ fields/, "the old result is gone from the panel");
+  assert.doesNotMatch(await panel(page), /Fields filled: \d+/, "the old result is gone from the panel");
   await page.click("#submit");                       // the user's own click: the success text shows
   await page.waitForTimeout(3000);
   const types = (await page.evaluate(() => window.__sent)).map((m) => m.type);
@@ -846,7 +848,7 @@ test("an agreement or a signature is never ticked or typed, even when the pack c
   assert.equal(await page.$eval("#q_why", (e) => e.value), "", "the page has no signature box; nothing else is typed instead");
   assert.equal(report.failed.includes("consent"), false, "it is not a failed fill but the user's choice");
   assert.ok(!report.failed.includes("sig"));
-  assert.match(await panel(page), /2 for you to decide|3 for you to decide/);
+  assert.match(await panel(page), /Your choice: 2|Your choice: 3/);
   await page.close();
 });
 
@@ -884,7 +886,7 @@ test("a choice made by the AI is marked yellow like the others, with its own wor
   assert.deepEqual(await style(page, "#q_auth", "::after"), { content: '"From your profile, please check"', position: "absolute" }, "legal and voluntary words are unchanged");
   assert.equal(report.check, 5);
   const text = await panel(page);
-  assert.match(text, /5 answered for you, please check before you submit/);
+  assert.match(text, /Answered for you, check before you submit: 5/);
   const at = (s) => { const i = text.indexOf(s); assert.ok(i >= 0, s); return i; };
   assert.ok(at("legally authorized") < at("notice period") && at("notice period") < at("Gender"), "legal, then AI, then voluntary");
   assert.match(text, /Wrong answer\? Change it on this page/, "there are legal and voluntary answers");
@@ -895,19 +897,19 @@ test("a choice made by the AI is marked yellow like the others, with its own wor
   // only the AI's choices: nothing to correct in the profile, so no link to it
   const only = await run({ questions: [{ id: "first_name", label: "First Name", kind: "auto", value: "Alex", required: true }, AI_Q] });
   const t2 = await panel(only.page);
-  assert.match(t2, /1 answered for you, please check before you submit/);
+  assert.match(t2, /Answered for you, check before you submit: 1/);
   assert.doesNotMatch(t2, /Wrong answer/);
   await only.page.close();
   const zh = await run({ questions: [...QS.filter((q) => q.id !== "q_sp"), AI_Q], locale: "zh_CN" });
   assert.equal((await style(zh.page, "#q_sp", "::after")).content, '"AI 代选的，请核对"');
-  assert.match(await panel(zh.page), /已替你选好的 5 项，提交前请核对/);
+  assert.match(await panel(zh.page), /替你答好的 5 项，提交前请核对/);
   assert.equal((await panel(zh.page)).split("AI 代选").length - 1, 1, "one row is the AI's");
   await zh.page.close();
 });
 
 // ---- the user may have taken the permission away in another browser: the background asks the app before every hand-over ----
-const NOT_CONFIRMED = { en: "Could not confirm what you allow, so this form was not filled. Check that Open JobHunt is running, then try again.",
-  zh_CN: "没能确认授权，这张表先没填。请确认 Open JobHunt 开着，再点重试。" };
+const NOT_CONFIRMED = { en: "Could not confirm what you allow, so this form was not filled. Check that Open JobHunt is running, then press Retry.",
+  zh_CN: "没能确认你的授权，这张表先没填。请确认 Open JobHunt 在运行，再点「重试」。" };
 const clickRetry = (page) => page.evaluate(() => [...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.querySelector("[data-retry]").click());
 const retryText = (page) => page.evaluate(() => [...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.querySelector("[data-retry]")?.textContent ?? null);
 test("the app says the user no longer allows filling: nothing is typed, nothing is uploaded, the panel says so", { skip }, async () => {
@@ -976,7 +978,7 @@ test("the app cannot be asked in the middle of a form: it pauses with Retry, kee
     const text = await panel(page);
     // something is already in the form (the resume): the panel does not also say "this form was not filled"
     assert.ok(text.includes(PARTLY[locale]) && text.includes(RESUME_NOTE[locale]), text);
-    assert.ok(text.includes(locale === "en" ? "Could not confirm what you allow." : "没能确认授权。"), text);
+    assert.ok(text.includes(locale === "en" ? "Could not confirm what you allow." : "没能确认你的授权。"), text);
     assert.equal(text.includes("not filled") || text.includes("先没填"), false, "no contradiction: " + text);
     assert.equal((await filledState(page)).name, "");
     await page.fill("#first_name", "Typed");                 // the user types meanwhile
@@ -1078,13 +1080,13 @@ test("Retry pressed 1, 2 or 3 times (the app not back yet): everything the perso
   }
 });
 
-const MINE = { en: "You changed this", zh_CN: "你改过" };
+const MINE = { en: "You changed this", zh_CN: "你改成了" };
 const rowsOf = (page) => page.evaluate(() => [...[...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.querySelectorAll("li")].map((li) => li.textContent.replace(/\s+/g, " ").trim()));
 const markOf = (page, sel) => page.$eval(sel, (e) => (e.closest(".field-wrapper") || e.parentElement).getAttribute("data-jh"));
 test("a box the person changed after the fill is theirs: no mark of ours, not counted as filled, the panel says 'you changed this' and shows what the form holds now", { skip }, async () => {
   for (const locale of ["en", "zh_CN"]) {
     const { page } = await run({ locale });
-    const filledLine = (t) => Number((/(\d+)/.exec(t.slice(t.indexOf(locale === "en" ? "Filled" : "已填好"))) || [])[1]);
+    const filledLine = (t) => Number((/(\d+)/.exec(t.slice(t.indexOf(locale === "en" ? "Fields filled" : "已填好"))) || [])[1]);
     const before = filledLine(await panel(page));
     assert.equal(await markOf(page, "#q_sp"), "check");
     assert.ok((await rowsOf(page)).some((r) => r.includes("Will you now") && r.includes("Yes")), "first it says what the profile gave");
@@ -1157,7 +1159,7 @@ test("after a pause, a box the person changed (even one filled before the pause)
   assert.ok(sp && sp.includes(MINE.en) && sp.includes("No"), sp);
   assert.ok(race && race.includes(MINE.en) && race.includes("White"), race);
   assert.equal(await markOf(page, "#q_sp"), null);
-  assert.equal(await panel(page).then((t) => t.includes("2 changed by you")), true, await panel(page));
+  assert.equal(await panel(page).then((t) => t.includes("Changed by you: 2")), true, await panel(page));
   await page.close();
 });
 
@@ -1189,7 +1191,7 @@ test("a question the app says is a legal-status one (hint code legal) says what 
 });
 
 test("a question the app says is the F-1 one (hint code f1_work) says so, in red; an unknown hint code is ignored like none", { skip }, async () => {
-  const WEB = { en: "You are on F-1 and CPT or OPT approval is not confirmed. Please answer this yourself, or answer it on your profile page, or tell your AI.", zh_CN: "你是 F-1 在读，还没确认 CPT 或 OPT 已批，请自己答这一题；也可以去档案页回答，或者告诉你的 AI" };
+  const WEB = { en: "You are on F-1 and have not confirmed that your CPT or OPT is approved: please answer this one yourself. You can answer it on the profile page, or tell your AI.", zh_CN: "你是 F-1 在读，还没确认 CPT 或 OPT 已批，请自己答这一题；可以在档案页回答，或者告诉你的 AI" };
   for (const locale of ["en", "zh_CN"]) {
     const qs = QS.map((q) => (q.id === "q_why" ? { ...q, hint: "f1_work" } : q.id === "q_odd" ? { ...q, hint: "something_new" } : q));
     const { page } = await run({ questions: qs, locale });
@@ -1343,7 +1345,7 @@ test("a text or long answer written by the AI is yellow too, with its own words,
   assert.deepEqual(await style(page, "#q_why", "::after"), { content: '"Written by your AI, please check"', position: "absolute" });
   assert.equal(report.check, 6);
   const text = await panel(page);
-  assert.match(text, /6 answered for you, please check before you submit/);
+  assert.match(text, /Answered for you, check before you submit: 6/);
   assert.equal(text.split("Written by your AI").length - 1, 1, "one small word on that row");
   assert.ok(!text.includes(LONG) && text.includes("I build data tools"), "the long text is cut in the panel");
   assert.match(text, /…/);
@@ -1823,9 +1825,9 @@ test("site.js tells the page why a single pack was refused (reason only when the
   const win = { addEventListener: (t, f) => { listener = f; }, postMessage: (m) => posted.push(m), location: { origin: "http://127.0.0.1:3450" } };
   win.window = win;
   const reply = { value: null };
-  const chrome = { runtime: { lastError: null, getManifest: () => ({ version: "9" }), sendMessage: (m, cb) => cb(reply.value), onMessage: { addListener() {} } } };
+  const chrome = { runtime: { lastError: null, getManifest: () => ({ version: "9" }), sendMessage: (m, cb) => cb(reply.value), onMessage: { addListener() {} } }, storage: { local: { set() {} } } };
   const doc = { documentElement: { dataset: {} } };
-  vm.runInNewContext(read("site.js"), { window: win, chrome, document: doc, location: win.location, console });
+  vm.runInNewContext(read("site.js"), { window: win, chrome, document: doc, location: win.location, console, MutationObserver: class { observe() {} } });
   const ask = (res) => { reply.value = res; posted.length = 0; listener({ source: win, origin: win.location.origin, data: { source: "jh-page", type: "handoff", payload: { key: "k" } } }); return posted.find((p) => p.type === "handoff-ok"); };
   const refused = ask({ ok: false, reason: "revoked" });
   assert.deepEqual(JSON.parse(JSON.stringify(refused)), { source: "jh-ext", type: "handoff-ok", ok: false, reason: "revoked" });

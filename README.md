@@ -29,7 +29,8 @@ limits, your data, deleting it, troubleshooting)
 - A browser extension fills the tailored resume and answers into the company's application form, and marks in yellow
   what to check and in red what you must answer yourself.
 - The interface is in English and Chinese: it follows your browser, and the `EN` / `中文` button at the top right
-  switches it.
+  switches it. The extension speaks the same language as the app; the form's questions and the answers it types in
+  stay in English.
 
 ### Screenshots
 

@@ -1,9 +1,9 @@
 {
   "extName": {
-    "message": "Open JobHunt · form filler"
+    "message": "Open JobHunt · form-filling helper"
   },
   "extDescription": {
-    "message": "Fills Greenhouse, Ashby and Lever applications from the pack your local Open JobHunt app made. You check the form and click Submit yourself."
+    "message": "Helps you fill in Greenhouse, Ashby, Lever and Workday forms faster with what Open JobHunt prepared. You check and submit each one."
   },
   "preparing": {
     "message": "Getting ready…"
@@ -18,10 +18,10 @@
     "message": "Filling in the form… just a few seconds."
   },
   "typing": {
-    "message": "You are typing, so I am waiting… I'll continue a few seconds after you stop, or click elsewhere"
+    "message": "You are typing, so the extension waits. It goes on a few seconds after you stop, or when you click elsewhere."
   },
   "preN": {
-    "message": "$1 answers were already on the form, please check"
+    "message": "Already on the form, please check: $1"
   },
   "preRow": {
     "message": "On the form: $1 · Your profile: $2"
@@ -51,7 +51,7 @@
     "message": "Terms: read and decide"
   },
   "filledN": {
-    "message": "Filled $1 fields"
+    "message": "Fields filled: $1"
   },
   "resumeUploaded": {
     "message": ", resume uploaded"
@@ -60,31 +60,31 @@
     "message": "."
   },
   "leftN": {
-    "message": "$1 need you"
+    "message": "Needs you: $1"
   },
   "checkThenSubmit": {
-    "message": "Check the form, then click Submit on the page. Once it goes through, this is recorded as applied."
+    "message": "Check the form, then click Submit on the page. Once it goes through, Open JobHunt marks it Applied."
   },
   "recorded": {
-    "message": "✓ Recorded as applied"
+    "message": "✓ Marked as Applied"
   },
   "nextOne": {
     "message": "Next →"
   },
   "notRecorded": {
-    "message": "It looks submitted, but it could not be recorded. In the Open JobHunt app, press \"I applied\" on this application."
+    "message": "It looks submitted, but it could not be recorded. In the Open JobHunt app, press \"I applied\" on this job."
   },
   "wdBeta": {
-    "message": "Workday (experimental)"
+    "message": "Workday (beta)"
   },
   "wdSteps": {
-    "message": "Sign in and choose Apply Manually yourself. Each step is filled when it opens; you click Next and Submit."
+    "message": "Sign in and choose Apply Manually yourself. When each step opens, the extension fills in its basic fields; you click Next and Submit."
   },
   "optTitle": {
     "message": "Open JobHunt settings"
   },
   "optWorkday": {
-    "message": "Experimental: fill the basic fields of Workday applications (name, email, phone, address, resume, school, degree, and the work authorization and sponsorship questions when your profile answers them)."
+    "message": "Fill in the basic fields of Workday applications for you (name, email, phone, address, resume, school, degree, and the work authorization and sponsorship questions when your profile answers them). Workday filling is in beta. It is on by default; untick this to switch it off."
   },
   "optSaved": {
     "message": "Saved."
@@ -93,7 +93,7 @@
     "message": "Voluntary, your choice"
   },
   "checkN": {
-    "message": "$1 answered for you, please check before you submit"
+    "message": "Answered for you, check before you submit: $1"
   },
   "tagAiText": {
     "message": "Written by your AI"
@@ -108,7 +108,7 @@
     "message": "Chosen by your AI, please check"
   },
   "yoursN": {
-    "message": "$1 for you to decide"
+    "message": "Your choice: $1"
   },
   "labelNeed": {
     "message": "Needs you"
@@ -135,10 +135,10 @@
     "message": "All the open forms are done."
   },
   "batchQueued": {
-    "message": "$1 more are lined up and open as you finish these."
+    "message": "Lined up: $1 more. Each opens as you finish one of these."
   },
   "batchLeft": {
-    "message": "$1 not submitted yet; their tabs are still open."
+    "message": "Not submitted yet: $1. Their tabs are still open."
   },
   "backToList": {
     "message": "Back to Ready to apply →"
@@ -171,7 +171,7 @@
     "message": "All AI is stopped, so the extension no longer fills this form. What is already filled stays on the page; nothing was submitted. If you submit it, press \"I applied\" in Open JobHunt."
   },
   "notConfirmed": {
-    "message": "Could not confirm what you allow, so this form was not filled. Check that Open JobHunt is running, then try again."
+    "message": "Could not confirm what you allow, so this form was not filled. Check that Open JobHunt is running, then press Retry."
   },
   "tickedWord": {
     "message": "ticked"
@@ -183,7 +183,7 @@
     "message": "You changed this"
   },
   "tagF1Work": {
-    "message": "You are on F-1 and CPT or OPT approval is not confirmed. Please answer this yourself, or answer it on your profile page, or tell your AI."
+    "message": "You are on F-1 and have not confirmed that your CPT or OPT is approved: please answer this one yourself. You can answer it on the profile page, or tell your AI."
   },
   "keyLost": {
     "message": "A key you pressed while a search box was being filled could not be put back: please check what you typed"
@@ -195,7 +195,7 @@
     "message": "Already answered, please check"
   },
   "mineN": {
-    "message": "$1 changed by you"
+    "message": "Changed by you: $1"
   },
   "tagLegal": {
     "message": "A legal question your profile does not settle: answer it yourself, truthfully."
@@ -204,12 +204,30 @@
     "message": "Not sure this asks about you, so please fill it in yourself."
   },
   "notConfirmedStopped": {
-    "message": "Could not confirm what you allow. Check that Open JobHunt is running, then try again."
+    "message": "Could not confirm what you allow. Check that Open JobHunt is running, then press Retry."
   },
   "resumeAttached": {
     "message": "The resume was already attached. If you do not want to send this application, remove it from the form yourself."
   },
   "retry": {
     "message": "Retry"
+  },
+  "tagMineIs": {
+    "message": "You changed this: $1"
+  },
+  "optLang": {
+    "message": "Language"
+  },
+  "optLangNow": {
+    "message": "The extension uses the same language as your Open JobHunt app, now: $1."
+  },
+  "optLangUnknown": {
+    "message": "You have not opened the Open JobHunt app yet, so this follows your browser's language for now: $1."
+  },
+  "optLangHow": {
+    "message": "To switch to Chinese, press 中文 at the top right of the app."
+  },
+  "optLangKeep": {
+    "message": "Questions, options and answers on the application forms stay in English as they are; nothing is translated."
   }
 }

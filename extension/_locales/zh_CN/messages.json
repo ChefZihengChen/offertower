@@ -1,9 +1,9 @@
 {
   "extName": {
-    "message": "Open JobHunt · 一键填表"
+    "message": "Open JobHunt · 填表助手"
   },
   "extDescription": {
-    "message": "用你电脑上 Open JobHunt 准备好的申请包，填好 Greenhouse、Ashby、Lever 的申请表。检查后由你自己点提交。"
+    "message": "帮你更快地填申请表：把你电脑上 Open JobHunt 准备好的资料填进 Greenhouse、Ashby、Lever 和 Workday（测试版）的表。每份由你检查、你点提交。"
   },
   "preparing": {
     "message": "正在准备…"
@@ -18,10 +18,10 @@
     "message": "正在帮你填表…几秒就好。"
   },
   "typing": {
-    "message": "你在打字，我先等一下…你停手几秒后我会接着填，也可以先点别处"
+    "message": "你在打字，插件先等着。你停手几秒后（或点一下别处），会接着填。"
   },
   "preN": {
-    "message": "表上原有 $1 项，请核对"
+    "message": "表上本来就有答案的 $1 项，请核对"
   },
   "preRow": {
     "message": "表上：$1 · 你的档案：$2"
@@ -63,28 +63,28 @@
     "message": "要你处理 $1 项"
   },
   "checkThenSubmit": {
-    "message": "检查一遍，然后点页面上的 Submit 提交。提交成功后，这里会自动记为「已申请」。"
+    "message": "检查一遍，然后点页面上的 Submit。提交成功后，Open JobHunt 会自动记为「已投」。"
   },
   "recorded": {
-    "message": "✓ 已记为「已申请」"
+    "message": "✓ 已记为「已投」"
   },
   "nextOne": {
     "message": "下一份 →"
   },
   "notRecorded": {
-    "message": "看起来已经提交了，但没能自动记录。回到 Open JobHunt 网页，在这份申请上点「我已投」。"
+    "message": "看起来已经提交了，但没能自动记下来。请回 Open JobHunt 网页，在这个岗位上点「我已投」。"
   },
   "wdBeta": {
-    "message": "Workday（实验）"
+    "message": "Workday（测试版）"
   },
   "wdSteps": {
-    "message": "登录和选 Apply Manually 由你来。每一步打开时会自动填，Next 和 Submit 由你自己点。"
+    "message": "登录、点 Apply Manually 由你来。每一步打开时，插件帮你填上基础信息；Next 和 Submit 由你自己点。"
   },
   "optTitle": {
     "message": "Open JobHunt 设置"
   },
   "optWorkday": {
-    "message": "实验：在 Workday 申请表上填基础字段（姓名、邮箱、电话、地址、简历、学校、学位；工作授权和担保两题只在你的档案里有明确答案时才填）。"
+    "message": "在 Workday 申请表上帮你填基础信息（姓名、邮箱、电话、地址、简历、学校、学位；工作授权和担保两题只在你的档案里有明确答案时才填）。Workday 填表是测试版，默认打开，不想用就取消勾选。"
   },
   "optSaved": {
     "message": "已保存。"
@@ -93,7 +93,7 @@
     "message": "自愿填写，由你决定"
   },
   "checkN": {
-    "message": "已替你选好的 $1 项，提交前请核对"
+    "message": "替你答好的 $1 项，提交前请核对"
   },
   "tagAiText": {
     "message": "AI 写的"
@@ -132,10 +132,10 @@
     "message": "先不投这份，去下一份 →"
   },
   "batchEnd": {
-    "message": "开着的这几张都看完了。"
+    "message": "开着的表都处理完了。"
   },
   "batchQueued": {
-    "message": "还有 $1 份排着，投完开着的就会自动打开。"
+    "message": "还有 $1 份在排队，你每投完一份，就会打开下一份。"
   },
   "batchLeft": {
     "message": "还有 $1 份没提交，标签页还开着。"
@@ -162,7 +162,7 @@
     "message": "这张表只填了一部分。"
   },
   "revoked": {
-    "message": "授权已改，插件不再填这张表。投了的话，回网页点「我已投」。"
+    "message": "你改了「投递授权」，插件不再填这张表。如果你提交了，回网页点「我已投」。"
   },
   "cardPaused": {
     "message": "这个岗位已暂停，插件不再填这张表。已填的格留在页面上，没有提交。要接着做，到网页上这个岗位点「继续」。投了的话，在网页上点「我已投」。"
@@ -171,7 +171,7 @@
     "message": "所有 AI 已停下，插件不再填这张表。已填的格留在页面上，没有提交。投了的话，回网页点「我已投」。"
   },
   "notConfirmed": {
-    "message": "没能确认授权，这张表先没填。请确认 Open JobHunt 开着，再点重试。"
+    "message": "没能确认你的授权，这张表先没填。请确认 Open JobHunt 在运行，再点「重试」。"
   },
   "tickedWord": {
     "message": "已勾选"
@@ -183,7 +183,7 @@
     "message": "你改过"
   },
   "tagF1Work": {
-    "message": "你是 F-1 在读，还没确认 CPT 或 OPT 已批，请自己答这一题；也可以去档案页回答，或者告诉你的 AI"
+    "message": "你是 F-1 在读，还没确认 CPT 或 OPT 已批，请自己答这一题；可以在档案页回答，或者告诉你的 AI"
   },
   "keyLost": {
     "message": "插件在填搜索框时你按的键没能补回去，请检查刚才打的字"
@@ -204,12 +204,30 @@
     "message": "没能确定这是在问你本人，请自己填。"
   },
   "notConfirmedStopped": {
-    "message": "没能确认授权。请确认 Open JobHunt 开着，再点重试。"
+    "message": "没能确认你的授权。请确认 Open JobHunt 在运行，再点「重试」。"
   },
   "resumeAttached": {
     "message": "简历已经附上，不想投的话请你自己在表单里移除。"
   },
   "retry": {
     "message": "重试"
+  },
+  "tagMineIs": {
+    "message": "你改成了：$1"
+  },
+  "optLang": {
+    "message": "语言"
+  },
+  "optLangNow": {
+    "message": "插件的字跟 Open JobHunt 网页用同一种语言，现在是：$1。"
+  },
+  "optLangUnknown": {
+    "message": "还没打开过 Open JobHunt 网页，先按浏览器的语言显示：$1。"
+  },
+  "optLangHow": {
+    "message": "要换成英文，在网页右上角点「EN」。"
+  },
+  "optLangKeep": {
+    "message": "申请表上的题目、选项和填进去的答案保持英文原样，不翻译。"
   }
 }
