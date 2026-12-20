@@ -4,7 +4,7 @@
 
 在自己电脑上跑的求职助手，给在美国找工作的留学生和应届生用。岗位库按你的档案挑出适合你的岗位，匹配度从高到低排；你自己已有的 AI 编程工具（Claude Code、Codex 或 Antigravity，用你现有的订阅）把旧简历整理成一条条事实，再据此写定制简历和申请表答案。网页把每一行都对照你的事实检查过才留下，所以不会编造。没有账号，没有服务器，资料只在你这台电脑上。
 
-> **现在的状态（早期版本）**：真实岗位由你自己的电脑从 6,700 多家公司在 Greenhouse、Lever、Ashby 上的公开招聘页抓取（`pipeline/`，不需要账号或 Key）。NVIDIA、Amazon、Google 等大公司会自动从[公开数据来源](#数据来源)加进来，可以关。刚装好时先显示**虚构的样例岗位**，抓一次就换成真实的。浏览器插件（`extension/`）在这三家的申请表上替你填好。它**不会替你提交**：最后的"提交"由你自己点。
+> **现在的状态（早期版本）**：真实岗位由你自己的电脑从 6,700 多家公司的公开招聘页抓取（大多在 Greenhouse、Lever、Ashby 上；`pipeline/`，不需要账号或 Key）。NVIDIA、Amazon、Google 等大公司会自动从[公开数据来源](#数据来源)加进来，可以关。刚装好时先显示**虚构的样例岗位**，抓一次就换成真实的。浏览器插件（`extension/`）在 Greenhouse、Lever、Ashby 的申请表上，把你档案里的答案和 AI 准备的答案填进去，并标出来请你核对（Workday 上只填基础字段）。它**不会替你提交**：最后的"提交"由你自己点。
 
 **使用指南**：[中文](docs/guide.zh-CN.md) · [English](docs/guide.md)（一周怎么用、担保和 OPT 标签怎么判、准确度局限、数据在哪、怎么彻底删除、故障排查）
 
@@ -154,7 +154,7 @@ node oj.mjs jobs import
 
 ## 数据来源
 
-- 真实岗位：各公司在 Greenhouse、Lever、Ashby 上公开的招聘页，由你的电脑直接读取（`pipeline/boards.json` 是招聘页名单）。
+- 真实岗位：各公司公开的招聘页，由你的电脑直接读取（`pipeline/boards.json` 是招聘页名单）。几乎都在 Greenhouse、Lever、Ashby 上，少数在 SmartRecruiters 和 Workday 上。
 - 大公司岗位（**默认开启，可以关**）：我们自己读不到的一些大公司，比如 NVIDIA、Amazon、Google，用 [Stapply](https://stapply.ai) 整理并公开的岗位数据加进来（名单在 `pipeline/extra_sources.json`）。不用注册 Stapply，也不用申请 Key。这些岗位都标着来源和数据日期，投之前请先打开官网确认岗位还在。
   - 什么时候更新：建好档案、第一批真实岗位到了以后，每天第一次打开"岗位库"时。网页先看一个很小的清单文件，有新数据才弹窗告诉你并开始下载，弹窗里有进度。你可以让它在后台继续、今天先不更新，或者以后不要大公司岗位；勾了"以后自动更新，不用每天弹"之后没有弹窗，打开时直接开始下载。没开网页时不会自己开始。跟 AI 说"刷新岗位"不会下载这部分，用 `OJ_AUTO_REFRESH=0` 关了自动更新也不会下载。
   - 下载多少：第一次大约 200 MB；以后通常更少，看更新了多少。
@@ -171,7 +171,7 @@ node oj.mjs jobs import
 - 代码：`web/`（Next.js 网页，`web/src/lib/agent.ts` 是给 AI 的接口）、`db/`（SQL）、`shared/`（数据格式和样例）、`oj.mjs`（AI 用的命令）、`pipeline/`（抓岗位，只用 Python 标准库）、`extension/`（Chrome 插件）。
 - 测试：`npm test`（包括一个端到端测试，会在别的端口另起一个网页，用临时数据文件夹，不碰你的资料）。
 - skill 只在 `.agents/skills/` 里改，改完运行 `node tools/sync-skills.mjs` 同步到 `.claude/skills/`。
-- 提 PR 之前，再跑一下 `npm run typecheck`、`npm run lint` 和 `npm run privacy`；CI 也会跑，说明见 [docs/privacy-checks.md](docs/privacy-checks.md)。
+- 提 PR 之前，再跑一下 `npm run typecheck`、`npm run lint` 和 `npm run privacy`（PR 上 GitHub 只跑隐私扫描），说明见 [docs/privacy-checks.md](docs/privacy-checks.md)。
 - 各部分怎么拼起来：[docs/architecture.zh-CN.md](docs/architecture.zh-CN.md)。
 - 想参与开发：先读 [CONTRIBUTING.md](CONTRIBUTING.md)。所有参与者都遵守[行为准则](CODE_OF_CONDUCT.md)。
 
@@ -183,6 +183,16 @@ node oj.mjs jobs import
 - **AI 交的简历一直被退回**：看它收到的错误，通常是写了你的事实里没有的东西。在网页的"我的档案"里补上真实的经历，再让它重做。
 - **想重新开始**：停掉网页，删掉 `web/.devdata/` 和 `.oj/`，再 `npm run dev`。
 - **`npm install` 之后 `git status` 显示 `package-lock.json` 有改动**：不同版本的 npm 写锁文件的格式略有不同，不影响使用。
+
+## 免责说明
+
+- Open JobHunt 是独立的开源项目，和 Greenhouse、Lever、Ashby、SmartRecruiters、Workday、Stapply 以及页面上出现的任何雇主都没有关系，也没有得到它们的认可或赞助。提到这些名字只是为了说明网页能配合哪些网站，名字归各自的所有者。
+- 浏览器插件是一个帮你更快手动填表的工具。投哪些岗位由你自己选、开始申请由你自己点；插件把你档案里的答案和 AI 准备的草稿填进你本来就要填的格子，省得一遍遍重复打字，对觉得长表格难以一格格打完的人也更友好。它从不点"提交"、"下一步"或同意条款。自愿填写的身份调查题（性别、种族等）只按你在档案里设好的固定答案填（默认"不愿透露"），并标出来请你核对；Workday 上这类题一律留给你自己。填表时会先上传简历，有的招聘系统在你点提交之前就已收到这个文件。每一格由你检查，表由你自己提交。
+- 读公开岗位、填申请表都在你自己的电脑上、在你要求时进行。遵守各网站自己的使用条款是你自己的责任。
+- 提交的内容由你自己负责。你的 AI 只从你给的事实写，网页会逐句对照检查，但发出去之前每份简历和每个回答都要你自己看过。
+- 岗位信息是自动收集的，可能过时、重复或有错。投之前请先打开公司官网确认。
+- 你的档案、事实和简历只存在你自己的电脑上。本项目没有服务器，不收集任何东西。你让 AI 工具干活时，它读到的内容按那个工具自己的条款处理。
+- 这里的任何内容都不是法律、移民或求职建议。
 
 ## 许可
 
