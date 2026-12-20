@@ -51,7 +51,8 @@ export function hintText(t: T, h: Hint | undefined): string | null {
     case "memory_option":
       return t("你以前答过这类题，但这一题的选项里没有和你的答案对得上的，所以没替你选：请自己选。", "You answered this kind of question before, but none of the options here matches your answer, so nothing was chosen for you: pick one yourself.");
     case "memory_salary_current":
-      return t("这一题问的是你现在或以前的工资，不是你期望的薪资，所以没填你存的数字：请自己填。", "This asks what you are paid now or were paid before, not what you hope for, so your saved figure was not used: fill it in yourself.");
+      // lib/form.ts gives it to every such question, whether or not the user saved an expected salary: the sentence holds either way
+      return t("这一题问的是你现在或以前的工资，不是期望薪资。只有你知道，所以从不替你填：请自己如实填。", "This asks what you are paid now or were paid before, not what you hope for. Only you know it, so it is never filled in for you: answer it yourself.");
     case "memory_salary_period":
       return t("你存的期望薪资是按年（或按小时）算的，这一题要的是另一种，我们不替你换算：请自己填。", "Your saved expected salary is per year (or per hour), and this question asks for the other one. It is not converted for you: fill it in yourself.");
     case "memory_salary_box":
