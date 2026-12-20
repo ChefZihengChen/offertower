@@ -388,7 +388,7 @@ const SCOPE: [RegExp, RegExp][] = [
 // A number raised by a word around it: "40,000+" or "over 40,000" for the user's 40,000. "about", "~", "nearly"
 // before it say no more than the number.
 const QUALIFIED: [RegExp, RegExp][] = [
-  [/\d[\d,.]*\s?(k|m|bn|b)?\s?\+|\b(over|more than|at least|upwards of|in excess of|exceeding|north of)\s+(\$|~)?\d/, /\d\s?(k|m|b)?\s?\+|\bover\b|more than|at least|upwards of|in excess|exceed|north of|以上|超过|多于|至少|余/],
+  [/\d[\d,.]*\s?(k|m|bn|b)?\s?\+|\b(over|more than|at least|upwards of|in excess of|exceeding|north of)\s+(\$|~)?\d[\d,]*(?:\.\d+)?(?:\s?(?:k|m|bn|b)\b)?/, /\d\s?(k|m|b)?\s?\+|\bover\b|more than|at least|upwards of|in excess|exceed|north of|以上|超过|多于|至少|余/],
 ];
 // Claims the user may well be able to make but has not: the AI asks them first (Issue.ask), and a result they confirm,
 // an estimate included, goes into their facts.

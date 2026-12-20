@@ -158,3 +158,27 @@ test("an option that says more than Yes or No is not picked, and a text box gets
   assert.equal(filled({ label: "Will you require sponsorship?", options: [] }, k), "No");   // a text box, but the sentence itself is yes-or-no
   assert.equal(filled({ label: "I do not require sponsorship", options: [] }, k), "", "a statement in a text box is not a yes-or-no question");
 });
+
+test("Ashby / Greenhouse wordings of the sponsorship question: 'in order to continue employment', 'sponsorship or support', quotes, 'work for us'", () => {
+  const same = [
+    "Will you now, or in the future, require visa sponsorship in order to continue employment?",
+    "Will you now or in the future require visa sponsorship in order to continue employment?",
+    "Will you now or in the future require \"sponsorship or support for an immigration-related employment benefit\"?",
+    "Will you now or in the future require 'sponsorship or support for an immigration-related employment benefit'?",
+    "Will you now, or in the future, require sponsorship for employment visa status (e.g. H-1B visa status)?",
+    "Will you require sponsorship to work for us?",
+  ];
+  for (const label of same) {
+    assert.equal(filled({ label }, PEOPLE[0][1]), "Yes", label);
+    assert.equal(filled({ label }, PEOPLE[1][1]), "No", label);
+  }
+  // not a sponsorship question of the user, or a negative: stays the user's
+  for (const label of ["Do you sponsor visas?", "Are you willing to sponsor a teammate's visa?", "Will you need a visa?",
+    "Will you not require visa sponsorship in order to continue employment?", "Do you have a sponsor?"]) {
+    assert.equal(filled({ label }, PEOPLE[0][1]), "", label);
+    assert.equal(filled({ label }, PEOPLE[1][1]), "", label);
+  }
+  for (const label of ["Are you legally authorized to work in the United States?", "Do you have work authorization in the United States?", "Are you legally eligible to work in the country where this job is located?"]) {
+    assert.equal(filled({ label }, PEOPLE[0][1]), "Yes", label);
+  }
+});

@@ -1,6 +1,6 @@
 import "server-only";
 import { one } from "./db";
-import { getProfile } from "./feed";
+import { LOCAL_ZONE } from "./feed";
 import { AREAS, DEFAULTS, LOCKED_INTRO, lockedFor, MAX_ITEMS, MAX_TEXT, flat, type Area, type Fail, type Item } from "./writing";
 import { writing } from "./writing-server";
 
@@ -21,7 +21,7 @@ const view = (i: Item) => ({ n: i.n, id: i.id, text: i.text, is_default: i.is_de
 const bad = (f: Fail): Out => needs(f.code, { ...f, ...(f.current ? { current: view(f.current) } : {}) });
 
 export async function prefsList(userId: string): Promise<Out> {
-  const tz = (await getProfile(userId))?.timezone;
+  const tz = LOCAL_ZONE;   // "today" is this computer's day, as the clock times on the pages
   const lists = await Promise.all(AREAS.map((a) => writing.list(userId, a, tz)));
   const [r, a] = lists.map((l) => ({ items: l.items.map(view), count: l.count, max: l.max, changed: l.changed, defaults: l.defaults, ai_today: l.ai_today }));
   return ok({ resume: r, answers: a, max_text: MAX_TEXT, locked: { intro: LOCKED_INTRO.en, resume: lockedFor("resume").map((x) => x.en), answers: lockedFor("answers").map((x) => x.en) },

@@ -347,6 +347,10 @@ export async function taskGet(userId: string, id: number, o: { byPage?: boolean 
   const t = await taskOf(userId, id);
   if (!t) return { status: 404, body: { ok: false, code: "no_task", message: `There is no task ${id}. Run \`node oj.mjs tasks\`.` } };
   if (t.status !== "open") return needs("task_closed", { message: `Task ${id} is ${t.status}.` });
+  // the job's application form is read while the pack is made: until then there is no list of questions, and an AI that is
+  // given none would hand in answers for none. Asked to wait, nothing is marked as fetched.
+  if (t.kind !== "base" && t.card_id && (await cardView(userId, t.card_id))?.prep === "running")
+    return needs("preparing", { retry_after_seconds: 10, message: "The app is still reading this job's application form (a few seconds, up to a minute). Wait about 10 seconds and run `task get` again: do not tailor yet, the questions are not here." });
   if (!o.byPage) {
     // fetched_at: the page now says "your AI is working on it". given: since when the chat has the facts (changedUnder); a hand-in that is refused
     // does not move it, as it does fetched_at. It is no draft of the page's (lib/tailor-run-core.ts readState) and goes when the task ends
@@ -378,6 +382,7 @@ export async function taskGet(userId: string, id: number, o: { byPage?: boolean 
   const jd = (c.job ? (await one<{ jd_text: string | null }>("select jd_text from jobs where job_key = $1", [c.job.job_key]))?.jd_text : c.custom?.jd_text)?.trim();
   if (!jd) return needs("job_closed", { message: "The posting has closed and its text is gone." });
   const pack = await one<{ form: Form | null }>("select form from packs where card_id = $1 and user_id = $2", [t.card_id, userId]);
+  if (!pack) return needs("preparing", { retry_after_seconds: 10, message: "The app has not prepared this job yet (it reads the application form then). Open it on /apply or wait about 10 seconds, then run `task get` again." });
   const base = await latestBase(userId);
   const { asked } = await openQuestions(userId, t.card_id!, pack?.form ?? null);
   return give({ ...common, job: { title: j.title, company: companyName(j.company), url: j.url ?? null, ...(companyName(j.company) ? {} : { company_note: NO_COMPANY }) }, posting: jd.slice(0, 16000), posting_note: UNTRUSTED,
