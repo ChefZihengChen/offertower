@@ -278,7 +278,7 @@ export function trackWith({ q, one }: Db) {
   /** The job was applied to (the user ticked it, the extension saw the success page, or the user answered the daily question).
    *  fromClick: the date is the day the user opened the apply page. Does nothing for a job already applied to. */
   async function markApplied(userId: string, cardId: number, source: Source, fromClick = false) {
-    const c = await one<{ applied_at: string | null }>("select applied_at::text from cards where id = $1 and user_id = $2", [cardId, userId]);
+    const c = await one<{ applied_at: string | null; decision: string | null; decided_at: string | null }>("select applied_at::text, decision, decided_at::text from cards where id = $1 and user_id = $2", [cardId, userId]);
     if (!c) return null;
     if (c.applied_at) return { changed: false };
     // a job applied to straight from the saved list becomes a wanted one of today
@@ -286,7 +286,11 @@ export function trackWith({ q, one }: Db) {
                               decision = case when decision = 'saved' then 'want' else decision end, decided_at = case when decision = 'saved' then now() else decided_at end,
                               stage = 'applied', stage_at = case when $3 then coalesce(apply_clicked, now()) else now() end, ask_dismissed_at = null, unapplied = null
               where id = $1 and user_id = $2`, [cardId, userId, fromClick]);
-    await q(`insert into card_updates (card_id, user_id, from_stage, to_stage, source, status, decided_at) values ($1, $2, null, 'applied', $3, 'confirmed', now())`, [cardId, userId, source]);
+    // from_decision / from_decided_at: only for a saved job (it became a wanted one just now), so the Undo can put it back
+    const wasSaved = c.decision === "saved";
+    await q(`insert into card_updates (card_id, user_id, from_stage, to_stage, source, status, decided_at, from_decision, from_decided_at)
+             values ($1, $2, null, 'applied', $3, 'confirmed', now(), $4, $5::timestamptz)`,
+      [cardId, userId, source, wasSaved ? c.decision : null, wasSaved ? c.decided_at : null]);
     return { changed: true };
   }
 
@@ -307,14 +311,17 @@ export function trackWith({ q, one }: Db) {
    *  "apply" that the mark itself made (the same moment as the date) is forgotten. Only while this click is still the latest change;
    *  otherwise (the job moved on, or it was marked some other way) it falls back to unapply. */
   async function undoMark(userId: string, cardId: number) {
-    const last = await one<{ id: number; source: Source; from_stage: Stage | null }>(
-      `select id::int, source, from_stage from card_updates
+    const last = await one<{ id: number; source: Source; from_stage: Stage | null; from_decision: string | null; from_decided_at: string | null }>(
+      `select id::int, source, from_stage, from_decision, from_decided_at::text from card_updates
         where card_id = $1 and user_id = $2 and status = 'confirmed' and undone_at is null order by id desc limit 1`, [cardId, userId]);
     if (!last || last.source !== "user" || last.from_stage !== null) return unapply(userId, cardId);
     const r = await one<{ id: number }>(
       `update cards set apply_clicked = case when apply_clicked = applied_at then null else apply_clicked end,
-              applied_at = null, stage = null, stage_at = null, due_on = null, snooze_until = null, unapplied = null, ask_dismissed_at = null
-        where id = $1 and user_id = $2 and applied_at is not null and (stage is null or stage = 'applied') returning id::int`, [cardId, userId]);
+              applied_at = null, stage = null, stage_at = null, due_on = null, snooze_until = null, unapplied = null, ask_dismissed_at = null,
+              decision = case when $3::text = 'saved' and decision = 'want' then 'saved' else decision end,
+              decided_at = case when $3::text = 'saved' and decision = 'want' then $4::timestamptz else decided_at end
+        where id = $1 and user_id = $2 and applied_at is not null and (stage is null or stage = 'applied') returning id::int`,
+      [cardId, userId, last.from_decision, last.from_decided_at]);
     if (!r) return unapply(userId, cardId);
     await q("delete from card_updates where id = $1", [last.id]);
     return true;

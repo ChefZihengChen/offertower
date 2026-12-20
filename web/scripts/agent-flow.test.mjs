@@ -269,7 +269,6 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
     answers: (r.out.questions ?? []).map((q) => ({ id: q.id, answer: "", fact_ids: [], leave_to_user: true })),
     review: [{ where: "all", text: "every line", verdict: "ok", why: "each says only its facts" }],
   };
-  const asked = r.out.questions ?? [];   // (the sample job's form has none: the form with questions is put in further down)
   const spoilt = { ...honest, why_role: { answer: "I led a team of 8 analysts and cut costs by $2M.", fact_ids: [dash] } };
 
   // first try: made-up answer; the page may still be preparing the job, so wait for it

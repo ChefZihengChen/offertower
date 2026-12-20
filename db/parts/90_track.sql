@@ -44,6 +44,9 @@ create table if not exists public.card_updates (
 alter table public.card_updates add column if not exists from_next_step text;
 alter table public.card_updates add column if not exists from_due_on date;
 alter table public.card_updates add column if not exists from_saved boolean not null default false;
+-- "I applied" on a saved job turns it into a wanted one: the decision it had before is kept here so the 5-second Undo puts it back
+alter table public.card_updates add column if not exists from_decision text;
+alter table public.card_updates add column if not exists from_decided_at timestamptz;
 -- unsure: the AI marked an email change as "could be read another way" (it is made anyway; the page shows a small mark)
 -- auto: an email change made by itself (DEC-013), not one the user confirmed on the page
 alter table public.card_updates add column if not exists unsure boolean not null default false;

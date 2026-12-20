@@ -29,6 +29,12 @@ test("one line of the record: what happened, to which job; the chat AI's usage i
   const base = { who: "background_ai", result: "ok", blockedKind: null, domain: null };
   assert.equal(X.actionText(zh, { ...base, action: "tailor" }, job), "给 Quillstone Software · Product Analyst 写了材料");
   assert.equal(X.actionText(en, { ...base, action: "tailor" }, job), "Wrote materials for Quillstone Software · Product Analyst");
+  // an interview skip says which part (a code like e1, never the user's words)
+  const sk = { who: "chat_ai", result: "ok", blockedKind: null, domain: null, action: "interview_skip" };
+  assert.equal(X.actionText(zh, { ...sk, part: "e1" }, ""), "把建档里的第 1 段经历标成了「没更多可讲」");
+  assert.equal(X.actionText(en, { ...sk, part: "p2" }, ""), "Marked project 2 of the profile interview as having nothing more to say");
+  assert.equal(X.actionText(zh, { ...sk, part: "skills" }, ""), "把建档里的技能这一块标成了「没更多可讲」");
+  assert.equal(X.actionText(zh, { ...sk }, ""), "把建档里的一段经历标成了「没更多可讲」");
   assert.equal(X.metaText(zh, { who: "background_ai", tool: "Claude Code", tokens: 28140, billing: "subscription" }), "后台写材料 · Claude Code · 2.8 万 token · 走订阅");
   assert.equal(X.metaText(zh, { who: "chat_ai", tool: "oj", tokens: 500, billing: "subscription" }), "对话里的 AI · 走订阅");
   // an email sync line says who started it (Zane 2026-12-17): pressed by you, the background check, a make-up run, the first

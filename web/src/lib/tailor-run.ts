@@ -145,13 +145,14 @@ export async function tailor(userId: string, source: "feed" | "search" | "paste"
  * (task_closed) and nothing is written from two sides; then the job is put in line like any "Tailor materials". Refused as it is, with
  * the chat's task untouched, when the page could not start the work anyway (no tool, no facts, a stop).
  */
-export async function takeOver(userId: string, cardId: number): Promise<TailorReply | { error: "not_chat"; cardId: number }> {
+export async function takeOver(userId: string, cardId: number): Promise<TailorReply | { error: "not_chat" | "already_done"; cardId: number }> {
   const c = await cardView(userId, cardId);
   if (!c) return { error: "not_found" };
   if (!c.chat) return { error: "not_chat", cardId };
   const why = await blocked(userId, cardId);
   if (why) return { error: why, cardId };
-  await closeTailorTask(userId, cardId);
+  // nothing open to close: the chat's AI handed the materials in (or the task was closed) a moment ago, so there is nothing to redo
+  if ((await closeTailorTask(userId, cardId)) === 0) return { error: "already_done", cardId };
   return tailor(userId, "feed", { cardId }, "takeover");
 }
 

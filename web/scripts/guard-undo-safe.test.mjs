@@ -518,3 +518,28 @@ test("a change of mind: the group is put back whole or left whole; the line is p
   assert.equal(cancelLines[1].result, "ok");
   assert.equal((await cardRow(card)).stage, "rejected", "the user's stage is untouched");
 });
+
+test("interview skip: the AI closes e1, the user closes p1 on the page; taking back e1 works and p1 stays closed (only the same item's later change blocks it)", async () => {
+  const g = newGuard();
+  const state = async () => (await db.q("select onboarding->'interview' as s from profiles where user_id = $1", [U]))[0].s;
+  await db.q("update profiles set onboarding = '{\"interview\": {\"items\": {\"edu\": {\"done\": false}}}}'::jsonb where user_id = $1", [U]);
+  const skip = (keys) => async () => { await db.q("update profiles set onboarding = onboarding || jsonb_build_object('interview', jsonb_set(onboarding->'interview', '{items}', (onboarding->'interview'->'items') || $2::jsonb)) where user_id = $1", [U, JSON.stringify(Object.fromEntries(keys.map((k) => [k, { done: true, skipped: true }])))]); };
+  const runId = await run(g, "POST interview +", { item: "e1" }, ["interview", "skip", "e1"], skip(["exp1"]));
+  // the user, on the page, closes another one afterwards
+  await skip(["proj1"])();
+  const u = await g.undoRun(runId);
+  assert.deepEqual(u.refused, []);
+  assert.deepEqual(u.partial, [], "the user's p1 is another item: not a conflict");
+  assert.ok(u.done >= 1, "something went back");
+  const s = await state();
+  assert.equal(s.items.exp1, undefined, "e1 is open again");
+  assert.deepEqual(s.items.proj1, { done: true, skipped: true }, "p1 stays closed");
+  assert.deepEqual(s.items.edu, { done: false }, "what was there stays");
+  // a real conflict: the same item changed since (the user reopened it with other words): refused, nothing else moves
+  const run2 = await run(g, "POST interview +", { item: "e2" }, ["interview", "skip", "e2"], skip(["exp2"]));
+  await db.q("update profiles set onboarding = jsonb_set(onboarding, '{interview,items,exp2}', '{\"done\": false}'::jsonb) where user_id = $1", [U]);
+  const u2 = await g.undoRun(run2);
+  assert.equal(u2.done, 0);
+  assert.ok(u2.partial.some((p) => p.why === "changed_since"));
+  assert.deepEqual((await state()).items.exp2, { done: false });
+});

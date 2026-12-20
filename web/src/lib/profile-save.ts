@@ -31,6 +31,10 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
 
   if ("needs_sponsor" in b) put("needs_sponsor", typeof b.needs_sponsor === "boolean" ? b.needs_sponsor : null);
   if ("show_no_sponsor" in b) put("show_no_sponsor", b.show_no_sponsor === true);
+  // the user's AI hands in a status the app does not know ("F-1"): refused with the ones it knows, never saved as "not answered" while the answer says ok
+  // (the page only sends the keys it offers, or null to clear)
+  if (opts.fromAgent && "visa_status" in b && b.visa_status !== null && b.visa_status !== "" && !(typeof b.visa_status === "string" && b.visa_status in VISA))
+    return NextResponse.json({ error: "bad_visa_status", valid: Object.keys(VISA) }, { status: 400 });
   if ("visa_status" in b) put("visa_status", typeof b.visa_status === "string" && b.visa_status in VISA ? b.visa_status : null);
   // DEC-016: the answer to "is your CPT or OPT approved?" belongs to the F-1 student status: any other status voids it
   let dropF1Work = "visa_status" in b && b.visa_status !== "f1_student";

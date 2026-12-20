@@ -187,7 +187,10 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   assert.equal(r.out.code, "unknown_item");
   r = oj(["interview", "skip", "not-an-id"], env);
   assert.equal(r.code, 2);
-  assert.equal(r.out.code, "bad_item");
+  assert.equal(r.out.code, "unknown_item", "a wrong id says the id is wrong and which are open, not 'say which one'");
+  assert.match(r.out.zh, /^编号不对，可用的有：/);
+  r = oj(["interview", "skip"], env);
+  assert.equal(r.out.code, "bad_item", "no id at all: say which one");
   // the page's own button (the user's hand): by the item's key
   const second = oj(["interview", "next"], env).out.plan.items.find((i) => i.status === "current");
   assert.equal((await page("/api/interview/skip", { method: "POST", body: JSON.stringify({ item: second.key }) })).status, 403, "only the page: not a call without the page's cookie");
@@ -318,6 +321,11 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   assert.match(await (await get(`${base}/today`, { headers: { "accept-language": "en-US,en;q=0.9" } })).text(), /<html lang="zh-CN"/);
   assert.match(await (await get(`${base}/today`, { headers: { "accept-language": "zh-CN", cookie: "lang=en" } })).text(), /<html lang="en"/);
   r = oj(["profile", "set", write("locale.json", { locale: "en" })], env);
+  // a status the app does not know ("F-1") is refused with the ones it knows, not answered ok while nothing is kept
+  r = oj(["profile", "set", write("visa.json", { visa_status: "F-1" })], env);
+  assert.equal(r.code, 2, r.text);
+  assert.equal(r.out.code, "bad_visa_status");
+  assert.ok(r.out.valid.includes("f1_student"));
   assert.match(await (await get(`${base}/today`, { headers: { "accept-language": "zh-CN,zh;q=0.9" } })).text(), /<html lang="en"/);
 
   // the user changes the wording by hand: the same check runs, and an unbacked claim blocks the PDF until it goes

@@ -253,7 +253,8 @@ switch (cmd === "stop" ? "stop" : `${cmd ?? ""} ${sub ?? ""}`.trim()) {
   case "prefs add": case "prefs edit": case "prefs remove": case "prefs reset": await call("POST", `prefs/${sub}`, readJson(a)); break;
   case "interview next": await call("GET", "interview"); break;
   case "interview skip":
-    if (!/^(?:[epd]\d{1,3}|education|skills|extras|target_check)$/i.test(a ?? ""))
+    // (only a missing one is said here; a wrong one goes to the app, which answers with the ones that are open)
+    if (!String(a ?? "").trim())
       out({ ok: false, code: "bad_item", message: "Say which one: node oj.mjs interview skip e1 (the ids are in `interview next`; or a section: skills, extras, target_check, education).", zh: "要说明跳过哪一段：node oj.mjs interview skip e1（编号在 interview next 里）。" }, 2);
     await call("POST", "interview/skip", { item: a });
     break;

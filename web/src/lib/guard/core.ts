@@ -57,7 +57,36 @@ export type UndoSpec<T = unknown> = {
   content?: unknown;
   status?: (value: T) => string | undefined;
 };
-type Op = { table: WatchedTable; pk: Row; kind: "insert" | "update" | "delete"; old?: Row; new_digest?: string | Record<string, string> };
+type Op = { table: WatchedTable; pk: Row; kind: "insert" | "update" | "delete"; old?: Row; new_digest?: string | Record<string, string>;
+  /** the new value of a column in MERGE (kept so that the take-back can put back only the parts the write changed, when the user changed other parts since) */
+  merge_new?: Row };
+
+// Columns that hold many separate things in one value (JSON). When the user changed one part since the write, the take-back still puts back
+// the parts the write changed that are untouched, instead of refusing the whole column. Only the paths named here are ever put back this way:
+// the interview's items and sections (onboarding.interview.items.<item>, .sections.<section>), each one a decision of its own.
+const MERGE: Partial<Record<WatchedTable, readonly string[]>> = { profiles: ["onboarding"] };
+const isObj = (v: unknown): v is Row => !!v && typeof v === "object" && !Array.isArray(v);
+const pathGet = (v: unknown, p: string[]): unknown => p.reduce<unknown>((x, k) => (isObj(x) ? x[k] : undefined), v);
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+function changedPaths(a: unknown, b: unknown, path: string[] = [], out: string[][] = []): string[][] {
+  if (isObj(a) && isObj(b)) for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) changedPaths(a[k], b[k], [...path, k], out);
+  else if (!sameJson(a, b)) out.push(path);
+  return out;
+}
+/** Put back, one by one, the parts the write changed that are still as the write left them. `kept`: some part was changed since (it stays). */
+export function mergeBack(old: unknown, written: unknown, now: unknown): { reverted: number; value: unknown; kept: boolean } {
+  const value = structuredClone(now ?? null);
+  let reverted = 0, kept = false;
+  for (const p of changedPaths(old, written)) {
+    if (!((p[0] === "interview" && (p[1] === "items" || p[1] === "sections")) && p.length >= 3)) continue;   // the rest of the column is not put back piece by piece
+    if (!sameJson(pathGet(now, p), pathGet(written, p))) { kept = true; continue; }
+    const parent = pathGet(value, p.slice(0, -1)), last = p[p.length - 1], was = pathGet(old, p);
+    if (!isObj(parent)) continue;
+    if (was === undefined) delete parent[last]; else parent[last] = structuredClone(was);
+    reverted++;
+  }
+  return { reverted, value, kept };
+}
 
 export type { StopKind };
 /** `kind` (what sort of AI action) and `card` (which job, a card number) decide which single stops apply to the run;
@@ -501,8 +530,10 @@ export function createGuard(deps: Deps) {
       if (!b) { ops.push({ table: a.table, pk: a.pk, kind: "insert", new_digest: rowDigest(a.table, a.row) }); continue; }
       const skip = new Set<string>([...WATCHED[a.table].ignore, ...WATCHED[a.table].pk]);
       const changed = Object.keys(a.row).filter((c) => !skip.has(c) && JSON.stringify(a.row[c] ?? null) !== JSON.stringify(b.row[c] ?? null));
+      const mergeCols = changed.filter((c) => MERGE[a.table]?.includes(c));
       if (changed.length) ops.push({ table: a.table, pk: a.pk, kind: "update", old: Object.fromEntries(changed.map((c) => [c, b.row[c] ?? null])),
-        new_digest: Object.fromEntries(changed.map((c) => [c, colDigest(a.row[c])])) });
+        new_digest: Object.fromEntries(changed.map((c) => [c, colDigest(a.row[c])])),
+        ...(mergeCols.length ? { merge_new: Object.fromEntries(mergeCols.map((c) => [c, a.row[c] ?? null])) } : {}) });
     }
     for (const [k, b] of before) if (!after.has(k)) ops.push({ table: b.table, pk: b.pk, kind: "delete", old: b.row });
     return ops;
@@ -718,6 +749,13 @@ export function createGuard(deps: Deps) {
               const digests = op.new_digest as Record<string, string>;
               const back = Object.keys(op.old ?? {}).filter((c) => /^[a-z_][a-z0-9_]*$/.test(c) && c in cur);
               let ok = adjustGroups(t, back, back.filter((c) => colDigest(cur[c]) === digests[c]));
+              // a column of many separate parts (MERGE): the parts the write changed that are still as it left them go back; the parts changed since stay
+              const target: Row = { ...(op.old ?? {}) };
+              const keptParts = new Set<string>();
+              for (const c of back) if (!ok.includes(c) && MERGE[t]?.includes(c) && op.merge_new && c in op.merge_new) {
+                const m = mergeBack(op.old![c], op.merge_new[c], cur[c]);
+                if (m.reverted > 0) { target[c] = m.value; ok = [...ok, c]; if (m.kept) keptParts.add(c); }
+              }
               // a task goes back to "open" only while its job has no newer open one (a job has one open task: the user asked for it again since)
               if (t === "tasks" && op.old?.status === "open" && cur.status !== "open" && ok.includes("status")
                 && (await q("select 1 from tasks where user_id = $1 and kind = $2 and coalesce(card_id, 0) = coalesce($3::bigint, 0) and status = 'open' and id <> $4 limit 1", [cur.user_id, cur.kind, cur.card_id ?? null, cur.id])).length)
@@ -738,12 +776,13 @@ export function createGuard(deps: Deps) {
                 const byAi = later.some((l) => l.table === t && l.kind === "update" && JSON.stringify(l.pk) === JSON.stringify(op.pk) && (l.new_digest as Record<string, string> | undefined)?.[c] === colDigest(cur[c]));
                 skipped.push({ table: t, column: c, reason: byAi ? "changed_by_later_ai" : "changed_since" });
               }
+              for (const c of keptParts) skipped.push({ table: t, column: c, reason: "changed_since" });
               if (ok.length) {
                 const n = WATCHED[t].pk.length;
-                redo.push({ table: t, pk: op.pk, kind: "set", cols: Object.fromEntries(ok.map((c) => [c, cur[c]])), expect: Object.fromEntries(ok.map((c) => [c, colDigest(op.old![c])])) });
+                redo.push({ table: t, pk: op.pk, kind: "set", cols: Object.fromEntries(ok.map((c) => [c, cur[c]])), expect: Object.fromEntries(ok.map((c) => [c, colDigest(target[c])])) });
                 if (apply) await q(`update public.${t} x set ${ok.map((c) => `${c} = r.${c}`).join(", ")}
                            from (select (jsonb_populate_record(null::public.${t}, $${n + 1}::jsonb)).*) r where ${WATCHED[t].pk.map((k, i) => `x.${k} = $${i + 1}`).join(" and ")}`,
-                  [...pkParams(t, op.pk), JSON.stringify(Object.fromEntries(ok.map((c) => [c, op.old![c]])))]);
+                  [...pkParams(t, op.pk), JSON.stringify(Object.fromEntries(ok.map((c) => [c, target[c]])))]);
                 restored += places(t, ok);
               }
             } else {
@@ -948,6 +987,11 @@ export function createGuard(deps: Deps) {
     } catch { return { values: 0, redo: 0 }; }
   }
 
+  /** `skip_e:1` / `skip_skills` (the part of the interview a skip closed: a plan id or a section name, a code only; agent-commands.ts subjectOf) */
+  const partOf = (subject: string | null) => {
+    const s = /^skip_([epd]):(\d{1,3})$/.exec(subject ?? ""), w = /^skip_(education|skills|extras|target)$/.exec(subject ?? "");
+    return s ? { part: `${s[1]}${s[2]}` } : w ? { part: w[1] === "target" ? "target_check" : w[1] } : {};
+  };
   const jobOf = (subject: string | null) => { const m = /^card:(\d+)$/.exec(subject ?? ""); return m ? Number(m[1]) : null; };
 
   /** The log, one line per thing that happened: a run (its start, writes and end together) or a single event.
@@ -988,7 +1032,7 @@ export function createGuard(deps: Deps) {
       // `trigger=<word>`: only these five words count; anything else reads as "not said"
       const trig = /(?:^|,)trigger=(manual|schedule|catchup|enable|retry)(?=,|$)/.exec(r.note ?? "");
       const noteWhy = (r.note ?? "").replace(/(?:^|,)ran=\d+-\d+(?=,|$)/, "").replace(/(?:^|,)trigger=[a-z]*(?=,|$)/, "").replace(/(?:^|,)model=[a-z0-9._:-]*$/, "").replace(/^,/, "");
-      const base = { at: r.at, seq: r.seq, who: r.actor, action: r.action, jobId: jobOf(r.subject), tokens: r.tokens, billing: r.billing, domain: r.host, tool: r.tool,
+      const base = { at: r.at, seq: r.seq, who: r.actor, action: r.action, jobId: jobOf(r.subject), ...partOf(r.subject), tokens: r.tokens, billing: r.billing, domain: r.host, tool: r.tool,
         ranAt: iso(ran?.[1]), ranEndAt: iso(ran?.[2]), model: model?.[1] ?? null, trigger: trig?.[1] ?? null };
       if (r.run_id && (r.event === "undo" || r.event === "undo_cancel")) {
         // a take-back (or a change of mind) is its own line; the run id on it says which run it is about

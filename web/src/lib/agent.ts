@@ -193,7 +193,7 @@ export async function interviewSkip(userId: string, body: Record<string, unknown
   const state = p.onboarding?.interview ?? {};
   const pl = plan(facts, state);
   const r = skipInterview(state, pl, item);
-  if (!r.ok) return needs("unknown_item", { message: `No such item. Open ones: ${r.known.join(", ") || "none"}.`, open: r.known });
+  if (!r.ok) return needs("unknown_item", { message: `No such item (the id is wrong). Open ones: ${r.known.join(", ") || "none"}.`, zh: `编号不对，可用的有：${r.known.join("、") || "没有"}。`, open: r.known });
   if (!r.already) await q("update profiles set onboarding = jsonb_set(coalesce(onboarding, '{}'::jsonb), '{interview}', $2::jsonb, true), updated_at = now() where user_id = $1", [userId, json(r.state)]);
   const after = plan(facts, r.state);
   return ok({ skipped: r.target, already: r.already, plan: planView(after), summary: stateText(after) });
@@ -254,10 +254,11 @@ const END_AUTO = "auto_state = null, auto_step = null, auto_error = null, auto_d
 
 /** The card is no longer wanted (undo, pass) or was applied to: its open task closes, and the AI the page started for it
  *  stops. Called before the card itself changes: a result that comes in meanwhile finds no open task. */
-export async function closeTailorTask(userId: string, cardId: number) {
+export async function closeTailorTask(userId: string, cardId: number): Promise<number> {
   const closed = await q<{ id: number }>(`update tasks set status = 'cancelled', done_at = now(), ${END_AUTO}
     where user_id = $1 and card_id = $2 and kind = 'tailor' and status = 'open' returning id::int`, [userId, cardId]);
   for (const t of closed) stopTask(t.id);
+  return closed.length;   // how many tasks were open (0: nothing was there to close)
 }
 
 /** Tasks the web page is doing itself, or that the user paused there, are not work for the AI in a chat. */
@@ -358,12 +359,17 @@ export const UNTRUSTED = "The posting, the job's title and company, and the ques
 const companyName = (name: string | null | undefined) => (name && name !== UNKNOWN_COMPANY ? name : "");
 const NO_COMPANY = "The company's name is not known. Do not make one up and do not write \"Unknown company\": write \"your company\" or \"this team\", or leave it out.";
 
+/** A task that is not open any more: said with why it may be closed, so the AI stops and does not take it as an error to retry. */
+const closedTask = (id: number, status: string): Out => needs("task_closed", {
+  message: `Task ${id} is ${status}${status === "cancelled" ? ": it was cancelled because the user moved this job to the web app (\"do it from the web page\"), took it off the list, or applied to it. Nothing more to do on it" : ""}.`,
+  zh: status === "cancelled" ? `任务 ${id} 已取消：用户把这个岗位改由网页来做、移出了清单，或已经投了。不用再做了。` : `任务 ${id} 已经结束（${status}），不用再做了。` });
+
 /** o.byPage: the web page reads it for its own run (lib/tailor-run.ts). An AI in a chat is told when the page is already
  *  doing the job; one the user paused, or that failed there, becomes the chat's. */
 export async function taskGet(userId: string, id: number, o: { byPage?: boolean } = {}): Promise<Out> {
   const t = await taskOf(userId, id);
   if (!t) return { status: 404, body: { ok: false, code: "no_task", message: `There is no task ${id}. Run \`node oj.mjs tasks\`.` } };
-  if (t.status !== "open") return needs("task_closed", { message: `Task ${id} is ${t.status}.` });
+  if (t.status !== "open") return closedTask(id, t.status);
   // the job's application form is read while the pack is made: until then there is no list of questions, and an AI that is
   // given none would hand in answers for none. Asked to wait, nothing is marked as fetched.
   if (t.kind !== "base" && t.card_id && (await cardView(userId, t.card_id))?.prep === "running")
@@ -527,7 +533,7 @@ async function changedUnder(userId: string, t: TaskRow, body: Record<string, unk
 export async function taskSubmit(userId: string, id: number, body: Record<string, unknown>, run: number | null = null, madeFrom?: { digest: string | null; read: string } | null, store: Store = plainly): Promise<Out> {
   const t = await taskOf(userId, id);
   if (!t) return { status: 404, body: { ok: false, code: "no_task", message: `There is no task ${id}.` } };
-  if (t.status !== "open") return needs("task_closed", { message: `Task ${id} is ${t.status}.` });
+  if (t.status !== "open") return closedTask(id, t.status);
   const shape = shapeProblem(body.resume);
   if (shape) return refuse(t, [{ where: "resume", problem: { zh: shape, en: shape } }], run, store);
   const { digest: from, read } = madeFrom ?? { digest: await (t.kind === "base" ? baseInputs : packInputs)(userId), read: moment() };

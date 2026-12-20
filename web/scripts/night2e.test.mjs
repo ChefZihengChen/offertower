@@ -82,6 +82,10 @@ test("11. 'Do it from the web page': the saved list, the job's page and the libr
   const take = tr.slice(tr.indexOf("export async function takeOver"), tr.indexOf("async function enqueue"));
   assert.ok(take.indexOf("blocked(") > 0 && take.indexOf("blocked(") < take.indexOf("closeTailorTask("), "if the page cannot start the work, the chat's task is left alone");
   assert.ok(take.indexOf("closeTailorTask(") < take.indexOf("return tailor("), "the chat's task is void first, so a late hand-in for it is refused");
+  // the chat's AI handed the materials in a moment ago (no open task to void): nothing is redone, the page says so (409 already_done)
+  assert.match(take, /\(await closeTailorTask\(userId, cardId\)\) === 0\) return \{ error: "already_done"/);
+  assert.match(read("lib/agent.ts"), /closeTailorTask\(userId: string, cardId: number\): Promise<number>[\s\S]*return closed\.length/);
+  assert.match(read("lib/labels.ts"), /already_done: \{ zh: "你的 AI 刚交了材料，不用改由网页来做了。", en: /);
   assert.match(read("app/api/cards/[id]/route.ts"), /PAGE_ONLY = \["tailor", "takeover", "undo_applied"/);
   assert.match(read("app/api/apply/status/route.ts"), /chat: c\.chat/, "the live poll carries it");
   for (const f of ["components/JobButtons.tsx", "app/saved/SavedList.tsx"]) assert.match(read(f), /onTakeOver=\{\(\) => void s\.takeOver\(\)\}/, f);

@@ -607,6 +607,7 @@ export const ERRORS: Record<string, L> = {
   header_not_latin: { zh: "电话、LinkedIn、城市和网站请用英文字母和数字填写（例如 Boston, MA）。中文字印不到英文简历上。", en: "Please write the phone, LinkedIn, city and website in Latin letters and digits (for example Boston, MA). Other characters cannot be printed on the resume." },
   // 200 = MAX_FACTS in lib/required.ts (not imported: this file must stay free of run-time imports)
   facts_full: { zh: "档案里最多存 200 条事实，已经满了。请先在「我的档案」里删掉或合并几条，再添加新的。", en: "A profile holds at most 200 facts and yours is full. Please delete or merge a few in your profile before adding more." },
+  already_done: { zh: "你的 AI 刚交了材料，不用改由网页来做了。", en: "Your AI just handed in the materials, so there is no need to do it from the web page." },
   job_closed: { zh: "这个岗位刚刚下架了，不能再准备申请材料，也不占今天的名额。", en: "This job has just closed, so materials can no longer be prepared for it. It does not count against today's limit." },
   not_found: { zh: "这一条已经不在了。请刷新页面看最新的内容。", en: "This item no longer exists. Please reload the page to see the current list." },
   empty: { zh: "内容太短了。请多写一点再提交。", en: "This is too short. Please write a little more and submit again." },

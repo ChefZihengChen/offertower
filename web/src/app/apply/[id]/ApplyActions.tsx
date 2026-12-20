@@ -37,6 +37,10 @@ export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = f
   const [note, setNote] = useState<ReactNode>(null);
   const [news, setNews] = useState<ReactNode>(null);   // what was just done (a resume), not a problem: one at a time with the note
   const [busy, setBusy] = useState(false);
+  // the value of `applied` when "I applied" / "Undo" went through: both buttons stay off until the page shows the new state (the refresh takes a moment)
+  const [sentAt, setSentAt] = useState<boolean | null>(null);
+  if (sentAt !== null && applied !== sentAt) setSentAt(null);
+  const waiting = sentAt === applied;
 
   // the form may already be open in the batch the list opened (StartArea.tsx): then that tab is the way on
   const version = useExtensionVersion();
@@ -111,6 +115,7 @@ export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = f
     setBusy(false);
     if (!r.ok) setNote(errorText(locale, r.code));
     else if (action === "applied" || action === "unapplied") tellMark(id, action === "applied");   // saved: tell the extension's batch
+    if (r.ok && (action === "applied" || action === "unapplied")) setSentAt(applied);   // the buttons stay off until the page shows the new state
     if (r.ok && action === "applied") toastApplied(t, locale, { name, cardId: id, after: () => router.refresh() });   // 5 seconds, Undo puts it all back
     router.refresh();
     return r.ok;
@@ -170,8 +175,8 @@ export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = f
         {(applied || !job.closed) && <StageTag locale={locale} stage={applied ? "applied" : s.stage} auto={null} plain />}
         {!applied && <ByTag by={job.by} sample={job.sample} auth={job.auth} locale={locale} />}
         {/* going one by one, "submitted, next" is the way to say it was sent: no second control for the same thing */}
-        {applied ? <button type="button" data-unapply disabled={busy} onClick={() => void run("unapplied")} className={small}>{t("撤销「已投」", "Undo \"Applied\"")}</button>
-          : (!inRun || inBatch) && <button type="button" data-applied disabled={busy} onClick={() => void run("applied")} className={small}>{t("我已投", "I applied")}</button>}
+        {applied ? <button type="button" data-unapply disabled={busy || waiting} onClick={() => void run("unapplied")} className={small}>{t("撤销「已投」", "Undo \"Applied\"")}</button>
+          : (!inRun || inBatch) && <button type="button" data-applied disabled={busy || waiting} onClick={() => void run("applied")} className={small}>{t("我已投", "I applied")}</button>}
         {/* while it is being tailored again, or should be, the line below has the buttons for it */}
         {!applied && s.stage === "ready" && !s.auto && !s.refused && !stale && <button type="button" data-again disabled={busy || s.busy} aria-busy={s.busy} onClick={() => void s.tailor()} className={small}>{s.starting ? starting(t) : t("重新定制", "Tailor again")}</button>}
         {!applied && <button type="button" data-remove disabled={busy} onClick={() => void remove()} className={small}>{t("移除", "Remove")}</button>}
@@ -179,7 +184,7 @@ export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = f
       {!applied && !job.closed && s.stage === "ready" && <RetailorLine locale={locale} s={s} stale={stale} fits={fits} ai={ai} about={name} posting={job.posting} below />}
       {inRun && !applied && !job.closed && !inBatch && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <button type="button" disabled={busy} data-submitted-next onClick={async () => { if (await run("applied")) router.push(next); }} className={btn.secondary}>{t("已提交，下一个 →", "Submitted, next →")}</button>
+          <button type="button" disabled={busy || waiting} data-submitted-next onClick={async () => { if (await run("applied")) router.push(next); }} className={btn.secondary}>{t("已提交，下一个 →", "Submitted, next →")}</button>
           <button type="button" disabled={busy} data-skip onClick={() => router.push(next)} className={btn.secondary}>{t("先跳过", "Skip for now")}</button>
         </div>
       )}

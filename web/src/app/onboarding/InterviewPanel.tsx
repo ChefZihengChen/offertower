@@ -112,8 +112,8 @@ export function InterviewProgress({ locale, plan, compact }: { locale: Locale; p
       <p className="mt-1 text-xs text-slate-500">{progressLine(locale, plan)}</p>
       <Items locale={locale} plan={plan} />
       <p className="mt-3 text-xs text-slate-500">{t(
-        `每段经历最多问 ${MAX_QUESTIONS.experience} 个问题，讲清楚了会提前进入下一段。`,
-        `Each experience gets at most ${MAX_QUESTIONS.experience} questions, and fewer once it is clear.`)}</p>
+        `工作经历最多问 ${MAX_QUESTIONS.experience} 个问题，项目最多 ${MAX_QUESTIONS.project} 个，教育最多 ${MAX_QUESTIONS.education} 个；讲清楚了会提前进入下一段。`,
+        `A work experience gets at most ${MAX_QUESTIONS.experience} questions, a project ${MAX_QUESTIONS.project} and an education ${MAX_QUESTIONS.education}, and fewer once it is clear.`)}</p>
     </div>
   );
 }

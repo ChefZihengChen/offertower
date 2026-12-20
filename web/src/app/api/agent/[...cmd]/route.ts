@@ -138,7 +138,9 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
           return r.ok ? { status: 200, body: { ...Object.fromEntries(Object.entries(b).filter(([k]) => k !== "f1_work")), ok: true } } : { status: 422, body: { ok: false,
             // the AI action log keeps this code: it must not name the CPT/OPT answer (a refusal of it would say what the status is), so that one is a plain "bad_value"
             code: b.error === "bad_f1_work" ? "bad_value" : b.error,
-            message: b.error === "bad_f1_work" ? "Nothing was saved. That value cannot be saved: send what the user said as approved, not_yet or unsure (or null to clear it), and only while their status is F-1." : "Nothing was saved." } };
+            message: b.error === "bad_f1_work" ? "Nothing was saved. That value cannot be saved: send what the user said as approved, not_yet or unsure (or null to clear it), and only while their status is F-1."
+              : b.error === "bad_visa_status" ? `Nothing was saved. visa_status is not one the app knows. Use one of: ${(b.valid as string[]).join(", ")} (F-1 is f1_student), or null to clear it.` : "Nothing was saved.",
+            ...(b.error === "bad_visa_status" ? { valid: b.valid } : {}) } };
         });
         break;
       }

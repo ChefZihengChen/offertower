@@ -21,6 +21,10 @@ const FLAGGED = [
   "We are looking for rising seniors who finish in 2028.",
   "Rising juniors and rising sophomores are encouraged to apply.",
   "Pursuing a bachelors degree in business.",
+  "This role is open to undergraduate students only. Graduate students are not eligible.",
+  "Currently pursuing a Bachelor's degree. Not open to graduate students.",
+  "Rising seniors only; master's and PhD students will not be considered.",
+  "Currently pursuing a bachelor's degree. Proficiency in MS Excel and MS Office is required.",
 ];
 const NOT_FLAGGED = [
   "Currently pursuing a Bachelor's or Master's degree in a quantitative field.",
@@ -34,6 +38,9 @@ const NOT_FLAGGED = [
   "We are a fast-growing team that likes interns.",
   "Currently pursuing a Ph.D. in statistics.",
   "Rising seniors who will graduate in 2028.",                    // "graduate" anywhere: leave it alone
+  "Currently pursuing a bachelor's degree. Graduate students are welcome to apply; undergraduates are not required to have experience.",
+  "Currently pursuing a bachelor's degree or an MS in computer science.",   // "MS" alone is a master's
+  "Currently pursuing a bachelor's degree. Graduate students are not the only ones we want; master's students apply too.",
   "",
   null,
 ];

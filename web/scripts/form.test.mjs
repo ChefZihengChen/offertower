@@ -352,6 +352,13 @@ test("a degree written in full or in short is the same degree; a different kind 
     ["I am finishing a Master of Science in Data Science.", "Master's degree in Data Science", "Master of Science"],   // the facts do not say which kind
     ["I earned a Master of Public Policy.", "M.S. in Data Science", "Master of Public Policy"],
   ]) assert.match(say(answer, have)?.en ?? "(passed)", new RegExp(`Not in your facts: .*${word}`), `${answer} | ${have}`);
+  // a person's initial is not a degree: "M. Lee" / "B. Lee" in a fact back no "Master's degree" or "Bachelor's degree"
+  for (const [answer, have, word] of [
+    ["I earned a Master's degree.", "Worked with M. Lee on a dashboard", "Master"],
+    ["I hold a Bachelor's degree.", "Mentored by B. Lee in the lab", "Bachelor"],
+  ]) assert.match(say(answer, have)?.en ?? "(passed)", new RegExp(`Not in your facts: .*${word}`), `${answer} | ${have}`);
+  assert.equal(say("I hold a Bachelor's degree.", "B.Tech in Civil Engineering"), null);
+  assert.equal(say("I earned a Master's degree.", "M.B.A., Fictional School of Business"), null);
   // the question or the job (the "around" text) does not back a degree
   assert.match(F.answerProblem("I earned an MBA.", [1], [fact(1, "education", "M.S. in Data Science")], tools, "MBA preferred")?.en ?? "", /MBA/);
   // other words are not loosened: a name still has to be in the facts

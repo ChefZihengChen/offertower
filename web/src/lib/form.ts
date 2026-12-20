@@ -1361,8 +1361,10 @@ function factWords(f: CheckFact, tools: CheckTools) {
 // not B.S., "Master of Science" is not "Master of Arts". A bare "Master's degree" needs a master's of any kind. A PhD is not here (it needs
 // the facts' own word, by the names check). The facts only: the question or the job's own words ("MBA preferred") back nothing.
 // (a dotted abbreviation must not have a letter or dot before it: "9 a.m. in" is not "m. in")
-const MASTER_ANY = /\bmasters?\b|(?<![\w.])m\.\s?[a-z]{1,4}\b|\bm\.?sc\b|\bm\.?eng\b|\bmba\b|\bms\b(?= (?:in|degree)\b)|硕士|研究生/;
-const BACHELOR_ANY = /\bbachelors?\b|(?<![\w.])b\.\s?[a-z]{1,4}\b|\bb\.?sc\b|\bb\.?eng\b|\bbs\b(?= (?:in|degree)\b)|本科|学士/;
+// Only whole degree abbreviations count (M.S., M.Sc., M.Eng., M.A., MBA / M.B.A.; B.S., B.Sc., B.E., B.Eng., B.A., B.Tech): "M. Lee" or
+// "B. Lee" (a person) is not a degree.
+const MASTER_ANY = /\bmasters?\b|(?<![\w.])m\.(?:s|a|sc|eng)\b|(?<![\w.])m\.b\.a\b|\bm\.?sc\b|\bm\.?eng\b|\bmba\b|\bms\b(?= (?:in|degree)\b)|硕士|研究生/;
+const BACHELOR_ANY = /\bbachelors?\b|(?<![\w.])b\.(?:s|a|e|sc|eng|tech)\b|\bb\.?sc\b|\bb\.?eng\b|\bb\.?tech\b|\bba\b(?= (?:in|degree)\b)|\bbs\b(?= (?:in|degree)\b)|本科|学士/;
 const SCI_M = /(?<![\w.])m\.\s?s\b|\bm\.?sc\b|\bms\b(?= (?:in|degree)\b)|\bmasters?(?:['’]s)? of science\b/;
 const ARTS_M = /(?<![\w.])m\.\s?a\b|\bmasters?(?:['’]s)? of arts\b/;
 const MBA = /\bmba\b|\bmasters?(?:['’]s)? of business administration\b/;

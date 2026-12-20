@@ -231,9 +231,11 @@ export function settle(d: DraftBody, t: TailorTask, gone = false): DraftBody {
         x.answer = parts.every((p) => p) ? parts.join("; ") : "";
       }
       // what is not about the work is the user's to answer, and the app drops it anyway
-      const open = !x.answer || (q.options?.length && !x.fact_ids.length) || (typeof a.about === "string" && ["personal", "legal", "sign", "unsure"].includes(a.about));
-      // an answer left empty is the user's: said in so many words, as the user's own AI must (the submit refuses an empty one that does not)
-      return [{ id: q.id, ...(open ? { answer: "", fact_ids: [], leave_to_user: true } : x), ...(a.about !== undefined ? { about: a.about } : {}) }];
+      const declared = typeof a.about === "string" && ["personal", "legal", "sign", "unsure"].includes(a.about);
+      const open = !x.answer || (q.options?.length && !x.fact_ids.length) || declared;
+      // an answer left empty is the user's: said in so many words, as the user's own AI must (the submit refuses an empty one that does not).
+      // A question declared not about the work is already the user's by rule (the page shows it as "skip", not in red): no leave_to_user there
+      return [{ id: q.id, ...(open ? { answer: "", fact_ids: [], ...(declared ? {} : { leave_to_user: true }) } : x), ...(a.about !== undefined ? { about: a.about } : {}) }];
     }).concat(
       // a question the model gave no answer at all: the same, the user's (never silently missing)
       t.questions.filter((q) => !list<Written & { id?: unknown }>(d.answers).some((a) => a.id === q.id)).map((q) => ({ id: q.id, answer: "", fact_ids: [] as number[], leave_to_user: true }))),

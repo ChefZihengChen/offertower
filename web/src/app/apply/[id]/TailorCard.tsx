@@ -114,14 +114,18 @@ export function AppliedAnyway({ locale, id, applied, name }: { locale: Locale; i
   const t = tFor(locale);
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  // the value of `applied` when the press went through: the button stays off until the page shows the new state (a refresh takes a moment), so a second press cannot land
+  const [sentAt, setSentAt] = useState<boolean | null>(null);
+  if (sentAt !== null && applied !== sentAt) setSentAt(null);   // the page showed the new state: the button is free again (for the Undo, or the next press)
   async function run() {
     setBusy(true);
     const r = await press({ cardId: id }, applied ? "unapplied" : "applied");
     setBusy(false);
     if (!r.ok) return toast({ bad: true, text: errorText(locale, r.code) });
+    setSentAt(applied);
     tellMark(id, !applied);
     if (!applied) toastApplied(t, locale, { name, cardId: id, after: () => router.refresh() });   // 5 seconds, Undo puts it all back
     router.refresh();
   }
-  return <button type="button" data-applied disabled={busy} onClick={() => void run()} className={`min-h-10 text-sm sm:min-h-8 ${btn.text}`}>{applied ? t("撤销「已投」", "Undo \"Applied\"") : t("我已投", "I applied")}</button>;
+  return <button type="button" data-applied disabled={busy || sentAt === applied} onClick={() => void run()} className={`min-h-10 text-sm sm:min-h-8 ${btn.text}`}>{applied ? t("撤销「已投」", "Undo \"Applied\"") : t("我已投", "I applied")}</button>;
 }

@@ -39,6 +39,8 @@ export type LogItem = {
   scope?: { kind: string | null; card: number | null } | null;
   /** what a write touched: counts and column codes only, never the content */
   detail?: Detail | null;
+  /** the part of the interview an `interview skip` closed: a plan id (e1, p1, d1) or a section name, never what the user said */
+  part?: string;
   /** take-back and "不撤了" rows: the run they are about */
   targetRun?: string | null;
   /** a line turned away or failed: the reason code (never shown as it is) */
@@ -567,9 +569,18 @@ export function mailIdle(it: { action: string; who?: string; result: string; why
   const code = (it.why ?? "").split(",")[0];
   return code === "no_jobs" || code === "paused" ? code : null;
 }
+/** Which part of the profile interview a skip closed, by its code (e1 is the first experience, p1 the first project, d1 the first education,
+ *  or a section's name): never what the user said there. */
+function partText(_t: T, part: string | null | undefined): { zh: string; en: string } {
+  const m = /^([epd])(\d{1,3})$/.exec(part ?? "");
+  if (m) return m[1] === "e" ? { zh: `第 ${m[2]} 段经历`, en: `experience ${m[2]}` } : m[1] === "p" ? { zh: `第 ${m[2]} 个项目`, en: `project ${m[2]}` } : { zh: `第 ${m[2]} 段教育`, en: `education ${m[2]}` };
+  const sec: Record<string, { zh: string; en: string }> = { education: { zh: "教育这一块", en: "the education section" }, skills: { zh: "技能这一块", en: "the skills section" },
+    extras: { zh: "补充这一块", en: "the extras section" }, target_check: { zh: "求职目标这一块", en: "the target check" } };
+  return sec[part ?? ""] ?? { zh: "一段经历", en: "an experience" };
+}
 /** One line: what happened, to which job. `job` is the job's name ("" when the line is not about a job);
  *  `target` the line of the run a take-back or "不撤了" is about. */
-export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" | "blockedKind" | "domain"> & { scope?: LogItem["scope"]; detail?: Detail | null; why?: string | null; restored?: number | null; step?: string | null }, job: string, target = ""): string {
+export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" | "blockedKind" | "domain"> & { scope?: LogItem["scope"]; detail?: Detail | null; why?: string | null; restored?: number | null; step?: string | null; part?: string | null }, job: string, target = ""): string {
   const on = (zh: string, en: string) => (job ? t(`${zh}：${job}`, `${en}: ${job}`) : t(zh, en));
   const idle = mailIdle(it);
   if (idle === "no_jobs") return t("这次没同步：还没有标过「已投」的岗位", "Not synced: no job is marked as applied yet");
@@ -623,7 +634,7 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
     case "profile_reveal": return t("读了你的档案，包括联系方式", "Read your profile, including contact details");
     case "facts_get": return t("读了你的经历", "Read your facts");
     case "interview_next": return t("取了下一道建档问题", "Took the next profile question");
-    case "interview_skip": return on("把建档里的一段经历标成了「没更多可讲」", "Marked a profile experience as having nothing more to say");
+    case "interview_skip": { const p = partText(t, it.part); return on(`把建档里的${p.zh}标成了「没更多可讲」`, `Marked ${p.en} of the profile interview as having nothing more to say`); }
     case "tasks_list": return t("看了要做的任务", "Looked at the open tasks");
     case "applied_list": return t("看了投过的岗位", "Looked at the jobs you applied to");
     case "task_get": return on("取了写材料的任务", "Took the writing task");

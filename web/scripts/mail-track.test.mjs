@@ -679,3 +679,24 @@ test("night-run question 4: the 5-second Undo after 'I applied' puts the job bac
   assert.equal((await db.one("select applied_at from cards where id = $1", [c.b])).applied_at, null);
   assert.deepEqual(await K.reapply(U, c.b), { changed: true }, "the old way back still works there");
 });
+
+test("night2-d: Undo after 'I applied' on a SAVED job puts the decision and its date back (not 'want': that would open a tailor task); a wanted job stays wanted", async () => {
+  const c = await pair();
+  const reset = (id) => pg.query("update cards set applied_at = null, stage = null, stage_at = null, apply_clicked = null where id = $1", [id]);
+  const row = (id) => db.one("select decision, decided_at::text as d from cards where id = $1", [id]);
+  await reset(c.a); await db.q("delete from card_updates where card_id = $1", [c.a]);
+  await pg.query("update cards set decision = 'saved', decided_at = '2026-01-02T03:04:05Z' where id = $1", [c.a]);
+  const before = await row(c.a);
+  await K.markApplied(U, c.a, "user");
+  assert.equal((await row(c.a)).decision, "want", "marking turns a saved job into a wanted one");
+  assert.equal(await K.undoMark(U, c.a), true);
+  assert.deepEqual(await row(c.a), before, "decision and decided_at are back as before the click");
+  assert.equal((await db.q("select 1 from tasks where card_id = $1 and kind = 'tailor' and status = 'open'", [c.a])).length, 0, "no tailor task (it is made only for a wanted job)");
+  // a wanted job stays wanted, with its date
+  await reset(c.b); await db.q("delete from card_updates where card_id = $1", [c.b]);
+  await pg.query("update cards set decision = 'want', decided_at = '2026-01-02T03:04:05Z' where id = $1", [c.b]);
+  const wb = await row(c.b);
+  await K.markApplied(U, c.b, "user");
+  assert.equal(await K.undoMark(U, c.b), true);
+  assert.deepEqual(await row(c.b), wb);
+});
