@@ -696,7 +696,15 @@ test("the record's lines for the page's own writing: still at it says so and wha
   }
   assert.equal(X.actionText(zh, { who: "chat_ai", action: "jobs_want", result: "ok", blockedKind: null, domain: null }, job), `把岗位标成要投：${job}`);
   assert.equal(X.actionText(zh, { who: "chat_ai", action: "jobs_unwant", result: "ok", blockedKind: null, domain: null }, job), `取消了一个要投的岗位：${job}`);
+  // one command that marks two jobs says how many and names both
+  const two = { tables: [{ table: "cards", added: 0, changed: 2 }], jobIds: [4, 5] };
+  assert.equal(X.actionText(en, { who: "chat_ai", action: "jobs_want", result: "ok", blockedKind: null, domain: null, detail: two }, "Alpha · Analyst, Beta · Engineer"),
+    "Marked 2 jobs to apply to: Alpha · Analyst, Beta · Engineer");
+  assert.equal(X.actionText(zh, { who: "chat_ai", action: "jobs_unwant", result: "ok", blockedKind: null, domain: null, detail: two }, "A、B"), "取消了 2 个要投的岗位：A、B");
   assert.equal(X.actionText(zh, { who: "chat_ai", action: "jobs_pick", result: "ok", blockedKind: null, domain: null }, ""), "看了岗位库里推荐的岗位");
+  // the onboarding list's kind label: half-width brackets with a space in English ("Course project (Project)"), full-width only in Chinese
+  assert.match(src("app/onboarding/InterviewPanel.tsx"), /locale === "zh" \? `（\$\{KIND_LABEL\[i\.kind\]\.zh\}）` : ` \(\$\{KIND_LABEL\[i\.kind\]\.en\}\)`/);
+  assert.match(src("app/ai-log/page.tsx"), /jobs_\(\?:un\)\?want/, "a want command that marked several jobs names all of them");
 });
 
 test("after \"Resume AI\": what still waits is pointed to where it is now, and the API block follows the switch at once", () => {

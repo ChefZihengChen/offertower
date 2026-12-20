@@ -366,6 +366,55 @@ test("school questions worded as 'currently working toward', 'major(s)/minor(s)'
   assert.notEqual(kindOf(row("What degree is your manager working toward?")).kind, "profile");
 });
 
+// a sponsorship question with a note that only says what "sponsorship" covers (a public Greenhouse form's own words)
+const DEFINING = "<p>For purposes of this question &ldquo;sponsorship or support for an immigration-related employment benefit&rdquo; means &ldquo;an H-1B visa petition, an O-1 visa petition, an E-3 visa petition, F-1 OPT STEM application, TN status and &lsquo;job flexibility benefits&rsquo; (also known as I-140 portability or Adjustment of Status portability) for long-delayed adjustment of status applications that have been pending for 180 days or longer.&rdquo;&nbsp;</p>\n<p>(Please ask us if you are uncertain whether you may need immigration sponsorship or desire clarification.)</p>";
+test("a note that only widens what sponsorship means keeps a Yes and leaves a No to the user", () => {
+  const label = "Will you now or in the future require “sponsorship or support for an immigration-related employment benefit\"?";
+  const q = (sponsor, description) => F.classify([row(label, { type: "select", options: ["Yes", "No"], description })],
+    { ...known, sponsor, authorized: "Yes" }, { country: "US", company: "Acme" })[0];
+  assert.equal(q("Yes", "").value, "Yes");
+  const yes = q("Yes", DEFINING);
+  assert.equal(yes.kind, "profile");
+  assert.equal(yes.value, "Yes");
+  assert.equal(yes.hint?.code, "wide_note");
+  // a wider meaning could turn a No into a Yes: the user answers
+  const no = q("No", DEFINING);
+  assert.equal(no.kind, "user");
+  assert.equal(no.value, "");
+  // a note that asks something else stays the user's, with either answer
+  for (const note of ["If you are willing to pay for your own visa, select Yes.", "Sponsorship means a visa petition. Would your spouse need sponsorship too?",
+    "For purposes of this question sponsorship means an H-1B visa petition. Select Yes only if your employer pays the cost."])
+    for (const s of ["Yes", "No"]) assert.equal(q(s, note).kind, "user", `${s}: ${note}`);
+});
+
+test("a question that points at the one above is sent with the real one above it", () => {
+  const heard = row("How did you hear about this job?", { type: "select", options: ["Job board", "LinkedIn", "Other"], id: "heard" });
+  const grad = row("Expected graduation date", { id: "grad" });
+  const other = row("If you selected 'Other' for the question above, please tell us where", { type: "textarea", required: false, id: "other_src" });
+  const qs = F.classify([grad, heard, other], known);
+  // the box above is the "how did you hear" one, filled with a source that is not Other: nothing to ask the model
+  assert.equal(qs[1].value, "Job board");
+  assert.equal(qs[2].kind, "skip");
+  assert.equal(F.askList(qs).length, 0);
+  // the box above is still empty: the model gets the true question above and sees "not filled in", never the graduation date
+  const open = F.classify([grad, row("Where did you see this job?", { type: "select", options: ["LinkedIn", "Referral"], id: "src", required: false }), other], known);
+  const sent = F.askList(open).find((x) => x.id === "other_src");
+  assert.ok(sent);
+  assert.match(sent.question, /question above it in the form is "Where did you see this job\?"/);
+  assert.match(sent.question, /not filled in/);
+  assert.doesNotMatch(sent.question, /graduation/i);
+});
+
+test("degree wordings pick the same option of a list", () => {
+  for (const [v, opts, want] of [["Master's", ["Bachelors", "Masters", "PhD"], "Masters"], ["Masters", ["Bachelor's", "Master's"], "Master's"], ["MS", ["Bachelors", "Masters"], "Masters"],
+    ["M.S.", ["Bachelors", "Masters"], "Masters"], ["Bachelor's", ["Bachelors", "Masters"], "Bachelors"], ["B.S.", ["Bachelor's degree", "Master's degree"], "Bachelor's degree"],
+    ["B.E.", ["Bachelors", "Masters"], "Bachelors"], ["Master’s", ["Masters"], "Masters"]])
+    assert.equal(F.pickOption(opts, v), want, `${v} in ${opts}`);
+  // another degree is not picked for it
+  assert.equal(F.pickOption(["Bachelors", "PhD"], "Master's"), "");
+  assert.equal(kindOf(row("Highest degree", { type: "select", options: ["Bachelors", "Masters", "PhD"] })).value, "Masters");
+});
+
 test("job keys and form links", () => {
   assert.deepEqual(F.parseJobKey("ashby:flosports:18bad3c7"), { ats: "ashby", board: "flosports", id: "18bad3c7" });
   assert.equal(F.parseJobKey("workday:x:1"), null);

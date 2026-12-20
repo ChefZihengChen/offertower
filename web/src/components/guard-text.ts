@@ -656,8 +656,9 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
     // hands-off applying (lib/pick.ts): the day's jobs picked, one marked to apply to, a mark taken off
     // jobs_pick only reads: it lists the recommended jobs and changes nothing
     case "jobs_pick": return t("看了岗位库里推荐的岗位", "Looked at the jobs the library recommends");
-    case "jobs_want": return on("把岗位标成要投", "Marked a job to apply to");
-    case "jobs_unwant": return on("取消了一个要投的岗位", "Took a job off the to-apply list");
+    // one command can touch several jobs: the line says how many, and `job` then holds all their names
+    case "jobs_want": { const n = it.detail?.jobIds.length ?? 0; return n > 1 ? on(`把 ${n} 个岗位标成要投`, `Marked ${n} jobs to apply to`) : on("把岗位标成要投", "Marked a job to apply to"); }
+    case "jobs_unwant": { const n = it.detail?.jobIds.length ?? 0; return n > 1 ? on(`取消了 ${n} 个要投的岗位`, `Took ${n} jobs off the to-apply list`) : on("取消了一个要投的岗位", "Took a job off the to-apply list"); }
     case "jobs_import": return t("导入了岗位库", "Loaded the job library");
     case "jobs": return on("加了岗位", "Added jobs");
     case "track_submit": {

@@ -518,6 +518,14 @@ const RULES: [RegExp, keyof Known][] = [
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 /** Curly quotes and apostrophes as straight ones, so that no rule misses "Today’s Date". */
 const straighten = (s: string) => s.replace(/[‘’‚‛′]/g, "'").replace(/[“”„‟″]/g, '"');
+/** "master" or "bachelor" when s is only a way of writing that degree (Master's, Masters, MS, M.S., MSc, Bachelor's degree, BS, B.E. ...), else "".
+ *  Only used to pick the same degree from a form's list; it changes no fact. */
+function degreeKey(s: string): string {
+  const t = norm(s).replace(/['’.]/g, "").replace(/\s+degree$/, "").replace(/^(?:a|an|the)\s+/, "");
+  if (/^(?:masters?|ms|msc|ma|meng)$/.test(t)) return "master";
+  if (/^(?:bachelors?|bs|bsc|ba|be|beng)$/.test(t)) return "bachelor";
+  return "";
+}
 /** Every option that says v, best kind of match first: the same words, then v followed by more ("Yes, I will"),
  *  then v somewhere inside. */
 function optionsFor(options: string[], v: string): string[] {
@@ -525,6 +533,11 @@ function optionsFor(options: string[], v: string): string[] {
   if (!options.length || !w) return [];
   const same = options.filter((o) => norm(o) === w);
   if (same.length) return [same[0]];
+  // the same words without apostrophes and full stops (Master's / Masters, B.S. / BS), and a degree under any of its usual spellings
+  const bare = (s: string) => norm(s).replace(/['’.]/g, "");
+  const dk = degreeKey(v);
+  const alike = options.filter((o) => bare(o) === bare(v) || (dk && degreeKey(o) === dk));
+  if (alike.length) return [alike[0]];
   const starts = options.filter((o) => /^[,. \-:;(]/.test(norm(o).slice(w.length)) && norm(o).startsWith(w));
   if (starts.length) return starts;
   return w.length > 3 ? options.filter((o) => norm(o).includes(w)) : [];
@@ -855,8 +868,30 @@ function plainSection(section: string): boolean {
   return PLAIN_SECTION.test(s.toLowerCase().replace(/[^a-z]+/g, " ").trim());
 }
 type Legal = { v: string; hint?: string; yn?: boolean; intent?: Intent } | null;
-/** The answer to a legal question, v "" for "the user answers"; null when the question is not one of these. */
+const decodeLite = (s: string) => s.replace(/&(?:ldquo|rdquo|quot);/g, '"').replace(/&(?:lsquo|rsquo|apos);|&#39;/g, "'").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
+/** A note under a sponsorship question that only says what "sponsorship" covers ("For purposes of this question, 'sponsorship' means an H-1B petition,
+ *  an O-1 ..."), with at most a "please ask us" line. It makes the question wider, never another question: no question mark, nothing about willingness,
+ *  paying, other people, or what to answer. */
+function isDefinitionNote(note: string): boolean {
+  const t = decodeLite(stripHtmlLite(note)).replace(/\s+/g, " ").trim()
+    .replace(/\(?\s*please (?:ask|contact|email|reach out to) (?:us|the recruiter|your recruiter)\b[^()]*\)?\.?\s*$/i, "").trim();
+  if (!t || /\?/.test(t) || t.length > 700) return false;
+  if (!/^(?:for (?:the )?purposes? of (?:this|the) question,?\s*)?["']?[^"']{3,150}["']?\s+(?:means|includes?|refers to)\s/i.test(t)) return false;
+  if (!/\bvisa\b|\bpetition\b|\bh-?1b\b|\bopt\b|\bimmigration\b|\bstatus\b/i.test(t)) return false;
+  return !/\b(?:willing|pay|paid|cost|self[- ]fund|your own|spouse|family|parent|partner|employee|friend|relative|if you|whether you|you (?:must|should|need)|select|answer|choose|indicate|confirm)\b/i.test(t);
+}
+/** The answer to a legal question, v "" for "the user answers"; null when the question is not one of these. A note that only widens what
+ *  "sponsorship" means can turn a No into a Yes but never a Yes into a No: the profile's Yes stands (with a note to look it over), a No is the user's. */
 function legalAnswer(label: string, id: string, k: Known, c: Ctx, description = "", section = ""): Legal {
+  const note = stripHtmlLite(description).replace(/\s+/g, " ").trim();
+  if (note && !PLAIN_NOTE.test(note) && isDefinitionNote(description)) {
+    const r = legalCore(label, id, k, c, "", section);
+    if (r && r.intent === "need_sponsor" && r.v.toLowerCase() === "yes") return { ...r, hint: "wide_note" };
+    return r ? { v: "" } : r;
+  }
+  return legalCore(label, id, k, c, description, section);
+}
+function legalCore(label: string, id: string, k: Known, c: Ctx, description = "", section = ""): Legal {
   void id;   // the id takes no part in what the words mean (a box called "O1" is not the O-1 visa)
   const text = label;
   if (!LEGAL.test(text) && !CLEARED.test(label)) return null;
@@ -1094,7 +1129,7 @@ export function classify(rows: Raw[], k0: Known, c: Ctx = {}): Question[] {
   // the profile's own fields first; what they leave empty comes from the education facts
   const k: Known = { ...k0, school: k0.school || e.school || "", degree: k0.degree || e.degree || "", major: k0.major || e.major || "",
     grad: k0.grad || e.grad || "", gpa: k0.gpa || e.gpa || "" };
-  return rows.map((r) => {
+  const out = rows.map((r) => {
     const key = r.label;
     const q = (kind: QKind, value = "", source = "", hint?: Hint): Question => ({ ...r, kind, value, source, ...(hint ? { hint } : {}) });
     const mine = (source: string, hint: Hint) => q(r.required ? "user" : "skip", "", source, hint);
@@ -1176,7 +1211,17 @@ export function classify(rows: Raw[], k0: Known, c: Ctx = {}): Question[] {
       return q("profile", v, field);
     }
   });
+  // "If you selected 'Other' for the question above ...": when the question above is filled with something that is not Other, there is nothing to say
+  return out.map((x, i) => {
+    if (x.kind !== "ai" || !ONLY_IF_OTHER.test(`${x.label} ${stripHtmlLite(x.description ?? "")}`)) return x;
+    const prev = out[i - 1];
+    return prev && prev.value && !/\bother\b/i.test(prev.value) ? { ...x, kind: "skip" as const, value: "" } : x;
+  });
 }
+/** A question that is only for those who picked "Other" in the one before it. */
+const ONLY_IF_OTHER = /\b(?:if|when)\b[^.?]{0,40}\b(?:select(?:ed)?|chose|choose|pick(?:ed)?|answer(?:ed)?|check(?:ed)?)\b[^.?]{0,30}\bother\b/i;
+/** Words that point at the question before this one. */
+const POINTS_BACK = /\b(?:above|previous|preceding|prior)\b|上一题|上面/i;
 
 /** How many questions are the user's to answer: everything of kind "user" that is not an optional voluntary one (a required personal-information
  *  question counts). The apply page ("N in red") and the extension's panel use the same reading. */
@@ -1194,8 +1239,15 @@ export function forModel(qs: Question[]): { id: string; question: string; type: 
 
 /** The questions the model answers, as it reads them. */
 export function askList(qs: Question[]) {
-  return qs.filter((x) => x.kind === "ai").map((x) => ({ id: x.id, question: x.label + (x.description ? ` (${x.description.slice(0, 300)})` : ""),
-    type: x.type, required: x.required, ...(x.options.length ? { options: x.options.slice(0, 60) } : {}) }));
+  return qs.flatMap((x, i) => {
+    if (x.kind !== "ai") return [];
+    // a question that points at "the question above" is shown with the one that really comes before it in the form, and what stands in that box
+    const prev = qs[i - 1];
+    const back = prev && POINTS_BACK.test(`${x.label} ${stripHtmlLite(x.description ?? "")}`)
+      ? ` [The question above it in the form is "${prev.label.slice(0, 200)}"; its answer is ${prev.value ? `"${prev.value.slice(0, 200)}"` : "not filled in"}.]` : "";
+    return [{ id: x.id, question: x.label + (x.description ? ` (${x.description.slice(0, 300)})` : "") + back,
+      type: x.type, required: x.required, ...(x.options.length ? { options: x.options.slice(0, 60) } : {}) }];
+  });
 }
 
 /** Put the model's answers in; one that is not an allowed option, or empty, goes to the user. */

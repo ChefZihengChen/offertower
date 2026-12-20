@@ -90,6 +90,8 @@ export function hintNote(t: T, h: Hint | undefined, visa?: string | null): strin
     case "visa_pick":
       return t(`按你档案里的身份（${VISA[visa ?? ""]?.zh ?? "签证"}）和「需要担保」的回答，选了唯一写着你这类签证的选项；提交前请确认。`,
                `Chosen from your profile (${VISA[visa ?? ""]?.en ?? "your visa"}, and your answer on sponsorship): the one option that names your kind of visa. Check it before you submit.`);
+    case "wide_note":
+      return t("这一题下面的说明把「担保」说得更宽（H-1B、O-1、OPT 等都算）。你档案里写的是需要担保，所以答 Yes；提交前请读一遍说明。", "The note under this question widens what \"sponsorship\" covers (H-1B, O-1, OPT and more). Your profile says you need sponsorship, so the answer is Yes; read the note before you submit.");
     case "limits":
       return t(`按你档案里的身份（${VISA[visa ?? ""]?.zh ?? "签证"}），工作许可有期限或条件，所以这一题如实答是 No。`, `Your status in the profile (${VISA[visa ?? ""]?.en ?? "a visa"}) has an end date or conditions, so the truthful answer here is No.`);
     default:

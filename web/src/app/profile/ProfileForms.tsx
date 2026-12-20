@@ -213,10 +213,14 @@ function FactForm({ locale, d: d0, own, busy, onSave, onCancel }: { locale: Loca
           <span className="text-xs text-slate-500">{t("这个名字只用来在档案里分组。简历上放在哪一栏，写简历时按内容定。", "This name only groups facts on your profile. Where it goes on a resume is decided by what it says.")}</span>
         </div>
       )}
-      <textarea value={d.statement} onChange={(e) => setD({ ...d, statement: e.target.value })} rows={2} required
-        placeholder={paper ? t("一句话：论文讲什么、你在作者里排第几、你做了哪部分（照实写）", "One sentence: what the paper is about, where you are in the author list, what you did (as it is)")
-          : t("一句话写清这件事：做了什么、用什么、结果如何（数字照实写）", "One sentence: what you did, with what, and what came of it (real numbers only)")}
-        className="w-full rounded-md border border-slate-300 p-2 text-sm" />
+      <label className={labelBox}>
+        {/* the words stay above the box once it is filled, like the boxes over it */}
+        <span className={labelText}>{t("事实（一句话）", "The fact (one sentence)")}</span>
+        <textarea value={d.statement} onChange={(e) => setD({ ...d, statement: e.target.value })} rows={2} required
+          placeholder={paper ? t("一句话：论文讲什么、你在作者里排第几、你做了哪部分（照实写）", "One sentence: what the paper is about, where you are in the author list, what you did (as it is)")
+            : t("一句话写清这件事：做了什么、用什么、结果如何（数字照实写）", "One sentence: what you did, with what, and what came of it (real numbers only)")}
+          className="w-full rounded-md border border-slate-300 p-2 text-sm" />
+      </label>
       <div className="flex gap-2">
         <button disabled={busy} className="rounded-md bg-slate-900 px-3 py-1.5 text-sm text-white disabled:opacity-40">{busy ? t("正在保存…", "Saving…") : t("保存", "Save")}</button>
         <button type="button" disabled={busy} onClick={onCancel} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm disabled:opacity-40">{t("取消", "Cancel")}</button>

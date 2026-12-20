@@ -226,4 +226,7 @@ test("Settings › writing lists and the profile's new kinds of facts", { timeou
   assert.deepEqual(await page.locator("#facts form input").evaluateAll((els) => els.map((e) => e.placeholder)), ["期刊或会议", "论文题目", "YYYY-MM"]);
   // every box has a label the user can see (not only a placeholder that goes away once typed in)
   assert.match(await page.locator("#facts form").innerText(), /期刊或会议[\s\S]*论文题目[\s\S]*发表时间/);
+  // and so does the main box, the sentence of the fact itself: its label is on the page, filled or not
+  assert.match(await page.locator("#facts form").innerText(), /事实（一句话）/);
+  assert.equal(await page.locator("#facts form").getByLabel("事实（一句话）").count(), 1);
 });
