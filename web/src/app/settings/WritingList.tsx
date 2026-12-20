@@ -56,6 +56,8 @@ export function WritingList({ locale, area, initial, locked, lockedTitle, locked
   const [bars, setBars] = useState<Bar[]>([]);
   const [reset, setReset] = useState<ResetBar | null>(null);
   const [resetErr, setResetErr] = useState<string | null>(null);
+  const [resetting, setResetting] = useState(false);
+  const resettingRef = useRef(false);
   const [asks, setAsks] = useState<Record<string, WritingItem>>({});   // "this one was just changed by your AI: delete it anyway?"
   const [rowErr, setRowErr] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState<string | null>(null);
@@ -286,17 +288,26 @@ export function WritingList({ locale, area, initial, locked, lockedTitle, locked
 
   // ------------------------------------------------------------------------------------------------ the defaults again
   async function toDefaults() {
-    setResetErr(null);
-    setBlank(null);
-    mine();
-    const r = await send<{ defaults: number; dropped: { added: number; changed: number }; undo: unknown }>("/api/writing", { action: "reset", area });
-    if (!r.ok) return setResetErr(t("没恢复：没连上网页。过几秒再点一次。", "Not restored: the app could not be reached. Try again in a few seconds."));
-    putDrafts({});
-    setBars([]); setAsks({}); setRowErr({});
-    // the list (and the count beside the title) is read first, so the Undo bar and the new count show together
-    await load(false);
-    setReset({ defaults: r.data.defaults, added: r.data.dropped?.added ?? 0, changed: r.data.dropped?.changed ?? 0, undo: r.data.undo, err: null, busy: false });
-    focus("[data-undo-reset]");
+    // one at a time: a second press while the first is going would put an Undo of "already the defaults" over the real one
+    if (resettingRef.current) return;
+    resettingRef.current = true;
+    setResetting(true);
+    try {
+      setResetErr(null);
+      setBlank(null);
+      mine();
+      const r = await send<{ defaults: number; dropped: { added: number; changed: number }; undo: unknown }>("/api/writing", { action: "reset", area });
+      if (!r.ok) return setResetErr(t("没恢复：没连上网页。过几秒再点一次。", "Not restored: the app could not be reached. Try again in a few seconds."));
+      putDrafts({});
+      setBars([]); setAsks({}); setRowErr({});
+      // the list (and the count beside the title) is read first, so the Undo bar and the new count show together
+      await load(false);
+      setReset({ defaults: r.data.defaults, added: r.data.dropped?.added ?? 0, changed: r.data.dropped?.changed ?? 0, undo: r.data.undo, err: null, busy: false });
+      focus("[data-undo-reset]");
+    } finally {
+      resettingRef.current = false;
+      setResetting(false);
+    }
   }
   async function undoReset() {
     if (!reset) return;
@@ -308,9 +319,10 @@ export function WritingList({ locale, area, initial, locked, lockedTitle, locked
         : t("撤销不了：清单在别处又改过了。", "This can't be undone: the list was changed elsewhere since.");
       return setReset({ ...reset, busy: false, err });
     }
+    // the list comes back first, then the bar goes: the count beside the title changes with it
+    await load(false);
     setReset(null);
     focus("[data-reset], [data-edit]");
-    return load(false);
   }
 
   // ------------------------------------------------------------------------------------------------ drawing it
@@ -535,7 +547,7 @@ export function WritingList({ locale, area, initial, locked, lockedTitle, locked
           <p className={empty.title}>{t(`${name}是空的`, `${name} is empty`)}</p>
           <p className={empty.text}>{t("现在只按下面「不能改」的几条写，其他由写稿的 AI 自己拿主意。", "Only the fixed rules below apply now; the rest is up to the AI that writes.")}</p>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
-            <button type="button" data-reset onClick={() => void toDefaults()} className={btn.primary}>{t(`恢复默认的 ${data.defaults} 条`, `Restore the ${data.defaults} defaults`)}</button>
+            <button type="button" data-reset disabled={resetting} aria-busy={resetting} onClick={() => void toDefaults()} className={btn.primary}>{t(`恢复默认的 ${data.defaults} 条`, `Restore the ${data.defaults} defaults`)}</button>
             <button type="button" data-add onClick={startNew} className={`min-h-10 text-sm ${btn.text}`}>{t("加一条自己的", "Add your own")}</button>
           </div>
         </div>
@@ -547,7 +559,7 @@ export function WritingList({ locale, area, initial, locked, lockedTitle, locked
             <button type="button" data-add onClick={startNew} className={`${btn.secondary} w-full sm:w-auto`}>{t("＋ 加一条", "+ Add one")}</button>
           )}
           {data.changed && (
-            <button type="button" data-reset onClick={() => void toDefaults()} className={`min-h-10 self-start text-sm sm:ml-auto sm:self-auto ${btn.text}`}>{t("恢复默认", "Restore the defaults")}</button>
+            <button type="button" data-reset disabled={resetting} aria-busy={resetting} onClick={() => void toDefaults()} className={`min-h-10 self-start text-sm sm:ml-auto sm:self-auto ${btn.text}`}>{t("恢复默认", "Restore the defaults")}</button>
           )}
         </div>
       )}
