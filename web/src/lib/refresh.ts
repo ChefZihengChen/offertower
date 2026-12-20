@@ -45,7 +45,8 @@ async function check(soon = false) {
     const firstCheck = !g.__refreshChecked;
     g.__refreshChecked = true;
     const s = await readState();
-    const onboarded = !!(await one("select 1 as x from public.profiles where onboarded_at is not null limit 1"));
+    // may fetch: the profile is complete, or the user already agreed to fetch right away (onboarding.fetch_jobs = "now", asked first thing)
+    const onboarded = !!(await one("select 1 as x from public.profiles where onboarded_at is not null or onboarding->>'fetch_jobs' = 'now' limit 1"));
     // (the big-company download is not started here any more: only a page that is open starts it, lib/extra-fill.ts)
     const d = shouldRefresh({
       now: Date.now(), onboarded, lastSuccessAt: s.lastSuccessAt, running: false, env: process.env,

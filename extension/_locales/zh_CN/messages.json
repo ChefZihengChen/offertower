@@ -132,13 +132,16 @@
     "message": "先不投这份，去下一份 →"
   },
   "batchEnd": {
-    "message": "这批看完了。"
+    "message": "开着的这几张都看完了。"
+  },
+  "batchQueued": {
+    "message": "还有 $1 份排着，投完开着的就会自动打开。"
   },
   "batchLeft": {
     "message": "还有 $1 份没提交，标签页还开着。"
   },
   "backToList": {
-    "message": "回到「要投的」→"
+    "message": "回到「等待投递」→"
   },
   "captchaLabel": {
     "message": "验证码"
@@ -180,7 +183,7 @@
     "message": "你改过"
   },
   "tagF1Work": {
-    "message": "你是 F-1 在读，还没确认 CPT 或 OPT 已批，请自己答这一题；也可以去档案页回答"
+    "message": "你是 F-1 在读，还没确认 CPT 或 OPT 已批，请自己答这一题；也可以去档案页回答，或者告诉你的 AI"
   },
   "keyLost": {
     "message": "插件在填搜索框时你按的键没能补回去，请检查刚才打的字"

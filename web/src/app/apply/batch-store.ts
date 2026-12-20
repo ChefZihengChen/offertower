@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useSyncExternalStore } from "react";
-import { fillStopOf, readState, NO_BATCH, type Batch, type BatchReply, type FillStop } from "./batch-core";
+import { fillStopOf, parseQueue, readState, NO_BATCH, type Batch, type BatchReply, type FillStop } from "./batch-core";
 
 // The page's side of a batch: one copy of the state the extension last told us, shared by everything on the page that
 // shows it (the card, the list's rows, a job's own buttons). The state lives in the extension; nothing is saved here.
@@ -16,7 +16,7 @@ let snap = START;
 const listeners = new Set<() => void>();
 const set = (next: Snap) => { snap = next; listeners.forEach((f) => f()); };
 
-type MessageType = "batch-start" | "batch-get" | "batch-focus" | "batch-end" | "batch-mark" | "revoke";
+type MessageType = "batch-start" | "batch-add" | "batch-get" | "batch-focus" | "batch-end" | "batch-mark" | "revoke";
 /** A message to the extension, through its script on this page (extension/site.js). Without the extension nobody reads it. */
 export function tell(type: MessageType, payload?: unknown) {
   window.postMessage({ source: "jh-page", type, ...(payload === undefined ? {} : { payload }) }, location.origin);
@@ -167,19 +167,44 @@ function onMessage(e: MessageEvent) {
 }
 
 /** Send a message and wait for its own answer; null when none comes. */
-export function askExt(type: "batch-start" | "batch-focus" | "batch-end", payload?: unknown, ms = 8000): Promise<BatchReply | null> {
+export function askExt(type: "batch-start" | "batch-add" | "batch-focus" | "batch-end", payload?: unknown, ms = 8000): Promise<BatchReply | null> {
   return new Promise((done) => {
     const stop = (r: BatchReply | null) => { window.removeEventListener("message", hear); window.clearTimeout(timer); done(r); };
+    // "batch-add" is answered like "batch-start" (a batch-state); when there was no batch, the extension may say it as a start
+    const answers = type === "batch-add" ? ["add", "start"] : [type.slice("batch-".length)];
     const hear = (e: MessageEvent) => {
       if (e.source !== window || e.origin !== location.origin) return;
       const r = readState(e.data);
-      if (r && r.for === type.slice("batch-".length)) stop(r);
+      if (r && answers.includes(r.for)) stop(r);
     };
     const timer = window.setTimeout(() => stop(null), ms);
     window.addEventListener("message", hear);
     tell(type, payload);
   });
 }
+
+// The queue: the jobs of a "Start auto-fill" that have not been handed to the extension yet (job numbers, in order). It is kept in this
+// tab's sessionStorage, so reloading the page goes on where it was; closing the tab drops it. Nothing in it is personal.
+const QUEUE_KEY = "oj-apply-queue";
+const NO_QUEUE: number[] = [];
+let queued: number[] | null = null;
+const queueListeners = new Set<() => void>();
+function readQueue(): number[] {
+  if (queued) return queued;
+  let ids = NO_QUEUE;
+  try { const got = parseQueue(sessionStorage.getItem(QUEUE_KEY)); if (got.length) ids = got; } catch { /* no storage: the queue lives until the page closes */ }
+  return (queued = ids);
+}
+/** The queue right now (outside a render). */
+export const getQueue = (): number[] => readQueue();
+/** Replace the queue (an empty list clears it). */
+export function setQueue(ids: number[]) {
+  queued = ids.length ? ids : NO_QUEUE;
+  try { if (ids.length) sessionStorage.setItem(QUEUE_KEY, JSON.stringify(ids)); else sessionStorage.removeItem(QUEUE_KEY); } catch { /* ignore */ }
+  queueListeners.forEach((f) => f());
+}
+/** The queue as it is now; empty on the server and until the page has loaded. */
+export const useQueue = (): number[] => useSyncExternalStore((f) => { queueListeners.add(f); return () => { queueListeners.delete(f); }; }, readQueue, () => NO_QUEUE);
 
 const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
 /** The batch as last heard. Reading only: one component on the page also calls useBatchLink. */

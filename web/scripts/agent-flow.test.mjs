@@ -74,7 +74,17 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   let r = oj("doctor");
   assert.equal(r.code, 0, r.text);
   assert.equal(r.out.facts, 0);
-  assert.match(r.out.next.command, /facts add/);
+  // the very first thing to ask: may jobs be fetched in the background right away (nothing was fetched yet, nothing answered)
+  assert.match(r.out.next.command, /profile set/);
+  assert.match(r.out.next.en, /fetch_jobs/);
+  assert.equal(oj("profile", "get").out.profile.fetch_jobs, null);
+  assert.deepEqual(oj("profile", "get").out.allowed.fetch_jobs, ["now", "later"]);
+  r = oj("profile", "set", draft("fetch.json", { fetch_jobs: "sometime" }));
+  assert.equal(r.code, 2); assert.equal(r.out.code, "bad_fetch_jobs");
+  assert.equal(oj("profile", "set", draft("fetch.json", { fetch_jobs: "now" })).code, 0);
+  assert.equal(oj("profile", "get").out.profile.fetch_jobs, "now");
+  r = oj("doctor");
+  assert.match(r.out.next.command, /facts add/, "answered: the question is not asked again");
 
   // oj-start 2: facts from the old resume. The AI also slips in one it made up; the app drops it and keeps the rest.
   const quote = (s) => { assert.ok(OLD_RESUME.includes(s), `test bug: not in the resume: ${s}`); return s; };

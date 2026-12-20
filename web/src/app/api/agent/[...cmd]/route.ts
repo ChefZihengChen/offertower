@@ -121,11 +121,8 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
           return NextResponse.json({ ok: false, code: "user_only", see: "/settings#apply-auth", url: `${localOrigin(req)}/settings#apply-auth`, nothing_saved: true,
             message: "Only the user can change how far apps and AIs may go when applying. Nothing was saved (the rest of this request too). Ask the user to open the settings page (the link in `open`) and choose it there, then send the other fields again without apply_auth or apply_style.",
             zh: "这一项只能用户自己在网页「设置」里改。这次提交的内容一项也没有保存；请用户打开 open 里的链接自己选，你再把其他字段去掉这一项后重新提交。" }, { status: 422 });
-        // whether an F-1 student's CPT or OPT is approved is a fact only the user can state (DEC-016): refuse, write nothing
-        if ("f1_work" in body!)
-          return NextResponse.json({ ok: false, code: "user_only", see: "/profile#f1-work", url: `${localOrigin(req)}/profile#f1-work`, nothing_saved: true,
-            message: "Only the user can say whether their CPT or OPT has been approved: ask them, and they answer on the profile page (the link in `open`). Nothing was saved (the rest of this request too). Send the other fields again without f1_work.",
-            zh: "CPT 或 OPT 批没批下来，只能用户本人在网页「我的档案」里答。这次提交的内容一项也没有保存；请用户打开 open 里的链接自己选，你再把其他字段去掉 f1_work 后重新提交。" }, { status: 422 });
+        // f1_work (is an F-1 student's CPT or OPT approved) may be written here from what the user said in the conversation: saveProfile checks the value
+        // (approved / not_yet / unsure / null) and that the status is F-1; the write is logged like every other profile set
         // the answers to the form's self-identification questions are the user's alone too: refuse with the reason, write nothing
         if ("voluntary_answers" in body!)
           return NextResponse.json({ ok: false, code: "user_only", see: "/settings#form-answers", url: `${localOrigin(req)}/settings#form-answers`, nothing_saved: true,
@@ -134,7 +131,11 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
         out = await runCommand(key, c, async () => {
           const r = await saveProfile(u.id, body!, { fromAgent: true });
           const b = (await r.json()) as Record<string, unknown>;
-          return r.ok ? { status: 200, body: { ...b, ok: true } } : { status: 422, body: { ok: false, code: b.error, message: "Nothing was saved." } };
+          // f1_work's value would tell the F-1 status (DEC-016): the page's own save gives it back, the user's AI never gets it from here (only `profile get --reveal`)
+          return r.ok ? { status: 200, body: { ...Object.fromEntries(Object.entries(b).filter(([k]) => k !== "f1_work")), ok: true } } : { status: 422, body: { ok: false,
+            // the AI action log keeps this code: it must not name the CPT/OPT answer (a refusal of it would say what the status is), so that one is a plain "bad_value"
+            code: b.error === "bad_f1_work" ? "bad_value" : b.error,
+            message: b.error === "bad_f1_work" ? "Nothing was saved. That value cannot be saved: send what the user said as approved, not_yet or unsure (or null to clear it), and only while their status is F-1." : "Nothing was saved." } };
         });
         break;
       }

@@ -35,8 +35,9 @@ describes what the code does today.
 4. Finished jobs show up in "Ready to apply". "See materials" shows the resume and the answers. Each job has two ways to
    go on:
    - "Open link" opens the posting, and you fill in the form yourself, with the Copy buttons next to the answers.
-   - "Auto-fill application" opens the company's form and the extension fills it in. "Open N at once" does this for up
-     to 5 jobs; each form is filled when you switch to it.
+   - "Auto-fill application" opens the company's form and the extension fills it in. "Start auto-fill (N jobs)" lines up
+     every job it can fill; 5 forms are open in the browser at a time, and when you send or close one, the next opens by
+     itself. Each form is filled when you switch to it.
 
    Filling in a form uploads your resume first; some hiring systems receive that file before you click Submit.
 5. If the extension cannot fill a form (it is not installed, or the company wants an account first), the page says why
@@ -97,7 +98,7 @@ two or three sentences", and it adds that to the list. The page marks what your 
 
 1. Stop the app (`Ctrl+C`), run `git pull` in the project folder, then `npm install` and `npm run dev`.
 2. If you added the extension, open `chrome://extensions` and press the reload button on Open JobHunt; the version
-   should read 0.4.0 or newer.
+   should read 0.5.0 or newer.
 3. Refresh any Open JobHunt page that is already open.
 
 ## How the sponsorship and OPT tags are decided
@@ -132,7 +133,9 @@ Choose Approved, Not yet or Not sure. Only "Approved" lets the app answer Yes to
 the US?" on application forms. With Not yet, Not sure, or no answer, that question is left blank and marked red for
 you to answer yourself; the app never fills a No for you. CPT is approved by your school; OPT counts only once USCIS
 has approved it and the start date on your EAD has come. If you are not sure, choose Not sure and ask your school's
-international student office. This is not legal advice. Your AI can read this answer but cannot set it. Changing your
+international student office. This is not legal advice. You can pick it on the page, or just tell your AI (for example "my CPT is
+approved"): it records what you said and tells you what it recorded; if you have not said, it asks you and never
+guesses. Changing your
 status to anything other than "F-1 student" clears it.
 
 ## Limits on accuracy

@@ -21,6 +21,14 @@ export function pretendExtension(version) {
     if (m.type === "handoff") return window.postMessage({ source: "jh-ext", type: "handoff-ok", ok: true, key: m.payload.key }, location.origin);
     let s = load();
     if (m.type === "batch-start") s = { active: true, items: m.payload.packs.map((p, n) => ({ card_id: p.card_id, state: n ? "on_focus" : "filling", filled: 0, left: 0, check: 0, captcha: false, marked: false })) };
+    // 0.5.0 and later: more jobs into the batch that is open (no batch: it is a start)
+    if (m.type === "batch-add") {
+      // window.__cap: the most forms the extension holds that are not sent or closed; one more is turned away as the real one does ("too_many")
+      const held = s.active ? s.items.filter((i) => i.state !== "submitted" && i.state !== "closed").length : 0;
+      if (window.__cap && held + m.payload.packs.length > window.__cap) { save(s); return say(s, "add", { ok: false, rejected: m.payload.packs.map((p) => ({ card_id: p.card_id, reason: "too_many" })) }); }
+      const more = m.payload.packs.map((p) => ({ card_id: p.card_id, state: "on_focus", filled: 0, left: 0, check: 0, captcha: false, marked: false }));
+      s = { active: true, items: [...(s.active ? s.items : []), ...more.filter((x) => !(s.active ? s.items : []).some((i) => i.card_id === x.card_id))] };
+    }
     // as the real one does: a form the user marked is reported as submitted, with marked; taken back, it is as before
     if (m.type === "batch-mark") {
       const it = s.items.find((i) => i.card_id === m.payload.card_id);

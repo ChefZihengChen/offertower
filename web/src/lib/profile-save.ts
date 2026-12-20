@@ -26,6 +26,7 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
   // every onboarding key goes into ONE assignment at the end (Postgres refuses two assignments to a column)
   const onb: Record<string, unknown> = {};
   let noticeRead = false;
+  let fetchNow = false;
   const str = (v: unknown, n = 120) => (typeof v === "string" ? v.trim().slice(0, n) || null : null);
 
   if ("needs_sponsor" in b) put("needs_sponsor", typeof b.needs_sponsor === "boolean" ? b.needs_sponsor : null);
@@ -34,8 +35,7 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
   // DEC-016: the answer to "is your CPT or OPT approved?" belongs to the F-1 student status: any other status voids it
   let dropF1Work = "visa_status" in b && b.visa_status !== "f1_student";
   if ("f1_work" in b) {
-    // the user's own answer, on the web page: the user's AI cannot set it
-    if (opts.fromAgent) return bad("user_only");
+    // the user's own answer: from the web page, or from their AI when the user said it in the conversation (same checks for both)
     if (b.f1_work === null) dropF1Work = true;
     else {
       const visa = "visa_status" in b ? b.visa_status : (await getProfile(userId))?.visa_status;
@@ -68,6 +68,12 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
   if ("email_alerts" in b) {
     if (!(EMAIL_ALERTS as readonly unknown[]).includes(b.email_alerts)) return bad("bad_email_alerts");
     onb.email_alerts = b.email_alerts;
+  }
+  if ("fetch_jobs" in b) {
+    // "now": the user agreed that real jobs are fetched in the background right away; "later": after the profile is complete (the old behaviour)
+    if (b.fetch_jobs !== "now" && b.fetch_jobs !== "later") return bad("bad_fetch_jobs");
+    onb.fetch_jobs = b.fetch_jobs;
+    fetchNow = b.fetch_jobs === "now";
   }
   if ("voluntary_answers" in b) {
     // The user's own answers to voluntary form questions: the page may change them (one key or several, the rest stay),
@@ -129,8 +135,10 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
   await q("update profiles set onboarded_at = case when $2::boolean then coalesce(onboarded_at, now()) else null end where user_id = $1",
     [u.id, missing.length === 0]);
   // the profile has just become complete: bring the first real jobs in now instead of at the next hourly look
-  if (!missing.length && was[0]?.was_not) checkSoon();
+  // or the user just agreed to fetch right away (fetch_jobs = "now"), before the profile is complete
+  if ((!missing.length && was[0]?.was_not) || fetchNow) checkSoon();
   return NextResponse.json({ ok: true, missing: missing.map((m) => m.key), onboarded: !missing.length, timezone: p.timezone, locale: p.locale,
+    fetch_jobs: p.onboarding?.fetch_jobs ?? null,
     apply_auth: applyAuth(p.onboarding), f1_work: f1Work(p.onboarding), email_alerts: p.onboarding?.email_alerts ?? null,
     notice_read_at: p.onboarding?.notice_read_at ?? null,
     ...(ignored.length ? { ignored, ignored_note: "There is no daily goal or list view any more: these were not saved." } : {}) });

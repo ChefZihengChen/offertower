@@ -1,12 +1,12 @@
 // On the Open JobHunt app's own pages (this computer): says the extension is here, and passes what the app's page hands
-// over to the background: the pack of one job ("handoff"), or a batch of up to 5 packs and what to do with it
-// ("batch-start", "batch-get", "batch-focus", "batch-end", "batch-mark": payload { card_id, applied: true | false } when the
+// over to the background: the pack of one job ("handoff"), or a batch of packs (any number; at most 5 forms are open at a time) and what to do with it
+// ("batch-start", "batch-add": more packs for the batch going on, "batch-get", "batch-focus", "batch-end", "batch-mark": payload { card_id, applied: true | false } when the
 // user marks a form applied on the app's page, or takes that back), or "revoke": the user no longer allows filling, so every pack
 // not yet used is cleared and the open forms stop (answered with a batch-state for "revoke", no items). What comes back is posted to the page as
 // { source: "jh-ext", type: "handoff-ok" } or { source: "jh-ext", type: "batch-state", for, ok, items, active, rejected }
 // (items: [{ card_id, state, filled, left, check, captcha }]); the background also pushes the batch's state whenever
 // it changes. Accepts messages only from this page itself.
-// data-jh-ext is the extension's version: the app tells from it whether a batch is supported (0.4.0 and later).
+// data-jh-ext is the extension's version: the app tells from it whether a batch is supported (0.4.0 and later) and whether it may queue with "batch-add" (0.5.0 and later).
 document.documentElement.dataset.jhExt = chrome.runtime.getManifest().version;
 const say = (m) => window.postMessage({ source: "jh-ext", ...m }, location.origin);
 window.addEventListener("message", (e) => {
@@ -20,13 +20,13 @@ window.addEventListener("message", (e) => {
     });
     return;
   }
-  const body = { "batch-start": () => ({ packs: m.payload && m.payload.packs }), "batch-get": () => ({}),
+  const body = { "batch-start": () => ({ packs: m.payload && m.payload.packs }), "batch-add": () => ({ packs: m.payload && m.payload.packs }), "batch-get": () => ({}),
     "batch-focus": () => ({ card_id: m.payload && m.payload.card_id }), "batch-end": () => ({}), "revoke": () => ({}),
     "batch-mark": () => ({ card_id: m.payload && m.payload.card_id, applied: m.payload && m.payload.applied }) }[m.type];
   if (!body) return;
   chrome.runtime.sendMessage({ type: m.type, ...body() }, (res) => {
     const r = chrome.runtime.lastError ? null : res;
-    say({ type: "batch-state", for: m.type === "revoke" ? "revoke" : m.type.slice(6), ok: !!(r && r.ok), items: (r && r.items) || [], active: !!(r && r.active), rejected: (r && r.rejected) || [] });
+    say({ type: "batch-state", for: r && r.for === "start" ? "start" : m.type === "revoke" ? "revoke" : m.type.slice(6), ok: !!(r && r.ok), items: (r && r.items) || [], active: !!(r && r.active), rejected: (r && r.rejected) || [] });
   });
 });
 // the background tells the page when a form's state changes
