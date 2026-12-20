@@ -8,11 +8,12 @@ plan you already have) turns your old resume into a set of facts and writes tail
 from them. The app checks every line against your facts before it keeps anything, so nothing is made up. There is no
 account and no server: your data stays on your computer.
 
-> **Status: early version.** Real jobs come from the public boards of 6,700+ companies on Greenhouse, Lever and Ashby,
-> fetched by your own computer (`pipeline/`, no account or key). Big companies such as NVIDIA, Amazon and Google are
+> **Status: early version.** Real jobs come from the public boards of 6,700+ companies, mostly on Greenhouse, Lever and
+> Ashby, fetched by your own computer (`pipeline/`, no account or key). Big companies such as NVIDIA, Amazon and Google are
 > added from a [public data source](#data-sources); you can turn this off. A new install shows **fictional sample jobs**
-> until the first fetch. A browser extension (`extension/`) fills the application forms on those three systems. Open JobHunt
-> never submits an application for you: you press Submit yourself.
+> until the first fetch. A browser extension (`extension/`) fills in application forms on Greenhouse, Lever and Ashby
+> (and the basic fields on Workday) with answers from your profile and from
+> your AI, marked for you to check. Open JobHunt never submits an application for you: you press Submit yourself.
 
 **User guide**: [English](docs/guide.md) · [中文](docs/guide.zh-CN.md) (a typical week, how the tags are decided,
 limits, your data, deleting it, troubleshooting)
@@ -226,8 +227,8 @@ page. Only you can change this, not your AI.
 
 ## Data sources
 
-- Real jobs: the public job boards of each company on Greenhouse, Lever and Ashby, read directly by your computer
-  (`pipeline/boards.json` is the list of boards).
+- Real jobs: the public job boards of each company, read directly by your computer (`pipeline/boards.json` is the list
+  of boards). Almost all are on Greenhouse, Lever and Ashby; a few are on SmartRecruiters and Workday.
 - Big-company jobs (**on by default, you can turn this off**): some large companies this program cannot read itself, such as
   NVIDIA, Amazon and Google, are added from the public job data that [Stapply](https://stapply.ai) collects and publishes (the
   list is `pipeline/extra_sources.json`). No Stapply account or key is needed. Each of these jobs shows its source and the
@@ -280,6 +281,28 @@ More in the [user guide's troubleshooting](docs/guide.md#troubleshooting).
 - **Start over**: stop the app, delete `web/.devdata/` and `.oj/`, then `npm run dev` again.
 - **`git status` shows changes to `package-lock.json` after `npm install`**: different npm versions write the lock
   file slightly differently. It does not affect anything.
+
+## Disclaimer
+
+- Open JobHunt is an independent open-source project. It is not affiliated with, endorsed by or sponsored by
+  Greenhouse, Lever, Ashby, SmartRecruiters, Workday, Stapply, or any employer whose jobs it shows. Their names are used
+  only to say which sites the app works with, and they belong to their owners.
+- The browser extension is a tool for filling in forms by hand, faster. You choose the jobs and start applying yourself;
+  the extension types answers from your profile and your AI's drafts into the fields you would fill anyway, so you do
+  not have to type the same details again and again. That also makes long, repetitive forms easier for people who find
+  them hard to type out. It never clicks Submit, Next or an agreement. Voluntary self-identification questions (gender,
+  race and the like) are filled only with the fixed answers you set in your profile (by default "Prefer not to say")
+  and are marked for you to check; on Workday they are always left to you. Filling a form uploads your resume first,
+  and some hiring systems receive it before you click Submit. You check every field and send the form yourself.
+- The app reads public job listings and fills in forms on your own computer, when you ask it to. You are responsible
+  for using each site within its own terms of use.
+- You are responsible for what you submit. Your AI writes from the facts you gave and the app checks every line against
+  them, but you must read every resume and answer before you send it.
+- Job listings are collected automatically and may be out of date, duplicated or wrong. Check the company's own site
+  before you apply.
+- Your profile, facts and resumes stay on your computer. This project has no server and collects nothing. When you ask
+  your AI tool to work, it handles what it reads under that tool's own terms.
+- Nothing here is legal, immigration or career advice.
 
 ## License
 
