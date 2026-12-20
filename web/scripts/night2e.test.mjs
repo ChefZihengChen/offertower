@@ -58,6 +58,12 @@ test("4. every 'I applied' button shows the 5-second Undo, and the server's undo
   walk("app"); walk("components");
   const known = new Set(["app/apply/ReadyList.tsx", "app/apply/[id]/ApplyActions.tsx", "app/apply/[id]/TailorCard.tsx", "app/apply/StartArea.tsx"]);
   for (const p of sends) assert.ok(known.has(p), `${p} sends "applied": it must give the Undo too`);
+  // the Ready list keeps the row in place (buttons off) for the length of the Undo, so a double click cannot mark the next row that moved up
+  const ready = read("app/apply/ReadyList.tsx");
+  assert.match(ready, /hold\(job\.cardId, true\);[\s\S]*await send\("applied"\)/, "the row is held before the request goes");
+  assert.match(ready, /APPLIED_UNDO_MS \+ 300/);
+  assert.match(ready, /data-applied onClick=\{\(\) => void applied\(\)\} disabled=\{busy \|\| held\}/);
+  assert.match(ready, /data-ready-held/);
   const route = read("app/api/cards/[id]/route.ts");
   assert.match(route, /case "undo_applied":[\s\S]*track\.undoMark[\s\S]*ensureTailorTask/);
 });
@@ -82,6 +88,11 @@ test("11. 'Do it from the web page': the saved list, the job's page and the libr
   const take = tr.slice(tr.indexOf("export async function takeOver"), tr.indexOf("async function enqueue"));
   assert.ok(take.indexOf("blocked(") > 0 && take.indexOf("blocked(") < take.indexOf("closeTailorTask("), "if the page cannot start the work, the chat's task is left alone");
   assert.ok(take.indexOf("closeTailorTask(") < take.indexOf("return tailor("), "the chat's task is void first, so a late hand-in for it is refused");
+  // C: `not_chat` and `already_done` say the same words; another 409 says the state changed (never "something went wrong on our side")
+  const lab = read("lib/labels.ts");
+  assert.match(lab, /not_chat: \{ zh: "你的 AI 刚交了材料，不用改由网页来做了。"/);
+  assert.match(lab, /conflict: \{ zh: "这个岗位的状态刚刚变了/);
+  assert.match(read("components/useStages.ts"), /whyNotMade\(t, r\.code\)\?\.text \?\? replyErrorText\(locale, r\)/);
   // the chat's AI handed the materials in a moment ago (no open task to void): nothing is redone, the page says so (409 already_done)
   assert.match(take, /\(await closeTailorTask\(userId, cardId\)\) === 0\) return \{ error: "already_done"/);
   assert.match(read("lib/agent.ts"), /closeTailorTask\(userId: string, cardId: number\): Promise<number>[\s\S]*return closed\.length/);

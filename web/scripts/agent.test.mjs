@@ -326,6 +326,10 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   assert.equal(r.code, 2, r.text);
   assert.equal(r.out.code, "bad_visa_status");
   assert.ok(r.out.valid.includes("f1_student"));
+  // a role the app does not know is left out and said, not silently dropped under "ok"
+  r = oj(["profile", "set", write("roles.json", { target_roles: ["not_a_role_zz"] })], env);
+  assert.equal(r.code, 0, r.text);
+  assert.deepEqual(r.out.not_saved_values, { target_roles: ["not_a_role_zz"] });
   assert.match(await (await get(`${base}/today`, { headers: { "accept-language": "zh-CN,zh;q=0.9" } })).text(), /<html lang="en"/);
 
   // the user changes the wording by hand: the same check runs, and an unbacked claim blocks the PDF until it goes

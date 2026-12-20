@@ -69,21 +69,41 @@ const isObj = (v: unknown): v is Row => !!v && typeof v === "object" && !Array.i
 const pathGet = (v: unknown, p: string[]): unknown => p.reduce<unknown>((x, k) => (isObj(x) ? x[k] : undefined), v);
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 function changedPaths(a: unknown, b: unknown, path: string[] = [], out: string[][] = []): string[][] {
+  // a container the write made (the first interview skip makes `interview` and `interview.items`) is compared with an empty one, so that its keys
+  // are found one by one (only for the top levels: below them a missing thing is one thing)
+  if (path.length < 3) { if ((a === undefined || a === null) && isObj(b)) a = {}; if ((b === undefined || b === null) && isObj(a)) b = {}; }
   if (isObj(a) && isObj(b)) for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) changedPaths(a[k], b[k], [...path, k], out);
   else if (!sameJson(a, b)) out.push(path);
   return out;
 }
+/** The two small things a skip also sets (the interview has begun, nothing is in focus): put back with the skip only while nobody else
+ *  closed anything since, because a later skip by the user sets them too. */
+const SIDE = [["interview", "inventory"], ["interview", "focus"]];
 /** Put back, one by one, the parts the write changed that are still as the write left them. `kept`: some part was changed since (it stays). */
 export function mergeBack(old: unknown, written: unknown, now: unknown): { reverted: number; value: unknown; kept: boolean } {
   const value = structuredClone(now ?? null);
   let reverted = 0, kept = false;
-  for (const p of changedPaths(old, written)) {
+  const put = (p: string[]) => {
+    const parent = pathGet(value, p.slice(0, -1)), last = p[p.length - 1], was = pathGet(old, p);
+    if (!isObj(parent)) return false;
+    if (was === undefined) delete parent[last]; else parent[last] = structuredClone(was);
+    return true;
+  };
+  const paths = changedPaths(old, written);
+  for (const p of paths) {
     if (!((p[0] === "interview" && (p[1] === "items" || p[1] === "sections")) && p.length >= 3)) continue;   // the rest of the column is not put back piece by piece
     if (!sameJson(pathGet(now, p), pathGet(written, p))) { kept = true; continue; }
-    const parent = pathGet(value, p.slice(0, -1)), last = p[p.length - 1], was = pathGet(old, p);
-    if (!isObj(parent)) continue;
-    if (was === undefined) delete parent[last]; else parent[last] = structuredClone(was);
-    reverted++;
+    if (put(p)) reverted++;
+  }
+  if (reverted > 0) {
+    // the container the write made, now empty, goes too
+    for (const k of ["items", "sections"]) {
+      const c = pathGet(value, ["interview", k]);
+      if (pathGet(old, ["interview", k]) === undefined && isObj(c) && !Object.keys(c).length) delete (pathGet(value, ["interview"]) as Row)[k];
+    }
+    // inventory / focus: only when everything under items and sections is back to what it was before the write
+    const rest = (v: unknown) => JSON.stringify([pathGet(v, ["interview", "items"]) ?? {}, pathGet(v, ["interview", "sections"]) ?? {}]);
+    if (!kept && rest(value) === rest(old)) for (const p of SIDE) if (paths.some((x) => x.join(".") === p.join(".")) && sameJson(pathGet(now, p), pathGet(written, p))) put(p);
   }
   return { reverted, value, kept };
 }

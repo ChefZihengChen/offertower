@@ -9,7 +9,7 @@ import { tFor, type Locale } from "@/lib/i18n";
 import { errorText } from "@/lib/labels";
 import type { Quota } from "@/lib/types";
 import { ApplyButtons, ApplyStop } from "./AutoApply";
-import { toastApplied } from "./applied-undo";
+import { APPLIED_UNDO_MS, toastApplied } from "./applied-undo";
 import { tellMark } from "./batch-store";
 import { ByTag } from "./ByTag";
 import { LookTag, WrongTag } from "./LookTag";
@@ -42,6 +42,10 @@ export function ReadyList({ locale, jobs, quota, ai }: { locale: Locale; jobs: R
   const [order, setOrder] = useState(() => jobs.map((j) => j.cardId));
   const [fresh, setFresh] = useState<number[]>([]);
   const [why, setWhy] = useState<number | null>(null);   // the one row whose explanation is open
+  // rows just marked "I applied": they stay where they are, with their buttons off, until the 5-second Undo is over, so the next row does not
+  // jump under the pointer (a double click would mark it too)
+  const [held, setHeld] = useState<number[]>([]);
+  const hold = (id: number, on: boolean) => setHeld((h) => (on ? (h.includes(id) ? h : [...h, id]) : h.filter((x) => x !== id)));
   if (seen !== jobs) {
     setSeen(jobs);
     const add = jobs.filter((j) => !order.includes(j.cardId)).map((j) => j.cardId);
@@ -49,15 +53,16 @@ export function ReadyList({ locale, jobs, quota, ai }: { locale: Locale; jobs: R
   }
   const at = (j: ReadyJob) => { const i = order.indexOf(j.cardId); return i < 0 ? order.length : i; };
   const rows = [...jobs].sort((a, b) => Number(a.closed) - Number(b.closed) || at(a) - at(b));
-  if (!rows.some((j) => { const s = atNow(live, j).stage; return s === "ready" || s === "closed"; })) return null;
+  if (!held.length && !rows.some((j) => { const s = atNow(live, j).stage; return s === "ready" || s === "closed"; })) return null;
   return (
     <ul data-ready className="mt-3 divide-y divide-slate-200 rounded-lg border border-slate-200 empty:hidden">
-      {rows.map((j) => <ListRow key={j.cardId} id={j.cardId}><ReadyRow locale={locale} job={j} quota={quota} ai={ai} fresh={fresh.includes(j.cardId)} shown={why === j.cardId} show={setWhy} /></ListRow>)}
+      {rows.map((j) => <ListRow key={j.cardId} id={j.cardId}><ReadyRow locale={locale} job={j} quota={quota} ai={ai} fresh={fresh.includes(j.cardId)} shown={why === j.cardId} show={setWhy} held={held.includes(j.cardId)} hold={hold} /></ListRow>)}
     </ul>
   );
 }
 
-function ReadyRow({ locale, job, quota, ai, fresh, shown, show }: { locale: Locale; job: ReadyJob; quota: Quota; ai: string | null; fresh: boolean; shown: boolean; show: (id: number | null) => void }) {
+function ReadyRow({ locale, job, quota, ai, fresh, shown, show, held, hold }: { locale: Locale; job: ReadyJob; quota: Quota; ai: string | null; fresh: boolean; shown: boolean; show: (id: number | null) => void;
+  held: boolean; hold: (id: number, on: boolean) => void }) {
   const t = tFor(locale);
   const s = useJob(job, { locale, quota, view: "apply" });
   const a = useAutoApply(job, shown, show);
@@ -81,10 +86,13 @@ function ReadyRow({ locale, job, quota, ai, fresh, shown, show }: { locale: Loca
     return r.ok;
   }
   async function applied() {
+    if (held) return;
     mine.current = true;
-    if (!(await send("applied"))) { mine.current = false; return; }
+    hold(job.cardId, true);   // this row stays (buttons off) while the Undo is there
+    if (!(await send("applied"))) { mine.current = false; hold(job.cardId, false); return; }
     tellMark(job.cardId, true);   // saved: the extension's batch says the same
-    toastApplied(t, locale, { name, cardId: job.cardId, after: () => { mine.current = false; } });   // 5 seconds, Undo puts it all back
+    window.setTimeout(() => hold(job.cardId, false), APPLIED_UNDO_MS + 300);   // the Undo is over: the row goes
+    toastApplied(t, locale, { name, cardId: job.cardId, after: () => { mine.current = false; hold(job.cardId, false); } });   // 5 seconds, Undo puts it all back
   }
   async function remove() {
     show(null);
@@ -93,6 +101,12 @@ function ReadyRow({ locale, job, quota, ai, fresh, shown, show }: { locale: Loca
     toast({ text: t(`已移除「${name}」`, `${name} removed`), actions: job.written ? [{ text: t("撤销", "Undo"), run: () => void send("restore") }] : undefined });
   }
 
+  // just marked as applied: the row stays in place, said as done, nothing to press
+  if (held && s.stage !== "ready" && s.stage !== "closed") return (
+    <div data-ready-row={job.cardId} data-ready-held className="px-4 py-3 text-slate-500">
+      <p className="break-words"><b className="font-medium">{companyWord(t, job.company)}</b> <span className="text-sm">{job.title}</span> <span className={tag.good}>{t("已投", "Applied")}</span></p>
+    </div>
+  );
   if (s.stage !== "ready" && s.stage !== "closed") return null;
   const closed = s.stage === "closed";
   const small = `inline-flex min-h-10 items-center whitespace-nowrap text-sm sm:min-h-8`;
@@ -114,7 +128,7 @@ function ReadyRow({ locale, job, quota, ai, fresh, shown, show }: { locale: Loca
       <div className="mt-1 flex flex-wrap items-center gap-x-5 max-sm:justify-between">
         {/* a job without a link has "see materials" as its main button already (ApplyButtons) */}
         {job.written && (closed || !!job.posting || canFill(job)) && <Link href={`/apply/${job.cardId}`} aria-label={named(t("看材料", "See materials"))} className={`${small} ${link}`}>{t("看材料", "See materials")}</Link>}
-        {!closed && <button type="button" data-applied onClick={() => void applied()} disabled={busy} aria-label={named(t("我已投", "I applied"))} className={`${small} ${btn.text}`}>{t("我已投", "I applied")}</button>}
+        {!closed && <button type="button" data-applied onClick={() => void applied()} disabled={busy || held} aria-label={named(t("我已投", "I applied"))} className={`${small} ${btn.text}`}>{t("我已投", "I applied")}</button>}
         <button type="button" data-remove onClick={() => void remove()} disabled={busy} aria-label={named(t("移除", "Remove"))} className={`${small} ${btn.text}`}>{t("移除", "Remove")}</button>
         {job.opened && <span className="text-sm text-slate-500 sm:ml-auto">{t(`${job.opened} 打开过`, `Opened ${job.opened}`)}</span>}
       </div>

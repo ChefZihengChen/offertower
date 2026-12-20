@@ -33,9 +33,9 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
   if ("show_no_sponsor" in b) put("show_no_sponsor", b.show_no_sponsor === true);
   // the user's AI hands in a status the app does not know ("F-1"): refused with the ones it knows, never saved as "not answered" while the answer says ok
   // (the page only sends the keys it offers, or null to clear)
-  if (opts.fromAgent && "visa_status" in b && b.visa_status !== null && b.visa_status !== "" && !(typeof b.visa_status === "string" && b.visa_status in VISA))
+  if (opts.fromAgent && "visa_status" in b && b.visa_status !== null && b.visa_status !== "" && !(typeof b.visa_status === "string" && Object.hasOwn(VISA, b.visa_status)))
     return NextResponse.json({ error: "bad_visa_status", valid: Object.keys(VISA) }, { status: 400 });
-  if ("visa_status" in b) put("visa_status", typeof b.visa_status === "string" && b.visa_status in VISA ? b.visa_status : null);
+  if ("visa_status" in b) put("visa_status", typeof b.visa_status === "string" && Object.hasOwn(VISA, b.visa_status) ? b.visa_status : null);
   // DEC-016: the answer to "is your CPT or OPT approved?" belongs to the F-1 student status: any other status voids it
   let dropF1Work = "visa_status" in b && b.visa_status !== "f1_student";
   if ("f1_work" in b) {
@@ -49,6 +49,12 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
     }
   }
   if ("grad_date" in b) put("grad_date", typeof b.grad_date === "string" && /^\d{4}-\d{2}$/.test(b.grad_date) ? `${b.grad_date}-01` : null, "::date");
+  // values the app does not know are left out, and said (the user's AI otherwise believes they were saved)
+  const unknownValues: Record<string, string[]> = {};
+  for (const [k, known] of [["target_roles", FUNCTION], ["target_places", PLACES]] as const) {
+    const bad = (Array.isArray(b[k]) ? b[k] as unknown[] : []).filter((r) => !(typeof r === "string" && Object.hasOwn(known, r))).map((r) => String(r).slice(0, 40));
+    if (bad.length) unknownValues[k] = bad;
+  }
   if ("target_roles" in b) put("target_roles", (Array.isArray(b.target_roles) ? b.target_roles : []).filter((r) => typeof r === "string" && r in FUNCTION), "::text[]");
   if ("target_places" in b) put("target_places", (Array.isArray(b.target_places) ? b.target_places : []).filter((r) => typeof r === "string" && r in PLACES), "::text[]");
   for (const k of ["school", "major", "display_name"]) if (k in b) put(k, str(b[k]));
@@ -145,5 +151,6 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
     fetch_jobs: p.onboarding?.fetch_jobs ?? null,
     apply_auth: applyAuth(p.onboarding), f1_work: f1Work(p.onboarding), email_alerts: p.onboarding?.email_alerts ?? null,
     notice_read_at: p.onboarding?.notice_read_at ?? null,
+    ...(Object.keys(unknownValues).length ? { not_saved_values: unknownValues, not_saved_note: "These values are not ones the app knows, so they were left out; the rest was saved. Use the lists in `profile get` (allowed)." } : {}),
     ...(ignored.length ? { ignored, ignored_note: "There is no daily goal or list view any more: these were not saved." } : {}) });
 }

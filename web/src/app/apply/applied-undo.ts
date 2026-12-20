@@ -1,4 +1,4 @@
-import { toast } from "@/components/Toast";
+import { announce, toast } from "@/components/Toast";
 import { press } from "@/components/useStages";
 import type { Locale, T } from "@/lib/i18n";
 import { errorText } from "@/lib/labels";
@@ -21,6 +21,7 @@ export function toastApplied(t: T, locale: Locale, o: { name: string; cardId: nu
         const r = await press({ cardId: o.cardId }, "undo_applied");
         if (!r.ok) { toast({ bad: true, text: errorText(locale, r.code) }); return; }
         tellMark(o.cardId, false);
+        announce(t(`${o.name}：已撤销「已投」`, `${o.name}: "Applied" undone`));   // for a screen reader, after the earlier "Applied"
         o.after?.();
       } },
       { text: t("去投递跟进 →", "See Applications →"), href: `/track#job-${o.cardId}` },

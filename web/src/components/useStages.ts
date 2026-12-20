@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { tFor, type Locale } from "@/lib/i18n";
-import { errorText, type Reply } from "@/lib/labels";
+import { replyErrorText, type Reply } from "@/lib/labels";
 import type { Auto, Stage } from "@/lib/queue";
 import type { Quota } from "@/lib/types";
 import { pausedJobs } from "./guard-text";
@@ -189,7 +189,7 @@ export function useJob(job: Job, o: { locale: Locale; quota?: Quota; view?: stri
     if (r.ok) return true;
     if (!r.data || !("stage" in r.data)) put(ref, was);
     if (r.code === "job_closed") { setShut(true); return false; }
-    toast({ bad: true, text: whyNotMade(t, r.code)?.text ?? errorText(locale, r.code) });
+    toast({ bad: true, text: whyNotMade(t, r.code)?.text ?? replyErrorText(locale, r) });
     return false;
   }
   /** "改由网页来做": the chat AI's task is void and the page's own run does it. True when it went through. */
@@ -200,7 +200,8 @@ export function useJob(job: Job, o: { locale: Locale; quota?: Quota; view?: stri
     const r = await press(ref, "takeover", extra);
     setDoing(null);
     if (r.ok) return true;
-    toast({ bad: true, text: whyNotMade(t, r.code)?.text ?? errorText(locale, r.code) });
+    // (a 409 brings the job's newer state with it: the page already shows it)
+    toast({ bad: true, text: whyNotMade(t, r.code)?.text ?? replyErrorText(locale, r) });
     return false;
   }
   const pause = () => quick("pause", { stage: at.stage === "ready" ? "ready" : "paused", auto: at.auto && { ...at.auto, state: "paused", error: null } });

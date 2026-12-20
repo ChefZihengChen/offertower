@@ -644,7 +644,7 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
     }
     case "facts_add": {
       const n = added(it.detail, "facts"), f = profileFields(t, it.detail);
-      const head = n ? t(`在档案里加了 ${n} 条经历`, `Added ${things(n, "fact", "facts")} to your profile`) : t("在档案里加了经历", "Added facts to your profile");
+      const head = n ? t(`在档案里加了 ${n} 条内容`, `Added ${things(n, "fact", "facts")} to your profile`) : t("在档案里加了内容", "Added facts to your profile");   // (the facts are experiences, education and skills: not all "经历")
       return f.length ? t(`${head}，并填了${listNames(t, f)}`, `${head}, and filled in ${listNames(t, f)}`) : head;
     }
     // the lists of how things are written (lib/writing.ts): the action only, never the words

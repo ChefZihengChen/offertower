@@ -461,7 +461,7 @@ test("each record line says what exactly: the job, how many facts, which fields;
   const facts = { tables: [{ table: "facts", added: 4, changed: 0, removed: 0 }, { table: "profiles", added: 0, changed: 1, removed: 0, columns: ["degree", "major", "school"] }], jobIds: [] };
   const prof = { tables: [{ table: "profiles", added: 0, changed: 1, removed: 0, columns: ["grad_date", "needs_sponsor", "onboarded_at", "resume_header", "target_places", "target_roles", "visa_status"] }], jobIds: [] };
   assert.equal(X.actionText(zh, row({ action: "jobs_add" }), job), `加了一个岗位：${job}`);
-  assert.equal(X.actionText(zh, row({ action: "facts_add", detail: facts }), ""), "在档案里加了 4 条经历，并填了学位、专业、学校");
+  assert.equal(X.actionText(zh, row({ action: "facts_add", detail: facts }), ""), "在档案里加了 4 条内容，并填了学位、专业、学校");
   assert.equal(X.actionText(en, row({ action: "facts_add", detail: facts }), ""), "Added 4 facts to your profile, and filled in degree, major, school");
   // field codes in the profile page's words; a stamp is not named; more than three: the first three and the count
   assert.equal(X.actionText(zh, row({ action: "profile_set", detail: prof }), ""), "改了你的档案：毕业时间、要不要工作签证担保、简历抬头等 6 项");
@@ -481,7 +481,7 @@ test("each record line says what exactly: the job, how many facts, which fields;
   assert.match(page, /failKind\(i\) === "refused" \|\| failKind\(i\) === "stopped"/, "the stops filter is the same as the titles");
   // take-back and change-of-mind lines name what they are about
   assert.equal(X.actionText(zh, row({ action: "undo", who: "user" }), "", `加了一个岗位：${job}`), `撤回了「加了一个岗位：${job}」`);
-  assert.equal(X.actionText(zh, row({ action: "undo_cancel", who: "user" }), "", "在档案里加了 4 条经历"), "点了「不撤了」，放回了「在档案里加了 4 条经历」");
+  assert.equal(X.actionText(zh, row({ action: "undo_cancel", who: "user" }), "", "在档案里加了 4 条内容"), "点了「不撤了」，放回了「在档案里加了 4 条内容」");
   assert.match(page, /targetRun/);
   // the popup warns above the red button when a profile set up today would be emptied
   assert.equal(X.clearsText(zh, { profile: true, facts: true }), "这会把今天建的档案也清空：档案和经历都会变回空的，要重新建档。");

@@ -543,3 +543,27 @@ test("interview skip: the AI closes e1, the user closes p1 on the page; taking b
   assert.ok(u2.partial.some((p) => p.why === "changed_since"));
   assert.deepEqual((await state()).items.exp2, { done: false });
 });
+
+test("interview skip: the AI is the FIRST to close anything (it makes interview.items), the user closes another on the page; the AI's is taken back, the user's stays, and the side fields go back only when nobody else closed anything", async () => {
+  const g = newGuard();
+  const state = async () => (await db.q("select onboarding->'interview' as s from profiles where user_id = $1", [U]))[0].s;
+  const close = (key, extra = {}) => async () => { await db.q(`update profiles set onboarding = jsonb_set(coalesce(onboarding, '{}'::jsonb), '{interview}',
+    (coalesce(onboarding->'interview', '{}'::jsonb) || '{"inventory": true, "focus": null}'::jsonb) || jsonb_build_object('items', coalesce(onboarding->'interview'->'items', '{}'::jsonb) || $2::jsonb)) where user_id = $1`,
+    [U, JSON.stringify({ [key]: { done: true, skipped: true, ...extra } })]); };
+  await db.q("update profiles set onboarding = '{}'::jsonb where user_id = $1", [U]);
+  const runId = await run(g, "POST interview +", { item: "e1" }, ["interview", "skip", "e1"], close("exp1"));
+  await close("exp2")();   // the user, on the page
+  const u = await g.undoRun(runId);
+  assert.deepEqual(u.refused, []);
+  assert.deepEqual(u.partial, []);
+  let s = await state();
+  assert.equal(s.items.exp1, undefined, "e1 is open again");
+  assert.deepEqual(s.items.exp2, { done: true, skipped: true }, "e2 stays closed");
+  assert.equal(s.inventory, true, "somebody else closed one since: the interview has begun for them");
+  // nobody else: the whole interview state goes back to before the AI
+  await db.q("update profiles set onboarding = '{}'::jsonb where user_id = $1", [U]);
+  const run2 = await run(g, "POST interview +", { item: "e1" }, ["interview", "skip", "e1"], close("exp1"));
+  await g.undoRun(run2);
+  s = await state();
+  assert.deepEqual(s ?? {}, {}, "inventory, focus and the empty items are gone with it");
+});

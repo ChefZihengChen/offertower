@@ -91,7 +91,12 @@ export function progressLine(locale: Locale, plan: PlanView): string {
   const cur = plan.items.find((i) => i.id === plan.current);
   if (plan.complete) return t("访谈完成", "Interview complete");
   if (!plan.inventory || !all) return t("第一步：盘点经历", "Step one: the inventory");
-  if (cur) return t(`第 ${done + 1} 段，共 ${all} 段 · ${orgOf(locale, cur)}`, `Experience ${done + 1} of ${all} · ${cur.org}`);
+  // named by the item's own number, as the AI activity page and `interview next` do (e3 is "experience 3"), then how many are done
+  if (cur) {
+    const n = /^[epd](\d+)$/.exec(cur.id)?.[1] ?? String(done + 1);
+    const what = cur.kind === "project" ? t(`第 ${n} 个项目`, `Project ${n}`) : cur.kind === "education" ? t(`第 ${n} 段教育`, `Education ${n}`) : t(`第 ${n} 段经历`, `Experience ${n}`);
+    return `${what} · ${orgOf(locale, cur)}${t(`（已完成 ${done}/${all}）`, ` (${done} of ${all} done)`)}`;
+  }
   const s = SECTIONS.find((x) => !plan.sections[x]);
   return t(`${all} 段经历已问完 · ${s ? SECTION_LABEL[s].zh : ""}`, `${all} experiences done · ${s ? SECTION_LABEL[s].en : ""}`);
 }
