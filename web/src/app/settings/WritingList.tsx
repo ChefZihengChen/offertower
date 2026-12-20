@@ -19,7 +19,9 @@ export type WritingListData = { area: WritingArea; items: WritingItem[]; count: 
 type Words = { zh: string; en: string };
 type Conflict = { kind: "changed"; current: WritingItem; loud: boolean } | { kind: "gone"; at: string | null; by: Who | null; loud: boolean };
 /** An item being changed (or the new one, id NEW). item, index: what it was and where, so the box stays put when the item is gone. */
-type Draft = { text: string; base: string; version: number; item: WritingItem | null; index: number; err: string | null; saving: boolean; conflict: Conflict | null };
+type Draft = { text: string; base: string; version: number; item: WritingItem | null; index: number; err: string | null; saving: boolean; conflict: Conflict | null;
+  /** Esc was pressed with words typed: asked once whether to throw them away (a second Esc does; typing goes on and clears the question) */
+  discard?: boolean };
 /** A deleted item: a dashed bar in its place, with Undo. */
 type Bar = { id: string; text: string; version: number; index: number; height: number; err: string | null; busy: boolean };
 type ResetBar = { defaults: number; added: number; changed: number; undo: unknown; err: string | null; busy: boolean };
@@ -177,6 +179,9 @@ export function WritingList({ locale, area, initial, locked, lockedTitle, locked
     focus(`[data-editor="${NEW}"]`);
   }
   function cancel(id: string) {
+    // words were typed (or changed): Esc does not throw them away at once; it asks, and a second Esc does. Nothing changed: it closes, as before.
+    const d = draftsRef.current[id];
+    if (d && !d.saving && !d.discard && one(d.text) !== (id === NEW ? "" : one(d.base))) { put(id, { discard: true }); return; }
     drop(id);
     focus(id === NEW ? "[data-add]" : `[data-edit="${id}"]`);
   }
@@ -334,7 +339,7 @@ export function WritingList({ locale, area, initial, locked, lockedTitle, locked
           aria-label={id === NEW ? t(`新的第 ${n} 条`, `New item ${n}`) : t(`第 ${n} 条`, `Item ${n}`)}
           aria-invalid={over || !!d.err || undefined} aria-describedby={[hint, over && count, d.err && err].filter(Boolean).join(" ")}
           placeholder={id === NEW ? (area === "resume" ? t("例如：技能里 SQL 放第一个", "e.g. Put SQL first in skills") : t("例如：why company 两三句就够", "e.g. Keep \"why this company\" to two or three sentences")) : undefined}
-          onChange={(e) => put(id, { text: e.target.value.replace(/\s*[\r\n]+\s*/g, " "), err: null })}
+          onChange={(e) => put(id, { text: e.target.value.replace(/\s*[\r\n]+\s*/g, " "), err: null, discard: false })}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;
             if (e.key === "Enter") { e.preventDefault(); void commit(id, "enter"); }
@@ -348,6 +353,7 @@ export function WritingList({ locale, area, initial, locked, lockedTitle, locked
           <span aria-hidden={!d.saving} className={`text-sm text-slate-600 transition-opacity duration-0 ${d.saving ? "opacity-100 delay-300" : "opacity-0"}`}>{t("正在保存…", "Saving…")}</span>
           {len > SOON && <span id={count} data-count className={`ml-auto text-xs tabular-nums ${over ? "font-medium text-rose-700" : "text-slate-500"}`}>{len} / {maxText}</span>}
         </div>
+        {d.discard && <p data-discard role="alert" className="mt-1 text-sm font-medium text-amber-900">{t("放弃刚打的字吗？再按一次 Esc 放弃；想留着就接着打字，按回车存。", "Throw away what you typed? Press Esc again to discard it; keep typing to keep it, Enter saves.")}</p>}
         {d.err && <p id={err} role="alert" className="mt-1 text-sm text-rose-700">{d.err}</p>}
         {c && (
           <div data-conflict={c.kind} role={c.loud ? "alert" : "status"} className={`mt-2 ${box.attention} p-3`}>

@@ -61,9 +61,7 @@
     ".next-test-want-undo/types/**/*.ts",
     ".next-test-want-undo/dev/types/**/*.ts",
     ".next-test-co/types/**/*.ts",
-    ".next-test-co/dev/types/**/*.ts",
-    ".next-night/types/**/*.ts",
-    ".next-night/dev/types/**/*.ts"
+    ".next-test-co/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
