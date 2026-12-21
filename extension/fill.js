@@ -124,7 +124,44 @@
     return !!flat(s1) && flat(s1) === flat(s2);
   }
 
-  async function setText(el, v) {
+  /** A phone number split for the North American plan: { cc: "1", national: "6175550123" } for "+1 617 555 0123", "16175550123",
+   *  "(617) 555-0123" (no code written: taken as national); null for anything else (+86, +44, a short or odd number), which is
+   *  never cut. */
+  function nanp(s) {
+    const t = String(s == null ? "" : s).trim();
+    const d = t.replace(/\D/g, "");
+    if (t.startsWith("+")) return d.length === 11 && d[0] === "1" ? { cc: "1", national: d.slice(1) } : null;
+    if (d.length === 11 && d[0] === "1") return { cc: "1", national: d.slice(1) };
+    if (d.length === 10) return { cc: "", national: d };
+    return null;
+  }
+  /** Does this phone box sit next to a control of its own for the country (a dropdown, intl-tel-input's flag)? Then the box holds the
+   *  national number only. Looked for in the box's own wrapper, a few levels up, never past one that holds another text box. */
+  function hasCountryControl(el) {
+    if (!el || !el.closest) return false;
+    const CC = /country|dial|calling|phone-?code|flag/i;
+    const isCtl = (c) => c !== el && !c.contains(el) && !el.contains(c) && (c.matches('select, [role="combobox"], button, [class*="selected-flag" i], [class*="flag" i]')
+      && CC.test(`${c.id || ""} ${c.getAttribute("name") || ""} ${c.getAttribute("data-automation-id") || ""} ${c.getAttribute("aria-label") || ""} ${typeof c.className === "string" ? c.className : ""}`));
+    let up = el.parentElement;
+    for (let i = 0; i < 4 && up && up !== document.body && up.tagName !== "FORM"; i++, up = up.parentElement) {
+      if (up.matches("fieldset, [role='group']") && i > 0) break;
+      if ([...up.querySelectorAll("*")].some(isCtl)) return true;
+      const others = [...up.querySelectorAll('input:not([type="hidden"]):not([type="file"]), textarea')]
+        .filter((x) => x !== el && x.getAttribute("role") !== "combobox" && !CC.test(`${x.id || ""} ${x.name || ""} ${x.getAttribute("aria-label") || ""}`));
+      if (others.length) return false;
+    }
+    return false;
+  }
+  /** What to write into a phone box: the national number when the form has its own country control (or `national` says so: Workday's
+   *  phone box is always national), the whole number as written otherwise. A number that is not +1 is never cut. */
+  function phoneToWrite(el, v, national) {
+    const p = nanp(v);
+    if (!p || !p.cc && String(v).trim().startsWith("+")) return v;
+    return p.cc && (national || hasCountryControl(el)) ? p.national : v;
+  }
+
+  async function setText(el, v, opts) {
+    if (isPhone(el) && el.type !== "hidden") v = phoneToWrite(el, v, !!(opts && opts.national));
     // when the cursor is in another box (the person's), this one is written without taking the cursor: no focus, no blur
     const other = typeof document !== "undefined" && isFieldEl(document.activeElement) && document.activeElement !== el;
     if (!other) el.focus();

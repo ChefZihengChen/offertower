@@ -213,13 +213,13 @@
     if (J.isPhone(ctl)) return J.sameValue(ctl, ctl.value, answer);
     return J.sameText(ctl.value, answer);
   }
-  async function text(id, v) {
+  async function text(id, v, opts) {
     const el = A(id);
     if (stopped || !el || !v) return;
     if (el.value) { takeOver(el, false, v); return; }        // never overwrite what is there
     await ok();
     if (el.value) { takeOver(el, false, v); return; }        // (typed while the app was being asked)
-    if (await J.setText(el, v)) { filled++; wrote(el); }
+    if (await J.setText(el, v, opts)) { filled++; wrote(el); }
     else todo.set(labelOf(el), { kind: "failed" });
   }
   /** Workday's dropdown: a button that opens a list of [role=option]. */
@@ -324,7 +324,7 @@
     await text("legalNameSection_firstName", P.first);
     await text("legalNameSection_lastName", P.last);
     await text("email", P.email);
-    await text("phone-number", P.phone);
+    await text("phone-number", P.phone, { national: true });      // (its country code is a dropdown of its own: the box holds the national number)
     await text("addressSection_addressLine1", P.address1);
     await text("addressSection_city", P.city);
     await text("addressSection_postalCode", P.postal);
