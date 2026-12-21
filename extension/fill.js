@@ -606,6 +606,9 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
   const LIMITS_SIDE = /\b(?:without (?:any )?(?:restrictions?|limitations?|time limits?)(?: or (?:any )?(?:time )?(?:restrictions?|limitations?|limits?))?|with no (?:time limits?|restrictions?|limitations?)|on an? (?:permanent|indefinite|unrestricted) basis|permanently|permanent(?= (?:work )?authorization)|indefinitely|unrestricted|for any usa employer|for any employer|with any employer)\b/g;
   const WV = "(?:authorized|eligible|permitted|allowed|able|entitled)", NEED = "(?:require|need)";
   const SIDE = [
+    /\b(?:now|today|currently|at this time|at present|presently|right now) (?:and )?or (?:at any (?:time|point) )?in (?:the )?future\b/g,
+    /(\bwill you )ever\b/g,
+    /\bif (?:you are )?(?:hired|employed|selected|offered (?:the|this|a) (?:job|position|role))\b/g,
     /\b(?:now or in the future|now or in future|in the future|in future|at any time in the future|at this time|at present|presently|currently|right now)\b/g,
     /\b(?:legally|lawfully|legal|valid)\b/g,
     /\b(?:in|within) (?:the )?usa\b|\bthe usa\b/g,
@@ -617,7 +620,15 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
     /\bfor (?:an? )?(?:employment |work )?visa(?: status)?(?: to (?:remain|stay|continue|work)(?: in your current location)?)?\b/g,   // before the next: "sponsorship for employment visa status"
   ];
   // words that follow "sponsorship" and say nothing more; the word itself stays
-  const SPONSOR_TAIL = /\bsponsorship (?:to (?:continue )?(?:work|working|be employed|be hired)|for (?:work |employment )?authorization|for employment)\b/g;
+  const SPONSOR_TAIL = new RegExp("\\bsponsorship (?:" + [
+    "from (?:us|(?:an? |your |any |the |our )?(?:employer|company))",
+    // "to obtain, extend or renew your work authorization": what sponsorship is for, in other words
+    "(?:in order )?to (?:(?:obtain|extend|renew|maintain|or|and) )+(?:your |my )?(?:current )?(?:(?:work|employment) (?:authorization|eligibility)|(?:work |employment |immigration )?(?:visa|status)|authorization to work)",
+    "(?:in order )?to (?:continue |remain |stay |maintain )?(?:(?:your |my )(?:current )?)?(?:work|working|be employed|be hired|employment|employed)",
+    "for (?:work |employment )?authorization", "for employment",
+  ].join("|") + ")\\b", "g");
+  // last, when every longer time phrase is out: "authorized to work in the US today", "sponsorship ... with us"
+  const LAST = [/\b(?:with|at) (?:us|this company|the company|our company)\b/g, /\b(?:as of )?(?:today|now)\b/g];
   // [whole sentence, what it asks]
   const CORES = [
     [new RegExp(`^(?:are you|am i) ${WV} to work$`), "authorized"],
@@ -628,7 +639,7 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
     [/^is sponsorship (?:required|needed)(?: for you)?$/, "need"],
     [new RegExp(`^(?:will|would|do|does) you ${NEED} (?:us|our company|the company|this company|the employer) to commence an immigration case in order to employ you$`), "need"],   // "require Acme to commence ("sponsor") an immigration case ..."
     [new RegExp(`^(?:will|would|do) you ${NEED} (?:the company|this company|our company|the employer|us) to sponsor you(?: (?:for )?(?:an? )?(?:work visa|visa|employment visa))?$`), "need"],
-    [new RegExp(`^(?:will|would|do) you ${NEED} (?:the company|this company|our company|the employer|us) to (?:commence|initiate|file|start|begin)(?: sponsor| sponsorship)? an? (?:immigration|visa) (?:case|petition|process)(?: in order)? to (?:employ|hire) you$`), "need"],
+    [new RegExp(`^(?:will|would|do) you ${NEED} (?:the company|this company|our company|the employer|us) to (?:commence|initiate|file|start|begin|sponsor)(?: sponsor| sponsorship)? an? (?:immigration|visa) (?:case|petition|process)(?: in order)? to (?:employ|hire) you$`), "need"],
     [new RegExp(`^i (?:will |do |would )?${NEED} sponsorship$`), "need"],
     [new RegExp(`^(?:are you|am i) ${WV} to work without sponsorship$`), "free"],
     [/^(?:can|could) you work without sponsorship$/, "free"],
@@ -713,12 +724,12 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
     s = s.replace(/\bdo you now or will you(?: in the future)? /, "do you ");
     let limits = false;
     s = s.replace(LIMITS_SIDE, () => { limits = true; return " "; });
-    for (const re of SIDE) s = s.replace(re, " ");
+    for (const re of SIDE) s = s.replace(re, (whole, keep) => (typeof keep === "string" ? keep : " ")).replace(/\s+/g, " ");
     s = s.replace(/\s+/g, " ").trim();
     // the job's own company, as the sentence may write it (sameCompany); no other name counts
     if (company && String(company).trim()) {
       // "for <company>": only the words that are the company's name go (companySpan); every other word stays and is judged with the sentence
-      s = s.replace(/\bfor ((?:[a-z0-9&']+ ?){1,6})/g, (whole, run) => {
+      s = s.replace(/\b(?:for|with|at) ((?:[a-z0-9&']+ ?){1,6})/g, (whole, run) => {
         const words = run.trim().split(" ");
         const n = companySpan(words, company);
         return n > 0 ? " " + words.slice(n).join(" ") + " " : whole;
@@ -726,7 +737,9 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
       // it stands for "the company" where the sentence names who is to sponsor
       s = s.replace(/\b(require|need) ((?:[a-z0-9&']+ ){1,6}?)to\b/, (whole, v, name) => (sameCompany(name.trim(), company) ? `${v} the company to` : whole));
     }
-    s = s.replace(/\s+/g, " ").replace(SPONSOR_TAIL, "sponsorship");
+    // twice: a tail may stand behind another ("sponsorship from an employer to continue working")
+    for (let i = 0; i < 2; i++) s = s.replace(/\s+/g, " ").replace(SPONSOR_TAIL, "sponsorship");
+    for (const re of LAST) s = s.replace(re, " ");
     s = s.replace(/\s+/g, " ").trim();
     if (BOTH_CORE.test(s)) return { what: "free", both: true, limits };
     for (const [re, what] of CORES) if (re.test(s)) return { what, both: false, limits };
@@ -793,7 +806,7 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
     if (!seen || seen.limits) return blank;
     // The profile says whether sponsorship is needed "now or in the future". A question about the future alone is not
     // settled by it; a question about now alone is settled only by "never needed" (the profile's No).
-    const future = /\bfuture\b/.test(flat), nowWord = /\b(?:now|currently|current|at this time|at present|presently|right now|today)\b/.test(flat);
+    const future = /\bfuture\b/.test(flat), nowWord = /\b(?:now|currently|current(?! (?:location|status|visa(?! sponsorship)|(?:work|employment|immigration) (?:authorization|eligibility|visa|status))\b)|at this time|at present|presently|right now|today)\b/.test(flat);
     // (about the future only: sponsorship is settled by the profile, authorization is not)
     if (future && !nowWord && (seen.what === "authorized" || seen.both)) return blank;
     const nowOnly = nowWord && !future;
