@@ -6,6 +6,7 @@ import { f1Work, f1WorkMissing } from "./work-auth";
 import { UNKNOWN_COMPANY } from "@/app/add/posting";
 import { onlyFields, profileForAi, TASK_GET_FIELDS } from "./guard/fields";
 import { FACT_KINDS, resolveCategory } from "./fact-kinds";
+import { missingDates } from "./fact-groups";
 import { categoriesOf, change as changeFact, removeFact } from "./facts-change";
 import { writing } from "./writing-server";
 import { agentDrafts, openQuestions } from "@/app/apply/form-pack";
@@ -171,9 +172,21 @@ export async function factsAdd(userId: string, body: Record<string, unknown>): P
   });
   if (bad.length) return needs("bad_facts", { problems: bad, message: "Nothing was saved. Fix these and send again." });
   const r = await saveSourcedFacts(userId, source, facts);
-  const dropped = r.dropped.map((f) => ({ statement: f.statement, problem: "its quote is not in source: a fact must come from the user's own words" }));
-  if (!r.added) return needs("nothing_saved", { dropped, full: r.full });
-  return ok({ added: r.added, dropped, full: r.full });
+  const dropped = [
+    ...r.dropped.map((f) => ({ statement: f.statement, code: "not_in_source", problem: "its quote is not in source: a fact must come from the user's own words" })),
+    // one degree is one fact: what this one says more goes into the fact that is there
+    ...r.same.map(({ fact: f, id, more, differ }) => ({ statement: f.statement, code: "same_education", existing: id, more, differ,
+      problem: Object.keys(differ).length ? `Fact ${id} already has this degree and says something else (differ: [on file, in yours]). Ask the user which is right, then put it into fact ${id} with facts edit.`
+        : Object.keys(more).length ? `Fact ${id} already has this degree. Put what is new (more) into it with facts edit; do not add it again.`
+        : `Fact ${id} already has this degree and these dates.`,
+      also: "A grade, courses or honours in this sentence that no fact has yet: add each as its own fact (kind education, role \"GPA\", \"Coursework\" or \"Honors\"). If the user says it really is another degree, they can add it on the profile page." })),
+  ];
+  // a degree without its dates: the user is asked, nothing is filled in for them
+  const now = r.added || r.same.length ? await getFacts(userId) : [];
+  const ask = now.flatMap((f) => { const missing = missingDates(f); return missing.length ? [{ id: f.id, school: f.content.org ?? f.section, degree: f.content.role ?? null, missing }] : []; });
+  const asks = ask.length ? { ask_dates: ask, ask_dates_note: "These degrees have no start or end date. Ask the user once, in a message of its own, and put the answer in with facts edit. Never work a date out yourself; if they do not want to give it, leave it." } : {};
+  if (!r.added) return needs("nothing_saved", { dropped, full: r.full, ...asks });
+  return ok({ added: r.added, dropped, full: r.full, ...asks });
 }
 
 export async function interviewNext(userId: string): Promise<Out> {
@@ -288,6 +301,8 @@ const taskOf = (userId: string, id: number) =>
 
 /** A fact as an AI sees it: without what the user corrected, and then without the quote it stood in (lib/types.ts quote_before). */
 const factView = (f: Fact) => ({ id: f.id, kind: f.kind, ...f.content, quote: f.content.quote_before ? undefined : f.content.quote, quote_before: undefined, was: undefined, gone_dates: undefined, dates_told: undefined,
+  apart: undefined, no_dates: undefined, merged: undefined,
+  ...(f.content.under ? { under_note: `The user says this was done in the job, project or degree of fact ${f.content.under}: write it under that one only.` } : {}),
   ...(oldDateIn(f) ? { dates_note: "The user has corrected the dates since: only start and end count, not the date in this statement." } : {}) });
 /** The facts as a task carries them. The page's own run asks again before every step (lib/tailor-run.ts). */
 export const taskFacts = (facts: Fact[]) => ({ facts: facts.map(factView), needs_english: facts.filter(needsEnglish).map((f) => f.id) });

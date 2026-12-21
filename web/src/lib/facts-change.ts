@@ -1,17 +1,19 @@
 import "server-only";
-import { json, one, q } from "./db";
+import { json, one, q, tx } from "./db";
 import { factsOnFile } from "./feed";
+import { isPart, isPlace, orgKey } from "./fact-groups";
 import { categoryText, resolveCategory } from "./fact-kinds";
 import { untag } from "./interview";
 import { MAX_FACTS } from "./required";
 import { leftBehind } from "./resume";
+import type { Fact } from "./types";
 
 // The user's own changes to facts (PRD F5): add, edit, delete. The web page (app/api/facts) and the user's AI (`facts edit`,
 // `facts remove`, lib/agent.ts) change a fact the same way, here: an edited or added fact is confirmed (the model may not change it),
 // what it said before is kept (was), its English rendering goes when its words change, and what another fact read from the same
 // words still backs is kept beside it (leftBehind).
 
-export type Body = { id?: unknown; delete?: unknown; kind?: unknown; org?: unknown; role?: unknown; start?: unknown; end?: unknown; statement?: unknown; category?: unknown; section?: unknown };
+export type Body = { id?: unknown; delete?: unknown; kind?: unknown; org?: unknown; role?: unknown; start?: unknown; end?: unknown; statement?: unknown; category?: unknown; section?: unknown; under?: unknown };
 export type Result = { status: number; body: Record<string, unknown> };
 const done = (status: number, body: Record<string, unknown>): Result => ({ status, body });
 
@@ -33,6 +35,38 @@ export async function removeFact(userId: string, id: number): Promise<boolean> {
   return true;
 }
 
+const bodyOf = (f: Fact): Body => ({ id: f.id, kind: f.kind, category: f.content.category, statement: f.content.statement, org: f.content.org ?? f.section, role: f.content.role, start: f.content.start, end: f.content.end });
+const throwing = (r: Result) => { if (r.status !== 200) throw new Error(`fact not changed: ${String(r.body.error)}`); };
+
+/** A change on the page that the user was asked to make to what stands under the fact too: `also`, the numbers of those facts. Deleted:
+ *  they go with it. Given another name of company, project or school: they get that name. All of it or nothing. */
+export function changeWith(userId: string, b: Body, also: unknown): Promise<Result> {
+  const ids = Array.isArray(also) ? also.filter((n): n is number => Number.isInteger(n) && n !== b.id) : [];
+  return tx(async () => {
+    const before = ids.length ? (await factsOnFile(userId)).filter((f) => ids.includes(f.id) && isPart(f)) : [];
+    const r = await change(userId, b);
+    if (r.status !== 200) return r;
+    for (const f of before) {
+      if (b.delete) await removeFact(userId, f.id);
+      else throwing(await change(userId, { ...bodyOf(f), org: b.org, under: f.content.under === b.id ? b.id : undefined }));
+    }
+    return r;
+  });
+}
+
+/** "Move under ...": the user says which job, project or degree something belongs to. When it named another place, or none, it gets the
+ *  name of this one: a resume prints a line under an employer only when its fact names that employer (lib/resume.ts check). */
+export function placeFact(userId: string, id: unknown, under: unknown): Promise<Result> {
+  return tx(async () => {
+    const all = await factsOnFile(userId), f = all.find((x) => x.id === id && isPart(x)), to = all.find((x) => x.id === under && x.id !== id && isPlace(x));
+    if (!f) return done(404, { error: "not_found" });
+    if (!to) return done(400, { error: "bad_place" });
+    if (orgKey(to) && orgKey(to) !== orgKey(f)) return change(userId, { ...bodyOf(f), org: to.content.org ?? to.section, under: to.id });
+    await q("update facts set content = content || jsonb_build_object('under', $3::int) where id = $1 and user_id = $2", [f.id, userId, to.id]);
+    return done(200, { ok: true });
+  });
+}
+
 export async function change(userId: string, b: Body): Promise<Result> {
   const id = Number.isInteger(b.id) && (b.id as number) > 0 ? (b.id as number) : null;
   if (b.id != null && !id) return done(400, { error: "bad_request" });
@@ -52,7 +86,12 @@ export async function change(userId: string, b: Body): Promise<Result> {
   const r = resolveCategory(text(b.kind), named, await categoriesOf(userId));
   if (!r.ok) return done(400, { error: r.code });
   const { kind, category } = r;
-  const content = { statement, org: s(b.org), role: s(b.role), start: s(b.start), end: s(b.end), numbers, ...(category ? { category } : {}) };
+  // under: the job, project or degree the user puts it under (lib/fact-groups.ts); null: back to the one of its name. One that is not
+  // theirs, or is no such fact, is refused
+  const place = b.under == null ? null : (await factsOnFile(userId)).find((f) => f.id === b.under && f.id !== id && isPlace(f));
+  if (b.under != null && !place) return done(400, { error: "bad_place" });
+  const org = s(b.org) ?? (place ? s(place.content.org ?? place.section) : null);
+  const content = { statement, org, role: s(b.role), start: s(b.start), end: s(b.end), numbers, ...(category ? { category } : {}), ...(place ? { under: place.id } : {}) };
   if (id) {
     // One statement: the new fields replace the old ones. What the fact said before is kept beside it (was): the words it was read
     // from (quote) back a resume too, here and beside the other facts read from them, and the values the user has changed must
@@ -75,9 +114,11 @@ export async function change(userId: string, b: Body): Promise<Result> {
                 - (case when content->>'org' is distinct from ($5::jsonb)->>'org' then 'org_orig' else '' end)
                 - (case when content->>'role' is distinct from ($5::jsonb)->>'role' then 'role_orig' else '' end)
                 - (case when ($5::jsonb) ? 'category' then '' else 'category' end)
+                - (case when $6::boolean or content->>'org' is distinct from ($5::jsonb)->>'org' then 'under' else '' end)
+                - (case when ${changed} or kind <> $3 then 'merged' else '' end)
               ) || $5::jsonb
                 || (case when ${changed} then jsonb_build_object('was', coalesce(content->'was', '[]'::jsonb) || ${before}) else '{}'::jsonb end)
-        where id = $1 and user_id = $2 returning id::int`, [id, userId, kind, s(b.org), json(content)]);
+        where id = $1 and user_id = $2 returning id::int`, [id, userId, kind, org, json(content), b.under === null]);
     if (!row) return done(404, { error: "not_found" });
     return done(200, { ok: true });
   }
@@ -86,7 +127,7 @@ export async function change(userId: string, b: Body): Promise<Result> {
   const row = await one<{ id: number }>(
     `insert into facts (user_id, kind, section, content, confirmed)
      select $1::uuid, $2::text, $3::text, $4::jsonb, true where (select count(*) from facts where user_id = $1::uuid) < $5::int
-     returning id::int`, [userId, kind, s(b.org), json({ ...content, quote: statement }), MAX_FACTS]);
+     returning id::int`, [userId, kind, org, json({ ...content, quote: statement }), MAX_FACTS]);
   if (!row) return done(409, { error: "facts_full", limit: MAX_FACTS });
   return done(200, { ok: true, id: row.id });
 }
