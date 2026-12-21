@@ -239,9 +239,9 @@ test("the guard through a real server", { timeout: 400_000 }, async (t) => {
   const ca = cardOf("Quillstone Software", "Product Analyst"), cb = cardOf("Quillstone Software", "Associate Product Manager");
   assert.ok(ca && cb);
   for (const c of [ca, cb]) assert.equal((await web(`/api/cards/${c}`, { method: "POST", body: JSON.stringify({ action: "applied" }) })).status, 200);
-  // the email is from the day the jobs were marked applied (an earlier email would wait for a confirmation, DEC-021): the profile has no
-  // time zone here, so the app counts days in this computer's zone, the same as this process
-  const today = new Date().toLocaleDateString("en-CA");
+  // the email is from the day the jobs were marked applied (an earlier email would wait for a confirmation, DEC-021): the profile's time
+  // zone was not set here, so the app counts days in the default of db/schema.sql (New York), whatever zone this computer is in
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
   const sug = (card) => ({ card, to_stage: "interview", source: "ai_email", summary: "They invite you to a phone interview.", email_subject: "Interview invitation", email_date: today });
   assert.equal((await web("/api/guard/stop", { method: "POST", body: JSON.stringify({ card: ca }) })).status, 200);
   r = oj(["track", "submit", write("t1.json", [sug(ca), sug(cb)])], env);
