@@ -19,7 +19,7 @@ test("1. the pop-up asks first: Download is the focused default, Not today and N
   const dialog = read("components/FillDialog.tsx");
   assert.doesNotMatch(dialog, /requestAnimationFrame/, "the old 'drawn, so start' effect is gone");
   assert.doesNotMatch(dialog, /onShown/, "nothing is told to the server when the pop-up is drawn");
-  assert.match(dialog, /data-autofocus[^>]*onClick=\{when\(onStart\)\}[^>]*>\{fillText\.askDownload\(t\)\}/, "Download is the focused button and starts it");
+  assert.match(dialog, /data-autofocus[^>]*onClick=\{when\(\(\) => onStart\(want\)\)\}[^>]*>\{fillText\.askDownload\(t\)\}/, "Download is the focused button and starts it");
   assert.match(dialog, /fillText\.askSkip\(t\)/);
   assert.match(dialog, /fillText\.off\(t\)/);
   // Esc and the dimmed page, while it is only asking, mean "not today", never "download"
