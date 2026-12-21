@@ -71,6 +71,13 @@ export function hintText(t: T, h: Hint | undefined): string | null {
       return t("这一题问的是「没有限制、没有期限」的工作许可，按你档案里的签证身份不能确定，请自己回答。", "This asks about working with no restrictions or end date, which the visa status in your profile does not settle: answer it yourself.");
     case "f1_work":
       return t(f1WorkAsk(h.data, "zh"), f1WorkAsk(h.data, "en"));   // worded by what the student said: data is "not_yet", "unsure" or ""
+    case "sponsor_now":
+      return t("这一题只问「现在」需不需要担保。你档案里写的是「现在或将来需要」，分不出现在这一刻，所以没替你答：请自己答。（例如 OPT 期间，现在往往还不需要，将来才需要。）",
+        "This asks only whether you need sponsorship right now. Your profile says \"now or in the future\", which does not settle that, so it was not answered for you. (On OPT, for example, you may not need it yet but will later.)");
+    case "cover_none":
+      return t("这里要一封求职信，但还没有写。点【重新定制】会写一封，也可以在下面的「求职信」里自己写。", "This asks for a cover letter and none is written yet. \"Tailor again\" writes one, or write your own under \"Cover letter\" below.");
+    case "cover_look":
+      return t("求职信里有一处要先核对或改好，改好之前不会填：请看下面的「求职信」。", "Something in the cover letter has to be checked or corrected first, and it is not filled in until then: see \"Cover letter\" below.");
     case "legal":
       return t("这是法律身份方面的问题，档案里的信息不足以确定答案：请自己如实回答。", "A legal question your profile does not settle: answer it yourself, truthfully.");
     case "unbacked":
@@ -108,6 +115,17 @@ export function hintNote(t: T, h: Hint | undefined, visa?: string | null): strin
       return t("这是 AI 较早写的答案，没有标明题目类型：请先核对再用。", "Written by your AI earlier, without saying what the question is about: check it before you use it.");
     case "salary":
       return t(`原帖写的是 ${d[0]}，这里取四分之一分位再取整；想改就改。`, `Posted: ${d[0]}. This is the first quartile, rounded; change it if you like.`);
+    case "f1_no_sponsor":
+      return t(`你档案里的身份是 ${VISA[visa ?? ""]?.zh ?? "F-1"}，又写了「不需要担保」。多数 F-1 学生以后要靠雇主担保 H-1B 才能继续工作，请核对档案里这一项写对了没有；这里仍按你写的填，没有替你改。`,
+        `Your profile says ${VISA[visa ?? ""]?.en ?? "F-1"} and also "no sponsorship needed". Most F-1 students need an employer to sponsor an H-1B later on: please check that answer in your profile. This is filled in as you wrote it; nothing was changed for you.`);
+    case "ai_read":
+      return t("这一题的问法比较少见，由 AI 判断它问的是哪一类，答案是按你的档案算的。请对着原题看一眼。", "This one is worded unusually: an AI told what kind of question it is, and the answer was worked out from your profile. Please read it against the question.");
+    case "worked_yes":
+      return t(`你的事实里有这家公司的经历${h?.data ? `（${h.data}）` : ""}，所以填 Yes。`, `Your facts have experience at this company${h?.data ? ` (${h.data})` : ""}, so the answer is Yes.`);
+    case "worked_no":
+      return t("你的事实里没有在这家公司工作的记录，所以填 No。如果你在它的子公司或改名前的公司待过，请改成 Yes。", "Your facts have no work at this company, so the answer is No. If you worked at one of its subsidiaries, or under an earlier name, change it to Yes.");
+    case "adult":
+      return t("按你的学历和年份推算你已满 18 岁。", "Worked out from your education and its dates: you are over 18.");
     case "country":
       return t(`按你简历抬头里的所在地（${h?.data ?? ""}）。`, `From the location in your resume header (${h?.data ?? ""}).`);
     case "visa_pick":

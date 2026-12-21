@@ -4,6 +4,7 @@ import { companyWord, realCompany } from "@/components/company";
 import { nowLine, onlyToLook, reasonWord, whereWord, type Refused } from "@/components/stage-text";
 import { agreedLines, markIssues, WRONG_FIRST } from "@/components/bullets";
 import { CopyField } from "@/components/CopyField";
+import { CoverLetter } from "@/components/CoverLetter";
 import { FormQuestions, toLook, toLookAt } from "@/components/FormQuestions";
 import { JobDetail } from "@/components/JobDetail";
 import { SourceCheck } from "@/components/JobSource";
@@ -28,6 +29,8 @@ import { skillsIn } from "@/lib/vocab";
 import { aiTools } from "@/lib/tailor-run";
 import type { Answer, Issue, Resume } from "@/lib/types";
 import { applyAuth } from "@/lib/apply-auth";
+import { COVER_KEY } from "@/lib/cover";
+import { isWorkdayKey } from "@/lib/workday-pack";
 import { formFor } from "../form-pack";
 import { AnswersNote } from "../PackNotes";
 import { ApplyActions } from "./ApplyActions";
@@ -92,7 +95,10 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
   // a job from outside data (the big-company jobs) that the user has since switched off: it is not updated any more (JobSource.tsx)
   const sourceOff = !!c.job?.source && (await readState()).extraChoice === "off";
   const job = { cardId: id, jobKey: c.job_key, stage: c.stage, auto: c.auto, chat: c.chat, saved: c.decision === "saved" || c.stage === "idle" || !!c.saved_at, closed, company: realCompany(j.company), title: j.title ?? "", posting };
-  const answers = shown?.answers ?? pack?.answers ?? [];
+  const all = shown?.answers ?? pack?.answers ?? [];
+  // the cover letter has a place of its own on the page; shown when one was written, or when the form takes one
+  const answers = all.filter((a) => a.key !== COVER_KEY), letter = all.find((a) => a.key === COVER_KEY);
+  const hasLetter = !!letter?.value || (written && (form?.questions.some((x) => x.source === "cover" || x.hint?.code === "cover_none") ?? isWorkdayKey(c.job_key)));
   // materials made before keywords were checked may name a word of the posting with nothing of the user's beside it
   const keywords = (pack?.keywords ?? []).filter((k) => k.jd?.trim() && k.resume?.trim());
   const inForm = toLookAt(form), look = written && !applied ? answers.filter(toLook).length + inForm : 0;
@@ -183,6 +189,8 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
             {written && draft && draft.state !== "done" && <AnswersNote id={id} state={draft.state} error={draft.error} locale={locale} />}
           </FormQuestions>
         )}
+        {hasLetter && <CoverLetter locale={locale} cardId={id} body={letter?.value ?? ""} name={header.name ?? ""} problem={letter?.blocked} noHeader={!!noHeader}
+          note={letter?.note && !letter.blocked ? pick(locale, letter.note) : undefined} now={letter?.now ? nowLine(t, letter.now) : undefined} confirm={letter?.confirm} agreed={letter?.agreed && !letter.now ? letter.agreed.by : undefined} />}
         {/* folded away when there is a form, unless one of them has to be looked at */}
         <details data-common open={!form || answers.some((a) => toLook(a) || a.agreed)} className={form ? "mt-5" : ""}>
           <summary className={form ? "cursor-pointer text-sm text-slate-600" : "list-none font-semibold"}>

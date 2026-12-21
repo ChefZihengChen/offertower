@@ -211,7 +211,7 @@ type Edu = { school: string; degree: string; major: string; grad: string; gpa: s
  *  school of the facts (orgsOf; left out when there are no facts at all). adult: the facts show the user is over 18 (adultOf). */
 export type Ctx = { company?: string; country?: string; pay?: Pay | null; expMin?: number | null; years?: number | null; edu?: Partial<Edu>; orgs?: Org[]; adult?: boolean };
 /** An organisation the facts name. now: the fact says the user is still there. */
-export type Org = { name: string; kind: string; now: boolean };
+export type Org = { name: string; kind: string; /** still there; left out when the fact gives no end */ now?: boolean };
 /** Why a question was left to the user, or what a pre-filled answer rests on; components/FormQuestions.tsx turns the
  *  code into a sentence in the user's language. */
 export type Hint = { code: string; data?: string; zh?: string; en?: string; now?: string[]; confirm?: string };
@@ -252,7 +252,7 @@ export function eduOf(facts: FactLike[]): Edu {
 /** Every organisation the facts name, for "have you worked here before"; undefined without facts (then nothing can be said). */
 export function orgsOf(facts: FactLike[]): Org[] | undefined {
   if (!facts.length) return undefined;
-  return facts.flatMap((f) => (f.content.org?.trim() ? [{ name: f.content.org.trim(), kind: f.kind, now: /present|now|current|至今|现在/i.test(f.content.end ?? "") }] : []));
+  return facts.flatMap((f) => (f.content.org?.trim() ? [{ name: f.content.org.trim(), kind: f.kind, ...(f.content.end?.trim() ? { now: /present|now|current|至今|现在/i.test(f.content.end) } : {}) }] : []));
 }
 
 /** Do the facts show that the user is over 18? Only what cannot reasonably be otherwise: a master's or doctoral program, a bachelor's
@@ -462,7 +462,7 @@ function workedHere(label0: string, c: Ctx): { v: "Yes" | "No"; org?: string } |
   const company = (c.company ?? "").trim(), core = companyWords(company);
   if (!c.orgs || !core.length || core.some((w) => NOT_A_COMPANY.has(w))) return null;
   // "If yes, please give dates": nothing to add to a No; to a Yes there is, so that one is the user's
-  const [, head, tail = ""] = /^([^?]*\??)\s*(.*)$/s.exec(straighten(label0).trim()) ?? [];
+  const [, head, tail = ""] = /^([^?]*\??)\s*([\s\S]*)$/.exec(straighten(label0).trim()) ?? [];
   const more = tail.trim();
   if (!head || (more && !/^\(?if (?:yes|so|applicable)\b[^?]*$/i.test(more))) return null;
   const s = head.toLowerCase().replace(/'s\b/g, "").replace(/[^a-z0-9'&/ ]+/g, " ").replace(/\s+/g, " ").trim()
@@ -475,7 +475,7 @@ function workedHere(label0: string, c: Ctx): { v: "Yes" | "No"; org?: string } |
   const mine = c.orgs.filter((o) => sameCompany(o.name, company) || named(o.name));
   const jobs = mine.filter((o) => o.kind === "experience" || o.kind === "accomplishment");
   if (jobs.length) {
-    if (nowOnly && !jobs.some((o) => o.now)) return jobs.some((o) => o.kind === "experience") ? { v: "No", org: jobs[0].name } : null;
+    if (nowOnly && !jobs.some((o) => o.now)) return jobs.some((o) => o.kind === "experience") && jobs.every((o) => o.now === false || o.kind !== "experience") ? { v: "No", org: jobs[0].name } : null;   // no end date on file: they may still be there
     const rest = (at < 0 ? tokens : [...tokens.slice(0, at), ...tokens.slice(at + companySpan(tokens.slice(at), company))]).flatMap((w) => w.split("/"));
     const other = new Set(jobs.flatMap((o) => companyWords(o.name)));
     return !more && rest.every((w) => !w || GROUP_WORDS.has(w) || other.has(w)) ? { v: "Yes", org: jobs[0].name } : null;

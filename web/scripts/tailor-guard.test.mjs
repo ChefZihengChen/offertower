@@ -65,7 +65,7 @@ async function world() {
   const begin = (card) => g.begin({ actor: "background_ai", action: "tailor", subject: `card:${card}`, tool: "claude", kind: "tailor", card, step: "正在写简历和答案" });
   /** The hand-in of the page's run, as lib/tailor-run.ts keep makes it: one commit of the guard, with the watch list of that job. */
   const handIn = (run, j) => g.commit(run.runId, run.epoch, () => one(sql, [j.task, 3, JSON.stringify([{ id: j.fact, en: "Organized the stock sheet.", of: "我整理了库存表" }]),
-    JSON.stringify([{ id: "q1", question: "Why us?", answer: "Your stores are the kind I know." }]), true, JSON.stringify(WROTE), "[]", "[]", "[]", "digest"]), { ...pageTailorSpec(U, j.card), content: WROTE });
+    JSON.stringify([{ id: "q1", question: "Why us?", answer: "Your stores are the kind I know." }]), true, JSON.stringify(WROTE), "[]", "[]", "[]", "digest", null, null]), { ...pageTailorSpec(U, j.card), content: WROTE });
   const rows = async (j) => ({
     pack: await one("select to_jsonb(p) - 'updated_at' as r from packs p where card_id = $1", [j.card]).then((x) => x?.r ?? null),
     fact: await one("select content from facts where id = $1", [j.fact]).then((x) => x.content),
@@ -227,7 +227,7 @@ test("taking a tailoring back: the pack, the answers and the English of the fact
     const first = await w.rows(c);
     await w.db.q("update tasks set status = 'open', auto_state = 'running', auto_run = 3 where id = $1", [c.task]);
     run = await w.begin(c.card);
-    assert.equal((await w.g.commit(run.runId, run.epoch, () => w.one(keepSql(), [c.task, 3, "[]", "[]", false, JSON.stringify({ second: true }), "[]", "[]", "[]", "digest2"]), pageTailorSpec(U, c.card))).ok, true);
+    assert.equal((await w.g.commit(run.runId, run.epoch, () => w.one(keepSql(), [c.task, 3, "[]", "[]", false, JSON.stringify({ second: true }), "[]", "[]", "[]", "digest2", null, null]), pageTailorSpec(U, c.card))).ok, true);
     await w.g.end(run.runId);
     assert.deepEqual((await w.rows(c)).pack.resume, { second: true });
     await w.g.undoRun(run.runId);

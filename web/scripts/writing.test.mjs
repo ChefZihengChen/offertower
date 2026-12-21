@@ -31,7 +31,7 @@ test("the default items: each at most 200 characters in every language, one plac
     assert.ok(list.length <= MAX_ITEMS);
   }
   assert.deepEqual(DEFAULTS.resume.map((d) => d.key), ["r1", "r2", "r3", "r4", "r5", "r6", "r7"]);
-  assert.deepEqual(DEFAULTS.answers.map((d) => d.key), ["a1", "a2", "a3"]);
+  assert.deepEqual(DEFAULTS.answers.map((d) => d.key), ["a1", "a2", "a3", "a4"]);
   // what the page shows in English is a reworded sentence for the user, not the writing AI's text (checked in the next test)
   for (const x of [...DEFAULTS.resume, ...DEFAULTS.answers]) assert.ok(x.ai && x.en);
   assert.ok(LOCKED.some((l) => l.for === "answers") && LOCKED.some((l) => l.for === "resume") && LOCKED.some((l) => l.for === "both"));
@@ -46,7 +46,7 @@ test("the rules keep what cannot change and no longer hold the moved sentences; 
 
 test("the English shown to the user is not the writer's text: no internal names, American spelling, a full sentence, within the limit", () => {
   const all = [...DEFAULTS.resume, ...DEFAULTS.answers];
-  assert.equal(all.length, 10);
+  assert.equal(all.length, 11);
   for (const x of all) {
     assert.notEqual(x.en, x.ai, x.key);
     assert.ok(!x.en.includes("_"), `${x.key}: no internal name`);
@@ -59,8 +59,8 @@ test("the English shown to the user is not the writer's text: no internal names,
 test("list: the defaults, in order, untouched (version 0, no author), then the rows of the user's own", async () => {
   await reset();
   const l = await store.list(U, "answers");
-  assert.equal(l.count, 3);
-  assert.deepEqual(l.items.map((i) => [i.n, i.id, i.is_default, i.version, i.by]), [[1, "a1", true, 0, null], [2, "a2", true, 0, null], [3, "a3", true, 0, null]]);
+  assert.equal(l.count, 4);
+  assert.deepEqual(l.items.map((i) => [i.n, i.id, i.is_default, i.version, i.by]), [[1, "a1", true, 0, null], [2, "a2", true, 0, null], [3, "a3", true, 0, null], [4, "a4", true, 0, null]]);
   assert.equal(l.items[0].zh, DEFAULTS.answers[0].zh);
   assert.equal(l.changed, false);
   assert.deepEqual(l.ai_today, { added: 0, changed: 0, removed: 0 });
@@ -159,18 +159,18 @@ test("restore the defaults: the old list comes back whole with its places, versi
   await store.remove(U, "answers", { id: "a1" }, 0, "user");
   const before = await store.list(U, "answers");
   const r = await store.reset(U, "answers");
-  assert.deepEqual([r.defaults, r.dropped, r.unchanged], [3, { added: 1, changed: 1, removed: 1 }, false]);
+  assert.deepEqual([r.defaults, r.dropped, r.unchanged], [4, { added: 1, changed: 1, removed: 1 }, false]);
   const clean = await store.list(U, "answers");
-  assert.deepEqual([clean.count, clean.changed, clean.items.every((i) => i.is_default)], [3, false, true]);
+  assert.deepEqual([clean.count, clean.changed, clean.items.every((i) => i.is_default)], [4, false, true]);
   assert.equal((await store.reset(U, "answers")).unchanged, true);
   const back = await store.restoreAll(U, "answers", r.undo);
-  assert.deepEqual(back, { ok: true, count: 3 });
+  assert.deepEqual(back, { ok: true, count: 4 });
   const now = await store.list(U, "answers");
   assert.deepEqual(now.items.map(({ at, ...x }) => x), before.items.map(({ at, ...x }) => x));
   // a list that this app did not make is not put back
   assert.equal((await store.restoreAll(U, "answers", [{ key: "zz", pos: 1, text: "x", removed: false, by: "user", version: 1 }])).code, "bad_snapshot");
   assert.equal((await store.restoreAll(U, "answers", [{ key: null, pos: 100, text: "x".repeat(300), removed: false, by: "user", version: 1 }])).code, "too_long");
-  assert.equal((await store.list(U, "answers")).count, 3 + 0, "a refused restore changed nothing");
+  assert.equal((await store.list(U, "answers")).count, 4, "a refused restore changed nothing");
   // two users do not see each other's lists
   const V = "00000000-0000-4000-8000-0000000000b2";
   await pg.query("insert into auth.users (id, email) values ($1, 'y@localhost')", [V]);

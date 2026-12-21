@@ -176,7 +176,9 @@ export type Agreed = { by: string; was: Told[] | null };
 export type Issue = { where: string; problem: { zh: string; en: string }; ask?: true; now?: string[]; confirm?: string; line?: string; said?: string };
 /** check: the user should look at it before using it (the page marks it in yellow); note says why. fact_ids: what a written one rests on
  *  (not kept before 12/17). held, agreed: like Resume held. now, confirm: worked out when it is read, like Issue. */
-export type Answer = { key: string; label: { zh: string; en: string }; value: string; note?: { zh: string; en: string }; check?: boolean; fact_ids?: number[]; held?: Told[]; agreed?: Agreed; now?: string[]; confirm?: string };
+export type Answer = { key: string; label: { zh: string; en: string }; value: string; note?: { zh: string; en: string }; check?: boolean; fact_ids?: number[]; held?: Told[]; agreed?: Agreed; now?: string[]; confirm?: string;
+  /** the cover letter only: the user's own change to it said more than their facts (why); it is kept, and not sent until it is put right */
+  blocked?: { zh: string; en: string } };
 
 /** What the pages say about today. There is no daily limit or goal (DEC-017). applied: jobs marked as applied today;
  *  queued: wanted and not applied yet. */

@@ -105,6 +105,7 @@ test("worked here before: No when no fact names the company, Yes when one does, 
   }
   assert.equal(at("Are you currently employed by Angi?", was), "No");
   assert.equal(at("Are you currently employed by Angi?", is), "Yes");
+  assert.equal(at("Are you currently employed by Angi?", F.orgsOf([{ kind: "experience", content: { org: "Angi", end: null } }])), "user", "no end date on file: they may still be there");
   // a subsidiary the question names
   assert.equal(at("Have you ever been employed by Angi, Handyworks or any of its affiliates?", [{ name: "Handyworks", kind: "experience", now: false }]), "Yes");
   // no facts, a name close to it, a school project for it: only the user knows
