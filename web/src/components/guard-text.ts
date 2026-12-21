@@ -580,7 +580,7 @@ export function mailIdle(it: { action: string; who?: string; result: string; why
  *  The name of the kind of question, never what the answer says. */
 export const ANSWER_NAMES: { zh: string; en: string }[] = [
   { zh: "期望薪资", en: "Expected salary" }, { zh: "最早到岗时间", en: "Earliest start date" }, { zh: "是否愿意搬家", en: "Willing to relocate" },
-  { zh: "是否接受出差", en: "Willing to travel" }, { zh: "是否接受夜班、周末", en: "Nights and weekends" }, { zh: "实习结束后是否返校", en: "Back to school after the internship" },
+  { zh: "是否接受出差", en: "Willing to travel" }, { zh: "是否接受夜班", en: "Night shifts" }, { zh: "是否接受周末、节假日上班", en: "Weekends and holidays" }, { zh: "实习结束后是否返校", en: "Back to school after the internship" },
   { zh: "能否全职", en: "Available full-time" }, { zh: "能否兼职", en: "Available part-time" }, { zh: "是否接受到办公室上班", en: "Willing to work on-site" },
   { zh: "是否接受远程", en: "Open to remote work" }, { zh: "期望工作地点", en: "Preferred work location" }, { zh: "有没有驾照", en: "Has a driver's license" },
   { zh: "有没有车", en: "Has a car" }, { zh: "推荐人", en: "References" },

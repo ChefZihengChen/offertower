@@ -49,7 +49,7 @@ export function FormQuestions({ form, cardId, locale, pdfReady, visa = null, chi
 }
 
 /** Why a question was left to the user that rests on their saved answers (Settings, "你的答案"; app/apply/prep-text.ts words each one). */
-const MEMORY_HINTS = new Set(["salary_self", "memory_expired", "memory_option", "memory_salary_period", "memory_salary_box"]);
+const MEMORY_HINTS = new Set(["salary_self", "memory_expired", "memory_option", "memory_both", "memory_salary_period", "memory_salary_box"]);
 
 /** Voluntary, required, and no option matches the profile: the user has to choose one. */
 const needsPick = (x: Question) => x.kind === "user" && x.required && x.hint?.code === "voluntary_option";

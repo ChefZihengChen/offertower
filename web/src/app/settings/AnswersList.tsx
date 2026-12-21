@@ -34,7 +34,7 @@ const ERR = {
 // the kinds in small groups, so the list is read at a glance; a kind not named here (one added later) goes under "Other"
 const GROUPS: { id: string; name: L; keys: string[] }[] = [
   { id: "pay", name: { zh: "薪资和到岗", en: "Pay and start date" }, keys: ["salary", "start_date"] },
-  { id: "where", name: { zh: "在哪儿、怎么上班", en: "Where and how you work" }, keys: ["work_location", "relocate", "onsite", "remote", "travel", "night_weekend"] },
+  { id: "where", name: { zh: "在哪儿、怎么上班", en: "Where and how you work" }, keys: ["work_location", "relocate", "onsite", "remote", "travel", "night_shift", "weekend_work"] },
   { id: "hours", name: { zh: "全职、兼职和实习", en: "Full-time, part-time and internships" }, keys: ["full_time", "part_time", "return_school"] },
   { id: "other", name: { zh: "其他", en: "Other" }, keys: [] },
 ];

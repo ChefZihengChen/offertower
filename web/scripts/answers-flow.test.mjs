@@ -103,7 +103,8 @@ test("saved answers: the page, the AI, the form and the hand-over to the extensi
   // ---- the AI reads the list
   let l = oj("answers", "list");
   assert.equal(l.code, 0, l.text);
-  assert.equal(l.out.items.length, 14);
+  assert.equal(l.out.items.length, 15);
+  assert.deepEqual(l.out.items.map((i) => i.key).filter((k) => /night|weekend/.test(k)), ["night_shift", "weekend_work"], "nights and weekends are two kinds");
   assert.ok(l.out.items.every((i) => i.set === false && i.version === 0 && i.default && !("answer" in i)));
   assert.ok(l.out.never_kept.some((x) => /Sponsorship/.test(x)));
   assert.deepEqual(l.out.items.find((i) => i.key === "work_location").from_profile, true);
@@ -145,6 +146,10 @@ test("saved answers: the page, the AI, the form and the hand-over to the extensi
   }
   assert.equal((await item("travel")).set, false, "nothing of it was saved");
   // a plain one is saved only the way the words say
+  // the plain reply to "都答是，还是都答否？" is saved (for any yes-or-no question); nights are not weekends
+  assert.equal(oj("answers", "set", draft("c1d.json", { key: "night_shift", answer: "Yes", said: "都答是" })).code, 0);
+  assert.equal(oj("answers", "set", draft("c1e.json", { key: "weekend_work", answer: "Yes", said: "夜班可以" })).out.code, "not_plain", "words about nights are not an answer about weekends");
+  assert.match(oj("answers", "set", draft("c1f.json", { key: "relocate", answer: "Yes", version: (await item("relocate")).version, said: "湾区可以" })).out.message, /settings#your-answers/, "asked once; the second refusal sends the user to the page");
   assert.equal(oj("answers", "set", draft("c1b.json", { key: "travel", answer: "No", said: "可以出差" })).out.code, "not_plain", "the words say yes, the answer says no");
   assert.equal(oj("answers", "set", draft("c1c.json", { key: "relocate", answer: "Yes", version: (await item("relocate")).version, said: "出差可以" })).out.code, "not_plain", "another question's words");
   r = oj("answers", "set", draft("c2.json", { key: "start_date", answer: "January 5, 2027", said: "最早 2027 年 5 月 20 号" }));
@@ -209,7 +214,7 @@ test("saved answers: the page, the AI, the form and the hand-over to the extensi
   // the settings page lists the kinds, with the answers and what is never kept
   const settings = await (await page("/settings")).text();
   assert.match(settings, /data-your-answers/);
-  assert.equal((settings.match(/data-answer="/g) ?? []).length, 14);
+  assert.equal((settings.match(/data-answer="/g) ?? []).length, 15);
   assert.match(settings, /data-never/);
   // an answer put back to the default way is not filled any more, and comes back with Undo
   const tr = await item("travel");

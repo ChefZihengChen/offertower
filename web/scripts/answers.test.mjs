@@ -9,7 +9,7 @@ import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { ANSWER_NAMES } from "../src/components/guard-text.ts";
-import { answerStore, catOf, CATS, cleanSalary, dayInSaid, EXPIRES_DAYS, handoffSettingsHash, isoDay, isPastPay, NEVER, NEVER_NOTE, plainYesNo, recognizeAnswer, salaryFill, salaryText, sentenceOf, startAnswerOk, yesNo } from "../src/lib/answers.ts";
+import { answerStore, catOf, CATS, cleanSalary, dayInSaid, EXPIRES_DAYS, handoffSettingsHash, isoDay, isPastPay, NEVER, NEVER_NOTE, plainYesNo, recognizeAnswer, recognizeAnswers, salaryFill, salaryText, sentenceOf, startAnswerOk, yesNo } from "../src/lib/answers.ts";
 import { classify, forModel, withCheck } from "../src/lib/form.ts";
 
 const SQL = path.join(import.meta.dirname, "..", "..", "db");
@@ -30,8 +30,8 @@ const IS = {
   relocate: ["Are you willing to relocate?", "Would you be willing to relocate for this role?", "Are you open to relocation?", "Are you willing to relocate if required?",
     "Would you consider relocating?", "Are you willing to relocate for this position? *", "Will you relocate?", "Are you willing to move?", "Are you willing to relocate (Yes/No)"],
   travel: ["Are you willing to travel?", "Are you able to travel for work?", "Are you willing to travel as needed?", "Can you travel?", "Would you be willing to travel for business?"],
-  night_weekend: ["Are you able to work nights and weekends?", "Are you willing to work evenings and/or weekends?", "Are you available to work weekends?",
-    "Are you willing to work on weekends as needed?", "Are you able to work night shifts?", "Will you be able to work holidays?"],
+  night_shift: ["Are you able to work night shifts?", "Are you willing to work nights?", "Can you work evenings?", "Are you willing to work overnight shifts as needed?"],
+  weekend_work: ["Are you available to work weekends?", "Are you willing to work on weekends as needed?", "Will you be able to work holidays?", "Are you able to work weekend shifts?"],
   return_school: ["Will you be returning to school after this internship?", "Do you plan to return to school after the internship?", "Are you planning to return to school in the fall?",
     "Are you returning to school after your internship?", "Will you be going back to school after the summer?",
     "Do you plan to return to school after the internship ends?", "Do you plan to return to school after your internship ends?"],
@@ -49,6 +49,11 @@ const IS = {
 };
 test("each common question is known by its whole sentence", () => {
   for (const [key, labels] of Object.entries(IS)) for (const l of labels) assert.equal(recognizeAnswer(l), key, l);
+  // "nights and weekends" asks two kinds at once: no single kind, both of the two
+  for (const l of ["Are you able to work nights and weekends?", "Are you willing to work evenings and/or weekends?", "Are you able to work nights, weekends and holidays?"]) {
+    assert.deepEqual(recognizeAnswers(l), ["night_shift", "weekend_work"], l);
+    assert.equal(recognizeAnswer(l), null, l);
+  }
   // every kind of the list is covered by these cases
   for (const c of CATS) if (c.key !== "salary") assert.ok(IS[c.key]?.length >= 2, c.key);
 });
@@ -134,7 +139,7 @@ test("a list takes only an option that says exactly Yes or No: one with a condit
 test("an AI saves a yes or no only from a plain yes or no to this question, the same way as its answer; anything else is turned away", () => {
   // [kind, what the user said, the answer the AI sends]
   const turnedAway = [["relocate", "德州除外", "Yes"], ["relocate", "看具体情况", "Yes"], ["relocate", "公司报销就行", "Yes"], ["relocate", "Yes, not Texas", "Yes"], ["relocate", "湾区可以", "Yes"],
-    ["night_weekend", "周末可以，夜班不行", "Yes"], ["night_weekend", "周末可以，夜班不行", "No"], ["relocate", "愿意搬到湾区", "Yes"], ["relocate", "湾区可以，其他地方就算了", "Yes"], ["relocate", "Bay Area or Seattle is fine", "Yes"],
+    ["night_shift", "周末可以，夜班不行", "Yes"], ["night_shift", "周末可以，夜班不行", "No"], ["weekend_work", "周末可以，夜班不行", "No"], ["night_shift", "周末可以上班", "Yes"], ["weekend_work", "夜班不行", "No"], ["relocate", "愿意搬到湾区", "Yes"], ["relocate", "湾区可以，其他地方就算了", "Yes"], ["relocate", "Bay Area or Seattle is fine", "Yes"],
     ["relocate", "应该可以吧", "Yes"], ["relocate", "我想留在西雅图", "Yes"], ["relocate", "不愿意搬家", "Yes"], ["relocate", "愿意搬", "No"],
     // the old list of condition words, still turned away
     ["relocate", "I can relocate, but only to the Bay Area", "Yes"], ["relocate", "yes, as long as it is in California", "Yes"], ["relocate", "Yes except for New York", "Yes"], ["relocate", "it depends on the city", "Yes"],
@@ -148,11 +153,78 @@ test("an AI saves a yes or no only from a plain yes or no to this question, the 
     ["relocate", "yes sure", "Yes"], ["relocate", "Yes, anywhere", "Yes"], ["relocate", "sure, no problem", "Yes"], ["relocate", "I'm willing to relocate", "Yes"], ["relocate", "不愿意", "No"], ["relocate", "no", "No"], ["relocate", "不行", "No"],
     ["relocate", "不愿意搬家", "No"], ["return_school", "是的，实习完要回学校", "Yes"], ["return_school", "不回学校了", "No"],
     ["relocate", "Yes, I am willing to relocate", "Yes"], ["relocate", "No, I do not want to relocate", "No"], ["travel", "I can travel", "Yes"], ["travel", "可以出差", "Yes"], ["return_school", "I will not go back to school", "No"],
-    ["travel", "No travel please", "No"], ["own_car", "Yes, I have a car", "Yes"], ["night_weekend", "可以，夜班周末都行", "Yes"], ["remote", "愿意远程", "Yes"], ["full_time", "yes, full-time", "Yes"]];
+    ["travel", "No travel please", "No"], ["own_car", "Yes, I have a car", "Yes"], ["night_shift", "可以，夜班周末都行", "Yes"], ["weekend_work", "可以，夜班周末都行", "Yes"], ["night_shift", "夜班可以", "Yes"], ["weekend_work", "周末可以上班", "Yes"], ["remote", "愿意远程", "Yes"], ["full_time", "yes, full-time", "Yes"],
+    // the plain answer to "每张表都答是，还是都答否？", for any yes-or-no question
+    ...["都答是", "每张表都答是", "全部答是", "每次都答是", "都选是", "都填是", "答是", "都答是吧", "都答“是”", "都答是，谢谢", "都是 yes", "都 yes", "yes to all", "yes for every form", "Yes, always", "every form yes", "always yes", "yes", "是"]
+      .flatMap((s) => ["relocate", "travel", "night_shift", "weekend_work", "return_school", "onsite"].map((k) => [k, s, "Yes"])),
+    ...["都答否", "always no", "都答不愿意", "否", "都否", "都不", "不", "no"].flatMap((s) => ["relocate", "night_shift", "return_school"].map((k) => [k, s, "No"])),
+    // back to school: 回 / 不回 / 要回学校 / 不回去
+    ["return_school", "回", "Yes"], ["return_school", "不回", "No"], ["return_school", "要回学校", "Yes"], ["return_school", "不回去", "No"], ["return_school", "4 回", "Yes"], ["return_school", "会回去", "Yes"],
+    ["return_school", "要回去继续读", "Yes"], ["return_school", "I'll go back to school", "Yes"], ["return_school", "yes, I will return to school", "Yes"], ["return_school", "不回学校了", "No"], ["return_school", "要", "Yes"],
+    // with the number of the question in front
+    ["relocate", "3 愿意", "Yes"], ["relocate", "3. 可以", "Yes"], ["relocate", "3、愿意搬家", "Yes"], ["travel", "2) 不行", "No"],
+    ["relocate", "没意见", "Yes"], ["relocate", "Yes, I'm willing to relocate anywhere in the US", "Yes"]];
   for (const [kind, said, answer] of kept) assert.equal(plainYesNo(kind, said, answer), true, `${kind} | ${said} | ${answer}`);
 });
 
-test("a start day is the user's: it must be a day their words name, in any of the usual ways", () => {
+test("more yes-or-no words turned away: double no, doubts, a driver who has no license, 'all the time', 'ok', and a number that is a quantity", () => {
+  const away = [["relocate", "不是不愿意", "Yes"], ["relocate", "不是不愿意", "No"], ["relocate", "I'm not unwilling", "Yes"], ["relocate", "not unwilling", "Yes"], ["relocate", "不会不愿意", "Yes"], ["relocate", "没有不愿意", "No"],
+    ["return_school", "不是不回学校", "No"], ["return_school", "不是不回学校", "Yes"], ["driver_license", "I can drive", "Yes"], ["driver_license", "我会开车", "Yes"], ["onsite", "I can not work in the office all the time", "No"],
+    ["onsite", "I can work in the office all the time", "Yes"], ["onsite", "yes any time", "Yes"], ["relocate", "ok", "Yes"], ["relocate", "还行", "Yes"], ["relocate", "不一定", "Yes"], ["relocate", "not sure", "No"],
+    ["relocate", "还没想好", "No"], ["relocate", "可以不搬", "Yes"], ["relocate", "可以不搬", "No"], ["relocate", "no problem", "No"], ["relocate", "没问题", "No"], ["relocate", "yes, not for a while", "Yes"],
+    ["relocate", "no, I am open to it", "No"], ["relocate", "No, I'd rather stay", "No"], ["travel", "25% travel", "Yes"], ["travel", "25 percent travel", "Yes"], ["travel", "5 days a year", "Yes"],
+    ["return_school", "还要读书吗", "Yes"], ["return_school", "回，明年还要上学", "Yes"], ["relocate", "要去哪里", "Yes"], ["relocate", "3", "Yes"], ["relocate", "3 湾区可以", "Yes"]];
+  for (const [k, s, a] of away) assert.equal(plainYesNo(k, s, a), false, `${k} | ${s} | ${a}`);
+  const kept = [["driver_license", "有驾照", "Yes"], ["driver_license", "Yes, I have a valid driver's license", "Yes"], ["driver_license", "没有驾照", "No"], ["driver_license", "yes", "Yes"],
+    ["onsite", "yes, I can work in the office", "Yes"], ["onsite", "不能到办公室", "No"], ["own_car", "有车", "Yes"], ["own_car", "没有车", "No"]];
+  for (const [k, s, a] of kept) assert.equal(plainYesNo(k, s, a), true, `${k} | ${s} | ${a}`);
+});
+
+test("nights and weekends are two kinds: each is saved and filled on its own; a question that asks both is filled only when both say the same", () => {
+  assert.deepEqual(CATS.map((c) => c.key).filter((k) => /night|weekend/.test(k)), ["night_shift", "weekend_work"]);
+  assert.equal(CATS.some((c) => c.key === "night_weekend"), false);
+  const yes = { answer: "Yes", data: null, expired: false }, no = { answer: "No", data: null, expired: false };
+  const weekendOnly = { weekend_work: yes }, nightNo = { night_shift: no };
+  const fill = (label, mem) => ask(raw("w", label, "select", ["Yes", "No"]), mem);
+  // "weekends can work" does not answer the night-shift question, and "no nights" does not answer the weekend one
+  for (const l of ["Are you able to work night shifts?", "Are you willing to work nights?", "Can you work evenings?"]) { const x = fill(l, weekendOnly); assert.deepEqual([x.kind !== "profile", x.value, x.source !== "memory"], [true, "", true], l); }
+  for (const l of ["Are you willing to work weekends?", "Will you be able to work holidays?", "Are you available to work weekends?"]) { const x = fill(l, nightNo); assert.deepEqual([x.kind !== "profile", x.value, x.source !== "memory"], [true, "", true], l); }
+  assert.equal(fill("Are you willing to work weekends?", weekendOnly).value, "Yes");
+  assert.equal(fill("Are you able to work night shifts?", nightNo).value, "No");
+  // both asked at once
+  const both = "Are you able to work nights and weekends?";
+  assert.deepEqual([fill(both, { night_shift: yes, weekend_work: yes }).value, fill(both, { night_shift: yes, weekend_work: yes }).source], ["Yes", "memory"]);
+  assert.equal(fill(both, { night_shift: no, weekend_work: no }).value, "No");
+  for (const m of [weekendOnly, nightNo, { night_shift: yes, weekend_work: no }, { night_shift: yes, weekend_work: { ...yes, expired: true } }]) {
+    const x = fill(both, m);
+    assert.deepEqual([x.kind, x.value, x.hint?.code], ["user", "", "memory_both"], JSON.stringify(m));
+  }
+  // nothing saved for either: as before (no hint from here)
+  assert.notEqual(fill(both, {}).hint?.code, "memory_both");
+  // each saves its own words: "weekends are fine" cannot be the saved night-shift answer, and "nights and weekends are fine" may be both
+  assert.equal(plainYesNo("night_shift", "周末可以上班", "Yes"), false);
+  assert.equal(plainYesNo("night_shift", "夜班周末都可以", "Yes"), true);
+  assert.equal(plainYesNo("weekend_work", "夜班周末都可以", "Yes"), true);
+});
+
+test("a start date that is a phrase is saved only when the user's words are just that phrase; a month needs the same year and month", () => {
+  const T = "2026-12-20";
+  const ok = (a, s) => assert.equal(startAnswerOk(a, s, T).ok, true, `${a} <- ${s}`);
+  const no = (a, s) => assert.equal(startAnswerOk(a, s, T).ok, false, `${a} <- ${s}`);
+  ok("Immediately", "随时可以"); ok("Immediately", "尽快"); ok("Immediately", "我可以马上到岗"); ok("As soon as possible", "尽快"); ok("Immediately", "ASAP, thanks"); ok("Immediately", "I can start immediately");
+  ok("Two weeks after an offer", "录用后两周"); ok("Two weeks after an offer", "拿到offer后两周"); ok("2 weeks notice", "提前两周通知"); ok("2 weeks notice", "two weeks");
+  no("As soon as possible", "毕业后尽快"); no("Anytime", "6 月以后随时可以"); no("Immediately", "6 月以后随时可以"); no("Immediately", "不能马上，要等五月"); no("Immediately", "随时都可能变，先别填");
+  no("Two weeks after an offer", "两周后要考试，考完再说"); no("Two weeks after an offer", "两周后"); no("Immediately", "毕业后立刻"); no("Immediately", "after graduation, asap"); no("Immediately", "I can start immediately if the visa is done");
+  no("Immediately", "两周"); no("Two weeks after an offer", "尽快");
+  // a month: the same year and month; "明年一月" counts from today
+  ok("January 2027", "明年一月"); ok("January 2027", "2027 年 1 月"); ok("January 2027", "Jan 2027");
+  no("January 2027", "今年一月"); no("January 2026", "明年一月"); no("February 2027", "明年一月"); no("January 2027", "一月");
+  // a full day with more than the day in the words is a condition
+  ok("May 20, 2027", "最早 2027 年 5 月 20 号"); ok("May 20, 2027", "I can start on May 20, 2027"); ok("June 1, 2027", "明年六月一号");
+  no("May 20, 2027", "5月20号以后不行，之前可以"); no("May 20, 2027", "May 20, 2027, if the visa is done"); no("May 20, 2027", "May 20, 2027 or June 1, 2027"); no("June 1, 2027", "明年六月");
+});
+
+test("a start date: a day written the usual ways in the words", () => {
   const ok = [["2027-05-20", "最早 2027 年 5 月 20 号"], ["2027-05-20", "2027年5月20日可以到岗"], ["2027-05-20", "I can start on 5/20/2027"], ["2027-05-20", "May 20, 2027"], ["2027-05-20", "I could start May 20th, 2027."],
     ["2027-05-20", "20 May 2027"], ["2027-05-20", "starting 2027-05-20"], ["2027-05-20", "2027/5/20"], ["2027-05-20", "5 月 20 号到岗"], ["2027-05-20", "I can start May 20"], ["2027-01-05", "Jan 5, 2027"], ["2027-06-01", "6/1/2027 or so"],
     ["2027-05-20", "五月二十号"], ["2027-05-20", "二〇二七年五月二十日"], ["2027-06-01", "六月一号"], ["2027-01-05", "1/5/27"], ["2027-05-31", "五月三十一号"]];
@@ -193,7 +265,7 @@ test("the AI's start date: a full day in the user's words, a plain phrase they a
   ok("Immediately", "I can start right away", "Immediately");
   ok("As soon as possible", "ASAP please", "As soon as possible");
   ok("Two weeks after an offer", "录用后两周", "Two weeks after an offer");
-  ok("2 weeks notice", "I need two weeks", "2 weeks notice");
+  ok("2 weeks notice", "two weeks notice", "2 weeks notice");
   no("Immediately", "录用后两周");
   no("Two weeks after an offer", "我可以马上到岗");
   no("Two weeks after an offer", "12 weeks");
@@ -385,6 +457,28 @@ test("an hourly rate is filled only on an hourly choice; a monthly or weekly one
   assert.equal(recognizeAnswer("When is your earliest available start date?"), "start_date");
 });
 
+test("a question about the current pay AND the expected pay is the user's; a plain request for the expectation, and a pay-frequency or skill question, are as before", () => {
+  const ctx = { pay: { min: 100000, max: 140000, period: "year", currency: "USD" }, country: "US" };
+  const fixed = { salary: { answer: "", data: { mode: "fixed", min: 125000, period: "year" }, expired: false } };
+  for (const l of ["Current and expected salary", "Current/Expected salary", "Current & desired compensation", "Present and desired pay", "Previous and expected salary", "Last and expected salary", "Most recent and desired salary",
+    "Expected and current salary", "Desired / current CTC", "Current salary and expected salary", "What is your current and expected salary?"]) {
+    assert.equal(isPastPay(l), true, l);
+    for (const m of [undefined, fixed]) { const x = ask(raw("cx", l), m, ctx); assert.deepEqual([l, x.kind, x.value], [l, "user", ""]); }
+  }
+  // still the expectation, filled as before
+  for (const l of ["What is your current salary expectation?", "Desired starting salary", "Expected salary", "Current salary expectations"]) {
+    assert.equal(isPastPay(l), false, l);
+    assert.equal(ask(raw("ce", l), undefined, ctx).value, "110000", l);
+  }
+  // "can you share" asks for the figure; a pay-frequency question is not a salary; a skill question is the AI's
+  assert.equal(ask(raw("sh", "Can you please share your salary expectations?"), undefined, ctx).value, "110000");
+  assert.equal(ask(raw("sh2", "Could you provide your desired salary?", "textarea"), fixed, ctx).value, "125000");
+  assert.equal(ask(raw("sh3", "Can you share whether our salary range works for you?"), fixed, ctx).kind, "user");
+  for (const l of ["Preferred pay frequency", "Preferred pay method", "Preferred pay schedule", "Expected pay frequency"]) { const x = ask(raw("pf", l), undefined, ctx); assert.notEqual(x.kind, "profile", l); assert.equal(x.value, "", l); }
+  const skill = ask(raw("sk", "Do you have experience with compensation planning?", "text"), undefined, ctx);
+  assert.deepEqual([skill.kind, skill.value], ["ai", ""]);
+});
+
 test("the 'common answers' list of the materials page follows the same rule: an hourly figure on a yearly job is not shown", async () => {
   // (the same salaryFill, given the posting's own unit; the page itself is read in answers-flow.test.mjs)
   assert.deepEqual(salaryFill("Desired salary", "text", { mode: "fixed", min: 45, max: 50, period: "hour" }, "year"), { code: "memory_salary_period" });
@@ -399,7 +493,7 @@ test("a refused salary says why, in both languages, for each way it can be wrong
   assert.match(why({ mode: "fixed", min: 9000000, period: "year" }).zh, /太大了/);
   assert.match(why({ mode: "fixed", min: 90000, period: "hour" }).zh, /是不是按年/);
   assert.match(why({ mode: "fixed", min: 130000, max: 120000, period: "year" }).zh, /最高不能比最低小/);
-  assert.match(why({ mode: "fixed", min: 130000, max: 120000, period: "year" }).en, /max is less than min/);
+  assert.match(why({ mode: "fixed", min: 130000, max: 120000, period: "year" }).en, /"To" must not be less than "From"/);
   assert.match(why({ mode: "fixed", min: "", max: "", period: "year" }).zh, /请填一个数字/);
   assert.match(why({ mode: "fixed", min: "lots", period: "year" }).zh, /只能填数字/);
   assert.match(why({ mode: "fixed", min: 0, period: "year" }).zh, /大于 0/);

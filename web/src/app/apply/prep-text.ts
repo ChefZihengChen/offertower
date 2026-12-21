@@ -48,6 +48,8 @@ export function hintText(t: T, h: Hint | undefined): string | null {
       return t("你设了期望薪资每次都自己填，所以这一题留给你。", "You chose to fill in the expected salary yourself every time, so this one is yours.");
     case "salary_question":
       return t("这一题问的是期望薪资，但不是让你填一个数字（是选项，或是问原帖的范围合不合适），所以没替你答：请自己选。", "This is about your expected salary, but it does not ask for a number (it is a list, or asks whether the posted range suits you), so it was not answered for you: choose it yourself.");
+    case "memory_both":
+      return t("这一题同时问了夜班和周末（或别的两件事）。你只存了其中一种，或两种答案不一样，所以没替你选：请自己答。", "This asks about two things at once (nights and weekends). You saved only one of them, or the two answers differ, so nothing was chosen for you: answer it yourself.");
     case "memory_expired":
       return t("你以前答过这类题，但那个答案已经过期，可能不准了，所以这次没填：请自己答。重新确认一下，以后的表就会照常填。", "You answered this kind of question before, but that answer has expired and may no longer be true, so it was not filled in: answer it yourself. Confirm it again and later forms are filled in as usual.");
     case "memory_option":

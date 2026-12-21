@@ -6,7 +6,7 @@ import { outbound } from "./guard/outbound.ts";
 import type { Agreed, Profile, Told } from "./types";
 import { asideIn, askedInForeign, foreignIn, IN_ENGLISH, NO_ASIDE } from "./resume-text.mjs";
 import type { VoluntaryAnswers } from "./voluntary";
-import { exactYesNoOption, isoDay, isPastPay, OTHER_UNIT, recognizeAnswer, salaryFill, yesNo, type Memory } from "./answers.ts";
+import { exactYesNoOption, isoDay, isPastPay, OTHER_UNIT, recognizeAnswers, salaryFill, yesNo, type Memory } from "./answers.ts";
 
 export type Ats = "greenhouse" | "ashby" | "lever";
 export type QType = "text" | "textarea" | "select" | "multi" | "file" | "checkbox" | "location" | "date" | "number" | "education";
@@ -516,7 +516,7 @@ const RULES: [RegExp, keyof Known][] = [
   [/^discipline$|^major$|field of study|area of study/i, "major"],
   [/graduat(e|ion) (date|year)|when (do|will) you graduate|expected graduation/i, "grad"],
   [/\bgpa\b|grade point average/i, "gpa"],
-  [/salary|compensation expectation|expected (pay|compensation)|desired (pay|compensation)|pay expectation|\b(?:desired|expected|preferred|target|requested|minimum) (?:hourly |monthly |weekly |daily |bi-?weekly )?(?:rate|pay rate|pay|wage)\b/i, "salary"],
+  [/salary|compensation expectation|(?:expected|desired) (?:pay|compensation)\b(?! (?:frequency|method|schedule|type|period|cycle|currency|basis|preference|option|structure))|pay expectation|\b(?:desired|expected|preferred|target|requested|minimum) (?:hourly |monthly |weekly |daily |bi-?weekly )?(?:rate|pay rate|pay|wage)\b(?! (?:frequency|method|schedule|type|period|cycle|currency|basis|preference|option|structure))/i, "salary"],
 ];
 
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
@@ -1166,7 +1166,14 @@ export function legalPreview(k: Known): { authorized: string; sponsor: string } 
  *  goes on as before. Never reached by a legal, consent or self-identification question: classify answers those first. */
 function memoryQuestion(r: Raw, k: Known, q: (kind: QKind, value?: string, source?: string, hint?: Hint) => Question, mine: (source: string, hint: Hint) => Question): Question | null {
   if (!k.memory || !["text", "textarea", "select", "date"].includes(r.type)) return null;
-  const key = recognizeAnswer(r.label, plainNote(r.description ?? ""));
+  const keys = recognizeAnswers(r.label, plainNote(r.description ?? ""));
+  // "nights and weekends" asks two things: filled only when both are saved, both are live and they say the same; saved for one only, or differently, it is the user's
+  if (keys.length > 1) {
+    const ms = keys.map((x) => k.memory?.[x]);
+    if (ms.every((x) => !x)) return null;
+    if (ms.some((x) => !x || x.expired) || new Set(ms.map((x) => x!.answer)).size > 1) return mine("memory", { code: "memory_both", data: keys[0] });
+  }
+  const key = keys[0];
   const m = key ? k.memory[key] : undefined;
   if (!key || !m) return null;
   if (r.type === "date" && key !== "start_date") return null;
@@ -1182,12 +1189,16 @@ function memoryQuestion(r: Raw, k: Known, q: (kind: QKind, value?: string, sourc
   return v ? q("profile", v, "memory", { code: "memory", data: key }) : mine("memory", { code: "memory_option", data: key });
 }
 
-const PAY_TOPIC = /\b(?:salary|salaries|compensation|wages?|pay (?:range|rate|band|expectations?)|hourly rate|base pay|total comp|ctc)\b|\b(?:desired|expected|preferred|target) pay\b/i;
+// ("compensation" alone is not pay: "experience with compensation planning" is a skill question, which goes on to the AI as before)
+const PAY_TOPIC = /\b(?:salary|salaries|wages?|pay (?:range|rate|band|expectations?)|hourly rate|base pay|total comp|ctc)\b|\b(?:desired|expected|preferred|target) pay\b|\b(?:posted|stated|listed|offered|advertised|desired|expected|target|annual|base|total) compensation\b|\bcompensation (?:expectations?|range|requirements?|package)\b/i;
+/** "Can you please share your salary expectations?": a request for the figure, though it starts like a yes-or-no question. */
+const ASKS_FIGURE = /^(?:can|could|would|will) you (?:please |kindly )?(?:share|provide|tell|state|give|enter|list|specify|indicate|let us know)\b/i;
 const RANGE_FIT = /\b(?:meets?|meet your|acceptable|comfortable|okay with|ok with|agree|aligns?|fits?|works? for you|in line with|reasonable|accepts?|accept it|satisf\w+|happy with|fine with|expectations? (?:are |is )?(?:met|align\w*)|within (?:the |this |our |that )?(?:posted |stated |listed |advertised )?(?:range|band))\b/i;
 /** A question about pay that does not ask for a figure: it has a list or is a tick box, is a yes-or-no question, or asks whether a range fits. */
 function salaryNotFigure(r: Raw): boolean {
   if (!PAY_TOPIC.test(r.label)) return false;
   if (r.options.length || !["text", "textarea", "number"].includes(r.type)) return true;
+  if (ASKS_FIGURE.test(r.label.trim()) && !RANGE_FIT.test(r.label)) return false;
   return /^(?:is|are|do|does|did|will|would|can|could|have|has|should)\b/i.test(r.label.trim()) || RANGE_FIT.test(r.label);
 }
 
@@ -1282,7 +1293,7 @@ export function classify(rows: Raw[], k0: Known, c: Ctx = {}): Question[] {
         // the user's own choice about the expected salary (lib/answers.ts): always theirs to fill, or their own figure; "default" is the rule below
         const m = k.memory?.salary?.data;
         // a salary goes into a text or number box only: a yes-or-no or a list ("Is your expected salary within the posted range?") is not asked for a figure
-        const yesNoAsk = /^(?:is|are|do|does|did|will|would|can|could|have|has|should)\b/i.test(r.label.trim()) || (r.options.length > 0 && r.options.every((o) => /^(?:yes|no)\b/i.test(o.trim())));
+        const yesNoAsk = (/^(?:is|are|do|does|did|will|would|can|could|have|has|should)\b/i.test(r.label.trim()) && !ASKS_FIGURE.test(r.label.trim())) || (r.options.length > 0 && r.options.every((o) => /^(?:yes|no)\b/i.test(o.trim())));
         if (yesNoAsk) return q("ai", "", field);
         if (m?.mode === "self") return mine("salary", { code: "salary_self" });
         if (r.options.length || !["text", "textarea", "number"].includes(r.type)) return m?.mode === "fixed" ? mine("salary", { code: "memory_option", data: "salary" }) : q("ai", "", field);
