@@ -219,7 +219,9 @@ export async function resume(userId: string, cardId: number | null): Promise<{ c
 // ---------------------------------------------------------------------------------------------------- the queue
 
 /** guard: the run as the shared guard knows it, from its begin to its end (runOne). */
-type Task = { id: number; user_id: string; card_id: number; run: number; draft: unknown; guard?: { runId: string; epoch: number }; words?: Record<string, string> };
+type Task = { id: number; user_id: string; card_id: number; run: number; draft: unknown; guard?: { runId: string; epoch: number }; words?: Record<string, string>;
+  /** the step the run is at now (keep sets it), for the AI log's step rows */
+  at?: string };
 
 /** Start what there is room for. Returns at once; one look at a time, whoever asks. Never before the guard has looked at what the
  *  last run of the app left (it ends AI programs that outlived a crash), and never what a stop covers: that is paused first. */
@@ -289,7 +291,8 @@ async function keep(t: Task, what: Brought): Promise<{ ok: true } | { ok: false;
     const mine = await store(() => one(`update tasks set auto_step = $3, auto_draft = case when $4::jsonb is null then auto_draft else $4::jsonb end
       where id = $1 and status = 'open' and auto_state = 'running' and auto_run = $2 returning id`, [t.id, t.run, what.step, what.state ? json(what.state) : null]));
     if (!mine) throw new Stopped();
-    guard.progress(run.runId, t.words?.[what.step] ?? "");   // what the page's list of running AI shows; kept in memory only
+    t.at = what.step;
+    guard.progress(run.runId, t.words?.[what.step] ?? "", what.step);   // what the page's list of running AI shows; kept in memory only
     return { ok: true };
   }
   const r = await taskSubmit(t.user_id, t.id, what.result, t.run, what.from, store);
@@ -320,19 +323,24 @@ async function runOne(t: Task) {
     if (!tool) throw new Failed("no_tool");
     t.words = STEP_WORDS[(await getProfile(t.user_id))?.locale === "en" ? "en" : "zh"];
     // refused while AI is stopped (everything, all writing, or this job), and when the log cannot be written
-    const b = await guard.begin({ actor: "background_ai", action: "tailor", subject: `card:${t.card_id}`, tool: tool.id, kind: "tailor", card: t.card_id, step: t.words.prepare });
+    const b = await guard.begin({ actor: "background_ai", action: "tailor", subject: `card:${t.card_id}`, tool: tool.id, kind: "tailor", card: t.card_id, step: t.words.prepare, trigger: "button" });
     if (!b.ok && b.code === "stopped") { cut = stopOf(t.card_id) ?? { level: b.level ?? "all", by: "web" }; throw new Stopped(); }
     if (!b.ok) throw new Failed("other");
     const run = t.guard = { runId: b.runId, epoch: b.epoch };
     // the run itself is the guard's to end, whatever step it is at (between two calls, or waiting for the job's form): a stop reaches it here
     // (the guard also ends it when the app is closed: that is no stop and no word on who pays)
     guard.child(run.runId, { kill: () => { if (!guard.isClosing()) cut ??= stopOf(t.card_id) ?? "billing"; stop.abort(); return true; } }, { group: false });
+    const tries: Record<string, number> = {};   // how many times each step asked before (0: the first time, so no try= is written)
     const ask = async (system: string, input: string): Promise<string> => {
       const limitMs = Math.min(callLimit(), jobLimit() - (Date.now() - began));
       if (limitMs <= 0) throw new Failed("timeout");
       calls++;
+      let used: { model: string | null; tokens: number | null } = { model: null, tokens: null };
       const a = await askAi({ tool, system, input, signal: stop.signal, limitMs,
-        guard: { apiAllowed: await guard.apiAllowed(), child: (p) => guard.child(run.runId, p), billing: (seen) => guard.billingSeen(run.runId, seen) } });
+        guard: { apiAllowed: await guard.apiAllowed(), child: (p) => guard.child(run.runId, p), billing: (seen) => guard.billingSeen(run.runId, seen), used: (u) => { used = u; } } });
+      // one step row per question asked: which step, how it ended, the model and tokens as the tool said them (codes and numbers only)
+      const step = t.at ?? "prepare";
+      if (!(await guard.step(run.runId, { step, round: (tries[step] = (tries[step] ?? -1) + 1), status: a.ok ? "ok" : a.code, tokens: used.tokens, model: used.model }))) throw new Failed("other");
       if (a.ok) return a.text;
       if (a.code === "stopped") throw new Stopped();
       throw new Failed(a.code);
