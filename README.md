@@ -242,7 +242,7 @@ page. Only you can change this, not your AI.
   - How Stapply collects it: it uses browser-simulating tools on Workday, Meta and Tesla to get past those sites' bot
     checks. **This program does not do that**: it only downloads the files Stapply already published, and when it meets a
     bot check while reading a job board itself, it skips the board.
-  - How to turn it off: press "No more big-company jobs" in the pop-up, or "Turn off" under "Big-company jobs" in
+  - How to turn it off: press "Never download" in the pop-up, or "Turn off" under "Big-company jobs" in
     Settings. The jobs are removed, except those you marked Want, Applied or Not a fit, and later updates do not bring
     them back.
   - Privacy: your profile and resume are never sent. The jobs are filtered on your computer only, and this project does not

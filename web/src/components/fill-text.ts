@@ -43,11 +43,11 @@ export const fillText = {
   whatBody: (t: T, names: string[]) => (names.length ? t(`${names.join("、")} 等。`, `${names.join(", ")} and others. `) : "")
     + t("我们自己读不到这些公司的招聘页。", "We can't read their career pages ourselves."),
   source: (t: T) => t("数据来自", "Source"),
-  sourceBody: (t: T) => t("Stapply，别人整理的公开岗位数据，可能比官网慢。", "Stapply, a public job dataset put together by someone else. It can lag behind company sites."),
+  sourceBody: (t: T) => t("Stapply，别人整理的公开岗位数据。", "Stapply, a public job dataset put together by someone else."),
   size: (t: T) => t("这次下载", "Download"),
   sizePending: (t: T) => t("不用再下载，上次的已经下载好了", "Nothing more to download; it is already here from last time"),
   // the question before anything is downloaded (DEC-020): what, why, how big, how long; nothing starts until "Download" is pressed
-  askTitle: (t: T) => t("要下载大公司岗位吗？", "Download big-company jobs?"),
+  askTitle: (t: T) => t("要扩充岗位库吗", "Expand the job library?"),
   askWhy: (t: T) => t("补上我们自己读不到的大公司岗位。", "This adds big-company jobs we can't read ourselves."),
   askTime: (t: T) => t("大约 5–10 分钟，看网速", "About 5–10 minutes, depending on your connection"),
   askTimeLabel: (t: T) => t("大约多久", "How long"),
@@ -58,7 +58,7 @@ export const fillText = {
   quiet: (t: T) => t("以后自动更新，不用每天弹", "Update automatically from now on, without this pop-up"),
   background: (t: T) => t("后台继续，我先用网页", "Continue in the background"),
   skip: (t: T) => t("今天先不更新", "Not updating today"),
-  off: (t: T) => t("以后不要大公司岗位", "No more big-company jobs"),
+  off: (t: T) => t("以后都不下载", "Never download"),
   escape: (t: T) => t("按 Esc 或点外面，也是后台继续。", "Pressing Esc or clicking outside also continues in the background."),
   ok: (t: T) => t("知道了", "OK"),
   retry: (t: T) => t("现在再试", "Try now"),
@@ -73,14 +73,14 @@ export const fillText = {
   // what the buttons and the first look answer
   skipped: (t: T) => stoppedToday(t),
   turnedOff: (t: T, removed: number) => removed > 0
-    ? t(`以后不要大公司岗位了，移除了 ${num(removed)} 个岗位。想要的时候，去「设置」打开。`, `Big-company jobs are off. ${num(removed)} job${removed === 1 ? "" : "s"} removed. You can turn them back on in Settings.`)
-    : t("以后不要大公司岗位了。想要的时候，去「设置」打开。", "Big-company jobs are off. You can turn them back on in Settings."),
+    ? t(`以后都不下载了，移除了 ${num(removed)} 个岗位。想要的时候，去「设置」打开。`, `Big-company jobs are off. ${num(removed)} job${removed === 1 ? "" : "s"} removed. You can turn them back on in Settings.`)
+    : t("以后都不下载了。想要的时候，去「设置」打开。", "Big-company jobs are off. You can turn them back on in Settings."),
   offline: (t: T) => t("没连上大公司岗位的来源。", "Could not reach the source of the big-company jobs."),
   notStarted: (t: T) => t("没能开始，过一会儿再试。", "It could not start. Try again in a moment."),
   noPython: (t: T) => t("没找到 Python，现在下载了也用不上。装好 Python 3 后重启网页。", "Python was not found, so the data can't be used yet. Install Python 3 and restart the web app."),
   lost: (t: T) => t("和程序断开了。看看运行网页的那个窗口是不是关了。", "Lost contact with the program. Check that the window that runs the web app is still open."),
   // "turn this off?"
-  offTitle: (t: T) => t("以后不要大公司岗位了？", "No more big-company jobs?"),
+  offTitle: (t: T) => t("以后都不下载了？", "Never download again?"),
   offRemove: (t: T, n: number) => t(`岗位库里的 ${num(n)} 个大公司岗位会移除。`, `${jobs(n)} will be removed from your library.`),
   offKeep: (t: T, n: number) => t(`你收藏过、定制过材料、已投或标了不合适的 ${num(n)} 个会留下，做好的简历也在。`, `The ${num(n)} you saved, had materials made for, applied to or marked Not a fit stay${n === 1 ? "s" : ""}, with the resumes already made.`),
   offStop: (t: T) => t("正在更新的也会停下。", "What is being updated now stops too."),
