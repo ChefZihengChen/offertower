@@ -6,6 +6,8 @@
 #   tools/merge-prs.sh --push 2 5 3     the same, then push main if everything passed
 #   tools/merge-prs.sh --squash ...     one squashed commit per PR instead of a merge commit
 #   tools/merge-prs.sh 3@5261f98 2@ab12cd3   only if each PR's head is still the commit you reviewed
+#   OJ_TEST_CONCURRENCY=4 tools/merge-prs.sh ...
+#                                       run 4 test files at a time (a laptop on battery): the same tests
 #   tools/merge-prs.sh --resolve-from origin/claude/integration-preview 3 4 ...
 #                                       when a merge conflicts, take each conflicted file as it is on that branch
 #                                       (a preview where the conflicts were already resolved and tested), then go on
@@ -46,7 +48,7 @@ while [ $# -gt 0 ]; do
     --resolve-from) RESOLVE="${1:-}"; shift || true; [ -n "$RESOLVE" ] || { echo "--resolve-from needs a branch" >&2; exit 1; } ;;
     --push) PUSH=1 ;;
     --squash) SQUASH=1 ;;
-    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
     [0-9]*@[0-9a-f]*) PRS+=("$a") ;;
     *[!0-9]*|"") echo "not a PR number (or NUMBER@SHA): $a" >&2; exit 1 ;;
     *) PRS+=("$a") ;;
@@ -151,7 +153,14 @@ npm ci --prefix web --no-audit --no-fund
 say "tests"
 unset OJ_NO_REAL_EXT   # it would skip the tests that load the real extension
 TEST_LOG="$(mktemp "${TMPDIR:-/tmp}/oj-merge-tests.XXXXXX")"
-npm test 2>&1 | tee "$TEST_LOG"
+run_tests() {
+  if [ -z "${OJ_TEST_CONCURRENCY:-}" ]; then npm test; return; fi
+  # the same tests as "npm test", fewer files at a time: on battery (low power) many servers starting at once time out
+  echo "($OJ_TEST_CONCURRENCY test files at a time)"
+  (cd web && node --test --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test-concurrency="$OJ_TEST_CONCURRENCY" scripts/*.test.mjs) \
+    && node --test tools/*.test.mjs
+}
+run_tests 2>&1 | tee "$TEST_LOG"
 # the browser tests skip themselves when they cannot start a browser; here that is a failure, not a pass
 if grep -iqE "$BROWSER_SKIP_RE" "$TEST_LOG"; then
   grep -iE "$BROWSER_SKIP_RE" "$TEST_LOG" | head -5 >&2
