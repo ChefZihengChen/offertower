@@ -732,7 +732,7 @@
     t.box = b;
     if (t.kind === "mine") return;
     if (t.kind === "prefilled") { J.mark(b, "check", T("labelPrefilled")); return; }
-    J.mark(b, t.kind, T(t.kind === "check" && t.q.check === "ai" ? (isText(t) ? "labelAiText" : "labelAi") : WORD[t.kind]));
+    J.mark(b, t.kind, T(t.kind === "check" && t.q.check === "ai" ? (isText(t) ? "labelAiText" : "labelAi") : t.kind === "check" && t.q.check === "memory" ? "labelMemory" : WORD[t.kind]));
   }
 
   function banner(opts) {

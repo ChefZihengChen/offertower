@@ -116,6 +116,9 @@
   "labelCheck": {
     "message": "按你的档案填的，请核对"
   },
+  "labelMemory": {
+    "message": "按你以前存的答案填的，请核对"
+  },
   "labelYours": {
     "message": "由你决定"
   },
