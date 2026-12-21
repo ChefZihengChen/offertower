@@ -38,6 +38,12 @@
   "tagResume": {
     "message": "Please upload your resume"
   },
+  "tagCover": {
+    "message": "Please upload your cover letter"
+  },
+  "tagCoverFree": {
+    "message": "Optional: not uploaded, can stay empty"
+  },
   "tagVoluntary": {
     "message": "No matching option, can stay empty"
   },
@@ -55,6 +61,9 @@
   },
   "resumeUploaded": {
     "message": ", resume uploaded"
+  },
+  "coverUploaded": {
+    "message": ", cover letter uploaded"
   },
   "sentenceEnd": {
     "message": "."
@@ -118,6 +127,9 @@
   },
   "labelMemory": {
     "message": "Filled from an answer you saved; please check"
+  },
+  "labelFacts": {
+    "message": "Worked out from your facts, please check"
   },
   "labelYours": {
     "message": "Your choice"
@@ -211,6 +223,9 @@
   },
   "resumeAttached": {
     "message": "The resume was already attached. If you do not want to send this application, remove it from the form yourself."
+  },
+  "coverAttached": {
+    "message": "The cover letter was attached too: remove it the same way."
   },
   "retry": {
     "message": "Retry"

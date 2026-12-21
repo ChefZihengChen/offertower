@@ -509,10 +509,10 @@
 
   // The marks on the company's page: a coloured outline and a short word on it, both drawn by one style sheet that is
   // adopted into the document (nothing is inserted into the page), the word through ::after of the question's own box.
-  //   red     solid        needs you        (need, failed, resume, voluntaryReq, captcha)
+  //   red     solid        needs you        (need, failed, resume, cover, voluntaryReq, captcha)
   //   yellow  double 4px   from your profile, please check   (check)
   //   grey    dashed       your choice      (voluntary, consent)
-  const RED = ["need", "failed", "resume", "voluntaryReq", "captcha"];
+  const RED = ["need", "failed", "resume", "cover", "voluntaryReq", "captcha"];
   const FONT = '-apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI",sans-serif';
   const MARK_CSS = `[data-jh]{outline-offset:6px !important;border-radius:6px}
 [data-jh]::after{content:attr(data-jh-label);position:absolute;right:10px;top:-10px;z-index:2;padding:0 6px;border-radius:4px;font:600 11px/17px ${FONT};color:#fff;white-space:nowrap;pointer-events:none}

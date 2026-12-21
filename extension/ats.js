@@ -124,7 +124,7 @@
   };
 
   // the word on each kind of mark
-  const WORD = { need: "labelNeed", failed: "labelNeed", resume: "labelNeed", voluntaryReq: "labelNeed", check: "labelCheck", voluntary: "labelYours", consent: "labelYours" };
+  const WORD = { need: "labelNeed", failed: "labelNeed", resume: "labelNeed", cover: "labelNeed", coverFree: "labelYours", voluntaryReq: "labelNeed", check: "labelCheck", voluntary: "labelYours", consent: "labelYours" };
   const host = location.hostname;
   const ats = /greenhouse\.io$/.test(host) ? "greenhouse" : /ashbyhq\.com$/.test(host) ? "ashby" : /lever\.co$/.test(host) ? "lever" : null;
   if (!ats) return;
@@ -195,6 +195,7 @@
   // recorded as applied; the panel says so, and says it for good.
   let stopped = false;
   let progress = 0, complete = false;     // how much was put in before the stop: "only partly filled" is said only when it is true
+  let letterIn = false;                   // the cover letter's file is in the form (said on a stop, like the resume)
   let attached = false;                   // the resume is in the form: a stop says so, and the person removes it themselves (nothing is cleared)
   let qs = [];                            // the questions of the pack in memory (dropped on a stop, asked for again after a Retry)
   const jobKey = pack.key;
@@ -202,12 +203,13 @@
   let paused = false;
   const ahead = { n: 0, last: 0, bad: null, lat: 0 };      // the permission question asked early (see stillOk)
   /** What a stop says besides its main sentence: only partly filled, and the resume that is already in the form. */
-  const note = () => [progress > 0 && !complete ? T("partlyFilled") : "", attached ? T("resumeAttached") : ""].filter(Boolean).join(" ");
+  const note = () => [progress > 0 && !complete ? T("partlyFilled") : "", ...inForm()].filter(Boolean).join(" ");
+  const inForm = () => [attached ? T("resumeAttached") : "", letterIn ? T("coverAttached") : ""];
   /** The panel while paused: with something already in the form it says "only partly filled" (and the resume), never also "not filled". */
   const pauseText = () => (progress > 0 && !complete
-    ? [T("partlyFilled"), T("notConfirmedStopped"), attached ? T("resumeAttached") : ""].filter(Boolean).join(" ") : T("notConfirmed"));
+    ? [T("partlyFilled"), T("notConfirmedStopped"), ...inForm()].filter(Boolean).join(" ") : T("notConfirmed"));
   /** On a stop the pack (answers, resume) is dropped from this page's memory. */
-  function drop() { pack.pdf = null; pack.profile = null; pack.questions = []; qs = []; }
+  function drop() { pack.pdf = null; pack.cover_pdf = null; pack.profile = null; pack.questions = []; qs = []; }
   function halt() { stopped = true; clearInterval(globalThis.__jhHb); drop(); ui.freeze(T("revoked"), note()); }
   try {
     chrome.runtime.onMessage.addListener((m) => {
@@ -478,7 +480,7 @@
   const todo = [];
   const failed = [];
   let filled = 0;
-  let resumeOk = false;
+  let resumeOk = false, coverOk = false;
 
   // the resume first: Ashby and Lever read it and may fill fields themselves, which ours then correct
   const rq = qs.find((q) => q.kind === "resume");
@@ -494,6 +496,27 @@
     }
     if (stopped) return;
     if (!resumeOk) todo.push({ q: rq, f, kind: "resume" });
+  }
+
+  // the cover letter's PDF, into its own file box only (a box that may be the resume's, or holds two file inputs, is left alone). Whatever happens to
+  // it is said about this box: the resume's row and mark do not change. One the person has put in themselves stays.
+  const cq = qs.find((q) => q.kind === "cover");
+  if (cq) {
+    const f = A.find(cq, qs), rf = rq && A.find(rq);
+    const files = f && f.box ? f.box.querySelectorAll('input[type="file"]') : [];
+    const input = f && (f.el && f.el.type === "file" ? f.el : files.length === 1 ? files[0] : null);
+    const resumes = input && rf && (rf.el === input || (rf.box && !(f.el && f.el.type === "file") && rf.box.contains(input)));
+    const own = !!input && !resumes && !!(input.files && input.files.length);
+    if (input && !resumes && !own && pack.cover_pdf) {
+      if (!(await stillOk(true)) || stopped || !pack.cover_pdf) return;
+      if (!(input.files && input.files.length)) {
+        try { coverOk = J.attachFile(input, pack.cover_pdf, pack.cover_name || "Cover_Letter.pdf"); } catch (e) { coverOk = false; }
+      }
+      if (coverOk) { progress++; letterIn = true; }
+      if (!(await settle(800))) return;
+    }
+    if (stopped) return;
+    if (!coverOk && !own) todo.push({ q: cq, f: resumes ? null : f, kind: cq.required ? "cover" : "coverFree" });
   }
 
   // The order of the questions. A search box (a combobox, a place box) has to hold the cursor while it is written: when the person has
@@ -526,7 +549,7 @@
     const qi = order[k];
     const q = qs[qi];
     if (!q) break;
-    if (q.kind === "resume" || q.kind === "skip") continue;
+    if (q.kind === "resume" || q.kind === "cover" || q.kind === "skip") continue;
     const f = A.find(q, qs);
     // an agreement or a signature is the user's, even when the pack carries a value for it (a second safeguard)
     // (the words of the question, the words of its options, or a question that is one lone VISIBLE checkbox: a question
@@ -610,7 +633,7 @@
     const q = qs[qi];
     if (written.some((w) => w.qi === qi && w.mine)) continue;
     for (const w of written) if (w.qi === qi) w.mine = true;
-    if (!q || q.kind === "resume" || q.kind === "skip" || q.kind === "user" || q.kind === "consent") continue;
+    if (!q || q.kind === "resume" || q.kind === "cover" || q.kind === "skip" || q.kind === "user" || q.kind === "consent") continue;
     const f = A.find(q, qs), t = todo.find((x) => x.qi === qi);
     if (t && t.kind === "check") { toMine(t); }
     else if (!t && f) { const row = { q, f, kind: "mine", qi }; todo.push(row); row.box = f.box || (f.el && container(f.el)); if (halfTyped(row.box)) row.kind = "need"; if (counted.has(qi)) { filled--; counted.delete(qi); } }
@@ -619,10 +642,10 @@
   complete = true;
   J.setLive(null);
   for (const t of todo) mark(t);
-  const RED = ["resume", "need", "failed", "voluntaryReq"];
+  const RED = ["resume", "cover", "need", "failed", "voluntaryReq"];
   const left = todo.filter((t) => RED.includes(t.kind)).length;
   const check = todo.filter((t) => t.kind === "check").length;
-  await ui.result(filled, resumeOk, todo);
+  await ui.result(filled, resumeOk, todo, coverOk);
   clearInterval(globalThis.__jhHb);
 
   // a CAPTCHA a person can see (also one that pops up after Submit): only looked for, never touched
@@ -732,7 +755,8 @@
     t.box = b;
     if (t.kind === "mine") return;
     if (t.kind === "prefilled") { J.mark(b, "check", T("labelPrefilled")); return; }
-    J.mark(b, t.kind, T(t.kind === "check" && t.q.check === "ai" ? (isText(t) ? "labelAiText" : "labelAi") : t.kind === "check" && t.q.check === "memory" ? "labelMemory" : WORD[t.kind]));
+    // (an optional letter that is not in: the person's choice, drawn like the other grey ones)
+    J.mark(b, t.kind === "coverFree" ? "voluntary" : t.kind, T(t.kind === "check" && t.q.check === "ai" ? (isText(t) ? "labelAiText" : "labelAi") : t.kind === "check" && t.q.check === "memory" ? "labelMemory" : t.kind === "check" && t.q.check === "facts" ? "labelFacts" : WORD[t.kind]));
   }
 
   function banner(opts) {
@@ -790,7 +814,7 @@
       };
     };
     root.querySelector(".h button").onclick = () => card.classList.toggle("min");
-    const TAG = { need: T("tagNeed"), failed: T("tagFailed"), resume: T("tagResume"), voluntary: T("tagVoluntary"), voluntaryReq: T("tagVoluntaryReq"), consent: T("tagConsent") };
+    const TAG = { need: T("tagNeed"), failed: T("tagFailed"), resume: T("tagResume"), cover: T("tagCover"), coverFree: T("tagCoverFree"), voluntary: T("tagVoluntary"), voluntaryReq: T("tagVoluntaryReq"), consent: T("tagConsent") };
     let st = null;     // what the result looked like, so a CAPTCHA that shows up later can be added to it
     const where = (x) => {
       const el = x.box || x.el;
@@ -810,7 +834,7 @@
       const items = st.items.map((x) => ({ c: x.kind === "mine" ? "m" : J.colourOf(x.kind), kind: x.kind, label: x.q.label || "", wide: x.q.hint === "legal" || x.q.hint === "f1_work" || /sponsor|authori[sz]|\bvisa\b|work in the|legally/i.test(x.q.label || ""), box: x.box, ai: x.kind !== "mine" && x.q.check === "ai", aiText: x.q.check === "ai" && isText(x), rank: x.q.check === "legal" ? 0 : x.q.check === "ai" ? 1 : 2, tag: x.kind === "mine" ? mineTag(x) : x.kind === "prefilled" ? prefTag(x) : x.kind === "check" ? x.value || "" : x.kind === "consent" && J.isSignature(x.q.label || "") ? T("tagSign")
         // (the web page's own words for a question it could not tell is about the person; the pack names it with hint: "someone_else")
         : x.kind === "need" && x.q.hint === "someone_else" ? T("tagSomeoneElse") : x.kind === "need" && x.q.hint === "legal" ? T("tagLegal") : (x.kind === "need" || x.kind === "failed") && x.q.hint === "f1_work" ? T("tagF1Work") : TAG[x.kind] }));
-      const order = ["resume", "need", "failed", "voluntaryReq"];
+      const order = ["resume", "cover", "need", "failed", "voluntaryReq"];
       const red = add(items.filter((x) => x.c === "r").sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind)));
       if (st.captcha) red.push(...add([{ c: "r", kind: "captcha", label: T("captchaLabel"), tag: T("captchaTag"), el: st.captcha.el }]));
       const yellow = add(items.filter((x) => x.c === "y" && x.kind !== "prefilled").sort((a, b) => a.rank - b.rank));
@@ -819,7 +843,7 @@
       const mine = add(items.filter((x) => x.c === "m"));
       const b = st.batch;
       position(b);
-      body.innerHTML = `<p class="m"><b>${esc(T("filledN", st.n))}</b>${st.resume ? esc(T("resumeUploaded")) : ""}${esc(T("sentenceEnd"))}</p>`
+      body.innerHTML = `<p class="m"><b>${esc(T("filledN", st.n))}</b>${st.resume ? esc(T("resumeUploaded")) : ""}${st.cover ? esc(T("coverUploaded")) : ""}${esc(T("sentenceEnd"))}</p>`
         + (red.length ? `<p class="gh">${esc(T("leftN", red.length))}</p><ul>${red.map(row).join("")}</ul>${st.captcha ? `<p class="f">${esc(T("captchaNote"))}</p>` : ""}` : "")
         + (yellow.length ? `<p class="gh">${esc(T("checkN", yellow.length))}</p><ul>${yellow.map(row).join("")}</ul>${yellow.some((x) => !x.ai) ? `<p class="f">${
           profileUrl ? `<a class="p" href="${esc(profileUrl)}" target="_blank" rel="noopener">${esc(T("fixProfile"))}</a>` : esc(T("fixProfile"))}</p>` : ""}` : "")
@@ -841,7 +865,7 @@
       // a sentence and a Retry button (the app could not be asked: nothing is filled until the user tries again)
       retry(t, label, fn) { if (frozen) return; mode = "paused"; position(null); card.classList.remove("min"); body.innerHTML = `<p class="m">${esc(t)}</p><button class="n" data-retry>${esc(label)}</button>`; foot.innerHTML = ""; body.querySelector("[data-retry]").onclick = () => fn(); },
       freeze(t, more) { frozen = true; mode = "stopped"; position(null); card.classList.remove("min"); body.innerHTML = `<p class="m">${esc(t)}</p>${more ? `<p class="m">${esc(more)}</p>` : ""}`; foot.innerHTML = ""; },
-      async result(n, resume, items) { st = { n, resume, items, captcha: null, batch: await batchInfo() }; if (!frozen) { mode = "done"; draw(); } },
+      async result(n, resume, items, cover) { st = { n, resume, cover: !!cover, items, captcha: null, batch: await batchInfo() }; if (!frozen) { mode = "done"; draw(); } },
       captcha(c) { if (!st || frozen) { return; } st.captcha = c; if (mode === "done") draw(); },
       // the count changed (a box the person took over after the fill)
       update(n) { if (!st || frozen || mode !== "done") return; st.n = n; draw(); },
