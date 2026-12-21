@@ -6,6 +6,7 @@ import { factsOnFile, getProfile } from "@/lib/feed";
 import { FUNCTION, lab, PLACES } from "@/lib/labels";
 import { getT } from "@/lib/locale";
 import { titled } from "@/lib/page-title";
+import { phoneOnFile } from "@/lib/phone";
 import { BASICS, MAX_FACTS, missingRequired } from "@/lib/required";
 import { asCorrected, headerProblem, issuesNow, oldDateIn } from "@/lib/resume";
 import { skillsIn } from "@/lib/vocab";
@@ -46,7 +47,9 @@ export default async function Profile() {
   const conditions = [some(FUNCTION, p.target_roles), some(PLACES, p.target_places),
     p.needs_sponsor ? t("需要担保", "needs sponsorship") : t("不需要担保", "no sponsorship needed")].filter(Boolean).join(" · ");
   const h = p.resume_header ?? {}, noHeader = headerProblem(h);
-  const header = !missing.some((m) => m.key === "resume_header") ? ""
+  // a phone saved before the check (lib/phone.ts): said at the title, put right with one click in the section
+  const oldPhone = phoneOnFile(h.phone).state !== "ok";
+  const header = !missing.some((m) => m.key === "resume_header") ? (oldPhone ? t("电话号码的写法要改", "The phone number needs a correction") : "")
     : noHeader === "email" ? t("还差邮箱", "Email still needed")
     : (h.email ?? "").trim() ? t("还差英文姓名", "Name in English letters still needed") : t("还差英文姓名和邮箱", "Name in English letters and email still needed");
   const made = base && new Date(base.content.made_at).toLocaleDateString("en-CA", { timeZone: p.timezone ?? "America/New_York" });

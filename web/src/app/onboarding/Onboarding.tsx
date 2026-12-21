@@ -9,9 +9,11 @@ import { applyAuth, applyAuthChosen } from "@/lib/apply-auth";
 import { ApplyAuthAsk } from "@/components/ApplyAuthChoice";
 import { defaultSeeking, DEGREE, errorText, FUNCTION, PLACES, SEEKING, send, VISA, zoneName, type Seeking } from "@/lib/labels";
 import { headerProblem, headerReady, missingBasics, missingRequired, REQUIRED, timeZones, US_ZONES } from "@/lib/required";
+import { codeIn, readPhone, type PhoneCode, type PhoneWhy } from "@/lib/phone";
 import type { Profile, ResumeHeader } from "@/lib/types";
 import { f1Work } from "@/lib/work-auth";
 import { InterviewProgress } from "./InterviewPanel";
+import { PhoneField } from "./PhoneField";
 
 type Step = 1 | 2 | 3;
 // the three answers to "has your CPT or OPT been approved?" (lib/work-auth.ts); only "approved" lets the forms say Yes to "authorized to work"
@@ -316,25 +318,50 @@ export function HeaderForm({ locale, header, email, onSaved, compact }: { locale
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState("");
   const form = useRef<HTMLFormElement>(null);
-  // A problem with the name or the email is shown under that field, and the field is brought into view: on a phone
+  // the phone: the country code beside the box, what is wrong with the number, and the number that is saved now (one from before the
+  // check stays as it is while something else is changed)
+  const [dial, setDial] = useState<PhoneCode>(codeIn(header.phone) ?? "1");
+  const [phoneWhy, setPhoneWhy] = useState<PhoneWhy | null>(null);
+  const [phoneSaved, setPhoneSaved] = useState(header.phone ?? "");
+  // A problem with the name, the email or the phone is shown under that field, and the field is brought into view: on a phone
   // it is a screen above the button that was just pressed.
-  const at = code.startsWith("name_") ? "name" : code === "email_invalid" ? "email" : "";
+  const fieldOf = (c: string) => (c.startsWith("name_") ? "name" : c === "email_invalid" ? "email" : c === "phone_invalid" ? "phone" : "");
+  const at = fieldOf(code);
   const err = code ? errorText(locale, code) : "";
   function fail(c: string) {
     setCode(c);
-    const k = c.startsWith("name_") ? "name" : c === "email_invalid" ? "email" : "";
+    const k = fieldOf(c);
     if (k) form.current?.querySelector(`[data-field="${k}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
   }
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    const problem = headerProblem(h);
-    if (problem) return fail(problem);
+    const typed = (h.phone ?? "").trim(), read = typed && typed !== phoneSaved.trim() ? readPhone(typed, dial) : null;
+    const out = read?.ok ? { ...h, phone: read.value } : h;
+    const problem = headerProblem(out, phoneSaved);
+    if (read && !read.ok) setPhoneWhy(read.why);
+    if (problem ?? (read && !read.ok)) return fail(problem ?? "phone_invalid");
     setBusy(true);
     setCode("");
-    const r = await send("/api/profile", { resume_header: h, ...(compact ? {} : { locale }) });
+    const r = await send("/api/profile", { resume_header: out, ...(compact ? {} : { locale }) });
     setBusy(false);
     if (!r.ok) return fail(r.code);
-    onSaved(h);
+    setH(out);
+    setPhoneSaved(out.phone ?? "");
+    onSaved(out);
+  }
+  /** "Change to +1 ...": on the profile page the phone alone is saved at once (what else is being typed waits for Save); in onboarding it goes into the box. */
+  async function fixPhone(value: string) {
+    if (compact) {
+      setBusy(true);
+      setCode("");
+      const r = await send("/api/profile", { resume_header: { phone: value } });
+      setBusy(false);
+      if (!r.ok) return fail(r.code);
+      setPhoneSaved(value);
+      onSaved({ ...header, phone: value });
+    }
+    setH((x) => ({ ...x, phone: value }));
+    setDial(codeIn(value) ?? "1");
   }
   const field = (k: keyof ResumeHeader, label: string, hint: string, props: React.InputHTMLAttributes<HTMLInputElement>) => (
     <label key={k} data-field={k} className="block text-sm">
@@ -353,8 +380,8 @@ export function HeaderForm({ locale, header, email, onSaved, compact }: { locale
       {field("email", t("邮箱（必填）", "Email (required)"),
         t("招聘方用这个邮箱联系你。", "Recruiters will write to this address."),
         { type: "email", autoComplete: "email", placeholder: "lin.zhou@example.edu", maxLength: 200 })}
-      {field("phone", t("电话（建议填美国号码）", "Phone (a US number if you have one)"), t("没有可以先空着。", "Leave it empty if you have none yet."),
-        { type: "tel", autoComplete: "tel", placeholder: "+1 617 555 0123", maxLength: 40 })}
+      <PhoneField locale={locale} value={h.phone ?? ""} code={dial} onFile={phoneSaved} why={phoneWhy} busy={busy}
+        onChange={(v, c) => { setH({ ...h, phone: v }); setDial(c); setCode(""); }} onProblem={setPhoneWhy} onFix={(v) => void fixPhone(v)} />
       {field("linkedin", t("LinkedIn 主页（没有可以空着）", "LinkedIn profile (optional)"), "", { placeholder: "linkedin.com/in/your-name", maxLength: 200, autoCapitalize: "none" })}
       {field("location", t("所在城市（用英文写）", "City and state"), t("例如 Boston, MA。", "For example Boston, MA."), { placeholder: "Boston, MA", maxLength: 80 })}
       {field("website", t("个人网站、GitHub 或作品集（没有可以空着）", "Website, GitHub or portfolio (optional)"), "", { placeholder: "github.com/your-name", maxLength: 200, autoCapitalize: "none" })}

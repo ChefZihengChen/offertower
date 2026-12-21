@@ -25,7 +25,7 @@ export async function fillSampleProfile(id: string) {
            target_roles = $2::text[], target_places = $3::text[],
            resume_header = $4::jsonb, onboarding = $5::jsonb, onboarded_at = coalesce(onboarded_at, now()), updated_at = now() where user_id = $1`,
     [id, ["data_analytics", "product_management", "operations"], ["CA", "NY", "WA", "remote"],
-     json({ name: "Lin Zhou", email: "lin.zhou@demo.local", phone: "(555) 010-0000", linkedin: "linkedin.com/in/sample", location: "Boston, MA" }),
+     json({ name: "Lin Zhou", email: "lin.zhou@demo.local", phone: "+1 617 555 0100", linkedin: "linkedin.com/in/sample", location: "Boston, MA" }),
      json({ path: "sample", done: true })]);
   const has = await one<{ n: number }>("select count(*)::int as n from facts where user_id = $1", [id]);
   if (has?.n) return;

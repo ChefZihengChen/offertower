@@ -76,7 +76,7 @@ export async function profileGet(userId: string, reveal = false): Promise<Out> {
       visa_status: Object.keys(VISA), target_roles: Object.keys(FUNCTION), target_places: Object.keys(PLACES), seeking: Object.keys(SEEKING),
       degree: ["bachelor", "master", "phd", "other"], grad_date: "YYYY-MM", locale: ["zh", "en"],
       email_alerts: ["yes", "no", "later"], fetch_jobs: ["now", "later"], f1_work: ["approved", "not_yet", "unsure", null],
-      resume_header: "{ name (Latin letters), email, phone?, linkedin?, location?, website? }",
+      resume_header: "{ name (Latin letters), email, phone? (with + and the country code: +1 and 10 digits for a US number), linkedin?, location?, website? }",
     },
     rule: "needs_sponsor, visa_status, target_roles and target_places are the user's own answers: ask the user, never guess.",
     // apply_auth is how far the user lets the app and you go: "fill" = the extension fills forms and the user clicks Submit;

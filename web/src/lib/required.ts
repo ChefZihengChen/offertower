@@ -1,5 +1,6 @@
 // What a profile must hold before the daily feed starts (PRD F4), and the checks on what a user may type into it.
-// Shared by the onboarding page, the profile page and the profile API. No imports, so a plain Node test can load it.
+// Shared by the onboarding page, the profile page and the profile API. No imports but one plain file, so a plain Node test can load it.
+import { readPhone } from "./phone.ts";
 
 export type HeaderInput = { name?: string | null; email?: string | null; phone?: string | null; linkedin?: string | null; location?: string | null; website?: string | null };
 export type RequiredInput = {
@@ -49,13 +50,16 @@ export function latinName(name: unknown): name is string {
 
 export const headerReady = (h: HeaderInput | null | undefined) => !!h && latinName(h.name) && EMAIL.test((h.email ?? "").trim());
 
-/** Why a header cannot be saved: a fixed code the page turns into a sentence, or null when it is fine. */
-export function headerProblem(h: HeaderInput): "name_required" | "name_not_latin" | "email_invalid" | "header_not_latin" | null {
+/** Why a header cannot be saved: a fixed code the page turns into a sentence, or null when it is fine. onFile: the phone that is saved
+ *  now. A number from before the check (lib/phone.ts) stays as it is while the user changes something else, so it blocks nothing. */
+export function headerProblem(h: HeaderInput, onFile?: string | null): "name_required" | "name_not_latin" | "email_invalid" | "phone_invalid" | "header_not_latin" | null {
   const name = (h.name ?? "").trim();
   if (!name) return "name_required";
   if (!latinName(name)) return "name_not_latin";
   const email = (h.email ?? "").trim();
   if (!EMAIL.test(email) || !PRINTABLE.test(email)) return "email_invalid";
+  const phone = (h.phone ?? "").trim();
+  if (phone && phone !== (onFile ?? "").trim() && !readPhone(phone).ok) return "phone_invalid";
   for (const k of ["phone", "linkedin", "location", "website"] as const) if (!PRINTABLE.test(h[k] ?? "")) return "header_not_latin";
   return null;
 }
