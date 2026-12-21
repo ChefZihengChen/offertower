@@ -196,3 +196,20 @@ python3 pipeline/test_run.py && python3 pipeline/test_build.py && python3 pipeli
 - 只读公开的招聘接口，同时最多 12 个请求；Workday、SmartRecruiters 同一主机的请求至少隔 0.5 秒（Workday 同时最多 6 家公司）；不登录、不提交任何东西。Public read APIs only, at most 12 at a time; Workday and SmartRecruiters requests spaced 0.5 s apart.
 - 不碰网页的数据库：只写文件，由网页导入。It never opens the app's database: it writes files the app imports.
 - 一个岗位从文件里消失，不会被删：标成"已关闭"，保留 14 天，你已经在准备的申请不会断。A job that left is marked closed and kept 14 days.
+
+## 慢的招聘页 / Slow job boards
+
+读招聘页和整理入库是分开的两半，网页分开跑，已经在电脑上的岗位不用等最慢的那几家：
+Reading the boards and building the files are two halves; the app runs them apart, so jobs already on this computer do not wait for the slowest board:
+
+```bash
+python3 pipeline/run.py --read-only     # 只读招聘页，存进缓存 / only read the boards into the cache
+python3 pipeline/run.py --build-only    # 只用缓存整理，不联网 / only build from the cache, no internet
+```
+
+- 上次读得慢的、Workday 和 SmartRecruiters 放最后读。一家最多等 90 秒（后两种 6 分钟），全部最多 20 分钟（`--max-minutes`）。
+  Boards that were slow last time, Workday and SmartRecruiters are read last. One board gets 90 seconds (those two: 6 minutes), the whole read 20 minutes.
+- 到时没读到的记在 `pipeline/.work/slow_boards.json`，下次再读。它的岗位原样保留，**不会被当成已下架**。
+  What was not read in time is written to `pipeline/.work/slow_boards.json` and read the next time. Its jobs stay as they are; they are **not** marked closed.
+- 中途停掉、断网、重启都没关系：每个文件先写到临时文件再换过去，下次接着读。
+  Stopping half way, losing the network or restarting is fine: every file is written beside and then swapped in, and the next run carries on.

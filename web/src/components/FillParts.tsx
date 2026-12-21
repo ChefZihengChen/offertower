@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { advance, endedWhole, fillText, holdRest, slowText, stepPercents, stepText, type Held } from "@/components/fill-text";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
-import type { ExtraView } from "@/lib/refresh-core.mjs";
+import type { ExtraView, RefreshBoards } from "@/lib/refresh-core.mjs";
 
 // The big-company fill on the pages (docs/specs/大公司岗位_自动补设计.md): what the job library (app/library/RefreshNote.tsx, components/FillDialog.tsx)
 // and Settings (app/settings/BigCompanies.tsx) share. The words are in components/fill-text.ts.
@@ -39,7 +39,9 @@ export const sendExtra = (body: Body) => send<FillReply>("/api/refresh/extra", b
 
 export type FillState = { running: boolean; auto?: boolean; lastSuccessAt: number | null; status: string | null; code?: string | null; swapped?: number; now: number; extra: ExtraView;
   /** how many jobs the last import added to the library (new ones only); the library page says it when an update has ended */
-  imported?: number };
+  imported?: number;
+  /** how far the reading of the career pages is (a background update), and what it waits for */
+  boards?: RefreshBoards | null };
 const POLL_FAST = 2_000, POLL_SLOW = 30_000;
 
 /** The state of the page, asked again every 2 seconds while jobs are being added (30 otherwise), never while the tab is hidden, at once

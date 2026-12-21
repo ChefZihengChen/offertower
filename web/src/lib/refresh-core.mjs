@@ -38,7 +38,7 @@ export function tailOf(text) {
 
 /** Start the pipeline with the first Python that exists. spawn is child_process.spawn (or a fake of it).
  *  Resolves { kind: "ok" | "offline" | "busy" | "no_python" | "failed", code?, tail } and never rejects. */
-export async function runPipeline({ spawn, platform, cwd, env, timeoutMs = PIPELINE_TIMEOUT_MS, onProgress = null }) {
+export async function runPipeline({ spawn, platform, cwd, env, args = [], timeoutMs = PIPELINE_TIMEOUT_MS, onProgress = null }) {
   // with onProgress the pipeline is asked (OJ_PROGRESS=1) to print one line per step: @@oj-progress {"part":"boards|filter|merge|write","done":N,"total":M}
   if (onProgress) env = { ...env, OJ_PROGRESS: "1" };
   let tail = "";
@@ -51,7 +51,7 @@ export async function runPipeline({ spawn, platform, cwd, env, timeoutMs = PIPEL
       const missing = (e) => end({ missing: e?.code === "ENOENT" || e?.code === "EACCES", text: String(e?.message ?? e) });
       let child;
       try {
-        child = spawn(py, ["pipeline/run.py"], { cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+        child = spawn(py, ["pipeline/run.py", ...args], { cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
       } catch (e) {
         return missing(e);
       }
@@ -196,6 +196,9 @@ export function extraRetryPatch(st, now) {
  * whatever files an earlier download left (pipeline/.work/extra) and the jobs from there stay as they are. imported is called
  * after every import that worked; retry when the pipeline was busy or failed, or the import broke (a download that waits to
  * be put into the library then tries again at a later look).
+ * deps.args: the switches of run.py (BUILD_ONLY: from what is on this computer already). deps.boardsRead false: the job boards
+ * were not (all) read for this build, so it does not count as today's refresh (lastSuccessAt stays, the boards are still due).
+ * deps.before: jobs an earlier build of the same refresh put in already; they are counted with this one's.
  */
 export async function refreshOnce(deps) {
   const { state, extra } = deps;
@@ -210,14 +213,62 @@ export async function refreshOnce(deps) {
   }
   try {
     const n = await deps.importJobs();
-    await state.set({ lastSuccessAt: deps.now(), status: "ok", imported: n.imported ?? 0, closed: n.closed ?? 0, errorCode: null, errorTail: null });
+    const imported = (n.imported ?? 0) + (deps.before?.imported ?? 0), closed = n.closed ?? 0;
+    await state.set({ ...(deps.boardsRead === false ? {} : { lastSuccessAt: deps.now() }), status: "ok", imported, closed, errorCode: null, errorTail: null });
     if (extra?.imported) await extra.imported(n).catch((e) => console.error("[open-jobhunt] could not note the extra jobs", e));
-    return { ok: true, status: "ok", imported: n.imported ?? 0, closed: n.closed ?? 0 };
+    return { ok: true, status: "ok", imported, closed };
   } catch (e) {
     const code = e && typeof e === "object" && typeof e.code === "string" ? `import_${e.code}` : "import_failed";
     await retry();
     await state.set({ status: "failed", errorCode: code, errorTail: tailOf(e instanceof Error ? e.message : String(e)) });
     return { ok: false, status: "failed", code };
+  }
+}
+
+/** The two halves of run.py: read the job boards into the cache (minutes, the internet), and build the files from the cache (no internet). */
+export const READ_ONLY = ["--read-only"];
+export const BUILD_ONLY = ["--build-only"];
+/** Only slow boards are left for this long: what is read already goes into the library, and the reading goes on. */
+export const EARLY_BUILD_MS = 20_000;
+
+/**
+ * The refresh of the job boards: read them all, then build and import. Building does not need the reading to be over, so when only
+ * slow boards are left, what is there goes in first and once more at the end. deps: { now, state, read(onNote) -> the answer of
+ * runPipeline(READ_ONLY), build({ boardsRead, before }) -> the answer of refreshOnce(BUILD_ONLY), onBoards(what the page shows, or
+ * null when it is over), earlyMs }. A read that failed builds nothing more; what an early build put in stays.
+ */
+export async function refreshBoards({ now, state, read, build, onBoards = () => {}, earlyMs = EARLY_BUILD_MS }) {
+  await state.set({ lastStartedAt: now() });
+  let boards = { done: null, total: null, waiting: 0, names: [], early: false, reading: true };
+  const show = (patch) => { boards = { ...boards, ...patch }; onBoards(boards); };
+  show({});
+  let timer = null, early = null, over = false;
+  const buildEarly = () => {
+    if (over) return;
+    early = Promise.resolve(build({ boardsRead: false })).then((r) => { if (r.ok) show({ early: true }); return r; }, (e) => { console.error("[open-jobhunt] early import failed", e); return null; });
+  };
+  try {
+    const r = await read((n) => {
+      if (n.part === "boards") show({ done: n.done, total: n.total, ...(n.total != null && n.done >= n.total ? { waiting: 0, names: [] } : {}) });
+      else if (n.part === "waiting") {
+        show({ done: n.done, total: n.total, waiting: Math.max(0, (n.total ?? 0) - (n.done ?? 0)), names: Array.isArray(n.names) ? n.names.filter((x) => typeof x === "string").slice(0, 3) : [] });
+        if (!timer) timer = setTimeout(buildEarly, earlyMs);
+      }
+    });
+    over = true;
+    if (timer) clearTimeout(timer);
+    show({ reading: false, waiting: 0, names: [] });
+    const first = early ? await early : null;
+    if (r.kind === "busy") return { ok: false, status: "busy", code: "busy" };
+    if (r.kind !== "ok") {
+      await state.set({ status: r.kind, errorCode: r.code, errorTail: r.tail });
+      return { ok: false, status: r.kind, code: r.code };
+    }
+    return await build({ boardsRead: true, before: first?.ok ? { imported: first.imported } : undefined });
+  } finally {
+    over = true;
+    if (timer) clearTimeout(timer);
+    onBoards(null);
   }
 }
 
@@ -233,7 +284,20 @@ export function ageOf(updatedAt, now) {
 export function refreshNote(s, now) {
   const problem = s.status === "no_python" || s.status === "offline" || s.status === "failed" ? s.status : null;
   if (s.lastSuccessAt == null && !s.running && !problem) return null;
-  return { age: s.lastSuccessAt == null ? null : ageOf(s.lastSuccessAt, now), running: !!s.running, problem, refused: problem === "failed" && s.code === "boards_refused" };
+  return { age: s.lastSuccessAt == null ? null : ageOf(s.lastSuccessAt, now), running: !!s.running, problem, refused: problem === "failed" && s.code === "boards_refused", boards: s.running ? s.boards ?? null : null };
+}
+
+/** How the reading of the job boards is going, and what it waits for ("" when there is nothing real to say). b: RefreshBoards. */
+export function boardsText(b, t) {
+  if (!b || b.done == null || !b.total) return "";
+  const N = (n) => n.toLocaleString("en-US");
+  if (!b.reading) return t("招聘页读完了，正在整理", "The career pages are read; sorting the jobs");
+  if (b.waiting > 0) {
+    const who = b.names.length ? t(`（${b.names.join("、")}${b.waiting > b.names.length ? " 等" : ""}）`, ` (${b.names.join(", ")}${b.waiting > b.names.length ? " and others" : ""})`) : "";
+    return t(`还在等 ${N(b.waiting)} 家回得慢的招聘页${who}，等不到就先跳过，下次再读`, `waiting for ${N(b.waiting)} slow career page${b.waiting === 1 ? "" : "s"}${who}; any that do not answer are skipped and read next time`)
+      + (b.early ? t("。其他公司的岗位已经放进来了", ". Jobs from the other companies are already in") : "");
+  }
+  return t(`已读 ${N(b.done)} / ${N(b.total)} 家公司的招聘页`, `${N(b.done)} of ${N(b.total)} career pages read`);
 }
 
 /** The line, in the interface language. t is the app's t("中文", "English"). */
@@ -248,9 +312,12 @@ export function refreshText(note, t) {
           : t(`岗位库更新于 ${n} 天前`, `Jobs updated ${n} days ago`),
     );
   } else if (note.running) {
-    return t("正在后台准备岗位…", "Getting jobs ready in the background…");
+    const how = boardsText(note.boards, t);
+    return how ? t(`正在后台准备岗位：${how}`, `Getting jobs ready in the background: ${how}`) : t("正在后台准备岗位…", "Getting jobs ready in the background…");
   }
-  if (note.running) parts.push(t("正在后台更新…", "updating in the background…"));
+  const how = note.running ? boardsText(note.boards, t) : "";
+  if (how) parts.push(t(`正在后台更新：${how}`, `updating in the background: ${how}`));
+  else if (note.running) parts.push(t("正在后台更新…", "updating in the background…"));
   else if (note.problem === "no_python") parts.push(t("没找到 Python，岗位没法自动更新。装好 Python 3 后重启网页，或者跟你的 AI 说“刷新岗位”", "Python was not found, so jobs cannot update by themselves. Install Python 3 and restart the web app, or tell your AI \"refresh jobs\""));
   else if (note.problem === "offline") parts.push(t("上次自动更新没连上网，会再试", "The last automatic update could not reach the internet; it will try again"));
   else if (note.problem === "failed" && note.refused) parts.push(t("招聘页拒绝了自动读取，稍后会自动再试", "The job boards refused the automatic read; it will try again later"));

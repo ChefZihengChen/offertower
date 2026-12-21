@@ -371,11 +371,11 @@ test("the three-part bar: real counts only, never back within a fill, a new run 
   let held = null;
   const at = run.map((x) => (held = advance(held, x)).at);
   assert.deepEqual(at, [...at].sort((a, b) => a - b), at.join(" "));
-  assert.deepEqual([at[0], at[2], at[5], at[10], at[14], at[16], at[17]].map((v) => Math.round(v * 1e6) / 1e6), [0.1 * 3 / 7, 0.545, 1.25, 1.745, 1.99, 2 + 0.99 * 0.62, 2.99].map((v) => Math.round(v * 1e6) / 1e6));
+  assert.deepEqual([at[0], at[2], at[5], at[10], at[14], at[16], at[17]].map((v) => Math.round(v * 1e6) / 1e6), [0.1 * 3 / 7, 0.545, 1.05, 1.545, 1.99, 2 + 0.99 * 0.62, 2.99].map((v) => Math.round(v * 1e6) / 1e6));
   // words: what was already shown is not followed by a smaller number, but waiting is said
   held = advance(advance(null, p("sort", "boards", 3407, 6814)), p("sort", "wait"));
   assert.match(stepText(t, held.p), /等另一次更新做完/);
-  assert.equal(held.at, 1.25);
+  assert.equal(held.at, 1.05);
   held = advance(advance(null, p("sort", "boards", 3407, 6814)), p("sort", "boards", 100, 6814));
   assert.match(stepText(t, held.p), /3,407 \/ 6,814/);
   assert.equal(advance(advance(null, p("import", "index")), p("sort", "boards", 0, 10)).at, 1, "an earlier step is another run");
@@ -387,9 +387,10 @@ test("the three-part bar: real counts only, never back within a fill, a new run 
   }
   assert.equal(stepText(t, p("download", "jobs", 3120, 8600, { bytes: 86.2e6 })), "第 1 步，共 3 步：下载。岗位 3,120 / 8,600，已下载 86 MB");
   assert.equal(stepText(te, p("import", "bytes", 62, 100)), "Step 3 of 3: Add to your library, 61%");
-  // a minute without movement is said, with the real number left
+  // a minute without movement is said; no company is waited for in this bar (the career pages are read apart)
   assert.equal(slowText(t, p("sort", "boards", 6800, 6814), NOW + 59_000), "");
-  assert.match(slowText(t, p("sort", "boards", 6800, 6814), NOW + 61_000), /还剩 14 家/);
+  assert.match(slowText(t, p("sort", "boards", 6800, 6814), NOW + 61_000), /比平时慢/);
+  assert.doesNotMatch(stepText(t, p("sort", "boards", 1, 2)) + stepText(te, p("sort", "boards", 1, 2)), /招聘页|pages/);
   assert.match(slowText(t, p("download", "jobs", 1, 9), NOW + 61_000), /比平时慢/);
   assert.equal(slowText(t, p("sort", "wait"), NOW + 999_000), "", "waiting says so already");
 });

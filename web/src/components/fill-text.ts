@@ -96,16 +96,17 @@ const STEP = { download: 0, sort: 1, import: 2 } as const;
 /** Nothing moved for this long: say so. */
 export const SLOW_MS = 60_000;
 
-/** How far along, 0 to 3: whole numbers are finished steps. In "sort", reading the pages is the first half and filtering the
- *  second (a way to draw it, not a share of the time). Only from real counts; a part without numbers does not move it. */
+/** How far along, 0 to 3: whole numbers are finished steps. In "sort", opening what was read of the other companies before is the first
+ *  tenth and filtering the rest (nobody is asked anything there: the career pages are read apart, in the background). Only from real
+ *  counts; a part without numbers does not move it. */
 export function position(p: ExtraProgress): number {
   const f = p.done != null && p.total ? Math.min(1, p.done / p.total) : 0;
   // Each step is 0..0.99 from counts the program really has, and only the step that follows makes it 100%:
   //  download: reading the lists is the first tenth (sources looked at, and how much of the one being read: row groups), then the
-  //            job texts downloaded / all to download; sort: other companies' pages done / all (first half), then jobs filtered / all (second
-  //            half; merging and saving have no count and hold their place); add to the library: bytes of the file written / all.
+  //            job texts downloaded / all to download; sort: companies opened / all (first tenth), then jobs filtered / all (the
+  //            rest; merging and saving have no count and hold their place); add to the library: bytes of the file written / all.
   const look = p.total ? Math.min(1, ((p.done ?? 0) + Math.min(1, p.frac ?? 0)) / p.total) : 0;
-  const part = { look: 0.1 * look, jobs: 0.1 + 0.89 * f, wait: 0, boards: 0.5 * f, merge: 0.5, filter: 0.5 + 0.49 * f, write: 0.99, bytes: 0.99 * f, index: 0.99 }[p.part];
+  const part = { look: 0.1 * look, jobs: 0.1 + 0.89 * f, wait: 0, boards: 0.1 * f, merge: 0.1, filter: 0.1 + 0.89 * f, write: 0.99, bytes: 0.99 * f, index: 0.99 }[p.part];
   return STEP[p.step] + Math.min(0.99, part);
 }
 
@@ -151,7 +152,7 @@ export function stepText(t: T, p: ExtraProgress, pct: number = percentOf(STEP[p.
     if (p.part === "filter") return head + t("筛选岗位", "Filtering jobs") + of;
     if (p.part === "merge") return head + t("正在合并重复的岗位", "Merging duplicates");
     if (p.part === "write") return head + t("正在保存结果", "Saving the result");
-    return head + t("顺便更新其他公司的招聘页", "Also updating other companies' job pages") + of;
+    return head + t("打开电脑上已有的岗位，准备一起整理", "Opening the jobs already on this computer") + (known ? t(`，${num(p.done!)} / ${num(p.total!)} 家公司`, `, ${num(p.done!)} of ${num(p.total!)} companies`) : "");
   }
   if (p.part === "index") return t("第 3 步，共 3 步：放进岗位库。马上好", "Step 3 of 3: Add to your library. Almost done");
   return t("第 3 步，共 3 步：放进岗位库", "Step 3 of 3: Add to your library") + (known ? t(` ${pct}%`, `, ${pct}%`) : "");   // (the same number as under the bar: one source, one rounding)
@@ -160,7 +161,5 @@ export function stepText(t: T, p: ExtraProgress, pct: number = percentOf(STEP[p.
 /** Said when nothing moved for a minute; waiting for another update says so already. */
 export function slowText(t: T, p: ExtraProgress, now: number): string {
   if (p.part === "wait" || now - p.movedAt < SLOW_MS) return "";
-  const left = p.part === "boards" && p.done != null && p.total ? p.total - p.done : 0;
-  return left > 0 && left <= 200 ? t(`还剩 ${num(left)} 家回得慢，还在等`, `${num(left)} slow page${left === 1 ? "" : "s"} left, still waiting`)
-    : t("这一步比平时慢，还在进行", "This step is slower than usual and still running");
+  return t("这一步比平时慢，还在进行", "This step is slower than usual and still running");
 }

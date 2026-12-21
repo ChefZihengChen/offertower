@@ -63,8 +63,10 @@ const reset = async (patch = {}) => {
 
 // the fake pipeline process and import
 let runs = 0, imports = 0, runMs = 0, importNew = 4, killed = 0, writeHold = 0;
-const fakeSpawn = () => {
+const spawned = [];
+const fakeSpawn = (cmd, args) => {
   runs++;
+  spawned.push(args);
   const c = new EventEmitter();
   c.stdout = new EventEmitter(); c.stderr = new EventEmitter();
   let dead = false;
@@ -1238,4 +1240,32 @@ test("'update automatically from now on' is kept only when Download is pressed, 
   const dlg = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "components", "FillDialog.tsx"), "utf8");
   assert.match(dlg, /checked=\{asking \? want : quiet\} onChange=\{\(e\) => \(asking \? setWant\(e\.target\.checked\) : onQuiet\(e\.target\.checked\)\)\}/);
   assert.match(dlg, /onClick=\{when\(\(\) => onStart\(want\)\)\}/);
+});
+
+test("what is downloaded goes in without reading the career pages: run.py only builds, today's refresh of the boards stays due and is asked for afterwards", async () => {
+  await idle(); await ownServer(); clean();
+  const stale = Date.now() - 30 * 3600_000;
+  await reset({ lastSuccessAt: stale });
+  spawned.length = 0;
+  let kicks = 0;
+  g.__refreshKick = () => { kicks++; };
+  // the boards are being read meanwhile, for as long as it takes: that is not the slot, nothing waits for it
+  g.__refreshLooking = true;
+  g.__refreshBoards = { done: 6700, total: 6770, waiting: 70, names: ["Fictional Slow Co"], early: false, reading: true };
+  try {
+    const w = watch();
+    assert.equal((await F.shown()).started, true);
+    await idle();
+    w.stop();
+    assert.deepEqual(spawned, [["pipeline/run.py", "--build-only"]]);
+    assert.equal(imports, 1, "in the library while the boards are still being read");
+    const st = await S.readState();
+    assert.equal(st.extraPendingAt, null);
+    assert.equal(st.lastSuccessAt, stale, "the boards were not read: they are still due");
+    assert.equal(kicks, 1, "and are looked at next");
+    assert.ok(!w.seen.some((p) => p.part === "wait" && p.movedAt < Date.now() - 5_000), "it did not sit waiting");
+    const R = await import("../src/lib/refresh.ts");
+    const v = await R.refreshView();
+    assert.deepEqual([v.running, v.boards.waiting, v.note.boards.names[0]], [true, 70, "Fictional Slow Co"], "the page can say what the update waits for");
+  } finally { delete g.__refreshKick; g.__refreshLooking = false; g.__refreshBoards = null; }
 });

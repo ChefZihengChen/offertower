@@ -28,7 +28,8 @@ export async function jobsImport(body: Record<string, unknown>, onProgress?: (n:
   try {
     const db = { query: (s: string, p?: unknown[]) => q(s, p), exec };
     const r: ImportResult = await importJobs(db, files, { sampleDir: path.join(ROOT, "shared", "sample"), onProgress });
-    await noteManualImport(r);
+    // (one the app started writes its own state, refresh-core.mjs refreshOnce: jobs put in before the boards were read are not a refresh)
+    if (!internal) await noteManualImport(r);
     // real jobs are in: today's undecided sample cards give way to real ones (cards the user acted on stay)
     const sw = await replaceSampleFeeds();
     if (sw.removed > 0 && sw.added > 0) await writeState({ swapped: sw.added, swappedAt: Date.now() }).catch(() => {});
