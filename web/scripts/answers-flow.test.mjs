@@ -83,8 +83,11 @@ test("saved answers: the page, the AI, the form and the hand-over to the extensi
     let x = await get(`${base}/api/cards/${card}/handoff`);
     for (let i = 0; i < 40 && x.status !== 200; i++) { await sleep(1000); x = await get(`${base}/api/cards/${card}/handoff`); }
     assert.equal(x.status, 200, "the form was read and the pack made");
-    return (await x.json()).questions;
+    const body = await x.json();
+    profileUrl = body.profile_url;
+    return body.questions;
   };
+  let profileUrl = "";
   const q = (qs, label) => qs.find((x) => x.label.startsWith(label)) ?? assert.fail(`no question "${label}": ${qs.map((x) => x.label).join(" | ")}`);
   const KEYS = ["check", "hint", "id", "kind", "label", "options", "required", "section", "source", "type", "value"];
 
@@ -128,7 +131,29 @@ test("saved answers: the page, the AI, the form and the hand-over to the extensi
   assert.equal(oj("answers", "set", draft("a10.json", { key: "return_school", answer: "No", said: "I will not go back to school" })).code, 0);
   r = oj("answers", "set", draft("a11.json", { key: "salary", mode: "fixed", min: 120000, max: 130000, period: "year", said: "my expected pay is $120,000 to $130,000 a year" }));
   assert.equal(r.code, 0, r.text);
-  assert.equal(r.out.changed.answer, "$120,000–$130,000 per year");
+  // the AI is not handed the figures back: it sees that a salary is set and which way
+  assert.deepEqual([r.out.changed.answer, r.out.changed.said, r.out.changed.salary, r.out.changed.figures_hidden], [undefined, undefined, { mode: "fixed" }, true]);
+  assert.ok(!JSON.stringify(r.out).includes("120"), "no figure in the answer to the AI");
+  assert.deepEqual((await item("salary")).data, { mode: "fixed", period: "year", min: 120000, max: 130000 }, "the page has them");
+  // a yes or no with a condition, in English and in Chinese, is not saved; a start day the user never said is not saved; a plain word is
+  for (const said of ["I can relocate, but only to the Bay Area", "愿意搬到湾区或西雅图，别的不行", "it depends on the city", "愿意，除了纽约", "yes unless the pay is low"]) {
+    const x = oj("answers", "set", draft("c1.json", { key: "travel", answer: "Yes", said }));
+    assert.deepEqual([x.code, x.out.code, said], [2, "conditional", said]);
+    assert.match(x.out.message, /让用户每次自己答/);
+  }
+  assert.equal((await item("travel")).set, false, "nothing of it was saved");
+  r = oj("answers", "set", draft("c2.json", { key: "start_date", answer: "January 5, 2027", said: "最早 2027 年 5 月 20 号" }));
+  assert.deepEqual([r.code, r.out.code], [2, "not_in_said"], "a day the user never said");
+  r = oj("answers", "set", draft("c3.json", { key: "start_date", answer: "May 20, 2027", version: (await item("start_date")).version, said: "最早 2027 年 5 月 20 号" }));
+  assert.equal(r.code, 0, r.text);
+  assert.equal(r.out.changed.expires_on, "2027-05-20", "not stale before the day it names");
+  // the figures only with --reveal, which is its own line in the log
+  let listed = oj("answers", "list");
+  const hid = listed.out.items.find((i) => i.key === "salary");
+  assert.deepEqual([hid.set, hid.salary, hid.answer, hid.said, hid.figures_hidden], [true, { mode: "fixed" }, undefined, undefined, true]);
+  assert.ok(!JSON.stringify(listed.out).includes("120000") && !JSON.stringify(listed.out).includes("130000"));
+  listed = oj("answers", "list", "--reveal");
+  assert.deepEqual(listed.out.items.find((i) => i.key === "salary").salary, { mode: "fixed", period: "year", min: 120000, max: 130000 });
   // the user changed relocate on the page meanwhile: the AI, who read it before, is told what it says now
   const rel = await item("relocate");
   assert.equal((await post("/api/answers", { action: "set", key: "relocate", answer: "No", version: rel.version })).status, 200);
@@ -151,7 +176,8 @@ test("saved answers: the page, the AI, the form and the hand-over to the extensi
   // ---- what the form and the extension now hold: the saved answers, as the user's own, yellow
   qs = await handoff();
   for (const x of qs) assert.deepEqual(Object.keys(x).filter((k) => !KEYS.includes(k)), [], "no new field in the hand-over");
-  const want = { "Are you willing to relocate": "No", "Are you willing to travel": "No", "Will you be returning": "No", "What is your earliest start": "June 1, 2027", "Desired salary": "120000-130000" };
+  assert.match(profileUrl, /\/settings#form-answers$/, "this form also has a sponsorship question: the panel's link goes to the standard answers");
+  const want = { "Are you willing to relocate": "No", "Are you willing to travel": "No", "Will you be returning": "No", "What is your earliest start": "May 20, 2027", "Desired salary": "120000-130000" };
   for (const [label, value] of Object.entries(want)) {
     const x = q(qs, label);
     assert.deepEqual([label, x.kind, x.value, x.source, x.check], [label, "profile", value, "memory", "memory"], label);
@@ -165,7 +191,7 @@ test("saved answers: the page, the AI, the form and the hand-over to the extensi
   assert.equal(q(await handoff(), "Are you willing to travel").value, "Yes");
   const html = await (await page(`/apply/${card}`)).text();
   assert.match(html, /按你以前的回答填的，请核对|Filled from your earlier answer, please check/, "the materials page marks it");
-  assert.match(html, /June 1, 2027/);
+  assert.match(html, /May 20, 2027/);
   // the settings page lists the kinds, with the answers and what is never kept
   const settings = await (await page("/settings")).text();
   assert.match(settings, /data-your-answers/);
@@ -190,9 +216,14 @@ test("saved answers: the page, the AI, the form and the hand-over to the extensi
 
   // ---- the AI log: one line for each action, no answer in it; the AI's change can be taken back, the user's later change stays
   const lines = (await log()).filter((i) => /^answers_/.test(i.action));
-  assert.ok(["answers_set", "answers_list"].every((a) => lines.some((i) => i.action === a)), lines.map((i) => i.action).join());
+  assert.ok(["answers_set", "answers_list", "answers_reveal"].every((a) => lines.some((i) => i.action === a)), lines.map((i) => i.action).join());
+  // each save names its kind by number (answers:3 is the third kind), never the answer
+  const parts = lines.filter((i) => i.action === "answers_set" && i.result === "ok").map((i) => i.part);
+  assert.ok(parts.length >= 4 && parts.every((p) => /^a\d{1,2}$/.test(p)), parts.join());
+  assert.ok(parts.includes("a1") && parts.includes("a2") && parts.includes("a3"), "salary, start date, relocate");
+  assert.ok(!JSON.stringify(await log()).includes("answers:salary"));
   const all = JSON.stringify(await log());
-  for (const secret of ["June 1, 2027", "120,000", "120000", "我愿意搬家", "I will not go back to school"]) assert.ok(!all.includes(secret), `the log does not hold: ${secret}`);
+  for (const secret of ["June 1, 2027", "May 20, 2027", "120,000", "120000", "我愿意搬家", "I will not go back to school"]) assert.ok(!all.includes(secret), `the log does not hold: ${secret}`);
   // take back every AI save (newest first): what the AI alone set goes (start date, back to school), what the user changed after it stays
   for (const run of lines.filter((i) => i.action === "answers_set" && i.result === "ok")) await post(`/api/guard/undo/${run.id}`, {});
   assert.equal((await item("start_date")).set, false, "the start date the AI saved is taken back");

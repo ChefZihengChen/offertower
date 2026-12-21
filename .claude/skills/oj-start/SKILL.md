@@ -106,8 +106,9 @@ description: Open JobHunt 第一次使用：体检、读用户的旧简历建好
 
 - 薪资：`{ "key": "salary", "mode": "default", "said": "..." }`（照默认），`{ "key": "salary", "mode": "self", "said": "..." }`（总是自己填），`{ "key": "salary", "mode": "fixed", "min": 120000, "max": 130000, "period": "year", "said": "..." }`（自己的数字，`period` 是 `year` 或 `hour`；**数字必须是他原话里的数字**，原话里没有的数字网页会拒收；他只说了一个数字就只给 `min`）。他没说是年薪还是时薪就问一句。
 - 到岗时间：`{ "key": "start_date", "answer": "June 1, 2027", "said": "..." }`。`answer` 写成表上能直接填的英文，意思和数字照他说的，不加不减（"录用后两周" 写 "Two weeks after an offer"）。他只说"尽快"之类的，写 "As soon as possible" 这种直译，不替他定日期。
-- 搬家、返校：`{ "key": "relocate", "answer": "Yes", "said": "..." }`，`answer` 只能是 `"Yes"` 或 `"No"`；返校的 key 是 `return_school`。他说"看情况"、"不一定"：不存，告诉他这题会留给他自己填。
-- 到岗时间和返校存下后 90 天会过期（网页会标出，请他再确认），不用你处理。
+- 搬家、返校：`{ "key": "relocate", "answer": "Yes", "said": "..." }`，`answer` 只能是 `"Yes"` 或 `"No"`；返校的 key 是 `return_school`。他的话里带条件（"只愿意去湾区或西雅图"、"但是别的地方不行"、"看情况"、"不一定"、"if ..."、"only ..."、"except ..."）：**不存**，不要压成一个 Yes；就算硬交，`answers set` 也会拒收（`conditional`）。告诉他："这题只能存无条件的是或否；有条件的我先不存，申请表上遇到会留给你自己答。"
+- 到岗时间要是一个具体日期，这个日期必须是他原话里说过的日子（"2027 年 5 月 20 号"、"May 20, 2027"、"5/20/2027" 都行），不然 `answers set` 拒收（`not_in_said`）；不要替他换日子。
+- 到岗时间存下后到那个日期或 90 天后（取晚的）过期，返校 90 天过期（网页会标出，请他再确认），不用你处理。`answers list` 默认不显示期望薪资的数字，只说设了没有、是哪种做法；要看数字加 `--reveal`（会单独记一条日志），一般不需要，存薪资不用先看。
 - `answers list` 里已经有这一项（`set: true` 或 `version` 不是 0）要改时，文件里带上 `version`。
 - 担保、工作许可、身份、犯罪记录、亲属、竞业、签名、自愿题（性别、种族等）**永远不进这里**：`answers set` 会拒收（`never_stored`），也不要问用户这些来存。
 

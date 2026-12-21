@@ -6,7 +6,7 @@ import { outbound } from "./guard/outbound.ts";
 import type { Agreed, Profile, Told } from "./types";
 import { asideIn, askedInForeign, foreignIn, IN_ENGLISH, NO_ASIDE } from "./resume-text.mjs";
 import type { VoluntaryAnswers } from "./voluntary";
-import { isoDay, isPastPay, recognizeAnswer, salaryFill, yesNo, type Memory } from "./answers.ts";
+import { exactYesNoOption, isoDay, isPastPay, recognizeAnswer, salaryFill, yesNo, type Memory } from "./answers.ts";
 
 export type Ats = "greenhouse" | "ashby" | "lever";
 export type QType = "text" | "textarea" | "select" | "multi" | "file" | "checkbox" | "location" | "date" | "number" | "education";
@@ -1174,7 +1174,9 @@ function memoryQuestion(r: Raw, k: Known, q: (kind: QKind, value?: string, sourc
   if (m.expired) return mine("memory", { code: "memory_expired", data: key });
   let v = m.answer;
   if (r.type === "date") v = isoDay(v) ?? "";
-  else if (r.options.length) v = pickOption(r.options, v);
+  // a list takes only an option that says exactly the answer: "Yes, anywhere in the US" or "Only within my current state" add a condition the
+  // user never gave, so such a list is the user's
+  else if (r.options.length) v = yesNo(v) ? exactYesNoOption(r.options, v) : (r.options.find((o) => norm(o) === norm(v)) ?? "");
   // yes or no for a text box: the word itself
   else if (yesNo(v)) v = yesNo(v)!;
   return v ? q("profile", v, "memory", { code: "memory", data: key }) : mine("memory", { code: "memory_option", data: key });
@@ -1266,10 +1268,13 @@ export function classify(rows: Raw[], k0: Known, c: Ctx = {}): Question[] {
       if (field === "salary") {
         // the user's own choice about the expected salary (lib/answers.ts): always theirs to fill, or their own figure; "default" is the rule below
         const m = k.memory?.salary?.data;
+        // a salary goes into a text or number box only: a yes-or-no or a list ("Is your expected salary within the posted range?") is not asked for a figure
+        const yesNoAsk = /^(?:is|are|do|does|did|will|would|can|could|have|has|should)\b/i.test(r.label.trim()) || (r.options.length > 0 && r.options.every((o) => /^(?:yes|no)\b/i.test(o.trim())));
+        if (yesNoAsk) return q("ai", "", field);
         if (m?.mode === "self") return mine("salary", { code: "salary_self" });
+        if (r.options.length || !["text", "textarea", "number"].includes(r.type)) return m?.mode === "fixed" ? mine("salary", { code: "memory_option", data: "salary" }) : q("ai", "", field);
         if (m?.mode === "fixed") {
-          if (r.options.length) return mine("salary", { code: "memory_option", data: "salary" });
-          const f = salaryFill(r.label, r.type, m);
+          const f = salaryFill(r.label, r.type, m, c.pay?.period ?? null);
           return "value" in f ? q("profile", f.value, "memory", { code: "memory", data: "salary" }) : mine("salary", { code: f.code });
         }
         const s = salaryFor(r.label, r.type, c);

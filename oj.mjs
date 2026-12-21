@@ -27,7 +27,8 @@
 //   node oj.mjs prefs remove <file>       { area, n or id, version, said }
 //   node oj.mjs prefs reset <file>        { area, said }: that list back to the defaults. Each of these can be taken back in the AI log on the web page
 //   node oj.mjs answers list              the user's saved answers to the questions every application form asks (expected salary, earliest start,
-//                                         willing to relocate, ...): each kind with its answer or the default way (`default`), who set it, its version
+//                                         willing to relocate, ...): each kind with its answer or the default way (`default`), who set it, its version.
+//                                         The salary's figures are shown only with `answers list --reveal` (logged on its own); a yes/no with a condition is not saved
 //   node oj.mjs answers set <file>        { key, said (the user's own words, required), version (from answers list), and the answer: answer "Yes"/"No" or the user's
 //                                         words; for key salary { mode: "default"|"fixed"|"self", min, max, period: "year"|"hour" } with the figures in `said` }.
 //                                         Never for sponsorship, work authorization, identity, a criminal record, relatives, a non-compete, signatures or voluntary questions
@@ -74,7 +75,7 @@ const HELP = `usage: node oj.mjs <command>
   profile get [--reveal] | profile set <file>
   facts get | facts add <file> | facts edit <file> | facts remove <file>
   prefs list | prefs add <file> | prefs edit <file> | prefs remove <file> | prefs reset <file>
-  answers list | answers set <file> | answers remove <file>
+  answers list [--reveal] | answers set <file> | answers remove <file>
   interview next | interview skip <e1|p1|d1|skills|extras|target_check|education>
   tasks
   task get <id|card:n> | task submit <id|card:n> <file>
@@ -260,7 +261,7 @@ switch (cmd === "stop" ? "stop" : `${cmd ?? ""} ${sub ?? ""}`.trim()) {
   case "facts remove": await call("POST", "facts/remove", readJson(a)); break;
   case "prefs list": await call("GET", "prefs/list"); break;
   case "prefs add": case "prefs edit": case "prefs remove": case "prefs reset": await call("POST", `prefs/${sub}`, readJson(a)); break;
-  case "answers list": await call("GET", "answers/list"); break;
+  case "answers list": await call("GET", args.includes("--reveal") ? "answers/list?reveal=1" : "answers/list"); break;
   case "answers set": case "answers remove": await call("POST", `answers/${sub}`, readJson(a)); break;
   case "interview next": await call("GET", "interview"); break;
   case "interview skip":

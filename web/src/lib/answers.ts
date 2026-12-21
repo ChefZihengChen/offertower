@@ -58,7 +58,7 @@ export const NEVER: { key: string; name: L }[] = [
   { key: "signature", name: { zh: "签名、同意条款", en: "Signatures and agreements" } },
   { key: "voluntary", name: { zh: "自愿填写的题（性别、种族、退伍、残障）", en: "Voluntary self-identification" } },
 ];
-export const NEVER_NOTE: L = { zh: "这些不会被记住：它们在档案里有自己的答案，或者每次都要你本人答。", en: "These are never remembered: they have their own answers in your profile, or you answer them yourself each time." };
+export const NEVER_NOTE: L = { zh: "它们在档案里有自己的答案，或者每次都要你本人答。", en: "They have their own answers in your profile, or you answer them yourself each time." };
 const isNever = (key: unknown) => typeof key === "string" && (NEVER.some((n) => n.key === key) || /sponsor|author|visa|citizen|criminal|convict|relative|compete|signature|voluntary|gender|race|veteran|disab/.test(key));
 
 // ---------------------------------------------------------------------------------------------------- salary
@@ -87,27 +87,34 @@ export function cleanSalary(input: Record<string, unknown>): { ok: true; data: S
   if (lo == null || hi == null || lo <= 0) return { ok: false, code: "bad_value", why: "Give a number (min, max, or both)." };
   if (hi < lo) return { ok: false, code: "bad_value", why: "max is less than min." };
   // a yearly figure under 1,000 or an hourly one over 1,000 was most likely typed wrong: the same line the posted ranges are held to (lib/form.ts salaryFor)
-  if (period === "year" ? hi < 1000 || hi > 5_000_000 : hi > 1000) return { ok: false, code: "bad_value", why: period === "year" ? "A yearly figure is between 1,000 and 5,000,000." : "An hourly figure is at most 1,000." };
+  if (period === "year" ? hi < 1000 || hi > 5_000_000 : hi > 1000) return { ok: false, code: "bad_value", why: period === "year"
+    ? (hi < 1000 ? "A yearly figure is between 1,000 and 5,000,000: this one is too small for a year. Is it per hour? 按年的数字太小了，是不是按小时？" : "A yearly figure is between 1,000 and 5,000,000: this one is too big. 按年的数字应在 1,000 到 5,000,000 之间，这个太大了。")
+    : "An hourly figure is at most 1,000: this one is too big for an hour. Is it per year? 按小时的数字不会超过 1,000，这个太大了，是不是按年？" };
   return { ok: true, data: { mode: "fixed", period, ...(lo === hi ? { min: lo } : { min: lo, max: hi }) } };
 }
 
 /** A question about the pay the person has or had (current, present, previous, last, most recent salary or compensation): never filled by anything here,
  *  not the posting's range and not the user's expected figure; it is the user's own answer. "Desired / expected salary" is not one. */
 const PAY_WORD = "(?:salary|salaries|pay|compensation|wages?|earnings|income|ctc|base)";
-const PAST_WORD = "(?:current|currently|present|previous|prior|past|last|latest|existing|most recent|recent|former|earlier)";
+const PAST_WORD = "(?:current|currently|present|previous|prior|past|last|latest|existing|most recent|recent|former|earlier|starting|beginning|initial|final|ending)";
 export function isPastPay(label: string): boolean {
   const s = label.toLowerCase();
-  if (/\b(?:desired|expected|expectation|target|requested|minimum|preferred)\b/.test(s) && !new RegExp(`\\b${PAST_WORD}\\b.{0,24}\\b${PAY_WORD}\\b`).test(s)) return false;
+  // a history of pay, or what the pay was / is / used to be, is the person's own whatever else the sentence says
+  if (new RegExp(`\\b${PAY_WORD}s? history\\b|\\bhistory of (?:your )?${PAY_WORD}\\b|\\bwhat (?:was|were|is|are) your (?:\\w+ ){0,3}${PAY_WORD}\\b(?! (?:expectations?|requirements?))|\\bhow much (?:do|did|are|were) you (?:make|making|earn|earning|paid)\\b`).test(s)
+    && !/\b(?:desired|expected|expectations?|requirements?|target|requested|minimum|preferred)\b/.test(s)) return true;
+  if (/\b(?:desired|expected|expectations?|target|requested|minimum|preferred)\b/.test(s) && !new RegExp(`\\b${PAST_WORD}\\b.{0,24}\\b${PAY_WORD}\\b`).test(s)) return false;
   return new RegExp(`\\b${PAST_WORD}\\b[^.?]{0,24}\\b${PAY_WORD}\\b`).test(s) || new RegExp(`\\b${PAY_WORD}\\b[^.?]{0,30}\\b(?:at|in|from|with) (?:your |the )?(?:current|present|previous|last|most recent)\\b`).test(s);
 }
 
 /** The user's salary answer in one box of a form, or why the question stays theirs. "label" is the question (it may ask for the other period or for
  *  a pay that is not the expected one). */
-export function salaryFill(label: string, type: string, d: SalaryData): { value: string } | { code: "memory_salary_current" | "memory_salary_period" | "memory_salary_box" } {
-  if (/\b(?:current|currently|previous|prior|past|last|present|existing|most recent|earlier|starting)\b/i.test(label)) return { code: "memory_salary_current" };
+export function salaryFill(label: string, type: string, d: SalaryData, posted?: string | null): { value: string } | { code: "memory_salary_current" | "memory_salary_period" | "memory_salary_box" } {
+  if (/\b(?:current|currently|previous|prior|past|last|present|existing|most recent|earlier|starting)\b/i.test(label) || isPastPay(label)) return { code: "memory_salary_current" };
   const asks = /\bhour(ly)?\b/i.test(label) ? "hour" : /annual|per year|yearly|\bbase salary\b|per annum/i.test(label) ? "year" : null;
   const period = d.period ?? "year";
   if (asks && asks !== period) return { code: "memory_salary_period" };
+  // the posting pays by the other unit (an hourly figure on a yearly job, or the reverse) and the question does not say which it wants: the user's
+  if (!asks && (posted === "year" || posted === "hour") && posted !== period) return { code: "memory_salary_period" };
   const lo = d.min ?? d.max, hi = d.max ?? d.min;
   if (lo == null || hi == null) return { code: "memory_salary_box" };
   // a number box takes one figure of digits; a yearly one is safe there (the form's label carries the unit)
@@ -143,6 +150,55 @@ export function isoDay(v: string): string | null {
   return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
 
+const p2 = (n: number) => String(n).padStart(2, "0");
+/** Every day the user's own words name (YYYY-MM-DD), as a full day, or as month and day alone ("MM-DD") when the year is not said. Written as
+ *  2027-05-20, 2027/5/20, 5/20/2027, May 20, 2027, 20 May 2027, 2027 年 5 月 20 日 / 号, or (no year) May 20, 5/20, 5 月 20 号. */
+export function daysIn(said: string): { full: Set<string>; md: Set<string> } {
+  const full = new Set<string>(), md = new Set<string>();
+  const s = said.replace(/\s+/g, " ");
+  const add = (y: number | null, m: number, d: number) => {
+    if (m < 1 || m > 12 || d < 1 || d > 31) return;
+    if (y == null) { md.add(`${p2(m)}-${p2(d)}`); return; }
+    const t = new Date(Date.UTC(y, m - 1, d));
+    if (y >= 2000 && y <= 2100 && t.getUTCMonth() === m - 1) full.add(`${y}-${p2(m)}-${p2(d)}`);
+  };
+  const month = (w: string) => { const i = MONTHS.indexOf(w.slice(0, 3).toLowerCase()); return i >= 0 && /^[A-Za-z]{3,9}\.?$/.test(w) ? i + 1 : 0; };
+  for (const x of s.matchAll(/(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})/g)) add(+x[1], +x[2], +x[3]);
+  for (const x of s.matchAll(/(?<![\d/])(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{4})(?!\d)/g)) add(+x[3], +x[1], +x[2]);
+  for (const x of s.matchAll(/([A-Za-z]{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?(?:,? (\d{4}))?(?!\d)/g)) { const m = month(x[1]); if (m) add(x[3] ? +x[3] : null, m, +x[2]); }
+  for (const x of s.matchAll(/(\d{1,2})(?:st|nd|rd|th)? (?:of )?([A-Za-z]{3,9})\.?(?:,? (\d{4}))?(?!\d)/g)) { const m = month(x[2]); if (m) add(x[3] ? +x[3] : null, m, +x[1]); }
+  for (const x of s.matchAll(/(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*[日号號]?/g)) add(null, +x[1], +x[2]);
+  for (const x of s.matchAll(/(?<![\d/])(\d{1,2})\s*\/\s*(\d{1,2})(?![\d/])/g)) add(null, +x[1], +x[2]);
+  return { full, md };
+}
+/** The day (YYYY-MM-DD) is one the user's words name: with its year, or, when the words give no year for it, by month and day. */
+export function dayInSaid(day: string, said: string): boolean {
+  const { full, md } = daysIn(said);
+  if (full.has(day)) return true;
+  // "5 月 20 号" names no year: the AI may add the year of the coming one. "2027 年 5 月 20 日" names a year: a different year does not fit.
+  return md.has(day.slice(5)) && ![...full].some((f) => f.slice(5) === day.slice(5));
+}
+
+/** Words in what the user said that make a yes or no a conditional one ("only the Bay Area", "but not Texas", "depends", "except ..."). A yes or
+ *  no that has a condition is not saved: the user answers it each time. */
+const CONDITION_EN = /\b(?:only|but|except(?:ing)?|unless|depend(?:s|ing)?|if|as long as|provided|however|otherwise|just|limited to|preferably|prefer|maybe|perhaps|probably|sometimes|somewhat|not (?:to|in|for|outside)|nothing else|no other|any other|else|within|up to|at most|at least|no more than|rarely|occasionally|case by case|some of)\b/i;
+const CONDITION_ZH = /只|仅|但是?|不过|除了|除非|如果|要是|假如|的话|看情况|视情况|要看|不一定|取决|前提|别的不行|其他不行|其它不行|别处|其他的?不|可能|也许|或许|最好|偶尔|有时|部分|以内|以上|以下|至多|最多|不超过|限于/;
+export const hasCondition = (said: string): boolean => CONDITION_EN.test(said) || CONDITION_ZH.test(said);
+
+/** An option of a list that says exactly Yes or No (a "Yes." or "No, thanks" is not: it adds words). Used to fill a remembered yes or no. */
+export function exactYesNoOption(options: string[], answer: string): string {
+  const want = yesNo(answer);
+  if (!want) return "";
+  const same = options.filter((o) => {
+    const w = o.trim().toLowerCase().replace(/[.!\s]+$/, "");
+    // the word itself, or the word and a plain "I am / do / will ..." that adds nothing ("Yes, I am willing"); any other tail is a condition
+    const x = w.replace(/[,'’]/g, " ").replace(/\s+/g, " ");
+    return want === "Yes" ? /^(?:yes|y|true|definitely|absolutely|yes of course|yes i (?:am|do|will|can|would)(?: (?:willing|able|open|happy|comfortable|ready|available))?)$/.test(x)
+      : /^(?:no|n|false|no i (?:am not|do not|don t|will not|cannot|can not|would not)(?: (?:willing|able|open|available))?|no i am unwilling)$/.test(x);
+  });
+  return same.length === 1 ? same[0] : "";
+}
+
 // ---------------------------------------------------------------------------------------------------- which question is which
 
 /** The label as one plain sentence: lower case, no punctuation, contractions spelled out, one sentence only; null when it holds more (a second
@@ -163,7 +219,7 @@ const THIS = "(?:this|the|a|our) (?:role|position|job|opportunity|internship|wor
 const COND = "(?: (?:for " + THIS + "|if (?:required|needed|necessary|offered " + THIS + ")|as needed|as required|when needed))?";
 const SH = "(?:nights?|evenings?|weekends?|holidays?|overnights?|night shifts?|evening shifts?|weekend shifts?|shifts?)";
 const SHIFTS = `${SH}(?: (?:and |or )?${SH})*`;
-const AFTER = "(?: (?:after|following|at the end of) (?:this|the|your) (?:internship|summer|co op|coop|program|term|work term))?(?: in (?:the )?(?:fall|spring|autumn|winter|summer|next (?:semester|term|year)))?";
+const AFTER = "(?: (?:after|following|at the end of) (?:this|the|your) (?:internship|summer|co op|coop|program|term|work term)(?: (?:ends?|is over|is complete|finishes|concludes))?)?(?: in (?:the )?(?:fall|spring|autumn|winter|summer|next (?:semester|term|year)))?";
 const DURING = "(?: (?:during|over|for) (?:the |this |your )?(?:internship|summer|term|program))?";
 const QUAL = "(?:earliest|earliest possible|earliest available|earliest potential|desired|preferred|available|anticipated|expected|potential|ideal|proposed)";
 const A_CAR = "(?:reliable |personal |own )*(?:car|vehicle|transportation|means of transportation)";
@@ -179,8 +235,9 @@ const SENTENCES: [string, string[]][] = [
     "(?:are you|would you be) (?:looking for|seeking|interested in) (?:a )?full time (?:employment|work|position|role|job)", `(?:can|could) you work full time${DURING}`]],
   ["part_time", [`(?:are you|would you be) ${WILL} (?:to work|for|to take|to accept|to start) (?:a )?part time(?: (?:hours|work|employment|position|role|job|basis|schedule))?${DURING}`,
     "(?:are you|would you be) (?:looking for|seeking|interested in) (?:a )?part time (?:employment|work|position|role|job)", `(?:can|could) you work part time${DURING}`]],
-  ["onsite", [`(?:are you|would you be) ${WILL} to (?:work|be) (?:on site|onsite|in office|in the office|in person|from the office|at the office|at our office|hybrid)(?: (?:full time|as needed|as required))?`,
-    "(?:are you|would you be) open to (?:a |an )?(?:hybrid|on site|onsite|in office|in person)(?: work)?(?: (?:schedule|arrangement|setup|model|environment|role|position))?",
+  // (no "full time" tail and no "hybrid": how many days, or part remote, is a condition, not a plain yes or no)
+  ["onsite", [`(?:are you|would you be) ${WILL} to (?:work|be) (?:on site|onsite|in office|in the office|in person|from the office|at the office|at our office)`,
+    "(?:are you|would you be) open to (?:a |an )?(?:on site|onsite|in office|in person)(?: work)?(?: (?:schedule|arrangement|setup|model|environment|role|position))?",
     `(?:are you|would you be) ${WILL} to (?:come|commute) (?:in )?to (?:the|our) office`]],
   ["remote", [`(?:are you|would you be) ${WILL} to work (?:remotely|from home|remote)`, "(?:are you|would you be) open to (?:a |an )?(?:fully |full time )?remote(?: work| role| position| opportunity| arrangement| job)?"]],
   ["driver_license", ["do you (?:have|hold|possess) (?:a |an )?(?:valid |current |active )*(?:(?:usa |us |state )*(?:drivers|driving|driver) licen[sc]e|licen[sc]ed driver)", "are you (?:a )?(?:licensed|valid) driver"]],
@@ -300,7 +357,12 @@ export function answerStore(db: Db) {
     let expires: string | null;
     if (ex === "none" || ex === null) expires = null;
     else if (typeof ex === "string" && ex) { expires = isoDay(ex); if (!expires || expires < today) return fail("bad_value", { why: "expires_on is a day from today on (YYYY-MM-DD), or \"none\"." }); }
-    else expires = cat.stale ? plusDays(today, EXPIRES_DAYS) : null;
+    else {
+      expires = cat.stale ? plusDays(today, EXPIRES_DAYS) : null;
+      // a start date is not stale before the day it names has come: it ends on the later of that day and the usual 90 days
+      const day = cat.key === "start_date" && c.answer ? isoDay(c.answer) : null;
+      if (expires && day && day > expires) expires = day;
+    }
     const rs = await rows(userId), row = rs.find((r) => r.key === cat.key);
     const v = versionOf(version);
     if (row && v === null) return fail("version_required", { current: shown(cat, row, today) });

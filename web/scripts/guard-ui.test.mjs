@@ -692,7 +692,7 @@ test("the record's lines for the page's own writing: still at it says so and wha
   // every action the chat AI's commands are logged under reads as a sentence, done and turned away (jobs_want was shown as it is)
   const listed = [...src("lib/guard/agent-commands.ts").matchAll(/^  "(?:GET|POST) [^"]+": \{ action: "([a-z_]+)"/gm)].map((m) => m[1]);
   assert.ok(listed.length >= 15, "the commands were found");
-  const actions = [...new Set([...listed, "profile_reveal", "jobs_add", "jobs_import"])].filter((a) => a !== "refused");
+  const actions = [...new Set([...listed, "profile_reveal", "answers_reveal", "jobs_add", "jobs_import"])].filter((a) => a !== "refused");
   assert.ok(actions.includes("jobs_want") && actions.includes("jobs_unwant") && actions.includes("jobs_pick"));
   for (const action of actions) for (const t of [zh, en]) for (const j of ["", job]) {
     const done = X.actionText(t, { who: "chat_ai", action, result: "ok", blockedKind: null, domain: null }, j);

@@ -8,7 +8,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
-import { answerStore, catOf, CATS, cleanSalary, EXPIRES_DAYS, isoDay, isPastPay, NEVER, recognizeAnswer, salaryFill, salaryText, sentenceOf, yesNo } from "../src/lib/answers.ts";
+import { ANSWER_NAMES } from "../src/components/guard-text.ts";
+import { answerStore, catOf, CATS, cleanSalary, dayInSaid, EXPIRES_DAYS, hasCondition, isoDay, isPastPay, NEVER, NEVER_NOTE, recognizeAnswer, salaryFill, salaryText, sentenceOf, yesNo } from "../src/lib/answers.ts";
 import { classify, forModel, withCheck } from "../src/lib/form.ts";
 
 const SQL = path.join(import.meta.dirname, "..", "..", "db");
@@ -32,11 +33,12 @@ const IS = {
   night_weekend: ["Are you able to work nights and weekends?", "Are you willing to work evenings and/or weekends?", "Are you available to work weekends?",
     "Are you willing to work on weekends as needed?", "Are you able to work night shifts?", "Will you be able to work holidays?"],
   return_school: ["Will you be returning to school after this internship?", "Do you plan to return to school after the internship?", "Are you planning to return to school in the fall?",
-    "Are you returning to school after your internship?", "Will you be going back to school after the summer?"],
+    "Are you returning to school after your internship?", "Will you be going back to school after the summer?",
+    "Do you plan to return to school after the internship ends?", "Do you plan to return to school after your internship ends?"],
   full_time: ["Are you available to work full-time?", "Are you available for full time employment?", "Are you looking for a full-time position?", "Are you willing to work full time hours?",
     "Are you available to work full-time during the internship?"],
   part_time: ["Are you available to work part-time?", "Are you looking for a part time role?"],
-  onsite: ["Are you willing to work on-site?", "Are you able to work in the office?", "Are you open to a hybrid work schedule?", "Are you willing to work in person?"],
+  onsite: ["Are you willing to work on-site?", "Are you able to work in the office?", "Are you willing to work in person?"],
   remote: ["Are you willing to work remotely?", "Are you open to remote work?", "Are you able to work from home?"],
   driver_license: ["Do you have a valid driver's license?", "Do you have a driver’s license?", "Do you hold a valid US driver's license?", "Are you a licensed driver?"],
   own_car: ["Do you have reliable transportation?", "Do you have a car?", "Do you own a vehicle?", "Do you have access to a car?"],
@@ -65,6 +67,8 @@ test("what is not one of them is not taken for one: sponsorship, authorization, 
     "Do you have a car and a valid driver's license?", "Start date", "Start Date (MM/YYYY)", "End date", "Date of birth", "Previous employer", "Current location",
     "Which location are you applying for?", "Reference name", "Reference email", "Reference 1 phone", "Are you a reference for anyone?", "Are you available on weekends for a call?",
     "Please describe your ideal work environment", "Why do you want to relocate?", "Notice period", "Desired salary", "Are you available to work full-time? If not, explain.",
+    "Are you willing to work in the office full-time?", "Are you willing to work on-site full time?", "Are you open to a hybrid work schedule?", "Are you willing to work hybrid?",
+    "Do you plan to return to work after the internship ends?", "Will you return to the office after the internship ends?",
     "Tell us about a time you had to travel. Were you willing to?", "Are you willing to relocate?\nPlease explain.", "Are you a licensed driver in another country?",
   ];
   for (const l of NOT) assert.equal(recognizeAnswer(l), null, l);
@@ -105,6 +109,107 @@ test("the salary: default, a figure of the user's own, or always theirs; a figur
   const fixed = cleanSalary({ mode: "fixed", min: 120000, max: 130000, period: "year" }).data;
   assert.equal(salaryText(fixed), "$120,000–$130,000 per year");
   assert.equal(salaryText(cleanSalary({ mode: "fixed", min: 45, period: "hour" }).data), "$45 per hour");
+});
+
+test("a list takes only an option that says exactly Yes or No: one with a condition added is the user's", () => {
+  const MEMY = { relocate: { answer: "Yes", data: null, expired: false }, travel: { answer: "No", data: null, expired: false }, start_date: { answer: "June 1, 2027", data: null, expired: false } };
+  const pick = (label, options, mem = MEMY) => classify([{ id: "o1", label, type: "select", required: true, options, section: "" }], { ...K, memory: mem }, {})[0];
+  const rel = "Are you willing to relocate?";
+  for (const opts of [["Yes, anywhere in the US", "Only within my current state", "No"], ["Yes, within the US only", "No"], ["Yes, but only to the West Coast", "No"], ["Yes, if the company pays for it", "No"], ["Maybe", "No"]]) {
+    const x = pick(rel, opts);
+    assert.deepEqual([opts[0], x.kind, x.value, x.hint?.code], [opts[0], "user", "", "memory_option"], "no exact Yes in the list: left to the user");
+  }
+  for (const [opts, want] of [[["Yes", "No"], "Yes"], [["yes", "no"], "yes"], [["Yes.", "No."], "Yes."], [["Yes, I am willing", "No"], "Yes, I am willing"], [["Yes - anywhere in the US", "Yes", "No"], "Yes"], [["Yes", "Yes, with conditions"], "Yes"]]) {
+    const x = pick(rel, opts);
+    assert.deepEqual([opts.join("|"), x.value], [opts.join("|"), want]);
+  }
+  assert.equal(pick("Are you willing to travel?", ["No", "No, not at all", "Yes"]).value, "No", "the plain No, not the longer one");
+  assert.equal(pick("Are you willing to travel?", ["No, I do not travel for personal reasons", "Yes"]).kind, "user");
+  // a list of days is not guessed at either
+  assert.equal(pick("What is your earliest start date?", ["Immediately", "Within two weeks", "June 1, 2027"]).value, "June 1, 2027", "the same words");
+  assert.equal(pick("What is your earliest start date?", ["Immediately", "Within two weeks"]).kind, "user");
+  assert.equal(pick("What is your earliest start date?", ["Immediately", "June 1, 2027 or later"]).kind, "user", "not exactly the day");
+});
+
+test("a yes or no with a condition in the user's words is not saved (English and Chinese); a plain one is", () => {
+  const cond = ["I can relocate, but only to the Bay Area", "yes, as long as it is in California", "Yes except for New York", "it depends on the city", "only if they pay for the move", "sure, unless the pay is low",
+    "Yes but not Texas", "I would relocate to Seattle or the Bay Area, nothing else", "maybe", "I am willing to travel up to 25% of the time", "yes within the US",
+    "愿意搬到湾区或西雅图，别的不行", "愿意，但是只去加州", "看情况", "只愿意在美国境内", "愿意，除了纽约", "如果给搬家费就愿意", "要看城市", "不一定，也许可以", "可以出差，不过最好少一点"];
+  const plain = ["Yes, I am willing to relocate", "yes", "No, I do not want to relocate", "I can travel", "不愿意搬家", "愿意搬家", "可以出差", "I will not go back to school", "No travel please", "Yes, I have a car"];
+  for (const s of cond) assert.equal(hasCondition(s), true, s);
+  for (const s of plain) assert.equal(hasCondition(s), false, s);
+});
+
+test("a start day is the user's: it must be a day their words name, in any of the usual ways", () => {
+  const ok = [["2027-05-20", "最早 2027 年 5 月 20 号"], ["2027-05-20", "2027年5月20日可以到岗"], ["2027-05-20", "I can start on 5/20/2027"], ["2027-05-20", "May 20, 2027"], ["2027-05-20", "I could start May 20th, 2027."],
+    ["2027-05-20", "20 May 2027"], ["2027-05-20", "starting 2027-05-20"], ["2027-05-20", "2027/5/20"], ["2027-05-20", "5 月 20 号到岗"], ["2027-05-20", "I can start May 20"], ["2027-01-05", "Jan 5, 2027"], ["2027-06-01", "6/1/2027 or so"]];
+  for (const [day, said] of ok) assert.equal(dayInSaid(day, said), true, `${day} <- ${said}`);
+  const no = [["2027-01-05", "最早 2027 年 5 月 20 号"], ["2027-05-20", "最早 2026 年 5 月 20 号"], ["2027-05-20", "May 21, 2027"], ["2027-05-20", "I can start in May 2027"], ["2027-05-20", "尽快"], ["2027-05-20", "5/21/2027"],
+    ["2027-05-20", "20 million"], ["2027-05-20", "录用后两周"]];
+  for (const [day, said] of no) assert.equal(dayInSaid(day, said), false, `${day} <- ${said}`);
+});
+
+test("the expected salary goes into a text or number box only: a yes or no, or a list, is not asked for a figure, whatever the choice", () => {
+  const ctx = { pay: { min: 100000, max: 140000, period: "year", currency: "USD" }, country: "US" };
+  const modes = [undefined, { salary: { answer: "", data: { mode: "default" }, expired: false } }, { salary: { answer: "", data: { mode: "fixed", min: 125000, period: "year" }, expired: false } }, { salary: { answer: "", data: { mode: "self" }, expired: false } }];
+  const yn = [raw("y1", "Is your expected salary within the posted range?", "select", ["Yes", "No"]), raw("y2", "Is your expected salary within the posted range?", "text"),
+    raw("y3", "Does the salary range work for you?", "select", ["Yes", "No"]), raw("y4", "Are you comfortable with the posted compensation?", "text"), raw("y5", "Expected salary range acceptable?", "select", ["Yes", "No"])];
+  for (const r of yn) for (const m of modes) {
+    const x = ask(r, m, ctx);
+    assert.equal(x.value, "", `${r.label} / ${JSON.stringify(m)}`);
+    assert.notEqual(x.kind, "profile", r.label);
+    assert.notEqual(x.source, "memory", r.label);
+  }
+  // the plain question in a text box is still answered as before
+  assert.equal(ask(raw("t1", "Expected salary"), undefined, ctx).value, "110000");
+  assert.equal(ask(raw("t2", "Expected salary", "number"), undefined, ctx).value, "110000");
+  // a list of pay bands is not picked from
+  assert.notEqual(ask(raw("t3", "Expected salary", "select", ["$100k-$120k", "$120k-$140k"]), undefined, ctx).kind, "profile");
+});
+
+test("a saved hourly figure is not typed on a yearly job (and the reverse) unless the question names its unit", () => {
+  const hourly = { salary: { answer: "", data: { mode: "fixed", min: 45, max: 50, period: "hour" }, expired: false } };
+  const yearly = { salary: { answer: "", data: { mode: "fixed", min: 120000, max: 130000, period: "year" }, expired: false } };
+  const yearJob = { pay: { min: 100000, max: 140000, period: "year", currency: "USD" }, country: "US" }, hourJob = { pay: { min: 30, max: 40, period: "hour", currency: "USD" }, country: "US" };
+  const a = ask(raw("h1", "Desired salary"), hourly, yearJob);
+  assert.deepEqual([a.kind, a.value, a.hint?.code], ["user", "", "memory_salary_period"]);
+  assert.equal(ask(raw("h2", "Desired salary"), hourly, hourJob).value, "$45–$50 per hour");
+  const b = ask(raw("h3", "Desired salary"), yearly, hourJob);
+  assert.deepEqual([b.kind, b.value, b.hint?.code], ["user", "", "memory_salary_period"]);
+  assert.equal(ask(raw("h4", "Desired salary"), yearly, yearJob).value, "120000-130000");
+  // the question names a unit: it is asked as it says
+  assert.equal(ask(raw("h5", "Desired hourly salary"), hourly, yearJob).value, "$45–$50 per hour");
+  // a job with no pay posted: as before
+  assert.equal(ask(raw("h6", "Desired salary"), hourly, {}).value, "$45–$50 per hour");
+  assert.deepEqual(salaryFill("Desired salary", "text", { mode: "fixed", min: 45, period: "hour" }, "year"), { code: "memory_salary_period" });
+});
+
+test("pay history and what the pay was or is are the person's: never filled", () => {
+  for (const l of ["Salary history", "Compensation history", "Please provide your salary history", "What was your starting salary?", "Pay history", "Previous salary history", "What is your current base salary?",
+    "What was your salary?", "How much do you make?", "How much did you earn at your last job?", "Beginning salary", "Final salary at your last employer", "Wage history"])
+    assert.equal(isPastPay(l), true, l);
+  for (const l of ["Salary expectations", "What are your salary expectations?", "What is your expected salary?", "What is your desired compensation?", "Minimum salary requirement", "What are your compensation requirements?", "Expected pay", "Is your expected salary within the posted range?"])
+    assert.equal(isPastPay(l), false, l);
+  for (const l of ["Salary history", "What was your starting salary?", "Compensation history"]) {
+    for (const m of [undefined, { salary: { answer: "", data: { mode: "fixed", min: 125000, period: "year" }, expired: false } }]) {
+      const x = ask(raw("ph", l), m, { pay: { min: 100000, max: 140000, period: "year", currency: "USD" }, country: "US" });
+      assert.deepEqual([l, x.kind, x.value], [l, "user", ""]);
+    }
+  }
+});
+
+test("a figure typed against the wrong unit says so; the log names the kind by its number; the note does not say 'never remembered' twice", () => {
+  const y = cleanSalary({ mode: "fixed", min: 45, max: 50, period: "year" });
+  assert.equal(y.ok, false);
+  assert.match(y.why, /per hour\? 按年的数字太小了，是不是按小时？/);
+  const h = cleanSalary({ mode: "fixed", min: 90000, period: "hour" });
+  assert.match(h.why, /是不是按年/);
+  assert.equal(cleanSalary({ mode: "fixed", min: 45, max: 50, period: "hour" }).ok, true);
+  // the log page names a kind from the number in the log (components/guard-text.ts keeps the names in the order of CATS)
+  assert.deepEqual(ANSWER_NAMES.map((n) => n.en), CATS.map((c) => c.name.en));
+  assert.deepEqual(ANSWER_NAMES.map((n) => n.zh), CATS.map((c) => c.name.zh));
+  assert.doesNotMatch(NEVER_NOTE.en, /never remembered/i);
+  assert.doesNotMatch(NEVER_NOTE.zh, /不会被记住/);
 });
 
 test("a question about the pay the person has or had is never filled, whatever the salary choice; the desired one is as before", () => {
@@ -192,7 +297,14 @@ test("a kind that goes stale expires after 90 days unless a day is said; the for
   assert.equal((await one("start_date")).expired, true);
   // saved again, it is fresh again
   const fresh = await store.set(U, "start_date", { answer: "June 1, 2027" }, (await one("start_date")).version, "user", undefined, "UTC");
-  assert.deepEqual([fresh.item.expired, fresh.item.expires_on], [false, plus(EXPIRES_DAYS)]);
+  // a start date far off is not stale before the day it names: the later of that day and the 90 days
+  assert.deepEqual([fresh.item.expired, fresh.item.expires_on], [false, "2027-06-01"]);
+  const near = await store.set(U, "start_date", { answer: "2026-12-30" }, fresh.item.version, "user", undefined, "UTC");
+  assert.equal(near.item.expires_on, plus(EXPIRES_DAYS), "a near day: the 90 days");
+  const far = await store.set(U, "start_date", { answer: "2031-01-15" }, near.item.version, "user", undefined, "UTC");
+  assert.equal(far.item.expires_on, "2031-01-15");
+  // the return-to-school answer is always the 90 days
+  assert.equal((await store.set(U, "return_school", { answer: "Yes" }, 1, "user", undefined, "UTC")).item.expires_on, plus(EXPIRES_DAYS));
 });
 
 test("delete keeps the row, the default way is back, undo brings it back; the salary is stored as a choice", async () => {

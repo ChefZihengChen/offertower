@@ -1010,7 +1010,8 @@ export function createGuard(deps: Deps) {
 
   /** `skip_e:1` / `skip_skills` (the part of the interview a skip closed: a plan id or a section name, a code only; agent-commands.ts subjectOf) */
   const partOf = (subject: string | null) => {
-    const s = /^skip_([epd]):(\d{1,3})$/.exec(subject ?? ""), w = /^skip_(education|skills|extras|target)$/.exec(subject ?? "");
+    const s = /^skip_([epd]):(\d{1,3})$/.exec(subject ?? ""), w = /^skip_(education|skills|extras|target)$/.exec(subject ?? ""), a = /^answers:(\d{1,2})$/.exec(subject ?? "");
+    if (a) return { part: `a${a[1]}` };   // which saved form answer (its number in the list of kinds): the log page names it, never what it says
     return s ? { part: `${s[1]}${s[2]}` } : w ? { part: w[1] === "target" ? "target_check" : w[1] } : {};
   };
   const jobOf = (subject: string | null) => { const m = /^card:(\d+)$/.exec(subject ?? ""); return m ? Number(m[1]) : null; };

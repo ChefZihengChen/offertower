@@ -59,7 +59,7 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
   // the task of a job number is looked up (and made, when there is none) inside the command, after the guard has begun and can log it
   const taskNo = id;
   const taskOf = async () => taskNo ?? (cardNo ? await taskIdForCard(u.id, cardNo) : null);
-  const reveal = key === "GET profile" && new URL(req.url).searchParams.get("reveal") === "1";
+  const reveal = (key === "GET profile" || key === "GET answers +") && new URL(req.url).searchParams.get("reveal") === "1";
   const c = { userId: u.id, subject: await subjectOf(cmd, u.id, taskNo, cardNo, body), cmd, body, reveal };
   let out: Out | null = null;
   try {
@@ -97,7 +97,7 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
       case "GET prefs +": if (cmd.length === 2 && cmd[1] === "list") out = await runCommand(key, c, () => prefsList(u.id)); break;
       case "POST prefs +": if (cmd.length === 2 && ["add", "edit", "remove", "reset"].includes(cmd[1])) out = await runCommand(key, c, () => prefsWrite(u.id, cmd[1], body!)); break;
       // the user's saved answers to the common form questions (lib/answers.ts): reading is private, each change keeps the user's words and can be taken back
-      case "GET answers +": if (cmd.length === 2 && cmd[1] === "list") out = await runCommand(key, c, () => answersList(u.id)); break;
+      case "GET answers +": if (cmd.length === 2 && cmd[1] === "list") out = await runCommand(key, c, () => answersList(u.id, reveal)); break;
       case "POST answers +": if (cmd.length === 2 && (cmd[1] === "set" || cmd[1] === "remove")) out = await runCommand(key, c, () => answersWrite(u.id, cmd[1], body!)); break;
       case "POST task": if (id || cardNo) out = await runCommand(key, c, async () => { const t = await taskOf(); return t ? taskSubmit(u.id, t, body!) : noTask(cardNo); }); break;
       // hands-off applying: pick the day's jobs, mark them wanted, take a mark back (each is logged; the two writes can be taken back)

@@ -72,7 +72,8 @@ export async function GET(req: Request, ctx: RouteContext<"/api/cards/[id]/hando
     country: got?.country ?? "",
     company: pack.company, title: pack.title, token: extToken(id, u.id), next_url: `${origin}/apply/next?from=${id}`,
     // where the extension's panel sends the user to change the fixed answers it filled (the settings page's section)
-    profile_url: `${origin}/settings#form-answers`,
+    // (when the only fixed answers on this form are the user's saved ones, "Your answers"; the standard answers' section holds the sponsorship and voluntary ones)
+    profile_url: `${origin}/settings#${(form?.questions ?? []).some((x) => x.source === "memory") && !(form?.questions ?? []).some((x) => ["sponsor", "authorized"].includes(x.source) || x.section === "EEO" || x.section === "Demographic" || x.hint?.code === "legal" || x.hint?.code === "voluntary_option") ? "your-answers" : "form-answers"}`,
     pdf, file_name: `${who}_Resume${co ? "_" + co : ""}.pdf`,
     questions: form ? forExtension(form.questions, settled) : [],
     ...(workday && p ? { profile: workdayProfile(p, header, mayWork(p.visa_status, p.onboarding), freeToWork(p.visa_status)) } : {}),
