@@ -44,7 +44,8 @@
 //                                         ([{ card, company, title, opened_on }]). Ask once; a yes goes in with track submit
 //                                         { card, to_stage: "applied", source: "ai_chat" } (dated the day they opened the page)
 //   node oj.mjs track submit <file>       hand in stage news: a JSON list [{ card, to_stage, source: "ai_email"|"ai_chat", summary, ... }].
-//                                         An email suggestion waits for the user to confirm on the web page; the AI cannot confirm
+//                                         An email that confirms an application, or is about one not in the list: "company" (and "job_title") as the
+//                                         email names them instead of "card"; the app finds the job, adds it, or asks the user on the page
 //   node oj.mjs jobs add <file>           add a job the user pasted in the chat ({ company, title, url?, location?, jd_text })
 //   node oj.mjs jobs import [file]        load the jobs pipeline/run.py found (default pipeline/out/jobs.v1.jsonl.gz)
 //   node oj.mjs jobs pick <n>             the best n jobs (1-30) of the job library the extension can fill ("jobs"), the better ones that

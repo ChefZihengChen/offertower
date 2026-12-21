@@ -5,6 +5,7 @@ import { applyAuth, applyAuthChosen } from "./apply-auth";
 import { f1Work, f1WorkMissing } from "./work-auth";
 import { UNKNOWN_COMPANY } from "@/app/add/posting";
 import { onlyFields, profileForAi, TASK_GET_FIELDS } from "./guard/fields";
+import { namesNoJob, RUN_KEY } from "./guard/undo-specs";
 import { FACT_KINDS, resolveCategory } from "./fact-kinds";
 import { categoriesOf, change as changeFact, removeFact } from "./facts-change";
 import { writing } from "./writing-server";
@@ -656,12 +657,18 @@ const STAGES_FOR_AI = ["applied", "assessment", "interview", "offer", "rejected"
 
 /** `track submit`: suggestions from emails wait for the user on /track (proposed); what the user said in the chat is recorded at once. Nothing here can confirm a suggestion. */
 export async function trackSubmit(userId: string, body: Record<string, unknown>): Promise<Out> {
-  const r = await track.submit(userId, body.items, await clockOf(userId));
+  // emails about applications the app does not know are written under a run id, so that all of them can be taken back together (guard/undo-specs.ts);
+  // what the user said in the chat is taken back another way: the two are handed in separately
+  const loose = namesNoJob(body);
+  if (loose && (body.items as unknown[]).some((it) => !!it && typeof it === "object" && (it as { source?: unknown }).source === "ai_chat"))
+    return needs("check_failed", { issues: [{ index: 0, where: "source", problem: "Hand in emails without a job number (company) and what the user said in the chat (ai_chat) as two submits.", zh: "没有岗位编号、只写公司名的邮件，和用户在对话里说的（ai_chat），分两次交。" }], message: "Refused: nothing was kept. Send the two kinds in two submits.", zh: "没有保存任何内容。这两种分两次交。" });
+  const runId = loose && typeof body[RUN_KEY] === "string" ? (body[RUN_KEY] as string) : undefined;
+  const r = await track.submit(userId, body.items, await clockOf(userId), runId ? { runId } : undefined);
   if (r.ok) for (const id of r.applied) await closeTailorTask(userId, id);   // applied now: the AI is not asked to tailor it any more
   if (!r.ok) return needs("check_failed", { issues: r.problems, message: "Refused: nothing was kept. Fix the items listed (never invent a status) and submit again.", zh: "没有保存任何内容。按列出的问题改好再交。" });
   // a suggestion that names one job took effect at once (undoable on /track); one that cannot tell which job waits for the user: each is said as it is
   const auto = r.auto, autoCards = r.autoCards;
-  return ok({ proposed: r.proposed, proposed_pick: r.proposedPick, proposed_confirm: r.proposedConfirm, recorded: r.recorded, auto, auto_cards: autoCards, skipped: r.skipped, see: "/track", note: submitNote(r) });
+  return ok({ proposed: r.proposed, proposed_pick: r.proposedPick, proposed_confirm: r.proposedConfirm, proposed_new: r.proposedNew, recorded: r.recorded, auto, auto_cards: autoCards, marked: r.marked, made: r.made, skipped: r.skipped, see: "/track", note: submitNote(r) });
 }
 
 // ---------------------------------------------------------------------------- doctor

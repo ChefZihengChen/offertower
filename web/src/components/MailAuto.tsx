@@ -9,7 +9,7 @@ import { MailConnect } from "./MailConnect";
 import { refreshGuard, useGuardState } from "./useGuardState";
 import { codeOf, scopeOf, syncMail, tellMail, useMailState } from "./useMailState";
 import {
-  aiStoppedText, caughtUpText, connectedOf, enableRefusedText, enablingHint, enablingText, failedWhen, failText, firstDoneText, firstStoppedToast, lastText, noJobsText,
+  aiStoppedText, caughtUpText, connectedOf, enableRefusedText, enablingHint, enablingText, failedWhen, failText, firstDoneText, firstStoppedToast, lastText,
   noToolText, notMacText, offAlreadyText, pickText, runCounts, runningText, scheduleOf, scheduleWhereText, SETTINGS_PLACE, stoppedRefusedText,
   stoppedToast, switchedText, syncHint, syncingLabel, syncLabel, toolName, undoRunToast, viewOf, type MailState,
 } from "./mail-text";
@@ -40,7 +40,7 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, pending }: { 
     if (n.enabling || n.running) setDone("");
     if (before?.enabling && !n.enabling && connectedOf(n) && n.lastRun?.ok) {
       const c = runCounts(n.lastRun);
-      setDone(firstDoneText(t, n.lastRun.read, c.updated, (c.toPickRun ?? c.toPick) + c.picked > 0, n.lastRun.noJobs || applied === 0));
+      setDone(firstDoneText(t, n.lastRun.read, c.updated, (c.toPickRun ?? c.toPick) + c.picked > 0, n.lastRun.noJobs));
       setConnecting(false);
     }
     if ((before?.enabling || before?.running) && !n.enabling && !n.running) router.refresh();
@@ -189,7 +189,7 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, pending }: { 
     );
 
   const r = s.lastRun;
-  const last = connected && r ? lastText(t, r, nowMs, applied) : null;
+  const last = connected && r ? lastText(t, r, nowMs) : null;
   const going = view === "enabling" || view === "running";
   // the first sync failed: the panel stays open with its reason (until another tool is picked there)
   const firstFail = !connected && !going && s.enableFailed ? { reason: s.enableFailed.reason as string | null, tool: (s.enableFailed as { tool?: string }).tool ?? tried } : null;
@@ -227,7 +227,8 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, pending }: { 
         ) : view === "switched" ? (
           <span className="min-w-0 break-words" data-mail-switched>{switchedText(t, toolNow, s.time, sched)}</span>
         ) : !connected ? (
-          <span className="text-slate-600">{applied === 0 ? noJobsText(t) : t("还没连上邮箱。", "Email isn't connected yet.")}</span>
+          <span className="text-slate-600">{applied === 0 ? t("还没连上邮箱。连上后会从投递确认信里找出你投过的岗位。", "Email isn't connected yet. Once it is, the jobs you applied to are found from their confirmation emails.")
+            : t("还没连上邮箱。", "Email isn't connected yet.")}</span>
         ) : r && last ? (
           <span className="min-w-0 break-words" data-mail-last>
             {last.text}

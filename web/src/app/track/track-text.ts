@@ -97,6 +97,8 @@ export function reminderText(t: T, i: { stage: Stage; due_on: string | null; rem
 
 /** Where a change came from, said the way a person would. */
 function byWhom(t: T, s: Source, first: boolean, auto = false): string {
+  if (first && s === "ai_email") return auto ? t("你的 AI 读到投递确认信，自动记的", "your AI found the confirmation email and recorded it")
+    : t("你的 AI 读到投递确认信，你选的", "your AI found the confirmation email; you picked the job");
   switch (s) {
     case "extension": return t("浏览器插件在提交成功页记的", "the extension saw the confirmation page");
     case "daily_ask": return t("你在「这几个投了吗」里答的", "your answer to \"did you apply?\"");
@@ -121,8 +123,9 @@ export function recordLines(t: T, history: HistoryLine[], item: { applied_at: st
   const kept = history.filter((h) => h.status === "confirmed");
   // the newest "applied" line: a job taken back and applied again keeps the old one in its history
   const first = kept.filter((h) => !h.from_stage).at(-1);
-  out.push({ id: first?.id ?? "applied", text: `${applied} ${t("投了", "applied")}${first ? t(`（${byWhom(t, first.source, true)}）`, ` (${byWhom(t, first.source, true)})`) : ""}`, evidence: null, undone: false, undo: false,
-    unapply: first?.source === "ai_chat" });
+  out.push({ id: first?.id ?? "applied", text: `${applied} ${t("投了", "applied")}${first ? t(`（${byWhom(t, first.source, true, first.auto)}）`, ` (${byWhom(t, first.source, true, first.auto)})`) : ""}`,
+    evidence: first?.source === "ai_email" ? evidenceText(t, first, today) : null, undone: false, undo: false,
+    unapply: first?.source === "ai_chat" || first?.source === "ai_email" });
   // the same change the page's "undo" takes back (the newest one still standing)
   const last = kept.filter((h) => h.from_stage && !h.undone).reduce<number | null>((m, h) => (m === null || h.id > m ? h.id : m), null);
   for (const h of kept) {
@@ -152,12 +155,14 @@ export function evidenceText(t: T, h: { email_date: string | null; email_subject
 
 /** The mark under a row the daily email check changed: "邮件自动改的：已投 → 面试 · 依据 12/16 的邮件「…」". */
 export function mailChangeText(t: T, c: Pick<MailChange, "from" | "to" | "date" | "subject">, today: string): string {
-  const move = c.from ? `${stageName(t, c.from)} → ${stageName(t, c.to)}` : t(`改成${stageAfter(t, c.to)}`, `to ${stageName(t, c.to)}`);
+  // an email that confirms an application marked the job as applied (or added it): there was no step before
+  const first = !c.from && c.to === "applied";
+  const move = first ? stageName(t, c.to) : c.from ? `${stageName(t, c.from)} → ${stageName(t, c.to)}` : t(`改成${stageAfter(t, c.to)}`, `to ${stageName(t, c.to)}`);
   const date = c.date ? shortDate(c.date, today) : "";
   const from = c.subject
     ? (date ? t(`依据 ${date} 的邮件「${c.subject}」`, `email of ${date}: "${c.subject}"`) : t(`依据邮件「${c.subject}」`, `email: "${c.subject}"`))
     : date ? t(`依据 ${date} 的一封邮件`, `an email of ${date}`) : "";
-  return `${t("邮件自动改的：", "Changed from email: ")}${move}${from ? ` · ${from}` : ""}`;
+  return `${first ? t("按投递确认信自动记的：", "Recorded from a confirmation email: ") : t("邮件自动改的：", "Changed from email: ")}${move}${from ? ` · ${from}` : ""}`;
 }
 export const unsureTag = (t: T) => t("AI 拿不准", "AI unsure");
 export const unsureHint = (t: T) => t("看一眼那封邮件；不对就点撤销。", "Have a look at that email; if it's wrong, press Undo.");
@@ -176,6 +181,15 @@ export function emailKind(t: T, s: Stage): string {
 }
 /** The heading of the box of emails the program would not decide alone. */
 export const pickTitle = (t: T, n: number) => n === 1 ? t("这封邮件要你选一下", "This email needs you to pick") : t(`这 ${n} 封邮件要你选一下`, `${n} emails need you to pick`);
+
+/** The job title on a row: a job made from a confirmation email may have none (cards.source 'mail'; every other job has one). */
+export const titleWord = (t: T, title: string) => title.trim() || t("（邮件里没写岗位名）", "(the email doesn't name the job)");
+/** The question about a confirmation email the program would not place alone. `n`: how many waiting jobs it could be. */
+export function receiptQuestion(t: T, job: { company: string; title: string }, n: number): string {
+  const what = job.title ? `${job.company} · ${job.title}` : job.company;
+  return n > 0 ? t(`${what} 发来投递确认信。它说的是下面哪个岗位？`, `${what} confirmed an application. Which of these jobs is it about?`)
+    : t(`这封像是 ${what} 的投递确认信。要新建一条跟进吗？`, `This looks like a confirmation of an application: ${what}. Add it as a new job?`);
+}
 
 /** A copy of a record without one key (the page's small per-job states). */
 export function without<V>(o: Record<number, V>, id: number): Record<number, V> {
