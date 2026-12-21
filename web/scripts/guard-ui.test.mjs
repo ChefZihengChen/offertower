@@ -58,9 +58,10 @@ test("one line of the record: what happened, to which job; the chat AI's usage i
   for (const k of ["manual", "schedule", "catchup", "enable", "retry"]) {
     for (const s of [X.triggerTag(en, k), X.triggerDetail(en, k)]) { assert.ok(s, k); assert.equal(X.hasCjk(s), false, s); }
   }
-  // the opened line has a "Started by" row only when the line says
+  // the opened line has a "Started by" row when the line says who did; a run that spends the plan and does not say gets the row too, with
+  // "not recorded" in it (log-text.ts startedText / missingText, tested in ai-log.test.mjs); any other line without it has no row
   const logPage = src("app/ai-log/page.tsx");
-  assert.match(logPage, /\{triggerDetail\(t, i\.trigger\) && <><dt className="text-slate-600">\{t\("谁发起的", "Started by"\)\}<\/dt>/);
+  assert.match(logPage, /\{\(startedText\(t, i\.trigger\) \|\| missing\) && <><dt className="text-slate-600">\{t\("谁发起的", "Started by"\)\}<\/dt>/);
   assert.equal(X.actionText(zh, { who: "chat_ai", action: "x", result: "blocked", blockedKind: "email", domain: "notes.example" }, ""), "拦下了：对话里的 AI 想把你的邮箱发到 notes.example");
   assert.equal(X.undoStateText(zh, { undo: "no", undoWhy: null, result: "blocked", action: "hook" }), "没有发出去");
   assert.equal(X.undoStateText(en, { undo: "done", undoWhy: null, result: "ok", action: "tailor" }), "Taken back");

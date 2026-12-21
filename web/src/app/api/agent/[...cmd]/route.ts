@@ -60,7 +60,7 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
   const taskNo = id;
   const taskOf = async () => taskNo ?? (cardNo ? await taskIdForCard(u.id, cardNo) : null);
   const reveal = (key === "GET profile" || key === "GET answers +") && new URL(req.url).searchParams.get("reveal") === "1";
-  const c = { userId: u.id, subject: await subjectOf(cmd, u.id, taskNo, cardNo, body), cmd, body, reveal };
+  const c = { userId: u.id, subject: await subjectOf(cmd, u.id, taskNo, cardNo, body), cmd, body, reveal, client: req.headers.get("x-oj-client") };
   let out: Out | null = null;
   try {
     switch (key) {

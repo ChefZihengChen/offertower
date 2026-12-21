@@ -64,6 +64,14 @@ export const undoCancel = (runId: string) => send<CancelAnswer>(`/api/guard/undo
 export const setApiCap = (dailyCap: number) => send("/api/guard/api/cap", { dailyCap });
 /** The log's backup file is gone: write it again from the database. */
 export const restartBackup = () => send<{ ok: boolean; rows: number }>("/api/guard/backup", {});
+/** The AI log as a file (api/guard/export), or null when it was not made. */
+export async function exportLog(format: "csv" | "json"): Promise<{ blob: Blob; name: string } | null> {
+  try {
+    const r = await fetch("/api/guard/export", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ format }), cache: "no-store" });
+    if (!r.ok) return null;
+    return { blob: await r.blob(), name: /filename="([\w.-]+)"/.exec(r.headers.get("Content-Disposition") ?? "")?.[1] ?? `ai-log.${format}` };
+  } catch { return null; }
+}
 /** End only the email check going on now; nothing stays paused. */
 export const skipMail = () => send<{ ok: boolean; at: string; killed: number }>("/api/guard/mail-skip", {});
 /** Close one entry of "cut short by stop all AI", or all of them. */

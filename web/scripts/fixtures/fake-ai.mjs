@@ -4,6 +4,7 @@
 // <folder>/scenario.json: { writer, fixer, reviewer: [what to do on the 1st, 2nd ... call; the last one repeats],
 //                           source: what the first event says about who pays (absent: "none"; null: the field is missing),
 //                           login: what `codex login status` prints,
+//                           model, usage: what Claude Code says of its model (first event) and of the tokens (the result; absent: nothing is said),
 //                           refuse: words the reviewer refuses a line for, unless the facts it was given with the line have them,
 //                           lines: what the writer ("extra") adds to its draft: { bullet, heading, publication, english, keyword, gap, title,
 //                           location, degreeEnd, answer, choice, cite: the fact the added lines cite } }
@@ -45,7 +46,7 @@ const log = (more = {}) => fs.appendFileSync(at("calls.jsonl"), `${JSON.stringif
 const answer = (text) => {
   if (tool === "claude") {
     say({ type: "assistant", message: { content: [{ type: "text", text: "(a first piece)" }] } });
-    say({ type: "result", subtype: "success", is_error: false, result: text });
+    say({ type: "result", subtype: "success", is_error: false, result: text, ...(scenario.usage ? { usage: scenario.usage } : {}) });
   } else {
     say({ type: "item.completed", item: { type: "reasoning", text: "thinking" } });
     say({ type: "item.completed", item: { type: "agent_message", text } });
@@ -104,7 +105,7 @@ let grandchild = null;
 if (what === "hold") grandchild = spawn("/bin/sleep", ["300"], { stdio: "ignore" }).pid;
 if (!late) log(grandchild ? { grandchild } : {});   // before the first word: the app may stop it right after that
 if (!late) {
-  if (tool === "claude" && what !== "noinit") say({ type: "system", subtype: "init", tools: [], ...(scenario.source === null ? {} : { apiKeySource: scenario.source ?? "none" }) });
+  if (tool === "claude" && what !== "noinit") say({ type: "system", subtype: "init", tools: [], ...(scenario.model ? { model: scenario.model } : {}), ...(scenario.source === null ? {} : { apiKeySource: scenario.source ?? "none" }) });
   if (tool === "codex") { say({ type: "thread.started", thread_id: "t" }); say({ type: "turn.started" }); }
 }
 

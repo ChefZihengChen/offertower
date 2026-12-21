@@ -740,7 +740,7 @@ test("round 18: the app closed during a check that left no result file, or none 
   const b = await leftBegun(w);
   const r2 = await restarted(w);
   await r2.mail2.open({});
-  assert.deepEqual((await linesOf(b)).map((r) => [r.event, r.status, r.note ?? null]), [["begin", "started", null], ["end", "stopped", "app_closed"]]);
+  assert.deepEqual((await linesOf(b)).map((r) => [r.event, r.status, r.note ?? null]), [["begin", "started", "trigger=unsaid"], ["end", "stopped", "app_closed"]]);   // (this begin was made without saying who asked)
   // the runner's record of the first one is not logged a second time
   await r2.mail2.open({});
   assert.equal((await mailRows(from)).filter((r) => r.event === "end").length, 2, JSON.stringify((await mailRows(from)).map((r) => [r.event, r.note])));

@@ -170,6 +170,13 @@ function refusalFor(route) {
 // only the names are looked at, never the values: an AI tool that finds one of these bills by use instead of using the plan
 const BILLING_VARS = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY"];
 
+/** Which AI tool started this command, for the AI activity page: one of three fixed words, from the variables the tools set for the
+ *  commands they run (only whether they are there; no value is read or sent). "" when none is. The tool's own word, not a proof. */
+function clientName(env = process.env) {
+  const has = (re) => Object.keys(env).some((k) => re.test(k) && !!env[k]);
+  return env.CLAUDECODE ? "claude" : has(/^CODEX_(?:SANDBOX|THREAD_ID|CI)/) ? "codex" : has(/^ANTIGRAVITY_/) ? "antigravity" : "";
+}
+
 async function call(method, route, body, timeout = 150_000) {
   // stopped (the marker file, written by the web page's button or by `stop`): nothing but doctor goes to the app
   const refusal = route === "doctor" ? null : refusalFor(route);
@@ -188,7 +195,7 @@ async function call(method, route, body, timeout = 150_000) {
   let res;
   try {
     res = await fetch(`${where()}/api/agent/${route}`, {
-      method, headers: { "x-oj-token": token, ...(body ? { "content-type": "application/json" } : {}) },
+      method, headers: { "x-oj-token": token, ...(clientName() ? { "x-oj-client": clientName() } : {}), ...(body ? { "content-type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeout),
     });
   } catch {

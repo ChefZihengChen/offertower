@@ -12,6 +12,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { entryLine, firstBreak, hashOf, link, parseLine, type Entry, type NewEntry, type Problem } from "./chain.ts";
+import { clientOf, madeOf, modelCode, outcomeOf, reasonOf, stepOf, sumOf, TRIGGERS, triggerOf, word, type Client, type Made, type Outcome, type Step, type Trigger } from "./log-read.ts";
 import { killOnClose, procRegistry } from "./procs.ts";
 import { itemKey, KINDS, readStop, scopeCheck, STOP_FILE, writeItem, writeSkip, writeStop, type StopItem, type StopKind, type StopState } from "./stopfile.mjs";
 
@@ -26,6 +27,8 @@ export const LOG_FILE = "ai-log.jsonl";
 export const DENIED_QUEUE = "ai-denied.queue";
 /** How long "stop all AI" waits for the database when it looks for the forms that were open (ms). */
 const CUT_FORMS_MS = 1500;
+/** How many rows of the log one list reads at most, after its conditions (`listRuns`). */
+const ROWS_READ = 20_000;
 
 // The tables an AI write can be put back in, and what in them is not the AI's doing (counters, stamps a trigger sets):
 // those columns are left out of the comparison and are never put back.
@@ -116,7 +119,12 @@ export type BeginIn = { actor: Actor; action: string; subject?: string | null; t
   /** `null`: not any kind of AI action (the big-company update): only the whole stop covers it, never a stop of one kind, and "stop all" does not list it as cut-short AI work. */
   kind?: StopKind | null; card?: number | null;
   /** what the run is doing now, for the page's "running" line (a short word or two; memory only, never logged) */
-  step?: string };
+  step?: string;
+  /** what started it (log-read.ts TRIGGERS) and, for a command of `node oj.mjs`, the AI tool it says it was started by: on the first row, as codes */
+  trigger?: Trigger; client?: Client | null };
+/** One finished step of a run (`guard.step`), as codes and numbers. ms: how long it took (left out: since the step before it, or the
+ *  begin). round: the second try of the same step. left: how many places did not pass. tokens: null when the tool did not say. */
+export type StepIn = { step: string; round?: number; ms?: number; left?: number; status?: string; tokens?: number | null; model?: string | null };
 export type Refusal = "stopped" | "log_failed" | "not_subscription" | "api_cap" | "api_consent_old" | "mail_api_login";
 /** `scope` tells what a "stopped" refusal came from: the whole stop or a kind-wide one ("ai_stopped"), or one job's ("card_stopped"). */
 export type Begun = { ok: true; runId: string; epoch: number } | { ok: false; code: Refusal; scope?: "ai_stopped" | "card_stopped"; level?: "all" | "kind" | "job" };
@@ -131,7 +139,9 @@ const sha = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
 /** A log field: lower-case letters, digits and . _ : = , - only, so no sentence (and no name or address) fits in it. */
 export const code = (s: unknown, max = 80) => String(s ?? "").toLowerCase().replace(/[^a-z0-9_.:=,-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, max) || null;
 
-type RunInfo = { actor: Actor; action: string; subject: string | null; tool: string | null; epoch: number; billing: Billing; started: number; kind: StopKind | null; card: number | null; sig: string; step: string | null };
+type RunInfo = { actor: Actor; action: string; subject: string | null; tool: string | null; epoch: number; billing: Billing; started: number; kind: StopKind | null; card: number | null; sig: string; step: string | null;
+  /** the code of the step it is at; when the last step ended; the steps' tokens together (null: a step's tool did not say); a step could not be logged */
+  at?: string | null; stepAt?: number; tokens?: number | null; broken?: boolean };
 type ChildLike = { pid?: number; kill?: (signal?: NodeJS.Signals | number) => boolean; once?: (event: string, cb: () => void) => unknown };
 
 export type Deps = {
@@ -434,7 +444,9 @@ export function createGuard(deps: Deps) {
     }
     const runId = crypto.randomBytes(9).toString("base64url");
     try {
-      await exclusive(() => appendLog({ event: "begin", run_id: runId, actor: p.actor, action: p.action, subject: p.subject ?? null, tool: p.tool ?? null, billing: p.billing ?? null, status: "started", epoch: st.epoch }));
+      await exclusive(() => appendLog({ event: "begin", run_id: runId, actor: p.actor, action: p.action, subject: p.subject ?? null, tool: p.tool ?? null, billing: p.billing ?? null, status: "started", epoch: st.epoch,
+        // `unsaid`: this version was not told what started it, which is not the same as an older row that has no such word
+        note: [`trigger=${p.trigger && TRIGGERS.includes(p.trigger) ? p.trigger : "unsaid"}`, clientOf(p.client) ? `client=${p.client}` : ""].filter(Boolean).join(",") }));
     } catch { return { ok: false, code: "log_failed" }; }
     runs.set(runId, { actor: p.actor, action: p.action, subject: p.subject ?? null, tool: p.tool ?? null, epoch: st.epoch, billing: p.billing ?? "unknown", started: Date.now(), kind, card, sig: sc.sig, step: stepText(p.step) });
     if (interrupted.some((i) => i.kind === kind && i.card === card)) void setInterrupted(interrupted.filter((i) => !(i.kind === kind && i.card === card)));   // started again: no longer "cut short"
@@ -448,13 +460,41 @@ export function createGuard(deps: Deps) {
     const run = runs.get(runId);
     runs.delete(runId);
     for (const c of [...children]) if (c.runId === runId) children.delete(c);
+    const ok = (o.status ?? "ok") === "ok";
     try {
       await exclusive(() => appendLog({ event: "end", run_id: runId, actor: run?.actor ?? "system", action: run?.action ?? "unknown", subject: run?.subject ?? null, tool: run?.tool ?? null,
-        status: o.status ?? "ok", tokens: o.tokens ?? null, billing: o.billing ?? (run?.billing === "unknown" ? null : run?.billing) ?? null, host: o.host ?? null, note: o.note,
+        // the total is what the steps add up to, unless whoever ends the run says it; the step it was at goes behind the reason when it did not finish
+        status: o.status ?? "ok", tokens: o.tokens ?? run?.tokens ?? null, billing: o.billing ?? (run?.billing === "unknown" ? null : run?.billing) ?? null, host: o.host ?? null,
+        note: !ok && run?.at ? [code(o.note, 60), `at=${run.at}`].filter(Boolean).join(",") : o.note,
         digest: o.content === undefined ? null : fingerprint(o.content), epoch: run?.epoch ?? null }));
       void syncFile();
       return true;
     } catch { return false; }
+  }
+
+  /** One step of a run is over: a row of its own under the run's id (event "step"), in the same chain as every other row. Codes and
+   *  numbers only. false when it could not be written: the run is then over (its programs are ended and `commit` refuses it), because
+   *  what cannot be recorded is not done; whoever runs it stops too. */
+  async function step(runId: string, s: StepIn): Promise<boolean> {
+    const run = runs.get(runId);
+    if (!run || run.broken) return false;
+    const t = Date.now(), whole = (n: unknown, max: number) => (typeof n === "number" && Number.isFinite(n) && n >= 0 ? Math.min(Math.round(n), max) : null);
+    const name = code(s.step, 16)?.replace(/[^a-z_]/g, "") || "other", ms = whole(s.ms ?? t - (run.stepAt ?? run.started), 99_999_999);
+    const round = whole(s.round, 99), left = whole(s.left, 999), tokens = whole(s.tokens, 2_000_000_000), model = modelCode(s.model), status = code(s.status, 40) ?? "ok";
+    // (at its longest 77 characters: nothing is ever cut off)
+    const words = [`step=${name}`, round && `try=${round}`, `ms=${ms}`, left !== null && `n=${left}`, model && `model=${model}`].filter(Boolean).join(",");
+    try {
+      await exclusive(() => appendLog({ event: "step", run_id: runId, actor: run.actor, action: run.action, subject: run.subject, tool: run.tool, status, tokens, note: words, epoch: run.epoch }));
+    } catch {
+      run.broken = true;
+      for (const c of [...children]) if (c.runId === runId) { killChild(c); children.delete(c); }
+      return false;
+    }
+    // the total: known only while every step that asked an AI (it names a model, or tokens) told its tokens
+    if (tokens !== null || model) run.tokens = tokens === null || run.tokens === null ? null : (run.tokens ?? 0) + tokens;
+    run.stepAt = t; run.at = status === "ok" ? null : name;
+    void syncFile();
+    return true;
   }
 
   /** Take up again a run an earlier start of the app began and never ended, when whoever began it can still finish it (the daily email check: its
@@ -498,6 +538,7 @@ export function createGuard(deps: Deps) {
   async function commit<T>(runId: string, epoch: number, write: () => Promise<T>, undo: UndoSpec<T> = { watch: [] }): Promise<Committed<T>> {
     const run = runs.get(runId);
     if (!run) return { ok: false, code: "unknown_run" };
+    if (run.broken) return { ok: false, code: "log_failed" };
     try {
       const out = await exclusive(() => db.tx(async () => {
         gate(epoch, run);
@@ -506,12 +547,13 @@ export function createGuard(deps: Deps) {
         await q("select set_config('oj.ai', 'on', true)");
         let value: T;
         try { value = await write(); } finally { await q("select set_config('oj.ai', 'off', true)").catch(() => undefined); }
-        const ops = before ? diff(before, await snapshot(undo.watch)) : [];
+        const after = before ? await snapshot(undo.watch) : null;
+        const ops = before && after ? diff(before, after) : [], made = after ? madeWord(ops, after) : "";
         gate(epoch, run);
         let e: Entry;
         try {
           e = await appendLog({ event: "commit", run_id: runId, actor: run.actor, action: run.action, subject: run.subject, tool: run.tool, status: undo.status?.(value) ?? "ok",
-            digest: undo.content === undefined ? null : fingerprint(undo.content), note: ops.length ? `changes=${ops.length}` : "no_change", epoch });
+            digest: undo.content === undefined ? null : fingerprint(undo.content), note: ops.length ? `changes=${ops.length}${made}` : "no_change", epoch });
         } catch { throw new LogFailed(); }
         if (ops.length) await q("insert into ai_undo (log_seq, user_id, day, card_id, label, ops, summary, tx_at) values ($1, $2, $6, $3, $4, $5::jsonb, $7::jsonb, now())",
           [e.seq, undo.user ?? null, undo.card ?? null, code(undo.label, 40), JSON.stringify(ops), await today(), JSON.stringify(summarize(ops, undo.card))]);
@@ -558,6 +600,18 @@ export function createGuard(deps: Deps) {
     }
     for (const [k, b] of before) if (!after.has(k)) ops.push({ table: b.table, pk: b.pk, kind: "delete", old: b.row });
     return ops;
+  }
+
+  /** What a write made, as its number and versions: `,out=pack:12,from=1,to=2` (a job's resume and answers) or `,out=base:3,to=1` (the base
+   *  resume, a new row each time). "" when it made neither, or several. */
+  function madeWord(ops: Op[], after: Snap): string {
+    const of = (v: unknown) => (Number.isSafeInteger(Number(v)) && Number(v) > 0 ? Number(v) : null);
+    const hit = ops.filter((o) => (o.table === "packs" && (o.kind === "insert" || (o.kind === "update" && !!o.old && "version" in o.old))) || (o.table === "base_resumes" && o.kind === "insert"));
+    if (hit.length !== 1) return "";
+    const o = hit[0], to = of(after.get(o.table + JSON.stringify(o.pk))?.row.version), id = of(o.pk.id);
+    if (!to || !id) return "";
+    const from = o.kind === "update" ? of(o.old?.version) : o.table === "base_resumes" && to > 1 ? to - 1 : null;
+    return `,out=${o.table === "packs" ? "pack" : "base"}:${id}${from ? `,from=${from}` : ""},to=${to}`;
   }
 
   /** What a write touched, as counts and column names only (no content): for the log page, and kept after the old values are cleared. */
@@ -1017,10 +1071,29 @@ export function createGuard(deps: Deps) {
   const jobOf = (subject: string | null) => { const m = /^card:(\d+)$/.exec(subject ?? ""); return m ? Number(m[1]) : null; };
 
   /** The log, one line per thing that happened: a run (its start, writes and end together) or a single event.
-   *  Filters: who, days (look back), undoable, job. Page of 50. */
-  async function listRuns(o: { who?: string; days?: number; undoable?: boolean; job?: number; page?: number } = {}) {
-    const since = new Date(now().getTime() - Math.min(Math.max(o.days ?? 30, 1), 3650) * 86400_000).toISOString();
-    const rows = await q<Entry>("select seq::int, at, event, run_id, actor, action, subject, tool, status, tokens, billing, host, digest, note, epoch, prev_hash, hash from ai_log where at >= $1 order by seq desc limit 20000", [since]);
+   *  Filters: who, days (look back), undoable, job; outcome (log-read.ts OUTCOMES), tool (its code, also the one a chat command says it was
+   *  started by), jobs (any of these numbers: the jobs whose name was searched for), entry (the line that holds this row number) and run
+   *  (its id); these two look through the whole log. Page of 50 (`size`: up to 2000).
+   *  The conditions are asked of the database, the steps are read only for the lines of the page, so the most recent ROWS_READ rows that
+   *  fit the conditions go a long way; `capped` says there were more. `sum`: what the whole list adds up to, not only this page. */
+  async function listRuns(o: { who?: string; days?: number; undoable?: boolean; job?: number; page?: number; outcome?: Outcome; tool?: string; jobs?: number[]; entry?: number; run?: string; size?: number } = {}) {
+    const whole = o.entry !== undefined || o.run !== undefined;
+    const since = whole ? "" : new Date(now().getTime() - Math.min(Math.max(o.days ?? 30, 1), 3650) * 86400_000).toISOString();
+    const params: unknown[] = [since], conds = ["at >= $1", "event <> 'step'"];
+    const p = (v: unknown) => `$${params.push(v)}`;
+    const inRuns = (sql: string) => `(run_id is not null and run_id in (${sql}))`;
+    if (o.who) { const a = p(o.who); conds.push(`(actor = ${a} or ${inRuns(`select run_id from ai_log where event = 'begin' and actor = ${a}`)})`); }
+    const jobs = [...(o.jobs ?? []), ...(o.job ? [o.job] : [])].filter((n) => Number.isSafeInteger(n) && n > 0).slice(0, 5000);
+    if (o.jobs || o.job) {
+      const names = p(jobs.map((n) => `card:${n}`)), ids = p(jobs);
+      conds.push(`(subject = any(${names}::text[]) or ${inRuns(`select run_id from ai_log where subject = any(${names}::text[])`)} or ${inRuns(
+        `select l.run_id from ai_undo u join ai_log l on l.seq = u.log_seq where exists (select 1 from jsonb_array_elements_text(coalesce(u.summary->'jobIds', '[]'::jsonb)) j where j::bigint = any(${ids}::bigint[]))`)})`);
+    }
+    if (o.tool) { const a = p(o.tool), c = p(`%,client=${clientOf(o.tool) ?? "-"}`); conds.push(`(tool = ${a} or ${inRuns(`select run_id from ai_log where event = 'begin' and (tool = ${a} or note like ${c})`)})`); }
+    if (o.undoable) conds.push(inRuns("select l.run_id from ai_undo u join ai_log l on l.seq = u.log_seq where u.purged_at is null"));
+    if (o.run !== undefined) conds.push(`run_id = ${p(o.run)}`);
+    if (o.entry !== undefined) { const a = p(o.entry); conds.push(`(seq = ${a} or ${inRuns(`select run_id from ai_log where seq = ${a}`)})`); }
+    const rows = await q<Entry>(`select seq::int, at, event, run_id, actor, action, subject, tool, status, tokens, billing, host, digest, note, epoch, prev_hash, hash from ai_log where ${conds.join(" and ")} order by seq desc limit ${ROWS_READ}`, params);
     const undos = await q<{ log_seq: number; undone_at: string | null; purged_at: string | null; result: { skipped?: unknown[] } | null; summary: Summary | null }>("select log_seq::int, undone_at::text, purged_at::text, result, summary from ai_undo");
     const undoBy = new Map<number, typeof undos[number]>(undos.map((u) => [u.log_seq, u]));
     type Item = { id: string; at: string; seq: number; who: string; action: string; jobId: number | null; tokens: number | null; billing: string | null; domain: string | null; result: string;
@@ -1041,21 +1114,30 @@ export function createGuard(deps: Deps) {
       /** the model a check used, as its code (`model=<code>` in the row's note); null when the row does not say */
       model: string | null;
       /** what started a check: "manual" (the user pressed sync), "schedule" (the daily job), "catchup" (a make-up run), "enable" (the first sync of turning the
-       *  daily job on), "retry" (the old "try again"); from `trigger=<word>` in the row's note; null when the row does not say (older rows, other actors) */
-      trigger: string | null };
-    const byRun = new Map<string, Item>();
+       *  daily job on), "retry" (the old "try again"); "button" / "chat" / "auto" for the other runs (log-read.ts TRIGGERS); from `trigger=<word>`
+       *  in the row's note; null when the row does not say (older rows, or code that was not told) */
+      trigger: string | null;
+      /** the number of the run's last row (its first is `seq`), and how long it took in ms: from its first to its last row, or as `ran=` says;
+       *  null while it runs, and when one of the two rows is missing */
+      seqTo: number; ms: number | null;
+      /** the numbers of all its rows (other runs' rows may lie between them) */
+      rows: number[];
+      /** the run began under a version that writes down the start's words and the steps: what is missing on it was not told, on others it was never recorded */
+      recorded: boolean;
+      /** the AI tool a chat command says it was started by; the step a run that did not finish was at, or the last one it had finished */
+      client: Client | null; at_step: string | null; after_step: string | null;
+      made: Made | null; steps: Step[] };
+    const byRun = new Map<string, Item>(), beganAt = new Map<string, string>();
     const items: Item[] = [];
     for (const r of [...rows].reverse()) {
       // `ran=<start ms>-<end ms>` in a note: when a check reported afterwards really ran (the note's other words are the reason, as before)
       const ran = /(?:^|,)ran=(\d{10,14})-(\d{10,14})(?=,|$)/.exec(r.note ?? "");
       const iso = (ms: string | undefined) => { const d = ms ? new Date(Number(ms)) : null; return d && Number.isFinite(d.getTime()) ? d.toISOString() : null; };
-      // `model=<code>` in a note: the model a check used (its code, not shown as a reason)
-      const model = /(?:^|,)model=([a-z0-9][a-z0-9._:-]{0,23})(?=,|$)/.exec(r.note ?? "");
-      // `trigger=<word>`: only these five words count; anything else reads as "not said"
-      const trig = /(?:^|,)trigger=(manual|schedule|catchup|enable|retry)(?=,|$)/.exec(r.note ?? "");
-      const noteWhy = (r.note ?? "").replace(/(?:^|,)ran=\d+-\d+(?=,|$)/, "").replace(/(?:^|,)trigger=[a-z]*(?=,|$)/, "").replace(/(?:^|,)model=[a-z0-9._:-]*$/, "").replace(/^,/, "");
+      // the note's words (log-read.ts): the model, what started it (a word that is not on the list reads as "not said"), and the reason without them
+      const noteWhy = reasonOf(r.note);
       const base = { at: r.at, seq: r.seq, who: r.actor, action: r.action, jobId: jobOf(r.subject), ...partOf(r.subject), tokens: r.tokens, billing: r.billing, domain: r.host, tool: r.tool,
-        ranAt: iso(ran?.[1]), ranEndAt: iso(ran?.[2]), model: model?.[1] ?? null, trigger: trig?.[1] ?? null };
+        ranAt: iso(ran?.[1]), ranEndAt: iso(ran?.[2]), model: modelCode(word(r.note, "model")), trigger: triggerOf(r.note),
+        seqTo: r.seq, rows: [r.seq], ms: null, recorded: r.event === "begin" && word(r.note, "trigger") !== null, client: clientOf(word(r.note, "client")), at_step: null, after_step: null, made: null, steps: [] };
       if (r.run_id && (r.event === "undo" || r.event === "undo_cancel")) {
         // a take-back (or a change of mind) is its own line; the run id on it says which run it is about
         const rn = /(?:^|,)restored=(\d+)/.exec(r.note ?? ""), wn = /(?:^|,)why=([a-z_]+)/.exec(r.note ?? "");
@@ -1063,7 +1145,15 @@ export function createGuard(deps: Deps) {
           ...(rn ? { restored: Number(rn[1]) } : {}), ...(wn ? { why: wn[1] } : {}) });
       } else if (r.run_id) {
         let it = byRun.get(r.run_id);
-        if (!it) { it = { ...base, id: r.run_id, result: "running", undo: "no", undoWhy: "no_changes", blockedKind: null }; byRun.set(r.run_id, it); items.push(it); }
+        if (!it) { it = { ...base, id: r.run_id, result: "running", undo: "no", undoWhy: "no_changes", blockedKind: null }; byRun.set(r.run_id, it); items.push(it); if (r.event === "begin") beganAt.set(r.run_id, r.at); }
+        else it.rows.push(r.seq);
+        it.seqTo = r.seq;
+        if (r.event === "commit") it.made = madeOf(r.note) ?? it.made;
+        if (r.event === "end") {
+          const from = Date.parse((base.ranAt && base.ranEndAt ? base.ranAt : beganAt.get(r.run_id)) ?? ""), to = Date.parse(base.ranAt && base.ranEndAt ? base.ranEndAt : r.at);
+          it.ms = to >= from ? to - from : null;
+          it.at_step = word(r.note, "at"); it.after_step = word(r.note, "after");
+        }
         // `why` says why a run did not complete; a check that did not look at the mailbox at all (no jobs to look for, paused for a month away) is `ok`
         // (nothing failed) and still says so: `no_jobs` / `paused`
         if (r.event === "end" && noteWhy && r.status && (r.status !== "ok" || noteWhy === "no_jobs" || noteWhy === "paused")) it.why = noteWhy;
@@ -1111,8 +1201,58 @@ export function createGuard(deps: Deps) {
     if (o.who) list = list.filter((i) => i.who === o.who);
     if (o.job) list = list.filter((i) => i.jobId === o.job);
     if (o.undoable) list = list.filter((i) => i.undo === "can");
-    const page = Math.max(Math.floor(o.page ?? 1), 1);
-    return { items: list.slice((page - 1) * 50, page * 50), total: list.length, page, pageSize: 50 };
+    if (o.jobs) { const named = new Set(o.jobs); list = list.filter((i) => (i.jobId !== null && named.has(i.jobId)) || i.detail?.jobIds.some((n) => named.has(n))); }
+    if (o.tool) list = list.filter((i) => (i.client ?? i.tool) === o.tool);
+    if (o.outcome) list = list.filter((i) => outcomeOf(i) === o.outcome);
+    // a row's number: its own line only (a take-back carries the run id of the run it is about, and is a line of its own)
+    if (o.entry !== undefined) { const n = o.entry, own = list.filter((i) => i.id === `e${n}`); list = own.length ? own : list.filter((i) => i.id !== `e${i.seq}`); }
+    const page = Math.max(Math.floor(o.page ?? 1), 1), size = Math.min(Math.max(Math.floor(o.size ?? 50), 1), 2000);
+    const shown = list.slice((page - 1) * size, page * size);
+    const ids = shown.filter((i) => i.id !== `e${i.seq}`).map((i) => i.id);
+    if (ids.length) {
+      const by = new Map(shown.map((i) => [i.id, i]));
+      for (const s of await q<Pick<Entry, "seq" | "at" | "run_id" | "note" | "status" | "tokens">>("select seq::int, at, run_id, note, status, tokens from ai_log where event = 'step' and run_id = any($1::text[]) order by seq", [ids])) {
+        const it = by.get(s.run_id!)!, st = stepOf(s);
+        it.steps.push(st); it.model ??= st.model; it.rows.push(s.seq); it.seqTo = Math.max(it.seqTo, s.seq);
+      }
+    }
+    return { items: shown, total: list.length, page, pageSize: size, sum: sumOf(list), capped: rows.length >= ROWS_READ };
+  }
+
+  /** Every row of the log for the user to keep, with the result of the check: codes, numbers and check codes as they are stored. The
+   *  export is a row of the log itself, written first; nothing is handed out when it cannot be. Only the page may ask (api/guard/export). */
+  async function exportLog(format: "csv" | "json") {
+    if (!await note({ event: "export", actor: "user", action: "log_export", note: `format=${format}` })) return null;
+    const checked = await verify();
+    const rows = await q<Entry>("select seq::int, at, event, run_id, actor, action, subject, tool, status, tokens, billing, host, digest, note, epoch, prev_hash, hash from ai_log order by seq");
+    return { rows, ok: checked.ok, from: checked.firstBad?.id ?? null, why: checked.firstBad?.label ?? null };
+  }
+
+  /** What one run changed, cell by cell, for the page that shows before and after (/changes/<run>). `before` comes from the old values kept
+   *  for the take-back (30 days), `after` is read from the user's data as it is NOW: `state` says whether that is still what the run wrote
+   *  ("same"), was changed later ("later") or is gone ("gone"). Nothing of it is in the log. Only this user's own changes. */
+  async function changesOf(runId: string, user: string) {
+    const rows = await q<{ seq: number; at: string; ops: Op[] | string; undone: boolean; purged: boolean; summary: Summary | null; note: string | null }>(
+      `select l.seq::int as seq, l.at, u.ops, u.undone_at is not null as undone, u.purged_at is not null as purged, u.summary, l.note
+         from ai_undo u join ai_log l on l.seq = u.log_seq where l.run_id = $1 and l.event = 'commit' and u.user_id = $2 order by l.seq`, [runId, user]);
+    type Cell = { column: string; before: unknown; after: unknown; state: "same" | "later" | "gone" };
+    const writes: { seq: number; at: string; undone: boolean; purged: boolean; summary: Summary | null; made: Made | null; changes: { table: WatchedTable; pk: Row; kind: Op["kind"]; cells: Cell[] }[] }[] = [];
+    for (const w of rows) {
+      const changes: typeof writes[number]["changes"] = [];
+      for (const op of (typeof w.ops === "string" ? JSON.parse(w.ops) : w.ops) as Op[]) {
+        const spec = WATCHED[op.table];
+        if (!spec) continue;
+        const live = (await q<{ r: Row }>(`select to_jsonb(t) as r from public.${op.table} t where ${spec.pk.map((k, i) => `t.${k}::text = $${i + 1}`).join(" and ")}`, spec.pk.map((k) => String(op.pk[k]))))[0]?.r ?? null;
+        const hide = new Set<string>([...spec.ignore, ...spec.pk]);
+        const cols = op.kind === "insert" ? Object.keys(live ?? {}) : Object.keys(op.old ?? {});
+        const same = op.kind === "insert" && live && rowDigest(op.table, live) === op.new_digest;
+        changes.push({ table: op.table, pk: op.pk, kind: op.kind, cells: cols.filter((c) => !hide.has(c)).map((c) => ({
+          column: c, before: op.kind === "insert" ? null : op.old?.[c] ?? null, after: op.kind === "delete" ? null : live?.[c] ?? null,
+          state: op.kind === "delete" ? "same" : !live ? "gone" : op.kind === "insert" ? (same ? "same" : "later") : colDigest(live[c]) === (op.new_digest as Record<string, string> | undefined)?.[c] ? "same" : "later" })) });
+      }
+      writes.push({ seq: w.seq, at: w.at, undone: w.undone, purged: w.purged, summary: w.summary, made: madeOf(w.note), changes });
+    }
+    return writes;
   }
 
   // ------------------------------------------------------------------------------------------------ the log file
@@ -1251,7 +1391,9 @@ export function createGuard(deps: Deps) {
             where b.event = 'begin' and b.run_id is not null and b.actor <> 'mail' and not exists (select 1 from ai_log e where e.run_id = b.run_id and e.event = 'end') order by b.seq`);
         for (const r of left) {
           if (runs.has(r.run_id)) continue;
-          await exclusive(() => appendLog({ event: "end", run_id: r.run_id, actor: r.actor, action: r.action, subject: r.subject, tool: r.tool, status: "stopped", note: "app_closed", epoch: stopState().epoch }));
+          // how far it had come: the last step it finished (nothing was written about the one it was in)
+          const done = word((await q<{ note: string | null }>("select note from ai_log where run_id = $1 and event = 'step' order by seq desc limit 1", [r.run_id]))[0]?.note, "step");
+          await exclusive(() => appendLog({ event: "end", run_id: r.run_id, actor: r.actor, action: r.action, subject: r.subject, tool: r.tool, status: "stopped", note: done ? `app_closed,after=${done}` : "app_closed", epoch: stopState().epoch }));
         }
         try {
           const cuts = (await q<{ i: unknown }>("select interrupted as i from ai_settings where id"))[0]?.i;
@@ -1410,8 +1552,9 @@ export function createGuard(deps: Deps) {
     return out;
   }
 
-  /** Say what a running run is doing now ("reading the posting", "writing"); shown in status().running[].step, never logged. */
-  function progress(runId: string, step: string) { const r = runs.get(runId); if (r) r.step = stepText(step); }
+  /** Say what a running run is doing now ("reading the posting", "writing"); shown in status().running[].step, never logged. `at`: the same
+   *  as a step's code ("write"): when the run ends without finishing, its last row says it was at that step. */
+  function progress(runId: string, step: string, at?: string) { const r = runs.get(runId); if (r) { r.step = stepText(step); if (at) r.at = code(at, 16)?.replace(/[^a-z_]/g, "") || null; } }
 
   /** Change the day's number of API-billed materials alone: no new yes is needed (it is not turning API on), and a number
    *  that was lower than what is used today simply blocks more until tomorrow. Logged. */
@@ -1446,7 +1589,7 @@ export function createGuard(deps: Deps) {
    *  refused; whoever started it leaves it as it is, so that the next start can go on with it. */
   const isClosing = () => closing;
 
-  return { adopt, onStop, apiAllowed, isClosing, progress, setDailyCap, skipMail, dismissInterrupted, handedOver, purgeUndo, restartBackup, refusedCall, stopState, check, stop, resume, begin, end, note, commit, child, killAll, billingSeen, setApi, settings, status, undoOne, undoRun, undoCancel, listRuns, verify, syncFile, ready, fingerprint, drainQueue,
+  return { adopt, onStop, apiAllowed, isClosing, progress, setDailyCap, skipMail, dismissInterrupted, handedOver, purgeUndo, restartBackup, refusedCall, stopState, check, stop, resume, begin, step, exportLog, changesOf, end, note, commit, child, killAll, billingSeen, setApi, settings, status, undoOne, undoRun, undoCancel, listRuns, verify, syncFile, ready, fingerprint, drainQueue,
     openRuns: () => runs.size, childCount: () => children.size };
 }
 
