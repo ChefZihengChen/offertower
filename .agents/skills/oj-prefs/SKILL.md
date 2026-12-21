@@ -66,7 +66,7 @@ description: 看、改、加、删 Open JobHunt 的写法清单（简历写法�
 - `node oj.mjs answers list --json`：每一类的 `key`、有没有存（`set`）、答案、谁改的、`version`；没存的 `default` 写着现在的默认做法。
 - 存、改：写 `.oj/answer.json`，`node oj.mjs answers set .oj/answer.json --json`。`said` 必填，写用户的**原话**。`answer`：搬家、出差、夜班周末、返校、全职、兼职、到办公室、远程、驾照、有车这些只能是 `"Yes"` 或 `"No"`；到岗时间、推荐人写用户的意思，表上能直接填的英文，不加不减。薪资（`key` 是 `salary`）：`{ "mode": "default" | "self" | "fixed", "min", "max", "period": "year" | "hour" }`，数字必须是用户原话里的数字。这一类已经存过就带 `version`。到岗时间和返校存下后 90 天过期，要写别的有效期加 `"expires_on": "YYYY-MM-DD"`（`"none"` 是不过期）。
 - 删（回到默认做法）：`{ "key": "relocate", "version": 3, "said": "…" }`，`node oj.mjs answers remove .oj/answer.json --json`。
-- 拿不准是哪一类、或用户说"看情况"、"只……"、"但是……"、"除了……"这类带条件的话：不存，告诉他这题会留给他自己填（带条件的是/否硬交会被拒：`conditional`）。到岗时间是具体日期时，这个日子必须在他原话里（`not_in_said`）。`answers list` 不显示期望薪资的数字（只显示做法）；要看加 `--reveal`，会单独记一条日志。**永远不存**：担保、工作许可、身份、犯罪记录、亲属、竞业、签名、自愿题（`never_stored`）；这些不要问他来存。
+- 拿不准是哪一类、或用户的话不是干干净净的"是"或"否"（带地方、"看情况"、"只……"、"但是……"、"除了……"、"应该"）：是/否硬交会被拒（`not_plain`）。这时问他一句"这题每张表都答是，还是都答否？有条件的就不存，留给你每次自己答"，他明确答了就用他这句当 `said` 再存，有条件就不存、告诉他这题会留给他自己填。到岗时间只收他原话里的完整日期（没写年份就补成下一个这样的日子）、"Immediately" / "As soon as possible" / "Two weeks after an offer"（他原话也这么说）、或他也说了的年月，其余拒收（`not_in_said`）。`answers list` 不显示期望薪资的数字（只显示做法）；要看加 `--reveal`，会单独记一条日志。**永远不存**：担保、工作许可、身份、犯罪记录、亲属、竞业、签名、自愿题（`never_stored`）；这些不要问他来存。
 - 422：`changed`（刚被改过，`current` 是现在的）、`version_required`、`bad_value`（看 `why`）、`not_in_said`（薪资数字不在他原话里：问他要数字）、`said_required`。
 - 告诉用户："记下了：<哪一项>。以后申请表遇到这类题就按这个填，并标黄让你核对。在网页「设置 › 你的答案」能改。说错了，「AI 记录」里能撤回你这一步。"
 

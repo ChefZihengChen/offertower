@@ -205,7 +205,12 @@ function liveAnswers(stored: Answer[], x: Inputs): Answer[] {
   // the user's own choice about the expected salary (lib/answers.ts) wins over the posting's range
   const mem = x.known.memory?.salary?.data;
   const own = mem?.mode === "self" ? { value: "", note: L("你设了薪资总是自己填：请自己定。（可在「设置 → 你的答案」改）", "You chose to always fill in the salary yourself. (Change it in Settings → Your answers.)") }
-    : mem?.mode === "fixed" ? (() => { const f = salaryFill("Desired salary", "text", mem); return "value" in f ? { value: f.value, note: L("按你存的期望薪资填的，请核对。（可在「设置 → 你的答案」改）", "Filled from the expected salary you saved: please check. (Change it in Settings → Your answers.)") } : null; })() : null;
+    : mem?.mode === "fixed" ? (() => {
+      // the same rule as the form's own question (lib/form.ts): the posting's own unit counts, and a figure the unit does not fit is not shown for the user to copy
+      const f = salaryFill("Desired salary", "text", mem, x.ctx.pay?.period ?? null);
+      return "value" in f ? { value: f.value, note: L("按你存的期望薪资填的，请核对。（可在「设置 → 你的答案」改）", "Filled from the expected salary you saved: please check. (Change it in Settings → Your answers.)") }
+        : { value: "", note: L("你存的期望薪资和这个岗位的计薪单位（按年或按小时）对不上，没有替你换算：请自己定。（可在「设置 → 你的答案」改）", "Your saved expected salary is not in this job's unit (per year or per hour), and nothing is converted for you: decide it yourself. (Change it in Settings → Your answers.)") };
+    })() : null;
   return stored.map((a) => {
     if (a.key === "salary") return own ? { ...a, ...own, ...(own.value ? { check: true } : {}) } : { ...a, value: s.value, note };
     if (a.key in now) return { ...a, value: now[a.key] };

@@ -117,7 +117,10 @@ export function AnswersList({ locale, initial, places, never, neverNote }: { loc
     }
     // changed or removed elsewhere (by the AI, or in another window): the row shows what it is now, and says so
     if (r.code === "changed" || r.code === "gone") { await reload(); setEdit(null); note(i.key, say(r.code)); focus(`[data-change="${i.key}"]`); return; }
-    setEdit((e) => (e ? { ...e, busy: false, err: say(r.code) } : e));
+    // the answer says why a figure did not fit ("too small for a year, is it per hour?", "max is less than min"): that, in this page's language, not a general "wrong value"
+    const why = (r.data as { whyL?: Partial<L> } | null)?.whyL;
+    const text = r.code === "bad_value" && typeof why?.[locale] === "string" && why[locale] ? why[locale] : null;
+    setEdit((e) => (e ? { ...e, busy: false, err: text ?? say(r.code) } : e));
   }
   async function reset(i: AnswerItem) {
     setSaved(null);

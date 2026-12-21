@@ -133,17 +133,27 @@ test("saved answers: the page, the AI, the form and the hand-over to the extensi
   assert.equal(r.code, 0, r.text);
   // the AI is not handed the figures back: it sees that a salary is set and which way
   assert.deepEqual([r.out.changed.answer, r.out.changed.said, r.out.changed.salary, r.out.changed.figures_hidden], [undefined, undefined, { mode: "fixed" }, true]);
-  assert.ok(!JSON.stringify(r.out).includes("120"), "no figure in the answer to the AI");
+  assert.ok(!/120,?000|130,?000/.test(JSON.stringify(r.out)), "no figure in the answer to the AI (a time stamp may hold the digits 120 by chance)");
   assert.deepEqual((await item("salary")).data, { mode: "fixed", period: "year", min: 120000, max: 130000 }, "the page has them");
   // a yes or no with a condition, in English and in Chinese, is not saved; a start day the user never said is not saved; a plain word is
-  for (const said of ["I can relocate, but only to the Bay Area", "愿意搬到湾区或西雅图，别的不行", "it depends on the city", "愿意，除了纽约", "yes unless the pay is low"]) {
+  for (const said of ["I can relocate, but only to the Bay Area", "愿意搬到湾区或西雅图，别的不行", "it depends on the city", "愿意，除了纽约", "yes unless the pay is low", "德州除外", "看具体情况", "公司报销就行",
+    "Yes, not Texas", "湾区可以", "应该可以吧", "我想留在西雅图", "Bay Area or Seattle is fine", "不愿意"]) {
     const x = oj("answers", "set", draft("c1.json", { key: "travel", answer: "Yes", said }));
-    assert.deepEqual([x.code, x.out.code, said], [2, "conditional", said]);
+    assert.deepEqual([x.code, x.out.code, said], [2, "not_plain", said]);
     assert.match(x.out.message, /让用户每次自己答/);
+    assert.match(x.out.message, /这题每张表都答是，还是都答否/, "the AI is told what to ask the user");
   }
   assert.equal((await item("travel")).set, false, "nothing of it was saved");
+  // a plain one is saved only the way the words say
+  assert.equal(oj("answers", "set", draft("c1b.json", { key: "travel", answer: "No", said: "可以出差" })).out.code, "not_plain", "the words say yes, the answer says no");
+  assert.equal(oj("answers", "set", draft("c1c.json", { key: "relocate", answer: "Yes", version: (await item("relocate")).version, said: "出差可以" })).out.code, "not_plain", "another question's words");
   r = oj("answers", "set", draft("c2.json", { key: "start_date", answer: "January 5, 2027", said: "最早 2027 年 5 月 20 号" }));
   assert.deepEqual([r.code, r.out.code], [2, "not_in_said"], "a day the user never said");
+  for (const [answer, said] of [["5 January 2027", "最早 2027 年 5 月 20 号"], ["1/5/27", "May 20, 2027"], ["Immediately", "录用后两周"], ["After graduation", "毕业以后"], ["January 2027", "2027年5月"]]) {
+    r = oj("answers", "set", draft("c2b.json", { key: "start_date", answer, said }));
+    assert.deepEqual([r.code, r.out.code, answer], [2, "not_in_said", answer]);
+  }
+  assert.equal((await item("start_date")).version, 1, "nothing of those was saved");
   r = oj("answers", "set", draft("c3.json", { key: "start_date", answer: "May 20, 2027", version: (await item("start_date")).version, said: "最早 2027 年 5 月 20 号" }));
   assert.equal(r.code, 0, r.text);
   assert.equal(r.out.changed.expires_on, "2027-05-20", "not stale before the day it names");
@@ -157,9 +167,13 @@ test("saved answers: the page, the AI, the form and the hand-over to the extensi
   // the user changed relocate on the page meanwhile: the AI, who read it before, is told what it says now
   const rel = await item("relocate");
   assert.equal((await post("/api/answers", { action: "set", key: "relocate", answer: "No", version: rel.version })).status, 200);
-  r = oj("answers", "set", draft("a12.json", { key: "relocate", answer: "Yes", version: rel.version, said: "yes again" }));
+  r = oj("answers", "set", draft("a12.json", { key: "relocate", answer: "Yes", version: rel.version, said: "可以" }));
   assert.deepEqual([r.code, r.out.code, r.out.current.answer, r.out.current.by], [2, "changed", "No", "user"]);
-  assert.equal(oj("answers", "set", draft("a13.json", { key: "relocate", answer: "Yes", said: "yes again" })).out.code, "version_required");
+  assert.equal(oj("answers", "set", draft("a13.json", { key: "relocate", answer: "Yes", said: "可以" })).out.code, "version_required");
+  // the AI saves one, then the user saves exactly the same on the page: it is the user's now (taking back the AI's step later leaves it)
+  assert.equal(oj("answers", "set", draft("u1.json", { key: "full_time", answer: "Yes", said: "可以全职" })).code, 0);
+  assert.equal((await post("/api/answers", { action: "set", key: "full_time", answer: "Yes", version: (await item("full_time")).version })).status, 200);
+  assert.equal((await item("full_time")).by, "user");
 
   // ---- the page: only the user's own page, only what fits, nothing shaped like a key
   assert.equal((await get(`${base}/api/answers`, { method: "POST", body: JSON.stringify({ action: "set", key: "travel", answer: "Yes" }), headers: { "content-type": "application/json" } })).status, 403);
@@ -204,8 +218,22 @@ test("saved answers: the page, the AI, the form and the hand-over to the extensi
   assert.equal(q(await handoff(), "Are you willing to travel").value, "");
   assert.equal((await (await post("/api/answers", { action: "restore", key: "travel", version: rm.removed.version })).json()).item.answer, "Yes");
   assert.equal(q(await handoff(), "Are you willing to travel").value, "Yes");
-  // the salary "always mine": the question is the user's again; and agreeing to the default is the old behaviour
+  // an hourly figure on a yearly posting: the question is the user's, and the materials page does not offer the figure to copy either
+  assert.match(html, /120000-130000/, "(the yearly figure is shown while it fits)");
   let sal = await item("salary");
+  assert.equal((await post("/api/answers", { action: "set", key: "salary", mode: "fixed", min: 45, max: 50, period: "hour", version: sal.version })).status, 200);
+  const hq = q(await handoff(), "Desired salary");
+  assert.deepEqual([hq.kind, hq.value, hq.hint], ["user", "", "memory_salary_period"]);
+  const html2 = await (await page(`/apply/${card}`)).text();
+  assert.doesNotMatch(html2, /\$45(?:–|-|&#x2013;)\$50|\$45 per hour/, "no hourly figure on the yearly job's list of common answers");
+  assert.doesNotMatch(html2, /\$45[^<]{0,12}per hour/i);
+  // a refused salary on the page says why (in the answer; the page shows the one of its language)
+  const badSal = await post("/api/answers", { action: "set", key: "salary", mode: "fixed", min: 45, period: "year", version: (await item("salary")).version });
+  assert.equal(badSal.status, 422);
+  const badBody = await badSal.json();
+  assert.deepEqual([badBody.error, /太小了/.test(badBody.whyL.zh), /too small/.test(badBody.whyL.en)], ["bad_value", true, true]);
+  // the salary "always mine": the question is the user's again; and agreeing to the default is the old behaviour
+  sal = await item("salary");
   assert.equal((await post("/api/answers", { action: "set", key: "salary", mode: "self", version: sal.version })).status, 200);
   const mine = q(await handoff(), "Desired salary");
   assert.deepEqual([mine.kind, mine.value, mine.hint], ["user", "", "salary_self"]);
@@ -230,6 +258,7 @@ test("saved answers: the page, the AI, the form and the hand-over to the extensi
   assert.equal((await item("return_school")).set, false);
   assert.equal((await item("relocate")).answer, "No", "the user's own later change stays");
   assert.equal((await item("travel")).answer, "Yes", "the user's answers stay");
+  assert.deepEqual([(await item("full_time")).answer, (await item("full_time")).by], ["Yes", "user"], "the AI saved it, the user saved the same: taking back the AI's step leaves it");
   assert.equal(q(await handoff(), "What is your earliest start").value, "", "and the form follows");
   // delete by the AI, and the same by the page that holds an old version
   const keepVer = (await item("relocate")).version;

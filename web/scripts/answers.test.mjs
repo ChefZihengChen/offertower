@@ -9,7 +9,7 @@ import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { ANSWER_NAMES } from "../src/components/guard-text.ts";
-import { answerStore, catOf, CATS, cleanSalary, dayInSaid, EXPIRES_DAYS, hasCondition, isoDay, isPastPay, NEVER, NEVER_NOTE, recognizeAnswer, salaryFill, salaryText, sentenceOf, yesNo } from "../src/lib/answers.ts";
+import { answerStore, catOf, CATS, cleanSalary, dayInSaid, EXPIRES_DAYS, handoffSettingsHash, isoDay, isPastPay, NEVER, NEVER_NOTE, plainYesNo, recognizeAnswer, salaryFill, salaryText, sentenceOf, startAnswerOk, yesNo } from "../src/lib/answers.ts";
 import { classify, forModel, withCheck } from "../src/lib/form.ts";
 
 const SQL = path.join(import.meta.dirname, "..", "..", "db");
@@ -131,22 +131,108 @@ test("a list takes only an option that says exactly Yes or No: one with a condit
   assert.equal(pick("What is your earliest start date?", ["Immediately", "June 1, 2027 or later"]).kind, "user", "not exactly the day");
 });
 
-test("a yes or no with a condition in the user's words is not saved (English and Chinese); a plain one is", () => {
-  const cond = ["I can relocate, but only to the Bay Area", "yes, as long as it is in California", "Yes except for New York", "it depends on the city", "only if they pay for the move", "sure, unless the pay is low",
-    "Yes but not Texas", "I would relocate to Seattle or the Bay Area, nothing else", "maybe", "I am willing to travel up to 25% of the time", "yes within the US",
-    "愿意搬到湾区或西雅图，别的不行", "愿意，但是只去加州", "看情况", "只愿意在美国境内", "愿意，除了纽约", "如果给搬家费就愿意", "要看城市", "不一定，也许可以", "可以出差，不过最好少一点"];
-  const plain = ["Yes, I am willing to relocate", "yes", "No, I do not want to relocate", "I can travel", "不愿意搬家", "愿意搬家", "可以出差", "I will not go back to school", "No travel please", "Yes, I have a car"];
-  for (const s of cond) assert.equal(hasCondition(s), true, s);
-  for (const s of plain) assert.equal(hasCondition(s), false, s);
+test("an AI saves a yes or no only from a plain yes or no to this question, the same way as its answer; anything else is turned away", () => {
+  // [kind, what the user said, the answer the AI sends]
+  const turnedAway = [["relocate", "德州除外", "Yes"], ["relocate", "看具体情况", "Yes"], ["relocate", "公司报销就行", "Yes"], ["relocate", "Yes, not Texas", "Yes"], ["relocate", "湾区可以", "Yes"],
+    ["night_weekend", "周末可以，夜班不行", "Yes"], ["night_weekend", "周末可以，夜班不行", "No"], ["relocate", "愿意搬到湾区", "Yes"], ["relocate", "湾区可以，其他地方就算了", "Yes"], ["relocate", "Bay Area or Seattle is fine", "Yes"],
+    ["relocate", "应该可以吧", "Yes"], ["relocate", "我想留在西雅图", "Yes"], ["relocate", "不愿意搬家", "Yes"], ["relocate", "愿意搬", "No"],
+    // the old list of condition words, still turned away
+    ["relocate", "I can relocate, but only to the Bay Area", "Yes"], ["relocate", "yes, as long as it is in California", "Yes"], ["relocate", "Yes except for New York", "Yes"], ["relocate", "it depends on the city", "Yes"],
+    ["relocate", "only if they pay for the move", "Yes"], ["relocate", "sure, unless the pay is low", "Yes"], ["relocate", "maybe", "Yes"], ["travel", "I am willing to travel up to 25% of the time", "Yes"], ["relocate", "yes within the US", "Yes"],
+    ["relocate", "愿意搬到湾区或西雅图，别的不行", "Yes"], ["relocate", "愿意，但是只去加州", "Yes"], ["relocate", "只愿意在美国境内", "Yes"], ["relocate", "愿意，除了纽约", "Yes"], ["relocate", "如果给搬家费就愿意", "Yes"],
+    ["relocate", "要看城市", "Yes"], ["relocate", "不一定，也许可以", "Yes"], ["travel", "可以出差，不过最好少一点", "Yes"],
+    // another topic, nothing said, no direction, a "yes" for a "no"
+    ["relocate", "可以出差", "Yes"], ["travel", "", "Yes"], ["travel", "出差", "Yes"], ["travel", "please", "Yes"], ["travel", "yes", "No"], ["travel", "no", "Yes"], ["travel", "yes", "maybe"], ["travel", "yes no", "Yes"]];
+  for (const [kind, said, answer] of turnedAway) assert.equal(plainYesNo(kind, said, answer), false, `${kind} | ${said} | ${answer}`);
+  const kept = [["relocate", "可以", "Yes"], ["relocate", "可以啊没问题", "Yes"], ["relocate", "愿意", "Yes"], ["relocate", "愿意搬家", "Yes"], ["relocate", "愿意，哪里都行", "Yes"], ["relocate", "都可以", "Yes"], ["relocate", "yes", "Yes"],
+    ["relocate", "yes sure", "Yes"], ["relocate", "Yes, anywhere", "Yes"], ["relocate", "sure, no problem", "Yes"], ["relocate", "I'm willing to relocate", "Yes"], ["relocate", "不愿意", "No"], ["relocate", "no", "No"], ["relocate", "不行", "No"],
+    ["relocate", "不愿意搬家", "No"], ["return_school", "是的，实习完要回学校", "Yes"], ["return_school", "不回学校了", "No"],
+    ["relocate", "Yes, I am willing to relocate", "Yes"], ["relocate", "No, I do not want to relocate", "No"], ["travel", "I can travel", "Yes"], ["travel", "可以出差", "Yes"], ["return_school", "I will not go back to school", "No"],
+    ["travel", "No travel please", "No"], ["own_car", "Yes, I have a car", "Yes"], ["night_weekend", "可以，夜班周末都行", "Yes"], ["remote", "愿意远程", "Yes"], ["full_time", "yes, full-time", "Yes"]];
+  for (const [kind, said, answer] of kept) assert.equal(plainYesNo(kind, said, answer), true, `${kind} | ${said} | ${answer}`);
 });
 
 test("a start day is the user's: it must be a day their words name, in any of the usual ways", () => {
   const ok = [["2027-05-20", "最早 2027 年 5 月 20 号"], ["2027-05-20", "2027年5月20日可以到岗"], ["2027-05-20", "I can start on 5/20/2027"], ["2027-05-20", "May 20, 2027"], ["2027-05-20", "I could start May 20th, 2027."],
-    ["2027-05-20", "20 May 2027"], ["2027-05-20", "starting 2027-05-20"], ["2027-05-20", "2027/5/20"], ["2027-05-20", "5 月 20 号到岗"], ["2027-05-20", "I can start May 20"], ["2027-01-05", "Jan 5, 2027"], ["2027-06-01", "6/1/2027 or so"]];
+    ["2027-05-20", "20 May 2027"], ["2027-05-20", "starting 2027-05-20"], ["2027-05-20", "2027/5/20"], ["2027-05-20", "5 月 20 号到岗"], ["2027-05-20", "I can start May 20"], ["2027-01-05", "Jan 5, 2027"], ["2027-06-01", "6/1/2027 or so"],
+    ["2027-05-20", "五月二十号"], ["2027-05-20", "二〇二七年五月二十日"], ["2027-06-01", "六月一号"], ["2027-01-05", "1/5/27"], ["2027-05-31", "五月三十一号"]];
   for (const [day, said] of ok) assert.equal(dayInSaid(day, said), true, `${day} <- ${said}`);
   const no = [["2027-01-05", "最早 2027 年 5 月 20 号"], ["2027-05-20", "最早 2026 年 5 月 20 号"], ["2027-05-20", "May 21, 2027"], ["2027-05-20", "I can start in May 2027"], ["2027-05-20", "尽快"], ["2027-05-20", "5/21/2027"],
-    ["2027-05-20", "20 million"], ["2027-05-20", "录用后两周"]];
+    ["2027-05-20", "20 million"], ["2027-05-20", "录用后两周"], ["2027-05-20", "二〇二六年五月二十日"], ["2027-05-20", "五月二十一号"]];
   for (const [day, said] of no) assert.equal(dayInSaid(day, said), false, `${day} <- ${said}`);
+  // a day with no year in the words is only the NEXT such day from today
+  assert.equal(dayInSaid("2027-05-20", "5月20号", "2026-12-20"), true);
+  assert.equal(dayInSaid("2028-05-20", "5月20号", "2026-12-20"), false, "not the next one");
+  assert.equal(dayInSaid("2026-05-20", "5月20号", "2026-12-20"), false, "already gone");
+  assert.equal(dayInSaid("2026-12-20", "12月20号", "2026-12-20"), true, "today is the next one");
+  assert.equal(dayInSaid("2027-12-20", "12月20号", "2026-12-20"), false);
+});
+
+test("the AI's start date: a full day in the user's words, a plain phrase they also said, or a month and year they named; every way of writing goes through the same check", () => {
+  const T = "2026-12-20";
+  const ok = (answer, said, want) => { const r = startAnswerOk(answer, said, T); assert.equal(r.ok, true, `${answer} <- ${said}: ${JSON.stringify(r)}`); assert.equal(r.answer, want, `${answer} <- ${said}`); };
+  const no = (answer, said) => assert.equal(startAnswerOk(answer, said, T).ok, false, `${answer} <- ${said}`);
+  // a day: written any usual way in the answer, it is stored one way, and must be in the words
+  ok("June 1, 2027", "I can start on June 1, 2027", "June 1, 2027");
+  ok("2027-05-20", "五月二十号", "May 20, 2027");
+  ok("May 20, 2027", "二〇二七年五月二十日", "May 20, 2027");
+  ok("June 1, 2027", "六月一号", "June 1, 2027");
+  ok("5 January 2027", "1/5/27", "January 5, 2027");
+  ok("2027/1/5", "Jan 5, 2027", "January 5, 2027");
+  ok("1/5/27", "5 January 2027", "January 5, 2027");
+  ok("Jan 5, 2027", "Jan 5", "January 5, 2027");
+  no("5 January 2027", "最早 2027 年 5 月 20 号");
+  no("2027/1/5", "Jan 6, 2027");
+  no("1/5/27", "5月20号");
+  no("May 20, 2028", "5月20号");      // not the next one
+  no("May 20, 2026", "5月20号");      // gone
+  no("Jan 5", "Jan 5");               // no year in the answer: a full day is needed
+  no("May 20, 2027 or June 1, 2027", "May 20, 2027 or June 1, 2027");
+  // a plain phrase only when the words say the same
+  ok("Immediately", "尽快", "Immediately");
+  ok("Immediately", "I can start right away", "Immediately");
+  ok("As soon as possible", "ASAP please", "As soon as possible");
+  ok("Two weeks after an offer", "录用后两周", "Two weeks after an offer");
+  ok("2 weeks notice", "I need two weeks", "2 weeks notice");
+  no("Immediately", "录用后两周");
+  no("Two weeks after an offer", "我可以马上到岗");
+  no("Two weeks after an offer", "12 weeks");
+  no("Immediately", "after graduation");
+  no("After graduation", "after graduation");   // not in the list
+  no("Soon", "soon");
+  no("Flexible", "我比较灵活");
+  // a month and year only when the words name the same
+  ok("January 2027", "Jan 2027", "January 2027");
+  ok("January 2027", "2027年1月", "January 2027");
+  ok("2027-01", "January 2027", "January 2027");
+  no("January 2027", "Jan");
+  no("January 2027", "February 2027");
+  no("January 2027", "1月");
+});
+
+test("a start day that has gone by is not filled in, and is shown as expired", async () => {
+  await reset();
+  await store.set(U, "start_date", { answer: "January 5, 2020", expires_on: "none" }, undefined, "user", undefined, "UTC");
+  const m = (await store.forForm(U, "UTC")).start_date;
+  assert.equal(m.expired, true);
+  const it = await one("start_date");
+  assert.deepEqual([it.expired, it.expires_on], [true, "2020-01-05"]);
+  const x = classify([{ id: "d1", label: "What is your earliest start date?", type: "text", required: true, options: [], section: "" }], { ...K, memory: { start_date: m } }, {})[0];
+  assert.deepEqual([x.kind, x.value, x.hint?.code], ["user", "", "memory_expired"]);
+  await reset();
+});
+
+test("the extension's panel link goes to Your answers when a saved answer fills the form and nothing there is the standard answers' own", () => {
+  const memory = { source: "memory", section: "", hint: { code: "memory" } };
+  assert.equal(handoffSettingsHash([{ source: "full" }, memory]), "your-answers");
+  assert.equal(handoffSettingsHash([memory, { source: "sponsor" }]), "form-answers");
+  assert.equal(handoffSettingsHash([memory, { source: "authorized" }]), "form-answers");
+  assert.equal(handoffSettingsHash([memory, { source: "", section: "EEO" }]), "form-answers");
+  assert.equal(handoffSettingsHash([memory, { source: "", section: "Demographic" }]), "form-answers");
+  assert.equal(handoffSettingsHash([memory, { source: "x", hint: { code: "legal" } }]), "form-answers");
+  assert.equal(handoffSettingsHash([memory, { source: "x", hint: { code: "voluntary_option" } }]), "form-answers");
+  assert.equal(handoffSettingsHash([{ source: "full" }]), "form-answers", "nothing saved was used");
+  assert.equal(handoffSettingsHash([]), "form-answers");
 });
 
 test("the expected salary goes into a text or number box only: a yes or no, or a list, is not asked for a figure, whatever the choice", () => {
@@ -244,6 +330,83 @@ test("the salary in a box: the unit must fit the question; a past or current pay
   for (const l of ["Current salary", "Previous salary", "What was your last salary?", "Present compensation"]) assert.deepEqual(salaryFill(l, "text", one), { code: "memory_salary_current" }, l);
 });
 
+test("the pay the person hopes for is not the pay they had: starting / current / final salary EXPECTATIONS are filled as before; 'base' alone is not pay", () => {
+  for (const l of ["Desired starting salary", "Expected starting salary", "Starting salary expectations", "What is your current salary expectation?", "What is your final salary expectations?", "What is your current/final salary expectation(s)?",
+    "What are your current salary expectations?", "Desired base pay", "What is your base location?", "Current base location", "Base city", "Desired total comp"])
+    assert.equal(isPastPay(l), false, l);
+  for (const l of ["What was your starting salary?", "What is your base salary?", "Current base pay", "What do you currently earn?", "Current total comp", "CTC (current)", "What do you make?", "What did you earn at your last job?", "Current salary and desired salary"])
+    assert.equal(isPastPay(l), true, l);
+  const ctx = { pay: { min: 100000, max: 140000, period: "year", currency: "USD" }, country: "US" };
+  const fixed = { salary: { answer: "", data: { mode: "fixed", min: 125000, period: "year" }, expired: false } };
+  for (const l of ["Desired starting salary", "Starting salary expectations", "What is your current salary expectation?", "What is your final salary expectations?"]) {
+    assert.equal(ask(raw("e1", l), undefined, ctx).value, "110000", `${l} (default)`);
+    assert.equal(ask(raw("e2", l), fixed, ctx).value, "125000", `${l} (fixed)`);
+  }
+  for (const l of ["What was your starting salary?", "What do you currently earn?", "Current total comp", "CTC (current)"]) for (const m of [undefined, fixed]) {
+    const x = ask(raw("e3", l), m, ctx);
+    assert.deepEqual([l, x.kind, x.value], [l, "user", ""]);
+  }
+  // "base" in a place is not a pay: the question is not held back as one
+  assert.notEqual(ask(raw("e4", "What is your base location?"), undefined, ctx).hint?.code, "memory_salary_current");
+});
+
+test("a pay question that is a list, a tick box, or asks whether the range fits is the user's under every salary choice; only a box asking for a figure is filled", () => {
+  const ctx = { pay: { min: 100000, max: 140000, period: "year", currency: "USD" }, country: "US" };
+  const modes = [undefined, { salary: { answer: "", data: { mode: "default" }, expired: false } }, { salary: { answer: "", data: { mode: "fixed", min: 125000, period: "year" }, expired: false } }, { salary: { answer: "", data: { mode: "self" }, expired: false } }];
+  const mine = [raw("n1", "Our salary range is 100k-140k. Does this meet your expectations?", "text"), raw("n2", "Is your desired salary within the range?", "text"), raw("n3", "Are you comfortable with the posted compensation?", "text"),
+    raw("n4", "Our salary range is 100k-140k. Does this meet your expectations?", "select", ["Yes", "No"]), raw("n5", "Desired salary", "select", ["$100k-$120k", "$120k-$140k"]), raw("n6", "Expected salary", "multi", []),
+    raw("n7", "Desired salary", "radio", ["Under 100k", "100k+"]), raw("n8", "Is the salary range acceptable to you?", "textarea"), raw("n9", "Do you have salary expectations?", "text"), raw("n10", "Expected salary range acceptable?", "select", ["Yes", "No"])];
+  for (const r of mine) for (const m of modes) {
+    const x = ask(r, m, ctx);
+    assert.deepEqual([r.label, r.type, x.kind, x.value], [r.label, r.type, "user", ""], JSON.stringify(m));
+    assert.notEqual(x.source, "memory");
+  }
+  // a box that asks for a number is filled as before
+  assert.equal(ask(raw("f1", "Desired salary"), undefined, ctx).value, "110000");
+  assert.equal(ask(raw("f2", "What are your salary expectations?", "textarea"), undefined, ctx).value, "110000");
+  assert.equal(ask(raw("f3", "Desired salary", "number"), modes[2], ctx).value, "125000");
+});
+
+test("an hourly rate is filled only on an hourly choice; a monthly or weekly one is never made from a yearly figure", () => {
+  const hourly = { salary: { answer: "", data: { mode: "fixed", min: 45, max: 50, period: "hour" }, expired: false } };
+  const yearly = { salary: { answer: "", data: { mode: "fixed", min: 120000, period: "year" }, expired: false } };
+  const yearJob = { pay: { min: 100000, max: 140000, period: "year", currency: "USD" }, country: "US" };
+  const a = ask(raw("r1", "Desired hourly rate"), hourly, { pay: { min: 30, max: 40, period: "hour", currency: "USD" }, country: "US" });
+  assert.deepEqual([a.kind, a.value, a.source], ["profile", "$45–$50 per hour", "memory"]);
+  assert.equal(ask(raw("r1", "Desired hourly rate"), hourly, {}).value, "$45–$50 per hour");
+  const b = ask(raw("r2", "Desired hourly rate"), yearly, {});
+  assert.deepEqual([b.kind, b.value, b.hint?.code], ["user", "", "memory_salary_period"]);
+  const c = ask(raw("r3", "Desired hourly rate"), undefined, yearJob);
+  assert.deepEqual([c.kind, c.value, c.hint?.code], ["user", "", "salary_period"], "default way: the yearly posting is not made hourly");
+  for (const l of ["Desired monthly salary", "Expected salary per week", "Desired weekly pay", "Expected salary (per month)", "Desired bi-weekly salary"]) for (const m of [undefined, yearly, hourly]) {
+    const x = ask(raw("m1", l), m, yearJob);
+    assert.deepEqual([l, x.kind, x.value], [l, "user", ""]);
+  }
+  assert.equal(recognizeAnswer("When is your earliest available start date?"), "start_date");
+});
+
+test("the 'common answers' list of the materials page follows the same rule: an hourly figure on a yearly job is not shown", async () => {
+  // (the same salaryFill, given the posting's own unit; the page itself is read in answers-flow.test.mjs)
+  assert.deepEqual(salaryFill("Desired salary", "text", { mode: "fixed", min: 45, max: 50, period: "hour" }, "year"), { code: "memory_salary_period" });
+  assert.deepEqual(salaryFill("Desired salary", "text", { mode: "fixed", min: 120000, period: "year" }, "hour"), { code: "memory_salary_period" });
+  assert.deepEqual(salaryFill("Desired salary", "text", { mode: "fixed", min: 45, period: "hour" }, "hour"), { value: "$45 per hour" });
+});
+
+test("a refused salary says why, in both languages, for each way it can be wrong", () => {
+  const why = (input) => { const r = cleanSalary(input); assert.equal(r.ok, false, JSON.stringify(input)); return r.whyL; };
+  assert.match(why({ mode: "fixed", min: 45, period: "year" }).zh, /太小了，是不是按小时/);
+  assert.match(why({ mode: "fixed", min: 45, period: "year" }).en, /too small for a year/);
+  assert.match(why({ mode: "fixed", min: 9000000, period: "year" }).zh, /太大了/);
+  assert.match(why({ mode: "fixed", min: 90000, period: "hour" }).zh, /是不是按年/);
+  assert.match(why({ mode: "fixed", min: 130000, max: 120000, period: "year" }).zh, /最高不能比最低小/);
+  assert.match(why({ mode: "fixed", min: 130000, max: 120000, period: "year" }).en, /max is less than min/);
+  assert.match(why({ mode: "fixed", min: "", max: "", period: "year" }).zh, /请填一个数字/);
+  assert.match(why({ mode: "fixed", min: "lots", period: "year" }).zh, /只能填数字/);
+  assert.match(why({ mode: "fixed", min: 0, period: "year" }).zh, /大于 0/);
+  assert.match(why({ mode: "fixed", min: 100000 }).zh, /按年还是按小时/);
+  for (const w of [{ mode: "fixed", min: 45, period: "year" }, { mode: "fixed", min: "", period: "year" }]) { const r = cleanSalary(w); assert.match(r.why, /[A-Za-z]/); assert.match(r.why, /[\u4e00-\u9fff]/, "the AI gets both in one line"); }
+});
+
 // ------------------------------------------------------------------------------------------------ the store
 
 test("a kind with no answer shows its default; set, list, same answer again, a new version", async () => {
@@ -258,9 +421,10 @@ test("a kind with no answer shows its default; set, list, same answer again, a n
   assert.equal((await store.set(U, "relocate", { answer: "No" }, undefined, "user", undefined, "UTC")).code, "version_required");
   assert.equal((await store.set(U, "relocate", { answer: "No" }, 0, "user", undefined, "UTC")).code, "changed");
   const same = await store.set(U, "relocate", { answer: "Yes" }, 1, "user", undefined, "UTC");
-  assert.deepEqual([same.ok, same.unchanged, same.item.version, same.item.by], [true, true, 1, "ai"], "nothing changed, nothing written");
-  const b = await store.set(U, "relocate", { answer: "No" }, 1, "user", undefined, "UTC");
-  assert.deepEqual([b.ok, b.item.answer, b.item.by, b.item.version, b.item.said], [true, "No", "user", 2, null]);
+  // the user saves what the AI had saved: it is the user's now (the AI's step cannot take it back any more)
+  assert.deepEqual([same.ok, same.unchanged, same.item.version, same.item.by], [true, undefined, 2, "user"]);
+  const b = await store.set(U, "relocate", { answer: "No" }, 2, "user", undefined, "UTC");
+  assert.deepEqual([b.ok, b.item.answer, b.item.by, b.item.version, b.item.said], [true, "No", "user", 3, null]);
   assert.equal((await store.set(U, "relocate", { answer: "Yes" }, 1, "user", undefined, "UTC")).code, "changed", "a stale save is turned away");
   assert.equal((await store.list(U, "UTC")).count, 1);
 });
@@ -416,6 +580,28 @@ test("the expected salary: the default way as before; the user's own figure; alw
   assert.equal(ask(q, { salary: { answer: "", data: { mode: "fixed", min: 90000, max: 95000, period: "year" }, expired: false } }, {}).value, "90000-95000");
   assert.equal(ask(q, undefined, {}).kind, "user");
   // a salary list: no option is picked from a figure
-  assert.equal(ask(raw("s3", "Desired salary", "select", ["$100k-$120k", "$120k-$140k"]), { salary: { answer: "", data: { mode: "fixed", min: 125000, period: "year" }, expired: false } }, ctx).hint?.code, "memory_option");
+  assert.equal(ask(raw("s3", "Desired salary", "select", ["$100k-$120k", "$120k-$140k"]), { salary: { answer: "", data: { mode: "fixed", min: 125000, period: "year" }, expired: false } }, ctx).hint?.code, "salary_question");
   assert.equal(ask(raw("s4", "Current salary"), { salary: { answer: "", data: { mode: "fixed", min: 125000, period: "year" }, expired: false } }, ctx).hint?.code, "memory_salary_current");
+});
+
+test("the same answer said again: the AI's new words replace the saved words; a user's save of the AI's own value makes it the user's", async () => {
+  await reset();
+  const a = await store.set(U, "travel", { answer: "Yes" }, undefined, "ai", "愿意出差", "UTC");
+  assert.deepEqual([a.item.said, a.item.version, a.item.by], ["愿意出差", 1, "ai"]);
+  // same words: nothing new
+  const same = await store.set(U, "travel", { answer: "Yes" }, 1, "ai", "愿意出差", "UTC");
+  assert.deepEqual([same.unchanged, same.item.version], [true, 1]);
+  // the same answer in other words of the user: the saved words follow
+  const b = await store.set(U, "travel", { answer: "Yes" }, 1, "ai", "yes, I can travel", "UTC");
+  assert.deepEqual([b.unchanged, b.item.said, b.item.version, b.item.by], [undefined, "yes, I can travel", 2, "ai"]);
+  // the AI says the user's own value again: it stays the user's
+  const u = await store.set(U, "relocate", { answer: "No" }, undefined, "user", undefined, "UTC");
+  const again = await store.set(U, "relocate", { answer: "No" }, u.item.version, "ai", "不愿意搬家", "UTC");
+  assert.deepEqual([again.unchanged, again.item.by, again.item.version], [true, "user", 1]);
+  // the user saves exactly what the AI had: it is theirs now (a later "take back the AI's step" must leave it)
+  const mine = await store.set(U, "travel", { answer: "Yes" }, 2, "user", undefined, "UTC");
+  assert.deepEqual([mine.unchanged, mine.item.by, mine.item.version, mine.item.said], [undefined, "user", 3, null]);
+  const twice = await store.set(U, "travel", { answer: "Yes" }, 3, "user", undefined, "UTC");
+  assert.equal(twice.unchanged, true, "the user's own, again: nothing new");
+  await reset();
 });

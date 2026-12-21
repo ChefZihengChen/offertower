@@ -6,7 +6,7 @@ import { outbound } from "./guard/outbound.ts";
 import type { Agreed, Profile, Told } from "./types";
 import { asideIn, askedInForeign, foreignIn, IN_ENGLISH, NO_ASIDE } from "./resume-text.mjs";
 import type { VoluntaryAnswers } from "./voluntary";
-import { exactYesNoOption, isoDay, isPastPay, recognizeAnswer, salaryFill, yesNo, type Memory } from "./answers.ts";
+import { exactYesNoOption, isoDay, isPastPay, OTHER_UNIT, recognizeAnswer, salaryFill, yesNo, type Memory } from "./answers.ts";
 
 export type Ats = "greenhouse" | "ashby" | "lever";
 export type QType = "text" | "textarea" | "select" | "multi" | "file" | "checkbox" | "location" | "date" | "number" | "education";
@@ -280,7 +280,7 @@ export function salaryFor(label: string, type: QType, c: Ctx): { value: string; 
   if (!p || (!p.min && !p.max)) return { value: "", hint: { code: "salary_none" } };
   if ((p.period !== "year" && p.period !== "hour") || !p.currency) return { value: "", hint: { code: "salary_unit", data } };
   const asks = /\bhour(ly)?\b/i.test(label) ? "hour" : /annual|per year|yearly|\bbase salary\b|per annum/i.test(label) ? "year" : null;
-  if (asks && asks !== p.period) return { value: "", hint: { code: "salary_period", data } };
+  if ((asks && asks !== p.period) || OTHER_UNIT.test(label)) return { value: "", hint: { code: "salary_period", data } };   // (a monthly or weekly figure is never made from a yearly one)
   if (c.expMin != null && c.years != null && c.expMin > c.years) return { value: "", hint: { code: "salary_fit", data: `${data}|${c.expMin}|${c.years}` } };
   const lo = p.min ?? p.max!, hi = p.max ?? p.min!;
   // a yearly figure under 1,000 or an hourly one over 1,000 was read wrong somewhere: not an answer
@@ -516,7 +516,7 @@ const RULES: [RegExp, keyof Known][] = [
   [/^discipline$|^major$|field of study|area of study/i, "major"],
   [/graduat(e|ion) (date|year)|when (do|will) you graduate|expected graduation/i, "grad"],
   [/\bgpa\b|grade point average/i, "gpa"],
-  [/salary|compensation expectation|expected (pay|compensation)|desired (pay|compensation)|pay expectation/i, "salary"],
+  [/salary|compensation expectation|expected (pay|compensation)|desired (pay|compensation)|pay expectation|\b(?:desired|expected|preferred|target|requested|minimum) (?:hourly |monthly |weekly |daily |bi-?weekly )?(?:rate|pay rate|pay|wage)\b/i, "salary"],
 ];
 
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
@@ -1182,6 +1182,15 @@ function memoryQuestion(r: Raw, k: Known, q: (kind: QKind, value?: string, sourc
   return v ? q("profile", v, "memory", { code: "memory", data: key }) : mine("memory", { code: "memory_option", data: key });
 }
 
+const PAY_TOPIC = /\b(?:salary|salaries|compensation|wages?|pay (?:range|rate|band|expectations?)|hourly rate|base pay|total comp|ctc)\b|\b(?:desired|expected|preferred|target) pay\b/i;
+const RANGE_FIT = /\b(?:meets?|meet your|acceptable|comfortable|okay with|ok with|agree|aligns?|fits?|works? for you|in line with|reasonable|accepts?|accept it|satisf\w+|happy with|fine with|expectations? (?:are |is )?(?:met|align\w*)|within (?:the |this |our |that )?(?:posted |stated |listed |advertised )?(?:range|band))\b/i;
+/** A question about pay that does not ask for a figure: it has a list or is a tick box, is a yes-or-no question, or asks whether a range fits. */
+function salaryNotFigure(r: Raw): boolean {
+  if (!PAY_TOPIC.test(r.label)) return false;
+  if (r.options.length || !["text", "textarea", "number"].includes(r.type)) return true;
+  return /^(?:is|are|do|does|did|will|would|can|could|have|has|should)\b/i.test(r.label.trim()) || RANGE_FIT.test(r.label);
+}
+
 /** Fixed rules first; what they leave to the model is kind "ai" with an empty value. */
 export function classify(rows: Raw[], k0: Known, c: Ctx = {}): Question[] {
   const e = c.edu ?? {};
@@ -1242,6 +1251,10 @@ export function classify(rows: Raw[], k0: Known, c: Ctx = {}): Question[] {
     // the pay the person has or had now (current, previous, last salary or compensation): theirs to answer, whatever the salary choice is and
     // whether or not the posting gives a range; neither the AI nor the posting's range answers it
     if (["text", "textarea", "number", "select"].includes(r.type) && isPastPay(r.label)) return mine("salary", { code: "memory_salary_current" });
+
+    // a question about the expected pay that is a list, a tick box, or asks whether the posted range fits ("Does this meet your expectations?", "Is your
+    // desired salary within the range?"): not a request for a figure, so neither the saved choice, the posting's range nor the AI answers it, whatever the choice is
+    if (salaryNotFigure(r)) return mine("salary", { code: "salary_question" });
 
     // one of the common questions the user answered once (lib/answers.ts): their answer, not the AI's and not checked against the facts
     {
