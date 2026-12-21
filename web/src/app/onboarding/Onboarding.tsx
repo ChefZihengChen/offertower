@@ -10,6 +10,8 @@ import { ApplyAuthAsk } from "@/components/ApplyAuthChoice";
 import { defaultSeeking, DEGREE, errorText, FUNCTION, PLACES, SEEKING, send, VISA, zoneName, type Seeking } from "@/lib/labels";
 import { headerProblem, headerReady, missingBasics, missingRequired, REQUIRED, timeZones, US_ZONES } from "@/lib/required";
 import { codeIn, readPhone, type PhoneCode, type PhoneWhy } from "@/lib/phone";
+import { ROLE_GROUPS } from "@/lib/role-groups";
+import { AnswersList, type AnswersData } from "@/app/settings/AnswersList";
 import type { Profile, ResumeHeader } from "@/lib/types";
 import { f1Work } from "@/lib/work-auth";
 import { InterviewProgress } from "./InterviewPanel";
@@ -29,8 +31,8 @@ export type Asked = Profile & { seeking?: Seeking | null };
 // (printed on every resume, so it is asked before the first one exists), then the experience, which is handed to the
 // user's own AI (it reads the old resume, asks the questions, records the facts; the page shows the progress). The feed
 // starts as soon as steps 1 and 2 are complete; step 3 can wait.
-export function Onboarding({ locale, profile, email, factCount: count, plan }: {
-  locale: Locale; profile: Asked; email: string; factCount: number; plan: PlanView;
+export function Onboarding({ locale, profile, email, factCount: count, plan, answers }: {
+  locale: Locale; profile: Asked; email: string; factCount: number; plan: PlanView; answers: AnswersData;
 }) {
   const t = tFor(locale);
   const [p, setP] = useState(profile);
@@ -102,6 +104,7 @@ export function Onboarding({ locale, profile, email, factCount: count, plan }: {
                      "Reading your old resume, asking about your experience and writing your first base resume are done by your own AI (Claude Code, Codex or Antigravity, on the plan you already have, at no extra cost). Refresh this page when it is done and the progress shows on this page.")} />
             {/* asked here, where the user waits for the AI; never by the AI, and nothing waits for the answer */}
             <ApplyAuthAsk locale={locale} value={applyAuth(profile.onboarding)} chosen={applyAuthChosen(profile.onboarding)} />
+            <CommonQuestions locale={locale} answers={answers} interns={(p.seeking ?? defaultSeeking(p.grad_date?.slice(0, 7) ?? null)) !== "full_time"} />
             <div className="lg:hidden"><InterviewProgress locale={locale} plan={plan} compact /></div>
             {!!profile.onboarding?.done && count > 0 && <WhatNext locale={locale} complete={plan.complete} />}
           </div>
@@ -132,6 +135,20 @@ export function Onboarding({ locale, profile, email, factCount: count, plan }: {
         )}
       </aside>
     </div>
+  );
+}
+
+/** Four questions nearly every form asks, for the time the user waits for their AI. The same list, and the same saved answers, as Settings ›
+ *  Your answers. None has to be answered. */
+function CommonQuestions({ locale, answers, interns }: { locale: Locale; answers: AnswersData; interns: boolean }) {
+  const t = tFor(locale), only = ["salary", "start_date", "relocate", ...(interns ? ["return_school"] : [])];
+  return (
+    <section data-common-questions aria-labelledby="common-questions" className="rounded-lg border border-slate-200 p-4">
+      <h2 id="common-questions" className="font-medium">{t(`申请表常问的 ${only.length} 道题（可以跳过）`, `${only.length} questions most forms ask (optional)`)}</h2>
+      <p className="mb-3 mt-1 text-sm text-slate-600">{t("等 AI 的时候可以先答。答一次，以后每张表都照它填，并标黄让你核对；没设的留给你或照默认做法。以后在「设置 › 你的答案」里改。",
+        "Answer them while you wait for your AI. Each answer is used on every form and marked in yellow for you to check; one you leave out stays with you or goes the default way. Change them later in Settings › Your answers.")}</p>
+      <AnswersList locale={locale} initial={answers} only={only} />
+    </section>
   );
 }
 
@@ -170,6 +187,8 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
     needs_sponsor: p.needs_sponsor, show_no_sponsor: p.show_no_sponsor === true, visa_status: p.visa_status ?? "", grad_date: p.grad_date?.slice(0, 7) ?? "",
     target_roles: p.target_roles ?? [], target_places: p.target_places ?? [], school: p.school ?? "", degree: p.degree ?? "", major: p.major ?? "",
   });
+  // "不确定": stored as "needed" (what the note under the buttons says), so it is known only while this form is open
+  const [unsure, setUnsure] = useState(false);
   // DEC-016: only for "F-1 student": is the CPT or OPT approved? ("" = not answered; any other status voids the answer)
   const [f1, setF1] = useState<string>(f1Work(p.onboarding) ?? "");
   // Internship, full-time or both. Until the user picks, the answer follows the graduation date typed above it
@@ -211,14 +230,18 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
       <div>
         <span className={label}>{t("1. 以后需要公司为你办工作签证担保（比如 H-1B）吗？", "1. Will you need an employer to sponsor a work visa (such as H-1B)?")}</span>
         <div className="flex gap-2">
-          {[true, false].map((v) => (
-            <button type="button" key={String(v)} aria-pressed={f.needs_sponsor === v} onClick={() => setF({ ...f, needs_sponsor: v })}
-              className={`rounded-md border px-4 py-1.5 text-sm ${f.needs_sponsor === v ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300"}`}>
-              {v ? t("需要", "Yes") : t("不需要", "No")}
-            </button>
-          ))}
+          {([["yes", t("需要", "Yes")], ["no", t("不需要", "No")], ["unsure", t("不确定", "Not sure")]] as const).map(([k, words]) => {
+            const on = k === "unsure" ? unsure : !unsure && f.needs_sponsor === (k === "yes");
+            return (
+              <button type="button" key={k} data-sponsor={k} aria-pressed={on} onClick={() => { setUnsure(k === "unsure"); setF({ ...f, needs_sponsor: k !== "no" }); }}
+                className={`rounded-md border px-4 py-1.5 text-sm ${on ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300"}`}>
+                {words}
+              </button>
+            );
+          })}
         </div>
-        <p className="mt-1 text-xs text-slate-500">{t("不确定就选「需要」：岗位库会去掉写明不担保和只招公民的岗位，有 H-1B 记录或写明欢迎 OPT/CPT 的排在前面，没查到担保记录的排在后面。选「不需要」就不按担保筛选。", "Not sure? Choose Yes: jobs that say no or are citizens-only are left out, jobs with H-1B records or that welcome OPT/CPT come first, and jobs with no record come last. With No, sponsorship does not filter anything.")}</p>
+        {unsure && <p role="status" data-sponsor-unsure className="mt-1 text-xs text-amber-800">{t("先按「需要」记，申请表上也会答需要。弄清楚了随时能改；拿不准可以问学校的国际学生办公室。", "Recorded as Yes for now, and forms will say Yes too. Change it any time; your school's international student office can help you find out.")}</p>}
+        <p className="mt-1 text-xs text-slate-500">{t("选「需要」：岗位库会去掉写明不担保和只招公民的岗位，有 H-1B 记录或写明欢迎 OPT/CPT 的排在前面，没查到担保记录的排在后面。选「不需要」就不按担保筛选。", "With Yes, jobs that say no or are citizens-only are left out, jobs with H-1B records or that welcome OPT/CPT come first, and jobs with no record come last. With No, sponsorship does not filter anything.")}</p>
         {f.needs_sponsor === true && (
           <label className="mt-2 flex items-start gap-2 text-sm text-slate-700">
             <input type="checkbox" className="mt-0.5" checked={f.show_no_sponsor} onChange={(e) => setF({ ...f, show_no_sponsor: e.target.checked })} />
@@ -227,12 +250,17 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
         )}
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
-        <label><span className={label}>{t("2. 现在的身份", "2. Current status")}</span>
-          <select value={f.visa_status} onChange={(e) => setF({ ...f, visa_status: e.target.value })} className="w-full rounded-md border border-slate-300 bg-white px-3 py-2">
-            <option value="">{t("请选择", "Choose")}</option>
-            {Object.entries(VISA).map(([k, v]) => <option key={k} value={k}>{v[locale]}</option>)}
-          </select>
-        </label>
+        <div className="sm:col-span-2">
+          <span className={label} id="q-visa">{t("2. 现在的身份", "2. Current status")}</span>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-labelledby="q-visa">
+            {Object.entries(VISA).map(([k, v]) => (
+              <button type="button" key={k} data-visa={k} aria-pressed={f.visa_status === k} onClick={() => setF({ ...f, visa_status: k })}
+                className={`min-h-11 rounded-md border px-3 py-2 text-left text-sm ${f.visa_status === k ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300 hover:border-slate-500"}`}>
+                {v[locale]}
+              </button>
+            ))}
+          </div>
+        </div>
         {f.visa_status === "f1_student" && (
           <div id="f1-work" data-f1-work className="scroll-mt-28 sm:col-span-2 md:scroll-mt-20">
             <span className={label} id="q-f1-work">{t("你的 CPT 或 OPT 已经批下来了吗？", "Has your CPT or OPT been approved?")}</span>
@@ -270,7 +298,14 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
       </div>
       <div>
         <span className={label}>{t("5. 想做的方向（可多选）", "5. Directions you want (pick any)")}</span>
-        <Chips options={Object.fromEntries(Object.entries(FUNCTION).filter(([k]) => k !== "other"))} value={f.target_roles} onChange={(v) => setF({ ...f, target_roles: v })} locale={locale} />
+        <div className="space-y-3">
+          {ROLE_GROUPS.map((g) => (
+            <div key={g.key} role="group" aria-labelledby={`roles-${g.key}`} data-role-group={g.key}>
+              <p id={`roles-${g.key}`} className="mb-1 text-xs text-slate-600">{g[locale]}</p>
+              <Chips options={Object.fromEntries(g.roles.map((k) => [k, FUNCTION[k]]))} value={f.target_roles} onChange={(v) => setF({ ...f, target_roles: v })} locale={locale} />
+            </div>
+          ))}
+        </div>
       </div>
       <div>
         <span className={label}>{t("6. 想去的地方（可多选）", "6. Places you want (pick any)")}</span>
