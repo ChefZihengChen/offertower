@@ -11,7 +11,7 @@ import { send } from "@/lib/labels";
 import type { HistoryLine, Stage, TrackItem } from "@/lib/track-core";
 import {
   countOf, dateLabel, dayOf, emptyText, FILTERS, filterName, hasDate, isActive, mailChangeText, mailUndoneText, recordLines, reminderText, shortDate,
-  STAGE, STAGE_LIST, stageName, unsureHint, unsureTag, visible, without, type Counts, type Filter,
+  STAGE, STAGE_LIST, stageName, titleWord, unsureHint, unsureTag, visible, without, type Counts, type Filter,
 } from "./track-text";
 
 // The list on /track (docs/specs/投递跟进_设计.md sections 3 and 3.5): "to follow up" on top, the filters with their counts,
@@ -153,7 +153,8 @@ export function TrackList({ locale, items, counts, today, tz, empty }: {
     const r = await send(`/api/track/cards/${i.id}`, { action: "unapply" });
     if (!r.ok) { say({ text: r.code === "network" ? netText(t) : t("没存上，请再试一次。", "Not saved. Please try again.") }); return false; }
     toggle(i.id, false);
-    say({ text: i.back_to === "saved" ? t(`已把「${realCompany(i.company) || i.title}」放回「收藏夹」。`, `${realCompany(i.company) || i.title} is back in Saved jobs.`)
+    say({ text: i.back_to === "none" ? t(`已把「${realCompany(i.company) || i.title}」从投递跟进里拿掉。`, `${realCompany(i.company) || i.title} is removed from Applications.`)
+      : i.back_to === "saved" ? t(`已把「${realCompany(i.company) || i.title}」放回「收藏夹」。`, `${realCompany(i.company) || i.title} is back in Saved jobs.`)
       : t(`已把「${realCompany(i.company) || i.title}」放回「等待投递」。`, `${realCompany(i.company) || i.title} is back in Ready to apply.`), undo: () => reapply(i) });
     router.refresh();
     return true;
@@ -187,7 +188,7 @@ export function TrackList({ locale, items, counts, today, tz, empty }: {
                 <button type="button" onClick={() => jumpTo(i.id)} aria-label={`${jobName(t, i)}${t("：", ": ")}${reminderText(t, i, today)}`}
                   className={`group flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-amber-100 ${focusRing}`}>
                   <span className="min-w-0 flex-1 break-words">
-                    <b className="font-medium underline decoration-amber-400 underline-offset-2 group-hover:decoration-amber-800">{companyWord(t, i.company)}</b> · {i.title}{t("：", ": ")}{reminderText(t, i, today)}
+                    <b className="font-medium underline decoration-amber-400 underline-offset-2 group-hover:decoration-amber-800">{companyWord(t, i.company)}</b> · {titleWord(t, i.title)}{t("：", ": ")}{reminderText(t, i, today)}
                   </span>
                   <span aria-hidden className="shrink-0 text-amber-800">›</span>
                 </button>
@@ -270,7 +271,7 @@ function Row({ locale, item: i, today, tz, open, onToggle, focusDate, onFocused,
             {companyWord(t, i.company)}
             {i.ats === "sample" && <SampleTag locale={locale} className="ml-2" />}
           </span>
-          <span className="block text-sm break-words text-slate-700">{i.title}</span>
+          <span className="block text-sm break-words text-slate-700">{titleWord(t, i.title)}</span>
         </button>
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:mt-0 sm:shrink-0">
           {i.same_company > 1 && realCompany(i.company) && (
@@ -396,17 +397,19 @@ function Details({ locale, item: i, today, tz, focusDate, onFocused, onUnapply, 
         ) : <p className="mt-1 text-slate-400">…</p>}
       </div>
       <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1">
-        <Link href={`/apply/${i.id}`} className="text-blue-700 underline">{t("看当时投的简历和答案 →", "See the resume and answers you sent →")}</Link>
+        {i.back_to !== "none" && <Link href={`/apply/${i.id}`} className="text-blue-700 underline">{t("看当时投的简历和答案 →", "See the resume and answers you sent →")}</Link>}
         {!asking && <button type="button" onClick={() => setAsking(true)} className={btn.text}>{t("其实没投，撤回", "I didn't apply, undo")}</button>}
       </div>
       {asking && (
         <div role="group" aria-label={t("确认撤回", "Confirm")} className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-950" data-unapply-confirm>
-          <p>{i.back_to === "saved"
+          <p>{i.back_to === "none"
+            ? t("从投递跟进里拿掉？这条是按投递确认信建的，网页里没有它的岗位资料。", "Remove it from Applications? It was added from a confirmation email; the app has no posting for it.")
+            : i.back_to === "saved"
             ? t("放回「收藏夹」？它会从投递跟进里拿掉，现在的状态、日期和提醒都会清空。", "Move it back to Saved jobs? It leaves Applications, and its status, date and reminders are cleared.")
             : t("放回「等待投递」？它会从投递跟进里拿掉，现在的状态、日期和提醒都会清空。", "Move it back to Ready to apply? It leaves Applications, and its status, date and reminders are cleared.")}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" disabled={busy} onClick={async () => { setBusy(true); const ok = await onUnapply(); setBusy(false); if (ok) setAsking(false); }}
-              className={btn.primarySm}>{i.back_to === "saved" ? t("放回「收藏夹」", "Move back") : t("放回「等待投递」", "Move back")}</button>
+              className={btn.primarySm}>{i.back_to === "none" ? t("拿掉", "Remove") : i.back_to === "saved" ? t("放回「收藏夹」", "Move back") : t("放回「等待投递」", "Move back")}</button>
             <button type="button" disabled={busy} onClick={() => setAsking(false)}
               className={btn.secondarySm}>{t("算了，我投了", "Keep it, I applied")}</button>
           </div>

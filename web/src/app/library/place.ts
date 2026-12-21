@@ -17,7 +17,7 @@ export type Resolved = { value: string; label: string; note?: "guessed" | "unkno
 // States are written in English in both languages ("New Jersey (NJ)"), like the cities.
 export const placeLabel = (value: string, locale: Locale) =>
   value === "any" ? (locale === "zh" ? "不限地点" : "Anywhere")
-    : value === "remote" ? (locale === "zh" ? "远程" : "Remote") : isRegion(value) ? regionLabel(value) : STATE_NAMES[value] ? stateLabel(value) : value;
+    : value === "remote" ? "Remote" : isRegion(value) ? regionLabel(value) : STATE_NAMES[value] ? stateLabel(value) : value;
 
 export async function resolvePlace(raw: string, locale: Locale): Promise<Resolved> {
   const text = raw.trim().slice(0, 60);

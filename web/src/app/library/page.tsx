@@ -85,7 +85,7 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
   const sep = t("、", ", ");
   const short = (xs: string[], n: number) => xs.slice(0, n).join(sep) + (xs.length > n ? t(" 等", " and more") : "");
   const mine: Mine = onboarded ? {
-    places: (p?.target_places ?? []).includes("anywhere") ? "" : short((p?.target_places ?? []).map((x) => (x === "remote" ? t("远程", "Remote") : x)), 4),
+    places: (p?.target_places ?? []).includes("anywhere") ? "" : short((p?.target_places ?? []).map((x) => (x === "remote" ? "Remote" : x)), 4),
     dirs: short((p?.target_roles ?? []).map((x) => lab(locale, FUNCTION, x)).filter(Boolean), 2),
     sponsor: p?.needs_sponsor === true,
     noSponsorToo: p?.show_no_sponsor === true,

@@ -7,14 +7,17 @@ import { box, btn } from "@/components/ui";
 import { tFor, type Locale } from "@/lib/i18n";
 import { send } from "@/lib/labels";
 import type { Proposal } from "@/lib/track-core";
-import { dateLabel, dayOf, emailKind, evidenceText, hasDate, pickTitle, shortDate, stageAfter, stageName, without } from "./track-text";
+import { dateLabel, dayOf, emailKind, evidenceText, hasDate, pickTitle, receiptQuestion, shortDate, stageAfter, stageName, without } from "./track-text";
 
 // "这几封邮件要你选一下" (docs/specs/每天自动看邮件_设计.md section 3, DEC-013): an email that names one job changes it by itself;
 // only the two kinds the program will not decide alone wait here. Which job, when the company has several; or whether to
 // change a job the user set themselves after the email's day (or that would move backwards). One press decides; there is no
 // second "yes / no" step. Each says what it rests on (the email's date and subject), and an answer can be taken back.
 
-type Answered = { p: Proposal; card: number | null };
+/** A confirmation email the program could not place is answered with one of the waiting jobs, "add as a new job" (NEW), or "don't record it". */
+const NEW = "new" as const;
+type Pick = number | typeof NEW | null;
+type Answered = { p: Proposal; card: Pick };
 
 /** stageAt: when each applied job's stage was last set (to say "you set it to Interview on 12/14"); tz: the user's time zone. */
 export function Proposals({ locale, proposals, today, stageAt, tz }: { locale: Locale; proposals: Proposal[]; today: string; stageAt: Record<number, string>; tz: string }) {
@@ -42,11 +45,11 @@ export function Proposals({ locale, proposals, today, stageAt, tz }: { locale: L
   const tellMail = () => window.dispatchEvent(new Event(MAIL_CHANGED));
 
   /** card: the job picked (confirm); null: "none of these" / "keep it" (dismiss). */
-  async function answer(p: Proposal, card: number | null) {
+  async function answer(p: Proposal, card: Pick) {
     setBusy(p.id);
     setNote("");
     setErr((e) => ({ ...e, [p.id]: "" }));
-    const r = await send(`/api/track/updates/${p.id}`, card === null ? { action: "dismiss" } : { action: "confirm", ...(p.card ? {} : { card }) });
+    const r = await send(`/api/track/updates/${p.id}`, card === null ? { action: "dismiss" } : card === NEW ? { action: "confirm", create: true } : { action: "confirm", ...(p.card ? {} : { card }) });
     setBusy(null);
     if (!r.ok) {
       // picked already (another tab, or a second press): say so and show what the data has now
@@ -88,8 +91,9 @@ export function Proposals({ locale, proposals, today, stageAt, tz }: { locale: L
             // which email it was: the company leads the line
             // "none of these" over jobs of several companies is not about one company: no name leads that line
             const several = new Set(p.candidates.map((c) => c.company.toLowerCase())).size > 1;
-            const company = p.card?.company ?? picked?.company ?? (a.card === null && several ? "" : p.candidates[0]?.company ?? "");
-            const what = a.card === null ? t("都不是，没改任何岗位", "None of these; no job was changed") : picked && !p.card ? t(`已把「${picked.title}」改成${toZh}`, `${picked.title} changed to ${to}`) : t(`已改成${toZh}`, `changed to ${to}`);
+            const company = p.new_job ? p.new_job.company : p.card?.company ?? picked?.company ?? (a.card === null && several ? "" : p.candidates[0]?.company ?? "");
+            const what = p.new_job ? (a.card === null ? t("没有记", "not recorded") : a.card === NEW ? t("已新建一条跟进", "added as a new job") : t(`已把「${picked?.title ?? ""}」标成已投`, `${picked?.title ?? ""} marked as applied`))
+              : a.card === null ? t("都不是，没改任何岗位", "None of these; no job was changed") : picked && !p.card ? t(`已把「${picked.title}」改成${toZh}`, `${picked.title} changed to ${to}`) : t(`已改成${toZh}`, `changed to ${to}`);
             return (
               <li key={p.id} role="status" className="rounded-md border border-amber-200 bg-white px-3 py-2 text-slate-700" data-proposal-answered={p.id}>
                 {company ? t(`${company}：${what}`, `${company}: ${what}`) : what}
@@ -102,7 +106,8 @@ export function Proposals({ locale, proposals, today, stageAt, tz }: { locale: L
           let question: string;
           // a job saved with no company name: "No company given", never the stored mark (components/company.ts)
           const cn = p.card ? companyWord(t, p.card.company) : "";
-          if (!p.card)
+          if (p.new_job) question = receiptQuestion(t, p.new_job, p.candidates.length);
+          else if (!p.card)
             question = companies.length === 1
               ? t(`${p.candidates[0].company} 的邮件像是${kind}，这家你投了 ${p.candidates.length} 个，是哪一个？`,
                 `${p.candidates[0].company} sent what looks like ${kind}. You applied to ${p.candidates.length} jobs there. Which one?`)
@@ -164,7 +169,10 @@ export function Proposals({ locale, proposals, today, stageAt, tz }: { locale: L
                       <button key={c.id} type="button" disabled={busy !== null} onClick={() => answer(p, c.id)} className={`${btn.secondarySm} max-w-full break-words`}>
                         {companies.length === 1 ? c.title : `${companyWord(t, c.company)} · ${c.title}`}</button>
                     ))}
-                    <button type="button" disabled={busy !== null} onClick={() => answer(p, null)} className={btn.secondarySm}>{t("都不是", "None of these")}</button>
+                    {p.new_job && (
+                      <button type="button" disabled={busy !== null} data-proposal-new onClick={() => answer(p, NEW)} className={btn.secondarySm}>{t("新建一条跟进", "Add as a new job")}</button>
+                    )}
+                    <button type="button" disabled={busy !== null} onClick={() => answer(p, null)} className={btn.secondarySm}>{p.new_job ? t("不用记", "Don't record it") : t("都不是", "None of these")}</button>
                   </>
                 )}
                 {busy === p.id && <span role="status" className="text-slate-600">{t("正在存…", "Saving…")}</span>}

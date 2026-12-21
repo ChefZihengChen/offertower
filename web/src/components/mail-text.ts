@@ -141,9 +141,9 @@ export const scheduleWhereText = (t: T, sched: boolean, time: string) => sched
 /**
  * The line about the last run, in parts: text, then the companies changed (list), then after ("，你选好了 1 封"), then the link
  * "，2 封要你选一下" (pick). Example: 上次同步：今天 7:02，看了 3 封，改了 1 个：Quillstone，你选好了 1 封，1 封要你选一下.
- * applied: the jobs the user applied to.
+ * (With nothing marked as applied yet the check still reads: it looks for emails that confirm an application. noJobs is only set by a runner of an older version.)
  */
-export function lastText(t: T, r: LastRun, nowMs: number, applied = 1): { text: string; list: boolean; after: string; pick: number; old: number } {
+export function lastText(t: T, r: LastRun, nowMs: number): { text: string; list: boolean; after: string; pick: number; old: number } {
   const when = whenText(t, r.finishedAt || r.startedAt, nowMs);
   const plain = (text: string) => ({ text, list: false, after: "", pick: 0, old: 0 });
   // the app was closed during it: not a failure and not a skip
@@ -153,7 +153,7 @@ export function lastText(t: T, r: LastRun, nowMs: number, applied = 1): { text: 
     ? t(`上次同步：${when}，你跳过了这一次，什么都没改`, `Last sync: ${when}, you skipped this one; nothing changed`)
     : t(`上次同步：${when}，这次中途停了，什么都没改`, `Last sync: ${when}, stopped partway; nothing changed`));
   if (r.paused) return plain(t("好久没打开这个网页，后台定时看先停了；下次打开时会补同步", "The background check held off: this page wasn't opened for a long time. It syncs again when you open it"));
-  if (r.noJobs || applied === 0) return plain(noJobsText(t));
+  if (r.noJobs) return plain(noJobsText(t));
   const { updated, undone, toPick, picked, toPickRun } = runCounts(r);
   const base = t(`上次同步：${when}，看了 ${r.read} 封`, `Last sync: ${when}, ${r.read} read`);
   const list = r.changed.length > 0;

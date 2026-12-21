@@ -184,6 +184,8 @@ export type MailDeps = {
   env?: Env; platform?: string; runnerDir?: string; now?: () => number; node?: string;
   /** the shared guard layer (lib/guard). Without it nothing is logged or stopped (only for tests of the parts that do not need it). */
   guard?: MailGuard;
+  /** the tailoring task of a job: closed when a letter marks the job as applied, open again when that is taken back (lib/agent.ts) */
+  tasks?: { close: (userId: string, card: number) => Promise<unknown>; reopen: (userId: string, card: number) => Promise<unknown> };
   /** the web app's data folder (where the guard's stop marker lives); the runner reads it too */
   dataDir?: string;
 };
@@ -288,6 +290,7 @@ export function mailWith(deps: MailDeps) {
     const keep = readJson<{ openedAt?: number }>(P.file("jobs.json"))?.openedAt;
     writeFileAtomic(P.file("jobs.json"), JSON.stringify({
       version: 1, updatedAt: now(), openedAt: openedAt ?? (typeof keep === "number" ? keep : now()),
+      receipts: true,   // this web app takes in letters that confirm an application the user never marked: the runner looks for them (also with an empty list)
       jobs: jobs.map((j) => ({ card: j.card, company: j.company, title: j.title, ats: j.ats, application_id: j.application_id, applied_on: j.applied_on, stage: j.stage })),
     }));
   }
@@ -416,8 +419,8 @@ export function mailWith(deps: MailDeps) {
 
   /** Take what the runner left in inbox/ into the database: one suggestion at a time, each checked by track.submit (a bad one
    *  is dropped, not the rest). The same email is never taken twice. Then jobs.json is brought up to date. */
-  type InboxBody = { updates?: unknown; seen?: unknown; runId?: unknown; at?: unknown; stop?: unknown; filteredAt?: unknown; rollback?: { lastSuccessAt?: unknown; reported?: unknown } };
-  type Item = { card?: unknown; candidates?: unknown; to_stage?: unknown; source: string; summary?: unknown; email_subject?: unknown; email_date?: unknown; due_on?: unknown; sure: boolean; email_key?: unknown };
+  type InboxBody = { updates?: unknown; seen?: unknown; runId?: unknown; at?: unknown; stop?: unknown; filteredAt?: unknown; rollback?: { lastSuccessAt?: unknown; reported?: unknown; receiptsAt?: unknown } };
+  type Item = { card?: unknown; candidates?: unknown; company?: unknown; job_title?: unknown; to_stage?: unknown; source: string; summary?: unknown; email_subject?: unknown; email_date?: unknown; due_on?: unknown; sure: boolean; email_key?: unknown };
   /** Which job each fingerprinted email of a result was matched to, also those that changed nothing (the runner lists them as `seen`): remembered, so that
    *  the same email read again on another day and matched to another job (or step) is asked about. Called after the suggestions of the same result. */
   async function recordSeen(userId: string, body: InboxBody, runId: string | null) {
@@ -430,9 +433,13 @@ export function mailWith(deps: MailDeps) {
       } catch { /* one entry that does not fit the table is left out */ }
     }
   }
+  /** Jobs a letter just marked as applied: the AI is not asked to write their materials any more. (Not part of what is taken in: a failure here loses nothing.) */
+  async function appliedNow(userId: string, cards: number[]) {
+    for (const id of cards) try { await deps.tasks?.close(userId, id); } catch { /* the job is marked all the same */ }
+  }
   const itemOf = (u: unknown): Item => {
     const x = (u && typeof u === "object" ? u : {}) as Record<string, unknown>;
-    return JSON.parse(JSON.stringify({ card: x.card, candidates: x.candidates, to_stage: x.to_stage, source: "ai_email", summary: x.summary, email_subject: x.email_subject, email_date: x.email_date, due_on: x.due_on, sure: x.sure === true, email_key: x.email_key }));
+    return JSON.parse(JSON.stringify({ card: x.card, candidates: x.candidates, company: x.company, job_title: x.job_title, to_stage: x.to_stage, source: "ai_email", summary: x.summary, email_subject: x.email_subject, email_date: x.email_date, due_on: x.due_on, sure: x.sure === true, email_key: x.email_key }));
   };
 
   // ---------------------------------------------------------------------------------------------- the runner's own record of its runs
@@ -527,7 +534,9 @@ export function mailWith(deps: MailDeps) {
       for (const x of Array.isArray(rb.reported) ? (rb.reported as typeof rest) : []) if (x && typeof x.k === "string" && !have.has(idOf(x))) rest.push(x);
       const before = typeof rb.lastSuccessAt === "number" ? rb.lastSuccessAt : null;
       const cur = typeof st.lastSuccessAt === "number" ? st.lastSuccessAt : null;
-      const next: Record<string, unknown> = { ...st, reported: rest, lastSuccessAt: before === null ? null : cur === null ? before : Math.min(cur, before) };
+      const next: Record<string, unknown> = { ...st, reported: rest, lastSuccessAt: before === null ? null : cur === null ? before : Math.min(cur, before),
+        // when letters that confirm an application were first looked for (that check goes 30 days back): back to what it was, too
+        receiptsAt: typeof rb.receiptsAt === "number" ? rb.receiptsAt : null };
       // this very run's status says it was stopped (not a failure: the page shows no pop-up), with nothing of it kept
       if (st.runId === body?.runId) Object.assign(next, { ok: false, stopped: true, skipped: false, reason: null, paused: false, noJobs: false, read: 0, updates: 0, dropped: 0, repeated: 0 });
       try { writeFileAtomic(P.file("status.json"), JSON.stringify(next)); } catch { /* the folder is gone */ }
@@ -556,11 +565,11 @@ export function mailWith(deps: MailDeps) {
         const f = path.join(P.inbox, n);
         const body = readJson<InboxBody>(f);
         const runId = typeof body?.runId === "string" ? body.runId : null;
-        const items = Array.isArray(body?.updates) ? body.updates.slice(0, 100).map(itemOf) : [];
+        const items = Array.isArray(body?.updates) ? body.updates.slice(0, 300).map(itemOf) : [];   // (the runner puts letters that confirm an application first: they make the jobs that later news is about)
         if (!G) {
           for (const item of items) {
             const r = await deps.track.submit(userId, [item], clock, { runId, keys: true }).catch(() => null);
-            if (r?.ok) { total.auto += r.auto; total.proposed += r.proposed; }
+            if (r?.ok) { total.auto += r.auto; total.proposed += r.proposed; await appliedNow(userId, r.applied); }
           }
           await recordSeen(userId, body ?? {}, runId).catch(() => {});
           fs.rmSync(f, { force: true });
@@ -596,13 +605,14 @@ export function mailWith(deps: MailDeps) {
           gr = { id: b.runId, epoch: b.epoch };
         }
         const c = await G.commit(gr.id, gr.epoch, async () => {
-          const t = { auto: 0, proposed: 0, dropped: 0 };
+          const t = { auto: 0, proposed: 0, dropped: 0, applied: [] as number[] };
           for (const item of items) {
             // one bad suggestion must not undo the others: each is its own piece of the same transaction (deps.db.sub). Not a plain `savepoint` through
             // deps.db.q: the real database runs every statement under a savepoint of its own, and releasing ours takes that one with it.
             try {
               const r = await sub(() => deps.track.submit(userId, [item], clock, { runId, keys: true }));
-              if (r?.ok) { t.auto += r.auto; t.proposed += r.proposed; } else t.dropped++;
+              // (news of a company the user does not follow has no job to go to: dropped and counted, like a suggestion that does not fit)
+              if (r?.ok) { t.auto += r.auto; t.proposed += r.proposed; t.applied.push(...r.applied); t.dropped += r.skipped.filter((s) => s.reason === "no_job").length; } else t.dropped++;
             } catch { t.dropped++; }
           }
           // after the suggestions (so that they do not meet their own record): which job each fingerprinted email was matched to, also those that changed nothing
@@ -612,6 +622,7 @@ export function mailWith(deps: MailDeps) {
         if (c.ok) {
           total.auto += c.value.auto; total.proposed += c.value.proposed;
           fs.rmSync(f, { force: true });
+          await appliedNow(userId, c.value.applied);
           took++;
           if (c.value.dropped) addDropped(runId, c.value.dropped);
           await endRun(gr.id, m);
@@ -1038,6 +1049,7 @@ export function mailWith(deps: MailDeps) {
       if (g.ok) r = { ok: true as const, undone: g.restored, skipped: g.skipped.length, kept: await deps.track.toPickInRun(userId, runId) };
     }
     r ??= await deps.track.undoRun(userId, runId);
+    await reopenTasks(userId, runId);
     if (fs.existsSync(/* turbopackIgnore: true */ P.file("jobs.json"))) await writeJobs(userId);
     return r;
   }
@@ -1047,12 +1059,21 @@ export function mailWith(deps: MailDeps) {
     const r = await deps.track.undoRun(userId, runId);
     return { undone: r.undone, skipped: r.skipped };
   }
+  /** The jobs a check had marked as applied and that are not any more: their tailoring task is open again, as after "I did not apply" (lib/agent.ts
+   *  ensureTailorTask: only a job the user wants that has no materials from the AI yet). */
+  async function reopenTasks(userId: string, runId: string) {
+    if (!deps.tasks) return;
+    const rows = await deps.db.q<{ id: number }>(`select distinct c.id::int as id from card_updates u join cards c on c.id = u.card_id
+      where u.user_id = $1 and u.run_id = $2 and u.new_job is not null and u.undone_at is not null and c.applied_at is null and c.source <> 'mail'`, [userId, runId]).catch(() => []);
+    for (const r of rows) try { await deps.tasks.reopen(userId, r.id); } catch { /* the take-back stands */ }
+  }
   /** After one email's change was taken back on the tracking page: when that leaves nothing of its run to take back, the log's record of the run is
    *  marked as taken back too (so that the log page does not offer an undo that does nothing). */
   async function afterUndo(userId: string, updateId: number) {
     if (!G) return;
     try {
       const u = await deps.db.one<{ run_id: string | null }>("select run_id from card_updates where id = $1 and user_id = $2 and source = 'ai_email'", [updateId, userId]);
+      if (u?.run_id) await reopenTasks(userId, u.run_id);
       if (!u?.run_id || !/^[\w-]{1,60}$/.test(u.run_id) || (await deps.track.undoableInRun(userId, u.run_id)) > 0) return;
       const rec = await deps.db.one<{ id: number }>("select id::int as id from ai_undo where label = $1 and undone_at is null and purged_at is null order by id desc limit 1", [`mail_run:${u.run_id}`]);
       if (rec) await G.undoOne(rec.id);

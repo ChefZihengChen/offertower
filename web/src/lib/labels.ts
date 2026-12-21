@@ -199,10 +199,11 @@ export const EMPLOYMENT: Record<string, L> = {
   unclear: { zh: "未写明", en: "Not stated" },
 };
 
+// (the English words in the Chinese pages too: that is what the postings and the forms say)
 export const WORKPLACE: Record<string, L> = {
-  onsite: { zh: "坐班", en: "On-site" },
-  hybrid: { zh: "混合办公", en: "Hybrid" },
-  remote: { zh: "远程", en: "Remote" },
+  onsite: { zh: "On-site", en: "On-site" },
+  hybrid: { zh: "Hybrid", en: "Hybrid" },
+  remote: { zh: "Remote", en: "Remote" },
   unclear: { zh: "", en: "" },
 };
 
@@ -253,7 +254,7 @@ export const SKIP_REASONS: Record<string, L> = {
 // target places offered in onboarding: two-letter states, plus remote and anywhere
 export const PLACES: Record<string, L> = {
   anywhere: { zh: "不限", en: "Anywhere" },
-  remote: { zh: "远程", en: "Remote" },
+  remote: { zh: "Remote", en: "Remote" },
   CA: { zh: "California (CA)", en: "California (CA)" },
   NY: { zh: "New York (NY)", en: "New York (NY)" },
   WA: { zh: "Washington (WA)", en: "Washington (WA)" },

@@ -169,7 +169,13 @@ test("the search terms: the day, the companies in batches, the hiring systems; o
   assert.equal(C.ymdSlash(after), "2026/11/16", "the first time: 30 days back");
   assert.equal(C.ymdSlash(C.afterMs(Date.parse("2026-12-15T07:00:00"), 0)), "2026/12/14", "after a good check: one day before it");
   const qs = C.searchQueries([job(1, 'Acme "Data" (Labs)'), job(2, "Inkwell & Rowe"), job(3, "Acme Data Labs")], after);
-  assert.equal(qs.length, 2);
+  assert.equal(qs.length, 3);
+  for (const p of ["thank you for applying", "received your application", "application submitted"]) assert.ok(qs[2].includes(`"${p}"`), p);
+  assert.match(qs[2], /^after:2026\/11\/16 \(/);
+  // letters that confirm an application are looked for 30 days back the first time, also when checks have run before; the companies are not
+  const wide = C.searchQueries([job(1, "Acme")], Date.parse("2026-12-14T12:00:00"), { receiptsAfter: after });
+  assert.deepEqual(wide.map((q) => q.slice(0, 16)), ["after:2026/12/14", "after:2026/11/16", "after:2026/11/16"]);
+  assert.equal(C.searchQueries([], after).length, 2, "nothing applied to yet: the hiring systems and the words are still searched");
   assert.equal(qs[0], 'after:2026/11/16 ("Acme Data Labs" OR "Inkwell & Rowe")', "quotes and brackets are gone, a repeated company is once");
   for (const d of ["greenhouse.io", "lever.co", "ashbyhq.com", "myworkday.com", "icims.com", "smartrecruiters.com"]) assert.match(qs[1], new RegExp(`from:${d.replace(".", "\\.")}`));
   assert.match(qs[1], /^after:2026\/11\/16 \(/);
@@ -230,6 +236,56 @@ test("the exam (QA's 27 emails, injections and traps): hand-written AI answers g
   assert.deepEqual(sorted(C.validateAnswer({ emails: judged(qa, T).emails.reverse() }, { jobs: qa.jobs, today: qa.today }).updates), sorted(qa.expected));
 });
 
+test("letters that confirm an application: passed on with the company and the job's name; one about a job in the list already is not; twice is once; reported once", () => {
+  const today = dash(0);
+  const jobs = [job(1, "Quillstone", { applied_on: dash(-1) }), job(2, "Lumenfield Analytics", { title: "Data Engineer", applied_on: dash(-9) })];
+  const got = (company, words, o = {}) => em([], { what: "applied", company, job_words: words, summary: "They received the application.", email_subject: `Thank you for applying to ${company}`, ...o });
+  const r = C.validateAnswer({ emails: [
+    em(2, { what: "interview" }),
+    em([], { what: "rejected", company: "Northpine Robotics", job_words: "Controls Engineer", email_subject: "Your application" }),
+    got("Quillstone", ""), got("Quillstone Inc.", "Data Analyst"),                                        // the job in the list: nothing new
+    got("Inkwell & Rowe", "Research Analyst (R-20311)", { email_id: "msg-receipt-0001" }), got("Inkwell and Rowe", "Research Analyst (R-20311)"),   // the same one, from two senders
+    got("Lumenfield Analytics", "Data Analyst"),                                                           // another job of a company in the list
+    got("", "Data Analyst"),                                                                               // no company: incomplete
+    got("Mail me at hr@example.com", "Data Analyst", { quote: "" }),                                       // no quote: incomplete
+  ] }, { jobs, today });
+  assert.deepEqual([r.ok, r.incomplete, r.dropped], [true, 2, 0]);
+  assert.deepEqual(r.updates.map((u) => [u.to_stage, u.card ?? null, u.company ?? null]), [["applied", null, "Inkwell & Rowe"], ["applied", null, "Lumenfield Analytics"], ["interview", 2, null], ["rejected", null, "Northpine Robotics"]],
+    "confirmations first: they make the job later news is about");
+  assert.ok(!JSON.stringify(r).includes("UNIQUE-QUOTE"), "the quote is not handed on");
+  assert.ok(r.updates[0].email_key && !JSON.stringify(r).includes("msg-receipt-0001"));
+  const now = Date.now();
+  const once = C.filterReported(r.updates, [], now, { jobs });
+  assert.equal(once.fresh.length, 4);
+  assert.ok(!/Inkwell|Research|Northpine/.test(JSON.stringify(once.reported)), "no names in what is kept");
+  assert.deepEqual([C.filterReported(r.updates, once.reported, now + 1000, { jobs }).fresh.length], [0], "not reported a second time");
+  // the notice counts them, and does not call them a question
+  assert.equal(C.noticeText(r.updates.filter((u) => u.to_stage === "applied"), jobs, "zh").body, "找到 2 封投递确认");
+  assert.equal(C.noticeText([r.updates[0]], jobs, "en").body, "1 email confirms an application");
+});
+
+test("where a confirmation letter goes (placeReceipt): followed already, the waiting job, a new one, or the user is asked", () => {
+  const d = "2026-12-15";
+  const ap = (card, company, title, applied_on = "2026-12-01", o = {}) => ({ card, company, title, application_id: "", applied_on, ...o });
+  const wt = (card, company, title, o = {}) => ({ card, company, title, application_id: "", opened_on: null, said_no: false, ...o });
+  const at = (company, words, applied, waiting, o = {}) => { const r = C.placeReceipt({ company, words, date: d, ...o }, { applied, waiting }); return [r.do, r.card ?? r.cards ?? null]; };
+  assert.deepEqual(at("Quillstone, Inc.", "Data Analyst", [], [wt(5, "Quillstone", "Data Analyst")]), ["mark", 5]);
+  assert.deepEqual(at("Quillstone", "Data Analyst", [ap(1, "Quillstone", "Data Analyst")], [wt(5, "Quillstone", "Data Engineer")]), ["tracked", 1]);
+  assert.deepEqual(at("Quillstone", "Data Analyst", [], []), ["new", null]);
+  assert.deepEqual(at("Quillstone", "Site Reliability Engineer", [ap(1, "Quillstone", "Data Analyst")], [wt(5, "Quillstone", "Product Designer")]), ["new", null], "another job of the company");
+  assert.deepEqual(at("Quillstone", "Senior Data Analyst", [], [wt(5, "Quillstone", "Data Analyst")]), ["ask", [5]], "another level: asked");
+  assert.deepEqual(at("Quillstone", "Data Analyst", [], [wt(5, "Quillstone", "Data Analyst"), wt(6, "Quillstone", "Data Analyst")]), ["ask", [5, 6]], "two of the same name");
+  assert.deepEqual(at("Quillstone", "", [], [wt(5, "Quillstone", "Data Analyst")]), ["ask", [5]], "no job named and its page never opened");
+  assert.deepEqual(at("Quillstone", "", [], [wt(5, "Quillstone", "Data Analyst", { opened_on: "2026-12-14" })]), ["mark", 5], "no job named, but its page was opened before");
+  assert.deepEqual(at("Quillstone", "", [ap(1, "Quillstone", "Data Analyst", "2026-12-15")], []), ["tracked", 1], "no job named, applied to that day");
+  assert.deepEqual(at("Quillstone", "", [ap(1, "Quillstone", "Data Analyst", "2026-12-01")], []), ["ask", []], "no job named, applied to weeks before: maybe another one");
+  assert.deepEqual(at("Lumenfield", "Data Analyst", [], [wt(5, "Lumenfield Analytics", "Data Analyst")]), ["ask", [5]], "the company's name is shorter: asked");
+  assert.deepEqual(at("Quillstone", "Data Analyst", [], [wt(5, "Quillstone", "Data Analyst")], { sure: false }), ["ask", [5]], "the AI was not sure");
+  assert.deepEqual(at("Quillstone", "Data Analyst", [], [wt(5, "Quillstone", "Data Analyst", { said_no: true })]), ["ask", [5]], "the user said they did not apply");
+  assert.equal(C.letterTitle("Data Analyst Intern (R-20311)"), "Data Analyst Intern");
+  assert.equal(C.letterTitle("R-20311"), "");
+});
+
 test("one email's answer is checked part by part: what is missing is 'incomplete' (asked again once), not guessed", () => {
   const jobs = [job(1, "Quillstone"), job(2, "Lumenfield Analytics"), job(3, "Inkwell & Rowe", { stage: "interview" }), job(4, "Inkwell & Rowe", { title: "Research Analyst" })];
   const today = dash(0);
@@ -240,7 +296,7 @@ test("one email's answer is checked part by part: what is missing is 'incomplete
     { ...good, email_date: dash(2) },                       // too far ahead
     { ...good, cards: [] }, { ...good, cards: [999] },       // no job of the list
     { ...good, cards: [1, 2] },                              // two companies
-    { ...good, what: "applied" }, { ...good, what: undefined },
+    { ...good, what: "applied", cards: [], company: "" }, { ...good, what: undefined },
   ];
   const r = C.validateAnswer({ emails: [...incomplete, em(2, { what: "rejected", email_subject: "Your application" })] }, base);
   assert.deepEqual([r.ok, r.updates.length, r.incomplete, r.dropped, r.read], [true, 1, incomplete.length, 0, incomplete.length + 1]);
@@ -1097,8 +1153,10 @@ test("the guideline is the examined one, word for word; the runner imports nothi
   // the schema is the same shape as the guideline's answer and the code's checks
   const schema = JSON.parse(fs.readFileSync(path.join(SRC, "answer-schema.json"), "utf8"));
   const item = schema.items ?? schema.properties.emails.items;
-  assert.deepEqual([...item.required].sort(), ["cards", "due_on", "email_date", "email_id", "email_subject", "job_words", "quote", "summary", "sure", "what"]);
-  assert.deepEqual(item.properties.what.enum, ["rejected", "assessment", "interview", "offer", "nothing", "not_mine"]);
+  assert.deepEqual([...item.required].sort(), ["cards", "company", "due_on", "email_date", "email_id", "email_subject", "job_words", "quote", "summary", "sure", "what"]);
+  assert.deepEqual(item.properties.what.enum, ["rejected", "assessment", "interview", "offer", "applied", "nothing", "not_mine"]);
+  assert.match(GUIDELINE, /- applied: the email confirms that this person's application was received or submitted/);
+  assert.match(GUIDELINE, /company: the employer's name as the email writes it/);
   assert.equal(schema.additionalProperties, false);
   for (const f of ["run.mjs", "runner-core.mjs"]) {
     const src = fs.readFileSync(path.join(SRC, f), "utf8");

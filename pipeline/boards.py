@@ -12,11 +12,16 @@ ETag. That cache does three things:
   - a board that fails to load keeps yesterday's jobs instead of losing them.
 Only postings that can matter are cached (a US place or remote, a title that is not senior and asks for a degree),
 so the cache stays small.
+
+No board can hold up the others: boards known to be slow are read last, one board may take BOARD_LIMIT_S, the whole
+read READ_LIMIT_S. A board that ran out of time is "late": it keeps the jobs it had, is written down in
+pipeline/.work/slow_boards.json and is read again the next time (nobody closes its jobs meanwhile).
 """
-import concurrent.futures as cf
+import collections
 import gzip
 import json
 import os
+import queue
 import time
 import re
 import threading
@@ -26,6 +31,15 @@ import build
 import common
 
 CACHE = common.WORK / "boards"
+SLOW_FILE = common.WORK / "slow_boards.json"
+
+READ_LIMIT_S = 20 * 60                                     # the whole read: what is not in by then is read the next time
+BOARD_LIMIT_S = {"workday": 360, "smartrecruiters": 360}   # one board: these two are read one job at a time, spaced
+BOARD_LIMIT_DEFAULT_S = 90                                 # the others are one request
+TEXTS_SHARE = 0.6                                          # after this share of its time a board reads no more new job texts, only its list
+GRACE_S = 10                                               # a board over its time gets this long to stop by itself, then it is not waited for
+SLOW_S = 30                                                # a board that took longer goes to the end of the line the next time
+WAITING_S = 10                                             # a board under way longer than this is "being waited for"
 
 
 def board_id(b):
@@ -87,7 +101,41 @@ stats = {"429": 0, "gave_up": 0, "challenged": 0}   # counted for the run report
 blocked = set()    # board ids given up on a 429 or a bot check in this read_all (the run report tells that from "no internet")
 
 
+class TooSlow(Exception):
+    """The board (or the whole read) is out of time. partial: the jobs read so far, or None."""
+    partial = None
+
+
+class Clock:
+    """How long one board has been read. Waiting for a place among the Workday companies does not count."""
+
+    def __init__(self, limit, end=None):
+        self.limit, self.end, self.start, self.given_up = limit, end, time.monotonic(), False
+
+    def pause(self):
+        self.start = None
+
+    def go(self):
+        self.start = time.monotonic()
+
+    def used(self):
+        return 0.0 if self.start is None else time.monotonic() - self.start
+
+    def over(self, ahead=0.0, share=1.0):
+        return self.used() + ahead > self.limit * share or (self.end is not None and time.monotonic() + ahead > self.end)
+
+
+_mine = threading.local()     # .clock: the Clock of the board this thread reads (none when a board is read outside read_all)
+
+
+def _over(ahead=0.0, share=1.0):
+    c = getattr(_mine, "clock", None)
+    return c is not None and c.over(ahead, share)
+
+
 def _nap(seconds):
+    if _over(seconds):
+        raise TooSlow("out of time")
     (_sleep or time.sleep)(seconds)
 
 
@@ -116,6 +164,8 @@ def _patient(ats, slug, call, budget=None):
     board; when the board has used MAX_429_PER_BOARD waits it is given up at the next 429. A 429 that is a Cloudflare
     challenge (header Cf-Mitigated: challenge) is a bot check, not a rate limit: waiting does not help, give the board up."""
     for n in range(MAX_429_RETRIES + 1):
+        if _over():
+            raise TooSlow("out of time")
         _wait(ats, slug)
         try:
             return call()
@@ -193,7 +243,12 @@ def fetch(ats, slug, etag=None, known=None):
                     raise
                 data, etag = common.get_json(f"https://api.eu.lever.co/v0/postings/{slug}?mode=json", 120, etag)
         elif ats == "workday":
+            clock = getattr(_mine, "clock", None)
+            if clock:
+                clock.pause()
             with _workday_slots:
+                if clock:
+                    clock.go()
                 return fetch_workday(slug, known or {}), None
         elif ats == "smartrecruiters":
             return fetch_smartrecruiters(slug, known or {}), None
@@ -234,10 +289,25 @@ def workday_parts(slug):
     return f"https://{tenant}.{wd}.myworkdayjobs.com", tenant, site
 
 
+def _keeping(out, read):
+    """Run read(), which fills `out`; out of time, the jobs read so far go with the exception (read_one keeps them)."""
+    try:
+        read()
+    except TooSlow as e:
+        e.partial = out
+        raise
+    return out
+
+
 def fetch_workday(slug, known):
+    out = {}
+    return _keeping(out, lambda: _read_workday(slug, known, out))
+
+
+def _read_workday(slug, known, out):
     host, tenant, site = workday_parts(slug)
     api = f"{host}/wday/cxs/{tenant}/{site}"
-    out, total, details, budget = {}, None, 0, {"n": 0}
+    total, details, budget = None, 0, {"n": 0}
     for page in range(MAX_PAGES["workday"]):
         data = _patient("workday", slug, lambda: common.post_json(
             f"{api}/jobs", {"appliedFacets": {}, "limit": 20, "offset": page * 20, "searchText": ""}, {}, 60), budget)
@@ -252,14 +322,13 @@ def fetch_workday(slug, known):
             if pid in known:
                 out[pid] = known[pid]
                 continue
-            if not may_matter(j.get("title"), j.get("locationsText")) or details >= MAX_DETAILS:
+            if not may_matter(j.get("title"), j.get("locationsText")) or details >= MAX_DETAILS or _over(share=TEXTS_SHARE):
                 continue
             details += 1
             info = (_patient("workday", slug, lambda: common.get_json(f"{api}{path}", 60), budget)[0] or {}).get("jobPostingInfo") or {}
             out[pid] = parse_workday_job(info, j, f"{host}/{site}{path}")
         if not posts or (page + 1) * 20 >= total:
             break
-    return out
 
 
 def parse_workday_job(info, listed, url):
@@ -297,8 +366,13 @@ def sr_place(loc):
 
 
 def fetch_smartrecruiters(slug, known):
+    out = {}
+    return _keeping(out, lambda: _read_smartrecruiters(slug, known, out))
+
+
+def _read_smartrecruiters(slug, known, out):
     api = f"https://api.smartrecruiters.com/v1/companies/{slug}/postings"
-    out, details, budget = {}, 0, {"n": 0}
+    details, budget = 0, {"n": 0}
     for page in range(MAX_PAGES["smartrecruiters"]):
         data, _ = _patient("smartrecruiters", None, lambda: common.get_json(f"{api}?limit=100&offset={page * 100}", 60), budget)
         posts = (data or {}).get("content") or []
@@ -310,14 +384,13 @@ def fetch_smartrecruiters(slug, known):
                 out[pid] = known[pid]
                 continue
             place = sr_place(j.get("location"))
-            if not may_matter(j.get("name"), place) or details >= MAX_DETAILS:
+            if not may_matter(j.get("name"), place) or details >= MAX_DETAILS or _over(share=TEXTS_SHARE):
                 continue
             details += 1
             full, _ = _patient("smartrecruiters", None, lambda: common.get_json(f"{api}/{pid}", 60), budget)
             out[pid] = parse_smartrecruiters_job(full or {}, j, slug)
         if not posts or (page + 1) * 100 >= ((data or {}).get("totalFound") or 0):
             break
-    return out
 
 
 def parse_smartrecruiters_job(full, listed, slug):
@@ -381,9 +454,20 @@ def worth_keeping(j):
     return bool(common.us_place(j.get("location") or "")) and not common.title_ok(j.get("title") or "") and len(j.get("text") or "") >= 200
 
 
+def _keep_partial(b, cached, partial):
+    """Out of time half way: the texts read so far are added to what was cached, so the next read does not start from
+    nothing. read_at stays as it was (0: never read whole), so the board does not count as read and is read again."""
+    got = {k: v for k, v in (partial or {}).items() if worth_keeping(v)}
+    if not got:
+        return cached
+    entry = {"read_at": (cached or {}).get("read_at", 0), "etag": None, "jobs": {**((cached or {}).get("jobs") or {}), **got}}
+    write_cache(b, entry)
+    return entry
+
+
 def read_one(b, fresh_hours=20, now=None):
-    """Read one board, using and updating its cache. -> (entry, how): how is fresh, unchanged, read, failed or
-    failed_cached. entry is {read_at, etag, jobs} or None (failed with nothing cached)."""
+    """Read one board, using and updating its cache. -> (entry, how): how is fresh, unchanged, read, failed,
+    failed_cached or late (out of time). entry is {read_at, etag, jobs} or None (nothing cached)."""
     now = now or time.time()
     cached = read_cache(b)
     if cached and now - cached.get("read_at", 0) < fresh_hours * 3600:
@@ -404,8 +488,12 @@ def read_one(b, fresh_hours=20, now=None):
         except RateLimited:
             blocked.add(board_id(b))
             break      # already waited and tried 4 times: leave this board for the next round, do not hammer it again
+        except TooSlow as e:
+            return _keep_partial(b, cached, e.partial), "late"
         except Exception as e:
             last = e
+            if _over(2):
+                return cached, "late"
             time.sleep(2)
     return (cached, "failed_cached") if cached else (None, "failed")
 
@@ -413,25 +501,145 @@ def read_one(b, fresh_hours=20, now=None):
 LAST_ONE_BY_ONE = 20      # when this few boards are left, progress is told after each one
 
 
-def read_all(boards, workers=12, fresh_hours=20, log=print, progress=None):
+def read_cached(boards, fresh_hours=20, progress=None, now=None):
+    """The same answer as read_all from the cache alone, no internet: "fresh" for a board read in the last fresh_hours
+    (it counts as read), "kept" for an older one (its jobs are used, none of them is closed), "none" when nothing is there."""
+    now = now or time.time()
+    out, how = {}, {}
+    for n, b in enumerate(boards, 1):
+        if progress and (n - 1) % 500 == 0:
+            progress(n - 1, len(boards))
+        entry = read_cache(b)
+        if entry is None:
+            how[board_id(b)] = "none"
+            continue
+        out[board_id(b)] = entry
+        how[board_id(b)] = "fresh" if now - entry.get("read_at", 0) < fresh_hours * 3600 else "kept"
+    if progress:
+        progress(len(boards), len(boards))
+    return out, how
+
+
+def load_slow():
+    """{board_id: {seconds, late, tried}} of the boards that were slow or out of time the last time they were read."""
+    try:
+        d = json.load(open(SLOW_FILE, encoding="utf-8"))["slow"]
+        return {k: v for k, v in d.items() if isinstance(v, dict)}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def save_slow(slow, late):
+    SLOW_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = SLOW_FILE.with_suffix(".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"at": time.strftime("%Y-%m-%d %H:%M"), "late": sorted(late), "slow": slow}, f, indent=1, ensure_ascii=False)
+    os.replace(tmp, SLOW_FILE)
+
+
+def _last_written(b):
+    try:
+        return _cache_file(b).stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def read_all(boards, workers=12, fresh_hours=20, log=print, progress=None, limit_s=None, waiting=None, keep=True):
     """Read every board. -> ({board_id: entry}, {board_id: how}). progress(done, total), when given, is called at 0, at
-    every 100 boards, after each of the last few, and at the end; done never goes down."""
-    out, how, t0 = {}, {}, time.time()
+    every 100 boards, after each of the last few, and at the end; done never goes down.
+    The slow ones (load_slow, Workday, SmartRecruiters) go last. Nothing is waited for longer than BOARD_LIMIT_S per board
+    and limit_s (READ_LIMIT_S) in all: what is not in by then is "late". waiting(left, names) is called when only slow
+    boards are left, and again when that changes. keep=False: only the cache is written, the entries are not returned."""
+    boards = list({board_id(b): b for b in boards}.values())
+    total, t0 = len(boards), time.monotonic()
+    end = t0 + (READ_LIMIT_S if limit_s is None else limit_s)
+    out, how, slow = {}, {}, load_slow()
     blocked.clear()
     if progress:
-        progress(0, len(boards))
-    with cf.ThreadPoolExecutor(workers) as ex:
-        # Workday boards go last: a thread waiting for one of the WORKDAY_AT_ONCE places must not hold up the quick boards
-        ordered = sorted(boards, key=lambda b: b["ats"] == "workday")
-        futs = {ex.submit(read_one, b, fresh_hours): b for b in ordered}
-        for i, f in enumerate(cf.as_completed(futs), 1):
-            b = futs[f]
-            entry, h = f.result()
-            how[board_id(b)] = h
-            if entry is not None:
-                out[board_id(b)] = entry
-            if progress and (i % 100 == 0 or i == len(boards) or len(boards) - i < LAST_ONE_BY_ONE):
-                progress(i, len(boards))
-            if i % 100 == 0 or i == len(boards):
-                log(f"  boards {i}/{len(boards)}  ({time.time() - t0:.0f}s)", flush=True)
+        progress(0, total)
+    late_first = lambda b: (slow.get(board_id(b)) or {}).get("tried") or 0      # the one not tried for longest first: none waits for ever
+    is_slow = {board_id(b): board_id(b) in slow or b["ats"] in BOARD_LIMIT_S for b in boards}
+    order = sorted((b for b in boards if not is_slow[board_id(b)]), key=_last_written) + sorted((b for b in boards if is_slow[board_id(b)]), key=late_first)
+    todo, results, running, stop = collections.deque(order), queue.Queue(), {}, threading.Event()
+
+    def work():
+        while not stop.is_set():
+            try:
+                b = todo.popleft()
+            except IndexError:
+                return
+            clock = Clock(BOARD_LIMIT_S.get(b["ats"], BOARD_LIMIT_DEFAULT_S), end)
+            running[board_id(b)] = (b, clock)
+            _mine.clock = clock
+            try:
+                entry, h = read_one(b, fresh_hours)
+            except Exception as e:       # the disk, not the board: one board must not take the thread with it
+                log(f"  {board_id(b)}: {type(e).__name__}", flush=True)
+                entry, h = None, "failed"
+            results.put((b, entry, h, clock.used()))
+            if clock.given_up:
+                return                   # another thread took this one's place
+
+    def start():
+        # daemon threads: one that hangs on a dead connection must not keep the program from ending
+        threading.Thread(target=work, daemon=True).start()
+
+    def settle(b, entry, h, seconds):
+        bid = board_id(b)
+        if bid in how:
+            return                       # it answered after it was given up: its cache is written, the next build uses it
+        how[bid] = h
+        running.pop(bid, None)
+        if entry is not None and keep:
+            out[bid] = entry
+        if h != "fresh":
+            if h == "late" or seconds > SLOW_S:
+                slow[bid] = {"seconds": round(seconds), "late": (slow.get(bid) or {}).get("late", 0) + 1 if h == "late" else 0, "tried": round(time.time())}
+            else:
+                slow.pop(bid, None)
+        i = len(how)
+        if progress and (i % 100 == 0 or i == total or total - i < LAST_ONE_BY_ONE):
+            progress(i, total)
+        if i % 100 == 0 or i == total:
+            log(f"  boards {i}/{total}  ({time.monotonic() - t0:.0f}s)", flush=True)
+
+    for _ in range(max(1, min(workers, total))):
+        start()
+    told = None
+    while len(how) < total:
+        try:
+            settle(*results.get(timeout=0.25))
+            if not results.empty():
+                continue
+        except queue.Empty:
+            pass
+        now = time.monotonic()
+        for bid, (b, clock) in list(running.items()):
+            if bid not in how and clock.over(-GRACE_S):
+                clock.given_up = True
+                settle(b, read_cache(b) if keep else None, "late", clock.used())
+                if now < end:
+                    start()
+        if now > end and not stop.is_set():
+            stop.set()
+            while True:                  # never begun: not slow themselves, only out of time; first in line the next time (_last_written)
+                try:
+                    b = todo.popleft()
+                except IndexError:
+                    break
+                bid = board_id(b)
+                before = slow.get(bid)
+                settle(b, read_cache(b) if keep else None, "late", 0)
+                if before is None:
+                    slow.pop(bid, None)
+                else:
+                    slow[bid] = before
+        if waiting and len(how) < total and not any(not is_slow[board_id(b)] for b in list(todo)):
+            under_way = sorted((c.used(), b["name"]) for bid, (b, c) in list(running.items()) if bid not in how)
+            if all(u > WAITING_S or is_slow[bid] for bid, (b, c) in list(running.items()) if bid not in how for u in [c.used()]):
+                note = (total - len(how), [n for _, n in reversed(under_way)][:3])
+                if note != told:
+                    told = note
+                    waiting(*note)
+    save_slow(slow, [b for b, h in how.items() if h == "late"])
     return out, how

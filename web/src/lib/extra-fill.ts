@@ -6,7 +6,7 @@ import { one } from "./db";
 import { jobsImport } from "./jobs-import";
 import { readState, writeState } from "./refresh-state";
 import { dateIn, endOfDay, extraDir, theGuard, extraHooks, g, readOnce, sourcesFile, stagingDir, userTz } from "./extra";
-import { extraOutcome, isPythonShell, pythonCandidates, refreshOnce, swappedCount } from "./refresh-core.mjs";
+import { BUILD_ONLY, extraOutcome, isPythonShell, pythonCandidates, refreshOnce, swappedCount } from "./refresh-core.mjs";
 import type { ExtraProgress } from "./refresh-core.mjs";
 import { EXTRA_BASE, EXTRA_UA, peekExtra, sourcesSha, stagedInfo, swapStaged } from "./extra-read.mjs";
 import { preflight } from "./guard/outbound.ts";
@@ -28,7 +28,7 @@ export const WATCH_MS = 10 * 60_000;
 export const MAX_AUTO_RETRIES = 2;
 
 type Peek = { at: number; answer: Awaited<ReturnType<typeof peekExtra>> };
-const gp = globalThis as unknown as { __extraPeek?: Peek | null; __extraJobSeq?: number; __refreshRunning?: boolean; __refreshChecking?: boolean };
+const gp = globalThis as unknown as { __extraPeek?: Peek | null; __extraJobSeq?: number; __refreshRunning?: boolean; __refreshChecking?: boolean; __refreshKick?: () => void };
 
 /** For the tests only: a stand-in for the pipeline process and for the import, so nothing runs online or touches pipeline/out. */
 export const seams: { preflight?: typeof preflight; spawn?: typeof spawn; python?: () => Promise<boolean>; busyWaitMs?: number;
@@ -294,6 +294,7 @@ function startFill(why: string): boolean {
     if (!job.cancelled || stoppedByUser) await writeState({ extraBusyDay: null }).catch(() => {});
     const again = g.__extraAgain;
     g.__extraAgain = null;
+    if (!job.cancelled) gp.__refreshKick?.();   // now the career pages, if they are due (more than 20 hours): in the background, holding nothing up
     if (!again) return;
     // asked for during this run (turned on again, "continue"): now it starts, unless the user's last word was to stop
     if (!(await userWants().catch(() => false))) return;
@@ -383,7 +384,8 @@ async function merge(job: FillJob, ready: boolean) {
   const gd = await theGuard();
   let lastPart = "";
   setProgress(job, { step: "sort", part: "wait", done: null, total: null, unit: null });
-  // Another update runs (hourly refresh, first batch): this one waits for it and its files are not touched meanwhile.
+  // Another update builds its files (hourly refresh, first batch): this one waits for that, a few minutes at most, and its files are not
+  // touched meanwhile. (Reading the career pages does not hold the slot, lib/refresh.ts.)
   // The slot is claimed in one step (no await between the test and the claim), as lib/refresh.ts does.
   while (gp.__refreshChecking) {
     if (job.cancelled) return;
@@ -427,6 +429,9 @@ async function merge(job: FillJob, ready: boolean) {
       return c;
     }) as typeof spawn;
     const run = () => refreshOnce({
+      // only sorted, from what is on this computer: the career pages are not read here (that waited for the slowest of thousands).
+      // It is no refresh of them either: they stay due, and runFill's end asks for that look (gp.__refreshKick)
+      args: BUILD_ONLY, boardsRead: false,
       now: Date.now, spawn: watched, platform: process.platform, cwd: ROOT, env: process.env,
       // a run that was stopped is not a failure: nothing is written about it, and no retry is planned
       state: { set: (p: Parameters<typeof writeState>[0]) => (job.stopped ? Promise.resolve() : writeState(p)) },

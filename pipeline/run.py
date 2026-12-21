@@ -22,11 +22,21 @@ The output file is also the memory between runs: a job keeps its job_key and fir
 was read today is marked closed (kept 14 days, so cards that point at it still work); jobs on boards not read today
 (--limit, a board that failed) are carried over as they were.
 
+Reading (step 1) and building (steps 2-6) are two halves that do not need each other: the boards' answers are kept in
+pipeline/.work/boards, and building uses what is there. The web app runs them apart, so that jobs already on this
+computer go into the library at once instead of waiting for the slowest board:
+  python3 pipeline/run.py --read-only     step 1 alone: only the cache is written
+  python3 pipeline/run.py --build-only    steps 2-6 from the cache, no internet. Only a board read in the last
+                                          --fresh-hours can close a job; an older one keeps its jobs as they were
+No board is waited for longer than its time limit (boards.py), and the whole read stops after --max-minutes; a board
+that was not read by then is "late": its jobs stay, and it is read again the next time.
+
 Exit codes (the web app shows a message for each):
   0  done
   1  not one job board could be read (no internet), nothing written
   2  bad arguments, or there are no boards to read
-  3  another refresh is already running (lock file pipeline/.work/run.lock), nothing written; do not retry now
+  3  another refresh is already running (lock files pipeline/.work/read.lock for step 1, run.lock for steps 2-6),
+     nothing written; do not retry now
 A lock older than 3 hours, or one whose process is gone, is taken over.
 """
 import argparse
@@ -51,7 +61,7 @@ LOCK_YOUNG_SECONDS = 30      # an empty or unreadable lock file this young is a 
 EXIT_OK, EXIT_NO_INTERNET, EXIT_BAD_ARGS, EXIT_BUSY = 0, 1, 2, 3
 
 
-def tell(part, done=None, total=None):
+def tell(part, done=None, total=None, **more):
     """One line the web app reads to draw its progress bar: @@oj-progress {"part": ..., "done": ..., "total": ...}.
     Printed only when OJ_PROGRESS=1 (the app sets it), so a run by hand prints what it always did."""
     if os.environ.get("OJ_PROGRESS") != "1":
@@ -59,7 +69,8 @@ def tell(part, done=None, total=None):
     msg = {"part": part}
     if done is not None:
         msg.update(done=done, total=total)
-    print("@@oj-progress " + json.dumps(msg), flush=True)
+    msg.update(more)
+    print("@@oj-progress " + json.dumps(msg, ensure_ascii=True), flush=True)
 
 
 def pid_alive(pid):
@@ -293,19 +304,39 @@ def merge_duplicates(groups, prev):
     return keep
 
 
+BUILD_WAIT_S = 10 * 60       # a run by hand waits this long for a build the web app has under way (they take a few minutes)
+
+
+def busy():
+    print("Another refresh is already running (pipeline/.work/run.lock). Nothing was changed; check again in a few minutes.")
+    print("另一次刷新正在进行，这次什么都没做。过几分钟再看，不用重试。")
+    return EXIT_BUSY
+
+
 def main(argv=None):
     ap = make_parser()
     a = ap.parse_args(argv)
+    if a.read_only and a.build_only:
+        ap.error("--read-only and --build-only are the two halves of one run: give one of them, or neither")
     common.ensure_dirs()
-    lock = common.WORK / "run.lock"
-    if not take_lock(lock):
-        print("Another refresh is already running (pipeline/.work/run.lock). Nothing was changed; check again in a few minutes.")
-        print("另一次刷新正在进行，这次什么都没做。过几分钟再看，不用重试。")
-        return EXIT_BUSY
+    read_lock, build_lock = common.WORK / "read.lock", common.WORK / "run.lock"
+    if a.build_only:
+        if not take_lock(build_lock):
+            return busy()
+        try:
+            return refresh(a)
+        finally:
+            release_lock(build_lock)
+    if not take_lock(read_lock):
+        return busy()
     try:
+        if not a.read_only:          # a build under way now: say so at the start, not after minutes of reading
+            if not take_lock(build_lock):
+                return busy()
+            release_lock(build_lock)
         return refresh(a)
     finally:
-        release_lock(lock)
+        release_lock(read_lock)
 
 
 def make_parser():
@@ -314,15 +345,14 @@ def make_parser():
     ap.add_argument("--boards", default="", help="comma-separated boards to read, as ats:slug (greenhouse:acme,lever:foo)")
     ap.add_argument("--fresh-hours", type=float, default=20, help="boards read less than this many hours ago are not read again (default 20)")
     ap.add_argument("--workers", type=int, default=12)
+    ap.add_argument("--max-minutes", type=float, default=boards_mod.READ_LIMIT_S / 60, help="stop reading boards after this long; the rest is read the next time (default 20)")
+    ap.add_argument("--read-only", action="store_true", help="only read the boards into the cache, build nothing")
+    ap.add_argument("--build-only", action="store_true", help="only build the files from what was read before, no internet")
     return ap
 
 
 def refresh(a):
     t0 = time.time()
-    today = datetime.date.today().isoformat()
-    s, enums = schema()
-    props = set(s["properties"])
-
     all_boards = json.load(open(common.PIPE / "boards.json", encoding="utf-8"))
     board_list = all_boards
     if a.boards:
@@ -335,6 +365,61 @@ def refresh(a):
     if not board_list:
         print("no boards to read (check --boards) / 没有要读的招聘页（检查 --boards）")
         return EXIT_BAD_ARGS
+
+    if a.build_only:
+        entries, how = boards_mod.read_cached(board_list, a.fresh_hours, progress=lambda d, t: tell("boards", d, t))
+        return build_files(a, t0, board_list, entries, how)
+
+    # 1. boards
+    print(f"reading {len(board_list)} job boards (cached in {common.WORK / 'boards'}; a stopped run carries on) ...", flush=True)
+    entries, how = boards_mod.read_all(board_list, workers=a.workers, fresh_hours=a.fresh_hours,
+                                       progress=lambda d, t: tell("boards", d, t), limit_s=a.max_minutes * 60,
+                                       waiting=lambda left, names: tell("waiting", len(board_list) - left, len(board_list), names=names),
+                                       keep=not a.read_only)
+    hc = collections.Counter(how.values())
+    read_ok = {b for b, h in how.items() if h in ("read", "unchanged", "fresh")}
+    if not read_ok and all(boards_mod.board_id(b) in boards_mod.blocked for b in board_list):
+        print(f"\nboards read 0/{len(board_list)}: every board refused the automatic read (bot check or rate limit). "
+              "Skipped this round; nothing was written. Try again later, or add other boards.")
+        print("\n这些招聘页拒绝了自动读取（机器人验证或限流），本轮跳过，什么都没写，不用导入。过一阵再试，或者换别的招聘页。")
+        return EXIT_NO_INTERNET
+    if not read_ok:
+        # every board failed: almost always no internet here (offline, a proxy or VPN, or an AI tool's sandbox that
+        # blocks the network), not 6,000 companies down at once. Say so instead of "done: 0 jobs", and write nothing.
+        print(f"\nboards read 0/{len(board_list)}: no job board answered. This computer could not reach the job boards "
+              "(offline, a proxy or VPN, or your AI tool's sandbox blocks the network). Nothing was written; "
+              "fix the connection and run this again.")
+        print("\n没有读到任何招聘页：这台电脑连不上招聘网站（没联网、代理或 VPN，或者你的 AI 工具的沙箱不让联网）。"
+              "这次什么都没写，不用导入。联网后再运行一次；在 Codex 里请允许这条命令联网，或者自己在终端里运行。")
+        return EXIT_NO_INTERNET
+    late = hc.get("late", 0)
+    if late:
+        print(f"{late} job boards did not answer in time: their jobs stay as they are, and they are read again the next time / "
+              f"{late} 家招聘页没在时限内回应：它们的岗位原样保留，下次再读", flush=True)
+    if a.read_only:
+        tell("late", late, len(board_list))
+        print(f"read {len(read_ok)}/{len(board_list)} job boards into the cache ({time.time() - t0:.0f}s); nothing was built (--read-only)")
+        return EXIT_OK
+
+    lock = common.WORK / "run.lock"
+    until = time.time() + BUILD_WAIT_S
+    while not take_lock(lock):
+        if time.time() > until:
+            return busy()
+        time.sleep(2)
+    try:
+        return build_files(a, t0, board_list, entries, how)
+    finally:
+        release_lock(lock)
+
+
+def build_files(a, t0, board_list, entries, how):
+    """Steps 2-6: the files the web app imports, from the boards' postings, the last output and the outside data."""
+    today = datetime.date.today().isoformat()
+    s, enums = schema()
+    props = set(s["properties"])
+    hc = collections.Counter(how.values())
+    read_ok = {b for b, h in how.items() if h in ("read", "unchanged", "fresh")}
 
     jobs_file, emps_file = common.OUT / "jobs.v1.jsonl.gz", common.OUT / "employers.v1.jsonl.gz"
     # The last output is 50 MB packed and over 1 GB as Python objects (every JD). Only what the grouping needs is held
@@ -361,27 +446,6 @@ def refresh(a):
     if ex.state in ("stale", "broken"):
         print(f"outside job data not used this time ({ex.reason}); the jobs from it are kept as they were / "
               f"公开数据这次没有用上（{ex.reason}），已有的岗位原样保留", flush=True)
-
-    # 1. boards
-    print(f"reading {len(board_list)} job boards (cached in {common.WORK / 'boards'}; a stopped run carries on) ...", flush=True)
-    entries, how = boards_mod.read_all(board_list, workers=a.workers, fresh_hours=a.fresh_hours,
-                                       progress=lambda d, t: tell("boards", d, t))
-    hc = collections.Counter(how.values())
-    read_ok = {b for b, h in how.items() if h in ("read", "unchanged", "fresh")}
-    if not read_ok and all(boards_mod.board_id(b) in boards_mod.blocked for b in board_list):
-        print(f"\nboards read 0/{len(board_list)}: every board refused the automatic read (bot check or rate limit). "
-              "Skipped this round; nothing was written. Try again later, or add other boards.")
-        print("\n这些招聘页拒绝了自动读取（机器人验证或限流），本轮跳过，什么都没写，不用导入。过一阵再试，或者换别的招聘页。")
-        return EXIT_NO_INTERNET
-    if not read_ok:
-        # every board failed: almost always no internet here (offline, a proxy or VPN, or an AI tool's sandbox that
-        # blocks the network), not 6,000 companies down at once. Say so instead of "done: 0 jobs", and write nothing.
-        print(f"\nboards read 0/{len(board_list)}: no job board answered. This computer could not reach the job boards "
-              "(offline, a proxy or VPN, or your AI tool's sandbox blocks the network). Nothing was written; "
-              "fix the connection and run this again.")
-        print("\n没有读到任何招聘页：这台电脑连不上招聘网站（没联网、代理或 VPN，或者你的 AI 工具的沙箱不让联网）。"
-              "这次什么都没写，不用导入。联网后再运行一次；在 Codex 里请允许这条命令联网，或者自己在终端里运行。")
-        return EXIT_NO_INTERNET
 
     # 2-3. select and group
     own = postings_of(board_list, entries)
@@ -471,7 +535,11 @@ def refresh(a):
     json.dump(summary, open(common.WORK / "last_run.json", "w"), indent=1, ensure_ascii=False)
 
     failed = hc.get("failed", 0) + hc.get("failed_cached", 0)
-    print(f"\nboards read {len(board_list) - failed}/{len(board_list)}" + (f" ({failed} failed; their jobs were kept as they were)" if failed else ""))
+    if a.build_only:
+        print(f"\nbuilt from what was read before: {len(read_ok)}/{len(board_list)} boards read in the last {a.fresh_hours:g} hours; the jobs of the others were kept as they were")
+    else:
+        failed += hc.get("late", 0)
+        print(f"\nboards read {len(board_list) - failed}/{len(board_list)}" + (f" ({failed} failed or late; their jobs were kept as they were)" if failed else ""))
     if boards_mod.stats.get("challenged"):
         print(f"{boards_mod.stats['challenged']} boards answered with a Cloudflare bot check and were skipped this round / {boards_mod.stats['challenged']} 家遇到 Cloudflare 机器人验证，本轮跳过")
     if boards_mod.stats["429"]:

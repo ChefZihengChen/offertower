@@ -6,7 +6,7 @@ import { EventEmitter } from "node:events";
 import test from "node:test";
 import { tFor } from "../src/lib/i18n.ts";
 import {
-  ageOf, isPythonShell, NO_PYTHON_RETRY_MS, pythonCandidates, REFRESH_AFTER_MS, refreshNote, refreshOnce, refreshText, runPipeline, sampleBannerText, swappedCount, swappedText, shouldRefresh, tailOf,
+  ageOf, BUILD_ONLY, isPythonShell, NO_PYTHON_RETRY_MS, pythonCandidates, REFRESH_AFTER_MS, refreshBoards, refreshNote, refreshOnce, refreshText, runPipeline, sampleBannerText, swappedCount, swappedText, shouldRefresh, tailOf,
 } from "../src/lib/refresh-core.mjs";
 
 const H = 3600_000;
@@ -206,6 +206,67 @@ test("exit 1 with 'every board refused' is failed (boards_refused), not offline;
   assert.match(refreshText(note, tFor("en")), /refused/);
   assert.doesNotMatch(refreshText(refreshNote({ running: false, lastSuccessAt: null, status: "failed", code: "exit_4" }, NOW), tFor("zh")), /拒绝/);
   assert.match(sampleBannerText({ auto: true, status: "failed", code: "boards_refused", onboarded: true }, tFor("zh")), /拒绝了自动读取/);
+});
+
+/** refreshBoards with stand-ins: notes = what run.py says while it reads, then its answer. */
+function halves({ notes = [], answer = { kind: "ok", tail: "" }, earlyMs = 5, buildMs = 0, built = { ok: true, status: "ok", imported: 3, closed: 0 }, hold = 0 }) {
+  const st = {}, builds = [], shown = [];
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const p = refreshBoards({
+    now: () => NOW, state: { set: async (x) => void Object.assign(st, x) }, earlyMs, onBoards: (b) => shown.push(b && { ...b }),
+    read: async (note) => { for (const n of notes) note(n); await wait(hold); return answer; },
+    build: async (o) => { builds.push(o); await wait(buildMs); return built; },
+  });
+  return { p, st, builds, shown };
+}
+
+test("reading the boards and putting jobs in are two halves: when only slow boards are left, what is there goes in first, and once more at the end", async () => {
+  const waiting = { part: "waiting", done: 6760, total: 6770, names: ["Slowpoke Labs", 7, "Quillstone", "Harbor", "Fernwick"] };
+  const slow = halves({ notes: [{ part: "boards", done: 6700, total: 6770 }, waiting, { ...waiting, done: 6765 }], hold: 60 });
+  const r = await slow.p;
+  assert.deepEqual(slow.builds, [{ boardsRead: false }, { boardsRead: true, before: { imported: 3 } }], "one early build, then the whole one, which counts both");
+  assert.equal(r.ok, true);
+  const w = slow.shown.find((b) => b?.waiting === 10);
+  assert.deepEqual([w.names, w.early, w.reading], [["Slowpoke Labs", "Quillstone", "Harbor"], false, true]);
+  assert.ok(slow.shown.some((b) => b?.early && b.waiting === 5), "the page is told that jobs are in already");
+  assert.equal(slow.shown.at(-1), null);
+  // quick enough: one build only
+  const quick = halves({ notes: [waiting], earlyMs: 500 });
+  await quick.p;
+  assert.deepEqual(quick.builds, [{ boardsRead: true, before: undefined }]);
+  // the early build is still running when the reading ends: the last one waits for it
+  const over = halves({ notes: [waiting], hold: 20, buildMs: 60 });
+  await over.p;
+  assert.equal(over.builds.length, 2);
+});
+
+test("a reading that failed builds nothing, says why, and does not count as a refresh; busy says nothing", async () => {
+  const off = halves({ answer: { kind: "offline", code: "offline", tail: "x" } });
+  assert.equal((await off.p).status, "offline");
+  assert.deepEqual([off.builds, off.st.status, off.st.errorCode, off.st.lastSuccessAt], [[], "offline", "offline", undefined]);
+  const busy = halves({ answer: { kind: "busy", code: "busy", tail: "" } });
+  assert.equal((await busy.p).status, "busy");
+  assert.deepEqual([busy.builds, busy.st.status], [[], undefined]);
+  // a build before the boards were read: the jobs count, the time of the last refresh does not move
+  const st = {}, calls = [];
+  const r = await refreshOnce({ now: () => NOW, spawn: fakeSpawn({ python3: { code: 0 } }, calls), platform: "linux", cwd: "/repo", env: {}, args: BUILD_ONLY, boardsRead: false,
+    state: { set: async (p) => void Object.assign(st, p) }, importJobs: async () => ({ imported: 5, closed: 0 }) });
+  assert.deepEqual([r.ok, st.status, st.imported, "lastSuccessAt" in st], [true, "ok", 5, false]);
+  assert.deepEqual(calls[0].args, ["pipeline/run.py", "--build-only"]);
+});
+
+test("the line says how far the reading is and which companies it waits for", () => {
+  const zh = tFor("zh"), en = tFor("en");
+  const b = { done: 1200, total: 6770, waiting: 0, names: [], early: false, reading: true };
+  const line = (boards, t = zh, last = NOW - 21 * H) => refreshText(refreshNote({ running: true, lastSuccessAt: last, status: "ok", boards }, NOW), t);
+  assert.equal(line(b), "岗位库更新于 21 小时前 · 正在后台更新：已读 1,200 / 6,770 家公司的招聘页");
+  const w = { ...b, done: 6758, waiting: 12, names: ["Slowpoke Labs", "Quillstone"] };
+  assert.match(line(w), /还在等 12 家回得慢的招聘页（Slowpoke Labs、Quillstone 等），等不到就先跳过，下次再读$/);
+  assert.match(line({ ...w, early: true }), /其他公司的岗位已经放进来了$/);
+  assert.match(line({ ...w, waiting: 1, names: ["Slowpoke Labs"] }, en), /waiting for 1 slow career page \(Slowpoke Labs\)/);
+  assert.match(line({ ...b, done: 6770, reading: false }), /招聘页读完了，正在整理/);
+  assert.match(line(b, zh, null), /^正在后台准备岗位：已读 1,200/);
+  assert.equal(line({ ...b, done: null, total: null }), "岗位库更新于 21 小时前 · 正在后台更新…", "no number, no guess");
 });
 
 test("the 'real jobs are ready' line shows for half an hour after the swap, with the count", () => {

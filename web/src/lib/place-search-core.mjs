@@ -80,7 +80,7 @@ export async function placeSuggestions(db, qRaw, locale = "en", { inUsSql = "tru
     }
     if ("remote".startsWith(lq) || "远程".startsWith(q)) {
       const [{ n }] = await db.query(`select count(*)::int as n from public.jobs j where j.status = 'open' and ${inUsSql} and j.workplace = 'remote'`);
-      if (Number(n)) items.push({ value: "remote", label: zh ? "远程" : "Remote", kind: "remote", count: Number(n), rank: "remote" === lq || q === "远程" ? 0 : 2 });
+      if (Number(n)) items.push({ value: "remote", label: "Remote", kind: "remote", count: Number(n), rank: "remote" === lq || q === "远程" ? 0 : 2 });
     }
   }
   // "Washington, DC" is both a city and a state here: one line (the city, which has the jobs written that way)

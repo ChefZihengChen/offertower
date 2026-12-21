@@ -65,7 +65,7 @@ export function BigCompanies({ locale, initial, onboarded }: { locale: Locale; i
             {x.quiet
               ? t(`有新数据时会直接下载${names.length ? ` ${names.join("、")} 等` : "大"}公司的岗位，不再问你（想先被问一下，勾上下面的选项）。`, `When there is new data, jobs from ${names.length ? `${names.join(", ")} and others` : "big companies"} are downloaded without asking (tick the box below to be asked first). `)
               : t(`每天第一次打开「岗位库」时，有新数据会先问你要不要下载，你点「下载」才加进${names.length ? ` ${names.join("、")} 等` : "大"}公司的岗位（取消勾选下面的选项，就不再问，直接下载）。`, `The first time you open the job library each day, if there is new data it asks before downloading; jobs from ${names.length ? `${names.join(", ")} and others` : "big companies"} are added only after you press Download (untick the box below to stop being asked and download directly). `)}
-            {t("数据来自 Stapply，别人整理好的公开岗位数据，可能比官网慢。", "The data comes from Stapply, a public job dataset put together by someone else. It can lag behind company sites. ")}
+            {t("数据来自 Stapply，别人整理好的公开岗位数据。", "The data comes from Stapply, a public job dataset put together by someone else. ")}
             {t("第一次约 200 MB，以后有更新时再下载，通常更少。", "The first download is about 200 MB; later ones come only when the data is updated and are usually smaller.")}
           </p>
           <AllCompanies locale={locale} companies={x.companies} />

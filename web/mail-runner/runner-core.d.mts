@@ -2,7 +2,9 @@ export type MailTool = "claude" | "codex" | "antigravity";
 export type FailCode = "signed_out" | "no_gmail" | "lock" | "quota" | "timeout" | "api_login" | "other";
 export type MailJob = { card: number; company: string; title: string; ats?: string | null; application_id?: string; applied_on: string; stage: string };
 export type MailUpdate = {
-  card?: number; candidates?: number[]; to_stage: "assessment" | "interview" | "offer" | "rejected"; source: "ai_email";
+  card?: number; candidates?: number[]; to_stage: "applied" | "assessment" | "interview" | "offer" | "rejected"; source: "ai_email";
+  /** a letter about an application that is not in the list (no card): the employer's name and the words that name the job, as the letter has them */
+  company?: string; job_title?: string;
   summary: string; email_subject: string; email_date: string; due_on: string | null; sure: boolean;
 };
 export const STAGES_FROM_EMAIL: string[];
@@ -58,7 +60,16 @@ export function searchPhrase(name: unknown): string;
 export function ymdSlash(ms: number): string;
 export function ymdDash(ms: number): string;
 export function afterMs(lastSuccessAt: number | null | undefined, now: number): number;
-export function searchQueries(jobs: { company: string }[], after: number, o?: { batch?: number; maxChars?: number }): string[];
+export function searchQueries(jobs: { company: string }[], after: number, o?: { batch?: number; maxChars?: number; receiptsAfter?: number }): string[];
+export const RECEIPT_PHRASES: string[];
+export const MAX_RECEIPTS: number;
+export type LetterJob = { card: number; company: string; title: string; application_id?: string };
+export function plainCompany(s: unknown): string;
+export function letterTitle(words: unknown): string;
+export function placeLetter(l: { company: string; words: string }, jobs: LetterJob[]): { kind: "one" | "some" | "none"; cards: number[]; blank: boolean; loose: boolean };
+export function placeReceipt(l: { company: string; words: string; date: string; sure?: boolean },
+  o: { applied?: (LetterJob & { applied_on: string })[]; waiting?: (LetterJob & { opened_on?: string | null; said_no?: boolean })[] }):
+  { do: "tracked" | "mark"; card: number } | { do: "new" } | { do: "ask"; cards: number[] };
 export function buildPrompt(a: { jobs: MailJob[]; queries: string[]; today: string; lang: string }): string;
 export function plainText(s: unknown, max: number): string;
 export function isDate(s: unknown): s is string;

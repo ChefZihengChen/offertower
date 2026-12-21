@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import urllib.error
 import time
 from pathlib import Path
@@ -626,6 +627,186 @@ def test_boards_progress_every_100_and_each_of_the_last_few():
     assert done == sorted(done) and len(set(done)) == len(done)
     assert {100, 200} <= set(done) and set(range(231, 251)) <= set(done)
     assert len(done) < 50, "not one line per board"
+
+
+# ---------------------------------------------------------------- slow boards, and the two halves of a run
+
+@contextlib.contextmanager
+def limits(**kw):
+    old = {k: getattr(boards, k) for k in kw}
+    for k, v in kw.items():
+        setattr(boards, k, v)
+    try:
+        yield
+    finally:
+        for k, v in old.items():
+            setattr(boards, k, v)
+
+
+@contextlib.contextmanager
+def hanging(*slugs):
+    """These boards answer only after the test is over (a dead connection); the others answer at once."""
+    let_go = threading.Event()
+    real = common.get_json
+
+    def get(url, timeout=60, etag=None):
+        if any(f"/boards/{s}/" in url for s in slugs):
+            let_go.wait(30)
+            raise OSError("too late")
+        return real(url, timeout, etag)
+    common.get_json = get
+    try:
+        yield
+    finally:
+        common.get_json = real
+        let_go.set()
+
+
+def test_a_board_that_hangs_is_given_up_noted_and_its_jobs_are_not_closed():
+    BOARDS["lumenfield"] = [gh_job(1, "Data Analyst", "Chicago, IL")]
+    BOARDS["quillstone"] = [gh_job(10, "Software Engineer, New Grad", "Austin, TX")]
+    assert runit()[0] == 0
+    BOARDS["lumenfield"] = [gh_job(1, "Data Analyst", "Chicago, IL"), gh_job(7, "Research Analyst", "Boston, MA")]
+    boards.SLOW_FILE.unlink(missing_ok=True)
+    with hanging("quillstone"), limits(BOARD_LIMIT_DEFAULT_S=0.5, GRACE_S=0.2):
+        t0 = time.monotonic()
+        code, out = runit("--workers", "1")
+        took = time.monotonic() - t0
+    assert code == 0 and took < 10, (code, took, out)
+    r = rows()
+    assert r["quillstone software|software engineer new grad"]["status"] == "open", "not read is not closed"
+    assert r["lumenfield analytics|research analyst"]["status"] == "open", "the board behind it was read all the same"
+    assert "did not answer in time" in out and "没在时限内回应" in out
+    d = json.loads(boards.SLOW_FILE.read_text())
+    assert d["late"] == ["greenhouse:quillstone"] and d["slow"]["greenhouse:quillstone"]["late"] == 1
+    # the next time it is read again, last, and forgotten as slow once it answers quickly
+    CALLS.clear()
+    assert runit("--workers", "1")[0] == 0
+    asked = [u.split("/boards/")[1].split("/")[0] for u in CALLS]
+    assert asked == ["lumenfield", "quillstone"], asked
+    assert json.loads(boards.SLOW_FILE.read_text()) ["slow"] == {}
+
+
+def test_the_whole_read_has_a_limit_and_what_was_never_begun_is_first_the_next_time():
+    bl = [{"name": f"Fictional {i}", "ats": "greenhouse", "slug": f"limit{i}"} for i in range(6)]
+    seen = []
+
+    def one(b, fresh_hours=20, now=None):
+        seen.append(b["slug"])
+        time.sleep(0.3)
+        e = {"read_at": time.time(), "etag": None, "jobs": {}}
+        boards.write_cache(b, e)
+        return e, "read"
+    real, boards.read_one = boards.read_one, one
+    try:
+        with limits(GRACE_S=0.5):
+            _, how = boards.read_all(bl, workers=1, log=lambda *a, **k: None, limit_s=0.7)
+            late = {b for b, h in how.items() if h == "late"}
+            assert len(how) == 6 and 1 <= len(late) <= 4, how
+            assert not (set(boards.load_slow()) & late), "never begun is not slow"
+            seen.clear()
+            boards.read_all(bl, workers=1, log=lambda *a, **k: None, limit_s=30)
+    finally:
+        boards.read_one = real
+    assert {f"greenhouse:{s}" for s in seen[:len(late)]} == late, (seen, late)
+
+
+def test_waiting_names_the_slow_companies_only_when_nothing_else_is_left():
+    bl = [{"name": f"Fictional {i}", "ats": "greenhouse", "slug": f"w{i}"} for i in range(4)] + [
+        {"name": "Slowpoke Labs", "ats": "workday", "slug": "slowpoke/wd1/Careers"}]
+    notes, real = [], boards.read_one
+
+    def one(b, fresh_hours=20, now=None):
+        time.sleep(1.2 if b["ats"] == "workday" else 0.01)
+        return None, "failed"
+    boards.read_one = one
+    try:
+        boards.read_all(bl, workers=2, log=lambda *a, **k: None, waiting=lambda left, names: notes.append((left, names)))
+    finally:
+        boards.read_one = real
+    assert notes and notes[-1] == (1, ["Slowpoke Labs"]), notes
+
+
+def test_a_board_out_of_time_keeps_the_texts_it_read_but_does_not_count_as_read():
+    b = {"name": "Quillhaven", "ats": "workday", "slug": "partial/wd5/Careers"}
+    job = {"text": LONG, "title": "Data Analyst", "location": "Seattle, WA", "url": "https://example.com/1", "posted": None, "meta": {}}
+
+    def fetch(*a):
+        e = boards.TooSlow("out of time")
+        e.partial = {"R1": job}
+        raise e
+    real, boards.fetch = boards.fetch, fetch
+    try:
+        entry, how = boards.read_one(b)
+    finally:
+        boards.fetch = real
+    assert how == "late" and list(entry["jobs"]) == ["R1"] and entry["read_at"] == 0
+    assert boards.read_cached([b])[1] == {"workday:partial/wd5/Careers": "kept"}
+    # and the readers do hand over what they have: the clock runs out at the second text
+    with fake_ats():
+        clock = boards.Clock(100)
+        boards._mine.clock = clock
+        real_get, n = common.get_json, [0]
+
+        def get(url, timeout=60, etag=None):
+            n[0] += 1
+            clock.limit = 100 if n[0] < 2 else -1
+            return real_get(url, timeout, etag)
+        common.get_json = get
+        try:
+            boards.fetch("workday", WD_SLUG)
+            raise AssertionError("should be out of time")
+        except boards.TooSlow as e:
+            assert 1 <= len(e.partial) < 4, e.partial
+        finally:
+            boards._mine.clock = None
+            common.get_json = real_get
+
+
+def test_read_only_writes_only_the_cache_and_build_only_asks_nobody():
+    BOARDS["lumenfield"] = [gh_job(1, "Data Analyst", "Chicago, IL"), gh_job(8, "Operations Analyst", "Denver, CO")]
+    BOARDS["quillstone"] = [gh_job(10, "Software Engineer, New Grad", "Austin, TX")]
+    jf = TMP / "out" / "jobs.v1.jsonl.gz"
+    assert runit()[0] == 0
+    before = jf.read_bytes()
+    BOARDS["lumenfield"] = [gh_job(1, "Data Analyst", "Chicago, IL"), gh_job(9, "Pricing Analyst", "Denver, CO")]
+    code, out = runit("--read-only")
+    assert code == 0 and jf.read_bytes() == before and "nothing was built" in out, out
+    CALLS.clear()
+    code, out = runit("--build-only", "--fresh-hours", "20")
+    r = rows()
+    assert code == 0 and CALLS == [], CALLS
+    assert r["lumenfield analytics|pricing analyst"]["status"] == "open"
+    assert r["lumenfield analytics|operations analyst"]["status"] == "closed", "its board was read just now and no longer has it"
+    # a board read long ago: its jobs are used, nothing of it is closed
+    b = LIST[0]
+    e = boards.read_cache(b)
+    e["read_at"], e["jobs"] = time.time() - 30 * 3600, {k: v for k, v in e["jobs"].items() if v["title"] != "Pricing Analyst"}
+    boards.write_cache(b, e)
+    assert runit("--build-only", "--fresh-hours", "20")[0] == 0
+    assert rows()["lumenfield analytics|pricing analyst"]["status"] == "open", "an old answer closes nothing"
+    with contextlib.redirect_stderr(io.StringIO()):
+        try:
+            runit("--build-only", "--read-only")
+            raise AssertionError("both halves at once were accepted")
+        except SystemExit as x:
+            assert x.code == 2
+
+
+def test_building_does_not_wait_for_reading_and_two_of_a_kind_do_not_run_together():
+    live = json.dumps({"pid": os.getpid(), "started": time.time()})
+    rl, bl = common.WORK / "read.lock", common.WORK / "run.lock"
+    try:
+        rl.write_text(live)                                         # somebody reads the boards
+        assert runit("--read-only")[0] == 3 and runit()[0] == 3
+        assert runit("--build-only", "--fresh-hours", "20")[0] == 0
+        rl.unlink()
+        bl.write_text(live)                                         # somebody builds
+        assert runit("--build-only")[0] == 3 and runit("--read-only")[0] == 0
+    finally:
+        rl.unlink(missing_ok=True)
+        bl.unlink(missing_ok=True)
+    assert runit()[0] == 0 and not rl.exists() and not bl.exists()
 
 
 if __name__ == "__main__":

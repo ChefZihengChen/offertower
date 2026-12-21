@@ -332,7 +332,7 @@ async function main() {
   const runId = `${new Date(startedAt).toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}-${process.pid}`;
   const status = { runId, trigger, ...(why ? { why } : {}), tool: String(config.tool ?? ""), startedAt, finishedAt: 0, ok: false, reason: null, stopped: false, paused: false, noJobs: false,
     read: 0, updates: 0, dropped: 0, repeated: 0, aiRuns: 0, lastSuccessAt: typeof prev.lastSuccessAt === "number" ? prev.lastSuccessAt : null,
-    reported: Array.isArray(prev.reported) ? prev.reported : [] };
+    reported: Array.isArray(prev.reported) ? prev.reported : [], ...(typeof prev.receiptsAt === "number" ? { receiptsAt: prev.receiptsAt } : {}) };
   run.status = status;
   run.prev = prev;
   run.startedAt = startedAt;
@@ -351,7 +351,10 @@ async function main() {
     const jobsFile = readJson(at("jobs.json"));
     if (!jobsFile || !Array.isArray(jobsFile.jobs)) return fail("other");
     const jobs = jobsFile.jobs.filter((j) => j && Number.isSafeInteger(j.card) && typeof j.company === "string");
-    if (!jobs.length) return end({ ok: true, noJobs: true });
+    // nothing applied to yet: there is still something to look for, letters that confirm an application the user never marked (`receipts`: the web app
+    // that wrote the list takes those in; one of an older version does not)
+    const receipts = jobsFile.receipts === true;
+    if (!jobs.length && !receipts) return end({ ok: true, noJobs: true });
     if (typeof jobsFile.openedAt === "number" && startedAt - jobsFile.openedAt > C.PAUSE_AFTER_DAYS * DAY) return end({ ok: true, paused: true });
 
     const tool = String(config.tool ?? "");
@@ -364,7 +367,8 @@ async function main() {
     if (stopIfRequested()) return;   // before anything is read or the AI is called
     const today = C.ymdDash(startedAt);
     const after = C.afterMs(prev.lastSuccessAt, startedAt);
-    const queries = C.searchQueries(jobs, after);
+    // the first check that looks for confirmation letters looks 30 days back for them, also when checks have run before
+    const queries = C.searchQueries(jobs, after, { receiptsAfter: typeof prev.receiptsAt === "number" ? after : C.afterMs(null, startedAt) });
     const prompt = C.buildPrompt({ jobs, queries, today, lang: config.lang === "en" ? "en" : "zh" });
     const env = C.minimalEnv(process.env, bin);
     fs.mkdirSync(at("work"), { recursive: true, mode: 0o700 });
@@ -431,6 +435,8 @@ async function main() {
     }
     if (!best.answer) return fail(best.fail);
     const answer = best.answer;
+    // a web app of an older version cannot take in letters about applications that are not in its list
+    if (!receipts) answer.updates = answer.updates.filter((u) => u.company === undefined);
     // what an earlier run reported is not written or announced again
     if (stopIfRequested()) return;   // before the inbox file is written
     const filteredAt = Date.now();
@@ -442,10 +448,11 @@ async function main() {
       // stop: the stop numbers this run began under (the web app throws the file away when they are not the same any more);
       // rollback: what status.json said before this run, to put back when the file is thrown away (the emails are then read again later)
       writeJson(run.inboxFile, { version: 1, runId, at: startedAt, tool, stop: run.stamp, filteredAt,
-        rollback: { lastSuccessAt: typeof prev.lastSuccessAt === "number" ? prev.lastSuccessAt : null, reported: Array.isArray(prev.reported) ? prev.reported : [] }, updates: f.fresh, seen: answer.seen ?? [] });
+        rollback: { lastSuccessAt: typeof prev.lastSuccessAt === "number" ? prev.lastSuccessAt : null, reported: Array.isArray(prev.reported) ? prev.reported : [],
+          receiptsAt: typeof prev.receiptsAt === "number" ? prev.receiptsAt : null }, updates: f.fresh, seen: answer.seen ?? [] });
     }
     if (stopIfRequested()) return;   // pressed while the file was written: it is taken away again
-    end({ ok: true, read: answer.read, updates: f.fresh.length, dropped: answer.dropped + answer.incomplete, repeated: f.repeated, reported: f.reported });
+    end({ ok: true, read: answer.read, updates: f.fresh.length, dropped: answer.dropped + answer.incomplete, repeated: f.repeated, reported: f.reported, ...(receipts ? { receiptsAt: startedAt } : {}) });
     // the run is over: the lock goes before the notice (a "stop" now finds nothing to stop), the notice is only a notice
     dropLock();
     run.finished = true;
