@@ -1201,10 +1201,20 @@ test("'stop all AI' while run.py writes its files: it is not killed (a cut betwe
   } finally { writeHold = 0; runMs = 60; await guard.resume().catch(() => {}); await s5.close(); }
 });
 
+/** The shared fake server was closed on purpose by a test above: the last tests have one of their own. */
+let own = null;
+after(() => own?.close());
+async function ownServer() {
+  own ??= await server({ files: { workday: parquet(f.workday), amazon: parquet(f.amazon) }, generatedAt: iso(NOW - 3600e3) });
+  process.env.OJ_EXTRA_BASE = own.base;
+}
+
 test("'update automatically from now on' is kept only when Download is pressed, never while the question is still open", async () => {
   await idle();
-  srv.generatedAt = iso(NOW - 1800e3);
+  await ownServer();
+  clean();
   await reset({ extraPromptDay: "2020-01-01" });
+  const parquetAsks = () => own.log.filter((l) => l.path.endsWith(".parquet")).length;
   const R = await import("../src/lib/refresh.ts");
   assert.equal((await F.visit()).show, "modal");
   // the question is open and the box is ticked: the page keeps that to itself; leaving by "not today" (or Esc) saves nothing
