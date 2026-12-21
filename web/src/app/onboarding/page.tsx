@@ -1,5 +1,6 @@
 import { ensureProfile, requireUser } from "@/lib/auth";
-import { getFacts, getProfile } from "@/lib/feed";
+import { answers as savedAnswers } from "@/lib/answers-server";
+import { getFacts, getProfile, LOCAL_ZONE } from "@/lib/feed";
 import { plan, planView } from "@/lib/interview";
 import { getT } from "@/lib/locale";
 import { titled } from "@/lib/page-title";
@@ -10,7 +11,7 @@ export default async function OnboardingPage() {
   const user = await requireUser();
   await ensureProfile(user.id);
   const { locale } = await getT();
-  const [p, facts] = await Promise.all([getProfile(user.id), getFacts(user.id)]);
+  const [p, facts, saved] = await Promise.all([getProfile(user.id), getFacts(user.id), savedAnswers.list(user.id, LOCAL_ZONE)]);
   return (
     <div className="mx-auto max-w-5xl px-4 py-6">
       <Onboarding
@@ -18,6 +19,7 @@ export default async function OnboardingPage() {
         profile={p!}
         email={user.email ?? ""}
         factCount={facts.length}
+        answers={saved}
         plan={planView(plan(facts, p!.onboarding?.interview ?? {}))}
       />
     </div>

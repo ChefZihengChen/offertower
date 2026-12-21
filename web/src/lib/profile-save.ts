@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { json, q } from "@/lib/db";
 import { getProfile } from "@/lib/feed";
 import { FUNCTION, PLACES, SEEKING, VISA } from "@/lib/labels";
+import { codeIn, readPhone } from "@/lib/phone";
 import { checkSoon } from "@/lib/refresh";
 import { headerProblem, missingRequired, timeZoneOf } from "@/lib/required";
 import { mergeVoluntary } from "@/lib/voluntary";
@@ -27,6 +28,7 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
   const onb: Record<string, unknown> = {};
   let noticeRead = false;
   let fetchNow = false;
+  let assumedUs = false;   // the phone came without a country code and was read as a US number
   const str = (v: unknown, n = 120) => (typeof v === "string" ? v.trim().slice(0, n) || null : null);
 
   if ("needs_sponsor" in b) put("needs_sponsor", typeof b.needs_sponsor === "boolean" ? b.needs_sponsor : null);
@@ -133,8 +135,14 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
     // along with the one it changes); to empty one, send it as an empty string
     const was = ((await q<{ h: Record<string, unknown> | null }>("select resume_header as h from profiles where user_id = $1", [u.id]))[0]?.h ?? {}) as Record<string, unknown>;
     const header = Object.fromEntries(["name", "email", "phone", "linkedin", "location", "website"].map((k) => [k, str(k in h ? h[k] : was[k], 200) ?? ""]));
-    const problem = headerProblem(header);
+    const onFile = typeof was.phone === "string" ? was.phone.trim() : "";
+    const problem = headerProblem(header, onFile);
     if (problem) return bad(problem);
+    // a number that is new here is written in one way ("+1 617 555 0123"); the one on file stays as it is until the user changes it
+    if (header.phone && header.phone !== onFile) {
+      const r = readPhone(header.phone);
+      if (r.ok) { assumedUs = r.code === "1" && !codeIn(header.phone); header.phone = r.value; }
+    }
     put("resume_header", json(header), "::jsonb");
   }
   if (Object.keys(onb).length || noticeRead || dropF1Work) {
@@ -162,5 +170,6 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
     apply_auth: applyAuth(p.onboarding), f1_work: f1Work(p.onboarding), email_alerts: p.onboarding?.email_alerts ?? null,
     notice_read_at: p.onboarding?.notice_read_at ?? null,
     ...(Object.keys(unknownValues).length ? { not_saved_values: unknownValues, not_saved_note: "These values are not ones the app knows, so they were left out; the rest was saved. Use the lists in `profile get` (allowed)." } : {}),
+    ...(opts.fromAgent && assumedUs ? { phone_note: "The phone had no country code, so it was saved as a US number (+1). If it is not a US number, send it again with + and the country code." } : {}),
     ...(ignored.length ? { ignored, ignored_note: "There is no daily goal or list view any more: these were not saved." } : {}) });
 }

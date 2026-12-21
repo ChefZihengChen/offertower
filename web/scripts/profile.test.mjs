@@ -40,6 +40,7 @@ test("a header problem is one fixed code, and Chinese characters are named as th
   assert.equal(R.headerProblem({ ...ok, name: "周林" }), "name_not_latin");
   assert.equal(R.headerProblem({ ...ok, email: "lin@school" }), "email_invalid");
   assert.equal(R.headerProblem({ ...ok, email: "" }), "email_invalid");
+  assert.equal(R.headerProblem({ ...ok, phone: "617 555" }), "phone_invalid");
   assert.equal(R.headerProblem({ ...ok, location: "波士顿" }), "header_not_latin");
   assert.equal(R.headerProblem({ name: "Lin Zhou", email: "lin@example.edu" }), null, "phone, LinkedIn and city may be left empty");
 });

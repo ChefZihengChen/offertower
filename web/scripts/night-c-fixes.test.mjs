@@ -66,7 +66,9 @@ test("an email with job choices does not say its sender is unknown to the user; 
 test("the form that changes a fact has a visible label over every box", () => {
   const f = src("app/profile/ProfileForms.tsx");
   for (const word of ["公司 / 学校 / 项目", "职位 / 学位 / 名称", "开始", "结束"]) assert.ok(f.includes(`<span className={labelText}>{`) && f.includes(word));
-  assert.equal((f.match(/<span className=\{labelText\}>/g) ?? []).length, 6);
+  // six, and "放到哪一段" for an accomplishment
+  assert.equal((f.match(/<span className=\{labelText\}>/g) ?? []).length, 7);
+  assert.ok(f.includes(`<span className={labelText}>{t("放到哪一段"`));
   // the box of the fact itself is one of them
   assert.ok(f.includes("事实（一句话）") && f.includes("The fact (one sentence)"));
 });

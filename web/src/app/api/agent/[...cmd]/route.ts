@@ -143,7 +143,9 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
             // the AI action log keeps this code: it must not name the CPT/OPT answer (a refusal of it would say what the status is), so that one is a plain "bad_value"
             code: b.error === "bad_f1_work" ? "bad_value" : b.error,
             message: b.error === "bad_f1_work" ? "Nothing was saved. That value cannot be saved: send what the user said as approved, not_yet or unsure (or null to clear it), and only while their status is F-1."
-              : b.error === "bad_visa_status" ? `Nothing was saved. visa_status is not one the app knows. Use one of: ${(b.valid as string[]).join(", ")} (F-1 is f1_student), or null to clear it.` : "Nothing was saved.",
+              : b.error === "bad_visa_status" ? `Nothing was saved. visa_status is not one the app knows. Use one of: ${(b.valid as string[]).join(", ")} (F-1 is f1_student), or null to clear it.`
+              : b.error === "phone_invalid" ? "Nothing was saved. The phone does not fit its country: +1 and 10 digits (neither the area code nor the next three digits start with 0 or 1), +86 and 11 digits starting with 1, or + and the country code with 8 to 15 digits in all. Ask the user for the number; never fill in digits yourself."
+              : "Nothing was saved.",
             ...(b.error === "bad_visa_status" ? { valid: b.valid } : {}),
             ...(b.error === "bad_values" ? { field: b.field, not_known: b.not_known, valid: b.valid, nothing_saved: true,
               reason: b.reason ?? "all_unknown",

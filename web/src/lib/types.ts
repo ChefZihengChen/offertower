@@ -141,6 +141,10 @@ export type Fact = {
   // heading, dates_told are the dates on file when another fact's (by) count.
   content: { statement: string; org?: string | null; role?: string | null; start?: string | null; end?: string | null; numbers?: string[]; quote?: string | null;
              /** the user's own name for a kind of fact (kind "other"): "Certificates"; lib/fact-kinds.ts */ category?: string | null;
+             /** What the user decided about it on the profile page (lib/fact-groups.ts): the fact it stands under; the ones that look like the same
+              *  degree and are not; the dates of a degree to leave out. merged: the fact that was merged into this one, until this one is changed
+              *  (on file with both as they were, for Undo: lib/facts-merge.ts; everywhere else only its number). */
+             under?: number | null; apart?: number[]; no_dates?: ("start" | "end")[]; merged?: { id: number };
              en?: string | null; org_orig?: string | null; role_orig?: string | null; was?: Was[];
              quote_before?: string | null; gone_dates?: string[]; dates_told?: { start: string | null; end: string | null; by: number } };
   source_turn: number | null;
