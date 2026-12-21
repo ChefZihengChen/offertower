@@ -30,8 +30,8 @@ const IS = {
   relocate: ["Are you willing to relocate?", "Would you be willing to relocate for this role?", "Are you open to relocation?", "Are you willing to relocate if required?",
     "Would you consider relocating?", "Are you willing to relocate for this position? *", "Will you relocate?", "Are you willing to move?", "Are you willing to relocate (Yes/No)"],
   travel: ["Are you willing to travel?", "Are you able to travel for work?", "Are you willing to travel as needed?", "Can you travel?", "Would you be willing to travel for business?"],
-  night_shift: ["Are you able to work night shifts?", "Are you willing to work nights?", "Can you work evenings?", "Are you willing to work overnight shifts as needed?"],
-  weekend_work: ["Are you available to work weekends?", "Are you willing to work on weekends as needed?", "Will you be able to work holidays?", "Are you able to work weekend shifts?"],
+  night_shift: ["Are you able to work night shifts?", "Are you willing to work nights?", "Are you willing to work overnight shifts as needed?"],
+  weekend_work: ["Are you available to work weekends?", "Are you willing to work on weekends as needed?", "Are you able to work weekend shifts?"],
   return_school: ["Will you be returning to school after this internship?", "Do you plan to return to school after the internship?", "Are you planning to return to school in the fall?",
     "Are you returning to school after your internship?", "Will you be going back to school after the summer?",
     "Do you plan to return to school after the internship ends?", "Do you plan to return to school after your internship ends?"],
@@ -50,9 +50,14 @@ const IS = {
 test("each common question is known by its whole sentence", () => {
   for (const [key, labels] of Object.entries(IS)) for (const l of labels) assert.equal(recognizeAnswer(l), key, l);
   // "nights and weekends" asks two kinds at once: no single kind, both of the two
-  for (const l of ["Are you able to work nights and weekends?", "Are you willing to work evenings and/or weekends?", "Are you able to work nights, weekends and holidays?"]) {
+  for (const l of ["Are you able to work nights and weekends?", "Are you willing to work nights and/or weekends?", "Are you able to work overnight shifts and weekends?"]) {
     assert.deepEqual(recognizeAnswers(l), ["night_shift", "weekend_work"], l);
     assert.equal(recognizeAnswer(l), null, l);
+  }
+  // evenings and holidays are neither kind: alone or among the others, the question is not answered from the saved ones
+  for (const l of ["Can you work evenings?", "Will you be able to work holidays?", "Are you willing to work weekends and holidays?", "Are you able to work nights, weekends and holidays?", "Are you willing to work evenings and/or weekends?"]) {
+    assert.deepEqual(recognizeAnswers(l), ["other_shift"], l);
+    assert.equal(recognizeAnswer(l), "other_shift", l);
   }
   // every kind of the list is covered by these cases
   for (const c of CATS) if (c.key !== "salary") assert.ok(IS[c.key]?.length >= 2, c.key);
@@ -187,8 +192,8 @@ test("nights and weekends are two kinds: each is saved and filled on its own; a 
   const weekendOnly = { weekend_work: yes }, nightNo = { night_shift: no };
   const fill = (label, mem) => ask(raw("w", label, "select", ["Yes", "No"]), mem);
   // "weekends can work" does not answer the night-shift question, and "no nights" does not answer the weekend one
-  for (const l of ["Are you able to work night shifts?", "Are you willing to work nights?", "Can you work evenings?"]) { const x = fill(l, weekendOnly); assert.deepEqual([x.kind !== "profile", x.value, x.source !== "memory"], [true, "", true], l); }
-  for (const l of ["Are you willing to work weekends?", "Will you be able to work holidays?", "Are you available to work weekends?"]) { const x = fill(l, nightNo); assert.deepEqual([x.kind !== "profile", x.value, x.source !== "memory"], [true, "", true], l); }
+  for (const l of ["Are you able to work night shifts?", "Are you willing to work nights?"]) { const x = fill(l, weekendOnly); assert.deepEqual([x.kind !== "profile", x.value, x.source !== "memory"], [true, "", true], l); }
+  for (const l of ["Are you willing to work weekends?", "Are you available to work weekends?"]) { const x = fill(l, nightNo); assert.deepEqual([x.kind !== "profile", x.value, x.source !== "memory"], [true, "", true], l); }
   assert.equal(fill("Are you willing to work weekends?", weekendOnly).value, "Yes");
   assert.equal(fill("Are you able to work night shifts?", nightNo).value, "No");
   // both asked at once
@@ -698,4 +703,77 @@ test("the same answer said again: the AI's new words replace the saved words; a 
   const twice = await store.set(U, "travel", { answer: "Yes" }, 3, "user", undefined, "UTC");
   assert.equal(twice.unchanged, true, "the user's own, again: nothing new");
   await reset();
+});
+
+// ------------------------------------------------------------------------------------------------ round 4: words of range, evenings and holidays
+
+const YN_KINDS = CATS.filter((c) => c.kind === "yesno").map((c) => c.key);
+test("a word of range or frequency makes a partial answer: it is accepted only inside a fixed standing answer, never beside a no or a yes", () => {
+  const partial = [["weekend_work", "I can't work every weekend", "No"], ["weekend_work", "不能所有周末都上班", "No"], ["remote", "不想全远程", "No"], ["onsite", "不能全坐班", "No"],
+    ["travel", "不能每次都出差", "No"], ["travel", "not always", "No"], ["weekend_work", "not every weekend", "No"], ["travel", "I can travel but not always", "Yes"]];
+  for (const [k, s, a] of partial) assert.equal(plainYesNo(k, s, a), false, `${k} | ${s} | ${a}`);
+  const fixedYes = ["都答是", "那就都答是吧", "每张表都答是", "全部答是", "全都选是", "每次都填是", "哪里都行", "都可以", "都愿意", "always yes", "yes to all", "yes for every form", "yes for each form", "Yes, always", "anywhere", "每张表都答 是"];
+  const fixedNo = ["都答否", "每张表都答否", "全部答否", "一律不", "都不愿意", "都不行", "always no", "no to all", "no for every form", "no for all forms", "no, always"];
+  for (const k of YN_KINDS) {
+    for (const s of fixedYes) assert.equal(plainYesNo(k, s, "Yes"), true, `${k} | ${s} | Yes`);
+    for (const s of fixedNo) assert.equal(plainYesNo(k, s, "No"), true, `${k} | ${s} | No`);
+    for (const s of fixedYes) assert.equal(plainYesNo(k, s, "No"), false, `${k} | ${s} | No (wrong way)`);
+  }
+});
+
+test("combination: every {negation} x {range word} x {topic} and every {positive} x {condition word} is turned away, in Chinese and English", () => {
+  const TOPIC = { relocate: ["relocate", "搬家"], travel: ["travel", "出差"], night_shift: ["nights", "夜班"], weekend_work: ["weekends", "周末"], return_school: ["go back to school", "回学校"],
+    full_time: ["full time", "全职"], part_time: ["part time", "兼职"], onsite: ["in the office", "坐班"], remote: ["remotely", "远程"], driver_license: ["license", "驾照"], own_car: ["car", "车"] };
+  const NEG_EN = ["I can't", "I cannot", "I do not want to", "I won't", "no, I can't", "not"], NEG_ZH = ["不能", "不想", "不愿意", "不会", "没法", "不"];
+  const RANGE_EN = ["every", "each", "all", "always", "all the time", "any", "whenever", "anywhere", "everywhere", "full", "fully"];
+  const RANGE_ZH = ["每", "每次", "所有", "全部", "全", "都", "一直", "总是", "任何", "随时", "完全", "全程"];
+  const COND_EN = ["but", "if", "unless", "only", "except", "when", "as long as", "depends", "maybe", "probably", "sometimes", "for now", "after graduation", "if paid", "within the US", "in California", "up to 25%"];
+  const COND_ZH = ["但是", "如果", "除非", "只", "除了", "看情况", "应该", "也许", "有时", "暂时", "毕业后", "给钱的话", "只在加州", "最多", "不过", "要看"];
+  const POS_EN = ["I can", "yes, I can", "I am willing to", "sure,"], POS_ZH = ["可以", "愿意", "能", "是的，可以"];
+  let n = 0;
+  for (const k of YN_KINDS) for (const [en, zh] of [TOPIC[k]]) {
+    for (const neg of NEG_EN) for (const r of RANGE_EN) { n++; assert.equal(plainYesNo(k, `${neg} ${r} ${en}`, "No"), false, `${k} | ${neg} ${r} ${en}`); assert.equal(plainYesNo(k, `${neg} ${en} ${r}`, "No"), false, `${k} | ${neg} ${en} ${r}`); }
+    for (const neg of NEG_ZH) for (const r of RANGE_ZH) { n++; assert.equal(plainYesNo(k, `${neg}${r}${zh}`, "No"), false, `${k} | ${neg}${r}${zh}`); assert.equal(plainYesNo(k, `${neg}${zh}${r}`, "No"), false, `${k} | ${neg}${zh}${r}`); }
+    for (const pos of POS_EN) for (const c of COND_EN) { n++; assert.equal(plainYesNo(k, `${pos} ${en} ${c}`, "Yes"), false, `${k} | ${pos} ${en} ${c}`); assert.equal(plainYesNo(k, `${pos} ${c} ${en}`, "Yes"), false, `${k} | ${pos} ${c} ${en}`); }
+    for (const pos of POS_ZH) for (const c of COND_ZH) { n++; assert.equal(plainYesNo(k, `${pos}${zh}，${c}`, "Yes"), false, `${k} | ${pos}${zh}，${c}`); assert.equal(plainYesNo(k, `${pos}${c}${zh}`, "Yes"), false, `${k} | ${pos}${c}${zh}`); }
+  }
+  assert.ok(n > 2500, `only ${n} combinations`);
+});
+
+test("evenings and holidays belong to neither night shifts nor weekends: the question is the user's, and a saved answer never mentions them", () => {
+  assert.deepEqual(CATS.find((c) => c.key === "weekend_work").name, { zh: "是否接受周末上班", en: "Weekends" });
+  assert.deepEqual(ANSWER_NAMES[CATS.findIndex((c) => c.key === "weekend_work")], { zh: "是否接受周末上班", en: "Weekends" });
+  for (const [k, s] of [["weekend_work", "节假日可以"], ["weekend_work", "周末和节假日都可以"], ["weekend_work", "holidays ok"], ["weekend_work", "yes, weekends and holidays"], ["night_shift", "傍晚可以"], ["night_shift", "晚上可以"], ["night_shift", "evenings are fine, yes"], ["night_shift", "yes to evenings and nights"], ["weekend_work", "假期可以"]])
+    assert.equal(plainYesNo(k, s, "Yes"), false, `${k} | ${s}`);
+  assert.equal(plainYesNo("night_shift", "夜班可以", "Yes"), true);
+  assert.equal(plainYesNo("weekend_work", "周末可以", "Yes"), true);
+  const mem = { night_shift: { answer: "Yes", data: null, expired: false }, weekend_work: { answer: "Yes", data: null, expired: false } };
+  for (const l of ["Are you willing to work weekends and holidays?", "Can you work evenings?", "Are you able to work nights, weekends and holidays?", "Will you be able to work holidays?", "Are you willing to work evenings and/or weekends?"]) {
+    const x = ask(raw("sh", l, "select", ["Yes", "No"]), mem);
+    assert.deepEqual([l, x.kind, x.value, x.hint?.code], [l, "user", "", "memory_shift"]);
+  }
+  const text = ask(raw("sh2", "Can you work evenings?", "text"), mem);
+  assert.deepEqual([text.kind, text.hint?.code], ["user", "memory_shift"]);
+  // nothing saved for either: the question goes on as before (no saved-answer note)
+  assert.notEqual(ask(raw("sh3", "Can you work evenings?", "select", ["Yes", "No"]), {}).hint?.code, "memory_shift");
+});
+
+test("round 4 smaller tightenings: not answering, return to school, license and car, question numbers, month-only dates, start phrases, pay words", () => {
+  for (const s of ["不填", "不答", "不选", "不想答", "不用答", "不回答"]) for (const k of ["relocate", "travel", "return_school"]) assert.equal(plainYesNo(k, s, "No"), false, `${k} | ${s}`);
+  for (const [k, s, a] of [["return_school", "要工作", "Yes"], ["return_school", "回去上班", "Yes"], ["driver_license", "会有驾照", "Yes"], ["driver_license", "I will get a license", "Yes"], ["own_car", "I will get a car", "Yes"], ["own_car", "会有车", "Yes"], ["travel", "1 trip, sure", "Yes"], ["travel", "1 trip", "Yes"]])
+    assert.equal(plainYesNo(k, s, a), false, `${k} | ${s} | ${a}`);
+  for (const [k, s, a] of [["return_school", "回去读书", "Yes"], ["return_school", "会回学校", "Yes"], ["return_school", "要回去", "Yes"], ["driver_license", "有驾照", "Yes"], ["own_car", "有车", "Yes"], ["travel", "3 愿意", "Yes"], ["travel", "3. sure", "Yes"], ["travel", "12 不行", "No"]])
+    assert.equal(plainYesNo(k, s, a), true, `${k} | ${s} | ${a}`);
+  const T = "2026-12-20";
+  const start = (answer, said) => startAnswerOk(answer, said, T).ok;
+  for (const [a, s] of [["May 20, 2027", "2 五月二十号"], ["May 20, 2027", "5 月 20 号到岗"], ["Immediately", "I'm available now"], ["Immediately", "Im available now"], ["May 20, 2027", "I'm available from May 20, 2027"],
+    ["Two weeks after an offer", "拿到 offer 两周后"], ["Two weeks after an offer", "录用后 2 周"], ["Two weeks after an offer", "收到offer两周后"], ["Two weeks after an offer", "录用后两周"], ["January 2027", "明年一月"], ["January 2027", "January 2027"]])
+    assert.equal(start(a, s), true, `${a} | ${s}`);
+  for (const [a, s] of [["January 2027", "明年一月不行"], ["January 2027", "明年一月，除非有事"], ["January 2027", "January 2027 maybe"], ["Two weeks after an offer", "两周后"], ["Two weeks after an offer", "两周后要考试"], ["May 20, 2027", "5月20号以后不行"]])
+    assert.equal(start(a, s), false, `${a} | ${s}`);
+  for (const l of ["Current and expected salary", "Expected vs current salary", "Current vs. desired pay", "What are you currently making and what are your salary expectations?", "Current / desired compensation"]) assert.equal(isPastPay(l), true, l);
+  for (const l of ["Current or expected degree", "Current/desired location", "Current GPA / expected GPA", "Expected graduation date", "Current or desired job title", "Desired salary", "Expected salary"]) assert.equal(isPastPay(l), false, l);
+  // "rate" is not always a pay: a rate of return or a bare "target rate" is not the salary question
+  for (const l of ["Expected rate of return", "Target rate", "Desired rate of return"]) assert.notEqual(classify([raw("r", l)], { ...K, memory: { salary: { answer: "", data: { mode: "fixed", min: 100000, max: 110000, period: "year" }, expired: false } } }, {})[0].value, "100000-110000", l);
+  for (const l of ["Desired hourly rate", "Expected pay rate", "Desired salary", "Expected hourly wage"]) assert.equal(ask(raw("r2", l), { salary: { answer: "", data: { mode: "fixed", min: 45, max: 50, period: "hour" }, expired: false } }).source, "memory", l);
 });

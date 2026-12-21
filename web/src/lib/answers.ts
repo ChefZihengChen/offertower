@@ -35,7 +35,7 @@ export const CATS: Cat[] = [
   { key: "relocate", kind: "yesno", name: { zh: "是否愿意搬家", en: "Willing to relocate" }, sample: "Are you willing to relocate?", fallback: OPEN },
   { key: "travel", kind: "yesno", name: { zh: "是否接受出差", en: "Willing to travel" }, sample: "Are you willing to travel?", fallback: OPEN },
   { key: "night_shift", kind: "yesno", name: { zh: "是否接受夜班", en: "Night shifts" }, sample: "Are you able to work night shifts?", fallback: OPEN },
-  { key: "weekend_work", kind: "yesno", name: { zh: "是否接受周末、节假日上班", en: "Weekends and holidays" }, sample: "Are you willing to work weekends?", fallback: OPEN },
+  { key: "weekend_work", kind: "yesno", name: { zh: "是否接受周末上班", en: "Weekends" }, sample: "Are you willing to work weekends?", fallback: OPEN },
   { key: "return_school", kind: "yesno", stale: true, interns: true, name: { zh: "实习结束后是否返校", en: "Back to school after the internship" }, sample: "Will you be returning to school after this internship?", fallback: OPEN },
   { key: "full_time", kind: "yesno", name: { zh: "能否全职", en: "Available full-time" }, sample: "Are you available to work full-time?", fallback: OPEN },
   { key: "part_time", kind: "yesno", name: { zh: "能否兼职", en: "Available part-time" }, sample: "Are you available to work part-time?", fallback: OPEN },
@@ -110,14 +110,16 @@ export function isPastPay(label: string): boolean {
   // the pay they have or had: they are taken out, and what is left is read
   const L0 = label.toLowerCase(), NOW = "(?:current|currently|present|previous|prior|last|most recent)", HOPE = "(?:expected|desired|target|requested|preferred|expectations?)";
   // both at once ("Current and expected salary", "Current / desired pay"): the person's own, as the current one is asked for too
-  if (new RegExp(`\\b${NOW}\\b[^.?]{0,12}?(?:\\band\\b|&|/|,|\\bor\\b|\\+)\\s*${HOPE}\\b|\\b${HOPE}\\b[^.?]{0,12}?(?:\\band\\b|&|/|,|\\bor\\b|\\+)\\s*${NOW}\\b`).test(L0)) return true;
+  // (only where a pay word is there: "Current or expected degree", "Current/desired location" are not about pay)
+  const CONN = "(?:\\band\\b|&|/|,|\\bor\\b|\\+|\\bvs\\.?|\\bversus\\b)";
+  if (new RegExp(`\\b${PAY_WORD}`).test(L0) && new RegExp(`\\b${NOW}\\b[^.?]{0,12}?${CONN}\\s*${HOPE}\\b|\\b${HOPE}\\b[^.?]{0,12}?${CONN}\\s*${NOW}\\b`).test(L0)) return true;
   const s = L0
     .replace(new RegExp(`\\b${PAY_WORD}s? (?:expectations?|requirements?)\\b`, "g"), " ")
     .replace(new RegExp(`\\b(?:desired|expected|target|requested|minimum|preferred)\\b(?: [\\w-]+){0,2}? ${PAY_WORD}\\b`, "g"), " ");
   // a history of pay, or what the pay was / is / used to be, is the person's own whatever else the sentence says
   if (new RegExp(`\\b${PAY_WORD}s? history\\b|\\bhistory of (?:your )?${PAY_WORD}\\b|\\bwhat (?:was|were|is|are) your (?:\\w+ ){0,3}${PAY_WORD}\\b|\\bhow much (?:do|did|are|were) you (?:make|making|earn|earning|paid)\\b`).test(s)) return true;
   // what the person earns now: "What do you currently earn?", "Current total comp", "CTC (current)"
-  if (/\b(?:currently|now|presently)\s+(?:earn|make|paid)\b|\bwhat (?:do|did) you (?:currently |now )?(?:earn|make)\b|\b(?:current|present|previous|prior|last|most recent)\s+comp\b(?!\s*(?:sci|science))|\bctc\b[^.?]{0,12}\b(?:current|present|previous|last)\b/.test(s)) return true;
+  if (/\b(?:currently|now|presently)\s+(?:earn|make|paid|making|earning)\b|\bwhat (?:do|did) you (?:currently |now )?(?:earn|make)\b|\b(?:current|present|previous|prior|last|most recent)\s+comp\b(?!\s*(?:sci|science))|\bctc\b[^.?]{0,12}\b(?:current|present|previous|last)\b/.test(s)) return true;
   return new RegExp(`\\b${PAST_WORD}\\b[^.?]{0,24}\\b${PAY_WORD}\\b`).test(s) || new RegExp(`\\b${PAY_WORD}\\b[^.?]{0,30}\\b(?:at|in|from|with) (?:your |the )?(?:current|present|previous|last|most recent)\\b`).test(s);
 }
 
@@ -214,9 +216,9 @@ function withoutDays(said: string): string {
     .replace(/\d{1,2}(?:st|nd|rd|th)? (?:of )?([A-Za-z]{3,9}\.?)(?:,? \d{4})?(?!\d)/g, (m, w: string) => (mon(w) ? " " : m))
     .replace(/(?<!\d)\d{1,2}\s*月\s*\d{1,2}\s*[日号號]?/g, " ")
     .replace(/(?<![\d/])\d{1,2}\s*\/\s*\d{1,2}(?![\d/])/g, " ")
-    .toLowerCase().replace(/[^a-z0-9\u3007\u3400-\u9fff]+/g, " ").trim();
+    .toLowerCase().replace(/['’‘`]/g, "").replace(/[^a-z0-9\u3007\u3400-\u9fff]+/g, " ").trim();
 }
-const DAY_FILL = ["最早", "明年", "今年","我", "可以", "能", "都", "的", "了", "啊", "呀", "吧", "哦", "嗯", "就", "到岗", "上班", "开始", "入职", "请", "谢谢", "i", "can", "could", "start", "starting", "begin", "on", "from", "available", "am", "is", "will", "be", "to", "the", "my", "please", "thanks", "earliest", "date", "day", "at", "in", "of", "a", "an"];
+const DAY_FILL = ["最早", "明年", "今年","我", "可以", "能", "都", "的", "了", "啊", "呀", "吧", "哦", "嗯", "就", "到岗", "上班", "开始", "入职", "请", "谢谢", "i", "im", "can", "could", "start", "starting", "begin", "on", "from", "available", "am", "is", "will", "be", "to", "the", "my", "please", "thanks", "earliest", "date", "day", "at", "in", "of", "a", "an"];
 /** The user's words about a day hold nothing more than the day itself and plain filler ("最早 2027 年 5 月 20 号", "I can start on May 20, 2027"). */
 const onlyTheDay = (said: string) => scanWords(withoutDays(said), DAY_FILL.map((w) => [w, "fill"] as [string, string]).sort((a, b) => b[0].length - a[0].length)) !== null;
 /** The day (YYYY-MM-DD) is one the user's words name: with its year, or, when the words give no year for it, by month and day. */
@@ -251,6 +253,14 @@ function monthsIn(said: string, today?: string): Set<string> {
   for (const x of s.matchAll(/(?<![\d/])(\d{1,2})\s*\/\s*(\d{4})(?!\d)/g)) add(+x[2], +x[1]);
   return out;
 }
+/** The user's words about a month hold nothing more than the month and plain filler ("明年一月不行" holds more). */
+function onlyTheMonth(said: string): boolean {
+  const s = zhDigits(said).replace(/\s+/g, " ")
+    .replace(/(今年|明年)\s*\d{1,2}\s*月/g, " ").replace(/([A-Za-z]{3,9})\.?,? \d{4}(?!\d)/g, (m, w: string) => (MONTHS.includes(w.slice(0, 3).toLowerCase()) ? " " : m))
+    .replace(/\d{4}\s*[-/.年]\s*\d{1,2}\s*月?(?!\d)/g, " ").replace(/(?<![\d/])\d{1,2}\s*\/\s*\d{4}(?!\d)/g, " ")
+    .toLowerCase().replace(/['’‘`]/g, "").replace(/[^a-z0-9\u3007\u3400-\u9fff]+/g, " ").trim();
+  return scanWords(s, DAY_FILL.map((w) => [w, "fill"] as [string, string]).sort((a, b) => b[0].length - a[0].length)) !== null;
+}
 /** What the AI may give as the earliest start date: a full day that is in the user's words (written any usual way, with the year, or without it when
  *  the day is the next such day from today), or one of a few plain phrases ("Immediately", "Two weeks after an offer") the user's words also say, or a
  *  month of a year the user also named. Anything else is turned away. The answer is stored as one plain form ("June 1, 2027"). */
@@ -260,14 +270,18 @@ const START_PHRASES: { id: string; answer: RegExp; words: string[] }[] = [
   { id: "now", answer: /^(?:immediately|immediate(?: start)?|right away|right now|now|asap|as soon as possible|as soon as i can|at once|any ?time|available (?:now|immediately)|ready (?:now|immediately|to start immediately))$/i,
     words: ["立刻", "立即", "马上", "随时", "越快越好", "尽快", "即刻", "现在就", "asap", "as soon as possible", "as soon as i can", "immediately", "right away", "right now", "any time", "anytime", "at once", "available now", "ready now", "now", "ready"] },
   { id: "two", answer: /^(?:(?:two|2) weeks?(?: notice)?(?: (?:after|from) (?:an |the |my |receiving an? )?offer)?|(?:two|2)[- ]weeks? notice|14 days)$/i,
-    words: ["两周", "两个星期", "二周", "2 weeks", "two weeks", "2 week", "14 days", "十四天"] },
+    words: ["两周", "两个星期", "二周", "2周", "2个星期", "14天", "2 weeks", "two weeks", "2 week", "14 days", "十四天",
+      // "拿到 offer 两周后", "录用后 2 周": the offer, then the two weeks (a bare "两周后" is not enough: after what?)
+      ...["拿到offer", "收到offer", "拿到录用通知", "收到录用通知", "拿到录用", "收到录用", "offer", "录用", "录取"].flatMap((c) => ["两周", "2周", "二周", "两个星期", "14天"].flatMap((n) => [`${c}后${n}`, `${c}${n}后`]))] },
   { id: "one", answer: /^(?:(?:one|1) week(?: notice)?(?: (?:after|from) (?:an |the |my |receiving an? )?offer)?|7 days)$/i, words: ["一周", "一个星期", "1 week", "one week", "七天", "7 days"] },
   { id: "month", answer: /^(?:(?:one|1|a) month(?: notice)?(?: (?:after|from) (?:an |the |my |receiving an? )?offer)?|30 days|(?:four|4) weeks)$/i, words: ["一个月", "1 month", "one month", "a month", "30 days", "三十天", "四周", "4 weeks", "four weeks"] },
 ];
-const START_FILL = ["我", "可以", "能", "都", "的", "了", "啊", "呀", "吧", "哦", "嗯", "就", "到岗", "上班", "开始", "入职", "最早", "请", "谢谢", "录用后", "录取后", "拿到offer后", "收到offer后", "offer后", "拿到录用后",
+const START_FILL = ["im", "i am", "我","可以", "能", "都", "的", "了", "啊", "呀", "吧", "哦", "嗯", "就", "到岗", "上班", "开始", "入职", "最早", "请", "谢谢", "录用后", "录取后", "拿到offer后", "收到offer后", "offer后", "拿到录用后",
   "提前", "通知", "提前通知", "i", "can", "could", "start", "begin", "available", "am", "the", "a", "an", "please", "thanks", "my", "is", "will", "to", "you", "it", "be", "after", "an offer", "the offer", "offer", "notice", "of", "receiving"];
 const startPhraseId = (said: string): string | null => {
-  const s = said.toLowerCase().replace(/['’‘`]ll\b/g, " will").replace(/['’‘`]/g, "").replace(/[^a-z0-9\u3007\u3400-\u9fff]+/g, " ").trim();
+  // (a leading question number is taken off; spaces next to a Chinese character are no words: "录用后 2 周" is "录用后2周")
+  const s = stripQuestionNo(said).toLowerCase().replace(/['’‘`]ll\b/g, " will").replace(/['’‘`]/g, "").replace(/[^a-z0-9\u3007\u3400-\u9fff]+/g, " ").trim()
+    .replace(/ (?=[\u3400-\u9fff])|(?<=[\u3400-\u9fff]) /g, "");
   const words: [string, string][] = [...START_FILL.map((w) => [w, "fill"] as [string, string]), ...START_PHRASES.flatMap((p) => p.words.map((w) => [w, p.id] as [string, string]))].sort((a, b) => b[0].length - a[0].length);
   const tags = scanWords(s, words);
   const ids = new Set((tags ?? []).map((t) => t[0]).filter((t) => t !== "fill"));
@@ -277,6 +291,7 @@ export function startAnswerOk(answer: unknown, said: string, today: string): { o
   const text = flat(answer);
   const no = (why: string) => ({ ok: false as const, why });
   if (!text) return no("The answer is empty.");
+  said = stripQuestionNo(said);
   const { full, md } = daysIn(text);
   const loose = [...md].filter((m) => ![...full].some((f) => f.slice(5) === m));
   if (full.size === 1 && loose.length === 0) {
@@ -289,7 +304,7 @@ export function startAnswerOk(answer: unknown, said: string, today: string): { o
   const ym = /^([A-Za-z]{3,9})\.?,? (\d{4})$/.exec(text) ?? null;
   const mm = ym ? MONTHS.indexOf(ym[1].slice(0, 3).toLowerCase()) + 1 : 0;
   const month = ym && mm > 0 ? `${ym[2]}-${p2(mm)}` : (() => { const z = /^(\d{4})\s*[-/.年]\s*(\d{1,2})\s*月?$/.exec(zhDigits(text)); return z && +z[2] >= 1 && +z[2] <= 12 ? `${z[1]}-${p2(+z[2])}` : null; })();
-  if (month) return monthsIn(said, today).has(month) ? { ok: true, answer: `${MONTH_NAMES[+month.slice(5) - 1]} ${month.slice(0, 4)}` }
+  if (month) return monthsIn(said, today).has(month) && onlyTheMonth(said) ? { ok: true, answer: `${MONTH_NAMES[+month.slice(5) - 1]} ${month.slice(0, 4)}` }
     : no("A month and year must be in `said` too (the user named that month of that year). Ask them, then put their sentence in `said`.");
   const phrase = START_PHRASES.find((p) => p.answer.test(text));
   if (phrase) return startPhraseId(said) === phrase.id ? { ok: true, answer: text } : no("`said` is not just that phrase (it holds something more, or says something else). Save a start date only when the user's words are only that: \"尽快\", \"随时可以\", \"录用后两周\". Anything with a condition or another date is not saved: leave it to the user.");
@@ -302,21 +317,38 @@ export function startAnswerOk(answer: unknown, said: string, today: string): { o
 // words of this very question, and sounds that mean nothing ("啊", "sure"). Any other word (a place, a "but", "应该", "看情况") means a condition
 // or a doubt the app cannot read, so nothing is saved and the AI asks the user one clear question. A list, not a search for bad words: what the
 // list does not know is turned away.
+// STRUCTURE: no word of range or frequency (all, every, each, always, 全, 全部, 所有, 每次, 每张, 都 ...) is a loose filler: "can't work every weekend" and
+// "不能所有周末都上班" are partial no's, not a plain No. Such a word is allowed only inside the few complete phrases built below (SCOPE_PHRASES: "都答是",
+// "每张表都答否", "always yes", "yes to all", "哪里都行", "都不愿意" ...); anywhere else it is a word the list does not know, and the words are turned away.
 const W_POS_EN = ["yes", "yeah", "yep", "yup", "sure", "willing", "able", "open", "happy", "glad", "comfortable", "definitely", "absolutely", "certainly",
-  "of course", "no problem", "no worries", "not a problem", "can", "will", "would", "do"];
+  "of course", "no problem", "no worries", "not a problem", "can"];
 const W_NEG_EN = ["no", "nope", "not", "never", "dont", "do not", "doesnt", "does not", "cant", "cannot", "can not", "wont", "will not", "would not", "wouldnt", "am not", "unwilling", "unable"];
-// ("all", "any" and "time" are not here: "all the time" and "any time" would be conditions; only the set phrases "to all", "every time" ... are)
-const W_FILL_EN = ["i", "im", "i am", "am", "is", "are", "be", "to", "the", "a", "an", "my", "it", "that", "this", "of", "so", "really", "very", "much", "please", "thanks", "thank you",
-  "you", "for", "and", "also", "too", "at all", "to all", "for all", "all forms", "every time", "each time", "always", "every", "each", "form", "forms", "anytime", "anywhere", "wherever", "whenever", "whatever", "everywhere",
-  "work", "working", "want", "wanna", "have", "has", "go", "going", "get", "on", "at", "in", "us", "u s", "usa", "united states"];
-const W_POS_ZH = ["可以", "能", "愿意", "乐意", "肯", "行", "好", "好的", "是", "是的", "对", "对的", "有", "会", "可", "没问题", "没关系", "没意见", "当然", "一定", "肯定", "接受", "想", "打算"];
+const W_FILL_EN = ["i", "im", "i am", "am", "is", "are", "be", "to", "the", "a", "an", "my", "it", "that", "this", "of", "so", "please", "thanks", "thank you",
+  "you", "for", "and", "also", "too", "at all", "will", "would", "do", "want", "wanna", "have", "has", "go", "going", "on", "at"];
+const W_POS_ZH = ["可以", "能", "愿意", "乐意", "肯", "行", "好", "好的", "是", "是的", "对", "对的", "有", "可", "没问题", "没关系", "没意见", "当然", "一定", "肯定", "接受", "想", "打算"];
 const W_NEG_ZH = ["不愿意", "不愿", "不想", "不行", "不可以", "不能", "不会", "不是", "不接受", "不要", "没有", "没", "否", "不", "无法", "没法", "拒绝"];
-const W_FILL_ZH = ["啊", "呀", "哦", "嗯", "哈", "了", "的", "吧", "我", "就", "都", "也", "要", "将", "去", "请", "谢谢", "哪里", "哪儿", "哪", "地方", "任何", "随便", "很", "非常", "特别", "真的", "完全", "工作", "上班",
-  // the plain way to say it for every form ("都答是", "每张表都答是", "全部答是", "一律选否")
-  "答", "选", "填", "全部", "所有", "每张表", "每张", "每次", "一律", "统统", "全"];
-/** The words that are this question's own topic (a yes to "relocate" is not one that mentions travel). */
-const NIGHT_WORDS = ["nights", "night", "evenings", "evening", "overnight", "overnights", "night shifts", "night shift", "evening shifts", "evening shift", "夜班", "晚班", "夜间", "晚上"];
-const WEEKEND_WORDS = ["weekends", "weekend", "holidays", "holiday", "weekend shifts", "weekend shift", "周末", "节假日", "假期"];
+const W_FILL_ZH = ["啊", "呀", "哦", "嗯", "哈", "了", "的", "吧", "我", "就", "那就", "那么", "也", "要", "将", "去", "请", "谢谢", "很", "非常", "特别", "真的"];
+/** The one place a word of range may stand: [scope] + [answer / choose / fill] + [yes or no word]. Each phrase says yes or no by itself. */
+const SCOPES = ["都", "哪里都", "哪儿都", "哪都", "任何地方都", "全部", "全部都", "所有", "所有都", "每次", "每次都", "每张", "每张都", "每张表", "每张表都", "一律", "统统", "全都"];
+const SAY = ["答", "选", "填", ""];
+const ZH_PHRASES: [string, "pos" | "neg"][] = [];
+for (const sc of ["", ...SCOPES]) for (const v of SAY) {
+  if (!sc && !v) continue;   // (a yes or no word alone is the ordinary word, not a phrase)
+  // ("都 yes", "每张表都 no": the English word after the Chinese scope)
+  if (sc) ZH_PHRASES.push([`${sc}${v} yes`, "pos"], [`${sc}${v}yes`, "pos"], [`${sc}${v} no`, "neg"], [`${sc}${v}no`, "neg"]);
+  for (const y of ["是", "可以", "行", "愿意", "好"]) ZH_PHRASES.push([sc + v + y, "pos"]);
+  for (const n of ["否", "不", "不愿意", "不行", "不可以", "不能", "不要"]) ZH_PHRASES.push([sc + v + n, "neg"]);
+}
+const EN_PHRASES: [string, "pos" | "neg"][] = [];
+for (const [y, t] of [["yes", "pos"], ["no", "neg"]] as const) {
+  for (const p of [`always ${y}`, `${y} always`, `${y} to all`, `${y} for all`, `${y} for all forms`, `${y} for every form`, `${y} for each form`, `every form ${y}`, `each form ${y}`, `all forms ${y}`, `${y} every time`, `${y} each time`,
+    `${y} anywhere in the us`, `${y} anywhere in the usa`, `${y} anywhere in the united states`, `${y} anywhere in the u s`]) EN_PHRASES.push([p, t]);
+}
+EN_PHRASES.push(["anywhere", "pos"], ["anywhere in the us", "pos"], ["anywhere in the usa", "pos"], ["anywhere in the united states", "pos"], ["anywhere in the u s", "pos"]);
+/** The words that are this question's own topic (a yes to "relocate" is not one that mentions travel). Evenings and holidays belong to no kind. */
+const NIGHT_WORDS = ["nights", "night", "overnight", "overnights", "night shifts", "night shift", "夜班", "晚班", "夜间"];
+const WEEKEND_WORDS = ["weekends", "weekend", "weekend shifts", "weekend shift", "周末"];
+const WORK_WORDS = ["work", "working", "工作", "上班"];
 const W_TOPIC: Record<string, string[]> = {
   relocate: ["relocate", "relocating", "relocation", "move", "moving", "搬家", "搬迁", "搬走", "搬去", "搬", "迁居"],
   travel: ["travel", "travelling", "traveling", "trips", "trip", "business travel", "出差", "差旅"],
@@ -332,13 +364,17 @@ const W_TOPIC: Record<string, string[]> = {
   own_car: ["car", "vehicle", "transportation", "reliable", "own", "车", "汽车", "交通工具", "代步"],
 };
 // words that say "yes" by themselves for this kind of question ("回" for the return to school) when no yes or no word is there
-const W_IMPLICIT_YES: Record<string, string[]> = { return_school: ["回学校", "回校", "返校", "回去读书", "继续读书", "继续读研", "继续读", "读研", "回去", "回"] };
+const W_IMPLICIT_YES: Record<string, string[]> = { return_school: ["回学校", "回校", "返校", "回去读书", "继续读书", "继续读研", "继续读", "读研", "回去", "回"].flatMap((w) => [w, `会${w}`, `要${w}`, `想${w}`]).concat(["go back", "going back", "return", "returning", "back to school", "return to school", "go back to school"]) };
 const W_EXTRA_POS: Record<string, string[]> = { return_school: ["要"] };
+// ("work" and "上班" are a topic only where the question is about work; "要工作" and "回去上班" do not say yes to going back to school)
+const W_WORK_KEYS = ["night_shift", "weekend_work", "onsite", "remote", "full_time", "part_time"];
 type Tok = "pos" | "neg" | "fill" | "topic" | "other" | "yes";
 const vocab = (key: string): [string, Tok][] => {
   const all: [string, Tok][] = [...W_POS_EN, ...W_POS_ZH, ...(W_EXTRA_POS[key] ?? [])].map((w) => [w, "pos"] as [string, Tok]);
   for (const w of [...W_NEG_EN, ...W_NEG_ZH]) all.push([w, "neg"]);
   for (const w of [...W_FILL_EN, ...W_FILL_ZH]) all.push([w, "fill"]);
+  for (const [w, t] of [...ZH_PHRASES, ...EN_PHRASES]) all.push([w, t]);
+  if (W_WORK_KEYS.includes(key)) for (const w of WORK_WORDS) all.push([w, "fill"]);
   const implicit = W_IMPLICIT_YES[key] ?? [];
   for (const w of W_TOPIC[key] ?? []) if (!implicit.includes(w)) all.push([w, "topic"]);
   for (const w of implicit) all.push([w, "yes"]);
@@ -361,14 +397,24 @@ function scanWords(s: string, words: [string, string][]): [string, string][] | n
   return tags;
 }
 /** The user's words as plain lower-case words: no punctuation, "I'll" as "i will", a leading question number ("3 愿意", "3. 可以", "4 回") taken off. */
-const plainWords = (said: string) => said.toLowerCase().replace(/['’‘`]ll\b/g, " will").replace(/['’‘`]/g, "").replace(/[^a-z0-9\u3007\u3400-\u9fff]+/g, " ").trim()
-  .replace(/^\d{1,2}(?= (?!\d)|(?=[\u3400-\u9fff]))/, "").trim();
+const ANSWER_STARTERS = /^(?:yes|no|sure|yeah|yep|nope|willing|i|i'm|im|can|cannot|definitely|absolutely|always|of course|not|never|unwilling)\b/i;
+/** The number of the question the user put in front of their answer ("3 愿意", "3. 可以", "4 回", "2 五月二十号") taken off; a number that is part of the
+ *  answer ("25% travel", "1 trip, sure", "5 月 20 号", "2 weeks", "2 周") stays. */
+export function stripQuestionNo(said: string): string {
+  const m = /^\s*(\d{1,2})(\s*[.)、:：．]\s*|\s+)/.exec(said);
+  if (!m) return said;
+  const rest = said.slice(m[0].length);
+  if (!rest || /^[\d/\-年月日号號%周天个]/.test(rest)) return said;
+  if (/^[A-Za-z]/.test(rest)) return ANSWER_STARTERS.test(rest) ? rest : said;
+  return rest;
+}
+const plainWords = (said: string) => stripQuestionNo(said).toLowerCase().replace(/['’‘`]ll\b/g, " will").replace(/['’‘`]/g, "").replace(/[^a-z0-9\u3007\u3400-\u9fff]+/g, " ").trim()
+  .replace(/([\u3400-\u9fff]) (?=[\u3400-\u9fff])/g, "$1");
 /** The user's words are a plain yes or no to this kind of question, and say the same as `answer` (Yes or No). */
 export function plainYesNo(key: string, said: string, answer: unknown): boolean {
   const want = yesNo(answer);
   if (!want) return false;
-  // a number with a percent sign or a unit is a quantity ("25% of the time"), never a question number
-  const s = /^\s*\d{1,2}\s*(?:%|percent|days?|hours?|weeks?|months?)/i.test(said) ? said.toLowerCase().replace(/[^a-z0-9\u3007\u3400-\u9fff]+/g, " ").trim() : plainWords(said);
+  const s = plainWords(said);
   if (!s) return false;
   const tags = scanWords(s, vocab(key));
   if (!tags) return false;
@@ -462,7 +508,9 @@ export function recognizeAnswers(label: string, plain = true): string[] {
   if (!s || NOT_HERE.test(s)) return [];
   for (const [key, list] of RECOGNIZE) if (list.some((re) => re.test(s))) {
     if (key !== "shifts") return [key];
-    const night = /\b(?:nights?|evenings?|overnights?)\b/.test(s), weekend = /\b(?:weekends?|holidays?)\b/.test(s);
+    // evenings and holidays belong to neither saved kind: a question that mentions one (alone or among others) is not answered from the saved answers
+    if (/\b(?:evenings?|holidays?)\b/.test(s)) return ["other_shift"];
+    const night = /\b(?:nights?|overnights?)\b/.test(s), weekend = /\bweekends?\b/.test(s);
     return [...(night ? ["night_shift"] : []), ...(weekend ? ["weekend_work"] : [])];
   }
   return [];

@@ -516,7 +516,7 @@ const RULES: [RegExp, keyof Known][] = [
   [/^discipline$|^major$|field of study|area of study/i, "major"],
   [/graduat(e|ion) (date|year)|when (do|will) you graduate|expected graduation/i, "grad"],
   [/\bgpa\b|grade point average/i, "gpa"],
-  [/salary|compensation expectation|(?:expected|desired) (?:pay|compensation)\b(?! (?:frequency|method|schedule|type|period|cycle|currency|basis|preference|option|structure))|pay expectation|\b(?:desired|expected|preferred|target|requested|minimum) (?:hourly |monthly |weekly |daily |bi-?weekly )?(?:rate|pay rate|pay|wage)\b(?! (?:frequency|method|schedule|type|period|cycle|currency|basis|preference|option|structure))/i, "salary"],
+  [/salary|compensation expectation|(?:expected|desired) (?:pay|compensation)\b(?! (?:frequency|method|schedule|type|period|cycle|currency|basis|preference|option|structure))|pay expectation|\b(?:desired|expected|preferred|target|requested|minimum) (?:(?:hourly|monthly|weekly|daily|bi-?weekly) (?:rate|pay|wage)|pay rate|pay|wage)\b(?! (?:frequency|method|schedule|type|period|cycle|currency|basis|preference|option|structure))/i, "salary"],
 ];
 
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
@@ -1167,6 +1167,8 @@ export function legalPreview(k: Known): { authorized: string; sponsor: string } 
 function memoryQuestion(r: Raw, k: Known, q: (kind: QKind, value?: string, source?: string, hint?: Hint) => Question, mine: (source: string, hint: Hint) => Question): Question | null {
   if (!k.memory || !["text", "textarea", "select", "date"].includes(r.type)) return null;
   const keys = recognizeAnswers(r.label, plainNote(r.description ?? ""));
+  // evenings and holidays are neither of the saved kinds: the user's, when they saved a night or weekend answer (so the page can say why)
+  if (keys[0] === "other_shift") return k.memory.night_shift || k.memory.weekend_work ? mine("memory", { code: "memory_shift", data: "night_shift" }) : null;
   // "nights and weekends" asks two things: filled only when both are saved, both are live and they say the same; saved for one only, or differently, it is the user's
   if (keys.length > 1) {
     const ms = keys.map((x) => k.memory?.[x]);
