@@ -24,8 +24,9 @@ const skip = browser ? false : "Playwright with Chromium is not installed";
 test.after(() => browser?.close());
 
 const URL_ = "https://job-boards.greenhouse.io/acme/jobs/123";
-async function open(fixture, phone, times = 1) {
+async function open(fixture, phone, times = 1, country = "") {
   const page = await browser.newPage();
+  if (country) await page.addInitScript((c) => { window.__country = c; }, country);
   await page.route("**/*", (r) => (r.request().url() === URL_ ? r.fulfill({ contentType: "text/html", body: read(path.join(FIX, fixture)) }) : r.abort()));
   const pack = { key: "greenhouse:acme:123", questions: [
     { id: "first_name", label: "First Name", kind: "auto", value: "Alex", required: true },
@@ -40,7 +41,7 @@ async function open(fixture, phone, times = 1) {
   await page.addInitScript(i18nStub, { dict: DICT, lang: langOf("en") });
   await page.goto(URL_);
   for (let i = 0; i < times; i++) {
-    await page.evaluate(() => { window.__sent.length = 0; delete globalThis.__jhHb; });
+    await page.evaluate(() => { window.__sent.length = 0; delete globalThis.__jhHb; delete globalThis.__jhRan; });      // (__jhRan: a page fills once per load; taken off, the same form is filled again)
     for (const s of SCRIPTS) await page.addScriptTag({ content: s });
     await page.waitForFunction(() => window.__sent.some((m) => m.type === "filled"), null, { timeout: 20000 });
     await page.evaluate(() => { clearInterval(globalThis.__jhHb); });
@@ -73,6 +74,22 @@ for (const written of ["+86 138 0013 8000", "+44 7911 123456"]) {
     await page.close();
   });
 }
+
+for (const country of ["United States", "United States +1"]) {
+  test(`the form already shows "${country}": the national number, also after filling again`, { skip, timeout: 60000 }, async () => {
+    const page = await open("greenhouse-phone.html", "+1 617 555 0123", 2, country);
+    assert.equal(digits(await phoneOf(page)), "6175550123");
+    await page.close();
+  });
+}
+
+test("the form already shows another country: a +1 number keeps its code (cut, it would be a number of that country)", { skip, timeout: 60000 }, async () => {
+  for (const country of ["China", "United Kingdom +44"]) {
+    const page = await open("greenhouse-phone.html", "+1 617 555 0123", 1, country);
+    assert.equal(await phoneOf(page), "+1 617 555 0123", country);
+    await page.close();
+  }
+});
 
 test("no country control of its own: the number goes in as written, and refilling does not add a digit", { skip, timeout: 90000 }, async () => {
   for (const [written, shown] of [["+1 617 555 0123", "(617) 555-0123"], ["+86 138 0013 8000", "+86 138 0013 8000"]]) {

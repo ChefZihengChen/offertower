@@ -135,6 +135,19 @@
     if (d.length === 10) return { cc: "", national: d };
     return null;
   }
+  /** Does this country control already show a country that is not on +1 ("China +86", a flag titled "Germany: +49")? Then a number of
+   *  the United States keeps its code: cut to ten digits it would be read as a number of that other country. A control that shows
+   *  nothing, a placeholder or +1 is not one of those. */
+  function otherCountry(ctl) {
+    const area = ctl.closest("[class*='control' i]") || ctl;
+    const one = area.querySelector("[class*='single-value' i], [class*='singleValue' i]");
+    const opt = ctl.tagName === "SELECT" ? ctl.selectedOptions[0] : null;
+    const says = String(opt ? (ctl.value === "" ? "" : `${opt.text} ${opt.value}`) : one ? one.textContent : ctl.getAttribute("title") || (ctl.matches("button") ? ctl.innerText : "") || "").trim();
+    if (!says || isPlaceholder(says)) return false;
+    const code = /\+\s?(\d{1,3})/.exec(says);
+    if (code) return code[1] !== "1";
+    return !/united states|\bu\.?s\.?a?\b|canada|country|code|flag/i.test(says);
+  }
   /** Does this phone box sit next to a control of its own for the country (a dropdown, intl-tel-input's flag)? Then the box holds the
    *  national number only. Looked for in the box's own wrapper, a few levels up, never past one that holds another text box. */
   function hasCountryControl(el) {
@@ -145,7 +158,8 @@
     let up = el.parentElement;
     for (let i = 0; i < 4 && up && up !== document.body && up.tagName !== "FORM"; i++, up = up.parentElement) {
       if (up.matches("fieldset, [role='group']") && i > 0) break;
-      if ([...up.querySelectorAll("*")].some(isCtl)) return true;
+      const ctl = [...up.querySelectorAll("*")].find(isCtl);
+      if (ctl) return !otherCountry(ctl);
       const others = [...up.querySelectorAll('input:not([type="hidden"]):not([type="file"]), textarea')]
         .filter((x) => x !== el && x.getAttribute("role") !== "combobox" && !CC.test(`${x.id || ""} ${x.name || ""} ${x.getAttribute("aria-label") || ""}`));
       if (others.length) return false;
