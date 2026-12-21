@@ -29,7 +29,7 @@ test("what goes to the model, to the user, or nowhere", () => {
   assert.equal(kindOf(row("I consent to receive text messages", { type: "checkbox" })).kind, "consent");
   assert.equal(kindOf(row("We record interviews with an AI note-taking tool. Do you agree?", { type: "select", options: ["Yes", "No"] })).kind, "consent");
   assert.equal(kindOf(row("Resume/CV", { id: "resume", type: "file" })).kind, "resume");
-  assert.equal(kindOf(row("Cover Letter", { id: "cover_letter", type: "file", required: false })).kind, "skip");
+  assert.equal(kindOf(row("Cover Letter", { id: "cover_letter", type: "file", required: false })).kind, "cover");   // an optional one too: a letter is written
   assert.equal(kindOf(row("Longitude", { id: "longitude" })).kind, "skip");
   assert.equal(kindOf(row("Website", { required: false })).kind, "skip");   // nothing in the profile, optional
   assert.equal(kindOf(row("Github Profile")).kind, "user");                  // nothing in the profile, required

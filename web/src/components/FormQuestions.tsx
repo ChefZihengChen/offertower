@@ -74,6 +74,16 @@ function Row({ x, id, cardId, locale, pdfReady, visa }: { x: Question; id?: stri
         {pdfReady && <a href={`/api/cards/${cardId}/pdf`} className="shrink-0 rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50">{t("下载", "Download")}</a>}
       </div>
     );
+  if (x.kind === "cover" && !x.value)
+    return (
+      <div className="flex items-center gap-3 py-2.5">
+        <div className="min-w-0 flex-1">
+          <p className="text-xs text-slate-500">{x.label}{req}</p>
+          <p className="mt-0.5 text-sm">{t("上传下面这封求职信的 PDF", "Upload the cover letter below as PDF")}</p>
+        </div>
+        <a href={`/api/cards/${cardId}/cover`} className="shrink-0 rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50">{t("下载", "Download")}</a>
+      </div>
+    );
   if (x.kind === "user" || x.kind === "consent") {
     const pickOne = needsPick(x), noMatch = x.hint?.code === "voluntary_option";
     // only an optional question is "voluntary": a required one (Nationality, Place of birth ...) has to be answered, whatever its section
@@ -114,7 +124,7 @@ function Row({ x, id, cardId, locale, pdfReady, visa }: { x: Question; id?: stri
       </div>
     );
   // legal and voluntary rest on the profile and are changed there; anything else marked is the AI's answer
-  const marked = !!x.check && !!x.value, fromProfile = x.check === "legal" || x.check === "voluntary" || x.check === "memory";
+  const marked = !!x.check && !!x.value, fromProfile = x.check === "legal" || x.check === "voluntary" || x.check === "memory" || x.check === "facts";
   // a marked answer of the AI says so in yellow below: the plain remark would only repeat it
   const note = marked && !fromProfile && x.hint?.code !== "review" ? undefined
     : x.source === "ai" && x.hint?.code !== "review" && x.hint?.code !== "fallback" ? t("AI 按你的事实答的，提交前看一眼", "Answered by AI from your facts: check before you submit") : hintNote(t, x.hint, visa);
@@ -129,6 +139,7 @@ function Row({ x, id, cardId, locale, pdfReady, visa }: { x: Question; id?: stri
         : x.check === "voluntary" ? t("自愿题，按你设的固定答案填的，请核对。", "Voluntary, filled from your standard answers, please check.")
         : x.check === "memory" ? (x.hint?.data === "work_location" ? t("按你档案里的目标地点填的，请核对。", "Filled from the target places in your profile, please check.")
           : t("按你以前的回答填的，请核对。", "Filled from your earlier answer, please check."))
+        : x.check === "facts" ? t("按你档案里的经历和简历抬头推出来的，请核对。", "Worked out from your experience and resume header, please check.")
         : x.hint?.code === "fallback" ? hintNote(t, x.hint)
         : x.options.length > 0 || x.type === "checkbox" ? t("AI 代选的，请核对。", "Chosen by your AI, please check.")
         : t("AI 写的，请核对。", "Written by your AI, please check.")}
@@ -137,6 +148,7 @@ function Row({ x, id, cardId, locale, pdfReady, visa }: { x: Question; id?: stri
         : x.check === "memory"
           ? x.hint?.data === "work_location" ? <Link href="/profile#conditions" className="underline">{t("在档案里改 →", "Change in your profile →")}</Link>
             : <Link href="/settings#your-answers" className="underline">{t("在「你的答案」里改 →", "Change in Your answers →")}</Link>
+          : x.check === "facts" ? <Link href="/profile" className="underline">{t("看你的档案 →", "See your profile →")}</Link>
           : <Link href="/settings#form-answers" className="underline">{t("在设置里改 →", "Change in Settings →")}</Link>}</>}
       {kept}
     </>}>{field}</ToCheck>

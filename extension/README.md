@@ -40,10 +40,10 @@ to the app, not logged; a long text is cut). A row the AI chose carries "AI's ch
 
 ## 它做什么、不做什么 / What it does and does not do
 
-- 做：填表、上传简历；工作许可、担保和自愿题（性别、种族、西语裔、退伍、残障）按你在「我的档案」里的固定答案填（默认"不愿透露"），选项对不上就留空，绝不挑最像的；看得见的验证码在小窗里写明"要你本人完成"；看到成功页后记「已投」。
+- 做：填表、上传简历，表上有求职信（cover letter）的位置时也传上你材料里的那封（传不上只标那一格，不影响简历）；工作许可、担保和自愿题（性别、种族、西语裔、退伍、残障）按你在「我的档案」里的固定答案填（默认"不愿透露"），选项对不上就留空，绝不挑最像的；看得见的验证码在小窗里写明"要你本人完成"；看到成功页后记「已投」。
 - 不做：**不点 Submit**，不勾同意条款，不点、不绕过验证码，不签名，不注册、不登录、不读密码框，不读别的网站。
-- 它只跟你电脑上的 Open JobHunt 网页说话（`http://127.0.0.1` 或 `http://localhost`，任何端口），不连任何外部服务器。**填表时简历会上传到那家公司的申请表，有些招聘系统在你点 Submit 之前就会收到这个文件。** 发回网页的只有：填了几项、哪几项没填上（题目编号）、验证码有没有，以及「已投」；答案不发回。
-- Does: fills; answers work authorization, sponsorship and the voluntary questions from the fixed answers in Profile (default "Prefer not to say"), leaves a question blank when no option fits; names a visible CAPTCHA as yours. Does not: click Submit or an agreement, touch a CAPTCHA, sign, sign up or in, read a password box. It talks only to the local app and connects to no outside server; answers are never sent back. **While filling, your resume is uploaded into that company's application form, and some hiring systems receive the file before you click Submit.**
+- 它只跟你电脑上的 Open JobHunt 网页说话（`http://127.0.0.1` 或 `http://localhost`，任何端口），不连任何外部服务器。**填表时简历（和求职信）会上传到那家公司的申请表，有些招聘系统在你点 Submit 之前就会收到这个文件。** 发回网页的只有：填了几项、哪几项没填上（题目编号）、验证码有没有，以及「已投」；答案不发回。
+- Does: fills; uploads the resume and, where the form has a place for one, the cover letter from your materials (a failure marks that box only); answers work authorization, sponsorship and the voluntary questions from the fixed answers in Profile (default "Prefer not to say"), leaves a question blank when no option fits; names a visible CAPTCHA as yours. Does not: click Submit or an agreement, touch a CAPTCHA, sign, sign up or in, read a password box. It talks only to the local app and connects to no outside server; answers are never sent back. **While filling, your resume (and cover letter) is uploaded into that company's application form, and some hiring systems receive the file before you click Submit.**
 
 ## 语言 / Language
 

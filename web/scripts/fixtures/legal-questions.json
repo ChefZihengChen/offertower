@@ -461,5 +461,20 @@
 {"label":"Will you now or in the future require sponsorship for employment visa status to work in this location?","expect":{"need_sponsor":"Yes","no_sponsor":"No"}},
 {"label":"Will you require visa sponsorship for the location where this role is based?","expect":{"need_sponsor":"Yes","no_sponsor":"No"}},
 {"label":"Will you need a petition filed on your behalf?","expect":{"need_sponsor":"","no_sponsor":""}},
-{"label":"Are there restrictions on your employment in the U.S.?","expect":{"need_sponsor":"","no_sponsor":""}}
+{"label":"Are there restrictions on your employment in the U.S.?","expect":{"need_sponsor":"","no_sponsor":""}},
+{"label":"Are you legally authorized to work in the US today?","expect":{"need_sponsor":"Yes","no_sponsor":"Yes"}},
+{"label":"As of today, are you authorized to work in the United States?","expect":{"need_sponsor":"Yes","no_sponsor":"Yes"}},
+{"label":"Will you now, or in the future, require visa sponsorship in order to continue employment?","expect":{"need_sponsor":"Yes","no_sponsor":"No"}},
+{"label":"Will you require sponsorship at this time or in the future?","expect":{"need_sponsor":"Yes","no_sponsor":"No"}},
+{"label":"Will you ever require sponsorship?","expect":{"need_sponsor":"Yes","no_sponsor":"No"}},
+{"label":"Will you require visa sponsorship if hired?","expect":{"need_sponsor":"Yes","no_sponsor":"No"}},
+{"label":"Will you require visa sponsorship to extend your current work authorization?","expect":{"need_sponsor":"Yes","no_sponsor":"No"}},
+{"label":"Do you now or in the future require immigration sponsorship in order to continue your employment with Angi?","company":"Angi","expect":{"need_sponsor":"Yes","no_sponsor":"No"}},
+{"label":"Will you, now or in the future, need sponsorship from an employer to obtain, extend or renew your authorization to work in the United States?","expect":{"need_sponsor":"Yes","no_sponsor":"No"}},
+{"label":"Do you require sponsorship to work in the US today?","expect":{"need_sponsor":"","no_sponsor":"No"}},
+{"label":"Are you not authorized to work in the US today?","expect":{"need_sponsor":"","no_sponsor":""}},
+{"label":"Are you legally authorized to work in the US today and not require sponsorship?","expect":{"need_sponsor":"","no_sponsor":""}},
+{"label":"Is there anything preventing you from working legally in the US today?","expect":{"need_sponsor":"","no_sponsor":""}},
+{"label":"Do you need no sponsorship to work here today?","expect":{"need_sponsor":"","no_sponsor":""}},
+{"label":"Will you require sponsorship for your spouse today?","expect":{"need_sponsor":"","no_sponsor":""}}
 ]

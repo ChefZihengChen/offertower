@@ -39,7 +39,9 @@ describes what the code does today.
      every job it can fill; 5 forms are open in the browser at a time, and when you send or close one, the next opens by
      itself. Each form is filled when you switch to it.
 
-   Filling in a form uploads your resume first; some hiring systems receive that file before you click Submit.
+   When the form has a place for a cover letter, the AI writes one too (read it, change it and download it with your materials) and the extension uploads it.
+
+   Filling in a form uploads your resume first (and the cover letter); some hiring systems receive these files before you click Submit.
 5. If the extension cannot fill a form (it is not installed, or the company wants an account first), the page says why
    and what to do instead.
 6. Check what is yellow (filled from your profile, or chosen by your AI) and answer what is red. Signatures, dates,

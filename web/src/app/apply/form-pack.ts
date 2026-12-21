@@ -6,8 +6,9 @@ import { answers } from "@/lib/answers-server";
 import type { Memory } from "@/lib/answers";
 import { factsOnFile, getProfile, LOCAL_ZONE, stamp } from "@/lib/feed";
 import { salaryFill } from "@/lib/answers";
-import { answerProblem, applyDrafts, askList, checkDrafts, classify, countryIn, eduOf, isConsentQuestion, jobPlaces, knownOf, legalPreview, payText, rawOf, salaryFor, withCheck, yearsOf,
+import { adultOf, answerProblem, applyDrafts, askList, checkDrafts, classify, countryIn, eduOf, isConsentQuestion, jobPlaces, knownOf, legalAsk, legalPreview, orgsOf, payText, rawOf, salaryFor, withCheck, withCover, yearsOf,
   type Ctx, type Draft, type Employer, type Form, type Known, type Pay, type Question } from "@/lib/form";
+import { bodyOf, COVER_KEY, COVER_LABEL, fullLetter, MAX_COVER } from "@/lib/cover";
 import { DEGREE, PLACES } from "@/lib/labels";
 import { canonicalCity, cityKnown } from "@/lib/place-core.mjs";
 import { mayWork } from "@/lib/work-auth";
@@ -97,7 +98,7 @@ async function inputs(userId: string, cardId: number): Promise<Inputs | null> {
   // the voluntary answers and the user's saved answers to the common questions (lib/answers.ts) are read here, when the page is read, and never written
   // into packs.form: an answer changed on the settings page changes every material already made
   const known = { ...profileKnown(profile), voluntary: voluntaryOf(profile.onboarding), memory: await memoryOf(userId, profile) };
-  const ctx: Ctx = { company: j.company, country, pay, expMin: num(row?.exp_min), years: yearsOf(facts), edu };
+  const ctx: Ctx = { company: j.company, country, pay, expMin: num(row?.exp_min), years: yearsOf(facts), edu, orgs: orgsOf(facts), adult: adultOf(facts) };
   const h = profile.resume_header ?? {};
   // names a written answer may use without a fact behind them: the job's and the user's own
   const around = [j.company, j.title, h.name, h.location, known.school || edu.school, known.degree || edu.degree, known.major || edu.major].filter(Boolean).join(" ");
@@ -168,7 +169,7 @@ function notAnyMore(a: Written, x: Inputs, question?: string): { zh: string; en:
 }
 
 const writtenDraft = (a: Draft): Written => ({ key: `answers.${a.id}`, text: a.answer, fact_ids: a.fact_ids, held: a.held });
-const writtenShort = (a: Answer): Written | null => (a.key.startsWith("why_") && a.value ? { key: a.key, text: a.value, fact_ids: a.fact_ids, held: a.held } : null);
+const writtenShort = (a: Answer): Written | null => ((a.key.startsWith("why_") || a.key === COVER_KEY) && a.value ? { key: a.key, text: a.value, fact_ids: a.fact_ids, held: a.held } : null);
 
 /** The stored form with today's rules and profile applied, and the checked answers put in. */
 function live(stored: Form, x: Inputs, d: DraftRow | null): { form: Form; draft: DraftState | null } {
@@ -215,18 +216,45 @@ function liveAnswers(stored: Answer[], x: Inputs): Answer[] {
     if (a.key === "salary") return own ? { ...a, ...own, ...(own.value ? { check: true } : {}) } : { ...a, value: s.value, note };
     if (a.key in now) return { ...a, value: now[a.key] };
     const short = writtenShort(a), why = short ? notAnyMore(short, x) : undefined;
-    if (why?.confirm) return { ...a, check: true, now: why.now, confirm: why.confirm, note: L(`${why.zh}。不对就改好再用，或点【重新定制】。`, `${why.en}. If it is not, correct it before you use it, or press "Tailor again".`) };
-    return why ? { ...a, check: true, now: why.now, note: L(`你的档案改过了，这一条和现在的事实对不上（${why.zh}）。改好再用，或点【重新定制】。`, `Your profile changed, and this no longer matches your facts (${why.en}). Correct it before you use it, or press "Tailor again".`) } : a;
+    // the letter is sent by the extension, unlike the other two, which are only copied: it waits until it is put right
+    const wait = why && a.key === COVER_KEY ? { blocked: { zh: why.zh, en: why.en } } : {};
+    if (why?.confirm) return { ...a, ...wait, check: true, now: why.now, confirm: why.confirm, note: L(`${why.zh}。不对就改好再用，或点【重新定制】。`, `${why.en}. If it is not, correct it before you use it, or press "Tailor again".`) };
+    return why ? { ...a, ...wait, check: true, now: why.now, note: L(`你的档案改过了，这一条和现在的事实对不上（${why.zh}）。改好再用，或点【重新定制】。`, `Your profile changed, and this no longer matches your facts (${why.en}). Correct it before you use it, or press "Tailor again".`) } : a;
   });
+}
+
+/** The cover letter of a pack as it would be sent, held against the facts as they are now. null: none was written. problem: a line of it does not hold
+ *  any more (or a change the user made to it was not backed): it is not sent until it is put right. */
+export type Letter = { body: string; text: string; problem?: { zh: string; en: string } };
+function letterOf(a: Answer | undefined, name: string): Letter | null {
+  return a?.value ? { body: a.value, text: fullLetter(a.value, name), ...(a.blocked ? { problem: a.blocked } : {}) } : null;
 }
 
 /** What the apply page and the extension hand-off show for one card's stored pack. */
 export async function formFor(userId: string, cardId: number, stored: Form | null, answers: Answer[] = []) {
   const x = await inputs(userId, cardId);
   // reworked: the questions went through today's rules and profile just now (false: the stored list is returned as it is)
-  if (!x) return { form: stored, draft: null as DraftState | null, answers, pay: null as Pay | null, reworked: false, country: "", outdated: 0 };
+  if (!x) return { form: stored, draft: null as DraftState | null, answers, letter: null as Letter | null, pay: null as Pay | null, reworked: false, country: "", outdated: 0 };
   const got = stored ? live(stored, x, (await draftRow(userId, cardId)) ?? null) : { form: null, draft: null }, common = liveAnswers(answers, x);
-  return { ...got, answers: common, pay: x.ctx.pay ?? null, reworked: true, country: x.ctx.country ?? "", outdated: x.outdated };
+  const letter = letterOf(common.find((a) => a.key === COVER_KEY), x.profile.resume_header?.name ?? "");
+  const form = got.form && { ...got.form, questions: withCheck(withCover(got.form.questions, letter)) };
+  return { ...got, form, answers: common, letter, pay: x.ctx.pay ?? null, reworked: true, country: x.ctx.country ?? "", outdated: x.outdated };
+}
+/** The user's own words for the cover letter: kept as they wrote them and put through the same check as the AI's. What says more than their facts is
+ *  kept with the reason and not sent (no PDF, nothing to the extension) until it is put right. Empty: no letter. null: there is no pack to keep it in,
+ *  or it was written again in the meantime. */
+export async function saveLetter(userId: string, cardId: number, text: string): Promise<{ problem: { zh: string; en: string } | null } | null> {
+  const [x, pack] = await Promise.all([inputs(userId, cardId), one<{ answers: Answer[] }>("select answers from packs where card_id = $1 and user_id = $2", [cardId, userId])]);
+  if (!x?.at || !pack) return null;
+  const body = bodyOf(text.slice(0, MAX_COVER)), was = pack.answers.find((a) => a.key === COVER_KEY), all = x.facts.map((f) => f.id);
+  const judge = (ids: number[]) => (body ? answerProblem(body, ids, x.facts, TOOLS, x.around, "", { company: jobOf(x.card).company, posting: x.jd }) : null);
+  // the facts it named, when they still carry it; else any fact of the user's may be what a sentence they wrote rests on
+  const own = (was?.fact_ids ?? []).filter((id) => all.includes(id)), onOwn = own.length > 0 && !judge(own), problem = onOwn ? null : judge(all);
+  const letter: Answer = { key: COVER_KEY, label: COVER_LABEL, value: body, ...(onOwn ? { fact_ids: own } : {}), ...(problem ? { blocked: { zh: problem.zh, en: problem.en } } : {}),
+    held: sinceOf(x).told(onOwn ? own : null, undefined, x.lost), note: L("你自己改过，已按你的事实检查。", "Changed by you, and checked against your facts.") };
+  const kept = await one("update packs set answers = $3::jsonb where card_id = $1 and user_id = $2 and answers = $4::jsonb returning id", [cardId, userId,
+    json(was ? pack.answers.map((a) => (a === was ? letter : a)) : [...pack.answers, letter]), json(pack.answers)]);
+  return kept ? { problem } : null;
 }
 /** The user calls a written answer still right, by the mark it has on the page (confirm): what its facts say now is kept with it. False when
  *  no answer has that mark (any more). */
@@ -269,12 +297,14 @@ export function forExtension(qs0: Question[], settled = true) {
   // an agreement or signature goes without a value, and when the list was not just re-worked under today's rules (settled
   // false) the answers worked out from the profile (work authorization, sponsorship, self-identification) go too.
   const qs = qs0.map((x): Question => isConsentQuestion(x) ? { ...x, kind: "consent", value: "", draft: undefined, check: undefined }
-    : !settled && ["authorized", "sponsor", "voluntary", "country", "memory"].includes(x.source) ? { ...x, kind: x.required ? "user" : "skip", value: "", check: undefined }
+    : !settled && ["authorized", "sponsor", "voluntary", "country", "memory", "worked_here", "adult", "lives_us", "cover"].includes(x.source) ? { ...x, kind: x.required ? "user" : "skip", value: "", check: undefined }
     : x);
   return withCheck(qs).map((x) => {
     const y = x.kind === "ai" && !x.value ? { ...x, kind: x.required ? "user" as const : "skip" as const } : x;
     return { id: y.id, label: y.label, type: y.type, required: y.required, options: y.options.slice(0, 80), section: y.section, kind: y.kind,
-      value: y.kind === "profile" || y.kind === "ai" ? y.value : "", source: y.source, ...(y.check ? { check: y.check } : {}),
+      // a text box for a cover letter is a box with an answer like the AI's others; "cover" is left for the file box
+      ...(y.kind === "cover" && y.value ? { kind: "ai" as const } : {}),
+      value: y.kind === "profile" || y.kind === "ai" || y.kind === "cover" ? y.value : "", source: y.source, ...(y.check ? { check: y.check } : {}),
       // only the hint's code (e.g. "someone_else"), as a string: the extension words it itself and no other data of the hint leaves the app
       ...(typeof y.hint?.code === "string" && y.hint.code ? { hint: y.hint.code } : {}) };
   });
@@ -282,11 +312,13 @@ export function forExtension(qs0: Question[], settled = true) {
 
 // ---------------------------------------------------------------------------- the user's own AI (lib/agent.ts)
 
-/** The questions of a card's stored form that no rule answers: what the user's own AI is asked to write. */
+/** The questions of a card's stored form that no rule answers: what the user's own AI is asked to write. legal: work-authorization questions in words
+ *  the rules do not know, whose kind (never the answer) an AI may name. cover: the form has a place for a cover letter. */
 export async function openQuestions(userId: string, cardId: number, stored: Form | null) {
   const x = stored ? await inputs(userId, cardId) : null;
-  if (!stored || !x) return { asked: [] as ReturnType<typeof askList>, around: "" };
-  return { asked: askList(classify(stored.questions.map(rawOf), x.known, x.ctx)), around: x.around };
+  if (!stored || !x) return { asked: [] as ReturnType<typeof askList>, legal: [] as ReturnType<typeof legalAsk>, cover: false, around: "" };
+  const qs = classify(stored.questions.map(rawOf), x.known, x.ctx);
+  return { asked: askList(qs), legal: legalAsk(qs, x.ctx), cover: qs.some((y) => y.kind === "cover"), around: x.around };
 }
 
 /** Answers written by the user's own AI, checked exactly like the model's (checkDrafts). Kept only when none says

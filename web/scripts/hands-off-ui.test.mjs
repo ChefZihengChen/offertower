@@ -429,7 +429,9 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     assert.deepEqual([pdf.status, pdf.headers.get("content-type")], [200, "application/pdf"]);
     assert.equal((p.match(/data-check="legal"/g) ?? []).length, 1, "sponsorship only: the F-1 student's work authorization is red until the CPT or OPT is said to be approved");
     assert.equal((p.match(/data-check="voluntary"/g) ?? []).length, 1, "gender only: the other two have no matching option");
-    assert.match(p, /标红的 3 项要你自己答，标黄的 4 项已替你答好，请核对。/);
+    // "ever worked for this company" is worked out from the facts (No, yellow): two are left in red
+    assert.match(p, /标红的 2 项要你自己答，标黄的 5 项已替你答好，请核对。/);
+    assert.match(p, /<div data-check="facts"[\s\S]*?ever worked for this company[\s\S]*?你的事实里没有在这家公司工作的记录，所以填 No。/);
     assert.match(p, /你是 F-1 在读，还没确认 CPT 或 OPT 已批，请自己答这一题/);
     // what the AI chose: yellow too, in its own words, with no link to the profile (nothing there changes it) and no second remark
     const rowOf = (h, kind) => h.match(new RegExp(`<div data-check="${kind}"[\\s\\S]*?(?:请核对。|please check\\.)[\\s\\S]*?</p>`))?.[0] ?? "";
@@ -445,7 +447,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     const e = await html(`/apply/${id}`, "en");
     assert.match(written(e), /Written by your AI, please check\./);
     assert.doesNotMatch(written(e), /Answered by AI|Chosen by/);
-    assert.match(e, /3 in red are yours to answer\. 4 in yellow are answered for you: please check them\./);
+    assert.match(e, /2 in red are yours to answer\. 5 in yellow are answered for you: please check them\./);
     assert.match(rowOf(e, "ai"), /Chosen by your AI, please check\./);
   });
 

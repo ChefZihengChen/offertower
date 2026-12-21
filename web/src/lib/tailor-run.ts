@@ -428,7 +428,12 @@ async function work(t: Task, signal: AbortSignal, ask: (system: string, input: s
 
   if (!s) {
     await keep(t, { step: "write" });
+    // what the odd work-authorization questions of the form ask, first and on its own: this call sees their words and nothing of the user. No use of
+    // it, or no answer from it, leaves those questions to the user; it never ends the run (a tool that does not work at all ends it at the next call)
+    const asked = task.legal_questions?.questions ?? [];
+    const legal = asked.length ? C.readLegal(C.extractJson(await ask(C.LEGAL_SYSTEM, C.legalInput(asked)).catch((e) => { if (e instanceof Stopped || signal.aborted) throw e; return ""; })), asked) : [];
     s = C.afterWrite(C.extractJson(await ask(C.writerSystem(task), C.writerInput(task))), task);
+    if (legal.length) s = { ...s, legal };
     await keep(t, { step: step[s.next], state: s });
   }
   for (;;) {

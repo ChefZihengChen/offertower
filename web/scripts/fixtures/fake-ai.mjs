@@ -4,6 +4,7 @@
 // <folder>/scenario.json: { writer, fixer, reviewer: [what to do on the 1st, 2nd ... call; the last one repeats],
 //                           source: what the first event says about who pays (absent: "none"; null: the field is missing),
 //                           login: what `codex login status` prints,
+//                           sorted: what the call that only names what a question asks says of each; letter: the cover letter's words (null: left out),
 //                           refuse: words the reviewer refuses a line for, unless the facts it was given with the line have them,
 //                           lines: what the writer ("extra") adds to its draft: { bullet, heading, publication, english, keyword, gap, title,
 //                           location, degreeEnd, answer, choice, cite: the fact the added lines cite } }
@@ -33,7 +34,7 @@ const system = tool === "claude" ? args[args.indexOf("--system-prompt") + 1] ?? 
 const input = tool === "claude" ? stdin : stdin.split("\n\nThe task, as data:\n")[1] ?? "";
 let data = {};
 try { data = JSON.parse(input); } catch { /* login status has no input */ }
-const role = args[0] === "login" ? "login" : system.startsWith("You review") ? "reviewer" : data.fix_these ? "fixer" : "writer";
+const role = args[0] === "login" ? "login" : system.startsWith("You review") ? "reviewer" : system.startsWith("You sort questions") ? "sorter" : data.fix_these ? "fixer" : "writer";
 
 const lines = fs.existsSync(at("calls.jsonl")) ? fs.readFileSync(at("calls.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
 const before = lines.filter((l) => l.role === role && l.round === scenario.round).length;
@@ -94,6 +95,7 @@ function draft() {
   const about = (q) => (q.options?.length ? x.choice : x.answer);
   return { resume, keywords: x.keyword ? [x.keyword] : [], gaps: [x.gap ?? "a note"], why_company: { answer: x.why ?? `I want to do this kind of work. ${some.content.statement}`, fact_ids: [some.id] },   // x.why: in Chinese, or with an aside in it
     why_role: x.role ? { answer: x.role, fact_ids: [cite] } : { answer: `This role fits what I did. ${some.content.statement}`, fact_ids: [some.id] },
+    ...(task.cover_letter && scenario.letter !== null ? { cover_letter: { answer: scenario.letter ?? `I am applying for this job.\n\n${some.content.statement}\n\nI would like to talk about it.`, fact_ids: [some.id] } } : {}),
     answers: (task.questions ?? []).map((q) => (about(q) ? { id: q.id, answer: about(q), fact_ids: x.uncited ? [] : [cite], about: "work" } : { id: q.id, answer: "", fact_ids: [], about: "unsure" })),
     english: x.english ? [{ id: cite, en: x.english }] : [],
     // a writer that says its own work is fine: the app must not take its word
@@ -128,7 +130,9 @@ if (what === "signed_out") broke("Not logged in. Please run /login");
 if (what === "broken") broke("stream disconnected");
 if (what === "nomodel" && (tool === "claude" || args.includes("-m"))) broke("The 'a-model' model is not supported when using Codex with a ChatGPT account.");
 
-if (role === "reviewer") {
+if (role === "sorter") {
+  answer(JSON.stringify({ questions: data.questions.map((q) => ({ id: q.id, ...(scenario.sorted ?? { kind: "unsure", when: "any" }) })) }));
+} else if (role === "reviewer") {
   const bad = (l) => (what === "more" && l.n === 0) || (scenario.refuse ?? []).some((w) => l.text.includes(w) && !JSON.stringify(l.facts).includes(w));
   answer(JSON.stringify({ review: data.lines.map((l) => ({ n: l.n, verdict: bad(l) ? "more" : "ok", why: bad(l) ? "names more than the fact" : "says only the fact" })) }));
 } else answer(what === "notjson" ? "I am sorry, here is some prose." : `Here it is:\n\`\`\`json\n${JSON.stringify(draft())}\n\`\`\``);

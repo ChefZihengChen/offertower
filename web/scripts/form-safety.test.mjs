@@ -70,14 +70,16 @@ test("voluntary answers only for questions about the user's own identity", () =>
   // the plain ones still work
   assert.equal(got("Gender", ["Male", "Female", D], { gender: "male" }), "Male");
   assert.equal(got("Are you Hispanic/Latino?", ["Yes", "No", D], { hispanic: "no" }), "No");
-  // one group asked as yes or no, or any wording that is not a standard one: the user's, never the AI's, never from the profile
+  // one group asked as yes or no, or any wording that is not a standard one: never the AI's and never Yes or No from the profile. "I don't wish to
+  // answer" when the list has it and the user set no answer of their own on that subject; the user's otherwise
   for (const label of ["Do you identify as Black or African American?", "Do you identify as a person of color?", "Are you Asian?", "Are you of Asian descent?",
     "Are you Native American?", "Are you female?", "Are you a man?", "Are you a woman in tech?", "Is your manager female?", "Are you Hispanic, and if so which origin?",
     "Are you a disabled veteran?", "Are you a recently separated veteran?", "Are you married to a veteran?", "Is your race other than Asian?"]) {
     for (const o of [["Yes", "No", D], ["Yes", "No"]]) for (const p of [{}, { race: "asian", gender: "female" }]) {
-      const r = one(label, o, vol(p));
-      assert.equal(r.kind, "user", label);
-      assert.equal(r.value, "", label);
+      const r = one(label, o, vol(p)), about = /black|colou?r|asian|native|female|\bman\b|woman|hispanic|race/i.test(label) && !/hispanic/i.test(label);
+      const declines = o.includes(D) && !(p.race && about);
+      assert.equal(r.kind, declines ? "profile" : "user", label);
+      assert.equal(r.value, declines ? D : "", label);
     }
   }
   // a race list with a group outside the US equal-employment categories: no option for the profile's one answer

@@ -94,15 +94,17 @@
     });
   } catch (e) { /* no messages from the background: nothing to stop */ }
   let filled = 0;
+  let letterIn = false;        // the cover letter's file is in the form
   let attached = false;        // the resume is in the form: a stop says so, and the person removes it themselves (nothing is cleared)
   let lastOk = 0;              // (the first box is asked about for real, however soon after the pack came)
   /** What a stop says besides its main sentence: only partly filled, and the resume that is already in the form. */
-  const note = () => [filled > 0 ? T("partlyFilled") : "", attached ? T("resumeAttached") : ""].filter(Boolean).join(" ");
+  const note = () => [filled > 0 ? T("partlyFilled") : "", ...inForm()].filter(Boolean).join(" ");
+  const inForm = () => [attached ? T("resumeAttached") : "", letterIn ? T("coverAttached") : ""];
   /** The panel while paused: with something already in the form it says "only partly filled" (and the resume), never also "not filled". */
   const pauseText = () => (filled > 0
-    ? [T("partlyFilled"), T("notConfirmedStopped"), attached ? T("resumeAttached") : ""].filter(Boolean).join(" ") : T("notConfirmed"));
+    ? [T("partlyFilled"), T("notConfirmedStopped"), ...inForm()].filter(Boolean).join(" ") : T("notConfirmed"));
   /** On a stop the pack (answers, resume) is dropped from this page's memory. */
-  function drop() { pack.pdf = null; pack.profile = null; P = {}; }
+  function drop() { pack.pdf = null; pack.cover_pdf = null; pack.cover_text = null; pack.profile = null; P = {}; }
   const HALT = { halt: true };
   /** Still allowed? Asked again before the resume goes in and before a field, at most about every 300 ms (the background asks
    *  the app; the answer is only ok / revoked / unconfirmed). Not ok: nothing more is done, the pack is dropped (throws HALT,
@@ -213,13 +215,13 @@
     if (J.isPhone(ctl)) return J.sameValue(ctl, ctl.value, answer);
     return J.sameText(ctl.value, answer);
   }
-  async function text(id, v) {
+  async function text(id, v, opts) {
     const el = A(id);
     if (stopped || !el || !v) return;
     if (el.value) { takeOver(el, false, v); return; }        // never overwrite what is there
     await ok();
     if (el.value) { takeOver(el, false, v); return; }        // (typed while the app was being asked)
-    if (await J.setText(el, v)) { filled++; wrote(el); }
+    if (await J.setText(el, v, opts)) { filled++; wrote(el); }
     else todo.set(labelOf(el), { kind: "failed" });
   }
   /** Workday's dropdown: a button that opens a list of [role=option]. */
@@ -324,13 +326,14 @@
     await text("legalNameSection_firstName", P.first);
     await text("legalNameSection_lastName", P.last);
     await text("email", P.email);
-    await text("phone-number", P.phone);
+    await text("phone-number", P.phone, { national: true });      // (its country code is a dropdown of its own: the box holds the national number)
     await text("addressSection_addressLine1", P.address1);
     await text("addressSection_city", P.city);
     await text("addressSection_postalCode", P.postal);
   }
   async function myExperience() {
-    const file = A("file-upload-input-ref");
+    // (a box for a cover letter carries the same automation id: the resume goes to the one that is not)
+    const file = [...document.querySelectorAll('[data-automation-id="file-upload-input-ref"]')].find((e) => !forLetter(e));
     if (file && pack.pdf && !(file.files && file.files.length)) {
       await ok(true);                                        // asked again just before the file goes in
       if (stopped || !pack.pdf) throw HALT;
@@ -343,6 +346,31 @@
     else await text("school", P.school);
     await pickList(A("degree"), P.degree, "degree");
     await pickList(A("fieldOfStudy") || A("major"), P.major, "major");   // P.major: only when the pack carries one
+  }
+  /** Is this file or text box one for a cover letter and nothing else, by its own label (or, with none, the heading right above it)? */
+  function forLetter(el) {
+    const s = labelOf(el) || nearHeading(boxOf(el) || el);
+    return /cover\s*letter/i.test(s) && !/resume|\bcv\b/i.test(s);
+  }
+  const lettered = new WeakSet();      // boxes already tried: a letter that did not go in is not tried again at every change of the page
+  /** The cover letter, when this step has a box for one: the PDF into a file box, the words into a text box. A failure is said about that box only. */
+  async function coverLetter() {
+    for (const el of document.querySelectorAll('input[type="file"], textarea')) {
+      if (stopped || waiting) return;
+      if (lettered.has(el) || !forLetter(el) || touched.has(boxOf(el))) continue;
+      const isFile = el.type === "file", has = () => (isFile ? !!(el.files && el.files.length) : !!el.value);
+      if (has()) { lettered.add(el); continue; }                       // the person's own, or already in
+      const missing = () => mark(el, /\*/.test(((boxOf(el) || el).querySelector("label, legend") || {}).innerText || "") || el.required || el.getAttribute("aria-required") === "true" ? "need" : "voluntary");
+      if (!(isFile ? pack.cover_pdf : pack.cover_text)) { lettered.add(el); missing(); continue; }
+      await ok(true);
+      if (has()) { lettered.add(el); continue; }
+      let ok1 = false;
+      try { ok1 = isFile ? J.attachFile(el, pack.cover_pdf, pack.cover_name || "Cover_Letter.pdf") : await J.setText(el, pack.cover_text); } catch (e) { ok1 = false; }
+      lettered.add(el);
+      if (!ok1) { missing(); continue; }
+      filled++;
+      if (isFile) letterIn = true; else { mark(el, "check"); wrote(el); }
+    }
   }
   async function pickList(btn, want, kind) {
     if (stopped || !btn || !want || btn.getAttribute("data-jh-done") || touched.has(boxOf(btn))) return;
@@ -435,6 +463,7 @@
     const steps = [["legalNameSection_firstName", myInformation], ["file-upload-input-ref", myExperience], ["school", myExperience]];
     try {
       for (const [id, fn] of steps) if (A(id) && !done.has(fn)) { done.add(fn); try { await fn(); } catch (e) { done.delete(fn); throw e; } }
+      await coverLetter();
       await questions();
     } catch (e) {
       if (e === HALT) return;          // stopped or paused (see ok): the panel already says which

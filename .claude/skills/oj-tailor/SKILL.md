@@ -30,7 +30,7 @@ description: 按一个岗位的 JD 从用户的事实库定制一页英文简历
    - `need_fields`：JD 太短（不到 200 字），问用户贴全文。
    - 这条路是用户自己手动投的：不查担保，也不限数量。
 1. 列待办：`node oj.mjs tasks --json`，找 `kind` 为 `tailor` 的，每项的 `card` 是岗位编号。"把要投的都改好"时就按列表顺序逐个做第 2–7 步，**做完一份马上交一份**，不攒到最后；中途额度用完或出错，已交的都保留，下次用户再说同一句话就从没做完的接着做。
-2. `node oj.mjs task get card:<岗位编号> --json`（也接受待办编号）。读 `job`、`posting`、`facts`、`rules`、`writing`（用户的写法清单：`resume` 管简历，`answers` 管文字题）、`resume_schema`、`base_resume`（可以当起点）、`questions`（申请表上要写的题，可能为空）、`result`（交什么），以及 `task.last_error`（上次被拒的原因）。
+2. `node oj.mjs task get card:<岗位编号> --json`（也接受待办编号）。读 `job`、`posting`、`facts`、`rules`、`writing`（用户的写法清单：`resume` 管简历，`answers` 管文字题）、`resume_schema`、`base_resume`（可以当起点）、`questions`（申请表上要写的题，可能为空）、`cover_letter`（为 true 时要写一封求职信）、`legal_questions`（有才给，见第 5 步）、`result`（交什么），以及 `task.last_error`（上次被拒的原因）。
    - `in_progress`：网页正在写这个岗位。**别抢**，不要重试，跳过它做别的，并告诉用户："网页正在写这一份。想在对话里做，就先在网页上点【暂停】，再跟我说一次。"已经暂停的、没做成的，`task get` 会直接交给你做。
    - `no_task`：这个岗位还没选定（只是收藏了，或者没决定），或者材料已经写好了。用户点名要做它，就运行 `node oj.mjs want card:<岗位编号> --json`，`ok` 就再取一次；`already`、或者再取还是 `no_task`，就是已经写好了，想重写请他在材料页点【重新定制】；`skipped` 是他标过不合适，先问他（没有每日限额，不会因为投得多被拒）。"把要投的都改好"时不要这样补，只做 `tasks` 里有的。
 3. **读 JD，列要求**：硬性要求、加分项、反复出现的词和这家公司自己的叫法。
@@ -41,8 +41,10 @@ description: 按一个岗位的 JD 从用户的事实库定制一页英文简历
 5. **写** `.oj/result.json`（`.oj/` 不进 Git，没有就建）（字段见 `result`）：
    - `resume`：照 `rules` 和 `writing.resume` 写，结构照 `resume_schema`。每条 bullet、每段教育、每组技能写 `fact_ids`。技能只从事实里挑；一页。
    - `keywords`：`[{ "jd": "JD 里的词", "resume": "用户事实里对应的说法" }]`。
-   - `gaps`：JD 要、事实里没有的，写给用户看（用用户的语言）。
+   - `gaps`：JD 要、事实没有完全对上的，写给用户看（用用户的语言）：`[{ "asks", "have", "lack", "fact_ids" }]`。**写"没有"之前，先把全部事实过一遍**，找换了叫法的同类经历：做过报表、归因，就是有 metrics / dashboards 的经历。`have` 写最接近的那件事（只说 `fact_ids` 里有的），`lack` 只写真正缺的那部分；一条相近的都没有，`have` 才留空。网页会拿全部事实再对一遍。
    - `why_company`、`why_role`：`{ "answer", "fact_ids" }`，怎么写照 `writing.answers`。只说事实撑得住的，不写用户没表达过的动机。说公司时可以用技术词、汇报对象、范围词（real-time、executives、company-wide），但要让读的人一眼看出这句是在说公司，不是在说用户。
+   - `cover_letter`：`task get` 里有 `"cover_letter": true` 才写，`{ "answer", "fact_ids" }`，规矩和 `why_company` 一样，篇幅照 `writing.answers`。段落之间空一行；称呼、落款、姓名、日期都不写，网页会加。该写没写，整份退回（`missing_cover_letter`）。
+   - `legal`：有 `legal_questions` 才写。这些是问法少见的工作许可、担保题。**你不答，也不去查用户的身份**：把 `legal_questions` 原样交给一个新开的子 Agent（不给它事实和档案），让它只说每题问的是哪一类，照 `legal_questions.how` 的格式交回来。答案由网页按档案算。拿不准写 `unsure`。
    - `answers`：`questions` 里**每题一条**，一题都不能漏：`{ "id", "answer", "fact_ids", "about" }`。用最接近的事实答；别把能答的题留给用户写。可选题（`required` 为 false）也要答，答不出就按下一条留给用户。
      - 只有问的是只有用户知道、档案里也没有的（期望薪资、到岗日期、推荐人），或你拿不准的，才写 `{ "id", "answer": "", "leave_to_user": true }`：网页上这一题会标红交给用户。这是明说"留给用户"，不是空着。
      - `about` 写 `personal`、`legal`、`sign`、`unsure` 的题，`answer` 本来就写 `""`，不用再加 `leave_to_user`。
@@ -56,12 +58,12 @@ description: 按一个岗位的 JD 从用户的事实库定制一页英文简历
      - 后四类 `answer` 写 `""`（写了也会被丢掉，这题由用户自己答）。缺 `about` 或写了别的词，整次提交会被拒（`check_failed`），补上再交。
      - 每个你写的答案网页上都会标黄，让用户核对。
    - `english`：只给 `needs_english` 里的事实写英文译文（忠实翻译，不润色）。
-6. **交给另一个 Agent 审**（规则在 `review_rules`）：开一个新的审查 Agent，Claude Code 用子 Agent，Codex、Antigravity 用它们的子任务；都没有就开一个新会话。只给它 `review_rules`、草稿和每行引用的事实，不给你写作时的思路。它对每条 bullet、每个答案只问一句「有没有多说事实没说的？」，给 `ok` 或「打回 + 原因」。
+6. **交给另一个 Agent 审**（规则在 `review_rules`）：开一个新的审查 Agent，Claude Code 用子 Agent，Codex、Antigravity 用它们的子任务；都没有就开一个新会话。只给它 `review_rules`、草稿和每行引用的事实，不给你写作时的思路。它对每条 bullet、每个答案、求职信、每条缺口只问一句「有没有多说事实没说的？」，给 `ok` 或「打回 + 原因」。缺口反过来也要查：事实里明明有相近的，却写成没有，也打回（审缺口时把全部事实给它）。
    - 打回的行你按原因改写，再交给审查 Agent 审。
    - 同一行第二次还不过，就**降级**：只写引用事实里原有的内容，宁可少说、说弱。不留空，不交给用户写。
    - 只有 independently、事实里没有的成果或数字、只在课程里出现的技能这三类可以问用户（见第 7 步的快速确认）。
    - 审查 Agent 判不清某个词是在说公司还是在说用户时，这行仍算 `ok`，但标 `"unsure": true`。网页只给这种行轻轻提示一下，答案照常自动填。
-   - 全部 `ok` 后把审查结果写进 `review`：每行 `{ "where", "text", "verdict": "ok", "why", "rounds": 1 或 2, "fallback": 用了降级写法时为 true, "unsure": 拿不准时为 true }`。`where` 用 `why_company`、`why_role`、`answers.<题目 id>`，bullet 写它所在的经历。
+   - 全部 `ok` 后把审查结果写进 `review`：每行 `{ "where", "text", "verdict": "ok", "why", "rounds": 1 或 2, "fallback": 用了降级写法时为 true, "unsure": 拿不准时为 true }`。`where` 用 `why_company`、`why_role`、`cover_letter`、`answers.<题目 id>`，bullet 写它所在的经历。
 7. `node oj.mjs task submit card:<岗位编号> .oj/result.json --json`。
    - `review_missing`：没写 `review`，回第 6 步。`review_pending`：`review` 里还有没改好的行，你自己改写再审。
    - 退出码 2、`check_failed`：照 `issues` 改**措辞**再交。数字、工具、职位、日期对不上时，改回事实里的说法。
