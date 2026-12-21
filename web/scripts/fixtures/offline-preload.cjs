@@ -23,6 +23,19 @@ const FORM = {
 // board "co8" also asks something no fixed rule answers: the user's AI writes it
 const OPEN = { ...FORM, questions: [...FORM.questions, { label: "Describe a piece of analysis work you did.", required: true, fields: [{ name: "question_9", type: "textarea" }] }] };
 
+// board "mem" asks the common questions the user's saved answers fill (answers-flow.test.mjs), and two that must never be taken for them
+const yn = (name) => ({ name, type: "multi_value_single_select", values: [{ label: "Yes", value: 1 }, { label: "No", value: 0 }] });
+const MEM = { ...FORM, questions: [
+  ...FORM.questions.filter((q) => q.fields[0].name !== "question_8"),
+  { label: "Are you willing to relocate?", required: true, fields: [yn("question_20")] },
+  { label: "Are you willing to travel?", required: true, fields: [yn("question_21")] },
+  { label: "Will you be returning to school after this internship?", required: true, fields: [yn("question_22")] },
+  { label: "What is your earliest start date?", required: true, fields: [{ name: "question_23", type: "input_text" }] },
+  { label: "Desired salary", required: true, fields: [{ name: "question_24", type: "input_text" }] },
+  { label: "Will you now or in the future require visa sponsorship?", required: true, fields: [yn("question_25")] },
+  { label: "Preferred work location", required: true, fields: [{ name: "question_26", type: "input_text" }] },
+] };
+
 globalThis.fetch = async function offlineFetch(input, init) {
   const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
   if (url.hostname === "127.0.0.1" || url.hostname === "localhost") return real(input, init);
@@ -30,6 +43,6 @@ globalThis.fetch = async function offlineFetch(input, init) {
   if (log) fs.appendFileSync(log, `${method} ${url.href}\n`);
   // board "unreadable": a form that cannot be read (the 404 a closed or moved posting gives)
   if (url.hostname === "boards-api.greenhouse.io" && /\/v1\/boards\/(?!unreadable\/)[^/]+\/jobs\/\d+$/.test(url.pathname))
-    return new Response(JSON.stringify(url.pathname.includes("/boards/co8/") ? OPEN : FORM), { status: 200, headers: { "content-type": "application/json" } });
+    return new Response(JSON.stringify(url.pathname.includes("/boards/co8/") ? OPEN : url.pathname.includes("/boards/mem/") ? MEM : FORM), { status: 200, headers: { "content-type": "application/json" } });
   return new Response("not found (offline test)", { status: 404 });
 };

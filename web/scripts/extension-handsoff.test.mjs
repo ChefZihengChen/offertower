@@ -907,6 +907,18 @@ test("a choice made by the AI is marked yellow like the others, with its own wor
   await zh.page.close();
 });
 
+test("an answer from the saved answers (check: memory) says so, in both languages; other yellow words are unchanged", { skip }, async () => {
+  const MEM_Q = { ...AI_Q, kind: "auto", check: "memory", source: "memory" };
+  const en = await run({ questions: [...QS.filter((q) => q.id !== "q_sp"), MEM_Q] });
+  assert.equal(await mark(en.page, "#q_sp"), "check");
+  assert.equal((await style(en.page, "#q_sp", "::after")).content, '"Filled from an answer you saved; please check"');
+  assert.equal((await style(en.page, "#q_auth", "::after")).content, '"From your profile, please check"');
+  await en.page.close();
+  const zh = await run({ questions: [...QS.filter((q) => q.id !== "q_sp"), MEM_Q], locale: "zh_CN" });
+  assert.equal((await style(zh.page, "#q_sp", "::after")).content, '"按你以前存的答案填的，请核对"');
+  await zh.page.close();
+});
+
 // ---- the user may have taken the permission away in another browser: the background asks the app before every hand-over ----
 const NOT_CONFIRMED = { en: "Could not confirm what you allow, so this form was not filled. Check that Open JobHunt is running, then press Retry.",
   zh_CN: "没能确认你的授权，这张表先没填。请确认 Open JobHunt 在运行，再点「重试」。" };

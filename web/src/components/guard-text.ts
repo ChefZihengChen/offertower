@@ -383,6 +383,7 @@ export function tableName(t: T, table: string): string {
   switch (table) {
     case "profiles": return t("档案", "profile");
     case "writing_prefs": return t("写法要求", "writing lists");
+    case "answer_memory": return t("申请表答案", "saved form answers");
     case "facts": return t("经历", "experience");
     case "onboarding_turns": return t("建档对话", "onboarding conversation");
     case "base_resumes": return t("底稿简历", "base resume");
@@ -415,6 +416,7 @@ export function placeName(t: T, table: string, column?: string | null): string {
     case "card_updates": return t("投递进度", "the application status");
     case "facts": return t("一条经历", "a fact");
     case "writing_prefs": return t("一条写法要求", "a writing item");
+    case "answer_memory": return t("一条申请表答案", "a saved form answer");
     case "packs": return t("写好的简历和答案", "the written resume and answers");
     case "form_drafts": return t("申请表草稿", "the form draft");
     case "tasks": return t("写材料的任务", "the writing task");
@@ -453,6 +455,10 @@ function wantText(t: T, action: string): string {
     case "prefs_edit": return t("改一条写法要求", "change a writing item");
     case "prefs_remove": return t("删一条写法要求", "delete a writing item");
     case "prefs_reset": return t("把写法要求恢复成默认", "restore the writing list to the defaults");
+    case "answers_list": return t("看你存的申请表答案", "look at your saved form answers");
+    case "answers_reveal": return t("看你存的申请表答案，包括期望薪资的数字", "look at your saved form answers, including the salary figures");
+    case "answers_set": return t("存或改一条申请表答案", "save or change a form answer");
+    case "answers_remove": return t("删一条申请表答案", "delete a form answer");
     case "profile_set": return t("改你的档案", "change your profile");
     case "track_submit": return t("更新投递进度", "update an application status");
     case "task_submit": case "tailor": return t("写材料", "write materials");
@@ -474,6 +480,7 @@ function wantText(t: T, action: string): string {
     case "profile": return t("读或改你的档案", "read or change your profile");
     case "facts": return t("读、加、改或删经历", "read, add, change or delete facts");
     case "prefs": return t("看或改你的写法要求", "look at or change your writing lists");
+    case "answers": return t("看或改你存的申请表答案", "look at or change your saved form answers");
     case "task": return t("取或交写材料的任务", "take or hand in a writing task");
     case "track": return t("更新投递进度", "update an application status");
     case "tasks": return t("看要做的任务", "look at the open tasks");
@@ -569,6 +576,19 @@ export function mailIdle(it: { action: string; who?: string; result: string; why
   const code = (it.why ?? "").split(",")[0];
   return code === "no_jobs" || code === "paused" ? code : null;
 }
+/** The kinds of saved form answer in the order of lib/answers.ts CATS (a test checks they match): the log keeps only the number (`a3`), this names it.
+ *  The name of the kind of question, never what the answer says. */
+export const ANSWER_NAMES: { zh: string; en: string }[] = [
+  { zh: "期望薪资", en: "Expected salary" }, { zh: "最早到岗时间", en: "Earliest start date" }, { zh: "是否愿意搬家", en: "Willing to relocate" },
+  { zh: "是否接受出差", en: "Willing to travel" }, { zh: "是否接受夜班", en: "Night shifts" }, { zh: "是否接受周末上班", en: "Weekends" }, { zh: "实习结束后是否返校", en: "Back to school after the internship" },
+  { zh: "能否全职", en: "Available full-time" }, { zh: "能否兼职", en: "Available part-time" }, { zh: "是否接受到办公室上班", en: "Willing to work on-site" },
+  { zh: "是否接受远程", en: "Open to remote work" }, { zh: "期望工作地点", en: "Preferred work location" }, { zh: "有没有驾照", en: "Has a driver's license" },
+  { zh: "有没有车", en: "Has a car" }, { zh: "推荐人", en: "References" },
+];
+function answerName(part: string | null | undefined): { zh: string; en: string } | null {
+  const m = /^a(\d{1,2})$/.exec(part ?? "");
+  return m ? ANSWER_NAMES[Number(m[1]) - 1] ?? null : null;
+}
 /** Which part of the profile interview a skip closed, by its code (e1 is the first experience, p1 the first project, d1 the first education,
  *  or a section's name): never what the user said there. */
 function partText(_t: T, part: string | null | undefined): { zh: string; en: string } {
@@ -655,6 +675,11 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
     case "prefs_edit": return on("改了一条写法要求", "Changed a writing item");
     case "prefs_remove": return on("删了一条写法要求", "Deleted a writing item");
     case "prefs_reset": return on("把写法要求恢复成了默认", "Restored a writing list to the defaults");
+    // the saved answers to the common form questions (lib/answers.ts): the action only, never the answer
+    case "answers_list": return t("看了你存的申请表答案", "Looked at your saved form answers");
+    case "answers_reveal": return t("看了你存的申请表答案，包括期望薪资的数字", "Looked at your saved form answers, including the salary figures");
+    case "answers_set": { const n = answerName(it.part); return n ? on(`存了或改了申请表答案「${n.zh}」`, `Saved or changed the form answer "${n.en}"`) : on("存了或改了一条申请表答案", "Saved or changed a form answer"); }
+    case "answers_remove": { const n = answerName(it.part); return n ? on(`删了申请表答案「${n.zh}」`, `Deleted the form answer "${n.en}"`) : on("删了一条申请表答案", "Deleted a form answer"); }
     case "task_submit": return job ? t(`给 ${job} 写了材料`, `Wrote materials for ${job}`) : t("交了写好的内容", "Handed in what it wrote");
     case "tailor": {
       if (it.result !== "running") return job ? t(`给 ${job} 写了材料`, `Wrote materials for ${job}`) : t("写了材料", "Wrote materials");

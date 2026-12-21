@@ -2,10 +2,13 @@ import "server-only";
 import { payIn, type CustomPay } from "@/app/add/posting";
 import { cardView, jobOf, type CardRow } from "@/lib/cards";
 import { json, one, q } from "@/lib/db";
-import { factsOnFile, getProfile, stamp } from "@/lib/feed";
+import { answers } from "@/lib/answers-server";
+import type { Memory } from "@/lib/answers";
+import { factsOnFile, getProfile, LOCAL_ZONE, stamp } from "@/lib/feed";
+import { salaryFill } from "@/lib/answers";
 import { answerProblem, applyDrafts, askList, checkDrafts, classify, countryIn, eduOf, isConsentQuestion, jobPlaces, knownOf, legalPreview, payText, rawOf, salaryFor, withCheck, yearsOf,
   type Ctx, type Draft, type Employer, type Form, type Known, type Pay, type Question } from "@/lib/form";
-import { DEGREE } from "@/lib/labels";
+import { DEGREE, PLACES } from "@/lib/labels";
 import { canonicalCity, cityKnown } from "@/lib/place-core.mjs";
 import { mayWork } from "@/lib/work-auth";
 import { rangeText } from "./prep-text";
@@ -56,6 +59,18 @@ type Inputs = { card: CardRow; profile: Profile; facts: Fact[]; known: Known; ct
   /** how many of its written answers do not hold any more */
   outdated: number };
 
+/** The saved answers the form rules read: the user's own (lib/answers.ts), and the preferred work location from the target places of the profile (not stored twice). */
+async function memoryOf(userId: string, profile: Profile): Promise<Memory> {
+  const m = await answers.forForm(userId, LOCAL_ZONE);
+  const places = profile.target_places ?? [];
+  // "anywhere" says nothing about where: no answer is made up from it
+  if (places.length && !places.includes("anywhere")) {
+    const names = places.map((p) => PLACES[p]?.en).filter(Boolean);
+    if (names.length) m.work_location = { answer: names.join("; "), data: null, expired: false };
+  }
+  return m;
+}
+
 // "City, ST" is a US city when the census table (shared/us-cities.json) has it: what decides the codes that are also countries (CA, IN, IL ...)
 const usCity = (city: string, st: string) => cityKnown(canonicalCity(city, st));
 
@@ -79,8 +94,9 @@ async function inputs(userId: string, cardId: number): Promise<Inputs | null> {
       : payIn(custom.jd_text)) : null;
   const country = row ? countryIn(jobPlaces(row.board_location, row.locations, row.states), usCity) : countryIn(custom?.location, usCity);
   const edu = eduOf(facts);
-  // the voluntary answers are read here, when the page is read, and never written into packs.form
-  const known = { ...profileKnown(profile), voluntary: voluntaryOf(profile.onboarding) };
+  // the voluntary answers and the user's saved answers to the common questions (lib/answers.ts) are read here, when the page is read, and never written
+  // into packs.form: an answer changed on the settings page changes every material already made
+  const known = { ...profileKnown(profile), voluntary: voluntaryOf(profile.onboarding), memory: await memoryOf(userId, profile) };
   const ctx: Ctx = { company: j.company, country, pay, expMin: num(row?.exp_min), years: yearsOf(facts), edu };
   const h = profile.resume_header ?? {};
   // names a written answer may use without a fact behind them: the job's and the user's own
@@ -186,8 +202,17 @@ function liveAnswers(stored: Answer[], x: Inputs): Answer[] {
     : s.hint.code === "salary_fit" ? L(`原帖写的是 ${zh}，但它要求的工作年限比你档案里的多，所以没有替你定数字，请自己决定。`, `Posted: ${range}. The posting asks for more years of work than your profile shows, so no number was picked for you: decide it yourself.`)
     : s.hint.code === "salary_none" ? L("原帖没写薪资范围，请自己填。", "The posting gives no range: fill this in yourself.")
     : L(`原帖写的是 ${zh}，但没写清是年薪还是时薪（或币种），所以没有替你定数字，请自己填。`, `Posted: ${range}, without a clear unit (per year or per hour) or currency, so no number was picked: fill this in yourself.`);
+  // the user's own choice about the expected salary (lib/answers.ts) wins over the posting's range
+  const mem = x.known.memory?.salary?.data;
+  const own = mem?.mode === "self" ? { value: "", note: L("你设了薪资总是自己填：请自己定。（可在「设置 → 你的答案」改）", "You chose to always fill in the salary yourself. (Change it in Settings → Your answers.)") }
+    : mem?.mode === "fixed" ? (() => {
+      // the same rule as the form's own question (lib/form.ts): the posting's own unit counts, and a figure the unit does not fit is not shown for the user to copy
+      const f = salaryFill("Desired salary", "text", mem, x.ctx.pay?.period ?? null);
+      return "value" in f ? { value: f.value, note: L("按你存的期望薪资填的，请核对。（可在「设置 → 你的答案」改）", "Filled from the expected salary you saved: please check. (Change it in Settings → Your answers.)") }
+        : { value: "", note: L("你存的期望薪资和这个岗位的计薪单位（按年或按小时）对不上，没有替你换算：请自己定。（可在「设置 → 你的答案」改）", "Your saved expected salary is not in this job's unit (per year or per hour), and nothing is converted for you: decide it yourself. (Change it in Settings → Your answers.)") };
+    })() : null;
   return stored.map((a) => {
-    if (a.key === "salary") return { ...a, value: s.value, note };
+    if (a.key === "salary") return own ? { ...a, ...own, ...(own.value ? { check: true } : {}) } : { ...a, value: s.value, note };
     if (a.key in now) return { ...a, value: now[a.key] };
     const short = writtenShort(a), why = short ? notAnyMore(short, x) : undefined;
     if (why?.confirm) return { ...a, check: true, now: why.now, confirm: why.confirm, note: L(`${why.zh}。不对就改好再用，或点【重新定制】。`, `${why.en}. If it is not, correct it before you use it, or press "Tailor again".`) };
@@ -244,7 +269,7 @@ export function forExtension(qs0: Question[], settled = true) {
   // an agreement or signature goes without a value, and when the list was not just re-worked under today's rules (settled
   // false) the answers worked out from the profile (work authorization, sponsorship, self-identification) go too.
   const qs = qs0.map((x): Question => isConsentQuestion(x) ? { ...x, kind: "consent", value: "", draft: undefined, check: undefined }
-    : !settled && ["authorized", "sponsor", "voluntary", "country"].includes(x.source) ? { ...x, kind: x.required ? "user" : "skip", value: "", check: undefined }
+    : !settled && ["authorized", "sponsor", "voluntary", "country", "memory"].includes(x.source) ? { ...x, kind: x.required ? "user" : "skip", value: "", check: undefined }
     : x);
   return withCheck(qs).map((x) => {
     const y = x.kind === "ai" && !x.value ? { ...x, kind: x.required ? "user" as const : "skip" as const } : x;

@@ -42,6 +42,27 @@ export function hintText(t: T, h: Hint | undefined): string | null {
     case "salary_fit":
       return t(`原帖的薪资范围是 ${d[0]}，但它要求 ${d[1]} 年以上工作经验，你档案里是 ${d[2]} 年，所以没有替你定数字，请自己决定。`,
                `The posted range is ${d[0]}, but the posting asks for ${d[1]}+ years of work and your profile shows ${d[2]}, so no number was picked for you: decide it yourself.`);
+    // the user's own saved answers (lib/answers.ts, Settings "你的答案"): why one was not filled in. components/FormQuestions.tsx puts a link
+    // to that list after these sentences, so they do not say where it is.
+    case "salary_self":
+      return t("你设了期望薪资每次都自己填，所以这一题留给你。", "You chose to fill in the expected salary yourself every time, so this one is yours.");
+    case "salary_question":
+      return t("这一题问的是期望薪资，但不是让你填一个数字（是选项，或是问原帖的范围合不合适），所以没替你答：请自己选。", "This is about your expected salary, but it does not ask for a number (it is a list, or asks whether the posted range suits you), so it was not answered for you: choose it yourself.");
+    case "memory_both":
+      return t("这一题同时问了夜班和周末（或别的两件事）。你只存了其中一种，或两种答案不一样，所以没替你选：请自己答。", "This asks about two things at once (nights and weekends). You saved only one of them, or the two answers differ, so nothing was chosen for you: answer it yourself.");
+    case "memory_shift":
+      return t("你存的答案只管夜班和周末。这一题问的是傍晚或节假日（或把它们和别的一起问），你没答过，所以没替你填：请自己答。", "Your saved answers cover only night shifts and weekends. This asks about evenings or holidays (or them together with others), which you have not answered, so nothing was filled in for you: answer it yourself.");
+    case "memory_expired":
+      return t("你以前答过这类题，但那个答案已经过期，可能不准了，所以这次没填：请自己答。重新确认一下，以后的表就会照常填。", "You answered this kind of question before, but that answer has expired and may no longer be true, so it was not filled in: answer it yourself. Confirm it again and later forms are filled in as usual.");
+    case "memory_option":
+      return t("你以前答过这类题，但这一题的选项里没有和你的答案对得上的，所以没替你选：请自己选。", "You answered this kind of question before, but none of the options here matches your answer, so nothing was chosen for you: pick one yourself.");
+    case "memory_salary_current":
+      // lib/form.ts gives it to every such question, whether or not the user saved an expected salary: the sentence holds either way
+      return t("这一题问的是你现在或以前的工资，不是期望薪资。只有你知道，所以从不替你填：请自己如实填。", "This asks what you are paid now or were paid before, not what you hope for. Only you know it, so it is never filled in for you: answer it yourself.");
+    case "memory_salary_period":
+      return t("你存的期望薪资是按年（或按小时）算的，这一题要的是另一种，我们不替你换算：请自己填。", "Your saved expected salary is per year (or per hour), and this question asks for the other one. It is not converted for you: fill it in yourself.");
+    case "memory_salary_box":
+      return t("这个框只能填一个数字（年薪），而你存的是一个区间或时薪，填不进去：请自己定一个数。", "This box takes one yearly number, and you saved a range or an hourly figure, which does not fit: choose one number yourself.");
     case "visa_option":
       return t("选项里没有一项和你档案里的签证身份完全对得上，请自己选。", "No option matches the visa status in your profile exactly: choose it yourself.");
     case "elsewhere":

@@ -6,6 +6,7 @@ import { stopBody } from "./stop-texts.mjs";
 import { refreshPii } from "./pii";
 import { code, type Actor, type UndoSpec } from "./core.ts";
 import { trackCards, undoSpecs } from "./undo-specs.ts";
+import { CATS } from "../answers.ts";
 
 // Every command of `node oj.mjs` (api/agent/[...cmd]) is listed here. A command that is not listed cannot be called, and a
 // test (scripts/guard-bypass.test.mjs) fails when the route has a command this list does not know. For each: what it is
@@ -40,6 +41,9 @@ export const COMMANDS: Record<string, Spec> = {
   // how resumes and written answers are written (lib/writing.ts): reading the lists holds the user's own words (private_read); each change keeps the user's words (`said`) and is one that can be taken back
   "GET prefs +": { action: "prefs_list", kind: "private_read" },
   "POST prefs +": { action: "prefs_edit", kind: "write", undo: UNDO["POST prefs +"] },   // `prefs add` | `edit` | `remove` | `reset`: prefs_add, prefs_edit, prefs_remove, prefs_reset (actionOf)
+  // the user's saved answers to the common form questions (lib/answers.ts): the same way as the writing lists; the log keeps the action and the kind of question, never the answer
+  "GET answers +": { action: "answers_list", kind: "private_read" },
+  "POST answers +": { action: "answers_set", kind: "write", undo: UNDO["POST answers +"] },   // `answers set` | `remove`: answers_set, answers_remove (actionOf)
   "POST task": { action: "task_submit", kind: "write", undo: UNDO["POST task"] },
   "POST jobs +": { action: "jobs", kind: "write", undo: UNDO["POST jobs +"] },
   "POST track +": { action: "track_submit", kind: "write", undo: UNDO["POST track +"] },
@@ -50,8 +54,9 @@ export const COMMANDS: Record<string, Spec> = {
 };
 
 export const actionOf = (spec: Spec, key: string, cmd: string[], reveal: boolean) =>
-  key === "GET profile" && reveal ? "profile_reveal" : key === "POST jobs +" ? `jobs_${cmd[1] === "add" ? "add" : "import"}`
+  key === "GET profile" && reveal ? "profile_reveal" : key === "GET answers +" && reveal ? "answers_reveal" : key === "POST jobs +" ? `jobs_${cmd[1] === "add" ? "add" : "import"}`
   : key === "POST prefs +" ? `prefs_${["add", "edit", "remove", "reset"].includes(cmd[1]) ? cmd[1] : "edit"}`
+  : key === "POST answers +" ? `answers_${cmd[1] === "remove" ? "remove" : "set"}`
   : key === "POST facts +" ? `facts_${cmd[1] === "remove" ? "remove" : "edit"}` : spec.action;
 
 // The words are in stop-texts.mjs, shared with `node oj.mjs` and the hook: everything stopped, only the chat AI stopped, one job stopped.
@@ -117,5 +122,10 @@ export async function subjectOf(cmd: string[], userId: string, taskNo: number | 
     if (item === "target_check") return "skip_target";
     if (/^(?:education|skills|extras)$/.test(item)) return `skip_${item}`;
   }
-  return ["profile", "facts", "prefs", "tasks", "track", "jobs", "applied", "interview", "want", "unwant"].includes(cmd[0]) ? cmd[0] : null;
+  // `answers set|remove`: which kind of question, as its number in the list (answers:3), never what the answer was; the log page turns the number into the name
+  if (cmd[0] === "answers" && (cmd[1] === "set" || cmd[1] === "remove")) {
+    const at = typeof body?.key === "string" ? CATS.findIndex((c) => c.key === body.key) : -1;
+    if (at >= 0) return `answers:${at + 1}`;
+  }
+  return ["profile", "facts", "prefs", "answers", "tasks", "track", "jobs", "applied", "interview", "want", "unwant"].includes(cmd[0]) ? cmd[0] : null;
 }
