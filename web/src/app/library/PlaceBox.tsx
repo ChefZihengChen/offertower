@@ -27,7 +27,7 @@ function offline(text: string, locale: Locale): Item[] {
     .map(([code]) => ({ value: code === "LA" ? stateLabel(code) : code, label: stateLabel(code), kind: "state" as const, ...(zh ? { hint: stateZh(code) } : {}) }));
   if (/^(sf |san francisco )?bay( area)?$/i.test(q) || q.startsWith("湾") || q.startsWith("旧金山湾"))
     out.unshift({ value: "bay-area", label: "SF Bay Area", kind: "region", ...(zh ? { hint: "旧金山湾区" } : {}) });
-  if ("remote".startsWith(lq) || "远程".startsWith(q)) out.push({ value: "remote", label: zh ? "远程" : "Remote", kind: "remote" });
+  if ("remote".startsWith(lq) || "远程".startsWith(q)) out.push({ value: "remote", label: "Remote", kind: "remote" });
   return out.slice(0, 8);
 }
 
@@ -117,7 +117,7 @@ export function PlaceBox({ name, value: initValue, label: initLabel, locale, pla
         aria-activedescendant={open && active >= 0 ? `${id}-o${active}` : undefined}
         autoComplete="off"
         spellCheck={false}
-        placeholder={placeholder ?? t("城市、州或远程", "City, state or remote")}
+        placeholder={placeholder ?? t("城市、州或 remote","City, state or remote")}
         value={text}
         onChange={(e) => { setText(e.target.value); setValue(e.target.value.trim()); setOpen(true); load(e.target.value); }}
         onFocus={show}
@@ -135,7 +135,7 @@ export function PlaceBox({ name, value: initValue, label: initLabel, locale, pla
       )}
       {open && (
         <div className="absolute left-0 right-0 top-full z-20 sm:right-auto sm:w-96 mt-1 overflow-hidden rounded-md border border-slate-200 bg-white shadow-lg">
-          {empty && <p className="px-3 pt-2 pb-1 text-xs text-slate-500">{t("打城市或州名，中英文都行；也可以打「远程」。", "Type a city or state, or “remote”.")}{!!items?.length && t(" 岗位最多的城市：", " Cities with the most jobs:")}</p>}
+          {empty && <p className="px-3 pt-2 pb-1 text-xs text-slate-500">{t("打城市或州名，中英文都行；也可以打 remote。", "Type a city or state, or “remote”.")}{!!items?.length && t(" 岗位最多的城市：", " Cities with the most jobs:")}</p>}
           <ul id={listId} role="listbox" aria-label={t("地点建议", "Place suggestions")}>
             {list.map((it, i) => (
               <li key={`${it.kind}:${it.value}`} id={`${id}-o${i}`} role="option" aria-selected={i === active}

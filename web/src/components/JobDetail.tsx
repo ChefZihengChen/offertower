@@ -76,7 +76,7 @@ function place(job: Job, locale: Locale) {
 }
 
 /** The place text already says remote: the workplace label beside it would say it twice. */
-const placeHasRemote = (job: Job, locale: Locale) => job.workplace === "remote" && place(job, locale).includes(locale === "zh" ? "远程" : "Remote");
+const placeHasRemote = (job: Job, locale: Locale) => job.workplace === "remote" && place(job, locale).includes("Remote");
 
 /** How a match score is made, part by part (lib/match.ts score: direction 30, skills 30, level 20, place 10, major 10, less
  *  what the user's earlier "not a fit" marks on similar jobs, with or without a reason, and the posting's age take off). Only the parts the row was given are listed. */

@@ -23,7 +23,7 @@ const first = (s) => s.split(" · ")[0];
 test("a state the job is found by is shown, also beside countries and Remote", () => {
   const mixed = J("Florida; California; United States ; Mexico; Canada; New Jersey; Texas", { workplace: "remote" });
   assert.deepEqual(mixed.states.sort(), ["CA", "FL", "NJ", "TX"]);
-  assert.equal(placeText(mixed, "zh", { prefer: "NJ" }), "New Jersey · 远程 +6");
+  assert.equal(placeText(mixed, "zh", { prefer: "NJ" }), "New Jersey · Remote +6");
   assert.equal(placeText(mixed, "en", { prefer: "TX" }), "Texas · Remote +6");
   assert.equal(placeText(mixed, "en", { prefer: "NJ", full: true }), "New Jersey · Florida · California · United States · Mexico · Canada · Texas · Remote");
   assert.equal(placeText(mixed, "en", { prefer: "remote" }), "Remote · Florida +6");
@@ -154,7 +154,7 @@ test("Bay Area search: other bays, East Bay, Saint, text next to other places; t
   assert.equal(placeText(await shown("m:6"), "en", { prefer: "bay-area", full: true }), "SF Bay Area · Seattle, WA · Remote");
   assert.equal(placeText(await shown("m:6"), "en", { full: true }), "SF Bay Area · Seattle, WA · Remote");
   assert.equal(placeText(await shown("m:4")), "SF Bay Area");
-  assert.equal(placeText(await shown("m:91"), "zh", { prefer: "NJ" }), "New Jersey · 远程 +2");
+  assert.equal(placeText(await shown("m:91"), "zh", { prefer: "NJ" }), "New Jersey · Remote +2");
   await rows("delete from jobs where job_key like 'm:%'");
 });
 

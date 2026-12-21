@@ -58,7 +58,11 @@ export function freshReason(reason) {
     }).join(sep);
   };
   const out = { ...reason };
-  if ("zh" in out) out.zh = fix(out.zh, "；", "在", 1);
+  if ("zh" in out) {
+    out.zh = fix(out.zh, "；", "在", 1);
+    // reasons stored before the app wrote "remote" in the Chinese pages too
+    if (typeof out.zh === "string") out.zh = out.zh.replace(/(^|；)岗位写的是远程(?=，地点列的是|；|$)/g, "$1岗位写的是 remote");
+  }
   if ("en" in out) {
     out.en = fix(out.en, "; ", "In ", 0);
     // reasons stored before the acronyms kept their capitals: "In data science / ml, a direction you chose"
@@ -310,7 +314,7 @@ export function placeItems(job) {
 export function placeText(job, locale = "en", opts = {}) {
   const raw = job?.board_location ?? "";
   const remote = REMOTE_WORD.test(raw);
-  const REMOTE = locale === "zh" ? "远程" : "Remote";
+  const REMOTE = "Remote";   // in both languages
   const full = !!opts?.full;
   const workRemote = job?.workplace === "remote";
   const prefer = typeof opts?.prefer === "string" ? opts.prefer : "";
