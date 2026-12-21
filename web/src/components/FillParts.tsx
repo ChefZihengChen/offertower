@@ -33,7 +33,7 @@ export type FillReply = {
   ok: boolean; extra: ExtraView; started?: boolean; reason?: string; removed?: number; kept?: number; counts?: Counts;
   visit?: { show: "modal" | "bar" | "none"; why: string; offer: Offer | null; again_at?: number | null; day?: string };
 };
-type Body = { visit: true } | { shown: true } | { skipToday: true } | { continue: true } | { quiet: boolean } | { retry: true } | { counts: true }
+type Body = { visit: true } | { shown: true; quiet?: boolean } | { skipToday: true } | { continue: true } | { quiet: boolean } | { retry: true } | { counts: true }
   | { choice: "on" } | { choice: "off"; confirm?: true; seen?: number };
 export const sendExtra = (body: Body) => send<FillReply>("/api/refresh/extra", body);
 

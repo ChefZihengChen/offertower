@@ -101,7 +101,7 @@ export type ExtraActionAnswer = { counts?: Awaited<ReturnType<typeof liveCounts>
 /**
  * POST /api/refresh/extra (the web page only). One of:
  *   { visit: true }       the job library was opened: is there something to download? -> { visit: { show: "modal" | "bar" | "none", why, offer } }
- *   { shown: true }       the pop-up is on the screen: the download starts (only the first tab of the day) -> { started, reason? }
+ *   { shown: true, quiet?: boolean }  "Download" was pressed (with the box as the user left it): the download starts (only the first tab of the day) -> { started, reason? }
  *   { skipToday: true }   "not today": stop, until the end of the user's day
  *   { continue: true }    "continue" after not today -> { started }
  *   { quiet: true|false } "no pop-up each day" on / off
@@ -118,6 +118,9 @@ export async function extraAction(body: ExtraActionBody): Promise<ExtraActionAns
     return { ok: true, visit: v, extra: await view() };
   }
   if (body.shown === true) {
+    // "Update automatically from now on" is kept only together with "Download": the box ticked in the question is the user's answer
+    // when they press Download, not before (leaving the question any other way keeps nothing)
+    if (typeof body.quiet === "boolean") await setQuiet(body.quiet);
     const r = await shown();
     return { ok: r.ok, started: r.started, ...(r.reason ? { reason: r.reason } : {}), extra: await view() };
   }
