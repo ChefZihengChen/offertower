@@ -27,3 +27,14 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .fill-stripes { animation: none; }
 }
+
+/* White surfaces on the light grey page (layout.tsx): a framed box or list with no colour of its own is white, with a
+   very faint shadow. In the components layer, so a box that sets its own background (bg-slate-50, bg-amber-50 …) or
+   shadow with a utility class keeps it. */
+@layer components {
+  main :is(.rounded-md, .rounded-lg, .rounded-xl).border-slate-200,
+  main :is(.rounded-md, .rounded-lg, .rounded-xl).border-slate-300:not(:is(button, a, input, select, textarea, label)) {
+    background-color: #fff;
+    box-shadow: 0 1px 2px rgb(16 24 40 / 0.04);
+  }
+}
