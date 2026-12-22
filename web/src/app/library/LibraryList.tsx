@@ -232,7 +232,7 @@ function LibraryRowView({ locale, row: r, quota, targets, back, reasons, open, o
   const detail = `${id}-detail`;
   const ownPage = `/jobs/${encodeURIComponent(r.job_key)}${back ? `?back=${encodeURIComponent(back)}` : ""}`;
   return (
-    <li data-job-row={r.job_key} data-job-key={r.job_key} data-card={r.cardId ?? undefined} className="rounded-lg border border-slate-200 bg-white">
+    <li data-job-row={r.job_key} data-job-key={r.job_key} data-card={r.cardId ?? undefined} className="rounded-lg border border-slate-200 bg-white transition-[border-color,box-shadow] duration-150 hover:border-slate-300 hover:shadow-[0_1px_2px_rgb(16_24_40/0.04),0_8px_20px_-8px_rgb(16_24_40/0.14)] motion-reduce:transition-none">
       <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start">
         <div className="flex min-w-0 flex-1 gap-x-3 gap-y-1 max-sm:flex-col">
           {!sample && (
@@ -249,7 +249,7 @@ function LibraryRowView({ locale, row: r, quota, targets, back, reasons, open, o
           <button ref={toggle} type="button" data-details={r.job_key} aria-expanded={open} aria-controls={detail} onClick={onOpen} className={`min-w-0 flex-1 rounded-sm text-left ${focusRing}`}>
             <span className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1">
               <span className="font-semibold text-slate-900">{companyWord(t, company)}</span>
-              <span aria-hidden className="text-slate-400">·</span>
+              <span aria-hidden className="hidden text-slate-400 sm:inline">·</span>
               <span className="text-slate-800">{r.title}</span>
               {sample ? <SampleTag locale={locale} /> : r.isNew && <span className={tag.info} data-new>{t("新", "New")}</span>}
             </span>
@@ -260,7 +260,7 @@ function LibraryRowView({ locale, row: r, quota, targets, back, reasons, open, o
               <SponsorTag job={r} locale={locale} />
             </span>
             {/* no profile yet: there is nothing of the user's to say why ("符合你的求职条件" would not be true) */}
-            {reasons && r.reason && pick(locale, r.reason) && <span className="mt-1.5 block text-sm text-blue-800">{pick(locale, r.reason)}</span>}
+            {reasons && r.reason && pick(locale, r.reason) && <span className="mt-1.5 block text-sm text-slate-600">{pick(locale, r.reason)}</span>}
             <span className="mt-1 inline-block text-sm text-blue-700 underline underline-offset-2">{open ? t("收起 ▴", "Less ▴") : t("详情 ▾", "Details ▾")}</span>
           </button>
         </div>

@@ -9,7 +9,7 @@ import { canSave, costLine, starting, whyNotMade } from "@/components/stage-text
 import { TailorButton } from "@/components/TailorButton";
 import { SampleTag } from "@/components/TailorAll";
 import { toast } from "@/components/Toast";
-import { btn, focusRing, link } from "@/components/ui";
+import { btn, focusRing } from "@/components/ui";
 import { atNow, useJob, useLive, useLiveQuota, type Job } from "@/components/useStages";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText } from "@/lib/labels";
@@ -99,7 +99,7 @@ function SavedRow({ locale, job, quota, ai, alone }: { locale: Locale; job: Save
           <TailorButton locale={locale} stage={s.stage} auto={s.auto} cardId={s.cardId} sample={job.sample && idle} made={job.made} busy={s.busy} starting={s.starting} refused={s.refused} ai={ai} about={[job.company, job.title].filter(Boolean).join(" · ")}
             posting={job.url} tone={alone ? "primary" : "secondary"} className="w-full sm:w-auto" chat={s.chat} chatPaused={s.chatPaused} onTakeOver={() => void s.takeOver()} onTailor={() => void s.tailor()} onPause={() => void s.pause()} onResume={() => void s.resume()} onUndo={() => void s.undo()} />
         </div>
-        {idle && <button type="button" onClick={() => void out()} aria-label={t(`取消收藏：${name}`, `Remove from saved: ${name}`)} className={`min-h-10 self-start text-sm whitespace-nowrap sm:min-h-8 sm:self-center ${link}`}><span aria-hidden className="text-amber-700">★ </span>{t("取消收藏", "Remove from saved")}</button>}
+        {idle && <button type="button" onClick={() => void out()} aria-label={t(`取消收藏：${name}`, `Remove from saved: ${name}`)} className={`${btn.secondarySm} self-start whitespace-nowrap sm:self-center`}><span aria-hidden className="text-amber-700">★</span>{t("取消收藏", "Remove from saved")}</button>}
       </div>
     </li>
   );

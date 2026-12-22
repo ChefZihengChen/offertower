@@ -33,7 +33,7 @@ export function NavLinks({ items, label }: { items: NavItem[]; label: string }) 
         const on = here(n);
         return (
           <Link key={n.href} href={n.href} aria-current={on ? "page" : undefined}
-            className={`inline-flex items-center whitespace-nowrap rounded-sm border-b-2 px-1.5 py-1.5 xl:px-2 ${focusRing} ${on ? "border-blue-700 font-semibold text-slate-900" : "border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900"}`}>
+            className={`inline-flex items-center whitespace-nowrap rounded-t-md border-b-2 px-1.5 py-1.5 transition-colors duration-150 motion-reduce:transition-none xl:px-2 ${focusRing} ${on ? "border-blue-700 font-semibold text-slate-900" : "border-transparent text-slate-600 hover:border-slate-300 hover:bg-slate-100/70 hover:text-slate-900"}`}>
             {n.label}<Count item={n} />
           </Link>
         );

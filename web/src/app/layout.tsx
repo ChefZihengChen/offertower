@@ -7,10 +7,12 @@ import { GuardBanner } from "@/components/GuardBanner";
 import { GuardSeed } from "@/components/GuardSeed";
 import { LangToggle } from "@/components/LangToggle";
 import { LocaleProvider } from "@/components/LocaleProvider";
+import { LogoMark } from "@/components/Logo";
 import { MailFailDialog } from "@/components/MailFailDialog";
 import { NavLinks, NavLinksNarrow, type NavItem } from "@/components/NavLinks";
 import { StoppedBar, StoppedSpacer } from "@/components/StoppedBar";
 import { Toaster } from "@/components/Toast";
+import { TowerArt } from "@/components/TowerArt";
 import { focusRing } from "@/components/ui";
 import { getUser } from "@/lib/auth";
 import { devToolsOn } from "@/lib/dev-tools";
@@ -56,15 +58,16 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
     // suppressHydrationWarning: only for this element's own attributes. The browser extension (extension/site.js, at document_start) sets data-jh-ext on <html> before React
     // hydrates, so the server's <html> and the browser's differ by that one attribute; without this, dev mode shows a red "Issue" badge to everyone who has the extension.
     <html lang={locale === "en" ? "en" : "zh-CN"} className="h-full antialiased" suppressHydrationWarning>
-      <body className="flex min-h-full flex-col bg-white text-slate-900">
+      {/* a very light grey page, so the white cards and lists stand out (globals.css); light enough that slate-500 text on it keeps 4.5:1 */}
+      <body className="flex min-h-full flex-col bg-[#f8f9fb] text-slate-900">
         <LocaleProvider locale={locale}>
           <GuardSeed state={guardSeed}>
           {/* fixed at the top from 768px; in a narrow window the two-row header scrolls away with the page */}
-          <header className="z-20 border-b border-slate-200 bg-white/95 backdrop-blur md:sticky md:top-0 print:hidden">
+          <header className="z-20 border-b border-slate-200/80 bg-white/95 shadow-[0_1px_3px_rgb(15_23_42/0.04)] backdrop-blur md:sticky md:top-0 print:hidden">
             {/* flex-wrap: when the name, the count, the stop button and the language do not fit side by side (a phone, wider
                 fonts, "3 在做·1 暂停" at 360px), the right side goes onto its own line instead of reaching past the screen */}
             <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 lg:gap-x-4">
-              <Link href="/library" className={`flex shrink-0 items-center gap-1.5 rounded-sm font-semibold tracking-tight ${focusRing}`}>Open JobHunt</Link>
+              <Link href="/library" className={`flex shrink-0 items-center gap-2 rounded-md font-semibold tracking-tight ${focusRing}`}><LogoMark />Open JobHunt</Link>
               <NavLinks items={nav} label={t("主导航", "Main")} />
               {/* the right side (docs/specs/AI底线_设计.md 1.2): "2 件在做 ▾" ┃ [■ 停下所有 AI], then the language, on every page and
                   at every width. Below 1024px the links go to a second row to leave it room. */}
@@ -85,6 +88,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           <Footer locale={locale} />
           {/* room for the thin red bar a narrow window keeps at the bottom while all AI is stopped */}
           <StoppedSpacer />
+          {/* the tower drawing in the right margin of wide windows (fixed, behind the page) */}
+          <TowerArt />
           <Toaster locale={locale} />
           {firstUse && <FirstUseNotice />}
           {/* the daily email check did not run: once a day, on any page; never on top of the first-use notice (it waits for the next page) */}

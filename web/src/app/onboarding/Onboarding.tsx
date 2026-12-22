@@ -7,6 +7,7 @@ import { tFor, type Locale } from "@/lib/i18n";
 import type { PlanView } from "@/lib/interview";
 import { applyAuth, applyAuthChosen } from "@/lib/apply-auth";
 import { ApplyAuthAsk } from "@/components/ApplyAuthChoice";
+import { option } from "@/components/ui";
 import { defaultSeeking, DEGREE, errorText, FUNCTION, PLACES, SEEKING, send, VISA, zoneName, type Seeking } from "@/lib/labels";
 import { headerProblem, headerReady, missingBasics, missingRequired, REQUIRED, timeZones, US_ZONES } from "@/lib/required";
 import { codeIn, phoneOnFile, readPhone, type PhoneCode, type PhoneWhy } from "@/lib/phone";
@@ -31,8 +32,8 @@ export type Asked = Profile & { seeking?: Seeking | null };
 // (printed on every resume, so it is asked before the first one exists), then the experience, which is handed to the
 // user's own AI (it reads the old resume, asks the questions, records the facts; the page shows the progress). The feed
 // starts as soon as steps 1 and 2 are complete; step 3 can wait.
-export function Onboarding({ locale, profile, email, factCount: count, plan, answers }: {
-  locale: Locale; profile: Asked; email: string; factCount: number; plan: PlanView; answers: AnswersData;
+export function Onboarding({ locale, profile, email, factCount: count, hasBase = false, plan, answers }: {
+  locale: Locale; profile: Asked; email: string; factCount: number; hasBase?: boolean; plan: PlanView; answers: AnswersData;
 }) {
   const t = tFor(locale);
   const [p, setP] = useState(profile);
@@ -46,6 +47,8 @@ export function Onboarding({ locale, profile, email, factCount: count, plan, ans
   const names = [t("求职条件", "Basics"), t("简历抬头", "Resume header"), t("你的经历", "Your experience")];
   // While there are no facts yet, going to the jobs is the second choice, not the main one: without facts no resume
   // can be written for a job they want.
+  // set up: facts on file and a first base resume (setting up through the AI in a chat writes no onboarding.done)
+  const finished = count > 0 && (hasBase || !!profile.onboarding?.done);
   const toToday = step === 3 && count === 0 ? (
     <Link href="/library" className="block rounded-md border border-slate-300 px-4 py-2 text-center text-slate-700 hover:bg-slate-50">{t("以后再补经历，先看岗位库", "Do this later and see the job library first")}</Link>
   ) : (
@@ -99,14 +102,14 @@ export function Onboarding({ locale, profile, email, factCount: count, plan, ans
                 `Each thing you describe is recorded as a fact (${count} so far). Resumes are written only from these facts and nothing is made up for you. You do not have to finish in one go: look at the job library at any time and pick it up where you stopped.`)}</p>
               <p className="mt-2 text-sm lg:hidden"><Link href="/library" className="font-medium text-blue-700 underline">{t("去岗位库", "Go to the job library")} →</Link></p>
             </div>
-            <HandToAi locale={locale} phrase={t("开始", "start")}
+            {/* once setup is done, "say: start" would read as starting over: what comes next takes its place (it says how to go on with the interview) */}
+            {finished ? <WhatNext locale={locale} complete={plan.complete} /> : <HandToAi locale={locale} phrase={t("开始", "start")}
               why={t("读旧简历、把经历问清楚、写第一份底稿简历，都由你自己的 AI 来做（Claude Code、Codex 或 Antigravity，用你已有的订阅，不用另外付费）。做完后刷新这一页，进度会显示在这一页上。",
-                     "Reading your old resume, asking about your experience and writing your first base resume are done by your own AI (Claude Code, Codex or Antigravity, on the plan you already have, at no extra cost). Refresh this page when it is done and the progress shows on this page.")} />
+                     "Reading your old resume, asking about your experience and writing your first base resume are done by your own AI (Claude Code, Codex or Antigravity, on the plan you already have, at no extra cost). Refresh this page when it is done and the progress shows on this page.")} />}
             {/* asked here, where the user waits for the AI; never by the AI, and nothing waits for the answer */}
             <ApplyAuthAsk locale={locale} value={applyAuth(profile.onboarding)} chosen={applyAuthChosen(profile.onboarding)} />
             <CommonQuestions locale={locale} answers={answers} interns={(p.seeking ?? defaultSeeking(p.grad_date?.slice(0, 7) ?? null)) !== "full_time"} />
             <div className="lg:hidden"><InterviewProgress locale={locale} plan={plan} compact /></div>
-            {!!profile.onboarding?.done && count > 0 && <WhatNext locale={locale} complete={plan.complete} />}
           </div>
         )}
       </div>
@@ -159,7 +162,7 @@ function Chips({ options, value, onChange, locale }: { options: Record<string, {
         const on = value.includes(k);
         return (
           <button type="button" key={k} aria-pressed={on} onClick={() => onChange(on ? value.filter((x) => x !== k) : [...value, k])}
-            className={`rounded-full border px-3 py-1 text-sm ${on ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300 text-slate-700 hover:border-slate-500"}`}>
+            className={`rounded-full border px-3 py-1 text-sm ${option(on)}`}>
             {v[locale]}
           </button>
         );
@@ -234,7 +237,7 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
             const on = k === "unsure" ? unsure : !unsure && f.needs_sponsor === (k === "yes");
             return (
               <button type="button" key={k} data-sponsor={k} aria-pressed={on} onClick={() => { setUnsure(k === "unsure"); setF({ ...f, needs_sponsor: k !== "no" }); }}
-                className={`rounded-md border px-4 py-1.5 text-sm ${on ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300"}`}>
+                className={`rounded-md border px-4 py-1.5 text-sm ${option(on)}`}>
                 {words}
               </button>
             );
@@ -255,7 +258,7 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-labelledby="q-visa">
             {Object.entries(VISA).map(([k, v]) => (
               <button type="button" key={k} data-visa={k} aria-pressed={f.visa_status === k} onClick={() => setF({ ...f, visa_status: k })}
-                className={`min-h-11 rounded-md border px-3 py-2 text-left text-sm ${f.visa_status === k ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300 hover:border-slate-500"}`}>
+                className={`min-h-11 rounded-md border px-3 py-2 text-left text-sm ${option(f.visa_status === k)}`}>
                 {v[locale]}
               </button>
             ))}
@@ -267,7 +270,7 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
             <div className="flex flex-wrap gap-2" role="group" aria-labelledby="q-f1-work">
               {F1_WORK_OPTIONS.map((o) => (
                 <button type="button" key={o.v} aria-pressed={f1 === o.v} onClick={() => setF1(o.v)}
-                  className={`rounded-md border px-4 py-1.5 text-sm ${f1 === o.v ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300"}`}>
+                  className={`rounded-md border px-4 py-1.5 text-sm ${option(f1 === o.v)}`}>
                   {o[locale]}
                 </button>
               ))}
@@ -286,7 +289,7 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
         <div className="flex flex-wrap gap-2" role="group" aria-label={t("在找哪一类岗位", "The kind of job you want")}>
           {(Object.keys(SEEKING) as Seeking[]).map((k) => (
             <button type="button" key={k} aria-pressed={seeking === k} onClick={() => setChosen(k)}
-              className={`rounded-md border px-4 py-1.5 text-sm ${seeking === k ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300"}`}>
+              className={`rounded-md border px-4 py-1.5 text-sm ${option(seeking === k)}`}>
               {SEEKING[k][locale]}
             </button>
           ))}

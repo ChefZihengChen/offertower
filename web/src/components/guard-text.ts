@@ -545,7 +545,7 @@ export function failKind(it: Pick<LogItem, "action" | "result" | "blockedKind"> 
  *  mail_login: the email sync's tool is signed in to pay per use, not the subscription; mail_fail: an email sync that did not
  *  work for one of its own reasons (the codes of mail-text.ts failText); skipped: the user skipped that sync; mail_closed: the app
  *  was closed (Ctrl+C, the terminal closed) during that sync: not the user's skip, not a failure (mail-text.ts closedRunText). */
-type Reason = "ended_run" | "restart" | "stopped" | "job_stopped" | "cut_all" | "cut_kind" | "cut_job" | "by_user" | "closed"| "check" | "key" | "log" | "api_cap" | "api_off" | "api_old" | "error" | "refused" | "app_web" | "files" | "data_net"
+type Reason = "ended_run" | "restart" | "stopped" | "job_stopped" | "cut_all" | "cut_kind" | "cut_job" | "by_user" | "closed"| "check" | "key" | "log" | "api_cap" | "api_off" | "api_old" | "done_before" | "error" | "refused" | "app_web" | "files" | "data_net"
   | "mail_login" | "mail_fail" | "skipped" | "mail_closed";
 /** The email check's own reasons a run did not work (mail-runner FAIL_CODES), plus "failed" / "no_record" when it said none. */
 const MAIL_FAILS = ["signed_out", "no_gmail", "lock", "quota", "timeout", "other", "failed", "no_record"];
@@ -597,6 +597,8 @@ export function failReason(it: Pick<LogItem, "action" | "result" | "blockedKind"
     case "api_cap": return "api_cap";
     case "not_subscription": return "api_off";
     case "api_consent_old": return "api_old";
+    // a hand-in for a task already done or cancelled (lib/agent.ts claim, closedTask): harmless, nothing changed
+    case "task_closed": return "done_before";
     case "error": return "error";
   }
   if (it.result === "stopped" || it.result === "killed") return "stopped";
@@ -886,6 +888,7 @@ export function rowResult(t: T, it: Pick<LogItem, "action" | "result" | "blocked
     case "restart": return t("网站要先重启", "The app needs a restart");
     case "check": return t("没通过检查", "Did not pass the check");
     case "log": return t("记录写不进去，没做", "Not recorded, so not done");
+    case "done_before": return t("任务已经结束，这次没再收", "Task already over, not taken");
     case "error": return t("出错没做成", "Went wrong, not done");
     default: return t("没让它做", "Not allowed");
   }
@@ -926,6 +929,7 @@ export function reasonDetail(t: T, it: Pick<LogItem, "action" | "result" | "bloc
     case "api_cap": return t("今天用 API 的份数已经用完。", "Today's number on the API was used up.");
     case "api_off": return t("你没有允许用 API 付费。", "You have not allowed API billing.");
     case "api_old": return t("API 的说明更新了，要你重新同意。", "The API guide changed and needs your yes again.");
+    case "done_before": return t("这个任务之前已经结束了（材料已经交过，或任务取消了），这次交来的就没再收。什么都没改。", "This task was already over (its materials were handed in before, or it was cancelled), so this hand-in was not taken. Nothing changed.");
     case "error": return t("做的时候出错了。记录里只有「出错」，没有更细的原因。", "Something went wrong. The record says only that, with no finer reason.");
     default: return t("Open JobHunt 没让它做。记录里没有更细的原因。", "Open JobHunt did not allow it. The record has no finer reason.");
   }

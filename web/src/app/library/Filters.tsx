@@ -71,7 +71,7 @@ export function Filters({ locale, filters, sort, place, mine, changes, clear }: 
   const sponsorMine = !!mine?.sponsor;
 
   return (
-    <SearchForm role="search" aria-label={t("搜索和筛选岗位", "Search and filter jobs")} action="/library" method="get" onKeyDown={onKey} className="mt-4"
+    <SearchForm role="search" aria-label={t("搜索和筛选岗位", "Search and filter jobs")} action="/library" method="get" onKeyDown={onKey} className="mt-4 rounded-xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgb(16_24_40/0.04)]"
       onSubmit={(e: FormEvent<HTMLFormElement>) => { e.preventDefault(); send(e.currentTarget); }}>
       {sort !== "match" && <input type="hidden" name="sort" value={sort} />}
       <div className="flex flex-wrap items-end gap-2">

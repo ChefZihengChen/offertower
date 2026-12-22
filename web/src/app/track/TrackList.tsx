@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MAIL_CHANGED } from "@/components/MailFailDialog";
 import { companyWord, realCompany } from "@/components/company";
 import { SampleTag } from "@/components/TailorAll";
-import { btn, chip, field, focusRing, tag } from "@/components/ui";
+import { btn, chip, field, focusRing, option, tag } from "@/components/ui";
 import { tFor, type Locale, type T } from "@/lib/i18n";
 import { send } from "@/lib/labels";
 import type { HistoryLine, Stage, TrackItem } from "@/lib/track-core";
@@ -204,9 +204,9 @@ export function TrackList({ locale, items, counts, today, tz, empty }: {
         <div role="group" aria-label={t("按状态筛选", "Filter by status")} className="flex flex-wrap gap-1.5">
           {FILTERS.map((f) => (
             <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} data-filter={f}
-              className={`${chip} ${filter === f ? "border-slate-900 bg-slate-900 text-white"
-                : f === "remind" && counts.remind > 0 ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`}>
-              {filterName(t, f)} <span className={filter === f ? "text-slate-300" : "text-slate-500"}>{countOf(shownCounts, f)}</span>
+              className={`${chip} ${filter === f ? option(true)
+                : f === "remind" && counts.remind > 0 ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100" : option(false)}`}>
+              {filterName(t, f)} <span className={filter === f ? "text-blue-800" : "text-slate-500"}>{countOf(shownCounts, f)}</span>
             </button>
           ))}
         </div>

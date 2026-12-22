@@ -446,8 +446,8 @@ function FactForm({ locale, d: d0, own, places, busy, onSave, onCancel }: { loca
           className="w-full rounded-md border border-slate-300 p-2 text-sm" />
       </label>
       <div className="flex gap-2">
-        <button disabled={busy} className="rounded-md bg-slate-900 px-3 py-1.5 text-sm text-white disabled:opacity-40">{busy ? t("正在保存…", "Saving…") : t("保存", "Save")}</button>
-        <button type="button" disabled={busy} onClick={onCancel} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm disabled:opacity-40">{t("取消", "Cancel")}</button>
+        <button disabled={busy} className={btn.primarySm}>{busy ? t("正在保存…", "Saving…") : t("保存", "Save")}</button>
+        <button type="button" disabled={busy} onClick={onCancel} className={btn.secondarySm}>{t("取消", "Cancel")}</button>
       </div>
     </form>
   );

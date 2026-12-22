@@ -107,9 +107,9 @@ export default async function Profile() {
           </Section>
         </SectionList>
       </Sections>
-      {/* the move to Settings (DEC-017): said here for two versions, then removed */}
+      {/* where the rest is (DEC-017): said as where it is, not as a move, since a new user never saw the old layout */}
       <p data-moved-note className={`mt-6 ${box.neutral} print:hidden`}>
-        {t("投递授权、申请表固定答案、定制用的 AI、邮件跟踪和大公司岗位，都搬到了「设置」。", "Apply permissions, standard form answers, the AI for tailoring, email tracking and big-company jobs have moved to Settings.")}{" "}
+        {t("投递授权、申请表固定答案、定制用的 AI、邮件跟踪和大公司岗位在「设置」里。", "Apply permissions, standard form answers, the AI for tailoring, email tracking and big-company jobs are in Settings.")}{" "}
         <Link href="/settings" className={link}>{t("去设置 →", "Go to Settings →")}</Link>
       </p>
     </div>
