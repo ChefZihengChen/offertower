@@ -7,6 +7,7 @@ import { tFor, type Locale } from "@/lib/i18n";
 import type { PlanView } from "@/lib/interview";
 import { applyAuth, applyAuthChosen } from "@/lib/apply-auth";
 import { ApplyAuthAsk } from "@/components/ApplyAuthChoice";
+import { option } from "@/components/ui";
 import { defaultSeeking, DEGREE, errorText, FUNCTION, PLACES, SEEKING, send, VISA, zoneName, type Seeking } from "@/lib/labels";
 import { headerProblem, headerReady, missingBasics, missingRequired, REQUIRED, timeZones, US_ZONES } from "@/lib/required";
 import { codeIn, phoneOnFile, readPhone, type PhoneCode, type PhoneWhy } from "@/lib/phone";
@@ -159,7 +160,7 @@ function Chips({ options, value, onChange, locale }: { options: Record<string, {
         const on = value.includes(k);
         return (
           <button type="button" key={k} aria-pressed={on} onClick={() => onChange(on ? value.filter((x) => x !== k) : [...value, k])}
-            className={`rounded-full border px-3 py-1 text-sm ${on ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300 text-slate-700 hover:border-slate-500"}`}>
+            className={`rounded-full border px-3 py-1 text-sm ${option(on)}`}>
             {v[locale]}
           </button>
         );
@@ -234,7 +235,7 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
             const on = k === "unsure" ? unsure : !unsure && f.needs_sponsor === (k === "yes");
             return (
               <button type="button" key={k} data-sponsor={k} aria-pressed={on} onClick={() => { setUnsure(k === "unsure"); setF({ ...f, needs_sponsor: k !== "no" }); }}
-                className={`rounded-md border px-4 py-1.5 text-sm ${on ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300"}`}>
+                className={`rounded-md border px-4 py-1.5 text-sm ${option(on)}`}>
                 {words}
               </button>
             );
@@ -255,7 +256,7 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-labelledby="q-visa">
             {Object.entries(VISA).map(([k, v]) => (
               <button type="button" key={k} data-visa={k} aria-pressed={f.visa_status === k} onClick={() => setF({ ...f, visa_status: k })}
-                className={`min-h-11 rounded-md border px-3 py-2 text-left text-sm ${f.visa_status === k ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300 hover:border-slate-500"}`}>
+                className={`min-h-11 rounded-md border px-3 py-2 text-left text-sm ${option(f.visa_status === k)}`}>
                 {v[locale]}
               </button>
             ))}
@@ -267,7 +268,7 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
             <div className="flex flex-wrap gap-2" role="group" aria-labelledby="q-f1-work">
               {F1_WORK_OPTIONS.map((o) => (
                 <button type="button" key={o.v} aria-pressed={f1 === o.v} onClick={() => setF1(o.v)}
-                  className={`rounded-md border px-4 py-1.5 text-sm ${f1 === o.v ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300"}`}>
+                  className={`rounded-md border px-4 py-1.5 text-sm ${option(f1 === o.v)}`}>
                   {o[locale]}
                 </button>
               ))}
@@ -286,7 +287,7 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
         <div className="flex flex-wrap gap-2" role="group" aria-label={t("在找哪一类岗位", "The kind of job you want")}>
           {(Object.keys(SEEKING) as Seeking[]).map((k) => (
             <button type="button" key={k} aria-pressed={seeking === k} onClick={() => setChosen(k)}
-              className={`rounded-md border px-4 py-1.5 text-sm ${seeking === k ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300"}`}>
+              className={`rounded-md border px-4 py-1.5 text-sm ${option(seeking === k)}`}>
               {SEEKING[k][locale]}
             </button>
           ))}

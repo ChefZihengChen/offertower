@@ -36,6 +36,12 @@ export const field = "block min-h-10 w-full rounded-md border border-slate-300 b
 /** A filter that can be switched on (aria-pressed): round, with a frame; the one switched on is dark. */
 export const chip = `inline-flex min-h-10 items-center gap-1 whitespace-nowrap rounded-full border px-3 text-sm sm:min-h-8 ${focusRing}`;
 
+/** A choice among a few (aria-pressed): the chosen one is a light blue with a blue frame and a ✓, so it does not look like
+ * a button to press. The ✓ is drawn by CSS with an empty spoken text: screen readers already hear "pressed". */
+const optionOn = "border-blue-600 bg-blue-50 font-medium text-blue-900 ring-1 ring-inset ring-blue-600 before:mr-1 before:content-['✓'_/_'']";
+const optionOff = "border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50";
+export const option = (on: boolean) => `transition-colors duration-150 motion-reduce:transition-none ${on ? optionOn : optionOff}`;
+
 /** A label that cannot be clicked. */
 const tagBase = "inline-flex items-center rounded px-1.5 py-0.5 text-xs font-medium";
 export const tag = {
