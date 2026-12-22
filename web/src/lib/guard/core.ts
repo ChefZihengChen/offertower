@@ -128,7 +128,7 @@ export type BeginIn = { actor: Actor; action: string; subject?: string | null; t
 /** One finished step of a run (`guard.step`), as codes and numbers. ms: how long it took (left out: since the step before it, or the
  *  begin). round: the second try of the same step. left: how many places did not pass. tokens: null when the tool did not say. */
 export type StepIn = { step: string; round?: number; ms?: number; left?: number; status?: string; tokens?: number | null; model?: string | null };
-export type Refusal = "stopped" | "log_failed" | "not_subscription" | "api_cap" | "api_consent_old" | "mail_api_login";
+export type Refusal = "stopped" | "log_failed" | "not_subscription" | "api_cap" | "api_consent_old" | "mail_api_login" | "restart_needed";
 /** `scope` tells what a "stopped" refusal came from: the whole stop or a kind-wide one ("ai_stopped"), or one job's ("card_stopped"). */
 export type Begun = { ok: true; runId: string; epoch: number } | { ok: false; code: Refusal; scope?: "ai_stopped" | "card_stopped"; level?: "all" | "kind" | "job" };
 const kindOfActor = (a: Actor): StopKind => (a === "mail" ? "mail" : a === "extension" ? "fill" : a === "background_ai" ? "tailor" : "chat");
@@ -167,6 +167,9 @@ export type Deps = {
   version?: () => string | null;
   /** the kinds of personal information in a text (pii.ts), null when that cannot be told now: without it no error words are kept */
   checkText?: (text: string) => Promise<string[] | null>;
+  /** Has Open JobHunt been updated on disk since this server started (code-version.ts restartNeeded)? `fresh`: look now. While it
+   *  has, no AI run of the app's or command of the user's AI begins (`restart_needed`), and the pages say to restart the website. */
+  restartNeeded?: (fresh?: boolean) => { deps: boolean } | null;
 };
 
 /** Labels (the part before the colon) whose records are taken back through `Deps.undoVia` only. */
@@ -445,6 +448,9 @@ export function createGuard(deps: Deps) {
     const kind = p.kind === undefined ? kindOfActor(p.actor) : p.kind, card = p.card ?? cardOf(p.subject);
     const sc = scopeCheck(st, kind, card);
     if (sc.stopped) { await denyOnce(p, st.epoch, sc.code === "card_stopped" ? "card_stopped" : "stopped"); return { ok: false, code: "stopped", scope: sc.code ?? "ai_stopped", level: sc.level ?? "all" }; }
+    // the code on disk is newer than the code running: a run would mix the two and fail in odd ways. Held until the website is restarted
+    // (the app's own tailoring and the user's AI; the email check runs as a program of its own, the big-company update is no AI)
+    if ((p.actor === "background_ai" || p.actor === "chat_ai") && deps.restartNeeded?.(true)) { await denyOnce(p, st.epoch, "restart_needed"); return { ok: false, code: "restart_needed" }; }
     if (p.billing === "api") {
       const s = await settings();
       if (s.api_enabled && !apiOn(s)) { await denyOnce(p, st.epoch, "api_consent_old"); return { ok: false, code: "api_consent_old" }; }
@@ -457,8 +463,9 @@ export function createGuard(deps: Deps) {
         // `unsaid`: this version was not told what started it, which is not the same as an older row that has no such word
         note: [`trigger=${p.trigger && TRIGGERS.includes(p.trigger) ? p.trigger : "unsaid"}`, clientOf(p.client) ? `client=${p.client}` : ""].filter(Boolean).join(",") }));
     } catch { return { ok: false, code: "log_failed" }; }
-    await keep(runId, { version: deps.version?.() ?? null });
     runs.set(runId, { actor: p.actor, action: p.action, subject: p.subject ?? null, tool: p.tool ?? null, epoch: st.epoch, billing: p.billing ?? "unknown", started: Date.now(), kind, card, sig: sc.sig, step: stepText(p.step) });
+    // beside the log, not waited for: the run is listed (and can be stopped) at once; the end's note fills other columns of the same row
+    void keep(runId, { version: deps.version?.() ?? null });
     if (interrupted.some((i) => i.kind === kind && i.card === card)) void setInterrupted(interrupted.filter((i) => !(i.kind === kind && i.card === card)));   // started again: no longer "cut short"
     const again = stopState(), sc2 = scopeCheck(again, kind, card);
     if (again.stopped || again.epoch !== st.epoch || sc2.stopped || sc2.sig !== sc.sig) { await end(runId, { status: "stopped" }); return { ok: false, code: "stopped", scope: sc2.code ?? "ai_stopped", level: again.stopped ? "all" : sc2.level ?? "all" }; }
@@ -1639,7 +1646,9 @@ export function createGuard(deps: Deps) {
       /** what "stop all AI" cut short, kept until it is started again or dismissed (POST /api/guard/interrupted) */
       interrupted: interrupted.map((c) => ({ kind: c.kind, card: c.card, at: c.at, ...nm(c.card) })),
       api: { allowed: apiOn(s), cap: s.api_daily_cap, usedToday: await apiToday(), lastBilling, consentVersion: s.api_doc_version, docVersion: docNow(),
-        consentOld: s.api_enabled && s.api_doc_version !== docNow(), consentedAt: s.api_consented_at, toolLogin: lastEnd } };
+        consentOld: s.api_enabled && s.api_doc_version !== docNow(), consentedAt: s.api_consented_at, toolLogin: lastEnd },
+      /** the website must be restarted (Open JobHunt was updated under it); `deps`: run `npm install` first */
+      restart: deps.restartNeeded?.() ?? null };
   }
 
   async function jobNames(...lists: (number | null)[][]): Promise<Map<number, { company: string | null; title: string | null }>> {

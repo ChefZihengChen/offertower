@@ -6,6 +6,7 @@ import { f1Work, f1WorkMissing } from "./work-auth";
 import { UNKNOWN_COMPANY } from "@/app/add/posting";
 import { onlyFields, profileForAi, TASK_GET_FIELDS } from "./guard/fields";
 import { namesNoJob, RUN_KEY } from "./guard/undo-specs";
+import { RESTART_MESSAGE, RESTART_MESSAGE_ZH, restartNeeded } from "./guard/code-version";
 import { FACT_KINDS, resolveCategory } from "./fact-kinds";
 import { categoriesOf, change as changeFact, removeFact } from "./facts-change";
 import { writing } from "./writing-server";
@@ -725,8 +726,11 @@ export async function doctor(userId: string): Promise<Out> {
   // fetching jobs is asked first, once: not answered yet (profile.fetch_jobs empty) and no refresh has ever worked
   const fetchAsked = p?.onboarding?.fetch_jobs === "now" || p?.onboarding?.fetch_jobs === "later";
   const fetchFirst = !fetchAsked && (await readState()).lastSuccessAt == null;
+  // the website runs older code than is on disk: nothing else works right until it is restarted, so that is said first
+  const restart = restartNeeded(true);
   const next =
-    fetchFirst ? { zh: "先问用户同不同意现在就在后台抓岗位（只读公开招聘页，不用 AI 额度，不发送个人资料）；答案交 node oj.mjs profile set <file>（fetch_jobs: \"now\" 或 \"later\"）。",
+    restart ? { zh: RESTART_MESSAGE_ZH, en: RESTART_MESSAGE, command: null, restart_needed: true, ...(restart.deps ? { install_first: true } : {}) }
+    : fetchFirst ? { zh: "先问用户同不同意现在就在后台抓岗位（只读公开招聘页，不用 AI 额度，不发送个人资料）；答案交 node oj.mjs profile set <file>（fetch_jobs: \"now\" 或 \"later\"）。",
                    en: "First ask the user whether to start fetching jobs in the background right now (it only reads public career pages, uses no AI quota and sends no personal data); hand in the answer with node oj.mjs profile set <file> (fetch_jobs: \"now\" or \"later\").", command: "node oj.mjs profile set <file>" }
     : !facts.length ? { zh: "建档：请用户给你旧简历（贴文字或给文件），或者口述经历；整理成事实后运行 node oj.mjs facts add <file>。",
                       en: "Build the profile: ask the user for their old resume (text or file) or to tell you their experience; then node oj.mjs facts add <file>.", command: "node oj.mjs facts add <file>" }

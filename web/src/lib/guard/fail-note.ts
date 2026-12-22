@@ -47,7 +47,8 @@ export function scrub(raw: string, known: Known): { text: string; removed: strin
   words(known.content, "content", 6);
   words(known.companies.flatMap(companyForms), "company", 2);
   words(known.titles.flatMap((t) => [t, t.split(/\s*[(,|]|\s[-–]\s/)[0]]), "title", 4);
-  words(known.names, "name", 3);
+  // two characters: most Chinese given names and surnames (王伟, Li, Wu); a Latin one only as a word of its own
+  words(known.names, "name", 2);
   return { text, removed: [...removed].sort() };
 }
 

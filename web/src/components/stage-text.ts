@@ -181,6 +181,9 @@ export function whyNotMade(t: T, code: string | null | undefined, o: { ai?: stri
         lead: t(`${who}${what}，这${n > 1 ? ` ${n} ` : ""}份跟着暂停了：`, `${n > 1 ? `These ${n} were` : "This one was"} paused because ${who} ${what}:`),
         rest: t(`要接着写：${go}写到一半的不会丢，也不会自己接着写。`, `To go on: ${go} Unfinished work is kept, and nothing goes on by itself.`) };
     }
+    // Open JobHunt was updated while the website was running (lib/guard/code-version.ts): held, not failed; the page's top says how to restart
+    case "restart_needed": return { text: t("网站开着的时候 Open JobHunt 更新了，要先重启网站，所以已经全部暂停，没有开始写。按页面最上面黄条的步骤重启网站，再回这里点「继续」。写到一半的不会丢。",
+      "Open JobHunt was updated while the website was running, so everything is paused until it is restarted; nothing was written. Restart the website as the yellow bar at the top says, then come back and press Resume. Unfinished work is kept."), next: [] };
     case "timeout": return { text: t("这一份太久没写完，已经停了。", "This one took too long and was stopped."), next: ["retry"] };
     case "lock": return { text: t("AI 想做写材料以外的事，已经拦下。这份招聘帖里可能夹着写给 AI 的话。", "The AI tried to do something other than writing and was stopped. The posting may contain text aimed at AI."), next: [...post, "retry"] };
     case "check_failed": return { text: o.whole ? t("改了 4 轮还是不能用，没有采用。", "After 4 rounds it still could not be used.") : t("改了 4 轮，还有内容对不上你的经历，没有采用。", "After 4 rounds some lines still did not match your experience, so it was not used."), next: ["retry", o.page ? { href: o.page, text: t("看是哪几处", "See which ones") } : { href: "/profile#facts", text: t("去补经历", "Add experience") }] };

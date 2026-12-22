@@ -88,6 +88,8 @@ test("track submit: a job the user added long ago comes out of the take-back as 
     await db.q("update cards set applied_at = now() where id = $1", [open]);
     await db.q("insert into card_updates (card_id, user_id, to_stage, source) values ($1, $2, 'applied', 'ai_chat')", [open, U]);
     await db.q("update tasks set status = 'cancelled' where card_id = $1", [open]);
+    // marking it applied writes the months the page was showing into its resume (lib/keep-sent.ts): watched, so taken back too
+    await db.q(`update packs set resume = '{"education":[{"start":"Sep 2025"}]}'::jsonb where card_id = $1`, [open]);
   }, "track_submit");
   assert.equal((await db.q("select count(*)::int as n from cards where id = $1", [open]))[0].n, 1);
   await backAsBefore(g, runId, before);

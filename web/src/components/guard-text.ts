@@ -30,7 +30,25 @@ export type GuardState = {
   tailorPaused?: PausedWriting[];
   /** the zone times are said in: this computer's (the AI activity page uses the same) */
   timeZone?: string;
+  /** Open JobHunt was updated on disk while this website runs (lib/guard/code-version.ts): AI waits until it is restarted. `deps`:
+   *  the packages changed too, so `npm install` comes first. null or absent: nothing to do */
+  restart?: { deps: boolean } | null;
 };
+/** The yellow bar's words while the website must be restarted (components/GuardBanner.tsx RestartBar): what happened, what is held,
+ *  and the steps, each a command to copy. */
+export function restartText(t: T, deps: boolean) {
+  return {
+    title: t("Open JobHunt 已经更新，请重启网站", "Open JobHunt was updated. Please restart the website"),
+    why: t("网站开着的时候代码换成了新版本。重启之前，AI 先不动（写材料和你的 AI 发来的操作都会等着），免得新旧代码混在一起出错。你的资料不受影响。",
+      "The code changed to a new version while the website was running. Until it restarts, AI waits (tailoring and what your AI asks for), so that old and new code are not mixed. Your data is not affected."),
+    steps: [
+      { text: t("回到运行网站的终端窗口，按 Ctrl+C 停下网站。", "Go to the terminal window where the website runs and press Ctrl+C to stop it.") },
+      ...(deps ? [{ text: t("再输入下面这条，装上新版本要的东西：", "Then run this to install what the new version needs:"), cmd: "npm install" }] : []),
+      { text: t("再输入下面这条，重新打开网站：", "Then run this to start the website again:"), cmd: "npm run dev" },
+      { text: t("等终端里出现网址后刷新这个页面。写到一半的材料，到「等待投递」或岗位页点「继续」。", "When the terminal shows the address, reload this page. For materials that were cut off, press Resume on Ready to apply or on the job's page.") },
+    ] as { text: string; cmd?: string }[],
+  };
+}
 /** One line of /api/guard/log. */
 export type LogItem = {
   id: string; at: string; seq?: number; who: string; action: string; jobId: number | null; tokens: number | null; billing: string | null;
@@ -295,6 +313,7 @@ export function pausedWriteStep(t: T, p: Pick<PausedWriting, "error" | "step">, 
   const e = p.error ?? "";
   const why = e.startsWith("cut_all") ? t("停下所有 AI 时暂停的", "paused when all AI was stopped") : e.startsWith("cut_kind") ? t("写材料已全部暂停", "all writing is paused")
     : e.startsWith("cut_job") ? t("这个岗位的 AI 暂停了", "AI for this job is paused") : e === "quota" ? t("额度用完", "plan used up")
+    : e === "restart_needed" ? t("要先重启网站", "the website needs a restart")
     : e === "signed_out" ? t("AI 工具没登录", "AI tool signed out") : e === "not_subscription" ? t("AI 工具不是订阅账号", "AI tool is not on a subscription") : e === "api_cap" ? t("今天 API 的份数用完", "today's API limit used up")
     : t("你暂停的", "paused by you");
   const where = p.step ? t(` · 停在：${stepWord(p.step)}`, ` · Stopped at: ${stepWord(p.step)}`) : "";

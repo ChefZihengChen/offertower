@@ -3,6 +3,7 @@ import { one } from "../db";
 import type { Out } from "../agent";
 import { guard } from "./index";
 import { stopBody } from "./stop-texts.mjs";
+import { RESTART_MESSAGE } from "./code-version";
 import { refreshPii } from "./pii";
 import { code, type Actor, type UndoSpec } from "./core.ts";
 import { clientOf } from "./log-read.ts";
@@ -85,6 +86,7 @@ export async function runCommand(key: string, ctx: Ctx & { reveal?: boolean }, h
   const b = await guard.begin({ actor, action, subject: ctx.subject, tool: "oj", trigger: "chat", client: clientOf(ctx.client) });
   if (!b.ok) {
     if (b.code === "stopped") return { status: 422, body: refusedBody(b.scope, b.level) };
+    if (b.code === "restart_needed") return { status: 422, body: { ok: false, code: b.code, message: RESTART_MESSAGE } };
     return { status: 422, body: { ok: false, code: b.code, message: b.code === "log_failed" ? "The action could not be recorded, so it was not done. Nothing changed." : "Not done." } };
   }
   let out: Out = { status: 500, body: { ok: false, code: "failed" } };
@@ -96,7 +98,7 @@ export async function runCommand(key: string, ctx: Ctx & { reveal?: boolean }, h
       const r = await guard.commit(b.runId, b.epoch, handler, { ...undo, content: ctx.body, status: (o) => statusOf(o) });
       if (r.ok) { out = r.value; void refreshPii(); }
       else if (guard.runEnded(b.runId)) out = { status: 422, body: { ok: false, code: "run_ended", message: "The user ended this command on the web page. Nothing was saved." } };
-      else out = r.code === "stopped" ? {status: 422, body: bodyForLevel(guard.check("chat", cardOfSubject(ctx.subject)).level) } : { status: 422, body: { ok: false, code: r.code, message: "The action could not be recorded, so it was not done. Nothing changed." } };
+      else out = r.code === "stopped" ? { status: 422, body: bodyForLevel(guard.check("chat", cardOfSubject(ctx.subject)).level) } : { status: 422, body: { ok: false, code: r.code, message: "The action could not be recorded, so it was not done. Nothing changed." } };
     } else {
       out = await handler();
     }

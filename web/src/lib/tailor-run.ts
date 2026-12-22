@@ -337,7 +337,7 @@ async function runOne(t: Task) {
     // refused while AI is stopped (everything, all writing, or this job), and when the log cannot be written
     const b = await guard.begin({ actor: "background_ai", action: "tailor", subject: `card:${t.card_id}`, tool: tool.id, kind: "tailor", card: t.card_id, step: t.words.prepare, trigger });
     if (!b.ok && b.code === "stopped") { cut = stopOf(t.card_id) ?? { level: b.level ?? "all", by: "web" }; throw new Stopped(); }
-    if (!b.ok) throw new Failed("other");
+    if (!b.ok) throw new Failed(b.code === "restart_needed" ? "restart_needed" : "other");
     const run = t.guard = { runId: b.runId, epoch: b.epoch };
     // the run itself is the guard's to end, whatever step it is at (between two calls, or waiting for the job's form): a stop reaches it here
     // (the guard also ends it when the app is closed: that is no stop and no word on who pays)

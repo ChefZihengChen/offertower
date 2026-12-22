@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { DEV_DIR, q, tx } from "../db";
-import { started } from "./code-version";
+import { restartNeeded, started } from "./code-version";
 import { API_DOC_VERSION, createGuard, type Guard } from "./core.ts";
 import { bodyLooksLikeKey } from "./key-shape";
 import { hasPageCookie } from "./page-cookie";
@@ -34,8 +34,9 @@ export const guard: Guard = (g.__guard ??= createGuard({ db: { q, tx }, dir: DEV
   // which the flag would refuse. scripts/guard-core.test.mjs tests the flag itself.
   appendOnlyFlag: process.env.OJ_GUARD_APPEND_FLAG !== "0" && !process.env.OJ_NEXT_DIST,
   version: () => started().version,
-  // the index is made anew first; when it cannot be, no error words are kept (refreshPii, when forced, answers false only for a failure)
-  checkText: async (text) => ((await refreshPii(true)) && loadPii() ? piiKinds(text) : null),
+  restartNeeded,
+  // the index is brought up to date first (rebuilt only when the profile, the facts or the answers changed); without one no error words are kept
+  checkText: async (text) => { await refreshPii(); return loadPii() ? piiKinds(text) : null; },
   // the daily email check takes its own writes back (it keeps a taken-back email on record); loaded when needed (it imports this file)
   undoVia: { mail_run: async (userId, arg) => (await import("../mail-auto")).mail.undoDelegate(userId, arg) } }));
 

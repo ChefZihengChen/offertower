@@ -33,9 +33,11 @@ test("a job's resume: year only, then the month, then applied", { timeout: 400_0
   const DATA = fs.mkdtempSync(path.join(os.tmpdir(), "oj-months-ui-"));
   t.after(() => fs.rmSync(DATA, { recursive: true, force: true }));
   const port = await freePort(), base = `http://127.0.0.1:${port}`;
-  let server = null;
+  let server = null, away = null;
   const stop = async () => {
     if (!server) return;
+    // a page left open would reload itself when the new server comes up, cutting into the next page.goto
+    if (away) await away();
     const gone = new Promise((ok) => server.once("exit", ok));
     try { process.kill(-server.pid, "SIGTERM"); } catch { /* gone */ }
     await gone;
@@ -63,6 +65,7 @@ test("a job's resume: year only, then the month, then applied", { timeout: 400_0
   await ctx.addCookies([{ name: "lang", value: "zh", url: base }]);
   const page = await ctx.newPage(), errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
+  away = () => page.goto("about:blank");
   await page.goto(`${base}/profile`, { waitUntil: "load" });
   const post = (url, body) => page.evaluate(async ([u, b]) => { const r = await fetch(u, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }); return { status: r.status, body: await r.json() }; }, [url, body]);
   for (let i = 0; i < 10; i++) { if ((await post("/api/profile", { notice_read: true })).status === 200) break; await sleep(1000); }

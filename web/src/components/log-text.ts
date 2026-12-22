@@ -3,7 +3,7 @@
 // does not know is never shown as it is. Pure functions, so a plain Node test can run them (scripts/ai-log.test.mjs).
 import type { Made, Outcome, Step, Sum } from "../lib/guard/log-read.ts";
 import { outcomeOf } from "../lib/guard/log-read.ts";
-import { blockedKindText, reasonDetail,tableName, things, tokensText, toolLabel, triggerDetail, triggerTag, type Detail, type LogItem, type T } from "./guard-text.ts";
+import { blockedKindText, reasonDetail, tableName, things, tokensText, toolLabel, triggerDetail, triggerTag, type Detail, type LogItem, type T } from "./guard-text.ts";
 
 /** A line of the list with what the record page's second look needs. */
 export type RunItem = LogItem & { seq: number; seqTo: number; rows: number[]; ms: number | null; model: string | null; recorded: boolean; client: string | null;

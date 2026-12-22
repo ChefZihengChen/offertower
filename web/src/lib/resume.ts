@@ -444,7 +444,7 @@ export function datesIn(s: string | null | undefined): Set<string> {
   return out;
 }
 
-type Who = Pick<Profile, "school" | "degree" | "major" | "grad_date" | "resume_header">;
+type Who = Pick<Profile, "school" | "degree" | "major" | "grad_date" | "resume_header"> & { onboarding?: Profile["onboarding"] | null };
 type Pool = { facts: Fact[]; text: string; latin: boolean; dates: Set<string>; present: boolean; numbers: Set<string>; gone?: Set<string> };
 
 const near = (a: string, b: string) => a.length >= 4 && b.length >= 4 && (a.includes(b) || b.includes(a));
@@ -798,24 +798,72 @@ export function educationGaps(r: Resume, facts: Fact[]): DateGap[] {
   });
 }
 
+// ---------------------------------------------------------------------------------------------------- the GPA
+//
+// A resume shows no GPA unless the user turned it on (设置 → 简历写法, profiles.onboarding.resume_gpa). The fact stays in the profile
+// and an application form that asks for the GPA is still answered (lib/form.ts). Taken out where the resume is shown, printed and handed
+// on (asKept), so that the switch works both ways for every resume not yet sent; a sent one stays what was handed in (monthsKept writes
+// what was shown into it). The writer may still put a GPA in: it is only taken out here.
+
+/** Does the user want the GPA on their resumes? Off unless they said so. */
+export const gpaShown = (who?: { onboarding?: Profile["onboarding"] | null } | null) => who?.onboarding?.resume_gpa === true;
+
+const NUM = String.raw`\d{1,3}(?:\.\d{1,2})?(?:\s*(?:\/|out of|of)\s*\d{1,3}(?:\.\d{1,2})?)?`;
+const GPA_WORD = String.raw`(?:(?:cumulative|overall|major|term|semester|current|final|undergraduate|graduate|in[- ]major)\s+)?(?:c?gpa|g\.p\.a\.?|grade[- ]point[- ]average)`;
+const GPA_ZH = "(?:总绩点|专业绩点|平均绩点|绩点|加权平均分|平均分|均分)";
+// "GPA: 3.8/4.0", "Cumulative GPA 3.9", "3.8/4.0 GPA", "with a 3.9 GPA", "GPA 3.8 (top 5%)" keeps "(top 5%)"; "绩点 3.6/4.0", "GPA：3.6"
+const GPA_PHRASE = new RegExp([
+  String.raw`(?:\bwith\s+(?:an?\s+)?)?\b${NUM}\s*${GPA_WORD}\b`,
+  String.raw`\b${GPA_WORD}\s*(?:of\s+)?[:：=]?\s*${NUM}`,
+  `${GPA_ZH}\\s*[:：]?\\s*${NUM}`,
+  String.raw`(?:\bwith\s+(?:an?\s+)?)?\b${NUM}\s*(?:的)?${GPA_ZH}`,
+].join("|"), "gi");
+const JOIN = String.raw`(?:\s*(?:[,;|·•/，；、]|[-–—](?=\s)|\band\b|&)\s*)`;
+
+/** The text without its GPA: the GPA and the word joining it to the rest go; what is left (an honour, a rank) stays. "" when nothing
+ *  but the GPA was said. A text without one comes back as it was. */
+export function withoutGpa(s: string): string {
+  GPA_PHRASE.lastIndex = 0;
+  if (!GPA_PHRASE.test(s)) return s;
+  // the GPA with the joiner after it, or (at the end) the one before it
+  let out = s.replace(new RegExp(`(?:${GPA_PHRASE.source})${JOIN}?`, "gi"), (m, ...a) => {
+    const at = a[a.length - 2] as number;
+    return at > 0 && !/[\s(（[]$/.test(s.slice(0, at)) ? " " : "";
+  });
+  out = out.replace(new RegExp(`${JOIN}+$`), "").replace(new RegExp(`^${JOIN}+`), "")
+    .replace(/[(（[]\s*[)）\]]/g, "")                       // brackets that held only the GPA
+    .replace(/\s+([,.;:，。；：)）])/g, "$1").replace(/([(（])\s+/g, "$1")
+    .replace(/\s{2,}/g, " ").trim().replace(/^[,;:，；：.。\-–—]\s*/, "").replace(/\s*[,;:，；：\-–—]$/, "").trim()
+    .replace(/^[(（[]([^()（）[\]]*)[)）\]]$/, "$1").trim();                 // "(top 5%)" left alone: its words, without the brackets
+  // nothing of substance left ("Major:", "Cumulative", a lone number)
+  return /[\p{L}]{2,}/u.test(out.replace(/\b(?:major|cumulative|overall|gpa|score|grade)\b/gi, "")) ? out : "";
+}
+
+function gpaLeftOut(e: Edu): Edu {
+  const details = e.details.map(withoutGpa).filter(Boolean), degree = withoutGpa(e.degree) || e.degree;
+  return details.length === e.details.length && details.every((d, i) => d === e.details[i]) && degree === e.degree ? e : { ...e, degree, details };
+}
+
 /** A resume as read from the database and as it is shown, printed, checked and handed on: a degree written before the app asked for it
  *  gets the month the facts have (withMonths) and the "Expected" the user said of it, when their words are certain (degreeAhead).
- *  Their word put back, not a new one. sent: the job is applied to, so the resume shows what was handed in and takes no month. */
+ *  Their word put back, not a new one. No GPA unless the user wants it (gpaShown). sent: the job is applied to, so the resume shows
+ *  what was handed in: no month added, nothing taken out. */
 export function asKept<T extends Resume>(r: T, facts: Fact[], who?: Who | null, o: { sent?: boolean } = {}): T {
-  const kept = asStored(r);
+  const kept = asStored(r), gpa = o.sent || gpaShown(who);
   return { ...kept, education: kept.education.map((was) => {
-    const e = o.sent ? was : withMonths(was, facts, who);
+    const e = o.sent ? was : withMonths(gpa ? was : gpaLeftOut(was), facts, who);
     const printed = [e.degree, e.start, e.end, ...e.details].filter(Boolean).join(" ");
     if (!datesIn(e.end).size || markedAhead(e) || PRESENT.test(e.end!) || HELD.test(printed) || !degreeTold(e, eduPool(e, facts, who))?.word) return e;
     return { ...e, end: `Expected ${e.end!.trim()}` };
   }) };
 }
 
-/** The resume with the months the pages were showing written into it, for the moment the job is marked as applied: what is shown
- *  and printed afterwards (asKept with sent) is then what was handed in. The same object when there is nothing to add. */
+/** The resume as the pages were showing it (the months added, the GPA left out unless the user wants it), written into it at the moment
+ *  the job is marked as applied: what is shown and printed afterwards (asKept with sent) is then what was handed in. The same object
+ *  when there is nothing to change. */
 export function monthsKept<T extends Resume>(r: T, facts: Fact[], who?: Who | null): T {
-  const education = asStored(r).education;
-  const filled = education.map((e) => withMonths(e, facts, who));
+  const education = asStored(r).education, gpa = gpaShown(who);
+  const filled = education.map((e) => withMonths(gpa ? e : gpaLeftOut(e), facts, who));
   return filled.some((e, i) => e !== education[i]) ? { ...r, education: filled } : r;
 }
 

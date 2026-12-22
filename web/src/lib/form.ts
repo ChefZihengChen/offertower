@@ -1700,20 +1700,41 @@ const WISHES = /\bI(?:(?:['’]d|['’]ll| would| will| can)(?: (?:also|really))
 const DONE = /\b(?:experiences?|(?<!to )have|has|had|been|used to|was|were|did|lived|living|grew|knew|built|ran|led|made|wrote|taught|spent|went|sold|kept|held|found|got|met|came|saw|gave|took|drove|won|began|spoke|sent|left|felt|brought|bought|home|hometown|family|friends|return|back|again|still|continue|keep|stay|remain|since|familiar|from (?:there|here)|(?!(?:interested|excited|motivated|related|based|needed|advanced)\b)[a-z]+ed)\b/i;
 /** Does it say only what the user wishes ("I want to help it grow"), and nothing they did, had or were? */
 const onlyWishes = (s: string) => { const n = (s.match(/\bI\b/g) ?? []).length; return n > 0 && n === (s.match(WISHES) ?? []).length && !DONE.test(s); };
+/** The part of a sentence that speaks of the company alone ("Redmaple Grocers supports its store operations teams"), or null: the
+ *  company is its subject and nobody else is in it, and what follows (", and I ...", the next sentence) tells of nothing the user did
+ *  or lived there. */
+function employerPart(sentence: string, next: string, { company, posting }: Employer, orgs: string[]): string | null {
+  const name = (company ?? "").trim();
+  if (!name || !posting) return null;
+  // "I am interested in <company> because it ...": what follows is again the company's
+  const wish = /^(?:I['’]m|I am) (?:interested in|applying to) /.exec(sentence)?.[0] ?? "", because = `${name} because it`;
+  const said = wish && sentence.slice(wish.length).startsWith(because) ? name + sentence.slice(wish.length + because.length) : sentence;
+  const all = said.slice(name.length), cut = all.search(/,? (?:and|so|but|which is why) I\b/), rest = cut < 0 ? all : all.slice(0, cut), tail = cut < 0 ? "" : all.slice(cut);
+  if (!said.startsWith(name) || !/^ [a-z]+s\b/.test(rest) || SOMEBODY.test(rest) || orgs.some((o) => all.includes(o))) return null;
+  if ((tail && !onlyWishes(tail)) || (THERE.test(next) && SOMEBODY.test(next) && !onlyWishes(next))) return null;
+  return rest;
+}
+/** The plain (lower-case) words of a part said of the company alone that the posting also uses and that name a field of work
+ *  ("store operations teams": operations): words about the company, no skill the user claims. A tool or a name written with capitals
+ *  (Looker, SQL) is not one of them, nor is a word the answer also says anywhere else. */
+function plainWordsOfEmployer(sentences: string[], employer: Employer, tools: CheckTools, orgs: string[]): Set<string> {
+  if (!tools.skillsIn || !employer.posting) return new Set();
+  const lc = (s: string) => s.toLowerCase();
+  const parts = sentences.map((s, n) => employerPart(s, sentences[n + 1] ?? "", employer, orgs));
+  const posting = new Set(tools.skillsIn(employer.posting).map(lc));
+  const elsewhere = new Set(sentences.flatMap((s, n) => tools.skillsIn!(parts[n] === null ? s : s.replace(parts[n]!, " "))).map(lc));
+  // runs of lower-case words only: a token with a capital, a digit or a mark breaks the run
+  const plain = (p: string) => p.split(/\S*[^a-z\s'’-]\S*/).flatMap((run) => tools.skillsIn!(run));
+  return new Set(parts.flatMap((p) => (p === null ? [] : plain(p))).map(lc).filter((n) => posting.has(n) && !elsewhere.has(n)));
+}
 /** The places the posting names that a sentence repeats of the company alone ("Cobalt Transit runs shuttles in the Pacific Northwest."):
  *  no claim about the user. Only a sentence (or its part before ", and I ...") with the company as its subject and nobody else in it, after
  *  a word of place. What follows may be the user's wish; once it tells of something they did or lived and points back at the
  *  place ("I know it well from living there"), or stands in the same sentence, the place is about the user after all. A tool or
  *  product of the company's is not let through by this. */
-function placesOfEmployer(sentence: string, next: string, { company, posting }: Employer, tools: CheckTools, orgs: string[]): string[] {
-  const name = (company ?? "").trim();
-  if (!name || !posting) return [];
-  // "I am interested in <company> because it ...": what follows is again the company's
-  const wish = /^(?:I['’]m|I am) (?:interested in|applying to) /.exec(sentence)?.[0] ?? "", because = `${name} because it`;
-  const said = wish && sentence.slice(wish.length).startsWith(because) ? name + sentence.slice(wish.length + because.length) : sentence;
-  const all = said.slice(name.length), cut = all.search(/,? (?:and|so|but|which is why) I\b/), rest = cut < 0 ? all : all.slice(0, cut), tail = cut < 0 ? "" : all.slice(cut);
-  if (!said.startsWith(name) || !/^ [a-z]+s\b/.test(rest) || SOMEBODY.test(rest) || THERE.test(rest) || orgs.some((o) => all.includes(o))) return [];
-  if ((tail && !onlyWishes(tail)) || (THERE.test(next) && SOMEBODY.test(next) && !onlyWishes(next))) return [];
+function placesOfEmployer(sentence: string, next: string, employer: Employer, tools: CheckTools, orgs: string[]): string[] {
+  const rest = employerPart(sentence, next, employer, orgs), posting = employer.posting ?? "";
+  if (rest === null || THERE.test(rest)) return [];
   return [...rest.matchAll(/\b(?:in|across|throughout|around) (?:the )?([A-Z][a-z]+(?: [A-Z][a-z]+)*)/g)].map((m) => m[1])
     .filter((p) => new RegExp(`\\b${p}\\b`).test(posting) && !tools.skillsIn?.(p).length).flatMap((p) => p.split(" "));
 }
@@ -1745,11 +1766,13 @@ export function answerProblem(answer: string, factIds: number[], facts: CheckFac
   // theirs to say (DEGREE_WORDS).
   const analyst = facts.some((f) => f.kind === "experience" && ANALYST.test((f.content.role ?? "").trim()));
   if (analyst) have.add("data analysis");
-  const names = new Set<string>((tools.skillsIn?.(answer) ?? []).filter((n) => !have.has(lc(n))));
-  // degrees: "Master's degree" for "M.S." is the same degree; its own check, then these words are not names
-  const degrees = degreeClaims(answer, lc(facts.map((f) => factWords(f, tools)).join("\n")));
   const sentences = answer.split(/(?<=[.!?:;])\s+|\n+/);
   const orgs = facts.map((f) => (f.content.org ?? "").trim()).filter((o) => o && o !== (employer.company ?? "").trim());
+  // a plain word of the posting said of the company alone ("Redmaple Grocers supports its store operations teams") claims nothing of the user
+  const ofCompany = plainWordsOfEmployer(sentences, employer, tools, orgs);
+  const names = new Set<string>((tools.skillsIn?.(answer) ?? []).filter((n) => !have.has(lc(n)) && !ofCompany.has(lc(n))));
+  // degrees: "Master's degree" for "M.S." is the same degree; its own check, then these words are not names
+  const degrees = degreeClaims(answer, lc(facts.map((f) => factWords(f, tools)).join("\n")));
   sentences.forEach((s, n) => {
     const words = s.match(/[A-Za-z][A-Za-z0-9+#'’.&/-]*[A-Za-z0-9+#]|[A-Za-z]/g) ?? [];
     const places = placesOfEmployer(s, sentences[n + 1] ?? "", employer, tools, orgs);
@@ -1773,7 +1796,7 @@ export function answerProblem(answer: string, factIds: number[], facts: CheckFac
   // a sentence that says it was a course ("I studied Machine Learning", "my Statistics coursework") claims no more
   const COURSE = /\b(course|courses|coursework|class|classes|studied|studying|major|minor|degree|curriculum)\b/i;
   const course = [...new Set(sentences.filter((x) => !COURSE.test(x)).flatMap((x) => tools.skillsIn?.(x) ?? []))]
-    .filter((n) => !outsideSkills.has(lc(n)) && have.has(lc(n)));
+    .filter((n) => !outsideSkills.has(lc(n)) && have.has(lc(n)) && !ofCompany.has(lc(n)));
   if (course.length) return { ask: true, zh: `「${course.join("」「")}」只在你的课程里出现过。要写成你会的技能，先问你确认`,
     en: `${course.join(", ")} appears only in your coursework. Ask before writing it as a skill you have` };
   const asks = tools.asks?.(answer, citedText) ?? [];

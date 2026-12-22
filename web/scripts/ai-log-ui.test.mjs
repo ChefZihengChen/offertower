@@ -167,7 +167,8 @@ test("the AI activity page, what a run changed, and the export", { timeout: 600_
         const shot = async (n) => { if (shots) await page.screenshot({ path: path.join(shots, `${n}-${lang}-${size}.png`), fullPage: true }); };
         const fits = async (n) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${n} ${lang} ${size}: no sideways scrolling`);
         await page.goto(`${base}/ai-log`, { waitUntil: "networkidle" });
-        await page.locator(`[data-log-row="${S.good}"] details summary`).click();
+        // the row's own details (each run's details also has "Export this run", a details of its own)
+        await page.locator(`[data-log-row="${S.good}"] details:not([data-export]) > summary`).first().click();
         await page.locator(`[data-log-row="${S.good}"] [data-log-steps]`).waitFor({ state: "visible" });
         assert.equal(await page.locator(`[data-log-row="${S.good}"] [data-step]`).count(), 5);
         assert.equal(await page.locator(`[data-log-row="${S.looks[0]}"]`).isVisible(), false);
@@ -185,11 +186,16 @@ test("the AI activity page, what a run changed, and the export", { timeout: 600_
         await fits("changes"); await shot("changes");
         if (size === "wide") {
           await page.goto(`${base}/ai-log`, { waitUntil: "networkidle" });
-          await page.locator("[data-export] summary").click();
+          // the page's own export (a period); each run's details has one of its own too
+          await page.locator('[data-export="period"] summary').click();
           await shot("export");
-          const [file] = await Promise.all([page.waitForEvent("download"), page.locator('[data-export-as="json"]').click()]);
+          await page.locator('[data-export="period"] select[name="span"]').selectOption("3650");
+          const [file] = await Promise.all([page.waitForEvent("download"), page.locator('[data-export="period"] [data-export-as="json"]').click()]);
           assert.match(file.suggestedFilename(), /^ai-log-.*\.json$/);
-          assert.equal(JSON.parse(fs.readFileSync(await file.path(), "utf8")).check.ok, true);
+          const all = JSON.parse(fs.readFileSync(await file.path(), "utf8"));
+          assert.equal(all.check.ok, true);
+          assert.ok(!all.fields.includes("company"), "no company names unless ticked");
+          assert.doesNotMatch(JSON.stringify(all), /Quillstone/);
         }
         assert.deepEqual(errors, []);
         await ctx.close();
