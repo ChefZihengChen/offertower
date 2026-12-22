@@ -32,8 +32,8 @@ export type Asked = Profile & { seeking?: Seeking | null };
 // (printed on every resume, so it is asked before the first one exists), then the experience, which is handed to the
 // user's own AI (it reads the old resume, asks the questions, records the facts; the page shows the progress). The feed
 // starts as soon as steps 1 and 2 are complete; step 3 can wait.
-export function Onboarding({ locale, profile, email, factCount: count, plan, answers }: {
-  locale: Locale; profile: Asked; email: string; factCount: number; plan: PlanView; answers: AnswersData;
+export function Onboarding({ locale, profile, email, factCount: count, hasBase = false, plan, answers }: {
+  locale: Locale; profile: Asked; email: string; factCount: number; hasBase?: boolean; plan: PlanView; answers: AnswersData;
 }) {
   const t = tFor(locale);
   const [p, setP] = useState(profile);
@@ -47,7 +47,8 @@ export function Onboarding({ locale, profile, email, factCount: count, plan, ans
   const names = [t("求职条件", "Basics"), t("简历抬头", "Resume header"), t("你的经历", "Your experience")];
   // While there are no facts yet, going to the jobs is the second choice, not the main one: without facts no resume
   // can be written for a job they want.
-  const finished = !!profile.onboarding?.done && count > 0;
+  // set up: facts on file and a first base resume (setting up through the AI in a chat writes no onboarding.done)
+  const finished = count > 0 && (hasBase || !!profile.onboarding?.done);
   const toToday = step === 3 && count === 0 ? (
     <Link href="/library" className="block rounded-md border border-slate-300 px-4 py-2 text-center text-slate-700 hover:bg-slate-50">{t("以后再补经历，先看岗位库", "Do this later and see the job library first")}</Link>
   ) : (
