@@ -47,7 +47,8 @@ The person and the jobs below are fictional (sample data).
 
 ## Part 1: run the web app (about 5 minutes, no key needed)
 
-You need [Node.js](https://nodejs.org/) 20.9 or newer, and Git. macOS, Linux and Windows all work. Copy the repository
+You need a Mac, [Node.js](https://nodejs.org/) 20.9 or newer, and Git. This version is made and tested on macOS; Windows
+support is planned, and Linux is not tested. Copy the repository
 address from the green **Code** button on the GitHub page.
 
 ```bash
@@ -297,6 +298,9 @@ More in the [user guide's troubleshooting](docs/guide.md#troubleshooting).
   and some hiring systems receive it before you click Submit. You check every field and send the form yourself.
 - The app reads public job listings and fills in forms on your own computer, when you ask it to. You are responsible
   for using each site within its own terms of use.
+- Workday support in the extension is a beta that fills only basic fields, and you can switch it off in the extension's
+  settings. If Workday, or any other job site or hiring system, asks us to stop supporting it, we switch that support
+  off in the next release. Site owners can reach the maintainers through this repository's issues.
 - You are responsible for what you submit. Your AI writes from the facts you gave and the app checks every line against
   them, but you must read every resume and answer before you send it.
 - Job listings are collected automatically and may be out of date, duplicated or wrong. Check the company's own site
@@ -308,4 +312,4 @@ More in the [user guide's troubleshooting](docs/guide.md#troubleshooting).
 ## License
 
 [MIT](LICENSE). Provided as is, with no promise about job search results; you are responsible for what your resume
-says and what you submit.
+says and what you submit. Data and software from others, and their terms: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
