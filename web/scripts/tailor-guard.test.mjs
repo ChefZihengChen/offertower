@@ -644,6 +644,29 @@ test("the page's own AI under the master switch, end to end", { timeout: 900_000
     l = await ended(id, "error");
     assert.deepEqual(l.steps.map((x) => [x.step, x.round, x.left, x.status]), [["write", null, null, "ok"], ["review", null, null, "unreadable"], ["review", 2, null, "unreadable"]]);
     assert.equal(l.at_step, "review");
+    // an invented number the reviewer let through: the app's own check has a row of its own, so "passed" is not followed by "fix" out of nowhere
+    // (another job: this one would go on with the draft it kept)
+    s.script({ writer: ["invent"], model: "test-model", usage: { input_tokens: 100, output_tokens: 10 } });
+    const two = (await add(next(), "tailor", { force: true })).cardId;
+    await reach(two, "ready");
+    l = await ended(two, "ok");
+    assert.deepEqual(l.steps.map((x) => [x.step, x.round, x.status]), [["write", null, "ok"], ["review", null, "ok"], ["check", null, "not_passed"], ["fix", null, "ok"], ["review", 2, "ok"]]);
+    assert.ok(l.steps[2].left >= 1);
+    assert.equal(l.tokens, 440, "the check asked no AI: the total is still known");
+  });
+
+  await t.test("a step that cannot be written down ends the run, and is not called a matter of who pays", async () => {
+    // the database refuses step rows from here on (a full disk, say); put in while the app is closed
+    const sql = async (text) => { await end("SIGTERM"); const pg = await PGlite.create({ dataDir: path.join(DATA, "pg"), extensions: { pg_trgm } }); await pg.exec(text); await pg.close(); await start(); };
+    await sql(`create function no_steps() returns trigger language plpgsql as $$ begin raise exception 'disk full'; end $$;
+      create trigger no_steps before insert on ai_log for each row when (new.event = 'step') execute function no_steps();`);
+    s.script({});
+    const id = (await add(next(), "tailor", { force: true })).cardId;
+    const l = await ended(id, "error");
+    assert.equal(l.why.split(",")[0], "other");
+    assert.equal(s.calls().length, 1, "nothing more was asked");
+    assert.equal((await at(id)).auto.error, "other");
+    await sql("drop trigger no_steps on ai_log; drop function no_steps();");
   });
 
   await t.test("refused by the check four times: the line in the log says so, and nothing of it is kept", async () => {
