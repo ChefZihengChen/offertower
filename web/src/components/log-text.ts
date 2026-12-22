@@ -86,7 +86,7 @@ export function stepClock(locale: "zh" | "en", s: Pick<Step, "at" | "ms">, timeZ
 }
 export function stepResult(t: T, s: Pick<Step, "step" | "status" | "left">): string {
   if (s.left) return t(`${s.left} 处没过`, `${things(s.left, "place", "places")} did not pass`);
-  if (s.status === "ok") return s.step === "review" ? t("通过", "Passed") : t("完成", "Done");
+  if (s.status === "ok") return s.step === "review" || s.step === "check" ? t("通过", "Passed") : t("完成", "Done");
   return s.status === "stopped" ? t("停下了", "Stopped") : t("没做成", "Failed");
 }
 

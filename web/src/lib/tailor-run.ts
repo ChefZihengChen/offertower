@@ -340,8 +340,10 @@ async function runOne(t: Task) {
     guard.child(run.runId, { kill: () => { if (!guard.isClosing()) cut ??= stopOf(t.card_id) ?? "billing"; stop.abort(); return true; } }, { group: false });
     const tries: Record<string, number> = {};   // how many times each step was done in this run
     const count = (step: string) => (tries[step] = (tries[step] ?? 0) + 1);
+    let last = "ok";   // how the newest row ended
     /** A step's row in the log: codes and numbers only; the first time says no number. What cannot be recorded is not done: the run ends. */
     const row = async (step: string, nth: number, o: { status: string; left?: number; tokens?: number | null; model?: string | null }) => {
+      last = o.status;
       if (await guard.step(run.runId, { step, ...(nth > 1 ? { round: nth } : {}), ...o })) return;
       unlogged = true;
       throw new Failed("other");
@@ -365,6 +367,9 @@ async function runOne(t: Task) {
     };
     // the app's own check of what was handed in turned it away (no AI was asked): without its row the log reads "passed", then "fix"
     await work(t, stop.signal, ask, (left) => row("check", count("check"), { status: "not_passed", ...(left ? { left } : {}) }));
+    // kept, though the newest row says something did not pass: the app put a safe wording there itself, without asking an AI, and that passed the
+    // check. Said too, so that the steps do not end on "did not pass". (The materials and their row are in already: a failure here undoes nothing.)
+    if (last !== "ok") await row("check", count("check"), { status: "ok" }).catch(() => undefined);
     note(t.card_id, `done, ${calls} calls, ${Math.round((Date.now() - began) / 1000)} s`);
   } catch (e) {
     // (set from the guard's own call, which the compiler does not follow.) A stop that reached this run another way counts the same: the

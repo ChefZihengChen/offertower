@@ -653,6 +653,16 @@ test("the page's own AI under the master switch, end to end", { timeout: 900_000
     assert.deepEqual(l.steps.map((x) => [x.step, x.round, x.status]), [["write", null, "ok"], ["review", null, "ok"], ["check", null, "not_passed"], ["fix", null, "ok"], ["review", 2, "ok"]]);
     assert.ok(l.steps[2].left >= 1);
     assert.equal(l.tokens, 440, "the check asked no AI: the total is still known");
+    // refused twice at the same place: the app puts the safe wording there itself. The steps of a run that is done never end on "did not pass"
+    for (const plan of [{ writer: ["invent"], fixer: ["same"] }, { writer: ["invent"], fixer: ["same"], reviewer: ["more", "ok"] }, { fixer: ["same"], reviewer: ["more"] }]) {
+      s.script(plan);
+      const job = (await add(next(), "tailor", { force: true })).cardId;
+      await reach(job, "ready");
+      l = await ended(job, "ok");
+      const said = JSON.stringify(l.steps.map((x) => [x.step, x.round, x.left, x.status]));
+      assert.ok(l.steps.some((x) => x.status === "not_passed"), said);
+      assert.equal(l.steps.at(-1).status, "ok", said);
+    }
   });
 
   await t.test("a step that cannot be written down ends the run, and is not called a matter of who pays", async () => {
