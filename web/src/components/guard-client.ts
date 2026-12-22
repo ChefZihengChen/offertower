@@ -31,8 +31,13 @@ export async function guardToken(): Promise<string | null> {
 
 export type Scope = { kind?: Kind | null; card?: number | null };
 
-/** Stop everything (no scope) or pause one thing (a kind, a job, or a kind for a job). Anyone may stop: no token. */
-export const stopAi = (scope: Scope = {}, ms = 3000) => send("/api/guard/stop", scope, ms);
+/** Stop all AI: the only call that sends an empty scope. Anyone may stop: no token. */
+export const stopAllAi = (ms = 3000) => send("/api/guard/stop", {}, ms);
+/** Pause one thing (a kind, a job, or a kind for a job). An empty scope would be "stop all AI" to the app, so it is refused here. */
+export const stopAi = (scope: Scope, ms = 3000): Promise<Answer> =>
+  scope.kind || scope.card ? send("/api/guard/stop", { kind: scope.kind ?? null, card: scope.card ?? null }, ms) : Promise.resolve({ ok: false, status: 0, data: null });
+/** End one run that is going, by its number, and nothing else. ended false: it had finished by itself. */
+export const endRun = (run: string, ms = 5000) => send<{ ok: boolean; ended: boolean }>("/api/guard/stop", { run }, ms);
 
 /** Let AI work again: the whole stop (no scope) or one single stop. */
 export async function resumeAi(scope: Scope = {}): Promise<Answer> {
@@ -64,12 +69,14 @@ export const undoCancel = (runId: string) => send<CancelAnswer>(`/api/guard/undo
 export const setApiCap = (dailyCap: number) => send("/api/guard/api/cap", { dailyCap });
 /** The log's backup file is gone: write it again from the database. */
 export const restartBackup = () => send<{ ok: boolean; rows: number }>("/api/guard/backup", {});
-/** The AI log as a file (api/guard/export), or null when it was not made. */
-export async function exportLog(format: "csv" | "json"): Promise<{ blob: Blob; name: string } | null> {
+/** The AI log as a file (api/guard/export): all of it, one run, or a period (YYYY-MM-DD, both days included). "empty": there is
+ *  nothing in that period. null: it was not made. */
+export async function exportLog(ask: { format: "csv" | "json"; run?: string; from?: string; to?: string; names?: boolean }): Promise<{ blob: Blob; name: string; entries: number } | "empty" | null> {
   try {
-    const r = await fetch("/api/guard/export", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ format }), cache: "no-store" });
+    const r = await fetch("/api/guard/export", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ask), cache: "no-store" });
+    if (r.status === 404 && ((await r.json().catch(() => null)) as { error?: string } | null)?.error === "empty") return "empty";
     if (!r.ok) return null;
-    return { blob: await r.blob(), name: /filename="([\w.-]+)"/.exec(r.headers.get("Content-Disposition") ?? "")?.[1] ?? `ai-log.${format}` };
+    return { blob: await r.blob(), name: /filename="([\w.-]+)"/.exec(r.headers.get("Content-Disposition") ?? "")?.[1] ?? `ai-log.${ask.format}`, entries: Number(r.headers.get("X-Log-Entries")) || 0 };
   } catch { return null; }
 }
 /** End only the email check going on now; nothing stays paused. */

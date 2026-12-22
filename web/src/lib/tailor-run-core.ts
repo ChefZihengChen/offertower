@@ -30,12 +30,13 @@ import type { Resume } from "./types";
 /** Why a background run stopped. no_tool and no_facts are also answered at the click, before anything is queued.
  *  not_subscription: the tool did not say that the user's subscription pays (it uses a key billed by use, or says nothing).
  *  api_cap: the user allowed billing by use, and the day's number of materials paid that way is used up (the shared guard counts, lib/guard). */
-export const FAIL_CODES = ["no_tool", "signed_out", "not_subscription", "api_cap", "quota", "timeout", "lock", "check_failed", "no_facts", "no_pack", "other"] as const;
+export const FAIL_CODES = ["no_tool", "signed_out", "not_subscription", "api_cap", "quota", "restart_needed", "timeout", "lock", "check_failed", "no_facts", "no_pack", "other"] as const;
 export type FailCode = (typeof FAIL_CODES)[number];
-/** These are about the tool, not the job: the jobs still waiting would hit the same wall, so they stop with the same reason. */
-export const STOPS_QUEUE: readonly FailCode[] = ["quota", "signed_out", "not_subscription", "api_cap", "no_tool"];
-/** Of those, the ones that pass by themselves or with a sign-in: recorded as paused (with the reason), so "continue" goes on. */
-export const PAUSES: readonly FailCode[] = ["quota", "signed_out", "not_subscription", "api_cap"];
+/** These are about the tool or the app, not the job: the jobs still waiting would hit the same wall, so they stop with the same reason.
+ *  restart_needed: Open JobHunt was updated while the website was running (lib/guard/code-version.ts); nothing starts until it restarts. */
+export const STOPS_QUEUE: readonly FailCode[] = ["quota", "signed_out", "not_subscription", "api_cap", "no_tool", "restart_needed"];
+/** Of those, the ones that pass by themselves, with a sign-in or a restart: recorded as paused (with the reason), so "continue" goes on. */
+export const PAUSES: readonly FailCode[] = ["quota", "signed_out", "not_subscription", "api_cap", "restart_needed"];
 
 // The master switch (lib/guard). level: what was stopped, everything, all writing, or one job.
 export type StopLevel = "all" | "kind" | "job";

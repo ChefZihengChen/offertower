@@ -25,7 +25,8 @@ export type Profile = {
     email_alerts?: EmailAlerts;        // email tracking later; empty = not asked
     notice_read_at?: string;             // ISO time the user acknowledged the first-use notice (set once)
     voluntary_answers?: Record<string, string>;   // fixed answers to voluntary form questions (lib/voluntary.ts): never shown to the user's AI
-    ai_tool?: string };                  // the AI tool the user picked for "Tailor" ("claude" or "codex"): lib/tailor-run.ts falls back to one that is there
+    ai_tool?: string;                    // the AI tool the user picked for "Tailor" ("claude" or "codex"): lib/tailor-run.ts falls back to one that is there
+    resume_gpa?: boolean };              // true: resumes show the GPA (设置 → 简历写法); off by default (lib/resume.ts gpaShown). Forms still get it
   onboarded_at: string | null;
 };
 

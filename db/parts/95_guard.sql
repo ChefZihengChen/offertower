@@ -120,3 +120,16 @@ alter table public.ai_settings add column if not exists log_backup_restarted_at 
 alter table public.ai_settings add column if not exists interrupted jsonb not null default '[]'::jsonb;
 
 insert into public.ai_settings (id) values (true) on conflict do nothing;
+
+-- What the log's chain does not hold about a run (the log is codes only and cannot be changed): the version of the code it ran
+-- under and, when it did not finish, the step and the tool's error words with personal information taken out first
+-- (web/src/lib/guard/fail-note.ts). A table of its own, by run number: nothing of the chain's structure changes.
+create table if not exists public.ai_run_note (
+  run_id      text primary key check (run_id ~ '^[A-Za-z0-9_-]{1,40}$'),
+  version     text check (version ~ '^[A-Za-z0-9._+-]{1,40}$'),
+  step        text check (step ~ '^[a-z_]{1,16}$'),
+  error_state text check (error_state in ('saved', 'none', 'withheld', 'unchecked')),
+  error       text check (char_length(error) <= 600),
+  removed     text check (removed ~ '^[a-z_,]{0,120}$'),
+  at          timestamptz not null default now()
+);

@@ -535,7 +535,10 @@ test("where a job stands", () => {
 
 // ---------------------------------------------------------------------------------------------------- 2. one call
 
-const askOne = (s, tool, o = {}) => A.askAi({ tool: s.tool(tool), system: "You tailor. Only rules.", input: JSON.stringify({ facts: FACTS, questions: [] }), signal: new AbortController().signal, limitMs: 20_000, guard: standIn(), ...o });
+/** The answer with the tool's own error words (`said`), which these stand-in programs fill with whatever they print. */
+const askSaid = (s, tool, o = {}) => A.askAi({ tool: s.tool(tool), system: "You tailor. Only rules.", input: JSON.stringify({ facts: FACTS, questions: [] }), signal: new AbortController().signal, limitMs: 20_000, guard: standIn(), ...o });
+/** The answer without them: what the tests below compare. */
+const askOne = async (s, tool, o = {}) => { const a = { ...(await askSaid(s, tool, o)) }; delete a.said; return a; };
 
 test("who pays is read first: the subscription goes on, a key or no word about it is stopped and not asked again", { skip: !unix }, async () => {
   const s = stage();
@@ -615,7 +618,10 @@ test("Codex: the account does not have the model named: once more without naming
     for (const [writer, code] of [["quota", "quota"], ["signed_out", "signed_out"], ["broken", "other"]]) {
       fresh();
       s.script({ writer: [writer] });
-      assert.deepEqual(await askOne(s, "codex"), { ok: false, code }, writer);
+      const a = await askSaid(s, "codex");
+      assert.deepEqual({ ok: a.ok, code: a.code }, { ok: false, code }, writer);
+      // the tool's own words go with it (lib/guard/fail-note.ts decides what of them is kept)
+      assert.match(a.said ?? "", writer === "quota" ? /usage limit/ : /./, writer);
       assert.deepEqual(models(), [true], writer);
     }
     s.script({ writer: ["nomodel", "broken"] });

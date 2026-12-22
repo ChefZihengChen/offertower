@@ -8,6 +8,8 @@ import { StepLink } from "@/components/StepLink";
 import { addWhat, canAdd, costLine, quoteOf, reasonWord, stageWord, starting, stepWord, whereWord, whyNotMade, type Refused } from "@/components/stage-text";
 import { toast } from "@/components/Toast";
 import { box, btn, focusRing, link, tag } from "@/components/ui";
+import { useGuardState } from "@/components/useGuardState";
+import { CutList } from "./CutList";
 import { atNow, poll, useJob, useLive, type Job } from "@/components/useStages";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
@@ -44,6 +46,7 @@ export function TailoringBlock({ locale, jobs, quota, tool, found }: { locale: L
   }
   const [busy, setBusy] = useState<"pause" | "resume" | "switch" | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const guard = useGuardState();
 
   const now = rows.map((r) => ({ r, at: atNow(live, r) }));
   const here = now.filter((x) => MAKING.includes(x.at.stage));
@@ -76,7 +79,9 @@ export function TailoringBlock({ locale, jobs, quota, tool, found }: { locale: L
   const folded = shown.length > SHOWN ? shown.filter((x, i) => i >= SHOWN && x.at.stage === "tailoring" && x.at.auto?.state === "queued") : [];
   const flat = shown.filter((x) => !folded.includes(x));
   const row = (x: (typeof shown)[number]) => <MakingRow key={x.r.cardId} locale={locale} job={x.r} quota={quota} ai={tool?.name ?? null} at={live.at} blockSays={!!stop && x.at.auto?.error === stop} />;
-  const why = stop ? whyNotMade(t, stop, { ai: tool?.name, count: paused.filter((x) => x.at.auto?.error === stop).length }) : null;
+  // which jobs the box speaks of, and when each was paused: the guard's list, only those paused for the reason it says
+  const cut = stop ? (guard?.tailorPaused ?? []).filter((p) => p.error === stop) : [];
+  const why = stop ? whyNotMade(t, stop, { ai: tool?.name, count: cut.length || paused.filter((x) => x.at.auto?.error === stop).length }) : null;
   const no = err ? whyNotMade(t, err, { ai: tool?.name }) : null;
   return (
     <section data-making aria-labelledby="making-title" className="mt-6">
@@ -91,7 +96,9 @@ export function TailoringBlock({ locale, jobs, quota, tool, found }: { locale: L
       </div>
       {why ? (
         <div data-stopped={stop} className={`mt-3 ${box.attention}`} role="status">
-          <p>{why.text}</p>
+          <p>{(cut.length > 0 && why.lead) || why.text}</p>
+          {cut.length > 0 && <CutList locale={locale} rows={cut} timeZone={guard?.timeZone} />}
+          {cut.length > 0 && why.rest && <p className="mt-2">{why.rest}</p>}
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {allOn(btn.primarySm)}
             {other && <button type="button" data-switch onClick={() => void run("switch")} disabled={!!busy} aria-busy={busy === "switch"} className={btn.secondarySm}>{t(`换成 ${other.name} 继续`, `Go on with ${other.name}`)}</button>}

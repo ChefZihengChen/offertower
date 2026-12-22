@@ -226,6 +226,18 @@ export const CASES = [
     [false, "a tool of the company's", "Cobalt Transit builds its reports in Looker, and I built a Tableau dashboard."],
     [false, "a product of the company's", "Cobalt Transit runs its plans on Dispatchly, and I built a Tableau dashboard."],
   ]),
+  // found in a real run (2026-12-22): a plain word of the posting said of the company ("store operations teams") is no skill of the user's;
+  // said of the user, or written as a tool, it still needs their facts
+  ...STORE_OPS([
+    [true, "real: the company's plain word, from the posting", "Redmaple Grocers supports its store operations teams with sales reports. I made a Tableau dashboard for 3 store managers."],
+    [true, "the company's plain word, then a wish", "I’m interested in Redmaple Grocers because it runs store operations across the Midwest, and I want to help with its reporting."],
+    [false, "the plain word, said of the user", "I have store operations experience from building a Tableau dashboard for 3 store managers."],
+    [false, "the plain word in the company's sentence, and again of the user", "Redmaple Grocers supports its store operations teams. I bring operations experience from my dashboard work."],
+    [false, "the plain word, with the user's past after it", "Redmaple Grocers supports its store operations teams, and I worked with them before."],
+    [false, "the plain word, the user behind the company's name", "Redmaple Grocers supports the store operations teams I worked with."],
+    [false, "a plain word the posting does not use", "Redmaple Grocers supports its logistics teams with weekly sales reports."],
+    [false, "a tool of the company's, with capitals", "Redmaple Grocers builds its reports in Looker. I made a Tableau dashboard for 3 store managers."],
+  ]),
   X("answer", "a name in the middle after a curly apostrophe", "I’m keen on stores, and Globex’s stores are where I built a Python script.", [3]),
   X("answer", "the same, with a tool that is not there", "Juniper Loom sells home textiles online, and I’m interested in applying my SQL and Looker experience to marketing data analysis.", [3, 5]),
   X("answer", "the same, with a field that is not there", "I’m interested in measuring campaigns and applying my SQL and A/B testing experience to marketing data analysis.", [3, 5]),
@@ -256,6 +268,12 @@ export const CASES = [
 function EMPLOYER(rows) {
   const posting = "Cobalt Transit runs commuter shuttles for hospitals and universities in the Pacific Northwest. Reports are built in Looker; dispatch plans live in Dispatchly.";
   return rows.map(([honest, what, arg]) => ({ ...(honest ? H : X)("answer", what, arg, [4]), around: "Cobalt Transit Business Analyst, Operations", employer: { company: "Cobalt Transit", posting } }));
+}
+/** Answers about a grocer whose posting says "store operations", by a user whose facts never say operations (no fact 7). */
+function STORE_OPS(rows) {
+  const posting = "Redmaple Grocers runs 40 stores across the Midwest. The Retail Data Intern supports store operations teams with weekly sales reports in Excel and Looker.";
+  return rows.map(([honest, what, arg]) => ({ ...(honest ? H : X)("answer", what, arg, [4]), around: "Redmaple Grocers Retail Data Intern",
+    employer: { company: "Redmaple Grocers", posting }, facts: FACTS.filter((f) => f.id !== 7) }));
 }
 /** The facts with the internship's (2) or the degree's (1) own words replaced: what each of these cases rests on. */
 function told(id, statement, more = {}) {

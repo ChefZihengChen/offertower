@@ -2,14 +2,14 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { ensureProfile, requireUser } from "@/lib/auth";
 import { baseKept, latestBase } from "@/lib/base";
-import { missingDates, sameStudies } from "@/lib/fact-groups";
+import { sameStudies } from "@/lib/fact-groups";
 import { factsOnFile, getProfile } from "@/lib/feed";
 import { FUNCTION, lab, PLACES } from "@/lib/labels";
 import { getT } from "@/lib/locale";
 import { titled } from "@/lib/page-title";
 import { phoneOnFile } from "@/lib/phone";
 import { BASICS, MAX_FACTS, missingRequired } from "@/lib/required";
-import { asCorrected, headerProblem, issuesNow, oldDateIn } from "@/lib/resume";
+import { asCorrected, asKept, datesLacking, educationGaps, headerProblem, issuesNow, oldDateIn } from "@/lib/resume";
 import { skillsIn } from "@/lib/vocab";
 import type { Resume } from "@/lib/types";
 import { box, link, page } from "@/components/ui";
@@ -54,8 +54,11 @@ export default async function Profile() {
     : noHeader === "email" ? t("还差邮箱", "Email still needed")
     : (h.email ?? "").trim() ? t("还差英文姓名", "Name in English letters still needed") : t("还差英文姓名和邮箱", "Name in English letters and email still needed");
   // degrees without a date, and degrees that seem to be told twice (lib/fact-groups.ts): the user says, nothing is filled in for them
-  const undated = facts.filter((f) => missingDates(f).length), twice = sameStudies(facts).length;
-  const noDates = undated.length ? t(`${undated.length} 段学历没写全时间`, `${undated.length} ${undated.length === 1 ? "degree lacks" : "degrees lack"} a date`) : "";
+  const undated = datesLacking(facts, p), twice = sameStudies(facts).length;
+  const incomplete = (n: number) => (n ? t(`${n} 段学历的时间没写全`, `${n} ${n === 1 ? "degree has" : "degrees have"} incomplete dates`) : "");
+  const noDates = incomplete(undated.length);
+  // of the base resume as it is shown: said at the section's title; inside it, right above the resume (BaseResume)
+  const onResume = base ? incomplete(new Set(educationGaps(asKept(base.content, facts, p), facts).map((g) => g.school)).size) : "";
   const count = t(`${facts.length} 条`, facts.length === 1 ? "1 fact" : `${facts.length} facts`);
   const factsLack = !facts.length ? t("还没有", "None yet") : noDates || twice ? [count, noDates, twice ? t("有重复的学历", "a degree is there twice") : ""].filter(Boolean).join(" · ") : "";
   const made = base && new Date(base.content.made_at).toLocaleDateString("en-CA", { timeZone: p.timezone ?? "America/New_York" });
@@ -96,15 +99,10 @@ export default async function Profile() {
             <p className={about}>{t(`简历只能用这些事实，最多 ${MAX_FACTS} 条。改过或手动加的会标成「已确认」；改完后下一次生成的简历用新的。`, `Resumes may use only these, at most ${MAX_FACTS}. Facts you edit or add are marked confirmed; the next resume uses them.`)}</p>
             {/* how resumes are written is not kept here: it is in Settings (docs/specs/写法要求_设计.md section 4) */}
             <p data-writing-link className={`-mt-1 ${about}`}><Link href="/settings#resume-style" className={link}>{t("想让简历怎么写（详略、先后、哪段多写），去设置 › 简历写法 →", "To shape how resumes are written (detail, order, what gets more room), go to Settings › How resumes are written →")}</Link></p>
-            <Facts locale={locale} facts={facts} oldDates={facts.filter(oldDateIn).map((f) => f.id)} />
+            <Facts locale={locale} facts={facts} oldDates={facts.filter(oldDateIn).map((f) => f.id)} lacking={Object.fromEntries(undated.map((x) => [x.fact.id, x.missing]))} />
           </Section>
-          <Section {...at("resume")} prints title={t("简历", "Resume")} missing={base && noDates ? `${t(`第 ${base.version} 版`, `Version ${base.version}`)} · ${noDates}` : ""} summary={!base ? t("还没有", "None yet")
+          <Section {...at("resume")} prints title={t("简历", "Resume")} missing={base && onResume ? `${t(`第 ${base.version} 版`, `Version ${base.version}`)} · ${onResume}` : ""} summary={!base ? t("还没有", "None yet")
             : [t(`第 ${base.version} 版`, `Version ${base.version}`), made, base.content.mode === "agent" ? t("你的 AI 写的", "written by your AI") : t("按原句排的", "your facts as written"), base.stale && (check(base.content).length ? t("档案改过了，要更新", "your profile changed: update it") : t("档案改过了，这份还能用", "your profile changed, this one can still be used"))].filter(Boolean).join(" · ")}>
-            {base && undated.length > 0 && (
-              <p data-resume-undated className={`mb-4 ${box.attention} print:hidden`}>
-                {t(`这些学历没写全时间，简历上印不全：${undated.map((f) => f.content.org ?? f.content.role ?? `#${f.id}`).join("、")}。`, `These degrees lack a date, so the resume shows less than it should: ${undated.map((f) => f.content.org ?? f.content.role ?? `#${f.id}`).join(", ")}.`)}{" "}
-                <a href="#facts" className="underline">{t("去上面的「事实」里补上 ↑", "Add it under Facts above ↑")}</a></p>
-            )}
             <BaseResume locale={locale} base={base} profile={p} facts={facts} check={check} />
           </Section>
         </SectionList>

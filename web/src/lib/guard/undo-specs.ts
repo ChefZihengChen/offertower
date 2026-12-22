@@ -103,8 +103,9 @@ export function undoSpecs(one: One): Record<"POST profile" | "POST interview +" 
         b[RUN_KEY] = run;
         return { watch: [mine("cards", "user_id = $1", [u]), mine("tasks", "user_id = $1", [u]), mine("card_updates", "user_id = $1", [u])], user: u, label: `mail_run:${run}` };
       }
+      // packs: marking a job applied writes into its resume the months the pages were showing (lib/keep-sent.ts), so that write is in the log too
       return { watch: [mine("cards", "user_id = $1 and id = any($2::bigint[])", [u, ids]), mine("tasks", "user_id = $1 and card_id = any($2::bigint[])", [u, ids]),
-        mine("card_updates", "user_id = $1", [u])], user: u, label: "track" };   // (no `card`: that would stop a take-back of "applied", which is what this command writes)
+        mine("packs", "user_id = $1 and card_id = any($2::bigint[])", [u, ids]), mine("card_updates", "user_id = $1", [u])], user: u, label: "track" };   // (no `card`: that would stop a take-back of "applied", which is what this command writes)
     },
   };
 }

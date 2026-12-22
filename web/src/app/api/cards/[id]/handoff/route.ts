@@ -40,8 +40,8 @@ export async function GET(req: Request, ctx: RouteContext<"/api/cards/[id]/hando
     return Response.json({ error: "fill_not_allowed", code: "fill_not_allowed", profile_url: `${localOrigin(req)}/settings#apply-auth`,
       message: "You chose to fill application forms yourself, so the extension gets nothing. Change it on the settings page if you want the extension to fill forms.",
       zh: "你选的是自己填申请表，所以插件拿不到任何内容。想让插件填表，请到「设置」里改。" }, { status: 403, headers: { "Cache-Control": "no-store" } });
-  const pack = await one<{ mode: string; resume: Resume; issues: Issue[]; stale: boolean; at: string; form: Form | null; answers: Answer[]; job_key: string | null; company: string | null; title: string | null; url: string | null }>(
-    `select p.mode, p.resume, p.issues, (${STALE_PACK}) as stale, ${stamp("p.updated_at")} as at, p.form, p.answers, c.job_key, j.company, j.title, j.url
+  const pack = await one<{ mode: string; resume: Resume; issues: Issue[]; stale: boolean; at: string; form: Form | null; answers: Answer[]; job_key: string | null; company: string | null; title: string | null; url: string | null; sent: boolean }>(
+    `select p.mode, p.resume, p.issues, (${STALE_PACK}) as stale, ${stamp("p.updated_at")} as at, p.form, p.answers, c.job_key, j.company, j.title, j.url, c.applied_at is not null as sent
        from packs p join cards c on c.id = p.card_id left join jobs j on j.job_key = c.job_key
       where p.card_id = $1 and p.user_id = $2 and c.user_id = $2`, [id, u.id]);
   // a Workday job (experimental): the form cannot be read here, so the pack carries no questions, only the profile
@@ -59,7 +59,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/cards/[id]/hando
   // settled: the questions were just re-worked under today's rules and profile; otherwise the stored list is sent with its profile answers taken off
   const settled = got.reworked;
   const onFile = await factsOnFile(u.id);
-  const doc = issuesNow(pack, onFile, p, { skillsIn }).length ? null : await resumeDoc(asKept(pack.resume, asCorrected(onFile), p), header);
+  const doc = issuesNow(pack, onFile, p, { skillsIn }).length ? null : await resumeDoc(asKept(pack.resume, asCorrected(onFile), p, { sent: pack.sent }), header);
   const pdf = doc && doc.pages === 1 ? Buffer.from(doc.bytes).toString("base64") : null;
   // the cover letter, only where the form has a file box for one (a Workday form cannot be read here: whenever there is a letter), and only when every
   // line of it holds against the facts as they are now. The resume does not wait for it and it does not wait for the resume

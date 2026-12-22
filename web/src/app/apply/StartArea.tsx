@@ -3,9 +3,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { dismissInterrupted, resumeAi, stopAi } from "@/components/guard-client";
-import { onwardFillText } from "@/components/guard-text";
-import { aiLogLink, batchCutText, fillStopped, pausedFillText } from "@/components/stage-text";
-import { btn, link } from "@/components/ui";
+import { clock, onwardFillText } from "@/components/guard-text";
+import { aiLogLink, batchCutLead, batchCutText, fillStopped, pausedFillText } from "@/components/stage-text";
+import { box, btn, link } from "@/components/ui";
 import { refreshGuard, useGuardState } from "@/components/useGuardState";
 import type { ApplyAuth } from "@/lib/apply-auth";
 import { tFor, type Locale } from "@/lib/i18n";
@@ -13,6 +13,7 @@ import { errorText, send } from "@/lib/labels";
 import { toastApplied } from "./applied-undo";
 import { allSent, canBatch, canQueue, cleanQueue, fillStopOver, isSent, liningText, MAX_BATCH, nextOf, planOf, queuedText, resumeFirstText, roomKey, rowActions, rowText, startWords, stuckText, unsureText, withPause, type BatchItem, type FillStop, type ReadyJob, type RowAction } from "./batch-core";
 import { askAllowed, askExt, getPacks, getQueue, setQueue, tell, tellMark, useBackCheck, useBatch, useBatchLink, useQueue, useWarmUp } from "./batch-store";
+import { CutList } from "./CutList";
 import { useExtensionVersion } from "./ExtensionNote";
 
 export type JobName = { company: string; title: string; applied: boolean };
@@ -20,7 +21,9 @@ export type JobName = { company: string; title: string; applied: boolean };
  *  about: the note is about what the user allows (not any more, or it could not be confirmed), or about AI being stopped: it goes
  *  when the app says filling is allowed again. "paused" / "resumed" (with card): the one job's pause, or its resume, said by the row: only the
  *  latest is shown, and "paused" goes when the guard no longer holds that job paused */
-type Note = { tone: "bad" | "ok"; about?: "denied" | "unsure" | "stopped" | "paused" | "resumed"; card?: number; text: string; link?: { href: string; text: string }; left?: { id: number; name: string }[] };
+/** stop, cards: a note about AI being stopped is worded when it is drawn, so that the time (and the one job's name) come from
+ *  the guard's newest answer */
+type Note = { tone: "bad" | "ok"; about?: "denied" | "unsure" | "stopped" | "paused" | "resumed"; card?: number; text: string; link?: { href: string; text: string }; left?: { id: number; name: string }[]; stop?: FillStop; cards?: number[] };
 
 const BTN = btn.primary;
 const SMALL = btn.secondarySm;
@@ -65,7 +68,26 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
 
   const deniedNote = (): Note => ({ tone: "bad", about: "denied", text: errorText(locale, "fill_not_allowed"), link: { href: "/settings#apply-auth", text: t("改授权 →", "Change it →") } });
   // AI is stopped (everything, all form filling, a job): which, and where to resume, in the stop's own words; not "could not confirm"
-  const stoppedNote = (s: FillStop): Note => ({ tone: "bad", about: "stopped", text: fillStopped(t, s).text, link: aiLogLink(t) });
+  // cards: the jobs that were being handed over, to name the one that is paused on its own
+  const stoppedNote = (s: FillStop, cards: number[] = []): Note => ({ tone: "bad", about: "stopped", text: "", stop: s, cards, link: aiLogLink(t) });
+  /** "Company · Title" (the page's `company` is the title when the job has no company). */
+  const fullName = (id: number) => {
+    const n = names[id];
+    return n ? [n.company, n.title === n.company ? "" : n.title].filter(Boolean).join(" · ") || `#${id}` : `#${id}`;
+  };
+  const at = (iso: string | null | undefined) => clock(locale, iso, guard?.timeZone);
+  /** The form filling stop the guard holds for this job (null: for all form filling). */
+  const fillItem = (card: number | null) => (guard?.stoppedItems ?? []).find((x) => x.card === card && (x.kind === "fill" || x.kind === null));
+  const noteText = (n: Note): string => {
+    if (n.stop) {
+      const s = n.stop, held = s.level === "job" ? (n.cards ?? []).filter((id) => fillItem(id)) : [];
+      const one = held.length === 1 ? held[0] : null;
+      const time = at(s.level === "all" ? guard?.stoppedAt : s.level === "kind" ? fillItem(null)?.at : one === null ? null : fillItem(one)?.at);
+      return fillStopped(t, s, { time, job: one === null ? undefined : fullName(one) }).text;
+    }
+    if (n.about === "paused" && n.card !== undefined) return pausedFillText(t, fullName(n.card), "row", at(fillItem(n.card)?.at));
+    return n.text;
+  };
   const headerNote = (): Note => ({ tone: "bad", text: t("简历抬头还缺姓名或邮箱，插件没法填。", "Your resume header has no name or email yet, so forms cannot be filled."),
     link: { href: "/profile#header", text: t("去填 →", "Fill it in →") } });
 
@@ -84,7 +106,7 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
     const out: Lined = { added: [], failed: [], fatal: null };
     for (const id of ids) {
       const got = await getPacks([id]);
-      if (got.stopped) { out.fatal = stoppedNote(got.stopped); break; }
+      if (got.stopped) { out.fatal = stoppedNote(got.stopped, [id]); break; }
       if (got.refused) { out.fatal = got.refused === "fill_not_allowed" ? deniedNote() : headerNote(); break; }
       const r = got.packs.length ? await askExt("batch-add", { packs: got.packs }, 10000) : null;
       if (r?.rejected.some((x) => x.reason === "revoked")) { out.fatal = deniedNote(); break; }
@@ -144,7 +166,7 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
     setBusy(false);
     // each form that was opened counts as "opened the application", so tomorrow's question can ask about it
     const clicks = Promise.all(opened.map((id) => send(`/api/cards/${id}`, { action: "apply_click" })));
-    if (got.stopped) setNote(stoppedNote(got.stopped));
+    if (got.stopped) setNote(stoppedNote(got.stopped, ids));
     else if (refused === "fill_not_allowed") setNote(deniedNote());
     else if (refused) setNote(headerNote());
     else if (!opened.length) setNote({ tone: "bad", text: t("没能交给插件。请再点一次，或者", "Could not hand over to the extension. Try again, or"), link: { href: oneByOne, text: t("一份一份来 →", "go one at a time →") } });
@@ -174,7 +196,7 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
       asking.current = false;
       if (may === "no") { setNote(deniedNote()); return router.refresh(); }
       if (may === "unsure") return setNote({ tone: "bad", about: "unsure", text: unsureText(t) });
-      if (typeof may === "object") return setNote(stoppedNote(may));
+      if (typeof may === "object") return setNote(stoppedNote(may, [i.card_id]));
       setNote(null);
       const r = await askExt("batch-focus", { card_id: i.card_id });
       if (!r?.ok) setNote({ tone: "bad", text: t("没能切过去，请再点一次。", "Could not switch to it. Please try again.") });
@@ -186,7 +208,7 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
       const r = await stopAi({ kind: "fill", card: i.card_id });
       await refreshGuard();   // (the row follows the guard: it must have heard before the note is said)
       setBusy(false);
-      setNote(r.ok ? { tone: "ok", about: "paused", card: i.card_id, text: pausedFillText(t, names[i.card_id]?.company ?? `#${i.card_id}`), link: aiLogLink(t) }
+      setNote(r.ok ? { tone: "ok", about: "paused", card: i.card_id, text: "", link: aiLogLink(t) }
         : { tone: "bad", text: t("没暂停成，请再点一次。", "Could not pause it. Please try again.") });
     } else if (a === "resume") {
       // lets this job's form filling go on (the same resume as the yellow bar's); the form that was open does not go on by itself
@@ -222,7 +244,7 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
 
   const said = note && (
     <div role={note.tone === "bad" ? "alert" : "status"} data-batch-note className={`mt-2 text-sm ${note.tone === "bad" ? "text-amber-800" : "text-slate-600"}`}>
-      {note.text}{note.link && <>{" "}<Link href={note.link.href} className="underline">{note.link.text}</Link></>}
+      {noteText(note)}{note.link && <>{" "}<Link href={note.link.href} className="underline">{note.link.text}</Link></>}
       {note.left && (
         <ul className="mt-1 space-y-1">
           {note.left.map((x) => <li key={x.id} className="break-words"><b className="font-medium">{x.name}</b>{" "}<Link href={`/apply/${x.id}`} className="underline">{t("自己填 →", "Fill it in yourself →")}</Link></li>)}
@@ -245,6 +267,10 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
     await Promise.all(cutForms.map((c) => dismissInterrupted({ kind: "fill", card: c.card })));
     await refreshGuard();
     setClosing(false);
+    // the box and its button are gone: the focus goes to the heading above it, not back to the top of the page
+    const heading = document.getElementById("ready-title") ?? document.querySelector("h1");
+    heading?.setAttribute("tabindex", "-1");
+    heading?.focus();
   }
   let card: React.ReactNode = null;
   if (open) {
@@ -334,11 +360,10 @@ export function StartArea({ locale, auth, noHeader, ready, names }: {
         </div>
       )}
       {cutForms.length > 0 && (
-        <section data-batch-cut aria-label={t("被打断的申请表", "Forms that were cut off")} role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-          <p>{batchCutText(t, cutForms.length, !!guard?.stopped)}</p>
-          <ul className="mt-2 space-y-1">
-            {cutForms.map((c) => <li key={c.card} className="break-words"><b className="font-medium">{names[c.card as number]?.company ?? c.company ?? `#${c.card}`}</b>{" "}<Link href={`/apply/${c.card}`} className={link}>{t("看材料 →", "See materials →")}</Link></li>)}
-          </ul>
+        <section data-batch-cut aria-label={t("被打断的申请表", "Forms that were cut off")} role="status" className={`mt-3 ${box.attention}`}>
+          <p>{batchCutLead(t, cutForms.length)}</p>
+          <CutList locale={locale} rows={cutForms.map((c) => ({ card: c.card as number, at: c.at, company: c.company, title: c.title }))} timeZone={guard?.timeZone} />
+          <p className="mt-2">{batchCutText(t, cutForms.length, !!guard?.stopped)}</p>
           <button type="button" data-cut-got-it disabled={closing} onClick={() => void closeCut()} className={`mt-2 min-h-10 text-sm sm:min-h-8 ${btn.text}`}>{t("知道了", "Got it")}</button>
         </section>
       )}

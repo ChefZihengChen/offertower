@@ -6,8 +6,8 @@ import { f1Work, f1WorkMissing } from "./work-auth";
 import { UNKNOWN_COMPANY } from "@/app/add/posting";
 import { onlyFields, profileForAi, TASK_GET_FIELDS } from "./guard/fields";
 import { namesNoJob, RUN_KEY } from "./guard/undo-specs";
+import { RESTART_MESSAGE, RESTART_MESSAGE_ZH, restartNeeded } from "./guard/code-version";
 import { FACT_KINDS, resolveCategory } from "./fact-kinds";
-import { missingDates } from "./fact-groups";
 import { categoriesOf, change as changeFact, removeFact } from "./facts-change";
 import { writing } from "./writing-server";
 import { agentDrafts, openQuestions } from "@/app/apply/form-pack";
@@ -25,7 +25,7 @@ import { FUNCTION, PLACES, SEEKING, VISA } from "./labels";
 import { saveSourcedFacts, type NewFact } from "./onboard";
 import { fitOnePage, fitsOnePage } from "./pdf";
 import { MAX_FACTS, missingRequired } from "./required";
-import { answerAsks, answerClaims, answerFlags, asStored, asWritten, changesSince, check, filledIn, moment, needsEnglish, numbersClaimed, numbersIn, numbersSaid, oldDateIn, RESUME_RULES, RESUME_SCHEMA, startingResume, tidy } from "./resume";
+import { answerAsks, answerClaims, answerFlags, asStored, asWritten, changesSince, check, datesLacking, filledIn, moment, needsEnglish, numbersClaimed, numbersIn, numbersSaid, oldDateIn, RESUME_RULES, RESUME_SCHEMA, startingResume, tidy } from "./resume";
 import { foreignIn, IN_ENGLISH } from "./resume-text.mjs";
 import { keywordsKept } from "./tailor-run-core";
 import type { Answer, Fact, Issue, Resume } from "./types";
@@ -187,8 +187,8 @@ export async function factsAdd(userId: string, body: Record<string, unknown>): P
   ];
   // a degree without its dates: the user is asked, nothing is filled in for them
   const now = r.added || r.same.length ? await getFacts(userId) : [];
-  const ask = now.flatMap((f) => { const missing = missingDates(f); return missing.length ? [{ id: f.id, school: f.content.org ?? f.section, degree: f.content.role ?? null, missing }] : []; });
-  const asks = ask.length ? { ask_dates: ask, ask_dates_note: "These degrees have no start or end date. Ask the user once, in a message of its own, and put the answer in with facts edit. Never work a date out yourself; if they do not want to give it, leave it." } : {};
+  const ask = now.length ? datesLacking(now, await getProfile(userId)).map(({ fact: f, missing }) => ({ id: f.id, school: f.content.org ?? f.section, degree: f.content.role ?? null, missing })) : [];
+  const asks = ask.length ? { ask_dates: ask, ask_dates_note: "These degrees have no start or end date, or only the year. Ask the user once, in a message of its own, for the month and year, and put the answer in with facts edit (YYYY-MM). Never work a date or a month out yourself; if they do not remember or do not want to give it, leave it." } : {};
   if (!r.added) return needs("nothing_saved", { dropped, full: r.full, ...asks });
   return ok({ added: r.added, dropped, full: r.full, ...asks });
 }
@@ -726,8 +726,11 @@ export async function doctor(userId: string): Promise<Out> {
   // fetching jobs is asked first, once: not answered yet (profile.fetch_jobs empty) and no refresh has ever worked
   const fetchAsked = p?.onboarding?.fetch_jobs === "now" || p?.onboarding?.fetch_jobs === "later";
   const fetchFirst = !fetchAsked && (await readState()).lastSuccessAt == null;
+  // the website runs older code than is on disk: nothing else works right until it is restarted, so that is said first
+  const restart = restartNeeded(true);
   const next =
-    fetchFirst ? { zh: "先问用户同不同意现在就在后台抓岗位（只读公开招聘页，不用 AI 额度，不发送个人资料）；答案交 node oj.mjs profile set <file>（fetch_jobs: \"now\" 或 \"later\"）。",
+    restart ? { zh: RESTART_MESSAGE_ZH, en: RESTART_MESSAGE, command: null, restart_needed: true, ...(restart.deps ? { install_first: true } : {}) }
+    : fetchFirst ? { zh: "先问用户同不同意现在就在后台抓岗位（只读公开招聘页，不用 AI 额度，不发送个人资料）；答案交 node oj.mjs profile set <file>（fetch_jobs: \"now\" 或 \"later\"）。",
                    en: "First ask the user whether to start fetching jobs in the background right now (it only reads public career pages, uses no AI quota and sends no personal data); hand in the answer with node oj.mjs profile set <file> (fetch_jobs: \"now\" or \"later\").", command: "node oj.mjs profile set <file>" }
     : !facts.length ? { zh: "建档：请用户给你旧简历（贴文字或给文件），或者口述经历；整理成事实后运行 node oj.mjs facts add <file>。",
                       en: "Build the profile: ask the user for their old resume (text or file) or to tell you their experience; then node oj.mjs facts add <file>.", command: "node oj.mjs facts add <file>" }

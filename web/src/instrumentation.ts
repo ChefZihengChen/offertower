@@ -1,6 +1,8 @@
 // Runs once when the server starts: the token and address `node oj.mjs` needs (lib/agent-token.ts).
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  // first of all: what code this server starts with, so that an update on disk later is seen (lib/guard/code-version.ts)
+  (await import("./lib/guard/code-version")).started();
   const { agentToken, noteUrl } = await import("./lib/agent-token");
   agentToken();
   noteUrl(process.env.PORT);

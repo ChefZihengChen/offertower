@@ -5,7 +5,8 @@ import { tFor } from "@/lib/i18n";
 import { useLocale } from "./LocaleProvider";
 import { btn, link } from "./ui";
 import { resumeAi, type Scope } from "./guard-client";
-import { clock, goneJob, jobsStoppedText, kindStoppedText, kindTitle, listJobName, onwardFillText, pausedJobs, pausedStep, pausedWriteStep, type StoppedItem } from "./guard-text";
+import { clock, goneJob, jobsStoppedText, kindStoppedText, kindTitle, listJobName, onwardFillText, pausedJobs, pausedStep, pausedWriteStep, restartText, type StoppedItem } from "./guard-text";
+import { CopyCode } from "@/app/help/api/CopyCode";
 import { stepWord } from "./stage-text";
 import type { Auto } from "@/lib/queue";
 import { refreshGuard, useGuardState } from "./useGuardState";
@@ -20,7 +21,29 @@ import { poll, press } from "./useStages";
 // with the same "Resume": one state, two ways to it.
 
 export function GuardBanner() {
-  return <ItemsBar />;
+  return <><RestartBar /><ItemsBar /></>;
+}
+
+/** Open JobHunt was updated while the website runs (lib/guard/code-version.ts): AI waits, and the way to restart is said here, on every
+ *  page, also while AI is stopped. It goes when the website has been restarted (the new server does not have it). */
+function RestartBar() {
+  const t = tFor(useLocale());
+  const s = useGuardState();
+  if (!s?.restart) return null;
+  const r = restartText(t, s.restart.deps);
+  return (
+    <div className="border-b border-amber-300 bg-amber-50 text-sm text-amber-950 print:hidden" role="region" aria-label={r.title} data-restart-needed={s.restart.deps ? "deps" : "code"}>
+      <div className="mx-auto max-w-6xl px-4 py-3">
+        <p className="font-medium" role="status">{r.title}</p>
+        <p className="mt-1 break-words">{r.why}</p>
+        <ol className="mt-2 list-decimal space-y-1 pl-5">
+          {r.steps.map((x) => (
+            <li key={x.text} className="break-words">{x.text}{x.cmd && <CopyCode code={x.cmd} copyLabel={t("复制", "Copy")} copiedLabel={t("已复制", "Copied")} />}</li>
+          ))}
+        </ol>
+      </div>
+    </div>
+  );
 }
 
 function ItemsBar() {

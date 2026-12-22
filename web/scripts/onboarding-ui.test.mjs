@@ -79,13 +79,50 @@ test("onboarding: cards, the phone, the common questions", { timeout: 400_000, s
   await phone.fill("13800138000");
   await phone.blur();
   assert.match(await problem.innerText(), /像是中国手机号/);
-  await problem.getByRole("button", { name: "改成 +86" }).click();
-  assert.equal(await phone.inputValue(), "+86 138 0013 8000");
+  await problem.getByRole("button", { name: "改成中国号码 +86" }).click();
+  const dial = page.locator('[data-field="phone"] select'), shownAs = page.locator("[data-phone-shown]");
+  assert.deepEqual([await dial.inputValue(), await phone.inputValue()], ["86", "138 0013 8000"], "the dropdown says +86, the box does not repeat it");
   assert.equal(await problem.count(), 0);
-  await phone.fill("(617) 555-0123");
-  await page.locator('[data-field="phone"] select').selectOption("1");
+  // pasted, or filled in by the browser, with its own country code: recognised at once, whatever the dropdown said
+  for (const [text, code, box] of [["+1 (617) 555-0123", "1", "617 555 0123"], ["+86 138 0013 8000", "86", "138 0013 8000"], ["0016175550123", "1", "617 555 0123"], ["+91 98765 43210", "91", "98765 43210"]]) {
+    await phone.fill(text);
+    assert.deepEqual([await dial.inputValue(), await phone.inputValue()], [code, box], text);
+  }
+  await page.locator("[data-said]").getByText("国家码已切到 +91 印度").waitFor();
+  // typed by hand: nothing moves until the number is whole
+  await phone.fill("");
+  await dial.selectOption("1");
+  await phone.pressSequentially("+86 138 0013 800");
+  assert.deepEqual([await dial.inputValue(), await phone.inputValue()], ["1", "+86 138 0013 800"]);
+  await phone.press("0");
+  assert.deepEqual([await dial.inputValue(), await phone.inputValue()], ["86", "138 0013 8000"]);
+  // +1 with too few digits: the code goes to the dropdown, the rest stays
+  await phone.fill("+1 617 555");
   await phone.blur();
-  assert.equal(await phone.inputValue(), "+1 617 555 0123");
+  assert.deepEqual([await dial.inputValue(), await phone.inputValue()], ["1", "617 555"]);
+  assert.match(await problem.innerText(), /美国号码要 10 位/);
+  // another country, and from +1 to it without jumping back
+  await phone.fill("+44 20 7946 0958");
+  await phone.blur();
+  assert.deepEqual([await dial.inputValue(), await phone.inputValue()], ["other", "+44 20 7946 0958"]);
+  await phone.fill("+1 617 555 0123");
+  await dial.selectOption("other");
+  assert.deepEqual([await dial.inputValue(), await phone.inputValue()], ["other", "617 555 0123"]);
+  // 1-617-555-0123, and eleven digits that can be read two ways
+  await dial.selectOption("1");
+  await phone.fill("1-617-555-0123");
+  await phone.blur();
+  assert.equal(await phone.inputValue(), "617 555 0123");
+  await phone.fill("16175550123");
+  await phone.blur();
+  assert.deepEqual(await problem.locator("[data-phone-read]").allInnerTexts(), ["美国 +1 617 555 0123", "中国 +86 161 7555 0123"]);
+  await shot("6b-onboarding-phone-either");
+  await problem.locator('[data-phone-read="1"]').click();
+  assert.deepEqual([await dial.inputValue(), await phone.inputValue()], ["1", "617 555 0123"]);
+  assert.match(await shownAs.innerText(), /简历和申请表上写成 \+1 617 555 0123/);
+  await phone.fill("(617) 555-0123");
+  await phone.blur();
+  assert.equal(await phone.inputValue(), "617 555 0123");
   await page.locator("form").getByRole("button").last().click();
 
   // step 3: the common questions
@@ -105,6 +142,17 @@ test("onboarding: cards, the phone, the common questions", { timeout: 400_000, s
   await page.goto(`${base}/profile`, { waitUntil: "load" });
   await page.waitForTimeout(1500);
   assert.match(await page.locator("#conditions").innerText(), /需要担保/);
-  assert.match(await phone.inputValue(), /^\+1 617 555 0123$/);
+  assert.equal(await phone.inputValue(), "617 555 0123");
+  assert.equal(await page.locator('[data-field="phone"] select').inputValue(), "1");
+  // saving something else leaves the phone as it was
+  await page.goto(`${base}/profile?s=1#header`, { waitUntil: "load" });
+  await page.waitForTimeout(1500);
+  await page.locator('#header input[placeholder="Boston, MA"]').fill("Boston, MA");
+  await page.locator("#header").getByRole("button", { name: "保存抬头" }).click();
+  await page.locator("#header").getByRole("status").first().waitFor();
+  await page.reload({ waitUntil: "load" });
+  await page.waitForTimeout(1500);
+  assert.equal(await phone.inputValue(), "617 555 0123");
+  assert.match(await page.locator("#header [data-phone-shown]").textContent(), /\+1 617 555 0123/);
   assert.deepEqual(errors, []);
 });

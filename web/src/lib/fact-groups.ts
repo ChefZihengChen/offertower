@@ -119,10 +119,26 @@ export function sameStudies(facts: Fact[]): [Fact, Fact][] {
   return out;
 }
 
-/** The dates a degree lacks and the user has not said to leave out. Another kind of fact, and what stands under a degree: none. */
+/** The year of a date that gives no month ("2025", "2025年", "Expected 2027"), else null. */
+export const yearOnly = (s: string | null | undefined): string | null =>
+  /^\s*(?:(?:expected|anticipated|预计)\s*)?((?:19|20)\d\d)\s*(?:年|\((?:expected|anticipated)\))?\s*$/i.exec(s ?? "")?.[1] ?? null;
+
+/** The dates a degree lacks, wholly or only the month, and the user has not said to leave as they are. Another kind of fact, and what
+ *  stands under a degree: none. Whether a month is on file somewhere else is lib/resume.ts datesLacking. */
 export function missingDates(f: Told): ("start" | "end")[] {
   if (!isStudy(f)) return [];
-  return (["start", "end"] as const).filter((k) => !f.content[k]?.trim() && !f.content.no_dates?.includes(k));
+  return (["start", "end"] as const).filter((k) => (!f.content[k]?.trim() || !!yearOnly(f.content[k])) && !f.content.no_dates?.includes(k));
+}
+
+/** The education facts that tell of the course of study these facts tell of: they, and every other fact that is the same study
+ *  (sameStudy). A lone date that could be of another degree as well is left out. null: more than one course of study is among them, so
+ *  whose date is whose cannot be told. */
+export function studyAround(anchors: Fact[], facts: Fact[]): Fact[] | null {
+  const mine = anchors.filter(isStudy), ids = new Set(mine.map((f) => f.id)), degrees = facts.filter((f) => isStudy(f) && studyKind(f) === "degree");
+  const more = facts.filter((x) => !ids.has(x.id) && mine.some((a) => !apart(a, x) && sameStudy(a, x))
+    && !(studyKind(x) === "date" && degrees.some((d) => !ids.has(d.id) && sameStudy(d, x) && !mine.every((a) => studyKind(a) !== "degree" || sameStudy(a, d)))));
+  const all = [...mine, ...more], of = all.filter((f) => studyKind(f) === "degree");
+  return of.every((a) => of.every((b) => a === b || sameStudy(a, b))) ? all : null;
 }
 
 // ---------------------------------------------------------------------------------------------------- what was done where

@@ -100,7 +100,7 @@ test("the profile page: groups, what belongs where, merge, missing dates", { tim
   assert.equal((await post("/api/resume", {})).status, 200);
   await page.reload({ waitUntil: "load" });
   await page.waitForTimeout(1500);
-  assert.match(await page.locator("#facts").innerText(), /1 段学历没写全时间/);
+  assert.match(await page.locator("#facts").innerText(), /1 段学历的时间没写全/);
   assert.match(await row(ms).locator("[data-missing-dates]").innerText(), /没写开始时间，简历上这段只会印毕业时间/);
   assert.equal(await page.locator("[data-resume-undated]").count(), 1);
   await shot("2-dates");
@@ -110,7 +110,7 @@ test("the profile page: groups, what belongs where, merge, missing dates", { tim
   await row(ms).getByRole("button", { name: "就这样，不用写" }).click();
   await row(ms).locator("[data-missing-dates]").waitFor({ state: "detached" });
   assert.equal(await page.locator("[data-resume-undated]").count(), 0);
-  assert.doesNotMatch(await page.locator("#facts").innerText(), /没写全时间/);
+  assert.doesNotMatch(await page.locator("#facts").innerText(), /时间没写全/);
 
   // another company name: asked, and what is under it goes along
   await row(solo).getByRole("button", { name: "改" }).click();
@@ -124,6 +124,46 @@ test("the profile page: groups, what belongs where, merge, missing dates", { tim
   await F.locator('[data-ask="delete"]').getByRole("button", { name: "只删这一段，下面的留着" }).click();
   await row(solo).waitFor({ state: "detached" });
   assert.match(await F.locator('[data-loose="none"]').innerText(), /还没归到哪段经历[\s\S]*Cut a nightly job/);
+
+  // only the year on file: said on the profile and above the resume, and nothing puts a month in. The link leads into the box
+  const phd = await add("education", "Ph.D. in Physics at Northfield University", { org: "Northfield University", role: "Ph.D. in Physics", start: "2020", end: "2024" });
+  const mba = await add("education", "MBA at Harbor College", { org: "Harbor College", role: "MBA", start: "2018", end: "2019" });
+  assert.equal((await post("/api/resume", {})).status, 200);
+  await page.goto(`${base}/profile?read=3#resume`, { waitUntil: "load" });
+  await page.waitForTimeout(2000);
+  const paper = page.locator("#resume div.font-serif"), note = page.locator('#resume [data-date-gap="month"]');
+  assert.match(await paper.innerText(), /2020 – 2024/);
+  assert.match(await note.innerText(), /这份简历的教育时间不全：.*Northfield University.*缺月份。补上后这里会自动更新/);
+  assert.match(await row(phd).locator("[data-missing-dates]").textContent(), /缺月份：开始和毕业都只写了年份/);
+  await shot("3-year-only");
+  await note.getByRole("link", { name: "去补月份 →" }).click();
+  const atBox = () => page.evaluate(() => [document.activeElement?.getAttribute("data-date-box"), document.activeElement?.value, document.activeElement?.selectionStart]);
+  await page.waitForTimeout(600);
+  assert.deepEqual(await atBox(), ["start", "2020", 4], "the keyboard is at the end of the year");
+  assert.match(await F.locator("#date-hint").innerText(), /写到月，比如 2024-09/);
+  await page.keyboard.type("-09");
+  await F.locator('[data-date-box="end"]').fill("2024-05");
+  await F.locator("form").getByRole("button", { name: "保存" }).click();
+  await row(phd).getByText("2020-09 – 2024-05").waitFor();
+  // the resume written before shows the months, without being made again
+  await page.goto(`${base}/profile?read=4#resume`, { waitUntil: "load" });
+  await page.waitForTimeout(2000);
+  assert.match(await paper.innerText(), /Sep 2020 – May 2024/);
+  assert.doesNotMatch(await note.textContent(), /Northfield/);
+  assert.match(await note.textContent(), /Harbor College/);
+  // from another page, straight into the box; then "the year is enough", which ends it everywhere and stays
+  await page.goto(`${base}/settings`, { waitUntil: "load" });
+  await page.goto(`${base}/profile#dates-${mba}`, { waitUntil: "load" });
+  await page.waitForTimeout(2000);
+  assert.deepEqual(await atBox(), ["start", "2018", 4]);
+  await F.locator("form").getByRole("button", { name: "取消" }).click();
+  await row(mba).getByRole("button", { name: "只写年份就行" }).click();
+  await row(mba).locator("[data-missing-dates]").waitFor({ state: "detached" });
+  await page.reload({ waitUntil: "load" });
+  await page.waitForTimeout(1500);
+  assert.equal(await page.locator("#resume [data-date-gaps]").count(), 0);
+  assert.equal(await row(mba).locator("[data-missing-dates]").count(), 0);
+  assert.match(await paper.textContent(), /2018 – 2019/);
 
   // a narrow window: nothing to scroll sideways
   await page.setViewportSize({ width: 390, height: 844 });

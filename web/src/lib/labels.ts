@@ -602,6 +602,7 @@ export const ERRORS: Record<string, L> = {
   user_only: { zh: "这一项只能你自己在网页上改。", en: "Only you can change this, on the web page." },
   bad_fetch_jobs: { zh: "抓岗位只能选「现在就抓」或「建完档再抓」。", en: "Fetching jobs must be one of: now, or after the profile is set up." },
   bad_email_alerts: { zh: "邮件跟踪只能选「做好后告诉我」「不用」或「以后再说」。", en: "Email tracking must be one of: tell me when it is ready, no, or decide later." },
+  bad_resume_gpa: { zh: "简历上写不写 GPA 只能选是或否。", en: "Whether resumes show the GPA must be yes or no." },
   name_required: { zh: "请填写姓名。", en: "Please enter your name." },
   name_not_latin: { zh: "请填写要印在英文简历上的姓名，用拼音或英文名（例如 Lin Zhou）。简历是英文的，中文字印不出来。", en: "Please enter your name as it should appear on an English resume, in Latin letters (for example Lin Zhou). Other characters cannot be printed on the resume." },
   email_invalid: { zh: "邮箱地址看起来不对，请检查一下。", en: "This email address does not look right. Please check it." },

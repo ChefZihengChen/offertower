@@ -33,6 +33,8 @@ import { StandardAnswers } from "./StandardAnswers";
 import { LOCKED_INTRO, LOCKED_TITLE, lockedFor, MAX_TEXT } from "@/lib/writing";
 import { writing } from "@/lib/writing-server";
 import { WritingList } from "./WritingList";
+import { ResumeGpa } from "./ResumeGpa";
+import { gpaShown } from "@/lib/resume";
 import { WritingSummary } from "./writing-summary";
 
 export const generateMetadata = () => titled("设置", "Settings");
@@ -116,6 +118,8 @@ export default async function Settings() {
         </SectionGroup>
         <SectionGroup id="writing" title={t("写法", "Writing")}>
           <Section {...at("resume-style")} title={t("简历写法", "How resumes are written")} summary={<WritingSummary locale={locale} area="resume" initial={wNow(wResume)} />}>
+            <span id="resume-gpa" />
+            <ResumeGpa locale={locale} initial={gpaShown(p)} />
             <WritingList locale={locale} area="resume" initial={wResume} locked={lockedFor("resume")} lockedTitle={LOCKED_TITLE} lockedIntro={LOCKED_INTRO} maxText={MAX_TEXT} tz={LOCAL_ZONE} now={wAt} />
           </Section>
           <Section {...at("answer-style")} title={t("简答题写法", "How answers are written")} summary={<WritingSummary locale={locale} area="answers" initial={wNow(wAnswers)} />}>

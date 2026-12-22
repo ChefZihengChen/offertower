@@ -3,10 +3,11 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { DEV_DIR, q, tx } from "../db";
+import { restartNeeded, started } from "./code-version";
 import { API_DOC_VERSION, createGuard, type Guard } from "./core.ts";
 import { bodyLooksLikeKey } from "./key-shape";
 import { hasPageCookie } from "./page-cookie";
-import { refreshPii } from "./pii";
+import { loadPii, piiKinds, refreshPii } from "./pii";
 import { defaultMailDir, KINDS, type StopKind } from "./stopfile.mjs";
 
 export * from "./core.ts";
@@ -32,6 +33,10 @@ export const guard: Guard = (g.__guard ??= createGuard({ db: { q, tx }, dir: DEV
   // The tests' servers (they set OJ_NEXT_DIST) and OJ_GUARD_APPEND_FLAG=0 leave the flag off: the tests delete their folders afterwards,
   // which the flag would refuse. scripts/guard-core.test.mjs tests the flag itself.
   appendOnlyFlag: process.env.OJ_GUARD_APPEND_FLAG !== "0" && !process.env.OJ_NEXT_DIST,
+  version: () => started().version,
+  restartNeeded,
+  // the index is brought up to date first (rebuilt only when the profile, the facts or the answers changed); without one no error words are kept
+  checkText: async (text) => { await refreshPii(); return loadPii() ? piiKinds(text) : null; },
   // the daily email check takes its own writes back (it keeps a taken-back email on record); loaded when needed (it imports this file)
   undoVia: { mail_run: async (userId, arg) => (await import("../mail-auto")).mail.undoDelegate(userId, arg) } }));
 
