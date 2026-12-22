@@ -114,9 +114,18 @@ test("on the page: both boxes name each job and when it was stopped", { timeout:
     assert.match(await forms.locator('[data-cut-job="999"]').innerText(), /岗位 #999（已删除）/);
     assert.equal(await forms.locator('[data-cut-job="999"] a').count(), 0, "no dead link");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "nothing pushes the narrow page wide");
-    cut = [];
+    // "Got it" closes each line on the app (the stand-in list drops the ones it is told to close), and the box goes once the list is empty.
+    // (The list was once emptied before the click: the page asks for the state every 3 s, so the box could vanish before it was clicked.)
+    const closed = [];
+    await page.route("**/api/guard/interrupted", async (route) => {
+      const b = JSON.parse(route.request().postData() ?? "{}");
+      closed.push(b.card);
+      cut = cut.filter((c) => !(c.kind === b.kind && c.card === b.card));
+      await route.fulfill({ response: await route.fetch() });
+    });
     await forms.locator("[data-cut-got-it]").click();
     await forms.waitFor({ state: "detached" });
+    assert.deepEqual(closed.sort(), [901, 902, 903, 904, 905, 906, 999], "every line is closed on the app");
     assert.equal(await page.evaluate(() => /^(H1|H2)$/.test(document.activeElement?.tagName ?? "")), true, "the focus stays on a heading");
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
