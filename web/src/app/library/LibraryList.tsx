@@ -232,7 +232,7 @@ function LibraryRowView({ locale, row: r, quota, targets, back, reasons, open, o
   const detail = `${id}-detail`;
   const ownPage = `/jobs/${encodeURIComponent(r.job_key)}${back ? `?back=${encodeURIComponent(back)}` : ""}`;
   return (
-    <li data-job-row={r.job_key} data-job-key={r.job_key} data-card={r.cardId ?? undefined} className="rounded-lg border border-slate-200 bg-white">
+    <li data-job-row={r.job_key} data-job-key={r.job_key} data-card={r.cardId ?? undefined} className="rounded-lg border border-slate-200 bg-white transition-[border-color,box-shadow] duration-150 hover:border-slate-300 hover:shadow-[0_1px_2px_rgb(16_24_40/0.04),0_8px_20px_-8px_rgb(16_24_40/0.14)] motion-reduce:transition-none">
       <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start">
         <div className="flex min-w-0 flex-1 gap-x-3 gap-y-1 max-sm:flex-col">
           {!sample && (
