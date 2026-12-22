@@ -324,6 +324,10 @@ async function runOne(t: Task) {
   let cut = null as C.Cut;
   // a step's row could not be written: the guard ends the run then too, which is no stop and no word on who pays
   let unlogged = false as boolean;
+  // what went wrong in the tool's or the program's own words, and everything this run asked and was answered: the guard keeps the words
+  // only without personal information and without a piece of these (lib/guard/fail-note.ts)
+  let detail: string | null = null;
+  const asked: string[] = [];
   try {
     const { tool } = await toolOf(t.user_id);
     if (!tool) throw new Failed("no_tool");
@@ -337,7 +341,7 @@ async function runOne(t: Task) {
     const run = t.guard = { runId: b.runId, epoch: b.epoch };
     // the run itself is the guard's to end, whatever step it is at (between two calls, or waiting for the job's form): a stop reaches it here
     // (the guard also ends it when the app is closed: that is no stop and no word on who pays)
-    guard.child(run.runId, { kill: () => { if (!guard.isClosing()) cut ??= stopOf(t.card_id) ?? "billing"; stop.abort(); return true; } }, { group: false });
+    guard.child(run.runId, { kill: () => { if (!guard.isClosing() && !guard.runEnded(run.runId)) cut ??= stopOf(t.card_id) ?? "billing"; stop.abort(); return true; } }, { group: false });
     const tries: Record<string, number> = {};   // how many times each step was done in this run
     const count = (step: string) => (tries[step] = (tries[step] ?? 0) + 1);
     let last = "ok";   // how the newest row ended
@@ -355,13 +359,15 @@ async function runOne(t: Task) {
       const step = o.step ?? t.at ?? "prepare", nth = count(step);
       guard.progress(run.runId, t.words?.[t.at ?? "prepare"] ?? "", step);   // where it is when it is cut off here
       let used: { model: string | null; tokens: number | null } = { model: null, tokens: null };
+      asked.push(system, input);
       const a = await askAi({ tool, system, input, signal: stop.signal, limitMs,
         guard: { apiAllowed: await guard.apiAllowed(), child: (p) => guard.child(run.runId, p), billing: (seen) => guard.billingSeen(run.runId, seen), used: (u) => { used = u; } } });
       // one step row per question asked: which step, how it ended (for a review: what it found, not only that it answered), the model and
       // tokens as the tool said them
       const found = a.ok ? o.judge?.(a.text) : undefined;
       await row(step, nth, { status: a.ok ? found?.status ?? "ok" : a.code, ...(found?.left ? { left: found.left } : {}), tokens: used.tokens, model: used.model });
-      if (a.ok) return a.text;
+      if (a.ok) { asked.push(a.text); return a.text; }
+      detail = a.said ?? null;
       if (a.code === "stopped") throw new Stopped();
       throw new Failed(a.code);
     };
@@ -380,7 +386,13 @@ async function runOne(t: Task) {
     const s = C.stopThatEnded(cut as C.Cut, e instanceof Stopped || stop.signal.aborted, stopOf(t.card_id));
     // the guard's word on who pays ended it: said by the call itself (not_subscription, api_cap), or the switch was turned off under it
     const f = e instanceof Failed && !(s === "billing" && e.code === "other") ? e : new Failed(s === "billing" ? "not_subscription" : "other");
-    if (guard.isClosing()) {
+    if (t.guard && guard.runEnded(t.guard.runId)) {
+      // the user ended this one run in the list: paused at the job with its draft, like the job's own "Pause". No stop is left
+      // behind, and its end row is written already (core.ts stopRun)
+      await one(`update tasks set auto_state = 'paused', auto_error = null, auto_at = now(), auto_run = auto_run + 1
+        where id = $1 and status = 'open' and auto_state = 'running' and auto_run = $2 returning id`, [t.id, t.run]).catch(() => null);
+      note(t.card_id, `ended by the user, ${calls} calls`);
+    } else if (guard.isClosing()) {
       // the app is being closed (Ctrl+C, kill, a closed terminal): nobody stopped it and nothing is wrong with it. The task is left
       // as it is, so that the next start goes on with its draft (afterRestart), unless AI is stopped by then
       end = { status: "stopped", note: "app_closed" };
@@ -399,12 +411,14 @@ async function runOne(t: Task) {
       note(t.card_id, `stopped, ${calls} calls`);
     } else {
       end = { status: f.code === "check_failed" || f.code === "not_subscription" || f.code === "api_cap" ? "refused" : "error", note: f.code };
+      // not one of the reasons above: the program's own error (a fault in the app)
+      if (!(e instanceof Failed) && e instanceof Error) detail ??= `${e.name}: ${e.message}`;
       note(t.card_id, `${f.code}${e instanceof Failed ? "" : ` (${e instanceof Error ? e.name : "error"})`}, ${calls} calls, ${Math.round((Date.now() - began) / 1000)} s`);
       await fail(t, f).catch((x) => console.error("[open-jobhunt] a tailoring run could not record its end", x instanceof Error ? x.name : "error"));
     }
   } finally {
     off();
-    if (t.guard) await guard.end(t.guard.runId, end);
+    if (t.guard) await guard.end(t.guard.runId, { ...end, ...(end.status === "ok" ? {} : { detail, asked }) });
   }
 }
 

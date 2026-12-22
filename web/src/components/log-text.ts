@@ -3,11 +3,58 @@
 // does not know is never shown as it is. Pure functions, so a plain Node test can run them (scripts/ai-log.test.mjs).
 import type { Made, Outcome, Step, Sum } from "../lib/guard/log-read.ts";
 import { outcomeOf } from "../lib/guard/log-read.ts";
-import { reasonDetail, tableName, things, tokensText, toolLabel, triggerDetail, triggerTag, type Detail, type LogItem, type T } from "./guard-text.ts";
+import { blockedKindText, reasonDetail,tableName, things, tokensText, toolLabel, triggerDetail, triggerTag, type Detail, type LogItem, type T } from "./guard-text.ts";
 
 /** A line of the list with what the record page's second look needs. */
 export type RunItem = LogItem & { seq: number; seqTo: number; rows: number[]; ms: number | null; model: string | null; recorded: boolean; client: string | null;
-  at_step: string | null; after_step: string | null; made: Made | null; steps: Step[] };
+  at_step: string | null; after_step: string | null; made: Made | null; steps: Step[];
+  /** kept beside the log (lib/guard/fail-note.ts); absent on rows from before */
+  version?: string | null; error?: { state: "saved" | "none" | "withheld" | "unchecked"; text: string | null; removed: string[] } };
+
+/** "272e9f2", with "+" for changes of this computer's own. */
+export const versionText = (t: T, i: Pick<RunItem, "version">) =>
+  i.version === undefined ? notRecorded(t) : !i.version ? t("没记", "Not recorded") : i.version.endsWith("+") ? `${i.version.slice(0, -1)}${t("（本机有改动）", " (changed on this computer)")}` : i.version;
+
+/** How far a run that did not finish got. "" when it has no steps to speak of. */
+export function reachedText(t: T, i: Pick<RunItem, "version" | "at_step" | "after_step" | "steps">): string {
+  const last = [...i.steps].reverse().find((s) => s.status !== "ok");
+  const at = i.at_step ?? last?.step;
+  const done = [...i.steps].reverse().find((s) => s.status === "ok" && s.step !== at)?.step ?? i.after_step;
+  const name = (step: string) => stepName(t, { step });
+  if (at && done && done !== at) return t(`做完「${name(done)}」，卡在「${name(at)}」`, `Finished "${name(done)}", failed at "${name(at)}"`);
+  if (at) return t(`卡在第一步「${name(at)}」`, `Failed at the first step, "${name(at)}"`);
+  if (done) return t(`做完「${name(done)}」之后停的`, `Stopped after "${name(done)}"`);
+  return i.version === undefined ? notRecorded(t) : "";
+}
+
+function removedName(t: T, kind: string): string {
+  switch (kind) {
+    case "company": return t("公司名", "company name");
+    case "title": return t("岗位名", "job title");
+    case "path": return t("文件夹路径", "folder path");
+    case "key": return t("密钥", "key");
+    case "content": return t("经历", "experience");
+    default: return blockedKindText(t, kind);
+  }
+}
+
+/** The error as the record page shows it: `code` the tool's words (marks for what was taken out), `note` a sentence about them. */
+export function errorText(t: T, i: Pick<RunItem, "error">): { code: string; note: string } {
+  const e = i.error;
+  if (!e) return { code: "", note: notRecorded(t) };
+  if (e.state === "none") return { code: "", note: t("工具没有给出报错。", "The tool gave no error message.") };
+  if (e.state === "unchecked") return { code: "", note: t("没有存：当时没法确认报错里有没有个人信息。", "Not saved: it could not be checked for personal information at the time.") };
+  if (e.state === "withheld" || !e.text) return { code: "", note: t("没有存：报错里有个人信息，整条都没留。", "Not saved: it held personal information, so none of it was kept.") };
+  return { code: e.text.replace(/\[\[([a-z_]+)\]\]/g, (_, k: string) => t(`［已去掉：${removedName(t, k)}］`, `[removed: ${removedName(t, k)}]`)),
+    note: e.removed.length ? t("存下来之前已去掉个人信息和公司名。", "Personal information and company names were removed before this was saved.") : "" };
+}
+
+/** What "Copy error details" copies: the error, the step, the version, the run id, the tool and model. No company, no job. */
+export function errorReport(t: T, i: RunItem): string {
+  const e = errorText(t, i), line = (label: string, v: string) => (v ? `${label}${t("：", ": ")}${v}` : "");
+  return [line(t("具体报错", "Error message"), e.code || e.note), line(t("做到哪一步", "Got as far as"), reachedText(t, i)), line(t("代码版本", "Code version"), versionText(t, i)),
+    line(t("运行编号", "Run id"), i.id), line(t("用的工具", "Tool"), toolText(t, i)), line(t("模型", "Model"), i.model ?? "")].filter(Boolean).join("\n");
+}
 
 /** A line that is a run (it has a beginning and an end), not a single event such as a stop or a take-back. */
 export const isRun = (i: Pick<RunItem, "id" | "seq">) => i.id !== `e${i.seq}`;
@@ -180,5 +227,10 @@ export function sumText(t: T, s: Sum, capped = false): string {
 export const lookedText = (t: T, n: number) => t(`对话里的 AI 看了 ${n} 次资料和岗位，什么都没改`, `AI in your chat looked at your data and jobs ${n} times and changed nothing`);
 export const rowsText = (t: T, i: Pick<RunItem, "seq" | "seqTo">) => (i.seqTo > i.seq ? `#${i.seq}–#${i.seqTo}` : `#${i.seq}`);
 export const nothingFound = (t: T) => t("没有找到。旧记录里没有的信息（比如模型）搜不出来。", "Nothing found. What older entries never recorded (such as the model) can't be searched.");
-export const exportNote = (t: T) => t("只有时间、动作、编号、用量和校验指纹，没有公司名，也没有你的个人信息。文件只存到这台电脑。",
-  "Times, actions, numbers, usage and check codes only. No company names and none of your personal information. Saved to this computer only.");
+/** `period`: an export of a period of time (not of one run). */
+export const exportNote = (t: T, period: boolean) => (period ? t("只按时间导出，不看页面上的其他筛选。", "Exports by time only; the page's other filters are not used. ") : "")
+  + t("姓名、邮箱、电话、简历内容永远不会放进文件。文件只存到这台电脑。", "Your name, email, phone and resume content are never in the file. It is saved to this computer only.");
+export const exportNamesNote = (t: T, on: boolean) => (on ? t("文件里会看出你投了哪些公司，发给别人前想一下。", "The file will show which companies you applied to. Think before you share it.")
+  : t("不勾的话，岗位只写编号，比如 #12。", "If not ticked, a job is only a number, such as #12."));
+export const exportedText = (t: T, n: number, names: boolean) => t(`已导出 ${n} 条，在浏览器的下载文件夹里。${names ? "里面有公司名和岗位名。" : "没有公司名。"}`,
+  `Exported ${n} ${n === 1 ? "entry" : "entries"} to your browser's downloads folder. ${names ? "It includes company names and job titles." : "No company names."}`);

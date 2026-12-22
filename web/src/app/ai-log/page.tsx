@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { box, empty, field, link, page, btn } from "@/components/ui";
 import {
-  changedText, clientName, durationText, failedText, isRun, lookedText, missingText, nextWay, notRecorded, notReported, nothingFound, outcomeMark, outcomeText, rowsText, startedTag, startedText, stepClock, stepName, stepResult, sumText, toolText, type RunItem,
+  changedText, clientName, durationText, errorReport, errorText, failedText, isRun, lookedText, missingText, nextWay, notRecorded, notReported, nothingFound, outcomeMark, outcomeText, reachedText, rowsText, startedTag, startedText, stepClock, stepName, stepResult, sumText, toolText, versionText, type RunItem,
 } from "@/components/log-text";
 import { CLIENTS, foldLooks, outcomeOf, OUTCOMES, sumOf, type Sum } from "@/lib/guard/log-read";
 import { jobsNamed } from "@/lib/log-search";
-import { CopyRun, ExportLog } from "./LogTools";
+import { CopyError, CopyRun, ExportLog } from "./LogTools";
 import {
   actionText, billingText, clearsText, clock, failKind, goneJob, isLeakBlock, listJobName, logChipsShown, logEmpty, logIntro, metaText, reasonDetail, rowResult, tokensText, undoStateText, verifyText, blockedKindText, type LogItem, type T, type VerifyAnswer,
 } from "@/components/guard-text";
@@ -71,8 +71,11 @@ function Details({ t, i, when, logged }: { t: T; i: RunItem; when: string; logge
   // a piece that is missing is said to be missing, never 0; only for the runs that use the user's plan
   const spends = i.who === "background_ai" || (i.who === "mail" && ["done", "failed"].includes(outcomeOf(i)) && i.why !== "no_jobs" && i.why !== "paused");
   const missing = isRun(i) && spends ? missingText(t, i) : "";
+  // a run that did not finish: how far it got, the error and the code version; every run: the version
+  const broke = isRun(i) && ["failed", "stopped"].includes(outcomeOf(i));
+  const error = broke ? errorText(t, i) : null;
   return (
-    <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-md bg-slate-50 p-3 text-slate-700">
+    <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 rounded-md bg-slate-50 p-3 text-slate-700 sm:grid-cols-[auto_minmax(0,1fr)]">
       {/* a line written down afterwards: the time it really ran first, then when it went into the record */}
       <dt className="text-slate-600">{logged ? t("运行时间", "Ran at") : t("时间", "Time")}</dt><dd>{when}</dd>
       {logged && <><dt className="text-slate-600">{t("记下时间", "Recorded at")}</dt><dd data-log-recorded>{logged}{t("（跑完后补记的）", " (written down after it ran)")}</dd></>}
@@ -81,6 +84,16 @@ function Details({ t, i, when, logged }: { t: T; i: RunItem; when: string; logge
       {(startedText(t, i.trigger) || missing) && <><dt className="text-slate-600">{t("谁发起的", "Started by")}</dt><dd data-log-trigger={i.trigger}>{startedText(t, i.trigger) || (i.recorded ? t("没记", "Not recorded") : notRecorded(t))}</dd></>}
       <dt className="text-slate-600">{t("结果", "Result")}</dt><dd>{rowResult(t, i)}</dd>
       {reasonDetail(t, i) && <><dt className="text-slate-600">{t("原因", "Why")}</dt><dd>{reasonDetail(t, i)}</dd></>}
+      {error && <>
+        {reachedText(t, i) && <><dt className="text-slate-600">{t("做到哪一步", "Got as far as")}</dt><dd data-log-reached>{reachedText(t, i)}</dd></>}
+        <dt className="text-slate-600">{t("具体报错", "Error message")}</dt>
+        <dd className="min-w-0" data-log-error>
+          {error.code && <pre tabIndex={0} aria-label={t("具体报错", "Error message")} className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded border border-slate-200 bg-white p-2 text-xs">{error.code}</pre>}
+          {error.note && <p className={error.code ? "mt-1 text-slate-600" : ""}>{error.note}</p>}
+        </dd>
+      </>}
+      {isRun(i) && <><dt className="text-slate-600">{t("代码版本", "Code version")}</dt><dd data-log-version>{versionText(t, i)}</dd></>}
+      {error && <><dt className="sr-only">{t("复制", "Copy")}</dt><dd className="sm:col-start-2"><CopyError text={errorReport(t, i)} /></dd></>}
       {i.tool && <><dt className="text-slate-600">{t("用的工具", "Tool")}</dt><dd className="break-words">{toolText(t, i)}</dd></>}
       {(i.model || missing) && <><dt className="text-slate-600">{t("模型", "Model")}</dt><dd className="break-words" data-log-model>{i.model ?? missing}</dd></>}
       {i.domain && <><dt className="text-slate-600">{t("连到哪里", "Connected to")}</dt><dd className="break-words">{i.domain}</dd></>}
@@ -94,7 +107,7 @@ function Details({ t, i, when, logged }: { t: T; i: RunItem; when: string; logge
         <dd>{t("如果是你让它发的：Open JobHunt 不替你发，你可以自己发。", "If you asked for this: Open JobHunt won't send it, but you can send it yourself.")}</dd>
       </>}
       <dt className="text-slate-600">{t("记录编号", "Record no.")}</dt><dd className="tabular-nums" data-log-rows>{rowsText(t, i)}</dd>
-      {isRun(i) && <><dt className="text-slate-600">{t("运行编号", "Run id")}</dt><dd><CopyRun id={i.id} /></dd></>}
+      {isRun(i) && <><dt className="text-slate-600">{t("运行编号", "Run id")}</dt><dd><CopyRun id={i.id} /><div className="mt-1"><ExportLog run={i.id} /></div></dd></>}
     </dl>
   );
 }
@@ -237,7 +250,7 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
         <div className="flex w-full flex-col gap-2 sm:ml-auto sm:w-auto sm:flex-row sm:items-start">
           {/* "Stop all AI" is in the header, as on every page: not a second one here (docs/specs/AI底线_设计.md 2.2) */}
           {/* each with its time: two updates of the same job read the same otherwise */}
-          <ExportLog />
+          <ExportLog days={days} />
           {todayAny && <UndoToday lines={popupLines} clears={clears} />}
         </div>
       </div>

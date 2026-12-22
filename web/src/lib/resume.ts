@@ -2,7 +2,7 @@
 // that blocks invented content (PRD "不编造"), and the resume the local demo builds without a model.
 // No imports but types and a few plain files, so a plain Node test can load it (scripts/resume.test.mjs).
 import { asCorrected as corrected, changesSince as changes, leftBehind as left } from "./corrected.mjs";
-import { arrange, levelOf, levelsIn, majorOf, sameStudies, studyDiff, studyKind, studyValue } from "./fact-groups.ts";
+import { arrange, levelOf, levelsIn, majorOf, missingDates, sameStudies, sameStudy, studyAround, studyDiff, studyKind, studyValue, yearOnly } from "./fact-groups.ts";
 import { placeAsTold, placesBeyond, workplaceOf } from "./place-told.mjs";
 import { citation, degreeAhead, endAsTold, foreignIn, HELD, IN_ENGLISH, jobEndAhead, jobEndOpen, MONTHS, NOT_YET, printable, PUBS, usDate } from "./resume-text.mjs";
 import type { Bullet, Fact, Issue, Profile, Resume, ResumeHeader } from "./types";
@@ -650,23 +650,181 @@ export function asStored<T extends Resume>(r: T): T {
     ...(r.publications ? { publications: list(r.publications).map((p) => ({ ...p, text: p.text ?? "", fact_ids: list(p.fact_ids) })) } : {}) };
 }
 
+// ---------------------------------------------------------------------------------------------------- the month of a degree's dates
+//
+// A date printed as a year alone gets its month when the month is on file and nothing speaks against it. Nothing else is ever
+// written: not another year, not a month two facts disagree about, not one the user has corrected.
+
+type Key = "start" | "end";
+const KEYS: Key[] = ["start", "end"];
+type Edu = Resume["education"][number];
+
+const nameKey = (s: string | null | undefined) => norm(s).replace(/[^\p{L}\p{N}]+/gu, "");
+/** The school in the profile and this one are one: the same name, or the same words both ways round. */
+function sameSchool(a: string | null | undefined, b: string | null | undefined) {
+  if (!nameKey(a) || !nameKey(b)) return false;
+  if (nameKey(a) === nameKey(b)) return true;
+  const x = wordsOf(a!), y = wordsOf(b!);
+  return x.length > 0 && y.length > 0 && x.every((w) => y.includes(w)) && y.every((w) => x.includes(w));
+}
+const atSchool = (f: Fact, school: string) => [f.content.org ?? f.section, f.content.org_orig].some((n) => !!nameKey(n) && (nameKey(n) === nameKey(school) || near(nameKey(n), nameKey(school))));
+
+/** The education facts one heading of a resume rests on: the ones it cites, of its school and its degree level. */
+function anchorsOf(e: Edu, facts: Fact[]) {
+  const want = levelsIn(norm(e.degree));
+  return facts.filter((f) => e.fact_ids.includes(f.id) && f.kind === "education" && studyKind(f) !== "detail" && atSchool(f, e.school)
+    && (!want.length || !levelOf(f) || want.includes(levelOf(f)!)));
+}
+const goneOfStudy = (study: Fact[]) => new Set(study.flatMap((f) => f.content.gone_dates ?? []));
+const monthsIn = (s: string | null | undefined) => [...datesIn(s)].filter((d) => d.length === 7);
+
+// The month may also be in the words of the degree's own fact only ("Sep 2024 – May 2026" kept in the sentence, the year in the
+// field). It is taken only where the words say plainly that it starts or ends this course of study.
+const MON = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\b";
+const DAY = `(?:\\b${MON}\\.?,? ?(?:19|20)\\d\\d|(?:19|20)\\d\\d ?年 ?(?:1[0-2]|0?[1-9]) ?月份?|(?:19|20)\\d\\d ?[-./] ?(?:1[0-2]|0?[1-9])(?!\\d)|(?<!\\d)(?:1[0-2]|0?[1-9])/(?:19|20)\\d\\d)`;
+const RANGE = new RegExp(`(${DAY}) ?(?:-|–|—|~|to\\b|until\\b|至|到) ?(${DAY})`, "g");
+const MARKED: Record<Key, RegExp[]> = {
+  start: [
+    new RegExp(`(?:\\b(?:enrolled|matriculated)(?: (?:in|on))?:? |入学(?:时间|日期)?[:： ]?)(${DAY})`, "g"),
+    new RegExp(`(${DAY}) ?(?:入学|开始就读|开始读|入读)`, "g"),
+  ],
+  end: [
+    new RegExp(`\\b(?:expected(?: (?:graduation|to graduate)(?: date)?)?|will graduate|graduat(?:ed|ing|es)|graduation(?: date)?)(?: (?:is|in|on))?[:,]? ?\\(?(${DAY})`, "g"),
+    new RegExp(`(?:毕业时间|毕业日期|预计毕业)[:： ]?(${DAY})`, "g"),
+    new RegExp(`(${DAY}) ?毕业(?!实习|设计|论文)`, "g"),
+  ],
+};
+const monthOf = (day: string) => monthsIn(day)[0] ?? "";
+/** Every month a text names, however it is written; a month name belongs to the next year named after it. */
+function everyMonth(t: string): string[] {
+  const out: string[] = [...t.matchAll(new RegExp(DAY, "g"))].map((m) => monthOf(m[0]));
+  let waiting: string[] = [];
+  for (const m of t.matchAll(new RegExp(`\\b(${MON})|((?:19|20)\\d\\d)`, "g"))) {
+    if (m[1]) waiting.push(m[1]);
+    else { for (const name of waiting) out.push(monthOf(`${name} ${m[2]}`)); waiting = []; }
+  }
+  return out.filter(Boolean);
+}
+/** What the words of the degree's facts (not of what was done there) say of this date: the months plainly given as it, and whether
+ *  they name another month of that year that is neither the plain start nor the plain end of the study. */
+function toldMonths(study: Fact[], key: Key, year: string): { months: Set<string>; unsure: boolean; said: string | null } {
+  const own = study.filter((f) => studyKind(f) !== "detail");
+  const filedYear = (k: Key, month: string) => own.some((f) => yearOnly(f.content[k]) === month.slice(0, 4) || monthsIn(f.content[k]).some((d) => d.startsWith(month.slice(0, 4))));
+  const months = new Set<string>();
+  let unsure = false, said: string | null = null;
+  for (const f of own) for (const words of [f.content.statement, f.content.quote]) {
+    const t = norm(words), plain: Record<Key, string[]> = { start: [], end: [] };
+    // a range is the study's only when both its years are the ones on file: a term, a job or an award period is not
+    for (const m of t.matchAll(RANGE)) {
+      const a = monthOf(m[1]), b = monthOf(m[2]);
+      if (a && b && filedYear("start", a) && filedYear("end", b)) { plain.start.push(a); plain.end.push(b); }
+    }
+    for (const k of KEYS) for (const re of MARKED[k]) for (const m of t.matchAll(re)) if (filedYear(k, monthOf(m[1]))) plain[k].push(monthOf(m[1]));
+    for (const d of plain[key]) if (d.startsWith(year)) months.add(d);
+    const known = new Set([...plain.start, ...plain.end]), named = everyMonth(t).filter((d) => d.startsWith(year));
+    if (named.length && !said) said = (words ?? "").trim();
+    if (named.some((d) => !known.has(d))) unsure = true;
+  }
+  return { months, unsure, said };
+}
+
+/** The month ("YYYY-MM") that completes a date of a study which gives only this year, or null. From the date fields of the facts about
+ *  that study; else from their words, where the month is plainly the study's start or end (toldMonths); else, for the end only, from
+ *  the graduation date in the profile, which is of one degree at one school. */
+function monthFor(study: Fact[], key: Key, year: string, school: string, degree: string, facts: Fact[], who?: Who | null): string | null {
+  const gone = goneOfStudy(study), here = (s: string | null | undefined) => monthsIn(s).filter((d) => d.startsWith(year) && !gone.has(d));
+  const filed = new Set(study.flatMap((f) => here(f.content[key])));
+  if (filed.size) return filed.size === 1 ? [...filed][0] : null;
+  const fromProfile = profileMonth(study, key, year, school, degree, facts, who, here);
+  const told = toldMonths(study, key, year), words = [...told.months].filter((d) => !gone.has(d));
+  // "the year only, please" (no_dates) is the user's word: nothing is then taken out of their sentences
+  if (words.length && !told.unsure && !study.some((f) => f.content.no_dates?.includes(key))) return words.length === 1 && (!fromProfile || fromProfile === words[0]) ? words[0] : null;
+  return fromProfile;
+}
+
+function profileMonth(study: Fact[], key: Key, year: string, school: string, degree: string, facts: Fact[], who: Who | null | undefined, here: (s: string) => string[]): string | null {
+  if (key !== "end" || !who?.grad_date || !sameSchool(who.school, school)) return null;
+  const printed = levelsIn(norm(degree)), of = printed.length ? printed : study.map(levelOf);
+  if (!who.degree || !of.includes(who.degree)) return null;
+  const there = facts.filter((f) => f.kind === "education" && studyKind(f) === "degree" && atSchool(f, school) && levelOf(f) === who.degree);
+  if (there.some((a) => there.some((b) => a !== b && !sameStudy(a, b)))) return null;
+  return here(who.grad_date)[0] ?? null;
+}
+
+function withMonths(e: Edu, facts: Fact[], who?: Who | null): Edu {
+  const anchors = anchorsOf(e, facts), study = anchors.length ? studyAround(anchors, facts) : null;
+  if (!study) return e;
+  let out = e;
+  for (const key of KEYS) {
+    const year = yearOnly(e[key]);
+    const month = year ? monthFor(study, key, year, e.school, e.degree, facts, who) : null;
+    if (month) out = { ...out, [key]: e[key]!.replace(new RegExp(`${year}年?`), usDate(month)!) };
+  }
+  return out;
+}
+
+/** The degrees on file that lack a date or its month and have it nowhere else: what the user is asked (profile page, `facts add`). */
+export function datesLacking(facts: Fact[], who?: Who | null): { fact: Fact; missing: Key[] }[] {
+  return facts.flatMap((f) => {
+    const missing = missingDates(f).filter((key) => {
+      const year = yearOnly(f.content[key]), study = year ? studyAround([f], facts) : null;
+      return !study || !monthFor(study, key, year!, f.content.org ?? f.section ?? "", f.content.role ?? "", facts, who);
+    });
+    return missing.length ? [{ fact: f, missing }] : [];
+  });
+}
+
+/** What a resume, as it is shown (asKept), still lacks in a degree's dates. month: the facts give only the year, and adding the month
+ *  shows at once. date: there is no date at all; it gets in when the resume is written again. stale: the facts have a month and this
+ *  resume, written earlier, could not take it. id: the fact to open. */
+/** said: the user's own sentence that names a month of that year which the app would not take by itself; shown, never filled in. */
+export type DateGap = { school: string; id: number; kind: "month" | "date" | "stale"; said?: string };
+export function educationGaps(r: Resume, facts: Fact[]): DateGap[] {
+  return r.education.flatMap((e) => {
+    const anchors = anchorsOf(e, facts);
+    if (!anchors.length) return [];
+    const study = studyAround(anchors, facts) ?? anchors, gone = goneOfStudy(study), found = new Map<DateGap["kind"], number>();
+    let said: string | null = null;
+    for (const key of KEYS) {
+      if (study.some((f) => f.content.no_dates?.includes(key))) continue;
+      const year = yearOnly(e[key]), filed = study.filter((f) => f.content[key]?.trim());
+      if (year) {
+        const has = filed.some((f) => monthsIn(f.content[key]).some((d) => !gone.has(d)));
+        if (!has) said ??= toldMonths(study, key, year).said;
+        found.set(has ? "stale" : "month", (anchors.find((f) => yearOnly(f.content[key]) || !f.content[key]) ?? anchors[0]).id);
+      } else if (!e[key]?.trim() && !filed.length) found.set("date", (anchors.find((f) => studyKind(f) === "degree") ?? anchors[0]).id);
+    }
+    return [...found].map(([kind, id]) => ({ school: e.school, id, kind, ...(kind === "month" && said ? { said } : {}) }));
+  });
+}
+
 /** A resume as read from the database and as it is shown, printed, checked and handed on: a degree written before the app asked for it
- *  gets the "Expected" the user said of it, when their words are certain (degreeAhead). Their word put back, not a new one. */
-export function asKept<T extends Resume>(r: T, facts: Fact[], who?: Who | null): T {
+ *  gets the month the facts have (withMonths) and the "Expected" the user said of it, when their words are certain (degreeAhead).
+ *  Their word put back, not a new one. sent: the job is applied to, so the resume shows what was handed in and takes no month. */
+export function asKept<T extends Resume>(r: T, facts: Fact[], who?: Who | null, o: { sent?: boolean } = {}): T {
   const kept = asStored(r);
-  return { ...kept, education: kept.education.map((e) => {
+  return { ...kept, education: kept.education.map((was) => {
+    const e = o.sent ? was : withMonths(was, facts, who);
     const printed = [e.degree, e.start, e.end, ...e.details].filter(Boolean).join(" ");
     if (!datesIn(e.end).size || markedAhead(e) || PRESENT.test(e.end!) || HELD.test(printed) || !degreeTold(e, eduPool(e, facts, who))?.word) return e;
     return { ...e, end: `Expected ${e.end!.trim()}` };
   }) };
 }
 
+/** The resume with the months the pages were showing written into it, for the moment the job is marked as applied: what is shown
+ *  and printed afterwards (asKept with sent) is then what was handed in. The same object when there is nothing to add. */
+export function monthsKept<T extends Resume>(r: T, facts: Fact[], who?: Who | null): T {
+  const education = asStored(r).education;
+  const filled = education.map((e) => withMonths(e, facts, who));
+  return filled.some((e, i) => e !== education[i]) ? { ...r, education: filled } : r;
+}
+
 /** Drop what cannot be tied to the user's own words and can simply be left out: a location or a project link the
  *  facts do not state (the model knows where a well-known school is; the user did not say it). Everything else that
  *  is not backed stays, and check() blocks it.
  *  IT RUNS AFTER THE REVIEW TOO, so it only takes words away; nothing is written in that nobody has read (filledIn does that,
- *  before the review). */
-export function tidy(resume: Resume, facts: Fact[], who?: Who | null): Resume {
+ *  before the review). The one exception is the month of a degree's date, taken from the dates on file (withMonths). */
+export function tidy(resume: Resume, facts: Fact[], who?: Who | null, o: { sent?: boolean } = {}): Resume {
   const all = facts.map(factText).join("\n");
   const place = (loc: string | null, words: string) => (loc ? placeAsTold(loc, words).kept : null);
   const links = `${all}\n${bareLink(who?.resume_header?.website ?? "")}\n${bareLink(who?.resume_header?.linkedin ?? "")}`;
@@ -682,7 +840,10 @@ export function tidy(resume: Resume, facts: Fact[], who?: Who | null): Resume {
     ...resume,
     education: resume.education.map((e) => {
       const p = eduPool(e, facts, who);
-      return datesTrimmed({ ...e, location: place(e.location, placeWords(p, facts, e.school, who?.resume_header?.location ?? "")) }, p);
+      // the one thing written in: the month the facts have for a year (withMonths). Before the trim, so that a start and an end of
+      // one year stay two; after it, for a month that was trimmed because it was not the one on file
+      const month = (x: Edu) => (o.sent ? x : withMonths(x, facts, who));
+      return month(datesTrimmed(month({ ...e, location: place(e.location, placeWords(p, facts, e.school, who?.resume_header?.location ?? "")) }), p));
     }),
     experience: resume.experience.map((e) => {
       const p = rolePool(e, facts);
@@ -716,6 +877,9 @@ export function filledIn(resume: Resume, facts: Fact[], who?: Who | null): Resum
 const eduPool = (e: Resume["education"][number], facts: Fact[], who?: Who | null) => {
   const p = headed(poolOf(e.fact_ids, facts, `${who?.school ?? ""} ${who?.major ?? ""}`), "education", e.school, e.degree);
   if (who?.grad_date && ownSchool(e, who)) for (const d of datesIn(who.grad_date)) if (!p.gone?.has(d)) p.dates.add(d);
+  // what another fact about the same degree gives ("I started there in Sep 2024") backs its heading too
+  const anchors = anchorsOf(e, facts), study = anchors.length ? studyAround(anchors, facts) : null;
+  if (study) { const gone = goneOfStudy(study); for (const f of study) for (const k of KEYS) for (const d of datesIn(f.content[k])) if (!gone.has(d) && !p.gone?.has(d)) p.dates.add(d); }
   return p;
 };
 /** The profile's graduation date is of the school in the profile, not of an earlier one. */

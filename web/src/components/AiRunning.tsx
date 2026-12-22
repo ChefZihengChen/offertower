@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocale } from "./LocaleProvider";
 import { btn, focusRing, link } from "./ui";
-import { dismissInterrupted, resumeAi, skipMail, stopAi, type Scope } from "./guard-client";
+import { dismissInterrupted, endRun, resumeAi, skipMail, stopAi, type Scope } from "./guard-client";
 import { sendKept } from "./keep";
 import { stepWord, whyNotMade } from "./stage-text";
 import { refreshGuard } from "./useGuardState";
@@ -22,16 +22,25 @@ import { chatPausedNote, clock, cutNote, goneJob, cutText, cutTitle, kindOf, kin
 // A floating panel under the count from 640px; a sheet from the bottom in a narrow window.
 
 /** writing: a job whose writing is paused (the tailoring's own state); not a stop of the guard's, so it is resumed like the page's row. */
-type Row = { key: string; kind: Kind | null; card: number | null; name: string; step: string; paused: boolean; scope: Scope | null; note?: string; skip?: boolean; writing?: boolean };
-type Group = { kind: Kind | null; rows: Row[]; pausedAll: boolean };
-const ORDER: (Kind | null)[] = ["tailor", "fill", "mail", "chat", null];
+/** scope: what Pause / Resume send; never empty (an empty scope is "stop all AI"). run: a running task of a kind the page does
+ *  not know: it can only be ended by its own number. */
+type Row = { key: string; kind: Kind | null; card: number | null; name: string; step: string; paused: boolean; scope: Scope | null; run?: string; note?: string; skip?: boolean; writing?: boolean };
+/** id: the kind, or for the rows without one "job" (jobs paused one by one) and "other" (other tasks running now). */
+type Group = { id: Kind | "job" | "other"; kind: Kind | null; title: string; rows: Row[]; pausedAll: boolean };
+const KNOWN: Kind[] = ["tailor", "fill", "mail", "chat"];
 
 export function groupsOf(t: T, locale: "zh" | "en", s: GuardState): Group[] {
   const items = s.stoppedItems ?? [];
   const groupPaused = new Set(items.filter((i) => i.card === null && i.kind && i.kind !== "chat").map((i) => i.kind));
   const rows: Row[] = [];
   for (const r of s.running) {
-    const k = kindOf(r), card = r.card ?? r.jobId ?? null;
+    const said = kindOf(r), k = said && KNOWN.includes(said) ? said : null, card = r.card ?? r.jobId ?? null;
+    if (k === null) {
+      const since = clock(locale, r.startedAt, s.timeZone);
+      rows.push({ key: `r:${r.runId}`, kind: null, card, name: card !== null ? listJobName(t, r, card) : kindTitle(t, null), paused: false, scope: null, run: r.runId || undefined,
+        step: t(`在做${since ? `（${since} 开始）` : ""}。结束后不会接着做。`, `Running${since ? ` (since ${since})` : ""}. It will not go on after you end it.`) });
+      continue;
+    }
     // the email check's row says what it is doing (the group's title already says "看邮件"); it is never paused, only
     // this run is skipped (its own button)
     if (k === "mail") { rows.push({ key: `r:${r.runId}`, kind: k, card: null, name: runStep(t, r, k), step: mailSkipNote(t), paused: false, scope: null, skip: true }); continue; }
@@ -42,7 +51,7 @@ export function groupsOf(t: T, locale: "zh" | "en", s: GuardState): Group[] {
     if (i.card === null && i.kind && i.kind !== "chat") continue;        // a whole kind: said on the group's title
     const k = i.kind;
     rows.push({ key: `s:${i.kind}:${i.card}`, kind: k, card: i.card, name: k === "chat" || i.card === null ? kindTitle(t, k) : listJobName(t, i, i.card), step: pausedStep(t, i, clock(locale, i.at, s.timeZone)),
-      paused: true, scope: { kind: i.kind, card: i.card }, note: k === "chat" ? chatPausedNote(t) : undefined });
+      paused: true, scope: i.kind || i.card ? { kind: i.kind, card: i.card } : null, note: k === "chat" ? chatPausedNote(t) : undefined });
   }
   // writing paused by the page's own Pause, by a stop of all AI or by a used-up plan: the same state the rows under "Tailoring" show. A job the
   // guard also lists (stopped alone with `oj.mjs stop`) is listed once, from the guard's item (its Resume goes on with the writing).
@@ -52,7 +61,12 @@ export function groupsOf(t: T, locale: "zh" | "en", s: GuardState): Group[] {
     rows.push({ key: `w:${p.card}`, kind: "tailor", card: p.card, name: listJobName(t, p, p.card), step: pausedWriteStep(t, p, clock(locale, p.at, s.timeZone), word),
       paused: true, scope: { kind: "tailor", card: p.card }, writing: true });
   }
-  return ORDER.map((k) => ({ kind: k, rows: rows.filter((r) => r.kind === k), pausedAll: !!k && groupPaused.has(k) })).filter((g) => g.rows.length || g.pausedAll);
+  const groups: Group[] = [
+    ...KNOWN.map((k) => ({ id: k, kind: k, title: kindTitle(t, k), rows: rows.filter((r) => r.kind === k), pausedAll: groupPaused.has(k) })),
+    { id: "other", kind: null, title: t("其他 AI 任务", "Other AI tasks"), rows: rows.filter((r) => r.kind === null && !r.paused), pausedAll: false },
+    { id: "job", kind: null, title: t("单独暂停的岗位", "Jobs paused one by one"), rows: rows.filter((r) => r.kind === null && r.paused), pausedAll: false },
+  ];
+  return groups.filter((g) => g.rows.length || g.pausedAll);
 }
 
 export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardState; onClose: () => void; returnTo: () => void; anchor: React.RefObject<HTMLElement | null> }) {
@@ -125,6 +139,17 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
     setBusy(null);
     if (!ok) { setErr(key + (pause ? ":p" : ":r")); setErrCode(code); }
   }
+  /** End one task by its own number: nothing else is stopped or paused. */
+  async function endOne(key: string, run: string) {
+    setBusy(key); setErr(null); setNotice(null);
+    const r = await endRun(run);
+    await Promise.all([refreshGuard(), poll()]);
+    setBusy(null);
+    if (!r.ok || !r.data) { setErr(key + ":e"); return; }
+    setNotice(r.data.ended ? t("已结束这一次，别的 AI 照常。", "This run has ended. Other AI goes on as usual.")
+      : t("它刚刚自己做完了，没有东西要结束。", "It had just finished by itself, so there was nothing to end."));
+    title.current?.focus();          // the line (and its button) is gone: keep the focus inside the list
+  }
   async function skip(key: string) {
     setBusy(key); setErr(null); setNotice(null);
     const r = await skipMail();
@@ -143,7 +168,7 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
     else title.current?.focus();          // the line (and its button) is gone: keep the focus inside the list
   }
   const errText = (e: string) => e.endsWith(":p") ? t("没暂停成，再点一次。", "Not paused; press again.") : e.endsWith(":s") ? t("没跳过成，再点一次。", "Not skipped; press again.")
-    : e.endsWith(":d") ? t("没关掉，再点一次。", "Not closed; press again.")
+    : e.endsWith(":d") ? t("没关掉，再点一次。", "Not closed; press again.") : e.endsWith(":e") ? t("没结束成，再点一次。", "Not ended; press again.")
     // writing could not go on (no AI tool found, no experience yet...): the same words as the row's
     : whyNotMade(t, errCode)?.text ?? t("没继续成，再点一次。", "Not resumed; press again.");
   const cuts = state.interrupted ?? [];
@@ -168,11 +193,11 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
         {notice && <p className="mt-2 text-slate-700" role="status">{notice}</p>}
         {groups.map((g) => {
           const running = g.rows.filter((r) => !r.paused && r.scope).length;
-          const gkey = `g:${g.kind}`;
+          const gkey = `g:${g.id}`;
           return (
-            <section key={gkey} className="mt-3 border-t border-slate-200 pt-3 first-of-type:border-t-0 first-of-type:pt-0" data-ai-group={g.kind ?? "job"}>
+            <section key={gkey} className="mt-3 border-t border-slate-200 pt-3 first-of-type:border-t-0 first-of-type:pt-0" data-ai-group={g.id}>
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="font-medium text-slate-800">{kindTitle(t, g.kind)}</h3>
+                <h3 className="font-medium text-slate-800">{g.title}</h3>
                 {g.pausedAll && <span className="text-amber-800">{t("已全部暂停", "All paused")}</span>}
                 {g.kind && g.kind !== "mail" && g.kind !== "chat" && (g.pausedAll
                   ? !state.stopped && <button type="button" disabled={busy === gkey} onClick={() => act(gkey, { kind: g.kind }, false)} className={`ml-auto ${btn.secondarySm}`}>{busy === gkey ? t("正在继续…", "Resuming…") : t("全部继续", "Resume all")}</button>
@@ -191,6 +216,7 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
                       {err?.startsWith(r.key + ":") && <p className="text-rose-700" role="alert">{errText(err)}</p>}
                     </div>
                     {r.skip && <button type="button" disabled={busy === r.key} aria-label={`${t("跳过这次", "Skip this run")}: ${r.name}`} onClick={() => skip(r.key)} className={`w-full sm:w-auto ${btn.secondarySm}`} data-mail-skip>{busy === r.key ? t("正在跳过…", "Skipping…") : t("跳过这次", "Skip this run")}</button>}
+                    {r.run && <button type="button" disabled={busy === r.key} aria-label={`${t("结束这一次", "End this run")}: ${r.name}`} onClick={() => endOne(r.key, r.run!)} className={`w-full sm:w-auto ${btn.secondarySm}`} data-end-run={r.run}>{busy === r.key ? t("正在结束…", "Ending…") : t("结束这一次", "End this run")}</button>}
                     {r.scope && (r.paused
                       ? !state.stopped && <button type="button" disabled={busy === r.key} aria-label={`${t("继续", "Resume")}: ${r.name}`} onClick={() => act(r.key, r.scope!, false, r.writing)} className={`w-full sm:w-auto ${btn.secondarySm}`}>{busy === r.key ? t("正在继续…", "Resuming…") : t("继续", "Resume")}</button>
                       : <button type="button" disabled={busy === r.key} aria-label={`${t("暂停", "Pause")}: ${r.name}`} onClick={() => act(r.key, r.scope!, true)} className={`w-full sm:w-auto ${btn.secondarySm}`}>{busy === r.key ? t("正在暂停…", "Pausing…") : t("暂停", "Pause")}</button>)}

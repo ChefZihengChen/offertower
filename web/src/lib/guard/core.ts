@@ -10,7 +10,10 @@
 import crypto from "node:crypto";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { failNote, type ErrorState, type Known } from "./fail-note.ts";
+import type { RunNote } from "./log-export.ts";
 import { entryLine, firstBreak, hashOf, link, parseLine, type Entry, type NewEntry, type Problem } from "./chain.ts";
 import { clientOf, madeOf, modelCode, outcomeOf, reasonOf, stepOf, sumOf, TRIGGERS, triggerOf, word, type Client, type Made, type Outcome, type Step, type Trigger } from "./log-read.ts";
 import { killOnClose, procRegistry } from "./procs.ts";
@@ -160,6 +163,10 @@ export type Deps = {
    *  (`mail_run:<id>`); the function takes it back the way that code does and says how many places it took back and how many it left
    *  because the user had changed them since. A key in VIA_KEYS with no function here is never taken back by the generic path. */
   undoVia?: Record<string, (userId: string | null, arg: string) => Promise<{ undone: number; skipped: number }>>;
+  /** the version of the code this process runs (code-version.ts), written beside each run */
+  version?: () => string | null;
+  /** the kinds of personal information in a text (pii.ts), null when that cannot be told now: without it no error words are kept */
+  checkText?: (text: string) => Promise<string[] | null>;
 };
 
 /** Labels (the part before the colon) whose records are taken back through `Deps.undoVia` only. */
@@ -171,6 +178,8 @@ export function createGuard(deps: Deps) {
   const now = deps.now ?? (() => new Date());
   const mirrors = () => deps.mailDirs ?? [];
   const runs = new Map<string, RunInfo>();
+  /** Runs the user ended one by one (`stopRun`): their end row is written already; nothing of theirs is kept from then on. */
+  const endedRuns = new Set<string>();
   const children = new Set<{ runId: string; proc: ChildLike; group: boolean }>();
   const denied = new Set<string>();
   let seen: { key: string; st: StopState } | null = null;
@@ -448,6 +457,7 @@ export function createGuard(deps: Deps) {
         // `unsaid`: this version was not told what started it, which is not the same as an older row that has no such word
         note: [`trigger=${p.trigger && TRIGGERS.includes(p.trigger) ? p.trigger : "unsaid"}`, clientOf(p.client) ? `client=${p.client}` : ""].filter(Boolean).join(",") }));
     } catch { return { ok: false, code: "log_failed" }; }
+    await keep(runId, { version: deps.version?.() ?? null });
     runs.set(runId, { actor: p.actor, action: p.action, subject: p.subject ?? null, tool: p.tool ?? null, epoch: st.epoch, billing: p.billing ?? "unknown", started: Date.now(), kind, card, sig: sc.sig, step: stepText(p.step) });
     if (interrupted.some((i) => i.kind === kind && i.card === card)) void setInterrupted(interrupted.filter((i) => !(i.kind === kind && i.card === card)));   // started again: no longer "cut short"
     const again = stopState(), sc2 = scopeCheck(again, kind, card);
@@ -456,7 +466,62 @@ export function createGuard(deps: Deps) {
     return { ok: true, runId, epoch: st.epoch };
   }
 
-  async function end(runId: string, o: { status?: string; tokens?: number | null; billing?: Billing; host?: string | null; note?: string; content?: unknown } = {}): Promise<boolean> {
+  /** End one run and nothing else (the list's "End this run"): its programs are killed, `commit` and `step` refuse it from here on,
+   *  its end row is written now. No stop is left behind and no other run is touched. false: there is no such run going on
+   *  (unknown number, or it has ended by itself): nothing at all is done. */
+  async function stopRun(runId: string): Promise<boolean> {
+    if (!runs.has(runId)) return false;
+    // (all of this before the first wait: a write under way sees it on its way out and is rolled back)
+    endedRuns.add(runId);
+    if (endedRuns.size > 500) endedRuns.delete(endedRuns.values().next().value!);
+    const theirs = [...children].filter((c) => c.runId === runId);
+    for (const c of theirs) children.delete(c);
+    const written = finish(runId, { status: "stopped", note: "ended_run" });
+    for (const c of theirs) killChild(c);
+    await Promise.race([written, new Promise((ok) => setTimeout(ok, 2000).unref())]);
+    return true;
+  }
+  /** True when the user ended this run with `stopRun`. */
+  const runEnded = (runId: string) => endedRuns.has(runId);
+
+  /** `detail`: the tool's or the program's own words about a failure; `asked`: what it was asked and answered. Neither is stored as it
+   *  is: fail-note.ts takes out what is personal, or keeps nothing. */
+  async function end(runId: string, o: { status?: string; tokens?: number | null; billing?: Billing; host?: string | null; note?: string; content?: unknown; detail?: string | null; asked?: string[] } = {}): Promise<boolean> {
+    if (endedRuns.has(runId)) return true;
+    const done = await finish(runId, o);
+    // after the log row, which does not wait for this and does not depend on it
+    if ((o.status ?? "ok") !== "ok") {
+      const n = await failNote(o.detail, { known: knownWords, asked: o.asked, check: deps.checkText });
+      await keep(runId, { error_state: n.state, error: n.error, removed: n.removed.join(",").slice(0, 120) || null });
+    }
+    return done;
+  }
+
+  /** What is kept beside the log about a run (table ai_run_note). It never stands in the way of the run or of its end. */
+  async function keep(runId: string, v: { version?: string | null; error_state?: string; error?: string | null; removed?: string | null }) {
+    const cols = Object.keys(v) as (keyof typeof v)[];
+    try {
+      await q(`insert into ai_run_note (run_id, ${cols.join(", ")}) values ($1, ${cols.map((_, i) => `$${i + 2}`).join(", ")})
+        on conflict (run_id) do update set ${cols.map((c) => `${c} = excluded.${c}`).join(", ")}`, [runId, ...cols.map((c) => v[c] ?? null)]);
+    } catch (e) { console.error("what happened in this AI run was not kept", (e as Error).name); }
+  }
+  async function notesFor(ids: string[]): Promise<Map<string, RunNote>> {
+    if (!ids.length) return new Map();
+    try { return new Map((await q<RunNote>("select run_id, version, error_state, error, removed from ai_run_note where run_id = any($1::text[])", [ids])).map((n) => [n.run_id, n])); } catch { return new Map(); }
+  }
+  /** The user's own names and words, to be taken out of an error text. Thrown when they cannot be read: then nothing is kept. */
+  async function knownWords(): Promise<Known> {
+    const jobs = await q<{ company: string | null; title: string | null }>("select coalesce(j.company, c.custom->>'company') as company, coalesce(j.title, c.custom->>'title') as title from cards c left join jobs j on j.job_key = c.job_key");
+    const facts = await q<{ content: Record<string, unknown> | null }>("select content from facts");
+    const people = await q<{ display_name: string | null; name: string | null }>("select display_name, resume_header->>'name' as name from profiles");
+    const words = (...v: unknown[]) => v.filter((x): x is string => typeof x === "string" && !!x.trim());
+    let user = "";
+    try { user = os.userInfo().username; } catch { /* no name for this user */ }
+    return { companies: words(...jobs.map((r) => r.company), ...facts.map((f) => f.content?.org)), titles: words(...jobs.map((r) => r.title), ...facts.map((f) => f.content?.role)),
+      names: words(...people.flatMap((p) => [p.display_name, p.name, ...(p.name ?? p.display_name ?? "").split(/\s+/)]), user), content: words(...facts.flatMap((f) => [f.content?.statement, f.content?.quote])) };
+  }
+
+  async function finish(runId: string, o: { status?: string; tokens?: number | null; billing?: Billing; host?: string | null; note?: string; content?: unknown }): Promise<boolean> {
     const run = runs.get(runId);
     runs.delete(runId);
     for (const c of [...children]) if (c.runId === runId) children.delete(c);
@@ -527,7 +592,8 @@ export function createGuard(deps: Deps) {
     } catch { return false; }
   }
 
-  function gate(epoch: number, run?: RunInfo) {
+  function gate(epoch: number, run?: RunInfo, runId?: string) {
+    if (runId && endedRuns.has(runId)) throw new Stopped();
     const st = stopState();
     if (st.stopped || st.epoch !== epoch) throw new Stopped();
     if (run) { const sc = scopeCheck(st, run.kind, run.card); if (sc.stopped || sc.sig !== run.sig) throw new Stopped(); }   // this run's own single stop, pressed since it began
@@ -537,11 +603,11 @@ export function createGuard(deps: Deps) {
    *  way out: a stop that came while the write was running undoes the write. A log row that cannot be written undoes it too. */
   async function commit<T>(runId: string, epoch: number, write: () => Promise<T>, undo: UndoSpec<T> = { watch: [] }): Promise<Committed<T>> {
     const run = runs.get(runId);
-    if (!run) return { ok: false, code: "unknown_run" };
+    if (!run) return { ok: false, code: endedRuns.has(runId) ? "stopped" : "unknown_run" };
     if (run.broken) return { ok: false, code: "log_failed" };
     try {
       const out = await exclusive(() => db.tx(async () => {
-        gate(epoch, run);
+        gate(epoch, run, runId);
         const before = undo.watch.length ? await snapshot(undo.watch) : null;
         // while the AI writes, the database does not take a change of a job's progress for the user's doing (db/parts/95_guard.sql, user_touched_at)
         await q("select set_config('oj.ai', 'on', true)");
@@ -549,7 +615,7 @@ export function createGuard(deps: Deps) {
         try { value = await write(); } finally { await q("select set_config('oj.ai', 'off', true)").catch(() => undefined); }
         const after = before ? await snapshot(undo.watch) : null;
         const ops = before && after ? diff(before, after) : [], made = after ? madeWord(ops, after) : "";
-        gate(epoch, run);
+        gate(epoch, run, runId);
         let e: Entry;
         try {
           e = await appendLog({ event: "commit", run_id: runId, actor: run.actor, action: run.action, subject: run.subject, tool: run.tool, status: undo.status?.(value) ?? "ok",
@@ -1126,7 +1192,9 @@ export function createGuard(deps: Deps) {
       recorded: boolean;
       /** the AI tool a chat command says it was started by; the step a run that did not finish was at, or the last one it had finished */
       client: Client | null; at_step: string | null; after_step: string | null;
-      made: Made | null; steps: Step[] };
+      made: Made | null; steps: Step[];
+      /** the version of the code the run was made with, and for one that did not finish the tool's words (ai_run_note); absent on older rows */
+      version?: string | null; error?: { state: ErrorState; text: string | null; removed: string[] } };
     const byRun = new Map<string, Item>(), beganAt = new Map<string, string>();
     const items: Item[] = [];
     for (const r of [...rows].reverse()) {
@@ -1216,16 +1284,50 @@ export function createGuard(deps: Deps) {
         it.steps.push(st); it.model ??= st.model; it.rows.push(s.seq); it.seqTo = Math.max(it.seqTo, s.seq);
       }
     }
+    const notes = await notesFor(ids);
+    for (const it of shown) {
+      const n = notes.get(it.id);
+      if (!n) continue;
+      it.version = n.version;
+      if (n.error_state) it.error = { state: n.error_state, text: n.error, removed: n.removed ? n.removed.split(",") : [] };
+    }
     return { items: shown, total: list.length, page, pageSize: size, sum: sumOf(list), capped: rows.length >= ROWS_READ };
   }
 
-  /** Every row of the log for the user to keep, with the result of the check: codes, numbers and check codes as they are stored. The
-   *  export is a row of the log itself, written first; nothing is handed out when it cannot be. Only the page may ask (api/guard/export). */
-  async function exportLog(format: "csv" | "json") {
-    if (!await note({ event: "export", actor: "user", action: "log_export", note: `format=${format}` })) return null;
+  /** The rows of the log for the user to keep, with the result of the check: codes, numbers and check codes as they are stored, with each
+   *  run's version and error words. All of it, or one run (`run`), or the rows from `since` up to (not including) `until`. `names` adds
+   *  each row's company and job title, which are otherwise not in the file; nothing else of the user's ever is. The export is a row of
+   *  the log itself, written first; nothing is handed out when it cannot be. "empty": there is no such row, and then nothing is done.
+   *  Only the page may ask (api/guard/export). */
+  async function exportLog(format: "csv" | "json", o: { run?: string; since?: string; until?: string; names?: boolean } = {}) {
+    const params: unknown[] = [], conds: string[] = [];
+    const add = (sql: string, v: unknown) => conds.push(`${sql} $${params.push(v)}`);
+    if (o.run !== undefined) add("run_id =", o.run);
+    if (o.since !== undefined) add("at >=", o.since);
+    if (o.until !== undefined) add("at <", o.until);
+    const where = conds.length ? ` where ${conds.join(" and ")}` : "";
+    if (!(await q<{ n: number }>(`select count(*)::int as n from ai_log${where}`, params))[0].n) return "empty" as const;
+    const part = o.run !== undefined ? "run" : conds.length ? "dates" : null;
+    if (!await note({ event: "export", actor: "user", action: "log_export", note: [`format=${format}`, part && `part=${part}`, o.names && "names=1"].filter(Boolean).join(",") })) return null;
     const checked = await verify();
-    const rows = await q<Entry>("select seq::int, at, event, run_id, actor, action, subject, tool, status, tokens, billing, host, digest, note, epoch, prev_hash, hash from ai_log order by seq");
-    return { rows, ok: checked.ok, from: checked.firstBad?.id ?? null, why: checked.firstBad?.label ?? null };
+    const rows = await q<Entry>(`select seq::int, at, event, run_id, actor, action, subject, tool, status, tokens, billing, host, digest, note, epoch, prev_hash, hash from ai_log${where} order by seq`, params);
+    const notes = await notesFor([...new Set(rows.map((r) => r.run_id).filter((x): x is string => !!x))]);
+    await recheck([...notes.values()]);
+    const names = o.names ? await jobNames(rows.map((r) => jobOf(r.subject))) : undefined;
+    return { rows, ok: checked.ok, from: checked.firstBad?.id ?? null, why: checked.firstBad?.label ?? null, notes, ...(names ? { names } : {}), part: part !== null };
+  }
+
+  /** Error words were cleaned when they were kept; before they leave in a file they are read once more, against what is personal today. */
+  async function recheck(notes: RunNote[]) {
+    const held = notes.filter((n) => n.error);
+    if (!held.length) return;
+    const known = knownWords();
+    known.catch(() => null);
+    for (const n of held) {
+      const again = await failNote(n.error, { known: () => known, check: deps.checkText });
+      n.error_state = again.state;
+      n.error = again.error;
+    }
   }
 
   /** What one run changed, cell by cell, for the page that shows before and after (/changes/<run>). `before` comes from the old values kept
@@ -1532,7 +1634,7 @@ export function createGuard(deps: Deps) {
     const nm = (card: number | null) => ({ company: (card && names.get(card)?.company) || null, title: (card && names.get(card)?.title) || null });
     // the shape docs/specs/AI底线_设计.md G1 asks for. Company and title are looked up now and are not in the log.
     return { stopped: st.stopped, stoppedAt: st.stopped ? st.at || null : null, stoppedBy: st.stopped ? (st.broken ? "unreadable" : st.by === "ai" ? "ai" : "web") : null,
-      running: [...runs.entries()].filter(([, r]) => r.kind !== null).map(([id, r]) => ({ runId: id, who: r.actor, label: r.action, jobId: jobOf(r.subject), kind: r.kind, card: r.card, ...nm(r.card), step: r.step })),
+      running: [...runs.entries()].filter(([, r]) => r.kind !== null).map(([id, r]) => ({ runId: id, who: r.actor, label: r.action, jobId: jobOf(r.subject), kind: r.kind, card: r.card, ...nm(r.card), step: r.step, startedAt: new Date(r.started).toISOString() })),
       stoppedItems: items.map((i) => ({ kind: i.kind, card: i.card, at: i.at || null, by: i.by === "ai" ? "ai" : "web", ...nm(i.card) })),
       /** what "stop all AI" cut short, kept until it is started again or dismissed (POST /api/guard/interrupted) */
       interrupted: interrupted.map((c) => ({ kind: c.kind, card: c.card, at: c.at, ...nm(c.card) })),
@@ -1589,7 +1691,7 @@ export function createGuard(deps: Deps) {
    *  refused; whoever started it leaves it as it is, so that the next start can go on with it. */
   const isClosing = () => closing;
 
-  return { adopt, onStop, apiAllowed, isClosing, progress, setDailyCap, skipMail, dismissInterrupted, handedOver, purgeUndo, restartBackup, refusedCall, stopState, check, stop, resume, begin, step, exportLog, changesOf, end, note, commit, child, killAll, billingSeen, setApi, settings, status, undoOne, undoRun, undoCancel, listRuns, verify, syncFile, ready, fingerprint, drainQueue,
+  return { stopRun, runEnded, adopt, onStop, apiAllowed, isClosing, progress, setDailyCap, skipMail, dismissInterrupted, handedOver, purgeUndo, restartBackup, refusedCall, stopState, check, stop, resume, begin, step, exportLog, changesOf, end, note, commit, child, killAll, billingSeen, setApi, settings, status, undoOne, undoRun, undoCancel, listRuns, verify, syncFile, ready, fingerprint, drainQueue,
     openRuns: () => runs.size, childCount: () => children.size };
 }
 

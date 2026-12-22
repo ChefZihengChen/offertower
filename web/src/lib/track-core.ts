@@ -36,6 +36,9 @@ export const MAX = { summary: 300, subject: 200, note: 2000, next: 500, items: 5
 export type Db = {
   q: <T = Record<string, unknown>>(sql: string, params?: unknown[]) => Promise<T[]>;
   one: <T = Record<string, unknown>>(sql: string, params?: unknown[]) => Promise<T | null>;
+  /** A job was just marked as applied (lib/track.ts keeps its materials as they were handed in). Not called when an earlier
+   *  "applied" is only put back (reapply, undoing "not applied"): that one was kept the first time, or is older than the keeping. */
+  onApplied?: (userId: string, cardId: number) => Promise<void>;
 };
 export type Clock = { today: string; tz: string };
 
@@ -138,7 +141,7 @@ export function applicationId(url: string | null | undefined, jobKey: string | n
 }
 const lineOf = (r: JobLine): JobLine => ({ ...r, company: clean(r.company) });
 
-export function trackWith({ q, one }: Db) {
+export function trackWith({ q, one, onApplied }: Db) {
   const mine = (userId: string, cardId: number) => one<{ stage: Stage; stage_at: string | null; next_step: string | null; due_on: string | null }>(
     "select coalesce(stage, 'applied') as stage, stage_at::text, next_step, due_on::text from cards where id = $1 and user_id = $2 and applied_at is not null", [cardId, userId]);
 
@@ -256,6 +259,7 @@ export function trackWith({ q, one }: Db) {
     await q(`update cards set applied_at = ${LETTER_AT("coalesce($3, now()::date::text)", "$4")}, stage = 'applied', stage_at = ${LETTER_AT("coalesce($3, now()::date::text)", "$4")}, ask_dismissed_at = null, unapplied = null,
                     decision = case when $5 then 'want' else decision end, decided_at = case when $5 then $6::timestamptz else decided_at end
               where id = $1 and user_id = $2`, [cardId, userId, date, tz, saved, stamp]);
+    await onApplied?.(userId, cardId);
     return { card: cardId, from_decision: saved ? c.decision : null, from_decided_at: saved ? c.decided_at : null, to_decided_at: saved ? stamp : null };
   }
   /** A new followed job from a letter: the company and the title it names (there is no posting). cards.source = 'mail'. */
@@ -410,6 +414,7 @@ export function trackWith({ q, one }: Db) {
     await q(`insert into card_updates (card_id, user_id, from_stage, to_stage, source, status, decided_at, from_decision, from_decided_at, to_decided_at)
              values ($1, $2, null, 'applied', $3, 'confirmed', now(), $4, $5::timestamptz, $6::timestamptz)`,
       [cardId, userId, source, wasSaved ? c.decision : null, wasSaved ? c.decided_at : null, wasSaved ? stamp : null]);
+    await onApplied?.(userId, cardId);
     return { changed: true };
   }
 

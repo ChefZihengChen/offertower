@@ -7,7 +7,6 @@ import { UNKNOWN_COMPANY } from "@/app/add/posting";
 import { onlyFields, profileForAi, TASK_GET_FIELDS } from "./guard/fields";
 import { namesNoJob, RUN_KEY } from "./guard/undo-specs";
 import { FACT_KINDS, resolveCategory } from "./fact-kinds";
-import { missingDates } from "./fact-groups";
 import { categoriesOf, change as changeFact, removeFact } from "./facts-change";
 import { writing } from "./writing-server";
 import { agentDrafts, openQuestions } from "@/app/apply/form-pack";
@@ -25,7 +24,7 @@ import { FUNCTION, PLACES, SEEKING, VISA } from "./labels";
 import { saveSourcedFacts, type NewFact } from "./onboard";
 import { fitOnePage, fitsOnePage } from "./pdf";
 import { MAX_FACTS, missingRequired } from "./required";
-import { answerAsks, answerClaims, answerFlags, asStored, asWritten, changesSince, check, filledIn, moment, needsEnglish, numbersClaimed, numbersIn, numbersSaid, oldDateIn, RESUME_RULES, RESUME_SCHEMA, startingResume, tidy } from "./resume";
+import { answerAsks, answerClaims, answerFlags, asStored, asWritten, changesSince, check, datesLacking, filledIn, moment, needsEnglish, numbersClaimed, numbersIn, numbersSaid, oldDateIn, RESUME_RULES, RESUME_SCHEMA, startingResume, tidy } from "./resume";
 import { foreignIn, IN_ENGLISH } from "./resume-text.mjs";
 import { keywordsKept } from "./tailor-run-core";
 import type { Answer, Fact, Issue, Resume } from "./types";
@@ -187,8 +186,8 @@ export async function factsAdd(userId: string, body: Record<string, unknown>): P
   ];
   // a degree without its dates: the user is asked, nothing is filled in for them
   const now = r.added || r.same.length ? await getFacts(userId) : [];
-  const ask = now.flatMap((f) => { const missing = missingDates(f); return missing.length ? [{ id: f.id, school: f.content.org ?? f.section, degree: f.content.role ?? null, missing }] : []; });
-  const asks = ask.length ? { ask_dates: ask, ask_dates_note: "These degrees have no start or end date. Ask the user once, in a message of its own, and put the answer in with facts edit. Never work a date out yourself; if they do not want to give it, leave it." } : {};
+  const ask = now.length ? datesLacking(now, await getProfile(userId)).map(({ fact: f, missing }) => ({ id: f.id, school: f.content.org ?? f.section, degree: f.content.role ?? null, missing })) : [];
+  const asks = ask.length ? { ask_dates: ask, ask_dates_note: "These degrees have no start or end date, or only the year. Ask the user once, in a message of its own, for the month and year, and put the answer in with facts edit (YYYY-MM). Never work a date or a month out yourself; if they do not remember or do not want to give it, leave it." } : {};
   if (!r.added) return needs("nothing_saved", { dropped, full: r.full, ...asks });
   return ok({ added: r.added, dropped, full: r.full, ...asks });
 }

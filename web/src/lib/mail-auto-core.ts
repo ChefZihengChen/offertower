@@ -376,7 +376,7 @@ export function mailWith(deps: MailDeps) {
         G.child(gr.id, { kill: () => killRun(child.pid), once: (ev: string, cb: () => void) => child.once(ev, cb) }, { group: false });
       }
       let spawnFailed = false;
-      child.on("error", () => { spawnFailed = true; mem.thisRun = null; if (G && gr) void G.end(gr.id, { status: "failed", note: "spawn" }); resolve(null); });
+      child.on("error", (e) => { spawnFailed = true; mem.thisRun = null; if (G && gr) void G.end(gr.id, { status: "failed", note: "spawn", detail: e.message }); resolve(null); });
       child.on("close", async () => {
         mem.thisRun = null;
         if (spawnFailed) return;   // already ended above (a failed start can report `close` too): one end per start
