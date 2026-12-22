@@ -245,23 +245,26 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
 
   return (
     <div className={page.work}>
-      <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
-        <h1 className="text-xl font-semibold">{t("AI 记录", "AI activity")}</h1>
-        <div className="flex w-full flex-col gap-2 sm:ml-auto sm:w-auto sm:flex-row sm:items-start">
+      {/* on a phone the export and the undo of a whole day come after what the page is for, not right under the title */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-x-4">
+        <div className="min-w-0 sm:flex-1">
+          <h1 className="text-xl font-semibold">{t("AI 记录", "AI activity")}</h1>
+          <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">
+            {logIntro(t)}
+          </p>
+          <details className="mt-1 max-w-2xl text-sm text-slate-600">
+            <summary className="inline-flex min-h-10 cursor-pointer items-center font-medium text-slate-700 sm:min-h-0">{t("撤回能撤什么 ▸", "What can be taken back ▸")}</summary>
+            <p className="mt-1 leading-6">{t("撤回会把 AI 改的东西改回去，记录本身不删。两样撤不回：已经提交给公司的申请；写材料时已经发给你的 AI 服务商（Anthropic 或 OpenAI）的内容。token 是 AI 用量的单位：走订阅时算在你的订阅里，走 API 时按它收费。",
+              "Taking back undoes what AI changed; the record itself stays. Two things can't be taken back: applications already sent to a company, and what was already sent to your AI provider (Anthropic or OpenAI) while writing. Tokens measure AI use: on your plan they count against it; on the API they are what you pay for.")}</p>
+          </details>
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
           {/* "Stop all AI" is in the header, as on every page: not a second one here (docs/specs/AI底线_设计.md 2.2) */}
           {/* each with its time: two updates of the same job read the same otherwise */}
           <ExportLog days={days} />
           {todayAny && <UndoToday lines={popupLines} clears={clears} />}
         </div>
       </div>
-      <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">
-        {logIntro(t)}
-      </p>
-      <details className="mt-1 max-w-2xl text-sm text-slate-600">
-        <summary className="inline-flex min-h-10 cursor-pointer items-center font-medium text-slate-700 sm:min-h-0">{t("撤回能撤什么 ▸", "What can be taken back ▸")}</summary>
-        <p className="mt-1 leading-6">{t("撤回会把 AI 改的东西改回去，记录本身不删。两样撤不回：已经提交给公司的申请；写材料时已经发给你的 AI 服务商（Anthropic 或 OpenAI）的内容。token 是 AI 用量的单位：走订阅时算在你的订阅里，走 API 时按它收费。",
-          "Taking back undoes what AI changed; the record itself stays. Two things can't be taken back: applications already sent to a company, and what was already sent to your AI provider (Anthropic or OpenAI) while writing. Tokens measure AI use: on your plan they count against it; on the API they are what you pay for.")}</p>
-      </details>
       {v.tone === "bad"
         ? <div role="alert" className={`mt-3 max-w-2xl ${box.error}`} data-verify="bad">
             <p>{v.text}{verify?.firstBad && !verify.backupMissing && <> <a href={`/ai-log?q=%23${verify.firstBad.id}`} className="font-medium underline underline-offset-2">{t("跳到那一条", "Go to that entry")}</a></>}</p>

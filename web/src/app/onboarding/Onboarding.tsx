@@ -47,6 +47,7 @@ export function Onboarding({ locale, profile, email, factCount: count, plan, ans
   const names = [t("求职条件", "Basics"), t("简历抬头", "Resume header"), t("你的经历", "Your experience")];
   // While there are no facts yet, going to the jobs is the second choice, not the main one: without facts no resume
   // can be written for a job they want.
+  const finished = !!profile.onboarding?.done && count > 0;
   const toToday = step === 3 && count === 0 ? (
     <Link href="/library" className="block rounded-md border border-slate-300 px-4 py-2 text-center text-slate-700 hover:bg-slate-50">{t("以后再补经历，先看岗位库", "Do this later and see the job library first")}</Link>
   ) : (
@@ -100,14 +101,14 @@ export function Onboarding({ locale, profile, email, factCount: count, plan, ans
                 `Each thing you describe is recorded as a fact (${count} so far). Resumes are written only from these facts and nothing is made up for you. You do not have to finish in one go: look at the job library at any time and pick it up where you stopped.`)}</p>
               <p className="mt-2 text-sm lg:hidden"><Link href="/library" className="font-medium text-blue-700 underline">{t("去岗位库", "Go to the job library")} →</Link></p>
             </div>
-            <HandToAi locale={locale} phrase={t("开始", "start")}
+            {/* once setup is done, "say: start" would read as starting over: what comes next takes its place (it says how to go on with the interview) */}
+            {finished ? <WhatNext locale={locale} complete={plan.complete} /> : <HandToAi locale={locale} phrase={t("开始", "start")}
               why={t("读旧简历、把经历问清楚、写第一份底稿简历，都由你自己的 AI 来做（Claude Code、Codex 或 Antigravity，用你已有的订阅，不用另外付费）。做完后刷新这一页，进度会显示在这一页上。",
-                     "Reading your old resume, asking about your experience and writing your first base resume are done by your own AI (Claude Code, Codex or Antigravity, on the plan you already have, at no extra cost). Refresh this page when it is done and the progress shows on this page.")} />
+                     "Reading your old resume, asking about your experience and writing your first base resume are done by your own AI (Claude Code, Codex or Antigravity, on the plan you already have, at no extra cost). Refresh this page when it is done and the progress shows on this page.")} />}
             {/* asked here, where the user waits for the AI; never by the AI, and nothing waits for the answer */}
             <ApplyAuthAsk locale={locale} value={applyAuth(profile.onboarding)} chosen={applyAuthChosen(profile.onboarding)} />
             <CommonQuestions locale={locale} answers={answers} interns={(p.seeking ?? defaultSeeking(p.grad_date?.slice(0, 7) ?? null)) !== "full_time"} />
             <div className="lg:hidden"><InterviewProgress locale={locale} plan={plan} compact /></div>
-            {!!profile.onboarding?.done && count > 0 && <WhatNext locale={locale} complete={plan.complete} />}
           </div>
         )}
       </div>

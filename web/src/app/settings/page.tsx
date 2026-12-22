@@ -101,14 +101,14 @@ export default async function Settings() {
             <ApplyAuthForm locale={locale} value={auth} chosen={applyAuthChosen(p.onboarding)} />
           </Section>
           {/* the summary says how many, never the answers themselves: they are nobody else's to read over the shoulder */}
-          <Section {...at("form-answers")} title={t("申请表固定答案", "Standard form answers")} summary={t(`${answers} 题已设好`, `${answers} set`)}
+          <Section {...at("form-answers")} title={t("申请表固定答案", "Standard form answers")} summary={t(`工作许可、担保等 · ${answers} 题已设好`, `Work permit, sponsorship … · ${answers} set`)}
             missing={unanswered && t(`还差：${unanswered}`, `Still needed: ${unanswered}`)}>
             <p className={about}>{t("很多申请表都会问这几题。在这里定一次，以后每张表都按它准备答案，并且每次都标黄，让你提交前核对。选项对不上时不会硬选，会留空给你。",
               "Many application forms ask these. Set them once: every form's answers are prepared from them and marked in yellow for you to check before you submit. When no option matches, the question is left blank for you.")}</p>
             <StandardAnswers locale={locale} legal={legal} visa={p.visa_status ?? null} f1Work={f1Work(p.onboarding)} needsSponsor={p.needs_sponsor ?? null} voluntary={voluntaryOf(p.onboarding)} />
           </Section>
           {/* the common questions every form asks again (expected salary, earliest start, relocating ...): saved once, used on every form; the summary says how many */}
-          <Section {...at("your-answers")} title={t("你的答案", "Your answers")} summary={saved.count ? t(`${saved.count} 题已设`, `${saved.count} set`) : t("都照默认做法", "All on the default way")}
+          <Section {...at("your-answers")} title={t("你的答案", "Your answers")} summary={`${t("薪资、到岗、搬家等", "Salary, start date, relocating …")} · ${saved.count ? t(`${saved.count} 题已设`, `${saved.count} set`) : t("都照默认做法", "All on the default way")}`}
             missing={saved.items.some((i) => i.expired) ? t("有答案过期了，要再确认", "An answer has expired: confirm it again") : ""}>
             <p className={about}>{t("申请表上反复出现的题（期望薪资、最早到岗、愿不愿意搬家……），在这里答一次，以后每张表都照它填，已经做好的材料也跟着变；填上的每一题都标黄，请你提交前核对。不用每题都设。",
               "Questions forms keep asking (expected salary, earliest start, willing to relocate ...): answer one here once and every form is filled from it, materials already made included. Each one filled in is marked in yellow for you to check before you submit. You do not have to set them all.")}</p>

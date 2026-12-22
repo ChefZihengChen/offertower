@@ -4,6 +4,7 @@ import { useId, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { LangToggle } from "@/components/LangToggle";
 import { useLocale } from "@/components/LocaleProvider";
+import { btn } from "@/components/ui";
 import { useDialog } from "@/components/useDialog";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
@@ -94,7 +95,7 @@ function NoticeDialog({ locale, firstUse, onClose }: { locale: Locale; firstUse:
           {firstUse ? (
             <div className="flex flex-wrap items-center gap-3">
               <button type="button" data-autofocus disabled={busy} onClick={read}
-                className="w-full rounded-md bg-blue-700 px-5 py-2.5 text-white hover:bg-blue-800 disabled:opacity-50 sm:w-auto">
+                className={`${btn.primary} w-full px-5 sm:w-auto`}>
                 {busy ? t("正在保存…", "Saving…") : err ? t("再试一次", "Try again") : t("我已阅读", "I've read this")}
               </button>
               {/* only after a failed save, so a broken connection never locks the user out of the page */}

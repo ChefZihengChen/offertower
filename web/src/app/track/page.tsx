@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { DailyAsk } from "@/components/DailyAsk";
 import { MailAuto } from "@/components/MailAuto";
-import { btn, empty } from "@/components/ui";
+import { btn, empty, page } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { getT } from "@/lib/locale";
 import { mail } from "@/lib/mail-auto";
@@ -22,7 +22,7 @@ export default async function TrackPage() {
   const [o, ask, n, mailState] = await Promise.all([trackOverview(user.id), track.askToday(user.id, clock), track.navCount(user.id), mail.state()]);
   const stageAt = Object.fromEntries(o.items.map((i) => [i.id, i.stage_at]));
   return (
-    <div className="mx-auto max-w-5xl px-4 py-5">
+    <div className={page.work}>
       <TrackRefresh n={n} />
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h1 className="text-xl font-semibold">{t("投递跟进", "Applications")}</h1>
