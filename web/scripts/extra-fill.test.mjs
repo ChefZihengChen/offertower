@@ -63,8 +63,10 @@ const reset = async (patch = {}) => {
 
 // the fake pipeline process and import
 let runs = 0, imports = 0, runMs = 0, importNew = 4, killed = 0, writeHold = 0;
-const fakeSpawn = () => {
+const spawned = [];
+const fakeSpawn = (cmd, args) => {
   runs++;
+  spawned.push(args);
   const c = new EventEmitter();
   c.stdout = new EventEmitter(); c.stderr = new EventEmitter();
   let dead = false;
@@ -1199,4 +1201,71 @@ test("'stop all AI' while run.py writes its files: it is not killed (a cut betwe
     assert.deepEqual([st.extraProblem, st.extraDueAt, st.status, st.errorCode ?? null, st.extraBusyDay], [null, null, "ok", null, today()]);
     assert.equal(st.extraPendingAt != null, true, "the data still waits for the library");
   } finally { writeHold = 0; runMs = 60; await guard.resume().catch(() => {}); await s5.close(); }
+});
+
+/** The shared fake server was closed on purpose by a test above: the last tests have one of their own. */
+let own = null;
+after(() => own?.close());
+async function ownServer() {
+  own ??= await server({ files: { workday: parquet(f.workday), amazon: parquet(f.amazon) }, generatedAt: iso(NOW - 3600e3) });
+  process.env.OJ_EXTRA_BASE = own.base;
+}
+
+test("'update automatically from now on' is kept only when Download is pressed, never while the question is still open", async () => {
+  await idle();
+  await ownServer();
+  clean();
+  await reset({ extraPromptDay: "2020-01-01" });
+  const parquetAsks = () => own.log.filter((l) => l.path.endsWith(".parquet")).length;
+  const R = await import("../src/lib/refresh.ts");
+  assert.equal((await F.visit()).show, "modal");
+  // the question is open and the box is ticked: the page keeps that to itself; leaving by "not today" (or Esc) saves nothing
+  await R.extraAction({ skipToday: true });
+  assert.equal((await S.readState()).extraQuiet, false);
+  assert.equal(g.__extraJob ?? null, null, "no download without Download");
+  await S.writeState({ extraSkipUntil: null, extraPromptDay: "2020-01-01" }); g.__extraClaim = null; g.__extraPeek = null;
+  const [asks0, runs0] = [parquetAsks(), runs];
+  assert.equal((await F.visit()).show, "modal", "the next look asks again; it does not start by itself");
+  assert.equal(parquetAsks(), asks0);
+  assert.equal(runs, runs0);
+  // Download pressed with the box ticked: both are kept together
+  runMs = 60;
+  const a = await R.extraAction({ shown: true, quiet: true });
+  assert.equal(a.started, true);
+  assert.equal(a.extra.quiet, true);
+  assert.equal((await S.readState()).extraQuiet, true);
+  await idle();
+  await S.writeState({ extraQuiet: false });
+  // the page side: while the question is open the box is only a wish; the switch (saved at once) exists after the download began
+  const dlg = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "components", "FillDialog.tsx"), "utf8");
+  assert.match(dlg, /checked=\{asking \? want : quiet\} onChange=\{\(e\) => \(asking \? setWant\(e\.target\.checked\) : onQuiet\(e\.target\.checked\)\)\}/);
+  assert.match(dlg, /onClick=\{when\(\(\) => onStart\(want\)\)\}/);
+});
+
+test("what is downloaded goes in without reading the career pages: run.py only builds, today's refresh of the boards stays due and is asked for afterwards", async () => {
+  await idle(); await ownServer(); clean();
+  const stale = Date.now() - 30 * 3600_000;
+  await reset({ lastSuccessAt: stale });
+  spawned.length = 0;
+  let kicks = 0;
+  g.__refreshKick = () => { kicks++; };
+  // the boards are being read meanwhile, for as long as it takes: that is not the slot, nothing waits for it
+  g.__refreshLooking = true;
+  g.__refreshBoards = { done: 6700, total: 6770, waiting: 70, names: ["Fictional Slow Co"], early: false, reading: true };
+  try {
+    const w = watch();
+    assert.equal((await F.shown()).started, true);
+    await idle();
+    w.stop();
+    assert.deepEqual(spawned, [["pipeline/run.py", "--build-only"]]);
+    assert.equal(imports, 1, "in the library while the boards are still being read");
+    const st = await S.readState();
+    assert.equal(st.extraPendingAt, null);
+    assert.equal(st.lastSuccessAt, stale, "the boards were not read: they are still due");
+    assert.equal(kicks, 1, "and are looked at next");
+    assert.ok(!w.seen.some((p) => p.part === "wait" && p.movedAt < Date.now() - 5_000), "it did not sit waiting");
+    const R = await import("../src/lib/refresh.ts");
+    const v = await R.refreshView();
+    assert.deepEqual([v.running, v.boards.waiting, v.note.boards.names[0]], [true, 70, "Fictional Slow Co"], "the page can say what the update waits for");
+  } finally { delete g.__refreshKick; g.__refreshLooking = false; g.__refreshBoards = null; }
 });

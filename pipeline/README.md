@@ -79,8 +79,8 @@ and publishes (the list is `extra_sources.json`).
 
 - **数据来源 / Source**：Stapply 公开的岗位数据（`storage.stapply.ai`），不是我们采集的。每个来自这里的岗位在网页里标着"来自 Stapply 公开数据"和数据日期，投之前请先打开官网确认岗位还在。Every job from it is marked as Stapply data with its date in the app; open the company's own site to check the job is still there before you apply.
 - **它的采集方式 / How Stapply collects**：Stapply 对 Workday、Meta、Tesla 用了模拟浏览器的工具来绕过网站的机器人验证。**我们自己的程序不这样做**：我们只下载 Stapply 已经公开的文件，我们读招聘页时遇到机器人验证就跳过、不绕过（见上面的 Workday 一节）。Stapply uses browser-simulating tools on Workday, Meta and Tesla to get past those sites' bot checks. This program does not: it only downloads the files Stapply already published, and when it reads a job board itself and meets a bot check it skips the board.
-- **默认开启 / On by default**：每天第一次打开"今天的岗位"、有新数据时，网页弹窗并开始下载，可以当天停或长期关；没开网页时不会自己开始。只用命令行跑 `run.py` 不会下载。The first time Today is opened each day, if there is new data, a pop-up says so and the download starts; it can be stopped for the day or turned off. No download starts while no page is open, and running `run.py` by hand downloads none of it.
-- **怎么关 / How to turn it off**：在弹窗里点「以后不要大公司岗位」，或在「我的档案」里关掉。关掉后来自这里的岗位会从岗位库移除（你标过想投、已投、不合适的保留），之后的刷新也不会再带回来。Press "No more big-company jobs" in the pop-up, or switch it off on the profile page; the jobs from it are removed (those you marked Want, Applied or Not a fit stay) and later refreshes do not bring them back.
+- **默认开启 / On by default**：每天第一次打开"岗位库"、有新数据时，网页弹窗问你要不要下载，点「下载」才开始（勾了"以后自动更新"的，之后直接开始），可以当天停或长期关；没开网页时不会自己开始。只用命令行跑 `run.py` 不会下载。The first time the job library is opened each day, if there is new data, a pop-up asks, and the download starts when you press Download (or by itself once you chose automatic updates); it can be stopped for the day or turned off. No download starts while no page is open, and running `run.py` by hand downloads none of it.
+- **怎么关 / How to turn it off**：在弹窗里点「以后都不下载」，或在「设置 › 大公司岗位」里关掉。关掉后来自这里的岗位会从岗位库移除（你标过想投、已投、不合适的保留），之后的刷新也不会再带回来。Press "Never download" in the pop-up, or switch it off under "Big-company jobs" in Settings; the jobs from it are removed (those you marked Want, Applied or Not a fit stay) and later refreshes do not bring them back.
 - **我们不对外另发 / We do not republish it**：这份数据只在你的电脑上下载、筛选、使用；我们不把它或筛好的结果另外发给任何人。It is downloaded and used on your computer only; this project does not republish it or the filtered result.
 - **怎么合进来 / How it is merged**：网页后台的读取程序（Node）把筛过的岗位写到 `pipeline/.work/extra/`（`jobs.jsonl.gz` 和 `meta.json`），处理这部分数据时，`run.py` 只读这两个文件，不会去 Stapply 下载。没有 `meta.json`（没开过）时，`run.py` 和以前完全一样。The app's Node reader leaves the filtered jobs in `pipeline/.work/extra/`; for this data, `run.py` only reads those two files and never downloads from Stapply. Without `meta.json` it behaves exactly as before.
   - 同公司同标题两边都有：以我们自己读到的为准（链接、JD、日期都用自己的，原来的 job_key 不变）。Same company and title on both sides: our own reading wins; the job_key cards point at stays.
@@ -196,3 +196,20 @@ python3 pipeline/test_run.py && python3 pipeline/test_build.py && python3 pipeli
 - 只读公开的招聘接口，同时最多 12 个请求；Workday、SmartRecruiters 同一主机的请求至少隔 0.5 秒（Workday 同时最多 6 家公司）；不登录、不提交任何东西。Public read APIs only, at most 12 at a time; Workday and SmartRecruiters requests spaced 0.5 s apart.
 - 不碰网页的数据库：只写文件，由网页导入。It never opens the app's database: it writes files the app imports.
 - 一个岗位从文件里消失，不会被删：标成"已关闭"，保留 14 天，你已经在准备的申请不会断。A job that left is marked closed and kept 14 days.
+
+## 慢的招聘页 / Slow job boards
+
+读招聘页和整理入库是分开的两半，网页分开跑，已经在电脑上的岗位不用等最慢的那几家：
+Reading the boards and building the files are two halves; the app runs them apart, so jobs already on this computer do not wait for the slowest board:
+
+```bash
+python3 pipeline/run.py --read-only     # 只读招聘页，存进缓存 / only read the boards into the cache
+python3 pipeline/run.py --build-only    # 只用缓存整理，不联网 / only build from the cache, no internet
+```
+
+- 上次读得慢的、Workday 和 SmartRecruiters 放最后读。一家最多等 90 秒（后两种 6 分钟），全部最多 20 分钟（`--max-minutes`）。
+  Boards that were slow last time, Workday and SmartRecruiters are read last. One board gets 90 seconds (those two: 6 minutes), the whole read 20 minutes.
+- 到时没读到的记在 `pipeline/.work/slow_boards.json`，下次再读。它的岗位原样保留，**不会被当成已下架**。
+  What was not read in time is written to `pipeline/.work/slow_boards.json` and read the next time. Its jobs stay as they are; they are **not** marked closed.
+- 中途停掉、断网、重启都没关系：每个文件先写到临时文件再换过去，下次接着读。
+  Stopping half way, losing the network or restarting is fine: every file is written beside and then swapped in, and the next run carries on.

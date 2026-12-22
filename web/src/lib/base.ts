@@ -1,7 +1,7 @@
 import "server-only";
 import { json, one } from "./db";
 import { factsOnFile, getFacts, getProfile, stamp } from "./feed";
-import { asStored, asWritten, check, filledIn, moment, plainResume, stillRight, takenBack, tidy, type Kept } from "./resume";
+import { asStored, asWritten, check, filledIn, moment, notPlaced, plainResume, stillRight, takenBack, tidy, type Kept } from "./resume";
 import { skillsIn } from "./vocab";
 import type { Issue, Resume } from "./types";
 
@@ -53,6 +53,7 @@ export async function makeBase(userId: string): Promise<Omit<Base, "stale" | "at
   // the same clean-up and checks as a tailored resume (lib/resume.ts): a location or link the facts and header do not
   // hold is taken out, and whatever is still unbacked is listed
   const resume = tidy(filledIn(plainResume(all), all, p), all, p);
-  const content = { ...asWritten(resume, read), gaps: [] as string[], issues: check(resume, all, p, { skillsIn }), mode: "no_ai", made_at: new Date().toISOString() } as Base["content"];
+  const left = notPlaced(all);
+  const content = { ...asWritten(resume, read), gaps: left ? [left[p?.locale === "en" ? "en" : "zh"]] : [] as string[], issues: check(resume, all, p, { skillsIn }), mode: "no_ai", made_at: new Date().toISOString() } as Base["content"];
   return { version: (await keepBase(userId, content, from))?.version ?? (last?.version ?? 0) + 1, content };
 }

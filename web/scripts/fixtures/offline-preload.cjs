@@ -36,6 +36,15 @@ const MEM = { ...FORM, questions: [
   { label: "Preferred work location", required: true, fields: [{ name: "question_26", type: "input_text" }] },
 ] };
 
+// board "letter" has an optional place for a cover letter, a sponsorship question in words no rule knows, and "worked here before" (cover-flow.test.mjs)
+const LETTER = { ...FORM, questions: [
+  ...FORM.questions.filter((q) => !/question_[78]/.test(q.fields[0].name)),
+  { label: "Cover Letter", required: false, fields: [{ name: "cover_letter", type: "input_file" }, { name: "cover_letter_text", type: "textarea" }] },
+  { label: "Is company sponsorship necessary for you to take this job?", required: true, fields: [yn("question_30")] },
+  { label: "Have you previously been employed by Letter Works or any of its subsidiaries?", required: true, fields: [yn("question_31")] },
+] };
+const BOARDS = { co8: OPEN, mem: MEM, letter: LETTER };
+
 globalThis.fetch = async function offlineFetch(input, init) {
   const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
   if (url.hostname === "127.0.0.1" || url.hostname === "localhost") return real(input, init);
@@ -43,6 +52,6 @@ globalThis.fetch = async function offlineFetch(input, init) {
   if (log) fs.appendFileSync(log, `${method} ${url.href}\n`);
   // board "unreadable": a form that cannot be read (the 404 a closed or moved posting gives)
   if (url.hostname === "boards-api.greenhouse.io" && /\/v1\/boards\/(?!unreadable\/)[^/]+\/jobs\/\d+$/.test(url.pathname))
-    return new Response(JSON.stringify(url.pathname.includes("/boards/co8/") ? OPEN : url.pathname.includes("/boards/mem/") ? MEM : FORM), { status: 200, headers: { "content-type": "application/json" } });
+    return new Response(JSON.stringify(BOARDS[url.pathname.split("/")[3]] ?? FORM), { status: 200, headers: { "content-type": "application/json" } });
   return new Response("not found (offline test)", { status: 404 });
 };

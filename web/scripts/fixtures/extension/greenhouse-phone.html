@@ -1,0 +1,52 @@
+<!doctype html>
+<!-- A made-up Greenhouse form whose phone has a country dropdown of its own (id "country", a react-select style list: the element
+     that shows the choice exists only once something is chosen) next to a phone box. The box behaves like a national-number widget:
+     with the United States chosen it drops a "+" and shows the rest with brackets added, so a leading country code 1 stays in the
+     box as an extra "1". It does so when the number is typed and again when the country changes. With another country, or "+86 ...",
+     the number stays as written. window.__country (set before the page loads) is a country that is already chosen. -->
+<html><body>
+<form id="application-form" onsubmit="window.__submitted = true; return false">
+  <div class="field-wrapper"><label for="first_name">First Name*</label><input id="first_name" type="text"></div>
+  <div class="field-wrapper"><label for="phone">Phone</label>
+    <div class="phone-input">
+      <div class="select__control"><input id="country" role="combobox" aria-autocomplete="list" aria-label="Country"></div>
+      <input id="phone" type="tel">
+    </div></div>
+  <div class="field-wrapper"><label for="address_country">Country of residence</label>
+    <select id="address_country"><option value="">Select...</option><option value="1">United States</option></select></div>
+  <button type="submit">Submit application</button>
+</form>
+<script>
+  const phone = document.getElementById("phone"), combo = document.getElementById("country");
+  const shown = () => combo.parentElement.querySelector(".select__single-value");
+  const country = () => (shown() ? shown().textContent : "");
+  function format() {
+    const raw = phone.value;
+    if (!raw || country() !== "United States" || /^\+(?!1)/.test(raw.trim())) return;      // another country's number stays as written
+    const d = raw.replace(/\D/g, "");
+    const nat = d.length === 11 && d[0] === "1" ? d.slice(1) : d;
+    const f = nat.length === 10 ? `(${nat.slice(0, 3)}) ${nat.slice(3, 6)}-${nat.slice(6)}` : nat;
+    phone.value = d.length === 11 && d[0] === "1" ? `1 ${f}` : f;       // the extra "1" this form shows for a number that begins with the code
+  }
+  function pick(name) {
+    if (!shown()) { const v = document.createElement("div"); v.className = "select__single-value"; combo.parentElement.appendChild(v); }
+    shown().textContent = name;
+    format();
+  }
+  if (window.__country) pick(window.__country);
+  phone.addEventListener("input", format);
+  const list = document.createElement("div");
+  list.className = "select__menu";
+  document.body.appendChild(list);
+  combo.addEventListener("input", () => {
+    list.innerHTML = "";
+    if (!combo.value) return;
+    for (const o of ["United States", "China", "United Kingdom"].filter((o) => o.toLowerCase().includes(combo.value.toLowerCase()))) {
+      const d = document.createElement("div");
+      d.className = "select__option"; d.setAttribute("role", "option"); d.textContent = o;
+      d.addEventListener("click", () => { pick(o); combo.value = ""; list.innerHTML = ""; });
+      list.appendChild(d);
+    }
+  });
+</script>
+</body></html>

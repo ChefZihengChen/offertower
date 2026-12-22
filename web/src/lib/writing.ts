@@ -56,6 +56,9 @@ export const DEFAULTS: Record<Area, Def[]> = {
     d("a3", "Answer the form's questions from the closest facts; answer every one that can be answered rather than leaving it to the user.",
       "申请表上的题，用最接近的事实来答；能答的都答上，不空着留给你。",
       "Answer the form's questions from your closest facts. Answer every one that can be answered instead of leaving it for you."),
+    d("a4", "cover_letter: three short paragraphs, 150 to 250 words in all: the job and why it interests the user, one or two facts that match it, a short last line.",
+      "求职信（cover letter）写三小段，一共 150 到 250 个词：应聘哪个岗位、为什么感兴趣；一两件对得上的事；一句简短的结尾。",
+      "Write the cover letter in three short paragraphs, 150 to 250 words in all: the job and why it interests you, one or two facts that match it, and a short last line."),
   ],
 };
 
@@ -72,7 +75,7 @@ export const LOCKED: { for: "both" | Area; zh: string; en: string }[] = [
   { for: "resume", zh: "一页美式简历；不写签证身份、年龄、照片、国籍、语言考试成绩。", en: "One-page US resume; no visa status, age, photo, nationality or language test scores." },
   { for: "resume", zh: "技能水平照你说的写。", en: "Skill levels as you described them." },
   { for: "answers", zh: "答案用英文。", en: "Answers are in English." },
-  { for: "answers", zh: "身份、工作许可、担保、签名这类题，留给你本人答。", en: "Questions about identity, work authorization, sponsorship or signatures are left for you to answer." },
+  { for: "answers", zh: "身份、工作许可、担保、签名这类题，AI 不替你答：档案里有答案的由程序按档案填并标黄，其余留给你本人。", en: "AI never answers questions about identity, work authorization, sponsorship or signatures: the app fills what your profile settles and marks it yellow, and the rest is yours." },
 ];
 export const lockedFor = (area: Area) => LOCKED.filter((l) => l.for === "both" || l.for === area).map(({ zh, en }) => ({ zh, en }));
 

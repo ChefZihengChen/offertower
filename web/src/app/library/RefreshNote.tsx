@@ -144,10 +144,11 @@ export function RefreshNote({ locale, initial, resort }: { locale: Locale; initi
 
   // ---------------------------------------------------------------- what the buttons do
   const close = () => { setOffer(null); setBegan(false); setErr(""); };
-  async function shown() {
-    // (the key is still called "shown" on the wire; since DEC-020 it is sent when the user presses "Download", not when the pop-up is drawn)
+  async function shown(wantQuiet?: boolean) {
+    // (the key is still called "shown" on the wire; since DEC-020 it is sent when the user presses "Download", not when the pop-up is drawn;
+    // the box "update automatically from now on" travels with it, so nothing is kept for a question that was not answered with Download)
     setBusy(true);
-    const r = await sendExtra({ shown: true });
+    const r = await sendExtra(typeof wantQuiet === "boolean" && wantQuiet !== x.quiet ? { shown: true, quiet: wantQuiet } : { shown: true });
     setBusy(false);
     if (!r.ok) return setErr(errorText(locale, r.code));
     heard(r.data.extra);

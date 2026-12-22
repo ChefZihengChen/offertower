@@ -109,9 +109,9 @@ test("the writing lists and fact changes: page and AI, the guard around the AI",
   // ---- the lists: the AI
   let l = oj(["prefs", "list"]);
   assert.equal(l.code, 0, l.text);
-  assert.deepEqual([l.out.resume.count, l.out.answers.count, l.out.ready], [7, 3, 0]);
+  assert.deepEqual([l.out.resume.count, l.out.answers.count, l.out.ready], [7, 4, 0]);
   assert.ok(l.out.locked.resume.length >= 5 && l.out.locked.answers.length >= 5);
-  assert.deepEqual(l.out.answers.items.map((i) => [i.n, i.id, i.version]), [[1, "a1", 0], [2, "a2", 0], [3, "a3", 0]]);
+  assert.deepEqual(l.out.answers.items.map((i) => [i.n, i.id, i.version]), [[1, "a1", 0], [2, "a2", 0], [3, "a3", 0], [4, "a4", 0]]);
   for (const it of [...l.out.resume.items, ...l.out.answers.items]) {
     assert.ok(it.is_default && typeof it.zh === "string" && typeof it.en === "string" && it.en !== it.text, `${it.id}: a default carries zh and en`);
   }
@@ -120,22 +120,22 @@ test("the writing lists and fact changes: page and AI, the guard around the AI",
   assert.deepEqual([r.code, r.out.code], [2, "said_required"]);
   r = oj(["prefs", "add", draft("p2.json", { area: "answers", text: "why company and why role: two or three sentences each", said: "from now on two or three sentences are enough" })]);
   assert.equal(r.code, 0, r.text);
-  assert.deepEqual([r.out.added.n, r.out.added.by, r.out.added.said], [4, "ai", "from now on two or three sentences are enough"]);
+  assert.deepEqual([r.out.added.n, r.out.added.by, r.out.added.said], [5, "ai", "from now on two or three sentences are enough"]);
   assert.equal(oj(["prefs", "add", draft("p3.json", { area: "nothing", text: "x", said: "x" })]).out.code, "bad_area");
   assert.equal(oj(["prefs", "add", draft("p4.json", { area: "resume", text: "x".repeat(201), said: "x" })]).out.code, "too_long");
   assert.equal(oj(["prefs", "add", draft("p5.json", { area: "resume", text: "my key is sk-ant-" + "a1B2c3D4".repeat(4), said: "x" })]).out.code, "looks_like_key");
   // the page sees it at once, with who and what was said
   let ans = await list("answers");
-  assert.deepEqual([ans.count, ans.items[3].by, ans.ai_today], [4, "ai", { added: 1, changed: 0, removed: 0 }]);
-  // the user changes item 4 on the page; the AI, who read it before, is refused and told what it says now
-  const ver = ans.items[3].version;
-  assert.equal((await post("/api/writing", { action: "edit", area: "answers", id: ans.items[3].id, version: ver, text: "Two sentences each" })).status, 200);
-  r = oj(["prefs", "edit", draft("p6.json", { area: "answers", n: 4, text: "Three sentences each", version: ver, said: "three please" })]);
+  assert.deepEqual([ans.count, ans.items[4].by, ans.ai_today], [5, "ai", { added: 1, changed: 0, removed: 0 }]);
+  // the user changes item 5 on the page; the AI, who read it before, is refused and told what it says now
+  const ver = ans.items[4].version;
+  assert.equal((await post("/api/writing", { action: "edit", area: "answers", id: ans.items[4].id, version: ver, text: "Two sentences each" })).status, 200);
+  r = oj(["prefs", "edit", draft("p6.json", { area: "answers", n: 5, text: "Three sentences each", version: ver, said: "three please" })]);
   assert.deepEqual([r.code, r.out.code, r.out.current.text, r.out.current.version], [2, "changed", "Two sentences each", ver + 1]);
-  r = oj(["prefs", "edit", draft("p7.json", { area: "answers", n: 4, text: "Three sentences each", version: ver + 1, said: "three please" })]);
+  r = oj(["prefs", "edit", draft("p7.json", { area: "answers", n: 5, text: "Three sentences each", version: ver + 1, said: "three please" })]);
   assert.equal(r.code, 0, r.text);
   // a page that saves the old version: it is told, nothing is written over
-  let stale = await post("/api/writing", { action: "edit", area: "answers", id: ans.items[3].id, version: ver + 1, text: "Stale words" });
+  let stale = await post("/api/writing", { action: "edit", area: "answers", id: ans.items[4].id, version: ver + 1, text: "Stale words" });
   assert.deepEqual([stale.status, (await stale.json()).current.text], [409, "Three sentences each"]);
   // delete by the AI, and the page says "gone" to a save of that item
   r = oj(["prefs", "remove", draft("p8.json", { area: "answers", n: 1, version: 0, said: "the first one is not needed" })]);
@@ -172,8 +172,8 @@ test("the writing lists and fact changes: page and AI, the guard around the AI",
   assert.equal(task.code, 0, task.text);
   assert.equal(task.out.writing.resume.length, 8);
   assert.equal(task.out.writing.resume.at(-1), "Put SQL first in skills");
-  assert.equal(task.out.writing.answers[2], "Three sentences each");
-  assert.equal(task.out.writing.answers.length, 3);
+  assert.equal(task.out.writing.answers[3], "Three sentences each");
+  assert.equal(task.out.writing.answers.length, 4);
   assert.ok(task.out.writing.resume[0].startsWith("Bullets: a short bold heading"), "an untouched default is the English sentence");
   assert.match(task.out.rules, /the rule above wins/);
   assert.ok(!task.out.rules.includes("One to four bullets per role"));

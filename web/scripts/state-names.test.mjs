@@ -26,7 +26,9 @@ test("every state button reads like the place box in both languages; the two oth
   assert.equal(L.PLACES.NJ.zh, "New Jersey (NJ)");
   assert.equal(L.PLACES.DC.en, "Washington, DC");
   assert.deepEqual(L.PLACES.anywhere, { zh: "不限", en: "Anywhere" });
-  assert.deepEqual(L.PLACES.remote, { zh: "远程", en: "Remote" });
+  assert.deepEqual(L.PLACES.remote, { zh: "Remote", en: "Remote" });
+  // how the work is done is in English in the Chinese pages too
+  for (const [k, v] of Object.entries({ onsite: "On-site", hybrid: "Hybrid", remote: "Remote" })) assert.deepEqual(L.WORKPLACE[k], { zh: v, en: v });
 });
 
 test("a new reason names the state the new way", () => {
@@ -57,9 +59,11 @@ test("a reason stored the old way is shown the new way; nothing else in it chang
 });
 
 test("parts that only look like a state are left alone", () => {
-  const same = { zh: "是你选的数据方向；在加州工作的人很多；在 加州；在远程；岗位写的是远程，地点列的是 CA / NY；符合你的求职条件",
+  const same = { zh: "是你选的数据方向；在加州工作的人很多；在 加州；在远程；岗位写的是 remote，地点列的是 CA / NY；符合你的求职条件",
     en: "In data analytics, a direction you chose; In California, mostly; In Remote; in California; Listed as remote, with CA / NY as its location" };
   assert.deepEqual(freshReason(same), same);
+  // a stored reason with the old word reads like a new one
+  assert.equal(freshReason({ zh: "是你选的数据方向；岗位写的是远程，地点列的是 CA / NY；岗位写的是远程", en: "" }).zh, "是你选的数据方向；岗位写的是 remote，地点列的是 CA / NY；岗位写的是 remote");
   // a part is the whole segment: "In New York" inside a longer part does not count
   assert.deepEqual(freshReason({ zh: "岗位在加州", en: "Lists SQL; In New York City" }), { zh: "岗位在加州", en: "Lists SQL; In New York City" });
 });

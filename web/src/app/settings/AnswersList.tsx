@@ -47,7 +47,8 @@ const dayText = (locale: Locale, d: string) => {
   return locale === "en" ? `${MONTHS_EN[m - 1]} ${dd}, ${y}` : `${y}年${m}月${dd}日`;
 };
 
-export function AnswersList({ locale, initial, places, never, neverNote }: { locale: Locale; initial: AnswersData; places: string; never: { key: string; name: L }[]; neverNote: L }) {
+/** only: just these kinds, in this order, without groups and without what is never remembered (the onboarding page). */
+export function AnswersList({ locale, initial, places = "", never = [], neverNote, only }: { locale: Locale; initial: AnswersData; places?: string; never?: { key: string; name: L }[]; neverNote?: L; only?: string[] }) {
   const t = tFor(locale);
   const root = useRef<HTMLDivElement>(null);
   const [items, setItems] = useState(initial.items);
@@ -294,6 +295,13 @@ export function AnswersList({ locale, initial, places, never, neverNote }: { loc
 
   const byGroup = GROUPS.map((g) => ({ ...g, list: g.keys.length ? g.keys.map((k) => items.find((i) => i.key === k)).filter((i): i is AnswerItem => !!i)
     : items.filter((i) => !GROUPS.some((x) => x.keys.includes(i.key))) })).filter((g) => g.list.length > 0);
+  if (only) return (
+    <div ref={root} data-your-answers className="max-w-4xl">
+      <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+        {only.map((k) => items.find((i) => i.key === k)).filter((i): i is AnswerItem => !!i).map((i) => row(i))}
+      </ul>
+    </div>
+  );
   return (
     <div ref={root} data-your-answers className="max-w-4xl">
       {common && (
@@ -315,7 +323,7 @@ export function AnswersList({ locale, initial, places, never, neverNote }: { loc
       </div>
       <div className="mt-4 rounded-lg bg-slate-50 px-4 py-3 text-xs leading-5 text-slate-600" data-never>
         <p><span className="font-medium text-slate-700">{t("永远不记的题：", "Never remembered: ")}</span>{never.map((n) => word(n.name)).join(locale === "zh" ? "、" : ", ")}{t("。", ".")}</p>
-        <p className="mt-0.5">{word(neverNote)}{" "}{t("担保和工作许可的答案在上面的", "Sponsorship and work authorization are in ")}<a href="#form-answers" className={link}>{t("「申请表固定答案」", "Standard form answers")}</a>{t("。", " above.")}</p>
+        <p className="mt-0.5">{neverNote && word(neverNote)}{" "}{t("担保和工作许可的答案在上面的", "Sponsorship and work authorization are in ")}<a href="#form-answers" className={link}>{t("「申请表固定答案」", "Standard form answers")}</a>{t("。", " above.")}</p>
       </div>
     </div>
   );

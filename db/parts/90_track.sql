@@ -63,6 +63,10 @@ create index if not exists card_updates_email_key on public.card_updates(email_k
 -- the next day; why_stage = the step it was last read as) or "reread_job" (the same email now names other jobs). Null for every other question.
 alter table public.card_updates add column if not exists why text check (why is null or why in ('reread_stage', 'reread_job'));
 alter table public.card_updates add column if not exists why_stage text check (why_stage is null or why_stage in ('applied', 'assessment', 'interview', 'offer', 'rejected', 'dropped'));
+-- new_job: {"company", "title"} as a letter that confirms an application names them. Only on rows made from such a letter (to_stage 'applied',
+-- source 'ai_email'): the waiting job it marked as applied, the job it made (cards.source = 'mail'), or the question it left for the user. With it the
+-- same letter, or a second one about the same application, is recognised, also after the user took it back (the job it made is gone then, card_id is null).
+alter table public.card_updates add column if not exists new_job jsonb;
 create index if not exists card_updates_card on public.card_updates(card_id, id);
 create index if not exists card_updates_user_status on public.card_updates(user_id, status);
 

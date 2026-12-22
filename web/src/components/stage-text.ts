@@ -101,6 +101,7 @@ export function whereWord(t: T, where: string): string {
   if (!where || where === "resume") return t("整份简历", "The whole resume");
   if (where === "why_company") return t("「为什么想加入这家公司」的答案", "The answer to \"Why this company?\"");
   if (where === "why_role") return t("「为什么想做这个岗位」的答案", "The answer to \"Why this role?\"");
+  if (where === "cover_letter") return t("求职信（cover letter）", "The cover letter");
   if (where.startsWith("answers.")) return t("申请表上一道题的答案", "An answer on the application form");
   const en = /^english\.(\d+)$/.exec(where);
   if (en) return t(`事实 #${en[1]} 的英文写法`, `The English of fact #${en[1]}`);

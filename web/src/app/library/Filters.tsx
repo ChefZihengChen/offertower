@@ -96,7 +96,7 @@ export function Filters({ locale, filters, sort, place, mine, changes, clear }: 
             <label htmlFor={`${id}-place`} className={label}>{t("地点", "Place")}</label>
             {/* keyed by what was searched, so the box shows the place of this page after every search */}
             <PlaceBox key={`${place.value}|${place.label}`} id={`${id}-place`} name="place" value={place.value} label={place.label} locale={locale} changed={!!filters.place} className="w-full"
-              placeholder={mine?.places ? t(`我的地点：${mine.places}`, `My places: ${mine.places}`) : t("城市、州或远程", "City, state or remote")} />
+              placeholder={mine?.places ? t(`我的地点：${mine.places}`, `My places: ${mine.places}`) : t("城市、州或 remote","City, state or remote")} />
           </div>
         </div>
         <button className={`${btn.primary} order-2 sm:order-5 sm:w-full md:w-auto`}>{t("搜索", "Search")}</button>

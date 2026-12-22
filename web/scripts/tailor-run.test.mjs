@@ -747,7 +747,7 @@ test("a result that comes in late changes nothing at all", async () => {
   await pg.query("insert into packs (card_id, user_id, mode, resume) values ($1, $2, 'plain', '{\"old\": true}')", [card, U]);
   const fact = (await one("insert into facts (user_id, kind, content, confirmed) values ($1, 'skill', '{\"statement\": \"x\"}', true) returning id::int", [U])).id;
   const task = (await one("insert into tasks (user_id, kind, card_id, auto_state, auto_run) values ($1, 'tailor', $2, 'running', 3) returning id::int", [U, card])).id;
-  const hand = async (run, of = "x") => (await one(sql, [task, run, JSON.stringify([{ id: fact, en: "y", of }]), "[]", true, '{"new": true}', "[]", "[]", "[]", "digest"])).n;
+  const hand = async (run, of = "x") => (await one(sql, [task, run, JSON.stringify([{ id: fact, en: "y", of }]), "[]", true, '{"new": true}', "[]", "[]", "[]", "digest", null, null])).n;
   const now = () => one(`select p.resume, p.mode, p.version::int, p.made_from, f.content->>'en' as en, (select count(*)::int from form_drafts) as drafts from packs p, facts f where p.card_id = $1 and f.id = $2`, [card, fact]);
   const before = await now();
   for (const [what, change] of [["an earlier run", "auto_run = 4"], ["paused", "auto_state = 'paused'"], ["failed", "auto_state = 'failed'"], ["taken back", "status = 'cancelled', auto_state = null"]]) {
@@ -866,7 +866,8 @@ test("the page tailors with the user's own AI, end to end", { timeout: 900_000, 
       assert.doesNotMatch(c.input, /lin\.zhou@demo\.local|\(555\)/, "no email, no phone");
     }
     assert.ok(JSON.parse(w.input).posting.length > 50);
-    assert.deepEqual(Object.keys(JSON.parse(v.input)), ["lines"], "the reviewer gets lines and facts, not the posting");
+    // all_facts: what the notes on gaps are held against
+    assert.deepEqual(Object.keys(JSON.parse(v.input)), ["lines", "all_facts"], "the reviewer gets lines and facts, not the posting");
     const st = await read("/api/apply/status");
     assert.deepEqual([st.tailoring, st.paused, st.ready, st.saved, st.failed], [0, 0, 1, 0, 0]);
     assert.deepEqual(st.cards.map((c) => [c.id, c.stage, c.auto]), [[first, "ready", null]]);

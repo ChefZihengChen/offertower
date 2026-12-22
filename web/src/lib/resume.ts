@@ -1,7 +1,8 @@
 // What the base resume and every tailored resume share: the rules the model writes by, the JSON shape, the check
 // that blocks invented content (PRD "不编造"), and the resume the local demo builds without a model.
-// No imports but types and two plain .mjs files, so a plain Node test can load it (scripts/resume.test.mjs).
+// No imports but types and a few plain files, so a plain Node test can load it (scripts/resume.test.mjs).
 import { asCorrected as corrected, changesSince as changes, leftBehind as left } from "./corrected.mjs";
+import { arrange, levelOf, levelsIn, majorOf, sameStudies, studyDiff, studyKind, studyValue } from "./fact-groups.ts";
 import { placeAsTold, placesBeyond, workplaceOf } from "./place-told.mjs";
 import { citation, degreeAhead, endAsTold, foreignIn, HELD, IN_ENGLISH, jobEndAhead, jobEndOpen, MONTHS, NOT_YET, printable, PUBS, usDate } from "./resume-text.mjs";
 import type { Bullet, Fact, Issue, Profile, Resume, ResumeHeader } from "./types";
@@ -596,13 +597,6 @@ function claimsAt(said: string, citedText: string, lists: [RegExp, RegExp][][], 
 // a promotion in an answer ("I was promoted to full-time analyst")
 const PROMOTED: [RegExp, RegExp][] = [[/\bwas promoted\b|\bpromoted to\b|\bpromotion to\b/, /promot|升职|晋升|转正|提拔/]];
 
-const LEVELS: [string, RegExp][] = [
-  ["phd", /\bph\.?\s?d\b|\bdoctor(ate|al)?\b|博士/],
-  ["master", /\bmasters?\b|\bm\.?\s?(s|a|sc|eng|ba|fa|ph|pa)\b|\bms[a-z]{1,2}\b|硕士|研究生/],
-  ["bachelor", /\bbachelors?\b|\bb\.?\s?(s|a|sc|eng|ba|fa)\b|本科|学士/],
-  ["associate", /\bassociate('s)? (degree|of|in)\b|大专|专科|副学士/],
-];
-const levelsIn = (s: string) => LEVELS.filter(([, re]) => re.test(s)).map(([k]) => k);
 // words of a degree line or an education detail that name no fact of their own
 const EDU_WORDS = new Set(["master", "masters", "bachelor", "bachelors", "science", "arts", "degree", "doctor", "philosophy", "candidate",
   "expected", "major", "minor", "concentration", "relevant", "coursework", "courses", "course", "including", "focus", "gpa", "graduation"]);
@@ -1026,26 +1020,14 @@ export function check(resume: Resume, facts: Fact[], who?: Who | null, opts: Che
  *  (QA P1-5: a chat-only user had facts about their school and an empty profile): the school as the fact names it,
  *  the degree level, and the major when the degree line states one. Null where the facts do not say. */
 export function educationOf(facts: Fact[]): { school: string | null; degree: string | null; major: string | null } {
-  const edu = facts.filter((f) => f.kind === "education" && (f.content.org ?? f.section ?? "").trim());
-  if (!edu.length) return { school: null, degree: null, major: null };
+  const named = facts.filter((f) => f.kind === "education" && (f.content.org ?? f.section ?? "").trim());
+  if (!named.length) return { school: null, degree: null, major: null };
+  // a grade, a course or a lone graduation date has no degree to read
+  const degrees = named.filter((f) => studyKind(f) === "degree"), edu = degrees.length ? degrees : named;
   const when = (f: Fact) => `${!f.content.end || PRESENT.test(f.content.end) ? "9999" : f.content.end} ${f.content.start ?? ""}`;
   const f = [...edu].sort((a, b) => when(b).localeCompare(when(a)))[0];
-  const line = (f.content.role ?? "").replace(/[（(].*?[)）]/g, " ").trim();
-  const level = levelsIn(norm(line))[0] ?? levelsIn(norm(`${f.content.statement} ${f.content.en ?? ""}`))[0] ?? null;
-  let major = "";
-  const after = /\b(?:in|of)\s+(?!(?:science|arts|engineering|philosophy|business administration)\b)([^,;]+)$/i.exec(line);
-  if (/\sin\s/i.test(line)) major = line.slice(line.toLowerCase().lastIndexOf(" in ") + 4).split(/[,;]/)[0];
-  else if (NOT_LATIN.test(line)) major = line.replace(/硕士研究生|博士研究生|硕士|博士|本科|学士|研究生|学位|专业|在读|理学|工学|文学/g, "");
-  else if (after) major = after[1];
-  else {
-    const rest = line.replace(/^(b\.?s\.?c?|b\.?a|m\.?s\.?c?|m\.?a|m\.?eng|b\.?eng|ph\.?d|bachelor'?s?|master'?s?|doctorate)\b\.?[\s,:-]*(of (science|arts|engineering|philosophy)\b)?[\s,:-]*(degree\b)?[\s,:-]*/i, "");
-    if (rest !== line) major = rest;
-    // "studying Computer Science" with no degree named: the role is the subject itself
-    else if (line && !level && /\b(study|studying|studies|studied|major|majoring|majored)\b|专业|主修/.test(norm(`${f.content.statement} ${f.content.en ?? ""}`))) major = line;
-  }
-  major = major.trim().replace(/[.。]$/, "");
-  return { school: (f.content.org ?? f.section ?? "").trim() || null, degree: level === "associate" ? "other" : level,
-           major: major.length >= 2 && major.length <= 80 ? major : null };
+  const level = levelOf(f);
+  return { school: (f.content.org ?? f.section ?? "").trim() || null, degree: level === "associate" ? "other" : level, major: majorOf(f) };
 }
 
 /** A model's answer with what constrained output now and then leaves behind taken off: closing characters at the
@@ -1162,25 +1144,40 @@ function writtenBase(base: (Resume & { mode?: string }) | null | undefined, fact
   return { resume, problems: check(resume, facts, who) };
 }
 
+/** What the facts as written cannot put on a resume because nobody said where it belongs (lib/fact-groups.ts): said to the user, never guessed. */
+export function notPlaced(facts: Fact[]): { zh: string; en: string } | null {
+  const n = arrange(facts).loose.reduce((k, l) => k + l.facts.length, 0);
+  return n ? { zh: `有 ${n} 条成果或成绩不知道属于哪一段经历，没有印在这份简历上。到「我的档案」的「事实」里选好放到哪一段，再重新生成。`,
+    en: `${n} ${n === 1 ? "accomplishment or grade is" : "accomplishments or grades are"} not under any experience, so ${n === 1 ? "it is" : "they are"} not on this resume. Choose where under Facts in your profile, then rebuild.` } : null;
+}
+
 export function plainResume(facts: Fact[]): Resume {
-  const edu = facts.filter((f) => f.kind === "education");
+  // what was done stands under the one place it was done at: two jobs at one company do not both print it
+  const { under } = arrange(facts), at = (f: Fact) => under.get(f.id) ?? [];
+  // a degree told in two facts that contradict each other in nothing prints once
+  const twice = sameStudies(facts).filter(([a, b]) => !Object.keys(studyDiff(a, b).differ).length);
+  const edu = facts.filter((f) => f.kind === "education" && studyKind(f) !== "detail" && !twice.some(([, b]) => b.id === f.id)).map((f) => {
+    const all = [f, ...twice.filter(([a]) => a.id === f.id).map(([, b]) => b)];
+    const first = (k: "role" | "start" | "end") => all.map((x) => studyValue(x, k)).find(Boolean) ?? null;
+    return { f, ids: all.map((x) => x.id), role: first("role") ?? f.content.role ?? "", start: first("start"), end: first("end"), said: all.map((x) => x.content.statement).join(" "), parts: all.flatMap(at) };
+  });
   const exp = facts.filter((f) => f.kind === "experience");
-  const done = facts.filter((f) => f.kind === "accomplishment");
   const proj = facts.filter((f) => f.kind === "project");
   const skills = facts.filter((f) => f.kind === "skill");
   const langs = facts.filter((f) => f.kind === "language");
   const papers = facts.filter((f) => f.kind === "publication");   // papers, posters, patents: the Publications section, one line each, as the user said it
   const bullet = (f: Fact): Bullet => ({ heading: (f.content.role || f.kind).slice(0, 40), text: f.content.statement, fact_ids: [f.id] });
   return {
-    education: edu.map((f) => ({ school: f.content.org ?? f.section ?? "", degree: f.content.role ?? "", location: null,
-      start: usDate(f.content.start), end: endAsTold(f.content.end, f.content.statement, f.content.role) ?? (degreeAhead(f.content.statement, f.content.role).word ? "Present" : null), details: [], fact_ids: [f.id] })),
+    education: edu.map(({ f, ids, role, start, end, said, parts }) => ({ school: f.content.org ?? f.section ?? "", degree: role, location: null,
+      start: usDate(start), end: endAsTold(end, said, role) ?? (degreeAhead(said, role).word ? "Present" : null),
+      details: parts.slice(0, 4).map((x) => x.content.statement), fact_ids: [...ids, ...parts.slice(0, 4).map((x) => x.id)] })),
     experience: exp.map((f) => ({
       org: f.content.org ?? f.section ?? "", title: f.content.role ?? "", location: null, start: usDate(f.content.start), end: usDate(f.content.end),
       fact_ids: [f.id],
-      bullets: done.filter((d) => lc(d.content.org ?? d.section) === lc(f.content.org ?? f.section)).slice(0, 4).map(bullet),
+      bullets: at(f).slice(0, 4).map(bullet),
     })),
     projects: proj.map((f) => ({ name: f.content.org ?? f.section ?? f.content.role ?? "Project", start: usDate(f.content.start),
-      end: usDate(f.content.end), link: null, fact_ids: [f.id], bullets: [bullet(f)] })),
+      end: usDate(f.content.end), link: null, fact_ids: [f.id], bullets: [f, ...at(f).slice(0, 3)].map(bullet) })),
     skills: [
       ...(skills.length ? [{ category: "Skills", items: skills.map((f) => f.content.statement.replace(/^skills?:\s*/i, "")), fact_ids: skills.map((f) => f.id) }] : []),
       ...(langs.length ? [{ category: "Languages", items: langs.map((f) => f.content.statement), fact_ids: langs.map((f) => f.id) }] : []),

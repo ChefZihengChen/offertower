@@ -5,6 +5,7 @@ import { guard } from "./index";
 import { stopBody } from "./stop-texts.mjs";
 import { refreshPii } from "./pii";
 import { code, type Actor, type UndoSpec } from "./core.ts";
+import { clientOf } from "./log-read.ts";
 import { trackCards, undoSpecs } from "./undo-specs.ts";
 import { CATS } from "../answers.ts";
 
@@ -19,7 +20,9 @@ import { CATS } from "../answers.ts";
 
 export type Kind = "read" | "private_read" | "write" | "meta";
 export type Spec = { action: string; kind: Kind; undo?: (userId: string, body: Record<string, unknown>, ctx: Ctx) => Promise<Omit<UndoSpec<Out>, "status">> };
-export type Ctx = { userId: string; subject: string | null; cmd: string[]; body: Record<string, unknown> | null };
+export type Ctx = { userId: string; subject: string | null; cmd: string[]; body: Record<string, unknown> | null;
+  /** the AI tool `node oj.mjs` says it was started by (the header x-oj-client): one of log-read.ts CLIENTS, anything else is left out */
+  client?: string | null };
 
 const UNDO = undoSpecs(one);
 
@@ -79,7 +82,7 @@ export async function runCommand(key: string, ctx: Ctx & { reveal?: boolean }, h
   const action = actionOf(spec, key, ctx.cmd, ctx.reveal === true);
   if (spec.kind === "meta") return handler();
   const actor: Actor = "chat_ai";
-  const b = await guard.begin({ actor, action, subject: ctx.subject, tool: "oj" });
+  const b = await guard.begin({ actor, action, subject: ctx.subject, tool: "oj", trigger: "chat", client: clientOf(ctx.client) });
   if (!b.ok) {
     if (b.code === "stopped") return { status: 422, body: refusedBody(b.scope, b.level) };
     return { status: 422, body: { ok: false, code: b.code, message: b.code === "log_failed" ? "The action could not be recorded, so it was not done. Nothing changed." : "Not done." } };

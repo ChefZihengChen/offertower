@@ -5,6 +5,7 @@
 import { outbound } from "./guard/outbound.ts";
 import type { Agreed, Profile, Told } from "./types";
 import { asideIn, askedInForeign, foreignIn, IN_ENGLISH, NO_ASIDE } from "./resume-text.mjs";
+import { STATE_NAMES as US_STATES } from "./place-text.mjs";
 import type { VoluntaryAnswers } from "./voluntary";
 import { exactYesNoOption, isoDay, isPastPay, OTHER_UNIT, recognizeAnswers, salaryFill, yesNo, type Memory } from "./answers.ts";
 
@@ -12,14 +13,18 @@ export type Ats = "greenhouse" | "ashby" | "lever";
 export type QType = "text" | "textarea" | "select" | "multi" | "file" | "checkbox" | "location" | "date" | "number" | "education";
 /** resume: upload the tailored PDF here. profile: answered from the profile by fixed rules. ai: answered by the model
  *  from the user's facts. user: the user decides (voluntary self-identification, or nothing settles it). consent: an
- *  agreement the user must tick himself. skip: left alone (an optional alternative such as "paste your resume"). */
-export type QKind = "resume" | "profile" | "ai" | "user" | "consent" | "skip";
+ *  agreement the user must tick himself. skip: left alone (an optional alternative such as "paste your resume").
+ *  cover: the cover letter written with the tailored resume goes here: its PDF for a file box, its words for a text box. */
+export type QKind = "resume" | "cover" | "profile" | "ai" | "user" | "consent" | "skip";
 export type Question = {
   id: string; label: string; type: QType; required: boolean; options: string[]; section: string; description: string;
   kind: QKind; value: string; source: string;
   /** "legal" (work authorization or sponsorship) or "voluntary" (a self-identification answer): filled from the profile, so
-   *  the page and the extension mark it for the user to check. Set by withCheck, only on a question that has a value. */
-  check?: "legal" | "voluntary" | "ai" | "memory";
+   *  the page and the extension mark it for the user to check. Set by withCheck, only on a question that has a value.
+   *  "facts": worked out by a rule from the user's facts (worked here before, at least 18). */
+  check?: "legal" | "voluntary" | "ai" | "memory" | "facts";
+  /** What an AI said a work-authorization question asks (never the answer), kept beside the question it was said of: see aiSeen. */
+  legal?: LegalKind;
   /** hint: why the question is the user's, or what a pre-filled answer rests on. draft: a written answer that failed
    *  the fact check, shown for the user to correct and never filled in. fact_ids: what a written answer cites. agreed: the mark the
    *  user called it still right by. */
@@ -52,7 +57,7 @@ export const stripHtml = (s: unknown) =>
 
 type Raw = Omit<Question, "kind" | "value" | "source" | "hint" | "draft" | "fact_ids">;
 /** A stored question as the form gave it, without what an earlier run of the rules put on it. */
-export const rawOf = (x: Question): Raw => ({ id: x.id, label: x.label, type: x.type, required: x.required, options: x.options, section: x.section, description: x.description });
+export const rawOf = (x: Question): Raw => ({ id: x.id, label: x.label, type: x.type, required: x.required, options: x.options, section: x.section, description: x.description, ...(legalKind(x.legal) ? { legal: legalKind(x.legal)! } : {}) });
 const raw = (label: string, type: QType, required: unknown, options: string[] = [], section = "", description = "", id = ""): Raw =>
   ({ label: label.trim(), type, required: !!required, options, section, description, id });
 
@@ -202,8 +207,11 @@ export type Pay = { min: number | null; max: number | null; period: string | nul
 type Edu = { school: string; degree: string; major: string; grad: string; gpa: string };
 /** What the rules may use besides the profile. Everything is optional: a caller that passes nothing (lib/tailor.ts)
  *  gets the careful answer everywhere (no salary, no choice among visa options).
- *  country: "US", another country's name, or "" when unknown. years: years of work the facts show. */
-export type Ctx = { company?: string; country?: string; pay?: Pay | null; expMin?: number | null; years?: number | null; edu?: Partial<Edu> };
+ *  country: "US", another country's name, or "" when unknown. years: years of work the facts show. orgs: every employer, project and
+ *  school of the facts (orgsOf; left out when there are no facts at all). adult: the facts show the user is over 18 (adultOf). */
+export type Ctx = { company?: string; country?: string; pay?: Pay | null; expMin?: number | null; years?: number | null; edu?: Partial<Edu>; orgs?: Org[]; adult?: boolean };
+/** An organisation the facts name. now: the fact says the user is still there. */
+export type Org = { name: string; kind: string; /** still there; left out when the fact gives no end */ now?: boolean };
 /** Why a question was left to the user, or what a pre-filled answer rests on; components/FormQuestions.tsx turns the
  *  code into a sentence in the user's language. */
 export type Hint = { code: string; data?: string; zh?: string; en?: string; now?: string[]; confirm?: string };
@@ -239,6 +247,26 @@ export function eduOf(facts: FactLike[]): Edu {
   const said = [top.content.statement, top.content.quote, ...(top.content.numbers ?? [])].filter(Boolean).join(" ");
   const g = /(?:gpa|grade point average|绩点)[^0-9]{0,12}([0-4]\.\d{1,2})(\s*\/\s*[45](?:\.0+)?)?/i.exec(said);
   return { school: (top.content.org ?? "").trim(), degree, major, grad, gpa: g ? g[1] + (g[2] ?? "").replace(/\s+/g, "") : "" };
+}
+
+/** Every organisation the facts name, for "have you worked here before"; undefined without facts (then nothing can be said). */
+export function orgsOf(facts: FactLike[]): Org[] | undefined {
+  if (!facts.length) return undefined;
+  return facts.flatMap((f) => (f.content.org?.trim() ? [{ name: f.content.org.trim(), kind: f.kind, ...(f.content.end?.trim() ? { now: /present|now|current|至今|现在/i.test(f.content.end) } : {}) }] : []));
+}
+
+/** Do the facts show that the user is over 18? Only what cannot reasonably be otherwise: a master's or doctoral program, a bachelor's
+ *  degree that has ended, or one begun at least three years ago. False: the facts do not say, never "under 18". */
+export function adultOf(facts: FactLike[], today = new Date()): boolean {
+  const now = today.getFullYear() * 12 + today.getMonth();
+  return facts.some((f) => {
+    if (f.kind !== "education") return false;
+    const degree = DEGREES.find(([re]) => re.test(f.content.role ?? ""))?.[1];
+    if (degree === "PhD" || degree === "Master's") return true;
+    if (degree !== "Bachelor's") return false;
+    const s = ym(f.content.start), e = ym(f.content.end);
+    return (!!e && e.y * 12 + (e.m ?? 12) - 1 < now) || (!!s && s.y * 12 + (s.m ?? 12) - 1 <= now - 36);
+  });
 }
 
 /** Years of paid or unpaid work the facts show (kind "experience" with dates), overlapping months counted once. */
@@ -390,10 +418,100 @@ const STATES = new Set("AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA
 const inUS = (location: string) => STATES.has(/,\s*([A-Z]{2})\.?\s*(\d{5})?$/.exec(location.trim())?.[1] ?? "") || /united states|\bU\.?S\.?A?\.?$/.test(location.trim());
 const US_OPTION = /^(the )?(united states( of america)?|u\.?s\.?a?\.?)$/i;
 
+/** Answers a rule works out from the facts or the resume header rather than copies from a field: always shown to be checked. */
+const FROM_FACTS = new Set(["worked_here", "adult", "lives_us"]);
+/** A box for a cover letter and nothing else: a file named so, or a text box whose whole title is that. "Do you have a cover letter?", "In lieu of a cover
+ *  letter, tell us ...", "Resume and cover letter (one file)" are other questions. */
+const COVER_TITLE = /^(?:(?:please|optional|your|a|the|attach|upload|paste|enter|include|add|submit|provide|write|type|us|with|copy|and|or|an?|optionally) )*cover letter(?: (?:optional|required|here|below|text|file|upload|attachment|pdf|if (?:you have one|available|applicable|desired)|doc|docx|or|txt|rtf|box|content))*$/;
+export function isCoverBox(r: Pick<Question, "id" | "label" | "type">): boolean {
+  const title = r.label.toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim();
+  if (r.type === "file") return (/\bcover\s*letter\b/i.test(r.label) || /^cover_?letter$/i.test(r.id)) && !/resume|\bcv\b|sample|portfolio|transcript|reference/i.test(r.label);
+  return ["text", "textarea"].includes(r.type) && (r.id === "cover_letter_text" || COVER_TITLE.test(title));
+}
+/** Put the cover letter in: the words into a text box, nothing beside a file (the PDF goes there). letter null: none was written, and the box is the user's
+ *  (an optional one stays empty). problem: it does not hold against the facts any more, so it is shown and not filled in. */
+export function withCover(qs: Question[], letter: { text: string; problem?: { zh: string; en: string } } | null): Question[] {
+  return qs.map((x) => {
+    if (x.kind !== "cover") return x;
+    if (!letter) return { ...x, kind: x.required ? "user" as const : "skip" as const, value: "", hint: { code: "cover_none" } };
+    if (letter.problem) return { ...x, kind: "user" as const, value: "", hint: { code: "cover_look" } };
+    return x.type === "file" ? { ...x, value: "" } : { ...x, value: x.type === "text" ? letter.text.replace(/\s*\n\s*/g, " ") : letter.text, source: "ai" };
+  });
+}
+
+/** The option for a plain Yes or No:the only one that begins with it, in a list where every line begins with Yes or No. A text box takes the word. */
+function yesNoFor(r: { type: string; options: string[] }, v: "Yes" | "No"): string {
+  if (!r.options.length) return r.type === "text" || r.type === "textarea" ? v : "";
+  if (r.type !== "select" && r.type !== "multi") return "";
+  const real = r.options.filter((o) => !OPT_PLACEHOLDER.test(o.trim()) && !OPT_NO_ANSWER.test(vnorm(o).replace(/[.!]+$/, "")));
+  const hit = real.filter((o) => new RegExp(`^${v}\\b`, "i").test(o.trim()));
+  return hit.length === 1 && real.every((o) => /^(?:yes|no)\b/i.test(o.trim())) ? hit[0] : "";
+}
+
+// "Have you previously been employed by <company> or any of its subsidiaries?": the facts say where the user has worked. Only a question that is
+// this and nothing else: it begins with one of these, names the company (or "us", "here"), and asks about working there, not about applying or dealing with it.
+const EMPLOYED_START = /^(?:have you (?:(?:ever|previously|already|formerly|also|before) )*(?:been (?:(?:previously|formerly|ever) )*(?:employed|an? (?:(?:current|former|previous|past) )?(?:employee|intern|contractor))|worked|interned|contracted)|(?:are|were) you (?:(?:ever|previously|currently|formerly|presently|now|or) )*(?:employed|working|an? (?:(?:current|former|previous|past|prior|or|and|\/) ?)*(?:employee|intern|contractor))|do you (?:currently|presently|now) work)\b/;
+const EMPLOYED_NOT = /\b(?:not|never|no|n't|appl(?:y|ied|ication\w*)|interview\w*|competitors?|customers?|clients?|vendors?|suppliers?|partners?|similar|audit\w*|industry|any other|elsewhere|government|agency|relatives?|family|anyone|someone|friends?|(?:worked|working|work) with)\b/;
+const ONLY_NOW = /\b(?:currently|presently|now|current)\b/, EVER = /\b(?:ever|previous\w*|former\w*|past|before|prior|been)\b/;
+// what a Yes may still stand beside: whose company it is and what belongs to it. A time or a kind of work ("in the last year", "as a contractor") asks more than the facts settle
+const GROUP_WORDS = new Set(("or and any of its our the their a an by at for in to with as is all other one more ever before previously currently formerly past here us we this company organization organisation firm " +
+  "subsidiary subsidiaries affiliate affiliates affiliated company companies entity entities brand brands parent division divisions group related business businesses predecessor predecessors have has you been are were do " +
+  "employed employee worked working work current former previous prior now presently already also").split(" "));
+/** Has the user worked at this company, by their facts? null: not that question, or the facts do not settle it (a name close to the company's, a project done for it). */
+function workedHere(label0: string, c: Ctx): { v: "Yes" | "No"; org?: string } | null {
+  const company = (c.company ?? "").trim(), core = companyWords(company);
+  if (!c.orgs || !core.length || core.some((w) => NOT_A_COMPANY.has(w))) return null;
+  // "If yes, please give dates": nothing to add to a No; to a Yes there is, so that one is the user's
+  const [, head, tail = ""] = /^([^?]*\??)\s*([\s\S]*)$/.exec(straighten(label0).trim()) ?? [];
+  const more = tail.trim();
+  if (!head || (more && !/^\(?if (?:yes|so|applicable)\b[^?]*$/i.test(more))) return null;
+  const s = head.toLowerCase().replace(/'s\b/g, "").replace(/[^a-z0-9'&/ ]+/g, " ").replace(/\s+/g, " ").trim()
+    .replace(/^(?:are|do) you (?:(?:currently|now|presently) )?(?:(?:employed|working|work) )?or have you /, "have you ");   // "Are you currently, or have you ever been, employed by ...?"
+  if (!EMPLOYED_START.test(s) || EMPLOYED_NOT.test(s) || (s.match(/\byou\b/g) ?? []).length !== 1 || /\b(?:if|unless|who|whose)\b/.test(s)) return null;
+  const tokens = s.split(" "), at = tokens.findIndex((_, i) => companySpan(tokens.slice(i), company) > 0);
+  if (at < 0 && !/\b(?:us|here|this company|our company|the company|this organi[sz]ation|our organi[sz]ation)\b/.test(s)) return null;
+  const nowOnly = ONLY_NOW.test(s) && !EVER.test(s);
+  const named = (o: string) => { const w = companyWords(o); return w.length > 0 && w.join("").length > 2 && ` ${companyWords(s).join(" ")} `.includes(` ${w.join(" ")} `); };
+  const mine = c.orgs.filter((o) => sameCompany(o.name, company) || named(o.name));
+  const jobs = mine.filter((o) => o.kind === "experience" || o.kind === "accomplishment");
+  if (jobs.length) {
+    if (nowOnly && !jobs.some((o) => o.now)) return jobs.some((o) => o.kind === "experience") && jobs.every((o) => o.now === false || o.kind !== "experience") ? { v: "No", org: jobs[0].name } : null;   // no end date on file: they may still be there
+    const rest = (at < 0 ? tokens : [...tokens.slice(0, at), ...tokens.slice(at + companySpan(tokens.slice(at), company))]).flatMap((w) => w.split("/"));
+    const other = new Set(jobs.flatMap((o) => companyWords(o.name)));
+    return !more && rest.every((w) => !w || GROUP_WORDS.has(w) || other.has(w)) ? { v: "Yes", org: jobs[0].name } : null;
+  }
+  // a name that shares the company's first word, or holds the whole of it, may be the same house under another name: the user knows, the app does not
+  const near = c.orgs.some((o) => { const w = companyWords(o.name); return ` ${w.join(" ")} `.includes(` ${core.join(" ")} `) || (core[0].length > 3 && !GENERIC_NAME.has(core[0]) && w[0] === core[0]); });
+  return mine.length || near ? null : { v: "No" };
+}
+
+// "Are you at least 18 years old?" and its other plain wordings, and the one that asks it the other way round. No other age.
+const OVER_18 = /^are you (?:currently )?(?:(?:at least|over|above) (?:the age of )?(?:18|eighteen)(?: years)?(?: of age| old)?(?: or (?:older|over|above))?|(?:18|eighteen)(?: years)?(?: of age| old)? (?:or|and) (?:older|over|above)|of legal age to work)$/;
+const UNDER_18 = /^are you (?:currently )?(?:under|below|younger than) (?:the age of )?(?:18|eighteen)(?: years)?(?: of age| old)?$/;
+
+// Where the user lives, from the resume header ("Boston, MA"): whole wordings only, like OWN below.
+const STATE_ASK = /^(?:(?:current )?state(?: of residence)?|(?:in )?(?:what|which) (?:us )?state (?:do you|are you) (?:currently )?(?:live|reside|living|residing|located|based)(?: in)?|state (?:you|where you) (?:currently )?(?:live|reside)(?: in)?)$/;
+const CITY_STATE_ASK = /^(?:(?:what|which) city (?:and|&) state (?:do you|are you) (?:currently )?(?:live|reside|living|residing|located|based)(?: in)?|(?:current )?city (?:and|&) state(?: of residence)?|city state|where do you (?:currently )?(?:live|reside)|where are you currently (?:living|residing))$/;
+const LIVES_US = /^(?:do you (?:currently )?(?:live|reside)|are you (?:currently )?(?:living|residing|located|based))(?: in)? (?:the )?(?:united states(?: of america)?|us|usa)$/;
+const placeWords = (label: string) => straighten(label).toLowerCase().replace(/\bu\.\s?s\.\s?a\.?|\bu\.\s?s\.?/g, "us").replace(/\([^)]*\)/g, " ").replace(/[^a-z& ]+/g, " ").replace(/^\s*please (?:enter|provide|select|indicate) (?:your )?|^\s*your /, "").replace(/\s+/g, " ").trim();
+const stateOf = (location: string) => { const s = /,\s*([A-Z]{2})\.?\s*(?:\d{5})?$/.exec(location.trim())?.[1] ?? ""; return STATES.has(s) ? s : ""; };
+/** A question about where the user lives that the header settles: the value, or "" when it is such a question and no option says it. null: not one. */
+function livesIn(r: Raw, location: string): { v: string; source: string } | null {
+  const w = placeWords(r.label), st = stateOf(location);
+  if (!st || (r.section.trim() && (!plainSection(r.section) || /educat|employ|work|school/i.test(r.section))) || !plainNote(r.description ?? "")) return null;
+  if (LIVES_US.test(w)) return { v: yesNoFor(r, "Yes"), source: "lives_us" };
+  if (CITY_STATE_ASK.test(w) && !r.options.length && ["text", "textarea", "location"].includes(r.type)) return { v: location.trim(), source: "location" };
+  if (!STATE_ASK.test(w)) return null;
+  const name = st === "DC" ? "District of Columbia" : (US_STATES as unknown as Record<string, string[]>)[st]?.[0] ?? "";
+  if (!r.options.length) return r.type === "text" ? { v: name || st, source: "location" } : null;
+  const hit = r.options.filter((o) => { const x = o.trim().toLowerCase(); return x === st.toLowerCase() || (!!name && (x === name.toLowerCase() || x === `${name} (${st})`.toLowerCase() || x === `${st} - ${name}`.toLowerCase())); });
+  return { v: hit.length === 1 ? hit[0] : "", source: "location" };
+}
+
 function isHistory(label: string, company: string) {
   if (HISTORY.some((re) => re.test(label))) return true;
   const co = company.trim().length > 1 && new RegExp(`\\b${esc(company.trim())}`, "i").test(label);
-  return BEFORE.test(label) && WORKED.test(label) && (HERE.test(label) || co);
+  return (BEFORE.test(label) || /^have you\b/i.test(label.trim())) && WORKED.test(label) && (HERE.test(label) || co);
 }
 
 // A profile field is filled only when the question says it in the user's OWN words: once the harmless dressing is taken off
@@ -553,7 +671,7 @@ export function pickOption(options: string[], v: string) {
 // Work authorization and visa sponsorship are legal statements the user makes to an employer. Only the fixed rules
 // may answer them, from what the user said in their profile, and only where the profile makes the answer certain;
 // otherwise the user answers. The model never does (M3).
-const LEGAL = /\bpetitions?\b|\b(?:restrictions?|limitations?|limits?)\b[^?]{0,30}\b(?:employment|working|work in)\b|\bo-?1\b|\btps\b|\bconditional resident|\bpaperwork\b|\bfile (?:a |an |the )?(?:\w+ )?for you\b|\bstay in the (?:us|u\.s\.?|usa|united states)\b|\blegally\b[^?]{0,30}\b(?:work|employ\w*)|\b(?:work|working|employ\w*)\b[^?]{0,20}\blegally\b|\b(?:cleared?|clearance) to work\b|\be-?3\b|\bindefinite leave\b|\bunexpired\b|\bpassport\b|\bwork(?:ing)? (?:for any|without)\b|\bprevents? you from (?:working|work)\b|\blimits? on (?:working|work)\b|\btemporary basis\b|\bemployment rights?\b|\brights? to work\b|\btake up employment\b|\bany (?:us|u\.s\.) employer\b|sponsor|\bvisas?\b|authori[sz]|(eligible|legally|right|permitted|allowed) to work|work (permit|status|eligib)|citizen|immigration|\bh-?1b\b|\bopt\b(?![ -](in|out)\b)|\bcpt\b|green card|permanent (\w+ ){0,2}resident|employment eligibility|(legally |lawfully )?able to (legally |lawfully )?work (in|within) (the )?(u\.?s|usa|united states)|legally able|proof of (your )?(eligibility|identity)|documents? (proving|that prove|to prove)|work rights|(legal )?ability to work|free to work|work in the (u\.?s|usa|united states) (long|permanently)|\bi-?140\b|\bi-?485\b|\btn (holder|visa|status)|asylee|\brefugee|\bdaca\b|working papers|protected individual|1324b|e-?verify|\bead\b|\bf-?1\b|\bj-?1\b|\bh-?4\b|\bi-?9\b|\bi-?94\b|\bi-?20\b|\bi-?797\b|\bsevis\b|\bds-?2019\b|lawful (permanent )?resident|foreign national|international student|\bstem (opt|extension)|prove (that )?you can work|(residen(cy|t)|immigra\w+|visa) status|(permission|permit) to work|entitled to work|eligible for (employment|work)|\b(u\.?s\.?a?|american|united states) national\b|right to work|\bineligible\b|(barred|prohibited|banned|restricted|precluded|disqualified) from (legally |lawfully )?(work|being employed)|tied to (an?|the|one) (employer|company)|(legally|lawfully) (work|employ)|security clearance|export control|\bitar\b|u\.?s\.? person/i;
+const LEGAL = /\bpetitions?\b|\blegal right\b|\bright to be employed\b|\b(?:restrictions?|limitations?|limits?)\b[^?]{0,30}\b(?:employment|working|work in)\b|\bo-?1\b|\btps\b|\bconditional resident|\bpaperwork\b|\bfile (?:a |an |the )?(?:\w+ )?for you\b|\bstay in the (?:us|u\.s\.?|usa|united states)\b|\blegally\b[^?]{0,30}\b(?:work|employ\w*)|\b(?:work|working|employ\w*)\b[^?]{0,20}\blegally\b|\b(?:cleared?|clearance) to work\b|\be-?3\b|\bindefinite leave\b|\bunexpired\b|\bpassport\b|\bwork(?:ing)? (?:for any|without)\b|\bprevents? you from (?:working|work)\b|\blimits? on (?:working|work)\b|\btemporary basis\b|\bemployment rights?\b|\brights? to work\b|\btake up employment\b|\bany (?:us|u\.s\.) employer\b|sponsor|\bvisas?\b|authori[sz]|(eligible|legally|right|permitted|allowed) to work|work (permit|status|eligib)|citizen|immigration|\bh-?1b\b|\bopt\b(?![ -](in|out)\b)|\bcpt\b|green card|permanent (\w+ ){0,2}resident|employment eligibility|(legally |lawfully )?able to (legally |lawfully )?work (in|within) (the )?(u\.?s|usa|united states)|legally able|proof of (your )?(eligibility|identity)|documents? (proving|that prove|to prove)|work rights|(legal )?ability to work|free to work|work in the (u\.?s|usa|united states) (long|permanently)|\bi-?140\b|\bi-?485\b|\btn (holder|visa|status)|asylee|\brefugee|\bdaca\b|working papers|protected individual|1324b|e-?verify|\bead\b|\bf-?1\b|\bj-?1\b|\bh-?4\b|\bi-?9\b|\bi-?94\b|\bi-?20\b|\bi-?797\b|\bsevis\b|\bds-?2019\b|lawful (permanent )?resident|foreign national|international student|\bstem (opt|extension)|prove (that )?you can work|(residen(cy|t)|immigra\w+|visa) status|(permission|permit) to work|entitled to work|eligible for (employment|work)|\b(u\.?s\.?a?|american|united states) national\b|right to work|\bineligible\b|(barred|prohibited|banned|restricted|precluded|disqualified) from (legally |lawfully )?(work|being employed)|tied to (an?|the|one) (employer|company)|(legally|lawfully) (work|employ)|security clearance|export control|\bitar\b|u\.?s\.? person/i;
 const FREE = new Set(["citizen", "green_card"]);                                  // may work for anyone, with no end date
 const TEMP = new Set(["f1_student", "f1_opt", "f1_stem_opt", "h1b", "h4_ead"]);   // may work, with limits and an end date
 // "authorized" that asks for more than permission to work today
@@ -712,6 +830,9 @@ const NEED = "(?:require|need)";
 // "Are you able to work in the US?" alone is not a work-authorization sentence (able can mean anything): only with "without sponsorship"
 const WVA = "(?:authorized|eligible|permitted|allowed|entitled)";
 const SIDE: RegExp[] = [
+  /\b(?:now|today|currently|at this time|at present|presently|right now) (?:and )?or (?:at any (?:time|point) )?in (?:the )?future\b/g,
+  /(?<=\bwill you )ever\b/g,
+  /\bif (?:you are )?(?:hired|employed|selected|offered (?:the|this|a) (?:job|position|role))\b/g,
   /\b(?:now or in the future|now or in future|now or at any time in the future|in the future|in future|at any time in the future|at this time|at present|presently|currently|right now)\b/g,
   /\bon a full time basis\b/g,
   /\b(?:legally|lawfully|legal|valid)\b/g,
@@ -725,7 +846,13 @@ const SIDE: RegExp[] = [
   // the visa tails first ("for employment visa status" holds "for employment"), then the plain ones
   /\bfor (?:an? )?(?:employment |work )?visa(?: status)?(?: to (?:remain|stay|continue|work)(?: in your current location)?)?\b/g,
   /\bfor (?:work|employment) authorization\b/g,
-  /(?<=\bsponsorship) (?:(?:in order )?to (?:continue |remain |stay )?(?:work|working|be employed|be hired|employment|employed)|for employment)\b/g,
+  /(?<=\bsponsorship) from (?:us|(?:an? |your |any |the |our )?(?:employer|company))\b/g,
+  // "to obtain, extend or renew your work authorization": what sponsorship is for, in other words
+  /(?<=\bsponsorship) (?:in order )?to (?:(?:obtain|extend|renew|maintain|or|and) )+(?:your |my )?(?:current )?(?:(?:work|employment) (?:authorization|eligibility)|(?:work |employment |immigration )?(?:visa|status)|authorization to work)\b/g,
+  /(?<=\bsponsorship) (?:(?:in order )?to (?:continue |remain |stay |maintain )?(?:(?:your |my )(?:current )?)?(?:work|working|be employed|be hired|employment|employed)|for employment)\b/g,
+  /\b(?:with|at) (?:us|this company|the company|our company)\b/g,
+  // last, when every longer time phrase is out: "authorized to work in the US today", "do you now require"
+  /\b(?:as of )?(?:today|now)\b/g,
 ];
 // side phrases that ask for MORE than permission to work today: kept apart, the answer then follows the limits rules
 const LIMITS_SIDE = /\b(?:without (?:any )?(?:restrictions?|limitations?|time limits?)(?: or (?:any )?(?:time )?(?:restrictions?|limitations?|limits?))?|with no (?:time limits?|restrictions?|limitations?)|on an? (?:permanent|indefinite|unrestricted) basis|permanently|permanent(?= (?:work )?authorization)|indefinitely|unrestricted|for any usa employer|for any employer|with any employer)\b/g;
@@ -739,7 +866,7 @@ const CORES: [RegExp, Intent, boolean][] = [   // [sentence, meaning, is a yes-o
   [/^i have (?:the )?(?:right to work|work authorization|authorization to work)$/, "authorized", false],
   [new RegExp(`^(?:will|would|do|does) you ${NEED} sponsorship$`), "need_sponsor", true],
   // "Will you require Acme to commence ("sponsor") an immigration case in order to employ you?"
-  [new RegExp(`^(?:will|would|do) you ${NEED} (?:the company|this company|our company|the employer|us) to (?:commence|initiate|file|start|begin)(?: sponsor| sponsorship)? an? (?:immigration|visa) (?:case|petition|process)(?: in order)? to (?:employ|hire) you$`), "need_sponsor", true],
+  [new RegExp(`^(?:will|would|do) you ${NEED} (?:the company|this company|our company|the employer|us) to (?:commence|initiate|file|start|begin|sponsor)(?: sponsor| sponsorship)? an? (?:immigration|visa) (?:case|petition|process)(?: in order)? to (?:employ|hire) you$`), "need_sponsor", true],
   [/^is sponsorship (?:required|needed)(?: for you)?$/, "need_sponsor", true],
   [new RegExp(`^i (?:will |do |would )?${NEED} sponsorship$`), "need_sponsor", false],
   [new RegExp(`^(?:are you|am i) ${WV} to work without sponsorship$`), "no_sponsor", true],
@@ -818,16 +945,16 @@ function recognize(flat: string, company = ""): Seen | null {
   if (m) { s = s.slice(m[0].length); lead = true; asked = /^(?:can|could|would|do) /.test(m[0]); }
   s = s.replace(/\bdo you now or will you(?: in the future)? /, "do you ");
   // the time the question asks about, read before the time words are taken out
-  const both = /\bnow or (?:will you )?(?:at any time )?in (?:the )?future\b|\bnow or will you\b|\bnow or later\b|\bcurrent(?:ly)? (?:or|and) (?:future|in the future)\b/.test(s);
+  const both = /\bnow or (?:will you )?(?:at any time )?in (?:the )?future\b|\bnow or will you\b|\bnow or later\b|\bcurrent(?:ly)? (?:or|and) (?:future|in the future)\b|\b(?:today|at this time|at present|presently|right now) (?:and )?or (?:at any (?:time|point) )?in (?:the )?future\b|\bnow and or in (?:the )?future\b/.test(s);
   const scope: Seen["scope"] = both ? "both" : /\b(?:in the future|in future)\b/.test(s) ? "future"
-    : /\b(?:currently|current(?! location)|at this time|right now|presently|at present|today|now)\b/.test(s) ? "now" : "both";
+    : /\b(?:currently|current(?! (?:location|status|visa(?! sponsorship)|(?:work|employment|immigration) (?:authorization|eligibility|visa|status))\b)|at this time|right now|presently|at present|today|now)\b/.test(s) ? "now" : "both";
   let limits = false;
   s = s.replace(LIMITS_SIDE, () => { limits = true; return " "; });
   for (const re of SIDE) s = s.replace(re, " ").replace(/\s+/g, " ").trim();
   // the job's own company, as the sentence may write it (sameCompany: the same name, a short form or a longer one; never a name that points at someone else)
   if (company.trim()) {
     // "for <company>": the longest run of up to four words after "for" that is the company goes; what is left over stays and spoils the match
-    s = s.replace(/\bfor ((?:[a-z0-9&']+ ?){1,6})/g, (whole, run: string) => {
+    s = s.replace(/\b(?:for|with|at) ((?:[a-z0-9&']+ ?){1,6})/g, (whole, run: string) => {
       const words = run.trim().split(" ");
       const n = companySpan(words, company);
       return n > 0 ? " " + words.slice(n).join(" ") + " " : whole;
@@ -839,6 +966,63 @@ function recognize(flat: string, company = ""): Seen | null {
   if (BOTH_CORE.test(s)) return { intent: "no_sponsor", yn: false, both: true, limits, scope };
   for (const [re, intent, yn] of lead ? [...CORES, ...CONFIRM_ANY, ...(asked ? CONFIRM_ASKED : [])] : CORES) if (re.test(s)) return { intent, yn: (yn || (lead && asked)) && !(lead && !asked), both: false, limits, scope };
   return null;
+}
+
+// ---- a wording the grammar above does not know: an AI says WHAT IS ASKED, never the answer
+// While a job is tailored, the user's own AI is given the words of the question and its options and nothing else (no profile, no facts: lib/tailor-run-core.ts
+// legalInput) and hands back one of a fixed list. The answer is then worked out here from the profile, like that of any sentence the grammar knows, each
+// time the page is read. What it said counts only for a plain question: anything that could turn Yes and No round, asks two things, or narrows the
+// question (a "not", an "if", an "and", a number of months, one kind of visa, somebody else) stays the user's whatever the AI says.
+
+/** What a question asks. authorized: Yes = may work in the US. need_sponsor: Yes = needs sponsorship. no_sponsor: Yes = needs none. */
+export type LegalKind = { kind: Intent; when: "now" | "future" | "any" };
+const LEGAL_KINDS = ["authorized", "need_sponsor", "no_sponsor"], LEGAL_WHEN = ["now", "future", "any"];
+/** One of the fixed list, or null: "unsure", a word that is not on it, or anything else is no classification. */
+export function legalKind(v: unknown): LegalKind | null {
+  const o = (v && typeof v === "object" && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
+  return LEGAL_KINDS.includes(o.kind as string) && LEGAL_WHEN.includes(o.when as string) ? { kind: o.kind as Intent, when: o.when as LegalKind["when"] } : null;
+}
+const NOT_PLAIN = new RegExp("\\b(?:" + [
+  "not?", "never", "none", "nor", "neither", "without", "unable", "cannot", "\\w+n't", "except", "unless", "other than", "lack\\w*", "free (?:of|from)", "waiv\\w*", "false", "true",   // turns it round
+  "and", "if", "when", "whether", "only", "but", "also", "both",                                                                                                         // two things, or a condition
+  "select", "choose", "answer", "check", "mark", "enter", "explain", "describe", "specify", "list", "provide", "what", "which", "why", "how", "who", "whom", "where",    // not a yes-or-no question
+  "spouse", "partner", "famil\\w+", "dependents?", "children", "relatives?", "employees?", "someone", "anyone", "they", "he", "she", "we", "our",                        // somebody else
+  "aware", "understand", "acknowledge", "willing", "agree", "pay", "paid", "cost", "fees?", "have you", "had", "has", "been", "was", "were", "previous\\w*", "past", "expir\\w*",   // another matter
+  "opt", "cpt", "stem", "tn", "ead", "daca", "asyl\\w*", "refugee", "green card", "permanent\\w*", "transfer\\w*", "extension", "cap", "lottery", "perm", "[a-z]-?\\d", "citizen\\w*", "passport",   // one kind of status
+  "prevent\\w*", "barred", "bars?", "prohibit\\w*", "preclud\\w*", "ineligib\\w*", "disqualif\\w*", "hinder\\w*", "stop\\w*", "obstacles?", "issues?", "problems?", "illegal\\w*", "unlawful\\w*", "unauthori[sz]ed", "independent\\w*",   // the other way round
+  "any employer", "restrict\\w*", "limit\\w*", "indefinite\\w*", "months?", "years?", "weeks?", "days?", "during", "within", "until", "after", "before", "upon", "once", "\\d+",   // a part of the time
+].join("|") + ")\\b", "i");
+/** Is this one plain question, so that naming what it asks settles it? */
+function plainAsk(label: string): boolean {
+  const s = straighten(label).replace(/\bh-?1-?b\b/gi, " ").replace(/\bif (?:you are )?(?:hired|employed|selected|offered (?:the|this|a) (?:job|position|role))\b/gi, " ").replace(/\band\s*\/\s*or\b/gi, "or").replace(/\bnow and in the future\b/gi, "now or in the future").replace(/\bdo you now or will you\b|\bdo you now,? or will you\b/gi, "will you").replace(/\s+/g, " ");
+  if ((s.match(/\?/g) ?? []).length > 1 || /\n/.test(label) || NOT_PLAIN.test(s)) return false;
+  if (!/\byou\b/i.test(s) || !/^(?:are|do|does|will|would|can|could|is|may)\b/i.test(s.trim()) || (s.match(/\b(?:are|do|does|will|would|can|could|is|may) (?:you|your|i|my)\b/gi) ?? []).length > 1) return false;
+  return !(/sponsor/i.test(s) && /\b(?:authori[sz]ed|eligible|permitted|allowed|entitled|right) to work\b/i.test(s));
+}
+/** The AI's word on a question as the rules use it, or null when the question's own words do not bear it out. */
+function aiSeen(label: string, said: LegalKind | null | undefined): Seen | null {
+  const k = legalKind(said);
+  if (!k || !plainAsk(label)) return null;
+  // the words themselves must point the way the AI says. "Yes = needs none" is never taken from it: such a sentence always has a word that turns it round
+  const sponsor = /sponsor/i.test(label);
+  if (k.kind === "authorized" ? sponsor || !/\b(?:work\w*|employ\w*)\b/i.test(label) || !/\b(?:authori[sz]\w*|eligib\w*|permi\w*|allowed|rights?|legal\w*|lawful\w*|entitled|cleared)\b/i.test(label)
+    : k.kind !== "need_sponsor" || !sponsor || !/\b(?:need\w*|requir\w*|seek\w*|request\w*|necessary|depend\w*)\b/i.test(label)) return null;
+  const s = label.toLowerCase(), future = /\bfuture\b|\blater\b/.test(s), now = /\b(?:now|today|current(?:ly)?|at this time|at present|presently|immediately)\b/.test(s);
+  // the time its words name; where the AI read another one, nobody knows
+  const own = now && future ? "any" : now ? "now" : future ? "future" : null;
+  if (own && own !== k.when) return null;
+  return { intent: k.kind, yn: true, both: false, limits: false, scope: k.when === "any" ? "both" : k.when };
+}
+/** The questions whose meaning an AI may be asked about: a plain work-authorization or sponsorship question the rules do not know, on a form about the United
+ *  States. Only their own words and options, exactly as the form has them; nothing about the user, not even whether the profile has the answer. */
+export function legalAsk(qs: Question[], c: Ctx = {}): { id: string; question: string; options?: string[] }[] {
+  return qs.flatMap((x) => {
+    if (x.kind !== "user" || !["authorized", "sponsor"].includes(x.source) || x.hint?.code !== "legal" || legalKind(x.legal)) return [];
+    if (!plainAsk(x.label) || CLEARED.test(x.label) || !["text", "textarea", "select"].includes(x.type)) return [];
+    const flat = plainWords(x.label);
+    if (flat === null || recognize(flat, c.company) || (x.description.trim() && !plainNote(x.description)) || (x.section.trim() && !plainSection(x.section))) return [];
+    return [{ id: x.id, question: x.label, ...(x.options.length ? { options: x.options.slice(0, 20) } : {}) }];
+  }).slice(0, 10);
 }
 
 // a question the user can answer: "Are you a U.S. citizen?" and with permanent residents added
@@ -918,16 +1102,18 @@ function isDefinitionNote(note: string): boolean {
 }
 /** The answer to a legal question, v "" for "the user answers"; null when the question is not one of these. A note that only widens what
  *  "sponsorship" means can turn a No into a Yes but never a Yes into a No: the profile's Yes stands (with a note to look it over), a No is the user's. */
-function legalAnswer(label: string, id: string, k: Known, c: Ctx, description = "", section = ""): Legal {
+function legalAnswer(label: string, id: string, k: Known, c: Ctx, description = "", section = "", said?: LegalKind): Legal {
   const note = stripHtmlLite(description).replace(/\s+/g, " ").trim();
   if (note && !PLAIN_NOTE.test(note) && isDefinitionNote(description)) {
     const r = legalCore(label, id, k, c, "", section);
     if (r && r.intent === "need_sponsor" && r.v.toLowerCase() === "yes") return { ...r, hint: "wide_note" };
     return r ? { v: "" } : r;
   }
-  return legalCore(label, id, k, c, description, section);
+  const r = legalCore(label, id, k, c, description, section, said);
+  // an F-1 student (CPT, OPT) whose profile says "no sponsorship needed": answered as the profile says, with a word to look at it again. The profile is never changed for them
+  return r?.v && !r.hint && (r.intent === "need_sponsor" || r.intent === "no_sponsor") && k.sponsor === "No" && /^f1_/.test(k.visa ?? "") ? { ...r, hint: "f1_no_sponsor" } : r;
 }
-function legalCore(label: string, id: string, k: Known, c: Ctx, description = "", section = ""): Legal {
+function legalCore(label: string, id: string, k: Known, c: Ctx, description = "", section = "", said?: LegalKind): Legal {
   void id;   // the id takes no part in what the words mean (a box called "O1" is not the O-1 visa)
   const text = label;
   if (!LEGAL.test(text) && !CLEARED.test(label)) return null;
@@ -949,8 +1135,13 @@ function legalCore(label: string, id: string, k: Known, c: Ctx, description = ""
     const v = orResident ? (FREE.has(status) ? "Yes" : TEMP.has(status) ? "No" : "") : status === "citizen" ? "Yes" : FREE.has(status) || TEMP.has(status) ? "No" : "";
     return { v, yn: true };
   }
-  const seen = recognize(flat, c.company);
+  const known = recognize(flat, c.company), seen = known ?? aiSeen(label, said);
   if (!seen) return { v: "" };
+  if (!known) { const r = answerSeen(seen, status, k, label); return r.v && !r.hint ? { ...r, hint: "ai_read" } : r; }
+  return answerSeen(seen, status, k, label);
+}
+/** The answer to a question whose meaning is known, worked out from the profile. */
+function answerSeen(seen: Seen, status: string, k: Known, label: string): NonNullable<Legal> {
   // The profile holds "needs sponsorship now or later". A question about the present only is answered when the profile
   // says "no need" (no need now either); one about the future only, on authorization, only for those with no end date.
   const nowOnly = seen.scope === "now";
@@ -968,7 +1159,7 @@ function legalCore(label: string, id: string, k: Known, c: Ctx, description = ""
     if (status === "f1_student" && k.authorized !== "Yes") return { v: "", hint: "f1_work" };
     return { v: k.authorized, yn: seen.yn, intent: seen.intent };
   }
-  if (seen.intent === "need_sponsor") return nowOnly && k.sponsor !== "No" ? { v: "" } : { v: k.sponsor, yn: seen.yn, intent: seen.intent };
+  if (seen.intent === "need_sponsor") return nowOnly && k.sponsor !== "No" ? { v: "", ...(k.sponsor === "Yes" ? { hint: "sponsor_now" } : {}) } : { v: k.sponsor, yn: seen.yn, intent: seen.intent };
   // "not require sponsorship": the opposite of the profile's "needs sponsorship"; "authorized and no sponsorship" also needs the authorization
   if (seen.both && k.authorized !== "Yes") return status === "f1_student" ? { v: "", hint: "f1_work" } : { v: "" };
   if (nowOnly && !FREE.has(status) && k.sponsor !== "No") return { v: "" };
@@ -1025,7 +1216,14 @@ const bare = (o: string) => vnorm(o).replace(/\s*\([^)]*\)/g, " ").replace(/\s+/
 const SPLIT_ASIAN = /\b(east|south|southeast|south-east|central|west)(ern)?[ -]asian|asian[ -]*[(,:-]\s*(east|south)/i;
 
 const ASIAN_PART = /^(?:asian )?(?:indian|chinese|filipino|japanese|korean|vietnamese|pakistani|bangladeshi|thai|other asian)$|^asian (?:indian|pacific)|^other asian/;
-const VOL_OTHER =/sexual orientation|transgender|pronoun|lgbt|queer|first[- ]gen|\bcommunity\b|neurodiver|\btrans\b/i;
+const VOL_OTHER =/sexual orientation|transgender|pronoun|lgbt|queer|first[- ]gen|\bcommunit(?:y|ies)\b|neurodiver|\btrans\b/i;
+// what a question of the user's own wording is about, for a user who set an answer of their own to it: then "decline" is not what they chose, and the question is theirs
+const VOL_TOPIC: [Exclude<VolCat, "other">, RegExp][] = [
+  ["gender", /\b(?:gender|sex|male|female|m[ae]n|wom[ae]n|non-?binary)\b/i], ["race", /\b(?:rac(?:e|es|ial)|ethnic\w*|asian|white|caucasian|black|african|indigenous|native|pacific|colou?r|minorit\w*)\b/i],
+  ["hispanic", /\b(?:hispanic|latin[aeox]|ethnic\w*)\b/i], ["veteran", /\b(?:veterans?|military|armed forces|service member)\b/i], ["disability", /\b(?:disab\w*|impair\w*|health|conditions?)\b/i],
+];
+// not a disclosure at all but a request the employer acts on: declining it would be an answer the user never gave
+const NOT_DISCLOSURE = /\baccommodat\w*|\badjustments?\b|\bsupport (?:for|during|in)\b/i;
 // The standard wordings only. A question that mentions these topics in any other way ("Are you Asian?", "Are you married to a
 // veteran?", "Are you a disabled veteran?", "Are you Hispanic, and if so which origin?", "Is your manager female?") is the
 // user's: never from the profile, never to the AI. What is left of the label once the lead phrase is off and brackets go:
@@ -1133,15 +1331,24 @@ function volOption(r: Raw, vol: VoluntaryAnswers): string {
 function voluntaryQuestion(r: Raw, vol: VoluntaryAnswers | undefined, q: (kind: QKind, value?: string, source?: string, hint?: Hint) => Question): Question {
   // no answers given, or no list of options, or a question that is not self-identification at all (an accommodation request)
   // not a standard wording (or no answers given, or a text box): the user's own, with no value from anywhere
-  if (!vol || !r.options.length || !volCat(r.label, r.options)) return q("user", "", r.options.length ? "voluntary" : "", r.options.length ? { code: "voluntary_option" } : undefined);
+  const cat = volCat(r.label, r.options);
+  // another wording about who the user is: "prefer not to answer" when the list has exactly one such line, unless they set an answer of their own on that very subject
+  if (vol && r.options.length && !cat && !NOT_DISCLOSURE.test(r.label) && !LEGAL.test(r.label) && !VOL_TOPIC.some(([t, re]) => (vol[t] ?? "decline") !== "decline" && re.test(r.label))) {
+    const no = r.options.filter(isDecline);
+    if (no.length === 1) return q("profile", no[0], "voluntary");
+  }
+  if (!vol || !r.options.length || !cat) return q("user", "", r.options.length ? "voluntary" : "", r.options.length ? { code: "voluntary_option" } : undefined);
   const o = volOption(r, vol);
   return o ? q("profile", o, "voluntary") : q("user", "", "voluntary", { code: "voluntary_option" });
 }
 
 /** Mark the questions filled from the profile that the user must check: work authorization and sponsorship ("legal"), and
  *  the voluntary answers ("voluntary"). Only a question with a value; the page and the extension show it in yellow. */
-export function withCheck<T extends Pick<Question, "kind" | "source" | "value"> & Partial<Pick<Question, "type" | "options">>>(qs: T[]): (T & { check?: "legal" | "voluntary" | "ai" | "memory" })[] {
+export function withCheck<T extends Pick<Question, "kind" | "source" | "value"> & Partial<Pick<Question, "type" | "options">>>(qs: T[]): (T & { check?: "legal" | "voluntary" | "ai" | "memory" | "facts" })[] {
   return qs.map((x) => {
+    // the cover letter's words in a text box: written by the AI like any other answer
+    if (x.kind === "cover" && x.value) return { ...x, check: "ai" as const };
+    if (x.kind === "profile" && x.value && FROM_FACTS.has(x.source)) return { ...x, check: "facts" as const };
     // Safety net for any answer the AI gave to a question that has a list of options, whatever the field type (and any checkbox):
     // shown for the user to verify, since the rules may have missed that it was an agreement or a personal question.
     // Written text with no list is checked against the facts instead.
@@ -1216,25 +1423,38 @@ export function classify(rows: Raw[], k0: Known, c: Ctx = {}): Question[] {
     const mine = (source: string, hint: Hint) => q(r.required ? "user" : "skip", "", source, hint);
     if (r.type === "file") {
       if ((/resume|\bcv\b/i.test(key) || /^(?:resume|cv)$/i.test(r.id)) && !/cover/i.test(key)) return q("resume", "", "pdf");
+      if (isCoverBox(r)) return q("cover", "", "cover");
       return q(r.required ? "user" : "skip");
     }
+    if (isCoverBox(r)) return rows.some((x) => x.type === "file" && isCoverBox(x)) ? q("skip") : q("cover", "", "cover");   // the file is the one we use
     if (/^(longitude|latitude)$/.test(r.id)) return q("skip");       // Greenhouse fills these from the location box
     if (SECRET.test(r.label)) return mine("secret", { code: "secret" });
     if (isConsentQuestion(r)) return q("consent");
+    // at least 18, by the education facts. Before the section is looked at: when a pack is made the facts are not at hand, the question is then stored
+    // as a voluntary one (isSelfIdentity below), and this second look, when the page is read, has to know it again
+    if (c.adult && plainNote(r.description ?? "")) {
+      const w = placeWords(r.label.replace(/\b18\b/g, "eighteen")), v = OVER_18.test(w) ? yesNoFor(r, "Yes") : UNDER_18.test(w) ? yesNoFor(r, "No") : "";
+      if (v) return q("profile", v, "adult", { code: "adult" });
+    }
     if (r.section === "EEO" || r.section === "Demographic") return voluntaryQuestion(r, k.voluntary, q);
     // a title list (Mr / Ms / Mrs / Mx / Dr) says something about who the person is: theirs
     if (r.options.filter((o) => /^(?:mr|mrs|ms|miss|mx|dr|prof)\.?$/i.test(o.trim())).length >= 2) return { ...q("user", "", "voluntary", { code: "voluntary_option" }), section: "EEO" };
     // "Full legal name (as on passport)": the user's own name, though the word passport belongs to the legal rules
     if (!r.options.length && OWN.full!.has(ownCore(r.label)) && ownBox(r, OWN.full, false)) return k.full ? q("profile", k.full, "full") : q(r.required ? "user" : "skip", "", "full");
+    // worked here before, by the employers of the facts; where they live, by the resume header
+    const here = plainNote(r.description ?? "") && workedHere(r.label, c), wasHere = here ? yesNoFor(r, here.v) : "";
+    if (here && wasHere) return q("profile", wasHere, "worked_here", { code: here.v === "Yes" ? "worked_yes" : "worked_no", data: here.org ?? c.company });
+    const lives = livesIn(r, k.location);
+    if (lives?.v) return q("profile", lives.v, lives.source, { code: "country", data: k.location });
     if (isSelfIdentity(r.label, c.company ?? "")) {
       // a sponsorship or work-permit question the legal rules do not know is the user's with the legal note; only a question about who the user IS
       // (citizenship, nationality, having immigrated, birth) keeps the voluntary-disclosure note
-      if (LEGAL.test(r.label) && !WHO_YOU_ARE.test(r.label)) return q("user", "", /sponsor/i.test(r.label) ? "sponsor" : "authorized", { code: "legal" });
-      return { ...voluntaryQuestion(r, k.voluntary, q), section: "EEO" };
+      if (LEGAL.test(r.label) && !WHO_YOU_ARE.test(r.label) && !aiSeen(r.label, r.legal)) return q("user", "", /sponsor/i.test(r.label) ? "sponsor" : "authorized", { code: "legal" });
+      if (!aiSeen(r.label, r.legal)) return { ...voluntaryQuestion(r, k.voluntary, q), section: "EEO" };
     }
     if (/^(resume_text|cover_letter_text)$/.test(r.id) || (/cover letter/i.test(r.label) && !r.required) || (r.id === "comments" && !r.required)) return q("skip");
 
-    const legal = legalAnswer(r.label, r.id, k, c, r.description, r.section);
+    const legal = legalAnswer(r.label, r.id, k, c, r.description, r.section, r.legal);
     if (legal) {
       const field = /sponsor/i.test(key) ? "sponsor" : "authorized";
       // with nothing certain the question is the user's even when optional: leaving it blank is an answer too
@@ -1308,6 +1528,8 @@ export function classify(rows: Raw[], k0: Known, c: Ctx = {}): Question[] {
       }
       let v = k[field] as string;
       if (!v) return q(r.required ? "user" : "skip", "", field);
+      // a plain box titled "City" takes the city alone (a search box of places needs the state too, to find the right one)
+      if (field === "location" && r.type === "text" && /^(?:current )?city(?: of residence)?$/.test(core) && stateOf(v)) v = v.split(",")[0].trim();
       if (r.options.length) {
         const o = pickOption(r.options, v);
         // no option says the same as the profile's answer: the model may map a school or a degree onto the form's list

@@ -581,8 +581,8 @@ export function mailIdle(it: { action: string; who?: string; result: string; why
 export const ANSWER_NAMES: { zh: string; en: string }[] = [
   { zh: "期望薪资", en: "Expected salary" }, { zh: "最早到岗时间", en: "Earliest start date" }, { zh: "是否愿意搬家", en: "Willing to relocate" },
   { zh: "是否接受出差", en: "Willing to travel" }, { zh: "是否接受夜班", en: "Night shifts" }, { zh: "是否接受周末上班", en: "Weekends" }, { zh: "实习结束后是否返校", en: "Back to school after the internship" },
-  { zh: "能否全职", en: "Available full-time" }, { zh: "能否兼职", en: "Available part-time" }, { zh: "是否接受到办公室上班", en: "Willing to work on-site" },
-  { zh: "是否接受远程", en: "Open to remote work" }, { zh: "期望工作地点", en: "Preferred work location" }, { zh: "有没有驾照", en: "Has a driver's license" },
+  { zh: "能否全职", en: "Available full-time" }, { zh: "能否兼职", en: "Available part-time" }, { zh: "是否接受 on-site", en: "Willing to work on-site" },
+  { zh: "是否接受 remote", en: "Open to remote work" }, { zh: "期望工作地点", en: "Preferred work location" }, { zh: "有没有驾照", en: "Has a driver's license" },
   { zh: "有没有车", en: "Has a car" }, { zh: "推荐人", en: "References" },
 ];
 function answerName(part: string | null | undefined): { zh: string; en: string } | null {
@@ -731,6 +731,7 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
         : t("撤回后又点了「不撤了」", "Put back what was taken back");
     }
     case "backup_restart": return t("重新开始备份记录", "Started a new backup of the record");
+    case "log_export": return t("导出了 AI 记录", "Exported the AI activity record");
     case "mail_skip": return t("跳过了一次同步邮件", "Skipped one email sync");
     case "orphan_cleanup": return t("上次没关干净的 AI 程序，这次启动时关掉了", "AI programs left from last time were ended at start-up");
     case "outbound": return t("往外发了一次请求", "Sent one request out");
@@ -783,9 +784,10 @@ export function triggerDetail(t: T, trigger: string | null | undefined): string 
 }
 
 /** The second line: who · what started it (email sync) · tool · usage · which plan. Chat AI usage is not known to the page, so it says nothing about it. */
-export function metaText(t: T, it: Pick<LogItem, "who" | "tool" | "tokens" | "billing"> & { trigger?: string | null }): string {
-  const tool = it.tool && it.tool !== "oj" ? toolLabel(it.tool) : "";
-  return [whoText(t, it.who), triggerTag(t, it.trigger), tool, it.who === "chat_ai" ? "" : tokensText(t, it.tokens), billingText(t, it.billing)].filter(Boolean).join(" · ");
+export function metaText(t: T, it: Pick<LogItem, "who" | "tool" | "tokens" | "billing"> & { trigger?: string | null; started?: string; client?: string | null; model?: string | null }): string {
+  // (`started`: the words of log-text.ts startedTag, which knows the runs that are not an email sync; a chat's tool is the one it says it is)
+  const tool = it.tool && it.tool !== "oj" ? toolLabel(it.tool) : it.client ? `${it.client === "antigravity" ? "Antigravity" : toolLabel(it.client)}${t("（工具自己说的）", " (as the tool says)")}` : "";
+  return [whoText(t, it.who), it.started ?? triggerTag(t, it.trigger), tool, it.model ?? "", it.who === "chat_ai" ? "" : tokensText(t, it.tokens), billingText(t, it.billing)].filter(Boolean).join(" · ");
 }
 
 /** What sits at the right of a line when there is no button. */

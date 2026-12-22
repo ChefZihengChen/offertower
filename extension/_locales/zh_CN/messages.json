@@ -38,6 +38,12 @@
   "tagResume": {
     "message": "请手动上传简历"
   },
+  "tagCover": {
+    "message": "请手动上传求职信"
+  },
+  "tagCoverFree": {
+    "message": "选填，没有传上，可以不传"
+  },
   "tagVoluntary": {
     "message": "没有对应的选项，可以不填"
   },
@@ -55,6 +61,9 @@
   },
   "resumeUploaded": {
     "message": "，简历已上传"
+  },
+  "coverUploaded": {
+    "message": "，求职信已上传"
   },
   "sentenceEnd": {
     "message": "。"
@@ -118,6 +127,9 @@
   },
   "labelMemory": {
     "message": "按你以前存的答案填的，请核对"
+  },
+  "labelFacts": {
+    "message": "按你的经历推出来的，请核对"
   },
   "labelYours": {
     "message": "由你决定"
@@ -211,6 +223,9 @@
   },
   "resumeAttached": {
     "message": "简历已经附上，不想投的话请你自己在表单里移除。"
+  },
+  "coverAttached": {
+    "message": "求职信也已经附上，同样要你自己移除。"
   },
   "retry": {
     "message": "重试"

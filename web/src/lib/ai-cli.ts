@@ -17,7 +17,11 @@ import { aiEnv, claudeBillingArgs, claudeInitBilling, codexBillingArgs, codexLog
  *  billing: who pays, as the tool itself says; an answer that is not ok ends the call and nothing it said is taken.
  *  apiAllowed: the user turned on billing by use on the settings page. Off for everybody who did not: then only a subscription passes. */
 export type AiGuard = { apiAllowed: boolean; child: (proc: ChildProcess) => void;
-  billing: (seen: BillingSeen) => Promise<{ ok: true } | { ok: false; code: "not_subscription" | "api_cap" | "api_consent_old" | "mail_api_login" }> };
+  billing: (seen: BillingSeen) => Promise<{ ok: true } | { ok: false; code: "not_subscription" | "api_cap" | "api_consent_old" | "mail_api_login" }>;
+  /** Told once after every question, answered or not, when somebody listens: the model it was asked of (the tool's own word, else the one named
+   *  on the command line) and the tokens as the tool counts them. null: the tool did not say, and nothing is guessed. For `guard.step`. */
+  used?: (u: Used) => void };
+export type Used = { model: string | null; tokens: number | null };
 
 export type AiTool = "claude" | "codex";
 export type FoundTool = { id: AiTool; name: string; path: string };
@@ -176,6 +180,22 @@ export function readEvent(tool: AiTool, raw: string): Seen {
   if (ev.type === "turn.completed") return { done: true };
   if (ev.type === "turn.failed") return { error: words(ev.error), done: true };
   return ev.type === "error" ? { error: words(ev.message) } : {};
+}
+
+/** What one line of the tool's output says about the model and the tokens; {} when it says neither. Claude Code names the model in its first
+ *  event and counts in its last; Codex counts at the end of a turn and names no model. The count is everything that went in (also what was
+ *  read from or put in the tool's cache) and came out. */
+export function readUsed(tool: AiTool, raw: string): Partial<Used> {
+  let ev: Record<string, unknown>;
+  try { ev = JSON.parse(raw); } catch { return {}; }
+  if (!ev || typeof ev !== "object") return {};
+  if (tool === "claude" && ev.type === "system" && ev.subtype === "init" && typeof ev.model === "string") return { model: ev.model };
+  const u = (ev.type === (tool === "claude" ? "result" : "turn.completed") && ev.usage && typeof ev.usage === "object" ? ev.usage : null) as Record<string, unknown> | null;
+  if (!u) return {};
+  // Codex's input_tokens already hold the cached ones
+  const keys = tool === "claude" ? ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"] : ["input_tokens", "output_tokens"];
+  const said = keys.map((k) => u[k]).filter((n): n is number => Number.isSafeInteger(n) && (n as number) >= 0);
+  return said.length ? { tokens: said.reduce((a, b) => a + b, 0) } : {};
 }
 
 const QUOTA = /usage limit|rate.?limit|quota|limit reached|hit your (?:[\w-]+ )*limit|limit will reset|limit\b.{0,30}\bresets?\b|out of (?:extra )?usage|credit balance|too many requests|\b429\b|exceeded your/i;
@@ -342,8 +362,11 @@ async function askOnce(o: Ask, args: string[]): Promise<{ answer: AiAnswer; noMo
   let seen: BillingSeen | null = null, told: Promise<AiAnswer | null> | null = null;
   const known = tool.id === "codex";
   let text: string | null = null, said = "", done = false, failed = false, stop: "lock" | "unsure" | null = null;
+  const named = args[args.indexOf(tool.id === "claude" ? "--model" : "-m") + 1];
+  const used: Used = { model: args.includes(tool.id === "claude" ? "--model" : "-m") ? named ?? null : null, tokens: null };
   const r = await startAi({ tool, args, input: stdinFor(tool.id, o.system, o.input), signal: o.signal, limitMs: o.limitMs, env: o.env, guard: o.guard, onLine: (raw) => {
     const e = readEvent(tool.id, raw);
+    if (o.guard.used) { const u = readUsed(tool.id, raw); if (u.model) used.model = u.model; if (u.tokens !== undefined && u.tokens !== null) used.tokens = (used.tokens ?? 0) + u.tokens; }
     if (e.violation) { stop = "lock"; return true; }
     if (e.error !== undefined) said = `${said}\n${e.error}`.slice(-20_000);
     if (e.init && !told) { seen = e.init; if (mayPay(o.guard, seen)) told = pays(o, seen); }
@@ -353,6 +376,7 @@ async function askOnce(o: Ask, args: string[]): Promise<{ answer: AiAnswer; noMo
     if (e.done) { done = true; failed = e.error !== undefined; }
     return done ? "last" : false;
   } });
+  o.guard.used?.(used);
   const refused = told ? await told : null;   // the guard's own word on it (the day's number of API-billed materials, a switch turned off meanwhile)
   if (refused) return end(refused);   // (the guard ended the program itself: that is not the user's stop)
   if (r.how === "stopped" || r.how === "timeout") return end(no(r.how));

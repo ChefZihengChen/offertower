@@ -123,7 +123,7 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
     target_places: [pick(allowed.target_places, /^(MA|IL|anywhere)$/i)],
     grad_date: "2026-05",
     school: "Lakeview University", degree: "master", major: "Business Analytics",
-    resume_header: { name: "Mei Tan", email: "mei.tan@example.edu", phone: "(555) 010-0199", location: "Boston, MA" },
+    resume_header: { name: "Mei Tan", email: "mei.tan@example.edu", phone: "+1 617 555 0199", location: "Boston, MA" },
   };
   r = oj("profile", "set", draft("profile.json", profile));
   assert.equal(r.code, 0, r.text);

@@ -124,7 +124,58 @@
     return !!flat(s1) && flat(s1) === flat(s2);
   }
 
-  async function setText(el, v) {
+  /** A phone number split for the North American plan: { cc: "1", national: "6175550123" } for "+1 617 555 0123", "16175550123",
+   *  "(617) 555-0123" (no code written: taken as national); null for anything else (+86, +44, a short or odd number), which is
+   *  never cut. */
+  function nanp(s) {
+    const t = String(s == null ? "" : s).trim();
+    const d = t.replace(/\D/g, "");
+    if (t.startsWith("+")) return d.length === 11 && d[0] === "1" ? { cc: "1", national: d.slice(1) } : null;
+    if (d.length === 11 && d[0] === "1") return { cc: "1", national: d.slice(1) };
+    if (d.length === 10) return { cc: "", national: d };
+    return null;
+  }
+  /** Does this country control already show a country that is not on +1 ("China +86", a flag titled "Germany: +49")? Then a number of
+   *  the United States keeps its code: cut to ten digits it would be read as a number of that other country. A control that shows
+   *  nothing, a placeholder or +1 is not one of those. */
+  function otherCountry(ctl) {
+    const area = ctl.closest("[class*='control' i]") || ctl;
+    const one = area.querySelector("[class*='single-value' i], [class*='singleValue' i]");
+    const opt = ctl.tagName === "SELECT" ? ctl.selectedOptions[0] : null;
+    const says = String(opt ? (ctl.value === "" ? "" : `${opt.text} ${opt.value}`) : one ? one.textContent : ctl.getAttribute("title") || (ctl.matches("button") ? ctl.innerText : "") || "").trim();
+    if (!says || isPlaceholder(says)) return false;
+    const code = /\+\s?(\d{1,3})/.exec(says);
+    if (code) return code[1] !== "1";
+    return !/united states|\bu\.?s\.?a?\b|canada|country|code|flag/i.test(says);
+  }
+  /** Does this phone box sit next to a control of its own for the country (a dropdown, intl-tel-input's flag)? Then the box holds the
+   *  national number only. Looked for in the box's own wrapper, a few levels up, never past one that holds another text box. */
+  function hasCountryControl(el) {
+    if (!el || !el.closest) return false;
+    const CC = /country|dial|calling|phone-?code|flag/i;
+    const isCtl = (c) => c !== el && !c.contains(el) && !el.contains(c) && (c.matches('select, [role="combobox"], button, [class*="selected-flag" i], [class*="flag" i]')
+      && CC.test(`${c.id || ""} ${c.getAttribute("name") || ""} ${c.getAttribute("data-automation-id") || ""} ${c.getAttribute("aria-label") || ""} ${typeof c.className === "string" ? c.className : ""}`));
+    let up = el.parentElement;
+    for (let i = 0; i < 4 && up && up !== document.body && up.tagName !== "FORM"; i++, up = up.parentElement) {
+      if (up.matches("fieldset, [role='group']") && i > 0) break;
+      const ctl = [...up.querySelectorAll("*")].find(isCtl);
+      if (ctl) return !otherCountry(ctl);
+      const others = [...up.querySelectorAll('input:not([type="hidden"]):not([type="file"]), textarea')]
+        .filter((x) => x !== el && x.getAttribute("role") !== "combobox" && !CC.test(`${x.id || ""} ${x.name || ""} ${x.getAttribute("aria-label") || ""}`));
+      if (others.length) return false;
+    }
+    return false;
+  }
+  /** What to write into a phone box: the national number when the form has its own country control (or `national` says so: Workday's
+   *  phone box is always national), the whole number as written otherwise. A number that is not +1 is never cut. */
+  function phoneToWrite(el, v, national) {
+    const p = nanp(v);
+    if (!p || !p.cc && String(v).trim().startsWith("+")) return v;
+    return p.cc && (national || hasCountryControl(el)) ? p.national : v;
+  }
+
+  async function setText(el, v, opts) {
+    if (isPhone(el) && el.type !== "hidden") v = phoneToWrite(el, v, !!(opts && opts.national));
     // when the cursor is in another box (the person's), this one is written without taking the cursor: no focus, no blur
     const other = typeof document !== "undefined" && isFieldEl(document.activeElement) && document.activeElement !== el;
     if (!other) el.focus();
@@ -458,10 +509,10 @@
 
   // The marks on the company's page: a coloured outline and a short word on it, both drawn by one style sheet that is
   // adopted into the document (nothing is inserted into the page), the word through ::after of the question's own box.
-  //   red     solid        needs you        (need, failed, resume, voluntaryReq, captcha)
+  //   red     solid        needs you        (need, failed, resume, cover, voluntaryReq, captcha)
   //   yellow  double 4px   from your profile, please check   (check)
   //   grey    dashed       your choice      (voluntary, consent)
-  const RED = ["need", "failed", "resume", "voluntaryReq", "captcha"];
+  const RED = ["need", "failed", "resume", "cover", "voluntaryReq", "captcha"];
   const FONT = '-apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI",sans-serif';
   const MARK_CSS = `[data-jh]{outline-offset:6px !important;border-radius:6px}
 [data-jh]::after{content:attr(data-jh-label);position:absolute;right:10px;top:-10px;z-index:2;padding:0 6px;border-radius:4px;font:600 11px/17px ${FONT};color:#fff;white-space:nowrap;pointer-events:none}
@@ -555,6 +606,9 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
   const LIMITS_SIDE = /\b(?:without (?:any )?(?:restrictions?|limitations?|time limits?)(?: or (?:any )?(?:time )?(?:restrictions?|limitations?|limits?))?|with no (?:time limits?|restrictions?|limitations?)|on an? (?:permanent|indefinite|unrestricted) basis|permanently|permanent(?= (?:work )?authorization)|indefinitely|unrestricted|for any usa employer|for any employer|with any employer)\b/g;
   const WV = "(?:authorized|eligible|permitted|allowed|able|entitled)", NEED = "(?:require|need)";
   const SIDE = [
+    /\b(?:now|today|currently|at this time|at present|presently|right now) (?:and )?or (?:at any (?:time|point) )?in (?:the )?future\b/g,
+    /(\bwill you )ever\b/g,
+    /\bif (?:you are )?(?:hired|employed|selected|offered (?:the|this|a) (?:job|position|role))\b/g,
     /\b(?:now or in the future|now or in future|in the future|in future|at any time in the future|at this time|at present|presently|currently|right now)\b/g,
     /\b(?:legally|lawfully|legal|valid)\b/g,
     /\b(?:in|within) (?:the )?usa\b|\bthe usa\b/g,
@@ -566,7 +620,15 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
     /\bfor (?:an? )?(?:employment |work )?visa(?: status)?(?: to (?:remain|stay|continue|work)(?: in your current location)?)?\b/g,   // before the next: "sponsorship for employment visa status"
   ];
   // words that follow "sponsorship" and say nothing more; the word itself stays
-  const SPONSOR_TAIL = /\bsponsorship (?:to (?:continue )?(?:work|working|be employed|be hired)|for (?:work |employment )?authorization|for employment)\b/g;
+  const SPONSOR_TAIL = new RegExp("\\bsponsorship (?:" + [
+    "from (?:us|(?:an? |your |any |the |our )?(?:employer|company))",
+    // "to obtain, extend or renew your work authorization": what sponsorship is for, in other words
+    "(?:in order )?to (?:(?:obtain|extend|renew|maintain|or|and) )+(?:your |my )?(?:current )?(?:(?:work|employment) (?:authorization|eligibility)|(?:work |employment |immigration )?(?:visa|status)|authorization to work)",
+    "(?:in order )?to (?:continue |remain |stay |maintain )?(?:(?:your |my )(?:current )?)?(?:work|working|be employed|be hired|employment|employed)",
+    "for (?:work |employment )?authorization", "for employment",
+  ].join("|") + ")\\b", "g");
+  // last, when every longer time phrase is out: "authorized to work in the US today", "sponsorship ... with us"
+  const LAST = [/\b(?:with|at) (?:us|this company|the company|our company)\b/g, /\b(?:as of )?(?:today|now)\b/g];
   // [whole sentence, what it asks]
   const CORES = [
     [new RegExp(`^(?:are you|am i) ${WV} to work$`), "authorized"],
@@ -577,7 +639,7 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
     [/^is sponsorship (?:required|needed)(?: for you)?$/, "need"],
     [new RegExp(`^(?:will|would|do|does) you ${NEED} (?:us|our company|the company|this company|the employer) to commence an immigration case in order to employ you$`), "need"],   // "require Acme to commence ("sponsor") an immigration case ..."
     [new RegExp(`^(?:will|would|do) you ${NEED} (?:the company|this company|our company|the employer|us) to sponsor you(?: (?:for )?(?:an? )?(?:work visa|visa|employment visa))?$`), "need"],
-    [new RegExp(`^(?:will|would|do) you ${NEED} (?:the company|this company|our company|the employer|us) to (?:commence|initiate|file|start|begin)(?: sponsor| sponsorship)? an? (?:immigration|visa) (?:case|petition|process)(?: in order)? to (?:employ|hire) you$`), "need"],
+    [new RegExp(`^(?:will|would|do) you ${NEED} (?:the company|this company|our company|the employer|us) to (?:commence|initiate|file|start|begin|sponsor)(?: sponsor| sponsorship)? an? (?:immigration|visa) (?:case|petition|process)(?: in order)? to (?:employ|hire) you$`), "need"],
     [new RegExp(`^i (?:will |do |would )?${NEED} sponsorship$`), "need"],
     [new RegExp(`^(?:are you|am i) ${WV} to work without sponsorship$`), "free"],
     [/^(?:can|could) you work without sponsorship$/, "free"],
@@ -662,12 +724,12 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
     s = s.replace(/\bdo you now or will you(?: in the future)? /, "do you ");
     let limits = false;
     s = s.replace(LIMITS_SIDE, () => { limits = true; return " "; });
-    for (const re of SIDE) s = s.replace(re, " ");
+    for (const re of SIDE) s = s.replace(re, (whole, keep) => (typeof keep === "string" ? keep : " ")).replace(/\s+/g, " ");
     s = s.replace(/\s+/g, " ").trim();
     // the job's own company, as the sentence may write it (sameCompany); no other name counts
     if (company && String(company).trim()) {
       // "for <company>": only the words that are the company's name go (companySpan); every other word stays and is judged with the sentence
-      s = s.replace(/\bfor ((?:[a-z0-9&']+ ?){1,6})/g, (whole, run) => {
+      s = s.replace(/\b(?:for|with|at) ((?:[a-z0-9&']+ ?){1,6})/g, (whole, run) => {
         const words = run.trim().split(" ");
         const n = companySpan(words, company);
         return n > 0 ? " " + words.slice(n).join(" ") + " " : whole;
@@ -675,7 +737,9 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
       // it stands for "the company" where the sentence names who is to sponsor
       s = s.replace(/\b(require|need) ((?:[a-z0-9&']+ ){1,6}?)to\b/, (whole, v, name) => (sameCompany(name.trim(), company) ? `${v} the company to` : whole));
     }
-    s = s.replace(/\s+/g, " ").replace(SPONSOR_TAIL, "sponsorship");
+    // twice: a tail may stand behind another ("sponsorship from an employer to continue working")
+    for (let i = 0; i < 2; i++) s = s.replace(/\s+/g, " ").replace(SPONSOR_TAIL, "sponsorship");
+    for (const re of LAST) s = s.replace(re, " ");
     s = s.replace(/\s+/g, " ").trim();
     if (BOTH_CORE.test(s)) return { what: "free", both: true, limits };
     for (const [re, what] of CORES) if (re.test(s)) return { what, both: false, limits };
@@ -742,7 +806,7 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
     if (!seen || seen.limits) return blank;
     // The profile says whether sponsorship is needed "now or in the future". A question about the future alone is not
     // settled by it; a question about now alone is settled only by "never needed" (the profile's No).
-    const future = /\bfuture\b/.test(flat), nowWord = /\b(?:now|currently|current|at this time|at present|presently|right now|today)\b/.test(flat);
+    const future = /\bfuture\b/.test(flat), nowWord = /\b(?:now|currently|current(?! (?:location|status|visa(?! sponsorship)|(?:work|employment|immigration) (?:authorization|eligibility|visa|status))\b)|at this time|at present|presently|right now|today)\b/.test(flat);
     // (about the future only: sponsorship is settled by the profile, authorization is not)
     if (future && !nowWord && (seen.what === "authorized" || seen.both)) return blank;
     const nowOnly = nowWord && !future;

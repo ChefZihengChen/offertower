@@ -6,6 +6,7 @@
 // address or any mailbox access: the checks below refuse text that carries an email address, and the columns are short.
 
 import crypto from "node:crypto";
+import { letterTitle, norm, normCompany, placeLetter, placeReceipt } from "../../mail-runner/runner-core.mjs";
 
 /** The id the mail tool gave an email: 8 to 64 letters, digits, "-" and "_". Anything else counts as no id (the entry is taken all the same). */
 export const EMAIL_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
@@ -77,8 +78,9 @@ export type MailChange = { id: number; from: Stage | null; to: Stage; subject: s
 export type TrackItem = JobLine & {
   url: string | null; applied_at: string; stage_at: string; note: string | null; next_step: string | null; due_on: string | null;
   snooze_until: string | null; same_company: number; pending: number; reminder: Reminder; mail_change: MailChange | null;
-  /** where "I did not apply" puts it: the saved list (it came from there and is still as the mark left it) or the to-apply list */
-  back_to: "saved" | "ready";
+  /** where "I did not apply" puts it: the saved list (it came from there and is still as the mark left it), the to-apply list, or no list ("none": it was
+   *  made from a confirmation email and has no posting) */
+  back_to: "saved" | "ready" | "none";
 };
 export type Proposal = {
   id: number; source: Source; to_stage: Stage; summary: string | null; email_subject: string | null; email_date: string | null; due_on: string | null;
@@ -92,7 +94,12 @@ export type Proposal = {
   why: "reread_stage" | "reread_job" | null; why_stage: Stage | null;
   /** for "reread_job": the job the same email was matched to before (company and title, looked up when asked); null otherwise or when it is gone */
   why_job: { id: number; company: string; title: string } | null;
+  /** a letter that confirms an application, which the program would not place alone: the employer and the job title as the letter names them (title "" when it
+   *  names none). `candidates` are then jobs NOT marked as applied yet (maybe none); the user picks one, a new one, or nothing. Null for any other question */
+  new_job: NewJob | null;
 };
+/** An application as a confirmation letter names it. */
+export type NewJob = { company: string; title: string };
 export type HistoryLine = {
   id: number; from_stage: Stage | null; to_stage: Stage; source: Source; status: UpdateStatus; summary: string | null;
   email_subject: string | null; email_date: string | null; created_at: string; undone: boolean; auto: boolean; unsure: boolean;
@@ -147,7 +154,7 @@ export function trackWith({ q, one }: Db) {
               (select count(*)::int from card_updates u where u.card_id = c.id and u.status = 'proposed' and u.to_stage <> coalesce(c.stage, 'applied')) as pending,
               case when c.decision = 'want' and exists (select 1 from (select from_decision, to_decided_at from card_updates m where m.card_id = c.id and m.user_id = c.user_id
                      and m.from_stage is null and m.to_stage = 'applied' and m.status = 'confirmed' and m.undone_at is null order by m.id desc limit 1) k
-                     where k.from_decision = 'saved' and (k.to_decided_at is null or k.to_decided_at = c.decided_at)) then 'saved' else 'ready' end as back_to
+                     where k.from_decision = 'saved' and (k.to_decided_at is null or k.to_decided_at = c.decided_at)) then 'saved' when c.source = 'mail' then 'none' else 'ready' end as back_to
          ${FROM} where c.user_id = $1 and c.applied_at is not null`, [userId, today, tz]);
     const per = new Map<string, number>();
     for (const r of rows) { const k = clean(r.company).toLowerCase(); per.set(k, (per.get(k) ?? 0) + 1); }
@@ -173,7 +180,7 @@ export function trackWith({ q, one }: Db) {
       summary: string | null; created_at: string; recent: boolean; auto: boolean; source: Source }>(
       `select distinct on (u.card_id) u.card_id::int, u.id::int, u.from_stage, u.to_stage, u.email_subject, u.email_date::text, u.unsure, u.summary, u.created_at::text,
               (u.created_at > now() - make_interval(days => $3)) as recent, u.auto, u.source
-         from card_updates u where u.user_id = $1 and u.card_id = any($2::bigint[]) and u.status = 'confirmed' and u.undone_at is null and u.from_stage is not null
+         from card_updates u where u.user_id = $1 and u.card_id = any($2::bigint[]) and u.status = 'confirmed' and u.undone_at is null and (u.from_stage is not null or u.new_job is not null)
         order by u.card_id, u.id desc`, [userId, cardIds, MAIL_CHANGE_DAYS]);
     for (const r of rows)
       if (r.auto && r.source === "ai_email" && r.recent)
@@ -204,11 +211,109 @@ export function trackWith({ q, one }: Db) {
     return { all: items.length, active: items.filter((i) => ACTIVE.includes(i.stage)).length, remind: items.filter((i) => i.reminder).length, ...by };
   }
 
+  // ---- letters that confirm an application (docs/specs/每天自动看邮件.md): the rules that place one are in mail-runner/runner-core.mjs (placeReceipt)
+
+  type LetterRow = { card: number; company: string; title: string; ats: string | null; application_id: string; applied_on: string | null; opened_on: string | null; said_no: boolean };
+  /** The jobs such a letter can be about: the ones followed, and the ones the user wants, saved or opened the application page of. said_no: the user said
+   *  they did not apply to it, or turned it down: a letter never marks that one by itself. */
+  async function letterJobs(userId: string, tz: string) {
+    const rows = await q<LetterRow & { url: string | null; job_key: string | null }>(
+      `select c.id::int as card, coalesce(j.company, c.custom->>'company', '') as company, coalesce(j.title, c.custom->>'title', '') as title, j.ats, j.url, c.job_key,
+              (c.applied_at at time zone $2)::date::text as applied_on, (c.apply_clicked at time zone $2)::date::text as opened_on,
+              (c.ask_dismissed_at is not null or c.unapplied is not null or c.decision = 'skip') as said_no
+         ${FROM} where c.user_id = $1 and coalesce(j.ats, '') <> 'sample' and (c.applied_at is not null or c.decision in ('want', 'saved') or c.apply_clicked is not null) order by c.id`, [userId, tz]);
+    const all: LetterRow[] = rows.map(({ url, job_key, ...r }) => ({ ...r, company: clean(r.company), application_id: applicationId(url, job_key) }));
+    return { applied: all.filter((r): r is LetterRow & { applied_on: string } => !!r.applied_on), waiting: all.filter((r) => !r.applied_on) };
+  }
+  type LetterJobs = Awaited<ReturnType<typeof letterJobs>>;
+  /** The choices a question about such a letter still has, or null when there is nothing left to ask: the user marked the job themselves since. */
+  function letterQuestion(n: NewJob, date: string | null, cand: number[], jobs: LetterJobs): JobLine[] | null {
+    if (jobs.applied.some((j) => cand.includes(j.card))) return null;
+    if (placeReceipt({ company: n.company, words: n.title, date: date ?? "" }, { applied: jobs.applied }).do === "tracked") return null;
+    return jobs.waiting.filter((j) => cand.includes(j.card)).map((j) => ({ id: j.card, company: j.company, title: j.title, ats: j.ats, stage: "applied" as Stage }));
+  }
+  /** The user's time zone, for the counts that are not handed one ("UTC" when none is set or the name is not one). */
+  async function zoneOf(userId: string) {
+    const tz = (await one<{ timezone: string | null }>("select timezone from profiles where user_id = $1", [userId]))?.timezone;
+    try { if (tz) { new Intl.DateTimeFormat("en-CA", { timeZone: tz }); return tz; } } catch { /* not a time zone */ }
+    return "UTC";
+  }
+  /** How many such questions wait (of one check, or all). */
+  async function letterQuestions(userId: string, tz: string, runId?: string) {
+    const rows = await q<{ new_job: NewJob; email_date: string | null; cand: number[] }>(
+      `select new_job, email_date::text, candidates::int[] as cand from card_updates where user_id = $1 and status = 'proposed' and new_job is not null and ($2::text is null or run_id = $2)`, [userId, runId ?? null]);
+    if (!rows.length) return 0;
+    const jobs = await letterJobs(userId, tz);
+    return rows.filter((r) => letterQuestion(r.new_job, r.email_date, r.cand, jobs)).length;
+  }
+  /** The moment a letter's application is dated: noon of the letter's day in the user's time zone, never in the future. */
+  const LETTER_AT = (day: string, tz: string) => `least(now(), ((${day}::date + time '12:00') at time zone ${tz}))`;
+  /** Mark a job as applied because of a letter. A saved job becomes a wanted one, as "I applied" on the page does. Returns what the record keeps, or null when it is applied already. */
+  async function markByLetter(userId: string, cardId: number, date: string | null, tz: string) {
+    const c = await one<{ decision: string; decided_at: string | null }>("select decision, decided_at::text from cards where id = $1 and user_id = $2 and applied_at is null", [cardId, userId]);
+    if (!c) return null;
+    const saved = c.decision === "saved", stamp = new Date().toISOString();
+    await q(`update cards set applied_at = ${LETTER_AT("coalesce($3, now()::date::text)", "$4")}, stage = 'applied', stage_at = ${LETTER_AT("coalesce($3, now()::date::text)", "$4")}, ask_dismissed_at = null, unapplied = null,
+                    decision = case when $5 then 'want' else decision end, decided_at = case when $5 then $6::timestamptz else decided_at end
+              where id = $1 and user_id = $2`, [cardId, userId, date, tz, saved, stamp]);
+    return { card: cardId, from_decision: saved ? c.decision : null, from_decided_at: saved ? c.decided_at : null, to_decided_at: saved ? stamp : null };
+  }
+  /** A new followed job from a letter: the company and the title it names (there is no posting). cards.source = 'mail'. */
+  async function makeByLetter(userId: string, n: NewJob, date: string | null, tz: string) {
+    const r = await one<{ id: number }>(
+      `insert into cards (user_id, source, custom, decision, applied_at, stage, stage_at)
+       values ($1, 'mail', $2::jsonb, 'want', ${LETTER_AT("coalesce($3, now()::date::text)", "$4")}, 'applied', ${LETTER_AT("coalesce($3, now()::date::text)", "$4")}) returning id::int`,
+      [userId, JSON.stringify({ company: n.company, title: n.title, url: null, jd_text: "", location: null, sponsor_status: null, sponsor_detail: null }), date, tz]);
+    return { card: r!.id, from_decision: null, from_decided_at: null, to_decided_at: null };
+  }
+  type Letter = { company: string; words: string; summary: string; subject: string | null; date: string | null; sure: boolean; key: string | null };
+  /** One letter that confirms an application: the waiting job it is about is marked as applied, an application the app does not know becomes a new followed
+   *  job, a job followed already stays as it is, and what cannot be told is left for the user. The same letter, or another one about the same application
+   *  within three days, is taken once, whatever became of it. `made`: rows made by this very call (one email can confirm two jobs). */
+  async function takeReceipt(userId: string, v: Letter, tz: string, runId: string | null, made: Set<number>): Promise<{ did: "marked" | "made" | "asked"; card: number | null } | { did: "same_stage" | "duplicate" }> {
+    const n: NewJob = { company: v.company, title: letterTitle(v.words) };
+    const old = await q<{ id: number; email_key: string | null; email_date: string | null; new_job: NewJob; gone: boolean; waiting: boolean }>(
+      `select id::int, email_key, email_date::text, new_job, (undone_at is not null or status = 'dismissed') as gone, status = 'proposed' as waiting from card_updates
+        where user_id = $1 and source = 'ai_email' and new_job is not null and (($2::text is not null and email_key = $2::text) or email_date between $3::date - 3 and $3::date + 3)`, [userId, v.key, v.date]);
+    const sameJob = (m: (typeof old)[number]) => normCompany(m.new_job.company) === normCompany(n.company)
+      && (norm(m.new_job.title) === norm(n.title) || ((m.gone || m.waiting) && (!m.new_job.title || !n.title)));
+    if (old.some((m) => (!!v.key && m.email_key === v.key && !made.has(m.id)) || sameJob(m))) return { did: "duplicate" };
+    const jobs = await letterJobs(userId, tz);
+    const p = placeReceipt({ company: v.company, words: v.words, date: v.date ?? "", sure: v.sure }, jobs);
+    if (p.do === "tracked") {
+      // the job was made from a letter that named no title, and this one does
+      if (n.title) await q("update cards set custom = jsonb_set(custom, '{title}', to_jsonb($3::text)) where id = $1 and user_id = $2 and source = 'mail' and coalesce(custom->>'title', '') = ''", [p.card, userId, n.title]);
+      return { did: "same_stage" };
+    }
+    const m = p.do === "mark" ? await markByLetter(userId, p.card, v.date, tz) : p.do === "new" ? await makeByLetter(userId, n, v.date, tz) : null;
+    const row = await one<{ id: number }>(
+      `insert into card_updates (card_id, user_id, from_stage, to_stage, source, status, summary, email_subject, email_date, candidates, decided_at, from_decision, from_decided_at, to_decided_at, unsure, auto, run_id, email_key, new_job)
+       values ($1, $2, null, 'applied', 'ai_email', $3, $4, $5, $6::date, $7::bigint[], case when $3 = 'confirmed' then now() end, $8, $9::timestamptz, $10::timestamptz, $11, $3 = 'confirmed', $12, $13, $14::jsonb) returning id::int`,
+      [m?.card ?? null, userId, m ? "confirmed" : "proposed", v.summary, v.subject, v.date, p.do === "ask" ? p.cards : [], m?.from_decision ?? null, m?.from_decided_at ?? null, m?.to_decided_at ?? null, !v.sure, runId, v.key, JSON.stringify(n)]);
+    made.add(row!.id);
+    return { did: p.do === "mark" ? "marked" : p.do === "new" ? "made" : "asked", card: m?.card ?? null };
+  }
+  /** Take a job marked or made by a letter back to what it was before. A job the letter made is put away (turned down, shown nowhere; its row stays, so that a
+   *  change of mind can bring it back). False when it moved on since. */
+  async function unmarkLetter(userId: string, u: { id: number; card_id: number; from_decision: string | null; from_decided_at: string | null; to_decided_at: string | null }) {
+    const c = await one<{ source: string; ok: boolean }>(
+      `select source, (applied_at is not null and coalesce(stage, 'applied') = 'applied' and note is null and next_step is null and due_on is null
+              and not exists (select 1 from card_updates x where x.card_id = cards.id and x.id > $3 and x.status = 'confirmed' and x.undone_at is null)) as ok
+         from cards where id = $1 and user_id = $2`, [u.card_id, userId, u.id]);
+    if (!c?.ok) return false;
+    const back = u.from_decision === "saved";
+    await q(`update cards set applied_at = null, stage = null, stage_at = null, snooze_until = null, unapplied = null,
+                    decision = case when source = 'mail' then 'skip' when $3 and decision = 'want' and decided_at is not distinct from $5::timestamptz then 'saved' else decision end,
+                    decided_at = case when source = 'mail' then null when $3 and decision = 'want' and decided_at is not distinct from $5::timestamptz then $4::timestamptz else decided_at end
+              where id = $1 and user_id = $2`, [u.card_id, userId, back, u.from_decided_at, u.to_decided_at]);
+    return true;
+  }
+
   /** The suggestions waiting for the user. A suggestion that says what the job already is, is left out. */
   async function proposals(userId: string, tz = "UTC"): Promise<Proposal[]> {
     const rows = await q<Omit<Proposal, "card" | "candidates" | "regress" | "user_changed" | "before_applied" | "why_job"> & { card_id: number | null; cand: number[]; was_card: number | null }>(
       `select u.id::int, u.source, u.to_stage, u.summary, u.email_subject, u.email_date::text, u.due_on::text, u.created_at::text, u.card_id::int,
-              u.candidates::int[] as cand, u.unsure, u.why, u.why_stage,
+              u.candidates::int[] as cand, u.unsure, u.why, u.why_stage, u.new_job,
               case when u.why = 'reread_job' and u.email_key is not null then
                 coalesce(
                   (select p.card_id::int from card_updates p where p.user_id = u.user_id and p.email_key = u.email_key and p.id <> u.id and p.source = 'ai_email'
@@ -221,7 +326,13 @@ export function trackWith({ q, one }: Db) {
     const lines = new Map((await q<JobLine>(`select ${LINE} ${FROM} where c.user_id = $1 and c.applied_at is not null and c.id = any($2::bigint[])`, [userId, ids]))
       .map((l) => [l.id, lineOf(l)]));
     const out: Proposal[] = [];
+    const jobs = rows.some((r) => r.new_job) ? await letterJobs(userId, tz) : null;
     for (const { card_id, cand, was_card, ...r } of rows) {
+      if (r.new_job && jobs) {
+        const left = letterQuestion(r.new_job, r.email_date, cand, jobs);
+        if (left) out.push({ ...r, card: null, candidates: left, regress: false, user_changed: false, before_applied: false, why_job: null });
+        continue;
+      }
       // the job the same email was matched to before (looked up now, for the page to say; not kept anywhere else)
       const wl = was_card ? lines.get(was_card) : undefined;
       const why_job = wl ? { id: wl.id, company: wl.company, title: wl.title } : null;
@@ -245,16 +356,17 @@ export function trackWith({ q, one }: Db) {
   async function navCount(userId: string): Promise<number> {
     const sql = (today: string) => `select
         (select count(*)::int from card_updates u left join cards c on c.id = u.card_id
-          where u.user_id = $1 and u.status = 'proposed'
+          where u.user_id = $1 and u.status = 'proposed' and u.new_job is null
             and ((u.card_id is not null and c.applied_at is not null and u.to_stage <> coalesce(c.stage, 'applied'))
               or (u.card_id is null and exists (select 1 from cards x where x.id = any(u.candidates) and x.user_id = u.user_id and x.applied_at is not null
                     and coalesce(x.stage, 'applied') <> 'dropped' and coalesce(x.stage, 'applied') <> u.to_stage)))) +
         (select count(*)::int from cards c where c.user_id = $1 and c.applied_at is not null and c.stage in ('assessment', 'interview', 'offer')
             and c.due_on is not null and c.due_on <= ${today} + ${DUE_SOON_DAYS}) as n`;
+    const letters = await letterQuestions(userId, await zoneOf(userId));
     try {
-      return (await one<{ n: number }>(sql("(now() at time zone (select timezone from profiles where user_id = $1))::date"), [userId]))?.n ?? 0;
+      return letters + ((await one<{ n: number }>(sql("(now() at time zone (select timezone from profiles where user_id = $1))::date"), [userId]))?.n ?? 0);
     } catch {
-      return (await one<{ n: number }>(sql("current_date"), [userId]))?.n ?? 0;   // a time zone the database does not know
+      return letters + ((await one<{ n: number }>(sql("current_date"), [userId]))?.n ?? 0);   // a time zone the database does not know
     }
   }
 
@@ -311,6 +423,8 @@ export function trackWith({ q, one }: Db) {
               applied_at = null, apply_clicked = null, stage = null, stage_at = null, due_on = null, snooze_until = null, ask_dismissed_at = now()
         where id = $1 and user_id = $2 and applied_at is not null returning id::int`, [cardId, userId]);
     if (!r) return false;
+    // a job made from a letter has no posting: there is nothing to tailor or to apply to, so it is put away and not listed as "ready to apply"
+    await q("update cards set decision = 'skip', decided_at = null where id = $1 and user_id = $2 and source = 'mail'", [cardId, userId]);
     // a job that was saved before "I applied" (which made it a wanted one) goes back to saved: "not applied after all" must not leave it wanted
     // (a wanted job gets a tailor task, and the page says the AI is on it). Only while it is still the wanted one that mark made.
     // (the latest mark of this job only: an older one must not change what a later mark of a wanted job left)
@@ -354,6 +468,7 @@ export function trackWith({ q, one }: Db) {
               due_on = (unapplied->>'due_on')::date, snooze_until = (unapplied->>'snooze_until')::date, ask_dismissed_at = null, unapplied = null
         where id = $1 and user_id = $2 and applied_at is null and unapplied is not null returning id::int`, [cardId, userId]);
     if (r) {
+      await q("update cards set decision = 'want' where id = $1 and user_id = $2 and source = 'mail' and decision = 'skip'", [cardId, userId]);   // (see unapply)
       // applied again: a job that went back to saved (see unapply) is a wanted one again, as marking it applied makes it
       // (with the date the first mark wrote, so that "I did not apply" again finds it as that mark left it)
       await q(`update cards set decision = 'want', decided_at = coalesce((select to_decided_at from card_updates where card_id = $1 and user_id = $2 and from_stage is null and to_stage = 'applied'
@@ -395,9 +510,10 @@ export function trackWith({ q, one }: Db) {
   async function undoUpdate(userId: string, updateId: number): Promise<{ ok: true; reopened?: true } | { ok: false; code: string }> {
     const u = await one<{ id: number; card_id: number | null; from_stage: Stage | null; from_stage_at: string | null; to_stage: Stage; source: Source; status: UpdateStatus; due_on: string | null; undone: boolean;
       from_next_step: string | null; from_due_on: string | null; from_saved: boolean; auto: boolean; unsure: boolean; summary: string | null; email_subject: string | null; email_date: string | null;
-      candidates: number[]; run_id: string | null; email_key: string | null; why: string | null; why_stage: string | null }>(
+      candidates: number[]; run_id: string | null; email_key: string | null; why: string | null; why_stage: string | null;
+      new_job: NewJob | null; from_decision: string | null; from_decided_at: string | null; to_decided_at: string | null }>(
       `select id::int, card_id::int, from_stage, from_stage_at::text, to_stage, source, status, due_on::text, (undone_at is not null) as undone, from_next_step, from_due_on::text, from_saved,
-              auto, unsure, summary, email_subject, email_date::text, candidates::int[] as candidates, run_id, email_key, why, why_stage
+              auto, unsure, summary, email_subject, email_date::text, candidates::int[] as candidates, run_id, email_key, why, why_stage, new_job, from_decision, from_decided_at::text, to_decided_at::text
          from card_updates where id = $1 and user_id = $2`, [updateId, userId]);
     if (!u) return { ok: false, code: "not_found" };
     if (u.status === "proposed" || u.undone) return { ok: true };
@@ -407,6 +523,17 @@ export function trackWith({ q, one }: Db) {
       return { ok: true, reopened: true };
     }
     if (!u.card_id) return { ok: false, code: "not_found" };
+    if (u.new_job && !u.from_stage) {
+      // a letter marked it as applied (or made it): not applied again. The record stays, so that the letter is not taken a second time
+      if (!(await unmarkLetter(userId, { ...u, card_id: u.card_id }))) return { ok: false, code: "moved_on" };
+      await q("update card_updates set undone_at = now() where id = $1", [updateId]);
+      if (u.auto) return { ok: true };
+      // the user's own pick: the question waits again
+      await q(`insert into card_updates (user_id, to_stage, source, status, summary, email_subject, email_date, candidates, unsure, run_id, email_key, new_job)
+               values ($1, 'applied', 'ai_email', 'proposed', $2, $3, $4::date, $5::bigint[], $6, $7, $8, $9::jsonb)`,
+        [userId, u.summary, u.email_subject, u.email_date, u.candidates, u.unsure, u.run_id, u.email_key, JSON.stringify(u.new_job)]);
+      return { ok: true, reopened: true };
+    }
     if (!u.from_stage) return { ok: false, code: "first" };
     const cur = await mine(userId, u.card_id);
     if (!cur || cur.stage !== u.to_stage) return { ok: false, code: "moved_on" };
@@ -438,11 +565,21 @@ export function trackWith({ q, one }: Db) {
   }
 
   /** "Yes, that is right" on a suggestion. cardId: which job, when the suggestion was unsure (must be one of its candidates). */
-  async function confirmUpdate(userId: string, updateId: number, cardId?: number): Promise<{ ok: true; changed: boolean; card: number } | { ok: false; code: string }> {
-    const u = await one<{ card_id: number | null; to_stage: Stage; due_on: string | null; candidates: number[]; status: UpdateStatus }>(
-      "select card_id::int, to_stage, due_on::text, candidates::int[] as candidates, status from card_updates where id = $1 and user_id = $2", [updateId, userId]);
+  async function confirmUpdate(userId: string, updateId: number, cardId?: number, make = false): Promise<{ ok: true; changed: boolean; card: number; marked?: true } | { ok: false; code: string }> {
+    const u = await one<{ card_id: number | null; to_stage: Stage; due_on: string | null; candidates: number[]; status: UpdateStatus; new_job: NewJob | null; email_date: string | null }>(
+      "select card_id::int, to_stage, due_on::text, candidates::int[] as candidates, status, new_job, email_date::text from card_updates where id = $1 and user_id = $2", [updateId, userId]);
     if (!u) return { ok: false, code: "not_found" };
     if (u.status !== "proposed") return { ok: false, code: "already_done" };   // answered before (here or in another tab)
+    if (u.new_job) {
+      // a letter that confirms an application: one of the waiting jobs, or (`make`) a new followed one
+      if (!make && !(cardId && u.candidates.includes(cardId))) return { ok: false, code: "pick_card" };
+      const tz = await zoneOf(userId);
+      const m = make ? await makeByLetter(userId, u.new_job, u.email_date, tz) : await markByLetter(userId, cardId!, u.email_date, tz);
+      if (!m) return { ok: false, code: "not_found" };
+      await q(`update card_updates set status = 'confirmed', card_id = $2, decided_at = now(), from_decision = $3, from_decided_at = $4::timestamptz, to_decided_at = $5::timestamptz where id = $1`,
+        [updateId, m.card, m.from_decision, m.from_decided_at, m.to_decided_at]);
+      return { ok: true, changed: true, card: m.card, marked: true };
+    }
     const target = u.card_id ?? (cardId && u.candidates.includes(cardId) ? cardId : null);
     if (!target) return { ok: false, code: "pick_card" };
     const prev = await mine(userId, target);
@@ -594,7 +731,9 @@ export function trackWith({ q, one }: Db) {
     // a job the user gave up on ("dropped") is not a candidate for an unsure suggestion
     const open = new Set(found.filter((r) => r.stage !== "dropped").map((r) => r.id));
 
-    type Ok = { card: number | null; to: Stage; source: "ai_email" | "ai_chat"; summary: string; subject: string | null; date: string | null; due: string | null; cands: number[]; sure: boolean; key: string | null };
+    type Ok = { card: number | null; to: Stage; source: "ai_email" | "ai_chat"; summary: string; subject: string | null; date: string | null; due: string | null; cands: number[]; sure: boolean; key: string | null;
+      /** an email about an application that is not marked as applied yet: the employer and the words that name the job, as the email has them (no job number) */
+      letter: { company: string; words: string } | null };
     // the same email id on entries with different subjects: the AI copied it wrongly, none of them has an id then. (One email giving news
     // for several jobs is one entry for each, with the same subject: normal.)
     const subjectsOfId = new Map<string, Set<string>>();
@@ -645,7 +784,20 @@ export function trackWith({ q, one }: Db) {
       const cands = Array.isArray(o.candidates) ? o.candidates : [];
       if (o.candidates !== undefined && !Array.isArray(o.candidates)) bad(i, "candidates", "candidates must be a list of job numbers.", "候选岗位要是岗位编号的列表。");
       const card = o.card;
-      if (cands.length) {
+      let letter: Ok["letter"] = null;
+      if (o.source === "ai_email" && o.company !== undefined && o.company !== null && (card === undefined || card === null) && !cands.length) {
+        const name = (k: "company" | "job_title", max: number, zhName: string) => {
+          const v = o[k];
+          if (v === undefined || v === null) return "";
+          const t = typeof v === "string" ? tidyText(v) : "";
+          if (typeof v !== "string" || t.length > max || EMAIL.test(t) || /https?:\/\/|www\./i.test(t))
+            bad(i, k, `${k} must be the name as the email writes it: at most ${max} characters, no address, no link.`, `${zhName}（${k}）照邮件里写的填，最多 ${max} 个字，不要有邮箱地址或链接。`);
+          return t;
+        };
+        letter = { company: name("company", 120, "公司名"), words: name("job_title", 160, "岗位名") };
+        if (!normCompany(letter.company)) bad(i, "company", "company is empty: leave the email out when it does not say which company it is about.", "公司名是空的：邮件没写是哪家公司，就不要交这一条。");
+        if (to === "dropped") bad(i, "to_stage", "An email cannot make a job \"dropped\".", "邮件不能把岗位改成「不跟了」（dropped）。");
+      } else if (cands.length) {
         if (o.source === "ai_chat") bad(i, "candidates", "What the user said in the chat must name one job: ask the user which one.", "用户在对话里说的必须对到一个岗位：先问用户是哪个。");
         else if (card !== undefined && card !== null) bad(i, "card", "Give either card or candidates, not both.", "岗位编号和候选岗位二选一。");
         else if (cands.length < 2 || cands.length > 10 || new Set(cands).size !== cands.length) bad(i, "candidates", "candidates: 2 to 10 different job numbers.", "候选岗位要 2 到 10 个不同的岗位编号。");
@@ -655,19 +807,40 @@ export function trackWith({ q, one }: Db) {
         // fine: see "opened_not_applied" in applied list
       } else if (!Number.isSafeInteger(card) || !owned.has(card as number)) bad(i, "card", "card must be the number of a job the user applied to (node oj.mjs applied list).", "岗位编号要是用户投过的岗位的编号（node oj.mjs applied list）。");
       if (problems.length === before)
-        good.push({ i, v: { card: cands.length ? null : (card as number), to: to as Stage, source: o.source as Ok["source"], summary: summary ?? "", subject, date: typeof o.email_date === "string" ? (o.email_date > today ? today : o.email_date) : null, due: (o.due_on as string) ?? null, cands: cands as number[], sure: o.sure !== false,
+        good.push({ i, v: { letter, card: cands.length || letter ? null : (card as number), to: to as Stage, source: o.source as Ok["source"], summary: summary ?? "", subject, date: typeof o.email_date === "string" ? (o.email_date > today ? today : o.email_date) : null, due: (o.due_on as string) ?? null, cands: cands as number[], sure: o.sure !== false,
           // the fingerprint: from the id (a bad id or none = no fingerprint, the entry is taken all the same); the runner hands one in itself (opts.keys)
           key: o.source !== "ai_email" ? null : emailKeyOf(o.email_id) && (subjectsOfId.get(o.email_id as string)?.size ?? 0) <= 1 ? emailKeyOf(o.email_id)
             : opts.keys && typeof o.email_key === "string" && /^[0-9a-f]{32}$/.test(o.email_key) ? o.email_key : null } });
     });
     if (problems.length) return { ok: false as const, problems };
 
-    const skipped: { index: number; reason: "same_stage" | "duplicate" }[] = [];
+    const skipped: { index: number; reason: "same_stage" | "duplicate" | "no_job" }[] = [];
     let proposed = 0, recorded = 0, auto = 0;
     let proposedPick = 0;   // of `proposed`: the ones that name several jobs (the page: the job names and "none of these"); the rest name one job and ask "change it / keep it"
     const autoCards: number[] = [];   // jobs an email just changed by itself
     const applied: number[] = [];   // jobs the user's chat words just marked applied: the caller closes their tailor tasks
+    // Letters that confirm an application come first: they make the job that other news of the same batch may be about.
+    const marked: number[] = [], made: number[] = [];   // of autoCards: waiting jobs a letter marked as applied, and new followed jobs it made
+    let proposedNew = 0;                                  // of `proposed`: letters whose application could not be placed
+    const rows_ = new Set<number>();
+    const isReceipt = (g: { v: Ok }) => !!g.v.letter && g.v.to === "applied";
+    good.sort((a, b) => Number(isReceipt(b)) - Number(isReceipt(a)) || a.i - b.i);
     for (const { i, v } of good) {
+      if (v.letter && v.to === "applied") {
+        const r = await takeReceipt(userId, { ...v.letter, summary: v.summary, subject: v.subject, date: v.date, sure: v.sure, key: v.key }, tz, runId, rows_);
+        if (r.did === "marked" || r.did === "made") {
+          auto++; autoCards.push(r.card!); (r.did === "made" ? made : marked).push(r.card!);
+          if (r.did === "marked") applied.push(r.card!);   // its tailor task is closed by the caller, as for "I applied" said in the chat
+        } else if (r.did === "asked") { proposed++; proposedNew++; } else skipped.push({ index: i, reason: r.did });
+        continue;
+      }
+      if (v.letter) {
+        // news about an application the AI did not find in the list: the program looks for the job among the ones followed now
+        const { applied: list } = await letterJobs(userId, tz);
+        const p = placeLetter({ company: v.letter.company, words: v.letter.words }, list.filter((j) => open.has(j.card) || !owned.has(j.card)));
+        if (p.kind === "none" || p.cards.length > 10) { skipped.push({ index: i, reason: "no_job" }); continue; }
+        if (p.cards.length === 1) { v.card = p.cards[0]; if (p.kind !== "one" && !(p.blank && !p.loose)) v.sure = false; } else v.cands = p.cards;
+      }
       if (v.card !== null) {
         const cur = await mine(userId, v.card);
         if (!cur && v.source === "ai_chat" && v.to === "applied") {   // the user said in the chat they applied: dated the day the apply page was opened
@@ -779,7 +952,7 @@ export function trackWith({ q, one }: Db) {
       await q("delete from email_seen where at < now() - interval '60 days'");
       for (const { v } of seen) for (const job of new Set([...(v.card !== null ? [v.card] : []), ...v.cands])) await noteSeen(userId, v.key as string, job, v.to, v.date, runId);
     }
-    return { ok: true as const, proposed, proposedPick, proposedConfirm: proposed - proposedPick, recorded, auto, autoCards, skipped, applied };
+    return { ok: true as const, proposed, proposedPick, proposedConfirm: proposed - proposedPick - proposedNew, proposedNew, recorded, auto, autoCards, marked, made, skipped, applied };
   }
 
   /** Remember that the email with this fingerprint was matched to this job (and read as this step), also when it changed nothing. Only a job of the user's. */
@@ -818,12 +991,12 @@ export function trackWith({ q, one }: Db) {
   /** How many questions of one run still wait for the user's pick. */
   async function toPickInRun(userId: string, runId: string) {
     // the same questions the page shows and counts: one whose jobs are all at that step already is not one
-    return (await one<{ n: number }>(
+    return (await letterQuestions(userId, await zoneOf(userId), runId)) + ((await one<{ n: number }>(
       `select count(*)::int as n from card_updates u left join cards c on c.id = u.card_id
-        where u.user_id = $1 and u.run_id = $2 and u.source = 'ai_email' and u.status = 'proposed'
+        where u.user_id = $1 and u.run_id = $2 and u.source = 'ai_email' and u.status = 'proposed' and u.new_job is null
           and ((u.card_id is not null and c.applied_at is not null and u.to_stage <> coalesce(c.stage, 'applied'))
             or (u.card_id is null and exists (select 1 from cards x where x.id = any(u.candidates) and x.user_id = u.user_id and x.applied_at is not null
-                  and coalesce(x.stage, 'applied') <> 'dropped' and coalesce(x.stage, 'applied') <> u.to_stage)))`, [userId, runId]))?.n ?? 0;
+                  and coalesce(x.stage, 'applied') <> 'dropped' and coalesce(x.stage, 'applied') <> u.to_stage)))`, [userId, runId]))?.n ?? 0);
   }
 
   return { appliedList, countsOf, proposals, navCount, history, setStage, noteSeen, undoableInRun, undoRun, toPickInRun, pickedInRun, markApplied, unapply, undoMark, reapply, editCard, snooze, undoUpdate, undoLast, confirmUpdate, dismissUpdate,

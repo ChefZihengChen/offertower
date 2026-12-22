@@ -44,7 +44,8 @@
 //                                         ([{ card, company, title, opened_on }]). Ask once; a yes goes in with track submit
 //                                         { card, to_stage: "applied", source: "ai_chat" } (dated the day they opened the page)
 //   node oj.mjs track submit <file>       hand in stage news: a JSON list [{ card, to_stage, source: "ai_email"|"ai_chat", summary, ... }].
-//                                         An email suggestion waits for the user to confirm on the web page; the AI cannot confirm
+//                                         An email that confirms an application, or is about one not in the list: "company" (and "job_title") as the
+//                                         email names them instead of "card"; the app finds the job, adds it, or asks the user on the page
 //   node oj.mjs jobs add <file>           add a job the user pasted in the chat ({ company, title, url?, location?, jd_text })
 //   node oj.mjs jobs import [file]        load the jobs pipeline/run.py found (default pipeline/out/jobs.v1.jsonl.gz)
 //   node oj.mjs jobs pick <n>             the best n jobs (1-30) of the job library the extension can fill ("jobs"), the better ones that
@@ -169,6 +170,13 @@ function refusalFor(route) {
 // only the names are looked at, never the values: an AI tool that finds one of these bills by use instead of using the plan
 const BILLING_VARS = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY"];
 
+/** Which AI tool started this command, for the AI activity page: one of three fixed words, from the variables the tools set for the
+ *  commands they run (only whether they are there; no value is read or sent). "" when none is. The tool's own word, not a proof. */
+function clientName(env = process.env) {
+  const has = (re) => Object.keys(env).some((k) => re.test(k) && !!env[k]);
+  return env.CLAUDECODE ? "claude" : has(/^CODEX_(?:SANDBOX|THREAD_ID|CI)/) ? "codex" : has(/^ANTIGRAVITY_/) ? "antigravity" : "";
+}
+
 async function call(method, route, body, timeout = 150_000) {
   // stopped (the marker file, written by the web page's button or by `stop`): nothing but doctor goes to the app
   const refusal = route === "doctor" ? null : refusalFor(route);
@@ -187,7 +195,7 @@ async function call(method, route, body, timeout = 150_000) {
   let res;
   try {
     res = await fetch(`${where()}/api/agent/${route}`, {
-      method, headers: { "x-oj-token": token, ...(body ? { "content-type": "application/json" } : {}) },
+      method, headers: { "x-oj-token": token, ...(clientName() ? { "x-oj-client": clientName() } : {}), ...(body ? { "content-type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeout),
     });
   } catch {

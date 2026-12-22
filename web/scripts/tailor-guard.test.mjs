@@ -65,7 +65,7 @@ async function world() {
   const begin = (card) => g.begin({ actor: "background_ai", action: "tailor", subject: `card:${card}`, tool: "claude", kind: "tailor", card, step: "正在写简历和答案" });
   /** The hand-in of the page's run, as lib/tailor-run.ts keep makes it: one commit of the guard, with the watch list of that job. */
   const handIn = (run, j) => g.commit(run.runId, run.epoch, () => one(sql, [j.task, 3, JSON.stringify([{ id: j.fact, en: "Organized the stock sheet.", of: "我整理了库存表" }]),
-    JSON.stringify([{ id: "q1", question: "Why us?", answer: "Your stores are the kind I know." }]), true, JSON.stringify(WROTE), "[]", "[]", "[]", "digest"]), { ...pageTailorSpec(U, j.card), content: WROTE });
+    JSON.stringify([{ id: "q1", question: "Why us?", answer: "Your stores are the kind I know." }]), true, JSON.stringify(WROTE), "[]", "[]", "[]", "digest", null, null]), { ...pageTailorSpec(U, j.card), content: WROTE });
   const rows = async (j) => ({
     pack: await one("select to_jsonb(p) - 'updated_at' as r from packs p where card_id = $1", [j.card]).then((x) => x?.r ?? null),
     fact: await one("select content from facts where id = $1", [j.fact]).then((x) => x.content),
@@ -227,7 +227,7 @@ test("taking a tailoring back: the pack, the answers and the English of the fact
     const first = await w.rows(c);
     await w.db.q("update tasks set status = 'open', auto_state = 'running', auto_run = 3 where id = $1", [c.task]);
     run = await w.begin(c.card);
-    assert.equal((await w.g.commit(run.runId, run.epoch, () => w.one(keepSql(), [c.task, 3, "[]", "[]", false, JSON.stringify({ second: true }), "[]", "[]", "[]", "digest2"]), pageTailorSpec(U, c.card))).ok, true);
+    assert.equal((await w.g.commit(run.runId, run.epoch, () => w.one(keepSql(), [c.task, 3, "[]", "[]", false, JSON.stringify({ second: true }), "[]", "[]", "[]", "digest2", null, null]), pageTailorSpec(U, c.card))).ok, true);
     await w.g.end(run.runId);
     assert.deepEqual((await w.rows(c)).pack.resume, { second: true });
     await w.g.undoRun(run.runId);
@@ -611,6 +611,9 @@ test("the page's own AI under the master switch, end to end", { timeout: 900_000
     const after = await lines(y);
     assert.ok(after.some((i) => i.result === "stopped" && i.why === "app_closed"), JSON.stringify(after.map((i) => [i.result, i.why])));
     assert.equal(after.some((i) => i.result === "running"), false);
+    // who started it: the one the app went on with by itself does not say the user pressed anything; the one that was cut off was their press
+    assert.deepEqual([after[0].result, after[0].trigger], ["ok", "auto"]);
+    assert.equal(after.find((i) => i.why === "app_closed").trigger, "button");
     // closed the ordinary way (Ctrl+C, kill): the guard ends the programs as it does for a stop, but this is no stop and no word on who
     // pays. The job is not paused and nothing is refused; the next start goes on with it, and the log does not call it anything else
     const before = (await lines(y)).length;
@@ -626,6 +629,54 @@ test("the page's own AI under the master switch, end to end", { timeout: 900_000
     await ended(y, "ok");
     const all = await lines(y), since = all.slice(0, all.length - before);
     assert.deepEqual(since.filter((i) => !(i.result === "ok" || (i.result === "stopped" && i.why === "app_closed") || i.result === "running")).map((i) => [i.result, i.why]), []);
+  });
+
+  await t.test("the steps in the log say what happened: a review that found something did not pass, the second one is round 2, one without verdicts is no pass", async () => {
+    s.script({ reviewer: ["more", "ok"], model: "test-model", usage: { input_tokens: 100, output_tokens: 10 } });
+    const id = (await add(next(), "tailor", { force: true })).cardId;
+    await reach(id, "ready");
+    let l = await ended(id, "ok");
+    assert.deepEqual(s.calls().map((c) => c.role), ["writer", "reviewer", "fixer", "reviewer"]);
+    assert.deepEqual(l.steps.map((x) => [x.step, x.round, x.left, x.status]), [["write", null, null, "ok"], ["review", null, 1, "not_passed"], ["fix", null, null, "ok"], ["review", 2, null, "ok"]]);
+    assert.deepEqual([l.trigger, l.model, l.tokens], ["button", "test-model", 440]);
+    s.script({ reviewer: ["notjson"] });
+    await act(id, "tailor", { force: true });
+    l = await ended(id, "error");
+    assert.deepEqual(l.steps.map((x) => [x.step, x.round, x.left, x.status]), [["write", null, null, "ok"], ["review", null, null, "unreadable"], ["review", 2, null, "unreadable"]]);
+    assert.equal(l.at_step, "review");
+    // an invented number the reviewer let through: the app's own check has a row of its own, so "passed" is not followed by "fix" out of nowhere
+    // (another job: this one would go on with the draft it kept)
+    s.script({ writer: ["invent"], model: "test-model", usage: { input_tokens: 100, output_tokens: 10 } });
+    const two = (await add(next(), "tailor", { force: true })).cardId;
+    await reach(two, "ready");
+    l = await ended(two, "ok");
+    assert.deepEqual(l.steps.map((x) => [x.step, x.round, x.status]), [["write", null, "ok"], ["review", null, "ok"], ["check", null, "not_passed"], ["fix", null, "ok"], ["review", 2, "ok"]]);
+    assert.ok(l.steps[2].left >= 1);
+    assert.equal(l.tokens, 440, "the check asked no AI: the total is still known");
+    // refused twice at the same place: the app puts the safe wording there itself. The steps of a run that is done never end on "did not pass"
+    for (const plan of [{ writer: ["invent"], fixer: ["same"] }, { writer: ["invent"], fixer: ["same"], reviewer: ["more", "ok"] }, { fixer: ["same"], reviewer: ["more"] }]) {
+      s.script(plan);
+      const job = (await add(next(), "tailor", { force: true })).cardId;
+      await reach(job, "ready");
+      l = await ended(job, "ok");
+      const said = JSON.stringify(l.steps.map((x) => [x.step, x.round, x.left, x.status]));
+      assert.ok(l.steps.some((x) => x.status === "not_passed"), said);
+      assert.equal(l.steps.at(-1).status, "ok", said);
+    }
+  });
+
+  await t.test("a step that cannot be written down ends the run, and is not called a matter of who pays", async () => {
+    // the database refuses step rows from here on (a full disk, say); put in while the app is closed
+    const sql = async (text) => { await end("SIGTERM"); const pg = await PGlite.create({ dataDir: path.join(DATA, "pg"), extensions: { pg_trgm } }); await pg.exec(text); await pg.close(); await start(); };
+    await sql(`create function no_steps() returns trigger language plpgsql as $$ begin raise exception 'disk full'; end $$;
+      create trigger no_steps before insert on ai_log for each row when (new.event = 'step') execute function no_steps();`);
+    s.script({});
+    const id = (await add(next(), "tailor", { force: true })).cardId;
+    const l = await ended(id, "error");
+    assert.equal(l.why.split(",")[0], "other");
+    assert.equal(s.calls().length, 1, "nothing more was asked");
+    assert.equal((await at(id)).auto.error, "other");
+    await sql("drop trigger no_steps on ai_log; drop function no_steps();");
   });
 
   await t.test("refused by the check four times: the line in the log says so, and nothing of it is kept", async () => {

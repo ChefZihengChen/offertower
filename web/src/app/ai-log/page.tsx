@@ -1,7 +1,13 @@
 import Link from "next/link";
-import { chip, box, empty, link, page, btn } from "@/components/ui";
+import { box, empty, field, link, page, btn } from "@/components/ui";
 import {
-  actionText, billingText, clearsText, clock, failKind, goneJob, isLeakBlock, listJobName, logChipsShown, logEmpty, logIntro, metaText, reasonDetail, rowResult, tokensText, toolLabel, triggerDetail, undoStateText, verifyText, blockedKindText, type LogItem, type T, type VerifyAnswer,
+  changedText, clientName, durationText, failedText, isRun, lookedText, missingText, nextWay, notRecorded, notReported, nothingFound, outcomeMark, outcomeText, rowsText, startedTag, startedText, stepClock, stepName, stepResult, sumText, toolText, type RunItem,
+} from "@/components/log-text";
+import { CLIENTS, foldLooks, outcomeOf, OUTCOMES, sumOf, type Sum } from "@/lib/guard/log-read";
+import { jobsNamed } from "@/lib/log-search";
+import { CopyRun, ExportLog } from "./LogTools";
+import {
+  actionText, billingText, clearsText, clock, failKind, goneJob, isLeakBlock, listJobName, logChipsShown, logEmpty, logIntro, metaText, reasonDetail, rowResult, tokensText, undoStateText, verifyText, blockedKindText, type LogItem, type T, type VerifyAnswer,
 } from "@/components/guard-text";
 import { ensureProfile, requireUser } from "@/lib/auth";
 import { cardView, jobOf } from "@/lib/cards";
@@ -45,19 +51,40 @@ function dayLabel(t: T, locale: "zh" | "en", key: string, today: string, yesterd
   return new Date(`${key}T12:00:00Z`).toLocaleDateString(locale === "en" ? "en-US" : "zh-CN", { month: "long", day: "numeric", weekday: "short", timeZone: "UTC" });
 }
 
-function Details({ t, i, when, logged }: { t: T; i: LogItem; when: string; logged?: string }) {
+/** The steps of a run: when, what, how it ended, how long, how many tokens. One under the other in a narrow window. */
+function Steps({ t, i, locale }: { t: T; i: RunItem; locale: "zh" | "en" }) {
+  return (
+    <ol className="mt-2 divide-y divide-slate-200 rounded-md border border-slate-200" data-log-steps>
+      {i.steps.map((s) => (
+        <li key={s.seq} data-step={s.step} className="flex flex-col gap-x-4 px-3 py-2 text-slate-700 sm:flex-row">
+          {/* the row is written when the step ends: it began that many ms before */}
+          <span className="shrink-0 text-slate-600 tabular-nums sm:w-24">{stepClock(locale, s, LOCAL_ZONE)}</span>
+          <span className="min-w-0 flex-1 break-words text-slate-900">{stepName(t, s)}</span>
+          <span className="shrink-0">{[stepResult(t, s), durationText(t, s.ms), tokensText(t, s.tokens) || (s.model ? notReported(t) : "")].filter(Boolean).join(" · ")}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Details({ t, i, when, logged }: { t: T; i: RunItem; when: string; logged?: string }) {
+  // a piece that is missing is said to be missing, never 0; only for the runs that use the user's plan
+  const spends = i.who === "background_ai" || (i.who === "mail" && ["done", "failed"].includes(outcomeOf(i)) && i.why !== "no_jobs" && i.why !== "paused");
+  const missing = isRun(i) && spends ? missingText(t, i) : "";
   return (
     <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-md bg-slate-50 p-3 text-slate-700">
       {/* a line written down afterwards: the time it really ran first, then when it went into the record */}
       <dt className="text-slate-600">{logged ? t("运行时间", "Ran at") : t("时间", "Time")}</dt><dd>{when}</dd>
       {logged && <><dt className="text-slate-600">{t("记下时间", "Recorded at")}</dt><dd data-log-recorded>{logged}{t("（跑完后补记的）", " (written down after it ran)")}</dd></>}
-      {/* an email sync line: who started it (you, the background check, a make-up run…); older lines don't say, so no row */}
-      {triggerDetail(t, i.trigger) && <><dt className="text-slate-600">{t("谁发起的", "Started by")}</dt><dd data-log-trigger={i.trigger}>{triggerDetail(t, i.trigger)}</dd></>}
+      {durationText(t, i.ms) && <><dt className="text-slate-600">{t("用时", "Took")}</dt><dd data-log-took>{durationText(t, i.ms)}</dd></>}
+      {/* who started it (your press, your words in the chat, the background check…); a line that doesn't say is said not to */}
+      {(startedText(t, i.trigger) || missing) && <><dt className="text-slate-600">{t("谁发起的", "Started by")}</dt><dd data-log-trigger={i.trigger}>{startedText(t, i.trigger) || (i.recorded ? t("没记", "Not recorded") : notRecorded(t))}</dd></>}
       <dt className="text-slate-600">{t("结果", "Result")}</dt><dd>{rowResult(t, i)}</dd>
       {reasonDetail(t, i) && <><dt className="text-slate-600">{t("原因", "Why")}</dt><dd>{reasonDetail(t, i)}</dd></>}
-      {i.tool && <><dt className="text-slate-600">{t("用的工具", "Tool")}</dt><dd className="break-words">{i.tool === "oj" ? t("你的 AI 通过 oj.mjs", "Your AI, through oj.mjs") : toolLabel(i.tool)}</dd></>}
+      {i.tool && <><dt className="text-slate-600">{t("用的工具", "Tool")}</dt><dd className="break-words">{toolText(t, i)}</dd></>}
+      {(i.model || missing) && <><dt className="text-slate-600">{t("模型", "Model")}</dt><dd className="break-words" data-log-model>{i.model ?? missing}</dd></>}
       {i.domain && <><dt className="text-slate-600">{t("连到哪里", "Connected to")}</dt><dd className="break-words">{i.domain}</dd></>}
-      {i.tokens !== null && <><dt className="text-slate-600">{t("用量", "Usage")}</dt><dd>{tokensText(t, i.tokens)}{billingText(t, i.billing) ? ` · ${billingText(t, i.billing)}` : ""}</dd></>}
+      {(i.tokens !== null || missing) && <><dt className="text-slate-600">{t("用量", "Usage")}</dt><dd data-log-usage>{tokensText(t, i.tokens) || missing}{billingText(t, i.billing) ? ` · ${billingText(t, i.billing)}` : ""}</dd></>}
       {i.result === "blocked" && isLeakBlock(i) && <>
         <dt className="text-slate-600">{t("为什么拦", "Why")}</dt>
         <dd>{t(`要发出去的内容里有你的${blockedKindText(t, i.blockedKind ?? "")}。个人信息只用来申请岗位，不发到别处。`, `What was going out contained your ${blockedKindText(t, i.blockedKind ?? "")}. Your personal information is used only to apply for jobs.`)}</dd>
@@ -66,7 +93,8 @@ function Details({ t, i, when, logged }: { t: T; i: LogItem; when: string; logge
         <dt className="text-slate-600">{t("你让发的？", "Asked for it?")}</dt>
         <dd>{t("如果是你让它发的：Open JobHunt 不替你发，你可以自己发。", "If you asked for this: Open JobHunt won't send it, but you can send it yourself.")}</dd>
       </>}
-      <dt className="text-slate-600">{t("记录编号", "Record no.")}</dt><dd className="tabular-nums">#{i.seq ?? i.id}</dd>
+      <dt className="text-slate-600">{t("记录编号", "Record no.")}</dt><dd className="tabular-nums" data-log-rows>{rowsText(t, i)}</dd>
+      {isRun(i) && <><dt className="text-slate-600">{t("运行编号", "Run id")}</dt><dd><CopyRun id={i.id} /></dd></>}
     </dl>
   );
 }
@@ -90,25 +118,40 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
   const today = dayKey(now.toISOString(), tz), yesterday = dayKey(new Date(now.getTime() - 86400_000).toISOString(), tz);
 
   const who = CHIPS.find((c) => c.id === chipId)?.who;
+  const outcome = OUTCOMES.find((o) => o === one("result")), tool = CLIENTS.find((c) => c === one("tool"));
+  // what was typed: a record number (#1271) or a run id looks through the whole log; anything else is a company or a job, whose number is
+  // looked up among the user's jobs first (the log has no names)
+  const typed = (one("q") ?? "").trim().slice(0, 80);
+  const looks: Parameters<typeof guard.listRuns>[0][] = !typed ? [{}] : [];
+  if (/^#?\d{1,9}$/.test(typed)) looks.push({ entry: Number(typed.replace("#", "")) });
+  if (/^[A-Za-z0-9_-]{12}$/.test(typed)) looks.push({ run: typed });
+  if (typed && !typed.startsWith("#")) looks.push({ jobs: await jobsNamed(user.id, typed).catch(() => []) });
   // "today" asks for the last two days and keeps today's; "stopped & blocked" reads every page and keeps those
   const wantAll = chipId === "stops" || days === 1;
-  let items: LogItem[] = [], total = 0, pageSize = 50;
-  try {
-    if (wantAll) {
-      for (let p = 1; p <= 40; p++) {
-        const r = await guard.listRuns({ who, days: days === 1 ? 2 : days, undoable, job, page: p });
-        items.push(...(r.items as LogItem[]));
-        if (p * r.pageSize >= r.total) break;
+  let items: RunItem[] = [], total = 0, pageSize = 50, capped = false, sum: Sum | null = null;
+  for (const look of looks) {
+    const cond = { who, days: days === 1 ? 2 : days, undoable, job, outcome, tool, ...look };
+    try {
+      if (wantAll) {
+        items = [];
+        for (let p = 1; p <= 10; p++) {
+          const r = await guard.listRuns({ ...cond, page: p, size: 2000 });
+          items.push(...(r.items as RunItem[])); capped = r.capped;
+          if (p * r.pageSize >= r.total) break;
+        }
+        // (a number or an id was asked for: it is shown whatever day it is from)
+        if (days === 1 && look?.entry === undefined && look?.run === undefined) items = items.filter((i) => dayKey(i.at, tz) === today);
+        if (chipId === "stops") items = items.filter(isStopLike);
+        total = items.length; sum = sumOf(items);
+        items = items.slice((pageNo - 1) * pageSize, pageNo * pageSize);
+      } else {
+        const r = await guard.listRuns({ ...cond, page: pageNo });
+        items = r.items as RunItem[]; total = r.total; pageSize = r.pageSize; sum = r.sum; capped = r.capped;
       }
-      if (days === 1) items = items.filter((i) => dayKey(i.at, tz) === today);
-      if (chipId === "stops") items = items.filter(isStopLike);
-      total = items.length;
-      items = items.slice((pageNo - 1) * pageSize, pageNo * pageSize);
-    } else {
-      const r = await guard.listRuns({ who, days, undoable, job, page: pageNo });
-      items = r.items as LogItem[]; total = r.total; pageSize = r.pageSize;
-    }
-  } catch { items = []; }
+    } catch { items = []; }
+    if (total) break;
+  }
+  const aiStopped = guard.stopState().stopped;
   const verify = (await guard.verify().catch(() => null)) as VerifyAnswer | null;
   const todayCan = await guard.listRuns({ days: 2, undoable: true }).then((r) => (r.items as LogItem[]).filter((i) => dayKey(i.at, tz) === today)).catch(() => [] as LogItem[]);
   const todayAny = await guard.listRuns({ days: 2 }).then((r) => (r.items as LogItem[]).some((i) => dayKey(i.at, tz) === today && i.who !== "user" && i.who !== "system")).catch(() => false);
@@ -118,8 +161,8 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
   const want = () => items.some((i) => i.targetRun && !runs.has(i.targetRun));
   if (want()) {
     try {
-      for (let p = 1; p <= 40 && want(); p++) {
-        const r = await guard.listRuns({ days: 30, page: p });
+      for (let p = 1; p <= 10 && want(); p++) {
+        const r = await guard.listRuns({ days: 30, page: p, size: 2000 });
         for (const i of r.items as LogItem[]) if (!runs.has(i.id)) runs.set(i.id, i);
         if (p * r.pageSize >= r.total) break;
       }
@@ -131,9 +174,10 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
   // (a mark-to-apply command can name several jobs at once: all of them, not only the first)
   const several = (i: LogItem | undefined) => (i && /^jobs_(?:un)?want$/.test(i.action) && (i.detail?.jobIds.length ?? 0) > 1 ? i.detail!.jobIds : []);
   const ids = [...new Set([...items, ...todayCan, ...items.map(targetOf)].flatMap((i) => [i?.jobId, ...several(i)]).filter((x): x is number => !!x)), ...(job ? [job] : [])];
-  const names = new Map<number, string>();
+  const names = new Map<number, string>(), there = new Set<number>();
   for (const id of ids) {
     const c = await cardView(user.id, id).catch(() => null);
+    if (c) there.add(id);
     // the same words as the list at the top: a job with no name left is a removed one
     names.set(id, c ? listJobName(t, jobOf(c), id) : goneJob(t, id));
   }
@@ -172,16 +216,18 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
 
   const href = (o: Record<string, string | number | undefined>) => {
     const q = new URLSearchParams();
-    const all = { who: chipId || undefined, days: days === 7 ? undefined : days, undoable: undoable ? 1 : undefined, job, ...o };
+    const all = { who: chipId || undefined, days: days === 7 ? undefined : days, undoable: undoable ? 1 : undefined, job, result: outcome, tool, q: typed || undefined, ...o };
     for (const [k, v] of Object.entries(all)) if (v !== undefined && v !== "" && v !== 0) q.set(k, String(v));
     const s = q.toString();
     return s ? `/ai-log?${s}` : "/ai-log";
   };
-  const chipCls = (on: boolean) => `${chip} ${on ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`;
+  const filtered = !!(chipId || undoable || job || days !== 7 || pageNo > 1 || outcome || tool || typed);
+  const badRow = verify?.firstBad && !verify.backupMissing ? verify.firstBad.id : null;
+  const isBad = (i: RunItem) => badRow !== null && i.rows.includes(badRow);
   const v = verifyText(t, verify, verify?.firstBad?.at ? `${dayKey(verify.firstBad.at, LOCAL_ZONE)} ${clock(locale, verify.firstBad.at, LOCAL_ZONE)}` : undefined);
 
   // group by day
-  const groups: { key: string; rows: LogItem[] }[] = [];
+  const groups: { key: string; rows: RunItem[] }[] = [];
   for (const i of items) { const k = dayKey(i.at, tz); const g = groups.at(-1); if (g?.key === k) g.rows.push(i); else groups.push({ key: k, rows: [i] }); }
 
   return (
@@ -191,6 +237,7 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
         <div className="flex w-full flex-col gap-2 sm:ml-auto sm:w-auto sm:flex-row sm:items-start">
           {/* "Stop all AI" is in the header, as on every page: not a second one here (docs/specs/AI底线_设计.md 2.2) */}
           {/* each with its time: two updates of the same job read the same otherwise */}
+          <ExportLog />
           {todayAny && <UndoToday lines={popupLines} clears={clears} />}
         </div>
       </div>
@@ -204,22 +251,40 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
       </details>
       {v.tone === "bad"
         ? <div role="alert" className={`mt-3 max-w-2xl ${box.error}`} data-verify="bad">
-            <p>{v.text}{verify?.firstBad && !verify.backupMissing && <> <a href={`#seq-${verify.firstBad.id}`} className="font-medium underline underline-offset-2">{t("跳到那一条", "Go to that entry")}</a></>}</p>
+            <p>{v.text}{verify?.firstBad && !verify.backupMissing && <> <a href={`/ai-log?q=%23${verify.firstBad.id}`} className="font-medium underline underline-offset-2">{t("跳到那一条", "Go to that entry")}</a></>}</p>
             {verify?.backupMissing && <RestartBackup />}
           </div>
         : <p className={`mt-2 text-sm ${v.tone === "good" ? "text-emerald-700" : "text-slate-600"}`} data-verify={v.tone}>{v.text}{v.tone === "plain" && <> <Link href="/ai-log" className={link}>{t("再核对一次", "Check again")}</Link></>}</p>}
 
-      <nav aria-label={t("筛选", "Filters")} className="mt-4 flex flex-wrap items-center gap-2">
-        {CHIPS.map((c) => <Link key={c.id || "all"} href={href({ who: c.id || undefined, page: undefined })} aria-current={c.id === chipId ? "page" : undefined} className={chipCls(c.id === chipId)}>{chipText(t, c.id)}</Link>)}
-        <span aria-hidden className="mx-1 hidden h-6 w-px bg-slate-200 sm:inline-block" />
-        {DAYS.map((d) => <Link key={d} href={href({ days: d === 7 ? undefined : d, page: undefined })} aria-current={d === days ? "page" : undefined} className={chipCls(d === days)}>{dayText(t, d)}</Link>)}
-        <span aria-hidden className="mx-1 hidden h-6 w-px bg-slate-200 sm:inline-block" />
-        <Link href={href({ undoable: undoable ? undefined : 1, page: undefined })} aria-current={undoable ? "page" : undefined} className={chipCls(undoable)}>{t("只看能撤回的", "Only what can be taken back")}</Link>
-      </nav>
+      {/* a plain form: what is chosen goes in the address, as before, so a filtered list can be kept or gone back to */}
+      <form action="/ai-log" role="search" aria-label={t("搜索和筛选", "Search and filters")} className="mt-4 grid gap-3 sm:grid-cols-4" data-log-filters>
+        {job && <input type="hidden" name="job" value={job} />}
+        <label className="block text-sm text-slate-700 sm:col-span-4">{t("搜公司、岗位或记录编号", "Search a company, a job or a record number")}
+          <input name="q" type="search" defaultValue={typed} maxLength={80} autoComplete="off" className={`mt-1 ${field}`} />
+        </label>
+        <label className="block text-sm text-slate-700">{t("做的事", "What")}
+          <select name="who" defaultValue={chipId} className={`mt-1 ${field}`}>{CHIPS.map((c) => <option key={c.id} value={c.id}>{chipText(t, c.id)}</option>)}</select>
+        </label>
+        <label className="block text-sm text-slate-700">{t("结果", "Result")}
+          <select name="result" defaultValue={outcome ?? ""} className={`mt-1 ${field}`}><option value="">{t("全部", "All")}</option>{OUTCOMES.map((o) => <option key={o} value={o}>{outcomeText(t, o)}</option>)}</select>
+        </label>
+        <label className="block text-sm text-slate-700">{t("工具", "Tool")}
+          <select name="tool" defaultValue={tool ?? ""} className={`mt-1 ${field}`}><option value="">{t("全部", "All")}</option>{CLIENTS.map((c) => <option key={c} value={c}>{clientName(c)}</option>)}</select>
+        </label>
+        <label className="block text-sm text-slate-700">{t("时间", "Time")}
+          <select name="days" defaultValue={String(days)} className={`mt-1 ${field}`}>{DAYS.map((d) => <option key={d} value={d}>{dayText(t, d)}</option>)}</select>
+        </label>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:col-span-4">
+          <label className="inline-flex min-h-10 items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="undoable" value="1" defaultChecked={undoable} className="size-4" />{t("只看能撤回的", "Only what can be taken back")}</label>
+          <button type="submit" className={btn.secondary}>{t("查看", "Show")}</button>
+          {filtered && <Link href="/ai-log" className={`text-sm ${link}`}>{t("清掉条件", "Clear")}</Link>}
+        </div>
+      </form>
+      {sum && sumText(t, sum, capped) && <p className="mt-3 text-sm text-slate-700" data-log-sum>{sumText(t, sum, capped)}</p>}
       {job && <p className="mt-3 text-sm text-slate-700">{t(`只看 ${names.get(job)}`, `Only ${names.get(job)}`)} · <Link href={href({ job: undefined, page: undefined })} className={link}>{t("看全部", "See all")}</Link></p>}
 
-      {!items.length && (chipId || undoable || job || days !== 7 || pageNo > 1
-        ? <p className="mt-6 text-sm text-slate-600">{t("这个筛选下没有记录。", "Nothing under this filter.")} <Link href="/ai-log" className={link}>{t("看全部", "See all")}</Link></p>
+      {!items.length && (filtered
+        ? <p className="mt-6 text-sm text-slate-600" data-log-none>{typed ? nothingFound(t) : t("这个筛选下没有记录。", "Nothing under this filter.")} <Link href="/ai-log" className={link}>{t("看全部", "See all")}</Link></p>
         : <div className={`mt-6 ${empty.frame}`}>
             <p className={empty.title}>{t("还没有 AI 记录", "No AI activity yet")}</p>
             <p className={empty.text}>{logEmpty(t)}</p>
@@ -230,11 +295,16 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
         <section key={g.key} className="mt-6">
           <h2 className="text-base font-semibold text-slate-900">{dayLabel(t, locale, g.key, today, yesterday)}</h2>
           <ul className="mt-2 divide-y divide-slate-200 rounded-lg border border-slate-200">
-            {g.rows.map((i) => {
+            {foldLooks(g.rows).map((fold) => {
+              const lines = fold.map((i) => {
               const line = lineOf(i);
-              const meta = metaText(t, i);
+              const meta = metaText(t, { ...i, started: startedTag(t, i.trigger) });
               const right = undoStateText(t, i);
-              const bad = verify?.firstBad && !verify.backupMissing && i.seq === verify.firstBad.id;
+              const bad = isBad(i);
+              const end3 = isRun(i) ? outcomeOf(i) : null;
+              // how long it took; for one that still runs, how long it has been at it (a sleeping computer makes it longer: shown as it is)
+              const took = end3 === "running" ? durationText(t, now.getTime() - Date.parse(i.at)) : durationText(t, i.ms);
+              const failed = end3 ? failedText(t, i) : "", way = nextWay(t, i, { job: !!i.jobId && there.has(i.jobId), aiStopped }), changed = changedText(t, i);
               // the time shown is when it really ran (ranAt, for a line written down afterwards), else when it was recorded
               const ran = i.ranAt && !Number.isNaN(Date.parse(i.ranAt)) ? i.ranAt : null;
               const time = clock(locale, ran ?? i.at, LOCAL_ZONE);
@@ -244,11 +314,20 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-4">
                     <p className="hidden shrink-0 text-sm text-slate-600 tabular-nums sm:block sm:w-16" data-log-time>{time}</p>
                     <div className="min-w-0 flex-1">
-                      <p className="break-words text-sm text-slate-900">
+                      <div className="sm:flex sm:items-start sm:justify-between sm:gap-4">
+                      <p className="min-w-0 break-words text-sm text-slate-900">
                         <span className="text-slate-600 tabular-nums sm:hidden">{time} · </span>
                         {bad && <span className="mr-2 inline-flex items-center rounded bg-rose-50 px-1.5 py-0.5 text-xs font-medium text-rose-800">{t("从这里开始对不上", "Mismatch starts here")}</span>}
                         {i.action === "stop" && !i.jobId && !i.scope?.kind && <span aria-hidden>■ </span>}{line}
                       </p>
+                      {end3 && <p className="shrink-0 text-sm text-slate-700" data-log-result={end3}>
+                        <span className={end3 === "done" ? "text-emerald-700" : end3 === "failed" ? "font-medium text-rose-700" : ""}><span aria-hidden>{outcomeMark(end3)}</span>{outcomeText(t, end3)}</span>
+                        {took && <> · <span className="tabular-nums">{end3 === "running" ? t(`已经 ${took}`, `${took} so far`) : took}</span></>}
+                      </p>}
+                      </div>
+                      {failed && <p className="break-words text-sm text-slate-700" data-log-failed>{failed}</p>}
+                      {way && <p className="text-sm text-slate-700" data-log-next>{t("下一步：", "Next: ")}{way.href ? (way.away ? <a href={way.href} target="_blank" rel="noreferrer" className={link}>{way.text}</a> : <Link href={way.href} className={link}>{way.text}</Link>) : way.text}</p>}
+                      {changed && <p className="break-words text-sm text-slate-700" data-log-changed>{changed}</p>}
                       {/* the second line carries "Details": the line of who / usage and the way to open more, in one */}
                       <details className="group mt-0.5 text-sm">
                         <summary className="flex min-h-10 cursor-pointer list-none flex-wrap items-center gap-x-2 text-slate-600 sm:min-h-0 [&::-webkit-details-marker]:hidden">
@@ -256,9 +335,11 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
                           <span className="text-blue-700 underline underline-offset-2">{t("详情", "Details")}<span aria-hidden className="group-open:hidden"> ▸</span><span aria-hidden className="hidden group-open:inline"> ▾</span></span>
                         </summary>
                         <Details t={t} i={i} when={`${ran ? dayKey(ran, LOCAL_ZONE) : dayKey(i.at, LOCAL_ZONE)} ${time}${end && end !== time ? `–${end}` : ""}`} logged={ran && clock(locale, i.at, LOCAL_ZONE) !== time ? `${dayKey(i.at, LOCAL_ZONE)} ${clock(locale, i.at, LOCAL_ZONE)}` : undefined} />
+                        {!!i.steps.length && <Steps t={t} i={i} locale={locale} />}
                       </details>
                     </div>
                     <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 empty:hidden sm:justify-end">
+                      {!!i.detail && isRun(i) && <Link href={`/changes/${encodeURIComponent(i.id)}`} data-log-see={i.id} className={`inline-flex min-h-10 items-center text-sm sm:min-h-8 ${link}`}>{t("看改了什么", "See what changed")}</Link>}
                       {i.undo === "can"
                         ? <UndoButton runId={i.id} line={line} />
                         : right && (i.action === "api_on" || i.action === "api_off"
@@ -266,6 +347,20 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
                           : <span className={`text-sm ${i.result === "blocked" ? "text-emerald-700" : "text-slate-600"}`}>{right}</span>)}
                     </div>
                   </div>
+                </li>
+              );
+              });
+              // looks in a row that changed nothing: one line, opened it has every one of them (open by itself when the check points at one)
+              return lines.length < 2 ? lines[0] : (
+                <li key={`fold-${fold[0].id}`} data-log-fold={fold.length}>
+                  <details open={fold.some(isBad) || undefined} className="group/fold">
+                    <summary className="flex min-h-10 cursor-pointer list-none flex-wrap items-center gap-x-4 px-4 py-3 text-sm text-slate-700 [&::-webkit-details-marker]:hidden">
+                      <span className="text-slate-600 tabular-nums sm:w-16">{clock(locale, fold[0].at, LOCAL_ZONE)}</span>
+                      <span className="min-w-0 flex-1 break-words">{lookedText(t, fold.length)}</span>
+                      <span className="text-blue-700 underline underline-offset-2"><span className="group-open/fold:hidden">{t("展开 ▸", "Open ▸")}</span><span className="hidden group-open/fold:inline">{t("收起 ▾", "Close ▾")}</span></span>
+                    </summary>
+                    <ul className="divide-y divide-slate-200 border-t border-slate-200 bg-white">{lines}</ul>
+                  </details>
                 </li>
               );
             })}

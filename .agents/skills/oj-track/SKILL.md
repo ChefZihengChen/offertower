@@ -25,7 +25,7 @@ description: 跟进 Open JobHunt 里已投的岗位：用户说投了、进面�
 
 判断邮件时照这几条：
 
-- 「我们收到了你的申请」这类自动回执**不是**进展，不交。但拒信也常以「感谢投递」开头，读到结论再定。
+- 「我们收到了你的申请」「感谢投递」这类投递确认信是 `applied`：用户常常忘了标「已投」，靠它补上。但拒信也常以「感谢投递」开头，读到结论再定。催用户把没填完的申请交上去的，不是确认信，不交。
 - 委婉拒绝也是拒绝：「决定推进其他候选人」「职位已关闭」「欢迎以后再投」（在拒绝之后）都算 `rejected`。
 - 有题要做才算 `assessment`（编程题、作业、性格或技能问卷、录视频回答）。签证、背调、个人信息这类表格不算。
 - 对方要约时间、改时间或确认时间才算 `interview`。「可能会联系你」「登录查看新状态」什么都不算。
@@ -53,17 +53,24 @@ description: 跟进 Open JobHunt 里已投的岗位：用户说投了、进面�
 
 3. **先确认你能读邮件。** 你的工具里要已经接了用户的邮箱（如 Gmail 连接器）。没接的话告诉用户：可以在自己的 AI 工具设置里接上邮箱连接器，本项目不存任何邮箱授权；不接也没关系，可以在网页上自己改状态。不要让用户给你密码或授权码。
 4. **第一次读之前说清楚**：读邮件意味着这些邮件的内容会经过他用的 AI 服务商；网页上只会留一句结论和邮件标题。他同意了再读。
-5. 只搜最近的邮件（默认最近 30 天，用户可以改），只看和列表里公司、招聘系统（Greenhouse、Lever、Ashby、Workday 等）有关的。告诉用户大概读了多少封，读太多会用掉较多订阅额度，超过 100 封先问他。
+5. 只搜最近的邮件（默认最近 30 天，用户可以改），搜三样，列表是空的也要搜后两样：
+   - 列表里的公司名；
+   - 招聘系统的发件域名：greenhouse-mail.io、lever.co、ashbyhq.com、myworkday.com、icims.com、smartrecruiters.com 等；
+   - 投递确认信的说法：「thank you for applying」「received your application」「application submitted」「感谢您投递」等。
+   告诉用户大概读了多少封，读太多会用掉较多订阅额度，超过 100 封先问他。
 6. 对每封有进展的邮件，判断它属于哪个岗位、是 6 个状态里的哪个：
    - 对岗位按这个顺序：邮件里的申请号、邮件里写的岗位名、公司（这家只投了一个时）。对得上一个：填 `card`。
    - 同公司投了几个、分不清：不填 `card`，填 `candidates`（可能的几个编号，2 到 10 个），网页会让用户自己选，不要猜。状态是「不跟了」（`dropped`）的岗位不放进候选。
-   - 和现在的状态一样、又没有新日期的，不交。状态一样但邮件里定了或改了面试时间、截止日的，要交，带上 `due_on`。
+   - 列表里没有这家公司、或者是投递确认信：不填 `card` 和 `candidates`，填 `company`（邮件里写的公司名，不是招聘系统的名字）和 `job_title`（邮件里写的岗位名，没写就不填）。网页自己去对：对得上「等待投递」里的岗位就标已投，确实没有的就新建一条跟进，拿不准的留给用户选，已经记过的不会重复建。邮件没写是哪家公司的不交。
+   - 除了投递确认信，和现在的状态一样、又没有新日期的，不交。状态一样但邮件里定了或改了面试时间、截止日的，要交，带上 `due_on`。
    - 一封信对几个岗位说了不同结果的，每个岗位各写一条，标题和日期相同。
 7. 同样写成 `.oj/track.json` 交上去，`source` 用 `"ai_email"`：
    ```json
    [{ "card": 12, "to_stage": "interview", "source": "ai_email", "summary": "约了 30 分钟电话面试，时间待定", "email_id": "这封信的 id", "email_subject": "邮件标题原样", "email_date": "2026-12-10" },
-    { "candidates": [15, 16], "to_stage": "rejected", "source": "ai_email", "summary": "Quillstone 的拒信，没写是哪个岗位", "email_id": "这封信的 id", "email_subject": "邮件标题原样", "email_date": "2026-12-11" }]
+    { "candidates": [15, 16], "to_stage": "rejected", "source": "ai_email", "summary": "Quillstone 的拒信，没写是哪个岗位", "email_id": "这封信的 id", "email_subject": "邮件标题原样", "email_date": "2026-12-11" },
+    { "company": "Lumenfield", "job_title": "Data Analyst Intern", "to_stage": "applied", "source": "ai_email", "summary": "收到投递确认", "email_id": "这封信的 id", "email_subject": "邮件标题原样", "email_date": "2026-12-12" }]
    ```
+   只写公司名的条目，不能和用户在对话里说的（`ai_chat`）放在同一次交。
    `email_subject` 和 `email_date` 必填。`email_id` 是邮箱工具给这封信的 id（不是整串对话的 id），原样抄；有就一定要填，网页靠它认出同一封信、分清两封标题一样的信，只存一个对不回原信的指纹。工具没给就不写这一项。`node oj.mjs track submit .oj/track.json --json`。被拒（exit 2，`check_failed`）时按原因改写，比如把链接、邮箱地址去掉，再交；整批里一条不合格会整批不存。
 
 ## 收尾

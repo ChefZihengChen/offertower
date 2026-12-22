@@ -295,8 +295,15 @@ export function afterMs(lastSuccessAt, now) {
   return typeof lastSuccessAt === "number" && lastSuccessAt > 0 ? lastSuccessAt - DAY : now - FIRST_RUN_DAYS * DAY;
 }
 
-/** The searches the program fixes: companies (in batches) and the hiring systems' sender domains. */
-export function searchQueries(jobs, after, { batch = 8, maxChars = 450 } = {}) {
+/** Words that a letter saying "we got your application" has in it, in English and Chinese. Only for the search: what the letter really is, is read. */
+export const RECEIPT_PHRASES = ["thank you for applying", "thanks for applying", "thank you for your application", "received your application", "application received",
+  "application has been received", "application confirmation", "application was submitted", "application submitted", "successfully applied", "感谢您投递", "感谢你的投递", "收到您的申请", "收到你的申请"];
+
+/** The searches the program fixes: companies (in batches), the hiring systems' sender domains, and the words of a letter that confirms an application
+ *  (for applications the user never marked, at companies that are not in the list). `receiptsAfter`: how far back the last two look: 30 days the first time
+ *  a check looks for such letters, also when checks have run before. */
+export function searchQueries(jobs, after, { batch = 8, maxChars = 450, receiptsAfter = after } = {}) {
+  const wide = ymdSlash(Math.min(after, receiptsAfter));
   const day = ymdSlash(after);
   const names = [...new Map(jobs.map((j) => [searchPhrase(j.company).toLowerCase(), searchPhrase(j.company)]).filter(([k]) => k)).values()];
   const queries = [];
@@ -308,7 +315,8 @@ export function searchQueries(jobs, after, { batch = 8, maxChars = 450 } = {}) {
     cur.push(n);
   }
   flush();
-  queries.push(`after:${day} (${ATS_DOMAINS.map((d) => `from:${d}`).join(" OR ")})`);
+  queries.push(`after:${wide} (${ATS_DOMAINS.map((d) => `from:${d}`).join(" OR ")})`);
+  queries.push(`after:${wide} (${RECEIPT_PHRASES.map((p) => `"${p}"`).join(" OR ")})`);
   return queries;
 }
 
@@ -366,6 +374,17 @@ export function filterReported(updates, reported, now, { openedAt = 0, jobs = []
   for (const u of updates) {
     const k = reportKey(u);
     const n = dayNo(u.email_date);
+    if (u.company !== undefined) {
+      // a letter about an application that is not in the list has no job number: the same letter = the same step, company and job words, a day apart at
+      // most (or the same fingerprint). Kept as one hash (`l`), never the names.
+      const l = crypto.createHash("sha256").update(JSON.stringify([u.to_stage, normCompany(u.company), norm(u.job_title)])).digest("hex");
+      if (old.some((r) => r.l && Math.abs(dayNo(r.d) - n) <= 1 && (r.l === l || (!!u.email_key && r.e === u.email_key && !current.has(r))))) continue;
+      const rec = { k, l, d: u.email_date, due: u.due_on ?? null, c: [], ...(u.email_key ? { e: u.email_key } : {}), at: now };
+      current.add(rec);
+      old.push(rec);
+      fresh.push(u);
+      continue;
+    }
     // a reply of the next day that brings a date the record does not have (a time agreed, a deadline moved) is news, not a repeat, unless the
     // page was opened after the last report (so it was taken in) and the job is not in that stage now (the user took it back): then it is a repeat
     const newDate = (r) => !!u.due_on && u.due_on !== (r.due ?? null) && !(u.card !== undefined && openedAt > r.at && stageOf.has(u.card) && stageOf.get(u.card) !== u.to_stage);
@@ -515,6 +534,78 @@ function pickJob(siblings, jobWords) {
   return byTitle.length === 1 ? { card: byTitle[0].card, unsure: false } : { card: null, unsure: false };
 }
 
+// ---- letters about an application that is not in the list (docs/specs/每天自动看邮件.md): the AI only copies the employer's name and the words that name
+// the job; which job it is, or whether it is a new one, is decided here, by the same rules, for the runner and for the web app.
+
+const dayGap = (a, b) => Math.abs(dayNo(a) - dayNo(b));
+/** The job's title as a letter names it, for a new row: without the application number. "" when only a number was given. */
+export function letterTitle(words) {
+  const t = tidy(String(words ?? "").replace(/[([]?\s*\b(?:JR|REQ|R|ID|Job ID|Req ID)?\s*[-_#:]?\s*\d{3,12}\b\s*[)\]]?/gi, " ")).replace(/^[\s\-–—:,|#]+|[\s\-–—:,|#]+$/g, "");
+  return core(t).length ? t.slice(0, 160) : "";
+}
+/** Two company names that may be the same one written shorter ("Lumenfield" / "Lumenfield Analytics"): the shorter is the beginning of the longer. */
+function maybeSame(a, b) {
+  const [s, l] = [a.split(" "), b.split(" ")].sort((x, y) => x.length - y.length);
+  return s.join("").length >= 4 && s.every((w, i) => w === l[i]);
+}
+/** Where a letter's company and job words point among some jobs: { kind: "one", cards: [card] }, { kind: "some", cards, blank } (it could be any of them; blank:
+ *  the letter names no job) or { kind: "none", cards: [] }. A company name that is only maybe the same never gives "one". */
+export function placeLetter({ company, words }, jobs) {
+  const co = normCompany(company);
+  const none = { kind: "none", cards: [], blank: false, loose: false };
+  if (!co) return none;
+  const exactCo = jobs.filter((j) => normCompany(j.company) === co);
+  const loose = !exactCo.length;
+  const sib = loose ? jobs.filter((j) => normCompany(j.company) && maybeSame(co, normCompany(j.company))) : exactCo;
+  if (!sib.length) return none;
+  const some = (list, blank = false) => ({ kind: "some", cards: list.map((j) => j.card), blank, loose });
+  const one = (j) => (loose ? some([j]) : { kind: "one", cards: [j.card], blank: false, loose });
+  const byId = sib.filter((j) => hasNumber(words, j.application_id));
+  if (byId.length === 1) return one(byId[0]);
+  const own = (j) => leftWords(words, { ...j, company }, sib);
+  if (!own(sib[0]).length) return some(sib, true);
+  const fits = sib.map((j) => [j, titleFit(words, { ...j, company }, sib)]);
+  for (const kind of ["exact", "same"]) {
+    const hit = fits.filter(([, f]) => f === kind).map(([j]) => j);
+    if (hit.length) return hit.length === 1 ? one(hit[0]) : some(hit);
+  }
+  // not the same title, but one holds all the words of the other ("Data Analyst" / "Senior Data Analyst, Growth"), or the job on record has no title: ask
+  const bare = (list) => list.filter((x) => !LEVEL.has(x));
+  const near = sib.filter((j) => {
+    const title = bare(core(j.title)), w = bare(own(j));
+    return !core(j.title).length || (title.length > 0 && w.length > 0 && (w.every((x) => title.includes(x)) || title.every((x) => w.includes(x))));
+  });
+  return near.length ? some(near) : none;
+}
+/** What to do with a letter that confirms an application. applied: the jobs already followed ({ card, company, title, application_id, applied_on });
+ *  waiting: jobs the user wants or saved and has not marked applied ({ ..., opened_on, said_no }). Returns
+ *    { do: "tracked", card } it is followed already;  { do: "mark", card } the waiting job it confirms;  { do: "new" } an application the app does not know;
+ *    { do: "ask", cards } the user picks: one of these waiting jobs, a new one, or nothing. */
+export function placeReceipt({ company, words, date, sure = true }, { applied = [], waiting = [] }) {
+  const a = placeLetter({ company, words }, applied);
+  if (a.kind === "one") return { do: "tracked", card: a.cards[0] };
+  const near = applied.filter((j) => a.cards.includes(j.card) && isDate(j.applied_on) && dayGap(j.applied_on, date) <= 2);
+  const w = placeLetter({ company, words }, waiting);
+  const ask = (cards) => ({ do: "ask", cards: cards.slice(0, MAX_CANDIDATES) });
+  const mark = (card) => (sure && !waiting.find((j) => j.card === card)?.said_no ? { do: "mark", card } : ask([card]));
+  if (w.kind === "one") return mark(w.cards[0]);
+  // no job named (or the job on record has no title, or the company is written a little differently), and one was applied to at that time: it is that one's letter
+  const same = near.find((j) => a.blank || a.loose || !core(j.title).length);
+  if (same) return { do: "tracked", card: same.card };
+  // no job named, one job waiting at this company, none applied to there, and its application page was opened before the letter came
+  if (w.kind === "some" && w.blank && !w.loose && w.cards.length === 1 && a.kind === "none") {
+    const j = waiting.find((x) => x.card === w.cards[0]);
+    if (isDate(j?.opened_on) && dayNo(j.opened_on) <= dayNo(date) + 1) return mark(w.cards[0]);
+  }
+  if (w.kind === "some") return ask(w.cards);
+  if (a.kind === "some") return ask([]);
+  return sure ? { do: "new" } : ask([]);
+}
+
+/** The employer's name as the AI copied it: no address, no link, one line. (A name like "Example.com" stays a name.) */
+export const plainCompany = (s) => (typeof s === "string" ? tidy(s.replace(EMAIL, " ").replace(/https?:\/\/\S*|www\.\S*/gi, " ")).slice(0, 120) : "");
+export const MAX_RECEIPTS = 150;
+
 /** One email of the answer, checked: { kind:"skip" } (nothing / not mine), { kind:"incomplete" } (it says something happened but misses
  *  a part) or { kind:"ok", e } with clean texts. quote and job_words are only checked and used here, never kept. */
 /** The id the mail tool gave an email: 8 to 64 letters, digits, "-" and "_". Anything else counts as no id (the entry is taken all the same). */
@@ -525,7 +616,7 @@ export const emailKey = (id) => (typeof id === "string" && EMAIL_ID_RE.test(id) 
 function checkEmail(raw, { byCard, today, badIds = new Set() }) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { kind: "bad" };
   if (raw.what === "nothing" || raw.what === "not_mine") return { kind: "skip" };
-  if (!RANK[raw.what]) return { kind: "incomplete" };
+  if (!RANK[raw.what] && raw.what !== "applied") return { kind: "incomplete" };
   if (typeof raw.quote !== "string" || !raw.quote.trim()) return { kind: "incomplete" };
   if (!isDate(raw.email_date)) return { kind: "incomplete" };
   // a day later than today is only a time zone: it counts as today
@@ -535,11 +626,17 @@ function checkEmail(raw, { byCard, today, badIds = new Set() }) {
   const subject = typeof raw.email_subject === "string" ? plainText(raw.email_subject, 200) : "";
   if (!summary || !subject) return { kind: "incomplete" };
   const cards = (Array.isArray(raw.cards) ? raw.cards : []).filter((c) => Number.isSafeInteger(c) && byCard.has(c));
-  if (!cards.length) return { kind: "incomplete" };
-  const co = normCompany(byCard.get(cards[0]).company);
-  if (cards.some((c) => normCompany(byCard.get(c).company) !== co)) return { kind: "incomplete" };
   const due = typeof raw.due_on === "string" && isDate(raw.due_on) ? raw.due_on : null;
   const key = badIds.has(raw.email_id) ? null : emailKey(raw.email_id);
+  // a letter that confirms an application, or news about one that is not in the list: the employer's name and the words that name the job go on
+  if (raw.what === "applied" || !cards.length) {
+    const company = plainCompany(raw.company) || (cards.length ? byCard.get(cards[0]).company : "");
+    if (!normCompany(company)) return { kind: "incomplete" };
+    return { kind: "letter", u: { to_stage: raw.what, source: "ai_email", company, job_title: typeof raw.job_words === "string" ? plainText(raw.job_words, 160) : "", summary, email_subject: subject, email_date: date,
+      due_on: raw.what === "applied" ? null : due, sure: raw.sure === true, ...(key ? { email_key: key } : {}) } };
+  }
+  const co = normCompany(byCard.get(cards[0]).company);
+  if (cards.some((c) => normCompany(byCard.get(c).company) !== co)) return { kind: "incomplete" };
   return { kind: "ok", e: { what: raw.what, date, summary, subject, cards, company: co, jobWords: typeof raw.job_words === "string" ? raw.job_words : "", due, sure: raw.sure === true, key } };
 }
 
@@ -556,6 +653,7 @@ export function validateAnswer(obj, { jobs, today }) {
   let incomplete = 0, dropped = 0;
   const per = new Map();
   const cands = [];
+  const letters = [];   // about applications that are not in the list: the web app finds the job, or makes it (confirmations first: they make the job other news is about)
   const seen = [];   // every email with a fingerprint that was matched to one job, also those that change nothing: the web app remembers which job it was
   // one id on entries with different subjects: the AI copied it wrongly. None of those entries has an id then (they are taken without one).
   const subjectsOf = new Map();
@@ -570,6 +668,16 @@ export function validateAnswer(obj, { jobs, today }) {
     if (c.kind === "skip") continue;
     if (c.kind === "bad") { dropped++; continue; }
     if (c.kind === "incomplete") { incomplete++; continue; }
+    if (c.kind === "letter") {
+      const u = c.u, words = u.job_title;
+      if (u.to_stage === "applied") {
+        // confirms a job the user follows already: nothing new. The same letter twice (the hiring system's and the company's): one is enough.
+        if (placeReceipt({ company: u.company, words, date: u.email_date }, { applied: jobs }).do === "tracked") continue;
+        if (letters.some((x) => x.to_stage === "applied" && normCompany(x.company) === normCompany(u.company) && norm(x.job_title) === norm(words) && dayGap(x.email_date, u.email_date) <= 1)) continue;
+      }
+      if (letters.length < MAX_RECEIPTS) letters.push(u); else dropped++;
+      continue;
+    }
     const e = c.e;
     const siblings = jobs.filter((j) => normCompany(j.company) === e.company && j.stage !== "dropped");
     const pick = pickJob(siblings, e.jobWords);
@@ -599,7 +707,9 @@ export function validateAnswer(obj, { jobs, today }) {
   }
   const all = [...updates, ...cands];
   if (all.length > MAX_UPDATES) dropped += all.length - MAX_UPDATES;
-  return { ok: true, read: obj.emails.length, updates: all.slice(0, MAX_UPDATES), dropped, incomplete, seen };
+  const byDay = (a, b) => a.email_date.localeCompare(b.email_date);
+  const receipts = letters.filter((u) => u.to_stage === "applied").sort(byDay), news = letters.filter((u) => u.to_stage !== "applied").sort(byDay);
+  return { ok: true, read: obj.emails.length, updates: [...receipts, ...all.slice(0, MAX_UPDATES), ...news], dropped, incomplete, seen };
 }
 
 // ---------------------------------------------------------------------------------------------------- failures
@@ -644,18 +754,24 @@ export function noticeText(updates, jobs, lang) {
     const order = ["applied", "assessment", "interview", "offer"];
     return order.includes(to) && order.includes(from) && order.indexOf(to) < order.indexOf(from);
   };
-  for (const u of updates) { if (u.card !== undefined && u.card !== null && !back(u) && !u.ask) keys.set(u.card, u); else pick++; }
+  // letters about applications that are not in the list: what they become is decided by the web app when it takes them in
+  const letters = updates.filter((u) => u.company !== undefined);
+  for (const u of updates) { if (u.company !== undefined) continue; if (u.card !== undefined && u.card !== null && !back(u) && !u.ask) keys.set(u.card, u); else pick++; }
   const en = lang === "en";
   const words = STAGE_WORD[en ? "en" : "zh"];
   const title = "Open JobHunt";
   const askText = pick ? (en ? `${pick} ${pick === 1 ? "email needs" : "emails need"} you to pick` : `${pick} 封邮件要你选一下`) : "";
-  if (!keys.size) return { title, body: askText };
+  const got = letters.filter((u) => u.to_stage === "applied").length;
+  const gotText = got ? (en ? `${got} ${got === 1 ? "email confirms an application" : "emails confirm applications"}` : `找到 ${got} 封投递确认`)
+    : letters.length ? (en ? `${letters.length} more ${letters.length === 1 ? "email" : "emails"} about your applications` : `还有 ${letters.length} 封招聘邮件有进展`) : "";
+  if (!keys.size) return { title, body: [gotText, askText].filter(Boolean).join(en ? ", and " : "，另有 ") };
   let news;
   if (keys.size === 1) {
     const [card, u] = [...keys.entries()][0];
     const company = byCard.get(card)?.company ?? "";
     news = en ? `News from ${company}: ${words[u.to_stage]}` : `${company} 有新进展：${words[u.to_stage]}`;
   } else news = en ? `${keys.size} jobs have news` : `${keys.size} 个岗位有新进展`;
+  if (gotText) news = en ? `${news}; ${gotText}` : `${news}；${gotText}`;
   return { title, body: askText ? (en ? `${news}, and ${askText}` : `${news}，另有 ${askText}`) : news };
 }
 

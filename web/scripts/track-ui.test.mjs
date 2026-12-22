@@ -173,7 +173,12 @@ test("the daily email check: which state the area shows, and what each line says
   assert.match(M.firstDoneText(zh, 0, 0, false), /^连上了。看了 0 封/);
   // nothing applied yet: no "0 read"
   assert.equal(M.lastText(zh, { ...r, read: 0, noJobs: true }, now).text, "投了岗位后才会去看。");
-  assert.equal(M.lastText(en, { ...r, read: 0 }, now, 0).text, "It starts once you have applied somewhere.");
+  assert.match(M.lastText(en, { ...r, changed: [], updated: 0, read: 0, noJobs: false }, now).text, /0 read/, "it reads also with nothing marked as applied: it looks for confirmation emails");
+  // a job recorded from a confirmation email, and the question about one that could not be placed
+  assert.equal(X.mailChangeText(zh, { from: null, to: "applied", date: "2026-12-15", subject: "Thank you for applying" }, "2026-12-16"), "按投递确认信自动记的：已投 · 依据 12/15 的邮件「Thank you for applying」");
+  assert.match(X.receiptQuestion(zh, { company: "Quillstone", title: "Data Analyst" }, 2), /^Quillstone · Data Analyst 发来投递确认信/);
+  assert.match(X.receiptQuestion(en, { company: "Quillstone", title: "" }, 0), /confirmation of an application: Quillstone\. Add it/);
+  assert.equal(X.titleWord(en, ""), "(the email doesn't name the job)");
   assert.equal(M.undoRunToast(zh, 1, 0, 2), "已改回 1 个，还有 2 封要你选，没动。");
   assert.equal(M.undoRunToast(en, 1, 1, 1), "1 changed back; 1 changed again since, left as is; 1 still need you to pick, left as is.");
   // a catch-up says why

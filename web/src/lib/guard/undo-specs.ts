@@ -4,6 +4,7 @@
 // The rule for every condition: it must name rows by something a write cannot change (the user, a job number, an id above the
 // highest one before). A condition on a column the command changes (applied_at is not null, status = 'open') makes a row that
 // only entered the condition look like a new one, and taking it back would delete it.
+import crypto from "node:crypto";
 import type { UndoSpec, Watch } from "./core.ts";
 
 type One = <T>(sql: string, params?: unknown[]) => Promise<T | null | undefined>;
@@ -22,6 +23,14 @@ export function trackCards(body: Record<string, unknown>): number[] {
   }
   return [...ids].slice(0, 200);
 }
+
+/** Where the run id of such a submit stands in the command's body (set by the undo spec, read by lib/agent.ts trackSubmit). */
+export const RUN_KEY = "__run";
+/** Does a track submit hold emails about applications that no job number names (a company instead)? */
+export const namesNoJob = (body: Record<string, unknown>): boolean => (Array.isArray(body.items) ? body.items : []).some((it) => {
+  const o = (it && typeof it === "object" ? it : {}) as Record<string, unknown>;
+  return o.source === "ai_email" && typeof o.company === "string" && (o.card === undefined || o.card === null) && !(Array.isArray(o.candidates) && o.candidates.length);
+});
 
 /** The card numbers `want` / `unwant` name (card:<n>), whole numbers only; `job:<key>` ids name no card yet (the new card is "an id above the highest one before"). */
 export function wantCards(body: Record<string, unknown>): number[] {
@@ -86,6 +95,14 @@ export function undoSpecs(one: One): Record<"POST profile" | "POST interview +" 
     // the jobs the command names, by number (a number does not change); never "the jobs that are applied", which the command itself changes
     "POST track +": async (u, b) => {
       const ids = trackCards(b);
+      // Emails about applications the app does not know (a company, no job number): they mark jobs that no number names, or make new ones. They are
+      // taken back by the tracking page's own code (label `mail_run:<id>`, core.ts viaUndo), so the submit writes under a run id made here (never one from outside).
+      delete b[RUN_KEY];
+      if (namesNoJob(b)) {
+        const run = `chat-${crypto.randomBytes(8).toString("hex")}`;
+        b[RUN_KEY] = run;
+        return { watch: [mine("cards", "user_id = $1", [u]), mine("tasks", "user_id = $1", [u]), mine("card_updates", "user_id = $1", [u])], user: u, label: `mail_run:${run}` };
+      }
       return { watch: [mine("cards", "user_id = $1 and id = any($2::bigint[])", [u, ids]), mine("tasks", "user_id = $1 and card_id = any($2::bigint[])", [u, ids]),
         mine("card_updates", "user_id = $1", [u])], user: u, label: "track" };   // (no `card`: that would stop a take-back of "applied", which is what this command writes)
     },

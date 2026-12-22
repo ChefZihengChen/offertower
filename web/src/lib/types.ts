@@ -141,6 +141,10 @@ export type Fact = {
   // heading, dates_told are the dates on file when another fact's (by) count.
   content: { statement: string; org?: string | null; role?: string | null; start?: string | null; end?: string | null; numbers?: string[]; quote?: string | null;
              /** the user's own name for a kind of fact (kind "other"): "Certificates"; lib/fact-kinds.ts */ category?: string | null;
+             /** What the user decided about it on the profile page (lib/fact-groups.ts): the fact it stands under; the ones that look like the same
+              *  degree and are not; the dates of a degree to leave out. merged: the fact that was merged into this one, until this one is changed
+              *  (on file with both as they were, for Undo: lib/facts-merge.ts; everywhere else only its number). */
+             under?: number | null; apart?: number[]; no_dates?: ("start" | "end")[]; merged?: { id: number };
              en?: string | null; org_orig?: string | null; role_orig?: string | null; was?: Was[];
              quote_before?: string | null; gone_dates?: string[]; dates_told?: { start: string | null; end: string | null; by: number } };
   source_turn: number | null;
@@ -176,7 +180,9 @@ export type Agreed = { by: string; was: Told[] | null };
 export type Issue = { where: string; problem: { zh: string; en: string }; ask?: true; now?: string[]; confirm?: string; line?: string; said?: string };
 /** check: the user should look at it before using it (the page marks it in yellow); note says why. fact_ids: what a written one rests on
  *  (not kept before 12/17). held, agreed: like Resume held. now, confirm: worked out when it is read, like Issue. */
-export type Answer = { key: string; label: { zh: string; en: string }; value: string; note?: { zh: string; en: string }; check?: boolean; fact_ids?: number[]; held?: Told[]; agreed?: Agreed; now?: string[]; confirm?: string };
+export type Answer = { key: string; label: { zh: string; en: string }; value: string; note?: { zh: string; en: string }; check?: boolean; fact_ids?: number[]; held?: Told[]; agreed?: Agreed; now?: string[]; confirm?: string;
+  /** the cover letter only: the user's own change to it said more than their facts (why); it is kept, and not sent until it is put right */
+  blocked?: { zh: string; en: string } };
 
 /** What the pages say about today. There is no daily limit or goal (DEC-017). applied: jobs marked as applied today;
  *  queued: wanted and not applied yet. */

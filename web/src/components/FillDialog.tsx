@@ -19,7 +19,7 @@ const GRACE_MS = 500;
 export function FillDialog({ locale, offer, companies, held, now, lost, off, busy, err, result, quiet, rest, finished, began, onStart, onClose, onSkip, onQuiet, onRetry }: {
   locale: Locale; offer: Offer; companies: string[]; held: Held | null; now: number; lost: boolean; off: TurnOff; busy: boolean; err: string;
   result: Pick<ExtraLine, "text" | "search" | "action"> | null; quiet: boolean; rest: number; finished: boolean; began: boolean;
-  onStart: () => void; onClose: () => void; onSkip: () => void; onQuiet: (on: boolean) => void; onRetry: () => void;
+  onStart: (wantQuiet: boolean) => void; onClose: () => void; onSkip: () => void; onQuiet: (on: boolean) => void; onRetry: () => void;
 }) {
   const t = tFor(locale);
   const box = useRef<HTMLDivElement>(null);
@@ -36,12 +36,15 @@ export function FillDialog({ locale, offer, companies, held, now, lost, off, bus
   }, []);
   // Nothing to download (the data is already here and only waits to be sorted into the library): no traffic, so nothing to ask; it goes on.
   const auto = useRef(false);
+  // While the question is open, the box "update automatically from now on" is only a wish kept here; it is saved when "Download" is
+  // pressed (with that press), never before: leaving the question any other way keeps nothing. After the download began, it is a switch.
+  const [want, setWant] = useState(quiet);
   const startRef = useRef(onStart);
   useEffect(() => { startRef.current = onStart; });
   useEffect(() => {
     if (!asking || offer.approx_mb !== 0 || auto.current) return;
     auto.current = true;
-    startRef.current();
+    startRef.current(false);   // nothing to download: no answer was given, so no box is saved
   }, [asking, offer.approx_mb]);
   // the buttons of another view took the place of the focused one: the focus goes to the first of them
   const view = confirming ? "off" : result ? "result" : asking ? "ask" : "run";
@@ -78,7 +81,7 @@ export function FillDialog({ locale, offer, companies, held, now, lost, off, bus
                   {!asking && <div className="mt-4"><FillProgress locale={locale} held={held} now={now} lost={lost} rest={rest} finished={finished} /></div>}
                   <p className="mt-1.5 text-xs text-slate-600">{fillText.small(t)}</p>
                   <label className="mt-2 flex min-h-11 w-fit cursor-pointer items-center gap-2 sm:min-h-8">
-                    <input type="checkbox" checked={quiet} onChange={(e) => onQuiet(e.target.checked)} className="h-4 w-4" />{fillText.quiet(t)}
+                    <input type="checkbox" checked={asking ? want : quiet} onChange={(e) => (asking ? setWant(e.target.checked) : onQuiet(e.target.checked))} className="h-4 w-4" />{fillText.quiet(t)}
                   </label>
                 </>
               )}
@@ -93,7 +96,7 @@ export function FillDialog({ locale, offer, companies, held, now, lost, off, bus
               ) : asking ? (
                 <>
                   <div className="flex flex-wrap gap-2">
-                    <button type="button" data-autofocus disabled={busy || off.busy} onClick={when(onStart)} className={`${PRIMARY} w-full sm:w-auto`}>{fillText.askDownload(t)}</button>
+                    <button type="button" data-autofocus disabled={busy || off.busy} onClick={when(() => onStart(want))} className={`${PRIMARY} w-full sm:w-auto`}>{fillText.askDownload(t)}</button>
                     <button type="button" disabled={busy || off.busy} onClick={when(onSkip)} className={`${SECOND} flex-1 sm:flex-none`}>{fillText.askSkip(t)}</button>
                     <button type="button" disabled={busy || off.busy} onClick={when(off.ask)} className={`${SECOND} flex-1 sm:flex-none`}>{fillText.off(t)}</button>
                   </div>

@@ -39,7 +39,9 @@ describes what the code does today.
      every job it can fill; 5 forms are open in the browser at a time, and when you send or close one, the next opens by
      itself. Each form is filled when you switch to it.
 
-   Filling in a form uploads your resume first; some hiring systems receive that file before you click Submit.
+   When the form has a place for a cover letter, the AI writes one too (read it, change it and download it with your materials) and the extension uploads it.
+
+   Filling in a form uploads your resume first (and the cover letter); some hiring systems receive these files before you click Submit.
 5. If the extension cannot fill a form (it is not installed, or the company wants an account first), the page says why
    and what to do instead.
 6. Check what is yellow (filled from your profile, or chosen by your AI) and answer what is red. Signatures, dates,
@@ -167,7 +169,7 @@ publishes. No Stapply account or key is needed.
   download starts while no page is open. Telling your AI "refresh jobs" does not download it, and neither does the app when
   automatic updates are off (`OJ_AUTO_REFRESH=0`).
 - **The pop-up**: first it asks, with the size, the reason and about how long; "Download" (the default button) starts it. After that, "Continue in the background" (Esc or a click outside does the same) leaves a small progress bar at the top of the job library. "Not
-  today" (Esc or a click outside, in the question) stops until tomorrow. "No more big-company jobs" stops for good. Tick "Update automatically from now on, without this pop-up" to see only the small bar from then
+  today" (Esc or a click outside, in the question) stops until tomorrow. "Never download" stops for good. Tick "Update automatically from now on, without this pop-up" to see only the small bar from then
   on; Settings brings the pop-up back.
 - **How long**: about 200 MB the first time, usually less later. The download takes a few minutes; then the jobs are sorted and
   added to your library, which takes a few more. The page shows which of the three steps it is at. Leave the terminal window
@@ -175,7 +177,7 @@ publishes. No Stapply account or key is needed.
 - **Which jobs**: 48 companies; press "See all companies" for the list. US jobs only, and the first time only those posted in
   the last 30 days or with no date.
 - **What is different**:
-  - This data can lag behind the company's site. The job's details say "From Stapply's public data" with the date of the
+  - The job's details say "From Stapply's public data" with the date of the
     data; check on the company site that the job is still there before you apply. When a posting has no date, the page does
     not say how long ago it was posted.
   - You can read these jobs and tailor a resume to them, but you fill in most of the application forms yourself. On Workday the
@@ -186,7 +188,7 @@ publishes. No Stapply account or key is needed.
 - **How Stapply collects it**: it uses browser-simulating tools on Workday, Meta and Tesla to get past those sites' bot
   checks. This program does not do that: it only downloads the files Stapply already published, and when it meets a bot
   check while reading a job board itself, it skips the board.
-- **Turning it off**: press "No more big-company jobs" in the pop-up, or "Turn off" under "Big-company jobs" on your profile. The page first
+- **Turning it off**: press "Never download" in the pop-up, or "Turn off" under "Big-company jobs" on your profile. The page first
   says how many jobs go and how many stay, and a second press does it; with nothing to remove it is off at once. Jobs you
   marked Want, Applied or Not a fit stay but are no longer updated. Turning it back on downloads the data again.
 

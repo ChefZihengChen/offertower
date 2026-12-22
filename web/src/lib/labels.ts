@@ -199,10 +199,11 @@ export const EMPLOYMENT: Record<string, L> = {
   unclear: { zh: "未写明", en: "Not stated" },
 };
 
+// (the English words in the Chinese pages too: that is what the postings and the forms say)
 export const WORKPLACE: Record<string, L> = {
-  onsite: { zh: "坐班", en: "On-site" },
-  hybrid: { zh: "混合办公", en: "Hybrid" },
-  remote: { zh: "远程", en: "Remote" },
+  onsite: { zh: "On-site", en: "On-site" },
+  hybrid: { zh: "Hybrid", en: "Hybrid" },
+  remote: { zh: "Remote", en: "Remote" },
   unclear: { zh: "", en: "" },
 };
 
@@ -253,7 +254,7 @@ export const SKIP_REASONS: Record<string, L> = {
 // target places offered in onboarding: two-letter states, plus remote and anywhere
 export const PLACES: Record<string, L> = {
   anywhere: { zh: "不限", en: "Anywhere" },
-  remote: { zh: "远程", en: "Remote" },
+  remote: { zh: "Remote", en: "Remote" },
   CA: { zh: "California (CA)", en: "California (CA)" },
   NY: { zh: "New York (NY)", en: "New York (NY)" },
   WA: { zh: "Washington (WA)", en: "Washington (WA)" },
@@ -604,7 +605,11 @@ export const ERRORS: Record<string, L> = {
   name_required: { zh: "请填写姓名。", en: "Please enter your name." },
   name_not_latin: { zh: "请填写要印在英文简历上的姓名，用拼音或英文名（例如 Lin Zhou）。简历是英文的，中文字印不出来。", en: "Please enter your name as it should appear on an English resume, in Latin letters (for example Lin Zhou). Other characters cannot be printed on the resume." },
   email_invalid: { zh: "邮箱地址看起来不对，请检查一下。", en: "This email address does not look right. Please check it." },
+  phone_invalid: { zh: "电话号码不对。美国号码写 10 位，比如 617 555 0123；其他国家先选国家码。", en: "This phone number does not look right. A US number has 10 digits, for example 617 555 0123; for another country, pick its code first." },
   header_not_latin: { zh: "电话、LinkedIn、城市和网站请用英文字母和数字填写（例如 Boston, MA）。中文字印不到英文简历上。", en: "Please write the phone, LinkedIn, city and website in Latin letters and digits (for example Boston, MA). Other characters cannot be printed on the resume." },
+  merge_gone: { zh: "合并后这条又改过了，不能再撤销。需要两条的话，请手动加一条。", en: "This fact was changed after the merge, so it cannot be undone. To have two again, add one by hand." },
+  not_same: { zh: "这两条刚改过，看起来不是同一段学历了。刷新页面再看一眼。", en: "These two were just changed and no longer look like the same degree. Refresh the page and look again." },
+  bad_place: { zh: "那段经历不在了，请刷新页面再选。", en: "That experience is no longer there. Refresh the page and choose again." },
   // 200 = MAX_FACTS in lib/required.ts (not imported: this file must stay free of run-time imports)
   facts_full: { zh: "档案里最多存 200 条事实，已经满了。请先在「我的档案」里删掉或合并几条，再添加新的。", en: "A profile holds at most 200 facts and yours is full. Please delete or merge a few in your profile before adding more." },
   // "do it from the web page" when the chat's task is not there any more: the AI handed the materials in, or the job moved on (the page is drawn again from the answer)

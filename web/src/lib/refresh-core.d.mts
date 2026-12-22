@@ -18,21 +18,38 @@ export type RefreshState = {
   /** the user's day on which jobs went into the library last; extraAdded is the sum of that day (null: none known) */
   extraInDay: string | null;
 };
-export type RefreshNote = { age: { unit: "now" | "hours" | "days"; n: number } | null; running: boolean; problem: "no_python" | "offline" | "failed" | null; refused: boolean };
+export type RefreshNote = { age: { unit: "now" | "hours" | "days"; n: number } | null; running: boolean; problem: "no_python" | "offline" | "failed" | null; refused: boolean; boards?: RefreshBoards | null };
+/** The reading of the job boards as the page shows it: waiting = how many slow ones are left (names: up to three of them); early = what
+ *  was read is in the library already; reading false = all read, the jobs are being sorted. */
+export type RefreshBoards = { done: number | null; total: number | null; waiting: number; names: string[]; early: boolean; reading: boolean };
+type PipelineNote = { part: string; done: number | null; total: number | null; names?: unknown };
+type PipelineAnswer = { kind: RefreshStatus | "busy"; code?: string; tail: string };
+type RefreshAnswer = { ok: boolean; status: string; code?: string; imported?: number; closed?: number };
+export const READ_ONLY: string[];
+export const BUILD_ONLY: string[];
+export const EARLY_BUILD_MS: number;
+export function refreshBoards(deps: {
+  now: () => number; state: { set: (patch: Partial<RefreshState>) => Promise<void> };
+  read: (onNote: (n: PipelineNote) => void) => Promise<PipelineAnswer>;
+  build: (o: { boardsRead: boolean; before?: { imported?: number } }) => Promise<RefreshAnswer>;
+  onBoards?: (b: RefreshBoards | null) => void; earlyMs?: number;
+}): Promise<RefreshAnswer>;
+export function boardsText(b: RefreshBoards | null | undefined, t: (zh: string, en: string) => string): string;
 type Spawn = (cmd: string, args: string[], opts: Record<string, unknown>) => unknown;
 export function shouldRefresh(a: { now: number; onboarded: boolean; lastSuccessAt: number | null; running: boolean; env?: Record<string, string | undefined>; status?: string | null; lastStartedAt?: number | null; firstCheck?: boolean; force?: boolean }): { go: boolean; why: string };
 export function pythonCandidates(platform: string): string[];
 export function tailOf(text: unknown): string;
-export function runPipeline(a: { spawn: Spawn; platform: string; cwd: string; env?: Record<string, string | undefined>; timeoutMs?: number; onProgress?: ((n: { part: string; done: number | null; total: number | null }) => void) | null }): Promise<{ kind: RefreshStatus | "busy"; code?: string; tail: string }>;
+export function runPipeline(a: { spawn: Spawn; platform: string; cwd: string; env?: Record<string, string | undefined>; args?: string[]; timeoutMs?: number; onProgress?: ((n: PipelineNote) => void) | null }): Promise<PipelineAnswer>;
 export function refreshOnce(deps: {
   now: () => number; spawn: Spawn; platform: string; cwd: string; env?: Record<string, string | undefined>;
   state: { set: (patch: Partial<RefreshState>) => Promise<void> };
   importJobs: () => Promise<{ imported?: number; closed?: number; extra_new?: number; extra_skipped?: number }>;
   onProgress?: (n: { part: string; done: number | null; total: number | null }) => void;
+  args?: string[]; boardsRead?: boolean; before?: { imported?: number };
   extra?: { retry?: () => Promise<void>; imported?: (n: { imported?: number; closed?: number; extra_new?: number; extra_skipped?: number }) => Promise<void> };
 }): Promise<{ ok: boolean; status: string; code?: string; imported?: number; closed?: number }>;
 export function ageOf(updatedAt: number, now: number): { unit: "now" | "hours" | "days"; n: number };
-export function refreshNote(s: { running: boolean; lastSuccessAt: number | null; status: string | null; code?: string | null }, now: number): RefreshNote | null;
+export function refreshNote(s: { running: boolean; lastSuccessAt: number | null; status: string | null; code?: string | null; boards?: RefreshBoards | null }, now: number): RefreshNote | null;
 export function refreshText(note: RefreshNote | null, t: (zh: string, en: string) => string): string;
 export function sampleBannerText(s: { auto: boolean; status: string | null; onboarded: boolean; code?: string | null }, t: (zh: string, en: string) => string): string;
 export const SWAP_NOTE_MS: number;
@@ -55,7 +72,7 @@ export type ExtraProblem = "failed" | "partial" | "stale" | "format" | null;
 /** What refreshView() and GET /api/refresh/status give as `extra` (dates are YYYY-MM-DD in the user's time zone). */
 export type ExtraProgress = {
   /** download = fetching the data (part look: the lists, unit "sources"; part jobs: the job texts, unit "jobs"); sort = the pipeline
-   *  (part wait: another update runs; boards: other companies' pages, unit "pages"; filter: unit "jobs"; merge, write: no numbers);
+   *  (part wait: another update runs; boards: what was read of the other companies before, from this computer, unit "pages"; filter: unit "jobs"; merge, write: no numbers);
    *  import = into the library (part bytes: unit "bytes" of the file; part index: the last step, no numbers) */
   step: "download" | "sort" | "import"; part: "look" | "jobs" | "wait" | "boards" | "filter" | "merge" | "write" | "bytes" | "index";
   done: number | null; total: number | null; unit: "sources" | "jobs" | "pages" | "bytes" | null;

@@ -8,8 +8,8 @@ export const MAX_CATEGORY = 20;
 
 // The names a user may type for a kind that already exists (Chinese or English, singular or plural, any case): such a name is that kind, not a new one.
 const NAMES: Record<string, string[]> = {
-  education: ["education", "教育"], experience: ["experience", "经历"], accomplishment: ["accomplishment", "accomplishments", "achievement", "achievements", "成果"],
-  project: ["project", "projects", "项目"], publication: ["publication", "publications", "论文发表", "论文"], award: ["award", "awards", "奖项"],
+  education: ["education", "教育"], experience: ["experience", "经历", "工作", "工作经历", "实习", "work", "work experience", "internship", "internships"], accomplishment: ["accomplishment", "accomplishments", "achievement", "achievements", "成果"],
+  project: ["project", "projects", "项目"], publication: ["publication", "publications", "论文发表", "论文"], award: ["award", "awards", "奖项", "获奖"],
   skill: ["skill", "skills", "技能"], language: ["language", "languages", "语言"], other: ["other", "其他"],
 };
 const key = (s: string) => s.trim().toLowerCase();

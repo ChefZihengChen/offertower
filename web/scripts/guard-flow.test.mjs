@@ -223,13 +223,16 @@ test("the guard through a real server", { timeout: 400_000 }, async (t) => {
   assert.ok(base1, r.text);
   r = oj(["task", "get", String(base1.id)], env);
   assert.equal(r.code, 0, r.text);
-  for (const v of ["Lin Zhou", "lin.zhou", "(555)"]) assert.ok(!r.text.includes(v), `task get shows ${v}`);
+  for (const v of ["Lin Zhou", "lin.zhou", "555 0100"]) assert.ok(!r.text.includes(v), `task get shows ${v}`);
 
   // 5b. changing one line of the header does not need the old ones (the AI cannot read them): what is not sent stays (15)
-  r = oj(["profile", "set", write("hdr.json", { resume_header: { phone: "(555) 010-0999" } })], env);
+  r = oj(["profile", "set", write("hdr0.json", { resume_header: { phone: "617555" } })], env);
+  assert.deepEqual([r.code, r.out.code], [2, "phone_invalid"], "a number that does not fit is refused, and nothing is saved");
+  assert.ok(!r.text.includes("617555"), "the answer does not repeat the number");
+  r = oj(["profile", "set", write("hdr.json", { resume_header: { phone: "(617) 555-0999" } })], env);
   assert.equal(r.code, 0, r.text);
   const hdr = oj(["profile", "get", "--reveal"], env).out.profile.resume_header;
-  assert.deepEqual([hdr.phone, hdr.name, hdr.email], ["(555) 010-0999", "Lin Zhou", "lin.zhou@demo.local"]);
+  assert.deepEqual([hdr.phone, hdr.name, hdr.email], ["+1 617 555 0999", "Lin Zhou", "lin.zhou@demo.local"]);
   r = oj(["profile", "set", write("hdr2.json", { resume_header: { location: "" } })], env);
   assert.equal(oj(["profile", "get", "--reveal"], env).out.profile.resume_header.location, "", "an empty string empties one");
 

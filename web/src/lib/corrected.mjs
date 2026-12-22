@@ -199,6 +199,7 @@ export function asCorrected(given, tools) {
     }
     if (gone[n].dates.size || gone[n].ongoing) c.gone_dates = [...gone[n].dates, ...(gone[n].ongoing ? ["present"] : [])];
     delete c.was;
+    if (c.merged) c.merged = { id: c.merged.id };   // the two facts as they were stay on file (lib/facts-merge.ts)
   });
   return facts;
 }

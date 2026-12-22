@@ -43,11 +43,11 @@ export const fillText = {
   whatBody: (t: T, names: string[]) => (names.length ? t(`${names.join("、")} 等。`, `${names.join(", ")} and others. `) : "")
     + t("我们自己读不到这些公司的招聘页。", "We can't read their career pages ourselves."),
   source: (t: T) => t("数据来自", "Source"),
-  sourceBody: (t: T) => t("Stapply，别人整理的公开岗位数据，可能比官网慢。", "Stapply, a public job dataset put together by someone else. It can lag behind company sites."),
+  sourceBody: (t: T) => t("Stapply，别人整理的公开岗位数据。", "Stapply, a public job dataset put together by someone else."),
   size: (t: T) => t("这次下载", "Download"),
   sizePending: (t: T) => t("不用再下载，上次的已经下载好了", "Nothing more to download; it is already here from last time"),
   // the question before anything is downloaded (DEC-020): what, why, how big, how long; nothing starts until "Download" is pressed
-  askTitle: (t: T) => t("要下载大公司岗位吗？", "Download big-company jobs?"),
+  askTitle: (t: T) => t("要扩充岗位库吗", "Expand the job library?"),
   askWhy: (t: T) => t("补上我们自己读不到的大公司岗位。", "This adds big-company jobs we can't read ourselves."),
   askTime: (t: T) => t("大约 5–10 分钟，看网速", "About 5–10 minutes, depending on your connection"),
   askTimeLabel: (t: T) => t("大约多久", "How long"),
@@ -58,7 +58,7 @@ export const fillText = {
   quiet: (t: T) => t("以后自动更新，不用每天弹", "Update automatically from now on, without this pop-up"),
   background: (t: T) => t("后台继续，我先用网页", "Continue in the background"),
   skip: (t: T) => t("今天先不更新", "Not updating today"),
-  off: (t: T) => t("以后不要大公司岗位", "No more big-company jobs"),
+  off: (t: T) => t("以后都不下载", "Never download"),
   escape: (t: T) => t("按 Esc 或点外面，也是后台继续。", "Pressing Esc or clicking outside also continues in the background."),
   ok: (t: T) => t("知道了", "OK"),
   retry: (t: T) => t("现在再试", "Try now"),
@@ -73,14 +73,14 @@ export const fillText = {
   // what the buttons and the first look answer
   skipped: (t: T) => stoppedToday(t),
   turnedOff: (t: T, removed: number) => removed > 0
-    ? t(`以后不要大公司岗位了，移除了 ${num(removed)} 个岗位。想要的时候，去「设置」打开。`, `Big-company jobs are off. ${num(removed)} job${removed === 1 ? "" : "s"} removed. You can turn them back on in Settings.`)
-    : t("以后不要大公司岗位了。想要的时候，去「设置」打开。", "Big-company jobs are off. You can turn them back on in Settings."),
+    ? t(`以后都不下载了，移除了 ${num(removed)} 个岗位。想要的时候，去「设置」打开。`, `Big-company jobs are off. ${num(removed)} job${removed === 1 ? "" : "s"} removed. You can turn them back on in Settings.`)
+    : t("以后都不下载了。想要的时候，去「设置」打开。", "Big-company jobs are off. You can turn them back on in Settings."),
   offline: (t: T) => t("没连上大公司岗位的来源。", "Could not reach the source of the big-company jobs."),
   notStarted: (t: T) => t("没能开始，过一会儿再试。", "It could not start. Try again in a moment."),
   noPython: (t: T) => t("没找到 Python，现在下载了也用不上。装好 Python 3 后重启网页。", "Python was not found, so the data can't be used yet. Install Python 3 and restart the web app."),
   lost: (t: T) => t("和程序断开了。看看运行网页的那个窗口是不是关了。", "Lost contact with the program. Check that the window that runs the web app is still open."),
   // "turn this off?"
-  offTitle: (t: T) => t("以后不要大公司岗位了？", "No more big-company jobs?"),
+  offTitle: (t: T) => t("以后都不下载了？", "Never download again?"),
   offRemove: (t: T, n: number) => t(`岗位库里的 ${num(n)} 个大公司岗位会移除。`, `${jobs(n)} will be removed from your library.`),
   offKeep: (t: T, n: number) => t(`你收藏过、定制过材料、已投或标了不合适的 ${num(n)} 个会留下，做好的简历也在。`, `The ${num(n)} you saved, had materials made for, applied to or marked Not a fit stay${n === 1 ? "s" : ""}, with the resumes already made.`),
   offStop: (t: T) => t("正在更新的也会停下。", "What is being updated now stops too."),
@@ -96,16 +96,17 @@ const STEP = { download: 0, sort: 1, import: 2 } as const;
 /** Nothing moved for this long: say so. */
 export const SLOW_MS = 60_000;
 
-/** How far along, 0 to 3: whole numbers are finished steps. In "sort", reading the pages is the first half and filtering the
- *  second (a way to draw it, not a share of the time). Only from real counts; a part without numbers does not move it. */
+/** How far along, 0 to 3: whole numbers are finished steps. In "sort", opening what was read of the other companies before is the first
+ *  tenth and filtering the rest (nobody is asked anything there: the career pages are read apart, in the background). Only from real
+ *  counts; a part without numbers does not move it. */
 export function position(p: ExtraProgress): number {
   const f = p.done != null && p.total ? Math.min(1, p.done / p.total) : 0;
   // Each step is 0..0.99 from counts the program really has, and only the step that follows makes it 100%:
   //  download: reading the lists is the first tenth (sources looked at, and how much of the one being read: row groups), then the
-  //            job texts downloaded / all to download; sort: other companies' pages done / all (first half), then jobs filtered / all (second
-  //            half; merging and saving have no count and hold their place); add to the library: bytes of the file written / all.
+  //            job texts downloaded / all to download; sort: companies opened / all (first tenth), then jobs filtered / all (the
+  //            rest; merging and saving have no count and hold their place); add to the library: bytes of the file written / all.
   const look = p.total ? Math.min(1, ((p.done ?? 0) + Math.min(1, p.frac ?? 0)) / p.total) : 0;
-  const part = { look: 0.1 * look, jobs: 0.1 + 0.89 * f, wait: 0, boards: 0.5 * f, merge: 0.5, filter: 0.5 + 0.49 * f, write: 0.99, bytes: 0.99 * f, index: 0.99 }[p.part];
+  const part = { look: 0.1 * look, jobs: 0.1 + 0.89 * f, wait: 0, boards: 0.1 * f, merge: 0.1, filter: 0.1 + 0.89 * f, write: 0.99, bytes: 0.99 * f, index: 0.99 }[p.part];
   return STEP[p.step] + Math.min(0.99, part);
 }
 
@@ -151,7 +152,7 @@ export function stepText(t: T, p: ExtraProgress, pct: number = percentOf(STEP[p.
     if (p.part === "filter") return head + t("筛选岗位", "Filtering jobs") + of;
     if (p.part === "merge") return head + t("正在合并重复的岗位", "Merging duplicates");
     if (p.part === "write") return head + t("正在保存结果", "Saving the result");
-    return head + t("顺便更新其他公司的招聘页", "Also updating other companies' job pages") + of;
+    return head + t("打开电脑上已有的岗位，准备一起整理", "Opening the jobs already on this computer") + (known ? t(`，${num(p.done!)} / ${num(p.total!)} 家公司`, `, ${num(p.done!)} of ${num(p.total!)} companies`) : "");
   }
   if (p.part === "index") return t("第 3 步，共 3 步：放进岗位库。马上好", "Step 3 of 3: Add to your library. Almost done");
   return t("第 3 步，共 3 步：放进岗位库", "Step 3 of 3: Add to your library") + (known ? t(` ${pct}%`, `, ${pct}%`) : "");   // (the same number as under the bar: one source, one rounding)
@@ -160,7 +161,5 @@ export function stepText(t: T, p: ExtraProgress, pct: number = percentOf(STEP[p.
 /** Said when nothing moved for a minute; waiting for another update says so already. */
 export function slowText(t: T, p: ExtraProgress, now: number): string {
   if (p.part === "wait" || now - p.movedAt < SLOW_MS) return "";
-  const left = p.part === "boards" && p.done != null && p.total ? p.total - p.done : 0;
-  return left > 0 && left <= 200 ? t(`还剩 ${num(left)} 家回得慢，还在等`, `${num(left)} slow page${left === 1 ? "" : "s"} left, still waiting`)
-    : t("这一步比平时慢，还在进行", "This step is slower than usual and still running");
+  return t("这一步比平时慢，还在进行", "This step is slower than usual and still running");
 }
