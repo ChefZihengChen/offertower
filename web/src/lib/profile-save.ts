@@ -87,6 +87,11 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
     if (!isApplyAuth(b.apply_auth)) return bad("bad_apply_auth");
     onb.apply_auth = b.apply_auth;
   }
+  // the GPA on resumes (off by default, lib/resume.ts gpaShown): the user on the settings page, or their AI when the user said so
+  if ("resume_gpa" in b) {
+    if (typeof b.resume_gpa !== "boolean") return bad("bad_resume_gpa");
+    onb.resume_gpa = b.resume_gpa;
+  }
   if ("email_alerts" in b) {
     if (!(EMAIL_ALERTS as readonly unknown[]).includes(b.email_alerts)) return bad("bad_email_alerts");
     onb.email_alerts = b.email_alerts;
@@ -167,7 +172,7 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
   if ((!missing.length && was[0]?.was_not) || fetchNow) checkSoon();
   return NextResponse.json({ ok: true, missing: missing.map((m) => m.key), onboarded: !missing.length, timezone: p.timezone, locale: p.locale,
     fetch_jobs: p.onboarding?.fetch_jobs ?? null,
-    apply_auth: applyAuth(p.onboarding), f1_work: f1Work(p.onboarding), email_alerts: p.onboarding?.email_alerts ?? null,
+    apply_auth: applyAuth(p.onboarding), f1_work: f1Work(p.onboarding), email_alerts: p.onboarding?.email_alerts ?? null, resume_gpa: p.onboarding?.resume_gpa === true,
     notice_read_at: p.onboarding?.notice_read_at ?? null,
     ...(Object.keys(unknownValues).length ? { not_saved_values: unknownValues, not_saved_note: "These values are not ones the app knows, so they were left out; the rest was saved. Use the lists in `profile get` (allowed)." } : {}),
     ...(opts.fromAgent && assumedUs ? { phone_note: "The phone had no country code, so it was saved as a US number (+1). If it is not a US number, send it again with + and the country code." } : {}),

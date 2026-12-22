@@ -611,7 +611,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     assert.equal(await row(2).locator('[data-act="resume"]').count(), 0, "nothing to resume yet");
     await row(2).locator('[data-act="pause"]').click();
     await page.locator("[data-batch-note]").waitFor();
-    assert.match(await page.locator("[data-batch-note]").innerText(), /已暂停「.*」的填表。已填的留在那张表上，没有提交，其他的表照填。要接着填：点这一行的「继续」.*「自动申请」/);
+    assert.match(await page.locator("[data-batch-note]").innerText(), /已暂停「.+ · .+」的填表（\d{1,2}:\d{2}）。已填的留在那张表上，没有提交，其他的表照填。要接着填：点这一行的「继续」.*「自动申请」/);
     // the row follows at once, whatever the extension has said (it has not been told yet): "paused", with "继续" in place of "暂停"
     await row(2).locator('[data-act="resume"]').waitFor();
     assert.equal(await row(2).locator('[data-act="pause"]').count(), 0, "paused: no second Pause to press");
@@ -1378,7 +1378,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
         const n = open.length;
         // where the batch was: what happened, and where to go on (red bar first: AI is still stopped)
         await q.locator("[data-batch-cut]").waitFor();
-        assert.match(await q.locator("[data-batch-cut]").innerText(), new RegExp(`停下所有 AI 时，有 ${n} 份申请表被打断了.*先点红条里的「恢复 AI」，再到各岗位的「看材料」点「自动申请」`));
+        assert.match(await q.locator("[data-batch-cut]").innerText(), new RegExp(`停下所有 AI 时，有 ${n} 份申请表填到一半被打断了[\\s\\S]*今天 \\d{1,2}:\\d{2} 停的[\\s\\S]*先点红条里的「恢复 AI」，再到各岗位的「看材料」点「自动申请」`));
         assert.equal(await q.locator("[data-batch-cut] li").count(), n);
         // the header's list has them too, and the count says so
         assert.match(await q.locator("[data-ai-count]").getAttribute("aria-label"), new RegExp(`${n} 件没做完`));

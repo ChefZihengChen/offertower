@@ -9,7 +9,7 @@ import { applyAuth, applyAuthChosen } from "@/lib/apply-auth";
 import { ApplyAuthAsk } from "@/components/ApplyAuthChoice";
 import { defaultSeeking, DEGREE, errorText, FUNCTION, PLACES, SEEKING, send, VISA, zoneName, type Seeking } from "@/lib/labels";
 import { headerProblem, headerReady, missingBasics, missingRequired, REQUIRED, timeZones, US_ZONES } from "@/lib/required";
-import { codeIn, readPhone, type PhoneCode, type PhoneWhy } from "@/lib/phone";
+import { codeIn, phoneOnFile, readPhone, type PhoneCode, type PhoneWhy } from "@/lib/phone";
 import { ROLE_GROUPS } from "@/lib/role-groups";
 import { AnswersList, type AnswersData } from "@/app/settings/AnswersList";
 import type { Profile, ResumeHeader } from "@/lib/types";
@@ -355,7 +355,11 @@ export function HeaderForm({ locale, header, email, onSaved, compact }: { locale
   const form = useRef<HTMLFormElement>(null);
   // the phone: the country code beside the box, what is wrong with the number, and the number that is saved now (one from before the
   // check stays as it is while something else is changed)
-  const [dial, setDial] = useState<PhoneCode>(codeIn(header.phone) ?? "1");
+  const [dial, setDial] = useState<PhoneCode>(() => {
+    // an old number without a code that can only be a Chinese one shows under +86
+    const on = phoneOnFile(header.phone);
+    return codeIn(header.phone) ?? (on.state === "fix" ? codeIn(on.value) : null) ?? "1";
+  });
   const [phoneWhy, setPhoneWhy] = useState<PhoneWhy | null>(null);
   const [phoneSaved, setPhoneSaved] = useState(header.phone ?? "");
   // A problem with the name, the email or the phone is shown under that field, and the field is brought into view: on a phone
@@ -381,6 +385,7 @@ export function HeaderForm({ locale, header, email, onSaved, compact }: { locale
     setBusy(false);
     if (!r.ok) return fail(r.code);
     setH(out);
+    if (read?.ok) setDial(read.code);
     setPhoneSaved(out.phone ?? "");
     onSaved(out);
   }
@@ -415,7 +420,7 @@ export function HeaderForm({ locale, header, email, onSaved, compact }: { locale
       {field("email", t("邮箱（必填）", "Email (required)"),
         t("招聘方用这个邮箱联系你。", "Recruiters will write to this address."),
         { type: "email", autoComplete: "email", placeholder: "lin.zhou@example.edu", maxLength: 200 })}
-      <PhoneField locale={locale} value={h.phone ?? ""} code={dial} onFile={phoneSaved} why={phoneWhy} busy={busy}
+      <PhoneField locale={locale} value={h.phone ?? ""} code={dial} onFile={phoneSaved} why={phoneWhy} busy={busy} saves={compact}
         onChange={(v, c) => { setH({ ...h, phone: v }); setDial(c); setCode(""); }} onProblem={setPhoneWhy} onFix={(v) => void fixPhone(v)} />
       {field("linkedin", t("LinkedIn 主页（没有可以空着）", "LinkedIn profile (optional)"), "", { placeholder: "linkedin.com/in/your-name", maxLength: 200, autoCapitalize: "none" })}
       {field("location", t("所在城市（用英文写）", "City and state"), t("例如 Boston, MA。", "For example Boston, MA."), { placeholder: "Boston, MA", maxLength: 80 })}

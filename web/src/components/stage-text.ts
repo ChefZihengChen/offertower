@@ -68,9 +68,12 @@ export type FillStop = { level: "all" | "kind" | "job" | "any"; by: "web" | "ai"
 /** "自动申请" (or a form opened for the extension) while AI is stopped: the app handed nothing to the extension (lib/guard extStopped:
  *  ai_stopped for everything or all form filling, card_stopped for this job). Which stop, in the stop's own words (the ones the top of
  *  the page says), and where to resume. Never "could not confirm what you allow": the permission was not the reason. */
-export function fillStopped(t: T, s: FillStop): Why {
-  const lead = s.level === "all" ? stoppedLead(t, s.by, "") : s.level === "kind" ? kindStoppedText(t, "fill", s.by === "ai" ? "ai" : "web", "")
-    : s.level === "job" ? t("这个岗位的 AI 已暂停。", "AI for this job is paused.") : t("AI 已停下或暂停。", "AI is stopped or paused.");
+export function fillStopped(t: T, s: FillStop, o: { time?: string; job?: string } = {}): Why {
+  // o.time: when that stop was pressed (clock()); o.job: the one job's name, when only one job is stopped
+  const at = o.time ? t(`（${o.time}）`, ` (${o.time})`) : "";
+  const lead = s.level === "all" ? stoppedLead(t, s.by, o.time ?? "") : s.level === "kind" ? kindStoppedText(t, "fill", s.by === "ai" ? "ai" : "web", o.time ?? "")
+    : s.level === "job" ? (o.job ? t(`「${o.job}」的 AI 已暂停${at}。`, `AI for ${o.job} is paused${at}.`) : t(`这个岗位的 AI 已暂停${at}。`, `AI for this job is paused${at}.`))
+      : t("AI 已停下或暂停。", "AI is stopped or paused.");
   const where = s.level === "any" ? t("点页面上方红条里的「恢复 AI」，或黄条里的「继续」", "press \"Resume AI\" in the red bar, or \"Resume\" in the yellow bar, at the top of the page") : resumeAt(t, s.level, "fill");
   return { text: `${lead}${t(`所以没有把资料交给插件，申请表没打开。要自动申请：先${where}，再点一次。`,
     ` So nothing was handed to the extension and the form was not opened. To have it filled: first ${where}, then press again.`)}`, next: [aiLogLink(t)] };
@@ -78,16 +81,19 @@ export function fillStopped(t: T, s: FillStop): Why {
 
 /** The user paused the filling of one job's form (the row's or the materials page's "暂停"). The words for coming back are the ones
  *  of `resumeAt` / the yellow bar: one pair, 暂停 / 继续, for one job. */
-export const pausedFillText = (t: T, who: string, here: "row" | "page" = "row") => t(
-  `已暂停「${who}」的填表。已填的留在那张表上，没有提交，其他的表照填。要接着填：点${here === "row" ? "这一行" : "这里"}的「继续」，再${here === "row" ? "到「看材料」" : ""}点「自动申请」（会开新标签页从头填）。`,
-  `Paused form filling for ${who}. What was filled stays on that form, nothing is submitted, and the other forms go on. To go on: press "Resume" ${here === "row" ? "on this row" : "here"}, then "Auto-fill application"${here === "row" ? " under \"See materials\"" : ""} (it opens a new tab and starts over).`);
+export const pausedFillText = (t: T, who: string, here: "row" | "page" = "row", time = "") => t(
+  `已暂停「${who}」的填表${time ? `（${time}）` : ""}。已填的留在那张表上，没有提交，其他的表照填。要接着填：点${here === "row" ? "这一行" : "这里"}的「继续」，再${here === "row" ? "到「看材料」" : ""}点「自动申请」（会开新标签页从头填）。`,
+  `Paused form filling for ${who}${time ? ` (${time})` : ""}. What was filled stays on that form, nothing is submitted, and the other forms go on. To go on: press "Resume" ${here === "row" ? "on this row" : "here"}, then "Auto-fill application"${here === "row" ? " under \"See materials\"" : ""} (it opens a new tab and starts over).`);
 
 /** "Stop all AI" while forms were open (a batch, or one form): the extension dropped everything it held (so the batch card is gone), and the
  *  forms stay open as they were. This is said where the card was, and stays (the guard keeps them in `interrupted`) until the form is
- *  handed over again or the user closes it, so that nobody thinks they went on. n: how many were not sent. stopped: AI is still stopped. */
+ *  handed over again or the user closes it, so that nobody thinks they went on. n: how many were not sent. stopped: AI is still stopped.
+ *  The page lists each job and when it was stopped between the two sentences. */
+export const batchCutLead = (t: T, n: number) => t(`停下所有 AI 时，有 ${n} 份申请表填到一半被打断了：`,
+  `${n === 1 ? "1 application form was" : `${n} application forms were`} cut off when all AI was stopped:`);
 export const batchCutText = (t: T, n: number, stopped = true) => t(
-  `停下所有 AI 时，有 ${n} 份申请表被打断了：已填的留在各自的标签页上，没有提交，插件也不会再填。要接着做：${stopped ? "先点红条里的「恢复 AI」，再" : ""}到各岗位的「看材料」点「自动申请」（会开新标签页从头填），也可以照材料页的答案自己填。`,
-  `When all AI was stopped, ${n === 1 ? "1 application form was" : `${n} application forms were`} cut off: what was filled stays in ${n === 1 ? "its" : "their"} tab${n === 1 ? "" : "s"}, nothing was submitted, and the extension fills nothing more. To go on: ${stopped ? "press \"Resume AI\" in the red bar, then " : ""}press "Auto-fill application" under "See materials" for each job (it opens a new tab and starts over), or fill ${n === 1 ? "it" : "them"} in yourself with the answers there.`);
+  `已填的留在各自的标签页上，没有提交，插件也不会再填。要接着做：${stopped ? "先点红条里的「恢复 AI」，再" : ""}到各岗位的「看材料」点「自动申请」（会开新标签页从头填），也可以照材料页的答案自己填。`,
+  `What was filled stays in ${n === 1 ? "its" : "their"} tab${n === 1 ? "" : "s"}, nothing was submitted, and the extension fills nothing more. To go on: ${stopped ? "press \"Resume AI\" in the red bar, then " : ""}press "Auto-fill application" under "See materials" for each job (it opens a new tab and starts over), or fill ${n === 1 ? "it" : "them"} in yourself with the answers there.`);
 
 export const installLinks = (t: T): Exclude<NextStep, "retry">[] => [
   { href: "https://code.claude.com/docs/en/quickstart", text: t("安装 Claude Code ↗", "Install Claude Code ↗"), away: true, quiet: true },
@@ -132,7 +138,9 @@ export const addWhat = (t: T) => t("如果是真的，去补一条写清这一�
 /** retry: the same button again. Links: where the user can do something about it. away: someone else's site, in a new tab.
  *  quiet: a plain link, never a button (components/StepLink.tsx draws them). */
 export type NextStep = "retry" | { href: string; text: string; away?: true; quiet?: true };
-export type Why = { text: string; next: NextStep[] };
+/** lead / rest (only for work a stop paused): the same sentence in two halves, for a place that lists the paused jobs between
+ *  them (app/apply/TailoringBlock.tsx): "why, so these were paused:" and "to go on: ...". */
+export type Why = { text: string; next: NextStep[]; lead?: string; rest?: string };
 
 /** Why the materials were not made (the codes of lib/tailor-run-core.ts), in one sentence, and what to do, the first one
  *  first. ai: the tool's name ("Claude Code"). posting: the posting's address, when there is one.
@@ -169,8 +177,13 @@ export function whyNotMade(t: T, code: string | null | undefined, o: { ai?: stri
       const go = level === "all" ? t(`先${resumeAt(t, level)}（已经恢复了就跳过这步），再回这里点「继续」。`, `First ${resumeAt(t, level)} (skip this if AI is resumed already), then press Resume here.`)
         : t(`${resumeAt(t, level)}，这里就会接着写。`, `${resumeAt(t, level)}, and it goes on writing here.`);
       return { text: t(`${who}${what}，这${n > 1 ? ` ${n} ` : ""}份也跟着暂停了。要接着写：${go}写到一半的不会丢，也不会自己接着写。`,
-        `${n > 1 ? `These ${n} were` : "This one was"} paused when ${who} ${what}. To go on: ${go} Unfinished work is kept, and nothing goes on by itself.`), next: [aiLogLink(t)] };
+        `${n > 1 ? `These ${n} were` : "This one was"} paused when ${who} ${what}. To go on: ${go} Unfinished work is kept, and nothing goes on by itself.`), next: [aiLogLink(t)],
+        lead: t(`${who}${what}，这${n > 1 ? ` ${n} ` : ""}份跟着暂停了：`, `${n > 1 ? `These ${n} were` : "This one was"} paused because ${who} ${what}:`),
+        rest: t(`要接着写：${go}写到一半的不会丢，也不会自己接着写。`, `To go on: ${go} Unfinished work is kept, and nothing goes on by itself.`) };
     }
+    // Open JobHunt was updated while the website was running (lib/guard/code-version.ts): held, not failed; the page's top says how to restart
+    case "restart_needed": return { text: t("网站开着的时候 Open JobHunt 更新了，要先重启网站，所以已经全部暂停，没有开始写。按页面最上面黄条的步骤重启网站，再回这里点「继续」。写到一半的不会丢。",
+      "Open JobHunt was updated while the website was running, so everything is paused until it is restarted; nothing was written. Restart the website as the yellow bar at the top says, then come back and press Resume. Unfinished work is kept."), next: [] };
     case "timeout": return { text: t("这一份太久没写完，已经停了。", "This one took too long and was stopped."), next: ["retry"] };
     case "lock": return { text: t("AI 想做写材料以外的事，已经拦下。这份招聘帖里可能夹着写给 AI 的话。", "The AI tried to do something other than writing and was stopped. The posting may contain text aimed at AI."), next: [...post, "retry"] };
     case "check_failed": return { text: o.whole ? t("改了 4 轮还是不能用，没有采用。", "After 4 rounds it still could not be used.") : t("改了 4 轮，还有内容对不上你的经历，没有采用。", "After 4 rounds some lines still did not match your experience, so it was not used."), next: ["retry", o.page ? { href: o.page, text: t("看是哪几处", "See which ones") } : { href: "/profile#facts", text: t("去补经历", "Add experience") }] };

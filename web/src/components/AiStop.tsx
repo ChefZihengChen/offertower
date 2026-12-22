@@ -4,7 +4,7 @@ import { tFor } from "@/lib/i18n";
 import { AiRunning } from "./AiRunning";
 import { useLocale } from "./LocaleProvider";
 import { btn, focusRing } from "./ui";
-import { stopAi } from "./guard-client";
+import { stopAllAi } from "./guard-client";
 import { countLabel, countText, pausedCount, stopTitle } from "./guard-text";
 import { refreshGuard, useGuardState } from "./useGuardState";
 
@@ -35,7 +35,7 @@ export function AiStop() {
 
   async function stopAll() {
     setBusy(true); setFailed(false);
-    const r = await stopAi({}, 3000);
+    const r = await stopAllAi(3000);
     await refreshGuard();
     setBusy(false);
     if (!r.ok) { setFailed(true); return; }

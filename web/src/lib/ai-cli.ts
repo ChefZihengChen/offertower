@@ -307,8 +307,9 @@ function startAi(o: { tool: FoundTool; args: string[]; input: string; signal: Ab
 }
 
 export type AiAnswer = { ok: true; text: string }
-  | { ok: false; code: "quota" | "signed_out" | "not_subscription" | "api_cap" | "timeout" | "lock" | "no_tool" | "other" | "stopped" };
-const no = (code: Exclude<AiAnswer, { ok: true }>["code"]): AiAnswer => ({ ok: false, code });
+  /** said: the tool's own error words (its error events and stderr), for lib/guard/fail-note.ts, which alone decides what is kept */
+  | { ok: false; code: "quota" | "signed_out" | "not_subscription" | "api_cap" | "timeout" | "lock" | "no_tool" | "other" | "stopped"; said?: string };
+const no = (code: Exclude<AiAnswer, { ok: true }>["code"], said?: string): AiAnswer => ({ ok: false, code, ...(said?.trim() ? { said: said.trim() } : {}) });
 
 type Ask = { tool: FoundTool; system: string; input: string; signal: AbortSignal; limitMs: number; env?: Env; guard: AiGuard };
 
@@ -379,12 +380,12 @@ async function askOnce(o: Ask, args: string[]): Promise<{ answer: AiAnswer; noMo
   o.guard.used?.(used);
   const refused = told ? await told : null;   // the guard's own word on it (the day's number of API-billed materials, a switch turned off meanwhile)
   if (refused) return end(refused);   // (the guard ended the program itself: that is not the user's stop)
-  if (r.how === "stopped" || r.how === "timeout") return end(no(r.how));
+  if (r.how === "stopped" || r.how === "timeout") return end(no(r.how, r.how === "timeout" ? `${said}\n${r.stderr}` : undefined));
   if (stop === "lock") return end(no("lock"));
   const paid = known || mayPay(o.guard, seen);
   if (paid && done && !failed && text !== null) return end({ ok: true, text });
   const all = `${said}\n${r.stderr}`, why = reasonOf(all);
   // not the subscription, or no word about who pays: the guard is told (the refusal is then in the AI log) and nothing is taken
   if (why === "other" && !paid) return end(r.code === 126 || r.code === 127 ? no("no_tool") : (await pays(o, seen ?? "unknown")) ?? no("not_subscription"));
-  return { answer: no(why), noModel: modelMissing(all) };
+  return { answer: no(why, all), noModel: modelMissing(all) };
 }

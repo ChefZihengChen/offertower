@@ -4,7 +4,8 @@ import { ResumePreview } from "@/components/ResumePreview";
 import { box, btn, empty, link } from "@/components/ui";
 import type { Base } from "@/lib/base";
 import { tFor, type Locale } from "@/lib/i18n";
-import { asKept, headerProblem } from "@/lib/resume";
+import { asKept, educationGaps, headerProblem } from "@/lib/resume";
+import { DateGaps } from "./DateGaps";
 import type { Fact, Issue, Profile, Resume } from "@/lib/types";
 import { agreedLines, markIssues } from "@/components/bullets";
 import { onlyToLook } from "@/components/stage-text";
@@ -79,6 +80,7 @@ export function BaseResume({ locale, base, profile: p, facts, check }: { locale:
         </div>
       )}
       <KeptList locale={locale} url="/api/resume/confirm" list={agreedLines(content, wrong)} className="print:hidden" />
+      <DateGaps locale={locale} gaps={educationGaps(content, facts)} base />
       <ResumePreview resume={content} header={p.resume_header ?? {}} facts={facts} locale={locale} wrong={wrong} />
       {content.gaps.length > 0 && (
         <div className="mx-auto mt-4 max-w-[8.5in] text-sm print:hidden">

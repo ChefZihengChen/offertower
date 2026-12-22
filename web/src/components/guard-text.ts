@@ -11,7 +11,7 @@ export type Kind = "tailor" | "fill" | "mail" | "chat";
 export type Who = "chat_ai" | "background_ai" | "mail" | "extension" | "user" | "system";
 
 /** One running AI action, as /api/guard/state lists it: `company` / `title` looked up by the app, `step` what it is doing now, may be empty. */
-export type Running = { runId: string; who: string; label: string; jobId: number | null; kind?: Kind | null; card?: number | null; company?: string | null; title?: string | null; step?: string | null };
+export type Running = { runId: string; who: string; label: string; jobId: number | null; kind?: Kind | null; card?: number | null; company?: string | null; title?: string | null; step?: string | null; startedAt?: string | null };
 /** One single stop (a kind, one job, or one kind for one job). */
 export type StoppedItem = { kind: Kind | null; card: number | null; at: string | null; by: "web" | "ai"; company?: string | null; title?: string | null };
 /** A job whose writing is paused (lib/tailor-run.ts pausedWriting). */
@@ -30,7 +30,25 @@ export type GuardState = {
   tailorPaused?: PausedWriting[];
   /** the zone times are said in: this computer's (the AI activity page uses the same) */
   timeZone?: string;
+  /** Open JobHunt was updated on disk while this website runs (lib/guard/code-version.ts): AI waits until it is restarted. `deps`:
+   *  the packages changed too, so `npm install` comes first. null or absent: nothing to do */
+  restart?: { deps: boolean } | null;
 };
+/** The yellow bar's words while the website must be restarted (components/GuardBanner.tsx RestartBar): what happened, what is held,
+ *  and the steps, each a command to copy. */
+export function restartText(t: T, deps: boolean) {
+  return {
+    title: t("Open JobHunt 已经更新，请重启网站", "Open JobHunt was updated. Please restart the website"),
+    why: t("网站开着的时候代码换成了新版本。重启之前，AI 先不动（写材料和你的 AI 发来的操作都会等着），免得新旧代码混在一起出错。你的资料不受影响。",
+      "The code changed to a new version while the website was running. Until it restarts, AI waits (tailoring and what your AI asks for), so that old and new code are not mixed. Your data is not affected."),
+    steps: [
+      { text: t("回到运行网站的终端窗口，按 Ctrl+C 停下网站。", "Go to the terminal window where the website runs and press Ctrl+C to stop it.") },
+      ...(deps ? [{ text: t("再输入下面这条，装上新版本要的东西：", "Then run this to install what the new version needs:"), cmd: "npm install" }] : []),
+      { text: t("再输入下面这条，重新打开网站：", "Then run this to start the website again:"), cmd: "npm run dev" },
+      { text: t("等终端里出现网址后刷新这个页面。写到一半的材料，到「等待投递」或岗位页点「继续」。", "When the terminal shows the address, reload this page. For materials that were cut off, press Resume on Ready to apply or on the job's page.") },
+    ] as { text: string; cmd?: string }[],
+  };
+}
 /** One line of /api/guard/log. */
 export type LogItem = {
   id: string; at: string; seq?: number; who: string; action: string; jobId: number | null; tokens: number | null; billing: string | null;
@@ -100,7 +118,8 @@ export function kindTitle(t: T, k: Kind | null): string {
     case "fill": return t("填申请表", "Filling forms");
     case "mail": return t("同步邮件", "Email sync");
     case "chat": return t("对话里的 AI", "AI in your chat");
-    default: return t("某个岗位的所有 AI", "All AI for one job");
+    // a kind the page does not know (a run), or a stop of one job (every kind): never said as "all AI for one job"
+    default: return t("一项 AI 任务", "An AI task");
   }
 }
 
@@ -126,6 +145,21 @@ export function clock(locale: "zh" | "en", iso: string | null | undefined, timeZ
   if (Number.isNaN(d.getTime())) return "";
   try { return d.toLocaleTimeString(locale === "en" ? "en-US" : "zh-CN", { hour: "numeric", minute: "2-digit", hour12: locale === "en", ...(timeZone ? { timeZone } : {}) }); }
   catch { return d.toISOString().slice(11, 16); }
+}
+
+/** When something was stopped, with enough of the date to tell two days apart: "今天 14:32 停的" / "12 月 20 日 21:05 停的"
+ *  ("stopped today at 2:32 PM" / "stopped Dec 20, 9:05 PM"). The year is said only when it is not this one. */
+export function stoppedWhen(t: T, locale: "zh" | "en", iso: string | null | undefined, timeZone?: string, now: Date = new Date()): string {
+  const time = clock(locale, iso, timeZone);
+  if (!time) return t("没记下什么时候停的", "stop time not recorded");
+  const d = new Date(iso as string);
+  const zone = timeZone ? { timeZone } : {};
+  const day = (x: Date) => x.toLocaleDateString("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", ...zone });   // YYYY-MM-DD
+  const on = day(d), today = day(now);
+  if (on === today) return t(`今天 ${time} 停的`, `stopped today at ${time}`);
+  const [year, month, date] = on.split("-").map(Number), thisYear = on.slice(0, 4) === today.slice(0, 4);
+  return t(`${thisYear ? "" : `${year} 年 `}${month} 月 ${date} 日 ${time} 停的`,
+    `stopped ${d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(thisYear ? {} : { year: "numeric" }), ...zone })}, ${time}`);
 }
 
 // ------------------------------------------------------------------------------------------------ the header: stop button, count, list
@@ -279,6 +313,7 @@ export function pausedWriteStep(t: T, p: Pick<PausedWriting, "error" | "step">, 
   const e = p.error ?? "";
   const why = e.startsWith("cut_all") ? t("停下所有 AI 时暂停的", "paused when all AI was stopped") : e.startsWith("cut_kind") ? t("写材料已全部暂停", "all writing is paused")
     : e.startsWith("cut_job") ? t("这个岗位的 AI 暂停了", "AI for this job is paused") : e === "quota" ? t("额度用完", "plan used up")
+    : e === "restart_needed" ? t("要先重启网站", "the website needs a restart")
     : e === "signed_out" ? t("AI 工具没登录", "AI tool signed out") : e === "not_subscription" ? t("AI 工具不是订阅账号", "AI tool is not on a subscription") : e === "api_cap" ? t("今天 API 的份数用完", "today's API limit used up")
     : t("你暂停的", "paused by you");
   const where = p.step ? t(` · 停在：${stepWord(p.step)}`, ` · Stopped at: ${stepWord(p.step)}`) : "";
@@ -503,14 +538,14 @@ export const isLeakBlock = (it: Pick<LogItem, "action" | "blockedKind"> & { why?
 export function failKind(it: Pick<LogItem, "action" | "result" | "blockedKind"> & { why?: string | null }): "refused" | "stopped" | "error" | null {
   const r = failReason(it);
   if (!r) return null;
-  return r === "stopped" || r === "job_stopped" || r === "cut_all" || r === "cut_kind" || r === "cut_job" || r === "by_user" || r === "closed" || r === "mail_closed" || r === "skipped" ? "stopped" : r === "error" || r === "log" || r === "mail_fail" ? "error" : "refused";
+  return r === "ended_run" || r === "stopped" || r === "job_stopped" ||r === "cut_all" || r === "cut_kind" || r === "cut_job" || r === "by_user" || r === "closed" || r === "mail_closed" || r === "skipped" ? "stopped" : r === "error" || r === "log" || r === "mail_fail" ? "error" : "refused";
 }
 /** by_user: a tailoring the user ended at the job itself (its own buttons there, or "Not a fit"), not with the stop button.
  *  closed: the app was closed while it was being written.
  *  mail_login: the email sync's tool is signed in to pay per use, not the subscription; mail_fail: an email sync that did not
  *  work for one of its own reasons (the codes of mail-text.ts failText); skipped: the user skipped that sync; mail_closed: the app
  *  was closed (Ctrl+C, the terminal closed) during that sync: not the user's skip, not a failure (mail-text.ts closedRunText). */
-type Reason = "stopped" | "job_stopped" | "cut_all" | "cut_kind" | "cut_job" | "by_user" | "closed" | "check" | "key" | "log" | "api_cap" | "api_off" | "api_old" | "error" | "refused" | "app_web" | "files" | "data_net"
+type Reason = "ended_run" | "restart" | "stopped" | "job_stopped" | "cut_all" | "cut_kind" | "cut_job" | "by_user" | "closed"| "check" | "key" | "log" | "api_cap" | "api_off" | "api_old" | "error" | "refused" | "app_web" | "files" | "data_net"
   | "mail_login" | "mail_fail" | "skipped" | "mail_closed";
 /** The email check's own reasons a run did not work (mail-runner FAIL_CODES), plus "failed" / "no_record" when it said none. */
 const MAIL_FAILS = ["signed_out", "no_gmail", "lock", "quota", "timeout", "other", "failed", "no_record"];
@@ -553,6 +588,8 @@ export function failReason(it: Pick<LogItem, "action" | "result" | "blockedKind"
     case "card_stopped": return "job_stopped";
     case "cut_all": case "cut_kind": case "cut_job": return code;
     case "ended_here": return "by_user";   // lib/tailor-run.ts runOne
+    case "ended_run": return "ended_run";   // the user ended this one run in the list (core.ts stopRun)
+    case "restart_needed": return "restart";   // the app was updated under the running server
     case "app_closed": return "closed";
     case "check_failed": return "check";
     case "key_shaped": case "looks_like_key": return "key";
@@ -632,6 +669,8 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
       // (the Pause of the list, of the page's block and of the job's own row all end up here: no "at the job")
       case "by_user": return say("你暂停或撤销了，没写完", "you paused it or took it back before it finished");
       case "closed": return say("Open JobHunt 关掉了，没写完", "Open JobHunt was closed before it finished");
+      case "ended_run": return say("这一次被结束了，没做完", "this run was ended before it finished");
+      case "restart": return say("网站要先重启，没让它做", "the app has to be restarted first, so it was not done");
       case "check": return say("没通过检查", "it did not pass the check");
       case "key": return say("里面有像 Key 的内容，没让它做", "it held something shaped like a key, so it was not allowed");
       case "log": return say("记录写不进去，所以没做", "the record could not be written, so it was not done");
@@ -843,6 +882,8 @@ export function rowResult(t: T, it: Pick<LogItem, "action" | "result" | "blocked
     case "cut_job": return t("被暂停这个岗位打断", "Cut off by pausing this job");
     case "by_user": return t("你暂停或撤销了，没写完", "Paused or taken back by you, not finished");
     case "closed": return t("网页关掉了，没写完", "The app was closed, not finished");
+    case "ended_run": return t("这一次被结束了", "This run was ended");
+    case "restart": return t("网站要先重启", "The app needs a restart");
     case "check": return t("没通过检查", "Did not pass the check");
     case "log": return t("记录写不进去，没做", "Not recorded, so not done");
     case "error": return t("出错没做成", "Went wrong, not done");
@@ -863,6 +904,8 @@ export function reasonDetail(t: T, it: Pick<LogItem, "action" | "result" | "bloc
     case "mail_closed": return t("同步到一半时 Open JobHunt 被关掉了（在终端按了 Ctrl+C，或关了终端）。这次没同步完，什么都没改；下次同步会补上。",
       "Open JobHunt was closed partway through this sync (Ctrl+C in the terminal, or the terminal was closed). It didn't finish and nothing was changed; the next sync catches up.");
     case "stopped": return t("当时 AI 是停下的。", "AI was stopped at the time.");
+    case "ended_run": return t("你结束了这一次，别的 AI 照常。它不会接着做。", "You ended this run; other AI went on as usual. It will not go on.");
+    case "restart": return t("网站开着的时候 Open JobHunt 更新了，要先重启网站，所以没让它做。", "Open JobHunt was updated while the app was running and it has to be restarted first, so this was not done.");
     case "job_stopped": return t("当时这个岗位的 AI 是暂停的。", "AI for this job was paused at the time.");
     // the run had begun: the stop reached it while it was working (not a stop that was already there)
     case "cut_all": return t("这次做到一半时，你点了「停下所有 AI」，就停在那里。写到一半的不会丢；点「恢复 AI」后，到那个岗位点「继续」接着写。", "You stopped all AI while this was being done, and it ended there. Unfinished work is kept: after \"Resume AI\", press \"Resume\" on that job to go on.");

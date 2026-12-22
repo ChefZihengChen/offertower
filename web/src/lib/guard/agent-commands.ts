@@ -3,6 +3,7 @@ import { one } from "../db";
 import type { Out } from "../agent";
 import { guard } from "./index";
 import { stopBody } from "./stop-texts.mjs";
+import { RESTART_MESSAGE } from "./code-version";
 import { refreshPii } from "./pii";
 import { code, type Actor, type UndoSpec } from "./core.ts";
 import { clientOf } from "./log-read.ts";
@@ -85,6 +86,7 @@ export async function runCommand(key: string, ctx: Ctx & { reveal?: boolean }, h
   const b = await guard.begin({ actor, action, subject: ctx.subject, tool: "oj", trigger: "chat", client: clientOf(ctx.client) });
   if (!b.ok) {
     if (b.code === "stopped") return { status: 422, body: refusedBody(b.scope, b.level) };
+    if (b.code === "restart_needed") return { status: 422, body: { ok: false, code: b.code, message: RESTART_MESSAGE } };
     return { status: 422, body: { ok: false, code: b.code, message: b.code === "log_failed" ? "The action could not be recorded, so it was not done. Nothing changed." : "Not done." } };
   }
   let out: Out = { status: 500, body: { ok: false, code: "failed" } };
@@ -95,6 +97,7 @@ export async function runCommand(key: string, ctx: Ctx & { reveal?: boolean }, h
       const undo = spec.undo ? await spec.undo(ctx.userId, ctx.body ?? {}, ctx) : { watch: [] };
       const r = await guard.commit(b.runId, b.epoch, handler, { ...undo, content: ctx.body, status: (o) => statusOf(o) });
       if (r.ok) { out = r.value; void refreshPii(); }
+      else if (guard.runEnded(b.runId)) out = { status: 422, body: { ok: false, code: "run_ended", message: "The user ended this command on the web page. Nothing was saved." } };
       else out = r.code === "stopped" ? { status: 422, body: bodyForLevel(guard.check("chat", cardOfSubject(ctx.subject)).level) } : { status: 422, body: { ok: false, code: r.code, message: "The action could not be recorded, so it was not done. Nothing changed." } };
     } else {
       out = await handler();
@@ -103,7 +106,9 @@ export async function runCommand(key: string, ctx: Ctx & { reveal?: boolean }, h
   // why it was turned away or failed, as a code (check_failed, ai_stopped, card_stopped, log_failed, ...): the log page says "refused" and why
   const bodyCode = (out.body as { code?: unknown } | null)?.code;
   const why = fail ? "error" : out.status === 200 ? undefined : typeof bodyCode === "string" ? code(bodyCode, 40) ?? "refused" : "refused";
-  await guard.end(b.runId, { status: fail ? "error" : statusOf(out), ...(why ? { note: why } : {}) });
+  // the program's own error words, never the answer's text; what the command was given is held against them (fail-note.ts)
+  await guard.end(b.runId, { status: fail ? "error" : statusOf(out), ...(why ? { note: why } : {}),
+    ...(fail instanceof Error ? { detail: `${fail.name}: ${fail.message}`, asked: [JSON.stringify(ctx.body ?? {}), ctx.cmd.join(" ")] } : {}) });
   if (fail) throw fail;
   return out;
 }

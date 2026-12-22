@@ -305,7 +305,7 @@ test("what the pages say: paused by a stop (whose, which, how to go on), pressed
   assert.match(apply("batch-store.ts"), /if \(r\.status === 403\) \{ const s = await whichStop\(payload\); if \(s\) return s; \}/, "handing over: a stop is told apart");
   assert.match(apply("useAutoApply.ts"), /if \(typeof x === "object"\) \{ await refreshGuard\(\); return say\("stopped", \(\) => void start\(\), x\); \}/);
   assert.match(apply("AutoApply.tsx"), /stopped: \(\) => \{\n\s+const why = fillStopped\(t, stop\?\.halt \?\? /);
-  assert.match(apply("StartArea.tsx"), /if \(typeof may === "object"\) return setNote\(stoppedNote\(may\)\);/);
+  assert.match(apply("StartArea.tsx"), /if \(typeof may === "object"\) return setNote\(stoppedNote\(may, \[i\.card_id\]\)\);/);
   assert.match(apply("[id]/ApplyActions.tsx"), /if \(typeof may === "object"\) return setNote\(<>\{fillStopped\(t, may\)\.text\}/);
   // the day's number of materials paid by use
   assert.match(S.whyNotMade(zh, "api_cap").text, /到上限了，已经全部暂停/);

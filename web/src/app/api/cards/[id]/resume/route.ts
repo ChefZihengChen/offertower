@@ -24,10 +24,10 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]/resu
   if (!Number.isInteger(id) || !Array.isArray(b?.edits)) return NextResponse.json({ error: "bad_request" }, { status: 400 });
   const keyBad = refuseKeys(b);   // nothing shaped like a credential is saved (lib/guard/key-shape.ts)
   if (keyBad) return keyBad;
-  const [pack, p, onFile] = await Promise.all([one<Kept>(`select p.mode, p.resume, p.issues, (${STALE_PACK}) as stale, ${stamp("p.updated_at")} as at
+  const [pack, p, onFile] = await Promise.all([one<Kept & { sent: boolean }>(`select p.mode, p.resume, p.issues, (${STALE_PACK}) as stale, ${stamp("p.updated_at")} as at, c.applied_at is not null as sent
       from packs p join cards c on c.id = p.card_id where p.card_id = $1 and p.user_id = $2`, [id, u.id]), getProfile(u.id), factsOnFile(u.id)]);
   if (!pack) return NextResponse.json({ error: "not found" }, { status: 404 });
-  const facts = asCorrected(onFile), resume: Resume = structuredClone(asKept(pack.resume, facts, p)), before = new Set(issuesNow(pack, onFile, p, { skillsIn }).map((x) => x.where)), changed = new Set<string>(), words: string[] = [];
+  const facts = asCorrected(onFile), resume: Resume = structuredClone(asKept(pack.resume, facts, p, { sent: pack.sent })), before = new Set(issuesNow(pack, onFile, p, { skillsIn }).map((x) => x.where)), changed = new Set<string>(), words: string[] = [];
   const groups = { experience: resume.experience, projects: resume.projects };
   for (const e of b.edits as { group?: unknown; g?: unknown; b?: unknown; heading?: unknown; text?: unknown }[]) {
     const list = e?.group === "experience" || e?.group === "projects" ? groups[e.group] : null;
@@ -40,7 +40,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/cards/[id]/resu
     changed.add(`${e.group === "experience" ? resume.experience[e.g as number].org : resume.projects[e.g as number].name} · ${heading}`);
   }
   for (const g of [...resume.experience, ...resume.projects]) g.bullets = g.bullets.filter((x) => x.text);
-  let out = tidy(resume, facts, p);
+  let out = tidy(resume, facts, p, { sent: pack.sent });
   // what was written now is checked in full; a line left as it was stays as it was found (lib/resume.ts issuesNow)
   const issues: Issue[] = check(out, facts, p, { skillsIn }).filter((x) => changed.has(x.where) || before.has(x.where));
   const header = p?.resume_header ?? {};

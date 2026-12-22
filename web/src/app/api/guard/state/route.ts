@@ -11,6 +11,8 @@ import { guardStateNow } from "@/lib/guard-state";
 //     interrupted: [{ kind, card, at, company, title }],   cut short by "stop all AI"; kept until started again or dismissed.
 //                  Writing is not in it: a written-by-half job is paused with its draft kept, so it is in tailorPaused
 //     api: { allowed, cap, usedToday, lastBilling, consentVersion, docVersion, consentOld, consentedAt, toolLogin },
+//     restart: { deps } | null,   Open JobHunt was updated on disk under this running website: AI waits until it is restarted
+//                  (lib/guard/code-version.ts); deps: `npm install` first
 //     timeZone }   the zone the bars say times in: this computer's, the same as the AI activity page (the profile's zone is not
 //                  shown anywhere and always has a value, so it would not be the one the user lives in)
 export async function GET() {

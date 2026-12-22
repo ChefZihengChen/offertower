@@ -1,9 +1,9 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Basics, HeaderForm, type Asked } from "@/app/onboarding/Onboarding";
 import { btn, tag } from "@/components/ui";
-import { arrange, isPart, isPlace, missingDates, orgKey, sameStudies, type StudyField } from "@/lib/fact-groups";
+import { arrange, isPart, isPlace, orgKey, sameStudies, yearOnly, type StudyField } from "@/lib/fact-groups";
 import { tFor, type Locale } from "@/lib/i18n";
 import { errorText, send } from "@/lib/labels";
 import { MAX_FACTS } from "@/lib/required";
@@ -76,8 +76,9 @@ type Merge = { a: number; b: number; differ: Partial<Record<StudyField, [string,
 /** A change that touches what stands under the fact too: asked before it is made. */
 type Ask = { of: number; kind: "delete" } | { of: number; kind: "rename"; draft: Draft };
 
-/** oldDates: the facts whose own sentence still has a date the user has put right since (lib/resume.ts oldDateIn). */
-export function Facts({ locale, facts, oldDates }: { locale: Locale; facts: Fact[]; oldDates: number[] }) {
+/** oldDates: the facts whose own sentence still has a date the user has put right since (lib/resume.ts oldDateIn).
+ *  lacking: by fact, the dates of a degree that are missing or give no month (lib/resume.ts datesLacking). */
+export function Facts({ locale, facts, oldDates, lacking }: { locale: Locale; facts: Fact[]; oldDates: number[]; lacking: Record<number, ("start" | "end")[]> }) {
   const t = tFor(locale);
   const router = useRouter();
   const [editing, setEditing] = useState<Draft | null>(null);
@@ -97,6 +98,43 @@ export function Facts({ locale, facts, oldDates }: { locale: Locale; facts: Fact
   const full = facts.length >= MAX_FACTS;
   const open = (d: Draft) => { setEditing(d); setErr(null); setAsk(null); };
   const close = () => { setEditing(null); setErr(null); setAsk(null); };
+
+  // A date to fill in: the form of that fact opens with the keyboard at the end of the box, so "-09" can be typed behind a year.
+  const [jump, setJump] = useState<{ box: "start" | "end" } | null>(null);
+  const openDate = (f: Fact, box: "start" | "end") => { open(draftOf(f, { focus: box })); setJump({ box }); };
+  // after the page's own focusing (components/Sections.tsx show): the box has the keyboard last
+  useEffect(() => {
+    if (!jump) return;
+    const later = window.setTimeout(() => {
+      const el = document.querySelector<HTMLInputElement>(`[data-date-box="${jump.box}"]`);
+      if (!el) return;
+      const section = el.closest("details");
+      if (section) section.open = true;
+      el.focus({ preventScroll: true });
+      el.setSelectionRange(el.value.length, el.value.length);
+      el.scrollIntoView({ block: "center" });
+    }, 80);
+    return () => window.clearTimeout(later);
+  }, [jump]);
+  // /profile#dates-12: from a resume that lacks the month (app/profile/DateGaps.tsx), also from further down this page
+  const now = useRef({ facts, lacking, openDate });
+  useEffect(() => { now.current = { facts, lacking, openDate }; });
+  useEffect(() => {
+    const go = (hash: string) => {
+      const m = /^#dates-(\d+)$/.exec(hash), f = m && now.current.facts.find((x) => x.id === Number(m[1]));
+      if (f) now.current.openDate(f, now.current.lacking[f.id]?.[0] ?? "start");
+    };
+    const here = () => go(location.hash);
+    // pressed a second time the address does not change and the browser says nothing, so the click is what counts
+    const click = (e: MouseEvent) => {
+      const a = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>('a[href*="#dates-"]') : null;
+      if (a && a.pathname === location.pathname && a.hash === location.hash) go(a.hash);
+    };
+    here();
+    window.addEventListener("hashchange", here);
+    document.addEventListener("click", click);
+    return () => { window.removeEventListener("hashchange", here); document.removeEventListener("click", click); };
+  }, []);
 
   /** One change; false when it was not made, and why is then said at the fact (`at`; null: the form of a new one). */
   async function post(at: number | null, body: Record<string, unknown>): Promise<boolean> {
@@ -159,18 +197,27 @@ export function Facts({ locale, facts, oldDates }: { locale: Locale; facts: Fact
     );
   }
 
-  /** A degree without a date: said where it is, with the way to fill it in and the way to leave it. Nothing is filled in for the user. */
+  /** A degree without a date, or with a year and no month: said where it is, with the way to fill it in and the way to leave it.
+   *  Nothing is filled in for the user. */
   function dates(f: Fact) {
-    const miss = missingDates(f);
+    const miss = lacking[f.id] ?? [];
     if (!miss.length) return null;
+    const years = miss.filter((k) => yearOnly(f.content[k])), onlyYears = years.length === miss.length;
+    const year = (k: "start" | "end") => yearOnly(f.content[k]);
+    const said = !years.length
+      ? miss.length === 2 ? t("开始和毕业时间都没写，简历上这段没有时间。在读就写预计毕业的年月。", "No dates: your resume will show none for this one. If you are still studying, add the expected graduation month.")
+        : miss[0] === "start" ? t("没写开始时间，简历上这段只会印毕业时间。", "No start date: your resume will show only the graduation date.")
+        : t("没写毕业时间。在读就写预计毕业的年月。", "No graduation date. If you are still studying, add the expected month.")
+      : !onlyYears ? <><b>{t("时间没写全", "Dates incomplete")}</b>{t("：开始和毕业都要写到月。", ": the start and the graduation both need a month.")}</>
+      : miss.length === 2 ? <><b>{t("缺月份", "Months missing")}</b>{t("：开始和毕业都只写了年份，简历上也只会印年份。", ": both dates have only the year, so your resume shows only the years.")}</>
+      : <><b>{t("缺月份", "Month missing")}</b>{miss[0] === "start"
+        ? t(`：开始时间只写了 ${year("start")} 年，简历上也只会印年份。`, `: the start date has only the year (${year("start")}), so your resume shows only the year.`)
+        : t(`：毕业时间只写了 ${year("end")} 年，简历上也只会印年份。在读就写预计毕业的年月。`, `: the graduation date has only the year (${year("end")}), so your resume shows only the year. If you are still studying, add the expected month.`)}</>;
     return (
       <p data-missing-dates={miss.join(",")} className={amber}>
-        <span aria-hidden>! </span>
-        {miss.length === 2 ? t("开始和毕业时间都没写，简历上这段没有时间。在读就写预计毕业的年月。", "No dates: your resume will show none for this one. If you are still studying, add the expected graduation month.")
-          : miss[0] === "start" ? t("没写开始时间，简历上这段只会印毕业时间。", "No start date: your resume will show only the graduation date.")
-          : t("没写毕业时间。在读就写预计毕业的年月。", "No graduation date. If you are still studying, add the expected month.")}{" "}
-        <button type="button" disabled={busy} onClick={() => open(draftOf(f, { focus: miss[0] }))} className={btn.text}>{t("补上", "Add it")}</button>{" "}
-        <button type="button" disabled={busy} onClick={() => void post(f.id, { action: "no_dates", id: f.id, which: miss })} className={btn.text}>{t("就这样，不用写", "Leave it out")}</button>
+        <span aria-hidden>! </span>{said}{" "}
+        <button type="button" disabled={busy} onClick={() => openDate(f, miss[0])} className={btn.text}>{onlyYears ? t("补上月份", "Add the month") : t("补上", "Add it")}</button>{" "}
+        <button type="button" disabled={busy} onClick={() => void post(f.id, { action: "no_dates", id: f.id, which: miss })} className={btn.text}>{onlyYears ? t("只写年份就行", "The year is enough") : t("就这样，不用写", "Leave it out")}</button>
       </p>
     );
   }
@@ -320,7 +367,7 @@ function FactForm({ locale, d: d0, own, places, busy, onSave, onCancel }: { loca
   const input = "rounded-md border border-slate-300 px-2 py-1.5 text-sm";
   const labelBox = "flex min-w-0 flex-col gap-0.5";
   const labelText = "text-xs text-slate-600";
-  const paper = !d.naming && d.kind === "publication";
+  const paper = !d.naming && d.kind === "publication", study = !d.naming && d.kind === "education";
   // "＋ 加一条成果" under a job: the job is known, so only the sentence is asked
   const host = !d.id && d.under ? places.find((p) => p.id === d.under) : undefined;
   // the dropdown's value: a fixed kind, a name of their own ("own:证书"), or "自己起一个名字…"
@@ -357,15 +404,16 @@ function FactForm({ locale, d: d0, own, places, busy, onSave, onCancel }: { loca
         {/* autoFocus on a date: the user pressed "补上" beside the line that says it is missing */}
         <label className={labelBox}>
           <span className={labelText}>{paper ? t("发表时间", "Published") : t("开始", "Start")}</span>
-          <input autoFocus={d0.focus === "start"} placeholder={paper ? t("YYYY-MM", "YYYY-MM") : t("YYYY-MM", "YYYY-MM")} value={d.start} onChange={(e) => setD({ ...d, start: e.target.value })} className={input} />
+          <input autoFocus={d0.focus === "start"} data-date-box="start" aria-describedby={study ? "date-hint" : undefined} placeholder={paper ? t("YYYY-MM", "YYYY-MM") : t("YYYY-MM", "YYYY-MM")} value={d.start} onChange={(e) => setD({ ...d, start: e.target.value })} className={input} />
         </label>
         {/* a paper has one date: no end (what is on file stays as it was) */}
         {!paper && (
           <label className={labelBox}>
             <span className={labelText}>{t("结束", "End")}</span>
-            <input autoFocus={d0.focus === "end"} placeholder={t("YYYY-MM / present", "YYYY-MM / present")} value={d.end} onChange={(e) => setD({ ...d, end: e.target.value })} className={input} />
+            <input autoFocus={d0.focus === "end"} data-date-box="end" aria-describedby={study ? "date-hint" : undefined} placeholder={t("YYYY-MM / present", "YYYY-MM / present")} value={d.end} onChange={(e) => setD({ ...d, end: e.target.value })} className={input} />
           </label>
         )}
+        {study && <p id="date-hint" className="col-span-full text-xs text-slate-500">{t("写到月，比如 2024-09。不记得月份就只写年份。", "Include the month, for example 2024-09. If you don't remember it, the year alone is fine.")}</p>}
       </div>
       )}
       {d.naming && (

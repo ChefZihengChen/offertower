@@ -24,7 +24,8 @@ import { getT } from "@/lib/locale";
 import { quotaOf } from "@/lib/quota";
 import { readState } from "@/lib/refresh-state";
 import { baseKept, latestBase } from "@/lib/base";
-import { asCorrected, asKept, headerProblem, issuesNow } from "@/lib/resume";
+import { DateGaps } from "@/app/profile/DateGaps";
+import { asCorrected, asKept, educationGaps, headerProblem, issuesNow } from "@/lib/resume";
 import { skillsIn } from "@/lib/vocab";
 import { aiTools } from "@/lib/tailor-run";
 import type { Answer, Issue, Resume } from "@/lib/types";
@@ -70,7 +71,8 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
     // an applied job's stage: changed only on "投递跟进" (/track), the page links there
     one<{ stage: Stage }>("select coalesce(stage, 'applied') as stage from cards where id = $1 and user_id = $2 and applied_at is not null", [id, user.id]),
   ]);
-  const facts = asCorrected(onFile), pack = stored && { ...stored, resume: asKept(stored.resume, facts, p) };
+  // an applied job shows what was handed in: no month is added to it (lib/resume.ts asKept)
+  const facts = asCorrected(onFile), pack = stored && { ...stored, resume: asKept(stored.resume, facts, p, { sent: !!c.applied_at }) };
   const j = jobOf(c);
   const applied = !!c.applied_at, sample = c.job?.ats === "sample";
   const written = pack?.mode === "agent";
@@ -164,6 +166,7 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
           </div>
         )}
         <KeptList locale={locale} url={confirmUrl} list={agreed} />
+        {!applied && <DateGaps locale={locale} gaps={educationGaps(pack.resume, facts)} job={written ? job : undefined} />}
         <ResumePreview resume={pack.resume} header={header} facts={facts} locale={locale} wrong={problems} />
         <ResumeEditor locale={locale} cardId={id} resume={pack.resume} written={pack.at} problems={problems} agreed={agreed} />
         {(keywords.length > 0 || pack.gaps.length > 0) && (
