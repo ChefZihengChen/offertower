@@ -208,7 +208,7 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
           {!skippedView && (
             <span className="flex w-full flex-wrap items-center gap-x-2 text-sm sm:ml-auto sm:w-auto">
               <AppliedToday locale={locale} quota={quota} />
-              <StageLine locale={locale} rows={all.map((c) => ({ stage: c.stage, auto: c.auto }))} ai={ai.tool?.name ?? null} className="before:mr-2 before:text-slate-400 before:no-underline before:content-['·']" />
+              <StageLine locale={locale} rows={all.map((c) => ({ stage: c.stage, auto: c.auto }))} ai={ai.tool?.name ?? null} className="relative ml-4 before:absolute before:-left-3 before:text-slate-400 before:content-['·']" />
             </span>
           )}
         </div>
