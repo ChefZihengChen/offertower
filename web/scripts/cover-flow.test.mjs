@@ -54,6 +54,9 @@ test("a form with an optional cover letter: written in the same run, checked, ch
   // ---- one run: the question sorted first, then the draft with its letter, then the review
   const card = await tailor("greenhouse:letter:1", { sorted: { kind: "need_sponsor", when: "any" } });
   assert.deepEqual(s.calls().map((c) => c.role), ["sorter", "writer", "reviewer"]);
+  // in the log the sorting is a step of its own, not a first try at writing
+  const run = (await (await ask("/api/guard/log?days=1")).json()).items.find((i) => i.action === "tailor" && i.jobId === card);
+  assert.deepEqual(run.steps.map((x) => [x.step, x.round, x.status]), [["sort", null, "ok"], ["write", null, "ok"], ["review", null, "ok"]]);
   const [sorter, writer, reviewer] = s.calls();
   assert.deepEqual(Object.keys(JSON.parse(sorter.input)), ["questions"]);
   assert.deepEqual(JSON.parse(sorter.input).questions.map((x) => Object.keys(x)), [["id", "question", "options"]]);

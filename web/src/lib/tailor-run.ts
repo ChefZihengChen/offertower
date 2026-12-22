@@ -30,8 +30,10 @@ import { customHash, want } from "./want";
 const AT_ONCE = 2;
 
 // Shared by every copy of this file a dev server loads after an edit, so there is one queue.
-const g = globalThis as unknown as { __ojTailor?: { running: Set<object>; turn: Promise<void>; booted: boolean } };
-const queue = (g.__ojTailor ??= { running: new Set(), turn: Promise.resolve(), booted: false });
+// again: what this start of the app put back in line by itself (afterRestart), task -> its run number then. Any press of the user's since
+// (pause, Continue) raised that number, so it no longer matches.
+const g = globalThis as unknown as { __ojTailor?: { running: Set<object>; turn: Promise<void>; booted: boolean; again: Map<number, number> } };
+const queue = (g.__ojTailor ??= { running: new Set(), turn: Promise.resolve(), booted: false, again: new Map() });
 
 const note = (card: number | null, what: string) => console.log(`[open-jobhunt] tailor #${card}: ${what}`);
 
@@ -251,9 +253,10 @@ async function afterRestart() {
   // a pack that was being made when the app stopped is not being made any more
   await q(`update cards set prep = 'failed', prep_error = 'timeout' where prep = 'running' and (prep_started is null or prep_started < $1::timestamptz)
              and id in (select card_id from tasks where status = 'open' and auto_state in ('queued', 'running'))`, [started]);
-  await q(`update tasks set auto_state = 'queued', auto_run = auto_run + 1,
+  const back = await q<{ id: number; run: number }>(`update tasks set auto_state = 'queued', auto_run = auto_run + 1,
              auto_at = least(auto_at, (select min(w.auto_at) - interval '1 second' from tasks w where w.status = 'open' and w.auto_state = 'queued'))
-            where status = 'open' and auto_state = 'running'`);
+            where status = 'open' and auto_state = 'running' returning id::int, auto_run as run`);
+  queue.again = new Map(back.map((t) => [t.id, t.run]));
   queue.booted = true;
 }
 
@@ -322,25 +325,30 @@ async function runOne(t: Task) {
     const { tool } = await toolOf(t.user_id);
     if (!tool) throw new Failed("no_tool");
     t.words = STEP_WORDS[(await getProfile(t.user_id))?.locale === "en" ? "en" : "zh"];
+    // who started it: the user's press, or the app itself going on with what a restart cut off (taking it from the line raised the number by one)
+    const trigger = queue.again.get(t.id) === t.run - 1 ? "auto" : "button";
     // refused while AI is stopped (everything, all writing, or this job), and when the log cannot be written
-    const b = await guard.begin({ actor: "background_ai", action: "tailor", subject: `card:${t.card_id}`, tool: tool.id, kind: "tailor", card: t.card_id, step: t.words.prepare, trigger: "button" });
+    const b = await guard.begin({ actor: "background_ai", action: "tailor", subject: `card:${t.card_id}`, tool: tool.id, kind: "tailor", card: t.card_id, step: t.words.prepare, trigger });
     if (!b.ok && b.code === "stopped") { cut = stopOf(t.card_id) ?? { level: b.level ?? "all", by: "web" }; throw new Stopped(); }
     if (!b.ok) throw new Failed("other");
     const run = t.guard = { runId: b.runId, epoch: b.epoch };
     // the run itself is the guard's to end, whatever step it is at (between two calls, or waiting for the job's form): a stop reaches it here
     // (the guard also ends it when the app is closed: that is no stop and no word on who pays)
     guard.child(run.runId, { kill: () => { if (!guard.isClosing()) cut ??= stopOf(t.card_id) ?? "billing"; stop.abort(); return true; } }, { group: false });
-    const tries: Record<string, number> = {};   // how many times each step asked before (0: the first time, so no try= is written)
-    const ask = async (system: string, input: string): Promise<string> => {
+    const tries: Record<string, number> = {};   // how many times each step has asked in this run
+    const ask: Ask = async (system, input, o = {}) => {
       const limitMs = Math.min(callLimit(), jobLimit() - (Date.now() - began));
       if (limitMs <= 0) throw new Failed("timeout");
       calls++;
+      const step = o.step ?? t.at ?? "prepare", nth = tries[step] = (tries[step] ?? 0) + 1;
+      guard.progress(run.runId, t.words?.[t.at ?? "prepare"] ?? "", step);   // where it is when it is cut off here
       let used: { model: string | null; tokens: number | null } = { model: null, tokens: null };
       const a = await askAi({ tool, system, input, signal: stop.signal, limitMs,
         guard: { apiAllowed: await guard.apiAllowed(), child: (p) => guard.child(run.runId, p), billing: (seen) => guard.billingSeen(run.runId, seen), used: (u) => { used = u; } } });
-      // one step row per question asked: which step, how it ended, the model and tokens as the tool said them (codes and numbers only)
-      const step = t.at ?? "prepare";
-      if (!(await guard.step(run.runId, { step, round: (tries[step] = (tries[step] ?? -1) + 1), status: a.ok ? "ok" : a.code, tokens: used.tokens, model: used.model }))) throw new Failed("other");
+      // one step row per question asked: which step, how it ended (for a review: what it found, not only that it answered), the model and
+      // tokens as the tool said them (codes and numbers only); the first time a step asks says no number
+      const found = a.ok ? o.judge?.(a.text) : undefined;
+      if (!(await guard.step(run.runId, { step, ...(nth > 1 ? { round: nth } : {}), status: a.ok ? found?.status ?? "ok" : a.code, ...(found?.left ? { left: found.left } : {}), tokens: used.tokens, model: used.model }))) throw new Failed("other");
       if (a.ok) return a.text;
       if (a.code === "stopped") throw new Stopped();
       throw new Failed(a.code);
@@ -412,9 +420,13 @@ async function packReady(t: Task, signal: AbortSignal) {
   throw new Failed("no_pack");
 }
 
+/** One question to the AI. step: its name in the log when it is not the run's step. judge: what the answer says of the step, for its row in the
+ *  log (status other than "ok", and how many places did not pass); it is read before the row is written. */
+type Ask = (system: string, input: string, o?: { step?: string; judge?: (text: string) => { status: string; left?: number } }) => Promise<string>;
+
 /** Write, have it reviewed by a call that never sees how it was written, hand it in, put right what was refused; from
  *  wherever the draft on file says it was. At most MAX_ROUNDS drafts are judged. */
-async function work(t: Task, signal: AbortSignal, ask: (system: string, input: string) => Promise<string>) {
+async function work(t: Task, signal: AbortSignal, ask: Ask) {
   let s = C.readState(t.draft);
   if (!s) await keep(t, { step: "prepare" });
   await packReady(t, signal);
@@ -439,7 +451,7 @@ async function work(t: Task, signal: AbortSignal, ask: (system: string, input: s
     // what the odd work-authorization questions of the form ask, first and on its own: this call sees their words and nothing of the user. No use of
     // it, or no answer from it, leaves those questions to the user; it never ends the run (a tool that does not work at all ends it at the next call)
     const asked = task.legal_questions?.questions ?? [];
-    const legal = asked.length ? C.readLegal(C.extractJson(await ask(C.LEGAL_SYSTEM, C.legalInput(asked)).catch((e) => { if (e instanceof Stopped || signal.aborted) throw e; return ""; })), asked) : [];
+    const legal = asked.length ? C.readLegal(C.extractJson(await ask(C.LEGAL_SYSTEM, C.legalInput(asked), { step: "sort" }).catch((e) => { if (e instanceof Stopped || signal.aborted) throw e; return ""; })), asked) : [];
     s = C.afterWrite(C.extractJson(await ask(C.writerSystem(task), C.writerInput(task))), task);
     if (legal.length) s = { ...s, legal };
     await keep(t, { step: step[s.next], state: s });
@@ -450,10 +462,16 @@ async function work(t: Task, signal: AbortSignal, ask: (system: string, input: s
     task = await now(task);
     s = C.refresh(s, task);
     if (s.next === "review") {
-      const { open, facts: own, wrong } = C.toReview(s, task);
+      const { open, facts: own, wrong } = C.toReview(s, task), was = s;
       await keep(t, { step: "review" });
+      const read = (text: string) => C.readReview(C.extractJson(text), open.length);
+      /** The log's word on a review: passed, how many places did not, or no verdict on every line. */
+      const judge = (text: string) => {
+        const v = read(text), left = v ? C.afterReview(was, open, own, v, wrong).problems.length : 0;
+        return !v ? { status: "unreadable" } : left ? { status: "not_passed", left } : { status: "ok" };
+      };
       let verdicts: ReturnType<typeof C.readReview> = open.length ? null : [];
-      for (let i = 0; i < 2 && !verdicts; i++) verdicts = C.readReview(C.extractJson(await ask(C.reviewerSystem(task), C.reviewerInput(task, open))), open.length);
+      for (let i = 0; i < 2 && !verdicts; i++) verdicts = read(await ask(C.reviewerSystem(task), C.reviewerInput(task, open), { judge }));
       if (!verdicts) throw new Failed("other");   // twice without a verdict on every line: an unreviewed draft is not handed in
       s = C.afterReview(s, open, own, verdicts, wrong);
       await keep(t, { step: step[s.next], state: s });

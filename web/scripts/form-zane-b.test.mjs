@@ -149,6 +149,22 @@ test("18 or older, from the education facts; no other age", () => {
   assert.equal(ask("Are you at least 18 years of age?", needs, {}, { adult: false }).value, "");
 });
 
+test("18 or older, the way the app goes: stored without the facts first (lib/tailor.ts), sorted again with them when the page is read", () => {
+  const twice = (label, c, o = {}) => {
+    const stored = F.classify([{ id: "q", label, type: "select", required: true, options: YN, section: "", description: "", ...o }], F.knownOf({ resume_header: {} }, { degree: "", grad: "", authorized: "", sponsor: "", salary: "" }));
+    return F.withCheck(F.classify(JSON.parse(JSON.stringify(stored)).map(F.rawOf), needs, { company: "Angi", country: "US", orgs: ORGS, ...c }))[0];
+  };
+  for (const label of ["Are you at least 18 years of age?", "Are you 18 years or older?", "Are you over the age of 18?", "Are you 18 years of age or older?"]) {
+    const x = twice(label, { adult: true });
+    assert.deepEqual([x.value, x.source, x.check], ["Yes", "adult", "facts"], label);
+    assert.equal(twice(label, { adult: false }).value, "", `${label}: the facts do not say`);
+  }
+  assert.equal(twice("Are you under 18?", { adult: true }).value, "No");
+  // what is really voluntary stays so, and another age is never answered
+  assert.equal(twice("What is your age range?", { adult: true }, { options: ["18-24", "25-34", D] }).value, D);
+  assert.notEqual(twice("Are you over the age of 40?", { adult: true }, { options: ["Yes", "No", D] }).value, "Yes");
+});
+
 test("where the user lives, from the resume header", () => {
   const text = { type: "text", options: [] };
   assert.equal(ask("What city and state do you live in?", needs, text).value, "Boston, MA");

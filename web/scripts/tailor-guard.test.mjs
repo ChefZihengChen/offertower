@@ -611,6 +611,9 @@ test("the page's own AI under the master switch, end to end", { timeout: 900_000
     const after = await lines(y);
     assert.ok(after.some((i) => i.result === "stopped" && i.why === "app_closed"), JSON.stringify(after.map((i) => [i.result, i.why])));
     assert.equal(after.some((i) => i.result === "running"), false);
+    // who started it: the one the app went on with by itself does not say the user pressed anything; the one that was cut off was their press
+    assert.deepEqual([after[0].result, after[0].trigger], ["ok", "auto"]);
+    assert.equal(after.find((i) => i.why === "app_closed").trigger, "button");
     // closed the ordinary way (Ctrl+C, kill): the guard ends the programs as it does for a stop, but this is no stop and no word on who
     // pays. The job is not paused and nothing is refused; the next start goes on with it, and the log does not call it anything else
     const before = (await lines(y)).length;
@@ -626,6 +629,21 @@ test("the page's own AI under the master switch, end to end", { timeout: 900_000
     await ended(y, "ok");
     const all = await lines(y), since = all.slice(0, all.length - before);
     assert.deepEqual(since.filter((i) => !(i.result === "ok" || (i.result === "stopped" && i.why === "app_closed") || i.result === "running")).map((i) => [i.result, i.why]), []);
+  });
+
+  await t.test("the steps in the log say what happened: a review that found something did not pass, the second one is round 2, one without verdicts is no pass", async () => {
+    s.script({ reviewer: ["more", "ok"], model: "test-model", usage: { input_tokens: 100, output_tokens: 10 } });
+    const id = (await add(next(), "tailor", { force: true })).cardId;
+    await reach(id, "ready");
+    let l = await ended(id, "ok");
+    assert.deepEqual(s.calls().map((c) => c.role), ["writer", "reviewer", "fixer", "reviewer"]);
+    assert.deepEqual(l.steps.map((x) => [x.step, x.round, x.left, x.status]), [["write", null, null, "ok"], ["review", null, 1, "not_passed"], ["fix", null, null, "ok"], ["review", 2, null, "ok"]]);
+    assert.deepEqual([l.trigger, l.model, l.tokens], ["button", "test-model", 440]);
+    s.script({ reviewer: ["notjson"] });
+    await act(id, "tailor", { force: true });
+    l = await ended(id, "error");
+    assert.deepEqual(l.steps.map((x) => [x.step, x.round, x.left, x.status]), [["write", null, null, "ok"], ["review", null, null, "unreadable"], ["review", 2, null, "unreadable"]]);
+    assert.equal(l.at_step, "review");
   });
 
   await t.test("refused by the check four times: the line in the log says so, and nothing of it is kept", async () => {

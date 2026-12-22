@@ -109,7 +109,8 @@ test("the page's own AI (\"Tailor materials\"): started only for a run the guard
   assert.match(cli, /export function minimalEnv\([^)]*\)[^{]*\{\s*(?:\/\/[^\n]*\n\s*)*const out = aiEnv\(env\);/);
   // the run: begin (kind and job, so that a stop of all writing or of one job covers it), child, who pays, end; and no write but through commit
   assert.match(run, /guard\.begin\(\{ actor: "background_ai", action: "tailor", subject: `card:\$\{t\.card_id\}`, tool: tool\.id, kind: "tailor", card: t\.card_id/);
-  assert.match(run, /guard: \{ apiAllowed: await guard\.apiAllowed\(\), child: \(p\) => guard\.child\(run\.runId, p\), billing: \(seen\) => guard\.billingSeen\(run\.runId, seen\) \}/);
+  assert.match(run, /guard: \{ apiAllowed: await guard\.apiAllowed\(\), child: \(p\) => guard\.child\(run\.runId, p\), billing: \(seen\) => guard\.billingSeen\(run\.runId, seen\), used: \(u\) => \{ used = u; \} \}/);
+  assert.match(run, /if \(!\(await guard\.step\(run\.runId, \{[^\n]*\}\)\)\) throw new Failed\("other"\);/, "a step that cannot be logged ends the run");
   assert.match(run, /finally \{\s*off\(\);\s*if \(t\.guard\) await guard\.end\(t\.guard\.runId, end\);/);
   const keep = run.slice(run.indexOf("async function keep("), run.indexOf("const STEP_WORDS"));
   assert.match(keep, /guard\.commit\(run\.runId, run\.epoch, write,/);

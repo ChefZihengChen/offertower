@@ -62,7 +62,7 @@ test("onboarding: cards, the phone, the common questions", { timeout: 400_000, s
   await page.locator('input[type="month"]').fill("2027-05");
   await page.getByRole("button", { name: "实习", exact: true }).click();
   await page.getByRole("button", { name: "数据分析", exact: true }).click();
-  await page.getByRole("button", { name: "远程", exact: true }).click();
+  await page.getByRole("button", { name: "Remote", exact: true }).click();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways scroll at 390");
   await shot("5-onboarding-step1");
   await page.getByRole("button", { name: "保存，下一步" }).click();

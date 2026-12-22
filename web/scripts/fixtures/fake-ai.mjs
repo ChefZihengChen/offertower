@@ -133,7 +133,7 @@ if (what === "nomodel" && (tool === "claude" || args.includes("-m"))) broke("The
 
 if (role === "sorter") {
   answer(JSON.stringify({ questions: data.questions.map((q) => ({ id: q.id, ...(scenario.sorted ?? { kind: "unsure", when: "any" }) })) }));
-} else if (role === "reviewer") {
+} else if (role === "reviewer" && what !== "notjson") {
   const bad = (l) => (what === "more" && l.n === 0) || (scenario.refuse ?? []).some((w) => l.text.includes(w) && !JSON.stringify(l.facts).includes(w));
   answer(JSON.stringify({ review: data.lines.map((l) => ({ n: l.n, verdict: bad(l) ? "more" : "ok", why: bad(l) ? "names more than the fact" : "says only the fact" })) }));
 } else answer(what === "notjson" ? "I am sorry, here is some prose." : `Here it is:\n\`\`\`json\n${JSON.stringify(draft())}\n\`\`\``);

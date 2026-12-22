@@ -69,6 +69,7 @@ export function stepName(t: T, s: { step: string; round?: number | null }): stri
   const again = (s.round ?? 1) > 1;
   switch (s.step) {
     case "prepare": return t("读岗位", "Read the job");
+    case "sort": return t("看懂少见的身份题在问什么", "Work out what unusual work-status questions ask");
     case "write": return t("写简历和答案", "Write the resume and answers");
     case "review": return again ? t(`再检查一遍（第 ${s.round} 遍）`, `Check again (round ${s.round})`) : t("对照经历检查", "Check against your experience");
     case "fix": return again ? t(`改没过的地方（第 ${s.round} 遍）`, `Fix what did not pass (round ${s.round})`) : t("改没过的地方", "Fix what did not pass");

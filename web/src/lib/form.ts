@@ -1430,18 +1430,20 @@ export function classify(rows: Raw[], k0: Known, c: Ctx = {}): Question[] {
     if (/^(longitude|latitude)$/.test(r.id)) return q("skip");       // Greenhouse fills these from the location box
     if (SECRET.test(r.label)) return mine("secret", { code: "secret" });
     if (isConsentQuestion(r)) return q("consent");
+    // at least 18, by the education facts. Before the section is looked at: when a pack is made the facts are not at hand, the question is then stored
+    // as a voluntary one (isSelfIdentity below), and this second look, when the page is read, has to know it again
+    if (c.adult && plainNote(r.description ?? "")) {
+      const w = placeWords(r.label.replace(/\b18\b/g, "eighteen")), v = OVER_18.test(w) ? yesNoFor(r, "Yes") : UNDER_18.test(w) ? yesNoFor(r, "No") : "";
+      if (v) return q("profile", v, "adult", { code: "adult" });
+    }
     if (r.section === "EEO" || r.section === "Demographic") return voluntaryQuestion(r, k.voluntary, q);
     // a title list (Mr / Ms / Mrs / Mx / Dr) says something about who the person is: theirs
     if (r.options.filter((o) => /^(?:mr|mrs|ms|miss|mx|dr|prof)\.?$/i.test(o.trim())).length >= 2) return { ...q("user", "", "voluntary", { code: "voluntary_option" }), section: "EEO" };
     // "Full legal name (as on passport)": the user's own name, though the word passport belongs to the legal rules
     if (!r.options.length && OWN.full!.has(ownCore(r.label)) && ownBox(r, OWN.full, false)) return k.full ? q("profile", k.full, "full") : q(r.required ? "user" : "skip", "", "full");
-    // worked here before, by the employers of the facts; at least 18, by the education facts; where they live, by the resume header
+    // worked here before, by the employers of the facts; where they live, by the resume header
     const here = plainNote(r.description ?? "") && workedHere(r.label, c), wasHere = here ? yesNoFor(r, here.v) : "";
     if (here && wasHere) return q("profile", wasHere, "worked_here", { code: here.v === "Yes" ? "worked_yes" : "worked_no", data: here.org ?? c.company });
-    if (c.adult && plainNote(r.description ?? "")) {
-      const w = placeWords(r.label.replace(/\b18\b/g, "eighteen")), v = OVER_18.test(w) ? yesNoFor(r, "Yes") : UNDER_18.test(w) ? yesNoFor(r, "No") : "";
-      if (v) return q("profile", v, "adult", { code: "adult" });
-    }
     const lives = livesIn(r, k.location);
     if (lives?.v) return q("profile", lives.v, lives.source, { code: "country", data: k.location });
     if (isSelfIdentity(r.label, c.company ?? "")) {
