@@ -2451,7 +2451,16 @@ async function startNative() {
     ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id === 1) { ws.close(); res(d.result?.result?.value); } };
     ws.onerror = () => rej(new Error("ws"));
   });
-  return { proc, dev, targets, evalIn, ...s, close: () => { stop(); s.stop(); } };
+  // the browser is gone (its whole process group, by force when it does not go in 10 s) and its profile folder with it: one left
+  // running kept its tabs and its extension going after the test, and every run left a folder behind
+  const close = async () => {
+    const gone = proc.exitCode !== null || proc.signalCode !== null ? Promise.resolve() : new Promise((ok) => proc.once("exit", ok));
+    stop(); s.stop();
+    await Promise.race([gone, wait(10_000)]);
+    if (proc.exitCode === null && proc.signalCode === null) { try { process.kill(-proc.pid, "SIGKILL"); } catch { proc.kill("SIGKILL"); } }
+    fs.rmSync(tmp, { recursive: true, force: true });
+  };
+  return { proc, dev, targets, evalIn, ...s, close };
 }
 try { native = browser && process.env.OJ_NO_REAL_EXT !== "1" ? await startNative() : null; } catch (e) { native = null; console.error("[test] the Chromium of its own did not start:", e.message); }
 test.after(() => native?.close());
@@ -2493,7 +2502,13 @@ test("a Chromium of its own: forms behind the first one wait unfilled while hidd
     const tab = await tabOf(n);
     const t1 = Date.now();
     await fetch(`${dev}/json/activate/${tab.id}`);
-    await until(async () => (await states())?.split(",")[n - 1] === "filled", 60000, `form ${n} filled within 60 s after it was shown: ${await states()}`);
+    try { await until(async () => (await states())?.split(",")[n - 1] === "filled", 60000, `form ${n} filled within 60 s after it was shown`); }
+    catch {
+      // what the form's tab says at the end, not at the start: was it ever shown (visibility, focus), and what does the extension's panel say
+      const seen = await evalIn(tab, `JSON.stringify({ visibility: document.visibilityState, focus: document.hasFocus(), first_name: document.querySelector("#first_name")?.value ?? null,
+        panel: (() => { const d = [...document.querySelectorAll("div")].find((x) => x.shadowRoot); return d ? d.shadowRoot.textContent.replace(/\\s+/g, " ").slice(-300) : null; })() })`).catch((e) => String(e));
+      assert.fail(`form ${n} filled within 60 s after it was shown. Now: ${await states().catch(() => "?")}; its tab: ${seen}`);
+    }
     secs.push((Date.now() - t1) / 1000);
     assert.equal(await evalIn(tab, "document.visibilityState"), "visible");
     assert.deepEqual(JSON.parse(await evalIn(tab, `JSON.stringify((${FORM_STATE.toString()})())`)), FILLED, `form ${n} in full`);
