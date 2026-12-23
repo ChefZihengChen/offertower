@@ -177,7 +177,7 @@ test("the library, its old addresses and the settings page, on a server", { time
 
   await t.test("担保: the user's own condition is offered once, not again under another name", async () => {
     const text = (await html("/library")).text;
-    const select = text.match(/<select name="sponsor"[\s\S]*?<\/select>/)?.[0] ?? "";
+    const select = text.match(/<select[^>]*name="sponsor"[\s\S]*?<\/select>/)?.[0] ?? "";
     assert.match(select, /（我的条件）/);
     assert.doesNotMatch(select, /value="ok"/, "the profile hides no-sponsor and citizens-only jobs: the same as \"ok\"");
     assert.equal((select.match(/去掉写明不担保和限公民的/g) ?? []).length, 1);

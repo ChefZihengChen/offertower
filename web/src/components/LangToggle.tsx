@@ -22,9 +22,10 @@ export function LangToggle() {
   }
   return (
     <span className="relative">
-      <button onClick={flip} disabled={busy} aria-busy={busy} aria-label={locale === "en" ? "切换到中文" : "Switch to English"}
+      <button onClick={flip} disabled={busy} aria-busy={busy} aria-label={locale === "en" ? "切换到中文" : "Switch to English"} title={locale === "en" ? "切换到中文" : "Switch to English"}
         className={`inline-flex min-h-10 min-w-12 items-center justify-center rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50 md:min-h-8 ${focusRing}`}>
-        {locale === "en" ? "中文" : "EN"}
+        {/* the button names the language the page is in now (中文 / EN); pressing it switches to the other */}
+        {locale === "en" ? "EN" : "中文"}
       </button>
       {err && (
         <span role="alert" className="absolute right-0 top-full z-30 mt-2 w-64 rounded-md border border-rose-200 bg-rose-50 p-2 text-xs text-rose-800 shadow">

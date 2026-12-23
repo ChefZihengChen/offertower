@@ -11,7 +11,7 @@ import { isRegion, regionWhere } from "./place-region-core.mjs";
 import { readPlaceText } from "./place-input-core.mjs";
 import { searchPlan } from "./vocab";
 import {
-  isLimited, isOldPosting, listedAt, NO_FILTERS, NO_LIMITS, orderEntries, pageOf, PAGE_SIZE, SnapshotCache, snapshotKey,
+  isLimited, isOldPosting, listedAt, NO_FILTERS, NO_LIMITS, orderEntries, pageOf, PAGE_SIZE, placeParts, SnapshotCache, snapshotKey,
 } from "./library-core";
 import type { Entry, LibraryFilters, LibrarySort, LibraryViewName } from "./library-core";
 
@@ -82,15 +82,19 @@ export function filterWhere(f: LibraryFilters, p: MatchProfile | null, seeking: 
   // no letter or digit in it ("%", "-") counts as not filled.
   if (companyKey(f.company)) where.push(co?.all.length ? `j.company = any(${arg(co.all)}::text[])` : "false");
 
-  // place: "any" none; a value the user chose; else the profile's
-  const read = readPlaceText(f.place);
-  if (f.place && f.place !== "any" && read.kind !== "any") {
-    const v = read.value;
-    if (read.kind === "remote") where.push("j.workplace = 'remote'");
-    else if (read.kind === "region" && isRegion(v)) where.push(regionWhere(v, "j", arg));
-    else if (read.kind === "city") where.push(`j.cities @> array[${arg(v)}]::text[]`);
-    else if (read.kind === "state") where.push(`j.states && array[${arg(v)}]::text[]`);
-    else where.push("false");                      // a text the page could not turn into a place finds nothing, not everything
+  // place: "any" none; the places the user chose (a job in any one of them); else the profile's
+  const chosen = placeParts(f.place);
+  if (chosen.length && chosen[0] !== "any" && !chosen.some((x) => readPlaceText(x).kind === "any")) {
+    const placeSql = (x: string) => {
+      const read = readPlaceText(x), v = read.value;
+      if (read.kind === "remote") return "j.workplace = 'remote'";
+      if (read.kind === "region" && isRegion(v)) return regionWhere(v, "j", arg);
+      if (read.kind === "city") return `j.cities @> array[${arg(v)}]::text[]`;
+      if (read.kind === "state") return `j.states && array[${arg(v)}]::text[]`;
+      return "false";                      // a text the page could not turn into a place finds nothing, not everything
+    };
+    const all = chosen.map(placeSql);
+    where.push(all.length === 1 ? all[0] : `(${all.map((w) => `(${w})`).join(" or ")})`);
   } else if (!f.place && p) {
     const places = p.target_places ?? [];
     if (places.length && !places.includes("anywhere")) {

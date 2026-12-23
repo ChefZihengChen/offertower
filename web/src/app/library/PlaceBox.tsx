@@ -2,12 +2,15 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { focusRing } from "@/components/ui";
 import { tFor, type Locale } from "@/lib/i18n";
+import { joinPlaces, MAX_PLACES } from "@/lib/library-core";
 import { STATE_NAMES, stateLabel, stateZh } from "@/lib/place";
 import { PAGE_SHOWN_AGAIN } from "./SearchForm";
 
 // The search page's place box (docs/specs/地点联想_设计.md): type a city, a state or "remote", in Chinese or English,
-// and pick from what the job pool has. The value sent is in a hidden input: the picked suggestion's value ("Chicago, IL",
-// "CA", "remote"), or the typed text when nothing was picked, which the page reads (library/place.ts resolvePlace).
+// and pick from what the job pool has. Several places can be picked: each picked one stands in the box as a small label with
+// its own ×, Backspace in an empty box takes the last one away. The value sent is in a hidden input: the picked suggestions'
+// values ("Chicago, IL;CA;remote"), plus the typed text when something is typed but not picked, which the page reads
+// (library/place.ts resolvePlace). "不限地点" replaces all of them.
 // A combobox in the ARIA sense: arrows move, Enter picks, Escape closes then clears.
 // label: states are English in both languages ("New Jersey (NJ)"); hint: the Chinese name, a small grey note, Chinese interface only.
 type Item = { value: string; label: string; kind: "city" | "state" | "region" | "remote" | "any"; count?: number; hint?: string };
@@ -31,16 +34,18 @@ function offline(text: string, locale: Locale): Item[] {
   return out.slice(0, 8);
 }
 
+export type Picked = { value: string; label: string };
+
 /** placeholder: what an empty box means (the library: "my places: CA, WA"); changed: the box is not at its default (a thicker
- *  blue frame); id: for a visible label. The first suggestion is always "anywhere" (value "any"). */
-export function PlaceBox({ name, value: initValue, label: initLabel, locale, placeholder, changed = false, id: inputId, className = "w-full sm:w-56" }: {
-  name: string; value: string; label: string; locale: Locale; placeholder?: string; changed?: boolean; id?: string; className?: string;
+ *  blue frame); id: for a visible label. The first suggestion is always "anywhere" (value "any"). places: what the address has. */
+export function PlaceBox({ name, places: initPlaces, locale, placeholder, changed = false, id: inputId, className = "w-full sm:w-56" }: {
+  name: string; places: Picked[]; locale: Locale; placeholder?: string; changed?: boolean; id?: string; className?: string;
 }) {
   const t = tFor(locale);
   const id = useId();
   const listId = `${id}-list`;
-  const [text, setText] = useState(initLabel);
-  const [value, setValue] = useState(initValue);
+  const [text, setText] = useState("");
+  const [picked, setPicked] = useState<Picked[]>(initPlaces);
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Item[] | null>(null);
   const [active, setActive] = useState(-1);
@@ -67,17 +72,28 @@ export function PlaceBox({ name, value: initValue, label: initLabel, locale, pla
   useEffect(() => () => clearTimeout(timer.current), []);
   // back or forward to this page: the box shows the place of the address again, as SearchForm does for the other fields
   useEffect(() => {
-    const again = () => { clearTimeout(timer.current); seq.current += 1; setText(initLabel); setValue(initValue); setItems(null); setOpen(false); setActive(-1); };
+    const again = () => { clearTimeout(timer.current); seq.current += 1; setText(""); setPicked(initPlaces); setItems(null); setOpen(false); setActive(-1); };
     window.addEventListener(PAGE_SHOWN_AGAIN, again);
     return () => window.removeEventListener(PAGE_SHOWN_AGAIN, again);
-  }, [initLabel, initValue]);
+  }, [initPlaces]);
 
   const show = () => { setOpen(true); if (items === null) load(text); };
-  const pick = (it: Item) => { setText(it.label); setValue(it.value); setOpen(false); setActive(-1); setItems(null); };
-  const clear = () => { setText(""); setValue(""); setItems(null); setActive(-1); load(""); input.current?.focus(); };
+  const full = picked.length >= MAX_PLACES;
+  // a picked place is added (anywhere replaces them all, and a place replaces "anywhere"); the box is emptied for the next one
+  const pick = (it: Item) => {
+    setPicked((ps) => it.value === "any" ? [{ value: it.value, label: it.label }]
+      : ps.some((p) => p.value === it.value) || ps.filter((p) => p.value !== "any").length >= MAX_PLACES ? ps.filter((p) => p.value !== "any")
+      : [...ps.filter((p) => p.value !== "any"), { value: it.value, label: it.label }]);
+    setText(""); setOpen(false); setActive(-1); setItems(null);
+    input.current?.focus();
+  };
+  const drop = (v: string) => { setPicked((ps) => ps.filter((p) => p.value !== v)); input.current?.focus(); };
+  const clear = () => { setText(""); setPicked([]); setItems(null); setActive(-1); load(""); input.current?.focus(); };
+  const typed = text.trim();
+  const sent = picked.some((p) => p.value === "any") && !typed ? "any" : joinPlaces([...picked.filter((p) => p.value !== "any").map((p) => p.value), ...(typed ? [typed] : [])]);
 
   const anywhere: Item = { value: "any", label: t("不限地点", "Anywhere"), kind: "any" };
-  const list = items === null ? [] : [anywhere, ...items];
+  const list = items === null ? [] : [anywhere, ...items.filter((it) => !picked.some((p) => p.value === it.value))];
   const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
@@ -90,7 +106,10 @@ export function PlaceBox({ name, value: initValue, label: initLabel, locale, pla
       // else the form is sent with what is typed; the page reads it
     } else if (e.key === "Escape") {
       if (open) { e.preventDefault(); setOpen(false); setActive(-1); }
-      else if (text) { e.preventDefault(); clear(); setOpen(false); }
+      else if (text) { e.preventDefault(); setText(""); setItems(null); setOpen(false); }
+    } else if (e.key === "Backspace" && !text && picked.length) {
+      e.preventDefault();
+      setPicked((ps) => ps.slice(0, -1));
     }
   };
 
@@ -102,9 +121,20 @@ export function PlaceBox({ name, value: initValue, label: initLabel, locale, pla
   const typedState = offline(text, locale).find((i) => i.kind === "state" && [i.label.toLowerCase(), i.value.toLowerCase(), i.label.replace(/\s*\(..\)$/, "").toLowerCase()].includes(text.trim().toLowerCase()));
   const noJobsState = typedState?.label;
 
+  const some = picked.length > 0 || !!text;
   return (
     <div className={`relative ${className}`}>
-      <input type="hidden" name={name} value={value} />
+      <input type="hidden" name={name} value={sent} />
+      {/* the box: the picked places as small labels, then the text to type in; a click anywhere in it puts the keyboard there */}
+      <div onMouseDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); input.current?.focus(); } }}
+        className={`flex h-full min-h-10 w-full flex-wrap items-center gap-1 rounded-md bg-white py-1 pl-1.5 text-sm ${changed ? "border-2 border-blue-600" : "border border-slate-300"} focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-blue-600 ${some ? "pr-10" : "pr-3"}`}>
+        {picked.map((p) => (
+          <span key={p.value} className="inline-flex max-w-full items-center rounded bg-blue-50 pl-1.5 text-xs leading-6 text-blue-900 ring-1 ring-inset ring-blue-200" data-place-picked={p.value}>
+            <span className="truncate">{p.label}</span>
+            <button type="button" aria-label={t(`去掉地点：${p.label}`, `Remove place: ${p.label}`)} onMouseDown={(e) => e.preventDefault()} onClick={() => drop(p.value)}
+              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded text-sm text-blue-700 hover:bg-blue-100 ${focusRing}`}><span aria-hidden>×</span></button>
+          </span>
+        ))}
       <input
         ref={input}
         id={inputId}
@@ -117,19 +147,20 @@ export function PlaceBox({ name, value: initValue, label: initLabel, locale, pla
         aria-activedescendant={open && active >= 0 ? `${id}-o${active}` : undefined}
         autoComplete="off"
         spellCheck={false}
-        placeholder={placeholder ?? t("城市、州或 remote","City, state or remote")}
+        placeholder={picked.length ? (full ? "" : t("再加一个地点", "Add another place")) : placeholder ?? t("城市、州或 remote","City, state or remote")}
         value={text}
-        onChange={(e) => { setText(e.target.value); setValue(e.target.value.trim()); setOpen(true); load(e.target.value); }}
+        onChange={(e) => { setText(e.target.value); setOpen(true); load(e.target.value); }}
         onFocus={show}
         onClick={show}
         onBlur={() => { setOpen(false); setActive(-1); }}
         onKeyDown={onKey}
-        // h-full: the search row stretches this box's wrapper to the height of the boxes next to it, and the input follows
-        className={`h-full min-h-10 w-full rounded-md bg-white py-2 pl-3 text-sm ${changed ? "border-2 border-blue-600" : "border border-slate-300"} placeholder:text-slate-500 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-blue-600 ${text ? "pr-10" : "pr-3"}`}
+        // the frame is the box around it (focus-within); the text takes the rest of the line, or a line of its own
+        className="min-h-7 min-w-20 flex-1 bg-transparent px-1.5 py-1 text-sm outline-none placeholder:text-slate-500"
       />
-      {text && (
-        <button type="button" aria-label={t("清空地点", "Clear place")} onMouseDown={(e) => e.preventDefault()} onClick={clear}
-          className={`absolute right-0 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-slate-700 ${focusRing}`}>
+      </div>
+      {some && (
+        <button type="button" aria-label={t("清空地点", "Clear places")} onMouseDown={(e) => e.preventDefault()} onClick={clear}
+          className={`absolute right-0 top-0 flex h-10 w-10 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-slate-700 ${focusRing}`}>
           <span aria-hidden>×</span>
         </button>
       )}

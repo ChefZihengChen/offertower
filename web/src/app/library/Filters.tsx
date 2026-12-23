@@ -2,10 +2,11 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { btn, focusRing } from "@/components/ui";
 import { tFor, type Locale } from "@/lib/i18n";
-import { FUNCTION, SPONSOR, SPONSOR_ORDER } from "@/lib/labels";
+import { SPONSOR, SPONSOR_ORDER } from "@/lib/labels";
 import { libraryQs, type LibraryFilters, type LibrarySort } from "@/lib/library-core";
 import { useLibraryNav } from "./LibraryNav";
-import { PlaceBox } from "./PlaceBox";
+import { DirBox } from "./DirBox";
+import { PlaceBox, type Picked } from "./PlaceBox";
 import { SearchForm } from "./SearchForm";
 
 const KEPT = "oj-library-filters";
@@ -19,8 +20,8 @@ export type Change = { key: string; text: string; href: string };
 // lists (they count as soon as one is picked). Their default is the user's own conditions, said in the list or the box, so
 // it is clear why the list has the jobs it has. A condition that is not at its default has a thicker blue frame. Narrower
 // than 640px only the keyword and "搜索" stand on the page; the rest folds into "筛选", with the changed ones as small labels.
-export function Filters({ locale, filters, sort, place, mine, changes, clear }: {
-  locale: Locale; filters: LibraryFilters; sort: LibrarySort; place: { value: string; label: string }; mine: Mine; changes: Change[]; clear: string;
+export function Filters({ locale, filters, sort, places, mine, changes, clear }: {
+  locale: Locale; filters: LibraryFilters; sort: LibrarySort; places: Picked[]; mine: Mine; changes: Change[]; clear: string;
 }) {
   const t = tFor(locale);
   const id = useId();
@@ -39,7 +40,7 @@ export function Filters({ locale, filters, sort, place, mine, changes, clear }: 
     const k = kept;
     window.requestAnimationFrame(() => {
       if (k.open) setOpen(true);
-      window.requestAnimationFrame(() => { if (k.focus) document.querySelector<HTMLElement>(`form[role="search"] select[name="${k.focus}"]`)?.focus(); });
+      window.requestAnimationFrame(() => { if (k.focus) document.querySelector<HTMLElement>(`form[role="search"] [data-focus-key="${k.focus}"]`)?.focus(); });
     });
   }, []);
 
@@ -92,37 +93,43 @@ export function Filters({ locale, filters, sort, place, mine, changes, clear }: 
             {/* the notes about the company box ("没认出这个公司名", "只看 X 的岗位") stand under the filters (page.tsx) */}
             <input id={`${id}-co`} name="company" defaultValue={filters.company} enterKeyHint="search" placeholder={t("例如 Northwind", "e.g. Northwind")} className={box(!!filters.company)} />
           </div>
-          <div className="w-full sm:order-4 sm:min-w-0 sm:flex-1 md:w-56 md:flex-none lg:w-64">
+          <div className="w-full sm:order-4 sm:min-w-0 sm:flex-1 md:w-64 md:flex-none lg:w-80">
             <label htmlFor={`${id}-place`} className={label}>{t("地点", "Place")}</label>
-            {/* keyed by what was searched, so the box shows the place of this page after every search */}
-            <PlaceBox key={`${place.value}|${place.label}`} id={`${id}-place`} name="place" value={place.value} label={place.label} locale={locale} changed={!!filters.place} className="w-full"
+            {/* keyed by what was searched, so the box shows the places of this page after every search; several can be picked */}
+            <PlaceBox key={places.map((p) => `${p.value}|${p.label}`).join(";")} id={`${id}-place`} name="place" places={places} locale={locale} changed={!!filters.place} className="w-full"
               placeholder={mine?.places ? t(`我的地点：${mine.places}`, `My places: ${mine.places}`) : t("城市、州或 remote","City, state or remote")} />
           </div>
         </div>
         <button className={`${btn.primary} order-2 sm:order-5 sm:w-full md:w-auto`}>{t("搜索", "Search")}</button>
         <div id={`${id}-lists`} className={`order-5 flex w-full flex-wrap items-end gap-2 sm:contents ${fold}`}>
-          <div className="flex w-full flex-wrap items-center gap-2 sm:order-6 sm:mt-1">
-            {/* "my setting" is what the profile says: without "also show jobs that say no", it leaves out the same jobs as "ok",
-                so "ok" is not offered a second time under another name */}
-            <select name="sponsor" aria-label={t("担保", "Sponsorship")} defaultValue={filters.sponsor} onChange={(e) => send(e.currentTarget.form, "sponsor")} className={sel(!!filters.sponsor)}>
-              <option value="">{!sponsorMine ? t("担保：不限", "Sponsorship: any")
-                : mine?.noSponsorToo ? t("担保：只去掉限公民的（我的条件）", "Sponsorship: hide citizens-only (my setting)")
-                : t("担保：去掉写明不担保和限公民的（我的条件）", "Sponsorship: hide no-sponsor and citizens-only (my setting)")}</option>
-              {sponsorMine && <option value="any">{t("担保：不限", "Sponsorship: any")}</option>}
-              {(!sponsorMine || mine?.noSponsorToo || filters.sponsor === "ok") && <option value="ok">{t("担保：去掉写明不担保和限公民的", "Sponsorship: hide no-sponsor and citizens-only")}</option>}
-              <option value="opt">{t("担保：JD 写明欢迎 OPT/CPT", "Sponsorship: welcomes OPT/CPT")}</option>
-              {SPONSOR_ORDER.map((k) => <option key={k} value={k}>{t("担保：", "Sponsorship: ")}{SPONSOR[k][locale]}</option>)}
-            </select>
-            <select name="fn" aria-label={t("方向", "Direction")} defaultValue={filters.fn} onChange={(e) => send(e.currentTarget.form, "fn")} className={sel(!!filters.fn)}>
-              <option value="">{mine?.dirs ? t(`方向：我的方向（${mine.dirs}）`, `Direction: mine (${mine.dirs})`) : t("方向：不限", "Direction: any")}</option>
-              {mine?.dirs && <option value="any">{t("方向：不限", "Direction: any")}</option>}
-              {Object.entries(FUNCTION).filter(([k]) => k !== "other").map(([k, v]) => <option key={k} value={k}>{t("方向：", "Direction: ")}{v[locale]}</option>)}
-            </select>
-            <select name="level" aria-label={t("级别", "Level")} defaultValue={filters.level} onChange={(e) => send(e.currentTarget.form, "level")} className={sel(!!filters.level)}>
-              <option value="">{mine ? t("级别：实习和新人岗", "Level: intern and entry") : t("级别：所有级别", "Level: all levels")}</option>
-              {mine && <option value="all">{t("级别：所有级别", "Level: all levels")}</option>}
-            </select>
-            {n > 0 && <a href={clear} onClick={(e) => { e.preventDefault(); go(clear); }} className={`inline-flex min-h-10 items-center text-sm sm:min-h-8 ${btn.text}`}>
+          <div className="flex w-full flex-wrap items-end gap-2 sm:order-6 sm:mt-1">
+            {/* each list has its name above it, so its options are only the choices themselves ("不限", not "担保：不限") */}
+            <div className="w-full sm:w-auto">
+              <label htmlFor={`${id}-sponsor`} className={label}>{t("担保", "Sponsorship")}</label>
+              {/* "my setting" is what the profile says: without "also show jobs that say no", it leaves out the same jobs as "ok",
+                  so "ok" is not offered a second time under another name */}
+              <select id={`${id}-sponsor`} name="sponsor" data-focus-key="sponsor" defaultValue={filters.sponsor} onChange={(e) => send(e.currentTarget.form, "sponsor")} className={sel(!!filters.sponsor)}>
+                <option value="">{!sponsorMine ? t("不限", "Any")
+                  : mine?.noSponsorToo ? t("只去掉限公民的（我的条件）", "Hide citizens-only (my setting)")
+                  : t("去掉写明不担保和限公民的（我的条件）", "Hide no-sponsor and citizens-only (my setting)")}</option>
+                {sponsorMine && <option value="any">{t("不限", "Any")}</option>}
+                {(!sponsorMine || mine?.noSponsorToo || filters.sponsor === "ok") && <option value="ok">{t("去掉写明不担保和限公民的", "Hide no-sponsor and citizens-only")}</option>}
+                <option value="opt">{t("JD 写明欢迎 OPT/CPT", "Welcomes OPT/CPT")}</option>
+                {SPONSOR_ORDER.map((k) => <option key={k} value={k}>{SPONSOR[k][locale]}</option>)}
+              </select>
+            </div>
+            <div className="w-full sm:w-60">
+              <label htmlFor={`${id}-fn`} className={label}>{t("方向", "Direction")}</label>
+              <DirBox id={`${id}-fn`} name="fn" value={filters.fn} mine={mine?.dirs ?? ""} locale={locale} changed={!!filters.fn} onPick={(form) => send(form, "fn")} />
+            </div>
+            <div className="w-full sm:w-auto">
+              <label htmlFor={`${id}-level`} className={label}>{t("级别", "Level")}</label>
+              <select id={`${id}-level`} name="level" data-focus-key="level" defaultValue={filters.level} onChange={(e) => send(e.currentTarget.form, "level")} className={sel(!!filters.level)}>
+                <option value="">{mine ? t("实习和新人岗", "Intern and entry") : t("所有级别", "All levels")}</option>
+                {mine && <option value="all">{t("所有级别", "All levels")}</option>}
+              </select>
+            </div>
+            {n > 0 && <a href={clear} onClick={(e) => { e.preventDefault(); go(clear); }} className={`inline-flex min-h-10 items-center self-end text-sm ${btn.text}`}>
               {mine ? t("清除全部，回到我的条件", "Clear all, back to my settings") : t("清除全部", "Clear all")}</a>}
           </div>
         </div>
