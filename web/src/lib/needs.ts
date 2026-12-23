@@ -26,10 +26,12 @@ export type Needs = {
 
 // "a cover letter" asked for; "no cover letter" / "cover letter not required" is not
 const COVER = /\bcover[\s-]+letters?\b/i;
-const NO_COVER = /\b(no|not|without|don'?t|do not|never)\b[^.;\n]{0,30}\bcover[\s-]+letters?\b|\bcover[\s-]+letters?\b[^.;\n]{0,25}\b(is |are |will )?(not|n't) (be )?(required|needed|necessary|accepted|considered|reviewed)\b/i;
+const NO_COVER = /\b(no|not|without|don'?t|do not|never)\b[^.;\n]{0,30}\bcover[\s-]+letters?\b|\bcover[\s-]+letters?\b[^.;\n]{0,25}(\b(is |are |will )?not|n't) (be )?(required|needed|necessary|accepted|considered|reviewed)\b/i;
+// "transcript(s)" not of calls, meetings or the like ("call transcripts", "transcripts of meetings" in a data job)
+const GRADES = String.raw`(?<!\b(call|meeting|interview|conversation|chat|audio|video|sales|customer|support|podcast)\s)\btranscripts?\b(?![^.;\n]{0,15}\b(of|from) (calls?|meetings?|interviews?|conversations?))`;
 const ALSO: [Also, RegExp][] = [
   // a transcript of grades, not one of calls or meetings ("call transcripts" in a data job)
-  ["transcript", /\b(unofficial|official|academic|college|university|school|undergraduate|graduate)\s+transcripts?\b|\b(submit|include|attach|provide|send|upload|copy of)\b[^.;\n]{0,30}\btranscripts?\b(?![^.;\n]{0,15}\b(of|from) (calls?|meetings?|interviews?|conversations?))|\btranscripts?\b[^.;\n]{0,15}\b(required|is required|are required)\b/i],
+  ["transcript", new RegExp(`\\b(unofficial|official|academic|college|university|school|undergraduate|graduate)\\s+transcripts?\\b|\\b(submit|include|attach|provide|send|upload|copy of)\\b[^.;\\n]{0,30}${GRADES}|${GRADES}[^.;\\n]{0,25}\\b(required|must be|should be|are to be|to be submitted)\\b`, "i")],
   // "portfolio" is also a word of finance ("portfolio management"): only one to send or link
   ["portfolio", /\b(submit|include|attach|provide|share|send|upload|link to|links? to|along with)\b[^.;\n]{0,40}\bportfolio\b|\bportfolio\b[^.;\n]{0,20}\b(link|url|website|required|of (your )?work)\b/i],
   ["writing_sample", /\bwriting samples?\b/i],

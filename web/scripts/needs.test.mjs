@@ -21,6 +21,8 @@ test("a form that cannot be read: the usual set, a letter when the posting asks 
   assert.equal(n("No cover letter needed.").cover_letter, false);
   assert.equal(n("A cover letter is not required.").cover_letter, false);
   assert.equal(n("Cover letters are not accepted.").cover_letter, false);
+  assert.equal(n("Cover letters aren't required.").cover_letter, false);
+  assert.equal(n("Cover letters won't be accepted.").cover_letter, false);
   assert.equal(n("We build shuttles.", true).cover_letter, true);
   assert.equal(postingAsksLetter("Cover-letter optional"), true);
 });
@@ -29,6 +31,8 @@ test("what the user brings themselves is named, never written: a transcript, a p
   assert.deepEqual(alsoAsked("Submit your resume and an unofficial transcript. Please include a link to your portfolio and a writing sample."), ["transcript", "portfolio", "writing_sample"]);
   // a transcript of calls is no transcript of grades
   assert.deepEqual(alsoAsked("You will analyze customer call transcripts with Python."), []);
+  assert.deepEqual(alsoAsked("Attach call transcripts to support tickets. Upload meeting transcripts to the CRM."), []);
+  assert.deepEqual(alsoAsked("Transcripts must be submitted with your application."), ["transcript"]);
   assert.deepEqual(alsoAsked("Please upload a copy of your transcript."), ["transcript"]);
   // portfolio management is finance, not a portfolio to send
   assert.deepEqual(alsoAsked("You will support portfolio management and risk."), []);
