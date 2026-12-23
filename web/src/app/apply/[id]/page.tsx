@@ -100,9 +100,10 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
   const job = { cardId: id, jobKey: c.job_key, stage: c.stage, auto: c.auto, chat: c.chat, saved: c.decision === "saved" || c.stage === "idle" || !!c.saved_at, closed, company: realCompany(j.company), title: j.title ?? "", posting };
   // what this application asks for (lib/needs.ts), worked out before anything is written: the page says it, and shows nothing else
   const jd = (c.job ? (await one<{ jd_text: string | null }>("select jd_text from jobs where job_key = $1", [c.job.job_key]))?.jd_text : c.custom?.jd_text) ?? "";
-  const needs = pack ? needsOf({ formRead: !!pack.form, formCover: !!form?.questions.some((x) => x.source === "cover" || x.hint?.code === "cover_none"), workday: isWorkdayKey(c.job_key), posting: jd,
+  const coverQ = form?.questions.find((x) => x.source === "cover" || x.hint?.code === "cover_none");
+  const needs = pack ? needsOf({ formRead: !!pack.form, formCover: !!coverQ, coverRequired: coverQ?.required, workday: isWorkdayKey(c.job_key), posting: jd,
     fileLabels: (form?.questions ?? []).filter((x) => x.type === "file").map((x) => x.label) }) : null;
-  const needLine = needs && needsText(needs, (form?.questions ?? []).filter((x) => x.kind === "ai").length, locale !== "en");
+  const needLine = needs && needsText(needs, (form?.questions ?? []).filter((x) => x.kind === "ai").length, locale !== "en", !c.job);
   // a pack made before the list came first may still hold the two places for answers of our own where the form asks its own questions: an
   // empty one is not shown (one already written stays until the job is tailored again, which leaves them out)
   const all = (shown?.answers ?? pack?.answers ?? []).filter((a) => needs?.why_answers !== false || !a.key.startsWith("why_") || !!a.value);
@@ -127,9 +128,10 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
 
   const needsBox = needLine && !applied && !closed && (
     <div data-needs className="mt-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
-      <p><span className="font-medium text-slate-900">{t("这份申请要：", "This application asks for: ")}</span>{needLine.has}</p>
+      <p><span className="font-medium text-slate-900">{needLine.title}</span>{needLine.has}</p>
+      {/* the one thing here the user has to do: it stands out */}
+      {needLine.also && <p data-needs-also className="mt-1.5 font-medium text-amber-800">{needLine.also}</p>}
       {needLine.note && <p className="mt-1 text-slate-600">{needLine.note}</p>}
-      {needLine.also && <p data-needs-also className="mt-1 text-slate-600">{needLine.also}</p>}
     </div>
   );
   const materials = pack && (

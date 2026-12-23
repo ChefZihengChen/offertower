@@ -502,3 +502,19 @@ test("a tailored resume's skills come from the base resume word for word: in the
   // no base resume, or one without skills: the user's own list of skills decides (check)
   assert.deepEqual([R.notInBase(withSkill(["Tableau"]), null), R.notInBase(withSkill(["Tableau"]), { skills: [] })], [[], []]);
 });
+
+test("a base line written as one item is a list; an old base that does not hold any more is not copied from; a certificate filed as an award is a skill", () => {
+  const withSkill = (items) => edit((r) => { r.skills = [{ category: "Data", items, fact_ids: [9] }]; });
+  const one = { skills: [{ category: "Skills", items: ["Python, SQL, Tableau, Excel"], fact_ids: [9] }] };
+  assert.deepEqual(R.notInBase(withSkill(["Python", "Excel"]), one), [], "the job needs only two of them");
+  assert.deepEqual(R.notInBase(withSkill(["Python, SQL, Tableau, Excel"]), one), []);
+  assert.equal(R.notInBase(withSkill(["Python", "Snowflake"]), one).length, 1);
+  // a base the user's AI wrote before the rule, with a skill from a bullet: the job starts from the facts instead, so it is not the one copied from
+  const old = { ...tailored(), mode: "agent", skills: [{ category: "Tools", items: ["Python", "Customer churn model"], fact_ids: [9] }] };
+  assert.equal(R.baseToCopy(old, facts, who), null);
+  const good = { ...tailored(), mode: "agent", skills: [{ category: "Tools", items: ["Python", "SQL"], fact_ids: [9] }] };
+  assert.deepEqual(R.baseToCopy(good, facts, who)?.skills.flatMap((g) => g.items), ["Python", "SQL"]);
+  assert.equal(R.baseToCopy({ ...good, mode: "no_ai" }, facts, who), null, "one made from the facts as written is not a base to copy from");
+  const cert = [...facts, { id: 13, kind: "award", section: null, source_turn: 1, confirmed: true, content: { statement: "AWS Certified Cloud Practitioner, 2025", org: null, role: null, start: null, end: null, numbers: [], quote: "AWS Certified Cloud Practitioner, 2025" } }];
+  assert.deepEqual(problems(edit((r) => { r.skills = [{ category: "Certifications", items: ["AWS Certified Cloud Practitioner"], fact_ids: [13] }]; }), cert), []);
+});

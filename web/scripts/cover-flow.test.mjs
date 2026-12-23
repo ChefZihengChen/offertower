@@ -70,8 +70,8 @@ test("a form with an optional cover letter: written in the same run, checked, ch
   assert.ok(!JSON.parse(reviewer.input).lines.some((l) => /^why_/.test(l.where)), "no line of an answer nobody asked for");
   const shown = await html(card);
   assert.ok(shown.includes("data-needs"), "the page says what the application asks for");
-  // this form's own questions are all answered from the profile: nothing on it for the AI to write but the letter
-  assert.match(shown.replaceAll("<!-- -->", ""), /(这份申请要：<\/span>一页简历 · 求职信<|asks for: <\/span>a one-page resume, a cover letter<)/);
+  // this form's own questions are all answered from the profile: nothing on it for the AI to write but the letter, which is optional there
+  assert.match(shown.replaceAll("<!-- -->", ""), /(这份申请要：<\/span>一页简历 · 求职信（表上是选填）<|asks for: <\/span>a one-page resume, a cover letter \(optional on the form\)<)/);
   for (const words of ["为什么想加入这家公司", "为什么适合这个岗位", "This role fits what I did"]) assert.equal(shown.includes(words), false, words);
   let h = await handoff(card);
   assert.deepEqual([q(h, "question_30").value, q(h, "question_30").check], ["Yes", "legal"], "the answer is worked out from the profile, marked yellow");

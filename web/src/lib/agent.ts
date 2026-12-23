@@ -26,7 +26,7 @@ import { FUNCTION, PLACES, SEEKING, VISA } from "./labels";
 import { saveSourcedFacts, type NewFact } from "./onboard";
 import { fitOnePage, fitsOnePage } from "./pdf";
 import { MAX_FACTS, missingRequired } from "./required";
-import { notInBase } from "./resume";
+import { baseToCopy, notInBase } from "./resume";
 import { answerAsks, answerClaims, answerFlags, asStored, asWritten, changesSince, check, datesLacking, filledIn, moment, needsEnglish, numbersClaimed, numbersIn, numbersSaid, oldDateIn, RESUME_RULES, RESUME_SCHEMA, startingResume, tidy } from "./resume";
 import { foreignIn, IN_ENGLISH } from "./resume-text.mjs";
 import { keywordsKept } from "./tailor-run-core";
@@ -388,7 +388,7 @@ const NO_COMPANY = "The company's name is not known. Do not make one up and do n
  *  the extension attaches it only where the form turns out to have a box for it. */
 /** What this application asks for, decided before anything is written (lib/needs.ts): the writer is given this list, and the submit keeps only what is on it. */
 export const needsFor = (cover: boolean, form: Form | null, jobKey: string | null | undefined, posting: string): Needs =>
-  needsOf({ formRead: !!form, formCover: cover, workday: isWorkdayKey(jobKey), posting, fileLabels: (form?.questions ?? []).filter((x) => x.type === "file").map((x) => x.label) });
+  needsOf({ formRead: !!form, formCover: cover, coverRequired: form?.questions.find((x) => x.kind === "cover" || x.source === "cover")?.required, workday: isWorkdayKey(jobKey), posting, fileLabels: (form?.questions ?? []).filter((x) => x.type === "file").map((x) => x.label) });
 const NEEDS_NOTE = "What this application asks for, worked out by the app from its form (or, when the form cannot be read, the usual set). Write exactly these: nothing it does not ask for, and every one it does. "
   + "also: what the user brings themselves (a transcript, a portfolio): never write or invent it.";
 
@@ -578,10 +578,10 @@ async function skillLines(userId: string, resume: Resume): Promise<Issue[]> {
     en: `The skills take ${resume.skills.length} lines; at most ${SKILL_LINES}, the languages line included: keep what the job uses and the general ones, merge or leave out the rest.` } }];
 }
 
-/** The base resume whose skills a job's resume copies, or null. */
-async function baseSkills(userId: string) {
+/** The base resume whose skills a job's resume copies: the one taskGet handed over as base_resume (never one that does not hold any more), or null. */
+async function baseSkills(userId: string, facts: Fact[], who: Awaited<ReturnType<typeof getProfile>>) {
   const b = await latestBase(userId);
-  return b && !b.stale && b.content.mode === "agent" ? b.content : null;
+  return b && !b.stale ? baseToCopy(b.content, facts, who) : null;
 }
 
 export async function taskSubmit(userId: string, id: number, body: Record<string, unknown>, run: number | null = null, madeFrom?: { digest: string | null; read: string } | null, store: Store = plainly): Promise<Out> {
@@ -600,7 +600,7 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
   // a job's resume takes its skills from the base resume, word for word (lib/resume.ts notInBase): the one the AI was given as its start (taskGet), that is
   // written by the user's AI and made from the facts as they are. Without one (none yet, only the facts as written, or the facts changed since), from the
   // user's own list of skills and languages (check)
-  const fromBase = t.kind === "base" ? [] : notInBase(resume, await baseSkills(userId));
+  const fromBase = t.kind === "base" ? [] : notInBase(resume, await baseSkills(userId, facts, p));
   const issues: Issue[] = [...eng.issues, ...check(resume, facts, p, { skillsIn, english: true }), ...fromBase, ...(await skillLines(userId, resume))];
   const header = p?.resume_header ?? {};
   if (!issues.length && !(await fitsOnePage(resume, header))) {
@@ -670,6 +670,11 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
   if (run === null && letter && !short[COVER_KEY] && !pack.answers.some((a) => a.key === COVER_KEY && a.value)) return needs("missing_cover_letter", {
     message: "This job's form has a place for a cover letter (`cover_letter`: true in the task) and the file has none. Nothing was kept. Add \"cover_letter\": { \"answer\", \"fact_ids\" }, have it reviewed like the other answers, and submit again.",
     zh: "这个岗位的表里有 cover letter 的位置，但交来的文件里没有，所以什么都没存。补上 \"cover_letter\"，和别的答案一样审过，再交。" });
+  // the two answers of our own, when the application is given them (its form's questions are not known): none left out either
+  const noWhy = wanted.why_answers ? ["why_company", "why_role"].filter((k) => !short[k] && !pack.answers.some((a) => a.key === k && a.value)) : [];
+  if (run === null && noWhy.length) return needs("missing_answers", { missing: noWhy.map((id) => ({ id, question: id === "why_company" ? "Why do you want to work here?" : "Why are you a good fit?", required: true })),
+    message: `This job's form cannot be read ahead, so the task has "why_answers": true and the file needs ${noWhy.join(" and ")} ({ "answer", "fact_ids" }, reviewed like the other answers). Nothing was kept.`,
+    zh: `这个岗位的申请表读不到，所以要写 ${noWhy.join("、")}，交来的文件里没有，什么都没存。补上，和别的答案一样审过，再交。` });
   const unreviewed = reviewProblem(body);
   if (unreviewed) return unreviewed;
   // what an AI said the odd legal questions ask: only for the questions that were given, only words of the fixed list (lib/form.ts legalKind). It is kept

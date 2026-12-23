@@ -294,11 +294,13 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   r = oj("task", "submit", `card:${cardId}`, draft("result.json", fromBullet));
   assert.equal(r.out.code, "check_failed", r.text);
   assert.ok(r.out.issues.some((i) => /Not in your own list of skills/.test(i.problem.en)), r.text);
-  // in the user's facts but not, as written, in the base resume (its one item is "Python, SQL, Tableau, Excel"): refused, the base resume decides
-  const notInBase = { ...honest, resume: { ...tailored, skills: [{ category: "Tools", items: ["Python"], fact_ids: tailored.skills[0].fact_ids }] } };
+  // the base resume's one item is "Python, SQL, Tableau, Excel": any of its parts may stand alone, but not reworded, not even to say less
+  // ("Python (basic)" the facts allow; the base resume does not say it): the base resume decides
+  const notInBase = { ...honest, resume: { ...tailored, skills: [{ category: "Tools", items: ["Python (basic)", "SQL"], fact_ids: tailored.skills[0].fact_ids }] } };
   r = oj("task", "submit", `card:${cardId}`, draft("result.json", notInBase));
   assert.equal(r.out.code, "check_failed", r.text);
-  assert.ok(r.out.issues.some((i) => /Not in the skills of your base resume: Python\./.test(i.problem.en)), r.text);
+  assert.ok(r.out.issues.some((i) => /Not in the skills of your base resume: Python \(basic\)\./.test(i.problem.en)), r.text);
+  assert.ok(!r.out.issues.some((i) => /: SQL\b/.test(i.problem.en)), "a part of the base resume's line stands alone");
 
   // second try: honest; the app keeps it and points at the apply page
   r = oj("task", "submit", String(tailorTask.id), draft("result.json", honest));

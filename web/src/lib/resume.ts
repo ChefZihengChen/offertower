@@ -324,17 +324,29 @@ function skillBook(facts: Fact[]) {
 export function notInBase(resume: Resume, base: Pick<Resume, "skills"> | null | undefined): Issue[] {
   if (!base?.skills?.length) return [];
   const key = (s: string) => s.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
-  const have = new Set(base.skills.flatMap((g) => g.items.map(key)));
+  // a line of the base written as one item ("Python, SQL, Tableau") is a list: any of its parts may stand alone
+  const parts = (s: string) => s.split(/[,;，；、]/).map(key).filter(Boolean);
+  const have = new Set(base.skills.flatMap((g) => g.items.flatMap((it) => [key(it), ...parts(it)])));
   return resume.skills.flatMap((g) => {
-    const extra = g.items.filter((it) => !have.has(key(it)));
-    return extra.length ? [{ where: g.category, problem: { zh: `技能 ${extra.join("、")} 不在你的底稿简历里：定制简历的技能只能从底稿的技能栏原样照抄`,
-      en: `Not in the skills of your base resume: ${extra.join(", ")}. A tailored resume copies its skills from the base resume word for word` } }] : [];
+    const extra = g.items.filter((it) => !have.has(key(it)) && !parts(it).every((x) => have.has(x)));
+    return extra.length ? [{ where: g.category, problem: { zh: `技能 ${extra.join("、")} 不在你的底稿简历里：定制简历的技能只能从底稿的技能栏原样照抄。要用它，先在「我的档案」里把它列进技能，再更新底稿简历`,
+      en: `Not in the skills of your base resume: ${extra.join(", ")}. A tailored resume copies its skills from the base resume word for word. To use it, list it among your skills in your profile, then update the base resume` } }] : [];
   });
+}
+
+/** The base resume a job's resume starts from and copies its skills from: the one the user's AI wrote, as taskGet hands it over (startingResume), or
+ *  null when the facts as written are handed over instead (no base, one made from the facts as written, or one that does not hold any more). */
+export function baseToCopy(base: (Resume & { mode?: string }) | null | undefined, facts: Fact[], who?: Who | null): Resume | null {
+  const b = writtenBase(base, facts, who);
+  return b && !b.problems.length ? b.resume : null;
 }
 
 /** The facts that are the user's own list of skills: a skill or a language, or a kind of their own that they named as one ("Tools", "证书"). */
 const SKILL_NAME = /skill|tool|software|program|technical|certif|licen|language|技能|工具|软件|编程|证书|语言/i;
-export const isSkillFact = (f: Fact) => f.kind === "skill" || f.kind === "language" || (f.kind === "other" && SKILL_NAME.test(f.content.category ?? f.section ?? ""));
+const CERT = /certif|licen[cs]e|证书|认证|执照/i;
+export const isSkillFact = (f: Fact) => f.kind === "skill" || f.kind === "language" || (f.kind === "other" && SKILL_NAME.test(f.content.category ?? f.section ?? ""))
+  // a certificate the user filed as an award ("AWS Certified Cloud Practitioner")
+  || (f.kind === "award" && CERT.test(`${f.content.statement} ${f.content.role ?? ""}`));
 const innerParts = (inner: string) => inner.split(/[,;，；]/).map((s) => s.trim()).filter(Boolean);
 const LEVEL_FIRST = /^(native|bilingual|fluent|proficient|advanced|expert|professional|intermediate|conversational|basic|beginner|elementary|limited)\s+(?:in\s+)?(\S.*)$/i;
 /** A skill as a resume writes it, as a name and what is said about it: "SQL (basic)", and also "Fluent English" or
@@ -1236,8 +1248,10 @@ export function check(resume: Resume, facts: Fact[], who?: Who | null, opts: Che
     // the group's own name says what the user knows too: "Data Modeling & Tools" lists Data Modeling
     const inName = opts.skillsIn ? opts.skillsIn(g.category).filter((k) => !NOT_A_TOOL.has(k.toLowerCase()) && !listed.named(k)) : [];
     if (inName.length) add(g.category, `技能组名里的 ${inName.join("、")} 不在你列过的技能里`, `The group's name names skills you did not list: ${inName.join(", ")}`);
-    if (unlisted.length) add(g.category, `技能 ${unlisted.join("、")} 不在你列过的技能里（只在经历或项目的句子里出现过），技能栏只放你自己列过的`,
-      `Not in your own list of skills (only in a bullet or a project): ${unlisted.join(", ")}. The skills section lists only skills you listed yourself`);
+    // the fact is there already: the way forward is to list it as a skill, not to add it again
+    if (unlisted.length) issues.push({ where: g.category, problem: {
+      zh: `技能 ${unlisted.join("、")} 不在你列过的技能里（只在经历或项目的句子里出现过），技能栏只放你自己列过的。确实会的话，到「我的档案」把它加进技能，再重新生成；否则直接重新生成即可。`,
+      en: `Not in your own list of skills (only in a bullet or a project): ${unlisted.join(", ")}. The skills section lists only skills you listed yourself. If you have it, add it to your skills on your profile, then regenerate; if not, just regenerate.` } });
     if (levels.length) add(g.category, `${levels.join("、")} 的熟练程度不是你说的`, `Skill levels you did not state: ${levels.join(", ")}`);
     if (flat.length) add(g.category, `${flat.join("、")} 你说的是「会一点」，简历上要写明程度，或者不写`, `You called these basic, so the resume must say so or leave them out: ${flat.join(", ")}`);
   }
