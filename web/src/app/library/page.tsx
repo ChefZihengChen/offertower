@@ -252,7 +252,7 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
             {/* keyed by the address's conditions, so after back/forward the whole form shows what the address says */}
             <Filters key={JSON.stringify([f, query.sort])} locale={locale} filters={f} sort={query.sort} mine={mine} changes={changes} clear={clear}
               places={!f.place || !known.length ? [] : placeValue === "any" ? [{ value: "any", label: placeWords || t("不限地点", "Anywhere") }] : known.map((w) => ({ value: placeParam(w.value), label: w.label }))}
-              typed={unknownPlaces[0] ?? ""} />
+              typed={joinPlaces(unknownPlaces)} />
             {notes}
             {nothing ? <Waiting>{nothing}</Waiting> : result && (
               <LibraryList key={`${result.snapshot.id}:${result.page}`} locale={locale} query={{ ...query, page: result.page }} rows={rows} total={total} from={result.from} to={result.to} pages={pages}

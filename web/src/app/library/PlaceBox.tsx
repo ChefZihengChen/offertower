@@ -87,6 +87,9 @@ export function PlaceBox({ name, places: initPlaces, typed: initTyped = "", loca
     setPicked((ps) => it.value === "any" ? [{ value: it.value, label: it.label }]
       : ps.some((p) => p.value === it.value) || ps.filter((p) => p.value !== "any").length >= MAX_PLACES ? ps.filter((p) => p.value !== "any")
       : [...ps.filter((p) => p.value !== "any"), { value: it.value, label: it.label }]);
+    const real = picked.filter((p) => p.value !== "any");
+    setSaid(it.value === "any" ? t(`已选 ${it.label}`, `Chose ${it.label}`) : real.some((p) => p.value === it.value) ? t(`${it.label} 已经选了`, `${it.label} is already chosen`)
+      : real.length >= MAX_PLACES ? t(`最多选 ${MAX_PLACES} 个地点，没有加上 ${it.label}`, `Up to ${MAX_PLACES} places: ${it.label} was not added`) : t(`已加上 ${it.label}`, `Added ${it.label}`));
     setText(""); setOpen(false); setActive(-1); setItems(null);
     input.current?.focus();
   };

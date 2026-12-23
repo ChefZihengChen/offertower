@@ -159,10 +159,12 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
     setBusy(key); setErr(null); setNotice(null);
     const r = await press({ cardId: card }, "undo");
     // its tailoring is gone now, so lifting the stop of this one job starts nothing
-    if (r.ok && lift) await resumeAi({ kind: "tailor", card });
+    const lifted = r.ok && lift ? (await resumeAi({ kind: "tailor", card })).ok : true;
     await Promise.all([refreshGuard(), poll()]);
     setBusy(null);
     if (!r.ok) { setErr(key + ":u"); return; }
+    // taken back, but the stop of this job is still on: said on its line, which stays (pressing again lifts it)
+    if (!lifted) { setErr(key + ":l"); return; }
     setNotice(t(`已撤销「${name}」，不再定制。别的 AI 照常。`, `Took back ${name}: it is no longer being tailored. Other AI goes on as usual.`));
     title.current?.focus();          // the line (and its button) is gone: keep the focus inside the list
   }
@@ -185,6 +187,7 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
   }
   const errText = (e: string) => e.endsWith(":p") ? t("没暂停成，再点一次。", "Not paused; press again.") : e.endsWith(":s") ? t("没跳过成，再点一次。", "Not skipped; press again.")
     : e.endsWith(":d") ? t("没关掉，再点一次。", "Not closed; press again.") : e.endsWith(":e") ? t("没结束成，再点一次。", "Not ended; press again.") : e.endsWith(":u") ? t("没撤销成，再点一次。", "Not taken back; press again.")
+    : e.endsWith(":l") ? t("已撤销，不再定制；但这一项的暂停没去掉，再点一次「撤销」。", "Taken back, no longer tailored; but its pause is still on. Press Undo again.")
     // writing could not go on (no AI tool found, no experience yet...): the same words as the row's
     : whyNotMade(t, errCode)?.text ?? t("没继续成，再点一次。", "Not resumed; press again.");
   const cuts = state.interrupted ?? [];
