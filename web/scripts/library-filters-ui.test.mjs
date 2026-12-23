@@ -142,6 +142,21 @@ test("the library's filters, in a browser", { timeout: 600_000, skip: process.pl
     assert.equal(await form.getByRole("combobox", { name: "地点" }).inputValue(), "zzqxville");
   });
 
+  await t.test("a header link shows at once that its page is on the way", async () => {
+    await page.goto(`${base}/library?level=all`, { waitUntil: "networkidle" });
+    // the page's answer is held back for 2 seconds (a slow server, or a page compiled for the first time)
+    await page.route((u) => u.pathname === "/track", async (route) => { await sleep(2000); await route.continue(); });
+    const link = page.locator('header nav[aria-label="主导航"] a[href="/track"]').filter({ visible: true }).first();
+    assert.equal(await link.locator("[data-nav-pending]").count(), 0, "nothing before the press");
+    const t0 = Date.now();
+    await link.click();
+    await link.locator("[data-nav-pending]").waitFor({ state: "attached", timeout: 1500 });
+    assert.ok(Date.now() - t0 < 1500, "seen before the page came");
+    await page.waitForURL((u) => u.pathname === "/track");
+    await link.locator("[data-nav-pending]").waitFor({ state: "detached" });
+    await page.unroute((u) => u.pathname === "/track");
+  });
+
   await t.test("in English the button says EN", async () => {
     await ctx.addCookies([{ name: "lang", value: "en", url: base }]);
     await page.goto(`${base}/library?level=all`, { waitUntil: "networkidle" });
