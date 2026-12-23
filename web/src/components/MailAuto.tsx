@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { btn, link } from "@/components/ui";
 import { tFor, type Locale, type T } from "@/lib/i18n";
 import { send } from "@/lib/labels";
+import { UPDATES_JUMP } from "@/app/track/track-text";
 import { MailConnect } from "./MailConnect";
 import { refreshGuard, useGuardState } from "./useGuardState";
 import { codeOf, scopeOf, syncMail, tellMail, useMailState } from "./useMailState";
@@ -22,8 +23,9 @@ import {
 type Toast = { text: string; id: number };
 const netText = (t: T) => t("网络不通，请检查网络后再试一次。", "No connection. Check your network and try again.");
 
-/** initial: the state when the page was drawn; applied: how many jobs the user applied to; pending: the emails to pick below. */
-export function MailAuto({ locale, initial, now: drawnAt, applied, pending }: { locale: Locale; initial: MailState; now: number; applied: number; pending?: number }) {
+/** initial: the state when the page was drawn; applied: how many jobs the user applied to; pending: the emails to pick below;
+ *  mailChanged: the jobs listed under "Changed from email" in the card of updates below. */
+export function MailAuto({ locale, initial, now: drawnAt, applied, pending, mailChanged = 0 }: { locale: Locale; initial: MailState; now: number; applied: number; pending?: number; mailChanged?: number }) {
   const t = useMemo(() => tFor(locale), [locale]);
   const router = useRouter();
   const [busy, setBusy] = useState<"" | "sync" | "stop" | "undo" | "look">("");
@@ -161,6 +163,12 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, pending }: { 
     window.dispatchEvent(new CustomEvent("oj-track-jump", { detail: card }));
   };
 
+  /** a tab of the card of updates below (Updates.tsx), opened and in view */
+  const toTab = (tab: "pick" | "mail") => (e: React.MouseEvent) => {
+    e.preventDefault();
+    window.dispatchEvent(new CustomEvent(UPDATES_JUMP, { detail: tab }));
+  };
+
   const note = toast && (
     <div key={toast.id} role="status" className="fixed inset-x-0 bottom-4 z-30 flex justify-center px-4 print:hidden">
       <div className="rounded-md bg-slate-900 px-4 py-2 text-sm text-white shadow-lg">{toast.text}</div>
@@ -231,19 +239,22 @@ export function MailAuto({ locale, initial, now: drawnAt, applied, pending }: { 
             : t("还没连上邮箱。", "Email isn't connected yet.")}</span>
         ) : r && last ? (
           <span className="min-w-0 break-words" data-mail-last>
-            {last.text}
-            {last.list && r.changed.map((c, i) => (
-              <span key={c.card}>{i > 0 && t("、", ", ")}<a href={`#job-${c.card}`} onClick={jump(c.card)} className={link}>{c.company || t("（没写公司）", "(no company)")}</a></span>
-            ))}
+            {/* up to three companies are named, each a link to its row; more go to the "Changed by email" tab of the card of
+                updates below (one line here however many emails came; Zane 2026-12-22) */}
+            {last.list && r.changed.length > 3 && mailChanged > 0 ? <>{last.text.replace(/[：:]\s?$/, "")}{t("（", " (")}<a href="#updates" onClick={toTab("mail")} className={link} data-mail-see-changed>{t("看是哪些", "see which")}</a>{t("）", ")")}</>
+              : <>{last.text}{last.list && r.changed.map((c, i) => (
+                <span key={c.card}>{i > 0 && t("、", ", ")}<a href={`#job-${c.card}`} onClick={jump(c.card)} className={link}>{c.company || t("（没写公司）", "(no company)")}</a></span>
+              ))}</>}
             {last.after}
             {/* the comma stays outside the link, so it does not run into the company names before it */}
-            {last.pick > 0 && <>{pickText(t, last.pick, last.old).replace(/^([，,]\s?).*/, "$1")}<a href="#confirm" className={link} data-mail-to-pick>{pickText(t, last.pick, last.old).replace(/^[，,]\s?/, "")}</a></>}
+            {last.pick > 0 && <>{pickText(t, last.pick, last.old).replace(/^([，,]\s?).*/, "$1")}<a href="#confirm" onClick={toTab("pick")} className={link} data-mail-to-pick>{pickText(t, last.pick, last.old).replace(/^[，,]\s?/, "")}</a></>}
           </span>
         ) : (
           <span>{t("还没同步过。", "Not synced yet.")}</span>
         )}
         {view === "on" && r && r.undoable > 0 && !r.stopped && (
-          <>{sep}<button type="button" onClick={undoRun} disabled={busy !== ""} className={btn.text} data-mail-undo-run>
+          // takes back every change of this sync: a button of its own, apart from the links of the line
+          <><button type="button" onClick={undoRun} disabled={busy !== ""} className={`${btn.secondarySm} sm:ml-1`} data-mail-undo-run>
             {busy === "undo" ? t("正在改回…", "Changing back…") : t("撤销这次改的", "Undo this check")}</button></>
         )}
       </p>

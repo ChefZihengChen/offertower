@@ -105,6 +105,37 @@ test("a change the daily email check made: its mark, its record line, and it sta
   assert.equal(X.emailKind(en, "interview"), "an interview invite");
 });
 
+test("the card of updates: one card of a fixed height, scrolled inside, three tabs; the email line names at most three companies", () => {
+  const card = fs.readFileSync(path.join(import.meta.dirname, "../src/app/track/Updates.tsx"), "utf8");
+  // a fixed height, scrolled inside: however many emails came, the list below does not move (Zane 2026-12-22)
+  assert.match(card, /max-h-\[min\(22rem,45vh\)\] overflow-y-auto overscroll-contain sm:max-h-\[min\(22rem,55vh\)\]/);
+  assert.match(card, /const TABS: UpdatesTab\[\] = \["pick", "mail", "remind"\];/);
+  assert.match(card, /role="tablist"/);
+  assert.equal((card.match(/role="tabpanel"/g) ?? []).length, 3);
+  // the first tab with something in it is open; the picks first (they need the user)
+  assert.match(card, /const first = TABS\.find\(\(k\) => count\[k\] > 0\) \?\? "pick";/);
+  // every tab's panel stays drawn (hidden), so a pick just answered keeps its Undo when the user looks at another tab
+  assert.match(card, /hidden=\{shown !== "pick"\}/);
+  assert.match(card, /<Proposals locale=\{locale\}[^>]*inCard \/>/);
+  // the old boxes are gone from the page: no amber box of emails over the list, no "to follow up" box
+  const page = fs.readFileSync(path.join(import.meta.dirname, "../src/app/track/page.tsx"), "utf8");
+  assert.doesNotMatch(page, /<Proposals /);
+  const list = fs.readFileSync(path.join(import.meta.dirname, "../src/app/track/TrackList.tsx"), "utf8");
+  assert.doesNotMatch(list, /<section data-follow-up/);
+  assert.match(list, /<Updates locale=\{locale\} proposals=\{proposals\}/);
+  // the email line: more than three companies -> "see which" opens the tab; the links to the card's tabs are events, so a second press works too
+  const mailArea = fs.readFileSync(path.join(import.meta.dirname, "../src/components/MailAuto.tsx"), "utf8");
+  assert.match(mailArea, /last\.list && r\.changed\.length > 3 && mailChanged > 0 \?/);
+  assert.match(mailArea, /onClick=\{toTab\("mail"\)\}[^>]*data-mail-see-changed/);
+  assert.match(mailArea, /onClick=\{toTab\("pick"\)\}[^>]*data-mail-to-pick/);
+  // the move and the email, short, for the card
+  const mc = { from: "applied", to: "interview", date: "2026-12-16", subject: "Interview availability" };
+  assert.equal(X.mailMoveText(zh, mc), "已投 → 面试");
+  assert.equal(X.mailMoveText(en, { from: null, to: "applied" }), "Applied");
+  assert.equal(X.mailFromText(zh, mc, "2026-12-20"), "12/16 的邮件「Interview availability」");
+  assert.equal(X.mailFromText(en, { date: null, subject: null }, "2026-12-20"), "");
+});
+
 test("the daily email check: which state the area shows, and what each line says", () => {
   const tools = (found) => [{ id: "claude", name: "Claude Code", supported: true, found }, { id: "codex", name: "Codex", supported: true, found: false },
     { id: "antigravity", name: "Antigravity", supported: false, found: true }];
@@ -582,6 +613,8 @@ test("the pages show the applied jobs, the stage, the way to /track, in both lan
   page = await html("/track", "zh");
   // the user set it to "rejected" after the email's day: one press decides ("change to interview" / "keep it"), no yes-and-no step
   assert.match(page, /这封邮件要你选一下/);
+  // it sits in the card of updates, in its first tab
+  assert.match(page, /data-updates[\s\S]*role="tablist"[\s\S]*待你选[\s\S]*邮件自动改的[\s\S]*该跟进[\s\S]*id="updates-panel-pick"[\s\S]*这封邮件要你选一下/);
   assert.match(page, /Harborpoint Health：你 \d\d\/\d\d 自己改成了「被拒」，\d\d\/\d\d 的邮件看着像面试邀请。/);
   assert.match(page, /Interview invitation/);
   assert.match(page, />改成面试</);

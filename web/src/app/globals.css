@@ -38,3 +38,14 @@ body {
     box-shadow: 0 1px 2px rgb(16 24 40 / 0.04);
   }
 }
+
+/* A box scrolled inside (the card of updates on Applications): a soft shade at the top or bottom edge while there is more
+   to scroll that way, none at the ends. The white covers move with the content, the shades stay at the edges. */
+.scroll-shade {
+  background:
+    linear-gradient(#fff 30%, rgb(255 255 255 / 0)) center top / 100% 2rem no-repeat local,
+    linear-gradient(rgb(255 255 255 / 0), #fff 70%) center bottom / 100% 2rem no-repeat local,
+    radial-gradient(farthest-side at 50% 0, rgb(16 24 40 / 0.12), transparent) center top / 100% 0.6rem no-repeat scroll,
+    radial-gradient(farthest-side at 50% 100%, rgb(16 24 40 / 0.12), transparent) center bottom / 100% 0.6rem no-repeat scroll;
+  background-color: #fff;
+}
