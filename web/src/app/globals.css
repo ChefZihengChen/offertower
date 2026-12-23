@@ -49,3 +49,9 @@ body {
     radial-gradient(farthest-side at 50% 100%, rgb(16 24 40 / 0.12), transparent) center bottom / 100% 0.6rem no-repeat scroll;
   background-color: #fff;
 }
+
+/* the header link's "page on the way" bar (components/NavLinks.tsx) */
+@keyframes oj-nav-pending {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(200%); }
+}

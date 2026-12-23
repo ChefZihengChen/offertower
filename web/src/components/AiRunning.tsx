@@ -24,7 +24,9 @@ import { chatPausedNote, clock, cutNote, goneJob, cutText, cutTitle, kindOf, kin
 /** writing: a job whose writing is paused (the tailoring's own state); not a stop of the guard's, so it is resumed like the page's row. */
 /** scope: what Pause / Resume send; never empty (an empty scope is "stop all AI"). run: a running task of a kind the page does
  *  not know: it can only be ended by its own number. */
-type Row = { key: string; kind: Kind | null; card: number | null; name: string; step: string; paused: boolean; scope: Scope | null; run?: string; note?: string; skip?: boolean; writing?: boolean };
+/** undo: the job whose tailoring this row is: "撤销" takes it back (the same as the row's Undo under "Tailoring" on the Apply page): its
+ *  writing ends and the job leaves the list of jobs being tailored. Only this job is touched. */
+type Row = { key: string; kind: Kind | null; card: number | null; name: string; step: string; paused: boolean; scope: Scope | null; run?: string; note?: string; skip?: boolean; writing?: boolean; undo?: number; lift?: boolean };
 /** id: the kind, or for the rows without one "job" (jobs paused one by one) and "other" (other tasks running now). */
 type Group = { id: Kind | "job" | "other"; kind: Kind | null; title: string; rows: Row[]; pausedAll: boolean };
 const KNOWN: Kind[] = ["tailor", "fill", "mail", "chat"];
@@ -45,13 +47,15 @@ export function groupsOf(t: T, locale: "zh" | "en", s: GuardState): Group[] {
     // this run is skipped (its own button)
     if (k === "mail") { rows.push({ key: `r:${r.runId}`, kind: k, card: null, name: runStep(t, r, k), step: mailSkipNote(t), paused: false, scope: null, skip: true }); continue; }
     rows.push({ key: `r:${r.runId}`, kind: k, card, name: k === "chat" ? kindTitle(t, k) : card !== null ? listJobName(t, r, card) : kindTitle(t, k), step: runStep(t, r, k), paused: false,
-      scope: k === "chat" ? { kind: "chat" } : { kind: k, card } });
+      scope: k === "chat" ? { kind: "chat" } : { kind: k, card }, undo: k === "tailor" && card !== null ? card : undefined });
   }
   for (const i of items) {
     if (i.card === null && i.kind && i.kind !== "chat") continue;        // a whole kind: said on the group's title
     const k = i.kind;
     rows.push({ key: `s:${i.kind}:${i.card}`, kind: k, card: i.card, name: k === "chat" || i.card === null ? kindTitle(t, k) : listJobName(t, i, i.card), step: pausedStep(t, i, clock(locale, i.at, s.timeZone)),
-      paused: true, scope: i.kind || i.card ? { kind: i.kind, card: i.card } : null, note: k === "chat" ? chatPausedNote(t) : undefined });
+      paused: true, scope: i.kind || i.card ? { kind: i.kind, card: i.card } : null, note: k === "chat" ? chatPausedNote(t) : undefined,
+      // one job's writing stopped by the user's AI (`oj.mjs stop card:N --only tailor`): 撤销 takes it back, then lifts that stop (nothing is left to resume)
+      ...(k === "tailor" && i.card !== null ? { undo: i.card, lift: true } : {}) });
   }
   // writing paused by the page's own Pause, by a stop of all AI or by a used-up plan: the same state the rows under "Tailoring" show. A job the
   // guard also lists (stopped alone with `oj.mjs stop`) is listed once, from the guard's item (its Resume goes on with the writing).
@@ -59,7 +63,7 @@ export function groupsOf(t: T, locale: "zh" | "en", s: GuardState): Group[] {
   for (const p of s.tailorPaused ?? []) {
     if (items.some((i) => i.kind === "tailor" && i.card === p.card)) continue;
     rows.push({ key: `w:${p.card}`, kind: "tailor", card: p.card, name: listJobName(t, p, p.card), step: pausedWriteStep(t, p, clock(locale, p.at, s.timeZone), word),
-      paused: true, scope: { kind: "tailor", card: p.card }, writing: true });
+      paused: true, scope: { kind: "tailor", card: p.card }, writing: true, undo: p.card });
   }
   const groups: Group[] = [
     ...KNOWN.map((k) => ({ id: k, kind: k, title: kindTitle(t, k), rows: rows.filter((r) => r.kind === k), pausedAll: groupPaused.has(k) })),
@@ -150,6 +154,20 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
       : t("它刚刚自己做完了，没有东西要结束。", "It had just finished by itself, so there was nothing to end."));
     title.current?.focus();          // the line (and its button) is gone: keep the focus inside the list
   }
+  /** Take one job's tailoring back (the Apply page's Undo): nothing else is paused, stopped or resumed. */
+  async function undoOne(key: string, card: number, name: string, lift?: boolean) {
+    setBusy(key); setErr(null); setNotice(null);
+    const r = await press({ cardId: card }, "undo");
+    // its tailoring is gone now, so lifting the stop of this one job starts nothing
+    const lifted = r.ok && lift ? (await resumeAi({ kind: "tailor", card })).ok : true;
+    await Promise.all([refreshGuard(), poll()]);
+    setBusy(null);
+    if (!r.ok) { setErr(key + ":u"); return; }
+    // taken back, but the stop of this job is still on: said on its line, which stays (pressing again lifts it)
+    if (!lifted) { setErr(key + ":l"); return; }
+    setNotice(t(`已撤销「${name}」，不再定制。别的 AI 照常。`, `Took back ${name}: it is no longer being tailored. Other AI goes on as usual.`));
+    title.current?.focus();          // the line (and its button) is gone: keep the focus inside the list
+  }
   async function skip(key: string) {
     setBusy(key); setErr(null); setNotice(null);
     const r = await skipMail();
@@ -168,7 +186,8 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
     else title.current?.focus();          // the line (and its button) is gone: keep the focus inside the list
   }
   const errText = (e: string) => e.endsWith(":p") ? t("没暂停成，再点一次。", "Not paused; press again.") : e.endsWith(":s") ? t("没跳过成，再点一次。", "Not skipped; press again.")
-    : e.endsWith(":d") ? t("没关掉，再点一次。", "Not closed; press again.") : e.endsWith(":e") ? t("没结束成，再点一次。", "Not ended; press again.")
+    : e.endsWith(":d") ? t("没关掉，再点一次。", "Not closed; press again.") : e.endsWith(":e") ? t("没结束成，再点一次。", "Not ended; press again.") : e.endsWith(":u") ? t("没撤销成，再点一次。", "Not taken back; press again.")
+    : e.endsWith(":l") ? t("已撤销，不再定制；但这一项的暂停没去掉，再点一次「撤销」。", "Taken back, no longer tailored; but its pause is still on. Press Undo again.")
     // writing could not go on (no AI tool found, no experience yet...): the same words as the row's
     : whyNotMade(t, errCode)?.text ?? t("没继续成，再点一次。", "Not resumed; press again.");
   const cuts = state.interrupted ?? [];
@@ -220,6 +239,7 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
                     {r.scope && (r.paused
                       ? !state.stopped && <button type="button" disabled={busy === r.key} aria-label={`${t("继续", "Resume")}: ${r.name}`} onClick={() => act(r.key, r.scope!, false, r.writing)} className={`w-full sm:w-auto ${btn.secondarySm}`}>{busy === r.key ? t("正在继续…", "Resuming…") : t("继续", "Resume")}</button>
                       : <button type="button" disabled={busy === r.key} aria-label={`${t("暂停", "Pause")}: ${r.name}`} onClick={() => act(r.key, r.scope!, true)} className={`w-full sm:w-auto ${btn.secondarySm}`}>{busy === r.key ? t("正在暂停…", "Pausing…") : t("暂停", "Pause")}</button>)}
+                    {r.undo !== undefined && <button type="button" disabled={busy === r.key} aria-label={`${t("撤销", "Undo")}: ${r.name}`} onClick={() => undoOne(r.key, r.undo!, r.name, r.lift)} className={`w-full sm:w-auto ${btn.secondarySm}`} data-undo-tailor={r.undo}>{busy === r.key ? t("正在撤销…", "Undoing…") : t("撤销", "Undo")}</button>}
                   </li>
                 ))}
               </ul>

@@ -136,6 +136,28 @@ test("on the server: the address refuses a bad request, and the list's button en
   const after = await until(async () => { const st = await state(); return st.running.length === 1 && st.tailorPaused.length === 1 ? st : null; }, "one is left");
   assert.deepEqual([after.stopped, after.stoppedItems, after.running[0].runId, after.tailorPaused[0].card], [false, [], runB.runId, a]);
   assert.equal(s.calls("writer").filter((c) => alive(c.pid)).length, 1);
+
+  // the paused job's own "撤销" in the list: that job's tailoring is taken back, the other one goes on being written
+  await t.test("撤销 on a paused job takes back that job alone", { skip: chromium ? false : "playwright is not installed" }, async () => {
+    const browser = await chromium.launch({ headless: true, args: ["--use-mock-keychain", "--password-store=basic"] });
+    try {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } }), page = await ctx.newPage(), errors = [];
+      await ctx.addCookies([{ name: "lang", value: "zh", url: base }]);
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.goto(`${base}/privacy`, { waitUntil: "networkidle" });
+      await page.locator("[data-ai-count]").click();
+      const panel = page.locator("[data-ai-running]");
+      await panel.locator(`[data-undo-tailor="${a}"]`).waitFor();
+      assert.equal(await panel.locator(`[data-undo-tailor="${b}"]`).count(), 1, "the running one has it too");
+      await panel.locator(`[data-undo-tailor="${a}"]`).click();
+      await panel.getByText(/已撤销「.+」，不再定制。别的 AI 照常。/).waitFor();
+      assert.equal(await panel.locator(`[data-undo-tailor="${a}"]`).count(), 0, "its line is gone");
+      assert.deepEqual(errors, []);
+    } finally { await browser.close(); }
+    const st = await state();
+    assert.deepEqual([st.stopped, st.stoppedItems, st.tailorPaused, st.running.map((r) => r.runId)], [false, [], [], [runB.runId]], "nothing else was stopped or paused");
+    assert.notEqual((await (await fetch(`${base}/api/cards/${a}`)).json()).stage, "tailoring");
+  });
   s.go();
   await until(async () => (await (await fetch(`${base}/api/cards/${b}`)).json()).stage === "ready", "the other one finishes and is kept");
   const log = (await (await fetch(`${base}/api/guard/log?days=3650`)).json()).items.filter((i) => i.action === "tailor");

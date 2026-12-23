@@ -15,6 +15,23 @@ import { FUNCTION, SPONSOR_ORDER } from "./labels";
 export const PAGE_SIZE = 30;
 /** Longest texts read from the address (the search page's own limits). */
 export const LIMITS = { q: 80, company: 80, place: 60 } as const;
+/** Several places may be chosen at once: the address holds them in one `place`, joined by ";" ("Chicago, IL;NY;remote"). No place
+ *  name holds a ";". At most MAX_PLACES of them, each cut at LIMITS.place. */
+export const PLACE_SEP = ";";
+export const MAX_PLACES = 8;
+/** The places of one `place` value, each trimmed, empty ones and repeats left out. "any" anywhere among them is "any" alone. */
+export function placeParts(place: string): string[] {
+  const out: string[] = [];
+  for (const raw of place.split(PLACE_SEP)) {
+    const v = raw.trim().slice(0, LIMITS.place).trim();
+    if (!v) continue;
+    if (v.toLowerCase() === "any") return ["any"];
+    if (!out.some((x) => x.toLowerCase() === v.toLowerCase())) out.push(v);
+    if (out.length >= MAX_PLACES) break;
+  }
+  return out;
+}
+export const joinPlaces = (parts: string[]) => parts.join(PLACE_SEP);
 /** The most pages the address may name: with 30 a page this is far past the size of the pool. */
 export const MAX_PAGE = 5000;
 
@@ -23,7 +40,8 @@ export type LibraryViewName = "list" | "skipped";
 export type LibraryFilters = {
   q: string;                // job keyword (title); Chinese or English, lib/vocab.ts searchPlan reads both
   company: string;          // company name
-  place: string;            // "" | "any" | "NY" | "remote" | a region id | "Chicago, IL" (a typed text the page resolves first)
+  place: string;            // "" | "any" | "NY" | "remote" | a region id | "Chicago, IL" (a typed text the page resolves first), or several of
+                            // these joined by ";" (placeParts): a job in any one of them is in
   sponsor: string;          // "" | "any" | "ok" | "opt" | a key of SPONSOR_ORDER
   fn: string;               // "" | "any" | a key of FUNCTION
   level: "" | "all";        // "" = the profile's kind of job and level, "all" = no limit
@@ -53,13 +71,13 @@ const SPONSORS = new Set(["any", "ok", "opt", ...SPONSOR_ORDER]);
  *  here, so it keeps showing what it showed; an empty value in a library address means "my setting"). */
 export function readLibraryQuery(raw: Raw): LibraryQuery {
   const sponsor = first(raw, "sponsor"), fn = first(raw, "fn"), level = first(raw, "level"), sort = first(raw, "sort");
-  const place = text(first(raw, "place"), LIMITS.place);
+  const place = joinPlaces(placeParts(text(first(raw, "place"), (LIMITS.place + 1) * MAX_PLACES)));
   const p = Number(first(raw, "p")), snap = first(raw, "s");
   return {
     filters: {
       q: text(first(raw, "q"), LIMITS.q),
       company: text(first(raw, "company"), LIMITS.company),
-      place: place.toLowerCase() === "any" ? "any" : place,
+      place,
       sponsor: SPONSORS.has(sponsor) ? sponsor : "",
       fn: fn === "any" || Object.hasOwn(FUNCTION, fn) ? fn : "",
       level: level === "all" ? "all" : "",
