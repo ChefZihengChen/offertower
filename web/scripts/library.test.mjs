@@ -543,6 +543,18 @@ test("filterWhere hands over its conditions and values: every $n has a value and
   }
 });
 
+test("several places: a job in any one of them, nothing else; the same as the places one by one together", async () => {
+  const ca = keys((await everything(D, { place: "CA" })).rows), wa = keys((await everything(D, { place: "WA" })).rows), remote = keys((await everything(D, { place: "remote" })).rows);
+  assert.ok(ca.length && wa.length && remote.length);
+  const both = await everything(D, { place: "CA;WA;remote" });
+  sameSet(keys(both.rows), [...new Set([...ca, ...wa, ...remote])], "CA, WA and remote together");
+  assert.ok(both.rows.every((r) => r.states.includes("CA") || r.states.includes("WA") || r.workplace === "remote"));
+  // a city and a state; "any" among them lifts the place
+  const city = keys((await everything(D, { place: "New York, NY;CA" })).rows);
+  sameSet(city, [...new Set([...keys((await everything(D, { place: "New York, NY" })).rows), ...ca])]);
+  assert.equal((await everything(D, { place: "CA;any" })).rows.length, (await everything(D, { place: "any" })).rows.length);
+});
+
 test("a place the page could not read finds no job (never every job)", async () => {
   const r = await libraryPage({ userId: A, filters: { place: "Nowhereville" }, now: NOW });
   assert.equal(r.total, 0);

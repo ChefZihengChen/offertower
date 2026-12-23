@@ -307,13 +307,15 @@ test("facts kept in Chinese: titles are translated, ranks, honours and dates are
       content: { statement: "2024年6月到9月在 Brightline Retail 上海做数据分析实习生", org: "Brightline Retail", role: "数据分析实习生", start: "2024-06", end: "2024-09", numbers: [], quote: "去年夏天在 Brightline 实习" } },
     { id: 3, kind: "accomplishment", section: "Brightline Retail", source_turn: 1, confirmed: true,
       content: { statement: "用 Tableau 和 SQL 做了每周销售看板，6 个区域经理在用", org: "Brightline Retail", role: "销售看板", start: null, end: null, numbers: ["6"], quote: "做了个看板，6 个区域经理每周看" } },
+    // the skills section lists only the user's own list of skills (a bullet's tool is no skill they listed)
+    { id: 4, kind: "skill", section: null, source_turn: 1, confirmed: true, content: { statement: "Tableau、SQL", org: null, role: null, start: null, end: null, numbers: [], quote: "Tableau、SQL" } },
   ];
   const r = () => ({
     education: [{ school: "Lakeview University", degree: "M.S. in Business Analytics", location: null, start: "Sep 2025", end: "May 2027", details: [], fact_ids: [1] }],
     experience: [{ org: "Brightline Retail", title: "Data Analyst Intern", location: "Shanghai, China", start: "Jun 2024", end: "Sep 2024", bullets: [
       { heading: "Sales Reporting", text: "Built a weekly sales dashboard in Tableau and SQL used by 6 regional managers.", fact_ids: [3] }] }],
     projects: [],
-    skills: [{ category: "Tools", items: ["Tableau", "SQL"], fact_ids: [3] }],
+    skills: [{ category: "Tools", items: ["Tableau", "SQL"], fact_ids: [4] }],
   });
   const whoZh = { ...who, resume_header: { ...header, location: "" } };
   // Shanghai is written 上海 in the facts: the city stands in English, the country they did not write goes; another city goes too
@@ -465,4 +467,54 @@ test("why a job did not start from the base: the lines that no longer fit, or no
   assert.ok(why.every((i) => i.problem.zh && i.problem.en));
   assert.ok(why.some((i) => /Brightline Retail/.test(i.where)), JSON.stringify(why));
   assert.deepEqual(R.startingResume({ ...tailored(), mode: "agent" }, left, who), R.plainResume(left));
+});
+
+test("the skills section lists only the user's own list of skills, word for word: a word from a bullet or a project is refused", () => {
+  // the product owner's real test (2026-12-22): "Data modelling" stood in the skills of a tailored resume because a bullet said it
+  const more = [...facts, { id: 11, kind: "accomplishment", section: "Brightline Retail", source_turn: 1, confirmed: true,
+    content: { statement: "Did data modelling for the weekly sales tables.", org: "Brightline Retail", role: "Sales tables", start: null, end: null, numbers: [], quote: "Did data modelling for the weekly sales tables." } }];
+  const withSkill = (items, category = "Tools") => edit((r) => { r.skills = [{ category, items, fact_ids: [9] }]; });
+  assert.deepEqual(problems(withSkill(["Python", "SQL", "Tableau"]), more), []);
+  assert.match(problems(withSkill(["Python", "Data modelling"]), more).join("\n"), /Not in your own list of skills \(only in a bullet or a project\): Data modelling/);
+  // a project's model is not a skill either
+  assert.match(problems(withSkill(["Customer churn model"]), more).join("\n"), /Not in your own list of skills/);
+  // nowhere at all: the old message
+  assert.match(problems(withSkill(["Snowflake"]), more).join("\n"), /Skills not in your facts: Snowflake/);
+  // the languages line stands on the language fact
+  assert.deepEqual(problems(edit((r) => { r.skills = [{ category: "Languages", items: ["Mandarin (native)", "English (fluent)"], fact_ids: [10] }]; }), more), []);
+  // a kind of the user's own named as tools counts as their list
+  const own = [...more, { id: 12, kind: "other", section: null, source_turn: 1, confirmed: true, content: { statement: "Power BI", category: "Tools", org: null, role: null, start: null, end: null, numbers: [], quote: "Power BI" } }];
+  assert.deepEqual(problems(withSkill(["Power BI"]), own), []);
+  // the group's name is held too, when the check knows the tool names (the app always passes them)
+  const named = R.check(withSkill(["Python"], "Data Modeling & Tools"), more, who, { today: "2026-12-17", skillsIn: (s) => (/data model(l)?ing/i.test(s) ? ["Data Modeling"] : []) });
+  assert.match(named.map((i) => i.problem.en).join("\n"), /The group's name names skills you did not list: Data Modeling/);
+});
+
+test("a tailored resume's skills come from the base resume word for word: in the facts but not in the base resume is refused", () => {
+  const base = { skills: [{ category: "Tools", items: ["Python", "SQL"], fact_ids: [9] }, { category: "Languages", items: ["Mandarin (native)"], fact_ids: [10] }] };
+  const withSkill = (items) => edit((r) => { r.skills = [{ category: "Data", items, fact_ids: [9] }]; });
+  assert.deepEqual(R.notInBase(withSkill(["SQL", "python"]), base), [], "left out, reordered, regrouped: fine; case and spacing do not count");
+  // Tableau is in the user's skill fact (check() passes it), but the base resume does not list it
+  assert.deepEqual(problems(withSkill(["Tableau"])), []);
+  assert.match(R.notInBase(withSkill(["SQL", "Tableau"]), base).map((i) => i.problem.en).join("\n"), /Not in the skills of your base resume: Tableau\./);
+  // a level changed is another item: "Mandarin" for "Mandarin (native)"
+  assert.equal(R.notInBase(withSkill(["Mandarin"]), base).length, 1);
+  // no base resume, or one without skills: the user's own list of skills decides (check)
+  assert.deepEqual([R.notInBase(withSkill(["Tableau"]), null), R.notInBase(withSkill(["Tableau"]), { skills: [] })], [[], []]);
+});
+
+test("a base line written as one item is a list; an old base that does not hold any more is not copied from; a certificate filed as an award is a skill", () => {
+  const withSkill = (items) => edit((r) => { r.skills = [{ category: "Data", items, fact_ids: [9] }]; });
+  const one = { skills: [{ category: "Skills", items: ["Python, SQL, Tableau, Excel"], fact_ids: [9] }] };
+  assert.deepEqual(R.notInBase(withSkill(["Python", "Excel"]), one), [], "the job needs only two of them");
+  assert.deepEqual(R.notInBase(withSkill(["Python, SQL, Tableau, Excel"]), one), []);
+  assert.equal(R.notInBase(withSkill(["Python", "Snowflake"]), one).length, 1);
+  // a base the user's AI wrote before the rule, with a skill from a bullet: the job starts from the facts instead, so it is not the one copied from
+  const old = { ...tailored(), mode: "agent", skills: [{ category: "Tools", items: ["Python", "Customer churn model"], fact_ids: [9] }] };
+  assert.equal(R.baseToCopy(old, facts, who), null);
+  const good = { ...tailored(), mode: "agent", skills: [{ category: "Tools", items: ["Python", "SQL"], fact_ids: [9] }] };
+  assert.deepEqual(R.baseToCopy(good, facts, who)?.skills.flatMap((g) => g.items), ["Python", "SQL"]);
+  assert.equal(R.baseToCopy({ ...good, mode: "no_ai" }, facts, who), null, "one made from the facts as written is not a base to copy from");
+  const cert = [...facts, { id: 13, kind: "award", section: null, source_turn: 1, confirmed: true, content: { statement: "AWS Certified Cloud Practitioner, 2025", org: null, role: null, start: null, end: null, numbers: [], quote: "AWS Certified Cloud Practitioner, 2025" } }];
+  assert.deepEqual(problems(edit((r) => { r.skills = [{ category: "Certifications", items: ["AWS Certified Cloud Practitioner"], fact_ids: [13] }]; }), cert), []);
 });

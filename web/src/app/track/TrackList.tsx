@@ -8,14 +8,16 @@ import { SampleTag } from "@/components/TailorAll";
 import { btn, chip, field, focusRing, option, tag } from "@/components/ui";
 import { tFor, type Locale, type T } from "@/lib/i18n";
 import { send } from "@/lib/labels";
-import type { HistoryLine, Stage, TrackItem } from "@/lib/track-core";
+import type { HistoryLine, Proposal, Stage, TrackItem } from "@/lib/track-core";
 import {
-  countOf, dateLabel, dayOf, emptyText, FILTERS, filterName, hasDate, isActive, mailChangeText, mailUndoneText, recordLines, reminderText, shortDate,
-  STAGE, STAGE_LIST, stageName, titleWord, unsureHint, unsureTag, visible, without, type Counts, type Filter,
+  countOf, dateLabel, dayOf, emptyText, FILTERS, filterName, hasDate, isActive, mailChangeText, mailMoveText, mailUndoneText, recordLines, reminderText, shortDate,
+  STAGE, STAGE_LIST, stageName, titleWord, unsureHint, unsureTag, UPDATES_JUMP, visible, without, type Counts, type Filter,
 } from "./track-text";
+import { Updates } from "./Updates";
 
-// The list on /track (docs/specs/投递跟进_设计.md sections 3 and 3.5): "to follow up" on top, the filters with their counts,
-// a search, then one row per applied job with a dropdown for its stage. A row opens in place for its date, next step,
+// The list on /track (docs/specs/投递跟进_设计.md sections 3 and 3.5): the card of updates on top (Updates.tsx: the emails to
+// pick, what email changed, what to follow up, in one card of a fixed height), the filters with their counts, a search, then
+// one row per applied job with a dropdown for its stage. A row opens in place for its date, next step,
 // notes and record. Every change is saved at once and can be taken back from the note at the bottom.
 
 type Toast = { text: string; undo?: () => void };
@@ -28,8 +30,8 @@ const netText = (t: T) => t("网络不通，请检查网络后再试一次。", 
 
 /** empty: what the page shows when nothing is applied. It is drawn here, not by the page, so that the note at the bottom
  *  (and its "Undo") stays when the last job is taken back. */
-export function TrackList({ locale, items, counts, today, tz, empty }: {
-  locale: Locale; items: TrackItem[]; counts: Counts; today: string; tz: string; empty: ReactNode;
+export function TrackList({ locale, items, counts, today, tz, empty, proposals = [], stageAt = {} }: {
+  locale: Locale; items: TrackItem[]; counts: Counts; today: string; tz: string; empty: ReactNode; proposals?: Proposal[]; stageAt?: Record<number, string>;
 }) {
   const t = tFor(locale);
   const router = useRouter();
@@ -46,7 +48,6 @@ export function TrackList({ locale, items, counts, today, tz, empty }: {
     return p && p.base === i.stage ? { ...i, stage: p.stage } : i;
   });
   const shown = visible(rows, filter, search);
-  const remind = rows.filter((i) => i.reminder);
   // "Open" also shows the jobs an email just closed (rejected) while their mark is up: its count says so too
   // The numbers are counted from the rows as shown, so a stage the user just picked moves its job between the numbers at once
   // (the server's `counts` are the same numbers for the rows as drawn; `counts.remind` stays the server's: a reminder depends on dates it knows)
@@ -91,8 +92,10 @@ export function TrackList({ locale, items, counts, today, tz, empty }: {
     if (on ?? !n.has(id)) n.add(id); else n.delete(id);
     return n;
   });
+  /** From the card of updates: the job's row, opened and in view. The filter goes to one that shows it. */
   function jumpTo(id: number) {
-    setFilter("remind");
+    const row = rows.find((i) => i.id === id);
+    setFilter((f) => (row && visible([row], f, "").length ? f : row && visible([row], "active", "").length ? "active" : "all"));
     setSearch("");
     toggle(id, true);
     // Scroll to the row (no sliding when the system asks for less motion), then put the keyboard focus on its "Hide"
@@ -119,7 +122,7 @@ export function TrackList({ locale, items, counts, today, tz, empty }: {
   }
 
   /** "Undo" on the mark of a change the daily email check made: that change goes back, and that email never changes the job again. */
-  async function undoMail(i: TrackItem) {
+  async function undoMail(i: TrackItem, fromCard = false) {
     if (!i.mail_change) return;
     const r = await send(`/api/track/updates/${i.mail_change.id}`, { action: "undo" });
     setPicked((o) => without(o, i.id));
@@ -128,8 +131,10 @@ export function TrackList({ locale, items, counts, today, tz, empty }: {
       : t("没撤销成，请再试一次。", "Not undone. Please try again.") });
     router.refresh();
     window.dispatchEvent(new Event(MAIL_CHANGED));   // the line at the top ("updated 2, undone 1") follows right away
-    // the mark (and its button) is gone: the keyboard focus goes to the row, not to the top of the page
-    window.setTimeout(() => document.getElementById(`job-${i.id}`)?.querySelector<HTMLButtonElement>("[data-row-toggle]")?.focus({ preventScroll: true }), 80);
+    // the mark (and its button) is gone: the keyboard focus goes to the row, not to the top of the page; from the card of
+    // updates it stays in the card (its tab's list), not on a row far below
+    window.setTimeout(() => (fromCard ? document.getElementById("updates-panel-mail")
+      : document.getElementById(`job-${i.id}`)?.querySelector<HTMLButtonElement>("[data-row-toggle]"))?.focus({ preventScroll: true }), 80);
   }
 
   /** The dropdown. False when it was not saved (the row then says so, and the dropdown goes back). */
@@ -174,30 +179,12 @@ export function TrackList({ locale, items, counts, today, tz, empty }: {
       </div>
     </div>
   );
-  if (items.length === 0) return <div>{empty}{note}</div>;
+  const updates = <Updates locale={locale} proposals={proposals} stageAt={stageAt} rows={rows} today={today} tz={tz} onJump={jumpTo} onUndoMail={undoMail} />;
+  if (items.length === 0) return <div>{updates}{empty}{note}</div>;
 
   return (
     <div>
-      {remind.length > 0 && (
-        <section data-follow-up className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-          <h2 className="font-semibold">{t(`该跟进了 ${remind.length} 个`, `${remind.length} to follow up`)}</h2>
-          <ul className="-mx-2 mt-2 space-y-0.5">
-            {remind.map((i) => (
-              <li key={i.id}>
-                {/* the whole line is a button: underlined company, a › at the end and a darker line on hover say so */}
-                <button type="button" onClick={() => jumpTo(i.id)} aria-label={`${jobName(t, i)}${t("：", ": ")}${reminderText(t, i, today)}`}
-                  className={`group flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-amber-100 ${focusRing}`}>
-                  <span className="min-w-0 flex-1 break-words">
-                    <b className="font-medium underline decoration-amber-400 underline-offset-2 group-hover:decoration-amber-800">{companyWord(t, i.company)}</b> · {titleWord(t, i.title)}{t("：", ": ")}{reminderText(t, i, today)}
-                  </span>
-                  <span aria-hidden className="shrink-0 text-amber-800">›</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-2 text-sm text-amber-900">{t("点一行，跳到下面那个岗位并展开。", "Click one to jump to it below and open it.")}</p>
-        </section>
-      )}
+      {updates}
 
       <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:items-start">
         {/* the filters wrap onto more lines in a narrow window instead of scrolling sideways */}
@@ -264,68 +251,71 @@ function Row({ locale, item: i, today, tz, open, onToggle, focusDate, onFocused,
   }
 
   return (
-    <li id={`job-${i.id}`} data-track-row={i.id} className={i.stage === "dropped" || i.stage === "rejected" ? "bg-slate-50/60" : ""}>
-      <div className="px-4 py-3 sm:flex sm:items-center sm:gap-4">
-        <button type="button" onClick={onToggle} aria-expanded={open} className="block min-w-0 text-left sm:flex-1">
-          <span className="block font-medium break-words">
-            {companyWord(t, i.company)}
-            {i.ats === "sample" && <SampleTag locale={locale} className="ml-2" />}
-          </span>
-          <span className="block text-sm break-words text-slate-700">{titleWord(t, i.title)}</span>
-        </button>
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:mt-0 sm:shrink-0">
+    <li id={`job-${i.id}`} data-track-row={i.id} className={i.stage === "dropped" || i.stage === "rejected" ? "bg-slate-50/70" : ""}>
+      <div className="px-4 py-3 sm:flex sm:items-start sm:gap-4">
+        <div className="min-w-0 sm:flex-1">
+          <button type="button" onClick={onToggle} aria-expanded={open} className={`block min-w-0 rounded-sm text-left ${focusRing}`}>
+            <span className={`block font-medium break-words ${i.stage === "dropped" || i.stage === "rejected" ? "text-slate-600" : "text-slate-900"}`}>
+              {companyWord(t, i.company)}
+              {i.ats === "sample" && <SampleTag locale={locale} className="ml-2" />}
+            </span>
+            <span className="block text-sm break-words text-slate-600">{titleWord(t, i.title)}</span>
+          </button>
+          {(attention || reminder) && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+              {attention && <span className={reminder ? (reminder.kind === "due_past" ? "font-medium text-rose-700" : "font-medium text-amber-800") : "text-slate-600"}>{attention}</span>}
+              {reminder?.kind === "quiet" && (
+                <button type="button" disabled={busy} onClick={async () => { if (await act({ action: "snooze" })) setSnoozed(true); }}
+                  className={btn.secondarySm}>{t("再等两周", "Wait two more weeks")}</button>
+              )}
+              {reminder?.kind === "due_past" && (
+                <button type="button" disabled={busy} onClick={() => act({ action: "edit", due_on: "" })}
+                  className={btn.text}>{t("清掉日期", "Clear the date")}</button>
+              )}
+            </div>
+          )}
+          {/* the mark of the daily email check: short (the move and the day; the email's subject on hover and in the card of updates) */}
+          {mc && (
+            <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600" data-mail-change={mc.id} title={mailChangeText(t, mc, today)}>
+              <span className={tag.info}>{t("邮件自动改的", "Changed from email")}</span>
+              <span className="sr-only">{mailChangeText(t, mc, today)}</span>
+              <span aria-hidden>{mailMoveText(t, mc)}{mc.date ? ` · ${shortDate(mc.date, today)}` : ""}</span>
+              {mc.unsure && <><span className={tag.attention} title={unsureHint(t)}>{unsureTag(t)}</span><span className="sr-only">{t("：", ": ")}{unsureHint(t)}</span></>}
+              <button type="button" disabled={busy} data-mail-change-undo
+                onClick={async () => { setBusy(true); await onUndoMail(); setBusy(false); }}
+                aria-label={t(`撤销邮件自动改的：${jobName(t, i)}`, `Undo the change from email: ${jobName(t, i)}`)} className={btn.text}>{t("撤销", "Undo")}</button>
+            </p>
+          )}
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:mt-0 sm:shrink-0 sm:justify-end">
           {i.same_company > 1 && realCompany(i.company) && (
-            <button type="button" onClick={onCompany} className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600 hover:bg-slate-200">
+            <button type="button" onClick={onCompany} className={`rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600 hover:bg-slate-200 ${focusRing}`}>
               {t(`这家投了 ${i.same_company} 个`, `${i.same_company} at this company`)}
             </button>
           )}
           {i.pending > 0 && (
-            <a href="#confirm" className={`rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-900 ring-1 ring-amber-300 ${focusRing}`}>
+            <a href="#confirm" onClick={(e) => { e.preventDefault(); window.dispatchEvent(new CustomEvent(UPDATES_JUMP, { detail: "pick" })); }}
+              className={`rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-900 ring-1 ring-amber-300 ${focusRing}`}>
               {i.pending === 1 ? t("有封邮件要你选一下 ↑", "An email needs you ↑") : t(`有 ${i.pending} 封邮件要你选一下 ↑`, `${i.pending} emails need you ↑`)}
             </a>
           )}
+          <span className="text-xs text-slate-500 tabular-nums">
+            {t(`${applied} 投`, `Applied ${applied}`)}{changed !== applied && <> · {t(`${changed} 改`, `Changed ${changed}`)}</>}
+          </span>
           <label className="flex items-center gap-1.5">
             <select value={i.stage} disabled={busy} data-stage-select aria-label={t(`状态：${jobName(t, i)}`, `Status: ${jobName(t, i)}`)}
               onChange={async (e) => { setBusy(true); setErr(""); const ok = await onStage(e.target.value as Stage); setBusy(false); if (!ok) setErr(t("没存上，请再试一次。", "Not saved. Please try again.")); }}
               title={STAGE[i.stage].hint[locale]}
-              className={`rounded-md border border-slate-300 py-1 pl-2 pr-7 text-sm disabled:opacity-60 ${STAGE[i.stage].tone}`}>
+              className={`min-h-10 min-w-[6.5rem] rounded-md border border-slate-300 py-1 pl-2.5 pr-7 text-sm font-medium disabled:opacity-60 sm:min-h-8 ${focusRing} ${STAGE[i.stage].tone}`}>
               {STAGE_LIST.map((s) => <option key={s} value={s} title={STAGE[s].hint[locale]}>{stageName(t, s)}</option>)}
             </select>
           </label>
-          <span className="text-xs text-slate-500">
-            {t(`${applied} 投`, `Applied ${applied}`)}{changed !== applied && <> · {t(`${changed} 改`, `Changed ${changed}`)}</>}
-          </span>
           <button type="button" onClick={onToggle} aria-expanded={open} data-row-toggle aria-label={open ? t(`收起详情：${jobName(t, i)}`, `Hide details: ${jobName(t, i)}`) : t(`展开详情：${jobName(t, i)}`, `Show details: ${jobName(t, i)}`)}
-            className={`ml-auto inline-flex min-h-10 items-center gap-1 rounded-md px-2 text-sm text-slate-700 hover:bg-slate-100 sm:min-h-8 ${focusRing}`}>
+            className={`ml-auto inline-flex min-h-10 items-center gap-1 rounded-md px-2 text-sm text-slate-700 hover:bg-slate-100 sm:ml-0 sm:min-h-8 ${focusRing}`}>
             {open ? t("收起", "Hide") : t("详情", "Details")}<span aria-hidden>{open ? "▾" : "▸"}</span>
           </button>
         </div>
       </div>
-      {(attention || reminder) && (
-        <div className="-mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pb-3 text-sm">
-          {attention && <span className={reminder ? "text-amber-800" : "text-slate-600"}>{attention}</span>}
-          {reminder?.kind === "quiet" && (
-            <button type="button" disabled={busy} onClick={async () => { if (await act({ action: "snooze" })) setSnoozed(true); }}
-              className={btn.secondarySm}>{t("再等两周", "Wait two more weeks")}</button>
-          )}
-          {reminder?.kind === "due_past" && (
-            <button type="button" disabled={busy} onClick={() => act({ action: "edit", due_on: "" })}
-              className={btn.text}>{t("清掉日期", "Clear the date")}</button>
-          )}
-        </div>
-      )}
-      {mc && (
-        <p className="-mt-1.5 break-words px-4 pb-3 text-sm text-slate-600" data-mail-change={mc.id}>
-          {mailChangeText(t, mc, today)}
-          {mc.unsure && (
-            <>{" · "}<span className={tag.attention} title={unsureHint(t)}>{unsureTag(t)}</span><span className="sr-only">{t("：", ": ")}{unsureHint(t)}</span></>
-          )}
-          {" · "}
-          <button type="button" disabled={busy} data-mail-change-undo
-            onClick={async () => { setBusy(true); await onUndoMail(); setBusy(false); }}
-            aria-label={t(`撤销邮件自动改的：${jobName(t, i)}`, `Undo the change from email: ${jobName(t, i)}`)} className={btn.text}>{t("撤销", "Undo")}</button>
-        </p>
-      )}
       {err && <p className="px-4 pb-2 text-sm text-rose-700" role="alert">{err}</p>}
       {open && <Details locale={locale} item={i} today={today} tz={tz} focusDate={focusDate} onFocused={onFocused} onUnapply={onUnapply} onUndo={onUndo} />}
     </li>

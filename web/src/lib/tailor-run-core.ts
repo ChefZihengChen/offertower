@@ -69,6 +69,10 @@ export type TailorTask = {
   gaps_language?: string;
   /** the form has a place for a cover letter: one is written with the rest */
   cover_letter?: boolean;
+  /** the two answers of our own (why_company, why_role) are written: only when the form's questions are not known (lib/needs.ts). Left out: written (as before) */
+  why_answers?: boolean;
+  /** what the application asks for (lib/needs.ts), as task get gives it: shown to the writer first */
+  needs?: unknown;
   /** questions on work authorization or sponsorship in words the app's rules do not know: what they ask is told by a call of its own (legalInput) */
   legal_questions?: { questions: LegalQuestion[] };
   /** would the app's check take this written answer? (lib/agent.ts answerFits: that check is not loaded here) */
@@ -92,8 +96,10 @@ export type Passed = { sig: string; why: string; unsure?: true; round: number; f
 /** tasks.auto_draft: everything needed to go on after a pause, a restart or a failed call. facts: what the facts were then. */
 export type RunState = { v: 1; next: "review" | "submit" | "fix"; round: number; draft: DraftBody; problems: Problem[]; passed: Passed[]; fails: Record<string, number>; facts?: string; legal?: LegalSaid[] };
 
-/** The written answers every pack may have beside the form's own questions. */
+/** The written answers a pack may have beside the form's own questions. */
 const OPEN_KEYS = ["why_company", "why_role", "cover_letter"] as const;
+/** Does this application ask for it (lib/needs.ts)? The letter only where the form takes one; the two of our own only when the form's questions are not known. */
+const wants = (t: TailorTask, k: (typeof OPEN_KEYS)[number]) => (k === "cover_letter" ? !!t.cover_letter : t.why_answers !== false);
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const list = <T = Record<string, unknown>>(v: unknown): T[] => (Array.isArray(v) ? v.filter((x) => isObj(x)) as T[] : []);
@@ -153,7 +159,7 @@ export const writerSystem = (t: TailorTask) =>
   + "The message has \"writing\": the user's own list of how the resume and the written answers are written. Write by it; where it clashes with the rules above, the rules win.";
 
 // writing: the user's list is the writer's alone, and it goes in the message (stdin), not in the system text, which on Claude Code is on the command line
-const taskInput = (t: TailorTask) => ({ gaps_language: t.gaps_language, job: t.job, posting: t.posting, facts: t.facts, needs_english: t.needs_english, base_resume: t.base_resume, questions: t.questions, resume_schema: t.resume_schema, writing: t.writing,
+const taskInput = (t: TailorTask) => ({ ...(t.needs ? { needs: t.needs } : {}), ...(t.why_answers !== undefined ? { why_answers: t.why_answers } : {}), gaps_language: t.gaps_language, job: t.job, posting: t.posting, facts: t.facts, needs_english: t.needs_english, base_resume: t.base_resume, questions: t.questions, resume_schema: t.resume_schema, writing: t.writing,
   ...(t.cover_letter ? { cover_letter: true } : {}) });
 
 export const writerInput = (t: TailorTask) => JSON.stringify(taskInput(t));
@@ -261,7 +267,7 @@ export function settle(d: DraftBody, t: TailorTask, gone = false): DraftBody {
   const whole = !!t.tidy && !!resume.education && !!resume.skills && !!resume.experience && !!resume.projects && [...resume.experience, ...resume.projects].every((g) => Array.isArray((g as { bullets?: unknown }).bullets));
   return {
     resume: (whole ? t.tidy!(resume as unknown as Resume, renderings) : resume) as Partial<Resume>,
-    ...(isObj(d.why_company) ? { why_company: said(d.why_company) } : {}), ...(isObj(d.why_role) ? { why_role: said(d.why_role) } : {}),
+    ...(t.why_answers !== false && isObj(d.why_company) ? { why_company: said(d.why_company) } : {}), ...(t.why_answers !== false && isObj(d.why_role) ? { why_role: said(d.why_role) } : {}),
     ...(t.cover_letter && isObj(d.cover_letter) ? { cover_letter: letter(d.cover_letter) } : {}),
     answers: list<Written & { id?: unknown; about?: unknown }>(d.answers).flatMap((a) => {
       const q = typeof a.id === "string" ? questions.get(a.id) : undefined;
@@ -563,7 +569,7 @@ export function refresh(s: RunState, t: TailorTask): RunState {
   const changed = s.facts !== factsNow(t);
   let draft = settle(s.draft, t, changed);
   // these are never left empty for the user to write (the writer gave none, or its facts are gone); the letter only where the form takes one
-  if (isObj(s.draft.resume) && s.next !== "fix") for (const k of OPEN_KEYS) if ((k !== "cover_letter" || t.cover_letter) && !str(draft[k]?.answer)) draft = safeVersion(draft, k, [], t, s.passed);
+  if (isObj(s.draft.resume) && s.next !== "fix") for (const k of OPEN_KEYS) if (wants(t, k) && !str(draft[k]?.answer)) draft = safeVersion(draft, k, [], t, s.passed);
   const lines = linesOf(draft, t), keys = new Set(lines.map((l) => l.key)), done = new Set(s.passed.map((p) => p.sig));
   const problems = changed ? s.problems.filter((p) => !p.key || keys.has(p.key)) : s.problems;
   const next = s.next === "submit" && lines.some((l) => l.wrong || !done.has(l.sig)) ? "review" : s.next === "fix" && !problems.length ? "review" : s.next;

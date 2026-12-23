@@ -276,3 +276,14 @@ test("the cache: kept while used, gone after the idle time, the oldest pushed ou
   c.drop();
   assert.equal(c.size, 0);
 });
+
+test("several places in one address: split, trimmed, repeats and empty ones left out, at most eight, 'any' alone", () => {
+  assert.deepEqual(C.placeParts(""), []);
+  assert.deepEqual(C.placeParts("Chicago, IL; NY ;;ny;remote"), ["Chicago, IL", "NY", "remote"]);
+  assert.deepEqual(C.placeParts("CA;any;NY"), ["any"]);
+  assert.equal(C.placeParts(Array.from({ length: 12 }, (_, i) => `City${i}, CA`).join(";")).length, C.MAX_PLACES);
+  const q = C.readLibraryQuery(new URLSearchParams("place=Chicago%2C%20IL%3BNY%3Bremote"));
+  assert.equal(q.filters.place, "Chicago, IL;NY;remote");
+  assert.equal(C.readLibraryQuery(new URLSearchParams("place=ANY")).filters.place, "any");
+  assert.equal(C.libraryQs(q), "place=Chicago%2C+IL%3BNY%3Bremote");
+});

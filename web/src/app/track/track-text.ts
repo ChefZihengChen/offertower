@@ -164,6 +164,18 @@ export function mailChangeText(t: T, c: Pick<MailChange, "from" | "to" | "date" 
     : date ? t(`依据 ${date} 的一封邮件`, `an email of ${date}`) : "";
   return `${first ? t("按投递确认信自动记的：", "Recorded from a confirmation email: ") : t("邮件自动改的：", "Changed from email: ")}${move}${from ? ` · ${from}` : ""}`;
 }
+/** The move alone, for the card of updates: "已投 → 面试" (a confirmation letter: "已投"). */
+export function mailMoveText(t: T, c: Pick<MailChange, "from" | "to">): string {
+  return c.from && c.from !== c.to ? `${stageName(t, c.from)} → ${stageName(t, c.to)}` : stageName(t, c.to);
+}
+/** What it rests on, short, for the card of updates: "12/16 的邮件「…」". Empty when the email left no date and no subject. */
+export function mailFromText(t: T, c: Pick<MailChange, "date" | "subject">, today: string): string {
+  const date = c.date ? shortDate(c.date, today) : "";
+  if (c.subject) return date ? t(`${date} 的邮件「${c.subject}」`, `email of ${date}: "${c.subject}"`) : t(`邮件「${c.subject}」`, `email: "${c.subject}"`);
+  return date ? t(`${date} 的一封邮件`, `an email of ${date}`) : "";
+}
+/** The event that opens a tab of the card of updates (detail: "pick" | "mail" | "remind") and brings it into view. */
+export const UPDATES_JUMP = "oj-track-updates";
 export const unsureTag = (t: T) => t("AI 拿不准", "AI unsure");
 export const unsureHint = (t: T) => t("看一眼那封邮件；不对就点撤销。", "Have a look at that email; if it's wrong, press Undo.");
 export const mailUndoneText = (t: T) => t("已撤销，以后这封信不会再改它。", "Undone. That email won't change it again.");

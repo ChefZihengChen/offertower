@@ -14,6 +14,7 @@ import { agentDrafts, openQuestions } from "@/app/apply/form-pack";
 import { bodyOf, COVER_KEY, COVER_LABEL, MAX_COVER } from "./cover";
 import { gapNotes } from "./gaps";
 import { isWorkdayKey } from "./workday-pack";
+import { needsOf, type Needs } from "./needs";
 import { baseInputs, keepBase, latestBase, STALE_BASE } from "./base";
 import { cardView, jobOf, packInputs } from "./cards";
 import { json, one, q } from "./db";
@@ -25,6 +26,7 @@ import { FUNCTION, PLACES, SEEKING, VISA } from "./labels";
 import { saveSourcedFacts, type NewFact } from "./onboard";
 import { fitOnePage, fitsOnePage } from "./pdf";
 import { MAX_FACTS, missingRequired } from "./required";
+import { baseToCopy, notInBase } from "./resume";
 import { answerAsks, answerClaims, answerFlags, asStored, asWritten, changesSince, check, datesLacking, filledIn, moment, needsEnglish, numbersClaimed, numbersIn, numbersSaid, oldDateIn, RESUME_RULES, RESUME_SCHEMA, startingResume, tidy } from "./resume";
 import { foreignIn, IN_ENGLISH } from "./resume-text.mjs";
 import { keywordsKept } from "./tailor-run-core";
@@ -316,12 +318,13 @@ the user on what would make the resume stronger, in gaps_language] }. Everything
 skill line lists the ids of the facts it rests on (fact_ids). Facts with needs_english: write their English in \
 "english": [{ "id", "en" }] in the same file; say exactly what the fact says. "review": the line-by-line review (review_rules), every line "ok".`;
 
-const RESULT_TAILOR = `Hand back one JSON file: { "resume": <shaped as resume_schema>, "keywords": [{ "jd", "resume" }] (jd: a term of \
+const RESULT_TAILOR = `First read "needs": what this application asks for (the resume, a cover letter or not, the form's questions, the two answers of \
+our own or not). Write exactly those, nothing it does not ask for and none of it left out. Hand back one JSON file: { "resume": <shaped as resume_schema>, "keywords": [{ "jd", "resume" }] (jd: a term of \
 the posting; resume: the user's words for it, copied word for word from the resume, several with commas between; no row for a term the user has nothing for: the app drops a row \
 that does not hold), "gaps": [{ "asks", "have", "lack", "fact_ids" }] (what the posting asks for and the user's facts do not fully show, for the user to read, in gaps_language with the posting's own terms left in English. \
 asks: what the posting wants, a few words. BEFORE you write that something is missing, go through ALL the facts for the same kind of work under another name: a reporting or attribution fact IS experience with metrics, dashboards and trackers. \
 have: what the user did that comes nearest, in a few words, only what the facts in fact_ids say, without "you have"; "" when no fact comes near. lack: only the part that is really missing. The app holds every gap against all the facts), "why_company": { "answer", "fact_ids" }, "why_role": { "answer", \
-"fact_ids" }, "cover_letter": { "answer", "fact_ids" } (only when the task has "cover_letter": true; leave it out otherwise. The letter's own paragraphs with an empty line between them, written as writing.answers says and by \
+"fact_ids" } (only when the task has "why_answers": true, that is when the form's own questions are not known; leave both out otherwise: a form that asks why, asks it in questions), "cover_letter": { "answer", "fact_ids" } (only when the task has "cover_letter": true; leave it out otherwise. The letter's own paragraphs with an empty line between them, written as writing.answers says and by \
 the same rules as why_company and why_role: the app puts "Dear Hiring Team," before it and the closing and the name after it, so write none of these, and no date or address), "answers": [{ "id", "answer", "fact_ids", "about" }] (one per question in questions, none left out, answered as writing.answers says; "" only \
 when it asks what only the user knows and the profile does not say, such as a salary or a start date, and then with "leave_to_user": true in that entry, which the page shows to the user in red. \
 A question with no entry, or with "" and neither that mark nor an "about" of personal, legal, sign or unsure, refuses the whole submit (missing_answers, with the questions it lacks)). Every answer says what its \
@@ -383,7 +386,11 @@ const NO_COMPANY = "The company's name is not known. Do not make one up and do n
 
 /** Is a cover letter written for this job? When its form has a place for one, optional or not. A Workday form cannot be read ahead: one is written, and
  *  the extension attaches it only where the form turns out to have a box for it. */
-const wantsLetter = (cover: boolean, form: Form | null, jobKey: string | null | undefined) => cover || (!form && isWorkdayKey(jobKey));
+/** What this application asks for, decided before anything is written (lib/needs.ts): the writer is given this list, and the submit keeps only what is on it. */
+export const needsFor = (cover: boolean, form: Form | null, jobKey: string | null | undefined, posting: string): Needs =>
+  needsOf({ formRead: !!form, formCover: cover, coverRequired: form?.questions.find((x) => x.kind === "cover" || x.source === "cover")?.required, workday: isWorkdayKey(jobKey), posting, fileLabels: (form?.questions ?? []).filter((x) => x.type === "file").map((x) => x.label) });
+const NEEDS_NOTE = "What this application asks for, worked out by the app from its form (or, when the form cannot be read, the usual set). Write exactly these: nothing it does not ask for, and every one it does. "
+  + "also: what the user brings themselves (a transcript, a portfolio): never write or invent it.";
 
 // The questions of the form on work authorization or sponsorship in words the app's rules do not know. An AI says what they ask, never the answer.
 const LEGAL_HOW = "Do not answer these and do not look up the user's status for them. Hand ONLY this list to a fresh subagent (none of the user's facts or profile) and let it say what each one asks; then hand its words in as \
@@ -441,7 +448,8 @@ export async function taskGet(userId: string, id: number, o: { byPage?: boolean 
   if (!pack) return needs("preparing", { retry_after_seconds: 10, message: "The app has not prepared this job yet (it reads the application form then). Open it on /apply or wait about 10 seconds, then run `task get` again." });
   const base = await latestBase(userId);
   const { asked, legal, cover } = await openQuestions(userId, t.card_id!, pack?.form ?? null);
-  return give({ ...common, ...(wantsLetter(cover, pack.form, c.job?.job_key) ? { cover_letter: true } : {}), ...(legal.length ? { legal_questions: { how: LEGAL_HOW, questions: legal } } : {}), job: { title: j.title, company: companyName(j.company), url: j.url ?? null, ...(companyName(j.company) ? {} : { company_note: NO_COMPANY }) }, posting: jd.slice(0, 16000), posting_note: UNTRUSTED,
+  const wanted = needsFor(cover, pack.form, c.job?.job_key, jd);
+  return give({ ...common, needs: { ...wanted, resume: true, questions: asked.length, note: NEEDS_NOTE }, why_answers: wanted.why_answers, ...(wanted.cover_letter ? { cover_letter: true } : {}), ...(legal.length ? { legal_questions: { how: LEGAL_HOW, questions: legal } } : {}), job: { title: j.title, company: companyName(j.company), url: j.url ?? null, ...(companyName(j.company) ? {} : { company_note: NO_COMPANY }) }, posting: jd.slice(0, 16000), posting_note: UNTRUSTED,
     // one written before the facts changed would show the AI the number the user has just corrected: then the facts as written, as for the job's own start
     base_resume: base ? startingResume(base.stale ? null : base.content, facts, p) : null, questions: asked, review_rules: REVIEW_RULES, result: RESULT_TAILOR });
 }
@@ -561,6 +569,21 @@ async function changedUnder(userId: string, t: TaskRow, body: Record<string, unk
 
 /** A result handed in: by the AI in a chat (run null), or by the page's own run (its number). The checks are the same.
  *  madeFrom: what the page's run had it reviewed against (cards.ts packInputs) and when it read that; from a chat, what is there at this moment. */
+// The product owner, 2026-12-22: "skills at most four lines, languages included". It is the default item r6 of the user's writing list (lib/writing.ts),
+// and the app holds it while that item stands as it is: a user who changed or deleted it writes by their own words.
+export const SKILL_LINES = 4;
+async function skillLines(userId: string, resume: Resume): Promise<Issue[]> {
+  if (resume.skills.length <= SKILL_LINES || !(await writing.unchanged(userId, "resume")).has("r6")) return [];
+  return [{ where: "skills", problem: { zh: `技能写了 ${resume.skills.length} 行，最多 ${SKILL_LINES} 行（语言那一行也算）：留下岗位用得上的和通用的，合并或去掉其余的。`,
+    en: `The skills take ${resume.skills.length} lines; at most ${SKILL_LINES}, the languages line included: keep what the job uses and the general ones, merge or leave out the rest.` } }];
+}
+
+/** The base resume whose skills a job's resume copies: the one taskGet handed over as base_resume (never one that does not hold any more), or null. */
+async function baseSkills(userId: string, facts: Fact[], who: Awaited<ReturnType<typeof getProfile>>) {
+  const b = await latestBase(userId);
+  return b && !b.stale ? baseToCopy(b.content, facts, who) : null;
+}
+
 export async function taskSubmit(userId: string, id: number, body: Record<string, unknown>, run: number | null = null, madeFrom?: { digest: string | null; read: string } | null, store: Store = plainly): Promise<Out> {
   const t = await taskOf(userId, id);
   if (!t) return { status: 404, body: { ok: false, code: "no_task", message: `There is no task ${id}.` } };
@@ -574,7 +597,11 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
   const eng = withEnglish(await getFacts(userId), body.english);
   const facts = eng.facts;
   let resume = asWritten(tidy(asStored(body.resume as Resume), facts, p), read);
-  const issues: Issue[] = [...eng.issues, ...check(resume, facts, p, { skillsIn, english: true })];
+  // a job's resume takes its skills from the base resume, word for word (lib/resume.ts notInBase): the one the AI was given as its start (taskGet), that is
+  // written by the user's AI and made from the facts as they are. Without one (none yet, only the facts as written, or the facts changed since), from the
+  // user's own list of skills and languages (check)
+  const fromBase = t.kind === "base" ? [] : notInBase(resume, await baseSkills(userId, facts, p));
+  const issues: Issue[] = [...eng.issues, ...check(resume, facts, p, { skillsIn, english: true }), ...fromBase, ...(await skillLines(userId, resume))];
   const header = p?.resume_header ?? {};
   if (!issues.length && !(await fitsOnePage(resume, header))) {
     resume = await fitOnePage(resume, header);
@@ -607,8 +634,9 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
   const unsure = new Set((Array.isArray(body.review) ? body.review as { where?: unknown; unsure?: unknown }[] : [])
     .filter((x) => x && x.unsure === true && typeof x.where === "string").map((x) => String(x.where).trim().replace(/^answers\./, "")));
   const short: Record<string, string> = {}, rests: Record<string, number[]> = {}, flagged: Record<string, string[]> = {};
-  const open = await openQuestions(userId, t.card_id!, pack.form), letter = wantsLetter(open.cover, pack.form, c?.job?.job_key);
-  for (const key of ["why_company", "why_role", ...(letter ? [COVER_KEY] : [])]) {
+  const open = await openQuestions(userId, t.card_id!, pack.form), wanted = needsFor(open.cover, pack.form, c?.job?.job_key, posting), letter = wanted.cover_letter;
+  // only what the application asks for is kept: the two answers of our own only when the form's questions are not known
+  for (const key of [...(wanted.why_answers ? ["why_company", "why_role"] : []), ...(letter ? [COVER_KEY] : [])]) {
     const a = body[key] as { answer?: unknown; fact_ids?: unknown } | undefined;
     const text = typeof a?.answer !== "string" ? "" : key === COVER_KEY ? bodyOf(a.answer.slice(0, MAX_COVER)) : a.answer.trim().slice(0, 2000);
     const ids = Array.isArray(a?.fact_ids) ? a.fact_ids.filter((n): n is number => Number.isInteger(n)) : [];
@@ -642,6 +670,11 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
   if (run === null && letter && !short[COVER_KEY] && !pack.answers.some((a) => a.key === COVER_KEY && a.value)) return needs("missing_cover_letter", {
     message: "This job's form has a place for a cover letter (`cover_letter`: true in the task) and the file has none. Nothing was kept. Add \"cover_letter\": { \"answer\", \"fact_ids\" }, have it reviewed like the other answers, and submit again.",
     zh: "这个岗位的表里有 cover letter 的位置，但交来的文件里没有，所以什么都没存。补上 \"cover_letter\"，和别的答案一样审过，再交。" });
+  // the two answers of our own, when the application is given them (its form's questions are not known): none left out either
+  const noWhy = wanted.why_answers ? ["why_company", "why_role"].filter((k) => !short[k] && !pack.answers.some((a) => a.key === k && a.value)) : [];
+  if (run === null && noWhy.length) return needs("missing_answers", { missing: noWhy.map((id) => ({ id, question: id === "why_company" ? "Why do you want to work here?" : "Why are you a good fit?", required: true })),
+    message: `This job's form cannot be read ahead, so the task has "why_answers": true and the file needs ${noWhy.join(" and ")} ({ "answer", "fact_ids" }, reviewed like the other answers). Nothing was kept.`,
+    zh: `这个岗位的申请表读不到，所以要写 ${noWhy.join("、")}，交来的文件里没有，什么都没存。补上，和别的答案一样审过，再交。` });
   const unreviewed = reviewProblem(body);
   if (unreviewed) return unreviewed;
   // what an AI said the odd legal questions ask: only for the questions that were given, only words of the fixed list (lib/form.ts legalKind). It is kept
@@ -655,7 +688,9 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
   // check: the page marks the answer for the user to look at (safe version, or the reviewer was unsure)
   // an earlier one that was not written again stays, and what its facts said when it was written with it: the pack is a new one from now on
   const before = changesSince(await factsOnFile(userId), pack.at, pack.read);
-  const places = short[COVER_KEY] && !pack.answers.some((a) => a.key === COVER_KEY) ? [...pack.answers, { key: COVER_KEY, label: COVER_LABEL, value: "" } as Answer] : pack.answers;
+  // a pack made before the list was worked out first may hold the two answers of our own where the form asks its own questions: they go
+  const asked = wanted.why_answers ? pack.answers : pack.answers.filter((a) => !a.key.startsWith("why_"));
+  const places = short[COVER_KEY] && !asked.some((a) => a.key === COVER_KEY) ? [...asked, { key: COVER_KEY, label: COVER_LABEL, value: "" } as Answer] : asked;
   const answers = places.map((a) => (short[a.key] ? { ...a, held: undefined, agreed: undefined, blocked: undefined, fact_ids: rests[a.key], value: short[a.key], note: safe.has(a.key) ? SAFE_NOTE : look(a.key), check: safe.has(a.key) || !!flagged[a.key] }
     : (a.key.startsWith("why_") || a.key === COVER_KEY) && a.value ? { ...a, held: before.wrote(a.fact_ids?.length ? a.fact_ids : null, a.held), agreed: undefined } : a));
   // "posting asks -> your words": the right side is said of the user too, so it must stand in the resume that was checked, or in their facts

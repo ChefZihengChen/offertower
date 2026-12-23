@@ -51,7 +51,11 @@ words say where it was.
 Projects, never both; two facts about the same project make one entry.
 - Do not write visa status, age, photo, nationality, or language test scores; the user's US degree already shows \
 their English.
-- Skills: only tools and methods that appear in the facts, named as the facts name them. Keep the level the user \
+- Skills: only what the user listed as a skill or a language (facts of kind skill or language, or a kind of their own they named \
+as skills, tools or certificates), copied word for word: when base_resume has a skills section, take its items exactly as written \
+there, leave out the ones the job does not need, and add none. Never a word found only in a bullet or a project (a fact \
+that says "built data models" does not put "Data Modeling" in the skills): the app refuses it; one named only as a course the \
+user took is theirs to allow (review_rules). Keep the level the user \
 gave: what they called basic, beginner, "some" or "a little" (会一点, 了解, 入门) is printed with it, "SQL (basic)", \
 or left out; never listed as if it were a strength. Human languages with the level stated: "Chinese (native)".
 - Publications: when the facts hold papers, posters or patents, add one last entry to projects named exactly \
@@ -313,6 +317,36 @@ function skillBook(facts: Fact[]) {
   };
   return { named, partOk, isLevel, hedged };
 }
+/** A tailored resume's skills against the user's base resume (the product owner, 2026-12-22: "skills only what the base resume has, word for
+ *  word"): every item is one of the base resume's own, as written there (case and spacing aside); one may be left out, none added, also
+ *  when the user's facts list it. No base resume, or one without skills: [] here, and the skills are held to the user's own list of
+ *  skills and languages by check(). */
+export function notInBase(resume: Resume, base: Pick<Resume, "skills"> | null | undefined): Issue[] {
+  if (!base?.skills?.length) return [];
+  const key = (s: string) => s.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
+  // a line of the base written as one item ("Python, SQL, Tableau") is a list: any of its parts may stand alone
+  const parts = (s: string) => s.split(/[,;，；、]/).map(key).filter(Boolean);
+  const have = new Set(base.skills.flatMap((g) => g.items.flatMap((it) => [key(it), ...parts(it)])));
+  return resume.skills.flatMap((g) => {
+    const extra = g.items.filter((it) => !have.has(key(it)) && !parts(it).every((x) => have.has(x)));
+    return extra.length ? [{ where: g.category, problem: { zh: `技能 ${extra.join("、")} 不在你的底稿简历里：定制简历的技能只能从底稿的技能栏原样照抄。要用它，先在「我的档案」里把它列进技能，再更新底稿简历`,
+      en: `Not in the skills of your base resume: ${extra.join(", ")}. A tailored resume copies its skills from the base resume word for word. To use it, list it among your skills in your profile, then update the base resume` } }] : [];
+  });
+}
+
+/** The base resume a job's resume starts from and copies its skills from: the one the user's AI wrote, as taskGet hands it over (startingResume), or
+ *  null when the facts as written are handed over instead (no base, one made from the facts as written, or one that does not hold any more). */
+export function baseToCopy(base: (Resume & { mode?: string }) | null | undefined, facts: Fact[], who?: Who | null): Resume | null {
+  const b = writtenBase(base, facts, who);
+  return b && !b.problems.length ? b.resume : null;
+}
+
+/** The facts that are the user's own list of skills: a skill or a language, or a kind of their own that they named as one ("Tools", "证书"). */
+const SKILL_NAME = /skill|tool|software|program|technical|certif|licen|language|技能|工具|软件|编程|证书|语言/i;
+const CERT = /certif|licen[cs]e|证书|认证|执照/i;
+export const isSkillFact = (f: Fact) => f.kind === "skill" || f.kind === "language" || (f.kind === "other" && SKILL_NAME.test(f.content.category ?? f.section ?? ""))
+  // a certificate the user filed as an award ("AWS Certified Cloud Practitioner")
+  || (f.kind === "award" && CERT.test(`${f.content.statement} ${f.content.role ?? ""}`));
 const innerParts = (inner: string) => inner.split(/[,;，；]/).map((s) => s.trim()).filter(Boolean);
 const LEVEL_FIRST = /^(native|bilingual|fluent|proficient|advanced|expert|professional|intermediate|conversational|basic|beginner|elementary|limited)\s+(?:in\s+)?(\S.*)$/i;
 /** A skill as a resume writes it, as a name and what is said about it: "SQL (basic)", and also "Fluent English" or
@@ -1004,6 +1038,9 @@ export function check(resume: Resume, facts: Fact[], who?: Who | null, opts: Che
   const book = skillBook(facts);
   // the same, without what the user said of their schooling (a course name is not a skill they claimed)
   const beyondSchool = facts.some((f) => f.kind === "education") ? skillBook(facts.filter((f) => f.kind !== "education")) : book;
+  // what may stand in the skills section at all: only the user's own list of skills and languages (the product owner, 2026-12-22: "skills
+  // only from the base resume, word for word"). A word that is in a bullet, a project or a course ("built data models") is no skill they listed
+  const listed = skillBook(facts.filter(isSkillFact));
   const issues: Issue[] = [];
   // Locations and links are checked for callers that pass the profile: they ran tidy() first, so anything left
   // here is a real mismatch. A caller that passes none (the base resume, lib/base.ts) has not, and a school's
@@ -1189,22 +1226,32 @@ export function check(resume: Resume, facts: Fact[], who?: Who | null, opts: Che
   }
 
   for (const g of resume.skills) {
-    const missing: string[] = [], levels: string[] = [], flat: string[] = [];
+    const missing: string[] = [], levels: string[] = [], flat: string[] = [], unlisted: string[] = [];
     for (const it of g.items) {
       const { outer, inner } = skillParts(it, book);
       const parts = innerParts(inner);
       // the name, and any name in the parentheses after it ("Python (pandas)"), as the user's words have them
       // "Microsoft Excel" for the user's "Excel": a maker's name before a tool the user named adds no claim
       const vendorless = outer.replace(/^(microsoft|ms|google|adobe|apple|amazon)\s+/i, "");
-      if ((!book.named(outer) && !(vendorless !== outer && book.named(vendorless))) || parts.some((s) => !book.isLevel(norm(s)) && !book.named(s))) missing.push(it);
+      const has = (b: Book) => (b.named(outer) || (vendorless !== outer && b.named(vendorless))) && !parts.some((s) => !b.isLevel(norm(s)) && !b.named(s));
+      if (!has(book)) missing.push(it);
+      // in the facts, but not in the user's list of skills: in a bullet or a project it is refused; only in a course, the user is asked (below)
+      else if (!has(listed) && has(beyondSchool)) unlisted.push(it);
       else if (parts.some((s) => !book.partOk(s, outer))) levels.push(it);
       else if (book.hedged(outer) && !parts.some((s) => WEAK.test(norm(s)))) flat.push(it);
     }
     // a skill the facts name only as a course the user took: whether to list it is the user's call
-    const courses = g.items.filter((it) => !missing.includes(it) && !levels.includes(it) && !flat.includes(it))
-      .filter((it) => { const o = skillParts(it, book).outer; return !beyondSchool.named(o) && !beyondSchool.named(o.replace(/^(microsoft|ms|google|adobe|apple|amazon)\s+/i, "")); });
+    const courses = g.items.filter((it) => !missing.includes(it) && !levels.includes(it) && !flat.includes(it) && !unlisted.includes(it))
+      .filter((it) => { const o = skillParts(it, book).outer, v = o.replace(/^(microsoft|ms|google|adobe|apple|amazon)\s+/i, ""); return !listed.named(o) && !listed.named(v) && !beyondSchool.named(o) && !beyondSchool.named(v); });
     if (courses.length) ask(g.category, `技能 ${courses.join("、")} 只在你的课程里出现过`, `Skills that appear only as courses you took: ${courses.join(", ")}`);
     if (missing.length) add(g.category, `技能 ${missing.join("、")} 在你的事实里找不到`, `Skills not in your facts: ${missing.join(", ")}`);
+    // the group's own name says what the user knows too: "Data Modeling & Tools" lists Data Modeling
+    const inName = opts.skillsIn ? opts.skillsIn(g.category).filter((k) => !NOT_A_TOOL.has(k.toLowerCase()) && !listed.named(k)) : [];
+    if (inName.length) add(g.category, `技能组名里的 ${inName.join("、")} 不在你列过的技能里`, `The group's name names skills you did not list: ${inName.join(", ")}`);
+    // the fact is there already: the way forward is to list it as a skill, not to add it again
+    if (unlisted.length) issues.push({ where: g.category, problem: {
+      zh: `技能 ${unlisted.join("、")} 不在你列过的技能里（只在经历或项目的句子里出现过），技能栏只放你自己列过的。确实会的话，到「我的档案」把它加进技能，再重新生成；否则直接重新生成即可。`,
+      en: `Not in your own list of skills (only in a bullet or a project): ${unlisted.join(", ")}. The skills section lists only skills you listed yourself. If you have it, add it to your skills on your profile, then regenerate; if not, just regenerate.` } });
     if (levels.length) add(g.category, `${levels.join("、")} 的熟练程度不是你说的`, `Skill levels you did not state: ${levels.join(", ")}`);
     if (flat.length) add(g.category, `${flat.join("、")} 你说的是「会一点」，简历上要写明程度，或者不写`, `You called these basic, so the resume must say so or leave them out: ${flat.join(", ")}`);
   }

@@ -37,7 +37,8 @@ let data = {};
 try { data = JSON.parse(input); } catch { /* login status has no input */ }
 const role = args[0] === "login" ? "login" : system.startsWith("You review") ? "reviewer" : system.startsWith("You sort questions") ? "sorter" : data.fix_these ? "fixer" : "writer";
 
-const lines = fs.existsSync(at("calls.jsonl")) ? fs.readFileSync(at("calls.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+// whole lines only: another stand-in may be writing its line right now
+const lines = fs.existsSync(at("calls.jsonl")) ? fs.readFileSync(at("calls.jsonl"), "utf8").split("\n").slice(0, -1).filter(Boolean).map((l) => JSON.parse(l)) : [];
 const before = lines.filter((l) => l.role === role && l.round === scenario.round).length;
 const plan = scenario[role] ?? ["ok"];
 const what = late ? "ok" : plan[Math.min(before, plan.length - 1)];

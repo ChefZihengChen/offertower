@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Fragment } from "react";
 import { redirect } from "next/navigation";
 import { DailyAsk } from "@/components/DailyAsk";
 import { AppliedToday } from "@/components/Quota";
@@ -12,7 +13,7 @@ import { logEvent } from "@/lib/events";
 import { getProfile } from "@/lib/feed";
 import { daysAgo, FUNCTION, lab, SPONSOR } from "@/lib/labels";
 import { libraryPage, type LibraryResult } from "@/lib/library";
-import { libraryQs, NO_FILTERS, NO_LIMITS, PAGE_SIZE, readLibraryQuery, type LibraryFilters } from "@/lib/library-core";
+import { joinPlaces, libraryQs, NO_FILTERS, NO_LIMITS, PAGE_SIZE, placeParts, readLibraryQuery, type LibraryFilters } from "@/lib/library-core";
 import { companyKey } from "@/lib/company-names";
 import { getT } from "@/lib/locale";
 import { companyMatch } from "@/lib/match";
@@ -53,14 +54,21 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
   const p = await getProfile(user.id);
   const onboarded = !!p?.onboarded_at;
 
-  // the typed place is read here ("chicago" is "Chicago, IL"); an empty condition is the profile's, or anything without a profile
-  const where = await resolvePlace(f.place, locale);
+  // the typed places are read here ("chicago" is "Chicago, IL"); an empty condition is the profile's, or anything without a profile.
+  // Several places may be chosen (a job in any one of them); a text that is not a place is left out, with a note, and when nothing is
+  // left the search is anywhere, as it was for one such text.
+  const wheres = await Promise.all(placeParts(f.place).map((x) => resolvePlace(x, locale)));
+  // two texts can be one place ("chicago" and "Chicago, IL"): each place once
+  const known = wheres.filter((w, i) => w.note !== "unknown" && wheres.findIndex((x) => x.note !== "unknown" && x.value === w.value) === i);
+  const unknownPlaces = wheres.filter((w) => w.note === "unknown").map((w) => w.label);
+  const placeValue = !wheres.length ? "" : !known.length || known.some((w) => w.value === "any") ? "any" : joinPlaces(known.map((w) => w.value));
+  const placeWords = known.some((w) => w.value === "any") ? (known.find((w) => w.value === "any")?.label ?? "") : known.map((w) => w.label).join(locale === "zh" ? "、" : ", ");
   // the company box: text with no letter or digit in it is not a name (searched as if empty, and a line says so); a company with
   // jobs is looked up by its names; a job box holding a company's name ("tiktok") offers that company's own jobs
   const companyJunk = !!f.company && !companyKey(f.company);
   const co = f.company && !companyJunk ? await companyMatch(f.company) : null;
   const hintName = !f.company || companyJunk ? (f.q ? (await companyMatch(f.q)).label : "") : "";
-  const asked: LibraryFilters = { ...f, place: where.value };
+  const asked: LibraryFilters = { ...f, place: placeValue };
   const effective: LibraryFilters = onboarded ? asked
     : { ...asked, place: asked.place || NO_LIMITS.place, sponsor: asked.sponsor || NO_LIMITS.sponsor, fn: asked.fn || NO_LIMITS.fn, level: asked.level || NO_LIMITS.level };
 
@@ -96,7 +104,7 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
   const words: Record<(typeof FILTER_KEYS)[number], (v: string) => string> = {
     q: (v) => t(`职位：${v}`, `Title: ${v}`),
     company: (v) => t(`公司：${v}`, `Company: ${v}`),
-    place: () => t(`地点：${where.label || f.place}`, `Place: ${where.label || f.place}`),
+    place: () => t(`地点：${placeWords || unknownPlaces.join("、") || f.place}`, `Place: ${placeWords || unknownPlaces.join(", ") || f.place}`),
     sponsor: (v) => t(`担保：${sponsorWord(v)}`, `Sponsorship: ${sponsorWord(v)}`),
     fn: (v) => t(`方向：${v === "any" ? "不限" : lab(locale, FUNCTION, v)}`, `Direction: ${v === "any" ? "any" : lab(locale, FUNCTION, v)}`),
     level: () => t("级别：所有级别", "Level: all levels"),
@@ -149,14 +157,20 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
           <Link className="underline" href={qsOf({ filters: { q: "", company: hintName } })}>{t(`只看 ${hintName} 的岗位`, `Show only ${hintName} jobs`)}</Link>
         </p>
       )}
-      {where.note === "guessed" && <p className="mt-3 text-sm text-slate-600" role="status" data-place-note>{t(`按「${where.label}」搜的。`, `Searched ${where.label}.`)}</p>}
-      {(where.note === "nocity" || where.note === "nojobs") && where.state && (
-        <p className="mt-3 text-sm text-amber-800" role="status" data-place-note>
-          {where.note === "nojobs" ? t(`${where.label} 现在没有岗位。`, `No jobs in ${where.label} right now.`) : t(`没有「${where.label}」这个城市的岗位，检查一下拼写。`, `No jobs in “${where.label}”: check the spelling.`)}{" "}
-          <Link className="underline" href={qsOf({ filters: { place: placeParam(where.state) } })}>{t(`搜整个 ${stateLabel(where.state)}`, `Search all of ${stateLabel(where.state)}`)}</Link>
-        </p>
-      )}
-      {where.note === "unknown" && <p className="mt-3 text-sm text-amber-800" role="status" data-place-note>{t("没认出这个地点，已按地点不限搜索。", "Didn't recognize that place, so any place is shown.")}</p>}
+      {known.map((where) => (
+        <Fragment key={where.value}>
+          {where.note === "guessed" && <p className="mt-3 text-sm text-slate-600" role="status" data-place-note>{t(`按「${where.label}」搜的。`, `Searched ${where.label}.`)}</p>}
+          {(where.note === "nocity" || where.note === "nojobs") && where.state && (
+            <p className="mt-3 text-sm text-amber-800" role="status" data-place-note>
+              {where.note === "nojobs" ? t(`${where.label} 现在没有岗位。`, `No jobs in ${where.label} right now.`) : t(`没有「${where.label}」这个城市的岗位，检查一下拼写。`, `No jobs in “${where.label}”: check the spelling.`)}{" "}
+              <Link className="underline" href={qsOf({ filters: { place: joinPlaces(known.map((w) => placeParam(w === where ? where.state! : w.value))) } })}>{t(`搜整个 ${stateLabel(where.state)}`, `Search all of ${stateLabel(where.state)}`)}</Link>
+            </p>
+          )}
+        </Fragment>
+      ))}
+      {unknownPlaces.length > 0 && <p className="mt-3 text-sm text-amber-800" role="status" data-place-note>{known.length
+        ? t(`没认出「${unknownPlaces.join("、")}」这个地点，已经不算它。`, `Didn't recognize “${unknownPlaces.join(", ")}” as a place, so it is left out.`)
+        : t("没认出这个地点，已按地点不限搜索。", "Didn't recognize that place, so any place is shown.")}</p>}
     </>
   );
   const libraryEmpty = !!result && !skippedView && total === 0 && !changed && (!onboarded || result.elsewhere === 0);
@@ -237,7 +251,8 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
             ) : samples && !asking ? <SampleBanner locale={locale} auto={refresh.auto} status={refresh.status} code={refresh.code} /> : null}
             {/* keyed by the address's conditions, so after back/forward the whole form shows what the address says */}
             <Filters key={JSON.stringify([f, query.sort])} locale={locale} filters={f} sort={query.sort} mine={mine} changes={changes} clear={clear}
-              place={{ value: !f.place ? "" : where.note === "unknown" ? where.label : where.value === "any" ? "any" : placeParam(where.value), label: where.label }} />
+              places={!f.place || !known.length ? [] : placeValue === "any" ? [{ value: "any", label: placeWords || t("不限地点", "Anywhere") }] : known.map((w) => ({ value: placeParam(w.value), label: w.label }))}
+              typed={joinPlaces(unknownPlaces)} />
             {notes}
             {nothing ? <Waiting>{nothing}</Waiting> : result && (
               <LibraryList key={`${result.snapshot.id}:${result.page}`} locale={locale} query={{ ...query, page: result.page }} rows={rows} total={total} from={result.from} to={result.to} pages={pages}
