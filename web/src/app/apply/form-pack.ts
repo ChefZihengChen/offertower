@@ -298,7 +298,7 @@ export function forExtension(qs0: Question[], settled = true) {
   // an agreement or signature goes without a value, and when the list was not just re-worked under today's rules (settled
   // false) the answers worked out from the profile (work authorization, sponsorship, self-identification) go too.
   const qs = qs0.map((x): Question => isConsentQuestion(x) ? { ...x, kind: "consent", value: "", draft: undefined, check: undefined }
-    : !settled && ["authorized", "sponsor", "voluntary", "country", "memory", "worked_here", "adult", "lives_us", "cover"].includes(x.source) ? { ...x, kind: x.required ? "user" : "skip", value: "", check: undefined }
+    : !settled && ["authorized", "sponsor", "voluntary", "country", "memory", "worked_here", "job_code", "adult", "lives_us", "cover"].includes(x.source) ? { ...x, kind: x.required ? "user" : "skip", value: "", check: undefined }
     : x);
   return withCheck(qs).map((x) => {
     const y = x.kind === "ai" && !x.value ? { ...x, kind: x.required ? "user" as const : "skip" as const } : x;

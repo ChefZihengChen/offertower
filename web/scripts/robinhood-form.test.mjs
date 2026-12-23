@@ -129,3 +129,31 @@ test("the new answers are closed lists with decline first", () => {
   assert.equal(V.voluntaryOf({ voluntary_answers: { race: "east_asian", veteran: "never_served" } }).veteran, "never_served");
   assert.equal(V.mergeVoluntary({}, { lgbtq: "yes" }).lgbtq, "yes");
 });
+
+test("second review of 12-23: roles that do not settle the kind of work, a non-veteran, a two-part job code", () => {
+  const at = (label, options, facts) => { const x = one(row(label, { options }), { orgs: F.orgsOf(facts) }); return x.kind === "profile" ? x.value : x.kind; };
+  // a consultant may be on staff, a "Contracts Manager" is staff, a volunteer or a summer analyst is none of the listed kinds for sure
+  assert.equal(at(WORKED, WORKED_OPTS, [job("Acme Pay", "Senior Consultant", "2023-01")]), "user");
+  assert.equal(at(WORKED, WORKED_OPTS, [job("Acme Pay", "Volunteer", "2023-01")]), "user");
+  assert.equal(at(WORKED, WORKED_OPTS, [job("Acme Pay", "Contracts Manager", "2023-01")]), WORKED_OPTS[1]);
+  assert.equal(at("Have you ever worked for Acme Pay?", ["Yes, as an employee", "Yes, as an intern", "No"], [job("Acme Pay", "Summer Analyst", "2023-08")]), "user");
+  assert.equal(at("Have you ever worked for Acme Pay?", ["Yes, as an employee", "Yes, as an intern", "No"], [job("Acme Pay", "Summer Intern", "2023-08")]), "Yes, as an intern");
+  // full-time and part-time split: the fact must say which
+  const split = ["Yes, as a full-time employee", "Yes, as a part-time employee", "No"];
+  assert.equal(at("Have you ever worked for Acme Pay?", split, [job("Acme Pay", "Analyst", "2023-01")]), "user");
+  assert.equal(at("Have you ever worked for Acme Pay?", split, [job("Acme Pay", "Part-time Analyst", "2023-01")]), "Yes, as a part-time employee");
+  // a contractor is not an employee
+  const yn = ["Yes", "No"], contractor = [job("Acme Pay", "Contract Designer", "2023-01")];
+  assert.equal(at("Have you ever been an employee of Acme Pay?", yn, contractor), "user");
+  assert.equal(at("Have you ever been employed by Acme Pay?", yn, contractor), "user");
+  assert.equal(at("Have you ever been employed by Acme Pay?", yn, [job("Acme Pay", "Analyst", "2023-01")]), "Yes");
+  // not a veteran is not "never served"
+  assert.equal(pick("Military status", ["No military service", "I am a protected veteran", "I don't wish to answer"], { veteran: "no" }), "");
+  assert.equal(pick("Are you a veteran?", ["No, I have never served", "Yes", "I don't wish to answer"], { veteran: "no" }), "");
+  assert.equal(pick("Are you a veteran?", ["No", "Yes", "I don't wish to answer"], { veteran: "no" }), "No");
+  assert.equal(pick("Military status", ["No military service", "I am a protected veteran", "I don't wish to answer"], { veteran: "never_served" }), "No military service");
+  // a box that asks two things is the user's; a code with a word after it stops at the code
+  const jd = "Indicate job code 12262009 in your application.";
+  assert.equal(one(row("Recruiter's name and job code", { type: "text" }), { jd }).value, "");
+  assert.equal(one(row("Job ID", { type: "text" }), { jd: "Job ID: 12345-Remote" }).value, "12345");
+});

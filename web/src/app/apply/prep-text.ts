@@ -123,7 +123,7 @@ export function hintNote(t: T, h: Hint | undefined, visa?: string | null): strin
     case "worked_yes":
       return t(`你的事实里有这家公司的经历${h?.data ? `（${h.data}）` : ""}，按它填的「在这里工作过」。`, `Your facts have experience at this company${h?.data ? ` (${h.data})` : ""}, so the answer says you worked there.`);
     case "worked_no":
-      return t("你的事实里没有在这家公司工作（包括实习和合同工）的记录，所以按「没在这里工作过」填。如果你在它的子公司或改名前的公司待过，请改过来。", "Your facts have no work at this company (internships and contract work included), so the answer says you never worked there. If you worked at one of its subsidiaries, or under an earlier name, change it.")
+      return t("你的事实里没有在这家公司工作（包括实习和合同工）的记录，所以按「没在这里工作过」填。如果你在它的子公司或改名前的公司待过，请改过来。", "Your facts have no work at this company (internships and contract work included), so the answer says you never worked there. If you worked at one of its subsidiaries, or under an earlier name, change it.");
     case "job_code":
       return t("岗位描述里写着这个编号，照抄过来的。", "The job posting gives this code; it is copied from there.");
     case "adult":

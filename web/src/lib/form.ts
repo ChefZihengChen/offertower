@@ -470,10 +470,16 @@ const NOTE_ASKS = /\?|\bif (?:yes|so|applicable|you)\b|\bplease\b|\blist\b|\bpro
 const isNoteTail = (t: string) => NOTE_WARN.test(t) && !NOTE_ASKS.test(t);
 /** Has the user worked at this company, by their facts? null: not that question, or the facts do not settle it (a name close to the company's, a project done for it).
  *  On a Yes, now and role say how (still there or not; intern, contractor or employee by the fact's own role words) for a form that lists those as options. */
-type Worked = { v: "Yes" | "No"; org?: string; now?: boolean; role?: "intern" | "contractor" | "employee"; roleText?: string };
-/** The kind of work a fact's role says: contractor, intern, or (anything else) employee. */
-const roleOf = (said: string): "intern" | "contractor" | "employee" =>
-  /\bcontract\w*|\bconsult\w*|\bfreelanc\w*|\bvendor\b/i.test(said) ? "contractor" : /\bintern\b|\binternship\b|\bco-?op\b/i.test(said) ? "intern" : "employee";
+type Role = "intern" | "contractor" | "employee";
+type Worked = { v: "Yes" | "No"; org?: string; now?: boolean; role?: Role; roleText?: string };
+/** The kind of work a fact's role says: contractor ("Contractor", "Contract Designer", "Freelance ..."), intern, employee, or undefined when the words
+ *  do not settle it: a consultant may be on staff, a "Contracts Manager" is staff, a volunteer, fellow, apprentice, trainee or summer analyst is none of
+ *  these for sure. A role with no kind words ("Analyst") is an employee; whether full-time or not it does not say. */
+const roleOf = (said: string): Role | undefined =>
+  /\bvolunteer\w*|\bfellow\w*|\bapprentice\w*|\btrainee\b|\bstudent\b|\bconsult\w*/i.test(said) ? undefined
+    : /\bcontract(?:or|ed)?\b|\bfreelanc\w*|\bindependent\b|\bvendor\b/i.test(said) ? "contractor"
+    : /\bintern\b|\binternship\b|\bco-?op\b/i.test(said) ? "intern"
+    : /\bsummer\b|\bseasonal\b/i.test(said) ? undefined : "employee";
 function workedHere(label0: string, c: Ctx): Worked | null {
   const company = (c.company ?? "").trim(), core = companyWords(company);
   if (!c.orgs || !core.length || core.some((w) => NOT_A_COMPANY.has(w))) return null;
@@ -506,8 +512,10 @@ function workedHere(label0: string, c: Ctx): Worked | null {
       else if (/^employees?$/.test(w) && !/^(?:contract|temp|temporary|part|full|time|seasonal)$/.test(rest[i - 1] ?? "")) kinds.add("employee");
     });
     const qualified = rest.some((w) => /^(?:full|part|time|temp|temporary|seasonal)$/.test(w)) || rest.some((w, i) => /^employees?$/.test(w) && /^contract/.test(rest[i - 1] ?? ""));
-    const widened = named && !qualified && rest.includes("or") && kinds.size >= 2 && kinds.has(role);
+    const widened = named && !qualified && rest.includes("or") && !!role && kinds.size >= 2 && kinds.has(role);
     if (more || !rest.every((w) => !w || GROUP_WORDS.has(w) || other.has(w) || (widened && ROLE_WORDS.has(w)))) return null;
+    // "Have you ever been an employee of / employed by Acme?" is not answered Yes for a contractor, or for a role that does not say
+    if (role !== "employee" && role !== "intern" && !widened && /\bemploy\w*/.test(s)) return null;
     return { v: "Yes", org: job.name, ...(typeof job.now === "boolean" ? { now: job.now } : {}), role, ...(job.role ? { roleText: job.role } : {}) };
   }
   // a name that shares the company's first word, or holds the whole of it, may be the same house under another name: the user knows, the app does not
@@ -535,6 +543,7 @@ function workedOption(r: { type: string; options: string[] }, h: Worked): string
   const employeeSaid = (o: string) => /\bemployee|\bstaff\b|\bfull[- ]time\b|\bpart[- ]time\b/.test(n(o));
   const fullSaid = (o: string) => /\bfull[- ]time\b/.test(n(o)), partSaid = (o: string) => /\bpart[- ]time\b|\btemp\w*|\bseasonal\b/.test(n(o));
   const roleText = (h.roleText ?? "").toLowerCase();
+  const split = real.some(fullSaid) && real.some(partSaid);
   const fits = (o: string) => {
     if (never(o)) return false;
     if (nowSaid(o) && pastSaid(o)) return false;
@@ -543,9 +552,11 @@ function workedOption(r: { type: string; options: string[] }, h: Worked): string
     if (contractSaid(o) !== (h.role === "contractor") && (contractSaid(o) || h.role === "contractor")) return false;
     // a kind of work named in the option must be the fact's own kind
     const kinds = [contractSaid(o) && "contractor", internSaid(o) && "intern", employeeSaid(o) && "employee"].filter(Boolean);
-    if (kinds.length && !kinds.includes(h.role ?? "employee")) return false;
+    if (kinds.length && (!h.role || !kinds.includes(h.role))) return false;
     // "full-time" for a part-time, temporary or seasonal role (or the other way round) is not it
-    if (h.role === "employee" && ((fullSaid(o) && /\bpart[- ]time\b|\btemp\w*|\bseasonal\b/.test(roleText)) || (partSaid(o) && !/\bpart[- ]time\b|\btemp\w*|\bseasonal\b/.test(roleText)))) return false;
+    // and when the options split full-time from part-time, the fact must say which
+    const partRole = /\bpart[- ]time\b|\btemp\w*|\bseasonal\b/.test(roleText), fullRole = /\bfull[- ]time\b/.test(roleText);
+    if (h.role === "employee" && ((fullSaid(o) && (partRole || (split && !fullRole))) || (partSaid(o) && !partRole))) return false;
     return true;
   };
   const pick = real.filter(fits);
@@ -561,8 +572,9 @@ const JOB_CODE_IN = /\b(?:job|requisition|req|position|posting|vacancy)\.?\s*(?:
 function jobCodeFor(r: { label: string; type: string; options: string[] }, jd: string | undefined): string {
   if (!jd || r.options.length || !["text", "textarea", "number"].includes(r.type)) return "";
   const label = straighten(r.label);
-  if (!JOB_CODE_ASK.test(label) || JOB_CODE_NOT.test(label)) return "";
-  const codes = [...new Set([...jd.matchAll(JOB_CODE_IN)].map((m) => m[1].replace(/[-_]+$/, "")).filter((v) => /\d/.test(v)))];
+  // one thing asked: "Recruiter's name and job code" or "Job code, location" is the user's
+  if (!JOB_CODE_ASK.test(label) || JOB_CODE_NOT.test(label) || /\band\b|&|,|;|\/|\bname\b/i.test(label)) return "";
+  const codes = [...new Set([...jd.matchAll(JOB_CODE_IN)].map((m) => m[1].replace(/[-_][A-Za-z]{3,}[\s\S]*$/, "").replace(/[-_]+$/, "")).filter((v) => /\d/.test(v)))];
   if (codes.length !== 1) return "";
   return r.type === "number" && !/^\d+$/.test(codes[0]) ? "" : codes[0];
 }
@@ -1383,7 +1395,8 @@ function volSays(cat: VolCat, v: string, o: string, label: string, split = false
     case "veteran":
       // "I am a veteran, but not a protected veteran" is a veteran: not the answer "no"
       if (v === "no" || v === "never_served") {
-        if (/^no\b/.test(n) || /^(?:i (?:am|'m) )?not (?:a )?(?:protected )?veteran/.test(n) || /^non-?veteran/.test(n)) return true;
+        // a plain "not a veteran" says nothing about service: "No military service" is only for someone who never served
+        if ((/^no\b/.test(n) || /^(?:i (?:am|'m) )?not (?:a )?(?:protected )?veteran/.test(n) || /^non-?veteran/.test(n)) && (v === "never_served" || !/\b(?:serv\w*|military)\b/.test(n))) return true;
         // "I have never served in the military": true of someone who never served, not of every non-veteran (active duty, the reserves)
         return v === "never_served" && /\b(?:never|not|haven't|have not|did not|didn't) (?:\w+ )?(?:served|been in the military)|^no (?:prior )?military (?:service|experience)/.test(n) && !/\bveteran\b/.test(n);
       }

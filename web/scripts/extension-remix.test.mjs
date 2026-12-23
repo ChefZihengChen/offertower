@@ -108,11 +108,27 @@ test("a red question the user fills turns green, and red again when they empty i
   await page.evaluate(() => window.__set_question_8(""));
   await page.waitForFunction(() => document.getElementById("question_8").closest("[data-jh]")?.getAttribute("data-jh") === "need", null, { timeout: 4000 });
   assert.match(await panel(page), /要你处理 3 项/);
-  // the resume box's own help text (".pdf, .docx") is not a file: it stays red until a file is in
+  // the resume box's own help text (".pdf, .docx") is not a file: it stays red until a file is in, also when the page adds a line inside the box
+  assert.equal(await mark(page, "#resume"), "resume");
+  await page.evaluate(() => document.querySelector("#resume ~ .help").insertAdjacentHTML("beforebegin", '<p class="error">This field is required</p>'));
+  await page.click("#resume").catch(() => {});
+  await page.waitForTimeout(1500);
   assert.equal(await mark(page, "#resume"), "resume");
   await page.setInputFiles("#resume", { name: "Resume.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n") });
   await page.click("#resume").catch(() => {});
   await page.waitForFunction(() => document.getElementById("resume").closest("[data-jh]")?.getAttribute("data-jh") === "answered", null, { timeout: 4000 });
+  assert.equal(await page.evaluate(() => !!window.__submitted), false);
+  await page.close();
+});
+
+test("a box the page filled itself stays red when the user only clicks in it", { skip }, async () => {
+  const { page } = await run(GH, "greenhouse-remix.html", { ...PACK, questions: [...PACK.questions, { id: "question_10", label: "Website", kind: "user", required: true }] });
+  assert.equal(await mark(page, "#question_10"), "need");
+  await page.click("#question_10");
+  await page.waitForTimeout(1500);
+  assert.equal(await mark(page, "#question_10"), "need", "the page's own \"https://\" is not the user's answer");
+  await page.keyboard.type("mei.example.com");
+  await page.waitForFunction(() => document.getElementById("question_10").closest("[data-jh]")?.getAttribute("data-jh") === "answered", null, { timeout: 4000 });
   assert.equal(await page.evaluate(() => !!window.__submitted), false);
   await page.close();
 });

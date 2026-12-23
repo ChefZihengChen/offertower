@@ -370,7 +370,13 @@
     const now = holds(t, b);
     if (now === t.base0) return false;
     if (t.kind !== "answered" && !actedIn(b, t.at0)) return false;
-    if (t.red === "resume" || t.red === "cover") return filesIn(b) > 0 || /\.(?:pdf|docx?|txt|rtf|odt|pages)\b/i.test((b.innerText || "").replace(String(t.base0).split("|").slice(1).join("|"), ""));
+    // a file in the box, or a file name the box did not show before (the page may show the chosen file as text): its help text's ".pdf" is not one
+    if (t.red === "resume" || t.red === "cover") {
+      if (filesIn(b) > 0) return true;
+      const names = (x) => (String(x).match(/[^\s()/\\,:;"'<>|]+\.(?:pdf|docx?|txt|rtf|odt|pages)\b/gi) || []).map((f) => f.toLowerCase());
+      const before = new Set(names(String(t.base0).split("|").slice(1).join("|")));
+      return names(b.innerText || "").some((f) => !before.has(f));
+    }
     return !!now && !J.isPlaceholder(now);
   }
   function redScan() {
