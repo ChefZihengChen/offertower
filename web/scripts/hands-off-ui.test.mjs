@@ -401,7 +401,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     assert.match(p, /两档都由你自己点 Submit/);
     assert.match(p, /有些招聘系统在你点 Submit 之前就会收到这个文件/);
     assert.match(p, /id="form-answers"[\s\S]*data-voluntary="gender"/);
-    assert.equal((p.match(/data-voluntary="/g) ?? []).length, 5);
+    assert.equal((p.match(/data-voluntary="/g) ?? []).length, 6, "gender, race, Hispanic, veteran, disability, LGBTQ+");
     assert.match(p, /自愿回答的题除外/);
     const e = await html("/settings", "en") + await html("/profile", "en");
     for (const x of ["What you let it do", "Standard form answers", "Prefer not to say", "With either one, you click Submit yourself."]) assert.ok(e.includes(x), x);
@@ -431,7 +431,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     assert.equal((p.match(/data-check="voluntary"/g) ?? []).length, 1, "gender only: the other two have no matching option");
     // "ever worked for this company" is worked out from the facts (No, yellow): two are left in red
     assert.match(p, /标红的 2 项要你自己答，标黄的 5 项已替你答好，请核对。/);
-    assert.match(p, /<div data-check="facts"[\s\S]*?ever worked for this company[\s\S]*?你的事实里没有在这家公司工作的记录，所以填 No。/);
+    assert.match(p, /<div data-check="facts"[\s\S]*?ever worked for this company[\s\S]*?你的事实里没有在这家公司工作（包括实习和合同工）的记录，所以按「没在这里工作过」填。/);
     assert.match(p, /你是 F-1 在读，还没确认 CPT 或 OPT 已批，请自己答这一题/);
     // what the AI chose: yellow too, in its own words, with no link to the profile (nothing there changes it) and no second remark
     const rowOf = (h, kind) => h.match(new RegExp(`<div data-check="${kind}"[\\s\\S]*?(?:请核对。|please check\\.)[\\s\\S]*?</p>`))?.[0] ?? "";
