@@ -174,6 +174,10 @@ export function mailFromText(t: T, c: Pick<MailChange, "date" | "subject">, toda
   if (c.subject) return date ? t(`${date} 的邮件「${c.subject}」`, `email of ${date}: "${c.subject}"`) : t(`邮件「${c.subject}」`, `email: "${c.subject}"`);
   return date ? t(`${date} 的一封邮件`, `an email of ${date}`) : "";
 }
+/** The card of updates folded to one line ("收起"): a cookie, so the page is drawn folded at once (no jump open, then shut). */
+export const UPDATES_COOKIE = "oj_track_updates";
+export const foldCookie = (folded: boolean) => `${UPDATES_COOKIE}=${folded ? "folded" : "open"}; path=/; max-age=31536000; samesite=lax`;
+export const isFolded = (value: string | null | undefined) => value === "folded";
 /** The event that opens a tab of the card of updates (detail: "pick" | "mail" | "remind") and brings it into view. */
 export const UPDATES_JUMP = "oj-track-updates";
 export const unsureTag = (t: T) => t("AI 拿不准", "AI unsure");

@@ -941,8 +941,9 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
       // on paper: the resume, even while its section is closed, and nothing else of the page
       if (await isOpen("resume")) await page.locator("details#resume > summary").click();
       await page.emulateMedia({ media: "print" });
-      await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
-      await page.locator("details#resume[open]").waitFor();
+      // the page listens for printing once it has loaded its scripts, which can come after the page is drawn on a busy computer:
+      // "about to print" is said again until it is heard (the page opens the resume once, so saying it twice changes nothing)
+      await until(() => page.evaluate(() => { window.dispatchEvent(new Event("beforeprint")); return document.querySelector("details#resume")?.open; }), "the resume opens for printing");
       const paper = await page.locator("body").innerText();
       assert.match(paper, /EXPERIENCE|Experience/);
       for (const words of ["我的档案", "每天的目标", "求职条件", "去回答", "等待投递", "下载", "打印"]) assert.equal(paper.includes(words), false, words);

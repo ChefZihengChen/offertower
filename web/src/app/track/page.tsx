@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { DailyAsk } from "@/components/DailyAsk";
 import { MailAuto } from "@/components/MailAuto";
@@ -8,7 +9,7 @@ import { mail } from "@/lib/mail-auto";
 import { titled } from "@/lib/page-title";
 import { clockOf, track, trackOverview } from "@/lib/track";
 import { EmailHelp, TrackRefresh } from "./EmailHelp";
-import { isActive } from "./track-text";
+import { isActive, isFolded, UPDATES_COOKIE } from "./track-text";
 import { TrackList } from "./TrackList";
 
 // "投递跟进" (docs/specs/投递跟进.md, design: docs/specs/投递跟进_设计.md): every job the user applied to, its stage, what
@@ -19,7 +20,7 @@ export default async function TrackPage() {
   const user = await requireUser();
   const { locale, t } = await getT();
   const clock = await clockOf(user.id);
-  const [o, ask, n, mailState] = await Promise.all([trackOverview(user.id), track.askToday(user.id, clock), track.navCount(user.id), mail.state()]);
+  const [o, ask, n, mailState, jar] = await Promise.all([trackOverview(user.id), track.askToday(user.id, clock), track.navCount(user.id), mail.state(), cookies()]);
   const stageAt = Object.fromEntries(o.items.map((i) => [i.id, i.stage_at]));
   // "still open" counts as the list's "Open" filter does: a job an email just closed stays in it while its mark shows
   const open = o.items.filter((i) => isActive(i.stage) || i.mail_change).length;
@@ -36,7 +37,7 @@ export default async function TrackPage() {
       {/* eslint-disable-next-line react-hooks/purity */}
       <MailAuto locale={locale} initial={mailState} now={Date.now()} applied={o.counts.all} pending={o.proposals.length} mailChanged={mailChanged} />
       <DailyAsk locale={locale} ask={ask} />
-      <TrackList locale={locale} items={o.items} counts={o.counts} today={o.today} tz={clock.tz} proposals={o.proposals} stageAt={stageAt} empty={
+      <TrackList locale={locale} items={o.items} counts={o.counts} today={o.today} tz={clock.tz} proposals={o.proposals} stageAt={stageAt} folded={isFolded(jar.get(UPDATES_COOKIE)?.value)} empty={
         <div className={`mt-5 ${empty.frame} text-slate-600`} data-track-empty>
           <p className="mx-auto max-w-xl">{t("还没有投过的岗位。在「等待投递」里投完一份，点那一行的【我已投】，岗位就会出现在这里。装了浏览器插件的话，提交成功后会自动记。",
             "Nothing applied yet. After you apply, press \"I applied\" on the job in Ready to apply and it shows up here. With the browser extension it is recorded for you once you submit.")}</p>

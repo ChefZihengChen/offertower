@@ -634,6 +634,8 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     // its own page: paused, with its one way back; "自动申请" stays, nothing is handed over by itself
     await page.goto(`${base}/apply/${ids[2]}`);
     await page.locator("[data-fill-paused]").waitFor();
+    // the guard's word (paused) can come before the extension's answer (how many were filled): the count joins the line a moment later
+    await page.locator("[data-fill-paused]").getByText("已填的 9 项留在原来的标签页").waitFor();
     assert.equal(await page.locator("[data-in-batch], [data-by-hand], [data-pause-fill], [data-batch-stopped]").count(), 0, "no Pause to press again, no second note");
     assert.equal(await page.locator("[data-auto]").count(), 1);
     assert.match(await page.locator("[data-fill-paused]").innerText(), /已暂停「.*」的填表。已填的 9 项留在原来的标签页，没有提交。要接着填：点「继续」，再点「自动申请」[\s\S]*继续$/);
