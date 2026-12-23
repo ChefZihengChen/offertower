@@ -865,7 +865,20 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     /** The page is drawn as for this choice: the blue button is the one that works. */
     const drawnFor = (q, auth) => q.locator(auth === "fill" ? "[data-auto].bg-blue-700" : "[data-posting].bg-blue-700").waitFor({ timeout: 6000 });
     const until = async (f) => { for (let i = 0; !f(); i++) { if (i >= 60) assert.fail(`not in 6 seconds: ${f}`); await sleep(100); } };
-    const opens = async (c, link, o) => { const [form] = await Promise.all([c.waitForEvent("page", { timeout: 15000 }), link.click(o)]); return form; };   // 15 s: a busy CI machine once took longer than 6
+    const opens = async (c, link, o) => {
+      // (diagnosis: how long each handoff took, and what the page said if no tab opened)
+      const q = link.page(), took = [];
+      const t0 = new Map(), onReq = (r) => { if (r.url().includes("/handoff")) t0.set(r, Date.now()); }, onDone = (r) => { if (t0.has(r)) took.push(`${new URL(r.url()).pathname} ${Date.now() - t0.get(r)} ms`); };
+      const onFail = (r) => { if (t0.has(r)) took.push(`${new URL(r.url()).pathname} failed after ${Date.now() - t0.get(r)} ms`); };
+      q.on("request", onReq); q.on("requestfinished", onDone); q.on("requestfailed", onFail);
+      try {
+        const [form] = await Promise.all([c.waitForEvent("page", { timeout: 15000 }), link.click(o)]);
+        return form;
+      } catch (e) {
+        const said = await q.locator("[data-stop]").first().getAttribute("data-stop").catch(() => null);
+        throw new Error(`${e.message}; handoff: ${took.join(", ") || "none"}; the page says: ${said}`);
+      } finally { q.off("request", onReq); q.off("requestfinished", onDone); q.off("requestfailed", onFail); }
+    };   // 15 s: a busy CI machine once took longer than 6
     // OJ_UI_REPEAT=10 runs these ten times: they are about what is shown in the short time before an answer comes
     for (const how of Array.from({ length: Number(process.env.OJ_UI_REPEAT || 1) }, () => ["focus", "visibilitychange"]).flat()) await tb.test(`taken back in another tab, then this page comes back (${how})`, async () => {
       const { page: q, ctx: c } = await openJob("zh");
@@ -960,7 +973,10 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
       await tb.test(`${name}, and still not allowed, or no answer: no form for the extension; the posting opens by hand, with nothing for it`, async () => {
         const { page: q, ctx: c } = await begin();
         try {
-          await auto(q).click();
+          // the page asks the app first, and the box may already say "materials" from before (stopped once): wait for this question's
+          // answer, not that box. While it is being asked a click on "打开链接" does nothing (the page is busy), so a click too early opened nothing.
+          await Promise.all([q.waitForResponse((r) => r.url().includes("/api/cards/0/handoff"), { timeout: 15000 }), auto(q).click()]);
+          await q.waitForFunction(() => !document.querySelector('[data-auto][aria-busy="true"]'));
           await stopped(q, "materials");
           const text = await q.locator("main, body").first().innerText();
           assert.equal(text.split("你选的是「只生成材料」").length - 1, 1, "the reason, once");

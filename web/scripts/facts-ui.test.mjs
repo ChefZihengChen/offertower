@@ -81,6 +81,8 @@ test("the profile page: groups, what belongs where, merge, missing dates", { tim
   await F.locator("form textarea").fill("Answered 30 data requests");
   await F.locator("form").getByRole("button", { name: "保存" }).click();
   await F.getByText("Answered 30 data requests").waitFor();
+  // (the list is drawn again from the server a moment after the sentence first shows: wait for the row under its job, then count)
+  await F.locator("li").filter({ hasText: "Answered 30 data requests" }).locator(`[data-fact="${solo}"]`).first().waitFor({ timeout: 10000 });
   assert.equal(await F.locator("li").filter({ hasText: "Answered 30 data requests" }).locator(`[data-fact="${solo}"]`).count(), 1);
 
   // the same degree twice: merge, Undo, merge
