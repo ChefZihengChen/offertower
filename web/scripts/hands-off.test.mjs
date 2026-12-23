@@ -311,6 +311,12 @@ test("jobs pick, want and unwant, and the voluntary answers the AI cannot see", 
     const known = x.out.facts.map(({ id: fid, kind, confirmed, ...content }) => ({ id: fid, kind, section: content.org ?? null, source_turn: null, confirmed, content }));
     const done = { resume: plainResume(known), gaps: [], answers: (x.out.questions ?? []).map((y) => ({ id: y.id, answer: "", fact_ids: [] })),
       review: [{ where: "all", text: "every line", verdict: "ok", why: "each says only its facts" }] };
+    // a form not read ahead: the application gets the two answers of our own, and a result without them is refused
+    if (x.out.why_answers) {
+      const ids = known.filter((f) => f.kind === "education" || f.kind === "skill").map((f) => f.id);
+      Object.assign(done, { why_company: { answer: "I am studying for an M.S. in Business Analytics at Lakeview University and want to use it in this work.", fact_ids: ids },
+        why_role: { answer: "I work with Python, SQL, Tableau and Excel.", fact_ids: ids } });
+    }
     for (let i = 0; i < 60; i++) {
       x = oj("task", "submit", `card:${id}`, draft("done.json", done));
       if (x.out?.code !== "no_pack") break;   // the page may still be reading the job's form
