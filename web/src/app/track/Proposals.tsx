@@ -34,6 +34,7 @@ export function Proposals({ locale, proposals, today, stageAt, tz, inCard = fals
   const all = [...proposals.filter((p) => !answered[p.id]), ...Object.values(answered).map((a) => a.p)].sort((a, b) => a.id - b.id);
   if (all.length === 0 && !note) return inCard ? <p className="px-4 py-6 text-center text-sm text-slate-500" data-proposals-none>{t("没有要你选的邮件。", "No emails to pick for.")}</p> : null;
   const waiting = all.filter((p) => !answered[p.id]).length;
+  const Heading = inCard ? "h3" : "h2";
 
   /** the code of a refusal: { reason } (newer answers) or { error } */
   const codeOf = (r: { code: string; data: Record<string, unknown> | null }) => (typeof r.data?.reason === "string" ? r.data.reason : r.code);
@@ -78,7 +79,9 @@ export function Proposals({ locale, proposals, today, stageAt, tz, inCard = fals
 
   return (
     <section id="confirm" data-proposals className={inCard ? "scroll-mt-32 text-sm" : `mt-5 scroll-mt-20 ${box.attention}`}>
-      <h2 ref={head} tabIndex={-1} className={inCard ? (waiting > 0 ? "sr-only" : "px-4 pt-3 font-medium text-slate-800 focus:outline-none") : "rounded-sm font-semibold focus:outline-none focus-visible:outline-2 focus-visible:outline-blue-600"}>{waiting > 0 ? pickTitle(t, waiting) : t("都选好了", "All done")}</h2>
+      {/* in the card: a small line under the tab ("这 3 封邮件要你选一下" / "都选好了"); the keyboard lands here after a press */}
+      <Heading ref={head} tabIndex={-1} className={inCard ? "mx-4 mt-3 rounded-sm text-xs font-medium text-slate-500 focus:outline-none focus-visible:outline-2 focus-visible:outline-blue-600"
+        : "rounded-sm font-semibold focus:outline-none focus-visible:outline-2 focus-visible:outline-blue-600"}>{waiting > 0 ? pickTitle(t, waiting) : t("都选好了", "All done")}</Heading>
       {note && <p role="status" className={inCard ? "px-4 pt-2 text-amber-900" : "mt-1 text-amber-900"} data-proposals-note>{note}</p>}
       <ul className={inCard ? "divide-y divide-slate-100" : "mt-2 space-y-2"}>
         {all.map((p) => {
@@ -94,7 +97,7 @@ export function Proposals({ locale, proposals, today, stageAt, tz, inCard = fals
             const several = new Set(p.candidates.map((c) => c.company.toLowerCase())).size > 1;
             const company = p.new_job ? p.new_job.company : p.card?.company ?? picked?.company ?? (a.card === null && several ? "" : p.candidates[0]?.company ?? "");
             const what = p.new_job ? (a.card === null ? t("没有记", "not recorded") : a.card === NEW ? t("已新建一条跟进", "added as a new job") : t(`已把「${picked?.title ?? ""}」标成已投`, `${picked?.title ?? ""} marked as applied`))
-              : a.card === null ? t("都不是，没改任何岗位", "None of these; no job was changed") : picked && !p.card ? t(`已把「${picked.title}」改成${toZh}`, `${picked.title} changed to ${to}`) : t(`已改成${toZh}`, `changed to ${to}`);
+              : a.card === null ? (p.card ? t(`没改，还是「${stageName(t, p.card.stage)}」`, `Not changed; still ${stageName(t, p.card.stage)}`) : t("都不是，没改任何岗位", "None of these; no job was changed")) : picked && !p.card ? t(`已把「${picked.title}」改成${toZh}`, `${picked.title} changed to ${to}`) : t(`已改成${toZh}`, `changed to ${to}`);
             return (
               <li key={p.id} role="status" className={inCard ? "bg-emerald-50/50 px-4 py-2.5 text-slate-700" : "rounded-md border border-amber-200 bg-white px-3 py-2 text-slate-700"} data-proposal-answered={p.id}>
                 {company ? t(`${company}：${what}`, `${company}: ${what}`) : what}

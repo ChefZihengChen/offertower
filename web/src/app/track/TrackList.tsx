@@ -122,7 +122,7 @@ export function TrackList({ locale, items, counts, today, tz, empty, proposals =
   }
 
   /** "Undo" on the mark of a change the daily email check made: that change goes back, and that email never changes the job again. */
-  async function undoMail(i: TrackItem) {
+  async function undoMail(i: TrackItem, fromCard = false) {
     if (!i.mail_change) return;
     const r = await send(`/api/track/updates/${i.mail_change.id}`, { action: "undo" });
     setPicked((o) => without(o, i.id));
@@ -131,8 +131,10 @@ export function TrackList({ locale, items, counts, today, tz, empty, proposals =
       : t("没撤销成，请再试一次。", "Not undone. Please try again.") });
     router.refresh();
     window.dispatchEvent(new Event(MAIL_CHANGED));   // the line at the top ("updated 2, undone 1") follows right away
-    // the mark (and its button) is gone: the keyboard focus goes to the row, not to the top of the page
-    window.setTimeout(() => document.getElementById(`job-${i.id}`)?.querySelector<HTMLButtonElement>("[data-row-toggle]")?.focus({ preventScroll: true }), 80);
+    // the mark (and its button) is gone: the keyboard focus goes to the row, not to the top of the page; from the card of
+    // updates it stays in the card (its tab's list), not on a row far below
+    window.setTimeout(() => (fromCard ? document.getElementById("updates-panel-mail")
+      : document.getElementById(`job-${i.id}`)?.querySelector<HTMLButtonElement>("[data-row-toggle]"))?.focus({ preventScroll: true }), 80);
   }
 
   /** The dropdown. False when it was not saved (the row then says so, and the dropdown goes back). */
@@ -276,7 +278,8 @@ function Row({ locale, item: i, today, tz, open, onToggle, focusDate, onFocused,
           {mc && (
             <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600" data-mail-change={mc.id} title={mailChangeText(t, mc, today)}>
               <span className={tag.info}>{t("邮件自动改的", "Changed from email")}</span>
-              <span>{mailMoveText(t, mc)}{mc.date ? ` · ${shortDate(mc.date, today)}` : ""}</span>
+              <span className="sr-only">{mailChangeText(t, mc, today)}</span>
+              <span aria-hidden>{mailMoveText(t, mc)}{mc.date ? ` · ${shortDate(mc.date, today)}` : ""}</span>
               {mc.unsure && <><span className={tag.attention} title={unsureHint(t)}>{unsureTag(t)}</span><span className="sr-only">{t("：", ": ")}{unsureHint(t)}</span></>}
               <button type="button" disabled={busy} data-mail-change-undo
                 onClick={async () => { setBusy(true); await onUndoMail(); setBusy(false); }}

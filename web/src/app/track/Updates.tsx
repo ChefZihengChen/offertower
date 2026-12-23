@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { companyWord } from "@/components/company";
 import { btn, focusRing, tag } from "@/components/ui";
 import { tFor, type Locale } from "@/lib/i18n";
@@ -21,7 +21,7 @@ const TABS: UpdatesTab[] = ["pick", "mail", "remind"];
 
 export function Updates({ locale, proposals, stageAt, rows, today, tz, onJump, onUndoMail }: {
   locale: Locale; proposals: Proposal[]; stageAt: Record<number, string>; rows: TrackItem[]; today: string; tz: string;
-  onJump: (id: number) => void; onUndoMail: (i: TrackItem) => Promise<void>;
+  onJump: (id: number) => void; onUndoMail: (i: TrackItem, fromCard: boolean) => Promise<void>;
 }) {
   const t = tFor(locale);
   const router = useRouter();
@@ -31,24 +31,34 @@ export function Updates({ locale, proposals, stageAt, rows, today, tz, onJump, o
   const remind = rows.filter((i) => i.reminder);
   const count: Record<UpdatesTab, number> = { pick: proposals.length, mail: mailRows.length, remind: remind.length };
   const first = TABS.find((k) => count[k] > 0) ?? "pick";
-  // once the user picked a tab it stays; before that the first one with something in it follows the data
+  // once the user touched the card (a tab, a button, the keyboard inside it) its tab stays, also when that tab empties (the
+  // last pick answered: its Undo stays in view); before that the first one with something in it follows the data
   const [chosen, setChosen] = useState<UpdatesTab | null>(null);
   const shown = chosen ?? first;
   const [busy, setBusy] = useState<number | null>(null);
   const [err, setErr] = useState("");
+  const [note, setNote] = useState("");   // what "wait two more weeks" did
   const card = useRef<HTMLElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<Record<UpdatesTab, HTMLButtonElement | null>>({ pick: null, mail: null, remind: null });
   // the picks answered just now stay in their tab with their Undo (Proposals keeps them): the card stays for them
-  const [keepPick] = useState(proposals.length > 0);
+  // (once there was one, a pick answered by a refresh later still keeps the card)
+  const [keepPick, setKeepPick] = useState(proposals.length > 0);
+  if (proposals.length > 0 && !keepPick) setKeepPick(true);
 
-  function open(k: UpdatesTab, scroll = false) {
+  const shownNow = useRef(shown);
+  useEffect(() => { shownNow.current = shown; }, [shown]);
+  const open = useCallback((k: UpdatesTab, scroll = false) => {
+    // another tab starts at its top, not where the last one was scrolled to
+    if (k !== shownNow.current && scroller.current) scroller.current.scrollTop = 0;
+    setNote("");
     setChosen(k);
     if (scroll) window.setTimeout(() => {
       const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       card.current?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
       tabRefs.current[k]?.focus({ preventScroll: true });
     }, 0);
-  }
+  }, []);
   // "#confirm" (the row's "an email needs you ↑", the email line at the top) opens the picks; the line's "N updated" opens
   // the email changes (UPDATES_JUMP event)
   useEffect(() => {
@@ -58,7 +68,7 @@ export function Updates({ locale, proposals, stageAt, rows, today, tz, onJump, o
     window.addEventListener("hashchange", fromHash);
     window.addEventListener(UPDATES_JUMP, fromJump);
     return () => { window.removeEventListener("hashchange", fromHash); window.removeEventListener(UPDATES_JUMP, fromJump); };
-  }, []);
+  }, [open]);
 
   if (count.pick + count.mail + count.remind === 0 && !keepPick && !chosen) return null;
 
@@ -75,18 +85,20 @@ export function Updates({ locale, proposals, stageAt, rows, today, tz, onJump, o
     setErr("");
     const r = await send(`/api/track/cards/${i.id}`, { action: "snooze" });
     setBusy(null);
+    if (r.ok) setNote(t(`好的，${companyWord(t, i.company)} 先不提醒了；再过两周还没消息会再提醒你。`, `OK. No reminder for ${companyWord(t, i.company)} for now; if there's still no news in two weeks, it comes back.`));
     if (!r.ok) { setErr(r.code === "network" ? t("网络不通，请检查网络后再试一次。", "No connection. Check your network and try again.") : t("没存上，请再试一次。", "Not saved. Please try again.")); return; }
     router.refresh();
   }
 
-  const name = (k: UpdatesTab) => k === "pick" ? t("要你选", "To pick") : k === "mail" ? t("邮件改的", "Changed by email") : t("该跟进", "Follow up");
+  const name = (k: UpdatesTab) => k === "pick" ? t("待你选", "To pick") : k === "mail" ? t("邮件自动改的", "Changed from email") : t("该跟进", "Follow up");
   const foot = shown === "pick" ? t("拿不准就去邮箱按日期和标题找到那封信看一眼。选了也能撤销。", "Not sure? Find the email by its date and subject. You can undo a choice.")
     : shown === "mail" ? t("最近 7 天你的 AI 读邮件后直接改好的。不对就点撤销，以后那封信不会再改它。", "What your AI changed from your email in the last 7 days. Wrong? Undo it, and that email won't change it again.")
     : t("点一行，跳到下面那个岗位并展开。", "Click one to jump to it below and open it.");
   const row = "flex items-start gap-3 px-4 py-2.5";
 
   return (
-    <section ref={card} id="updates" data-updates aria-labelledby="updates-title" className="mt-5 scroll-mt-20 overflow-hidden rounded-xl border border-slate-200 bg-white">
+    <section ref={card} id="updates" data-updates aria-labelledby="updates-title"
+      onPointerDownCapture={() => { if (chosen === null) setChosen(shown); }} onKeyDownCapture={() => { if (chosen === null) setChosen(shown); }} className="mt-5 scroll-mt-20 overflow-hidden rounded-xl border border-slate-200 bg-white">
       <div className="flex flex-wrap items-end justify-between gap-x-4 border-b border-slate-200 px-4 pt-3">
         <h2 id="updates-title" className="pb-2.5 text-sm font-semibold text-slate-900">{t("最新动态", "Updates")}</h2>
         <div role="tablist" aria-label={t("最新动态", "Updates")} onKeyDown={onKey} className="-mb-px flex gap-1 overflow-x-auto">
@@ -96,9 +108,9 @@ export function Updates({ locale, proposals, stageAt, rows, today, tz, onJump, o
             return (
               <button key={k} ref={(el) => { tabRefs.current[k] = el; }} type="button" role="tab" id={`updates-tab-${k}`} aria-selected={on} aria-controls={`updates-panel-${k}`}
                 tabIndex={on ? 0 : -1} onClick={() => open(k)} data-updates-tab={k}
-                className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-t-md border-b-2 px-2.5 text-sm transition-colors duration-150 motion-reduce:transition-none sm:min-h-9 ${focusRing} ${on ? "border-blue-700 font-medium text-slate-900" : "border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900"}`}>
+                className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-t-md border-b-2 px-2.5 text-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 motion-reduce:transition-none sm:min-h-9 ${on ? "border-blue-700 font-medium text-slate-900" : "border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900"}`}>
                 {name(k)}
-                <span className={`min-w-5 rounded-full px-1.5 text-center text-xs leading-5 tabular-nums ${n === 0 ? "bg-slate-100 text-slate-500" : k === "pick" ? "bg-amber-100 text-amber-900" : on ? "bg-blue-100 text-blue-900" : "bg-slate-100 text-slate-700"}`}>{n}</span>
+                <span className={`min-w-5 rounded-full px-1.5 text-center text-xs leading-5 tabular-nums ${n === 0 ? "bg-slate-100 text-slate-600" : k === "pick" ? "bg-amber-100 text-amber-900" : on ? "bg-blue-100 text-blue-900" : "bg-slate-100 text-slate-700"}`}>{n}</span>
               </button>
             );
           })}
@@ -106,7 +118,7 @@ export function Updates({ locale, proposals, stageAt, rows, today, tz, onJump, o
       </div>
 
       {/* one height for every tab, scrolled inside: however many emails came, the list below stays where it is */}
-      <div className="scroll-shade max-h-[min(22rem,55vh)] overflow-y-auto overscroll-contain" data-updates-scroll>
+      <div ref={scroller} className="scroll-shade max-h-[min(22rem,45vh)] overflow-y-auto overscroll-contain sm:max-h-[min(22rem,55vh)]" data-updates-scroll>
         <div role="tabpanel" id="updates-panel-pick" aria-labelledby="updates-tab-pick" hidden={shown !== "pick"} tabIndex={0} className="focus:outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600">
           <Proposals locale={locale} proposals={proposals} today={today} stageAt={stageAt} tz={tz} inCard />
         </div>
@@ -133,7 +145,7 @@ export function Updates({ locale, proposals, stageAt, rows, today, tz, onJump, o
                       </p>
                     </div>
                     <button type="button" disabled={busy !== null} data-mail-change-undo
-                      onClick={async () => { setBusy(i.id); await onUndoMail(i); setBusy(null); }}
+                      onClick={async () => { setBusy(i.id); await onUndoMail(i, true); setBusy(null); }}
                       aria-label={t(`撤销邮件自动改的：${companyWord(t, i.company)} · ${titleWord(t, i.title)}`, `Undo the change from email: ${companyWord(t, i.company)} · ${titleWord(t, i.title)}`)}
                       className={`${btn.text} mt-0.5 shrink-0 text-sm`}>{busy === i.id ? t("正在撤销…", "Undoing…") : t("撤销", "Undo")}</button>
                   </li>
@@ -172,6 +184,7 @@ export function Updates({ locale, proposals, stageAt, rows, today, tz, onJump, o
               })}
             </ul>
           )}
+          {note && <p role="status" className="px-4 py-2 text-sm text-emerald-800" data-snooze-note>{note}</p>}
           {err && <p role="alert" className="px-4 pb-2 text-sm text-rose-700">{err}</p>}
         </div>
       </div>
@@ -185,8 +198,9 @@ function Move({ locale, from, to }: { locale: Locale; from: TrackItem["stage"] |
   const t = tFor(locale);
   const mark = (s: TrackItem["stage"]) => <span className={`rounded px-1.5 py-0.5 font-medium ${STAGE[s].tone}`}>{t(STAGE[s].zh, STAGE[s].en)}</span>;
   return (
-    <span className="inline-flex items-center gap-1" aria-label={mailMoveText(t, { from, to })}>
-      {from && from !== to && <>{mark(from)}<span aria-hidden className="text-slate-400">→</span></>}{mark(to)}
+    <span className="inline-flex items-center gap-1">
+      <span className="sr-only">{mailMoveText(t, { from, to })}</span>
+      <span aria-hidden className="inline-flex items-center gap-1">{from && from !== to && <>{mark(from)}<span className="text-slate-400">→</span></>}{mark(to)}</span>
     </span>
   );
 }

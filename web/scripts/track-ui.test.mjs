@@ -108,7 +108,7 @@ test("a change the daily email check made: its mark, its record line, and it sta
 test("the card of updates: one card of a fixed height, scrolled inside, three tabs; the email line names at most three companies", () => {
   const card = fs.readFileSync(path.join(import.meta.dirname, "../src/app/track/Updates.tsx"), "utf8");
   // a fixed height, scrolled inside: however many emails came, the list below does not move (Zane 2026-12-22)
-  assert.match(card, /max-h-\[min\(22rem,55vh\)\] overflow-y-auto overscroll-contain/);
+  assert.match(card, /max-h-\[min\(22rem,45vh\)\] overflow-y-auto overscroll-contain sm:max-h-\[min\(22rem,55vh\)\]/);
   assert.match(card, /const TABS: UpdatesTab\[\] = \["pick", "mail", "remind"\];/);
   assert.match(card, /role="tablist"/);
   assert.equal((card.match(/role="tabpanel"/g) ?? []).length, 3);
@@ -125,7 +125,7 @@ test("the card of updates: one card of a fixed height, scrolled inside, three ta
   assert.match(list, /<Updates locale=\{locale\} proposals=\{proposals\}/);
   // the email line: more than three companies -> "see which" opens the tab; the links to the card's tabs are events, so a second press works too
   const mailArea = fs.readFileSync(path.join(import.meta.dirname, "../src/components/MailAuto.tsx"), "utf8");
-  assert.match(mailArea, /last\.list && r\.changed\.length > 3 \?/);
+  assert.match(mailArea, /last\.list && r\.changed\.length > 3 && mailChanged > 0 \?/);
   assert.match(mailArea, /onClick=\{toTab\("mail"\)\}[^>]*data-mail-see-changed/);
   assert.match(mailArea, /onClick=\{toTab\("pick"\)\}[^>]*data-mail-to-pick/);
   // the move and the email, short, for the card
@@ -614,7 +614,7 @@ test("the pages show the applied jobs, the stage, the way to /track, in both lan
   // the user set it to "rejected" after the email's day: one press decides ("change to interview" / "keep it"), no yes-and-no step
   assert.match(page, /这封邮件要你选一下/);
   // it sits in the card of updates, in its first tab
-  assert.match(page, /data-updates[\s\S]*role="tablist"[\s\S]*要你选[\s\S]*邮件改的[\s\S]*该跟进[\s\S]*id="updates-panel-pick"[\s\S]*这封邮件要你选一下/);
+  assert.match(page, /data-updates[\s\S]*role="tablist"[\s\S]*待你选[\s\S]*邮件自动改的[\s\S]*该跟进[\s\S]*id="updates-panel-pick"[\s\S]*这封邮件要你选一下/);
   assert.match(page, /Harborpoint Health：你 \d\d\/\d\d 自己改成了「被拒」，\d\d\/\d\d 的邮件看着像面试邀请。/);
   assert.match(page, /Interview invitation/);
   assert.match(page, />改成面试</);
