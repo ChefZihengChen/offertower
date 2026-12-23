@@ -14,7 +14,8 @@ export function stage() {
   for (const tool of ["claude", "codex"]) fs.writeFileSync(at(tool), `#!/bin/sh\nexec "${process.execPath}" "${path.join(import.meta.dirname, "fake-ai.mjs")}" "${dir}" ${tool} "$@"\n`, { mode: 0o755 });
   let round = 0;
   const script = (s) => { for (const f of ["go", "late-done"]) fs.rmSync(at(f), { force: true }); fs.writeFileSync(at("scenario.json"), JSON.stringify({ round: ++round, ...s })); };
-  const calls = (role) => (fs.existsSync(at("calls.jsonl")) ? fs.readFileSync(at("calls.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [])
+  // whole lines only: a stand-in still writing its line (a long one is not written at once) has not ended it with "\n" yet
+  const calls = (role) => (fs.existsSync(at("calls.jsonl")) ? fs.readFileSync(at("calls.jsonl"), "utf8").split("\n").slice(0, -1).filter(Boolean).map((l) => JSON.parse(l)) : [])
     .filter((c) => c.round === round && (!role || c.role === role));
   const move = (from, to) => { for (const f of ["claude", "codex"]) fs.renameSync(at(f + from), at(f + to)); };
   script({});

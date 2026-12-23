@@ -25,10 +25,12 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { retu
 const until = async (fn, what, ms = 60_000) => { for (const end = Date.now() + ms; ;) { const v = await fn(); if (v) return v; assert.ok(Date.now() < end, `waited too long: ${what}`); await sleep(100); } };
 const freePort = () => new Promise((ok) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); });
 
-// the first one's form can be read (by the preload's invented form), the last one's cannot
+// the first one's form can be read (by the preload's invented form), the last one's cannot, nor Fernhill Retail's: the two answers
+// of our own (why this company, why this role) are written only for a form that cannot be read
+const UNREAD = [7];
 const NAMES = ["Harbor Analytics A", "Lantern Cooperative", "Maple Tools", "Brightwater Labs", "Quillstone Software", "Cedar Point Data", "Juniper Freight", "Fernhill Retail", "Northgate Foods", "Unreadable Forms Co"];
 const JOBS = NAMES.map((company, i) => ({
-  job_key: i === NAMES.length - 1 ? "greenhouse:unreadable:900" : `greenhouse:co${i}:${100 + i}`, group_key: `${company}|Data Analyst`, company, title: "Data Analyst, New Grad", url: `https://boards.example.com/co${i}/${100 + i}`,
+  job_key: i === NAMES.length - 1 ? "greenhouse:unreadable:900" : UNREAD.includes(i) ? `greenhouse:unreadable:${100 + i}` : `greenhouse:co${i}:${100 + i}`, group_key: `${company}|Data Analyst`, company, title: "Data Analyst, New Grad", url: `https://boards.example.com/co${i}/${100 + i}`,
   ats: "greenhouse", status: "open", first_seen: new Date().toISOString().slice(0, 10), jd_text: `Fictional posting for a data analyst at ${company}. `.repeat(8), function: "data_analytics", seniority: "entry",
   employment_type: "full_time", states: ["CA"], board_location: "San Francisco, CA", workplace: "onsite", sponsor_status: "jd_yes", skills: ["Python", "SQL"], majors: [],
 }));
@@ -565,13 +567,14 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
   });
 
   await t.test("answers that fell back to the user's own words: a tag on the row, yellow with the reason on the job's page", async () => {
-    // the reviewer refuses "this role fits" and the form's written answer twice: both end as a fact word for word
+    // the reviewer refuses "this role fits" and the form's written answer twice: the form's answer ends as a fact word for word.
+    // This form was read, so no answer of our own was written: none to fall back, none marked among the common answers
     s.script({ writer: ["extra"], fixer: ["same"], lines: { answer: "I gladly take on this kind of work." }, refuse: ["This role fits", "gladly"] });
     const made = await post("/api/cards", { job_key: JOBS[8].job_key, action: "tailor", force: true }), id = made.cardId;
     assert.equal(made.status, 200, JSON.stringify(made));
     await reach(id, "ready");
-    for (const [lang, tag, why, old] of [["zh", "有 2 条答案要先看一眼", "AI 两次都没写好，这里先用你的经历原话拼成，提交前请看一眼。", /AI 按你的事实答的|AI 写的，请核对/],
-      ["en", "2 answers to look over first", "Your AI did not get this one right in two tries, so it is put together from your own words for now. Look it over before you submit.", /Answered by AI from your facts|Written by your AI/]]) {
+    for (const [lang, tag, why, old] of [["zh", "有 1 条答案要先看一眼", "AI 两次都没写好，这里先用你的经历原话拼成，提交前请看一眼。", /AI 按你的事实答的|AI 写的，请核对/],
+      ["en", "1 answer to look over first", "Your AI did not get this one right in two tries, so it is put together from your own words for now. Look it over before you submit.", /Answered by AI from your facts|Written by your AI/]]) {
       const { ctx, page, errors } = await open({ lang });
       try {
         await page.goto(`${base}/apply`);
@@ -582,9 +585,9 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
         await page.waitForURL(`${base}/apply/${id}#look-first`);
         assert.equal(await page.locator("h1 ~ p [data-look]").innerText(), tag);
         await lookedAt(page, /Describe a piece of analysis work you did\./, `${lang}, from the list`);
-        // in the form's list, and among the common answers, which are open for it; the answer the reviewer let pass is not marked
+        // in the form's list; the answer the reviewer let pass is not marked
         const marked = page.locator('#answers [data-check="ai"]');
-        assert.equal(await marked.count(), 2);
+        assert.equal(await marked.count(), 1);
         for (const box of await marked.all()) {
           await box.getByText(why).waitFor();
           assert.equal(await box.getByText(why).count(), 1, "said once");
@@ -592,7 +595,8 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
           assert.ok((await box.locator("textarea").inputValue()).length > 10);
         }
         assert.match(await marked.first().innerText(), /Describe a piece of analysis work you did\./);
-        assert.equal(await page.locator("[data-common] [data-check]").count(), 1);
+        assert.equal(await page.locator("[data-common] [data-check]").count(), 0);
+        assert.equal(await page.locator("[data-common] textarea").count(), 0, "no why answer of our own (the only boxes of more than one line there) for a form that was read");
         await shot(page, `job-look-${lang}`);
         await page.setViewportSize({ width: 375, height: 800 });
         for (const p of ["/apply", `/apply/${id}`]) { await page.goto(`${base}${p}`); await page.locator("[data-look]").first().waitFor(); await fits(page, `${lang} ${p}`); await shot(page, `${p === "/apply" ? "apply" : "job"}-look-${lang}-375`); }
@@ -602,7 +606,7 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
   });
 
   await t.test("有 N 条答案要先看一眼 leads to the answer that counts when it is a common one, under the form, also when that list is folded away", async () => {
-    // only the common answer falls back here: the form has nothing that counts
+    // only the common answer falls back here: this form cannot be read, so the two answers of our own are written, and one falls back
     s.script({ refuse: ["This role fits"], fixer: ["same"] });
     const made = await post("/api/cards", { job_key: JOBS[7].job_key, action: "tailor", force: true }), id = made.cardId;
     assert.equal(made.status, 200, JSON.stringify(made));
@@ -759,7 +763,8 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
   });
 
   await t.test("\"still right\" on an answer, and a line changed in another window: what was typed in any box stays", async () => {
-    const id = ids[A], { ctx, page, errors } = await open({ lang: "zh" });
+    // a job whose form cannot be read: the one with the answers of our own
+    const id = ids[LAST], { ctx, page, errors } = await open({ lang: "zh" });
     const put = async (f, statement) => assert.equal((await post("/api/facts", { id: f.id, kind: f.kind, org: f.content.org, role: f.content.role, start: f.content.start, end: f.content.end, statement })).status, 200);
     try {
       await page.goto(`${base}/apply/${id}`);

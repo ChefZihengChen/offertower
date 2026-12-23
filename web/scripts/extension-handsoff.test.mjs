@@ -2445,12 +2445,14 @@ async function startNative() {
   if (!port) { stop(); s.stop(); throw new Error("no debugging port"); }
   const dev = `http://127.0.0.1:${port}`;
   const targets = async () => (await (await fetch(`${dev}/json`)).json()).filter((t) => t.type === "page");
-  const evalIn = (t, expr) => new Promise((res, rej) => {
+  // one DevTools call on a page: its result
+  const call = (t, method, params = {}) => new Promise((res, rej) => {
     const ws = new WebSocket(t.webSocketDebuggerUrl);
-    ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: expr, returnByValue: true, awaitPromise: true } }));
-    ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id === 1) { ws.close(); res(d.result?.result?.value); } };
+    ws.onopen = () => ws.send(JSON.stringify({ id: 1, method, params }));
+    ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id === 1) { ws.close(); res(d.result); } };
     ws.onerror = () => rej(new Error("ws"));
   });
+  const evalIn = async (t, expr) => (await call(t, "Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true }))?.result?.value;
   // the browser is gone (its whole process group, by force when it does not go in 10 s) and its profile folder with it: one left
   // running kept its tabs and its extension going after the test, and every run left a folder behind
   const close = async () => {
@@ -2460,13 +2462,13 @@ async function startNative() {
     if (proc.exitCode === null && proc.signalCode === null) { try { process.kill(-proc.pid, "SIGKILL"); } catch { proc.kill("SIGKILL"); } }
     fs.rmSync(tmp, { recursive: true, force: true });
   };
-  return { proc, dev, targets, evalIn, ...s, close };
+  return { proc, dev, targets, call, evalIn, ...s, close };
 }
 try { native = browser && process.env.OJ_NO_REAL_EXT !== "1" ? await startNative() : null; } catch (e) { native = null; console.error("[test] the Chromium of its own did not start:", e.message); }
 test.after(() => native?.close());
 const skipNative = native ? false : "A Chromium of its own (and openssl) is not available";
 test("a Chromium of its own: forms behind the first one wait unfilled while hidden, and each fills in seconds once it is shown", { skip: skipNative }, async (t) => {
-  const { targets, evalIn, dev, site, posts } = native;
+  const { targets, call, evalIn, dev, site, posts } = native;
   const appT = await until(async () => (await targets()).find((x) => x.url.startsWith(site)), 30000, "the app page opened");
   // the start page may have loaded before the extension was ready: load it again until the extension answers
   let tries = 0;
@@ -2496,12 +2498,23 @@ test("a Chromium of its own: forms behind the first one wait unfilled while hidd
     assert.equal(await evalIn(tab, "document.visibilityState"), "hidden", `form ${n} is a tab that is not shown`);
     assert.equal(await evalIn(tab, 'document.querySelector("#first_name").value'), "", `form ${n} is not filled while hidden`);
   }
-  // the user switches to each in turn (the browser's own "bring to front"); each must be filled in under a minute
+  // the user switches to each in turn (the browser's own "bring to front"); each must be filled in under a minute once it is shown.
+  // A headless Chromium under load does not always mark the tab shown after /json/activate (on a Mac: focus true, visibility
+  // "hidden" for over a minute), so the tab is brought to the front again, over its own connection too, until the page itself says
+  // "visible"; the minute starts from there. What is tested is the extension after the tab is shown, not the browser's switching
+  const shown = async (tab) => {
+    for (let i = 0; i < 20; i++) {
+      await fetch(`${dev}/json/activate/${tab.id}`);
+      await call(tab, "Page.bringToFront").catch(() => {});
+      for (let k = 0; k < 10; k++) { if (await evalIn(tab, "document.visibilityState") === "visible") return; await wait(100); }
+    }
+    assert.fail(`the browser never showed form tab ${tab.url} (20 tries in about 20 s): the test could not switch tabs, nothing about the extension`);
+  };
   const secs = [secondsFirst];
   for (let n = 2; n <= 5; n++) {
     const tab = await tabOf(n);
+    await shown(tab);
     const t1 = Date.now();
-    await fetch(`${dev}/json/activate/${tab.id}`);
     try { await until(async () => (await states())?.split(",")[n - 1] === "filled", 60000, `form ${n} filled within 60 s after it was shown`); }
     catch {
       // what the form's tab says at the end, not at the start: was it ever shown (visibility, focus), and what does the extension's panel say
