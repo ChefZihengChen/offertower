@@ -21,7 +21,9 @@ const d = (key: string, ai: string, zh: string, en: string): Def => ({ key, ai, 
 // Each `ai` is a sentence of the old rules, moved here without rewording (a sentence that was longer than MAX_TEXT is cut where it
 // had a comma or "and", and only the join words changed). Where it came from:
 //   r1 r2 r3  RESUME_RULES "Bullets: ..."        r4  RESUME_RULES "One to four bullets per role ..." (its one-page half stays there)
-//   r5        oj-tailor skill step 5 (relevant experience first, like together)    r6  RESUME_RULES "Skills: ..." (its half about levels stays) + the skill's "relevant first"
+//   r5        oj-tailor skill step 5 (relevant experience first, like together)    r6  RESUME_RULES "Skills: ..." (its half about levels stays) + the skill's "relevant first";
+//             since 2026-12-22 the product owner's "at most four lines, languages included, nothing the job does not need but general skills" (held by the
+//             app while it is the default: lib/agent.ts SKILL_LINES)
 //   r7        oj-tailor skill "写法要点" (美式拼写)
 //   a1 a2     oj-tailor skill step 5 (why_company, why_role)     a3  RESULT_TAILOR "answered from the closest facts" + the skill's "别把能答的题留给用户写"
 export const DEFAULTS: Record<Area, Def[]> = {
@@ -41,9 +43,9 @@ export const DEFAULTS: Record<Area, Def[]> = {
     d("r5", "Write more about the experience closest to the job and less about the rest; within one role, keep bullets of the same kind together, the most relevant first.",
       "和岗位最相关的经历多写，其余少写；同一段经历里，同类的事放在一起，最相关的在前。",
       "Write more about the experience closest to the job and less about the rest. Within one role, group bullets of the same kind, most relevant first."),
-    d("r6", "Skills: three to five groups with short recruiter-facing names (\"Data & Analytics\", \"Tools\", \"Languages\"), items capitalised. Put the skills that matter for the job first.",
-      "技能分三到五组，组名用招聘方看得懂的简短说法（比如 \"Data & Analytics\"、\"Tools\"、\"Languages\"），每项首字母大写；和岗位相关的放前面。",
-      "Split skills into three to five groups with short names a recruiter understands (\"Data & Analytics\", \"Tools\", \"Languages\"), and capitalize each item. Put the skills that matter for the job first."),
+    d("r6", "Skills: at most four lines in all, the languages line included, items capitalised. The skills this job uses come first; general ones like Excel may stay; leave out the rest, never fill a line.",
+      "技能最多写 4 行，语言那一行也算在内，每项首字母大写。岗位用得上的放前面；Excel 这类通用技能可以留；和岗位无关的不写，不为了凑行硬塞。",
+      "Write at most 4 lines of skills, the languages line included, and capitalize each item. Skills the job uses go first. General ones like Excel can stay; leave out the rest instead of filling a line."),
     d("r7", "Use American spelling.", "用美式拼写（比如 analyze，不写 analyse）。",
       "Use American spelling (for example \"analyze\", not \"analyse\")."),
   ],
@@ -283,6 +285,11 @@ export function writingStore(db: Db) {
     return { resume: (await state(userId, "resume")).items.map((i) => i.text), answers: (await state(userId, "answers")).items.map((i) => i.text) };
   }
 
-  return { list, add, edit, remove, restore, reset, restoreAll, forAi };
+  /** The default items of a list the user has not changed or deleted: the app holds some of them itself while they stand (lib/agent.ts). */
+  async function unchanged(userId: string, area: Area): Promise<Set<string>> {
+    return new Set((await state(userId, area)).items.filter((i) => i.is_default).map((i) => i.id));
+  }
+
+  return { list, add, edit, remove, restore, reset, restoreAll, forAi, unchanged };
 }
 export type WritingStore = ReturnType<typeof writingStore>;

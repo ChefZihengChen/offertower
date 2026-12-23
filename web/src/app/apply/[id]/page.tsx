@@ -32,6 +32,7 @@ import type { Answer, Issue, Resume } from "@/lib/types";
 import { applyAuth } from "@/lib/apply-auth";
 import { COVER_KEY } from "@/lib/cover";
 import { isWorkdayKey } from "@/lib/workday-pack";
+import { needsOf, needsText } from "@/lib/needs";
 import { formFor } from "../form-pack";
 import { AnswersNote } from "../PackNotes";
 import { ApplyActions } from "./ApplyActions";
@@ -97,10 +98,17 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
   // a job from outside data (the big-company jobs) that the user has since switched off: it is not updated any more (JobSource.tsx)
   const sourceOff = !!c.job?.source && (await readState()).extraChoice === "off";
   const job = { cardId: id, jobKey: c.job_key, stage: c.stage, auto: c.auto, chat: c.chat, saved: c.decision === "saved" || c.stage === "idle" || !!c.saved_at, closed, company: realCompany(j.company), title: j.title ?? "", posting };
-  const all = shown?.answers ?? pack?.answers ?? [];
-  // the cover letter has a place of its own on the page; shown when one was written, or when the form takes one
+  // what this application asks for (lib/needs.ts), worked out before anything is written: the page says it, and shows nothing else
+  const jd = (c.job ? (await one<{ jd_text: string | null }>("select jd_text from jobs where job_key = $1", [c.job.job_key]))?.jd_text : c.custom?.jd_text) ?? "";
+  const needs = pack ? needsOf({ formRead: !!pack.form, formCover: !!form?.questions.some((x) => x.source === "cover" || x.hint?.code === "cover_none"), workday: isWorkdayKey(c.job_key), posting: jd,
+    fileLabels: (form?.questions ?? []).filter((x) => x.type === "file").map((x) => x.label) }) : null;
+  const needLine = needs && needsText(needs, (form?.questions ?? []).filter((x) => x.kind === "ai").length, locale !== "en");
+  // a pack made before the list came first may still hold the two places for answers of our own where the form asks its own questions: an
+  // empty one is not shown (one already written stays until the job is tailored again, which leaves them out)
+  const all = (shown?.answers ?? pack?.answers ?? []).filter((a) => needs?.why_answers !== false || !a.key.startsWith("why_") || !!a.value);
+  // the cover letter has a place of its own on the page; shown when one was written, or when the application asks for one
   const answers = all.filter((a) => a.key !== COVER_KEY), letter = all.find((a) => a.key === COVER_KEY);
-  const hasLetter = !!letter?.value || (written && (form?.questions.some((x) => x.source === "cover" || x.hint?.code === "cover_none") ?? isWorkdayKey(c.job_key)));
+  const hasLetter = !!letter?.value || (written && !!needs?.cover_letter);
   // materials made before keywords were checked may name a word of the posting with nothing of the user's beside it
   const keywords = (pack?.keywords ?? []).filter((k) => k.jd?.trim() && k.resume?.trim());
   const inForm = toLookAt(form), look = written && !applied ? answers.filter(toLook).length + inForm : 0;
@@ -117,6 +125,13 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
   );
   const back = applied ? { href: "/track", text: t("投递跟进", "Applications") } : c.stage === "saved" || c.stage === "idle" ? { href: "/saved", text: t("收藏夹", "Saved jobs") } : !c.stage ? { href: "/library", text: t("岗位库", "Job library") } : { href: "/apply", text: t("等待投递", "Ready to apply") };
 
+  const needsBox = needLine && !applied && !closed && (
+    <div data-needs className="mt-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+      <p><span className="font-medium text-slate-900">{t("这份申请要：", "This application asks for: ")}</span>{needLine.has}</p>
+      {needLine.note && <p className="mt-1 text-slate-600">{needLine.note}</p>}
+      {needLine.also && <p data-needs-also className="mt-1 text-slate-600">{needLine.also}</p>}
+    </div>
+  );
   const materials = pack && (
     <div className="mt-5 grid gap-6 lg:grid-cols-[1fr_380px]">
       <div className="min-w-0">
@@ -234,6 +249,7 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
           {" · "}<Link href={`/track#job-${id}`} className={link}>{t("在投递跟进里改 →", "Change it in Applications →")}</Link>
         </p>
       )}
+      {needsBox}
       {written ? materials : (
         <>
           {!applied && <TailorCard locale={locale} job={job} quota={quota} ai={ai.tool?.name ?? null} sample={sample} problems={Array.isArray(refused?.last_error) ? (refused.last_error as Refused[]) : []} />}

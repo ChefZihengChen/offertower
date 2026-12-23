@@ -63,6 +63,16 @@ test("a form with an optional cover letter: written in the same run, checked, ch
   for (const words of [/f1|f-1|\bopt\b/i, /Lakeview|Brightline/]) assert.doesNotMatch(sorter.input + sorter.system + sorter.args.join(" "), words, "nothing of the user is in it");
   assert.equal(JSON.parse(writer.input).cover_letter, true);
   assert.ok(JSON.parse(reviewer.input).lines.some((l) => l.where === "cover_letter"), "the letter is reviewed like the other answers");
+  // what the application asks for comes first (lib/needs.ts): the form was read, so its own questions and the letter, and no "why" of our own,
+  // though the stand-in writer hands both in: nobody reviews them, nothing keeps them (the product owner, 2026-12-22: "nothing extra")
+  assert.deepEqual([JSON.parse(writer.input).needs.form, JSON.parse(writer.input).needs.cover_letter, JSON.parse(writer.input).why_answers], ["read", true, false]);
+  assert.match(writer.system, /First read "needs"/);
+  assert.ok(!JSON.parse(reviewer.input).lines.some((l) => /^why_/.test(l.where)), "no line of an answer nobody asked for");
+  const shown = await html(card);
+  assert.ok(shown.includes("data-needs"), "the page says what the application asks for");
+  // this form's own questions are all answered from the profile: nothing on it for the AI to write but the letter
+  assert.match(shown.replaceAll("<!-- -->", ""), /(这份申请要：<\/span>一页简历 · 求职信<|asks for: <\/span>a one-page resume, a cover letter<)/);
+  for (const words of ["为什么想加入这家公司", "为什么适合这个岗位", "This role fits what I did"]) assert.equal(shown.includes(words), false, words);
   let h = await handoff(card);
   assert.deepEqual([q(h, "question_30").value, q(h, "question_30").check], ["Yes", "legal"], "the answer is worked out from the profile, marked yellow");
   assert.deepEqual([q(h, "question_31").value, q(h, "question_31").check], ["No", "facts"]);

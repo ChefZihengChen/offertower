@@ -67,6 +67,7 @@ Useful files in `web/src/lib/`:
 | `want.ts`, `queue.ts` | Save, tailor, undo, remove; where a job stands (saved, tailoring, paused, ready and so on). |
 | `form.ts` | Reads an application form's questions from Greenhouse, Ashby or Lever, and checks written answers. |
 | `pdf.ts` | The resume PDF and the cover letter PDF. |
+| `needs.ts` | What one application asks for, worked out before anything is written: from its form, or the usual set when the form can't be read. |
 | `cover.ts`, `gaps.ts` | The cover letter as text; the notes on what a posting asks for, each held against all the user's facts. |
 
 ### `node oj.mjs` and the agent API

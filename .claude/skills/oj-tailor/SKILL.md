@@ -30,7 +30,7 @@ description: 按一个岗位的 JD 从用户的事实库定制一页英文简历
    - `need_fields`：JD 太短（不到 200 字），问用户贴全文。
    - 这条路是用户自己手动投的：不查担保，也不限数量。
 1. 列待办：`node oj.mjs tasks --json`，找 `kind` 为 `tailor` 的，每项的 `card` 是岗位编号。"把要投的都改好"时就按列表顺序逐个做第 2–7 步，**做完一份马上交一份**，不攒到最后；中途额度用完或出错，已交的都保留，下次用户再说同一句话就从没做完的接着做。
-2. `node oj.mjs task get card:<岗位编号> --json`（也接受待办编号）。读 `job`、`posting`、`facts`、`rules`、`writing`（用户的写法清单：`resume` 管简历，`answers` 管文字题）、`resume_schema`、`base_resume`（可以当起点）、`questions`（申请表上要写的题，可能为空）、`cover_letter`（为 true 时要写一封求职信）、`legal_questions`（有才给，见第 5 步）、`result`（交什么），以及 `task.last_error`（上次被拒的原因）。
+2. `node oj.mjs task get card:<岗位编号> --json`（也接受待办编号）。**先读 `needs`**：网页已经按申请表（读不到表时按最常见的一套）算好这份申请要什么：简历、要不要求职信（`cover_letter`）、表上的题（`questions`）、要不要我们自己的两段 why（`why_answers`）、以及要用户自己准备的东西（`also`，比如成绩单、作品集：不写、不编，只在第 8 步告诉用户）。**只写 `needs` 里有的，一样不多，一样不漏。** 再读 `job`、`posting`、`facts`、`rules`、`writing`（用户的写法清单：`resume` 管简历，`answers` 管文字题）、`resume_schema`、`base_resume`（可以当起点）、`questions`（申请表上要写的题，可能为空）、`cover_letter`（为 true 时要写一封求职信）、`legal_questions`（有才给，见第 5 步）、`result`（交什么），以及 `task.last_error`（上次被拒的原因）。
    - `in_progress`：网页正在写这个岗位。**别抢**，不要重试，跳过它做别的，并告诉用户："网页正在写这一份。想在对话里做，就先在网页上点【暂停】，再跟我说一次。"已经暂停的、没做成的，`task get` 会直接交给你做。
    - `no_task`：这个岗位还没选定（只是收藏了，或者没决定），或者材料已经写好了。用户点名要做它，就运行 `node oj.mjs want card:<岗位编号> --json`，`ok` 就再取一次；`already`、或者再取还是 `no_task`，就是已经写好了，想重写请他在材料页点【重新定制】；`skipped` 是他标过不合适，先问他（没有每日限额，不会因为投得多被拒）。"把要投的都改好"时不要这样补，只做 `tasks` 里有的。
 3. **读 JD，列要求**：硬性要求、加分项、反复出现的词和这家公司自己的叫法。
@@ -39,10 +39,10 @@ description: 按一个岗位的 JD 从用户的事实库定制一页英文简历
    - 做过相近的事：照实写那件事，用 JD 认得的说法。
    - 完全对不上：写进 `gaps` 告诉用户，**不编一条去补**，也不写成"了解""接触过"。
 5. **写** `.oj/result.json`（`.oj/` 不进 Git，没有就建）（字段见 `result`）：
-   - `resume`：照 `rules` 和 `writing.resume` 写，结构照 `resume_schema`。每条 bullet、每段教育、每组技能写 `fact_ids`。技能只从事实里挑；一页。
+   - `resume`：照 `rules` 和 `writing.resume` 写，结构照 `resume_schema`。每条 bullet、每段教育、每组技能写 `fact_ids`。**技能只从 `base_resume` 的技能栏里原样抄**（没有底稿时，从 `skill`、`language` 类事实里原样抄），只删不加；经历、项目、课程句子里出现的词（"built data models"）不能变成技能，网页会退回。默认最多 4 行，语言那行也算：岗位用得上的放前面，Excel 这类通用技能可以留，和岗位无关的不硬塞。一页。
    - `keywords`：`[{ "jd": "JD 里的词", "resume": "用户事实里对应的说法" }]`。
    - `gaps`：JD 要、事实没有完全对上的，写给用户看（用用户的语言）：`[{ "asks", "have", "lack", "fact_ids" }]`。**写"没有"之前，先把全部事实过一遍**，找换了叫法的同类经历：做过报表、归因，就是有 metrics / dashboards 的经历。`have` 写最接近的那件事（只说 `fact_ids` 里有的），`lack` 只写真正缺的那部分；一条相近的都没有，`have` 才留空。网页会拿全部事实再对一遍。
-   - `why_company`、`why_role`：`{ "answer", "fact_ids" }`，怎么写照 `writing.answers`。只说事实撑得住的，不写用户没表达过的动机。说公司时可以用技术词、汇报对象、范围词（real-time、executives、company-wide），但要让读的人一眼看出这句是在说公司，不是在说用户。
+   - `why_company`、`why_role`：**只有 `why_answers` 为 true 才写**（申请表读不到的时候）；表读到了就不写，表上问 why 的题在 `answers` 里答一次。`{ "answer", "fact_ids" }`，怎么写照 `writing.answers`。只说事实撑得住的，不写用户没表达过的动机。说公司时可以用技术词、汇报对象、范围词（real-time、executives、company-wide），但要让读的人一眼看出这句是在说公司，不是在说用户。
    - `cover_letter`：`task get` 里有 `"cover_letter": true` 才写，`{ "answer", "fact_ids" }`，规矩和 `why_company` 一样，篇幅照 `writing.answers`。段落之间空一行；称呼、落款、姓名、日期都不写，网页会加。该写没写，整份退回（`missing_cover_letter`）。
    - `legal`：有 `legal_questions` 才写。这些是问法少见的工作许可、担保题。**你不答，也不去查用户的身份**：把 `legal_questions` 原样交给一个新开的子 Agent（不给它事实和档案），让它只说每题问的是哪一类，照 `legal_questions.how` 的格式交回来。答案由网页按档案算。拿不准写 `unsure`。
    - `answers`：`questions` 里**每题一条**，一题都不能漏：`{ "id", "answer", "fact_ids", "about" }`。用最接近的事实答；别把能答的题留给用户写。可选题（`required` 为 false）也要答，答不出就按下一条留给用户。
@@ -71,7 +71,7 @@ description: 按一个岗位的 JD 从用户的事实库定制一页英文简历
    - `issues` 里带 `ask: true` 的（independently、没说过的结果、只在课程名里出现的技能）：先把这部分去掉照常交。另外把这几项攒成**一条**快速确认发给用户（做多份时，等全部做完再一次问），每项一句、用户答一个词就行：「X 是你一个人做的吗？（是/否）」「这件事大概省了多少时间？（填个数，不知道就跳过）」「要把课程里学的 Y 列进技能吗？（是/否）」。用户答「是」或给了数，按 `oj-start` 第 2 步补事实（`source` 是他刚说的话），再交一次；没答或答「否」就保持去掉。只有这三类能问用户。
    - `no_pack`：网页还在准备这个岗位，等半分钟再交。
    - 交的时候返回 `no_task` 或 `task_closed`：用户在网页上撤销了，或者已经写好了。停下，告诉用户。
-8. 告诉用户（五行以内）：打开返回的 `open` 网址看结果；这份突出了什么；JD 里对不上的缺口；哪条说法比底稿更强、强在哪。做了多份时改成一份汇总：几份通过、哪几份停住了和原因，然后让用户去网页"等待投递"：每个岗位有【打开链接】和【自动申请】，Submit 由他自己点。
+8. 告诉用户（五行以内）：打开返回的 `open` 网址看结果；这份申请要了哪几样（`needs`），有 `also` 就提醒他自己准备；这份突出了什么；JD 里对不上的缺口；哪条说法比底稿更强、强在哪。做了多份时改成一份汇总：几份通过、哪几份停住了和原因，然后让用户去网页"等待投递"：每个岗位有【打开链接】和【自动申请】，Submit 由他自己点。
 
 ## 写法要点（`rules` 是硬规则，这里是提醒）
 

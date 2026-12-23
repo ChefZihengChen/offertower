@@ -255,6 +255,8 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   assert.equal(r.code, 0, r.text);
   assert.ok(r.out.posting.length > 50 && r.out.job.company);
   assert.ok(r.out.base_resume, "the tailor task offers the base resume as a start");
+  // what the application asks for comes first (lib/needs.ts): a sample job has no form to read, so the usual set, with the two answers of our own
+  assert.deepEqual([r.out.needs.form, r.out.why_answers, r.out.needs.resume], ["not_read", true, true], r.text);
   const tailored = structuredClone(resume);
   const tf = Object.fromEntries(r.out.facts.map((f) => [f.statement, f.id]));
   const script = tf["Built a Python script that cleaned 40,000 order records each week."];
@@ -281,6 +283,22 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   assert.equal(r.out.code, "check_failed");
   assert.ok(r.out.issues.some((i) => i.where === "why_role"), r.text);
   assert.equal((await state())[2], "revising", "a refused hand-in: the page says the AI is revising");
+
+  // the skills: at most four lines while the default writing item stands, and only the user's own list of skills (a bullet's words are not one)
+  assert.ok(tailored.skills.length >= 1);
+  const lines5 = { ...honest, resume: { ...tailored, skills: Array.from({ length: 5 }, (_, i) => ({ ...tailored.skills[0], category: `Group ${i + 1}` })) } };
+  r = oj("task", "submit", `card:${cardId}`, draft("result.json", lines5));
+  assert.equal(r.out.code, "check_failed", r.text);
+  assert.ok(r.out.issues.some((i) => i.where === "skills" && /at most 4/.test(i.problem.en)), r.text);
+  const fromBullet = { ...honest, resume: { ...tailored, skills: [{ category: "Tools", items: ["Python script"], fact_ids: tailored.skills[0].fact_ids }] } };
+  r = oj("task", "submit", `card:${cardId}`, draft("result.json", fromBullet));
+  assert.equal(r.out.code, "check_failed", r.text);
+  assert.ok(r.out.issues.some((i) => /Not in your own list of skills/.test(i.problem.en)), r.text);
+  // in the user's facts but not, as written, in the base resume (its one item is "Python, SQL, Tableau, Excel"): refused, the base resume decides
+  const notInBase = { ...honest, resume: { ...tailored, skills: [{ category: "Tools", items: ["Python"], fact_ids: tailored.skills[0].fact_ids }] } };
+  r = oj("task", "submit", `card:${cardId}`, draft("result.json", notInBase));
+  assert.equal(r.out.code, "check_failed", r.text);
+  assert.ok(r.out.issues.some((i) => /Not in the skills of your base resume: Python\./.test(i.problem.en)), r.text);
 
   // second try: honest; the app keeps it and points at the apply page
   r = oj("task", "submit", String(tailorTask.id), draft("result.json", honest));

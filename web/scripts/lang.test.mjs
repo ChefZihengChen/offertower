@@ -31,6 +31,8 @@ const facts = [
     "Teaching assistant for ACC 101 in Fall 2024: graded homework for 60 students."),
   fact(11, "other", null, "Publication", null, null, "一作论文《Audit quality and firm size》发表在 Journal of Accounting Research，2025年",
     "First-author paper \"Audit quality and firm size\" published in the Journal of Accounting Research, 2025."),
+  // the skills section lists only the user's own list of skills (2026-12-22): P4 listed Cpk among their skills, not only in the bullet
+  fact(12, "skill", null, null, null, null, "Cpk", "Cpk"),
 ];
 const who = { school: "Great Lakes State University", degree: "bachelor", major: "Accounting", grad_date: "2027-05-01", resume_header: { name: "Yu Chen", email: "yu@example.com" } };
 
@@ -47,7 +49,7 @@ const resume = () => ({
   ],
   projects: [],
   skills: [
-    { category: "Tools", items: ["Excel", "QuickBooks", "SQL (basic)", "Cpk"], fact_ids: [6, 9] },
+    { category: "Tools", items: ["Excel", "QuickBooks", "SQL (basic)", "Cpk"], fact_ids: [6, 12] },
     { category: "Languages", items: ["Chinese (native)", "English (fluent)"], fact_ids: [7] },
   ],
 });

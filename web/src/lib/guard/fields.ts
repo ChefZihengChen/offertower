@@ -26,8 +26,9 @@ export function profileForAi(profile: Obj, reveal: boolean): Obj {
 /** What `task get` may hold, at the top level. */
 export const TASK_GET_FIELDS = ["ok", "task", "facts", "needs_english", "target_roles", "gaps_language", "rules", "writing", "resume_schema", "submit", "review_rules", "result",
   "job", "posting", "posting_note", "base_resume", "questions",
-  // cover_letter: true when the form takes one. legal_questions: words of the form only (lib/form.ts legalAsk), nothing of the user's status
-  "cover_letter", "legal_questions"] as const;
+  // cover_letter: true when the form takes one. legal_questions: words of the form only (lib/form.ts legalAsk), nothing of the user's status.
+  // needs, why_answers: what this application asks for (lib/needs.ts), from its form and posting only
+  "cover_letter", "legal_questions", "needs", "why_answers"] as const;
 
 export function onlyFields(o: Obj, allowed: readonly string[]): Obj {
   return Object.fromEntries(Object.entries(o).filter(([k]) => allowed.includes(k)));

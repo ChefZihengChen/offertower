@@ -123,10 +123,13 @@ export async function makePack(userId: string, cardId: number) {
                                             en: "This resume is longer than one page. Make it again; if it is still too long, shorten your facts in your profile." } });
     }
     const handed = { zh: "这一题由你的 AI 来写：点【定制材料】（已经写过的岗位点【重新定制】），写好后会出现在这里。", en: "Your AI writes this one: press “Tailor materials” (“Tailor again” if this job was tailored before); the answer will appear here when it is done." };
+    // the two answers of our own only where the form's questions are not known (lib/needs.ts): a form that asks why, asks it itself
     const answers = [
       ...fixed,
-      { key: "why_company", label: { zh: "为什么想加入这家公司", en: "Why do you want to work here?" }, value: "", note: handed },
-      { key: "why_role", label: { zh: "为什么适合这个岗位", en: "Why are you a good fit?" }, value: "", note: handed },
+      ...(form ? [] : [
+        { key: "why_company", label: { zh: "为什么想加入这家公司", en: "Why do you want to work here?" }, value: "", note: handed },
+        { key: "why_role", label: { zh: "为什么适合这个岗位", en: "Why are you a good fit?" }, value: "", note: handed },
+      ]),
     ];
     await q(`insert into packs (card_id, user_id, mode, resume, issues, answers, keywords, gaps, form, made_from)
              values ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10)

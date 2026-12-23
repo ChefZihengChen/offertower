@@ -39,7 +39,12 @@ describes what the code does today.
      every job it can fill; 5 forms are open in the browser at a time, and when you send or close one, the next opens by
      itself. Each form is filled when you switch to it.
 
-   When the form has a place for a cover letter, the AI writes one too (read it, change it and download it with your materials) and the extension uploads it.
+   Before anything is written, the app works out what the application asks for, and the job's page says it ("This application
+   asks for: ..."). Only that is written: the form's own questions, and a cover letter only when the form has a place for one
+   (read it, change it and download it with your materials; the extension uploads it). When the form can't be read ahead
+   (Workday, a pasted posting), the usual set is made: the resume, "Why this company" and "Why you fit", and a cover letter
+   when the posting asks for one or the job is on Workday. A transcript or portfolio the posting asks for is named there for you
+   to bring; the AI never writes it.
 
    Filling in a form uploads your resume first (and the cover letter); some hiring systems receive these files before you click Submit.
 5. If the extension cannot fill a form (it is not installed, or the company wants an account first), the page says why
