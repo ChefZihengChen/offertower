@@ -38,13 +38,16 @@ export type Picked = { value: string; label: string };
 
 /** placeholder: what an empty box means (the library: "my places: CA, WA"); changed: the box is not at its default (a thicker
  *  blue frame); id: for a visible label. The first suggestion is always "anywhere" (value "any"). places: what the address has. */
-export function PlaceBox({ name, places: initPlaces, locale, placeholder, changed = false, id: inputId, className = "w-full sm:w-56" }: {
+export function PlaceBox({ name, places: initPlaces, typed: initTyped = "", locale, placeholder, changed = false, id: inputId, className = "w-full sm:w-56" }: {
   name: string; places: Picked[]; locale: Locale; placeholder?: string; changed?: boolean; id?: string; className?: string;
+  /** a text of the address that is not a place: it stays typed in the box, so its spelling can be put right */
+  typed?: string;
 }) {
   const t = tFor(locale);
   const id = useId();
   const listId = `${id}-list`;
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initTyped);
+  const [said, setSaid] = useState("");   // the last place taken away, for screen readers
   const [picked, setPicked] = useState<Picked[]>(initPlaces);
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Item[] | null>(null);
@@ -72,10 +75,10 @@ export function PlaceBox({ name, places: initPlaces, locale, placeholder, change
   useEffect(() => () => clearTimeout(timer.current), []);
   // back or forward to this page: the box shows the place of the address again, as SearchForm does for the other fields
   useEffect(() => {
-    const again = () => { clearTimeout(timer.current); seq.current += 1; setText(""); setPicked(initPlaces); setItems(null); setOpen(false); setActive(-1); };
+    const again = () => { clearTimeout(timer.current); seq.current += 1; setText(initTyped); setPicked(initPlaces); setItems(null); setOpen(false); setActive(-1); };
     window.addEventListener(PAGE_SHOWN_AGAIN, again);
     return () => window.removeEventListener(PAGE_SHOWN_AGAIN, again);
-  }, [initPlaces]);
+  }, [initPlaces, initTyped]);
 
   const show = () => { setOpen(true); if (items === null) load(text); };
   const full = picked.length >= MAX_PLACES;
@@ -87,7 +90,8 @@ export function PlaceBox({ name, places: initPlaces, locale, placeholder, change
     setText(""); setOpen(false); setActive(-1); setItems(null);
     input.current?.focus();
   };
-  const drop = (v: string) => { setPicked((ps) => ps.filter((p) => p.value !== v)); input.current?.focus(); };
+  const gone = (p: Picked | undefined) => { if (p) setSaid(t(`已去掉 ${p.label}`, `Removed ${p.label}`)); };
+  const drop = (v: string) => { gone(picked.find((p) => p.value === v)); setPicked((ps) => ps.filter((p) => p.value !== v)); input.current?.focus(); };
   const clear = () => { setText(""); setPicked([]); setItems(null); setActive(-1); load(""); input.current?.focus(); };
   const typed = text.trim();
   const sent = picked.some((p) => p.value === "any") && !typed ? "any" : joinPlaces([...picked.filter((p) => p.value !== "any").map((p) => p.value), ...(typed ? [typed] : [])]);
@@ -109,6 +113,7 @@ export function PlaceBox({ name, places: initPlaces, locale, placeholder, change
       else if (text) { e.preventDefault(); setText(""); setItems(null); setOpen(false); }
     } else if (e.key === "Backspace" && !text && picked.length) {
       e.preventDefault();
+      gone(picked[picked.length - 1]);
       setPicked((ps) => ps.slice(0, -1));
     }
   };
@@ -149,7 +154,9 @@ export function PlaceBox({ name, places: initPlaces, locale, placeholder, change
         spellCheck={false}
         placeholder={picked.length ? (full ? "" : t("再加一个地点", "Add another place")) : placeholder ?? t("城市、州或 remote","City, state or remote")}
         value={text}
-        onChange={(e) => { setText(e.target.value); setOpen(true); load(e.target.value); }}
+        // typing a place takes "anywhere" away: what is typed is what is searched
+        onChange={(e) => { setText(e.target.value); setPicked((ps) => ps.filter((p) => p.value !== "any")); setOpen(true); load(e.target.value); }}
+        aria-describedby={picked.length ? `${id}-picked` : undefined}
         onFocus={show}
         onClick={show}
         onBlur={() => { setOpen(false); setActive(-1); }}
@@ -158,6 +165,10 @@ export function PlaceBox({ name, places: initPlaces, locale, placeholder, change
         className="min-h-7 min-w-20 flex-1 bg-transparent px-1.5 py-1 text-sm outline-none placeholder:text-slate-500"
       />
       </div>
+      {/* what is picked, for screen readers (the labels are outside the text box); and what was just taken away */}
+      {picked.length > 0 && <span id={`${id}-picked`} className="sr-only">{t(`已选：${picked.map((p) => p.label).join("、")}`, `Chosen: ${picked.map((p) => p.label).join(", ")}`)}</span>}
+      <span className="sr-only" role="status">{said}</span>
+      {full && open && <p className="mt-1 text-xs text-slate-600" role="status" data-places-full>{t(`最多选 ${MAX_PLACES} 个地点，先去掉一个再加。`, `Up to ${MAX_PLACES} places. Remove one to add another.`)}</p>}
       {some && (
         <button type="button" aria-label={t("清空地点", "Clear places")} onMouseDown={(e) => e.preventDefault()} onClick={clear}
           className={`absolute right-0 top-0 flex h-10 w-10 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-slate-700 ${focusRing}`}>

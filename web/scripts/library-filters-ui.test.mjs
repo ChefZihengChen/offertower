@@ -67,7 +67,7 @@ test("the library's filters, in a browser", { timeout: 600_000, skip: process.pl
   });
 
   await t.test("the language button names the language the page is in", async () => {
-    assert.equal((await page.locator('header button[aria-label="Switch to English"]').first().textContent())?.trim(), "中文");
+    assert.equal((await page.locator('header button[aria-label="中文，Switch to English"]').first().textContent())?.trim(), "中文");
   });
 
   await t.test("the direction box: a few letters find the direction, a pick searches at once", async () => {
@@ -81,6 +81,7 @@ test("the library's filters, in a browser", { timeout: 600_000, skip: process.pl
     await page.waitForURL((u) => u.searchParams.get("fn") === "software_engineering");
     await page.waitForLoadState("networkidle");
     assert.equal(await form.getByRole("combobox", { name: "方向" }).inputValue(), "软件工程");
+    assert.equal(await page.getByRole("listbox", { name: "方向" }).count(), 0, "the list does not open again over the new results");
     // keyboard: type, Enter picks the first that fits
     const again = form.getByRole("combobox", { name: "方向" });
     await again.click();
@@ -131,10 +132,20 @@ test("the library's filters, in a browser", { timeout: 600_000, skip: process.pl
     assert.equal(await form.locator("[data-place-picked]").count(), 0, `${left} was taken away`);
   });
 
+  await t.test("one place written two ways is one label; a text that is no place stays typed in the box", async () => {
+    await page.goto(`${base}/library?level=all&place=${encodeURIComponent("California;CA")}`, { waitUntil: "networkidle" });
+    await page.waitForURL((u) => u.searchParams.has("s"));
+    assert.equal(await form.locator("[data-place-picked]").count(), 1);
+    await page.goto(`${base}/library?level=all&place=zzqxville`, { waitUntil: "networkidle" });
+    await page.waitForURL((u) => u.searchParams.has("s"));
+    assert.equal(await form.locator("[data-place-picked]").count(), 0);
+    assert.equal(await form.getByRole("combobox", { name: "地点" }).inputValue(), "zzqxville");
+  });
+
   await t.test("in English the button says EN", async () => {
     await ctx.addCookies([{ name: "lang", value: "en", url: base }]);
     await page.goto(`${base}/library?level=all`, { waitUntil: "networkidle" });
-    assert.equal((await page.locator('header button[aria-label="切换到中文"]').first().textContent())?.trim(), "EN");
+    assert.equal((await page.locator('header button[aria-label="EN, 切换到中文"]').first().textContent())?.trim(), "EN");
     for (const x of await form.locator('select[name="sponsor"] option').allTextContents()) assert.doesNotMatch(x, /^Sponsorship:/, x);
   });
 });

@@ -1427,7 +1427,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
         assert.equal(await count.evaluate((e) => e.classList.contains("text-amber-800")), true, "and in the colour of a pause");
         // nothing is pushed out of the row: the count, the stop button and the language switch are all inside the window and do not overlap
         const box = async (sel) => q.locator(sel).first().boundingBox();
-        const [b1, b2, b3] = [await box("[data-ai-count]"), await box("#oj-stop-all"), await box('button[aria-label="切换到中文"], button[aria-label="Switch to English"]')];
+        const [b1, b2, b3] = [await box("[data-ai-count]"), await box("#oj-stop-all"), await box('button[aria-label="EN, 切换到中文"], button[aria-label="中文，Switch to English"]')];
         for (const b of [b1, b2, b3]) assert.ok(b && b.x >= 0 && b.x + b.width <= width, `inside the window at ${width}: ${JSON.stringify({ b1, b2, b3 })}`);
         assert.ok(b1.x + b1.width <= b2.x + 1 && b2.x + b2.width <= b3.x + 1, "side by side, in that order");
         await fits(q, "the header");

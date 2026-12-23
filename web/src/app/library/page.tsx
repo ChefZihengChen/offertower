@@ -58,7 +58,8 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
   // Several places may be chosen (a job in any one of them); a text that is not a place is left out, with a note, and when nothing is
   // left the search is anywhere, as it was for one such text.
   const wheres = await Promise.all(placeParts(f.place).map((x) => resolvePlace(x, locale)));
-  const known = wheres.filter((w) => w.note !== "unknown");
+  // two texts can be one place ("chicago" and "Chicago, IL"): each place once
+  const known = wheres.filter((w, i) => w.note !== "unknown" && wheres.findIndex((x) => x.note !== "unknown" && x.value === w.value) === i);
   const unknownPlaces = wheres.filter((w) => w.note === "unknown").map((w) => w.label);
   const placeValue = !wheres.length ? "" : !known.length || known.some((w) => w.value === "any") ? "any" : joinPlaces(known.map((w) => w.value));
   const placeWords = known.some((w) => w.value === "any") ? (known.find((w) => w.value === "any")?.label ?? "") : known.map((w) => w.label).join(locale === "zh" ? "、" : ", ");
@@ -250,7 +251,8 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
             ) : samples && !asking ? <SampleBanner locale={locale} auto={refresh.auto} status={refresh.status} code={refresh.code} /> : null}
             {/* keyed by the address's conditions, so after back/forward the whole form shows what the address says */}
             <Filters key={JSON.stringify([f, query.sort])} locale={locale} filters={f} sort={query.sort} mine={mine} changes={changes} clear={clear}
-              places={!f.place ? [] : placeValue === "any" ? [{ value: "any", label: placeWords || t("不限地点", "Anywhere") }] : known.map((w) => ({ value: placeParam(w.value), label: w.label }))} />
+              places={!f.place || !known.length ? [] : placeValue === "any" ? [{ value: "any", label: placeWords || t("不限地点", "Anywhere") }] : known.map((w) => ({ value: placeParam(w.value), label: w.label }))}
+              typed={unknownPlaces[0] ?? ""} />
             {notes}
             {nothing ? <Waiting>{nothing}</Waiting> : result && (
               <LibraryList key={`${result.snapshot.id}:${result.page}`} locale={locale} query={{ ...query, page: result.page }} rows={rows} total={total} from={result.from} to={result.to} pages={pages}

@@ -7,7 +7,7 @@ import { PAGE_SHOWN_AGAIN } from "./SearchForm";
 
 // The job library's direction box: type a few letters or characters ("数据", "swe", "产品") and pick from the directions that fit,
 // or open the whole list with the arrow keys or a click. A combobox in the ARIA sense, like the place box: arrows move, Enter
-// picks, Escape closes then puts back what was chosen. A pick is searched at once (as the lists beside it are). The value sent is in
+// picks, Escape closes then puts back what was chosen. The ✓ marks the direction chosen now. A pick is searched at once (as the lists beside it are). The value sent is in
 // a hidden input: "" (my directions, or any without a profile), "any", or a direction's key.
 type Item = { value: string; label: string };
 
@@ -82,7 +82,9 @@ export function DirBox({ id: inputId, name, value: initValue, mine, locale, chan
         spellCheck={false}
         value={text}
         onChange={(e) => { setText(e.target.value); setOpen(true); setActive(-1); }}
-        onFocus={(e) => { e.currentTarget.select(); setOpen(true); }}
+        // the list opens on a click, on typing or on the arrow keys, not on focus: the keyboard comes back here after a pick (Filters),
+        // and Tab only passes through
+        onFocus={(e) => e.currentTarget.select()}
         onClick={() => setOpen(true)}
         onBlur={putBack}
         onKeyDown={onKey}
@@ -93,7 +95,7 @@ export function DirBox({ id: inputId, name, value: initValue, mine, locale, chan
         <div className="absolute left-0 top-full z-20 mt-1 max-h-80 w-full min-w-64 overflow-y-auto rounded-md border border-slate-200 bg-white shadow-lg">
           <ul id={listId} role="listbox" aria-label={t("方向", "Direction")}>
             {list.map((it, i) => (
-              <li key={it.value || "mine"} id={`${id}-o${i}`} role="option" aria-selected={it.value === value}
+              <li key={it.value || "mine"} id={`${id}-o${i}`} role="option" aria-selected={i === active}
                 onMouseDown={(e) => e.preventDefault()} onClick={() => pick(it)} onMouseEnter={() => setActive(i)}
                 className={`flex min-h-11 cursor-pointer items-center gap-2 px-3 py-2 text-sm sm:min-h-9 ${i === active ? "bg-blue-50 text-blue-900" : "text-slate-800"}`}>
                 <span aria-hidden className="w-3 shrink-0 text-blue-700">{it.value === value ? "✓" : ""}</span><span>{it.label}</span>

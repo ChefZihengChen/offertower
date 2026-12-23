@@ -26,7 +26,7 @@ import { chatPausedNote, clock, cutNote, goneJob, cutText, cutTitle, kindOf, kin
  *  not know: it can only be ended by its own number. */
 /** undo: the job whose tailoring this row is: "撤销" takes it back (the same as the row's Undo under "Tailoring" on the Apply page): its
  *  writing ends and the job leaves the list of jobs being tailored. Only this job is touched. */
-type Row = { key: string; kind: Kind | null; card: number | null; name: string; step: string; paused: boolean; scope: Scope | null; run?: string; note?: string; skip?: boolean; writing?: boolean; undo?: number };
+type Row = { key: string; kind: Kind | null; card: number | null; name: string; step: string; paused: boolean; scope: Scope | null; run?: string; note?: string; skip?: boolean; writing?: boolean; undo?: number; lift?: boolean };
 /** id: the kind, or for the rows without one "job" (jobs paused one by one) and "other" (other tasks running now). */
 type Group = { id: Kind | "job" | "other"; kind: Kind | null; title: string; rows: Row[]; pausedAll: boolean };
 const KNOWN: Kind[] = ["tailor", "fill", "mail", "chat"];
@@ -53,7 +53,9 @@ export function groupsOf(t: T, locale: "zh" | "en", s: GuardState): Group[] {
     if (i.card === null && i.kind && i.kind !== "chat") continue;        // a whole kind: said on the group's title
     const k = i.kind;
     rows.push({ key: `s:${i.kind}:${i.card}`, kind: k, card: i.card, name: k === "chat" || i.card === null ? kindTitle(t, k) : listJobName(t, i, i.card), step: pausedStep(t, i, clock(locale, i.at, s.timeZone)),
-      paused: true, scope: i.kind || i.card ? { kind: i.kind, card: i.card } : null, note: k === "chat" ? chatPausedNote(t) : undefined });
+      paused: true, scope: i.kind || i.card ? { kind: i.kind, card: i.card } : null, note: k === "chat" ? chatPausedNote(t) : undefined,
+      // one job's writing stopped by the user's AI (`oj.mjs stop card:N --only tailor`): 撤销 takes it back, then lifts that stop (nothing is left to resume)
+      ...(k === "tailor" && i.card !== null ? { undo: i.card, lift: true } : {}) });
   }
   // writing paused by the page's own Pause, by a stop of all AI or by a used-up plan: the same state the rows under "Tailoring" show. A job the
   // guard also lists (stopped alone with `oj.mjs stop`) is listed once, from the guard's item (its Resume goes on with the writing).
@@ -153,9 +155,11 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
     title.current?.focus();          // the line (and its button) is gone: keep the focus inside the list
   }
   /** Take one job's tailoring back (the Apply page's Undo): nothing else is paused, stopped or resumed. */
-  async function undoOne(key: string, card: number, name: string) {
+  async function undoOne(key: string, card: number, name: string, lift?: boolean) {
     setBusy(key); setErr(null); setNotice(null);
     const r = await press({ cardId: card }, "undo");
+    // its tailoring is gone now, so lifting the stop of this one job starts nothing
+    if (r.ok && lift) await resumeAi({ kind: "tailor", card });
     await Promise.all([refreshGuard(), poll()]);
     setBusy(null);
     if (!r.ok) { setErr(key + ":u"); return; }
@@ -232,7 +236,7 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
                     {r.scope && (r.paused
                       ? !state.stopped && <button type="button" disabled={busy === r.key} aria-label={`${t("继续", "Resume")}: ${r.name}`} onClick={() => act(r.key, r.scope!, false, r.writing)} className={`w-full sm:w-auto ${btn.secondarySm}`}>{busy === r.key ? t("正在继续…", "Resuming…") : t("继续", "Resume")}</button>
                       : <button type="button" disabled={busy === r.key} aria-label={`${t("暂停", "Pause")}: ${r.name}`} onClick={() => act(r.key, r.scope!, true)} className={`w-full sm:w-auto ${btn.secondarySm}`}>{busy === r.key ? t("正在暂停…", "Pausing…") : t("暂停", "Pause")}</button>)}
-                    {r.undo !== undefined && <button type="button" disabled={busy === r.key} aria-label={`${t("撤销", "Undo")}: ${r.name}`} onClick={() => undoOne(r.key, r.undo!, r.name)} className={`w-full sm:w-auto ${btn.secondarySm}`} data-undo-tailor={r.undo}>{t("撤销", "Undo")}</button>}
+                    {r.undo !== undefined && <button type="button" disabled={busy === r.key} aria-label={`${t("撤销", "Undo")}: ${r.name}`} onClick={() => undoOne(r.key, r.undo!, r.name, r.lift)} className={`w-full sm:w-auto ${btn.secondarySm}`} data-undo-tailor={r.undo}>{busy === r.key ? t("正在撤销…", "Undoing…") : t("撤销", "Undo")}</button>}
                   </li>
                 ))}
               </ul>

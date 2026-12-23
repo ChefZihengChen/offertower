@@ -20,8 +20,8 @@ export type Change = { key: string; text: string; href: string };
 // lists (they count as soon as one is picked). Their default is the user's own conditions, said in the list or the box, so
 // it is clear why the list has the jobs it has. A condition that is not at its default has a thicker blue frame. Narrower
 // than 640px only the keyword and "搜索" stand on the page; the rest folds into "筛选", with the changed ones as small labels.
-export function Filters({ locale, filters, sort, places, mine, changes, clear }: {
-  locale: Locale; filters: LibraryFilters; sort: LibrarySort; places: Picked[]; mine: Mine; changes: Change[]; clear: string;
+export function Filters({ locale, filters, sort, places, typed, mine, changes, clear }: {
+  locale: Locale; filters: LibraryFilters; sort: LibrarySort; places: Picked[]; typed: string; mine: Mine; changes: Change[]; clear: string;
 }) {
   const t = tFor(locale);
   const id = useId();
@@ -96,7 +96,7 @@ export function Filters({ locale, filters, sort, places, mine, changes, clear }:
           <div className="w-full sm:order-4 sm:min-w-0 sm:flex-1 md:w-64 md:flex-none lg:w-80">
             <label htmlFor={`${id}-place`} className={label}>{t("地点", "Place")}</label>
             {/* keyed by what was searched, so the box shows the places of this page after every search; several can be picked */}
-            <PlaceBox key={places.map((p) => `${p.value}|${p.label}`).join(";")} id={`${id}-place`} name="place" places={places} locale={locale} changed={!!filters.place} className="w-full"
+            <PlaceBox key={places.map((p) => `${p.value}|${p.label}`).join(";") + `|${typed}`} id={`${id}-place`} name="place" places={places} typed={typed} locale={locale} changed={!!filters.place} className="w-full"
               placeholder={mine?.places ? t(`我的地点：${mine.places}`, `My places: ${mine.places}`) : t("城市、州或 remote","City, state or remote")} />
           </div>
         </div>
