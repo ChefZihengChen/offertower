@@ -7,7 +7,7 @@ import { tFor, type Locale } from "@/lib/i18n";
 import { send } from "@/lib/labels";
 import type { Proposal, TrackItem } from "@/lib/track-core";
 import { Proposals } from "./Proposals";
-import { mailFromText, mailMoveText, reminderText, STAGE, titleWord, unsureHint, unsureTag, UPDATES_JUMP } from "./track-text";
+import { foldCookie, mailFromText, mailMoveText, reminderText, STAGE, titleWord, unsureHint, unsureTag, UPDATES_JUMP } from "./track-text";
 
 // "最新动态" on Applications (Zane 2026-12-22: "邮件同步之后的更新提醒不要一次全展开，应该是在一个固定的框/卡片里可以自己下拉"):
 // everything that came in or needs a look sits in ONE card of a fixed height, scrolled inside, never pushing the list down:
@@ -19,9 +19,10 @@ import { mailFromText, mailMoveText, reminderText, STAGE, titleWord, unsureHint,
 export type UpdatesTab = "pick" | "mail" | "remind";
 const TABS: UpdatesTab[] = ["pick", "mail", "remind"];
 
-export function Updates({ locale, proposals, stageAt, rows, today, tz, onJump, onUndoMail }: {
+/** folded: the card is folded to its one line (the title and the three tabs), as the user left it (UPDATES_COOKIE, read by the page). */
+export function Updates({ locale, proposals, stageAt, rows, today, tz, onJump, onUndoMail, folded: foldedAtFirst = false }: {
   locale: Locale; proposals: Proposal[]; stageAt: Record<number, string>; rows: TrackItem[]; today: string; tz: string;
-  onJump: (id: number) => void; onUndoMail: (i: TrackItem, fromCard: boolean) => Promise<void>;
+  onJump: (id: number) => void; onUndoMail: (i: TrackItem, fromCard: boolean) => Promise<void>; folded?: boolean;
 }) {
   const t = tFor(locale);
   const router = useRouter();
@@ -46,6 +47,9 @@ export function Updates({ locale, proposals, stageAt, rows, today, tz, onJump, o
   const [keepPick, setKeepPick] = useState(proposals.length > 0);
   if (proposals.length > 0 && !keepPick) setKeepPick(true);
 
+  // "收起 / 展开" (Zane 2026-12-23): folded, only the line of the title and the tabs is left; the choice is kept for the next visit
+  const [folded, setFoldedNow] = useState(foldedAtFirst);
+  const setFolded = useCallback((on: boolean) => { setFoldedNow(on); document.cookie = foldCookie(on); }, []);
   const shownNow = useRef(shown);
   useEffect(() => { shownNow.current = shown; }, [shown]);
   const open = useCallback((k: UpdatesTab, scroll = false) => {
@@ -53,12 +57,14 @@ export function Updates({ locale, proposals, stageAt, rows, today, tz, onJump, o
     if (k !== shownNow.current && scroller.current) scroller.current.scrollTop = 0;
     setNote("");
     setChosen(k);
+    // a tab pressed, or a link to it (the email line, a row's "an email needs you"): the card opens
+    setFolded(false);
     if (scroll) window.setTimeout(() => {
       const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       card.current?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
       tabRefs.current[k]?.focus({ preventScroll: true });
     }, 0);
-  }, []);
+  }, [setFolded]);
   // "#confirm" (the row's "an email needs you ↑", the email line at the top) opens the picks; the line's "N updated" opens
   // the email changes (UPDATES_JUMP event)
   useEffect(() => {
@@ -99,23 +105,32 @@ export function Updates({ locale, proposals, stageAt, rows, today, tz, onJump, o
   return (
     <section ref={card} id="updates" data-updates aria-labelledby="updates-title"
       onPointerDownCapture={() => { if (chosen === null) setChosen(shown); }} onKeyDownCapture={() => { if (chosen === null) setChosen(shown); }} className="mt-5 scroll-mt-20 overflow-hidden rounded-xl border border-slate-200 bg-white">
-      <div className="flex flex-wrap items-end justify-between gap-x-4 border-b border-slate-200 px-4 pt-3">
+      <div className={`flex flex-wrap items-end justify-between gap-x-4 px-4 pt-3 ${folded ? "" : "border-b border-slate-200"}`}>
         <h2 id="updates-title" className="pb-2.5 text-sm font-semibold text-slate-900">{t("最新动态", "Updates")}</h2>
+        <div className="flex min-w-0 items-end gap-2">
         <div role="tablist" aria-label={t("最新动态", "Updates")} onKeyDown={onKey} className="-mb-px flex gap-1 overflow-x-auto">
           {TABS.map((k) => {
+            // folded, no tab is drawn as the open one: the line reads as a summary of the three counts
             const on = shown === k;
+            const lit = on && !folded;
             const n = count[k];
             return (
               <button key={k} ref={(el) => { tabRefs.current[k] = el; }} type="button" role="tab" id={`updates-tab-${k}`} aria-selected={on} aria-controls={`updates-panel-${k}`}
                 tabIndex={on ? 0 : -1} onClick={() => open(k)} data-updates-tab={k}
-                className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-t-md border-b-2 px-2.5 text-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 motion-reduce:transition-none sm:min-h-9 ${on ? "border-blue-700 font-medium text-slate-900" : "border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900"}`}>
+                className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-t-md border-b-2 px-2.5 text-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 motion-reduce:transition-none sm:min-h-9 ${lit ? "border-blue-700 font-medium text-slate-900" : "border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900"}`}>
                 {name(k)}
-                <span className={`min-w-5 rounded-full px-1.5 text-center text-xs leading-5 tabular-nums ${n === 0 ? "bg-slate-100 text-slate-600" : k === "pick" ? "bg-amber-100 text-amber-900" : on ? "bg-blue-100 text-blue-900" : "bg-slate-100 text-slate-700"}`}>{n}</span>
+                <span className={`min-w-5 rounded-full px-1.5 text-center text-xs leading-5 tabular-nums ${n === 0 ? "bg-slate-100 text-slate-600" : k === "pick" ? "bg-amber-100 text-amber-900" : lit ? "bg-blue-100 text-blue-900" : "bg-slate-100 text-slate-700"}`}>{n}</span>
               </button>
             );
           })}
         </div>
+        <button type="button" onClick={() => setFolded(!folded)} aria-expanded={!folded} aria-controls="updates-body" data-updates-fold
+          className={`mb-1.5 inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md px-2 text-sm text-slate-600 hover:bg-slate-100 hover:text-slate-900 sm:min-h-8 ${focusRing}`}>
+          {folded ? t("展开", "Show") : t("收起", "Hide")}<span aria-hidden className="text-xs">{folded ? "▾" : "▴"}</span>
+        </button>
+        </div>
       </div>
+      <div id="updates-body" hidden={folded}>
 
       {/* one height for every tab, scrolled inside: however many emails came, the list below stays where it is */}
       <div ref={scroller} className="scroll-shade max-h-[min(22rem,45vh)] overflow-y-auto overscroll-contain sm:max-h-[min(22rem,55vh)]" data-updates-scroll>
@@ -189,6 +204,7 @@ export function Updates({ locale, proposals, stageAt, rows, today, tz, onJump, o
         </div>
       </div>
       <p className="border-t border-slate-100 bg-slate-50/60 px-4 py-2 text-xs text-slate-600">{foot}</p>
+      </div>
     </section>
   );
 }

@@ -30,8 +30,8 @@ const netText = (t: T) => t("网络不通，请检查网络后再试一次。", 
 
 /** empty: what the page shows when nothing is applied. It is drawn here, not by the page, so that the note at the bottom
  *  (and its "Undo") stays when the last job is taken back. */
-export function TrackList({ locale, items, counts, today, tz, empty, proposals = [], stageAt = {} }: {
-  locale: Locale; items: TrackItem[]; counts: Counts; today: string; tz: string; empty: ReactNode; proposals?: Proposal[]; stageAt?: Record<number, string>;
+export function TrackList({ locale, items, counts, today, tz, empty, proposals = [], stageAt = {}, folded = false }: {
+  locale: Locale; items: TrackItem[]; counts: Counts; today: string; tz: string; empty: ReactNode; proposals?: Proposal[]; stageAt?: Record<number, string>; folded?: boolean;
 }) {
   const t = tFor(locale);
   const router = useRouter();
@@ -179,7 +179,7 @@ export function TrackList({ locale, items, counts, today, tz, empty, proposals =
       </div>
     </div>
   );
-  const updates = <Updates locale={locale} proposals={proposals} stageAt={stageAt} rows={rows} today={today} tz={tz} onJump={jumpTo} onUndoMail={undoMail} />;
+  const updates = <Updates locale={locale} proposals={proposals} stageAt={stageAt} rows={rows} today={today} tz={tz} onJump={jumpTo} onUndoMail={undoMail} folded={folded} />;
   if (items.length === 0) return <div>{updates}{empty}{note}</div>;
 
   return (

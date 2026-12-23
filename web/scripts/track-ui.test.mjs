@@ -128,6 +128,20 @@ test("the card of updates: one card of a fixed height, scrolled inside, three ta
   assert.match(mailArea, /last\.list && r\.changed\.length > 3 && mailChanged > 0 \?/);
   assert.match(mailArea, /onClick=\{toTab\("mail"\)\}[^>]*data-mail-see-changed/);
   assert.match(mailArea, /onClick=\{toTab\("pick"\)\}[^>]*data-mail-to-pick/);
+  // "收起 / 展开": folded, only the line of the title and the tabs; kept in a cookie the page reads, so it is drawn folded at once;
+  // a tab or a link to one opens it again
+  assert.match(card, /data-updates-fold/);
+  assert.match(card, /<div id="updates-body" hidden=\{folded\}>/);
+  assert.match(card, /setFolded\(false\);/);
+  assert.equal(X.foldCookie(true), "oj_track_updates=folded; path=/; max-age=31536000; samesite=lax");
+  assert.equal(X.isFolded("folded"), true);
+  assert.equal(X.isFolded("open"), false);
+  assert.match(page, /folded=\{isFolded\(jar\.get\(UPDATES_COOKIE\)\?\.value\)\}/);
+  // "等待投递": the newest materials first, and a job finished while the page is open goes on top
+  const apply = fs.readFileSync(path.join(import.meta.dirname, "../src/app/apply/page.tsx"), "utf8");
+  assert.match(apply, /coalesce\(c\.prep_done, p\.updated_at\)/);
+  assert.match(apply, /ready\.sort\(\(a, b\) => \(doneOf\.get\(b\.cardId\) \?\? ""\)\.localeCompare\(doneOf\.get\(a\.cardId\) \?\? ""\)/);
+  assert.match(fs.readFileSync(path.join(import.meta.dirname, "../src/app/apply/ReadyList.tsx"), "utf8"), /setOrder\(\[\.\.\.add, \.\.\.order\]\)/);
   // the move and the email, short, for the card
   const mc = { from: "applied", to: "interview", date: "2026-12-16", subject: "Interview availability" };
   assert.equal(X.mailMoveText(zh, mc), "已投 → 面试");
