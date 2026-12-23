@@ -904,7 +904,7 @@
       body.querySelectorAll("li").forEach((li) => li.onclick = () => where(rows[Number(li.dataset.i)]));
       wireNext();
     }
-    // The panel is in one state: "filling" | "paused" | "stopped" | "done". Every redraw looks at it first: while paused the Retry
+    // The panel is in one state: "filling" | "paused" | "stopped" | "done" | "sent". Every redraw looks at it first: while paused the Retry
     // button and its sentence stay, whatever else wants to draw (a box the person changed, a CAPTCHA); nothing draws once stopped.
     let mode = "filling";
     let frozen = false;      // after "revoke" the panel shows one sentence and nothing else is drawn
@@ -921,6 +921,8 @@
       update(n) { if (!st || frozen || mode !== "done") return; st.n = n; draw(); },
       done(ok, next, batch) {
         if (frozen) return;
+        // sent: the panel keeps saying so (and its "next" button); a box changing on the page after that redraws nothing
+        mode = "sent";
         card.classList.remove("min");
         if (batch) position(batch);
         let html, tail = "";
