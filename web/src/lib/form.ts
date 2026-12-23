@@ -477,6 +477,8 @@ type Worked = { v: "Yes" | "No"; org?: string; now?: boolean; role?: Role; roleT
  *  these for sure. A role with no kind words ("Analyst") is an employee; whether full-time or not it does not say. */
 const roleOf = (said: string): Role | undefined =>
   /\bvolunteer\w*|\bfellow\w*|\bapprentice\w*|\btrainee\b|\bstudent\b|\bconsult\w*/i.test(said) ? undefined
+    // a staff job about contracts or vendors ("Contract Analyst", "Vendor Manager") may or may not be contract work
+    : /\b(?:contract|vendor)\s+(?:analyst|specialist|manager|management|administrator|administration|negotiator|relations|officer|coordinator|lead)\b/i.test(said) ? undefined
     : /\bcontract(?:or|ed)?\b|\bfreelanc\w*|\bindependent\b|\bvendor\b/i.test(said) ? "contractor"
     : /\bintern\b|\binternship\b|\bco-?op\b/i.test(said) ? "intern"
     : /\bsummer\b|\bseasonal\b/i.test(said) ? undefined : "employee";
@@ -502,6 +504,7 @@ function workedHere(label0: string, c: Ctx): Worked | null {
     const other = new Set(jobs.flatMap((o) => companyWords(o.name)));
     const job = jobs.find((o) => o.now) ?? jobs[0];
     const role = roleOf(job.role ?? "");
+    if (/\bvolunteer/i.test(job.role ?? "")) return null;   // volunteering there: whether that is "worked for" is the user's call
     // kinds of work named: only a list joined by "or" that names the fact's own kind widens the question; a qualifier ("full-time", "temporary",
     // "contract employee") narrows it to what the facts do not say
     const named = rest.some((w) => ROLE_WORDS.has(w) && !GROUP_WORDS.has(w));
@@ -574,7 +577,7 @@ function jobCodeFor(r: { label: string; type: string; options: string[] }, jd: s
   const label = straighten(r.label);
   // one thing asked: "Recruiter's name and job code" or "Job code, location" is the user's
   if (!JOB_CODE_ASK.test(label) || JOB_CODE_NOT.test(label) || /\band\b|&|,|;|\/|\bname\b/i.test(label)) return "";
-  const codes = [...new Set([...jd.matchAll(JOB_CODE_IN)].map((m) => m[1].replace(/[-_][A-Za-z]{3,}[\s\S]*$/, "").replace(/[-_]+$/, "")).filter((v) => /\d/.test(v)))];
+  const codes = [...new Set([...jd.matchAll(JOB_CODE_IN)].map((m) => m[1].replace(/[-_][A-Za-z]{3,}$/, "").replace(/[-_]+$/, "")).filter((v) => /\d/.test(v)))];
   if (codes.length !== 1) return "";
   return r.type === "number" && !/^\d+$/.test(codes[0]) ? "" : codes[0];
 }

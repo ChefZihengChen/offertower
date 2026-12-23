@@ -373,7 +373,7 @@
     // a file in the box, or a file name the box did not show before (the page may show the chosen file as text): its help text's ".pdf" is not one
     if (t.red === "resume" || t.red === "cover") {
       if (filesIn(b) > 0) return true;
-      const names = (x) => (String(x).match(/[^\s()/\\,:;"'<>|]+\.(?:pdf|docx?|txt|rtf|odt|pages)\b/gi) || []).map((f) => f.toLowerCase());
+      const names = (x) => (String(x).match(/[A-Za-z0-9][^\s()/\\,:;"'<>|*]*\.(?:pdf|docx?|txt|rtf|odt|pages)\b/gi) || []).map((f) => f.toLowerCase());
       const before = new Set(names(String(t.base0).split("|").slice(1).join("|")));
       return names(b.innerText || "").some((f) => !before.has(f));
     }

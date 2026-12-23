@@ -156,4 +156,8 @@ test("second review of 12-23: roles that do not settle the kind of work, a non-v
   const jd = "Indicate job code 12262009 in your application.";
   assert.equal(one(row("Recruiter's name and job code", { type: "text" }), { jd }).value, "");
   assert.equal(one(row("Job ID", { type: "text" }), { jd: "Job ID: 12345-Remote" }).value, "12345");
+  assert.equal(one(row("Job ID", { type: "text" }), { jd: "Job ID: 2024-ENG-118" }).value, "2024-ENG-118");
+  // contract and vendor staff jobs, and volunteering: the user's
+  for (const role of ["Contract Analyst", "Vendor Manager", "Contract Specialist"]) assert.equal(at(WORKED, WORKED_OPTS, [job("Acme Pay", role, "2023-01")]), "user", role);
+  assert.equal(at("Have you ever worked for Acme Pay?", yn, [job("Acme Pay", "Volunteer", "2023-01")]), "user");
 });
