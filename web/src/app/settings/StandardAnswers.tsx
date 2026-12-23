@@ -40,14 +40,25 @@ export function StandardAnswers({ locale, legal, visa, f1Work, needsSponsor, vol
       </div>
       <div className="border-t border-slate-200 p-4">
         <h3 className="text-sm font-medium">{t("自愿回答的题", "Voluntary questions")}</h3>
-        <div className="mt-2 space-y-1">{VOLUNTARY_KEYS.map((k) => <One key={k} k={k} locale={locale} value={voluntary[k]} />)}</div>
-        <p className="mt-1 text-sm text-slate-600">{t("其他同类的题（比如性取向）一律按「不愿透露」填。", "Similar questions (sexual orientation, for example) are always answered \"Prefer not to say\".")}</p>
-        <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-500">
-          <li>{t("这些题是自愿的，选「不愿透露」不影响你的申请。", "These are voluntary. \"Prefer not to say\" does not affect your application.")}</li>
-          <li>{t("答案只存在这台电脑上，只用来准备和填写申请表。你的 AI 看不到，也改不了。", "Your answers stay on this computer and are used only to prepare and fill forms. Your AI cannot see or change them.")}</li>
-        </ul>
+        <VoluntaryFields locale={locale} voluntary={voluntary} />
       </div>
       <p className="border-t border-slate-200 px-4 py-3 text-xs text-slate-500">{t("签名、日期、同意条款和背景调查授权永远留给你本人。", "Signatures, dates, agreements and background check consent are always left to you.")}</p>
+    </div>
+  );
+}
+
+/** The voluntary self-identification answers (lib/voluntary.ts), one dropdown each, saved as soon as one is picked. On the settings page and in
+ *  onboarding: "Prefer not to say" is always there and is what an unanswered one counts as. */
+export function VoluntaryFields({ locale, voluntary }: { locale: Locale; voluntary: VoluntaryAnswers }) {
+  const t = tFor(locale);
+  return (
+    <div data-voluntary-fields>
+      <div className="mt-2 space-y-1">{VOLUNTARY_KEYS.map((k) => <One key={k} k={k} locale={locale} value={voluntary[k]} />)}</div>
+      <p className="mt-1 text-sm text-slate-600">{t("其他同类的题一律按「不愿透露」填。插件按这里填好后标黄，提交前请看一眼。", "Other questions of this kind are always answered \"Prefer not to say\". The extension marks what it fills from here in yellow: look it over before you submit.")}</p>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-500">
+        <li>{t("这些题是自愿的，选「不愿透露」不影响你的申请。", "These are voluntary. \"Prefer not to say\" does not affect your application.")}</li>
+        <li>{t("答案只存在这台电脑上，只用来准备和填写申请表。你的 AI 看不到，也改不了。", "Your answers stay on this computer and are used only to prepare and fill forms. Your AI cannot see or change them.")}</li>
+      </ul>
     </div>
   );
 }

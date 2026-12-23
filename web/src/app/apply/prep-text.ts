@@ -124,6 +124,8 @@ export function hintNote(t: T, h: Hint | undefined, visa?: string | null): strin
       return t(`你的事实里有这家公司的经历${h?.data ? `（${h.data}）` : ""}，所以填 Yes。`, `Your facts have experience at this company${h?.data ? ` (${h.data})` : ""}, so the answer is Yes.`);
     case "worked_no":
       return t("你的事实里没有在这家公司工作的记录，所以填 No。如果你在它的子公司或改名前的公司待过，请改成 Yes。", "Your facts have no work at this company, so the answer is No. If you worked at one of its subsidiaries, or under an earlier name, change it to Yes.");
+    case "job_code":
+      return t("岗位描述里写着这个编号，照抄过来的。", "The job posting gives this code; it is copied from there.");
     case "adult":
       return t("按你的学历和年份推算你已满 18 岁。", "Worked out from your education and its dates: you are over 18.");
     case "country":

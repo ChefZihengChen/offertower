@@ -247,5 +247,14 @@
   },
   "optLangKeep": {
     "message": "Questions, options and answers on the application forms stay in English as they are; nothing is translated."
+  },
+  "labelAnswered": {
+    "message": "Filled by you"
+  },
+  "answeredN": {
+    "message": "Filled in by you: $1"
+  },
+  "tagAnswered": {
+    "message": "Done"
   }
 }

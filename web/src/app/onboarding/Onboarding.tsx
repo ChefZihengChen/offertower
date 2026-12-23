@@ -13,6 +13,8 @@ import { headerProblem, headerReady, missingBasics, missingRequired, REQUIRED, t
 import { codeIn, phoneOnFile, readPhone, type PhoneCode, type PhoneWhy } from "@/lib/phone";
 import { ROLE_GROUPS } from "@/lib/role-groups";
 import { AnswersList, type AnswersData } from "@/app/settings/AnswersList";
+import { VoluntaryFields } from "@/app/settings/StandardAnswers";
+import { voluntaryOf } from "@/lib/voluntary";
 import type { Profile, ResumeHeader } from "@/lib/types";
 import { f1Work } from "@/lib/work-auth";
 import { InterviewProgress } from "./InterviewPanel";
@@ -109,6 +111,7 @@ export function Onboarding({ locale, profile, email, factCount: count, hasBase =
             {/* asked here, where the user waits for the AI; never by the AI, and nothing waits for the answer */}
             <ApplyAuthAsk locale={locale} value={applyAuth(profile.onboarding)} chosen={applyAuthChosen(profile.onboarding)} />
             <CommonQuestions locale={locale} answers={answers} interns={(p.seeking ?? defaultSeeking(p.grad_date?.slice(0, 7) ?? null)) !== "full_time"} />
+            <VoluntaryAsk locale={locale} onboarding={profile.onboarding} />
             <div className="lg:hidden"><InterviewProgress locale={locale} plan={plan} compact /></div>
           </div>
         )}
@@ -151,6 +154,20 @@ function CommonQuestions({ locale, answers, interns }: { locale: Locale; answers
       <p className="mb-3 mt-1 text-sm text-slate-600">{t("等 AI 的时候可以先答。答一次，以后每张表都照它填，并标黄让你核对；没设的留给你或照默认做法。以后在「设置 › 你的答案」里改。",
         "Answer them while you wait for your AI. Each answer is used on every form and marked in yellow for you to check; one you leave out stays with you or goes the default way. Change them later in Settings › Your answers.")}</p>
       <AnswersList locale={locale} initial={answers} only={only} />
+    </section>
+  );
+}
+
+/** The voluntary questions (race, military status, disability, LGBTQ+ ...), asked once here so the extension can fill them and mark them in yellow. Each one
+ *  can stay "Prefer not to say" (what an unanswered one counts as). Users set up before this was asked here find the same list in Settings. */
+function VoluntaryAsk({ locale, onboarding }: { locale: Locale; onboarding: unknown }) {
+  const t = tFor(locale);
+  return (
+    <section data-voluntary-ask aria-labelledby="voluntary-ask" className="rounded-lg border border-slate-200 p-4">
+      <h2 id="voluntary-ask" className="font-medium">{t("申请表里的自愿题（可以跳过）", "The voluntary questions on forms (optional)")}</h2>
+      <p className="mt-1 text-sm text-slate-600">{t("美国的申请表常在最后问种族、服役情况、残障、LGBTQ+ 这类题。在这里选一次，插件以后每张表都照它填。不想答就保持「不愿透露」。以后在「设置」里改。",
+        "US forms often end with questions on race, military service, disability, LGBTQ+ and the like. Choose once here and the extension fills them on every form. Keep \"Prefer not to say\" for any you would rather not answer. Change them later in Settings.")}</p>
+      <VoluntaryFields locale={locale} voluntary={voluntaryOf(onboarding)} />
     </section>
   );
 }

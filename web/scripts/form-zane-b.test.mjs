@@ -120,7 +120,10 @@ test("worked here before: No when no fact names the company, Yes when one does, 
   // "If yes, when?": nothing to add to a No
   assert.equal(at("Have you ever worked for Angi? If yes, please provide dates.", ORGS, { type: "text", options: [] }), "No");
   assert.equal(at("Have you ever worked for Angi? If yes, please provide dates.", was, { type: "text", options: [] }), "user");
-  assert.equal(at("Have you ever worked for Angi?", ORGS, { options: ["Current employee", "Former employee", "Never"] }), "user");
+  // options that are sentences: the one that says the facts' answer (no doubt about now or before: the fact gives an end)
+  assert.equal(at("Have you ever worked for Angi?", ORGS, { options: ["Current employee", "Former employee", "Never"] }), "Never");
+  assert.equal(at("Have you ever worked for Angi?", was, { options: ["Current employee", "Former employee", "Never"] }), "Former employee");
+  assert.equal(at("Have you ever worked for Angi?", F.orgsOf([{ kind: "experience", content: { org: "Angi", end: null } }]), { options: ["Current employee", "Former employee", "Never"] }), "user", "no end on file: now or before cannot be told");
 });
 
 test("voluntary questions: declined by default, the user's own setting first, never a guess", () => {

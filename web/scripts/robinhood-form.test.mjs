@@ -1,0 +1,100 @@
+// What Zane's real application (Robinhood, Greenhouse, 12-23) showed the extension missing, on the form's own questions and options, with no network:
+// "have you worked here", a sentence with a warning after it and options that are sentences; the job code the posting gives; the voluntary questions
+// (race or ethnicity with Asia split and Middle Eastern, military status, LGBTQ+). node --test scripts/
+import assert from "node:assert/strict";
+import test from "node:test";
+const F = await import("../src/lib/form.ts");
+const V = await import("../src/lib/voluntary.ts");
+
+const known = (vol = {}) => ({ ...F.knownOf({ resume_header: { name: "Mei Lin", email: "mei@example.edu", location: "Chicago, IL" } },
+  { degree: "Master's", grad: "May 2027", authorized: "Yes", sponsor: "Yes", salary: "" }), voluntary: { ...V.VOLUNTARY_DEFAULTS, ...vol } });
+const row = (label, o = {}) => ({ label, type: "select", required: true, options: [], section: "", description: "", id: label, ...o });
+const one = (r, ctx = {}, vol = {}) => F.withCheck(F.classify([r], known(vol), { company: "Acme Pay", ...ctx }))[0];
+
+const WORKED = "Have you ever worked for Acme Pay as an employee, intern or contractor? Note that providing false or misleading information may result in disqualification from the hiring process.";
+const WORKED_OPTS = ["I currently work at Acme Pay as a full-time employee or intern", "I have previously worked at Acme Pay as a full-time employee or intern (Alumni)",
+  "I currently work at Acme Pay in a contractor role", "I have previously worked at Acme Pay in a contractor role", "I have never worked at Acme Pay"];
+const job = (org, role, end) => ({ kind: "experience", content: { org, role, end } });
+
+test("worked here: a warning after the question asks nothing more, and the option that says the facts' answer is chosen", () => {
+  const r = row(WORKED, { options: WORKED_OPTS });
+  const at = (facts) => { const x = one(r, { orgs: F.orgsOf(facts) }); return x.kind === "profile" ? x.value : x.kind; };
+  assert.equal(at([job("Northwind", "Analyst", "2024-05")]), WORKED_OPTS[4]);
+  assert.equal(one(r, { orgs: F.orgsOf([job("Northwind", "Analyst", "2024-05")]) }).check, "facts", "worked out from the facts: marked to check");
+  assert.equal(at([job("Acme Pay", "Product Design Intern", "2024-08")]), WORKED_OPTS[1]);
+  assert.equal(at([job("Acme Pay", "Designer", "Present")]), WORKED_OPTS[0]);
+  assert.equal(at([job("Acme Pay", "Contract Designer", "2023-01")]), WORKED_OPTS[3]);
+  // no end on file, or a name close to the company's: only the user knows
+  assert.equal(at([job("Acme Pay", "Designer", null)]), "user");
+  assert.equal(at([job("Acme Pay Crypto", "Designer", "2023-01")]), "user");
+  // plain Yes / No with the same sentence
+  const yn = row(WORKED, { options: ["Yes", "No"] });
+  assert.equal(one(yn, { orgs: F.orgsOf([job("Northwind", "Analyst", "2024-05")]) }).value, "No");
+  assert.equal(one(yn, { orgs: F.orgsOf([job("Acme Pay", "Intern", "2024-08")]) }).value, "Yes");
+  // one kind of work alone narrows the question: the facts do not say it
+  assert.equal(one(row("Have you ever worked for Acme Pay as a contractor?", { options: ["Yes", "No"] }), { orgs: F.orgsOf([job("Acme Pay", "Designer", "2024-08")]) }).kind, "user");
+  // a tail that asks more is still the user's
+  assert.equal(one(row("Have you ever worked for Acme Pay? Please list the team.", { options: ["Yes", "No"] }), { orgs: F.orgsOf([job("Northwind", "Analyst", "2024-05")]) }).kind, "user");
+});
+
+test("the job code the posting gives, and nothing when it gives none or several", () => {
+  const r = row("Please indicate the job code number in the job posting here.", { type: "text" });
+  const jd = "Base Pay Range: $77,459 - $89,077 per year\nTo Apply: Apply by clicking APPLY NOW. Indicate job code 12262009 in your application.";
+  const x = one(r, { jd });
+  assert.equal(x.kind, "profile");
+  assert.equal(x.value, "12262009");
+  assert.equal(x.source, "job_code");
+  assert.equal(one(row("Job ID", { type: "text" }), { jd: "Job ID: R-10452. We are hiring." }).value, "R-10452");
+  assert.equal(one(r, { jd: "No code here." }).value, "");
+  assert.equal(one(r, { jd: "Job code 111. Also see job code 222." }).value, "", "two codes: not chosen");
+  assert.equal(one(r, {}).value, "", "no posting text");
+  for (const label of ["Employee ID number", "Referral code", "If you applied before, what was the job code of the other position?"])
+    assert.equal(one(row(label, { type: "text" }), { jd }).value, "", label);
+});
+
+const RACE = ["American Indian or Alaskan Native", "Black or African American", "East Asian", "Hispanic or Latino", "Middle Eastern or North African",
+  "Native Hawaiian or Other Pacific Islander", "South Asian", "Southeast Asian", "White", "Two or More Races", "I don't wish to answer"];
+const MILITARY = ["I am on active duty", "I am part of the national guard or on reserve", "I have never served in the military", "I identify as a protected veteran",
+  "I identify as a non-protected veteran", "I identify in multiple military status categories", "I don't wish to answer"];
+const DIS = ["Yes, I have a disability", "No, I don't have a disability", "I don't wish to answer"];
+const LGBTQ = ["Yes", "No", "Questioning", "I don't wish to answer"];
+const demo = (label, options) => row(label, { options, section: "Demographic" });
+const pick = (label, options, vol) => { const x = one(demo(label, options), {}, vol); return x.kind === "profile" ? x.value : ""; };
+
+test("the voluntary questions of that form: each the user's own answer, or the declining line", () => {
+  // nothing set: every one declines
+  for (const [l, o] of [["What is your race or ethnicity?", RACE], ["What is your military status?", MILITARY], ["What is your disability status?", DIS], ["Do you identify as part of the LGBTQ+ community?", LGBTQ]])
+    assert.equal(pick(l, o, {}), "I don't wish to answer", l);
+  const mine = { race: "east_asian", hispanic: "no", veteran: "never_served", disability: "no", lgbtq: "no" };
+  assert.equal(pick("What is your race or ethnicity?", RACE, mine), "East Asian");
+  assert.equal(pick("What is your military status?", MILITARY, mine), "I have never served in the military");
+  assert.equal(pick("What is your disability status?", DIS, mine), "No, I don't have a disability");
+  assert.equal(pick("Do you identify as part of the LGBTQ+ community?", LGBTQ, mine), "No");
+  assert.equal(one(demo("Do you identify as part of the LGBTQ+ community?", LGBTQ), {}, mine).check, "voluntary", "marked in yellow");
+  assert.equal(pick("Do you identify as part of the LGBTQ+ community?", LGBTQ, { lgbtq: "yes" }), "Yes");
+});
+
+test("voluntary: never a guess", () => {
+  // "Asian" alone does not say which part of Asia; White beside Middle Eastern or North African is not certain either
+  assert.equal(pick("What is your race or ethnicity?", RACE, { race: "asian", hispanic: "no" }), "");
+  assert.equal(pick("What is your race or ethnicity?", RACE, { race: "white", hispanic: "no" }), "");
+  // the list asks Hispanic too: an East Asian user who declined that one is left to choose
+  assert.equal(pick("What is your race or ethnicity?", RACE, { race: "east_asian" }), "");
+  // a part of Asia on a list that only says Asian: Asian
+  assert.equal(pick("Race", ["Asian", "White", "Black or African American", "I don't wish to answer"], { race: "south_asian" }), "Asian");
+  // not a veteran says nothing about active duty or the reserves; never served does
+  assert.equal(pick("What is your military status?", MILITARY, { veteran: "no" }), "");
+  assert.equal(pick("Veteran status", ["I am not a protected veteran", "I identify as one or more of the classifications of protected veteran", "I don't wish to answer"], { veteran: "never_served" }), "I am not a protected veteran");
+  // an LGBTQ+ answer of their own: a sexual-orientation list is theirs, not declined for them; nothing set, it declines
+  const sexual = ["Heterosexual", "Gay or Lesbian", "Bisexual", "Prefer not to say"];
+  assert.equal(pick("Sexual Orientation", sexual, { lgbtq: "no" }), "");
+  assert.equal(pick("Sexual Orientation", sexual, {}), "Prefer not to say");
+  assert.equal(pick("Do you identify as part of the LGBTQ+ community?", ["Yes", "No", "Questioning"], { lgbtq: "decline" }), "", "no declining line");
+});
+
+test("the new answers are closed lists with decline first", () => {
+  assert.deepEqual(Object.keys(V.VOLUNTARY.lgbtq.values), ["decline", "no", "yes"]);
+  assert.equal(V.voluntaryOf({ voluntary_answers: { lgbtq: "maybe", race: "east_asian" } }).lgbtq, "decline");
+  assert.equal(V.voluntaryOf({ voluntary_answers: { race: "east_asian", veteran: "never_served" } }).veteran, "never_served");
+  assert.equal(V.mergeVoluntary({}, { lgbtq: "yes" }).lgbtq, "yes");
+});

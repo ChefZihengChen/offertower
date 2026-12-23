@@ -6,7 +6,7 @@ import { answers } from "@/lib/answers-server";
 import type { Memory } from "@/lib/answers";
 import { factsOnFile, getProfile, LOCAL_ZONE, stamp } from "@/lib/feed";
 import { salaryFill } from "@/lib/answers";
-import { adultOf, answerProblem, applyDrafts, askList, checkDrafts, classify, countryIn, eduOf, isConsentQuestion, jobPlaces, knownOf, legalAsk, legalPreview, orgsOf, payText, rawOf, salaryFor, withCheck, withCover, yearsOf,
+import { adultOf, answerProblem, stripHtml, applyDrafts, askList, checkDrafts, classify, countryIn, eduOf, isConsentQuestion, jobPlaces, knownOf, legalAsk, legalPreview, orgsOf, payText, rawOf, salaryFor, withCheck, withCover, yearsOf,
   type Ctx, type Draft, type Employer, type Form, type Known, type Pay, type Question } from "@/lib/form";
 import { bodyOf, COVER_KEY, COVER_LABEL, fullLetter, MAX_COVER } from "@/lib/cover";
 import { DEGREE, PLACES } from "@/lib/labels";
@@ -98,7 +98,8 @@ async function inputs(userId: string, cardId: number): Promise<Inputs | null> {
   // the voluntary answers and the user's saved answers to the common questions (lib/answers.ts) are read here, when the page is read, and never written
   // into packs.form: an answer changed on the settings page changes every material already made
   const known = { ...profileKnown(profile), voluntary: voluntaryOf(profile.onboarding), memory: await memoryOf(userId, profile) };
-  const ctx: Ctx = { company: j.company, country, pay, expMin: num(row?.exp_min), years: yearsOf(facts), edu, orgs: orgsOf(facts), adult: adultOf(facts) };
+  const ctx: Ctx = { company: j.company, country, pay, expMin: num(row?.exp_min), years: yearsOf(facts), edu, orgs: orgsOf(facts), adult: adultOf(facts),
+    jd: stripHtml((row ? row.jd_text : custom?.jd_text) ?? "") };
   const h = profile.resume_header ?? {};
   // names a written answer may use without a fact behind them: the job's and the user's own
   const around = [j.company, j.title, h.name, h.location, known.school || edu.school, known.degree || edu.degree, known.major || edu.major].filter(Boolean).join(" ");
