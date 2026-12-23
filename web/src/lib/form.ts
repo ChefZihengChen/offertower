@@ -21,8 +21,8 @@ export type Question = {
   kind: QKind; value: string; source: string;
   /** "legal" (work authorization or sponsorship) or "voluntary" (a self-identification answer): filled from the profile, so
    *  the page and the extension mark it for the user to check. Set by withCheck, only on a question that has a value.
-   *  "facts": worked out by a rule from the user's facts (worked here before, at least 18). */
-  check?: "legal" | "voluntary" | "ai" | "memory" | "facts";
+   *  "facts": worked out by a rule from the user's facts (worked here before, at least 18). "posting": copied from the job posting (its job code). */
+  check?: "legal" | "voluntary" | "ai" | "memory" | "facts" | "posting";
   /** What an AI said a work-authorization question asks (never the answer), kept beside the question it was said of: see aiSeen. */
   legal?: LegalKind;
   /** hint: why the question is the user's, or what a pre-filled answer rests on. draft: a written answer that failed
@@ -464,15 +464,22 @@ const GROUP_WORDS = new Set(("or and any of its our the their a an by at for in 
 // them, which the facts settle; one alone ("as a contractor") narrows it, which they do not
 const ROLE_WORDS = new Set("employee employees intern interns internship internships contractor contractors contract consultant consultants full part time temp temporary".split(" "));
 // a warning after the question that asks nothing more: "Note that providing false or misleading information may result in disqualification ..."
-const NOTE_TAIL = /^\(?\s*(?:\*\s*)?(?:(?:please )?note\b|n\.?b\.?\b|important\b|reminder\b|disclaimer\b)[^?]*$|^\(?\s*(?:providing|giving|submitting|any)\b[^?]*\b(?:false|misleading|inaccurate|untrue|incorrect|falsified)\b[^?]*$/i;
+// It must warn (false, misleading, disqualify ...) and ask for nothing: "Note: if yes, please list dates" is a request, so the Yes stays the user's.
+const NOTE_WARN = /\b(?:false|misleading|inaccurate|untrue|incorrect|falsified|misrepresent\w*|disqualif\w*|verif\w*|rescind\w*)\b/i;
+const NOTE_ASKS = /\?|\bif (?:yes|so|applicable|you)\b|\bplease\b|\blist\b|\bprovide\b|\bdescribe\b|\bexplain\b|\binclude\b|\bspecify\b|\benter\b|\bstate\b|\bindicate\b|\bgive\b|\bwhen\b|\bwhere\b|\bwho\b|\bdates?\b|\bname\b|\bmanager\b|\bteam\b/i;
+const isNoteTail = (t: string) => NOTE_WARN.test(t) && !NOTE_ASKS.test(t);
 /** Has the user worked at this company, by their facts? null: not that question, or the facts do not settle it (a name close to the company's, a project done for it).
  *  On a Yes, now and role say how (still there or not; intern, contractor or employee by the fact's own role words) for a form that lists those as options. */
-function workedHere(label0: string, c: Ctx): { v: "Yes" | "No"; org?: string; now?: boolean; role?: "intern" | "contractor" | "employee" } | null {
+type Worked = { v: "Yes" | "No"; org?: string; now?: boolean; role?: "intern" | "contractor" | "employee"; roleText?: string };
+/** The kind of work a fact's role says: contractor, intern, or (anything else) employee. */
+const roleOf = (said: string): "intern" | "contractor" | "employee" =>
+  /\bcontract\w*|\bconsult\w*|\bfreelanc\w*|\bvendor\b/i.test(said) ? "contractor" : /\bintern\b|\binternship\b|\bco-?op\b/i.test(said) ? "intern" : "employee";
+function workedHere(label0: string, c: Ctx): Worked | null {
   const company = (c.company ?? "").trim(), core = companyWords(company);
   if (!c.orgs || !core.length || core.some((w) => NOT_A_COMPANY.has(w))) return null;
   // "If yes, please give dates": nothing to add to a No; to a Yes there is, so that one is the user's
   const [, head, tail = ""] = /^([^?]*\??)\s*([\s\S]*)$/.exec(straighten(label0).trim()) ?? [];
-  const more = NOTE_TAIL.test(tail.trim()) ? "" : tail.trim();
+  const more = isNoteTail(tail.trim()) ? "" : tail.trim();
   if (!head || (more && !/^\(?if (?:yes|so|applicable)\b[^?]*$/i.test(more))) return null;
   const s = head.toLowerCase().replace(/'s\b/g, "").replace(/[^a-z0-9'&/ ]+/g, " ").replace(/\s+/g, " ").trim()
     .replace(/^(?:are|do) you (?:(?:currently|now|presently) )?(?:(?:employed|working|work) )?or have you /, "have you ");   // "Are you currently, or have you ever been, employed by ...?"
@@ -487,13 +494,21 @@ function workedHere(label0: string, c: Ctx): { v: "Yes" | "No"; org?: string; no
     if (nowOnly && !jobs.some((o) => o.now)) return jobs.some((o) => o.kind === "experience") && jobs.every((o) => o.now === false || o.kind !== "experience") ? { v: "No", org: jobs[0].name } : null;   // no end date on file: they may still be there
     const rest = (at < 0 ? tokens : [...tokens.slice(0, at), ...tokens.slice(at + companySpan(tokens.slice(at), company))]).flatMap((w) => w.split("/"));
     const other = new Set(jobs.flatMap((o) => companyWords(o.name)));
-    const roles = rest.filter((w) => ROLE_WORDS.has(w) && !GROUP_WORDS.has(w));
-    const widened = roles.length > 0 && rest.includes("or") && rest.some((w) => /^employ/.test(w));
-    if (more || !rest.every((w) => !w || GROUP_WORDS.has(w) || other.has(w) || (widened && ROLE_WORDS.has(w)))) return null;
     const job = jobs.find((o) => o.now) ?? jobs[0];
-    const said = `${job.role ?? ""}`;
-    const role = /\bcontract\w*|\bconsult\w*|\bfreelanc\w*|\bvendor\b/i.test(said) ? "contractor" : /\bintern\b|\binternship\b|\bco-?op\b/i.test(said) ? "intern" : "employee";
-    return { v: "Yes", org: job.name, ...(typeof job.now === "boolean" ? { now: job.now } : {}), role };
+    const role = roleOf(job.role ?? "");
+    // kinds of work named: only a list joined by "or" that names the fact's own kind widens the question; a qualifier ("full-time", "temporary",
+    // "contract employee") narrows it to what the facts do not say
+    const named = rest.some((w) => ROLE_WORDS.has(w) && !GROUP_WORDS.has(w));
+    const kinds = new Set<string>();
+    rest.forEach((w, i) => {
+      if (/^intern/.test(w)) kinds.add("intern");
+      else if (/^(?:contract|consultant)/.test(w)) kinds.add("contractor");
+      else if (/^employees?$/.test(w) && !/^(?:contract|temp|temporary|part|full|time|seasonal)$/.test(rest[i - 1] ?? "")) kinds.add("employee");
+    });
+    const qualified = rest.some((w) => /^(?:full|part|time|temp|temporary|seasonal)$/.test(w)) || rest.some((w, i) => /^employees?$/.test(w) && /^contract/.test(rest[i - 1] ?? ""));
+    const widened = named && !qualified && rest.includes("or") && kinds.size >= 2 && kinds.has(role);
+    if (more || !rest.every((w) => !w || GROUP_WORDS.has(w) || other.has(w) || (widened && ROLE_WORDS.has(w)))) return null;
+    return { v: "Yes", org: job.name, ...(typeof job.now === "boolean" ? { now: job.now } : {}), role, ...(job.role ? { roleText: job.role } : {}) };
   }
   // a name that shares the company's first word, or holds the whole of it, may be the same house under another name: the user knows, the app does not
   const near = c.orgs.some((o) => { const w = companyWords(o.name); return ` ${w.join(" ")} `.includes(` ${core.join(" ")} `) || (core[0].length > 3 && !GENERIC_NAME.has(core[0]) && w[0] === core[0]); });
@@ -503,25 +518,37 @@ function workedHere(label0: string, c: Ctx): { v: "Yes" | "No"; org?: string; no
 /** A "worked here" question whose options are sentences ("I have never worked at Acme", "I previously worked at Acme as a full-time employee or intern",
  *  "I currently work at Acme in a contractor role"): the one option that says the facts' answer, or "" (none, or more than one). A Yes is said only when
  *  the options split it no finer than the facts do: still there or not (only when the fact gives an end or says present), and contractor or not. */
-function workedOption(r: { type: string; options: string[] }, h: { v: "Yes" | "No"; now?: boolean; role?: "intern" | "contractor" | "employee" }): string {
+function workedOption(r: { type: string; options: string[] }, h: Worked): string {
   if (r.type !== "select" || r.options.length < 2) return "";
   const real = r.options.filter((o) => !OPT_PLACEHOLDER.test(o.trim()) && !OPT_NO_ANSWER.test(vnorm(o).replace(/[.!]+$/, "")));
   const n = (o: string) => vnorm(o).replace(/[‘’]/g, "'");
-  const never = (o: string) => /^(?:no\b|never\b|none\b|not\b)|\b(?:have|has|'ve) (?:never|not)\b|\bnever (?:been|worked|interned|work)\b|\b(?:did|do) not\b|\bdidn't\b|\bhaven't\b/.test(n(o));
+  // an option that says two things ("Not currently, but I did previously", "No, but I have applied before"): the question is the user's
+  if (real.some((o) => /\b(?:but|however|although|except)\b/.test(n(o)))) return "";
+  const never = (o: string) => (/^(?:no\b|never\b|none\b)|\b(?:have|has|'ve) never\b|\bnever (?:been|worked|interned|work)\b|\b(?:have|has) not (?:been|worked)\b|\bhaven't (?:been|worked)\b/.test(n(o)))
+    && !/\b(?:previously|formerly|did|used to|applied|referr\w*|interview\w*|as an?|currently|current)\b/.test(n(o));
   if (h.v === "No") { const hit = real.filter(never); return hit.length === 1 ? hit[0] : ""; }
-  const yes = real.filter((o) => !never(o));
-  if (yes.length === 1) return yes[0];
+  // a Yes: the option must not say more than the facts do, about the time (now or before) and the kind of work
   const nowSaid = (o: string) => /\b(?:currently|current|now|presently|present)\b/.test(n(o));
   const pastSaid = (o: string) => /\b(?:previously|previous|formerly|former|in the past|past|alumni|alumnus|used to)\b/.test(n(o));
-  const contractSaid = (o: string) => /\bcontract\w*|\bconsult\w*|\bvendor\b|\bthird[- ]party\b|\bagency\b/.test(n(o));
-  let pick = yes;
-  if (pick.some(nowSaid) || pick.some(pastSaid)) {
-    if (typeof h.now !== "boolean") return "";
-    pick = pick.filter((o) => (h.now ? nowSaid(o) && !pastSaid(o) : pastSaid(o) && !nowSaid(o)));
-  }
-  if (pick.some(contractSaid)) pick = pick.filter((o) => (h.role === "contractor" ? contractSaid(o) : !contractSaid(o)));
-  // an option that names the kind of work must name the facts' kind (an intern's "full-time employee" alone is not it)
-  if (h.role === "intern" && pick.some((o) => /\bintern/.test(n(o)))) pick = pick.filter((o) => /\bintern/.test(n(o)));
+  const contractSaid = (o: string) => /\bcontract\w*|\bconsult\w*|\bvendor\b|\bthird[- ]party\b|\bagency\b|\bfreelanc\w*/.test(n(o));
+  const internSaid = (o: string) => /\bintern\w*|\bco-?op\b/.test(n(o));
+  const employeeSaid = (o: string) => /\bemployee|\bstaff\b|\bfull[- ]time\b|\bpart[- ]time\b/.test(n(o));
+  const fullSaid = (o: string) => /\bfull[- ]time\b/.test(n(o)), partSaid = (o: string) => /\bpart[- ]time\b|\btemp\w*|\bseasonal\b/.test(n(o));
+  const roleText = (h.roleText ?? "").toLowerCase();
+  const fits = (o: string) => {
+    if (never(o)) return false;
+    if (nowSaid(o) && pastSaid(o)) return false;
+    if (nowSaid(o) && h.now !== true) return false;
+    if (pastSaid(o) && h.now !== false) return false;
+    if (contractSaid(o) !== (h.role === "contractor") && (contractSaid(o) || h.role === "contractor")) return false;
+    // a kind of work named in the option must be the fact's own kind
+    const kinds = [contractSaid(o) && "contractor", internSaid(o) && "intern", employeeSaid(o) && "employee"].filter(Boolean);
+    if (kinds.length && !kinds.includes(h.role ?? "employee")) return false;
+    // "full-time" for a part-time, temporary or seasonal role (or the other way round) is not it
+    if (h.role === "employee" && ((fullSaid(o) && /\bpart[- ]time\b|\btemp\w*|\bseasonal\b/.test(roleText)) || (partSaid(o) && !/\bpart[- ]time\b|\btemp\w*|\bseasonal\b/.test(roleText)))) return false;
+    return true;
+  };
+  const pick = real.filter(fits);
   return pick.length === 1 ? pick[0] : "";
 }
 
@@ -1421,11 +1448,13 @@ function voluntaryQuestion(r: Raw, vol: VoluntaryAnswers | undefined, q: (kind: 
 
 /** Mark the questions filled from the profile that the user must check: work authorization and sponsorship ("legal"), and
  *  the voluntary answers ("voluntary"). Only a question with a value; the page and the extension show it in yellow. */
-export function withCheck<T extends Pick<Question, "kind" | "source" | "value"> & Partial<Pick<Question, "type" | "options">>>(qs: T[]): (T & { check?: "legal" | "voluntary" | "ai" | "memory" | "facts" })[] {
+export function withCheck<T extends Pick<Question, "kind" | "source" | "value"> & Partial<Pick<Question, "type" | "options">>>(qs: T[]): (T & { check?: "legal" | "voluntary" | "ai" | "memory" | "facts" | "posting" })[] {
   return qs.map((x) => {
     // the cover letter's words in a text box: written by the AI like any other answer
     if (x.kind === "cover" && x.value) return { ...x, check: "ai" as const };
     if (x.kind === "profile" && x.value && FROM_FACTS.has(x.source)) return { ...x, check: "facts" as const };
+    // copied from the job posting (its job code): someone else's text, read by a rule, so marked to check
+    if (x.kind === "profile" && x.value && x.source === "job_code") return { ...x, check: "posting" as const };
     // Safety net for any answer the AI gave to a question that has a list of options, whatever the field type (and any checkbox):
     // shown for the user to verify, since the rules may have missed that it was an agreement or a personal question.
     // Written text with no list is checked against the facts instead.
@@ -1519,7 +1548,9 @@ export function classify(rows: Raw[], k0: Known, c: Ctx = {}): Question[] {
     // "Full legal name (as on passport)": the user's own name, though the word passport belongs to the legal rules
     if (!r.options.length && OWN.full!.has(ownCore(r.label)) && ownBox(r, OWN.full, false)) return k.full ? q("profile", k.full, "full") : q(r.required ? "user" : "skip", "", "full");
     // worked here before, by the employers of the facts; where they live, by the resume header
-    const here = plainNote(r.description ?? "") && workedHere(r.label, c), wasHere = here ? yesNoFor(r, here.v) || workedOption(r, here) : "";
+    const here = plainNote(r.description ?? "") && workedHere(r.label, c), wasHere = !here ? ""
+      // a plain Yes / No list (or a text box) takes the word; options with more words in them ("Yes, as an intern") must not say more than the facts
+      : !r.options.length || r.options.every((o) => OPT_PLACEHOLDER.test(o.trim()) || /^(?:yes|no)[.!]?$/i.test(o.trim())) ? yesNoFor(r, here.v) : workedOption(r, here);
     if (here && wasHere) return q("profile", wasHere, "worked_here", { code: here.v === "Yes" ? "worked_yes" : "worked_no", data: here.org ?? c.company });
     // "Please indicate the job code number in the job posting here": the one code the posting itself gives
     const jobCode = jobCodeFor(r, c.jd);

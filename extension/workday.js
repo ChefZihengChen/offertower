@@ -378,7 +378,7 @@
     if (got === null || stopped || waiting) return;          // (stopped while it waited: it did not fail, so it is not marked)
     if (got) { filled++; btn.setAttribute("data-jh-done", "1"); wrote(btn); } else mark(btn, "failed");
   }
-  const VOLUNTARY = /gender|race|ethnicity|veteran|disabilit|hispanic|latino/i;
+  const VOLUNTARY = /gender|race|ethnicity|veteran|military|disabilit|hispanic|latino|lgbt|sexual orientation|transgender/i;
   /** The text of the closest heading (h2, h3, h4) in front of the box, climbing out of its wrappers; "" when there is none. */
   function nearHeading(box) {
     const H = "h2, h3, h4, h5, [role='heading']";

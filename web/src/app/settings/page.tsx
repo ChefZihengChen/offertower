@@ -101,7 +101,7 @@ export default async function Settings() {
             <ApplyAuthForm locale={locale} value={auth} chosen={applyAuthChosen(p.onboarding)} />
           </Section>
           {/* the summary says how many, never the answers themselves: they are nobody else's to read over the shoulder */}
-          <Section {...at("form-answers")} title={t("申请表固定答案", "Standard form answers")} summary={t(`工作许可、担保等 · ${answers} 题已设好`, `Work permit, sponsorship … · ${answers} set`)}
+          <Section {...at("form-answers")} title={t("申请表固定答案", "Standard form answers")} summary={t(`工作许可、担保、自愿题 · ${answers} 题已设好`, `Work permit, sponsorship, voluntary … · ${answers} set`)}
             missing={unanswered && t(`还差：${unanswered}`, `Still needed: ${unanswered}`)}>
             <p className={about}>{t("很多申请表都会问这几题。在这里定一次，以后每张表都按它准备答案，并且每次都标黄，让你提交前核对。选项对不上时不会硬选，会留空给你。",
               "Many application forms ask these. Set them once: every form's answers are prepared from them and marked in yellow for you to check before you submit. When no option matches, the question is left blank for you.")}</p>

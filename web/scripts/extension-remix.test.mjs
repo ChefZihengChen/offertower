@@ -26,7 +26,6 @@ test.after(() => browser?.close());
 
 const LOCALES = Object.fromEntries(["en", "zh_CN"].map((l) =>
   [l, JSON.parse(fs.readFileSync(path.join(ROOT, "extension", "_locales", l, "messages.json"), "utf8"))]));
-const PDF = Buffer.from("%PDF-1.4\n%made-up\n").toString("base64");
 const leaks = [];     // requests that were answered although they were not the fixture page itself
 
 /** Open the fixture at url, hand the extension pack, run its scripts, wait for its "filled" report. */
@@ -62,13 +61,13 @@ async function run(url, fixture, pack, locale = "zh_CN", wait = true) {
 
 /** The text of the extension's own panel (in a shadow root on the page). */
 const panel = (page) => page.evaluate(() => [...document.querySelectorAll("div")].find((d) => d.shadowRoot)?.shadowRoot.textContent ?? "");
-const val = (page, sel) => page.$eval(sel, (e) => e.value);
 const mark = (page, sel) => page.$eval(sel, (e) => e.closest("[data-jh]")?.getAttribute("data-jh") ?? null);
 
 
 const GH = "https://job-boards.greenhouse.io/embed/job_app?for=acme&token=123";
 const PACK = { key: "greenhouse:acme:123", questions: [
   { id: "first_name", label: "First Name", kind: "profile", value: "Alex", required: true },
+  { id: "resume", label: "Resume/CV", kind: "resume", required: true },
   { id: "question_9", label: "Which team referred you?", kind: "user", required: true },
   { id: "question_8", label: "Are you willing to work from the office?", kind: "user", required: true },
   { id: "1258", label: "What is your race or ethnicity?", kind: "profile", check: "voluntary", value: "East Asian", section: "Demographic", required: true },
@@ -92,11 +91,12 @@ test("a red question the user fills turns green, and red again when they empty i
   const { page } = await run(GH, "greenhouse-remix.html", PACK);
   assert.equal(await mark(page, "#question_9"), "need");
   assert.equal(await mark(page, "#question_8"), "need");
+  assert.equal(await mark(page, "#resume"), "resume");
   await page.click("#question_9");
   await page.keyboard.type("Payments");
   await page.waitForFunction(() => document.getElementById("question_9").closest("[data-jh]")?.getAttribute("data-jh") === "answered", null, { timeout: 4000 });
   assert.match(await panel(page), /你已填好 1 项/);
-  assert.doesNotMatch(await panel(page), /要你处理 2 项/);
+  assert.match(await panel(page), /要你处理 2 项/);
   // a dropdown: the choice shows a moment later (looked at once a second too)
   await page.click("#question_8");
   await page.keyboard.type("Ye");
@@ -107,7 +107,12 @@ test("a red question the user fills turns green, and red again when they empty i
   await page.waitForFunction(() => document.getElementById("question_9").closest("[data-jh]")?.getAttribute("data-jh") === "need", null, { timeout: 4000 });
   await page.evaluate(() => window.__set_question_8(""));
   await page.waitForFunction(() => document.getElementById("question_8").closest("[data-jh]")?.getAttribute("data-jh") === "need", null, { timeout: 4000 });
-  assert.match(await panel(page), /要你处理 2 项/);
+  assert.match(await panel(page), /要你处理 3 项/);
+  // the resume box's own help text (".pdf, .docx") is not a file: it stays red until a file is in
+  assert.equal(await mark(page, "#resume"), "resume");
+  await page.setInputFiles("#resume", { name: "Resume.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n") });
+  await page.click("#resume").catch(() => {});
+  await page.waitForFunction(() => document.getElementById("resume").closest("[data-jh]")?.getAttribute("data-jh") === "answered", null, { timeout: 4000 });
   assert.equal(await page.evaluate(() => !!window.__submitted), false);
   await page.close();
 });

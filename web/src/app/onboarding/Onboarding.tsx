@@ -164,9 +164,9 @@ function VoluntaryAsk({ locale, onboarding }: { locale: Locale; onboarding: unkn
   const t = tFor(locale);
   return (
     <section data-voluntary-ask aria-labelledby="voluntary-ask" className="rounded-lg border border-slate-200 p-4">
-      <h2 id="voluntary-ask" className="font-medium">{t("申请表里的自愿题（可以跳过）", "The voluntary questions on forms (optional)")}</h2>
-      <p className="mt-1 text-sm text-slate-600">{t("美国的申请表常在最后问种族、服役情况、残障、LGBTQ+ 这类题。在这里选一次，插件以后每张表都照它填。不想答就保持「不愿透露」。以后在「设置」里改。",
-        "US forms often end with questions on race, military service, disability, LGBTQ+ and the like. Choose once here and the extension fills them on every form. Keep \"Prefer not to say\" for any you would rather not answer. Change them later in Settings.")}</p>
+      <h2 id="voluntary-ask" className="font-medium">{t("申请表里的自愿题（可以跳过）", "Voluntary questions on forms (optional)")}</h2>
+      <p className="mt-1 text-sm text-slate-600">{t("美国的申请表常在最后问种族、服役情况、残障、LGBTQ+ 这类题。在这里选一次，插件以后遇到这些题就照它填。不想答就保持「不愿透露」。以后在「设置 › 申请表固定答案」里改。",
+        "US forms often end with questions on race, military service, disability, LGBTQ+ and the like. Choose once here and the extension answers them that way from then on. Keep \"Prefer not to say\" for any you would rather not answer. Change them later in Settings › Standard form answers.")}</p>
       <VoluntaryFields locale={locale} voluntary={voluntaryOf(onboarding)} />
     </section>
   );

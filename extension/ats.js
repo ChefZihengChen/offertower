@@ -31,8 +31,8 @@
 
   // (Greenhouse's newer forms put a dropdown's label and control in .select__container, and the voluntary questions have no .field-wrapper
   // around them: without it the box would be the search input's own small wrapper, which shows nothing)
-  const BOX = ".ashby-application-form-field-entry, [class*='fieldEntry'], .application-question, .field-wrapper, .select__container, fieldset, li";
-  const container = (el) => (el ? el.closest(BOX) || el.parentElement : null);
+  const BOX = ".ashby-application-form-field-entry, [class*='fieldEntry'], .application-question, .field-wrapper, fieldset, li";
+  const container = (el) => (el ? el.closest(BOX) || el.closest(".select__container") || el.parentElement : null);
   function boxByLabel(label) {
     const w = J.norm(label);
     if (!w) return null;
@@ -130,7 +130,7 @@
   };
 
   // the word on each kind of mark
-  const WORD = { need: "labelNeed", failed: "labelNeed", resume: "labelNeed", cover: "labelNeed", coverFree: "labelYours", voluntaryReq: "labelNeed", check: "labelCheck", voluntary: "labelYours", consent: "labelYours" };
+  const WORD = { answered: "labelAnswered", need: "labelNeed", failed: "labelNeed", resume: "labelNeed", cover: "labelNeed", coverFree: "labelYours", voluntaryReq: "labelNeed", check: "labelCheck", voluntary: "labelYours", consent: "labelYours" };
   const host = location.hostname;
   const ats = /greenhouse\.io$/.test(host) ? "greenhouse" : /ashbyhq\.com$/.test(host) ? "ashby" : /lever\.co$/.test(host) ? "lever" : null;
   if (!ats) return;
@@ -361,10 +361,17 @@
   // A red one (a question the extension left to the person, or could not fill) that the person has filled in since turns green ("filled by you"); emptied
   // again, it is red again. Looked at after their key presses and clicks and once a second (a dropdown's choice or a file may show a moment later).
   const REDS = ["need", "failed", "voluntaryReq", "resume", "cover"];
+  // What the box held when it was marked red (its own help text, "(.pdf, .docx up to 10MB)", a default the page put there): green only for something
+  // else, after a key press or click of the person's in it. Emptied (back to what it held then), red again.
+  const filesIn = (b) => [...b.querySelectorAll('input[type="file"]')].reduce((n, i) => n + ((i.files && i.files.length) || 0), 0);
+  const holds = (t, b) => (t.red === "resume" || t.red === "cover" ? `${filesIn(b)}|${b.innerText || ""}` : J.shown(b));
   function hasAnswer(t, b) {
-    if (t.red === "resume" || t.red === "cover") return [...b.querySelectorAll('input[type="file"]')].some((i) => i.files && i.files.length) || /\.(?:pdf|docx?|txt|rtf|odt|pages)\b/i.test(b.innerText || "");
-    const v = J.shown(b);
-    return !!v && !J.isPlaceholder(v);
+    if (t.base0 === undefined) { t.base0 = holds(t, b); t.at0 = Date.now(); }
+    const now = holds(t, b);
+    if (now === t.base0) return false;
+    if (t.kind !== "answered" && !actedIn(b, t.at0)) return false;
+    if (t.red === "resume" || t.red === "cover") return filesIn(b) > 0 || /\.(?:pdf|docx?|txt|rtf|odt|pages)\b/i.test((b.innerText || "").replace(String(t.base0).split("|").slice(1).join("|"), ""));
+    return !!now && !J.isPlaceholder(now);
   }
   function redScan() {
     if (!complete || stopped) return false;
@@ -374,6 +381,7 @@
       if (!REDS.includes(k) || !t.box || t.lost) continue;
       if (!t.box.isConnected) { boxNow(t); if (t.box && t.box.isConnected) mark(t); else continue; }
       t.red = k;
+      if (t.base0 === undefined) continue;          // (marked before the fill was complete: its starting point is noted with the marks)
       const on = hasAnswer(t, t.box);
       if (on && t.kind !== "answered") { t.kind = "answered"; J.mark(t.box, "answered", T("labelAnswered")); changed = true; }
       else if (!on && t.kind === "answered") { t.kind = k; mark(t); changed = true; }
@@ -674,6 +682,7 @@
   complete = true;
   J.setLive(null);
   for (const t of todo) mark(t);
+  for (const t of todo) if (REDS.includes(t.kind) && t.box) { t.red = t.kind; t.base0 = holds(t, t.box); t.at0 = Date.now(); }
   const RED = ["resume", "cover", "need", "failed", "voluntaryReq"];
   const left = todo.filter((t) => RED.includes(t.kind)).length;
   const check = todo.filter((t) => t.kind === "check").length;
@@ -789,7 +798,7 @@
     if (t.kind === "mine") return;
     if (t.kind === "prefilled") { J.mark(b, "check", T("labelPrefilled")); return; }
     // (an optional letter that is not in: the person's choice, drawn like the other grey ones)
-    J.mark(b, t.kind === "coverFree" ? "voluntary" : t.kind, T(t.kind === "check" && t.q.check === "ai" ? (isText(t) ? "labelAiText" : "labelAi") : t.kind === "check" && t.q.check === "memory" ? "labelMemory" : t.kind === "check" && t.q.check === "facts" ? "labelFacts" : WORD[t.kind]));
+    J.mark(b, t.kind === "coverFree" ? "voluntary" : t.kind, T(t.kind === "check" && t.q.check === "ai" ? (isText(t) ? "labelAiText" : "labelAi") : t.kind === "check" && t.q.check === "memory" ? "labelMemory" : t.kind === "check" && t.q.check === "facts" ? "labelFacts" : t.kind === "check" && t.q.check === "posting" ? "labelPosting" : WORD[t.kind]));
   }
 
   function banner(opts) {

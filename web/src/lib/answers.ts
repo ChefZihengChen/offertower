@@ -57,7 +57,7 @@ export const NEVER: { key: string; name: L }[] = [
   { key: "relatives", name: { zh: "亲属、利益冲突", en: "Relatives, conflicts of interest" } },
   { key: "non_compete", name: { zh: "竞业、保密协议", en: "Non-compete and similar agreements" } },
   { key: "signature", name: { zh: "签名、同意条款", en: "Signatures and agreements" } },
-  { key: "voluntary", name: { zh: "自愿填写的题（性别、种族、退伍、残障）", en: "Voluntary self-identification" } },
+  { key: "voluntary", name: { zh: "自愿填写的题（性别、种族、服役、残障、LGBTQ+）", en: "Voluntary self-identification" } },
 ];
 export const NEVER_NOTE: L = { zh: "它们在档案里有自己的答案，或者每次都要你本人答。", en: "They have their own answers in your profile, or you answer them yourself each time." };
 const isNever = (key: unknown) => typeof key === "string" && (NEVER.some((n) => n.key === key) || /sponsor|author|visa|citizen|criminal|convict|relative|compete|signature|voluntary|gender|race|veteran|disab/.test(key));
@@ -493,7 +493,7 @@ const SENTENCES: [string, string[]][] = [
 ];
 const RECOGNIZE = SENTENCES.map(([key, list]) => [key, list.map((s) => new RegExp(`^(?:${s})$`))] as const);
 // words that make a question one of the kinds that are never kept (a defense in depth: no sentence above holds these)
-const NOT_HERE = /\b(?:sponsor\w*|visa|authori[sz]\w*|citizen\w*|convict\w*|criminal|felony|relatives?|compete|signature|veteran|disabilit\w*|gender|race|ethnic\w*)\b/;
+const NOT_HERE = /\b(?:sponsor\w*|visa|authori[sz]\w*|citizen\w*|convict\w*|criminal|felony|relatives?|compete|signature|veteran|military|disabilit\w*|gender|race|ethnic\w*|lgbt\w*|sexual orientation|transgender)\b/;
 
 /** Which of the kinds the question is, by its whole sentence; null when it is not one for certain (it then goes on as before). plain: the note
  *  under the question is empty or one of the plain ones (a note may change what is asked: "Select Yes if ..."). */

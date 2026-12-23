@@ -256,5 +256,8 @@
   },
   "tagAnswered": {
     "message": "已填"
+  },
+  "labelPosting": {
+    "message": "从岗位描述里抄的，请核对"
   }
 }

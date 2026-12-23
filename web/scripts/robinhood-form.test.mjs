@@ -37,6 +37,36 @@ test("worked here: a warning after the question asks nothing more, and the optio
   assert.equal(one(row("Have you ever worked for Acme Pay? Please list the team.", { options: ["Yes", "No"] }), { orgs: F.orgsOf([job("Northwind", "Analyst", "2024-05")]) }).kind, "user");
 });
 
+test("worked here: never more than the facts say (review of 12-23)", () => {
+  const at = (label, options, facts) => { const x = one(row(label, { options }), { orgs: F.orgsOf(facts) }); return x.kind === "profile" ? x.value : x.kind; };
+  const analyst = [job("Acme Pay", "Analyst", "2023-01")], intern = [job("Acme Pay", "SWE Intern", "2023-01")], contractor = [job("Acme Pay", "Contract Designer", "2023-01")];
+  const none = [job("Northwind", "Analyst", "2024-05")];
+  const ask = "Have you ever worked for Acme Pay?";
+  // one Yes option left, but it says more than the facts
+  assert.equal(at(ask, ["I currently work at Acme Pay", "No"], analyst), "user", "ended job: not current");
+  assert.equal(at(ask, ["I currently work at Acme Pay", "No"], [job("Acme Pay", "Analyst", null)]), "user", "no end on file");
+  assert.equal(at(ask, ["I have previously worked at Acme Pay as a contractor", "No"], analyst), "user");
+  assert.equal(at(ask, ["Yes, as an intern", "No"], analyst), "user");
+  assert.equal(at(ask, ["Yes, as a full-time employee", "No"], intern), "user");
+  // options that say two things
+  assert.equal(at(ask, ["Yes, currently", "Not currently, but I did previously", "No"], analyst), "user");
+  assert.equal(at(ask, ["Yes, as an employee", "Not as an employee, but as a contractor", "No"], contractor), "user");
+  assert.equal(at(ask, ["Yes", "No, but I have applied before", "No"], none), "user");
+  assert.equal(at(ask, ["Yes", "No, but I was referred by an employee", "No, never"], none), "user");
+  // the kinds of work the question lists: widened only when the fact's kind is one of them, and never by a qualifier
+  const yn = ["Yes", "No"];
+  assert.equal(at("Have you ever worked for Acme Pay as a temporary or contract employee?", yn, analyst), "user");
+  assert.equal(at("Have you ever worked for Acme Pay as a full-time employee or intern?", yn, contractor), "user");
+  assert.equal(at("Have you ever worked for Acme Pay as an employee or intern?", yn, contractor), "user");
+  assert.equal(at("Have you ever worked for Acme Pay as an employee or intern?", yn, intern), "Yes");
+  assert.equal(at("Have you ever worked for Acme Pay as an employee, intern or contractor?", yn, contractor), "Yes");
+  // a tail that asks for something keeps the Yes the user's (a No needs nothing more)
+  for (const tail of ["Note: if yes, please list dates and manager.", "Important: list your manager.", "NB please include whether you were terminated.", "Any false statements may lead to rejection. If yes, list dates."]) {
+    assert.equal(at(`${ask} ${tail}`, yn, analyst), "user", tail);
+  }
+  assert.equal(at(`${ask} Note that providing false or misleading information may result in disqualification.`, yn, analyst), "Yes");
+});
+
 test("the job code the posting gives, and nothing when it gives none or several", () => {
   const r = row("Please indicate the job code number in the job posting here.", { type: "text" });
   const jd = "Base Pay Range: $77,459 - $89,077 per year\nTo Apply: Apply by clicking APPLY NOW. Indicate job code 12262009 in your application.";
@@ -44,6 +74,7 @@ test("the job code the posting gives, and nothing when it gives none or several"
   assert.equal(x.kind, "profile");
   assert.equal(x.value, "12262009");
   assert.equal(x.source, "job_code");
+  assert.equal(x.check, "posting", "copied from someone else's text: marked to check");
   assert.equal(one(row("Job ID", { type: "text" }), { jd: "Job ID: R-10452. We are hiring." }).value, "R-10452");
   assert.equal(one(r, { jd: "No code here." }).value, "");
   assert.equal(one(r, { jd: "Job code 111. Also see job code 222." }).value, "", "two codes: not chosen");

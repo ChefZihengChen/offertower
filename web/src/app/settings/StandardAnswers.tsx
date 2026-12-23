@@ -54,7 +54,10 @@ export function VoluntaryFields({ locale, voluntary }: { locale: Locale; volunta
   return (
     <div data-voluntary-fields>
       <div className="mt-2 space-y-1">{VOLUNTARY_KEYS.map((k) => <One key={k} k={k} locale={locale} value={voluntary[k]} />)}</div>
-      <p className="mt-1 text-sm text-slate-600">{t("其他同类的题一律按「不愿透露」填。插件按这里填好后标黄，提交前请看一眼。", "Other questions of this kind are always answered \"Prefer not to say\". The extension marks what it fills from here in yellow: look it over before you submit.")}</p>
+      <p className="mt-1 text-sm text-slate-600">{t("种族：表上只写 Asian 时，选东亚裔、南亚裔或东南亚裔也会填 Asian；表上分得更细时就填你选的那一项。退伍军人：没当过兵就选「从没服过兵役」。",
+        "Race: on a form that only says Asian, East, South or Southeast Asian is filled in as Asian; on one that splits it, as the part you chose. Veteran: if you never served, choose \"Never served in the military\".")}</p>
+      <p className="mt-1 text-sm text-slate-600">{t("表上有和你的选择完全对应的选项才会填，填好后标黄，提交前请看一眼；没有对应选项的留给你。没在这里列出的同类题，只在表上有「不愿透露」这一项时按它填。",
+        "A question is filled only when the form has an option that says exactly your answer, and it is marked in yellow for you to look over before you submit; one with no such option is left to you. Other questions of this kind that are not listed here are answered \"Prefer not to say\" only when the form offers that option.")}</p>
       <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-500">
         <li>{t("这些题是自愿的，选「不愿透露」不影响你的申请。", "These are voluntary. \"Prefer not to say\" does not affect your application.")}</li>
         <li>{t("答案只存在这台电脑上，只用来准备和填写申请表。你的 AI 看不到，也改不了。", "Your answers stay on this computer and are used only to prepare and fill forms. Your AI cannot see or change them.")}</li>

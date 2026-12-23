@@ -256,5 +256,8 @@
   },
   "tagAnswered": {
     "message": "Done"
+  },
+  "labelPosting": {
+    "message": "Copied from the posting, please check"
   }
 }
