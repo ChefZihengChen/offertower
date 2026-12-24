@@ -40,14 +40,28 @@ export function StandardAnswers({ locale, legal, visa, f1Work, needsSponsor, vol
       </div>
       <div className="border-t border-slate-200 p-4">
         <h3 className="text-sm font-medium">{t("自愿回答的题", "Voluntary questions")}</h3>
-        <div className="mt-2 space-y-1">{VOLUNTARY_KEYS.map((k) => <One key={k} k={k} locale={locale} value={voluntary[k]} />)}</div>
-        <p className="mt-1 text-sm text-slate-600">{t("其他同类的题（比如性取向）一律按「不愿透露」填。", "Similar questions (sexual orientation, for example) are always answered \"Prefer not to say\".")}</p>
-        <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-500">
-          <li>{t("这些题是自愿的，选「不愿透露」不影响你的申请。", "These are voluntary. \"Prefer not to say\" does not affect your application.")}</li>
-          <li>{t("答案只存在这台电脑上，只用来准备和填写申请表。你的 AI 看不到，也改不了。", "Your answers stay on this computer and are used only to prepare and fill forms. Your AI cannot see or change them.")}</li>
-        </ul>
+        <VoluntaryFields locale={locale} voluntary={voluntary} />
       </div>
       <p className="border-t border-slate-200 px-4 py-3 text-xs text-slate-500">{t("签名、日期、同意条款和背景调查授权永远留给你本人。", "Signatures, dates, agreements and background check consent are always left to you.")}</p>
+    </div>
+  );
+}
+
+/** The voluntary self-identification answers (lib/voluntary.ts), one dropdown each, saved as soon as one is picked. On the settings page and in
+ *  onboarding: "Prefer not to say" is always there and is what an unanswered one counts as. */
+export function VoluntaryFields({ locale, voluntary }: { locale: Locale; voluntary: VoluntaryAnswers }) {
+  const t = tFor(locale);
+  return (
+    <div data-voluntary-fields>
+      <div className="mt-2 space-y-1">{VOLUNTARY_KEYS.map((k) => <One key={k} k={k} locale={locale} value={voluntary[k]} />)}</div>
+      <p className="mt-1 text-sm text-slate-600">{t("种族：表上只写 Asian 时，选东亚裔、南亚裔或东南亚裔也会填 Asian；表上分得更细时就填你选的那一项。退伍军人：没当过兵就选「从没服过兵役」。",
+        "Race: on a form that only says Asian, East, South or Southeast Asian is filled in as Asian; on one that splits it, as the part you chose. Veteran: if you never served, choose \"Never served in the military\".")}</p>
+      <p className="mt-1 text-sm text-slate-600">{t("表上有和你的选择完全对应的选项才会填，填好后标黄，提交前请看一眼；没有对应选项的留给你。没在这里列出的同类题，只在表上有「不愿透露」这一项时按它填。",
+        "A question is filled only when the form has an option that says exactly your answer, and it is marked in yellow for you to look over before you submit; one with no such option is left to you. Other questions of this kind that are not listed here are answered \"Prefer not to say\" only when the form offers that option.")}</p>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-500">
+        <li>{t("这些题是自愿的，选「不愿透露」不影响你的申请。", "These are voluntary. \"Prefer not to say\" does not affect your application.")}</li>
+        <li>{t("答案只存在这台电脑上，只用来准备和填写申请表。你的 AI 看不到，也改不了。", "Your answers stay on this computer and are used only to prepare and fill forms. Your AI cannot see or change them.")}</li>
+      </ul>
     </div>
   );
 }

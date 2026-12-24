@@ -1,5 +1,5 @@
 // The user's fixed answers to the voluntary self-identification questions of US application forms (gender, race,
-// Hispanic or Latino, veteran, disability), kept in profiles.onboarding.voluntary_answers. No imports and no
+// Hispanic or Latino, veteran or military status, disability, LGBTQ+), kept in profiles.onboarding.voluntary_answers. No imports and no
 // server-only, so the profile page, the form rules (lib/form.ts) and the tests all read the same lists.
 //
 // Privacy: these answers are the user's alone. They are never returned to the user's own AI (`profile get`, `task get`),
@@ -8,7 +8,7 @@
 
 type L = { zh: string; en: string };
 
-export const VOLUNTARY_KEYS = ["gender", "race", "hispanic", "veteran", "disability"] as const;
+export const VOLUNTARY_KEYS = ["gender", "race", "hispanic", "veteran", "disability", "lgbtq"] as const;
 export type VoluntaryKey = (typeof VOLUNTARY_KEYS)[number];
 export type VoluntaryAnswers = Record<VoluntaryKey, string>;
 
@@ -19,19 +19,25 @@ export const VOLUNTARY: Record<VoluntaryKey, { label: L; values: Record<string, 
   gender: { label: { zh: "性别", en: "Gender" }, values: {
     decline: DECLINE, female: { zh: "女", en: "Female" }, male: { zh: "男", en: "Male" }, non_binary: { zh: "非二元", en: "Non-binary" } } },
   race: { label: { zh: "种族", en: "Race" }, values: {
-    decline: DECLINE, asian: { zh: "亚裔", en: "Asian" }, white: { zh: "白人", en: "White" }, black: { zh: "黑人或非裔", en: "Black or African American" },
+    // (East, South and Southeast Asian are Asian too: a form that only lists "Asian" gets "Asian"; one that splits it gets the user's own part)
+    decline: DECLINE, asian: { zh: "亚裔", en: "Asian" }, east_asian: { zh: "东亚裔", en: "East Asian" }, south_asian: { zh: "南亚裔", en: "South Asian" },
+    southeast_asian: { zh: "东南亚裔", en: "Southeast Asian" }, white: { zh: "白人", en: "White" }, black: { zh: "黑人或非裔", en: "Black or African American" },
     native_american: { zh: "美洲原住民或阿拉斯加原住民", en: "American Indian or Alaska Native" },
     pacific_islander: { zh: "夏威夷原住民或其他太平洋岛民", en: "Native Hawaiian or Other Pacific Islander" },
     two_or_more: { zh: "两个或以上种族", en: "Two or more races" } } },
   hispanic: { label: { zh: "是否西班牙裔或拉丁裔", en: "Hispanic or Latino" }, values: {
     decline: DECLINE, no: { zh: "不是", en: "No" }, yes: { zh: "是", en: "Yes" } } },
   veteran: { label: { zh: "是否退伍军人", en: "Veteran status" }, values: {
-    decline: DECLINE, no: { zh: "不是退伍军人", en: "Not a veteran" }, protected: { zh: "是受保护的退伍军人", en: "Protected veteran" } } },
+    // (never served is also "not a veteran"; "not a veteran" alone says nothing about active duty or the reserves)
+    decline: DECLINE, never_served: { zh: "从没服过兵役", en: "Never served in the military" }, no: { zh: "不是退伍军人", en: "Not a veteran" },
+    protected: { zh: "是受保护的退伍军人", en: "Protected veteran" } } },
   disability: { label: { zh: "是否有残障", en: "Disability" }, values: {
     decline: DECLINE, no: { zh: "没有，以前也没有", en: "No, and never had one" }, yes: { zh: "有，或以前有过", en: "Yes, or had one in the past" } } },
+  lgbtq: { label: { zh: "是否属于 LGBTQ+ 群体", en: "Part of the LGBTQ+ community" }, values: {
+    decline: DECLINE, no: { zh: "不是", en: "No" }, yes: { zh: "是", en: "Yes" } } },
 };
 
-export const VOLUNTARY_DEFAULTS: VoluntaryAnswers = { gender: "decline", race: "decline", hispanic: "decline", veteran: "decline", disability: "decline" };
+export const VOLUNTARY_DEFAULTS: VoluntaryAnswers = { gender: "decline", race: "decline", hispanic: "decline", veteran: "decline", disability: "decline", lgbtq: "decline" };
 
 const isKey = (k: string): k is VoluntaryKey => (VOLUNTARY_KEYS as readonly string[]).includes(k);
 const allowed = (k: VoluntaryKey, v: unknown) => typeof v === "string" && Object.prototype.hasOwnProperty.call(VOLUNTARY[k].values, v);

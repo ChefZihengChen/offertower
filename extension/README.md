@@ -33,6 +33,7 @@ a style sheet; no element is inserted into the company's page.
 | 红 / red `!` | 实线 / solid | 要你处理：只有你能答的题、没填上的、简历没传上、必填但没有对应选项的自愿题、看得见的验证码。Needs you. |
 | 黄 / yellow `✓` | 4px 双线 / double | 按你档案填的（工作许可、担保、自愿题），或你的 AI 写的、代选的，提交前请核对。每次都标，核对后不消失。Filled from your profile (work authorization, sponsorship, voluntary questions), or written or chosen by your AI: please check before you submit. |
 | 灰 / grey `○` | 虚线 / dashed | 由你决定：同意条款，选项对不上又不必填的自愿题。Your choice. |
+| 绿 / green `✓` | 实线 / solid | 你已填好：原来标红的题，你自己填上之后变绿；又清空了就变回红。Filled by you: a red one you have filled in since; emptied again, it is red again. |
 
 右上角的小窗按红、黄、灰分组；黄色组右边是页面上**真正选中的值**（只显示在小窗里，不发回网页，不写日志；很长的文字只显示开头）。AI 选的行带「AI 代选」小字，AI 写的文字题带「AI 写的」。小窗里的数字只算真正填上的。
 The panel groups the same three ways; the yellow group shows the value the page really shows (in the panel only: not sent

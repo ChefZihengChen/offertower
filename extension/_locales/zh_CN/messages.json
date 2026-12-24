@@ -247,5 +247,17 @@
   },
   "optLangKeep": {
     "message": "申请表上的题目、选项和填进去的答案保持英文原样，不翻译。"
+  },
+  "labelAnswered": {
+    "message": "你已填好"
+  },
+  "answeredN": {
+    "message": "你已填好 $1 项"
+  },
+  "tagAnswered": {
+    "message": "已填"
+  },
+  "labelPosting": {
+    "message": "从岗位描述里抄的，请核对"
   }
 }

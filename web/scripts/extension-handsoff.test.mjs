@@ -2410,8 +2410,8 @@ test("the real extension: the permission is taken away in another browser while 
 
 // ---- 4. a Chromium of its own: what a tab that is not shown really does ------------------------------------------------
 // Started by this test, not through Playwright, and only read over the DevTools protocol (Runtime.evaluate on a page, the
-// list of tabs, and the browser's own "bring this tab to the front" address). Nothing emulates focus, so a tab that is not
-// the shown one reports document.visibilityState "hidden" and is slowed the way a person's browser slows it.
+// list of tabs, and the browser's own "bring this tab to the front" address). Nothing emulates focus on a tab that is not the shown
+// one, so it reports document.visibilityState "hidden" and is slowed the way a person's browser slows it.
 let native = null;
 /** The command line of the Chromium this part starts. */
 const nativeArgs = (tmp, fakePort, startUrl) => ["--remote-debugging-port=0", `--user-data-dir=${tmp}/profile`, "--no-first-run", "--no-default-browser-check",
@@ -2452,6 +2452,13 @@ async function startNative() {
     ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id === 1) { ws.close(); res(d.result); } };
     ws.onerror = () => rej(new Error("ws"));
   });
+  // tells the browser to treat this page as shown, for as long as this connection is open; gives back the function that ends it
+  const holdShown = (t) => new Promise((res, rej) => {
+    const ws = new WebSocket(t.webSocketDebuggerUrl);
+    ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: "Emulation.setFocusEmulationEnabled", params: { enabled: true } }));
+    ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id !== 1) return; if (d.error) { ws.close(); rej(new Error(d.error.message)); } else res(() => ws.close()); };
+    ws.onerror = () => rej(new Error("ws"));
+  });
   const evalIn = async (t, expr) => (await call(t, "Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true }))?.result?.value;
   // the browser is gone (its whole process group, by force when it does not go in 10 s) and its profile folder with it: one left
   // running kept its tabs and its extension going after the test, and every run left a folder behind
@@ -2462,13 +2469,13 @@ async function startNative() {
     if (proc.exitCode === null && proc.signalCode === null) { try { process.kill(-proc.pid, "SIGKILL"); } catch { proc.kill("SIGKILL"); } }
     fs.rmSync(tmp, { recursive: true, force: true });
   };
-  return { proc, dev, targets, call, evalIn, ...s, close };
+  return { proc, dev, targets, holdShown, evalIn, ...s, close };
 }
 try { native = browser && process.env.OJ_NO_REAL_EXT !== "1" ? await startNative() : null; } catch (e) { native = null; console.error("[test] the Chromium of its own did not start:", e.message); }
 test.after(() => native?.close());
 const skipNative = native ? false : "A Chromium of its own (and openssl) is not available";
 test("a Chromium of its own: forms behind the first one wait unfilled while hidden, and each fills in seconds once it is shown", { skip: skipNative }, async (t) => {
-  const { targets, call, evalIn, dev, site, posts } = native;
+  const { targets, holdShown, evalIn, dev, site, posts } = native;
   const appT = await until(async () => (await targets()).find((x) => x.url.startsWith(site)), 30000, "the app page opened");
   // the start page may have loaded before the extension was ready: load it again until the extension answers
   let tries = 0;
@@ -2498,17 +2505,18 @@ test("a Chromium of its own: forms behind the first one wait unfilled while hidd
     assert.equal(await evalIn(tab, "document.visibilityState"), "hidden", `form ${n} is a tab that is not shown`);
     assert.equal(await evalIn(tab, 'document.querySelector("#first_name").value'), "", `form ${n} is not filled while hidden`);
   }
-  // the user switches to each in turn (the browser's own "bring to front"); each must be filled in under a minute once it is shown.
-  // A headless Chromium under load does not always mark the tab shown after /json/activate (on a Mac: focus true, visibility
-  // "hidden" for over a minute), so the tab is brought to the front again, over its own connection too, until the page itself says
-  // "visible"; the minute starts from there. What is tested is the extension after the tab is shown, not the browser's switching
+  // the user switches to each in turn; each must be filled in under a minute once it is shown.
+  // Bringing a tab to the front is not enough to make its page "visible" on a Mac: with the display asleep, or another window over the
+  // browser's, Chromium counts the whole window as hidden (focus true, visibility "hidden", for as long as one waits). So the browser is
+  // also told to treat this one page as shown, whatever its window does. The page turns visible the real way (Chromium changes its
+  // state, fires visibilitychange and stops slowing it), and goes back to its tab's own state when the next one is shown.
+  let release = () => {};
+  t.after(() => release());
   const shown = async (tab) => {
-    for (let i = 0; i < 20; i++) {
-      await fetch(`${dev}/json/activate/${tab.id}`);
-      await call(tab, "Page.bringToFront").catch(() => {});
-      for (let k = 0; k < 10; k++) { if (await evalIn(tab, "document.visibilityState") === "visible") return; await wait(100); }
-    }
-    assert.fail(`the browser never showed form tab ${tab.url} (20 tries in about 20 s): the test could not switch tabs, nothing about the extension`);
+    release();
+    await fetch(`${dev}/json/activate/${tab.id}`);
+    release = await holdShown(tab);
+    await until(async () => await evalIn(tab, "document.visibilityState") === "visible", 10_000, `the browser shows form tab ${tab.url} (this is the test's own switching, nothing about the extension)`);
   };
   const secs = [secondsFirst];
   for (let n = 2; n <= 5; n++) {

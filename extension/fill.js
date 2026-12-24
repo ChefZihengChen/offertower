@@ -512,6 +512,7 @@
   //   red     solid        needs you        (need, failed, resume, cover, voluntaryReq, captcha)
   //   yellow  double 4px   from your profile, please check   (check)
   //   grey    dashed       your choice      (voluntary, consent)
+  //   green   solid        filled by you    (answered: a red one the person has filled in since; emptied again, it is red again)
   const RED = ["need", "failed", "resume", "cover", "voluntaryReq", "captcha"];
   const FONT = '-apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI",sans-serif';
   const MARK_CSS = `[data-jh]{outline-offset:6px !important;border-radius:6px}
@@ -521,7 +522,9 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
 [data-jh="check"]{outline:4px double #b45309 !important}
 [data-jh="check"]::after{background:#b45309}
 [data-jh="voluntary"],[data-jh="consent"]{outline:2px dashed #94a3b8 !important}
-[data-jh="voluntary"]::after,[data-jh="consent"]::after{background:#64748b}`;
+[data-jh="voluntary"]::after,[data-jh="consent"]::after{background:#64748b}
+[data-jh="answered"]{outline:2px solid #047857 !important}
+[data-jh="answered"]::after{background:#047857}`;
   function ensureStyle() {
     if (document.__jhStyled) return;
     document.__jhStyled = true;
@@ -549,7 +552,7 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
     box.removeAttribute("data-jh");
     box.removeAttribute("data-jh-label");
   }
-  const colourOf = (kind) => (RED.includes(kind) ? "r" : kind === "check" || kind === "prefilled" ? "y" : "g");
+  const colourOf = (kind) => (RED.includes(kind) ? "r" : kind === "check" || kind === "prefilled" ? "y" : kind === "answered" ? "a" : "g");
 
   /** Is a CAPTCHA that a person can see on this page: "recaptcha", "hcaptcha", "turnstile" or null. Only looks. The
    *  small badge of an invisible reCAPTCHA, an invisible hCaptcha or Turnstile and a challenge that has not been

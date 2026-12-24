@@ -6,7 +6,7 @@ import { answers } from "@/lib/answers-server";
 import type { Memory } from "@/lib/answers";
 import { factsOnFile, getProfile, LOCAL_ZONE, stamp } from "@/lib/feed";
 import { salaryFill } from "@/lib/answers";
-import { adultOf, answerProblem, applyDrafts, askList, checkDrafts, classify, countryIn, eduOf, isConsentQuestion, jobPlaces, knownOf, legalAsk, legalPreview, orgsOf, payText, rawOf, salaryFor, withCheck, withCover, yearsOf,
+import { adultOf, answerProblem, stripHtml, applyDrafts, askList, checkDrafts, classify, countryIn, eduOf, isConsentQuestion, jobPlaces, knownOf, legalAsk, legalPreview, orgsOf, payText, rawOf, salaryFor, withCheck, withCover, yearsOf,
   type Ctx, type Draft, type Employer, type Form, type Known, type Pay, type Question } from "@/lib/form";
 import { bodyOf, COVER_KEY, COVER_LABEL, fullLetter, MAX_COVER } from "@/lib/cover";
 import { DEGREE, PLACES } from "@/lib/labels";
@@ -98,7 +98,8 @@ async function inputs(userId: string, cardId: number): Promise<Inputs | null> {
   // the voluntary answers and the user's saved answers to the common questions (lib/answers.ts) are read here, when the page is read, and never written
   // into packs.form: an answer changed on the settings page changes every material already made
   const known = { ...profileKnown(profile), voluntary: voluntaryOf(profile.onboarding), memory: await memoryOf(userId, profile) };
-  const ctx: Ctx = { company: j.company, country, pay, expMin: num(row?.exp_min), years: yearsOf(facts), edu, orgs: orgsOf(facts), adult: adultOf(facts) };
+  const ctx: Ctx = { company: j.company, country, pay, expMin: num(row?.exp_min), years: yearsOf(facts), edu, orgs: orgsOf(facts), adult: adultOf(facts),
+    jd: stripHtml((row ? row.jd_text : custom?.jd_text) ?? "") };
   const h = profile.resume_header ?? {};
   // names a written answer may use without a fact behind them: the job's and the user's own
   const around = [j.company, j.title, h.name, h.location, known.school || edu.school, known.degree || edu.degree, known.major || edu.major].filter(Boolean).join(" ");
@@ -297,7 +298,7 @@ export function forExtension(qs0: Question[], settled = true) {
   // an agreement or signature goes without a value, and when the list was not just re-worked under today's rules (settled
   // false) the answers worked out from the profile (work authorization, sponsorship, self-identification) go too.
   const qs = qs0.map((x): Question => isConsentQuestion(x) ? { ...x, kind: "consent", value: "", draft: undefined, check: undefined }
-    : !settled && ["authorized", "sponsor", "voluntary", "country", "memory", "worked_here", "adult", "lives_us", "cover"].includes(x.source) ? { ...x, kind: x.required ? "user" : "skip", value: "", check: undefined }
+    : !settled && ["authorized", "sponsor", "voluntary", "country", "memory", "worked_here", "job_code", "adult", "lives_us", "cover"].includes(x.source) ? { ...x, kind: x.required ? "user" : "skip", value: "", check: undefined }
     : x);
   return withCheck(qs).map((x) => {
     const y = x.kind === "ai" && !x.value ? { ...x, kind: x.required ? "user" as const : "skip" as const } : x;

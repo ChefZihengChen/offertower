@@ -140,6 +140,7 @@ function Row({ x, id, cardId, locale, pdfReady, visa }: { x: Question; id?: stri
         : x.check === "memory" ? (x.hint?.data === "work_location" ? t("按你档案里的目标地点填的，请核对。", "Filled from the target places in your profile, please check.")
           : t("按你以前的回答填的，请核对。", "Filled from your earlier answer, please check."))
         : x.check === "facts" ? t("按你档案里的经历和简历抬头推出来的，请核对。", "Worked out from your experience and resume header, please check.")
+        : x.check === "posting" ? t("从岗位描述里照抄的，请核对。", "Copied from the job posting, please check.")
         : x.hint?.code === "fallback" ? hintNote(t, x.hint)
         : x.options.length > 0 || x.type === "checkbox" ? t("AI 代选的，请核对。", "Chosen by your AI, please check.")
         : t("AI 写的，请核对。", "Written by your AI, please check.")}

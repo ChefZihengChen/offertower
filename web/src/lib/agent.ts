@@ -92,7 +92,7 @@ export async function profileGet(userId: string, reveal = false): Promise<Out> {
     ask_user_note: "profile.ask_user lists what the user still has to answer. When it holds { key: \"f1_work\" }, ask the user in a message of its own whether their CPT or OPT has been approved, and hand in their own words with profile set f1_work (approved, not_yet or unsure). If they did not say, hand in nothing: never guess, never use --reveal for it, and give no legal advice (for doubts: the school's international student office). The user can also answer on the web page (the url). After saving it, tell the user in one sentence what was recorded (the answer as they said it); when it is approved, say that from now on the form question \"are you legally authorized to work\" is filled with Yes; and give them the link /profile#f1-work (the url above) in case they want to change it.",
     apply_auth_note: "apply_auth is read-only for you: the user sets it on the settings page. You never submit an application, whatever it says.",
     // the voluntary form answers (gender, race ...) are never shown to the AI and it cannot change them
-    voluntary_note: "Voluntary form questions (gender, race, veteran, disability ...) are answered by the user on the web page, in settings. You cannot read or change them: do not ask for them.",
+    voluntary_note: "Voluntary form questions (gender, race, military or veteran status, disability, LGBTQ+ ...) are answered by the user on the web page, in settings. You cannot read or change them: do not ask for them.",
   });
 }
 

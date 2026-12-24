@@ -121,9 +121,11 @@ export function hintNote(t: T, h: Hint | undefined, visa?: string | null): strin
     case "ai_read":
       return t("这一题的问法比较少见，由 AI 判断它问的是哪一类，答案是按你的档案算的。请对着原题看一眼。", "This one is worded unusually: an AI told what kind of question it is, and the answer was worked out from your profile. Please read it against the question.");
     case "worked_yes":
-      return t(`你的事实里有这家公司的经历${h?.data ? `（${h.data}）` : ""}，所以填 Yes。`, `Your facts have experience at this company${h?.data ? ` (${h.data})` : ""}, so the answer is Yes.`);
+      return t(`你的事实里有这家公司的经历${h?.data ? `（${h.data}）` : ""}，按它填的「在这里工作过」。`, `Your facts have experience at this company${h?.data ? ` (${h.data})` : ""}, so the answer says you worked there.`);
     case "worked_no":
-      return t("你的事实里没有在这家公司工作的记录，所以填 No。如果你在它的子公司或改名前的公司待过，请改成 Yes。", "Your facts have no work at this company, so the answer is No. If you worked at one of its subsidiaries, or under an earlier name, change it to Yes.");
+      return t("你的事实里没有在这家公司工作（包括实习和合同工）的记录，所以按「没在这里工作过」填。如果你在它的子公司或改名前的公司待过，请改过来。", "Your facts have no work at this company (internships and contract work included), so the answer says you never worked there. If you worked at one of its subsidiaries, or under an earlier name, change it.");
+    case "job_code":
+      return t("岗位描述里写着这个编号，照抄过来的。", "The job posting gives this code; it is copied from there.");
     case "adult":
       return t("按你的学历和年份推算你已满 18 岁。", "Worked out from your education and its dates: you are over 18.");
     case "country":

@@ -45,7 +45,8 @@ export default async function ApplyList({ searchParams }: PageProps<"/apply">) {
   const { locale, t } = await getT();
   const [list, done, quota, ask, ai, saved, p, onFile, forms] = await Promise.all([toApply(user.id), applied(user.id), quotaOf(user.id), clockOf(user.id).then((c) => track.askToday(user.id, c)), aiTools(user.id), savedList(user.id), getProfile(user.id), factsOnFile(user.id),
     // look: the answers to be read first, as the job's own page marks them: the short ones with "check", the form's written ones that fell back to the user's words
-    q<{ id: number; mode: string; resume: Resume; issues: Issue[]; stale: boolean; at: string; ats: Form["ats"] | null; board: string; job_id: string; look: number }>(`select p.card_id::int as id, p.mode, p.resume, p.issues, (${STALE_PACK}) as stale, ${stamp("p.updated_at")} as at, p.form->>'ats' as ats, p.form->>'board' as board, p.form->>'job_id' as job_id,
+    q<{ id: number; mode: string; resume: Resume; issues: Issue[]; stale: boolean; at: string; ats: Form["ats"] | null; board: string; job_id: string; look: number; done: string }>(`select p.card_id::int as id, p.mode, p.resume, p.issues, (${STALE_PACK}) as stale, ${stamp("p.updated_at")} as at,
+            ${stamp("coalesce(c.prep_done, p.updated_at)")} as done, p.form->>'ats' as ats, p.form->>'board' as board, p.form->>'job_id' as job_id,
             (select count(*) from jsonb_array_elements(p.answers) a where a->>'check' = 'true' and coalesce(a->>'value', '') <> '')::int
           + (select count(*) from form_drafts d cross join jsonb_array_elements(d.answers) a where d.card_id = p.card_id and a->>'fallback' = 'true' and coalesce(a->>'answer', '') <> ''
                 and exists (select 1 from jsonb_array_elements(p.form->'questions') x where x->>'id' = a->>'id' and x->'options'->0 is null))::int as look
@@ -66,6 +67,10 @@ export default async function ApplyList({ searchParams }: PageProps<"/apply">) {
   const making: MakingJob[] = list.filter((c) => c.stage === "tailoring" || c.stage === "paused" || c.stage === "failed").map(base);
   const ready: ReadyJob[] = list.filter((c) => c.stage === "ready" || c.stage === "closed").map((c) => ({ ...base(c), id: c.id, closed: c.stage === "closed", written: c.ai === "review", made: c.ai === "review",
     form: formOf.get(c.id) ?? null, by: c.apply_by ?? "other", auth, sample: c.job?.ats === "sample", issues: !!wrongOf.get(c.id)?.length, wrong: wrongOf.get(c.id)?.length ?? 0, maybe: onlyToLook(wrongOf.get(c.id) ?? []), noHeader, look: c.ai === "review" ? lookOf.get(c.id) ?? 0 : 0, stale: c.stale, fits: !wrongOf.get(c.id)?.length && !oldAnswers.get(c.id)?.outdated, opened: opened(c.apply_clicked) }));
+  // newest materials first (Zane 2026-12-23): the one finished last is on top; the list, "open the first 5" and the batch take this order.
+  // prep_done = when the AI handed the materials in (the pack's own time for an older one); same time: the newer card first.
+  const doneOf = new Map(forms.map((f) => [f.id, f.done]));
+  ready.sort((a, b) => (doneOf.get(b.cardId) ?? "").localeCompare(doneOf.get(a.cardId) ?? "") || b.cardId - a.cardId);
   const open = ready.filter((j) => !j.closed);
   // the jobs a batch may hold, by card: those on the list and the latest applied ones (a batch keeps its sent rows)
   const names = Object.fromEntries([...list, ...done.slice(0, 40)].map((c) => {

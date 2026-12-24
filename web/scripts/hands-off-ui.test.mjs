@@ -286,6 +286,11 @@ const WEB = path.join(import.meta.dirname, "..");
 const SHOTS = process.env.OJ_UI_SHOTS || "";
 const freePort = () => new Promise((ok) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); });
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+/** How many there are on the page once it has drawn what the last action changed: counted again until it is n (at most 10 s), then
+ *  checked. (A count read at once can be taken before the page has drawn the answer, and passes or fails by the machine's speed.) */
+const countIs = async (loc, n, msg) => { const end = Date.now() + 10000; let c = await loc.count(); while (c !== n && Date.now() < end) { await sleep(100); c = await loc.count(); } assert.equal(c, n, msg); };
+/** The same for what an element says: read again until it matches (at most 10 s), then checked. */
+const textIs = async (loc, re, msg) => { const end = Date.now() + 10000; let x = await loc.innerText(); while (!re.test(x) && Date.now() < end) { await sleep(100); x = await loc.innerText(); } assert.match(x, re, msg); };
 
 const question = (id, label, type, required, options = [], section = "") => ({ id, label, type, required, options, section, description: "", kind: "user", value: "", source: "" });
 const QUESTIONS = [
@@ -401,7 +406,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     assert.match(p, /两档都由你自己点 Submit/);
     assert.match(p, /有些招聘系统在你点 Submit 之前就会收到这个文件/);
     assert.match(p, /id="form-answers"[\s\S]*data-voluntary="gender"/);
-    assert.equal((p.match(/data-voluntary="/g) ?? []).length, 5);
+    assert.equal((p.match(/data-voluntary="/g) ?? []).length, 6, "gender, race, Hispanic, veteran, disability, LGBTQ+");
     assert.match(p, /自愿回答的题除外/);
     const e = await html("/settings", "en") + await html("/profile", "en");
     for (const x of ["What you let it do", "Standard form answers", "Prefer not to say", "With either one, you click Submit yourself."]) assert.ok(e.includes(x), x);
@@ -431,7 +436,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     assert.equal((p.match(/data-check="voluntary"/g) ?? []).length, 1, "gender only: the other two have no matching option");
     // "ever worked for this company" is worked out from the facts (No, yellow): two are left in red
     assert.match(p, /标红的 2 项要你自己答，标黄的 5 项已替你答好，请核对。/);
-    assert.match(p, /<div data-check="facts"[\s\S]*?ever worked for this company[\s\S]*?你的事实里没有在这家公司工作的记录，所以填 No。/);
+    assert.match(p, /<div data-check="facts"[\s\S]*?ever worked for this company[\s\S]*?你的事实里没有在这家公司工作（包括实习和合同工）的记录，所以按「没在这里工作过」填。/);
     assert.match(p, /你是 F-1 在读，还没确认 CPT 或 OPT 已批，请自己答这一题/);
     // what the AI chose: yellow too, in its own words, with no link to the profile (nothing there changes it) and no second remark
     const rowOf = (h, kind) => h.match(new RegExp(`<div data-check="${kind}"[\\s\\S]*?(?:请核对。|please check\\.)[\\s\\S]*?</p>`))?.[0] ?? "";
@@ -511,17 +516,17 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
       assert.equal(starts[0].payload.packs.length, 5, "the first five at once");
       const adds = await sent(q, "batch-add");
       assert.equal(adds.length >= 1 && adds[0].payload.packs.length, 1, "the others one at a time");
-      assert.equal(await q.locator("[data-batch-row]").count(), 5);
+      await countIs(q.locator("[data-batch-row]"), 5);
       assert.equal(await q.locator("[data-batch-queued]").innerText(), "还有 1 份等前面投完再排上，这一页开着就会接着排");
-      assert.match(await q.locator("[data-batch] h2").innerText(), /已提交 0 \/ 6/, "the whole batch, not five");
+      await textIs(q.locator("[data-batch] h2"), /已提交 0 \/ 6/, "the whole batch, not five");
       assert.deepEqual(await q.evaluate(() => JSON.parse(sessionStorage.getItem("oj-apply-queue"))), [adds[0].payload.packs[0].card_id]);
       // one is sent: there is room, so the waiting one goes in without a click
       const ids = await q.locator("[data-batch-row]").evaluateAll((x) => x.map((e) => Number(e.dataset.batchRow)));
       await q.evaluate((id) => window.__push({ [id]: { state: "submitted" } }), ids[0]);
       await q.waitForFunction(() => document.querySelectorAll("[data-batch-row]").length === 6);
-      assert.equal(await q.locator("[data-batch-queued]").count(), 0);
+      await countIs(q.locator("[data-batch-queued]"), 0);
       assert.equal(await q.evaluate(() => sessionStorage.getItem("oj-apply-queue")), null, "the queue is empty");
-      assert.match(await q.locator("[data-batch] h2").innerText(), /已提交 1 \/ 6/);
+      await textIs(q.locator("[data-batch] h2"), /已提交 1 \/ 6/);
       assert.deepEqual(errs, []);
       await c.close();
     });
@@ -530,11 +535,11 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
       await q.goto(`${base}/apply`);
       await q.locator("[data-start-batch]:enabled").waitFor();
       assert.equal(await q.locator("[data-start-batch]").innerText(), "一次打开前 5 份（共 6 份）");
-      assert.match(await q.locator("[data-start-note]").innerText(), /chrome:\/\/extensions.*Open JobHunt.*刷新按钮/);
+      await textIs(q.locator("[data-start-note]"), /chrome:\/\/extensions.*Open JobHunt.*刷新按钮/);
       await q.locator("[data-start-batch]").click();
       await q.locator("[data-batch]").waitFor();
       assert.equal((await sent(q, "batch-add")).length, 0, "no batch-add to an extension that does not know it");
-      assert.equal(await q.locator("[data-batch-row]").count(), 5);
+      await countIs(q.locator("[data-batch-row]"), 5);
       await c.close();
     });
 
@@ -545,9 +550,9 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     await startBtn.and(page.locator(":enabled")).waitFor();
     assert.equal(await startBtn.innerText(), "一次打开前 5 份（共 6 份）");
     // the seventh is not one of them: its own row says what it needs
-    assert.match(await page.locator("#ready-title").innerText(), /写好了，可以投（7）/);
-    assert.match(await page.locator("[data-ready-row]").filter({ hasText: "Beacon Foods" }).innerText(), /要注册账号/);
-    assert.match(await page.locator("main, body").first().innerText(), /【自动申请】由插件填表、附上定制简历，Submit 你自己点。/);
+    await textIs(page.locator("#ready-title"), /写好了，可以投（7）/);
+    await textIs(page.locator("[data-ready-row]").filter({ hasText: "Beacon Foods" }), /要注册账号/);
+    await textIs(page.locator("main, body").first(), /【自动申请】由插件填表、附上定制简历，Submit 你自己点。/);
     assert.equal((await sent(page, "batch-start")).length + (await sent(page, "handoff")).length, 0, "nothing is handed over before the click");
     await shot(page, "apply-start-zh");
     await startBtn.click();
@@ -558,18 +563,18 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     assert.deepEqual(await page.locator("[data-batch-row]").evaluateAll((x) => x.map((e) => Number(e.dataset.batchRow))), ids, "in the same order");
     assert.ok(m.payload.packs.every((p) => p.token && p.apply_url && p.questions.length), "whole packs");
     const row = (n) => page.locator(`[data-batch-row="${ids[n]}"]`);
-    assert.match(await row(0).innerText(), /正在填…/);
+    await textIs(row(0), /正在填…/);
     assert.doesNotMatch(await page.locator("[data-batch]").innerText(), /填好了/, "nothing is called filled before the extension says so");
-    assert.equal(await page.locator(`[data-list-row="${ids[0]}"]`).count(), 0, "a job in the batch is not listed twice");
+    await countIs(page.locator(`[data-list-row="${ids[0]}"]`), 0, "a job in the batch is not listed twice");
     // every form that was opened is remembered as opened (tomorrow's question needs it)
     await page.waitForTimeout(300);
     assert.equal((await sent(page, "batch-get")).length >= 1, true);
 
     await page.evaluate(([a, b, c, d, e]) => window.__push({ [a]: { state: "submitted" }, [b]: { state: "filled", filled: 14, left: 2, check: 4 }, [c]: { state: "on_focus" }, [d]: { state: "no_form" }, [e]: { state: "closed" } }), ids);
     await row(1).getByText("填好了，2 项要你处理").waitFor();
-    assert.match(await page.locator("[data-batch] h2").innerText(), /已提交 1 \/ 5/);
-    assert.match(await row(3).innerText(), /没找到申请表，岗位可能关了[\s\S]*切过去看看[\s\S]*自己填/);
-    assert.match(await row(4).innerText(), /标签页关了，还没提交[\s\S]*重新打开/);
+    await textIs(page.locator("[data-batch] h2"), /已提交 1 \/ 5/);
+    await textIs(row(3), /没找到申请表，岗位可能关了[\s\S]*切过去看看[\s\S]*自己填/);
+    await textIs(row(4), /标签页关了，还没提交[\s\S]*重新打开/);
     await shot(page, "apply-batch-zh");
     await page.locator("[data-batch-continue]").click();
     await page.waitForFunction(() => window.__sent.some((x) => x.type === "batch-focus"));
@@ -578,14 +583,14 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     // the extension missed one: the user says it was sent, and can take that back
     await row(2).locator('[data-act="mark"]').click();
     await row(2).getByText("已标为已投").waitFor();
-    assert.match(await page.locator("[data-batch] h2").innerText(), /已提交 2 \/ 5/);
+    await textIs(page.locator("[data-batch] h2"), /已提交 2 \/ 5/);
     await page.waitForFunction(() => JSON.parse(sessionStorage.getItem("ext")).items.some((i) => i.marked));   // the extension has answered
     await page.waitForTimeout(300);
-    assert.match(await row(2).innerText(), /已标为已投[\s\S]*撤销/, "still the user's own mark, with the way back");
+    await textIs(row(2), /已标为已投[\s\S]*撤销/, "still the user's own mark, with the way back");
     await shot(page, "apply-batch-marked-zh");
     await page.reload();
     await row(2).getByText("已标为已投").waitFor();
-    assert.match(await page.locator("[data-batch] h2").innerText(), /已提交 2 \/ 5/);
+    await textIs(page.locator("[data-batch] h2"), /已提交 2 \/ 5/);
     await row(2).locator('[data-act="undo"]').click();
     await row(2).getByText("切过去就会填").waitFor();
 
@@ -597,7 +602,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     // the job's own page, while its form is open in the batch
     await page.goto(`${base}/apply/${ids[1]}`);
     await page.locator("[data-in-batch]").waitFor();
-    assert.equal(await page.locator("[data-submitted-next], [data-skip]").count(), 0, "one way on, not two");
+    await countIs(page.locator("[data-submitted-next], [data-skip]"), 0, "one way on, not two");
     assert.equal((await sent(page, "handoff")).length, 0, "not handed over a second time");
     await shot(page, "job-in-batch-zh");
 
@@ -607,15 +612,15 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     // the row offers "暂停" while its form is waiting or being filled: pressed, it pauses only this job's form filling (nothing else)
     // (the real guard here: the page follows the guard's own word on what is paused, so nothing is pretended about it)
     const stopRows = async (card) => (await (await ask(`${base}/api/guard/log?days=1`)).json()).items.filter((i) => i.action === "stop" && i.scope?.card === card).length;
-    assert.equal(await row(2).locator('[data-act="pause"]').count(), 1, "a form being filled can be paused on its own");
-    assert.equal(await row(2).locator('[data-act="resume"]').count(), 0, "nothing to resume yet");
+    await countIs(row(2).locator('[data-act="pause"]'), 1, "a form being filled can be paused on its own");
+    await countIs(row(2).locator('[data-act="resume"]'), 0, "nothing to resume yet");
     await row(2).locator('[data-act="pause"]').click();
     await page.locator("[data-batch-note]").waitFor();
-    assert.match(await page.locator("[data-batch-note]").innerText(), /已暂停「.+ · .+」的填表（\d{1,2}:\d{2}）。已填的留在那张表上，没有提交，其他的表照填。要接着填：点这一行的「继续」.*「自动申请」/);
+    await textIs(page.locator("[data-batch-note]"), /已暂停「.+ · .+」的填表（\d{1,2}:\d{2}）。已填的留在那张表上，没有提交，其他的表照填。要接着填：点这一行的「继续」.*「自动申请」/);
     // the row follows at once, whatever the extension has said (it has not been told yet): "paused", with "继续" in place of "暂停"
     await row(2).locator('[data-act="resume"]').waitFor();
-    assert.equal(await row(2).locator('[data-act="pause"]').count(), 0, "paused: no second Pause to press");
-    assert.match(await row(2).locator("[data-batch-text]").innerText(), /^! 已暂停，这张表没有提交$/);   // ("! " marks a row that needs a look)
+    await countIs(row(2).locator('[data-act="pause"]'), 0, "paused: no second Pause to press");
+    await textIs(row(2).locator("[data-batch-text]"), /^! 已暂停，这张表没有提交$/);   // ("! " marks a row that needs a look)
     assert.equal(await stopRows(ids[2]), 1, "one line in the AI log");
     // paused from somewhere else too (another tab, the user's AI): the same job again changes nothing and writes nothing more
     assert.equal((await post("/api/guard/stop", { kind: "fill", card: ids[2] })).status, 200);
@@ -623,62 +628,65 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     // the extension then reports what it did: its form is frozen
     await page.evaluate((id) => window.__push({ [id]: { state: "stopped", filled: 9 } }), ids[2]);
     await row(2).getByText("已暂停：已填的 9 项留在表上，没有提交").waitFor();
-    assert.equal(await row(2).locator('[data-act="focus"], [data-act="look"], [data-act="reopen"], [data-act="pause"]').count(), 0);
+    await countIs(row(2).locator('[data-act="focus"], [data-act="look"], [data-act="reopen"], [data-act="pause"]'), 0);
     assert.equal(await row(2).locator('[data-act="job"]').getAttribute("href"), `/apply/${ids[2]}`);
-    assert.equal(await row(2).locator('[data-act="mark"]').count(), 1);
-    assert.match(await page.locator("[data-batch] h2").innerText(), /已提交 1 \/ 5/, "not counted as submitted");
-    assert.equal(await page.locator("[data-batch-continue]").count(), 1, "the rest goes on");
-    assert.match(await page.locator("[data-batch-continue]").innerText(), /^下一份：/, "not 'Continue', that word is Resume's");
+    await countIs(row(2).locator('[data-act="mark"]'), 1);
+    await textIs(page.locator("[data-batch] h2"), /已提交 1 \/ 5/, "not counted as submitted");
+    await countIs(page.locator("[data-batch-continue]"), 1, "the rest goes on");
+    await textIs(page.locator("[data-batch-continue]"), /^下一份：/, "not 'Continue', that word is Resume's");
     assert.doesNotMatch(await page.locator("[data-batch-continue]").innerText(), new RegExp(await row(2).locator("p").first().innerText()), "and never to the paused one");
     await shot(page, "apply-batch-stopped-zh");
     // its own page: paused, with its one way back; "自动申请" stays, nothing is handed over by itself
     await page.goto(`${base}/apply/${ids[2]}`);
     await page.locator("[data-fill-paused]").waitFor();
-    assert.equal(await page.locator("[data-in-batch], [data-by-hand], [data-pause-fill], [data-batch-stopped]").count(), 0, "no Pause to press again, no second note");
-    assert.equal(await page.locator("[data-auto]").count(), 1);
-    assert.match(await page.locator("[data-fill-paused]").innerText(), /已暂停「.*」的填表。已填的 9 项留在原来的标签页，没有提交。要接着填：点「继续」，再点「自动申请」[\s\S]*继续$/);
+    // the guard's word (paused) can come before the extension's answer (how many were filled): the count joins the line a moment later
+    await page.locator("[data-fill-paused]").getByText("已填的 9 项留在原来的标签页").waitFor();
+    await countIs(page.locator("[data-in-batch], [data-by-hand], [data-pause-fill], [data-batch-stopped]"), 0, "no Pause to press again, no second note");
+    await countIs(page.locator("[data-auto]"), 1);
+    await textIs(page.locator("[data-fill-paused]"), /已暂停「.*」的填表。已填的 9 项留在原来的标签页，没有提交。要接着填：点「继续」，再点「自动申请」[\s\S]*继续$/);
     assert.equal((await sent(page, "handoff")).length, 0, "not handed over by itself");
     await shot(page, "job-stopped-zh");
     // it can be resumed from here; the page then says where it goes on (and nothing else about the pause)
     await page.locator("[data-resume-fill]").click();
     await page.locator("[data-fill-news]").waitFor();
-    assert.equal(await page.locator("[data-fill-paused], [data-batch-stopped]").count(), 0, "one note at a time");
-    assert.match(await page.locator("[data-fill-news]").innerText(), /已继续「.*」的填表。原来那张表不会自己接着填/);
+    await countIs(page.locator("[data-fill-paused], [data-batch-stopped]"), 0, "one note at a time");
+    await textIs(page.locator("[data-fill-news]"), /已继续「.*」的填表。原来那张表不会自己接着填/);
     // another look later: the pause is off, the extension still calls its form stopped: said as what it is now
     await page.goto(`${base}/apply/${ids[2]}`);
     await page.locator("[data-batch-stopped]").waitFor();
-    assert.match(await page.locator("[data-batch-stopped]").innerText(), /已填的 9 项留在原来的标签页，没有提交。现在填表已经可以继续，但那张表不会自己接着填：点「自动申请」/);
-    assert.equal(await page.locator("[data-fill-paused]").count(), 0);
+    await textIs(page.locator("[data-batch-stopped]"), /已填的 9 项留在原来的标签页，没有提交。现在填表已经可以继续，但那张表不会自己接着填：点「自动申请」/);
+    await countIs(page.locator("[data-fill-paused]"), 0);
     // back on the list: the row follows (resumed: "继续" is gone, nothing says "paused" any more)
     await page.goto(`${base}/apply`);
     await row(2).getByText(/填表已继续，但这张表不会自己接着填（已填的 9 项留在原来的表上，没有提交）/).waitFor();
-    assert.equal(await row(2).locator('[data-act="resume"], [data-act="pause"]').count(), 0);
+    await countIs(row(2).locator('[data-act="resume"], [data-act="pause"]'), 0);
     // paused again from the row, and resumed from the row: the earlier note goes, only the latest is there, and each is logged once
     await page.evaluate((id) => window.__push({ [id]: { state: "filled", filled: 9 } }), ids[2]);
     await row(2).locator('[data-act="pause"]').click();
     await row(2).locator('[data-act="resume"]').waitFor();
-    assert.equal(await page.locator("[data-batch-note]").count(), 1);
-    assert.match(await page.locator("[data-batch-note]").innerText(), /^已暂停「/);
+    await page.locator("[data-batch-note]").getByText(/^已暂停「/).waitFor();   // (the note follows the row a moment later)
+    await countIs(page.locator("[data-batch-note]"), 1);
+    await textIs(page.locator("[data-batch-note]"), /^已暂停「/);
     assert.equal(await stopRows(ids[2]), 2, "a pause after a resume is a new one");
     // (a filled form that was paused: its row is paused too, though the extension still says filled)
-    assert.match(await row(2).locator("[data-batch-text]").innerText(), /^! 已暂停：已填的 9 项/);
+    await textIs(row(2).locator("[data-batch-text]"), /^! 已暂停：已填的 9 项/);
     await row(2).locator('[data-act="resume"]').click();
     await row(2).locator('[data-act="pause"]').waitFor();   // (the pretend extension still says "filled": the row reads as before the pause)
-    assert.equal(await row(2).locator('[data-act="resume"]').count(), 0);
+    await countIs(row(2).locator('[data-act="resume"]'), 0);
     await page.locator("[data-batch-note]").getByText(/^已继续「/).waitFor();
-    assert.equal(await page.locator("[data-batch-note]").count(), 1, "the pause note is gone, the resume note is there");
+    await countIs(page.locator("[data-batch-note]"), 1, "the pause note is gone, the resume note is there");
     assert.doesNotMatch(await page.locator("[data-batch-note]").innerText(), /已暂停「/);
     // a pause made elsewhere while the resume note is up takes that note away (the row says paused)
     assert.equal((await post("/api/guard/stop", { kind: "fill", card: ids[2] })).status, 200);
     await row(2).locator('[data-act="resume"]').waitFor();
-    assert.equal(await page.locator("[data-batch-note]").count(), 0, "the old 'resumed' is not said while it is paused again");
+    await countIs(page.locator("[data-batch-note]"), 0, "the old 'resumed' is not said while it is paused again");
     // and it is resumed from the yellow bar: the row follows, with no "paused" note left on the page
     await page.locator("[data-stopped-jobs-toggle]").click();
     await page.locator(`[data-resume-item="fill:${ids[2]}"]`).click();
     await page.locator("[data-resumed-fill]").waitFor();
     await row(2).locator('[data-act="pause"]').waitFor();
-    assert.equal(await row(2).locator('[data-act="resume"]').count(), 0);
-    assert.equal(await page.locator("[data-batch-note]").count(), 0);
+    await countIs(row(2).locator('[data-act="resume"]'), 0);
+    await countIs(page.locator("[data-batch-note]"), 0);
     await page.evaluate((id) => window.__push({ [id]: { state: "stopped", filled: 9 } }), ids[2]);
 
     // English, on a phone
@@ -687,7 +695,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     await page.locator("[data-batch]").waitFor();
     // until the page has read the pause state the row uses the past tense ("was paused"), true either way: wait for it
     await row(2).getByText(/Resumed, but this form/).waitFor();
-    assert.match(await row(2).innerText(), /Resumed, but this form does not go on by itself \(the 9 filled in stay on the old form, not submitted\)[\s\S]*See materials →/);
+    await textIs(row(2), /Resumed, but this form does not go on by itself \(the 9 filled in stay on the old form, not submitted\)[\s\S]*See materials →/);
     await shot(page, "apply-batch-en");
     await page.setViewportSize({ width: 375, height: 800 });
     await fits(page, "the batch");
@@ -704,11 +712,11 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
       await page.goto(`${base}/apply/${ids[n]}`);
       await page.locator("[data-by-hand]").waitFor();
       await page.waitForTimeout(500);
-      assert.equal(await page.locator("[data-in-batch]").count(), 0, state);
+      await countIs(page.locator("[data-in-batch]"), 0, state);
       assert.match(await page.locator("[data-posting]").getAttribute("href"), /^https:\/\/boards\.example\.com\//, "the posting itself");
-      assert.equal(await page.locator("[data-posting]").count(), 1, "one way on");
-      assert.equal(await page.locator("[data-auto]").count(), 0, "not offered to the extension again: it could not do this one");
-      assert.match(await page.locator("[data-by-hand]").innerText(), state === "no_form" ? /没找到申请表/ : state === "timeout" ? /没填完/ : /标签页关了/);
+      await countIs(page.locator("[data-posting]"), 1, "one way on");
+      await countIs(page.locator("[data-auto]"), 0, "not offered to the extension again: it could not do this one");
+      await textIs(page.locator("[data-by-hand]"), state === "no_form" ? /没找到申请表/ : state === "timeout" ? /没填完/ : /标签页关了/);
       assert.equal((await sent(page, "handoff")).length, 0, "not handed over again");
       await fits(page, `by hand, ${state}`);
     }
@@ -726,8 +734,8 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     await page.locator("[data-remove]").click();
     await page.waitForURL(`${base}/apply`);
     await page.locator("[data-batch]").waitFor();
-    assert.equal(await row(3).count(), 0);
-    assert.match(await page.locator("[data-batch] h2").innerText(), /已提交 1 \/ 4/);
+    await countIs(row(3), 0);
+    await textIs(page.locator("[data-batch] h2"), /已提交 1 \/ 4/);
     await page.setViewportSize({ width: 375, height: 800 });
 
     // all sent: what is left can be opened next
@@ -735,12 +743,12 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     await all({ state: "submitted" });
     await page.getByText("这批 4 份都投了。").waitFor();
     assert.equal(await page.locator("[data-batch-more]").innerText(), "接着自动申请（共 1 份）→");
-    assert.equal(await page.locator("[data-batch-continue]").count(), 0);
+    await countIs(page.locator("[data-batch-continue]"), 0);
     // only one without a form is left: no Continue to that dead page, the way on is in its row, and the main button ends the batch
     await page.evaluate((id) => window.__push({ [id]: { state: "no_form" } }), ids[1]);
     await page.getByText("剩下 1 份没找到申请表").waitFor();
-    assert.equal(await page.locator("[data-batch-continue]").count(), 0);
-    assert.equal(await page.locator("[data-batch-end]").count(), 1, "one button to end it");
+    await countIs(page.locator("[data-batch-continue]"), 0);
+    await countIs(page.locator("[data-batch-end]"), 1, "one button to end it");
     assert.equal(await page.locator("[data-batch-end]").evaluate((b) => b.classList.contains("bg-blue-700")), true);
     assert.equal(await row(1).locator("a").innerText(), "自己填 →");
     await fits(page, "only one without a form left");
@@ -755,16 +763,16 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     await page.reload();
     await page.evaluate((id) => window.__push({ [id]: { state: "closed" } }), ids[1]);
     await page.getByText("剩下 1 份的标签页关了").waitFor();
-    assert.equal(await page.locator("[data-batch-continue]").count(), 0);
-    assert.equal(await row(1).locator('[data-act="reopen"]').count(), 1);
+    await countIs(page.locator("[data-batch-continue]"), 0);
+    await countIs(row(1).locator('[data-act="reopen"]'), 1);
     await all({ state: "filled", filled: 9 });
     await page.locator("[data-batch-continue]").waitFor();
 
     // ending it: the card goes, the jobs are back in the list
     await page.locator("[data-batch-end]").click();
     await page.getByText("已结束。打开的标签页不会关。").waitFor();
-    assert.equal(await page.locator("[data-batch]").count(), 0);
-    assert.equal(await page.locator(`[data-list-row="${ids[1]}"]`).count(), 1);
+    await countIs(page.locator("[data-batch]"), 0);
+    await countIs(page.locator(`[data-list-row="${ids[1]}"]`), 1);
     const quiet = (await sent(page, "batch-get")).length;
     await page.waitForTimeout(2500);
     assert.equal((await sent(page, "batch-get")).length, quiet, "no batch: it stops asking");
@@ -774,7 +782,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     await page.goto(`${base}/settings`);
     // the section starts closed, its title already says what is allowed; opened by the user, it stays open (the reloads below)
     assert.equal(await page.locator("#apply-auth").evaluate((d) => d.open), false);
-    assert.match(await page.locator("#apply-auth > summary").innerText(), /投递授权[\s\S]*生成材料并填表/);
+    await textIs(page.locator("#apply-auth > summary"), /投递授权[\s\S]*生成材料并填表/);
     await page.locator("#apply-auth > summary").click();
     await page.locator("#form-answers > summary").click();
     await shot(page, "profile-fill-zh");
@@ -783,7 +791,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     assert.equal((await sent(page, "revoke")).length, 1);
     await page.reload();
     assert.ok(await page.locator('input[name="apply_auth"][value="materials"]').isChecked(), "saved");
-    assert.equal(await page.getByText("还没选，先按这个").count(), 0);
+    await countIs(page.getByText("还没选，先按这个"), 0);
     // a voluntary answer is saved as soon as it is picked
     await page.locator('[data-voluntary="gender"]').selectOption("female");
     await page.getByText("已保存。之后打开的申请表用新的答案。").waitFor();
@@ -802,8 +810,8 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     await page.goto(`${base}/apply`);
     await page.locator(`[data-auto="${ids[1]}"]`).click();
     await page.locator('[data-stop="materials"] a[href="/settings#apply-auth"]').waitFor();
-    assert.match(await page.locator("[data-stop]").innerText(), /你选的是「只生成材料」，所以插件不填表。[\s\S]*改授权 →[\s\S]*打开链接，自己填/);
-    assert.equal(await page.locator("[data-start-batch]").count(), 0);
+    await textIs(page.locator("[data-stop]"), /你选的是「只生成材料」，所以插件不填表。[\s\S]*改授权 →[\s\S]*打开链接，自己填/);
+    await countIs(page.locator("[data-start-batch]"), 0);
     assert.equal((await sent(page, "handoff")).length, 0);
     await shot(page, "apply-materials-zh");
     await page.goto(`${base}/apply/${ids[1]}?q=1`);
@@ -836,13 +844,13 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
       await allow("materials");
       await q.locator("[data-start-batch]").click();
       await q.locator('[data-batch-note] a[href="/settings#apply-auth"]').waitFor();
-      assert.match(await q.locator("[data-batch-note]").innerText(), /你的授权是「只生成材料」/);
+      await textIs(q.locator("[data-batch-note]"), /你的授权是「只生成材料」/);
       assert.equal((await sent(q, "batch-start")).length, 0);
       await tb.test("taken back while a batch was asked for: said once on the list, with one link", async () => {
         await q.locator("[data-start-batch]").waitFor({ state: "detached" });   // the list has been drawn again under the new choice
-        assert.equal(await q.locator("[data-one-by-one]").count(), 1, "one at a time is still there");
+        await countIs(q.locator("[data-one-by-one]"), 1, "one at a time is still there");
         assert.equal((await q.locator("main, body").first().innerText()).split("你的授权是「只生成材料」").length - 1, 1);
-        assert.equal(await q.locator('a[href="/settings#apply-auth"]').count(), 1);
+        await countIs(q.locator('a[href="/settings#apply-auth"]'), 1);
         await shot(q, "apply-revoked-once-zh");
       });
       await allow("fill");
@@ -863,7 +871,20 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     /** The page is drawn as for this choice: the blue button is the one that works. */
     const drawnFor = (q, auth) => q.locator(auth === "fill" ? "[data-auto].bg-blue-700" : "[data-posting].bg-blue-700").waitFor({ timeout: 6000 });
     const until = async (f) => { for (let i = 0; !f(); i++) { if (i >= 60) assert.fail(`not in 6 seconds: ${f}`); await sleep(100); } };
-    const opens = async (c, link, o) => { const [form] = await Promise.all([c.waitForEvent("page", { timeout: 15000 }), link.click(o)]); return form; };   // 15 s: a busy CI machine once took longer than 6
+    const opens = async (c, link, o) => {
+      // (diagnosis: how long each handoff took, and what the page said if no tab opened)
+      const q = link.page(), took = [];
+      const t0 = new Map(), onReq = (r) => { if (r.url().includes("/handoff")) t0.set(r, Date.now()); }, onDone = (r) => { if (t0.has(r)) took.push(`${new URL(r.url()).pathname} ${Date.now() - t0.get(r)} ms`); };
+      const onFail = (r) => { if (t0.has(r)) took.push(`${new URL(r.url()).pathname} failed after ${Date.now() - t0.get(r)} ms`); };
+      q.on("request", onReq); q.on("requestfinished", onDone); q.on("requestfailed", onFail);
+      try {
+        const [form] = await Promise.all([c.waitForEvent("page", { timeout: 15000 }), link.click(o)]);
+        return form;
+      } catch (e) {
+        const said = await q.locator("[data-stop]").first().getAttribute("data-stop").catch(() => null);
+        throw new Error(`${e.message}; handoff: ${took.join(", ") || "none"}; the page says: ${said}`);
+      } finally { q.off("request", onReq); q.off("requestfinished", onDone); q.off("requestfailed", onFail); }
+    };   // 15 s: a busy CI machine once took longer than 6
     // OJ_UI_REPEAT=10 runs these ten times: they are about what is shown in the short time before an answer comes
     for (const how of Array.from({ length: Number(process.env.OJ_UI_REPEAT || 1) }, () => ["focus", "visibilitychange"]).flat()) await tb.test(`taken back in another tab, then this page comes back (${how})`, async () => {
       const { page: q, ctx: c } = await openJob("zh");
@@ -877,8 +898,8 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
         assert.ok((await sent(q, "revoke")).length >= 1, "what the extension held is gone");
         await auto(q).click();
         await stopped(q, "materials");
-        assert.match(await q.locator("[data-stop]").innerText(), /你选的是「只生成材料」[\s\S]*改授权 →/);
-        assert.equal(await q.locator('a[href="/settings#apply-auth"]').count(), 1);
+        await textIs(q.locator("[data-stop]"), /你选的是「只生成材料」[\s\S]*改授权 →/);
+        await countIs(q.locator('a[href="/settings#apply-auth"]'), 1);
         assert.equal((await sent(q, "handoff")).length, 1, "and nothing more was handed over");
         assert.equal(c.pages().length, 1, "no form was opened");
         await shot(q, `job-taken-back-${how}-zh`);
@@ -888,7 +909,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
         await drawnFor(q, "fill");
         await (await opens(c, auto(q))).close();
         assert.equal((await sent(q, "handoff")).length, 2);
-        assert.equal(await q.locator("[data-stop]").count(), 0);
+        await countIs(q.locator("[data-stop]"), 0);
       } finally { await c.close(); }
     });
     // an explanation that is open must not go on saying what is no longer so
@@ -902,7 +923,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
         await q.evaluate(() => window.dispatchEvent(new Event("focus")));
         await drawnFor(q, "fill");
         await q.waitForTimeout(500);
-        assert.equal(await q.locator('[data-stop="materials"]').count(), 0);
+        await countIs(q.locator('[data-stop="materials"]'), 0);
       } finally { await c.close(); }
     });
     // allowed again somewhere else, and this page is used as it is, without a reload. start: how the page came to say "not allowed"
@@ -937,7 +958,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
           assert.equal(await before, true, "the extension has the pack when the form opens");
           await drawnFor(q, "fill");
           assert.equal(await auto(q).innerText(), "自动申请");
-          assert.equal(await q.locator("[data-stop]").count(), 0);
+          await countIs(q.locator("[data-stop]"), 0);
           await q.waitForTimeout(500);
           assert.equal(c.pages().length, 2, "opened once");
           await form.close();
@@ -952,17 +973,20 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
           assert.equal((await sent(q, "handoff")).length, 0, "coming back hands nothing over");
           await (await opens(c, auto(q))).close();
           assert.equal(await held(q), true);
-          assert.equal(await q.locator("[data-stop]").count(), 0);
+          await countIs(q.locator("[data-stop]"), 0);
         } finally { await c.close(); }
       });
       await tb.test(`${name}, and still not allowed, or no answer: no form for the extension; the posting opens by hand, with nothing for it`, async () => {
         const { page: q, ctx: c } = await begin();
         try {
-          await auto(q).click();
+          // the page asks the app first, and the box may already say "materials" from before (stopped once): wait for this question's
+          // answer, not that box. While it is being asked a click on "打开链接" does nothing (the page is busy), so a click too early opened nothing.
+          await Promise.all([q.waitForResponse((r) => r.url().includes("/api/cards/0/handoff"), { timeout: 15000 }), auto(q).click()]);
+          await q.waitForFunction(() => !document.querySelector('[data-auto][aria-busy="true"]'));
           await stopped(q, "materials");
           const text = await q.locator("main, body").first().innerText();
           assert.equal(text.split("你选的是「只生成材料」").length - 1, 1, "the reason, once");
-          assert.equal(await q.locator('a[href="/settings#apply-auth"]').count(), 1);
+          await countIs(q.locator('a[href="/settings#apply-auth"]'), 1);
           assert.match(text, /打开链接，自己填/);
           await (await opens(c, q.locator("[data-stop]").getByText("打开链接，自己填"))).close();
           await (await opens(c, posting(q))).close();
@@ -983,7 +1007,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
         assert.ok(await q.getByRole("button", { name: /复制/ }).count() > 0, "with their copy buttons");
         await auto(q).click();
         await stopped(q, "materials");
-        assert.match(await q.locator("[data-stop]").innerText(), /你选的是「只生成材料」，所以插件不填表。[\s\S]*改授权 →[\s\S]*打开链接，自己填/);
+        await textIs(q.locator("[data-stop]"), /你选的是「只生成材料」，所以插件不填表。[\s\S]*改授权 →[\s\S]*打开链接，自己填/);
         assert.equal(await q.evaluate(() => document.activeElement.getAttribute("href")), "/settings#apply-auth", "the keyboard stands on the way on");
         await q.keyboard.press("Escape");
         await q.locator("[data-stop]").waitFor({ state: "detached" });
@@ -994,7 +1018,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
         await q.reload();
         await auto(q).click();
         await stopped(q, "materials");
-        assert.match(await q.locator("[data-stop]").innerText(), /You chose "materials only", so the extension does not fill in forms\.[\s\S]*Change it →[\s\S]*Open link and fill it in myself/);
+        await textIs(q.locator("[data-stop]"), /You chose "materials only", so the extension does not fill in forms\.[\s\S]*Change it →[\s\S]*Open link and fill it in myself/);
         await fits(q, "opened while not allowed");
         await shot(q, "job-opened-not-allowed-en-375");
       } finally { await c.close(); }
@@ -1057,7 +1081,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
         await q.waitForTimeout(500);
         assert.deepEqual(asked, ["/api/cards/0/handoff"]);
         assert.equal((await sent(q, "handoff")).length + (await sent(q, "batch-start")).length, 0);
-        assert.equal(await q.locator("[data-stop], [data-batch-note]").count(), 0, "and says nothing");
+        await countIs(q.locator("[data-stop], [data-batch-note]"), 0, "and says nothing");
       } finally { await c.close(); }
     });
     // ...and without that (it gets no answer here), an address that takes nearly three seconds still makes no false alarm
@@ -1076,7 +1100,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
         await q.goto(`${base}/apply/${ids[1]}`);
         await q.waitForFunction(() => window.__sent.some((m) => m.type === "batch-get"));
         await (await opens(c, press(q))).close();
-        assert.equal(await q.locator("[data-stop]").count(), 0);
+        await countIs(q.locator("[data-stop]"), 0);
         assert.equal((await sent(q, "handoff")).length, name === "自动申请" ? 1 : 0);
       } finally { await c.close(); }
     });
@@ -1219,7 +1243,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
         await q.unroute("**/api/cards/*/handoff");
         await (await opens(c, q.locator("[data-stop] [data-main] button"))).close();
         assert.equal(await held(q), true);
-        assert.equal(await q.locator("[data-stop]").count(), 0);
+        await countIs(q.locator("[data-stop]"), 0);
       } finally { await c.close(); }
     });
     // an open batch, when the permission was taken back in another browser or cannot be confirmed. The question is the
@@ -1260,11 +1284,11 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
           await q.locator(at(list)).click();
           await q.locator('[data-batch-note] a[href="/settings#apply-auth"]').waitFor({ timeout: 6000 });
           await q.locator("[data-start-batch]").waitFor({ state: "detached", timeout: 6000 });   // the list has been drawn again under the new choice
-          assert.equal(await q.locator(`[data-ready-row="${list[0]}"]`).count(), 1, "the batch's jobs are back in it");
+          await countIs(q.locator(`[data-ready-row="${list[0]}"]`), 1, "the batch's jobs are back in it");
           assert.equal((await sent(q, "batch-focus")).length, 0);
           assert.equal(await formStillGetsPack(await q.evaluate(() => window.__sent), list[1]), false);
           assert.equal(await times(q, DENIED), 1);
-          assert.equal(await q.locator("[data-batch]").count(), 0);
+          await countIs(q.locator("[data-batch]"), 0);
           if (name === "reopen") await shot(q, "apply-batch-taken-back-zh");
         } finally { await c.close(); }
       });
@@ -1290,12 +1314,12 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
         assert.equal(await times(q, UNSURE), 1);
         assert.equal((await sent(q, "batch-focus")).length, 0);
         assert.equal((await sent(q, "revoke")).length, 0);
-        assert.equal(await q.locator("[data-batch-row]").count(), list.length, "the batch is still there");
+        await countIs(q.locator("[data-batch-row]"), list.length, "the batch is still there");
         if (name === "no answer") { await shot(q, "apply-batch-unsure-zh"); await q.setViewportSize({ width: 375, height: 800 }); await fits(q, "unsure"); await shot(q, "apply-batch-unsure-zh-375"); }
         await q.unroute("**/api/cards/*/handoff");
         await q.locator(buttons.reopen(list)).click();
         await q.waitForFunction(() => window.__sent.some((m) => m.type === "batch-focus"));
-        assert.equal(await q.getByText(UNSURE).count(), 0);
+        await countIs(q.getByText(UNSURE), 0);
       } finally { await c.close(); }
     });
     for (const how of ["focus", "visibilitychange"]) await tb.test(`batch: taken back in another browser, then the list comes back (${how})`, async () => {
@@ -1305,7 +1329,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
         await q.evaluate((x) => (x === "focus" ? window : document).dispatchEvent(new Event(x)), how);
         await q.locator("[data-batch]").waitFor({ state: "detached", timeout: 6000 });
         await q.locator("[data-start-batch]").waitFor({ state: "detached", timeout: 6000 });
-        assert.equal(await q.locator(`[data-ready-row="${list[0]}"]`).count(), 1, "the batch's jobs are back in the list");
+        await countIs(q.locator(`[data-ready-row="${list[0]}"]`), 1, "the batch's jobs are back in the list");
         assert.equal(await times(q, DENIED), 1);
         assert.equal(await formStillGetsPack([...said, ...(await sent(q, "revoke"))], list[1]), false);
         // allowed again: the sentence goes, and a batch can be started again
@@ -1355,7 +1379,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
         await link.click();
         await stopped(q, "unsure");
         assert.equal(await times(q, "没能确认你的授权，所以先没打开。"), 1);
-        assert.equal(await q.locator("[data-by-hand]").count(), 1, "the batch goes on");
+        await countIs(q.locator("[data-by-hand]"), 1, "the batch goes on");
         assert.equal(c.pages().length, 1);
         assert.equal((await sent(q, "revoke")).length, 0);
         assert.equal((await sent(q, "handoff")).length, 0);
@@ -1378,36 +1402,36 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
         const n = open.length;
         // where the batch was: what happened, and where to go on (red bar first: AI is still stopped)
         await q.locator("[data-batch-cut]").waitFor();
-        assert.match(await q.locator("[data-batch-cut]").innerText(), new RegExp(`停下所有 AI 时，有 ${n} 份申请表填到一半被打断了[\\s\\S]*今天 \\d{1,2}:\\d{2} 停的[\\s\\S]*先点红条里的「恢复 AI」，再到各岗位的「看材料」点「自动申请」`));
-        assert.equal(await q.locator("[data-batch-cut] li").count(), n);
+        await textIs(q.locator("[data-batch-cut]"), new RegExp(`停下所有 AI 时，有 ${n} 份申请表填到一半被打断了[\\s\\S]*今天 \\d{1,2}:\\d{2} 停的[\\s\\S]*先点红条里的「恢复 AI」，再到各岗位的「看材料」点「自动申请」`));
+        await countIs(q.locator("[data-batch-cut] li"), n);
         // the header's list has them too, and the count says so
         assert.match(await q.locator("[data-ai-count]").getAttribute("aria-label"), new RegExp(`${n} 件没做完`));
         await q.locator("[data-ai-count]").click();
         await q.locator("[data-ai-running] [data-cut-row]").first().waitFor();
-        assert.equal(await q.locator("[data-ai-running] [data-cut-row]").count(), n);
-        assert.match(await q.locator("[data-ai-running]").innerText(), /填申请表没做完，停下所有 AI 时被打断了/);
-        assert.match(await q.locator("[data-ai-running]").innerText(), /想让 AI 接着做：点页面上方红条里的「恢复 AI」/, "the button 'Stop all AI' is not on the page: the way back is said instead");
+        await countIs(q.locator("[data-ai-running] [data-cut-row]"), n);
+        await textIs(q.locator("[data-ai-running]"), /填申请表没做完，停下所有 AI 时被打断了/);
+        await textIs(q.locator("[data-ai-running]"), /想让 AI 接着做：点页面上方红条里的「恢复 AI」/, "the button 'Stop all AI' is not on the page: the way back is said instead");
         assert.doesNotMatch(await q.locator("[data-ai-running]").innerText(), /想停下所有 AI/);
         await q.keyboard.press("Escape");
         // a reload: still there
         await q.reload();
         await q.locator("[data-batch-cut]").waitFor();
-        assert.equal(await q.locator("[data-batch-cut] li").count(), n);
+        await countIs(q.locator("[data-batch-cut] li"), n);
         // resume: the note says where the cut-off forms go on; it stays (it has no button, so it ends by itself, but the list keeps them)
         await q.locator("[data-resume-all]").first().click();
         await q.locator("[data-stopped-bar]").waitFor({ state: "detached" });
-        assert.match(await q.locator("[data-toast]").innerText(), new RegExp(`停下时还有 ${n} 件没做完.*其中 ${n} 份是填了一半的申请表.*「看材料」.*「自动申请」从头填`));
+        await textIs(q.locator("[data-toast]"), new RegExp(`停下时还有 ${n} 件没做完.*其中 ${n} 份是填了一半的申请表.*「看材料」.*「自动申请」从头填`));
         assert.doesNotMatch(await q.locator("[data-batch-cut]").innerText(), /红条/, "AI is resumed: no red bar to press any more");
-        assert.match(await q.locator("[data-batch-cut]").innerText(), /到各岗位的「看材料」点「自动申请」/);
+        await textIs(q.locator("[data-batch-cut]"), /到各岗位的「看材料」点「自动申请」/);
         await q.reload();
         await q.locator("[data-batch-cut]").waitFor();
-        assert.equal(await q.locator("[data-batch-cut] li").count(), n, "kept over the resume and a reload");
+        await countIs(q.locator("[data-batch-cut] li"), n, "kept over the resume and a reload");
         // handed over again (the form is started again from its page): that one is no longer cut short
         assert.equal((await ask(`${base}/api/cards/${list[0]}/handoff`)).status, 200);
         assert.deepEqual((await interrupted()).map((x) => x.card).sort((a, b) => a - b), open.filter((id) => id !== list[0]));
         await q.reload();
         await q.locator("[data-batch-cut]").waitFor();
-        assert.equal(await q.locator("[data-batch-cut] li").count(), n - 1);
+        await countIs(q.locator("[data-batch-cut] li"), n - 1);
         // closed by the user: all of them go
         await q.locator("[data-cut-got-it]").click();
         await q.locator("[data-batch-cut]").waitFor({ state: "detached" });
@@ -1422,7 +1446,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
         const count = q.locator("[data-ai-count-short]");
         await count.waitFor();
         await q.waitForFunction(() => /暂停|paused/.test(document.querySelector("[data-ai-count-short]")?.textContent ?? ""));
-        assert.match(await count.innerText(), lang === "zh" ? /^(\d+ 在做·)?1 暂停$/ : /^(\d+ running·)?1 paused$/);
+        await textIs(count, lang === "zh" ? /^(\d+ 在做·)?1 暂停$/ : /^(\d+ running·)?1 paused$/);
         assert.match(await q.locator("[data-ai-count]").getAttribute("aria-label"), lang === "zh" ? /1 件已暂停/ : /1 paused/, "and the full words are read out");
         assert.equal(await count.evaluate((e) => e.classList.contains("text-amber-800")), true, "and in the colour of a pause");
         // nothing is pushed out of the row: the count, the stop button and the language switch are all inside the window and do not overlap
@@ -1479,7 +1503,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
       if (refuse) {
         const said = q.locator("[data-batch-note]");
         await said.locator('a[href="/settings#apply-auth"]').waitFor();
-        assert.match(await said.innerText(), /你的授权是「只生成材料」/);
+        await textIs(said, /你的授权是「只生成材料」/);
         assert.doesNotMatch(await said.innerText(), /没能交给|没交成/);
       }
       asked.length = 0;
@@ -1494,7 +1518,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
       assert.ok(Number.isInteger(one.issued_at) && one.issued_at >= pressed && one.issued_at <= asked[0], `one job: ${pressed} <= ${one.issued_at} <= ${asked[0]}`);
       if (refuse) {
         await q.locator('[data-stop="materials"] a[href="/settings#apply-auth"]').waitFor();
-        assert.equal(await q.getByText("没能交给插件").count(), 0);
+        await countIs(q.getByText("没能交给插件"), 0);
         assert.equal(c.pages().length, 1, "refused by the extension: no form opens");
         await shot(q, "job-revoked-zh");
       } else await until(() => c.pages().length === 2);
@@ -1508,7 +1532,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
       await q.locator("[data-start-batch]:enabled").click();
       const said = q.locator("[data-batch-note]");
       await said.waitFor();
-      assert.match(await said.innerText(), lang === "zh" ? /打开了 3 份，下面这 2 份没交成[\s\S]*Lantern Cooperative[\s\S]*自己填 →[\s\S]*Brightwater Labs[\s\S]*自己填 →/
+      await textIs(said, lang === "zh" ? /打开了 3 份，下面这 2 份没交成[\s\S]*Lantern Cooperative[\s\S]*自己填 →[\s\S]*Brightwater Labs[\s\S]*自己填 →/
         : /Opened 3\. These 2 could not be handed over[\s\S]*Lantern Cooperative[\s\S]*Fill it in yourself →[\s\S]*Brightwater Labs/);
       assert.deepEqual(await said.locator("a").evaluateAll((x) => x.map((a) => a.getAttribute("href"))), [`/apply/${ids[0]}`, `/apply/${ids[1]}`]);
       await shot(q, `apply-not-handed-${lang}`);
@@ -1523,14 +1547,14 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
       await q.goto(`${base}/apply`);
       await q.locator("[data-one-by-one]").waitFor();
       await q.waitForTimeout(500);
-      assert.equal(await q.locator("[data-start-batch]").count(), 0);
-      assert.equal(await q.locator("[data-stop], [data-install-steps]").count(), 0, "nobody is told about it before it matters");
+      await countIs(q.locator("[data-start-batch]"), 0);
+      await countIs(q.locator("[data-stop], [data-install-steps]"), 0, "nobody is told about it before it matters");
       await q.locator(`[data-auto="${ids[1]}"]`).click();
       await stopped(q, ext ? "old_ext" : "no_ext");
       const said = await q.locator("[data-stop]").innerText();
       if (ext) assert.match(said, /插件是旧版[\s\S]*chrome:\/\/extensions[\s\S]*刷新按钮[\s\S]*更新好了，刷新/);
       else assert.match(said, /还没装浏览器插件，没法自动填。[\s\S]*chrome:\/\/extensions[\s\S]*extension 文件夹[\s\S]*装好了，刷新[\s\S]*打开链接，自己填/);
-      assert.equal(await q.locator("[data-install-steps]").count(), ext ? 0 : 1);
+      await countIs(q.locator("[data-install-steps]"), ext ? 0 : 1);
       if (ext) assert.equal((await sent(q, "handoff")).length, 0);
       assert.equal(c.pages().length, 1, "no form that nobody fills");
       await shot(q, ext ? "apply-old-extension-zh" : "apply-no-extension-zh");
@@ -1551,7 +1575,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
       await q.locator('[data-by="account"]').waitFor();
       await auto(q).click();
       await stopped(q, "account");
-      assert.match(await q.locator("[data-stop]").innerText(), /This company wants an account first, and the extension does not make one for you\./);
+      await textIs(q.locator("[data-stop]"), /This company wants an account first, and the extension does not make one for you\./);
       assert.equal((await sent(q, "handoff")).length, 0);
       assert.equal(c.pages().length, 1);
       await shot(q, "job-account-en");

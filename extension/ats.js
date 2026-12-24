@@ -11,6 +11,10 @@
   const J = globalThis.__jh;
   const VERSION = chrome.runtime.getManifest().version;
   const SUCCESS = /successfully submitted|application (?:has been |was )?(?:received|submitted)|thanks? (?:you )?for (?:applying|your application)|we(?:'ve| have) received your application|application submitted/i;
+  // On the system's own confirmation address (see urlSays) these say it too: "Thank you for your interest in joining our team ... We will review your
+  // application" (Greenhouse's newer confirmation page). Never taken on their own: a posting may thank you for your interest before you apply.
+  const CONFIRMED = /thanks? (?:you )?for your interest|we will review your application|we(?:'ll| will) (?:be in touch|review your application|get back to you)|your application (?:has been |was )?(?:sent|received|submitted)/i;
+  const confirmedText = () => { const t = document.body ? document.body.innerText : ""; return SUCCESS.test(t) || CONFIRMED.test(t); };
   // the "next one" link goes back to the Open JobHunt app on this computer, never anywhere else (nor javascript:)
   const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost):\d{2,5}\//;
   // Words shown to the user: extension/_locales/<language>/messages.json, in the language of the Open JobHunt page
@@ -25,8 +29,10 @@
   const T = (k, ...subs) => I.T(k === "revoked" ? why : k, ...subs);
   const send = (m) => new Promise((res) => { try { chrome.runtime.sendMessage(m, (r) => { if (r && r.blocked === "revoked") scoped(r); res(chrome.runtime.lastError ? null : r); }); } catch (e) { res(null); } });
 
+  // (Greenhouse's newer forms put a dropdown's label and control in .select__container, and the voluntary questions have no .field-wrapper
+  // around them: without it the box would be the search input's own small wrapper, which shows nothing)
   const BOX = ".ashby-application-form-field-entry, [class*='fieldEntry'], .application-question, .field-wrapper, fieldset, li";
-  const container = (el) => (el ? el.closest(BOX) || el.parentElement : null);
+  const container = (el) => (el ? el.closest(BOX) || el.closest(".select__container") || el.parentElement : null);
   function boxByLabel(label) {
     const w = J.norm(label);
     if (!w) return null;
@@ -124,7 +130,7 @@
   };
 
   // the word on each kind of mark
-  const WORD = { need: "labelNeed", failed: "labelNeed", resume: "labelNeed", cover: "labelNeed", coverFree: "labelYours", voluntaryReq: "labelNeed", check: "labelCheck", voluntary: "labelYours", consent: "labelYours" };
+  const WORD = { answered: "labelAnswered", need: "labelNeed", failed: "labelNeed", resume: "labelNeed", cover: "labelNeed", coverFree: "labelYours", voluntaryReq: "labelNeed", check: "labelCheck", voluntary: "labelYours", consent: "labelYours" };
   const host = location.hostname;
   const ats = /greenhouse\.io$/.test(host) ? "greenhouse" : /ashbyhq\.com$/.test(host) ? "ashby" : /lever\.co$/.test(host) ? "lever" : null;
   if (!ats) return;
@@ -166,12 +172,14 @@
     break;
   }
   const urlSays = () => /\/(confirmation|thanks)(\/|$)/.test(location.pathname);
+  // the confirmation page draws its words a moment after it loads: looked for during a few seconds
+  const confirmedSoon = () => (urlSays() ? J.waitFor(confirmedText, 6000, 250).then(Boolean) : Promise.resolve(false));
   if (!pack) {
     // a confirmation page that dropped the job from its address: the job last filled may be recorded as applied, and
     // nothing more. Any page of these systems can show "thank you for applying" (another employer's posting can), so
     // the background gives back only the key and the next link, never the answers or the resume, only for the same
     // board, and this page is never filled with it (security review: a pack must not reach another employer's form).
-    if (!(urlSays() && SUCCESS.test(document.body ? document.body.innerText : ""))) return;
+    if (!(await confirmedSoon())) return;
     const last = await send({ type: "last" });
     const u = new URL(location.href), p0 = u.pathname.split("/").filter(Boolean)[0] || "";
     const board = (ats === "greenhouse" && p0 === "embed" ? u.searchParams.get("for") || "" : p0).toLowerCase();
@@ -346,10 +354,46 @@
     lastTrusted = Date.now();
     if (complete) rescanLater();
   }, true);
-  /** The person acted in this box (between the two moments). */
-  const actedIn = (box, since = 0, until = Infinity) => { if (!box) return false; resolveActs(); return acts.some((a) => a.at >= since && a.at < until && a.owner === box); };
+  /** The person acted in this box (since that moment). */
+  const actedIn = (box, since = 0) => { if (!box) return false; resolveActs(); return acts.some((a) => a.at >= since && a.owner === box); };
   let scanTimer = 0;
-  const rescanLater = () => { clearTimeout(scanTimer); scanTimer = setTimeout(() => { if (!stopped && rescan()) ui.update(filled); else if (!stopped) ui.update(filled, true); }, 300); };
+  const rescanLater = () => { clearTimeout(scanTimer); scanTimer = setTimeout(() => { if (stopped) return; const a = redScan(); if (rescan() || a) ui.update(filled); else ui.update(filled, true); }, 300); };
+  // A red one (a question the extension left to the person, or could not fill) that the person has filled in since turns green ("filled by you"); emptied
+  // again, it is red again. Looked at after their key presses and clicks and once a second (a dropdown's choice or a file may show a moment later).
+  const REDS = ["need", "failed", "voluntaryReq", "resume", "cover"];
+  // What the box held when it was marked red (its own help text, "(.pdf, .docx up to 10MB)", a default the page put there): green only for something
+  // else, after a key press or click of the person's in it. Emptied (back to what it held then), red again.
+  const filesIn = (b) => [...b.querySelectorAll('input[type="file"]')].reduce((n, i) => n + ((i.files && i.files.length) || 0), 0);
+  const holds = (t, b) => (t.red === "resume" || t.red === "cover" ? `${filesIn(b)}|${b.innerText || ""}` : J.shown(b));
+  function hasAnswer(t, b) {
+    if (t.base0 === undefined) { t.base0 = holds(t, b); t.at0 = Date.now(); }
+    const now = holds(t, b);
+    if (now === t.base0) return false;
+    if (t.kind !== "answered" && !actedIn(b, t.at0)) return false;
+    // a file in the box, or a file name the box did not show before (the page may show the chosen file as text): its help text's ".pdf" is not one
+    if (t.red === "resume" || t.red === "cover") {
+      if (filesIn(b) > 0) return true;
+      const names = (x) => (String(x).match(/[A-Za-z0-9][^\s()/\\,:;"'<>|*]*\.(?:pdf|docx?|txt|rtf|odt|pages)\b/gi) || []).map((f) => f.toLowerCase());
+      const before = new Set(names(String(t.base0).split("|").slice(1).join("|")));
+      return names(b.innerText || "").some((f) => !before.has(f));
+    }
+    return !!now && !J.isPlaceholder(now);
+  }
+  function redScan() {
+    if (!complete || stopped) return false;
+    let changed = false;
+    for (const t of todo) {
+      const k = t.red || t.kind;
+      if (!REDS.includes(k) || !t.box || t.lost) continue;
+      if (!t.box.isConnected) { boxNow(t); if (t.box && t.box.isConnected) mark(t); else continue; }
+      t.red = k;
+      if (t.base0 === undefined) continue;          // (marked before the fill was complete: its starting point is noted with the marks)
+      const on = hasAnswer(t, t.box);
+      if (on && t.kind !== "answered") { t.kind = "answered"; J.mark(t.box, "answered", T("labelAnswered")); changed = true; }
+      else if (!on && t.kind === "answered") { t.kind = k; mark(t); changed = true; }
+    }
+    return changed;
+  }
   /** Look at every written box again. True when one more is the person's now. */
   function rescan() {
     let changed = false;
@@ -363,6 +407,14 @@
       w.mine = true; changed = true;
       if (w.t) toMine(w.t);
       else { const row = { q: w.q, f: w.f, kind: "mine", qi: w.qi, box: w.box }; todo.push(row); w.t = row; filled--; counted.delete(w.qi); J.unmark(w.box); }
+    }
+    // an answer that was already on the form ("please check") and that the person has changed since: theirs, nothing left to check. It was
+    // never counted as filled, so the count stays.
+    for (const t of todo) {
+      if (t.kind !== "prefilled") continue;
+      const b = boxNow(t) || fieldBox(t.q);
+      if (!b || !(lastTrusted >= t.preAt) || valueOf(b) === t.pre) continue;
+      J.unmark(b); t.box = b; t.kind = "mine"; changed = true;
     }
     return changed;
   }
@@ -385,7 +437,9 @@
     ui.done(!!(r && r.ok), (r && r.next) || pack.next_url, await batchInfo());
   };
   if (pack.applied) { ui.done(true, pack.next_url, await batchInfo()); return; }
-  if (urlSays() && SUCCESS.test(document.body.innerText)) { await succeeded("page"); return; }
+  // the system's confirmation page for this very job (its address carries the job): recorded as applied, never taken for a form that is missing.
+  // Greenhouse's confirmation address (/embed/job_app/confirmation?for=...&token=..., /<board>/jobs/<id>/confirmation) is reached only by sending the form.
+  if (urlSays() && ((await confirmedSoon()) || (ats === "greenhouse" && A.key(new URL(location.href))))) { await succeeded("page"); return; }
 
   if (pack.batch && pack.batch.defer && document.visibilityState !== "visible") {
     await new Promise((res) => document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") res(); }));
@@ -430,6 +484,8 @@
   // What every box holds the moment the pack is here, before anything is written or waited for. A box that has been acted on by the
   // person since (a real key press or click in it) and holds something else by the time the fill gets to it is theirs: left alone.
   const startAt = Date.now();
+  // (what the person did before this moment is marked, not told by the clock: a click in the same millisecond is still before it)
+  for (const a of acts) a.early = true;
   // Is this box the person's already, before the fill writes it?
   //  - they acted in it after the pack came, and it holds something else than at the start; or
   //  - they acted in it BEFORE the pack came (the app was not reachable, or the form was opened first), and it holds a value that is
@@ -468,7 +524,8 @@
     const raw = J.shown(box);
     if (!raw || J.isPlaceholder(raw)) return null;                 // nothing chosen yet ("Please select", "--", empty)
     if (holdsOurs(q, box)) return null;
-    if (actedIn(box, 0, startAt)) return "mine";
+    resolveActs();
+    if (acts.some((a) => a.early && a.owner === box)) return "mine";
     return q.check === "legal" ? "prefilled" : null;
   }
   const initial = qs.map((q) => (q && q.value ? valueOf(fieldBox(q)) : null));
@@ -579,7 +636,7 @@
     if (here && actedIn(here, 0) && halfTyped(here)) { todo.push({ q, f, kind: "need", qi }); continue; }
     const th = here ? theirs(q, here, initial[qi]) : null;
     if (th === "mine") { userSet.add(qi); continue; }
-    if (th === "prefilled") { todo.push({ q, f, kind: "prefilled", qi }); continue; }
+    if (th === "prefilled") { todo.push({ q, f, kind: "prefilled", qi, pre: valueOf(here), preAt: Date.now() }); continue; }
     // a text box that already holds the same thing in another form (a phone number with other brackets, an e-mail in other case, a web
     // address with or without https or the last slash): not rewritten, not listed; it counts as filled
     if (here && !J.plan(here, q) && !here.querySelector('[role="combobox"], input[aria-autocomplete="list"]') && J.shown(here)
@@ -617,7 +674,7 @@
   if (stopped) return;
   consentsOnPage(todo);
   // a key the person pressed while a search box held the extension's cursor that could not be put back in their box: said, red
-  if (lostKeys) todo.push({ q: { label: T("keyLost") }, f: {}, kind: "need" });
+  if (lostKeys) todo.push({ q: { label: T("keyLost") }, f: {}, kind: "need", lost: true });
 
   // what the profile's answers came to on the page: read back now, shown in the panel only. An answer the page does not
   // show is not filled: it goes with the red ones. These values are never sent anywhere.
@@ -642,6 +699,7 @@
   complete = true;
   J.setLive(null);
   for (const t of todo) mark(t);
+  for (const t of todo) if (REDS.includes(t.kind) && t.box) { t.red = t.kind; t.base0 = holds(t, t.box); t.at0 = Date.now(); }
   const RED = ["resume", "cover", "need", "failed", "voluntaryReq"];
   const left = todo.filter((t) => RED.includes(t.kind)).length;
   const check = todo.filter((t) => t.kind === "check").length;
@@ -659,13 +717,14 @@
     send({ type: "captcha", key: pack.key, on: !!c });
   };
   ui.captcha(captcha);
-  setInterval(look, 1000);
+  setInterval(() => { look(); if (!stopped && redScan()) ui.update(filled); }, 1000);
   new MutationObserver(() => look()).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class"] });
 
   if (!stopped) send({ type: "filled", key: pack.key, data: { ats, filled, failed, left, check, captcha: !!captcha, resume: resumeOk, ms: Date.now() - t0 } });
 
   // after the user's own Submit: watch for the success page or message
   const baseline = SUCCESS.test(document.body.innerText);
+  const baseText = document.body.innerText;
   let submitted = 0;
   document.addEventListener("click", (e) => {
     const b = e.target && e.target.closest && e.target.closest('button, input[type="submit"], [role="button"]');
@@ -677,7 +736,7 @@
     if (stopped || reported || !submitted || Date.now() - submitted > 120000) return;
     const text = document.body.innerText;
     const formGone = !A.ready();
-    if (urlSays() || (SUCCESS.test(text) && (!baseline || formGone))) {
+    if (urlSays() || (SUCCESS.test(text) && (!baseline || formGone)) || (formGone && CONFIRMED.test(text) && !CONFIRMED.test(baseText))) {
       reported = true;
       clearInterval(watch);
       await succeeded(urlSays() ? "page" : "message");
@@ -756,7 +815,7 @@
     if (t.kind === "mine") return;
     if (t.kind === "prefilled") { J.mark(b, "check", T("labelPrefilled")); return; }
     // (an optional letter that is not in: the person's choice, drawn like the other grey ones)
-    J.mark(b, t.kind === "coverFree" ? "voluntary" : t.kind, T(t.kind === "check" && t.q.check === "ai" ? (isText(t) ? "labelAiText" : "labelAi") : t.kind === "check" && t.q.check === "memory" ? "labelMemory" : t.kind === "check" && t.q.check === "facts" ? "labelFacts" : WORD[t.kind]));
+    J.mark(b, t.kind === "coverFree" ? "voluntary" : t.kind, T(t.kind === "check" && t.q.check === "ai" ? (isText(t) ? "labelAiText" : "labelAi") : t.kind === "check" && t.q.check === "memory" ? "labelMemory" : t.kind === "check" && t.q.check === "facts" ? "labelFacts" : t.kind === "check" && t.q.check === "posting" ? "labelPosting" : WORD[t.kind]));
   }
 
   function banner(opts) {
@@ -777,7 +836,7 @@
       li:hover .l{text-decoration:underline}
       li.w{flex-wrap:wrap} li.w .l{white-space:normal;flex:1 1 calc(100% - 26px);overflow:visible} li.w .t{box-sizing:border-box;flex:1 1 calc(100% - 22px);max-width:calc(100% - 22px);margin-left:22px;text-align:left;overflow-wrap:anywhere}
       .d{width:16px;height:16px;border-radius:50%;flex:none;transform:translateY(2px);box-sizing:border-box;font-size:11px;line-height:16px;text-align:center;color:#fff;font-weight:700}
-      .r{background:#e11d48}.y{background:#b45309}.g{border:2px solid #94a3b8;background:#fff} .l{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .r{background:#e11d48}.y{background:#b45309}.a{background:#047857}.g{border:2px solid #94a3b8;background:#fff} .l{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .ai{font-size:10px;color:#b45309;border:1px solid #b45309;border-radius:4px;padding:0 4px;flex:none}
       .t{font-size:12px;color:#64748b;flex:none;max-width:45%;text-align:right} .y~.t{color:#0f172a;font-weight:600} .f{font-size:12px;color:#475569;margin-top:6px}
       .ok{color:#047857;font-weight:600} a.n,button.n{all:unset;box-sizing:border-box;cursor:pointer;display:inline-block;margin-top:8px;background:#1d4ed8;color:#fff;font:inherit;text-decoration:none;padding:7px 14px;border-radius:8px}
@@ -814,7 +873,7 @@
       };
     };
     root.querySelector(".h button").onclick = () => card.classList.toggle("min");
-    const TAG = { need: T("tagNeed"), failed: T("tagFailed"), resume: T("tagResume"), cover: T("tagCover"), coverFree: T("tagCoverFree"), voluntary: T("tagVoluntary"), voluntaryReq: T("tagVoluntaryReq"), consent: T("tagConsent") };
+    const TAG = { answered: T("tagAnswered"), need: T("tagNeed"), failed: T("tagFailed"), resume: T("tagResume"), cover: T("tagCover"), coverFree: T("tagCoverFree"), voluntary: T("tagVoluntary"), voluntaryReq: T("tagVoluntaryReq"), consent: T("tagConsent") };
     let st = null;     // what the result looked like, so a CAPTCHA that shows up later can be added to it
     const where = (x) => {
       const el = x.box || x.el;
@@ -823,7 +882,7 @@
       const f = x.box && x.box.querySelector("input, textarea, select, button");
       if (f) setTimeout(() => f.focus({ preventScroll: true }), 400);
     };
-    const row = (x) => `<li data-i="${x.i}"${x.rank === 0 || x.wide ? ' class="w"' : ""}><span class="d ${x.c}">${x.c === "r" ? "!" : x.kind === "prefilled" ? "?" : x.c === "y" ? "✓" : ""}</span><span class="l"${x.kind === "captcha" ? "" : ' lang="en"'} title="${esc(x.label)}">${esc(x.label)}</span>${x.ai ? `<span class="ai">${esc(T(x.aiText ? "tagAiText" : "tagAi"))}</span>` : ""}<span class="t" title="${esc(I.plain(x.tag))}">${I.rich(x.kind === "check" ? I.en(cut(x.tag)) : x.tag, esc)}</span></li>`;
+    const row = (x) => `<li data-i="${x.i}"${x.rank === 0 || x.wide ? ' class="w"' : ""}><span class="d ${x.c}">${x.c === "r" ? "!" : x.kind === "prefilled" ? "?" : x.c === "y" || x.c === "a" ? "✓" : ""}</span><span class="l"${x.kind === "captcha" ? "" : ' lang="en"'} title="${esc(x.label)}">${esc(x.label)}</span>${x.ai ? `<span class="ai">${esc(T(x.aiText ? "tagAiText" : "tagAi"))}</span>` : ""}<span class="t" title="${esc(I.plain(x.tag))}">${I.rich(x.kind === "check" ? I.en(cut(x.tag)) : x.tag, esc)}</span></li>`;
     function draw() {
       const rows = [];
       const add = (list) => list.map((x) => { const r = { ...x, i: rows.length }; rows.push(r); return r; });
@@ -840,6 +899,7 @@
       const yellow = add(items.filter((x) => x.c === "y" && x.kind !== "prefilled").sort((a, b) => a.rank - b.rank));
       const pre = add(items.filter((x) => x.kind === "prefilled"));      // (already on the form, not chosen by the extension: a group of their own)
       const grey = add(items.filter((x) => x.c === "g"));
+      const done = add(items.filter((x) => x.c === "a"));      // red ones the person has filled in since
       const mine = add(items.filter((x) => x.c === "m"));
       const b = st.batch;
       position(b);
@@ -849,12 +909,13 @@
           profileUrl ? `<a class="p" href="${esc(profileUrl)}" target="_blank" rel="noopener">${esc(T("fixProfile"))}</a>` : esc(T("fixProfile"))}</p>` : ""}` : "")
         + (pre.length ? `<p class="gh">${esc(T("preN", pre.length))}</p><ul>${pre.map(row).join("")}</ul>` : "")
         + (grey.length ? `<p class="gh">${esc(T("yoursN", grey.length))}</p><ul>${grey.map(row).join("")}</ul>` : "")
+        + (done.length ? `<p class="gh">${esc(T("answeredN", done.length))}</p><ul>${done.map(row).join("")}</ul>` : "")
         + (mine.length ? `<p class="gh">${esc(T("mineN", mine.length))}</p><ul>${mine.map(row).join("")}</ul>` : "");
       foot.innerHTML = `<p class="f">${esc(T("checkThenSubmit"))}</p>${skipLink(b)}`;
       body.querySelectorAll("li").forEach((li) => li.onclick = () => where(rows[Number(li.dataset.i)]));
       wireNext();
     }
-    // The panel is in one state: "filling" | "paused" | "stopped" | "done". Every redraw looks at it first: while paused the Retry
+    // The panel is in one state: "filling" | "paused" | "stopped" | "done" | "sent". Every redraw looks at it first: while paused the Retry
     // button and its sentence stay, whatever else wants to draw (a box the person changed, a CAPTCHA); nothing draws once stopped.
     let mode = "filling";
     let frozen = false;      // after "revoke" the panel shows one sentence and nothing else is drawn
@@ -871,6 +932,8 @@
       update(n) { if (!st || frozen || mode !== "done") return; st.n = n; draw(); },
       done(ok, next, batch) {
         if (frozen) return;
+        // sent: the panel keeps saying so (and its "next" button); a box changing on the page after that redraws nothing
+        mode = "sent";
         card.classList.remove("min");
         if (batch) position(batch);
         let html, tail = "";

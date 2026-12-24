@@ -21,8 +21,8 @@ export type Question = {
   kind: QKind; value: string; source: string;
   /** "legal" (work authorization or sponsorship) or "voluntary" (a self-identification answer): filled from the profile, so
    *  the page and the extension mark it for the user to check. Set by withCheck, only on a question that has a value.
-   *  "facts": worked out by a rule from the user's facts (worked here before, at least 18). */
-  check?: "legal" | "voluntary" | "ai" | "memory" | "facts";
+   *  "facts": worked out by a rule from the user's facts (worked here before, at least 18). "posting": copied from the job posting (its job code). */
+  check?: "legal" | "voluntary" | "ai" | "memory" | "facts" | "posting";
   /** What an AI said a work-authorization question asks (never the answer), kept beside the question it was said of: see aiSeen. */
   legal?: LegalKind;
   /** hint: why the question is the user's, or what a pre-filled answer rests on. draft: a written answer that failed
@@ -209,9 +209,11 @@ type Edu = { school: string; degree: string; major: string; grad: string; gpa: s
  *  gets the careful answer everywhere (no salary, no choice among visa options).
  *  country: "US", another country's name, or "" when unknown. years: years of work the facts show. orgs: every employer, project and
  *  school of the facts (orgsOf; left out when there are no facts at all). adult: the facts show the user is over 18 (adultOf). */
-export type Ctx = { company?: string; country?: string; pay?: Pay | null; expMin?: number | null; years?: number | null; edu?: Partial<Edu>; orgs?: Org[]; adult?: boolean };
+export type Ctx = { company?: string; country?: string; pay?: Pay | null; expMin?: number | null; years?: number | null; edu?: Partial<Edu>; orgs?: Org[]; adult?: boolean;
+  /** the job posting's own text, for a question that asks for something the posting states (its job code) */
+  jd?: string };
 /** An organisation the facts name. now: the fact says the user is still there. */
-export type Org = { name: string; kind: string; /** still there; left out when the fact gives no end */ now?: boolean };
+export type Org = { name: string; kind: string; /** still there; left out when the fact gives no end */ now?: boolean; /** the fact's own role or title, when it gives one */ role?: string };
 /** Why a question was left to the user, or what a pre-filled answer rests on; components/FormQuestions.tsx turns the
  *  code into a sentence in the user's language. */
 export type Hint = { code: string; data?: string; zh?: string; en?: string; now?: string[]; confirm?: string };
@@ -252,7 +254,8 @@ export function eduOf(facts: FactLike[]): Edu {
 /** Every organisation the facts name, for "have you worked here before"; undefined without facts (then nothing can be said). */
 export function orgsOf(facts: FactLike[]): Org[] | undefined {
   if (!facts.length) return undefined;
-  return facts.flatMap((f) => (f.content.org?.trim() ? [{ name: f.content.org.trim(), kind: f.kind, ...(f.content.end?.trim() ? { now: /present|now|current|至今|现在/i.test(f.content.end) } : {}) }] : []));
+  return facts.flatMap((f) => (f.content.org?.trim() ? [{ name: f.content.org.trim(), kind: f.kind, ...(f.content.end?.trim() ? { now: /present|now|current|至今|现在/i.test(f.content.end) } : {}),
+    ...(f.content.role?.trim() ? { role: f.content.role.trim() } : {}) }] : []));
 }
 
 /** Do the facts show that the user is over 18? Only what cannot reasonably be otherwise: a master's or doctoral program, a bachelor's
@@ -457,13 +460,34 @@ const ONLY_NOW = /\b(?:currently|presently|now|current)\b/, EVER = /\b(?:ever|pr
 const GROUP_WORDS = new Set(("or and any of its our the their a an by at for in to with as is all other one more ever before previously currently formerly past here us we this company organization organisation firm " +
   "subsidiary subsidiaries affiliate affiliates affiliated company companies entity entities brand brands parent division divisions group related business businesses predecessor predecessors have has you been are were do " +
   "employed employee worked working work current former previous prior now presently already also").split(" "));
-/** Has the user worked at this company, by their facts? null: not that question, or the facts do not settle it (a name close to the company's, a project done for it). */
-function workedHere(label0: string, c: Ctx): { v: "Yes" | "No"; org?: string } | null {
+// the kinds of work a "worked here" question may list. Named together with "or" ("as an employee, intern or contractor") they widen the question to any of
+// them, which the facts settle; one alone ("as a contractor") narrows it, which they do not
+const ROLE_WORDS = new Set("employee employees intern interns internship internships contractor contractors contract consultant consultants full part time temp temporary".split(" "));
+// a warning after the question that asks nothing more: "Note that providing false or misleading information may result in disqualification ..."
+// It must warn (false, misleading, disqualify ...) and ask for nothing: "Note: if yes, please list dates" is a request, so the Yes stays the user's.
+const NOTE_WARN = /\b(?:false|misleading|inaccurate|untrue|incorrect|falsified|misrepresent\w*|disqualif\w*|verif\w*|rescind\w*)\b/i;
+const NOTE_ASKS = /\?|\bif (?:yes|so|applicable|you)\b|\bplease\b|\blist\b|\bprovide\b|\bdescribe\b|\bexplain\b|\binclude\b|\bspecify\b|\benter\b|\bstate\b|\bindicate\b|\bgive\b|\bwhen\b|\bwhere\b|\bwho\b|\bdates?\b|\bname\b|\bmanager\b|\bteam\b/i;
+const isNoteTail = (t: string) => NOTE_WARN.test(t) && !NOTE_ASKS.test(t);
+/** Has the user worked at this company, by their facts? null: not that question, or the facts do not settle it (a name close to the company's, a project done for it).
+ *  On a Yes, now and role say how (still there or not; intern, contractor or employee by the fact's own role words) for a form that lists those as options. */
+type Role = "intern" | "contractor" | "employee";
+type Worked = { v: "Yes" | "No"; org?: string; now?: boolean; role?: Role; roleText?: string };
+/** The kind of work a fact's role says: contractor ("Contractor", "Contract Designer", "Freelance ..."), intern, employee, or undefined when the words
+ *  do not settle it: a consultant may be on staff, a "Contracts Manager" is staff, a volunteer, fellow, apprentice, trainee or summer analyst is none of
+ *  these for sure. A role with no kind words ("Analyst") is an employee; whether full-time or not it does not say. */
+const roleOf = (said: string): Role | undefined =>
+  /\bvolunteer\w*|\bfellow\w*|\bapprentice\w*|\btrainee\b|\bstudent\b|\bconsult\w*/i.test(said) ? undefined
+    // a staff job about contracts or vendors ("Contract Analyst", "Vendor Manager") may or may not be contract work
+    : /\b(?:contract|vendor)\s+(?:analyst|specialist|manager|management|administrator|administration|negotiator|relations|officer|coordinator|lead)\b/i.test(said) ? undefined
+    : /\bcontract(?:or|ed)?\b|\bfreelanc\w*|\bindependent\b|\bvendor\b/i.test(said) ? "contractor"
+    : /\bintern\b|\binternship\b|\bco-?op\b/i.test(said) ? "intern"
+    : /\bsummer\b|\bseasonal\b/i.test(said) ? undefined : "employee";
+function workedHere(label0: string, c: Ctx): Worked | null {
   const company = (c.company ?? "").trim(), core = companyWords(company);
   if (!c.orgs || !core.length || core.some((w) => NOT_A_COMPANY.has(w))) return null;
   // "If yes, please give dates": nothing to add to a No; to a Yes there is, so that one is the user's
   const [, head, tail = ""] = /^([^?]*\??)\s*([\s\S]*)$/.exec(straighten(label0).trim()) ?? [];
-  const more = tail.trim();
+  const more = isNoteTail(tail.trim()) ? "" : tail.trim();
   if (!head || (more && !/^\(?if (?:yes|so|applicable)\b[^?]*$/i.test(more))) return null;
   const s = head.toLowerCase().replace(/'s\b/g, "").replace(/[^a-z0-9'&/ ]+/g, " ").replace(/\s+/g, " ").trim()
     .replace(/^(?:are|do) you (?:(?:currently|now|presently) )?(?:(?:employed|working|work) )?or have you /, "have you ");   // "Are you currently, or have you ever been, employed by ...?"
@@ -478,11 +502,84 @@ function workedHere(label0: string, c: Ctx): { v: "Yes" | "No"; org?: string } |
     if (nowOnly && !jobs.some((o) => o.now)) return jobs.some((o) => o.kind === "experience") && jobs.every((o) => o.now === false || o.kind !== "experience") ? { v: "No", org: jobs[0].name } : null;   // no end date on file: they may still be there
     const rest = (at < 0 ? tokens : [...tokens.slice(0, at), ...tokens.slice(at + companySpan(tokens.slice(at), company))]).flatMap((w) => w.split("/"));
     const other = new Set(jobs.flatMap((o) => companyWords(o.name)));
-    return !more && rest.every((w) => !w || GROUP_WORDS.has(w) || other.has(w)) ? { v: "Yes", org: jobs[0].name } : null;
+    const job = jobs.find((o) => o.now) ?? jobs[0];
+    const role = roleOf(job.role ?? "");
+    if (/\bvolunteer/i.test(job.role ?? "")) return null;   // volunteering there: whether that is "worked for" is the user's call
+    // kinds of work named: only a list joined by "or" that names the fact's own kind widens the question; a qualifier ("full-time", "temporary",
+    // "contract employee") narrows it to what the facts do not say
+    const named = rest.some((w) => ROLE_WORDS.has(w) && !GROUP_WORDS.has(w));
+    const kinds = new Set<string>();
+    rest.forEach((w, i) => {
+      if (/^intern/.test(w)) kinds.add("intern");
+      else if (/^(?:contract|consultant)/.test(w)) kinds.add("contractor");
+      else if (/^employees?$/.test(w) && !/^(?:contract|temp|temporary|part|full|time|seasonal)$/.test(rest[i - 1] ?? "")) kinds.add("employee");
+    });
+    const qualified = rest.some((w) => /^(?:full|part|time|temp|temporary|seasonal)$/.test(w)) || rest.some((w, i) => /^employees?$/.test(w) && /^contract/.test(rest[i - 1] ?? ""));
+    const widened = named && !qualified && rest.includes("or") && !!role && kinds.size >= 2 && kinds.has(role);
+    if (more || !rest.every((w) => !w || GROUP_WORDS.has(w) || other.has(w) || (widened && ROLE_WORDS.has(w)))) return null;
+    // "Have you ever been an employee of / employed by Acme?" is not answered Yes for a contractor, or for a role that does not say
+    if (role !== "employee" && role !== "intern" && !widened && /\bemploy\w*/.test(s)) return null;
+    return { v: "Yes", org: job.name, ...(typeof job.now === "boolean" ? { now: job.now } : {}), role, ...(job.role ? { roleText: job.role } : {}) };
   }
   // a name that shares the company's first word, or holds the whole of it, may be the same house under another name: the user knows, the app does not
   const near = c.orgs.some((o) => { const w = companyWords(o.name); return ` ${w.join(" ")} `.includes(` ${core.join(" ")} `) || (core[0].length > 3 && !GENERIC_NAME.has(core[0]) && w[0] === core[0]); });
   return mine.length || near ? null : { v: "No" };
+}
+
+/** A "worked here" question whose options are sentences ("I have never worked at Acme", "I previously worked at Acme as a full-time employee or intern",
+ *  "I currently work at Acme in a contractor role"): the one option that says the facts' answer, or "" (none, or more than one). A Yes is said only when
+ *  the options split it no finer than the facts do: still there or not (only when the fact gives an end or says present), and contractor or not. */
+function workedOption(r: { type: string; options: string[] }, h: Worked): string {
+  if (r.type !== "select" || r.options.length < 2) return "";
+  const real = r.options.filter((o) => !OPT_PLACEHOLDER.test(o.trim()) && !OPT_NO_ANSWER.test(vnorm(o).replace(/[.!]+$/, "")));
+  const n = (o: string) => vnorm(o).replace(/[‘’]/g, "'");
+  // an option that says two things ("Not currently, but I did previously", "No, but I have applied before"): the question is the user's
+  if (real.some((o) => /\b(?:but|however|although|except)\b/.test(n(o)))) return "";
+  const never = (o: string) => (/^(?:no\b|never\b|none\b)|\b(?:have|has|'ve) never\b|\bnever (?:been|worked|interned|work)\b|\b(?:have|has) not (?:been|worked)\b|\bhaven't (?:been|worked)\b/.test(n(o)))
+    && !/\b(?:previously|formerly|did|used to|applied|referr\w*|interview\w*|as an?|currently|current)\b/.test(n(o));
+  if (h.v === "No") { const hit = real.filter(never); return hit.length === 1 ? hit[0] : ""; }
+  // a Yes: the option must not say more than the facts do, about the time (now or before) and the kind of work
+  const nowSaid = (o: string) => /\b(?:currently|current|now|presently|present)\b/.test(n(o));
+  const pastSaid = (o: string) => /\b(?:previously|previous|formerly|former|in the past|past|alumni|alumnus|used to)\b/.test(n(o));
+  const contractSaid = (o: string) => /\bcontract\w*|\bconsult\w*|\bvendor\b|\bthird[- ]party\b|\bagency\b|\bfreelanc\w*/.test(n(o));
+  const internSaid = (o: string) => /\bintern\w*|\bco-?op\b/.test(n(o));
+  const employeeSaid = (o: string) => /\bemployee|\bstaff\b|\bfull[- ]time\b|\bpart[- ]time\b/.test(n(o));
+  const fullSaid = (o: string) => /\bfull[- ]time\b/.test(n(o)), partSaid = (o: string) => /\bpart[- ]time\b|\btemp\w*|\bseasonal\b/.test(n(o));
+  const roleText = (h.roleText ?? "").toLowerCase();
+  const split = real.some(fullSaid) && real.some(partSaid);
+  const fits = (o: string) => {
+    if (never(o)) return false;
+    if (nowSaid(o) && pastSaid(o)) return false;
+    if (nowSaid(o) && h.now !== true) return false;
+    if (pastSaid(o) && h.now !== false) return false;
+    if (contractSaid(o) !== (h.role === "contractor") && (contractSaid(o) || h.role === "contractor")) return false;
+    // a kind of work named in the option must be the fact's own kind
+    const kinds = [contractSaid(o) && "contractor", internSaid(o) && "intern", employeeSaid(o) && "employee"].filter(Boolean);
+    if (kinds.length && (!h.role || !kinds.includes(h.role))) return false;
+    // "full-time" for a part-time, temporary or seasonal role (or the other way round) is not it
+    // and when the options split full-time from part-time, the fact must say which
+    const partRole = /\bpart[- ]time\b|\btemp\w*|\bseasonal\b/.test(roleText), fullRole = /\bfull[- ]time\b/.test(roleText);
+    if (h.role === "employee" && ((fullSaid(o) && (partRole || (split && !fullRole))) || (partSaid(o) && !partRole))) return false;
+    return true;
+  };
+  const pick = real.filter(fits);
+  return pick.length === 1 ? pick[0] : "";
+}
+
+// A question that asks for the posting's own job code, requisition or job ID (not an employee number, a referral code, or the code of another job).
+const JOB_CODE_ASK = /\b(?:job|requisition|req|position|posting|vacancy|opening)\.?\s*(?:code|id|number|no|num|#|reference)\b/i;
+const JOB_CODE_NOT = /\breferr\w*|\bemployee\b|\bother\b|\banother\b|\bprevious\w*|\bprior\b|\bmore than one\b|\bsecond\b|\bif (?:you|any)\b|\balso applied\b/i;
+// The code as the posting gives it: "Indicate job code 12262009 in your application", "Job ID: R-10452", "Requisition #2024-118". It must hold a digit.
+const JOB_CODE_IN = /\b(?:job|requisition|req|position|posting|vacancy)\.?\s*(?:code|id|number|no|num|#)\.?\s*(?:is\s+)?[:#]?\s*([A-Za-z]{0,6}[-_]?\d[A-Za-z0-9_-]{1,24})\b/gi;
+/** The job code a question asks for, when the posting gives exactly one; "" otherwise (not that question, a list of options, no code or several). */
+function jobCodeFor(r: { label: string; type: string; options: string[] }, jd: string | undefined): string {
+  if (!jd || r.options.length || !["text", "textarea", "number"].includes(r.type)) return "";
+  const label = straighten(r.label);
+  // one thing asked: "Recruiter's name and job code" or "Job code, location" is the user's
+  if (!JOB_CODE_ASK.test(label) || JOB_CODE_NOT.test(label) || /\band\b|&|,|;|\/|\bname\b/i.test(label)) return "";
+  const codes = [...new Set([...jd.matchAll(JOB_CODE_IN)].map((m) => m[1].replace(/[-_][A-Za-z]{3,}$/, "").replace(/[-_]+$/, "")).filter((v) => /\d/.test(v)))];
+  if (codes.length !== 1) return "";
+  return r.type === "number" && !/^\d+$/.test(codes[0]) ? "" : codes[0];
 }
 
 // "Are you at least 18 years old?" and its other plain wordings, and the one that asks it the other way round. No other age.
@@ -1201,7 +1298,7 @@ function legalOption(options: string[], l: NonNullable<Legal>): { v: string; cod
 // question stays the user's. Never the "closest" option. A question the user has no field for (sexual orientation,
 // transgender, pronouns, first-generation ...) gets "decline" only, and only when exactly one option declines.
 
-type VolCat = "gender" | "race" | "hispanic" | "veteran" | "disability" | "other";
+type VolCat = "gender" | "race" | "hispanic" | "veteran" | "disability" | "lgbtq" | "other";
 const vnorm = (s: string) => s.toLowerCase().replace(/[‘’`´]/g, "'").replace(/\s+/g, " ").trim();
 // "I do not wish to answer", "Decline to self-identify", "Prefer not to say", "Choose not to disclose" ...; not "I am not a veteran"
 const DECLINE_OPT: RegExp[] = [
@@ -1221,6 +1318,7 @@ const VOL_OTHER =/sexual orientation|transgender|pronoun|lgbt|queer|first[- ]gen
 const VOL_TOPIC: [Exclude<VolCat, "other">, RegExp][] = [
   ["gender", /\b(?:gender|sex|male|female|m[ae]n|wom[ae]n|non-?binary)\b/i], ["race", /\b(?:rac(?:e|es|ial)|ethnic\w*|asian|white|caucasian|black|african|indigenous|native|pacific|colou?r|minorit\w*)\b/i],
   ["hispanic", /\b(?:hispanic|latin[aeox]|ethnic\w*)\b/i], ["veteran", /\b(?:veterans?|military|armed forces|service member)\b/i], ["disability", /\b(?:disab\w*|impair\w*|health|conditions?)\b/i],
+  ["lgbtq", /\blgbt\w*|\bqueer\b|sexual orientation|\btrans(?:gender)?\b|\bgay\b|\blesbian\b|\bbisexual\b|\bheterosexual\b|\bstraight\b|\bsexuality\b/i],
 ];
 // not a disclosure at all but a request the employer acts on: declining it would be an answer the user never gave
 const NOT_DISCLOSURE = /\baccommodat\w*|\badjustments?\b|\bsupport (?:for|during|in)\b/i;
@@ -1230,16 +1328,19 @@ const NOT_DISCLOSURE = /\baccommodat\w*|\badjustments?\b|\bsupport (?:for|during
 const vcore = (label: string) => vnorm(label).replace(/\([^)]*\)/g, " ").replace(/\b(?:please )?(?:select|check|choose|mark) all (?:that apply|options that apply|that are applicable)\b/g, " ").replace(/[?*:.!,]/g, " ").replace(/[/&-]/g, " ").replace(/\s+/g, " ").trim()
   .replace(/^voluntary (?:self identification (?:of|for) )?/, "").replace(/^(?:(?:what|which) (?:is|best describes) your|how (?:do|would) you (?:identify|describe) your|please (?:select|indicate|choose|tell us|specify) your|select your|your) /, "");
 const STD_GENDER = /^(?:gender(?: identity)?|sex|gender sex|(?:what )?gender do you identify (?:as|with)|how do you identify)$/;
-const STD_RACE = /^(?:(?:(?:what|which) )?(?:race|ethnicity|race ethnicity) do you identify (?:as|with)|race|racial|racial identity|race ethnicity|race and ethnicity|ethnicity|racial ethnic (?:background|identity)|ethnic background|ethnic origin)$/;
+const STD_RACE = /^(?:(?:(?:what|which) )?(?:race|ethnicity|race ethnicity) do you identify (?:as|with)|race|racial|racial identity|race ethnicity|race (?:and|or) ethnicity|ethnicity (?:and|or) race|ethnicity|racial ethnic (?:background|identity)|ethnic background|ethnic origin)$/;
 const HISP_CORE = "(?:hispanic(?: or latin[oax])?|latin[oax](?: or hispanic)?|hispanic latin[oax]|of hispanic(?: or latino)? (?:origin|ethnicity|descent)|hispanic(?: or latino)? (?:origin|ethnicity)|latinx)";
 const STD_HISP = new RegExp(`^(?:(?:are you|do you identify as|do you consider yourself|please indicate if you are|please indicate whether you are)(?: of)?(?: an?)? )?${HISP_CORE}$`);
 const STD_VET = /^(?:(?:protected )?veteran(?: status| identification)?|military status|(?:are you|do you (?:identify|consider yourself) as|please indicate if you are) an? (?:(?:us|u s) )?(?:protected )?(?:military )?veteran)$/;
+// "Do you identify as part of the LGBTQ+ community?", "Do you identify as LGBTQ+?", "Are you a member of the LGBTQIA+ community?" (the core, once the lead phrase is off)
+const STD_LGBTQ = /^(?:(?:do you (?:identify|consider yourself) (?:as )?(?:an? )?(?:(?:part|member) of (?:the )?)?|are you (?:an? )?(?:(?:part|member) of (?:the )?)?|(?:please indicate|tell us) (?:if|whether) you (?:identify as|are) (?:(?:part|a member) of (?:the )?)?)?lgbt(?:q|qi|qia|qia2s|q2s|qi2s)?\+?(?: community| identity| status)?|lgbt(?:q|qia)?\+? (?:identity|status|self identification))$/;
 const STD_DIS = /^(?:disability(?: status)?|(?:do you have|have you (?:ever )?had|are you living with) an? disabilit(?:y|ies)|are you disabled|disability status self identification)$/;
 const NOT_TOPIC = /\brace conditions?\b|\bwhite[- ]?(?:box|board|paper|space|label|list)\b|\bblack[- ]?(?:box|hat|friday|list)\b/gi;
 function volCat(label: string, options: string[]): VolCat | null {
   const l = vnorm(label);
-  if (VOL_OTHER.test(l)) return "other";
   const c = vcore(label);
+  if (STD_LGBTQ.test(c)) return "lgbtq";
+  if (VOL_OTHER.test(l)) return "other";
   if (STD_VET.test(c)) return "veteran";
   if (STD_DIS.test(c)) return "disability";
   if (STD_HISP.test(c)) return "hispanic";
@@ -1274,14 +1375,21 @@ const WORK_ABILITY = /\b(?:experience|experienced|proficien\w*|skills?|skilled|f
 // more (Taiwanese, Hmong, Middle Eastern, South Asian ...) has no option for the profile's single answer, so it is the user's
 const RACE_OPT = /^(?:asian(?: or asian american| american)?|indigenous(?: or native american)?|hispanic or latine|latine|white(?: caucasian| non hispanic)?|caucasian|black(?: or african american| african american)?|african american|american indian(?: or alaska(?:n)? native)?|alaska(?:n)? native|native american|native hawaiian(?: or (?:other )?pacific islander)?|(?:other )?pacific islander|hawaiian|two or more(?: races| ethnicities)?|multi ?racial|more than one race|other(?: race| ethnicity)?|some other race|hispanic(?: or latino)?|latino|latinx|hispanic latino|not hispanic or latino)$/;
 const raceOptionOk = (o: string) => RACE_OPT.test(bare(o).replace(/[,./&-]/g, " ").replace(/\s+/g, " ").trim());
+// the finer groups many forms add: Asia split into its parts, and Middle Eastern or North African. They leave no doubt about a user who gave the part of
+// Asia they are from (that very option), so for those answers they may stand beside the standard categories; for any other answer they are a list it does not fit
+const FINER_RACE_OPT = /^(?:east asian|south asian|south ?east asian|middle eastern(?: or north african)?|north african|mena)$/;
+const finerRaceOk = (o: string) => FINER_RACE_OPT.test(bare(o).replace(/[,./&-]/g, " ").replace(/\s+/g, " ").trim());
 
-/** Does this option say the user's answer `v` for the category? (Decline options never reach here.) */
-function volSays(cat: VolCat, v: string, o: string, label: string): boolean {
+const ASIAN_SUB: Record<string, RegExp> = { east_asian: /^east[- ]asian\b/, south_asian: /^south[- ]asian\b/, southeast_asian: /^south[- ]?east[- ]asian\b/ };
+/** Does this option say the user's answer `v` for the category? (Decline options never reach here.) split: the list splits "Asian" into its parts. */
+function volSays(cat: VolCat, v: string, o: string, label: string, split = false): boolean {
   const n = vnorm(o), b = bare(o);
   switch (cat) {
     case "gender":
       return v === "male" ? /^(male|man)$/.test(b) : v === "female" ? /^(female|woman)$/.test(b) : v === "non_binary" ? /non-?binary|genderqueer|gender non-?conforming/.test(b) : false;
     case "race":
+      // a part of Asia: that very part where the list splits Asian, the plain "Asian" where it does not
+      if (ASIAN_SUB[v]) return split ? ASIAN_SUB[v].test(b) : /^asian(?: or asian american| american)?$/.test(b);
       return v === "asian" ? /^asian(?: or asian american| american)?$/.test(b) : v === "white" ? /^white\b/.test(b) : v === "black" ? /^(black\b|african[- ]american)/.test(b)
         : v === "native_american" ? /^(american indian|alaska native|native american|indigenous)/.test(b) : v === "pacific_islander" ? /native hawaiian|pacific islander|^hawaiian/.test(b)
         : v === "two_or_more" ? /^(two|2) or more|^multi-?racial|^more than one race/.test(b) : false;
@@ -1289,12 +1397,20 @@ function volSays(cat: VolCat, v: string, o: string, label: string): boolean {
       return v === "yes" ? (/^yes\b/.test(n) || isHispOpt(o)) : v === "no" ? (/^no\b/.test(n) || notHispOpt(o)) : false;
     case "veteran":
       // "I am a veteran, but not a protected veteran" is a veteran: not the answer "no"
-      if (v === "no") return /^no\b/.test(n) || /^(?:i (?:am|'m) )?not (?:a )?(?:protected )?veteran/.test(n) || /^non-?veteran/.test(n);
+      if (v === "no" || v === "never_served") {
+        // a plain "not a veteran" says nothing about service: "No military service" is only for someone who never served
+        if ((/^no\b/.test(n) || /^(?:i (?:am|'m) )?not (?:a )?(?:protected )?veteran/.test(n) || /^non-?veteran/.test(n)) && (v === "never_served" || !/\b(?:serv\w*|military)\b/.test(n))) return true;
+        // "I have never served in the military": true of someone who never served, not of every non-veteran (active duty, the reserves)
+        return v === "never_served" && /\b(?:never|not|haven't|have not|did not|didn't) (?:\w+ )?(?:served|been in the military)|^no (?:prior )?military (?:service|experience)/.test(n) && !/\bveteran\b/.test(n);
+      }
       return v === "protected" ? !/\bnot\b|\bnon-?|\bnever\b|^no\b/.test(n) && (/protected veteran|classifications? of protected/.test(n) || (/^yes\b/.test(n) && /protected veteran/.test(vnorm(label)))) : false;
     case "disability": {
       const no = /^no\b/.test(n) || /\b(do not|don't|dont) have (a |any )?disabilit/.test(n) || /^i (do not|don't) have/.test(n);
       return v === "no" ? no : v === "yes" ? !no && (/^yes\b/.test(n) || /^i (do )?have (a )?disabilit/.test(n)) : false;
     }
+    case "lgbtq":
+      // a plain Yes or No (with words after it, "Yes, I identify as LGBTQ+"); "Questioning" is neither
+      return v === "yes" ? /^yes\b/.test(n) && !/\bnot\b/.test(n) : v === "no" ? /^no\b/.test(n) : false;
     default:
       return false;
   }
@@ -1307,10 +1423,13 @@ function volOption(r: Raw, vol: VoluntaryAnswers): string {
   if (!cat) return "";
   const declines = r.options.filter(isDecline);
   const only = (xs: string[]) => (xs.length === 1 ? xs[0] : "");
-  if (cat === "other") return only(declines);
+  // another question about who the user is: "decline", unless it is about the subject they gave an answer of their own to (sexual orientation for an LGBTQ+ answer)
+  if (cat === "other") return VOL_TOPIC.some(([t, re]) => (vol[t] ?? "decline") !== "decline" && re.test(r.label)) ? "" : only(declines);
   const v = vol[cat] ?? "decline";
+  const split = r.options.some((o) => SPLIT_ASIAN.test(o) || ASIAN_PART.test(bare(o)));
   // a race list with any group outside the US equal-employment categories has no option for the profile's single answer
-  if (cat === "race" && !r.options.every((o) => isDecline(o) || raceOptionOk(o))) return "";
+  // (declining needs no option of the user's own: it is the declining line, whatever else the list holds)
+  if (cat === "race" && v !== "decline" && !r.options.every((o) => isDecline(o) || raceOptionOk(o) || (!!ASIAN_SUB[v] && finerRaceOk(o)))) return "";
   // a race question that also lists "Hispanic or Latino" (or "Asian (Not Hispanic or Latino)") asks both things at once:
   // an option says something about Hispanic too, so the user's Hispanic answer must be there as well
   if (cat === "race" && r.options.some((o) => isHispOpt(o) || notHispOpt(o))) {
@@ -1319,12 +1438,13 @@ function volOption(r: Raw, vol: VoluntaryAnswers): string {
     if (h === "decline") return "";
     // a pick-all list would need both the Hispanic option and the race one: the profile holds one answer per field, so it is left to the user
     if (h === "yes") return r.type === "multi" ? "" : only(r.options.filter(isHispOpt));
-    return only(r.options.filter((o) => !isDecline(o) && !isHispOpt(o) && volSays("race", v, o, r.label)));
+    if (v === "asian" && split) return "";
+    return only(r.options.filter((o) => !isDecline(o) && !isHispOpt(o) && volSays("race", v, o, r.label, split)));
   }
   if (v === "decline") return only(declines);
   // a form that splits "Asian" into East, South, Southeast has no option for the profile's "Asian"
-  if (cat === "race" && v === "asian" && r.options.some((o) => SPLIT_ASIAN.test(o) || ASIAN_PART.test(bare(o)))) return "";
-  return only(r.options.filter((o) => !isDecline(o) && volSays(cat, v, o, r.label)));
+  if (cat === "race" && v === "asian" && split) return "";
+  return only(r.options.filter((o) => !isDecline(o) && volSays(cat, v, o, r.label, split)));
 }
 
 /** A question of a voluntary section: the user's fixed answer when exactly one option says it, else the user's. */
@@ -1344,11 +1464,13 @@ function voluntaryQuestion(r: Raw, vol: VoluntaryAnswers | undefined, q: (kind: 
 
 /** Mark the questions filled from the profile that the user must check: work authorization and sponsorship ("legal"), and
  *  the voluntary answers ("voluntary"). Only a question with a value; the page and the extension show it in yellow. */
-export function withCheck<T extends Pick<Question, "kind" | "source" | "value"> & Partial<Pick<Question, "type" | "options">>>(qs: T[]): (T & { check?: "legal" | "voluntary" | "ai" | "memory" | "facts" })[] {
+export function withCheck<T extends Pick<Question, "kind" | "source" | "value"> & Partial<Pick<Question, "type" | "options">>>(qs: T[]): (T & { check?: "legal" | "voluntary" | "ai" | "memory" | "facts" | "posting" })[] {
   return qs.map((x) => {
     // the cover letter's words in a text box: written by the AI like any other answer
     if (x.kind === "cover" && x.value) return { ...x, check: "ai" as const };
     if (x.kind === "profile" && x.value && FROM_FACTS.has(x.source)) return { ...x, check: "facts" as const };
+    // copied from the job posting (its job code): someone else's text, read by a rule, so marked to check
+    if (x.kind === "profile" && x.value && x.source === "job_code") return { ...x, check: "posting" as const };
     // Safety net for any answer the AI gave to a question that has a list of options, whatever the field type (and any checkbox):
     // shown for the user to verify, since the rules may have missed that it was an agreement or a personal question.
     // Written text with no list is checked against the facts instead.
@@ -1442,8 +1564,13 @@ export function classify(rows: Raw[], k0: Known, c: Ctx = {}): Question[] {
     // "Full legal name (as on passport)": the user's own name, though the word passport belongs to the legal rules
     if (!r.options.length && OWN.full!.has(ownCore(r.label)) && ownBox(r, OWN.full, false)) return k.full ? q("profile", k.full, "full") : q(r.required ? "user" : "skip", "", "full");
     // worked here before, by the employers of the facts; where they live, by the resume header
-    const here = plainNote(r.description ?? "") && workedHere(r.label, c), wasHere = here ? yesNoFor(r, here.v) : "";
+    const here = plainNote(r.description ?? "") && workedHere(r.label, c), wasHere = !here ? ""
+      // a plain Yes / No list (or a text box) takes the word; options with more words in them ("Yes, as an intern") must not say more than the facts
+      : !r.options.length || r.options.every((o) => OPT_PLACEHOLDER.test(o.trim()) || /^(?:yes|no)[.!]?$/i.test(o.trim())) ? yesNoFor(r, here.v) : workedOption(r, here);
     if (here && wasHere) return q("profile", wasHere, "worked_here", { code: here.v === "Yes" ? "worked_yes" : "worked_no", data: here.org ?? c.company });
+    // "Please indicate the job code number in the job posting here": the one code the posting itself gives
+    const jobCode = jobCodeFor(r, c.jd);
+    if (jobCode) return q("profile", jobCode, "job_code", { code: "job_code" });
     const lives = livesIn(r, k.location);
     if (lives?.v) return q("profile", lives.v, lives.source, { code: "country", data: k.location });
     if (isSelfIdentity(r.label, c.company ?? "")) {

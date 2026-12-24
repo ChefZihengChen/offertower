@@ -118,6 +118,13 @@ writing and the app checking every line against your facts.
   插件的字跟 Open JobHunt 网页用同一种语言（中文或英文，用网页右上角的 `EN` / `中文` 切换），不再跟 Chrome 的语言；
   申请表上的题目、选项和填进去的答案保持英文原样。插件设置页写明现在用哪种语言、怎么换。Workday 填表（基础字段，测试版）
   改成默认打开，不想用可以在插件设置里关掉。插件升到 0.6.0，更新后要在 `chrome://extensions` 里重新加载。
+- Extension 0.6.1: a box it left red turns green once you fill it, and red again if you empty it; an answer that was
+  already on the form leaves "please check" as soon as you change it; Greenhouse's confirmation page after Submit is
+  recorded as applied; "have you worked here" is answered from your facts, the job code is copied from the posting, and the voluntary questions (now with LGBTQ+, finer Asian groups and "never served") use
+  the answers you give at onboarding or in the settings, marked yellow. Reload it in `chrome://extensions` after updating.
+  插件 0.6.1：它标红留给你的框，你填好就变绿，删掉又变红；表上原来就有的答案，你一改就不再写「请检查」；
+  Greenhouse 提交后的感谢页会记成「已投」；「在这里工作过吗」按你的经历答，岗位编号从 JD 抄，自愿题（新增 LGBTQ+、东亚裔等细分和「从没服过兵役」）用你建档或在设置里给的答案，标黄。更新后要在
+  `chrome://extensions` 里重新加载。
 - The pipeline says so when no job board can be reached, instead of reporting an empty success; Windows and Codex
   notes. (#8)
   一个招聘页都连不上时，抓取会明说，不再报"成功 0 个"；补了 Windows 和 Codex 的说明。(#8)

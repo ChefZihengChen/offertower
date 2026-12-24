@@ -38,7 +38,7 @@ export type ReadyJob = Job & ApplyJob & { cardId: number;
 
 export function ReadyList({ locale, jobs, quota, ai }: { locale: Locale; jobs: ReadyJob[]; quota: Quota; ai: string | null }) {
   const live = useLive();
-  // the order this page first had them in; one finished while it is open goes to the end, so no button moves away
+  // the order this page first had them in (newest materials first); one finished while it is open goes on top, as on a reload
   const [seen, setSeen] = useState(jobs);
   const [order, setOrder] = useState(() => jobs.map((j) => j.cardId));
   const [fresh, setFresh] = useState<number[]>([]);
@@ -51,7 +51,7 @@ export function ReadyList({ locale, jobs, quota, ai }: { locale: Locale; jobs: R
   if (seen !== jobs) {
     setSeen(jobs);
     const add = jobs.filter((j) => !order.includes(j.cardId)).map((j) => j.cardId);
-    if (add.length) { setOrder([...order, ...add]); setFresh([...fresh, ...add]); }
+    if (add.length) { setOrder([...add, ...order]); setFresh([...fresh, ...add]); }
   }
   const at = (j: ReadyJob) => { const i = order.indexOf(j.cardId); return i < 0 ? order.length : i; };
   // a held row that the server's list no longer has goes back in, at the place it had

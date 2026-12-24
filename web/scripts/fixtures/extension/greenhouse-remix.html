@@ -1,0 +1,42 @@
+<!doctype html>
+<!-- A made-up form in the markup of Greenhouse's newer pages (job-boards.greenhouse.io, 12-23): a dropdown's label and its search box sit in
+     .select__container, and the voluntary questions at the end have no .field-wrapper around them. Also a text question the extension leaves to the user. -->
+<html><body>
+<form id="application-form" onsubmit="window.__submitted = true; return false">
+  <div class="field-wrapper"><label for="first_name">First Name*</label><input id="first_name" type="text"></div>
+  <div class="field-wrapper"><label for="resume">Resume/CV*</label><input id="resume" type="file"><p class="help">Accepted file types: .pdf, .docx up to 10MB</p></div>
+  <div class="field-wrapper"><label for="question_9">Which team referred you?</label><input id="question_9" type="text"></div>
+  <div class="field-wrapper"><label for="question_10">Website</label><input id="question_10" type="text" value="https://"></div>
+  <div class="field-wrapper"><div class="select"><div class="select__container"><label id="question_8-label" for="question_8" class="label select__label">Are you willing to work from the office?</label>
+    <div class="select-shell"><div class="select__control"><div class="select__value-container"><div class="select__input-container"><input id="question_8" role="combobox" aria-autocomplete="list"></div></div></div></div></div></div></div>
+  <div class="demographics">
+    <div class="select"><div class="select__container"><label id="1258-label" for="1258" class="label select__label">What is your race or ethnicity?</label>
+      <div class="select-shell"><div class="select__control"><div class="select__value-container"><div class="select__input-container"><input id="1258" role="combobox" aria-autocomplete="list"></div></div></div></div></div></div>
+    <div class="select"><div class="select__container"><label id="1465-label" for="1465" class="label select__label">Do you identify as part of the LGBTQ+ community?</label>
+      <div class="select-shell"><div class="select__control"><div class="select__value-container"><div class="select__input-container"><input id="1465" role="combobox" aria-autocomplete="list"></div></div></div></div></div></div>
+  </div>
+  <button type="submit">Submit application</button>
+</form>
+<script>
+  // react-select as Greenhouse draws it: typing shows the options in a list, a click on one puts its text in .select__single-value
+  const OPTS = { "1258": ["East Asian", "White", "I don't wish to answer"], "1465": ["Yes", "No", "Questioning", "I don't wish to answer"], question_8: ["Yes", "No"] };
+  const list = document.createElement("div");
+  list.className = "select__menu";
+  document.body.appendChild(list);
+  for (const id of Object.keys(OPTS)) {
+    const combo = document.getElementById(id);
+    const shell = combo.closest(".select__value-container");
+    const show = (o) => { let sv = shell.querySelector(".select__single-value"); if (!o) { if (sv) sv.remove(); return; } if (!sv) { sv = document.createElement("div"); sv.className = "select__single-value"; shell.prepend(sv); } sv.textContent = o; };
+    window["__set_" + id] = show;
+    combo.addEventListener("input", () => {
+      list.innerHTML = "";
+      for (const o of OPTS[id].filter((o) => o.toLowerCase().includes(combo.value.toLowerCase()))) {
+        const d = document.createElement("div");
+        d.className = "select__option"; d.setAttribute("role", "option"); d.textContent = o;
+        d.addEventListener("click", () => { show(o); combo.value = ""; list.innerHTML = ""; });
+        list.appendChild(d);
+      }
+    });
+  }
+</script>
+</body></html>

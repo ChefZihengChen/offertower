@@ -197,6 +197,19 @@ for (const sys of Object.keys(SYSTEMS)) {
         assert.match(r[0], /On the form: .+ · Your profile: /);
         assert.match(await shadow(page), /Already on the form, please check: \d+/);
         assert.doesNotMatch(r[0], /You changed this/);
+        // the person looks at it and changes it: theirs from then on, nothing left to check, no mark, and the count is not touched
+        const n = await countOf(page);
+        if (id === "sel") { await page.focus("#sel"); await page.keyboard.type("A"); }
+        else if (id === "cmb") { await page.click("#cmb"); await page.keyboard.type("Al"); await page.click('[role="option"]:has-text("Alpha")'); }
+        else await page.click({ rad: 'input[name="rad"][value="y"]', btn: '[data-option="yes"]' }[id]);
+        assert.ok((await holds(page, id)).includes(filledValue[id]), `${sys} ${id}: the form holds the new answer (${await holds(page, id)})`);
+        await page.waitForFunction((label) => [...[...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.querySelectorAll("li")]
+          .some((li) => li.textContent.includes(label) && li.textContent.includes("You changed this")), CONTROLS[id].label, { timeout: 6000 })
+          .catch(async (e) => { throw new Error(`${e.message}\npanel: ${await shadow(page)}`); });
+        assert.equal((await rows(page)).filter((x) => x.includes(CONTROLS[id].label)).length, 1, "still listed once");
+        assert.doesNotMatch(await shadow(page), /Already on the form, please check/);
+        assert.equal(await countOf(page), n, "it was never counted as filled");
+        assert.equal(await page.evaluate((sel) => !!document.querySelector(sel).closest("[data-jh]"), { sel: "#sel", cmb: "#cmb", rad: 'input[name="rad"]', btn: "[data-option]" }[id]), false, "no mark left on the box");
         await page.close();
         return;
       }
@@ -215,6 +228,26 @@ for (const sys of Object.keys(SYSTEMS)) {
       await page.close();
     });
   }
+}
+
+// The person's click and their Retry can fall in the same millisecond (a fast computer): the click still came first, so the answer is theirs.
+// The page's clock stands still from before the click until the pack is in.
+for (const sys of Object.keys(SYSTEMS)) for (const id of IDS.filter((i) => usable(sys, i) && i !== "cmb")) {
+  test(`same millisecond ${sys} / ${id}: an answer given in the very millisecond the fill starts is the person's`, { skip, timeout: 60000 }, async () => {
+    const page = await open(sys, { block: true });
+    await waitRetry(page);
+    await page.evaluate(() => { const real = Date.now, t = Date.now(); Date.now = () => t; window.__clockOn = () => { Date.now = real; }; });
+    await edit(page, id);
+    await clickRetry(page);
+    await page.evaluate(() => window.__clockOn());
+    await filledMsg(page);
+    await page.waitForFunction((label) => [...[...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.querySelectorAll("li")].some((li) => li.textContent.includes(label)), CONTROLS[id].label, { timeout: 6000 });
+    assert.ok((await holds(page, id)).includes(CONTROLS[id].mine), `${sys} ${id}: what the person chose is still in the form (${await holds(page, id)})`);
+    const row = (await rows(page)).filter((r) => r.includes(CONTROLS[id].label));
+    assert.equal(row.length, 1, `listed once: ${row}`);
+    assert.match(row[0], /You changed this/);
+    await page.close();
+  });
 }
 
 // ---- the person types while the extension fills ------------------------------------------------------------------------------
