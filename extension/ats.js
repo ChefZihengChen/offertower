@@ -354,8 +354,8 @@
     lastTrusted = Date.now();
     if (complete) rescanLater();
   }, true);
-  /** The person acted in this box (between the two moments). */
-  const actedIn = (box, since = 0, until = Infinity) => { if (!box) return false; resolveActs(); return acts.some((a) => a.at >= since && a.at < until && a.owner === box); };
+  /** The person acted in this box (since that moment). */
+  const actedIn = (box, since = 0) => { if (!box) return false; resolveActs(); return acts.some((a) => a.at >= since && a.owner === box); };
   let scanTimer = 0;
   const rescanLater = () => { clearTimeout(scanTimer); scanTimer = setTimeout(() => { if (stopped) return; const a = redScan(); if (rescan() || a) ui.update(filled); else ui.update(filled, true); }, 300); };
   // A red one (a question the extension left to the person, or could not fill) that the person has filled in since turns green ("filled by you"); emptied
@@ -407,6 +407,14 @@
       w.mine = true; changed = true;
       if (w.t) toMine(w.t);
       else { const row = { q: w.q, f: w.f, kind: "mine", qi: w.qi, box: w.box }; todo.push(row); w.t = row; filled--; counted.delete(w.qi); J.unmark(w.box); }
+    }
+    // an answer that was already on the form ("please check") and that the person has changed since: theirs, nothing left to check. It was
+    // never counted as filled, so the count stays.
+    for (const t of todo) {
+      if (t.kind !== "prefilled") continue;
+      const b = boxNow(t) || fieldBox(t.q);
+      if (!b || !(lastTrusted >= t.preAt) || valueOf(b) === t.pre) continue;
+      J.unmark(b); t.box = b; t.kind = "mine"; changed = true;
     }
     return changed;
   }
@@ -476,6 +484,8 @@
   // What every box holds the moment the pack is here, before anything is written or waited for. A box that has been acted on by the
   // person since (a real key press or click in it) and holds something else by the time the fill gets to it is theirs: left alone.
   const startAt = Date.now();
+  // (what the person did before this moment is marked, not told by the clock: a click in the same millisecond is still before it)
+  for (const a of acts) a.early = true;
   // Is this box the person's already, before the fill writes it?
   //  - they acted in it after the pack came, and it holds something else than at the start; or
   //  - they acted in it BEFORE the pack came (the app was not reachable, or the form was opened first), and it holds a value that is
@@ -514,7 +524,8 @@
     const raw = J.shown(box);
     if (!raw || J.isPlaceholder(raw)) return null;                 // nothing chosen yet ("Please select", "--", empty)
     if (holdsOurs(q, box)) return null;
-    if (actedIn(box, 0, startAt)) return "mine";
+    resolveActs();
+    if (acts.some((a) => a.early && a.owner === box)) return "mine";
     return q.check === "legal" ? "prefilled" : null;
   }
   const initial = qs.map((q) => (q && q.value ? valueOf(fieldBox(q)) : null));
@@ -625,7 +636,7 @@
     if (here && actedIn(here, 0) && halfTyped(here)) { todo.push({ q, f, kind: "need", qi }); continue; }
     const th = here ? theirs(q, here, initial[qi]) : null;
     if (th === "mine") { userSet.add(qi); continue; }
-    if (th === "prefilled") { todo.push({ q, f, kind: "prefilled", qi }); continue; }
+    if (th === "prefilled") { todo.push({ q, f, kind: "prefilled", qi, pre: valueOf(here), preAt: Date.now() }); continue; }
     // a text box that already holds the same thing in another form (a phone number with other brackets, an e-mail in other case, a web
     // address with or without https or the last slash): not rewritten, not listed; it counts as filled
     if (here && !J.plan(here, q) && !here.querySelector('[role="combobox"], input[aria-autocomplete="list"]') && J.shown(here)

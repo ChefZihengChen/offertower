@@ -196,7 +196,7 @@
     if (!label) return false;
     const e = todo.get(label);
     if (e && (e.kind === "mine" || e.kind === "prefilled")) return true;
-    todo.set(label, touched ? { kind: "mine", box } : { kind: "prefilled", box, profile: answer == null ? "" : String(answer) });
+    todo.set(label, touched ? { kind: "mine", box } : { kind: "prefilled", box, profile: answer == null ? "" : String(answer), pre: valueOf(box), preAt: Date.now() });
     if (!touched) J.mark(box, "check", T("labelPrefilled"));
     return true;
   }
@@ -292,6 +292,8 @@
     // a voluntary question (Gender ...) the person has answered since it was listed as theirs to answer: it is theirs, not ours
     for (const [l, e] of todo) {
       if (e.kind === "voluntary" && e.box && e.box.isConnected && acted.has(e.box) && heldNow(e.box)) { e.kind = "mine"; J.unmark(e.box); changed = true; void l; }
+      // an answer that was already on the form ("please check") and that the person has changed since: theirs, nothing left to check
+      else if (e.kind === "prefilled" && lastTrusted >= e.preAt && valueOf(reBox(l, e)) !== e.pre) { e.kind = "mine"; J.unmark(e.box); changed = true; }
     }
     for (const w of written) {
       const e = todo.get(w.label);

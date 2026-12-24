@@ -610,6 +610,16 @@ for (const id of Object.keys(MX)) for (const phase of ["after", "while", "paused
       assert.match(t, new RegExp(`${c.label.slice(0, 30).replace(/[?*]/g, "")}[^]*On the form: [^]* · Your profile: `));
       assert.match(t, /Already on the form, please check: \d+/);
       assert.doesNotMatch(t, /You changed this/);
+      // the person looks at it and changes it: theirs from then on, nothing left to check, no mark, and the count is not touched
+      const n = await mxCount(page);
+      if (id === "auth") { await page.click('[data-automation-id="q-auth"]'); await page.click('[role="option"]:text-is("Yes")'); }
+      else await page.click('input[name="q-sp"][value="Yes"]');
+      assert.equal(await mxHolds(page, id), "Yes", "the form holds the new answer");
+      await page.waitForFunction((label) => [...[...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.querySelectorAll("li")].some((li) => li.textContent.includes(label) && li.textContent.includes("You changed this: Yes")), c.label, { timeout: 6000 })
+        .catch(async (e) => { throw new Error(`${e.message}\npanel: ${await panelText(page)}`); });
+      assert.doesNotMatch(await panelText(page), /Already on the form, please check/);
+      assert.equal(await mxCount(page), n, "it was never counted as filled");
+      assert.equal(await page.evaluate((sel) => !!document.querySelector(sel).closest("[data-jh]"), id === "auth" ? '[data-automation-id="q-auth"]' : 'input[name="q-sp"]'), false, "no mark left on the box");
       await page.close();
       return;
     }
