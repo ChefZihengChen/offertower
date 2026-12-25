@@ -184,7 +184,7 @@ test("QA: in a ZIP copy only a plain node oj.mjs counts: options, variables, a w
   // links that mean one folder here and another to the shell or node; a cd that only works here (too many links for the system)
   const far = mk(); fs.writeFileSync(path.join(far, "oj.mjs"), REQUEST); fs.mkdirSync(path.join(far, ".oj")); fs.symlinkSync(z, path.join(z, "me"));
   const loop = path.join(z, ...Array(60).fill("me")), oj = path.join(z, "oj.mjs");
-  for (const c of [`cd ${far} && node /proc/self/cwd/oj.mjs doctor --json`, `cd ${far} && node ${oj} doctor`, "cd /proc/self/cwd && node oj.mjs doctor", `cd ${loop} && node oj.mjs doctor; node oj.mjs doctor; node ${oj} doctor`, "cd .. && node proj/oj.mjs doctor", `node ${oj} doctor`])
+  for (const c of [`cd ${far} && node /proc/self/cwd/oj.mjs doctor --json`, `cd ${far} && node ${oj} doctor`, "cd /proc/self/cwd && node oj.mjs doctor", `cd ${loop} && node oj.mjs doctor; node oj.mjs doctor; node ${oj} doctor`, `cd .. && node ${path.basename(far)}/oj.mjs doctor`, `node ${oj} doctor`])
     assert.equal(hook(c, far, z).decision, "deny", c);
   cases.push("node oj.mjs doctor > /proc/self/cwd/new.json; node oj.mjs doctor", "node oj.mjs doctor > me/new.json", "node oj.mjs doctor > .Claude/settings.json", "node me/oj.mjs doctor", `node oj.mjs doctor${" ".repeat(70_000)}`);
   assert.equal(hook(`cd ${z} && node oj.mjs doctor --json`, far, z).decision, "allow", "from another folder into the project folder");
