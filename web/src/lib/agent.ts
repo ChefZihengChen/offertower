@@ -35,6 +35,9 @@ import { clockOf, track } from "./track";
 import { submitNote } from "./submit-note";
 import { skillsIn } from "./vocab";
 import { englishProblemWith } from "./english-check";
+import { oldResume } from "./old-resume";
+import { leftFor } from "./setup-server";
+import { setupMarks } from "./setup";
 
 // The door for the user's own AI (Claude Code, Codex, Antigravity), used through `node oj.mjs` at the top of the
 // repository (api/agent/[...cmd]). The AI reads the profile, the facts and the tasks the user handed it on the web
@@ -79,6 +82,11 @@ export async function profileGet(userId: string, reveal = false): Promise<Out> {
     }, reveal),
     missing: p ? missingRequired(p).map((m) => ({ key: m.key, zh: m.zh, en: m.en })) : [],
     onboarded: !!p?.onboarded_at,
+    // what is still open in setting up, in the order to ask it (lib/setup.ts). ask_in_chat: you may ask it (once: skipped ones are not asked again);
+    // the others only the user answers on the web page (the link). The page shows the same list on the profile and settings pages.
+    // (the voluntary questions as one line, without saying which: they are the user's alone)
+    setup_left: aiLeft(await leftFor(userId)),
+    setup_note: "Ask what is in setup_left with ask_in_chat true, one question at a time, in that order; skip anything the user already said in this conversation. When the user passes a question by (closes the card, says skip or later), hand in { \"setup\": { \"<key>\": \"skip\" } } so it is never asked again; when they say they will answer it themselves on each form, { \"<key>\": \"self\" }. Items with ask_in_chat false (the voluntary questions, what they let the app do, the experience and the base resume) are not yours to ask: at the end, list what is still open with its link (url, on the web page) so the user can finish it there.",
     allowed: {
       visa_status: Object.keys(VISA), target_roles: Object.keys(FUNCTION), target_places: Object.keys(PLACES), seeking: Object.keys(SEEKING),
       degree: ["bachelor", "master", "phd", "other"], grad_date: "YYYY-MM", locale: ["zh", "en"],
@@ -94,6 +102,20 @@ export async function profileGet(userId: string, reveal = false): Promise<Out> {
     // the voluntary form answers (gender, race ...) are never shown to the AI and it cannot change them
     voluntary_note: "Voluntary form questions (gender, race, military or veteran status, disability, LGBTQ+ ...) are answered by the user on the web page, in settings. You cannot read or change them: do not ask for them.",
   });
+}
+
+/** setup_left as the AI sees it. */
+function aiLeft({ left: all, hushed }: Awaited<ReturnType<typeof leftFor>>) {
+  // the user asked not to be reminded of the optional ones that are not the AI's to ask: those are not listed to it either
+  const left = hushed ? all.filter((i) => i.required || i.ai) : all;
+  // one line, where the first of them was (the rows before it are the ones before it in the list); skipped when every one left was skipped
+  const first = left.findIndex((i) => i.key.startsWith("voluntary."));
+  const volSkipped = left.filter((i) => i.key.startsWith("voluntary.")).every((i) => i.skipped);
+  const rows = left.filter((i) => !i.key.startsWith("voluntary.")).map((i) => ({ key: i.key, zh: i.name.zh, en: i.name.en, required: i.required, skipped: i.skipped,
+    ask_in_chat: i.ai && !i.skipped, url: i.to }));
+  if (first >= 0) rows.splice(first, 0, { key: "voluntary", zh: "申请表里的自愿题（性别、种族、退伍、残障、LGBTQ+）", en: "The voluntary form questions (gender, race, veteran, disability, LGBTQ+)",
+    required: false, skipped: volSkipped, ask_in_chat: false, url: "/settings#form-answers" });
+  return rows;
 }
 
 const str = (v: unknown, n: number) => (typeof v === "string" ? v.trim().slice(0, n) : null);
@@ -758,6 +780,11 @@ export async function doctor(userId: string): Promise<Out> {
     q<{ id: number; kind: string }>(`select t.id::int, t.kind from tasks t where t.user_id = $1 and t.status = 'open' and ${FOR_CHAT} order by t.id`, [userId]),
   ]);
   const missing = p ? missingRequired(p).map((m) => m.key) : [];
+  // what the user skipped is not asked again (lib/setup.ts): it stays in missing, and in setup_left with its link
+  const marks = setupMarks(p?.onboarding);
+  const ask = missing.filter((k) => marks[k] !== "skip");
+  // the old resume the user handed in on the onboarding page (lib/old-resume.ts): read it instead of asking for it
+  const resume = oldResume();
   // fetching jobs is asked first, once: not answered yet (profile.fetch_jobs empty) and no refresh has ever worked
   const fetchAsked = p?.onboarding?.fetch_jobs === "now" || p?.onboarding?.fetch_jobs === "later";
   const fetchFirst = !fetchAsked && (await readState()).lastSuccessAt == null;
@@ -765,13 +792,16 @@ export async function doctor(userId: string): Promise<Out> {
   const restart = restartNeeded(true);
   const next =
     restart ? { zh: RESTART_MESSAGE_ZH, en: RESTART_MESSAGE, command: null, restart_needed: true, ...(restart.deps ? { install_first: true } : {}) }
+    : !facts.length ? (resume
+        ? { zh: `用户已在网页上交了旧简历：读 ${resume.text_file ?? resume.file}${resume.text_file && resume.text_file !== resume.file ? `（原文件 ${resume.file}）` : ""}，不用再向用户要。整理成事实后运行 node oj.mjs facts add <file>。${fetchFirst ? "交完事实后，再问用户要不要现在就在后台抓岗位（fetch_jobs）。" : ""}`,
+            en: `The user handed in their old resume on the web page: read ${resume.text_file ?? resume.file}${resume.text_file && resume.text_file !== resume.file ? ` (the original is ${resume.file})` : ""} and do not ask for it again. Turn it into facts, then node oj.mjs facts add <file>.${fetchFirst ? " After the facts, ask whether to start fetching jobs in the background now (fetch_jobs)." : ""}`, command: "node oj.mjs facts add <file>" }
+        : { zh: `建档：先请用户给你旧简历（贴文字、给文件路径，或者在网页 /onboarding 上传），或者口述经历；整理成事实后运行 node oj.mjs facts add <file>。${fetchFirst ? "交完事实后，再问用户要不要现在就在后台抓岗位（fetch_jobs）。" : ""}`,
+            en: `Build the profile: first ask the user for their old resume (pasted text, a file path, or uploaded on the web page at /onboarding) or to tell you their experience; then node oj.mjs facts add <file>.${fetchFirst ? " After the facts, ask whether to start fetching jobs in the background now (fetch_jobs)." : ""}`, command: "node oj.mjs facts add <file>" })
     : fetchFirst ? { zh: "先问用户同不同意现在就在后台抓岗位（只读公开招聘页，不用 AI 额度，不发送个人资料）；答案交 node oj.mjs profile set <file>（fetch_jobs: \"now\" 或 \"later\"）。",
                    en: "First ask the user whether to start fetching jobs in the background right now (it only reads public career pages, uses no AI quota and sends no personal data); hand in the answer with node oj.mjs profile set <file> (fetch_jobs: \"now\" or \"later\").", command: "node oj.mjs profile set <file>" }
-    : !facts.length ? { zh: "建档：请用户给你旧简历（贴文字或给文件），或者口述经历；整理成事实后运行 node oj.mjs facts add <file>。",
-                      en: "Build the profile: ask the user for their old resume (text or file) or to tell you their experience; then node oj.mjs facts add <file>.", command: "node oj.mjs facts add <file>" }
-    : missing.length ? { zh: `补齐档案（${missing.join(", ")}）：逐个问用户，再运行 node oj.mjs profile set <file>。`,
-                         en: `Complete the profile (${missing.join(", ")}): ask the user, then node oj.mjs profile set <file>.`, command: "node oj.mjs profile set <file>" }
+    : ask.length ? { zh: `补齐档案（${ask.join(", ")}）：一次问用户一题，再运行 node oj.mjs profile set <file>。`,
+                     en: `Complete the profile (${ask.join(", ")}): ask the user one question at a time, then node oj.mjs profile set <file>.`, command: "node oj.mjs profile set <file>" }
     : open.length ? { zh: `有 ${open.length} 个待办：运行 node oj.mjs tasks。`, en: `${open.length} task(s) waiting: node oj.mjs tasks.`, command: "node oj.mjs tasks" }
     : { zh: "都好了。用户在网页的“岗位库”里点「定制材料」，网页就会用用户自己的 AI 写好；也可以直接对你说要投哪些岗位。", en: "All set. The user presses “Tailor materials” in the job library and the page writes them with the user's own AI; or they tell you which jobs to apply to.", command: null };
-  return ok({ web: "running", facts: facts.length, missing, onboarded: !!p?.onboarded_at, base_resume: base, tasks: open, next });
+  return ok({ web: "running", facts: facts.length, missing, onboarded: !!p?.onboarded_at, base_resume: base, tasks: open, ...(resume ? { old_resume: resume } : {}), next });
 }

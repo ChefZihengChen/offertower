@@ -7,6 +7,7 @@ import { codeIn, readPhone } from "@/lib/phone";
 import { checkSoon } from "@/lib/refresh";
 import { headerProblem, missingRequired, timeZoneOf } from "@/lib/required";
 import { mergeVoluntary } from "@/lib/voluntary";
+import { mergeSetup, voluntaryAnswered } from "@/lib/setup";
 import { applyAuth, isApplyAuth } from "@/lib/apply-auth";
 import { f1Work, isF1Work } from "@/lib/work-auth";
 
@@ -106,9 +107,26 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
     // The user's own answers to voluntary form questions: the page may change them (one key or several, the rest stay),
     // the user's AI may not (nor read them). Any value outside the closed lists refuses the whole save.
     if (opts.fromAgent) return bad("bad_request");
-    const merged = mergeVoluntary((await getProfile(userId))?.onboarding, b.voluntary_answers);
+    const was = (await getProfile(userId))?.onboarding;
+    const merged = mergeVoluntary(was, b.voluntary_answers);
     if (!merged) return bad("bad_voluntary");
     onb.voluntary_answers = merged;
+    // which ones the user has answered themselves, one by one (lib/setup.ts): "Prefer not to say" chosen is an answer, a default never is
+    onb.voluntary_set = [...new Set([...voluntaryAnswered(was), ...Object.keys(b.voluntary_answers as object)])];
+  }
+  if ("setup" in b) {
+    // onboarding questions passed by ("skip": asked no more, reminded on the profile and settings pages) or left to each form ("self"), from the
+    // page or from the user's AI when the user said so. The voluntary questions and the apply permission are the page's alone.
+    const c = b.setup && typeof b.setup === "object" ? Object.keys(b.setup as object) : [];
+    if (opts.fromAgent && c.some((k) => k.startsWith("voluntary.") || k === "apply_auth")) return bad("user_only");
+    const merged = mergeSetup((await getProfile(userId))?.onboarding, b.setup);
+    if (!merged) return bad("bad_setup");
+    onb.setup = merged;
+  }
+  if ("setup_hush" in b) {
+    // "don't remind me of the optional ones": the page only
+    if (opts.fromAgent || typeof b.setup_hush !== "boolean") return bad("bad_request");
+    onb.setup_hush = b.setup_hush;
   }
   if ("notice_read" in b) {
     if (opts.fromAgent || b.notice_read !== true) return bad("bad_request");
