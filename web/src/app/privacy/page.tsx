@@ -22,7 +22,8 @@ export default async function Privacy() {
       <S h={t("存在哪里", "Where it is kept")}>
         <p>{t("你建档时说的经历、技能、签证情况，简历页眉，对岗位的选择，生成的简历和申请表答案，都存在这台电脑上的本地数据库里（项目文件夹下的 web/.devdata/）。没有账号、没有服务器、没有人能从别的电脑看到它。网页只在本机地址 127.0.0.1 上打开。",
           "What you tell the app while setting up (experience, skills, visa status), your resume header, your choices on jobs, and the resumes and form answers it makes are kept in a local database on this computer (web/.devdata/ in the project folder). There is no account and no server; nobody can see it from another computer. The site only opens on this computer's own address, 127.0.0.1.")}</p>
-        <p>{t("想全部清空，停掉网页后删掉 web/.devdata/ 文件夹即可。", "To erase everything, stop the app and delete the web/.devdata/ folder.")}</p>
+        <p>{t("建档时在网页上交的旧简历，存在项目文件夹下的 .oj/ 里（old-resume 开头的文件），给你自己的 AI 读，不上传到别处。", "The old resume you hand in on the onboarding page is kept in .oj/ in the project folder (the files named old-resume), for your own AI to read; it is uploaded nowhere.")}</p>
+        <p>{t("想全部清空，停掉网页后删掉 web/.devdata/ 和 .oj/ 两个文件夹即可。", "To erase everything, stop the app and delete the web/.devdata/ and .oj/ folders.")}</p>
       </S>
 
       <S h={t("什么时候会发到外面", "When something leaves this computer")}>

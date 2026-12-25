@@ -76,9 +76,11 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   let r = oj("doctor");
   assert.equal(r.code, 0, r.text);
   assert.equal(r.out.facts, 0);
-  // the very first thing to ask: may jobs be fetched in the background right away (nothing was fetched yet, nothing answered)
-  assert.match(r.out.next.command, /profile set/);
-  assert.match(r.out.next.en, /fetch_jobs/);
+  // the first thing is the old resume (asked for, or read from the onboarding page's upload); may jobs be fetched in the background is asked
+  // right after the facts (nothing was fetched yet, nothing answered)
+  assert.match(r.out.next.command, /facts add/);
+  assert.match(r.out.next.en, /old resume[\s\S]*fetch_jobs/);
+  assert.equal(r.out.old_resume, undefined, "nothing handed in on the page");
   assert.equal(oj("profile", "get").out.profile.fetch_jobs, null);
   assert.deepEqual(oj("profile", "get").out.allowed.fetch_jobs, ["now", "later"]);
   r = oj("profile", "set", draft("fetch.json", { fetch_jobs: "sometime" }));

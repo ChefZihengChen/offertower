@@ -1,26 +1,16 @@
 "use client";
-import Link from "next/link";
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { NoticeLink } from "@/components/FirstUseNotice";
-import { HandToAi } from "@/components/HandToAi";
 import { tFor, type Locale } from "@/lib/i18n";
-import type { PlanView } from "@/lib/interview";
-import { applyAuth, applyAuthChosen } from "@/lib/apply-auth";
-import { ApplyAuthAsk } from "@/components/ApplyAuthChoice";
 import { option } from "@/components/ui";
 import { defaultSeeking, DEGREE, errorText, FUNCTION, PLACES, SEEKING, send, VISA, zoneName, type Seeking } from "@/lib/labels";
-import { headerProblem, headerReady, missingBasics, missingRequired, REQUIRED, timeZones, US_ZONES } from "@/lib/required";
+import { headerProblem, missingBasics, timeZones, US_ZONES } from "@/lib/required";
 import { codeIn, phoneOnFile, readPhone, type PhoneCode, type PhoneWhy } from "@/lib/phone";
 import { ROLE_GROUPS } from "@/lib/role-groups";
-import { AnswersList, type AnswersData } from "@/app/settings/AnswersList";
-import { VoluntaryFields } from "@/app/settings/StandardAnswers";
-import { voluntaryOf } from "@/lib/voluntary";
 import type { Profile, ResumeHeader } from "@/lib/types";
 import { f1Work } from "@/lib/work-auth";
-import { InterviewProgress } from "./InterviewPanel";
 import { PhoneField } from "./PhoneField";
 
-type Step = 1 | 2 | 3;
 // the three answers to "has your CPT or OPT been approved?" (lib/work-auth.ts); only "approved" lets the forms say Yes to "authorized to work"
 const F1_WORK_OPTIONS = [
   { v: "approved", zh: "已批", en: "Approved" },
@@ -29,148 +19,6 @@ const F1_WORK_OPTIONS = [
 ] as const;
 /** The profile with the answer to "internship, full-time or both" (profiles.seeking, db/parts/70_match.sql). */
 export type Asked = Profile & { seeking?: Seeking | null };
-
-// Onboarding in three steps: the five required answers (a form: they decide what the feed may show), the resume header
-// (printed on every resume, so it is asked before the first one exists), then the experience, which is handed to the
-// user's own AI (it reads the old resume, asks the questions, records the facts; the page shows the progress). The feed
-// starts as soon as steps 1 and 2 are complete; step 3 can wait.
-export function Onboarding({ locale, profile, email, factCount: count, hasBase = false, plan, answers }: {
-  locale: Locale; profile: Asked; email: string; factCount: number; hasBase?: boolean; plan: PlanView; answers: AnswersData;
-}) {
-  const t = tFor(locale);
-  const [p, setP] = useState(profile);
-  const [step, setStep] = useState<Step>(missingBasics(profile).length ? 1 : !headerReady(profile.resume_header) ? 2 : 3);
-  // The device's time zone is proposed once, the first time the basics are saved. After that it changes only when the
-  // user picks another one.
-  const [zoneKept, setZoneKept] = useState(missingBasics(profile).length === 0);
-  const missing = missingRequired(p);
-  const ready = missing.length === 0;
-  const open = (n: number) => n === 1 || (n === 2 && !missingBasics(p).length) || (n >= 3 && ready);
-  const names = [t("求职条件", "Basics"), t("简历抬头", "Resume header"), t("你的经历", "Your experience")];
-  // While there are no facts yet, going to the jobs is the second choice, not the main one: without facts no resume
-  // can be written for a job they want.
-  // set up: facts on file and a first base resume (setting up through the AI in a chat writes no onboarding.done)
-  const finished = count > 0 && (hasBase || !!profile.onboarding?.done);
-  const toToday = step === 3 && count === 0 ? (
-    <Link href="/library" className="block rounded-md border border-slate-300 px-4 py-2 text-center text-slate-700 hover:bg-slate-50">{t("以后再补经历，先看岗位库", "Do this later and see the job library first")}</Link>
-  ) : (
-    <Link href="/library" className="block rounded-md bg-blue-700 px-4 py-2 text-center text-white hover:bg-blue-800">{t("去岗位库", "Go to the job library")}</Link>
-  );
-
-  return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_260px]">
-      <div className="min-w-0">
-        <nav aria-label={t("建档进度", "Onboarding progress")} className="mb-5">
-          <p className="text-sm text-slate-600">{t(`第 ${step} 步，共 3 步：`, `Step ${step} of 3: `)}<b className="text-slate-900">{names[step - 1]}</b></p>
-          <ol className="mt-2 flex gap-1.5">
-            {names.map((s, i) => (
-              <li key={s} className="flex-1">
-                <button type="button" disabled={!open(i + 1)} onClick={() => setStep((i + 1) as Step)} aria-current={step === i + 1 ? "step" : undefined}
-                  className="block w-full text-left disabled:cursor-not-allowed">
-                  <span className={`block h-1.5 rounded-full ${i + 1 <= step ? "bg-blue-700" : "bg-slate-200"}`} />
-                  <span className={`mt-1 hidden text-xs sm:block ${step === i + 1 ? "font-semibold text-slate-900" : open(i + 1) ? "text-slate-600 underline" : "text-slate-500"}`}>{i + 1} {s}</span>
-                </button>
-              </li>
-            ))}
-          </ol>
-          {step > 1 && <button type="button" onClick={() => setStep((step - 1) as Step)} className="mt-3 text-sm text-slate-600 underline">← {t(`上一步：${names[step - 2]}`, `Back: ${names[step - 2]}`)}</button>}
-        </nav>
-
-        {step === 1 && (
-          <Basics locale={locale} p={p} proposeZone={!zoneKept}
-            onSaved={(np) => { setP(np); setZoneKept(true); setStep(!headerReady(np.resume_header) ? 2 : 3); }} />
-        )}
-        {step === 2 && (
-          <div className="space-y-4">
-            <div>
-              <h1 className="text-xl font-semibold">{t("简历最上面印什么？", "What goes at the top of your resume?")}</h1>
-              <p className="mt-1 text-sm text-slate-600">{t(
-                "这几项印在你下载的每一份简历的最上面，也用来替你填申请表里的姓名、邮箱和电话。现在填好，第一份简历就能直接用；以后可以在「我的档案」里改。",
-                "These are printed at the top of every resume you download and are used to fill in your name, email and phone on application forms. Fill them in now and your first resume is ready to use; you can change them later in your profile.")}</p>
-            </div>
-            <HeaderForm locale={locale} header={p.resume_header ?? {}} email={email}
-              onSaved={(h) => { setP({ ...p, resume_header: h }); setStep(3); }} />
-          </div>
-        )}
-        {step === 3 && (
-          <div className="space-y-4">
-            <div>
-              <h1 className="text-xl font-semibold">{t("讲讲你的经历", "Tell us your experience")}</h1>
-              <p className="mt-1 text-sm text-slate-600">{t(
-                "简历只能用你讲过的经历来写，所以要先把它们记下来：你的 AI 会读你的旧简历（或者从头问你），一段经历一段经历地问清背景、你自己具体做了什么、怎么做的、结果怎样。答得越具体，简历越好写。这一步可以晚点再做：岗位库已经可以看了。",
-                "Resumes are written only from the experience you describe, so it has to be recorded first: your own AI reads your old resume (or asks you from scratch), one experience at a time, on the setting, what you did yourself, how you did it and what came of it. The more specific your answers, the better the resume. You may also do this later: the job library is already there to see.")}</p>
-              <p className="mt-1 text-sm text-slate-600">{t(
-                `每讲清一件事，就记成一条「事实」（现在有 ${count} 条）。简历只用这些事实来写，不会替你编。不用一次讲完：随时可以去看岗位库，回来从停下的地方接着聊。`,
-                `Each thing you describe is recorded as a fact (${count} so far). Resumes are written only from these facts and nothing is made up for you. You do not have to finish in one go: look at the job library at any time and pick it up where you stopped.`)}</p>
-              <p className="mt-2 text-sm lg:hidden"><Link href="/library" className="font-medium text-blue-700 underline">{t("去岗位库", "Go to the job library")} →</Link></p>
-            </div>
-            {/* once setup is done, "say: start" would read as starting over: what comes next takes its place (it says how to go on with the interview) */}
-            {finished ? <WhatNext locale={locale} complete={plan.complete} /> : <HandToAi locale={locale} phrase={t("开始", "start")}
-              why={t("读旧简历、把经历问清楚、写第一份底稿简历，都由你自己的 AI 来做（Claude Code、Codex 或 Antigravity，用你已有的订阅，不用另外付费）。做完后刷新这一页，进度会显示在这一页上。",
-                     "Reading your old resume, asking about your experience and writing your first base resume are done by your own AI (Claude Code, Codex or Antigravity, on the plan you already have, at no extra cost). Refresh this page when it is done and the progress shows on this page.")} />}
-            {/* asked here, where the user waits for the AI; never by the AI, and nothing waits for the answer */}
-            <ApplyAuthAsk locale={locale} value={applyAuth(profile.onboarding)} chosen={applyAuthChosen(profile.onboarding)} />
-            <CommonQuestions locale={locale} answers={answers} interns={(p.seeking ?? defaultSeeking(p.grad_date?.slice(0, 7) ?? null)) !== "full_time"} />
-            <VoluntaryAsk locale={locale} onboarding={profile.onboarding} />
-            <div className="lg:hidden"><InterviewProgress locale={locale} plan={plan} compact /></div>
-          </div>
-        )}
-      </div>
-      {/* On a phone this column lands under the form, where the checklist would only repeat the step line and the
-          "not answered yet" note above it: there it shows just the fact count (once there can be facts) and the way on. */}
-      <aside className="space-y-4 text-sm">
-        {step === 3 && <div className="max-lg:hidden"><InterviewProgress locale={locale} plan={plan} /></div>}
-        <div className="rounded-lg border border-slate-200 p-4 max-lg:hidden">
-          <p className="font-medium">{ready ? t("岗位库已经按你的条件排了", "The job library now sorts by your conditions") : t("岗位库按你的条件排，要先填这些", "Needed before the job library sorts for you")}</p>
-          <ul className="mt-2 space-y-1">
-            {REQUIRED.map((r) => (
-              <li key={r.key} className={missing.some((m) => m.key === r.key) ? "text-slate-500" : "text-emerald-700"}>
-                {missing.some((m) => m.key === r.key) ? "○" : "✓"} {r[locale]}
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div className={`rounded-lg border border-slate-200 p-4 ${step < 3 ? "max-lg:hidden" : ""}`}>
-          <p><span className="text-2xl font-semibold">{count}</span> {t("条事实", "facts")}</p>
-          <p className="mt-1 text-slate-500">{t("简历只能用这些事实。可以在「我的档案」里看、改、删。", "Resumes may use only these. See, edit or delete them in your profile.")}</p>
-          <Link href="/profile" className="mt-2 inline-block text-xs underline">{t("我的档案", "Profile")}</Link>
-          {count > 0 && <p className="mt-2 text-slate-500">{t("用这些事实写成的底稿简历在「我的档案」的「简历」里。", "The base resume written from them is under Resume in your profile.")} <Link href="/profile#resume"className="underline">{t("看简历", "Open it")}</Link></p>}
-        </div>
-        {ready ? toToday : (
-          <p className="text-slate-500 max-lg:hidden">{t(`还差：${missing.map((m) => m.zh).join("、")}。填完后岗位库才会按你的条件排。`, `Still needed: ${missing.map((m) => m.en).join(", ")}. Once they're in, the job library sorts by what you look for.`)}</p>
-        )}
-      </aside>
-    </div>
-  );
-}
-
-/** Four questions nearly every form asks, for the time the user waits for their AI. The same list, and the same saved answers, as Settings ›
- *  Your answers. None has to be answered. */
-function CommonQuestions({ locale, answers, interns }: { locale: Locale; answers: AnswersData; interns: boolean }) {
-  const t = tFor(locale), only = ["salary", "start_date", "relocate", ...(interns ? ["return_school"] : [])];
-  return (
-    <section data-common-questions aria-labelledby="common-questions" className="rounded-lg border border-slate-200 p-4">
-      <h2 id="common-questions" className="font-medium">{t(`申请表常问的 ${only.length} 道题（可以跳过）`, `${only.length} questions most forms ask (optional)`)}</h2>
-      <p className="mb-3 mt-1 text-sm text-slate-600">{t("等 AI 的时候可以先答。答一次，以后每张表都照它填，并标黄让你核对；没设的留给你或照默认做法。以后在「设置 › 你的答案」里改。",
-        "Answer them while you wait for your AI. Each answer is used on every form and marked in yellow for you to check; one you leave out stays with you or goes the default way. Change them later in Settings › Your answers.")}</p>
-      <AnswersList locale={locale} initial={answers} only={only} />
-    </section>
-  );
-}
-
-/** The voluntary questions (race, military status, disability, LGBTQ+ ...), asked once here so the extension can fill them and mark them in yellow. Each one
- *  can stay "Prefer not to say" (what an unanswered one counts as). Users set up before this was asked here find the same list in Settings. */
-function VoluntaryAsk({ locale, onboarding }: { locale: Locale; onboarding: unknown }) {
-  const t = tFor(locale);
-  return (
-    <section data-voluntary-ask aria-labelledby="voluntary-ask" className="rounded-lg border border-slate-200 p-4">
-      <h2 id="voluntary-ask" className="font-medium">{t("申请表里的自愿题（可以跳过）", "Voluntary questions on forms (optional)")}</h2>
-      <p className="mt-1 text-sm text-slate-600">{t("美国的申请表常在最后问种族、服役情况、残障、LGBTQ+ 这类题。在这里选一次，插件以后遇到这些题就照它填。不想答就保持「不愿透露」。以后在「设置 › 申请表固定答案」里改。",
-        "US forms often end with questions on race, military service, disability, LGBTQ+ and the like. Choose once here and the extension answers them that way from then on. Keep \"Prefer not to say\" for any you would rather not answer. Change them later in Settings › Standard form answers.")}</p>
-      <VoluntaryFields locale={locale} voluntary={voluntaryOf(onboarding)} />
-    </section>
-  );
-}
 
 function Chips({ options, value, onChange, locale }: { options: Record<string, { zh: string; en: string }>; value: string[]; onChange: (v: string[]) => void; locale: Locale }) {
   return (
@@ -452,32 +300,5 @@ export function HeaderForm({ locale, header, email, onSaved, compact }: { locale
         </button>
       </div>
     </form>
-  );
-}
-
-/** The interview is over, or the user stopped it for now (`complete` false): what happens next and where things are.
- *  It stays on the page when the user comes back, because profiles.onboarding.done is stored. */
-function WhatNext({ locale, complete }: { locale: Locale; complete: boolean }) {
-  const t = tFor(locale);
-  return (
-    <div role="status" className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
-      <p className="font-semibold">{complete
-        ? t("访谈完成了。接下来是这样：", "The interview is finished. What happens now:")
-        : t("先到这儿，已经讲的都保存了。接下来是这样：", "Paused here. Everything so far is saved. What happens now:")}</p>
-      <ol className="mt-1.5 list-decimal space-y-1.5 pl-5">
-        <li>
-          {t("你的底稿简历在「我的档案」的「简历」里：它只用刚才记下的事实写成，在那里可以重新生成、存成 PDF。", "Your base resume is under Resume in your profile. It is written only from the facts just recorded; there you can rebuild it and save it as a PDF.")}{" "}
-          <Link href="/profile#resume"className="font-medium underline">{t("看我的简历", "Open my resume")}</Link>
-        </li>
-        <li>
-          {t("岗位库按你的条件，把最对口的排在最前面。", "The job library puts the jobs that fit you best first.")}{" "}
-          <Link href="/library" className="font-medium underline">{t("去岗位库", "Go to the job library")}</Link>
-        </li>
-        <li>{t("看到合适的岗位，点【定制材料】：你的 AI 按这个岗位改写简历、备好申请表的答案，写好后出现在「等待投递」。你检查之后自己提交。还没想好的先点【收藏】。", "Press \"Tailor materials\" on a job you like: your AI tailors your resume to it and prepares the form answers, and the job shows up in Ready to apply. You check them and submit yourself. Not sure yet? Press \"Save\".")}</li>
-      </ol>
-      <p className="mt-1.5">{complete
-        ? t("还想补充经历，随时接着跟你的 AI 说，或者到「我的档案」里加。", "To add more experience, tell your AI at any time or add it in your profile.")
-        : t("访谈还没问完：随时回到你的 AI 那里接着答，会从停下的地方继续。经历讲得越全，定制简历越有内容可写。", "The interview is not finished: go back to your AI and answer at any time and it continues where it stopped. The more of your experience is on file, the more a tailored resume has to work with.")}</p>
-    </div>
   );
 }

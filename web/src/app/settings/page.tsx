@@ -36,6 +36,9 @@ import { WritingList } from "./WritingList";
 import { ResumeGpa } from "./ResumeGpa";
 import { gpaShown } from "@/lib/resume";
 import { WritingSummary } from "./writing-summary";
+import { SetupReminder } from "@/components/SetupReminder";
+import { voluntaryAnswered } from "@/lib/setup";
+import { leftFor } from "@/lib/setup-server";
 
 export const generateMetadata = () => titled("设置", "Settings");
 
@@ -61,7 +64,7 @@ export default async function Settings() {
   const user = await requireUser();
   await ensureProfile(user.id);
   const { locale, t } = await getT();
-  const [p0, jar, ai, log, state, refresh] = await Promise.all([getProfile(user.id), cookies(), aiTools(user.id), weekOfLog().catch(() => null), guard.status().catch(() => null), refreshView()]);
+  const [p0, jar, ai, log, state, refresh, setup] = await Promise.all([getProfile(user.id), cookies(), aiTools(user.id), weekOfLog().catch(() => null), guard.status().catch(() => null), refreshView(), leftFor(user.id)]);
   const p = p0!;
   const mailNow = await mailLine(t);
   const open = readOpen(jar.get(SETTINGS_OPEN)?.value);
@@ -92,6 +95,8 @@ export default async function Settings() {
         <span className="ml-auto"><OpenAll locale={locale} cookie={SETTINGS_OPEN} /></span>
       </div>
       <p className="mb-5 max-w-3xl text-sm text-slate-600">{t("材料怎么写、怎么投、用哪个 AI，都在这里；你的经历和联系方式在「我的档案」。这一页没有【保存】按钮：每一项选好就存下，马上生效。打开 API 付费、关掉大公司岗位这类会花钱或会移除岗位的，会先请你确认一次。", "How your materials are written, how you apply, which AI does it. Your experience and contact details are in Profile. There is no Save button on this page: each choice is kept as soon as you make it. The ones that cost money or remove jobs (paying for the API, turning off big-company jobs) ask you to confirm first.")}</p>
+      {/* what setting up left open here (lib/setup.ts), with links */}
+      <SetupReminder locale={locale} where="settings" hushed={setup.hushed} items={setup.left} />
       <Sections cookie={SETTINGS_OPEN}>
         <SectionGroup id="group-applying" title={t("投递", "Applying")}>
           <Section {...at("apply-auth")} title={t("投递授权", "What you let it do")} summary={APPLY_AUTH[auth][locale]}>
@@ -105,7 +110,7 @@ export default async function Settings() {
             missing={unanswered && t(`还差：${unanswered}`, `Still needed: ${unanswered}`)}>
             <p className={about}>{t("很多申请表都会问这几题。在这里定一次，以后每张表都按它准备答案，并且每次都标黄，让你提交前核对。选项对不上时不会硬选，会留空给你。",
               "Many application forms ask these. Set them once: every form's answers are prepared from them and marked in yellow for you to check before you submit. When no option matches, the question is left blank for you.")}</p>
-            <StandardAnswers locale={locale} legal={legal} visa={p.visa_status ?? null} f1Work={f1Work(p.onboarding)} needsSponsor={p.needs_sponsor ?? null} voluntary={voluntaryOf(p.onboarding)} />
+            <StandardAnswers locale={locale} legal={legal} visa={p.visa_status ?? null} f1Work={f1Work(p.onboarding)} needsSponsor={p.needs_sponsor ?? null} voluntary={voluntaryOf(p.onboarding)} chosen={voluntaryAnswered(p.onboarding)} />
           </Section>
           {/* the common questions every form asks again (expected salary, earliest start, relocating ...): saved once, used on every form; the summary says how many */}
           <Section {...at("your-answers")} title={t("你的答案", "Your answers")} summary={`${t("薪资、到岗、搬家等", "Salary, start date, relocating …")} · ${saved.count ? t(`${saved.count} 题已设`, `${saved.count} set`) : t("都照默认做法", "All on the default way")}`}
