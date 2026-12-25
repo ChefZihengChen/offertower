@@ -85,7 +85,7 @@ function SavedRow({ locale, job, quota, ai, alone }: { locale: Locale; job: Save
   const closed = s.stage === "closed";
   const idle = canSave(s.stage, s.saved);
   return (
-    <li data-saved-row={job.cardId} className={`flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:gap-4 sm:py-3 ${closed ? "bg-slate-50" : ""}`}>
+    <li data-saved-row={job.cardId} className={`flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:gap-4 sm:py-3 ${closed ? "bg-slate-50" : ""}`}>
       <Link href={job.href} className={`block min-w-0 rounded-sm sm:flex-1 ${focusRing}`}>
         <p className="font-medium break-words">{companyWord(t, job.company)}{job.sample && <SampleTag locale={locale} className="ml-2" />}</p>
         <p className="text-sm break-words text-slate-700">{job.title}</p>
@@ -93,13 +93,14 @@ function SavedRow({ locale, job, quota, ai, alone }: { locale: Locale; job: Save
         {job.stopped && s.stage === "idle" && <p data-chat-stopped className="mt-1 text-sm text-amber-800">{s.chat ? t("对话里的 AI 没写完，可以接着在对话里说，或点【改由网页来做】。", "Your AI did not finish this in the chat. Go on in the chat, or press \"Do it from the web page\".")
               : t("对话里的 AI 没写完，可以接着在对话里说，或点【定制材料】。", "Your AI did not finish this in the chat. Go on in the chat, or press \"Tailor materials\".")}</p>}
       </Link>
-      <div className="flex flex-col gap-x-4 gap-y-2 sm:shrink-0 sm:flex-row-reverse sm:items-center">
-        <div className={`${idle && !closed && !s.refused && job.url ? "grid grid-cols-2" : "flex flex-col"} gap-2 sm:flex sm:flex-row sm:items-start`}>
+      {/* the buttons on the line of the company (32px on its 24px line: -mt-1), all of them on one top line, as in the job library */}
+      <div className="flex flex-col gap-x-4 gap-y-2 sm:-mt-1 sm:shrink-0 sm:flex-row-reverse sm:items-start">
+        <div className={`${idle && !closed && !s.refused && job.url ? "grid grid-cols-2" : "flex flex-col"} items-start gap-2 sm:flex sm:flex-row sm:items-start`}>
           {job.url && !closed && <a href={job.url} target="_blank" rel="noreferrer" aria-label={t(`打开链接：${name}`, `Open link: ${name}`)} className={`${btn.secondarySm} whitespace-nowrap`}>{t("打开链接 ↗", "Open link ↗")}</a>}
           <TailorButton locale={locale} stage={s.stage} auto={s.auto} cardId={s.cardId} sample={job.sample && idle} made={job.made} busy={s.busy} starting={s.starting} refused={s.refused} ai={ai} about={[job.company, job.title].filter(Boolean).join(" · ")}
             posting={job.url} tone={alone ? "primary" : "secondary"} className="w-full sm:w-auto" chat={s.chat} chatPaused={s.chatPaused} onTakeOver={() => void s.takeOver()} onTailor={() => void s.tailor()} onPause={() => void s.pause()} onResume={() => void s.resume()} onUndo={() => void s.undo()} />
         </div>
-        {idle && <button type="button" onClick={() => void out()} aria-label={t(`取消收藏：${name}`, `Remove from saved: ${name}`)} className={`${btn.secondarySm} self-start whitespace-nowrap sm:self-center`}><span aria-hidden className="text-amber-700">★</span>{t("取消收藏", "Remove from saved")}</button>}
+        {idle && <button type="button" onClick={() => void out()} aria-label={t(`取消收藏：${name}`, `Remove from saved: ${name}`)} className={`${btn.secondarySm} self-start whitespace-nowrap`}><span aria-hidden className="text-amber-700">★</span>{t("取消收藏", "Remove from saved")}</button>}
       </div>
     </li>
   );

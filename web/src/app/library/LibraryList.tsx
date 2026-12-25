@@ -34,6 +34,8 @@ const without = <T,>(o: Record<string, T>, key: string) => Object.fromEntries(Ob
 const nameOf = (r: Row) => realCompany(r.company) || r.title || "";
 const aboutOf = (r: Row) => [realCompany(r.company), r.title].filter(Boolean).join(" · ");
 // the first of the user's target places (states, or "remote") this job is in: shown first in the job's place
+/** the "·" in front of a part of a card's second line, in the middle of its 20px margin (see the line itself) */
+const dot = "relative before:absolute before:-left-3 before:text-slate-400 before:content-['·']";
 const preferFor = (j: Row, targets: string[]) => targets.find((s) => (s === "remote" ? j.workplace === "remote" : (j.states ?? []).includes(s)));
 
 // The list of the job library (设计 2.6–2.11): its head (how many, the sort, "看不合适的"), the rows, and the pages.
@@ -205,13 +207,15 @@ function LibraryRowView({ locale, row: r, quota, targets, back, reasons, open, o
 
   if (bar) return (
     <li data-job-row={r.job_key} data-skipped-bar style={bar.height ? { minHeight: `${bar.height}px` } : undefined} className="rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      {/* items-start and the button pulled up: "撤销" stays on the first 20px line when the words wrap (a phone) */}
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
         <p className="min-w-0 flex-1 text-sm text-slate-900">
           <span className={`${tag.neutral} mr-2`}>{t("已标为不合适", "Marked not a fit")}</span>
-          <span className="font-medium">{companyWord(t, company)}</span> · {r.title}
+          {/* a no-break space before the "·": when the line breaks, the dot stays with the company instead of starting the next line */}
+          <span className="font-medium">{companyWord(t, company)}</span>{"\u00a0·"} {r.title}
           {bar.wasSaved && <span className="text-slate-600" data-left-saved>{t("。也从收藏夹里拿掉了，撤销就回去。", ". Also taken out of Saved; Undo puts it back.")}</span>}
         </p>
-        <button type="button" data-undo={r.job_key} onClick={onUndo} disabled={bar.undoing} aria-busy={bar.undoing} aria-label={t(`撤销：${aboutOf(r)}`, `Undo: ${aboutOf(r)}`)} className={btn.secondarySm}>{t("撤销", "Undo")}</button>
+        <button type="button" data-undo={r.job_key} onClick={onUndo} disabled={bar.undoing} aria-busy={bar.undoing} aria-label={t(`撤销：${aboutOf(r)}`, `Undo: ${aboutOf(r)}`)} className={`${btn.secondarySm} -mt-2.5 sm:-mt-1.5`}>{t("撤销", "Undo")}</button>
       </div>
       <div role="group" aria-label={t("为什么不合适？可以不选", "Why is it not a fit? You may skip this")} className="mt-2 flex flex-wrap items-center gap-1.5">
         <span aria-hidden className="mr-1 text-xs text-slate-600">{t("为什么不合适？可以不选：", "Why is it not a fit? You may skip this:")}</span>
@@ -251,25 +255,33 @@ function LibraryRowView({ locale, row: r, quota, targets, back, reasons, open, o
               <span className="font-semibold text-slate-900">{companyWord(t, company)}</span>
               <span aria-hidden className="hidden text-slate-400 sm:inline">·</span>
               <span className="text-slate-800">{r.title}</span>
-              {sample ? <SampleTag locale={locale} /> : r.isNew && <span className={tag.info} data-new>{t("新", "New")}</span>}
+              {/* -top-0.5: on the baseline the small pill sat 2px under the middle of the 24px line */}
+              {sample ? <SampleTag locale={locale} /> : r.isNew && <span className={`${tag.info} relative -top-0.5`} data-new>{t("新", "New")}</span>}
             </span>
-            <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-600">
-              <span>{salary || t("未写薪资", "Pay not stated")}</span>
-              <Place job={r} locale={locale} prefer={preferFor(r, targets)} className="max-w-xs truncate before:mr-2 before:text-slate-400 before:content-['·']" />
-              {r.age && <span className="before:mr-2 before:text-slate-400 before:content-['·']">{r.age}</span>}
-              <SponsorTag job={r} locale={locale} />
+            {/* every part keeps 20px in front of it (ml-5), the "·" drawn in the middle of that room; the line is pulled 20px left
+                inside a clipping box, so a part that wraps to the start of a line has its "·" cut off instead of leading the line */}
+            <span className="mt-1 block overflow-hidden text-sm text-slate-600">
+              <span className="-ml-5 flex flex-wrap items-center gap-y-1 *:ml-5">
+                <span>{salary || t("未写薪资", "Pay not stated")}</span>
+                <span className={`min-w-0 empty:hidden ${dot}`}><Place job={r} locale={locale} prefer={preferFor(r, targets)} className="block max-w-xs truncate" /></span>
+                {r.age && <span className={dot}>{r.age}</span>}
+                <SponsorTag job={r} locale={locale} />
+              </span>
             </span>
             {/* no profile yet: there is nothing of the user's to say why ("符合你的求职条件" would not be true) */}
             {reasons && r.reason && pick(locale, r.reason) && <span className="mt-1.5 block text-sm text-slate-600">{pick(locale, r.reason)}</span>}
             <span className="mt-1 inline-block text-sm text-blue-700 underline underline-offset-2">{open ? t("收起 ▴", "Less ▴") : t("详情 ▾", "Details ▾")}</span>
           </button>
         </div>
-        <div className="flex shrink-0 flex-col gap-1 sm:max-w-sm sm:items-end">
+        {/* sm:-mt-1: the 32px buttons centred on the 24px line of the company and title. "不合适" stands on the same line, to
+            their left (a link alone under them stood between two lines of text), its top level with theirs, so it stays on the first line
+            also when the buttons' side grows taller ("你的 AI 在做" with its own line under); a sentence under the buttons keeps them in a column */}
+        <div className={`flex shrink-0 flex-col gap-1 sm:-mt-1 ${undecided ? "sm:max-w-md sm:flex-row-reverse sm:items-start sm:gap-4" : "sm:max-w-sm sm:items-end"}`}>
           <JobButtonsView locale={locale} job={job} s={s} sample={sample} className="sm:justify-end" appliedOn={r.appliedOn} />
           {s.stage === "ready" && <p className="text-sm text-slate-600 sm:text-right" data-ready-note>{t("材料写好了，去检查后投递", "Materials are done: check them, then apply")}</p>}
           {undecided && (
             <button type="button" data-skip={r.job_key} onClick={() => onSkip(s.saved)} aria-label={t(`不合适：${aboutOf(r)}`, `Not a fit: ${aboutOf(r)}`)}
-              className={`min-h-10 self-start whitespace-nowrap text-sm sm:min-h-8 sm:self-end ${btn.text}`}>{t("不合适", "Not a fit")}</button>
+              className={`min-h-10 self-start whitespace-nowrap text-sm sm:min-h-8 ${btn.text}`}>{t("不合适", "Not a fit")}</button>
           )}
         </div>
       </div>

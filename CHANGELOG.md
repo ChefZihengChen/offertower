@@ -57,11 +57,14 @@ writing and the app checking every line against your facts.
   your profile (sponsorship need, status, roles, places), best match first, 30 to a page, with each employer's past
   H-1B filing record. Search by title or company; filter by place, sponsorship, direction and level; "Only jobs I
   haven't handled" hides the ones you saved, tailored, applied to or marked "Not a fit" (`todo=1` in the address).
-  There is no daily limit and no daily goal. Ships with 50 fictional sample jobs. Add a job by pasting a link
+  There is no daily limit and no daily goal. The match score gives part of the direction points to a job in a direction
+  near one you chose, and is shown on an easier-to-read scale (10 × the square root of the parts added up; same order).
+  Ships with 50 fictional sample jobs. Add a job by pasting a link
   (Greenhouse, Lever, Ashby) or the posting.
   **岗位库**（"岗位库"页，`/library`）取代了每日列表和搜岗位：所有适合你档案（要不要担保、身份、方向、地点）的在招岗位，
   匹配度从高到低，每页 30 个，显示雇主过去的 H-1B 申报记录。可以搜职位和公司，按地点、担保、方向、级别筛；勾上
   "只看还没处理的"，收藏过、定制过、投过、标了不合适的岗位就不再出现（地址里是 `todo=1`）。没有每日限额，也没有每日目标。
+  匹配分里，和你选的方向相近的岗位也拿一部分方向分；显示的分数换算成更直观的刻度（各项合计开平方乘 10，顺序不变）。
   附带 50 个虚构样例岗位。可以贴链接（Greenhouse、Lever、Ashby）或 JD 全文添加岗位。
 - A **Settings** page holds every choice that is not about what the resume says: what the AI and extension may do,
   standard form answers, the AI tool, billing, big-company jobs, email tracking and language. Old `/profile#…` links to
@@ -125,6 +128,13 @@ writing and the app checking every line against your facts.
   插件 0.6.1：它标红留给你的框，你填好就变绿，删掉又变红；表上原来就有的答案，你一改就不再写「请检查」；
   Greenhouse 提交后的感谢页会记成「已投」；「在这里工作过吗」按你的经历答，岗位编号从 JD 抄，自愿题（新增 LGBTQ+、东亚裔等细分和「从没服过兵役」）用你建档或在设置里给的答案，标黄。更新后要在
   `chrome://extensions` 里重新加载。
+- Layout alignment pass: the logo, page titles and footer now share one left and right edge at every width; buttons,
+  tags and the "Not a fit" link line up with the first line of the job they belong to (job library, Saved, Ready to
+  apply, Applications, AI activity, Settings, Profile); dialog close buttons sit in the same corner. Extension 0.6.2:
+  the coloured dots in the side panel sit level with their line. Reload it in `chrome://extensions` after updating.
+  界面对齐：Logo、页面标题和页脚在各种宽度下左右边缘对齐；按钮、标签和「不合适」跟它所属岗位的第一行对齐（岗位库、收藏夹、
+  等待投递、投递跟进、AI 记录、设置、我的档案）；弹窗的关闭按钮位置统一。插件 0.6.2：侧边面板里的彩色圆点和文字行对齐。
+  更新后要在 `chrome://extensions` 里重新加载。
 - The pipeline says so when no job board can be reached, instead of reporting an empty success; Windows and Codex
   notes. (#8)
   一个招聘页都连不上时，抓取会明说，不再报"成功 0 个"；补了 Windows 和 Codex 的说明。(#8)

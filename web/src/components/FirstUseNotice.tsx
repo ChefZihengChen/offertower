@@ -81,7 +81,8 @@ function NoticeDialog({ locale, firstUse, onClose }: { locale: Locale; firstUse:
             ? t("开始前，30 秒看懂它怎么工作", "Before you start: how it works, in 30 seconds")
             : t("它怎么工作", "How it works")}</h2>
           {/* the header's language switch is behind the dimmed page: the first-use notice carries its own */}
-          {firstUse && <LangToggle />}
+          {/* -mt-1: the 32px switch centred on the title's first line */}
+          {firstUse && <div className="-mt-1 shrink-0"><LangToggle /></div>}
           {!firstUse && (
             <button type="button" onClick={onClose} aria-label={t("关闭", "Close")} className="-mr-1 rounded-md px-2 py-0.5 text-xl leading-none text-slate-500 hover:bg-slate-100">×</button>
           )}

@@ -123,7 +123,7 @@ export function MailFailDialog({ locale, skip }: { locale: Locale; skip: boolean
         <div className="fixed inset-0 z-50 grid items-end bg-slate-900/50 p-4 sm:items-center sm:justify-items-center print:hidden" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
           <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={title} data-mail-fail-dialog className="relative w-full max-w-md justify-self-center rounded-xl bg-white p-5 shadow-xl">
             <button type="button" onClick={close} aria-label={t("关闭", "Close")}
-              className="absolute right-2 top-2 inline-flex h-10 w-10 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600">×</button>
+              className="absolute right-3 top-3 inline-flex h-10 w-10 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600">×</button>
             <h2 id={title} className="pr-8 text-base font-semibold text-slate-900">{dialogTitle(t, r.startedAt, shownAt)}</h2>
             <p className="mt-2 text-sm leading-6 text-slate-700">{failText(t, r.reason, toolName(s.tools, r.tool || s.tool), s.time)}</p>
             <div className="mt-4 flex flex-wrap justify-end gap-2">

@@ -8,6 +8,7 @@ import type { Locale } from "@/lib/i18n";
 import { pick, tFor } from "@/lib/i18n";
 import { daysAgo, DEGREE, EMPLOYMENT, FUNCTION, lab, OPT_TAG, optWelcome, pay, SENIORITY, SPONSOR, TONE_CLASS, WORKPLACE } from "@/lib/labels";
 import { placeText } from "@/lib/place";
+import { curveScore } from "@/lib/score-curve";
 import type { CustomJob, Job, SponsorDetail } from "@/lib/types";
 
 export function SponsorBadge({ status, locale }: { status: string | null | undefined; locale: Locale }) {
@@ -79,8 +80,16 @@ function place(job: Job, locale: Locale) {
 const placeHasRemote = (job: Job, locale: Locale) => job.workplace === "remote" && place(job, locale).includes("Remote");
 
 /** How a match score is made, part by part (lib/match.ts score: direction 30, skills 30, level 20, place 10, major 10, less
- *  what the user's earlier "not a fit" marks on similar jobs, with or without a reason, and the posting's age take off). Only the parts the row was given are listed. */
-export type ScoreParts = { role?: number; skills?: number; level?: number; place?: number; major?: number; penalty?: number; age?: number };
+ *  what the user's earlier "not a fit" marks on similar jobs, with or without a reason, and the posting's age take off). Only the parts the row was given are listed.
+ *  The parts add up to the raw score; the score shown is its curve (lib/score-curve.ts), and the line under the parts says both. */
+export type ScoreParts = { role?: number; skills?: number; level?: number; place?: number; major?: number; penalty?: number; age?: number; raw?: number };
+
+/** The parts added up as match.ts adds them (kept in `raw` since the shown score is a curve of it; worked out for older rows). */
+function rawOf(parts: ScoreParts) {
+  if (typeof parts.raw === "number") return parts.raw;
+  const sum = (parts.role ?? 0) + (parts.skills ?? 0) + (parts.level ?? 0) + (parts.place ?? 0) + (parts.major ?? 0) - (parts.penalty ?? 0);
+  return Math.max(0, Math.round(Math.max(0, Math.min(100, sum))) - (parts.age ?? 0));
+}
 
 function HowScored({ parts, locale }: { parts: ScoreParts; locale: Locale }) {
   const t = tFor(locale);
@@ -98,7 +107,10 @@ function HowScored({ parts, locale }: { parts: ScoreParts; locale: Locale }) {
         {!!parts.penalty && <li>{t("你标过相似的岗位不合适", "You marked similar jobs not a fit")} <b className="font-medium">−{parts.penalty}</b></li>}
         {!!parts.age && <li>{t("发布得久", "Posted a while ago")} <b className="font-medium">−{parts.age}</b></li>}
       </ul>
-      <p className="mt-1 text-xs text-slate-500">{t("估算，只用来排顺序。", "An estimate, used only for the order.")}</p>
+      <p className="mt-1 text-xs text-slate-500">
+        {t(`各项合计 ${rawOf(parts)}，换算后显示 ${curveScore(rawOf(parts))}（只调整刻度，顺序不变）。估算，只用来排顺序。`,
+          `The parts add up to ${rawOf(parts)}, shown as ${curveScore(rawOf(parts))} (only the scale changes, not the order). An estimate, used only for the order.`)}
+      </p>
     </section>
   );
 }
@@ -182,7 +194,8 @@ export function JobDetail({ job, custom, score, reason, matched, locale, compact
               {job.parse_source === "rules" && <span className="ml-2 font-normal normal-case text-slate-500">{t("规则粗读，AI 还没读过，可能有误", "read by rules, not yet by an AI; may be off")}</span>}
             </h4>
             {job.summary && <p className="mb-1 text-sm text-slate-700">{job.summary}</p>}
-            <dl>
+            {/* -mb-1: the rows' own 4px under the last one; the next section then starts 12px under it, as everywhere here */}
+            <dl className="-mb-1">
               <Row label={t("职能", "Function")}>{lab(locale, FUNCTION, job.function)}</Row>
               <Row label={t("级别", "Level")}>{lab(locale, SENIORITY, job.seniority)}</Row>
               <Row label={t("类型", "Type")}>{job.employment_type !== "unclear" ? lab(locale, EMPLOYMENT, job.employment_type) : ""}</Row>
@@ -199,7 +212,7 @@ export function JobDetail({ job, custom, score, reason, matched, locale, compact
           </section>
           {inRow && parts && !insufficient && <HowScored parts={parts} locale={locale} />}
           {/* the link comes from the hiring system or the pipeline's file: only a web address is shown */}
-          {/^https?:\/\//i.test(job.url ?? "") && <a href={job.url} target="_blank" rel="noreferrer" className="inline-block text-sm text-blue-700 underline">{t("看原帖", "View the posting")}</a>}
+          {/^https?:\/\//i.test(job.url ?? "") && <a href={job.url} target="_blank" rel="noreferrer" className="block w-fit text-sm text-blue-700 underline">{t("看原帖", "View the posting")}</a>}
         </>
       )}
     </div>

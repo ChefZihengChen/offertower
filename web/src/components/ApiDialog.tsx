@@ -57,7 +57,7 @@ export function ApiDialog({ docVersion, cap0, updated, onClose, onDone }: {
         <div className="flex items-start gap-2">
           <h2 ref={title} id="oj-api-title" tabIndex={-1} className="text-base font-semibold text-slate-900 focus:outline-none">{t("打开前，先看这三条", "Before you turn this on")}</h2>
           <button type="button" onClick={onClose} aria-label={t("关上，不打开", "Close without turning on")}
-            className={`ml-auto inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-lg text-slate-600 hover:bg-slate-100 sm:h-8 sm:w-8 ${focusRing}`}>×</button>
+            className={`-mt-2 ml-auto inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-lg text-slate-600 hover:bg-slate-100 sm:-mt-1 sm:h-8 sm:w-8 ${focusRing}`}>×</button>
         </div>
         {updated && <p className="mt-1 text-sm text-blue-800">{t(`说明在 ${docVersion} 更新了。`, `The guide changed on ${docVersion}.`)}</p>}
         <ol className="mt-3 space-y-2 text-sm leading-6 text-slate-800">

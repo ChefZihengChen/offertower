@@ -177,7 +177,8 @@ export function Facts({ locale, facts, oldDates, lacking }: { locale: Locale; fa
   const failed = (id: number | null) => err && err.id === id
     ? <p role="alert" className="mt-2 rounded-md bg-rose-50 p-2 text-sm text-rose-800">{err.text}</p> : null;
   const form = (d: Draft) => <FactForm key={d.id ?? d.slot} locale={locale} d={d} own={own} places={places} busy={busy} onSave={(x) => void save(x)} onCancel={close} />;
-  const small = "shrink-0 text-xs underline disabled:opacity-40";
+  // leading-5: 12px words on a 20px line, so they stand on the middle of the 14px line of the fact beside them
+  const small = "shrink-0 text-xs leading-5 underline disabled:opacity-40";
   const amber = "mt-1 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-900";
 
   /** What the user is asked before a change that touches the facts under this one. */
@@ -269,7 +270,7 @@ export function Facts({ locale, facts, oldDates, lacking }: { locale: Locale; fa
         <div className="flex flex-wrap items-start gap-x-3 gap-y-1 sm:flex-nowrap">
           <div className="min-w-0 flex-1 basis-full sm:basis-auto">
             {place && line ? <><p className="font-medium">{line}</p><p className="text-slate-600">{f.content.statement}</p></>
-              : <><p>{part && <span aria-hidden className="text-slate-400">· </span>}{f.content.statement}</p>
+              : <><p className={part ? "pl-2 -indent-2" : ""}>{part && <span aria-hidden className="text-slate-400">· </span>}{f.content.statement}</p>
                 {!part && line && <p className="text-xs text-slate-500">{line}</p>}
                 {part && when && <p className="text-xs text-slate-500">{when}</p>}</>}
             {f.content.dates_told && (
@@ -290,8 +291,8 @@ export function Facts({ locale, facts, oldDates, lacking }: { locale: Locale; fa
             {dates(f)}
           </div>
           {extra}
-          <span className="shrink-0 text-xs text-slate-400">#{f.id}</span>
-          {f.confirmed && <span className="shrink-0 text-xs text-emerald-700">{t("已确认", "Confirmed")}</span>}
+          <span className="shrink-0 text-xs leading-5 text-slate-400">#{f.id}</span>
+          {f.confirmed && <span className="shrink-0 text-xs leading-5 text-emerald-700">{t("已确认", "Confirmed")}</span>}
           <button disabled={busy} onClick={() => open(draftOf(f))} className={`${small} text-slate-500`}>{t("改", "Edit")}</button>
           <button disabled={busy} onClick={() => void remove(f.id)} className={`${small} text-rose-600`}>{t("删", "Delete")}</button>
         </div>

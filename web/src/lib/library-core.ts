@@ -129,7 +129,7 @@ export function libraryQs(query: LibraryQuery, change: { filters?: Partial<Libra
 /** One job of the ordered list: all that ordering and paging need, nothing else (37,000 of these are held at a time). */
 export type Entry = {
   key: string;                    // job_key
-  score: number | null;           // null when the profile has no skills: the match cannot be told
+  score: number | null;           // the RAW score (match.ts Scored.raw: the order; the page shows its curve); null when the profile has no skills
   at: string;                     // the date the job is listed under, YYYY-MM-DD (posted, else first seen)
   inDir: boolean;                 // the job is in a direction the user chose (or the user chose none)
   /** The company box was filled and this job's company IS what was typed (or what it is short for: "facebook" is Meta Platforms),

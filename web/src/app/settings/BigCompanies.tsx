@@ -70,8 +70,9 @@ export function BigCompanies({ locale, initial, onboarded }: { locale: Locale; i
           </p>
           <AllCompanies locale={locale} companies={x.companies} />
         </div>
-        {!on ? <button type="button" disabled={wait} onClick={() => act({ choice: "on" })} className={`${PRIMARY} w-full shrink-0 sm:w-auto`}>{busy ? "…" : t("打开，马上开始更新", "Turn on and start now")}</button>
-          : !off.counts && <button type="button" disabled={wait} onClick={off.ask} className={`${SECOND} w-full shrink-0 sm:w-auto`}>{off.busy ? "…" : t("关掉", "Turn off")}</button>}
+        {/* -mt-[7px]: the 34px button centred on the 20px first line */}
+        {!on ? <button type="button" disabled={wait} onClick={() => act({ choice: "on" })} className={`${PRIMARY} w-full shrink-0 sm:-mt-[7px] sm:w-auto`}>{busy ? "…" : t("打开，马上开始更新", "Turn on and start now")}</button>
+          : !off.counts && <button type="button" disabled={wait} onClick={off.ask} className={`${SECOND} w-full shrink-0 sm:-mt-[7px] sm:w-auto`}>{off.busy ? "…" : t("关掉", "Turn off")}</button>}
       </div>
       {on && (
         <label className="mt-2 flex min-h-11 w-fit cursor-pointer items-center gap-2 sm:min-h-8">

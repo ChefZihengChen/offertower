@@ -2,9 +2,11 @@
 // pages, the snapshot key and the snapshot cache. No database. Run with `npm test`.
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { loadMatch } from "./match-load.mjs";
 
-const { M } = await loadMatch(async () => []);
+const { M, L } = await loadMatch(async () => []);
 const C = await import("../src/lib/library-core.ts");
 
 const q = (s) => C.readLibraryQuery(new URLSearchParams(s));
@@ -129,19 +131,56 @@ const NO_FB = { companies: new Set(), functions: new Map(), states: new Map(), t
 const job = (over = {}) => ({ job_key: "j", company: "Acme", title: "Data Analyst", function: "marketing", states: ["NY"], skills: ["SQL", "Python"], skills_preferred: [], majors: [],
   seniority: "entry", employment_type: "full_time", exp_min: null, workplace: "onsite", sponsor_status: "no_record", sponsor_detail: {}, posted: "2026-12-10", first_seen: "2026-12-10", ...over });
 
-test("a job outside the user's directions: 0 direction points, and the rest of the score as match.ts gives it", () => {
+test("a job outside the user's directions: 0 direction points when unrelated, and the rest of the score as match.ts gives it", () => {
   const p = profile(["data_analytics"]);
   const me = M.meOf(p, [{ kind: "project", content: { statement: "SQL and Python" } }], TODAY);
-  const j = job();
+  const j = job({ function: "legal_compliance" });
   const s = M.score(j, p, me, NO_FB, TODAY);
-  assert.equal(s.parts.role, 12, "without the option score() still gives such a job 12 (the daily feed's candidates are all in a direction)");
+  assert.equal(s.parts.role, 20, "without the option score() gives such a job 20 (the daily feed's candidates are all in a direction, this one by its second function)");
   const out = M.score(j, p, me, NO_FB, TODAY, { inDirection: false });
   assert.equal(out.parts.role, 0);
-  assert.equal(out.base, s.base - 12);
-  assert.equal(out.score, s.score - 12);
-  assert.deepEqual({ ...out.parts, role: 12 }, s.parts);
+  assert.equal(out.base, s.base - 20);
+  assert.equal(out.raw, s.raw - 20);
+  assert.equal(out.score, M.curveScore(out.raw));
+  assert.deepEqual({ ...out.parts, role: 20, raw: s.raw }, s.parts);
   assert.equal(out.reason.en, s.reason.en);
-  assert.equal(s.parts.role, 12, "the scored object is not changed");
+  assert.equal(s.parts.role, 20, "the scored object is not changed");
+});
+
+test("a job outside the user's directions but near one gets part of the direction points, and the reason says so", () => {
+  const me = (p) => M.meOf(p, [{ kind: "project", content: { statement: "SQL and Python, Figma, PRDs" } }], TODAY);
+  const at = (fn, targets) => { const p = profile(targets); return M.score(job({ function: fn }), p, me(p), NO_FB, TODAY, { inDirection: false }); };
+  // a product designer for a user who chose product management: close; for one who chose data analytics: unrelated
+  const close = at("design", ["product_management"]);
+  assert.equal(close.parts.role, 18);
+  assert.match(close.reason.zh, /和你选的产品经理方向相近/);
+  assert.match(close.reason.en, /Close to product management, a direction you chose/);
+  assert.equal(at("design", ["data_analytics"]).parts.role, 0);
+  // marketing overlaps data analytics; the nearest of several directions counts (close before overlap)
+  const overlap = at("marketing", ["data_analytics"]);
+  assert.equal(overlap.parts.role, 10);
+  assert.match(overlap.reason.zh, /和你选的数据分析方向有部分重叠/);
+  assert.equal(at("marketing", ["data_analytics", "communications_content"]).parts.role, 18);
+  // both ways round
+  assert.equal(at("product_management", ["design"]).parts.role, 18);
+  // no direction read from the posting: a little; "other": unrelated
+  assert.equal(at(null, ["data_analytics"]).parts.role, 5);
+  assert.equal(at("other", ["data_analytics"]).parts.role, 0);
+  // unrelated, near, close, second, same: in that order
+  const p = profile(["product_management"]);
+  const pts = ["legal_compliance", "marketing", "design"].map((fn) => at(fn, ["product_management"]).raw);
+  pts.push(M.score(job({ function: "legal_compliance" }), p, me(p), NO_FB, TODAY).raw, M.score(job({ function: "product_management" }), p, me(p), NO_FB, TODAY).raw);
+  for (let i = 1; i < pts.length; i++) assert.ok(pts[i] > pts[i - 1], `${pts}`);
+});
+
+test("every pair of near directions names directions that exist", () => {
+  const fns = Object.keys(L.FUNCTION).filter((f) => f !== "other");
+  for (const a of fns) for (const b of fns) assert.equal(L.directionNear(a, b), L.directionNear(b, a), `${a} / ${b} both ways`);
+  const src = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "lib", "labels.ts"), "utf8");
+  const table = src.slice(src.indexOf("const NEAR:"), src.indexOf("const NEAR_MAP"));
+  const named = [...table.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]).filter((x) => x !== "close" && x !== "overlap");
+  assert.ok(named.length > 80);
+  for (const n of named) assert.ok(fns.includes(n), `${n} is a direction`);
 });
 
 test("a job in a direction, or a user who chose none, keeps the score match.ts gives", () => {
@@ -150,7 +189,7 @@ test("a job in a direction, or a user who chose none, keeps the score match.ts g
   const first = M.score(job({ function: "data_analytics" }), p, me(p), NO_FB, TODAY);
   assert.equal(first.parts.role, 30);
   assert.deepEqual(M.score(job({ function: "data_analytics" }), p, me(p), NO_FB, TODAY, { inDirection: false }), first, "its own function: 30 either way");
-  // the job's second function: in the direction (the SQL says so), 12 as before
+  // the job's second function: in the direction (the SQL says so), 20
   const second = M.score(job(), p, me(p), NO_FB, TODAY);
   assert.deepEqual(M.score(job(), p, me(p), NO_FB, TODAY, { inDirection: true }), second);
   const none = profile([]);
@@ -164,8 +203,10 @@ test("the score never goes below 0 or above 100 and the age points still come of
   const me = M.meOf(p, [], TODAY);
   const fb = { ...NO_FB, functions: new Map([["marketing", 30]]) };
   const out = M.score(job({ posted: "2026-04-01", first_seen: "2026-04-01" }), p, me, fb, TODAY, { inDirection: false });
-  assert.ok(out.score >= 0 && out.base >= 0 && out.base <= 100);
-  assert.equal(out.score, Math.max(0, out.base - out.parts.age));
+  assert.ok(out.score >= 0 && out.score <= 100 && out.base >= 0 && out.base <= 100);
+  assert.equal(out.raw, Math.max(0, out.base - out.parts.age));
+  assert.equal(out.parts.raw, out.raw);
+  assert.equal(out.score, M.curveScore(out.raw));
 });
 
 // ---------------------------------------------------------------- pages

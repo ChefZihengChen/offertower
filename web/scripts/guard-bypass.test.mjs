@@ -39,6 +39,7 @@ const ALLOWED = {
   "src/lib/extra-read.mjs": ["fetch"],                          // the big-company reader, in a child process (Node 20 cannot load outbound.ts there): the parent checks the host first (preflight, "public-data"), registers the process with the guard, one host, no redirect, GET only
   "src/lib/extra-fill.ts": ["process"],                         // asks `python --version` (no network); the reader itself is started by extra.ts
   "src/lib/extra.ts": ["process"],                              // starts the reader as a child process; extra-fill.ts registers it with the guard (stop ends it)
+  "src/lib/old-resume.ts": ["process"],                         // reads the text out of the user's uploaded PDF on this computer (macOS PDFKit through osascript, or pdftotext): no network, PATH only in its environment, 20 s limit
   "src/lib/labels.ts": ["fetch"],                               // browser code: the page's own calls to this app
 };
 

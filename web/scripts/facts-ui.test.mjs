@@ -81,9 +81,13 @@ test("the profile page: groups, what belongs where, merge, missing dates", { tim
   await F.locator("form textarea").fill("Answered 30 data requests");
   await F.locator("form").getByRole("button", { name: "保存" }).click();
   await F.getByText("Answered 30 data requests").waitFor();
-  // (the list is drawn again from the server a moment after the sentence first shows: wait for the row under its job, then count)
-  await F.locator("li").filter({ hasText: "Answered 30 data requests" }).locator(`[data-fact="${solo}"]`).first().waitFor({ timeout: 10000 });
-  assert.equal(await F.locator("li").filter({ hasText: "Answered 30 data requests" }).locator(`[data-fact="${solo}"]`).count(), 1);
+  // (the list is drawn again from the server a moment after the sentence first shows, and under load the row can be between two
+  // drawings when it is counted: wait for the row under its job, then give the count up to 5 s to settle on exactly one)
+  const soloRow = () => F.locator("li").filter({ hasText: "Answered 30 data requests" }).locator(`[data-fact="${solo}"]`);
+  await soloRow().first().waitFor({ timeout: 10000 });
+  let rows = await soloRow().count();
+  for (let i = 0; i < 50 && rows !== 1; i++) { await page.waitForTimeout(100); rows = await soloRow().count(); }
+  assert.equal(rows, 1);
 
   // the same degree twice: merge, Undo, merge
   const pair = F.locator(`[data-same-study="${ms},${date}"]`);

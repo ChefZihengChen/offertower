@@ -5,8 +5,12 @@ import { tFor, type Locale } from "@/lib/i18n";
 // "交给你的 AI": where a step needs AI, the page says which program to open and what
 // to say there, with the sentence ready to copy (spec v2, DEC-004). With cardId, the button first makes a task for
 // that job (api/tasks) and the sentence names it: "改简历 #12". The AI then works through `node oj.mjs`.
-export function HandToAi({ locale, phrase, why, cardId, taskId: t0 }: {
+export function HandToAi({ locale, phrase, why, cardId, taskId: t0, folder, live }: {
   locale: Locale; phrase?: string; why: string; cardId?: number; taskId?: number | null;
+  /** the project folder on this computer, said by name (a new user does not know which folder "this project" is) */
+  folder?: string;
+  /** the page shows the AI's progress by itself: no "refresh when it is done" */
+  live?: boolean;
 }) {
   const t = tFor(locale);
   const [taskId, setTaskId] = useState<number | null>(t0 ?? null);
@@ -39,13 +43,15 @@ export function HandToAi({ locale, phrase, why, cardId, taskId: t0 }: {
       {say ? (
         <>
           <p className="mt-2">{t("在 Claude Code、Codex 或 Antigravity 里打开这个项目文件夹，说：", "Open this project folder in Claude Code, Codex or Antigravity and say:")}</p>
+          {folder && <p className="mt-1 text-xs text-slate-600" data-folder>{t("项目文件夹：", "The project folder: ")}<code className="break-all rounded bg-white px-1 py-0.5 font-mono ring-1 ring-blue-200">{folder}</code></p>}
           <div className="mt-1.5 flex items-center gap-2">
             <code className="rounded bg-white px-2 py-1 font-mono text-base ring-1 ring-blue-200" data-say>{say}</code>
             <button type="button" onClick={() => copy(say)} className="rounded-md border border-blue-300 bg-white px-2.5 py-1 text-xs hover:bg-blue-100">
               {copied ? t("已复制", "Copied") : t("复制", "Copy")}
             </button>
           </div>
-          <p className="mt-2 text-xs text-slate-600">{t("做完后刷新这一页就能看到结果。它交上来的每一句都会先按你的事实检查一遍，编了东西的会被退回。",
+          <p className="mt-2 text-xs text-slate-600">{live ? t("它交上来的每一句都会先按你的事实检查一遍，编了东西的会被退回。", "Everything it hands in is checked against your facts first; anything made up is sent back.")
+            : t("做完后刷新这一页就能看到结果。它交上来的每一句都会先按你的事实检查一遍，编了东西的会被退回。",
             "Refresh this page when it is done. Everything it hands in is checked against your facts first; anything made up is sent back.")}</p>
         </>
       ) : (

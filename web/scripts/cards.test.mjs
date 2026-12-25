@@ -46,7 +46,8 @@ test("the one time a yes-or-no is asked again: the options of that card pass too
     for (const said of ["都答是", "Always yes"]) assert.equal(plainYesNo(key, said, "Yes"), true, `${key}: ${said}`);
     for (const said of ["都答否", "Always no"]) assert.equal(plainYesNo(key, said, "No"), true, `${key}: ${said}`);
   }
-  for (const s of ["oj-start", "oj-prefs"]) assert.match(fs.readFileSync(path.join(DIR, s, "SKILL.md"), "utf8"), /都答是 \/ Always yes、都答否 \/ Always no/);
+  // oj-start keeps it in cards.md, beside the cards (its SKILL.md points there)
+  for (const f of ["oj-start/cards.md", "oj-prefs/SKILL.md"]) assert.match(fs.readFileSync(path.join(DIR, f), "utf8"), /都答是 \/ Always yes、都答否 \/ Always no/);
 });
 
 test("the directions: the same four groups as the page, every direction once, at most four a question", () => {

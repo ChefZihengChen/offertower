@@ -105,6 +105,7 @@ Chrome 插件，支持 Greenhouse、Ashby、Lever 的申请表。在网页上点
 | agent 令牌和网页地址 | `web/.devdata/` | 永远不进 |
 | 【定制材料】写到一半的草稿 | `web/.devdata/pg`（`tasks.auto_draft`） | 永远不进 |
 | 对话里的 AI 交上去之前的草稿（含旧简历原文） | `.oj/` | 永远不进 |
+| 建档页上交的旧简历和它的文字（`old-resume.*`），给 AI 读 | `.oj/` | 永远不进 |
 | pipeline 的输出和缓存 | `pipeline/out/` 和它的缓存 | 永远不进 |
 | 数据库结构 | `db/schema.sql`、`db/parts/*.sql`、`db/local_auth.sql` | 进 |
 | 样例岗位和雇主（虚构） | `shared/sample/` | 进 |

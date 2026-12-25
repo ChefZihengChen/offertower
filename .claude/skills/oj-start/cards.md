@@ -4,22 +4,21 @@
 
 ## 怎么问
 
-1. **选择题出卡片。** Claude Code 用 `AskUserQuestion`：一次最多 4 题，每题 2–4 个选项，Other 是自带的，不用写。别的工具有同类的选择功能也用它。
+1. **选择题出卡片，一张卡片只放一道题。** Claude Code 用 `AskUserQuestion`（只放一个 question）：每题 2–4 个选项，Other 是自带的，不用写。别的工具有同类的选择功能也用它。
 2. **没有卡片功能的工具**（比如 Codex、Antigravity）：一条消息只问一题，选项编号，请用户回数字，多选回「1 3」。这时没有 4 个选项的限制：方向和州直接列全。
 3. **简答题单独一条消息，只问一件事**，不和卡片混，也不和别的简答题拼在一起。
-4. **知道的不再问。** 先看 `profile get` 的 `missing`、`ask_user` 和 `answers list`；网页上答过的、用户在对话里已经说过的（「CPT 批了」），直接存或跳过。
-5. 每张卡片答完马上存。用户关掉卡片：没答的不存，说一句「先跳过，之后在网页能补」，接着往下，不重复弹。
+4. **知道的不再问。** 每题前先看 `profile get` 的 `setup_left`（只问 `ask_in_chat` 为 true 的）、`ask_user` 和 `answers list`；网页上答过的、用户在对话里已经说过的（「CPT 批了」），直接存或跳过。同一件事只问一次，不换个说法再问。
+5. 每张卡片答完马上存。用户关掉卡片或说跳过：交 `{ "setup": { "<key>": "skip" } }`，说一句「先跳过，之后在网页能补」，接着往下，以后不再问。
 6. 不替用户选，选项上不写「推荐」，不给签证或法律意见；拿不准请他问学校的国际学生办公室。
 7. 括号里的话放进选项的说明，不放进选项文字。
 
 ## 顺序
 
-1. 抓岗位（只在 `doctor` 的 `next` 让你问时）→ 简答：旧简历 → 简答：有没有新经历
-2. 一张卡片 4 题：身份、担保、找什么、地点范围
-3. 一张卡片：身份细分或 CPT/OPT，加方向大类 → 具体方向 → 具体州（选了「挑几个州」才有）
-4. 毕业时间和抬头（简历里读到了就出核对卡片，没读到就各问一条简答）
-5. 申请表常见题：薪资、到岗、搬家、返校 → 选了才问的简答
-6. 简答：经历追问，一次一个，三四个以内
+1. 简答：旧简历（`doctor` 有 `old_resume` 就直接读，不问）→ 简答：有没有新经历 → 抓岗位（只在 `doctor` 的 `next` 让你问时）
+2. 担保 → 身份 → 身份细分或 CPT/OPT → 毕业时间 → 找什么 → 方向大类 → 具体方向 → 地点范围 → 具体州（选了「挑几个州」才有）→ 抬头。每项一张卡片；毕业时间和抬头简历里读到了就出核对卡片，没读到就各问一条简答
+3. 申请表常见题：薪资 → 到岗 → 搬家 → 返校，每题一张卡片 → 选了才问的简答
+4. 简答：经历追问，一次一个，三四个以内
+5. 自愿题（性别、种族等）和投递授权不在对话里问：你看不到也改不了，收尾时请用户去网页 `/onboarding` 第 3 步点（跳过过的给它的 `url`）
 
 ## 一、档案题（交 `profile set`）
 
@@ -55,7 +54,7 @@
 
 `target_roles`、`target_places` 是列表，一次交全：分几张卡片问的，合起来再交。
 
-**方向**（`target_roles`）：先问大类「想做哪一类工作？ / What kind of work?」，可多选。再对选中的每一类出下面两题，可多选；一次最多 4 题，放不下就再出一张。用户两题都不选也行；工具不许空着交时，加一个选项「这几个都不要 / None of these」。
+**方向**（`target_roles`）：先问大类「想做哪一类工作？ / What kind of work?」，可多选。再对选中的每一类出下面两题，可多选，每题一张卡片。用户两题都不选也行；工具不许空着交时，加一个选项「这几个都不要 / None of these」。
 
 | 大类 | 第一题 | 第二题 |
 |---|---|---|
@@ -64,7 +63,7 @@
 | 商科和职能 / Business and corporate | 金融 / 会计 `finance_accounting`；咨询 `consulting`；运营与战略 `operations` | 人力 / 招聘 `people_hr`；法务 / 合规 `legal_compliance`；供应链 / 物流 `supply_chain_logistics` |
 | 工程、医疗、教育 / Engineering, health, education | 硬件 / 机械 / 电气 `hardware_engineering`；土木 / 结构 `civil_engineering` | 医疗临床 `healthcare_clinical`；生命科学 `life_sciences`；教育 / 培训 `education_training` |
 
-**州**（`target_places`）：一张卡片 4 题，按地区，可多选。带「和」的选项两个都存；只想要其中一个，请他在 Other 里写。
+**州**（`target_places`）：先出一张卡片问哪几个地区（可多选），再对选中的每个地区各出一张，可多选。带「和」的选项两个都存；只想要其中一个，请他在 Other 里写。
 
 | 地区 | 选项 |
 |---|---|
@@ -77,7 +76,7 @@ Utah `UT` 和 Maryland `MD` 也能存，卡片放不下：问的时候说一句�
 
 ## 二、申请表常见题（交 `answers set`）
 
-`said` 写用户点的**选项文字**，一个字不改；用户回数字时，写那个数字对应的选项文字，不写数字。用户在 Other 里写了别的话，`said` 照抄他的话。选「每次我自己……」「看情况」「还没定」的不存，也不用交。
+`said` 写用户点的**选项文字**，一个字不改；用户回数字时，写那个数字对应的选项文字，不写数字。用户在 Other 里写了别的话，`said` 照抄他的话。选「每次我自己……」「看情况」「还没定」的答案不存，交 `{ "setup": { "<key>": "self" } }`（`profile set`），以后不再问。
 
 | 题 | 中文选项 | English | 交什么 |
 |---|---|---|---|
@@ -87,17 +86,19 @@ Utah `UT` 和 Maryland `MD` 也能存，卡片放不下：问的时候说一句�
 | start_date | 尽快 | As soon as possible | `"answer": "As soon as possible"` |
 | start_date | 录用后两周 | Two weeks after an offer | `"answer": "Two weeks after an offer"` |
 | start_date | 我说个日期 | A date | 问简答，`said` 用简答原话 |
-| start_date | 每次我自己答 | I answer each time | 不存 |
+| start_date | 每次我自己答 | I answer each time | `setup` 交 `"self"` |
 | relocate | 愿意 | Yes | `"answer": "Yes"` |
 | relocate | 不愿意 | No | `"answer": "No"` |
-| relocate | 看情况 | It depends | 不存 |
+| relocate | 看情况 | It depends | `setup` 交 `"self"` |
 | return_school | 回学校 | Yes | `"answer": "Yes"` |
 | return_school | 不回 | No | `"answer": "No"` |
-| return_school | 还没定 | Not decided | 不存 |
+| return_school | 还没定 | Not decided | `setup` 交 `"self"` |
 
 - 问题：期望薪资怎么填？ / How should expected pay be filled in?（按原帖范围填：取偏低的四分之一位置，原帖没写范围就留给你）；最早什么时候能到岗？ / When can you start?；愿意为工作搬家吗？ / Willing to relocate for work?（愿意、不愿意：以后每张表都这样答）；实习结束后回学校继续读吗？ / Going back to school after the internship?
 - 返校**只问找实习的**（`seeking` 是 `internship` 或 `both`，而且还没毕业）。
 - 选项文字别加长：「不愿意，每张表都答否」会被拒（`not_plain`）。解释放在说明里。
+
+**搬家、返校被拒：** 只有 `said` 是对**这一题**干干净净的一个"是"或"否"才收（"愿意"、"可以"、"都可以"、"yes"、"不愿意搬家"），而且方向要和 `answer` 一致。多了任何别的话（地方、"只"、"但是"、"除外"、"看情况"、"应该"、"公司报销就行"）都不收：`answers set` 拒收 `not_plain`，什么也没存。这时再出一张卡片："这题每张表都答是，还是都答否？"选项：都答是 / Always yes、都答否 / Always no、有条件，每次自己答 / It depends（答案不存，交 `{ "setup": { "<key>": "self" } }`）。他明确答了"都答是"、"都答否"、"always yes"、"回"、"不回"之类，就把他这句话原样当 `said` 再存（答"是"还是"否"，`answer` 跟着他的意思）；他说有条件，答案不存，交 `{ "setup": { "<key>": "self" } }`（`profile set`），告诉他"申请表上遇到会留给你自己答"。**只问这一次**：再问之后还被拒，就别再问、别换说法硬交，答案不存，同样交 `"self"`，告诉他"这题以后每次留给你自己答；想存的话到「设置 › 你的答案」（/settings#your-answers）自己点"。夜班（`night_shift`）和周末（`weekend_work`）是两题，他只说了一种就只存那一种；两种都说了才各存一份。傍晚、节假日不属于这两题，不要存进去；他说的是这些，就告诉他"这类题申请表上会留给你自己答"。他一句话一半是、一半否（"周末可以，夜班不行"）：拆成两份，每份各用自己那半句当 `said`（`周末可以` 存周末的 Yes，`夜班不行` 存夜班的 No）。
 
 ## 三、简答题（一条消息一件事）
 

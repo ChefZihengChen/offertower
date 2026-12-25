@@ -158,6 +158,7 @@ site's cookies.
 | Agent token and the app's address | `web/.devdata/` | Never |
 | Drafts of **Tailor materials** on their way | `web/.devdata/pg` (`tasks.auto_draft`) | Never |
 | Drafts of the AI in a chat before it submits them (contain the old resume's text) | `.oj/` | Never |
+| The old resume handed in on the onboarding page, and its text (`old-resume.*`), for the AI to read | `.oj/` | Never |
 | Pipeline output and cache | `pipeline/out/` and its cache | Never |
 | Database schema | `db/schema.sql`, `db/parts/*.sql`, `db/local_auth.sql` | Yes |
 | Sample jobs and employers (fictional) | `shared/sample/` | Yes |

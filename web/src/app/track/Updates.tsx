@@ -106,7 +106,8 @@ export function Updates({ locale, proposals, stageAt, rows, today, tz, onJump, o
     <section ref={card} id="updates" data-updates aria-labelledby="updates-title"
       onPointerDownCapture={() => { if (chosen === null) setChosen(shown); }} onKeyDownCapture={() => { if (chosen === null) setChosen(shown); }} className="mt-5 scroll-mt-20 overflow-hidden rounded-xl border border-slate-200 bg-white">
       <div className={`flex flex-wrap items-end justify-between gap-x-4 px-4 pt-3 ${folded ? "" : "border-b border-slate-200"}`}>
-        <h2 id="updates-title" className="pb-2.5 text-sm font-semibold text-slate-900">{t("最新动态", "Updates")}</h2>
+        {/* the title, the tabs' words and "收起" on one middle line (the tabs reach 1px under the line: -mb-px) */}
+        <h2 id="updates-title" className="pb-2.5 text-sm font-semibold text-slate-900 sm:pb-2">{t("最新动态", "Updates")}</h2>
         <div className="flex min-w-0 items-end gap-2">
         <div role="tablist" aria-label={t("最新动态", "Updates")} onKeyDown={onKey} className="-mb-px flex gap-1 overflow-x-auto">
           {TABS.map((k) => {
@@ -125,7 +126,7 @@ export function Updates({ locale, proposals, stageAt, rows, today, tz, onJump, o
           })}
         </div>
         <button type="button" onClick={() => setFolded(!folded)} aria-expanded={!folded} aria-controls="updates-body" data-updates-fold
-          className={`mb-1.5 inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md px-2 text-sm text-slate-600 hover:bg-slate-100 hover:text-slate-900 sm:min-h-8 ${focusRing}`}>
+          className={`inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md px-2 text-sm text-slate-600 hover:bg-slate-100 hover:text-slate-900 sm:mb-0.5 sm:min-h-8 ${focusRing}`}>
           {folded ? t("展开", "Show") : t("收起", "Hide")}<span aria-hidden className="text-xs">{folded ? "▾" : "▴"}</span>
         </button>
         </div>

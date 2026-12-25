@@ -490,7 +490,8 @@ export function WritingList({ locale, area, initial, locked, lockedTitle, locked
             const meta = source(i);
             return (
               <li key={i.id} data-writing-item={i.id} className="flex gap-3 px-3 py-2 sm:px-4">
-                <span className="w-5 shrink-0 pt-2 text-right text-sm tabular-nums text-slate-500">{n}</span>
+                {/* pt-2.5: the number's 20px line on the middle of the item's first 24px line */}
+                <span className="w-5 shrink-0 pt-2.5 text-right text-sm tabular-nums text-slate-500">{n}</span>
                 <div className="min-w-0 flex-1">
                   {d ? editor(i.id, d, n) : (
                     <div className="flex flex-col sm:flex-row sm:items-start sm:gap-3">

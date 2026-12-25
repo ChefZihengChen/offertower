@@ -19,6 +19,8 @@ import { PROFILE_OPEN, readOpen } from "@/components/open-sections";
 import { OpenAll, Section, SectionList, Sections } from "@/components/Sections";
 import { BaseResume } from "./BaseResume";
 import { MovedHash } from "./MovedHash";
+import { SetupReminder } from "@/components/SetupReminder";
+import { leftFor } from "@/lib/setup-server";
 import { Conditions, Facts, Header } from "./ProfileForms";
 
 // "我的档案": what resumes are made from. What the user looks for, the resume header, every fact (see, edit, delete, add) and
@@ -29,7 +31,7 @@ export default async function Profile() {
   const user = await requireUser();
   await ensureProfile(user.id);
   const { locale, t } = await getT();
-  const [p0, onFile, base, jar] = await Promise.all([getProfile(user.id), factsOnFile(user.id), latestBase(user.id), cookies()]);
+  const [p0, onFile, base, jar, setup] = await Promise.all([getProfile(user.id), factsOnFile(user.id), latestBase(user.id), cookies(), leftFor(user.id)]);
   const p = p0!, facts = asCorrected(onFile);
   const check = (resume: Resume) => (base ? issuesNow({ ...baseKept(base), resume }, onFile, p, { skillsIn }) : []);
   const open = readOpen(jar.get(PROFILE_OPEN)?.value);
@@ -72,9 +74,8 @@ export default async function Profile() {
       </div>
       <p className="mb-4 max-w-3xl text-sm text-slate-600 print:hidden">{t("这里是写简历要用的东西：你找什么样的工作、简历抬头、你讲过的经历，和用它们排出来的底稿简历。",
         "What your resumes are made from: what you look for, the resume header, the experience you described, and the base resume built from them.")}</p>
-      {missing.length > 0 && (
-        <p className={`mb-4 ${box.attention} print:hidden`}>{t(`还差：${missing.map((m) => m.zh).join("、")}。填完后岗位库才会按你的条件排。`, `Still needed: ${missing.map((m) => m.en).join(", ")}. Once they're in, the job library sorts by what you look for.`)} <Link href="/onboarding" className="underline">{t("去填写", "Fill them in")}</Link></p>
-      )}
+      {/* what setting up left open (lib/setup.ts), with links; the F-1 question has its own notice below */}
+      <SetupReminder locale={locale} where="profile" hushed={setup.hushed} items={setup.left.filter((i) => i.key !== "f1_work")} />
       {f1Open && (
         <p data-f1-work-notice className={`mb-4 ${box.attention} print:hidden`}>
           {t("你选的是「F-1 在读」，还差一题：你的 CPT 或 OPT 已经批下来了吗？没答之前，申请表上「现在能合法在美国工作吗」会留给你自己填。在这里选，或者直接告诉你的 AI 都行。", "You are set as an F-1 student and one question is open: has your CPT or OPT been approved? Until you answer, the form question \"legally authorized to work\" is left for you to fill in. Choose it here, or just tell your AI.")}{" "}

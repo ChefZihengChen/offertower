@@ -3,7 +3,7 @@
   "name": "__MSG_extName__",
   "default_locale": "en",
   "short_name": "Open JobHunt",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "__MSG_extDescription__",
   "permissions": [
     "storage"

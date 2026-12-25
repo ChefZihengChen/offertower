@@ -8,8 +8,10 @@ import { VOLUNTARY, VOLUNTARY_KEYS, type VoluntaryAnswers, type VoluntaryKey } f
 // sponsorship are only shown here, as the form rules will answer them (legal comes from legalFillOf in
 // app/apply/form-pack.ts); they are changed under "What you look for". The voluntary ones are set here and stay between
 // this page and the extension: the user's AI neither reads nor changes them.
-export function StandardAnswers({ locale, legal, visa, f1Work, needsSponsor, voluntary }: {
+export function StandardAnswers({ locale, legal, visa, f1Work, needsSponsor, voluntary, chosen }: {
   locale: Locale; legal: { authorized: string; sponsor: string }; visa: string | null; f1Work: string | null; needsSponsor: boolean | null; voluntary: VoluntaryAnswers;
+  /** the voluntary questions the user has answered (lib/setup.ts voluntaryAnswered); the others say so instead of showing "Prefer not to say" as if picked */
+  chosen: string[];
 }) {
   const t = tFor(locale);
   const empty = t("还没填，这类题会留给你。", "Not filled in yet, so these questions are left to you.");
@@ -40,7 +42,7 @@ export function StandardAnswers({ locale, legal, visa, f1Work, needsSponsor, vol
       </div>
       <div className="border-t border-slate-200 p-4">
         <h3 className="text-sm font-medium">{t("自愿回答的题", "Voluntary questions")}</h3>
-        <VoluntaryFields locale={locale} voluntary={voluntary} />
+        <VoluntaryFields locale={locale} voluntary={voluntary} chosen={chosen} />
       </div>
       <p className="border-t border-slate-200 px-4 py-3 text-xs text-slate-500">{t("签名、日期、同意条款和背景调查授权永远留给你本人。", "Signatures, dates, agreements and background check consent are always left to you.")}</p>
     </div>
@@ -49,11 +51,11 @@ export function StandardAnswers({ locale, legal, visa, f1Work, needsSponsor, vol
 
 /** The voluntary self-identification answers (lib/voluntary.ts), one dropdown each, saved as soon as one is picked. On the settings page and in
  *  onboarding: "Prefer not to say" is always there and is what an unanswered one counts as. */
-export function VoluntaryFields({ locale, voluntary }: { locale: Locale; voluntary: VoluntaryAnswers }) {
+export function VoluntaryFields({ locale, voluntary, chosen }: { locale: Locale; voluntary: VoluntaryAnswers; chosen: string[] }) {
   const t = tFor(locale);
   return (
     <div data-voluntary-fields>
-      <div className="mt-2 space-y-1">{VOLUNTARY_KEYS.map((k) => <One key={k} k={k} locale={locale} value={voluntary[k]} />)}</div>
+      <div className="mt-2 space-y-1">{VOLUNTARY_KEYS.map((k) => <One key={k} k={k} locale={locale} value={chosen.includes(k) ? voluntary[k] : null} />)}</div>
       <p className="mt-1 text-sm text-slate-600">{t("种族：表上只写 Asian 时，选东亚裔、南亚裔或东南亚裔也会填 Asian；表上分得更细时就填你选的那一项。退伍军人：没当过兵就选「从没服过兵役」。",
         "Race: on a form that only says Asian, East, South or Southeast Asian is filled in as Asian; on one that splits it, as the part you chose. Veteran: if you never served, choose \"Never served in the military\".")}</p>
       <p className="mt-1 text-sm text-slate-600">{t("表上有和你的选择完全对应的选项才会填，填好后标黄，提交前请看一眼；没有对应选项的留给你。没在这里列出的同类题，只在表上有「不愿透露」这一项时按它填。",
@@ -66,7 +68,8 @@ export function VoluntaryFields({ locale, voluntary }: { locale: Locale; volunta
   );
 }
 
-function One({ k, locale, value }: { k: VoluntaryKey; locale: Locale; value: string }) {
+function One({ k, locale, value }: { k: VoluntaryKey; locale: Locale; value: string | null }) {
+  const t = tFor(locale);
   const { v, busy, pick, note, saidSomething } = useSaveOne<string>(locale, value, {
     body: (x) => ({ voluntary_answers: { [k]: x } }),
     said: () => tFor(locale)("已保存。之后打开的申请表用新的答案。", "Saved. Forms you open from now on use it."),
@@ -75,8 +78,10 @@ function One({ k, locale, value }: { k: VoluntaryKey; locale: Locale; value: str
     <div className="py-1">
       <label className="block text-sm sm:flex sm:items-center sm:gap-3">
         <span className="text-slate-700 sm:w-64 sm:shrink-0">{VOLUNTARY[k].label[locale]}</span>
-        <select data-voluntary={k} value={v ?? "decline"} disabled={busy} onChange={(e) => void pick(e.target.value)}
+        <select data-voluntary={k} value={v ?? ""} disabled={busy} onChange={(e) => void pick(e.target.value)}
           className="mt-1 w-full min-w-0 rounded-md border border-slate-300 bg-white px-3 py-1.5 sm:mt-0 sm:max-w-sm">
+          {/* not chosen yet: forms get "Prefer not to say" meanwhile, and choosing it is a choice like any other */}
+          {v == null && <option value="" disabled>{t("还没选（表上先按「不愿透露」填）", "Not chosen yet (forms say \"Prefer not to say\")")}</option>}
           {Object.entries(VOLUNTARY[k].values).map(([x, name]) => <option key={x} value={x}>{name[locale]}</option>)}
         </select>
       </label>

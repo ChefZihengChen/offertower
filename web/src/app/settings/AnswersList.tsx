@@ -203,8 +203,8 @@ export function AnswersList({ locale, initial, places = "", never = [], neverNot
             {saved === i.key && !editing && <p role="status" data-saved className="mt-0.5 text-xs font-medium text-emerald-700">{t("已保存。已经做好的材料也会按新答案填。", "Saved. Materials already made use the new answer too.")}</p>}
             {msg[i.key] && <p role="alert" className="mt-0.5 text-sm text-rose-700">{msg[i.key]}</p>}
           </div>
-          {/* what can be done with it */}
-          <div className="flex shrink-0 flex-wrap items-baseline justify-end gap-x-4 gap-y-1">
+          {/* what can be done with it; sm:-mt-0.5: its 32px links centred on the first 20px line of the other columns (sm:py-1) */}
+          <div className="flex shrink-0 flex-wrap items-baseline justify-end gap-x-4 gap-y-1 sm:-mt-0.5">
             {bar ? (
               <>
                 <button type="button" data-undo={i.key} disabled={bar.busy} aria-busy={bar.busy} onClick={() => void undo(i)} className={btn.secondarySm}
