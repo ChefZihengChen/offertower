@@ -1326,11 +1326,14 @@ const NOT_DISCLOSURE = /\baccommodat\w*|\badjustments?\b|\bsupport (?:for|during
 // veteran?", "Are you a disabled veteran?", "Are you Hispanic, and if so which origin?", "Is your manager female?") is the
 // user's: never from the profile, never to the AI. What is left of the label once the lead phrase is off and brackets go:
 const vcore = (label: string) => vnorm(label).replace(/\([^)]*\)/g, " ").replace(/\b(?:please )?(?:select|check|choose|mark) all (?:that apply|options that apply|that are applicable)\b/g, " ").replace(/[?*:.!,]/g, " ").replace(/[/&-]/g, " ").replace(/\s+/g, " ").trim()
-  .replace(/^voluntary (?:self identification (?:of|for) )?/, "").replace(/^(?:(?:what|which) (?:is|best describes) your|how (?:do|would) you (?:identify|describe) your|please (?:select|indicate|choose|tell us|specify) your|select your|your) /, "");
+  .replace(/^voluntary (?:self identification (?:of|for) )?/, "").replace(/^(?:(?:what|which) (?:is|best describes) your|how (?:do|would) you (?:identify|describe) your|please (?:select|indicate|choose|tell us|specify|identify|state) your|select your|your) /, "");
 const STD_GENDER = /^(?:gender(?: identity)?|sex|gender sex|(?:what )?gender do you identify (?:as|with)|how do you identify)$/;
 const STD_RACE = /^(?:(?:(?:what|which) )?(?:race|ethnicity|race ethnicity) do you identify (?:as|with)|race|racial|racial identity|race ethnicity|race (?:and|or) ethnicity|ethnicity (?:and|or) race|ethnicity|racial ethnic (?:background|identity)|ethnic background|ethnic origin)$/;
 const HISP_CORE = "(?:hispanic(?: or latin[oax])?|latin[oax](?: or hispanic)?|hispanic latin[oax]|of hispanic(?: or latino)? (?:origin|ethnicity|descent)|hispanic(?: or latino)? (?:origin|ethnicity)|latinx)";
 const STD_HISP = new RegExp(`^(?:(?:are you|do you identify as|do you consider yourself|please indicate if you are|please indicate whether you are)(?: of)?(?: an?)? )?${HISP_CORE}$`);
+// "Have you ever served in the military?": a plain Yes or No about service, answered only for someone who said they never served (No) or are a
+// protected veteran (Yes); a plain "not a veteran" says nothing about service (active duty, the reserves), so that answer leaves it to the user
+const STD_SERVED = /^(?:have you (?:ever )?served|did you (?:ever )?serve|have you ever been) in the (?:(?:us|u s|united states) )?(?:military|armed forces)$/;
 const STD_VET = /^(?:(?:protected )?veteran(?: status| identification)?|military status|(?:are you|do you (?:identify|consider yourself) as|please indicate if you are) an? (?:(?:us|u s) )?(?:protected )?(?:military )?veteran)$/;
 // "Do you identify as part of the LGBTQ+ community?", "Do you identify as LGBTQ+?", "Are you a member of the LGBTQIA+ community?" (the core, once the lead phrase is off)
 const STD_LGBTQ = /^(?:(?:do you (?:identify|consider yourself) (?:as )?(?:an? )?(?:(?:part|member) of (?:the )?)?|are you (?:an? )?(?:(?:part|member) of (?:the )?)?|(?:please indicate|tell us) (?:if|whether) you (?:identify as|are) (?:(?:part|a member) of (?:the )?)?)?lgbt(?:q|qi|qia|qia2s|q2s|qi2s)?\+?(?: community| identity| status)?|lgbt(?:q|qia)?\+? (?:identity|status|self identification))$/;
@@ -1341,7 +1344,7 @@ function volCat(label: string, options: string[]): VolCat | null {
   const c = vcore(label);
   if (STD_LGBTQ.test(c)) return "lgbtq";
   if (VOL_OTHER.test(l)) return "other";
-  if (STD_VET.test(c)) return "veteran";
+  if (STD_VET.test(c) || STD_SERVED.test(c)) return "veteran";
   if (STD_DIS.test(c)) return "disability";
   if (STD_HISP.test(c)) return "hispanic";
   if (STD_RACE.test(c)) {
@@ -1429,7 +1432,12 @@ function volOption(r: Raw, vol: VoluntaryAnswers): string {
   const split = r.options.some((o) => SPLIT_ASIAN.test(o) || ASIAN_PART.test(bare(o)));
   // a race list with any group outside the US equal-employment categories has no option for the profile's single answer
   // (declining needs no option of the user's own: it is the declining line, whatever else the list holds)
-  if (cat === "race" && v !== "decline" && !r.options.every((o) => isDecline(o) || raceOptionOk(o) || (!!ASIAN_SUB[v] && finerRaceOk(o)))) return "";
+  if (cat === "race" && v !== "decline" && !r.options.every((o) => isDecline(o) || raceOptionOk(o) || isHispOpt(o) || (!!ASIAN_SUB[v] && finerRaceOk(o)))) return "";
+  // served in the military, Yes or No: only "never served" (No) and "protected veteran" (Yes) say which
+  if (cat === "veteran" && STD_SERVED.test(vcore(r.label))) {
+    if (v === "decline") return only(declines);
+    return v === "never_served" ? only(r.options.filter((o) => /^no\b/.test(vnorm(o)))) : v === "protected" ? only(r.options.filter((o) => /^yes\b/.test(vnorm(o)))) : "";
+  }
   // a race question that also lists "Hispanic or Latino" (or "Asian (Not Hispanic or Latino)") asks both things at once:
   // an option says something about Hispanic too, so the user's Hispanic answer must be there as well
   if (cat === "race" && r.options.some((o) => isHispOpt(o) || notHispOpt(o))) {

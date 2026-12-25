@@ -218,3 +218,23 @@ test("apply_by: Greenhouse, Ashby and Lever are filled by the extension, Workday
   assert.equal(applyBy({ job_key: "workday:acme/wd5/ext:J-1" }), "account");
   assert.equal(applyBy(null), "other");
 });
+
+test("the same fact asked another way is answered from the one answer (12-25: race, ethnicity and Hispanic apart or together, military service)", () => {
+  const me = { race: "east_asian", hispanic: "no" };
+  assert.equal(picked(row("Please identify your race", ["Asian", "White", "Black or African American", "Hispanic or Latino", "I don't wish to answer"]), me), "Asian");
+  // a Hispanic line written another way beside a list that splits Asia: the part of Asia the user gave, once their Hispanic answer is there too
+  for (const hisp of ["Hispanic or Latinx", "Hispanic, Latinx or of Spanish Origin"]) {
+    const r = row("How would you describe your racial/ethnic background?", ["East Asian", "South Asian", "White", hisp, "I prefer not to answer"]);
+    assert.equal(picked(r, me), "East Asian", hisp);
+    assert.equal(picked(r, { race: "east_asian", hispanic: "decline" }), "", "Hispanic not answered: picking a race would say 'not Hispanic'");
+    assert.equal(picked(r, { race: "east_asian", hispanic: "yes" }), hisp);
+  }
+  assert.equal(picked(row("Ethnic background", ["East Asian", "South Asian", "Southeast Asian", "White", "Black", "Hispanic or Latinx", "Prefer not to say"]), me), "East Asian");
+  // "Have you ever served in the military?": No only for "never served", Yes only for a protected veteran; a plain "not a veteran" may have served
+  const served = row("Have you ever served in the military?", ["Yes", "No", "Prefer not to say"]);
+  assert.equal(picked(served, { veteran: "never_served" }), "No");
+  assert.equal(picked(served, { veteran: "protected" }), "Yes");
+  assert.equal(picked(served, { veteran: "no" }), "");
+  assert.equal(picked(served, { veteran: "decline" }), "Prefer not to say");
+  assert.equal(picked(row("Did you serve in the U.S. Armed Forces?", ["Yes", "No"]), { veteran: "never_served" }), "No");
+});
