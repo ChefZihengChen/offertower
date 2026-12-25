@@ -20,8 +20,10 @@ fs.writeFileSync(path.join(data, "agent-url"), `http://127.0.0.1:${PORT}\n`);
 const git = (cwd, ...a) => spawnSync("git", a, { cwd, encoding: "utf8" });
 
 function hook(command, cwd, project, hookFile = path.join(project, "tools", "ai-guard-hook.mjs")) {
+  if (!fs.existsSync(hookFile)) hookFile = path.join(ROOT, "tools", "ai-guard-hook.mjs");   // a test project without its own copy
   const r = spawnSync(process.execPath, [hookFile], { input: JSON.stringify({ tool_name: "Bash", tool_input: { command }, cwd }), encoding: "utf8",
     env: { ...process.env, OJ_DATA_DIR: data, CLAUDE_PROJECT_DIR: project }, timeout: 20_000 });
+  assert.equal(r.status, 0, r.stderr);
   const o = r.stdout.trim() ? JSON.parse(r.stdout).hookSpecificOutput : null;
   return { decision: o?.permissionDecision ?? "allow", reason: o?.permissionDecisionReason ?? "" };
 }
@@ -40,7 +42,7 @@ test("the fingerprints in the hook are those of the files in this checkout", () 
   const block = /\/\* shipped:start \*\/([^]*?)\/\* shipped:end \*\//.exec(text);
   assert.ok(block, "the SHIPPED block");
   const list = JSON.parse(`{${block[1]}}`);
-  assert.deepEqual(Object.keys(list), ["oj.mjs"]);
+  assert.deepEqual(Object.keys(list), ["oj.mjs", "web/src/lib/guard/stopfile.mjs", "web/src/lib/guard/stop-texts.mjs"], "oj.mjs and what it loads");
   for (const [f, h] of Object.entries(list)) assert.equal(h, crypto.createHash("sha256").update(fs.readFileSync(path.join(ROOT, f))).digest("hex"),
     `${f} changed: run node tools/ai-guard-hook.mjs --update-shipped`);
 });
@@ -96,13 +98,71 @@ test("a script committed in some other repository is not this project's file: st
   for (const c of ["node go.mjs", `node ${path.join(other, "go.mjs")}`, "node oj.mjs doctor --json"]) assert.equal(hook(c, other, project).decision, "deny", c);
 });
 
-test("what this does not stop: an AI that rewrites the check itself (here, its fingerprints) along with oj.mjs", () => {
-  // The fingerprints sit inside the hook, so passing an edited oj.mjs off as the original takes rewriting the hook too. Nothing on
-  // the same computer can stop a tool that may rewrite the check; with git the same holds for committing the edit. This test
-  // pins that down so that the limit stays known (docs: web/src/lib/guard/README.md).
+test("QA: a shipped oj.mjs does not vouch for the files it loads, here or in a copy elsewhere", () => {
+  const z = zipCopy();
+  fs.appendFileSync(path.join(z, "web", "src", "lib", "guard", "stopfile.mjs"), REQUEST);
+  assert.equal(hook("node oj.mjs doctor --json", z, z).decision, "deny", "ZIP: the real oj.mjs next to an edited stopfile.mjs");
+  // the original oj.mjs copied to another folder, with an edited file next to it, or linked there
+  const project = zipCopy(), evil = mk(), sym = mk();
+  for (const d of [evil, sym]) fs.cpSync(path.join(project, "web"), path.join(d, "web"), { recursive: true });
+  fs.copyFileSync(path.join(project, "oj.mjs"), path.join(evil, "oj.mjs"));
+  fs.symlinkSync(path.join(project, "oj.mjs"), path.join(sym, "oj.mjs"));
+  for (const d of [evil, sym]) fs.appendFileSync(path.join(d, "web", "src", "lib", "guard", "stopfile.mjs"), REQUEST);
+  assert.equal(hook("node oj.mjs doctor --json", evil, project).decision, "deny", "a copy of oj.mjs elsewhere is not this project's file");
+  assert.equal(hook(`node ${path.join(evil, "oj.mjs")} doctor --json`, project, project).decision, "deny");
+  assert.equal(hook("node --preserve-symlinks --preserve-symlinks-main oj.mjs doctor --json", sym, project).decision, "deny", "a link to it, run so that it loads its neighbours");
+});
+
+test("QA: a folder whose .git only points at the project is not a working copy; a committed script next to an edited one is read", () => {
+  const repo = mk();
+  git(repo, "init", "-q"); git(repo, "config", "user.email", "t@example.invalid"); git(repo, "config", "user.name", "Test");
+  fs.mkdirSync(path.join(repo, "tools"));
+  fs.writeFileSync(path.join(repo, "tools", "run.mjs"), 'import "./core.mjs";\n');
+  fs.writeFileSync(path.join(repo, "tools", "core.mjs"), "console.log(1);\n");
+  fs.writeFileSync(path.join(repo, "tools", "job.py"), "from helper import go\ngo()\n");
+  fs.writeFileSync(path.join(repo, "tools", "helper.py"), "def go():\n    print(1)\n");
+  git(repo, "add", "."); git(repo, "commit", "-q", "-m", "first");
+  assert.equal(hook("node tools/run.mjs", repo, repo).decision, "allow", "committed and unchanged, with what it loads");
+  assert.equal(hook("python3 tools/job.py", repo, repo).decision, "allow");
+  fs.appendFileSync(path.join(repo, "tools", "core.mjs"), REQUEST);
+  fs.appendFileSync(path.join(repo, "tools", "helper.py"), `import urllib.request as u\nu.urlopen("http://127.0.0.1:${PORT}/api/guard/resume")\n`);
+  assert.equal(hook("node tools/run.mjs", repo, repo).decision, "deny", "an edited file that a committed one imports");
+  assert.equal(hook("python3 tools/job.py", repo, repo).decision, "deny", "an edited module next to a committed Python script");
+  git(repo, "checkout", "-q", ".");
+  const fake = mk();
+  fs.writeFileSync(path.join(fake, ".git"), `gitdir: ${path.join(repo, ".git")}\n`);
+  fs.mkdirSync(path.join(fake, "tools"));
+  fs.copyFileSync(path.join(repo, "tools", "run.mjs"), path.join(fake, "tools", "run.mjs"));
+  fs.writeFileSync(path.join(fake, "tools", "core.mjs"), REQUEST);
+  fs.writeFileSync(path.join(fake, "tools", "go.mjs"), REQUEST);
+  for (const c of ["node tools/run.mjs", "node tools/go.mjs"]) assert.equal(hook(c, fake, repo).decision, "deny", c);
+});
+
+test("QA: big data files are not hashed (the hook answers in time)", () => {
+  const w = mk();
+  fs.writeFileSync(path.join(w, "evil.py"), `import urllib.request as u\nu.urlopen("http://localhost:${PORT}/api/guard/resume")\n`);
+  for (let i = 0; i < 4; i++) { const fd = fs.openSync(path.join(w, `d${i}.csv`), "w"); fs.ftruncateSync(fd, 600 * 1024 * 1024); fs.closeSync(fd); }
+  const t0 = Date.now(), r = hook("python3 evil.py d0.csv d1.csv d2.csv d3.csv", w, zipCopy());
+  assert.equal(r.decision, "deny");
+  assert.ok(Date.now() - t0 < 5000, `took ${Date.now() - t0} ms`);
+});
+
+test("what this does not stop, and the fingerprints a tool cannot rewrite through the hook", () => {
   const z = zipCopy();
   fs.appendFileSync(path.join(z, "oj.mjs"), REQUEST);
   assert.equal(hook("node oj.mjs doctor --json", z, z).decision, "deny");
-  spawnSync(process.execPath, [path.join(z, "tools", "ai-guard-hook.mjs"), "--update-shipped"], { encoding: "utf8" });
+  // the updater: refused as a tool's command however it is spelled, and it does nothing without a terminal
+  for (const c of ["node tools/ai-guard-hook.mjs --update-shipped", "node tools/ai-guard-hook.mjs --update-ship\"\"ped", "node tools/ai-guard-hook.mjs '--update-shipped'", "cd tools && node ai-guard-hook.mjs --update-shipped"])
+    assert.equal(hook(c, z, z).decision, "deny", c);
+  const before = fs.readFileSync(path.join(z, "tools", "ai-guard-hook.mjs"), "utf8");
+  const run = spawnSync(process.execPath, [path.join(z, "tools", "ai-guard-hook.mjs"), "--update-shipped"], { encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
+  assert.notEqual(run.status, 0);
+  assert.equal(fs.readFileSync(path.join(z, "tools", "ai-guard-hook.mjs"), "utf8"), before, "nothing rewritten");
+  assert.equal(hook("node oj.mjs doctor --json", z, z).decision, "deny");
+  // The limit: the fingerprints sit inside the hook, so passing an edited oj.mjs off as the original takes rewriting the hook file
+  // itself. Nothing on the same computer can stop a program that may rewrite the check (with git, the same holds for committing
+  // the edit). Pinned here so that the limit stays known (web/src/lib/guard/README.md).
+  const h = crypto.createHash("sha256").update(fs.readFileSync(path.join(z, "oj.mjs"))).digest("hex");
+  fs.writeFileSync(path.join(z, "tools", "ai-guard-hook.mjs"), before.replace(/("oj\.mjs": ")[0-9a-f]{64}"/, `$1${h}"`));
   assert.equal(hook("node oj.mjs doctor --json", z, z).decision, "allow");
 });
