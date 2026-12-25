@@ -237,6 +237,24 @@ test("saved answers: the page, the AI, the form and the hand-over to the extensi
   assert.equal(badSal.status, 422);
   const badBody = await badSal.json();
   assert.deepEqual([badBody.error, /太小了/.test(badBody.whyL.zh), /too small/.test(badBody.whyL.en)], ["bad_value", true, true]);
+  // the user's own rule, from their AI: saved at once in their words, only what they said, without handing the figures back
+  const rule = async (name, body) => oj("answers", "set", draft(name, { key: "salary", mode: "range", version: (await item("salary")).version, ...body }));
+  for (const body of [{ at: 75, said: "期望薪资按原帖范围的中位数填" }, { at: 50, adjust: 10, said: "期望薪资按原帖范围的中位数填" }, { at: 50, floor: 90000, period: "year", said: "期望薪资按原帖范围的中位数填" },
+    { at: 50, fallback: "fixed", min: 125000, period: "year", said: "按中位数填，原帖没写就填 12 万一年" }]) {
+    r = await rule("a20.json", body);
+    assert.deepEqual([r.code, r.out.code], [2, "not_in_said"], JSON.stringify(body));
+  }
+  r = await rule("a21.json", { at: 50, fallback: "fixed", min: 120000, period: "year", said: "期望薪资按原帖范围的中位数填，原帖没写就填 12 万一年" });
+  assert.deepEqual([r.code, r.out.changed.salary, r.out.changed.figures_hidden], [0, { mode: "range", at: 50, has_floor: false, fallback: "fixed" }, true]);
+  assert.ok(!JSON.stringify(r.out).includes("120"), "the figure is not handed back");
+  const ruled = q(await handoff(), "Desired salary");
+  assert.deepEqual([ruled.value, ruled.source, ruled.check], ["120000", "memory", "memory"], "the median of $100,000-$140,000, yellow");
+  assert.match(await (await page(`/apply/${card}`)).text(), /按你定的规则取原帖范围的中位数|By your own rule, this is the median/);
+  assert.match(await (await page("/settings")).text(), /原帖范围的中位数；原帖没写范围时填每年|the median of the posted range; when no range is posted/);
+  // and on the page: another place, with a floor
+  sal = await item("salary");
+  assert.equal((await post("/api/answers", { action: "set", key: "salary", mode: "range", at: "100", adjust: "5", floor: "", fallback: "self", min: "", max: "", period: "year", version: sal.version })).status, 200);
+  assert.equal(q(await handoff(), "Desired salary").value, "147000");
   // the salary "always mine": the question is the user's again; and agreeing to the default is the old behaviour
   sal = await item("salary");
   assert.equal((await post("/api/answers", { action: "set", key: "salary", mode: "self", version: sal.version })).status, 200);

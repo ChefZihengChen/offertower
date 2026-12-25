@@ -1,7 +1,9 @@
 "use client";
+import { SponsorFix } from "@/components/SponsorFix";
 import { useSaveOne } from "@/components/useSaveOne";
 import { tFor, type Locale } from "@/lib/i18n";
 import { f1WorkAsk, F1_WORK_NOTE, VISA } from "@/lib/labels";
+import { isF1, sponsorDiffers } from "@/lib/work-auth";
 import { VOLUNTARY, VOLUNTARY_KEYS, type VoluntaryAnswers, type VoluntaryKey } from "@/lib/voluntary";
 
 // "申请表固定答案": the questions most US forms repeat. Work authorization and
@@ -22,7 +24,7 @@ export function StandardAnswers({ locale, legal, visa, f1Work, needsSponsor, vol
         : visa === "f1_student" ? f1WorkAsk(f1Work, locale)
         : t(`留空，由你本人回答（你的身份选的是「${VISA[visa]?.zh ?? visa}」）`, `Left blank for you to answer (your status is "${VISA[visa]?.en ?? visa}")`) },
     { label: t("需要公司担保签证吗", "Need visa sponsorship"), value: legal.sponsor, note: "",
-      why: needsSponsor === null ? empty : legal.sponsor ? (needsSponsor ? t("你选了「需要」", "You chose Yes") : t("你选了「不需要」", "You chose No")) : t("留空，由你本人回答", "Left blank for you to answer") },
+      why: isF1(visa) ? t("你是 F-1：问「现在或将来」一律答需要", "You are on F-1: \"now or in the future\" is always Yes") : needsSponsor === null ? empty : legal.sponsor ? (needsSponsor ? t("你选了「需要」", "You chose Yes") : t("你选了「不需要」", "You chose No")) : t("留空，由你本人回答", "Left blank for you to answer") },
   ];
   return (
     <div className="rounded-lg border border-slate-200" data-form-answers>
@@ -37,6 +39,7 @@ export function StandardAnswers({ locale, legal, visa, f1Work, needsSponsor, vol
             </div>
           ))}
         </dl>
+        {sponsorDiffers(visa, needsSponsor) && <SponsorFix locale={locale} />}
         <p className="mt-2 text-xs text-slate-500">{t("换个问法，答案可能反过来，所以按题目的意思答；拿不准的题会留给你。", "The right answer can flip with the wording, so each one is answered by what the question asks; unclear ones are left to you.")}</p>
         <p className="mt-1 text-xs text-slate-500">{t("这两项来自「我的档案」里的「求职条件」。", "These come from \"What you look for\" in your profile.")} <a href="/profile#conditions" className="text-blue-700 underline">{t("去改 →", "Change →")}</a></p>
       </div>

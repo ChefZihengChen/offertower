@@ -147,6 +147,21 @@ writing and the app checking every line against your facts.
   不需要担保的只有公民和绿卡照填 No。这些答案都标黄。档案里没选身份就留空，并提示去「我的档案 › 求职条件」补。
   网页和插件用同一套规则（插件 0.6.3；在 Workday 上插件多拿到一个身份类别，别的不拿）。「申请表固定答案」的
   「已设好」不再把没选过的自愿题算进去。
+- On F-1 (in school, OPT, STEM OPT) a form that asks whether you need sponsorship now or in the future is always answered
+  Yes, also when your profile says you need none (say because you do not plan on an H-1B): OPT and CPT end, and your
+  plan is written on no form. Questions that count OPT or CPT as sponsorship or visa support are Yes too; a question
+  about today only is answered by whether you may work today. Your saved answer is not changed: it now only filters the
+  job library, and Settings and Profile offer to change it with one press. How long you mean to stay is always left to
+  you. Same rules in the extension (0.6.4: reload it in `chrome://extensions`). Other statuses are answered as before.
+  身份是 F-1（在读、OPT、STEM OPT）时，申请表问「现在或将来要不要担保」一律答需要，档案里选了「不需要」（比如不打算抽
+  H-1B）也一样：OPT、CPT 有期限，而你的打算不会写到任何表上。把 OPT、CPT 也算作担保或签证支持的题同样答需要；只问「现在」
+  的题按你眼下能不能工作来答。档案里原来选的不会被改，它现在只管岗位库怎么筛；设置和我的档案里可以一键改。问你打算待
+  多久的题永远留给你。插件规则相同（0.6.4，更新后要在 `chrome://extensions` 里重新加载）。其他身份和以前一样。
+- Expected salary by your own rule: a place in the posted range (the median, the top, or any percentage of the way up),
+  a few percent more or less, a least figure, and what to fill in when no range is posted. Set it in Settings › Your
+  answers or tell your AI. What it fills in is yellow and says how the figure came about.
+  期望薪资可以自己定规则：取原帖范围里的哪个位置（中位数、最高数，或任意百分比），再加减百分之几，不低于多少，原帖没写范围
+  时填什么。在「设置 › 你的答案」里设，或直接告诉你的 AI。按规则填的都标黄，并写明数字怎么来的。
 - The pipeline says so when no job board can be reached, instead of reporting an empty success; Windows and Codex
   notes. (#8)
   一个招聘页都连不上时，抓取会明说，不再报"成功 0 个"；补了 Windows 和 Codex 的说明。(#8)

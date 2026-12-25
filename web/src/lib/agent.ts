@@ -94,6 +94,8 @@ export async function profileGet(userId: string, reveal = false): Promise<Out> {
       resume_header: "{ name (Latin letters), email, phone? (with + and the country code: +1 and 10 digits for a US number), linkedin?, location?, website? }",
     },
     rule: "needs_sponsor, visa_status, target_roles and target_places are the user's own answers: ask the user, never guess.",
+    // the same sentence for everyone, so that it does not say which status this user holds (DEC-016)
+    sponsor_note: "On F-1 (in school, OPT or STEM OPT) forms always say that sponsorship is needed now or in the future, whatever needs_sponsor holds: OPT and CPT end. For them needs_sponsor only decides whether the job library leaves out jobs that do not sponsor. A user's plan (not trying for an H-1B, staying only a year or a few months) is theirs alone: never record it as a fact, never turn it into needs_sponsor false, and never write it into a resume, a cover letter or an answer. When a form asks how long they mean to stay, leave it to them.",
     // apply_auth is how far the user lets the app and you go: "fill" = the extension fills forms and the user clicks Submit;
     // "materials" = you only prepare materials and the user fills the form. Only the user changes it, on the web page.
     // an F-1 student's work authorization answer rests on this: only "approved" lets the forms say Yes; null, "not_yet" and "unsure" leave the question to the user

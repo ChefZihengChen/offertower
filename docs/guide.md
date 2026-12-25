@@ -137,6 +137,14 @@ The postings are read by rules (regular expressions) on your computer, for free.
 If you said you need sponsorship, the job library leaves out jobs tagged "Posting says no sponsorship" and "Citizens or
 clearance only". You can lift this with the sponsorship filter above the list.
 
+## Sponsorship on F-1
+On F-1 (in school, OPT or STEM OPT) a form that asks whether you need sponsorship now or in the future is always
+answered Yes, whatever your profile says under sponsorship: OPT and CPT end, and staying in the job after that usually
+takes an employer's sponsorship. A question about today only is answered by whether you have permission to work today.
+Not planning on an H-1B, or on staying long, is your own plan: it is written on no form, and a question about how long
+you mean to stay is left to you. For you, the answer in the profile only decides whether the job library leaves out
+jobs that do not sponsor.
+
 ## The "authorized to work in the US" question for F-1 students
 If your status in the profile is "F-1 student", the profile asks one more thing: has your CPT or OPT been approved?
 Choose Approved, Not yet or Not sure. Only "Approved" lets the app answer Yes to "Are you legally authorized to work in

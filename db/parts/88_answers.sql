@@ -3,7 +3,8 @@
 -- the user (or their AI, on the user's own words) set is stored: a kind with no row is answered the way the app does by default.
 -- Runs on every start, so everything here is safe to run again.
 --   answer      what goes into the form: "Yes" / "No", or the user's own words (at most 200 characters); salary: the figure as text
---   data        salary only: { mode: "default" | "fixed" | "self", min, max, period: "year" | "hour" } (the default strategy, or a number, or "always mine")
+--   data        salary only: { mode: "default" | "fixed" | "self", min, max, period: "year" | "hour" } (the default strategy, or a number, or "always mine"),
+--               or the user's own rule { mode: "range", at, adjust, floor, fallback, min, max, period } (web/src/lib/salary-rule.ts)
 --   expires_on  after this day the answer is no longer filled in: the user is asked to confirm it again (start date, back to school)
 --   removed     a deleted answer is kept so that "undo" puts it back; it counts for nothing else
 --   said        the user's own words when their AI saved it (what they asked for), never the AI's

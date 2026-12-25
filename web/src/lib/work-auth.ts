@@ -30,3 +30,21 @@ export function mayWork(visaStatus: string | null | undefined, onboarding: unkno
 
 /** An F-1 student who has not yet said "approved": the profile page asks them (and the questions about working stay the user's). */
 export const f1WorkMissing = (visaStatus: string | null | undefined, onboarding: unknown) => visaStatus === "f1_student" && f1Work(onboarding) === null;
+
+/** F-1 in any of its forms: in school (CPT included), OPT, STEM OPT. */
+export const F1_FAMILY = ["f1_student", "f1_opt", "f1_stem_opt"];
+export const isF1 = (visaStatus: string | null | undefined) => F1_FAMILY.includes(visaStatus ?? "");
+
+/** What forms say to "will you now or in the future require sponsorship?": "Yes", "No", or "" (left to the user). The one place this is decided, for the
+ *  web page, the extension's Workday pack and the settings page.
+ *  On F-1 it is always Yes, whatever profiles.needs_sponsor holds: the work permission of OPT and CPT ends, and staying in the job after that usually takes
+ *  an employer's sponsorship. Not planning to try for an H-1B, or to stay long, is the user's own plan: it does not turn the answer into a No and is
+ *  written on no form. For every other status the user's own answer stands. */
+export function sponsorAnswer(visaStatus: string | null | undefined, needsSponsor: boolean | null | undefined): "Yes" | "No" | "" {
+  if (isF1(visaStatus)) return "Yes";
+  return needsSponsor === true ? "Yes" : needsSponsor === false ? "No" : "";
+}
+
+/** The profile of someone on F-1 says "no sponsorship needed" while the forms say Yes. The saved answer is left as the user gave it (it still decides what
+ *  the job library shows); the profile and settings pages say so and offer to change it. */
+export const sponsorDiffers = (visaStatus: string | null | undefined, needsSponsor: boolean | null | undefined) => isF1(visaStatus) && needsSponsor === false;

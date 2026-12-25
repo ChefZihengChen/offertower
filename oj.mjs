@@ -30,7 +30,9 @@
 //                                         willing to relocate, ...): each kind with its answer or the default way (`default`), who set it, its version.
 //                                         The salary's figures are shown only with `answers list --reveal` (logged on its own); a yes/no with a condition is not saved
 //   node oj.mjs answers set <file>        { key, said (the user's own words, required), version (from answers list), and the answer: answer "Yes"/"No" or the user's
-//                                         words; for key salary { mode: "default"|"fixed"|"self", min, max, period: "year"|"hour" } with the figures in `said` }.
+//                                         words; for key salary { mode: "default"|"fixed"|"self", min, max, period: "year"|"hour" } with the figures in `said` },
+//                                         or the user's own rule { mode: "range", at: 0-100 (place in the posted range, 50 = median), adjust: percent, floor,
+//                                         fallback: "self"|"fixed" (no range posted; "fixed" uses min, max), period }.
 //                                         Never for sponsorship, work authorization, identity, a criminal record, relatives, a non-compete, signatures or voluntary questions
 //   node oj.mjs answers remove <file>    { key, version, said }: that kind goes back to the default way. Each of these can be taken back in the AI log on the web page
 //   node oj.mjs interview next            what the profile still needs, experience by experience

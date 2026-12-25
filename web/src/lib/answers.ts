@@ -8,9 +8,11 @@
 // questions (NEVER). They have their own answers in the profile, or are the user's to answer on every form; an old answer could mean the opposite.
 //
 // What is stored is only what the user changed: a kind with no row is answered by the app's default way (CATS[].fallback). A deleted answer is
-// kept (removed) so that "undo" puts it back. No imports but two plain files, so a plain Node test can load it; the database is handed in.
+// kept (removed) so that "undo" puts it back. No imports but three plain files, so a plain Node test can load it; the database is handed in.
 import { looksLikeKey } from "./guard/key-shape.ts";
 import { untag } from "./interview.ts";
+import { dollars, ruleText, type SalaryData } from "./salary-rule.ts";
+export type { SalaryData };
 
 export type Who = "user" | "ai";
 export type Kind = "yesno" | "text" | "salary" | "places";
@@ -64,15 +66,12 @@ const isNever = (key: unknown) => typeof key === "string" && (NEVER.some((n) => 
 
 // ---------------------------------------------------------------------------------------------------- salary
 
-/** The user's choice about the expected salary: "default" (what the app does without being told: the first quartile of the posted range, nothing when
- *  there is none), "fixed" (their own number or range, per year or per hour, US dollars), "self" (always left to them). */
-export type SalaryData = { mode: "default" | "fixed" | "self"; min?: number; max?: number; period?: "year" | "hour" };
-const usd = (n: number) => `$${n.toLocaleString("en-US")}`;
 export function salaryText(d: SalaryData): string {
   if (d.mode === "default") return "default";
   if (d.mode === "self") return "self";
+  if (d.mode === "range") return ruleText(d).en;
   const ends = [...new Set([d.min, d.max].filter((n): n is number => typeof n === "number"))];
-  return ends.map(usd).join("–") + (d.period === "hour" ? " per hour" : " per year");
+  return ends.map(dollars).join("–") + (d.period === "hour" ? " per hour" : " per year");
 }
 
 const whole = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && /^\d{1,9}(?:\.\d{1,2})?$/.test(v.replace(/[,$\s]/g, "")) ? Number(v.replace(/[,$\s]/g, "")) : null);
@@ -83,7 +82,8 @@ export function cleanSalary(input: Record<string, unknown>): { ok: true; data: S
   const no = (w: Why) => ({ ok: false as const, code: "bad_value" as const, why: both(w), whyL: w });
   const mode = input.mode;
   if (mode === "default" || mode === "self") return { ok: true, data: { mode } };
-  if (mode !== "fixed") return no({ en: "mode must be \"default\", \"fixed\" or \"self\".", zh: "请先选一种：照默认做法、填我自己的数字，或每次自己填。" });
+  if (mode === "range") return cleanRule(input);
+  if (mode !== "fixed") return no({ en: "mode must be \"default\", \"range\", \"fixed\" or \"self\".", zh: "请先选一种：照默认做法、按我定的规则、填我自己的数字，或每次自己填。" });
   const period = input.period === "hour" ? "hour" : input.period === "year" ? "year" : null;
   if (!period) return no({ en: "period must be \"year\" or \"hour\".", zh: "请选按年还是按小时。" });
   const min = input.min == null || input.min === "" ? null : whole(input.min), max = input.max == null || input.max === "" ? null : whole(input.max);
@@ -98,6 +98,32 @@ export function cleanSalary(input: Record<string, unknown>): { ok: true; data: S
       : { en: "A yearly figure is between 1,000 and 5,000,000: this one is too big.", zh: "按年的数字应在 1,000 到 5,000,000 之间，这个太大了。" })
     : { en: "An hourly figure is at most 1,000: this one is too big for an hour. Is it per year?", zh: "按小时的数字不会超过 1,000，这个太大了，是不是按年？" });
   return { ok: true, data: { mode: "fixed", period, ...(lo === hi ? { min: lo } : { min: lo, max: hi }) } };
+}
+
+/** The user's own rule (lib/salary-rule.ts): { mode: "range", at, adjust?, floor?, fallback?, min?, max?, period? }. The floor and the figure used when no range is
+ *  posted are held to the same limits as a figure of the user's own; what the rule does not use is left out. */
+function cleanRule(input: Record<string, unknown>): ReturnType<typeof cleanSalary> {
+  const no = (w: Why) => ({ ok: false as const, code: "bad_value" as const, why: both(w), whyL: w });
+  const blank = (v: unknown) => v == null || v === "";
+  const percent = (v: unknown) => { const s = typeof v === "number" ? String(v) : typeof v === "string" ? v.replace(/[%\s]/g, "").replace(/^\+/, "") : ""; return /^-?\d{1,3}(?:\.0+)?$/.test(s) ? Number(s) : null; };
+  const at = percent(input.at);
+  if (at == null || at < 0 || at > 100) return no({ en: "`at` is a whole number from 0 (the bottom of the posted range) to 100 (its top); 50 is the median.", zh: "在范围里的位置是 0 到 100 的整数：0 是最低，50 是中位数，100 是最高。" });
+  const adjust = blank(input.adjust) ? 0 : percent(input.adjust);
+  if (adjust == null || adjust < -50 || adjust > 100) return no({ en: "\"Add or take off\" is a whole percent from -50 to 100.", zh: "加减的百分比要是 -50 到 100 的整数。" });
+  const fallback = blank(input.fallback) || input.fallback === "self" ? "self" as const : input.fallback === "fixed" ? "fixed" as const : null;
+  if (!fallback) return no({ en: "fallback must be \"self\" or \"fixed\".", zh: "原帖没写范围时：请选留给自己填，或填一个数字。" });
+  const rule: SalaryData = { mode: "range", at, ...(adjust ? { adjust } : {}), fallback };
+  if (!blank(input.floor)) {
+    const f = cleanSalary({ mode: "fixed", min: input.floor, period: input.period });
+    if (!f.ok) return no({ en: `"Never below": ${f.whyL.en}`, zh: `「不低于」：${f.whyL.zh}` });
+    rule.floor = f.data.min; rule.period = f.data.period;
+  }
+  if (fallback === "fixed") {
+    const f = cleanSalary({ mode: "fixed", min: input.min, max: input.max, period: input.period });
+    if (!f.ok) return no({ en: `When no range is posted: ${f.whyL.en}`, zh: `「原帖没写范围时」：${f.whyL.zh}` });
+    rule.min = f.data.min; if (f.data.max != null) rule.max = f.data.max; rule.period = f.data.period;
+  }
+  return { ok: true, data: rule };
 }
 
 /** A question about the pay the person has or had (current, present, previous, last, most recent salary or compensation): never filled by anything here,
@@ -142,7 +168,7 @@ export function salaryFill(label: string, type: string, d: SalaryData, posted?: 
   // a number box takes one figure of digits; a yearly one is safe there (the form's label carries the unit)
   if (type === "number" && (lo !== hi || period !== "year")) return { code: "memory_salary_box" };
   if (period === "year") return { value: lo === hi ? `${lo}` : `${lo}-${hi}` };
-  return { value: lo === hi ? `${usd(lo)} per hour` : `${usd(lo)}–${usd(hi)} per hour` };
+  return { value: lo === hi ? `${dollars(lo)} per hour` : `${dollars(lo)}–${dollars(hi)} per hour` };
 }
 
 // ---------------------------------------------------------------------------------------------------- what to remember, as the form reads it

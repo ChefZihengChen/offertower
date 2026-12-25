@@ -6,13 +6,14 @@ import { answers } from "@/lib/answers-server";
 import type { Memory } from "@/lib/answers";
 import { factsOnFile, getProfile, LOCAL_ZONE, stamp } from "@/lib/feed";
 import { salaryFill } from "@/lib/answers";
-import { adultOf, answerProblem, stripHtml, applyDrafts, askList, checkDrafts, classify, countryIn, eduOf, isConsentQuestion, jobPlaces, knownOf, legalAsk, legalPreview, orgsOf, payText, rawOf, salaryFor, withCheck, withCover, yearsOf,
+import { adultOf, answerProblem, stripHtml, applyDrafts, askList, checkDrafts, classify, countryIn, eduOf, isConsentQuestion, jobPlaces, knownOf, legalAsk, legalPreview, orgsOf, payText, rawOf, salaryByRule, salaryFor, withCheck, withCover, yearsOf,
   type Ctx, type Draft, type Employer, type Form, type Known, type Pay, type Question } from "@/lib/form";
 import { bodyOf, COVER_KEY, COVER_LABEL, fullLetter, MAX_COVER } from "@/lib/cover";
 import { DEGREE, PLACES } from "@/lib/labels";
 import { canonicalCity, cityKnown } from "@/lib/place-core.mjs";
-import { mayWork } from "@/lib/work-auth";
-import { rangeText } from "./prep-text";
+import { mayWork, sponsorAnswer } from "@/lib/work-auth";
+import { hintNote, hintText, rangeText } from "./prep-text";
+import type { T } from "@/lib/i18n";
 import { answerAsks, answerClaims, answerFlags, asCorrected, asStored, changesSince, linesOf, LOOK_AGAIN, numbersClaimed } from "@/lib/resume";
 import type { Changes } from "@/lib/corrected.mjs";
 import { makePack } from "@/lib/tailor";
@@ -43,7 +44,7 @@ function profileKnown(profile: Profile): Known {
   return knownOf(profile, {
     degree: profile.degree ? DEGREE[profile.degree]?.en ?? profile.degree : "", grad: month(profile.grad_date),
     authorized: mayWork(profile.visa_status, profile.onboarding) ? "Yes" : "",
-    sponsor: profile.needs_sponsor === true ? "Yes" : profile.needs_sponsor === false ? "No" : "", salary: "" });
+    sponsor: sponsorAnswer(profile.visa_status, profile.needs_sponsor), salary: "" });
 }
 
 /** What the extension will fill for work authorization and sponsorship, from the same rules as the form ("Yes", "No" or
@@ -212,6 +213,9 @@ function liveAnswers(stored: Answer[], x: Inputs): Answer[] {
       const f = salaryFill("Desired salary", "text", mem, x.ctx.pay?.period ?? null);
       return "value" in f ? { value: f.value, note: L("按你存的期望薪资填的，请核对。（可在「设置 → 你的答案」改）", "Filled from the expected salary you saved: please check. (Change it in Settings → Your answers.)") }
         : { value: "", note: L("你存的期望薪资和这个岗位的计薪单位（按年或按小时）对不上，没有替你换算：请自己定。（可在「设置 → 你的答案」改）", "Your saved expected salary is not in this job's unit (per year or per hour), and nothing is converted for you: decide it yourself. (Change it in Settings → Your answers.)") };
+    })() : mem?.mode === "range" ? (() => {
+      const f = salaryByRule("Desired salary", "text", mem, x.ctx), say = (l: T) => (f.value ? hintNote(l, f.hint) : hintText(l, f.hint)) ?? "";
+      return { value: f.value, note: L(`${say((z) => z)}${f.value ? "请核对。" : ""}（可在「设置 → 你的答案」改）`, `${say((_z, e) => e)}${f.value ? " Please check." : ""} (Change it in Settings → Your answers.)`) };
     })() : null;
   return stored.map((a) => {
     if (a.key === "salary") return own ? { ...a, ...own, ...(own.value ? { check: true } : {}) } : { ...a, value: s.value, note };
