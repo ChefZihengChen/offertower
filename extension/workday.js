@@ -233,7 +233,9 @@
     let hit = null;
     // degree, school and major (kind): the strict matcher, one option fits or nothing is chosen; other lists: Yes/No wording
     // a Yes/No answer is given only to a list that has nothing but Yes and No in it: an option with more to say may mean more
-    const pick = (opts) => (kind ? J.bestKind(kind, opts, want, (o) => o.innerText)
+    // a list of statuses: the one option that names the pack's status (J.statusOption), or none
+    const pick = (opts) => (kind === "status" ? (opts.length ? opts[J.statusOption(opts.map((o) => o.innerText), want)] || null : null)
+      : kind ? J.bestKind(kind, opts, want, (o) => o.innerText)
       : J.plainOptions(opts.map((o) => o.innerText)) ? J.best(opts, want, (o) => o.innerText) : null);
     await J.waitFor(() => (hit = pick([...document.querySelectorAll('[role="option"]')].filter(J.visible))), 3000);
     if (touched.has(boxOf(btn))) return null;                // the person took this list over during a pause
@@ -431,13 +433,16 @@
       // a radio or list that already holds an answer (the person's, or the page's) is kept and listed as such, also when the profile
       // cannot settle the question (more than Yes / No on offer): never "answer this yourself" over an answer that is there
       if (radios.some((r) => r.checked) || (ctl.matches('button[aria-haspopup="listbox"]') && !J.isPlaceholder(ctl.textContent) && ctl.textContent.trim())) { takeOver(radios.find((r) => r.checked) || ctl, true, q.answer); continue; }
-      if (q.answer === null) { mark(ctl, "need"); const en = todo.get(labelOf(ctl)); if (en) en.legal = true; continue; }       // (a legal question the profile cannot settle: the web page's legal hint)
+      // (a list of statuses not opened yet: the option is picked once the list shows it, by the pack's status word alone)
+      const pickStatus = q.pick === true && ctl.matches('button[aria-haspopup="listbox"]');
+      if (q.answer === null && !pickStatus) { mark(ctl, "need"); const en = todo.get(labelOf(ctl)); if (en) { if (q.missing) en.status = true; else en.legal = true; } continue; }       // (a legal question the profile cannot settle: the web page's legal hint; no status in the profile: where to add it)
       // a radio, list or button list that already holds a value the extension did not put there is the person's (or the page's saved answer): never overwritten
       if (radios.some((r) => r.checked) || (ctl.matches('button[aria-haspopup="listbox"]') && !J.isPlaceholder(ctl.textContent) && ctl.textContent.trim())) { takeOver(radios.find((r) => r.checked) || ctl, true, q.answer); continue; }
       await ok();
       if (takeOver(radios.find((r) => r.checked) || ctl, true, q.answer)) continue;       // (answered while the app was being asked)
       let done1 = false;
       if (radios.length) done1 = J.choose(radios, q.answer);
+      else if (pickStatus) { done1 = await dropdown(ctl, P.status, "status"); if (done1 === null || stopped || waiting) continue; }
       else if (ctl.matches('button[aria-haspopup="listbox"]')) { done1 = await dropdown(ctl, q.answer); if (done1 === null || stopped || waiting) continue; }
       // counted only when the page now shows it; what was filled from the profile is marked yellow for the user to check
       if (done1 && J.shown(box)) { filled++; ctl.setAttribute("data-jh-done", "1"); mark(ctl, "check"); wrote(ctl); } else mark(ctl, "failed");
@@ -527,7 +532,7 @@
         const list = (r, f) => `<ul>${r.map(([l, v]) => `<li>${I.rich(`${l === T("tagResume") ? l : I.en(l)}: ${f(v)}`, esc)}</li>`).join("")}</ul>`;
         const red = of("need", "failed"), yellow = of("check"), pre = of("prefilled"), grey = of("voluntary", "consent"), mine = of("mine");
         set(`<p>${esc(T("filledN", n))}${esc(T("sentenceEnd"))}</p>`
-          + (red.length ? `<p class="g">${esc(T("leftN", red.length))}</p>${list(red, (v) => (v.kind === "failed" ? T("tagFailed") : v.legal ? T("tagLegal") : T("tagNeed")))}` : "")
+          + (red.length ? `<p class="g">${esc(T("leftN", red.length))}</p>${list(red, (v) => (v.kind === "failed" ? T("tagFailed") : v.status ? T("tagStatusMissing") : v.legal ? T("tagLegal") : T("tagNeed")))}` : "")
           + captcha(c)
           + (yellow.length ? `<p class="g">${esc(T("checkN", yellow.length))}</p>${list(yellow, (v) => I.en(v.value || ""))}` : "")
           + (pre.length ? `<p class="g">${esc(T("preN", pre.length))}</p>${list(pre, (v) => { const f = J.shown(v.box); return !f ? T("tagPrefilled") : v.profile ? T("preRow", I.en(f), I.en(v.profile)) : T("preForm", I.en(f)); })}` : "")

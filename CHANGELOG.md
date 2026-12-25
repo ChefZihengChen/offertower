@@ -135,6 +135,18 @@ writing and the app checking every line against your facts.
   界面对齐：Logo、页面标题和页脚在各种宽度下左右边缘对齐；按钮、标签和「不合适」跟它所属岗位的第一行对齐（岗位库、收藏夹、
   等待投递、投递跟进、AI 记录、设置、我的档案）；弹窗的关闭按钮位置统一。插件 0.6.2：侧边面板里的彩色圆点和文字行对齐。
   更新后要在 `chrome://extensions` 里重新加载。
+- Status questions are answered from the status in your profile: "Do you have a green card?", "Are you a U.S.
+  permanent resident?", "Are you currently on an F-1 visa?", OPT / STEM OPT / H-1B questions, and lists of statuses
+  (the one option that names yours). A sponsorship question whose brackets count an OPT extension as sponsorship keeps
+  your "needs sponsorship"; "needs none" stays only for citizens and green card holders. Every such answer is yellow.
+  With no status in your profile they stay blank with a pointer to Profile › What you look for. The same rules in
+  the web app and the extension (0.6.3; on Workday it is now told your status word, nothing else about it). The
+  standard answers' count no longer counts voluntary questions you have not chosen.
+  身份题按档案里的身份填：「有没有绿卡」「是不是美国永久居民」「现在是不是 F-1」、OPT / STEM OPT / H-1B 这类问法，
+  以及身份列表题（选写着你那一类的唯一选项）。括号里把 OPT 延期也算作担保的担保题：需要担保的照填 Yes，
+  不需要担保的只有公民和绿卡照填 No。这些答案都标黄。档案里没选身份就留空，并提示去「我的档案 › 求职条件」补。
+  网页和插件用同一套规则（插件 0.6.3；在 Workday 上插件多拿到一个身份类别，别的不拿）。「申请表固定答案」的
+  「已设好」不再把没选过的自愿题算进去。
 - The pipeline says so when no job board can be reached, instead of reporting an empty success; Windows and Codex
   notes. (#8)
   一个招聘页都连不上时，抓取会明说，不再报"成功 0 个"；补了 Windows 和 Codex 的说明。(#8)

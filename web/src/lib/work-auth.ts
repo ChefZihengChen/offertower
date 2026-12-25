@@ -11,7 +11,8 @@ export const isF1Work = (v: unknown): v is F1Work => typeof v === "string" && (F
 /** Statuses that may work. (f1_student is in the list but needs the user's "approved": see mayWork.) */
 export const MAY_WORK = ["f1_student", "f1_opt", "f1_stem_opt", "h1b", "h4_ead", "green_card", "citizen"];
 
-/** Statuses that may work for anyone with no end date (same set as FREE in lib/form.ts): the extension is told only this yes/no, never the status itself. */
+/** Statuses that may work for anyone with no end date (same set as FREE in lib/form.ts). The extension is told this yes/no, and for the questions that
+ *  ask which status the user holds the status word itself (lib/workday-pack.ts STATUS_WORDS), nothing more. */
 export const freeToWork = (visaStatus: string | null | undefined) => visaStatus === "citizen" || visaStatus === "green_card";
 
 /** The user's answer to "has your CPT or OPT been approved?", from a profile's onboarding object; null when not answered (or not a value we know). */
