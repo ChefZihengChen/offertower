@@ -239,11 +239,13 @@ test("saved answers: the page, the AI, the form and the hand-over to the extensi
   assert.deepEqual([badBody.error, /太小了/.test(badBody.whyL.zh), /too small/.test(badBody.whyL.en)], ["bad_value", true, true]);
   // the user's own rule, from their AI: saved at once in their words, only what they said, without handing the figures back
   const rule = async (name, body) => oj("answers", "set", draft(name, { key: "salary", mode: "range", version: (await item("salary")).version, ...body }));
-  for (const body of [{ at: 75, said: "期望薪资按原帖范围的中位数填" }, { at: 50, adjust: 10, said: "期望薪资按原帖范围的中位数填" }, { at: 50, floor: 90000, period: "year", said: "期望薪资按原帖范围的中位数填" },
+  for (const body of [{ at: 75, said: "期望薪资按原帖范围的中位数填" }, { at: 50, adjust: 5, said: "期望薪资填中位数再减 5%" }, { at: 50, adjust: 10, said: "期望薪资按原帖范围的中位数填" }, { at: 50, floor: 90000, period: "year", said: "期望薪资按原帖范围的中位数填" },
     { at: 50, fallback: "fixed", min: 125000, period: "year", said: "按中位数填，原帖没写就填 12 万一年" }]) {
     r = await rule("a20.json", body);
     assert.deepEqual([r.code, r.out.code], [2, "not_in_said"], JSON.stringify(body));
   }
+  r = await rule("a20.json", { at: 50, floor: 130000, fallback: "fixed", min: 120000, period: "year", said: "按中位数填，不低于 13 万，原帖没写就填 12 万一年" });
+  assert.deepEqual([r.code, r.out.code], [2, "bad_value"], "a figure for postings with no range under their own floor");
   r = await rule("a21.json", { at: 50, fallback: "fixed", min: 120000, period: "year", said: "期望薪资按原帖范围的中位数填，原帖没写就填 12 万一年" });
   assert.deepEqual([r.code, r.out.changed.salary, r.out.changed.figures_hidden], [0, { mode: "range", at: 50, has_floor: false, fallback: "fixed" }, true]);
   assert.ok(!JSON.stringify(r.out).includes("120"), "the figure is not handed back");

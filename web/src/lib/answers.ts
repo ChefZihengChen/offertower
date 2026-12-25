@@ -121,6 +121,7 @@ function cleanRule(input: Record<string, unknown>): ReturnType<typeof cleanSalar
   if (fallback === "fixed") {
     const f = cleanSalary({ mode: "fixed", min: input.min, max: input.max, period: input.period });
     if (!f.ok) return no({ en: `When no range is posted: ${f.whyL.en}`, zh: `「原帖没写范围时」：${f.whyL.zh}` });
+    if (rule.floor && f.data.min! < rule.floor) return no({ en: "The figure for postings with no range is below your own \"never below\".", zh: "原帖没写范围时填的数，比你设的「不低于」还低，请改其中一个。" });
     rule.min = f.data.min; if (f.data.max != null) rule.max = f.data.max; rule.period = f.data.period;
   }
   return { ok: true, data: rule };

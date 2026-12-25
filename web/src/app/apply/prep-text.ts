@@ -85,6 +85,8 @@ export function hintText(t: T, h: Hint | undefined): string | null {
     case "sponsor_now":
       return t("这一题只问「现在」需不需要担保。你档案里写的是「现在或将来需要」，分不出现在这一刻，所以没替你答：请自己答。",
         "This asks only whether you need sponsorship right now. Your profile says \"now or in the future\", which does not settle that, so it was not answered for you.");
+    case "f1_when":
+      return t("这一题分不清问的是现在还是以后要不要担保，所以没替你答：请自己读一遍再答。", "This does not make clear whether it asks about sponsorship now or later, so it was not answered for you: read it and answer it yourself.");
     case "cover_none":
       return t("这里要一封求职信，但还没有写。点【重新定制】会写一封，也可以在下面的「求职信」里自己写。", "This asks for a cover letter and none is written yet. \"Tailor again\" writes one, or write your own under \"Cover letter\" below.");
     case "cover_look":
@@ -129,12 +131,15 @@ export function hintNote(t: T, h: Hint | undefined, visa?: string | null): strin
     // the user's own rule for the expected salary (lib/salary-rule.ts): the posted range, and which figure their rule makes of it
     case "salary_rule": case "salary_rule_min": {
       const place = placeText({ at: Number(d[1]), adjust: Number(d[2]) });
+      // the posting gives one figure, not two ends: there is no place in a range to speak of
+      if (d[3] && h.code === "salary_rule") return Number(d[2]) ? t(`原帖只写了一个数 ${d[0]}，按你的规则${Number(d[2]) > 0 ? "加" : "减"} ${Math.abs(Number(d[2]))}%。`, `The posting gives one figure, ${d[0]}; by your own rule, ${Number(d[2]) > 0 ? "plus" : "minus"} ${Math.abs(Number(d[2]))}%.`)
+        : t(`原帖只写了一个数 ${d[0]}，照它填。`, `The posting gives one figure, ${d[0]}, and it is used as it is.`);
       return h.code === "salary_rule"
         ? t(`原帖写的是 ${d[0]}，按你定的规则取${place.zh}。`, `Posted: ${d[0]}. By your own rule, this is ${place.en}.`)
         : t(`原帖写的是 ${d[0]}。按你定的规则取${place.zh}会低于你设的「不低于」，所以填了你设的那个数。`, `Posted: ${d[0]}. By your own rule, ${place.en} would be below the least you set, so the figure you set is used.`);
     }
     case "salary_rule_own":
-      return d[0] ? t(`原帖写的是 ${d[0]}，但没写清是年薪还是时薪（或币种），所以填了你自己定的数。`, `The posting says ${d[0]} without a clear unit or currency, so your own figure is used.`)
+      return d[0] ? t(`原帖写的是 ${d[0]}，不是能直接用的年薪或时薪范围，所以填了你自己定的数。`, `The posting says ${d[0]}, which is not a yearly or hourly range that can be used, so your own figure is used.`)
         : t("原帖没写薪资范围，所以填了你自己定的数。", "The posting gives no pay range, so your own figure is used.");
     // F-1 (lib/work-auth.ts sponsorAnswer): why the answer is what it is, whatever the profile's own "need sponsorship" says
     case "f1_sponsor":

@@ -48,3 +48,8 @@ export function sponsorAnswer(visaStatus: string | null | undefined, needsSponso
 /** The profile of someone on F-1 says "no sponsorship needed" while the forms say Yes. The saved answer is left as the user gave it (it still decides what
  *  the job library shows); the profile and settings pages say so and offer to change it. */
 export const sponsorDiffers = (visaStatus: string | null | undefined, needsSponsor: boolean | null | undefined) => isF1(visaStatus) && needsSponsor === false;
+
+/** The line under "need sponsorship" in a job's common answers: why it is what it is. */
+export const sponsorNote = (visa: string | null | undefined): { zh: string; en: string } => (isF1(visa)
+  ? { zh: "你的身份是 F-1，这一题一律答 Yes：OPT、CPT 有期限，到期后想继续做下去一般要雇主担保。你自己以后怎么打算，不用写在申请表上。", en: "You are on F-1, so this is always Yes: OPT and CPT end, and staying in the job after that usually takes an employer's sponsorship. Your own plans do not go on the form." }
+  : { zh: "按你建档时的回答。如实回答，不要为了过筛选改答案。", en: "From your answer in onboarding. Answer truthfully." });

@@ -77,7 +77,7 @@ test("the expected salary by the user's own rule, and sponsorship on F-1, on the
   assert.match(await form.getByRole("alert").innerText(), /0 到 100/);
   await percent.fill("60");
   await form.locator("[data-salary-adjust]").fill("5");
-  assert.match(await form.locator("[data-salary-example]").innerText(), /会填 \$130,000|会填 \$130,500/);
+  assert.match(await form.locator("[data-salary-example]").innerText(), /会填 \$130,200/);
   await form.locator("[data-salary-floor]").fill("135000");
   assert.match(await form.locator("[data-salary-example]").innerText(), /会填 \$135,000（不低于你设的数）/);
   await form.locator("[data-salary-fallback]").selectOption("self");

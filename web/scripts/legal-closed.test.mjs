@@ -34,7 +34,7 @@ test("a section title decides: only fixed harmless titles let a legal question b
 test("'current' means the present only, like 'currently'", () => {
   for (const label of ["Do you need current sponsorship?", "Will you require current visa sponsorship?"]) {
     assert.equal(said(label, H1B), "", label);
-    assert.equal(said(label, NEED), "No", label);   // on OPT: no employer sponsors them today
+    assert.equal(said(label, NEED), /^Will/.test(label) ? "" : "No", label);   // on OPT: no employer sponsors them today; "will you ... current" can be read both ways
     assert.equal(said(label, CITIZEN), "No", label);
   }
   assert.equal(said("Can you work without current sponsorship?", H1B), "");

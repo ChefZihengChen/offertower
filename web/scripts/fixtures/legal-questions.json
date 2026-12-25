@@ -320,7 +320,7 @@
 {"label":"Are you able to work without future sponsorship?","expect":{"need_sponsor":"No","no_sponsor":"Yes"}},
 {"label":"Do you today require sponsorship?","expect":{"need_sponsor":"No","no_sponsor":"No"}},
 {"label":"Do you require sponsorship today?","expect":{"need_sponsor":"No","no_sponsor":"No"}},
-{"label":"Will you now require sponsorship?","expect":{"need_sponsor":"No","no_sponsor":"No"}},
+{"label":"Will you now require sponsorship?","expect":{"need_sponsor":"","no_sponsor":"No"}},
 {"label":"Are you presently in need of sponsorship?","expect":{"need_sponsor":"","no_sponsor":"No"}},
 {"label":"Is sponsorship currently required for you?","expect":{"need_sponsor":"No","no_sponsor":"No"}},
 {"label":"Sponsorship is not currently needed for me","expect":{"need_sponsor":"Yes","no_sponsor":"Yes"}},

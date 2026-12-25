@@ -6,7 +6,7 @@ import { logEvent } from "./events";
 import { getFacts, getProfile } from "./feed";
 import { applyModel, classify, knownOf, readForm, type Form } from "./form";
 import { DEGREE, f1WorkAsk, VISA } from "./labels";
-import { f1Work, mayWork, sponsorAnswer, sponsorDiffers } from "./work-auth";
+import { f1Work, mayWork, sponsorAnswer, sponsorNote } from "./work-auth";
 import { fitOnePage, fitsOnePage } from "./pdf";
 import { asWritten, check, moment, startingResume, tidy } from "./resume";
 import { skillsIn } from "./vocab";
@@ -56,9 +56,7 @@ function fixedAnswers(p: Profile, job: { salary_min?: string | null; salary_max?
           : undefined },
     { key: "sponsor", label: { zh: "现在或将来需要签证担保吗", en: "Will you now or in the future require visa sponsorship?" },
       value: sponsorAnswer(p.visa_status, p.needs_sponsor),
-      note: sponsorDiffers(p.visa_status, p.needs_sponsor)
-        ? { zh: "你的身份是 F-1，这一题一律答 Yes：OPT、CPT 有期限，到期后想继续做下去一般要雇主担保。你自己以后怎么打算，不用写在申请表上。", en: "You are on F-1, so this is always Yes: OPT and CPT end, and staying in the job after that usually takes an employer's sponsorship. Your own plans do not go on the form." }
-        : { zh: "按你建档时的回答。如实回答，不要为了过筛选改答案。", en: "From your answer in onboarding. Answer truthfully." } },
+      note: sponsorNote(p.visa_status) },
   ];
   const sal = salaryAnswer(job.salary_min ? Number(job.salary_min) : null, job.salary_max ? Number(job.salary_max) : null, job.salary_period ?? null);
   const range = [...new Set([job.salary_min, job.salary_max].filter(Boolean).map(Number))].map((n) => `$${n.toLocaleString("en-US")}`).join("–");

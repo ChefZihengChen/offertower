@@ -42,32 +42,92 @@ export function ruleText(d: SalaryData): L {
   };
 }
 
-/** The figure the rule gives for a posted range (in the posting's own unit): yearly to the nearest $500, hourly to the nearest $0.50, the two ends as
- *  posted. A figure that rounding would push out of the range is left unrounded; the floor is kept as it is. The caller has checked that the floor is in the same unit. */
+/** The figure the rule gives for a posted range (in the posting's own unit): yearly to the nearest $100, hourly to the cent, the two ends as posted. A figure that
+ *  rounding would push out of the range is left as it is; the floor is kept as it is. The caller has checked that the floor is in the same unit. */
 export function ruleFigure(lo: number, hi: number, unit: "year" | "hour", d: Pick<SalaryData, "at" | "adjust" | "floor">): { n: number; floored: boolean } {
-  const at = d.at ?? 50, adj = d.adjust ?? 0, step = unit === "hour" ? 0.5 : 500;
-  let n = lo + ((hi - lo) * at) / 100;
-  if (adj) n = Math.round((n * (1 + adj / 100)) / step) * step;
-  else if (at > 0 && at < 100 && lo !== hi) { const near = Math.round(n / step) * step; if (near >= lo && near <= hi) n = near; }
+  const at = d.at ?? 50, adj = d.adjust ?? 0, step = unit === "hour" ? 0.01 : 100;
+  let n = (lo + ((hi - lo) * at) / 100) * (1 + adj / 100);
+  if (adj || (at > 0 && at < 100 && lo !== hi)) { const near = Math.round(n / step) * step; if (adj || (near >= lo && near <= hi)) n = near; }
   n = Math.round(n * 100) / 100;
   return d.floor && n < d.floor ? { n: d.floor, floored: true } : { n, floored: false };
 }
 
-/** Whether the user's words name this place in the range (their AI hands in both, lib/answers-cmd.ts): the word for it, or the number itself. */
+// ---- what the user said, checked against the rule their AI hands in (lib/answers-cmd.ts): every number, the place and the percent must be theirs
+
+const CN = "零一二三四五六七八九";
+/** 十二 → 12, 九 → 9, 一百二十 → 120; null when it is not a number. */
+function cnNumber(s: string): number | null {
+  let total = 0, n = 0;
+  for (const c of s) {
+    const i = c === "两" ? 2 : CN.indexOf(c);
+    if (i >= 0) n = i;
+    else if (c === "十" || c === "百" || c === "千") { total += (n || 1) * (c === "十" ? 10 : c === "百" ? 100 : 1000); n = 0; }
+    else return null;
+  }
+  return total + n;
+}
+const EN_TENS: Record<string, number> = { ten: 10, fifteen: 15, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, five: 5, two: 2, three: 3 };
+/** The user's words with their numbers in digits: 十二万 → 12万, 七成 → 70%, 三分之二 → 67%, 打九折 → 减 10%, sixty percent → 60%. */
+function digits(said: string): string {
+  const NUM = "[零一二两三四五六七八九十百千]+|\\d+(?:\\.\\d+)?", num = (x: string) => (/^\d/.test(x) ? Number(x) : cnNumber(x) ?? NaN);
+  const re = (x: string) => new RegExp(x.replace(/N/g, `(${NUM})`), "g");
+  return said.toLowerCase().replace(/[％]/g, "%").replace(/[，]/g, ", ")
+    .replace(re("百分之N"), (_, a: string) => `${num(a)}%`)
+    .replace(re("N分之N"), (_, a: string, b: string) => `${Math.round((num(b) / num(a)) * 100)}%`)
+    .replace(/\b(\d)\/(\d)\b(?!\/)/g, (whole, a: string, b: string) => (Number(a) < Number(b) ? `${Math.round((Number(a) / Number(b)) * 100)}%` : whole))
+    .replace(/\btwo[- ]thirds\b/g, "67%").replace(/\b(?:a|one)[- ]third\b/g, "33%").replace(/\bthree[- ]quarters?\b/g, "75%").replace(/\b(?:a|one)[- ]quarter\b/g, "25%")
+    .replace(/([一二三四五六七八九两\d])\s*成(?:\s*([一二三四五六七八九半]))?/g, (_, a: string, b?: string) => `${num(a) * 10 + (!b ? 0 : b === "半" ? 5 : num(b))}%`)
+    // 九折 = 90 percent of it, 九五折 / 85 折 likewise
+    .replace(/打?\s*([一二三四五六七八九]{1,2}|\d{1,2}(?:\.\d)?)\s*折/g, (_, a: string) => { const x = /^\d/.test(a) ? Number(a) : Number([...a].map((c) => CN.indexOf(c)).join("")); return ` 减 ${Math.round(100 - (x < 10 ? x * 10 : x))}% `; })
+    .replace(/([零一二两三四五六七八九十百千]+)(?=\s*[万千])/g, (whole) => String(cnNumber(whole) ?? whole))
+    .replace(/(万)([一二三四五六七八九])(?![年个月份天小十百千万成折分])/g, (_, w: string, a: string) => w + CN.indexOf(a))
+    .replace(/\b(ten|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|five|two|three)(?:[- ]five)?(?=\s*(?:percent|per cent|%))/g, (w, a: string) => String(EN_TENS[a] + (/[- ]five$/.test(w) ? 5 : 0)))
+    .replace(/\s*(?:percent(?:ile)?|per cent)\b/g, "%");
+}
+
+/** The amounts of money and other plain numbers in the user's words: 120,000 / 120k / 12万 / 十二万 / 12万5 / 45.5. */
+export function numbersSaid(said: string): number[] {
+  const out: number[] = [];
+  for (const m of digits(said).matchAll(/(\d[\d,]*(?:\.\d+)?)\s*(?:(万)\s*(\d)(?![\d.,]|\s*%)|(k|千|万|w)(?![a-z]))?(\s*%)?/g)) {
+    const n = Number(m[1].replace(/,/g, ""));
+    if (m[5] || !Number.isFinite(n)) continue;
+    out.push(m[2] ? n * 10000 + Number(m[3]) * 1000 : m[4] ? n * (/k|千/.test(m[4]) ? 1000 : 10000) : n);
+  }
+  return out;
+}
+
+const PLUS = "(?:再?加上?|再?多|上浮|上调|涨|高出?|提高|\\+|plus|add(?:ing)?|up)", MINUS = "(?:再?减去?|再?少|下浮|下调|降低?|低|-|−|minus|less|down|take off|subtract)";
+const PCT = "(\\d{1,3}(?:\\.\\d+)?)\\s*%";
+const ENDS = "(?:最高数?|上限|中位数?|中间(?:值|数)?|平均数?|最低数?|下限|顶薪|top|max(?:imum)?|median|middle|midpoint|minimum|bottom)";
+/** The percents the user added or took off, signed, and the words left without them. */
+function percentsSaid(said: string): { adjusts: number[]; rest: string } {
+  const adjusts: number[] = [];
+  const take = (sign: number) => (_whole: string, a: string) => { adjusts.push(sign * Number(a)); return " "; };
+  const rest = digits(said)
+    .replace(new RegExp(`(${ENDS})\\s*的\\s*${PCT}`, "g"), (_w, e: string, a: string) => { adjusts.push(Number(a) - 100); return `${e} `; })
+    .replace(new RegExp(`${PCT}\\s+of\\s+(?:the\\s+)?(${ENDS})`, "g"), (_w, a: string, e: string) => { adjusts.push(Number(a) - 100); return ` ${e} `; })
+    .replace(new RegExp(`${PCT}\\s*(?:more|higher|above|on top|extra)`, "g"), take(1)).replace(new RegExp(`${PCT}\\s*(?:less|lower|below|under|off)`, "g"), take(-1))
+    .replace(new RegExp(`${PLUS}\\s*(?:个|by\\s+)?\\s*${PCT}`, "g"), take(1)).replace(new RegExp(`${MINUS}\\s*(?:个|by\\s+)?\\s*${PCT}`, "g"), take(-1));
+  return { adjusts, rest };
+}
+/** Whether the user's words ask for this percent, added (5) or taken off (-5). */
+export const adjustSaid = (adjust: number, said: string) => percentsSaid(said).adjusts.includes(adjust);
+
+/** Whether the user's words name this place in the range: the word for it, or its percent. An amount of money or a floor ("不低于 9 万", "never below 50k",
+ *  "最少 12 万") is not a place, nor is a percent added to one. */
 export function placeSaid(at: number, said: string): boolean {
-  const s = said.toLowerCase();
+  const AMOUNT = "[^\\d%,.，。;；]{0,8}\\$?\\s*\\d[\\d,]*(?:\\.\\d+)?(?!\\s*%|[\\d.])\\s*(?:k|千|万\\d?|w)?";
+  const s = percentsSaid(said).rest
+    .replace(new RegExp(`(?:不能?低于|不少于|至少|最少|最低|起码|保底|never (?:below|less than|under)|not (?:below|less than|under)|no less than|at least|(?:a )?minimum(?: of)?|floor(?: of)?)${AMOUNT}`, "g"), " ")
+    .replace(/\$\s*\d[\d,.]*\s*k?|\d[\d,.]*\s*(?:k\b|千|万\d?|w\b|美元|美金|刀|dollars?|usd|块)|\d{1,3}(?:,\d{3})+|\d{4,}/g, " ")
+    .replace(/(?:时薪|每小时|hourly|per hour)[^\d%]{0,8}\d[\d.]*(?!\s*%)|\d[\d.]*\s*(?:(?:\/|per |an |a )\s*h(?:ou)?r|一小时|每小时|\/小时)/g, " ");
   const WORDS: Record<number, RegExp> = {
-    0: /最低|最少|下限|最小|底部|\b(?:bottom|minimum|min|lowest|low(?:er)? end)\b/,
-    25: /四分之一|1\/4|偏低|\b(?:first|lower|bottom) quart(?:ile|er)\b|\ba quarter\b|\blower (?:part|side)\b/,
+    0: /最低|最少|下限|最小|底部|\b(?:bottom|minimum|min|lowest|low(?:er)? end)\b(?! quart)/,
+    25: /下四分位|偏低|第一四分位|\b(?:first|lower|bottom) quart(?:ile|er)\b|\blower (?:part|side)\b/,
     50: /中位|中间|中点|中值|正中|居中|平均|一半|\b(?:median|middle|mid(?:point|-point)?|average|half ?way|half)\b/,
-    75: /四分之三|3\/4|偏高|\b(?:third|upper|top) quart(?:ile|er)\b|\bthree[- ]quarters?\b|\bupper (?:part|side)\b/,
-    100: /最高|最多|上限|最大|顶格|顶部|\b(?:top|maximum|max|highest|high(?:er)? end|upper end)\b/,
+    75: /上四分位|偏高|第三四分位|\b(?:third|upper|top) quart(?:ile|er)\b|\bupper (?:part|side)\b/,
+    100: /最高|最多|上限|最大|顶格|顶部|顶薪|封顶|拉满|\b(?:top|maximum|max|highest|high(?:er)? end|upper end)\b(?! quart)/,
   };
   if (WORDS[at]?.test(s)) return true;
-  const D = "零一二三四五六七八九", digit = (c: string | undefined) => (!c ? 0 : c === "两" ? 2 : Math.max(0, D.indexOf(c)));
-  const said2 = new Set([...s.matchAll(/\d+(?:\.\d+)?/g)].map((m) => Number(m[0])));
-  // 八成 / 8 成 / 八成五, 百分之六十五
-  for (const m of s.matchAll(/([一二三四五六七八九两\d])\s*成\s*([一二三四五六七八九半])?/g)) said2.add((Number(m[1]) || digit(m[1])) * 10 + (m[2] === "半" ? 5 : digit(m[2])));
-  for (const m of s.matchAll(/百分之([一二三四五六七八九]?)(十?)([一二三四五六七八九]?)/g)) said2.add(m[2] ? (digit(m[1]) || 1) * 10 + digit(m[3]) : digit(m[1]));
-  return said2.has(at);
+  return [...s.matchAll(/(\d{1,3})(?:\.\d+)?\s*%?/g)].some((m) => Number(m[1]) === at);
 }

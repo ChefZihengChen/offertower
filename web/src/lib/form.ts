@@ -344,14 +344,14 @@ export function salaryByRule(label: string, type: QType, d: SalaryData, c: Ctx):
     // (a posted range in another unit than the question's is still a posted range: the figure for "none posted" is not used then)
     if (d.fallback !== "fixed" || r.hint.code === "salary_period") return { value: "", hint: r.hint };
     const f = salaryFill(label, type, { mode: "fixed", min: d.min, max: d.max, period: d.period }, c.pay?.period ?? null);
-    return "value" in f ? { value: f.value, hint: { code: "salary_rule_own", data: r.hint.data } } : { value: "", hint: { code: f.code } };
+    return "value" in f ? { value: f.value, hint: { code: "salary_rule_own", ...(r.hint.data ? { data: r.hint.data } : {}) } } : { value: "", hint: { code: f.code } };
   }
   // the floor is in US dollars per year or per hour: it cannot be held against another unit, and dropping it would go against the rule
   if (d.floor && (d.period !== r.unit || r.currency !== "USD")) return { value: "", hint: { code: "salary_rule_floor", data: r.data } };
   const { n, floored } = ruleFigure(r.lo, r.hi, r.unit, d);
   const value = typed(n, type, r);
   return value == null ? { value: "", hint: { code: "salary_period", data: r.data } }
-    : { value, hint: { code: floored ? "salary_rule_min" : "salary_rule", data: `${r.data}|${d.at ?? 50}|${d.adjust ?? 0}` } };
+    : { value, hint: { code: floored ? "salary_rule_min" : "salary_rule", data: `${r.data}|${d.at ?? 50}|${d.adjust ?? 0}${r.lo === r.hi ? "|one" : ""}` } };
 }
 
 // ---- the fixed rules
@@ -959,7 +959,7 @@ const WVA = "(?:authorized|eligible|permitted|allowed|entitled)";
 const SIDE: RegExp[] = [
   /\b(?:now|today|currently|at this time|at present|presently|right now) (?:and )?or (?:at any (?:time|point) )?in (?:the )?future\b/g,
   /(?<=\bwill you )ever\b/g,
-  /\bat any time\b(?! in)/g,
+  /\bat any time\b(?! in)(?=.*\bsponsorship\b)|(?<=\bsponsorship\b.*)\bat any time\b(?! in)/g,   // (a time of the sponsorship; "authorized to work at any time" is not taken for a plain authorization question)
   /\bif (?:you are )?(?:hired|employed|selected|offered (?:the|this|a) (?:job|position|role))\b/g,
   /\b(?:now or in the future|now or in future|now or at any time in the future|in the future|in future|at any time in the future|at this time|at present|presently|currently|right now)\b/g,
   /\bon a full time basis\b/g,
@@ -1334,17 +1334,20 @@ function wideList(list: string): string[] | null {
   const w = visaTokens(list.replace(/\bf[- ]?1\b/gi, "f1"));
   return w.length > 0 && w.every((x) => OPT_WIDE_WORDS.has(x)) && w.some((x) => F1_KINDS.has(x)) ? w : null;
 }
+/** "Are you authorized to work (e.g., OPT, CPT) without sponsorship?" lists permits to work, not what counts as sponsorship. In a sentence with "without" or "not",
+ *  the list widens "sponsorship" only when it stands right after that word and has H-1B in it. */
+const widens = (rest: string, before: string, words: string[] | null) => !!words && (!/\b(?:without|not?)\b/i.test(rest) || (/\bsponsorship[\s,;–—-]*$/i.test(before) && words.includes("h1b")));
 function optAside(label: string): string | null {
   if (!/sponsor/i.test(label)) return null;
   const all = [...label.matchAll(/\(([^)]*)\)/g)];
   const hit = all.filter((m) => {
     const inner = m[1].trim(), eg = new RegExp(`^${WIDE_LEAD}(.+)$`, "i").exec(inner);
-    if (eg || /\betc\.?$/i.test(inner)) return !!wideList(eg ? eg[1] : inner);
+    const words = wideList(eg ? eg[1] : inner), before = label.slice(0, m.index), rest = before + label.slice(m.index! + m[0].length);
     // a bare list counts only with H-1B in it ("(H-1B, OPT, CPT)"): "(OPT)" alone may say who is asked
-    return !!wideList(inner)?.includes("h1b");
+    return widens(rest, before, words) && (!!eg || /\betc\.?$/i.test(inner) || words!.includes("h1b"));
   });
   const tail = all.length ? null : new RegExp(`^(.*\\S)[\\s,;–—-]+${WIDE_LEAD}([^?]+?)\\s*([?.*\\s]*)$`, "i").exec(label);
-  if (tail) return wideList(tail[2]) ? tail[1].replace(/[,;]$/, "") + tail[3] : null;
+  if (tail) return widens(tail[1], tail[1], wideList(tail[2])) ? tail[1].replace(/[,;]$/, "") + tail[3] : null;
   if (hit.length !== 1) return null;
   return (label.slice(0, hit[0].index) + " " + label.slice(hit[0].index! + hit[0][0].length)).replace(/\s+([?.!,])/g, "$1").replace(/\s+/g, " ").trim();
 }
@@ -1366,7 +1369,7 @@ function legalAnswer(label0: string, id: string, k0: Known, c: Ctx, description 
     return FREE.has(k.visa ?? "") ? r : { v: "", hint: "wide_opt_no" };
   }
   const note = stripHtmlLite(description).replace(/\s+/g, " ").trim();
-  if (f1 && note && !PLAIN_NOTE.test(note) && namesF1(description)) return wideF1(legalCore(label, id, k, c, "", section, undefined, options, true), "wide_note_f1");
+  if (f1 && note && !PLAIN_NOTE.test(note) && namesF1(description, label)) return wideF1(legalCore(label, id, k, c, "", section, undefined, options, true), "wide_note_f1");
   if (note && !PLAIN_NOTE.test(note) && isDefinitionNote(description)) {
     const r = legalCore(label, id, k, c, "", section);
     if (r && r.intent === "need_sponsor" && r.v.toLowerCase() === "yes") return { ...r, hint: "wide_note" };
@@ -1381,11 +1384,12 @@ const asSponsorship = (s: string) => s.replace(/\bsponsorship\s*(?:or|and|\/)\s*
   .replace(/\b(?:visa|immigration)\s+support\s*(?:or|and|\/)\s*(?:(?:visa|immigration) )?sponsorship\b/gi, "visa sponsorship").replace(/\b(?:visa|immigration)\s+support\b(?!\s+(?:letter|document|staff|team))/gi, "visa sponsorship");
 /** A note that says sponsorship covers one of F-1's own kinds: "sponsorship includes OPT and CPT", "this includes OPT/CPT", or a definition with H-1B and
  *  OPT in it (isDefinitionNote). "means OPT only" or a note with any other word in it is not one. */
-function namesF1(description: string): boolean {
+function namesF1(description: string, label: string): boolean {
   const t = decodeLite(stripHtmlLite(description)).replace(/\s+/g, " ").trim();
   if (isDefinitionNote(description)) return /\b(?:opt|cpt|f-?1)\b/i.test(t);
-  const m = /^(?:(?:please )?note(?: that)?[,:]?\s*)?(?:for (?:the )?purposes? of this question,?\s*)?["“']?(?:this|(?:visa |immigration )?sponsorship)["”']?\s+(?:also )?includes?\s+([^.?]+)\.?$/i.exec(t);
-  return !!m && !!wideList(m[1]);
+  const m = /^(?:(?:please )?note(?: that)?[,:]?\s*)?(?:for (?:the )?purposes? of this question,?\s*)?["“']?(this|(?:visa |immigration )?sponsorship)["”']?\s+(?:also )?includes?\s+([^.?]+)\.?$/i.exec(t);
+  // ("this includes OPT" under "may you work without sponsorship?" can as well be about the permission to work)
+  return !!m && !!wideList(m[2]) && (m[1].toLowerCase() !== "this" || !/\b(?:without|not?)\b/i.test(label));
 }
 /** The answer of a person on F-1 to a question that counts OPT or CPT as sponsorship; a question about something else beside it stays theirs. */
 const wideF1 = (r: Legal, hint: string): Legal => (!r ? r : r.v && (r.intent === "need_sponsor" || r.intent === "no_sponsor") ? { ...r, hint } : { v: "", ...(r.hint ? { hint: r.hint } : {}) });
@@ -1415,11 +1419,18 @@ function legalCore(label: string, id: string, k: Known, c: Ctx, description = ""
   }
   const known = recognize(flat, c.company), seen = known ?? aiSeen(label, said);
   if (!seen) return { v: "" };
-  if (!known) { const r = answerSeen(seen, status, k, label); return r.v && !r.hint ? { ...r, hint: "ai_read" } : r; }
-  return answerSeen(seen, status, k, label, wide);
+  if (!known) { const r = answerSeen(seen, status, k, label, flat); return r.v && (!r.hint || r.hint === "f1_now") ? { ...r, hint: "ai_read" } : r; }
+  return answerSeen(seen, status, k, label, flat, wide);
 }
-/** The answer to a question whose meaning is known, worked out from the profile. */
-function answerSeen(seen: Seen, status: string, k: Known, label: string, wide = false): NonNullable<Legal> {
+// the time a sponsorship question on F-1 asks about, by its own words. "now" only when a word says now and nothing in the sentence looks past it;
+// "unsure" when both a "now" and a word like "will" or "continue" stand there ("Will you require sponsorship at this time?"). "current employment" is no "now".
+// extension/fill.js has the same.
+const SAYS_NOW = /\b(?:now|currently|current(?= (?:\w+ )?sponsorship\b)|at this time|at present|presently|right now|today)\b/;
+const SAYS_LATER = /\b(?:future|later|ever|eventually|any (?:time|point)|anticipat\w*|expect\w*|foresee\w*|going to|now or will you)\b/;
+const MAY_LOOK_ON = /\b(?:will|would|continu\w*|maintain\w*|keep\w*|extend\w*|renew\w*|retain\w*|remain\w*)\b/;
+const f1When = (flat: string, seen: Seen): "now" | "later" | "unsure" => (seen.both || seen.scope === "future" || SAYS_LATER.test(flat) || !SAYS_NOW.test(flat) ? "later" : MAY_LOOK_ON.test(flat) ? "unsure" : "now");
+/** The answer to a question whose meaning is known, worked out from the profile. flat: the question in plain words. */
+function answerSeen(seen: Seen, status: string, k: Known, label: string, flat: string, wide = false): NonNullable<Legal> {
   // The profile holds "needs sponsorship now or later". A question about the present only is answered when the profile
   // says "no need" (no need now either); one about the future only, on authorization, only for those with no end date.
   const nowOnly = seen.scope === "now";
@@ -1440,9 +1451,10 @@ function answerSeen(seen: Seen, status: string, k: Known, label: string, wide = 
   // F-1: only a question about the present alone can be anything but "needs sponsorship". With a work permission in hand (OPT, STEM OPT, an approved CPT)
   // nothing has to be sponsored today; without one it is the user's. ("I am currently authorized and will not need sponsorship" speaks of later too)
   if (isF1(status)) {
-    const need = seen.intent === "need_sponsor";
-    if (!nowOnly || seen.both || wide) return { v: need ? "Yes" : "No", yn: seen.yn, intent: seen.intent };
+    const need = seen.intent === "need_sponsor", when = f1When(flat, seen);
+    if (when === "later" || wide) return { v: need ? "Yes" : "No", yn: seen.yn, intent: seen.intent };
     if (seen.limits) return { v: "", hint: "limits" };
+    if (when === "unsure") return { v: "", hint: "f1_when" };
     return k.authorized === "Yes" ? { v: need ? "No" : "Yes", yn: seen.yn, intent: seen.intent, hint: "f1_now" } : status === "f1_student" ? { v: "", hint: "f1_work" } : { v: "" };
   }
   if (seen.intent === "need_sponsor") return nowOnly && k.sponsor !== "No" ? { v: "", ...(k.sponsor === "Yes" ? { hint: "sponsor_now" } : {}) } : { v: k.sponsor, yn: seen.yn, intent: seen.intent };
@@ -1730,11 +1742,20 @@ function salaryNotFigure(r: Raw): boolean {
   return /^(?:is|are|do|does|did|will|would|can|could|have|has|should)\b/i.test(r.label.trim()) || RANGE_FIT.test(r.label);
 }
 
-// "How long do you plan to stay with us?", "Do you intend to remain in the U.S. long term?", "Can you commit to staying for two years?"; not "How long have you ...", "commit to 20 hours a week"
-const STAY_PLAN = new RegExp("\\bhow (?:long|many (?:years?|months?)) (?:(?:do|would|will|are|can|could) you )(?:\\w+ ){0,4}?(?:stay\\w*|remain\\w*|(?:work|working|be|being|live|living) (?:here|with|at|for|in))\\b" +
-  "|\\b(?:plan\\w*|intend\\w*|intention\\w*|hope|hoping|expect\\w*) (?:to |on )?(?:stay\\w*|remain\\w*|return\\w* (?:to )?(?:your )?home|leav\\w+ the (?:u\\.?s|united states|country))\\b" +
-  "|\\blong[- ]term (?:plans?|intentions?|goals?)\\b[^?]{0,40}\\b(?:in the (?:u\\.?s|united states|usa)|stay\\w*|remain\\w*)\\b" +
-  "|\\bcommit\\w* to (?:stay\\w*|remain\\w*|(?:at least |a minimum of )?(?:a |one |two |three |\\d+ )(?:full )?years?)\\b", "i");
+// "How long do you plan to stay with us?", "Do you see yourself staying long term?", "Would you stay with us for at least two years?", "Will you return to your home
+// country after your studies?"; not "How long have you worked with ...", "plan to stay organized", "stay current", "commit to 20 hours a week"
+const STAY = "(?:stay|remain)(?:ing)?(?= (?:with|here|at|long|for|after|beyond|working|employed|in (?!touch|contact|compliance|control|sync|school|good|shape|a )|(?:the|this|our) )|\\s*[?.]|\\s*$)";
+const MEAN = "(?:like|plan\\w*|intend\\w*|intention\\w*|hope|hoping|expect\\w*|want|wish|anticipat\\w*|(?:see|picture|envision|imagine) yourself)";
+const STAY_PLAN = new RegExp([
+  `\\bhow (?:long|many (?:years?|months?)) (?:do|would|will|are|can|could) you (?:\\w+ ){0,5}?${STAY}`,
+  `\\bhow (?:long|many (?:years?|months?)) (?:do|would|are) you (?:\\w+ )?${MEAN} (?:\\w+ ){0,2}?(?:(?:work|working|be|being|live|living) (?:here|with|at|for|in)|in (?:this|the|our))\\b`,
+  "\\bhow long (?:will|would|can|could) you (?:be|work|live) (?:here|with us|for us|in the (?:u\\.?s|united states|country))\\b",
+  `\\b${MEAN} (?:to |on )?(?:${STAY}|return\\w* (?:to )?(?:your )?home|leav\\w+ the (?:u\\.?s|united states|country))`,
+  "\\b(?:will|would|can|could) you (?:\\w+ ){0,3}?(?:stay|remain) (?:with (?:us|the company|our)|here|long[- ]term|in the (?:u\\.?s|united states|country|role|job|position)|for (?:at least|a minimum|(?:a|one|two|three|\\d+)\\+? (?:full )?(?:years?|months?)))",
+  "\\breturn(?:ing)? to your home country\\b|\\b(?:expected|intended|planned|anticipated|your) (?:length|duration) of stay\\b",
+  "\\blong[- ]term (?:plans?|intentions?|goals?)\\b[^?]{0,40}\\b(?:in the (?:u\\.?s|united states|usa)|stay\\w*|remain\\w*)\\b",
+  "\\bcommit\\w* to (?:stay\\w*|remain\\w*|(?:at least |a minimum of )?(?:a |one |two |three |\\d+ )(?:full )?years?)\\b",
+].join("|"), "i");
 
 /** Fixed rules first; what they leave to the model is kind "ai" with an empty value. */
 export function classify(rows: Raw[], k0: Known, c: Ctx = {}): Question[] {
@@ -1776,7 +1797,7 @@ export function classify(rows: Raw[], k0: Known, c: Ctx = {}): Question[] {
     if (jobCode) return q("profile", jobCode, "job_code", { code: "job_code" });
     const lives = livesIn(r, k.location);
     if (lives?.v) return q("profile", lives.v, lives.source, { code: "country", data: k.location });
-    if (isSelfIdentity(r.label, c.company ?? "")) {
+    if (isSelfIdentity(asSponsorship(r.label), c.company ?? "")) {
       // a sponsorship or work-permit question the legal rules do not know is the user's with the legal note; only a question about who the user IS
       // (citizenship, nationality, having immigrated, birth) keeps the voluntary-disclosure note
       if (LEGAL.test(r.label) && !WHO_YOU_ARE.test(r.label) && !aiSeen(r.label, r.legal)) return q("user", "", /sponsor/i.test(r.label) ? "sponsor" : "authorized", { code: "legal" });

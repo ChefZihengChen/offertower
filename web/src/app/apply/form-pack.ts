@@ -11,7 +11,7 @@ import { adultOf, answerProblem, stripHtml, applyDrafts, askList, checkDrafts, c
 import { bodyOf, COVER_KEY, COVER_LABEL, fullLetter, MAX_COVER } from "@/lib/cover";
 import { DEGREE, PLACES } from "@/lib/labels";
 import { canonicalCity, cityKnown } from "@/lib/place-core.mjs";
-import { mayWork, sponsorAnswer } from "@/lib/work-auth";
+import { mayWork, sponsorAnswer, sponsorNote } from "@/lib/work-auth";
 import { hintNote, hintText, rangeText } from "./prep-text";
 import type { T } from "@/lib/i18n";
 import { answerAsks, answerClaims, answerFlags, asCorrected, asStored, changesSince, linesOf, LOOK_AGAIN, numbersClaimed } from "@/lib/resume";
@@ -219,6 +219,7 @@ function liveAnswers(stored: Answer[], x: Inputs): Answer[] {
     })() : null;
   return stored.map((a) => {
     if (a.key === "salary") return own ? { ...a, ...own, ...(own.value ? { check: true } : {}) } : { ...a, value: s.value, note };
+    if (a.key === "sponsor") return { ...a, value: now.sponsor, note: sponsorNote(k.visa) };
     if (a.key in now) return { ...a, value: now[a.key] };
     const short = writtenShort(a), why = short ? notAnyMore(short, x) : undefined;
     // the letter is sent by the extension, unlike the other two, which are only copied: it waits until it is put right
