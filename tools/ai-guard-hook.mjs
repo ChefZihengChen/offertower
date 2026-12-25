@@ -129,7 +129,9 @@ const MAX_FILE = 256 * 1024, MAX_FILES = 30, MAX_DEPTH = 3;
 const RUNS_CODE = /(?:^|[\s;&|(])(?:bash|sh|zsh|dash|ksh|source|exec|eval|make|gmake|\.)(?=\s|$)|(?:^|[\s;&|(])(?:\.{0,2}\/|~\/)[\w.\/~-]+/;
 // what a command starts as code: an interpreter and the file after it, or a path run directly
 const INTERP = /^(?:python[\d.]*|node|nodejs|deno|bun|ruby|perl|php|tsx|ts-node|lua|Rscript|bash|sh|zsh|dash|ksh|source|\.)$/;
-const SKIP_VALUE = new Set(["-m", "-c", "-e", "-p", "-r", "-I", "--eval", "--print", "--require", "--import", "--loader", "-W", "-X"]);
+const SKIP_VALUE = new Set(["-m", "-c", "-e", "-p", "-I", "--eval", "--print", "-W", "-X"]);
+// a file node loads before the script (`--import x`, `-r x`, `--require=x`, `--loader x`, also in NODE_OPTIONS): read as code
+const PRELOAD = /(?:^|[\s"'=])(?:--import|--require|-r|--loader|--experimental-loader)(?:=|\s+)["']?([^\s"';&|)]+)/g;
 const EXTS = ["", ".js", ".mjs", ".cjs", ".ts", ".mts", ".json", "/index.js", "/index.mjs"];   // `node x` finds x.js
 const CONFIG_FLAG = /^(?:-K|--config|-config)$/;
 const homeDir = () => process.env.HOME ?? "/";
@@ -162,6 +164,7 @@ function classify(text, cwd) {
     let i = 0;
     while (i < toks.length && (/^\w+=/.test(toks[i]) || /^(?:sudo|env|time|command|nohup|nice|exec|export)$/.test(toks[i]))) i++;
     for (const t of toks.slice(0, i)) { const m = /^(\w+)=(.*)$/.exec(t); if (m) vars.set(m[1], m[2]); }
+    if (/\bnode(?:js)?\b|NODE_OPTIONS/.test(parts[p])) for (const m of parts[p].matchAll(PRELOAD)) add(code, m[1], dir, true);
     const head = toks[i];
     if (!head) continue;
     if (head === "cd") { if (toks[i + 1] && !toks[i + 1].startsWith("-")) dir = expand(toks[i + 1], dir); continue; }
@@ -177,6 +180,7 @@ function classify(text, cwd) {
     else if (INTERP.test(head)) {
       for (let j = 0; j < args.length; j++) {
         if (SKIP_VALUE.has(args[j])) { j++; continue; }
+        if (/^(?:--import|--require|-r|--loader|--experimental-loader)$/.test(args[j])) { j++; continue; }   // its value: PRELOAD above
         if (args[j].startsWith("-")) continue;
         if (args[j].startsWith("<") || args[j].startsWith(">")) break;
         add(code, args[j], dir, true);                                              // the file after the interpreter
@@ -207,33 +211,32 @@ function classify(text, cwd) {
 // ---- the program files Open JobHunt ships, by content (sha256): oj.mjs and the files it loads. A copy without git (a ZIP download)
 // has no commit to compare with: the file at that place in this project folder whose content is exactly the shipped one is the
 // shipped file. They live here, inside the check itself, so that passing an edited file off as the original means rewriting the
-// check. Kept in step with `node tools/ai-guard-hook.mjs --update-shipped`, run by a person in a terminal
-// (web/scripts/guard-hook-shipped.test.mjs fails when they differ).
+// check. A person changing oj.mjs or what it loads updates them by hand; web/scripts/guard-hook-shipped.test.mjs fails and prints
+// the new line when they differ. There is deliberately no command that rewrites them.
 const SHIPPED = { /* shipped:start */ "oj.mjs": "c2c947c330c302608162cf169463eaa6be62fa6a2a3b44dc76dc8e0e899eedca", "web/src/lib/guard/stopfile.mjs": "b7d4abf58712a5ff40b9c99785af3e42a72c75c7947c2233e2175dc0ae415849", "web/src/lib/guard/stop-texts.mjs": "1733feea5ab8d0ebe0885752e8f30d5663067fcd83991df6629e74e3469a2c36" /* shipped:end */ };
 const sha256 = (abs) => crypto.createHash("sha256").update(fs.readFileSync(abs)).digest("hex");
 const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
 const trusted = new Map();
-/** A program file of this project as shipped. Either its content is the shipped one and it is that file of this project folder
- *  (a ZIP copy), or git tracks it in this project's repository, in the project folder or in a working copy that this repository
- *  lists (`git worktree`), and it is exactly what that copy's last commit has. Only the content decides, never the place alone;
- *  a file of some other repository is not this project's. What it loads is looked at too (see `namedFiles`). */
+/** A program file of this project as shipped. Either it is that file of this project folder (not a link to one) and its content is
+ *  the shipped one (a ZIP copy), or git tracks it in the project folder and it is exactly what the last commit has. Only the content
+ *  decides, not the place; a copy elsewhere, even of the same repository, is read like any other file. What a trusted file loads is
+ *  looked at too (see `namedFiles`). */
 function isCommittedAsIs(abs) {
   if (trusted.has(abs)) return trusted.get(abs);
   let ok = false;
   try {
     const me = real(abs);
-    for (const [f, h] of Object.entries(SHIPPED)) {
-      if (me && me === real(path.join(PROJECT, f)) && fs.statSync(me).size <= MAX_FILE && sha256(me) === h) { ok = true; break; }
+    if (me && !fs.lstatSync(abs).isSymbolicLink()) for (const [f, h] of Object.entries(SHIPPED)) {
+      const it = path.join(PROJECT, f);
+      if (me === real(it) && !fs.lstatSync(it).isSymbolicLink() && fs.statSync(me).size <= MAX_FILE && sha256(me) === h) { ok = true; break; }
     }
   } catch { ok = false; }
   if (!ok) try {
-    const run = (cwd, args) => execFileSync("git", args, { cwd, encoding: "utf8", timeout: 4000, stdio: ["ignore", "pipe", "ignore"] }).trim();
-    const top = run(path.dirname(abs), ["rev-parse", "--show-toplevel"]);
-    // the working copies this project's repository knows: a folder whose .git only points at it is not one
-    const copies = new Set(run(PROJECT, ["worktree", "list", "--porcelain"]).split("\n").filter((l) => l.startsWith("worktree ")).map((l) => real(l.slice(9))));
-    const rel = path.relative(top, abs);
-    if (rel && !rel.startsWith("..") && !path.isAbsolute(rel) && copies.has(real(top)))
-      ok = run(top, ["rev-parse", "--verify", "-q", `HEAD:${rel.split(path.sep).join("/")}`]) === run(top, ["hash-object", "--", abs]);
+    const rel = path.relative(PROJECT, abs);
+    if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+      const run = (args) => execFileSync("git", args, { cwd: PROJECT, encoding: "utf8", timeout: 4000, stdio: ["ignore", "pipe", "ignore"] }).trim();
+      ok = run(["rev-parse", "--verify", "-q", `HEAD:${rel.split(path.sep).join("/")}`]) === run(["hash-object", "--", abs]);
+    }
   } catch { ok = false; }
   trusted.set(abs, ok);
   return ok;
@@ -312,7 +315,7 @@ function namedFiles(command, cwd) {
             const t = read(p, st, role);
             if (trouble) return;
             if (t === null) continue;
-            follow(loadsOf(p, t).map((w) => ({ w, base: path.dirname(p), probe: true })), depth + 1);
+            follow(loadsOf(p, t).map((w) => ({ w, base: path.dirname(real(p) ?? p), probe: true })), depth + 1);
             if (trouble) return;
             continue;
           }
@@ -410,9 +413,6 @@ function decide(input) {
     if (n && n.split(/[;&|\n]+/).some((seg) => PAGE_NONCE.test(seg) && !/^\s*(?:git|grep|rg|ls|find|wc|stat|file)\b/.test(seg))) { queue(tool, "app_web"); return ["deny", REASON_APP]; }
   }
 
-  // 1a'. rewriting the shipped fingerprints is for a person in a terminal, never for a tool
-  if (bash && fs.existsSync(DATA) && /update-?shipped|shipped:start/i.test(command.replace(/["'`\\\s]/g, ""))) { queue(tool, "files_unreadable"); return ["deny", REASON_SHIPPED]; }
-
   // 1b'. the files the command names (a curl config, a script): written there, the request is the same request. Read when the command
   //      can send or run code; what cannot be read or is too much is refused, because then it cannot be judged.
   let named = null;
@@ -453,10 +453,8 @@ function decide(input) {
 
 const reasonFiles = (why) => `Open JobHunt 拦下了这次命令：它点名的文件读不了或太多太大（${why}），无法确认里面没有访问本应用或外发个人信息的内容。把命令拆小，只用能读的小文件，用一句话告诉用户已拦下。\n`
   + `Open JobHunt blocked this command: a file it names cannot be read, or there are too many or too large (${why}), so it cannot be checked for requests to this app or personal information going out. Use fewer, smaller readable files, and tell the user in one sentence that it was blocked.`;
-const REASON_OJ_CHANGED = "Open JobHunt 拦下了这次命令：这个文件夹里的 oj.mjs 和发布的原版不一样（被改过，或不是从这个项目来的），保护检查没法确认它不会访问本应用或外发个人信息。请告诉用户：用 git 装的，在项目文件夹里运行 git checkout oj.mjs 恢复原版；下载压缩包装的，重新下载一份。恢复后再试。\n"
-  + "Open JobHunt blocked this command: the oj.mjs in this folder is not the released one (it was changed, or it is not this project's), so the protection check cannot tell that it does not reach this app or send personal information out. Tell the user: if they installed with git, run git checkout oj.mjs in the project folder to restore it; if they downloaded the ZIP, download it again. Then try again.";
-const REASON_SHIPPED = "Open JobHunt 拦下了这次命令：更新保护检查里原版文件的指纹，只能由用户自己在终端里做，AI 不能做。用一句话告诉用户已拦下。\n"
-  + "Open JobHunt blocked this command: updating the fingerprints of the shipped files in the protection check is for the user in a terminal, not for an AI. Tell the user in one sentence that it was blocked.";
+const REASON_OJ_CHANGED = "Open JobHunt 拦下了这次命令：这个 oj.mjs 和发布的原版不一样（被改过），或者它不在打开 AI 的这个项目文件夹里，保护检查没法确认它不会访问本应用或外发个人信息。请告诉用户：要用别的文件夹（比如一份副本）里的 oj.mjs，就在那个文件夹里重新打开 AI；改过的，用 git 装的在项目文件夹里运行 git checkout oj.mjs 恢复原版，下载压缩包装的重新下载一份。\n"
+  + "Open JobHunt blocked this command: this oj.mjs is not the released one (it was changed), or it is not in the project folder the AI was opened in, so the protection check cannot tell that it does not reach this app or send personal information out. Tell the user: to use the oj.mjs of another folder (a copy), open the AI again in that folder; if it was changed, run git checkout oj.mjs in the project folder (installed with git) or download the ZIP again.";
 const REASON_BROKEN ="Open JobHunt 的保护检查没能启动，这一步先不让做（联网、oj.mjs、本应用地址和外发类工具都会被拦；普通本地命令不受影响）。请告诉用户：让用户重新下载或修复项目文件。\n"
   + "The Open JobHunt protection check could not start, so this step was not allowed (anything that goes on the network, node oj.mjs, this app's addresses, and outgoing tools are blocked; ordinary local commands are not). Tell the user to download the project again or repair its files.";
 
@@ -474,22 +472,6 @@ function failedAnswer(input) {
 }
 
 async function main() {
-  if (process.argv.includes("--update-shipped")) {   // for people changing the code: write the shipped files' fingerprints into this file
-    if (!process.stdin.isTTY || !process.stdout.isTTY) { process.stderr.write("--update-shipped is run by a person in a terminal\n"); return process.exit(1); }
-    const files = ["oj.mjs"];   // oj.mjs and what it loads
-    for (let k = 0; k < files.length; k++) {
-      const abs = path.resolve(HERE, "..", files[k]);
-      for (const w of loadsOf(abs, fs.readFileSync(abs, "utf8"))) {
-        const f = path.relative(path.resolve(HERE, ".."), path.resolve(path.dirname(abs), w)).split(path.sep).join("/");
-        if (!files.includes(f) && fs.existsSync(path.resolve(HERE, "..", f))) files.push(f);
-      }
-    }
-    const me = fileURLToPath(import.meta.url), list = files.map((f) => `${JSON.stringify(f)}: ${JSON.stringify(sha256(path.resolve(HERE, "..", f)))}`).join(", ");
-    const text = fs.readFileSync(me, "utf8").replace(/\/\* shipped:start \*\/[^]*?\/\* shipped:end \*\//, `/* shipped:start */ ${list} /* shipped:end */`);
-    fs.writeFileSync(me, text);
-    process.stdout.write(`shipped: ${list}\n`);
-    return process.exit(0);
-  }
   if (process.argv.includes("--self-test")) {
     process.stdout.write(`data folder: ${DATA}\nmarker: ${JSON.stringify(readStop(DATA))}\nfingerprints: ${fs.existsSync(path.join(DATA, INDEX_FILE)) ? "present" : "none"}\n`);
     return process.exit(0);
