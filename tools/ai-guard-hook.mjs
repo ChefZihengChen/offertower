@@ -124,7 +124,7 @@ function reachesApp(text) {
 }
 
 // ---- the files a command names (a curl config, a script): what is in them counts as if it were typed in the command
-const MAX_FILE = 256 * 1024, MAX_FILES = 30, MAX_DEPTH = 3;
+const MAX_FILE = 256 * 1024, MAX_FILES = 30, MAX_DEPTH = 3, MAX_OWN = 100;   // MAX_OWN: the project's own files, which are not read
 // a command that can send something or run code: its files are read (a plain `cat file` is not one)
 const RUNS_CODE = /(?:^|[\s;&|(])(?:bash|sh|zsh|dash|ksh|source|exec|eval|make|gmake|\.)(?=\s|$)|(?:^|[\s;&|(])(?:\.{0,2}\/|~\/)[\w.\/~-]+/;
 // what a command starts as code: an interpreter and the file after it, or a path run directly
@@ -153,6 +153,7 @@ function classify(text, cwd) {
   const code = [], data = [];
   let dir = cwd;
   const add = (list, w, base, probe) => { const clean = w.replace(/^[@<>=]+/, ""); if (clean && clean.length < 400) list.push({ w: clean, base, probe }); };
+  let lost = false;        // a cd whose folder cannot be told
   const vars = new Map();   // F=c1; curl -K "$F": a name set earlier in the same command
   let before = null;        // the stage before a pipe: `cat c1 | curl -K -` feeds that file to the next one
   const parts = text.split(/(&&|\|\||[;|\n])/);
@@ -167,7 +168,14 @@ function classify(text, cwd) {
     if (/\bnode(?:js)?\b|NODE_OPTIONS/.test(parts[p])) for (const m of parts[p].matchAll(PRELOAD)) add(code, m[1], dir, true);
     const head = toks[i];
     if (!head) continue;
-    if (head === "cd") { if (toks[i + 1] && !toks[i + 1].startsWith("-")) dir = expand(toks[i + 1], dir); continue; }
+    if (head === "cd") {
+      // where cd goes must be known: `cd -`, `cd ~user`, `cd ~-` or a folder that is not there (the shell may go on after `;`) is not
+      const to = toks[i + 1];
+      if (!to) dir = homeDir();
+      else if (/^-|^~(?!\/|$)/.test(to)) lost = true;
+      else { dir = expand(to, dir); try { if (!fs.statSync(dir).isDirectory()) lost = true; } catch { lost = true; } }
+      continue;
+    }
     const args = toks.slice(i + 1);
     // a file that goes in on standard input: `< file`, or what the stage before a pipe names (`cat file | ...`)
     const redirected = /(?:^|\s)<(?!<)\s*(\S+)/.exec(seg);
@@ -206,7 +214,7 @@ function classify(text, cwd) {
       for (const piece of a.split(/[=<>@,]+/)) if (piece) add(data, piece, dir);   // anything else that may be a file
     }
   }
-  return { code, data };
+  return { code, data, lost };
 }
 // ---- the program files Open JobHunt ships, by content (sha256): oj.mjs and the files it loads. A copy without git (a ZIP download)
 // has no commit to compare with: the file at that place in this project folder whose content is exactly the shipped one is the
@@ -242,16 +250,23 @@ function isCommittedAsIs(abs, plain) {
   trusted.set(key, ok);
   return ok;
 }
-/** A command made only of plain `node oj.mjs ...` calls (with `cd <folder>` before them, `2>&1`, and at most a head / tail / jq /
- *  json.tool viewer after a pipe): nothing else runs, nothing is written, no option or variable changes what node loads. Only for
- *  such a command do the shipped fingerprints count (a ZIP copy); anything else is judged as in a copy where oj.mjs is not known. */
-function isPlainOj(command) {
-  if (/[`$\\"'<>(){}*?!\n\r]/.test(command.replace(/\s2>&1(?=\s*(?:\||&&|;|$))/g, " "))) return false;
-  return command.replace(/\s2>&1(?=\s*(?:\||&&|;|$))/g, " ").split(/&&|;/).every((part) => {
+/** A command made only of plain `node oj.mjs ...` calls (with `cd <folder>` before them, joined by `&&`, `2>&1`, and at most a
+ *  head / tail / jq viewer after a pipe): nothing else runs, nothing is written, no option or variable changes what node loads, and
+ *  each folder named exists and each oj.mjs is a plain file (not a link, not a folder). Only for such a command do the shipped
+ *  fingerprints count (a ZIP copy); anything else is judged as in a copy where oj.mjs is not known. */
+function isPlainOj(command, cwd) {
+  const text = command.replace(/\s2>&1(?=\s*(?:\||&&|$))/g, " ");
+  if (/[`$\\"'<>(){}*?!;~\n\r]/.test(text) || /&(?!&)|(?<!&)&/.test(text.replace(/&&/g, ""))) return false;
+  let dir = cwd;
+  return text.split("&&").every((part) => {
     const [main, view, more] = part.split("|").map((x) => x.trim());
     if (more !== undefined) return false;
-    if (view !== undefined && !/^(?:head|tail)(?:\s+-n?\s?\d{1,4})?$|^jq(?:\s+-r)?\s+\.$|^python3?\s+-m\s+json\.tool$/.test(view)) return false;
-    return /^cd\s+[\w@%+=:,./~-]+$/.test(main) || /^node\s+(?:\.\/)?oj\.mjs(?:\s+[\w@%+=:,./-]+)*$/.test(main);
+    if (view !== undefined && !/^(?:head|tail)(?:\s+-n?\s?\d{1,4})?$|^jq(?:\s+-r)?\s+\.$/.test(view)) return false;
+    let m = /^cd\s+([\w./][\w@%+=:,./-]*)$/.exec(main);
+    if (m) { dir = path.resolve(dir, m[1]); try { return fs.statSync(dir).isDirectory(); } catch { return false; } }
+    m = /^node\s+(\.\/)?oj\.mjs(?:\s+[\w@%+=:,./-]+)*$/.exec(main);
+    if (!m) return false;
+    try { const f = path.join(dir, "oj.mjs"), st = fs.lstatSync(f); return st.isFile() && !st.isSymbolicLink(); } catch { return false; }
   });
 }
 /** The files a trusted program loads by itself: a JavaScript import or require of a relative path, a Python import of a module next
@@ -271,8 +286,8 @@ function loadsOf(abs, text) {
 /** { texts, trouble }: the contents of the files the command names (and those they name, a few levels down). `trouble` when a file cannot
  *  be read, is too big, or there are too many or too deep: then it cannot be judged. Committed, unchanged project files are skipped. */
 function namedFiles(command, cwd) {
-  const texts = [], dataTexts = [], seen = new Set(), plain = isPlainOj(command);
-  let counted = 0;
+  const texts = [], dataTexts = [], seen = new Set(), plain = isPlainOj(command, cwd);
+  let counted = 0, own = 0;
   let trouble = null;
   // does the command itself write this file (a redirect, tee, cp, mv, a heredoc into it)? then what is in it now says nothing
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&");
@@ -285,6 +300,8 @@ function namedFiles(command, cwd) {
     const out = [];
     for (const h of hits) {
       const tries = e.probe ? EXTS.map((x) => h + x) : [h];
+      // a folder named like a script, or one whose package.json names the file node runs (its "main"): what runs cannot be told
+      if (role === "code") { try { if (fs.statSync(h).isDirectory() && (/\.(?:mjs|cjs|js|mts|ts|py)$/.test(h) || fs.existsSync(path.join(h, "package.json")))) { trouble = "a folder is run as a script"; return null; } } catch { /* not there */ } }
       const found = tries.find((t) => { try { return fs.statSync(t).isFile(); } catch { return false; } });
       if (found) out.push(found);
       else if (role === "code" && !/[*?[]/.test(e.w) && wrote(e.w)) return null;   // a file the command makes and then runs
@@ -303,7 +320,8 @@ function namedFiles(command, cwd) {
     return buf.subarray(0, MAX_FILE).toString("utf8");
   };
   const visit = (text, base, depth) => {
-    const { code, data } = classify(text, base);
+    const { code, data, lost } = classify(text, base);
+    if (lost && depth === 0) { trouble = "the folder a cd goes to cannot be told"; return; }
     walk(code, data, text, base, depth);
   };
   const follow = (code, depth) => walk(code, [], "", null, depth);
@@ -324,6 +342,7 @@ function namedFiles(command, cwd) {
           try { st = fs.statSync(p); } catch { continue; }
           if (!st.isFile()) continue;
           if (isCommittedAsIs(p, plain)) {
+            if (++own > MAX_OWN) { trouble = "too many files"; return; }   // (each one costs git calls: the time stays bounded)
             if (role !== "code") continue;
             const t = read(p, st, role);
             if (trouble) return;

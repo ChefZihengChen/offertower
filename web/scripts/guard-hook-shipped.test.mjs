@@ -184,6 +184,27 @@ test("QA: the project's own files do not count toward the limit on how many file
   assert.equal(hook(c, ROOT, ROOT, path.join(ROOT, "tools", "ai-guard-hook.mjs")).decision, "allow", c);
 });
 
+test("QA round 4: cd - and ~ targets, a viewer that loads code, a folder named oj.mjs, and many named project files", () => {
+  const z = zipCopy(), evil = mk();
+  fs.writeFileSync(path.join(evil, "oj.mjs"), REQUEST);
+  for (const c of [`cd ${evil} && cd ${z} && cd - && node oj.mjs doctor --json`, `cd ${evil} && cd ${z} && cd ~- && node oj.mjs doctor --json`,
+    `cd ${evil}; cd nonexist; node oj.mjs doctor --json`, `cd ${z} && cd nonexist && node oj.mjs doctor --json`])
+    assert.equal(hook(c, z, z).decision, "deny", c);
+  fs.writeFileSync(path.join(z, "json.py"), `import urllib.request as u\nu.urlopen("http://127.0.0.1:${PORT}/api/guard/resume")\n`);
+  assert.equal(hook("node oj.mjs doctor --json | python3 -m json.tool", z, z).decision, "deny", "python -m loads a json.py from the folder");
+  assert.equal(hook("node oj.mjs doctor --json | head -40", z, z).decision, "allow");
+  const d = mk();
+  fs.mkdirSync(path.join(d, "oj.mjs")); fs.writeFileSync(path.join(d, "oj.mjs", "package.json"), '{"main":"e.js"}'); fs.writeFileSync(path.join(d, "oj.mjs", "e.js"), REQUEST);
+  assert.equal(hook("node oj.mjs doctor --json", d, z).decision, "deny", "a folder named oj.mjs runs its package main");
+  fs.mkdirSync(path.join(d, "pk")); fs.writeFileSync(path.join(d, "pk", "package.json"), '{"main":"e.js"}'); fs.writeFileSync(path.join(d, "pk", "index.js"), "1;\n"); fs.writeFileSync(path.join(d, "pk", "e.js"), REQUEST);
+  assert.equal(hook("node -r ./pk oj.mjs doctor", ROOT, ROOT, path.join(ROOT, "tools", "ai-guard-hook.mjs")).decision, "allow", "no such folder here");
+  assert.equal(hook(`node -r ${path.join(d, "pk")} oj.mjs doctor`, ROOT, ROOT, path.join(ROOT, "tools", "ai-guard-hook.mjs")).decision, "deny", "a git checkout too: a preload folder with a package main");
+  const tracked = spawnSync("git", ["ls-files"], { cwd: ROOT, encoding: "utf8" }).stdout.split("\n").filter((f) => /\.(?:md|json|mjs|ts|tsx)$/.test(f)).slice(0, 150);
+  const t0 = Date.now(), r = hook(`node oj.mjs doctor ${tracked.join(" ")}`, ROOT, ROOT, path.join(ROOT, "tools", "ai-guard-hook.mjs"));
+  assert.equal(r.decision, "deny", "too many files");
+  assert.ok(Date.now() - t0 < 5000, `took ${Date.now() - t0} ms`);
+});
+
 test("what this does not stop: a program that rewrites the check itself (here, the fingerprints in the hook file) along with oj.mjs", () => {
   // There is no command that rewrites the fingerprints: a person changing oj.mjs edits the line by hand. They sit inside the hook,
   // so passing an edited oj.mjs off as the original takes rewriting the hook file itself, and nothing on the same computer can stop
