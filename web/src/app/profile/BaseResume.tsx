@@ -57,7 +57,8 @@ export function BaseResume({ locale, base, profile: p, facts, check }: { locale:
           {agent && !base.stale && !wrong.length && <p className="mt-1 text-emerald-800">{t("这份由你的 AI 写，已按你的事实检查通过。", "Written by your AI and checked against your facts.")}</p>}
           {content.mode === "no_ai" && <ByYourAi locale={locale} />}
         </div>
-        <ResumeActions locale={locale} place="header" canPrint={!headerProblem(p.resume_header) && !wrong.length} />
+        {/* lg:-mt-2.5: beside the text (from 1024px), the 40px buttons centred on its first 20px line */}
+        <div className="w-full sm:ml-auto sm:w-auto lg:-mt-2.5"><ResumeActions locale={locale} place="header" canPrint={!headerProblem(p.resume_header) && !wrong.length} /></div>
       </div>
       {base.stale && (
         <div data-base-stale={wrong.length ? "wrong" : "fits"} className={`mb-4 ${wrong.length ? box.attention : box.neutral} print:hidden`}>

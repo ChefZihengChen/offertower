@@ -54,7 +54,7 @@ export function Skipped({ locale, rows: rows0, query, pages, back }: { locale: L
         <Waiting>
           <ul className="mt-4 divide-y divide-slate-200 rounded-lg border border-slate-200" data-skipped-list>
             {rows.map((r) => (
-              <li key={r.key} data-skipped-row={r.key} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
+              <li key={r.key} data-skipped-row={r.key} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-start sm:gap-4">
                 <div className="min-w-0 flex-1">
                   <p className="text-sm text-slate-900"><span className="font-medium">{companyWord(t, realCompany(r.company))}</span> · {r.title}</p>
                   <p className="mt-1 flex flex-wrap gap-1.5">
@@ -63,8 +63,9 @@ export function Skipped({ locale, rows: rows0, query, pages, back }: { locale: L
                   </p>
                   {err?.key === r.key && <p role="alert" className="mt-1 text-sm text-rose-700">{err.text}</p>}
                 </div>
+                {/* sm:-mt-1.5: the 32px button centred on the 20px line of the company and title, not on the two lines */}
                 <button type="button" onClick={() => void putBack(r)} disabled={!!busy} aria-busy={busy === r.key}
-                  aria-label={t(`放回岗位库：${name(r)}`, `Put it back: ${name(r)}`)} className={`${btn.secondarySm} self-start sm:self-center`}>{t("放回岗位库", "Put it back")}</button>
+                  aria-label={t(`放回岗位库：${name(r)}`, `Put it back: ${name(r)}`)} className={`${btn.secondarySm} self-start sm:-mt-1.5`}>{t("放回岗位库", "Put it back")}</button>
               </li>
             ))}
           </ul>

@@ -35,7 +35,7 @@ export function SetupReminder({ locale, items, where, hushed }: { locale: Locale
       <SetupLinks locale={locale} items={here} here={where} />
       <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
         <Link href="/onboarding" className="underline">{t("回到建档，一题一题答", "Back to setup, one question at a time")}</Link>
-        {optional && <button type="button" disabled={busy} onClick={() => void hush()} data-setup-hush className="text-slate-600 underline disabled:opacity-50">{t("可选的几项先不填，别再提醒（建档页上还能看到）", "Leave the optional ones, stop reminding me (still listed on the setup page)")}</button>}
+        {optional && <button type="button" disabled={busy} onClick={() => void hush()} data-setup-hush className="text-left text-slate-600 underline disabled:opacity-50">{t("可选的几项先不填，别再提醒（建档页上还能看到）", "Leave the optional ones, stop reminding me (still listed on the setup page)")}</button>}
       </p>
     </section>
   );

@@ -61,8 +61,9 @@ export function StoppedBar() {
   return (
     <>
       <div className="bg-rose-700 text-white print:hidden" role="status" aria-live="polite" data-stopped-bar>
-        <div className="mx-auto flex max-w-5xl min-[1440px]:max-w-6xl flex-col gap-2 px-4 py-2 text-sm sm:flex-row sm:items-center sm:gap-4">
-          <p className="min-w-0 flex-1 break-words">
+        <div className="mx-auto flex max-w-5xl min-[1440px]:max-w-6xl flex-col gap-2 px-4 py-2 text-sm sm:flex-row sm:items-start sm:gap-4">
+          {/* sm:py-1.5 with items-start: the first 20px line is centred on the 32px button, also when the words take two lines */}
+          <p className="min-w-0 flex-1 break-words sm:py-1.5">
             <span id={STOPPED_MSG_ID} tabIndex={-1} className="font-semibold focus:outline-none focus-visible:outline-2 focus-visible:outline-white"><span aria-hidden>■ </span>{stoppedLead(t, s.stoppedBy, time)}</span>{" "}
             {stoppedRest(t)}{" "}
             <Link href="/ai-log" className="inline-flex min-h-10 items-center rounded-sm underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-white sm:min-h-0">{t("看停下了什么 →", "What was stopped →")}</Link>

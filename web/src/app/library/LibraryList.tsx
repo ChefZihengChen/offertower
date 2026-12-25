@@ -205,13 +205,14 @@ function LibraryRowView({ locale, row: r, quota, targets, back, reasons, open, o
 
   if (bar) return (
     <li data-job-row={r.job_key} data-skipped-bar style={bar.height ? { minHeight: `${bar.height}px` } : undefined} className="rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      {/* items-start and the button pulled up: "撤销" stays on the first 20px line when the words wrap (a phone) */}
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
         <p className="min-w-0 flex-1 text-sm text-slate-900">
           <span className={`${tag.neutral} mr-2`}>{t("已标为不合适", "Marked not a fit")}</span>
           <span className="font-medium">{companyWord(t, company)}</span> · {r.title}
           {bar.wasSaved && <span className="text-slate-600" data-left-saved>{t("。也从收藏夹里拿掉了，撤销就回去。", ". Also taken out of Saved; Undo puts it back.")}</span>}
         </p>
-        <button type="button" data-undo={r.job_key} onClick={onUndo} disabled={bar.undoing} aria-busy={bar.undoing} aria-label={t(`撤销：${aboutOf(r)}`, `Undo: ${aboutOf(r)}`)} className={btn.secondarySm}>{t("撤销", "Undo")}</button>
+        <button type="button" data-undo={r.job_key} onClick={onUndo} disabled={bar.undoing} aria-busy={bar.undoing} aria-label={t(`撤销：${aboutOf(r)}`, `Undo: ${aboutOf(r)}`)} className={`${btn.secondarySm} -mt-2.5 sm:-mt-1.5`}>{t("撤销", "Undo")}</button>
       </div>
       <div role="group" aria-label={t("为什么不合适？可以不选", "Why is it not a fit? You may skip this")} className="mt-2 flex flex-wrap items-center gap-1.5">
         <span aria-hidden className="mr-1 text-xs text-slate-600">{t("为什么不合适？可以不选：", "Why is it not a fit? You may skip this:")}</span>
@@ -251,7 +252,8 @@ function LibraryRowView({ locale, row: r, quota, targets, back, reasons, open, o
               <span className="font-semibold text-slate-900">{companyWord(t, company)}</span>
               <span aria-hidden className="hidden text-slate-400 sm:inline">·</span>
               <span className="text-slate-800">{r.title}</span>
-              {sample ? <SampleTag locale={locale} /> : r.isNew && <span className={tag.info} data-new>{t("新", "New")}</span>}
+              {/* -top-0.5: on the baseline the small pill sat 2px under the middle of the 24px line */}
+              {sample ? <SampleTag locale={locale} /> : r.isNew && <span className={`${tag.info} relative -top-0.5`} data-new>{t("新", "New")}</span>}
             </span>
             <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-600">
               <span>{salary || t("未写薪资", "Pay not stated")}</span>
@@ -265,13 +267,14 @@ function LibraryRowView({ locale, row: r, quota, targets, back, reasons, open, o
           </button>
         </div>
         {/* sm:-mt-1: the 32px buttons centred on the 24px line of the company and title. "不合适" stands on the same line, to
-            their left (a link alone under them stood between two lines of text); a sentence under the buttons keeps them in a column */}
-        <div className={`flex shrink-0 flex-col gap-1 sm:-mt-1 ${undecided ? "sm:max-w-md sm:flex-row-reverse sm:items-center sm:gap-4" : "sm:max-w-sm sm:items-end"}`}>
+            their left (a link alone under them stood between two lines of text), its top level with theirs, so it stays on the first line
+            also when the buttons' side grows taller ("你的 AI 在做" with its own line under); a sentence under the buttons keeps them in a column */}
+        <div className={`flex shrink-0 flex-col gap-1 sm:-mt-1 ${undecided ? "sm:max-w-md sm:flex-row-reverse sm:items-start sm:gap-4" : "sm:max-w-sm sm:items-end"}`}>
           <JobButtonsView locale={locale} job={job} s={s} sample={sample} className="sm:justify-end" appliedOn={r.appliedOn} />
           {s.stage === "ready" && <p className="text-sm text-slate-600 sm:text-right" data-ready-note>{t("材料写好了，去检查后投递", "Materials are done: check them, then apply")}</p>}
           {undecided && (
             <button type="button" data-skip={r.job_key} onClick={() => onSkip(s.saved)} aria-label={t(`不合适：${aboutOf(r)}`, `Not a fit: ${aboutOf(r)}`)}
-              className={`min-h-10 self-start whitespace-nowrap text-sm sm:min-h-8 sm:self-center ${btn.text}`}>{t("不合适", "Not a fit")}</button>
+              className={`min-h-10 self-start whitespace-nowrap text-sm sm:min-h-8 ${btn.text}`}>{t("不合适", "Not a fit")}</button>
           )}
         </div>
       </div>

@@ -38,8 +38,10 @@ export function CopyField({ label, value: v0, note, locale, cardId, field, multi
             <p className={`mt-0.5 break-words text-sm ${value ? "text-slate-900" : "text-slate-500"}`}>{value || t("（空，请自己填）", "(empty: fill in yourself)")}</p>
           )}
         </div>
+        {/* a long answer: the button's top level with the box's top (mt-5 = the label and its gap); a short one: the 34px button
+            centred on the 38px block of the label and the value (mt-0.5) */}
         <button onClick={copy} disabled={!value}
-          className={`shrink-0 rounded-md px-3 py-1.5 text-sm ${done ? "bg-emerald-600 text-white" : "border border-slate-300 hover:bg-slate-50"} disabled:opacity-30`}>
+          className={`shrink-0 rounded-md px-3 py-1.5 text-sm ${multiline ? "mt-5" : "mt-0.5"} ${done ? "bg-emerald-600 text-white" : "border border-slate-300 hover:bg-slate-50"} disabled:opacity-30`}>
           {done ? t("已复制", "Copied") : t("复制", "Copy")}
         </button>
       </div>

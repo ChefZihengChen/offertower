@@ -134,6 +134,9 @@ export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = f
       {/* a narrow window: the title on its own lines, the buttons below it; from sm up, side by side */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-4">
         <div className="min-w-0 sm:flex-1">{children}</div>
+        {/* sm:mt-3.5: the 40px buttons centred on the 28px line of the job title (under the 20px company line); the sentence
+            of a form left to the user starts at the top as it is */}
+        <div className={hand && !inBatch ? "contents" : "sm:mt-3.5"}>
         {inBatch ? (
           <div data-in-batch className="flex flex-wrap items-center gap-2 text-sm text-slate-700">
             {t("这份已经在另一个标签页打开了。", "This form is already open in another tab.")}
@@ -150,6 +153,7 @@ export function ApplyActions({ job, quota, ai, locale, run: seen = [], inRun = f
           </div>
         ) : applied ? job.posting && <a data-posting href={job.posting} target="_blank" rel="noreferrer" className={btn.secondary}>{t("打开链接 ↗", "Open link ↗")}</a>
           : <ApplyButtons locale={locale} a={a} size="md" here />}
+        </div>
       </div>
       {pausedHere ? (
         // this job's form filling is paused (the guard says so): the one state, with its one way back; shown whether or not its form is in a batch

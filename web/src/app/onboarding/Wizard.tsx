@@ -418,13 +418,16 @@ export function SetupLinks({ locale, items, here }: { locale: Locale; here?: "pr
   return (
     <ul className="mt-2 space-y-1.5 text-sm" data-setup-links>
       {rows.map((i) => (
-        <li key={i.key} data-left-item={i.key} className="flex flex-wrap items-baseline gap-x-2">
-          <span aria-hidden className="text-amber-600">○</span>
-          <span className={i.required ? "font-medium text-slate-900" : "text-slate-700"}>{i.name[locale]}</span>
-          {/* the experience and the base resume are the AI's to do: the link goes to where the page says how */}
-          {i.key === "facts" || i.key === "base_resume"
-            ? <Link href="/onboarding" className="text-blue-700 underline">{t("交给你的 AI", "Hand it to your AI")} →</Link>
-            : <Link href={i.to} className="text-blue-700 underline">{i.where === here ? t("去填", "Fill it in") : i.where === "settings" ? t("去设置", "Settings") : t("去我的档案", "Profile")} →</Link>}
+        // the circle stays beside the first line; a long name wraps under itself, the link right after its last word
+        <li key={i.key} data-left-item={i.key} className="flex items-baseline gap-x-2">
+          <span aria-hidden className="shrink-0 text-amber-600">○</span>
+          <span className="min-w-0">
+            <span className={`mr-2 ${i.required ? "font-medium text-slate-900" : "text-slate-700"}`}>{i.name[locale]}</span>
+            {/* the experience and the base resume are the AI's to do: the link goes to where the page says how */}
+            {i.key === "facts" || i.key === "base_resume"
+              ? <Link href="/onboarding" className="whitespace-nowrap text-blue-700 underline">{t("交给你的 AI", "Hand it to your AI")} →</Link>
+              : <Link href={i.to} className="whitespace-nowrap text-blue-700 underline">{i.where === here ? t("去填", "Fill it in") : i.where === "settings" ? t("去设置", "Settings") : t("去我的档案", "Profile")} →</Link>}
+          </span>
         </li>
       ))}
     </ul>
