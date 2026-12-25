@@ -211,7 +211,8 @@ function LibraryRowView({ locale, row: r, quota, targets, back, reasons, open, o
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
         <p className="min-w-0 flex-1 text-sm text-slate-900">
           <span className={`${tag.neutral} mr-2`}>{t("已标为不合适", "Marked not a fit")}</span>
-          <span className="font-medium">{companyWord(t, company)}</span> · {r.title}
+          {/* a no-break space before the "·": when the line breaks, the dot stays with the company instead of starting the next line */}
+          <span className="font-medium">{companyWord(t, company)}</span>{"\u00a0·"} {r.title}
           {bar.wasSaved && <span className="text-slate-600" data-left-saved>{t("。也从收藏夹里拿掉了，撤销就回去。", ". Also taken out of Saved; Undo puts it back.")}</span>}
         </p>
         <button type="button" data-undo={r.job_key} onClick={onUndo} disabled={bar.undoing} aria-busy={bar.undoing} aria-label={t(`撤销：${aboutOf(r)}`, `Undo: ${aboutOf(r)}`)} className={`${btn.secondarySm} -mt-2.5 sm:-mt-1.5`}>{t("撤销", "Undo")}</button>

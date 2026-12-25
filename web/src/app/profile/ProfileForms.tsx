@@ -270,7 +270,7 @@ export function Facts({ locale, facts, oldDates, lacking }: { locale: Locale; fa
         <div className="flex flex-wrap items-start gap-x-3 gap-y-1 sm:flex-nowrap">
           <div className="min-w-0 flex-1 basis-full sm:basis-auto">
             {place && line ? <><p className="font-medium">{line}</p><p className="text-slate-600">{f.content.statement}</p></>
-              : <><p>{part && <span aria-hidden className="text-slate-400">· </span>}{f.content.statement}</p>
+              : <><p className={part ? "pl-2 -indent-2" : ""}>{part && <span aria-hidden className="text-slate-400">· </span>}{f.content.statement}</p>
                 {!part && line && <p className="text-xs text-slate-500">{line}</p>}
                 {part && when && <p className="text-xs text-slate-500">{when}</p>}</>}
             {f.content.dates_told && (

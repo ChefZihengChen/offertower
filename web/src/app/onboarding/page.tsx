@@ -20,7 +20,7 @@ export default async function OnboardingPage() {
   const kept = oldResume();
   const lastStep = Number((await cookies()).get("oj_onboarding_step")?.value) || null;
   return (
-    <div className="mx-auto max-w-5xl px-4 py-6">
+    <div className="mx-auto max-w-5xl px-4 py-6 min-[1440px]:max-w-6xl">
       <OnboardingFlow
         locale={locale}
         kept={kept && { kind: kept.kind, at: kept.at }}
