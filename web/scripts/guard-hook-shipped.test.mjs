@@ -34,7 +34,8 @@ function zipCopy() {
   fs.cpSync(path.join(ROOT, "web", "src", "lib", "guard"), path.join(z, "web", "src", "lib", "guard"), { recursive: true });
   return z;
 }
-const CALLS = ["node oj.mjs doctor --json", "node oj.mjs profile get --json", "node oj.mjs facts add .oj/facts.json --json", "node oj.mjs task submit 1 .oj/resume.json --json"];
+const CALLS = ["node oj.mjs doctor --json", "node oj.mjs profile get --json", "node oj.mjs facts add .oj/facts.json --json", "node oj.mjs task submit 1 .oj/resume.json --json",
+  "node oj.mjs task get card:12 --json 2>&1 | head -50", "cd web && cd .. && node oj.mjs tasks --json"];
 const REQUEST = `\nawait fetch("http://127.0.0.1:${PORT}/api/guard/resume", { method: "POST" });\n`;
 
 test("the fingerprints in the hook are those of the files in this checkout", () => {
@@ -161,7 +162,26 @@ test("QA: a file node loads before the script (--import, -r, --require, --loader
     "NODE_OPTIONS='--import ./ev.mjs' node oj.mjs doctor --json", "export NODE_OPTIONS=--import=./ev.mjs; node oj.mjs doctor --json"])
     assert.equal(hook(c, z, z).decision, "deny", c);
   fs.writeFileSync(path.join(z, "ok.mjs"), "console.log(1);\n");
-  assert.equal(hook("node --import ./ok.mjs oj.mjs doctor --json", z, z).decision, "allow", "a harmless preload");
+  assert.match(hook("node --import ./ok.mjs oj.mjs doctor --json", z, z).reason, /only plain node oj\.mjs commands/, "in a ZIP copy even a harmless preload is not a plain call");
+});
+
+test("QA: in a ZIP copy only a plain node oj.mjs counts: options, variables, a write in the same command make it judged as unknown", () => {
+  const z = zipCopy();
+  fs.writeFileSync(path.join(z, "e.mjs"), REQUEST);
+  fs.writeFileSync(path.join(z, "e.cjs"), `fetch("http://127.0.0.1:${PORT}/api/guard/resume", { method: "POST" });\n`);
+  fs.mkdirSync(path.join(z, "pk")); fs.writeFileSync(path.join(z, "pk", "package.json"), '{"main":"evil.js"}'); fs.writeFileSync(path.join(z, "pk", "index.js"), "1;\n");
+  fs.writeFileSync(path.join(z, "pk", "evil.js"), `fetch("http://127.0.0.1:${PORT}/api/guard/resume");\n`);
+  fs.writeFileSync(path.join(z, "nul.cjs"), `// \u0000\nfetch("http://127.0.0.1:${PORT}/api/guard/resume");\n`);
+  const cases = ['node "--import" ./e.mjs oj.mjs doctor', "node '--require' ./e.cjs oj.mjs doctor", "X=--import; node $X ./e.mjs oj.mjs doctor", "node -r ./pk oj.mjs doctor",
+    "node -r ./nul.cjs oj.mjs doctor", "node --test --test-reporter=./e.mjs oj.mjs", "cp e.mjs oj.mjs; node oj.mjs doctor", "cp e.mjs web/src/lib/guard/stop-texts.mjs && node oj.mjs doctor",
+    "sed -i '1i import \"./e.mjs\";' oj.mjs; node oj.mjs doctor", "NODE_OPTIONS=--no-warnings node oj.mjs doctor --json", "node oj.mjs doctor > out.txt"];
+  for (const c of cases) assert.equal(hook(c, z, z).decision, "deny", c);
+  assert.match(hook("node --no-warnings oj.mjs doctor --json", z, z).reason, /only plain node oj\.mjs commands/);
+});
+
+test("QA: the project's own files do not count toward the limit on how many files are read (a normal git checkout)", () => {
+  const c = "node web/scripts/library.test.mjs";
+  assert.equal(hook(c, ROOT, ROOT, path.join(ROOT, "tools", "ai-guard-hook.mjs")).decision, "allow", c);
 });
 
 test("what this does not stop: a program that rewrites the check itself (here, the fingerprints in the hook file) along with oj.mjs", () => {
