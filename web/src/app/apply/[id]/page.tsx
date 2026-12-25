@@ -213,7 +213,8 @@ export default async function ApplyDetail({ params, searchParams }: PageProps<"/
           note={letter?.note && !letter.blocked ? pick(locale, letter.note) : undefined} now={letter?.now ? nowLine(t, letter.now) : undefined} confirm={letter?.confirm} agreed={letter?.agreed && !letter.now ? letter.agreed.by : undefined} />}
         {/* folded away when there is a form, unless one of them has to be looked at */}
         <details data-common open={!form || answers.some((a) => toLook(a) || a.agreed)} className={form ? "mt-5" : ""}>
-          <summary className={form ? "cursor-pointer text-sm text-slate-600" : "list-none font-semibold"}>
+          {/* as high as the resume's title row beside it (its 32px "Download PDF"), so the two titles stand on one line */}
+          <summary className={form ? "cursor-pointer text-sm text-slate-600" : `flex list-none items-center font-semibold ${noHeader ? "" : "min-h-8"}`}>
             {form ? t("常用答案（表上没有的也可能用到）", "Common answers") : t("申请表答案", "Form answers")}
           </summary>
           {!form && <p className="text-xs text-slate-500">{t("每一项点「复制」就进剪贴板。", "Tap Copy on any line.")}</p>}

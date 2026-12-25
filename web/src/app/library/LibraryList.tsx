@@ -264,12 +264,14 @@ function LibraryRowView({ locale, row: r, quota, targets, back, reasons, open, o
             <span className="mt-1 inline-block text-sm text-blue-700 underline underline-offset-2">{open ? t("收起 ▴", "Less ▴") : t("详情 ▾", "Details ▾")}</span>
           </button>
         </div>
-        <div className="flex shrink-0 flex-col gap-1 sm:max-w-sm sm:items-end">
+        {/* sm:-mt-1: the 32px buttons centred on the 24px line of the company and title. "不合适" stands on the same line, to
+            their left (a link alone under them stood between two lines of text); a sentence under the buttons keeps them in a column */}
+        <div className={`flex shrink-0 flex-col gap-1 sm:-mt-1 ${undecided ? "sm:max-w-md sm:flex-row-reverse sm:items-center sm:gap-4" : "sm:max-w-sm sm:items-end"}`}>
           <JobButtonsView locale={locale} job={job} s={s} sample={sample} className="sm:justify-end" appliedOn={r.appliedOn} />
           {s.stage === "ready" && <p className="text-sm text-slate-600 sm:text-right" data-ready-note>{t("材料写好了，去检查后投递", "Materials are done: check them, then apply")}</p>}
           {undecided && (
             <button type="button" data-skip={r.job_key} onClick={() => onSkip(s.saved)} aria-label={t(`不合适：${aboutOf(r)}`, `Not a fit: ${aboutOf(r)}`)}
-              className={`min-h-10 self-start whitespace-nowrap text-sm sm:min-h-8 sm:self-end ${btn.text}`}>{t("不合适", "Not a fit")}</button>
+              className={`min-h-10 self-start whitespace-nowrap text-sm sm:min-h-8 sm:self-center ${btn.text}`}>{t("不合适", "Not a fit")}</button>
           )}
         </div>
       </div>

@@ -117,7 +117,8 @@ function ReadyRow({ locale, job, quota, ai, fresh, shown, show, held, hold }: { 
   return (
     <div ref={box} data-ready-row={job.cardId} {...(held ? { "data-ready-held": "true", "aria-disabled": true, inert: true } : {})} style={held && frozen ? { minHeight: frozen } : undefined}
       className={`px-4 py-3 ${closed ? "bg-slate-50" : ""} ${held ? "pointer-events-none opacity-60" : ""}`}>
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+      {/* the buttons sit on the line of the company and title (a 32px button centred on its 24px line: -mt-1), as in the job library */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-4">
         <div className="min-w-0 sm:flex-1">
           <p className="break-words"><Link href={`/apply/${job.cardId}`} className={`rounded-sm hover:underline ${focusRing}`}><b className="font-medium">{companyWord(t, job.company)}</b> <span className="text-sm text-slate-700 max-sm:block sm:ml-1">{job.title}</span></Link></p>
           <p className="mt-1 flex flex-wrap items-center gap-2 empty:hidden">
@@ -127,7 +128,7 @@ function ReadyRow({ locale, job, quota, ai, fresh, shown, show, held, hold }: { 
             {!closed && <LookTag locale={locale} cardId={job.cardId} n={job.look} job={about} />}
           </p>
         </div>
-        <ApplyButtons locale={locale} a={closed ? { ...a, job: { ...job, closed: true } } : a} />
+        <div className={`shrink-0 ${closed ? "sm:pt-0.5" : "sm:-mt-1"}`}><ApplyButtons locale={locale} a={closed ? { ...a, job: { ...job, closed: true } } : a} /></div>
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-x-5 max-sm:justify-between">
         {/* a job without a link has "see materials" as its main button already (ApplyButtons) */}

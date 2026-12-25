@@ -182,7 +182,8 @@ export function JobDetail({ job, custom, score, reason, matched, locale, compact
               {job.parse_source === "rules" && <span className="ml-2 font-normal normal-case text-slate-500">{t("规则粗读，AI 还没读过，可能有误", "read by rules, not yet by an AI; may be off")}</span>}
             </h4>
             {job.summary && <p className="mb-1 text-sm text-slate-700">{job.summary}</p>}
-            <dl>
+            {/* -mb-1: the rows' own 4px under the last one; the next section then starts 12px under it, as everywhere here */}
+            <dl className="-mb-1">
               <Row label={t("职能", "Function")}>{lab(locale, FUNCTION, job.function)}</Row>
               <Row label={t("级别", "Level")}>{lab(locale, SENIORITY, job.seniority)}</Row>
               <Row label={t("类型", "Type")}>{job.employment_type !== "unclear" ? lab(locale, EMPLOYMENT, job.employment_type) : ""}</Row>
@@ -199,7 +200,7 @@ export function JobDetail({ job, custom, score, reason, matched, locale, compact
           </section>
           {inRow && parts && !insufficient && <HowScored parts={parts} locale={locale} />}
           {/* the link comes from the hiring system or the pipeline's file: only a web address is shown */}
-          {/^https?:\/\//i.test(job.url ?? "") && <a href={job.url} target="_blank" rel="noreferrer" className="inline-block text-sm text-blue-700 underline">{t("看原帖", "View the posting")}</a>}
+          {/^https?:\/\//i.test(job.url ?? "") && <a href={job.url} target="_blank" rel="noreferrer" className="block w-fit text-sm text-blue-700 underline">{t("看原帖", "View the posting")}</a>}
         </>
       )}
     </div>

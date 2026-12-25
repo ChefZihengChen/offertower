@@ -57,6 +57,9 @@ export function TailorButton({ locale, stage, auto, cardId, sample = false, made
     </div>
   );
 
+  // a tag where the other states have a button: as high as the button (32px on a computer), so whatever stands beside it,
+  // and the line of text it is lined up with, meet it on the same middle line
+  const tagLine = `inline-flex items-center ${size === "md" ? "sm:min-h-10" : "sm:min-h-8"}`;
   let body: React.ReactNode;
   const takeOver = chat && onTakeOver ? small(t("改由网页来做", "Do it from the web page"), onTakeOver) : null;
   if (sample) body = <span data-stage="sample" className="text-sm text-slate-600">{t("样例，不定制", "Sample, not tailored")}</span>;
@@ -66,7 +69,8 @@ export function TailorButton({ locale, stage, auto, cardId, sample = false, made
     const look = size === "md" ? btn.secondary : btn.secondarySm;
     body = (
       <div className="flex flex-col items-start gap-1.5">
-        <span data-chat-state={chatPaused ? "paused" : "doing"} className="text-sm font-medium text-slate-800">{chatPaused ? t("已暂停", "Paused") : t("你的 AI 在做", "Your AI is on it")}</span>
+        {/* as high as the buttons beside it, so its words sit on their middle line */}
+        <span data-chat-state={chatPaused ? "paused" : "doing"} className={`inline-flex items-center text-sm font-medium text-slate-800 ${size === "md" ? "min-h-10" : "min-h-10 sm:min-h-8"}`}>{chatPaused ? t("已暂停", "Paused") : t("你的 AI 在做", "Your AI is on it")}</span>
         <button type="button" data-takeover disabled={busy} aria-busy={busy} aria-label={named(t("改由网页来做", "Do it from the web page"))} onClick={press(onTakeOver)} className={`${look} whitespace-nowrap ${className}`}>{busy ? startWord(t) : t("改由网页来做", "Do it from the web page")}</button>
         <p className="max-w-xs text-xs text-slate-600">{t("点了以后，对话里那一份作废，由网页后台来写，不会两边都写。", "After this, the one in the chat is cancelled and the page writes it in the background, so it is not written twice.")}</p>
       </div>
@@ -89,11 +93,11 @@ export function TailorButton({ locale, stage, auto, cardId, sample = false, made
   } else if (stage === "failed") {
     body = (
       <div className="flex flex-col items-start gap-1.5">
-        <StageTag locale={locale} stage={stage} auto={auto} />
+        <span className={tagLine}><StageTag locale={locale} stage={stage} auto={auto} /></span>
         {told(whyNotMade(t, auto?.error, { ai, posting, page: cardId ? `/apply/${cardId}` : null }) ?? whyNotMade(t, "other")!, undo)}
       </div>
     );
-  } else if (stage === "ready" || stage === "applied" || stage === "closed") body = <StageTag locale={locale} stage={stage} auto={auto} cardId={cardId} on={appliedOn} />;
+  } else if (stage === "ready" || stage === "applied" || stage === "closed") body = <span className={tagLine}><StageTag locale={locale} stage={stage} auto={auto} cardId={cardId} on={appliedOn} /></span>;
   else {
     const why = refused ? whyNotMade(t, refused, { ai, posting }) : null;
     const look = size === "md" ? (tone === "primary" ? btn.primary : btn.secondary) : tone === "primary" ? btn.primarySm : btn.secondarySm;

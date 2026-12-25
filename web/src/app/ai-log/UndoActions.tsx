@@ -127,7 +127,7 @@ export function UndoToday({ lines, clears = "" }: { lines: string[]; clears?: st
               {/* said right above the red button: what would be left empty */}
               {clears && <p id="oj-undo-today-clears" className="mt-2 rounded-md border border-rose-200 bg-white px-3 py-2 font-medium text-rose-800" data-undo-today-clears>{clears}</p>}
               <div className="mt-3 grid grid-cols-2 gap-2 sm:flex sm:justify-end">
-                <button type="button" onClick={close} className={btn.secondarySm}>{t("算了", "Not now")}</button>
+                <button type="button" onClick={close} className={btn.secondary}>{t("算了", "Not now")}</button>
                 <button type="button" onClick={go} disabled={busy === "go"} aria-busy={busy === "go" || undefined} aria-describedby={clears ? "oj-undo-today-clears" : undefined} className={btn.danger} data-undo-today-go>
                   {busy === "go" ? t("正在撤回…", "Taking back…") : t(`撤回这 ${n} 件事`, `Take back these ${n}`)}
                 </button>

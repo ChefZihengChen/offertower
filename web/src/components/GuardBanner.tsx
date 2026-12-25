@@ -33,7 +33,7 @@ function RestartBar() {
   const r = restartText(t, s.restart.deps);
   return (
     <div className="border-b border-amber-300 bg-amber-50 text-sm text-amber-950 print:hidden" role="region" aria-label={r.title} data-restart-needed={s.restart.deps ? "deps" : "code"}>
-      <div className="mx-auto max-w-6xl px-4 py-3">
+      <div className="mx-auto max-w-5xl min-[1440px]:max-w-6xl px-4 py-3">
         <p className="font-medium" role="status">{r.title}</p>
         <p className="mt-1 break-words">{r.why}</p>
         <ol className="mt-2 list-decimal space-y-1 pl-5">
@@ -87,7 +87,7 @@ function ItemsBar() {
   return (
     <div className="border-b border-amber-200 bg-amber-50 text-sm text-amber-950 print:hidden" role="region" aria-label={t("暂停的 AI", "Paused AI")} data-stopped-items>
       {onward.length > 0 && (
-        <div className="mx-auto max-w-6xl px-4 py-2" data-resumed-fill role="status">
+        <div className="mx-auto max-w-5xl min-[1440px]:max-w-6xl px-4 py-2" data-resumed-fill role="status">
           {onward.map((o) => (
             <p key={o.card} className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span>{onwardFillText(t, o.name)}</span>
@@ -97,7 +97,7 @@ function ItemsBar() {
           ))}
         </div>
       )}
-      <div className="mx-auto max-w-6xl divide-y divide-amber-200 px-4">
+      <div className="mx-auto max-w-5xl min-[1440px]:max-w-6xl divide-y divide-amber-200 px-4">
         {kinds.map((i) => (
           <div key={key(i)} className="flex flex-col gap-2 py-2 sm:flex-row sm:items-center sm:gap-4" data-stopped-kind={i.kind ?? "all"}>
             <div className="min-w-0 flex-1">

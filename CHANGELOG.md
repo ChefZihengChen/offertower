@@ -125,6 +125,13 @@ writing and the app checking every line against your facts.
   插件 0.6.1：它标红留给你的框，你填好就变绿，删掉又变红；表上原来就有的答案，你一改就不再写「请检查」；
   Greenhouse 提交后的感谢页会记成「已投」；「在这里工作过吗」按你的经历答，岗位编号从 JD 抄，自愿题（新增 LGBTQ+、东亚裔等细分和「从没服过兵役」）用你建档或在设置里给的答案，标黄。更新后要在
   `chrome://extensions` 里重新加载。
+- Layout alignment pass: the logo, page titles and footer now share one left and right edge at every width; buttons,
+  tags and the "Not a fit" link line up with the first line of the job they belong to (job library, Saved, Ready to
+  apply, Applications, AI activity, Settings, Profile); dialog close buttons sit in the same corner. Extension 0.6.2:
+  the coloured dots in the side panel sit level with their line. Reload it in `chrome://extensions` after updating.
+  界面对齐：Logo、页面标题和页脚在各种宽度下左右边缘对齐；按钮、标签和「不合适」跟它所属岗位的第一行对齐（岗位库、收藏夹、
+  等待投递、投递跟进、AI 记录、设置、我的档案）；弹窗的关闭按钮位置统一。插件 0.6.2：侧边面板里的彩色圆点和文字行对齐。
+  更新后要在 `chrome://extensions` 里重新加载。
 - The pipeline says so when no job board can be reached, instead of reporting an empty success; Windows and Codex
   notes. (#8)
   一个招聘页都连不上时，抓取会明说，不再报"成功 0 个"；补了 Windows 和 Codex 的说明。(#8)

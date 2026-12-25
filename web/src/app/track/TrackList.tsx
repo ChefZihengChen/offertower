@@ -198,7 +198,7 @@ export function TrackList({ locale, items, counts, today, tz, empty, proposals =
           ))}
         </div>
         <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("搜公司或岗位", "Search company or job")}
-          aria-label={t("搜公司或岗位", "Search company or job")} className={`${field} sm:ml-auto sm:w-56`} />
+          aria-label={t("搜公司或岗位", "Search company or job")} className={`${field} sm:-mt-1 sm:ml-auto sm:w-56`} />
       </div>
 
       {shown.length === 0 ? (
@@ -287,7 +287,8 @@ function Row({ locale, item: i, today, tz, open, onToggle, focusDate, onFocused,
             </p>
           )}
         </div>
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:mt-0 sm:shrink-0 sm:justify-end">
+        {/* -mt-1: the 32px controls centred on the company's 24px line */}
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:-mt-1 sm:shrink-0 sm:justify-end">
           {i.same_company > 1 && realCompany(i.company) && (
             <button type="button" onClick={onCompany} className={`rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600 hover:bg-slate-200 ${focusRing}`}>
               {t(`这家投了 ${i.same_company} 个`, `${i.same_company} at this company`)}

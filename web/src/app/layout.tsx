@@ -66,7 +66,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           <header className="z-20 border-b border-slate-200/80 bg-white/95 shadow-[0_1px_3px_rgb(15_23_42/0.04)] backdrop-blur md:sticky md:top-0 print:hidden">
             {/* flex-wrap: when the name, the count, the stop button and the language do not fit side by side (a phone, wider
                 fonts, "3 在做·1 暂停" at 360px), the right side goes onto its own line instead of reaching past the screen */}
-            <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 lg:gap-x-4">
+            <div className="mx-auto flex max-w-5xl min-[1440px]:max-w-6xl flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 lg:gap-x-4">
               <Link href="/library" className={`flex shrink-0 items-center gap-2 rounded-md font-semibold tracking-tight ${focusRing}`}><LogoMark />Open JobHunt</Link>
               <NavLinks items={nav} label={t("主导航", "Main")} />
               {/* the right side (docs/specs/AI底线_设计.md 1.2): "2 件在做 ▾" ┃ [■ 停下所有 AI], then the language, on every page and

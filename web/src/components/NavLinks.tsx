@@ -40,12 +40,12 @@ function Count({ item }: { item: NavItem }) {
 export function NavLinks({ items, label }: { items: NavItem[]; label: string }) {
   const here = useHere();
   return (
-    <nav aria-label={label} className="hidden items-center gap-0.5 text-sm lg:flex xl:gap-1">
+    <nav aria-label={label} className="hidden items-center gap-0.5 text-sm lg:flex">
       {items.map((n) => {
         const on = here(n);
         return (
           <Link key={n.href} href={n.href} aria-current={on ? "page" : undefined}
-            className={`relative inline-flex items-center whitespace-nowrap rounded-t-md border-b-2 px-1.5 py-1.5 transition-colors duration-150 motion-reduce:transition-none xl:px-2 ${focusRing} ${on ? "border-blue-700 font-semibold text-slate-900" : "border-transparent text-slate-600 hover:border-slate-300 hover:bg-slate-100/70 hover:text-slate-900"}`}>
+            className={`relative inline-flex items-center whitespace-nowrap rounded-t-md border-b-2 px-1.5 pb-[5px] pt-[7px] transition-colors duration-150 motion-reduce:transition-none ${focusRing} ${on ? "border-blue-700 font-semibold text-slate-900" : "border-transparent text-slate-600 hover:border-slate-300 hover:bg-slate-100/70 hover:text-slate-900"}`}>
             {n.label}<Count item={n} /><Pending />
           </Link>
         );
@@ -57,7 +57,7 @@ export function NavLinks({ items, label }: { items: NavItem[]; label: string }) 
 export function NavLinksNarrow({ items, label }: { items: NavItem[]; label: string }) {
   const here = useHere();
   return (
-    <nav aria-label={label} className="flex flex-wrap gap-x-1 border-t border-slate-100 px-2 py-1 text-sm lg:hidden">
+    <nav aria-label={label} className="flex flex-wrap gap-x-1 border-t border-slate-100 px-1.5 py-1 text-sm lg:hidden">
       {items.map((n) => {
         const on = here(n);
         return (

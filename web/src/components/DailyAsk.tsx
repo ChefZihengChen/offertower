@@ -91,7 +91,7 @@ export function DailyAsk({ locale, ask: fromServer }: { locale: Locale; ask: Ask
           </p>
         </div>
         <button type="button" onClick={close} disabled={busy !== null} aria-label={t("今天不问了", "Not today")} title={t("今天不问了", "Not today")}
-          className={`-mr-1 -mt-1 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-lg leading-none text-slate-500 hover:bg-slate-200 hover:text-slate-800 disabled:opacity-50 sm:h-8 sm:w-8 ${focusRing}`}>×</button>
+          className={`-mr-1 -mt-2.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-lg leading-none text-slate-500 hover:bg-slate-200 hover:text-slate-800 disabled:opacity-50 sm:-mt-1.5 sm:h-8 sm:w-8 ${focusRing}`}>×</button>
       </div>
       <ul className="mt-3 divide-y divide-slate-200 rounded-md border border-slate-200 bg-white">
         {cards.map((c) => {

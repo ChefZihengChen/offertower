@@ -61,7 +61,7 @@ export function StoppedBar() {
   return (
     <>
       <div className="bg-rose-700 text-white print:hidden" role="status" aria-live="polite" data-stopped-bar>
-        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-2 text-sm sm:flex-row sm:items-center sm:gap-4">
+        <div className="mx-auto flex max-w-5xl min-[1440px]:max-w-6xl flex-col gap-2 px-4 py-2 text-sm sm:flex-row sm:items-center sm:gap-4">
           <p className="min-w-0 flex-1 break-words">
             <span id={STOPPED_MSG_ID} tabIndex={-1} className="font-semibold focus:outline-none focus-visible:outline-2 focus-visible:outline-white"><span aria-hidden>■ </span>{stoppedLead(t, s.stoppedBy, time)}</span>{" "}
             {stoppedRest(t)}{" "}
@@ -69,7 +69,7 @@ export function StoppedBar() {
           </p>
           {resumeBtn(true)}
         </div>
-        {failed && <p role="alert" className="mx-auto max-w-6xl px-4 pb-2 text-sm">{t("没恢复成，再点一次。", "Not resumed; press again.")}</p>}
+        {failed && <p role="alert" className="mx-auto max-w-5xl min-[1440px]:max-w-6xl px-4 pb-2 text-sm">{t("没恢复成，再点一次。", "Not resumed; press again.")}</p>}
       </div>
       {/* below 768px: a thin bar that stays at the bottom (on <body>: the header's blur would hold a fixed bar inside it) */}
       {inBrowser && createPortal(

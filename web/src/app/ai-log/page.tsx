@@ -258,7 +258,8 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
               "Taking back undoes what AI changed; the record itself stays. Two things can't be taken back: applications already sent to a company, and what was already sent to your AI provider (Anthropic or OpenAI) while writing. Tokens measure AI use: on your plan they count against it; on the API they are what you pay for.")}</p>
           </details>
         </div>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+        {/* -mt-1.5: the 40px buttons centred on the title's 28px line */}
+        <div className="flex flex-col gap-2 sm:-mt-1.5 sm:flex-row sm:items-start">
           {/* "Stop all AI" is in the header, as on every page: not a second one here (docs/specs/AI底线_设计.md 2.2) */}
           {/* each with its time: two updates of the same job read the same otherwise */}
           <ExportLog days={days} />
@@ -354,13 +355,14 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
                         {!!i.steps.length && <Steps t={t} i={i} locale={locale} />}
                       </details>
                     </div>
-                    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 empty:hidden sm:justify-end">
+                    {/* -mt-1.5: 32px links and buttons centred on the 20px first line; a plain word is as high as them */}
+                    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 empty:hidden sm:-mt-1.5 sm:justify-end">
                       {!!i.detail && isRun(i) && <Link href={`/changes/${encodeURIComponent(i.id)}`} data-log-see={i.id} className={`inline-flex min-h-10 items-center text-sm sm:min-h-8 ${link}`}>{t("看改了什么", "See what changed")}</Link>}
                       {i.undo === "can"
                         ? <UndoButton runId={i.id} line={line} />
                         : right && (i.action === "api_on" || i.action === "api_off"
-                          ? <Link href="/settings#billing" className={`text-sm ${link}`}>{right}</Link>
-                          : <span className={`text-sm ${i.result === "blocked" ? "text-emerald-700" : "text-slate-600"}`}>{right}</span>)}
+                          ? <Link href="/settings#billing" className={`inline-flex items-center text-sm sm:min-h-8 ${link}`}>{right}</Link>
+                          : <span className={`inline-flex items-center text-sm sm:min-h-8 ${i.result === "blocked" ? "text-emerald-700" : "text-slate-600"}`}>{right}</span>)}
                     </div>
                   </div>
                 </li>
@@ -370,7 +372,7 @@ export default async function AiLog({ searchParams }: PageProps<"/ai-log">) {
               return lines.length < 2 ? lines[0] : (
                 <li key={`fold-${fold[0].id}`} data-log-fold={fold.length}>
                   <details open={fold.some(isBad) || undefined} className="group/fold">
-                    <summary className="flex min-h-10 cursor-pointer list-none flex-wrap items-center gap-x-4 px-4 py-3 text-sm text-slate-700 [&::-webkit-details-marker]:hidden">
+                    <summary className="flex min-h-10 cursor-pointer list-none flex-wrap items-baseline gap-x-4 px-4 py-3 text-sm text-slate-700 [&::-webkit-details-marker]:hidden">
                       <span className="text-slate-600 tabular-nums sm:w-16">{clock(locale, fold[0].at, LOCAL_ZONE)}</span>
                       <span className="min-w-0 flex-1 break-words">{lookedText(t, fold.length)}</span>
                       <span className="text-blue-700 underline underline-offset-2"><span className="group-open/fold:hidden">{t("展开 ▸", "Open ▸")}</span><span className="hidden group-open/fold:inline">{t("收起 ▾", "Close ▾")}</span></span>

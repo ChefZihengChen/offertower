@@ -123,7 +123,7 @@ export function Section({ id, title, summary, missing = "", open, prints = false
   return (
     <details ref={el} id={id} data-section open={first} suppressHydrationWarning className={`group/section scroll-mt-4 md:scroll-mt-20 ${prints ? "" : "print:hidden"}`}>
       <summary onClick={() => remember(cookie, id, !el.current?.open)}
-        className={`flex min-h-12 cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-0.5 rounded-sm px-1 py-2.5 hover:bg-slate-50 sm:flex-nowrap [&::-webkit-details-marker]:hidden print:hidden ${focusRing}`}>
+        className={`flex min-h-12 cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-0.5 rounded-sm py-2.5 hover:bg-slate-50 sm:flex-nowrap [&::-webkit-details-marker]:hidden print:hidden ${focusRing}`}>
         <svg aria-hidden viewBox="0 0 12 12" className="h-3 w-3 shrink-0 text-slate-500 transition-transform group-open/section:rotate-90 motion-reduce:transition-none">
           <path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
@@ -132,7 +132,7 @@ export function Section({ id, title, summary, missing = "", open, prints = false
           {missing ? <><span aria-hidden>! </span>{missing}</> : summary}
         </span>
       </summary>
-      <div className="px-1 pb-7 pt-2 sm:pl-6 print:p-0">{children}</div>
+      <div className="pb-7 pt-2 sm:pl-5 print:p-0">{children}</div>
     </details>
   );
 }

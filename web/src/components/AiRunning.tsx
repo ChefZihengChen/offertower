@@ -227,7 +227,7 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
               {err?.startsWith(gkey + ":") && <p className="mt-1 text-rose-700" role="alert">{errText(err)}</p>}
               <ul className="mt-1 divide-y divide-slate-100">
                 {g.rows.map((r) => (
-                  <li key={r.key} className="flex flex-col gap-2 py-2 sm:flex-row sm:items-start" data-ai-row>
+                  <li key={r.key} className="flex flex-col gap-2 py-2 sm:flex-row sm:items-center" data-ai-row>
                     <div className="min-w-0 flex-1">
                       <p className="break-words text-slate-900">{r.card && r.kind !== "chat" && r.name !== goneJob(t, r.card) ? <Link href={`/apply/${r.card}`} className={link}>{r.name}</Link> : r.name}</p>
                       <p className={r.paused ? "text-amber-800" : "text-slate-600"}>{r.step}</p>
@@ -258,7 +258,7 @@ export function AiRunning({ state, onClose, returnTo, anchor }: { state: GuardSt
               {cuts.map((c) => {
                 const key = `cut:${c.kind}:${c.card}`, l = cutText(t, c, clock(locale, c.at, state.timeZone));
                 return (
-                  <li key={key} className="flex flex-col gap-2 py-2 sm:flex-row sm:items-start" data-cut-row>
+                  <li key={key} className="flex flex-col gap-2 py-2 sm:flex-row sm:items-center" data-cut-row>
                     <div className="min-w-0 flex-1">
                       <p className="break-words text-slate-900">{c.card !== null && l.name !== goneJob(t, c.card) ? <Link href={`/apply/${c.card}`} className={link}>{l.name}</Link> : l.name}</p>
                       <p className="text-slate-600">{l.step}</p>
