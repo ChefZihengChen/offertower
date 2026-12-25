@@ -22,8 +22,8 @@ import type { Entry, LibraryFilters, LibrarySort, LibraryViewName } from "./libr
 //   1. ONE query reads the jobs that fit, as narrow rows (only the columns scoring reads, the sponsor record cut to the
 //      one field scoring uses, the posting text never), packed by Postgres into one JSON text: the embedded database
 //      pays for every row and column it hands over one by one, and one text is read about a third quicker.
-//   2. match.ts score() is run on all of them (about 0.1 s for 37,000; a job outside the user's directions gets no direction
-//      points: score's `inDirection` option), then ordered. That is the snapshot: keys, scores and dates only, a few MB.
+//   2. match.ts score() is run on all of them (about 0.1 s for 37,000; a job outside the user's directions gets only the
+//      direction points of a near direction, or none: score's `inDirection` option), then ordered by the raw score. That is the snapshot: keys, scores and dates only, a few MB.
 //   3. A page is cut from the snapshot, and only its 30 jobs are read in full and scored again with the very same
 //      function, which also gives their reasons. Turning a page therefore costs one small query.
 // The score in the snapshot and the score on the page come from one function on the same job, one with a cut-down row:
@@ -161,7 +161,8 @@ async function build(userId: string, f: LibraryFilters, sort: LibrarySort, p: Ma
   if (f.todo) where.push(notHandled(`$${params.push(userId)}`));
   const targets = prof.target_roles ?? [];
   const t = `$${params.push(targets)}`;
-  const inDir = `(cardinality(${t}::text[]) = 0 or j.function = any(${t}::text[]) or j.function_also && ${t}::text[])`;
+  // coalesce: a job with no direction read is not in the user's (without it the answer is null, which scoring took for "in")
+  const inDir = `coalesce(cardinality(${t}::text[]) = 0 or j.function = any(${t}::text[]) or j.function_also && ${t}::text[], false)`;
   // the columns the calendar and level rules read, only when those rules apply
   const rules = !f.level && !!p;
   const cols = `j.job_key, j.function, j.skills, j.skills_preferred, j.employment_type, j.seniority, j.exp_min, j.states, j.workplace, j.majors,
@@ -179,7 +180,8 @@ async function build(userId: string, f: LibraryFilters, sort: LibrarySort, p: Ma
   const lead = co && co.first.length > 0 && co.first.length < co.all.length ? new Set(co.first) : null;
   const order = orderEntries(jobs.map((x): Entry => {
     const s = score(x, prof, me, fb, today, { inDirection: x.in_dir });
-    return { key: x.job_key, score: insufficient ? null : s.score, at: listedAt(x), inDir: x.in_dir, ...(isOldPosting(x.posted, today) ? { old: true } : {}), ...(lead?.has(x.company) ? { lead: true } : {}) };
+    // ordered by the raw score (the shown one is only its curve, and two raws can round to one shown score)
+    return { key: x.job_key, score: insufficient ? null : s.raw, at: listedAt(x), inDir: x.in_dir, ...(isOldPosting(x.posted, today) ? { old: true } : {}), ...(lead?.has(x.company) ? { lead: true } : {}) };
   }), sort, insufficient);
   return { id, builtAt: Date.now(), order, p: prof, me, fb, today, insufficient, key };
 }

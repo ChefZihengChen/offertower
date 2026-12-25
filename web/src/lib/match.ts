@@ -2,7 +2,7 @@ import "server-only";
 import { companyKey, typedCompanyKeys } from "./company-names";
 import { one, q } from "./db";
 import {
-  ageDays, agePenalty, CLEARANCE_CLOSED, experienceYears, FEED_TOP, FUNCTION, isStale, levelOf, levelPoints, levelReason,
+  ageDays, agePenalty, CLEARANCE_CLOSED, directionNear, experienceYears, FEED_TOP, FUNCTION, isStale, levelOf, levelPoints, levelReason,
   OPT_TAG, optWelcome, PAY_FLOOR, PLACES, seekingOf, sponsorTier, sponsorView, STARTER_LEVELS, TITLE_INTERN, TITLE_STAFF_OK, TITLE_STARTER,
   TITLE_STRONG, TITLE_WEAK, TRUSTED_MATCH, whyNot,
 } from "./labels";
@@ -10,6 +10,8 @@ import type { Seeker, Seeking } from "./labels";
 import type { Fact, Job, Profile } from "./types";
 import { isRegion, regionWhere } from "./place-region-core.mjs";
 import { majorMatch, searchPlan, skillsIn, wordsPattern } from "./vocab";
+import { curveScore } from "./score-curve";
+export { curveScore };
 import type { SearchGroup } from "./vocab";
 
 // Which jobs to show a user, and why (PRD "每天挑哪 10 个" and "匹配分"). Rules only: no model call, so no AI cost.
@@ -22,8 +24,11 @@ import type { SearchGroup } from "./vocab";
 // experienced people. Then, row by row (labels.ts whyNot): experience asked against experience held, the degree, and
 // the calendar (an internship season that starts after the user graduates, a graduation window the user is outside).
 // Score, 0-100, an estimate: role 30 + skills 30 + level 20 + place 10 + major 10, minus what the user's recent
-// "not for me" reasons say, minus a few points for the age of the posting. Only jobs scoring at least MIN_SCORE before
-// the age points count as a match: fewer than 10 is fine, no padding.
+// "not for me" reasons say, minus a few points for the age of the posting: the raw score. A job outside the user's
+// directions gets part of the role points when its direction is near one of theirs (ROLE_POINTS). What every page and the
+// AI see is the raw score on a gentler scale (score-curve.ts, 10 × its square root); every order goes by the raw score, so
+// the curve changes none. Only jobs scoring at least MIN_SCORE (raw) before the age points count as a match: fewer than 10
+// is fine, no padding.
 // Order: postings older than STALE_DAYS behind all others (and never in the first FEED_TOP places); then, for users
 // who need sponsorship, the sponsorship tier (JD yes or a certain record in the latest years on file, then an older
 // record, then unknown); then score; then the newer posting. At most 2 jobs from one company a day.
@@ -60,9 +65,11 @@ export type Feedback = {
 
 export type Scored = {
   job: MatchJob;
-  score: number;                           // what the card shows: base minus the age points
+  score: number;                           // what the card shows: `raw` on the shown scale (score-curve.ts curveScore)
+  raw: number;                             // the parts added up: base minus the age points. Jobs are ORDERED by this, so the
+                                           // curve never changes the order (two raws can round to one shown score)
   base: number;                            // before the age points; this is what MIN_SCORE is checked against
-  parts: { role: number; skills: number; level: number; place: number; major: number; penalty: number; age: number; matched_skills: string[] };
+  parts: { role: number; skills: number; level: number; place: number; major: number; penalty: number; age: number; raw: number; matched_skills: string[] };
   reason: { zh: string; en: string };
   tier: number;
   stale: boolean;
@@ -222,13 +229,32 @@ export async function candidates(p: MatchProfile, me: Me, today = new Date(), li
   return rows.filter((j) => !whyNot(j, me.seeker, today));
 }
 
+/** Direction points: the job's direction is one the user chose; only its second function is; it is close to one; it overlaps one;
+ *  no direction could be read from the posting. A job in a direction unrelated to all of the user's (or "other") gets 0; a user
+ *  who chose no direction gives every job 15. */
+export const ROLE_POINTS = { same: 30, second: 20, close: 18, overlap: 10, unknown: 5 } as const;
+
+/** The user's direction nearest to the job's ("same" before "close" before "overlap"), and how near it is. */
+export function nearestDirection(fn: string | null | undefined, targets: string[]) {
+  let best: { how: "same" | "close" | "overlap" | null; target: string | null } = { how: null, target: null };
+  const rank = { same: 3, close: 2, overlap: 1 };
+  for (const t of targets) {
+    const how = directionNear(fn, t);
+    if (how && (!best.how || rank[how] > rank[best.how])) best = { how, target: t };
+  }
+  return best;
+}
+
 const listEn = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
 export function score(job: MatchJob, p: MatchProfile, me: Me, fb: Feedback, today = new Date(), opts: { inDirection?: boolean } = {}): Scored {
-  // every candidate is in a direction the user chose; when that is only the job's second function it counts for less.
-  // The job library also holds jobs outside the user's directions (opts.inDirection === false): they get no direction points.
+  // direction, 0-30. Every candidate of the feed is in a direction the user chose; when that is only the job's second function
+  // it counts for less. The job library also holds jobs outside the user's directions (opts.inDirection === false): those get
+  // part of the points when their direction is near one the user chose (labels.ts directionNear), none when it is unrelated.
   const targets = p.target_roles ?? [];
-  const role = !targets.length ? 15 : job.function && targets.includes(job.function) ? 30 : opts.inDirection === false ? 0 : 12;
+  const near = nearestDirection(job.function, targets);
+  const role = !targets.length ? 15 : near.how === "same" ? ROLE_POINTS.same
+    : opts.inDirection !== false ? ROLE_POINTS.second : near.how ? ROLE_POINTS[near.how] : job.function ? 0 : ROLE_POINTS.unknown;
 
   // skills, 0-30: how much of what the posting lists the user has (required skills count double the preferred ones),
   // and how many that is: one skill out of one is not worth as much as four out of five
@@ -272,6 +298,7 @@ export function score(job: MatchJob, p: MatchProfile, me: Me, fb: Feedback, toda
   const days = ageDays(job, today);
   const age = agePenalty(days);
   const base = Math.round(Math.max(0, Math.min(100, role + skillPts + level + place + major - penalty)));
+  const raw = Math.max(0, base - age);
 
   const zh: string[] = [];
   const en: string[] = [];
@@ -285,6 +312,11 @@ export function score(job: MatchJob, p: MatchProfile, me: Me, fb: Feedback, toda
     // the name in the middle of a sentence: "Software engineering" -> "software engineering", but ML and HR stay as they are
     const inSentence = FUNCTION[job.function].en.split(" ").map((w) => (/^[A-Z]{2,}$/.test(w) ? w : w.toLowerCase())).join(" ");
     en.push(`In ${inSentence}, a direction you chose`);
+  } else if (role > 0 && role < ROLE_POINTS.second && near.how && near.target && FUNCTION[near.target]) {
+    const name = FUNCTION[near.target];
+    const inSentence = name.en.split(" ").map((w) => (/^[A-Z]{2,}$/.test(w) ? w : w.toLowerCase())).join(" ");
+    if (near.how === "close") { zh.push(`和你选的${name.zh}方向相近`); en.push(`Close to ${inSentence}, a direction you chose`); }
+    else { zh.push(`和你选的${name.zh}方向有部分重叠`); en.push(`Overlaps with ${inSentence}, a direction you chose`); }
   }
   const lvl = levelReason(job, real);
   if (lvl) { zh.push(lvl.zh); en.push(lvl.en); }
@@ -301,8 +333,8 @@ export function score(job: MatchJob, p: MatchProfile, me: Me, fb: Feedback, toda
   if (p.needs_sponsor && optWelcome(job)) { zh.push(OPT_TAG.zh); en.push(OPT_TAG.en); }
 
   return {
-    job, base, score: Math.max(0, base - age), tier: p.needs_sponsor ? sponsorTier(job) : 0, stale: isStale(job, today),
-    parts: { role, skills: skillPts, level, place, major, penalty, age, matched_skills: matched },
+    job, base, raw, score: curveScore(raw), tier: p.needs_sponsor ? sponsorTier(job) : 0, stale: isStale(job, today),
+    parts: { role, skills: skillPts, level, place, major, penalty, age, raw, matched_skills: matched },
     reason: { zh: zh.join("；") || "符合你的求职条件", en: en.join("; ") || "Fits what you are looking for" },
   };
 }
@@ -312,7 +344,7 @@ export function score(job: MatchJob, p: MatchProfile, me: Me, fb: Feedback, toda
  *  the feed is shorter instead of putting an old posting at the top. */
 export function pickFeed(scored: Scored[], today = new Date(), perDay = PER_DAY) {
   const ok = scored.filter((s) => s.base >= MIN_SCORE);
-  ok.sort((a, b) => Number(a.stale) - Number(b.stale) || a.tier - b.tier || b.score - a.score
+  ok.sort((a, b) => Number(a.stale) - Number(b.stale) || a.tier - b.tier || b.raw - a.raw
     || ageDays(a.job, today) - ageDays(b.job, today) || a.job.job_key.localeCompare(b.job.job_key));
   const perCompany = new Map<string, number>();
   const out: Scored[] = [];

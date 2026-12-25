@@ -181,6 +181,45 @@ export const FUNCTION: Record<string, L> = {
   other: { zh: "其他", en: "Other" },
 };
 
+// Directions that are near each other, both ways. "close": much of the work is the same and people move between them
+// (a product designer and a product manager, a data analyst and a data scientist). "overlap": some of the work and skills are
+// shared (a data analyst and a financial analyst). Any pair not listed, and "other" or no direction, is unrelated.
+const NEAR: [string, string, "close" | "overlap"][] = [
+  ["software_engineering", "data_science_ml", "close"], ["software_engineering", "solutions_engineering", "close"],
+  ["software_engineering", "it_security", "close"], ["software_engineering", "hardware_engineering", "overlap"],
+  ["software_engineering", "product_management", "overlap"], ["software_engineering", "design", "overlap"],
+  ["data_analytics", "data_science_ml", "close"], ["data_analytics", "finance_accounting", "overlap"],
+  ["data_analytics", "operations", "overlap"], ["data_analytics", "marketing", "overlap"], ["data_analytics", "product_management", "overlap"],
+  ["data_analytics", "research_science", "overlap"], ["data_analytics", "consulting", "overlap"], ["data_analytics", "user_research", "overlap"],
+  ["data_science_ml", "research_science", "close"],
+  ["product_management", "design", "close"], ["product_management", "user_research", "close"],
+  ["product_management", "program_project_management", "close"], ["product_management", "operations", "overlap"],
+  ["product_management", "marketing", "overlap"], ["product_management", "consulting", "overlap"],
+  ["design", "user_research", "close"], ["design", "communications_content", "overlap"], ["design", "marketing", "overlap"],
+  ["user_research", "research_science", "overlap"], ["user_research", "marketing", "overlap"],
+  ["marketing", "communications_content", "close"], ["marketing", "sales", "overlap"], ["marketing", "customer_success", "overlap"],
+  ["sales", "customer_success", "close"], ["sales", "solutions_engineering", "close"],
+  ["customer_success", "solutions_engineering", "overlap"], ["customer_success", "operations", "overlap"],
+  ["solutions_engineering", "it_security", "overlap"],
+  ["operations", "program_project_management", "close"], ["operations", "supply_chain_logistics", "close"],
+  ["operations", "consulting", "close"], ["operations", "finance_accounting", "overlap"], ["operations", "people_hr", "overlap"],
+  ["program_project_management", "consulting", "overlap"],
+  ["finance_accounting", "consulting", "close"], ["finance_accounting", "legal_compliance", "overlap"],
+  ["people_hr", "education_training", "overlap"],
+  ["hardware_engineering", "civil_engineering", "overlap"], ["hardware_engineering", "supply_chain_logistics", "overlap"],
+  ["healthcare_clinical", "life_sciences", "close"], ["life_sciences", "research_science", "close"],
+  ["it_security", "legal_compliance", "overlap"],
+  ["communications_content", "education_training", "overlap"],
+];
+const NEAR_MAP = new Map(NEAR.flatMap(([a, b, how]) => [[`${a}|${b}`, how], [`${b}|${a}`, how]] as [string, "close" | "overlap"][]));
+
+/** How near a job's direction is to one the user chose: "same", "close", "overlap" or null (unrelated, or not known). */
+export function directionNear(fn: string | null | undefined, target: string): "same" | "close" | "overlap" | null {
+  if (!fn || fn === "other") return null;
+  if (fn === target) return "same";
+  return NEAR_MAP.get(`${fn}|${target}`) ?? null;
+}
+
 export const SENIORITY: Record<string, L> = {
   internship: { zh: "实习", en: "Internship" },
   entry: { zh: "应届 / 入门", en: "Entry level" },

@@ -165,7 +165,8 @@ test("scores tell jobs apart, and each part of a reason is true for its job", as
         assert.ok(u.profile.needs_sponsor && L.sponsorView(j).positive, j.title);
         assert.ok(L.TRUSTED_MATCH.includes(j.sponsor_detail?.match) || j.sponsor_status === "jd_yes", `${j.title}: ${j.sponsor_detail?.match}`);
       }
-      assert.equal(s.score, Math.max(0, s.base - L.agePenalty(L.ageDays(j, TODAY))));
+      assert.equal(s.raw, Math.max(0, s.base - L.agePenalty(L.ageDays(j, TODAY))));
+      assert.equal(s.score, M.curveScore(s.raw), "the shown score is the curve of the raw one");
     }
   }
   const a = await feedOf(A);
@@ -283,7 +284,7 @@ test("the search word list: every function it names exists, and both languages r
 
 test("the day's feed (no longer a page of its own) is 10 picks, whatever the profile holds", () => {
   assert.equal(M.PER_DAY, 10);
-  const many = Array.from({ length: 60 }, (_, i) => ({ job: { company: `Co ${i}`, job_key: `k${i}`, posted_at: null, first_seen: TODAY.toISOString() }, base: 90, score: 90 - i / 10, tier: 0, stale: false }));
+  const many = Array.from({ length: 60 }, (_, i) => ({ job: { company: `Co ${i}`, job_key: `k${i}`, posted_at: null, first_seen: TODAY.toISOString() }, base: 90, raw: 90 - i / 10, score: 90 - i / 10, tier: 0, stale: false }));
   assert.equal(M.pickFeed(many, TODAY).length, 10, "the default");
   assert.equal(M.pickFeed(many, TODAY, 30).length, 30, "a bigger size is still honoured");
 });
