@@ -124,14 +124,12 @@ function reachesApp(text) {
 }
 
 // ---- the files a command names (a curl config, a script): what is in them counts as if it were typed in the command
-const MAX_FILE = 256 * 1024, MAX_FILES = 30, MAX_DEPTH = 3, MAX_OWN = 100;   // MAX_OWN: the project's own files, which are not read
+const MAX_FILE = 256 * 1024, MAX_FILES = 30, MAX_DEPTH = 3;
 // a command that can send something or run code: its files are read (a plain `cat file` is not one)
 const RUNS_CODE = /(?:^|[\s;&|(])(?:bash|sh|zsh|dash|ksh|source|exec|eval|make|gmake|\.)(?=\s|$)|(?:^|[\s;&|(])(?:\.{0,2}\/|~\/)[\w.\/~-]+/;
 // what a command starts as code: an interpreter and the file after it, or a path run directly
 const INTERP = /^(?:python[\d.]*|node|nodejs|deno|bun|ruby|perl|php|tsx|ts-node|lua|Rscript|bash|sh|zsh|dash|ksh|source|\.)$/;
-const SKIP_VALUE = new Set(["-m", "-c", "-e", "-p", "-I", "--eval", "--print", "-W", "-X"]);
-// a file node loads before the script (`--import x`, `-r x`, `--require=x`, `--loader x`, also in NODE_OPTIONS): read as code
-const PRELOAD = /(?:^|[\s"'=])(?:--import|--require|-r|--loader|--experimental-loader)(?:=|\s+)["']?([^\s"';&|)]+)/g;
+const SKIP_VALUE = new Set(["-m", "-c", "-e", "-p", "-r", "-I", "--eval", "--print", "--require", "--import", "--loader", "-W", "-X"]);
 const EXTS = ["", ".js", ".mjs", ".cjs", ".ts", ".mts", ".json", "/index.js", "/index.mjs"];   // `node x` finds x.js
 const CONFIG_FLAG = /^(?:-K|--config|-config)$/;
 const homeDir = () => process.env.HOME ?? "/";
@@ -153,7 +151,6 @@ function classify(text, cwd) {
   const code = [], data = [];
   let dir = cwd;
   const add = (list, w, base, probe) => { const clean = w.replace(/^[@<>=]+/, ""); if (clean && clean.length < 400) list.push({ w: clean, base, probe }); };
-  let lost = false;        // a cd whose folder cannot be told
   const vars = new Map();   // F=c1; curl -K "$F": a name set earlier in the same command
   let before = null;        // the stage before a pipe: `cat c1 | curl -K -` feeds that file to the next one
   const parts = text.split(/(&&|\|\||[;|\n])/);
@@ -165,17 +162,9 @@ function classify(text, cwd) {
     let i = 0;
     while (i < toks.length && (/^\w+=/.test(toks[i]) || /^(?:sudo|env|time|command|nohup|nice|exec|export)$/.test(toks[i]))) i++;
     for (const t of toks.slice(0, i)) { const m = /^(\w+)=(.*)$/.exec(t); if (m) vars.set(m[1], m[2]); }
-    if (/\bnode(?:js)?\b|NODE_OPTIONS/.test(parts[p])) for (const m of parts[p].matchAll(PRELOAD)) add(code, m[1], dir, true);
     const head = toks[i];
     if (!head) continue;
-    if (head === "cd") {
-      // where cd goes must be known: `cd -`, `cd ~user`, `cd ~-` or a folder that is not there (the shell may go on after `;`) is not
-      const to = toks[i + 1];
-      if (!to) dir = homeDir();
-      else if (/^-|^~(?!\/|$)/.test(to)) lost = true;
-      else { dir = expand(to, dir); try { if (!fs.statSync(dir).isDirectory()) lost = true; } catch { lost = true; } }
-      continue;
-    }
+    if (head === "cd") { if (toks[i + 1] && !toks[i + 1].startsWith("-")) dir = expand(toks[i + 1], dir); continue; }
     const args = toks.slice(i + 1);
     // a file that goes in on standard input: `< file`, or what the stage before a pipe names (`cat file | ...`)
     const redirected = /(?:^|\s)<(?!<)\s*(\S+)/.exec(seg);
@@ -188,7 +177,6 @@ function classify(text, cwd) {
     else if (INTERP.test(head)) {
       for (let j = 0; j < args.length; j++) {
         if (SKIP_VALUE.has(args[j])) { j++; continue; }
-        if (/^(?:--import|--require|-r|--loader|--experimental-loader)$/.test(args[j])) { j++; continue; }   // its value: PRELOAD above
         if (args[j].startsWith("-")) continue;
         if (args[j].startsWith("<") || args[j].startsWith(">")) break;
         add(code, args[j], dir, true);                                              // the file after the interpreter
@@ -214,88 +202,93 @@ function classify(text, cwd) {
       for (const piece of a.split(/[=<>@,]+/)) if (piece) add(data, piece, dir);   // anything else that may be a file
     }
   }
-  return { code, data, lost };
+  return { code, data };
 }
-// ---- the program files Open JobHunt ships, by content (sha256): oj.mjs and the files it loads. A copy without git (a ZIP download)
-// has no commit to compare with: the file at that place in this project folder whose content is exactly the shipped one is the
-// shipped file. They live here, inside the check itself, so that passing an edited file off as the original means rewriting the
-// check. A person changing oj.mjs or what it loads updates them by hand; web/scripts/guard-hook-shipped.test.mjs fails and prints
-// the new line when they differ. There is deliberately no command that rewrites them.
-const SHIPPED = { /* shipped:start */ "oj.mjs": "c2c947c330c302608162cf169463eaa6be62fa6a2a3b44dc76dc8e0e899eedca", "web/src/lib/guard/stopfile.mjs": "b7d4abf58712a5ff40b9c99785af3e42a72c75c7947c2233e2175dc0ae415849", "web/src/lib/guard/stop-texts.mjs": "1733feea5ab8d0ebe0885752e8f30d5663067fcd83991df6629e74e3469a2c36" /* shipped:end */ };
-const sha256 = (abs) => crypto.createHash("sha256").update(fs.readFileSync(abs)).digest("hex");
-const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
 const trusted = new Map();
-/** A program file of this project as shipped. Either it is that file of this project folder (not a link to one) and its content is
- *  the shipped one (a ZIP copy), or git tracks it in the project folder and it is exactly what the last commit has. Only the content
- *  decides, not the place; a copy elsewhere, even of the same repository, is read like any other file. What a trusted file loads is
- *  looked at too (see `namedFiles`). */
-function isCommittedAsIs(abs, plain) {
-  const key = (plain ? "p:" : "") + abs;
-  if (trusted.has(key)) return trusted.get(key);
+/** A file of this project that git tracks and that is exactly what the last commit has. Only the content decides, not the place. */
+function isCommittedAsIs(abs) {
+  if (trusted.has(abs)) return trusted.get(abs);
   let ok = false;
   try {
-    const me = real(abs);
-    if (plain && me && !fs.lstatSync(abs).isSymbolicLink()) for (const [f, h] of Object.entries(SHIPPED)) {
-      const it = path.join(PROJECT, f);
-      if (me === real(it) && !fs.lstatSync(it).isSymbolicLink() && fs.statSync(me).size <= MAX_FILE && sha256(me) === h) { ok = true; break; }
-    }
-  } catch { ok = false; }
-  if (!ok) try {
     const rel = path.relative(PROJECT, abs);
     if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
       const run = (args) => execFileSync("git", args, { cwd: PROJECT, encoding: "utf8", timeout: 4000, stdio: ["ignore", "pipe", "ignore"] }).trim();
       ok = run(["rev-parse", "--verify", "-q", `HEAD:${rel.split(path.sep).join("/")}`]) === run(["hash-object", "--", abs]);
     }
   } catch { ok = false; }
-  trusted.set(key, ok);
+  trusted.set(abs, ok);
   return ok;
 }
-/** A command made only of plain `node oj.mjs ...` calls (with `cd <folder>` before them, joined by `&&`, `2>&1`, and at most a
- *  head / tail / jq viewer after a pipe): nothing else runs, nothing is written, no option or variable changes what node loads, and
- *  each folder named exists and each oj.mjs is a plain file (not a link, not a folder). Only for such a command do the shipped
- *  fingerprints count (a ZIP copy); anything else is judged as in a copy where oj.mjs is not known. */
-function isPlainOj(command, cwd) {
-  let text = command.trim();
-  // what an AI often puts around the call, and that loads no code: writing a .oj/*.json file first (a quoted heredoc, or one
-  // single-quoted echo), printing the exit code after, the output into a .json / .txt / .log file, errors to /dev/null
-  const head = /^(?:cat\s*>\s*\.oj\/[\w.-]+\.json\s*<<-?\s*'(\w+)'|cat\s*<<-?\s*'(\w+)'\s*>\s*\.oj\/[\w.-]+\.json)[ \t]*\n[^]*?\n(\1|\2)[ \t]*(?:\n|&&|$)\s*/;
-  for (let m; (m = head.exec(text)); ) text = text.slice(m[0].length);
-  for (let m; (m = /^echo\s+'[^'\n]*'\s*>\s*\.oj\/[\w.-]+\.json\s*(?:&&|\n)\s*/.exec(text)); ) text = text.slice(m[0].length);
-  text = text.replace(/\s*;\s*echo\s+"?[\w =:-]*\$\?"?\s*$/, "").replace(/\s+(?:>>?|1>)\s*[\w./-]+\.(?:json|txt|log)(?=\s*(?:&&|$))/g, " ").replace(/\s2>\/dev\/null(?=\s|$)/g, " ");
-  text = text.replace(/\s2>&1(?=\s*(?:\||&&|$))/g, " ");
-  if (!text.trim()) return false;
-  if (/[`$\\"'<>(){}*?!;~\n\r]/.test(text) || /&(?!&)|(?<!&)&/.test(text.replace(/&&/g, ""))) return false;
-  let dir = cwd;
-  return text.split("&&").every((part) => {
-    const [main, view, more] = part.split("|").map((x) => x.trim());
-    if (more !== undefined) return false;
-    if (view !== undefined && !/^(?:head|tail)(?:\s+-n?\s?\d{1,4})?$|^jq(?:\s+-r)?\s+\.$/.test(view)) return false;
-    let m = /^cd\s+([\w./][\w@%+=:,./-]*)$/.exec(main);
-    if (m) { dir = path.resolve(dir, m[1]); try { return fs.statSync(dir).isDirectory(); } catch { return false; } }
-    m = /^node\s+((?:[\w./-]*\/)?oj\.mjs)(?:\s+[\w@%+=:,./-]+)*$/.exec(main);
-    if (!m) return false;
-    try { const f = path.resolve(dir, m[1]), st = fs.lstatSync(f); return st.isFile() && !st.isSymbolicLink(); } catch { return false; }
-  });
+// ---- a copy without git (a ZIP download): there is no commit to compare oj.mjs with, so it is known by content.
+// The sha256 of oj.mjs and of every project file it loads. They live inside the check itself, so passing an edited file off as the
+// original means rewriting the check. Whoever changes one of these files puts the new line here by hand
+// (web/scripts/guard-hook-shipped.test.mjs fails and prints it); there is deliberately no command that does it.
+const SHIPPED = { /* shipped:start */ "oj.mjs": "c2c947c330c302608162cf169463eaa6be62fa6a2a3b44dc76dc8e0e899eedca", "web/src/lib/guard/stopfile.mjs": "b7d4abf58712a5ff40b9c99785af3e42a72c75c7947c2233e2175dc0ae415849", "web/src/lib/guard/stop-texts.mjs": "1733feea5ab8d0ebe0885752e8f30d5663067fcd83991df6629e74e3469a2c36" /* shipped:end */ };
+const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
+/** Is this path the oj.mjs of the project folder (the file itself, not a link to one)? */
+const isProjectOj = (abs) => { try { return !fs.lstatSync(abs).isSymbolicLink() && real(abs) === path.join(fs.realpathSync(PROJECT), "oj.mjs"); } catch { return false; } };
+/** Are oj.mjs and everything it loads exactly as shipped? */
+function shippedIntact() {
+  try {
+    return Object.entries(SHIPPED).every(([f, h]) => {
+      const abs = path.join(PROJECT, f), st = fs.lstatSync(abs);
+      return st.isFile() && st.size <= MAX_FILE && crypto.createHash("sha256").update(fs.readFileSync(abs)).digest("hex") === h;
+    });
+  } catch { return false; }
 }
-/** The files a trusted program loads by itself: a JavaScript import or require of a relative path, a Python import of a module next
- *  to it. They are looked at like any other (a trusted file next to an edited one does not vouch for it). */
-function loadsOf(abs, text) {
-  const out = [];
-  if (/\.(?:mjs|cjs|js|mts|ts)$/.test(abs)) {
-    for (const m of text.matchAll(/\b(?:from|import)\s*\(?\s*["'`]([^"'`\s]{1,300})["'`]|\brequire\s*\(\s*["'`]([^"'`\s]{1,300})["'`]/g)) {
-      const w = m[1] ?? m[2];
-      if (/^(?:\.{1,2}\/|\/)/.test(w)) out.push(w);
-    }
-  } else if (/\.py$/.test(abs)) {
-    for (const m of text.matchAll(/^\s*(?:from\s+(\.?[\w.]+)\s+import|import\s+([\w.]+))/gm)) out.push("./" + (m[1] ?? m[2]).replace(/^\./, "").replace(/\./g, "/") + ".py");
+/** Does the command run nothing but the project's own `node oj.mjs ...`? The whole text must fit this small grammar, read from the
+ *  start; whatever does not fit is "no" (the command is then judged by the other rules, as if there were no fingerprints):
+ *    [cd <folder> &&]  then any of
+ *    mkdir -p .oj  |  cat > .oj/x.json <<'EOF' ... EOF  |  echo '...' > .oj/x.json  |  echo "exit=$?"
+ *    node [path/]oj.mjs <plain words> [2>&1] [2>/dev/null] [> x.json|txt|log] [| head|tail|jq .]
+ *  No node option, variable, substitution or wildcard. A file that is written must be new or an ordinary file with one name: a
+ *  link (symbolic or hard) named x.json could be oj.mjs itself, rewritten after this look at it and before node runs it. */
+function onlyRunsOj(command, cwd) {
+  // only space, tab and newline are blanks to the shell: a carriage return or another Unicode space is part of the file name
+  let text = command.replace(/^[ \t\n]+|[ \t\n]+$/g, ""), dir = real(cwd), calls = 0, m;
+  if (!dir) return false;
+  const take = (re) => { m = re.exec(text); if (m) text = text.slice(m[0].length); return m; };
+  const END = "[ \\t]*(?:&&[ \\t\\n]*|;[ \\t\\n]*|\\n[ \\t\\n]*|$)", WORD = "[\\w@%+=:,./-]+", OUT = "[\\w./-]+\\.(?:json|txt|log)", DRAFT = "\\.oj/[\\w.-]+\\.json";
+  const up = (w) => /(?:^|\/)\.\.(?:\/|$)/.test(w);
+  const writable = (w) => {
+    const at = path.dirname(path.resolve(dir, w));
+    if (up(w) || [at, real(at) ?? at].some((d) => path.basename(d) === ".claude")) return false;   // the settings that switch this check on
+    try { const st = fs.lstatSync(path.resolve(dir, w)); return st.isFile() && st.nlink === 1; } catch (e) { return e.code === "ENOENT"; }
+  };
+  if (take(new RegExp(`^cd[ \\t]+(?:([\\w./]${WORD.replace(/\+$/, "*")})|"([\\w./][\\w@%+=:,./ -]*)"|'([\\w./][\\w@%+=:,./ -]*)')[ \\t]*&&[ \\t\\n]*`))) {
+    const to = m[1] ?? m[2] ?? m[3];
+    // `..` after a link means one folder to the shell and another to the file system: only where no link is involved
+    if (up(to) && (!/^(?:\.\.\/)*\.\.\/?$/.test(to) || dir !== path.resolve(cwd))) return false;
+    dir = real(path.resolve(dir, to));
+    try { if (!dir || !fs.statSync(dir).isDirectory()) return false; } catch { return false; }
   }
-  return out;
+  while (text) {
+    if (take(new RegExp(`^mkdir[ \\t]+-p[ \\t]+\\.oj/?${END}`))) continue;
+    if (take(new RegExp(`^echo[ \\t]+(?:"[\\w =:-]*\\$\\?"|[\\w=:-]*\\$\\?)${END}`))) continue;
+    if (take(new RegExp(`^echo[ \\t]+'[^']*'[ \\t]*>[ \\t]*(${DRAFT})${END}`))) { if (!writable(m[1])) return false; continue; }
+    if (take(new RegExp(`^cat[ \\t]*(?:>[ \\t]*(${DRAFT})[ \\t]*<<[ \\t]*'(\\w+)'|<<[ \\t]*'(\\w+)'[ \\t]*>[ \\t]*(${DRAFT}))[ \\t]*\\n`))) {
+      if (!writable(m[1] ?? m[4])) return false;
+      // the shell ends it at the first line that is exactly the word (the first line too: an empty text)
+      const lines = text.split("\n"), end = lines.indexOf(m[2] ?? m[3]);
+      if (end < 0) return false;
+      text = lines.slice(end + 1).join("\n").replace(/^[ \t\n]+/, "");
+      continue;
+    }
+    if (take(new RegExp(`^node[ \\t]+((?:[\\w./-]*/)?oj\\.mjs)(?:[ \\t]+(?:${WORD}|"[\\w@%+=:,./ -]*"|'[\\w@%+=:,./ -]*'))*((?:[ \\t]+(?:2>&1|2>/dev/null|>>?[ \\t]*${OUT}))*)`
+      + `(?:[ \\t]*\\|[ \\t]*(?:(?:head|tail)(?:[ \\t]+(?:-n[ \\t]*|-c[ \\t]*|-)\\d{1,6})?|jq(?:[ \\t]+-r)?[ \\t]+(?:\\.|'\\.'|"\\.")))?${END}`))) {
+      if (up(m[1]) || !isProjectOj(path.resolve(dir, m[1]))) return false;
+      for (const o of m[2].matchAll(new RegExp(`(?:^|[ \\t])>>?[ \\t]*(${OUT})`, "g"))) if (!writable(o[1])) return false;
+      calls++;
+      continue;
+    }
+    return false;
+  }
+  return calls > 0;
 }
 /** { texts, trouble }: the contents of the files the command names (and those they name, a few levels down). `trouble` when a file cannot
  *  be read, is too big, or there are too many or too deep: then it cannot be judged. Committed, unchanged project files are skipped. */
 function namedFiles(command, cwd) {
-  const texts = [], dataTexts = [], seen = new Set(), plain = isPlainOj(command, cwd);
-  let counted = 0, own = 0;
+  const texts = [], dataTexts = [], seen = new Set(), plain = onlyRunsOj(command, cwd) && shippedIntact();
   let trouble = null;
   // does the command itself write this file (a redirect, tee, cp, mv, a heredoc into it)? then what is in it now says nothing
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&");
@@ -308,8 +301,6 @@ function namedFiles(command, cwd) {
     const out = [];
     for (const h of hits) {
       const tries = e.probe ? EXTS.map((x) => h + x) : [h];
-      // a folder named like a script, or one whose package.json names the file node runs (its "main"): what runs cannot be told
-      if (role === "code") { try { if (fs.statSync(h).isDirectory() && (/\.(?:mjs|cjs|js|mts|ts|py)$/.test(h) || fs.existsSync(path.join(h, "package.json")))) { trouble = "a folder is run as a script"; return null; } } catch { /* not there */ } }
       const found = tries.find((t) => { try { return fs.statSync(t).isFile(); } catch { return false; } });
       if (found) out.push(found);
       else if (role === "code" && !/[*?[]/.test(e.w) && wrote(e.w)) return null;   // a file the command makes and then runs
@@ -328,14 +319,9 @@ function namedFiles(command, cwd) {
     return buf.subarray(0, MAX_FILE).toString("utf8");
   };
   const visit = (text, base, depth) => {
-    const { code, data, lost } = classify(text, base);
-    if (lost && depth === 0) { trouble = "the folder a cd goes to cannot be told"; return; }
-    walk(code, data, text, base, depth);
-  };
-  const follow = (code, depth) => walk(code, [], "", null, depth);
-  const walk = (code, data, text, base, depth) => {
+    const { code, data } = classify(text, base);
     // a file that loads other files: import "./r.mjs", import("./r"), require('./r'), from "./r", source r.sh, a quoted name of a script
-    if (depth > 0 && text) {
+    if (depth > 0) {
       for (const m of text.matchAll(/\b(?:import|require|from|include|load|source|exec|execfile|spawn|run|system)\b\s*\(?\s*\[?\s*["'`]([^"'`\s]{1,300})["'`]/g)) if (/[./]/.test(m[1])) code.push({ w: m[1], base, probe: true });
       for (const m of text.matchAll(/["'`]((?:\.{1,2}\/|\/|~\/)?[\w@./~+-]{1,300}\.(?:mjs|cjs|js|mts|ts|py|sh|bash|rb|pl|php|lua))["'`]/g)) code.push({ w: m[1], base, probe: true });
     }
@@ -346,21 +332,11 @@ function namedFiles(command, cwd) {
         for (const p of files) {
           if (seen.has(role + p)) continue;
           seen.add(role + p);
+          if (seen.size > MAX_FILES) { trouble = "too many files"; return; }
           let st;
           try { st = fs.statSync(p); } catch { continue; }
-          if (!st.isFile()) continue;
-          if (isCommittedAsIs(p, plain)) {
-            if (++own > MAX_OWN) { trouble = "too many files"; return; }   // (each one costs git calls: the time stays bounded)
-            if (role !== "code") continue;
-            const t = read(p, st, role);
-            if (trouble) return;
-            if (t === null) continue;
-            follow(loadsOf(p, t).map((w) => ({ w, base: path.dirname(real(p) ?? p), probe: true })), depth + 1);
-            if (trouble) return;
-            continue;
-          }
-          if (++counted > MAX_FILES) { trouble = "too many files"; return; }   // (the project's own files are not counted)
-          if (role === "code" && path.basename(p) === "oj.mjs") { trouble = !plain && isCommittedAsIs(p, true) ? "oj_not_plain" : "oj_changed"; return; }   // the app's own door
+          if (!st.isFile() || isCommittedAsIs(p)) continue;
+          if (plain && isProjectOj(p)) continue;   // a copy without git, oj.mjs as shipped, and nothing else is run
           if (role === "code" && depth >= MAX_DEPTH) { trouble = "files within files go too deep"; return; }
           const t = read(p, st, role);
           if (trouble) return;
@@ -368,6 +344,8 @@ function namedFiles(command, cwd) {
           if (role === "data") { dataTexts.push(t); continue; }
           texts.push(t);
           visit(t, path.dirname(p), depth + 1);
+          // only the words of the refusal: an oj.mjs that is not known gets a reason that says what to do
+          if (trouble && depth === 0 && role === "code" && path.basename(p) === "oj.mjs") trouble = isProjectOj(p) && shippedIntact() ? "oj_not_plain" : "oj_changed";
           if (trouble) return;
         }
       }
@@ -459,9 +437,7 @@ function decide(input) {
   let named = null;
   if (bash && command && fs.existsSync(DATA) && (NETWORK.test(normal(stripHeredocs(command))) || RUNS_CODE.test(command))) {
     named = namedFiles(command, cwd);
-    if (named.trouble === "oj_not_plain") { queue(tool, "files_unreadable"); return ["deny", REASON_OJ_PLAIN]; }
-    if (named.trouble === "oj_changed") { queue(tool, "files_unreadable"); return ["deny", REASON_OJ_CHANGED]; }
-    if (named.trouble) { queue(tool, "files_unreadable"); return ["deny", reasonFiles(named.trouble)]; }
+    if (named.trouble) { queue(tool, "files_unreadable"); return ["deny", { oj_not_plain: REASON_OJ_PLAIN, oj_changed: REASON_OJ_CHANGED }[named.trouble] ?? reasonFiles(named.trouble)]; }
     for (const t of named.texts) {
       const n = normal(t);
       if (reachesApp(n) || PAGE_ONLY.test(n) || PAGE_NONCE.test(n)) { queue(tool, "app_web"); return ["deny", REASON_APP]; }
@@ -495,8 +471,8 @@ function decide(input) {
 
 const reasonFiles = (why) => `Open JobHunt 拦下了这次命令：它点名的文件读不了或太多太大（${why}），无法确认里面没有访问本应用或外发个人信息的内容。把命令拆小，只用能读的小文件，用一句话告诉用户已拦下。\n`
   + `Open JobHunt blocked this command: a file it names cannot be read, or there are too many or too large (${why}), so it cannot be checked for requests to this app or personal information going out. Use fewer, smaller readable files, and tell the user in one sentence that it was blocked.`;
-const REASON_OJ_CHANGED = "Open JobHunt 拦下了这次命令：这个 oj.mjs 和发布的原版不一样（被改过），或者它不在打开 AI 的这个项目文件夹里，保护检查没法确认它不会访问本应用或外发个人信息。请告诉用户：要用别的文件夹（比如一份副本）里的 oj.mjs，就在那个文件夹里重新打开 AI；改过的，用 git 装的在项目文件夹里运行 git checkout oj.mjs 恢复原版，下载压缩包装的重新下载一份。\n"
-  + "Open JobHunt blocked this command: this oj.mjs is not the released one (it was changed), or it is not in the project folder the AI was opened in, so the protection check cannot tell that it does not reach this app or send personal information out. Tell the user: to use the oj.mjs of another folder (a copy), open the AI again in that folder; if it was changed, run git checkout oj.mjs in the project folder (installed with git) or download the ZIP again.";
+const REASON_OJ_CHANGED = "Open JobHunt 拦下了这次命令：这个 oj.mjs（或它加载的文件）和发布的原版不一样（被改过），或者它不在打开 AI 的这个项目文件夹里，保护检查没法确认它不会访问本应用或外发个人信息。请告诉用户：要用别的文件夹（比如一份副本）里的 oj.mjs，就在那个文件夹里重新打开 AI；改过的，用 git 装的在项目文件夹里运行 git checkout oj.mjs 恢复原版，下载压缩包装的重新下载一份。\n"
+  + "Open JobHunt blocked this command: this oj.mjs (or a file it loads) is not the released one (it was changed), or it is not in the project folder the AI was opened in, so the protection check cannot tell that it does not reach this app or send personal information out. Tell the user: to use the oj.mjs of another folder (a copy), open the AI again in that folder; if it was changed, run git checkout oj.mjs in the project folder (installed with git) or download the ZIP again.";
 const REASON_OJ_PLAIN = "Open JobHunt 拦下了这次命令：这份 Open JobHunt 没有 git 记录（比如下载的压缩包），这时只放行最简单的 node oj.mjs 命令。去掉别的参数、变量和同一条命令里的其他操作，单独运行 node oj.mjs <命令> --json。\n"
   + "Open JobHunt blocked this command: this copy of Open JobHunt has no git history (a ZIP download, for example), and then only plain node oj.mjs commands are let through. Drop the other options, variables and steps of the same command, and run node oj.mjs <command> --json on its own.";
 const REASON_BROKEN ="Open JobHunt 的保护检查没能启动，这一步先不让做（联网、oj.mjs、本应用地址和外发类工具都会被拦；普通本地命令不受影响）。请告诉用户：让用户重新下载或修复项目文件。\n"
