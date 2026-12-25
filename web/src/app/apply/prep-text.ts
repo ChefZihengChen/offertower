@@ -65,6 +65,12 @@ export function hintText(t: T, h: Hint | undefined): string | null {
       return t("这个框只能填一个数字（年薪），而你存的是一个区间或时薪，填不进去：请自己定一个数。", "This box takes one yearly number, and you saved a range or an hourly figure, which does not fit: choose one number yourself.");
     case "visa_option":
       return t("选项里没有一项和你档案里的签证身份完全对得上，请自己选。", "No option matches the visa status in your profile exactly: choose it yourself.");
+    case "status_missing":
+      return t("这一题问你现在是什么身份（绿卡、F-1、OPT 等），你还没在「设置 › 申请表固定答案」里选身份（或选的是「其他」），所以没替你答：请自己答。在那里选好身份后，这类题以后会自动填。",
+        "This asks which status you hold (green card, F-1, OPT ...). Your status is not set in Settings › Standard form answers (or it says \"Other\"), so it was not answered for you: answer it yourself. Once you choose your status there, questions like this are filled in for you.");
+    case "wide_opt_no":
+      return t("题目括号里把 OPT 延期（或 OPT、CPT）也算作「担保」。你档案里写的是不需要担保，可按你现在的身份，这一项说不准，所以没替你答：请自己答。",
+        "The brackets in this question count an OPT extension (or OPT, CPT) as sponsorship too. Your profile says you need no sponsorship, but with your status that does not settle this one, so it was not answered for you: answer it yourself.");
     case "elsewhere":
       return t("这一题问的是美国以外的工作许可，你的档案只写了美国的情况：请自己回答。", "This asks about working outside the United States, and your profile only covers the United States: answer it yourself.");
     case "limits":
@@ -133,6 +139,10 @@ export function hintNote(t: T, h: Hint | undefined, visa?: string | null): strin
     case "visa_pick":
       return t(`按你档案里的身份（${VISA[visa ?? ""]?.zh ?? "签证"}）和「需要担保」的回答，选了唯一写着你这类签证的选项；提交前请确认。`,
                `Chosen from your profile (${VISA[visa ?? ""]?.en ?? "your visa"}, and your answer on sponsorship): the one option that names your kind of visa. Check it before you submit.`);
+    case "status":
+      return t(`按你档案里的身份（${VISA[visa ?? ""]?.zh ?? "签证"}）答的；提交前请核对。`, `From the status in your profile (${VISA[visa ?? ""]?.en ?? "your visa"}). Check it before you submit.`);
+    case "wide_opt":
+      return t("题目括号里把 OPT 延期也算作「担保」。你档案里写的是需要担保，所以答 Yes；提交前请读一遍题目。", "The brackets in this question count an OPT extension as sponsorship too. Your profile says you need sponsorship, so the answer is Yes; read the question before you submit.");
     case "wide_note":
       return t("这一题下面的说明把「担保」说得更宽（H-1B、O-1、OPT 等都算）。你档案里写的是需要担保，所以答 Yes；提交前请读一遍说明。", "The note under this question widens what \"sponsorship\" covers (H-1B, O-1, OPT and more). Your profile says you need sponsorship, so the answer is Yes; read the note before you submit.");
     case "limits":

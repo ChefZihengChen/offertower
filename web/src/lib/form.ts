@@ -768,7 +768,7 @@ export function pickOption(options: string[], v: string) {
 // Work authorization and visa sponsorship are legal statements the user makes to an employer. Only the fixed rules
 // may answer them, from what the user said in their profile, and only where the profile makes the answer certain;
 // otherwise the user answers. The model never does (M3).
-const LEGAL = /\bpetitions?\b|\blegal right\b|\bright to be employed\b|\b(?:restrictions?|limitations?|limits?)\b[^?]{0,30}\b(?:employment|working|work in)\b|\bo-?1\b|\btps\b|\bconditional resident|\bpaperwork\b|\bfile (?:a |an |the )?(?:\w+ )?for you\b|\bstay in the (?:us|u\.s\.?|usa|united states)\b|\blegally\b[^?]{0,30}\b(?:work|employ\w*)|\b(?:work|working|employ\w*)\b[^?]{0,20}\blegally\b|\b(?:cleared?|clearance) to work\b|\be-?3\b|\bindefinite leave\b|\bunexpired\b|\bpassport\b|\bwork(?:ing)? (?:for any|without)\b|\bprevents? you from (?:working|work)\b|\blimits? on (?:working|work)\b|\btemporary basis\b|\bemployment rights?\b|\brights? to work\b|\btake up employment\b|\bany (?:us|u\.s\.) employer\b|sponsor|\bvisas?\b|authori[sz]|(eligible|legally|right|permitted|allowed) to work|work (permit|status|eligib)|citizen|immigration|\bh-?1b\b|\bopt\b(?![ -](in|out)\b)|\bcpt\b|green card|permanent (\w+ ){0,2}resident|employment eligibility|(legally |lawfully )?able to (legally |lawfully )?work (in|within) (the )?(u\.?s|usa|united states)|legally able|proof of (your )?(eligibility|identity)|documents? (proving|that prove|to prove)|work rights|(legal )?ability to work|free to work|work in the (u\.?s|usa|united states) (long|permanently)|\bi-?140\b|\bi-?485\b|\btn (holder|visa|status)|asylee|\brefugee|\bdaca\b|working papers|protected individual|1324b|e-?verify|\bead\b|\bf-?1\b|\bj-?1\b|\bh-?4\b|\bi-?9\b|\bi-?94\b|\bi-?20\b|\bi-?797\b|\bsevis\b|\bds-?2019\b|lawful (permanent )?resident|foreign national|international student|\bstem (opt|extension)|prove (that )?you can work|(residen(cy|t)|immigra\w+|visa) status|(permission|permit) to work|entitled to work|eligible for (employment|work)|\b(u\.?s\.?a?|american|united states) national\b|right to work|\bineligible\b|(barred|prohibited|banned|restricted|precluded|disqualified) from (legally |lawfully )?(work|being employed)|tied to (an?|the|one) (employer|company)|(legally|lawfully) (work|employ)|security clearance|export control|\bitar\b|u\.?s\.? person/i;
+const LEGAL = /\bpetitions?\b|\blegal right\b|\bright to be employed\b|\b(?:restrictions?|limitations?|limits?)\b[^?]{0,30}\b(?:employment|working|work in)\b|\bo-?1\b|\btps\b|\bconditional resident|\bpaperwork\b|\bfile (?:a |an |the )?(?:\w+ )?for you\b|\bstay in the (?:us|u\.s\.?|usa|united states)\b|\blegally\b[^?]{0,30}\b(?:work|employ\w*)|\b(?:work|working|employ\w*)\b[^?]{0,20}\blegally\b|\b(?:cleared?|clearance) to work\b|\be-?3\b|\bindefinite leave\b|\bunexpired\b|\bpassport\b|\bwork(?:ing)? (?:for any|without)\b|\bprevents? you from (?:working|work)\b|\blimits? on (?:working|work)\b|\btemporary basis\b|\bemployment rights?\b|\brights? to work\b|\btake up employment\b|\bany (?:us|u\.s\.) employer\b|sponsor|\bvisas?\b|authori[sz]|(eligible|legally|right|permitted|allowed) to work|work (permit|status|eligib)|citizen|immigration|\bh-?1b\b|\bopt\b(?![ -](in|out)\b)|\bcpt\b|green card|permanent (\w+ ){0,2}residen(?:t|cy|ce)|employment eligibility|(legally |lawfully )?able to (legally |lawfully )?work (in|within) (the )?(u\.?s|usa|united states)|legally able|proof of (your )?(eligibility|identity)|documents? (proving|that prove|to prove)|work rights|(legal )?ability to work|free to work|work in the (u\.?s|usa|united states) (long|permanently)|\bi-?140\b|\bi-?485\b|\btn (holder|visa|status)|asylee|\brefugee|\bdaca\b|working papers|protected individual|1324b|e-?verify|\bead\b|\bf-?1\b|\bj-?1\b|\bh-?4\b|\bi-?9\b|\bi-?94\b|\bi-?20\b|\bi-?797\b|\bsevis\b|\bds-?2019\b|lawful (permanent )?resident|foreign national|international student|\bstem (opt|extension)|prove (that )?you can work|(residen(cy|t)|immigra\w+|visa) status|(permission|permit) to work|entitled to work|eligible for (employment|work)|\b(u\.?s\.?a?|american|united states) national\b|right to work|\bineligible\b|(barred|prohibited|banned|restricted|precluded|disqualified) from (legally |lawfully )?(work|being employed)|tied to (an?|the|one) (employer|company)|(legally|lawfully) (work|employ)|security clearance|export control|\bitar\b|u\.?s\.? person/i;
 const FREE = new Set(["citizen", "green_card"]);                                  // may work for anyone, with no end date
 const TEMP = new Set(["f1_student", "f1_opt", "f1_stem_opt", "h1b", "h4_ead"]);   // may work, with limits and an end date
 // "authorized" that asks for more than permission to work today
@@ -1148,7 +1148,8 @@ function plainSection(section: string): boolean {
   if (/[^A-Za-z ]/.test(s)) return false;
   return PLAIN_SECTION.test(s.toLowerCase().replace(/[^a-z]+/g, " ").trim());
 }
-type Legal = { v: string; hint?: string; yn?: boolean; intent?: Intent } | null;
+/** pick: v is the text of one of the question's own options (a list of statuses), not a Yes or No. */
+type Legal = { v: string; hint?: string; yn?: boolean; intent?: Intent; pick?: boolean } | null;
 const decodeLite = (s: string) => s.replace(/&(?:ldquo|rdquo|quot);/g, '"').replace(/&(?:lsquo|rsquo|apos);|&#39;/g, "'").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
 /** A note under a sponsorship question that only says what "sponsorship" covers ("For purposes of this question, 'sponsorship' means an H-1B petition,
  *  an O-1 ..."), with at most a "please ask us" line. It makes the question wider, never another question: no question mark, nothing about willingness,
@@ -1197,20 +1198,128 @@ function isDefinitionNote(note: string): boolean {
   });
   return body.length > 0 && body.every(okWord) && at.length > 0 && plain;
 }
+// ---- the user's own status, asked as such: "Do you have a green card?", "Are you currently on an F-1 visa?", a list of statuses
+// Worked out from the one status the profile holds (labels.ts VISA). A whole sentence of a fixed shape names one or more statuses; the answer is Yes when
+// the profile's status is among them and No when the profile holds another of the seven, never a guess: "other" or no status leaves it to the user, with a
+// word to add it to the profile. extension/fill.js has the same rules (statusSet, statusOption, statusAsk), tested on the same rows.
+
+/** The statuses that say where the user stands; "other" and an empty one say nothing. */
+const STATUS_KEYS = new Set([...FREE, ...TEMP]);
+const F1_ALL = ["f1_student", "f1_opt", "f1_stem_opt"], OPT_ALL = ["f1_opt", "f1_stem_opt"];
+// what a name of a status covers, by its words put in a fixed form (statusSet); kinds no profile holds (J-1, TN ...) cover only themselves
+const STATUS_OF: Record<string, string[]> = {
+  cit: ["citizen"], gc: ["green_card"], f1: F1_ALL, opt: OPT_ALL, "f1 opt": OPT_ALL, stem: ["f1_stem_opt"], "f1 stem": ["f1_stem_opt"], "opt stem": ["f1_stem_opt"], "f1 opt stem": ["f1_stem_opt"],
+  h1b: ["h1b"], h4: ["h4_ead"], cpt: ["cpt"], "cpt f1": ["cpt"],
+  ...Object.fromEntries("j1 tn o1 e3 l1 h1b1 daca asylee refugee tps".split(" ").map((w) => [w, [`x_${w}`]])),
+};
+const STATUS_FILLER = new Set("usa a an the visa visas status holder holders lawful legal valid of current currently i am im on in my".split(" "));
+/** The statuses one name stands for ("Permanent Resident (Green Card)", "F-1 OPT / STEM OPT", "U.S. Citizen or Green Card holder"), or null when any of
+ *  its words is not a part of a status name ("Visa holder requiring sponsorship", "F-1, no OPT", "Other", "Yes"). Names joined by "or", "/", "," or "and"
+ *  stand for all of them. */
+export function statusSet(text: string): string[] | null {
+  const s = straighten(text).normalize("NFKC").toLowerCase()
+    .replace(/\bu\.?\s?s\.?(?:a\.?)?(?=[\s,/()?!.;:]|$)|\bunited states(?: of america)?\b|\bamerica\b/g, " usa ").replace(/\bamerican\b/g, " usa ")
+    .replace(/\bh[- ]?1[- ]?b[- ]?1\b/g, " h1b1 ").replace(/\bh[- ]?1[- ]?b\b/g, " h1b ").replace(/\b([fjhol])[- ]?([1-4])\b/g, " $1$2 ").replace(/\be[- ]?3\b/g, " e3 ")
+    .replace(/\b(?:stem )?opt (?:stem )?extension\b|\bstem opt\b|\bopt stem\b|\bstem extension\b|\bstem\b/g, " stem ")
+    .replace(/\bpermanent residen(?:t|ts|cy|ce)(?: card)?(?: alien)?\b|\bgreen card\b|\blpr\b/g, " gc ").replace(/\bcitizen(?:ship)?\b/g, " cit ")
+    .replace(/\s*(?:\/|,|&|;|\bor\b|\band\b)\s*/g, " | ").replace(/[()\[\]\-–—.:*'"?!]/g, " ");
+  const out = new Set<string>();
+  let parts = 0;
+  for (const part of s.split("|")) {
+    let w = [...new Set(part.split(/\s+/).filter((x) => x && !STATUS_FILLER.has(x)))];
+    if (!w.length) continue;
+    // "student" and "EAD" add nothing beside a kind of visa ("F-1 student", "OPT EAD", "H-4 EAD"); alone they name no one status
+    if (w.length > 1) w = w.filter((x) => x !== "student" && x !== "ead");
+    const set = STATUS_OF[w.sort().join(" ")];
+    if (!set) return null;
+    set.forEach((x) => out.add(x));
+    parts++;
+  }
+  return parts ? [...out] : null;
+}
+/** The index of the one option of a list of statuses that is the profile's status, or -1. The option must name it; among several that do, the one that
+ *  names the fewest others ("F-1 STEM OPT" before "F-1 OPT" before "F-1"), and a tie is the user's. An F-1 student whose CPT or OPT may be under way
+ *  (anything but "not yet") gets no option when the list has one for CPT or OPT. */
+export function statusOption(options: string[], status: string, f1work = ""): number {
+  if (!STATUS_KEYS.has(status)) return -1;
+  const sets = options.map(statusSet);
+  if (status === "f1_student" && f1work !== "not_yet" && sets.some((x) => x?.some((y) => y === "cpt" || OPT_ALL.includes(y)))) return -1;
+  const fits = sets.map((x, i) => [i, x] as const).filter(([, x]) => x?.includes(status));
+  if (!fits.length) return -1;
+  const least = Math.min(...fits.map(([, x]) => x!.length)), best = fits.filter(([, x]) => x!.length === least);
+  return best.length === 1 ? best[0][0] : -1;
+}
+// "What is your current visa status?", "Which of the following best describes your work authorization status?": a question that asks the user to name their status
+const STATUS_ASK = /^(?:(?:please )?(?:select|indicate|choose|specify|state|identify|provide|confirm) |what is |whats |what s |which of the following (?:best )?(?:describes|applies to|is) |which (?:best )?describes )?(?:your )?(?:current |present )?(?:usa )?(?:(?:work authorization|employment authorization|work|visa|immigration|citizenship|residency|residence|legal|work visa)(?: (?:and|or) (?:work authorization|visa|immigration|citizenship|residency))? status|work authorization|employment authorization|visa type|type of visa)(?: in the usa| usa)?$/;
+// "Do you have a green card?", "Are you a U.S. permanent resident?", "Are you currently on an F-1 visa?", "Do you hold an H-1B?": does the user hold one of these
+const HOLDS = [/^(?:are you|am i) (?:an? )?(.+?)$/, /^(?:are you|am i) (?:on|in|holding|under) (?:an? )?(.+?)$/, /^do you (?:have|hold|possess) (?:an? )?(.+?)$/];
+/** What a status question asks: the statuses a yes-or-no one names, or "list" for one that asks to pick the user's own; null for any other question.
+ *  A question that names citizens is the citizen rule's (CITIZEN), and one that names only words a status name does not have is not one of these. */
+function statusAsk(flat: string): { names: string[] } | "list" | null {
+  const s = flat.replace(/\b(?:currently|presently|now|at this time|at present|right now|today)\b/g, " ").replace(/\s+/g, " ").trim();
+  if (/sponsor/.test(s)) return null;
+  if (STATUS_ASK.test(s)) return "list";
+  for (const re of HOLDS) {
+    const m = re.exec(s);
+    const names = m && !/^(?:on|in|holding|under)\b/.test(m[1]) ? statusSet(m[1]) : null;
+    if (names && !names.includes("citizen")) return { names };
+  }
+  return null;
+}
+/** The answer to a status question from the profile's own status. */
+function statusAnswer(ask: { names: string[] } | "list", k: Known, options: string[]): NonNullable<Legal> {
+  const status = k.visa ?? "";
+  if (!STATUS_KEYS.has(status)) return { v: "", hint: "status_missing" };
+  if (ask === "list") {
+    if (!options.length) return { v: "", hint: "legal" };
+    const i = statusOption(options, status, k.f1work ?? "");
+    return i >= 0 ? { v: options[i], hint: "status", pick: true } : { v: "", hint: "visa_option" };
+  }
+  // an F-1 student asked about CPT or OPT: No only when they said it is not approved yet (approved, unsure or nothing: it may be under way)
+  if (status === "f1_student" && !ask.names.includes(status) && ask.names.some((x) => x === "cpt" || OPT_ALL.includes(x)) && k.f1work !== "not_yet") return { v: "", hint: "legal" };
+  return { v: ask.names.includes(status) ? "Yes" : "No", yn: true, hint: "status" };
+}
+// A bracket in a sponsorship question that counts the OPT extension (or OPT, STEM OPT, CPT) as sponsorship too: "(including OPT extension)",
+// "(e.g., H-1B, OPT extension)". It makes "sponsorship" wider: the profile's "needs sponsorship" still holds, and "needs none" holds only for a
+// citizen or a green card holder, who never needs an OPT extension. "(i.e. OPT extension)", "(OPT only)", "(if on OPT)" narrow it: not one of these.
+const OPT_WIDE_WORDS = new Set([...VISA_WORDS_ONLY, "opt", "stem", "cpt", "extension", "extensions", "f1", "or", "a", "an"]);
+function optAside(label: string): string | null {
+  if (!/sponsor/i.test(label)) return null;
+  const all = [...label.matchAll(/\(([^)]*)\)/g)];
+  const hit = all.filter((m) => {
+    const inner = m[1].trim();
+    const eg = /^(?:e\.?g\.?|such as|for example|including|includes|this includes)[\s,:]+(.+)$/i.exec(inner);
+    const list = eg ? eg[1] : /\betc\.?$/i.test(inner) ? inner : null;
+    if (!list) return false;
+    const w = visaTokens(list.replace(/\bf[- ]?1\b/gi, "f1"));
+    return w.length > 0 && w.every((x) => OPT_WIDE_WORDS.has(x)) && w.some((x) => x === "opt" || x === "stem" || x === "cpt");
+  });
+  if (hit.length !== 1) return null;
+  return (label.slice(0, hit[0].index) + " " + label.slice(hit[0].index! + hit[0][0].length)).replace(/\s+([?.!,])/g, "$1").replace(/\s+/g, " ").trim();
+}
+
 /** The answer to a legal question, v "" for "the user answers"; null when the question is not one of these. A note that only widens what
  *  "sponsorship" means can turn a No into a Yes but never a Yes into a No: the profile's Yes stands (with a note to look it over), a No is the user's. */
-function legalAnswer(label: string, id: string, k: Known, c: Ctx, description = "", section = "", said?: LegalKind): Legal {
+function legalAnswer(label: string, id: string, k: Known, c: Ctx, description = "", section = "", said?: LegalKind, options: string[] = []): Legal {
+  const rest = optAside(label);
+  if (rest !== null) {
+    const r = legalAnswer(rest, id, k, c, description, section, undefined, options);
+    if (!r?.v || (r.intent !== "need_sponsor" && r.intent !== "no_sponsor")) return r ? { v: "", ...(r.hint ? { hint: r.hint } : {}) } : { v: "" };
+    const needs = (r.intent === "need_sponsor") === (r.v.toLowerCase() === "yes");
+    if (needs) return { ...r, hint: "wide_opt" };
+    return FREE.has(k.visa ?? "") ? r : { v: "", hint: "wide_opt_no" };
+  }
   const note = stripHtmlLite(description).replace(/\s+/g, " ").trim();
   if (note && !PLAIN_NOTE.test(note) && isDefinitionNote(description)) {
     const r = legalCore(label, id, k, c, "", section);
     if (r && r.intent === "need_sponsor" && r.v.toLowerCase() === "yes") return { ...r, hint: "wide_note" };
     return r ? { v: "" } : r;
   }
-  const r = legalCore(label, id, k, c, description, section, said);
+  const r = legalCore(label, id, k, c, description, section, said, options);
   // an F-1 student (CPT, OPT) whose profile says "no sponsorship needed": answered as the profile says, with a word to look at it again. The profile is never changed for them
   return r?.v && !r.hint && (r.intent === "need_sponsor" || r.intent === "no_sponsor") && k.sponsor === "No" && /^f1_/.test(k.visa ?? "") ? { ...r, hint: "f1_no_sponsor" } : r;
 }
-function legalCore(label: string, id: string, k: Known, c: Ctx, description = "", section = "", said?: LegalKind): Legal {
+function legalCore(label: string, id: string, k: Known, c: Ctx, description = "", section = "", said?: LegalKind, options: string[] = []): Legal {
   void id;   // the id takes no part in what the words mean (a box called "O1" is not the O-1 visa)
   const text = label;
   if (!LEGAL.test(text) && !CLEARED.test(label)) return null;
@@ -1226,6 +1335,8 @@ function legalCore(label: string, id: string, k: Known, c: Ctx, description = ""
   // any note under the question may change what it asks: only a plain form hint passes
   const note = stripHtmlLite(description).replace(/\s+/g, " ").trim();
   if (flat === null || (note && !PLAIN_NOTE.test(note))) return { v: "" };
+  const ask = statusAsk(flat);
+  if (ask) return statusAnswer(ask, k, options);
   if (/citizen/i.test(label) && !/sponsor/i.test(label)) {
     if (!CITIZEN.test(flat) || !status || status === "other") return { v: "" };
     const orResident = /permanent resident|green card/.test(flat);
@@ -1362,7 +1473,7 @@ export function isSelfIdentity(label0: string, company = "") {
   if (/sponsor|authori[sz]ed? to work|work authori[sz]ation/i.test(label)) return false;
   // a whole sentence the legal grammar knows ("Will you require Acme to commence an immigration case ...") is a legal question, whatever words it holds
   const flat = plainWords(label);
-  if (flat !== null && recognize(flat, company)) return false;
+  if (flat !== null && (recognize(flat, company) || statusAsk(flat))) return false;
   const plain = label.replace(NOT_TOPIC, " ");
   if (EEO.test(plain)) return true;     // the word list first
   // Then the shape of the sentence: a question about the person (Are you ..., Do you have ..., Were you ..., Do you identify ...,
@@ -1589,9 +1700,11 @@ export function classify(rows: Raw[], k0: Known, c: Ctx = {}): Question[] {
     }
     if (/^(resume_text|cover_letter_text)$/.test(r.id) || (/cover letter/i.test(r.label) && !r.required) || (r.id === "comments" && !r.required)) return q("skip");
 
-    const legal = legalAnswer(r.label, r.id, k, c, r.description, r.section, r.legal);
+    const legal = legalAnswer(r.label, r.id, k, c, r.description, r.section, r.legal, r.type === "select" ? r.options : []);
     if (legal) {
       const field = /sponsor/i.test(key) ? "sponsor" : "authorized";
+      // one option of a list of statuses, the profile's own: marked like every legal answer, with what it rests on
+      if (legal.pick && legal.v) return q("profile", legal.v, field, { code: "status" });
       // with nothing certain the question is the user's even when optional: leaving it blank is an answer too
       // the F-1 reason is worded by what the student said (not yet, not sure, nothing): the answer rides along as the hint's data
       if (!legal.v) return q("user", "", field, legal.hint === "f1_work" ? { code: "f1_work", data: k.f1work ?? "" } : { code: legal.hint ?? "legal" });

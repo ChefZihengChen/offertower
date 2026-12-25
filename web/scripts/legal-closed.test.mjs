@@ -85,12 +85,18 @@ test("who the user is never goes to the AI, in any wording, with a list or a tex
 });
 
 test("a work-permit question the rules do not know is the user's, never the AI's", () => {
-  for (const label of ["Are you able to work in the United States?", "Are you legally able to work in the US?", "Are you on an F-1?", "Do you have an EAD?", "Is your I-94 valid?",
-    "Are you a permanent US resident?", "Are you a lawful resident?", "Are you a foreign national?", "Are you an international student?", "Do you have a STEM extension?",
+  for (const label of ["Are you able to work in the United States?", "Are you legally able to work in the US?", "Do you have an EAD?", "Is your I-94 valid?",
+    "Are you a permanent US resident?", "Are you a lawful resident?", "Are you a foreign national?", "Are you an international student?",
     "Do you have the documents to prove you can work in the US?", "What is your residency status?", "Will you need help with your I-9?"]) {
     const r = ask(label, NEED);
     assert.notEqual(r.kind, "ai", label);
     assert.equal(r.value, "", label);
+  }
+  // which status the user holds is the profile's to say (F-1 OPT here), never the AI's
+  for (const [label, v] of [["Are you on an F-1?", "Yes"], ["Do you have a STEM extension?", "No"]]) {
+    const r = ask(label, NEED);
+    assert.equal(r.kind, "profile", label);
+    assert.equal(r.value, v, label);
   }
 });
 

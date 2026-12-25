@@ -215,6 +215,9 @@
   "tagLegal": {
     "message": "A legal question your profile does not settle: answer it yourself, truthfully."
   },
+  "tagStatusMissing": {
+    "message": "Your status is not set in Settings › Standard form answers: answer this yourself, or choose your status there and it is filled in next time."
+  },
   "tagSomeoneElse": {
     "message": "Not sure this asks about you, so please fill it in yourself."
   },
