@@ -237,8 +237,8 @@ function LibraryRowView({ locale, row: r, quota, targets, back, reasons, open, o
   const ownPage = `/jobs/${encodeURIComponent(r.job_key)}${back ? `?back=${encodeURIComponent(back)}` : ""}`;
   return (
     <li data-job-row={r.job_key} data-job-key={r.job_key} data-card={r.cardId ?? undefined} className="rounded-lg border border-slate-200 bg-white transition-[border-color,box-shadow] duration-150 hover:border-slate-300 hover:shadow-[0_1px_2px_rgb(16_24_40/0.04),0_8px_20px_-8px_rgb(16_24_40/0.14)] motion-reduce:transition-none">
-      <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start">
-        <div className="flex min-w-0 flex-1 gap-x-3 gap-y-1 max-sm:flex-col">
+      <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
+        <div className="flex min-w-0 flex-1 gap-x-3 gap-y-1 max-sm:flex-col sm:items-center">
           {!sample && (
             <div className="shrink-0 sm:w-12 sm:text-center" data-score>
               {r.score != null && !r.insufficient ? (
@@ -273,15 +273,15 @@ function LibraryRowView({ locale, row: r, quota, targets, back, reasons, open, o
             <span className="mt-1 inline-block text-sm text-blue-700 underline underline-offset-2">{open ? t("收起 ▴", "Less ▴") : t("详情 ▾", "Details ▾")}</span>
           </button>
         </div>
-        {/* sm:-mt-1: the 32px buttons centred on the 24px line of the company and title. "不合适" stands on the same line, to
-            their left (a link alone under them stood between two lines of text), its top level with theirs, so it stays on the first line
-            also when the buttons' side grows taller ("你的 AI 在做" with its own line under); a sentence under the buttons keeps them in a column */}
-        <div className={`flex shrink-0 flex-col gap-1 sm:-mt-1 ${undecided ? "sm:max-w-md sm:flex-row-reverse sm:items-start sm:gap-4" : "sm:max-w-sm sm:items-end"}`}>
+        {/* from sm up the score, the text and the buttons share one middle line: the row centres all three in the card's
+            height (Zane 12-25), not on the first line of text. "不合适" stands on the same line, to the buttons' left, centred
+            with them; a sentence under the buttons keeps them in a column, the column centred as a whole */}
+        <div className={`flex shrink-0 flex-col gap-1 ${undecided ? "sm:max-w-md sm:flex-row-reverse sm:items-center sm:gap-4" : "sm:max-w-sm sm:items-end"}`}>
           <JobButtonsView locale={locale} job={job} s={s} sample={sample} className="sm:justify-end" appliedOn={r.appliedOn} />
           {s.stage === "ready" && <p className="text-sm text-slate-600 sm:text-right" data-ready-note>{t("材料写好了，去检查后投递", "Materials are done: check them, then apply")}</p>}
           {undecided && (
             <button type="button" data-skip={r.job_key} onClick={() => onSkip(s.saved)} aria-label={t(`不合适：${aboutOf(r)}`, `Not a fit: ${aboutOf(r)}`)}
-              className={`min-h-10 self-start whitespace-nowrap text-sm sm:min-h-8 ${btn.text}`}>{t("不合适", "Not a fit")}</button>
+              className={`min-h-10 self-start whitespace-nowrap text-sm sm:min-h-8 sm:self-auto ${btn.text}`}>{t("不合适", "Not a fit")}</button>
           )}
         </div>
       </div>

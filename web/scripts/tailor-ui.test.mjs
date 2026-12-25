@@ -379,6 +379,19 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
       await page.goto(`${base}/library`);
       const before = await order();
       assert.ok(before.includes(key), "the job is in the list");
+      // the score block and the buttons (不合适 included) sit on the middle line of the card, not on its first line of
+      // text (Zane 12-25); opening 详情 adds a panel under the row, so the score does not move
+      const middles = () => job(page, X).evaluate((li) => {
+        const mid = (e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; };
+        const row = li.firstElementChild, skip = li.querySelector("[data-skip]");
+        return { row: mid(row), score: mid(li.querySelector("[data-score]")), buttons: mid(skip.parentElement), skip: mid(skip), text: mid(li.querySelector("[data-details]")), scoreTop: li.querySelector("[data-score]").getBoundingClientRect().top - li.getBoundingClientRect().top };
+      });
+      const m = await middles();
+      for (const k of ["score", "buttons", "skip", "text"]) assert.ok(Math.abs(m[k] - m.row) <= 1, `${k} on the card's middle line: ${m[k]} vs ${m.row}`);
+      await shot(page, "library-card-middle-zh");
+      await page.locator(`[data-details="${key}"]`).click();
+      assert.ok(Math.abs((await middles()).scoreTop - m.scoreTop) < 1, "详情 open: the score stays where it was");
+      await page.locator(`[data-details="${key}"]`).click();
       const skippedLink = () => page.locator("[data-skipped-link]").allInnerTexts();
       const linkBefore = await skippedLink();
       const tall = await job(page, X).evaluate((e) => e.getBoundingClientRect().height);
