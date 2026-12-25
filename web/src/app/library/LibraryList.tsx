@@ -274,14 +274,15 @@ function LibraryRowView({ locale, row: r, quota, targets, back, reasons, open, o
           </button>
         </div>
         {/* from sm up the score, the text and the buttons share one middle line: the row centres all three in the card's
-            height (Zane 12-25), not on the first line of text. "不合适" stands on the same line, to the buttons' left, centred
-            with them; a sentence under the buttons keeps them in a column, the column centred as a whole */}
-        <div className={`flex shrink-0 flex-col gap-1 ${undecided ? "sm:max-w-md sm:flex-row-reverse sm:items-center sm:gap-4" : "sm:max-w-sm sm:items-end"}`}>
+            height (Zane 12-25), not on the first line of text. "不合适" stands to the buttons' left with its top level with
+            theirs, so the three stay on one line also when the buttons' side grows taller (the reason a press was refused, "你的 AI
+            在做" with its own line under): then the group is centred as a whole. A sentence under the buttons keeps them in a column */}
+        <div className={`flex shrink-0 flex-col gap-1 ${undecided ? "sm:max-w-[22rem] sm:flex-row-reverse sm:items-start sm:gap-4 lg:max-w-md" : "sm:max-w-sm sm:items-end"}`}>
           <JobButtonsView locale={locale} job={job} s={s} sample={sample} className="sm:justify-end" appliedOn={r.appliedOn} />
           {s.stage === "ready" && <p className="text-sm text-slate-600 sm:text-right" data-ready-note>{t("材料写好了，去检查后投递", "Materials are done: check them, then apply")}</p>}
           {undecided && (
             <button type="button" data-skip={r.job_key} onClick={() => onSkip(s.saved)} aria-label={t(`不合适：${aboutOf(r)}`, `Not a fit: ${aboutOf(r)}`)}
-              className={`min-h-10 self-start whitespace-nowrap text-sm sm:min-h-8 sm:self-auto ${btn.text}`}>{t("不合适", "Not a fit")}</button>
+              className={`min-h-10 self-start whitespace-nowrap text-sm sm:min-h-8 ${btn.text}`}>{t("不合适", "Not a fit")}</button>
           )}
         </div>
       </div>

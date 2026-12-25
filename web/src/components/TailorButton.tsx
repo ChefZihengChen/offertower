@@ -62,7 +62,7 @@ export function TailorButton({ locale, stage, auto, cardId, sample = false, made
   const tagLine = `inline-flex items-center ${size === "md" ? "sm:min-h-10" : "sm:min-h-8"}`;
   let body: React.ReactNode;
   const takeOver = chat && onTakeOver ? small(t("改由网页来做", "Do it from the web page"), onTakeOver) : null;
-  if (sample) body = <span data-stage="sample" className="text-sm text-slate-600">{t("样例，不定制", "Sample, not tailored")}</span>;
+  if (sample) body = <span data-stage="sample" className={`${tagLine} text-sm text-slate-600`}>{t("样例，不定制", "Sample, not tailored")}</span>;
   else if (chat && onTakeOver && stage === "idle") {
     // handed to the AI in a chat, nothing back yet: it is not "Not tailored yet", and a second run here would write the same thing twice,
     // so the way on is one press that cancels the chat's task and lets the page do it (lib/tailor-run.ts takeOver)
