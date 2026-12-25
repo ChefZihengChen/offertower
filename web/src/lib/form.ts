@@ -768,7 +768,7 @@ export function pickOption(options: string[], v: string) {
 // Work authorization and visa sponsorship are legal statements the user makes to an employer. Only the fixed rules
 // may answer them, from what the user said in their profile, and only where the profile makes the answer certain;
 // otherwise the user answers. The model never does (M3).
-const LEGAL = /\bpetitions?\b|\blegal right\b|\bright to be employed\b|\b(?:restrictions?|limitations?|limits?)\b[^?]{0,30}\b(?:employment|working|work in)\b|\bo-?1\b|\btps\b|\bconditional resident|\bpaperwork\b|\bfile (?:a |an |the )?(?:\w+ )?for you\b|\bstay in the (?:us|u\.s\.?|usa|united states)\b|\blegally\b[^?]{0,30}\b(?:work|employ\w*)|\b(?:work|working|employ\w*)\b[^?]{0,20}\blegally\b|\b(?:cleared?|clearance) to work\b|\be-?3\b|\bindefinite leave\b|\bunexpired\b|\bpassport\b|\bwork(?:ing)? (?:for any|without)\b|\bprevents? you from (?:working|work)\b|\blimits? on (?:working|work)\b|\btemporary basis\b|\bemployment rights?\b|\brights? to work\b|\btake up employment\b|\bany (?:us|u\.s\.) employer\b|sponsor|\bvisas?\b|authori[sz]|(eligible|legally|right|permitted|allowed) to work|work (permit|status|eligib)|citizen|immigration|\bh-?1b\b|\bopt\b(?![ -](in|out)\b)|\bcpt\b|green card|permanent (\w+ ){0,2}residen(?:t|cy|ce)|employment eligibility|(legally |lawfully )?able to (legally |lawfully )?work (in|within) (the )?(u\.?s|usa|united states)|legally able|proof of (your )?(eligibility|identity)|documents? (proving|that prove|to prove)|work rights|(legal )?ability to work|free to work|work in the (u\.?s|usa|united states) (long|permanently)|\bi-?140\b|\bi-?485\b|\btn (holder|visa|status)|asylee|\brefugee|\bdaca\b|working papers|protected individual|1324b|e-?verify|\bead\b|\bf-?1\b|\bj-?1\b|\bh-?4\b|\bi-?9\b|\bi-?94\b|\bi-?20\b|\bi-?797\b|\bsevis\b|\bds-?2019\b|lawful (permanent )?resident|foreign national|international student|\bstem (opt|extension)|prove (that )?you can work|(residen(cy|t)|immigra\w+|visa) status|(permission|permit) to work|entitled to work|eligible for (employment|work)|\b(u\.?s\.?a?|american|united states) national\b|right to work|\bineligible\b|(barred|prohibited|banned|restricted|precluded|disqualified) from (legally |lawfully )?(work|being employed)|tied to (an?|the|one) (employer|company)|(legally|lawfully) (work|employ)|security clearance|export control|\bitar\b|u\.?s\.? person/i;
+const LEGAL = /\bpetitions?\b|\blegal right\b|\bright to be employed\b|\b(?:restrictions?|limitations?|limits?)\b[^?]{0,30}\b(?:employment|working|work in)\b|\bo-?1\b|\btps\b|\bconditional resident|\bpaperwork\b|\bfile (?:a |an |the )?(?:\w+ )?for you\b|\bstay in the (?:us|u\.s\.?|usa|united states)\b|\blegally\b[^?]{0,30}\b(?:work|employ\w*)|\b(?:work|working|employ\w*)\b[^?]{0,20}\blegally\b|\b(?:cleared?|clearance) to work\b|\be-?3\b|\bindefinite leave\b|\bunexpired\b|\bpassport\b|\bwork(?:ing)? (?:for any|without)\b|\bprevents? you from (?:working|work)\b|\blimits? on (?:working|work)\b|\btemporary basis\b|\bemployment rights?\b|\brights? to work\b|\btake up employment\b|\bany (?:us|u\.s\.) employer\b|sponsor|\bvisas?\b|authori[sz]|(eligible|legally|right|permitted|allowed) to work|work (permit|status|eligib)|citizen|immigration|\bh-?1b\b|\bopt\b(?![ -](in|out)\b)|\bcpt\b|green[- ]?card|\blpr\b|\bon tn\b|\btn (?:visa|holder|status)\b|cap[- ]gap|non-?immigrant|\bh1-b\b|permanent (\w+ ){0,2}residen(?:t|cy|ce)|employment eligibility|(legally |lawfully )?able to (legally |lawfully )?work (in|within) (the )?(u\.?s|usa|united states)|legally able|proof of (your )?(eligibility|identity)|documents? (proving|that prove|to prove)|work rights|(legal )?ability to work|free to work|work in the (u\.?s|usa|united states) (long|permanently)|\bi-?140\b|\bi-?485\b|\btn (holder|visa|status)|asylee|\brefugee|\bdaca\b|working papers|protected individual|1324b|e-?verify|\bead\b|\bf-?1\b|\bj-?1\b|\bh-?4\b|\bi-?9\b|\bi-?94\b|\bi-?20\b|\bi-?797\b|\bsevis\b|\bds-?2019\b|lawful (permanent )?resident|foreign national|international student|\bstem (opt|extension)|prove (that )?you can work|(residen(cy|t)|immigra\w+|visa) status|(permission|permit) to work|entitled to work|eligible for (employment|work)|\b(u\.?s\.?a?|american|united states) national\b|right to work|\bineligible\b|(barred|prohibited|banned|restricted|precluded|disqualified) from (legally |lawfully )?(work|being employed)|tied to (an?|the|one) (employer|company)|(legally|lawfully) (work|employ)|security clearance|export control|\bitar\b|u\.?s\.? person/i;
 const FREE = new Set(["citizen", "green_card"]);                                  // may work for anyone, with no end date
 const TEMP = new Set(["f1_student", "f1_opt", "f1_stem_opt", "h1b", "h4_ead"]);   // may work, with limits and an end date
 // "authorized" that asks for more than permission to work today
@@ -1212,7 +1212,7 @@ const STATUS_OF: Record<string, string[]> = {
   h1b: ["h1b"], h4: ["h4_ead"], cpt: ["cpt"], "cpt f1": ["cpt"],
   ...Object.fromEntries("j1 tn o1 e3 l1 h1b1 daca asylee refugee tps".split(" ").map((w) => [w, [`x_${w}`]])),
 };
-const STATUS_FILLER = new Set("usa a an the visa visas status holder holders lawful legal valid of current currently i am im on in my".split(" "));
+const STATUS_FILLER = new Set("usa a an the visa visas status holder holders lawful legal of currently i am im on in my".split(" "));
 /** The statuses one name stands for ("Permanent Resident (Green Card)", "F-1 OPT / STEM OPT", "U.S. Citizen or Green Card holder"), or null when any of
  *  its words is not a part of a status name ("Visa holder requiring sponsorship", "F-1, no OPT", "Other", "Yes"). Names joined by "or", "/", "," or "and"
  *  stand for all of them. */
@@ -1221,7 +1221,7 @@ export function statusSet(text: string): string[] | null {
     .replace(/\bu\.?\s?s\.?(?:a\.?)?(?=[\s,/()?!.;:]|$)|\bunited states(?: of america)?\b|\bamerica\b/g, " usa ").replace(/\bamerican\b/g, " usa ")
     .replace(/\bh[- ]?1[- ]?b[- ]?1\b/g, " h1b1 ").replace(/\bh[- ]?1[- ]?b\b/g, " h1b ").replace(/\b([fjhol])[- ]?([1-4])\b/g, " $1$2 ").replace(/\be[- ]?3\b/g, " e3 ")
     .replace(/\b(?:stem )?opt (?:stem )?extension\b|\bstem opt\b|\bopt stem\b|\bstem extension\b|\bstem\b/g, " stem ")
-    .replace(/\bpermanent residen(?:t|ts|cy|ce)(?: card)?(?: alien)?\b|\bgreen card\b|\blpr\b/g, " gc ").replace(/\bcitizen(?:ship)?\b/g, " cit ")
+    .replace(/\bpermanent residen(?:t|ts|cy|ce)(?: card)?(?: alien)?\b|\bgreen[- ]?card\b|\blpr\b/g, " gc ").replace(/\bcitizen(?:ship)?\b/g, " cit ")
     .replace(/\s*(?:\/|,|&|;|\bor\b|\band\b)\s*/g, " | ").replace(/[()\[\]\-–—.:*'"?!]/g, " ");
   const out = new Set<string>();
   let parts = 0;
@@ -1261,8 +1261,10 @@ function statusAsk(flat: string): { names: string[] } | "list" | null {
   if (STATUS_ASK.test(s)) return "list";
   for (const re of HOLDS) {
     const m = re.exec(s);
-    const names = m && !/^(?:on|in|holding|under)\b/.test(m[1]) ? statusSet(m[1]) : null;
-    if (names && !names.includes("citizen")) return { names };
+    // two names joined by "and" ask whether the user holds both, which no one status says; a kind no profile holds (refugee, TPS, DACA, J-1, TN ...)
+    // can stand beside the profile's status or is not one of its list: neither is settled by the profile
+    const names = m && !/^(?:on|in|holding|under)\b/.test(m[1]) && !/\band\b|&/.test(m[1]) ? statusSet(m[1]) : null;
+    if (names && !names.includes("citizen") && !names.some((x) => x.startsWith("x_"))) return { names };
   }
   return null;
 }
@@ -1273,7 +1275,8 @@ function statusAnswer(ask: { names: string[] } | "list", k: Known, options: stri
   if (ask === "list") {
     if (!options.length) return { v: "", hint: "legal" };
     const i = statusOption(options, status, k.f1work ?? "");
-    return i >= 0 ? { v: options[i], hint: "status", pick: true } : { v: "", hint: "visa_option" };
+    // no option names a status at all (Yes / No, sentences): the plain legal note, not "no option matches your status"
+    return i >= 0 ? { v: options[i], hint: "status", pick: true } : { v: "", hint: options.some((o) => statusSet(o)) ? "visa_option" : "legal" };
   }
   // an F-1 student asked about CPT or OPT: No only when they said it is not approved yet (approved, unsure or nothing: it may be under way)
   if (status === "f1_student" && !ask.names.includes(status) && ask.names.some((x) => x === "cpt" || OPT_ALL.includes(x)) && k.f1work !== "not_yet") return { v: "", hint: "legal" };

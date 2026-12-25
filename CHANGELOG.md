@@ -139,12 +139,12 @@ writing and the app checking every line against your facts.
   permanent resident?", "Are you currently on an F-1 visa?", OPT / STEM OPT / H-1B questions, and lists of statuses
   (the one option that names yours). A sponsorship question whose brackets count an OPT extension as sponsorship keeps
   your "needs sponsorship"; "needs none" stays only for citizens and green card holders. Every such answer is yellow.
-  With no status in your profile they stay blank with a pointer to Settings › Standard form answers. The same rules in
+  With no status in your profile they stay blank with a pointer to Profile › What you look for. The same rules in
   the web app and the extension (0.6.3; on Workday it is now told your status word, nothing else about it). The
   standard answers' count no longer counts voluntary questions you have not chosen.
   身份题按档案里的身份填：「有没有绿卡」「是不是美国永久居民」「现在是不是 F-1」、OPT / STEM OPT / H-1B 这类问法，
   以及身份列表题（选写着你那一类的唯一选项）。括号里把 OPT 延期也算作担保的担保题：需要担保的照填 Yes，
-  不需要担保的只有公民和绿卡照填 No。这些答案都标黄。档案里没选身份就留空，并提示去「设置 › 申请表固定答案」补。
+  不需要担保的只有公民和绿卡照填 No。这些答案都标黄。档案里没选身份就留空，并提示去「我的档案 › 求职条件」补。
   网页和插件用同一套规则（插件 0.6.3；在 Workday 上插件多拿到一个身份类别，别的不拿）。「申请表固定答案」的
   「已设好」不再把没选过的自愿题算进去。
 - The pipeline says so when no job board can be reached, instead of reporting an empty success; Windows and Codex

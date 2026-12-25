@@ -600,7 +600,7 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
   // web/scripts/fixtures/legal-questions.json is shared by both sides' tests, so the two cannot drift apart.
   // legalWant(label, { authorized, sponsor }, { options, description }) -> { ask: "auth" | "sponsor", answer: "Yes" | "No" | null }
   // or null when the question is neither about work authorization nor about sponsorship.
-  const LEGAL = /sponsor|\bvisas?\b|authori[sz]|(?:eligible|legally|right|permitted|allowed) to work|work (?:permit|status|eligib)|citizen|immigration|\bh-?1b\b|\bopt\b(?![ -](?:in|out)\b)|\bcpt\b|green card|permanent residen(?:t|cy|ce)|\bf-?1\b|\bh-?4\b|\bj-?1\b|\btn visa\b|employment eligibility|security clearance|export control|\bitar\b|u\.?s\.? person/i;
+  const LEGAL = /sponsor|\bvisas?\b|authori[sz]|(?:eligible|legally|right|permitted|allowed) to work|work (?:permit|status|eligib)|citizen|immigration|\bh-?1b\b|\bopt\b(?![ -](?:in|out)\b)|\bcpt\b|green[- ]?card|\blpr\b|\bon tn\b|\btn (?:visa|holder|status)\b|cap[- ]gap|non-?immigrant|\bh1-b\b|permanent residen(?:t|cy|ce)|\bf-?1\b|\bh-?4\b|\bj-?1\b|\btn visa\b|employment eligibility|security clearance|export control|\bitar\b|u\.?s\.? person/i;
   const ELSEWHERE = /\b(?:canada|canadian|united kingdom|u\.?k\.?|britain|europe(?:an)?|eu|germany|netherlands|dutch|ireland|france|spain|sweden|poland|portugal|switzerland|india|australia|new zealand|singapore|japan|china|hong kong|korea|israel|mexico|brazil|argentina|colombia|uae|dubai|philippines)\b/i;
   const THAT_COUNTRY = /\b(?:the|this|your) (?:country|location|region)\b|country (?:in which|where|you|of)|location (?:in which|where|you are applying|of this|for which)|where (?:this|the) (?:role|job|position)/i;
   const USA_WORD = /\bU\.?S\.?A?\b|\bU\.S\.|[Uu]nited [Ss]tates|[Aa]merica/;     // capitals only: "us" is also a word
@@ -791,14 +791,14 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
     cit: ["citizen"], gc: ["green_card"], f1: F1_ALL, opt: OPT_ALL, "f1 opt": OPT_ALL, stem: ["f1_stem_opt"], "f1 stem": ["f1_stem_opt"], "opt stem": ["f1_stem_opt"], "f1 opt stem": ["f1_stem_opt"],
     h1b: ["h1b"], h4: ["h4_ead"], cpt: ["cpt"], "cpt f1": ["cpt"],
   }, Object.fromEntries("j1 tn o1 e3 l1 h1b1 daca asylee refugee tps".split(" ").map((w) => [w, ["x_" + w]])));
-  const STATUS_FILLER = new Set("usa a an the visa visas status holder holders lawful legal valid of current currently i am im on in my".split(" "));
+  const STATUS_FILLER = new Set("usa a an the visa visas status holder holders lawful legal of currently i am im on in my".split(" "));
   /** The statuses one name stands for, or null when any of its words is not part of a status name. */
   function statusSet(text) {
     const s = String(text == null ? "" : text).replace(/[‘’‚‛′]/g, "'").replace(/[“”„‟″]/g, '"').normalize("NFKC").toLowerCase()
       .replace(/\bu\.?\s?s\.?(?:a\.?)?(?=[\s,/()?!.;:]|$)|\bunited states(?: of america)?\b|\bamerica\b/g, " usa ").replace(/\bamerican\b/g, " usa ")
       .replace(/\bh[- ]?1[- ]?b[- ]?1\b/g, " h1b1 ").replace(/\bh[- ]?1[- ]?b\b/g, " h1b ").replace(/\b([fjhol])[- ]?([1-4])\b/g, " $1$2 ").replace(/\be[- ]?3\b/g, " e3 ")
       .replace(/\b(?:stem )?opt (?:stem )?extension\b|\bstem opt\b|\bopt stem\b|\bstem extension\b|\bstem\b/g, " stem ")
-      .replace(/\bpermanent residen(?:t|ts|cy|ce)(?: card)?(?: alien)?\b|\bgreen card\b|\blpr\b/g, " gc ").replace(/\bcitizen(?:ship)?\b/g, " cit ")
+      .replace(/\bpermanent residen(?:t|ts|cy|ce)(?: card)?(?: alien)?\b|\bgreen[- ]?card\b|\blpr\b/g, " gc ").replace(/\bcitizen(?:ship)?\b/g, " cit ")
       .replace(/\s*(?:\/|,|&|;|\bor\b|\band\b)\s*/g, " | ").replace(/[()\[\]\-–—.:*'"?!]/g, " ");
     const out = new Set();
     let parts = 0;
@@ -833,8 +833,9 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
     if (STATUS_ASK.test(s)) return "list";
     for (const re of HOLDS) {
       const m = re.exec(s);
-      const names = m && !/^(?:on|in|holding|under)\b/.test(m[1]) ? statusSet(m[1]) : null;
-      if (names && !names.includes("citizen")) return { names };
+      // "and" asks for both, which no one status says; a kind no profile holds (refugee, TPS, DACA, J-1, TN ...) is not settled by it
+      const names = m && !/^(?:on|in|holding|under)\b/.test(m[1]) && !/\band\b|&/.test(m[1]) ? statusSet(m[1]) : null;
+      if (names && !names.includes("citizen") && !names.some((x) => x.startsWith("x_"))) return { names };
     }
     return null;
   }

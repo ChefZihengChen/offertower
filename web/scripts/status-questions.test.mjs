@@ -1,7 +1,7 @@
 // Questions about which status the user holds ("Do you have a green card?", "Are you currently on an F-1 visa?", a list of
 // statuses) and sponsorship questions whose brackets count an OPT extension as sponsorship. They are answered from the one
 // status of the profile, never guessed: Yes when it is among the statuses the question names, No when it is another of the
-// seven, blank (with a word to set the status) when the profile has none or says "other". The web app (src/lib/form.ts) and
+// seven, blank (with a word to set the status in the profile) when the profile has none or says "other". The web app (src/lib/form.ts) and
 // the extension (extension/fill.js, for Workday, told only the status word) follow the same rules. Everyone here is invented.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -33,7 +33,6 @@ const HOLDS = [
   ["Are you a green card holder?", ["green_card"]], ["Do you hold U.S. permanent residency?", ["green_card"]],
   ["Are you currently on an F-1 visa?", ["f1_student", "f1_opt", "f1_stem_opt"]], ["Are you an F-1 student?", ["f1_student", "f1_opt", "f1_stem_opt"]], ["Do you hold an F-1 visa?", ["f1_student", "f1_opt", "f1_stem_opt"]],
   ["Are you currently on OPT?", ["f1_opt", "f1_stem_opt"]], ["Are you on STEM OPT?", ["f1_stem_opt"]], ["Are you currently on an H-1B visa?", ["h1b"]], ["Do you have an H-4 EAD?", ["h4_ead"]],
-  ["Are you on a J-1 visa?", []], ["Are you a TN visa holder?", []],
 ];
 
 test("a question about holding a status: Yes for the statuses it names, No for the other six, the same on the web page and in the extension", () => {
@@ -59,7 +58,7 @@ test("an F-1 student asked whether they are on OPT: No only when they said their
   assert.equal(said("Are you currently on an F-1 visa?", known("f1_student", true)), "Yes");
 });
 
-test("no status in the profile, or 'other': blank, with a word to set it in the settings; never a guess", () => {
+test("no status in the profile, or 'other': blank, with a word to set it in the profile; never a guess", () => {
   for (const visa of ["", "other", null]) {
     for (const [label] of HOLDS) {
       const q = ask(label, known(visa, true));
@@ -87,6 +86,17 @@ test("wordings that are not plain status questions stay as before (blank, never 
       assert.equal(ext(label, v), "", `extension, ${v}: ${label}`);
     }
   }
+  // "and" asks whether the user holds both, which one status never says; kinds no profile holds can stand beside it (a green card holder may have come as a refugee)
+  for (const label of ["Are you an F-1 student and on CPT?", "Are you on F-1 and OPT?", "Are you on OPT and CPT?", "Are you on H-1B and H-4?", "Are you an H-1B holder and a green card holder?",
+    "Are you a refugee?", "Are you an asylee?", "Are you a refugee or asylee?", "Are you a TPS holder?", "Do you have DACA status?", "Are you a TN holder?", "Are you on a J-1 visa?", "Do you have a valid F-1 visa?"])
+    for (const v of STATUSES) {
+      assert.equal(said(label, known(v, true, "not_yet")), "", `${v}: ${label}`);
+      assert.notEqual(ask(label, known(v)).kind, "ai", `${v}: ${label}`);
+      assert.equal(ext(label, v), "", `extension, ${v}: ${label}`);
+    }
+  // wordings of a status the AI must never be handed
+  for (const label of ["Are you a green-card holder?", "Are you a greencard holder?", "Are you an LPR?", "Are you on TN?", "Are you an H1-B holder?", "Are you a nonimmigrant?", "Are you on cap-gap?"])
+    assert.notEqual(ask(label, known("f1_opt")).kind, "ai", label);
   // a note under it, a section title that narrows it, a job abroad: as for every legal question
   assert.equal(said("Do you have a green card?", known("green_card"), ["Yes", "No"], { description: "Answer for your spouse" }), "");
   assert.equal(said("Do you have a green card?", known("green_card"), ["Yes", "No"], { section: "About your spouse" }), "");
@@ -114,11 +124,13 @@ test("a list of statuses: the one option that names the profile's status, the mo
   assert.equal(said("Visa status", known("f1_stem_opt"), ["Citizen / Permanent Resident", "F-1 (OPT / STEM OPT)", "H-1B"]), "F-1 (OPT / STEM OPT)");
   assert.equal(said("Visa status", known("green_card"), ["U.S. Citizen or Permanent Resident", "Visa holder"]), "U.S. Citizen or Permanent Resident");
   assert.equal(said("Visa status", known("f1_opt"), ["OPT", "F-1 OPT", "H-1B"]), "", "two options say the same: the user's");
-  // no option that names it, or options that say more than a status: blank, "choose it yourself"
-  for (const options of [["Authorized to work without sponsorship (Citizen, Green Card)", "Will require sponsorship (H-1B, F-1 OPT)"], ["Citizen", "Green card", "Other"], ["Yes", "No"]]) {
+  // an option with more to say than the status ("current", "need transfer"): not one of the names, so the user's
+  assert.equal(said("Visa status", known("h1b"), ["US Citizen", "Green Card", "H-1B (current)", "H-1B (need transfer)", "F-1 OPT"]), "");
+  // no option that names it, or options that say more than a status: blank, "choose it yourself" (the plain legal note when no option names a status at all)
+  for (const [options, code] of [[["Authorized to work without sponsorship (Citizen, Green Card)", "Will require sponsorship (H-1B, F-1 OPT)"], "legal"], [["Citizen", "Green card", "Other"], "visa_option"], [["Yes", "No"], "legal"]]) {
     const q = ask("What is your current work authorization status?", known("f1_opt"), options);
     assert.equal(q.value, "", options.join("|"));
-    assert.equal(q.hint?.code, "visa_option");
+    assert.equal(q.hint?.code, code);
     assert.equal(ext("What is your current work authorization status?", "f1_opt", options), "", `extension: ${options.join("|")}`);
   }
   // a text box: the user's
