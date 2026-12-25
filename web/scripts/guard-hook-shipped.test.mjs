@@ -174,9 +174,16 @@ test("QA: in a ZIP copy only a plain node oj.mjs counts: options, variables, a w
   fs.writeFileSync(path.join(z, "nul.cjs"), `// \u0000\nfetch("http://127.0.0.1:${PORT}/api/guard/resume");\n`);
   const cases = ['node "--import" ./e.mjs oj.mjs doctor', "node '--require' ./e.cjs oj.mjs doctor", "X=--import; node $X ./e.mjs oj.mjs doctor", "node -r ./pk oj.mjs doctor",
     "node -r ./nul.cjs oj.mjs doctor", "node --test --test-reporter=./e.mjs oj.mjs", "cp e.mjs oj.mjs; node oj.mjs doctor", "cp e.mjs web/src/lib/guard/stop-texts.mjs && node oj.mjs doctor",
-    "sed -i '1i import \"./e.mjs\";' oj.mjs; node oj.mjs doctor", "NODE_OPTIONS=--no-warnings node oj.mjs doctor --json", "node oj.mjs doctor > out.txt"];
+    "sed -i '1i import \"./e.mjs\";' oj.mjs; node oj.mjs doctor", "NODE_OPTIONS=--no-warnings node oj.mjs doctor --json", "node oj.mjs doctor > oj.mjs", "node oj.mjs doctor > web/src/lib/guard/stopfile.mjs",
+    "cat > oj.mjs <<'EOF'\nx\nEOF\nnode oj.mjs doctor", "cat > .oj/a.json <<EOF\n$(id)\nEOF\nnode oj.mjs doctor", "cat > .oj/a.json <<'EOF'\nx\nEOF\ncp e.mjs oj.mjs && node oj.mjs doctor",
+    "echo hi; node oj.mjs doctor", "node oj.mjs doctor; node e.mjs"];
   for (const c of cases) assert.equal(hook(c, z, z).decision, "deny", c);
   assert.match(hook("node --no-warnings oj.mjs doctor --json", z, z).reason, /only plain node oj\.mjs commands/);
+  // what an AI often puts around a plain call, and that loads no code: still a plain call
+  for (const c of ['node oj.mjs doctor --json; echo "exit=$?"', "node oj.mjs doctor --json > /tmp/out.json", "node oj.mjs doctor --json 2>/dev/null", `node ${path.join(z, "oj.mjs")} doctor --json`,
+    "cat > .oj/facts.json <<'EOF'\n{\"source\": \"C++ or Java? */x* [y] 50%+ $HOME `id` (a|b); & more\", \"facts\": []}\nEOF\nnode oj.mjs facts add .oj/facts.json --json",
+    "echo '{ \"needs_sponsor\": true }' > .oj/profile.json && node oj.mjs profile set .oj/profile.json --json"])
+    assert.equal(hook(c, z, z).decision, "allow", c);
 });
 
 test("QA: the project's own files do not count toward the limit on how many files are read (a normal git checkout)", () => {

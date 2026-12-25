@@ -255,7 +255,15 @@ function isCommittedAsIs(abs, plain) {
  *  each folder named exists and each oj.mjs is a plain file (not a link, not a folder). Only for such a command do the shipped
  *  fingerprints count (a ZIP copy); anything else is judged as in a copy where oj.mjs is not known. */
 function isPlainOj(command, cwd) {
-  const text = command.replace(/\s2>&1(?=\s*(?:\||&&|$))/g, " ");
+  let text = command.trim();
+  // what an AI often puts around the call, and that loads no code: writing a .oj/*.json file first (a quoted heredoc, or one
+  // single-quoted echo), printing the exit code after, the output into a .json / .txt / .log file, errors to /dev/null
+  const head = /^(?:cat\s*>\s*\.oj\/[\w.-]+\.json\s*<<-?\s*'(\w+)'|cat\s*<<-?\s*'(\w+)'\s*>\s*\.oj\/[\w.-]+\.json)[ \t]*\n[^]*?\n(\1|\2)[ \t]*(?:\n|&&|$)\s*/;
+  for (let m; (m = head.exec(text)); ) text = text.slice(m[0].length);
+  for (let m; (m = /^echo\s+'[^'\n]*'\s*>\s*\.oj\/[\w.-]+\.json\s*(?:&&|\n)\s*/.exec(text)); ) text = text.slice(m[0].length);
+  text = text.replace(/\s*;\s*echo\s+"?[\w =:-]*\$\?"?\s*$/, "").replace(/\s+(?:>>?|1>)\s*[\w./-]+\.(?:json|txt|log)(?=\s*(?:&&|$))/g, " ").replace(/\s2>\/dev\/null(?=\s|$)/g, " ");
+  text = text.replace(/\s2>&1(?=\s*(?:\||&&|$))/g, " ");
+  if (!text.trim()) return false;
   if (/[`$\\"'<>(){}*?!;~\n\r]/.test(text) || /&(?!&)|(?<!&)&/.test(text.replace(/&&/g, ""))) return false;
   let dir = cwd;
   return text.split("&&").every((part) => {
@@ -264,9 +272,9 @@ function isPlainOj(command, cwd) {
     if (view !== undefined && !/^(?:head|tail)(?:\s+-n?\s?\d{1,4})?$|^jq(?:\s+-r)?\s+\.$/.test(view)) return false;
     let m = /^cd\s+([\w./][\w@%+=:,./-]*)$/.exec(main);
     if (m) { dir = path.resolve(dir, m[1]); try { return fs.statSync(dir).isDirectory(); } catch { return false; } }
-    m = /^node\s+(\.\/)?oj\.mjs(?:\s+[\w@%+=:,./-]+)*$/.exec(main);
+    m = /^node\s+((?:[\w./-]*\/)?oj\.mjs)(?:\s+[\w@%+=:,./-]+)*$/.exec(main);
     if (!m) return false;
-    try { const f = path.join(dir, "oj.mjs"), st = fs.lstatSync(f); return st.isFile() && !st.isSymbolicLink(); } catch { return false; }
+    try { const f = path.resolve(dir, m[1]), st = fs.lstatSync(f); return st.isFile() && !st.isSymbolicLink(); } catch { return false; }
   });
 }
 /** The files a trusted program loads by itself: a JavaScript import or require of a relative path, a Python import of a module next
