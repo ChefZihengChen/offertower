@@ -15,6 +15,7 @@
 // is an outgoing tool (WebFetch, WebSearch, mcp__*) is refused, with a reason that says the check could not start; plain local
 // commands (ls, git status) go on, so that the repair stays possible. Run `node tools/ai-guard-hook.mjs --self-test` to see it work.
 import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -203,17 +204,28 @@ function classify(text, cwd) {
   }
   return { code, data };
 }
+// ---- the program files Open JobHunt ships, by content (sha256). A copy without git (a ZIP download) has no commit to compare
+// with: a file whose content is exactly one of these is the shipped file, wherever it is. They live here, inside the check itself,
+// so that passing an edited file off as the original means rewriting the check. Kept in step with
+// `node tools/ai-guard-hook.mjs --update-shipped` (web/scripts/guard-hook-shipped.test.mjs fails when they differ).
+const SHIPPED = { /* shipped:start */ "oj.mjs": "c2c947c330c302608162cf169463eaa6be62fa6a2a3b44dc76dc8e0e899eedca" /* shipped:end */ };
+const SHIPPED_HASHES = new Set(Object.values(SHIPPED));
+const sha256 = (abs) => crypto.createHash("sha256").update(fs.readFileSync(abs)).digest("hex");
 const trusted = new Map();
-/** A file of this project that git tracks and that is exactly what the last commit has. Only the content decides, not the place. */
+/** A program file of this project as shipped: its content is one of SHIPPED, or git tracks it in this project's repository (the
+ *  project folder or another working copy of the same repository, `git worktree`) and it is exactly what that copy's last commit
+ *  has. Only the content decides, not the place; a file in some other repository is not this project's. */
 function isCommittedAsIs(abs) {
   if (trusted.has(abs)) return trusted.get(abs);
   let ok = false;
-  try {
-    const rel = path.relative(PROJECT, abs);
-    if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
-      const run = (args) => execFileSync("git", args, { cwd: PROJECT, encoding: "utf8", timeout: 4000, stdio: ["ignore", "pipe", "ignore"] }).trim();
-      ok = run(["rev-parse", "--verify", "-q", `HEAD:${rel.split(path.sep).join("/")}`]) === run(["hash-object", "--", abs]);
-    }
+  try { ok = SHIPPED_HASHES.has(sha256(abs)); } catch { ok = false; }
+  if (!ok) try {
+    const run = (cwd, args) => execFileSync("git", args, { cwd, encoding: "utf8", timeout: 4000, stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const common = (cwd) => path.resolve(cwd, run(cwd, ["rev-parse", "--git-common-dir"]));
+    const dir = path.dirname(abs), top = run(dir, ["rev-parse", "--show-toplevel"]);
+    const rel = path.relative(top, abs);
+    if (rel && !rel.startsWith("..") && !path.isAbsolute(rel) && fs.realpathSync(common(dir)) === fs.realpathSync(common(PROJECT)))
+      ok = run(top, ["rev-parse", "--verify", "-q", `HEAD:${rel.split(path.sep).join("/")}`]) === run(top, ["hash-object", "--", abs]);
   } catch { ok = false; }
   trusted.set(abs, ok);
   return ok;
@@ -269,6 +281,7 @@ function namedFiles(command, cwd) {
           let st;
           try { st = fs.statSync(p); } catch { continue; }
           if (!st.isFile() || isCommittedAsIs(p)) continue;
+          if (role === "code" && path.basename(p) === "oj.mjs") { trouble = "oj_changed"; return; }   // the app's own door, changed
           if (role === "code" && depth >= MAX_DEPTH) { trouble = "files within files go too deep"; return; }
           const t = read(p, st, role);
           if (trouble) return;
@@ -367,6 +380,7 @@ function decide(input) {
   let named = null;
   if (bash && command && fs.existsSync(DATA) && (NETWORK.test(normal(stripHeredocs(command))) || RUNS_CODE.test(command))) {
     named = namedFiles(command, cwd);
+    if (named.trouble === "oj_changed") { queue(tool, "files_unreadable"); return ["deny", REASON_OJ_CHANGED]; }
     if (named.trouble) { queue(tool, "files_unreadable"); return ["deny", reasonFiles(named.trouble)]; }
     for (const t of named.texts) {
       const n = normal(t);
@@ -401,6 +415,8 @@ function decide(input) {
 
 const reasonFiles = (why) => `Open JobHunt 拦下了这次命令：它点名的文件读不了或太多太大（${why}），无法确认里面没有访问本应用或外发个人信息的内容。把命令拆小，只用能读的小文件，用一句话告诉用户已拦下。\n`
   + `Open JobHunt blocked this command: a file it names cannot be read, or there are too many or too large (${why}), so it cannot be checked for requests to this app or personal information going out. Use fewer, smaller readable files, and tell the user in one sentence that it was blocked.`;
+const REASON_OJ_CHANGED = "Open JobHunt 拦下了这次命令：这个文件夹里的 oj.mjs 和发布的原版不一样（被改过，或不是从这个项目来的），保护检查没法确认它不会访问本应用或外发个人信息。请告诉用户：用 git 装的，在项目文件夹里运行 git checkout oj.mjs 恢复原版；下载压缩包装的，重新下载一份。恢复后再试。\n"
+  + "Open JobHunt blocked this command: the oj.mjs in this folder is not the released one (it was changed, or it is not this project's), so the protection check cannot tell that it does not reach this app or send personal information out. Tell the user: if they installed with git, run git checkout oj.mjs in the project folder to restore it; if they downloaded the ZIP, download it again. Then try again.";
 const REASON_BROKEN ="Open JobHunt 的保护检查没能启动，这一步先不让做（联网、oj.mjs、本应用地址和外发类工具都会被拦；普通本地命令不受影响）。请告诉用户：让用户重新下载或修复项目文件。\n"
   + "The Open JobHunt protection check could not start, so this step was not allowed (anything that goes on the network, node oj.mjs, this app's addresses, and outgoing tools are blocked; ordinary local commands are not). Tell the user to download the project again or repair its files.";
 
@@ -418,6 +434,13 @@ function failedAnswer(input) {
 }
 
 async function main() {
+  if (process.argv.includes("--update-shipped")) {   // for people changing the code: write the shipped files' fingerprints into this file
+    const me = fileURLToPath(import.meta.url), list = Object.keys(SHIPPED).map((f) => `${JSON.stringify(f)}: ${JSON.stringify(sha256(path.resolve(HERE, "..", f)))}`).join(", ");
+    const text = fs.readFileSync(me, "utf8").replace(/\/\* shipped:start \*\/[^]*?\/\* shipped:end \*\//, `/* shipped:start */ ${list} /* shipped:end */`);
+    fs.writeFileSync(me, text);
+    process.stdout.write(`shipped: ${list}\n`);
+    return process.exit(0);
+  }
   if (process.argv.includes("--self-test")) {
     process.stdout.write(`data folder: ${DATA}\nmarker: ${JSON.stringify(readStop(DATA))}\nfingerprints: ${fs.existsSync(path.join(DATA, INDEX_FILE)) ? "present" : "none"}\n`);
     return process.exit(0);
