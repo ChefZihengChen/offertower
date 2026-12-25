@@ -57,7 +57,10 @@ test("the default list is the set candidates() finds for the user, with the scor
       const a = rows[i - 1], b = rows[i];
       const at = (x) => C.listedAt(x);
       const old = (x) => Number(C.isOldPosting(x.posted, NOW));   // a posting over 30 days old goes after the others
-      assert.ok(old(a) < old(b) || (old(a) === old(b) && (a.score > b.score || (a.score === b.score && (at(a) > at(b) || (at(a) === at(b) && a.job_key < b.job_key))))), `order at ${i}: ${a.score}/${at(a)}/${a.job_key} then ${b.score}/${at(b)}/${b.job_key}`);
+      // ordered by the raw score (the shown one is its curve: two raws can round to one shown score)
+      const rw = (x) => x.score_parts.raw;
+      assert.ok(old(a) < old(b) || (old(a) === old(b) && (rw(a) > rw(b) || (rw(a) === rw(b) && (at(a) > at(b) || (at(a) === at(b) && a.job_key < b.job_key))))), `order at ${i}: ${rw(a)}/${at(a)}/${a.job_key} then ${rw(b)}/${at(b)}/${b.job_key}`);
+      assert.ok(a.score >= b.score || old(a) < old(b), "the shown scores never go up down the list");
     }
     assert.ok(new Set(rows.map((r) => r.score)).size > 3, "the scores tell jobs apart");
   }
@@ -354,26 +357,35 @@ for (const [name, filters, old] of FILTERS) {
   });
 }
 
-test("a job outside the user's directions has no direction points; one inside keeps its 30 or 12", async () => {
+test("a job outside the user's directions: no direction points when unrelated, part of them when near; one inside keeps its 30 or 20", async () => {
   const p = await profileOf(A);
   const { rows } = await everything(A, { ...C.NO_LIMITS, fn: "design" });
   assert.ok(rows.length > 10);
-  assert.ok(rows.every((r) => r.score_parts.role === 0), "design is not a direction of this user");
+  assert.ok(rows.every((r) => r.score_parts.role === 0), "design is not near data analytics or finance");
   const facts = await sql("select kind, content from facts where user_id = $1", [A]);
   const me = M.meOf(p, facts, NOW);
   for (const r of rows.slice(0, 20)) {
     const s = M.score(r, p, me, NO_FB, NOW);
-    assert.equal(s.parts.role, 12);
+    assert.equal(s.parts.role, 20, "taken as in a direction (by its second function) it would have 20");
     assert.equal(r.score_parts.role, 0);
-    assert.ok(r.score <= s.score - 11 || s.score <= 12, "the 12 points are off");
+    assert.ok(r.score_parts.raw <= s.raw - 19 || s.raw <= 20, "the 20 points are off");
+    assert.equal(r.score, M.curveScore(r.score_parts.raw), "the shown score is the curve of the raw one");
   }
+  // data science is close to data analytics, marketing / operations / product management overlap it, software engineering
+  // and design are unrelated to both of A's directions
+  const want = { data_science_ml: 18, marketing: 10, operations: 10, product_management: 10, software_engineering: 0, design: 0 };
   const mixed = (await everything(A, C.NO_LIMITS)).rows;
+  const also = new Map((await sql("select job_key, function_also from jobs")).map((x) => [x.job_key, x.function_also ?? []]));
   const roles = new Set(mixed.map((r) => r.score_parts.role));
-  assert.deepEqual([...roles].sort((x, y) => x - y), [0, 12, 30]);
+  assert.deepEqual([...roles].sort((x, y) => x - y), [0, 10, 18, 20, 30]);
   for (const r of mixed) {
     const inDir = ["data_analytics", "finance_accounting"].includes(r.function);
+    const second = also.get(r.job_key).some((f) => ["data_analytics", "finance_accounting"].includes(f));
     if (inDir) assert.equal(r.score_parts.role, 30);
-    else assert.ok(r.score_parts.role === 0 || r.score_parts.role === 12, "12 only for a second function that is a direction");
+    else if (second) assert.equal(r.score_parts.role, 20, "a second function that is a direction");
+    else assert.equal(r.score_parts.role, want[r.function], `${r.function}: ${r.score_parts.role}`);
+    if (r.score_parts.role === 18) assert.match(r.reason.zh, /和你选的数据分析方向相近/);
+    if (r.score_parts.role === 10) assert.match(r.reason.zh, /方向有部分重叠/);
   }
 });
 
@@ -586,7 +598,8 @@ test("jobs from an outside source (source set) are in the list with the score sc
       const a = rows[i - 1], b = rows[i];
       const at = (x) => C.listedAt(x);
       const old = (x) => Number(C.isOldPosting(x.posted, NOW));
-      assert.ok(old(a) < old(b) || (old(a) === old(b) && (a.score > b.score || (a.score === b.score && (at(a) > at(b) || (at(a) === at(b) && a.job_key < b.job_key))))), `order at ${i}: ${a.job_key} then ${b.job_key}`);
+      const rw = (x) => x.score_parts.raw;   // ordered by the raw score
+      assert.ok(old(a) < old(b) || (old(a) === old(b) && (rw(a) > rw(b) || (rw(a) === rw(b) && (at(a) > at(b) || (at(a) === at(b) && a.job_key < b.job_key))))), `order at ${i}: ${a.job_key} then ${b.job_key}`);
     }
     assert.equal(last.total, rows.length);
     // searched by its title and by its company, and filtered by its direction

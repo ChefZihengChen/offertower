@@ -73,10 +73,16 @@ test("the database of the version before the feature is upgraded twice without l
 
   // ---- upgrade, twice
   await apply(NEW);
+  const once = await snapshot(cols);
   await apply(NEW);
 
   const after = await snapshot(cols);
-  for (const t of Object.keys(cols)) assert.deepEqual(after[t], before[t], `table ${t} is unchanged`);
+  for (const t of Object.keys(cols)) assert.deepEqual(after[t], once[t], `table ${t}: the second upgrade changes nothing`);
+  // the one other change meant: a saved match score is put on the shown scale (db/parts/98_score_curve.sql), the raw one kept
+  const noScore = (xs) => xs.map((j) => { const o = JSON.parse(j); delete o.score; delete o.score_parts; return JSON.stringify(o); });
+  for (const t of Object.keys(cols)) assert.deepEqual(t === "cards" ? noScore(after[t]) : after[t], t === "cards" ? noScore(before[t]) : before[t], `table ${t} is unchanged`);
+  const scores = await rows("select score, score_parts from cards");
+  assert.ok(scores.length === 4 && scores.every((c) => c.score === 84 && c.score_parts.raw === 70), "raw 70 is shown as 84, the raw score kept");
   const added = (await rows(`select column_name from information_schema.columns where table_name = 'jobs' and column_name in ('source', 'source_date')`)).map((r) => r.column_name).sort();
   assert.deepEqual(added, ["source", "source_date"]);
   const st = await S.readState();
