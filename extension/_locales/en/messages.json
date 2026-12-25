@@ -215,6 +215,9 @@
   "tagLegal": {
     "message": "A legal question your profile does not settle: answer it yourself, truthfully."
   },
+  "tagStatusMissing": {
+    "message": "Your status is not chosen in Profile › What you look for, or it says \"Other\": answer this yourself. Once you choose it there, this is filled in next time."
+  },
   "tagSomeoneElse": {
     "message": "Not sure this asks about you, so please fill it in yourself."
   },

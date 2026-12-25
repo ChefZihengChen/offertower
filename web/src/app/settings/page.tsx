@@ -9,7 +9,7 @@ import { refreshView } from "@/lib/refresh";
 import { applyAuth, applyAuthChosen } from "@/lib/apply-auth";
 import { f1Work } from "@/lib/work-auth";
 import { legalFillOf } from "@/app/apply/form-pack";
-import { VOLUNTARY_KEYS, voluntaryOf } from "@/lib/voluntary";
+import { voluntaryOf } from "@/lib/voluntary";
 import { guard } from "@/lib/guard";
 import { aiTools } from "@/lib/tailor-run";
 import { ApplyAuthForm } from "@/components/ApplyAuthChoice";
@@ -70,7 +70,9 @@ export default async function Settings() {
   const open = readOpen(jar.get(SETTINGS_OPEN)?.value);
   const at = (id: string) => ({ id, open: open.includes(id), heading: "h3" as const });
   const auth = applyAuth(p.onboarding), legal = legalFillOf(p);
-  const answers = VOLUNTARY_KEYS.length + [legal.authorized, legal.sponsor].filter(Boolean).length;
+  // only what the user chose counts as set: a voluntary question they never chose is still filled "decline to answer" on forms, but it is not one of theirs yet
+  // (the reminder above lists it as still to answer, lib/setup.ts)
+  const answers = voluntaryAnswered(p.onboarding).length + [legal.authorized, legal.sponsor].filter(Boolean).length;
   // the two questions every form asks that the user has not answered yet (a blank left on purpose, because the status
   // means the user answers it on the form, is an answer): said in amber, and the section starts open
   const sep = t("、", ", ");
