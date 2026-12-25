@@ -68,10 +68,11 @@ export function TailorButton({ locale, stage, auto, cardId, sample = false, made
     // so the way on is one press that cancels the chat's task and lets the page do it (lib/tailor-run.ts takeOver)
     const look = size === "md" ? btn.secondary : btn.secondarySm;
     body = (
-      <div className="flex flex-col items-start gap-1.5">
+      // on a card (size sm) from sm up, the block keeps to the right edge like the other states of the buttons' column
+      <div className={`flex flex-col gap-1.5 ${size === "md" ? "items-start" : "items-start sm:items-end sm:text-right"}`}>
         {/* as high as the buttons beside it, so its words sit on their middle line */}
         <span data-chat-state={chatPaused ? "paused" : "doing"} className={`inline-flex items-center text-sm font-medium text-slate-800 ${size === "md" ? "min-h-10" : "min-h-10 sm:min-h-8"}`}>{chatPaused ? t("已暂停", "Paused") : t("你的 AI 在做", "Your AI is on it")}</span>
-        <button type="button" data-takeover disabled={busy} aria-busy={busy} aria-label={named(t("改由网页来做", "Do it from the web page"))} onClick={press(onTakeOver)} className={`${look} whitespace-nowrap ${className}`}>{busy ? startWord(t) : t("改由网页来做", "Do it from the web page")}</button>
+        <button type="button" data-takeover disabled={busy} aria-busy={busy} aria-label={named(t("改由网页来做", "Do it from the web page"))} onClick={press(onTakeOver)} className={`${look} ${size === "md" ? "whitespace-nowrap" : "sm:whitespace-nowrap"} ${className}`}>{busy ? startWord(t) : t("改由网页来做", "Do it from the web page")}</button>
         <p className="max-w-xs text-xs text-slate-600">{t("点了以后，对话里那一份作废，由网页后台来写，不会两边都写。", "After this, the one in the chat is cancelled and the page writes it in the background, so it is not written twice.")}</p>
       </div>
     );

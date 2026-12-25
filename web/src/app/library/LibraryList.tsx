@@ -34,6 +34,8 @@ const without = <T,>(o: Record<string, T>, key: string) => Object.fromEntries(Ob
 const nameOf = (r: Row) => realCompany(r.company) || r.title || "";
 const aboutOf = (r: Row) => [realCompany(r.company), r.title].filter(Boolean).join(" · ");
 // the first of the user's target places (states, or "remote") this job is in: shown first in the job's place
+/** the "·" in front of a part of a card's second line, in the middle of its 20px margin (see the line itself) */
+const dot = "relative before:absolute before:-left-3 before:text-slate-400 before:content-['·']";
 const preferFor = (j: Row, targets: string[]) => targets.find((s) => (s === "remote" ? j.workplace === "remote" : (j.states ?? []).includes(s)));
 
 // The list of the job library (设计 2.6–2.11): its head (how many, the sort, "看不合适的"), the rows, and the pages.
@@ -255,11 +257,15 @@ function LibraryRowView({ locale, row: r, quota, targets, back, reasons, open, o
               {/* -top-0.5: on the baseline the small pill sat 2px under the middle of the 24px line */}
               {sample ? <SampleTag locale={locale} /> : r.isNew && <span className={`${tag.info} relative -top-0.5`} data-new>{t("新", "New")}</span>}
             </span>
-            <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-600">
-              <span>{salary || t("未写薪资", "Pay not stated")}</span>
-              <Place job={r} locale={locale} prefer={preferFor(r, targets)} className="max-w-xs truncate before:mr-2 before:text-slate-400 before:content-['·']" />
-              {r.age && <span className="before:mr-2 before:text-slate-400 before:content-['·']">{r.age}</span>}
-              <SponsorTag job={r} locale={locale} />
+            {/* every part keeps 20px in front of it (ml-5), the "·" drawn in the middle of that room; the line is pulled 20px left
+                inside a clipping box, so a part that wraps to the start of a line has its "·" cut off instead of leading the line */}
+            <span className="mt-1 block overflow-hidden text-sm text-slate-600">
+              <span className="-ml-5 flex flex-wrap items-center gap-y-1 *:ml-5">
+                <span>{salary || t("未写薪资", "Pay not stated")}</span>
+                <span className={`min-w-0 empty:hidden ${dot}`}><Place job={r} locale={locale} prefer={preferFor(r, targets)} className="block max-w-xs truncate" /></span>
+                {r.age && <span className={dot}>{r.age}</span>}
+                <SponsorTag job={r} locale={locale} />
+              </span>
             </span>
             {/* no profile yet: there is nothing of the user's to say why ("符合你的求职条件" would not be true) */}
             {reasons && r.reason && pick(locale, r.reason) && <span className="mt-1.5 block text-sm text-slate-600">{pick(locale, r.reason)}</span>}

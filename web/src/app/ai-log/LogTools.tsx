@@ -105,10 +105,11 @@ export function CopyRun({ id }: { id: string }) {
     setTimeout(() => setSaid(""), 3000);
   }
   return (
-    // a block (not inline-flex): an inline box would sit on the small code's baseline, 2.5px under its label in the next column
+    // a block (not inline-flex): an inline box would sit on the small code's baseline, 2.5px under its label in the next column;
+    // on a phone the 40px "复制" keeps its size to tap but not its room (-my-2.5), so the row is as tall as the others
     <span className="flex flex-wrap items-center gap-x-2">
       <code className="break-all text-xs">{id}</code>
-      <button type="button" data-copy-run onClick={() => void copy()} aria-label={t(`复制运行编号 ${id}`, `Copy run id ${id}`)} className={`min-h-10 text-sm sm:min-h-0 ${btn.text}`}>{t("复制", "Copy")}</button>
+      <button type="button" data-copy-run onClick={() => void copy()} aria-label={t(`复制运行编号 ${id}`, `Copy run id ${id}`)} className={`-my-2.5 min-h-10 text-sm sm:my-0 sm:min-h-0 ${btn.text}`}>{t("复制", "Copy")}</button>
       <span role="status" className="text-slate-600">{said === "yes" ? t("已复制", "Copied") : said === "no" ? t("没复制成，请选中后自己复制", "Not copied; select it and copy") : ""}</span>
     </span>
   );
