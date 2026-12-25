@@ -238,30 +238,29 @@ function shippedIntact() {
 }
 /** Does the command run nothing but the project's own `node oj.mjs ...`? The whole text must fit this small grammar, read from the
  *  start; whatever does not fit is "no" (the command is then judged by the other rules, as if there were no fingerprints):
- *    [cd <folder> &&]  then any of
+ *    [cd <the project folder> &&]  then any of
  *    mkdir -p .oj  |  cat > .oj/x.json <<'EOF' ... EOF  |  echo '...' > .oj/x.json  |  echo "exit=$?"
- *    node [path/]oj.mjs <plain words> [2>&1] [2>/dev/null] [> x.json|txt|log] [| head|tail|jq .]
- *  No node option, variable, substitution or wildcard. A file that is written must be new or an ordinary file with one name: a
+ *    node oj.mjs (or ./oj.mjs, or its full path) <plain words> [2>&1] [2>/dev/null] [> x.json|txt|log] [| head|tail|jq .]
+ *  No node option, variable, substitution or wildcard. It runs in the project folder, and no path goes through a link or `..`: a link
+ *  can mean one place here and another to the shell or to node (/proc/self/cwd, a chain too long for the system, `cd ..`). A file that is written must be new or an ordinary file with one name: a
  *  link (symbolic or hard) named x.json could be oj.mjs itself, rewritten after this look at it and before node runs it. */
 function onlyRunsOj(command, cwd) {
   // only space, tab and newline are blanks to the shell: a carriage return or another Unicode space is part of the file name
-  let text = command.replace(/^[ \t\n]+|[ \t\n]+$/g, ""), dir = real(cwd), calls = 0, m;
+  if (command.length > 64_000) return false;   // keeps the time bounded
+  let text = command.replace(/^[ \t\n]+|[ \t\n]+$/g, ""), calls = 0, m;
+  const up = (w) => /(?:^|\/)\.\.(?:\/|$)/.test(w);
+  const dir = real(PROJECT), inProject = (w, base, f = "") => !up(w) && [dir, path.resolve(PROJECT)].some((d) => path.resolve(base, w) === path.join(d, f));
   if (!dir) return false;
   const take = (re) => { m = re.exec(text); if (m) text = text.slice(m[0].length); return m; };
   const END = "[ \\t]*(?:&&[ \\t\\n]*|;[ \\t\\n]*|\\n[ \\t\\n]*|$)", WORD = "[\\w@%+=:,./-]+", OUT = "[\\w./-]+\\.(?:json|txt|log)", DRAFT = "\\.oj/[\\w.-]+\\.json";
-  const up = (w) => /(?:^|\/)\.\.(?:\/|$)/.test(w);
   const writable = (w) => {
-    const at = path.dirname(path.resolve(dir, w));
-    if (up(w) || [at, real(at) ?? at].some((d) => path.basename(d) === ".claude")) return false;   // the settings that switch this check on
+    const at = path.dirname(path.resolve(dir, w));   // /tmp is a link on a Mac
+    if (up(w) || path.basename(at).toLowerCase() === ".claude" || (at !== "/tmp" && (real(at) ?? at) !== at)) return false;
     try { const st = fs.lstatSync(path.resolve(dir, w)); return st.isFile() && st.nlink === 1; } catch (e) { return e.code === "ENOENT"; }
   };
   if (take(new RegExp(`^cd[ \\t]+(?:([\\w./]${WORD.replace(/\+$/, "*")})|"([\\w./][\\w@%+=:,./ -]*)"|'([\\w./][\\w@%+=:,./ -]*)')[ \\t]*&&[ \\t\\n]*`))) {
-    const to = m[1] ?? m[2] ?? m[3];
-    // `..` after a link means one folder to the shell and another to the file system: only where no link is involved
-    if (up(to) && (!/^(?:\.\.\/)*\.\.\/?$/.test(to) || dir !== path.resolve(cwd))) return false;
-    dir = real(path.resolve(dir, to));
-    try { if (!dir || !fs.statSync(dir).isDirectory()) return false; } catch { return false; }
-  }
+    if (!inProject(m[1] ?? m[2] ?? m[3], real(cwd) ?? cwd)) return false;
+  } else if (real(cwd) !== dir) return false;
   while (text) {
     if (take(new RegExp(`^mkdir[ \\t]+-p[ \\t]+\\.oj/?${END}`))) continue;
     if (take(new RegExp(`^echo[ \\t]+(?:"[\\w =:-]*\\$\\?"|[\\w=:-]*\\$\\?)${END}`))) continue;
@@ -276,7 +275,7 @@ function onlyRunsOj(command, cwd) {
     }
     if (take(new RegExp(`^node[ \\t]+((?:[\\w./-]*/)?oj\\.mjs)(?:[ \\t]+(?:${WORD}|"[\\w@%+=:,./ -]*"|'[\\w@%+=:,./ -]*'))*((?:[ \\t]+(?:2>&1|2>/dev/null|>>?[ \\t]*${OUT}))*)`
       + `(?:[ \\t]*\\|[ \\t]*(?:(?:head|tail)(?:[ \\t]+(?:-n[ \\t]*|-c[ \\t]*|-)\\d{1,6})?|jq(?:[ \\t]+-r)?[ \\t]+(?:\\.|'\\.'|"\\.")))?${END}`))) {
-      if (up(m[1]) || !isProjectOj(path.resolve(dir, m[1]))) return false;
+      if (!inProject(m[1], dir, "oj.mjs") || !isProjectOj(path.join(dir, "oj.mjs"))) return false;
       for (const o of m[2].matchAll(new RegExp(`(?:^|[ \\t])>>?[ \\t]*(${OUT})`, "g"))) if (!writable(o[1])) return false;
       calls++;
       continue;
