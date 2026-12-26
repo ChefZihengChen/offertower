@@ -95,6 +95,9 @@ test("a percent added or taken off, with its sign, and the amounts of money the 
   for (const [n, said] of [[100, "薪资按最高数填"], [50, "use the median"], [5, "中位数再减 5%"], [-5, "中位数再加 5%"], [70, "范围的 70%"], [60, "范围的 60%"], [5, "中位数，不要加 5%"]]) assert.ok(!adjustSaid(n, said), `${n}: ${said}`);
   for (const [n, said] of [[120000, "12 万一年"], [120000, "填十二万"], [125000, "十二万五"], [125000, "12万5"], [120000, "120k a year"], [120000, "$120,000"], [120000, "120000"], [45, "时薪 45"], [45.5, "45.5/hour"], [90000, "中位数，不低于 9 万"], [130000, "12万到13万"], [8000, "八千"], [120000, "12 万 1 年"], [120000, "期望薪资12万1年"], [120000, "12 万 5 月入职"], [120000, "120kUSD"], [120000, "期望薪资 12-13 万"], [130000, "期望薪资 12-13 万"], [120000, "12 到 13 万"], [120000, "十二到十三万"], [110000, "110-120k"], [45, "时薪四十五"], [85000, "保底 8万5千"], [125000, "12万5000"], [105000, "十万零五千"], [90000, "90 thousand a year"]]) assert.ok(numbersSaid(said).includes(n), `${n}: ${said}: ${numbersSaid(said)}`);
   for (const [n, said] of [[70, "范围的 70%"], [121000, "12万一年"], [125000, "12 万"], [121000, "12 万 1 年"]]) assert.ok(!numbersSaid(said).includes(n), `${n}: ${said}`);
+  for (const said of ["median, but no lower than 90k", "median, not lower than $90,000", "the median, 90k or more", "median, 90k+", "按中位数填，不要低于 9 万", "中位数，别低于 9 万", "中位数，低于 9 万就填 9 万", "中位数，少于 9 万不考虑", "中位数，9 万起", "中位数，9 万打底"])
+    assert.deepEqual([floorSaid(said), fallbackSaid(said)], [true, false], said);
+  for (const said of ["median but no lower than 90k, and 120k if nothing is posted", "中位数，最低 9 万，原帖空着填 12 万"]) assert.deepEqual([floorSaid(said), fallbackSaid(said)], [true, true], said);
   // a least figure and the figure for postings with no range are two things
   assert.deepEqual([floorSaid("中位数，没写就填 12 万"), floorSaid("中位数，不低于 9 万"), fallbackSaid("中位数，不低于 9 万"), fallbackSaid("中位数，不低于 9 万，没写就填 12 万"), fallbackSaid("median, 120k otherwise")], [false, true, false, true, true]);
 });

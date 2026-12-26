@@ -104,7 +104,7 @@ export function numbersSaid(said: string): number[] {
   return out;
 }
 
-const PLUS = "(?:再?加上?|再?多(?:要|填|写|报)?|上浮|上调|涨|高出?|提高|\\+|plus|add(?:ing)?|(?:increas(?:e|ed)|rais(?:e|ed)|bump(?:ed)?)(?: it| that)?(?: up)?|up)", MINUS = "(?:再?减去?|再?少|下浮|下调|降低?|低|-|−|minus|less|down|take off|subtract|(?:reduc(?:e|ed)|lower(?:ed)?|cut|decreas(?:e|ed))(?: it| that)?)";
+const PLUS = "(?:再?加上?|再?多(?:要|填|写|报)?|上浮|上调|涨|高出?|提高|往上抬|\\+|plus|add(?:ing)?|(?:increas(?:e|ed)|rais(?:e|ed)|bump(?:ed)?)(?: it| that)?(?: up)?|up)", MINUS = "(?:再?减去?|再?少|下浮|下调|降低?|低|-|−|minus|less|down|take off|subtract|(?:reduc(?:e|ed)|lower(?:ed)?|cut|decreas(?:e|ed))(?: it| that)?)";
 const PCT = "(\\d{1,3}(?:\\.\\d+)?)\\s*%";
 const ENDS = "(?:最高数?|上限|中位数?|中间(?:值|数)?|平均数?|最低数?|下限|顶薪|top|max(?:imum)?|median|middle|midpoint|minimum|bottom)";
 /** The percents the user added or took off, signed, and the words left without them. */
@@ -137,14 +137,17 @@ export function placeSaid(at: number, said: string): boolean {
     25: /下四分位|偏低|第一四分位|\b(?:first|lower|bottom) quart(?:ile|er)\b|\blower (?:part|side)\b/,
     50: /中位|中间|中点|中值|正中|居中|平均|一半|\b(?:median|middle|mid(?:point|-point)?|average|half ?way|half)\b/,
     75: /中位数?(?:和|与|跟|到)最高(?:数|的)?(?:的)?(?:中间|之间|正中)|half ?way between (?:the )?(?:median|middle|midpoint) and (?:the )?(?:top|max)|上四分位|偏高|第三四分位|\b(?:third|upper|top) quart(?:ile|er)\b|\bupper (?:part|side)\b/,
-    100: /最高|最多|上限|最大|顶格|顶部|顶薪|封顶|拉满|\bupper (?:bound|limit)\b|\b(?:top|maximum|max|highest|high(?:er)? end|upper end)\b(?! quart)/,
+    100: /最高|最多|上限|范围的顶|最大|顶格|顶部|顶薪|封顶|拉满|\bupper (?:bound|limit)\b|\b(?:top|maximum|max|highest|high(?:er)? end|upper end)\b(?! quart)/,
   };
   if (WORDS[at]?.test(s)) return true;
   return [...s.matchAll(/(\d{1,3})(?:\.\d+)?\s*%?/g)].some((m) => Number(m[1]) === at);
 }
 
-const FLOOR_WORD = /不能?低于|不少于|至少|最低|最少|起码|保底|底线|以上|below|least|less than|under|minimum|\bmin\b|floor|lowest/i;
-/** Whether the user's words hold a least figure at all: a figure for postings with no range ("没写就填 12 万") is not one. */
-export const floorSaid = (said: string) => FLOOR_WORD.test(said);
-/** Whether a figure can be the one for postings with no range: not when the only figure they gave is their least ("中位数，不低于 9 万"). */
-export const fallbackSaid = (said: string) => !FLOOR_WORD.test(said) || /没|未|不写|不标|不公布|不提|无|否则|其他|其余|别的|要是|如果|otherwise|\belse\b|\bif\b|\bwhen\b|unless|without|\bno\b|\bnot\b|missing|\bor\b|fall ?back|default/i.test(said);
+const FLOOR_WORD = /低于|少于|小于|至少|最低|最少|起码|保底|打底|底线|以上|[万千kw\d]\s*(?:起|\+)|(?:lower|less) than|below|under|or (?:more|above|higher|up)|least|minimum|\bmin\b|floor|lowest/i;
+const NONE_WORD = /没|未|空着|空白|不写|不标|不公布|不提|不给|无|否则|其他|其余|别的|要是|如果|otherwise|\belse\b|\bif\b|\bwhen\b|unless|without|blank|missing|\bnot (?:posted|listed|given|shown)\b|\bno (?!l(?:ower|ess))|fall ?back|default/i;
+// A least figure ("不低于 9 万") and the figure for postings with no range ("没写就填 12 万") are two things, and an AI can swap them. Refused only when the
+// user's words speak of the other one alone; words this does not know are let through (the figures themselves are checked either way)
+/** Whether a figure in the user's words can be their least one. */
+export const floorSaid = (said: string) => FLOOR_WORD.test(said) || !NONE_WORD.test(said);
+/** Whether a figure in the user's words can be the one for postings with no range. */
+export const fallbackSaid = (said: string) => NONE_WORD.test(said) || !FLOOR_WORD.test(said);

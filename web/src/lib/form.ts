@@ -1751,13 +1751,13 @@ function salaryNotFigure(r: Raw): boolean {
 
 // "How long do you plan to stay with us?", "Do you see yourself staying long term?", "Would you stay with us for at least two years?", "Will you return to your home
 // country after your studies?"; not "How long have you worked with ...", "plan to stay organized", "stay current", "commit to 20 hours a week"
-const STAY = "(?:stay|remain)(?:ing)?(?= (?:with|here|at|long|for|after|beyond|working|employed|in (?!touch|contact|compliance|control|sync|school|good|shape|a )|(?:the|this|our) )|\\s*[?.]|\\s*$)";
+const STAY = "(?:stay|remain)(?:ing)?(?= (?:with|here|at|long|for|after|beyond|working|employed|in (?!touch|contact|consideration|marketing|compliance|control|sync|school|good|shape|a )|(?:the|this|our) )|\\s*[?.]|\\s*$)";
 const MEAN = "(?:like|look(?:ing)?|plan\\w*|intend\\w*|intention\\w*|hope|hoping|expect\\w*|want|wish|anticipat\\w*|(?:see|picture|envision|imagine) yourself)";
 const STAY_PLAN = new RegExp([
   `\\bhow (?:long|many (?:years?|months?)) (?:do|would|will|are|can|could) you (?:\\w+ ){0,5}?${STAY}`,
   `\\bhow (?:long|many (?:years?|months?)) (?:do|would|are) you (?:\\w+ )?${MEAN} (?:\\w+ ){0,2}?(?:(?:work|working|be|being|live|living) (?:here|with|at|for|in)|in (?:this|the|our))\\b`,
   "\\bhow long (?:will|would|can|could) you (?:be|work|live) (?:here|with us|for us|in the (?:u\\.?s|united states|country))\\b",
-  `\\b${MEAN} (?:to |on )?(?:${STAY}|(?:return\\w*|go(?:ing)?|mov\\w+) (?:back )?(?:to )?(?:your )?home|return\\w* (?:back )?to [a-z]+ after (?:graduat|your (?:stud|program|opt))|leav\\w+ the (?:u\\.?s|united states|country))`,
+  `\\b${MEAN} (?:to |on )?(?:${STAY}|(?:return\\w*|go(?:ing)?|mov\\w+) (?:back )?(?:to )?(?:your )?home|return\\w* (?:back )?to (?:your country|[a-z]+ after (?:graduat|your (?:stud|program|opt)))|leav\\w+ the (?:u\\.?s|united states|country))`,
   "\\b(?:will|would|can|could) you (?:\\w+ ){0,3}?(?:stay|remain) (?:with (?:us|the company|our)|here|long[- ]term|in the (?:u\\.?s|united states|country|role|job|position)|for (?:at least|a minimum|(?:a|one|two|three|\\d+)\\+? (?:full )?(?:years?|months?)))",
   "\\breturn(?:ing)? to your home country\\b|\\b(?:expected|intended|planned|anticipated|your) (?:length|duration) of (?:stay|employment)\\b",
   "\\b(?:will|would|do) you (?:\\w+ ){0,2}?leave the (?:u\\.?s\\.?|united states|country) (?:after|when|once|at the end)\\b",
@@ -1767,14 +1767,28 @@ const STAY_PLAN = new RegExp([
 ].join("|"), "i");
 
 // "What would make you want to stay with a company?" asks what the user likes in one, not how long they mean to stay
-const STAY_CULTURE = /^\s*(?:what|why)\b[^?]*\b(?:make|makes|made|keep|keeps|motivat\w+|encourag\w+|convince\w*)\b/i;
-// what no answer says to an employer: that the user will not try for an H-1B, goes home afterwards, or means to stay only for a while
+const STAY_CULTURE = /^\s*why do you want to (?:stay|remain) in (?!the (?:u\.?s|usa|united states|country)\b)|^\s*what\b[^?]*\b(?:make|makes|made|motivat\w+|encourag\w+|convince\w*)\b/i;
+// what no text an AI writes says to an employer: that the user will not try for an H-1B, goes home or leaves the country afterwards, or means to stay
+// only for a while. It is the user who goes or stays ("I plan to ...", "my plan is to ..."), not somebody the sentence tells about ("so that nurses go home on time")
+const PLAN_ME = "\\b(?:i(?:['’]ll| will| (?:only |just |also |really |do not |don['’]t |eventually )?(?:plan|intend|want|hope|expect|wish)|(?: am|['’]m) (?:only |just |also |not |eventually )?(?:going|planning|hoping|intending|expecting|looking))|my (?:\\w+ )?(?:plan|goal|hope|intention|wish) is)(?: (?:to|on|only|just|then|eventually|later|probably|likely|not|be))* ";
+const PLAN_COUNTRY = "(?:china|india|taiwan|hong kong|(?:south )?korea|japan|vietnam|thailand|indonesia|malaysia|singapore|the philippines|nepal|bangladesh|pakistan|sri lanka|iran|turkey|nigeria|ghana|kenya|brazil|mexico|colombia|canada|the uk|france|germany|italy|spain|asia|europe|africa)";
 const PLAN_SAID = new RegExp([
-  "\\b(?:i|i'm|my)\\b[^.!?]*(?:\\bnot\\b|n['’]t\\b|\\bnever\\b|\\bno (?:plans?|intention|wish)\\b|\\bwithout\\b)[^.!?]*\\b(?:h-?1b|(?:visa|h-?1b) lottery|the lottery|visa petition|(?:stay|remain) (?:in the (?:u\\.?s|united states|country)|long[- ]term|permanently))\\b",
-  "\\bi\\b[^.!?]*\\b(?:return\\w*|go(?:ing)?|mov(?:e|ing)|head(?:ing)?) (?:back )?(?:to )?(?:home\\b(?! ?(?:page|office|screen))|my (?:home )?country\\b)",
-  "\\bi\\b[^.!?]*\\bonly (?:plan\\w* to |intend to |want to )?(?:stay|work|remain|be (?:here|in the))\\b[^.!?]*\\b(?:years?|months?|opt|cpt|until|visa)\\b",
-  "\\bi\\b[^.!?]*\\b(?:stay|work|remain)\\b[^.!?]*\\b(?:for|during|until|through)\\b[^.!?]*\\bopt\\b",
+  `${PLAN_ME}(?:return\\w*|go(?:ing)?|mov(?:e|ing)|head(?:ing)?) (?:back )?(?:to )?(?:home\\b(?! (?:page|office|screen|health|care|with|on time))|my (?:home )?country\\b)`,
+  `${PLAN_ME}(?:return\\w*(?: back)?|(?:go(?:ing)?|mov(?:e|ing)|head(?:ing)?) back) to ${PLAN_COUNTRY}\\b`,
+  `${PLAN_ME}leav(?:e|ing) (?:the )?(?:u\\.?s\\b|usa\\b|united states|america\\b|country\\b)`,
+  `${PLAN_ME}(?:stay|remain|work|be) (?:\\w+ ){0,5}?(?:for|about|only|just|around|until|through|during)\\b[^.!?,;]{0,30}\\b(?:(?:a|one|two|three|few|couple(?: of)?|several|\\d+)(?: more)? (?:years?|months?)|(?:years?|months?) or two|opt|cpt|visa)\\b`,
+  "\\b(?:return\\w*|head(?:ing)?|go(?:ing)?|mov(?:e|ing)|back) (?:back )?(?:to|in) my (?:home )?country\\b(?!['’]s)",
+  `\\bthen (?:return|go|move|head) (?:back )?(?:home\\b|to ${PLAN_COUNTRY}\\b)|\\bi(?: would|['’]d) leave the (?:u\\.?s\\b|united states|country\\b)`,
+  "\\bi\\b[^.!?]*\\b(?:only|just|use)\\b[^.!?]*\\bmy (?:\\w+ )?opt\\b",
+  "\\bi(?:['’]m)?\\b(?: \\w+){0,2} (?:not|\\w+n['’]t|never|no)\\b(?: \\w+){0,3}? (?:stay|remain)\\w* (?:in (?:the )?(?:u\\.?s\\b\\.?|usa|united states|country)|here|with (?:you|the company)) ?(?:for )?(?:long|permanent|forever)",
+  "\\b(?:i|i['’](?:m|ve|ll)|my)\\b(?: \\w+){0,3}? (?:not|\\w+n['’]t|never|no)(?: \\w+){0,6}? (?:h-?1b|visa (?:lottery|petition)|the lottery)\\b",
 ].join("|"), "i");
+/** A text an AI wrote for the user that tells the employer such a plan: refused, with the reason; null when there is none. What the user writes or changes
+ *  by hand is theirs, and is not asked this. */
+const planProblem = (answer: string): { zh: string; en: string; ask?: true } | null => (PLAN_SAID.test(answer)
+  ? { zh: "这段话说出了用户对签证、回国或只待多久的个人打算，不能写给雇主看：删掉这部分再交", en: "This tells the employer the user's own plans about a visa, going home or staying only for a while: take that part out and hand it in again" } : null);
+/** What is wrong with a text an AI wrote: a plan of the user's in it, or anything its facts do not say (answerProblem). */
+export const writtenProblem: typeof answerProblem = (answer, ...rest) => planProblem(answer) ?? answerProblem(answer, ...rest);
 
 /** Fixed rules first; what they leave to the model is kind "ai" with an empty value. */
 export function classify(rows: Raw[], k0: Known, c: Ctx = {}): Question[] {
@@ -2231,9 +2245,7 @@ export function checkDrafts(qs: Question[], answers: { id: string; answer: strin
     if (d.answer && (x.kind === "consent" || (x.kind !== "ai" && ["authorized", "sponsor", "voluntary", "secret"].includes(x.source))))
       return { ...d, problem: { zh: "这一题（同意条款、签名、工作许可、担保或自愿自我认同）只能你自己回答，AI 不能代答", en: "This question (an agreement, a signature, work authorization, sponsorship or self-identification) is the user's own to answer: your AI may not answer it" } };
     if (!d.answer || x.options.length) return d;
-    if (PLAN_SAID.test(d.answer))
-      return { ...d, problem: { zh: "这段话说出了用户对签证、回国或只待多久的个人打算，不能写给雇主看：删掉这部分再交", en: "This tells the employer the user's own plans about a visa, going home or staying only for a while: take that part out and hand it in again" } };
-    const problem = answerProblem(d.answer, d.fact_ids, facts, tools, `${x.label} ${x.description} ${around}`, x.label, employer);
+    const problem = writtenProblem(d.answer, d.fact_ids, facts, tools, `${x.label} ${x.description} ${around}`, x.label, employer);
     if (problem) return { ...d, problem };
     const flags = answerFlagsOf(d.answer, d.fact_ids, facts, tools);
     return flags.length ? { ...d, flags } : d;

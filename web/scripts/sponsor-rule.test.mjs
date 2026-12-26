@@ -119,7 +119,7 @@ test("how long the user means to stay is the user's to answer: never filled, nev
     }
   // questions about the work itself, in like words, are not swept in
   for (const label of ["How long have you worked with Python?", "How long would it take you to learn a new tool?", "How do you plan to stay organized in a remote role?", "Do you plan to stay current with new technology?", "How many years do you have working with SQL?",
-    "How many years would you say you have been working in marketing?", "How long do you typically work with stakeholders before a launch?", "Do you expect to remain enrolled during the internship?", "Can you stay on your feet for 8 hours?", "What would make you want to stay with a company for a long time?"]) assert.notEqual(page(label, ["f1_opt"], false, { type: "textarea", options: [] }).hint?.code, "stay_plan", label);
+    "How many years would you say you have been working in marketing?", "How long do you typically work with stakeholders before a launch?", "Do you expect to remain enrolled during the internship?", "Can you stay on your feet for 8 hours?", "What would make you want to stay with a company for a long time?", "Do you wish to remain in consideration for other roles?", "Why do you want to stay in the analytics field?"]) assert.notEqual(page(label, ["f1_opt"], false, { type: "textarea", options: [] }).hint?.code, "stay_plan", label);
 });
 
 test("the profile's own answer is left alone: the difference is shown with one button, and no reason of the user's goes on a form", () => {
@@ -140,7 +140,14 @@ test("no written answer tells the employer about the user's own visa plans or ho
   const tools = { numbersIn: (s) => s.match(/\d[\d,.]*/g) ?? [], skillsIn: (s) => ["SQL"].filter((x) => s.includes(x)) };
   const qs = [{ id: "q", label: "Where do you see yourself in five years?", kind: "ai", source: "", options: [], description: "", type: "textarea", required: true, value: "" }];
   const problem = (answer) => F.checkDrafts(qs, [{ id: "q", answer, fact_ids: [1], about: "work" }], facts, tools, "", true)[0].problem?.en ?? "";
-  for (const a of ["I am not planning to enter the visa lottery.", "I don't plan to apply for an H-1B.", "Yes, I will return home after my studies.", "After that I want to go back to my home country.", "I only plan to stay for a few months.", "I plan to stay for the length of my OPT."])
+  for (const a of ["I am not planning to enter the visa lottery.", "I don't plan to apply for an H-1B.", "Yes, I will return home after my studies.", "After that I want to go back to my home country.", "I only plan to stay for a few months.", "I plan to stay for the length of my OPT.", "My plan is to return home after graduation.", "I plan to go back to China after I graduate.",
+    "I am going to leave the United States when my program ends.", "I plan to stay about a year.", "I plan to go home after I graduate.",
+    "I only need this job for my OPT year.", "My plan is to work in the U.S. for one year and then head back to China.", "I hope to gain experience here before returning to my home country.", "I have no plans to stay in the U.S. long-term.",
+    "I'm not looking to stay in the United States permanently.", "In five years, I see myself back in my home country running a data team."])
     assert.match(problem(a), /own plans/, a);
-  for (const a of ["I built weekly sales reports in SQL and want to lead that work.", "I want to stay with one team and go deeper in SQL.", "I like to work from the home office."]) assert.doesNotMatch(problem(a), /own plans/, a);
+  // the same for a cover letter and the two "why" answers, and for the app's own fallback sentence (lib/agent.ts uses writtenProblem)
+  assert.match(F.writtenProblem("I plan to go home after I graduate.", [1], facts, tools).en, /own plans/);
+  for (const a of ["I built weekly sales reports in SQL and want to lead that work.", "I want to stay with one team and go deeper in SQL.", "I like to work from the home office.", "I built a model for patients returning home after surgery.", "I built a tool so that nurses go home on time.",
+    "I helped families move back home after a flood.", "When a report broke, I did not go home until it was fixed.", "I only work on one report at a time until it is right.", "I work best early, so I opt for quiet mornings.", "I want to help patients go home sooner.",
+    "I have never wanted to remain long-term in a role where I stop learning.", "I go home with new ideas after every hackathon.", "I plan to go back to SQL for this.", "I would go home each day knowing the reports helped the store teams.", "I would return home from the store with notes on what shoppers asked.", "Before going home I checked each report in SQL."]) assert.doesNotMatch(problem(a), /own plans/, a);
 });

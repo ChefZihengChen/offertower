@@ -152,13 +152,13 @@ writing and the app checking every line against your facts.
   plan is written on no form. Questions that count OPT or CPT as sponsorship or visa support are Yes too; a question
   about today only is answered by whether you may work today. Your saved answer is not changed: it now only filters the
   job library, and Settings and Profile offer to change it with one press. How long you mean to stay is always left to
-  you. A few more wordings of these questions are
+  you, and an answer or cover letter from your AI that tells such a plan is refused. A few more wordings of these questions are
   now recognized for everyone, answered by your own saved answer. Same rules in the extension (0.6.4: reload it in
   `chrome://extensions`).
   身份是 F-1（在读、OPT、STEM OPT）时，申请表问「现在或将来要不要担保」一律答需要，档案里选了「不需要」（比如不打算抽
   H-1B）也一样：OPT、CPT 有期限，而你的打算不会写到任何表上。把 OPT、CPT 也算作担保或签证支持的题同样答需要；只问「现在」
   的题按你眼下能不能工作来答。档案里原来选的不会被改，它现在只管岗位库怎么筛；设置和我的档案里可以一键改。问你打算待
-  多久的题永远留给你。另外多认得了几种问法，对所有身份都有效，按各人
+  多久的题永远留给你；AI 写的回答和求职信里说出这类打算的，也会被退回重写。另外多认得了几种问法，对所有身份都有效，按各人
   自己存的答案来答。插件规则相同（0.6.4，更新后要在 `chrome://extensions` 里重新加载）。
 - Expected salary by your own rule: a place in the posted range (the median, the top, or any percentage of the way up),
   a few percent more or less, a least figure, and what to fill in when no range is posted. Set it in Settings › Your

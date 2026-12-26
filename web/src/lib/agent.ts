@@ -20,7 +20,7 @@ import { cardView, jobOf, packInputs } from "./cards";
 import { json, one, q } from "./db";
 import { readState } from "./refresh-state";
 import { factsOnFile, getFacts, getProfile, stamp } from "./feed";
-import { answerFlagsOf, answerProblem, givenAnswers, legalKind, missingAnswers, SAFE_NOTE, type Form } from "./form";
+import { answerFlagsOf, writtenProblem, givenAnswers, legalKind, missingAnswers, SAFE_NOTE, type Form } from "./form";
 import { planView, plan, skipInterview, stateText } from "./interview";
 import { FUNCTION, PLACES, SEEKING, VISA } from "./labels";
 import { saveSourcedFacts, type NewFact } from "./onboard";
@@ -481,7 +481,7 @@ export async function taskGet(userId: string, id: number, o: { byPage?: boolean 
 const ANSWER_TOOLS = { numbersIn: numbersClaimed, skillsIn, claims: answerClaims, asks: answerAsks, flags: answerFlags };
 /** Would the check below take this written answer? The page's own run asks before it falls back to a sentence of its own. */
 export const answerFits = (facts: Fact[], job: { title?: string | null; company?: string | null }, posting = "") =>
-  (answer: string, factIds: number[]) => !answerProblem(answer, factIds, facts, ANSWER_TOOLS, [job.company, job.title].filter(Boolean).join(" "), "", { company: job.company, posting });
+  (answer: string, factIds: number[]) => !writtenProblem(answer, factIds, facts, ANSWER_TOOLS, [job.company, job.title].filter(Boolean).join(" "), "", { company: job.company, posting });
 
 /** The shape check() can read; anything else is refused before it runs. */
 function shapeProblem(r: unknown): string | null {
@@ -665,7 +665,7 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
     const text = typeof a?.answer !== "string" ? "" : key === COVER_KEY ? bodyOf(a.answer.slice(0, MAX_COVER)) : a.answer.trim().slice(0, 2000);
     const ids = Array.isArray(a?.fact_ids) ? a.fact_ids.filter((n): n is number => Number.isInteger(n)) : [];
     if (!text) continue;
-    const problem = answerProblem(text, ids, facts, ANSWER_TOOLS, around, "", employer);
+    const problem = writtenProblem(text, ids, facts, ANSWER_TOOLS, around, "", employer);
     if (problem) issues.push({ where: key, problem, ...(problem.ask ? { ask: true as const } : {}) });
     short[key] = text;
     rests[key] = ids;
