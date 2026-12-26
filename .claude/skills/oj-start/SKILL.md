@@ -1,6 +1,6 @@
 ---
 name: oj-start
-description: Open JobHunt 第一次使用：体检、读用户的旧简历建好事实库和档案、把经历聊细、交出第一份通用底稿简历，再把申请表常问的题和设置问一遍。用户说"开始"、"start"、"第一次用"、"帮我建档"、"接着建档"，或 `node oj.mjs doctor` 的 next 指向建档时使用。First-run setup: health check, facts from the user's old resume, profile, the experience in detail, first base resume, common form questions and settings.
+description: OfferTower 第一次使用：体检、读用户的旧简历建好事实库和档案、把经历聊细、交出第一份通用底稿简历，再把申请表常问的题和设置问一遍。用户说"开始"、"start"、"第一次用"、"帮我建档"、"接着建档"，或 `node oj.mjs doctor` 的 next 指向建档时使用。First-run setup: health check, facts from the user's old resume, profile, the experience in detail, first base resume, common form questions and settings.
 ---
 
 # 开始：从零到第一份底稿简历

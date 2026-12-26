@@ -1,6 +1,6 @@
-# Contributing to Open JobHunt
+# Contributing to OfferTower
 
-Thank you for helping. Open JobHunt is a job search helper that runs on the user's own computer, for international
+Thank you for helping. OfferTower is a job search helper that runs on the user's own computer, for international
 students and new grads looking for work in the US. Many of its users are not programmers and are under real pressure
 (visa deadlines, a first job in a new country), so two things matter more than any feature: **the app never makes up
 anything about the user**, and **the user's data never leaves their computer** unless they choose an AI tool that sends
@@ -20,8 +20,8 @@ Issues and pull requests are welcome in English or Chinese.
 You need [Node.js](https://nodejs.org/) 20.9 or newer, and Git.
 
 ```bash
-git clone <your fork's address> open-jobhunt
-cd open-jobhunt
+git clone <your fork's address> offertower
+cd offertower
 npm install
 npm run dev
 ```

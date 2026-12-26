@@ -1,4 +1,4 @@
-# Open JobHunt 是怎么拼起来的
+# OfferTower 是怎么拼起来的
 
 [English](architecture.md) · **简体中文**
 

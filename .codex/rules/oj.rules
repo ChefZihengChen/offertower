@@ -1,9 +1,9 @@
-# Lets Codex run the Open JobHunt command (node oj.mjs ...) without asking each time. It only talks to the web app on
+# Lets Codex run the OfferTower command (node oj.mjs ...) without asking each time. It only talks to the web app on
 # 127.0.0.1. Project rules are read once you trust this folder in Codex.
 prefix_rule(
     pattern = ["node", "oj.mjs"],
     decision = "allow",
-    justification = "Open JobHunt: talks only to the local web app on 127.0.0.1",
+    justification = "OfferTower: talks only to the local web app on 127.0.0.1",
     match = [["node", "oj.mjs", "doctor", "--json"], ["node", "oj.mjs", "task", "submit", "3", "result.json"]],
     not_match = [["node", "other.mjs"]],
 )

@@ -44,6 +44,7 @@ test("linkedin, repo url, keys", () => {
   assert.deepEqual(rules("linkedin.com/in/" + "jane-doe-123"), ["linkedin"]);
   assert.deepEqual(rules("linkedin.com/in/sample"), []);
   assert.deepEqual(rules("https://github.com/" + "someone/open-job-hunt"), ["repo-url"]);
+  assert.deepEqual(rules("https://github.com/" + "someone/offertower"), ["repo-url"]);
   assert.deepEqual(rules("key=" + "sk-ant-" + "api03-abcdefghijklmnop"), ["api-key"]);
   assert.deepEqual(rules("AKIA" + "ABCDEFGHIJKLMNOP"), ["api-key"]);
   assert.deepEqual(rules("-----BEGIN RSA " + "PRIVATE KEY-----"), ["private-key"]);

@@ -1,6 +1,6 @@
 ---
 name: oj-prefs
-description: 看、改、加、删 Open JobHunt 的写法清单（简历写法、简答题写法）和档案里的事实条目。用户说"以后简历……"、"每次都……"、"别再写……"、"why company 短一点"、"你记了哪些写法"、"第 2 条不要了"、"恢复默认"、"我还发过一篇论文"、"那条日期写错了"、"那段经历删掉"、"期望薪资是…"、"薪资按中位数填"、"申请表上搬家都填愿意"、"我最早…号能到岗"、"你记了我哪些答案"时使用。View or change the user's writing lists (resume, written answers), the saved answers to common form questions (salary, start date, relocating ...) and their profile facts by talking.
+description: 看、改、加、删 OfferTower 的写法清单（简历写法、简答题写法）和档案里的事实条目。用户说"以后简历……"、"每次都……"、"别再写……"、"why company 短一点"、"你记了哪些写法"、"第 2 条不要了"、"恢复默认"、"我还发过一篇论文"、"那条日期写错了"、"那段经历删掉"、"期望薪资是…"、"薪资按中位数填"、"申请表上搬家都填愿意"、"我最早…号能到岗"、"你记了我哪些答案"时使用。View or change the user's writing lists (resume, written answers), the saved answers to common form questions (salary, start date, relocating ...) and their profile facts by talking.
 ---
 
 # 写法清单和档案条目

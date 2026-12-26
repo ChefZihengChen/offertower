@@ -1,6 +1,6 @@
 ---
 name: oj-tailor
-description: 按一个岗位的 JD 从用户的事实库定制一页英文简历和申请表文字题，交给 Open JobHunt 网页检查。用户说"把要投的都改好"、"tailor all my jobs"、"改简历 #12"、"定制简历"、"tailor"，在对话里贴了一个 JD 或岗位链接要申请材料，或 `node oj.mjs tasks` 里有 tailor 待办时使用。Tailor a one-page US resume and written answers to one job, checked by the web app.
+description: 按一个岗位的 JD 从用户的事实库定制一页英文简历和申请表文字题，交给 OfferTower 网页检查。用户说"把要投的都改好"、"tailor all my jobs"、"改简历 #12"、"定制简历"、"tailor"，在对话里贴了一个 JD 或岗位链接要申请材料，或 `node oj.mjs tasks` 里有 tailor 待办时使用。Tailor a one-page US resume and written answers to one job, checked by the web app.
 ---
 
 # 按岗位定制简历

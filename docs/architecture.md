@@ -1,4 +1,4 @@
-# How Open JobHunt fits together
+# How OfferTower fits together
 
 **English** · [简体中文](architecture.zh-CN.md)
 

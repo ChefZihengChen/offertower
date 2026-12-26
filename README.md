@@ -1,4 +1,4 @@
-# Open JobHunt
+# OfferTower
 
 **English** · [简体中文](README.zh-CN.md)
 
@@ -13,7 +13,7 @@ account and no server: your data stays on your computer.
 > added from a [public data source](#data-sources); you can turn this off. A new install shows **fictional sample jobs**
 > until the first fetch. A browser extension (`extension/`) fills in application forms on Greenhouse, Lever and Ashby
 > (and the basic fields on Workday) with answers from your profile and from
-> your AI, marked for you to check. Open JobHunt never submits an application for you: you press Submit yourself.
+> your AI, marked for you to check. OfferTower never submits an application for you: you press Submit yourself.
 
 **User guide**: [English](docs/guide.md) · [中文](docs/guide.zh-CN.md) (a typical week, how the tags are decided,
 limits, your data, deleting it, troubleshooting)
@@ -61,11 +61,11 @@ support is planned, and Linux is not tested.
   Enter. Then go on from `npm install`.
 
 ```bash
-git clone <repository address> open-jobhunt
+git clone <repository address> offertower
 ```
 
 ```bash
-cd open-jobhunt
+cd offertower
 ```
 
 ```bash
@@ -127,7 +127,7 @@ You can talk to your AI in English or Chinese.
 
 ### Claude Code
 
-1. Open Claude Code **in this project folder** (`cd open-jobhunt`, then run `claude` in the terminal, or open the
+1. Open Claude Code **in this project folder** (`cd offertower`, then run `claude` in the terminal, or open the
    folder in the desktop app).
 2. The first time, it asks whether you trust the folder: choose to trust it. The repository's `.claude/settings.json`
    then lets `node oj.mjs` run without asking each time, and stops the AI from changing the app's code and database
@@ -142,7 +142,7 @@ the background). Both share one progress, so you can change over in the middle.
 
 ### Codex
 
-1. Open Codex in this project folder (Codex in the ChatGPT desktop app, or `cd open-jobhunt` then `codex` in the
+1. Open Codex in this project folder (Codex in the ChatGPT desktop app, or `cd offertower` then `codex` in the
    terminal). It reads `AGENTS.md` in the repository root and the steps in `.agents/skills/`.
 2. Say **start**, then as above.
 3. The first time it runs `node oj.mjs ...`, Codex may ask for permission: allow it. To stop the prompts, trust this
@@ -312,7 +312,7 @@ More in the [user guide's troubleshooting](docs/guide.md#troubleshooting).
 
 ## Disclaimer
 
-- Open JobHunt is an independent open-source project. It is not affiliated with, endorsed by or sponsored by
+- OfferTower is an independent open-source project. It is not affiliated with, endorsed by or sponsored by
   Greenhouse, Lever, Ashby, SmartRecruiters, Workday, Stapply, or any employer whose jobs it shows. Their names are used
   only to say which sites the app works with, and they belong to their owners.
 - The browser extension is a tool for filling in forms by hand, faster. You choose the jobs and start applying yourself;

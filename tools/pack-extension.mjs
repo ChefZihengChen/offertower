@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Packs the browser extension into a zip a person can download, unzip and load ("Load unpacked" in chrome://extensions),
-// named with the extension's version: dist/open-jobhunt-extension-v<version>.zip. Node's own modules only.
+// named with the extension's version: dist/offertower-extension-v<version>.zip. Node's own modules only.
 //
 //   node tools/pack-extension.mjs                 pack the version in extension/manifest.json
 //   node tools/pack-extension.mjs --bump patch    raise the version first (patch, minor or major), then pack
@@ -105,7 +105,7 @@ export function pack({ dir = path.join(ROOT, "extension"), out = path.join(ROOT,
   const files = filesOf(dir);
   const data = zip(files.map((f) => [f, fs.readFileSync(path.join(dir, f))]));
   fs.mkdirSync(out, { recursive: true });
-  const file = path.join(out, `open-jobhunt-extension-v${version}.zip`);
+  const file = path.join(out, `offertower-extension-v${version}.zip`);
   fs.writeFileSync(file, data);
   return { file, version, files, sha256: crypto.createHash("sha256").update(data).digest("hex") };
 }

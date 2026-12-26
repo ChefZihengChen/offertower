@@ -125,11 +125,11 @@ writing and the app checking every line against your facts.
 - Chrome extension that fills Greenhouse, Ashby and Lever application forms from your application pack and marks
   the questions only you can answer. It never clicks Submit.
   Chrome 插件：用申请包填 Greenhouse、Ashby、Lever 的申请表，标出只有你能答的题。它从不点提交。
-- The extension speaks the language of the Open JobHunt app (Chinese or English, switched with the app's `EN` / `中文`
+- The extension speaks the language of the OfferTower app (Chinese or English, switched with the app's `EN` / `中文`
   button), not Chrome's; the form's own questions, options and the answers it types in stay in English. Its settings page
   says which language it uses and how to change it. Workday filling (basic fields, beta) is now on by default; switch it
   off in the extension's settings. Extension 0.6.0: reload it in `chrome://extensions` after updating.
-  插件的字跟 Open JobHunt 网页用同一种语言（中文或英文，用网页右上角的 `EN` / `中文` 切换），不再跟 Chrome 的语言；
+  插件的字跟 OfferTower 网页用同一种语言（中文或英文，用网页右上角的 `EN` / `中文` 切换），不再跟 Chrome 的语言；
   申请表上的题目、选项和填进去的答案保持英文原样。插件设置页写明现在用哪种语言、怎么换。Workday 填表（基础字段，测试版）
   改成默认打开，不想用可以在插件设置里关掉。插件升到 0.6.0，更新后要在 `chrome://extensions` 里重新加载。
 - Extension 0.6.1: a box it left red turns green once you fill it, and red again if you empty it; an answer that was
