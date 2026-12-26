@@ -397,6 +397,11 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
       await shot(page, "library-card-middle-zh");
       await page.locator(`[data-details="${key}"]`).click();
       assert.ok(Math.abs((await middles()).scoreTop - m.scoreTop) < 1, "详情 open: the score stays where it was");
+      // what the score is made of is said in words: no points to add up, nothing about the scale it is shown on (product owner, 2026-12-26)
+      const how = await job(page, X).locator("[data-how-scored]").innerText();
+      assert.match(how, /方向 (很符合|部分符合|不太符合|没有信息|你没限定)/);
+      assert.doesNotMatch(how, /\d|合计|换算|刻度/, how);
+      await shot(page, "library-how-scored-zh");
       await page.locator(`[data-details="${key}"]`).click();
       const skippedLink = () => page.locator("[data-skipped-link]").allInnerTexts();
       const linkBefore = await skippedLink();

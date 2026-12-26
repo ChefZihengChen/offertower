@@ -61,20 +61,27 @@ writing and the app checking every line against your facts.
   your profile (sponsorship need, status, roles, places), best match first, 30 to a page, with each employer's past
   H-1B filing record. Search by title or company; filter by place, sponsorship, direction and level; "Only jobs I
   haven't handled" hides the ones you saved, tailored, applied to or marked "Not a fit" (`todo=1` in the address).
-  There is no daily limit and no daily goal. The match score gives part of the direction points to a job in a direction
-  near one you chose, and is shown on an easier-to-read scale (10 × the square root of the parts added up; same order).
+  There is no daily limit and no daily goal. The way the match score is worked out changed: direction
+  and level count for more, skills for less, and a job in a direction near one you chose counts in part.
   Ships with 50 fictional sample jobs. Add a job by pasting a link
   (Greenhouse, Lever, Ashby) or the posting.
   **岗位库**（"岗位库"页，`/library`）取代了每日列表和搜岗位：所有适合你档案（要不要担保、身份、方向、地点）的在招岗位，
   匹配度从高到低，每页 30 个，显示雇主过去的 H-1B 申报记录。可以搜职位和公司，按地点、担保、方向、级别筛；勾上
   "只看还没处理的"，收藏过、定制过、投过、标了不合适的岗位就不再出现（地址里是 `todo=1`）。没有每日限额，也没有每日目标。
-  匹配分里，和你选的方向相近的岗位也拿一部分方向分；显示的分数换算成更直观的刻度（各项合计开平方乘 10，顺序不变）。
+  调整了匹配分的算法：方向和级别更重，技能轻一些，和你选的方向相近的岗位也算一部分。
   附带 50 个虚构样例岗位。可以贴链接（Greenhouse、Lever、Ashby）或 JD 全文添加岗位。
 - A **Settings** page holds every choice that is not about what the resume says: what the AI and extension may do,
   standard form answers, the AI tool, billing, big-company jobs, email tracking and language. Old `/profile#…` links to
   these still land on the right place; the app's own links and the AI's answers point to `/settings` directly.
   **设置**页放所有和简历内容无关的选项：投递授权、申请表固定答案、AI 工具、AI 怎么付费、大公司岗位、邮件跟踪、语言。
   旧的 `/profile#…` 链接仍会跳到对的位置；网页自己的链接和 AI 收到的网址直接指向 `/settings`。
+- **Applications**: the status of every job you applied to. Optional email tracking (Mac): once you connect it, your own
+  Claude Code or Codex reads your Gmail, read only, and the app updates the statuses, each with an Undo. A daily check can be
+  turned on. The app keeps one sentence, the subject, the date, and the company, job title and key day the
+  email names, never its text.
+  **投递跟进**：投过的岗位都有状态。邮件跟踪可选（Mac）：你连上邮箱后，由你自己的 Claude Code 或 Codex 去看 Gmail，只能看，
+  网页自动改好状态，每处都能撤销；可以打开每天自动看。网页只留一句结论、邮件标题、日期，
+  以及信里说的公司、职位和要紧的日子，不存邮件正文。
 - Chinese and English interface. Without a saved choice, it follows the browser's language (English unless Chinese
   comes first). (#10)
   中英双语界面。没手动选过时跟随浏览器语言（中文排在前面才显示中文，否则英文）。(#10)
@@ -185,9 +192,9 @@ writing and the app checking every line against your facts.
   插件不会把申请包交给别家公司的页面；它显示的链接都经过检查。(#6)
 - Next.js telemetry is turned off. (#5)
   关掉了 Next.js 的匿名使用统计。(#5)
-- CI on every pull request: tests, type check, lint, a privacy scan of files and commit authors, and gitleaks;
-  required anonymous commit identity; optional pre-commit hook; `tools/merge-prs.sh` for anonymous merges. (#3)
-  每个 PR 都跑 CI：测试、类型检查、lint、文件和提交作者的隐私扫描、gitleaks；要求匿名提交身份；可选的提交前钩子；
+- CI: a privacy scan of files and commit authors, and gitleaks, on every pull request; tests, type check and lint after
+  each push to `main`; required anonymous commit identity; optional pre-commit hook; `tools/merge-prs.sh` for anonymous merges. (#3)
+  CI：每个 PR 都跑文件和提交作者的隐私扫描、gitleaks；推到 `main` 后跑测试、类型检查、lint；要求匿名提交身份；可选的提交前钩子；
   `tools/merge-prs.sh` 用来匿名合并。(#3)
 
 ### Docs / 文档 (#1, #5, #9)

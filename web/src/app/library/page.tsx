@@ -25,6 +25,7 @@ import { refreshView } from "@/lib/refresh";
 import { aiTools } from "@/lib/tailor-run";
 import { clockOf, track } from "@/lib/track";
 import { Filters, type Change, type Mine } from "./Filters";
+import { scoreFit } from "@/lib/score-fit";
 import { LibraryList, type Row } from "./LibraryList";
 import { LibraryNav, Waiting } from "./LibraryNav";
 import { resolvePlace } from "./place";
@@ -136,7 +137,9 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
   const stages = result ? await stagesFor(user.id, result.rows.map((r) => r.job_key)) : {};
   const rows: Row[] = (result?.rows ?? []).map((r) => {
     const at = stages[r.job_key];
-    return { ...r, stage: at?.stage ?? null, auto: at?.auto ?? null, chat: !!at?.chat, saved: !!at?.saved, cardId: at?.cardId ?? r.cardId,
+    // the page gets the shown score and words, never the points (lib/score-fit.ts)
+    const parts = { matched_skills: r.score_parts.matched_skills, fit: scoreFit(r.score_parts as Parameters<typeof scoreFit>[0], r, p) };
+    return { ...r, score_parts: parts, stage: at?.stage ?? null, auto: at?.auto ?? null, chat: !!at?.chat, saved: !!at?.saved, cardId: at?.cardId ?? r.cardId,
       // a job from outside data may have no posting date: then it has no age, and it is never "new" (the day it was first seen is
       // only the day the data was downloaded)
       age: daysAgo(locale, listedOn(r)), isNew: r.ats !== "sample" && !r.source && cameLately(r.first_seen), appliedOn: appliedOn(r.applied_at) };

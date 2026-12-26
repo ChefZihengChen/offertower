@@ -136,15 +136,15 @@ test("a job outside the user's directions: 0 direction points when unrelated, an
   const me = M.meOf(p, [{ kind: "project", content: { statement: "SQL and Python" } }], TODAY);
   const j = job({ function: "legal_compliance" });
   const s = M.score(j, p, me, NO_FB, TODAY);
-  assert.equal(s.parts.role, 20, "without the option score() gives such a job 20 (the daily feed's candidates are all in a direction, this one by its second function)");
+  assert.equal(s.parts.role, 23, "without the option score() gives such a job 23 (the daily feed's candidates are all in a direction, this one by its second function)");
   const out = M.score(j, p, me, NO_FB, TODAY, { inDirection: false });
   assert.equal(out.parts.role, 0);
-  assert.equal(out.base, s.base - 20);
-  assert.equal(out.raw, s.raw - 20);
+  assert.equal(out.base, s.base - 23);
+  assert.equal(out.raw, s.raw - 23);
   assert.equal(out.score, M.curveScore(out.raw));
-  assert.deepEqual({ ...out.parts, role: 20, raw: s.raw }, s.parts);
+  assert.deepEqual({ ...out.parts, role: 23, raw: s.raw }, s.parts);
   assert.equal(out.reason.en, s.reason.en);
-  assert.equal(s.parts.role, 20, "the scored object is not changed");
+  assert.equal(s.parts.role, 23, "the scored object is not changed");
 });
 
 test("a job outside the user's directions but near one gets part of the direction points, and the reason says so", () => {
@@ -152,19 +152,19 @@ test("a job outside the user's directions but near one gets part of the directio
   const at = (fn, targets) => { const p = profile(targets); return M.score(job({ function: fn }), p, me(p), NO_FB, TODAY, { inDirection: false }); };
   // a product designer for a user who chose product management: close; for one who chose data analytics: unrelated
   const close = at("design", ["product_management"]);
-  assert.equal(close.parts.role, 18);
+  assert.equal(close.parts.role, 21);
   assert.match(close.reason.zh, /和你选的产品经理方向相近/);
   assert.match(close.reason.en, /Close to product management, a direction you chose/);
   assert.equal(at("design", ["data_analytics"]).parts.role, 0);
   // marketing overlaps data analytics; the nearest of several directions counts (close before overlap)
   const overlap = at("marketing", ["data_analytics"]);
-  assert.equal(overlap.parts.role, 10);
+  assert.equal(overlap.parts.role, 12);
   assert.match(overlap.reason.zh, /和你选的数据分析方向有部分重叠/);
-  assert.equal(at("marketing", ["data_analytics", "communications_content"]).parts.role, 18);
+  assert.equal(at("marketing", ["data_analytics", "communications_content"]).parts.role, 21);
   // both ways round
-  assert.equal(at("product_management", ["design"]).parts.role, 18);
+  assert.equal(at("product_management", ["design"]).parts.role, 21);
   // no direction read from the posting: a little; "other": unrelated
-  assert.equal(at(null, ["data_analytics"]).parts.role, 5);
+  assert.equal(at(null, ["data_analytics"]).parts.role, 6);
   assert.equal(at("other", ["data_analytics"]).parts.role, 0);
   // unrelated, near, close, second, same: in that order
   const p = profile(["product_management"]);
@@ -187,15 +187,15 @@ test("a job in a direction, or a user who chose none, keeps the score match.ts g
   const me = (p) => M.meOf(p, [{ kind: "project", content: { statement: "SQL" } }], TODAY);
   const p = profile(["data_analytics"]);
   const first = M.score(job({ function: "data_analytics" }), p, me(p), NO_FB, TODAY);
-  assert.equal(first.parts.role, 30);
-  assert.deepEqual(M.score(job({ function: "data_analytics" }), p, me(p), NO_FB, TODAY, { inDirection: false }), first, "its own function: 30 either way");
-  // the job's second function: in the direction (the SQL says so), 20
+  assert.equal(first.parts.role, 35);
+  assert.deepEqual(M.score(job({ function: "data_analytics" }), p, me(p), NO_FB, TODAY, { inDirection: false }), first, "its own function: 35 either way");
+  // the job's second function: in the direction (the SQL says so), 23
   const second = M.score(job(), p, me(p), NO_FB, TODAY);
   assert.deepEqual(M.score(job(), p, me(p), NO_FB, TODAY, { inDirection: true }), second);
   const none = profile([]);
   const free = M.score(job(), none, me(none), NO_FB, TODAY);
-  assert.equal(free.parts.role, 15);
-  assert.deepEqual(M.score(job(), none, me(none), NO_FB, TODAY, { inDirection: false }), free, "no direction chosen: 15 whatever the option says");
+  assert.equal(free.parts.role, 18);
+  assert.deepEqual(M.score(job(), none, me(none), NO_FB, TODAY, { inDirection: false }), free, "no direction chosen: 18 whatever the option says");
 });
 
 test("the score never goes below 0 or above 100 and the age points still come off", () => {

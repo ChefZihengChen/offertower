@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { JobButtonsView } from "@/components/JobButtons";
-import { JobDetail, type ScoreParts } from "@/components/JobDetail";
+import { JobDetail } from "@/components/JobDetail";
+import type { ScoreFit } from "@/lib/score-fit";
 import { Place } from "@/components/Place";
 import { SponsorTag } from "@/components/SponsorTag";
 import { companyWord, realCompany } from "@/components/company";
@@ -288,7 +289,7 @@ function LibraryRowView({ locale, row: r, quota, targets, back, reasons, open, o
       </div>
       {open && (
         <div id={detail} className="border-t border-slate-100 bg-slate-50 p-4 sm:pl-[4.75rem]">
-          <JobDetail job={r} inRow matched={matched} locale={locale} insufficient={r.insufficient || r.score == null} parts={sample ? null : (r.score_parts as ScoreParts)} />
+          <JobDetail job={r} inRow matched={matched} locale={locale} insufficient={r.insufficient || r.score == null} fit={sample ? null : (r.score_parts as { fit?: ScoreFit }).fit} />
           <p className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
             <Link href={ownPage} className={`inline-flex min-h-10 items-center sm:min-h-0 ${btn.text}`}>{t("在单独的页面打开", "Open on its own page")}</Link>
             {/* the button goes away with the details: the keyboard goes back to the row's own "详情" */}

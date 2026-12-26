@@ -8,7 +8,7 @@ import type { Locale } from "@/lib/i18n";
 import { pick, tFor } from "@/lib/i18n";
 import { daysAgo, DEGREE, EMPLOYMENT, FUNCTION, lab, OPT_TAG, optWelcome, pay, SENIORITY, SPONSOR, TONE_CLASS, WORKPLACE } from "@/lib/labels";
 import { placeText } from "@/lib/place";
-import { curveScore } from "@/lib/score-curve";
+import type { Fit, Lower, ScoreFit } from "@/lib/score-fit";
 import type { CustomJob, Job, SponsorDetail } from "@/lib/types";
 
 export function SponsorBadge({ status, locale }: { status: string | null | undefined; locale: Locale }) {
@@ -79,37 +79,31 @@ function place(job: Job, locale: Locale) {
 /** The place text already says remote: the workplace label beside it would say it twice. */
 const placeHasRemote = (job: Job, locale: Locale) => job.workplace === "remote" && place(job, locale).includes("Remote");
 
-/** How a match score is made, part by part (lib/match.ts score: direction 30, skills 30, level 20, place 10, major 10, less
- *  what the user's earlier "not a fit" marks on similar jobs, with or without a reason, and the posting's age take off). Only the parts the row was given are listed.
- *  The parts add up to the raw score; the score shown is its curve (lib/score-curve.ts), and the line under the parts says both. */
-export type ScoreParts = { role?: number; skills?: number; level?: number; place?: number; major?: number; penalty?: number; age?: number; raw?: number };
-
-/** The parts added up as match.ts adds them (kept in `raw` since the shown score is a curve of it; worked out for older rows). */
-function rawOf(parts: ScoreParts) {
-  if (typeof parts.raw === "number") return parts.raw;
-  const sum = (parts.role ?? 0) + (parts.skills ?? 0) + (parts.level ?? 0) + (parts.place ?? 0) + (parts.major ?? 0) - (parts.penalty ?? 0);
-  return Math.max(0, Math.round(Math.max(0, Math.min(100, sum))) - (parts.age ?? 0));
-}
-
-function HowScored({ parts, locale }: { parts: ScoreParts; locale: Locale }) {
+/** What the match score looks at, in words (lib/score-fit.ts). */
+function HowScored({ fit, locale }: { fit: ScoreFit; locale: Locale }) {
   const t = tFor(locale);
-  const plus: [string, number | undefined, number][] = [
-    [t("方向", "Direction"), parts.role, 30], [t("技能", "Skills"), parts.skills, 30], [t("级别", "Level"), parts.level, 20],
-    [t("地点", "Place"), parts.place, 10], [t("专业", "Major"), parts.major, 10],
+  const word: Record<Fit, string> = {
+    strong: t("很符合", "strong"), partial: t("部分符合", "partial"), weak: t("不太符合", "weak"), unsaid: t("没有信息", "not stated"), any: t("你没限定", "no preference set"),
+  };
+  const why: Record<Lower, string> = {
+    ugrad: t("岗位只招本科生", "it is for undergraduates only"), marks: t("你标过相似的岗位不合适", "you marked similar jobs not a fit"),
+    old: t("发布超过一个月了", "it was posted over a month ago"), undated: t("没写发布日期", "it has no posting date"),
+  };
+  const rows: [string, Fit, string?][] = [
+    [t("方向", "Direction"), fit.parts.role], [t("级别", "Level"), fit.parts.level], [t("技能", "Skills"), fit.parts.skills], [t("地点", "Place"), fit.parts.place, fit.parts.place === "weak" ? t("不在你选的地点", "not one you chose") : undefined],
+    [t("专业", "Major"), fit.parts.major],
   ];
-  const shown = plus.filter(([, v]) => typeof v === "number");
-  if (!shown.length) return null;
+  const lower = fit.lower.map((k) => why[k]);
   return (
     <section data-how-scored>
-      <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{t("匹配分怎么来的", "How the score is made")}</h4>
+      <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{t("匹配分看什么", "What the score looks at")}</h4>
       <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-700">
-        {shown.map(([k, v, max]) => <li key={k}>{k} <b className="font-medium">{v}</b><span className="text-slate-500">/{max}</span></li>)}
-        {!!parts.penalty && <li>{t("你标过相似的岗位不合适", "You marked similar jobs not a fit")} <b className="font-medium">−{parts.penalty}</b></li>}
-        {!!parts.age && <li>{t("发布得久", "Posted a while ago")} <b className="font-medium">−{parts.age}</b></li>}
+        {rows.map(([k, v, own]) => <li key={k}><span className="text-slate-500">{k}</span> {own ?? word[v]}</li>)}
       </ul>
+      {lower.length > 0 && <p className="mt-1 text-sm text-slate-700">{t(`分数低一些，因为${lower.join("，也因为")}。`, `Scores lower because ${lower.join(" and ")}.`)}</p>}
       <p className="mt-1 text-xs text-slate-500">
-        {t(`各项合计 ${rawOf(parts)}，换算后显示 ${curveScore(rawOf(parts))}（只调整刻度，顺序不变）。估算，只用来排顺序。`,
-          `The parts add up to ${rawOf(parts)}, shown as ${curveScore(rawOf(parts))} (only the scale changes, not the order). An estimate, used only for the order.`)}
+        {t("方向看得最重，其次是级别，再是技能，最后是地点和专业。估算，只用来排顺序。",
+          "Direction counts most, then level, then skills, then place and major. An estimate, used only for the order.")}
       </p>
     </section>
   );
@@ -118,9 +112,9 @@ function HowScored({ parts, locale }: { parts: ScoreParts; locale: Locale }) {
 /** inRow: drawn under the job's own row in the job library, which already shows the score, pay, place, age, reason, company,
  *  title and sponsorship tag: only what the row does not show is drawn (function, level, experience, degree, skills, the
  *  sponsorship evidence, how the score is made, the posting's link). */
-export function JobDetail({ job, custom, score, reason, matched, locale, compact, insufficient, inRow = false, parts, applied, sourceOff }: {
+export function JobDetail({ job, custom, score, reason, matched, locale, compact, insufficient, inRow = false, fit, applied, sourceOff }: {
   job: Job | null; custom?: (CustomJob & CustomPay) | null; score?: number | null; reason?: { zh: string; en: string } | null;
-  matched?: string[]; locale: Locale; compact?: boolean; insufficient?: boolean; inRow?: boolean; parts?: ScoreParts | null;
+  matched?: string[]; locale: Locale; compact?: boolean; insufficient?: boolean; inRow?: boolean; fit?: ScoreFit | null;
   /** already applied: a job from outside data no longer asks to be checked on the company site */
   applied?: boolean;
   /** the user switched the big-company jobs off and this one was kept: it is not updated any more */
@@ -210,7 +204,7 @@ export function JobDetail({ job, custom, score, reason, matched, locale, compact
               <Row label={t("截止日期", "Deadline")}>{job.deadline}</Row>
             </dl>
           </section>
-          {inRow && parts && !insufficient && <HowScored parts={parts} locale={locale} />}
+          {inRow && fit && !insufficient && <HowScored fit={fit} locale={locale} />}
           {/* the link comes from the hiring system or the pipeline's file: only a web address is shown */}
           {/^https?:\/\//i.test(job.url ?? "") && <a href={job.url} target="_blank" rel="noreferrer" className="block w-fit text-sm text-blue-700 underline">{t("看原帖", "View the posting")}</a>}
         </>

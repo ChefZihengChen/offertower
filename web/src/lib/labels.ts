@@ -384,12 +384,12 @@ export function titleOver(title: string | null | undefined) {
 export const STARTER_LEVELS = ["internship", "entry", "junior"];
 export const statesStarter = (j: LevelJob) => STARTER_LEVELS.includes(levelOf(j)) && !titleOver(j.title);
 
-// Level points, out of 20. A posting that states no level ("unclear") is usually a job for experienced people whose
+// Level points, out of 25 (score-weights.ts). A posting that states no level ("unclear") is usually a job for experienced people whose
 // text simply does not say so: it must rank below every stated starter level, for students and graduates alike.
-// 3 still lets such a job reach MIN_SCORE when the direction is the user's (30 + 0 + 3 + 7 + 5 = 45).
+// 4 still lets such a job reach MIN_SCORE when the direction is the user's (35 + 0 + 4 + 7 + 5 = 51).
 const LEVEL_POINTS: Record<string, Record<string, number>> = {
-  student: { internship: 20, entry: 8, junior: 4, unclear: 3 },
-  graduate: { entry: 20, junior: 14, internship: 6, unclear: 3 },
+  student: { internship: 25, entry: 10, junior: 5, unclear: 4 },
+  graduate: { entry: 25, junior: 18, internship: 8, unclear: 4 },
 };
 export const levelPoints = (stage: string, level: string) => (LEVEL_POINTS[stage] ?? LEVEL_POINTS.student)[level] ?? 0;
 
