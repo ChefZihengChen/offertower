@@ -149,36 +149,54 @@ function globWord(w, base) {
 }
 /** Would `cd` work here? (asked of the system itself, which gives up on too many links like the shell does) */
 const canEnter = (d) => { try { fs.accessSync(fs.realpathSync.native(d), fs.constants.X_OK); return fs.statSync(d).isDirectory(); } catch { return false; } };
+/** The words of a command line as the shell would see them: quotes taken off, pieces joined ("my dir"/x.mjs is one word), \\ read. */
+function shellWords(seg) {
+  const out = [];
+  for (const m of seg.matchAll(/(?:"(?:[^"\\]|\\[^])*"|\$?'[^']*'|\\[^]|[^\s"'\\])+/g))
+    out.push(m[0].replace(/"((?:[^"\\]|\\[^])*)"|\$?'([^']*)'|\\([^])/g, (all, d, q, e) => d !== undefined ? d.replace(/\\([$`"\\])/g, "$1") : q ?? e));
+  return out;
+}
+const PREFIX = /^(?:sudo|env|time|command|nohup|nice|exec|export)$/;
+// words of the shell's own language that a command can follow (only in the command itself: in a script file they may be another language's)
+const PREFIX_TOP = /^(?:sudo|env|time|command|nohup|nice|exec|export|builtin|if|then|elif|else|while|until|do|!|\{)$/;
 /** Which words of a text are files read as code or settings (`code`: a script, a `-K` config, a program run by its path, a Makefile) and
  *  which are only data handed to something (`data`). `cd X &&` changes the folder the next words are looked for in. */
-function classify(text, cwd) {
+function classify(text, cwd, top = false) {
   const code = [], data = [];
-  // the folders the command may be in at this point: one, unless a `cd` may fail (then the next command after `;` runs where it was before)
-  let dirs = [cwd], lost = false;
+  // dirs: the folders the command may be in at this point (several when a `cd` may fail or be skipped). been: every folder so far. A file is
+  // looked for in all of them, so a `cd` that is read wrongly here can add a folder but never hide one.
+  // The one exception: right after `cd /full/path &&`, written plainly, the next command runs there or not at all (`sure`).
+  let dirs = [cwd], lost = false, sure = null, bare = cwd;   // bare: the folder by the bare words alone
   const been = new Set(dirs), maybe = new Set();   // maybe: where it is instead when a `cd` was skipped; settled once the chain of && ends
-  const add = (list, w, probe) => { const clean = w.replace(/^[@<>=]+/, ""); if (clean && clean.length < 400) for (const base of dirs) list.push({ w: clean, base, probe }); };
+  const add = (list, w, probe) => { const clean = w.replace(/^[@<>=]+/, ""); if (clean && clean.length < 400) for (const base of sure ? [sure] : been) list.push({ w: clean, base, probe }); };
   const vars = new Map();   // F=c1; curl -K "$F": a name set earlier in the same command
   let before = null;        // the stage before a pipe: `cat c1 | curl -K -` feeds that file to the next one
-  const parts = text.split(/(&&|\|\||[;|\n])/);
+  const parts = text.split(top ? /(&&|\|\||[;|\n]|(?<![>&])&(?![>&]))/ : /(&&|\|\||[;|\n])/);
   for (let p = 0; p < parts.length; p += 2) {
     const piped = p > 0 && parts[p - 1] === "|";
     const prev = before; before = null;
+    if (p > 0 && parts[p - 1] !== "&&") sure = null;
     if (p > 0 && parts[p - 1] !== "&&" && maybe.size) { dirs = [...new Set([...dirs, ...maybe])]; maybe.clear(); }
     const seg = parts[p].replace(/\$\{(\w+)\}|\$(\w+)/g, (all, a, b) => vars.get(a ?? b) ?? all);
-    const toks = seg.replace(/["'`]/g, " ").trim().split(/\s+/).filter(Boolean);
+    const toks = seg.replace(top ? /["'`]|^\s*[({\\]+|\)+\s*$/g : /["'`]/g, " ").trim().split(/\s+/).filter(Boolean);
     let i = 0;
-    while (i < toks.length && (/^\w+=/.test(toks[i]) || /^(?:sudo|env|time|command|nohup|nice|exec|export)$/.test(toks[i]))) i++;
+    while (i < toks.length && (/^\w+=/.test(toks[i]) || (top ? PREFIX_TOP : PREFIX).test(toks[i]))) i++;
     for (const t of toks.slice(0, i)) { const m = /^(\w+)=(.*)$/.exec(t); if (m) vars.set(m[1], m[2]); }
     const head = toks[i];
     if (!head) continue;
     if (head === "cd") {
-      const spaced = /^\s*cd\s+(?:-[LPe@]+\s+)?(?:"([^"]*)"|'([^']*)'|((?:[^\s\\]|\\.)+))/.exec(seg);
-      const to = (spaced?.[1] ?? spaced?.[2] ?? spaced?.[3]?.replace(/\\(.)/g, "$1").replace(/["'`]/g, "")) || "~";
-      // skipped or without effect when it hangs on what came before, sits in a pipe, or is only a line of a heredoc's text
-      if (p > 0 && /^(?:&&|\|\|?)$/.test(parts[p - 1]) || parts[p + 1] === "|" || text.includes("<<")) for (const d of been) maybe.add(d);
-      const next = to === "-" ? [] : dirs.map((d) => expand(to, d));
+      const words = shellWords(seg.replace(/^\s*[({]+|\)+\s*$/g, "").replace(/\d*[<>]+&?\s*\S+/g, " ")), at = words.indexOf("cd");
+      const arg = at < 0 ? undefined : words.slice(at + 1).find((t) => !/^-[LPe@-]+$/.test(t));
+      // where it may go: as the shell reads it, and as the bare words read
+      const to = [...new Set([arg ?? (at < 0 ? "." : "~"), ...(toks[i + 1] && !toks[i + 1].startsWith("-") ? [toks[i + 1]] : [])])].filter((t) => t !== "-");
+      // skipped or without effect when it hangs on what came before, sits in a pipe or the background, or is only a line of a heredoc's text
+      if (p > 0 && /^(?:&&|\|\|?)$/.test(parts[p - 1]) || /^[|&]$/.test(parts[p + 1] ?? "") || text.includes("<<")) for (const d of been) maybe.add(d);
+      const next = to.flatMap((t) => dirs.map((d) => expand(t, d)));
       dirs = [...new Set(next.length && next.every(canEnter) ? next : [...next, ...been])];   // not there, no permission, `cd -`: any folder so far
-      for (const d of dirs) been.add(d);
+      if (toks[i + 1] && !toks[i + 1].startsWith("-")) bare = expand(toks[i + 1], bare);
+      for (const d of [...dirs, bare]) been.add(d);
+      const plainly = top && !/<<|[()]/.test(text) && parts[p + 1] === "&&" && (p === 0 || /^(?:&&|;|\n)$/.test(parts[p - 1])) ? /^\s*cd[ \t]+(\/[\w@%+=:,./-]*)[ \t]*$/.exec(parts[p]) : null;
+      sure = plainly && canEnter(plainly[1]) ? path.resolve(plainly[1]) : null;
       if (been.size > 40) { lost = true; break; }
       continue;
     }
@@ -189,10 +207,9 @@ function classify(text, cwd) {
     before = toks.slice(i + 1).filter((a) => !a.startsWith("-") && !/[<>]/.test(a));
     const base = path.basename(head);
     // a script whose name has a space in it: node "my folder/x.mjs", node my\ folder/x.mjs, "./my folder/x.sh"
-    for (const m of seg.matchAll(/"([^"]*)"|'([^']*)'|((?:[^\s\\"']|\\.)+)/g)) {
-      const w = m[1] ?? m[2] ?? m[3].replace(/\\(.)/g, "$1");
-      if (/\s/.test(w) && /\.(?:[cm]?[jt]s|py|sh|bash|zsh|rb|pl|php|lua)$/.test(w) && (INTERP.test(head) || !seg.slice(0, m.index).trim())) add(code, w);
-    }
+    if (INTERP.test(head) || /^\s*["'\\.~/\w-]*["'\\]/.test(seg)) shellWords(seg).forEach((w, k) => {
+      if (/\s/.test(w) && /\.(?:[cm]?[jt]s|py|sh|bash|zsh|rb|pl|php|lua)$/.test(w) && (k === 0 || INTERP.test(head))) add(code, w);
+    });
     const reads = /^(?:curl|wget)$/.test(base) && args.some((a, j) => CONFIG_FLAG.test(a) && args[j + 1] === "-" || /^-[A-Za-z]*K$/.test(a) && args[j + 1] === "-" || /^-[A-Za-z]*K-$/.test(a) || a === "--config=-");
     let ownFile = false;
     if (head.includes("/")) add(code, head);                                   // run by its path (relative or absolute)
@@ -390,6 +407,8 @@ function onlyRunsOj(command, cwd) {
  *  be read, is too big, or there are too many or too deep: then it cannot be judged. Committed, unchanged project files are skipped. */
 function namedFiles(command, cwd) {
   const texts = [], dataTexts = [], seen = new Set(), plain = onlyRunsOj(command, cwd) && shippedIntact();
+  // a copy without git, oj.mjs as shipped, and nothing else is run: no file of the command is code
+  if (plain) return { texts, dataTexts, trouble: null, edited: [] };
   let trouble = null;
   // does the command itself write this file (a redirect, tee, cp, mv, a heredoc into it)? then what is in it now says nothing
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&");
@@ -438,7 +457,7 @@ function namedFiles(command, cwd) {
     }
   };
   const visit = (text, base, depth) => {
-    const { code, data, lost } = classify(text, base);
+    const { code, data, lost } = classify(text, base, depth === 0);
     if (lost) { trouble = "too many folders"; return; }
     // a file that loads other files: import "./r.mjs", import("./r"), require('./r'), from "./r", source r.sh, a quoted name of a script
     if (depth > 0) {
@@ -457,7 +476,6 @@ function namedFiles(command, cwd) {
           try { st = fs.statSync(p); } catch { continue; }
           if (!st.isFile()) continue;
           if (isCommittedAsIs(p)) { if (role === "code") follow(p); if (trouble) return; continue; }
-          if (plain && isProjectOj(p)) continue;   // a copy without git, oj.mjs as shipped, and nothing else is run
           if (role === "code" && depth >= MAX_DEPTH) { trouble = "files within files go too deep"; return; }
           const t = read(p, st, role);
           if (trouble) return;
@@ -636,7 +654,9 @@ async function main() {
     if (r.stderr) process.stderr.write(r.stderr);
     if (r.error?.code === "ETIMEDOUT") { queue(String(input?.tool_name ?? ""), "files_unreadable"); return answer("deny", REASON_SLOW); }
     if (r.status === 0 && r.stdout === "allow\n") return answer("allow");
-    if (r.status === 0 && r.stdout.startsWith("{")) { process.stdout.write(r.stdout); return process.exit(0); }
+    let said = null;
+    try { said = r.status === 0 ? JSON.parse(r.stdout).hookSpecificOutput : null; } catch { /* cut off */ }
+    if (said?.permissionDecision === "deny") return answer("deny", String(said.permissionDecisionReason ?? REASON_BROKEN));
     // it could not run or broke off. A long text is refused without looking at it (looking could take too long again), and so is a script
     const [d, why] = raw.length > 50_000 || RUNS_CODE.test(String(input?.tool_input?.command ?? "")) ? ["deny", REASON_BROKEN] : failedAnswer(input);
     return d === "deny" ? answer("deny", why) : answer("allow");

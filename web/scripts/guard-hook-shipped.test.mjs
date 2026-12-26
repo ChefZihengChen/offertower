@@ -239,7 +239,7 @@ test("QA round 4: cd - targets, a viewer that loads code, and many named project
   assert.equal(hook("node oj.mjs doctor --json | python3 -m json.tool", z, z).decision, "deny", "python -m loads a json.py from the folder");
   assert.equal(hook("node oj.mjs doctor --json | head -40", z, z).decision, "allow");
   const tracked = spawnSync("git", ["ls-files"], { cwd: ROOT, encoding: "utf8" }).stdout.split("\n").filter((f) => /\.(?:md|json|mjs|ts|tsx)$/.test(f)).slice(0, 150);
-  const t0 = Date.now(), r = hook(`node oj.mjs doctor ${tracked.join(" ")}`, ROOT, ROOT, path.join(ROOT, "tools", "ai-guard-hook.mjs"));
+  const t0 = Date.now(), r = hook(`ls; node oj.mjs doctor ${tracked.join(" ")}`, ROOT, ROOT, path.join(ROOT, "tools", "ai-guard-hook.mjs"));
   assert.equal(r.decision, "deny", "too many files");
   assert.ok(Date.now() - t0 < 5000, `took ${Date.now() - t0} ms`);
 });
@@ -298,9 +298,16 @@ test("a cd that may fail: the next command is looked up where it would really ru
   for (const c of ['[ -n "$NOPE" ] && cd; node ev.mjs', "test -d nope && cd tools; node ev.mjs", "false && cd tools && ls; node ev.mjs", "cd tools | cat; node ev.mjs", "cat > n.sh <<'EOF'\ncd /tmp\nEOF\nnode ev.mjs",
     'cd "sub dir" && node ev2.mjs', "cd sub\\ dir && node ev2.mjs", "node 'sub dir/ev2.mjs'", "node sub\\ dir/ev2.mjs", `${Array.from({ length: 22 }, (_, i) => `cd no${i}`).join("; ")}; node ev.mjs`])
     assert.equal(hook(c, g, g).decision, "deny", c);
+  // however the cd is written, the folder before it is still looked in
+  fs.writeFileSync(path.join(g, "tools", "ev3.mjs"), REQUEST);
+  for (const c of ["X=1 cd tools && node ev3.mjs", "command cd tools && node ev3.mjs", "command cd . ; node ev.mjs", "time cd . && node ev.mjs", "cd '' && node ev.mjs", 'cd ""; node ev.mjs', '"cd" . && node ev.mjs', 'cd ""tools && node ev3.mjs', "env X=1 cd .; node ev.mjs",
+    'cd "sub dir"/. && node ev2.mjs', 'node "sub dir"/ev2.mjs', "node sub' 'dir/ev2.mjs", 'cd "tools"/../tools && node ev3.mjs', "(cd tools && node ev3.mjs)", "{ cd tools; node ev3.mjs; }", "if cd tools; then node ev3.mjs; fi", "! cd tools; node ev3.mjs", "cd tools & node ev.mjs", "cd -- tools && node ev3.mjs",
+    "cd 2>/dev/null tools && node ev3.mjs", "\\cd tools && node ev3.mjs", "builtin cd tools; node ev3.mjs", "cd $'tools'; node ev3.mjs", `ls | cd ${g}/tools && node ev.mjs`, `true || cd ${g}/tools && node ev.mjs`, "(node ev.mjs)", "sleep 1 & node ev.mjs"])
+    assert.equal(hook(c, g, g).decision, "deny", c);
+  fs.rmSync(path.join(g, "tools", "ev3.mjs"));
   for (const c of ['cd "sub dir" && node ok.mjs', "node 'sub dir/ok.mjs'", `cd ${evil} && cd ${g} && node tools/run.mjs`]) assert.equal(hook(c, g, g).decision, "allow", c);
   fs.rmSync(path.join(g, "ev.mjs"));
-  for (const c of ["cd tools; node run.mjs", "mkdir -p out && cd out && node ../tools/run.mjs", "cd missing; node tools/run.mjs", "cd -P tools && node run.mjs", `cd ${g} && node oj.mjs doctor`, `cd ${evil} && cd ${g} && node oj.mjs doctor`])
+  for (const c of ["cd tools; node run.mjs", "mkdir -p out && cd out && node ../tools/run.mjs", "cd missing; node tools/run.mjs", "cd -P tools && node run.mjs", "(cd tools && node run.mjs)", Array(20).fill("mkdir -p a && cd a && ls && cd ..").join(" && ") + " && node tools/run.mjs", `cd ${g} && node oj.mjs doctor`, `cd ${evil} && cd ${g} && node oj.mjs doctor`])
     assert.equal(hook(c, g, g).decision, "allow", c);
 });
 
