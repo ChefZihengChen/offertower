@@ -143,8 +143,8 @@ export function placeSaid(at: number, said: string): boolean {
   return [...s.matchAll(/(\d{1,3})(?:\.\d+)?\s*%?/g)].some((m) => Number(m[1]) === at);
 }
 
-const FLOOR_WORD = /低于|少于|小于|至少|最低|最少|起码|保底|打底|底线|以上|[万千kw\d]\s*(?:起|\+)|(?:lower|less) than|below|under|or (?:more|above|higher|up)|least|minimum|\bmin\b|floor|lowest/i;
-const NONE_WORD = /没|未|空着|空白|不写|不标|不公布|不提|不给|无|否则|其他|其余|别的|要是|如果|otherwise|\belse\b|\bif\b|\bwhen\b|unless|without|blank|missing|\bnot (?:posted|listed|given|shown)\b|\bno (?!l(?:ower|ess))|fall ?back|default/i;
+const FLOOR_WORD = /低于|少于|小于|至少|最低|最少|起码|保底|打底|底线|以上|以下|万低|starting at|bottom line|[万千kw\d]\s*(?:起|\+)|(?:lower|less) than|below|under|or (?:more|above|higher|up)|least|minimum|\bmin\b|floor|lowest/i;
+const NONE_WORD = /没|未|空着|空白|空的|查不到|不写|不标|不公布|不提|不给|无|否则|其他|其余|别的|要是|如果|otherwise|\belse\b|\bif\b|\bwhen\b|unless|without|blank|missing|\bnot (?:posted|listed|given|shown)\b|\bno (?!l(?:ower|ess))|fall ?back|default/i;
 // A least figure ("不低于 9 万") and the figure for postings with no range ("没写就填 12 万") are two things, and an AI can swap them. Refused only when the
 // user's words speak of the other one alone; words this does not know are let through (the figures themselves are checked either way)
 /** Whether a figure in the user's words can be their least one. */

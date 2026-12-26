@@ -91,6 +91,11 @@ test("words that look past today make it Yes on F-1; a question that could be re
     const q = F.classify([{ id: "q", label, type: "select", required: true, options: ["Yes", "No"], section: "", description: "", legal: { kind: "need_sponsor", when: "now" } }], k, { country: "US" })[0];
     assert.notEqual(q.value, "No", label);
   }
+  // "now only" in words the rules do not know: the AI's reading alone gives no Yes either
+  for (const label of ["Do you need sponsorship at the moment?", "Do you require immediate visa sponsorship?", "Do you need sponsorship at the present time?"]) {
+    const q = F.classify([{ id: "q", label, type: "select", required: true, options: ["Yes", "No"], section: "", description: "", legal: { kind: "need_sponsor", when: "now" } }], k, { country: "US" })[0];
+    assert.equal(q.value, "", label);
+  }
 });
 
 test("the other statuses are answered as before: by the user's own 'needs sponsorship'", () => {
@@ -143,11 +148,16 @@ test("no written answer tells the employer about the user's own visa plans or ho
   for (const a of ["I am not planning to enter the visa lottery.", "I don't plan to apply for an H-1B.", "Yes, I will return home after my studies.", "After that I want to go back to my home country.", "I only plan to stay for a few months.", "I plan to stay for the length of my OPT.", "My plan is to return home after graduation.", "I plan to go back to China after I graduate.",
     "I am going to leave the United States when my program ends.", "I plan to stay about a year.", "I plan to go home after I graduate.",
     "I only need this job for my OPT year.", "My plan is to work in the U.S. for one year and then head back to China.", "I hope to gain experience here before returning to my home country.", "I have no plans to stay in the U.S. long-term.",
-    "I'm not looking to stay in the United States permanently.", "In five years, I see myself back in my home country running a data team."])
+    "I'm not looking to stay in the United States permanently.", "In five years, I see myself back in my home country running a data team.",
+    "I don't plan to stay in the United States.", "I do not want to stay in the U.S. after graduation.", "I would like to go home after a year.", "I'm only looking for a one-year role before I go home.", "I am only here temporarily and will go home next year.",
+    "I will only be in the United States for twelve months.", "I am hoping to spend a year in the U.S. before I return home.", "I never plan to apply for a green card or an H-1B.", "My plan after graduation is to return home.", "I am leaving the United States after my program.",
+    "I'd like to return to China after my OPT.", "I have decided to return to China after graduation.", "My long-term goal is to return to Korea and start my own company.", "I have no intention of staying in the United States after my program.", "I plan to go back to Shanghai once my OPT is over.", "I plan to stay one year."])
     assert.match(problem(a), /own plans/, a);
   // the same for a cover letter and the two "why" answers, and for the app's own fallback sentence (lib/agent.ts uses writtenProblem)
   assert.match(F.writtenProblem("I plan to go home after I graduate.", [1], facts, tools).en, /own plans/);
   for (const a of ["I built weekly sales reports in SQL and want to lead that work.", "I want to stay with one team and go deeper in SQL.", "I like to work from the home office.", "I built a model for patients returning home after surgery.", "I built a tool so that nurses go home on time.",
     "I helped families move back home after a flood.", "When a report broke, I did not go home until it was fixed.", "I only work on one report at a time until it is right.", "I work best early, so I opt for quiet mornings.", "I want to help patients go home sooner.",
-    "I have never wanted to remain long-term in a role where I stop learning.", "I go home with new ideas after every hackathon.", "I plan to go back to SQL for this.", "I would go home each day knowing the reports helped the store teams.", "I would return home from the store with notes on what shoppers asked.", "Before going home I checked each report in SQL."]) assert.doesNotMatch(problem(a), /own plans/, a);
+    "I have never wanted to remain long-term in a role where I stop learning.", "I go home with new ideas after every hackathon.", "I plan to go back to SQL for this.", "I would go home each day knowing the reports helped the store teams.", "I would return home from the store with notes on what shoppers asked.", "Before going home I checked each report in SQL.",
+    "I will be available for about three months this summer.", "I hope to work on pricing during my first few months.", "I will work through the backlog in my first two months.", "I'm hoping to be with a team for several years.", "Back in my home country, I ran a tutoring group.",
+    "I went back to my home country for a summer internship at a bank.", "I want to stay and grow with one team."]) assert.doesNotMatch(problem(a), /own plans/, a);
 });

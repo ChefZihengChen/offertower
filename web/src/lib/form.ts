@@ -1424,7 +1424,8 @@ function legalCore(label: string, id: string, k: Known, c: Ctx, description = ""
   if (!known) {
     const r = answerSeen(seen, status, k, label, flat);
     // (on F-1 "now only" turns the answer round: that reading is taken from the question's own words, never from the AI's)
-    if (r.hint === "f1_now") return { v: "", hint: "f1_when" };
+    // (and one it reads as "now only" in words these rules do not know, "at the moment", is not turned into a Yes either)
+    if (r.hint === "f1_now" || (isF1(status) && seen.intent !== "authorized" && seen.scope === "now" && r.v && !SAYS_LATER.test(flat))) return { v: "", hint: "f1_when" };
     return r.v && !r.hint ? { ...r, hint: "ai_read" } : r;
   }
   return answerSeen(seen, status, k, label, flat, wide);
@@ -1769,23 +1770,32 @@ const STAY_PLAN = new RegExp([
 // "What would make you want to stay with a company?" asks what the user likes in one, not how long they mean to stay
 const STAY_CULTURE = /^\s*why do you want to (?:stay|remain) in (?!the (?:u\.?s|usa|united states|country)\b)|^\s*what\b[^?]*\b(?:make|makes|made|motivat\w+|encourag\w+|convince\w*)\b/i;
 // what no text an AI writes says to an employer: that the user will not try for an H-1B, goes home or leaves the country afterwards, or means to stay
-// only for a while. It is the user who goes or stays ("I plan to ...", "my plan is to ..."), not somebody the sentence tells about ("so that nurses go home on time")
-const PLAN_ME = "\\b(?:i(?:['’]ll| will| (?:only |just |also |really |do not |don['’]t |eventually )?(?:plan|intend|want|hope|expect|wish)|(?: am|['’]m) (?:only |just |also |not |eventually )?(?:going|planning|hoping|intending|expecting|looking))|my (?:\\w+ )?(?:plan|goal|hope|intention|wish) is)(?: (?:to|on|only|just|then|eventually|later|probably|likely|not|be))* ";
-const PLAN_COUNTRY = "(?:china|india|taiwan|hong kong|(?:south )?korea|japan|vietnam|thailand|indonesia|malaysia|singapore|the philippines|nepal|bangladesh|pakistan|sri lanka|iran|turkey|nigeria|ghana|kenya|brazil|mexico|colombia|canada|the uk|france|germany|italy|spain|asia|europe|africa)";
+// only for a while. A backstop: the skills already tell the AI not to write it, and no list of wordings is complete. It is the user who goes or stays ("I plan
+// to go home", "my goal is to return to ..."), not somebody the sentence tells about ("so that nurses go home on time"), and not in the past ("I went back")
+const PLAN_USA = "(?:in |from )?(?:the )?(?:u\\.?s\\b\\.?|usa\\b|united states\\b|america\\b|country\\b)";
+const PLAN_ME = "\\b(?:i|my|i['’](?:m|ll|d|ve))\\b[^.!?;]*?(?:\\b(?:will|plan\\w*|intend\\w*|intention|(?<!\\bdid not |\\bdidn['’]t )want|hop(?:e|ing)|expect\\w*|wish|aim|(?:would|['’]d) (?:like|love)|going|looking|decided|goal|leaving)|['’]ll|\\bis|\\bthen)(?: (?:to|of|on|only|just|then|be|eventually|later|probably|likely|not|soon|back))* ";
+const PLAN_GO = "(?:return(?:ing)?|go(?:ing)?|mov(?:e|ing)|head(?:ing)?)";
+const PLAN_COUNTRY = "(?:china|india|taiwan|hong kong|(?:south )?korea|japan|vietnam|thailand|indonesia|malaysia|singapore|the philippines|nepal|bangladesh|pakistan|sri lanka|iran|turkey|nigeria|ghana|kenya|brazil|mexico|colombia|canada|the uk|france|germany|italy|spain|asia|europe|africa|beijing|shanghai|shenzhen|guangzhou|hangzhou|chengdu|nanjing|wuhan|taipei|seoul|tokyo|mumbai|delhi|new delhi|bangalore|bengaluru|hyderabad|chennai|pune|kolkata|hanoi|bangkok|jakarta)";
+const PLAN_HOME = "home\\b(?! (?:page|office|screen|health|care|with|on time|each|every))";
+const PLAN_WHILE = "\\b(?:a|an|one|two|three|four|five|six|twelve|few|couple(?: of)?|\\d+)(?: more)? (?:years?|months?)\\b|\\b(?:opt|cpt|visa)\\b";
 const PLAN_SAID = new RegExp([
-  `${PLAN_ME}(?:return\\w*|go(?:ing)?|mov(?:e|ing)|head(?:ing)?) (?:back )?(?:to )?(?:home\\b(?! (?:page|office|screen|health|care|with|on time))|my (?:home )?country\\b)`,
-  `${PLAN_ME}(?:return\\w*(?: back)?|(?:go(?:ing)?|mov(?:e|ing)|head(?:ing)?) back) to ${PLAN_COUNTRY}\\b`,
-  `${PLAN_ME}leav(?:e|ing) (?:the )?(?:u\\.?s\\b|usa\\b|united states|america\\b|country\\b)`,
-  `${PLAN_ME}(?:stay|remain|work|be) (?:\\w+ ){0,5}?(?:for|about|only|just|around|until|through|during)\\b[^.!?,;]{0,30}\\b(?:(?:a|one|two|three|few|couple(?: of)?|several|\\d+)(?: more)? (?:years?|months?)|(?:years?|months?) or two|opt|cpt|visa)\\b`,
-  "\\b(?:return\\w*|head(?:ing)?|go(?:ing)?|mov(?:e|ing)|back) (?:back )?(?:to|in) my (?:home )?country\\b(?!['’]s)",
-  `\\bthen (?:return|go|move|head) (?:back )?(?:home\\b|to ${PLAN_COUNTRY}\\b)|\\bi(?: would|['’]d) leave the (?:u\\.?s\\b|united states|country\\b)`,
+  `${PLAN_ME}${PLAN_GO} (?:back )?(?:to )?${PLAN_HOME}`,
+  `${PLAN_ME}(?:return(?:ing)?(?: back)?|${PLAN_GO} back(?: to my family)?|mov(?:e|ing)|head(?:ing)?) (?:to|in) (?:mainland |p\\.?r\\.? )?${PLAN_COUNTRY}\\b`,
+  `\\bi\\b[^.!?]*\\b(?:would|then|before(?: i)?) (?:return(?:ing)?|${PLAN_GO} back) to ${PLAN_COUNTRY}\\b`,
+  `\\b(?:years?|months?|role|job|experience|${PLAN_USA}) before (?:i )?${PLAN_GO} (?:back )?(?:to )?${PLAN_HOME}`,
+  `\\b${PLAN_GO} (?:back )?to my (?:home )?country\\b(?!['’]s)|\\b(?:see|picture|imagine) myself (?:\\w+ ){0,2}in my (?:home )?country\\b`,
+  `\\bi(?:['’]\\w+)?(?: (?!who\\b|that\\b)\\w+){0,5} leav(?:e|ing) (?:the )?(?:u\\.?s\\b|usa\\b|united states\\b|america\\b|country\\b)`,
+  // staying for a while only, or not at all
+  `${PLAN_ME}(?:stay|remain|(?:be|work) (?:here|${PLAN_USA}))[^.!?,;]{0,30}?(?:${PLAN_WHILE})`,
+  `\\bi\\b[^.!?;]*\\bspend\\w* [^.!?,;]{0,15}(?:years?|months?) ${PLAN_USA}`,
+  "\\bi(?: am|['’]m) only here\\b",
   "\\bi\\b[^.!?]*\\b(?:only|just|use)\\b[^.!?]*\\bmy (?:\\w+ )?opt\\b",
-  "\\bi(?:['’]m)?\\b(?: \\w+){0,2} (?:not|\\w+n['’]t|never|no)\\b(?: \\w+){0,3}? (?:stay|remain)\\w* (?:in (?:the )?(?:u\\.?s\\b\\.?|usa|united states|country)|here|with (?:you|the company)) ?(?:for )?(?:long|permanent|forever)",
-  "\\b(?:i|i['’](?:m|ve|ll)|my)\\b(?: \\w+){0,3}? (?:not|\\w+n['’]t|never|no)(?: \\w+){0,6}? (?:h-?1b|visa (?:lottery|petition)|the lottery)\\b",
+  `\\bi(?:['’]\\w+)?(?: \\w+){0,2} (?:not|\\w+n['’]t|never|no)\\b(?: \\w+){0,4}? (?:stay|remain)\\w* (?:(?:\\w+[- ]){0,3}?(?:in the (?:u\\.?s\\b|usa\\b|united states\\b|country\\b))|(?:here|with (?:you|the company)) (?:for )?(?:long|permanent|forever))`,
+  "\\b(?:i|i['’](?:m|ve|ll)|my)\\b(?: \\w+){0,3}? (?:not|\\w+n['’]t|never|no)(?: \\w+){0,9}? (?:h-?1b|visa (?:lottery|petition)|the lottery)\\b(?! (?:data|wage|process|record|file|public|disclosure))",
 ].join("|"), "i");
 /** A text an AI wrote for the user that tells the employer such a plan: refused, with the reason; null when there is none. What the user writes or changes
  *  by hand is theirs, and is not asked this. */
-const planProblem = (answer: string): { zh: string; en: string; ask?: true } | null => (PLAN_SAID.test(answer)
+const planProblem = (answer: string): { zh: string; en: string; ask?: true } | null => (PLAN_SAID.test(answer.replace(/\bu\.\s?s\.(?:a\.)?/gi, "US "))
   ? { zh: "这段话说出了用户对签证、回国或只待多久的个人打算，不能写给雇主看：删掉这部分再交", en: "This tells the employer the user's own plans about a visa, going home or staying only for a while: take that part out and hand it in again" } : null);
 /** What is wrong with a text an AI wrote: a plan of the user's in it, or anything its facts do not say (answerProblem). */
 export const writtenProblem: typeof answerProblem = (answer, ...rest) => planProblem(answer) ?? answerProblem(answer, ...rest);
