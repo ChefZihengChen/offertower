@@ -56,7 +56,12 @@ test("missing dates: only of a degree, and not once the user left them out", () 
   assert.deepEqual(missingDates(edu("M.S.", { role: "M.S." })), ["start", "end"]);
   assert.deepEqual(missingDates(edu("M.S.", { role: "M.S.", end: "2026-12", no_dates: ["start"] })), []);
   assert.deepEqual(missingDates(edu("GPA 3.8", { role: "GPA" })), []);
-  assert.deepEqual(missingDates(fact("experience", "Intern")), []);
+  assert.deepEqual(missingDates(fact("experience", "Intern")), [], "no employer: not a job one can ask about");
+  assert.deepEqual(missingDates(fact("experience", "Lead", { org: "KSGR", end: "present" })), ["start"]);
+  assert.deepEqual(missingDates(fact("experience", "Lead", { org: "KSGR", start: "2024", end: "2025" })), [], "the year alone is fine for a job");
+  assert.equal(majorOf(edu("B.A.", { role: "B.A. in Communication, minor in Spanish" })), "Communication");
+  assert.equal(majorOf(edu("B.A.", { role: "B.A. in Communication with a minor in Spanish" })), "Communication");
+  assert.equal(majorOf(edu("本科", { role: "传播学本科，辅修西班牙语" })), "传播学");
 });
 
 const J1 = fact("experience", "Data Analyst Intern at Northwind Foods", { org: "Northwind Foods", role: "Data Analyst Intern", start: "2024-06", end: "2024-08" }, 101);

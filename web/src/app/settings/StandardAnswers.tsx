@@ -8,8 +8,8 @@ import { VOLUNTARY, VOLUNTARY_KEYS, type VoluntaryAnswers, type VoluntaryKey } f
 
 // "申请表固定答案": the questions most US forms repeat. Work authorization and
 // sponsorship are only shown here, as the form rules will answer them (legal comes from legalFillOf in
-// app/apply/form-pack.ts); they are changed under "What you look for". The voluntary ones are set here and stay between
-// this page and the extension: the user's AI neither reads nor changes them.
+// app/apply/form-pack.ts); they are changed under "What you look for". The voluntary ones are set here (or told to the
+// user's AI, which hands them in); what is on file stays between this page and the extension: no AI is shown it.
 export function StandardAnswers({ locale, legal, visa, f1Work, needsSponsor, voluntary, chosen }: {
   locale: Locale; legal: { authorized: string; sponsor: string }; visa: string | null; f1Work: string | null; needsSponsor: boolean | null; voluntary: VoluntaryAnswers;
   /** the voluntary questions the user has answered (lib/setup.ts voluntaryAnswered); the others say so instead of showing "Prefer not to say" as if picked */
@@ -65,7 +65,7 @@ export function VoluntaryFields({ locale, voluntary, chosen }: { locale: Locale;
         "A question is filled only when the form has an option that says exactly your answer, and it is marked in yellow for you to look over before you submit; one with no such option is left to you. Other questions of this kind that are not listed here are answered \"Prefer not to say\" only when the form offers that option.")}</p>
       <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-500">
         <li>{t("这些题是自愿的，选「不愿透露」不影响你的申请。", "These are voluntary. \"Prefer not to say\" does not affect your application.")}</li>
-        <li>{t("答案只存在这台电脑上，只用来准备和填写申请表。你的 AI 看不到，也改不了。", "Your answers stay on this computer and are used only to prepare and fill forms. Your AI cannot see or change them.")}</li>
+        <li>{t("答案只存在这台电脑上，只用来准备和填写申请表。存好的答案不给你的 AI 看；你在对话里说的，会经过它。", "Your answers stay on this computer and are used only to prepare and fill forms. Your AI is not shown what is saved; what you say in a chat passes through it.")}</li>
       </ul>
     </div>
   );

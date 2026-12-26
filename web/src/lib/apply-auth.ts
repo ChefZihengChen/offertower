@@ -17,6 +17,9 @@ export function applyAuthChosen(onboarding: unknown): boolean {
   return o.apply_style === "fast" || o.apply_style === "careful" || o.apply_style === "hands_off";
 }
 
+/** Would this value allow more than what is in force? Only the user's own click may do that (lib/apply-auth-cmd.ts). */
+export const raises = (onboarding: unknown, to: ApplyAuth): boolean => to === "fill" && applyAuth(onboarding) !== "fill";
+
 /** The authorization in force, from a profile's onboarding object. The one place that reads apply_auth / apply_style.
  *  - a valid apply_auth wins; apply_style is not looked at once the user has saved one;
  *  - an apply_auth that is not valid (a value we do not know, "submit" included) is "materials";

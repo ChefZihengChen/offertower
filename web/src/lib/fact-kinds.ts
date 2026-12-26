@@ -32,3 +32,8 @@ export function resolveCategory(kind: string, name: unknown, own: string[] = [])
   if (fixed) return { ok: true, kind: fixed, category: null };
   return { ok: true, kind: "other", category: own.find((o) => key(o) === key(text)) ?? text };
 }
+
+// Why the user wants this kind of work, in their own words (asked once in onboarding: lib/interview.ts "motivation"). Kept as a fact of a kind of its own, so
+// that a cover letter or a "why" answer can rest on it like on any other fact; it is never printed on a resume (lib/resume.ts check).
+export const MOTIVATION = { zh: "求职动机", en: "Motivation" } as const;
+export const isMotivation = (f: { content: { category?: string | null } }) => /^(求职动机|motivation)$/i.test((f.content.category ?? "").trim());

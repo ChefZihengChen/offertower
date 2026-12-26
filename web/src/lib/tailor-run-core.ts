@@ -172,7 +172,7 @@ export const fixInput = (t: TailorTask, draft: DraftBody, problems: Problem[]) =
 
 /** The reviewer's rules: the review part of REVIEW_RULES, without what the writer does with the outcome. */
 export const reviewerSystem = (t: TailorTask) =>
-  `You review a resume draft against the user's facts. You have no tools. ${t.review_rules.split("A line that says more goes back")[0].trim()}\n`
+  `You review a resume draft against the user's facts. You have no tools. ${t.review_rules.split("A line that says more goes back")[0].replace(/^Before you submit, hand the draft[^]*?It reviews /, "Review ").trim()}\n`
   + "The facts are the user's own words, in their language. Besides bullets and answers there are lines of these kinds: the heading of a job, project or school (title, employer, "
   + "place, dates); \"english.<id>\", an English rendering of one fact, which is \"more\" when it says anything the fact's own words do not; \"gaps\", a note to the user on something the posting "
   + "asks for and their facts lack, held against \"all_facts\" (its own \"facts\" is empty): \"more\" when it says the user has or did something no fact says, and just as much when it says they lack or never did something that a fact shows, under whatever name "

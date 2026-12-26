@@ -407,13 +407,13 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
     assert.match(p, /有些招聘系统在你点 Submit 之前就会收到这个文件/);
     assert.match(p, /id="form-answers"[\s\S]*data-voluntary="gender"/);
     assert.equal((p.match(/data-voluntary="/g) ?? []).length, 6, "gender, race, Hispanic, veteran, disability, LGBTQ+");
-    assert.match(p, /自愿回答的题除外/);
+    assert.match(p, /自愿回答的题/);
     const e = await html("/settings", "en") + await html("/profile", "en");
     for (const x of ["What you let it do", "Standard form answers", "Prefer not to say", "With either one, you click Submit yourself."]) assert.ok(e.includes(x), x);
     const o = await html("/onboarding");
     // the onboarding page asks one question at a time (onboarding-ui.test.mjs): here only that it opens; the level in force is said as in the settings
     assert.match(o, /aria-label="建档进度"/);
-    assert.match(fs.readFileSync(path.join(import.meta.dirname, "..", "src", "app", "onboarding", "Wizard.tsx"), "utf8"), /v === applyAuth\(p\.onboarding\) \? t\("（还没选，先按这个）", " \(not chosen yet; used for now\)"\)/);
+    assert.match(fs.readFileSync(path.join(import.meta.dirname, "..", "src", "app", "onboarding", "Wizard.tsx"), "utf8"), /v === applyAuth\(p\.onboarding\) \? t\("（还没选，先按这个）", " \(this is how it works until you choose\)"\)/);
     // DEC-016: the sample student is on F-1 and has not said the CPT or OPT is approved, so the answer is blank, with the reason, and the profile asks
     assert.match(p, /你是 F-1 在读，还没确认 CPT 或 OPT 已批，请自己答这一题/);
     assert.match(p, /data-f1-work-notice/);

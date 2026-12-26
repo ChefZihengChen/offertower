@@ -64,7 +64,7 @@ export function undoSpecs(one: One): Record<"POST profile" | "POST interview +" 
     // `prefs add | edit | remove | reset`: the user's writing lists, whole (a row is named by the user, never by what the command changes)
     "POST prefs +": async (u) => ({ watch: [mine("writing_prefs", "user_id = $1", [u])], user: u, label: "prefs" }),
     // `answers set | remove`: the user's saved answers, whole (a row is named by the user, never by what the command changes)
-    "POST answers +": async (u) => ({ watch: [mine("answer_memory", "user_id = $1", [u])], user: u, label: "answers" }),
+    "POST answers +": async (u) => ({ watch: [mine("answer_memory", "user_id = $1", [u]), mine("profiles", "user_id = $1", [u])], user: u, label: "answers" }),
     "POST task": async (u, _b, c) => {
       const id = Number(c.cmd[1] === "card" ? undefined : c.cmd[1]);
       // by job number the task may not exist yet (it is made inside the command, after the run began): it is the job's tailor task

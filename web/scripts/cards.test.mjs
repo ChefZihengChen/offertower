@@ -5,9 +5,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { plainYesNo, startAnswerOk } from "../src/lib/answers.ts";
+import { plainYesNo, startAnswerOk, tickedInSaid, WORK_PREFS } from "../src/lib/answers.ts";
 import { FUNCTION, PLACES, SEEKING, VISA } from "../src/lib/labels.ts";
 import { ROLE_GROUPS } from "../src/lib/role-groups.ts";
+import { VOLUNTARY, VOLUNTARY_KEYS } from "../src/lib/voluntary.ts";
 
 const DIR = path.join(import.meta.dirname, "..", "..", ".agents", "skills");
 const cards = fs.readFileSync(path.join(DIR, "oj-start", "cards.md"), "utf8"), skill = fs.readFileSync(path.join(DIR, "oj-start", "SKILL.md"), "utf8");
@@ -25,7 +26,7 @@ const FORM = rows("## 二、", "## 三、").filter((r) => ["salary", "start_date
 test("the form questions: at most four options each, and each option that is saved passes the check with its own words", () => {
   const n = {};
   for (const [key] of FORM) n[key] = (n[key] ?? 0) + 1;
-  assert.deepEqual(n, { salary: 3, start_date: 4, relocate: 3, return_school: 3 });
+  assert.deepEqual(n, { salary: 4, start_date: 4, relocate: 3, return_school: 3 });
   let saved = 0;
   for (const [key, zh, en, what] of FORM) {
     const answer = what.match(/"answer": "([^"]+)"/)?.[1];
@@ -73,4 +74,40 @@ test("status, kind of job and sponsorship: the values are the app's", () => {
   for (const k of Object.keys(SEEKING)) assert.ok(part.includes(`"${k}"`), k);
   for (const k of ["approved", "not_yet", "unsure"]) assert.ok(part.includes(`"${k}"`), k);
   assert.match(part, /不确定 \/ Not sure（先按「需要」记，申请表上也会答需要） \| `true`/);
+});
+
+test("on F-1 the sponsorship card is about what the library shows, and neither option records \"not needed\"", () => {
+  const f1 = cards.slice(cards.indexOf("| 担保（F-1"), cards.indexOf("| 担保（H-1B"));
+  assert.equal((f1.match(/needs_sponsor: true/g) ?? []).length, 2);
+  assert.doesNotMatch(f1, /needs_sponsor: false/);
+  assert.match(cards, /「不打算抽 H-1B」「只干一年」是他自己的打算，不写进事实、简历、求职信和任何答案/);
+  assert.match(skill, /F-1 一律答需要/);
+});
+
+test("what the user can live with at work: the card's words are taken as the user's own", () => {
+  const part = cards.slice(cards.indexOf("**工作安排**"), cards.indexOf("**搬家、返校被拒"));
+  const opts = [...part.matchAll(/([^：，、。「」\n（）]+) \/ ([^（）]+?)（`([a-z_]+)`）/g)].map((m) => ({ zh: m[1].trim(), en: m[2].trim(), key: m[3] }));
+  assert.ok(opts.length >= 8, String(opts.length));
+  for (const o of opts) {
+    assert.ok(WORK_PREFS.some((w) => w.key === o.key), o.key);
+    for (const said of [o.zh, o.en]) assert.equal(tickedInSaid([o.key], said), true, said);
+  }
+  assert.equal(tickedInSaid(["onsite", "travel"], "到办公室上班、出差"), true);
+});
+
+test("the voluntary questions: every value of the app is offered, \"rather not say\" comes first, and the notice is said before them", () => {
+  const table = rows("**自愿题**", "**授权**").slice(2);
+  assert.deepEqual(table.map((r) => r[0]), [...VOLUNTARY_KEYS]);
+  for (const r of table) assert.deepEqual(codes(r[2]).sort(), Object.keys(VOLUNTARY[r[0]].values).filter((v) => v !== "decline").sort(), r[0]);
+  assert.match(cards, /第一个选项都是「不想回答 \/ Prefer not to say」（存 `decline`）/);
+  assert.match(cards, /`voluntary_notice` \*\*原样说一遍\*\*/);
+});
+
+test("everything setting up asks in the chat has its place in the skill or on the cards", async () => {
+  const { SETUP } = await import("../src/lib/setup.ts");
+  const all = cards + skill;
+  for (const s of SETUP.filter((x) => x.ai)) {
+    if (s.key === "stories") assert.match(skill, /interview next/);
+    else assert.ok(all.includes(s.key.startsWith("voluntary.") ? `| ${s.key.slice(10)} |` : s.key), s.key);
+  }
 });

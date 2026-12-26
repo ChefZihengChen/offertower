@@ -55,10 +55,11 @@ export default async function Profile() {
   const header = !missing.some((m) => m.key === "resume_header") ? (oldPhone ? t("电话号码的写法要改", "The phone number needs a correction") : "")
     : noHeader === "email" ? t("还差邮箱", "Email still needed")
     : (h.email ?? "").trim() ? t("还差英文姓名", "Name in English letters still needed") : t("还差英文姓名和邮箱", "Name in English letters and email still needed");
-  // degrees without a date, and degrees that seem to be told twice (lib/fact-groups.ts): the user says, nothing is filled in for them
+  // degrees and jobs without a date, and degrees that seem to be told twice (lib/fact-groups.ts): the user says, nothing is filled in for them
   const undated = datesLacking(facts, p), twice = sameStudies(facts).length;
+  const jobs = undated.filter((x) => x.fact.kind === "experience").length;
   const incomplete = (n: number) => (n ? t(`${n} 段学历的时间没写全`, `${n} ${n === 1 ? "degree has" : "degrees have"} incomplete dates`) : "");
-  const noDates = incomplete(undated.length);
+  const noDates = [incomplete(undated.length - jobs), jobs ? t(`${jobs} 段经历的时间没写全`, `${jobs} ${jobs === 1 ? "job has" : "jobs have"} incomplete dates`) : ""].filter(Boolean).join(" · ");
   // of the base resume as it is shown: said at the section's title; inside it, right above the resume (BaseResume)
   const onResume = base ? incomplete(new Set(educationGaps(asKept(base.content, facts, p), facts).map((g) => g.school)).size) : "";
   const count = t(`${facts.length} 条`, facts.length === 1 ? "1 fact" : `${facts.length} facts`);
@@ -91,8 +92,8 @@ export default async function Profile() {
           </Section>
           <Section {...at("header")} title={t("简历抬头", "Resume header")} summary={[h.name, h.email].filter(Boolean).join(" · ")} missing={header}>
             <p className={about}>{t(
-              "印在你下载的每一份简历的最上面，也用来填申请表。你在对话里让 AI 工具（Claude Code、Codex、Antigravity 等）帮你建档、写底稿简历时，它会读到你的整份档案（自愿回答的题除外），包括这里的姓名、邮箱、电话等，这部分受该工具自己的条款约束。",
-              "Printed at the top of every resume you download and used to fill application forms. When you ask your AI tool (Claude Code, Codex, Antigravity and the like) in a chat to build your profile or base resume, it reads your whole profile except your voluntary answers, including the resume header here (name, email, phone and so on), under that tool's own terms. ")}{aiStart(t)}</p>
+              "印在你下载的每一份简历的最上面，也用来填申请表。你在对话里让 AI 工具（Claude Code、Codex、Antigravity 等）帮你建档、写底稿简历时，它会读到你的整份档案（存好的自愿题答案除外），包括这里的姓名、邮箱、电话等，这部分受该工具自己的条款约束。",
+              "Printed at the top of every resume you download and used to fill application forms. When you ask your AI tool (Claude Code, Codex, Antigravity and the like) in a chat to build your profile or base resume, it reads your whole profile except the voluntary answers on file, including the resume header here (name, email, phone and so on), under that tool's own terms. ")}{aiStart(t)}</p>
             <Header locale={locale} header={h} />
           </Section>
           <Section {...at("facts")} title={t("事实（你讲过的经历）", "Facts (the experience you described)")} summary={count}

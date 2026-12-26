@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { field } from "@/components/ui";
 import { tFor, type Locale } from "@/lib/i18n";
-import { PLACES_IN_RANGE, placeText, ruleFigure, dollars, type SalaryData } from "@/lib/salary-rule";
+import { PLACES_IN_RANGE, placeText, ruleFigure, ruleText, dollars, type SalaryData } from "@/lib/salary-rule";
 
 /** What is typed for the expected salary, every box as text: one object for the whole question, so a choice left and come back to keeps what was typed. */
 export type SalaryDraft = { mode: SalaryData["mode"]; min: string; max: string; period: "year" | "hour"; at: string; adjust: string; floor: string; fallback: "self" | "fixed" };
@@ -11,6 +11,11 @@ export const salaryDraft = (d: SalaryData | null): SalaryDraft => ({ mode: d?.mo
   at: word(d?.at ?? 50), adjust: word(d?.adjust), floor: word(d?.floor), fallback: d?.fallback ?? "self" });
 /** What is sent to POST /api/answers beside { action, key, version } (lib/answers.ts cleanSalary checks it). */
 export const salaryBody = (d: SalaryDraft) => ({ mode: d.mode, min: d.min, max: d.max, period: d.period, ...(d.mode === "range" ? { at: d.at, adjust: d.adjust, floor: d.floor, fallback: d.fallback } : {}) });
+/** The rule typed so far, in one line, as the settings page shows it once it is saved. */
+export function draftText(d: SalaryDraft) {
+  const n = (s: string) => (s.trim() ? Number(s.replace(/[,$%\s]/g, "")) || undefined : undefined);
+  return ruleText({ mode: "range", at: Number(d.at.replace(/[%\s]/g, "")), adjust: n(d.adjust), floor: n(d.floor), period: d.period, fallback: d.fallback, min: n(d.min), max: n(d.max) });
+}
 
 const box = "mt-1 flex flex-wrap items-end gap-x-2 gap-y-2 pl-6";
 const small = "block text-xs text-slate-600";
@@ -35,8 +40,8 @@ function Per({ locale, v, set }: { locale: Locale; v: SalaryDraft; set: (x: Part
   );
 }
 
-/** The user's own rule: where in the posted range, a few percent more or less, a floor, and what to do when no range is posted; with an example worked out. */
-function Rule({ locale, v, set }: { locale: Locale; v: SalaryDraft; set: (x: Partial<SalaryDraft>) => void }) {
+/** The user's own rule: where in the posted range, a few percent more or less, a floor, and what to do when no range is posted; with an example worked out. Onboarding shows it under a choice of its own. */
+export function Rule({ locale, v, set }: { locale: Locale; v: SalaryDraft; set: (x: Partial<SalaryDraft>) => void }) {
   const t = tFor(locale);
   // "my own percentage" stays chosen while a number is typed, also when it passes one that has a name (50)
   const [own, setOwn] = useState(!PLACES_IN_RANGE.some((p) => String(p.at) === v.at));

@@ -28,7 +28,8 @@ export const levelOf = (f: Told): string | null => levelsIn(low(f.content.role))
 const NOT_LATIN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 /** The major an education fact states in its title, or null. */
 export function majorOf(f: Told): string | null {
-  const line = (f.content.role ?? "").replace(/[（(].*?[)）]/g, " ").trim();
+  // (a minor is not the major: "B.A. in Communication, minor in Spanish")
+  const line = (f.content.role ?? "").replace(/[（(].*?[)）]/g, " ").replace(/[\s,;，；、]*(?:(?:and|with|&)\s+)?(?:an?\s+)?\bminor(?:ing|ed)?\b.*$|[\s,;，；、]*(?:并|兼)?辅修.*$/i, "").trim();
   let major = "";
   const after = /\b(?:in|of)\s+(?!(?:science|arts|engineering|philosophy|business administration)\b)([^,;]+)$/i.exec(line);
   if (/\sin\s/i.test(line)) major = line.slice(line.toLowerCase().lastIndexOf(" in ") + 4).split(/[,;]/)[0];
@@ -123,11 +124,12 @@ export function sameStudies(facts: Fact[]): [Fact, Fact][] {
 export const yearOnly = (s: string | null | undefined): string | null =>
   /^\s*(?:(?:expected|anticipated|预计)\s*)?((?:19|20)\d\d)\s*(?:年|\((?:expected|anticipated)\))?\s*$/i.exec(s ?? "")?.[1] ?? null;
 
-/** The dates a degree lacks, wholly or only the month, and the user has not said to leave as they are. Another kind of fact, and what
- *  stands under a degree: none. Whether a month is on file somewhere else is lib/resume.ts datesLacking. */
+/** The dates a degree lacks, wholly or only the month, and those a job lacks wholly (its year alone is fine), unless the user said to leave
+ *  them as they are. Another kind of fact, and what stands under a degree: none. Whether a month is on file somewhere else is lib/resume.ts datesLacking. */
 export function missingDates(f: Told): ("start" | "end")[] {
-  if (!isStudy(f)) return [];
-  return (["start", "end"] as const).filter((k) => (!f.content[k]?.trim() || !!yearOnly(f.content[k])) && !f.content.no_dates?.includes(k));
+  const job = f.kind === "experience" && !!f.content.org?.trim();
+  if (!isStudy(f) && !job) return [];
+  return (["start", "end"] as const).filter((k) => (!f.content[k]?.trim() || (!job && !!yearOnly(f.content[k]))) && !f.content.no_dates?.includes(k));
 }
 
 /** The education facts that tell of the course of study these facts tell of: they, and every other fact that is the same study

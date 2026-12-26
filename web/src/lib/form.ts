@@ -1802,6 +1802,22 @@ const PLAN_SAID = new RegExp([
  *  by hand is theirs, and is not asked this. */
 const planProblem = (answer: string): { zh: string; en: string; ask?: true } | null => (PLAN_SAID.test(answer.replace(/\bu\.\s?s\.(?:a\.)?/gi, "US "))
   ? { zh: "这段话说出了用户对签证、回国或只待多久的个人打算，不能写给雇主看：删掉这部分再交", en: "This tells the employer the user's own plans about a visa, going home or staying only for a while: take that part out and hand it in again" } : null);
+// the same plans in Chinese, as a user tells them; not what is behind them ("2023 年回国实习", "只做了三个月")
+const PLAN_ZH = /(?:打算|准备|计划|想|要|以后|之后|然后|最后|就|再)[^。！？；，,\n]{0,8}(?:回国|回中国|离开美国)(?!内|外|的|实习|做|后[^，。]{0,4}(?:做|在))|(?:干|待|呆|做|工作|实习)(?:完|满|个|上)?[^。！？；，,\n了过]{0,6}(?:年|个月)?就(?:走|离开|不干)(?!了|过|访|近)|只(?:想|打算|准备|要|能)?(?:干|待|呆|留)[^。！？；，,\n了过]{0,6}(?:年|个月)|不(?:打算|想|准备|会|要|用)?[^。！？；，,\n]{0,6}(?:抽|办|申请|申|拿|要)[^。！？；，,\n]{0,3}(?:h-?1b|工签|工作签|绿卡)/i;
+// and in the plain English of an answer, which PLAN_SAID (made for a letter's sentences) lets pass
+const PLAN_EN = /\b(?:then|before|after (?:that|opt)|and)(?:,? i(?:['’]ll| will| can)?)? (?:go|going|head|heading|move|moving|return|returning) (?:back )?home\b(?! (?:page|office|health|care|with|on time|each|every))|\b(?:just|only|want|for) (?:just |only )?(?:a|one|two|1|2) years? (?:of|on|with) (?:my )?opt\b|\b(?:no|without|not? (?:want|need|plan\w*|go\w*|try\w*|apply\w*|do\w*)(?: \w+){0,3}|n['’]t (?:want|need|plan\w*|try|apply|do)(?: \w+){0,3}) (?:an? |the )?(?:h-?1b|visa lottery)\b/i;
+const tellsPlan = (s: string) => PLAN_ZH.test(s) || PLAN_EN.test(s) || !!planProblem(s);
+/** What the user said without their own plans about a visa, going home or staying only for a while ("我喜欢数据，干一年就回国" keeps the first half): no
+ *  fact holds them, so that nothing written from the facts can say them. The part between two commas goes when it says it alone, else the sentence. */
+export function withoutPlans(text: string): string {
+  if (!tellsPlan(text)) return text;
+  const kept = text.split(/(?<=[。！？；!?;\n])|(?<=\.)(?=\s)/).map((s) => {
+    if (!tellsPlan(s)) return s;
+    const rest = s.split(/(?<=[，,])/).filter((c) => !tellsPlan(c)).join("");
+    return rest === s || tellsPlan(rest) ? "" : rest.replace(/[，,]\s*$/, /[。！？]/.test(s) || /[\u4e00-\u9fff]/.test(s) ? "。" : ".");
+  }).join("").trim();
+  return /[\p{L}\p{N}]/u.test(kept) ? kept : "";
+}
 /** What is wrong with a text an AI wrote: a plan of the user's in it, or anything its facts do not say (answerProblem). */
 export const writtenProblem: typeof answerProblem = (answer, ...rest) => planProblem(answer) ?? answerProblem(answer, ...rest);
 

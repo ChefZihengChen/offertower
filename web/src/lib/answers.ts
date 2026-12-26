@@ -454,6 +454,33 @@ export function plainYesNo(key: string, said: string, answer: unknown): boolean 
   return want === "Yes" ? pos && !neg : neg && !pos;
 }
 
+/** What a form asks about how someone can work, asked in one go ("tick what is fine with you": onboarding, on the page and in the chat). What is ticked is
+ *  saved as a Yes to every form; what is not ticked is not a No: it is left to the user when a form asks. `word`: how the user names it. */
+export const WORK_PREFS: { key: string; zh: string; en: string; word: RegExp }[] = [
+  { key: "onsite", zh: "到办公室上班", en: "Working on-site", word: /到?办公室(?:上班|办公)?|现场|线下|坐班|(?:working )?(?:on ?-?site|in (?:the |an )?office|in person)/gi },
+  { key: "remote", zh: "远程上班", en: "Working remotely", word: /远程(?:上班|办公|工作)?|在家(?:上班|办公)?|(?:working )?(?:remote(?:ly)?|from home)/gi },
+  { key: "travel", zh: "出差", en: "Travel", word: /出差|travel(?:ling|ing)?/gi },
+  { key: "weekend_work", zh: "周末上班", en: "Weekends", word: /周末(?:上班|工作)?|(?:working )?weekends?/gi },
+  { key: "night_shift", zh: "夜班", en: "Night shifts", word: /夜班|晚班|night ?shifts?|nights/gi },
+  { key: "full_time", zh: "全职", en: "Full-time hours", word: /全职|full ?-?time(?: hours)?/gi },
+  { key: "part_time", zh: "兼职", en: "Part-time hours", word: /兼职|part ?-?time(?: hours)?/gi },
+  { key: "driver_license", zh: "有驾照", en: "I have a driver's license", word: /(?:有)?(?:美国)?驾照|(?:i have )?(?:a )?driver['’]?s?['’]? licen[sc]e/gi },
+  { key: "own_car", zh: "有车", en: "I have a car", word: /有(?:自己的)?车|(?:i have |have )?(?:my own |own |a )?car\b/gi },
+];
+/** Did the user say all of these are fine, and nothing but that? Every one is named in their words (or they said "all" and all were offered), and what is left
+ *  after the names is only "and", "yes", "fine": a condition ("a little travel") is not a tick. */
+export function tickedInSaid(keys: string[], said: string): boolean {
+  const rows = keys.map((k) => WORK_PREFS.find((w) => w.key === k));
+  if (!rows.length || rows.some((r) => !r)) return false;
+  const all = /都(?:可以|行|能|没问题|接受|选)|全(?:部|选|都)|\ball(?: of them)?\b/i.test(said);
+  if (!all && !rows.every((r) => new RegExp(r!.word.source, "i").test(said))) return false;
+  let rest = said;
+  for (const w of WORK_PREFS) rest = rest.replace(w.word, " ");
+  // (named but not handed in: the AI left something out)
+  if (!all && WORK_PREFS.some((w) => new RegExp(w.word.source, "i").test(said) && !keys.includes(w.key))) return false;
+  return rest.replace(/都|全部|全选|全|可以|没问题|接受|能|行|愿意|选|和|也|还有|以及|这几个|\b(?:all|of|them|and|yes|ok|okay|fine|sure|i|am|is|are|can|do|with|both|too|these)\b/gi, " ").replace(/[\d\s,，、。.;；:：/+&()（）!！"“”'’-]+/g, "") === "";
+}
+
 /** An option of a list that says exactly Yes or No (a "Yes." or "No, thanks" is not: it adds words). Used to fill a remembered yes or no. */
 export function exactYesNoOption(options: string[], answer: string): string {
   const want = yesNo(answer);

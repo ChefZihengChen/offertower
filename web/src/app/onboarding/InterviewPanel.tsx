@@ -1,11 +1,9 @@
 "use client";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
 import { tFor, type Locale } from "@/lib/i18n";
-import { CHECKLIST, DIM_LABEL, KIND_LABEL, MAX_QUESTIONS, SECTION_LABEL, SECTIONS, type PlanView } from "@/lib/interview";
+import { KIND_LABEL, SECTION_LABEL, SECTIONS, type PlanView } from "@/lib/interview";
 
 // What the user sees of the interview plan (lib/interview.ts): which experiences will be asked about, the one being
-// discussed with the points still open, and what comes after. It answers "how long will this go on" before it is
+// discussed, and what comes after. It answers "how long will this go on" before it is
 // asked, and shows that every experience gets its own round of questions.
 
 const mark = { done: "✓", current: "●", todo: "○" } as const;
@@ -14,62 +12,28 @@ const mark = { done: "✓", current: "●", todo: "○" } as const;
 const orgOf = (locale: Locale, i: PlanView["items"][number]) => (locale === "zh" && i.own?.org) || i.org;
 const roleOf = (locale: Locale, i: PlanView["items"][number]) => (locale === "zh" && i.own?.role) || i.role;
 
-/** "Nothing more on this one, next": closes the experience that is being asked about (no fact is added). The user's AI does the same with `interview skip`. */
-function SkipButton({ locale, itemKey }: { locale: Locale; itemKey: string }) {
-  const t = tFor(locale);
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-  async function skip() {
-    setBusy(true);
-    setFailed(false);
-    try {
-      const r = await fetch("/api/interview/skip", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ item: itemKey }) });
-      if (!r.ok) setFailed(true);
-      else router.refresh();
-    } catch { setFailed(true); }
-    setBusy(false);
-  }
-  return (
-    <div className="ml-5 mt-1">
-      <button type="button" data-skip-item onClick={skip} disabled={busy} className="rounded text-xs text-slate-600 underline hover:text-slate-900 disabled:opacity-50">
-        {t("这段没更多了，下一段", "Nothing more on this one, next")}
-      </button>
-      {failed && <span role="alert" className="ml-2 text-xs text-rose-700">{t("没成功，再点一次", "That did not work, try again")}</span>}
-    </div>
-  );
-}
-
-function Items({ locale, plan }: { locale: Locale; plan: PlanView }) {
-  const t = tFor(locale);
+/** asked: the item the question on the screen is about. Usually the plan's current one; a further question about one already told is not. */
+function Items({ locale, plan, asked }: { locale: Locale; plan: PlanView; asked?: string }) {
+  const t = tFor(locale), back = plan.items.some((i) => i.key === asked);
+  const at = (i: PlanView["items"][number]) => (back && i.key === asked ? "current" : back && i.status === "current" ? "todo" : i.status);
   return (
     <>
       {!plan.items.length && (
-        <p className="mt-2 text-slate-500">{t("先盘点经历。列出来之后，这里会显示要聊的每一段。", "First the inventory. Once your experiences are listed, each one shows up here.")}</p>
+        <p className="mt-2 text-slate-500">{t("有了经历，这里会显示要聊的每一段。", "Each of your experiences shows up here once it is known.")}</p>
       )}
       <ul className="mt-2 space-y-2">
         {plan.items.map((i) => (
-          <li key={i.id} className={i.status === "done" ? "text-emerald-700" : i.status === "current" ? "text-slate-900" : "text-slate-500"}>
+          <li key={i.id} className={at(i) === "done" ? "text-emerald-700" : at(i) === "current" ? "text-slate-900" : "text-slate-500"}>
             <div className="flex items-baseline gap-2">
-              <span aria-hidden className={i.status === "current" ? "text-blue-700" : ""}>{mark[i.status]}</span>
-              <span className={`min-w-0 flex-1 break-words ${i.status === "current" ? "font-medium" : ""}`}>
+              <span aria-hidden className={at(i) === "current" ? "text-blue-700" : ""}>{mark[at(i)]}</span>
+              <span className={`min-w-0 flex-1 break-words ${at(i) === "current" ? "font-medium" : ""}`}>
                 {orgOf(locale, i)}{roleOf(locale, i) ? ` · ${roleOf(locale, i)}` : ""}
                 {i.kind !== "experience" && <span className="text-slate-500">{locale === "zh" ? `（${KIND_LABEL[i.kind].zh}）` : ` (${KIND_LABEL[i.kind].en})`}</span>}
               </span>
               <span className="shrink-0 text-xs text-slate-500">
-                {i.status === "done" ? t("已问完", "Done") : i.status === "current" ? t(`已问 ${i.asked} 个问题`, `${i.asked} asked`) : t("待聊", "To come")}
+                {i.quiet ? t("简历上够了", "Enough on file") : at(i) === "done" ? t("聊过了", "Done") : at(i) === "current" ? t("正在聊", "Now") : t("待聊", "To come")}
               </span>
             </div>
-            {i.status === "current" && (
-              <div className="ml-5 mt-1 flex flex-wrap gap-1">
-                {CHECKLIST[i.kind].map((d) => (
-                  <span key={d} className={`rounded-full border px-2 py-0.5 text-xs ${i.covered.includes(d) ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-slate-200 text-slate-500"}`}>
-                    {i.covered.includes(d) ? "✓ " : ""}{DIM_LABEL[d][locale]}
-                  </span>
-                ))}
-              </div>
-            )}
-            {i.status === "current" && <SkipButton locale={locale} itemKey={i.key} />}
           </li>
         ))}
       </ul>
@@ -87,38 +51,34 @@ function Items({ locale, plan }: { locale: Locale; plan: PlanView }) {
 /** One line that says where the interview is. */
 export function progressLine(locale: Locale, plan: PlanView): string {
   const t = tFor(locale);
-  const done = plan.items.filter((i) => i.status === "done").length, all = plan.items.length;
+  const asks = plan.items.filter((i) => !i.quiet), done = asks.filter((i) => i.status === "done").length, all = asks.length;
   const cur = plan.items.find((i) => i.id === plan.current);
-  if (plan.complete) return t("访谈完成", "Interview complete");
-  if (!plan.inventory || !all) return t("第一步：盘点经历", "Step one: the inventory");
-  // named by the item's own number, as the AI activity page and `interview next` do (e3 is "experience 3"), then how many are done
-  if (cur) {
-    const n = /^[epd](\d+)$/.exec(cur.id)?.[1] ?? String(done + 1);
-    const what = cur.kind === "project" ? t(`第 ${n} 个项目`, `Project ${n}`) : cur.kind === "education" ? t(`第 ${n} 段教育`, `Education ${n}`) : t(`第 ${n} 段经历`, `Experience ${n}`);
-    return `${what} · ${orgOf(locale, cur)}${t(`（已完成 ${done}/${all}）`, ` (${done} of ${all} done)`)}`;
-  }
+  if (plan.complete) return t("都聊完了", "All told");
+  if (!plan.inventory || !all) return t("先列一下有哪些经历", "First a list of your experiences");
+  // by name, and how many are behind the user: the same count as above the question
+  if (cur) return `${orgOf(locale, cur)}${t(`（${all} 段里的第 ${done + 1} 段）`, ` (${done + 1} of ${all})`)}`;
   const s = SECTIONS.find((x) => !plan.sections[x]);
-  return t(`${all} 段经历已问完 · ${s ? SECTION_LABEL[s].zh : ""}`, `${all} experiences done · ${s ? SECTION_LABEL[s].en : ""}`);
+  if (!done) return t(`先问简历上没有的，再聊 ${all} 段经历`, `First what the resume does not say, then ${all} experiences`);
+  return t(`${all} 段经历都聊过了 · ${s ? SECTION_LABEL[s].zh : ""}`, `${all} experiences done · ${s ? SECTION_LABEL[s].en : ""}`);
 }
 
-export function InterviewProgress({ locale, plan, compact }: { locale: Locale; plan: PlanView; compact?: boolean }) {
+export function InterviewProgress({ locale, plan, asked, compact }: { locale: Locale; plan: PlanView; asked?: string; compact?: boolean }) {
   const t = tFor(locale);
   if (compact) {
     return (
       <details className="rounded-lg border border-slate-200 px-3 py-2 text-sm">
-        <summary className="cursor-pointer select-none text-slate-700">{t("访谈进度", "Progress")}：{progressLine(locale, plan)}</summary>
-        <Items locale={locale} plan={plan} />
+        <summary className="cursor-pointer select-none text-slate-700">{t("聊到哪了", "Where we are")}：{progressLine(locale, plan)}</summary>
+        <Items locale={locale} plan={plan} asked={asked} />
       </details>
     );
   }
   return (
     <div className="rounded-lg border border-slate-200 p-4 text-sm">
-      <p className="font-medium">{t("访谈进度", "Interview progress")}</p>
+      <p className="font-medium">{t("聊到哪了", "Where we are")}</p>
       <p className="mt-1 text-xs text-slate-500">{progressLine(locale, plan)}</p>
-      <Items locale={locale} plan={plan} />
-      <p className="mt-3 text-xs text-slate-500">{t(
-        `工作经历最多问 ${MAX_QUESTIONS.experience} 个问题，项目最多 ${MAX_QUESTIONS.project} 个，教育最多 ${MAX_QUESTIONS.education} 个；讲清楚了会提前进入下一段。`,
-        `A work experience gets at most ${MAX_QUESTIONS.experience} questions, a project ${MAX_QUESTIONS.project} and an education ${MAX_QUESTIONS.education}, and fewer once it is clear.`)}</p>
+      <Items locale={locale} plan={plan} asked={asked} />
+      <p className="mt-3 text-xs text-slate-500">{t("和你想找的工作最相关的两段多问几句，其余的一两句就过。在 AI 对话里讲过的这里也算数，不会再问。",
+        "The two that matter most for the work you want get a few more questions, the others one or two. What you told your AI in a chat counts here too and is not asked again.")}</p>
     </div>
   );
 }

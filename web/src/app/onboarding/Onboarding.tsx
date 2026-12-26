@@ -217,7 +217,9 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
 }
 
 /** The resume header: asked in onboarding (step 2) and editable on the profile page (compact, with the website). */
-export function HeaderForm({ locale, header, email, onSaved, compact }: { locale: Locale; header: ResumeHeader; email?: string; onSaved: (h: ResumeHeader) => void; compact?: boolean }) {
+/** suggest: what the old resume says at its top. It may arrive while the form is open (the resume is still being read): it goes into the boxes that are
+ *  empty then, never over what was typed. */
+export function HeaderForm({ locale, header, email, onSaved, compact, suggest }: { locale: Locale; header: ResumeHeader; suggest?: ResumeHeader; email?: string; onSaved: (h: ResumeHeader) => void; compact?: boolean }) {
   const t = tFor(locale);
   const [h, setH] = useState<ResumeHeader>({ ...header, email: header.email || email || "" });
   const [busy, setBusy] = useState(false);
@@ -232,6 +234,15 @@ export function HeaderForm({ locale, header, email, onSaved, compact }: { locale
   });
   const [phoneWhy, setPhoneWhy] = useState<PhoneWhy | null>(null);
   const [phoneSaved, setPhoneSaved] = useState(header.phone ?? "");
+  const offer = suggest ? JSON.stringify(suggest) : "";
+  const [offered, setOffered] = useState("");
+  if (offer !== offered) {
+    setOffered(offer);
+    const fill = Object.fromEntries(Object.entries(suggest ?? {}).filter(([k, v]) => v && !String(h[k as keyof ResumeHeader] ?? "").trim()));
+    if (Object.keys(fill).length) setH({ ...h, ...fill });
+    const c = fill.phone ? codeIn(fill.phone) : null;
+    if (c) setDial(c);
+  }
   // A problem with the name, the email or the phone is shown under that field, and the field is brought into view: on a phone
   // it is a screen above the button that was just pressed.
   const fieldOf = (c: string) => (c.startsWith("name_") ? "name" : c === "email_invalid" ? "email" : c === "phone_invalid" ? "phone" : "");

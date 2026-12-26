@@ -30,9 +30,10 @@ const freePort = () => new Promise((ok) => { const s = net.createServer(); s.lis
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 let ENV = {};
-/** What the AI runs: node oj.mjs <args> --json. */
+/** What the AI runs: node oj.mjs <args> --json. INPUT is what it pipes in, for a file named `-`. */
+let INPUT;
 function oj(...args) {
-  const r = spawnSync(process.execPath, [OJ, ...args, "--json"], { env: { ...process.env, OJ_DATA_DIR: DATA, ...ENV }, encoding: "utf8", timeout: 160_000 });
+  const r = spawnSync(process.execPath, [OJ, ...args, "--json"], { env: { ...process.env, OJ_DATA_DIR: DATA, ...ENV }, encoding: "utf8", timeout: 160_000, input: INPUT });
   let out = null;
   try { out = JSON.parse(r.stdout); } catch { /* not JSON */ }
   return { code: r.status, out, text: r.stdout + r.stderr };
@@ -196,7 +197,42 @@ test("a scripted AI goes from an old resume to a checked, printable tailored res
   assert.equal(n2.apply_auth, "fill"); assert.equal(n2.email_alerts, "later"); assert.ok(!("daily_limit_chosen" in n2));
   r = oj("doctor");
   assert.deepEqual(r.out.missing, [], r.text);
-  assert.match(r.out.next.command ?? "", /tasks/, "with facts and a profile, doctor points at the base resume task");
+  assert.equal(r.out.setup_open[0], "f1_work", "what is still to ask, in order");
+  assert.match(r.out.next.zh, /f1_work/);
+  // passed by: not asked again
+  assert.equal(oj("profile", "set", draft("skip.json", { setup: { f1_work: "skip" } })).out.setup_open[0], "seeking");
+  r = oj("doctor");
+  assert.match(r.out.next.command ?? "", /interview next/, "with facts and a profile, the experience is asked about in detail first");
+  assert.ok(r.out.setup_open.includes("salary") && r.out.setup_open.includes("voluntary.race") && r.out.setup_open.includes("prefs"));
+  assert.ok(!r.out.setup_open.includes("apply_auth"), "chosen on the page: not asked in the chat");
+  // one answer, piped in: no file of its own, and what comes back says what to ask next
+  INPUT = JSON.stringify({ key: "relocate", answer: "Yes", said: "愿意" });
+  r = oj("answers", "set", "-");
+  assert.equal(r.code, 0, r.text);
+  assert.ok(!r.out.setup_open.includes("relocate"));
+  INPUT = "";
+  r = oj("answers", "set", "-");
+  assert.equal(r.code, 2); assert.equal(r.out.code, "bad_file");
+  // the file for one answer with something personal in it is gone once it was read
+  const once = path.join(WEB, "..", ".oj", "answer.json");
+  fs.mkdirSync(path.dirname(once), { recursive: true });
+  fs.writeFileSync(once, JSON.stringify({ voluntary_answers: { veteran: "decline" } }));
+  r = oj("profile", "set", once);
+  assert.equal(r.code, 0, r.text);
+  assert.ok(!r.out.setup_open.includes("voluntary.veteran") && !fs.existsSync(once));
+  // "that's enough, write it"
+  assert.equal(oj("interview", "skip", "all").code, 0);
+  r = oj("doctor");
+  assert.match(r.out.next.command ?? "", /tasks/, "then doctor points at the base resume task");
+  // the permission in the chat: less is saved at once; more needs the user's own click in a window, and no window shows here: nothing changes
+  r = oj("profile", "auth", "materials");
+  assert.equal(r.code, 0, r.text); assert.equal(oj("profile", "get").out.profile.apply_auth, "materials");
+  r = oj("profile", "auth", "fill");
+  assert.equal(r.code, 2, r.text); assert.equal(r.out.code, "auth_no_window");
+  assert.match(r.out.open, /\/settings#apply-auth$/);
+  assert.equal(oj("profile", "get").out.profile.apply_auth, "materials", "not raised without the user's own click");
+  assert.equal(oj("profile", "auth", "submit").out.code, "bad_apply_auth");
+  assert.equal((await web({ apply_auth: "fill" })).status, 200);
 
   // oj-start 5: the base resume
   r = oj("tasks");
