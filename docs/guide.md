@@ -110,12 +110,50 @@ two or three sentences", and it adds that to the list. The page marks what your 
 - To add experience, papers, certificates and other facts, go to "Profile". Papers go under "Publications"; if no kind
   fits, give it a name of your own.
 
+## Following up by email (optional, on a Mac)
+
+The Applications page works without email: change each status yourself. If you want help, your own Claude Code or Codex can
+read your Gmail for replies about jobs you applied to.
+
+- **Connect**: first connect Gmail in Claude Code or Codex itself (its own connector settings). Then press "Sync email" on
+  Applications. The first sync reads the last 30 days; later ones read only what came since the last one.
+- **Every day by itself**: off until you turn on "Check email in the background" in Settings, under "Email tracking". It
+  runs at 7:00 unless you pick another time, also when the app is closed. If you do not open the app for 30 days, it stops
+  reading until you do.
+- **What changes**: a job it can match is updated and marked "Changed from email", with an Undo. When it cannot tell which
+  job an email is about, it asks you to pick.
+- **What it may do**: read only. It cannot send, delete or change email. It uses your own AI plan.
+- **Stop**: "Disconnect email" in Settings turns the daily check off and deletes what this computer keeps for syncing. Gmail
+  stays connected in your AI tool; disconnect it there too if you want.
+
 ## Updating to a new version
 
-1. Stop the app (`Ctrl+C`), run `git pull` in the project folder, then `npm install` and `npm run dev`.
+1. Stop the app (`Ctrl+C`), run `git pull` in the project folder, then `npm install` and `npm run dev`. If you downloaded
+   the ZIP, see below.
 2. If you added the extension, open `chrome://extensions` and press the reload button on Open JobHunt; the version
-   should read 0.5.0 or newer.
+   should read 0.6.4 or newer.
 3. Refresh any Open JobHunt page that is already open.
+
+**If you downloaded the ZIP**, `git pull` does not work. Your data is inside the old folder, so do not delete it or let the
+new one replace it.
+
+1. Stop the app (`Ctrl+C`). Download the new ZIP, unpack it, and put the new folder next to the old one under another name.
+2. In a terminal, go into the **new** folder and copy your data over, with the old folder's real path in place of
+   `/path/to/old-folder`:
+
+   ```bash
+   cp -R "/path/to/old-folder/web/.devdata" web/
+   ```
+
+   ```bash
+   cp -R "/path/to/old-folder/.oj" .
+   ```
+
+   If the second one says `No such file or directory`, you have no drafts there; go on.
+3. Run `npm install` and `npm run dev` in the new folder, and check that your profile and jobs are there. Open your AI tool
+   in the new folder from now on.
+4. If you added the extension, remove the old one in `chrome://extensions` and load the `extension` folder of the new one.
+5. Delete the old folder only when all of this works.
 
 ## How the sponsorship and OPT tags are decided
 
@@ -210,13 +248,13 @@ publishes. No Stapply account or key is needed.
 - **How Stapply collects it**: it uses browser-simulating tools on Workday, Meta and Tesla to get past those sites' bot
   checks. This program does not do that: it only downloads the files Stapply already published, and when it meets a bot
   check while reading a job board itself, it skips the board.
-- **Turning it off**: press "Never download" in the pop-up, or "Turn off" under "Big-company jobs" on your profile. The page first
+- **Turning it off**: press "Never download" in the pop-up, or "Turn off" under "Big-company jobs" in Settings. The page first
   says how many jobs go and how many stay, and a second press does it; with nothing to remove it is off at once. Jobs you
   marked Want, Applied or Not a fit stay but are no longer updated. Turning it back on downloads the data again.
 
 ## Where your data is
 
-All of it is in the project folder on this computer, and none of it goes into Git:
+All of it is on this computer, and none of it goes into Git. Everything but email tracking is in the project folder:
 
 | Where | What |
 |---|---|
@@ -225,6 +263,8 @@ All of it is in the project folder on this computer, and none of it goes into Gi
 | `pipeline/out/` | The fetched jobs, which the app imports. |
 | `pipeline/.work/` | The fetch cache. Delete it to read every board again. |
 | The browser extension | Application packs stay in the browser session only, at most 6 hours, cleared when the browser closes. |
+| `~/Library/Application Support/open-jobhunt/mail/` | Only after you connect email, and **outside the project folder**: the sync settings, the jobs you applied to (company, title, date, status) and a record of the runs. No email text. |
+| `~/Library/LaunchAgents/com.open-jobhunt.mail.plist` | Only while the daily email check is on, also outside the project folder: it tells the Mac when to run the check. |
 
 The app does not connect to any AI service and asks for no key. What your AI sees depends on how you use it:
 
@@ -240,19 +280,31 @@ The app does not connect to any AI service and asks for no key. What your AI see
   experience, your facts and the kinds of work you look for. It does not get your status, sponsorship, pay or voluntary
   answers: you click those, and they stay in the local database.
 
+- **You connect email.** Your AI tool searches and reads your Gmail, so what it reads goes to its provider, together with the
+  list of jobs you applied to. The app keeps one sentence about what happened, the email's subject and its date; never the
+  text of the email.
+
 Your facts are sent as they are written. If a fact holds your name or an email address, for example in a paper's author
 list, it goes along. Keep contact details in the resume header, not in the facts.
 
 ## How to delete everything
 
-1. Press `Ctrl+C` in the terminal running the app.
-2. Delete the folders `web/.devdata/`, `.oj/`, `pipeline/out/` and `pipeline/.work/`.
-3. If you added the extension, remove "Open JobHunt" in `chrome://extensions`.
-4. Your conversations with the AI are kept by Claude Code, Codex or Antigravity; delete them there. For jobs started
-   with "Tailor materials", the app tells the tool not to save the conversation on this computer.
-5. To remove the program too, delete the whole project folder.
+1. If you connected email, press "Disconnect email" in Settings, under "Email tracking", **first**. The daily check runs
+   outside the project folder, so deleting the project alone does not stop it. Already deleted the project? Run this in a
+   terminal:
 
-To start over instead, do steps 1 and 2, then run `npm run dev` again.
+   ```bash
+   launchctl bootout gui/$(id -u)/com.open-jobhunt.mail; rm -f ~/Library/LaunchAgents/com.open-jobhunt.mail.plist; rm -rf ~/Library/"Application Support"/open-jobhunt
+   ```
+
+2. Press `Ctrl+C` in the terminal running the app.
+3. Delete the folders `web/.devdata/`, `.oj/`, `pipeline/out/` and `pipeline/.work/`.
+4. If you added the extension, remove "Open JobHunt" in `chrome://extensions`.
+5. Your conversations with the AI are kept by Claude Code, Codex or Antigravity; delete them there. For jobs started
+   with "Tailor materials", the app tells the tool not to save the conversation on this computer.
+6. To remove the program too, delete the whole project folder.
+
+To start over instead, do steps 1 to 3, then run `npm run dev` again.
 
 ## Notes for each AI tool
 
@@ -285,7 +337,7 @@ To start over instead, do steps 1 and 2, then run `npm run dev` again.
 | What you see | Why, and what to do |
 |---|---|
 | The AI says `web_not_running` | The app is not running: run `npm run dev` in the project folder and keep it open. If it is running, see the Codex sandbox note above. |
-| You want the new version, or the page says "Please update Open JobHunt" | Stop the app (`Ctrl+C` in its terminal), then run `git pull`, `npm install` and `npm run dev` in the project folder, in that order. |
+| You want the new version, or the page says "Please update Open JobHunt" | Stop the app (`Ctrl+C` in its terminal), then run `git pull`, `npm install` and `npm run dev` in the project folder, in that order. If you downloaded the ZIP, see [Updating to a new version](#updating-to-a-new-version). |
 | `npm install` prints yellow `npm warn` lines | Fine. Only `npm error` means it failed. |
 | The terminal says `Port 3000 is in use ... using 3001` | The app moved to another port. Open the address after `Local:`; your AI finds it on its own. |
 | The fetch ends with `boards read 0/...` and says it could not reach the job boards | This computer (or your AI tool's sandbox) has no internet: offline, a proxy or VPN, or the Codex sandbox. Nothing was written; do not import. Run it again once you are online. |

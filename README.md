@@ -29,6 +29,8 @@ limits, your data, deleting it, troubleshooting)
   H-1B filing record and what the posting says about sponsorship.
 - A browser extension fills the tailored resume and answers into the company's application form, and marks in yellow
   what to check and in red what you must answer yourself.
+- Keeps up with your **applications**: optional, off until you connect it. On a Mac, your own Claude Code or Codex reads your
+  Gmail for replies about jobs you applied to, and the app updates their status. You can undo each change.
 - The interface is in English and Chinese: it follows your browser, and the `EN` / `中文` button at the top right
   switches it. The extension speaks the same language as the app; the form's questions and the answers it types in
   stay in English.
@@ -47,9 +49,16 @@ The person and the jobs below are fictional (sample data).
 
 ## Part 1: run the web app (about 5 minutes, no key needed)
 
-You need a Mac, [Node.js](https://nodejs.org/) 20.9 or newer, and Git. This version is made and tested on macOS; Windows
-support is planned, and Linux is not tested. Copy the repository
-address from the green **Code** button on the GitHub page.
+You need a Mac and [Node.js](https://nodejs.org/) 20.9 or newer. This version is made and tested on macOS; Windows
+support is planned, and Linux is not tested.
+
+**Get the code**, one of two ways:
+
+- **With Git** (updating later is one command). Copy the repository address from the green **Code** button on the GitHub
+  page, then run the first two commands below.
+- **Without Git**: press the green **Code** button, then **Download ZIP**, and double-click the file to unpack it. Move the
+  unpacked folder to where you want to keep it. In a terminal, type `cd ` (with the space), drag the folder in, and press
+  Enter. Then go on from `npm install`.
 
 ```bash
 git clone <repository address> open-jobhunt
@@ -214,8 +223,10 @@ your AI asks for it, and only your own click on **Allow** counts.
   that tool's own rules.
 - Every **Tailor materials** uses some of that plan. **Save** uses none. If your plan runs out, the app pauses
   everything and keeps what is half written; press **Resume** when the plan is back.
-- No API key is needed or used anywhere. The app does not connect to any AI service: it starts your own tool, and stops
-  if that tool is not signed in with a subscription.
+- No API key is needed, and there is no place in the app to enter one. The app does not connect to any AI service: it
+  starts your own tool, and stops if that tool is not signed in with a subscription. Only if you turn on **Allow API
+  billing** in Settings (off by default) may a tool you signed in with an API account be used, and that costs extra: read
+  [Before you pay by API](docs/api-billing.md) first.
 
 ## Data and privacy
 
@@ -234,6 +245,11 @@ your AI asks for it, and only your own click on **Allow** counts.
 - When you set up on the web page, the app starts your own AI tool for the parts that need reading and writing: it gets
   the text of your old resume (with whatever contact details are on it) and what you type about your experience. The
   questions you answer with a click are not sent to it, except the kinds of work you look for.
+- Email tracking (only after you connect it): your AI tool reads your Gmail, so what it reads goes to its provider. It can
+  only read: it cannot send, delete or change email. The app keeps one sentence about what happened, the subject and the
+  date, never the text of an email. Its settings and a list of the jobs you applied to are kept **outside** the project
+  folder, so before you delete the project, press **Disconnect email** in Settings
+  ([how to delete everything](docs/guide.md#how-to-delete-everything)).
 - The app's **Your data** page (`/privacy`) has the full explanation.
 - Found a privacy or security problem? Please report it privately, as described in [SECURITY.md](SECURITY.md).
 

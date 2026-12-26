@@ -75,6 +75,11 @@ writing and the app checking every line against your facts.
   these still land on the right place; the app's own links and the AI's answers point to `/settings` directly.
   **设置**页放所有和简历内容无关的选项：投递授权、申请表固定答案、AI 工具、AI 怎么付费、大公司岗位、邮件跟踪、语言。
   旧的 `/profile#…` 链接仍会跳到对的位置；网页自己的链接和 AI 收到的网址直接指向 `/settings`。
+- **Applications**: the status of every job you applied to. Optional email tracking (Mac): once you connect it, your own
+  Claude Code or Codex reads your Gmail, read only, and the app updates the statuses, each with an Undo. A daily check can be
+  turned on. The app keeps one sentence, the subject and the date, never the text of an email.
+  **投递跟进**：投过的岗位都有状态。邮件跟踪可选（Mac）：你连上邮箱后，由你自己的 Claude Code 或 Codex 去看 Gmail，只能看，
+  网页自动改好状态，每处都能撤销；可以打开每天自动看。网页只留一句结论、邮件标题和日期，不存邮件正文。
 - Chinese and English interface. Without a saved choice, it follows the browser's language (English unless Chinese
   comes first). (#10)
   中英双语界面。没手动选过时跟随浏览器语言（中文排在前面才显示中文，否则英文）。(#10)
@@ -185,9 +190,9 @@ writing and the app checking every line against your facts.
   插件不会把申请包交给别家公司的页面；它显示的链接都经过检查。(#6)
 - Next.js telemetry is turned off. (#5)
   关掉了 Next.js 的匿名使用统计。(#5)
-- CI on every pull request: tests, type check, lint, a privacy scan of files and commit authors, and gitleaks;
-  required anonymous commit identity; optional pre-commit hook; `tools/merge-prs.sh` for anonymous merges. (#3)
-  每个 PR 都跑 CI：测试、类型检查、lint、文件和提交作者的隐私扫描、gitleaks；要求匿名提交身份；可选的提交前钩子；
+- CI: a privacy scan of files and commit authors, and gitleaks, on every pull request; tests, type check and lint after
+  each push to `main`; required anonymous commit identity; optional pre-commit hook; `tools/merge-prs.sh` for anonymous merges. (#3)
+  CI：每个 PR 都跑文件和提交作者的隐私扫描、gitleaks；推到 `main` 后跑测试、类型检查、lint；要求匿名提交身份；可选的提交前钩子；
   `tools/merge-prs.sh` 用来匿名合并。(#3)
 
 ### Docs / 文档 (#1, #5, #9)

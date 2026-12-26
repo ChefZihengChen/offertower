@@ -14,63 +14,77 @@
 
 照常 `npm run dev`，导航栏里没有"测试"，直接打开 `/dev/tools` 是 404。它只在设了 `OJ_DEV_TOOLS=1` 时出现。
 
-## 3. 最后一次隐私扫描（在最新的 main 上）
+## 3. 确认下载 ZIP 的人也能用
+
+ZIP 里没有 Git 记录，保护检查（`tools/ai-guard-hook.mjs`）靠写在它里面的指纹认出 `oj.mjs`。`oj.mjs` 或它加载的文件改过、指纹没跟着
+改，下载 ZIP 的人的 AI 就什么命令都跑不了。在最新的 main 上：
 
 ```bash
-cd ~/Desktop/open-jobhunt && git checkout main && git pull && npm run privacy && gitleaks git --redact -c .gitleaks.toml --log-opts="--all" .
+node --test web/scripts/guard-hook-shipped.test.mjs
 ```
 
-两行都要显示没找到（`OK: nothing found`、`no leaks found`）。再看一眼提交作者，应该只有 `open-jobhunt`、Dependabot 和 GitHub：
+要全部通过。没过的话，照测试打印的那一行改指纹。
 
-```bash
-git log origin/main --format='%an <%ae> / %cn <%ce>' | sort -u
-```
+## 4. 邮箱、PR 和旧分支
 
-说明：仓库是你自己的账号，PR 描述开头写着你的 GitHub 用户名，几处代码注释和 PR 里写了 "Zane"。你说过不需要匿名，
-这些都不用改。截图（`docs/images/`）里只有虚构的 Mei Lin 和虚构岗位；界面改版后要换新截图。
-
-## 4. 删掉不用的分支
+1. 账号的 Settings → Emails，勾上 **Keep my email addresses private** 和 **Block command line pushes that expose my email**。
+2. 所有 PR 都要合掉或关掉。PR 开着时，GitHub 会生成一个"试合并"提交，作者写的可能是你的真实邮箱。PR 关掉它才消失。
+3. 删掉旧分支。先只列出来，看过没问题再删；它会再问一次，输入 `yes` 才删。Dependabot 的 PR 会跟着关掉，以后它会重新开：
 
 ```bash
 tools/prune-branches.sh
 ```
 
-先只列出来不删：已经合进 main 的分支、Dependabot 的分支、两个旧的预演分支和 `claude/security-web-import`
-（它们里面有一个提交者写成 "Claude" 的旧提交）会被删；还有 main 没有的改动的分支单独列出，由你决定。看过没问题再：
-
 ```bash
 tools/prune-branches.sh --delete
 ```
 
-它会再问一次，输入 `yes` 才删。删掉的分支在还留着它的本地仓库里可以重新推上去。Dependabot 的两个 PR（#43、#44）会随分支一起关掉，
-公开后它每周会重新开。
+4. 确认没有剩下的试合并提交。下面这条要什么都不显示：
 
-## 5. GitHub 设置（按顺序，都在仓库的 Settings 里）
+```bash
+git ls-remote origin 'refs/pull/*/merge'
+```
 
-| 顺序 | 在哪 | 改成什么 | 为什么 | 怎么撤销 |
-| --- | --- | --- | --- | --- |
-| 1 | Actions → General → Fork pull request workflows from outside collaborators | **Require approval for all outside collaborators** | 陌生人的 PR 不会自动跑 Actions，不花你的额度 | 改回原来的选项 |
-| 2 | Actions → General → Workflow permissions | **Read repository contents and packages permissions**，不勾 "Allow GitHub Actions to create and approve pull requests" | Actions 只能读，不能改仓库 | 改回原来的选项 |
-| 3 | Billing（账号的 Settings → Billing and plans → Budgets） | 确认 Actions 的 $10 上限和 "Stop usage" 还在 | 公开仓库用标准 runner 不收费，但上限留着保险 | 改预算 |
-| 4 | General → Features | 开 **Issues**；关 **Wikis**、**Projects**（用不到）；Discussions 可开可不开 | Issue 模板已经写好（`.github/ISSUE_TEMPLATE/`） | 再勾上 |
-| 5 | Secrets and variables → Actions | 确认有 `OJ_PRIVACY_PATTERNS`（每行一个正则：真名中英文、拼音、常用用户名、学校、邮箱前缀） | CI 的隐私扫描用它，命中只报文件和行号 | 删掉这个 secret |
-| 6 | Rules → Rulesets → New branch ruleset，目标 `main` | 只勾 **Restrict deletions** 和 **Block force pushes**；Bypass list 加上你自己（Repository admin） | 防止 main 被误删、被强推；不勾"要求 PR"，因为 `merge-prs.sh` 直接推 main | 把这条 ruleset 停用或删掉 |
-| 7 | 仓库首页右边 About 的齿轮 | 简介：`A local job search helper for international students in the US: your own AI writes, the app checks every line against your facts.`；Topics：`job-search`、`resume`、`international-students`、`claude-code`、`codex`、`local-first` | 别人能搜到、看懂 | 随时改 |
+撤销：到那个分支对应的 PR 页面点 **Restore branch**。
 
-## 6. 公开
+## 5. 最后一次隐私扫描（公开前最后做）
 
-1. Settings → General → 最下面 Danger Zone → **Change visibility** → **Make public**，按提示输入仓库名确认。
-2. 公开后马上做（这几项只有公开仓库才有或才免费）：
-   - Settings → Code security → 打开 **Private vulnerability reporting**（`SECURITY.md` 让大家从 Security → Report a
-     vulnerability 私下报告，这个开关不开，入口就不存在），再打开 **Dependabot alerts**、**Secret scanning** 和
-     **Push protection**。
-3. 用没登录 GitHub 的浏览器窗口（隐身窗口）打开仓库，看一遍：README 中英文、截图能显示、Security 页有报告入口、
-   右边显示 MIT License。
-4. 打 tag 和 Release：Releases → Draft a new release → Choose a tag 输入 `v0.1.0`（Create new tag on publish），
-   Target 选 `main`，标题 `v0.1.0`，正文贴 `CHANGELOG.md` 里 0.1.0 那一节 → Publish release。
+先把你自己的名字、手机号、邮箱、学校写进 `.privacy-patterns.local`（写法见 `privacy-checks.md`，这个文件不进 Git）。然后在一份全新的完整副本上扫，
+所有分支和所有 PR 的提交都在里面，公开以后别人能拿到的就是这些：
 
-**怎么撤销公开**：Settings → General → Change visibility → Make private，马上生效。但公开期间别人已经 clone 或 fork
-走的副本不会消失，star 和 watch 会被清空。所以第 3、4 节一定要在公开之前做完。
+```bash
+git checkout main && git pull --quiet && npm run privacy && rm -rf /tmp/oj-mirror.git && git clone --quiet --mirror "$(git remote get-url origin)" /tmp/oj-mirror.git && gitleaks git --redact -c .gitleaks.toml --log-opts="--all" /tmp/oj-mirror.git; git -C /tmp/oj-mirror.git log --all --format='%an <%ae> / %cn <%ce>' | sort | uniq -c; rm -rf /tmp/oj-mirror.git
+```
+
+要看到 `OK: nothing found` 和 `no leaks found`，并且它说加载了你自己的规则（0 条等于没查）。作者只该有 `open-jobhunt`、Dependabot 和
+GitHub，另有一个旧提交的提交者是 `Claude`，可以不管。`npm run privacy` 只查 main；gitleaks 只认密钥。别的分支和 PR 里的个人信息，要另外拿 `.privacy-patterns.local` 里的规则扫这份副本。
+
+截图（`docs/images/`）里只能有虚构的人和岗位，扫描读不了图片里的字，要用眼睛看；界面改版后要换新截图。
+
+## 6. GitHub 设置和公开
+
+公开之前（仓库的 Settings 里）：
+
+| 在哪 | 改成什么 | 为什么 | 怎么撤销 |
+| --- | --- | --- | --- |
+| Actions → General → Workflow permissions | **Read repository contents and packages permissions**，不勾 "Allow GitHub Actions to create and approve pull requests" | Actions 只能读，不能改仓库 | 改回原来的选项 |
+| General → Features | 开 **Issues**；关 **Wikis**、**Projects** | Issue 模板已经写好 | 再勾上 |
+| Rules → Rulesets → New branch ruleset，目标 Default branch | 只勾 **Restrict deletions** 和 **Block force pushes**；Bypass list 加 Repository admin | 防止 main 被误删、被强推；不勾"要求 PR"，因为 `merge-prs.sh` 直接推 main | 停用或删掉这条规则 |
+| 账号的 Settings → Billing and plans → Budgets | 确认 Actions 的上限和 "Stop usage" 还在 | 留着保险 | 改预算 |
+| 仓库首页右边 About 的齿轮 | 简介：`A local job search helper for international students in the US: your own AI writes, the app checks every line against your facts.`；Topics：`job-search`、`resume`、`international-students`、`claude-code`、`codex`、`local-first` | 别人能搜到、看懂 | 随时改 |
+
+公开：Settings → General → 最下面 Danger Zone → **Change visibility** → **Make public**，按提示确认。
+
+公开后马上做（这几项只有公开仓库才有或才免费）：
+
+1. Settings → Advanced Security（有的账号显示为 Code security）→ 打开 **Private vulnerability reporting**（`SECURITY.md` 让大家从这里私下
+   报告，不开就没有入口）、**Dependabot alerts**、**Secret scanning** 和 **Push protection**。
+2. Settings → Actions → General → **Require approval for all external contributors**：陌生人的 PR 要你点一下才跑 Actions。
+3. 用没登录 GitHub 的无痕窗口看一遍：README 中英文、截图能显示、Security 页有报告入口、右边显示 MIT License；再点 Code → Download ZIP，
+   照 README 装一遍，在里面打开 AI，让它运行 `node oj.mjs doctor`，不能被拦。
+4. Releases → Draft a new release → 新 tag `v0.1.0`，Target 选 `main`，正文贴 `CHANGELOG.md` 里 0.1.0 那一节 → Publish release。
+
+**怎么撤销公开**：同一个地方选 Make private，马上生效。但别人已经 clone 或 fork 走的副本不会消失，star 和 watch 会被清空。所以第 4、5 节一定要在公开之前做完。
 
 ## 7. 三家 AI 回归（每次大改版后做）
 
