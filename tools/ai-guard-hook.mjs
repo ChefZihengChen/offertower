@@ -254,12 +254,14 @@ function onlyRunsOj(command, cwd) {
   const take = (re) => { m = re.exec(text); if (m) text = text.slice(m[0].length); return m; };
   const END = "[ \\t]*(?:&&[ \\t\\n]*|;[ \\t\\n]*|\\n[ \\t\\n]*|$)", WORD = "[\\w@%+=:,./-]+", OUT = "[\\w./-]+\\.(?:json|txt|log)", DRAFT = "\\.oj/[\\w.-]+\\.json";
   const writable = (w) => {
+    if (w.length > 1000) return false;   // looking up a very long path takes seconds, and this check has ten
     const at = path.dirname(path.resolve(dir, w));   // /tmp is a link on a Mac
     if (up(w) || path.basename(at).toLowerCase() === ".claude" || (at !== "/tmp" && (real(at) ?? at) !== at)) return false;
     try { const st = fs.lstatSync(path.resolve(dir, w)); return st.isFile() && st.nlink === 1; } catch (e) { return e.code === "ENOENT"; }
   };
   if (take(new RegExp(`^cd[ \\t]+(?:([\\w./]${WORD.replace(/\+$/, "*")})|"([\\w./][\\w@%+=:,./ -]*)"|'([\\w./][\\w@%+=:,./ -]*)')[ \\t]*&&[ \\t\\n]*`))) {
-    if (!inProject(m[1] ?? m[2] ?? m[3], real(cwd) ?? cwd)) return false;
+    const to = m[1] ?? m[2] ?? m[3];
+    if (!/^(?:\/|\.\/|\.$)/.test(to) || !inProject(to, real(cwd) ?? cwd)) return false;   // a bare name can go elsewhere (CDPATH)
   } else if (real(cwd) !== dir) return false;
   while (text) {
     if (take(new RegExp(`^mkdir[ \\t]+-p[ \\t]+\\.oj/?${END}`))) continue;
@@ -472,8 +474,8 @@ const reasonFiles = (why) => `Open JobHunt 拦下了这次命令：它点名的�
   + `Open JobHunt blocked this command: a file it names cannot be read, or there are too many or too large (${why}), so it cannot be checked for requests to this app or personal information going out. Use fewer, smaller readable files, and tell the user in one sentence that it was blocked.`;
 const REASON_OJ_CHANGED = "Open JobHunt 拦下了这次命令：这个 oj.mjs（或它加载的文件）和发布的原版不一样（被改过），或者它不在打开 AI 的这个项目文件夹里，保护检查没法确认它不会访问本应用或外发个人信息。请告诉用户：要用别的文件夹（比如一份副本）里的 oj.mjs，就在那个文件夹里重新打开 AI；改过的，用 git 装的在项目文件夹里运行 git checkout oj.mjs 恢复原版，下载压缩包装的重新下载一份。\n"
   + "Open JobHunt blocked this command: this oj.mjs (or a file it loads) is not the released one (it was changed), or it is not in the project folder the AI was opened in, so the protection check cannot tell that it does not reach this app or send personal information out. Tell the user: to use the oj.mjs of another folder (a copy), open the AI again in that folder; if it was changed, run git checkout oj.mjs in the project folder (installed with git) or download the ZIP again.";
-const REASON_OJ_PLAIN = "Open JobHunt 拦下了这次命令：这份 Open JobHunt 没有 git 记录（比如下载的压缩包），这时只放行最简单的 node oj.mjs 命令。去掉别的参数、变量和同一条命令里的其他操作，单独运行 node oj.mjs <命令> --json。\n"
-  + "Open JobHunt blocked this command: this copy of Open JobHunt has no git history (a ZIP download, for example), and then only plain node oj.mjs commands are let through. Drop the other options, variables and steps of the same command, and run node oj.mjs <command> --json on its own.";
+const REASON_OJ_PLAIN = "Open JobHunt 拦下了这次命令：这份 Open JobHunt 没有 git 记录（比如下载的压缩包），这时只放行最简单的 node oj.mjs 命令。去掉别的参数、变量和同一条命令里的其他操作，在项目文件夹里单独运行 node oj.mjs <命令> --json；不在项目文件夹里时，前面加 cd <项目文件夹的完整路径> &&。\n"
+  + "Open JobHunt blocked this command: this copy of Open JobHunt has no git history (a ZIP download, for example), and then only plain node oj.mjs commands are let through. Drop the other options, variables and steps of the same command, and run node oj.mjs <command> --json on its own in the project folder; from another folder, put cd <full path of the project folder> && before it.";
 const REASON_BROKEN ="Open JobHunt 的保护检查没能启动，这一步先不让做（联网、oj.mjs、本应用地址和外发类工具都会被拦；普通本地命令不受影响）。请告诉用户：让用户重新下载或修复项目文件。\n"
   + "The Open JobHunt protection check could not start, so this step was not allowed (anything that goes on the network, node oj.mjs, this app's addresses, and outgoing tools are blocked; ordinary local commands are not). Tell the user to download the project again or repair its files.";
 

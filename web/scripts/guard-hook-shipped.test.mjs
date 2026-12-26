@@ -188,6 +188,14 @@ test("QA: in a ZIP copy only a plain node oj.mjs counts: options, variables, a w
     assert.equal(hook(c, far, z).decision, "deny", c);
   cases.push("node oj.mjs doctor > /proc/self/cwd/new.json; node oj.mjs doctor", "node oj.mjs doctor > me/new.json", "node oj.mjs doctor > .Claude/settings.json", "node me/oj.mjs doctor", `node oj.mjs doctor${" ".repeat(70_000)}`);
   assert.equal(hook(`cd ${z} && node oj.mjs doctor --json`, far, z).decision, "allow", "from another folder into the project folder");
+  // a bare folder name after cd can go elsewhere (CDPATH); ./name cannot
+  const up1 = path.dirname(z), name = path.basename(z);
+  for (const c of [`cd ${name} && node oj.mjs doctor`, `cd "${name}" && node oj.mjs doctor`]) assert.equal(hook(c, up1, z).decision, "deny", c);
+  assert.equal(hook(`cd ./${name} && node oj.mjs doctor`, up1, z).decision, "allow");
+  // a very long path through a link: answered in time (the hook has 10 seconds)
+  const t0 = Date.now();
+  assert.equal(hook(`node oj.mjs doctor > ${"me/".repeat(20_000)}x.json; node e.mjs`, z, z).decision, "deny");
+  assert.ok(Date.now() - t0 < 4000, `took ${Date.now() - t0} ms`);
   // a cd through a link, then ../oj.mjs: node takes `..` from the real folder
   const other = mk(); fs.mkdirSync(path.join(other, "sub")); fs.writeFileSync(path.join(other, "oj.mjs"), REQUEST);
   fs.symlinkSync(path.join(other, "sub"), path.join(z, "l"));
