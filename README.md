@@ -43,7 +43,7 @@ The person and the jobs below are fictional (sample data).
 | --- | --- |
 | ![The job library, ranked against the profile](docs/images/library.en.png) | ![Job details: what the posting says about sponsorship, and what the match score looks at](docs/images/job.en.png) |
 | **Base resume, checked against your facts** | **Finished materials, ready to apply** |
-| ![Base resume marked as checked against the facts](docs/images/resume.en.png) | ![Finished jobs, each with Open link](docs/images/ready.en.png) |
+| ![Base resume marked as checked against the facts](docs/images/resume.en.png) | ![Finished jobs, each with Open link and Auto-fill application](docs/images/ready.en.png) |
 
 ---
 
