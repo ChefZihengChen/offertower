@@ -195,6 +195,10 @@ test("QA: in a ZIP copy only a plain node oj.mjs counts: options, variables, a w
   // a very long path through a link: answered in time (the hook has 10 seconds)
   const t0 = Date.now();
   assert.equal(hook(`node oj.mjs doctor > ${"me/".repeat(20_000)}x.json; node e.mjs`, z, z).decision, "deny");
+  const deep = "d/".repeat(1500);   // short paths through a link to a very deep folder, many times
+  fs.mkdirSync(path.join(z, deep), { recursive: true }); fs.symlinkSync(deep, path.join(z, "e"));
+  assert.equal(hook(`node oj.mjs doctor${" >e/no/x.json".repeat(400)}; node e.mjs`, z, z).decision, "deny");
+  assert.equal(hook(`node oj.mjs doctor${" >new.json".repeat(21)}`, z, z).decision, "deny", "more written files than any real command has");
   assert.ok(Date.now() - t0 < 4000, `took ${Date.now() - t0} ms`);
   // a cd through a link, then ../oj.mjs: node takes `..` from the real folder
   const other = mk(); fs.mkdirSync(path.join(other, "sub")); fs.writeFileSync(path.join(other, "oj.mjs"), REQUEST);

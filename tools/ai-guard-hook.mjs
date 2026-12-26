@@ -253,16 +253,27 @@ function onlyRunsOj(command, cwd) {
   if (!dir) return false;
   const take = (re) => { m = re.exec(text); if (m) text = text.slice(m[0].length); return m; };
   const END = "[ \\t]*(?:&&[ \\t\\n]*|;[ \\t\\n]*|\\n[ \\t\\n]*|$)", WORD = "[\\w@%+=:,./-]+", OUT = "[\\w./-]+\\.(?:json|txt|log)", DRAFT = "\\.oj/[\\w.-]+\\.json";
+  // every part of the path is looked at in turn and the first link ends it, never followed: following links can take many seconds, and
+  // this check has ten. That is also why the length and the number of written files are limited.
+  let writes = 0;
   const writable = (w) => {
-    if (w.length > 1000) return false;   // looking up a very long path takes seconds, and this check has ten
-    const at = path.dirname(path.resolve(dir, w));   // /tmp is a link on a Mac
-    if (up(w) || path.basename(at).toLowerCase() === ".claude" || (at !== "/tmp" && (real(at) ?? at) !== at)) return false;
-    try { const st = fs.lstatSync(path.resolve(dir, w)); return st.isFile() && st.nlink === 1; } catch (e) { return e.code === "ENOENT"; }
+    if (up(w) || w.length > 1000 || ++writes > 20) return false;
+    const parts = path.resolve(dir, w).split(path.sep).slice(1);
+    if (parts.at(-2)?.toLowerCase() === ".claude") return false;
+    for (let i = 1, at; i <= parts.length; i++) {
+      at = path.sep + parts.slice(0, i).join(path.sep);
+      if (at === "/tmp" && i < parts.length) continue;   // a link on a Mac
+      let st;
+      try { st = fs.lstatSync(at); } catch (e) { return e.code === "ENOENT"; }
+      if (i < parts.length ? !st.isDirectory() : !(st.isFile() && st.nlink === 1)) return false;
+    }
+    return true;
   };
   if (take(new RegExp(`^cd[ \\t]+(?:([\\w./]${WORD.replace(/\+$/, "*")})|"([\\w./][\\w@%+=:,./ -]*)"|'([\\w./][\\w@%+=:,./ -]*)')[ \\t]*&&[ \\t\\n]*`))) {
     const to = m[1] ?? m[2] ?? m[3];
     if (!/^(?:\/|\.\/|\.$)/.test(to) || !inProject(to, real(cwd) ?? cwd)) return false;   // a bare name can go elsewhere (CDPATH)
   } else if (real(cwd) !== dir) return false;
+  if (!isProjectOj(path.join(dir, "oj.mjs"))) return false;
   while (text) {
     if (take(new RegExp(`^mkdir[ \\t]+-p[ \\t]+\\.oj/?${END}`))) continue;
     if (take(new RegExp(`^echo[ \\t]+(?:"[\\w =:-]*\\$\\?"|[\\w=:-]*\\$\\?)${END}`))) continue;
@@ -277,7 +288,7 @@ function onlyRunsOj(command, cwd) {
     }
     if (take(new RegExp(`^node[ \\t]+((?:[\\w./-]*/)?oj\\.mjs)(?:[ \\t]+(?:${WORD}|"[\\w@%+=:,./ -]*"|'[\\w@%+=:,./ -]*'))*((?:[ \\t]+(?:2>&1|2>/dev/null|>>?[ \\t]*${OUT}))*)`
       + `(?:[ \\t]*\\|[ \\t]*(?:(?:head|tail)(?:[ \\t]+(?:-n[ \\t]*|-c[ \\t]*|-)\\d{1,6})?|jq(?:[ \\t]+-r)?[ \\t]+(?:\\.|'\\.'|"\\.")))?${END}`))) {
-      if (!inProject(m[1], dir, "oj.mjs") || !isProjectOj(path.join(dir, "oj.mjs"))) return false;
+      if (!inProject(m[1], dir, "oj.mjs")) return false;
       for (const o of m[2].matchAll(new RegExp(`(?:^|[ \\t])>>?[ \\t]*(${OUT})`, "g"))) if (!writable(o[1])) return false;
       calls++;
       continue;
