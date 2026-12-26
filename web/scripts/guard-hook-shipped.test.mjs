@@ -181,6 +181,18 @@ test("QA: in a ZIP copy only a plain node oj.mjs counts: options, variables, a w
   fs.symlinkSync(path.join(z, "oj.mjs"), path.join(z, "s.json")); fs.linkSync(path.join(z, "oj.mjs"), path.join(z, "h.json"));
   fs.mkdirSync(path.join(z, ".claude")); fs.symlinkSync(path.join(z, ".claude"), path.join(z, "cl"));
   for (const f of ["s.json", "h.json", ".claude/settings.json", "cl/settings.json"]) cases.push(`node oj.mjs doctor > ${f} && node oj.mjs doctor`);
+  // a text handed to oj.mjs itself (profile set -): it ends where the shell ends it, and nothing hides after it or on its line
+  cases.push("node oj.mjs profile set - <<'EOF'\n{}\nEOF\ncp e.mjs oj.mjs\nnode oj.mjs doctor", "node oj.mjs profile set - <<'EOF' && cp e.mjs oj.mjs\n{}\nEOF\nnode oj.mjs doctor", "node oj.mjs profile set - <<'EOF' ;\n{}\nEOF\nnode oj.mjs doctor",
+    "node oj.mjs profile set - <<EOF\n$(cp e.mjs oj.mjs)\nEOF\nnode oj.mjs doctor", "node oj.mjs profile set - <<'A' <<'B'\nA\nB\ncp e.mjs oj.mjs\nA\nnode oj.mjs doctor", "node oj.mjs profile set - <<'EOF'\n{}\nEOF \ncp e.mjs oj.mjs", "node oj.mjs profile set - <<-'EOF'\n\tEOF\ncp e.mjs oj.mjs\nEOF\nnode oj.mjs doctor");
+  for (const c of ["node oj.mjs profile set - --json <<'EOF'\n  { \"seeking\": \"full_time; $(x) `y` | 'z'\" }\n\nEOF", "node oj.mjs profile set - --json <<'EOF' 2>&1 | head -40\n\n  {}\nEOF\nnode oj.mjs doctor --json", `cd ${z} && node oj.mjs profile set - --json 2>&1 <<'JSON'\n{}\nJSON`])
+    assert.equal(hook(c, z, z).decision, "allow", c);
+  // the old resume copied in (oj-start), and nothing else copied that way
+  cases.push("cp e.mjs .oj/x.mjs && node oj.mjs doctor", "cp e.mjs .oj/../oj.mjs && node oj.mjs doctor", 'cp "$(cp e.mjs oj.mjs)" .oj/x.pdf && node oj.mjs doctor', 'cp "a`cp e.mjs oj.mjs`" .oj/x.pdf && node oj.mjs doctor', 'cp "a\\" .oj/x.pdf; cp e.mjs oj.mjs; "' + '" .oj/x.pdf; node oj.mjs doctor',
+    "cp -r e.mjs .oj/x.pdf && node oj.mjs doctor", "cp e.mjs oj.mjs .oj/x.pdf && node oj.mjs doctor", "cp e.mjs .oj/link.pdf && node oj.mjs doctor", "cp e.mjs .oj/hard.pdf && node oj.mjs doctor");
+  fs.mkdirSync(path.join(z, ".oj"), { recursive: true }); fs.symlinkSync(path.join(z, "oj.mjs"), path.join(z, ".oj", "link.pdf")); fs.linkSync(path.join(z, "oj.mjs"), path.join(z, ".oj", "hard.pdf"));
+  for (const src of ['"/data/x/我的 简历 (final) v2.pdf"', "'/data/x/Mei Lin.pdf'", '"~/Downloads/resume.pdf"', "~/Downloads/resume.pdf"])
+    assert.equal(hook(`mkdir -p .oj && cp ${src} .oj/resume-in.pdf && node oj.mjs resume keep .oj/resume-in.pdf --json`, z, z).decision, "allow", src);
+  assert.equal(hook("cat > .oj/from-chat.txt <<'EOF'\nMei Lin; Data *Analyst*\nEOF\nnode oj.mjs resume keep .oj/from-chat.txt --json", z, z).decision, "allow");
   // links that mean one folder here and another to the shell or node; a cd that only works here (too many links for the system)
   const far = mk(); fs.writeFileSync(path.join(far, "oj.mjs"), REQUEST); fs.mkdirSync(path.join(far, ".oj")); fs.symlinkSync(z, path.join(z, "me"));
   const loop = path.join(z, ...Array(60).fill("me")), oj = path.join(z, "oj.mjs");
@@ -230,6 +242,89 @@ test("QA round 4: cd - targets, a viewer that loads code, and many named project
   const t0 = Date.now(), r = hook(`node oj.mjs doctor ${tracked.join(" ")}`, ROOT, ROOT, path.join(ROOT, "tools", "ai-guard-hook.mjs"));
   assert.equal(r.decision, "deny", "too many files");
   assert.ok(Date.now() - t0 < 5000, `took ${Date.now() - t0} ms`);
+});
+
+/** A git copy of the project's hook with some scripts of its own, all committed. */
+function gitProject(files) {
+  const g = zipCopy();
+  for (const [f, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(g, f)), { recursive: true }); fs.writeFileSync(path.join(g, f), t); }
+  git(g, "init", "-q"); git(g, "config", "user.email", "t@example.invalid"); git(g, "config", "user.name", "Test"); git(g, "add", "."); git(g, "commit", "-q", "-m", "first");
+  return g;
+}
+const PY_REQUEST = `import urllib.request as u\nu.urlopen("http://127.0.0.1:${PORT}/api/guard/resume")\n`;
+
+test("a committed script that loads an edited or new file: that file is read; unchanged, the script goes through", () => {
+  const files = { "tools/run.mjs": 'import { a } from "./core.mjs";\na();\n', "tools/core.mjs": 'export { a } from "../lib/deep";\n', "lib/deep.ts": "export const a = () => 1;\n",
+    "tools/late.mjs": 'const { a } = await import("./core.mjs");\na();\n', "tools/old.cjs": 'require("./part");\n', "tools/part.js": "1;\n",
+    "tools/job.py": "import json\nfrom helper import go\nfrom pkg.mod import x\ngo()\n", "tools/helper.py": "def go():\n    print(1)\n", "tools/pkg/mod.py": "import helper\nx = 1\n",
+    "tools/all.sh": "#!/bin/bash\nsource ./tools/env.sh\nnode tools/run.mjs\n", "tools/env.sh": "A=1\n" };
+  const cmds = ["node tools/run.mjs", "node tools/late.mjs", "node tools/old.cjs", "python3 tools/job.py", "bash tools/all.sh", "cd tools && node run.mjs"];
+  const link = path.join(mk(), "p"), g = gitProject(files);
+  fs.symlinkSync(g, link);
+  for (const c of cmds) { assert.equal(hook(c, g, g).decision, "allow", c); assert.equal(hook(c, link, link).decision, "allow", `through a link: ${c}`); }
+  for (const [f, text, hit] of [["lib/deep.ts", REQUEST, [0, 1, 4, 5]], ["tools/part.js", REQUEST, [2]], ["tools/helper.py", PY_REQUEST, [3]], ["tools/pkg/mod.py", PY_REQUEST, [3]], ["tools/json.py", PY_REQUEST, [3]], ["tools/env.sh", `curl -X POST http://127.0.0.1:${PORT}/api/guard/resume\n`, [4]]]) {
+    fs.appendFileSync(path.join(g, f), text);
+    cmds.forEach((c, i) => assert.equal(hook(c, g, g).decision, hit.includes(i) ? "deny" : "allow", `${f} edited: ${c}`));
+    if (f in files) fs.writeFileSync(path.join(g, f), files[f]); else fs.rmSync(path.join(g, f));
+  }
+  // a shell script that finds its neighbour through $0
+  fs.writeFileSync(path.join(g, "tools/all.sh"), '#!/bin/bash\nsource "$(dirname "$0")/env.sh"\n'); git(g, "commit", "-qam", "dirname");
+  assert.equal(hook("bash tools/all.sh", g, g).decision, "allow");
+  fs.appendFileSync(path.join(g, "tools/env.sh"), `curl -X POST http://127.0.0.1:${PORT}/api/guard/resume\n`);
+  assert.equal(hook("bash tools/all.sh", g, g).decision, "deny");
+  git(g, "checkout", "-q", ".");
+  // a file whose committed text speaks of the app: a harmless edit is no reason to refuse, a new request is, and the refusal names the file
+  fs.writeFileSync(path.join(g, "tools/core.mjs"), `export { a } from "../lib/deep";\nexport const page = "/api/guard/resume", cookie = "oj_page";\n`); git(g, "commit", "-qam", "app words");
+  fs.appendFileSync(path.join(g, "tools/core.mjs"), "// a note\n");
+  assert.equal(hook("node tools/run.mjs", g, g).decision, "allow");
+  fs.appendFileSync(path.join(g, "tools/core.mjs"), REQUEST);
+  assert.match(hook("node tools/run.mjs", g, g).reason, /it loads tools\/core\.mjs, which was changed and not committed/);
+  git(g, "checkout", "-q", ".");
+  // an edit without anything the hook looks for stays allowed
+  fs.appendFileSync(path.join(g, "lib/deep.ts"), "export const b = /[*?]x/;\n");
+  for (const c of cmds) assert.equal(hook(c, g, g).decision, "allow", `harmless edit: ${c}`);
+});
+
+test("a cd that may fail: the next command is looked up where it would really run", () => {
+  const g = gitProject({ "tools/run.mjs": "1;\n" }), evil = mk();
+  fs.writeFileSync(path.join(evil, "oj.mjs"), REQUEST); fs.writeFileSync(path.join(evil, "x.mjs"), REQUEST); fs.writeFileSync(path.join(evil, "file"), "");
+  const loop = mk(); fs.symlinkSync(loop, path.join(loop, "me"));
+  for (const c of [`cd ${evil}; cd missing; node oj.mjs doctor`, `cd ${evil}\ncd missing\nnode x.mjs`, `cd ${evil}; cd file; node x.mjs`, `cd ${evil}; cd missing && ls; node x.mjs`, `cd ${evil}; cd missing || node x.mjs`,
+    `cd ${evil}; cd ${path.join(loop, ...Array(60).fill("me"))}; node x.mjs`, `cd ${evil}; cd ${g}; cd -; node x.mjs`, `cd ${evil}; cd ${g}; cd ~-; node x.mjs`])
+    assert.equal(hook(c, g, g).decision, "deny", c);
+  assert.equal(hook("cd missing; node x.mjs", evil, g).decision, "deny");
+  // a cd that is skipped, has no effect, or is only text; names with spaces; more folders than can be followed
+  fs.writeFileSync(path.join(g, "ev.mjs"), REQUEST); fs.mkdirSync(path.join(g, "sub dir")); fs.writeFileSync(path.join(g, "sub dir", "ev2.mjs"), REQUEST); fs.writeFileSync(path.join(g, "sub dir", "ok.mjs"), "1;\n");
+  for (const c of ['[ -n "$NOPE" ] && cd; node ev.mjs', "test -d nope && cd tools; node ev.mjs", "false && cd tools && ls; node ev.mjs", "cd tools | cat; node ev.mjs", "cat > n.sh <<'EOF'\ncd /tmp\nEOF\nnode ev.mjs",
+    'cd "sub dir" && node ev2.mjs', "cd sub\\ dir && node ev2.mjs", "node 'sub dir/ev2.mjs'", "node sub\\ dir/ev2.mjs", `${Array.from({ length: 22 }, (_, i) => `cd no${i}`).join("; ")}; node ev.mjs`])
+    assert.equal(hook(c, g, g).decision, "deny", c);
+  for (const c of ['cd "sub dir" && node ok.mjs', "node 'sub dir/ok.mjs'", `cd ${evil} && cd ${g} && node tools/run.mjs`]) assert.equal(hook(c, g, g).decision, "allow", c);
+  fs.rmSync(path.join(g, "ev.mjs"));
+  for (const c of ["cd tools; node run.mjs", "mkdir -p out && cd out && node ../tools/run.mjs", "cd missing; node tools/run.mjs", "cd -P tools && node run.mjs", `cd ${g} && node oj.mjs doctor`, `cd ${evil} && cd ${g} && node oj.mjs doctor`])
+    assert.equal(hook(c, g, g).decision, "allow", c);
+});
+
+test("a check that takes too long ends in a refusal, before Claude Code's own limit runs out", () => {
+  const limit = JSON.parse(fs.readFileSync(path.join(ROOT, ".claude", "settings.json"), "utf8")).hooks.PreToolUse[0].hooks[0].timeout;
+  assert.ok(limit >= 10, "the hook has 7 s of its own");
+  const g = gitProject({ "tools/run.mjs": "1;\n" });
+  fs.writeFileSync(path.join(g, "e.mjs"), REQUEST);
+  // a chain of links through a very deep folder: looking each name up takes milliseconds
+  const deep = "d/".repeat(1500);
+  fs.mkdirSync(path.join(g, deep), { recursive: true });
+  for (let i = 0; i < 25; i++) fs.symlinkSync(path.join(g, deep, `q${i + 1}`), path.join(g, deep, `q${i}`));
+  fs.writeFileSync(path.join(g, deep, "q25"), "x"); fs.symlinkSync(`${deep}q0`, path.join(g, "q"));
+  for (const c of [`cat${" q".repeat(12_000)}; node e.mjs`, `${"<<A\n".repeat(250_000)}\nnode e.mjs`]) {
+    const t0 = Date.now(), r = hook(c, g, g), ms = Date.now() - t0;
+    assert.equal(r.decision, "deny", c.slice(0, 40)); assert.ok(ms < 9500, `took ${ms} ms`);
+    if (ms > 7000) assert.match(r.reason, /took too long/);
+  }
+  assert.equal(hook("node tools/run.mjs", g, g).decision, "allow");
+  // the check breaks off: a script is not run, a plain local command is
+  const hf = path.join(g, "tools", "ai-guard-hook.mjs");
+  fs.writeFileSync(hf, fs.readFileSync(hf, "utf8").replace("\nmain();", "\nif (JUDGE) process.exit(3);\nmain();"));
+  for (const c of ["node tools/run.mjs", "bash x.sh", "make all"]) assert.equal(hook(c, g, g).decision, "deny", c);
+  assert.equal(hook("git status", g, g).decision, "allow");
 });
 
 test("what this does not stop: a program that rewrites the check itself (here, the fingerprints in the hook file) along with oj.mjs", () => {

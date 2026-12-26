@@ -14,7 +14,7 @@
 // If the hook cannot load the project's files or breaks: whatever goes on the network, touches oj.mjs or this app's addresses, or
 // is an outgoing tool (WebFetch, WebSearch, mcp__*) is refused, with a reason that says the check could not start; plain local
 // commands (ls, git status) go on, so that the repair stays possible. Run `node tools/ai-guard-hook.mjs --self-test` to see it work.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -23,9 +23,11 @@ import { fileURLToPath } from "node:url";
 // The project's own files are loaded here, not with a static import: when one of them is missing or broken, a static import makes
 // node exit with 1 and Claude Code then runs the command as if there were no hook. A failed load is caught instead, and the
 // hook answers with the careful rule below (`failedAnswer`).
+// The check itself runs in a second process (`--judge`), see main(): this one only waits for it, so that it can still answer in time.
+const JUDGE = process.argv.includes("--judge"), JUDGE_MS = 7000;
 let loadError = null;
 let INDEX_FILE = "ai-pii.index", indexIsUsable = () => false, scan = () => [], readStop = () => ({ stopped: false }), scopeCheck = () => ({ stopped: false }), stopReason = () => "";
-try {
+if (JUDGE || process.argv.includes("--self-test")) try {
   ({ INDEX_FILE, indexIsUsable, scan } = await import("../web/src/lib/guard/pii-core.mjs"));
   ({ readStop, scopeCheck } = await import("../web/src/lib/guard/stopfile.mjs"));
   ({ stopReason } = await import("../web/src/lib/guard/stop-texts.mjs"));
@@ -51,7 +53,7 @@ const REASON_DATA_NET = "Open JobHunt 拦下了这次外发：同一条命令里
 // (the stop texts, in stop-texts.mjs, are the same ones `node oj.mjs` and the app give)
 
 const answer = (decision, reason) => {
-  if (decision === "allow") return process.exit(0);   // no output: Claude Code goes on as it would
+  if (decision === "allow") { if (JUDGE) process.stdout.write("allow\n"); return process.exit(0); }   // no output: Claude Code goes on as it would
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } }) + "\n");
   process.exit(0);
 };
@@ -145,18 +147,23 @@ function globWord(w, base) {
     return hit.length > 10 ? null : hit.map((n) => path.join(dir, n));
   } catch { return null; }
 }
+/** Would `cd` work here? (asked of the system itself, which gives up on too many links like the shell does) */
+const canEnter = (d) => { try { fs.accessSync(fs.realpathSync.native(d), fs.constants.X_OK); return fs.statSync(d).isDirectory(); } catch { return false; } };
 /** Which words of a text are files read as code or settings (`code`: a script, a `-K` config, a program run by its path, a Makefile) and
  *  which are only data handed to something (`data`). `cd X &&` changes the folder the next words are looked for in. */
 function classify(text, cwd) {
   const code = [], data = [];
-  let dir = cwd;
-  const add = (list, w, base, probe) => { const clean = w.replace(/^[@<>=]+/, ""); if (clean && clean.length < 400) list.push({ w: clean, base, probe }); };
+  // the folders the command may be in at this point: one, unless a `cd` may fail (then the next command after `;` runs where it was before)
+  let dirs = [cwd], lost = false;
+  const been = new Set(dirs), maybe = new Set();   // maybe: where it is instead when a `cd` was skipped; settled once the chain of && ends
+  const add = (list, w, probe) => { const clean = w.replace(/^[@<>=]+/, ""); if (clean && clean.length < 400) for (const base of dirs) list.push({ w: clean, base, probe }); };
   const vars = new Map();   // F=c1; curl -K "$F": a name set earlier in the same command
   let before = null;        // the stage before a pipe: `cat c1 | curl -K -` feeds that file to the next one
   const parts = text.split(/(&&|\|\||[;|\n])/);
   for (let p = 0; p < parts.length; p += 2) {
     const piped = p > 0 && parts[p - 1] === "|";
     const prev = before; before = null;
+    if (p > 0 && parts[p - 1] !== "&&" && maybe.size) { dirs = [...new Set([...dirs, ...maybe])]; maybe.clear(); }
     const seg = parts[p].replace(/\$\{(\w+)\}|\$(\w+)/g, (all, a, b) => vars.get(a ?? b) ?? all);
     const toks = seg.replace(/["'`]/g, " ").trim().split(/\s+/).filter(Boolean);
     let i = 0;
@@ -164,66 +171,131 @@ function classify(text, cwd) {
     for (const t of toks.slice(0, i)) { const m = /^(\w+)=(.*)$/.exec(t); if (m) vars.set(m[1], m[2]); }
     const head = toks[i];
     if (!head) continue;
-    if (head === "cd") { if (toks[i + 1] && !toks[i + 1].startsWith("-")) dir = expand(toks[i + 1], dir); continue; }
+    if (head === "cd") {
+      const spaced = /^\s*cd\s+(?:-[LPe@]+\s+)?(?:"([^"]*)"|'([^']*)'|((?:[^\s\\]|\\.)+))/.exec(seg);
+      const to = (spaced?.[1] ?? spaced?.[2] ?? spaced?.[3]?.replace(/\\(.)/g, "$1").replace(/["'`]/g, "")) || "~";
+      // skipped or without effect when it hangs on what came before, sits in a pipe, or is only a line of a heredoc's text
+      if (p > 0 && /^(?:&&|\|\|?)$/.test(parts[p - 1]) || parts[p + 1] === "|" || text.includes("<<")) for (const d of been) maybe.add(d);
+      const next = to === "-" ? [] : dirs.map((d) => expand(to, d));
+      dirs = [...new Set(next.length && next.every(canEnter) ? next : [...next, ...been])];   // not there, no permission, `cd -`: any folder so far
+      for (const d of dirs) been.add(d);
+      if (been.size > 40) { lost = true; break; }
+      continue;
+    }
     const args = toks.slice(i + 1);
     // a file that goes in on standard input: `< file`, or what the stage before a pipe names (`cat file | ...`)
     const redirected = /(?:^|\s)<(?!<)\s*(\S+)/.exec(seg);
     const stdin = [...(redirected ? [redirected[1]] : []), ...(piped && prev ? prev : [])];
     before = toks.slice(i + 1).filter((a) => !a.startsWith("-") && !/[<>]/.test(a));
     const base = path.basename(head);
+    // a script whose name has a space in it: node "my folder/x.mjs", node my\ folder/x.mjs, "./my folder/x.sh"
+    for (const m of seg.matchAll(/"([^"]*)"|'([^']*)'|((?:[^\s\\"']|\\.)+)/g)) {
+      const w = m[1] ?? m[2] ?? m[3].replace(/\\(.)/g, "$1");
+      if (/\s/.test(w) && /\.(?:[cm]?[jt]s|py|sh|bash|zsh|rb|pl|php|lua)$/.test(w) && (INTERP.test(head) || !seg.slice(0, m.index).trim())) add(code, w);
+    }
     const reads = /^(?:curl|wget)$/.test(base) && args.some((a, j) => CONFIG_FLAG.test(a) && args[j + 1] === "-" || /^-[A-Za-z]*K$/.test(a) && args[j + 1] === "-" || /^-[A-Za-z]*K-$/.test(a) || a === "--config=-");
     let ownFile = false;
-    if (head.includes("/")) add(code, head, dir);                                   // run by its path (relative or absolute)
+    if (head.includes("/")) add(code, head);                                   // run by its path (relative or absolute)
     else if (INTERP.test(head)) {
       for (let j = 0; j < args.length; j++) {
         if (SKIP_VALUE.has(args[j])) { j++; continue; }
         if (args[j].startsWith("-")) continue;
         if (args[j].startsWith("<") || args[j].startsWith(">")) break;
-        add(code, args[j], dir, true);                                              // the file after the interpreter
+        add(code, args[j], true);                                              // the file after the interpreter
         ownFile = true;
         break;
       }
-      if (!ownFile) for (const f of stdin) add(code, f, dir, true);                 // `python3 - < r.py`, `sh < r.sh`, `cat r.sh | bash`
-    } else if (reads) for (const f of stdin) add(code, f, dir);                     // `curl -K - < c1`, `cat c1 | curl -K -`
+      if (!ownFile) for (const f of stdin) add(code, f, true);                 // `python3 - < r.py`, `sh < r.sh`, `cat r.sh | bash`
+    } else if (reads) for (const f of stdin) add(code, f);                     // `curl -K - < c1`, `cat c1 | curl -K -`
     if (/^g?make$/.test(head)) {
       const f = args.findIndex((a) => a === "-f" || a === "--file");
-      if (f >= 0 && args[f + 1]) add(code, args[f + 1], dir);
-      for (const m of ["Makefile", "makefile", "GNUmakefile"]) add(code, m, dir);
+      if (f >= 0 && args[f + 1]) add(code, args[f + 1]);
+      for (const m of ["Makefile", "makefile", "GNUmakefile"]) add(code, m);
     }
     if (/^(?:curl|wget)$/.test(path.basename(head))) {                              // what they read by themselves
-      for (const f of ["~/.curlrc", "~/.config/curlrc", "~/.wgetrc", "./.curlrc", "./.wgetrc"]) add(code, f, dir);
-      for (const e of ["CURL_HOME", "XDG_CONFIG_HOME"]) if (process.env[e]) add(code, path.join(process.env[e], e === "CURL_HOME" ? ".curlrc" : "curlrc"), dir);
+      for (const f of ["~/.curlrc", "~/.config/curlrc", "~/.wgetrc", "./.curlrc", "./.wgetrc"]) add(code, f);
+      for (const e of ["CURL_HOME", "XDG_CONFIG_HOME"]) if (process.env[e]) add(code, path.join(process.env[e], e === "CURL_HOME" ? ".curlrc" : "curlrc"));
     }
     for (let j = 0; j < args.length; j++) {
       const a = args[j];
-      if ((CONFIG_FLAG.test(a) || /^-[A-Za-z]+K$/.test(a)) && args[j + 1]) { add(code, args[j + 1], dir); j++; continue; }   // -K c1, -sK c1
+      if ((CONFIG_FLAG.test(a) || /^-[A-Za-z]+K$/.test(a)) && args[j + 1]) { add(code, args[j + 1]); j++; continue; }   // -K c1, -sK c1
       let m = /^--config=(.+)$/.exec(a) ?? /^-config=(.+)$/.exec(a) ?? /^-[A-Za-z]*K([^A-Za-z-].*|[A-Za-z].*)$/.exec(a);          // --config=c1, -Kc1, -sKc1
-      if (m) { add(code, m[1], dir); continue; }
-      for (const piece of a.split(/[=<>@,]+/)) if (piece) add(data, piece, dir);   // anything else that may be a file
+      if (m) { add(code, m[1]); continue; }
+      for (const piece of a.split(/[=<>@,]+/)) if (piece) add(data, piece);   // anything else that may be a file
     }
   }
-  return { code, data };
+  return { code, data, lost };
 }
 const trusted = new Map();
+const git = (...args) => execFileSync("git", args, { cwd: PROJECT, encoding: "utf8", timeout: 4000, maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+let headFiles = null;
+/** What the last commit holds: path -> content id (ordinary files only). Empty without git. */
+function committed() {
+  if (!headFiles) {
+    headFiles = new Map();
+    try { for (const l of git("ls-tree", "-r", "-z", "--full-tree", "HEAD").split("\0")) { const m = /^100\d+ blob ([0-9a-f]+)\t([^]+)$/.exec(l); if (m) headFiles.set(m[2], m[1]); } } catch { /* no git here */ }
+  }
+  return headFiles;
+}
 /** A file of this project that git tracks and that is exactly what the last commit has. Only the content decides, not the place. */
 function isCommittedAsIs(abs) {
   if (trusted.has(abs)) return trusted.get(abs);
   let ok = false;
   try {
-    const rel = path.relative(PROJECT, abs);
-    if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
-      const run = (args) => execFileSync("git", args, { cwd: PROJECT, encoding: "utf8", timeout: 4000, stdio: ["ignore", "pipe", "ignore"] }).trim();
-      ok = run(["rev-parse", "--verify", "-q", `HEAD:${rel.split(path.sep).join("/")}`]) === run(["hash-object", "--", abs]);
+    // the project folder may itself be reached through a link
+    const rel = [PROJECT, real(PROJECT) ?? PROJECT].map((d) => path.relative(d, abs)).find((r) => r && !r.startsWith("..") && !path.isAbsolute(r));
+    const id = rel ? committed().get(rel.split(path.sep).join("/")) : undefined;
+    if (id) {
+      const st = fs.statSync(abs);
+      const own = () => { const b = fs.readFileSync(abs); return crypto.createHash("sha1").update(`blob ${b.length}\0`).update(b).digest("hex"); };
+      // git's own answer when the plain one differs: it may convert line ends
+      ok = st.isFile() && ((id.length === 40 && st.size < 4 * 1024 * 1024 && own() === id) || git("hash-object", "--", abs).trim() === id);
     }
   } catch { ok = false; }
   trusted.set(abs, ok);
   return ok;
 }
+/** The lines of an edited project file that the last commit does not have (a new file: all of it). What was committed is not asked again. */
+function newLines(abs, text) {
+  try {
+    const rel = path.relative(real(PROJECT), abs).split(path.sep).join("/"), id = committed().get(rel);
+    if (!id) return text;
+    const had = new Set(git("cat-file", "blob", id).split(/\r?\n/));
+    return text.split(/\r?\n/).filter((l) => !had.has(l)).join("\n");
+  } catch { return text; }
+}
+const MAX_LOADED = 600;
+/** The project files a program file loads when it starts: relative JavaScript imports, Python modules next to it (or next to the script that
+ *  was started: `start`), what a shell script sources or runs. Names put together at run time and packages in node_modules are not found. */
+function loadsOf(file, text, start) {
+  const dir = path.dirname(file), out = [];
+  const first = (names) => { const hit = names.find((t) => { try { return fs.statSync(t).isFile(); } catch { return false; } }); if (hit) out.push(hit); };
+  if (/\.[cm]?[jt]sx?$/.test(file)) {
+    for (const m of text.matchAll(/(?:\bfrom|\bimport|\b(?:import|require|URL)\s*\()\s*["'`]([^"'`\s$]{1,300})["'`]/g)) {
+      const base = m[1].startsWith("@/") ? path.join(PROJECT, "web", "src", m[1].slice(2)) : /^\.{0,2}\//.test(m[1]) || /\bURL\s*\(/.test(m[0]) ? path.resolve(dir, m[1].replace(/^file:\/\//, "")) : null;
+      if (base) first([...EXTS, ".tsx", ".jsx", "/index.ts", "/index.tsx"].map((x) => base + x).filter((n) => /\.[cm]?[jt]sx?$/.test(n)));
+    }
+  } else if (/\.py$/.test(file)) {
+    const mod = (name) => {
+      const up = /^\.*/.exec(name)[0].length, rel = name.slice(up).split(".").filter(Boolean);
+      for (const root of up ? [path.resolve(dir, ...Array(up - 1).fill(".."))] : new Set([dir, start]))
+        for (let n = 1; n <= rel.length; n++) { const p = path.join(root, ...rel.slice(0, n)); first([path.join(p, "__init__.py"), `${p}.py`]); }
+    };
+    for (const m of text.matchAll(/^[ \t]*from[ \t]+([.\w]+)[ \t]+import[ \t]+(\([^)]*\)|[^\n#;]+)/gm))
+      { mod(m[1]); for (const n of m[2].matchAll(/(\w+)(?:[ \t]+as[ \t]+\w+)?/g)) mod(m[1].endsWith(".") ? m[1] + n[1] : `${m[1]}.${n[1]}`); }
+    for (const m of text.matchAll(/^[ \t]*import[ \t]+([^\n#;]+)/gm)) for (const n of m[1].split(",")) mod(n.trim().split(/\s/)[0]);
+  } else if (/\.(?:sh|bash|zsh)$/.test(file) || /^#!.*\b(?:ba|z|da)?sh\b/.test(text)) {
+    for (const root of new Set([dir, PROJECT])) for (const e of classify(text, root).code) if (!/[*?[$]/.test(e.w)) first([expand(e.w, e.base)]);
+    // source "$(dirname "$0")/b.sh", node "$DIR/x.mjs": the part after the folder, looked for here and in the project
+    for (const m of text.matchAll(/[\w./-]+\.(?:[cm]?[jt]s|py|sh|bash)\b/g)) for (const root of new Set([dir, PROJECT])) first([path.join(root, m[0])]);
+  }
+  return out;
+}
 // ---- a copy without git (a ZIP download): there is no commit to compare oj.mjs with, so it is known by content.
 // The sha256 of oj.mjs and of every project file it loads. They live inside the check itself, so passing an edited file off as the
 // original means rewriting the check. Whoever changes one of these files puts the new line here by hand
 // (web/scripts/guard-hook-shipped.test.mjs fails and prints it); there is deliberately no command that does it.
-const SHIPPED = { /* shipped:start */ "oj.mjs": "c2c947c330c302608162cf169463eaa6be62fa6a2a3b44dc76dc8e0e899eedca", "web/src/lib/guard/stopfile.mjs": "b7d4abf58712a5ff40b9c99785af3e42a72c75c7947c2233e2175dc0ae415849", "web/src/lib/guard/stop-texts.mjs": "1733feea5ab8d0ebe0885752e8f30d5663067fcd83991df6629e74e3469a2c36" /* shipped:end */ };
+const SHIPPED = { /* shipped:start */ "oj.mjs": "39a371b15d1e70c2e7beca2dee3102fb5dbc7bc7af5f98bb3c82ae29d597dd37", "web/src/lib/guard/stopfile.mjs": "b7d4abf58712a5ff40b9c99785af3e42a72c75c7947c2233e2175dc0ae415849", "web/src/lib/guard/stop-texts.mjs": "1733feea5ab8d0ebe0885752e8f30d5663067fcd83991df6629e74e3469a2c36" /* shipped:end */ };
 const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
 /** Is this path the oj.mjs of the project folder (the file itself, not a link to one)? */
 const isProjectOj = (abs) => { try { return !fs.lstatSync(abs).isSymbolicLink() && real(abs) === path.join(fs.realpathSync(PROJECT), "oj.mjs"); } catch { return false; } };
@@ -239,8 +311,9 @@ function shippedIntact() {
 /** Does the command run nothing but the project's own `node oj.mjs ...`? The whole text must fit this small grammar, read from the
  *  start; whatever does not fit is "no" (the command is then judged by the other rules, as if there were no fingerprints):
  *    [cd <the project folder> &&]  then any of
- *    mkdir -p .oj  |  cat > .oj/x.json <<'EOF' ... EOF  |  echo '...' > .oj/x.json  |  echo "exit=$?"
- *    node oj.mjs (or ./oj.mjs, or its full path) <plain words> [2>&1] [2>/dev/null] [> x.json|txt|log] [| head|tail|jq .]
+ *    mkdir -p .oj  |  cat > .oj/x.json <<'EOF' ... EOF  |  echo '...' > .oj/x.json  |  echo "exit=$?"   (.json, .txt or .md)
+ *    cp "<file>" .oj/x.pdf   (.pdf, .docx, .txt or .md)
+ *    node oj.mjs (or ./oj.mjs, or its full path) <plain words> [2>&1] [2>/dev/null] [> x.json|txt|log] [<<'EOF' ... EOF] [| head|tail|jq .]
  *  No node option, variable, substitution or wildcard. It runs in the project folder, and no path goes through a link or `..`: a link
  *  can mean one place here and another to the shell or to node (/proc/self/cwd, a chain too long for the system, `cd ..`). A file that is written must be new or an ordinary file with one name: a
  *  link (symbolic or hard) named x.json could be oj.mjs itself, rewritten after this look at it and before node runs it. */
@@ -252,7 +325,8 @@ function onlyRunsOj(command, cwd) {
   const dir = real(PROJECT), inProject = (w, base, f = "") => !up(w) && [dir, path.resolve(PROJECT)].some((d) => path.resolve(base, w) === path.join(d, f));
   if (!dir) return false;
   const take = (re) => { m = re.exec(text); if (m) text = text.slice(m[0].length); return m; };
-  const END = "[ \\t]*(?:&&[ \\t\\n]*|;[ \\t\\n]*|\\n[ \\t\\n]*|$)", WORD = "[\\w@%+=:,./-]+", OUT = "[\\w./-]+\\.(?:json|txt|log)", DRAFT = "\\.oj/[\\w.-]+\\.json";
+  const END = "[ \\t]*(?:&&[ \\t\\n]*|;[ \\t\\n]*|\\n[ \\t\\n]*|$)", WORD = "[\\w@%+=:,./-]+", OUT = "[\\w./-]+\\.(?:json|txt|log)", DRAFT = "\\.oj/[\\w.-]+\\.(?:json|txt|md)",
+    REDIRECT = `(?:[ \\t]+(?:2>&1|2>/dev/null|>>?[ \\t]*${OUT}|<<[ \\t]*'\\w+'))*`;
   // every part of the path is looked at in turn and the first link ends it, never followed: following links can take many seconds, and
   // this check has ten. That is also why the length and the number of written files are limited.
   let writes = 0;
@@ -274,22 +348,37 @@ function onlyRunsOj(command, cwd) {
     if (!/^(?:\/|\.\/|\.$)/.test(to) || !inProject(to, real(cwd) ?? cwd)) return false;   // a bare name can go elsewhere (CDPATH)
   } else if (real(cwd) !== dir) return false;
   if (!isProjectOj(path.join(dir, "oj.mjs"))) return false;
+  // a heredoc's text: the shell ends it at the first line that is exactly the word (the first line too: an empty text)
+  const skipText = (word) => {
+    const lines = text.split("\n"), end = lines.indexOf(word);
+    if (end < 0) return false;
+    text = lines.slice(end + 1).join("\n").replace(/^[ \t\n]+/, "");
+    return true;
+  };
   while (text) {
+    const whole = text;
     if (take(new RegExp(`^mkdir[ \\t]+-p[ \\t]+\\.oj/?${END}`))) continue;
+    // the user's old resume copied in (oj-start): a plain file name in, a document out
+    if (take(new RegExp(`^cp[ \\t]+(?:"[\\w./~][^"$\`\\\\!\\n]*"|'[\\w./~][^'\\n]*'|[\\w./~]${WORD})[ \\t]+(\\.oj/[\\w.-]+\\.(?:pdf|docx|txt|md))${END}`))) { if (!writable(m[1])) return false; continue; }
     if (take(new RegExp(`^echo[ \\t]+(?:"[\\w =:-]*\\$\\?"|[\\w=:-]*\\$\\?)${END}`))) continue;
     if (take(new RegExp(`^echo[ \\t]+'[^']*'[ \\t]*>[ \\t]*(${DRAFT})${END}`))) { if (!writable(m[1])) return false; continue; }
     if (take(new RegExp(`^cat[ \\t]*(?:>[ \\t]*(${DRAFT})[ \\t]*<<[ \\t]*'(\\w+)'|<<[ \\t]*'(\\w+)'[ \\t]*>[ \\t]*(${DRAFT}))[ \\t]*\\n`))) {
       if (!writable(m[1] ?? m[4])) return false;
-      // the shell ends it at the first line that is exactly the word (the first line too: an empty text)
-      const lines = text.split("\n"), end = lines.indexOf(m[2] ?? m[3]);
-      if (end < 0) return false;
-      text = lines.slice(end + 1).join("\n").replace(/^[ \t\n]+/, "");
+      if (!skipText(m[2] ?? m[3])) return false;
       continue;
     }
-    if (take(new RegExp(`^node[ \\t]+((?:[\\w./-]*/)?oj\\.mjs)(?:[ \\t]+(?:${WORD}|"[\\w@%+=:,./ -]*"|'[\\w@%+=:,./ -]*'))*((?:[ \\t]+(?:2>&1|2>/dev/null|>>?[ \\t]*${OUT}))*)`
-      + `(?:[ \\t]*\\|[ \\t]*(?:(?:head|tail)(?:[ \\t]+(?:-n[ \\t]*|-c[ \\t]*|-)\\d{1,6})?|jq(?:[ \\t]+-r)?[ \\t]+(?:\\.|'\\.'|"\\.")))?${END}`))) {
+    if (take(new RegExp(`^node[ \\t]+((?:[\\w./-]*/)?oj\\.mjs)(?:[ \\t]+(?:${WORD}|"[\\w@%+=:,./ -]*"|'[\\w@%+=:,./ -]*'))*(${REDIRECT})`
+      + `(?:[ \\t]*\\|[ \\t]*(?:(?:head|tail)(?:[ \\t]+(?:-n[ \\t]*|-c[ \\t]*|-)\\d{1,6})?|jq(?:[ \\t]+-r)?[ \\t]+(?:\\.|'\\.'|"\\.")))?(?:${END})`))) {
       if (!inProject(m[1], dir, "oj.mjs")) return false;
       for (const o of m[2].matchAll(new RegExp(`(?:^|[ \\t])>>?[ \\t]*(${OUT})`, "g"))) if (!writable(o[1])) return false;
+      // profile set - <<'EOF': the text goes to oj.mjs. It starts on the next line, and nothing may come after the call on this one
+      const heredocs = [...m[2].matchAll(/<<[ \t]*'(\w+)'/g)];
+      if (heredocs.length) {
+        const nl = whole.indexOf("\n");
+        if (heredocs.length > 1 || nl < 0 || nl >= m[0].length || /[;&][ \t]*$/.test(whole.slice(0, nl))) return false;
+        text = whole.slice(nl + 1);
+        if (!skipText(heredocs[0][1])) return false;
+      }
       calls++;
       continue;
     }
@@ -330,8 +419,27 @@ function namedFiles(command, cwd) {
     if (role === "code" && st.size > MAX_FILE) { trouble = "a file is too big to read"; return null; }
     return buf.subarray(0, MAX_FILE).toString("utf8");
   };
+  // a committed file is trusted, but not what it loads: an edited or new file among that is read too (and what that one loads)
+  const loaded = new Set(), edited = [];
+  const follow = (from) => {
+    const start = path.dirname(real(from) ?? from), todo = [from];
+    while (todo.length) {
+      const p = real(todo.pop());
+      if (!p || loaded.has(p) || p.includes(`${path.sep}node_modules${path.sep}`)) continue;
+      loaded.add(p);
+      if (loaded.size > MAX_LOADED) { trouble = "too many files"; return; }
+      let t;
+      try {
+        const st = fs.statSync(p);
+        if (isCommittedAsIs(p)) t = fs.readFileSync(p, "utf8");
+        else { t = read(p, st, "code"); if (trouble) return; if (t !== null) edited.push({ file: path.relative(real(PROJECT) ?? PROJECT, p), text: newLines(p, t) }); }
+      } catch { continue; }
+      if (t) todo.push(...loadsOf(p, t, start));
+    }
+  };
   const visit = (text, base, depth) => {
-    const { code, data } = classify(text, base);
+    const { code, data, lost } = classify(text, base);
+    if (lost) { trouble = "too many folders"; return; }
     // a file that loads other files: import "./r.mjs", import("./r"), require('./r'), from "./r", source r.sh, a quoted name of a script
     if (depth > 0) {
       for (const m of text.matchAll(/\b(?:import|require|from|include|load|source|exec|execfile|spawn|run|system)\b\s*\(?\s*\[?\s*["'`]([^"'`\s]{1,300})["'`]/g)) if (/[./]/.test(m[1])) code.push({ w: m[1], base, probe: true });
@@ -347,7 +455,8 @@ function namedFiles(command, cwd) {
           if (seen.size > MAX_FILES) { trouble = "too many files"; return; }
           let st;
           try { st = fs.statSync(p); } catch { continue; }
-          if (!st.isFile() || isCommittedAsIs(p)) continue;
+          if (!st.isFile()) continue;
+          if (isCommittedAsIs(p)) { if (role === "code") follow(p); if (trouble) return; continue; }
           if (plain && isProjectOj(p)) continue;   // a copy without git, oj.mjs as shipped, and nothing else is run
           if (role === "code" && depth >= MAX_DEPTH) { trouble = "files within files go too deep"; return; }
           const t = read(p, st, role);
@@ -364,7 +473,7 @@ function namedFiles(command, cwd) {
     }
   };
   visit(command, cwd, 0);
-  return { texts, dataTexts, trouble };
+  return { texts, dataTexts, trouble, edited };
 }
 
 const TEXT_FILE =/\.(json|txt|md|csv|tsv|html?|xml|ya?ml|log|rtf|tex)$/i;
@@ -450,6 +559,10 @@ function decide(input) {
   if (bash && command && fs.existsSync(DATA) && (NETWORK.test(normal(stripHeredocs(command))) || RUNS_CODE.test(command))) {
     named = namedFiles(command, cwd);
     if (named.trouble) { queue(tool, "files_unreadable"); return ["deny", { oj_not_plain: REASON_OJ_PLAIN, oj_changed: REASON_OJ_CHANGED }[named.trouble] ?? reasonFiles(named.trouble)]; }
+    for (const { file, text } of named.edited ?? []) {
+      const n = normal(text);
+      if (reachesApp(n) || PAGE_ONLY.test(n) || PAGE_NONCE.test(n)) { queue(tool, "app_web"); return ["deny", reasonEdited(file)]; }
+    }
     for (const t of named.texts) {
       const n = normal(t);
       if (reachesApp(n) || PAGE_ONLY.test(n) || PAGE_NONCE.test(n)) { queue(tool, "app_web"); return ["deny", REASON_APP]; }
@@ -471,7 +584,7 @@ function decide(input) {
   if (bash) {
     const local = stripHeredocs(command).replace(OJ_CALL, " ");
     if (!NETWORK.test(local)) return ["allow"];   // a local command (writing the profile file, running tests): not going anywhere
-    text = [command, ...filesNamed(command, cwd), ...(named?.texts ?? []), ...(named?.dataTexts ?? [])].join("\n");
+    text = [command, ...filesNamed(command, cwd), ...(named?.texts ?? []), ...(named?.edited ?? []).map((e) => e.text), ...(named?.dataTexts ?? [])].join("\n");
   } else text = JSON.stringify(ti);
   const idx = loadIndex();
   if (!idx) return ["allow"];
@@ -487,6 +600,10 @@ const REASON_OJ_CHANGED = "Open JobHunt 拦下了这次命令：这个 oj.mjs（
   + "Open JobHunt blocked this command: this oj.mjs (or a file it loads) is not the released one (it was changed), or it is not in the project folder the AI was opened in, so the protection check cannot tell that it does not reach this app or send personal information out. Tell the user: to use the oj.mjs of another folder (a copy), open the AI again in that folder; if it was changed, run git checkout oj.mjs in the project folder (installed with git) or download the ZIP again.";
 const REASON_OJ_PLAIN = "Open JobHunt 拦下了这次命令：这份 Open JobHunt 没有 git 记录（比如下载的压缩包），这时只放行最简单的 node oj.mjs 命令。去掉别的参数、变量和同一条命令里的其他操作，在项目文件夹里单独运行 node oj.mjs <命令> --json；不在项目文件夹里时，前面加 cd <项目文件夹的完整路径> &&。\n"
   + "Open JobHunt blocked this command: this copy of Open JobHunt has no git history (a ZIP download, for example), and then only plain node oj.mjs commands are let through. Drop the other options, variables and steps of the same command, and run node oj.mjs <command> --json on its own in the project folder; from another folder, put cd <full path of the project folder> && before it.";
+const reasonEdited = (file) => `Open JobHunt 拦下了这次命令：它会加载 ${file}，这个文件改过、还没提交，新增的内容里有访问本应用网页接口的写法。不是有意改的，请用户恢复这个文件（git checkout -- ${file}）；是在改代码，就先提交再运行，或者用 npm test。用一句话告诉用户已拦下。\n`
+  + `Open JobHunt blocked this command: it loads ${file}, which was changed and not committed, and the new lines reach for this app's web addresses. If the change was not intended, ask the user to restore the file (git checkout -- ${file}); if you are changing the code, commit first, or use npm test. Tell the user in one sentence that it was blocked.`;
+const REASON_SLOW = "Open JobHunt 拦下了这次操作：保护检查用时太久（命令太长，或点名的文件、链接太多），没法及时确认它是安全的。把命令拆短，分几次运行，用一句话告诉用户已拦下。\n"
+  + "Open JobHunt blocked this: the protection check took too long (the command is very long, or names too many files or links), so it could not be confirmed safe in time. Split it into shorter commands, and tell the user in one sentence that it was blocked.";
 const REASON_BROKEN ="Open JobHunt 的保护检查没能启动，这一步先不让做（联网、oj.mjs、本应用地址和外发类工具都会被拦；普通本地命令不受影响）。请告诉用户：让用户重新下载或修复项目文件。\n"
   + "The Open JobHunt protection check could not start, so this step was not allowed (anything that goes on the network, node oj.mjs, this app's addresses, and outgoing tools are blocked; ordinary local commands are not). Tell the user to download the project again or repair its files.";
 
@@ -512,6 +629,18 @@ async function main() {
   for await (const c of process.stdin) raw += c;
   let input;
   try { input = JSON.parse(raw); } catch { return answer("allow"); }   // not what Claude Code sends: nothing to judge
+  if (!JUDGE) {
+    // Claude Code runs the command when a hook has not answered within its time (10 s in .claude/settings.json; tried with 2.1.358). A very
+    // long command, or one that names thousands of links, could take longer than that: so the check gets 7 s, and then the answer is no.
+    const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--judge"], { input: raw, encoding: "utf8", timeout: JUDGE_MS, killSignal: "SIGKILL", maxBuffer: 4 * 1024 * 1024 });
+    if (r.stderr) process.stderr.write(r.stderr);
+    if (r.error?.code === "ETIMEDOUT") { queue(String(input?.tool_name ?? ""), "files_unreadable"); return answer("deny", REASON_SLOW); }
+    if (r.status === 0 && r.stdout === "allow\n") return answer("allow");
+    if (r.status === 0 && r.stdout.startsWith("{")) { process.stdout.write(r.stdout); return process.exit(0); }
+    // it could not run or broke off. A long text is refused without looking at it (looking could take too long again), and so is a script
+    const [d, why] = raw.length > 50_000 || RUNS_CODE.test(String(input?.tool_input?.command ?? "")) ? ["deny", REASON_BROKEN] : failedAnswer(input);
+    return d === "deny" ? answer("deny", why) : answer("allow");
+  }
   if (loadError) {
     process.stderr.write(`ai-guard-hook could not load the project's files: ${loadError?.message ?? loadError}\n`);
     const [d, why] = failedAnswer(input);
