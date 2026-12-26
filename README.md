@@ -246,8 +246,8 @@ your AI asks for it, and only your own click on **Allow** counts.
   the text of your old resume (with whatever contact details are on it) and what you type about your experience. The
   questions you answer with a click are not sent to it, except the kinds of work you look for.
 - Email tracking (only after you connect it): your AI tool reads your Gmail, so what it reads goes to its provider. It can
-  only read: it cannot send, delete or change email. The app keeps one sentence about what happened, the subject and the
-  date, never the text of an email. Its settings and a list of the jobs you applied to are kept **outside** the project
+  only read: it cannot send, delete or change email. The app keeps one sentence about what happened, the subject, the
+  date, and the company, job title and key day the email names, never its text. Its settings and a list of the jobs you applied to are kept **outside** the project
   folder, so before you delete the project, press **Disconnect email** in Settings
   ([how to delete everything](docs/guide.md#how-to-delete-everything)).
 - The app's **Your data** page (`/privacy`) has the full explanation.

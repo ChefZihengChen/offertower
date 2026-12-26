@@ -77,9 +77,11 @@ writing and the app checking every line against your facts.
   旧的 `/profile#…` 链接仍会跳到对的位置；网页自己的链接和 AI 收到的网址直接指向 `/settings`。
 - **Applications**: the status of every job you applied to. Optional email tracking (Mac): once you connect it, your own
   Claude Code or Codex reads your Gmail, read only, and the app updates the statuses, each with an Undo. A daily check can be
-  turned on. The app keeps one sentence, the subject and the date, never the text of an email.
+  turned on. The app keeps one sentence, the subject, the date, and the company, job title and key day the
+  email names, never its text.
   **投递跟进**：投过的岗位都有状态。邮件跟踪可选（Mac）：你连上邮箱后，由你自己的 Claude Code 或 Codex 去看 Gmail，只能看，
-  网页自动改好状态，每处都能撤销；可以打开每天自动看。网页只留一句结论、邮件标题和日期，不存邮件正文。
+  网页自动改好状态，每处都能撤销；可以打开每天自动看。网页只留一句结论、邮件标题、日期，
+  以及信里说的公司、职位和要紧的日子，不存邮件正文。
 - Chinese and English interface. Without a saved choice, it follows the browser's language (English unless Chinese
   comes first). (#10)
   中英双语界面。没手动选过时跟随浏览器语言（中文排在前面才显示中文，否则英文）。(#10)

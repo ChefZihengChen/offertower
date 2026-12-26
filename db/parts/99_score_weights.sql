@@ -15,7 +15,7 @@ with old as (
      and jsonb_typeof(score_parts->'role') = 'number' and jsonb_typeof(score_parts->'skills') = 'number' and jsonb_typeof(score_parts->'level') = 'number'
      and jsonb_typeof(score_parts->'place') = 'number' and jsonb_typeof(score_parts->'major') = 'number'
 ), new as (
-  select *, greatest(0, round(least(100, greatest(0, role + skills + level + place + major - penalty))) - age) as raw from old
+  select *, least(100, greatest(0, round(least(100, greatest(0, role + skills + level + place + major - penalty))) - age)) as raw from old
 )
 update public.cards c
    set score = round(10 * sqrt(n.raw))::int,

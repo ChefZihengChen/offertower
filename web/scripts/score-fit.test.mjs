@@ -35,6 +35,23 @@ test("what the posting or the profile does not say is not called weak", () => {
   assert.deepEqual([fit().parts.role, fit({ function: "legal_compliance" }).parts.role, fit({ majors: ["Nursing"] }).parts.major], ["strong", "weak", "weak"]);
 });
 
+test("skills: all of the listed ones is strong, however few; some is not", () => {
+  assert.ok(M.meOf(A.profile, A.facts, TODAY).skills.has("SQL"));
+  assert.equal(fit({ skills: ["SQL"] }).parts.skills, "strong");
+  assert.equal(fit({ skills: [], skills_preferred: ["SQL"] }).parts.skills, "strong");
+  assert.equal(fit({ skills: ["SQL", "COBOL", "Fortran", "Ada"] }).parts.skills, "partial");
+  assert.equal(fit({ skills: ["COBOL"] }).parts.skills, "weak");
+});
+
+test("level: the kind of job the user does not look for is weak; one that asks for years is never strong", () => {
+  const grad = { seeking: "full_time", grad_date: day(60) }, intern = { seeking: "internship", grad_date: day(-500) };
+  assert.equal(fit({}, grad).parts.level, "strong");
+  assert.equal(fit({ exp_min: 5 }, grad).parts.level, "partial");
+  assert.equal(fit({ seniority: "internship", title: "Data Analyst Intern", employment_type: "internship" }, grad).parts.level, "weak");
+  assert.equal(fit({ seniority: "internship", title: "Data Analyst Intern", employment_type: "internship" }, intern).parts.level, "strong");
+  assert.equal(fit({}, intern).parts.level, "weak");
+});
+
 test("why a score is lower: only what is true of this job and this user", () => {
   const marks = { ...NO_FB, functions: new Map([["data_analytics", 30]]) };
   assert.deepEqual(fit().lower, []);

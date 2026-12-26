@@ -31,8 +31,8 @@ describes what the code does today.
    says why it fits (role, place, skills, sponsorship record and so on). Type a job title or a company to search, or
    change the place, sponsorship, direction or level to look wider than your profile. "Only jobs I haven't handled"
    hides the ones you already saved, tailored, applied to or marked "Not a fit".
-   The match score (out of 100, an estimate used only for the order) looks at direction (weight 35), level (25), skills (20),
-   place (10) and major (10). A job in a direction near one you chose counts in part. Jobs like the ones you marked "Not a fit",
+   The match score (out of 100, an estimate used only for the order) looks at direction most, then level,
+   then skills, then place and major. A job in a direction near one you chose counts in part. Jobs like the ones you marked "Not a fit",
    and older postings, score lower. "Details" › "What the score looks at" shows how well each part fits.
 3. For each job, press one of three:
    - "Tailor materials": you want to apply. Your AI starts writing at once (see the next section).
@@ -281,8 +281,8 @@ The app does not connect to any AI service and asks for no key. What your AI see
   answers: you click those, and they stay in the local database.
 
 - **You connect email.** Your AI tool searches and reads your Gmail, so what it reads goes to its provider, together with the
-  list of jobs you applied to. The app keeps one sentence about what happened, the email's subject and its date; never the
-  text of the email.
+  list of jobs you applied to. The app keeps one sentence about what happened, the email's subject and date, and the
+  company, job title and key day (an interview, say) it names; never the text of the email.
 
 Your facts are sent as they are written. If a fact holds your name or an email address, for example in a paper's author
 list, it goes along. Keep contact details in the resume header, not in the facts.
