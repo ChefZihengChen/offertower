@@ -5,7 +5,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 重要的改动都记在这里。格式参照 Keep a Changelog，版本号按语义化版本。
 
-## 0.1.0 - Unreleased / 未发布
+## 0.1.0 - 2026-12-26
 
 The first public version: a job search helper that runs on your own computer, with your own AI subscription doing the
 writing and the app checking every line against your facts.
@@ -61,14 +61,14 @@ writing and the app checking every line against your facts.
   your profile (sponsorship need, status, roles, places), best match first, 30 to a page, with each employer's past
   H-1B filing record. Search by title or company; filter by place, sponsorship, direction and level; "Only jobs I
   haven't handled" hides the ones you saved, tailored, applied to or marked "Not a fit" (`todo=1` in the address).
-  There is no daily limit and no daily goal. The way the match score is worked out changed: direction
-  and level count for more, skills for less, and a job in a direction near one you chose counts in part.
+  There is no daily limit and no daily goal. The match score looks at direction most, then level, then
+  skills, then place and major; a job in a direction near one you chose counts in part.
   Ships with 50 fictional sample jobs. Add a job by pasting a link
   (Greenhouse, Lever, Ashby) or the posting.
   **岗位库**（"岗位库"页，`/library`）取代了每日列表和搜岗位：所有适合你档案（要不要担保、身份、方向、地点）的在招岗位，
   匹配度从高到低，每页 30 个，显示雇主过去的 H-1B 申报记录。可以搜职位和公司，按地点、担保、方向、级别筛；勾上
   "只看还没处理的"，收藏过、定制过、投过、标了不合适的岗位就不再出现（地址里是 `todo=1`）。没有每日限额，也没有每日目标。
-  调整了匹配分的算法：方向和级别更重，技能轻一些，和你选的方向相近的岗位也算一部分。
+  匹配分里方向看得最重，其次是级别，再是技能，最后是地点和专业；和你选的方向相近的岗位也算一部分。
   附带 50 个虚构样例岗位。可以贴链接（Greenhouse、Lever、Ashby）或 JD 全文添加岗位。
 - A **Settings** page holds every choice that is not about what the resume says: what the AI and extension may do,
   standard form answers, the AI tool, billing, big-company jobs, email tracking and language. Old `/profile#…` links to
