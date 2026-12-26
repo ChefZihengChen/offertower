@@ -1774,24 +1774,29 @@ const STAY_CULTURE = /^\s*why do you want to (?:stay|remain) in (?!the (?:u\.?s|
 // to go home", "my goal is to return to ..."), not somebody the sentence tells about ("so that nurses go home on time"), and not in the past ("I went back")
 const PLAN_USA = "(?:in |from )?(?:the )?(?:u\\.?s\\b\\.?|usa\\b|united states\\b|america\\b|country\\b)";
 const PLAN_ME = "\\b(?:i|my|i['’](?:m|ll|d|ve))\\b[^.!?;]*?(?:\\b(?:will|plan\\w*|intend\\w*|intention|(?<!\\bdid not |\\bdidn['’]t )want|hop(?:e|ing)|expect\\w*|wish|aim|(?:would|['’]d) (?:like|love)|going|looking|decided|goal|leaving)|['’]ll|\\bis|\\bthen)(?: (?:to|of|on|only|just|then|be|eventually|later|probably|likely|not|soon|back))* ";
-const PLAN_GO = "(?:return(?:ing)?|go(?:ing)?|mov(?:e|ing)|head(?:ing)?)";
-const PLAN_COUNTRY = "(?:china|india|taiwan|hong kong|(?:south )?korea|japan|vietnam|thailand|indonesia|malaysia|singapore|the philippines|nepal|bangladesh|pakistan|sri lanka|iran|turkey|nigeria|ghana|kenya|brazil|mexico|colombia|canada|the uk|france|germany|italy|spain|asia|europe|africa|beijing|shanghai|shenzhen|guangzhou|hangzhou|chengdu|nanjing|wuhan|taipei|seoul|tokyo|mumbai|delhi|new delhi|bangalore|bengaluru|hyderabad|chennai|pune|kolkata|hanoi|bangkok|jakarta)";
-const PLAN_HOME = "home\\b(?! (?:page|office|screen|health|care|with|on time|each|every))";
+const PLAN_GO = "(?:return(?:ing)?|go(?:ing)?|mov(?:e|ing)|relocat(?:e|ing)|head(?:ing)?)";
+const PLAN_COUNTRY = "(?:mainland |p\\.?r\\.? )?(?:china|india|taiwan|hong kong|(?:south )?korea|japan|vietnam|thailand|indonesia|malaysia|singapore|the philippines|nepal|bangladesh|pakistan|sri lanka|iran|turkey|nigeria|ghana|kenya|brazil|mexico|colombia|canada|the uk|france|germany|italy|spain|asia|europe|africa|beijing|shanghai|shenzhen|guangzhou|hangzhou|chengdu|nanjing|wuhan|taipei|seoul|tokyo|mumbai|delhi|new delhi|bangalore|bengaluru|hyderabad|chennai|pune|kolkata|hanoi|bangkok|jakarta)\\b(?!-)";
+// ("home to Ohio" is a move inside the United States)
+const PLAN_HOME = `home\\b(?! (?:page|office|screen|health|care|with|on time|each|every)| to (?!${PLAN_COUNTRY}|my (?:family|country|parents)))`;
 const PLAN_WHILE = "\\b(?:a|an|one|two|three|four|five|six|twelve|few|couple(?: of)?|\\d+)(?: more)? (?:years?|months?)\\b|\\b(?:opt|cpt|visa)\\b";
 const PLAN_SAID = new RegExp([
   `${PLAN_ME}${PLAN_GO} (?:back )?(?:to )?${PLAN_HOME}`,
-  `${PLAN_ME}(?:return(?:ing)?(?: back)?|${PLAN_GO} back(?: to my family)?|mov(?:e|ing)|head(?:ing)?) (?:to|in) (?:mainland |p\\.?r\\.? )?${PLAN_COUNTRY}\\b`,
-  `\\bi\\b[^.!?]*\\b(?:would|then|before(?: i)?) (?:return(?:ing)?|${PLAN_GO} back) to ${PLAN_COUNTRY}\\b`,
+  `${PLAN_ME}(?:return(?:ing)?(?: back)?|${PLAN_GO} back(?: to my family)?|head(?:ing)?) (?:to|in) ${PLAN_COUNTRY}`,
+  // (moving to a country for the job itself is what the job asks)
+  `${PLAN_ME}(?:mov|relocat)(?:e|ing) to ${PLAN_COUNTRY}(?![^.!?]*\\b(?:office|role|position|team|job|join|headquarters)\\b)`,
+  `\\bi\\b[^.!?]*\\b(?:would|then|before(?: i)?) (?:return(?:ing)?|${PLAN_GO} back) to ${PLAN_COUNTRY}`,
   `\\b(?:years?|months?|role|job|experience|${PLAN_USA}) before (?:i )?${PLAN_GO} (?:back )?(?:to )?${PLAN_HOME}`,
-  `\\b${PLAN_GO} (?:back )?to my (?:home )?country\\b(?!['’]s)|\\b(?:see|picture|imagine) myself (?:\\w+ ){0,2}in my (?:home )?country\\b`,
-  `\\bi(?:['’]\\w+)?(?: (?!who\\b|that\\b)\\w+){0,5} leav(?:e|ing) (?:the )?(?:u\\.?s\\b|usa\\b|united states\\b|america\\b|country\\b)`,
-  // staying for a while only, or not at all
-  `${PLAN_ME}(?:stay|remain|(?:be|work) (?:here|${PLAN_USA}))[^.!?,;]{0,30}?(?:${PLAN_WHILE})`,
+  `\\b${PLAN_GO} (?:back )?to my (?:home )?country\\b(?!['’]s)`,
+  `\\b(?:see|picture|imagine) myself (?:${PLAN_GO} )?(?:\\w+ )?(?:in my (?:home )?country\\b|(?:back|home) (?:in|to) ${PLAN_COUNTRY}|back home\\b)`,
+  `\\bi(?:['’]\\w+)?(?: (?:am|will|would|may|might|have|plan|planning|intend|hope|want|expect|decided|going|to|be|then|also|only|probably|like))* leav(?:e|ing) (?:the )?(?:u\\.?s|usa|united states|america|country)\\b(?!['’])`,
+  // staying for a while only, or not at all ("stay for at least five years" is the opposite)
+  `${PLAN_ME}(?:stay|remain|be (?:here|${PLAN_USA}))(?![^.!?,;]*\\bat least\\b)[^.!?,;]{0,30}?(?:${PLAN_WHILE})`,
   `\\bi\\b[^.!?;]*\\bspend\\w* [^.!?,;]{0,15}(?:years?|months?) ${PLAN_USA}`,
-  "\\bi(?: am|['’]m) only here\\b",
-  "\\bi\\b[^.!?]*\\b(?:only|just|use)\\b[^.!?]*\\bmy (?:\\w+ )?opt\\b",
+  `\\bi(?: am|['’]m) only here\\b|\\bi\\b[^.!?]*\\b(?:here|${PLAN_USA}) (?:only )?temporar|\\bmy (?:stay|time) (?:here |${PLAN_USA} )?(?:is|will be) (?:only )?(?:temporary|short)\\b`,
+  "\\bi\\b[^.!?]*\\bonly (?:need|want|stay|plan|here|look)[^.!?]*\\bmy (?:\\w+ )?opt\\b",
   `\\bi(?:['’]\\w+)?(?: \\w+){0,2} (?:not|\\w+n['’]t|never|no)\\b(?: \\w+){0,4}? (?:stay|remain)\\w* (?:(?:\\w+[- ]){0,3}?(?:in the (?:u\\.?s\\b|usa\\b|united states\\b|country\\b))|(?:here|with (?:you|the company)) (?:for )?(?:long|permanent|forever))`,
-  "\\b(?:i|i['’](?:m|ve|ll)|my)\\b(?: \\w+){0,3}? (?:not|\\w+n['’]t|never|no)(?: \\w+){0,9}? (?:h-?1b|visa (?:lottery|petition)|the lottery)\\b(?! (?:data|wage|process|record|file|public|disclosure))",
+  // not trying for an H-1B ("I do not need H-1B sponsorship now" and "I have not worked with H-1B filings" say something else)
+  "\\b(?:i|i['’](?:m|ve|ll)|my)\\b(?: \\w+){0,3}? (?:not|\\w+n['’]t|never|no) (?:\\w+ ){0,3}?(?:plan\\w*|intend\\w*|intention|appl(?:y|ying)|enter\\w*|seek\\w*|pursu\\w*|want|try\\w*|going|interest\\w*)(?: \\w+){0,8}? (?:h-?1b|visa (?:lottery|petition)|the lottery)\\b(?! (?:data|wage|process|record|file|public|disclosure))",
 ].join("|"), "i");
 /** A text an AI wrote for the user that tells the employer such a plan: refused, with the reason; null when there is none. What the user writes or changes
  *  by hand is theirs, and is not asked this. */
