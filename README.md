@@ -95,8 +95,8 @@ No AI tool on this computer yet? Install [Claude Code](https://code.claude.com/d
 There are two ways to put your AI to work:
 
 - **In a chat** (Claude Code, Codex or Antigravity). You open the tool in this folder and talk to it. It talks to the
-  app only through one small command in the repository root, `node oj.mjs`. Your profile and base resume are made this
-  way.
+  app only through one small command in the repository root, `node oj.mjs`. You can set up your profile this way from
+  start to finish.
 - **From the page** (Claude Code or Codex). You press **Tailor materials** on a job, and the app starts that tool on
   your computer in the background. The tool gets text and gives back text: in these runs it cannot read files, go
   online or run commands. The page looks for the `claude` or `codex` command, or the Codex inside the ChatGPT desktop
@@ -123,10 +123,13 @@ You can talk to your AI in English or Chinese.
 2. The first time, it asks whether you trust the folder: choose to trust it. The repository's `.claude/settings.json`
    then lets `node oj.mjs` run without asking each time, and stops the AI from changing the app's code and database
    files.
-3. Say **start**. Give it your old resume (paste the text or give the file path), and answer the few questions only
-   you can answer: whether you need sponsorship, your status, the roles and places you are looking for, and your
-   graduation date.
-4. A few minutes later, the base resume that passed the check is on the **Profile** page, under **Resume**.
+3. Say **start**. Give it your old resume (drop the file in, give its path, or paste the text), and answer one question
+   at a time: what you look for, the detail your resume leaves out, and what almost every form asks. You can stop any time
+   and say **go on setting up** later.
+4. The base resume that passed the check is shown in the chat, and on the **Profile** page, under **Resume**.
+
+Rather click than chat? The same setup is on the web page, under **Set up your profile** (it uses Claude Code or Codex in
+the background). Both share one progress, so you can change over in the middle.
 
 ### Codex
 
@@ -201,7 +204,8 @@ press Submit yourself.
    the materials. Or paste a posting and ask for the application materials.
 
 To keep the extension from filling forms, choose **Prepare materials only** under **What you let it do** on the Settings
-page. Only you can change this, not your AI.
+page, or tell your AI. The other way round (from materials only to filling forms), a small window opens on your Mac when
+your AI asks for it, and only your own click on **Allow** counts.
 
 ## Cost
 
@@ -222,8 +226,14 @@ page. Only you can change this, not your AI.
 - When you press **Tailor materials**, your AI tool gets the posting, the form's written questions, your facts and your
   base resume, and sends them to its own provider under that tool's terms. The name, email and phone in your resume
   header are not included, nor are your visa answers. Your facts go as written, so leave contact details out of them.
-- In a chat, your AI can read your whole profile, including the resume header, but not your voluntary answers (gender,
-  race and the like). That is handled under the tool's own terms too.
+- In a chat, your AI can read your whole profile, including the resume header. What you tell it there passes through it
+  and its provider, under the tool's own terms.
+- Voluntary answers (gender, race and the like): the saved ones are never shown to your AI. If you choose to give them in
+  the chat while setting up, that message passes through your AI like everything else you type there; it says so before
+  it asks, and every question can be declined. Click them on the web page instead and your AI never sees them.
+- When you set up on the web page, the app starts your own AI tool for the parts that need reading and writing: it gets
+  the text of your old resume (with whatever contact details are on it) and what you type about your experience. The
+  questions you answer with a click are not sent to it, except the kinds of work you look for.
 - The app's **Your data** page (`/privacy`) has the full explanation.
 - Found a privacy or security problem? Please report it privately, as described in [SECURITY.md](SECURITY.md).
 

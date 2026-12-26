@@ -10,10 +10,14 @@ describes what the code does today.
 **The first time (about half an hour)**
 
 1. In the project folder, run `npm run dev` and keep that terminal open.
-2. Open this folder in Claude Code, Codex or Antigravity and say "start". Give it your old resume and answer the few
-   questions only you can answer: sponsorship, your current status, graduation date, the roles and places you want,
-   and your resume header. It turns your experience into "facts" and writes a base resume. See it on the Profile page,
-   under "Resume".
+2. Set up in one of two places; each does all of it, and you can change over at any point and go on where you were:
+   - **In a chat**: open this folder in Claude Code, Codex or Antigravity and say "start". Drop your old resume in, or
+     paste it, and answer one question at a time.
+   - **On the web page**: open the app and press "Set up your profile", then upload your old resume and click through.
+
+   Either way your experience becomes "facts", you are asked for the detail your resume left out, a base resume is
+   written, and the questions almost every form asks (pay, start date, relocating and so on) are answered once. See the
+   resume on the Profile page, under "Resume".
 3. Tell your AI "refresh jobs". It runs `python3 pipeline/run.py` to read the job boards, then `node oj.mjs jobs
    import` to load them into the app. The first import of real jobs removes the fictional sample jobs (samples you
    saved stay).
@@ -58,7 +62,9 @@ describes what the code does today.
    success page). You can undo a wrong mark. The job moves to "Applications".
 
 To keep the extension from filling forms, choose "Prepare materials only" under "What you let it do" on the Settings
-page: the app then hands it nothing. Only you can change this, not your AI.
+page, or tell your AI: the app then hands it nothing. The other way round, when your AI asks to go from materials only to
+filling forms, a small window opens on your Mac and only your own click on "Allow" counts; if no window can be shown,
+change it in Settings.
 
 For a job you found elsewhere, use "Add a job" at the top: public links on Greenhouse, Lever and Ashby are read
 directly; when another site cannot be read, paste the whole posting. LinkedIn links are never read: always paste. Then
@@ -136,6 +142,14 @@ The postings are read by rules (regular expressions) on your computer, for free.
 
 If you said you need sponsorship, the job library leaves out jobs tagged "Posting says no sponsorship" and "Citizens or
 clearance only". You can lift this with the sponsorship filter above the list.
+
+## Sponsorship on F-1
+On F-1 (in school, OPT or STEM OPT) a form that asks whether you need sponsorship now or in the future is always
+answered Yes, whatever your profile says under sponsorship: OPT and CPT end, and staying in the job after that usually
+takes an employer's sponsorship. A question about today only is answered by whether you have permission to work today.
+Not planning on an H-1B, or on staying long, is your own plan: it is written on no form, and a question about how long
+you mean to stay is left to you. For you, the answer in the profile only decides whether the job library leaves out
+jobs that do not sponsor.
 
 ## The "authorized to work in the US" question for F-1 students
 If your status in the profile is "F-1 student", the profile asks one more thing: has your CPT or OPT been approved?
@@ -218,8 +232,13 @@ The app does not connect to any AI service and asks for no key. What your AI see
   link), the form's written questions, your facts and the text of your base resume. Your tool sends this to its own
   provider, under its own terms. The app does not give it the name, email and phone in your resume header, your answers
   about visa and sponsorship, or your voluntary answers (gender, race and the like).
-- **You work in a chat.** Your AI can read your whole profile, including the resume header and visa status, but not your
-  voluntary answers. This also goes to its provider.
+- **You work in a chat.** Your AI can read your whole profile, including the resume header and visa status. This, and what
+  you type in the chat, also goes to its provider. The voluntary answers on file are never shown to it; if you give them in
+  the chat while setting up, that message passes through it (it says so first, and every question can be declined).
+- **You set up on the web page.** The app starts your AI tool to read your old resume, ask about your experience and
+  write the base resume. It gets the resume's text (with whatever contact details are on it), what you type about your
+  experience, your facts and the kinds of work you look for. It does not get your status, sponsorship, pay or voluntary
+  answers: you click those, and they stay in the local database.
 
 Your facts are sent as they are written. If a fact holds your name or an email address, for example in a paper's author
 list, it goes along. Keep contact details in the resume header, not in the facts.

@@ -19,11 +19,15 @@ writing and the app checking every line against your facts.
 - Facts from your old resume, each traced to your own words; a one-page base resume; a tailored resume and form
   answers for each job you pick; PDF download.
   从旧简历整理事实，每条都能追溯到你的原话；一页底稿简历；你选的每个岗位一份定制简历和申请表答案；可下载 PDF。
-- Getting started asks first whether to fetch jobs now; say yes and the job library fills in the background (no AI,
-  no plan used) while you answer the rest. Your AI then asks what has changed since your old resume and shows you the
-  base resume in the chat. An F-1 student can tell their AI whether their CPT or OPT is approved; it records exactly that.
-  建档先问要不要现在就抓岗位，同意后岗位库在后台建（不用 AI、不花额度），你同时回答其他问题。AI 会问旧简历之后有什么
-  新经历，底稿简历写好后直接在对话里给你看。F-1 在读的人可以直接告诉 AI CPT 或 OPT 批没批，它照你说的记下。
+- Getting started works on the page alone or in the chat alone, with one shared progress: hand in your old resume, say what
+  you look for, talk about your experience one question at a time, and your AI writes the base resume. What forms ask is
+  then asked once, the voluntary questions included (each can be declined; in the chat the answer passes through your AI,
+  and it says so first), and so is how far the app may go for you. In the chat your AI can only lower that later; more needs
+  your own click in a window on your computer. Jobs can be fetched in the background meanwhile. An F-1 student can say
+  whether their CPT or OPT is approved; exactly that is recorded.
+  建档只用网页或只用对话都能从头做完，两边是同一份进度：交旧简历，说清找什么，一题一题聊经历，你的 AI 写出底稿简历。申请表
+  常问的题接着问一遍，包括自愿题（每题都能不答；在对话里答会经过你的 AI，它会先说明）和 App 能替你做到哪一步。以后在对话里
+  AI 只能把这个权限调低，调高要你在电脑的小窗里自己点允许。岗位可以同时在后台抓。F-1 在读的人可以说 CPT 或 OPT 批没批，照你说的记下。
 - Your own AI does the writing, on the plan you already have: in a chat with Claude Code, Codex or Antigravity, through
   `node oj.mjs` and the skills in `.agents/skills/` (`oj-start`, `oj-tailor`, `oj-today`), or started by the page (next
   item). No API key is needed or used, and the app connects to no AI service.
@@ -147,6 +151,24 @@ writing and the app checking every line against your facts.
   不需要担保的只有公民和绿卡照填 No。这些答案都标黄。档案里没选身份就留空，并提示去「我的档案 › 求职条件」补。
   网页和插件用同一套规则（插件 0.6.3；在 Workday 上插件多拿到一个身份类别，别的不拿）。「申请表固定答案」的
   「已设好」不再把没选过的自愿题算进去。
+- On F-1 (in school, OPT, STEM OPT) a form that asks whether you need sponsorship now or in the future is always answered
+  Yes, also when your profile says you need none (say because you do not plan on an H-1B): OPT and CPT end, and your
+  plan is written on no form. Questions that count OPT or CPT as sponsorship or visa support are Yes too; a question
+  about today only is answered by whether you may work today. Your saved answer is not changed: it now only filters the
+  job library, and Settings and Profile offer to change it with one press. How long you mean to stay is always left to
+  you, and an answer or cover letter from your AI that tells such a plan is refused. A few more wordings of these questions are
+  now recognized for everyone, answered by your own saved answer. Same rules in the extension (0.6.4: reload it in
+  `chrome://extensions`).
+  身份是 F-1（在读、OPT、STEM OPT）时，申请表问「现在或将来要不要担保」一律答需要，档案里选了「不需要」（比如不打算抽
+  H-1B）也一样：OPT、CPT 有期限，而你的打算不会写到任何表上。把 OPT、CPT 也算作担保或签证支持的题同样答需要；只问「现在」
+  的题按你眼下能不能工作来答。档案里原来选的不会被改，它现在只管岗位库怎么筛；设置和我的档案里可以一键改。问你打算待
+  多久的题永远留给你；AI 写的回答和求职信里说出这类打算的，也会被退回重写。另外多认得了几种问法，对所有身份都有效，按各人
+  自己存的答案来答。插件规则相同（0.6.4，更新后要在 `chrome://extensions` 里重新加载）。
+- Expected salary by your own rule: a place in the posted range (the median, the top, or any percentage of the way up),
+  a few percent more or less, a least figure, and what to fill in when no range is posted. Set it in Settings › Your
+  answers or tell your AI. What it fills in is yellow and says how the figure came about.
+  期望薪资可以自己定规则：取原帖范围里的哪个位置（中位数、最高数，或任意百分比），再加减百分之几，不低于多少，原帖没写范围
+  时填什么。在「设置 › 你的答案」里设，或直接告诉你的 AI。按规则填的都标黄，并写明数字怎么来的。
 - The pipeline says so when no job board can be reached, instead of reporting an empty success; Windows and Codex
   notes. (#8)
   一个招聘页都连不上时，抓取会明说，不再报"成功 0 个"；补了 Windows 和 Codex 的说明。(#8)

@@ -158,15 +158,16 @@ test("a sponsorship question whose brackets count an OPT extension as sponsorshi
     for (const v of ["f1_opt", "f1_stem_opt", "h1b"]) {
       const q = ask(label, known(v, true));
       assert.equal(q.value, "Yes", `${v}: ${label}`);
-      assert.equal(q.hint?.code, "wide_opt");
+      assert.equal(q.hint?.code, v === "h1b" ? "wide_opt" : "wide_opt_f1");
       assert.equal(ext(label, v), "Yes", `extension, ${v}: ${label}`);
     }
     for (const v of ["citizen", "green_card"]) {
       assert.equal(said(label, known(v, false)), "No", `${v}: ${label}`);
       assert.equal(ext(label, v), "No", `extension, ${v}: ${label}`);
     }
-    // an F-1 student whose profile says no sponsorship: the OPT extension may be what they need
-    const q = ask(label, known("f1_opt", false));
+    // on F-1 it is Yes whatever the profile says under "needs sponsorship"; another status that says no: the extension may be what they need
+    for (const needs of [false, null]) assert.equal(ask(label, known("f1_opt", needs)).value, "Yes", label);
+    const q = ask(label, known("h1b", false));
     assert.equal(q.value, "", label);
     assert.equal(q.hint?.code, "wide_opt_no");
   }

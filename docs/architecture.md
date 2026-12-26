@@ -78,9 +78,10 @@ opens the database. It sends HTTP requests to `web/src/app/api/agent/[...cmd]`, 
 - When the server starts, `web/src/instrumentation.ts` writes a random token and the app's address into
   `web/.devdata/` (`web/src/lib/agent-token.ts`). `oj.mjs` reads both, so it finds the app even on another port, and
   nothing else on the computer can use the agent API without that token.
-- Commands: `doctor`, `profile get|set`, `facts get|add`, `interview next`, `tasks`, `task get|submit`, `applied list`,
+- Commands: `doctor`, `profile get|set|auth`, `facts get|add|edit|remove`, `answers list|set|remove`, `resume keep`,
+  `interview next|note|deep|skip`, `tasks`, `task get|submit`, `applied list`,
   `track submit`, `jobs add|import|pick`, `want`, `unwant`. No command submits an application. Add `--json` for the raw
-  answer. Exit code 0 is done, 2 needs the AI or the user (`check_failed`, missing answers), 1 is an
+  answer; `-` in place of a file takes the JSON from stdin. Exit code 0 is done, 2 needs the AI or the user (`check_failed`, missing answers), 1 is an
   error.
 - Work flows as **tasks**. The app creates a `base` task once there are facts, and a `tailor` task when a job is picked,
   with **Tailor materials** on the page or `want` in a chat. Saving a job makes no task. The AI in a chat runs
@@ -88,6 +89,24 @@ opens the database. It sends HTTP requests to `web/src/app/api/agent/[...cmd]`, 
   `task submit <id> <file>`.
 - `tasks` and `doctor` leave out the jobs the page is doing or the user paused there. `task get` on a job the page is
   doing answers exit code 2 with `in_progress`; on one that is paused or failed it takes the job over.
+
+### Setting up: two entries, one progress
+
+A new user can do all of it in a chat (`.agents/skills/oj-start`) or on `/onboarding`. Both ask from one list
+(`web/src/lib/setup.ts`) and one plan of the experiences (`web/src/lib/interview.ts`), so what was answered in one place is
+not asked in the other.
+
+- On the page, the parts that need an AI (reading the resume, choosing the next questions, recording an answer, writing the
+  base resume) are short runs of the user's own tool behind the same lock as below (`setup-run.ts`, `setup-run-core.ts`).
+  They get the resume's text, what the user typed about their experience, the facts and the kinds of work looked for; not
+  the status, sponsorship, pay or voluntary answers.
+- **Voluntary answers** may be given in the chat after a notice (`VOLUNTARY_NOTICE` in `voluntary.ts`) or clicked on the
+  page. The agent API takes them in and never gives them back.
+- **How far the app may go** (`apply_auth`): the first choice and any lower one can be handed in from the chat with
+  `profile auth`. A higher one takes effect only after the user pressed Allow in a window of the computer itself
+  (`auth-window.ts`, macOS only; with no window the setting stays, and the settings page is the other way). This keeps an
+  agent that only follows its instructions from raising its own permission. It is not a barrier against a program that can
+  control the screen.
 
 ### Tailor materials (the app starts the user's AI)
 

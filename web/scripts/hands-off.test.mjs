@@ -340,7 +340,7 @@ test("jobs pick, want and unwant, and the voluntary answers the AI cannot see", 
     assert.notEqual(x.code, 0, cmd.join(" "));
   }
 
-  // the voluntary answers: the page saves one at a time; the AI sees none of it and cannot change it
+  // the voluntary answers: the page saves one at a time; the AI may hand in what the user told it, and never sees what is on file
   let w = await page("/api/profile", { voluntary_answers: { race: "pacific_islander" } });
   assert.equal(w.status, 200);
   w = await page("/api/profile", { voluntary_answers: { gender: "non_binary", hispanic: "yes" } });
@@ -352,18 +352,22 @@ test("jobs pick, want and unwant, and the voluntary answers the AI cannot see", 
     assert.equal((await x.json()).error, "bad_voluntary");
   }
   r = oj("profile", "set", draft("vol.json", { voluntary_answers: { gender: "male" } }));
-  assert.equal(r.code, 2, "the AI may not set them");
-  assert.equal(r.out.code, "user_only", "with the reason, not a bare bad_request");
-  assert.match(r.out.url, /^http:\/\/127\.0\.0\.1:\d+\/settings#form-answers$/);
-  assert.match(r.out.zh, /只能用户自己/);
-  assert.ok(!r.text.includes("male"));
+  assert.equal(r.code, 0, r.text);
+  assert.ok(!r.text.includes("male"), "the save does not say it back");
+  r = oj("profile", "set", draft("vol.json", { voluntary_answers: { gender: "a guess" } }));
+  assert.equal(r.code, 2); assert.equal(r.out.code, "bad_voluntary");
+  assert.equal((await page("/api/profile", { voluntary_answers: { gender: "non_binary" } })).status, 200);
   const seen = [oj("profile", "get"), oj("doctor"), oj("tasks"), oj("facts", "get"), oj("jobs", "pick", "5"), oj("applied", "list"), oj("interview", "next")];
   const tid = oj("tasks").out.tasks.find((x) => x.kind === "tailor");
   if (tid) seen.push(oj("task", "get", `card:${tid.card}`));
+  // (`profile get` names every value that exists, for asking: the same list whatever is on file)
+  const { allowed: offered, ...own } = seen[0].out;
+  assert.ok(Object.keys(offered.voluntary_answers).length === 6);
+  seen[0] = { text: JSON.stringify({ ...own, voluntary_note: "" }) };
   for (const s of seen) {
     for (const secret of ["pacific_islander", "non_binary", "voluntary_answers", "Pacific Islander"]) assert.ok(!s.text.includes(secret), `${secret} never reaches the AI`);
   }
-  assert.match(oj("profile", "get").out.voluntary_note, /cannot read or change/);
+  assert.match(oj("profile", "get").out.voluntary_note, /What is on file is not shown to you/);
 
   // nothing left this computer: the only outside requests the server tried were reads of the invented jobs' forms, and the
   // preload answered them

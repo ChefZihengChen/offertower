@@ -2,9 +2,11 @@
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { rangeText } from "@/app/apply/prep-text";
+import { salaryBody, salaryDraft, SalaryFields, type SalaryDraft } from "@/components/SalaryFields";
 import { btn, field, focusRing, link, tag } from "@/components/ui";
 import { tFor, type Locale } from "@/lib/i18n";
 import { send } from "@/lib/labels";
+import { ruleText, type SalaryData } from "@/lib/salary-rule";
 
 // "你的答案" in Settings (docs/specs/申请表答案记忆.md, phase one): every common question the forms ask again, with the user's answer when there is one
 // and otherwise what the app does by default. One answer is changed here (the change goes into every material already made: the forms read it when
@@ -14,11 +16,10 @@ import { send } from "@/lib/labels";
 
 type Who = "user" | "ai";
 type L = { zh: string; en: string };
-type Salary = { mode: "default" | "fixed" | "self"; min?: number; max?: number; period?: "year" | "hour" };
 export type AnswerItem = { key: string; kind: "yesno" | "text" | "salary" | "places"; name: L; sample: string; fallback: L; stale: boolean; profile: boolean; interns: boolean;
-  set: boolean; answer: string | null; data: Salary | null; expires_on: string | null; expired: boolean; by: Who | null; at: string | null; version: number; said: string | null };
+  set: boolean; answer: string | null; data: SalaryData | null; expires_on: string | null; expired: boolean; by: Who | null; at: string | null; version: number; said: string | null };
 export type AnswersData = { items: AnswerItem[]; count: number };
-type Edit = { key: string; answer: string; mode: Salary["mode"]; min: string; max: string; period: "year" | "hour"; busy: boolean; err: string | null };
+type Edit = { key: string; answer: string; salary: SalaryDraft; busy: boolean; err: string | null };
 type Bar = { key: string; version: number; busy: boolean; err: string | null };
 
 const ERR = {
@@ -79,6 +80,7 @@ export function AnswersList({ locale, initial, places = "", never = [], neverNot
     if (i.kind === "salary") {
       if (i.data?.mode === "self") return t("每次都留给我自己填", "Always left for me to fill in");
       if (i.data?.mode === "default") return t("照默认做法（你同意过）", "The default way (you agreed)");
+      if (i.data?.mode === "range") return word(ruleText(i.data));
       return i.answer ? rangeText(t, i.answer) : "";
     }
     if (i.kind === "yesno" && locale === "zh") return i.answer === "Yes" ? "是" : i.answer === "No" ? "否" : i.answer ?? "";
@@ -96,8 +98,7 @@ export function AnswersList({ locale, initial, places = "", never = [], neverNot
   function open(i: AnswerItem) {
     setSaved(null);
     note(i.key, null);
-    setEdit({ key: i.key, answer: i.answer ?? "", mode: i.data?.mode ?? "default",
-      min: i.data?.min != null ? String(i.data.min) : "", max: i.data?.max != null ? String(i.data.max) : "", period: i.data?.period ?? "year", busy: false, err: null });
+    setEdit({ key: i.key, answer: i.answer ?? "", salary: salaryDraft(i.data), busy: false, err: null });
     focus(`[data-answer-form="${i.key}"] input:checked`, `[data-answer-form="${i.key}"] input`);
   }
   function close(i: AnswerItem) {
@@ -107,7 +108,7 @@ export function AnswersList({ locale, initial, places = "", never = [], neverNot
   async function save(i: AnswerItem) {
     if (!edit) return;
     setEdit({ ...edit, busy: true, err: null });
-    const body = i.kind === "salary" ? { mode: edit.mode, min: edit.min, max: edit.max, period: edit.period } : { answer: edit.answer };
+    const body = i.kind === "salary" ? salaryBody(edit.salary) : { answer: edit.answer };
     const r = await send<{ item: AnswerItem }>("/api/answers", { action: "set", key: i.key, version: i.version, ...body });
     if (r.ok) {
       setItems((xs) => xs.map((x) => (x.key === i.key ? r.data.item : x)));
@@ -258,30 +259,7 @@ export function AnswersList({ locale, initial, places = "", never = [], neverNot
             </span>
           </label>
         )}
-        {i.kind === "salary" && (
-          <fieldset className="space-y-2 text-sm"><legend className="text-slate-700">{t("期望薪资这一题怎么填：", "How to answer expected salary:")}</legend>
-            {([["default", t("照默认做法", "The default way"), t("按原帖薪资范围的四分之一分位取整填；原帖没写范围，就留给你自己填。", "The first quartile of the posted range, rounded; left for you when the posting gives no range.")],
-              ["fixed", t("用我自己的数字或区间", "Use my own figure or range"), ""],
-              ["self", t("每次都留给我自己填", "Always leave it for me"), t("每张表都标红，由你自己写数字。", "Marked in red on every form, for you to fill in.")]] as const).map(([m, label, sub]) => (
-              <div key={m}>
-              <label className="flex cursor-pointer items-start gap-2 py-0.5">
-                <input type="radio" name={`a-${i.key}`} className="mt-1" checked={editing.mode === m} onChange={() => set({ mode: m })} />
-                <span><span className="text-slate-900">{label}</span>{sub && <span className="block text-xs text-slate-500">{sub}</span>}</span>
-              </label>
-            {/* the number boxes right under the choice they belong to */}
-            {m === "fixed" && editing.mode === "fixed" && (
-              <div className="mt-1 flex flex-wrap items-end gap-2 pl-6">
-                <label className="block"><span className="block text-xs text-slate-600">{t("最低（美元）", "From (USD)")}</span><input className={`${field} w-32`} inputMode="numeric" placeholder="90,000" value={editing.min} onChange={(e) => set({ min: e.target.value })} /></label>
-                <label className="block"><span className="block text-xs text-slate-600">{t("最高（可不填）", "To (optional)")}</span><input className={`${field} w-32`} inputMode="numeric" value={editing.max} onChange={(e) => set({ max: e.target.value })} /></label>
-                <label className="block"><span className="block text-xs text-slate-600">{t("按", "Per")}</span>
-                  <select className={`${field} w-28`} value={editing.period} onChange={(e) => set({ period: e.target.value === "hour" ? "hour" : "year" })}>
-                    <option value="year">{t("年", "year")}</option><option value="hour">{t("小时", "hour")}</option></select></label>
-              </div>
-            )}
-              </div>
-            ))}
-          </fieldset>
-        )}
+        {i.kind === "salary" && <SalaryFields locale={locale} name={`a-${i.key}`} value={editing.salary} onChange={(salary) => set({ salary, err: null })} />}
         {i.stale && <p className="text-xs text-slate-500">{t("这类答案过一阵就会变，存下 90 天后会请你再确认一次；到期前照常填。", "This kind of answer changes over time: after 90 days you will be asked to confirm it again. Until then it is filled in as usual.")}</p>}
         <div className="flex flex-wrap items-center gap-2">
           <button type="submit" className={btn.primarySm} disabled={editing.busy} aria-busy={editing.busy}>{editing.busy ? t("正在保存…", "Saving…") : i.expired ? t("确认并保存", "Confirm and save") : t("保存", "Save")}</button>

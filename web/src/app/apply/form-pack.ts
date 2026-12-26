@@ -6,13 +6,14 @@ import { answers } from "@/lib/answers-server";
 import type { Memory } from "@/lib/answers";
 import { factsOnFile, getProfile, LOCAL_ZONE, stamp } from "@/lib/feed";
 import { salaryFill } from "@/lib/answers";
-import { adultOf, answerProblem, stripHtml, applyDrafts, askList, checkDrafts, classify, countryIn, eduOf, isConsentQuestion, jobPlaces, knownOf, legalAsk, legalPreview, orgsOf, payText, rawOf, salaryFor, withCheck, withCover, yearsOf,
+import { adultOf, answerProblem, stripHtml, applyDrafts, askList, checkDrafts, classify, countryIn, eduOf, isConsentQuestion, jobPlaces, knownOf, legalAsk, legalPreview, orgsOf, payText, rawOf, salaryByRule, salaryFor, withCheck, withCover, yearsOf,
   type Ctx, type Draft, type Employer, type Form, type Known, type Pay, type Question } from "@/lib/form";
 import { bodyOf, COVER_KEY, COVER_LABEL, fullLetter, MAX_COVER } from "@/lib/cover";
 import { DEGREE, PLACES } from "@/lib/labels";
 import { canonicalCity, cityKnown } from "@/lib/place-core.mjs";
-import { mayWork } from "@/lib/work-auth";
-import { rangeText } from "./prep-text";
+import { mayWork, sponsorAnswer, sponsorNote } from "@/lib/work-auth";
+import { hintNote, hintText, rangeText } from "./prep-text";
+import type { T } from "@/lib/i18n";
 import { answerAsks, answerClaims, answerFlags, asCorrected, asStored, changesSince, linesOf, LOOK_AGAIN, numbersClaimed } from "@/lib/resume";
 import type { Changes } from "@/lib/corrected.mjs";
 import { makePack } from "@/lib/tailor";
@@ -43,7 +44,7 @@ function profileKnown(profile: Profile): Known {
   return knownOf(profile, {
     degree: profile.degree ? DEGREE[profile.degree]?.en ?? profile.degree : "", grad: month(profile.grad_date),
     authorized: mayWork(profile.visa_status, profile.onboarding) ? "Yes" : "",
-    sponsor: profile.needs_sponsor === true ? "Yes" : profile.needs_sponsor === false ? "No" : "", salary: "" });
+    sponsor: sponsorAnswer(profile.visa_status, profile.needs_sponsor), salary: "" });
 }
 
 /** What the extension will fill for work authorization and sponsorship, from the same rules as the form ("Yes", "No" or
@@ -203,7 +204,7 @@ function liveAnswers(stored: Answer[], x: Inputs): Answer[] {
   const note = s.hint.code === "salary" ? L(`原帖写的是 ${zh}，这里取四分之一分位再取整；想改就改。`, `Posted: ${range}. This is the first quartile, rounded; change it if you like.`)
     : s.hint.code === "salary_fit" ? L(`原帖写的是 ${zh}，但它要求的工作年限比你档案里的多，所以没有替你定数字，请自己决定。`, `Posted: ${range}. The posting asks for more years of work than your profile shows, so no number was picked for you: decide it yourself.`)
     : s.hint.code === "salary_none" ? L("原帖没写薪资范围，请自己填。", "The posting gives no range: fill this in yourself.")
-    : L(`原帖写的是 ${zh}，但没写清是年薪还是时薪（或币种），所以没有替你定数字，请自己填。`, `Posted: ${range}, without a clear unit (per year or per hour) or currency, so no number was picked: fill this in yourself.`);
+    : L(`原帖写的是 ${zh}，但不是能直接用的年薪或时薪范围，所以没有替你定数字，请自己填。`, `Posted: ${range}, which is not a yearly or hourly range that can be used, so no number was picked: fill this in yourself.`);
   // the user's own choice about the expected salary (lib/answers.ts) wins over the posting's range
   const mem = x.known.memory?.salary?.data;
   const own = mem?.mode === "self" ? { value: "", note: L("你设了薪资总是自己填：请自己定。（可在「设置 → 你的答案」改）", "You chose to always fill in the salary yourself. (Change it in Settings → Your answers.)") }
@@ -212,9 +213,13 @@ function liveAnswers(stored: Answer[], x: Inputs): Answer[] {
       const f = salaryFill("Desired salary", "text", mem, x.ctx.pay?.period ?? null);
       return "value" in f ? { value: f.value, note: L("按你存的期望薪资填的，请核对。（可在「设置 → 你的答案」改）", "Filled from the expected salary you saved: please check. (Change it in Settings → Your answers.)") }
         : { value: "", note: L("你存的期望薪资和这个岗位的计薪单位（按年或按小时）对不上，没有替你换算：请自己定。（可在「设置 → 你的答案」改）", "Your saved expected salary is not in this job's unit (per year or per hour), and nothing is converted for you: decide it yourself. (Change it in Settings → Your answers.)") };
+    })() : mem?.mode === "range" ? (() => {
+      const f = salaryByRule("Desired salary", "text", mem, x.ctx), say = (l: T) => (f.value ? hintNote(l, f.hint) : hintText(l, f.hint)) ?? "";
+      return { value: f.value, note: L(`${say((z) => z)}${f.value ? "请核对。" : ""}（可在「设置 → 你的答案」改）`, `${say((_z, e) => e)}${f.value ? " Please check." : ""} (Change it in Settings → Your answers.)`) };
     })() : null;
   return stored.map((a) => {
     if (a.key === "salary") return own ? { ...a, ...own, ...(own.value ? { check: true } : {}) } : { ...a, value: s.value, note };
+    if (a.key === "sponsor") return { ...a, value: now.sponsor, note: sponsorNote(k.visa) };
     if (a.key in now) return { ...a, value: now[a.key] };
     const short = writtenShort(a), why = short ? notAnyMore(short, x) : undefined;
     // the letter is sent by the extension, unlike the other two, which are only copied: it waits until it is put right

@@ -7,7 +7,7 @@ import { UNKNOWN_COMPANY } from "@/app/add/posting";
 import { onlyFields, profileForAi, TASK_GET_FIELDS } from "./guard/fields";
 import { namesNoJob, RUN_KEY } from "./guard/undo-specs";
 import { RESTART_MESSAGE, RESTART_MESSAGE_ZH, restartNeeded } from "./guard/code-version";
-import { FACT_KINDS, resolveCategory } from "./fact-kinds";
+import { FACT_KINDS, isMotivation, MOTIVATION, resolveCategory } from "./fact-kinds";
 import { categoriesOf, change as changeFact, removeFact } from "./facts-change";
 import { writing } from "./writing-server";
 import { agentDrafts, openQuestions } from "@/app/apply/form-pack";
@@ -20,8 +20,8 @@ import { cardView, jobOf, packInputs } from "./cards";
 import { json, one, q } from "./db";
 import { readState } from "./refresh-state";
 import { factsOnFile, getFacts, getProfile, stamp } from "./feed";
-import { answerFlagsOf, answerProblem, givenAnswers, legalKind, missingAnswers, SAFE_NOTE, type Form } from "./form";
-import { planView, plan, skipInterview, stateText } from "./interview";
+import { answerFlagsOf, writtenProblem, givenAnswers, legalKind, missingAnswers, SAFE_NOTE, type Form } from "./form";
+import { chooseDeep, HOW_TO_ASK, noteTurn, planView, plan, skipInterview, stateText, type InterviewState, type Noted } from "./interview";
 import { FUNCTION, PLACES, SEEKING, VISA } from "./labels";
 import { saveSourcedFacts, type NewFact } from "./onboard";
 import { fitOnePage, fitsOnePage } from "./pdf";
@@ -29,15 +29,18 @@ import { MAX_FACTS, missingRequired } from "./required";
 import { baseToCopy, notInBase } from "./resume";
 import { answerAsks, answerClaims, answerFlags, asStored, asWritten, changesSince, check, datesLacking, filledIn, moment, needsEnglish, numbersClaimed, numbersIn, numbersSaid, oldDateIn, RESUME_RULES, RESUME_SCHEMA, startingResume, tidy } from "./resume";
 import { foreignIn, IN_ENGLISH } from "./resume-text.mjs";
-import { keywordsKept } from "./tailor-run-core";
+import * as Tailor from "./tailor-run-core";
+import { BASE_NOTE, BASE_REPLY } from "./setup-run-core";
+import { setupBusy } from "./setup-busy";
 import type { Answer, Fact, Issue, Resume } from "./types";
 import { clockOf, track } from "./track";
 import { submitNote } from "./submit-note";
 import { skillsIn } from "./vocab";
-import { englishProblemWith } from "./english-check";
-import { oldResume } from "./old-resume";
+import { englishProblemWith, type Named } from "./english-check";
+import { MAX_BYTES, oldResume, saveOldResume } from "./old-resume";
 import { leftFor } from "./setup-server";
-import { setupMarks } from "./setup";
+import { SETUP } from "./setup";
+import { VOLUNTARY, VOLUNTARY_KEYS, VOLUNTARY_NOTICE } from "./voluntary";
 
 // The door for the user's own AI (Claude Code, Codex, Antigravity), used through `node oj.mjs` at the top of the
 // repository (api/agent/[...cmd]). The AI reads the profile, the facts and the tasks the user handed it on the web
@@ -83,39 +86,43 @@ export async function profileGet(userId: string, reveal = false): Promise<Out> {
     missing: p ? missingRequired(p).map((m) => ({ key: m.key, zh: m.zh, en: m.en })) : [],
     onboarded: !!p?.onboarded_at,
     // what is still open in setting up, in the order to ask it (lib/setup.ts). ask_in_chat: you may ask it (once: skipped ones are not asked again);
-    // the others only the user answers on the web page (the link). The page shows the same list on the profile and settings pages.
-    // (the voluntary questions as one line, without saying which: they are the user's alone)
-    setup_left: aiLeft(await leftFor(userId)),
-    setup_note: "Ask what is in setup_left with ask_in_chat true, one question at a time, in that order; skip anything the user already said in this conversation. When the user passes a question by (closes the card, says skip or later), hand in { \"setup\": { \"<key>\": \"skip\" } } so it is never asked again; when they say they will answer it themselves on each form, { \"<key>\": \"self\" }. Items with ask_in_chat false (the voluntary questions, what they let the app do, the experience and the base resume) are not yours to ask: at the end, list what is still open with its link (url, on the web page) so the user can finish it there.",
+    // the others only the user answers on the web page (the link). The web page asks from the same list: what is answered in one place is gone in the other.
+    setup_left: aiLeft(await leftFor(userId, true)),
+    setup_note: "Ask what is in setup_left with ask_in_chat true, in that order; skip anything the user already said in this conversation or that their resume states (one short check instead of the question). `stories` is `interview next`. When the user passes a question by (closes the card, says skip or later), hand in { \"setup\": { \"<key>\": \"skip\" } } so it is never asked again; when they say they will answer it themselves on each form, { \"<key>\": \"self\" }; `prefs` is { \"prefs\": \"done\" } once they have seen the list. An answer that fits none of the choices is kept as the user meant it, never pressed into the nearest one: if the app has no place for it, say what will happen instead. The user can go on with the rest on the web page at any time (/onboarding), and come back.",
+    // what the settings are now, for the one look at the end (setup_left `prefs`)
+    prefs_now: { resume_gpa: onb.resume_gpa === true, big_company_jobs: (await readState()).extraChoice !== "off", email_alerts: onb.email_alerts ?? null, ai_tool: onb.ai_tool ?? null, locale: r.locale ?? null, timezone: r.timezone ?? null },
     allowed: {
       visa_status: Object.keys(VISA), target_roles: Object.keys(FUNCTION), target_places: Object.keys(PLACES), seeking: Object.keys(SEEKING),
       degree: ["bachelor", "master", "phd", "other"], grad_date: "YYYY-MM", locale: ["zh", "en"],
-      email_alerts: ["yes", "no", "later"], fetch_jobs: ["now", "later"], f1_work: ["approved", "not_yet", "unsure", null],
+      email_alerts: ["yes", "no", "later"], fetch_jobs: ["now", "later"], f1_work: ["approved", "not_yet", "unsure", null], resume_gpa: [true, false], timezone: "an IANA zone (America/Chicago)",
+      voluntary_answers: Object.fromEntries(VOLUNTARY_KEYS.map((k) => [k, Object.keys(VOLUNTARY[k].values)])),
       resume_header: "{ name (Latin letters), email, phone? (with + and the country code: +1 and 10 digits for a US number), linkedin?, location?, website? }",
     },
     rule: "needs_sponsor, visa_status, target_roles and target_places are the user's own answers: ask the user, never guess.",
+    // the same sentence for everyone, so that it does not say which status this user holds (DEC-016)
+    sponsor_note: "On F-1 (in school, OPT or STEM OPT) forms always say that sponsorship is needed now or in the future, whatever needs_sponsor holds: OPT and CPT end. For them needs_sponsor only decides whether the job library leaves out jobs that do not sponsor. A user's plan (not trying for an H-1B, staying only a year or a few months) is theirs alone: never record it as a fact, never turn it into needs_sponsor false, and never write it into a resume, a cover letter or an answer. When a form asks how long they mean to stay, leave it to them.",
     // apply_auth is how far the user lets the app and you go: "fill" = the extension fills forms and the user clicks Submit;
-    // "materials" = you only prepare materials and the user fills the form. Only the user changes it, on the web page.
+    // "materials" = you only prepare materials and the user fills the form. Written by `profile auth` (lib/apply-auth-cmd.ts) and the page only.
     // an F-1 student's work authorization answer rests on this: only "approved" lets the forms say Yes; null, "not_yet" and "unsure" leave the question to the user
     ask_user_note: "profile.ask_user lists what the user still has to answer. When it holds { key: \"f1_work\" }, ask the user in a message of its own whether their CPT or OPT has been approved, and hand in their own words with profile set f1_work (approved, not_yet or unsure). If they did not say, hand in nothing: never guess, never use --reveal for it, and give no legal advice (for doubts: the school's international student office). The user can also answer on the web page (the url). After saving it, tell the user in one sentence what was recorded (the answer as they said it); when it is approved, say that from now on the form question \"are you legally authorized to work\" is filled with Yes; and give them the link /profile#f1-work (the url above) in case they want to change it.",
-    apply_auth_note: "apply_auth is read-only for you: the user sets it on the settings page. You never submit an application, whatever it says.",
-    // the voluntary form answers (gender, race ...) are never shown to the AI and it cannot change them
-    voluntary_note: "Voluntary form questions (gender, race, military or veteran status, disability, LGBTQ+ ...) are answered by the user on the web page, in settings. You cannot read or change them: do not ask for them.",
+    apply_auth_note: "How far the user lets the app and you go. In setting up (setup_left `apply_auth`) ask which of the two they want, and hand in what they picked with `node oj.mjs profile auth <materials|fill>`; never pick for them. Later: a lower level is saved the same way; for a higher one a small window opens on their screen and only their own click on Allow counts (tell them before you run it). When it says no window could be shown or they said no, it stays as it was: give them the link in `open`, and do not try again. You never submit an application, whatever it says.",
+    // what is on file for these is never shown to the AI, whoever put it there
+    voluntary_note: "Voluntary form questions (gender, race, Hispanic or Latino, veteran status, disability, LGBTQ+): say `voluntary_notice` first, then ask the ones in setup_left (`voluntary.<key>`), and hand in what the user said with profile set { \"voluntary_answers\": { \"<key>\": \"<value>\" } } (decline = \"Prefer not to say\"). Never guess one, never work one out from a name, a photo, a language or a school, never repeat an answer later, and use them for nothing else. What is on file is not shown to you: the user sees and changes it in settings.",
+    voluntary_notice: VOLUNTARY_NOTICE[r.locale === "en" ? "en" : "zh"],
   });
 }
 
-/** setup_left as the AI sees it. */
-function aiLeft({ left: all, hushed }: Awaited<ReturnType<typeof leftFor>>) {
-  // the user asked not to be reminded of the optional ones that are not the AI's to ask: those are not listed to it either
-  const left = hushed ? all.filter((i) => i.required || i.ai) : all;
-  // one line, where the first of them was (the rows before it are the ones before it in the list); skipped when every one left was skipped
-  const first = left.findIndex((i) => i.key.startsWith("voluntary."));
-  const volSkipped = left.filter((i) => i.key.startsWith("voluntary.")).every((i) => i.skipped);
-  const rows = left.filter((i) => !i.key.startsWith("voluntary.")).map((i) => ({ key: i.key, zh: i.name.zh, en: i.name.en, required: i.required, skipped: i.skipped,
+/** setup_left as the AI sees it: which questions are open, never what an answered one says. */
+function aiLeft({ left, hushed }: Awaited<ReturnType<typeof leftFor>>) {
+  // the user asked not to be reminded of the optional ones: the one that is not the AI's to ask is not listed to it either
+  return (hushed ? left.filter((i) => i.required || i.ai) : left).map((i) => ({ key: i.key, zh: i.name.zh, en: i.name.en, required: i.required, skipped: i.skipped,
     ask_in_chat: i.ai && !i.skipped, url: i.to }));
-  if (first >= 0) rows.splice(first, 0, { key: "voluntary", zh: "申请表里的自愿题（性别、种族、退伍、残障、LGBTQ+）", en: "The voluntary form questions (gender, race, veteran, disability, LGBTQ+)",
-    required: false, skipped: volSkipped, ask_in_chat: false, url: "/settings#form-answers" });
-  return rows;
+}
+
+/** What setting up still asks, by key, in the order to ask it: given back with every answer saved, so that the next question needs no other command. */
+export const openInChat = async (userId: string): Promise<string[]> => aiLeft(await leftFor(userId, true)).filter((i) => i.ask_in_chat).map((i) => i.key);
+export async function withOpen(userId: string, out: Out): Promise<Out> {
+  return out.status === 200 ? { ...out, body: { ...(out.body as Record<string, unknown>), setup_open: await openInChat(userId) } } : out;
 }
 
 const str = (v: unknown, n: number) => (typeof v === "string" ? v.trim().slice(0, n) : null);
@@ -128,7 +135,7 @@ export async function factsGet(userId: string): Promise<Out> {
 
 const DATE = /^\d{4}(-\d{2})?$|^present$/i;
 
-/** `facts edit`: the user's words put right in one fact (a date, a wording, a kind). body: { source: what the user said, id, and any of statement, org, role, start,
+/** `facts edit`: the user's words put right in one fact (a date, a wording, a kind). body: { source: what the user said, id, and any of statement, en, org, role, start,
  *  end, kind, category }. What is not named stays. The change is the page's own (lib/facts-change.ts): the fact counts as confirmed, what it said before is kept. */
 export async function factsEdit(userId: string, body: Record<string, unknown>): Promise<Out> {
   const source = str(body.source, 60000);
@@ -154,8 +161,20 @@ export async function factsEdit(userId: string, body: Record<string, unknown>): 
   if (!kind || !FACT_KINDS.includes(kind as (typeof FACT_KINDS)[number])) return needs("bad_kind", { message: `kind must be one of ${FACT_KINDS.join(", ")}.` });
   const named = has("category") || has("section") ? body.category ?? body.section : kind === "other" ? c.category : null;
   if (resolveCategory(kind, named).ok === false) return needs("category_too_long", { message: "A category name is at most 20 characters." });
-  const r = await changeFact(userId, { id, kind, category: named, statement, org: given("org"), role: given("role"), start, end });
-  if (r.status !== 200) return needs(String(r.body.error ?? "failed"), { message: "Nothing was changed." });
+  const org = given("org"), role = given("role");
+  // the English of the sentence, when the user's own words are in another language: checked like in `facts add`, before anything changes
+  const en = has("en") ? str(body.en, 1200) : null;
+  if (en) {
+    const as = { ...fact, kind, content: { ...c, statement, org, role } } as Fact, foreign = foreignIn(en, [org ?? ""]);
+    const problem = foreign.length ? IN_ENGLISH(foreign).en : englishProblem(as, en, await getFacts(userId));
+    if (problem) return needs("bad_en", { problem: `en says more than statement: ${problem}`, message: "Nothing was changed. Fix `en` and send again." });
+  }
+  const same = kind === fact.kind && !(has("category") || has("section")) && statement === c.statement && (["org", "role", "start", "end"] as const).every((k) => (({ org, role, start, end })[k] ?? "") === (c[k] ?? ""));
+  if (!same || !en) {
+    const r = await changeFact(userId, { id, kind, category: named, statement, org, role, start, end });
+    if (r.status !== 200) return needs(String(r.body.error ?? "failed"), { message: "Nothing was changed." });
+  }
+  if (en) await commitEnglish(userId, [{ id, en, of: statement }]);
   const now = (await getFacts(userId)).find((f) => f.id === id);
   return ok({ changed: id, fact: now ? { ...factView(now), confirmed: now.confirmed } : null });
 }
@@ -173,18 +192,25 @@ export async function factsRemove(userId: string, body: Record<string, unknown>)
 
 /** New facts from the user's own words. body: { source: the user's text (old resume or answers), facts: [...] }. */
 export async function factsAdd(userId: string, body: Record<string, unknown>): Promise<Out> {
+  // the question these facts answer (`interview`): checked before anything is saved, kept after (an experience named just now is in the plan then)
+  const about = "interview" in body ? notedOf(body.interview) : null;
+  if ("interview" in body && !about) return needs("bad_item", { message: "`interview` is { \"id\": \"e1\", \"covered\": [\"actions\"], \"done\"?: true } (ids are in `interview next`). Nothing was saved." });
   const source = str(body.source, 60000);
   if (!source) return needs("no_source", { message: "Send `source`: the user's own text the facts come from (their old resume or what they told you)." });
   if (!Array.isArray(body.facts) || !body.facts.length) return needs("no_facts", { message: "Send `facts`: a non-empty list." });
   const bad: { index: number; problem: string }[] = [];
   const facts: NewFact[] = [];
+  // the names on file and in this list: a sentence that says 晨光 may say its English name in `en`
+  const before = await getFacts(userId);
+  const known = [...before, ...body.facts.map((x) => ({ content: { org: str(x?.org, 200), org_orig: str(x?.org_orig, 200) } }))];
   const own = await categoriesOf(userId);   // the names of their own kinds the user has used: a name that is the same in other letters keeps the first spelling
   body.facts.slice(0, MAX_FACTS).forEach((x, i) => {
     const f = (x ?? {}) as Record<string, unknown>;
     const statement = str(f.statement, 1200), quote = str(f.quote, 1200), given = str(f.kind, 40);
     if (!given || !(FACT_KINDS as readonly string[]).includes(given)) return void bad.push({ index: i, problem: `kind must be one of ${FACT_KINDS.join(", ")}` });
     // kind "other" with `category` (at most 20 characters) is a kind of the user's own ("Certificates"); a name that is a kind's own name (Awards, 奖项) is that kind
-    const named = resolveCategory(given, f.category ?? f.section, own);
+    // (a skill sent with the name of its group, "Tools", stays a skill)
+    const named = resolveCategory(given, given === "other" ? f.category ?? f.section : null, own);
     if (!named.ok) return void bad.push({ index: i, problem: "category is at most 20 characters" });
     const { kind, category } = named;
     if (category && !own.includes(category)) own.push(category);
@@ -195,7 +221,7 @@ export async function factsAdd(userId: string, body: Record<string, unknown>): P
       numbers: Array.isArray(f.numbers) ? f.numbers.filter((n): n is string => typeof n === "string").slice(0, 20) : [],
       en: str(f.en, 1200), org_orig: str(f.org_orig, 200), role_orig: str(f.role_orig, 200), ...(category ? { category } : {}) });
     const nf = facts[facts.length - 1];
-    const enProblem = nf.en ? englishProblem({ id: 0, kind, section: null, source_turn: null, confirmed: false, content: nf } as Fact, nf.en) : null;
+    const enProblem = nf.en ? englishProblem({ id: 0, kind, section: null, source_turn: null, confirmed: false, content: nf } as Fact, nf.en, known) : null;
     if (enProblem) { facts.pop(); bad.push({ index: i, problem: `en says more than statement: ${enProblem}` }); }
   });
   if (bad.length) return needs("bad_facts", { problems: bad, message: "Nothing was saved. Fix these and send again." });
@@ -210,18 +236,71 @@ export async function factsAdd(userId: string, body: Record<string, unknown>): P
       also: "A grade, courses or honours in this sentence that no fact has yet: add each as its own fact (kind education, role \"GPA\", \"Coursework\" or \"Honors\"). If the user says it really is another degree, they can add it on the profile page." })),
   ];
   // a degree without its dates: the user is asked, nothing is filled in for them
-  const now = r.added || r.same.length ? await getFacts(userId) : [];
-  const ask = now.length ? datesLacking(now, await getProfile(userId)).map(({ fact: f, missing }) => ({ id: f.id, school: f.content.org ?? f.section, degree: f.content.role ?? null, missing })) : [];
-  const asks = ask.length ? { ask_dates: ask, ask_dates_note: "These degrees have no start or end date, or only the year. Ask the user once, in a message of its own, for the month and year, and put the answer in with facts edit (YYYY-MM). Never work a date or a month out yourself; if they do not remember or do not want to give it, leave it." } : {};
+  const now = r.added || r.same.length ? await getFacts(userId) : [], had = new Set(before.map((f) => f.id));
+  const ask = now.length ? datesLacking(now, await getProfile(userId)).map(({ fact: f, missing }) => ({ id: f.id, ...(f.kind === "experience" ? { job: f.content.org ?? f.section, title: f.content.role ?? null } : { school: f.content.org ?? f.section, degree: f.content.role ?? null }), missing })) : [];
+  const asks = ask.length ? { ask_dates: ask, ask_dates_note: "These degrees and jobs have no start or end date (a degree: or only the year). Ask the user once, in a message of its own, for the month and year, and put the answer in with facts edit (YYYY-MM). Never work a date or a month out yourself; if they do not remember or do not want to give it, leave it." } : {};
   if (!r.added) return needs("nothing_saved", { dropped, full: r.full, ...asks });
-  return ok({ added: r.added, dropped, full: r.full, ...asks });
+  const after = about ? await noteInterview(userId, about) : null;
+  return ok({ added: r.added, ids: now.filter((f) => !had.has(f.id)).map((f) => f.id), dropped, full: r.full, ...asks, ...(after ? { interview: stateText(after) } : about ? { interview: "No such item: nothing was noted. Run `interview next` for the ids." } : {}) });
 }
+
+const INTERVIEW_ID = /^(?:[epd]\d{1,3}|inventory|extras|education|skills|languages|motivation)$/i;
+/** What the user's AI says about the question it just asked: { id, covered?, done? }. Null when it is not shaped like that. */
+function notedOf(v: unknown): Noted | null {
+  const o = (v && typeof v === "object" && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
+  if (typeof o.id !== "string" || !INTERVIEW_ID.test(o.id.trim())) return null;
+  return { id: o.id.trim(), covered: Array.isArray(o.covered) ? o.covered.filter((x): x is string => typeof x === "string").slice(0, 12) : [], ...(typeof o.done === "boolean" ? { done: o.done } : {}) };
+}
+const keepInterview = (userId: string, state: InterviewState) =>
+  q("update profiles set onboarding = jsonb_set(coalesce(onboarding, '{}'::jsonb), '{interview}', $2::jsonb, true), updated_at = now() where user_id = $1", [userId, json(state)]);
+/** One question was answered: what it covered is kept, and one more question counted (lib/interview.ts noteTurn). */
+async function noteInterview(userId: string, about: Noted) {
+  const [p, facts] = await Promise.all([getProfile(userId), getFacts(userId)]);
+  const state = p?.onboarding?.interview ?? {};
+  const next = noteTurn(state, plan(facts, state), about);
+  if (!next) return null;
+  await keepInterview(userId, next);
+  return plan(facts, next);
+}
+const progress = (p: ReturnType<typeof plan>) => ({ plan: planView(p), summary: stateText(p) });
 
 export async function interviewNext(userId: string): Promise<Out> {
   const [p, facts] = await Promise.all([getProfile(userId), getFacts(userId)]);
   const pl = plan(facts, p?.onboarding?.interview ?? {});
-  return ok({ plan: planView(pl), summary: stateText(pl),
-    how: "Ask the user one question at a time about the first item not done; add what they say with `facts add` (source = their answer). When the user says they have nothing more to say about one (or do not know), close it with `node oj.mjs interview skip <id>` (the id is in the plan: e1, p1, d1) and go on to the next; that records no fact. The same for a section (skills, extras, target_check, education)." });
+  return ok({ ...progress(pl), motivation_category: MOTIVATION[p?.locale === "en" ? "en" : "zh"], how_to_ask: HOW_TO_ASK,
+    how: "Follow `next` in `summary`, one question at a time. The web page shows and asks the same plan: what the user answered there is done here too, so read this again when they come back. "
+      + "After an answer with something in it: `facts add` with their words as source and \"interview\": { \"id\": \"e1\", \"covered\": [\"actions\", \"tools\"] } in the same file: every point the answer covers, not only the one you asked for; add \"done\": true when there is enough about it. "
+      + "After an answer with nothing to record (\"don't remember\", \"none\"): `node oj.mjs interview note <id> <points>`. A section (extras, education, skills, languages, motivation) is closed by naming it. "
+      + "\"Nothing more on this one\": `node oj.mjs interview skip <id>`. \"That's enough, write it\": `node oj.mjs interview skip all`. "
+      + "The two marked \"in depth\" are only a guess (the most recent). Once you know what the user is looking for, choose the two that fit it best: `node oj.mjs interview deep e2 p1` (a third only for a job that turned up after the resume). "
+      + "The reason they give for this kind of work is a fact of kind \"other\" with the category in `motivation_category`: it is for letters and \"why\" answers, never for the resume." });
+}
+
+/** `interview note <id> [points]`: a question was asked and answered, and there was nothing to record as a fact. */
+export async function interviewNote(userId: string, body: Record<string, unknown>): Promise<Out> {
+  const about = notedOf(body);
+  if (!about) return needs("bad_item", { message: "Say which one and what is covered: `node oj.mjs interview note e1 results,tools` (ids are in `interview next`)." });
+  const after = await noteInterview(userId, about);
+  return after ? ok({ noted: about.id, ...progress(after) }) : needs("unknown_item", { message: "No such item. Run `node oj.mjs interview next` for the ids." });
+}
+
+/** `resume keep <file>`: the old resume the user gave in the chat, kept where one handed in on the onboarding page is (lib/old-resume.ts), so that the two
+ *  entries know the same file. Nothing of it is answered back but where it lies. */
+export async function resumeKeep(body: Record<string, unknown>): Promise<Out> {
+  const name = str(body.name, 200) ?? "", data = typeof body.data === "string" ? body.data : "";
+  const r = await saveOldResume({ name, bytes: Buffer.from(data.slice(0, Math.ceil(MAX_BYTES * 1.4)), "base64") });
+  if (!r.ok) return needs(r.code, { message: r.code === "too_big" ? "The file is over 5 MB." : r.code === "empty" ? "The file is empty." : "Only a PDF, a Word file (.docx), .txt or .md. Ask the user to save it as a PDF, or to paste the text." });
+  return ok({ old_resume: r.resume, text_read: r.read, ...(r.read ? {} : { note: "No text could be read from it on this computer (it may be a scan). Read the file itself if you can; else ask the user to paste the text." }) });
+}
+
+/** `interview deep <id> [id]`: the one or two experiences to ask about in depth. */
+export async function interviewDeep(userId: string, body: Record<string, unknown>): Promise<Out> {
+  const ids = Array.isArray(body.ids) ? body.ids.filter((x): x is string => typeof x === "string" && x.length <= 200) : [];
+  const [p, facts] = await Promise.all([getProfile(userId), getFacts(userId)]);
+  const state = p?.onboarding?.interview ?? {}, next = chooseDeep(state, plan(facts, state), ids);
+  if (!next) return needs("unknown_item", { message: "Name one or two experiences or projects by their id: `node oj.mjs interview deep e2 p1` (ids are in `interview next`)." });
+  await keepInterview(userId, next);
+  return ok({ deep: ids, ...progress(plan(facts, next)) });
 }
 
 /** `interview skip <id>`: the user has nothing more to say about one item of the plan (or one section): it is closed and the plan moves on to the next.
@@ -235,7 +314,7 @@ export async function interviewSkip(userId: string, body: Record<string, unknown
   const pl = plan(facts, state);
   const r = skipInterview(state, pl, item);
   if (!r.ok) return needs("unknown_item", { message: `No such item (the id is wrong). Open ones: ${r.known.join(", ") || "none"}.`, zh: `编号不对，可用的有：${r.known.join("、") || "没有"}。`, open: r.known });
-  if (!r.already) await q("update profiles set onboarding = jsonb_set(coalesce(onboarding, '{}'::jsonb), '{interview}', $2::jsonb, true), updated_at = now() where user_id = $1", [userId, json(r.state)]);
+  if (!r.already) await keepInterview(userId, r.state);
   const after = plan(facts, r.state);
   return ok({ skipped: r.target, already: r.already, plan: planView(after), summary: stateText(after) });
 }
@@ -331,6 +410,7 @@ const taskOf = (userId: string, id: number) =>
 const factView = (f: Fact) => ({ id: f.id, kind: f.kind, ...f.content, quote: f.content.quote_before ? undefined : f.content.quote, quote_before: undefined, was: undefined, gone_dates: undefined, dates_told: undefined,
   apart: undefined, no_dates: undefined, merged: undefined,
   ...(f.content.under ? { under_note: `The user says this was done in the job, project or degree of fact ${f.content.under}: write it under that one only.` } : {}),
+  ...(isMotivation(f) ? { use: "The user's own reason for wanting this kind of work: rest a cover letter and \"why\" answers on it, no stronger than they said it. Never on the resume." } : {}),
   ...(oldDateIn(f) ? { dates_note: "The user has corrected the dates since: only start and end count, not the date in this statement." } : {}) });
 /** The facts as a task carries them. The page's own run asks again before every step (lib/tailor-run.ts). */
 export const taskFacts = (facts: Fact[]) => ({ facts: facts.map(factView), needs_english: facts.filter(needsEnglish).map((f) => f.id) });
@@ -479,7 +559,7 @@ export async function taskGet(userId: string, id: number, o: { byPage?: boolean 
 const ANSWER_TOOLS = { numbersIn: numbersClaimed, skillsIn, claims: answerClaims, asks: answerAsks, flags: answerFlags };
 /** Would the check below take this written answer? The page's own run asks before it falls back to a sentence of its own. */
 export const answerFits = (facts: Fact[], job: { title?: string | null; company?: string | null }, posting = "") =>
-  (answer: string, factIds: number[]) => !answerProblem(answer, factIds, facts, ANSWER_TOOLS, [job.company, job.title].filter(Boolean).join(" "), "", { company: job.company, posting });
+  (answer: string, factIds: number[]) => !writtenProblem(answer, factIds, facts, ANSWER_TOOLS, [job.company, job.title].filter(Boolean).join(" "), "", { company: job.company, posting });
 
 /** The shape check() can read; anything else is refused before it runs. */
 function shapeProblem(r: unknown): string | null {
@@ -506,8 +586,8 @@ function shapeProblem(r: unknown): string | null {
 // a number, a known skill or tool, or a capitalised name that the user's own words (statement, org, role) do not, or
 // when the user played their level down ("会一点", "了解") and the rendering does not.
 // The rules live in english-check.ts (month and weekday names pass only when the user named the same one).
-export function englishProblem(f: Fact, en: string): string | null {
-  return englishProblemWith(f, en, { numbersIn, numbersSaid, skillsIn });
+export function englishProblem(f: Fact, en: string, known: Named[] = []): string | null {
+  return englishProblemWith(f, en, { numbersIn, numbersSaid, skillsIn }, known);
 }
 
 /** The facts with the English renderings the AI wrote for those that need one: in memory only. They are stored only
@@ -521,7 +601,7 @@ function withEnglish(facts: Fact[], english: unknown): { facts: Fact[]; got: Eng
     const f = Number.isInteger(x?.id) ? need.get(x.id as number) : undefined;
     if (!f || typeof x.en !== "string" || !x.en.trim()) continue;
     const en = x.en.trim().slice(0, 1200);
-    const problem = englishProblem(f, en), foreign = foreignIn(en, facts.map((x) => x.content.org ?? ""));
+    const problem = englishProblem(f, en, facts), foreign = foreignIn(en, facts.map((x) => x.content.org ?? ""));
     if (foreign.length) issues.push({ where: `english.${f.id}`, problem: IN_ENGLISH(foreign) });
     else if (problem) issues.push({ where: `english.${f.id}`, problem: { zh: `事实 ${f.id} 的英文多说了：${problem}`, en: `Fact ${f.id}'s English says more: ${problem}` } });
     else got.push({ id: f.id, en, of: f.content.statement });
@@ -663,7 +743,7 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
     const text = typeof a?.answer !== "string" ? "" : key === COVER_KEY ? bodyOf(a.answer.slice(0, MAX_COVER)) : a.answer.trim().slice(0, 2000);
     const ids = Array.isArray(a?.fact_ids) ? a.fact_ids.filter((n): n is number => Number.isInteger(n)) : [];
     if (!text) continue;
-    const problem = answerProblem(text, ids, facts, ANSWER_TOOLS, around, "", employer);
+    const problem = writtenProblem(text, ids, facts, ANSWER_TOOLS, around, "", employer);
     if (problem) issues.push({ where: key, problem, ...(problem.ask ? { ask: true as const } : {}) });
     short[key] = text;
     rests[key] = ids;
@@ -719,7 +799,7 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
   const printed = [...resume.education.flatMap((e) => [e.school, e.degree, ...(e.details ?? [])]), ...resume.experience.flatMap((e) => [e.org, e.title, ...e.bullets.flatMap((b) => [b.heading, b.text])]),
     ...resume.projects.flatMap((x) => [x.name, ...x.bullets.flatMap((b) => [b.heading, b.text])]), ...(resume.publications ?? []).map((x) => x.text), ...resume.skills.map((s) => `${s.category}: ${s.items.join(", ")}`),
     ...facts.map((f) => f.content.statement)].filter(Boolean).join("\n");
-  const keywords = keywordsKept(body.keywords, posting, printed);
+  const keywords = Tailor.keywordsKept(body.keywords, posting, printed);
   // One statement: the task is taken for this result and everything the result brings is written, or (it was paused,
   // cancelled or finished a moment ago) nothing at all is. The English of the facts, the form's answers, the pack, the card.
   const kept = await store(() => one<{ n: number }>(
@@ -745,6 +825,51 @@ export async function taskSubmit(userId: string, id: number, body: Record<string
 }
 
 // ---------------------------------------------------------------------------- following the jobs applied to
+
+/** The base resume, written by the page's own run (lib/setup-run.ts) the way a tailored one is: a draft, a reviewer who never sees how it was written, what
+ *  was refused written again (lib/tailor-run-core.ts), then the same door and checks as a hand-in from a chat. Nothing to do (one is on file, no
+ *  facts): returns. Throws { code } when it does not come out right. store: the commit of the guard the result is kept in. */
+export async function baseWork(userId: string, ask: (system: string, input: string, step?: string) => Promise<string>, store: Store) {
+  await ensureBaseTask(userId);
+  const t = await one<{ id: number }>("select id::int from tasks where user_id = $1 and kind = 'base' and status = 'open'", [userId]);
+  if (!t) return;
+  const failed = (code: string) => Object.assign(new Error(code), { code });
+  let from: { digest: string | null; read: string } = { digest: null, read: moment() };
+  const now = async (): Promise<Tailor.TailorTask> => {
+    from = { digest: await baseInputs(userId), read: moment() };
+    const got = await taskGet(userId, t.id, { byPage: true });
+    if (!got.body.ok) throw failed(String(got.body.code ?? "other"));
+    const [facts, who] = await Promise.all([getFacts(userId), getProfile(userId)]);
+    return { ...(got.body as unknown as Tailor.TailorTask), job: {}, posting: "", posting_note: "", base_resume: null, questions: [], why_answers: false, tidy: readyForReview(facts, who) };
+  };
+  let task = await now();
+  // the same rules as in a chat, without what only an agent with commands can follow
+  const write = `${BASE_NOTE}\n\n${task.rules.replace(" (review_rules)", "").replace("task get also gives", "the message has")}\n\n${BASE_REPLY}`;
+  const roles = (await getProfile(userId))?.target_roles ?? [];
+  const input = (x: Tailor.TailorTask) => ({ target_roles: roles.map((r) => FUNCTION[r]?.en ?? r), facts: x.facts, needs_english: x.needs_english, writing: { resume: x.writing?.resume ?? [] }, resume_schema: x.resume_schema });
+  let s = Tailor.afterWrite(Tailor.extractJson(await ask(write, JSON.stringify(input(task)))), task);
+  for (;;) {
+    task = await now();
+    s = Tailor.refresh(s, task);
+    if (s.next === "review") {
+      const { open, facts, wrong } = Tailor.toReview(s, task);
+      let verdicts: ReturnType<typeof Tailor.readReview> = open.length ? null : [];
+      for (let i = 0; i < 2 && !verdicts; i++) verdicts = Tailor.readReview(Tailor.extractJson(await ask(Tailor.reviewerSystem(task), Tailor.reviewerInput(task, open), "review")), open.length);
+      if (!verdicts) throw failed("other");
+      s = Tailor.afterReview(s, open, facts, verdicts, wrong);
+    } else if (s.next === "submit") {
+      const body = Tailor.submitBody(s, task), r = await store(() => taskSubmit(userId, t.id, body, null, from));
+      if (r.body.ok) return;
+      if (r.body.code !== "check_failed") throw failed(String(r.body.code ?? "other"));
+      s = { ...s, next: "fix", problems: Tailor.problemsOf(r.body.issues, Tailor.linesOf(s.draft, task)) };
+    } else {
+      const next = Tailor.nextRound(s, task);
+      if (!next) throw failed("check_failed");
+      s = next.ask.length ? Tailor.afterFix(next.state, Tailor.extractJson(await ask(write, JSON.stringify({ task: input(task), your_draft: next.state.draft,
+        fix_these: next.ask.map(({ where, text, problem }) => ({ where, ...(text ? { text } : {}), problem })), how: "Rewrite only these lines so they say no more than their facts. Change nothing else. Reply with the whole JSON object again." }), "fix")), task) : next.state;
+    }
+  }
+}
 
 /** `applied list`: the jobs the user applied to, so the AI can match an email to one (docs/specs/投递跟进.md). */
 export async function appliedList(userId: string): Promise<Out> {
@@ -780,9 +905,6 @@ export async function doctor(userId: string): Promise<Out> {
     q<{ id: number; kind: string }>(`select t.id::int, t.kind from tasks t where t.user_id = $1 and t.status = 'open' and ${FOR_CHAT} order by t.id`, [userId]),
   ]);
   const missing = p ? missingRequired(p).map((m) => m.key) : [];
-  // what the user skipped is not asked again (lib/setup.ts): it stays in missing, and in setup_left with its link
-  const marks = setupMarks(p?.onboarding);
-  const ask = missing.filter((k) => marks[k] !== "skip");
   // the old resume the user handed in on the onboarding page (lib/old-resume.ts): read it instead of asking for it
   const resume = oldResume();
   // fetching jobs is asked first, once: not answered yet (profile.fetch_jobs empty) and no refresh has ever worked
@@ -790,8 +912,14 @@ export async function doctor(userId: string): Promise<Out> {
   const fetchFirst = !fetchAsked && (await readState()).lastSuccessAt == null;
   // the website runs older code than is on disk: nothing else works right until it is restarted, so that is said first
   const restart = restartNeeded(true);
+  const setup_open = facts.length ? await openInChat(userId) : [];
+  // what the user skipped is not asked again: it stays in missing, and in setup_left with its link
+  // (in the order setting up asks them; f1_work is one of them for an F-1 student, though the library can do without it)
+  const ask = SETUP.filter((s) => s.required && s.part === "looking" && setup_open.includes(s.key)).map((s) => s.key);
   const next =
     restart ? { zh: RESTART_MESSAGE_ZH, en: RESTART_MESSAGE, command: null, restart_needed: true, ...(restart.deps ? { install_first: true } : {}) }
+    : setupBusy.has(userId) ? { zh: "用户正在网页上建档，网页自己的 AI 正在忙（读简历、记经历或写底稿）。等 30 秒再运行一次 doctor，别重复做；用户想在对话里做，就接着网页停下的地方问。",
+        en: "The user is setting up on the web page and its own AI is busy (reading the resume, recording what they told, or writing the base resume). Run doctor again in 30 seconds and do not do the same thing twice; if the user would rather go on here, continue where the page stopped.", command: "node oj.mjs doctor", web_busy: setupBusy.get(userId)?.job }
     : !facts.length ? (resume
         ? { zh: `用户已在网页上交了旧简历：读 ${resume.text_file ?? resume.file}${resume.text_file && resume.text_file !== resume.file ? `（原文件 ${resume.file}）` : ""}，不用再向用户要。整理成事实后运行 node oj.mjs facts add <file>。${fetchFirst ? "交完事实后，再问用户要不要现在就在后台抓岗位（fetch_jobs）。" : ""}`,
             en: `The user handed in their old resume on the web page: read ${resume.text_file ?? resume.file}${resume.text_file && resume.text_file !== resume.file ? ` (the original is ${resume.file})` : ""} and do not ask for it again. Turn it into facts, then node oj.mjs facts add <file>.${fetchFirst ? " After the facts, ask whether to start fetching jobs in the background now (fetch_jobs)." : ""}`, command: "node oj.mjs facts add <file>" }
@@ -801,7 +929,10 @@ export async function doctor(userId: string): Promise<Out> {
                    en: "First ask the user whether to start fetching jobs in the background right now (it only reads public career pages, uses no AI quota and sends no personal data); hand in the answer with node oj.mjs profile set <file> (fetch_jobs: \"now\" or \"later\").", command: "node oj.mjs profile set <file>" }
     : ask.length ? { zh: `补齐档案（${ask.join(", ")}）：一次问用户一题，再运行 node oj.mjs profile set <file>。`,
                      en: `Complete the profile (${ask.join(", ")}): ask the user one question at a time, then node oj.mjs profile set <file>.`, command: "node oj.mjs profile set <file>" }
+    // the experience in detail comes before the resume that is written from it; what forms ask can be asked after it
+    : setup_open.includes("stories") && !(base && ["agent", "ai"].includes(base.mode)) ? { zh: "接着聊经历：运行 node oj.mjs interview next，一次问一个问题；聊够了再写底稿简历。", en: "Go on with the user's experience: node oj.mjs interview next, one question at a time; the base resume is written when that is done.", command: "node oj.mjs interview next" }
     : open.length ? { zh: `有 ${open.length} 个待办：运行 node oj.mjs tasks。`, en: `${open.length} task(s) waiting: node oj.mjs tasks.`, command: "node oj.mjs tasks" }
+    : setup_open.length ? { zh: `底稿有了，建档还有几题没问过（${setup_open.join("、")}）：问用户要不要接着答，照 oj-start 一次问一题。用户想先投岗位就先投。`, en: `The base resume is there; setting up has questions nobody asked yet (${setup_open.join(", ")}): ask the user whether to go on with them, one at a time as oj-start says. If they would rather apply first, do that.`, command: "node oj.mjs profile get" }
     : { zh: "都好了。用户在网页的“岗位库”里点「定制材料」，网页就会用用户自己的 AI 写好；也可以直接对你说要投哪些岗位。", en: "All set. The user presses “Tailor materials” in the job library and the page writes them with the user's own AI; or they tell you which jobs to apply to.", command: null };
-  return ok({ web: "running", facts: facts.length, missing, onboarded: !!p?.onboarded_at, base_resume: base, tasks: open, ...(resume ? { old_resume: resume } : {}), next });
+  return ok({ web: "running", facts: facts.length, missing, onboarded: !!p?.onboarded_at, base_resume: base, tasks: open, setup_open, ...(resume ? { old_resume: resume } : {}), next });
 }

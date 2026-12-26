@@ -198,14 +198,16 @@ export function Facts({ locale, facts, oldDates, lacking }: { locale: Locale; fa
     );
   }
 
-  /** A degree without a date, or with a year and no month: said where it is, with the way to fill it in and the way to leave it.
+  /** A degree or a job without a date, or a degree with a year and no month: said where it is, with the way to fill it in and the way to leave it.
    *  Nothing is filled in for the user. */
   function dates(f: Fact) {
     const miss = lacking[f.id] ?? [];
     if (!miss.length) return null;
     const years = miss.filter((k) => yearOnly(f.content[k])), onlyYears = years.length === miss.length;
     const year = (k: "start" | "end") => yearOnly(f.content[k]);
-    const said = !years.length
+    const said = f.kind === "experience" ? (miss.length === 2 ? t("没写时间，简历上这段没有时间。", "No dates: your resume will show none for this one.")
+        : miss[0] === "start" ? t("没写从什么时候开始。", "No start date.") : t("没写到什么时候结束。还在做就写「至今」。", "No end date. If you are still there, write \"present\"."))
+      : !years.length
       ? miss.length === 2 ? t("开始和毕业时间都没写，简历上这段没有时间。在读就写预计毕业的年月。", "No dates: your resume will show none for this one. If you are still studying, add the expected graduation month.")
         : miss[0] === "start" ? t("没写开始时间，简历上这段只会印毕业时间。", "No start date: your resume will show only the graduation date.")
         : t("没写毕业时间。在读就写预计毕业的年月。", "No graduation date. If you are still studying, add the expected month.")

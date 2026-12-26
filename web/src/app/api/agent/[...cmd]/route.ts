@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { agentToken, appliedList, doctor, factsAdd, factsEdit, factsGet, factsRemove, interviewNext, interviewSkip, profileGet, refused, taskGet, taskIdForCard, tasksList, taskSubmit, trackSubmit, type Out } from "@/lib/agent";
+import { agentToken, appliedList, doctor, factsAdd, factsEdit, factsGet, factsRemove, interviewDeep, interviewNext, interviewNote, interviewSkip, profileGet, refused, resumeKeep, taskGet, taskIdForCard, tasksList, taskSubmit, trackSubmit, withOpen, type Out } from "@/lib/agent";
 import { getUser } from "@/lib/auth";
 import { actionOf, bodyForLevel, cardOfSubject, cardStoppedBody, COMMANDS, runCommand, subjectOf } from "@/lib/guard/agent-commands";
 import { guard, parseScope, refuseKeys } from "@/lib/guard";
@@ -9,14 +9,16 @@ import { localOrigin } from "@/lib/local-origin";
 import { jobsPick, jobsUnwant, jobsWant } from "@/lib/pick";
 import { answersList, answersWrite } from "@/lib/answers-cmd";
 import { prefsList, prefsWrite } from "@/lib/prefs";
+import { askApplyAuth } from "@/lib/apply-auth-cmd";
 import { saveProfile } from "@/lib/profile-save";
 
 // The commands of `node oj.mjs` (lib/agent.ts says who may call and how results are checked; lib/guard/agent-commands.ts
 // lists every command and runs it through the guard: stopped means refused, every command is logged, every write can be taken back).
 //   GET  doctor | profile (?reveal=1) | facts | interview | tasks | task/<id> | task/card/<job number> | applied/list | jobs/pick/<n>
 //   GET  prefs/list | answers/list
-//   POST interview/skip ({ item })
+//   POST interview/skip ({ item }) | interview/note ({ id, covered }) | interview/deep ({ ids }) | resume/keep ({ name, data })
 //   POST facts/edit | facts/remove | prefs/add | prefs/edit | prefs/remove | prefs/reset | answers/set | answers/remove
+//   POST profile/auth ({ value }): how far the user lets the app go; more than now only after their own click in a window of the computer
 //   POST profile | facts | task/<id> | task/card/<job number> | jobs/import | jobs/add | track/submit (a JSON list, or { items }) | stop
 //        | want ({ ids }) | unwant ({ ids })   (there is no command that submits an application)
 export const maxDuration = 600;
@@ -87,7 +89,10 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
       case "GET facts": out = await runCommand(key, c, () => factsGet(u.id)); break;
       case "GET interview": out = await runCommand(key, c, () => interviewNext(u.id)); break;
       // the user has nothing more to say about one experience (or section): it is closed, no fact is added; logged, and it can be taken back
-      case "POST interview +": if (cmd.length === 2 && cmd[1] === "skip") out = await runCommand(key, c, () => interviewSkip(u.id, body!)); break;
+      // (note: a question was answered with nothing to record; deep: which ones are asked about in depth)
+      case "POST interview +": if (cmd.length === 2 && ["skip", "note", "deep"].includes(cmd[1])) out = await runCommand(key, c, () => (cmd[1] === "skip" ? interviewSkip : cmd[1] === "note" ? interviewNote : interviewDeep)(u.id, body!)); break;
+      // the old resume, handed over in the chat: a file in this project's own .oj/, as from the onboarding page
+      case "POST resume +": if (cmd.length === 2 && cmd[1] === "keep") out = await runCommand(key, c, () => resumeKeep(body!)); break;
       case "GET tasks": out = await runCommand(key, c, () => tasksList(u.id)); break;
       case "GET applied +": if (cmd.length === 2 && cmd[1] === "list") out = await runCommand(key, c, () => appliedList(u.id)); break;
       case "GET task": if (id || cardNo) out = await runCommand(key, c, async () => { const t = await taskOf(); return t ? taskGet(u.id, t) : noTask(cardNo); }); break;
@@ -98,7 +103,7 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
       case "POST prefs +": if (cmd.length === 2 && ["add", "edit", "remove", "reset"].includes(cmd[1])) out = await runCommand(key, c, () => prefsWrite(u.id, cmd[1], body!)); break;
       // the user's saved answers to the common form questions (lib/answers.ts): reading is private, each change keeps the user's words and can be taken back
       case "GET answers +": if (cmd.length === 2 && cmd[1] === "list") out = await runCommand(key, c, () => answersList(u.id, reveal)); break;
-      case "POST answers +": if (cmd.length === 2 && (cmd[1] === "set" || cmd[1] === "remove")) out = await runCommand(key, c, () => answersWrite(u.id, cmd[1], body!)); break;
+      case "POST answers +": if (cmd.length === 2 && (cmd[1] === "set" || cmd[1] === "remove")) out = await withOpen(u.id, await runCommand(key, c, () => answersWrite(u.id, cmd[1], body!))); break;
       case "POST task": if (id || cardNo) out = await runCommand(key, c, async () => { const t = await taskOf(); return t ? taskSubmit(u.id, t, body!) : noTask(cardNo); }); break;
       // hands-off applying: pick the day's jobs, mark them wanted, take a mark back (each is logged; the two writes can be taken back)
       case "GET jobs +": if (cmd.length === 3 && cmd[1] === "pick" && /^\d{1,2}$/.test(cmd[2])) out = await runCommand(key, c, () => jobsPick(u.id, Number(cmd[2]))); break;
@@ -122,19 +127,25 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
         const r = await trackSubmit(u.id, { ...body!, items: rest });
         return { ...r, body: { ...r.body, refused: cards.map((card) => ({ card, code: "card_stopped" })) } };
       }); break;
+      case "POST profile +": {
+        if (cmd.length !== 2 || cmd[1] !== "auth") break;
+        // asked first, outside the command's write: a window on the user's screen may be open for a while
+        const asked = await askApplyAuth(u.id, body!.value);
+        if (!asked.ok) {
+          void guard.refusedCall({ actor: "chat_ai", action: "apply_auth", subject: "auth_fill", why: asked.why });
+          return NextResponse.json({ ...asked.out.body, url: `${localOrigin(req)}/settings#apply-auth` }, { status: asked.out.status });
+        }
+        out = await withOpen(u.id, await runCommand(key, { ...c, subject: asked.subject }, asked.save));
+        break;
+      }
       case "POST profile": {
-        // how far the AI may go (apply_auth, and the older apply_style) is the user's alone: refuse the whole request, write nothing
+        // how far the AI may go (apply_auth, and the older apply_style) has a command of its own: refuse the whole request, write nothing
         if ("apply_auth" in body! || "apply_style" in body!)
           return NextResponse.json({ ok: false, code: "user_only", see: "/settings#apply-auth", url: `${localOrigin(req)}/settings#apply-auth`, nothing_saved: true,
-            message: "Only the user can change how far apps and AIs may go when applying. Nothing was saved (the rest of this request too). Ask the user to open the settings page (the link in `open`) and choose it there, then send the other fields again without apply_auth or apply_style.",
-            zh: "这一项只能用户自己在网页「设置」里改。这次提交的内容一项也没有保存；请用户打开 open 里的链接自己选，你再把其他字段去掉这一项后重新提交。" }, { status: 422 });
+            message: "How far the app may go when applying is not a field of `profile set`. Nothing was saved (the rest of this request too). When the user has picked a level, hand it in with `node oj.mjs profile auth <materials|fill>` (allowing more than now asks the user in a window on their screen), and send the other fields again without apply_auth or apply_style.",
+            zh: "投递授权不走 profile set。这次提交的内容一项也没有保存。用户选好了用 node oj.mjs profile auth <materials|fill> 交（要放宽时，电脑会弹小窗让用户自己点），其他字段去掉这一项后重新提交。" }, { status: 422 });
         // f1_work (is an F-1 student's CPT or OPT approved) may be written here from what the user said in the conversation: saveProfile checks the value
         // (approved / not_yet / unsure / null) and that the status is F-1; the write is logged like every other profile set
-        // the answers to the form's self-identification questions are the user's alone too: refuse with the reason, write nothing
-        if ("voluntary_answers" in body!)
-          return NextResponse.json({ ok: false, code: "user_only", see: "/settings#form-answers", url: `${localOrigin(req)}/settings#form-answers`, nothing_saved: true,
-            message: "Only the user can set the answers to the application forms' self-identification questions, and you cannot read them. Nothing was saved (the rest of this request too). Ask the user to open the settings page (the link in `open`) and answer there, then send the other fields again without this one.",
-            zh: "这些题（性别、种族、退伍、残障等）的答案只能用户自己在网页「设置」里设。这次提交的内容一项也没有保存；请用户打开 open 里的链接自己填，你再把其他字段去掉这一项后重新提交。" }, { status: 422 });
         out = await runCommand(key, c, async () => {
           const r = await saveProfile(u.id, body!, { fromAgent: true });
           const b = (await r.json()) as Record<string, unknown>;
@@ -145,6 +156,7 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
             message: b.error === "bad_f1_work" ? "Nothing was saved. That value cannot be saved: send what the user said as approved, not_yet or unsure (or null to clear it), and only while their status is F-1."
               : b.error === "bad_visa_status" ? `Nothing was saved. visa_status is not one the app knows. Use one of: ${(b.valid as string[]).join(", ")} (F-1 is f1_student), or null to clear it.`
               : b.error === "phone_invalid" ? "Nothing was saved. The phone does not fit its country: +1 and 10 digits (neither the area code nor the next three digits start with 0 or 1), +86 and 11 digits starting with 1, or + and the country code with 8 to 15 digits in all. Ask the user for the number; never fill in digits yourself."
+              : b.error === "bad_voluntary" ? "Nothing was saved. voluntary_answers takes only the values in `allowed.voluntary_answers` of `profile get` ({ \"race\": \"east_asian\" }); decline is \"Prefer not to say\". When what the user said fits none of them, tell them which ones forms have and let them pick, or decline."
               : "Nothing was saved.",
             ...(b.error === "bad_visa_status" ? { valid: b.valid } : {}),
             ...(b.error === "bad_values" ? { field: b.field, not_known: b.not_known, valid: b.valid, nothing_saved: true,
@@ -153,6 +165,7 @@ async function run(req: Request, ctx: RouteContext<"/api/agent/[...cmd]">, post:
                 : b.reason === "empty_list" ? `Nothing was saved. An empty list would erase the user's answer for ${String(b.field)}. If the user really asked to clear it, send "clear": true together with the empty list; otherwise leave the field out.`
                 : `Nothing was saved. None of the values given for ${String(b.field)} is one the app knows, so what is already there was left as it is. Use values from the list in \`valid\` (an empty list needs "clear": true).` } : {}) } };
         });
+        out = await withOpen(u.id, out);
         break;
       }
     }

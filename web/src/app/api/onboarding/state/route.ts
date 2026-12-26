@@ -13,6 +13,6 @@ export async function GET(req: Request) {
   const u = await getUser();
   const [i, saved] = await Promise.all([setupInputOf(u.id), savedAnswers.list(u.id, LOCAL_ZONE)]);
   if (!i) return NextResponse.json({ error: "signin" }, { status: 401 });
-  return NextResponse.json({ profile: i.profile, facts: i.facts, base: i.base, interns: i.interns, grad_hint: i.grad_hint ?? null,
+  return NextResponse.json({ profile: i.profile, facts: i.facts, base: i.base, interns: i.interns, grad_hint: i.grad_hint ?? null, told: i.told,
     answers: saved.items.map((x) => ({ key: x.key, set: x.set, version: x.version })) });
 }
