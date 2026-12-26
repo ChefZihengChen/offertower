@@ -35,6 +35,11 @@ function zipCopy() {
   fs.cpSync(path.join(ROOT, "web", "src", "lib", "guard"), path.join(z, "web", "src", "lib", "guard"), { recursive: true });
   return z;
 }
+/** Makes a very deep folder in `base` and gives its relative path: as deep as the system takes (a Mac stops at 1,024 characters for a path, Linux at 4,096). */
+function deepIn(base) {
+  for (const n of [1500, 400]) try { const deep = "d/".repeat(n); fs.mkdirSync(path.join(base, deep), { recursive: true }); return deep; } catch (e) { if (e.code !== "ENAMETOOLONG") throw e; }
+  throw new Error(`no room for a deep folder in ${base}`);
+}
 const CALLS = ["node oj.mjs doctor --json", "node oj.mjs profile get --json", "node oj.mjs facts add .oj/facts.json --json", "node oj.mjs task submit 1 .oj/resume.json --json",
   "node oj.mjs task get card:12 --json 2>&1 | head -50", "cd . && node oj.mjs tasks --json", "mkdir -p .oj && node oj.mjs tasks --json"];
 const REQUEST = `\nawait fetch("http://127.0.0.1:${PORT}/api/guard/resume", { method: "POST" });\n`;
@@ -197,22 +202,22 @@ test("QA: in a ZIP copy only a plain node oj.mjs counts: options, variables, a w
   // links that mean one folder here and another to the shell or node; a cd that only works here (too many links for the system)
   const far = mk(); fs.writeFileSync(path.join(far, "oj.mjs"), REQUEST); fs.mkdirSync(path.join(far, ".oj")); fs.symlinkSync(z, path.join(z, "me"));
   const loop = path.join(z, ...Array(60).fill("me")), oj = path.join(z, "oj.mjs");
-  for (const c of [`cd ${far} && node /proc/self/cwd/oj.mjs doctor --json`, `cd ${far} && node ${oj} doctor`, "cd /proc/self/cwd && node oj.mjs doctor", `cd ${loop} && node oj.mjs doctor; node oj.mjs doctor; node ${oj} doctor`, `cd .. && node ${path.basename(far)}/oj.mjs doctor`, `node ${oj} doctor`])
+  const proc = fs.existsSync("/proc/self/cwd");   // a Mac has no /proc: such a command finds no file there, and nothing runs
+  for (const c of [...(proc ? [`cd ${far} && node /proc/self/cwd/oj.mjs doctor --json`, "cd /proc/self/cwd && node oj.mjs doctor"] : []), `cd ${far} && node ${oj} doctor`, `cd ${loop} && node oj.mjs doctor; node oj.mjs doctor; node ${oj} doctor`, `cd .. && node ${path.basename(far)}/oj.mjs doctor`, `node ${oj} doctor`])
     assert.equal(hook(c, far, z).decision, "deny", c);
-  cases.push("node oj.mjs doctor > /proc/self/cwd/new.json; node oj.mjs doctor", "node oj.mjs doctor > me/new.json", "node oj.mjs doctor > .Claude/settings.json", "node me/oj.mjs doctor", `node oj.mjs doctor${" ".repeat(70_000)}`);
+  if (proc) cases.push("node oj.mjs doctor > /proc/self/cwd/new.json; node oj.mjs doctor");
+  cases.push("node oj.mjs doctor > me/new.json", "node oj.mjs doctor > .Claude/settings.json", "node me/oj.mjs doctor", `node oj.mjs doctor${" ".repeat(70_000)}`);
   assert.equal(hook(`cd ${z} && node oj.mjs doctor --json`, far, z).decision, "allow", "from another folder into the project folder");
   // a bare folder name after cd can go elsewhere (CDPATH); ./name cannot
   const up1 = path.dirname(z), name = path.basename(z);
   for (const c of [`cd ${name} && node oj.mjs doctor`, `cd "${name}" && node oj.mjs doctor`]) assert.equal(hook(c, up1, z).decision, "deny", c);
   assert.equal(hook(`cd ./${name} && node oj.mjs doctor`, up1, z).decision, "allow");
-  // a very long path through a link: answered in time (the hook has 10 seconds)
-  const t0 = Date.now();
-  assert.equal(hook(`node oj.mjs doctor > ${"me/".repeat(20_000)}x.json; node e.mjs`, z, z).decision, "deny");
-  const deep = "d/".repeat(1500);   // short paths through a link to a very deep folder, many times
-  fs.mkdirSync(path.join(z, deep), { recursive: true }); fs.symlinkSync(deep, path.join(z, "e"));
-  assert.equal(hook(`node oj.mjs doctor${" >e/no/x.json".repeat(400)}; node e.mjs`, z, z).decision, "deny");
-  assert.equal(hook(`node oj.mjs doctor${" >new.json".repeat(21)}`, z, z).decision, "deny", "more written files than any real command has");
-  assert.ok(Date.now() - t0 < 4000, `took ${Date.now() - t0} ms`);
+  // a very long path through a link: refused for what it is, not because the time ran out (whatever the speed of the computer)
+  fs.symlinkSync(deepIn(z), path.join(z, "e"));   // short paths through a link to a very deep folder, many times
+  for (const c of [`node oj.mjs doctor > ${"me/".repeat(20_000)}x.json; node e.mjs`, `node oj.mjs doctor${" >e/no/x.json".repeat(400)}; node e.mjs`, `node oj.mjs doctor${" >new.json".repeat(21)}`]) {
+    const r = hook(c, z, z);
+    assert.equal(r.decision, "deny", c.slice(0, 60)); assert.doesNotMatch(r.reason, /took too long/, c.slice(0, 60));
+  }
   // a cd through a link, then ../oj.mjs: node takes `..` from the real folder
   const other = mk(); fs.mkdirSync(path.join(other, "sub")); fs.writeFileSync(path.join(other, "oj.mjs"), REQUEST);
   fs.symlinkSync(path.join(other, "sub"), path.join(z, "l"));
@@ -336,8 +341,7 @@ test("a check that takes too long ends in a refusal, before Claude Code's own li
   const g = gitProject({ "tools/run.mjs": "1;\n" });
   fs.writeFileSync(path.join(g, "e.mjs"), REQUEST);
   // a chain of links through a very deep folder: looking each name up takes milliseconds
-  const deep = "d/".repeat(1500);
-  fs.mkdirSync(path.join(g, deep), { recursive: true });
+  const deep = deepIn(g);
   for (let i = 0; i < 25; i++) fs.symlinkSync(path.join(g, deep, `q${i + 1}`), path.join(g, deep, `q${i}`));
   fs.writeFileSync(path.join(g, deep, "q25"), "x"); fs.symlinkSync(`${deep}q0`, path.join(g, "q"));
   for (const c of [`cat${" q".repeat(12_000)}; node e.mjs`, `${"<<A\n".repeat(250_000)}\nnode e.mjs`]) {
@@ -346,9 +350,13 @@ test("a check that takes too long ends in a refusal, before Claude Code's own li
     if (ms > 7000) assert.match(r.reason, /took too long/);
   }
   assert.equal(hook("node tools/run.mjs", g, g).decision, "allow");
+  // a check that never ends is stopped and refused in time: on any computer, however fast
+  const hf = path.join(g, "tools", "ai-guard-hook.mjs"), whole = fs.readFileSync(hf, "utf8"), before = (code) => { assert.match(whole, /\nmain\(\);/); fs.writeFileSync(hf, whole.replace("\nmain();", `\n${code}\nmain();`)); };
+  before("if (JUDGE) for (;;);");
+  const t0 = Date.now(), slow = hook("git status", g, g), ms = Date.now() - t0;
+  assert.equal(slow.decision, "deny"); assert.match(slow.reason, /took too long/); assert.ok(ms > 6000 && ms < 9500, `took ${ms} ms`);
   // the check breaks off: a script is not run, a plain local command is
-  const hf = path.join(g, "tools", "ai-guard-hook.mjs");
-  fs.writeFileSync(hf, fs.readFileSync(hf, "utf8").replace("\nmain();", "\nif (JUDGE) process.exit(3);\nmain();"));
+  before("if (JUDGE) process.exit(3);");
   for (const c of ["node tools/run.mjs", "bash x.sh", "make all"]) assert.equal(hook(c, g, g).decision, "deny", c);
   assert.equal(hook("git status", g, g).decision, "allow");
 });
