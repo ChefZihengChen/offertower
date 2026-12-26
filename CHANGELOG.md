@@ -172,8 +172,9 @@ writing and the app checking every line against your facts.
   多久的题永远留给你；AI 写的回答和求职信里说出这类打算的，也会被退回重写。另外多认得了几种问法，对所有身份都有效，按各人
   自己存的答案来答。插件规则相同（0.6.4，更新后要在 `chrome://extensions` 里重新加载）。
 - The project is now called OfferTower: the app, the extension (0.6.5) and the documents say so. Your data, the folders on
-  your computer and the commands stay the same.
+  your computer and the commands stay the same. Reload the extension in `chrome://extensions` after updating.
   项目改名叫 OfferTower：网页、插件（0.6.5）和文档里的名字都换了。你的资料、电脑上的文件夹和命令都不变。
+  更新后要在 `chrome://extensions` 里重新加载插件。
 - Expected salary by your own rule: a place in the posted range (the median, the top, or any percentage of the way up),
   a few percent more or less, a least figure, and what to fill in when no range is posted. Set it in Settings › Your
   answers or tell your AI. What it fills in is yellow and says how the figure came about.
