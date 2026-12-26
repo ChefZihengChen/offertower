@@ -464,9 +464,11 @@ function namedFiles(command, cwd) {
   };
   const visit = (text, base, depth) => {
     // the command itself is read twice: by its bare words, and with the shell's own language (quotes, a single &, brackets, if ... then). What
-    // either finds counts, so the second can only add to the first.
+    // either finds counts, so the second can only add to the first; and it adds only files that are there (`soft`): a word it cannot make
+    // out, such as the program text after `perl -pe`, is no reason to refuse.
     const reads = [classify(text, base), ...(depth === 0 ? [classify(text, base, true)] : [])];
     if (reads.some((r) => r.lost)) { trouble = "too many folders"; return; }
+    for (const e of reads[1]?.code ?? []) e.soft = true;
     const code = reads.flatMap((r) => r.code), data = reads.flatMap((r) => r.data);
     // a file that loads other files: import "./r.mjs", import("./r"), require('./r'), from "./r", source r.sh, a quoted name of a script
     if (depth > 0) {
@@ -476,6 +478,7 @@ function namedFiles(command, cwd) {
     for (const [role, list] of [["code", code], ["data", data]]) {
       for (const e of list) {
         const files = filesOf(e, role);
+        if (files === null && e.soft) continue;
         if (files === null) { trouble = trouble ?? (/[*?[]/.test(e.w) ? "a wildcard in a file name" : "a file is made and run in the same command"); return; }
         for (const p of files) {
           if (seen.has(role + p)) continue;
@@ -607,15 +610,17 @@ function decide(input) {
   const outbound = bash || tool === "WebFetch" || tool === "WebSearch" || /^mcp__/.test(tool) || /(^|_)(send|post|publish|notify|email|message)/i.test(tool);
   if (!outbound) return ["allow"];
   if (!fs.existsSync(path.join(DATA, INDEX_FILE))) return ["allow"];   // nothing to protect (no profile yet, or a developer's checkout)
-  let text;
+  let text, pieces = [];
   if (bash) {
     const local = stripHeredocs(command).replace(OJ_CALL, " ");
     if (!NETWORK.test(local)) return ["allow"];   // a local command (writing the profile file, running tests): not going anywhere
-    text = [command, ...filesNamed(command, cwd), ...(named?.texts ?? []), ...(named?.edited ?? []).map((e) => e.text), ...(named?.dataTexts ?? [])].join("\n");
+    pieces = [command, ...filesNamed(command, cwd), ...(named?.texts ?? []), ...(named?.edited ?? []).map((e) => e.text), ...(named?.dataTexts ?? [])];
+    text = pieces.join("\n");
   } else text = JSON.stringify(ti);
   const idx = loadIndex();
   if (!idx) return ["allow"];
-  const kinds = scan(text, idx);
+  // together, and each on its own: a stray % in one file must not keep %40 in the command from being read as @
+  const kinds = [...new Set([text, ...(pieces.length > 1 ? pieces : [])].flatMap((t) => scan(t, idx)))];
   if (!kinds.length) return ["allow"];
   queue(tool, "personal_info", kinds);
   return ["deny", reasonPii(kinds)];
