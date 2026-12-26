@@ -24,7 +24,7 @@
 
 | 岗位库 | 岗位详情：担保情况和匹配分 |
 | --- | --- |
-| ![按档案排好的岗位库](docs/images/library.zh.png) | ![岗位详情：JD 里写的担保情况，和匹配分怎么来的](docs/images/job.zh.png) |
+| ![按档案排好的岗位库](docs/images/library.zh.png) | ![岗位详情：JD 里写的担保情况，和匹配分看什么](docs/images/job.zh.png) |
 | **底稿简历，已按事实检查** | **材料写好，等待投递** |
 | ![标着已按事实检查通过的底稿简历](docs/images/resume.zh.png) | ![写好材料的岗位，每个都有"打开链接"](docs/images/ready.zh.png) |
 

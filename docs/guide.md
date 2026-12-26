@@ -31,9 +31,9 @@ describes what the code does today.
    says why it fits (role, place, skills, sponsorship record and so on). Type a job title or a company to search, or
    change the place, sponsorship, direction or level to look wider than your profile. "Only jobs I haven't handled"
    hides the ones you already saved, tailored, applied to or marked "Not a fit".
-   The match score adds up direction 30, skills 30, level 20, place 10 and major 10 (a job in a direction near one you chose
-   gets part of the direction points), then shows the total on an easier-to-read scale (10 × its square root: 50 shows as 71).
-   The order is the same either way; "Details" › "How the score is made" shows both numbers.
+   The match score (out of 100, an estimate used only for the order) looks at direction (weight 35), level (25), skills (20),
+   place (10) and major (10). A job in a direction near one you chose counts in part. Jobs like the ones you marked "Not a fit",
+   and older postings, score lower. "Details" › "What the score looks at" shows how well each part fits.
 3. For each job, press one of three:
    - "Tailor materials": you want to apply. Your AI starts writing at once (see the next section).
    - "Save": not sure yet. The job goes to "Saved" and uses none of your plan. Come back later and tailor one, or press

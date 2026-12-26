@@ -35,8 +35,8 @@ export function stepWord(t: T, step: Auto["step"]): string {
 
 /** When the page starts an AI, on whose plan, and what it is given: the same words in the first-use notice, above the
  *  resume header and on the data page. */
-export const aiStart = (t: T) => t("只有你点【定制材料】，或者在网页上建档（交旧简历、聊经历）时，网页才启动你电脑上的 Claude Code 或 Codex，用你自己的订阅额度，随时能停。建档时它拿到你旧简历的文字和你打的话；定制材料时它拿到你的经历和岗位描述，拿不到简历抬头里的姓名、邮箱和电话。它不能读文件、上网或跑命令。",
-  "The page starts the Claude Code or Codex on your computer only when you press \"Tailor materials\", or while you set up on the page (handing in your old resume, telling your experience), on your own plan, and you can stop it any time. While you set up it gets the text of your old resume and what you type; for materials it gets your experience and the posting, not the name, email or phone in your resume header. It cannot read files, go online or run commands.");
+export const aiStart = (t: T) => t("只有你点【定制材料】、在网页上建档（交旧简历、聊经历），或者接上邮箱后同步邮件时，才会启动你电脑上的 Claude Code 或 Codex，用你自己的订阅额度，随时能停。建档时它拿到你旧简历的文字和你打的话；定制材料时它拿到你的经历和岗位描述，拿不到简历抬头里的姓名、邮箱和电话。同步邮件时它拿到你投过的岗位名单，能看你的 Gmail。除此之外，它不能读文件、上网或跑命令。",
+  "The Claude Code or Codex on your computer is started only when you press \"Tailor materials\", while you set up on the page (handing in your old resume, telling your experience), or to sync email once you connect it. It runs on your own plan, and you can stop it any time. While you set up it gets the text of your old resume and what you type; for materials it gets your experience and the posting, not the name, email or phone in your resume header; to sync email it gets the list of jobs you applied to and can look in your Gmail. Apart from that it cannot read files, go online or run commands.");
 
 /** What "定制材料" uses, how long it takes, and that it can be stopped: one sentence, the same on every page. ai: the tool's
  *  name, null when none was found. */
