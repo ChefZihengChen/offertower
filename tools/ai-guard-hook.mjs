@@ -156,6 +156,12 @@ function shellWords(seg) {
     out.push(m[0].replace(/"((?:[^"\\]|\\[^])*)"|\$?'([^']*)'|\\([^])/g, (all, d, q, e) => d !== undefined ? d.replace(/\\([$`"\\])/g, "$1") : q ?? e));
   return out;
 }
+/** A command line cut at && || ; | & and line ends, but not where they stand in quotes or after a backslash. [part, separator, part, ...] */
+function splitShell(text) {
+  const kept = [], hide = (q) => `\u0001${kept.push(q) - 1}\u0002`;
+  return text.replace(/\\[^\n]|"(?:[^"\\]|\\[^])*"|'[^']*'/g, hide).split(/(&&|\|\||[;|\n]|(?<![<>&])&(?![>&]))/)
+    .map((x) => x.replace(/\u0001(\d+)\u0002/g, (all, n) => kept[n] ?? all));
+}
 const PREFIX = /^(?:sudo|env|time|command|nohup|nice|exec|export)$/;
 // words of the shell's own language that a command can follow (only in the command itself: in a script file they may be another language's)
 const PREFIX_TOP = /^(?:sudo|env|time|command|nohup|nice|exec|export|builtin|if|then|elif|else|while|until|do|!|\{)$/;
@@ -171,14 +177,14 @@ function classify(text, cwd, top = false) {
   const add = (list, w, probe) => { const clean = w.replace(/^[@<>=]+/, ""); if (clean && clean.length < 400) for (const base of sure ? [sure] : been) list.push({ w: clean, base, probe }); };
   const vars = new Map();   // F=c1; curl -K "$F": a name set earlier in the same command
   let before = null;        // the stage before a pipe: `cat c1 | curl -K -` feeds that file to the next one
-  const parts = text.split(top ? /(&&|\|\||[;|\n]|(?<![>&])&(?![>&]))/ : /(&&|\|\||[;|\n])/);
+  const parts = top ? splitShell(text) : text.split(/(&&|\|\||[;|\n])/);
   for (let p = 0; p < parts.length; p += 2) {
     const piped = p > 0 && parts[p - 1] === "|";
     const prev = before; before = null;
     if (p > 0 && parts[p - 1] !== "&&") sure = null;
     if (p > 0 && parts[p - 1] !== "&&" && maybe.size) { dirs = [...new Set([...dirs, ...maybe])]; maybe.clear(); }
     const seg = parts[p].replace(/\$\{(\w+)\}|\$(\w+)/g, (all, a, b) => vars.get(a ?? b) ?? all);
-    const toks = seg.replace(top ? /["'`]|^\s*[({\\]+|\)+\s*$/g : /["'`]/g, " ").trim().split(/\s+/).filter(Boolean);
+    const toks = (top ? shellWords(seg.replace(/^\s*[({]+|\)+\s*$/g, " ")) : seg.replace(/["'`]/g, " ").trim().split(/\s+/)).filter(Boolean);
     let i = 0;
     while (i < toks.length && (/^\w+=/.test(toks[i]) || (top ? PREFIX_TOP : PREFIX).test(toks[i]))) i++;
     for (const t of toks.slice(0, i)) { const m = /^(\w+)=(.*)$/.exec(t); if (m) vars.set(m[1], m[2]); }
@@ -195,7 +201,7 @@ function classify(text, cwd, top = false) {
       dirs = [...new Set(next.length && next.every(canEnter) ? next : [...next, ...been])];   // not there, no permission, `cd -`: any folder so far
       if (toks[i + 1] && !toks[i + 1].startsWith("-")) bare = expand(toks[i + 1], bare);
       for (const d of [...dirs, bare]) been.add(d);
-      const plainly = top && !/<<|[()]/.test(text) && parts[p + 1] === "&&" && (p === 0 || /^(?:&&|;|\n)$/.test(parts[p - 1])) ? /^\s*cd[ \t]+(\/[\w@%+=:,./-]*)[ \t]*$/.exec(parts[p]) : null;
+      const plainly = !/<<|[()]/.test(text) && parts[p + 1] === "&&" && (p === 0 || /^(?:&&|;|\n)$/.test(parts[p - 1])) ? /^\s*cd[ \t]+(\/[\w@%+=:,./-]*)[ \t]*$/.exec(parts[p]) : null;
       sure = plainly && canEnter(plainly[1]) ? path.resolve(plainly[1]) : null;
       if (been.size > 40) { lost = true; break; }
       continue;
@@ -457,8 +463,11 @@ function namedFiles(command, cwd) {
     }
   };
   const visit = (text, base, depth) => {
-    const { code, data, lost } = classify(text, base, depth === 0);
-    if (lost) { trouble = "too many folders"; return; }
+    // the command itself is read twice: by its bare words, and with the shell's own language (quotes, a single &, brackets, if ... then). What
+    // either finds counts, so the second can only add to the first.
+    const reads = [classify(text, base), ...(depth === 0 ? [classify(text, base, true)] : [])];
+    if (reads.some((r) => r.lost)) { trouble = "too many folders"; return; }
+    const code = reads.flatMap((r) => r.code), data = reads.flatMap((r) => r.data);
     // a file that loads other files: import "./r.mjs", import("./r"), require('./r'), from "./r", source r.sh, a quoted name of a script
     if (depth > 0) {
       for (const m of text.matchAll(/\b(?:import|require|from|include|load|source|exec|execfile|spawn|run|system)\b\s*\(?\s*\[?\s*["'`]([^"'`\s]{1,300})["'`]/g)) if (/[./]/.test(m[1])) code.push({ w: m[1], base, probe: true });

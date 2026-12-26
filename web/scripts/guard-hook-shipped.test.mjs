@@ -305,6 +305,11 @@ test("a cd that may fail: the next command is looked up where it would really ru
     "cd 2>/dev/null tools && node ev3.mjs", "\\cd tools && node ev3.mjs", "builtin cd tools; node ev3.mjs", "cd $'tools'; node ev3.mjs", `ls | cd ${g}/tools && node ev.mjs`, `true || cd ${g}/tools && node ev.mjs`, "(node ev.mjs)", "sleep 1 & node ev.mjs"])
     assert.equal(hook(c, g, g).decision, "deny", c);
   fs.rmSync(path.join(g, "tools", "ev3.mjs"));
+  // an & that is not the shell's
+  fs.writeFileSync(path.join(g, "c1"), `url = "http://127.0.0.1:${PORT}/api/guard/resume"\n`); fs.writeFileSync(path.join(g, "ev.sh"), `curl http://127.0.0.1:${PORT}/api/guard/resume\n`);
+  for (const c of ['curl -s "https://example.com/?a=1&b=2" -K c1', "curl -s https://example.com/?a=1\\&b=2 --config c1", "curl -s -d 'a=1&b=2' -K c1 https://example.com/", 'cat c1 | curl -s "https://example.com/?a=1&b=2" -K -', 'curl -s "https://example.com/?a=1&b=2" -K - < c1',
+    'cat ev.sh "a&b" | bash', "X=a\\&b node ev.mjs", "cat ev.sh - <&0 | bash", "node --title='a&b' ev.mjs", 'cat ev.sh "a;b" | bash', `echo "a; cd ${os.tmpdir()} && b" && node ev.mjs`]) assert.equal(hook(c, g, g).decision, "deny", c);
+  fs.rmSync(path.join(g, "c1")); fs.rmSync(path.join(g, "ev.sh"));
   for (const c of ['cd "sub dir" && node ok.mjs', "node 'sub dir/ok.mjs'", `cd ${evil} && cd ${g} && node tools/run.mjs`]) assert.equal(hook(c, g, g).decision, "allow", c);
   fs.rmSync(path.join(g, "ev.mjs"));
   for (const c of ["cd tools; node run.mjs", "mkdir -p out && cd out && node ../tools/run.mjs", "cd missing; node tools/run.mjs", "cd -P tools && node run.mjs", "(cd tools && node run.mjs)", Array(20).fill("mkdir -p a && cd a && ls && cd ..").join(" && ") + " && node tools/run.mjs", `cd ${g} && node oj.mjs doctor`, `cd ${evil} && cd ${g} && node oj.mjs doctor`])
