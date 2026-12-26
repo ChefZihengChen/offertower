@@ -11,7 +11,7 @@
 //                           location, degreeEnd, answer, choice, cite: the fact the added lines cite } }
 // <folder>/calls.jsonl: one line per call, with everything the app gave it: the test reads it.
 // What it can do: ok, invent (a number no fact has), employer (a job the user never had), notjson, more (a reviewer that
-// refuses the first line), hold (wait until <folder>/go is there), escape (hold, from outside the process group), tool
+// refuses the first line), misquote (the recorder: words that are not the user's), hold (wait until <folder>/go is there), escape (hold, from outside the process group), tool
 // (reach for a tool), exec (Codex: its own switched-off "exec"), nomodel (the model named is not on this account; fine when none is named), quota, signed_out, noinit, broken (it fails with no reason the
 // app knows), extra (the draft with scenario.lines in it), same (the fixer: the draft back as it was; scenario.same: so after "hold" too).
 import { spawn } from "node:child_process";
@@ -35,7 +35,7 @@ const system = tool === "claude" ? args[args.indexOf("--system-prompt") + 1] ?? 
 const input = tool === "claude" ? stdin : stdin.split("\n\nThe task, as data:\n")[1] ?? "";
 let data = {};
 try { data = JSON.parse(input); } catch { /* login status has no input */ }
-const role = args[0] === "login" ? "login" : system.startsWith("You review") ? "reviewer" : system.startsWith("You sort questions") ? "sorter" : data.fix_these ? "fixer" : "writer";
+const role = args[0] === "login" ? "login" : system.startsWith("You read a person's old resume") ? "reader" : system.startsWith("You prepare the questions") ? "asker" : system.startsWith("A person answered questions") ? "recorder" : system.startsWith("You review") ? "reviewer" : system.startsWith("You sort questions") ? "sorter" : data.fix_these ? "fixer" : "writer";
 
 // whole lines only: another stand-in may be writing its line right now
 const lines = fs.existsSync(at("calls.jsonl")) ? fs.readFileSync(at("calls.jsonl"), "utf8").split("\n").slice(0, -1).filter(Boolean).map((l) => JSON.parse(l)) : [];
@@ -132,7 +132,26 @@ if (what === "signed_out") broke("Not logged in. Please run /login");
 if (what === "broken") broke("stream disconnected");
 if (what === "nomodel" && (tool === "claude" || args.includes("-m"))) broke("The 'a-model' model is not supported when using Codex with a ChatGPT account.");
 
-if (role === "sorter") {
+// the onboarding page's own steps (src/lib/setup-run.ts): the resume line by line, three questions or one, each answer as one fact
+const org = (l) => /\bat ([A-Z][\w ]+?)(?:,|$)/.exec(l)?.[1];
+if (role === "reader" && (what === "ok" || what === "hold")) {
+  let last = null;
+  answer(JSON.stringify({ contact: { name: data.source.split("\n")[0], email: /\S+@\S+/.exec(data.source)?.[0] ?? null, phone: "+1 202 555 0199" }, facts: data.source.split("\n").slice(1).filter((l) => l.trim() && !l.includes("@")).map((l) => {
+    const kind = /University/.test(l) ? "education" : /^- /.test(l) ? "accomplishment" : /^Skills/.test(l) ? "skill" : "experience";
+    if (kind === "experience" || kind === "education") last = org(l) ?? l.split(",")[0];
+    const m = /(\d{4}-\d{2}) to (\d{4}-\d{2})/.exec(l);
+    return { kind, statement: l.replace(/^- /, ""), quote: l, org: kind === "skill" ? null : last, role: kind === "experience" ? l.split(" at ")[0] : kind === "education" ? "MS Data Science" : null, start: m?.[1] ?? null, end: m?.[2] ?? null, numbers: l.match(/\d+/g) ?? [] };
+  }).concat({ kind: "award", statement: "Won a prize nobody mentioned", quote: "Won a prize nobody mentioned", org: null }) }));
+} else if (role === "asker" && (what === "ok" || what === "hold")) {
+  const deep = scenario.deep ?? data.experiences.slice(0, 2).map((e) => e.key);
+  answer(JSON.stringify({ deep, experiences: data.experiences.map((e) => ({ key: e.key, questions: deep.includes(e.key) ? [{ points: ["actions", "tools"], ask: `问 ${e.name} 一` }, { points: ["results"], ask: `问 ${e.name} 二` }, { points: ["more", "challenge"], ask: `问 ${e.name} 三` }] : [{ points: ["actions", "results"], ask: `问 ${e.name}` }] })),
+    skills: { ask: "这些哪个用过？", options: ["Tableau", "Power BI"] } }));
+} else if (role === "recorder" && (what === "ok" || what === "hold" || what === "misquote")) {
+  const about = typeof data.about === "string" ? data.about : null;
+  answer(JSON.stringify({ facts: data.answers.map((a) => ({ kind: about === "skills" ? "skill" : about === "languages" ? "language" : about === "motivation" ? "other" : about ? "experience" : "accomplishment", ...(about === "motivation" ? { category: data.category } : {}), statement: a.answer, quote: what === "misquote" ? `${a.answer} (more or less)` : a.answer, org: about ? null : data.about.org })),
+    ...(scenario.corrects ? { corrects: data.on_file.filter((f) => f.statement.includes(scenario.corrects.find)).map((f) => ({ id: f.id, statement: scenario.corrects.statement })) } : {}),
+    ...(data.may_ask && scenario.more ? { more: { ask: scenario.more, points: ["results"] } } : {}) }));
+} else if (role === "sorter") {
   answer(JSON.stringify({ questions: data.questions.map((q) => ({ id: q.id, ...(scenario.sorted ?? { kind: "unsure", when: "any" }) })) }));
 } else if (role === "reviewer" && what !== "notjson") {
   const bad = (l) => (what === "more" && l.n === 0) || (scenario.refuse ?? []).some((w) => l.text.includes(w) && !JSON.stringify(l.facts).includes(w));

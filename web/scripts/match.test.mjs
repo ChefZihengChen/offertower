@@ -5,6 +5,7 @@ import test from "node:test";
 
 const L = await import("../src/lib/labels.ts");
 
+const { WEIGHT } = await import("../src/lib/score-weights.ts");
 const job = (o = {}) => ({ seniority: "unclear", employment_type: "full_time", exp_min: null, salary_min: null, salary_period: null, ...o });
 
 test("a posting that states no level scores below internship, entry and junior, for students and graduates", () => {
@@ -17,8 +18,8 @@ test("a posting that states no level scores below internship, entry and junior, 
     assert.equal(L.levelPoints(stage, "mid"), 0);
     assert.equal(L.levelPoints(stage, "senior"), 0);
   }
-  assert.equal(L.levelPoints("student", "internship"), 20);
-  assert.equal(L.levelPoints("graduate", "entry"), 20);
+  assert.equal(L.levelPoints("student", "internship"), WEIGHT.level);
+  assert.equal(L.levelPoints("graduate", "entry"), WEIGHT.level);
 });
 
 test("the level of a posting: internship by employment type, else its seniority, else unclear", () => {

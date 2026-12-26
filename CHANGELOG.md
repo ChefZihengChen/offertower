@@ -19,11 +19,15 @@ writing and the app checking every line against your facts.
 - Facts from your old resume, each traced to your own words; a one-page base resume; a tailored resume and form
   answers for each job you pick; PDF download.
   从旧简历整理事实，每条都能追溯到你的原话；一页底稿简历；你选的每个岗位一份定制简历和申请表答案；可下载 PDF。
-- Getting started asks first whether to fetch jobs now; say yes and the job library fills in the background (no AI,
-  no plan used) while you answer the rest. Your AI then asks what has changed since your old resume and shows you the
-  base resume in the chat. An F-1 student can tell their AI whether their CPT or OPT is approved; it records exactly that.
-  建档先问要不要现在就抓岗位，同意后岗位库在后台建（不用 AI、不花额度），你同时回答其他问题。AI 会问旧简历之后有什么
-  新经历，底稿简历写好后直接在对话里给你看。F-1 在读的人可以直接告诉 AI CPT 或 OPT 批没批，它照你说的记下。
+- Getting started works on the page alone or in the chat alone, with one shared progress: hand in your old resume, say what
+  you look for, talk about your experience one question at a time, and your AI writes the base resume. What forms ask is
+  then asked once, the voluntary questions included (each can be declined; in the chat the answer passes through your AI,
+  and it says so first), and so is how far the app may go for you. In the chat your AI can only lower that later; more needs
+  your own click in a window on your computer. Jobs can be fetched in the background meanwhile. An F-1 student can say
+  whether their CPT or OPT is approved; exactly that is recorded.
+  建档只用网页或只用对话都能从头做完，两边是同一份进度：交旧简历，说清找什么，一题一题聊经历，你的 AI 写出底稿简历。申请表
+  常问的题接着问一遍，包括自愿题（每题都能不答；在对话里答会经过你的 AI，它会先说明）和 App 能替你做到哪一步。以后在对话里
+  AI 只能把这个权限调低，调高要你在电脑的小窗里自己点允许。岗位可以同时在后台抓。F-1 在读的人可以说 CPT 或 OPT 批没批，照你说的记下。
 - Your own AI does the writing, on the plan you already have: in a chat with Claude Code, Codex or Antigravity, through
   `node oj.mjs` and the skills in `.agents/skills/` (`oj-start`, `oj-tailor`, `oj-today`), or started by the page (next
   item). No API key is needed or used, and the app connects to no AI service.
@@ -57,20 +61,27 @@ writing and the app checking every line against your facts.
   your profile (sponsorship need, status, roles, places), best match first, 30 to a page, with each employer's past
   H-1B filing record. Search by title or company; filter by place, sponsorship, direction and level; "Only jobs I
   haven't handled" hides the ones you saved, tailored, applied to or marked "Not a fit" (`todo=1` in the address).
-  There is no daily limit and no daily goal. The match score gives part of the direction points to a job in a direction
-  near one you chose, and is shown on an easier-to-read scale (10 × the square root of the parts added up; same order).
+  There is no daily limit and no daily goal. The way the match score is worked out changed: direction
+  and level count for more, skills for less, and a job in a direction near one you chose counts in part.
   Ships with 50 fictional sample jobs. Add a job by pasting a link
   (Greenhouse, Lever, Ashby) or the posting.
   **岗位库**（"岗位库"页，`/library`）取代了每日列表和搜岗位：所有适合你档案（要不要担保、身份、方向、地点）的在招岗位，
   匹配度从高到低，每页 30 个，显示雇主过去的 H-1B 申报记录。可以搜职位和公司，按地点、担保、方向、级别筛；勾上
   "只看还没处理的"，收藏过、定制过、投过、标了不合适的岗位就不再出现（地址里是 `todo=1`）。没有每日限额，也没有每日目标。
-  匹配分里，和你选的方向相近的岗位也拿一部分方向分；显示的分数换算成更直观的刻度（各项合计开平方乘 10，顺序不变）。
+  调整了匹配分的算法：方向和级别更重，技能轻一些，和你选的方向相近的岗位也算一部分。
   附带 50 个虚构样例岗位。可以贴链接（Greenhouse、Lever、Ashby）或 JD 全文添加岗位。
 - A **Settings** page holds every choice that is not about what the resume says: what the AI and extension may do,
   standard form answers, the AI tool, billing, big-company jobs, email tracking and language. Old `/profile#…` links to
   these still land on the right place; the app's own links and the AI's answers point to `/settings` directly.
   **设置**页放所有和简历内容无关的选项：投递授权、申请表固定答案、AI 工具、AI 怎么付费、大公司岗位、邮件跟踪、语言。
   旧的 `/profile#…` 链接仍会跳到对的位置；网页自己的链接和 AI 收到的网址直接指向 `/settings`。
+- **Applications**: the status of every job you applied to. Optional email tracking (Mac): once you connect it, your own
+  Claude Code or Codex reads your Gmail, read only, and the app updates the statuses, each with an Undo. A daily check can be
+  turned on. The app keeps one sentence, the subject, the date, and the company, job title and key day the
+  email names, never its text.
+  **投递跟进**：投过的岗位都有状态。邮件跟踪可选（Mac）：你连上邮箱后，由你自己的 Claude Code 或 Codex 去看 Gmail，只能看，
+  网页自动改好状态，每处都能撤销；可以打开每天自动看。网页只留一句结论、邮件标题、日期，
+  以及信里说的公司、职位和要紧的日子，不存邮件正文。
 - Chinese and English interface. Without a saved choice, it follows the browser's language (English unless Chinese
   comes first). (#10)
   中英双语界面。没手动选过时跟随浏览器语言（中文排在前面才显示中文，否则英文）。(#10)
@@ -135,6 +146,36 @@ writing and the app checking every line against your facts.
   界面对齐：Logo、页面标题和页脚在各种宽度下左右边缘对齐；按钮、标签和「不合适」跟它所属岗位的第一行对齐（岗位库、收藏夹、
   等待投递、投递跟进、AI 记录、设置、我的档案）；弹窗的关闭按钮位置统一。插件 0.6.2：侧边面板里的彩色圆点和文字行对齐。
   更新后要在 `chrome://extensions` 里重新加载。
+- Status questions are answered from the status in your profile: "Do you have a green card?", "Are you a U.S.
+  permanent resident?", "Are you currently on an F-1 visa?", OPT / STEM OPT / H-1B questions, and lists of statuses
+  (the one option that names yours). A sponsorship question whose brackets count an OPT extension as sponsorship keeps
+  your "needs sponsorship"; "needs none" stays only for citizens and green card holders. Every such answer is yellow.
+  With no status in your profile they stay blank with a pointer to Profile › What you look for. The same rules in
+  the web app and the extension (0.6.3; on Workday it is now told your status word, nothing else about it). The
+  standard answers' count no longer counts voluntary questions you have not chosen.
+  身份题按档案里的身份填：「有没有绿卡」「是不是美国永久居民」「现在是不是 F-1」、OPT / STEM OPT / H-1B 这类问法，
+  以及身份列表题（选写着你那一类的唯一选项）。括号里把 OPT 延期也算作担保的担保题：需要担保的照填 Yes，
+  不需要担保的只有公民和绿卡照填 No。这些答案都标黄。档案里没选身份就留空，并提示去「我的档案 › 求职条件」补。
+  网页和插件用同一套规则（插件 0.6.3；在 Workday 上插件多拿到一个身份类别，别的不拿）。「申请表固定答案」的
+  「已设好」不再把没选过的自愿题算进去。
+- On F-1 (in school, OPT, STEM OPT) a form that asks whether you need sponsorship now or in the future is always answered
+  Yes, also when your profile says you need none (say because you do not plan on an H-1B): OPT and CPT end, and your
+  plan is written on no form. Questions that count OPT or CPT as sponsorship or visa support are Yes too; a question
+  about today only is answered by whether you may work today. Your saved answer is not changed: it now only filters the
+  job library, and Settings and Profile offer to change it with one press. How long you mean to stay is always left to
+  you, and an answer or cover letter from your AI that tells such a plan is refused. A few more wordings of these questions are
+  now recognized for everyone, answered by your own saved answer. Same rules in the extension (0.6.4: reload it in
+  `chrome://extensions`).
+  身份是 F-1（在读、OPT、STEM OPT）时，申请表问「现在或将来要不要担保」一律答需要，档案里选了「不需要」（比如不打算抽
+  H-1B）也一样：OPT、CPT 有期限，而你的打算不会写到任何表上。把 OPT、CPT 也算作担保或签证支持的题同样答需要；只问「现在」
+  的题按你眼下能不能工作来答。档案里原来选的不会被改，它现在只管岗位库怎么筛；设置和我的档案里可以一键改。问你打算待
+  多久的题永远留给你；AI 写的回答和求职信里说出这类打算的，也会被退回重写。另外多认得了几种问法，对所有身份都有效，按各人
+  自己存的答案来答。插件规则相同（0.6.4，更新后要在 `chrome://extensions` 里重新加载）。
+- Expected salary by your own rule: a place in the posted range (the median, the top, or any percentage of the way up),
+  a few percent more or less, a least figure, and what to fill in when no range is posted. Set it in Settings › Your
+  answers or tell your AI. What it fills in is yellow and says how the figure came about.
+  期望薪资可以自己定规则：取原帖范围里的哪个位置（中位数、最高数，或任意百分比），再加减百分之几，不低于多少，原帖没写范围
+  时填什么。在「设置 › 你的答案」里设，或直接告诉你的 AI。按规则填的都标黄，并写明数字怎么来的。
 - The pipeline says so when no job board can be reached, instead of reporting an empty success; Windows and Codex
   notes. (#8)
   一个招聘页都连不上时，抓取会明说，不再报"成功 0 个"；补了 Windows 和 Codex 的说明。(#8)
@@ -151,9 +192,9 @@ writing and the app checking every line against your facts.
   插件不会把申请包交给别家公司的页面；它显示的链接都经过检查。(#6)
 - Next.js telemetry is turned off. (#5)
   关掉了 Next.js 的匿名使用统计。(#5)
-- CI on every pull request: tests, type check, lint, a privacy scan of files and commit authors, and gitleaks;
-  required anonymous commit identity; optional pre-commit hook; `tools/merge-prs.sh` for anonymous merges. (#3)
-  每个 PR 都跑 CI：测试、类型检查、lint、文件和提交作者的隐私扫描、gitleaks；要求匿名提交身份；可选的提交前钩子；
+- CI: a privacy scan of files and commit authors, and gitleaks, on every pull request; tests, type check and lint after
+  each push to `main`; required anonymous commit identity; optional pre-commit hook; `tools/merge-prs.sh` for anonymous merges. (#3)
+  CI：每个 PR 都跑文件和提交作者的隐私扫描、gitleaks；推到 `main` 后跑测试、类型检查、lint；要求匿名提交身份；可选的提交前钩子；
   `tools/merge-prs.sh` 用来匿名合并。(#3)
 
 ### Docs / 文档 (#1, #5, #9)

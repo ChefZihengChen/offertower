@@ -105,6 +105,9 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
     return tab ?? assert.fail(`no tab opened; the page says: ${JSON.stringify(await link.page().locator('[role="alert"], [data-auto][aria-busy="true"]').allInnerTexts())}`);
   };
   const press = (box, name) => box.getByRole("button", { name });
+  /** The page's own code runs this box. Words put in before that make React wake up in the middle of the input event and set the
+   *  box to its first words again: the box then holds both. After a (re)load, wait for this before the first fill. */
+  const awake = (box) => until(() => box.evaluate((e) => Object.keys(e).some((k) => k.startsWith("__reactProps"))), "the page's code runs the box", 15_000);
   /** The first answer that counts as "look it over" is the one meant, and can be seen: below the bar, its top in the window. */
   const lookedAt = async (page, label, where) => {
     const box = page.locator("#look-first");
@@ -176,6 +179,9 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
       assert.equal(await press(row, /^定制材料/).count(), 1, "the button is the retry: not said twice");
       assert.equal(await press(row, /再试一次/).count(), 0);
       assert.equal(await at(ids[A]), null, "nothing was kept");
+      // the reason under the button makes that side taller: the three buttons still stand on one line
+      const line = await row.evaluate((li) => ["[data-skip]", "[data-save]", "[data-tailor]"].map((q) => { const r = li.querySelector(q).getBoundingClientRect(); return r.top + r.height / 2; }));
+      assert.ok(Math.max(...line) - Math.min(...line) <= 1, `不合适, 收藏 and 定制材料 on one line: ${line}`);
       await shot(page, "today-no-tool-zh");
       await page.setViewportSize({ width: 375, height: 800 });
       await fits(page, "no tool");
@@ -379,6 +385,24 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
       await page.goto(`${base}/library`);
       const before = await order();
       assert.ok(before.includes(key), "the job is in the list");
+      // the score block and the buttons (不合适 included) sit on the middle line of the card, not on its first line of
+      // text (Zane 12-25); opening 详情 adds a panel under the row, so the score does not move
+      const middles = () => job(page, X).evaluate((li) => {
+        const mid = (e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; };
+        const row = li.firstElementChild, skip = li.querySelector("[data-skip]");
+        return { row: mid(row), score: mid(li.querySelector("[data-score]")), buttons: mid(skip.parentElement), skip: mid(skip), text: mid(li.querySelector("[data-details]")), scoreTop: li.querySelector("[data-score]").getBoundingClientRect().top - li.getBoundingClientRect().top };
+      });
+      const m = await middles();
+      for (const k of ["score", "buttons", "skip", "text"]) assert.ok(Math.abs(m[k] - m.row) <= 1, `${k} on the card's middle line: ${m[k]} vs ${m.row}`);
+      await shot(page, "library-card-middle-zh");
+      await page.locator(`[data-details="${key}"]`).click();
+      assert.ok(Math.abs((await middles()).scoreTop - m.scoreTop) < 1, "详情 open: the score stays where it was");
+      // what the score is made of is said in words: no points to add up, nothing about the scale it is shown on (product owner, 2026-12-26)
+      const how = await job(page, X).locator("[data-how-scored]").innerText();
+      assert.match(how, /方向 (很符合|部分符合|不太符合|没有信息|你没限定)/);
+      assert.doesNotMatch(how, /\d|合计|换算|刻度/, how);
+      await shot(page, "library-how-scored-zh");
+      await page.locator(`[data-details="${key}"]`).click();
       const skippedLink = () => page.locator("[data-skipped-link]").allInnerTexts();
       const linkBefore = await skippedLink();
       const tall = await job(page, X).evaluate((e) => e.getBoundingClientRect().height);
@@ -776,6 +800,7 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
       await button.waitFor();
       const first = await lines.nth(0).inputValue(), typed = `${await lines.nth(2).inputValue()} (typed)`;
       // the answer's own box
+      await awake(box);
       await box.fill(`${answer} (mine)`);
       await until(() => button.isDisabled(), "it speaks of the old words");
       await lines.nth(2).fill(typed);
@@ -839,6 +864,7 @@ test("from a job to its open form, in a browser", { timeout: 900_000, skip: proc
       await editor.locator("summary").click();
       const line = editor.locator("textarea").first(), old = await line.inputValue();
       const save = async (words) => {
+        await awake(line);
         await line.fill(words);
         const [r] = await Promise.all([page.waitForResponse((x) => x.url().endsWith(`/api/cards/${id}/resume`)), press(editor, /保存并检查|Save and check/).click()]);
         assert.equal(r.status(), 200);   // not refused; the page loads again when nothing else is wrong, so its body is not read

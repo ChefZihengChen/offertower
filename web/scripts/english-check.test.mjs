@@ -19,6 +19,14 @@ test("a month the user named may be written as a name, abbreviation or YYYY-MM",
   assert.equal(problem("started in September 2026", "Started in Sept 2026."), null, "a month said in English counts");
 });
 
+test("a company named in the user's spelling may stand with its English name, from another fact; a name nobody gave may not", () => {
+  const known = [{ content: { org: "Chenguang Education", org_orig: "晨光教育" } }];
+  const f = fact("在晨光访谈了 20 多个老师");
+  assert.equal(englishProblemWith(f, "Interviewed over 20 teachers at Chenguang.", tools, known), null);
+  assert.match(englishProblemWith(f, "Interviewed over 20 teachers at Chenguang.", tools), /Chenguang/);
+  assert.match(englishProblemWith(fact("访谈了 20 多个老师"), "Interviewed over 20 teachers at Chenguang.", tools, known), /Chenguang/);
+});
+
 test("a month the user did not name is refused, and the reason says which month they said", () => {
   const s = "2026 年 6 月到 8 月在 Northwind 实习";
   const p = problem(s, "Interned at Northwind, July to August 2026.");

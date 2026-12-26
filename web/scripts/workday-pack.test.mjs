@@ -13,16 +13,21 @@ const H = { name: "Alex Q Sample", email: "alex@example.com", phone: "555-123-45
 test("the basic fields come from the profile and the resume header", () => {
   assert.deepEqual(wd(P, H), {
     first: "Alex", last: "Q Sample", email: "alex@example.com", phone: "555-123-4567", address1: "", city: "Seattle", postal: "",
-    school: "Lakeview University", degree: "Master's Degree", authorized: "Yes", sponsor: "Yes", free: false });
-  // only whether the status is free to work leaves the app, never the status
+    school: "Lakeview University", degree: "Master's Degree", authorized: "Yes", sponsor: "Yes", free: false, status: "f1_student" });
+  // whether the status is free to work, and the status word itself (for "Do you have a green card?" and lists of statuses), nothing more about it
   assert.equal(wd({ ...P, visa_status: "citizen" }, H).free, true);
   assert.equal(wd({ ...P, visa_status: "green_card" }, H).free, true);
   for (const v of ["f1_student", "f1_opt", "h1b", "other", null]) assert.equal(wd({ ...P, visa_status: v }, H).free, false, String(v));
+  for (const v of ["citizen", "green_card", "f1_student", "f1_opt", "f1_stem_opt", "h1b", "h4_ead"]) assert.equal(wd({ ...P, visa_status: v }, H).status, v);
+  // "other", none, or a word that is not one of the seven: no status at all
+  for (const v of ["other", null, "", "f1_student; drop table"]) assert.equal(wd({ ...P, visa_status: v }, H).status, "", String(v));
 });
 
 test("authorization and sponsorship carry only what the profile says", () => {
-  assert.equal(wd({ ...P, needs_sponsor: false }, H).sponsor, "No");
-  assert.equal(wd({ ...P, needs_sponsor: null }, H).sponsor, "");
+  // on F-1 the forms always say sponsorship is needed; the other statuses say what the user answered
+  for (const v of ["f1_student", "f1_opt", "f1_stem_opt"]) for (const n of [true, false, null]) assert.equal(wd({ ...P, visa_status: v, needs_sponsor: n }, H).sponsor, "Yes", `${v}/${n}`);
+  for (const v of ["h1b", "h4_ead", "green_card", "citizen", "other", null]) for (const [n, a] of [[true, "Yes"], [false, "No"], [null, ""]])
+    assert.equal(wd({ ...P, visa_status: v, needs_sponsor: n }, H).sponsor, a, `${v}/${n}`);
   assert.equal(wd({ ...P, visa_status: null }, H).authorized, "");
   assert.equal(wd({ ...P, visa_status: "other" }, H).authorized, "");
   for (const v of MAY_WORK) assert.equal(wd({ ...P, visa_status: v }, H).authorized, "Yes", v);

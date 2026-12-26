@@ -10,7 +10,7 @@ import { answers } from "@/lib/answers-server";
 //   GET   every kind of question, in order: its answer when one is saved (who saved it, when, its version, the day it runs out), else what the app does
 //         without one; and the kinds that are never kept (`never`)
 //   POST { action, key, ... }
-//        set { key, answer } | { key, mode, min, max, period } (salary), version, expires_on?   save an answer
+//        set { key, answer } | { key, mode, min, max, period, at, adjust, floor, fallback } (salary, lib/answers.ts cleanSalary), version, expires_on?   save an answer
 //        remove { key, version }        back to the default way; answers `removed.version`, which restore needs
 //        restore { key, version }       undo a remove
 //   Errors: 422 { error: bad_value | empty | too_long | key_shaped | never_stored | unknown_key | from_profile }, 409 { error: changed (current) | gone }, 404 not_found.

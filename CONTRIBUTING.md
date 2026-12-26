@@ -39,7 +39,7 @@ where the check against the user's facts runs. In short:
 | `web/` | The Next.js app. `web/src/lib/agent.ts` is the interface the user's AI talks to. |
 | `db/` | SQL for the embedded database. |
 | `shared/` | Job data format v1 (`shared/schema/`) and the fictional sample data (`shared/sample/`). |
-| `oj.mjs` | The command the user's AI runs (`node oj.mjs`). Node's built-in modules only. |
+| `oj.mjs` | The command the user's AI runs (`node oj.mjs`). Node's built-in modules only. After changing it (or the guard files it loads), put their new fingerprints into `SHIPPED` in `tools/ai-guard-hook.mjs` by hand: `npm test` fails and prints the line. |
 | `.agents/skills/` | Step-by-step skills for the user's AI (`oj-start`, `oj-tailor`, `oj-today`). |
 | `.claude/skills/` | A generated copy of `.agents/skills/` for Claude Code. Do not edit it by hand. |
 | `AGENTS.md`, `CLAUDE.md` | Instructions for the **user's** AI when it works in this folder. |

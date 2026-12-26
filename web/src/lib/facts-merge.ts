@@ -88,11 +88,11 @@ export async function keepApart(userId: string, ids: unknown): Promise<Out> {
   return row ? out(200, { ok: true }) : no("not_found", 404);
 }
 
-/** "Leave it out": the user does not want these dates of a degree on the resume, so they are not asked for again. */
+/** "Leave it out": the user does not want these dates of a degree or a job on the resume, so they are not asked for again. */
 export async function leaveDatesOut(userId: string, id: unknown, which: unknown): Promise<Out> {
   const keys = Array.isArray(which) ? which.filter((k) => k === "start" || k === "end") : [];
   if (!keys.length) return no("bad_request", 400);
   const row = await one(`update facts set content = content || jsonb_build_object('no_dates', $3::jsonb || coalesce(content->'no_dates', '[]'::jsonb))
-    where id = $2 and user_id = $1 and kind = 'education' returning id`, [userId, Number(id) || 0, json(keys)]);
+    where id = $2 and user_id = $1 and kind in ('education', 'experience') returning id`, [userId, Number(id) || 0, json(keys)]);
   return row ? out(200, { ok: true }) : no("not_found", 404);
 }

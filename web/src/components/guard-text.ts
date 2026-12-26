@@ -495,6 +495,8 @@ function wantText(t: T, action: string): string {
     case "answers_set": return t("存或改一条申请表答案", "save or change a form answer");
     case "answers_remove": return t("删一条申请表答案", "delete a form answer");
     case "profile_set": return t("改你的档案", "change your profile");
+    case "apply_auth": return t("放宽投递授权", "allow more when applying");
+    case "setup": return t("帮你建档", "set up your profile");
     case "track_submit": return t("更新投递进度", "update an application status");
     case "task_submit": case "tailor": return t("写材料", "write materials");
     case "task_get": return t("取写材料的任务", "take the writing task");
@@ -506,6 +508,9 @@ function wantText(t: T, action: string): string {
     case "tasks_list": return t("看要做的任务", "look at the open tasks");
     case "applied_list": return t("看投过的岗位", "look at the jobs you applied to");
     case "interview_next": return t("取下一道建档问题", "take the next profile question");
+    case "interview_note": return t("记下问到哪了", "note how far the profile questions are");
+    case "interview_deep": return t("选定要细问的经历", "choose the experience to ask about in depth");
+    case "resume_keep": return t("收下你的旧简历", "keep your old resume");
     case "interview_skip": return t("把建档里的一段经历标成「没更多可讲」", "mark a profile experience as having nothing more to say");
     case "jobs_import": return t("导入岗位库", "load the job library");
     case "mail": case "mail_check": return t("同步邮件", "sync your email");
@@ -521,6 +526,7 @@ function wantText(t: T, action: string): string {
     case "tasks": return t("看要做的任务", "look at the open tasks");
     case "applied": return t("看投过的岗位", "look at the jobs you applied to");
     case "interview": return t("取建档问题", "take a profile question");
+    case "resume": return t("收旧简历", "keep an old resume");
     default: return t("做一件事", "do something");
   }
 }
@@ -546,7 +552,7 @@ export function failKind(it: Pick<LogItem, "action" | "result" | "blockedKind"> 
  *  work for one of its own reasons (the codes of mail-text.ts failText); skipped: the user skipped that sync; mail_closed: the app
  *  was closed (Ctrl+C, the terminal closed) during that sync: not the user's skip, not a failure (mail-text.ts closedRunText). */
 type Reason = "ended_run" | "restart" | "stopped" | "job_stopped" | "cut_all" | "cut_kind" | "cut_job" | "by_user" | "closed"| "check" | "key" | "log" | "api_cap" | "api_off" | "api_old" | "done_before" | "error" | "refused" | "app_web" | "files" | "data_net"
-  | "mail_login" | "mail_fail" | "skipped" | "mail_closed";
+  | "mail_login" | "mail_fail" | "skipped" | "mail_closed" | "auth_denied" | "auth_no_window" | "auth_waiting";
 /** The email check's own reasons a run did not work (mail-runner FAIL_CODES), plus "failed" / "no_record" when it said none. */
 const MAIL_FAILS = ["signed_out", "no_gmail", "lock", "quota", "timeout", "other", "failed", "no_record"];
 const isMailRow = (it: { action: string; who?: string }) => it.action === "mail_check" || it.action === "mail" || it.who === "mail";
@@ -594,6 +600,7 @@ export function failReason(it: Pick<LogItem, "action" | "result" | "blockedKind"
     case "check_failed": return "check";
     case "key_shaped": case "looks_like_key": return "key";
     case "log_failed": return "log";
+    case "auth_denied": case "auth_no_window": case "auth_waiting": return code;
     case "api_cap": return "api_cap";
     case "not_subscription": return "api_off";
     case "api_consent_old": return "api_old";
@@ -634,7 +641,7 @@ function partText(_t: T, part: string | null | undefined): { zh: string; en: str
   const m = /^([epd])(\d{1,3})$/.exec(part ?? "");
   if (m) return m[1] === "e" ? { zh: `第 ${m[2]} 段经历`, en: `experience ${m[2]}` } : m[1] === "p" ? { zh: `第 ${m[2]} 个项目`, en: `project ${m[2]}` } : { zh: `第 ${m[2]} 段教育`, en: `education ${m[2]}` };
   const sec: Record<string, { zh: string; en: string }> = { education: { zh: "教育这一块", en: "the education section" }, skills: { zh: "技能这一块", en: "the skills section" },
-    extras: { zh: "补充这一块", en: "the extras section" }, target_check: { zh: "求职目标这一块", en: "the target check" } };
+    extras: { zh: "补充这一块", en: "the extras section" }, motivation: { zh: "求职动机这一块", en: "the part on why this kind of work" }, all: { zh: "剩下的几段", en: "the rest" }, target_check: { zh: "求职目标这一块", en: "the target check" } };
   return sec[part ?? ""] ?? { zh: "一段经历", en: "an experience" };
 }
 /** One line: what happened, to which job. `job` is the job's name ("" when the line is not about a job);
@@ -679,6 +686,9 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
       case "api_cap": return say("今天用 API 的份数到了，没让它做", "today's number on the API was used up, so it was not allowed");
       case "api_off": return say("没有允许用 API，没让它做", "API billing is not allowed, so it was not done");
       case "api_old": return say("API 说明更新了，要你重新同意，没让它做", "the API guide changed and needs your yes again, so it was not done");
+      case "auth_denied": return say("你在小窗里点了「不允许」，没改", "you pressed Don't allow in the window, so nothing changed");
+      case "auth_no_window": return say("小窗没弹出来或没人点，没改", "the window could not be shown or was not answered, so nothing changed");
+      case "auth_waiting": return say("上一个小窗还开着，没改", "a window was still open, so nothing changed");
       case "error": return say("出错没做成", "it went wrong and was not done");
       default: return say("没让它做", "it was not allowed");
     }
@@ -695,6 +705,9 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
     case "profile_reveal": return t("读了你的档案，包括联系方式", "Read your profile, including contact details");
     case "facts_get": return t("读了你的经历", "Read your facts");
     case "interview_next": return t("取了下一道建档问题", "Took the next profile question");
+    case "interview_note": return t("记下了建档问到哪", "Noted how far the profile questions are");
+    case "interview_deep": return t("选定了要细问的经历", "Chose the experience to ask about in depth");
+    case "resume_keep": return t("收下了你在对话里给的旧简历，存在这台电脑上", "Kept the old resume you gave in the chat, on this computer");
     case "interview_skip": { const p = partText(t, it.part); return on(`把建档里的${p.zh}标成了「没更多可讲」`, `Marked ${p.en} of the profile interview as having nothing more to say`); }
     case "tasks_list": return t("看了要做的任务", "Looked at the open tasks");
     case "applied_list": return t("看了投过的岗位", "Looked at the jobs you applied to");
@@ -702,6 +715,23 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
     case "profile_set": {
       const f = profileFields(t, it.detail);
       return f.length ? t(`改了你的档案：${listNames(t, f)}`, `Changed your profile: ${listNames(t, f)}`) : t("改了你的档案", "Changed your profile");
+    }
+    // the apply permission, said in the chat: which level, and that the user allowed more in the window of the computer
+    case "apply_auth": {
+      if (it.part === "allowed") return t("投递授权放宽到「生成材料并填表」：你在电脑弹出的小窗里点了「允许」", "Apply permission raised to \"Prepare materials and fill forms\": you pressed Allow in the window on your computer");
+      return it.part === "materials" ? t("投递授权定为「只生成材料」：你在对话里选的，由 AI 记下", "Apply permission set to \"Prepare materials only\": chosen in the chat, written down by the AI")
+        : t("投递授权定为「生成材料并填表」：你在对话里选的，由 AI 记下", "Apply permission set to \"Prepare materials and fill forms\": chosen in the chat, written down by the AI");
+    }
+    // the steps of setting up on the web page (lib/setup-run.ts)
+    case "setup": {
+      const run = it.result === "running";
+      switch (it.part) {
+        case "read": return run ? t("正在读你的旧简历", "Reading your old resume") : t("读了你的旧简历，把内容记进了档案", "Read your old resume and added what it says to your profile");
+        case "questions": return run ? t("正在想要问你什么", "Working out what to ask you") : t("按你的经历想好了要问的问题", "Worked out what to ask about your experience");
+        case "digest": return run ? t("正在记下你讲的经历", "Writing down what you told") : t("把你讲的经历记进了档案", "Added what you told to your profile");
+        case "base": return run ? t("正在写底稿简历", "Writing the base resume") : t("写了底稿简历", "Wrote the base resume");
+        default: return t("帮你建档", "Worked on your profile");
+      }
     }
     case "facts_add": {
       const n = added(it.detail, "facts"), f = profileFields(t, it.detail);

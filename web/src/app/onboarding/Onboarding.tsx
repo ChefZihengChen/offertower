@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { NoticeLink } from "@/components/FirstUseNotice";
+import { SponsorFix } from "@/components/SponsorFix";
 import { tFor, type Locale } from "@/lib/i18n";
 import { option } from "@/components/ui";
 import { defaultSeeking, DEGREE, errorText, FUNCTION, PLACES, SEEKING, send, VISA, zoneName, type Seeking } from "@/lib/labels";
@@ -8,7 +9,7 @@ import { headerProblem, missingBasics, timeZones, US_ZONES } from "@/lib/require
 import { codeIn, phoneOnFile, readPhone, type PhoneCode, type PhoneWhy } from "@/lib/phone";
 import { ROLE_GROUPS } from "@/lib/role-groups";
 import type { Profile, ResumeHeader } from "@/lib/types";
-import { f1Work } from "@/lib/work-auth";
+import { f1Work, sponsorDiffers } from "@/lib/work-auth";
 import { PhoneField } from "./PhoneField";
 
 // the three answers to "has your CPT or OPT been approved?" (lib/work-auth.ts); only "approved" lets the forms say Yes to "authorized to work"
@@ -110,6 +111,7 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
         </div>
         {unsure && <p role="status" data-sponsor-unsure className="mt-1 text-xs text-amber-800">{t("先按「需要」记，申请表上也会答需要。弄清楚了随时能改；拿不准可以问学校的国际学生办公室。", "Recorded as Yes for now, and forms will say Yes too. Change it any time; your school's international student office can help you find out.")}</p>}
         <p className="mt-1 text-xs text-slate-500">{t("选「需要」：岗位库会去掉写明不担保和只招公民的岗位，有 H-1B 记录或写明欢迎 OPT/CPT 的排在前面，没查到担保记录的排在后面。选「不需要」就不按担保筛选。", "With Yes, jobs that say no or are citizens-only are left out, jobs with H-1B records or that welcome OPT/CPT come first, and jobs with no record come last. With No, sponsorship does not filter anything.")}</p>
+        {sponsorDiffers(f.visa_status, f.needs_sponsor) && <SponsorFix locale={locale} onSaved={() => { setUnsure(false); setF((x) => ({ ...x, needs_sponsor: true })); }} />}
         {f.needs_sponsor === true && (
           <label className="mt-2 flex items-start gap-2 text-sm text-slate-700">
             <input type="checkbox" className="mt-0.5" checked={f.show_no_sponsor} onChange={(e) => setF({ ...f, show_no_sponsor: e.target.checked })} />
@@ -215,7 +217,9 @@ export function Basics({ locale, p, onSaved, compact, proposeZone }: { locale: L
 }
 
 /** The resume header: asked in onboarding (step 2) and editable on the profile page (compact, with the website). */
-export function HeaderForm({ locale, header, email, onSaved, compact }: { locale: Locale; header: ResumeHeader; email?: string; onSaved: (h: ResumeHeader) => void; compact?: boolean }) {
+/** suggest: what the old resume says at its top. It may arrive while the form is open (the resume is still being read): it goes into the boxes that are
+ *  empty then, never over what was typed. */
+export function HeaderForm({ locale, header, email, onSaved, compact, suggest }: { locale: Locale; header: ResumeHeader; suggest?: ResumeHeader; email?: string; onSaved: (h: ResumeHeader) => void; compact?: boolean }) {
   const t = tFor(locale);
   const [h, setH] = useState<ResumeHeader>({ ...header, email: header.email || email || "" });
   const [busy, setBusy] = useState(false);
@@ -230,6 +234,15 @@ export function HeaderForm({ locale, header, email, onSaved, compact }: { locale
   });
   const [phoneWhy, setPhoneWhy] = useState<PhoneWhy | null>(null);
   const [phoneSaved, setPhoneSaved] = useState(header.phone ?? "");
+  const offer = suggest ? JSON.stringify(suggest) : "";
+  const [offered, setOffered] = useState("");
+  if (offer !== offered) {
+    setOffered(offer);
+    const fill = Object.fromEntries(Object.entries(suggest ?? {}).filter(([k, v]) => v && !String(h[k as keyof ResumeHeader] ?? "").trim()));
+    if (Object.keys(fill).length) setH({ ...h, ...fill });
+    const c = fill.phone ? codeIn(fill.phone) : null;
+    if (c) setDial(c);
+  }
   // A problem with the name, the email or the phone is shown under that field, and the field is brought into view: on a phone
   // it is a screen above the button that was just pressed.
   const fieldOf = (c: string) => (c.startsWith("name_") ? "name" : c === "email_invalid" ? "email" : c === "phone_invalid" ? "phone" : "");

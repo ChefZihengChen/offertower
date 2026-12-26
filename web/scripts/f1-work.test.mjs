@@ -133,7 +133,9 @@ test("the shared table of legal questions, F-1 student approved and not approved
     assert.equal(no, none, row.label);
     const aboutWork = !/sponsor|visa|immigration|petition/i.test(row.label);
     // a sponsorship question is the same either way
-    if (!aboutWork && !/authori|eligible|right to work|work (permit|status)|legally/i.test(row.label)) assert.equal(no, yes, row.label);
+    // (one about today alone turns on having the permission: without it, it is left to the user)
+    const today = /\b(currently|current|today|right now|at this time|presently|now)\b/i.test(row.label) && !/future|\blater\b/i.test(row.label);
+    if (!aboutWork && !/authori|eligible|right to work|work (permit|status)|legally/i.test(row.label) && !(today && no === "")) assert.equal(no, yes, row.label);
     // when not approved, the profile never says Yes to "may you work"
     if (aboutWork && /authori|eligible|right to work|legally/i.test(row.label)) assert.notEqual(no, "Yes", row.label);
     // a sponsorship answer of a student who needs sponsorship is never the opposite of what the table says
@@ -151,9 +153,9 @@ test("the AI may write the answer (from the user's words), with the same checks 
   assert.match(block, /bad_f1_work/);
   assert.match(block, /visa !== "f1_student"/);
   assert.match(save, /onboarding - 'f1_work'/);
-  // the others stay the user's alone
+  // how far the app may go is not a field of `profile set`: it has a command of its own (lib/apply-auth-cmd.ts)
   assert.match(save, /if \("apply_auth" in b\) \{\s*if \(opts\.fromAgent\) return bad\("user_only"\)/);
   const route = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "app", "api", "agent", "[...cmd]", "route.ts"), "utf8");
   assert.doesNotMatch(route, /"f1_work" in body/);
-  assert.match(route, /"voluntary_answers" in body/);
+  assert.match(route, /"apply_auth" in body/);
 });

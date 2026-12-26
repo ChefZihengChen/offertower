@@ -384,12 +384,12 @@ export function titleOver(title: string | null | undefined) {
 export const STARTER_LEVELS = ["internship", "entry", "junior"];
 export const statesStarter = (j: LevelJob) => STARTER_LEVELS.includes(levelOf(j)) && !titleOver(j.title);
 
-// Level points, out of 20. A posting that states no level ("unclear") is usually a job for experienced people whose
+// Level points, out of 25 (score-weights.ts). A posting that states no level ("unclear") is usually a job for experienced people whose
 // text simply does not say so: it must rank below every stated starter level, for students and graduates alike.
-// 3 still lets such a job reach MIN_SCORE when the direction is the user's (30 + 0 + 3 + 7 + 5 = 45).
+// 4 still lets such a job reach MIN_SCORE when the direction is the user's (35 + 0 + 4 + 7 + 5 = 51).
 const LEVEL_POINTS: Record<string, Record<string, number>> = {
-  student: { internship: 20, entry: 8, junior: 4, unclear: 3 },
-  graduate: { entry: 20, junior: 14, internship: 6, unclear: 3 },
+  student: { internship: 25, entry: 10, junior: 5, unclear: 4 },
+  graduate: { entry: 25, junior: 18, internship: 8, unclear: 4 },
 };
 export const levelPoints = (stage: string, level: string) => (LEVEL_POINTS[stage] ?? LEVEL_POINTS.student)[level] ?? 0;
 
@@ -419,8 +419,8 @@ export const APPLY_AUTH: Record<"materials" | "fill", L & { line: L; short: L; d
     short: { zh: "写好简历和答案，表你自己填", en: "We write the resume and answers; you fill in the form" },
     does: { zh: "按岗位改简历、写文字题、把每题的答案列出来给你复制", en: "Tailors the resume, writes the text answers and lists every answer for you to copy" },
     doesNot: { zh: "不打开也不填公司的申请表，不把任何资料交给插件", en: "Does not open or fill the company's form, and hands nothing to the extension" },
-    uses: { zh: "给你的 AI：经历、学校、专业、求职条件、签证身份和是否要担保。改单份简历时不给它邮箱和电话。自愿题的答案不给 AI，只在网页上列给你看。",
-            en: "To your AI: experience, school, major, what you look for, visa status and whether you need sponsorship. It gets no email or phone when tailoring one resume. Your voluntary answers never go to the AI; they are only shown to you on the page." } },
+    uses: { zh: "给你的 AI：经历、学校、专业、求职条件、签证身份和是否要担保。改单份简历时不给它邮箱和电话。存好的自愿题答案不拿给 AI 看，只在网页上列给你。",
+            en: "To your AI: experience, school, major, what you look for, visa status and whether you need sponsorship. It gets no email or phone when tailoring one resume. The voluntary answers on file are not shown to the AI, only to you on the page." } },
   fill: { zh: "生成材料并填表", en: "Prepare materials and fill forms",
     line: { zh: "除了写材料，插件还替你打开申请表、传简历、填答案。你核对后自己点 Submit。", en: "On top of the materials, the extension opens the form, uploads your resume and fills in the answers. You check it and click Submit." },
     short: { zh: "插件再替你填好表，你核对后自己点 Submit", en: "The extension also fills in the form; you check it and click Submit" },

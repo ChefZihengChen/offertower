@@ -1,8 +1,8 @@
 // Work-authorization and sponsorship questions (src/lib/form.ts): a question is answered only when its whole sentence is a
 // known one, so every answer is either right or empty and never the opposite. The table is shared with the extension's tests:
 // fixtures/legal-questions.json, [{label, options?, description?, expect: {need_sponsor, no_sponsor}}], where expect is the
-// right answer ("Yes", "No" or "" for "must stay empty") for a person who needs sponsorship (F-1 OPT) and for one who does not
-// (a citizen). Everyone here is invented.
+// right answer ("Yes", "No" or "" for "must stay empty") for a person who needs sponsorship (F-1 OPT, who may work today) and for one
+// who does not (a citizen). Everyone here is invented.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -125,14 +125,17 @@ test("the company in 'require <company> to sponsor' is the company, not anyone",
 });
 
 test("the time a question asks about decides who can be answered for", () => {
-  const need = PEOPLE[0][1], no = PEOPLE[1][1];
-  // present only: the profile's "needs sponsorship (now or later)" cannot answer; "no need" can
+  const need = PEOPLE[0][1], no = PEOPLE[1][1], h1b = known("h1b", true);
+  // present only: the profile's "needs sponsorship (now or later)" cannot answer, except on F-1 with permission to work: the OPT or CPT is
+  // the permission, so no employer sponsors them today; "no need" can
   for (const label of ["Do you currently require sponsorship?", "Do you require sponsorship at this time?", "Do you need sponsorship right now?"]) {
-    assert.equal(filled({ label }, need), "", label);
+    assert.equal(filled({ label }, h1b), "", label);
+    assert.equal(filled({ label }, need), "No", label);
     assert.equal(filled({ label }, no), "No", label);
   }
   for (const label of ["Are you currently able to work in the US without sponsorship?", "I do not currently require sponsorship"]) {
-    assert.equal(filled({ label }, need), "", label);
+    assert.equal(filled({ label }, h1b), "", label);
+    assert.equal(filled({ label }, need), "Yes", label);
     assert.equal(filled({ label }, no), "Yes", label);
   }
   // future only authorization: only for those with no end date

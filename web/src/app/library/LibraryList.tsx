@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { JobButtonsView } from "@/components/JobButtons";
-import { JobDetail, type ScoreParts } from "@/components/JobDetail";
+import { JobDetail } from "@/components/JobDetail";
+import type { ScoreFit } from "@/lib/score-fit";
 import { Place } from "@/components/Place";
 import { SponsorTag } from "@/components/SponsorTag";
 import { companyWord, realCompany } from "@/components/company";
@@ -237,8 +238,8 @@ function LibraryRowView({ locale, row: r, quota, targets, back, reasons, open, o
   const ownPage = `/jobs/${encodeURIComponent(r.job_key)}${back ? `?back=${encodeURIComponent(back)}` : ""}`;
   return (
     <li data-job-row={r.job_key} data-job-key={r.job_key} data-card={r.cardId ?? undefined} className="rounded-lg border border-slate-200 bg-white transition-[border-color,box-shadow] duration-150 hover:border-slate-300 hover:shadow-[0_1px_2px_rgb(16_24_40/0.04),0_8px_20px_-8px_rgb(16_24_40/0.14)] motion-reduce:transition-none">
-      <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start">
-        <div className="flex min-w-0 flex-1 gap-x-3 gap-y-1 max-sm:flex-col">
+      <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
+        <div className="flex min-w-0 flex-1 gap-x-3 gap-y-1 max-sm:flex-col sm:items-center">
           {!sample && (
             <div className="shrink-0 sm:w-12 sm:text-center" data-score>
               {r.score != null && !r.insufficient ? (
@@ -273,10 +274,11 @@ function LibraryRowView({ locale, row: r, quota, targets, back, reasons, open, o
             <span className="mt-1 inline-block text-sm text-blue-700 underline underline-offset-2">{open ? t("收起 ▴", "Less ▴") : t("详情 ▾", "Details ▾")}</span>
           </button>
         </div>
-        {/* sm:-mt-1: the 32px buttons centred on the 24px line of the company and title. "不合适" stands on the same line, to
-            their left (a link alone under them stood between two lines of text), its top level with theirs, so it stays on the first line
-            also when the buttons' side grows taller ("你的 AI 在做" with its own line under); a sentence under the buttons keeps them in a column */}
-        <div className={`flex shrink-0 flex-col gap-1 sm:-mt-1 ${undecided ? "sm:max-w-md sm:flex-row-reverse sm:items-start sm:gap-4" : "sm:max-w-sm sm:items-end"}`}>
+        {/* from sm up the score, the text and the buttons share one middle line: the row centres all three in the card's
+            height (Zane 12-25), not on the first line of text. "不合适" stands to the buttons' left with its top level with
+            theirs, so the three stay on one line also when the buttons' side grows taller (the reason a press was refused, "你的 AI
+            在做" with its own line under): then the group is centred as a whole. A sentence under the buttons keeps them in a column */}
+        <div className={`flex shrink-0 flex-col gap-1 ${undecided ? "sm:max-w-[22rem] sm:flex-row-reverse sm:items-start sm:gap-4 lg:max-w-md" : "sm:max-w-sm sm:items-end"}`}>
           <JobButtonsView locale={locale} job={job} s={s} sample={sample} className="sm:justify-end" appliedOn={r.appliedOn} />
           {s.stage === "ready" && <p className="text-sm text-slate-600 sm:text-right" data-ready-note>{t("材料写好了，去检查后投递", "Materials are done: check them, then apply")}</p>}
           {undecided && (
@@ -287,7 +289,7 @@ function LibraryRowView({ locale, row: r, quota, targets, back, reasons, open, o
       </div>
       {open && (
         <div id={detail} className="border-t border-slate-100 bg-slate-50 p-4 sm:pl-[4.75rem]">
-          <JobDetail job={r} inRow matched={matched} locale={locale} insufficient={r.insufficient || r.score == null} parts={sample ? null : (r.score_parts as ScoreParts)} />
+          <JobDetail job={r} inRow matched={matched} locale={locale} insufficient={r.insufficient || r.score == null} fit={sample ? null : (r.score_parts as { fit?: ScoreFit }).fit} />
           <p className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
             <Link href={ownPage} className={`inline-flex min-h-10 items-center sm:min-h-0 ${btn.text}`}>{t("在单独的页面打开", "Open on its own page")}</Link>
             {/* the button goes away with the details: the keyboard goes back to the row's own "详情" */}

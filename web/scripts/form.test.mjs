@@ -141,7 +141,9 @@ test("P0-4 the other authorization questions: sponsorship now or later, citizen 
     assert.equal(got(row(label, yn), as("f1_opt", true)).value, "No", label);
     assert.equal(got(row(label, yn), as("citizen", false)).value, "Yes", label);
     assert.equal(got(row(label, yn), as("green_card", null)).value, "Yes", label);
-    assert.ok(mine(got(row(label, yn), as("f1_opt", null))), label);
+    // on F-1 the answer does not wait for the profile's "needs sponsorship": the work permission ends
+    for (const needs of [null, false]) assert.equal(got(row(label, yn), as("f1_opt", needs)).value, "No", label);
+    assert.ok(mine(got(row(label, yn), as("h1b", null))), label);
   }
   const resident = row("Are you a U.S. citizen or permanent resident?", yn);
   assert.equal(got(resident, as("f1_opt")).value, "No");

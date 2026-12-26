@@ -498,8 +498,8 @@ test("sameText: the same phone, e-mail and web address in another form are the s
 const F = await import("../src/lib/form.ts");
 const TABLE = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "fixtures", "legal-questions.json"), "utf8"));
 const PEOPLE = [
-  ["need_sponsor", { authorized: "Yes", sponsor: "Yes" }, F.knownOf({ visa_status: "f1_opt", needs_sponsor: true, resume_header: {} }, { degree: "", grad: "", salary: "", authorized: "Yes", sponsor: "Yes" })],
-  ["no_sponsor", { authorized: "Yes", sponsor: "No" }, F.knownOf({ visa_status: "citizen", needs_sponsor: false, resume_header: {} }, { degree: "", grad: "", salary: "", authorized: "Yes", sponsor: "No" })],
+  ["need_sponsor", { authorized: "Yes", sponsor: "Yes", status: "f1_opt" }, F.knownOf({ visa_status: "f1_opt", needs_sponsor: true, resume_header: {} }, { degree: "", grad: "", salary: "", authorized: "Yes", sponsor: "Yes" })],
+  ["no_sponsor", { authorized: "Yes", sponsor: "No", status: "citizen", free: true }, F.knownOf({ visa_status: "citizen", needs_sponsor: false, resume_header: {} }, { degree: "", grad: "", salary: "", authorized: "Yes", sponsor: "No" })],
 ];
 const webAnswer = (row, k) => {
   const options = row.options ?? ["Yes", "No"];

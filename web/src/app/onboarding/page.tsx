@@ -2,12 +2,12 @@ import path from "node:path";
 import { cookies } from "next/headers";
 import { ensureProfile, requireUser } from "@/lib/auth";
 import { answers as savedAnswers } from "@/lib/answers-server";
-import { getFacts, getProfile, LOCAL_ZONE } from "@/lib/feed";
-import { plan, planView } from "@/lib/interview";
+import { getProfile, LOCAL_ZONE } from "@/lib/feed";
 import { getT } from "@/lib/locale";
 import { oldResume } from "@/lib/old-resume";
 import { titled } from "@/lib/page-title";
 import { missingBasics } from "@/lib/required";
+import { talkView } from "@/lib/setup-run";
 import { setupInputOf } from "@/lib/setup-server";
 import { OnboardingFlow } from "./OnboardingFlow";
 
@@ -16,7 +16,7 @@ export default async function OnboardingPage() {
   const user = await requireUser();
   await ensureProfile(user.id);
   const { locale } = await getT();
-  const [p, facts, input, saved] = await Promise.all([getProfile(user.id), getFacts(user.id), setupInputOf(user.id), savedAnswers.list(user.id, LOCAL_ZONE)]);
+  const [p, talk, input, saved] = await Promise.all([getProfile(user.id), talkView(user.id), setupInputOf(user.id), savedAnswers.list(user.id, LOCAL_ZONE)]);
   const kept = oldResume();
   const lastStep = Number((await cookies()).get("oj_onboarding_step")?.value) || null;
   return (
@@ -24,16 +24,14 @@ export default async function OnboardingPage() {
       <OnboardingFlow
         locale={locale}
         kept={kept && { kind: kept.kind, at: kept.at }}
-        state={{ profile: input!.profile, facts: input!.facts, base: input!.base, interns: input!.interns, grad_hint: input!.grad_hint ?? null,
+        state={{ profile: input!.profile, facts: input!.facts, base: input!.base, interns: input!.interns, grad_hint: input!.grad_hint ?? null, told: input!.told,
           answers: saved.items.map((x) => ({ key: x.key, set: x.set, version: x.version })) }}
-        hasBase={input!.base}
-        done={!!p!.onboarding?.done}
+        talk={talk}
         // a new user's first answer takes the device's time zone with it (after that, only the user changes it)
         zone={missingBasics(p!).length ? "device" : null}
         // the folder the user opens in their AI (this app runs from its web/ folder)
         folder={path.resolve(process.cwd(), "..")}
         lastStep={lastStep}
-        plan={planView(plan(facts, p!.onboarding?.interview ?? {}))}
       />
     </div>
   );

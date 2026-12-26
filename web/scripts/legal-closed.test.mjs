@@ -6,7 +6,7 @@ const F = await import("../src/lib/form.ts");
 
 const known = (visa, needs) => F.knownOf({ visa_status: visa, needs_sponsor: needs, resume_header: { name: "Lin Zhou", email: "lin@example.edu" } },
   { degree: "", grad: "", salary: "", authorized: "Yes", sponsor: needs ? "Yes" : "No" });
-const NEED = known("f1_opt", true), CITIZEN = known("citizen", false);
+const NEED = known("f1_opt", true), H1B = known("h1b", true), CITIZEN = known("citizen", false);
 const YN = ["Yes", "No"];
 const ask = (label, k, { options = YN, section = "", description = "", type, company = "Harborpoint" } = {}) =>
   F.classify([{ id: "q", label, type: type ?? (options.length ? "select" : "text"), required: true, options, section, description }], k, { country: "US", company })[0];
@@ -33,10 +33,12 @@ test("a section title decides: only fixed harmless titles let a legal question b
 
 test("'current' means the present only, like 'currently'", () => {
   for (const label of ["Do you need current sponsorship?", "Will you require current visa sponsorship?"]) {
-    assert.equal(said(label, NEED), "", label);
+    assert.equal(said(label, H1B), "", label);
+    assert.equal(said(label, NEED), /^Will/.test(label) ? "" : "No", label);   // on OPT: no employer sponsors them today; "will you ... current" can be read both ways
     assert.equal(said(label, CITIZEN), "No", label);
   }
-  assert.equal(said("Can you work without current sponsorship?", NEED), "");
+  assert.equal(said("Can you work without current sponsorship?", H1B), "");
+  assert.equal(said("Can you work without current sponsorship?", NEED), "Yes");
   assert.equal(said("Can you work without current sponsorship?", CITIZEN), "Yes");
   assert.equal(said("Will you require current or future sponsorship?", NEED), "Yes");
 });
@@ -85,12 +87,18 @@ test("who the user is never goes to the AI, in any wording, with a list or a tex
 });
 
 test("a work-permit question the rules do not know is the user's, never the AI's", () => {
-  for (const label of ["Are you able to work in the United States?", "Are you legally able to work in the US?", "Are you on an F-1?", "Do you have an EAD?", "Is your I-94 valid?",
-    "Are you a permanent US resident?", "Are you a lawful resident?", "Are you a foreign national?", "Are you an international student?", "Do you have a STEM extension?",
+  for (const label of ["Are you able to work in the United States?", "Are you legally able to work in the US?", "Do you have an EAD?", "Is your I-94 valid?",
+    "Are you a permanent US resident?", "Are you a lawful resident?", "Are you a foreign national?", "Are you an international student?",
     "Do you have the documents to prove you can work in the US?", "What is your residency status?", "Will you need help with your I-9?"]) {
     const r = ask(label, NEED);
     assert.notEqual(r.kind, "ai", label);
     assert.equal(r.value, "", label);
+  }
+  // which status the user holds is the profile's to say (F-1 OPT here), never the AI's
+  for (const [label, v] of [["Are you on an F-1?", "Yes"], ["Do you have a STEM extension?", "No"]]) {
+    const r = ask(label, NEED);
+    assert.equal(r.kind, "profile", label);
+    assert.equal(r.value, v, label);
   }
 });
 

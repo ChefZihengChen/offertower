@@ -62,7 +62,7 @@ test("saved answers: the page, the AI, the form and the hand-over to the extensi
   const post = (p, body) => page(p, { method: "POST", body: JSON.stringify(body) });
   const list = async () => (await (await page("/api/answers")).json());
   const item = async (key) => (await list()).items.find((i) => i.key === key);
-  const log = async () => (await (await get(`${base}/api/guard/log?days=3650`)).json()).items;
+  const log = async (n = 1) => (await (await get(`${base}/api/guard/log?days=3650&page=${n}`)).json()).items;
 
   // ---- a profile, two facts, and a wanted job whose form asks the common questions
   assert.equal((await post("/api/dev/tools", { action: "sample_profile" })).status, 200);
@@ -237,6 +237,26 @@ test("saved answers: the page, the AI, the form and the hand-over to the extensi
   assert.equal(badSal.status, 422);
   const badBody = await badSal.json();
   assert.deepEqual([badBody.error, /太小了/.test(badBody.whyL.zh), /too small/.test(badBody.whyL.en)], ["bad_value", true, true]);
+  // the user's own rule, from their AI: saved at once in their words, only what they said, without handing the figures back
+  const rule = async (name, body) => oj("answers", "set", draft(name, { key: "salary", mode: "range", version: (await item("salary")).version, ...body }));
+  for (const body of [{ at: 75, said: "期望薪资按原帖范围的中位数填" }, { at: 50, adjust: 5, said: "期望薪资填中位数再减 5%" }, { at: 50, adjust: 10, said: "期望薪资按原帖范围的中位数填" }, { at: 50, floor: 90000, period: "year", said: "期望薪资按原帖范围的中位数填" },
+    { at: 50, fallback: "fixed", min: 125000, period: "year", said: "按中位数填，原帖没写就填 12 万一年" }]) {
+    r = await rule("a20.json", body);
+    assert.deepEqual([r.code, r.out.code], [2, "not_in_said"], JSON.stringify(body));
+  }
+  r = await rule("a20.json", { at: 50, floor: 130000, fallback: "fixed", min: 120000, period: "year", said: "按中位数填，不低于 13 万，原帖没写就填 12 万一年" });
+  assert.deepEqual([r.code, r.out.code], [2, "bad_value"], "a figure for postings with no range under their own floor");
+  r = await rule("a21.json", { at: 50, fallback: "fixed", min: 120000, period: "year", said: "期望薪资按原帖范围的中位数填，原帖没写就填 12 万一年" });
+  assert.deepEqual([r.code, r.out.changed.salary, r.out.changed.figures_hidden], [0, { mode: "range", at: 50, has_floor: false, fallback: "fixed" }, true]);
+  assert.ok(!JSON.stringify(r.out).includes("120"), "the figure is not handed back");
+  const ruled = q(await handoff(), "Desired salary");
+  assert.deepEqual([ruled.value, ruled.source, ruled.check], ["120000", "memory", "memory"], "the median of $100,000-$140,000, yellow");
+  assert.match(await (await page(`/apply/${card}`)).text(), /按你定的规则取原帖范围的中位数|By your own rule, this is the median/);
+  assert.match(await (await page("/settings")).text(), /原帖范围的中位数；原帖没写范围时填每年|the median of the posted range; when no range is posted/);
+  // and on the page: another place, with a floor
+  sal = await item("salary");
+  assert.equal((await post("/api/answers", { action: "set", key: "salary", mode: "range", at: "100", adjust: "5", floor: "", fallback: "self", min: "", max: "", period: "year", version: sal.version })).status, 200);
+  assert.equal(q(await handoff(), "Desired salary").value, "147000");
   // the salary "always mine": the question is the user's again; and agreeing to the default is the old behaviour
   sal = await item("salary");
   assert.equal((await post("/api/answers", { action: "set", key: "salary", mode: "self", version: sal.version })).status, 200);
@@ -248,7 +268,7 @@ test("saved answers: the page, the AI, the form and the hand-over to the extensi
   assert.deepEqual([back.value, back.source, back.check], ["110000", "salary", undefined]);
 
   // ---- the AI log: one line for each action, no answer in it; the AI's change can be taken back, the user's later change stays
-  const lines = (await log()).filter((i) => /^answers_/.test(i.action));
+  const lines = [...await log(), ...await log(2)].filter((i) => /^answers_/.test(i.action));
   assert.ok(["answers_set", "answers_list", "answers_reveal"].every((a) => lines.some((i) => i.action === a)), lines.map((i) => i.action).join());
   // each save names its kind by number (answers:3 is the third kind), never the answer
   const parts = lines.filter((i) => i.action === "answers_set" && i.result === "ok").map((i) => i.part);

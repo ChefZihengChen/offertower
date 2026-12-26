@@ -39,7 +39,7 @@ export function ApplyAuthForm({ locale, value, chosen }: { locale: Locale; value
             <input {...radio(k)} aria-label={APPLY_AUTH[k][locale]} aria-describedby={`apply-auth-${k}`} className="mt-1" />
             <span>
               <span className="font-medium">{APPLY_AUTH[k][locale]}</span>
-              {k === value && v === null && <>{" "}<span className="ml-1 text-xs text-slate-500">{t("（还没选，先按这个）", "(not chosen yet; used for now)")}</span></>}
+              {k === value && v === null && <>{" "}<span className="ml-1 text-xs text-slate-500">{t("（还没选，先按这个）", "(this is how it works until you choose)")}</span></>}
               <span id={`apply-auth-${k}`} className="mt-0.5 block text-slate-600">{APPLY_AUTH[k].line[locale]}</span>
               {k === "fill" && shown === "fill" && <span data-upload-note className="mt-1 block text-xs text-amber-800">{APPLY_AUTH_UPLOAD_NOTE[locale]}</span>}
             </span>
@@ -79,7 +79,7 @@ export function ApplyAuthAsk({ locale, value, chosen }: { locale: Locale; value:
           <label key={k} className="flex cursor-pointer items-start gap-2.5 text-sm">
             <input {...radio(k)} className="mt-1" />
             <span><span className="font-medium">{APPLY_AUTH[k][locale]}</span>
-              {k === value && v === null && <>{" "}<span className="ml-1 text-xs text-slate-500">{t("（还没选，先按这个）", "(not chosen yet; used for now)")}</span></>}
+              {k === value && v === null && <>{" "}<span className="ml-1 text-xs text-slate-500">{t("（还没选，先按这个）", "(this is how it works until you choose)")}</span></>}
               <span className="block text-slate-600">{APPLY_AUTH[k].short[locale]}</span>
               {k === "fill" && shown === "fill" && <span className="mt-0.5 block text-xs text-amber-800">{APPLY_AUTH_UPLOAD_NOTE[locale]}</span>}</span>
           </label>

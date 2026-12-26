@@ -2,11 +2,18 @@
 // Hispanic or Latino, veteran or military status, disability, LGBTQ+), kept in profiles.onboarding.voluntary_answers. No imports and no
 // server-only, so the profile page, the form rules (lib/form.ts) and the tests all read the same lists.
 //
-// Privacy: these answers are the user's alone. They are never returned to the user's own AI (`profile get`, `task get`),
-// never written to a log or an event, and the AI cannot set them (lib/profile-save.ts refuses `fromAgent`). A value that
-// was never saved counts as "decline".
+// Privacy (changed by the product owner on 2026-12-25: a user who sets up by talking should not have to change to the page for these): the user may answer them on the
+// page or in the chat with their AI. What is said in the chat passes through that AI, so it says VOLUNTARY_NOTICE first, and every question can be declined.
+// What is saved is never handed back to an AI (`profile get`, `task get`), whichever way it came in, and never written to a log or an event. A value
+// that was never saved counts as "decline". They are used for one thing: filling in application forms.
 
 type L = { zh: string; en: string };
+
+/** Said by the user's AI before the first of these questions, and in the skill (.agents/skills/oj-start/cards.md) word for word. */
+export const VOLUNTARY_NOTICE: L = {
+  zh: "接下来是美国申请表最后常见的 6 道自愿题（性别、种族、是否拉丁裔、退伍军人、残障、LGBTQ+）。先说清楚：在这里答，答案会经过你正在用的 AI；存下来只在这台电脑上，只用来填申请表。每一题都可以选「不想回答」。不想让 AI 知道，就到网页上自己点，那样我看不到。",
+  en: "Next are the 6 voluntary questions US forms often end with (gender, race, Hispanic or Latino, veteran, disability, LGBTQ+). To be clear: what you answer here passes through the AI you are using; it is then kept on this computer only and used only to fill in application forms. You can choose \"Prefer not to say\" for every one. If you would rather your AI did not know, click them on the web page instead: I cannot see those.",
+};
 
 export const VOLUNTARY_KEYS = ["gender", "race", "hispanic", "veteran", "disability", "lgbtq"] as const;
 export type VoluntaryKey = (typeof VOLUNTARY_KEYS)[number];
@@ -14,7 +21,7 @@ export type VoluntaryAnswers = Record<VoluntaryKey, string>;
 
 const DECLINE: L = { zh: "不愿透露", en: "Prefer not to say" };
 
-/** Every question with its closed list of allowed values, in the order the profile page shows them ("decline" first). */
+/** Every question with its closed list of allowed values, in the order they are asked ("decline" first). */
 export const VOLUNTARY: Record<VoluntaryKey, { label: L; values: Record<string, L> }> = {
   gender: { label: { zh: "性别", en: "Gender" }, values: {
     decline: DECLINE, female: { zh: "女", en: "Female" }, male: { zh: "男", en: "Male" }, non_binary: { zh: "非二元", en: "Non-binary" } } },
@@ -50,7 +57,7 @@ export function voluntaryOf(onboarding: unknown): VoluntaryAnswers {
   return out;
 }
 
-/** A change from the profile page: an object with some of the keys. Returns the merged full set, or null when anything
+/** A change (from the page, or from the user's AI with what the user said): an object with some of the keys. Returns the merged full set, or null when anything
  *  in it is not allowed (an unknown key or value refuses the whole change). The merge is done here, not in SQL: the
  *  database merges only the top level of onboarding, so a nested object would be replaced whole. */
 export function mergeVoluntary(current: unknown, change: unknown): VoluntaryAnswers | null {

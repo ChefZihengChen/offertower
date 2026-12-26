@@ -9,7 +9,7 @@ import { refreshView } from "@/lib/refresh";
 import { applyAuth, applyAuthChosen } from "@/lib/apply-auth";
 import { f1Work } from "@/lib/work-auth";
 import { legalFillOf } from "@/app/apply/form-pack";
-import { VOLUNTARY_KEYS, voluntaryOf } from "@/lib/voluntary";
+import { voluntaryOf } from "@/lib/voluntary";
 import { guard } from "@/lib/guard";
 import { aiTools } from "@/lib/tailor-run";
 import { ApplyAuthForm } from "@/components/ApplyAuthChoice";
@@ -70,7 +70,9 @@ export default async function Settings() {
   const open = readOpen(jar.get(SETTINGS_OPEN)?.value);
   const at = (id: string) => ({ id, open: open.includes(id), heading: "h3" as const });
   const auth = applyAuth(p.onboarding), legal = legalFillOf(p);
-  const answers = VOLUNTARY_KEYS.length + [legal.authorized, legal.sponsor].filter(Boolean).length;
+  // only what the user chose counts as set: a voluntary question they never chose is still filled "decline to answer" on forms, but it is not one of theirs yet
+  // (the reminder above lists it as still to answer, lib/setup.ts)
+  const answers = voluntaryAnswered(p.onboarding).length + [legal.authorized, legal.sponsor].filter(Boolean).length;
   // the two questions every form asks that the user has not answered yet (a blank left on purpose, because the status
   // means the user answers it on the form, is an answer): said in amber, and the section starts open
   const sep = t("、", ", ");
@@ -102,7 +104,7 @@ export default async function Settings() {
           <Section {...at("apply-auth")} title={t("投递授权", "What you let it do")} summary={APPLY_AUTH[auth][locale]}>
             {/* the earlier name of this place: old links still land here */}
             <span id="apply-style" />
-            <p className={about}>{t("你允许 AI 和插件替你做到哪一步？随时能改，马上生效。只有你能在这里改，你的 AI 改不了。", "How far may your AI and the extension go for you? Change it any time; it takes effect at once. Only you can change it here, not your AI.")}</p>
+            <p className={about}>{t("你允许 AI 和插件替你做到哪一步？随时能改，马上生效。也可以跟你的 AI 说；要它多做一步时，电脑会弹小窗，你本人点「允许」才算。", "How far may your AI and the extension go for you? Change it any time; it takes effect at once. You can also tell your AI; for it to do more than now, a window opens on your computer and only your own click on Allow counts.")}</p>
             <ApplyAuthForm locale={locale} value={auth} chosen={applyAuthChosen(p.onboarding)} />
           </Section>
           {/* the summary says how many, never the answers themselves: they are nobody else's to read over the shoulder */}

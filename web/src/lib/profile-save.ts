@@ -8,7 +8,7 @@ import { checkSoon } from "@/lib/refresh";
 import { headerProblem, missingRequired, timeZoneOf } from "@/lib/required";
 import { mergeVoluntary } from "@/lib/voluntary";
 import { mergeSetup, voluntaryAnswered } from "@/lib/setup";
-import { applyAuth, isApplyAuth } from "@/lib/apply-auth";
+import { applyAuth, applyAuthChosen, isApplyAuth } from "@/lib/apply-auth";
 import { f1Work, isF1Work } from "@/lib/work-auth";
 
 const bad = (error: string) => NextResponse.json({ error }, { status: 400 });
@@ -80,7 +80,8 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
   // There is no daily goal any more (DEC-017): a value sent for it (an old skill, an old page) is left out, and the answer says so.
   // profiles.daily_limit stays in old data and is never read or written.
   const ignored = ["daily_limit", "pref_view"].filter((k) => k in b);
-  // How far the app and the user's AI may go when applying: only the user, on the web page, sets it. The older
+  // How far the app and the user's AI may go when applying: the user's pick, from the web page or through lib/apply-auth-cmd.ts (`profile auth`: what
+  // may be said in the chat, and what needs the user's own click). An AI's `profile set` never carries it. The older
   // apply_style (fast, careful, hands_off) is no longer written; one already stored is read by applyAuth() until the user saves this.
   if ("apply_style" in b) return bad("bad_apply_style");
   if ("apply_auth" in b) {
@@ -104,9 +105,8 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
     fetchNow = b.fetch_jobs === "now";
   }
   if ("voluntary_answers" in b) {
-    // The user's own answers to voluntary form questions: the page may change them (one key or several, the rest stay),
-    // the user's AI may not (nor read them). Any value outside the closed lists refuses the whole save.
-    if (opts.fromAgent) return bad("bad_request");
+    // The user's own answers to voluntary form questions, from the page or from what they told their AI (one key or several, the rest stay). The AI is
+    // never told what is on file (lib/voluntary.ts). Any value outside the closed lists refuses the whole save.
     const was = (await getProfile(userId))?.onboarding;
     const merged = mergeVoluntary(was, b.voluntary_answers);
     if (!merged) return bad("bad_voluntary");
@@ -116,9 +116,7 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
   }
   if ("setup" in b) {
     // onboarding questions passed by ("skip": asked no more, reminded on the profile and settings pages) or left to each form ("self"), from the
-    // page or from the user's AI when the user said so. The voluntary questions and the apply permission are the page's alone.
-    const c = b.setup && typeof b.setup === "object" ? Object.keys(b.setup as object) : [];
-    if (opts.fromAgent && c.some((k) => k.startsWith("voluntary.") || k === "apply_auth")) return bad("user_only");
+    // page or from the user's AI when the user said so; "done": looked through and fine as it is.
     const merged = mergeSetup((await getProfile(userId))?.onboarding, b.setup);
     if (!merged) return bad("bad_setup");
     onb.setup = merged;
@@ -190,7 +188,7 @@ export async function saveProfile(userId: string, b: Record<string, unknown>, op
   if ((!missing.length && was[0]?.was_not) || fetchNow) checkSoon();
   return NextResponse.json({ ok: true, missing: missing.map((m) => m.key), onboarded: !missing.length, timezone: p.timezone, locale: p.locale,
     fetch_jobs: p.onboarding?.fetch_jobs ?? null,
-    apply_auth: applyAuth(p.onboarding), f1_work: f1Work(p.onboarding), email_alerts: p.onboarding?.email_alerts ?? null, resume_gpa: p.onboarding?.resume_gpa === true,
+    apply_auth: applyAuth(p.onboarding), apply_auth_chosen: applyAuthChosen(p.onboarding), f1_work: f1Work(p.onboarding), email_alerts: p.onboarding?.email_alerts ?? null, resume_gpa: p.onboarding?.resume_gpa === true,
     notice_read_at: p.onboarding?.notice_read_at ?? null,
     ...(Object.keys(unknownValues).length ? { not_saved_values: unknownValues, not_saved_note: "These values are not ones the app knows, so they were left out; the rest was saved. Use the lists in `profile get` (allowed)." } : {}),
     ...(opts.fromAgent && assumedUs ? { phone_note: "The phone had no country code, so it was saved as a US number (+1). If it is not a US number, send it again with + and the country code." } : {}),
