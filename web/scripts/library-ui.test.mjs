@@ -49,6 +49,14 @@ test("the words of the old pages appear nowhere in the pages (the test tools and
   for (const gone of ["app/today/TodayView.tsx", "app/today/Preview.tsx", "components/LiveQuota.tsx", "app/profile/ProfileSections.tsx"]) assert.equal(fs.existsSync(path.join(SRC, gone)), false, gone);
 });
 
+test("no page says that the match score is put on another scale, or works with the number before it", () => {
+  for (const [rel, text] of [...files("app"), ...files("components")]) {
+    assert.doesNotMatch(text, /curveScore|parts\.raw|各项合计|换算后显示|开平方|parts add up|square root|easier-to-read scale/, rel);
+  }
+  const skills = path.join(WEB, "..", ".agents", "skills");
+  for (const d of fs.readdirSync(skills)) assert.doesNotMatch(fs.readFileSync(path.join(skills, d, "SKILL.md"), "utf8"), /开平方|直观的刻度|curveScore/, d);
+});
+
 test("every item that moved from the profile to the settings page keeps its old link", () => {
   const moved = fs.readFileSync(path.join(SRC, "app", "profile", "MovedHash.tsx"), "utf8");
   const settings = fs.readFileSync(path.join(SRC, "app", "settings", "page.tsx"), "utf8");
