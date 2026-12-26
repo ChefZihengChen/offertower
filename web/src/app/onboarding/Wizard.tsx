@@ -423,7 +423,7 @@ function Salary({ locale, busy, answer }: { locale: Locale; busy: boolean; answe
   const t = tFor(locale);
   const [open, setOpen] = useState<"range" | "fixed" | null>(null);
   const [f, setF] = useState<SalaryDraft>(() => ({ ...salaryDraft(null), mode: "range" }));
-  const box = "w-32 rounded-md border border-slate-300 px-3 py-2 text-sm";
+  const box = "w-36 rounded-md border border-slate-300 px-3 py-2 text-sm";
   const next = "rounded-md bg-blue-700 px-4 py-2 text-sm text-white disabled:opacity-40";
   const way = (data: string, on: boolean, name: string, line: string, pick: () => void) => (
     <button type="button" disabled={busy} data-choice={data} aria-pressed={data === "range" || data === "fixed" ? on : undefined} onClick={pick} className={`min-h-11 rounded-md border px-4 py-2 text-left text-sm ${option(on)}`}>
@@ -441,7 +441,7 @@ function Salary({ locale, busy, answer }: { locale: Locale; busy: boolean; answe
       </div>
       {open === "range" && (
         <form className="mt-3 space-y-3 text-sm" onSubmit={(e) => { e.preventDefault(); answer("salary", salaryBody(f), t(`记下了：${draftText(f).zh}。`, `Saved: ${draftText(f).en}.`)); }}>
-          <Rule locale={locale} v={f} set={(x) => setF({ ...f, ...x })} />
+          <Rule flush locale={locale} v={f} set={(x) => setF({ ...f, ...x })} />
           <button disabled={busy || !f.at.trim() || (f.fallback === "fixed" && !f.min)} className={next}>{t("下一题", "Next")}</button>
         </form>
       )}

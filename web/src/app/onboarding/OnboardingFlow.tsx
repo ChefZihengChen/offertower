@@ -58,7 +58,7 @@ export function OnboardingFlow({ locale, kept: kept0, state, talk: talk0, zone, 
               <li key={n} className="flex-1">
                 <button type="button" onClick={() => setStep((i + 1) as Step)} aria-current={step === i + 1 ? "step" : undefined} data-step={i + 1} className="block w-full text-left">
                   <span className={`block h-1.5 rounded-full ${marks[i] ? "bg-emerald-600" : i + 1 === step ? "bg-blue-700" : "bg-slate-200"}`} />
-                  <span className={`mt-1 block text-xs ${step === i + 1 ? "font-semibold text-slate-900" : "text-slate-600 underline"}`}>{marks[i] ? "✓ " : ""}{i + 1} <span className="sm:hidden">{short[i]}</span><span className="max-sm:hidden">{n}</span></span>
+                  <span className={`mt-1 block text-xs ${step === i + 1 ? "font-semibold text-slate-900" : "text-slate-600 underline"}`}>{marks[i] ? "✓ " : ""}{/* on a phone the tick stands for the number: with both, the English names take two lines */}<span className={marks[i] ? "max-sm:hidden" : ""}>{i + 1} </span><span className="sm:hidden">{short[i]}</span><span className="max-sm:hidden">{n}</span></span>
                 </button>
               </li>
             ))}
@@ -87,7 +87,7 @@ export function OnboardingFlow({ locale, kept: kept0, state, talk: talk0, zone, 
               </div>
             )}
             <TalkStatus locale={locale} talk={talk} />
-            {!all && told && talk.view.base && !talk.view.busy && <p role="status" data-base-ready className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-950">{t("✓ 底稿简历写好了。答完这几题再看也行：", "✓ Your base resume is ready. You can finish these first: ")}<Link href="/profile#resume" className="font-medium underline">{t("看我的简历", "open my resume")}</Link></p>}
+            {!all && told && talk.view.base && !talk.view.busy && <p role="status" data-base-ready className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-950">{t("✓ 底稿简历写好了。答完这几题再看也行：", "✓ Your base resume is ready. You can finish these first: ")}<Link href="/profile#resume" className="whitespace-nowrap font-medium underline">{t("看我的简历", "open my resume")}</Link></p>}
             <Wizard key="forms" locale={locale} initial={s} zoneFirst={zone} onState={setS} parts={FORMS} onNext={!told ? () => setStep(3) : undefined} nextWords={t("回去把经历聊完", "Go back to your experience")} />
           </div>
         )}
@@ -222,7 +222,7 @@ function WhatNext({ locale, base }: { locale: Locale; base: boolean }) {
       <h1 className="text-xl font-semibold">{t("建档完成", "You are set up")}</h1>
       <ol className="mt-2 list-decimal space-y-1.5 pl-5">
         <li>{base ? t("底稿简历写好了，先看一眼有没有要改的。", "Your base resume is ready: have a look and change what you like.") : t("底稿简历还在写，写好会出现在「我的档案」的「简历」里。", "Your base resume is still being written. It will be under Resume in your profile.")}{" "}
-          <Link href="/profile#resume" className="font-medium underline">{t("看我的简历", "Open my resume")}</Link></li>
+          <Link href="/profile#resume" className="whitespace-nowrap font-medium underline">{t("看我的简历", "Open my resume")}</Link></li>
         <li>{t("去岗位库挑岗位，点【定制材料】：按这个岗位改写简历、备好申请表的答案。你检查之后自己提交。", "Pick a job in the library and press \"Tailor materials\": your resume is tailored to it and the form answers are prepared. You check them and submit yourself.")}</li>
         <li>{t("以后想补经历或改答案，在「我的档案」「设置」里改，或者直接告诉你的 AI。", "To add experience or change an answer later, use your profile and settings, or just tell your AI.")}</li>
       </ol>

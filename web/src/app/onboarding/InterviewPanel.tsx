@@ -67,7 +67,7 @@ export function InterviewProgress({ locale, plan, asked, compact }: { locale: Lo
   if (compact) {
     return (
       <details className="rounded-lg border border-slate-200 px-3 py-2 text-sm">
-        <summary className="cursor-pointer select-none text-slate-700">{t("聊到哪了", "Where we are")}：{progressLine(locale, plan)}</summary>
+        <summary className="cursor-pointer select-none text-slate-700">{t("聊到哪了：", "Where we are: ")}{progressLine(locale, plan)}</summary>
         <Items locale={locale} plan={plan} asked={asked} />
       </details>
     );

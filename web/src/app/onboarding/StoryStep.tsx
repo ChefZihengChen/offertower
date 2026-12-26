@@ -145,9 +145,9 @@ function Question({ locale, talk, ask: a, about }: { locale: Locale; talk: Talk;
         placeholder={a.target === "languages" ? t("各到什么程度？没列出来的也写在这里", "How well? Add others here") : a.options?.length ? t("勾了的在哪用过？没勾的可以在这里补", "Where did you use them? Add others here") : t("想到什么写什么", "Whatever comes to mind")} />
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
         <button disabled={busy || !words} data-say className={btn.primary}>{busy ? t("正在存…", "Saving…") : t("下一题", "Next")}</button>
-        <button type="button" data-none disabled={busy} onClick={() => void go({ action: "say", id: a.id, none: true })} className={btn.text}>{nothing}</button>
-        {item && <button type="button" data-enough-one disabled={busy} onClick={() => void go({ action: "enough", what: a.target })} className={btn.text}>{t("这段没更多了", "Nothing more on this one")}</button>}
-        <button type="button" data-enough-all disabled={busy} onClick={() => void go({ action: "enough", what: "all" })} className={`sm:ml-auto ${btn.text}`}>{t("够了，直接写简历", "That's enough, write my resume")}</button>
+        <button type="button" data-none disabled={busy} onClick={() => void go({ action: "say", id: a.id, none: true })} className={`text-sm ${btn.text}`}>{nothing}</button>
+        {item && <button type="button" data-enough-one disabled={busy} onClick={() => void go({ action: "enough", what: a.target })} className={`text-sm ${btn.text}`}>{t("这段没更多了", "Nothing more on this one")}</button>}
+        <button type="button" data-enough-all disabled={busy} onClick={() => void go({ action: "enough", what: "all" })} className={`text-sm sm:ml-auto ${btn.text}`}>{t("够了，直接写简历", "That's enough, write my resume")}</button>
       </div>
       {err && <p role="alert" className="mt-3 rounded-md bg-rose-50 p-3 text-sm text-rose-800">{err}</p>}
     </form>

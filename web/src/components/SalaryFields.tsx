@@ -17,8 +17,9 @@ export function draftText(d: SalaryDraft) {
   return ruleText({ mode: "range", at: Number(d.at.replace(/[%\s]/g, "")), adjust: n(d.adjust), floor: n(d.floor), period: d.period, fallback: d.fallback, min: n(d.min), max: n(d.max) });
 }
 
-const box = "mt-1 flex flex-wrap items-end gap-x-2 gap-y-2 pl-6";
-const small = "block text-xs text-slate-600";
+const row = "mt-1 flex flex-wrap items-end gap-x-2 gap-y-2";
+const box = `${row} pl-[21px]`;   // under a radio button: in line with its words
+const small = "mb-1 block text-xs text-slate-600";
 
 /** The boxes for a figure of the user's own (min, max, per year or hour). */
 function Figures({ locale, v, set, unit = false }: { locale: Locale; v: SalaryDraft; set: (x: Partial<SalaryDraft>) => void; /** the unit is chosen elsewhere: say it here */ unit?: boolean }) {
@@ -26,22 +27,23 @@ function Figures({ locale, v, set, unit = false }: { locale: Locale; v: SalaryDr
   const usd = !unit ? t("美元", "USD") : v.period === "hour" ? t("美元/小时", "USD per hour") : t("美元/年", "USD per year");
   return (
     <>
-      <label className="block w-40"><span className={small}>{t(`最低（${usd}）`, `From (${usd})`)}</span><input className={field} inputMode="numeric" placeholder={v.period === "hour" ? "45" : "90,000"} value={v.min} onChange={(e) => set({ min: e.target.value })} /></label>
-      <label className="block w-32"><span className={small}>{t("最高（可不填）", "To (optional)")}</span><input className={field} inputMode="numeric" value={v.max} onChange={(e) => set({ max: e.target.value })} /></label>
+      <label className="block w-36"><span className={small}>{t(`最低（${usd}）`, `From (${usd})`)}</span><input className={field} inputMode="numeric" placeholder={v.period === "hour" ? "45" : "90,000"} value={v.min} onChange={(e) => set({ min: e.target.value })} /></label>
+      <label className="block w-28"><span className={small}>{t("最高（可不填）", "To (optional)")}</span><input className={field} inputMode="numeric" value={v.max} onChange={(e) => set({ max: e.target.value })} /></label>
     </>
   );
 }
 function Per({ locale, v, set }: { locale: Locale; v: SalaryDraft; set: (x: Partial<SalaryDraft>) => void }) {
   const t = tFor(locale);
   return (
-    <label className="block w-28"><span className={small}>{t("按", "Per")}</span>
+    <label className="block w-24"><span className={small}>{t("按", "Per")}</span>
       <select className={field} value={v.period} onChange={(e) => set({ period: e.target.value === "hour" ? "hour" : "year" })}>
         <option value="year">{t("年", "year")}</option><option value="hour">{t("小时", "hour")}</option></select></label>
   );
 }
 
-/** The user's own rule: where in the posted range, a few percent more or less, a floor, and what to do when no range is posted; with an example worked out. Onboarding shows it under a choice of its own. */
-export function Rule({ locale, v, set }: { locale: Locale; v: SalaryDraft; set: (x: Partial<SalaryDraft>) => void }) {
+/** The user's own rule: where in the posted range, a few percent more or less, a floor, and what to do when no range is posted; with an example worked out. Onboarding shows it under a choice of its own (flush: from the left edge, where its choices and its button stand). */
+export function Rule({ locale, v, set, flush = false }: { locale: Locale; v: SalaryDraft; set: (x: Partial<SalaryDraft>) => void; flush?: boolean }) {
+  const line = flush ? row : box;
   const t = tFor(locale);
   // "my own percentage" stays chosen while a number is typed, also when it passes one that has a name (50)
   const [own, setOwn] = useState(!PLACES_IN_RANGE.some((p) => String(p.at) === v.at));
@@ -52,7 +54,7 @@ export function Rule({ locale, v, set }: { locale: Locale; v: SalaryDraft; set: 
   const ok = Number.isInteger(at) && at >= 0 && at <= 100 && Number.isInteger(adjust) && adjust >= -50 && adjust <= 100 && (floor === undefined || floor > 0);
   return (
     <div className="space-y-2" data-salary-rule>
-      <div className={box}>
+      <div className={line}>
         <label className="block w-56"><span className={small}>{t("取原帖范围的", "In the posted range, take")}</span>
           <select className={field} data-salary-at value={own ? "own" : v.at} onChange={(e) => { const mine = e.target.value === "own"; setOwn(mine); set({ at: mine ? "" : e.target.value }); }}>
             {PLACES_IN_RANGE.map((p) => <option key={p.at} value={p.at}>{p.name[locale]}</option>)}
@@ -64,20 +66,20 @@ export function Rule({ locale, v, set }: { locale: Locale; v: SalaryDraft; set: 
         <label className="block w-44"><span className={small}>{t("再加减 %（可不填）", "Add or take off % (optional)")}</span>
           <input className={field} data-salary-adjust placeholder={t("如 5 或 -5", "e.g. 5 or -5")} value={v.adjust} onChange={(e) => set({ adjust: e.target.value })} /></label>
       </div>
-      <div className={box}>
+      <div className={line}>
         <label className="block w-44"><span className={small}>{t("不低于（美元，可不填）", "Never below (USD, optional)")}</span>
           <input className={field} data-salary-floor inputMode="numeric" value={v.floor} onChange={(e) => set({ floor: e.target.value })} /></label>
         {/* one unit for the floor and the figure below: asked beside the first of them that is filled in */}
         {floored && <Per locale={locale} v={v} set={set} />}
       </div>
-      <div className={box}>
+      <div className={line}>
         <label className="block w-56"><span className={small}>{t("原帖没写范围时", "When no range is posted")}</span>
           <select className={field} data-salary-fallback value={v.fallback} onChange={(e) => set({ fallback: e.target.value === "fixed" ? "fixed" : "self" })}>
             <option value="self">{t("留给我自己填", "Leave it for me")}</option><option value="fixed">{t("填我自己的数字", "Use my own figure")}</option></select></label>
         {v.fallback === "fixed" && <Figures locale={locale} v={v} set={set} unit={floored} />}
         {v.fallback === "fixed" && !floored && <Per locale={locale} v={v} set={set} />}
       </div>
-      {ok && <p className="pl-6 text-xs text-slate-600" data-salary-example>{(() => {
+      {ok && <p className={`${flush ? "" : "pl-[21px] "}text-xs text-slate-600`} data-salary-example>{(() => {
         const r = ruleFigure(lo, hi, hourly ? "hour" : "year", { at, adjust, floor }), place = placeText({ at, adjust });
         const range = `${dollars(lo)}–${dollars(hi)}`;
         return t(`例：原帖写 ${range}，会填 ${dollars(r.n)}（${r.floored ? "不低于你设的数" : place.zh}）。`, `Example: for a posted ${range}, the form says ${dollars(r.n)} (${r.floored ? "the least you set" : place.en}).`);
