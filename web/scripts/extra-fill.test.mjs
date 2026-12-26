@@ -693,7 +693,7 @@ const viewNow = async () => X.extraView(await S.readState(), { running: false, a
 const lineOf = async (over = {}) => { const { extraLine } = await import("../src/lib/refresh-core.mjs"); const v = await viewNow(); return extraLine({ note: null, swapped: 0, now: Date.now(), extra: { ...v, ...over } }, (zh) => zh); };
 
 test("part of the jobs went in, then the next try cannot reach the source: it is still 'some are in' (not 'did not download'); a day old part is not", async () => {
-  await reset({ extraPromptDay: today(), extraRetryDay: today(), extraRetries: 0, extraProblem: "partial", extraFails: 1, extraOkAt: Date.now() - 600_000, extraAdded: 9490, extraInDay: today(), extraDueAt: Date.now() - 1000, extraFirstDoneAt: null });
+  await reset({ extraPromptDay: today(), extraRetryDay: today(), extraRetries: 0, extraProblem: "partial", extraFails: 1, extraOkAt: Date.now(), extraAdded: 9490, extraInDay: today(), extraDueAt: Date.now() - 1000, extraFirstDoneAt: null });
   const was = process.env.OJ_EXTRA_BASE;
   process.env.OJ_EXTRA_BASE = "http://127.0.0.1:9";                 // nobody answers
   try {
