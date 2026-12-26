@@ -17,8 +17,8 @@ export const skippedRun = (r: LastRun) => r.closed !== true && (r.skipped === tr
  *  answer says so (`closed: true`); an older answer without it keeps the words it had. */
 export const closedRun = (r: LastRun) => r.closed === true;
 /** What a sync cut short by closing the app means, the same on Applications, in the settings and in the AI record (guard-text.ts). */
-export const closedRunText = (t: T) => t("同步到一半时 Open JobHunt 被关掉了，这次没同步完，什么都没改；下次同步会补上",
-  "Open JobHunt was closed partway through, so this sync didn't finish and nothing changed; the next sync catches up");
+export const closedRunText = (t: T) => t("同步到一半时 OfferTower 被关掉了，这次没同步完，什么都没改；下次同步会补上",
+  "OfferTower was closed partway through, so this sync didn't finish and nothing changed; the next sync catches up");
 /** caughtUp: why the last run was a catch-up ("missed": the computer was off at the time; "paused": the page was not opened
  *  for a long while). A plain true from an older answer means one of the two.
  *  connected: a tool was picked and its first sync worked; schedule: the daily background check is on. Optional until the

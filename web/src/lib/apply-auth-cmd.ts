@@ -38,9 +38,9 @@ export async function askApplyAuth(userId: string, value: unknown): Promise<Auth
   const zh = p?.locale !== "en", level = APPLY_AUTH.fill;
   state.open = true;
   const answer = await askInWindow({
-    title: "Open JobHunt",
+    title: "OfferTower",
     text: zh ? `对话里的 AI 想把「投递授权」从「${APPLY_AUTH[now].zh}」改成「${level.zh}」。\n\n改了以后：${level.line.zh}\n\n是你自己要改的，才点「允许」。`
-      : `The AI in your chat wants to change what Open JobHunt may do from "${APPLY_AUTH[now].en}" to "${level.en}".\n\nAfter that: ${level.line.en}\n\nPress Allow only if this is what you asked for.`,
+      : `The AI in your chat wants to change what OfferTower may do from "${APPLY_AUTH[now].en}" to "${level.en}".\n\nAfter that: ${level.line.en}\n\nPress Allow only if this is what you asked for.`,
     no: zh ? "不允许" : "Don't allow", yes: zh ? "允许" : "Allow" }).finally(() => { state.open = false; });
   if (answer === "allow") return { ok: true, subject: "auth_allowed", save };
   if (answer === "deny") {

@@ -36,7 +36,7 @@ const g = globalThis as unknown as { __ojTailor?: { running: Set<object>; turn: 
 const queue = (g.__ojTailor ??= { running: new Set(), turn: Promise.resolve(), booted: false, again: new Map() });
 queue.again ??= new Map();   // a line made by the code before an update, while the dev server went on
 
-const note = (card: number | null, what: string) => console.log(`[open-jobhunt] tailor #${card}: ${what}`);
+const note = (card: number | null, what: string) => console.log(`[offertower] tailor #${card}: ${what}`);
 
 // ---------------------------------------------------------------------------------------------------- the AI tool
 
@@ -243,7 +243,7 @@ export function pump() {
       queue.running.add(place);
       void runOne(t).finally(() => { queue.running.delete(place); pump(); });
     }
-  }).catch((e) => console.error("[open-jobhunt] the tailoring queue could not be read", e instanceof Error ? e.name : "error"));
+  }).catch((e) => console.error("[offertower] the tailoring queue could not be read", e instanceof Error ? e.name : "error"));
 }
 
 /** Once per start of the app: what was running when it stopped goes first in line again, with its draft; paused stays paused.
@@ -414,7 +414,7 @@ async function runOne(t: Task) {
       // not one of the reasons above: the program's own error (a fault in the app)
       if (!(e instanceof Failed) && e instanceof Error) detail ??= `${e.name}: ${e.message}`;
       note(t.card_id, `${f.code}${e instanceof Failed ? "" : ` (${e instanceof Error ? e.name : "error"})`}, ${calls} calls, ${Math.round((Date.now() - began) / 1000)} s`);
-      await fail(t, f).catch((x) => console.error("[open-jobhunt] a tailoring run could not record its end", x instanceof Error ? x.name : "error"));
+      await fail(t, f).catch((x) => console.error("[offertower] a tailoring run could not record its end", x instanceof Error ? x.name : "error"));
     }
   } finally {
     off();

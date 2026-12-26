@@ -131,7 +131,7 @@ read your Gmail for replies about jobs you applied to.
 1. Stop the app (`Ctrl+C`), run `git pull` in the project folder, then `npm install` and `npm run dev`. If you downloaded
    the ZIP, see below.
 2. If you added the extension, open `chrome://extensions` and press the reload button on OfferTower; the version
-   should read 0.6.4 or newer.
+   should read 0.6.5 or newer.
 3. Refresh any OfferTower page that is already open.
 
 **If you downloaded the ZIP**, `git pull` does not work. Your data is inside the old folder, so do not delete it or let the

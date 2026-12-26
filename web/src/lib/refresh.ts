@@ -88,9 +88,9 @@ async function check(soon = false) {
       onBoards: (b) => { g.__refreshBoards = b; },
     });
     ended = r.status;
-    console.log(`[open-jobhunt] job refresh: ${r.status}${r.code ? ` (${r.code})` : ""}`);
+    console.log(`[offertower] job refresh: ${r.status}${r.code ? ` (${r.code})` : ""}`);
   } catch (e) {
-    console.error("[open-jobhunt] job refresh check failed", e);
+    console.error("[offertower] job refresh check failed", e);
   } finally {
     g.__refreshBoards = null;
     g.__refreshLooking = false;

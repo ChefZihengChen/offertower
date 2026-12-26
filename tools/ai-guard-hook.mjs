@@ -318,7 +318,7 @@ function loadsOf(file, text, start) {
 // The sha256 of oj.mjs and of every project file it loads. They live inside the check itself, so passing an edited file off as the
 // original means rewriting the check. Whoever changes one of these files puts the new line here by hand
 // (web/scripts/guard-hook-shipped.test.mjs fails and prints it); there is deliberately no command that does it.
-const SHIPPED = { /* shipped:start */ "oj.mjs": "39a371b15d1e70c2e7beca2dee3102fb5dbc7bc7af5f98bb3c82ae29d597dd37", "web/src/lib/guard/stopfile.mjs": "b7d4abf58712a5ff40b9c99785af3e42a72c75c7947c2233e2175dc0ae415849", "web/src/lib/guard/stop-texts.mjs": "1733feea5ab8d0ebe0885752e8f30d5663067fcd83991df6629e74e3469a2c36" /* shipped:end */ };
+const SHIPPED = { /* shipped:start */ "oj.mjs": "77f3462b183dda29e12830d8960c47ee0560e6f9ee3bfe8b6cbfacf2da4ac84a", "web/src/lib/guard/stopfile.mjs": "b7d4abf58712a5ff40b9c99785af3e42a72c75c7947c2233e2175dc0ae415849", "web/src/lib/guard/stop-texts.mjs": "1733feea5ab8d0ebe0885752e8f30d5663067fcd83991df6629e74e3469a2c36" /* shipped:end */ };
 const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
 /** Is this path the oj.mjs of the project folder (the file itself, not a link to one)? */
 const isProjectOj = (abs) => { try { return !fs.lstatSync(abs).isSymbolicLink() && real(abs) === path.join(fs.realpathSync(PROJECT), "oj.mjs"); } catch { return false; } };

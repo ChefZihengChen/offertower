@@ -56,7 +56,7 @@ export async function noteManualImport(r: { imported?: number; closed?: number }
   try {
     await writeState({ lastSuccessAt: Date.now(), status: "ok", imported: r.imported ?? 0, closed: r.closed ?? 0, errorCode: null, errorTail: null });
   } catch (e) {
-    console.error("[open-jobhunt] could not note the import time", e);
+    console.error("[offertower] could not note the import time", e);
   }
 }
 

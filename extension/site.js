@@ -1,4 +1,4 @@
-// On the Open JobHunt app's own pages (this computer): says the extension is here, and passes what the app's page hands
+// On the OfferTower app's own pages (this computer): says the extension is here, and passes what the app's page hands
 // over to the background: the pack of one job ("handoff"), or a batch of packs (any number; at most 5 forms are open at a time) and what to do with it
 // ("batch-start", "batch-add": more packs for the batch going on, "batch-get", "batch-focus", "batch-end", "batch-mark": payload { card_id, applied: true | false } when the
 // user marks a form applied on the app's page, or takes that back), or "revoke": the user no longer allows filling, so every pack

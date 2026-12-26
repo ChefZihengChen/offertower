@@ -759,7 +759,7 @@ export function noticeText(updates, jobs, lang) {
   for (const u of updates) { if (u.company !== undefined) continue; if (u.card !== undefined && u.card !== null && !back(u) && !u.ask) keys.set(u.card, u); else pick++; }
   const en = lang === "en";
   const words = STAGE_WORD[en ? "en" : "zh"];
-  const title = "Open JobHunt";
+  const title = "OfferTower";
   const askText = pick ? (en ? `${pick} ${pick === 1 ? "email needs" : "emails need"} you to pick` : `${pick} 封邮件要你选一下`) : "";
   const got = letters.filter((u) => u.to_stage === "applied").length;
   const gotText = got ? (en ? `${got} ${got === 1 ? "email confirms an application" : "emails confirm applications"}` : `找到 ${got} 封投递确认`)

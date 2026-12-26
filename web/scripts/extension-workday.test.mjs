@@ -87,7 +87,7 @@ test("switched off by the user (workdayBeta = false): nothing is filled, the pan
   await page.waitForTimeout(800);
   assert.deepEqual((await page.evaluate(() => window.__sent)).map((m) => m.type), ["get"], "it only asks whether the app handed this job over");
   assert.equal(await val(page, "legalNameSection_firstName"), "");
-  assert.match(await panelText(page), /Please fill in this form yourself; your answers are with your materials in Open JobHunt \("See materials and answers"\), ready to copy\./);
+  assert.match(await panelText(page), /Please fill in this form yourself; your answers are with your materials in OfferTower \("See materials and answers"\), ready to copy\./);
   assert.doesNotMatch(await panelText(page), /Workday \(beta\)/);
   await page.close();
 });
@@ -499,7 +499,7 @@ test("revoked: nothing more is filled on any step, and the panel says so for goo
   await page.waitForTimeout(1500);
   assert.equal(await val(page, "school"), "", "the next step is not filled");
   assert.equal(await btn(page, "degree"), "Select One");
-  assert.match(await panelText(page), /You changed what you allow, so the extension no longer fills this form\. If you submit it, press "I applied" in Open JobHunt\./);
+  assert.match(await panelText(page), /You changed what you allow, so the extension no longer fills this form\. If you submit it, press "I applied" in OfferTower\./);
   assert.equal(await page.evaluate(() => window.__password), 0);
   await page.close();
 });

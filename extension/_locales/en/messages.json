@@ -1,9 +1,9 @@
 {
   "extName": {
-    "message": "Open JobHunt · form-filling helper"
+    "message": "OfferTower · form-filling helper"
   },
   "extDescription": {
-    "message": "Helps you fill in Greenhouse, Ashby, Lever and Workday forms faster with what Open JobHunt prepared. You check and submit each one."
+    "message": "Helps you fill in Greenhouse, Ashby, Lever and Workday forms faster with what OfferTower prepared. You check and submit each one."
   },
   "preparing": {
     "message": "Getting ready…"
@@ -72,7 +72,7 @@
     "message": "Needs you: $1"
   },
   "checkThenSubmit": {
-    "message": "Check the form, then click Submit on the page. Once it goes through, Open JobHunt marks it Applied."
+    "message": "Check the form, then click Submit on the page. Once it goes through, OfferTower marks it Applied."
   },
   "recorded": {
     "message": "✓ Marked as Applied"
@@ -81,7 +81,7 @@
     "message": "Next →"
   },
   "notRecorded": {
-    "message": "It looks submitted, but it could not be recorded. In the Open JobHunt app, press \"I applied\" on this job."
+    "message": "It looks submitted, but it could not be recorded. In the OfferTower app, press \"I applied\" on this job."
   },
   "wdBeta": {
     "message": "Workday (beta)"
@@ -90,7 +90,7 @@
     "message": "Sign in and choose Apply Manually yourself. When each step opens, the extension fills in its basic fields; you click Next and Submit."
   },
   "optTitle": {
-    "message": "Open JobHunt settings"
+    "message": "OfferTower settings"
   },
   "optWorkday": {
     "message": "Fill in the basic fields of Workday applications for you (name, email, phone, address, resume, school, degree, and the work authorization and sponsorship questions when your profile answers them). Workday filling is in beta. It is on by default; untick this to switch it off."
@@ -171,22 +171,22 @@
     "message": "This company needs an account first. Please sign up or sign in yourself; the extension does not do it for you and never reads your password."
   },
   "wdManual": {
-    "message": "Please fill in this form yourself; your answers are with your materials in Open JobHunt (\"See materials and answers\"), ready to copy."
+    "message": "Please fill in this form yourself; your answers are with your materials in OfferTower (\"See materials and answers\"), ready to copy."
   },
   "partlyFilled": {
     "message": "This form is only partly filled in."
   },
   "revoked": {
-    "message": "You changed what you allow, so the extension no longer fills this form. If you submit it, press \"I applied\" in Open JobHunt."
+    "message": "You changed what you allow, so the extension no longer fills this form. If you submit it, press \"I applied\" in OfferTower."
   },
   "cardPaused": {
-    "message": "This job is paused, so the extension no longer fills this form. What is already filled stays on the page; nothing was submitted. To go on, press \"Resume\" on this job in Open JobHunt. If you submit it, press \"I applied\" there."
+    "message": "This job is paused, so the extension no longer fills this form. What is already filled stays on the page; nothing was submitted. To go on, press \"Resume\" on this job in OfferTower. If you submit it, press \"I applied\" there."
   },
   "aiStopped": {
-    "message": "All AI is stopped, so the extension no longer fills this form. What is already filled stays on the page; nothing was submitted. If you submit it, press \"I applied\" in Open JobHunt."
+    "message": "All AI is stopped, so the extension no longer fills this form. What is already filled stays on the page; nothing was submitted. If you submit it, press \"I applied\" in OfferTower."
   },
   "notConfirmed": {
-    "message": "Could not confirm what you allow, so this form was not filled. Check that Open JobHunt is running, then press Retry."
+    "message": "Could not confirm what you allow, so this form was not filled. Check that OfferTower is running, then press Retry."
   },
   "tickedWord": {
     "message": "ticked"
@@ -222,7 +222,7 @@
     "message": "Not sure this asks about you, so please fill it in yourself."
   },
   "notConfirmedStopped": {
-    "message": "Could not confirm what you allow. Check that Open JobHunt is running, then press Retry."
+    "message": "Could not confirm what you allow. Check that OfferTower is running, then press Retry."
   },
   "resumeAttached": {
     "message": "The resume was already attached. If you do not want to send this application, remove it from the form yourself."
@@ -240,10 +240,10 @@
     "message": "Language"
   },
   "optLangNow": {
-    "message": "The extension uses the same language as your Open JobHunt app. Now: $1."
+    "message": "The extension uses the same language as your OfferTower app. Now: $1."
   },
   "optLangUnknown": {
-    "message": "You have not opened the Open JobHunt app yet, so this follows your browser's language for now: $1."
+    "message": "You have not opened the OfferTower app yet, so this follows your browser's language for now: $1."
   },
   "optLangHow": {
     "message": "To switch to Chinese, press 中文 at the top right of the app."

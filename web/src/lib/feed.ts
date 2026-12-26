@@ -127,7 +127,7 @@ export async function replaceSampleFeeds(opts: { now?: Date } = {}): Promise<{ r
       total.removed += r.removed; total.added += r.added;
     }
   } catch (e) {
-    console.error("[open-jobhunt] could not replace the sample cards", e);
+    console.error("[offertower] could not replace the sample cards", e);
   }
   return total;
 }

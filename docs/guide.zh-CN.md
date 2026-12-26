@@ -79,7 +79,7 @@
 ## 更新到新版
 
 1. 停掉网页（`Ctrl+C`），在项目文件夹里运行 `git pull`，再运行 `npm install` 和 `npm run dev`。下载 ZIP 装的看下面。
-2. 装过插件的话，打开 `chrome://extensions`，点 OfferTower 的刷新按钮，版本应显示 0.6.4 或更新。
+2. 装过插件的话，打开 `chrome://extensions`，点 OfferTower 的刷新按钮，版本应显示 0.6.5 或更新。
 3. 刷新已经打开的 OfferTower 网页。
 
 **下载 ZIP 装的**，不能用 `git pull`。你的资料就在旧文件夹里，所以别删旧文件夹，也别让新的把它替换掉。

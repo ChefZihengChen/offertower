@@ -186,16 +186,16 @@ test("the daily email check: which state the area shows, and what each line says
   assert.equal(M.lastText(en, { ...r, stopped: true, reason: "skipped" }, now).text, "Last sync: today 7:02, you skipped this one; nothing changed");
   // the app was closed during it (Ctrl+C, the terminal closed): never "you skipped", never a failure with "Try again"
   const shut = { ...r, ok: false, closed: true, skipped: false };
-  assert.equal(M.lastText(zh, shut, now).text, "上次同步：今天 7:02，同步到一半时 Open JobHunt 被关掉了，这次没同步完，什么都没改；下次同步会补上");
-  assert.equal(M.lastText(en, shut, now).text, "Last sync: today 7:02. Open JobHunt was closed partway through, so this sync didn't finish and nothing changed; the next sync catches up");
+  assert.equal(M.lastText(zh, shut, now).text, "上次同步：今天 7:02，同步到一半时 OfferTower 被关掉了，这次没同步完，什么都没改；下次同步会补上");
+  assert.equal(M.lastText(en, shut, now).text, "Last sync: today 7:02. OfferTower was closed partway through, so this sync didn't finish and nothing changed; the next sync catches up");
   assert.equal(M.lastText(zh, { ...shut, stopped: true, reason: "skipped" }, now).text, M.lastText(zh, shut, now).text, "closed wins over an old skip reason");
   assert.equal(M.skippedRun({ ...shut, stopped: true, skipped: true }), false);
   for (const lang of [zh, en]) assert.doesNotMatch(M.lastText(lang, shut, now).text, /跳过|skipped|再试一次|Try again/i);
   for (const s of [{ ...shut }, { ...shut, stopped: true }]) {
     assert.equal(M.viewOf({ supported: true, tools: [], enabled: true, enabling: false, running: false, tool: "claude", lastRun: s }), "on", "not the red line");
   }
-  assert.equal(M.lastSyncLine(zh, shut, now), "上次同步：今天 7:02，同步到一半时 Open JobHunt 被关掉了，这次没同步完，什么都没改；下次同步会补上。");
-  assert.equal(M.lastSyncLine(en, shut, now), "Last sync: today 7:02. Open JobHunt was closed partway through, so this sync didn't finish and nothing changed; the next sync catches up.");
+  assert.equal(M.lastSyncLine(zh, shut, now), "上次同步：今天 7:02，同步到一半时 OfferTower 被关掉了，这次没同步完，什么都没改；下次同步会补上。");
+  assert.equal(M.lastSyncLine(en, shut, now), "Last sync: today 7:02. OfferTower was closed partway through, so this sync didn't finish and nothing changed; the next sync catches up.");
   // without the field (an older answer): the words as they were
   assert.equal(M.lastText(zh, { ...r, stopped: true, skipped: true, closed: undefined }, now).text, "上次同步：今天 7:02，你跳过了这一次，什么都没改");
   assert.equal(M.lastSyncLine(zh, { ...r, ok: false, stopped: true }, now), "上次同步：今天 7:02");

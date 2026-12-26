@@ -225,12 +225,12 @@ test("the record says why an email check did not run, as Applications does: neve
   // the app was closed during the sync (Ctrl+C, the terminal closed): said so, the words of a tailoring closed midway; never
   // "you skipped", never a failure
   const shut = row("app_closed", "claude", "stopped");
-  assert.equal(X.actionText(zh, shut, ""), "同步邮件到一半，Open JobHunt 关掉了，没同步完");
-  assert.equal(X.actionText(en, shut, ""), "Email sync cut short: Open JobHunt was closed before it finished");
+  assert.equal(X.actionText(zh, shut, ""), "同步邮件到一半，OfferTower 关掉了，没同步完");
+  assert.equal(X.actionText(en, shut, ""), "Email sync cut short: OfferTower was closed before it finished");
   assert.equal(X.rowResult(zh, shut), "网页关掉了，没同步完");
   assert.equal(X.rowResult(en, shut), "The app was closed, not finished");
-  assert.equal(X.reasonDetail(zh, shut), "同步到一半时 Open JobHunt 被关掉了（在终端按了 Ctrl+C，或关了终端）。这次没同步完，什么都没改；下次同步会补上。");
-  assert.equal(X.reasonDetail(en, shut), "Open JobHunt was closed partway through this sync (Ctrl+C in the terminal, or the terminal was closed). It didn't finish and nothing was changed; the next sync catches up.");
+  assert.equal(X.reasonDetail(zh, shut), "同步到一半时 OfferTower 被关掉了（在终端按了 Ctrl+C，或关了终端）。这次没同步完，什么都没改；下次同步会补上。");
+  assert.equal(X.reasonDetail(en, shut), "OfferTower was closed partway through this sync (Ctrl+C in the terminal, or the terminal was closed). It didn't finish and nothing was changed; the next sync catches up.");
   assert.equal(X.failKind(shut), "stopped");
   for (const lang of [zh, en]) assert.doesNotMatch(X.actionText(lang, shut, "") + X.rowResult(lang, shut) + X.reasonDetail(lang, shut), /跳过|skipped|没同步成|didn't work|再试一次|Try again/i);
   // the tailoring's own closed line keeps its words; a skip is still a skip
@@ -526,7 +526,7 @@ test("each record line says what exactly: the job, how many facts, which fields;
   assert.equal(X.actionText(zh, none, "", "更新了投递进度：Lakeside Outfitters 2 · Data Analyst 2"), "想撤回「更新了投递进度：Lakeside Outfitters 2 · Data Analyst 2」，没撤成：分不清是不是 AI 加的，为了安全没删");
   assert.equal(X.rowResult(zh, none), "没撤成");
   // a refusal says whose check, and no more than the record knows
-  assert.match(X.reasonDetail(zh, { action: "jobs_add", result: "refused", blockedKind: null, why: "check_failed" }), /^Open JobHunt 在这台电脑上检查/);
+  assert.match(X.reasonDetail(zh, { action: "jobs_add", result: "refused", blockedKind: null, why: "check_failed" }), /^OfferTower 在这台电脑上检查/);
   assert.match(X.reasonDetail(zh, { action: "jobs_add", result: "refused", blockedKind: null, why: "need_fields" }), /没有更细的原因/);
   // the popup tells two lines of the same job apart by their time
   const pg = src("app/ai-log/page.tsx");

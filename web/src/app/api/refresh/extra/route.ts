@@ -20,7 +20,7 @@ export async function POST(req: Request) {
     const r = await extraAction(b);
     return NextResponse.json(r, { status: r.ok ? 200 : r.error === "bad_request" ? 400 : 409 });
   } catch (e) {
-    console.error("[open-jobhunt] extra jobs switch failed", e);
+    console.error("[offertower] extra jobs switch failed", e);
     return NextResponse.json({ error: "failed" }, { status: 500 });
   }
 }

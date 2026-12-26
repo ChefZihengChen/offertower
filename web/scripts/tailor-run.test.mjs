@@ -1649,7 +1649,7 @@ test("the page tailors with the user's own AI, end to end", { timeout: 900_000, 
 
   await t.test("the log says codes and times, nothing of the user, the posting or the AI", async () => {
     const log = fs.readFileSync(LOG, "utf8");
-    assert.match(log, /\[open-jobhunt\] tailor #\d+: done, 2 calls, \d+ s/);
+    assert.match(log, /\[offertower\] tailor #\d+: done, 2 calls, \d+ s/);
     assert.match(log, /tailor #\d+: check_failed/);
     for (const word of ["Lin Zhou", "Brightline", "Lakeview", "Globex", "dashboard", "2.4M", "usage limit", "made-up"]) assert.equal(log.includes(word), false, word);
   });

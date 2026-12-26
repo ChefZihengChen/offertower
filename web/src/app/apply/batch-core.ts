@@ -106,7 +106,7 @@ export function startWords(t: T, total: number, ids: number, queue: boolean): { 
   if (queue) return { button: t(`开始自动申请（共 ${total} 份）`, `Start auto-fill (${total} job${total === 1 ? "" : "s"})`),
     note: t("插件能填的全部排上队；浏览器里一次开 5 张表，你投完或关掉一张，下一张会在后台标签页打开。", "Every job the extension can fill is lined up; 5 forms are open at a time, and when you send or close one, the next opens in a background tab.") };
   return { button: total > ids ? t(`一次打开前 ${ids} 份（共 ${total} 份）`, `Open ${ids} of ${total} at once`) : t(`一次打开 ${ids} 份`, `Open ${ids} at once`),
-    note: total > ids ? t("想把剩下的也排上队：在 Chrome 打开 chrome://extensions，点 Open JobHunt 上的刷新按钮，再回来刷新这一页。", "To line up the rest too: open chrome://extensions in Chrome, press the reload button on Open JobHunt, then refresh this page.") : "" };
+    note: total > ids ? t("想把剩下的也排上队：在 Chrome 打开 chrome://extensions，点 OfferTower 上的刷新按钮，再回来刷新这一页。", "To line up the rest too: open chrome://extensions in Chrome, press the reload button on OfferTower, then refresh this page.") : "" };
 }
 /** Under the batch's title while the extension had no room for some jobs: they are added while the page stays open. */
 export const queuedText = (t: T, n: number): string => t(`还有 ${n} 份等前面投完再排上，这一页开着就会接着排`, `${n} more wait until earlier ones are done; they are added while this page stays open`);

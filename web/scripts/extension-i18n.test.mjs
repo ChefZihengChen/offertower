@@ -1,4 +1,4 @@
-// The language of the extension's own words (panel, settings page): the language of the Open JobHunt page, not of Chrome.
+// The language of the extension's own words (panel, settings page): the language of the OfferTower page, not of Chrome.
 //   1. extension/i18n.js on its own (which language is picked, how $1 / $$ / $name$ are filled in), and the manifest
 //      (no web_accessible_resources: a website must not be able to tell the extension is installed);
 //   2. the page side (i18n.js + ats.js) on a made-up form in headless Chromium with no network, the background stubbed;
@@ -204,7 +204,7 @@ async function startReal() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "oj-i18n-"));
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", `${tmp}/k.pem`, "-out", `${tmp}/c.pem`, "-subj", "/CN=job-boards.greenhouse.io", "-days", "1"], { stdio: "ignore" });
   const posts = [];
-  // the stand-in for the Open JobHunt app: its <html lang> is what the query asks for (?lang=zh-CN); it answers every post with ok
+  // the stand-in for the OfferTower app: its <html lang> is what the query asks for (?lang=zh-CN); it answers every post with ok
   const app = http.createServer((req, res) => {
     let b = ""; req.on("data", (d) => (b += d)); req.on("end", () => {
       if (req.method === "POST") { posts.push({ url: req.url, body: JSON.parse(b || "{}") }); res.setHeader("content-type", "application/json"); return res.end('{"ok":true}'); }

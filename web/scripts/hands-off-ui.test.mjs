@@ -47,8 +47,8 @@ test("with an extension that can queue, every job it can fill is lined up; an ol
   assert.deepEqual(B.startWords(en, 12, 12, true), { button: "Start auto-fill (12 jobs)", note: "Every job the extension can fill is lined up; 5 forms are open at a time, and when you send or close one, the next opens in a background tab." });
   assert.equal(B.startWords(zh, 12, 12, true).button, "开始自动申请（共 12 份）");
   assert.equal(B.startWords(zh, 12, 12, true).note, "插件能填的全部排上队；浏览器里一次开 5 张表，你投完或关掉一张，下一张会在后台标签页打开。");
-  assert.equal(B.startWords(zh, 12, 5, false).note, "想把剩下的也排上队：在 Chrome 打开 chrome://extensions，点 Open JobHunt 上的刷新按钮，再回来刷新这一页。");
-  assert.equal(B.startWords(en, 12, 5, false).note, "To line up the rest too: open chrome://extensions in Chrome, press the reload button on Open JobHunt, then refresh this page.");
+  assert.equal(B.startWords(zh, 12, 5, false).note, "想把剩下的也排上队：在 Chrome 打开 chrome://extensions，点 OfferTower 上的刷新按钮，再回来刷新这一页。");
+  assert.equal(B.startWords(en, 12, 5, false).note, "To line up the rest too: open chrome://extensions in Chrome, press the reload button on OfferTower, then refresh this page.");
   assert.equal(B.liningText(zh, 3, 12), "正在排队：已交给插件 3 / 12 份，这几秒别关这一页");
   assert.equal(B.liningText(en, 3, 12), "Lining up: 3 of 12 handed to the extension, keep this page open for a few seconds");
   assert.equal(B.startWords(en, 2, 2, true).button, "Start auto-fill (2 jobs)");
@@ -536,7 +536,7 @@ test("the pages, for each thing the user allows", { timeout: 600_000 }, async (t
       await q.goto(`${base}/apply`);
       await q.locator("[data-start-batch]:enabled").waitFor();
       assert.equal(await q.locator("[data-start-batch]").innerText(), "一次打开前 5 份（共 6 份）");
-      await textIs(q.locator("[data-start-note]"), /chrome:\/\/extensions.*Open JobHunt.*刷新按钮/);
+      await textIs(q.locator("[data-start-note]"), /chrome:\/\/extensions.*OfferTower.*刷新按钮/);
       await q.locator("[data-start-batch]").click();
       await q.locator("[data-batch]").waitFor();
       assert.equal((await sent(q, "batch-add")).length, 0, "no batch-add to an extension that does not know it");

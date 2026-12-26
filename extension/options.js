@@ -1,5 +1,5 @@
 // The extension's settings page. One setting so far: workdayBeta (on unless the user switched it off: never stored = on), read by workday.js.
-// Its words are in the language of the Open JobHunt page, like the form panel's (i18n.js). The language part only says which language
+// Its words are in the language of the OfferTower page, like the form panel's (i18n.js). The language part only says which language
 // that is and how to change it (on the app's page); there is no switch here, so the extension and the app never disagree.
 const T = (k, ...subs) => globalThis.__jhI18n.T(k, ...subs);
 const $ = (id) => document.getElementById(id);

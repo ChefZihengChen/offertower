@@ -284,7 +284,7 @@ function startFill(why: string): boolean {
   g.__extraJob = job;
   g.__extraProgress = null;
   setProgress(job, { step: "download", part: "look", done: null, total: null, unit: "sources" });
-  void runFill(job).catch((e) => console.error("[open-jobhunt] big-company download failed", e)).finally(async () => {
+  void runFill(job).catch((e) => console.error("[offertower] big-company download failed", e)).finally(async () => {
     if (g.__extraJob?.id === job.id) { g.__extraJob = null; g.__extraProgress = null; g.__extraChild = null; }
     gp.__extraPeek = null;
     // the end is a proper end: the "busy" mark goes (a restart finding it set knows the run was cut short)
@@ -355,7 +355,7 @@ async function runFillInner(job: FillJob, runId: string) {
     // "stop all AI" ended the reader (or came while it ended): what it left is thrown away, nothing is counted as a failure
     if (await wholeStop()) { fs.rmSync(stagingDir(), { recursive: true, force: true }); job.cancelled = true; job.stopped = true; return; }
     if (job.cancelled) { fs.rmSync(stagingDir(), { recursive: true, force: true }); return; }
-    console.log(`[open-jobhunt] extra jobs: ${a.status}${a.code ? ` (${a.code})` : ""}${a.unchanged ? " unchanged" : ""}, ${a.jobs ?? 0} jobs, ${Math.round((a.bytes ?? 0) / 1e6)} MB in ${a.requests ?? 0} requests, ${Math.round((Date.now() - t0) / 1000)} s`);
+    console.log(`[offertower] extra jobs: ${a.status}${a.code ? ` (${a.code})` : ""}${a.unchanged ? " unchanged" : ""}, ${a.jobs ?? 0} jobs, ${Math.round((a.bytes ?? 0) / 1e6)} MB in ${a.requests ?? 0} requests, ${Math.round((Date.now() - t0) / 1000)} s`);
     const st = await readState();
     if (st.extraChoice === "off") { fs.rmSync(stagingDir(), { recursive: true, force: true }); return; }
     const tz = await userTz();
@@ -457,7 +457,7 @@ async function merge(job: FillJob, ready: boolean) {
       r = await run();
     }
     if (retryAsked && !job.cancelled && !job.stopped && (await userWants())) await hooks.retry();
-    console.log(`[open-jobhunt] extra jobs merge: ${r.status}${r.code ? ` (${r.code})` : ""}`);
+    console.log(`[offertower] extra jobs merge: ${r.status}${r.code ? ` (${r.code})` : ""}`);
   } finally {
     gp.__refreshRunning = false;
     gp.__refreshChecking = false;

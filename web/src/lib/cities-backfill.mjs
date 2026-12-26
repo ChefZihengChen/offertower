@@ -33,7 +33,7 @@ export async function backfillCities(db, log = console.error) {
       if (rows.length < PAGE) break;
     }
   } catch (e) {
-    log("[open-jobhunt] could not fill the cities of older jobs (they stay as they are)", e);
+    log("[offertower] could not fill the cities of older jobs (they stay as they are)", e);
   }
   return updated;
 }

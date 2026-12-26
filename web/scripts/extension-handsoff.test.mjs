@@ -282,7 +282,7 @@ const foot = (page) => page.evaluate(() => {
 test("a job taken down in a batch: the panel says it and still shows 'form 4 of 5' and the way to the next one", { skip }, async () => {
   const { page } = await run({ closedJob: true, extra: BATCH });
   const text = await panel(page);
-  assert.match(text, /Open JobHunt · 4 of 5/);
+  assert.match(text, /OfferTower · 4 of 5/);
   assert.match(text, /No application form on this page/);
   assert.equal((await foot(page)).next, true, "a way to the next form");
   assert.match((await foot(page)).text, /go to the next one/);
@@ -332,7 +332,7 @@ test("no position data from the background: the panel shows no position at all, 
     for (const info of [{ next: { company: "Acme 5" }, left: 1, back: INFO.back }, { pos: 0, total: 0, next: null, back: INFO.back }, { pos: "x", total: null, next: null, back: INFO.back }]) {
       const { page } = await run({ closedJob: true, locale, extra: { batch: { defer: false }, __info: info } });
       const f = await foot(page);
-      assert.equal(f.title, "Open JobHunt");
+      assert.equal(f.title, "OfferTower");
       assert.doesNotMatch(await panel(page) + f.text + f.title, /undefined|NaN|null/);
       await page.close();
     }
@@ -356,7 +356,7 @@ test("many questions: the list scrolls by itself, the reminder and the way to th
 });
 
 // ---- the user took the fill permission away ----------------------------------------------------------------------------
-const REVOKED = { en: "You changed what you allow, so the extension no longer fills this form. If you submit it, press \"I applied\" in Open JobHunt.",
+const REVOKED = { en: "You changed what you allow, so the extension no longer fills this form. If you submit it, press \"I applied\" in OfferTower.",
   zh_CN: "你改了「投递授权」，插件不再填这张表。如果你提交了，回网页点「我已投」。" };
 const PARTLY = { en: "This form is only partly filled in.", zh_CN: "这张表只填了一部分。" };
 test("revoked while a form is being filled: it stops at once, reports nothing, and the panel says so", { skip }, async () => {
@@ -390,7 +390,7 @@ test("revoked after the form was filled: a success page is not recorded as appli
   await page.waitForTimeout(3000);
   const types = (await page.evaluate(() => window.__sent)).map((m) => m.type);
   assert.equal(types.includes("applied"), false, "the application is not recorded by the extension any more");
-  assert.match(await panel(page), /press "I applied" in Open JobHunt/);
+  assert.match(await panel(page), /press "I applied" in OfferTower/);
   await page.close();
 });
 
@@ -920,8 +920,8 @@ test("an answer from the saved answers (check: memory) says so, in both language
 });
 
 // ---- the user may have taken the permission away in another browser: the background asks the app before every hand-over ----
-const NOT_CONFIRMED = { en: "Could not confirm what you allow, so this form was not filled. Check that Open JobHunt is running, then press Retry.",
-  zh_CN: "没能确认你的授权，这张表先没填。请确认 Open JobHunt 在运行，再点「重试」。" };
+const NOT_CONFIRMED = { en: "Could not confirm what you allow, so this form was not filled. Check that OfferTower is running, then press Retry.",
+  zh_CN: "没能确认你的授权，这张表先没填。请确认 OfferTower 在运行，再点「重试」。" };
 const clickRetry = (page) => page.evaluate(() => [...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.querySelector("[data-retry]").click());
 const retryText = (page) => page.evaluate(() => [...document.querySelectorAll("div")].find((d) => d.shadowRoot).shadowRoot.querySelector("[data-retry]")?.textContent ?? null);
 test("the app says the user no longer allows filling: nothing is typed, nothing is uploaded, the panel says so", { skip }, async () => {
@@ -2167,7 +2167,7 @@ const listen = (srv, from) => new Promise((ok, no) => {
   srv.on("error", (e) => { if (e.code === "EADDRINUSE" && port < from + 80) srv.listen(++port, "127.0.0.1"); else no(e); });
   srv.listen(port, "127.0.0.1", () => ok(srv.address().port));
 });
-/** A local stand-in for the Open JobHunt app (it records what the extension posts) and for the hiring system's https
+/** A local stand-in for the OfferTower app (it records what the extension posts) and for the hiring system's https
  *  host, with a throw-away certificate. Every request the fake host gets is logged with its Host header. */
 async function servers(tmp) {
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", `${tmp}/k.pem`, "-out", `${tmp}/c.pem`, "-subj", "/CN=job-boards.greenhouse.io", "-days", "1"], { stdio: "ignore" });

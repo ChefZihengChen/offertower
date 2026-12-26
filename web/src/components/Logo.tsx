@@ -8,7 +8,7 @@ const T = towerPaths({ cx: 32, top: 6.5, ground: 57.5, halfBase: 6.4, dip: 0.75 
 const RIBS = [-0.75, -0.5, -0.25, 0.25, 0.5, 0.75].map(T.rib).join("");
 const BANDS = [0.13, 0.26, 0.39, 0.52, 0.65, 0.78, 0.9].map(T.band).join("");
 
-/** The mark alone, decorative (the words "Open JobHunt" beside it name the link). */
+/** The mark alone, decorative (the words "OfferTower" beside it name the link). */
 export function LogoMark({ size = 28 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden focusable="false" className="shrink-0">

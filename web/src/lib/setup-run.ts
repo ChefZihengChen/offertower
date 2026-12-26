@@ -184,7 +184,7 @@ export function go(userId: string) {
         if (STOPS_ALL.includes(code)) return;
       }
     } catch (e) {
-      console.error("[open-jobhunt] onboarding: a step could not be done", e instanceof Error ? e.name : "error");
+      console.error("[offertower] onboarding: a step could not be done", e instanceof Error ? e.name : "error");
     } finally {
       setupBusy.delete(userId);
     }
@@ -235,12 +235,12 @@ async function runJob(userId: string, job: S.Job, n: Now, tool: FoundTool): Prom
     else if (job.kind === "questions") await writeQuestions(userId, n, ask, store);
     else if (job.kind === "digest") await record(userId, job.target, n, ask, store);
     else await baseWork(userId, ask, (write) => store(write, "base_resume"));
-    console.log(`[open-jobhunt] onboarding: ${job.kind} done, ${calls} calls`);
+    console.log(`[offertower] onboarding: ${job.kind} done, ${calls} calls`);
   } catch (e) {
     code = e instanceof Failed ? e.code : stop.signal.aborted ? "stopped" : e instanceof Error && "code" in e && typeof e.code === "string" && /^[a-z_]{3,20}$/.test(e.code) ? e.code : "other";
     if (!(e instanceof Failed) && e instanceof Error) detail ??= `${e.name}: ${e.message}`;
     end = { status: code === "stopped" ? "stopped" : ["check_failed", "not_subscription", "api_cap"].includes(code) ? "refused" : "error", note: code === "stopped" ? "ended_here" : code };
-    console.log(`[open-jobhunt] onboarding: ${job.kind} did not work (${code})`);
+    console.log(`[offertower] onboarding: ${job.kind} did not work (${code})`);
   } finally {
     if (runId && !guard.runEnded(runId)) await guard.end(runId, { ...end, ...(end.status === "ok" ? {} : { detail, asked }) });
   }

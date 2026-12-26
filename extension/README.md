@@ -1,8 +1,8 @@
 # 浏览器插件：填表助手 / Browser extension: form-filling helper
 
-在 Open JobHunt 的申请页点【自动申请】（或在「等待投递」点【开始自动申请】一次打开一批），公司的申请表打开时已经填好：插件把定制简历 PDF 传上去，把申请包里的答案填进表格，并用三种框标出来。**最后的 Submit 永远由你自己点。** 提交成功后，插件把这份申请记成「已投」。
+在 OfferTower 的申请页点【自动申请】（或在「等待投递」点【开始自动申请】一次打开一批），公司的申请表打开时已经填好：插件把定制简历 PDF 传上去，把申请包里的答案填进表格，并用三种框标出来。**最后的 Submit 永远由你自己点。** 提交成功后，插件把这份申请记成「已投」。
 
-Click Apply on an Open JobHunt apply page (or "Start auto-fill (N jobs)" on the Ready to apply list to open a batch) and the company's
+Click Apply on an OfferTower apply page (or "Start auto-fill (N jobs)" on the Ready to apply list to open a batch) and the company's
 form opens filled in: your tailored resume PDF uploaded, the pack's answers typed in, and everything marked in one of
 three ways. **You click Submit yourself, always.**
 
@@ -43,13 +43,13 @@ to the app, not logged; a long text is cut). A row the AI chose carries "AI's ch
 
 - 做：填表、上传简历，表上有求职信（cover letter）的位置时也传上你材料里的那封（传不上只标那一格，不影响简历）；工作许可、担保和自愿题（性别、种族、西语裔、退伍、残障）按你在「我的档案」里的固定答案填（默认"不愿透露"），选项对不上就留空，绝不挑最像的；看得见的验证码在小窗里写明"要你本人完成"；看到成功页后记「已投」。
 - 不做：**不点 Submit**，不勾同意条款，不点、不绕过验证码，不签名，不注册、不登录、不读密码框，不读别的网站。
-- 它只跟你电脑上的 Open JobHunt 网页说话（`http://127.0.0.1` 或 `http://localhost`，任何端口），不连任何外部服务器。**填表时简历（和求职信）会上传到那家公司的申请表，有些招聘系统在你点 Submit 之前就会收到这个文件。** 发回网页的只有：填了几项、哪几项没填上（题目编号）、验证码有没有，以及「已投」；答案不发回。
+- 它只跟你电脑上的 OfferTower 网页说话（`http://127.0.0.1` 或 `http://localhost`，任何端口），不连任何外部服务器。**填表时简历（和求职信）会上传到那家公司的申请表，有些招聘系统在你点 Submit 之前就会收到这个文件。** 发回网页的只有：填了几项、哪几项没填上（题目编号）、验证码有没有，以及「已投」；答案不发回。
 - Does: fills; uploads the resume and, where the form has a place for one, the cover letter from your materials (a failure marks that box only); answers work authorization, sponsorship and the voluntary questions from the fixed answers in Profile (default "Prefer not to say"), leaves a question blank when no option fits; names a visible CAPTCHA as yours. Does not: click Submit or an agreement, touch a CAPTCHA, sign, sign up or in, read a password box. It talks only to the local app and connects to no outside server; answers are never sent back. **While filling, your resume (and cover letter) is uploaded into that company's application form, and some hiring systems receive the file before you click Submit.**
 
 ## 语言 / Language
 
-插件自己显示的文字（右上角小窗、框角上的字、插件设置页）跟 Open JobHunt 网页用同一种语言：在网页右上角切换 `EN` / `中文`，之后打开的申请表就跟着换（已经开着的小窗不重画）。还没打开过网页时，按浏览器的语言偏好显示（中文或英文，都不是就用英文）。申请表上的题目、选项、填进去的答案和公司名保持英文原样，不翻译。插件设置页没有单独的语言开关。只有 Chrome 自己画的地方（`chrome://extensions` 里的插件名字和说明）跟 Chrome 的界面语言走。文字在 `_locales/zh_CN/messages.json` 和 `_locales/en/messages.json`，两份要有同样的条目（`i18n.js` 读它们，后台转交，网站读不到）。
-The extension's own words (the panel, the words on the boxes, the settings page) are in the language of the Open JobHunt
+插件自己显示的文字（右上角小窗、框角上的字、插件设置页）跟 OfferTower 网页用同一种语言：在网页右上角切换 `EN` / `中文`，之后打开的申请表就跟着换（已经开着的小窗不重画）。还没打开过网页时，按浏览器的语言偏好显示（中文或英文，都不是就用英文）。申请表上的题目、选项、填进去的答案和公司名保持英文原样，不翻译。插件设置页没有单独的语言开关。只有 Chrome 自己画的地方（`chrome://extensions` 里的插件名字和说明）跟 Chrome 的界面语言走。文字在 `_locales/zh_CN/messages.json` 和 `_locales/en/messages.json`，两份要有同样的条目（`i18n.js` 读它们，后台转交，网站读不到）。
+The extension's own words (the panel, the words on the boxes, the settings page) are in the language of the OfferTower
 app: switch `EN` / `中文` at the top right of the app and the forms opened afterwards follow (a panel already open is not
 redrawn). Before the app has been opened, the browser's language list decides (Chinese or English; English otherwise).
 The form's questions, options, the answers typed in and company names stay in English as they are; nothing is translated.
@@ -62,7 +62,7 @@ must have the same entries (`i18n.js` reads them through the background; website
 ### 打包 / Packing a zip
 
 ```bash
-node tools/pack-extension.mjs                 # dist/open-jobhunt-extension-v<版本>.zip
+node tools/pack-extension.mjs                 # dist/offertower-extension-v<版本>.zip
 node tools/pack-extension.mjs --bump patch    # 先把版本号加一（patch / minor / major），再打包
 ```
 
@@ -142,8 +142,8 @@ A pack's question may carry `check: "legal" | "voluntary" | "ai"` (`ai`: chosen 
 
 ### Workday（测试版，默认开）/ Workday (beta, on by default)
 
-默认打开。不想用，在 `chrome://extensions` → Open JobHunt → 详细信息 → 扩展程序选项里取消勾选（只有你关过才算关；没存过设置就是开；设置读不出来时按关）。Workday 填表目前只在我们仿造的页面上测过，所以叫测试版。网页交过某个 Workday 岗位后，不管开关开没开：登录/注册页写明"要你本人注册或登录，插件不会读你的密码"（不读也不写密码框）；表单页开关关着时写"这家的表请你自己填。答案在 Open JobHunt 的材料页上（「看材料和答案」），可以直接复制"，什么都不填。开关开着时，每一步出现时帮你填基础字段：My Information（姓名、邮箱、电话、地址第一行、城市、邮编），My Experience（简历文件、学校、学位），Application Questions 里的"是否有工作授权""是否需要担保"两题只在题目是最普通的问法、且你档案里有明确的"是/否"时才填并标黄；带 without / not / unless / any employer / 永久 / 无限制这类会让意思反过来的问法一律留空标红。自愿题、登录、选 Apply Manually、点 Next 和 Submit 都由你自己来；已经有内容的格子不覆盖。
-Workday (beta, on by default; untick it in `chrome://extensions` → Open JobHunt → Details → Extension options to switch it off; only a stored "off" counts as off; when the setting cannot be read at all, it is off). It has been tested only on our made-up pages, hence beta. Whenever the app handed the job over, the panel says to sign up or in yourself on the sign-in page (the password box is never read or written), and with the switch off to fill the form yourself. With it on, each step is filled as it opens; the two legal questions only in their plain wording, with the profile's own Yes or No, and marked yellow; any wording that can flip the meaning is left blank and red. The step's heading and the nearest smaller heading above a question must be plain titles; the real Workday markup for headings was not checked.
+默认打开。不想用，在 `chrome://extensions` → OfferTower → 详细信息 → 扩展程序选项里取消勾选（只有你关过才算关；没存过设置就是开；设置读不出来时按关）。Workday 填表目前只在我们仿造的页面上测过，所以叫测试版。网页交过某个 Workday 岗位后，不管开关开没开：登录/注册页写明"要你本人注册或登录，插件不会读你的密码"（不读也不写密码框）；表单页开关关着时写"这家的表请你自己填。答案在 OfferTower 的材料页上（「看材料和答案」），可以直接复制"，什么都不填。开关开着时，每一步出现时帮你填基础字段：My Information（姓名、邮箱、电话、地址第一行、城市、邮编），My Experience（简历文件、学校、学位），Application Questions 里的"是否有工作授权""是否需要担保"两题只在题目是最普通的问法、且你档案里有明确的"是/否"时才填并标黄；带 without / not / unless / any employer / 永久 / 无限制这类会让意思反过来的问法一律留空标红。自愿题、登录、选 Apply Manually、点 Next 和 Submit 都由你自己来；已经有内容的格子不覆盖。
+Workday (beta, on by default; untick it in `chrome://extensions` → OfferTower → Details → Extension options to switch it off; only a stored "off" counts as off; when the setting cannot be read at all, it is off). It has been tested only on our made-up pages, hence beta. Whenever the app handed the job over, the panel says to sign up or in yourself on the sign-in page (the password box is never read or written), and with the switch off to fill the form yourself. With it on, each step is filled as it opens; the two legal questions only in their plain wording, with the profile's own Yes or No, and marked yellow; any wording that can flip the meaning is left blank and red. The step's heading and the nearest smaller heading above a question must be plain titles; the real Workday markup for headings was not checked.
 
 ### 测试时 / When testing
 

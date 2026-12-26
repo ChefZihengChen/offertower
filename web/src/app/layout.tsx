@@ -23,7 +23,7 @@ import { track } from "@/lib/track";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "Open JobHunt", template: "%s · Open JobHunt" },
+  title: { default: "OfferTower", template: "%s · OfferTower" },
   description: "A local-first job search assistant for international students in the US: matched jobs, sponsorship shown, a tailored resume that only uses what you told it.",
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1 };
@@ -67,7 +67,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             {/* flex-wrap: when the name, the count, the stop button and the language do not fit side by side (a phone, wider
                 fonts, "3 在做·1 暂停" at 360px), the right side goes onto its own line instead of reaching past the screen */}
             <div className="mx-auto flex max-w-5xl min-[1440px]:max-w-6xl flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 lg:gap-x-4">
-              <Link href="/library" className={`flex shrink-0 items-center gap-2 rounded-md font-semibold tracking-tight ${focusRing}`}><LogoMark />Open JobHunt</Link>
+              <Link href="/library" className={`flex shrink-0 items-center gap-2 rounded-md font-semibold tracking-tight ${focusRing}`}><LogoMark />OfferTower</Link>
               <NavLinks items={nav} label={t("主导航", "Main")} />
               {/* the right side (docs/specs/AI底线_设计.md 1.2): "2 件在做 ▾" ┃ [■ 停下所有 AI], then the language, on every page and
                   at every width. Below 1024px the links go to a second row to leave it room. */}

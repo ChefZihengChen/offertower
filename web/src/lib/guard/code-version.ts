@@ -111,8 +111,8 @@ export function versionLabel(root = codeRoot()): string | null {
 }
 
 /** What the user's AI is told while the website must be restarted (`node oj.mjs`, exit code 2): nothing was done, and what the user does. */
-export const RESTART_MESSAGE = "Open JobHunt was updated while its website was running, so nothing was done (old and new code would be mixed). Ask the user to restart the website: in the terminal window where `npm run dev` runs, press Ctrl+C, then run `npm run dev` again (`npm install` first when the page says so). Then try again. Do not work around this.";
-export const RESTART_MESSAGE_ZH = "网站开着的时候 Open JobHunt 更新了，所以这次什么都没做（新旧代码混在一起会出错）。请用户重启网站：在运行 npm run dev 的终端窗口按 Ctrl+C，再输入 npm run dev（网页上说要先 npm install 时先运行它）。重启后再试。不要绕开。";
+export const RESTART_MESSAGE = "OfferTower was updated while its website was running, so nothing was done (old and new code would be mixed). Ask the user to restart the website: in the terminal window where `npm run dev` runs, press Ctrl+C, then run `npm run dev` again (`npm install` first when the page says so). Then try again. Do not work around this.";
+export const RESTART_MESSAGE_ZH = "网站开着的时候 OfferTower 更新了，所以这次什么都没做（新旧代码混在一起会出错）。请用户重启网站：在运行 npm run dev 的终端窗口按 Ctrl+C，再输入 npm run dev（网页上说要先 npm install 时先运行它）。重启后再试。不要绕开。";
 
 type Started = { root: string; boot: string; head: string | null; print: string | null; lock: string | null; version: string | null; seen: number; need: { deps: boolean } | null };
 const g = globalThis as typeof globalThis & { __code?: Started };
@@ -132,7 +132,7 @@ export function started(): Started {
  *  the tests' own servers (OJ_NEXT_DIST), which a commit made during a test run must not hold. */
 const checkOff = () => process.env.OJ_RESTART_CHECK === "0" || !!process.env.OJ_NEXT_DIST;
 
-/** Has Open JobHunt been updated since this server started (a new commit, and other content where the website is made)?
+/** Has OfferTower been updated since this server started (a new commit, and other content where the website is made)?
  *  Looked at afresh with `fresh`, else every 30 seconds. Once seen it stays until the restart. */
 export function restartNeeded(fresh = false): { deps: boolean } | null {
   try {
