@@ -6,7 +6,7 @@ import { logEvent } from "./events";
 import { getFacts, getProfile } from "./feed";
 import { applyModel, classify, knownOf, readForm, type Form } from "./form";
 import { DEGREE, f1WorkAsk, VISA } from "./labels";
-import { f1Work, mayWork } from "./work-auth";
+import { f1Work, mayWork, sponsorAnswer, sponsorNote } from "./work-auth";
 import { fitOnePage, fitsOnePage } from "./pdf";
 import { asWritten, check, moment, startingResume, tidy } from "./resume";
 import { skillsIn } from "./vocab";
@@ -55,8 +55,8 @@ function fixedAnswers(p: Profile, job: { salary_min?: string | null; salary_max?
           ? { zh: `你是 ${VISA[p.visa_status]?.zh}：这一题按你的身份填；拿不准请问学校的国际学生办公室。`, en: "This follows your status. If unsure, ask your school's international student office." }
           : undefined },
     { key: "sponsor", label: { zh: "现在或将来需要签证担保吗", en: "Will you now or in the future require visa sponsorship?" },
-      value: p.needs_sponsor === true ? "Yes" : p.needs_sponsor === false ? "No" : "",
-      note: { zh: "按你建档时的回答。如实回答，不要为了过筛选改答案。", en: "From your answer in onboarding. Answer truthfully." } },
+      value: sponsorAnswer(p.visa_status, p.needs_sponsor),
+      note: sponsorNote(p.visa_status) },
   ];
   const sal = salaryAnswer(job.salary_min ? Number(job.salary_min) : null, job.salary_max ? Number(job.salary_max) : null, job.salary_period ?? null);
   const range = [...new Set([job.salary_min, job.salary_max].filter(Boolean).map(Number))].map((n) => `$${n.toLocaleString("en-US")}`).join("–");

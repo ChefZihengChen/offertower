@@ -169,10 +169,18 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   // the interview: an experience the user has nothing more to say about is closed with `interview skip`, so the plan moves on (no fact is added)
   r = oj(["interview", "next"], env);
   assert.equal(r.code, 0, r.text);
-  const open = r.out.plan.items.filter((i) => i.status !== "done");
+  assert.equal(r.out.plan.next, "extras", "first what is newer than the resume, or not on it");
+  assert.equal(r.out.plan.current, null);
+  // "nothing new": noted, and the first experience is next
+  r = oj(["interview", "note", "extras"], env);
+  assert.equal(r.code, 0, r.text);
+  r = oj(["interview", "next"], env);
+  const open = r.out.plan.items.filter((i) => i.status !== "done").sort((a, b) => (b.id === r.out.plan.current) - (a.id === r.out.plan.current));
   assert.ok(open.length >= 2, "the sample profile has several experiences to ask about");
+  assert.equal(r.out.plan.next, "item");
   assert.equal(r.out.plan.current, open[0].id);
   assert.match(r.out.how, /interview skip/);
+  assert.match(r.out.how_to_ask, /One question at a time/);
   r = oj(["interview", "skip", open[0].id], env);
   assert.equal(r.code, 0, r.text);
   assert.equal(r.out.skipped, open[0].id);
@@ -193,11 +201,11 @@ test("the agent door, end to end", { timeout: 300_000 }, async (t) => {
   assert.equal(r.out.code, "bad_item", "no id at all: say which one");
   // the page's own button (the user's hand): by the item's key
   const second = oj(["interview", "next"], env).out.plan.items.find((i) => i.status === "current");
-  assert.equal((await page("/api/interview/skip", { method: "POST", body: JSON.stringify({ item: second.key }) })).status, 403, "only the page: not a call without the page's cookie");
-  const press = await page("/api/interview/skip", { method: "POST", headers: await pageHeaders(base), body: JSON.stringify({ item: second.key }) });
-  assert.equal(press.status, 200);
+  const enough = JSON.stringify({ action: "enough", what: second.key });
+  assert.equal((await page("/api/onboarding/talk", { method: "POST", body: enough })).status, 403, "only the page: not a call without the page's cookie");
+  assert.equal((await page("/api/onboarding/talk", { method: "POST", headers: await pageHeaders(base), body: enough })).status, 200);
   assert.equal(oj(["interview", "next"], env).out.plan.items.find((i) => i.key === second.key).status, "done");
-  assert.equal((await page("/api/interview/skip", { method: "POST", headers: await pageHeaders(base), body: JSON.stringify({ item: "nothing:here" }) })).status, 422);
+  assert.equal((await page("/api/onboarding/talk", { method: "POST", headers: await pageHeaders(base), body: JSON.stringify({ action: "enough", what: "nothing:here" }) })).status, 409);
 
   // the base resume task
   r = oj(["tasks"], env);

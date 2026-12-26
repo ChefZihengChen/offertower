@@ -7,6 +7,7 @@ import {
   TITLE_STRONG, TITLE_WEAK, TRUSTED_MATCH, whyNot,
 } from "./labels";
 import type { Seeker, Seeking } from "./labels";
+import { isMotivation } from "./fact-kinds";
 import type { Fact, Job, Profile } from "./types";
 import { isRegion, regionWhere } from "./place-region-core.mjs";
 import { majorMatch, searchPlan, skillsIn, wordsPattern } from "./vocab";
@@ -78,9 +79,9 @@ export type Scored = {
 /** The user as the rules see them: skills named in their facts, and the answers the hard rules need. */
 export type Me = { skills: Set<string>; seeker: Seeker };
 
-/** The user's skills: names from the shared list found in what they told us. */
+/** The user's skills: names from the shared list found in what they told us (not in why they want this kind of work: a tool named there is a wish). */
 export function userSkills(facts: Pick<Fact, "content">[]) {
-  const text = facts.map((f) => [f.content.statement, f.content.quote, f.content.role].filter(Boolean).join(" ")).join("\n");
+  const text = facts.filter((f) => !isMotivation(f)).map((f) => [f.content.statement, f.content.quote, f.content.role].filter(Boolean).join(" ")).join("\n");
   return new Set(skillsIn(text));
 }
 

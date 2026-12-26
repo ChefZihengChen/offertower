@@ -66,9 +66,17 @@ Next.js 网页，只在 `127.0.0.1` 上监听。没有登录：能打开它的�
 `web/src/app/api/agent/[...cmd]`，由 `web/src/lib/agent.ts` 处理。
 
 - 网页启动时，`web/src/instrumentation.ts` 把一个随机令牌和网页地址写进 `web/.devdata/`（`web/src/lib/agent-token.ts`）。`oj.mjs` 读这两样，所以网页换了端口它也找得到；电脑上别的程序没有这个令牌就用不了 agent 接口。
-- 命令：`doctor`、`profile get|set`、`facts get|add`、`interview next`、`tasks`、`task get|submit`、`applied list`、`track submit`、`jobs add|import|pick`、`want`、`unwant`。没有任何命令能替用户提交申请。加 `--json` 看原始结果。退出码 0 = 完成，2 = 要 AI 或用户处理（`check_failed`、缺答案），1 = 出错。
+- 命令：`doctor`、`profile get|set|auth`、`facts get|add|edit|remove`、`answers list|set|remove`、`resume keep`、`interview next|note|deep|skip`、`tasks`、`task get|submit`、`applied list`、`track submit`、`jobs add|import|pick`、`want`、`unwant`。没有任何命令能替用户提交申请。加 `--json` 看原始结果；文件的位置写 `-` 就从标准输入读 JSON。退出码 0 = 完成，2 = 要 AI 或用户处理（`check_failed`、缺答案），1 = 出错。
 - 活儿以**待办**（task）的形式流转。有了事实，网页自动建一个 `base` 待办；岗位被选中时（在网页上点【定制材料】，或在对话里用 `want`），网页建一个 `tailor` 待办。收藏不建待办。对话里的 AI 用 `task get <id>` 拿到带编号的事实、写法规则和 JSON 结构，再用 `task submit <id> <file>` 交回一个 JSON 文件。
 - `tasks` 和 `doctor` 不列网页正在做的、和用户在网页上暂停了的岗位。对网页正在做的岗位运行 `task get`，会得到退出码 2 和 `in_progress`；对暂停了或没做成的，`task get` 就把它接过来。
+
+### 建档：两个入口，一份进度
+
+新用户可以全程在对话里做（`.agents/skills/oj-start`），也可以全程在 `/onboarding` 做。两边用同一张清单（`web/src/lib/setup.ts`）和同一份经历计划（`web/src/lib/interview.ts`），一边答过的，另一边不再问。
+
+- 网页上要用到 AI 的几步（读简历、挑下一个问题、记下回答、写底稿）是用户自己的工具跑几次短任务，锁和下面一样（`setup-run.ts`、`setup-run-core.ts`）。它收到简历的文字、用户打的关于经历的话、事实、想做的方向；收不到身份、担保、薪资和自愿题。
+- **自愿题**可以听完说明（`voluntary.ts` 的 `VOLUNTARY_NOTICE`）后在对话里答，也可以在网页上点。agent 接口只收，不往回给。
+- **投递授权**（`apply_auth`）：第一次选、以及往低改，对话里用 `profile auth` 就能交。往高改，要用户在电脑弹出的小窗里点了「允许」才生效（`auth-window.ts`，只支持 macOS；弹不出来就不变，另一条路是设置页）。它挡得住只照指令做事的 AI 自己给自己加权限，挡不住能操控屏幕的程序。
 
 ### 【定制材料】（由网页启动用户的 AI）
 

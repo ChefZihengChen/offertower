@@ -10,14 +10,15 @@ const base = (p = {}, more = {}) => ({ profile: { needs_sponsor: null, visa_stat
 
 test("a new user: everything is open, in the order onboarding asks it", () => {
   const left = setupLeft(base()).map((i) => i.key);
-  assert.deepEqual(left.slice(0, 3), ["facts", "needs_sponsor", "visa_status"]);
+  assert.deepEqual(left.slice(0, 3), ["facts", "visa_status", "needs_sponsor"], "the status first: on F-1 the sponsorship question is asked another way");
   assert.ok(!left.includes("f1_work"), "no status yet: the CPT/OPT question does not apply");
   assert.ok(!left.includes("seeking"), "seeking has a default from the graduation date: never reminded");
-  assert.equal(left.at(-1), "base_resume");
+  assert.deepEqual(left.slice(left.indexOf("resume_header") + 1).filter((k) => !k.startsWith("voluntary.")), ["stories", "base_resume", "salary", "start_date", "relocate", "return_school", "work_prefs", "apply_auth"]);
+  assert.ok(!left.includes("prefs") && setupLeft(base(), true).at(-1).key === "prefs", "the look at the other settings is asked for once, never reminded of");
   assert.equal(left.filter((k) => k.startsWith("voluntary.")).length, 6);
   const it = setupLeft(base()).find((i) => i.key === "apply_auth");
-  assert.deepEqual([it.where, it.required, it.ai], ["settings", false, false], "only the user sets it, on the page");
-  assert.deepEqual(setupLeft(base()).filter((i) => i.key.startsWith("voluntary.")).map((i) => i.ai), [false, false, false, false, false, false], "the AI never asks the voluntary questions");
+  assert.deepEqual([it.where, it.required, it.ai], ["settings", false, true], "asked in the chat too (more than now needs the user's own click: lib/apply-auth-cmd.ts)");
+  assert.equal(setupLeft(base()).filter((i) => i.key.startsWith("voluntary.")).every((i) => i.ai), true, "the voluntary questions are asked in the chat too");
 });
 
 test("answered is done; F-1 adds the CPT/OPT question; full-time drops back-to-school", () => {
@@ -50,6 +51,14 @@ test("mergeSetup: merges, takes a mark off with null, refuses anything unknown",
     assert.equal(mergeSetup({}, { [k]: "self" }), null, k);
     assert.equal(settled(k, base({ visa_status: k === "f1_work" ? "f1_student" : null, onboarding: { setup: { [k]: "self" } } })), false, k);
   }
+});
+
+test("done: the questions that are settled by having been looked at; the experience is settled when it is told", () => {
+  assert.deepEqual(mergeSetup({}, { work_prefs: "done", prefs: "done" }), { work_prefs: "done", prefs: "done" });
+  assert.equal(mergeSetup({}, { salary: "done" }), null);
+  assert.equal(settled("work_prefs", base({ onboarding: { setup: { work_prefs: "done" } } })), true);
+  assert.equal(settled("work_prefs", base({}, { answers: { onsite: true, remote: true, travel: true, weekend_work: true, night_shift: true, part_time: true } })), true, "answered one by one in settings");
+  assert.deepEqual([settled("stories", base()), settled("stories", base({}, { told: true }))], [false, true]);
 });
 
 test("the voluntary questions count one by one; answers saved before the list was kept count as all answered", () => {

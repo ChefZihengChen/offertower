@@ -34,12 +34,16 @@ export const COMMANDS: Record<string, Spec> = {
   "GET profile": { action: "profile_get", kind: "private_read" },   // `--reveal` makes it "profile_reveal"
   "GET facts": { action: "facts_get", kind: "private_read" },
   "GET interview": { action: "interview_next", kind: "read" },
-  "POST interview +": { action: "interview_skip", kind: "write", undo: UNDO["POST interview +"] },   // `interview skip`
+  "POST interview +": { action: "interview_skip", kind: "write", undo: UNDO["POST interview +"] },   // `interview skip` | `note` | `deep`: interview_skip, interview_note, interview_deep (actionOf)
+  // the old resume the user gave in the chat, kept in the project's .oj/ (lib/old-resume.ts): a file, nothing in the database to take back
+  "POST resume +": { action: "resume_keep", kind: "write", undo: async (u) => ({ watch: [], user: u }) },
   "GET tasks": { action: "tasks_list", kind: "read" },
   "GET applied +": { action: "applied_list", kind: "private_read" },
   "GET task": { action: "task_get", kind: "private_read" },
   // what each write watches is in undo-specs.ts (apart from this file so that a plain test can run it)
   "POST profile": { action: "profile_set", kind: "write", undo: UNDO["POST profile"] },
+  // `profile auth <materials|fill>` (lib/apply-auth-cmd.ts): the record says which level, and whether the user allowed more in the window
+  "POST profile +": { action: "apply_auth", kind: "write", undo: UNDO["POST profile"] },
   "POST facts": { action: "facts_add", kind: "write", undo: UNDO["POST facts"] },
   "POST facts +": { action: "facts_edit", kind: "write", undo: UNDO["POST facts +"] },   // `facts edit` | `facts remove`: the action is facts_edit / facts_remove (actionOf)
   // how resumes and written answers are written (lib/writing.ts): reading the lists holds the user's own words (private_read); each change keeps the user's words (`said`) and is one that can be taken back
@@ -61,6 +65,7 @@ export const actionOf = (spec: Spec, key: string, cmd: string[], reveal: boolean
   key === "GET profile" && reveal ? "profile_reveal" : key === "GET answers +" && reveal ? "answers_reveal" : key === "POST jobs +" ? `jobs_${cmd[1] === "add" ? "add" : "import"}`
   : key === "POST prefs +" ? `prefs_${["add", "edit", "remove", "reset"].includes(cmd[1]) ? cmd[1] : "edit"}`
   : key === "POST answers +" ? `answers_${cmd[1] === "remove" ? "remove" : "set"}`
+  : key === "POST interview +" ? `interview_${["note", "deep"].includes(cmd[1]) ? cmd[1] : "skip"}`
   : key === "POST facts +" ? `facts_${cmd[1] === "remove" ? "remove" : "edit"}` : spec.action;
 
 // The words are in stop-texts.mjs, shared with `node oj.mjs` and the hook: everything stopped, only the chat AI stopped, one job stopped.
@@ -127,13 +132,12 @@ export async function subjectOf(cmd: string[], userId: string, taskNo: number | 
     // (the record's subject is letters, then an optional `:number`: e1 is `skip_e:1`, a section is `skip_skills`; core.ts partOf reads it back)
     const m = /^([epd])(\d{1,3})$/.exec(item);
     if (m) return `skip_${m[1]}:${m[2]}`;
-    if (item === "target_check") return "skip_target";
-    if (/^(?:education|skills|extras)$/.test(item)) return `skip_${item}`;
+    if (/^(?:education|skills|extras|motivation|all)$/.test(item)) return `skip_${item}`;
   }
   // `answers set|remove`: which kind of question, as its number in the list (answers:3), never what the answer was; the log page turns the number into the name
   if (cmd[0] === "answers" && (cmd[1] === "set" || cmd[1] === "remove")) {
     const at = typeof body?.key === "string" ? CATS.findIndex((c) => c.key === body.key) : -1;
     if (at >= 0) return `answers:${at + 1}`;
   }
-  return ["profile", "facts", "prefs", "answers", "tasks", "track", "jobs", "applied", "interview", "want", "unwant"].includes(cmd[0]) ? cmd[0] : null;
+  return ["profile", "facts", "prefs", "answers", "tasks", "track", "jobs", "applied", "interview", "resume", "want", "unwant"].includes(cmd[0]) ? cmd[0] : null;
 }

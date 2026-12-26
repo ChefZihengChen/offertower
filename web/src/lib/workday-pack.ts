@@ -2,6 +2,7 @@
 // page hands the extension for a job on Workday, where the app cannot read the form itself. No questions, only the
 // user's own data for the basic fields (extension/workday.js), from the profile and the resume header as they are now.
 import type { Profile, ResumeHeader } from "./types";
+import { sponsorAnswer } from "./work-auth.ts";
 
 /** A job_key the pipeline wrote for a Workday posting: workday:<tenant>/<wdN>/<site>:<posting>. */
 export const isWorkdayKey = (key: string | null | undefined) => /^workday:[a-z0-9-]+\/wd\d+\/[^:/]+:[^:/]+$/i.test(key ?? "");
@@ -36,7 +37,7 @@ export function workdayProfile(p: Pick<Profile, "display_name" | "school" | "deg
     address1: "", city: (h.location ?? "").split(",")[0].trim(), postal: "",
     school: p.school ?? "", degree: DEGREE_WD[p.degree ?? ""] ?? "",
     authorized: mayWorkNow ? "Yes" : "",
-    sponsor: p.needs_sponsor === true ? "Yes" : p.needs_sponsor === false ? "No" : "",
+    sponsor: sponsorAnswer(p.visa_status, p.needs_sponsor),
     free,
     status: STATUS_WORDS.includes(p.visa_status ?? "") ? p.visa_status! : "",
   };

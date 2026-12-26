@@ -3,6 +3,7 @@
 // No imports but types and a few plain files, so a plain Node test can load it (scripts/resume.test.mjs).
 import { asCorrected as corrected, changesSince as changes, leftBehind as left } from "./corrected.mjs";
 import { arrange, levelOf, levelsIn, majorOf, missingDates, sameStudies, sameStudy, studyAround, studyDiff, studyKind, studyValue, yearOnly } from "./fact-groups.ts";
+import { isMotivation } from "./fact-kinds.ts";
 import { placeAsTold, placesBeyond, workplaceOf } from "./place-told.mjs";
 import { citation, degreeAhead, endAsTold, foreignIn, HELD, IN_ENGLISH, jobEndAhead, jobEndOpen, MONTHS, NOT_YET, printable, PUBS, usDate } from "./resume-text.mjs";
 import type { Bullet, Fact, Issue, Profile, Resume, ResumeHeader } from "./types";
@@ -797,10 +798,12 @@ function withMonths(e: Edu, facts: Fact[], who?: Who | null): Edu {
   return out;
 }
 
-/** The degrees on file that lack a date or its month and have it nowhere else: what the user is asked (profile page, `facts add`). */
+/** The degrees on file that lack a date or its month, and the jobs that lack a date, and have it nowhere else: what the user is asked (profile page, `facts add`). */
 export function datesLacking(facts: Fact[], who?: Who | null): { fact: Fact; missing: Key[] }[] {
   return facts.flatMap((f) => {
     const missing = missingDates(f).filter((key) => {
+      // a job told in more than one fact: a date in one of them is there
+      if (f.kind === "experience") return !facts.some((x) => x.kind === "experience" && orgKey(x) === orgKey(f) && x.content[key]?.trim());
       const year = yearOnly(f.content[key]), study = year ? studyAround([f], facts) : null;
       return !study || !monthFor(study, key, year!, f.content.org ?? f.section ?? "", f.content.role ?? "", facts, who);
     });
@@ -812,12 +815,13 @@ export function datesLacking(facts: Fact[], who?: Who | null): { fact: Fact; mis
  *  shows at once. date: there is no date at all; it gets in when the resume is written again. stale: the facts have a month and this
  *  resume, written earlier, could not take it. id: the fact to open. */
 /** said: the user's own sentence that names a month of that year which the app would not take by itself; shown, never filled in. */
-export type DateGap = { school: string; id: number; kind: "month" | "date" | "stale"; said?: string };
+/** lacks: for a date, which one there is none of (neither: both). */
+export type DateGap = { school: string; id: number; kind: "month" | "date" | "stale"; said?: string; lacks?: Key };
 export function educationGaps(r: Resume, facts: Fact[]): DateGap[] {
   return r.education.flatMap((e) => {
     const anchors = anchorsOf(e, facts);
     if (!anchors.length) return [];
-    const study = studyAround(anchors, facts) ?? anchors, gone = goneOfStudy(study), found = new Map<DateGap["kind"], number>();
+    const study = studyAround(anchors, facts) ?? anchors, gone = goneOfStudy(study), found = new Map<DateGap["kind"], number>(), none: Key[] = [];
     let said: string | null = null;
     for (const key of KEYS) {
       if (study.some((f) => f.content.no_dates?.includes(key))) continue;
@@ -826,9 +830,9 @@ export function educationGaps(r: Resume, facts: Fact[]): DateGap[] {
         const has = filed.some((f) => monthsIn(f.content[key]).some((d) => !gone.has(d)));
         if (!has) said ??= toldMonths(study, key, year).said;
         found.set(has ? "stale" : "month", (anchors.find((f) => yearOnly(f.content[key]) || !f.content[key]) ?? anchors[0]).id);
-      } else if (!e[key]?.trim() && !filed.length) found.set("date", (anchors.find((f) => studyKind(f) === "degree") ?? anchors[0]).id);
+      } else if (!e[key]?.trim() && !filed.length) { none.push(key); found.set("date", (anchors.find((f) => studyKind(f) === "degree") ?? anchors[0]).id); }
     }
-    return [...found].map(([kind, id]) => ({ school: e.school, id, kind, ...(kind === "month" && said ? { said } : {}) }));
+    return [...found].map(([kind, id]) => ({ school: e.school, id, kind, ...(kind === "month" && said ? { said } : {}), ...(kind === "date" && none.length === 1 ? { lacks: none[0] } : {}) }));
   });
 }
 
@@ -1032,7 +1036,9 @@ export function notEnglish(resume: Resume, facts: Fact[]): Issue[] {
   ];
 }
 
-export function check(resume: Resume, facts: Fact[], who?: Who | null, opts: CheckOptions = {}): Issue[] {
+export function check(resume: Resume, onFile: Fact[], who?: Who | null, opts: CheckOptions = {}): Issue[] {
+  // why they want this kind of work is for letters and "why" answers: a resume line may not rest on it, and a tool named there is no skill
+  const facts = onFile.filter((f) => !isMotivation(f));
   const byId = new Map(facts.map((f) => [f.id, f]));
   const allNorm = facts.map(factText).join("\n");
   const book = skillBook(facts);

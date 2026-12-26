@@ -15,7 +15,8 @@ export function DateGaps({ locale, gaps, job, base = false }: { locale: Locale; 
   if (!gaps.length) return null;
   const of = (kind: DateGap["kind"]) => {
     const list = gaps.filter((g) => g.kind === kind), names = [...new Set(list.map((g) => g.school))];
-    return list.length ? { names: names.join(t("、", ", ")), one: names.length === 1, id: list[0].id, said: list.find((g) => g.said)?.said } : null;
+    return list.length ? { names: names.join(t("、", ", ")), one: names.length === 1, id: list[0].id, said: list.find((g) => g.said)?.said,
+      lacks: list.every((g) => g.lacks === list[0].lacks) ? list[0].lacks : undefined } : null;
   };
   const month = of("month"), date = of("date"), stale = of("stale");
   const lead = t("这份简历的教育时间不全：", "Education dates on this resume are incomplete: ");
@@ -33,8 +34,8 @@ export function DateGaps({ locale, gaps, job, base = false }: { locale: Locale; 
           `Your own words say: “${month.said}”. It is not clear that this is when you started or graduated, so it was not filled in.`)}</p>
       )}
       {date && (
-        <p data-date-gap="date">{lead}{t(`${date.names} 缺时间。补上后点${again}才会写进来。`,
-          `${date.names} ${date.one ? "has" : "have"} no date. After adding it, press ${again} to include it.`)}{" "}
+        <p data-date-gap="date">{lead}{t(`${date.names} 缺${date.lacks === "start" ? "入学" : date.lacks === "end" ? "毕业" : ""}时间。补上后点${again}才会写进来。`,
+          `${date.names} ${date.one ? "has" : "have"} no ${date.lacks === "start" ? "start date" : date.lacks === "end" ? "graduation date" : "date"}. After adding it, press ${again} to include it.`)}{" "}
           {to(date.id, t("去补时间 →", "Add the date →"))}</p>
       )}
       {stale && (

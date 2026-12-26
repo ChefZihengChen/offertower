@@ -1,13 +1,15 @@
 "use client";
+import { SponsorFix } from "@/components/SponsorFix";
 import { useSaveOne } from "@/components/useSaveOne";
 import { tFor, type Locale } from "@/lib/i18n";
 import { f1WorkAsk, F1_WORK_NOTE, VISA } from "@/lib/labels";
+import { isF1, sponsorDiffers } from "@/lib/work-auth";
 import { VOLUNTARY, VOLUNTARY_KEYS, type VoluntaryAnswers, type VoluntaryKey } from "@/lib/voluntary";
 
 // "申请表固定答案": the questions most US forms repeat. Work authorization and
 // sponsorship are only shown here, as the form rules will answer them (legal comes from legalFillOf in
-// app/apply/form-pack.ts); they are changed under "What you look for". The voluntary ones are set here and stay between
-// this page and the extension: the user's AI neither reads nor changes them.
+// app/apply/form-pack.ts); they are changed under "What you look for". The voluntary ones are set here (or told to the
+// user's AI, which hands them in); what is on file stays between this page and the extension: no AI is shown it.
 export function StandardAnswers({ locale, legal, visa, f1Work, needsSponsor, voluntary, chosen }: {
   locale: Locale; legal: { authorized: string; sponsor: string }; visa: string | null; f1Work: string | null; needsSponsor: boolean | null; voluntary: VoluntaryAnswers;
   /** the voluntary questions the user has answered (lib/setup.ts voluntaryAnswered); the others say so instead of showing "Prefer not to say" as if picked */
@@ -22,7 +24,7 @@ export function StandardAnswers({ locale, legal, visa, f1Work, needsSponsor, vol
         : visa === "f1_student" ? f1WorkAsk(f1Work, locale)
         : t(`留空，由你本人回答（你的身份选的是「${VISA[visa]?.zh ?? visa}」）`, `Left blank for you to answer (your status is "${VISA[visa]?.en ?? visa}")`) },
     { label: t("需要公司担保签证吗", "Need visa sponsorship"), value: legal.sponsor, note: "",
-      why: needsSponsor === null ? empty : legal.sponsor ? (needsSponsor ? t("你选了「需要」", "You chose Yes") : t("你选了「不需要」", "You chose No")) : t("留空，由你本人回答", "Left blank for you to answer") },
+      why: isF1(visa) ? t("你是 F-1：问「现在或将来」一律答需要", "You are on F-1: \"now or in the future\" is always Yes") : needsSponsor === null ? empty : legal.sponsor ? (needsSponsor ? t("你选了「需要」", "You chose Yes") : t("你选了「不需要」", "You chose No")) : t("留空，由你本人回答", "Left blank for you to answer") },
   ];
   return (
     <div className="rounded-lg border border-slate-200" data-form-answers>
@@ -37,6 +39,7 @@ export function StandardAnswers({ locale, legal, visa, f1Work, needsSponsor, vol
             </div>
           ))}
         </dl>
+        {sponsorDiffers(visa, needsSponsor) && <SponsorFix locale={locale} />}
         <p className="mt-2 text-xs text-slate-500">{t("换个问法，答案可能反过来，所以按题目的意思答；拿不准的题会留给你。", "The right answer can flip with the wording, so each one is answered by what the question asks; unclear ones are left to you.")}</p>
         <p className="mt-1 text-xs text-slate-500">{t("这两项来自「我的档案」里的「求职条件」。", "These come from \"What you look for\" in your profile.")} <a href="/profile#conditions" className="text-blue-700 underline">{t("去改 →", "Change →")}</a></p>
       </div>
@@ -62,7 +65,7 @@ export function VoluntaryFields({ locale, voluntary, chosen }: { locale: Locale;
         "A question is filled only when the form has an option that says exactly your answer, and it is marked in yellow for you to look over before you submit; one with no such option is left to you. Other questions of this kind that are not listed here are answered \"Prefer not to say\" only when the form offers that option.")}</p>
       <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-500">
         <li>{t("这些题是自愿的，选「不愿透露」不影响你的申请。", "These are voluntary. \"Prefer not to say\" does not affect your application.")}</li>
-        <li>{t("答案只存在这台电脑上，只用来准备和填写申请表。你的 AI 看不到，也改不了。", "Your answers stay on this computer and are used only to prepare and fill forms. Your AI cannot see or change them.")}</li>
+        <li>{t("答案只存在这台电脑上，只用来准备和填写申请表。存好的答案不给你的 AI 看；你在对话里说的，会经过它。", "Your answers stay on this computer and are used only to prepare and fill forms. Your AI is not shown what is saved; what you say in a chat passes through it.")}</li>
       </ul>
     </div>
   );

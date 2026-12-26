@@ -104,7 +104,7 @@ export default async function Settings() {
           <Section {...at("apply-auth")} title={t("投递授权", "What you let it do")} summary={APPLY_AUTH[auth][locale]}>
             {/* the earlier name of this place: old links still land here */}
             <span id="apply-style" />
-            <p className={about}>{t("你允许 AI 和插件替你做到哪一步？随时能改，马上生效。只有你能在这里改，你的 AI 改不了。", "How far may your AI and the extension go for you? Change it any time; it takes effect at once. Only you can change it here, not your AI.")}</p>
+            <p className={about}>{t("你允许 AI 和插件替你做到哪一步？随时能改，马上生效。也可以跟你的 AI 说；要它多做一步时，电脑会弹小窗，你本人点「允许」才算。", "How far may your AI and the extension go for you? Change it any time; it takes effect at once. You can also tell your AI; for it to do more than now, a window opens on your computer and only your own click on Allow counts.")}</p>
             <ApplyAuthForm locale={locale} value={auth} chosen={applyAuthChosen(p.onboarding)} />
           </Section>
           {/* the summary says how many, never the answers themselves: they are nobody else's to read over the shoulder */}

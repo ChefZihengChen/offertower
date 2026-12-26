@@ -57,14 +57,14 @@ export function PhoneField({ locale, value, code, onFile, why, busy, saves, onCh
   return (
     <div data-field="phone" className="block text-sm">
       <label htmlFor="header-phone" className="mb-1 block font-medium text-slate-700">{t("电话（建议填美国号码）", "Phone (a US number if you have one)")}</label>
-      <div className="flex flex-wrap gap-2 sm:flex-nowrap">
+      <div className="flex flex-wrap gap-2">
         <select aria-label={t("国家码", "Country code")} value={code} onChange={(e) => pick(e.target.value as PhoneCode)}
-          className="w-full rounded-md border border-slate-300 bg-white px-2 py-2 sm:w-44 sm:shrink-0">
+          className="grow basis-32 rounded-md border border-slate-300 bg-white px-2 py-2">
           {PHONE_CODES.map((c) => <option key={c.code} value={c.code}>{c[locale]}</option>)}
         </select>
         <input id="header-phone" type="tel" autoComplete="tel" maxLength={40} placeholder={example} value={shownPhone(value, code)} aria-invalid={!!why || undefined} aria-describedby="header-phone-note"
           onChange={(e) => typed(e.target.value)} onBlur={() => settle(value, code)}
-          className={`w-full min-w-0 rounded-md border px-3 py-2 ${why ? "border-rose-500" : "border-slate-300"}`} />
+          className={`grow basis-44 rounded-md border px-3 py-2 ${why ? "border-rose-500" : "border-slate-300"}`} />
       </div>
       <div id="header-phone-note">
         {why ? (

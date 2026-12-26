@@ -780,9 +780,10 @@ test("one place starts the AI, one place keeps what it wrote", () => {
   assert.doesNotMatch(run, /child_process/);
   assert.equal((run.match(/\btaskSubmit\(/g) ?? []).length, 1);
   assert.equal((run.match(/auto_draft = case when \$4/g) ?? []).length, 1);
-  // and no other file of the app asks an AI
+  // and no other file of the app asks an AI, but for the setting-up page (lib/setup-run.ts: the same door, no process of its own)
+  assert.doesNotMatch(src("setup-run.ts"), /child_process/);
   const asking = fs.readdirSync(path.join(WEB, "src"), { recursive: true }).filter((f) => /\.(tsx?|mjs)$/.test(f) && /\b(askAi|startAi|commandFor)\(/.test(fs.readFileSync(path.join(WEB, "src", f), "utf8")));
-  assert.deepEqual(asking.map((f) => path.basename(f)).sort(), ["ai-cli.ts", "tailor-run.ts"]);
+  assert.deepEqual(asking.map((f) => path.basename(f)).sort(), ["ai-cli.ts", "setup-run.ts", "tailor-run.ts"]);
 });
 
 // ---------------------------------------------------------------------------------------------------- 4. the whole way

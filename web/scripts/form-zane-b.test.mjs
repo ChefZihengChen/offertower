@@ -7,7 +7,7 @@ const F = await import("../src/lib/form.ts");
 const { VOLUNTARY_DEFAULTS } = await import("../src/lib/voluntary.ts");
 
 const YN = ["Yes", "No"], D = "I prefer not to answer";
-const profile = (visa, need, auth, vol = {}) => ({ ...F.knownOf({ resume_header: { name: "Lin Zhou", email: "lin@example.edu", phone: "617 555 0123", location: "Boston, MA" }, school: "Lakeview University", visa_status: visa },
+const profile = (visa, need, auth, vol = {}) => ({ ...F.knownOf({ resume_header: { name: "Lin Zhou", email: "lin@example.edu", phone: "617 555 0123", location: "Boston, MA" }, school: "Lakeview University", visa_status: visa, needs_sponsor: need },
   { degree: "Master's", grad: "May 2027", authorized: auth, sponsor: need === true ? "Yes" : need === false ? "No" : "", salary: "" }), voluntary: { ...VOLUNTARY_DEFAULTS, ...vol } });
 const needs = profile("f1_opt", true, "Yes"), needsNot = profile("green_card", false, "Yes"), unset = profile(null, null, "");
 const ORGS = [{ name: "Brightwater Labs", kind: "experience", now: false }];
@@ -39,16 +39,18 @@ test("turned round, or two questions in one: never filled the wrong way", () => 
     "Is there anything preventing you from working legally in the US today?", "Do you need no sponsorship to work here today?", "Will you require sponsorship for your spouse today?"])
     assert.deepEqual(three(label), ["user", "user", "user"], label);
   assert.deepEqual(three("Are you authorized to work in the US today without sponsorship, now or in the future?"), ["No", "Yes", "user"]);
-  // the profile holds "now or later", so "today" alone is certain only for a No
-  const now = ask("Do you require sponsorship to work in the US today?", needs);
-  assert.deepEqual([now.kind, now.hint.code], ["user", "sponsor_now"]);
+  // "today" alone: someone on OPT needs none today (yellow, with the reason); on any other status "needs sponsorship" is now or later, so it is the user's
+  const today = "Do you require sponsorship to work in the US today?";
+  const now = ask(today, needs), h1b = ask(today, profile("h1b", true, "Yes"));
+  assert.deepEqual([now.value, now.check, now.hint.code], ["No", "legal", "f1_now"]);
+  assert.deepEqual([h1b.kind, h1b.hint.code], ["user", "sponsor_now"]);
   assert.equal(ask("Do you require sponsorship to work in the US today?", needsNot).value, "No");
 });
 
-test("F-1 with 'no sponsorship needed': answered as the profile says, with a word to check it", () => {
+test("F-1 with 'no sponsorship needed' in the profile: the form still says sponsorship is needed, with the reason", () => {
   for (const visa of ["f1_student", "f1_opt", "f1_stem_opt"]) {
     const x = ask("Will you now or in the future require sponsorship?", profile(visa, false, "Yes"));
-    assert.deepEqual([x.value, x.check, x.hint.code], ["No", "legal", "f1_no_sponsor"]);
+    assert.deepEqual([x.value, x.check, x.hint.code], ["Yes", "legal", "f1_sponsor"]);
   }
   assert.equal(ask("Will you now or in the future require sponsorship?", needsNot).hint, undefined);
   assert.equal(ask("Will you now or in the future require sponsorship?", needs).hint, undefined);

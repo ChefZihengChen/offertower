@@ -10,7 +10,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { ANSWER_NAMES } from "../src/components/guard-text.ts";
 import { answerStore, catOf, CATS, cleanSalary, dayInSaid, EXPIRES_DAYS, handoffSettingsHash, isoDay, isPastPay, NEVER, NEVER_NOTE, plainYesNo, recognizeAnswer, recognizeAnswers, salaryFill, salaryText, sentenceOf, startAnswerOk, yesNo } from "../src/lib/answers.ts";
-import { classify, forModel, withCheck } from "../src/lib/form.ts";
+import { classify, forModel, withCheck, withoutPlans } from "../src/lib/form.ts";
 
 const SQL = path.join(import.meta.dirname, "..", "..", "db");
 const parts = fs.readdirSync(path.join(SQL, "parts")).filter((n) => n.endsWith(".sql")).sort();
@@ -776,4 +776,11 @@ test("round 4 smaller tightenings: not answering, return to school, license and 
   // "rate" is not always a pay: a rate of return or a bare "target rate" is not the salary question
   for (const l of ["Expected rate of return", "Target rate", "Desired rate of return"]) assert.notEqual(classify([raw("r", l)], { ...K, memory: { salary: { answer: "", data: { mode: "fixed", min: 100000, max: 110000, period: "year" }, expired: false } } }, {})[0].value, "100000-110000", l);
   for (const l of ["Desired hourly rate", "Expected pay rate", "Desired salary", "Expected hourly wage"]) assert.equal(ask(raw("r2", l), { salary: { answer: "", data: { mode: "fixed", min: 45, max: 50, period: "hour" }, expired: false } }).source, "memory", l);
+});
+
+test("what a user says about a visa, going home or staying only for a while is not kept; what they did is", () => {
+  for (const [said, kept] of [["我喜欢数据，干一年就回国", "我喜欢数据。"], ["opt 但不打算抽 h1b 干一年就走", ""], ["我不想抽 H-1B。喜欢用数据帮人。", "喜欢用数据帮人。"], ["毕业以后打算回国发展", ""],
+    ["I want one year of OPT experience, then I go back home.", ""], ["I love data. I plan to go back to China after OPT.", "I love data."], ["I don't want an H-1B. I like numbers.", "I like numbers."]]) assert.equal(withoutPlans(said), kept, said);
+  for (const same of ["2023 年回国实习，在美团做数据", "我 2022 年回国后在美团做运营", "只用三个月就上线了", "在那家公司只做了三个月", "工作两年就离开了", "想留在美国做数据", "我计划先做一年数据清洗",
+    "I helped nurses go home on time.", "I built a page and went back home after the internship.", "Cleaned one year of sales data, then moved it to SQL.", "I filed H-1B petitions at a law firm."]) assert.equal(withoutPlans(same), same);
 });

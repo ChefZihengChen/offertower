@@ -136,7 +136,14 @@ function daysSaid(own: string): Set<number> {
 // The one number equivalence allowed: "06" and "6" are the same month or day (digits the user wrote, not Chinese numerals).
 const noLead0 = (n: string) => (/^\d+$/.test(n) ? n.replace(/^0+(?=\d)/, "") : n);
 
-export function englishProblemWith(f: Fact, en: string, tools: EnglishTools): string | null {
+/** Another fact, for the names in it: the user's spelling (org_orig) and the one a US resume prints (org). */
+export type Named = { content: { org?: string | null; org_orig?: string | null } };
+/** The English names of the companies and schools this sentence names in the user's own spelling, in full or by its first part (晨光 for 晨光教育). */
+const namedIn = (said: string, known: Named[]) => known.flatMap(({ content: { org, org_orig: own } }) => {
+  const name = own?.trim();
+  return org && name && name !== org && (said.includes(name) || (/^\p{Script=Han}{2}/u.test(name) && said.includes([...name].slice(0, 2).join("")))) ? [org] : [];
+});
+export function englishProblemWith(f: Fact, en: string, tools: EnglishTools, known: Named[] = []): string | null {
   const { numbersIn, numbersSaid, skillsIn } = tools;
   const c = f.content;
   const own = [c.statement, c.org, c.role, c.org_orig, c.role_orig, ...(c.numbers ?? [])].filter(Boolean).join(" ");
@@ -181,7 +188,7 @@ export function englishProblemWith(f: Fact, en: string, tools: EnglishTools): st
   const skillsOwn = new Set(skillsIn(own));
   const extraSkill = skillsIn(en).find((k) => !skillsOwn.has(k));
   if (extraSkill) return `${extraSkill} is not in the user's words`;
-  const ownLow = own.toLowerCase();
+  const ownLow = [own, ...namedIn(own, known)].join(" ").toLowerCase();
   const names = en.split(/(?<=[.!?;:])\s+/).flatMap((sentence) => sentence.split(/\s+/).slice(1))
     .map((w) => w.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9+#]+$/g, ""))
     .filter((w) => /^[A-Z][A-Za-z0-9+#.]*$/.test(w) && !SMALL.has(w) && !(exempt.has(w.toLowerCase()) && !notDate.has(w.toLowerCase())));
