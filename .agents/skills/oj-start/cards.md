@@ -115,7 +115,7 @@ Utah `UT` 和 Maryland `MD` 也能存，问的时候说一句「Utah、Maryland 
 
 **授权**（`apply_auth`）：「我可以替你做到哪一步？两种都由你自己点 Submit。 / How far may I go for you? You click Submit yourself either way.」选项：只生成材料 / Materials only（我写好简历和答案，表你自己填）；生成材料并填表 / Materials and fill forms（装了浏览器插件后，表也替你填好，你核对）。他点了哪个就运行 `node oj.mjs profile auth materials --json` 或 `node oj.mjs profile auth fill --json`。
 
-**其余设置**（`prefs`）：照 `profile get` 的 `prefs_now` 说成一张卡片「其余的设置先这样，行吗？ / The other settings start like this. All right?」，说明里一行一条：简历上写不写 GPA；岗位库每天自动更新，收不收大公司的岗位；邮件跟进开没开（开了以后 AI 每天读招聘邮件，自动更新投递进展）；简历和回答用网页自带的写法。选项：就这样 / Fine like this；有要改的 / Change something。看过就交 `{ "setup": { "prefs": "done" } }`。要改的当场改：GPA 交 `resume_gpa: true` 或 `false`；写法照 `oj-prefs` 存。邮件跟进要连他的 Gmail，给他 <网址>/settings#email-alerts；大公司岗位的开关在 <网址>/settings。
+**其余设置**（`prefs`）：照 `profile get` 的 `prefs_now` 说成一张卡片「其余的设置先这样，行吗？ / The other settings start like this. All right?」，说明里一行一条：简历上写不写 GPA；岗位库每天自动更新（收不收大公司的岗位，在 <网址>/settings 看和改）；邮件跟进开没开（开了以后 AI 每天读招聘邮件，自动更新投递进展）；简历和回答用网页自带的写法。选项：就这样 / Fine like this；有要改的 / Change something。看过就交 `{ "setup": { "prefs": "done" } }`。要改的当场改：GPA 交 `resume_gpa: true` 或 `false`；写法照 `oj-prefs` 存。邮件跟进要连他的 Gmail，给他 <网址>/settings#email-alerts；大公司岗位的开关你看不到也改不了，说清要去 <网址>/settings，别猜它开没开。
 
 ## 四、简答题（一条消息一件事）
 

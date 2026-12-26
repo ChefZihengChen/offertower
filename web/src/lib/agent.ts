@@ -89,8 +89,9 @@ export async function profileGet(userId: string, reveal = false): Promise<Out> {
     // the others only the user answers on the web page (the link). The web page asks from the same list: what is answered in one place is gone in the other.
     setup_left: aiLeft(await leftFor(userId, true)),
     setup_note: "Ask what is in setup_left with ask_in_chat true, in that order; skip anything the user already said in this conversation or that their resume states (one short check instead of the question). `stories` is `interview next`. When the user passes a question by (closes the card, says skip or later), hand in { \"setup\": { \"<key>\": \"skip\" } } so it is never asked again; when they say they will answer it themselves on each form, { \"<key>\": \"self\" }; `prefs` is { \"prefs\": \"done\" } once they have seen the list. An answer that fits none of the choices is kept as the user meant it, never pressed into the nearest one: if the app has no place for it, say what will happen instead. The user can go on with the rest on the web page at any time (/onboarding), and come back.",
-    // what the settings are now, for the one look at the end (setup_left `prefs`)
-    prefs_now: { resume_gpa: onb.resume_gpa === true, big_company_jobs: (await readState()).extraChoice !== "off", email_alerts: onb.email_alerts ?? null, ai_tool: onb.ai_tool ?? null, locale: r.locale ?? null, timezone: r.timezone ?? null },
+    // what the settings are now, for the one look at the end (setup_left `prefs`). The switch for big companies' jobs is not among them:
+    // the AI's door does not name it (scripts/extra-flow.test.mjs); the user sees and changes it on /settings
+    prefs_now: { resume_gpa: onb.resume_gpa === true, email_alerts: onb.email_alerts ?? null, ai_tool: onb.ai_tool ?? null, locale: r.locale ?? null, timezone: r.timezone ?? null },
     allowed: {
       visa_status: Object.keys(VISA), target_roles: Object.keys(FUNCTION), target_places: Object.keys(PLACES), seeking: Object.keys(SEEKING),
       degree: ["bachelor", "master", "phd", "other"], grad_date: "YYYY-MM", locale: ["zh", "en"],
