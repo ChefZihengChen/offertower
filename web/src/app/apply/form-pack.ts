@@ -204,7 +204,7 @@ function liveAnswers(stored: Answer[], x: Inputs): Answer[] {
   const note = s.hint.code === "salary" ? L(`原帖写的是 ${zh}，这里取四分之一分位再取整；想改就改。`, `Posted: ${range}. This is the first quartile, rounded; change it if you like.`)
     : s.hint.code === "salary_fit" ? L(`原帖写的是 ${zh}，但它要求的工作年限比你档案里的多，所以没有替你定数字，请自己决定。`, `Posted: ${range}. The posting asks for more years of work than your profile shows, so no number was picked for you: decide it yourself.`)
     : s.hint.code === "salary_none" ? L("原帖没写薪资范围，请自己填。", "The posting gives no range: fill this in yourself.")
-    : L(`原帖写的是 ${zh}，但没写清是年薪还是时薪（或币种），所以没有替你定数字，请自己填。`, `Posted: ${range}, without a clear unit (per year or per hour) or currency, so no number was picked: fill this in yourself.`);
+    : L(`原帖写的是 ${zh}，但不是能直接用的年薪或时薪范围，所以没有替你定数字，请自己填。`, `Posted: ${range}, which is not a yearly or hourly range that can be used, so no number was picked: fill this in yourself.`);
   // the user's own choice about the expected salary (lib/answers.ts) wins over the posting's range
   const mem = x.known.memory?.salary?.data;
   const own = mem?.mode === "self" ? { value: "", note: L("你设了薪资总是自己填：请自己定。（可在「设置 → 你的答案」改）", "You chose to always fill in the salary yourself. (Change it in Settings → Your answers.)") }

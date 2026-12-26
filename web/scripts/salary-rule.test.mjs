@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 const { cleanSalary, salaryText } = await import("../src/lib/answers.ts");
 const { classify, knownOf, withCheck } = await import("../src/lib/form.ts");
-const { adjustSaid, numbersSaid, placeSaid, placeText, ruleFigure, ruleText } = await import("../src/lib/salary-rule.ts");
+const { adjustSaid, fallbackSaid, floorSaid, numbersSaid, placeSaid, placeText, ruleFigure, ruleText } = await import("../src/lib/salary-rule.ts");
 
 const kept = (x) => { const r = cleanSalary({ mode: "range", ...x }); assert.ok(r.ok, JSON.stringify(r)); return r.data; };
 const K = knownOf({ resume_header: { name: "Lin Zhou" } }, { degree: "", grad: "", salary: "", authorized: "", sponsor: "" });
@@ -85,14 +85,16 @@ test("in a form: what the rule cannot settle is left to the user, or filled with
 test("the place must be in the user's own words; money, a floor or an added percent is no place", () => {
   for (const [at, said] of [[50, "按原帖范围的中位数填"], [50, "取中间值"], [50, "just use the median"], [50, "midpoint please"], [100, "填最高的"], [100, "top of the range"], [100, "顶薪"], [100, "百分之百"], [0, "按下限填"], [0, "填最低数"], [25, "四分之一的位置"],
     [25, "a quarter of the way"], [25, "bottom quartile"], [75, "四分之三"], [75, "上四分位"], [75, "top quartile"], [70, "范围的 70%"], [70, "七成的位置"], [65, "六成五"], [65, "百分之六十五"], [80, "at 80 percent"], [60, "sixty percent of the way up"], [10, "百分之十"],
-    [15, "百分之十五"], [33, "33% of the way up"], [33, "三分之一"], [67, "三分之二处"], [67, "two thirds up"], [50, "中位数，时薪不低于 45"], [50, "中位数再减 5%，没写就填 12 万一年"], [100, "最高的，但不低于 9 万"], [60, "范围里 60 的位置"]]) assert.ok(placeSaid(at, said), `${at}: ${said}`);
+    [15, "百分之十五"], [33, "33% of the way up"], [33, "三分之一"], [67, "三分之二处"], [67, "two thirds up"], [50, "中位数，时薪不低于 45"], [50, "中位数再减 5%，没写就填 12 万一年"], [100, "最高的，但不低于 9 万"], [60, "范围里 60 的位置"], [100, "the upper limit"], [0, "lower bound"], [75, "七十五分位"], [75, "halfway between the median and the top"], [50, "median, 150k max"], [100, "按最高的填没写就填12万"], [50, "填中位数，最高不超过 15 万"], [100, "不要中位数，填最高的"]]) assert.ok(placeSaid(at, said), `${at}: ${said}`);
   for (const [at, said] of [[50, "按原帖范围填"], [100, "按中位数填"], [70, "范围的 60%"], [75, "填高一点"], [0, "fill it in for me"], [50, "take the top, never below 50k"], [0, "按最高的填，最少 12 万"], [0, "中位数，最低 9 万"], [12, "取中位数，没写就填 12 万"], [12, "取中位数，没写就填十二万"],
-    [45, "中位数，时薪不低于 45"], [45, "median, at least $45 an hour"], [5, "中位数再加 5%"], [100, "top quartile"], [90, "按最高数的 90%"]]) assert.ok(!placeSaid(at, said), `${at}: ${said}`);
+    [45, "中位数，时薪不低于 45"], [45, "median, at least $45 an hour"], [5, "中位数再加 5%"], [100, "top quartile"], [90, "按最高数的 90%"], [100, "按中位数填，最高不超过 15 万"], [100, "上限 15 万，按中位数填"], [100, "median, 150k max"], [0, "median, the lowest I'd take is 90k"], [12, "取中位数，没写就填 12-13 万"], [90, "中位数，没写就填 90-100k"], [0, "中位数，我最低能接受 9 万"], [0, "中位数，最低要求是年薪九万"], [45, "median, or 45 if nothing is posted"], [50, "不要中位数，填最高的"]]) assert.ok(!placeSaid(at, said), `${at}: ${said}`);
 });
 
 test("a percent added or taken off, with its sign, and the amounts of money the user said", () => {
-  for (const [n, said] of [[5, "中位数再加 5%"], [-5, "中位数再减 5%"], [-5, "中位数减百分之五"], [10, "median plus ten percent"], [10, "10% above the median"], [-10, "the top minus 10%"], [-10, "按最高数打九折"], [-15, "最高的 85 折"], [-10, "按最高数的 90%"], [-10, "90% of the top"], [5, "上浮5%"]]) assert.ok(adjustSaid(n, said), `${n}: ${said}`);
-  for (const [n, said] of [[100, "薪资按最高数填"], [50, "use the median"], [5, "中位数再减 5%"], [-5, "中位数再加 5%"], [70, "范围的 70%"], [60, "范围的 60%"]]) assert.ok(!adjustSaid(n, said), `${n}: ${said}`);
-  for (const [n, said] of [[120000, "12 万一年"], [120000, "填十二万"], [125000, "十二万五"], [125000, "12万5"], [120000, "120k a year"], [120000, "$120,000"], [120000, "120000"], [45, "时薪 45"], [45.5, "45.5/hour"], [90000, "中位数，不低于 9 万"], [130000, "12万到13万"], [8000, "八千"]]) assert.ok(numbersSaid(said).includes(n), `${n}: ${said}: ${numbersSaid(said)}`);
-  for (const [n, said] of [[70, "范围的 70%"], [121000, "12万一年"], [125000, "12 万"]]) assert.ok(!numbersSaid(said).includes(n), `${n}: ${said}`);
+  for (const [n, said] of [[5, "中位数再加 5%"], [-5, "中位数再减 5%"], [-5, "中位数减百分之五"], [10, "median plus ten percent"], [10, "10% above the median"], [-10, "the top minus 10%"], [-10, "按最高数打九折"], [-15, "最高的 85 折"], [-10, "按最高数的 90%"], [-10, "90% of the top"], [5, "上浮5%"], [5, "中位数上浮 5 个点"], [5, "中位数再加五个百分点"], [5, "5% over the median"], [5, "take the median and increase it by 5%"], [5, "median and raise it by 5 percent"], [10, "中位数多要 10%"], [10, "中位数的 1.1 倍"], [-10, "top, reduced by 10%"]]) assert.ok(adjustSaid(n, said), `${n}: ${said}`);
+  for (const [n, said] of [[100, "薪资按最高数填"], [50, "use the median"], [5, "中位数再减 5%"], [-5, "中位数再加 5%"], [70, "范围的 70%"], [60, "范围的 60%"], [5, "中位数，不要加 5%"]]) assert.ok(!adjustSaid(n, said), `${n}: ${said}`);
+  for (const [n, said] of [[120000, "12 万一年"], [120000, "填十二万"], [125000, "十二万五"], [125000, "12万5"], [120000, "120k a year"], [120000, "$120,000"], [120000, "120000"], [45, "时薪 45"], [45.5, "45.5/hour"], [90000, "中位数，不低于 9 万"], [130000, "12万到13万"], [8000, "八千"], [120000, "12 万 1 年"], [120000, "期望薪资12万1年"], [120000, "12 万 5 月入职"], [120000, "120kUSD"], [120000, "期望薪资 12-13 万"], [130000, "期望薪资 12-13 万"], [120000, "12 到 13 万"], [120000, "十二到十三万"], [110000, "110-120k"], [45, "时薪四十五"], [85000, "保底 8万5千"], [125000, "12万5000"], [105000, "十万零五千"], [90000, "90 thousand a year"]]) assert.ok(numbersSaid(said).includes(n), `${n}: ${said}: ${numbersSaid(said)}`);
+  for (const [n, said] of [[70, "范围的 70%"], [121000, "12万一年"], [125000, "12 万"], [121000, "12 万 1 年"]]) assert.ok(!numbersSaid(said).includes(n), `${n}: ${said}`);
+  // a least figure and the figure for postings with no range are two things
+  assert.deepEqual([floorSaid("中位数，没写就填 12 万"), floorSaid("中位数，不低于 9 万"), fallbackSaid("中位数，不低于 9 万"), fallbackSaid("中位数，不低于 9 万，没写就填 12 万"), fallbackSaid("median, 120k otherwise")], [false, true, false, true, true]);
 });

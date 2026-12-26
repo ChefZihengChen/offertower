@@ -1,7 +1,7 @@
 import "server-only";
 import { LOCAL_ZONE } from "./feed";
 import { catOf, dayIn, flat, NEVER, plainYesNo, startAnswerOk, yesNo, type Fail, type Item } from "./answers";
-import { adjustSaid, numbersSaid, placeSaid, type SalaryData } from "./salary-rule";
+import { adjustSaid, fallbackSaid, floorSaid, numbersSaid, placeSaid, type SalaryData } from "./salary-rule";
 import { answers } from "./answers-server";
 
 // `node oj.mjs answers list | set | remove` (lib/agent.ts is the door; lib/guard/agent-commands.ts runs each through the guard): the user's saved
@@ -52,7 +52,11 @@ export async function answersWrite(userId: string, sub: string, body: Record<str
       if (Number.isInteger(at) && at >= 0 && at <= 100 && !placeSaid(at, said))
         return needs("not_in_said", { message: `\`said\` does not name the place in the posted range you sent (at: ${at}). 0 is the bottom, 25 a quarter of the way up, 50 the median, 75 three quarters, 100 the top; any other whole percent is fine too. Send the place the user named, or ask them which one. Nothing was saved.` });
       if (Number.isFinite(adjust) && adjust !== 0 && !adjustSaid(adjust, said))
-        return needs("not_in_said", { message: "The percent in `adjust` is not in `said` that way (5 = \"plus 5%\", -5 = \"minus 5%\", -10 = \"打九折\"). Send the percent the user added or took off, or leave `adjust` out. Nothing was saved." });
+        return needs("not_in_said", { message: "The percent in `adjust` is not in `said` that way (5 = \"plus 5%\", -5 = \"minus 5%\", -10 = \"打九折\"). Send the percent as the user said it; when their words are unclear, ask them once. Do not drop a percent they asked for. Nothing was saved." });
+      if (body.floor != null && body.floor !== "" && !floorSaid(said))
+        return needs("not_in_said", { message: "`floor` is the least the user would put, and `said` names no such figure. A figure for postings with no range is `fallback: \"fixed\"` with `min`. Nothing was saved." });
+      if (body.fallback === "fixed" && !fallbackSaid(said))
+        return needs("not_in_said", { message: "`min` is the figure for postings with no range, and `said` gives only a least figure: that one is `floor`. Ask the user what to put when no range is posted, or leave `fallback` out. Nothing was saved." });
     }
     // a start date is what the user named (a day, or a plain phrase like "Immediately"): the same day or phrase must be in their words (an AI cannot pick one)
     let input = body;

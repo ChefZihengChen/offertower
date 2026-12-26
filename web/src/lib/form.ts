@@ -949,7 +949,9 @@ function plainWords(label: string): string | null {
   return s.replace(/\bh[- ]?1[- ]?b\b/gi, "h1b").toLowerCase().replace(/won't/g, "will not").replace(/can't/g, "cannot").replace(/n't\b/g, " not")
     .replace(/\bi'm\b/g, "i am").replace(/\byou're\b/g, "you are").replace(/\bi'll\b/g, "i will").replace(/\bi've\b/g, "i have").replace(/authoris/g, "authoriz")
     .replace(/(^|\s)'(?=\S)|(?<=\S)'(?=[\s?!.,;:]|$)/g, "$1 ")   // single quotes around a quoted phrase ('sponsorship or support ...')
-    .replace(/[?!.,;:"“”*\-–—/]/g, " ").replace(/\s+/g, " ").trim();
+    .replace(/[?!.,;:"“”*\-–—/]/g, " ").replace(/\s+/g, " ").trim()
+    // two more ways to say "now or in the future", put in the usual words
+    .replace(/\b(?:currently|presently) or (?=will you in (?:the )?future\b)/g, "now or ").replace(/\beither (?=(?:now|currently|at this time) or\b)/g, "");
 }
 
 const WV = "(?:authorized|eligible|permitted|allowed|able|entitled)";
@@ -1328,26 +1330,26 @@ function statusAnswer(ask: { names: string[] } | "list", k: Known, options: stri
 // The same list at the end of the sentence, with no brackets, is one too: "..., including OPT or CPT?"
 const OPT_WIDE_WORDS = new Set([...VISA_WORDS_ONLY, "opt", "stem", "cpt", "extension", "extensions", "f1", "or", "a", "an"]);
 const F1_KINDS = new Set(["opt", "stem", "cpt", "f1"]);
-const WIDE_LEAD = "(?:e\\.?g\\.?|such as|for example|including|includes|this includes)(?: but not limited to)?[\\s,:]+";
+const WIDE_LEAD = "(?:e\\.?g\\.?|such as|for example|including|includes|this includes)(?:,? but not limited to)?[\\s,:]+";
 /** A list of kinds of visa that has one of F-1's own (OPT, STEM OPT, CPT, F-1) among them, and no word that is not on such a list. */
 function wideList(list: string): string[] | null {
   const w = visaTokens(list.replace(/\bf[- ]?1\b/gi, "f1"));
   return w.length > 0 && w.every((x) => OPT_WIDE_WORDS.has(x)) && w.some((x) => F1_KINDS.has(x)) ? w : null;
 }
 /** "Are you authorized to work (e.g., OPT, CPT) without sponsorship?" lists permits to work, not what counts as sponsorship. In a sentence with "without" or "not",
- *  the list widens "sponsorship" only when it stands right after that word and has H-1B in it. */
-const widens = (rest: string, before: string, words: string[] | null) => !!words && (!/\b(?:without|not?)\b/i.test(rest) || (/\bsponsorship[\s,;–—-]*$/i.test(before) && words.includes("h1b")));
-function optAside(label: string): string | null {
+ *  the list widens "sponsorship" only when it stands right after that word and has H-1B in it. (Asked of a person on F-1 only: for the others OPT is not theirs either way) */
+const widens = (rest: string, before: string, words: string[] | null, f1: boolean) => !!words && (!f1 || !/\b(?:without|not?)\b/i.test(rest) || (/\bsponsorship[\s,;–—-]*$/i.test(before) && words.includes("h1b")));
+function optAside(label: string, f1: boolean): string | null {
   if (!/sponsor/i.test(label)) return null;
   const all = [...label.matchAll(/\(([^)]*)\)/g)];
   const hit = all.filter((m) => {
     const inner = m[1].trim(), eg = new RegExp(`^${WIDE_LEAD}(.+)$`, "i").exec(inner);
     const words = wideList(eg ? eg[1] : inner), before = label.slice(0, m.index), rest = before + label.slice(m.index! + m[0].length);
     // a bare list counts only with H-1B in it ("(H-1B, OPT, CPT)"): "(OPT)" alone may say who is asked
-    return widens(rest, before, words) && (!!eg || /\betc\.?$/i.test(inner) || words!.includes("h1b"));
+    return widens(rest, before, words, f1) && (!!eg || /\betc\.?$/i.test(inner) || words!.includes("h1b"));
   });
   const tail = all.length ? null : new RegExp(`^(.*\\S)[\\s,;–—-]+${WIDE_LEAD}([^?]+?)\\s*([?.*\\s]*)$`, "i").exec(label);
-  if (tail) return widens(tail[1], tail[1], wideList(tail[2])) ? tail[1].replace(/[,;]$/, "") + tail[3] : null;
+  if (tail) return widens(tail[1], tail[1], wideList(tail[2]), f1) ? tail[1].replace(/[,;]$/, "") + tail[3] : null;
   if (hit.length !== 1) return null;
   return (label.slice(0, hit[0].index) + " " + label.slice(hit[0].index! + hit[0][0].length)).replace(/\s+([?.!,])/g, "$1").replace(/\s+/g, " ").trim();
 }
@@ -1358,7 +1360,7 @@ function legalAnswer(label0: string, id: string, k0: Known, c: Ctx, description 
   const f1 = isF1(k0.visa), label = asSponsorship(label0);
   // F-1 (in school, OPT, STEM OPT): sponsorship "now or in the future" is always Yes, whatever the profile's own answer (lib/work-auth.ts sponsorAnswer)
   const k: Known = f1 ? { ...k0, sponsor: "Yes" } : k0;
-  const rest = optAside(label);
+  const rest = optAside(label, f1);
   // counted as sponsorship, OPT or CPT is something a person on F-1 needs now as well as later: Yes whatever time the question names
   if (rest !== null && f1) return wideF1(legalCore(rest, id, k, c, description, section, undefined, options, true), "wide_opt_f1");
   if (rest !== null) {
@@ -1419,15 +1421,20 @@ function legalCore(label: string, id: string, k: Known, c: Ctx, description = ""
   }
   const known = recognize(flat, c.company), seen = known ?? aiSeen(label, said);
   if (!seen) return { v: "" };
-  if (!known) { const r = answerSeen(seen, status, k, label, flat); return r.v && (!r.hint || r.hint === "f1_now") ? { ...r, hint: "ai_read" } : r; }
+  if (!known) {
+    const r = answerSeen(seen, status, k, label, flat);
+    // (on F-1 "now only" turns the answer round: that reading is taken from the question's own words, never from the AI's)
+    if (r.hint === "f1_now") return { v: "", hint: "f1_when" };
+    return r.v && !r.hint ? { ...r, hint: "ai_read" } : r;
+  }
   return answerSeen(seen, status, k, label, flat, wide);
 }
 // the time a sponsorship question on F-1 asks about, by its own words. "now" only when a word says now and nothing in the sentence looks past it;
 // "unsure" when both a "now" and a word like "will" or "continue" stand there ("Will you require sponsorship at this time?"). "current employment" is no "now".
 // extension/fill.js has the same.
 const SAYS_NOW = /\b(?:now|currently|current(?= (?:\w+ )?sponsorship\b)|at this time|at present|presently|right now|today)\b/;
-const SAYS_LATER = /\b(?:future|later|ever|eventually|any (?:time|point)|anticipat\w*|expect\w*|foresee\w*|going to|now or will you)\b/;
-const MAY_LOOK_ON = /\b(?:will|would|continu\w*|maintain\w*|keep\w*|extend\w*|renew\w*|retain\w*|remain\w*)\b/;
+const SAYS_LATER = /\b(?:future|later|ever|eventually|down the (?:road|line)|long (?:run|term)|any (?:time|point)|anticipat\w*|expect\w*|foresee\w*|going to|now or will you)\b/;
+const MAY_LOOK_ON = /\b(?:will|would|might|may|could|(?:see|seeing) yourself|continu\w*|maintain\w*|keep\w*|extend\w*|renew\w*|retain\w*|remain\w*)\b/;
 const f1When = (flat: string, seen: Seen): "now" | "later" | "unsure" => (seen.both || seen.scope === "future" || SAYS_LATER.test(flat) || !SAYS_NOW.test(flat) ? "later" : MAY_LOOK_ON.test(flat) ? "unsure" : "now");
 /** The answer to a question whose meaning is known, worked out from the profile. flat: the question in plain words. */
 function answerSeen(seen: Seen, status: string, k: Known, label: string, flat: string, wide = false): NonNullable<Legal> {
@@ -1745,16 +1752,28 @@ function salaryNotFigure(r: Raw): boolean {
 // "How long do you plan to stay with us?", "Do you see yourself staying long term?", "Would you stay with us for at least two years?", "Will you return to your home
 // country after your studies?"; not "How long have you worked with ...", "plan to stay organized", "stay current", "commit to 20 hours a week"
 const STAY = "(?:stay|remain)(?:ing)?(?= (?:with|here|at|long|for|after|beyond|working|employed|in (?!touch|contact|compliance|control|sync|school|good|shape|a )|(?:the|this|our) )|\\s*[?.]|\\s*$)";
-const MEAN = "(?:like|plan\\w*|intend\\w*|intention\\w*|hope|hoping|expect\\w*|want|wish|anticipat\\w*|(?:see|picture|envision|imagine) yourself)";
+const MEAN = "(?:like|look(?:ing)?|plan\\w*|intend\\w*|intention\\w*|hope|hoping|expect\\w*|want|wish|anticipat\\w*|(?:see|picture|envision|imagine) yourself)";
 const STAY_PLAN = new RegExp([
   `\\bhow (?:long|many (?:years?|months?)) (?:do|would|will|are|can|could) you (?:\\w+ ){0,5}?${STAY}`,
   `\\bhow (?:long|many (?:years?|months?)) (?:do|would|are) you (?:\\w+ )?${MEAN} (?:\\w+ ){0,2}?(?:(?:work|working|be|being|live|living) (?:here|with|at|for|in)|in (?:this|the|our))\\b`,
   "\\bhow long (?:will|would|can|could) you (?:be|work|live) (?:here|with us|for us|in the (?:u\\.?s|united states|country))\\b",
-  `\\b${MEAN} (?:to |on )?(?:${STAY}|return\\w* (?:to )?(?:your )?home|leav\\w+ the (?:u\\.?s|united states|country))`,
+  `\\b${MEAN} (?:to |on )?(?:${STAY}|(?:return\\w*|go(?:ing)?|mov\\w+) (?:back )?(?:to )?(?:your )?home|return\\w* (?:back )?to [a-z]+ after (?:graduat|your (?:stud|program|opt))|leav\\w+ the (?:u\\.?s|united states|country))`,
   "\\b(?:will|would|can|could) you (?:\\w+ ){0,3}?(?:stay|remain) (?:with (?:us|the company|our)|here|long[- ]term|in the (?:u\\.?s|united states|country|role|job|position)|for (?:at least|a minimum|(?:a|one|two|three|\\d+)\\+? (?:full )?(?:years?|months?)))",
-  "\\breturn(?:ing)? to your home country\\b|\\b(?:expected|intended|planned|anticipated|your) (?:length|duration) of stay\\b",
+  "\\breturn(?:ing)? to your home country\\b|\\b(?:expected|intended|planned|anticipated|your) (?:length|duration) of (?:stay|employment)\\b",
+  "\\b(?:will|would|do) you (?:\\w+ ){0,2}?leave the (?:u\\.?s\\.?|united states|country) (?:after|when|once|at the end)\\b",
+  "\\bhow long (?:would|will|can|could|are|do) you (?:\\w+ ){0,3}?commit\\b|\\b(?:length of time|how many (?:months|years)) you (?:can|could|would|will|are able to) (?:commit|stay)\\b",
   "\\blong[- ]term (?:plans?|intentions?|goals?)\\b[^?]{0,40}\\b(?:in the (?:u\\.?s|united states|usa)|stay\\w*|remain\\w*)\\b",
   "\\bcommit\\w* to (?:stay\\w*|remain\\w*|(?:at least |a minimum of )?(?:a |one |two |three |\\d+ )(?:full )?years?)\\b",
+].join("|"), "i");
+
+// "What would make you want to stay with a company?" asks what the user likes in one, not how long they mean to stay
+const STAY_CULTURE = /^\s*(?:what|why)\b[^?]*\b(?:make|makes|made|keep|keeps|motivat\w+|encourag\w+|convince\w*)\b/i;
+// what no answer says to an employer: that the user will not try for an H-1B, goes home afterwards, or means to stay only for a while
+const PLAN_SAID = new RegExp([
+  "\\b(?:i|i'm|my)\\b[^.!?]*(?:\\bnot\\b|n['’]t\\b|\\bnever\\b|\\bno (?:plans?|intention|wish)\\b|\\bwithout\\b)[^.!?]*\\b(?:h-?1b|(?:visa|h-?1b) lottery|the lottery|visa petition|(?:stay|remain) (?:in the (?:u\\.?s|united states|country)|long[- ]term|permanently))\\b",
+  "\\bi\\b[^.!?]*\\b(?:return\\w*|go(?:ing)?|mov(?:e|ing)|head(?:ing)?) (?:back )?(?:to )?(?:home\\b(?! ?(?:page|office|screen))|my (?:home )?country\\b)",
+  "\\bi\\b[^.!?]*\\bonly (?:plan\\w* to |intend to |want to )?(?:stay|work|remain|be (?:here|in the))\\b[^.!?]*\\b(?:years?|months?|opt|cpt|until|visa)\\b",
+  "\\bi\\b[^.!?]*\\b(?:stay|work|remain)\\b[^.!?]*\\b(?:for|during|until|through)\\b[^.!?]*\\bopt\\b",
 ].join("|"), "i");
 
 /** Fixed rules first; what they leave to the model is kind "ai" with an empty value. */
@@ -1829,7 +1848,7 @@ export function classify(rows: Raw[], k0: Known, c: Ctx = {}): Question[] {
     }
     if (isHistory(r.label, c.company ?? "")) return mine("history", { code: "history" });
     // how long the user means to stay, in the job or in the country: a plan only they know. No AI makes one up, and nothing they said in passing is used
-    if (STAY_PLAN.test(r.label)) return q("user", "", "plan", { code: "stay_plan" });
+    if (STAY_PLAN.test(r.label) && !STAY_CULTURE.test(r.label)) return q("user", "", "plan", { code: "stay_plan" });
     // (a yes-or-no question that only mentions a country is not this one)
     if (LIVES_IN.test(r.label) && !/citizen|passport|birth|nationality|authori|sponsor|relocat|^\s*(are|do|does|is|have|has|will|would|can|did)\b/i.test(r.label) && inUS(k.location) && ownBox(r, OWN_COUNTRY, false)) {
       const o = r.options.length ? r.options.find((x) => US_OPTION.test(x.trim())) : "United States";
@@ -2212,6 +2231,8 @@ export function checkDrafts(qs: Question[], answers: { id: string; answer: strin
     if (d.answer && (x.kind === "consent" || (x.kind !== "ai" && ["authorized", "sponsor", "voluntary", "secret"].includes(x.source))))
       return { ...d, problem: { zh: "这一题（同意条款、签名、工作许可、担保或自愿自我认同）只能你自己回答，AI 不能代答", en: "This question (an agreement, a signature, work authorization, sponsorship or self-identification) is the user's own to answer: your AI may not answer it" } };
     if (!d.answer || x.options.length) return d;
+    if (PLAN_SAID.test(d.answer))
+      return { ...d, problem: { zh: "这段话说出了用户对签证、回国或只待多久的个人打算，不能写给雇主看：删掉这部分再交", en: "This tells the employer the user's own plans about a visa, going home or staying only for a while: take that part out and hand it in again" } };
     const problem = answerProblem(d.answer, d.fact_ids, facts, tools, `${x.label} ${x.description} ${around}`, x.label, employer);
     if (problem) return { ...d, problem };
     const flags = answerFlagsOf(d.answer, d.fact_ids, facts, tools);

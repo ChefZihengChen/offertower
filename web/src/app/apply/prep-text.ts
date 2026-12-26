@@ -37,7 +37,7 @@ export function hintText(t: T, h: Hint | undefined): string | null {
     case "salary_none":
       return t("原帖没写薪资范围，数字请你自己定。", "The posting gives no pay range: decide the number yourself.");
     case "salary_unit":
-      return t(`原帖写的是 ${d[0]}，但没写清是年薪还是时薪（或币种），所以没有替你填数字，请自己定。`, `The posting says ${d[0]} without a clear unit (per year or per hour) or currency, so no number was filled in: decide it yourself.`);
+      return t(`原帖写的是 ${d[0]}，但不是能直接用的年薪或时薪范围，所以没有替你填数字，请自己定。`, `The posting says ${d[0]}, which is not a yearly or hourly range that can be used, so no number was filled in: decide it yourself.`);
     case "salary_period":
       return t(`原帖写的是 ${d[0]}，和这一题要的单位不一样，所以没有替你换算，请自己填。`, `The posting says ${d[0]}, which is not the unit this question asks for, so nothing was converted for you: fill it in yourself.`);
     case "salary_fit":
@@ -134,6 +134,7 @@ export function hintNote(t: T, h: Hint | undefined, visa?: string | null): strin
       // the posting gives one figure, not two ends: there is no place in a range to speak of
       if (d[3] && h.code === "salary_rule") return Number(d[2]) ? t(`原帖只写了一个数 ${d[0]}，按你的规则${Number(d[2]) > 0 ? "加" : "减"} ${Math.abs(Number(d[2]))}%。`, `The posting gives one figure, ${d[0]}; by your own rule, ${Number(d[2]) > 0 ? "plus" : "minus"} ${Math.abs(Number(d[2]))}%.`)
         : t(`原帖只写了一个数 ${d[0]}，照它填。`, `The posting gives one figure, ${d[0]}, and it is used as it is.`);
+      if (d[3]) return t(`原帖只写了一个数 ${d[0]}，按你的规则算出来低于你设的「不低于」，所以填了你设的那个数。`, `The posting gives one figure, ${d[0]}; by your own rule it comes out below the least you set, so the figure you set is used.`);
       return h.code === "salary_rule"
         ? t(`原帖写的是 ${d[0]}，按你定的规则取${place.zh}。`, `Posted: ${d[0]}. By your own rule, this is ${place.en}.`)
         : t(`原帖写的是 ${d[0]}。按你定的规则取${place.zh}会低于你设的「不低于」，所以填了你设的那个数。`, `Posted: ${d[0]}. By your own rule, ${place.en} would be below the least you set, so the figure you set is used.`);

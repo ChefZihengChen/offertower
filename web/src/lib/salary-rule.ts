@@ -72,6 +72,8 @@ function digits(said: string): string {
   const NUM = "[零一二两三四五六七八九十百千]+|\\d+(?:\\.\\d+)?", num = (x: string) => (/^\d/.test(x) ? Number(x) : cnNumber(x) ?? NaN);
   const re = (x: string) => new RegExp(x.replace(/N/g, `(${NUM})`), "g");
   return said.toLowerCase().replace(/[％]/g, "%").replace(/[，]/g, ", ")
+    .replace(/([二三四五六七八九]?十[一二三四五六七八九]?|\d{1,2})\s*分位/g, (_, a: string) => `${num(a)}%`).replace(/个?百分点|个点/g, "%")
+    .replace(/(\d(?:\.\d+)?)\s*倍/g, (_, a: string) => `${Math.round(Number(a) * 100)}%`).replace(/(\d)\s*thousand\b/g, "$1k")
     .replace(re("百分之N"), (_, a: string) => `${num(a)}%`)
     .replace(re("N分之N"), (_, a: string, b: string) => `${Math.round((num(b) / num(a)) * 100)}%`)
     .replace(/\b(\d)\/(\d)\b(?!\/)/g, (whole, a: string, b: string) => (Number(a) < Number(b) ? `${Math.round((Number(a) / Number(b)) * 100)}%` : whole))
@@ -79,34 +81,41 @@ function digits(said: string): string {
     .replace(/([一二三四五六七八九两\d])\s*成(?:\s*([一二三四五六七八九半]))?/g, (_, a: string, b?: string) => `${num(a) * 10 + (!b ? 0 : b === "半" ? 5 : num(b))}%`)
     // 九折 = 90 percent of it, 九五折 / 85 折 likewise
     .replace(/打?\s*([一二三四五六七八九]{1,2}|\d{1,2}(?:\.\d)?)\s*折/g, (_, a: string) => { const x = /^\d/.test(a) ? Number(a) : Number([...a].map((c) => CN.indexOf(c)).join("")); return ` 减 ${Math.round(100 - (x < 10 ? x * 10 : x))}% `; })
-    .replace(/([零一二两三四五六七八九十百千]+)(?=\s*[万千])/g, (whole) => String(cnNumber(whole) ?? whole))
+    .replace(/([零一二两三四五六七八九十百千]+)(?=\s*(?:[万千]|(?:到|至|-|–|~)\s*[\d一二两三四五六七八九十]+\s*[万千]))/g, (whole) => String(cnNumber(whole) ?? whole))
     .replace(/(万)([一二三四五六七八九])(?![年个月份天小十百千万成折分])/g, (_, w: string, a: string) => w + CN.indexOf(a))
     .replace(/\b(ten|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|five|two|three)(?:[- ]five)?(?=\s*(?:percent|per cent|%))/g, (w, a: string) => String(EN_TENS[a] + (/[- ]five$/.test(w) ? 5 : 0)))
-    .replace(/\s*(?:percent(?:ile)?|per cent)\b/g, "%");
+    .replace(/\s*(?:percent(?:ile)?|per cent)\b/g, "%")
+    // 时薪四十五, 五个点
+    .replace(/[二三四五六七八九]?十[一二三四五六七八九]?(?![年个月号天日周分成万千百])/g, (whole) => String(cnNumber(whole) ?? whole)).replace(/[一二三四五六七八九十]+(?=\s*%)/g, (whole) => String(cnNumber(whole) ?? whole))
+    // 8万5千, 12万5000, 十万零五千
+    .replace(/(\d+(?:\.\d+)?)\s*万\s*零?\s*(?:(\d)\s*千|(\d{4})(?!\d))/g, (_, w: string, q?: string, rest?: string) => String(Number(w) * 10000 + (q ? Number(q) * 1000 : Number(rest))))
+    // 12-13 万, 12 到 13 万, 110-120k: the unit stands for both
+    .replace(/(\d+(?:\.\d+)?)\s*(-|–|—|~|到|至|to)\s*\$?(\d+(?:\.\d+)?)\s*(万|千|k(?![a-z])|w(?![a-z]))/g, (whole, a: string, sep: string, b: string, u: string) => (Number(a) < Number(b) ? `${a}${u} ${sep} ${b}${u}` : whole));
 }
 
 /** The amounts of money and other plain numbers in the user's words: 120,000 / 120k / 12万 / 十二万 / 12万5 / 45.5. */
 export function numbersSaid(said: string): number[] {
   const out: number[] = [];
-  for (const m of digits(said).matchAll(/(\d[\d,]*(?:\.\d+)?)\s*(?:(万)\s*(\d)(?![\d.,]|\s*%)|(k|千|万|w)(?![a-z]))?(\s*%)?/g)) {
+  for (const m of digits(said).matchAll(/(\d[\d,]*(?:\.\d+)?)\s*(?:(万)\s*(\d)(?![\d.,]|\s*[%年个月天日号周份]|\s*(?:k|万|千))|(k|千|万|w)(?![a-z])|(k)(?=usd))?(\s*%)?/g)) {
     const n = Number(m[1].replace(/,/g, ""));
-    if (m[5] || !Number.isFinite(n)) continue;
-    out.push(m[2] ? n * 10000 + Number(m[3]) * 1000 : m[4] ? n * (/k|千/.test(m[4]) ? 1000 : 10000) : n);
+    if (m[6] || !Number.isFinite(n)) continue;
+    out.push(m[2] ? n * 10000 + Number(m[3]) * 1000 : m[4] || m[5] ? n * (/k|千/.test(m[4] ?? "k") ? 1000 : 10000) : n);
   }
   return out;
 }
 
-const PLUS = "(?:再?加上?|再?多|上浮|上调|涨|高出?|提高|\\+|plus|add(?:ing)?|up)", MINUS = "(?:再?减去?|再?少|下浮|下调|降低?|低|-|−|minus|less|down|take off|subtract)";
+const PLUS = "(?:再?加上?|再?多(?:要|填|写|报)?|上浮|上调|涨|高出?|提高|\\+|plus|add(?:ing)?|(?:increas(?:e|ed)|rais(?:e|ed)|bump(?:ed)?)(?: it| that)?(?: up)?|up)", MINUS = "(?:再?减去?|再?少|下浮|下调|降低?|低|-|−|minus|less|down|take off|subtract|(?:reduc(?:e|ed)|lower(?:ed)?|cut|decreas(?:e|ed))(?: it| that)?)";
 const PCT = "(\\d{1,3}(?:\\.\\d+)?)\\s*%";
 const ENDS = "(?:最高数?|上限|中位数?|中间(?:值|数)?|平均数?|最低数?|下限|顶薪|top|max(?:imum)?|median|middle|midpoint|minimum|bottom)";
 /** The percents the user added or took off, signed, and the words left without them. */
 function percentsSaid(said: string): { adjusts: number[]; rest: string } {
   const adjusts: number[] = [];
   const take = (sign: number) => (_whole: string, a: string) => { adjusts.push(sign * Number(a)); return " "; };
-  const rest = digits(said)
+  const NO = "(?:不要|不用|不需要|别|don['’]t|do not|no need to|without)\\s*";
+  const rest = digits(said).replace(new RegExp(`${NO}(?:${PLUS}|${MINUS})\\s*(?:by\\s+)?${PCT}`, "g"), " ").replace(new RegExp(`(?:不要|别(?:按|填|用|取)?|不(?:按|填|用|是|取)|\\bnot|\\binstead of)\\s*(?:the\\s+)?${ENDS}`, "g"), " ")
     .replace(new RegExp(`(${ENDS})\\s*的\\s*${PCT}`, "g"), (_w, e: string, a: string) => { adjusts.push(Number(a) - 100); return `${e} `; })
     .replace(new RegExp(`${PCT}\\s+of\\s+(?:the\\s+)?(${ENDS})`, "g"), (_w, a: string, e: string) => { adjusts.push(Number(a) - 100); return ` ${e} `; })
-    .replace(new RegExp(`${PCT}\\s*(?:more|higher|above|on top|extra)`, "g"), take(1)).replace(new RegExp(`${PCT}\\s*(?:less|lower|below|under|off)`, "g"), take(-1))
+    .replace(new RegExp(`${PCT}\\s*(?:more|higher|above|over|on top|extra)`, "g"), take(1)).replace(new RegExp(`${PCT}\\s*(?:less|lower|below|under|off)`, "g"), take(-1))
     .replace(new RegExp(`${PLUS}\\s*(?:个|by\\s+)?\\s*${PCT}`, "g"), take(1)).replace(new RegExp(`${MINUS}\\s*(?:个|by\\s+)?\\s*${PCT}`, "g"), take(-1));
   return { adjusts, rest };
 }
@@ -116,18 +125,26 @@ export const adjustSaid = (adjust: number, said: string) => percentsSaid(said).a
 /** Whether the user's words name this place in the range: the word for it, or its percent. An amount of money or a floor ("不低于 9 万", "never below 50k",
  *  "最少 12 万") is not a place, nor is a percent added to one. */
 export function placeSaid(at: number, said: string): boolean {
-  const AMOUNT = "[^\\d%,.，。;；]{0,8}\\$?\\s*\\d[\\d,]*(?:\\.\\d+)?(?!\\s*%|[\\d.])\\s*(?:k|千|万\\d?|w)?";
+  const SUM = "\\$?\\s*\\d[\\d,]*(?:\\.\\d+)?(?!\\s*%|[\\d.])\\s*(?:k|千|万\\d?|w)?", AMOUNT = `[^\\d%,.，。;；]{0,8}${SUM}`, IS = "[也都要求得是为到给不能可以接受超过别年薪:： ]{0,8}";
   const s = percentsSaid(said).rest
-    .replace(new RegExp(`(?:不能?低于|不少于|至少|最少|最低|起码|保底|never (?:below|less than|under)|not (?:below|less than|under)|no less than|at least|(?:a )?minimum(?: of)?|floor(?: of)?)${AMOUNT}`, "g"), " ")
+    .replace(new RegExp(`(?:不能?低于|不少于|至少|起码|保底|never (?:below|less than|under)|not (?:below|less than|under)|no less than|at least|(?:a )?minimum(?: of)?|floor(?: of)?)${AMOUNT}`, "g"), " ")
+    .replace(new RegExp(`(?:最高|最多|最低|最少|上限|下限|封顶)${IS}${SUM}|(?:lowest|least|most|minimum|maximum|max|min)(?: (?:i['’]?d|i would|i['’]?ll|i will|i)(?: take| accept| go)?)?(?: is| of)?\\s*${SUM}|\\$?\\d[\\d,.]*\\s*(?:k|千|万\\d?|w)?\\s*(?:max(?:imum)?|min(?:imum)?|tops|at (?:most|least)|封顶|以上|起)`, "g"), " ")
+    .replace(/\bor \$?\d[\d.,]*(?= (?:if|when|where)\b)/g, " ")
     .replace(/\$\s*\d[\d,.]*\s*k?|\d[\d,.]*\s*(?:k\b|千|万\d?|w\b|美元|美金|刀|dollars?|usd|块)|\d{1,3}(?:,\d{3})+|\d{4,}/g, " ")
     .replace(/(?:时薪|每小时|hourly|per hour)[^\d%]{0,8}\d[\d.]*(?!\s*%)|\d[\d.]*\s*(?:(?:\/|per |an |a )\s*h(?:ou)?r|一小时|每小时|\/小时)/g, " ");
   const WORDS: Record<number, RegExp> = {
-    0: /最低|最少|下限|最小|底部|\b(?:bottom|minimum|min|lowest|low(?:er)? end)\b(?! quart)/,
+    0: /最低|最少|下限|最小|底部|\blower (?:bound|limit)\b|\b(?:bottom|minimum|min|lowest|low(?:er)? end)\b(?! quart)/,
     25: /下四分位|偏低|第一四分位|\b(?:first|lower|bottom) quart(?:ile|er)\b|\blower (?:part|side)\b/,
     50: /中位|中间|中点|中值|正中|居中|平均|一半|\b(?:median|middle|mid(?:point|-point)?|average|half ?way|half)\b/,
-    75: /上四分位|偏高|第三四分位|\b(?:third|upper|top) quart(?:ile|er)\b|\bupper (?:part|side)\b/,
-    100: /最高|最多|上限|最大|顶格|顶部|顶薪|封顶|拉满|\b(?:top|maximum|max|highest|high(?:er)? end|upper end)\b(?! quart)/,
+    75: /中位数?(?:和|与|跟|到)最高(?:数|的)?(?:的)?(?:中间|之间|正中)|half ?way between (?:the )?(?:median|middle|midpoint) and (?:the )?(?:top|max)|上四分位|偏高|第三四分位|\b(?:third|upper|top) quart(?:ile|er)\b|\bupper (?:part|side)\b/,
+    100: /最高|最多|上限|最大|顶格|顶部|顶薪|封顶|拉满|\bupper (?:bound|limit)\b|\b(?:top|maximum|max|highest|high(?:er)? end|upper end)\b(?! quart)/,
   };
   if (WORDS[at]?.test(s)) return true;
   return [...s.matchAll(/(\d{1,3})(?:\.\d+)?\s*%?/g)].some((m) => Number(m[1]) === at);
 }
+
+const FLOOR_WORD = /不能?低于|不少于|至少|最低|最少|起码|保底|底线|以上|below|least|less than|under|minimum|\bmin\b|floor|lowest/i;
+/** Whether the user's words hold a least figure at all: a figure for postings with no range ("没写就填 12 万") is not one. */
+export const floorSaid = (said: string) => FLOOR_WORD.test(said);
+/** Whether a figure can be the one for postings with no range: not when the only figure they gave is their least ("中位数，不低于 9 万"). */
+export const fallbackSaid = (said: string) => !FLOOR_WORD.test(said) || /没|未|不写|不标|不公布|不提|无|否则|其他|其余|别的|要是|如果|otherwise|\belse\b|\bif\b|\bwhen\b|unless|without|\bno\b|\bnot\b|missing|\bor\b|fall ?back|default/i.test(said);

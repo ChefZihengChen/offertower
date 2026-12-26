@@ -75,7 +75,9 @@ test("a question about today only: by whether the user may work today, yellow an
 test("words that look past today make it Yes on F-1; a question that could be read both ways, or lists OPT as a permit to work, is left to the user", () => {
   for (const who of F1) {
     for (const label of ["Do you currently need sponsorship at any point?", "Do you currently require future sponsorship?", "Do you currently anticipate needing sponsorship?", "Will you require sponsorship to continue your current employment?",
-      "Will you ever require sponsorship to maintain your current employment?", "Will you require sponsorship to extend your current authorization to work in the US?", "Will you now or in the future require immigration support?"]) both(label, who, "Yes");
+      "Will you ever require sponsorship to maintain your current employment?", "Will you require sponsorship to extend your current authorization to work in the US?", "Will you now or in the future require immigration support?",
+      "Do you currently, or will you in the future, require sponsorship for employment visa status?", "Will you require visa sponsorship, either now or in the future?",
+      "Will you now or in the future require sponsorship (including, but not limited to, H-1B, OPT, CPT)?"]) both(label, who, "Yes");
     for (const label of ["Are you currently authorized to work in the US without requiring sponsorship at any point?", "Are you currently authorized to work in the US without the need for future sponsorship?"]) both(label, who, "No");
     for (const label of ["Will you now require sponsorship?", "Will you require sponsorship at this time?", "Do you currently require sponsorship to continue working in the US?", "Are you authorized to work in the US at any time?",
       "Are you currently authorized to work in the US (including OPT/CPT) without sponsorship?", "Are you authorized to work in the U.S. (e.g., OPT, CPT) without visa sponsorship?", "Do you have work authorization without sponsorship (e.g., OPT, F-1, CPT)?"]) both(label, who, "");
@@ -84,7 +86,8 @@ test("words that look past today make it Yes on F-1; a question that could be re
   assert.equal(page("Will you require sponsorship at this time?", ["f1_opt"], false).hint?.code, "f1_when");
   // an AI that read "now" into a question that never says it does not turn the answer into a No
   const k = F.knownOf({ visa_status: "f1_opt", needs_sponsor: true, resume_header: {}, onboarding: {} }, { degree: "", grad: "", salary: "", authorized: "Yes", sponsor: "Yes" });
-  for (const label of ["Are you seeking a role that will require visa sponsorship?", "Will you be needing sponsorship?", "Are you currently requiring or going to require sponsorship?", "Will you eventually require sponsorship beyond your current status?"]) {
+  for (const label of ["Are you seeking a role that will require visa sponsorship?", "Will you be needing sponsorship?", "Are you currently requiring or going to require sponsorship?", "Will you eventually require sponsorship beyond your current status?",
+    "Do you require sponsorship now or down the road?", "Do you now require, or might you require, visa sponsorship?", "Do you currently need, or see yourself needing, sponsorship?", "Is sponsorship something you require today?"]) {
     const q = F.classify([{ id: "q", label, type: "select", required: true, options: ["Yes", "No"], section: "", description: "", legal: { kind: "need_sponsor", when: "now" } }], k, { country: "US" })[0];
     assert.notEqual(q.value, "No", label);
   }
@@ -106,7 +109,8 @@ test("the other statuses are answered as before: by the user's own 'needs sponso
 
 test("how long the user means to stay is the user's to answer: never filled, never handed to the AI", () => {
   for (const label of ["How long do you intend to stay with us?", "What is your long-term plan to work in the U.S.?", "Can you commit to staying for two years?", "How long do you plan to work for our company?", "Do you see yourself staying with us long term?", "Would you stay with us for at least two years?", "What is your expected length of stay?",
-    "How long do you see yourself in this role?", "Will you return to your home country after your studies?", "How long would you like to work for our company?",
+    "How long do you see yourself in this role?", "Will you return to your home country after your studies?", "How long would you like to work for our company?", "Are you looking to stay long term?", "Do you plan on going back to your home country?", "Do you intend to return to China after graduation?",
+    "Will you leave the U.S. after your program ends?", "What is your intended duration of employment with us?", "How long would you commit to this role?", "What is the minimum length of time you can commit to this position?",
     "How long do you plan to stay in the United States?", "Do you plan to stay in the US after OPT?", "Do you plan to apply for an H-1B visa?", "Do you intend to enter the H-1B lottery?"])
     for (const o of [{}, { type: "textarea", options: [] }]) {
       const q = page(label, ["f1_opt"], false, o);
@@ -115,7 +119,7 @@ test("how long the user means to stay is the user's to answer: never filled, nev
     }
   // questions about the work itself, in like words, are not swept in
   for (const label of ["How long have you worked with Python?", "How long would it take you to learn a new tool?", "How do you plan to stay organized in a remote role?", "Do you plan to stay current with new technology?", "How many years do you have working with SQL?",
-    "How many years would you say you have been working in marketing?", "How long do you typically work with stakeholders before a launch?", "Do you expect to remain enrolled during the internship?", "Can you stay on your feet for 8 hours?"]) assert.notEqual(page(label, ["f1_opt"], false, { type: "textarea", options: [] }).hint?.code, "stay_plan", label);
+    "How many years would you say you have been working in marketing?", "How long do you typically work with stakeholders before a launch?", "Do you expect to remain enrolled during the internship?", "Can you stay on your feet for 8 hours?", "What would make you want to stay with a company for a long time?"]) assert.notEqual(page(label, ["f1_opt"], false, { type: "textarea", options: [] }).hint?.code, "stay_plan", label);
 });
 
 test("the profile's own answer is left alone: the difference is shown with one button, and no reason of the user's goes on a form", () => {
@@ -129,4 +133,14 @@ test("the profile's own answer is left alone: the difference is shown with one b
     assert.match(src(p), /sponsorAnswer\(/, p);
     assert.doesNotMatch(src(p), /needs_sponsor === true \? "Yes"/, p);
   }
+});
+
+test("no written answer tells the employer about the user's own visa plans or how long they mean to stay", () => {
+  const facts = [{ id: 1, kind: "experience", content: { org: "Harborpoint", role: "Data Analyst", statement: "Built weekly sales reports in SQL." } }];
+  const tools = { numbersIn: (s) => s.match(/\d[\d,.]*/g) ?? [], skillsIn: (s) => ["SQL"].filter((x) => s.includes(x)) };
+  const qs = [{ id: "q", label: "Where do you see yourself in five years?", kind: "ai", source: "", options: [], description: "", type: "textarea", required: true, value: "" }];
+  const problem = (answer) => F.checkDrafts(qs, [{ id: "q", answer, fact_ids: [1], about: "work" }], facts, tools, "", true)[0].problem?.en ?? "";
+  for (const a of ["I am not planning to enter the visa lottery.", "I don't plan to apply for an H-1B.", "Yes, I will return home after my studies.", "After that I want to go back to my home country.", "I only plan to stay for a few months.", "I plan to stay for the length of my OPT."])
+    assert.match(problem(a), /own plans/, a);
+  for (const a of ["I built weekly sales reports in SQL and want to lead that work.", "I want to stay with one team and go deeper in SQL.", "I like to work from the home office."]) assert.doesNotMatch(problem(a), /own plans/, a);
 });

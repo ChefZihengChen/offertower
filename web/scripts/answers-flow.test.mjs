@@ -62,7 +62,7 @@ test("saved answers: the page, the AI, the form and the hand-over to the extensi
   const post = (p, body) => page(p, { method: "POST", body: JSON.stringify(body) });
   const list = async () => (await (await page("/api/answers")).json());
   const item = async (key) => (await list()).items.find((i) => i.key === key);
-  const log = async () => (await (await get(`${base}/api/guard/log?days=3650`)).json()).items;
+  const log = async (n = 1) => (await (await get(`${base}/api/guard/log?days=3650&page=${n}`)).json()).items;
 
   // ---- a profile, two facts, and a wanted job whose form asks the common questions
   assert.equal((await post("/api/dev/tools", { action: "sample_profile" })).status, 200);
@@ -268,7 +268,7 @@ test("saved answers: the page, the AI, the form and the hand-over to the extensi
   assert.deepEqual([back.value, back.source, back.check], ["110000", "salary", undefined]);
 
   // ---- the AI log: one line for each action, no answer in it; the AI's change can be taken back, the user's later change stays
-  const lines = (await log()).filter((i) => /^answers_/.test(i.action));
+  const lines = [...await log(), ...await log(2)].filter((i) => /^answers_/.test(i.action));
   assert.ok(["answers_set", "answers_list", "answers_reveal"].every((a) => lines.some((i) => i.action === a)), lines.map((i) => i.action).join());
   // each save names its kind by number (answers:3 is the third kind), never the answer
   const parts = lines.filter((i) => i.action === "answers_set" && i.result === "ok").map((i) => i.part);

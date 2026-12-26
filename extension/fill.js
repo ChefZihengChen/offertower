@@ -664,7 +664,9 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
     if (/[?!.]\s*\S/.test(s.replace(/[?!.\s]+$/, ""))) return null;
     return s.replace(/\bh[- ]?1[- ]?b\b/gi, "h1b").toLowerCase().replace(/won't/g, "will not").replace(/can't/g, "cannot").replace(/n't\b/g, " not")
       .replace(/\bi'm\b/g, "i am").replace(/\byou're\b/g, "you are").replace(/\bi'll\b/g, "i will").replace(/\bi've\b/g, "i have").replace(/authoris/g, "authoriz")
-      .replace(/[?!.,;:"“”*\-–—/]/g, " ").replace(/\s+/g, " ").trim();
+      .replace(/[?!.,;:"“”*\-–—/]/g, " ").replace(/\s+/g, " ").trim()
+      // two more ways to say "now or in the future", put in the usual words
+      .replace(/\b(?:currently|presently) or (?=will you in (?:the )?future\b)/g, "now or ").replace(/\beither (?=(?:now|currently|at this time) or\b)/g, "");
   }
   /** What the sentence asks, or null when it is not a whole known sentence. */
   // ---- is this name the job's company? (the same rules as the web app's sameCompany in web/src/lib/form.ts) ----
@@ -847,25 +849,25 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
   // a bracket in a sponsorship question that counts an OPT extension (or OPT, STEM OPT, CPT) as sponsorship too: "(including OPT extension)",
   // "(e.g., H-1B, OPT extension)". The profile's "needs sponsorship" still holds; "needs none" holds only for a status with no end date (P.free)
   const OPT_WIDE = new Set([...VISA_ONLY, "opt", "stem", "cpt", "extension", "extensions", "f1", "a", "an"]);
-  const WIDE_LEAD = "(?:e\\.?g\\.?|such as|for example|including|includes|this includes)(?: but not limited to)?[\\s,:]+";
+  const WIDE_LEAD = "(?:e\\.?g\\.?|such as|for example|including|includes|this includes)(?:,? but not limited to)?[\\s,:]+";
   /** A list of kinds of visa with one of F-1's own (OPT, STEM OPT, CPT, F-1) among them, and no word that is not on such a list; its words, or null. */
   function wideList(list) {
     const w = list.toLowerCase().replace(/\bf[- ]?1\b/g, "f1").replace(/\bh[- ]?1[- ]?b(?:[- ]?1)?\b/g, "h1b").replace(/\bo[- ]?1\b/g, "o1").replace(/\bl[- ]?1\b/g, "l1").replace(/\be[- ]?3\b/g, "e3").split(/[^a-z0-9]+/).filter(Boolean);
     return w.length > 0 && w.every((x) => OPT_WIDE.has(x)) && w.some((x) => x === "opt" || x === "stem" || x === "cpt" || x === "f1") ? w : null;
   }
   // "authorized to work (e.g., OPT, CPT) without sponsorship" lists permits to work: with "without" or "not" in the sentence the list widens "sponsorship" only
-  // right after that word and with H-1B in it (as widens in web/src/lib/form.ts)
-  const widens = (rest, before, words) => !!words && (!/\b(?:without|not?)\b/i.test(rest) || (/\bsponsorship[\s,;–—-]*$/i.test(before) && words.includes("h1b")));
-  function optWide(raw, note) {
+  // right after that word and with H-1B in it, for a person on F-1 (as widens in web/src/lib/form.ts)
+  const widens = (rest, before, words, f1) => !!words && (!f1 || !/\b(?:without|not?)\b/i.test(rest) || (/\bsponsorship[\s,;–—-]*$/i.test(before) && words.includes("h1b")));
+  function optWide(raw, note, f1) {
     const inner = note.slice(1, -1).trim(), eg = new RegExp(`^${WIDE_LEAD}(.+)$`, "i").exec(inner);
     const words = wideList(eg ? eg[1] : inner), at = raw.indexOf(note), before = raw.slice(0, at);
     // a bare list counts only with H-1B in it: "(OPT)" alone may say who is asked
-    return widens(before + raw.slice(at + note.length), before, words) && (!!eg || /\betc\.?$/i.test(inner) || words.includes("h1b"));
+    return widens(before + raw.slice(at + note.length), before, words, f1) && (!!eg || /\betc\.?$/i.test(inner) || words.includes("h1b"));
   }
   /** The same list at the end of the sentence, with no brackets ("..., including OPT or CPT?"): the sentence without it, or null. */
-  function optTail(raw) {
+  function optTail(raw, f1) {
     const m = /\(/.test(raw) ? null : new RegExp(`^(.*\\S)[\\s,;–—-]+${WIDE_LEAD}([^?]+?)\\s*([?.*\\s]*)$`, "i").exec(raw);
-    return m && widens(m[1], m[1], wideList(m[2])) ? m[1].replace(/[,;]$/, "") + m[3] : null;
+    return m && widens(m[1], m[1], wideList(m[2]), f1) ? m[1].replace(/[,;]$/, "") + m[3] : null;
   }
   /** "visa support", "sponsorship or support": other words for sponsorship on a form ("a visa support letter" is not). */
   const asSponsorship = (s) => s.replace(/\bsponsorship\s*(?:or|and|\/)\s*(?:(?:visa|immigration) )?support\b/gi, "sponsorship")
@@ -876,8 +878,8 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
   // the time a sponsorship question on F-1 asks about, by its own words. "now" only when a word says now and nothing in the sentence looks past it;
   // "unsure" when both a "now" and a word like "will" or "continue" stand there ("Will you require sponsorship at this time?"). "current employment" is no "now".
   const SAYS_NOW = /\b(?:now|currently|current(?= (?:\w+ )?sponsorship\b)|at this time|at present|presently|right now|today)\b/;
-  const SAYS_LATER = /\b(?:future|later|ever|eventually|any (?:time|point)|anticipat\w*|expect\w*|foresee\w*|going to|now or will you)\b/;
-  const MAY_LOOK_ON = /\b(?:will|would|continu\w*|maintain\w*|keep\w*|extend\w*|renew\w*|retain\w*|remain\w*)\b/;
+  const SAYS_LATER = /\b(?:future|later|ever|eventually|down the (?:road|line)|long (?:run|term)|any (?:time|point)|anticipat\w*|expect\w*|foresee\w*|going to|now or will you)\b/;
+  const MAY_LOOK_ON = /\b(?:will|would|might|may|could|(?:see|seeing) yourself|continu\w*|maintain\w*|keep\w*|extend\w*|renew\w*|retain\w*|remain\w*)\b/;
   const f1When = (flat, seen) => (seen.both || seen.later || SAYS_LATER.test(flat) || !SAYS_NOW.test(flat) ? "later" : MAY_LOOK_ON.test(flat) ? "unsure" : "now");
   function legalWant(label, P, extra = {}) {
     let raw = asSponsorship(String(label == null ? "" : label).replace(/\s+/g, " "));
@@ -885,7 +887,8 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
     const ask = /sponsor/i.test(raw) ? "sponsor" : "auth";
     const blank = { ask, answer: null };
     let wide = false;
-    const tail = ask === "sponsor" ? optTail(raw) : null;
+    const f1 = F1_ALL.includes(String((P || {}).status || ""));
+    const tail = ask === "sponsor" ? optTail(raw, f1) : null;
     if (tail !== null) { raw = tail; wide = true; }
     // one title, or several (the step's and the one above the question): every one must be plain
     for (const t of [].concat(extra.section == null ? [] : extra.section)) {
@@ -903,7 +906,7 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
     for (const note of raw.match(/\([^)]*\)/g) || []) {
       const inner = note.slice(1, -1).trim();
       if (asideOk(inner)) continue;
-      if (!wide && ask === "sponsor" && optWide(raw, note)) { wide = true; continue; }
+      if (!wide && ask === "sponsor" && optWide(raw, note, f1)) { wide = true; continue; }
       return blank;
     }
     // the profile speaks about the United States only; the country of the job is not known here
@@ -934,7 +937,7 @@ ${RED.map((k) => `[data-jh="${k}"]::after`).join(",")}{background:#e11d48}
     // F-1 (in school, OPT, STEM OPT): sponsorship "now or in the future" is always Yes, and also when the question counts OPT or CPT as sponsorship, whatever
     // time it names. A question about the present alone: with a work permission in hand nothing has to be sponsored today; without one it is the user's.
     // (the same as web/src/lib/form.ts answerSeen; the pack's sponsor already says Yes for these)
-    if (F1_ALL.includes(String((P || {}).status || "")) && seen.what !== "authorized") {
+    if (f1 && seen.what !== "authorized") {
       const need = seen.what === "need";
       const when = f1When(flat, seen);
       if (when === "later" || wide) return { ask: "sponsor", answer: need ? "Yes" : "No" };
