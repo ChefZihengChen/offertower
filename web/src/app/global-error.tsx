@@ -12,7 +12,7 @@ export default function GlobalError({ error, retry }: { error: Error & { digest?
   return (
     <html lang="zh-CN">
       <body style={{ margin: 0, fontFamily: "-apple-system, 'Segoe UI', 'PingFang SC', sans-serif", color: "#0f172a", background: "#fff" }}>
-        <title>Open JobHunt</title>
+        <title>OfferTower</title>
         <div style={{ maxWidth: 560, margin: "0 auto", padding: "64px 16px" }}>
           <h1 style={{ fontSize: 20, margin: 0 }}>网站暂时打不开</h1>
           {/* the app runs on the user's own computer: no "we", and the way out is restarting it */}

@@ -33,7 +33,7 @@ import type { Resume } from "./types";
 export const FAIL_CODES = ["no_tool", "signed_out", "not_subscription", "api_cap", "quota", "restart_needed", "timeout", "lock", "check_failed", "no_facts", "no_pack", "other"] as const;
 export type FailCode = (typeof FAIL_CODES)[number];
 /** These are about the tool or the app, not the job: the jobs still waiting would hit the same wall, so they stop with the same reason.
- *  restart_needed: Open JobHunt was updated while the website was running (lib/guard/code-version.ts); nothing starts until it restarts. */
+ *  restart_needed: OfferTower was updated while the website was running (lib/guard/code-version.ts); nothing starts until it restarts. */
 export const STOPS_QUEUE: readonly FailCode[] = ["quota", "signed_out", "not_subscription", "api_cap", "no_tool", "restart_needed"];
 /** Of those, the ones that pass by themselves, with a sign-in or a restart: recorded as paused (with the reason), so "continue" goes on. */
 export const PAUSES: readonly FailCode[] = ["quota", "signed_out", "not_subscription", "api_cap", "restart_needed"];

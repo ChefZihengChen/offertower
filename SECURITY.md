@@ -1,6 +1,6 @@
 # Security and privacy
 
-Open JobHunt keeps a job seeker's resume, work history, visa status and job choices on their own computer. A bug that
+OfferTower keeps a job seeker's resume, work history, visa status and job choices on their own computer. A bug that
 exposes that data, or that lets made-up content reach a resume, is serious to us even when it does not look like a
 classic security hole.
 

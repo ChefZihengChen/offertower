@@ -104,7 +104,7 @@ function Details({ t, i, when, logged }: { t: T; i: RunItem; when: string; logge
         <dt className="text-slate-600">{t("怎么认出来的", "How")}</dt>
         <dd>{t("在这台电脑上和你的档案逐字比对，比对结果不离开这台电脑。", "It was compared word for word with your profile on this computer; the result never leaves it.")}</dd>
         <dt className="text-slate-600">{t("你让发的？", "Asked for it?")}</dt>
-        <dd>{t("如果是你让它发的：Open JobHunt 不替你发，你可以自己发。", "If you asked for this: Open JobHunt won't send it, but you can send it yourself.")}</dd>
+        <dd>{t("如果是你让它发的：OfferTower 不替你发，你可以自己发。", "If you asked for this: OfferTower won't send it, but you can send it yourself.")}</dd>
       </>}
       <dt className="text-slate-600">{t("记录编号", "Record no.")}</dt><dd className="tabular-nums" data-log-rows>{rowsText(t, i)}</dd>
       {isRun(i) && <><dt className="text-slate-600">{t("运行编号", "Run id")}</dt><dd><CopyRun id={i.id} /><div className="mt-1"><ExportLog run={i.id} /></div></dd></>}

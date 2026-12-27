@@ -19,5 +19,5 @@ export const mail = mailWith({ db: { q, one }, sub, track, userId: async () => (
  *  OJ_MAIL_AUTO=0 switches it off (tests, CI). It does not count as the user opening the page. */
 export function startMailAuto() {
   if (process.env.OJ_MAIL_AUTO === "0" || process.env.NODE_ENV === "test") return;
-  setTimeout(() => { void mail.open({}).catch((e) => console.error("[open-jobhunt] mail start failed", (e as Error).message)); }, 20_000).unref();
+  setTimeout(() => { void mail.open({}).catch((e) => console.error("[offertower] mail start failed", (e as Error).message)); }, 20_000).unref();
 }

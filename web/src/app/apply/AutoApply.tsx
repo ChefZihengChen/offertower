@@ -75,7 +75,7 @@ export function ApplyStop({ locale, a, here = false, onRemove, className = "" }:
       <><p className="mt-1 lg:hidden">{t("插件只能装在电脑的 Chrome 里。", "The extension only works in Chrome on a computer.")}</p><InstallSteps locale={locale} className="mt-2 max-lg:hidden" /></>),
     old_ext: () => line(t("插件是旧版，不会标出要你核对的题，所以先不填。", "Your extension is an older version that does not mark the answers you should check, so it does not fill this form."),
       <button type="button" onClick={refresh} className={btn.primarySm}>{t("更新好了，刷新", "Updated it, refresh")}</button>, self,
-      <p className="mt-1">{t("在 chrome://extensions 里点 Open JobHunt 的刷新按钮。", "In chrome://extensions, press the reload button of Open JobHunt.")}</p>),
+      <p className="mt-1">{t("在 chrome://extensions 里点 OfferTower 的刷新按钮。", "In chrome://extensions, press the reload button of OfferTower.")}</p>),
     header: () => line(t("简历抬头还缺英文姓名或邮箱，填好才能投。", "Your resume header has no name in English letters or no email yet. Add them before you apply."),
       <Link href="/profile#header" className={btn.primarySm}>{t("去填 →", "Fill it in →")}</Link>, null),
     failed: () => line(t("没能交给插件，申请表没打开。", "It could not be handed to the extension, so the form was not opened."),

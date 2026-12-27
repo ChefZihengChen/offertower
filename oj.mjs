@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// oj: how your own AI (Claude Code, Codex, Antigravity) talks to the Open JobHunt web app running on this computer.
+// oj: how your own AI (Claude Code, Codex, Antigravity) talks to the OfferTower web app running on this computer.
 // Node's own modules only; nothing to install. It never opens the database: everything goes through the running app,
 // which checks what is handed in (web/src/lib/agent.ts).
 //
@@ -108,7 +108,7 @@ if (args.includes("--help") || args.includes("-h") || args[0] === "help") { proc
 
 const NOT_RUNNING = {
   ok: false, code: "web_not_running",
-  message: "The Open JobHunt web app is not running. In a terminal, in this folder, run: npm run dev  (then try again).",
+  message: "The OfferTower web app is not running. In a terminal, in this folder, run: npm run dev  (then try again).",
   zh: "网页还没开。请在这个文件夹的终端里运行 npm run dev，再试一次。",
 };
 

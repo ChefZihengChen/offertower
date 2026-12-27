@@ -167,7 +167,7 @@ export type Deps = {
   version?: () => string | null;
   /** the kinds of personal information in a text (pii.ts), null when that cannot be told now: without it no error words are kept */
   checkText?: (text: string) => Promise<string[] | null>;
-  /** Has Open JobHunt been updated on disk since this server started (code-version.ts restartNeeded)? `fresh`: look now. While it
+  /** Has OfferTower been updated on disk since this server started (code-version.ts restartNeeded)? `fresh`: look now. While it
    *  has, no AI run of the app's or command of the user's AI begins (`restart_needed`), and the pages say to restart the website. */
   restartNeeded?: (fresh?: boolean) => { deps: boolean } | null;
 };
@@ -1650,7 +1650,7 @@ export function createGuard(deps: Deps) {
       interrupted: interrupted.map((c) => ({ kind: c.kind, card: c.card, at: c.at, ...nm(c.card) })),
       api: { allowed: apiOn(s), cap: s.api_daily_cap, usedToday: await apiToday(), lastBilling, consentVersion: s.api_doc_version, docVersion: docNow(),
         consentOld: s.api_enabled && s.api_doc_version !== docNow(), consentedAt: s.api_consented_at, toolLogin: lastEnd },
-      /** the website must be restarted (Open JobHunt was updated under it); `deps`: run `npm install` first */
+      /** the website must be restarted (OfferTower was updated under it); `deps`: run `npm install` first */
       restart: deps.restartNeeded?.() ?? null };
   }
 

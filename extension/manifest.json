@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "__MSG_extName__",
   "default_locale": "en",
-  "short_name": "Open JobHunt",
-  "version": "0.6.4",
+  "short_name": "OfferTower",
+  "version": "0.6.5",
   "description": "__MSG_extDescription__",
   "permissions": [
     "storage"
@@ -59,7 +59,7 @@
     "128": "icons/128.png"
   },
   "action": {
-    "default_title": "Open JobHunt",
+    "default_title": "OfferTower",
     "default_icon": {
       "16": "icons/16.png",
       "48": "icons/48.png"

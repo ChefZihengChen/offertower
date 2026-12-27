@@ -255,7 +255,7 @@ export async function turnOff() {
     child.kill();
     for (let i = 0; i < 50 && g.__extraChild; i++) await sleep(100);
   }
-  try { writeOff(extraDir()); fs.rmSync(stagingDir(), { recursive: true, force: true }); } catch (e) { console.error("[open-jobhunt] could not write the extra jobs switch file", e); }
+  try { writeOff(extraDir()); fs.rmSync(stagingDir(), { recursive: true, force: true }); } catch (e) { console.error("[offertower] could not write the extra jobs switch file", e); }
   // an import under way was told by the saved choice; wait until it has finished before removing what it wrote
   for (let i = 0; i < 1200 && g.__jobsImport; i++) await sleep(100);
   // the cards nobody answered go first (a card whose job is deleted would be left pointing at nothing), then the jobs

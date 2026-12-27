@@ -1,4 +1,4 @@
-// The words the extension shows (ats.js, workday.js, the options page) in the language of the Open JobHunt app's page, not of Chrome.
+// The words the extension shows (ats.js, workday.js, the options page) in the language of the OfferTower app's page, not of Chrome.
 // Which language, in this order:
 //   1. ojLang in chrome.storage.local: the language the app's page had the last time it was open (written by site.js)
 //   2. the first of navigator.languages that is Chinese (zh...) or English (en...)

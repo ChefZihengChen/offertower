@@ -104,7 +104,7 @@ test("the app was killed while it wrote (kill -9, a crash): the next start gives
     assert.equal((await third.verify()).ok, true, "the record's chain holds");
     // said in words on the AI activity page
     const G = await import("../src/components/guard-text.ts");
-    assert.match(G.actionText((z) => z, { action: "tailor", who: "background_ai", result: "stopped", why: "app_closed" }, "Maple Tools · Analyst"), /Open JobHunt 关掉了，没写完/);
+    assert.match(G.actionText((z) => z, { action: "tailor", who: "background_ai", result: "stopped", why: "app_closed" }, "Maple Tools · Analyst"), /OfferTower 关掉了，没写完/);
   } finally { await w.close(); }
 });
 
@@ -316,7 +316,7 @@ test("what the pages say: paused by a stop (whose, which, how to go on), pressed
     // the run was going when the stop came: said as cut off (not "AI was stopped at the time"), by which stop
     ["stopped", "cut_all", /被你停下所有 AI 打断，没写完/, /cut off when all AI was stopped/], ["stopped", "cut_kind", /被你暂停所有写材料打断/, /cut off when all writing was paused/], ["stopped", "cut_job", /被你暂停这个岗位打断/, /cut off when this job was paused/],
     // (the list's "Pause all", the block's and the job's own all end here: it is not said to be "at the job")
-    ["stopped", "ended_here", /你暂停或撤销了，没写完/, /you paused it or took it back before it finished/], ["stopped", "app_closed", /Open JobHunt 关掉了，没写完/, /Open JobHunt was closed before it finished/], ["refused", "check_failed", /没通过检查/, /did not pass the check/], ["refused", "not_subscription", /没有允许用 API/, /API billing is not allowed/],
+    ["stopped", "ended_here", /你暂停或撤销了，没写完/, /you paused it or took it back before it finished/], ["stopped", "app_closed", /OfferTower 关掉了，没写完/, /OfferTower was closed before it finished/], ["refused", "check_failed", /没通过检查/, /did not pass the check/], ["refused", "not_subscription", /没有允许用 API/, /API billing is not allowed/],
     ["refused", "api_cap", /今天用 API 的份数到了/, /today's number on the API/], ["error", "timeout", /出错没做成/, /went wrong/], ["error", "quota", /出错没做成/, /went wrong/]]) {
     assert.match(line(zh, result, why), z, `${result} ${why}`);
     assert.match(line(en, result, why), e, `${result} ${why}`);

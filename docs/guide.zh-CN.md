@@ -79,8 +79,8 @@
 ## 更新到新版
 
 1. 停掉网页（`Ctrl+C`），在项目文件夹里运行 `git pull`，再运行 `npm install` 和 `npm run dev`。下载 ZIP 装的看下面。
-2. 装过插件的话，打开 `chrome://extensions`，点 Open JobHunt 的刷新按钮，版本应显示 0.6.4 或更新。
-3. 刷新已经打开的 Open JobHunt 网页。
+2. 装过插件的话，打开 `chrome://extensions`，点 OfferTower 的刷新按钮，版本应显示 0.6.5 或更新。
+3. 刷新已经打开的 OfferTower 网页。
 
 **下载 ZIP 装的**，不能用 `git pull`。你的资料就在旧文件夹里，所以别删旧文件夹，也别让新的把它替换掉。
 
@@ -184,7 +184,7 @@ JD 用规则（正则表达式）在你电脑上读，不花钱。
 
 2. 在跑网页的终端里按 `Ctrl+C`。
 3. 删掉 `web/.devdata/`、`.oj/`、`pipeline/out/`、`pipeline/.work/` 这四个文件夹。
-4. 装过插件的话，在 `chrome://extensions` 里移除 "Open JobHunt"。
+4. 装过插件的话，在 `chrome://extensions` 里移除 "OfferTower"。
 5. 你和 AI 的对话记录在 Claude Code、Codex 或 Antigravity 自己那里，按那个工具的方法删除。点【定制材料】做的那些，网页会让工具不在这台电脑上留对话记录。
 6. 想连程序一起删，直接删掉整个项目文件夹。
 
@@ -216,7 +216,7 @@ JD 用规则（正则表达式）在你电脑上读，不花钱。
 | 你看到的 | 原因和办法 |
 |---|---|
 | AI 说 `web_not_running` | 网页没开：在项目文件夹里运行 `npm run dev`，保持开着。网页明明开着的话，看上面 Codex 的沙箱那一条。 |
-| 想更新到新版本，或页面提示"请更新 Open JobHunt" | 先停掉网页（在终端按 `Ctrl+C`），再在项目文件夹里依次运行 `git pull`、`npm install`、`npm run dev`。下载 ZIP 装的，见[更新到新版](#更新到新版)。 |
+| 想更新到新版本，或页面提示"请更新 OfferTower" | 先停掉网页（在终端按 `Ctrl+C`），再在项目文件夹里依次运行 `git pull`、`npm install`、`npm run dev`。下载 ZIP 装的，见[更新到新版](#更新到新版)。 |
 | `npm install` 打出一堆黄色的 `npm warn` | 不用管，出现 `npm error` 才是没装好。 |
 | 终端写 `Port 3000 is in use ... using 3001` | 网页换了端口。打开 `Local:` 后面的地址就行，AI 会自己找到。 |
 | 抓岗位结尾写 `boards read 0/...`，说连不上招聘网站 | 这台电脑（或 AI 工具的沙箱）连不上外网：没联网、代理或 VPN、Codex 沙箱。这次什么都没写，不用导入。连上网后再跑。 |

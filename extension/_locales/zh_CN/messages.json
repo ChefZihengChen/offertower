@@ -1,9 +1,9 @@
 {
   "extName": {
-    "message": "Open JobHunt · 填表助手"
+    "message": "OfferTower · 填表助手"
   },
   "extDescription": {
-    "message": "帮你更快地填申请表：把你电脑上 Open JobHunt 准备好的资料填进 Greenhouse、Ashby、Lever 和 Workday（测试版）的表。每份由你检查、你点提交。"
+    "message": "帮你更快地填申请表：把你电脑上 OfferTower 准备好的资料填进 Greenhouse、Ashby、Lever 和 Workday（测试版）的表。每份由你检查、你点提交。"
   },
   "preparing": {
     "message": "正在准备…"
@@ -72,7 +72,7 @@
     "message": "要你处理 $1 项"
   },
   "checkThenSubmit": {
-    "message": "检查一遍，然后点页面上的 Submit。提交成功后，Open JobHunt 会自动记为「已投」。"
+    "message": "检查一遍，然后点页面上的 Submit。提交成功后，OfferTower 会自动记为「已投」。"
   },
   "recorded": {
     "message": "✓ 已记为「已投」"
@@ -81,7 +81,7 @@
     "message": "下一份 →"
   },
   "notRecorded": {
-    "message": "看起来已经提交了，但没能自动记下来。请回 Open JobHunt 网页，在这个岗位上点「我已投」。"
+    "message": "看起来已经提交了，但没能自动记下来。请回 OfferTower 网页，在这个岗位上点「我已投」。"
   },
   "wdBeta": {
     "message": "Workday（测试版）"
@@ -90,7 +90,7 @@
     "message": "登录、点 Apply Manually 由你来。每一步打开时，插件帮你填上基础信息；Next 和 Submit 由你自己点。"
   },
   "optTitle": {
-    "message": "Open JobHunt 设置"
+    "message": "OfferTower 设置"
   },
   "optWorkday": {
     "message": "在 Workday 申请表上帮你填基础信息（姓名、邮箱、电话、地址、简历、学校、学位；工作授权和担保两题只在你的档案里有明确答案时才填）。Workday 填表是测试版，默认打开，不想用就取消勾选。"
@@ -171,7 +171,7 @@
     "message": "这家公司要先有账号才能申请。请你本人注册或登录，插件不代办，也不会读你的密码。"
   },
   "wdManual": {
-    "message": "这家的表请你自己填。答案在 Open JobHunt 的材料页上（「看材料和答案」），可以直接复制。"
+    "message": "这家的表请你自己填。答案在 OfferTower 的材料页上（「看材料和答案」），可以直接复制。"
   },
   "partlyFilled": {
     "message": "这张表只填了一部分。"
@@ -186,7 +186,7 @@
     "message": "所有 AI 已停下，插件不再填这张表。已填的格留在页面上，没有提交。投了的话，回网页点「我已投」。"
   },
   "notConfirmed": {
-    "message": "没能确认你的授权，这张表先没填。请确认 Open JobHunt 在运行，再点「重试」。"
+    "message": "没能确认你的授权，这张表先没填。请确认 OfferTower 在运行，再点「重试」。"
   },
   "tickedWord": {
     "message": "已勾选"
@@ -222,7 +222,7 @@
     "message": "没能确定这是在问你本人，请自己填。"
   },
   "notConfirmedStopped": {
-    "message": "没能确认你的授权。请确认 Open JobHunt 在运行，再点「重试」。"
+    "message": "没能确认你的授权。请确认 OfferTower 在运行，再点「重试」。"
   },
   "resumeAttached": {
     "message": "简历已经附上，不想投的话请你自己在表单里移除。"
@@ -240,10 +240,10 @@
     "message": "语言"
   },
   "optLangNow": {
-    "message": "插件的字跟 Open JobHunt 网页用同一种语言，现在是：$1。"
+    "message": "插件的字跟 OfferTower 网页用同一种语言，现在是：$1。"
   },
   "optLangUnknown": {
-    "message": "还没打开过 Open JobHunt 网页，先按浏览器的语言显示：$1。"
+    "message": "还没打开过 OfferTower 网页，先按浏览器的语言显示：$1。"
   },
   "optLangHow": {
     "message": "要换成英文，在网页右上角点「EN」。"

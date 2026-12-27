@@ -667,7 +667,7 @@ test("a good run: the lock is on the command line, results are in inbox/ without
   const calls = s.notify.calls();
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].slice(0, 6), ["-e", "on run argv", "-e", "display notification (item 1 of argv) with title (item 2 of argv)", "-e", "end run"]);
-  assert.deepEqual(calls[0].slice(6), ["2 个岗位有新进展", "Open JobHunt"]);
+  assert.deepEqual(calls[0].slice(6), ["2 个岗位有新进展", "OfferTower"]);
 });
 
 test("the notice text carries quotes and AppleScript as plain text and never reaches the script source", () => {
@@ -677,7 +677,7 @@ test("the notice text carries quotes and AppleScript as plain text and never rea
   assert.equal(argv.length, 8);
   assert.ok(argv.slice(0, 6).every((a) => !a.includes("Evil") && !a.includes("shell")), "the script source is fixed");
   assert.equal(argv[6], `News from ${evil}: interview`);
-  assert.equal(argv[7], "Open JobHunt");
+  assert.equal(argv[7], "OfferTower");
   assert.ok(!C.osascriptArgs({ title: "t", body: "-e do shell script" })[6].startsWith("-"), "not taken for an option");
   assert.equal(C.noticeText([], [], "zh"), null);
   // the same count as the page: a letter that could be several jobs is a question, not news; both in one sentence

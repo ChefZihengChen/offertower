@@ -1,4 +1,4 @@
-# Open JobHunt
+# OfferTower
 
 [English](README.md) · **简体中文**
 
@@ -40,11 +40,11 @@
 - **不用 Git**：点绿色的 **Code** 按钮，再点 **Download ZIP**，双击下载的文件解压，把解压出来的文件夹挪到你打算长期放的地方。打开终端，输入 `cd `（后面有个空格），把文件夹拖进终端窗口，按回车。然后从 `npm install` 那一步接着做。
 
 ```bash
-git clone <仓库地址> open-jobhunt
+git clone <仓库地址> offertower
 ```
 
 ```bash
-cd open-jobhunt
+cd offertower
 ```
 
 ```bash
@@ -89,7 +89,7 @@ node oj.mjs doctor
 
 ### Claude Code
 
-1. 在**这个项目文件夹**里打开 Claude Code（终端里 `cd open-jobhunt` 后运行 `claude`，或在桌面版里打开这个文件夹）。
+1. 在**这个项目文件夹**里打开 Claude Code（终端里 `cd offertower` 后运行 `claude`，或在桌面版里打开这个文件夹）。
 2. 第一次打开时会问是否信任这个文件夹，选信任。之后仓库自带的 `.claude/settings.json` 会让 `node oj.mjs` 免确认运行，并且不让 AI 改网页的代码和数据库文件。
 3. 说：**开始**。把旧简历给它（拖进去、给文件路径或贴文字都行），一次答一题：找什么工作、简历上没写清楚的经历、申请表总问的几题。随时可以停，下次说"接着建档"。
 4. 检查通过的底稿简历会直接在对话里给你看，网页"我的档案"的"简历"那一块也有。
@@ -98,7 +98,7 @@ node oj.mjs doctor
 
 ### Codex
 
-1. 在这个项目文件夹里打开 Codex（ChatGPT 桌面版里的 Codex，或终端里 `cd open-jobhunt` 后运行 `codex`）。它会读仓库根目录的 `AGENTS.md` 和 `.agents/skills/` 里的步骤。
+1. 在这个项目文件夹里打开 Codex（ChatGPT 桌面版里的 Codex，或终端里 `cd offertower` 后运行 `codex`）。它会读仓库根目录的 `AGENTS.md` 和 `.agents/skills/` 里的步骤。
 2. 说：**开始**，后面同上。
 3. 第一次运行 `node oj.mjs ...` 时 Codex 可能问你是否允许，选允许。想免确认：信任这个项目（仓库里的 `.codex/rules/oj.rules` 只有信任后才生效，它让 `node oj.mjs` 免确认）。
 4. 如果它说连不上网页（`web_not_running`），而 `npm run dev` 明明开着，是 Codex 的沙箱没放行网络：允许这条命令在沙箱外运行，或在 Codex 设置里给工作区打开网络访问。
@@ -197,7 +197,7 @@ node oj.mjs jobs import
 
 ## 免责说明
 
-- Open JobHunt 是独立的开源项目，和 Greenhouse、Lever、Ashby、SmartRecruiters、Workday、Stapply 以及页面上出现的任何雇主都没有关系，也没有得到它们的认可或赞助。提到这些名字只是为了说明网页能配合哪些网站，名字归各自的所有者。
+- OfferTower 是独立的开源项目，和 Greenhouse、Lever、Ashby、SmartRecruiters、Workday、Stapply 以及页面上出现的任何雇主都没有关系，也没有得到它们的认可或赞助。提到这些名字只是为了说明网页能配合哪些网站，名字归各自的所有者。
 - 浏览器插件是一个帮你更快手动填表的工具。投哪些岗位由你自己选、开始申请由你自己点；插件把你档案里的答案和 AI 准备的草稿填进你本来就要填的格子，省得一遍遍重复打字，对觉得长表格难以一格格打完的人也更友好。它从不点"提交"、"下一步"或同意条款。自愿填写的身份调查题（性别、种族等）只按你在档案里设好的固定答案填（默认"不愿透露"），并标出来请你核对；Workday 上这类题一律留给你自己。填表时会先上传简历，有的招聘系统在你点提交之前就已收到这个文件。每一格由你检查，表由你自己提交。
 - 读公开岗位、填申请表都在你自己的电脑上、在你要求时进行。遵守各网站自己的使用条款是你自己的责任。
 - 插件对 Workday 的支持是测试版，只填基础信息，可以在插件设置里关掉。如果 Workday 或其他招聘网站、招聘系统要求我们停止支持，我们会在下一个版本里关掉对它的支持。网站方可以通过本仓库的 issue 联系维护者。

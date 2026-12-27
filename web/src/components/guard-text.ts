@@ -30,7 +30,7 @@ export type GuardState = {
   tailorPaused?: PausedWriting[];
   /** the zone times are said in: this computer's (the AI activity page uses the same) */
   timeZone?: string;
-  /** Open JobHunt was updated on disk while this website runs (lib/guard/code-version.ts): AI waits until it is restarted. `deps`:
+  /** OfferTower was updated on disk while this website runs (lib/guard/code-version.ts): AI waits until it is restarted. `deps`:
    *  the packages changed too, so `npm install` comes first. null or absent: nothing to do */
   restart?: { deps: boolean } | null;
 };
@@ -38,7 +38,7 @@ export type GuardState = {
  *  and the steps, each a command to copy. */
 export function restartText(t: T, deps: boolean) {
   return {
-    title: t("Open JobHunt 已经更新，请重启网站", "Open JobHunt was updated. Please restart the website"),
+    title: t("OfferTower 已经更新，请重启网站", "OfferTower was updated. Please restart the website"),
     why: t("网站开着的时候代码换成了新版本。重启之前，AI 先不动（写材料和你的 AI 发来的操作都会等着），免得新旧代码混在一起出错。你的资料不受影响。",
       "The code changed to a new version while the website was running. Until it restarts, AI waits (tailoring and what your AI asks for), so that old and new code are not mixed. Your data is not affected."),
     steps: [
@@ -102,7 +102,7 @@ export function whoText(t: T, who: string): string {
     case "mail": return t("同步邮件", "Email sync");
     case "extension": return t("插件", "Extension");
     case "user": return t("你", "You");
-    default: return t("Open JobHunt 自己", "Open JobHunt itself");
+    default: return t("OfferTower 自己", "OfferTower itself");
   }
 }
 
@@ -660,8 +660,8 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
     const say = (zh: string, en: string) => t(`想${w}，${zh}${zj}`, `Tried to ${w}, but ${en}${ej}`);
     switch (fail) {
       case "skipped": return t("跳过了这一次同步邮件", "Skipped this email sync");
-      // the same words as the tailoring line closed midway ("Open JobHunt 关掉了，没写完"), said of a sync
-      case "mail_closed": return t("同步邮件到一半，Open JobHunt 关掉了，没同步完", "Email sync cut short: Open JobHunt was closed before it finished");
+      // the same words as the tailoring line closed midway ("OfferTower 关掉了，没写完"), said of a sync
+      case "mail_closed": return t("同步邮件到一半，OfferTower 关掉了，没同步完", "Email sync cut short: OfferTower was closed before it finished");
       case "mail_fail": return t("这次同步邮件没成", "This email sync didn't work");
       case "mail_login": return say("登录的不是订阅，没让它同步", "it wasn't signed in with your subscription, so it didn't sync");
       // a command of the chat AI that the hook turned away, as what it was (these lines are always the chat AI's)
@@ -677,7 +677,7 @@ export function actionText(t: T, it: Pick<LogItem, "action" | "who" | "result" |
       case "cut_job": return say("被你暂停这个岗位打断，没写完", "it was cut off when this job was paused");
       // (the Pause of the list, of the page's block and of the job's own row all end up here: no "at the job")
       case "by_user": return say("你暂停或撤销了，没写完", "you paused it or took it back before it finished");
-      case "closed": return say("Open JobHunt 关掉了，没写完", "Open JobHunt was closed before it finished");
+      case "closed": return say("OfferTower 关掉了，没写完", "OfferTower was closed before it finished");
       case "ended_run": return say("这一次被结束了，没做完", "this run was ended before it finished");
       case "restart": return say("网站要先重启，没让它做", "the app has to be restarted first, so it was not done");
       case "check": return say("没通过检查", "it did not pass the check");
@@ -934,11 +934,11 @@ export function reasonDetail(t: T, it: Pick<LogItem, "action" | "result" | "bloc
   switch (failReason(it)) {
     case null: return "";
     case "skipped": case "mail_fail": case "mail_login": return mailWhyText(t, code, it.tool);
-    case "mail_closed": return t("同步到一半时 Open JobHunt 被关掉了（在终端按了 Ctrl+C，或关了终端）。这次没同步完，什么都没改；下次同步会补上。",
-      "Open JobHunt was closed partway through this sync (Ctrl+C in the terminal, or the terminal was closed). It didn't finish and nothing was changed; the next sync catches up.");
+    case "mail_closed": return t("同步到一半时 OfferTower 被关掉了（在终端按了 Ctrl+C，或关了终端）。这次没同步完，什么都没改；下次同步会补上。",
+      "OfferTower was closed partway through this sync (Ctrl+C in the terminal, or the terminal was closed). It didn't finish and nothing was changed; the next sync catches up.");
     case "stopped": return t("当时 AI 是停下的。", "AI was stopped at the time.");
     case "ended_run": return t("你结束了这一次，别的 AI 照常。它不会接着做。", "You ended this run; other AI went on as usual. It will not go on.");
-    case "restart": return t("网站开着的时候 Open JobHunt 更新了，要先重启网站，所以没让它做。", "Open JobHunt was updated while the app was running and it has to be restarted first, so this was not done.");
+    case "restart": return t("网站开着的时候 OfferTower 更新了，要先重启网站，所以没让它做。", "OfferTower was updated while the app was running and it has to be restarted first, so this was not done.");
     case "job_stopped": return t("当时这个岗位的 AI 是暂停的。", "AI for this job was paused at the time.");
     // the run had begun: the stop reached it while it was working (not a stop that was already there)
     case "cut_all": return t("这次做到一半时，你点了「停下所有 AI」，就停在那里。写到一半的不会丢；点「恢复 AI」后，到那个岗位点「继续」接着写。", "You stopped all AI while this was being done, and it ended there. Unfinished work is kept: after \"Resume AI\", press \"Resume\" on that job to go on.");
@@ -950,10 +950,10 @@ export function reasonDetail(t: T, it: Pick<LogItem, "action" | "result" | "bloc
       "The files this command named could not be read, or were too many or too large, so it could not be checked for requests to this app or for your information going out. It was not run.");
     case "data_net": return t("同一条命令里既读了你的资料（档案、经历或数据文件夹里的文件），又要联网。个人信息只用来申请岗位，所以没让它运行。",
       "One command both read your data (your profile, your facts, or files in the data folder) and went on the network. Your personal information is used only to apply for jobs, so it was not run.");
-    case "closed": return t("写到一半时 Open JobHunt 被关掉了（在终端按了 Ctrl+C，或关了终端）。写到一半的不会丢：再打开后会从那里接着写，除非那时 AI 是停下的。", "Open JobHunt was closed while this was being written (Ctrl+C in the terminal, or the terminal was closed). Unfinished work is kept: when the app is opened again it goes on from there, unless AI is stopped then.");
+    case "closed": return t("写到一半时 OfferTower 被关掉了（在终端按了 Ctrl+C，或关了终端）。写到一半的不会丢：再打开后会从那里接着写，除非那时 AI 是停下的。", "OfferTower was closed while this was being written (Ctrl+C in the terminal, or the terminal was closed). Unfinished work is kept: when the app is opened again it goes on from there, unless AI is stopped then.");
     // the job's own buttons are not named here: these screens keep to one pair of words (scripts/guard-ui.test.mjs)
     case "by_user": return t("这次定制是你暂停、撤销或标了不合适的（在清单、材料定制那一栏或岗位那里），就停在那里。写到一半的不会丢；暂停的，回到那个岗位点「继续」就接着写，其他的回到那个岗位再点一次。", "You paused it, took it back or marked the job not a fit (in the list, in the Tailoring block or at the job), and this tailoring ended there. Unfinished work is kept; if you paused it, press \"Resume\" on that job to go on, otherwise open the job and press its button again.");
-    case "check": return t("Open JobHunt 在这台电脑上检查你的 AI 交来的内容，这次没通过，所以没存。", "Open JobHunt checks on this computer what your AI hands in; this did not pass, so it was not saved.");
+    case "check": return t("OfferTower 在这台电脑上检查你的 AI 交来的内容，这次没通过，所以没存。", "OfferTower checks on this computer what your AI hands in; this did not pass, so it was not saved.");
     case "key": return t("交来的内容里有一段像 Key（密钥）的文字，为了安全没存。", "What was handed in held text shaped like a key (a secret), so it was not saved.");
     case "log": return t("这一步没能写进记录；记不下来的事不做。", "This step could not be written to the record, and what can't be recorded is not done.");
     case "api_cap": return t("今天用 API 的份数已经用完。", "Today's number on the API was used up.");
@@ -961,7 +961,7 @@ export function reasonDetail(t: T, it: Pick<LogItem, "action" | "result" | "bloc
     case "api_old": return t("API 的说明更新了，要你重新同意。", "The API guide changed and needs your yes again.");
     case "done_before": return t("这个任务之前已经结束了（材料已经交过，或任务取消了），这次交来的就没再收。什么都没改。", "This task was already over (its materials were handed in before, or it was cancelled), so this hand-in was not taken. Nothing changed.");
     case "error": return t("做的时候出错了。记录里只有「出错」，没有更细的原因。", "Something went wrong. The record says only that, with no finer reason.");
-    default: return t("Open JobHunt 没让它做。记录里没有更细的原因。", "Open JobHunt did not allow it. The record has no finer reason.");
+    default: return t("OfferTower 没让它做。记录里没有更细的原因。", "OfferTower did not allow it. The record has no finer reason.");
   }
 }
 

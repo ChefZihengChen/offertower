@@ -3,13 +3,13 @@
 
 [English](api-billing.md)
 
-Open JobHunt 默认只用你的 AI 工具订阅（Claude Code、Codex），不会产生 API 费用。只有你自己在网页里打开「允许用 API」，它才会用按量付费的方式。**订阅够用就不要打开。**
+OfferTower 默认只用你的 AI 工具订阅（Claude Code、Codex），不会产生 API 费用。只有你自己在网页里打开「允许用 API」，它才会用按量付费的方式。**订阅够用就不要打开。**
 
 ## 打开后会怎样
 
 - **另外收费。** 每用一次都按用量扣钱，和你的订阅分开算。写一份材料估计约 $0.10（按一次实测的用量和 Claude Sonnet 5.5 在 2026-12 的官方价算，实际会有出入；重写次数多、岗位描述长就更贵）。
 - **有些功能会停。** 「每天看邮件」要靠 Claude 订阅登录才能连上 Gmail。Claude Code 改成 API 登录后，这一项用不了。
-- **Open JobHunt 不收、不存、不显示你的 Key。** 网页上没有填 Key 的地方。任何页面、邮件或 AI 以 Open JobHunt 的名义向你要 Key，都不要给。
+- **OfferTower 不收、不存、不显示你的 Key。** 网页上没有填 Key 的地方。任何页面、邮件或 AI 以 OfferTower 的名义向你要 Key，都不要给。
 - **随时能关。** 在网页关掉，正在用 API 跑的会停下。要改回订阅，见最后一节。
 
 ## 第 1 步：先设好花钱的上限
@@ -25,7 +25,7 @@ Open JobHunt 默认只用你的 AI 工具订阅（Claude Code、Codex），不�
 1. 在 OpenAI 平台的账单页少充一点，关掉 **auto recharge**。[官方说明](https://help.openai.com/en/articles/8264644-setting-up-and-managing-prepaid-api-billing)
 2. 设一个**硬上限**（hard limit）。只设提醒（spend alert）不会停止扣费。官方写明硬上限生效有延迟，实际花费可能略微超过，所以设得比你能接受的低一些。[官方说明](https://developers.openai.com/api/docs/guides/spend-limits)
 
-**Open JobHunt 自己也有上限**：打开时要选每天最多用 API 写几份，到了就停，第二天才继续。它只管 Open JobHunt 用掉的部分，代替不了上面两处的上限。
+**OfferTower 自己也有上限**：打开时要选每天最多用 API 写几份，到了就停，第二天才继续。它只管 OfferTower 用掉的部分，代替不了上面两处的上限。
 
 ## 第 2 步：登录
 
@@ -58,6 +58,6 @@ Key 就像一张不用密码的银行卡，谁拿到都能花你的钱。
 
 ## 改回订阅
 
-1. 在 Open JobHunt 网页关掉「允许用 API」。
+1. 在 OfferTower 网页关掉「允许用 API」。
 2. 重新用订阅登录：Claude Code 运行 `claude auth login`；Codex 运行 `codex login`。
 3. 以后不用 API 了，就到平台把 Key 删掉。

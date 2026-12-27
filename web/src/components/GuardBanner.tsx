@@ -24,7 +24,7 @@ export function GuardBanner() {
   return <><RestartBar /><ItemsBar /></>;
 }
 
-/** Open JobHunt was updated while the website runs (lib/guard/code-version.ts): AI waits, and the way to restart is said here, on every
+/** OfferTower was updated while the website runs (lib/guard/code-version.ts): AI waits, and the way to restart is said here, on every
  *  page, also while AI is stopped. It goes when the website has been restarted (the new server does not have it). */
 function RestartBar() {
   const t = tFor(useLocale());

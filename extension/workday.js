@@ -1,7 +1,7 @@
-// Workday (*.myworkdayjobs.com). The Open JobHunt app may have handed over a pack for this job; then:
+// Workday (*.myworkdayjobs.com). The OfferTower app may have handed over a pack for this job; then:
 //   - always: a note in the panel. On the sign-in or sign-up page: "sign up or in yourself" (the extension never reads or
 //     writes a password box); on the form when the user has switched filling off: "fill this form yourself, your answers are on the
-//     Open JobHunt page". Nothing is filled.
+//     OfferTower page". Nothing is filled.
 //   - experimental, ON unless the user switched it off on the options page (stored as workdayBeta: false; never stored = on): fill the basic fields from the
 //     pack. Workday's form comes in steps; the user signs in and clicks Next and Submit, and each step is filled when
 //     it appears:
@@ -20,7 +20,7 @@
   // A stop has a reason (see ats.js): only this job's AI ("card"), all AI ("ai"), or the permission was taken away (no scope).
   let why = "revoked";
   const scoped = (m) => { if (m && m.scope === "card") why = "cardPaused"; else if (m && m.scope === "ai") why = "aiStopped"; };
-  // The words are in the language of the Open JobHunt page (see i18n.js); LANG is the tag the panel carries, set once they are loaded.
+  // The words are in the language of the OfferTower page (see i18n.js); LANG is the tag the panel carries, set once they are loaded.
   const I = globalThis.__jhI18n;
   let LANG = "en";
   const T = (k, ...subs) => I.T(k === "revoked" ? why : k, ...subs);
@@ -506,7 +506,7 @@
       border:1px solid #cbd5e1;border-radius:12px;box-shadow:0 8px 30px rgba(15,23,42,.18);padding:10px 12px}.h{font-weight:600;margin-bottom:4px}
       .x{font-size:12px;color:#b45309}ul{margin:6px 0;padding-left:16px}.f{font-size:12px;color:#475569}.g{margin:8px 0 2px;font-weight:600;font-size:13px}
       .v{color:#475569}</style>
-      <div class="c" lang="${LANG}"><div class="h">Open JobHunt <span class="x"></span></div><div class="b"></div></div>`;
+      <div class="c" lang="${LANG}"><div class="h">OfferTower <span class="x"></span></div><div class="b"></div></div>`;
     document.documentElement.appendChild(host);
     const body = root.querySelector(".b");
     // The panel is in one state: "filling" | "paused" | "stopped". Every redraw looks at it first: while paused the Retry button and its

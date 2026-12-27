@@ -77,7 +77,7 @@ export const RULES = [
   },
   {
     id: "repo-url",
-    re: /github\.com\/[A-Za-z0-9_.-]+\/open-job-hunt\b/gi,
+    re: /github\.com\/[A-Za-z0-9_.-]+\/(?:offertower|open-job-hunt)\b/gi,
     check: () => true,
     why: "this repository's own URL (the owner name is personal)",
   },

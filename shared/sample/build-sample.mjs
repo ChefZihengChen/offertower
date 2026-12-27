@@ -131,7 +131,7 @@ const STANCE = {
 
 function jd(e, title, skills, pref, exp, degree, majors, stance) {
   const lines = [
-    `${e.display_name} is hiring a ${title}. (This is a fictional sample posting that ships with Open JobHunt.)`,
+    `${e.display_name} is hiring a ${title}. (This is a fictional sample posting that ships with OfferTower.)`,
     "",
     "What you will do",
     `- Work with a small team to turn questions from partners into clear answers and recommendations.`,

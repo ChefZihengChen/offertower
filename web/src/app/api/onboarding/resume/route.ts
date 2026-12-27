@@ -30,7 +30,7 @@ export async function POST(req: Request) {
     if (!b || typeof b.text !== "string") return NextResponse.json({ error: "bad_request" }, { status: 400 });
     r = await saveOldResume({ text: b.text });
   }
-  console.log(`[open-jobhunt] old resume: ${r.ok ? `kept (${r.resume.kind}${r.read ? ", text read" : ""})` : r.code}`);
+  console.log(`[offertower] old resume: ${r.ok ? `kept (${r.resume.kind}${r.read ? ", text read" : ""})` : r.code}`);
   return r.ok ? NextResponse.json(r) : NextResponse.json({ error: r.code }, { status: 422 });
 }
 

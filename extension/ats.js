@@ -1,4 +1,4 @@
-// On a Greenhouse, Ashby or Lever application page: if the Open JobHunt app handed over a pack for this job, fill the form,
+// On a Greenhouse, Ashby or Lever application page: if the OfferTower app handed over a pack for this job, fill the form,
 // mark what the user must answer, check or decide, and record the application once the system's success page shows.
 //   red     needs the user (a question only they can answer, a field that did not fill, the resume, a CAPTCHA)
 //   yellow  filled from the user's profile (work authorization, sponsorship, the voluntary questions): please check
@@ -15,15 +15,15 @@
   // application" (Greenhouse's newer confirmation page). Never taken on their own: a posting may thank you for your interest before you apply.
   const CONFIRMED = /thanks? (?:you )?for your interest|we will review your application|we(?:'ll| will) (?:be in touch|review your application|get back to you)|your application (?:has been |was )?(?:sent|received|submitted)/i;
   const confirmedText = () => { const t = document.body ? document.body.innerText : ""; return SUCCESS.test(t) || CONFIRMED.test(t); };
-  // the "next one" link goes back to the Open JobHunt app on this computer, never anywhere else (nor javascript:)
+  // the "next one" link goes back to the OfferTower app on this computer, never anywhere else (nor javascript:)
   const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost):\d{2,5}\//;
-  // Words shown to the user: extension/_locales/<language>/messages.json, in the language of the Open JobHunt page
+  // Words shown to the user: extension/_locales/<language>/messages.json, in the language of the OfferTower page
   // (see i18n.js: that page's language, else the browser's, else English). T("filledN", 3) -> "Filled 3 fields" / "已填好 3 项".
   // A stop has a reason: only this job's AI ("card"), all AI ("ai"), or the permission was taken away (no scope: "revoked").
   // The background says which one with { scope } on its answer or on the "revoked" message; T("revoked") then gives that reason's words.
   let why = "revoked";
   const scoped = (m) => { if (m && m.scope === "card") why = "cardPaused"; else if (m && m.scope === "ai") why = "aiStopped"; };
-  // (the language is the Open JobHunt page's, see i18n.js; LANG is the tag the panel carries, set once the words are loaded)
+  // (the language is the OfferTower page's, see i18n.js; LANG is the tag the panel carries, set once the words are loaded)
   const I = globalThis.__jhI18n;
   let LANG = "en";
   const T = (k, ...subs) => I.T(k === "revoked" ? why : k, ...subs);
@@ -842,7 +842,7 @@
       .ok{color:#047857;font-weight:600} a.n,button.n{all:unset;box-sizing:border-box;cursor:pointer;display:inline-block;margin-top:8px;background:#1d4ed8;color:#fff;font:inherit;text-decoration:none;padding:7px 14px;border-radius:8px}
       a.s{color:#1d4ed8;cursor:pointer;display:inline-block;margin-top:8px;font-size:13px} a.p{color:#1d4ed8}
       .min .b,.min .ft{display:none}
-    </style><div class="c" lang="${LANG}"><div class="h"><span class="ti">Open JobHunt</span><button title="${esc(T("collapse"))}">–</button></div><div class="b"><p class="m">${esc(T("preparing"))}</p></div><div class="ft"></div></div>`;
+    </style><div class="c" lang="${LANG}"><div class="h"><span class="ti">OfferTower</span><button title="${esc(T("collapse"))}">–</button></div><div class="b"><p class="m">${esc(T("preparing"))}</p></div><div class="ft"></div></div>`;
     document.documentElement.appendChild(hostEl);
     // pages that render the whole document (Greenhouse) can drop nodes they did not make: put it back
     setInterval(() => { if (!hostEl.isConnected) (document.body || document.documentElement).appendChild(hostEl); }, 800);
@@ -851,7 +851,7 @@
     // no position is shown unless the background gave both numbers
     const position = (b) => {
       const ok = b && Number.isInteger(b.pos) && Number.isInteger(b.total) && b.pos >= 1 && b.total >= b.pos;
-      title.textContent = ok ? `Open JobHunt · ${T("batchPos", b.pos, b.total)}` : "Open JobHunt";
+      title.textContent = ok ? `OfferTower · ${T("batchPos", b.pos, b.total)}` : "OfferTower";
     };
     // the way out when there is no next form: back to the app's list (only an address on this computer)
     const backLink = (b) => (b && LOCAL.test(String(b.back || "")) ? `<a class="s" href="${esc(b.back)}" target="_self">${esc(T("backToList"))}</a>` : "");

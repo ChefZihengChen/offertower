@@ -1,4 +1,4 @@
-// Keeps each job's pack (from the apply page of the Open JobHunt app on this computer) until the hiring system's page
+// Keeps each job's pack (from the apply page of the OfferTower app on this computer) until the hiring system's page
 // asks for it, and sends the result back to that app with the pack's token. Packs live in session storage: gone when
 // the browser closes. The app runs on this computer only, on any port: http://127.0.0.1:<port> or http://localhost:<port>.
 //

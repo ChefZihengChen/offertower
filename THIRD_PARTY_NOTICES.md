@@ -1,9 +1,9 @@
 # Third-party notices / 第三方说明
 
-Open JobHunt's own code is under the [MIT licence](LICENSE). This file lists the data and software from others that
+OfferTower's own code is under the [MIT licence](LICENSE). This file lists the data and software from others that
 the project uses, and the terms they come under.
 
-Open JobHunt 自己的代码用 [MIT 许可](LICENSE)。这里列出项目用到的别人的数据和软件，以及它们各自的条款。
+OfferTower 自己的代码用 [MIT 许可](LICENSE)。这里列出项目用到的别人的数据和软件，以及它们各自的条款。
 
 ## Data in this repository / 仓库里带的数据
 
@@ -51,6 +51,6 @@ time of this release almost all of them are under MIT, Apache-2.0, ISC or BSD li
 ## Names / 名称
 
 Greenhouse, Lever, Ashby, SmartRecruiters, Workday, Stapply, Claude, Claude Code, Codex, ChatGPT and Antigravity are
-names of their owners. Open JobHunt is not affiliated with, endorsed by or sponsored by any of them.
+names of their owners. OfferTower is not affiliated with, endorsed by or sponsored by any of them.
 
-以上名称归各自的所有者。Open JobHunt 和它们都没有关系，也没有得到它们的认可或赞助。
+以上名称归各自的所有者。OfferTower 和它们都没有关系，也没有得到它们的认可或赞助。

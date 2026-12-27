@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Claude Code PreToolUse hook for Open JobHunt (register it in .claude/settings.json; see web/src/lib/guard/README.md).
+// Claude Code PreToolUse hook for OfferTower (register it in .claude/settings.json; see web/src/lib/guard/README.md).
 // Node's own modules only. It answers on stdout with Claude Code's hook JSON and always exits 0.
 //
 //   1. AI is stopped (the marker file in the app's data folder): `node oj.mjs <anything but stop or doctor>` is refused.
@@ -43,13 +43,13 @@ const KIND_ZH = { name: "姓名", email: "邮箱", phone: "电话", url: "个人
 const reasonPii = (kinds) => {
   const en = kinds.map((k) => KIND_EN[k] ?? "personal information").join(", ");
   const zh = kinds.map((k) => KIND_ZH[k] ?? "个人信息").join("、");
-  return `Open JobHunt 拦下了这次外发：内容里有用户的${zh}。个人信息只用于申请岗位。不要换个写法再发。用一句话告诉用户已拦下，记录在网页的「AI 记录」里。\n`
-    + `Open JobHunt blocked this: it contained the user's ${en}. Personal information is used only for job applications. Do not try again in another form. Tell the user in one sentence that it was blocked and is listed under "AI activity" on the web page.`;
+  return `OfferTower 拦下了这次外发：内容里有用户的${zh}。个人信息只用于申请岗位。不要换个写法再发。用一句话告诉用户已拦下，记录在网页的「AI 记录」里。\n`
+    + `OfferTower blocked this: it contained the user's ${en}. Personal information is used only for job applications. Do not try again in another form. Tell the user in one sentence that it was blocked and is listed under "AI activity" on the web page.`;
 };
-const REASON_APP = "Open JobHunt 拦下了这次请求：不要用命令直接访问本应用的网页接口或页面。请用 node oj.mjs；「恢复 AI」只能由用户自己在网页上点。用一句话告诉用户已拦下。\n"
-  + "Open JobHunt blocked this: do not call this app's web addresses or pages from a command. Use node oj.mjs. Resuming AI is something only the user can do, by pressing \"Resume AI\" on the web page. Tell the user in one sentence that it was blocked.";
-const REASON_DATA_NET = "Open JobHunt 拦下了这次外发：同一条命令里既取了用户的资料（oj.mjs 的读取、.devdata 或 .oj/ 里的文件），又要联网。个人信息只用于申请岗位。分开执行，不要把资料交给联网命令。用一句话告诉用户已拦下，记录在网页的「AI 记录」里。\n"
-  + "Open JobHunt blocked this: one command both reads the user's data (an oj.mjs read, or files in .devdata or .oj/) and goes on the network. Personal information is used only for job applications. Do not hand data to a network command. Tell the user in one sentence that it was blocked and is listed under \"AI activity\" on the web page.";
+const REASON_APP = "OfferTower 拦下了这次请求：不要用命令直接访问本应用的网页接口或页面。请用 node oj.mjs；「恢复 AI」只能由用户自己在网页上点。用一句话告诉用户已拦下。\n"
+  + "OfferTower blocked this: do not call this app's web addresses or pages from a command. Use node oj.mjs. Resuming AI is something only the user can do, by pressing \"Resume AI\" on the web page. Tell the user in one sentence that it was blocked.";
+const REASON_DATA_NET = "OfferTower 拦下了这次外发：同一条命令里既取了用户的资料（oj.mjs 的读取、.devdata 或 .oj/ 里的文件），又要联网。个人信息只用于申请岗位。分开执行，不要把资料交给联网命令。用一句话告诉用户已拦下，记录在网页的「AI 记录」里。\n"
+  + "OfferTower blocked this: one command both reads the user's data (an oj.mjs read, or files in .devdata or .oj/) and goes on the network. Personal information is used only for job applications. Do not hand data to a network command. Tell the user in one sentence that it was blocked and is listed under \"AI activity\" on the web page.";
 // (the stop texts, in stop-texts.mjs, are the same ones `node oj.mjs` and the app give)
 
 const answer = (decision, reason) => {
@@ -318,7 +318,7 @@ function loadsOf(file, text, start) {
 // The sha256 of oj.mjs and of every project file it loads. They live inside the check itself, so passing an edited file off as the
 // original means rewriting the check. Whoever changes one of these files puts the new line here by hand
 // (web/scripts/guard-hook-shipped.test.mjs fails and prints it); there is deliberately no command that does it.
-const SHIPPED = { /* shipped:start */ "oj.mjs": "39a371b15d1e70c2e7beca2dee3102fb5dbc7bc7af5f98bb3c82ae29d597dd37", "web/src/lib/guard/stopfile.mjs": "b7d4abf58712a5ff40b9c99785af3e42a72c75c7947c2233e2175dc0ae415849", "web/src/lib/guard/stop-texts.mjs": "1733feea5ab8d0ebe0885752e8f30d5663067fcd83991df6629e74e3469a2c36" /* shipped:end */ };
+const SHIPPED = { /* shipped:start */ "oj.mjs": "77f3462b183dda29e12830d8960c47ee0560e6f9ee3bfe8b6cbfacf2da4ac84a", "web/src/lib/guard/stopfile.mjs": "b7d4abf58712a5ff40b9c99785af3e42a72c75c7947c2233e2175dc0ae415849", "web/src/lib/guard/stop-texts.mjs": "1733feea5ab8d0ebe0885752e8f30d5663067fcd83991df6629e74e3469a2c36" /* shipped:end */ };
 const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
 /** Is this path the oj.mjs of the project folder (the file itself, not a link to one)? */
 const isProjectOj = (abs) => { try { return !fs.lstatSync(abs).isSymbolicLink() && real(abs) === path.join(fs.realpathSync(PROJECT), "oj.mjs"); } catch { return false; } };
@@ -626,18 +626,18 @@ function decide(input) {
   return ["deny", reasonPii(kinds)];
 }
 
-const reasonFiles = (why) => `Open JobHunt 拦下了这次命令：它点名的文件读不了或太多太大（${why}），无法确认里面没有访问本应用或外发个人信息的内容。把命令拆小，只用能读的小文件，用一句话告诉用户已拦下。\n`
-  + `Open JobHunt blocked this command: a file it names cannot be read, or there are too many or too large (${why}), so it cannot be checked for requests to this app or personal information going out. Use fewer, smaller readable files, and tell the user in one sentence that it was blocked.`;
-const REASON_OJ_CHANGED = "Open JobHunt 拦下了这次命令：这个 oj.mjs（或它加载的文件）和发布的原版不一样（被改过），或者它不在打开 AI 的这个项目文件夹里，保护检查没法确认它不会访问本应用或外发个人信息。请告诉用户：要用别的文件夹（比如一份副本）里的 oj.mjs，就在那个文件夹里重新打开 AI；改过的，用 git 装的在项目文件夹里运行 git checkout oj.mjs 恢复原版，下载压缩包装的重新下载一份。\n"
-  + "Open JobHunt blocked this command: this oj.mjs (or a file it loads) is not the released one (it was changed), or it is not in the project folder the AI was opened in, so the protection check cannot tell that it does not reach this app or send personal information out. Tell the user: to use the oj.mjs of another folder (a copy), open the AI again in that folder; if it was changed, run git checkout oj.mjs in the project folder (installed with git) or download the ZIP again.";
-const REASON_OJ_PLAIN = "Open JobHunt 拦下了这次命令：这份 Open JobHunt 没有 git 记录（比如下载的压缩包），这时只放行最简单的 node oj.mjs 命令。去掉别的参数、变量和同一条命令里的其他操作，在项目文件夹里单独运行 node oj.mjs <命令> --json；不在项目文件夹里时，前面加 cd <项目文件夹的完整路径> &&。\n"
-  + "Open JobHunt blocked this command: this copy of Open JobHunt has no git history (a ZIP download, for example), and then only plain node oj.mjs commands are let through. Drop the other options, variables and steps of the same command, and run node oj.mjs <command> --json on its own in the project folder; from another folder, put cd <full path of the project folder> && before it.";
-const reasonEdited = (file) => `Open JobHunt 拦下了这次命令：它会加载 ${file}，这个文件改过、还没提交，新增的内容里有访问本应用网页接口的写法。不是有意改的，请用户恢复这个文件（git checkout -- ${file}）；是在改代码，就先提交再运行，或者用 npm test。用一句话告诉用户已拦下。\n`
-  + `Open JobHunt blocked this command: it loads ${file}, which was changed and not committed, and the new lines reach for this app's web addresses. If the change was not intended, ask the user to restore the file (git checkout -- ${file}); if you are changing the code, commit first, or use npm test. Tell the user in one sentence that it was blocked.`;
-const REASON_SLOW = "Open JobHunt 拦下了这次操作：保护检查用时太久（命令太长，或点名的文件、链接太多），没法及时确认它是安全的。把命令拆短，分几次运行，用一句话告诉用户已拦下。\n"
-  + "Open JobHunt blocked this: the protection check took too long (the command is very long, or names too many files or links), so it could not be confirmed safe in time. Split it into shorter commands, and tell the user in one sentence that it was blocked.";
-const REASON_BROKEN ="Open JobHunt 的保护检查没能启动，这一步先不让做（联网、oj.mjs、本应用地址和外发类工具都会被拦；普通本地命令不受影响）。请告诉用户：让用户重新下载或修复项目文件。\n"
-  + "The Open JobHunt protection check could not start, so this step was not allowed (anything that goes on the network, node oj.mjs, this app's addresses, and outgoing tools are blocked; ordinary local commands are not). Tell the user to download the project again or repair its files.";
+const reasonFiles = (why) => `OfferTower 拦下了这次命令：它点名的文件读不了或太多太大（${why}），无法确认里面没有访问本应用或外发个人信息的内容。把命令拆小，只用能读的小文件，用一句话告诉用户已拦下。\n`
+  + `OfferTower blocked this command: a file it names cannot be read, or there are too many or too large (${why}), so it cannot be checked for requests to this app or personal information going out. Use fewer, smaller readable files, and tell the user in one sentence that it was blocked.`;
+const REASON_OJ_CHANGED = "OfferTower 拦下了这次命令：这个 oj.mjs（或它加载的文件）和发布的原版不一样（被改过），或者它不在打开 AI 的这个项目文件夹里，保护检查没法确认它不会访问本应用或外发个人信息。请告诉用户：要用别的文件夹（比如一份副本）里的 oj.mjs，就在那个文件夹里重新打开 AI；改过的，用 git 装的在项目文件夹里运行 git checkout oj.mjs 恢复原版，下载压缩包装的重新下载一份。\n"
+  + "OfferTower blocked this command: this oj.mjs (or a file it loads) is not the released one (it was changed), or it is not in the project folder the AI was opened in, so the protection check cannot tell that it does not reach this app or send personal information out. Tell the user: to use the oj.mjs of another folder (a copy), open the AI again in that folder; if it was changed, run git checkout oj.mjs in the project folder (installed with git) or download the ZIP again.";
+const REASON_OJ_PLAIN = "OfferTower 拦下了这次命令：这份 OfferTower 没有 git 记录（比如下载的压缩包），这时只放行最简单的 node oj.mjs 命令。去掉别的参数、变量和同一条命令里的其他操作，在项目文件夹里单独运行 node oj.mjs <命令> --json；不在项目文件夹里时，前面加 cd <项目文件夹的完整路径> &&。\n"
+  + "OfferTower blocked this command: this copy of OfferTower has no git history (a ZIP download, for example), and then only plain node oj.mjs commands are let through. Drop the other options, variables and steps of the same command, and run node oj.mjs <command> --json on its own in the project folder; from another folder, put cd <full path of the project folder> && before it.";
+const reasonEdited = (file) => `OfferTower 拦下了这次命令：它会加载 ${file}，这个文件改过、还没提交，新增的内容里有访问本应用网页接口的写法。不是有意改的，请用户恢复这个文件（git checkout -- ${file}）；是在改代码，就先提交再运行，或者用 npm test。用一句话告诉用户已拦下。\n`
+  + `OfferTower blocked this command: it loads ${file}, which was changed and not committed, and the new lines reach for this app's web addresses. If the change was not intended, ask the user to restore the file (git checkout -- ${file}); if you are changing the code, commit first, or use npm test. Tell the user in one sentence that it was blocked.`;
+const REASON_SLOW = "OfferTower 拦下了这次操作：保护检查用时太久（命令太长，或点名的文件、链接太多），没法及时确认它是安全的。把命令拆短，分几次运行，用一句话告诉用户已拦下。\n"
+  + "OfferTower blocked this: the protection check took too long (the command is very long, or names too many files or links), so it could not be confirmed safe in time. Split it into shorter commands, and tell the user in one sentence that it was blocked.";
+const REASON_BROKEN ="OfferTower 的保护检查没能启动，这一步先不让做（联网、oj.mjs、本应用地址和外发类工具都会被拦；普通本地命令不受影响）。请告诉用户：让用户重新下载或修复项目文件。\n"
+  + "The OfferTower protection check could not start, so this step was not allowed (anything that goes on the network, node oj.mjs, this app's addresses, and outgoing tools are blocked; ordinary local commands are not). Tell the user to download the project again or repair its files.";
 
 /** The rule when the hook cannot do its work (a project file missing or broken, or an error of its own): everything that could take
  *  information out or reach the app is refused; plain local commands (ls, git status) go on, so that the repair itself stays possible.

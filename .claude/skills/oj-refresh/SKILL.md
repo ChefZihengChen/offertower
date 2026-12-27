@@ -1,6 +1,6 @@
 ---
 name: oj-refresh
-description: 刷新 Open JobHunt 的岗位库：在这台电脑上从公开招聘看板抓最新岗位，再导进网页。用户说"刷新岗位"、"更新岗位"、"抓新岗位"、"没有真实岗位"时使用。Refresh the job library on this computer and load it into the app.
+description: 刷新 OfferTower 的岗位库：在这台电脑上从公开招聘看板抓最新岗位，再导进网页。用户说"刷新岗位"、"更新岗位"、"抓新岗位"、"没有真实岗位"时使用。Refresh the job library on this computer and load it into the app.
 ---
 
 # 刷新岗位

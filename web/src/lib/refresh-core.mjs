@@ -203,7 +203,7 @@ export function extraRetryPatch(st, now) {
 export async function refreshOnce(deps) {
   const { state, extra } = deps;
   await state.set({ lastStartedAt: deps.now() });
-  const retry = async () => { if (extra?.retry) await extra.retry().catch((e) => console.error("[open-jobhunt] could not plan the retry", e)); };
+  const retry = async () => { if (extra?.retry) await extra.retry().catch((e) => console.error("[offertower] could not plan the retry", e)); };
   const r = await runPipeline(deps);
   if (r.kind === "busy") { await retry(); return { ok: false, status: "busy", code: "busy" }; } // someone else is refreshing: no error, try next check
   if (r.kind !== "ok") {
@@ -215,7 +215,7 @@ export async function refreshOnce(deps) {
     const n = await deps.importJobs();
     const imported = (n.imported ?? 0) + (deps.before?.imported ?? 0), closed = n.closed ?? 0;
     await state.set({ ...(deps.boardsRead === false ? {} : { lastSuccessAt: deps.now() }), status: "ok", imported, closed, errorCode: null, errorTail: null });
-    if (extra?.imported) await extra.imported(n).catch((e) => console.error("[open-jobhunt] could not note the extra jobs", e));
+    if (extra?.imported) await extra.imported(n).catch((e) => console.error("[offertower] could not note the extra jobs", e));
     return { ok: true, status: "ok", imported, closed };
   } catch (e) {
     const code = e && typeof e === "object" && typeof e.code === "string" ? `import_${e.code}` : "import_failed";
@@ -245,7 +245,7 @@ export async function refreshBoards({ now, state, read, build, onBoards = () => 
   let timer = null, early = null, over = false;
   const buildEarly = () => {
     if (over) return;
-    early = Promise.resolve(build({ boardsRead: false })).then((r) => { if (r.ok) show({ early: true }); return r; }, (e) => { console.error("[open-jobhunt] early import failed", e); return null; });
+    early = Promise.resolve(build({ boardsRead: false })).then((r) => { if (r.ok) show({ early: true }); return r; }, (e) => { console.error("[offertower] early import failed", e); return null; });
   };
   try {
     const r = await read((n) => {
@@ -421,7 +421,7 @@ export function extraLine(s, t, date = (d) => d) {
       : t("大公司岗位的数据太旧了，来源那边还没更新", "big-company data is too old; the source has not updated since"), { append: true })
     : line("S10", "blue", sd ? t(`大公司岗位的数据停在 ${sd}，太旧了，先不放进来。来源更新后会自动放进来。`, `Big-company data stopped at ${sd}. That is too old to add; we'll add it once the source updates.`)
       : t("大公司岗位的数据太旧了，先不放进来。来源更新后会自动放进来。", "Big-company data is too old to add. We'll add it once the source updates."));
-  if (x.problem === "format") return line("S11", "gray", t("大公司岗位的来源改了格式，这一版读不了，已有的岗位还在。请更新 Open JobHunt", "the big-company source changed its format and this version can't read it. Jobs you have stay. Please update Open JobHunt"), { append: true });
+  if (x.problem === "format") return line("S11", "gray", t("大公司岗位的来源改了格式，这一版读不了，已有的岗位还在。请更新 OfferTower", "the big-company source changed its format and this version can't read it. Jobs you have stay. Please update OfferTower"), { append: true });
   const spent = (x.retries_today ?? 0) >= 2;   // no more tries by itself today (lib/extra-fill.ts MAX_AUTO_RETRIES)
   if (x.problem === "failed") return spent
     ? line("R7", "gray", t("大公司岗位今天没更新成，明天再试。", "Big-company jobs could not be added today. We'll try again tomorrow."), { action: "retry" })

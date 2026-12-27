@@ -1,4 +1,4 @@
-# Open JobHunt: instructions for your AI
+# OfferTower: instructions for your AI
 
 This repository is a job-search web app that runs on the user's own computer (`npm run dev`, then a page on
 127.0.0.1). You, the user's AI (Claude Code, Codex, Antigravity or another agent that can run commands), do the

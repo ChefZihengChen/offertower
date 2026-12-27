@@ -33,7 +33,7 @@ export function hintText(t: T, h: Hint | undefined): string | null {
     case "history":
       return t("这是关于你个人经历的问题，档案里没有，只有你知道：请自己如实回答。", "This is about your own history, which your profile does not hold. Only you know it: answer it yourself.");
     case "heard_open":
-      return t("请自己写你是从哪里看到这个岗位的。（你是在Open JobHunt 这个职位汇总工具上看到的。）", "Say in your own words where you found this job. (You found it through Open JobHunt, a tool that lists jobs.)");
+      return t("请自己写你是从哪里看到这个岗位的。（你是在 OfferTower 这个职位汇总工具上看到的。）", "Say in your own words where you found this job. (You found it through OfferTower, a tool that lists jobs.)");
     case "salary_none":
       return t("原帖没写薪资范围，数字请你自己定。", "The posting gives no pay range: decide the number yourself.");
     case "salary_unit":
@@ -118,7 +118,7 @@ export function hintNote(t: T, h: Hint | undefined, visa?: string | null): strin
   d[0] = rangeText(t, d[0]);
   switch (h?.code) {
     case "heard":
-      return t("你是在Open JobHunt（一个职位汇总工具）上看到这个岗位的，所以选了这个中性的选项；如果你最早是从别处听说的，请改。", "You found this job through Open JobHunt, a tool that lists jobs, so this neutral option is the true one. Change it if you first heard of the job elsewhere.");
+      return t("你是在 OfferTower（一个职位汇总工具）上看到这个岗位的，所以选了这个中性的选项；如果你最早是从别处听说的，请改。", "You found this job through OfferTower, a tool that lists jobs, so this neutral option is the true one. Change it if you first heard of the job elsewhere.");
     case "review":
       return t(`AI 按你的事实答的。「${h?.zh ?? ""}」你的事实里没有，说的若是公司就不用管。`,
                `Answered by AI from your facts. "${h?.en ?? ""}" is not in your facts: nothing to do if it is about the company.`);

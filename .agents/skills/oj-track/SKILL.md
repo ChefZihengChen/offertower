@@ -1,6 +1,6 @@
 ---
 name: oj-track
-description: 跟进 Open JobHunt 里已投的岗位：用户说投了、进面试了、被拒了时记下状态；用户在你的工具里接了邮箱时，读招聘邮件，网页自动改好状态，用户能一键撤销。用户说"看看邮件里投递有什么进展"、"我拿到面试了"、"更新投递状态"、"track my applications"时使用。Follow up on applied jobs.
+description: 跟进 OfferTower 里已投的岗位：用户说投了、进面试了、被拒了时记下状态；用户在你的工具里接了邮箱时，读招聘邮件，网页自动改好状态，用户能一键撤销。用户说"看看邮件里投递有什么进展"、"我拿到面试了"、"更新投递状态"、"track my applications"时使用。Follow up on applied jobs.
 ---
 
 # 投递跟进

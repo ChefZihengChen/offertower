@@ -384,7 +384,7 @@ export function mailWith(deps: MailDeps) {
         const s0 = readJson<RunStatus>(P.file("status.json"));
         const runnerId = s0 && typeof s0.runId === "string" && RUN_ID_RE.test(s0.runId) && s0.startedAt >= startedAt - 5000 ? s0.runId : undefined;
         if (gr) mem.guardRun = { ...gr, runnerId };
-        try { await importInbox(userId); } catch (e) { console.error("[open-jobhunt] mail import failed", (e as Error).message); }
+        try { await importInbox(userId); } catch (e) { console.error("[offertower] mail import failed", (e as Error).message); }
         // not ended by the import (no news, a failure, stopped): its end goes into the log now, from the runner's record
         const cur = mem.guardRun;
         mem.guardRun = null;
@@ -643,7 +643,7 @@ export function mailWith(deps: MailDeps) {
         } catch (e) {
           // the import itself broke (a database error, a full disk): nothing of this file was written (the transaction is gone), the run does not stay
           // "at work" in the log, and the file is thrown away with its emails given back, so that they are read again
-          console.error("[open-jobhunt] mail import of one result failed", (e as Error).message);
+          console.error("[offertower] mail import of one result failed", (e as Error).message);
           let thrown = false;
           try { thrown = await discard(f, body); } catch { /* the folder is gone */ }
           const g2 = gr ?? mine;
@@ -1005,7 +1005,7 @@ export function mailWith(deps: MailDeps) {
           }
         }
       } catch (e) {
-        if ((e as Error).message !== "mail_test_guard") console.error("[open-jobhunt] mail open failed", (e as Error).message);
+        if ((e as Error).message !== "mail_test_guard") console.error("[offertower] mail open failed", (e as Error).message);
       }
     }
     return state();

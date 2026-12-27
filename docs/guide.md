@@ -130,9 +130,9 @@ read your Gmail for replies about jobs you applied to.
 
 1. Stop the app (`Ctrl+C`), run `git pull` in the project folder, then `npm install` and `npm run dev`. If you downloaded
    the ZIP, see below.
-2. If you added the extension, open `chrome://extensions` and press the reload button on Open JobHunt; the version
-   should read 0.6.4 or newer.
-3. Refresh any Open JobHunt page that is already open.
+2. If you added the extension, open `chrome://extensions` and press the reload button on OfferTower; the version
+   should read 0.6.5 or newer.
+3. Refresh any OfferTower page that is already open.
 
 **If you downloaded the ZIP**, `git pull` does not work. Your data is inside the old folder, so do not delete it or let the
 new one replace it.
@@ -299,7 +299,7 @@ list, it goes along. Keep contact details in the resume header, not in the facts
 
 2. Press `Ctrl+C` in the terminal running the app.
 3. Delete the folders `web/.devdata/`, `.oj/`, `pipeline/out/` and `pipeline/.work/`.
-4. If you added the extension, remove "Open JobHunt" in `chrome://extensions`.
+4. If you added the extension, remove "OfferTower" in `chrome://extensions`.
 5. Your conversations with the AI are kept by Claude Code, Codex or Antigravity; delete them there. For jobs started
    with "Tailor materials", the app tells the tool not to save the conversation on this computer.
 6. To remove the program too, delete the whole project folder.
@@ -337,7 +337,7 @@ To start over instead, do steps 1 to 3, then run `npm run dev` again.
 | What you see | Why, and what to do |
 |---|---|
 | The AI says `web_not_running` | The app is not running: run `npm run dev` in the project folder and keep it open. If it is running, see the Codex sandbox note above. |
-| You want the new version, or the page says "Please update Open JobHunt" | Stop the app (`Ctrl+C` in its terminal), then run `git pull`, `npm install` and `npm run dev` in the project folder, in that order. If you downloaded the ZIP, see [Updating to a new version](#updating-to-a-new-version). |
+| You want the new version, or the page says "Please update OfferTower" | Stop the app (`Ctrl+C` in its terminal), then run `git pull`, `npm install` and `npm run dev` in the project folder, in that order. If you downloaded the ZIP, see [Updating to a new version](#updating-to-a-new-version). |
 | `npm install` prints yellow `npm warn` lines | Fine. Only `npm error` means it failed. |
 | The terminal says `Port 3000 is in use ... using 3001` | The app moved to another port. Open the address after `Local:`; your AI finds it on its own. |
 | The fetch ends with `boards read 0/...` and says it could not reach the job boards | This computer (or your AI tool's sandbox) has no internet: offline, a proxy or VPN, or the Codex sandbox. Nothing was written; do not import. Run it again once you are online. |

@@ -37,7 +37,7 @@ test("the zip holds every file unchanged, under the version's name, the same byt
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "oj-pack-"));
   const a = pack({ out });
   const version = JSON.parse(fs.readFileSync(path.join(EXT, "manifest.json"), "utf8")).version;
-  assert.equal(path.basename(a.file), `open-jobhunt-extension-v${version}.zip`);
+  assert.equal(path.basename(a.file), `offertower-extension-v${version}.zip`);
   const files = unzip(fs.readFileSync(a.file));
   assert.deepEqual(Object.keys(files).sort(), filesOf(EXT));
   for (const f of ["manifest.json", "ats.js", "_locales/zh_CN/messages.json", "icons/128.png"]) {
