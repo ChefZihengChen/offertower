@@ -80,7 +80,7 @@ GitHub，另有一个旧提交的提交者是 `Claude`，可以不管。`npm run
 1. Settings → Advanced Security（有的账号显示为 Code security）→ 打开 **Private vulnerability reporting**（`SECURITY.md` 让大家从这里私下
    报告，不开就没有入口）、**Dependabot alerts**、**Secret scanning** 和 **Push protection**。
 2. Settings → Actions → General → **Require approval for all external contributors**：陌生人的 PR 要你点一下才跑 Actions。
-3. 用没登录 GitHub 的无痕窗口看一遍：README 中英文、截图能显示、Security 页有报告入口、右边显示 MIT License；再点 Code → Download ZIP，
+3. 用没登录 GitHub 的无痕窗口看一遍：README 中英文、截图能显示、Security 页有报告入口、右边显示 AGPL-3.0 license；再点 Code → Download ZIP，
    照 README 装一遍，在里面打开 AI，让它运行 `node oj.mjs doctor`，不能被拦。
 4. Releases → Draft a new release → 新 tag `v0.1.0`，Target 选 `main`，正文贴 `CHANGELOG.md` 里 0.1.0 那一节 → Publish release。
 
