@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/images/banner.zh.png" width="100%" alt="OfferTower。留学生在美国找工作，从挑岗位到投递跟进。图里是岗位库和浏览器插件填好的申请表。"></p>
 
 <p align="center">
-  <a href="LICENSE"><img alt="MIT 许可" src="https://img.shields.io/badge/license-MIT-1447e6"></a>
+  <a href="LICENSE"><img alt="AGPL-3.0 许可" src="https://img.shields.io/badge/license-AGPL--3.0-1447e6"></a>
   <img alt="支持 macOS" src="https://img.shields.io/badge/platform-macOS-1447e6">
   <img alt="Node.js 20.9+" src="https://img.shields.io/badge/Node.js-20.9%2B-1447e6">
   <img alt="支持 Claude Code、Codex、Antigravity" src="https://img.shields.io/badge/works_with-Claude_Code_%7C_Codex_%7C_Antigravity-1447e6">
@@ -142,4 +142,11 @@ npm run dev</pre>
 
 ## 许可
 
-[MIT](LICENSE)。按原样提供，不保证求职结果；简历内容和是否提交由你自己负责。用到的别人的数据和软件及其条款见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+Copyright (C) 2026 Zane (@ChefZihengChen)。OfferTower 使用 [GNU AGPL 第 3 版](LICENSE)（只限第 3 版，AGPL-3.0-only）。
+
+- 可以用、可以改、可以分享，商用也行。
+- 把你的版本给别人，或者让别人通过网络使用你改过的版本，就要按同一份许可证向他们提供完整源码，并保留 [NOTICE](NOTICE) 里的署名。
+- 名字和 logo 不在许可证范围内。可以说"基于 OfferTower"，不能让人以为是官方项目，见 [TRADEMARKS.md](TRADEMARKS.md)。
+- v0.1.0 及更早的公开内容按 MIT 许可发布，那些版本仍然可以按 MIT 使用。
+
+以上是概括，以许可证原文为准。按原样提供，不保证求职结果；简历内容和是否提交由你自己负责。用到的别人的数据和软件及其条款见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

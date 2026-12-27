@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/images/banner.en.png" width="100%" alt="OfferTower. Find US jobs that fit, apply with a resume that is true. Screens of the job library and of an application form filled in by the browser extension."></p>
 
 <p align="center">
-  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-1447e6"></a>
+  <a href="LICENSE"><img alt="AGPL-3.0 license" src="https://img.shields.io/badge/license-AGPL--3.0-1447e6"></a>
   <img alt="Runs on macOS" src="https://img.shields.io/badge/platform-macOS-1447e6">
   <img alt="Node.js 20.9+" src="https://img.shields.io/badge/Node.js-20.9%2B-1447e6">
   <img alt="Works with Claude Code, Codex and Antigravity" src="https://img.shields.io/badge/works_with-Claude_Code_%7C_Codex_%7C_Antigravity-1447e6">
@@ -190,5 +190,14 @@ JavaScript (`extension/`).
 
 ## License
 
-[MIT](LICENSE). Provided as is, with no promise about job search results; you are responsible for what your resume
-says and what you submit. Data and software from others, and their terms: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Copyright (C) 2026 Zane (@ChefZihengChen). OfferTower is under the [GNU AGPL, version 3 only](LICENSE).
+
+- You may use it, change it and share it, also commercially.
+- If you give your version to others, or let people use a modified version over a network, offer them its full source code under
+  the same license, and keep the credit in [NOTICE](NOTICE).
+- The name and logo are not part of the license. "Based on OfferTower" is fine; looking like the official project is
+  not: [TRADEMARKS.md](TRADEMARKS.md).
+- Version 0.1.0 and earlier were released under the MIT License and stay available under it.
+
+This is a summary; the license text is what counts. Provided as is, with no promise about job search results; you are
+responsible for what your resume says and what you submit. Data and software from others, and their terms: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

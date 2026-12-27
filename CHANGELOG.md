@@ -5,6 +5,17 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 重要的改动都记在这里。格式参照 Keep a Changelog，版本号按语义化版本。
 
+## Unreleased / 未发布
+
+- **License changed from MIT to AGPL-3.0** (version 3 only). You may still use, change and share OfferTower, also
+  commercially; whoever passes on a version, or lets others use a modified one over a network, has to offer its source
+  code under the same license and keep the credit in `NOTICE`. Version 0.1.0 and everything published before this
+  change stay available under MIT. New: `NOTICE` (copyright and credit) and `TRADEMARKS.md` (how the name and logo may
+  be used).
+  **许可证从 MIT 换成 AGPL-3.0**（只限第 3 版）。仍然可以用、可以改、可以分享，商用也行；把某个版本给别人，或者让别人通过网络
+  使用改过的版本，就要按同一份许可证提供源码，并保留 `NOTICE` 里的署名。v0.1.0 和这次更换之前公开的内容仍可按 MIT 使用。
+  新增 `NOTICE`（版权和署名）和 `TRADEMARKS.md`（名字和 logo 怎么用）。
+
 ## 0.1.0 - 2026-12-26
 
 The first public version: a job search helper that runs on your own computer, with your own AI subscription doing the

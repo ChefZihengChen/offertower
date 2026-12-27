@@ -92,5 +92,10 @@ private patterns file you can keep for your own details, and the optional pre-co
 
 ## License
 
-By contributing, you agree that your contribution is licensed under the [MIT License](LICENSE), like the rest of the
-project.
+The project is under the [GNU AGPL, version 3 only](LICENSE) (`AGPL-3.0-only`). By contributing, you agree that your
+contribution is licensed under the same terms, including the additional terms in [NOTICE](NOTICE), and you confirm that
+you have the right to contribute it. You keep the copyright in your contribution. There is no contributor license
+agreement (CLA) to sign.
+
+If you bring in code, data, images or fonts made by someone else, say so in the pull request, with the source and its
+license, and add it to [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
