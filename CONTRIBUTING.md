@@ -66,7 +66,7 @@ expect those rules to apply, and keep them as they are in your pull request.
 6. **Skills** are edited in `.agents/skills/` only. Then run `node tools/sync-skills.mjs` to copy them to
    `.claude/skills/`. A test checks that the two match and that each file stays under 24,000 bytes. Skills must work
    for Claude Code, Codex and Antigravity alike.
-7. **Docs describe what the code does today.** Planned work goes under the README's Roadmap, not in the instructions.
+7. **Docs describe what the code does today.** Planned work goes in an issue, not in the instructions.
 
 ## Before you open a pull request
 
