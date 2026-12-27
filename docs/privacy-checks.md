@@ -10,8 +10,11 @@ anything, the browser tests included (it stops and prints the install command wh
 missing, and fails when a browser test skips itself); gitleaks only if it is installed. GitHub runs the quick ones again
 after each push to `main`, as a last check, not on every push to a pull request, to save Actions minutes.
 
-- **quick** (`.github/workflows/ci.yml`, skipped when only `docs/`, README, CHANGELOG, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, LICENSE, NOTICE or TRADEMARKS changed): `npm test` (web +
-  tools) without a browser, `npm run typecheck`, `npm run lint`, and `pipeline/test_*.py`.
+- **checks** and **quick** (`.github/workflows/ci.yml`, side by side on six runners; skipped when only `docs/`, README,
+  CHANGELOG, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, LICENSE, NOTICE, TRADEMARKS or THIRD_PARTY_NOTICES changed):
+  - checks: `npm run typecheck`, `npm run lint`, the tools tests, `pipeline/test_*.py` and the two speed tests
+    (`perf` and `library-perf`, alone because they have limits in milliseconds). Each runs even when one before it failed.
+  - quick: every other web test, without a browser, in five parts. The tests that need a browser skip themselves here.
 - **browser** (same file, by hand only: Actions > CI > Run workflow, tick the box): every test in a real headless
   Chromium, including the browser extension tests (the job fails if they skip). About two hours of Actions minutes.
 - **privacy** (`.github/workflows/privacy.yml`, on every pull request and every push to `main`, about a minute):
