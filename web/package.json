@@ -29,6 +29,6 @@
     "eslint-config-next": "16.5.1",
     "hyparquet-writer": "0.18.9",
     "tailwindcss": "4.3.5",
-    "typescript": "^5"
+    "typescript": "^7"
   }
 }
