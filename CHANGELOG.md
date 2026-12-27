@@ -5,7 +5,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 重要的改动都记在这里。格式参照 Keep a Changelog，版本号按语义化版本。
 
-## Unreleased / 未发布
+## 0.1.1 - 2026-12-26
 
 - **License changed from MIT to AGPL-3.0** (version 3 only). You may still use, change and share OfferTower, also
   commercially; whoever passes on a version, or lets others use a modified one over a network, has to offer its source
