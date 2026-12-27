@@ -124,7 +124,8 @@ async function serve(t, ai, name) {
     env: { ...process.env, OJ_AUTO_REFRESH: "0", OJ_DATA_DIR: DATA, OJ_NEXT_DIST: `.next-test-${name}`, PORT: String(port), ...ai } });
   t.after(() => { try { process.kill(-server.pid, "SIGTERM"); } catch { /* gone */ } });
   for (let i = 0; i < 150; i++) { if (await fetch(`${base}/privacy`, { headers: { connection: "close" } }).then((r) => r.ok, () => false)) break; await sleep(1000); }
-  const headers = await pageHeaders(base);
+  // connection: close: spawnSync (oj) stops this process for a while, and a connection kept from before it may be closed by then
+  const headers = { ...(await pageHeaders(base)), connection: "close" };
   const post = async (url, body) => { const r = await fetch(base + url, { method: "POST", headers, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
   const view = async () => (await fetch(`${base}/api/onboarding/talk`, { headers })).json();
   const until = async (ok, what) => { let v; for (let i = 0; i < 300; i++) { v = await view(); if (ok(v)) return v; await sleep(200); } assert.fail(`${what}: ${JSON.stringify({ ...v, plan: undefined })}`); };
