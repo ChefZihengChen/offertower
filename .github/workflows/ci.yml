@@ -1,6 +1,8 @@
 # GitHub's checks are a last check only: tools/merge-prs.sh runs every test on this computer before anything is merged.
-#   quick     - after each push to main (and by hand): unit tests without a browser (the browser tests skip themselves
-#               when Playwright is not installed), tools tests, Python pipeline tests, type check, lint. A few minutes.
+#   checks    - after each push to main (and by hand): type check, lint, tools tests, Python pipeline tests and the two
+#               speed tests.
+#   quick     - at the same time: the unit tests without a browser (the browser tests skip themselves when Playwright is
+#               not installed), in five parts, each on a runner of its own.
 #   browser   - by hand only (Actions > CI > Run workflow, any branch): every unit test in headless Chromium, in three
 #               parts, and the browser extension tests in a fourth. About two hours of Actions minutes in all.
 # A change to only docs/ and the project's own text (README, CHANGELOG, CONTRIBUTING...) runs nothing here; the privacy scan (privacy.yml) still runs.
@@ -38,9 +40,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  quick:
+  checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -49,26 +51,62 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Install
+        id: install
         # the root postinstall runs `npm install` in web/, which may rewrite the lockfile; use `npm ci` instead
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm ci --prefix web --no-audit --no-fund
-      - name: Unit tests without a browser
-        # Playwright is not installed here, so the tests that need a browser skip themselves
-        run: cd web && node --test --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/*.test.mjs
-      - name: Tools tests
-        run: node --test tools/*.test.mjs
-      - uses: actions/setup-python@v7
-        if: hashFiles('pipeline/test_*.py') != ''
-        with:
-          python-version: "3.12"
-      - name: Pipeline tests (Python, standard library only, no network)
-        if: hashFiles('pipeline/test_*.py') != ''
-        run: for t in pipeline/test_*.py; do echo "== $t"; python "$t"; done
+      # each check below runs even when the one before it failed, so one run shows everything that is wrong
       - name: Type check
         run: npm run typecheck
       - name: Lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run lint
+      - name: Tools tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node --test tools/*.test.mjs
+      - uses: actions/setup-python@v7
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        with:
+          python-version: "3.12"
+      - name: Pipeline tests (Python, standard library only, no network)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: for t in pipeline/test_*.py; do echo "== $t"; python "$t"; done
+      - name: Speed tests
+        # they hold the job library to limits in milliseconds, so they run here with nothing beside them, not in `quick`
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: cd web && node --test --test-concurrency=1 --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/perf.test.mjs scripts/library-perf.test.mjs
+
+  quick:
+    # about 40 of the 150 test files start the web app, some more than once: one runner could not finish them in 20 minutes.
+    # The tailor-* files take longest by far (tailor-run alone about six minutes), so they are a part of their own
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/4, 2/4, 3/4, 4/4, tailor]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --prefix web --no-audit --no-fund
+      - name: Unit tests without a browser (${{ matrix.part }})
+        # every test file but the two speed tests (`checks` runs those); Playwright is not installed here, so the tests
+        # that need a browser skip themselves. Two files at a time: three web apps at once fail on timing
+        run: |
+          cd web
+          files=()
+          for f in scripts/*.test.mjs; do case "$f" in scripts/tailor-*|scripts/perf.test.mjs|scripts/library-perf.test.mjs) ;; *) files+=("$f") ;; esac; done
+          shard=(--test-shard=${{ matrix.part }})
+          if [ "${{ matrix.part }}" = tailor ]; then files=(scripts/tailor-*.test.mjs); shard=(); fi
+          node --test --test-concurrency=2 "${shard[@]}" --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "${files[@]}"
 
   test:
     # by hand only. About 1600 tests, many in a real browser, take about an hour and a half in one runner: three runners
